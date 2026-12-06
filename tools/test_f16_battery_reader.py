@@ -258,7 +258,8 @@ class ManifestValidation(Base):
         self.assertIn(f"08: procedure sha256 {SHA_08}", lines)
         self.assertIn(f"09c: procedure sha256 {SHA_09C}", lines)
         self.assertIn(f"B0: procedure sha256 {EMPTY_SHA256}", lines)
-        self.assertFalse(any(line.startswith("46") for line in lines))
+        # ticket 46 is the battery itself; the closure round's generated brief 46c (CLOSURE_BRIEFS) is the one manifest brief among its ids
+        self.assertEqual({line.split(":")[0] for line in lines if line.startswith("46")}, {"46c"} if (real / "46c.md").is_file() else set())
         self.assertEqual(len(problems), 1)
 
     def test_absent_directory_prints_the_hash_line_of_every_merged_brief(self):
@@ -380,6 +381,10 @@ class ManifestValidation(Base):
         self.assertProblem(self.mutate(add(in_shell))[0], "02.c", "--no-pipeline-archive")
         ok_shader = command("02.c", ["{LOCK}", "{BIN}", "--rt", "on"], env={"MTL_SHADER_VALIDATION": "0"})
         self.assertEqual(self.mutate(add(ok_shader))[0], [])
+        # closure round: timing tools run only in row 24 (the last, quiet invocation)
+        costs = ["python3", "-I", "tools/f16_costs.py", "run", "--only", "4"]
+        self.assertProblem(self.mutate(add(entry("02.c", row=22, type="command", argv=costs, expect_exit=0)))[0], "02.c", "f16_costs.py", "row 24")
+        self.assertEqual(self.mutate(add(entry("02.c", row=24, type="command", argv=costs, expect_exit=0)))[0], [])
 
     def test_a_gate_step_is_checked_against_the_brief_of_its_ticket(self):
         def add(step):

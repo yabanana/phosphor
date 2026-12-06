@@ -1372,6 +1372,7 @@ class SponzaLinks(TmpCase):
 # f16_battery_python run them without a new registration under tests/ (a binary-neutral delta, see check_code_paths).
 from test_f16_backend_validation import Commands as BackendValidationCommands, Main as BackendValidationMain  # noqa: E402,F401
 from test_f16_backend_validation import RealRunner as BackendValidationRunner  # noqa: E402,F401
+from test_f16_closure_merge import Ids as ClosureMergeIds, Render as ClosureMergeRender, RealTree as ClosureMergeRealTree  # noqa: E402,F401
 
 
 if __name__ == "__main__":

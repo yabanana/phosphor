@@ -1,0 +1,598 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "46c",
+  "procedure_sha256": "e75e8e9b6edf6521f9c9410fbadc1b17ad3fd2d6b313542eb2beb7772b209a6d",
+  "gates": {},
+  "steps": [
+    {
+      "id": "46c.BAT-sv-15a-c1",
+      "anchor": "`BAT.sv-15a-c1`: twin of `15a.c1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 15a.c1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (15a RT rig, API layer only in row 22)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario lit-shadow-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-15a-c2",
+      "anchor": "`BAT.sv-15a-c2`: twin of `15a.c2`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 15a.c2's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (15a RT rig with --debug-transparency-indexed)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario lit-shadow-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --debug-transparency-indexed; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-15a-c3",
+      "anchor": "`BAT.sv-15a-c3`: twin of `15a.c3`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 15a.c3's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (15a corpus plane, RT)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene build/f16-assets/14b/vc-lit-blend-alpha1/plane.gltf --bench 4 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --transparency on --corpus-rig 0,0 --lighting-seed 1 --specular-ms on --atmosphere off --fog off --clouds off --no-pipeline-archive; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-16-e1",
+      "anchor": "`BAT.sv-16-e1`: twin of `16.e1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 16.e1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (16 DDGI furnace rig, RT)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario gi-room-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows off --lighting clustered --gi ddgi --gi-grid 16x8x16 --gi-rays 64 --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 256 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --lighting-seed 1 --pipeline-sync --capture-linear {STEP}/engine.pfm --capture-linear-frame 255 --capture-linear-signal hdr --report {STEP}/report.json --no-pipeline-archive; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-17-d5",
+      "anchor": "`BAT.sv-17-d5`: twin of `17.d5`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 17.d5's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (17 fog pane, RT shadows)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario fog-pane --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting brute --gi off --reflections off --ao off --lighting-denoise off --atmosphere on --atmo-freeze-clock --start-hour 12 --fog on --clouds off --fog-homogeneous --volume-oracle {STEP}/oracle.json --debug-lighting 1 --post --upscaler native --transparency on --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --lighting-seed 1 --pipeline-sync --export-fog {STEP}/fog --capture-linear {STEP}/engine.pfm --capture-linear-frame 127 --capture-linear-signal hdr --report {STEP}/report.json --no-pipeline-archive; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-26c-c5",
+      "anchor": "`BAT.sv-26c-c5`: twin of `26c.c5`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 26c.c5's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (26c TransmissionTest, RT reflections)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --bench 4 --scene {ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf --corpus-rig 0,0 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections rt --ao off --lighting-denoise custom --post --tonemap aces --upscaler native --resolution 1024x768 --warmup 48 --frames 48 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --transmission raster --capture {STEP}/engine.png --report {STEP}/report.json --no-pipeline-archive; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-34b-f",
+      "anchor": "`BAT.sv-34b-f`: twin of `34b.f`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 34b.f's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (34b RT rig)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --no-pipeline-archive --scene procedural --bench 2 --material-scenario particles-bounce-lit --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720 --frames 120 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --transparency on --particle-capacity 4096 --debug-particles 1 --debug-particles-dump {STEP}/particles-bounce-lit/dump --report {STEP}/particles-bounce-lit/report.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-35a-d1",
+      "anchor": "`BAT.sv-35a-d1`: twin of `35a.d1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 35a.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 35a:154 (0 validation messages on particles-lit-sun)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario particles-lit-sun --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720 --frames 120 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --transparency on --particle-capacity 4096 --particle-sort on --lighting-seed 1 --debug-particles 120 --debug-particles-dump {STEP}/particles-lit-sun/dump --capture-linear {STEP}/particles-lit-sun/engine.pfm --capture-linear-frame 119 --capture-linear-signal hdr --export-reference {STEP}/particles-lit-sun/snapshot --export-reference-frame 119 --report {STEP}/particles-lit-sun/report.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-35a-d2",
+      "anchor": "`BAT.sv-35a-d2`: twin of `35a.d2`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 35a.d2's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 35a:154 (second PAR-5 rig)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario particles-lit-gi --render-path visibility --geometry-path mesh --rt on --shadows off --lighting restir --gi ddgi --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720 --frames 256 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --transparency on --gi-grid 8x4x8 --gi-rays 64 --gi-probe-anchor 0.3,2.1,0.3 --gi-spacing 0.6 --particle-capacity 4096 --particle-sort on --lighting-seed 1 --debug-particles 256 --debug-particles-dump {STEP}/particles-lit-gi/dump --capture-linear {STEP}/particles-lit-gi/engine.pfm --capture-linear-frame 255 --capture-linear-signal hdr --export-reference {STEP}/particles-lit-gi/snapshot --export-reference-frame 255 --report {STEP}/particles-lit-gi/report.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-35b-f2",
+      "anchor": "`BAT.sv-35b-f2`: twin of `35b.f2`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 35b.f2's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 35b:164 (0 validation messages on particles-fog)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario particles-fog --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting brute --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 --frames 120 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --transparency on --particle-capacity 4096 --particle-sort on --debug-particles 120 --debug-particles-dump {STEP}/particles-fog/dump --atmosphere on --atmo-freeze-clock --start-hour 12 --fog on --clouds off --fog-homogeneous --volume-oracle {STEP}/particles-fog/oracle --debug-lighting 1 --export-fog {STEP}/particles-fog/fog --capture-linear {STEP}/particles-fog/engine.pfm --capture-linear-frame 119 --capture-linear-signal hdr --export-reference {STEP}/particles-fog/snapshot --export-reference-frame 119 --report {STEP}/particles-fog/report.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-37-c1",
+      "anchor": "`BAT.sv-37-c1`: twin of `37.c1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 37.c1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path stays API-only by D1)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-mask-appear --render-path visibility --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --warmup 64 --frames 64 --fixed-timestep --no-ui --no-vsync --no-pipeline-archive --debug-decals 1 --offscreen --report {STEP}/report.json --pipeline-sync; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-38b1-d1",
+      "anchor": "`BAT.sv-38b1-d1`: twin of `38b1.d1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 38b1.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path cannot be shader-validated under D1)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-appear --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 80 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-pipeline-archive --capture-linear-sequence {STEP}/decal-appear/appear-guide --capture-linear-signal guide-albedo --report {STEP}/decal-appear/report.json --pipeline-sync; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-38b1-e",
+      "anchor": "`BAT.sv-38b1-e`: twin of `38b1.e`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 38b1.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b1:243 (API + shader validation clean on decal-footprint)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-footprint --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --no-pipeline-archive --capture-linear {STEP}/FP-guide-albedo.pfm --capture-linear-frame 127 --capture-linear-signal guide-albedo --export-reference {STEP}/FP-guide-albedo-snap --export-reference-frame 127 --report {STEP}/FP-guide-albedo.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-38b2-e",
+      "anchor": "`BAT.sv-38b2-e`: twin of `38b2.e`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 38b2.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b2:134 (shader validation of the 38b2 RT rig)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 32 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync --material-scenario decal-features-restir --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --no-pipeline-archive --harvest-pipelines {STEP}/harvest.mtl4-json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-38c-e2",
+      "anchor": "`BAT.sv-38c-e2`: twin of `38c.e2`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 38c.e2's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (38c decal-footprint under the forced overflow)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --expect-exit 1 --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-footprint --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --debug-meshlets 1 --debug-meshlets-corrupt count --no-pipeline-archive --capture-linear {STEP}/FP-guide-albedo.pfm --capture-linear-frame 127 --capture-linear-signal guide-albedo --export-reference {STEP}/FP-guide-albedo-snap --export-reference-frame 127 --report {STEP}/FP-guide-albedo.json; grep -q -E 'overflow: overflow [1-9]' {STEP}/log.txt; mkdir -p {STEP}/metal; cp {STEP}/record.json {STEP}/metal/record.json; grep -v -e '^MESHLETS' -e '^EXIT 1$' {STEP}/log.txt > {STEP}/metal/log.txt; python3 -I tools/f16_collect.py {STEP}/metal --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-39-e1",
+      "anchor": "`BAT.sv-39-e1`: twin of `39.e1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 39.e1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 39:140 (shader validation of the 39 RT rig)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --no-pipeline-archive --scene procedural --bench 2 --material-scenario decal-textured --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --capture-linear {STEP}/G-guide-albedo.pfm --capture-linear-frame 127 --capture-linear-signal guide-albedo --export-reference {STEP}/G-guide-albedo-snap --export-reference-frame 127 --report {STEP}/G-guide-albedo.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-40-e1",
+      "anchor": "`BAT.sv-40-e1`: twin of `40.e1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 40.e1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 40:152 (API + shader validation clean, first rig)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --no-pipeline-archive --scene procedural --bench 2 --material-scenario decal-normal-plane --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --capture-linear {STEP}/G-guide-normal.pfm --capture-linear-frame 127 --capture-linear-signal guide-normal --export-reference {STEP}/G-guide-normal-snap --export-reference-frame 127 --report {STEP}/G-guide-normal.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-40-e2",
+      "anchor": "`BAT.sv-40-e2`: twin of `40.e2`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 40.e2's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 40:152 (API + shader validation clean, second rig)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --no-pipeline-archive --scene procedural --bench 2 --material-scenario decal-emission --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --capture-linear {STEP}/E-hdr.pfm --capture-linear-frame 127 --capture-linear-signal hdr --export-reference {STEP}/E-hdr-snap --export-reference-frame 127 --report {STEP}/E-hdr.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-41-e",
+      "anchor": "`BAT.sv-41-e`: twin of `41.e`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 41.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 41:196 (decal-attached with sync: the no-sync readiness path stays API-only by D1)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-attached --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-pipeline-archive --debug-decals 1 --report {STEP}/attached-nosync.json --pipeline-sync; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-41-f1",
+      "anchor": "`BAT.sv-41-f1`: twin of `41.f1`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 41.f1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 41:196 (API + shader validation clean on decal-attached)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --no-pipeline-archive --scene procedural --bench 2 --material-scenario decal-attached --render-path visibility --geometry-path mesh --resolution 1280x720 --frames 128 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --pipeline-sync --offscreen --rt on --shadows rt --lighting restir --gi off --reflections off --ao off --lighting-denoise off --capture-linear {STEP}/AT-guide-albedo.pfm --capture-linear-frame 127 --capture-linear-signal guide-albedo --export-reference {STEP}/AT-guide-albedo-snap --export-reference-frame 127 --report {STEP}/AT-guide-albedo.json; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-42b-d",
+      "anchor": "`BAT.sv-42b-d`: twin of `42b.d`",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1: 42b.d's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 42:134 (validation layers on decal-custom, now with shader validation)",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 900 -- {BIN} --scene procedural --bench 2 --material-scenario decal-clip --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi --reflections rt --ao rtao --lighting-denoise custom --atmosphere on --fog on --clouds on --post --upscaler native --resolution 1280x720 --frames 240 --warmup 0 --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --no-gpu-timing --debug-lighting 1 --pipeline-sync --capture-linear-sequence {STEP}/decal-custom/linear --capture-linear-signal hdr --report {STEP}/decal-custom/report.json --offscreen --no-pipeline-archive; python3 -I tools/f16_collect.py {STEP} --only metal"
+      ],
+      "lock": "gpu_lock",
+      "env": {
+        "MTL_DEBUG_LAYER": "1",
+        "MTL_DEBUG_LAYER_WARNING_MODE": "nslog",
+        "MTL_SHADER_VALIDATION": "1",
+        "MTL_SHADER_VALIDATION_REPORT_TO_STDERR": "1"
+      },
+      "expect_exit": 0,
+      "expect_regex": [
+        "^PASS: ",
+        "^collected: nothing$"
+      ]
+    },
+    {
+      "id": "46c.BAT-sv-pyramid",
+      "anchor": "`BAT.sv-pyramid`: every renderer process of the pyramid backend",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1, box 23:182: tools/f16_backend_validation.py runs the pyramid backend's own renderer commands under API + shader validation",
+      "argv": [
+        "{LOCK}",
+        "python3",
+        "-I",
+        "tools/f16_backend_validation.py",
+        "--backend",
+        "pyramid",
+        "--binary",
+        "{BIN}",
+        "--out",
+        "{STEP}"
+      ],
+      "expect_exit": 0,
+      "expect_regex": "^backend validation: pyramid: [1-9][0-9]* processes, 0 messages, 0 runs with an unexpected exit$"
+    },
+    {
+      "id": "46c.BAT-sv-depth-copy",
+      "anchor": "`BAT.sv-depth-copy`: every renderer process of the depth-copy backend",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "why": "decision D1, box 23b:149: tools/f16_backend_validation.py runs the depth-copy backend's own renderer commands under API + shader validation",
+      "argv": [
+        "{LOCK}",
+        "python3",
+        "-I",
+        "tools/f16_backend_validation.py",
+        "--backend",
+        "depth-copy",
+        "--binary",
+        "{BIN}",
+        "--out",
+        "{STEP}"
+      ],
+      "expect_exit": 0,
+      "expect_regex": "^backend validation: depth-copy: [1-9][0-9]* processes, 0 messages, 0 runs with an unexpected exit$"
+    }
+  ]
+}
