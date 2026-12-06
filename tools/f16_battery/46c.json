@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "712317701cc474418d015ae56b689575f8faf1f7a88c3fa714f6fe42b1294771",
+  "procedure_sha256": "196c0265a2559109cd9b9b4d6b404a565541999058fd24e058341e04c245128d",
   "gates": {},
   "steps": [
     {
@@ -761,6 +761,354 @@
       "lock": "none",
       "expect_exit": 0,
       "expect_regex": "^ADDENDUM APPENDED [0-9a-f]+ "
+    },
+    {
+      "id": "46c.O7DEC-38b1-o7a",
+      "anchor": "38b1: GPU allocations 0 in the measured frames of every 38b1 capture rig",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode twin --ticket 38b1"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
+      "timeout": 1200,
+      "why": "open box 38b1:243 `GPU allocations` 0 in measured frames: the first run of every rig of tools/f16_keys/38b1.py (31 commands of tools/f16_decal_check.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report (closure WP O7DEC; the frozen --warmup 0 runs also count the engine-wide first-use allocations of frame 0, see .scratch/f16/closure-a7/reports/O7DEC.md)"
+    },
+    {
+      "id": "46c.O7DEC-38b1-o7b",
+      "anchor": "38b1: API and shader validation clean on decal-footprint",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.dc.footprint.FP-guide-albedo"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 1 runs, 0 failed$",
+      "timeout": 900,
+      "why": "open box 38b1:243 API + shader validation clean on decal-footprint: the 38b1.e command (mode R, --rt on, --no-pipeline-archive --pipeline-sync) with MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 under tools/run_checked.py --record and tools/f16_collect.py --only metal (plan decision D1 lifts the RT ban); the PASS line needs 0 unmatched messages"
+    },
+    {
+      "id": "46c.O7DEC-38b2-o7a",
+      "anchor": "38b2: GPU allocations 0 in the measured frames of every 38b2 capture rig",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode twin --ticket 38b2"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
+      "timeout": 900,
+      "why": "open box 38b2:134 GPU allocations 0 not evidenced (capture runs report 90-91, no warmed twin): the first run of every rig of tools/f16_keys/38b2.py (14 commands) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
+    },
+    {
+      "id": "46c.O7DEC-38b2-o7b",
+      "anchor": "38b2: API and shader validation clean on a 38b2 RT rig",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.dc.equal-features-restir.A-hdr"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 1 runs, 0 failed$",
+      "timeout": 900,
+      "why": "open box 38b2:134 shader validation not run (RT rig, 22.38b2.e API layer only): the equal-features-restir A-hdr command (mode R, --rt on) under MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1, 0 unmatched messages"
+    },
+    {
+      "id": "46c.O7DEC-39-o7a",
+      "anchor": "39: GPU allocations 0 in the measured frames of every 39 capture rig",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode twin --ticket 39"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
+      "timeout": 900,
+      "why": "open box 39:140 GPU allocations 0 not evidenced (capture runs report 85-86 one-shot readback allocations, no warmed twin): the first run of every rig of tools/f16_keys/39.py (10 commands of tools/f16_decal_texture.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
+    },
+    {
+      "id": "46c.O7DEC-39-o7b",
+      "anchor": "39: API and shader validation clean on decal-textured",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.tex.textured.G-guide-albedo"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 1 runs, 0 failed$",
+      "timeout": 900,
+      "why": "open box 39:140 shader validation not run (RT rig, 22.39.e1 API layer only): the 39.e1 command (decal-textured G-guide-albedo, mode R, --rt on) under MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1, 0 unmatched messages"
+    },
+    {
+      "id": "46c.O7DEC-40-o7a",
+      "anchor": "40: GPU allocations 0 in the measured frames of every 40 capture rig",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode twin --ticket 40"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
+      "timeout": 900,
+      "why": "open box 40:152 `GPU allocations` 0: the first run of every rig of tools/f16_keys/40.py (16 commands of tools/f16_decal_shade.py) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
+    },
+    {
+      "id": "46c.O7DEC-40-o7b",
+      "anchor": "40: API and shader validation clean on decal-normal-plane and decal-emission",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.shade.normal.G-guide-normal --only @rig.shade.emission.E-hdr"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 2 runs, 0 failed$",
+      "timeout": 1200,
+      "why": "open box 40:152 API + shader validation clean: the 40.e1 and 40.e2 commands (decal-normal-plane G-guide-normal and decal-emission E-hdr, mode R, --rt on) under MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1, 0 unmatched messages"
+    },
+    {
+      "id": "46c.O7DEC-41-o7a",
+      "anchor": "41: GPU allocations 0 in the measured frames of every 41 capture rig",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode twin --ticket 41 --exclude orphan-reuse"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: [0-9]+ runs, 0 failed$",
+      "timeout": 900,
+      "why": "open box 41:196 `GPU allocations` 0 in measured frames: the first run of every rig of tools/f16_keys/41.py (13 commands of tools/f16_decal_attach.py, orphan-reuse excluded: it creates a quad of a new draw bucket at update 61, a counted SceneStore structure change, 39 allocations on the phase binary and on the closure binary alike) as a warmed twin (row 23.2 form: --warmup 8 --frames 120, capture and reference outputs dropped), gpu_allocations == 0 in every report"
+    },
+    {
+      "id": "46c.O7DEC-41-o7b",
+      "anchor": "41: API and shader validation clean on decal-attached",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.attach.attach.AT-guide-albedo"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 1 runs, 0 failed$",
+      "timeout": 900,
+      "why": "open box 41:196 API + shader validation clean on decal-attached: the 41.f1 command (AT-guide-albedo, mode R, --rt on) under MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1, 0 unmatched messages"
+    },
+    {
+      "id": "46c.O7DEC-42b-o7a",
+      "anchor": "42b: GPU allocations 0 in the measured frames of the decal clips",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode warmed --ticket 42"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 8 runs, 0 failed$",
+      "timeout": 3600,
+      "disk_gib": 3,
+      "min_free_gib": 10,
+      "why": "open boxes 42:134 and 42b.b1-b5 (clips report 149-159 allocations with --warmup 0): the eight decal clip commands (tools/f16_clip_check.py decal_clip_command and the unlit-temporal / attached forms, 240 frames, the sequence capture included) with --warmup 8 --frames 232, gpu_allocations == 0 in every report; each run hashes then deletes its 2.6 GB sequence"
+    },
+    {
+      "id": "46c.O7DEC-42b-o7b",
+      "anchor": "42b: API and shader validation clean on decal-custom",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @clip.decal-custom"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 1 runs, 0 failed$",
+      "timeout": 3600,
+      "disk_gib": 3,
+      "min_free_gib": 10,
+      "why": "open box 42:134 validation layers clean on decal-custom, RT kernels included: the 42b.d command under MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 with --no-pipeline-archive --pipeline-sync, 0 unmatched messages (the earlier box allowed API validation only)"
+    },
+    {
+      "id": "46c.O7DEC-38b1-o7c",
+      "anchor": "38b1: frozen first-use window, 0 GPU allocations after frame 1",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.dc.equal-unlit.A-hdr --only @rig.dc.equal-clustered.A-hdr --only @rig.dc.equal-restir.A-hdr --only @rig.dc.equal-ddgi-hdr.A-hdr --only @rig.dc.equal-rtrefl-hdr.A-hdr --only @rig.dc.equal-restir-atmosphere.A-hdr --only @rig.dc.equal-unlit-temporal.A-hdr --only @rig.dc.equal-restir-apple9.A-hdr --only @rig.dc.equal-unlit-apple9.A-hdr --only @rig.dc.outside-rtrefl-resolve.FP-resolve-normal --only @rig.dc.outside-unlit.FP-hdr --only @rig.dc.tile-inactive.T-hdr-inactive --only @rig.dc.adaptive-inactive.T-hdr-inactive --only @rig.dc.reactive-temporal.FP-reactive"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 14 runs, 0 failed$",
+      "timeout": 1200,
+      "why": "open box 38b1:243 (rule O7 under the frozen --warmup 0 of the rig commands, capture options kept): 14 of the 31 first runs of tools/f16_keys/38b1.py, each with its own command; frames 0 and 1 are the engine's first-use window (the first prepareFrame of every subsystem, the BLAS compaction of frame 1): their allocations are listed with their labels (results.json labels_window) and allowed; the step FAILS on any allocation at frame >= 2, on a binary without the frame trace, or on a trace shorter than the report's count (owner ruling 2026-12-06, the criterion of ticket 22:213's runtime first-activation window).  The 17 others stay on 38b1.o7a (warmed twin, row 23.2 form): their capture frame (a guide-signal or --export-reference capture adds passes to that frame graph) regrows the transient heap by one allocation at that frame (the frames are listed in .scratch/f16/closure-a7/reports/O7DEC.md), and in orphan-reuse a new draw bucket at update 61 also relocates the SceneStore buffers (frames 61-63)"
+    },
+    {
+      "id": "46c.O7DEC-38b2-o7c",
+      "anchor": "38b2: frozen first-use window, 0 GPU allocations after frame 1",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.dc.equal-features-restir.A-hdr --only @rig.dc.equal-features-unlit.A-hdr --only @rig.dc.equal-features-restir-apple9.A-hdr --only @rig.dc.features-guides-apple9-native.A-guide-albedo --only @rig.dc.equal-features-unlit-temporal.A-hdr --only @rig.dc.features-lobe-guide.LG-A-hdr --only @rig.dc.binning-unlit.BN-hdr --only @rig.dc.binning-restir.BN-hdr --only @rig.dc.features-binned.BN-hdr --only @rig.dc.features-binned-guides.BN-guide-normal --only @rig.dc.features-async.A-guide-albedo --only @rig.dc.features-transients.A-guide-albedo"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 12 runs, 0 failed$",
+      "timeout": 1200,
+      "why": "open box 38b2:134 (rule O7 under the frozen --warmup 0 of the rig commands, capture options kept): 12 of the 14 first runs of tools/f16_keys/38b2.py, each with its own command; frames 0 and 1 are the engine's first-use window (the first prepareFrame of every subsystem, the BLAS compaction of frame 1): their allocations are listed with their labels (results.json labels_window) and allowed; the step FAILS on any allocation at frame >= 2, on a binary without the frame trace, or on a trace shorter than the report's count (owner ruling 2026-12-06, the criterion of ticket 22:213's runtime first-activation window).  The 2 others stay on 38b2.o7a (warmed twin, row 23.2 form): their capture frame (a guide-signal or --export-reference capture adds passes to that frame graph) regrows the transient heap by one allocation at that frame (the frames are listed in .scratch/f16/closure-a7/reports/O7DEC.md), and in orphan-reuse a new draw bucket at update 61 also relocates the SceneStore buffers (frames 61-63)"
+    },
+    {
+      "id": "46c.O7DEC-39-o7c",
+      "anchor": "39: frozen first-use window, 0 GPU allocations after frame 1",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.tex.textured-1x1-unlit.A-hdr --only @rig.tex.textured-unlit-temporal.U-hdr --only @rig.tex.textured-1x1-restir.A-hdr"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 3 runs, 0 failed$",
+      "timeout": 1200,
+      "why": "open box 39:140 (rule O7 under the frozen --warmup 0 of the rig commands, capture options kept): 3 of the 10 first runs of tools/f16_keys/39.py, each with its own command; frames 0 and 1 are the engine's first-use window (the first prepareFrame of every subsystem, the BLAS compaction of frame 1): their allocations are listed with their labels (results.json labels_window) and allowed; the step FAILS on any allocation at frame >= 2, on a binary without the frame trace, or on a trace shorter than the report's count (owner ruling 2026-12-06, the criterion of ticket 22:213's runtime first-activation window).  The 7 others stay on 39.o7a (warmed twin, row 23.2 form): their capture frame (a guide-signal or --export-reference capture adds passes to that frame graph) regrows the transient heap by one allocation at that frame (the frames are listed in .scratch/f16/closure-a7/reports/O7DEC.md), and in orphan-reuse a new draw bucket at update 61 also relocates the SceneStore buffers (frames 61-63)"
+    },
+    {
+      "id": "46c.O7DEC-40-o7c",
+      "anchor": "40: frozen first-use window, 0 GPU allocations after frame 1",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.shade.emission-ssr.E-hdr-ssr --only @rig.shade.emission-unlit.U-hdr"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 2 runs, 0 failed$",
+      "timeout": 1200,
+      "why": "open box 40:152 (rule O7 under the frozen --warmup 0 of the rig commands, capture options kept): 2 of the 16 first runs of tools/f16_keys/40.py, each with its own command; frames 0 and 1 are the engine's first-use window (the first prepareFrame of every subsystem, the BLAS compaction of frame 1): their allocations are listed with their labels (results.json labels_window) and allowed; the step FAILS on any allocation at frame >= 2, on a binary without the frame trace, or on a trace shorter than the report's count (owner ruling 2026-12-06, the criterion of ticket 22:213's runtime first-activation window).  The 14 others stay on 40.o7a (warmed twin, row 23.2 form): their capture frame (a guide-signal or --export-reference capture adds passes to that frame graph) regrows the transient heap by one allocation at that frame (the frames are listed in .scratch/f16/closure-a7/reports/O7DEC.md), and in orphan-reuse a new draw bucket at update 61 also relocates the SceneStore buffers (frames 61-63)"
+    },
+    {
+      "id": "46c.O7DEC-41-o7c",
+      "anchor": "41: frozen first-use window, 0 GPU allocations after frame 1",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.attach.attached-outside-unlit.FP-hdr --only @rig.attach.temporal.FP-hdr"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 2 runs, 0 failed$",
+      "timeout": 1200,
+      "why": "open box 41:196 (rule O7 under the frozen --warmup 0 of the rig commands, capture options kept): 2 of the 14 first runs of tools/f16_keys/41.py, each with its own command; frames 0 and 1 are the engine's first-use window (the first prepareFrame of every subsystem, the BLAS compaction of frame 1): their allocations are listed with their labels (results.json labels_window) and allowed; the step FAILS on any allocation at frame >= 2, on a binary without the frame trace, or on a trace shorter than the report's count (owner ruling 2026-12-06, the criterion of ticket 22:213's runtime first-activation window).  The 12 others stay on 41.o7a (warmed twin, row 23.2 form): their capture frame (a guide-signal or --export-reference capture adds passes to that frame graph) regrows the transient heap by one allocation at that frame (the frames are listed in .scratch/f16/closure-a7/reports/O7DEC.md), and in orphan-reuse a new draw bucket at update 61 also relocates the SceneStore buffers (frames 61-63)"
+    },
+    {
+      "id": "46c.O7DEC-42b-o7c",
+      "anchor": "42b: frozen first-use window, 0 GPU allocations after frame 1 in the decal clips",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --ticket 42"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": "^PASS: 8 runs, 0 failed$",
+      "timeout": 3600,
+      "disk_gib": 3,
+      "min_free_gib": 10,
+      "why": "open boxes 42:134 and 42b.b1-b5 (clips reported 149-159 allocations under --warmup 0): the eight decal clip commands exactly as the 42b.b steps run them (240 frames, sequence capture included, --warmup 0); frames 0 and 1 are the engine's first-use window (the first prepareFrame of every subsystem, the BLAS compaction of frame 1): their allocations are listed with their labels (results.json labels_window) and allowed; the step FAILS on any allocation at frame >= 2, on a binary without the frame trace, or on a trace shorter than the report's count (owner ruling 2026-12-06, the criterion of ticket 22:213's runtime first-activation window).  The decal's own buffers (9 at update 60 before the fix) and the three capture readbacks are not in the window any more: they are taken at scene load"
+    },
+    {
+      "id": "46c.O7DEC-41-o7c-neg",
+      "anchor": "41: negative control, an allocation after frame 1 fails the first-use window",
+      "class": "step",
+      "row": 23,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.attach.orphan-reuse.SU-guide-albedo"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 1,
+      "expect_regex": "^     LATE: [0-9]+ allocation\\(s\\) in frame 61: .*Scene",
+      "timeout": 600,
+      "why": "negative control of the .o7c steps on the closure binary: decal-attached-orphan-reuse creates a quad of a new draw bucket at update 61 and the SceneStore relocates its buffers there (33 allocations in frame 61, 3 in 62, 3 in 63, 1 at the capture frame): the window check must FAIL and name frame 61 and the 'Scene ...' labels.  The same check fails the pre-fix binary's decal-custom on its 9 'Decal ...' buffers of frame 60 (.scratch/f16/closure-a7/reports/O7DEC.md).  This case is the open item reported for 41 (not fixed here): if it ever passes, this step must be retired"
     },
     {
       "id": "46c.PAR5-35a-p5roi",
