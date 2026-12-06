@@ -41,7 +41,7 @@ class InvalidRun(Exception):
 def command(binary, outdir, control=None):
     path = ["--render-path", "visibility", "--geometry-path", "mesh"] if control == "visibility" else ["--render-path", "forward"]
     return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", SCENARIO, *path, "--rt", "off", "--shadows", "off",
-            "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--resolution", "1280x720",
+            "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--legacy-environment", "--resolution", "1280x720",
             "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--offscreen",
             "--no-pipeline-archive", "--transparency", "on", "--report", str(pathlib.Path(outdir) / "report.json")]
 
