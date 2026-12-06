@@ -1,0 +1,18 @@
+{
+  "rig": "toggle",
+  "control": null,
+  "lag_resets": [
+    40,
+    119,
+    199,
+    279,
+    359,
+    439
+  ],
+  "lag_reset_count": 6,
+  "deferred_draws": 1,
+  "deferred_frames_total": 0,
+  "gpu_allocations": 0,
+  "exit": 0,
+  "reason": ""
+}

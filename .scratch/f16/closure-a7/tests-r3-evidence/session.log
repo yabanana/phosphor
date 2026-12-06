@@ -1,0 +1,118 @@
+=== batch r3 start Sun Dec  6 22:49:03 CET 2026
+new  57bb0f0147ef92be  base 56c0cf7522192ad7  ctrl d04ca9916f683726
+lag-epoch exit 0
+lag-epoch-control exit 1
+lag resets epoch: gate met
+lag resets epoch control no-reset: gate failed: transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change
+lag-cap exit 0
+lag-cap-control exit 1
+lag resets cap: gate met
+lag resets cap control no-reset: gate failed: transparency.lag_resets is [0], expected the first 64 switch frames of the module's bench [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280, 288, 296, 304, 312, 320, 328, 336, 344, 352, 360, 368, 376, 384, 392, 400, 408, 416, 424, 432, 440
+lag-switch exit 0
+lag-switch-control exit 1
+lag resets switch: gate met
+lag resets switch control no-reset: gate failed: transparency.lag_resets is [0], expected the switch frames of the module's bench [0, 160]; transparency.lag_reset_count is 1, expected 2 (the switch frames of the module's bench)
+lag-toggle exit 0
+lag-toggle-control exit 1
+lag resets toggle: gate met
+lag resets toggle control no-reset: gate failed: transparency.lag_resets is [40], expected the toggle's returns (the first one held 1 frame) [40, 119, 199, 279, 359, 439]; transparency.lag_reset_count is 1, expected 6 (the toggle's returns (the first one held 1 frame))
+lag-region exit 0
+lag-region-control exit 1
+lag resets region: gate met
+lag resets region control no-reset: gate failed: transparency.lag_resets is [0], expected the first allocation and every render-scale change [0, 30, 60, 90, 120, 150]; transparency.lag_reset_count is 1, expected 6 (the first allocation and every render-scale change)
+lag-epoch-patched exit 1
+lag-switch-patched exit 0
+lag resets epoch: gate failed: transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change
+lag resets switch: gate met
+id-xf-base exit 0
+id-layers-base exit 0
+id-noval-base exit 0
+id-keys-tt-base exit 0
+id-keys-lt-base exit 0
+id-keys-lf-base exit 0
+id-f15xf-base exit 0
+id-decal-base exit 0
+id-xf-new exit 0
+id-layers-new exit 0
+id-noval-new exit 0
+id-keys-tt-new exit 0
+id-keys-lt-new exit 0
+id-keys-lf-new exit 0
+id-f15xf-new exit 0
+id-decal-new exit 0
+id-keys-compare exit 0
+id-f15xf-compare exit 0
+id-decal-compare exit 0
+==> /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/build/r3/id-keys-compare.txt <==
+files compared: 183 identical 183 differing 0 missing 0
+  lf: identical 18 differing 0 missing 0
+  lt: identical 58 differing 0 missing 0
+  tt: identical 107 differing 0 missing 0
+
+==> /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/build/r3/id-f15xf-compare.txt <==
+files compared: 1 identical 1 differing 0 missing 0
+  engine.png: identical 1 differing 0 missing 0
+
+==> /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/build/r3/id-decal-compare.txt <==
+files compared: 1 identical 1 differing 0 missing 0
+  decal.pfm: identical 1 differing 0 missing 0
+id-xf-compare exit 0
+id-layers-compare exit 0
+id-noval-compare exit 0
+==> /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/build/r3/id-xf-compare.txt <==
+files compared: 78 identical 78 differing 0 missing 0
+  lit-textured-alpha1_xf-candidate_1@validate: identical 29 differing 0 missing 0
+  lit-textured-alpha1_xf-twin_1@validate: identical 49 differing 0 missing 0
+
+==> /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/build/r3/id-layers-compare.txt <==
+  layer-mask: identical 2 differing 0 missing 0
+  layer-tex: identical 2 differing 0 missing 0
+  stack-visibility: identical 2 differing 0 missing 0
+
+==> /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/build/r3/id-noval-compare.txt <==
+    miss [base+new] Visibility raster
+    miss [base+new] visibility_resolve
+compared 4 captures, 0 problem(s)
+oit-base-oit-planes-1 exit 1
+oit-base-oit-planes-2 exit 1
+oit-base-oit-planes-3 exit 1
+oit-base-oit-planes-4 exit 1
+oit-base-oit-occluded exit 1
+oit-base-cull-classes exit 0
+oit-base-oit-absorbers exit 1
+oit-base-oit-absorbers_order=sorted exit 1
+oit-base-oit-absorbers_order=front exit 1
+oit-base-oit-quads exit 1
+oit-base-oit-quads_order=sorted exit 1
+oit-base-cull-mixed-overflow exit 0
+oit-base-blend-fog exit 1
+oit-base-oit-partial-render exit 1
+oit-base-lit-grid-half exit 0
+oit-base-reactive-pane exit 0
+oit-new-oit-planes-1 exit 1
+oit-new-oit-planes-2 exit 1
+oit-new-oit-planes-3 exit 1
+oit-new-oit-planes-4 exit 1
+oit-new-oit-occluded exit 1
+oit-new-cull-classes exit 0
+oit-new-oit-absorbers exit 1
+oit-new-oit-absorbers_order=sorted exit 1
+oit-new-oit-absorbers_order=front exit 1
+oit-new-oit-quads exit 1
+oit-new-oit-quads_order=sorted exit 1
+oit-new-cull-mixed-overflow exit 0
+oit-new-blend-fog exit 1
+oit-new-oit-partial-render exit 1
+oit-new-lit-grid-half exit 0
+oit-new-reactive-pane exit 0
+oit-compare exit 0
+  oit-occluded: identical 9 differing 0 missing 0
+  oit-planes-1: identical 9 differing 0 missing 0
+  oit-planes-2: identical 9 differing 0 missing 0
+  oit-planes-3: identical 9 differing 0 missing 0
+  oit-planes-4: identical 9 differing 0 missing 0
+  oit-quads: identical 9 differing 0 missing 0
+  oit-quads_order_sorted: identical 9 differing 0 missing 0
+  reactive-pane: identical 4 differing 0 missing 0
+=== batch r3 end Sun Dec  6 22:53:41 CET 2026
+BATCH-R3-DONE

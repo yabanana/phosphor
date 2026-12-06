@@ -111,3 +111,40 @@ validation (the runner's `--validate`: `--no-pipeline-archive`, MTL_DEBUG_LAYER 
 pixels): clean twin max abs 1.953e-3 (2^-9, one half-precision step, one pixel; p99.9 2.4e-4) against the bound 2^-8; control max abs 54.0, 38.8 % of the
 region over the bound (needs 25 %).  Without `--validate` the capture fails on the archive misses of these scenes ("Failed with error" INFO lines, the
 same for the existing `lit-textured-tt` on the baseline binary), so the step must use `--validate`.
+
+Option-off identity of the D10 change against the BASELINE binary (evidence of the review round, not a battery step: the baseline is the parent of
+`856d469f` plus only the two testbench files of the D10 scenes, built in a separate worktree; `tests-batch-r3.sh`).  Every comparison is SHA-256 of the
+image files (pfm, png) of both binaries, option off:
+
+(7b) the non-identity texture-transform scene, `lit-textured-alpha1/xf-candidate=1` and `xf-twin=1` (key `lit-textured-xf`, `--validate`, API and shader
+validation): 29 + 49 = 78 files, 78 identical.
+
+(7c) the layer sub-material scenes of F15.4 (`tools/f15_texture_transform_layers.py --run`, archive on, no shader validation): cases layer-tex,
+layer-mask, layer-height and stack-visibility, 9 image files, 9 identical; every case valid on both binaries with the same agreement numbers.
+
+(7d) one comparison WITHOUT shader validation and WITH the pipeline archive, both binaries (`tests-noval-capture.py`: `f16_check.capture_command`, the
+runner's own command without `--validate`; the images are judged directly): `lit-textured-alpha1` at `xf-candidate=1`, `xf-twin=1`, `tt-twin=1` and
+`tt-plain=1`, four captures, all four images identical (sha256 1f7ffcbf75b6, eaf4b25dca36, 782e4bbc97e9, 141dea376274), every process exit 0.  The
+archive-miss INFO lines ("Pipeline archive miss ... Failed with error") are the reason the runner refuses these captures without `--validate`; they come from
+three of the four scenes (not `tt-plain`) and name the SAME pipelines on both binaries: `Forward v6` ("Specialized function forward_fs was not found in
+archive"), `Visibility raster` ("Failed to find fragment function visibility_alpha_tt_fs") and four `visibility_resolve` ("Specialized function
+visibility_resolve was not found in archive").  They are not engine failures: the committed archive has no entry for the textured-alpha variants.
+
+(7e) the existing keys re-measured with the same method: `lit-textured-tt` (107 files), `lit-textured` (58) and `lit-features` (18) are 183 files, all
+identical; the F15 texture-transform fixture (`tools/f15_texture_transform_check.py`, 1 file) and `decal-normal-plane` (1 file) add 2: 185 files in all, all
+identical.  The commit messages of `9465c34d` and `7eb21183` use both numbers (183 for the three keys, 185 with the two extra files); they cannot be
+rewritten, this is the breakdown.
+
+(7f) `terrain_materials_verify` is skipped by ctest in this worktree because the CC0 terrain texture sets it verifies are never committed (they are
+fetched into `build/terrain-materials`, absent here): it is a missing input, not a skipped check.  With `TERRAIN_MATERIALS_DIR` pointing at a fetched copy
+(the f15-plan worktree) it runs and passes (0.07 s).
+
+(7g) the pure OIT identity batch that was withdrawn (60 minutes in the GPU-lock queue) was run in one hold after `7eb21183` touched the composite shader:
+16 keys (oit-planes-1..4, oit-occluded, cull-classes, oit-absorbers and its order=sorted / order=front arms, oit-quads and order=sorted,
+cull-mixed-overflow, blend-fog, oit-partial-render, lit-grid-half, reactive-pane) under API and shader validation, option off, one process per key, 169
+image files, 169 identical.  The runner exited 1 for 12 of the 16 keys on BOTH binaries (the same 12: a key run alone lacks the partner captures its
+evaluation reads, verified on `oit-planes-1`: "missing oit-backdrop@validate/engine.pfm"; a partial selection, not an engine fault; the images are the
+evidence).  A second hold then captured the 53 remaining capture keys of the OIT and cull families (`tests-oit-rest.keys`: backdrop, 6 and 8 planes, order
+shuffles and reversals, overflow views and opaque twins, the sort-limit pair, the cull and partial-render variants, the RT and normal-texture cull
+variants) in ONE `f16_check` process per binary: GREEN (exit 0) on both, 452 image files, 452 identical, 0 differing, 0 missing.  Together 621 images of
+the pure OIT family are bit for bit equal to the baseline binary.

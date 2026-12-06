@@ -1,0 +1,4 @@
+files compared: 183 identical 183 differing 0 missing 0
+  lf: identical 18 differing 0 missing 0
+  lt: identical 58 differing 0 missing 0
+  tt: identical 107 differing 0 missing 0

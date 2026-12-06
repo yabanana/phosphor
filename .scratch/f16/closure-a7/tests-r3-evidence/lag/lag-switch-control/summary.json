@@ -1,0 +1,13 @@
+{
+  "rig": "switch",
+  "control": "no-reset",
+  "lag_resets": [
+    0
+  ],
+  "lag_reset_count": 1,
+  "deferred_draws": 0,
+  "deferred_frames_total": 0,
+  "gpu_allocations": 815,
+  "exit": 1,
+  "reason": "transparency.lag_resets is [0], expected the switch frames of the module's bench [0, 160]; transparency.lag_reset_count is 1, expected 2 (the switch frames of the module's bench)"
+}

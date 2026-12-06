@@ -1,0 +1,5 @@
+files compared: 9 identical 9 differing 0 missing 0
+  layer-height: identical 3 differing 0 missing 0
+  layer-mask: identical 2 differing 0 missing 0
+  layer-tex: identical 2 differing 0 missing 0
+  stack-visibility: identical 2 differing 0 missing 0

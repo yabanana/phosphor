@@ -1,0 +1,18 @@
+{
+  "rig": "region",
+  "control": null,
+  "lag_resets": [
+    0,
+    30,
+    60,
+    90,
+    120,
+    150
+  ],
+  "lag_reset_count": 6,
+  "deferred_draws": 0,
+  "deferred_frames_total": 0,
+  "gpu_allocations": 19,
+  "exit": 0,
+  "reason": ""
+}

@@ -1,0 +1,13 @@
+{
+  "rig": "epoch",
+  "control": "no-reset",
+  "lag_resets": [
+    0
+  ],
+  "lag_reset_count": 1,
+  "deferred_draws": 0,
+  "deferred_frames_total": 0,
+  "gpu_allocations": 19,
+  "exit": 1,
+  "reason": "transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change"
+}
