@@ -942,20 +942,15 @@ static float visibilityStackAlpha(const device GPUMaterial *materials, uint mate
 fragment uint visibility_alpha_fs(VisibilityFragment in [[stage_in]], const device GPUMaterial *materials [[buffer(3)]],
                                   const device VisibilityTextureHandle *textures [[buffer(5)]],
                                   constant GPUTemporalParams &temporal [[buffer(16)]]) {
-    // F16.43: the explicit footprint of the _lit entry point below and of the Transparency fragments, in every lighting
-    // configuration: an implicit LOD with bias(mipBias) is evaluated differently at mip-boundary texels (G43), so a blended
-    // cut-out and its opaque alpha test disagreed under legacy lighting.  The indexed overflow pass (forward_surface_fs) has the
-    // same form; forward_fs (the indexed forward path without --post) keeps its raw derivatives.
+    // Preserve the F7/F8 forward-reference contract. F10 lighting receivers
+    // use the separate explicit-footprint entry point below.
     const GPUMaterial material = materials[in.vert.materialIndex];
     constexpr sampler sampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
-    const float footprintScale = exp2(temporal.mipBias);
-    const float2 uvDx = dfdx(in.vert.uv) * footprintScale;
-    const float2 uvDy = dfdy(in.vert.uv) * footprintScale;
     float alpha =
         material.baseColor[3] *
         (material.baseColorTex == INVALID_TEXTURE_INDEX
              ? 1.0f
-             : float(half(textures[material.baseColorTex].tex.sample(sampling, in.vert.uv, gradient2d(uvDx, uvDy)).a)));
+             : float(half(textures[material.baseColorTex].tex.sample(sampling, in.vert.uv, bias(temporal.mipBias)).a)));
     alpha *= visibilityStackAlpha(materials, in.vert.materialIndex, textures, temporal, in.vert.uv); // F15.4 (ticket 23)
     if (alpha < material.alphaCutoff)
         discard_fragment();
@@ -991,17 +986,15 @@ fragment uint visibility_alpha_tt_fs(VisibilityFragment in [[stage_in]], const d
                                      const device VisibilityTextureHandle *textures [[buffer(5)]],
                                      constant GPUTemporalParams &temporal [[buffer(16)]],
                                      constant FrameConstants &frame [[buffer(0)]]) {
-    // F16.43: the explicit footprint of visibility_alpha_lit_tt_fs (see visibility_alpha_fs), transformed with the uv.
     const GPUMaterial material = materials[in.vert.materialIndex];
     constexpr sampler sampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
-    const float footprintScale = exp2(temporal.mipBias);
-    float2 uv = in.vert.uv, uvDx = dfdx(in.vert.uv) * footprintScale, uvDy = dfdy(in.vert.uv) * footprintScale;
-    texXfUvOn(texXfForOn(frame.materialExtensions, material.flags, material.textureTransformIndex), TT_SLOT_BASE_COLOR, uv, uvDx, uvDy);
+    float2 uv = in.vert.uv, noDx = float2(0.0f), noDy = float2(0.0f); // implicit derivatives follow the transformed uv
+    texXfUvOn(texXfForOn(frame.materialExtensions, material.flags, material.textureTransformIndex), TT_SLOT_BASE_COLOR, uv, noDx, noDy);
     float alpha =
         material.baseColor[3] *
         (material.baseColorTex == INVALID_TEXTURE_INDEX
              ? 1.0f
-             : float(half(textures[material.baseColorTex].tex.sample(sampling, uv, gradient2d(uvDx, uvDy)).a)));
+             : float(half(textures[material.baseColorTex].tex.sample(sampling, uv, bias(temporal.mipBias)).a)));
     alpha *= visibilityStackAlpha(materials, in.vert.materialIndex, textures, temporal, in.vert.uv); // F15.4 (ticket 23)
     if (alpha < material.alphaCutoff)
         discard_fragment();
@@ -1076,20 +1069,15 @@ visibility_mesh_vc(VisibilityMeshVC out, const object_data MeshletPayload &paylo
 fragment uint visibility_alpha_vc_fs(VisibilityFragmentVC in [[stage_in]], const device GPUMaterial *materials [[buffer(3)]],
                                   const device VisibilityTextureHandle *textures [[buffer(5)]],
                                   constant GPUTemporalParams &temporal [[buffer(16)]]) {
-    // F16.43: the explicit footprint of the _lit entry point below and of the Transparency fragments, in every lighting
-    // configuration: an implicit LOD with bias(mipBias) is evaluated differently at mip-boundary texels (G43), so a blended
-    // cut-out and its opaque alpha test disagreed under legacy lighting.  The indexed overflow pass (forward_surface_fs) has the
-    // same form; forward_fs (the indexed forward path without --post) keeps its raw derivatives.
+    // Preserve the F7/F8 forward-reference contract. F10 lighting receivers
+    // use the separate explicit-footprint entry point below.
     const GPUMaterial material = materials[in.vert.materialIndex];
     constexpr sampler sampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
-    const float footprintScale = exp2(temporal.mipBias);
-    const float2 uvDx = dfdx(in.vert.uv) * footprintScale;
-    const float2 uvDy = dfdy(in.vert.uv) * footprintScale;
     float alpha =
         material.baseColor[3] *
         (material.baseColorTex == INVALID_TEXTURE_INDEX
              ? 1.0f
-             : float(half(textures[material.baseColorTex].tex.sample(sampling, in.vert.uv, gradient2d(uvDx, uvDy)).a)));
+             : float(half(textures[material.baseColorTex].tex.sample(sampling, in.vert.uv, bias(temporal.mipBias)).a)));
     alpha *= visibilityStackAlpha(materials, in.vert.materialIndex, textures, temporal, in.vert.uv); // F15.4 (ticket 23)
     if (alpha * in.vert.color.a < material.alphaCutoff)
         discard_fragment();
@@ -1125,17 +1113,15 @@ fragment uint visibility_alpha_tt_vc_fs(VisibilityFragmentVC in [[stage_in]], co
                                      const device VisibilityTextureHandle *textures [[buffer(5)]],
                                      constant GPUTemporalParams &temporal [[buffer(16)]],
                                      constant FrameConstants &frame [[buffer(0)]]) {
-    // F16.43: the explicit footprint of visibility_alpha_lit_tt_fs (see visibility_alpha_fs), transformed with the uv.
     const GPUMaterial material = materials[in.vert.materialIndex];
     constexpr sampler sampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
-    const float footprintScale = exp2(temporal.mipBias);
-    float2 uv = in.vert.uv, uvDx = dfdx(in.vert.uv) * footprintScale, uvDy = dfdy(in.vert.uv) * footprintScale;
-    texXfUvOn(texXfForOn(frame.materialExtensions, material.flags, material.textureTransformIndex), TT_SLOT_BASE_COLOR, uv, uvDx, uvDy);
+    float2 uv = in.vert.uv, noDx = float2(0.0f), noDy = float2(0.0f); // implicit derivatives follow the transformed uv
+    texXfUvOn(texXfForOn(frame.materialExtensions, material.flags, material.textureTransformIndex), TT_SLOT_BASE_COLOR, uv, noDx, noDy);
     float alpha =
         material.baseColor[3] *
         (material.baseColorTex == INVALID_TEXTURE_INDEX
              ? 1.0f
-             : float(half(textures[material.baseColorTex].tex.sample(sampling, uv, gradient2d(uvDx, uvDy)).a)));
+             : float(half(textures[material.baseColorTex].tex.sample(sampling, uv, bias(temporal.mipBias)).a)));
     alpha *= visibilityStackAlpha(materials, in.vert.materialIndex, textures, temporal, in.vert.uv); // F15.4 (ticket 23)
     if (alpha * in.vert.color.a < material.alphaCutoff)
         discard_fragment();

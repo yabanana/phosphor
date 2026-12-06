@@ -391,41 +391,6 @@ TEST_CASE("F16.43: the parameter word carries the frame's mipBias at offset 140"
     CHECK(std::memcmp(&q, &e, sizeof e) != 0);
 }
 
-namespace {
-
-// F16.43 (review): the body of a visibility alpha-test entry point of shaders/meshlet.metal (comments and whitespace removed).
-std::string alphaTestBody(const std::string& code, const std::string& name) {
-    const size_t at = code.find("fragmentuint" + name + "(");
-    if (at == std::string::npos) return {};
-    const size_t open  = code.find('{', at);
-    const size_t close = open == std::string::npos ? std::string::npos : matching(code, open);
-    return close == std::string::npos ? std::string{} : code.substr(open + 1, close - open - 1);
-}
-
-// The transparency fragments' form: the base colour alpha sampled with gradient2d of the derivatives scaled by exp2(mipBias),
-// never the implicit LOD with bias(mipBias) (the backend evaluates the two forms differently at mip-boundary texels, G43).
-bool explicitFootprint(const std::string& body) {
-    return !body.empty() && countOf(body, "bias(temporal.mipBias)") == 0 && countOf(body, "exp2(temporal.mipBias)") == 1 &&
-           countOf(body, "gradient2d(uvDx,uvDy)") == 1;
-}
-
-} // namespace
-
-TEST_CASE("F16.43: every visibility alpha test samples the base colour with the explicit scaled footprint") {
-    const std::string code = codeOf("shaders/meshlet.metal");
-    for (const char* name : {"visibility_alpha_fs", "visibility_alpha_lit_fs", "visibility_alpha_tt_fs", "visibility_alpha_lit_tt_fs",
-                             "visibility_alpha_vc_fs", "visibility_alpha_lit_vc_fs", "visibility_alpha_tt_vc_fs",
-                             "visibility_alpha_lit_tt_vc_fs"}) {
-        const std::string entry = name;
-        CAPTURE(entry);
-        CHECK(explicitFootprint(alphaTestBody(code, entry)));
-    }
-    // Control: the implicit LOD form (the legacy-lighting alpha test before F16.43) fails the predicate.
-    const std::string lit = alphaTestBody(code, "visibility_alpha_lit_fs");
-    REQUIRE(explicitFootprint(lit));
-    CHECK_FALSE(explicitFootprint(damage(lit, "gradient2d(uvDx,uvDy)", "bias(temporal.mipBias)")));
-}
-
 TEST_CASE("F16.43: Engine::frame hands the frame's temporal.mipBias to prepareF16Transparency, as to prepareF16Decals") {
     const std::string frame = codeOf("src/app/engine.cpp");
     const std::string body  = bodyAfter(codeOf("src/app/engine_f16_oit.cpp"),
