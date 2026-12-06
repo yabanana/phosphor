@@ -81,3 +81,16 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
 - No compile inside the GPU lane: `prebuild` builds every patched / marker binary beforehand (APFS clones + incremental builds, two
   slots), reusing attempt-6 markers whose commit is unchanged.
 - Device runs of non-critical WPs are batched into one weight-2 session each.
+
+## Engine-freeze checklist (before attempt 7)
+
+1. All engine WPs merged after independent review (R7, O7DEC, OIT5, G43, F78, EXCL engine parts, STEPS `--switch-sequence` (reviewed by the orchestrator), PAR5 fixture).
+2. `tools/harvest_pipelines.sh` on the frozen tree (38b2:128: `decal-features-unlit` misses `phx_exact::visibility_resolve`, stale descriptor);
+   descriptor count against the limit 2876; the `pipelines script` unit test green.
+3. macOS ctest, `tools/linux_container_check.sh` (Linux ctest + metal_syntax_check), `tools/f16_gates.py --only <CPU gates>`.
+4. Closure manifest merged (`tools/f16_closure_merge.py`), `check-manifest` 0 problems, driver tests green; superseded steps marked
+   (22.a8 -> 22.a8r, 6.14a.d12 -> a7s.14a-d12-*); duplicate 18.1 / 35a.p5k1 resolved.
+5. `prebuild`: markers (reused from a6 where the commit is unchanged), -f3 markers, patch-run binaries, the denoised-factory variant.
+6. Disk: free attempt-6 PFM captures once attempt 7's matching rows exist (attempt 6 = 128 GB, free 108 GiB at 15:00).
+7. Invocations: (A) correctness rows, (B) closure manifest on the same binary sha256, (C) timing rows + the orchestrator's cost windows
+   (row 7, tiny-quad R27, 01a A/A, 09a/12/13b costs, 28.k2 / 29.h1 / 29.h2) on a quiet machine, AC power, `.noindex` output folders.
