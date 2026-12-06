@@ -25,8 +25,17 @@ parts, notes) belong in `.scratch/f16/closure-a7/steps-notes/`: in `steps/` the 
 Supersession (bat2): an entry that replaces an existing one names it in `"supersedes": [...]` (the merge applies it to the old files
 and drops the field from 46c.json): `"<brief>.<id>"` (an entry: it becomes class `superseded`, `by` = every claiming 46c id),
 `"gate:<brief>:<gate id>"` (a gates-map entry; row 17 skips a superseded 43 gate), `"selector:<row>:<key>"` (an f16-run of that row
-whose `only` names the key: rows.json gets a row exclusion naming the step, so the key has one judging entry).  Re-running the merge
+whose `only` names the key, or a patch-run whose embedded `run` is one: rows.json gets a row exclusion naming the step, so the key has
+one judging entry; an exclusion that already existed keeps its reason after ` || `).  A patch never forces a CMake `CACHE` entry
+(`tools/f16_patch_build.py` refuses it: the reused slot's CMakeCache.txt would keep it for later patches); set a normal variable.  Re-running the merge
 changes nothing once applied; `--check` reports a pending one; dropping a claim later does not restore the old entry.
+
+Shader validation (decision D1, refined 2026-12-06): a `command` that runs the renderer under `MTL_SHADER_VALIDATION=1` always passes
+`--no-pipeline-archive`, and `--pipeline-sync` unless the entry declares `"async": true` with `"async_why": "<one line>"` (a run that
+asserts counts, compile indices, graph dumps or the engine's own in-frame checks, never images: without `--pipeline-sync` the images
+depend on compile timing).  check-manifest refuses: `async` on a run that is not shader-validated or that passes `--pipeline-sync`;
+a `compare-files` side `step:<async id>`; any entry text that names an image (`.png` / `.pfm` / `.exr`) under `{STEP of <row>.<async
+id>}` or runs an image judge (`cmp`, `image_diff`, `*_compare.py`) in a text naming that folder; an async step comparing images itself.
 
 The closure brief is `.scratch/f16/briefs/46c.md` (generated: header, `## Orchestrator procedure` = the fragments' `.md` texts under
 `### <WP>` headings, then an empty-gates f16-brief fence) and the manifest is `tools/f16_battery/46c.json` (generated, with its

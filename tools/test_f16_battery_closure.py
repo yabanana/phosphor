@@ -160,6 +160,21 @@ class PatchTrees(GitCase):
         self.assertEqual(fake_build.builds, [])                                                   # a patch that does not apply is never built
         self.assertTrue(any("apply --check" in line for line in log))
 
+    def test_a_patch_that_forces_a_cache_entry_is_refused(self):
+        # bat3: the slots are reused across patches and `git checkout -f` does not reset build/f16-reference/CMakeCache.txt, so a patch that
+        # writes `set(X ON CACHE BOOL "..." FORCE)` would leave X ON for every later patch built in that slot (option() keeps a cached value)
+        self.commit_file("cmake/App.cmake", 'option(F "flag" OFF)\n')
+        commit = git(self.phase, "rev-parse", "HEAD")
+        forced = self.dir / "forced.patch"
+        forced.write_bytes(b'--- a/cmake/App.cmake\n+++ b/cmake/App.cmake\n@@ -1 +1 @@\n-option(F "flag" OFF)\n+set(F ON CACHE BOOL "flag" FORCE)\n')
+        with self.assertRaisesRegex(RuntimeError, "CACHE"):
+            self.cache().ensure(commit, forced, hashlib.sha256(forced.read_bytes()).hexdigest(), 0)
+        self.assertEqual(fake_build.builds, [])
+        plain = self.dir / "plain.patch"   # a normal variable shadows the cached OFF only while the patch is applied: accepted
+        plain.write_bytes(b'--- a/cmake/App.cmake\n+++ b/cmake/App.cmake\n@@ -1 +1 @@\n-option(F "flag" OFF)\n+set(F ON)\n')
+        folder, how = self.cache().ensure(commit, plain, hashlib.sha256(plain.read_bytes()).hexdigest(), 0)
+        self.assertIn("built in slot s0", how)
+
     def test_a_failed_build_leaves_no_key_folder(self):
         def failing(argv, cwd=None, timeout=None, env=None):
             if any(str(a).endswith("heavy_lock.py") for a in argv):

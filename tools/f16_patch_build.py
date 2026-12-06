@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import threading
 from datetime import datetime, timezone
@@ -195,6 +196,13 @@ class PatchCache:
         return slot
 
     def _apply(self, tree, tree_root, patch):
+        # the slots are reused across patches and a checkout does not reset build/f16-reference/CMakeCache.txt: a forced cache entry would
+        # outlive its patch (option() keeps a cached value), so a patch sets a normal variable instead (bat3, the denoised-factory patch)
+        forced = [line for line in pathlib.Path(patch).read_text(errors="replace").splitlines()
+                  if line.startswith("+") and not line.startswith("+++") and re.search(r"\bCACHE\b.*\bFORCE\b", line)]
+        if forced:
+            raise RuntimeError(f"{patch}: a patch must not force a CMake CACHE entry (it would persist in the reused slot's CMakeCache.txt "
+                               f"for later patches): {forced[0][1:].strip()}")
         tree.git("apply", "--check", patch, cwd=tree_root)
         tree.git("apply", patch, cwd=tree_root)
 

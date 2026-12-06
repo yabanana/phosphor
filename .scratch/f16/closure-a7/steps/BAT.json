@@ -213,7 +213,7 @@
     "class": "step",
     "row": 22,
     "type": "command",
-    "why": "decision D1: 37.c1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path stays API-only by D1)",
+    "why": "decision D1: 37.c1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; D1 coverage (37 decal-mask-appear; the twin adds --pipeline-sync, the no-sync path keeps its API-only layer)",
     "argv": [
       "{LOCK}",
       "zsh",
@@ -239,7 +239,7 @@
     "class": "step",
     "row": 22,
     "type": "command",
-    "why": "decision D1: 38b1.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path cannot be shader-validated under D1)",
+    "why": "decision D1: 38b1.d1's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 38b1:243 (decal-appear readiness rig with sync: the no-sync readiness path keeps its API-only layer)",
     "argv": [
       "{LOCK}",
       "zsh",
@@ -421,7 +421,7 @@
     "class": "step",
     "row": 22,
     "type": "command",
-    "why": "decision D1: 41.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 41:196 (decal-attached with sync: the no-sync readiness path stays API-only by D1)",
+    "why": "decision D1: 41.e's renderer arguments under API + shader validation with --no-pipeline-archive --pipeline-sync; box 41:196 (decal-attached with sync: the no-sync readiness path keeps its API-only layer)",
     "argv": [
       "{LOCK}",
       "zsh",

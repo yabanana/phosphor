@@ -282,6 +282,30 @@ class Supersession(unittest.TestCase):
                 cm.supersede(self.dir, cm.supersession_claims([("TINY", [entry], "t")]))
         self.assertEqual((self.dir / "22.json").read_text(), INDENTED_22)   # nothing written
 
+    def test_a_patch_run_embedding_an_f16_run_takes_an_excluded_key_and_keeps_the_old_reason(self):
+        # bat3: STEPS2's 20a gate is a patch-run whose embedded f16-run judges reactive-pane-denoised, a key rows.json already excludes
+        gate = {"id": "STEPS2.g", "anchor": "the twelve-char anchor", "class": "step", "row": 18, "type": "patch-run", "base": "root",
+                "patch": "p.patch", "patch_sha256": "0" * 64, "expect": "green", "why": "w", "supersedes": ["selector:18:k1"],
+                "run": {"type": "f16-run", "only": ["k1"], "out": "own", "expect": "green"}}
+        self.assertEqual([p.name for p in self.apply([("STEPS2", [gate], "t")])], ["rows.json"])
+        reason = json.loads((self.dir / "rows.json").read_text())["exclusions"]["18"]["k1"]
+        self.assertEqual(reason, "one judging entry per key: 46c.STEPS2-g judges it in its own invocation (closure fragment STEPS2, merged by "
+                                 "tools/f16_closure_merge.py) || r1")
+        self.assertEqual(self.apply([("STEPS2", [gate], "t")]), {})                                   # re-run: nothing to change
+        command_run = dict(gate, run={"type": "command", "argv": ["true"], "expect_exit": 0})
+        with self.assertRaises(cm.MergeError):                                                       # the embedded run must be an f16-run
+            cm.supersede(self.dir, cm.supersession_claims([("STEPS2", [command_run], "t")]))
+
+    def test_an_indented_gates_entry_keeps_the_file_layout(self):
+        # bat3: 20a1.json's gates map is indented (43.json's is one line per gate): the rewritten member stays under its key's indentation
+        (self.dir / "20a1.json").write_text('{\n  "brief": "20a1",\n  "gates": {\n    "G-A": {\n      "class": "gate",\n      "why": "a",\n'
+                                            '      "row": 18\n    },\n    "G-B": {\n      "class": "gate",\n      "why": "b",\n      "row": 18\n'
+                                            '    }\n  },\n  "steps": []\n}\n')
+        self.apply([("TINY", [command("20a1.x", ["true"], supersedes=["gate:20a1:G-A"])], "t")])
+        text = (self.dir / "20a1.json").read_text()
+        self.assertIn('    "G-A": {\n      "class": "superseded",\n      "by": "46c.TINY-20a1-x",\n', text)
+        self.assertIn('(closure fragment TINY, merged by tools/f16_closure_merge.py)"\n    },\n    "G-B": {\n', text)
+
     def test_the_merged_entry_carries_no_supersedes_field(self):
         steps = cm.render(self.fragments, BASE)[1]
         self.assertFalse([s["id"] for s in steps if cm.SUPERSEDES in s])

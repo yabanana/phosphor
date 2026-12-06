@@ -160,7 +160,7 @@ NONE_TOOLS = ("tools/f16_user_presets.py", "tools/syntax_check_macos.sh", "tools
               "tools/f16_activation_allocations.py", "tools/f16_particles_reference.py")   # the last: CPU numpy on dumps (closure a7, PAR5)
 NONE_COMMANDS = ("ctest", "git", "stat", "jq", "diff", "cmp", "test", "shasum", "ls", "true", "echo")
 DECLARABLE_LOCKS = ("none", "self", "gpu_lock")
-SHADER_VALIDATION_FLAGS = ("--no-pipeline-archive", "--pipeline-sync")   # decision D1 (2026-12-06): what every shader-validated renderer run carries
+SHADER_VALIDATION_FLAGS = ("--no-pipeline-archive", "--pipeline-sync")   # decision D1 (2026-12-06): what a shader-validated renderer run carries (an `async: true` step: the first only)
 CLOSURE_BRIEFS = ("46c",)   # closure round (attempt 7): the one ticket-46 brief that is a manifest brief (tools/f16_closure_merge.py writes it)
 TIMING_TOOLS = ("tools/f16_costs.py", "tools/f16_band.py")   # closure round: timing tools run only in row 24 (the quiet, last invocation)
 # BUSY_RULES: the busy exit code of each tool (module docstrings / lines of brief 46a "Code at the base"; NOT all 4).
@@ -189,7 +189,7 @@ BRIEF_FENCE = "```json f16-brief"
 TYPE_FIELDS = {  # B2 step types: type -> (required fields, optional fields)
     "f16-run": (("only", "out", "expect"), ("variant", "family", "signal", "extra", "validate", "timeout")),
     "compare-files": (("left", "right"), ()),
-    "command": (("argv", "expect_exit"), ("env", "lock", "expect_regex", "reject_regex", "timeout", "disk_gib", "min_free_gib")),
+    "command": (("argv", "expect_exit"), ("env", "lock", "expect_regex", "reject_regex", "timeout", "disk_gib", "min_free_gib", "async", "async_why")),
     "log-check": (("out", "keys"), ("suffix", "require", "forbid")),
     "report-check": (("out", "keys", "fields"), ("suffix",)),
     "gate": (("ticket", "gates"), ()),
@@ -1298,6 +1298,15 @@ def _parse_type(etype, raw, fail):
             fail("env must map names to texts")
         elif "env" in raw:
             spec["env"] = dict(raw["env"])
+        # decision D1 refined (2026-12-06): a shader-validated run without --pipeline-sync declares `async: true` with `async_why`
+        if "async" in raw and raw["async"] is not True:
+            fail("async must be true when present")
+        elif ("async" in raw) != ("async_why" in raw):
+            fail("async: true and async_why (why this shader-validated run has no --pipeline-sync) go together")
+        elif "async" in raw and not (_is_str(raw["async_why"]) and "\n" not in raw["async_why"]):
+            fail("async_why must be a non-empty single line")
+        elif "async" in raw:
+            spec.update({"async": True, "async_why": raw["async_why"]})
         for key in ("expect_regex", "reject_regex"):
             if key in raw and (value := _regex_values(raw, key, fail)) is not None:
                 spec[key] = value
@@ -1613,8 +1622,46 @@ def _resolve_out(data, name, label, field_name, out, lenient):
         data.add(name, f"{label}: {field_name}: {out['ref']} is not a step that runs")
     elif out["kind"] == "marker" and not (target.cls == "marker" and target.marker == out["marker"]):
         data.add(name, f"{label}: {field_name}: {out['ref']} is not a marker step of marker {out['marker']}")
+    elif field_name in ("left.out", "right.out") and target.type == "command" and target.spec.get("async"):
+        data.add(name, f"{label}: {field_name}: {out['ref']} is an async step (shader-validated without --pipeline-sync, decision D1): its "
+                       f"outputs depend on compile timing and are never compared")
     else:
         out["id"] = f"{target.row}.{target.id}"
+
+
+IMAGE_FILE = re.compile(r"\.(?:png|pfm|exr)\b", re.IGNORECASE)
+IMAGE_COMPARE = re.compile(r"(?:^|[\s;&|(/])(?:cmp|image_diff|[\w-]*_compare\.py)(?:\s|$)")   # an identity / image judge
+STEP_OF_REF = re.compile(r"\{STEP of (\d+)\.([^{}]+)\}(\S*)")   # row, file id, the path that follows
+
+
+def _texts(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _texts(item)
+
+
+def _async_image_uses(data, name, entry):
+    """Decision D1 refined: no entry reads an image file of an async step (`{STEP of <row>.<id>}/...png|pfm|exr`) or runs an image
+    judge (cmp / image_diff / *_compare.py) in a text that names an async step's folder, and an async step compares no image itself."""
+    texts = list(_texts(entry.spec))
+    if entry.type == "command" and entry.spec.get("async") and any(IMAGE_COMPARE.search(t) and IMAGE_FILE.search(t) for t in texts):
+        data.add(name, f"{entry.id}: an async step (decision D1) compares images itself")
+    for text in texts:
+        for found in STEP_OF_REF.finditer(text):
+            target = data.ids.get(found.group(2))
+            if target is None or not (target.type == "command" and target.spec.get("async")) or str(target.row) != found.group(1):
+                continue
+            if IMAGE_FILE.search(found.group(3)):
+                data.add(name, f"{entry.id}: reads the image {found.group(3)!r} of the async step {target.id} (decision D1: shader-validated "
+                               f"without --pipeline-sync, its images depend on compile timing and are never compared)")
+            elif IMAGE_COMPARE.search(text):
+                data.add(name, f"{entry.id}: runs an image judge in a command that reads the async step {target.id} (decision D1: "
+                               f"shader-validated without --pipeline-sync, its images depend on compile timing and are never compared)")
 
 
 def _cross_check(data, lenient):
@@ -1638,6 +1685,8 @@ def _cross_check(data, lenient):
                 _reference(data, name, entry.id, "owner id", entry.owner, owner_ids, "owner.json", lenient)
             for field_name, out in _outs(entry):
                 _resolve_out(data, name, entry.id, field_name, out, lenient)
+            if entry.type is not None:
+                _async_image_uses(data, name, entry)
         for gid, item in doc.gates.items():
             if item.get("marker"):
                 _reference(data, name, f"gates[{gid!r}]", "marker", item["marker"], marker_names, "markers.json", lenient)
@@ -1785,7 +1834,8 @@ def entry_step(entry):
     if etype == "command":
         return command_step(eid, name, spec["argv"], env=dict(spec.get("env", {})), cwd=cwd, expect_exit=spec["expect_exit"], expect_regex=spec.get("expect_regex"),
                             reject_regex=spec.get("reject_regex"), timeout=spec.get("timeout", DEFAULT_TIMEOUT), disk_gib=spec.get("disk_gib"),
-                            min_free_gib=spec.get("min_free_gib"), declared_lock=spec.get("lock"), args=dict(flags, type="command"), **common)
+                            min_free_gib=spec.get("min_free_gib"), declared_lock=spec.get("lock"),
+                            args=dict(flags, type="command", **({"async": True} if spec.get("async") else {})), **common)
     if etype == "gate":
         argv = ["python3", "-I", "{ROOT}/tools/f16_gates.py", "--ticket", spec["ticket"]]
         for gid in spec["gates"]:
@@ -2069,17 +2119,31 @@ _RENDERER_WORD = re.compile(r"(?:^|\s)(?:\{BIN\}|\{MBIN\}|\{BASE_BIN\}|\S*/phosp
 
 
 def shader_validation_problems(step):
-    """Decision D1 (2026-12-06): shader validation is allowed with RT kernels, but a command that runs the renderer under
-    MTL_SHADER_VALIDATION=1 (the step's env, an `env NAME=value` word or an assignment inside a zsh -c string) must pass both
-    --no-pipeline-archive (Metal rejects archive lookups under shader validation) and --pipeline-sync."""
+    """Decision D1 (2026-12-06, refined the same day): shader validation is allowed with RT kernels, but a command that runs the renderer
+    under MTL_SHADER_VALIDATION=1 (the step's env, an `env NAME=value` word or an assignment inside a zsh -c string) must pass
+    --no-pipeline-archive (Metal rejects archive lookups under shader validation) and --pipeline-sync, unless the step declares
+    `async: true` (with `async_why`): a run that asserts deferred-frame counts, never images (without --pipeline-sync the images depend
+    on compile timing; check-manifest refuses an image comparison on an async step's outputs)."""
     words = [*step.argv]
     text = " ".join(words)
     validated = step.env.get("MTL_SHADER_VALIDATION") == "1" or re.search(r"(?:^|[\s;&|(])MTL_SHADER_VALIDATION=1(?:\s|$)", text) is not None
-    if not validated or not _RENDERER_WORD.search(text):
+    renderer = _RENDERER_WORD.search(text) is not None
+    asynchronous = bool(step.args.get("async"))
+
+    def has(flag):
+        return flag in words or re.search(rf"(?:^|\s){re.escape(flag)}(?:\s|$|;)", text) is not None
+
+    if asynchronous and not (validated and renderer):
+        return ["async: true on a step that runs no shader-validated renderer (it only lifts decision D1's --pipeline-sync rule)"]
+    if asynchronous and has("--pipeline-sync"):
+        return ["async: true on a run with --pipeline-sync (an async run compiles in the background: drop one of the two)"]
+    if not validated or not renderer:
         return []
-    missing = [flag for flag in SHADER_VALIDATION_FLAGS if flag not in words and not re.search(rf"(?:^|\s){re.escape(flag)}(?:\s|$|;)", text)]
+    required = ("--no-pipeline-archive",) if asynchronous else SHADER_VALIDATION_FLAGS
+    missing = [flag for flag in required if not has(flag)]
     return [f"MTL_SHADER_VALIDATION=1 renderer run without {' and '.join(missing)} (decision D1: archive lookups are rejected under shader "
-            f"validation, and a validated run compiles synchronously)"] if missing else []
+            f"validation; without --pipeline-sync the images depend on compile timing: a run that compares no image declares `async: true` "
+            f"with `async_why`)"] if missing else []
 
 
 def _entry_keys(entry):

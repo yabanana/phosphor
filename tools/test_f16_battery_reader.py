@@ -401,6 +401,43 @@ class ManifestValidation(Base):
         raw = entry("02.c", row=16, type="gate", ticket="44c", gates=["44c-RAW"])
         self.assertProblem(self.mutate(add(raw), setup=raw_flock_brief)[0], "02.c", "f16_corpus")
 
+    # decision D1 refined (2026-12-06, orchestrator): a shader-validated run always needs --no-pipeline-archive, and --pipeline-sync
+    # unless it declares `async: true` with `async_why`; an async step's images are never compared (they depend on compile timing)
+    SV_PLAIN = command("02.c", ["{LOCK}", "{BIN}", "--no-pipeline-archive", "--report", "{STEP}/report.json"], env={"MTL_SHADER_VALIDATION": "1"})
+    SV_ASYNC = dict(SV_PLAIN, **{"async": True, "async_why": "the ticket asserts deferred frames of a run without --pipeline-sync"})
+
+    @staticmethod
+    def add_02(*steps):
+        return lambda files: files["02.json"]["steps"].extend(dict(s, anchor=ANCHOR_02) for s in steps)
+
+    def test_shader_validation_without_sync_needs_async(self):
+        add, plain, asynchronous = self.add_02, self.SV_PLAIN, self.SV_ASYNC
+        self.assertProblem(self.mutate(add(plain))[0], "02.c", "without --pipeline-sync", "async")   # neither sync nor async: refused
+        self.assertEqual(self.mutate(add(asynchronous))[0], [])
+        self.assertProblem(self.mutate(add(asynchronous | {"argv": [*plain["argv"], "--pipeline-sync"]}))[0], "02.c", "async", "--pipeline-sync")
+        self.assertProblem(self.mutate(add(asynchronous | {"env": {}}))[0], "02.c", "async", "no shader-validated")
+        self.assertProblem(self.mutate(add(asynchronous | {"argv": ["{LOCK}", "{BIN}", "--report", "{STEP}/r.json"]}))[0], "02.c", "--no-pipeline-archive")
+        self.assertProblem(self.mutate(add(plain | {"async": True}))[0], "02.c", "async_why")
+        self.assertProblem(self.mutate(add(plain | {"async": "yes", "async_why": "w"}))[0], "02.c", "async must be true")
+
+    def test_an_async_step_is_never_image_compared(self):
+        add, plain, asynchronous = self.add_02, self.SV_PLAIN, self.SV_ASYNC
+        side = {"out": "step:02.c", "key": "k1", "files": ["engine.pfm"]}
+        compare = entry("02.d", row=4, type="compare-files", left=side, right={"out": "row18", "key": "k1", "files": ["engine.pfm"]})
+        self.assertProblem(self.mutate(add(asynchronous, compare))[0], "02.d", "02.c", "async step")
+        image = command("02.d", ["cmp", "{STEP of 4.02.c}/engine.png", "{STEP of 4.02.e}/engine.png"])
+        self.assertProblem(self.mutate(add(asynchronous, image))[0], "02.d", "image", "async step 02.c")
+        judge = command("02.d", ["zsh", "-c", "R={STEP of 4.02.c}; python3 -I tools/f16_lit_compare.py $R/a.pfm ref.pfm"], lock="none")
+        self.assertProblem(self.mutate(add(asynchronous, judge))[0], "02.d", "image judge", "async step 02.c")
+        synced = plain | {"argv": [*plain["argv"], "--pipeline-sync"]}
+        self.assertEqual(self.mutate(add(synced, image))[0], [])                                           # controls: a synced run,
+        self.assertEqual(self.mutate(add(synced, compare))[0], [])
+        report = command("02.d", ["jq", "-e", ".frames > 0", "{STEP of 4.02.c}/report.json"])
+        self.assertEqual(self.mutate(add(asynchronous, report))[0], [])                                    # and the async run's report
+        own =asynchronous | {"argv": ["{LOCK}", "zsh", "-c", "{BIN} --no-pipeline-archive --capture {STEP}/a.png; cmp {STEP}/a.png ref.png"],
+                              "lock": "gpu_lock"}
+        self.assertProblem(self.mutate(add(own))[0], "02.c", "compares images itself")
+
     def test_f16_run_sharing_a_key_with_rows_json(self):
         run = entry("01a.r", row=18, phase="post", anchor="Run the exactness capture twice", type="f16-run", only=["k1"], out="row18", expect="green")
 

@@ -31,10 +31,11 @@ EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 M1_LINE = r"^manifest \(briefs 14a,14a1,.*,26a1,26c\): \d+ steps, 15 weight-2 gates classified; 0 problems$"
 QUALITY_PYTHON = "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python"
 PLACEHOLDERS = frozenset("O PHASE ROOT B BIN DEBUG STEP MB MBIN MROOT MDEBUG SHA CHECK M U LOCK".split())
-# C3: the 15 weight-2 gates of the range: id -> (brief, class, row); 25B-RED is a marker gate, 20B1-CLIP is superseded.
+# C3: the 15 weight-2 gates of the range: id -> (brief, class, row); 25B-RED is a marker gate, 20B1-CLIP is superseded, 20A1-DENOISED is
+# superseded by the closure judge 46c.STEPS2-20a-gate (bat3: the denoised path is judged only on the denoised-factory variant).
 GATES = {
     "20A-EXACT-IDENTITY": ("20a", "row", 7), "20A-VISUAL-IDENTITY": ("20a", "row", 4),
-    "20A1-PANE": ("20a1", "gate", 18), "20A1-DENOISED": ("20a1", "gate", 18), "20A1-PARTICLES": ("20a1", "gate", 18),
+    "20A1-PANE": ("20a1", "gate", 18), "20A1-DENOISED": ("20a1", "superseded", None), "20A1-PARTICLES": ("20a1", "gate", 18),
     "20B-LAG-FLAGS": ("20b", "gate", 22), "20B-EXACT-IDENTITY": ("20b", "row", 7), "20B-VISUAL-IDENTITY": ("20b", "row", 4),
     "20B1-CLIP": ("20b1", "superseded", None), "20B1-F7F8": ("20b1", "gate", 20),
     "25B-RED": ("25b", "marker", 18),
@@ -216,6 +217,7 @@ class RangeCase(unittest.TestCase):
         red = self.docs["25b"]["gates"]["25B-RED"]
         self.assertEqual(red["marker"], "pre-26")
         self.assertIs(red["required"], True)
+        self.assertEqual(self.docs["20a1"]["gates"]["20A1-DENOISED"]["by"], "46c.STEPS2-20a-gate")
 
     def test_m3_blend_air_is_superseded_by_27b(self):
         self.assertNotIn("26C-BLEND-AIR", self.docs["26c"]["gates"])
