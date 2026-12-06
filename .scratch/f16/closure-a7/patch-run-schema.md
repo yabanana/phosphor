@@ -65,11 +65,12 @@ Fields:
   `tools/f16_band.py`) only in row 24 (check-manifest refuses them elsewhere).
 
 Execution: the plan expands a patch-run into `<row>.<id>.build` (builtin: the patch tree from the cache, else built now) and
-`<row>.<id>` (the run).  The patch tree is `<cache>/<key>/root` with `key = <base tree hash[:12]>-<patch sha256[:12]>` and
+`<row>.<id>` (the run).  The patch tree is `<cache>/<key>/root` with `key = <base commit[:12]>-<patch sha256[:12]>` and
 `<cache>` = `{PHASE}/build/f16-patch-cache`: a registered detached worktree of the base commit holding the patched files (its
-`git diff` is the patch; recorded in the build step's log) and an APFS clone of the build that compiled them; `build.json` records the
-base commit, tree, patch sha256 and the binary sha256 (phosphor, metallib, archive).  A cached tree is reused only when all of these
-match and the binaries still hash to the record.  Builds run in two persistent build slots (`<cache>/slots/s0`, `s1`: worktrees with
+`git status` is the patch's footprint; recorded in the build step's log) and an APFS clone of the build that compiled them; `build.json`
+records the base commit, the source key (sha256 of the binary-relevant `git ls-tree` lines, `tools/f16_patch_build.py`), the patch sha256
+and the binary sha256 (phosphor, metallib, archive).  A cached tree is reused only when all of these match and the binaries still hash to
+the record; a tree of another commit with the same source key and patch (a binary-neutral delta) is cloned instead of built.  Builds run in two persistent build slots (`<cache>/slots/s0`, `s1`: worktrees with
 their own f16-reference build) so every patch after the first is an INCREMENTAL Release build: the slot is reset to the base commit
 (`git checkout -f`, `git clean` of untracked non-ignored files), the patch applied, `cmake --build -j 4` under
 `heavy_lock.py --weight 1`, then the tree and build are cloned (`cp -cR`, clonefile) into the key folder.  A clone at a new path
@@ -77,5 +78,19 @@ cannot be built incrementally in place (every compile command embeds the tree's 
 `PHOSPHOR_RENDERER_SOURCE_DIR`), hence the slots; the patched binary embeds its slot's source path, used only by the Debug hot
 reloader.
 
-`python3 -I tools/f16_battery.py prebuild OUT [--manifest DIR] [--reuse-markers DIR]` builds every patch tree and every marker of the
-plan before the GPU rows (two at a time, heavy_lock weight 1); `run` then finds them in the cache.
+`python3 -I tools/f16_battery.py prebuild OUT [--manifest DIR] [--markers required|all] [--reuse-markers DIR]` builds every marker of
+the selection and every patch tree before the GPU rows (two at a time, heavy_lock weight 1, `-j 4`; one line per job in
+`OUT/prebuild.jsonl`, logs in `OUT/prebuild/`); `--reuse-markers build/f16-final-a6` clones an attempt-6 marker tree whose commit is
+identical and whose `binary.sha256` still verifies (the copy is re-hashed; `prebuilt.json`).  `run` then finds them: row 1.8 skips a
+marker whose `binary.sha256` verifies and `<id>.build` finds the cached tree (it builds in slot s0 only when prebuild did not run).
+
+## 3. Invocations by binary identity; timing last
+
+- A later `run` on the same OUT is allowed on the SAME binary when every path changed between the root's commit (`OUT/heads.jsonl`,
+  else `head.txt`) and HEAD is binary-neutral (`tools/f16_patch_build.py` `binary_relevant`: `src`, `shaders`, `cmake`, the CMake
+  files, `tests`, `bench`, `assets`, and the C/C++ / CMake build inputs under `tools/` are relevant; `.scratch`, docs and the Python /
+  shell tools are not).  `run` then moves the battery root to HEAD (`git checkout --detach`, builds untouched), appends
+  `{"head", "from", "paths", "binary_sha256"}` to `OUT/heads.jsonl`, and plans step `0.8 tree delta` (logs every path and re-verifies
+  `binary.sha256`; FAIL when the binary changed).  A binary-relevant delta is a usage error (exit 2) naming the paths.  `plan` shows 0.8.
+- Row 24 (`--row 24` alone, last): the invocation and its first step `24.pre0` refuse while `heavy_lock.py status` lists any holder
+  or waiter (a build holds weight 1, a GPU run weight 2) or `ps` shows ninja / `cmake --build` / clang / metal; the 01a-QUIET gate stays.
