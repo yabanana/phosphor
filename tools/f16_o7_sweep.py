@@ -290,7 +290,9 @@ def run_one(config, args, out_dir):
         except (OSError, ValueError):
             continue
     total, frames, later = parse_trace(text)
+    # `--debug-meshlets-corrupt` runs (the forced-overflow rigs of ticket 38c and its controls) exit 1 by design: their check must FAIL.
     result = {"name": config["name"], "mode": args.mode, "validate": args.validate, "exit": exit_code, "seconds": round(time.time() - started, 1),
+              "expect_exit": 1 if "--debug-meshlets-corrupt" in command else 0,
               "gpu_allocations": report.get("gpu_allocations"), "traced_after_main_loop": total, "first_frame": None if -1 in frames else frames.get(0, 0),
               "after_first_frame": None if -1 in frames else total - frames.get(0, 0), "by_frame": {str(k): v for k, v in sorted(frames.items())},
               "labels_first_frame": first_frame_labels(text), "labels_after_first_frame": later, "captures": capture_hashes(folder, args.keep_captures)}
@@ -363,7 +365,7 @@ def main(argv=None):
     for config in configs:
         result = run_one(config, args, out_dir)
         results.append(result)
-        bad = result["exit"] != 0
+        bad = result["exit"] != result["expect_exit"]
         if args.mode in ("warmed", "twin") and not args.validate:
             bad = bad or result["gpu_allocations"] != 0
         if args.validate:
