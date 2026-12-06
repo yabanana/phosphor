@@ -1,0 +1,13 @@
+diff --git a/src/app/engine.cpp b/src/app/engine.cpp
+index aa4da66c..05fb6598 100644
+--- a/src/app/engine.cpp
++++ b/src/app/engine.cpp
+@@ -1653,7 +1653,7 @@ bool Engine::frame(float dt) {
+     if (!acquired) {
+         // F16 closure (OIT5, third review item 1): this iteration's scene sync never reaches the GPU and the next sync clears its
+         // deltas, so the next sync sends the whole mirror (one-off, counted like any full upload: a structure change, its bytes).
+-        store_->requestFullUpload();
++        // OIT5.drop-drawable control (tools/f16_battery/patches): the whole-upload request removed
+         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
+         pool->release();
+         return false;

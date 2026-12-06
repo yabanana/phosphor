@@ -80,3 +80,32 @@ runs WARM(240) with every edit measured -- `gpu_allocations` equals the sum of t
 the spawn frame 300, the grown ICB holds its bound within the slots, clean `TRANSPARENCY-GATE` line, `order_shortfall_frames` 0 -- and
 the same edits in a 360-frame warm-up (120 measured frames, `gpu_allocations` 0: O7 after the activation window).  The control
 no-spawn (toggle 200: the spawn after the run) must fail with `no run-time growth of the transparent order ICB`.
+
+### Unacquired iterations: the whole-mirror upload (OIT5.h .. OIT5.m, third review item 1)
+
+When `beginFrame` finds no drawable, the iteration's scene sync never reaches the GPU and the next sync clears its deltas (a
+pre-existing F5 loss; the order ICB's bound reads the applied flags, so the closure makes it matter).  The engine now calls
+`SceneStore::requestFullUpload()` in the unacquired branch: the next acquired frame uploads the whole mirror (one-off, counted like
+any F5 full upload: a structure change and its bytes; `Scene sync: whole scene mirror uploaded on frame N after an unacquired
+iteration`), and the particle step of the unsubmitted sync is undone (`ParticleStepControl::dropUnsubmittedSync`).  The emitter
+table, decals and lights are rebuilt and uploaded whole every sync (stateless).  `--debug-drop-drawable N` (debug only) treats
+`beginFrame` as unacquired once before every N-th produced frame (`DROP-DRAWABLE before frame N`).  Bench 8 rig (`--scene-blend 16`:
+library material i is BLEND when i % 16 == 15):
+
+    B8 = {BIN} --scene procedural --bench 8 --instances 20000 --scene-blend 16 --churn 64 --render-path visibility --geometry-path mesh
+         --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync
+    OIT5.h  B8 --frames 32 --warmup 0 --debug-gpu-scene 1 --debug-drop-drawable 5          exit 0, GPU-SCENE 32/32 PASS, 6 + 6 lines
+    OIT5.i  the same + --debug-meshlets 1 --debug-meshlets-corrupt count                   exit 1, GPU-SCENE PASS, shortfall 0, overflow 32
+    OIT5.j / OIT5.k  OIT5.h / OIT5.i under API + shader validation (--no-pipeline-archive)  run_checked PASS, f16_collect metal: nothing
+    OIT5.l  B8 --frames 60 --warmup 30 --debug-drop-drawable 5                              gpu_allocations 0, 18 whole-mirror uploads
+    OIT5.m  patch-run tools/f16_battery/patches/OIT5.drop-drawable-nofull.patch, OIT5.h's command: must FAIL GPU-SCENE (exit 1)
+
+OIT5.h: bench 8 with unacquired iterations -- `--debug-gpu-scene 1` (exact readback of every GPU scene buffer and
+`SceneStore::verifyAgainstEcs`) passes on every frame; the log (tee'd to `{STEP}/log.txt`) holds six `DROP-DRAWABLE` and six
+whole-mirror lines (exit 8 otherwise).  OIT5.i: the same with every frame overflowing (forced indexed overflow, exit 1 by design):
+GPU-SCENE passes, no `order icb` failure, the report's `transparency.order_shortfall_frames` 0 and `meshlets.overflow_frames` 32.
+OIT5.j: OIT5.h and OIT5.i under API + shader validation (OIT5.k is the overflow twin), both clean.
+OIT5.l: O7 with unacquired iterations in the measured frames -- the uploads reuse the store's buffers, `gpu_allocations` 0.
+OIT5.m: the control without the whole-mirror upload -- the patch removes `store_->requestFullUpload();` from the unacquired branch
+(the pre-fix engine); OIT5.h's command must fail the GPU-scene self-check on the first acquired frame after the first unacquired
+iteration.
