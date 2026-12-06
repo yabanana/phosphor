@@ -918,18 +918,60 @@ class ValidateForwarding(Env):
     def test_a_validate_run_gives_the_backend_the_layers_and_the_wrapper_shader_validation(self):
         code, folder = self.run_key("--validate")
         self.assertEqual(code, 0, self.stderr)
-        self.assertEqual(self.envs, [f16_check.VALIDATE_ENV] * 2)  # the gate run and the control run
-        self.assertEqual((folder / "args.txt").read_text().splitlines(), ["--frames", "8", "--no-pipeline-archive"])
+        sync = dict(f16_check.VALIDATE_ENV, **{f16_check.FORWARD_SYNC_ENV: "1"})
+        self.assertEqual(self.envs, [sync] * 2)  # the gate run and the control run
+        # decision D1: a shader-validated non-RT process gets --no-pipeline-archive and --pipeline-sync
+        self.assertEqual((folder / "args.txt").read_text().splitlines(), ["--frames", "8", "--no-pipeline-archive", "--pipeline-sync"])
         self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=1\n")
         result = json.loads((folder / "script-result.json").read_text())
         self.assertEqual(result["validation"]["modes"], {"shader": 1})
         self.assertEqual(result["validation"]["controls"], {"no-overflow": {"modes": {"shader": 1}, "messages": 0}})
 
-    def test_an_rt_renderer_gets_the_api_layer_only(self):
+    def test_an_rt_renderer_keeps_shader_validation_with_pipeline_sync(self):
+        # decision D1 (2026-12-06): the API-layer-only rule for `--rt on` is lifted; the RT process gets the same tokens as a non-RT one
         code, folder = self.run_key("--validate", args=("--rt", "off", "--rt", "on"))
         self.assertEqual(code, 0, self.stderr)
-        self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=\n")
-        self.assertEqual(json.loads((folder / "script-result.json").read_text())["validation"]["modes"], {"api": 1})
+        self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=1\n")
+        self.assertEqual((folder / "args.txt").read_text().splitlines(), ["--rt", "off", "--rt", "on", "--no-pipeline-archive", "--pipeline-sync"])
+        self.assertEqual(json.loads((folder / "script-result.json").read_text())["validation"]["modes"], {"shader": 1})
+
+    def test_an_async_readiness_rig_gets_no_pipeline_sync_and_is_judged_on_validation_only(self):
+        self.module("38c", 'KEYS = {"dec-nosync": {"gate": None, "kind": "script", "owner": "38c", "threshold": None, "controls": ["c"], '
+                           '"scene": None, "gated": True, "script": "tools/f16_decal_overflow_check.sh", "rig": "late", "async": True, '
+                           '"async_why": "the rig asserts deferred frames of a run without --pipeline-sync"}}\n'
+                           'ACTIVATES = ["dec-overflow", "dec-nosync"]\n')
+        out = self.out()
+        gate = self.backend(args=("--rt", "on"))
+        def failing(command, log, timeout, env=None):   # the backend's own verdict fails: set aside under --validate
+            gate(command, log, timeout, env)
+            return 1
+        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-nosync", "--validate", backend=failing)
+        self.assertEqual(code, 0, self.stderr)
+        folder = out / "dec-nosync@validate"
+        self.assertEqual(self.envs[0][f16_check.FORWARD_SYNC_ENV], "0")
+        self.assertEqual((folder / "args.txt").read_text().splitlines(), ["--rt", "on", "--no-pipeline-archive"])
+        self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=1\n")
+        self.assertEqual(json.loads((folder / "script-result.json").read_text())["judged"], "validation-only")
+        # control: without --validate the same key is judged by its backend (exit 1 fails it)
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-nosync", backend=failing), 1)
+        # control: a validation message still fails the async key
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-nosync", "--validate",
+                                   backend=self.backend(stderr="Metal Validation Error: x")), 6)
+
+    def test_async_needs_async_why_true_and_a_script_key(self):
+        base = ('"x": {"gate": None, "kind": "script", "owner": "38c", "threshold": None, "controls": [], "scene": None, "gated": True, '
+                '"script": "tools/a.sh", "rig": "r"')
+        for extra in (', "async": True', ', "async_why": "w"', ', "async": "yes", "async_why": "w"', ', "async": True, "async_why": ""',
+                      ', "async": True, "async_why": "a\\nb"'):
+            self.module("38c", f"KEYS = {{{base}{extra}}}}}\n")
+            with self.assertRaises(f16_check.RegistryError, msg=extra):
+                f16_check.load_registry(self.keys)
+        self.module("38c", 'KEYS = {"x": {"gate": None, "kind": "capture", "owner": "38c", "threshold": None, "controls": [], "scene": "s", '
+                           '"gated": True, "async": True, "async_why": "w"}}\n')
+        with self.assertRaises(f16_check.RegistryError):
+            f16_check.load_registry(self.keys)
+        self.module("38c", f'KEYS = {{{base}, "async": True, "async_why": "deferred frames"}}}}\n')
+        self.assertTrue(f16_check.load_registry(self.keys).keys["x"]["async"])
 
     def test_a_validation_message_on_the_renderer_stderr_fails_the_key(self):
         code, folder = self.run_key("--validate", stderr="-[MTLDebugRenderCommandEncoder draw]: Metal Validation Error: x")
@@ -950,7 +992,7 @@ class ValidateForwarding(Env):
         self.assertEqual(code, 0, self.stderr)
         self.assertEqual(self.envs, [None, None])
 
-    def test_a_self_check_gate_run_is_judged_and_an_rt_command_gets_the_api_layer(self):
+    def test_a_self_check_gate_run_is_judged_and_an_rt_command_keeps_shader_validation(self):
         self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\nACTIVATES = ['sc']\n")
         envs = []
         def fake(command, log_path, timeout, expected=0, env=None):
@@ -966,7 +1008,7 @@ class ValidateForwarding(Env):
         self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--validate",
                                    "--extra=--rt", "--extra=on", capture=fake), 0, self.stderr)
         self.assertEqual(envs[0], f16_check.VALIDATE_ENV)
-        self.assertEqual(envs[-1], f16_check.VALIDATE_API_ENV)
+        self.assertEqual(envs[-1], f16_check.VALIDATE_ENV)   # decision D1: an RT command keeps shader validation
 
 
 def kind_module(kind, passes, extra=""):

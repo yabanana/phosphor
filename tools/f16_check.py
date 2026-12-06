@@ -23,8 +23,10 @@ has `transparency.order_shortfall_frames` must have it 0 (a short transparent or
 binary that appends them to every renderer process (ForwardedBinary), a self-check command ends with them; under --family apple9 a
 backend run without a renderer process through the wrapper, or with a report that is not effective apple9, is invalid.  The folders
 of a --family apple9 run live in `<out>/family-apple9/` (key_dir).  --validate reaches them too (WP EXCL decision 2): the backend gets
-VALIDATE_ENV, the wrapper keeps shader validation only where no RT kernel runs and copies the renderer stderr, which the shared
-allowlist judges (run_script, run_self_check); a backend that strips the layers from every renderer process is not a validated run.
+VALIDATE_ENV, the wrapper keeps shader validation on every renderer process (decision D1: RT ones too), adds `--pipeline-sync` to a
+shader-validated process unless the key is an async-readiness rig (`async`: true with `async_why`, judged on validation only) and copies
+the renderer stderr, which the shared allowlist judges (run_script, run_self_check); a backend that strips the layers from every renderer
+process is not a validated run.
 A capture's fallback draws are judged on the frames its evidence holds (process_fallback_draws, report pipelines.lastFallbackFrame).
 A key's `omit` (list of `--option` names) removes those options and their values from the capture command (ticket 31a: the held-frame
 key runs without `--pipeline-sync`); the forced-overflow check compares `meshlets.overflow_frames` to the `--frames` value of the command.
@@ -86,7 +88,8 @@ SIGNALS = ("hdr", "indirect-diffuse", "indirect-diffuse-filtered", "direct", "sh
            "specular-filtered", "ao", "ao-filtered", "reactive", "cloud-transmittance", "opaque", "opaque-pyramid", "opaque-depth",
            "guide-albedo", "guide-normal", "guide-material", "guide-emission", "resolve-normal")
 REQUIRED_FIELDS = ("gate", "kind", "owner", "threshold", "controls", "scene", "gated")
-OPTIONAL_FIELDS = ("needs", "own_capture", "order", "extra", "rig", "script", "ctest", "self_check", "preset_dependent", "omit", "folder_extra")  # ticket 17 (brief 17b): folder_extra
+OPTIONAL_FIELDS = ("needs", "own_capture", "order", "extra", "rig", "script", "ctest", "self_check", "preset_dependent", "omit", "folder_extra",
+                   "async", "async_why")  # ticket 17 (brief 17b): folder_extra; closure attempt 7 (WP EXCL, decision D1): async / async_why
 
 
 class RegistryError(RuntimeError):
@@ -191,6 +194,18 @@ def validate_key(name, spec, ticket, thresholds):
         for token in folder_extra:
             if not token.startswith("--") and (not token or token.startswith("/") or ".." in token.split("/")):
                 raise RegistryError(f"{where}: folder_extra value {token!r} must be a non-empty relative path without '..'")
+    # decision D1 (WP EXCL): a script key whose rig runs without --pipeline-sync by design (an async-readiness rig) says so: under --validate
+    # the wrapper then adds no --pipeline-sync and the backend's verdict, whose images depend on compile timing, is set aside (the key is
+    # judged on validation only, as the manifest's `async` command steps); only a backend key can be judged that way.
+    if ("async" in spec) != ("async_why" in spec):
+        raise RegistryError(f"{where}: async: true and async_why (why this rig runs without --pipeline-sync) go together")
+    if "async" in spec:
+        if spec["async"] is not True:
+            raise RegistryError(f"{where}: async must be true")
+        if not (isinstance(spec["async_why"], str) and spec["async_why"].strip() and "\n" not in spec["async_why"]):
+            raise RegistryError(f"{where}: async_why must be a non-empty single line")
+        if spec["kind"] != "script":
+            raise RegistryError(f"{where}: only a script key can be async (a capture is always compared to its reference images)")
     # ticket 30 (brief 30b): a ctest key names its test with word characters only (the runner selects it as the regex ^<name>$)
     if spec["kind"] == "ctest" and not (isinstance(spec.get("ctest"), str) and re.fullmatch(r"[A-Za-z0-9_]+", spec["ctest"])):
         raise RegistryError(f"{where}: a ctest key needs `ctest`, the name of one ctest test (letters, digits and '_' only)")
@@ -432,19 +447,20 @@ def forwarded_tokens(family=None, extras=(), validate=False):
 
 # Closure attempt 7 (WP EXCL, decision 2): --validate reaches the backend keys.  The runner gives the backend VALIDATE_ENV in its
 # environment, so a backend that strips the validation variables from a renderer process on purpose (the timing and hitch gates,
-# tools/f16_activation_gate.py environment, tools/f16_absence.py) keeps doing so; the wrapper of ForwardedBinary then decides per
-# renderer process: shader validation where no RT kernel runs (the last --rt of the command line is not `on`), the API layer only
-# where one does (row 22's rule for the captures, f16_battery split_validate), and copies the process's stderr (the validation
-# layers report there, VALIDATE_ENV) to a log the runner scans with the shared allowlist (validation_problems).
+# tools/f16_activation_gate.py environment, tools/f16_absence.py) keeps doing so; the wrapper of ForwardedBinary then records the
+# validation mode of each renderer process and copies its stderr (the validation layers report there, VALIDATE_ENV) to a log the
+# runner scans with the shared allowlist (validation_problems).  Decision D1 (2026-12-06): RT processes keep shader validation too
+# (the earlier API-layer-only rule for `--rt on` is lifted), and a shader-validated process gets `--pipeline-sync` after
+# VALIDATE_ARGS (--no-pipeline-archive) unless the runner sets FORWARD_SYNC_ENV to 0 for an async-readiness key (`async`).
+FORWARD_SYNC_ENV = "F16_FORWARD_PIPELINE_SYNC"
 VALIDATE_WRAPPER = """#!/bin/zsh -f
 args=("$@" {tokens})
-rt=off
-for (( i = 1; i < ${{#args}}; i++ )); do [[ ${{args[i]}} == --rt ]] && rt=${{args[i+1]}}; done
 mode=none
 if [[ ${{MTL_DEBUG_LAYER:-0}} != 0 ]]; then
   mode=api
   if [[ ${{MTL_SHADER_VALIDATION:-0}} != 0 ]]; then
-    if [[ $rt == on ]]; then unset MTL_SHADER_VALIDATION; else mode=shader; fi
+    mode=shader
+    [[ ${{F16_FORWARD_PIPELINE_SYNC:-1}} == 1 ]] && args+=(--pipeline-sync)
   fi
 fi
 print -r -- "$$ $mode" >> {log}
@@ -873,7 +889,8 @@ def run_script(spec, name, folder, binary, timeout, forward=None, family=None, e
     given = str(forward.path) if forward is not None else str(binary)
     before = forward.processes() if forward is not None else 0
     validating = forward is not None and forward.validate
-    backend_env = {"env": env} if validating and env else {}
+    asynchronous = validating and spec.get("async") is True   # decision D1: an async-readiness rig, judged on validation only
+    backend_env = {"env": {**env, FORWARD_SYNC_ENV: "0" if asynchronous else "1"}} if validating and env else {}
     if validating:
         forward.take_stderr(wait_s=0)  # nothing left from an earlier key
     result = {"exit": run_backend(["zsh", script, given, str(folder), rig], folder / "backend.log", timeout, **backend_env), "controls": {}}
@@ -904,6 +921,8 @@ def run_script(spec, name, folder, binary, timeout, forward=None, family=None, e
         result["controls"][control] = code
     if forward is not None:
         result["forward"] = {"tokens": forward.tokens, "renderer_processes": forward.processes() - before}
+    if asynchronous:
+        result["judged"] = "validation-only"   # eval_backend: the backend's own verdict and the controls' are recorded, not judged
     (folder / "script-result.json").write_text(json.dumps(result, indent=2) + "\n")
     problems = family_problems(folder, family, result["forward"]["renderer_processes"]) if forward is not None else []
     problems += validation
@@ -921,7 +940,7 @@ def self_check_outcome(code, text, line):
     return None
 
 
-VALIDATE_API_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"}  # row 22's RT form (f16_battery f16_run_parts)
+VALIDATE_API_ENV = {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"}  # row 22's API-only form (f16_battery f16_run_parts)
 
 
 def runs_rt(command):
@@ -931,16 +950,22 @@ def runs_rt(command):
 
 
 def validation_env(command):
-    """The --validate environment of one renderer command: shader validation only where no RT kernel runs (ticket 46 row 22)."""
-    return VALIDATE_API_ENV if runs_rt(command) else VALIDATE_ENV
+    """The --validate environment of one renderer command: API + shader validation, RT kernels included (decision D1, 2026-12-06: the
+    earlier API-layer-only rule for a command that runs an RT kernel is lifted)."""
+    return VALIDATE_ENV
+
+
+def validation_command(command):
+    """Decision D1: a shader-validated renderer command carries --pipeline-sync (and VALIDATE_ARGS, which the tokens already add)."""
+    return command if "--pipeline-sync" in command else [*command, "--pipeline-sync"]
 
 
 def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), family=None, validate=False):
     """The engine run named by the key (no linear capture): the gate run, then one run per control with its extra arguments (it must
     FAIL).  `self_check` = {"args": [...], "line": "<prefix of the PASS/FAIL line>", "control_args": {control: [...]}}.  The
     --family / --extra / --validate tokens (forwarded_tokens) end every command line (closure attempt 7, WP EXCL).  Under --validate
-    (decision 2) a command that runs an RT kernel gets the API layer only (validation_env), and the gate run's log must hold no
-    message outside the shared allowlist (validation_problems)."""
+    (decision 2, refined by D1) every command runs under API + shader validation with --pipeline-sync (validation_env,
+    validation_command), and the gate run's log must hold no message outside the shared allowlist (validation_problems)."""
     check = spec["self_check"]
     if not check.get("args") or not check.get("line"):
         raise RegistryError(f"self-check key {name!r} needs self_check args and line")
@@ -952,6 +977,7 @@ def run_self_check(spec, name, folder, binary, timeout, env=None, tokens=(), fam
             raise RegistryError(f"self-check key {name!r} has no control_args for control {control!r}")
         directory.mkdir(parents=True, exist_ok=True)
         command = [str(binary), *check["args"], *extra, *tokens]
+        command = validation_command(command) if validate else command
         status = capture(command, directory / "engine.log", timeout, 0, validation_env(command) if validate else env)
         text = (directory / "engine.log").read_text(errors="replace")
         if validate and control is None:
@@ -1041,6 +1067,8 @@ def eval_backend(context, name, spec, folder):
     if not path.is_file():
         return {"pass": False, "reason": "no backend result recorded"}
     data = json.loads(path.read_text())
+    if data.get("judged") == "validation-only":   # decision D1: an async key under --validate (run_script raised on any validation problem)
+        return {"pass": True, "exit": data["exit"], "judged": "validation-only", "controls": {}}
     return {"pass": data["exit"] == 0, "exit": data["exit"],
             "controls": {c: {"fails_gate": code == 1, "exit": code} for c, code in data.get("controls", {}).items()}}
 
