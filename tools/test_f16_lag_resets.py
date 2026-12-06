@@ -41,8 +41,9 @@ SWITCH_LOG = RETURNS + "Switching to test bench: Other\n" + RETURNS
 TOGGLE = [40, 119, 199, 279, 359, 439]  # the first return is held one frame, the others are not (ticket 22)
 REGION = [0, 30, 60, 90, 120, 150]
 CAP = list(range(0, 600, 8))  # 75 frames: the report lists the first 64 and counts all of them
+PASS_LINE = "HOT-RELOAD reloads 1 | probe pixels 921600 | other pixels 0 in 0 colours | PASS\n"
 RELOAD_LOG = ("[INFO] Shader reload: recompiling 312 pipelines (generation 2)\n[INFO] Shaders reloaded: generation 2, 312 pipelines swapped\n"
-              + tool.HOT_RELOAD_EXIT_LINE + "\n")
+              + PASS_LINE)
 
 
 def report(resets, allocations=0, count=None, held=None, deferred_frames=0):
@@ -161,6 +162,7 @@ class Command(unittest.TestCase):
         self.assertNotIn("--resolution-script", c)  # no region change
         self.assertNotIn("--material-toggle-every", c)  # no presence gap
         self.assertNotIn("--pipeline-sync", c)  # a hot reload is refused under it (PipelineCache::reload)
+        self.assertEqual(c[c.index("--capture") + 1], "OUT/epoch-capture.png")  # the option's own self-test needs a capture (the app exits 1 without)
         self.assertIn("--no-pipeline-archive", c)  # shader validation rejects archive lookups
 
     def test_the_control_only_changes_the_corrupt_kind(self):
@@ -275,7 +277,7 @@ class Judging(unittest.TestCase):
         self.assertTrue(tool.judge("epoch", absent, RELOAD_LOG))
 
     def test_the_epoch_rig_needs_one_committed_reload_in_the_log(self):
-        for log in ("", tool.HOT_RELOAD_EXIT_LINE + "\n", RELOAD_LOG.replace("Shaders reloaded", "Shaders reload"), RELOAD_LOG + RELOAD_LOG,
+        for log in ("", PASS_LINE, RELOAD_LOG.replace("Shaders reloaded", "Shaders reload"), RELOAD_LOG + RELOAD_LOG,
                     RELOAD_LOG.replace("Shader reload: recompiling", "Shader reload recompiling")):
             with self.subTest(log=log[:40]):
                 self.assertTrue(tool.judge("epoch", report([0, 412]), log))
@@ -328,28 +330,40 @@ class Runs(Base):
         self.assertEqual(self.summary()["lag_reset_count"], 75)
         self.assertEqual(self.run_case(rig="cap", rep=report([0], count=1), log="frame\n", control="no-reset"), 1, self.stdout)
 
-    def test_an_epoch_run_meets_the_gate_with_the_options_own_exit_one(self):
-        self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG, exit_code=1), 0, self.stdout)
+    def test_an_epoch_run_meets_the_gate_with_exit_zero_and_the_options_pass_line(self):
+        self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG, exit_code=0), 0, self.stdout)
         argv = (self.tmp / "argv.txt").read_text().splitlines()
         self.assertEqual(argv[argv.index("--debug-hot-reload") + 1], str(self.tmp / "shaders" / tool.PROBE_NAME))
         self.assertEqual(self.summary()["lag_resets"], [0, 412])
 
     def test_an_epoch_control_fails_the_gate(self):
-        self.assertEqual(self.run_case(rig="epoch", rep=report([0]), log=RELOAD_LOG, exit_code=1, control="no-reset"), 1, self.stdout)
+        # the app still exits 0 with its PASS line: the gate fails on the lag list alone, and the message names it
+        self.assertEqual(self.run_case(rig="epoch", rep=report([0]), log=RELOAD_LOG, exit_code=0, control="no-reset"), 1, self.stdout)
         self.assertIn("gate failed", self.stdout)
+        self.assertIn("transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change", self.stdout)
 
-    def test_an_epoch_run_that_exits_one_for_another_reason_is_invalid(self):
-        # exit 1 without the option's own line: a GPU failure count, a failed check of the renderer itself
-        self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG.replace(tool.HOT_RELOAD_EXIT_LINE, "something\n"), exit_code=1), 3)
-        self.assertIn("exit status is not the option's own", self.summary()["reason"])
-        # a clean exit 0 is not the epoch rig's status either (the option's self-test always wants a capture)
-        self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG, exit_code=0), 3)
+    def test_an_epoch_run_that_exits_non_zero_is_invalid(self):
+        # a status 1 is no longer an expected status: it is a failure of the app, whatever it printed (the old status was "needs --capture")
+        for code in (1, 7):
+            with self.subTest(code=code):
+                self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG, exit_code=code), 3)
+                self.assertIn(f"process exit {code}, expected 0", self.summary()["reason"])
+        self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG.replace(PASS_LINE, "HOT-RELOAD FAIL: needs --capture\n"),
+                                       exit_code=1), 3)
+
+    def test_an_epoch_run_without_the_options_pass_line_is_invalid(self):
+        failing = "HOT-RELOAD reloads 0 | probe pixels 0 | other pixels 921600 in 4+ colours | FAIL\n"
+        for log in (RELOAD_LOG.replace(PASS_LINE, ""), RELOAD_LOG.replace(PASS_LINE, failing), RELOAD_LOG.replace(PASS_LINE, PASS_LINE + PASS_LINE),
+                    RELOAD_LOG.replace(PASS_LINE, PASS_LINE.replace("reloads 1", "reloads 2")),
+                    RELOAD_LOG.replace(PASS_LINE, PASS_LINE.replace("probe pixels 921600", "probe pixels 0"))):
+            with self.subTest(log=log[-90:]):
+                self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=log, exit_code=0), 3)
 
     def test_an_epoch_run_with_a_validation_message_is_invalid(self):
         for bad in ("[ERROR] something\n", "Metal Validation Error: x\n", "failed assertion `x'\n", "Shader Validation Error\n"):
             with self.subTest(log=bad):
-                self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG + bad, exit_code=1), 3)
-                self.assertIn("error/validation failure in log", self.summary()["reason"])
+                self.assertEqual(self.run_case(rig="epoch", rep=report([0, 412]), log=RELOAD_LOG + bad, exit_code=0), 3)
+                self.assertTrue(self.summary()["reason"].startswith("the renderer run failed"), self.summary()["reason"])
 
     def test_the_epoch_rig_needs_the_probe_library(self):
         (self.tmp / "shaders" / tool.PROBE_NAME).unlink()

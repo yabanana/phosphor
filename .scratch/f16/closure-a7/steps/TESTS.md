@@ -80,20 +80,30 @@ with `--debug-hot-reload <build>/shaders/hot-reload-probe.metallib`: once the en
 hot-reload path, every pipeline of the new generation is recompiled, and when all are final `Engine::frame` increments `sceneEpoch_` (a shader
 generation).  Nothing else changes: the pass is present from frame 0 and never deferred (`deferred_frames_total` 0), the size and the render region are
 fixed.  The reset list must hold exactly two frames, the first allocation (0) and one after the reload request, and the log exactly one `Shader reload:
-recompiling` and one `Shaders reloaded: generation` line.  The option makes the app exit 1 by itself (its own self-test wants a capture and prints
-`HOT-RELOAD FAIL: needs --capture`): that line is required and is the only accepted reason of the status 1, any validation message is an invalid run.  The
-hot reload is refused under `--pipeline-sync`, so the rig runs asynchronously (nothing in it is an image).  Exit 0.  Measured (M5 Max, binary of
-`f860c8c5`): three runs `lag_resets` [0, 6], count 2, `deferred_frames_total` 0, the two reload lines, exit 1 with the one HOT-RELOAD line; the reload
-lands at frame 6 with the Metal shader cache warm (79 pipelines in 0.2 s of compiler time) and at frame 2766 of a 5 ms-per-frame run when the same
-library was compiled cold (about 14 s), which is why the rig delays every frame by 20 ms (`--debug-frame-delay-ms`, about 60 s for 2400 frames): the
-run outlasts a cold reload by a wide margin and the judge accepts any frame after the request.
+recompiling` and one `Shaders reloaded: generation` line.  The clean run EXITS 0: `--debug-hot-reload` has a self-test of its own
+(`Engine::checkHotReloadCapture`) that reads a capture, and without `--capture` it prints `HOT-RELOAD FAIL: needs --capture` and makes the app exit 1 (the
+first version of this rig accepted that status; a real failure could have hidden behind it).  The rig now passes `--capture <outdir>/epoch-capture.png`
+(the last frame; the probe `post_fs` writes magenta over the whole frame, so the self-test sees only probe pixels) and requires the exit 0, the EXIT
+marker 0 and exactly one line `HOT-RELOAD reloads 1 | probe pixels N | other pixels M in 0/1 colours | PASS` (missing, FAIL or a second line: invalid run,
+exit 3).  No image is compared.  The hot reload is refused under `--pipeline-sync`, so the rig runs asynchronously.  Exit 0.  Measured (M5 Max, binary of
+`f860c8c5`, API and shader validation): clean run `lag_resets` [0, 6], count 2, `deferred_frames_total` 0, the two reload lines, app exit 0 and `HOT-RELOAD
+reloads 1 | probe pixels 921600 | other pixels 0 in 0 colours | PASS` (three runs of the earlier exit-1 version gave the same [0, 6]).  The reload lands at
+frame 6 with the Metal shader cache warm (79 pipelines in 0.2 s of compiler time).
 
-(6h) control no-reset on the epoch rig: the check must fail (exit 1).
+Cold-cache margin: the first run of the rig, with the shader cache cold, compiled the 79 pipelines from scratch (about 14 s of wall time) and the reload
+landed at frame 2766 of a 3000-frame run at 4.85 ms per frame (13.4 s of 14.5 s: a margin of 1.2 s, too thin).  The rig now delays every frame by 20 ms
+(`--debug-frame-delay-ms`): 2400 frames at about 23 ms (measured 22.95-23.15 ms) are about 56 s, and a cold reload of about 13.4 s lands near frame 575,
+a margin of about 42 s and a factor 4 of the compile time; the judge takes any frame after the request (frame 5).  The cold case itself was measured once
+(the 5 ms run); the Metal shader cache cannot be cleared without touching the system, so the final rig was measured warm.
+
+(6h) control no-reset on the epoch rig: the check must fail (exit 1) on the lag list alone: the app still exits 0 and prints its PASS line.  Measured:
+`lag_resets` [0], count 1, "gate failed: transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change".
 
 (6i) patched control: `tools/f16_battery/patches/20b.epoch-term.patch` removes the `last.epoch != epoch` term of `transparencyLagAction`
 (`src/renderer/transparency_pass_rules.h:579`).  The switch, toggle and region rigs still pass on that binary (a presence gap or a region change resets
-anyway; measured on the switch rig in the review round); the epoch rig must FAIL with the one-reset message (`patch-run`, expect red, exit 1).  Measured on the patched binary: epoch rig `lag_resets` [0]
-(count 1, exit 1, "expected the first allocation and ONE reset at the scene epoch change"); switch rig [0, 160] (gate met, exit 0).
+anyway; measured on the switch rig in the review round); the epoch rig must FAIL with the one-reset message (`patch-run`, expect red, exit 1: the gate's, not the app's).  Measured on the patched binary: epoch
+rig `lag_resets` [0] (count 1, gate failed, "expected the first allocation and ONE reset at the scene epoch change"; the app itself exits 0 with its
+PASS line); switch rig [0, 160] (gate met, exit 0).
 
 (6j) list cap: `python3 -I tools/f16_lag_resets.py BINARY OUTDIR cap`: the switch rig with `--switch-every 1` over 600 frames brings the first bench back
 every 8 frames, 75 resets: the report lists the first 64 (the module's cap) and counts all 75.  Exit 0.  Measured: first 64 frames [0, 8, ..., 504],

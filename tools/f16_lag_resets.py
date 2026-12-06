@@ -32,16 +32,19 @@ list with the frames the rig's schedule predicts, and of the count with their nu
           `sceneEpoch_` (a shader generation) at a frame the rig does not choose.  No bench switch, no presence gap (the pass is present from frame 0
           and never deferred: `deferred_frames_total` 0), no change of the render region, so the epoch term of the rule is the ONLY cause: the resets
           must be exactly two, the first allocation at frame 0 and one after the reload request (the log shows exactly one reload, committed).  The
-          option makes the app exit 1 by itself (its self-test wants a capture: "HOT-RELOAD FAIL: needs --capture"); that line is required and is the
-          only accepted reason of the exit status, any other message is an invalid run.  The hot reload is refused under `--pipeline-sync`, so this rig
-          runs asynchronously (nothing in it is an image).
+          option has a self-test of its own (Engine::checkHotReloadCapture): with `--capture` it reads the last frame, which must hold only the probe's
+          magenta (the probe `post_fs` writes it over the whole frame), and prints `HOT-RELOAD reloads 1 | probe pixels N | ... | PASS`.  The rig passes
+          `--capture`, so the clean run EXITS 0 and the judge requires that exit and that one PASS line: an app failure never hides behind the
+          expected status.  A control that fails does so on the lag list alone (the app still exits 0 with its PASS).  The hot reload is refused under
+          `--pipeline-sync`, so this rig runs asynchronously (the one image it writes is the capture).
   cap     the switch rig with `--switch-every 1` over 600 frames: the first bench returns every 8 frames, 75 resets; the report lists the first 64 and
           counts all 75 (the list cannot grow without bound).
 
 The control `no-reset` runs the same rig with `--debug-transparency-corrupt lag-no-reset` (the lag switch with its reset rule disabled, the target still
 created when missing): the same predicate must fail (no reset after the first allocation), which exits 1.
 
-Exit 0 gate met, 1 gate failed, 2 usage, 3 invalid run (the renderer failed or printed a validation message, the report is missing or unreadable).
+Exit 0 gate met, 1 gate failed (the judged lag list or count differs), 2 usage, 3 invalid run (the renderer failed or exited non-zero, printed a
+validation message or lacks its own PASS line, the report is missing or unreadable).
 OUTDIR/summary.json for 0, 1 and 3.  One renderer process, no lock of its own (the step holds the GPU lock).
 """
 import json
@@ -71,11 +74,10 @@ EPOCH_FRAME_DELAY_MS = 20  # --debug-frame-delay-ms: ~25 ms per frame, so the ru
 EPOCH_REQUEST_FRAME = 5  # Engine::pollShaderReload: --debug-hot-reload swaps the probe in once presentedFrames_ >= 5
 PROBE_NAME = "hot-reload-probe.metallib"  # built beside the binary (cmake/App.cmake: shaders/hot-reload-probe.metallib)
 RELOAD_LINES = ("Shader reload: recompiling", "Shaders reloaded: generation")  # PipelineCache::reload / drain: one each, in this order
-HOT_RELOAD_EXIT_LINE = "HOT-RELOAD FAIL: needs --capture"  # Engine::checkHotReloadCapture: no --capture, so the option's own self-test exits 1
+HOT_RELOAD_PREFIX = "HOT-RELOAD "  # Engine::checkHotReloadCapture prints exactly one line with it: "HOT-RELOAD reloads 1 | probe pixels N | ... | PASS" or FAIL
+HOT_RELOAD_PASS = r"^HOT-RELOAD reloads 1 \| probe pixels [1-9][0-9]* \| other pixels [0-9]+ in [01] colours \| PASS$"
 RETURN_LINE = "Switching to test bench: Transparency validation"
 RIGS = ("switch", "toggle", "region", "epoch", "cap")
-# tools/run_checked.py's error scan, applied here to the one rig whose renderer exits 1 by design
-ERROR_PATTERN = re.compile(r"failed assertion|\[ERROR\]|\| FAIL\b|GPU timeout|command buffers failed|Shader Validation Error|Metal Validation Error|\berror:")
 
 COMMON = ["--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off",
           "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--fixed-timestep", "--no-ui",
@@ -127,7 +129,8 @@ def command(binary, outdir, rig, control=None):
     elif rig == "epoch":
         probe = pathlib.Path(binary).parent / "shaders" / PROBE_NAME
         specific = ["--material-scenario", "oit-quads", "--resolution", "1280x720", "--frames", str(EPOCH_FRAMES), "--warmup", "0",
-                    "--debug-frame-delay-ms", str(EPOCH_FRAME_DELAY_MS), "--debug-hot-reload", str(probe)]
+                    "--debug-frame-delay-ms", str(EPOCH_FRAME_DELAY_MS), "--debug-hot-reload", str(probe),
+                    "--capture", str(pathlib.Path(outdir) / "epoch-capture.png")]  # the option's self-test reads this capture: without it the app exits 1
     else:
         specific = SYNC + ["--material-scenario", "activation-toggle", "--material-toggle-every", str(TOGGLE_EVERY), "--resolution", "960x540",
                            "--frames", str(TOGGLE_FRAMES), "--warmup", str(TOGGLE_WARMUP)]
@@ -217,10 +220,10 @@ def run(binary, outdir, rig, control):
     out = pathlib.Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
     log = out / "engine.log"
-    # The epoch rig's renderer exits 1 by itself (--debug-hot-reload checks a capture that was not asked for): the exit 1, the EXIT marker 1 and the
-    # one HOT_RELOAD_EXIT_LINE are the expected status, and the validation scan that run_checked only does for exit 0 is done here.
-    expected = 1 if rig == "epoch" else 0
-    status = run_checked.run_checked(command(binary, out, rig, control), log, expected=expected, timeout=TIMEOUT_SECONDS,
+    # Every rig's renderer exits 0 (run_checked also scans the log for validation messages then).  The epoch rig's renderer also runs the option's
+    # own self-test on its capture: that one PASS line is required, so an app failure cannot hide behind an expected status.
+    required = (HOT_RELOAD_PASS,) if rig == "epoch" else ()
+    status = run_checked.run_checked(command(binary, out, rig, control), log, expected=0, required=required, timeout=TIMEOUT_SECONDS,
                                      env=dict(os.environ, **VALIDATE_ENV))
     if not status["passed"]:
         raise InvalidRun("the renderer run failed: " + "; ".join(status["failures"]))
@@ -229,10 +232,9 @@ def run(binary, outdir, rig, control):
     except OSError:
         log_text = ""
     if rig == "epoch":
-        if log_text.splitlines().count(HOT_RELOAD_EXIT_LINE) != 1:
-            raise InvalidRun(f"the renderer exited 1 without the single '{HOT_RELOAD_EXIT_LINE}' line: the exit status is not the option's own")
-        if ERROR_PATTERN.search(log_text):
-            raise InvalidRun("the renderer run failed: error/validation failure in log")
+        lines = [line for line in log_text.splitlines() if line.startswith(HOT_RELOAD_PREFIX)]
+        if len(lines) != 1 or not re.match(HOT_RELOAD_PASS, lines[0]):
+            raise InvalidRun(f"the option's self-test did not print exactly one PASS line (got {lines[:3]})")
     try:
         report = json.loads((out / "report.json").read_text())
     except (OSError, ValueError) as error:

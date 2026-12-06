@@ -1,0 +1,26 @@
+=== batch r4 start Sun Dec  6 23:57:55 CET 2026
+new  57bb0f0147ef92be  ctrl 535a8fe9250fb663
+epoch-clean exit 0
+lag resets epoch: gate met
+epoch-clean lag_resets [0, 6] count 2 deferred 0
+[INFO] [2026-12-06 23:57:55] /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/src/platform/metal/pipeline_cache.cpp:902: Shader reload: recompiling 79 pipelines (generatio
+[INFO] [2026-12-06 23:57:55] /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/src/platform/metal/pipeline_cache.cpp:855: Shaders reloaded: generation 1, 79 pipelines swapp
+HOT-RELOAD reloads 1 | probe pixels 921600 | other pixels 0 in 0 colours | PASS
+EXIT 0
+epoch-control exit 1
+lag resets epoch control no-reset: gate failed: transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change
+epoch-control lag_resets [0] count 1 deferred 0
+[INFO] [2026-12-06 23:58:51] /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/src/platform/metal/pipeline_cache.cpp:902: Shader reload: recompiling 79 pipelines (generatio
+[INFO] [2026-12-06 23:58:51] /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/src/platform/metal/pipeline_cache.cpp:855: Shaders reloaded: generation 1, 79 pipelines swapp
+HOT-RELOAD reloads 1 | probe pixels 921600 | other pixels 0 in 0 colours | PASS
+EXIT 0
+epoch-patched exit 1
+lag resets epoch: gate failed: transparency.lag_resets is [0] (count 1), expected the first allocation and ONE reset at the scene epoch change
+epoch-patched lag_resets [0] count 1 deferred 0
+[INFO] [2026-12-06 23:59:47] /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/src/platform/metal/pipeline_cache.cpp:902: Shader reload: recompiling 79 pipelines (generatio
+[INFO] [2026-12-06 23:59:47] /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/src/platform/metal/pipeline_cache.cpp:855: Shaders reloaded: generation 1, 79 pipelines swapp
+HOT-RELOAD reloads 1 | probe pixels 921600 | other pixels 0 in 0 colours | PASS
+EXIT 0
+-rw-r--r--@ 1 danielsan  staff  36970 Dec  6 23:58 /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/build/r4/epoch-clean/epoch-capture.png
+=== batch r4 end Mon Dec  7 00:00:43 CET 2026
+BATCH-R4-DONE

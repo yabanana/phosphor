@@ -316,10 +316,10 @@
     "expect_regex": [
       "^lag resets epoch: gate met$"
     ],
-    "why": "review round 3 (item 1): ONE bench, no toggle, no resolution script, deferred_frames_total 0 (no presence gap, no region change), and the scene epoch changes once (--debug-hot-reload: a shader generation, Engine::frame ++sceneEpoch_): the resets are exactly the first allocation and one after the reload request, the log shows one committed reload",
+    "why": "review round 3 (item 1) and 4: ONE bench, no toggle, no resolution script, deferred_frames_total 0 (no presence gap, no region change), and the scene epoch changes once (--debug-hot-reload: a shader generation, Engine::frame ++sceneEpoch_): the resets are exactly the first allocation and one after the reload request, the log shows one committed reload; the app exits 0 and prints its own HOT-RELOAD PASS line (--capture), both required",
     "timeout": 1800,
     "async": true,
-    "async_why": "counts and log lines only, never an image: --debug-hot-reload is refused under --pipeline-sync (PipelineCache::reload), so the reload and its epoch change land at a frame the compile timing chooses"
+    "async_why": "counts and log lines only, no image is compared (the one capture is read by the option's own self-test): --debug-hot-reload is refused under --pipeline-sync (PipelineCache::reload), so the reload and its epoch change land at a frame the compile timing chooses"
   },
   {
     "id": "a7tests.lag-epoch-control",
@@ -338,10 +338,10 @@
     "expect_regex": [
       "^lag resets epoch control no-reset: gate failed: "
     ],
-    "why": "negative control of the epoch rig: lag-no-reset lists no reset after the first allocation, so the one-reset predicate must fail",
+    "why": "negative control of the epoch rig: lag-no-reset lists no reset after the first allocation, so the one-reset predicate must fail; the app itself still exits 0 with its PASS line, so the failure is the lag list alone",
     "timeout": 1800,
     "async": true,
-    "async_why": "counts and log lines only, never an image: --debug-hot-reload is refused under --pipeline-sync (PipelineCache::reload), so the reload and its epoch change land at a frame the compile timing chooses"
+    "async_why": "counts and log lines only, no image is compared (the one capture is read by the option's own self-test): --debug-hot-reload is refused under --pipeline-sync (PipelineCache::reload), so the reload and its epoch change land at a frame the compile timing chooses"
   },
   {
     "id": "a7tests.lag-epoch-patched",
