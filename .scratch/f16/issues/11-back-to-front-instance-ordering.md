@@ -53,10 +53,10 @@ Contracts touched:
   refreshed: the old entries are removed with `jq`, then re-harvested with `--constant 28 --skip-present`). Expected archive change: +3
   descriptors.
 - Consumers: 09b draws the list unchanged (order only); 13b's indexed path keeps ICB order (declared: overflow frames are not sorted, support
-  id `indexed_overflow_frames_not_sorted_back_to_front`, ticket 03); 33a appends particles after the blended surfaces.
+  id `indexed_overflow_frames_not_sorted_back_to_front`, ticket 03 — superseded by the closure fix 9cc079cd (overflow frames drawn in sorted order)); 33a appends particles after the blended surfaces.
 
 F16 path matrix:
-- meshlet: gates below. indexed overflow: N/A — the ICB order (bucket, slot) is kept in overflow frames (declared; 13b states it).
+- meshlet: gates below. indexed overflow: N/A — the ICB order (bucket, slot) is kept in overflow frames (declared; 13b states it). — superseded by the closure fix 9cc079cd (overflow frames drawn in sorted order)
 - forced Apple9: `oit-quads` with `--force-family apple9 --pipeline-sync`: same list (self-check) and same capture as native (unlit rig,
   no preset-dependent pass: directive N2).
 - `--rt on/off`: N/A (order does not depend on RT). reconstruction (native, MetalFX temporal; MetalFX denoised excluded by owner B3),

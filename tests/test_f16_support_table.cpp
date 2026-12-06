@@ -1,5 +1,6 @@
 // F16 ticket 03: the support-table entries of the transparency, particle and decal systems.  The id lists are typed from the ticket's
-// "Support table" section (79 ids: the ticket's 77 plus the two late additions, residue W4-R1), never generated from the table under test.
+// "Support table" section (78 ids: the ticket's 77 plus the two late additions, residue W4-R1, minus the id the F16 closure retired:
+// indexed_overflow_frames_not_sorted_back_to_front, OIT5 9cc079cd), never generated from the table under test.
 #include "renderer/material_support.h"
 
 #include <doctest/doctest.h>
@@ -26,7 +27,6 @@ const std::vector<std::pair<std::string, IdList>>& literalEntries() {
           "beyond_4_farthest_rows_merged_weakly_order_dependent_counted",
           "transparent_geometry_capped_at_4m_triangles_per_pass_excess_not_drawn_counted",
           "partial_render_flush_not_reproducible",
-          "indexed_overflow_frames_not_sorted_back_to_front",
           "lighting_sun_one_unfiltered_shadow_ray",
           "local_lights_unshadowed_at_most_8_nearest",
           "no_restir_rt_reflections_probes_or_emissive_triangle_lights",
@@ -115,6 +115,13 @@ const IdList& fallbackOnlyIds() {
     return ids;
 }
 
+// Retired ids: declarations a later fix made false; they must stay absent from every entry.  The F16 closure (OIT5, 9cc079cd) draws the
+// overflow frames through the transparent order ICB in the transparent list's order.
+const IdList& retiredIds() {
+    static const IdList ids = {"indexed_overflow_frames_not_sorted_back_to_front"};
+    return ids;
+}
+
 // The spec's eleven declared approximations (spec.md:528-549), by id.
 const std::vector<std::pair<int, IdList>>& specCoverage() {
     static const std::vector<std::pair<int, IdList>> map = {
@@ -168,7 +175,7 @@ std::vector<std::pair<std::string, std::string>> tableEntries(const MaterialSupp
 }
 
 /// The completeness check of the ticket: each literal id lives in exactly one entry (its own), none is missing, no table id of the five
-/// entries is absent from the literal list, the fallback-only ids are absent.  Returns the first problem, empty when complete.
+/// entries is absent from the literal list, the fallback-only and retired ids are absent.  Returns the first problem, empty when complete.
 std::string completeness(const std::vector<std::pair<std::string, std::string>>& entries) {
     std::map<std::string, std::vector<std::string>> owners; // id -> entries holding it
     std::map<std::string, IdList> byName;
@@ -186,27 +193,30 @@ std::string completeness(const std::vector<std::pair<std::string, std::string>>&
             if (it->second.size() != 1) return "id " + id + " is in " + std::to_string(it->second.size()) + " entries";
         }
     }
-    if (total != 79) return "the literal list holds " + std::to_string(total) + " ids, expected 79";
+    if (total != 78) return "the literal list holds " + std::to_string(total) + " ids, expected 78";
     for (const std::string& id : fallbackOnlyIds())
         if (owners.count(id)) return "fallback-only id " + id + " is present";
+    for (const std::string& id : retiredIds())
+        if (owners.count(id)) return "retired id " + id + " is present";
     return {};
 }
 
 } // namespace
 
-TEST_CASE("F16 03 support: the literal list holds 79 distinct ids in the ticket's per-entry counts") {
+TEST_CASE("F16 03 support: the literal list holds 78 distinct ids in the ticket's per-entry counts") {
     std::set<std::string> distinct;
     std::map<std::string, size_t> counts;
     for (const auto& [name, ids] : literalEntries()) {
         counts[name] = ids.size();
         for (const std::string& id : ids) distinct.insert(id);
     }
-    CHECK(counts["alphaBlend"] == 28);       // the row's 27 plus csm_lookup_on_transparent_fragments_single_cascade_no_blend (15b)
+    CHECK(counts["alphaBlend"] == 27);       // the row's 27 plus csm_lookup_on_transparent_fragments_single_cascade_no_blend (15b), minus the
+                                             // retired indexed_overflow_frames_not_sorted_back_to_front (F16 closure OIT5)
     CHECK(counts["rasterTransport"] == 17);  // the row's 16 live ids plus raster_transport_under_fog_measured_not_validated (26b)
     CHECK(counts["dispersion"] == 3);
     CHECK(counts["particles"] == 15);
     CHECK(counts["decals"] == 16);
-    CHECK(distinct.size() == 79);
+    CHECK(distinct.size() == 78);
     CHECK(literalEntries().front().second.back() == "csm_lookup_on_transparent_fragments_single_cascade_no_blend"); // appended last
     CHECK(literalEntries()[1].second.back() == "raster_transport_under_fog_measured_not_validated");                // appended last
 }
@@ -243,6 +253,11 @@ TEST_CASE("F16 03 support: the completeness check fails on its own copy without 
     auto early = tableEntries(currentSupportTable());
     early[0].second += ";transparent_draws_indexed_every_frame";
     CHECK_FALSE(completeness(early).empty());
+    // A retired id back in an entry outside the literal lists (feature 0) is caught only by the retired-id rule.
+    auto retired = tableEntries(currentSupportTable());
+    REQUIRE(retired[5].first == "feature0");
+    retired[5].second += ";indexed_overflow_frames_not_sorted_back_to_front";
+    CHECK(completeness(retired) == "retired id indexed_overflow_frames_not_sorted_back_to_front is present");
 }
 
 TEST_CASE("F16 03 support: the spec's eleven declared approximations are covered by ids of the table") {

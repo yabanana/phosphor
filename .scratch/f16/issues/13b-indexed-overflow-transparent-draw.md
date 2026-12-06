@@ -126,7 +126,7 @@ Ticket acceptance:
       allocation and no second "Draw build" dispatch (report `memory.categories` and `passes[]` of `oit-planes-4` equal to the run with the
       path compiled out, local patch). — open at the final battery (attempt 6): the Transparency-unit cost with `--debug-transparency-indexed` is not reported (no step or perf-log entry); `memory.categories` / `passes[]` equality was read against `build/f16-pre13b` (18.13b.d17, optional step), not against the compiled-out patch
 - [x] `oit-quads` (beyond K: ICB order vs back-to-front order): `e` against the reference reported; OIT-5 does not apply to overflow frames
-      (not sorted; declared, support id `indexed_overflow_frames_not_sorted_back_to_front`, ticket 03). — final battery (attempt 6): `e` reported (18.2 `oit-quads` p99 0.0766, max 0.0943); the registry still evaluates OIT-5 on this key and reports it unmet (declared, ticket 11)
+      (not sorted; declared, support id `indexed_overflow_frames_not_sorted_back_to_front`, ticket 03). — final battery (attempt 6): `e` reported (18.2 `oit-quads` p99 0.0766, max 0.0943); the registry still evaluates OIT-5 on this key and reports it unmet (declared, ticket 11) — superseded by the closure fix 9cc079cd (overflow frames drawn in sorted order)
 - [x] `fallbackDraws == 0`, API + shader validation 0 messages on `oit-planes-4 --variant overflow`; 0 GPU allocations in measured frames.
 - [ ] Normal frames: the empty ICB execution in the Transparency pass costs < 0.01 ms on `oit-planes-4` (measured, reported). — open at the final battery (attempt 6): no step or perf-log entry reports the empty-ICB execution cost on `oit-planes-4` (< 0.01 ms); the final-against-base band (+0.008 ms, 24.4) is a whole-frame figure
 
@@ -136,7 +136,7 @@ the fragment and the rows are the same functions; within 4 fragments per pixel t
 F16-S2). Hence OVF-1's 0 ULP on the rows-not-exceeded rigs.
 Identity: scenes without blended materials: 0 px (`visual_check` 8 benches + graph flags, F13/F14 corpus, `f15_check`, the three F15
 overflow scripts), descriptors byte-identical; in-feature: OVF-1 and OIT-2 0 ULP on the overflow path.
-Determinism: bit-reproducible; overflow frames are submitted in ICB order (class range, bucket, slot), not back to front (declared).
+Determinism: bit-reproducible; overflow frames are submitted in ICB order (class range, bucket, slot), not back to front (declared). — superseded by the closure fix 9cc079cd (overflow frames drawn in sorted order)
 Cost: normal frames: one empty ICB execution (3 `executeCommandsInBuffer`, commands reset); overflow frames: every visible instance's
 vertices run once more in the Transparency pass (rare, F5 overflow only). D2 band not required: the pass is absent on Sponza and no Sponza
 shader changes (`PIPELINES` counts equal the base, `tools/f16_exact.sh` byte-identical).
