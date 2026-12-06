@@ -1,0 +1,10 @@
+diff --git a/src/renderer/gpu_types.h b/src/renderer/gpu_types.h
+index 9a0e854b..2d302d7e 100644
+--- a/src/renderer/gpu_types.h
++++ b/src/renderer/gpu_types.h
+@@ -1749,4 +1749,4 @@ struct GPUDecal {
+     float normalScale;
+-    float roughness;
+     float metallic;
++    float roughness;
+     float occlusion;

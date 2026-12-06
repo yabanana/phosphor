@@ -1,0 +1,11 @@
+diff --git a/src/platform/metal/transparency_passes.cpp b/src/platform/metal/transparency_passes.cpp
+--- a/src/platform/metal/transparency_passes.cpp
++++ b/src/platform/metal/transparency_passes.cpp
+@@ -215,6 +215,7 @@
+     // materials). The depth state stays for 09a's resolve: its triangle at z = 1 passes GreaterEqual on every pixel.
+     enc->setFrontFacingWinding(MTL::WindingCounterClockwise);
+     metal_state::setDepthStencil(enc, depthTest_);
++    enc->setDepthStencilState(depthTest_); // F16 closure control (09b1.e2): a repeat of the value the tracker just set
+     metal_state::setViewport(enc, MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0});
+     if (!indexedEveryFrame_) { // F16 ticket 13b (directive S7): the every-frame ICB replaces the meshlet draw
+         enc->setRenderPipelineState(lit);

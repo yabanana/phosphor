@@ -1,0 +1,10 @@
+diff --git a/src/renderer/transparency_pass_rules.h b/src/renderer/transparency_pass_rules.h
+index 07e51d2f..0169117c 100644
+--- a/src/renderer/transparency_pass_rules.h
++++ b/src/renderer/transparency_pass_rules.h
+@@ -183,3 +183,4 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
+ [[nodiscard]] inline bool transparencyIndexedOverflowAllowed(bool skip, bool control, bool fallbackServed) {
+-    return !skip || control || fallbackServed;
++    (void)control;
++    return !skip || fallbackServed;
+ }

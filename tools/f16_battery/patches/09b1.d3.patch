@@ -1,0 +1,511 @@
+diff --git a/shaders/imageblock_probe.metal b/shaders/imageblock_probe.metal
+--- a/shaders/imageblock_probe.metal
++++ b/shaders/imageblock_probe.metal
+@@ -37,25 +37,25 @@
+     const float lx = float(tid.x);
+     const float ly = float(tid.y);
+     const float zb = float(uint(tid.x) + uint(OIT_TILE_WIDTH) * uint(tid.y));
+-    mine->c0 = half4(half(lx),        half(ly),        half(lx + ly),        half(0.0f));
+-    mine->c1 = half4(half(lx + 1.0f), half(ly + 1.0f), half(lx + ly + 1.0f), half(1.0f));
+-    mine->c2 = half4(half(lx + 2.0f), half(ly + 2.0f), half(lx + ly + 2.0f), half(2.0f));
+-    mine->c3 = half4(half(lx + 3.0f), half(ly + 3.0f), half(lx + ly + 3.0f), half(3.0f));
+-    mine->z0 = zb;
+-    mine->z1 = zb + 1.0f;
+-    mine->z2 = zb + 2.0f;
+-    mine->z3 = zb + 3.0f;
++    mine->n.c[0] = half4(half(lx),        half(ly),        half(lx + ly),        half(0.0f));
++    mine->n.c[1] = half4(half(lx + 1.0f), half(ly + 1.0f), half(lx + ly + 1.0f), half(1.0f));
++    mine->n.c[2] = half4(half(lx + 2.0f), half(ly + 2.0f), half(lx + ly + 2.0f), half(2.0f));
++    mine->n.c[3] = half4(half(lx + 3.0f), half(ly + 3.0f), half(lx + ly + 3.0f), half(3.0f));
++    mine->n.z[0] = zb;
++    mine->n.z[1] = zb + 1.0f;
++    mine->n.z[2] = zb + 2.0f;
++    mine->n.z[3] = zb + 3.0f;
+ }
+ 
+ fragment float4 imageblock_probe_fold(OitBlendingArray in [[imageblock_data]], float4 position [[position]]) {
+     const uint lx = uint(position.x) % uint(OIT_TILE_WIDTH);
+     const uint ly = uint(position.y) % uint(OIT_TILE_HEIGHT);
+     const float zb = float(lx + uint(OIT_TILE_WIDTH) * ly);
+-    const float intact = float(in.z0 == zb) + float(in.z1 == zb + 1.0f) + float(in.z2 == zb + 2.0f) + float(in.z3 == zb + 3.0f);
++    const float intact = float(in.n.z[0] == zb) + float(in.n.z[1] == zb + 1.0f) + float(in.n.z[2] == zb + 2.0f) + float(in.n.z[3] == zb + 3.0f);
+     float4 o;
+-    o.x = float(in.c0.x) + float(in.c1.x) + float(in.c2.x) + float(in.c3.x);
+-    o.y = float(in.c0.y) + float(in.c1.y) + float(in.c2.y) + float(in.c3.y);
+-    o.z = float(in.c0.z) + float(in.c1.z) + float(in.c2.z) + float(in.c3.z);
+-    o.w = float(in.c0.w) + float(in.c1.w) + float(in.c2.w) + float(in.c3.w) + intact;
++    o.x = float(in.n.c[0].x) + float(in.n.c[1].x) + float(in.n.c[2].x) + float(in.n.c[3].x);
++    o.y = float(in.n.c[0].y) + float(in.n.c[1].y) + float(in.n.c[2].y) + float(in.n.c[3].y);
++    o.z = float(in.n.c[0].z) + float(in.n.c[1].z) + float(in.n.c[2].z) + float(in.n.c[3].z);
++    o.w = float(in.n.c[0].w) + float(in.n.c[1].w) + float(in.n.c[2].w) + float(in.n.c[3].w) + intact;
+     return o;
+ }
+diff --git a/shaders/particles_raster.metal b/shaders/particles_raster.metal
+--- a/shaders/particles_raster.metal
++++ b/shaders/particles_raster.metal
+@@ -189,19 +189,19 @@
+     const OitRow f = OitRow{float(half(oitHalfRange(row.r))), float(half(oitHalfRange(row.g))), float(half(oitHalfRange(row.b))),
+                             float(half(row.t)), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     ParticleOitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+diff --git a/shaders/transparency.metal b/shaders/transparency.metal
+--- a/shaders/transparency.metal
++++ b/shaders/transparency.metal
+@@ -39,14 +39,14 @@
+ kernel void transparency_clear_rows(imageblock<OitBlendingArray, imageblock_layout_explicit> ib,
+                                     ushort2 tid [[thread_position_in_threadgroup]]) {
+     threadgroup_imageblock OitBlendingArray* row = ib.data(tid);
+-    row->c0 = half4(0.0h, 0.0h, 0.0h, 1.0h);
+-    row->c1 = half4(0.0h, 0.0h, 0.0h, 1.0h);
+-    row->c2 = half4(0.0h, 0.0h, 0.0h, 1.0h);
+-    row->c3 = half4(0.0h, 0.0h, 0.0h, 1.0h);
+-    row->z0 = 0.0f;
+-    row->z1 = 0.0f;
+-    row->z2 = 0.0f;
+-    row->z3 = 0.0f;
++    row->n.c[0] = half4(0.0h, 0.0h, 0.0h, 1.0h);
++    row->n.c[1] = half4(0.0h, 0.0h, 0.0h, 1.0h);
++    row->n.c[2] = half4(0.0h, 0.0h, 0.0h, 1.0h);
++    row->n.c[3] = half4(0.0h, 0.0h, 0.0h, 1.0h);
++    row->n.z[0] = 0.0f;
++    row->n.z[1] = 0.0f;
++    row->n.z[2] = 0.0f;
++    row->n.z[3] = 0.0f;
+ }
+ 
+ // z = 1, the reverse-Z near plane: the triangle passes Metal's default depth state (Always) and 09b's GreaterEqual alike.
+@@ -63,8 +63,8 @@
+     // F16 ticket 10: the frame's counters, in every debug mode.  A helper lane counts nothing and never writes; the first
+     // live lane of the SIMD-group adds the group's two sums.
+     const bool live       = !simd_is_helper_thread();
+-    const uint covered    = live ? oitPixelCovered(ib.z0) : 0u;
+-    const uint marked     = live ? oitPixelMarked(ib.z3) : 0u;
++    const uint covered    = live ? oitPixelCovered(ib.n.z[0]) : 0u;
++    const uint marked     = live ? oitPixelMarked(ib.n.z[3]) : 0u;
+     const uint coveredSum = simd_sum(covered);
+     const uint markedSum  = simd_sum(marked);
+     const uint liveBefore = simd_prefix_exclusive_sum(live ? 1u : 0u);
+@@ -73,18 +73,18 @@
+         if (markedSum != 0u) atomic_fetch_add_explicit(&counters[OIT_COUNTER_OVERFLOW], markedSum, memory_order_relaxed);
+     }
+     if (p.debugMode == OIT_DEBUG_ROWS) {
+-        const float n = oitDebugRows(ib.z0, ib.z1, ib.z2, ib.z3);
++        const float n = oitDebugRows(ib.n.z[0], ib.n.z[1], ib.n.z[2], ib.n.z[3]);
+         return half4(half(n), half(n), half(n), 0.0h);
+     }
+     if (p.debugMode == OIT_DEBUG_OVERFLOW) {
+-        const float m = oitDebugOverflow(ib.z3);
++        const float m = oitDebugOverflow(ib.n.z[3]);
+         return half4(half(m), 0.0h, half(m), 0.0h);
+     }
+     OitAccum a = oitResolveBegin();
+-    a = oitResolveStep(a, float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a));
+-    a = oitResolveStep(a, float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a));
+-    a = oitResolveStep(a, float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a));
+-    a = oitResolveStep(a, float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a));
++    a = oitResolveStep(a, float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a));
++    a = oitResolveStep(a, float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a));
++    a = oitResolveStep(a, float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a));
++    a = oitResolveStep(a, float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a));
+     return half4(half(oitResolveHalfRange(a.r)), half(oitResolveHalfRange(a.g)), half(oitResolveHalfRange(a.b)), half(a.t));
+ }
+ 
+diff --git a/shaders/transparency_burst.metal b/shaders/transparency_burst.metal
+--- a/shaders/transparency_burst.metal
++++ b/shaders/transparency_burst.metal
+@@ -161,7 +161,7 @@
+                    in.extra9 + in.extra10 + in.extra11).xyz;
+     // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
+     // index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -173,19 +173,19 @@
+         OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
+                float(half(1.0f - a)), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     OitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+diff --git a/shaders/transparency_draw.metal b/shaders/transparency_draw.metal
+--- a/shaders/transparency_draw.metal
++++ b/shaders/transparency_draw.metal
+@@ -236,7 +236,7 @@
+     const float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);
+     // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
+     // index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -248,19 +248,19 @@
+         OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
+                float(half(1.0f - a)), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     OitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+diff --git a/shaders/transparency_lit.metal b/shaders/transparency_lit.metal
+--- a/shaders/transparency_lit.metal
++++ b/shaders/transparency_lit.metal
+@@ -65,7 +65,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -74,19 +74,19 @@
+     const OitRow f =
+         OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     OitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+diff --git a/shaders/transparency_lit_csm.metal b/shaders/transparency_lit_csm.metal
+--- a/shaders/transparency_lit_csm.metal
++++ b/shaders/transparency_lit_csm.metal
+@@ -81,7 +81,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -90,20 +90,20 @@
+     const OitRow f =
+         OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     OitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+ 
+@@ -175,7 +175,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -184,19 +184,19 @@
+     const OitRow f =
+         OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     OitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+diff --git a/shaders/transparency_lit_rt.metal b/shaders/transparency_lit_rt.metal
+--- a/shaders/transparency_lit_rt.metal
++++ b/shaders/transparency_lit_rt.metal
+@@ -95,7 +95,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -104,20 +104,20 @@
+     const OitRow f =
+         OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     OitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+ 
+@@ -191,7 +191,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -200,19 +200,19 @@
+     const OitRow f =
+         OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     OitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+diff --git a/shaders/transparency_lit_vc.metal b/shaders/transparency_lit_vc.metal
+--- a/shaders/transparency_lit_vc.metal
++++ b/shaders/transparency_lit_vc.metal
+@@ -186,7 +186,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.n.z[0]) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -195,19 +195,19 @@
+     const OitRow f =
+         OitRow{float(row.premul.r), float(row.premul.g), float(row.premul.b), float(row.transmittance), in.position.z};
+     OitRows rows;
+-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
+-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
+-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
+-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
++    rows.r0 = OitRow{float(ib.n.c[0].r), float(ib.n.c[0].g), float(ib.n.c[0].b), float(ib.n.c[0].a), ib.n.z[0]};
++    rows.r1 = OitRow{float(ib.n.c[1].r), float(ib.n.c[1].g), float(ib.n.c[1].b), float(ib.n.c[1].a), ib.n.z[1]};
++    rows.r2 = OitRow{float(ib.n.c[2].r), float(ib.n.c[2].g), float(ib.n.c[2].b), float(ib.n.c[2].a), ib.n.z[2]};
++    rows.r3 = OitRow{float(ib.n.c[3].r), float(ib.n.c[3].g), float(ib.n.c[3].b), float(ib.n.c[3].a), ib.n.z[3]};
+     rows = oitInsert(rows, f);
+     OitOut out;
+-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
+-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
+-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
+-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
+-    out.ib.z0 = rows.r0.z;
+-    out.ib.z1 = rows.r1.z;
+-    out.ib.z2 = rows.r2.z;
+-    out.ib.z3 = rows.r3.z;
++    out.ib.n.c[0] = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
++    out.ib.n.c[1] = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
++    out.ib.n.c[2] = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
++    out.ib.n.c[3] = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
++    out.ib.n.z[0] = rows.r0.z;
++    out.ib.n.z[1] = rows.r1.z;
++    out.ib.n.z[2] = rows.r2.z;
++    out.ib.n.z[3] = rows.r3.z;
+     return out;
+ }
+diff --git a/src/renderer/oit_layout.h b/src/renderer/oit_layout.h
+--- a/src/renderer/oit_layout.h
++++ b/src/renderer/oit_layout.h
+@@ -31,15 +31,12 @@
+ /// Four blending rows, row 0 nearest.  c0..c3: premultiplied signed colour (rgb) and transmittance (a); z0..z3: reverse-Z depth, +0 =
+ /// empty row, the sign bit of z3 is the overflow mark.  Eight named members, each in raster order group 0: no array and no nested
+ /// struct (a nested struct member does not carry the group, F16-S1 / decision 01).
++struct OitBlendingInner {
++    half4 c[4];
++    float z[4];
++};
+ struct OitBlendingArray {
+-    half4 c0 [[raster_order_group(0)]];
+-    half4 c1 [[raster_order_group(0)]];
+-    half4 c2 [[raster_order_group(0)]];
+-    half4 c3 [[raster_order_group(0)]];
+-    float z0 [[raster_order_group(0)]];
+-    float z1 [[raster_order_group(0)]];
+-    float z2 [[raster_order_group(0)]];
+-    float z3 [[raster_order_group(0)]];
++    OitBlendingInner n [[raster_order_group(0)]];
+ };
+ #else
+ /// C++ mirror: size and offsets only (a half is 16 bits).

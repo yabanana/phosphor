@@ -1,0 +1,9 @@
+diff --git a/src/platform/metal/scene_renderer.cpp b/src/platform/metal/scene_renderer.cpp
+index 11bf32fe..9b6d0e9f 100644
+--- a/src/platform/metal/scene_renderer.cpp
++++ b/src/platform/metal/scene_renderer.cpp
+@@ -626,3 +626,3 @@ void SceneRenderer::encodeDrawBuild(MTL4::ComputeCommandEncoder* enc) const {
+         t->setAddress(fs.tCounters->gpuAddress(), SB_DRAW_COUNTERS);
+-        t->setAddress(drawGateOpen_->gpuAddress(), SB_DRAW_GATE);
++        t->setAddress(drawGate_, SB_DRAW_GATE);
+         enc->setArgumentTable(t);

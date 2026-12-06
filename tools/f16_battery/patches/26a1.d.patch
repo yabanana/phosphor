@@ -1,0 +1,22 @@
+diff --git a/shaders/material_shading.h b/shaders/material_shading.h
+index 78a00be9..08bd2211 100644
+--- a/shaders/material_shading.h
++++ b/shaders/material_shading.h
+@@ -82,5 +82,3 @@ struct ShadingResult {
+ #endif
+-#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26: the transmitted environment weight of a Transparency-pass fragment (lit modules only)
+     float3 transmittedWeight = float3(0.0f);
+-#endif
+ };
+@@ -1309,10 +1307,6 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
+     if(!omitSpecularAmbient)color += ambientSpecular * occlusion;
+-#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26 (directive N6, review F11): a raster-transport Transparency-pass fragment hands the transmitted weight to its row
+     if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) {
+-        if ((kTransparency & (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) == (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) out.transmittedWeight = transWeight;
++        if ((kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u) out.transmittedWeight = transWeight;
+         else color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;
+     }
+-#else
+-    if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;
+-#endif
+ 
