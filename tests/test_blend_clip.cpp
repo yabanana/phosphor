@@ -284,7 +284,8 @@ const char* const MODULE_DECLARE_LAG = "voidTransparencyPasses::declareLag(rg::R
 const char* const MODULE_UPDATE_LAG  = "voidTransparencyPasses::updateLag(constTransparencyFrameParams&params){";
 const char* const LAG_RESET_RULE =
     "if(action==TransparencyLagAction::Reallocate||(action==TransparencyLagAction::Identity&&!lagResetDisabled_)){lagReset_=true;"
-    "lagResetFrames_.push_back(params.frameIndex);}";
+    "++lagResetCount_;if(lagResetFrames_.size()<LagResetListMax)lagResetFrames_.push_back(params.frameIndex);}";
+const char* const LAG_RESET_CAP = "staticconstexprsize_tLagResetListMax=64;";
 const char* const LAG_LAST = "lagLast_={true,params.regionWidth,params.regionHeight,params.sceneEpoch};";
 const char* const LAG_ALLOC = "if(!lag_||static_cast<u32>(lag_->width())!=d.width||static_cast<u32>(lag_->height())!=d.height){";
 
@@ -585,9 +586,17 @@ TEST_CASE("F16 20b L6: the module wiring (source scan)") {
     CHECK_FALSE(lagModuleOk(damage(code, "params.regionWidth,params.regionHeight,params.sceneEpoch);", "params.width,params.height,params.sceneEpoch);"))); // the region dropped
     CHECK_FALSE(lagModuleOk(damage(code, "params.regionWidth,params.regionHeight,params.sceneEpoch);", "params.regionWidth,params.regionHeight,0);")));      // the epoch dropped
     CHECK_FALSE(lagModuleOk(damage(code, LAG_LAST, "lagLast_={true,0,0,0};")));
-    CHECK_FALSE(lagModuleOk(damage(code, LAG_RESET_RULE, "if(action==TransparencyLagAction::Reallocate){lagReset_=true;lagResetFrames_.push_back(params.frameIndex);}")));
-    CHECK_FALSE(lagModuleOk(damage(code, LAG_RESET_RULE, "if(action!=TransparencyLagAction::Keep){lagReset_=true;lagResetFrames_.push_back(params.frameIndex);}"))); // the control cannot disable it
+    CHECK_FALSE(lagModuleOk(damage(code, LAG_RESET_RULE, "if(action==TransparencyLagAction::Reallocate){lagReset_=true;++lagResetCount_;if(lagResetFrames_.size()<LagResetListMax)lagResetFrames_.push_back(params.frameIndex);}")));
+    CHECK_FALSE(lagModuleOk(damage(code, LAG_RESET_RULE, "if(action!=TransparencyLagAction::Keep){lagReset_=true;++lagResetCount_;if(lagResetFrames_.size()<LagResetListMax)lagResetFrames_.push_back(params.frameIndex);}"))); // the control cannot disable it
     CHECK_FALSE(lagModuleOk(damage(code, "lagResetFrames_.push_back(params.frameIndex);", "")));                                                                   // the report cannot show it
+    CHECK_FALSE(lagModuleOk(damage(code, "if(lagResetFrames_.size()<LagResetListMax)", "")));                                                                      // the list grows without bound
+    CHECK_FALSE(lagModuleOk(damage(code, "++lagResetCount_;", "")));                                                                                               // the total cannot be told
+    // The cap and the total's way into the report (the header): 64 frames listed, every reset counted.
+    const std::string header = codeOf("src/platform/metal/transparency_passes.h");
+    CHECK(countOf(header, LAG_RESET_CAP) == 1);
+    CHECK(countOf(header, "report.lagResetCount=lagResetCount_;") == 1);
+    CHECK(countOf(header, "report.lagResetFrames=lagResetFrames_;") == 1);
+    CHECK(countOf(damage(header, "LagResetListMax=64;", "LagResetListMax=0;"), LAG_RESET_CAP) == 0);
     CHECK_FALSE(lagModuleOk(damage(code, LAG_ALLOC, "if(true){")));                                                                                                // an allocation at every reset (O7)
     CHECK_FALSE(lagModuleOk(damage(code, "transparencyLagAction(lag_!=nullptr,", "transparencyLagAction(true,")));
 }

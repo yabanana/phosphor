@@ -562,6 +562,8 @@ struct TransparencyDrawRefs {
 /// max(output, render), so a render-scale change at a fixed output size moves the region and not the texture), so the composite reads the identity
 /// composite in place of the target this frame (TRANSPARENCY_PARAM_LAG_RESET: no clear pass, no allocation, no GPU hazard; the frame's copy overwrites the
 /// stale target).  Reallocate: only when there is no target or the backing size really changed (the target is created cleared to the identity).
+/// A return after a presence gap at a CHANGED backing size is therefore a Reallocate, not an Identity: a graph rebuild with a new target on that frame
+/// (declareLag; debug only, the lag switch is a validation launch option and never runs in a product frame).
 enum class TransparencyLagAction : u8 { Keep, Identity, Reallocate };
 
 /// The frame that last wrote the lag target: `carried` is false after a frame whose graph did not import it.

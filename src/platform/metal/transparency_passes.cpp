@@ -129,7 +129,8 @@ void TransparencyPasses::updateLag(const TransparencyFrameParams& params) {
     // The control keeps the target physically valid (a missing or resized one is still created) and disables only the reset rule.
     if (action == TransparencyLagAction::Reallocate || (action == TransparencyLagAction::Identity && !lagResetDisabled_)) {
         lagReset_ = true;
-        lagResetFrames_.push_back(params.frameIndex);
+        ++lagResetCount_;
+        if (lagResetFrames_.size() < LagResetListMax) lagResetFrames_.push_back(params.frameIndex);
     }
     lagLast_ = {true, params.regionWidth, params.regionHeight, params.sceneEpoch}; // this frame's graph imports the target and writes it
 }

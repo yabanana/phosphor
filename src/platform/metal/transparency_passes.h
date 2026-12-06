@@ -78,7 +78,8 @@ public:
 
     void fillReport(TransparencyReport& report) const {
         fill(report);
-        report.lagResetFrames = lagResetFrames_; // F16 closure (20b): the frames whose composite read the identity or a fresh target
+        report.lagResetFrames = lagResetFrames_; // F16 closure (20b): the first LagResetListMax frames whose composite read the identity or a fresh target
+        report.lagResetCount  = lagResetCount_;  //   and their total
     }
     /// F16 ticket 09b: the MeshRenderer whose transparent list the pass draws (not owned; set once after construction).
     void setDrawSource(const MeshRenderer* mesh) { mesh_ = mesh; }
@@ -339,7 +340,9 @@ private:
     bool                               lagResetDisabled_ = false; // F16 closure (20b): --debug-transparency-corrupt lag-no-reset, the reset step's negative control
     bool                               lagReset_ = false;         // F16 closure (20b): this frame's composite reads the identity (TRANSPARENCY_PARAM_LAG_RESET)
     TransparencyLagLast                lagLast_;                  // F16 closure (20b): the frame that wrote the target last (region, scene epoch, no gap)
-    std::vector<u64>                   lagResetFrames_;           // F16 closure (20b): the frame indices whose composite did not read the carried target
+    static constexpr size_t            LagResetListMax = 64;      // F16 closure (20b): the report lists the first 64 reset frames only (a debug run cannot grow it without bound)
+    std::vector<u64>                   lagResetFrames_;           // F16 closure (20b): the first frame indices whose composite did not read the carried target
+    u64                                lagResetCount_ = 0;        // F16 closure (20b): how many frames did not read it (the report's lag_reset_count)
     MTL::Texture*                      lag_ = nullptr;            // F16 ticket 20b: the lag target (Shared RGBA16Float, accumulation size)
     rg::TextureRef                     lagRef_;                   // F16 ticket 20b: its import in the current graph
     const GiPasses*                    gi_ = nullptr;             // F16 ticket 16: the DDGI lookup's source (null: GI off)
