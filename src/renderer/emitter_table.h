@@ -50,6 +50,10 @@ public:
     /// Rebuilds the table from `ecs` (const access: registers and marks nothing).  `dt` in seconds, <= 0 = no step.
     /// Returns the table in slot order; valid until the next sync.
     std::span<const GPUEmitter> sync(const ECS& ecs, float dt);
+    /// F16 closure (OIT5, third review item 1): undo the step of the last sync (its frame never reached the GPU): every slot's emit
+    /// clock and consumed births return to their values before that sync, the spawn counts to 0.  Bindings and generations stay (they
+    /// follow the ECS; the next sync uploads them whole).
+    void rewindStep();
 
     [[nodiscard]] std::span<const GPUEmitter> emitters() const { return emitters_; }
     /// Sum of spawnCount over the slots (the GPUParticleParams::totalSpawn of this step).
@@ -74,6 +78,8 @@ private:
         bool     rebind = false;
         double   emitTime = 0.0;
         u64      emitted = 0;
+        double   emitTimeBefore = 0.0; // F16 closure (OIT5): emitTime and emitted before the last sync (rewindStep)
+        u64      emittedBefore = 0;
     };
 
     void   release(u32 slot);

@@ -146,6 +146,8 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
             g.spawnFirst = static_cast<u32>(std::min<u64>(total, ~0u));
             continue;
         }
+        s.emitTimeBefore = s.emitTime; // F16 closure (OIT5): what rewindStep restores
+        s.emittedBefore  = s.emitted;
         const ParticleEmitterComponent& c = array.get(s.entity);
         const TransformComponent* t       = transforms.tryGet(s.entity);
         fill(g, c, t ? &t->worldMatrix : nullptr);
@@ -163,6 +165,18 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
     }
     totalSpawn_ = static_cast<u32>(std::min<u64>(total, ~0u));
     return emitters_;
+}
+
+void EmitterTable::rewindStep() {
+    for (u32 slot = 0; slot < slots_.size(); ++slot) {
+        SlotState& s = slots_[slot];
+        if (s.used) {
+            s.emitTime = s.emitTimeBefore;
+            s.emitted  = s.emittedBefore;
+        }
+        emitters_[slot].spawnCount = 0;
+    }
+    totalSpawn_ = 0;
 }
 
 } // namespace phosphor

@@ -760,6 +760,7 @@ ParticlePasses::~ParticlePasses() = default;
 
 void ParticlePasses::loadScene(const ECS& ecs) { impl_->loadScene(ecs); }
 bool ParticlePasses::sync(const ECS& ecs, float dt, u32 frameIndex) { return impl_->sync(ecs, dt, frameIndex); }
+void ParticlePasses::dropUnsubmittedSync() { impl_->control.dropUnsubmittedSync(); }
 void ParticlePasses::prepareFrame(u32 slot, u64 frameIndex) { impl_->prepareFrame(slot, frameIndex); }
 void ParticlePasses::setOrderView(const float view[16], float nearPlane) {
     std::copy(view, view + 16, impl_->orderView.begin());
