@@ -45,8 +45,8 @@
     {
       "id": "19.1",
       "extra": ["--no-pipeline-archive"],
-      "only": "capture-rest",
-      "why": "forced Apple9 (--family apple9, added by the reader) over every capture key of the rest selector, as 46a's default partition (A6a)"
+      "only": "capture-and-backend-rest",
+      "why": "forced Apple9 (--family apple9, added by the reader) over every capture key of the rest selector, as 46a's default partition (A6a), then (closure attempt 7, WP EXCL decision 2 and (c) item 3) every active script and self-check key of rest that does not force the family itself (f16_battery.backend_rest): f16_check forwards --force-family apple9 and --no-pipeline-archive to their renderer processes through the ForwardedBinary wrapper and refuses a run whose reports are not apple9 (family_problems). The 27 script keys named @apple9 / -apple9 force the family themselves and run in 18.1, so all 270 active script keys with a rig run under Apple9 in attempt 7"
     },
     {
       "id": "19.2",
@@ -73,6 +73,9 @@
       "particles-lit-sun@apple9": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)",
       "particles-lit-sun@atmosphere": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)",
       "particles-lit-sun@rt-off": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)"
+    },
+    "19": {
+      "reactive-pane-denoised": "the row-18 exclusion's reason under forced Apple9 (WP EXCL (c) item 3, 19.1 now selects the backend keys): the f16-reference preset builds without PHOSPHOR_METALFX_DENOISED_FACTORY (cmake/App.cmake:519), the backend returns invalid (exit 3, f16_check exit 6) and that ends 19.1 at this key. Gate 20A1-DENOISED records the void case (20a1.md:642-643, 698-704)."
     }
   },
   "automatic": {
