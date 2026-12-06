@@ -23,22 +23,17 @@
   "anchor": "16 R13: `lit-grid-alpha1` on `pre-16-f3`",
   "class": "step",
   "row": 18,
-  "type": "compare-files",
-  "left": {
-   "out": "row18",
-   "key": "lit-grid-alpha1",
-   "files": [
-    "engine.pfm"
-   ]
-  },
-  "right": {
-   "out": "marker:pre-16-f3:a7m.16c1",
-   "key": "lit-grid-alpha1",
-   "files": [
-    "engine.pfm"
-   ]
-  },
-  "why": "supersedes 16.c2: lit-grid-alpha1 engine.pfm cmp-identical to the pre-16-f3 capture (0 ULP, R13); attempt 6: 34 px on the pre-F3 marker"
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I -c 'import sys, hashlib, numpy as np\ndef r(p):\n    l = open(p, \"rb\").read().split(b\"\\n\", 3); w, h = map(int, l[1].split()); return np.frombuffer(l[3], \"<f4\").reshape(h, w, 3)\na = r(sys.argv[1]); c = r(sys.argv[2]); d = a != c\nn = int(d.any(axis=2).sum()); k = int(d.sum()); m = float(np.abs(a.astype(np.float64) - c.astype(np.float64)).max())\nu = int((np.abs(a[d].astype(np.float16).view(np.int16).astype(np.int32) - c[d].astype(np.float16).view(np.int16).astype(np.int32)) == 1).sum())\nhs = [hashlib.sha256(open(q, \"rb\").read()).hexdigest() for q in sys.argv[1:3]]\nprint(\"r13 base\", hs[0], \"final\", hs[1], \"differing_pixels\", n, \"differing_channels\", k, \"max_abs\", m, \"one_half_ulp\", u)\n' {STEP of 18.a7m.16c1}/lit-grid-alpha1/engine.pfm {CHECK}/lit-grid-alpha1/engine.pfm",
+   "r13-signature"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^r13 base ddea69b13e430a0031bbc60cd78236af629441a27c83f37febf3c3d32431f87e final 5c7ba98c404d46076773f610bad8cad4a36410fcbfa3c696566c6abf89eba101 differing_pixels 34 differing_channels 34 max_abs 0\\.001953125 one_half_ulp 34$",
+  "why": "supersedes 16.c2 as an ATTRIBUTED, HASH-PINNED EXCEPTION (orchestrator decision 4, D2 precedent; 16.md:1346-1351 R13): GI-off lit-grid-alpha1 is NOT 0 ULP between pre-16 and 16: 34 pixels, one channel each, every one exactly 1 fp16 ULP (max abs 2^-9 = 0.001953125, max rel 9.6e-4). Attribution (device 2026-12-06): the at-16-f3 capture is byte-identical to row 18 (sha256 5c7ba98c); a LOCAL, never-committed variant of at-16-f3 with gi compile-time false and shadeSurface(..., false, float3(0.0f), ...) in the four lit modules (exactly pre-16's arguments; host, bindings and include unchanged) renders sha256 ddea69b1 = the pre-16-f3 capture, and its 34-pixel set against at-16-f3 equals pre-16-f3's: the difference is fast-maths code generation around the runtime select, not a value change (F3-independent: attempt 6's plain pre-16 capture is byte-identical to pre-16-f3's). The pixel list is MARK-r13-pixels.txt. Passes only on this exact signature (both hashes, 34 / 34 / 2^-9 / 34); a changed row-18 capture fails it and must be re-attributed."
  },
  {
   "id": "a7m.17d1",
@@ -419,10 +414,10 @@
  },
  {
   "id": "a7m.27cg1",
-  "anchor": "27c (3) / (5): 27b1's rigs on `at-27b1-f3`",
+  "anchor": "27c (3) / (5): 27b1's rigs on `at-27b1-f3-rig`",
   "class": "marker",
   "row": 18,
-  "marker": "at-27b1-f3",
+  "marker": "at-27b1-f3-rig",
   "required": true,
   "cwd": "root",
   "type": "f16-run",
@@ -436,11 +431,11 @@
   "extra": [
    "--no-pipeline-archive"
   ],
-  "why": "supersedes 27c.g1 (27c.md:528-531, :534-535): at-27b1 (27b1's rigs without 27c) with F3. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+  "why": "supersedes 27c.g1 (27c.md:528-531, :534-535): at-27b1 (27b1's rigs without 27c) with F3. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
  },
  {
   "id": "a7m.27cg2",
-  "anchor": "27c (3) / (5): 27b1's rigs on `at-27b1-f3`",
+  "anchor": "27c (3) / (5): 27b1's rigs on `at-27b1-f3-rig`",
   "class": "step",
   "row": 18,
   "type": "command",
@@ -496,10 +491,10 @@
  },
  {
   "id": "a7m.28i3",
-  "anchor": "28: the 25b / 27a1 / 27b1 model keys and class (b) on `pre-28-f3`",
+  "anchor": "28: the 25b / 27a1 / 27b1 model keys and class (b) on `pre-28-f3-rig`",
   "class": "marker",
   "row": 18,
-  "marker": "pre-28-f3",
+  "marker": "pre-28-f3-rig",
   "required": true,
   "cwd": "root",
   "type": "f16-run",
@@ -522,11 +517,11 @@
   "extra": [
    "--no-pipeline-archive"
   ],
-  "why": "supersedes 28.i3 (28.md:1205-1206). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+  "why": "supersedes 28.i3 (28.md:1205-1206). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
  },
  {
   "id": "a7m.28i4",
-  "anchor": "28: the 25b / 27a1 / 27b1 model keys and class (b) on `pre-28-f3`",
+  "anchor": "28: the 25b / 27a1 / 27b1 model keys and class (b) on `pre-28-f3-rig`",
   "class": "step",
   "row": 18,
   "type": "command",
@@ -597,7 +592,7 @@
   "lock": "self",
   "expect_exit": 1,
   "expect_regex": "^RED \\(exit 1\\)$",
-  "why": "box 27:116: 27a1's gate 27A1-RAS control (27a1.md:740-750) on the CONTROL binary of 27.md:829-850 procedure (2) with F3: RED (exit 1) and the jq proof of the cause (no 'missing' reason, routing ok, 2 routed instances, RAS-1 failed; the double-sided twin differs)"
+  "why": "box 27:116: 27a1's gate 27A1-RAS control (27a1.md:740-750) on the CONTROL binary of 27.md:829-850 procedure (2) with F3: RED (exit 1) and the jq proof of the cause (no 'missing' reason, routing ok, 2 routed instances, RAS-1 failed; the double-sided twin differs). CTRL.27-e1 is the final-tree control of the same check (RED_CONFIRMED)"
  },
  {
   "id": "a7m.27abs",
@@ -621,43 +616,43 @@
  },
  {
   "id": "a7m.27bred",
-  "anchor": "27b:129 red first: `ras-foreground@model` and `ras-offscreen@fallback` on `ctl-27b-f3`",
+  "anchor": "27b:129 red first: `ras-foreground@model` and `ras-offscreen@fallback` on `ctl-27b-f3-rig`",
   "class": "marker",
   "row": 18,
-  "marker": "ctl-27b-f3",
+  "marker": "ctl-27b-f3-rig",
   "required": true,
   "cwd": "root",
   "type": "command",
   "argv": [
    "zsh",
    "-c",
-   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-foreground@model --only ras-offscreen@fallback --only ras-foreground@emitter --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-offscreen@fallback\" or .key == \"ras-foreground@emitter\") | .result | ((((.reason // \"\") | (contains(\"missing\") or contains(\"precondition\"))) | not) and .routing == \"ok\" and .pass == false and (if .evidence == null then true else .evidence.ok end))] | length == 3 and all' $d/run/results.json || exit 2; print -r -- \"pre-27b runner exit $r\"; [[ $r == 1 || $r == 3 ]] || exit 2; exit 1",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-foreground@model --only ras-offscreen@fallback --only ras-foreground@emitter --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-offscreen@fallback\" or .key == \"ras-foreground@emitter\") | .result | ((((.reason // \"\") | (contains(\"missing\") or contains(\"precondition\"))) | not) and .routing == \"ok\" and .pass == false and (if .evidence == null then true else .evidence.ok end))] | length == 3 and all' $d/run/results.json || exit 2; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-foreground@emitter\") | .controls[\"no-foreground-test\"].fails_gate == false] + [.entries[] | select(.key == \"ras-offscreen@fallback\") | .controls[\"edge-clamp\"].fails_gate == false] | length == 3 and all' $d/run/results.json || exit 2; print -r -- \"pre-27b runner exit $r\"; [[ $r == 3 ]] || exit 2; exit 1",
    "pre-27b-control"
   ],
   "lock": "self",
   "expect_exit": 1,
-  "expect_regex": "^pre-27b runner exit [13]$",
-  "why": "box 27b:129: 27b1's gate 27B1-RAS control (27b1.md:908-920) on the CONTROL binary of 27b.md:1225-1242 procedure (2) with F3: both keys fail with routing ok and no missing / precondition reason"
+  "expect_regex": "^pre-27b runner exit 3$",
+  "why": "box 27b:129: 27b1's gate 27B1-RAS control (27b1.md:908-920) on the CONTROL binary of 27b.md:1225-1242 procedure (2) with F3: both keys fail with routing ok and no missing / precondition reason, and the controls that model the pre-27b engine do NOT fail the gate (no-foreground-test: mean 0.00083, p99 0.0025; edge-clamp: mean 0.00047, p99 0.0012): the engine renders exactly the sample 27b fixes, so the runner exits 3 (BLOCKED_NON_DISCRIMINATING_FIXTURE) by design. Cross-check: CTRL.27b-f1 (27b's shader files restored on the final tree) measured the same RAS-1 mean 0.129933 / p99 2.829425 on its patched binary. The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig."
  },
  {
   "id": "a7m.29red",
-  "anchor": "29 (2): the red proof on `ctl-29-f3`",
+  "anchor": "29 (2): the red proof on `ctl-29-f3-rig`",
   "class": "marker",
   "row": 18,
-  "marker": "ctl-29-f3",
+  "marker": "ctl-29-f3-rig",
   "required": true,
   "cwd": "root",
   "type": "command",
   "argv": [
    "zsh",
    "-c",
-   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-dispersion --only ras-dispersion@opaque --only ras-dispersion@model --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-dispersion@model\") | .result | ((((.reason // \"\") | contains(\"missing\")) | not) and .routing == \"ok\" and .raster_transport_instances == 2 and .pass == false)] | length == 1 and all' $d/run/results.json || exit 2; exit $r",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-dispersion --only ras-dispersion@opaque --only ras-dispersion@model --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-dispersion@model\") | ((.result | ((((.reason // \"\") | contains(\"missing\")) | not) and .routing == \"ok\" and .raster_transport_instances == 2 and .pass == false)) and .controls[\"single-ior\"].fails_gate == false)] | length == 1 and all' $d/run/results.json || exit 2; print -r -- \"pre-29 runner exit $r\"; [[ $r == 3 ]] || exit 2; exit 3",
    "pre-29-control"
   ],
   "lock": "self",
-  "expect_exit": 1,
-  "expect_regex": "^RED \\(exit 1\\)$",
-  "why": "manual 29.e1's red proof (29.md:1188-1199, 29a1.md:1117-1140 control): ras-dispersion@model fails RAS-6 with routing ok and no 'missing' reason on the CONTROL binary with F3 (not a MARK box; listed for BAT, CTRL owns 29.e1)"
+  "expect_exit": 3,
+  "expect_regex": "^pre-29 runner exit 3$",
+  "why": "manual 29.e1's red proof (29.md:1188-1199, 29a1.md:1117-1140 control): ras-dispersion@model fails RAS-6 with routing ok, 2 routed instances and no 'missing' reason on the CONTROL binary with F3, and its control single-ior does NOT fail the gate (the pre-29 engine renders the single-ior image: device 2026-12-06 mean 0.00075, p99 0.0020), so the runner exits 3 (BLOCKED_NON_DISCRIMINATING_FIXTURE) by design (not a MARK box; listed for BAT). CTRL.29-e1 (29's sampling files restored on the final tree, the briefs' own definition) covers the same fixture: its patched binary fails RAS-6 with the same mean 0.104309 / p99 0.973575 (RED_CONFIRMED); its verdict is the one the battery keeps if the two ever disagree. The marker carries the rig fix 69d23b36 only for 29ctl's ras-foreground keys; ras-dispersion is unaffected."
  },
  {
   "id": "a7m.33ared",
@@ -981,10 +976,10 @@
  },
  {
   "id": "a7m.29ctl",
-  "anchor": "29:95: every `ras-*` capture and `ras-dispersion/dispersion=0` on `ctl-29-f3`",
+  "anchor": "29:95: every `ras-*` capture and `ras-dispersion/dispersion=0` on `ctl-29-f3-rig`",
   "class": "marker",
   "row": 18,
-  "marker": "ctl-29-f3",
+  "marker": "ctl-29-f3-rig",
   "required": true,
   "cwd": "root",
   "type": "f16-run",
@@ -1021,11 +1016,11 @@
   "extra": [
    "--no-pipeline-archive"
   ],
-  "why": "box 29:95 (29.md:1207-1208 class (c); manual 29.g5): the raster-transport keys on the CONTROL binary (29a1's rigs, pre-29 sampling, F3). --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+  "why": "box 29:95 (29.md:1207-1208 class (c); manual 29.g5): the raster-transport keys on the CONTROL binary (29a1's rigs, pre-29 sampling, F3). CTRL.29-g5 runs the same identity on the final-tree control (87 captures IDENTICAL on the device). The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
  },
  {
   "id": "a7m.29ctlcmp",
-  "anchor": "29:95: every `ras-*` capture and `ras-dispersion/dispersion=0` on `ctl-29-f3`",
+  "anchor": "29:95: every `ras-*` capture and `ras-dispersion/dispersion=0` on `ctl-29-f3-rig`",
   "class": "step",
   "row": 18,
   "type": "command",
@@ -1044,7 +1039,7 @@
   "anchor": "29:99 cost: `ras-budget-pane/thickness=0.05` with dispersion 0",
   "class": "marker",
   "row": 24,
-  "marker": "ctl-29-f3",
+  "marker": "ctl-29-f3-rig",
   "required": true,
   "cwd": "root",
   "type": "command",
