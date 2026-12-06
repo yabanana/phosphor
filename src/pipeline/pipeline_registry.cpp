@@ -36,17 +36,20 @@ std::string formatPipelineStats(const PipelineStats& s) {
 }
 
 std::string pipelineStatsJson(const PipelineStats& s, const PipelineStats* atStart) {
+    // closure attempt 7 (WP EXCL): null when no fallback object was ever used
+    char lastFallback[24] = "null";
+    if (s.fallbackDraws > 0) std::snprintf(lastFallback, sizeof(lastFallback), "%llu", static_cast<unsigned long long>(s.lastFallbackFrame));
     char buf[768];
     std::snprintf(buf, sizeof(buf),
                   "{\"requests\":%u,\"archiveHits\":%u,\"archiveMisses\":%u,\"archiveUnavailable\":%u,"
                   "\"archiveMissRate\":%.4f,\"compilerCalls\":%u,\"compileMs\":%.3f,\"compileMsMax\":%.3f,"
-                  "\"fallbacksServed\":%u,\"fallbackDraws\":%llu,\"renderThreadCompiles\":%u,"
+                  "\"fallbacksServed\":%u,\"fallbackDraws\":%llu,\"lastFallbackFrame\":%s,\"renderThreadCompiles\":%u,"
                   "\"renderThreadCompileMs\":%.3f,\"failures\":%u,\"swaps\":%u,\"reloads\":%u,"
                   "\"reloadFailures\":%u,\"compileRetries\":%u}",
                   s.requests, s.archiveHits, s.archiveMisses, s.archiveUnavailable,
                   static_cast<double>(s.archiveMissRate()), s.compilerCalls, s.compileMs,
                   static_cast<double>(s.compileMsMax), s.fallbacksServed,
-                  static_cast<unsigned long long>(s.fallbackDraws), s.renderThreadCompiles,
+                  static_cast<unsigned long long>(s.fallbackDraws), lastFallback, s.renderThreadCompiles,
                   s.renderThreadCompileMs, s.failures, s.swaps, s.reloads, s.reloadFailures, s.compileRetries);
     std::string json = buf;
     if (atStart) {
@@ -131,6 +134,7 @@ bool PipelineRegistry::isFinal(PipelineHandle h) const {
 
 void PipelineRegistry::noteFallbackUse(const char* site) {
     ++stats_.fallbackDraws;
+    stats_.lastFallbackFrame = encodeFrame_;
     static const bool trace = [] {
         const char* value = std::getenv("PHOSPHOR_TRACE_FALLBACK_USE");
         return value && std::strcmp(value, "1") == 0;

@@ -1743,6 +1743,7 @@ bool Engine::frame(float dt) {
         pool->release();
         return false;
     }
+    pipelines_->setFrame(frame.index); // the frame of report pipelines.lastFallbackFrame (closure attempt 7, WP EXCL)
     // F5: the slot's previous frame has completed: its scene counters.
     onSceneCounters(frame.slot);
     if (store_->stats().forcedFull) {

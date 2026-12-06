@@ -372,20 +372,30 @@ TEST_CASE("pipeline stats: miss rate, format and JSON") {
     CHECK(json.back() == '}');
     for (const char* field : {"requests", "archiveHits", "archiveMisses", "archiveUnavailable",
                               "archiveMissRate", "compilerCalls", "compileMs", "compileMsMax",
-                              "fallbacksServed", "fallbackDraws", "renderThreadCompiles",
+                              "fallbacksServed", "fallbackDraws", "lastFallbackFrame", "renderThreadCompiles",
                               "renderThreadCompileMs", "failures", "swaps", "reloads",
                               "reloadFailures", "compileRetries"}) {
         CHECK(json.find(std::string("\"") + field + "\":") != std::string::npos);
     }
     CHECK(json.find("\"fallbackDraws\":40") != std::string::npos);
     CHECK(json.find("\"archiveMissRate\":0.2500") != std::string::npos);
+    CHECK(json.find("\"lastFallbackFrame\":0,") != std::string::npos);
+    s.lastFallbackFrame = 7; // closure attempt 7 (WP EXCL)
+    CHECK(pipelineStatsJson(s).find("\"lastFallbackFrame\":7,") != std::string::npos);
+    s.fallbackDraws = 0; // no fallback use: null, whatever the stale frame
+    CHECK(pipelineStatsJson(s).find("\"lastFallbackFrame\":null,") != std::string::npos);
 }
 
 TEST_CASE("registry: stats counters and render-thread compile") {
     Fixture f;
     const PipelineHandle h = f.addEntry(1);
+    f.reg.setFrame(4);
     f.reg.noteFallbackUse();
+    CHECK(f.reg.stats().lastFallbackFrame == 4);
+    f.reg.setFrame(9);
+    CHECK(f.reg.stats().lastFallbackFrame == 4); // a frame without fallback use keeps the last one
     f.reg.noteFallbackUse();
+    CHECK(f.reg.stats().lastFallbackFrame == 9);
     f.reg.recordRenderThreadCompile(3.5f);
     CHECK(f.reg.stats().fallbackDraws == 2);
     CHECK(f.reg.stats().renderThreadCompiles == 1);
