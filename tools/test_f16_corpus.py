@@ -6,6 +6,7 @@ import copy
 import hashlib
 import io
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -625,7 +626,12 @@ class PngDecodeTest(unittest.TestCase):
         write_png(path, solid((9, 9, 9)), 4, 5)
         first = fc.decode_png(path)
         self.assertIs(fc.decode_png(path), first)
+        before = path.stat().st_mtime_ns
         write_png(path, solid((9, 9, 9), 5, 5), 5, 5)
+        # A Linux file system stamps a write with a coarse clock (1-4 ms): two rewrites in a row can carry the same mtime_ns and, for a solid
+        # colour, the same size, which the memo key cannot tell apart (this failed in the container run of tools/linux_container_check.sh).
+        # The test sets the mtime component of the key instead of relying on the clock.
+        os.utime(path, ns=(before + 1_000_000_000, before + 1_000_000_000))
         self.assertEqual(fc.decode_png(path).width, 5)
 
     def test_same_bytes(self):
