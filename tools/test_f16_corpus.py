@@ -1574,7 +1574,8 @@ class EvaluateTest(unittest.TestCase):
         self.check(clean, "VALIDATE-C1", "PASS", code=0, family="validate", columns="c1", only=[CC])
 
 
-SURFACE, BACKGROUND, BLENDED, ROW, EMPTY = (90, 90, 90), (10, 10, 10), (120, 60, 60), (64, 64, 64), (0, 0, 0)
+SURFACE, BACKGROUND, BLENDED, ROW, EMPTY = (90, 90, 90), (10, 10, 10), (120, 60, 60), (165, 165, 165), (0, 0, 0)
+ROW2 = (206, 206, 206)  # two occupied rows (fc.ROW_LEVELS)
 
 
 def lit_pixels(image):
@@ -1641,12 +1642,12 @@ class LegacyVariantTest(unittest.TestCase):
         self.assertIn(f"ATTRIBUTION {CC} component 0 pixels 1 bbox 2,1,2,1 cause alpha-zero by-cause alpha-zero=1", lines)
         self.assertIn(f"ATTRIBUTION {CC} component 1 pixels 1 bbox 5,2,5,2 cause alpha-zero by-cause alpha-zero=1", lines)
         self.assertIn("GATE C1-LEGACY-FOOTPRINT PASS 1 models", lines)
-        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0", lines)
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 multi-layer 0 multi-layer-undecided 0", lines)
         self.assertIn(f"LEGACY {CC} texel 2,1 opaque cut blend cut", lines)
         self.assertIn(f"LEGACY {CC} texel 5,2 opaque cut blend cut", lines)
         self.assertEqual(len([line for line in lines if line.startswith("LEGACY ")]), 2)  # the texels of the lg- variant only
         self.assertIn("GATE C1-LEGACY-TT ATTRIBUTED 1 models, differences attributed", lines)
-        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg-tt- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0", lines)
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg-tt- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 multi-layer 0 multi-layer-undecided 0", lines)
         self.assertIn("GATE C1-LEGACY-STACK NOT_RUN no selected model", lines)
         for name, prefix in (("legacy-footprint-lit", "lg-"), ("legacy-tt-footprint-lit", "lg-tt-")):
             control = line_of(out, f"CONTROL {name} ")
@@ -1666,7 +1667,7 @@ class LegacyVariantTest(unittest.TestCase):
         self.assertIn("GATE C1-LEGACY-BLEND PASS 1 models", lines)
         self.assertIn("GATE C1-LEGACY-FOOTPRINT PASS 1 models", lines)
         self.assertIn("GATE C1-LEGACY-TT PASS 1 models", lines)
-        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 0 opaque-kept 2 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0", lines)
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 0 opaque-kept 2 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 multi-layer 0 multi-layer-undecided 0", lines)
         self.assertIn(f"LEGACY {CC} texel 2,1 opaque kept blend kept", lines)
         # lit rows that cut what the opaque test keeps fail the control too (both directions are detectable)
         self.assertIn(f"{CC}:blend-cut-opaque-kept-2px", line_of(out, "CONTROL legacy-footprint-lit FAILS "))
@@ -1682,7 +1683,7 @@ class LegacyVariantTest(unittest.TestCase):
         self.assertEqual(code, 1, out + err)
         line = line_of(out, "GATE C1-LEGACY-FOOTPRINT ")
         self.assertEqual(line, f"GATE C1-LEGACY-FOOTPRINT FAIL {CC}:blend-kept-opaque-cut-2px")
-        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 2 blend-cut-opaque-kept 0",
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 2 blend-cut-opaque-kept 0 multi-layer 0 multi-layer-undecided 0",
                       out.splitlines())
         self.assertIn(f"LEGACY {CC} texel 2,1 opaque cut blend kept", out.splitlines())
 
@@ -1691,7 +1692,7 @@ class LegacyVariantTest(unittest.TestCase):
         self.assertEqual(code, 1, out + err)
         line = line_of(out, "GATE C1-LEGACY-FOOTPRINT ")
         self.assertEqual(line, f"GATE C1-LEGACY-FOOTPRINT FAIL {CC}:blend-cut-opaque-kept-2px")
-        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 0 opaque-kept 2 blend-kept-opaque-cut 0 blend-cut-opaque-kept 2",
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 0 opaque-kept 2 blend-kept-opaque-cut 0 blend-cut-opaque-kept 2 multi-layer 0 multi-layer-undecided 0",
                       out.splitlines())
 
     def test_without_a_discriminating_pixel_the_footprint_is_invalid(self):
@@ -1714,6 +1715,47 @@ class LegacyVariantTest(unittest.TestCase):
         code, out, err = self.evaluate(fx)
         self.assertEqual(line_of(out, "GATE C1-LEGACY-FOOTPRINT "), f"GATE C1-LEGACY-FOOTPRINT FAIL {CC}:blend-kept-opaque-cut-1px")
         self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 1 ", out)
+
+    def test_a_two_layer_pixel_is_judged_by_its_row_count(self):
+        # C0 draws the BLEND surfaces opaque, so the masks judge a pixel's front surface.  Over two layers (the notex rows) one row is
+        # either layer: undecided, not a mismatch (the G43b final run's 15 ClearCoatTest pixels); two rows keep the front surface too.
+        for rows_grey, gate, counts in ((ROW, "GATE C1-LEGACY-FOOTPRINT PASS 1 models", "blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 "
+                                         "multi-layer 2 multi-layer-undecided 2"),
+                                        (ROW2, f"GATE C1-LEGACY-FOOTPRINT FAIL {CC}:blend-kept-opaque-cut-2px",
+                                         "blend-kept-opaque-cut 2 blend-cut-opaque-kept 0 multi-layer 2 multi-layer-undecided 0")):
+            fx = self.fixture(blend_kept=True)
+            geometry, rows = copy.copy(fx.images[("lg-c1-rows-notex", CC)]), copy.copy(fx.images[("lg-c1-rows", CC)])
+            for x, y in self.TEXELS:
+                put(geometry, x, y, ROW2)
+                put(rows, x, y, rows_grey)
+            fx.images[("lg-c1-rows-notex", CC)], fx.images[("lg-c1-rows", CC)] = geometry, rows
+            code, out, err = self.evaluate(fx)
+            self.assertEqual(line_of(out, "GATE C1-LEGACY-FOOTPRINT "), gate, out + err)
+            self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 2 opaque-kept 0 {counts}", out.splitlines())
+
+    def test_a_two_layer_pixel_without_a_row_cuts_the_front_surface(self):
+        fx = self.fixture(opaque_kept=True)
+        geometry = copy.copy(fx.images[("lg-c1-rows-notex", CC)])
+        for x, y in self.TEXELS:
+            put(geometry, x, y, ROW2)
+        fx.images[("lg-c1-rows-notex", CC)] = geometry
+        code, out, err = self.evaluate(fx)
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-FOOTPRINT "), f"GATE C1-LEGACY-FOOTPRINT FAIL {CC}:blend-cut-opaque-kept-2px", out + err)
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg- discriminating 2 opaque-cut 0 opaque-kept 2 blend-kept-opaque-cut 0 blend-cut-opaque-kept 2 "
+                      "multi-layer 2 multi-layer-undecided 0", out.splitlines())
+
+    def test_row_counts_need_a_known_level_and_no_more_rows_than_layers(self):
+        fx = self.fixture(blend_kept=True)
+        rows = copy.copy(fx.images[("lg-c1-rows", CC)])
+        put(rows, 1, 0, (64, 64, 64))  # not a ROW_LEVELS grey
+        put(rows, 2, 1, ROW2)  # two rows over one layer
+        fx.images[("lg-c1-rows", CC)] = rows
+        code, out, err = self.evaluate(fx)
+        line = line_of(out, "GATE C1-LEGACY-FOOTPRINT ")
+        self.assertTrue(line.startswith("GATE C1-LEGACY-FOOTPRINT INVALID "), out + err)
+        for reason in ("rows-level-unknown", "rows-exceed-layers"):
+            self.assertIn(f"{CC}:{reason}", line)
+        self.assertEqual(fc.ROW_LEVELS, {165: 1, 206: 2, 223: 3, 232: 4})
 
     def test_the_footprint_inputs_must_be_consistent(self):
         fx = self.fixture()
@@ -1787,7 +1829,7 @@ class LegacyVariantTest(unittest.TestCase):
         code, out, err = self.evaluate(fx, columns="legacy-ovf")
         self.assertEqual(code, 0, out + err)  # its captures exit 1 by design and are ok
         self.assertIn("GATE C1-LEGACY-OVERFLOW PASS 1 models", out.splitlines())
-        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg-ovf- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0",
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg-ovf- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 multi-layer 0 multi-layer-undecided 0",
                       out.splitlines())
         self.assertTrue(line_of(out, "GATE PATH-CHECKS PASS"), out)
         fx = Fixture(self, (CC,))
@@ -1811,7 +1853,7 @@ class LegacyVariantTest(unittest.TestCase):
         self.assertEqual(code, 7, out + err)
         self.assertIn("GATE A9-LEGACY-BLEND ATTRIBUTED 1 models, differences attributed", lines)
         self.assertIn("GATE A9-LEGACY-FOOTPRINT PASS 1 models", lines)
-        self.assertIn(f"LEGACY-FOOTPRINT {CC} a9-lg- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0", lines)
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} a9-lg- discriminating 2 opaque-cut 2 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 multi-layer 0 multi-layer-undecided 0", lines)
         self.assertTrue(line_of(out, "CONTROL a9-legacy-footprint-lit FAILS a9-lg-c1-rows-lit status FAIL"), out)
         self.assertTrue(line_of(out, "GATE A9-FAMILY PASS"), out)
         self.assertTrue(line_of(out, "GATE A9-C1-BLEND NOT_RUN"), out)

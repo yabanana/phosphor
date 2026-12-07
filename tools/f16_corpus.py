@@ -102,7 +102,8 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 #   - C1-LEGACY-FOOTPRINT (the alpha-zero models): on every pixel of the blended geometry (the rows with the BLEND materials' base-colour
 #     texture removed) where the C0 capture masked at ALPHA_EDGE_CUTOFF removes the surface (its opaque alpha is below one 8-bit code:
 #     discriminating), the C0 capture masked at ALPHA_ZERO_CUTOFF keeps the surface (equals C0) exactly when the rows capture has a row.
-#     LEGACY_TEXELS, the two ClearCoatTest pixels of G43 (attempt-5 residue: lit opaque alpha 2^-12, blend 0 before 748b66d7), stay
+#     The masks judge a pixel's front surface (C0 draws the BLEND surfaces opaque); over n > 1 layers r rows decide it only at r = n
+#     (kept) or r = 0 (cut), 0 < r < n is counted as multi-layer-undecided (row counts: ROW_LEVELS).  LEGACY_TEXELS, the two ClearCoatTest pixels of G43 (attempt-5 residue: lit opaque alpha 2^-12, blend 0 before 748b66d7), stay
 #     reported (informational).  Control `legacy-footprint-lit`: the same check on the rows of --debug-transparency-corrupt footprint-lit
 #     (the explicit form forced in legacy: the fix-1 state, whose blend alpha 2^-12 keeps a row the opaque test cuts) must fail.
 #   - C1-LEGACY-TT (lg-tt-, ClearCoatTest): both checks with Partial_Coating's base-colour texture through KHR_texture_transform
@@ -585,6 +586,25 @@ def coverage_mask(image):
         if pixels[offset] or pixels[offset + 1] or pixels[offset + 2]:
             mask[index] = 1
     return mask
+
+
+# The --oit-debug rows image writes n/4 grey for n occupied rows (shaders/transparency.metal, OIT_DEBUG_ROWS); gate 43 captures it with
+# --tonemap aces into an sRGB target, which maps n = 1..4 to these 8-bit levels (ACES of 0.25, 0.5, 0.75, 1; every rows capture of the
+# G43b final run holds only them).
+ROW_LEVELS = {165: 1, 206: 2, 223: 3, 232: 4}
+
+
+def row_counts(image):
+    """(counts, unknown): the occupied rows of every pixel of an --oit-debug rows image (ROW_LEVELS) and the number of lit pixels that are
+    not a grey ROW_LEVELS level (counted 0)."""
+    counts, unknown, channels, pixels = bytearray(image.width * image.height), 0, image.channels, image.pixels
+    for index in range(image.width * image.height):
+        offset = index * channels
+        r, g, b = pixels[offset], pixels[offset + 1], pixels[offset + 2]
+        if r or g or b:
+            counts[index] = ROW_LEVELS.get(r, 0) if r == g == b else 0
+            unknown += 0 if counts[index] else 1
+    return counts, unknown
 
 
 def shift_mask(mask, width, height, dx, dy):
@@ -1244,8 +1264,11 @@ class Evaluation:
         """G43b review: (status, reasons, lines) of one model's full-image footprint check over the rows capture `rows_folder` ({prefix}c1-rows
         for the gates, {prefix}c1-rows-lit for the controls).  On every pixel of the blended geometry (the notex rows) where the C0 capture
         masked at ALPHA_EDGE_CUTOFF differs from C0 (discriminating: the surface's opaque alpha is below one 8-bit code), the opaque alpha
-        test keeps the surface (C0 masked at ALPHA_ZERO_CUTOFF equals C0) exactly when the rows capture has a row.  `counts`, when given,
-        receives the pixel counts."""
+        test keeps the surface (C0 masked at ALPHA_ZERO_CUTOFF equals C0) exactly when the rows capture has a row.  C0 draws the BLEND
+        surfaces opaque, so the masks judge the front surface of a pixel; where the notex rows hold n > 1 layers (overlapping BLEND
+        surfaces: 3420 ClearCoatTest pixels) r rows keep the front surface when r = n and cut it when r = 0, and 0 < r < n is either
+        layer (`multi-layer-undecided`, counted, not judged).  The row counts come from ROW_LEVELS: an unknown level, or more rows than
+        layers on a judged pixel, makes the check INVALID.  `counts`, when given, receives the pixel counts."""
         run, invalid, reasons, lines = self.run, [], [], []
         c0_folders, notex = footprint_folders(prefix)[:3], f"{prefix}c1-rows-notex"
         for folder in c0_folders:
@@ -1260,20 +1283,31 @@ class Evaluation:
         rows_image, notex_image = run.image(rows_folder, model), run.image(notex, model)
         if len({(i.width, i.height) for i in (c0, masked, edge, rows_image, notex_image)}) != 1:
             raise CorpusError(f"{model}: the {prefix} footprint images differ in size")
-        rows, geometry = coverage_mask(rows_image), coverage_mask(notex_image)
-        if sum(rows) != tr.get("covered_pixels_last"):
+        if sum(coverage_mask(rows_image)) != tr.get("covered_pixels_last"):
             invalid.append("mask-not-coverage")
+        (rows, unknown_rows), (layers, unknown_layers) = row_counts(rows_image), row_counts(notex_image)
+        if unknown_rows or unknown_layers:
+            invalid.append("rows-level-unknown")
         cut, discriminating = pixel_diff(masked, c0), pixel_diff(edge, c0)
-        found = dict.fromkeys(("discriminating", "opaque-cut", "opaque-kept", "blend-kept-opaque-cut", "blend-cut-opaque-kept"), 0)
-        index = discriminating.find(1)
+        found = dict.fromkeys(("discriminating", "opaque-cut", "opaque-kept", "blend-kept-opaque-cut", "blend-cut-opaque-kept", "multi-layer",
+                               "multi-layer-undecided"), 0)
+        exceed, index = 0, discriminating.find(1)
         while index >= 0:
-            if geometry[index]:
-                opaque, blend = not cut[index], bool(rows[index])
+            n, kept = layers[index], rows[index]
+            if n:
+                opaque = not cut[index]
                 found["discriminating"] += 1
                 found["opaque-kept" if opaque else "opaque-cut"] += 1
-                if blend != opaque:
-                    found["blend-kept-opaque-cut" if blend else "blend-cut-opaque-kept"] += 1
+                found["multi-layer"] += 1 if n > 1 else 0
+                if kept > n:
+                    exceed += 1
+                elif 0 < kept < n:
+                    found["multi-layer-undecided"] += 1
+                elif bool(kept) != opaque:
+                    found["blend-kept-opaque-cut" if kept else "blend-cut-opaque-kept"] += 1
             index = discriminating.find(1, index + 1)
+        if exceed:
+            invalid.append("rows-exceed-layers")
         if counts is not None:
             counts.update(found)
         lines.append(f"LEGACY-FOOTPRINT {model} {prefix} " + " ".join(f"{key} {value}" for key, value in found.items()))
