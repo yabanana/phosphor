@@ -14,6 +14,7 @@ struct RtProxyTransitionStatus {
     u32 mesh = ~0u, sourceIndices = 0, initialIndices = 0, finalIndices = 0;
     u32 materialRecords = 0, instanceRecords = 0;
     bool applied = false, promoted = false, materialFull = false, instancesFull = false, verified = false;
+    bool forcedFull = false; // F16 closure (OIT5, fourth review item 4): the check frame's sync was a forced full (not printed)
     std::string error;
 };
 

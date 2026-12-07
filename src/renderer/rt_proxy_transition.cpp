@@ -98,9 +98,13 @@ bool RtProxyTransitionCheck::afterSync(const SceneStore& store, const RtProxyGeo
     status_.instancesFull = stats.fullInstances;
     status_.materialRecords = stats.materialRecords;
     status_.instanceRecords = stats.instanceRecords;
-    if (status_.mode == RtProxyTransition::FullUpload) {
+    status_.forcedFull = stats.forcedFull;
+    if (status_.mode == RtProxyTransition::FullUpload || stats.forcedFull) {
+        // F16 closure (OIT5, fourth review item 4): a forced full (the sync after an unacquired iteration) carries the edit of
+        // this check frame in the whole buffers, whatever the mode: the delta-path expectation is replaced by the full-upload one.
         if (!stats.fullMaterials || !stats.fullInstances || !store.materialDeltas().empty() || !store.instanceDeltas().empty())
-            return fail("full-upload control did not produce full buffers with empty delta arrays");
+            return fail(stats.forcedFull ? "forced full upload did not produce full buffers with empty delta arrays"
+                                         : "full-upload control did not produce full buffers with empty delta arrays");
     } else if (status_.mode == RtProxyTransition::Reassign) {
         if (stats.fullInstances || store.instanceDeltas().empty()) return fail("reassignment did not use instance deltas");
     } else {

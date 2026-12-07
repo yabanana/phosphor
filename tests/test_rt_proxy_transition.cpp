@@ -83,6 +83,52 @@ TEST_CASE("RT proxy transition exercises material delta assignment and full-uplo
     }
 }
 
+TEST_CASE("F16 closure OIT5 fourth review item 4: a forced full on the check frame is accepted in every mode") {
+    // The engine requests a whole upload after an unacquired iteration; when that forced full is the check frame's sync, the
+    // edit arrives in full buffers with empty delta arrays -- the delta-path modes must accept it (and still verify the rest).
+    for (auto mode : {RtProxyTransition::Mask,RtProxyTransition::Emissive,RtProxyTransition::Reassign,RtProxyTransition::FullUpload}) {
+        CAPTURE(rtProxyTransitionName(mode));
+        Fixture f;
+        RtProxyTransitionCheck control;
+        REQUIRE(control.arm(mode,f.ecs,f.scene,f.store,f.proxy));
+        f.sync();
+        REQUIRE(control.afterSync(f.store,f.proxy));
+        REQUIRE(control.beforeSync(8,f.ecs,f.scene));
+        f.store.requestFullUpload(); // the previous iteration was unacquired
+        f.sync();
+        REQUIRE(f.store.stats().forcedFull);
+        f.reload();
+        CHECK(control.afterSync(f.store,f.proxy));
+        CHECK(control.status().forcedFull);
+        CHECK(control.status().promoted);
+        CHECK(control.status().materialFull);
+        CHECK(control.status().instancesFull);
+        REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
+        CHECK(control.complete());
+        CHECK(control.finish());
+        CHECK(control.line().find(" | PASS") != std::string::npos);
+    }
+    // Control: without the forced full a delta-path mode still rejects full buffers -- the same frame through a library growth
+    // (the FullUpload mode's own path) under Mask expectations fails.
+    Fixture f;
+    RtProxyTransitionCheck control;
+    REQUIRE(control.arm(RtProxyTransition::Mask,f.ecs,f.scene,f.store,f.proxy));
+    f.sync();
+    REQUIRE(control.afterSync(f.store,f.proxy));
+    REQUIRE(control.beforeSync(8,f.ecs,f.scene));
+    auto material = GPUMaterial{};
+    material.baseColor[3] = 1;
+    material.baseColorTex = material.normalTex = material.metallicRoughnessTex = material.occlusionTex = material.emissiveTex =
+        INVALID_TEXTURE_INDEX;
+    f.scene.addMaterial(material); // a library growth: full buffers, not forced
+    f.sync();
+    REQUIRE_FALSE(f.store.stats().forcedFull);
+    REQUIRE(f.store.stats().fullMaterials);
+    f.reload();
+    CHECK_FALSE(control.afterSync(f.store,f.proxy));
+    CHECK(control.line().find("material edit did not use material deltas") != std::string::npos);
+}
+
 TEST_CASE("RT proxy transition cannot pass from a checker result alone") {
     Fixture f;
     RtProxyTransitionCheck control;
