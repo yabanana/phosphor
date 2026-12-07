@@ -556,8 +556,13 @@ TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alph
     CHECK(countOf(helper, "f.coverage=m.baseColor[3]*alpha;") == 1);
     // The lit overload: the base colour slot through its texture transform (visibility_alpha_tt_fs's statement) and the layer-stack
     // factor of visibilityStackAlpha (LayerAlphaGrad at the scaled derivatives of the interpolated uv).
-    CHECK(countOf(helper, "texXfUvOn(texXfForOn(frame.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_BASE_COLOR,baseUv,baseDx,"
-                          "baseDy);") == 1);
+    CHECK(countOf(helper, "constTexXfbaseXf=texXfForOn(frame.materialExtensions,m.flags,m.textureTransformIndex);") == 1);
+    CHECK(countOf(helper, "texXfUvOn(baseXf,TT_SLOT_BASE_COLOR,baseUv,baseDx,baseDy);") == 1);
+    // G43b review round 2 item 4: battery decision D10's control (tt-gradient) reaches the lit coverage with sampleSlot's rule.
+    const std::string d10 = "if(texXfHasOn(baseXf,TT_SLOT_BASE_COLOR)&&(baseXf.mask&TT_DEBUG_GRADIENT_UNTRANSFORMED)!=0u){baseDx=f.uvDx;"
+                            "baseDy=f.uvDy;}";
+    CHECK(countOf(helper, d10) == 1);
+    CHECK(countOf(codeOf("shaders/material_shading.h"), "if((xf.mask&TT_DEBUG_GRADIENT_UNTRANSFORMED)!=0u){dx2=dx;dy2=dy;}") == 1);
     CHECK(countOf(alphaTestBody(meshlet, "visibility_alpha_lit_tt_fs"), "texXfUvOn(texXfForOn(frame.materialExtensions,material.flags,"
                                                                       "material.textureTransformIndex),TT_SLOT_BASE_COLOR,uv,uvDx,uvDy);") == 1);
     CHECK(countOf(alphaTestBody(meshlet, "visibility_alpha_tt_fs"), "texXfUvOn(texXfForOn(frame.materialExtensions,material.flags,"

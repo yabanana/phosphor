@@ -77,7 +77,16 @@ static __attribute__((unused)) TransparencyFootprint transparencyFootprint(const
     f.legacy = (p.flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) == 0u;
     f.own    = f.legacy || p.corrupt != TRANSPARENCY_CORRUPT_STACK_RASTER;
     float2 baseUv = uv, baseDx = f.uvDx, baseDy = f.uvDy;
-    texXfUvOn(texXfForOn(frame.materialExtensions, m.flags, m.textureTransformIndex), TT_SLOT_BASE_COLOR, baseUv, baseDx, baseDy);
+    const TexXf baseXf = texXfForOn(frame.materialExtensions, m.flags, m.textureTransformIndex);
+    texXfUvOn(baseXf, TT_SLOT_BASE_COLOR, baseUv, baseDx, baseDy);
+    // Battery decision D10's negative control (--debug-transparency-corrupt tt-gradient; the SceneStore sets the bit only for it):
+    // sampleSlot's rule, the shifted uv with the gradients that did not go through the matrix, so the control reaches the coverage as
+    // it reached shadeSurface's alpha before G43b review item 1 (G43b review round 2 item 4).  The legacy form samples with implicit
+    // derivatives: the bit changes nothing there.
+    if (texXfHasOn(baseXf, TT_SLOT_BASE_COLOR) && (baseXf.mask & TT_DEBUG_GRADIENT_UNTRANSFORMED) != 0u) {
+        baseDx = f.uvDx;
+        baseDy = f.uvDy;
+    }
     constexpr sampler sampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
     float alpha = 1.0f;
     if (m.baseColorTex != INVALID_TEXTURE_INDEX)
