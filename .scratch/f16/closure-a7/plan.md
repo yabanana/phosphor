@@ -42,8 +42,10 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
   entry points, and a gate-43 legacy variant with a failing control so the legacy case is measured.
 - D13. MetalFX denoised scaler under shader validation: 22 invalid loads in MetalFX's own `Conv3x3Stride1U8` (buffer allocated by its
   UBFNet createBuffers) and 66 redundant setComputePipelineState calls from its encoder are a framework defect; they are allowlisted
-  for the `EXCL.denoised-validate` step only, matched by their MetalFX identifiers, with counts and the framework version recorded; any
-  other message fails.
+  for the `EXCL.denoised-validate` step only, matched by their MetalFX identifiers (allocation stack for the loads, engine-emitted
+  METALFX-ENCODE brackets on the same thread for the redundant-state warnings, exact text for MetalFX's own two informational
+  "[MetalFX] UBFNet/dBFNet fused-MXU path ACTIVE" lines), with counts (11 + 33 per process) and the framework version (41.1)
+  recorded; any other message fails.
 - D14. O7 classes: a negative control declares `o7_expect: late` (passes only when LATE); resize frames get an O7-RESIZE listing
   (labelled allocations only on frames whose drawable/backing size changed); an activation's consequent graph rebuild must fall in
   its listing (or be sized in the activation frame); lazily allocated check resources are moved to load (depth-copy check).
