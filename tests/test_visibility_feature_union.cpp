@@ -1560,7 +1560,7 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
     CHECK(countOf(oit, "transparentBlendFormsWanted(") == 2u); // the two request sites above, nothing else
     // blendGateOpen's control operand (the gate and, third closing review item 4, its routed half) and the TRANSPARENCY-GATE line only.
     CHECK(countOf(oit, "TRANSPARENCY_CORRUPT_BLEND_GATE_OFF") == 3u);
-    CHECK(countOf(oit, "return{depthCopy&&blendGateOpen(true,false,r),litUnion,depthCopyFinal};") == 1u); // R7 residual: gate-off returns earlier
+    CHECK(countOf(oit, "return{blendGateOpen(true,false,r),litTarget?targetUnion:currentUnion,depthCopyFinal};") == 1u); // R7 residual: gate-off returns earlier
     // Third closing review, item 6: no-full-twins skips the visibility owner's TRANSPARENCY_BLEND request and the gate's wait for it.
     // Item 4: the routed half of the gate (f16RoutedBlendGateOpen) mirrors the exemption for the routed gate value's BLEND term.
     CHECK(countOf(oit, "constboolnoFullTwins=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_NO_FULL_TWINS;") == 2u);
@@ -2243,10 +2243,12 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     CHECK(countOf(oit, "store_->setBlendGate(f16GateOpen_);constF16RoutedGaterouted=f16RoutedBlendGate();") == 1u);
     CHECK(countOf(oit, "store_->setRoutedBlendGate(routed.open,routed.coveredUnion,routed.coveredDepthCopy);}") == 1u);
     CHECK(countOf(oit, "if(gateOff||!transparency_||!mesh_||!store_->transmissionRoutingEnabled())return{gateOff||f16GateOpen_,~0u,true};") == 1u);
-    CHECK(countOf(oit, "if(!f16GateOpen_)return{false,litUnion,depthCopyFinal};") == 1u);
+    CHECK(countOf(oit, "if(!f16GateOpen_)return{false") == 0u); // R7 residual: independent of the BLEND gate's state
     CHECK(countOf(oit, "constu32bits=transparentGateBitSets(facts.routeAll)[1];") == 1u);
     CHECK(countOf(oit, "r.kernels=mesh_->transparentKernelsReadyFor(bits)&&mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);") == 1u);
-    CHECK(countOf(oit, "r.lit=transparency_->litReadyFor(litUnion,bits)&&transparency_->litReadyFor(litUnion,TRANSPARENCY_BLEND);") == 1u);
+    CHECK(countOf(oit, "returntransparency_->litReadyFor(featureUnion,bits)&&transparency_->litReadyFor(featureUnion,TRANSPARENCY_BLEND);") == 1u);
+    CHECK(countOf(oit, "constboollitTarget=litPairs(targetUnion);") == 1u);
+    CHECK(countOf(oit, "r.lit=litTarget||litPairs(currentUnion);") == 1u);
 }
 
 namespace {
@@ -2511,6 +2513,19 @@ TEST_CASE("F16 R7 residual review: the routed half holds every delta that adds a
         syncChecked(h.w);
         CHECK(h.w.store.heldEditCount() == 0u);
         CHECK(h.w.store.instanceCount() == live + 1u);
+        // The engine's half covers the current union while a held delta's new bits compile: a rebuild in that window re-places the
+        // routed instance already drawn, and only the delta with new bits (an own routed SHEEN material) waits.
+        h.w.store.setRoutedBlendGate(true, h.w.store.pipelineFeatureUnion(), true);
+        h.w.own(true, SHEEN);
+        h.w.library({"later2", false, false, false, 0u});
+        syncChecked(h.w);
+        CHECK(h.w.store.heldPlacementCount() == 1u);
+        CHECK(h.w.store.instanceCount() == live + 1u);
+        CHECK(h.w.store.rasterTransportInstances() == 1u);
+        h.w.store.setRoutedBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.instanceCount() == live + 2u);
         h.w.store.clear();
         syncChecked(h.w);
         CHECK(h.w.store.heldEditCount() == 0u);
@@ -2584,8 +2599,10 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(oit, "constu32held=store_->heldEditCount();") == 1u);
     CHECK(countOf(oit, "heldBlendMaterialCount()") == 0u);
     CHECK(countOf(oit, "constu32targetUnion=store_->pipelineFeatureUnion()|list.heldFeatureUnion;") == 1u);
-    CHECK(countOf(oit, "constu32litUnion=store_->pipelineFeatureUnion()|facts.heldFeatureUnion;") == 1u);
-    CHECK(countOf(oit, "constbooldepthCopy=facts.pendingRasterVolumeInstances==0u||depthCopyFinal;") == 1u);
+    // The routed half covers the target union's lit pairs, else the current union's (a rebuild re-places what is drawn), and reports the
+    // depth copy for routed volumes (SceneStore::routeCovered).
+    CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=currentUnion|facts.heldFeatureUnion;") == 1u);
+    CHECK(countOf(oit, "constbooldepthCopyFinal=depthCopy_&&depthCopy_->pipelinesFinal();") == 1u);
     CHECK(countOf(oit, "transparentHeldEdits(") == 3u); // kernels, lit pair, twins
     CHECK(countOf(oit, "heldBlendMaterials>0u") == 0u);
     CHECK(countOf(engine, "store_->setRoutedBlendGate(true);") == 1u); // the load reopens both halves

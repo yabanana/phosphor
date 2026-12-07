@@ -154,7 +154,7 @@ struct Parsed {
     bool routeBlend = false;  // F16 R7: /blend=1 on route-toggle
     bool routeThin = false;   // F16 R7: /thin=1 on route-toggle
     bool routeStrip = false;  // F16 R7 (second review): /strip=1 on route-toggle (alone)
-    bool routeSolo = false;   // F16 R7 (third review): /solo=1 on route-toggle (with /blend=1)
+    bool routeSolo = false;   // F16 R7 (third review): /solo=1 on route-toggle (with or without /blend=1)
     bool routeLate = false, routeLateDeclared = false; // F16 R7 (second closing review): /late=1, /declared=1 on route-toggle
     std::string_view routeHold; // F16 R7 residual review: /hold=K on route-toggle (alone)
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12

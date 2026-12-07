@@ -151,8 +151,9 @@ private:
     /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
     [[nodiscard]] bool f16BlendGateOpen() const;
     /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of this sync's gate
-    /// (SceneStore::setRoutedBlendGate): closed while f16BlendGateOpen is; otherwise the routed gate value's and TRANSPARENCY_BLEND's forms
-    /// for the target union (pipelineFeatureUnion | heldFeatureUnion) and, with a pending routed volume, the depth copy; what it covers.
+    /// (SceneStore::setRoutedBlendGate): open once the routed gate value's and TRANSPARENCY_BLEND's union-independent forms are final and
+    /// their lit pairs are final for the target union (pipelineFeatureUnion | heldFeatureUnion, then covered) or else for the current
+    /// union (covered: the routed records already drawn); coveredDepthCopy = the opaque depth copy is final.
     struct F16RoutedGate {
         bool open = true;
         u32  coveredUnion = ~0u;

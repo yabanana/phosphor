@@ -344,21 +344,28 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     // owners' skip twins, the coverage passes.  The held edit is pending, so the next gate bits are routed: the lanes request those
     // pipelines (their held-edit prewarms) and f16BlendGateOpen waits for them.  The cheaper of the two options of the review, measured
     // in the R7 report: nothing is prewarmed at the load.
-    // R7 residual review (generalised): the target -- the union once every held delta applies (the lit pairs of that union), and the
-    // opaque depth copy when a held delta adds a routed volume boundary.  Under routed gate bits with nothing held the composition is
-    // f16BlendGateOpen's (same bits, same union).  The gate-off control covers everything (nothing held).
+    // R7 residual review (generalised): what it covers -- the lit pairs of the target union (once every held delta applies) when final,
+    // else those of the current union (what is drawn now: a run-time rebuild re-places the routed instances already drawn while a held
+    // delta's new pipeline bits compile), and the opaque depth copy for a routed volume boundary (SceneStore::routeCovered).  The other
+    // forms are union-independent; it does not depend on the BLEND gate's own state (a held BLEND edit is still held by that gate).
+    // Under routed gate bits with nothing held the composition is f16BlendGateOpen's (same bits, same union).  The gate-off control
+    // covers everything (nothing held).
     const bool gateOff = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF;
     if (gateOff || !transparency_ || !mesh_ || !store_->transmissionRoutingEnabled()) return {gateOff || f16GateOpen_, ~0u, true};
     const bool depthCopyFinal = depthCopy_ && depthCopy_->pipelinesFinal();
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
-    const u32  litUnion        = store_->pipelineFeatureUnion() | facts.heldFeatureUnion; // the target's union (requestLit's once applied)
-    if (!f16GateOpen_) return {false, litUnion, depthCopyFinal};
+    const u32  currentUnion    = store_->pipelineFeatureUnion();
+    const u32  targetUnion     = currentUnion | facts.heldFeatureUnion; // requestLit's union once every held delta applies
     const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
     const bool noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS;
     const u32  bits            = transparentGateBitSets(facts.routeAll)[1];
+    const auto litPairs = [&](u32 featureUnion) {
+        return transparency_->litReadyFor(featureUnion, bits) && transparency_->litReadyFor(featureUnion, TRANSPARENCY_BLEND);
+    };
+    const bool litTarget = litPairs(targetUnion);
     TransparencyReadiness r;
     r.pass              = transparency_->passReady();
-    r.lit               = transparency_->litReadyFor(litUnion, bits) && transparency_->litReadyFor(litUnion, TRANSPARENCY_BLEND);
+    r.lit               = litTarget || litPairs(currentUnion);
     r.kernels           = mesh_->transparentKernelsReadyFor(bits) && mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);
     r.overflowFallback  = overflowControl || !visibility_ ||
                           (visibility_->transparentOverflowReadyFor(bits) && (noFullTwins || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
@@ -368,8 +375,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
                           (directLighting_->transparentOverflowReadyFor(bits) && directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
     r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
     r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
-    const bool depthCopy = facts.pendingRasterVolumeInstances == 0u || depthCopyFinal; // a held routed volume waits for the copy
-    return {depthCopy && blendGateOpen(true, false, r), litUnion, depthCopyFinal};
+    return {blendGateOpen(true, false, r), litTarget ? targetUnion : currentUnion, depthCopyFinal};
 }
 
 void Engine::beginF16BlendSync() {
