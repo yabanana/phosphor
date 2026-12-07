@@ -593,6 +593,38 @@ TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alph
     CHECK(countOf(replaceOnce(plain, "bias(temporal.mipBias)", "gradient2d(uvDx,uvDy)"), opaque) == 0);
 }
 
+TEST_CASE("F16.43 (G43b item 3): the overflow fallback's legacy cut is visibility_alpha_*'s implicit form") {
+    // forward_surface_fs is the indexed overflow fallback of legacy lighting only (fallbackDesc takes forward_surface_lit_fs with a
+    // lighting receiver, VisibilityRenderer's flag being opaqueLightingReceivers); its cut uses the implicit alpha, not shadeSurface's.
+    const std::string inc  = codeOf("shaders/forward_surface.inc");
+    const std::string head = "fragmentForwardSurfaceOutputSFV_NAME(forward_surface_fs)";
+    const size_t      at   = inc.find(head);
+    REQUIRE(at != std::string::npos);
+    const size_t args = at + head.size();
+    REQUIRE(inc[args] == '(');
+    const size_t argsEnd = matching(inc, args);
+    REQUIRE(argsEnd != std::string::npos);
+    REQUIRE(inc[argsEnd + 1] == '{');
+    const std::string body = inc.substr(argsEnd + 2, matching(inc, argsEnd + 1) - argsEnd - 2);
+    CHECK(countOf(body, "texXfUvOn(texXfForOn(frame.materialExtensions,alphaMaterial.flags,alphaMaterial.textureTransformIndex),"
+                        "TT_SLOT_BASE_COLOR,alphaUv,alphaNoDx,alphaNoDy);") == 1);
+    CHECK(countOf(body, "float(half(textures[alphaMaterial.baseColorTex].tex.sample(alphaSampling,alphaUv,bias(temporal.mipBias)).a))") == 1);
+    CHECK(countOf(body, "alpha*=layerCoverage<TextureHandle,LayerAlphaGrad>(alphaMaterial,materials,textures,in.uv,dfdx(in.uv)*exp2("
+                        "temporal.mipBias),dfdy(in.uv)*exp2(temporal.mipBias),temporal.materialExtensions);") == 1);
+    CHECK(countOf(body, "shadeSurface(surface,frame,materials,lights,textures,false);") == 1);
+    CHECK(countOf(body, "if(alpha<alphaMaterial.alphaCutoff)discard_fragment();") == 1);
+    CHECK(countOf(body, "value.alpha<") == 0);
+    // The lit twin is unchanged: with receivers the opaque test is visibility_alpha_lit_* (the explicit form shadeSurface samples).
+    const std::string lit = inc.substr(inc.find("fragmentForwardLitSurfaceOutputSFV_NAME(forward_surface_lit_fs)"));
+    CHECK(countOf(lit.substr(0, lit.find("fragment", 8)), "bias(temporal.mipBias)") == 0);
+    CHECK(countOf(repoText("src/platform/metal/visibility_renderer.cpp"),
+                  "d.functions[1] = lighting_ ? \"forward_surface_lit_fs\" : \"forward_surface_fs\";") == 1); // raw text: codeOf drops literals
+    CHECK(countOf(codeOf("src/app/engine.cpp"), "options_.tileResolve,options_.adaptiveShading,opaqueLightingReceivers(options_));") == 1);
+    // Control: the explicit form in the fallback's cut (the state before item 3) fails the pin.
+    CHECK(countOf(replaceOnce(body, "bias(temporal.mipBias)", "gradient2d(alphaNoDx,alphaNoDy)"),
+                  "float(half(textures[alphaMaterial.baseColorTex].tex.sample(alphaSampling,alphaUv,bias(temporal.mipBias)).a))") == 0);
+}
+
 // ===== G: the graph ===============================================================================================================
 
 namespace {
