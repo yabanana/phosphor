@@ -6,6 +6,7 @@
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_upload_route.h"
+#include "core/log_pacing.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
@@ -487,6 +488,10 @@ TEST_CASE("scene upload route: forced and realloc always; a past-quarter candida
     CHECK(g.route(126, false, false, 1ull << 20, 0, ring) == WholeUploadNone); // small syncs never touch the window
     CHECK(g.route(186, false, false, over, 0, ring) == WholeUploadThreshold); // 61 after sync 125
     CHECK(g.frameRingCandidates() == 2u);
+    g.resetFrameRingCandidates(); // eighth review: a bench switch restarts the log count, not the window
+    CHECK(g.frameRingCandidates() == 0u);
+    CHECK(g.route(187, false, false, over, 0, ring) == WholeUploadNone); // still inside sync 186's window
+    CHECK(g.frameRingCandidates() == 1u);
     WholeUploadGate h; // the frame's earlier ring bytes count
     CHECK(h.route(1, false, false, 30ull << 20, 3ull << 20, ring) == WholeUploadThreshold);
     // Forced and realloc: always the staging route (no threshold bit), inside the window too; they open it.
@@ -511,6 +516,18 @@ TEST_CASE("scene upload route: forced and realloc always; a past-quarter candida
     CHECK(m.route(100, false, false, 6219484ull, 0, ring) == WholeUploadNone);
     CHECK(m.route(101, false, false, 31013216ull, 0, ring) == WholeUploadNone);
     CHECK(m.route(200, false, false, 31013216ull, 2600000ull, ring) == WholeUploadThreshold);
+}
+
+TEST_CASE("log pacing: the first N occurrences, then powers of two (F16 closure OIT5 eighth review)") {
+    std::vector<u64> logged;
+    for (u64 n = 1; n <= 300; ++n)
+        if (logOccurrence(n, 3)) logged.push_back(n);
+    CHECK(logged == std::vector<u64>{1, 2, 3, 4, 8, 16, 32, 64, 128, 256});
+    u32 lines = 0;
+    for (u64 n = 1; n <= 18; ++n) lines += logOccurrence(n, 32) ? 1u : 0u; // OIT5.l counts 18 reacquire lines
+    CHECK(lines == 18u);
+    CHECK_FALSE(logOccurrence(33, 32));
+    CHECK(logOccurrence(64, 32));
 }
 
 namespace {

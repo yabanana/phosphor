@@ -3,7 +3,7 @@ Commits: 9cc079cd (fix), 715f6f21, a18fd197, 2c94284c; review 1: 66de0176 .. 270
 cde94913 .. 2644f994 (9); review 4: 23b9cc22 .. aa7d5349 (6); review 5: f092426f .. bed93478 (8), a522a3af; review 6: ec1c9c9e +
 5d8d1d84 (rigs), 95a7bdf4 (2), 6c36a0ae (7), d7192b55 (5), f3f0aee1 + d800725d (1), ae7ea39c (6), 296523a4 (3), 6893a3df (4),
 dbee0b30 (fragments), 3bff98d7; refinement 3c45a0d7, d39c1b4e, 48ac9909; review 7: 3ba74d6a (rig), 9e2bcbc4 (rule, items 4, 5),
-69537a11 (fragments, item 6), this report.  Binary: sha256 b34078de3a9eb6ecdbf72ccc0fd1146c84c05171ccdb6700ed4a7f5f87a6f093.
+69537a11 (fragments, item 6), c8514618; review 8: cleanup with this report.  Binary: sha256 fc15c396 (8th; 19a/19b ran b34078de).
 Fix: per-frame-slot order ICB rewritten every frame, run alone by the indexed overflow draw; owner choice (C) guard = detection,
 bound proven (pairs <= min(B, slots) = commands; a break, only `ocount`, resets every command, reported).  Reviews 3-5: an unacquired
 iteration with GPU work requests a whole-mirror upload; unacquired_frames / forced_full_uploads, structure_changes per sync, F9 redo.
@@ -11,19 +11,19 @@ Review 6 (every path into stage() audited: it runs only on route none):
 1. Route (review 7: one rate-based rule, WholeUploadGate, replaces the oneOffFull classification): forced / realloc always staged;
    any other sync above capacity / 4 (frame-ring bytes + the frame's used bytes) is a candidate whatever its cause, staged (waitIdle
    + loadAll, flagged `threshold`) only if no candidate and no staging load (bench loadScene, forced, realloc) in the previous 60
-   syncs, else frame ring (grows once; O7 visible).  At most 1 threshold staging per 60 syncs; small-buffer promotions never touch
-   the window; the first promotion after a switch stays in the ring (may grow it after the load frame, D5).  1/4: 3 frames in
-   flight.  Item 4: measured margins (100K 31.0 MB = 29.6 MiB, 2.4 MiB under 32 MiB).  Item 5: wholeRoots_ reserved with the slots.
+   stageFrame syncs (lost iterations do not count), else frame ring (grows a bounded number of times, ~2 at 1M dyn 100, each logged
+   and counted: O7).  At most 1 threshold staging per 60 syncs; small-buffer promotions never touch the window; the first promotion
+   after a switch stays in the ring (may grow it after the load frame, D5).  Item 4: measured margins (100K 29.6 MiB, 2.4 MiB under
+   32 MiB).  Item 5: wholeRoots_ reserved with the slots.
 2. loadAll arms takeWholeMirrorPending(); prepareFrame queues SceneStore::wholeUploadRoots() (non-motion roots with children + dirty).
    Also fixes the bench load (loadScene -> loadAll): children of static roots were wrong from frame 0 (pre-existing).
 3. RtProxyTransitionCheck redoes with alternating values (cutoff 0.5/0.375, emissive 2/3, reassign target, a new material per
    full-upload), checked after the sync.  4. f9_check *-drop cases (native + apple9) need forced_full >= 1, unacquired_redo >= 1.
 5. FrameFullUpload on forced / realloc / threshold frames (own window, ends a switch window); scene.full_upload_frames [{frame,
-   reason}] replaces forced_full_frames.  6. A rebuild always sets motionParentsChanged.  7. loadAll writes identity + 7 queue
-   headers (~60 MB at 1.9M, per-event CPU vectors) only for new slot buffers, straight into the staging chunks (no vectors).
+   reason}].  6. A rebuild always sets motionParentsChanged.  7. loadAll writes identity + 7 queue headers only for new slot buffers.
 Evidence (scratchpad oit5/runs/gpu16a, 16b, 17, 19a, 19b -verdicts.txt; captures deleted); A6 = phase a6 binary:
-- Review 7 CPU: 4 scenario tests + gate test; failing-first on the old classification: moving spawn per frame 20 stagings (want 1),
-  small-buffer promotion hid the spike, switch + promotion staged twice; item 5 without reserve 7 allocations.  1994/1994 tests.
+- Review 7 CPU: 4 scenarios + gate test, failing-first on the old rule (moving spawn 20 stagings, spike hidden, switch staged twice;
+  item 5: 7 allocations).  Review 8 CPU only, no device rerun (wording, paced logs + exit totals, forceFull_ gone): tests 1996/1996.
 - 1M churn 64, 30 + 60, GPU-SCENE 90/90: dyn 25 / 100 no staging, ring as A6 (400064512; 434585600 -> 869154816), measured
   allocations 0, full_upload_frames [].  Moving spawn per update (--scene-burst-motion) + dyn 100: no staging, structure 60,
   allocations 0, []; the before binary flagged all 60 measured frames threshold (126.9 MB loadAll each).
@@ -36,5 +36,5 @@ Evidence (scratchpad oit5/runs/gpu16a, 16b, 17, 19a, 19b -verdicts.txt; captures
   MET; brute force, ocount control; identity vs a1 133 + 2 (known oit-quads pair, rerun on b34078de); merge check 0 problems.
 Timing item (owner window, base vs final, CPU / GPU p50): for B in phase-f16/build/f16-final-a6/root/build/f16-reference/phosphor
 build/release/phosphor; do $B --scene procedural --bench 8 --instances 1000000 --churn 64 --dynamic-cpu 100 --render-path visibility
---geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --frames 300 --warmup 60
---report R.json; jq '[.cpu_ms.p50, .gpu_ms.p50]' R.json; done.  Outside OIT5: scene_store.* (R7), PAR5 files, CTRL patches.
+--geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --frames 300 --warmup 60 --report
+R.json; jq '[.cpu_ms.p50, .gpu_ms.p50]' R.json; done.  Outside OIT5: scene_store.* (R7), PAR5 files, CTRL patches.

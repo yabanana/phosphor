@@ -143,15 +143,24 @@ copies, motion parent queue, structure buffers) plus the frame's earlier ring by
 (`wholeUploadThresholdBytes`: with 3 frames in flight, three frames under a quarter fill at most three quarters, leaving a quarter
 for the uploads after the scene sync; past its capacity the ring takes a one-off `Upload overflow` buffer and grows for good) is a
 candidate, whatever its cause (structure change, relocation, slack growth, dirty-fraction promotion, rebuild), and is staged only
-when no other candidate and no staging-route load occurred in the previous 60 syncs (`kWholeUploadWindowSyncs`).  Every candidate
+when no other candidate and no staging-route load occurred in the previous 60 stageFrame syncs (`kWholeUploadWindowSyncs`; lost
+iterations do not advance the window: an unacquired iteration runs no stageFrame).  Every candidate
 and every staging-route load -- the bench load's `loadScene`, a forced full, a reallocation (`loadAll` notes it) -- restarts the
 window, which is keyed on candidates only: small per-buffer promotions below the threshold never refresh it.  So at most one
 threshold staging per 60 syncs, structurally: steady heavy traffic (`--dynamic-cpu 25` = 3 syncs in 4, `--dynamic-cpu 100` = every
-sync, 113 MiB, docs/perf-log.md; a moving spawn every frame) stays in the frame ring, which grows once, and no frame waits for the
-GPU every frame; growth inside measured frames is an O7 allocation (visible, not silent).  The first promotion right after a switch
+sync, 113 MiB, docs/perf-log.md; a moving spawn every frame) stays in the frame ring, which grows a bounded number of times
+(UploadRing sizes the new ring from the overflowing frame's in-ring bytes, which exclude its same-frame overflow and the wasted end
+of a lap: about two growth events at 1M with `--dynamic-cpu 100`, each logged and counted), and no frame waits for the GPU every
+frame; growth inside measured frames is an O7 allocation (visible, not silent; the overflowing frame's data goes to a one-off
+`Upload overflow` buffer, nothing is lost).  The first promotion right after a switch
 is inside the load's window and stays in the frame ring (no second ~300 MB blocking load); such a frame may grow the ring right after
 the load frame, which is excluded from measurement with its window (D5).  Candidates kept in the frame ring log `... they stay in the
-frame ring (N such frames)`.  Every whole upload is flagged (`FrameFullUpload`, `scene.full_upload_frames` with its reason; a
+frame ring (N such frames)`, paced (the first 3, then powers of two; the counts restart on a bench switch).  Cases the rule
+accepts by design, all flagged and bounded: a threshold staging followed on the next sync by a reallocation gives two consecutive
+waitIdles (the reallocation is always staged; capacity grows geometrically, so it cannot recur steadily); under alternating
+drawable drops every acquired frame is a forced full and staged (each flagged `forced`; the iteration already stalled in
+`nextDrawable`, and the per-frame log lines are paced with their total at exit); a rebuild inside a sync (not a bench switch) is an
+ordinary candidate (staged when first in the window, else the frame ring).  Every whole upload is flagged (`FrameFullUpload`, `scene.full_upload_frames` with its reason; a
 full-upload frame opens its own steady-set window and ends a bench switch's window like the next switch, item 5) -- realloc frames
 included: since the sixth review a mid-run reallocation is flagged `realloc` and opens its own exclusion window (seventh review
 item 6), where before it was an unflagged measured frame.  After any `loadAll` (this frame's or the bench load's)

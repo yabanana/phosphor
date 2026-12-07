@@ -1651,7 +1651,8 @@ TEST_CASE("F16 22c C4: MeshRenderer remembers every kernel set; the portable hea
 // its reasons; the forced full keeps its log line and scene.forced_full_uploads.
 TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagged and recorded with its reasons without allocating") {
     const std::string engine = codeOf("src/app/engine.cpp");
-    const std::string log    = "if(store_->stats().forcedFull){LOG_INFO(,presentedFrames_,static_cast<unsignedlonglong>(store_->stats().uploadBytes));}";
+    const std::string log    = "if(store_->stats().forcedFull){if(logOccurrence(++reacquireFulls_,kReacquireFullLogs))LOG_INFO(,presentedFrames_,"
+                               "static_cast<unsignedlonglong>(store_->stats().uploadBytes));}"; // paced since the eighth review
     const std::string flag   = "constu32wholeUpload=renderer_->buffers().lastWholeUpload();if(wholeUpload!=WholeUploadNone)frameFlags_|=FrameFullUpload;";
     const std::string record = "if(st.forcedFull)++ss.forcedFullUploads;if(wholeUpload!=WholeUploadNone&&ss.fullUploadFrames.size()<"
                                "ss.fullUploadFrames.capacity())ss.fullUploadFrames.push_back({static_cast<u32>(samples_.size()),wholeUpload});";
@@ -1687,7 +1688,7 @@ TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagg
 TEST_CASE("F16 closure OIT5 sixth review item 2: loadAll arms the whole-mirror roots, prepareFrame consumes them for queue 0") {
     const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
     const std::string renderer = codeOf("src/platform/metal/scene_renderer.cpp");
-    const std::string arm = "context_.flushUploads();forceFull_=false;wholeMirrorPending_=true;wholeGate_.noteLoad(stagedSyncs_);returnbytes;";
+    const std::string arm = "context_.flushUploads();wholeMirrorPending_=true;wholeGate_.noteLoad(stagedSyncs_);returnbytes;";
     const std::string use = "conststd::span<constu32>roots=buffers_.takeWholeMirrorPending()?store.wholeUploadRoots():store.dirtyRoots();";
     CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::loadAll(constSceneStore&store){", arm}));
     CHECK(countOf(buffers, "wholeMirrorPending_=true;") == 1u);
@@ -1736,4 +1737,26 @@ TEST_CASE("F16 closure OIT5 sixth review item 1: stageFrame routes past-threshol
                             {"wholeMirrorPending_=true;wholeGate_.noteLoad(stagedSyncs_);"}));
     // Canary: the old condition (a forced full or a reallocation only).
     CHECK_FALSE(inOrderOnce(damage(buffers, decide, "if(reallocated||st.forcedFull){"), {decide}));
+}
+
+// F16 closure (OIT5, eighth review): the per-frame lines are paced (logOccurrence, core/log_pacing.h) with their totals at exit,
+// a bench switch restarts the upload logs' counts, and the dead forceFull_ flag is gone.
+TEST_CASE("F16 closure OIT5 eighth review: paced per-frame logs, counts reset on a switch, no forceFull_") {
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string engine = codeOf("src/app/engine.cpp");
+    const std::string context = codeOf("src/platform/metal/metal_context.cpp");
+    CHECK(countOf(buffers, "forceFull_") == 0u);
+    CHECK(countOf(codeOf("src/platform/metal/gpu_scene_buffers.h"), "forceFull_") == 0u);
+    CHECK(countOf(buffers, "if(logOccurrence(n,3))") == 1u);
+    CHECK(countOf(buffers, "if(route==WholeUploadThreshold&&logOccurrence(++thresholdUploads_,3))") == 1u);
+    CHECK(inOrderOnce(buffers, {"voidGpuSceneBuffers::clear(){", "thresholdUploads_=0;wholeGate_.resetFrameRingCandidates();}",
+                                "boolGpuSceneBuffers::reserve("}));
+    CHECK(inOrderOnce(engine, {"if(store_->stats().forcedFull){", "if(logOccurrence(++reacquireFulls_,kReacquireFullLogs))LOG_INFO("}));
+    CHECK(inOrderOnce(engine, {"Engine::~Engine(){", "if(reacquireFulls_>0)LOG_INFO(",
+                               "if(context_&&context_->missingDrawables()>0)LOG_INFO(", "if(context_)context_->waitIdle();"}));
+    CHECK(inOrderOnce(context, {"if(!offscreen_&&!drawable){", "if(logOccurrence(++missingDrawables_,kMissingDrawableLogs))LOG_WARN(",
+                                "returnfalse;}"}));
+    // Canary: the reset dropped.
+    CHECK_FALSE(inOrderOnce(damage(buffers, "wholeGate_.resetFrameRingCandidates();", ""),
+                            {"thresholdUploads_=0;wholeGate_.resetFrameRingCandidates();}"}));
 }

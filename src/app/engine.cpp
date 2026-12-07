@@ -10,6 +10,7 @@
 
 #include "core/input.h"
 #include "core/log.h"
+#include "core/log_pacing.h"
 #include "core/timer.h"
 #include "diagnostics/frame_stats.h"
 #include "imgui/imgui_renderer.h"
@@ -532,6 +533,14 @@ bool Engine::measuring() const {
 }
 
 Engine::~Engine() {
+    // F16 closure (OIT5, eighth review): the totals of the paced per-frame lines.
+    if (reacquireFulls_ > 0)
+        LOG_INFO("At exit: %llu whole-mirror uploads after an unacquired iteration (logged: the first %llu, then powers of two)",
+                 static_cast<unsigned long long>(reacquireFulls_), static_cast<unsigned long long>(kReacquireFullLogs));
+    if (context_ && context_->missingDrawables() > 0)
+        LOG_INFO("At exit: %llu frames without a drawable (logged: the first %llu, then powers of two)",
+                 static_cast<unsigned long long>(context_->missingDrawables()),
+                 static_cast<unsigned long long>(MetalContext::kMissingDrawableLogs));
     if (context_) context_->waitIdle();
     rtChecker_.reset();
     rtVisibility_.reset();
@@ -1691,8 +1700,11 @@ bool Engine::frame(float dt) {
     // F5: the slot's previous frame has completed: its scene counters.
     onSceneCounters(frame.slot);
     if (store_->stats().forcedFull) {
-        LOG_INFO("Scene sync: whole scene mirror uploaded on frame %u after an unacquired iteration (%llu bytes; F16 closure, OIT5)",
-                 presentedFrames_, static_cast<unsigned long long>(store_->stats().uploadBytes));
+        // F16 closure (OIT5, eighth review): paced -- alternating drops make this every acquired frame; the total is logged at exit.
+        // The first kReacquireFullLogs are all logged (the battery steps count up to 18 of them, OIT5.l).
+        if (logOccurrence(++reacquireFulls_, kReacquireFullLogs))
+            LOG_INFO("Scene sync: whole scene mirror uploaded on frame %u after an unacquired iteration (%llu bytes; F16 closure, OIT5)",
+                     presentedFrames_, static_cast<unsigned long long>(store_->stats().uploadBytes));
     }
 
     MTL::Texture *target = frame.target;

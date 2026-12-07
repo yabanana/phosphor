@@ -52,6 +52,8 @@ public:
     static constexpr u32 MAX_FRAME_SUBMISSIONS     = 16;
     /// Timeline values of one frame: (frame index + 1) * TIMELINE_STRIDE + n.
     static constexpr u64 TIMELINE_STRIDE = 256;
+    /// F16 closure (OIT5, eighth review): "No drawable available" lines logged before only powers of two are (logOccurrence).
+    static constexpr u64 kMissingDrawableLogs = 8;
 
     enum class SubmitQueue : u8 { Graphics, Async };
 
@@ -155,6 +157,8 @@ public:
     [[nodiscard]] const ResidencyManager& residency() const { return *residency_; }
     [[nodiscard]] u64 residencyGeneration() const { return residencyGeneration_; }
     [[nodiscard]] u64 commandBufferRebuilds() const { return commandBufferRebuilds_; }
+    /// beginFrame calls that found no drawable (the engine logs the total at exit; the per-frame warning is paced).
+    [[nodiscard]] u64 missingDrawables() const { return missingDrawables_; }
     /// Only for a completed, reusable stream. Invalidates MetalTools' cached
     /// heap references after resources leave residency; allocators stay pooled.
     void refreshCommandBuffer(MTL4::CommandBuffer *&buffer, u64 &generation);
@@ -261,6 +265,7 @@ private:
     std::array<MTL4::CommandBuffer*, METAL_FRAMES_IN_FLIGHT> commandBuffers_{};
     std::array<u64, METAL_FRAMES_IN_FLIGHT> commandBufferGenerations_{};
     u64 residencyGeneration_ = 0, uploadCommandGeneration_ = 0, commandBufferRebuilds_ = 0;
+    u64 missingDrawables_ = 0; // eighth review: beginFrame without a drawable
     // Objects released once frame `afterFrame` has completed: the frame being
     // recorded when deferRelease() was called, or -- between frames -- the
     // next one, which is conservative for every frame still in flight.

@@ -1,6 +1,7 @@
 #include "platform/metal/gpu_scene_buffers.h"
 
 #include "core/log.h"
+#include "core/log_pacing.h"
 #include "core/profile.h"
 #include "platform/metal/gpu_memory.h"
 #include "renderer/gpu_queue.h"
@@ -71,7 +72,10 @@ void GpuSceneBuffers::clear() {
     releaseAll();
     wholeMirrorPending_ = false; // nothing uploaded: the next loadAll() sets it
     ++version_;
-    forceFull_ = true;
+    // Eighth review: a bench switch restarts the paced logs' counts, so the new bench's first candidate and staging are logged
+    // (the threshold window itself continues: loadScene's loadAll notes the load).
+    thresholdUploads_ = 0;
+    wholeGate_.resetFrameRingCandidates();
 }
 
 bool GpuSceneBuffers::reserve(const SceneStore& store) {
@@ -201,7 +205,6 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
     }
     if (changed) {
         ++version_;
-        forceFull_ = true;
         LOG_INFO("GPU scene buffers: %u slots, %u materials, %u buckets, %u commands, %u children, %u motion slots",
                  slotCap_, materialCap_, bucketCap_, commandCap_, childCap_, motionCap_);
     }
@@ -264,7 +267,6 @@ u64 GpuSceneBuffers::loadAll(const SceneStore& store) {
         for (u32 q = 0; q < kQueues; ++q) upload(queues_, &h, sizeof(h), u64(q) * queueStride_);
     }
     context_.flushUploads();
-    forceFull_ = false;
     // Sixth review item 2: the whole instance buffer now holds the CPU placeholders of every child's world matrix (a bench switch,
     // a reallocation of any buffer -- materials, buckets, commands, CSR, motion -- or a forced full); the next queue 0 lists every
     // root with children, as after a full instance copy, so the children of static roots are recomputed.
@@ -312,15 +314,16 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
     // reallocation, a sync that would stage more than a quarter of the frame ring (full instance / node / motion copies without a
     // reallocation: a relocation inside the GPU's 1.5x slot slack, a rebuild, a dirty spike -- ~300 MB at 1M through the 128 MiB
     // ring: overflow buffers, a permanent growth) takes the staging route, but only when no other such sync and no staging-route
-    // load happened in the previous 60 syncs; heavy traffic that recurs stays in the frame ring, which grows once (never a
-    // waitIdle per frame).  uploadBytes is exactly what the frame-ring route below writes (test_scene_store.cpp checks it).
+    // load happened in the previous 60 stageFrame syncs; heavy traffic that recurs stays in the frame ring, which grows a bounded
+    // number of times (each growth logged and counted; never a waitIdle per frame).  uploadBytes is exactly what the frame-ring
+    // route below writes (test_scene_store.cpp checks it).
     const LinearRing::Stats ring = context_.frameUploads().stats();
     const u32 route = wholeGate_.route(++stagedSyncs_, st.forcedFull, reallocated, st.uploadBytes, ring.frameBytes, ring.capacity);
     if (route == WholeUploadNone && st.uploadBytes + ring.frameBytes > wholeUploadThresholdBytes(ring.capacity)) {
         const u32 n = wholeGate_.frameRingCandidates();
-        if (n <= 3 || (n & (n - 1)) == 0)
+        if (logOccurrence(n, 3))
             LOG_INFO("GPU scene buffers: %llu bytes to stage, over a quarter of the frame upload ring (%llu bytes), within %llu "
-                     "syncs of the last whole upload: they stay in the frame ring (%u such frames)",
+                     "stageFrame syncs of the last candidate or whole upload: they stay in the frame ring (%u such frames)",
                      static_cast<unsigned long long>(st.uploadBytes + ring.frameBytes), static_cast<unsigned long long>(ring.capacity),
                      static_cast<unsigned long long>(kWholeUploadWindowSyncs), n);
     }
@@ -334,7 +337,7 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
         // full) a second time through the frame ring (<= 128 MiB, every in-flight frame's bytes must fit): a one-off "Upload
         // overflow" buffer, a permanent ring growth and a hitch.
         if (reallocated) LOG_WARN("GPU scene buffers reallocated during the frame loop: full re-upload");
-        if (route == WholeUploadThreshold && (++thresholdUploads_ <= 3 || (thresholdUploads_ & (thresholdUploads_ - 1)) == 0))
+        if (route == WholeUploadThreshold && logOccurrence(++thresholdUploads_, 3))
             LOG_INFO("GPU scene buffers: %llu bytes to stage exceed a quarter of the frame upload ring (%llu bytes): whole mirror "
                      "through the staging ring (%u such frames)",
                      static_cast<unsigned long long>(st.uploadBytes + ring.frameBytes), static_cast<unsigned long long>(ring.capacity),

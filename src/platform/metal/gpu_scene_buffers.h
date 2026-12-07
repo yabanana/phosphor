@@ -175,7 +175,6 @@ private:
     u32 queueStride_ = 0;
     u32 identitySlots_ = 0; // slot capacity whose identity list and queue headers are on the GPU (sixth review item 7)
     u64 version_     = 0;
-    bool forceFull_  = false; // a persistent buffer was reallocated: next stageFrame() re-sends everything
     bool wholeMirrorPending_ = false; // loadAll() ran since the last takeWholeMirrorPending() (sixth review item 2)
     u32  lastWholeUpload_ = 0;        // WholeUploadReason bits of the last stageFrame() (sixth review item 5)
     u32  thresholdUploads_ = 0;       // stageFrame()s that took the whole-mirror route for the threshold alone (log pacing)

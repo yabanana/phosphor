@@ -91,6 +91,10 @@ public:
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 
+    /// F16 closure (OIT5, eighth review): "Scene sync: whole scene mirror uploaded ..." lines logged before only powers of two are
+    /// (logOccurrence); the battery steps count up to 18 of them (OIT5.l).
+    static constexpr u64 kReacquireFullLogs = 32;
+
     void run();
 
     /// Process exit code: non-zero when a self-test (--memory-stress) failed.
@@ -384,6 +388,7 @@ private:
     u32                      presentedFrames_ = 0;
     u32                      framesOnBench_   = 0; // for --switch-every
     u32                      droppedBefore_   = ~0u; // --debug-drop-drawable: the produced frame whose drop iteration ran
+    u64                      reacquireFulls_  = 0;   // whole-mirror uploads after an unacquired iteration (paced log, exit count)
     u32                      simulatedFrames_ = 0; // for --simulate-pressure
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
     std::vector<FrameSample> samples_;

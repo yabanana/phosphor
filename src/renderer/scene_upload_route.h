@@ -38,9 +38,10 @@ enum WholeUploadReason : u32 {
 /// candidate alone, the structure buffers alone (~8 MB) are not.
 inline constexpr u64 wholeUploadThresholdBytes(u64 ringCapacity) { return ringCapacity / 4; }
 
-/// Seventh review: the window of the threshold rule, in stageFrame syncs (about a second at 60 Hz).  At most one threshold
-/// staging per window, structurally: heavy traffic that recurs within it (steady dirty-fraction promotion, a structure change
-/// every frame, a burst followed by more) stays in the frame ring.
+/// Seventh review: the window of the threshold rule, in stageFrame syncs (about a second at 60 Hz; an unacquired iteration runs
+/// no stageFrame, so lost iterations do not advance it).  At most one threshold staging per window, structurally: heavy traffic
+/// that recurs within it (steady dirty-fraction promotion, a structure change every frame, a burst followed by more) stays in the
+/// frame ring.
 inline constexpr u64 kWholeUploadWindowSyncs = 60;
 
 /// The route of every GpuSceneBuffers::stageFrame (WholeUploadReason bits, 0 = the frame ring), one rate-based rule:
@@ -48,8 +49,10 @@ inline constexpr u64 kWholeUploadWindowSyncs = 60;
 ///    geometrically);
 ///  * any other sync whose frame-ring bytes plus the frame's already-allocated ring bytes exceed a quarter of the ring is a
 ///    threshold candidate, whatever its cause; it takes the staging route only when no other candidate and no staging-route load
-///    occurred in the previous kWholeUploadWindowSyncs syncs, else it stays in the frame ring -- steady heavy traffic, for which
-///    the ring grows once (an O7 allocation when that happens in measured frames: visible, never a waitIdle per frame);
+///    occurred in the previous kWholeUploadWindowSyncs stageFrame syncs (lost iterations do not advance the window), else it stays
+///    in the frame ring -- steady heavy traffic, for which the ring grows a bounded number of times (UploadRing sizes the new ring
+///    from the overflowing frame's in-ring bytes, which exclude its same-frame overflow and the wasted end of a lap: about two
+///    growth events at 1M with --dynamic-cpu 100, each logged and counted as an O7 allocation; never a waitIdle per frame);
 ///  * every candidate (staged or not) and every staging-route load -- a bench switch's loadScene, a forced full, a reallocation --
 ///    restarts the window (noteLoad), so the first promotion right after a switch does not block on a second whole upload; such a
 ///    frame may grow the ring right after the load frame (load frames are excluded from measurement, D5).
@@ -74,8 +77,10 @@ public:
         seen_ = true;
         last_ = sync;
     }
-    /// Candidates that stayed in the frame ring (another candidate or load within the window).
+    /// Candidates that stayed in the frame ring (another candidate or load within the window), since the last reset (log pacing).
     [[nodiscard]] u32 frameRingCandidates() const { return frameRingCandidates_; }
+    /// Eighth review: a bench switch restarts the count (the window is untouched), so the new bench's first such frame is logged.
+    void resetFrameRingCandidates() { frameRingCandidates_ = 0; }
 
 private:
     bool seen_ = false;
