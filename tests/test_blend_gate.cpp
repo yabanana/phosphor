@@ -1424,9 +1424,11 @@ const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmit
 
 bool unacquiredHolds(const std::string& engine, const std::string& lane, const std::string& header) {
     // F16 closure (OIT5, third review item 1): the block first requests the next sync's whole scene upload.
-    // Fourth review item 2: only when the lost sync produced GPU work.
+    // Fourth review item 2: only when the lost sync produced GPU work.  Fifth review item 3: the lost sync's own structure change is
+    // counted here (measured).
     return bodyAfter(engine, "if(!acquired){") ==
-               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(measuring())++sceneSamples_.unacquiredFrames;"
+               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(measuring()){++sceneSamples_.unacquiredFrames;"
+               "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;}"
                "noteF16UnacquiredSync();pool->release();returnfalse;" &&
            countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
            bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == std::string(kUnacquiredBody22c) + kUnacquiredParticles;
@@ -1569,7 +1571,14 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredBody22c, heldToo), header));
     // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", ""), lane, header));
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(measuring())++sceneSamples_.unacquiredFrames;", ""), lane, header)); // item 3
+    CHECK_FALSE(unacquiredHolds(damage(engine, "++sceneSamples_.unacquiredFrames;if", "if"), lane, header)); // fourth review item 3
+    // Fifth review item 3 canaries: the lost sync's own structure change not counted; counted from stats().structure.
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;", ""), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;",
+                                       "if(store_->stats().structure)++sceneSamples_.structureChanges;"), lane, header));
+    // The measured block counts the sync's own structure change (a forced full's override is none).
+    CHECK(countOf(engine, "if(st.ownStructure)++ss.structureChanges;") == 1u);
+    CHECK(countOf(engine, "if(st.structure)++ss.structureChanges;") == 0u);
     // Fourth review item 2 canaries: the unconditional request (a static hidden scene would force a full and reset histories).
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();"),
                                 lane, header));

@@ -493,7 +493,8 @@ TEST_CASE("scene store: F16 closure OIT5 -- requestFullUpload sends the whole mi
     CHECK(st.fullMaterials);
     CHECK(st.fullNodes);
     CHECK(st.fullMotions);
-    CHECK(st.structure);            // bucket tables, CSR, motion list: a counted structure change (engine sceneSamples_)
+    CHECK(st.structure);            // bucket tables, CSR, motion list re-sent (consumers re-read: structureVersion)
+    CHECK_FALSE(st.ownStructure);   // ... but no structure change of its own (fifth review item 3: not counted)
     CHECK(st.motionParentsChanged); // the motion-parent queue re-sent
     CHECK(st.uploadBytes > 0);
     CHECK(w.store.structureVersion() == version + 1u);
@@ -619,6 +620,93 @@ TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- the own-change 
     }
     CHECK(changed > 50u);
     CHECK(changed < 200u);
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fifth review item 3 -- ownStructure is the sync's own structure change, never a forced full's") {
+    World w;
+    for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0), glm::vec3(1.0f), i % 2, i % 5 == 0);
+    w.frame();
+    CHECK(w.store.stats().ownStructure); // the first sync's build
+    CHECK(w.store.stats().structure);
+    w.frame();
+    CHECK_FALSE(w.store.stats().ownStructure);
+    // A forced full on a static scene: structure re-sent, no own change.
+    w.store.requestFullUpload();
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().structure);
+    CHECK_FALSE(w.store.stats().ownStructure);
+    w.ecs.endFrame();
+    // A sync with its own structure change (the first mirrored instance: a new bucket), forced or not: counted once.
+    w.add(0, glm::vec3(50, 0, 0), glm::vec3(-1.0f, 1.0f, 1.0f));
+    w.store.requestFullUpload();
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().ownStructure);
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    w.add(1, glm::vec3(51, 0, 0), glm::vec3(-1.0f, 1.0f, 1.0f));
+    w.sync();
+    CHECK_FALSE(w.store.stats().forcedFull);
+    CHECK(w.store.stats().ownStructure == w.store.stats().structure); // without a forced full: the same flag
+    CHECK(w.store.stats().ownStructure);
+    w.ecs.endFrame();
+}
+
+namespace {
+// The engine's structure count over a random churn (fifth review item 3): every sync's own structure change, a lost (unacquired)
+// sync's included, with the engine's request rule on lost syncs; `old` is the fourth-review count (stats().structure of the
+// acquired syncs only).
+struct StructureCount {
+    std::vector<u8> own; // per sync
+    u32 engine = 0, old = 0, lostOwn = 0, forcedNotOwn = 0, forced = 0;
+};
+
+StructureCount churnStructure(u32 seed, u32 dropEvery) {
+    World w;
+    Churn churn(w, seed);
+    for (u32 i = 0; i < 300; ++i) churn.spawn();
+    StructureCount c;
+    for (u32 f = 0; f < 300; ++f) {
+        const u32 bias = f < 150 ? 55 : 25;
+        const u32 n = 1 + churn.rnd(f % 100 == 99 ? 40 : 6);
+        for (u32 k = 0; k < n; ++k) churn.op(bias);
+        w.sync();
+        const SceneSyncStats& st = w.store.stats();
+        c.own.push_back(st.ownStructure ? 1 : 0);
+        c.engine += st.ownStructure ? 1u : 0u;
+        const bool lost = dropEvery > 0 && f % dropEvery == dropEvery - 1;
+        if (lost) {
+            c.lostOwn += st.ownStructure ? 1u : 0u;
+            if (st.hasGpuWork()) w.store.requestFullUpload();
+        } else {
+            c.old += st.structure ? 1u : 0u;
+        }
+        if (st.forcedFull) ++c.forced;
+        if (st.forcedFull && !st.ownStructure && !lost) ++c.forcedNotOwn;
+        w.ecs.endFrame();
+    }
+    return c;
+}
+} // namespace
+
+TEST_CASE("scene store: F16 closure OIT5 fifth review item 3 -- the engine's structure count does not depend on dropped drawables") {
+    for (u32 seed : {1u, 2u, 3u}) {
+        CAPTURE(seed);
+        const StructureCount plain = churnStructure(seed, 0);
+        const StructureCount drops = churnStructure(seed, 7);
+        CHECK(drops.own == plain.own);         // the same ECS changes: the same own structure changes, sync by sync
+        CHECK(drops.engine == plain.engine);   // so the same count, with or without unacquired iterations
+        CHECK(plain.engine > 10u);
+        CHECK(plain.engine < 300u);
+        CHECK(drops.forced > 10u);             // the run has forced fulls ...
+        CHECK(drops.lostOwn > 0u);             // ... and lost syncs that carried their own structure change
+        CHECK(drops.forcedNotOwn > 0u);
+        // Control: the fourth-review count (acquired syncs' stats().structure) misses the lost syncs' changes and counts every
+        // acquired forced full without an own change.
+        CHECK(drops.old == drops.engine - drops.lostOwn + drops.forcedNotOwn);
+        CHECK(plain.old == plain.engine);      // without drops both rules agree
+    }
 }
 
 TEST_CASE("scene store: negative control, ignoring dirtyRoots() leaves stale child matrices") {

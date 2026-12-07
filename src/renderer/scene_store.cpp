@@ -1144,6 +1144,7 @@ struct SceneStore::Impl {
         // build, before requestFullUpload's override).
         stats_.instancesOrMaterialsChanged =
             ownFull || capacityChanged_ || matCapChanged_ || !instDirty_.empty() || !matDirty_.empty();
+        stats_.ownStructure = structure_ || ownFull; // fifth review item 3: what the engine counts as a structure change
 
         stats_.structure = structure_ || fullAll_;
         deltas(capacityChanged_, instDirty_, instances_, instRecs_, stats_.fullInstances, stats_.instanceRecords);

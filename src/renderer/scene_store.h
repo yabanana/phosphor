@@ -112,6 +112,11 @@ struct SceneSyncStats {
     /// instance or material) -- false for a forced full that carries nothing new; the engine's RT proxy rescan reads it.  On a sync
     /// without a forced full it equals "fullInstances || fullMaterials || instance records || material records".
     bool instancesOrMaterialsChanged = false;
+    /// F16 closure (OIT5, fifth review item 3): this sync's OWN structure change (bucket table / CSR / motion list / capacity, or
+    /// its own build) -- `structure` without a forced full's override.  The engine counts it as a structure change, for an
+    /// unacquired sync too, so scene.structure_changes does not depend on dropped drawables; `structure` (what consumers
+    /// re-read) stays true on a forced full.
+    bool ownStructure = false;
     u64  uploadBytes     = 0;     // bytes the CPU must write this frame (records + full copies + structure)
 
     /// F16 closure (OIT5, fourth review item 2): this sync produced something the GPU must receive -- delta records, a full
@@ -147,7 +152,8 @@ public:
     /// tables, CSR, motion list), the motion-parent queue and the dirty roots of every hierarchy -- as the first sync after a
     /// build does.  For a sync whose deltas never reached the GPU (Engine::frame without a drawable): the next sync clears
     /// them, so only a whole upload makes the GPU mirror equal to this one again.  One-off: the request is consumed by the next
-    /// sync (stats().forcedFull), counted like any full upload (stats().structure, uploadBytes).
+    /// sync (stats().forcedFull), uploaded like any full upload (stats().structure, uploadBytes) but not an own structure
+    /// change (stats().ownStructure: fifth review item 3).
     void requestFullUpload();
 
     /// F16 (ticket 06, directive R7): the BLEND gate, open by default.  While it is closed an edit that would newly set

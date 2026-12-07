@@ -1671,7 +1671,10 @@ bool Engine::frame(float dt) {
         // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
         // scene behind a hidden window never forces one (no structure change, no history reset).
         if (store_->stats().hasGpuWork()) store_->requestFullUpload();
-        if (measuring()) ++sceneSamples_.unacquiredFrames; // fourth review item 3: report scene.unacquired_frames
+        if (measuring()) { // fourth review item 3: report scene.unacquired_frames
+            ++sceneSamples_.unacquiredFrames;
+            if (store_->stats().ownStructure) ++sceneSamples_.structureChanges; // fifth review item 3: the lost sync's own change
+        }
         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
         pool->release();
         return false;
@@ -2118,7 +2121,9 @@ bool Engine::frame(float dt) {
         ss.deltaRecords.push_back(static_cast<float>(st.instanceRecords + st.materialRecords + st.nodeRecords +
                                                      st.motionRecords));
         ss.cpuCommands.push_back(static_cast<float>(lastCpuCommands_));
-        if (st.structure) ++ss.structureChanges;
+        // F16 closure (OIT5, fifth review item 3): the sync's OWN structure change -- a forced full's override is none (its count
+        // is scene.forced_full_uploads); an unacquired sync's own change is counted in the unacquired branch.
+        if (st.ownStructure) ++ss.structureChanges;
         if (st.forcedFull) { // F16 closure (OIT5, fourth review item 3 / fifth review item 2): scene.forced_full_uploads / _frames
             ++ss.forcedFullUploads;
             if (ss.forcedFullFrames.size() < ss.forcedFullFrames.capacity())
