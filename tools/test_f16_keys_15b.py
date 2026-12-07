@@ -214,8 +214,18 @@ class Evaluators(Env):
         self.assertTrue(document["void"])
         self.assertEqual(document["precondition"]["off"], 3)
 
-    def test_e_attempt_4_residual_deficits_are_published_not_voiding(self):
-        # D11: the measured residual of the F15 CSM chain (1 - 2^-11 on scattered pixels, one pixel at 0.99658) stays within p99 / 2
+    def test_e_a_fully_lit_signal_is_exactly_one(self):
+        # F16.46: the receiver-plane tap and the filter clamp leave no deficit on the unoccluded pane, so the tolerance is zero
+        kind, _, _ = self.run_kind()
+        result = kind()
+        self.assertTrue(result["pass"], result)
+        p = result["precondition"]
+        self.assertEqual((p["off"], p["below_one"], p["above_one"]), (0, 0, 0))
+        self.assertEqual(p["max_deficit"], 0.0)
+        self.assertEqual(p["tolerance"], 0.0)
+
+    def test_e_the_attempt_4_residuals_void_the_run(self):
+        # the F15 residuals (1 - 2^-11 on scattered pixels, one pixel at 0.99658) are now off values: the signal must be exactly 1
         visible, shadow = rig()
         unoccluded = lit.erode(visible) & ~shadow
         rows, columns = np.nonzero(unoccluded)
@@ -223,19 +233,18 @@ class Evaluators(Env):
         def edit(signal):
             signal[rows[::7], columns[::7], :] = np.float32(1.0 - 2.0 ** -11)
             signal[360, 640, :] = np.float32(0.996582)
-        kind, _, _ = self.run_kind(signal_edit=edit)
-        result = kind()
-        self.assertTrue(result["pass"], result)
-        p = result["precondition"]
-        self.assertEqual(p["off"], 0)
-        self.assertGreater(p["below_one"], 3)
+        kind, folder, _ = self.run_kind(signal_edit=edit)
+        with self.assertRaises(RuntimeError):
+            kind()
+        p = json.loads((folder / "evaluation.json").read_text())["precondition"]
+        self.assertGreater(p["off"], 3)
+        self.assertEqual(p["off"], p["below_one"])
         self.assertAlmostEqual(p["max_deficit"], 1.0 - 0.996582, delta=1e-6)
-        self.assertAlmostEqual(p["tolerance"], 0.005, delta=1e-12)
 
-    def test_e_a_value_just_beyond_the_tolerance_voids_the_run(self):
-        # control of the boundary: a deficit of p99 / 2 plus one float32 step of 1 - 0.005 is off
+    def test_e_a_value_just_below_one_voids_the_run(self):
+        # control of the boundary: the smallest float32 below 1 on one channel is off
         def edit(signal):
-            signal[360, 640, 1] = np.nextafter(np.float32(0.995), np.float32(0.0))
+            signal[360, 640, 1] = np.nextafter(np.float32(1.0), np.float32(0.0))
         kind, folder, _ = self.run_kind(signal_edit=edit)
         with self.assertRaises(RuntimeError):
             kind()

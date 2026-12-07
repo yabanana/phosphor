@@ -6,27 +6,29 @@ F15 rule compared the receiver's depth at its own uv with the nearest texel's st
 slope bias.  The floor is receiver and caster at once and lies up to 0.7071 texel * slope nearer the sun at the centre of the texel a tap reads;
 at a sun 20 degrees above the floor (slope 2.75) that exceeds the bias, so about half of the nearest taps of the blocker search and of the
 filter read the floor as its own blocker (measured: 100 % of the floor pixels see blockers, 46 % of their search taps) and the 16-tap filter
-banded the mask 0.52..1.0 along the texel grid.  The fix (F16.46, `shadowPlaneTap`, `shadowPlaneTapVisible` in `src/renderer/shadow_math.h`)
-carries the receiver's depth along its own geometric-normal plane to the centre of the texel each tap reads (integer `read()`, no sampler
-rounding) and keeps `biasWorld` plus `kShadowPlaneSlopeBias` (0.5) texel * slope of bias: the carry is exact on a plane, but a curved or creased
-receiver (the ToyCar cloth of the Khronos corpus) leaves the carried plane by up to half a texel of lateral uncertainty times the slope, and with
-a rounding bias only it read false umbra patches that neither the F15 rule nor RT show.  `shadow_filter` clamps its weighted mean to the range of its
+banded the mask 0.52..1.0 along the texel grid.  The fix (F16.46 v3, `shadowPlaneTap`, `shadowPlaneTapVisible` in `src/renderer/shadow_math.h`)
+raises the receiver's depth along its own geometric-normal plane to the centre of the texel each tap reads (integer `read()`, no sampler
+rounding), ONE-SIDED (a change that would lower the receiver is dropped) and with the F15 bias unchanged: the carry is exact on a plane for any bias
+and can only light a tap the F15 rule shadowed, never darken one it lit (the two-sided carry of v2, ed133fcc, read false umbra on curved receivers:
+the ToyCar cloth, +0.037 code of mean distance to the RT sun, and was rejected).  It acts only in scenes without the F15.1 receiver-plane filter bias
+(no transmittance map, no feature casters: the D11 scenes); scenes with that bias, all nine Khronos corpus models, keep F15's tap and `filterBias`
+byte for byte.  `shadow_filter` clamps its weighted mean to the range of its
 samples in the CSM chain only (the one-ulp 1 - 2^-11 step of the fast-maths division, WP EXCL's patch scoped to CSM: on the RT chain it moved the
 8-bit corpus captures of 23 of 24 models by one code, which the byte-identical C0 / C1 gates against the frozen F15 baseline cannot take).  `--debug-csm-plane off` restores the F15 tap (the negative control).
 
 Decisions applied (coordinator, 2026-12-07).  (1) C3-IDENTITY = decision D8, like D6 for R13: the non-CSM captures keep byte identity against the
 frozen F15 base (`--shadows off`, `--shadows rt`, the RT chains, C0 / C1: 0 px, which the CSM-scoped clamp makes possible); the nine CSM captures of the C3
 column leave the identity class and are judged by (a) attribution between the markers `pre-csm` (0bd0f45d, the commit before 06024dea) and `at-csm`
-(the v2 commit ed133fcc) with every non-CSM capture identical across them (CSM.m1 - m3), (b) quality: the CSM-to-RT distance of v2 against F15 per corpus
-model (reported in `reports/CSM.md`; the models where v2 is farther from the RT sun are named there with the reason), (c) the D11 gates with their failing
+(the v3 commit cf5b6569) with every non-CSM capture identical across them (CSM.m1 - m3), (b) quality: the CSM-to-RT distance of v3 against F15 per corpus
+model (reported in `reports/CSM.md`; the tap contribution is exactly zero on all nine, the clamp moves each by +1e-4 ... +5e-4), (c) the D11 gates with their failing
 control (CSM.j1).  The gate itself accepts a differing C3 capture only when its sha256 equals the pin of `C3_CSM_PINS` in `tools/f16_corpus.py` (CSM.d3);
 any other difference stays a failure.  (2) The clamp of `shadow_filter` (WP EXCL's patch 6389c5f3) is CSM-only and owned by this fragment's engine commit.
 
 ### CPU: doctests and the judge's own tests (row 2)
 
 Step CSM.d1: the six doctests `F16.46 *` of `phosphor_tests` (receiver-plane gradient equals the finite difference of the projected depth for
-every sun and tilt; a lit tilted plane never self-shadows while the F15 constant-depth rule does, in bands; an occluder blocks from exactly the
-depth, slope and normal bias up; a concave receiver needs the slope bias while the carry alone reads false blockers; the cosine clamp; the launch
+every sun and tilt; a lit tilted plane never self-shadows while the F15 constant-depth rule does, in bands; an occluder blocks from the F15 dead band up (wider where the one-sided carry is dropped) and the carry never darkens a
+tap the F15 rule lit; a concave receiver is never darker than under the F15 rule while the two-sided carry reads false blockers; the cosine clamp; the launch
 option).  Step CSM.d2: `tools/test_f16_csm_check.py`, the judge on synthetic captures
 (banded floor fails, an RT-like floor passes, a one-ulp step fails, the guard band, edge runs, the contact mass window).
 The D8 tests of `tools/test_f16_corpus.py` (the C3-IDENTITY gate accepts a differing CSM capture only with the sha256 pinned in `C3_CSM_PINS`,
@@ -45,8 +47,8 @@ BANDS, LIT-EXACT and the contact mass must FAIL there (`CONTROL plane-ignored-* 
 ### Attribution between two markers (decision D8, row 22, GPU)
 
 Step CSM.m1: the judge on the marker `pre-csm` (0bd0f45d, the commit before 06024dea: the F15 CSM tap, unclamped `shadow_filter`): `capture` of
-the seven judge captures, then `evaluate`; BANDS and LIT-EXACT FAIL there (exit 1).  Step CSM.m2: the same on the marker `at-csm` (the v2 commit
-ed133fcc): every gate passes.  Step CSM.m3: the captures of the judge that are not a CSM sun signal (`ghost-rt-hdr`, `ghost-rt-shadow`,
+the seven judge captures, then `evaluate`; BANDS and LIT-EXACT FAIL there (exit 1).  Step CSM.m2: the same on the marker `at-csm` (the v3 commit
+cf5b6569): every gate passes.  Step CSM.m3: the captures of the judge that are not a CSM sun signal (`ghost-rt-hdr`, `ghost-rt-shadow`,
 `lit-rt-shadow`, the CSM ghost room's `shadow-normal`) are byte-identical between the two markers (`cmp`).  Step CSM.m4: the negative control of CSM.m3, the
 three CSM sun captures (`ghost-csm-hdr`, `ghost-csm-shadow`, `lit-csm-shadow`) differ between the markers.  The markers are in `tools/f16_battery/markers.json`
-(appended by this fragment's commit; MARK owns the file).  The C3 corpus outputs of the v2 commit are pinned in `tools/f16_corpus.py` (`C3_CSM_PINS`).
+(appended by this fragment's commit; MARK owns the file).  The C3 corpus outputs of the v3 commit (the F15 captures but for the clamp) are pinned in `tools/f16_corpus.py` (`C3_CSM_PINS`).

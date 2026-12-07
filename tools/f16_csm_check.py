@@ -26,6 +26,9 @@ Defects judged (docs/F16_HANDOFF.md D11, both measured on the F15 CSM path befor
       (2) the contact case: the ghost sphere stands on the floor, and in the floor window around its RT shadow (the RT shadow's bounding box
       plus 20 px) the CSM shadow mass sum(1 - signal) over the RT shadow mass must stay in [`CONTACT_MASS_MIN`, `CONTACT_MASS_MAX`] (a shadow
       that detaches from its contact shrinks, one that fattens or bands grows).  Before the fix the ratio is 8.2 (acne), after 1.11.
+Scope: the three scenes have no transmissive or feature caster, i.e. no F15.1 receiver-plane filter bias (SHADOW_FLAG_TRANSMITTANCE_MAP /
+SHADOW_FLAG_RECEIVER_PLANE_BIAS clear): that is where the receiver-plane carry acts; a scene with that bias keeps the F15 tap and its bias (the corpus
+models all have it: tools/f16_corpus.py pins their CSM captures to the F15 ones).
 Every run is made under API + shader validation (MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1, `--no-pipeline-archive --pipeline-sync`).
 
 `--control plane-ignored` repeats the captures with `--debug-csm-plane off` (the F15 tap rule: the receiver's depth at its own uv against the

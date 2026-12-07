@@ -132,7 +132,7 @@
       "^GATE [A-Z-]+ FAIL ",
       "^CAPTURE .* FAILED"
     ],
-    "why": "decision D8 (a), attribution: the same seven captures and the judge on the v2 commit (marker at-csm = ed133fcc): every gate passes, so the fix is on the right side of the pair"
+    "why": "decision D8 (a), attribution: the same seven captures and the judge on the v3 commit (marker at-csm = cf5b6569): every gate passes, so the fix is on the right side of the pair"
   },
   {
     "id": "CSM.m3",

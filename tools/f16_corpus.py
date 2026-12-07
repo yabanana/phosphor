@@ -105,23 +105,25 @@ C3_EXCEPTIONS = {
         "c3_base_sha256": "a263848236eefd545435b6f8e1fe03d014a0b122386cf90291acf34370d133fa",
         "indices_sha256": "df5a251cc9b8df5a0231166453b739cbe0d955719ae05f0902698d1cf61b5388",
         "evidence": "D2 / D13: 1-LSB backend code generation of the `// 44A-BRANCH` line of shaders/shadows.metal (strip experiment)"}}
-# Decision D8 (closure plan, 2026-12-07; WP CSM, D11): the C3 column renders the CSM sun (`--shadows csm`, RT off).  F16.46 changed the CSM tap
-# (receiver-plane carry + slope bias, shaders/shadows.metal `shadowPcss`), so those nine captures leave the byte-identity class of C3-IDENTITY by
-# design.  Everything that does NOT go through CSM keeps byte identity against the frozen F15 base (`--shadows off`, `--shadows rt`, the RT chains,
-# C0 / C1: the CSM-only clamp of `shadow_filter` is what keeps them identical).  A C3 capture that differs from its reference is accepted only
-# when its sha256 equals the one pinned here for the `at-csm` marker (ed133fcc, F16.46 v2, stable over two corpus runs; `pre-csm` = 0bd0f45d, whose
-# outputs are the frozen ones), and any other difference stays a failure.  Evidence: .scratch/f16/closure-a7/reports/CSM.md (attribution between the
-# two markers, per-model CSM-to-RT distance F15 vs v2, the D11 gates with their failing control).
+# Decision D8 (closure plan, 2026-12-07; WP CSM, D11): the C3 column renders the CSM sun (`--shadows csm`, RT off).  F16.46 changed the CSM path
+# (shaders/shadows.metal: `shadowPcss` raises the receiver depth along its plane in scenes WITHOUT the F15.1 receiver-plane filter bias, and
+# `shadow_filter` clamps its mean to the samples' range in the CSM chain: a fully lit receiver reads 1.0 where F15 read 1 - 2^-11).  All nine corpus
+# models have the F15.1 bias (a transmittance map or feature casters), so their CSM tap is the F15 tap and the only difference to the frozen F15
+# captures is that clamp (at most 1 code on 149..1086 px of the 786432 / 1024000 of a model), which leaves the byte-identity class of C3-IDENTITY by design.
+# Everything that does NOT go through CSM keeps byte identity against the frozen F15 base (`--shadows off`, `--shadows rt`, the RT chains, C0 / C1: the
+# clamp is CSM-only).  A C3 capture that differs from its reference is accepted only when its sha256 equals the one pinned here for the `at-csm` marker
+# (F16.46 v3, stable over two corpus runs; `pre-csm` = 0bd0f45d, whose outputs are the frozen ones), and any other difference stays a failure.  Evidence:
+# .scratch/f16/closure-a7/reports/CSM.md (attribution between the two markers, per-model CSM-to-RT distance, the D11 gates with their failing control).
 C3_CSM_PINS = {
-    "ABeautifulGame": "cf7ec8093678fecd0e99b932a5741f1239fd3691f5b2b7d2ce9bc0b56b039724",
-    "AnisotropyBarnLamp": "6921779ef4a7e631d49b99bf0b18165c6bd60920782b62d6d70aaa3ed0bc2376",
-    "AttenuationTest": "50df41f159de78e4e712e1b9dc6ad212d4bb8d4e320cac2ad3c95182ca251b21",
-    "IORTestGrid": "a75618fbf225279b47a2e301d975e5ed5777c56ebbef01710458fa5b101bc21b",
-    "IridescenceSuzanne": "d15e673265982a42558c4974a7ddba4511e0f43e1203ad7477c112aaddbc50e0",
-    "ToyCar": "d2bd3de95e9a39cb03e439f914a1e6a629c80e4641eef5f53cd360086726055e",
-    "TransmissionRoughnessTest": "8b672e0ef0929d45d5bd5ec40f3fdb397c2bdc32ff64706c4e12e6aab3cf5c9d",
-    "TransmissionTest": "e286341fa8118a2202fae000ba0cf1ce2836de497245202f035af987b494ac9a",
-    "TransmissionThinwallTestGrid": "8ddad48680c057c7372a2f124b8ad6a59e58d4bfe537f3aef386e8c33da8d64b",
+    "ABeautifulGame": "a8e61b3191bbcb4599c24bf615bc8f6cabbedbd1cbb4e175c657e6452b71b16c",
+    "AnisotropyBarnLamp": "6bb73766c76e839cfb7abe933fabddcb8862f68b7d50b66acc79db27c9bd1d94",
+    "AttenuationTest": "64aca02120b6da06c8144c0bcc785149c28a1c83a6405ae7040e457aead17a36",
+    "IORTestGrid": "452ce170fa5adde50a4a434c8e0fc579ed1e0af4056937dc478b0b960cc65505",
+    "IridescenceSuzanne": "eae97135159584efeb153b478d1488cc69be72b2dd442da218ddc92600fdc6ca",
+    "ToyCar": "1c9d522f0c5f9f6900c0105676bc52d5a114e4d86fab542a6a75374990fc8c9c",
+    "TransmissionRoughnessTest": "49d3bd658232ee941d7dec2a633a5217a42d658fa872f0c43871fc666c10ece9",
+    "TransmissionTest": "a3a2753994a4aac0101d272181f961917b708d67ab1121ba1893d6eb1f8f7b17",
+    "TransmissionThinwallTestGrid": "be15580c30538924d9836574f2239c0f35172cceeb5a8bc987612a93eb48b853",
 }
 DATED_REPORT = "docs/research/2026-11-14-f15-khronos-corpus-report.md"
 COLUMN_LABELS = {"c0": "C0 --transparency off", "c1": "C1 default", "c2": "C2 raster, RT", "c3": "C3 probes, no RT", "c4": "C4 raster, no RT",
