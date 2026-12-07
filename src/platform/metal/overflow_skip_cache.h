@@ -24,11 +24,13 @@ private:
     PipelineCache& cache_;
 };
 
-/// The handle a pass encodes: `base` or its skip twin (OverflowSkipPipelines::serve).
-inline pipe::PipelineHandle serveOverflowSkip(OverflowSkipPipelines& state, PipelineCache& cache, pipe::PipelineHandle base) {
+/// The handle a pass encodes: `base` or its skip twin (OverflowSkipPipelines::serve).  `baseIntended`: false when `base` is not the
+/// pipeline the owner wants this frame (second closing review, item 3: the owner's own fallback, already a counted fallback use).
+inline pipe::PipelineHandle serveOverflowSkip(OverflowSkipPipelines& state, PipelineCache& cache, pipe::PipelineHandle base,
+                                              bool baseIntended = true) {
     OverflowSkipCacheAdapter adapter(cache);
     const u64 misses = state.misses(), holds = state.holds();
-    const pipe::PipelineHandle served = state.serve(adapter, base);
+    const pipe::PipelineHandle served = state.serve(adapter, base, baseIntended);
     // F16 R7 (review finding 3): a miss encodes the base, so the frame's transparent (and routed) instances reach the opaque pass, the
     // visibility resolve included, with all their lobes while the lighting may see neutral ones: pre-ready behaviour, counted as a
     // fallback use (PIPELINES fallbackDraws, measured frames included).

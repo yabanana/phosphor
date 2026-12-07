@@ -754,7 +754,7 @@ void Engine::run() {
     // misses and holds ride on it in a forced-overflow run (with its verdict) or when a skip missed or held (the allowlisted line).
     const OverflowSkipReport overflowSkip = overflowSkipNow();
     bool overflowSkipActive = overflowSkip.forcedOverflow;
-    for (const OverflowSkipCounters& c : overflowSkip.total) overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u;
+    for (const OverflowSkipCounters& c : overflowSkip.total) overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u || c.fallbacks != 0u;
     std::printf("%s%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str(),
                 visibility_ && overflowSkipActive ? formatOverflowSkipSuffix(overflowSkip).c_str() : "");
     std::fflush(stdout);

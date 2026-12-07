@@ -386,7 +386,7 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(direct, "staticconstexpru64GuideDummyRecords=16384;") == 1u);
     // Review finding 1b: the receivers' skip key is the guide's existence, set right before the serve; the load re-adopts it.
     const size_t keyAt   = direct.find("overflowSkip.setHoldKey(slot.lobeGuide?1u:0u);");
-    const size_t serveAt = direct.find("receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed);");
+    const size_t serveAt = direct.find("receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed,receiverMask==0u||receiverServed!=receiver);");
     REQUIRE(keyAt != std::string::npos);
     REQUIRE(serveAt != std::string::npos);
     CHECK(keyAt < serveAt);
@@ -1183,7 +1183,8 @@ TEST_CASE("F16 R7 closing review 1: the visibility load prewarms the full-union 
     REQUIRE(countOf(oit, full) == 1u);
     CHECK(oit.find(arm) < oit.find(full));
     // The prewarm requests the slot and mask the frame serves (prepareFrame's fallback without DECALS).
-    CHECK(countOf(vis, "servedFallback_=features_.serve(pipelines_,112+so,subsurface_?fallbackSss_:fallback_,fallbackShade,[&]{returnfallbackDesc(sssOutput());});") == 1u);
+    CHECK(countOf(vis, "constpipe::PipelineHandlefallbackBase=subsurface_?fallbackSss_:fallback_;"
+                       "servedFallback_=features_.serve(pipelines_,112+so,fallbackBase,fallbackShade,[&]{returnfallbackDesc(sssOutput());});") == 1u);
     CHECK(countOf(vis, "constpipe::PipelineHandlebase=features_.request(pipelines_,112+f.so,shadeMask,[&]{returnfallbackDesc(f.sss);});") == 1u);
     CHECK(countOf(vis, "constu32mask=forceAllLobes_&&store.featureUnion()!=0u?MATERIAL_FEATURES_ALL:store.featureUnion();") == 2u);
 }
@@ -1246,8 +1247,9 @@ TEST_CASE("F16 R7 closing review 2: the overflow-skip verdict of a forced-overfl
         const OverflowSkipReport r = overflowSkipReport(now, start, true, false);
         CHECK(overflowSkipVerdict(r) == "PASS");
         const std::string suffix = formatOverflowSkipSuffix(r);
-        CHECK(suffix.rfind(" | overflow-skip visibility misses 2 holds 3 (measured 0 0), shadows misses 0 holds 0 (measured 0 0), direct", 0) == 0u);
-        CHECK(endsWith(suffix, ", measured misses 0 holds 0 | overflow-skip PASS"));
+        CHECK(suffix.rfind(" | overflow-skip visibility misses 2 holds 3 fallbacks 0 (measured 0 0 0), shadows misses 0 holds 0 fallbacks 0 "
+                           "(measured 0 0 0), direct", 0) == 0u);
+        CHECK(endsWith(suffix, ", measured misses 0 holds 0 fallbacks 0 | overflow-skip PASS"));
         CHECK(overflowSkipJson(r).find("\"verdict\":\"PASS\"") != std::string::npos);
     }
     SUBCASE("one measured hold (shadows) or one measured miss (direct): FAIL") {
@@ -1259,8 +1261,10 @@ TEST_CASE("F16 R7 closing review 2: the overflow-skip verdict of a forced-overfl
             const OverflowSkipReport r = overflowSkipReport(later, start, true, false);
             CHECK(overflowSkipVerdict(r) == "FAIL");
             const std::string suffix = formatOverflowSkipSuffix(r);
-            CHECK(suffix.find(owner == 1u ? "shadows misses 0 holds 1 (measured 0 1)" : "direct misses 1 holds 0 (measured 1 0)") != std::string::npos);
-            CHECK(endsWith(suffix, owner == 1u ? ", measured misses 0 holds 1 | overflow-skip FAIL" : ", measured misses 1 holds 0 | overflow-skip FAIL"));
+            CHECK(suffix.find(owner == 1u ? "shadows misses 0 holds 1 fallbacks 0 (measured 0 1 0)" : "direct misses 1 holds 0 fallbacks 0 (measured 1 0 0)") !=
+                  std::string::npos);
+            CHECK(endsWith(suffix, owner == 1u ? ", measured misses 0 holds 1 fallbacks 0 | overflow-skip FAIL"
+                                               : ", measured misses 1 holds 0 fallbacks 0 | overflow-skip FAIL"));
             CHECK(suffix.find("ERROR") == std::string::npos);
             CHECK(overflowSkipJson(r).find("\"verdict\":\"FAIL\"") != std::string::npos);
         }
@@ -1505,4 +1509,54 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
                        "if(shadows_)shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
                        "if(directLighting_)directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);}") == 1u);
     CHECK(countOf(oit, "if(transparentBlendFormsWanted(list))transparency_->prewarmLit(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
+}
+
+TEST_CASE("F16 R7 second closing review 3: a skip on a base that is not the intended one is a fallback, and the verdict fails") {
+    // FeaturePipelines::serve falls back to the union-0 base (neither the specialised nor the all-lobes pipeline has an object yet): the
+    // skip serves that base's twin, final since the load, so before item 3 nothing missed or held and the verdict printed PASS.
+    const u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    SkipCache cache;
+    const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u));
+    OverflowSkipPipelines owner("Visibility overflow fallback");
+    owner.setListBits(routedBits);
+    owner.request(cache, unionZero, true);
+    owner.setFrame(true, false, true);
+    const pipe::PipelineHandle twin = owner.serve(cache, unionZero, false); // the owner's fallback
+    CHECK(twin != unionZero);
+    CHECK(owner.served());
+    CHECK(owner.misses() == 0u);
+    CHECK(owner.holds() == 0u);
+    CHECK(owner.fallbacks() == 1u);
+    (void)owner.serve(cache, unionZero, true); // a scene of union 0: the union-0 base is the intended one
+    CHECK(owner.fallbacks() == 1u);
+    owner.setFrame(false, false, true); // no skip this frame: the base is not overflow-skip's business
+    (void)owner.serve(cache, unionZero, false);
+    owner.setFrame(true, true, true); // the overflow-opaque control encodes the base by design
+    (void)owner.serve(cache, unionZero, false);
+    CHECK(owner.fallbacks() == 1u);
+
+    std::array<OverflowSkipCounters, 3> start{}, now{};
+    now[0].fallbacks = 1u;
+    const OverflowSkipReport r = overflowSkipReport(now, start, true, false);
+    CHECK(overflowSkipVerdict(r) == "FAIL");
+    CHECK(formatOverflowSkipSuffix(r).find("visibility misses 0 holds 0 fallbacks 1 (measured 0 0 1)") != std::string::npos);
+    CHECK(overflowSkipJson(r).find("\"fallbacks\":1,") != std::string::npos);
+    CHECK(overflowSkipJson(r).find("\"measured_fallbacks\":1") != std::string::npos);
+    CHECK(overflowSkipVerdict(overflowSkipReport(now, now, true, false)) == "PASS"); // before the measured frames only
+
+    // The three owners say when their base is not the intended one.
+    const std::string vis = withoutSpaces(readSource("src/platform/metal/visibility_renderer.cpp"));
+    const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
+    const std::string shadows = withoutSpaces(readSource("src/platform/metal/shadow_passes.cpp"));
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    REQUIRE_FALSE(vis.empty());
+    REQUIRE_FALSE(direct.empty());
+    REQUIRE_FALSE(shadows.empty());
+    REQUIRE_FALSE(engine.empty());
+    CHECK(countOf(vis, "servedFallback_=serveOverflowSkip(overflowSkip_,pipelines_,servedFallback_,fallbackShade==0u||servedFallback_!=fallbackBase);") == 1u);
+    CHECK(countOf(direct, "receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed,receiverMask==0u||receiverServed!=receiver);") == 1u);
+    CHECK(countOf(shadows, "receiverServed=receiver;boolreceiverIntended=true;") == 1u);
+    CHECK(countOf(shadows, "else{pipelines.noteFallbackUse(\"shadowreceivervariant\");receiverIntended=false;}") == 1u);
+    CHECK(countOf(shadows, "receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed,receiverIntended);") == 1u);
+    CHECK(countOf(engine, "overflowSkipActive=overflowSkipActive||c.misses!=0u||c.holds!=0u||c.fallbacks!=0u;") == 1u);
 }

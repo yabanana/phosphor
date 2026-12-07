@@ -241,7 +241,9 @@ struct DirectLightingPasses::Impl {
             if(!restirLobes)for(u32 k:{u32(Candidate),u32(Temporal),u32(Spatial),u32(Shade)})diServed[k]=kernels[k];}
         guideValid=featureUnion!=0&&guideServed!=kernels[Guide]&&receiverServed!=receiver&&p.isFinal(guideServed)&&p.isFinal(receiverServed);
         overflowSkip.setHoldKey(slot.lobeGuide?1u:0u); // F16 R7 (review finding 1b): a hold never crosses a change of the guide's existence
-        receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed); // F16 ticket 13a: the skip twin on a frame whose skip runs (the guide rule above read the module's own choice)
+        // F16 ticket 13a: the skip twin on a frame whose skip runs (the guide rule above read the module's own choice).  F16 R7 (second
+        // closing review, item 3): FeaturePipelines::serve's union-0 receiver (its fallback for a non-zero mask) is not the intended one.
+        receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed,receiverMask==0u||receiverServed!=receiver);
         slot.readbackWidth=f.width;slot.readbackHeight=f.height;slot.readbackUnion=featureUnion;slot.readbackValid=guideValid;slot.readbackRecorded=false;slot.readbackFrame=f.index;
         const bool empty = n == 0 && !options.debugLighting && !options.debugLightingCorrupt;
         if (empty != emptyLocalLighting) {
@@ -438,7 +440,7 @@ bool DirectLightingPasses::transparentOverflowServed() const { return impl_->ove
 void DirectLightingPasses::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(impl_->p); impl_->overflowSkip.prewarm(adapter, listBits); }
 bool DirectLightingPasses::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(impl_->p); return impl_->overflowSkip.readyFor(adapter, listBits); }
 void DirectLightingPasses::beginTransparentOverflowLoad(bool blendReachable) { impl_->overflowSkip.beginLoad(blendReachable); } // F16 R7 closing reviews, item 3
-OverflowSkipCounters DirectLightingPasses::transparentOverflowCounters() const { return {impl_->overflowSkip.misses(), impl_->overflowSkip.holds()}; } // F16 R7 closing review, item 1
+OverflowSkipCounters DirectLightingPasses::transparentOverflowCounters() const { return {impl_->overflowSkip.misses(), impl_->overflowSkip.holds(), impl_->overflowSkip.fallbacks()}; } // F16 R7 closing reviews
 rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
 pipe::PipelineHandle DirectLightingPasses::requestDecalGuides(const SceneStore& store) { return impl_->requestDecalGuides(store); }

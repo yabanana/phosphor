@@ -110,7 +110,10 @@ public:
     /// differs from `base` only in specialisation constants and it carries the frame's list bits (the feature pipeline of
     /// FeaturePipelines::serve becoming final the frame before its twin, F16 battery attempt 5, 18.09a.d1): same functions and
     /// attachments, transparent instances still skipped; served() is true and holds() counts it.
-    [[nodiscard]] pipe::PipelineHandle serve(OverflowSkipCache& cache, pipe::PipelineHandle base);
+    /// F16 R7 (second closing review, item 3): `baseIntended` false when `base` is not the pipeline the owner wants this frame (the
+    /// union-0 base FeaturePipelines::serve falls back to, a shadow receiver variant that is not final): a frame whose skip runs on it
+    /// serves that base's twin, also not the intended pipeline, so fallbacks() counts it (and the verdict fails on it).
+    [[nodiscard]] pipe::PipelineHandle serve(OverflowSkipCache& cache, pipe::PipelineHandle base, bool baseIntended = true);
     [[nodiscard]] bool ready(const OverflowSkipCache& cache) const;
     [[nodiscard]] bool served() const { return served_; }
     [[nodiscard]] u64 misses() const { return misses_; }
@@ -121,6 +124,8 @@ public:
     /// that twin carries other specialisation constants (the union-0 base has no extension lobes), so the owner's adapter counts every
     /// hold as a fallback use (serveOverflowSkip) and the OVERFLOW-SKIP line reports it per owner.
     [[nodiscard]] u64 holds() const { return holds_; }
+    /// F16 R7 (second closing review, item 3): frames whose skip ran on a base that is not the intended one (serve's `baseIntended`).
+    [[nodiscard]] u64 fallbacks() const { return fallbacks_; }
     /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm.  `blendReachable`: whether
     /// TRANSPARENCY_BLEND is reachable without a held edit at the load (transparentBlendReachable: a declared blended material).  Without
     /// it, a routed load does not wait for its TRANSPARENCY_BLEND twin and prewarmTwin skips that value; the bits reach it only once a
@@ -212,7 +217,7 @@ private:
     bool blendReachable_ = true; // closing review, item 3: beginLoad()
     std::vector<pipe::PipelineHandle> laterBases_; // second closing review, item 1: prewarmTwin()'s bases since beginLoad()
     u32 holdKey_ = 0; bool keyed_ = false; u64 keyDrops_ = 0; // F16 R7: setHoldKey()
-    u64 misses_ = 0, warnings_ = 0, holds_ = 0;
+    u64 misses_ = 0, warnings_ = 0, holds_ = 0, fallbacks_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
 };
 
@@ -220,6 +225,7 @@ private:
 /// material receivers) for the PIPELINES line's overflow-skip suffix and the report's "overflow_skip" object.
 struct OverflowSkipCounters {
     u64 misses = 0, holds = 0;
+    u64 fallbacks = 0; // second closing review, item 3: OverflowSkipPipelines::fallbacks()
 };
 struct OverflowSkipReport {
     static constexpr std::array<const char*, 3> kOwners{"visibility", "shadows", "direct"};
@@ -230,15 +236,16 @@ struct OverflowSkipReport {
 /// measured = now - atStart, per owner (counters never decrease within a run).
 [[nodiscard]] OverflowSkipReport overflowSkipReport(const std::array<OverflowSkipCounters, 3>& now,
                                                     const std::array<OverflowSkipCounters, 3>& atStart, bool forcedOverflow, bool control);
-/// The verdict of a forced-overflow run, independent of the MESHLETS count control: PASS when no owner missed or held in the measured
-/// frames (a hold encodes a twin with other specialisation constants), FAIL otherwise.  Not applicable (empty) without forced overflow
-/// or under the control.
+/// The verdict of a forced-overflow run, independent of the MESHLETS count control: PASS when no owner missed, held or fell back in the
+/// measured frames (a hold encodes a twin with other specialisation constants; a fallback, the twin of a base that is not the intended
+/// one: second closing review, item 3), FAIL otherwise.  Not applicable (empty) without forced overflow or under the control.
 [[nodiscard]] std::string overflowSkipVerdict(const OverflowSkipReport& r);
-/// The suffix of the PIPELINES line: " | overflow-skip visibility misses M holds H (measured m h), shadows ..., direct ..., measured misses X
-/// holds Y[ | overflow-skip PASS|FAIL]" (the existing parsers of that line read its leading fields only).  It never contains the word
+/// The suffix of the PIPELINES line: " | overflow-skip visibility misses M holds H fallbacks F (measured m h f), shadows ..., direct ...,
+/// measured misses X holds Y fallbacks Z[ | overflow-skip PASS|FAIL]" (the existing parsers of that line read its leading fields only).  It never contains the word
 /// ERROR; FAIL appears only as the verdict of a forced-overflow run (the overflow runners reject a FAIL outside the MESHLETS lines).
 [[nodiscard]] std::string formatOverflowSkipSuffix(const OverflowSkipReport& r);
-/// {"visibility":{"misses":M,"holds":H,"measured_misses":m,"measured_holds":h},...,"verdict":"PASS"|"FAIL"|null}
+/// {"visibility":{"misses":M,"holds":H,"fallbacks":F,"measured_misses":m,"measured_holds":h,"measured_fallbacks":f},...,
+/// "verdict":"PASS"|"FAIL"|null}
 [[nodiscard]] std::string overflowSkipJson(const OverflowSkipReport& r);
 
 } // namespace phosphor
