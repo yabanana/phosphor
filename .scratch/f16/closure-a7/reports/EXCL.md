@@ -17,8 +17,8 @@ The 270 active script keys break down as 242 in 19.1, 27 self-forced in 18.1, an
 **reactive-pane-denoised**: on a build of this tree with `-DPHOSPHOR_METALFX_DENOISED_FACTORY=ON` (52d275cc): native GREEN; `--family apple9` GREEN (4 processes forwarded,
 effective apple9, 11 denoised frames, control exit 1). New steps `EXCL.denoised-a9` (row 19, a patch-run with the 20a patch; it supersedes `selector:19:...`) and
 `EXCL.denoised-validate` (row 22, a command patch-run, because a patch-run's f16-run refuses validate). The row-22 exclusion names the second step.
-**`--validate` is RED (exit 6), so this step is OPEN for your decision**. The gate and its control pass, but each process logs 22 shader-validation `Invalid load ... offset 12672` errors in MetalFX's
-own `Conv3x3Stride1U8`, on a 12672-byte buffer that MetalFX allocates itself (`UBFNet`), plus 66 `Redundant call to setComputePipelineState` from MetalFX's encoder: 576 messages, all inside the framework.
+**`--validate` (decision 1, e54f346e)**: GREEN with `--metalfx-defect-allowlist`, a scoped MetalFX framework-defect allowlist, like F8.4's self-reference.
+Per process: 11 `Invalid load` blocks in `Conv3x3Stride1U8`, on a buffer that MetalFX's own `createBuffers` allocates; 33 `Redundant call to setComputePipelineState`, inside the engine's METALFX-ENCODE markers of the same thread; 2 `[MetalFX] ... ACTIVE` lines, a third form found while writing the filter. MetalFX 41.1. The API-only twin has nothing else.
 
 **Row 23 (O7)**: a1af3e6f (first-use window twins of the script keys), e00fbf58 (a warming command keeps its timeline), c0520986 (23.1 reads the newest 23.2 run of any verdict).
 49c4806f: every non-zero report is judged by its twin, deduplicated by command. NO-TWIN-F15 is gone; anything without a twin is O7-MISSING unless named in rows.json `o7_listed` (the 44a base-binary runs).
@@ -27,12 +27,13 @@ Proof on attempt 6: 1035 jobs (184 script, 835 command, 16 listed) covering 1863
 Measured job time: 47 min (script 23, command 24). Attempt 7 adds the 19.1/22.1 backend reports, about 280 more script twins at a6's ratios (about 35 min), so 23.2 is about 1.5 h.
 One harness artefact was fixed: my prune deleted three 6 MB `--debug-meshlets` twin reports (O7-MISSING); after a rerun they are O7-WINDOW.
 The 98 covering twins that exit non-zero reproduce their originals: corruption controls exit 1, voids exit 3.
-**O7-LATE (engine findings, not tool faults)**:
-- depth-copy family (9 reports): frame 3 `Opaque depth copy check copy/depth`.
-- decal-mask-64-resize: frames 20/40/60 resize reallocations (Hi-Z, Meshlet check, tile masks, offscreen target, Transient heap).
-- activation-sequence@declared: frame 119 `Transient heap`.
-- activation-sequence@cold/control-gate-off (2 reports, a negative control): frame 119 transparency resources outside the listing, and frame 121 `Transient heap`. ORCHESTRATOR DECISION: should a control's O7-LATE be an expected class?
+**The 13 O7-LATE, decided**:
+- e00db826 (decision 4): the depth-copy readback is allocated at frame 0. Its 9 twins are O7-WINDOW; the check passes, and its control fails (921600 mismatches).
+- c9ea502f (decision 3): the engine logs `Render graph resize (frame F)`, and O7-RESIZE passes allocations made only on those frames. decal-mask-64-resize is O7-RESIZE (20/40/60).
+- 120da6a7 (decision 5): @declared's heap growth was on the toggle frame itself, which the engine never listed. A presence change on a toggle frame is now listed, without activating the run. @declared is O7-ACTIVATION (frame 119, Transient heap); @cold is O7-ACTIVATION [119, 122]. The window stays [T1, T1+held], and any other heap growth is LATE.
+- 1da9298f (decision 2): rows.json `o7_controls`. gate-off (held 0, heap at 120) is O7-EXPECTED-LATE; a control back inside the window would be O7-CONTROL-BROKEN.
+- Reclassify on attempt 6 after the reruns: 1863 reports: NO-FIELD 174, PASS 95, O7-WINDOW 1469, O7-LISTED 105, O7-ACTIVATION 17, O7-EXPECTED-LATE 2, O7-RESIZE 1, O7-LATE 0, MISSING 0, NOTRACE 0; only the 13 changed (regression twins of activation-hitch, the 8 matrix forms, ras-volume-toggle: same exits and classes).
 
 **Findings**: `fog-pane@csm-fog` misses `transparency_lit_csm_fs` in the archive, on this build and on a6 (rows run `--no-pipeline-archive`). route-pair's twins differ in their glass/twin images under `--warmup 0` (exit 1). Row 23 does not judge images.
 test_f16_closure_merge RealTree fails on the LINUX/MARK/STEPS fragment headings and a stale 46c.md, the same at HEAD.
-**Outside my ownership**: tools/f16_battery.py (+ tests), tools/f16_o7_shim.py, the particle backends (+ tests), tools/f16_keys/27b/31a/32/33b/34/35b/37b, src (pipeline_registry, pipeline_cache.h, engine.cpp, test_pipeline_registry.cpp).
+**Outside my ownership**: tools/f16_battery.py (+ tests), tools/f16_o7_shim.py, the particle backends (+ tests), tools/f16_keys/27b/31a/32/33b/34/35b/37b, src (pipeline_registry, pipeline_cache.h, engine.cpp, test_pipeline_registry.cpp); this round: src/app/engine.cpp/.h, engine_f16_oit.cpp, opaque_depth_copy.cpp/.h, metalfx_denoise.cpp.

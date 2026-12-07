@@ -44,15 +44,33 @@ renderer processes were forwarded with `--no-pipeline-archive --force-family app
 
 #### 22: `reactive-pane-denoised` under --validate on the denoised-factory variant binary
 
-`EXCL.denoised-validate` runs `f16_check --run --expect green --validate --only reactive-pane-denoised` on the same variant binary.  The
-backend gets VALIDATE_ENV and the decision-D1 wrapper: shader validation for every renderer process, RT included, plus `--no-pipeline-archive`
-and `--pipeline-sync` (the key is not `async`).  Each process's validation mode is recorded, and any validation message outside the shared
-allowlist fails the key.  It is a `command` patch-run because a patch-run's f16-run refuses `validate` (`tools/f16_battery.py`).  So it cannot
-take the key from the selector mechanically: rows.json's row-22 exclusion names this step in its reason.  WP EXCL device run (same binary, 2026-12-07): RED, exit 6.  The gate and its control pass (backend exit 0, `reactive-off` exit 1), but each of
-the 2 shader-validated processes logs 22 shader-validation errors and 66 API messages, 576 lines outside the allowlist:
-- the errors read `Invalid load in 'device' or 'constant' address space at offset 12672, executing compute function: "Conv3x3Stride1U8"`, on a
-  12672-byte MTLBuffer that MetalFX allocates itself (`-[Conv3x3Stride1 createBuffers]` under `-[UBFNet setupModelWithLibrary:]`, from
-  `-[MTLFXTemporalDenoisedScalerDescriptor newTemporalDenoisedScalerWithDevice:compiler:]`);
-- the API messages are `Redundant call to setComputePipelineState` from MetalFX's own encoder.
-Every line comes from inside the MetalFX framework, so the engine has no fix for it.  The step keeps `expect: green` until the
-orchestrator decides.
+`EXCL.denoised-validate` runs `f16_check --run --expect green --validate --metalfx-defect-allowlist --only reactive-pane-denoised` on the
+same variant binary.  The backend gets VALIDATE_ENV and the decision-D1 wrapper: shader validation for every renderer process, RT
+included, plus `--no-pipeline-archive` and `--pipeline-sync` (the key is not `async`).  Each process's validation mode is recorded, and any
+validation message outside the shared allowlist fails the key.  It is a `command` patch-run because a patch-run's f16-run refuses
+`validate` (`tools/f16_battery.py`).  So it cannot take the key from the selector mechanically: rows.json's row-22 exclusion names this
+step in its reason.
+
+**MetalFX framework defect (orchestrator decision 1, 2026-12-07), like F8.4's MetalFX self-reference.**  Without the option the step is
+RED (exit 6), although the gate and its control pass.  Every message outside the allowlist comes from inside MetalFX 41.1:
+- shader validation: `Invalid load in 'device' or 'constant' address space at offset 12672, executing compute function:
+  "Conv3x3Stride1U8"`, on a 12672-byte MTLBuffer allocated by MetalFX itself (`-[Conv3x3Stride1 createBuffers]` under
+  `-[UBFNet setupModelWithLibrary:]`, from `-[MTLFXTemporalDenoisedScalerDescriptor newTemporalDenoisedScalerWithDevice:compiler:]` on a
+  PipelineCache worker).  The engine passes nothing that sizes that buffer;
+- API layer: `Redundant call to setComputePipelineState`, with no encoder label.  `PHOSPHOR_METALFX_ENCODE_MARKERS=1` (set only by the
+  option) makes the engine print `METALFX-ENCODE begin/end denoised thread T` around `encodeToCommandBuffer`.  Every warning lies
+  between the two markers on thread T, so it is logged inside MetalFX's encode call;
+- MetalFX's own `[MetalFX] UBFNet / dBFNet fused-MXU path ACTIVE (Metal4; NHWC-native)` lines (a third form, found when the filter was
+  written: informational, with MetalFX's tag in the message).
+
+`--metalfx-defect-allowlist` (f16_check `metalfx_defect_filter`) applies only to this step.  f16_check refuses it without `--validate` or
+for any other key.  It removes only these three forms, each with its identifiers: the function name plus both MetalFX allocation frames,
+the marker bracket of the same thread, and the exact info text.  Any other message, a form missing its identifiers, or an unbalanced
+marker keeps the key red.  `script-result.json` (`validation.metalfx_defect`) records the counts per process and the MetalFX
+`CFBundleVersion`, the key `metalfx_lifetime` reads.  Device (2026-12-07, M5 Max, MetalFX 41.1, the variant binary of this tree):
+- **API-only twin** of the step (the same backend and control, 4 processes, API layer only): before the filter, only the redundant warnings
+  (33 per process, all inside the markers), the markers and the info lines; after it, nothing.
+- **The step**: GREEN (exit 0).  Per process: 11 invalid loads, 33 redundant warnings, 2 info lines and 11 encode brackets (22 + 66 per
+  two-process run).  The control `reactive-off` exits 1 with 0 remaining messages, and every report has `denoise_effective` metalfx with
+  11 encoded frames.
+Test: a doctored log with one extra non-MetalFX message fails, and so does every form stripped of its identifiers.
