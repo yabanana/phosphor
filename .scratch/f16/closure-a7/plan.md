@@ -40,6 +40,13 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
 - D9. G43 footprint: the transparency footprint follows the lighting configuration (legacy: implicit derivatives + bias like
   visibility_alpha_fs, preserving the F7/F8 forward-reference contract; lit: explicit, as gate 43 needs), one shared helper for all
   entry points, and a gate-43 legacy variant with a failing control so the legacy case is measured.
+- D13. MetalFX denoised scaler under shader validation: 22 invalid loads in MetalFX's own `Conv3x3Stride1U8` (buffer allocated by its
+  UBFNet createBuffers) and 66 redundant setComputePipelineState calls from its encoder are a framework defect; they are allowlisted
+  for the `EXCL.denoised-validate` step only, matched by their MetalFX identifiers, with counts and the framework version recorded; any
+  other message fails.
+- D14. O7 classes: a negative control declares `o7_expect: late` (passes only when LATE); resize frames get an O7-RESIZE listing
+  (labelled allocations only on frames whose drawable/backing size changed); an activation's consequent graph rebuild must fall in
+  its listing (or be sized in the activation frame); lazily allocated check resources are moved to load (depth-copy check).
 - D5. 6.14a.d12: O7 / fallback criteria are judged on measured frames (load frames of each switch excluded, as O7 defines them),
   with `--pipeline-sync`; the literal 1 -> 3 switch is made reachable.
 
