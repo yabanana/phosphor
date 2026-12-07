@@ -112,7 +112,7 @@ C3_EXCEPTIONS = {
 # captures is that clamp (at most 1 code on 149..1086 px of the 786432 / 1024000 of a model), which leaves the byte-identity class of C3-IDENTITY by design.
 # Everything that does NOT go through CSM keeps byte identity against the frozen F15 base (`--shadows off`, `--shadows rt`, the RT chains, C0 / C1: the
 # clamp is CSM-only).  A C3 capture that differs from its reference is accepted only when its sha256 equals the one pinned here for the `at-csm` marker
-# (F16.46 v3, stable over two corpus runs; `pre-csm` = 0bd0f45d, whose outputs are the frozen ones), and any other difference stays a failure.  Evidence:
+# (F16.46 v3, stable over two corpus runs; the reference outputs are the frozen F15 baseline captures, the C3 base column), and any other difference stays a failure.  Evidence:
 # .scratch/f16/closure-a7/reports/CSM.md (attribution between the two markers, per-model CSM-to-RT distance, the D11 gates with their failing control).
 C3_CSM_PINS = {
     "ABeautifulGame": "a8e61b3191bbcb4599c24bf615bc8f6cabbedbd1cbb4e175c657e6452b71b16c",

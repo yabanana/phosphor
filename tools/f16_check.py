@@ -55,6 +55,13 @@ from datetime import datetime, timezone
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+if __name__ == "__main__":
+    # closure a7 (WP CSM): run as a script this file is `__main__`, and every key module or checker that does `import f16_check` (f16_clip_check.py,
+    # f16_keys/*.py) would execute it a second time under that name, with its own RegistryError / CaptureFailed classes: an evaluator's
+    # `f16_clip_check.CaptureFailed` was then not the class `main()` and `evaluate_key` catch, and ended as an internal error (exit 5) instead of
+    # exit 6.  One module object under both names: the exceptions are the same classes everywhere.  (The test is a subprocess:
+    # tools/test_f16_check.py `Script`.)
+    sys.modules.setdefault("f16_check", sys.modules[__name__])  # f16-check-script-alias
 import gpu_lock  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
 
@@ -767,7 +774,7 @@ def evaluate_key(registry, context, name, folder):
             raise
         return {"pass": False, "refused": True, "reason": f"reference refused: {error}"}
     except (RegistryError, CaptureFailed, GpuBusy):
-        raise
+        raise  # `main()` maps these to exit 2 / 6 / 4; the module alias at the top makes them the classes a key module raises when run as a script too
     except RuntimeError as error:
         # closure a7 (WP CSM): an evaluator's "invalid run" (a void precondition, a missing input) is raised as a RuntimeError.  It used to leave
         # this function and end the whole invocation before the later keys were evaluated and before results.json was written (the run of

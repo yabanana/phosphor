@@ -49,6 +49,21 @@ def metal_text(d, limit=4):
     return rc.grep_folder(d, r"redundant|failed assertion|never set|binding at index|unbound", limit)
 
 
+def key_outcome(d, key, tag):
+    """(exit, pass, entry) of one key of a `f16_check.py` invocation, for a red proof: the runner exits 0 when the gate is met and 1 when it failed.  Any other
+    exit (5 = an internal or evaluator error, which since closure a7 still writes results.json with `pass` False and `evaluator_error` true) or an entry
+    that is missing or carries `evaluator_error` is an invalid run, never a red proof (the caller reports it as ERROR, exit 4)."""
+    ent = rc.entries_of(d).get(key, {})
+    code, ok = rc.rc_tag(d, tag), rc.dig(ent, "result.pass")
+    if rc.dig(ent, "result.evaluator_error"):
+        raise RuntimeError(f"{key}: the evaluator failed (exit {code}): {str((ent.get('result') or {}).get('reason'))[:260]}")
+    if code not in (0, 1) or not isinstance(ok, bool):
+        raise RuntimeError(f"{key}: no verdict (exit {code}, pass {ok}); the runner exits 0 / 1 for a met / failed gate")
+    if (code == 0) != ok:
+        raise RuntimeError(f"{key}: exit {code} disagrees with pass {ok}")
+    return code, ok, ent
+
+
 @judge("09a.d3")
 def j_09a_d3(ctx, a):
     d = ctx.arm_dir("09a.d3", "run")
@@ -86,9 +101,8 @@ def j_09b1_e2(ctx, a):
 def j_12_c2(ctx, a):
     key = "oit-partial-render/over=1@ovf"
     d = ctx.pair("12.c2", "run", a.bin, ["oit-partial-render/over=1"], [key])
-    ent = rc.entries_of(d).get(key, {})
-    ok, code = rc.dig(ent, "result.pass"), rc.rc_tag(d, "-ovf")
-    return code == 0 and ok is True, f"{key}: exit {code}, pass {ok}, reason {str((ent.get('result') or {}).get('reason'))[:260]}"
+    code, ok, ent = key_outcome(d, key, "-ovf")
+    return ok, f"{key}: exit {code}, pass {ok}, reason {str((ent.get('result') or {}).get('reason'))[:260]}"
 
 
 @judge("13b.d16")
