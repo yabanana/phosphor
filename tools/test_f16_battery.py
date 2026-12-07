@@ -1041,9 +1041,10 @@ class SelectorsTests(TmpCase):
                      "22": [fb.Invocation(step_id="22.1", only=[], validate=True, selector=fb.BACKEND_SELECTOR)]}
         resolved = fb.resolve_partitions(reg, partition, {"22": {"plain": "excluded"}})
         self.assertEqual(resolved["19"][0].only, ["x@rt", "capon", "plain", "sup", *backend])
-        plain, api = resolved["22"]
+        plain, api, sv = resolved["22"]  # decision D1 (WP BAT): the RT part also runs shader-validated (`.sv`)
         self.assertEqual((plain.only, plain.validate), (["sup", "withrig", "ag-ovf", "rt-def", "sc"], True))  # backend keys run --validate
         self.assertEqual((api.only, api.api_only), (["x@rt", "capon"], True))
+        self.assertEqual((sv.only, sv.shader_rt, sv.validate), (["x@rt", "capon"], True, True))
 
     def test_validation_stripped_rigs_match_the_backends(self):
         """WP EXCL (c) item 1: VALIDATION_STRIPPED is pinned to the backends.  f16_activation_gate keeps the API layer only in judge_overflow
