@@ -385,41 +385,49 @@ TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order 
                             needles));
 }
 
-TEST_CASE("F16 closure OIT5 fourth/fifth review item 1: a forced full or a reallocation is loadAll alone, never the frame ring") {
+TEST_CASE("F16 closure OIT5 fourth-sixth review item 1: a forced full, a reallocation or a past-threshold sync is loadAll alone, never the frame ring") {
     // The whole mirror (~300 MB at 1M instances) through the frame ring (<= 128 MiB) took a one-off "Upload overflow" buffer and
-    // grew the ring for good.  stageFrame routes a forced full AND a reallocation to loadAll (after waitIdle: the frames in flight
-    // read the buffers) and returns before any frame-ring copy (fifth review item 1: a reallocation used to fall through and stage
-    // the full buffers a second time); loadAll stages every buffer in chunks no larger than the staging ring.
+    // grew the ring for good.  stageFrame routes a forced full, a reallocation and (sixth review item 1) any sync whose frame-ring
+    // bytes exceed a quarter of the ring to loadAll (after waitIdle: the frames in flight read the buffers) and returns before any
+    // frame-ring copy (fifth review item 1: a reallocation used to fall through and stage the full buffers a second time); loadAll
+    // stages every buffer in chunks no larger than the staging ring.
     const std::string code = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
     const std::string stage = bodyAfter(code, "u64GpuSceneBuffers::stageFrame(constSceneStore&store){");
     REQUIRE_FALSE(stage.empty());
-    const std::string whole = "if(reallocated||st.forcedFull){";
-    const std::string body = "if(reallocated)LOG_WARN();context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();"
+    const std::string decide = "constu32route=wholeUploadReason(st.forcedFull,reallocated,st.uploadBytes,ring.frameBytes,ring.capacity);";
+    const std::string whole = "if(route!=WholeUploadNone){";
+    const std::string tail = "lastWholeUpload_=route;context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();"
                              "returnwhole;";
-    CHECK(bodyAfter(stage, whole) == body);
+    const auto wholeBodyOk = [&](const std::string& text) {
+        const std::string body = bodyAfter(text, whole);
+        return body.size() >= tail.size() && body.compare(body.size() - tail.size(), tail.size(), tail) == 0 &&
+               body.rfind("if(reallocated)LOG_WARN();", 0) == 0 && countOf(body, "frameUploads().allocate") == 0u;
+    };
+    CHECK(wholeBodyOk(stage));
     // The whole-mirror block precedes the frame-ring staging (the stage lambda, the motion-parent and structure copies), which no
     // longer needs a reallocation exception; reserve runs once, before it.
-    CHECK(inOrderOnce(stage, {"constboolreallocated=reserve(store);", "constSceneSyncStats&st=store.stats();", whole, "u64bytes=0;",
-                              "constautostage=[&]", "if(st.motionParentsChanged){", "if(st.structure){"}));
+    CHECK(inOrderOnce(stage, {"constboolreallocated=reserve(store);", "constSceneSyncStats&st=store.stats();", decide, whole,
+                              "u64bytes=0;", "constautostage=[&]", "if(st.motionParentsChanged){", "if(st.structure){"}));
     CHECK(countOf(stage, "loadAll(store)") == 1u);
     CHECK(countOf(stage, "&&!reallocated") == 0u);
     CHECK(countOf(stage, "if(reallocated){") == 0u);
     const std::string load = bodyAfter(code, "u64GpuSceneBuffers::loadAll(constSceneStore&store){");
     REQUIRE_FALSE(load.empty());
     CHECK(inOrderOnce(load, {"constu64chunkMax=context_.staging().stats().capacity;", "for(u64offset=0;offset<size;){",
-                             "constu64n=std::min(size-offset,chunkMax);", "context_.stagingAllocate(n);",
-                             "enc->copyFromBuffer(staging.buffer,staging.offset,dst,offset,n);", "offset+=n;",
+                             "constu64n=std::min(size-offset,chunkMax);", "context_.stagingAllocate(n);", "fill(staging.cpu,offset,n);",
+                             "constu64at=dstBase+offset;", "enc->copyFromBuffer(staging.buffer,staging.offset,dst,at,n);", "offset+=n;",
                              "context_.flushUploads();", "returnbytes;"}));
     CHECK(countOf(code, "stagingAllocate(size)") == 0u);
     CHECK(countOf(code, "frameUploads().allocate") == 2u); // stageFull and the delta records only
     // The exit log of the rings' capacities and overflow buffers (the device evidence reads it).
     CHECK(countOf(readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "src/app/engine.cpp"),
                   "\"Upload rings at exit: frame ring %llu bytes (%u overflow buffers), staging ring %llu bytes (%u overflow buffers)\"") == 1u);
-    // Canaries: the block removed (both fall through to the frame ring); the fourth-review condition (a reallocation falls
-    // through after its loadAll); no wait for the frames in flight.
+    // Canaries: the block removed (everything falls through to the frame ring); the fourth-review condition (a reallocation falls
+    // through after its loadAll); no wait for the frames in flight; the fifth-review condition (no threshold).
     CHECK(bodyAfter(damage(stage, whole, "if(false){"), whole).empty());
     CHECK(bodyAfter(damage(stage, whole, "if(st.forcedFull&&!reallocated){"), whole).empty());
-    CHECK(bodyAfter(damage(stage, "context_.waitIdle();constu64whole", "constu64whole"), whole) != body);
+    CHECK_FALSE(wholeBodyOk(damage(stage, "context_.waitIdle();constu64whole", "constu64whole")));
+    CHECK_FALSE(inOrderOnce(damage(stage, decide, "constu32route=(st.forcedFull||reallocated)?1u:0u;"), {decide}));
     CHECK_FALSE(inOrderOnce(damage(load, "constu64n=std::min(size-offset,chunkMax);", "constu64n=size-offset;"),
                             {"constu64n=std::min(size-offset,chunkMax);"}));
 }
