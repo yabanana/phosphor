@@ -107,6 +107,7 @@ void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHand
     if (!loading || base == pipe::INVALID_PIPELINE) return;
     lastBase_ = base; // F16 ticket 22c: until the first serve(), the gate's readiness (readyFor / prewarm) reads the twin prewarmed here
     lastTwin_ = twinOf(cache, base); // prewarm: the twin of the pass's base pipeline, waited for at the scene load
+    armedAtLoad_ = true; // second closing review, item 1: armedAtLoad()
     if (lastTwin_ != pipe::INVALID_PIPELINE) {
         cache.waitReady(lastTwin_);
         held_.fill(Hold{}); // the load's holds replace every earlier one

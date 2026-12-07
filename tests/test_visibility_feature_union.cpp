@@ -1512,6 +1512,24 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
                        "if(shadows_)shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
                        "if(directLighting_)directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);}") == 1u);
     CHECK(countOf(oit, "if(transparentBlendFormsWanted(list))transparency_->prewarmLit(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
+    // The DI owner: a load that armed the skip prewarms the full-union receiver its frames serve (the latch) and that receiver's twins,
+    // also with a guide at the load (the late rig measured a union-0 fallback, then a missed run-time twin, on its first frames).
+    const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
+    REQUIRE_FALSE(direct.empty());
+    CHECK(countOf(direct, "if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||overflowSkip.armedAtLoad())){") == 1u);
+    // armedAtLoad: a loading request arms it, a run-time request does not, beginLoad clears it.
+    SkipCache cache;
+    const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u));
+    OverflowSkipPipelines owner("Indexed overflow material receivers");
+    CHECK_FALSE(owner.armedAtLoad());
+    owner.request(cache, unionZero, false); // the lane's run-time request
+    CHECK_FALSE(owner.armedAtLoad());
+    owner.beginLoad(true);
+    owner.setListBits(TRANSPARENCY_BLEND);
+    owner.request(cache, unionZero, true); // Engine::loadF16OverflowSkip
+    CHECK(owner.armedAtLoad());
+    owner.beginLoad(true); // the next scene's load, before its prewarm (a scene without a list never re-arms it)
+    CHECK_FALSE(owner.armedAtLoad());
 }
 
 TEST_CASE("F16 R7 second closing review 3: a skip on a base that is not the intended one is a fallback, and the verdict fails") {

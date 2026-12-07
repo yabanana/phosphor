@@ -142,8 +142,12 @@ public:
     void beginLoad(bool blendReachable) {
         blendReachable_ = blendReachable;
         laterBases_.clear();
+        armedAtLoad_ = false;
     }
     [[nodiscard]] bool blendReachable() const { return blendReachable_; }
+    /// F16 R7 (second closing review, item 1): whether a loading request() armed the owner since the last beginLoad (the scene load
+    /// prewarmed its twins); a module's own load then prewarms the bases its first frames serve (DirectLightingPasses::load).
+    [[nodiscard]] bool armedAtLoad() const { return armedAtLoad_; }
     /// F16 R7 (second closing review, item 1): the bases prewarmTwin was given since the last beginLoad (the full-union bases a later
     /// frame may serve), once each.
     [[nodiscard]] const std::vector<pipe::PipelineHandle>& laterBases() const { return laterBases_; }
@@ -227,6 +231,7 @@ private:
     u64 misses_ = 0, warnings_ = 0, holds_ = 0, fallbacks_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
     bool heldSinceTake_ = false; // second closing review, item 4: takeHeld()
+    bool armedAtLoad_ = false;   // second closing review, item 1: armedAtLoad()
 };
 
 /// F16 R7 (second closing review, item 4): the attribution of the owners' holds to the frames whose overflow pass draws.  The engine

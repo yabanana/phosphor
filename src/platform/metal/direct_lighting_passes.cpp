@@ -167,7 +167,10 @@ struct DirectLightingPasses::Impl {
         guideLatch.update(++loadEpoch,lobeUnion(s),s.featureUnion());preparedSinceLoad=false; // F16 R7 (review finding 2): a new latch epoch
         // F16 R7 (review finding 2): a scene whose featured materials are all routed (no guide at load) prewarms the full-union producers,
         // so a run-time flip that brings a featured material back to the visibility buffer (0 -> non-zero) serves them final at once.
-        if(s.featureUnion()!=0u&&lobeUnion(s)==0u){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
+        // Second closing review, item 1: a scene with a guide at the load serves the same full-union producers from its first frame (the
+        // latch, LobeGuideLatch); when the load armed the overflow skip they are prewarmed too, so the skip's first frames serve the twin of
+        // the intended receiver (before: the union-0 receiver while it compiled, then a run-time twin, missed until final).
+        if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||overflowSkip.armedAtLoad())){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
             p.waitReady(features.request(p,200,mask,[&]{return lighting::kernel("material_lighting_guides");}));
             const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
             // and its skip twins (armed by the load's overflow prewarm), for every list-bit value the activation frame may carry: un-routing
