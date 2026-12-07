@@ -773,7 +773,7 @@ def evaluate_key(registry, context, name, folder):
         # this function and end the whole invocation before the later keys were evaluated and before results.json was written (the run of
         # `lit-shadow@csm` listed before `particles-soft` hid the latter's verdict).  It is now the key's own entry; `run` still maps any
         # invalid entry to EXIT_INTERNAL (an invalid run is never a gate result), after every selected key has had its verdict.
-        return {"pass": False, "invalid": True, "reason": f"invalid run: {error}"}
+        return {"pass": False, "evaluator_error": True, "reason": f"invalid run: {error}"}
 
 
 def expectation(state, mode, result, gated=True):
@@ -789,7 +789,7 @@ def expectation(state, mode, result, gated=True):
 def verdict(entries, mode, gates=None, complete=True):
     """(status, exit code): non-discriminating controls of gated keys first, then the expectations; an unfiltered (`complete`) green
     run additionally needs every gate id and the temporal row of `gates` active."""
-    if any(e.get("result", {}).get("invalid") for e in entries):
+    if any(e.get("result", {}).get("evaluator_error") for e in entries):
         return "INVALID_RUN", EXIT_INTERNAL
     if any(not c.get("fails_gate", False) for e in entries if e["gated"] for c in e.get("controls", {}).values()):
         return "BLOCKED_NON_DISCRIMINATING_FIXTURE", EXIT_NON_DISCRIMINATING
@@ -839,7 +839,7 @@ def evaluate(registry, names, out, mode, binary, suffix="", variant=None, family
                 result["pass"] = False
                 result.setdefault("reason", "the apple9 capture differs from the native capture")
         controls = result.pop("controls", {})
-        met = {"asserted": True, "met": False} if result.get("invalid") else expectation(state, mode, result, spec["gated"])  # an invalid run meets nothing
+        met = {"asserted": True, "met": False} if result.get("evaluator_error") else expectation(state, mode, result, spec["gated"])  # an invalid run meets nothing
         entries.append({"key": name, "gate": spec["gate"], "kind": spec["kind"], "state": state, "owner": spec["owner"],
                         "gated": spec["gated"], "result": result, "controls": controls, "expectation": met})
     return entries
@@ -962,7 +962,7 @@ def run(argv=None):
     for entry in entries:  # a refused reference is named on its own line (battery steps match it)
         if entry["result"].get("refused"):
             print(f"refused {entry['key']}: {entry['result']['reason']}")
-        if entry["result"].get("invalid"):  # an invalid key run is named too (it ends the invocation with exit 5 after every key was judged)
+        if entry["result"].get("evaluator_error"):  # an invalid key run is named too (it ends the invocation with exit 5 after every key was judged)
             print(f"invalid {entry['key']}: {entry['result']['reason']}", file=sys.stderr)
     if not complete:  # never a phase verdict
         print(f"partial selection: {not_judged} of {len(GATE_IDS)} gate ids not judged")

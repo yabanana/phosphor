@@ -421,13 +421,18 @@ class Runs(Env):
         self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out), "--only", "oit-planes-2", "--only", "oit-planes-3"), 5)
         entries = {e["key"]: e for e in json.loads((out / "results.json").read_text())["entries"]}
         self.assertEqual(set(entries), {"oit-planes-2", "oit-planes-3"})
-        self.assertIs(entries["oit-planes-2"]["result"]["invalid"], True)
+        self.assertIs(entries["oit-planes-2"]["result"]["evaluator_error"], True)
         self.assertIn("precondition: the signal is below 1", entries["oit-planes-2"]["result"]["reason"])
         self.assertIs(entries["oit-planes-2"]["expectation"]["met"], False)
         self.assertIs(entries["oit-planes-3"]["result"]["pass"], True)   # the later key has its own verdict
-        self.assertNotIn("invalid", entries["oit-planes-3"]["result"])
+        self.assertNotIn("evaluator_error", entries["oit-planes-3"]["result"])
         self.assertIn("invalid oit-planes-2: invalid run: precondition", self.stderr)
         self.assertIn("INVALID_RUN (exit 5)", self.stdout)
+        # control: a key that REPORTS an invalid case through its result (`{"pass": False, "invalid": True}`, the decal / clip keys) is an ordinary failed key
+        # (exit 1), not an evaluator error (exit 5)
+        self.module("05", 'def reports(context, name, spec, folder):\n    return {"pass": False, "invalid": True, "reason": "a case is missing"}\n'
+                          'KEYS = {}\nKINDS = {"oit-blend": reports}\n')
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "oit-planes-2", "--only", "oit-planes-3"), 1)
         # control: a registry error raised from an evaluator still ends the invocation as a usage error, it is not an invalid key run
         self.module("05", 'import f16_check\ndef bad(context, name, spec, folder):\n    raise f16_check.RegistryError("malformed")\n'
                           'KEYS = {}\nKINDS = {"oit-blend": bad}\n')
