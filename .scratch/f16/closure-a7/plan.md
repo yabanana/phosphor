@@ -126,9 +126,14 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
    archive ON too.  Freeze rule: after the harvest, archive_check plus every key above with the archive ON, 0 misses.
    Also (G43b): the legacy-lighting configuration of the gate-43 scenes is not harvested (5-8 misses per legacy capture); include
    every product-reachable lighting configuration in the harvest, and add the gate's legacy folders to the archive-ON run.
+   Also (R7): ras-blended-pane's 11 keys miss the BLEND lit pair ("Transparency lit" 5b5788565a379167, "Transparency lit indexed"
+   0a9684a4e8d76112); harvest them and run those keys with the archive ON.
 7. Invocations: (A) correctness rows, (B) closure manifest on the same binary sha256, (C) timing rows + the orchestrator's cost windows
    (row 7, tiny-quad R27, 01a A/A, 09a/12/13b costs, 28.k2 / 29.h1 / 29.h2) on a quiet machine, AC power, `.noindex` output folders.
    Added: OIT5 order-ICB per-frame cost (before/after the reduction) -- `tools/f16_costs.py run --only rep-overflow` on the
    a6 phase binary vs the final binary (64 forced-overflow frames, p50/p95 GPU); bdae24f5 (never merged) is not rebuilt; R7 caveat — GI back-irradiance on a routed thin-subsurface scene
    with the lobe guide removed ("every receiver" vs "lobe guide" variant), base vs R7; fix if it regresses.
    Also MARK a7m.29cost0 / a7m.29cost1 (box 29:99, written, timing only).
+   Also R7 load cost (launch to first frame, base vs final): `python3 -I tools/heavy_lock.py run --weight 2 --holder gpu:timing --
+   zsh .scratch/f16/closure-a7/r7-load-timing.sh <final>/phosphor <a6>/phosphor <out> "transmission-test-rt cost-glass-pane
+   ras-blended-pane"`, once with a cold Metal compiler cache is NOT possible without system changes: report warm-cache only.
