@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "a1a71026d5bd462aef48921267c6f9081f6c749f7caf5200889439b49a305d02",
+  "procedure_sha256": "b3665e9e57a945c111f087beb4734047ab76701a328c95fd635b520250e7b9b0",
   "gates": {},
   "steps": [
     {

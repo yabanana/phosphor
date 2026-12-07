@@ -117,9 +117,9 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 #     not exercise the cutoff.  Control `lit-stack-raster`: --debug-transparency-corrupt stack-raster (the lit fragments take
 #     shadeSurface's stack alpha again, the state before G43b review item 1) must fail.
 #   - C1-LEGACY-OVERFLOW (column `legacy-ovf`): the footprint check with the meshlet overflow forced (OVF_ARGS: the F5 ICB fallback draws
-#     the scene, commit 5271a92b); the forced self-check then fails, so those captures exit 1 by design (_folder expect_exit).  Up to
-#     LEGACY_OVERFLOW_BOUND_PX mismatched pixels per model are a bounded divergence (ATTRIBUTED, a `BOUNDED` line): the transparency
-#     pass's indexed overflow draw (transparency_vs) keeps a textured fragment at a mip-boundary texel that its meshlet twin and both
+#     the scene, commit 5271a92b); the forced self-check then fails, so those captures exit 1 by design (_folder expect_exit).  The
+#     mismatches listed in LEGACY_OVERFLOW_BOUNDED (model, x, y, direction) are a bounded divergence (ATTRIBUTED, a `BOUNDED` line);
+#     any other pixel, direction or model fails (round 2 item 2).  The one pixel: the transparency pass's indexed overflow draw (transparency_vs) keeps a textured fragment at a mip-boundary texel that its meshlet twin and both
 #     opaque paths cut (G43b final run: ClearCoatTest 741,240, the only pixel where lg-c1-rows and lg-ovf-c1-rows differ, 1 -> 2 rows,
 #     the same on the decision-C binary; 7 px before 5271a92b).  Not the opaque fallback's clip expression: forward_surface_vs computing
 #     (viewProjection * model) * vertex like transparency_vs (a scratch experiment) leaves the same pixel; the cause is not identified.
@@ -140,7 +140,7 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 #     pixel of lg- and lg-tt- must be single-layer in lg-sl- / lg-sl-tt- with blend and opaque cut agreeing, and the twins' own footprint
 #     checks pass (`LAYERS` lines; old-rule-mismatch counts the pixels the rule before 4c36ba78 failed: 15 + 10 in the final run).
 #     Control `legacy-layers-plain`: the same check with the plain model as its own twin (the plate stays) must fail.
-LEGACY_OVERFLOW_BOUND_PX = 1
+LEGACY_OVERFLOW_BOUNDED = {("ClearCoatTest", 741, 240, "blend-kept-opaque-cut")}
 UNDECIDED_LIMITS = {("lg-", "ClearCoatTest"): 23, ("a9-lg-", "ClearCoatTest"): 23, ("lg-tt-", "ClearCoatTest"): 19,
                     ("lg-ovf-", "ClearCoatTest"): 22}
 SL_PLATE_Z = 0.05
@@ -1429,7 +1429,7 @@ class Evaluation:
         cut, discriminating = pixel_diff(masked, c0), pixel_diff(edge, c0)
         found = dict.fromkeys(("discriminating", "opaque-cut", "opaque-kept", "blend-kept-opaque-cut", "blend-cut-opaque-kept", "multi-layer",
                                "multi-layer-undecided"), 0)
-        exceed, index, judged, undecided = 0, discriminating.find(1), {}, []
+        exceed, index, judged, undecided, mismatches = 0, discriminating.find(1), {}, [], []
         while index >= 0:
             n, kept = layers[index], rows[index]
             if n:
@@ -1445,13 +1445,14 @@ class Evaluation:
                     undecided.append(index)
                 elif bool(kept) != opaque:
                     found["blend-kept-opaque-cut" if kept else "blend-cut-opaque-kept"] += 1
+                    mismatches.append((index % c0.width, index // c0.width, "blend-kept-opaque-cut" if kept else "blend-cut-opaque-kept"))
             index = discriminating.find(1, index + 1)
         if exceed:
             invalid.append("rows-exceed-layers")
         if counts is not None:
             counts.update(found)
         if detail is not None:
-            detail.update({"judged": judged, "undecided": undecided, "width": c0.width})
+            detail.update({"judged": judged, "undecided": undecided, "width": c0.width, "mismatches": mismatches})
         lines.append(f"LEGACY-FOOTPRINT {model} {prefix} " + " ".join(f"{key} {value}" for key, value in found.items()))
         limit = UNDECIDED_LIMITS.get((prefix, model), 0)
         if rows_folder == f"{prefix}c1-rows" and found["multi-layer-undecided"] > limit:
@@ -1473,20 +1474,20 @@ class Evaluation:
         footprint-lit controls.  INVALID when no model has a discriminating pixel."""
         reasons, per, lines, discriminating = [], {}, [], 0
         for model in models:
-            counts = {}
+            counts, detail = {}, {}
             try:
-                status, found, extra = self.footprint_model(model, prefix, f"{prefix}{rows_suffix}", counts)
+                status, found, extra = self.footprint_model(model, prefix, f"{prefix}{rows_suffix}", counts, detail)
             except CorpusError:
                 status, found, extra = "FAIL", ["unreadable"], []
             if overflow:
                 forced = [f"{folder}-overflow-not-forced" for folder in footprint_folders(prefix, rows_suffix)
                           if not (self.run.record(folder, model)["meshlets_overflow_frames"] or 0) > 0]
                 status, found = ("INVALID" if forced else status), found + forced
-                mismatched = counts.get("blend-kept-opaque-cut", 0) + counts.get("blend-cut-opaque-kept", 0)
-                if status == "FAIL" and mismatched <= LEGACY_OVERFLOW_BOUND_PX and all(
+                mismatches = detail.get("mismatches", [])
+                if status == "FAIL" and mismatches and all((model, *m) in LEGACY_OVERFLOW_BOUNDED for m in mismatches) and all(
                         reason.startswith(("blend-kept-opaque-cut-", "blend-cut-opaque-kept-")) for reason in found):
                     status, found = "ATTRIBUTED", []
-                    extra = extra + [f"BOUNDED {model} {prefix} mismatched {mismatched}px limit {LEGACY_OVERFLOW_BOUND_PX}"]
+                    extra = extra + [f"BOUNDED {model} {prefix} {x},{y} {direction}" for x, y, direction in mismatches]
             discriminating += counts.get("discriminating", 0) - counts.get("multi-layer-undecided", 0)  # undecided pixels prove nothing
             per[model] = status
             lines += extra

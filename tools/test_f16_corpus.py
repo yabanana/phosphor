@@ -1849,21 +1849,31 @@ class LegacyVariantTest(unittest.TestCase):
         self.assertEqual(line_of(out, "GATE C1-LEGACY-OVERFLOW "), f"GATE C1-LEGACY-OVERFLOW FAIL {CC}:blend-kept-opaque-cut-2px")
         self.assertNotIn("BOUNDED", out)
 
-    def test_the_overflow_divergence_is_bounded(self):
-        # G43b review item 3: one ClearCoatTest pixel stays mismatched under the forced overflow (the transparency pass's indexed
-        # overflow draw keeps a textured mip-boundary fragment its meshlet twin cuts): up to LEGACY_OVERFLOW_BOUND_PX mismatched pixels
-        # per model are a bounded divergence (ATTRIBUTED), one more fails.
-        self.assertEqual(fc.LEGACY_OVERFLOW_BOUND_PX, 1)
+    def bounded_fixture(self):
+        """lg-ovf- with one mismatch: TEXELS[0] (2,1) kept by the blend rows, cut by the opaque test."""
         fx = Fixture(self, (CC,))
         self.captures(fx, "lg-ovf-", overflow=1, blend_kept=True)
         rows = copy.copy(fx.images[("lg-ovf-c1-rows", CC)])
         put(rows, *self.TEXELS[1], EMPTY)  # one of the two rows the opaque test cut
         fx.images[("lg-ovf-c1-rows", CC)] = rows
         fx.reports[("lg-ovf-c1-rows", CC)]["transparency"]["covered_pixels_last"] -= 1
-        code, out, err = self.evaluate(fx, columns="legacy-ovf")
+        return fx
+
+    def test_the_overflow_divergence_is_bounded(self):
+        # G43b review item 3, round 2 item 2: the one ClearCoatTest pixel that stays mismatched under the forced overflow (the
+        # transparency pass's indexed overflow draw keeps a textured mip-boundary fragment its meshlet twin cuts) is a bounded divergence
+        # (ATTRIBUTED) only at that pixel and in that direction; any other pixel, direction or model fails.
+        self.assertEqual(fc.LEGACY_OVERFLOW_BOUNDED, {(CC, 741, 240, "blend-kept-opaque-cut")})
+        with mock.patch.object(fc, "LEGACY_OVERFLOW_BOUNDED", {(CC, 2, 1, "blend-kept-opaque-cut")}):
+            code, out, err = self.evaluate(self.bounded_fixture(), columns="legacy-ovf")
         self.assertEqual(code, 7, out + err)
         self.assertEqual(line_of(out, "GATE C1-LEGACY-OVERFLOW "), "GATE C1-LEGACY-OVERFLOW ATTRIBUTED 1 models, bounded divergence")
-        self.assertIn(f"BOUNDED {CC} lg-ovf- mismatched 1px limit 1", out.splitlines())
+        self.assertIn(f"BOUNDED {CC} lg-ovf- 2,1 blend-kept-opaque-cut", out.splitlines())
+        for bounded in ({(CC, 5, 2, "blend-kept-opaque-cut")}, {(CC, 2, 1, "blend-cut-opaque-kept")}, {(DT, 2, 1, "blend-kept-opaque-cut")}):
+            with mock.patch.object(fc, "LEGACY_OVERFLOW_BOUNDED", bounded):
+                code, out, err = self.evaluate(self.bounded_fixture(), columns="legacy-ovf")
+            self.assertEqual(line_of(out, "GATE C1-LEGACY-OVERFLOW "), f"GATE C1-LEGACY-OVERFLOW FAIL {CC}:blend-kept-opaque-cut-1px", out + err)
+            self.assertNotIn("BOUNDED", out)
         # the bound applies to the overflow gate only: the same pixel fails C1-LEGACY-FOOTPRINT
         fx = self.fixture(blend_kept=True)
         rows = copy.copy(fx.images[("lg-c1-rows", CC)])
@@ -1878,8 +1888,20 @@ class LegacyVariantTest(unittest.TestCase):
         fx.images[("lg-ovf-c1-rows", CC)] = rows
         fx.reports[("lg-ovf-c1-rows", CC)]["transparency"]["covered_pixels_last"] -= 1
         fx.reports[("lg-ovf-c0", CC)]["meshlets"]["overflow_frames"] = 0
-        code, out, err = self.evaluate(fx, columns="legacy-ovf")
+        with mock.patch.object(fc, "LEGACY_OVERFLOW_BOUNDED", {(CC, 2, 1, "blend-kept-opaque-cut")}):
+            code, out, err = self.evaluate(fx, columns="legacy-ovf")
         self.assertTrue(line_of(out, "GATE C1-LEGACY-OVERFLOW INVALID "), out + err)
+
+    def test_the_battery_rejects_a_bounded_iridescence_line(self):
+        # step 43.run-a7 of the closure fragment: a BOUNDED line on the Iridescence models is rejected, ClearCoatTest's is not
+        fragment = pathlib.Path(__file__).resolve().parent.parent / ".scratch/f16/closure-a7/steps/G43.json"
+        step = next(s for s in json.loads(fragment.read_text()) if s["id"] == "43.run-a7")
+        reject = step["reject_regex"] if isinstance(step["reject_regex"], list) else [step["reject_regex"]]
+        rejected = lambda line: any(re.search(rx, line) for rx in reject)  # noqa: E731
+        for model in ("IridescenceDielectricSpheres", "IridescenceMetallicSpheres"):
+            self.assertTrue(rejected(f"BOUNDED {model} lg-ovf- 741,240 blend-kept-opaque-cut"), model)
+        self.assertFalse(rejected(f"BOUNDED {CC} lg-ovf- 741,240 blend-kept-opaque-cut"))
+        self.assertTrue(any(re.search(rx, "GATE C1-LEGACY-OVERFLOW ATTRIBUTED 3 models, bounded divergence") for rx in step["expect_regex"]))
 
     def test_the_apple9_variant(self):
         fx = Fixture(self, (CC,))
