@@ -20,7 +20,9 @@ namespace phosphor {
 //   * the frame that performed the switch (FrameBenchSwitch) carries the
 //     loading cost and is reported separately, not as a hitch;
 //   * "steady" frames: not flagged and not within `window` frames after a
-//     switch or a resize;
+//     switch, a resize or a forced full upload (FrameForcedFull, F16 closure
+//     OIT5: its waitIdle + blocking upload is excluded like a switch's load;
+//     inside a switch's window it is skipped, never a hitch of that switch);
 //   * threshold = max(p99Factor * steady CPU p99, steady CPU p99 + marginMs),
 //     computed per bench (FrameRecord::bench) since benches differ ~20x in CPU
 //     ms; a window frame is compared with the threshold of its own bench, and a
@@ -37,6 +39,8 @@ enum FrameFlags : u32 {
     FramePipelineSwap  = 1u << 3, // the pipeline cache swapped objects at frame start
     FrameFallbackDraw  = 1u << 4, // some pass drew with a fallback pipeline
     FrameHeldBlend     = 1u << 5, // F16 ticket 22: a BLEND edit was held by the gate at the end of this frame's sync
+    FrameForcedFull    = 1u << 6, // F16 closure (OIT5, fifth review item 2): the scene sync was a forced full (the whole mirror
+                                  // after an unacquired iteration: waitIdle + blocking staging upload, like a switch's load)
 };
 
 struct FrameRecord {

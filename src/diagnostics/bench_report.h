@@ -120,10 +120,14 @@ struct SceneReport {
     TimingSummary drawCommands;    // non-empty draws (on: ICB commands written; off: CPU draws)
     TimingSummary cpuCommands;     // commands the CPU encoded for the scene per frame (O8)
     // F16 closure (OIT5, fourth review item 3; additive keys of schema 13): during the measured frames, the iterations whose
-    // beginFrame found no drawable, and the whole-mirror uploads they forced -- each also counts in structureChanges, so a judge
-    // subtracts them to see the real structure changes.
+    // beginFrame found no drawable, and the whole-mirror uploads they forced.  Fifth review item 3: a forced full is not a
+    // structure change by itself -- structureChanges counts every sync's OWN structure (SceneSyncStats::ownStructure), an
+    // unacquired sync's included, so the count does not depend on dropped drawables.
     u32           unacquiredFrames  = 0;
     u32           forcedFullUploads = 0;
+    // Fifth review item 2: the measured-frame (frame trace) indices of those uploads, flagged FrameForcedFull (their waitIdle and
+    // blocking copy are frame CPU time; the copy's GPU time is in its own upload command buffer, outside the frame's GPU timing).
+    std::vector<u32> forcedFullFrames;
 };
 
 // F5 (schema 5): CPU ms per frame phase (replaces the F5 spike S1 line).

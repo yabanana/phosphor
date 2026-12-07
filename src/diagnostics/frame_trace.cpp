@@ -73,7 +73,7 @@ HitchReport analyzeHitches(const FrameTrace& trace, const HitchConfig& config) {
     steady.reserve(frames.size());
     u32 excludeLeft = 0;
     for (const FrameRecord& f : frames) {
-        if (f.flags & (FrameBenchSwitch | FrameResize)) {
+        if (f.flags & (FrameBenchSwitch | FrameResize | FrameForcedFull)) {
             excludeLeft = config.window;
             continue;
         }
@@ -130,6 +130,7 @@ HitchReport analyzeHitches(const FrameTrace& trace, const HitchConfig& config) {
             for (size_t i = pos + 1, n = 0; i < frames.size() && n < config.window; ++i, ++n) {
                 const FrameRecord& f = frames[i];
                 if ((hasNext && f.index >= nextSwitch) || (f.flags & FrameBenchSwitch)) break;
+                if (f.flags & FrameForcedFull) continue; // F16 closure (OIT5): its blocking upload is not this switch's hitch
                 r.worstPostSwitchCpuMs = std::max(r.worstPostSwitchCpuMs, engineCpu(f));
                 r.worstEventMs = std::max(r.worstEventMs, f.eventMs);
                 if (f.eventMs > 16.67f)

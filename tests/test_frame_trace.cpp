@@ -65,6 +65,39 @@ TEST_CASE("steady set excludes switch/resize/compile frames and the window after
     CHECK(r.steadyFrames == 30 - 4 - 4 - 1);
 }
 
+TEST_CASE("F16 closure OIT5 fifth review item 2: a forced full frame is excluded like a switch frame, never a switch's hitch") {
+    // FrameForcedFull: the frame whose scene sync was the whole mirror after an unacquired iteration (waitIdle + blocking upload).
+    CHECK(FrameForcedFull == 64u);
+    CHECK((FrameForcedFull & (FrameBenchSwitch | FrameResize | FrameGraphCompile | FramePipelineSwap | FrameFallbackDraw |
+                              FrameHeldBlend)) == 0u);
+    std::vector<FrameRecord> fr = steadyFrames(30);
+    fr[5].flags = FrameForcedFull; // excludes 5..8 (window 3), like a switch
+    fr[5].cpuMs = 300.0f;
+    HitchConfig cfg;
+    cfg.window = 3;
+    HitchReport r = analyzeHitches(build(fr), cfg);
+    CHECK(r.steadyFrames == 30 - 4);
+    CHECK(r.steadyCpuP99 == doctest::Approx(1.0f)); // its blocking upload does not raise the threshold
+    // Inside a switch's window it is skipped: not a hitch of that switch (the switch at 10, the forced frame at 12).
+    std::vector<FrameRecord> sw2 = steadyFrames(100);
+    sw2[10].flags = FrameBenchSwitch;
+    sw2[12].flags = FrameForcedFull;
+    sw2[12].cpuMs = 300.0f;
+    cfg.window = 5;
+    r = analyzeHitches(build(sw2, {sw(10)}), cfg);
+    CHECK(r.hitchSwitches == 0);
+    CHECK(r.framesOverThreshold == 0);
+    CHECK(r.worstPostSwitchCpuMs == doctest::Approx(1.0f));
+    // Control: the same frame without the flag is a hitch of the switch and, outside a window, raises the steady p99.
+    sw2[12].flags = 0;
+    r = analyzeHitches(build(sw2, {sw(10)}), cfg);
+    CHECK(r.hitchSwitches == 1);
+    CHECK(r.framesOverThreshold == 1);
+    fr[5].flags = 0;
+    cfg.window = 3;
+    CHECK(analyzeHitches(build(fr), cfg).steadyFrames == 30);
+}
+
 TEST_CASE("pipeline swap and fallback draw frames stay steady") {
     std::vector<FrameRecord> fr = steadyFrames(10);
     fr[2].flags = FramePipelineSwap;

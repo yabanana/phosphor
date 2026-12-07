@@ -943,6 +943,7 @@ void Engine::finishBenchmark() {
         sr.queueOverflow    = ss.queueOverflow;
         sr.unacquiredFrames  = ss.unacquiredFrames;
         sr.forcedFullUploads = ss.forcedFullUploads;
+        sr.forcedFullFrames  = ss.forcedFullFrames;
         sr.uploadBytes    = summarize(ss.uploadBytes);
         sr.deltaRecords   = summarize(ss.deltaRecords);
         sr.visible        = summarize(ss.visible);
@@ -1677,9 +1678,11 @@ bool Engine::frame(float dt) {
     }
     // F5: the slot's previous frame has completed: its scene counters.
     onSceneCounters(frame.slot);
-    if (store_->stats().forcedFull)
+    if (store_->stats().forcedFull) {
         LOG_INFO("Scene sync: whole scene mirror uploaded on frame %u after an unacquired iteration (%llu bytes; F16 closure, OIT5)",
                  presentedFrames_, static_cast<unsigned long long>(store_->stats().uploadBytes));
+        frameFlags_ |= FrameForcedFull; // fifth review item 2: excluded from the hitch statistics like a switch frame
+    }
 
     MTL::Texture *target = frame.target;
     const u32 width = static_cast<u32>(target->width()), height = static_cast<u32>(target->height());
@@ -2116,7 +2119,11 @@ bool Engine::frame(float dt) {
                                                      st.motionRecords));
         ss.cpuCommands.push_back(static_cast<float>(lastCpuCommands_));
         if (st.structure) ++ss.structureChanges;
-        if (st.forcedFull) ++ss.forcedFullUploads; // F16 closure (OIT5, fourth review item 3): report scene.forced_full_uploads
+        if (st.forcedFull) { // F16 closure (OIT5, fourth review item 3 / fifth review item 2): scene.forced_full_uploads / _frames
+            ++ss.forcedFullUploads;
+            if (ss.forcedFullFrames.size() < ss.forcedFullFrames.capacity())
+                ss.forcedFullFrames.push_back(static_cast<u32>(samples_.size())); // the frame trace index of this frame
+        }
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
     if (!checkF16Particles()) exitCode_ = 1; // F16 ticket 31b: --debug-particles check frames (readback against the CPU twin)
@@ -2312,6 +2319,10 @@ void Engine::SceneSamples::reserve(u32 frames) {
     }
     structureChanges = 0;
     queueOverflow    = 0;
+    unacquiredFrames  = 0; // F16 closure (OIT5)
+    forcedFullUploads = 0;
+    forcedFullFrames.clear();
+    forcedFullFrames.reserve(frames); // at most one per measured frame: push_back never allocates while measuring
 }
 
 void Engine::MeshletSamples::reserve(u32 frames) {
