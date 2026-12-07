@@ -270,7 +270,7 @@
    1
   ],
   "red_regex": [
-   "^CTRL-STEP 12\\.c2 RED: .*pass False"
+   "^CTRL-STEP 12\\.c2 RED: .*exit 1, pass False"
   ],
   "why": "closes 12.c2, 12b.c (same patch): mesh_->bindTransparentAdmission(indexedTable_) removed (slot 8 unbound): the forced-overflow pair oit-partial-render/over=1@ovf no longer passes (its capture differs from the meshlet capture); the driver runs the pair the row-18 way (plain run, then --variant overflow into the same --out). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: oit-partial-render/over=1@ovf: pass True -> False, exits 0/1; patched reason: the forced-overflow capture differs from the meshlet capture on 921600 pixels; forced engine.pfm unpatched vs patched: (False, 921600, 921600, 0.71875)",
   "supersedes": [

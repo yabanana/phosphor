@@ -215,6 +215,16 @@
       "commit": "67d649d433da35cc8ed7c02d60e96213c2331f71",
       "source": "branch f16-battery/pre-09b-fix",
       "why": "closure a7 (WP STEPS, added at the bat2 merge; MARK owns markers): pre-09b (efc35ad8) + cherry-picks of ee95ed08 (MetalFX 41.1 in the self-reference lifetime table) and 948abeb1 (probe box extent of a flat scene), patch-identical (git range-diff); used by 46c.STEPS-09a-temporal and -09a-metalfx (box 09a:121) MARK (2026-12-06): the delta efc35ad8..67d649d4 equals the two commits' changed lines exactly (80 lines, diff exit 0); built (phosphor sha256 82a34984cacebad5...), a7s.09a-temporal's command RED (exit 1) as designed on the device."
+    },
+    "pre-csm": {
+      "commit": "94292fb2ba3e5c34be56a0109c8108a74b5f4b8f",
+      "source": "commit 94292fb2ba3e5c34be56a0109c8108a74b5f4b8f",
+      "why": "closure a7 (WP CSM, decision D8): the parent of f09062e4, F16.46's first CSM change (phase/f16 94292fb2 at the final rebase: engine-identical to d426a803; 0bd0f45d, the base before the rebase, is 58 commits and 23 engine files behind), the F15 CSM tap and the unclamped shadow_filter; the left side of the attribution pairs of 46c.CSM-m3 (the judge's captures: the non-CSM ones byte-identical to at-csm), of 46c.CSM-m1 (its CSM captures fail the D11 gates) and the reference of 46c.CSM-m7 (the CSM rig of 15b1 on the four ticket markers pre-27-f3, pre-27b-f3, pre-28-f3-rig, pre-29-f3 equals this build's)"
+    },
+    "at-csm": {
+      "commit": "d495182ce57f0f2e8ba4cc0471eb3d5d610f8064",
+      "source": "commit d495182ce57f0f2e8ba4cc0471eb3d5d610f8064",
+      "why": "closure a7 (WP CSM, decision D8): the final v3 CSM tap (one-sided receiver-plane carry in scenes without the F15.1 filter bias, the F15 tap and bias elsewhere, the tap rule keyed in the shadow history, shadow_filter clamp on the CSM chain only); the right side of the attribution pairs of 46c.CSM-m3 and the build whose C3 outputs the pins C3_CSM_PINS of tools/f16_corpus.py name (they equal the F15 captures but for the clamp)"
     }
   }
 }

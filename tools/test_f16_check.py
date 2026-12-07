@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -413,6 +414,31 @@ class Runs(Env):
         self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
         self.assertNotIn("refused oit-planes-2", self.stdout)
 
+    def test_an_invalid_key_run_does_not_hide_the_verdict_of_the_later_keys(self):
+        # closure a7 (WP CSM): a void evaluator (RuntimeError) used to end the invocation: the keys after it got no verdict and no results.json
+        self.module("05", 'def voids(context, name, spec, folder):\n    if name == "oit-planes-2":\n        raise RuntimeError("precondition: the signal is below 1")\n'
+                          '    return {"pass": True}\nKEYS = {}\nKINDS = {"oit-blend": voids}\n')
+        out = self.out()
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out), "--only", "oit-planes-2", "--only", "oit-planes-3"), 5)
+        entries = {e["key"]: e for e in json.loads((out / "results.json").read_text())["entries"]}
+        self.assertEqual(set(entries), {"oit-planes-2", "oit-planes-3"})
+        self.assertIs(entries["oit-planes-2"]["result"]["evaluator_error"], True)
+        self.assertIn("precondition: the signal is below 1", entries["oit-planes-2"]["result"]["reason"])
+        self.assertIs(entries["oit-planes-2"]["expectation"]["met"], False)
+        self.assertIs(entries["oit-planes-3"]["result"]["pass"], True)   # the later key has its own verdict
+        self.assertNotIn("evaluator_error", entries["oit-planes-3"]["result"])
+        self.assertIn("invalid oit-planes-2: invalid run: precondition", self.stderr)
+        self.assertIn("INVALID_RUN (exit 5)", self.stdout)
+        # control: a key that REPORTS an invalid case through its result (`{"pass": False, "invalid": True}`, the decal / clip keys) is an ordinary failed key
+        # (exit 1), not an evaluator error (exit 5)
+        self.module("05", 'def reports(context, name, spec, folder):\n    return {"pass": False, "invalid": True, "reason": "a case is missing"}\n'
+                          'KEYS = {}\nKINDS = {"oit-blend": reports}\n')
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "oit-planes-2", "--only", "oit-planes-3"), 1)
+        # control: a registry error raised from an evaluator still ends the invocation as a usage error, it is not an invalid key run
+        self.module("05", 'import f16_check\ndef bad(context, name, spec, folder):\n    raise f16_check.RegistryError("malformed")\n'
+                          'KEYS = {}\nKINDS = {"oit-blend": bad}\n')
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2", "--only", "oit-planes-3"), 2)
+
     def test_a_control_that_passes_its_gate_exits_3(self):
         self.module("05", 'def bad(context, name, spec, folder):\n    return {"pass": False, "controls": {"submission-order": {"fails_gate": False}}}\n'
                           'KEYS = {}\nKINDS = {"oit-blend": bad}\n')
@@ -681,6 +707,55 @@ def kind_module(kind, passes, extra=""):
 
 
 UNGATED = ('"ug": {"gate": None, "kind": "ugk", "owner": "05b", "threshold": None, "controls": ["c"], "scene": "oit-planes-2", "gated": False}')
+
+
+class ScriptAlias(Env):
+    """closure a7 (WP CSM): run as a script (`python3 -I tools/f16_check.py`) the file is `__main__`, and a key module that does `import f16_check` used to get a
+    SECOND copy of it with its own RegistryError / CaptureFailed classes: an evaluator's CaptureFailed was then neither caught by `evaluate_key` nor by `main()`
+    and ended as an invalid key run (exit 5) instead of exit 6.  These are subprocess tests: only a real `__main__` shows it."""
+
+    SCRIPT = REPO / "tools" / "f16_check.py"
+    ALIAS_LINE = 'sys.modules.setdefault("f16_check", sys.modules[__name__])  # f16-check-script-alias'
+    WRAPPER = ('import sys; source, path = sys.argv[1:3]; sys.argv = [path] + sys.argv[3:]; '
+               'exec(compile(source, path, "exec"), {"__name__": "__main__", "__file__": path})')
+
+    def run_script(self, evaluator_body, alias=True):
+        self.module("05", "import f16_check\ndef kind(context, name, spec, folder):\n    " + evaluator_body + "\nKEYS = {}\nKINDS = {\"oit-blend\": kind}\n")
+        out = self.out()
+        (out / "oit-planes-2").mkdir(parents=True)
+        (out / "oit-planes-2" / "engine.log").write_text("PIPELINES requests 3 | fallbacks 0 (draws 0)\nEXIT 0\n")
+        args = ["--binary", str(self.binary), "--keys-dir", str(self.keys), "--evaluate", "--expect", "red", "--out", str(out), "--only", "oit-planes-2"]
+        if alias:
+            command = [sys.executable, "-I", str(self.SCRIPT), *args]
+        else:  # the control: the same file without the alias line, still `__main__`
+            source = self.SCRIPT.read_text()
+            self.assertEqual(source.count(self.ALIAS_LINE), 1)
+            command = [sys.executable, "-I", "-c", self.WRAPPER, source.replace(self.ALIAS_LINE, "pass"), str(self.SCRIPT), *args]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        return done.returncode, done.stdout, done.stderr, out
+
+    def test_a_capture_failure_raised_by_a_key_module_is_exit_6_when_run_as_a_script(self):
+        code, stdout, stderr, out = self.run_script('raise f16_check.CaptureFailed("a control capture is invalid")')
+        self.assertEqual(code, 6, stdout + stderr)
+        self.assertIn("a control capture is invalid", stderr)
+        self.assertFalse((out / "results.json").exists())
+        # control: without the alias the key module's CaptureFailed is another class and the key becomes an invalid run (exit 5)
+        code, stdout, stderr, out = self.run_script('raise f16_check.CaptureFailed("a control capture is invalid")', alias=False)
+        self.assertEqual(code, 5, stdout + stderr)
+
+    def test_a_registry_error_raised_by_a_key_module_is_exit_2_when_run_as_a_script(self):
+        code, stdout, stderr, out = self.run_script('raise f16_check.RegistryError("malformed")')
+        self.assertEqual(code, 2, stdout + stderr)
+        self.assertIn("usage: malformed", stderr)
+        code, stdout, stderr, out = self.run_script('raise f16_check.RegistryError("malformed")', alias=False)
+        self.assertEqual(code, 5, stdout + stderr)
+
+    def test_a_void_evaluator_is_still_an_invalid_key_run_when_run_as_a_script(self):
+        code, stdout, stderr, out = self.run_script('raise RuntimeError("precondition: the signal is below 1")')
+        self.assertEqual(code, 5, stdout + stderr)
+        entry = json.loads((out / "results.json").read_text())["entries"][0]
+        self.assertIs(entry["result"]["evaluator_error"], True)
+        self.assertIn("invalid oit-planes-2: invalid run: precondition", stderr)
 
 
 class ReportOnly(Env):

@@ -10,11 +10,12 @@ Kinds (evaluated over the captures of the key's needs, which sit next to the key
                  same way and must exceed the gate.
                  PRECONDITION (ticket round 4 m5; battery attempt 4 decision D11): the `shadow` linear signal of the opaque rig
                  (`lit-shadow-opaque-shadow@csm`, --capture-linear-signal shadow) is 1 on every channel of the unoccluded pane (lit2's
-                 roi without the analytic umbra) within a deficit of PRECONDITION_GATE_FRACTION of the gate's p99 (a reference deficit d
-                 can hide at most d of an equal candidate error per pixel, so it cannot by itself turn a p99 fail into a pass); otherwise
-                 the run is void (an invalid run, verdict 3), never a gate fail.  The values below 1 and the largest deficit are
-                 published (attempt 4: 16126 pixels at 1 - 2^-11, the largest float16 below 1, and one at 0.99658, the F15 CSM chain's
-                 residual self-shadowing; .scratch/f16/decisions/2026-12-02-delegated-owner-decisions.md D11).
+                 roi without the analytic umbra) exactly (PRECONDITION_GATE_FRACTION is 0: a reference deficit d can hide at most d of an equal
+                 candidate error per pixel, and with the F16.46 receiver-plane tap none remains); otherwise the run is void (an invalid
+                 run, verdict 3), never a gate fail.  The values below 1 and the largest deficit are published (attempt 4, before the fix:
+                 16126 pixels at 1 - 2^-11, the largest float16 below 1, and one at 0.99658, the F15 CSM chain's acne and fast-maths
+                 division; .scratch/f16/decisions/2026-12-02-delegated-owner-decisions.md D11, relaxed by e3eabef3, tightened again by
+                 the F16.46 CSM fix).
                  DETERMINISM RECORD: the opaque capture of frame 126 must be identical to the one of frame 127 (the PCSS seed is the pixel
                  index, shaders/shadows.metal:536, so no temporal term is expected; --lighting-seed reaches no module these flags create);
                  a difference voids the run.
@@ -27,8 +28,10 @@ import pathlib
 import re
 import sys
 
-# D11: the precondition's tolerated deficit of the opaque shadow signal, as a fraction of the LIT-2 p99 gate.
-PRECONDITION_GATE_FRACTION = 0.5
+# D11 (closure attempt 7, WP CSM): the precondition's tolerated deficit of the opaque shadow signal, as a fraction of the LIT-2 p99 gate.  The
+# F16.46 receiver-plane tap and the shadow_filter clamp make a fully lit receiver read exactly 1.0 (device: below_one 0, max_deficit 0), so
+# the tolerance is zero: any value below 1 on the unoccluded pane voids the run.
+PRECONDITION_GATE_FRACTION = 0.0
 
 UV_COMMAND = ("uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_check.py "
               "--evaluate ...")
@@ -120,12 +123,20 @@ def lit2_csm_pair(context, name, spec, folder):
         tolerance = float(g["p99"]) * PRECONDITION_GATE_FRACTION
         values = signal[unoccluded].astype(np.float64)
         deficit = np.float64(1.0) - values
-        precondition = {"unoccluded_pixels": n, "off": int(np.count_nonzero(deficit > tolerance)),
-                        "below_one": int(np.count_nonzero(values != 1.0)), "above_one": int(np.count_nonzero(values > 1.0)),
-                        "max_deficit": float(max(0.0, float(deficit.max()))) if deficit.size else 0.0, "tolerance": tolerance}
+        # closure a7 (WP CSM review): the signal must be 1 on BOTH sides (a value above 1 is as invalid as one below it), and the ROI must hold pixels
+        # (an empty one proves nothing)
+        precondition = {"unoccluded_pixels": n, "off": int(np.count_nonzero(np.abs(deficit) > tolerance)),
+                        "below_one": int(np.count_nonzero(values < 1.0)), "above_one": int(np.count_nonzero(values > 1.0)),
+                        "max_deficit": float(max(0.0, float(deficit.max()))) if deficit.size else 0.0,
+                        "max_excess": float(max(0.0, float(-deficit.min()))) if deficit.size else 0.0, "tolerance": tolerance}
+        if n == 0:
+            reason = "precondition: the unoccluded pane of the shadow rig holds no pixel (the opaque shadow signal is not checked)"
+            _finish(folder, {"pass": False, "void": True, "reason": reason, "controls": {}, "precondition": precondition})
+            raise RuntimeError(reason)
         if precondition["off"] > 0 or not np.all(np.isfinite(values)):
-            reason = (f"precondition: the opaque shadow signal is below 1 by more than {tolerance:g} on {precondition['off']} channel "
-                      f"values of the unoccluded pane ({n} pixels; largest deficit {precondition['max_deficit']:.6f})")
+            reason = (f"precondition: the opaque shadow signal differs from 1 by more than {tolerance:g} on {precondition['off']} channel "
+                      f"values of the unoccluded pane ({n} pixels; {precondition['below_one']} below 1, {precondition['above_one']} above 1; "
+                      f"largest deficit {precondition['max_deficit']:.6f}, largest excess {precondition['max_excess']:.6f})")
             _finish(folder, {"pass": False, "void": True, "reason": reason, "controls": {}, "precondition": precondition})
             raise RuntimeError(reason)
 

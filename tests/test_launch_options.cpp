@@ -1599,6 +1599,20 @@ TEST_CASE("F15 closure ticket 15 --debug-receiver-own is on by default and needs
     CHECK_FALSE(parse({"--render-path","visibility","--shadows","csm","--debug-receiver-own","maybe"},options,error));
 }
 
+TEST_CASE("F16.46 --debug-csm-plane is on by default and needs --shadows csm (the F15 tap rule is the negative control)") {
+    LaunchOptions options; std::string error;
+    CHECK(options.debugCsmPlane);
+    REQUIRE(parse({"--render-path","visibility","--shadows","csm","--debug-csm-plane","off"},options,error));
+    CHECK_FALSE(options.debugCsmPlane);
+    options = LaunchOptions{};
+    REQUIRE(parse({"--render-path","visibility","--shadows","csm","--debug-csm-plane","on"},options,error));
+    CHECK(options.debugCsmPlane);
+    options = LaunchOptions{};
+    CHECK_FALSE(parse({"--debug-csm-plane","off"},options,error));
+    CHECK_FALSE(parse({"--render-path","visibility","--rt","on","--shadows","rt","--debug-csm-plane","off"},options,error));
+    CHECK_FALSE(parse({"--render-path","visibility","--shadows","csm","--debug-csm-plane","maybe"},options,error));
+}
+
 TEST_CASE("F15.1 ticket 15 --shadow-transmittance-divisor accepts 1, 2 and 4 (default 2)") {
     LaunchOptions options; std::string error;
     CHECK(options.shadowTransmittanceDivisor == 2);

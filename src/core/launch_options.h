@@ -550,6 +550,9 @@ struct LaunchOptions {
     // F15 closure (ticket 15): --debug-receiver-own on|off (--shadows csm).  off: a transmissive RECEIVER keeps its own surface in the transmittance
     // map sum (the behaviour before the fix: a pane behind another pane is attenuated by its own Fresnel pass and tint again); the negative control.
     bool debugReceiverOwn=true;
+    // F16.46 (closure attempt 7, WP CSM, D11): --debug-csm-plane on|off (--shadows csm).  off: the CSM taps compare the receiver's depth at its own uv with a
+    // quarter-texel slope bias (the F15 rule: a tilted receiver that is also a caster self-shadows in bands along the texel grid); the negative control.
+    bool debugCsmPlane=true;
     // F15 closure (ticket 13): --debug-glass-tint entry|camera.  camera: the refraction walk tints only the camera-visible surface (the behaviour before the
     // tint rule; the negative control of the tint fixtures); entry (default): once per closed solid at its entering interface and at every thin-walled surface.
     bool debugGlassTintCameraOnly=false;

@@ -1274,6 +1274,46 @@ class EvaluateTest(unittest.TestCase):
             got, out = self.check(fx, "C3-IDENTITY", "PASS", code=0, only=[CC, TT, SP, TOY])
         self.assertIsNone(line_of(out, "EXCEPTION "))
 
+    # decision D8: the CSM captures of the C3 column are pinned by the sha256 of their at-csm output
+    def csm_pin(self, fx, digest=None):
+        return mock.patch.object(fc, "C3_CSM_PINS", {TOY: digest or fc.sha256_file(fx.out / "c3" / TOY / "engine.png")})
+
+    def test_a_pinned_csm_capture_passes_only_with_its_sha256(self):
+        fx = self.exception_fixture()
+        self.check(fx, "C3-IDENTITY", "FAIL", [f"{TOY}:differs-2px"], code=1, only=[CC, TT, SP, TOY])
+        with self.csm_pin(fx):
+            got, out = self.check(fx, "C3-IDENTITY", "PASS", ["1 CSM captures pinned at the at-csm marker (decision D8)"], only=[CC, TT, SP, TOY])
+        self.assertTrue(line_of(out, f"EXCEPTION C3-IDENTITY {TOY} csm-pin "), out)
+        summary = json.loads((fx.out / "summary-native.json").read_text())
+        self.assertEqual(list(summary["csm_pins"]), [TOY])
+        with self.csm_pin(fx, "0" * 64):  # another image than the pinned one: the pin does not cover it
+            got, out = self.check(fx, "C3-IDENTITY", "FAIL", [f"{TOY}:differs-2px"], code=1, only=[CC, TT, SP, TOY])
+        self.assertIsNone(line_of(out, "EXCEPTION "))
+
+    def test_another_difference_of_a_pinned_csm_model_fails(self):
+        fx = self.exception_fixture()
+        with self.csm_pin(fx):
+            put(fx.images[("c3", TOY)], 6, 3, (61, 60, 60))
+            fx.images[("c4", TOY)] = copy.copy(fx.images[("c3", TOY)])
+            fx.write()
+            self.check(fx, "C3-IDENTITY", "FAIL", [f"{TOY}:differs-3px"], code=1, only=[CC, TT, SP, TOY])
+
+    def test_a_pin_is_not_needed_when_the_images_agree_and_covers_no_other_model(self):
+        fx = self.fixture((CC, TT, SP, TOY))
+        fx.write()
+        with self.csm_pin(fx):
+            got, out = self.check(fx, "C3-IDENTITY", "PASS", code=0, only=[CC, TT, SP, TOY])
+        self.assertIsNone(line_of(out, "EXCEPTION "))
+        fx = self.exception_fixture()
+        with mock.patch.object(fc, "C3_CSM_PINS", {SP: fc.sha256_file(fx.out / "c3" / TOY / "engine.png")}):  # pinned model is another one
+            self.check(fx, "C3-IDENTITY", "FAIL", [f"{TOY}:differs-2px"], code=1, only=[CC, TT, SP, TOY])
+
+    def test_the_d8_pins_cover_the_nine_c3_models(self):
+        self.assertEqual(sorted(fc.C3_CSM_PINS), sorted(fc.TRANSMISSION_MODELS))
+        for model, digest in fc.C3_CSM_PINS.items():
+            self.assertRegex(digest, r"^[0-9a-f]{64}$", model)
+        self.assertEqual(len(set(fc.C3_CSM_PINS.values())), len(fc.C3_CSM_PINS))
+
     def test_the_d2_signature_is_pinned(self):
         pinned = fc.C3_EXCEPTIONS["TransmissionThinwallTestGrid"]
         self.assertEqual(list(fc.C3_EXCEPTIONS), ["TransmissionThinwallTestGrid"])

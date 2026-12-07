@@ -29,6 +29,55 @@ SHADOW_FN float shadowPenumbraWorld(float receiverDistance, float blockerDistanc
 SHADOW_FN bool shadowDepthVisible(float receiverDepth, float storedDepth, float biasDepth) {
     return receiverDepth + biasDepth >= storedDepth;
 }
+// ---------------------------------------------------------------------------
+// F16.46 (closure attempt 7, WP CSM): the receiver-plane depth of a CSM tap.
+// The cascade map is orthographic: with the light basis (right, up, light) of makeShadowCascades, uv = (x, -y) * 0.5 / radius + 0.5 and the
+// reverse-Z depth is (dot(light, p) - zMin) / depthRange, larger = nearer the sun.  A receiver on the plane with unit normal n (turned
+// towards the sun, nLight = dot(n, light) > 0) changes its depth by -(nRight dx + nUp dy) / nLight per world distance (dx, dy) in the light
+// plane, i.e. by (dzdu, dzdv) per unit of uv.  The depth map stores the depth of the SAME plane at the centre of the texel a nearest tap
+// reads, so the depth to compare against that texel is the receiver's depth carried to the texel centre; comparing the receiver's depth at its
+// own uv (and covering the difference with a texel-scaled bias) self-shadows a tilted receiver in bands along the texel grid: the centre
+// texel is up to 0.7071 texel * slope nearer the sun than the receiver, the F15 bias covers 0.25 texel * slope, and every filter tap adds its
+// radius * slope (docs/F16_HANDOFF.md, decision D11).  The cosine is clamped below `kShadowPlaneMinCosine`: a receiver edge-on to the sun
+// (nLight -> 0) has an unbounded gradient and no light to shadow.
+// ---------------------------------------------------------------------------
+PHOSPHOR_GPU_CONSTANT float kShadowPlaneMinCosine = 0.05f;
+/// Depth change per unit of uv along u: dz/du = -2 radius nRight / (nLight depthRange).
+SHADOW_FN float shadowPlaneDzDu(float nRight, float nLight, float radius, float depthRange) {
+    return -2.0f * radius * nRight / (SHADOW_MAX(nLight, kShadowPlaneMinCosine) * SHADOW_MAX(depthRange, 1e-6f));
+}
+/// Depth change per unit of uv along v (v grows towards -y of the light plane): dz/dv = +2 radius nUp / (nLight depthRange).
+SHADOW_FN float shadowPlaneDzDv(float nUp, float nLight, float radius, float depthRange) {
+    return 2.0f * radius * nUp / (SHADOW_MAX(nLight, kShadowPlaneMinCosine) * SHADOW_MAX(depthRange, 1e-6f));
+}
+/// The same two gradients of a receiver with unit normal (nx, ny, nz) (already turned towards the sun, nLight = its dot with the sun direction) in the
+/// cascade `c`: right = (m[0], m[4], m[8]) * radius and up = (m[1], m[5], m[9]) * radius are the rows of its orthographic matrix (the unit light basis).
+SHADOW_FN float shadowCascadePlaneDzDu(const SHADOW_AS GPUShadowCascade& c, float nx, float ny, float nz, float nLight) {
+    const float nRight = (nx * c.viewProjection[0] + ny * c.viewProjection[4] + nz * c.viewProjection[8]) * c.radius;
+    return shadowPlaneDzDu(nRight, nLight, c.radius, c.depthRange);
+}
+SHADOW_FN float shadowCascadePlaneDzDv(const SHADOW_AS GPUShadowCascade& c, float nx, float ny, float nz, float nLight) {
+    const float nUp = (nx * c.viewProjection[1] + ny * c.viewProjection[5] + nz * c.viewProjection[9]) * c.radius;
+    return shadowPlaneDzDv(nUp, nLight, c.radius, c.depthRange);
+}
+/// The receiver-plane test of one nearest tap: the receiver's depth raised by the plane's change over (du, dv) (the offset in uv from the receiver to
+/// the centre of the texel read) against that texel's stored depth, with the caller's depth bias (the F15 bias: biasWorld plus a quarter texel * slope).
+/// The carry is ONE-SIDED: a change that would lower the receiver is dropped.  Exact on a plane (a texel the plane descends to is below the receiver
+/// already, one it ascends to is reached by the carry), and it can only turn a shadowed tap lit, never a lit one shadowed: so, per tap, it never darkens
+/// a tap the F15 rule (the same bias, no carry) lit, which the two-sided carry did on curved receivers (the tangent plane extended over the filter disk
+/// reads the concave neighbour above it as a blocker: ToyCar +0.037 code of mean distance to the RT sun).  Per pixel the PCSS penumbra estimate also
+/// changes, because the self-blockers it no longer counts used to shrink the average blocker distance.
+SHADOW_FN bool shadowPlaneTapVisible(float receiverDepth, float dzdu, float dzdv, float du, float dv, float storedDepth, float biasDepth) {
+    return shadowDepthVisible(receiverDepth + SHADOW_MAX(dzdu * du + dzdv * dv, 0.0f), storedDepth, biasDepth);
+}
+/// Which tap rule a CSM frame uses is SCENE state, not receiver state: the F15.1 receiver-plane filter bias (`SHADOW_FLAG_TRANSMITTANCE_MAP` or
+/// `SHADOW_FLAG_RECEIVER_PLANE_BIAS`: one feature caster anywhere selects it for every receiver) and the F16.46 carry (only without that bias; clear
+/// `SHADOW_FLAG_PLANE_IGNORED`, the negative control, restores the F15 tap everywhere).  The scene-level answer flips at runtime (an async transmit
+/// pipeline becoming visible, a streamed feature caster), and a history sample built under the other rule blends two rules, so the host keys the shadow
+/// history on `shadowTapRuleKey` and the kernel takes the carry from `shadowPlaneCarryActive`: one definition for both.
+PHOSPHOR_GPU_CONSTANT u32 kShadowTapRuleFlags = SHADOW_FLAG_TRANSMITTANCE_MAP | SHADOW_FLAG_RECEIVER_PLANE_BIAS | SHADOW_FLAG_PLANE_IGNORED;
+SHADOW_FN u32 shadowTapRuleKey(u32 flags) { return flags & kShadowTapRuleFlags; }
+SHADOW_FN bool shadowPlaneCarryActive(u32 flags) { return shadowTapRuleKey(flags) == 0u; }
 // A raw solar sample is Bernoulli, so an all-zero/all-one neighborhood is
 // legitimate Monte Carlo noise, not a bound on the expected visibility.
 // Geometry/revision checks reject stale history before this bounded mean.
