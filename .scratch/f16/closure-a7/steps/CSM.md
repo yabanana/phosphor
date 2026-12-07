@@ -9,7 +9,7 @@ filter read the floor as its own blocker (measured: 100 % of the floor pixels se
 banded the mask 0.52..1.0 along the texel grid.  The fix (F16.46 v3, `shadowPlaneTap`, `shadowPlaneTapVisible` in `src/renderer/shadow_math.h`)
 raises the receiver's depth along its own geometric-normal plane to the centre of the texel each tap reads (integer `read()`, no sampler
 rounding), ONE-SIDED (a change that would lower the receiver is dropped) and with the F15 bias unchanged: the carry is exact on a plane for any bias
-and, tap by tap, can only light a tap the F15 rule shadowed, never darken one it lit (per tap: the PCSS penumbra estimate changes because self-blockers no longer count, so a pixel near an occluder's penumbra can read darker than under F15, the more correct value; the two-sided carry of v2, 845fd3ac, read false umbra on curved receivers:
+and, tap by tap, can only light a tap the F15 rule shadowed, never darken one it lit (per tap: the PCSS penumbra estimate changes because self-blockers no longer count, so a pixel near an occluder's penumbra can read darker than under F15, the more correct value; the two-sided carry of v2, b79f43eb, read false umbra on curved receivers:
 the ToyCar cloth, +0.037 code of mean distance to the RT sun, and was rejected).  It acts only in scenes without the F15.1 receiver-plane filter bias
 (no transmittance map, no feature casters: the D11 scenes); scenes with that bias, all nine Khronos corpus models, keep F15's tap and `filterBias`
 byte for byte.  The scope is per SCENE, not per receiver (one feature caster anywhere selects the bias for every receiver) and flips at runtime
@@ -22,8 +22,8 @@ samples in the CSM chain only (the one-ulp 1 - 2^-11 step of the fast-maths divi
 
 Decisions applied (coordinator, 2026-12-07).  (1) C3-IDENTITY = decision D8, like D6 for R13: the non-CSM captures keep byte identity against the
 frozen F15 base (`--shadows off`, `--shadows rt`, the RT chains, C0 / C1: 0 px, which the CSM-scoped clamp makes possible); the nine CSM captures of the C3
-column leave the identity class and are judged by (a) attribution between the markers `pre-csm` (0bd0f45d, the commit before f5417aa7) and `at-csm`
-(the final CSM engine commit 6db9c2d3) with every non-CSM capture identical across them (CSM.m1 - m3), (b) quality: the CSM-to-RT distance of v3 against F15 per corpus
+column leave the identity class and are judged by (a) attribution between the markers `pre-csm` (94292fb2, the parent of the first CSM commit) and `at-csm`
+(the final CSM engine commit d495182c) with every non-CSM capture identical across them (CSM.m1 - m3), (b) quality: the CSM-to-RT distance of v3 against F15 per corpus
 model (reported in `reports/CSM.md`; the tap contribution is exactly zero on all nine, the clamp moves each by +1e-4 ... +5e-4), (c) the D11 gates with their failing
 control (CSM.j1).  The gate itself accepts a differing C3 capture only when its sha256 equals the pin of `C3_CSM_PINS` in `tools/f16_corpus.py` (CSM.d3);
 any other difference stays a failure.  (2) The clamp of `shadow_filter` (WP EXCL's patch 6389c5f3) is CSM-only and owned by this fragment's engine commit.
@@ -51,9 +51,20 @@ BANDS, LIT-EXACT and the contact mass must FAIL there (`CONTROL plane-ignored-* 
 
 ### Attribution between two markers (decision D8, row 22, GPU)
 
-Step CSM.m1: the judge on the marker `pre-csm` (0bd0f45d, the commit before f5417aa7: the F15 CSM tap, unclamped `shadow_filter`): `capture` of
-the seven judge captures, then `evaluate`; BANDS and LIT-EXACT FAIL there (exit 1).  Step CSM.m2: the same on the marker `at-csm` (the v3 commit
-6db9c2d3): every gate passes.  Step CSM.m3: the captures of the judge that are not a CSM sun signal (`ghost-rt-hdr`, `ghost-rt-shadow`,
+Step CSM.m1: the judge on the marker `pre-csm` (94292fb2, the parent of the first CSM commit f09062e4: the F15 CSM tap, unclamped `shadow_filter`): `capture` of
+the seven judge captures, then `evaluate`; BANDS and LIT-EXACT FAIL there (exit 1).  Step CSM.m2: the same on the marker `at-csm` (the final v3 commit
+d495182c): every gate passes.  Step CSM.m3: the captures of the judge that are not a CSM sun signal (`ghost-rt-hdr`, `ghost-rt-shadow`,
 `lit-rt-shadow`, the CSM ghost room's `shadow-normal`) are byte-identical between the two markers (`cmp`).  Step CSM.m4: the negative control of CSM.m3, the
 three CSM sun captures (`ghost-csm-hdr`, `ghost-csm-shadow`, `lit-csm-shadow`) differ between the markers.  The markers are in `tools/f16_battery/markers.json`
-(appended by this fragment's commit; MARK owns the file).  The C3 corpus outputs of the final CSM engine commit (the F15 captures but for the clamp) are pinned in `tools/f16_corpus.py` (`C3_CSM_PINS`).
+(appended by this fragment's commit; MARK owns the file; `pre-csm` is the parent of the first CSM commit, so the pair differs by the CSM change and nothing else).  The C3 corpus outputs of the final CSM engine commit (the F15 captures but for the clamp) are pinned in `tools/f16_corpus.py` (`C3_CSM_PINS`).
+
+### The CSM rig of 15b1 on the ticket markers (row 22, GPU; closes the identity requirement of tickets 27, 27b, 28 and 29)
+
+Tickets 27, 27b, 28 and 29 require "15b1's CSM rig at 0 ULP against the plain pre-27 / pre-27b / pre-28 / pre-29 binary" (briefs 27.md:854-856, 27b.md:1248,
+28.md:1206, 29.md:1206).  The rig is the five support captures of the gated key `lit-shadow@csm` (`lit-shadow-opaque@csm`, `lit-shadow-opaque-f126@csm`,
+`lit-shadow-opaque-shadow@csm`, `lit-shadow-alpha1@csm` and its `@visibility` control); the gated key itself voids on the F15 binaries (its precondition is exactly 1 since the
+receiver-plane tap), so MARK's four marker runs (18.a7m.27g3, 27bh3, 28i3, 29g3) keep the five support captures, and their form-P twins leave them out of the `{CHECK}`
+comparison (the final binary carries the v3 tap, which changes them by design).  The identity is proven against a build that is independent of v3:
+Step CSM.m5: the CSM rig of 15b1 on the marker `pre-csm` (the same five keys, `--no-pipeline-archive` like the four marker runs; the build contains the four tickets).
+Step CSM.m6: the same rig on the marker `at-csm`.  Step CSM.m7: the CSM rig of the four ticket markers equals the pre-csm run (20 `cmp` pairs, byte for byte): tickets 27 - 29 left
+the CSM rig unchanged.  Step CSM.m8: the negative control of CSM.m7, the same keys differ between `pre-csm` and `at-csm` (the v3 tap changes the CSM sun), so the identity can fail.

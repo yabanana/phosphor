@@ -101,7 +101,7 @@
     "reject_regex": [
       "^CAPTURE .* FAILED"
     ],
-    "why": "decision D8 (a), attribution: the seven captures of the judge on the build before F16.46's first CSM change (marker pre-csm = 0bd0f45d, the F15 tap) under API + shader validation, then the judge itself: BANDS and LIT-EXACT must FAIL there (exit 1), so the D11 defect is on the left side of the pair"
+    "why": "decision D8 (a), attribution: the seven captures of the judge on the build before F16.46's first CSM change (marker pre-csm = 94292fb2, the parent of the first CSM commit: the F15 tap) under API + shader validation, then the judge itself: BANDS and LIT-EXACT must FAIL there (exit 1), so the D11 defect is on the left side of the pair"
   },
   {
     "id": "CSM.m2",
@@ -132,7 +132,7 @@
       "^GATE [A-Z-]+ FAIL ",
       "^CAPTURE .* FAILED"
     ],
-    "why": "decision D8 (a), attribution: the same seven captures and the judge on the v3 commit (marker at-csm = 6db9c2d3, the final CSM engine commit): every gate passes, so the fix is on the right side of the pair"
+    "why": "decision D8 (a), attribution: the same seven captures and the judge on the v3 commit (marker at-csm = d495182c, the final CSM engine commit): every gate passes, so the fix is on the right side of the pair"
   },
   {
     "id": "CSM.m3",
@@ -172,5 +172,87 @@
       "is identical$"
     ],
     "why": "decision D8 (a), negative control of CSM.m3: the three CSM sun captures (ghost HDR, ghost shadow signal, lit-shadow shadow signal) differ between the markers, so the identity of CSM.m3 is not vacuous (the two markers are different CSM builds)"
+  },
+  {
+    "id": "CSM.m5",
+    "anchor": "Step CSM.m5: the CSM rig of 15b1 on the marker `pre-csm`",
+    "class": "marker",
+    "row": 22,
+    "required": true,
+    "cwd": "root",
+    "type": "f16-run",
+    "only": [
+      "lit-shadow-opaque@csm",
+      "lit-shadow-opaque-f126@csm",
+      "lit-shadow-opaque-shadow@csm",
+      "lit-shadow-alpha1@csm",
+      "lit-shadow-alpha1@csm@visibility"
+    ],
+    "out": "own",
+    "expect": "green",
+    "extra": [
+      "--no-pipeline-archive"
+    ],
+    "marker": "pre-csm",
+    "why": "closure a7 review round 1 (coverage): the five support captures of lit-shadow@csm (15b1's CSM rig: lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm, lit-shadow-alpha1@csm@visibility) on the build right before the CSM tap change (marker pre-csm = 94292fb2, which contains tickets 27, 27b, 28 and 29): the reference of CSM.m7, independent of the v3 tap"
+  },
+  {
+    "id": "CSM.m6",
+    "anchor": "Step CSM.m6: the same rig on the marker `at-csm`",
+    "class": "marker",
+    "row": 22,
+    "required": true,
+    "cwd": "root",
+    "type": "f16-run",
+    "only": [
+      "lit-shadow-opaque@csm",
+      "lit-shadow-opaque-f126@csm",
+      "lit-shadow-opaque-shadow@csm",
+      "lit-shadow-alpha1@csm",
+      "lit-shadow-alpha1@csm@visibility"
+    ],
+    "out": "own",
+    "expect": "green",
+    "extra": [
+      "--no-pipeline-archive"
+    ],
+    "marker": "at-csm",
+    "why": "closure a7 review round 1 (coverage), the source of CSM.m8's negative control: the same five captures on the v3 build (marker at-csm = d495182c)"
+  },
+  {
+    "id": "CSM.m7",
+    "anchor": "Step CSM.m7: the CSM rig of the four ticket markers equals the pre-csm run",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nn=0\nfor d in {STEP of 18.a7m.27g3} {STEP of 18.a7m.27bh3} {STEP of 18.a7m.28i3} {STEP of 18.a7m.29g3}; do\n  for k in lit-shadow-opaque@csm lit-shadow-opaque-f126@csm lit-shadow-opaque-shadow@csm lit-shadow-alpha1@csm lit-shadow-alpha1@csm@visibility; do\n    cmp $d/$k/engine.pfm {STEP of 22.CSM.m5}/$k/engine.pfm\n    n=$((n + 1))\n  done\ndone\nprint -r -- \"pairs identical: $n\""
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^pairs identical: 20$"
+    ],
+    "why": "closure a7 review round 1 (coverage): 'the CSM rig of 15b1 at 0 ULP against the plain pre-27 / pre-27b / pre-28 / pre-29 binary' (briefs 27.md:854-856, 27b.md:1248, 28.md:1206, 29.md:1206): the five rig captures of each of the four ticket markers (18.a7m.27g3, 27bh3, 28i3, 29g3) are byte-identical to the same keys on pre-csm (CSM.m5, which contains the ticket), so tickets 27-29 left the CSM rig unchanged, independent of the v3 tap (the form-P twins compare the other captures with {CHECK}, not these)"
+  },
+  {
+    "id": "CSM.m8",
+    "anchor": "Step CSM.m8: the negative control of CSM.m7",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nn=0\nfor k in lit-shadow-opaque@csm lit-shadow-opaque-f126@csm lit-shadow-opaque-shadow@csm lit-shadow-alpha1@csm lit-shadow-alpha1@csm@visibility; do\n  if ! cmp -s {STEP of 22.CSM.m5}/$k/engine.pfm {STEP of 22.CSM.m6}/$k/engine.pfm; then n=$((n + 1)); fi\ndone\nprint -r -- \"pairs different: $n\""
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^pairs different: 5$"
+    ],
+    "why": "closure a7 review round 1 (coverage), negative control of CSM.m7: the same rig keys differ between pre-csm and at-csm (the v3 tap changes the CSM sun), so the byte identity of CSM.m7 can fail"
   }
 ]

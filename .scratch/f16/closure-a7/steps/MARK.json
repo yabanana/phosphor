@@ -361,14 +361,19 @@
    "ras-blended-pane@model",
    "lit-grid",
    "vc-lit-blend-alpha1",
-   "lit-shadow-alpha1@rt"
+   "lit-shadow-alpha1@rt",
+   "lit-shadow-opaque@csm",
+   "lit-shadow-opaque-f126@csm",
+   "lit-shadow-opaque-shadow@csm",
+   "lit-shadow-alpha1@csm",
+   "lit-shadow-alpha1@csm@visibility"
   ],
   "out": "own",
   "expect": "green",
   "extra": [
    "--no-pipeline-archive"
   ],
-  "why": "supersedes 27.g3 (27.md:856-859). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8): lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there; the D11 defects are judged by the pre-csm / at-csm attribution pair of the CSM fragment instead (lit-shadow@csm is covered on the pre-csm marker, not on this one)."
+  "why": "supersedes 27.g3 (27.md:856-859). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8, review round 1): the gated key lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there.  The ticket's requirement 'the CSM rig at 0 ULP against the plain pre-N binary' (15b1's rig = the five support captures lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm and its @visibility control) is kept: they stay in this run (support keys never void), are left out of the form-P comparison with {CHECK} (the final binary carries the v3 CSM tap, which changes them by design) and are compared byte for byte with the same keys run on the marker pre-csm (the build right before the CSM tap change, which contains this ticket) by 22.CSM.m7, with 22.CSM.m8 as its negative control (the same keys on at-csm differ)."
  },
  {
   "id": "a7m.27g4",
@@ -379,12 +384,12 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e; cd {STEP of 18.a7m.27g3}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+   "set -e; cd {STEP of 18.a7m.27g3}; n=0; for p in **/*.pfm(.N); do [[ $p == *@csm* ]] && continue; cmp $p {CHECK}/$p; n=$((n + 1)); done; (( n > 0 )); print -r -- \"pairs identical: $n\""
   ],
   "lock": "none",
   "expect_exit": 0,
   "expect_regex": "^pairs identical: [1-9][0-9]*$",
-  "why": "supersedes 27.g4: form P on 18.a7m.27g3 (27.md:859)"
+  "why": "supersedes 27.g4: form P on 18.a7m.27g3 (27.md:859); the CSM rig captures (every path with @csm) are not compared with {CHECK}: the v3 CSM tap changes them, 22.CSM.m7 compares them with a pre-csm run (closure a7, WP CSM, review round 1)"
  },
  {
   "id": "a7m.27bh3",
@@ -404,14 +409,19 @@
    "lit-grid",
    "vc-lit-blend-alpha1",
    "lit-shadow-alpha1@rt",
-   "particles-soft"
+   "particles-soft",
+   "lit-shadow-opaque@csm",
+   "lit-shadow-opaque-f126@csm",
+   "lit-shadow-opaque-shadow@csm",
+   "lit-shadow-alpha1@csm",
+   "lit-shadow-alpha1@csm@visibility"
   ],
   "out": "own",
   "expect": "green",
   "extra": [
    "--no-pipeline-archive"
   ],
-  "why": "supersedes 27b.h3 (27b.md:1245-1249). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8): lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there; the D11 defects are judged by the pre-csm / at-csm attribution pair of the CSM fragment instead (lit-shadow@csm is covered on the pre-csm marker, not on this one)."
+  "why": "supersedes 27b.h3 (27b.md:1245-1249). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8, review round 1): the gated key lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there.  The ticket's requirement 'the CSM rig at 0 ULP against the plain pre-N binary' (15b1's rig = the five support captures lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm and its @visibility control) is kept: they stay in this run (support keys never void), are left out of the form-P comparison with {CHECK} (the final binary carries the v3 CSM tap, which changes them by design) and are compared byte for byte with the same keys run on the marker pre-csm (the build right before the CSM tap change, which contains this ticket) by 22.CSM.m7, with 22.CSM.m8 as its negative control (the same keys on at-csm differ)."
  },
  {
   "id": "a7m.27bh4",
@@ -422,12 +432,12 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e; cd {STEP of 18.a7m.27bh3}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+   "set -e; cd {STEP of 18.a7m.27bh3}; n=0; for p in **/*.pfm(.N); do [[ $p == *@csm* ]] && continue; cmp $p {CHECK}/$p; n=$((n + 1)); done; (( n > 0 )); print -r -- \"pairs identical: $n\""
   ],
   "lock": "none",
   "expect_exit": 0,
   "expect_regex": "^pairs identical: [1-9][0-9]*$",
-  "why": "supersedes 27b.h4: form P on 18.a7m.27bh3 (27b.md:1249)"
+  "why": "supersedes 27b.h4: form P on 18.a7m.27bh3 (27b.md:1249); the CSM rig captures (every path with @csm) are not compared with {CHECK}: the v3 CSM tap changes them, 22.CSM.m7 compares them with a pre-csm run (closure a7, WP CSM, review round 1)"
  },
  {
   "id": "a7m.27cg1",
@@ -526,14 +536,19 @@
    "lit-grid",
    "vc-lit-blend-alpha1",
    "lit-shadow-alpha1@rt",
-   "particles-soft"
+   "particles-soft",
+   "lit-shadow-opaque@csm",
+   "lit-shadow-opaque-f126@csm",
+   "lit-shadow-opaque-shadow@csm",
+   "lit-shadow-alpha1@csm",
+   "lit-shadow-alpha1@csm@visibility"
   ],
   "out": "own",
   "expect": "green",
   "extra": [
    "--no-pipeline-archive"
   ],
-  "why": "supersedes 28.i3 (28.md:1205-1206). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8): lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there; the D11 defects are judged by the pre-csm / at-csm attribution pair of the CSM fragment instead (lit-shadow@csm is covered on the pre-csm marker, not on this one)."
+  "why": "supersedes 28.i3 (28.md:1205-1206). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8, review round 1): the gated key lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there.  The ticket's requirement 'the CSM rig at 0 ULP against the plain pre-N binary' (15b1's rig = the five support captures lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm and its @visibility control) is kept: they stay in this run (support keys never void), are left out of the form-P comparison with {CHECK} (the final binary carries the v3 CSM tap, which changes them by design) and are compared byte for byte with the same keys run on the marker pre-csm (the build right before the CSM tap change, which contains this ticket) by 22.CSM.m7, with 22.CSM.m8 as its negative control (the same keys on at-csm differ)."
  },
  {
   "id": "a7m.28i4",
@@ -544,12 +559,12 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e; cd {STEP of 18.a7m.28i3}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+   "set -e; cd {STEP of 18.a7m.28i3}; n=0; for p in **/*.pfm(.N); do [[ $p == *@csm* ]] && continue; cmp $p {CHECK}/$p; n=$((n + 1)); done; (( n > 0 )); print -r -- \"pairs identical: $n\""
   ],
   "lock": "none",
   "expect_exit": 0,
   "expect_regex": "^pairs identical: [1-9][0-9]*$",
-  "why": "supersedes 28.i4: form P on 18.a7m.28i3 (28.md:1206)"
+  "why": "supersedes 28.i4: form P on 18.a7m.28i3 (28.md:1206); the CSM rig captures (every path with @csm) are not compared with {CHECK}: the v3 CSM tap changes them, 22.CSM.m7 compares them with a pre-csm run (closure a7, WP CSM, review round 1)"
  },
  {
   "id": "a7m.29g3",
@@ -564,14 +579,19 @@
    "lit-grid",
    "vc-lit-blend-alpha1",
    "lit-shadow-alpha1@rt",
-   "particles-soft"
+   "particles-soft",
+   "lit-shadow-opaque@csm",
+   "lit-shadow-opaque-f126@csm",
+   "lit-shadow-opaque-shadow@csm",
+   "lit-shadow-alpha1@csm",
+   "lit-shadow-alpha1@csm@visibility"
   ],
   "out": "own",
   "expect": "green",
   "extra": [
    "--no-pipeline-archive"
   ],
-  "why": "supersedes 29.g3 (29.md:1206-1207). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8): lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there; the D11 defects are judged by the pre-csm / at-csm attribution pair of the CSM fragment instead (lit-shadow@csm is covered on the pre-csm marker, not on this one)."
+  "why": "supersedes 29.g3 (29.md:1206-1207). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8, review round 1): the gated key lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there.  The ticket's requirement 'the CSM rig at 0 ULP against the plain pre-N binary' (15b1's rig = the five support captures lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm and its @visibility control) is kept: they stay in this run (support keys never void), are left out of the form-P comparison with {CHECK} (the final binary carries the v3 CSM tap, which changes them by design) and are compared byte for byte with the same keys run on the marker pre-csm (the build right before the CSM tap change, which contains this ticket) by 22.CSM.m7, with 22.CSM.m8 as its negative control (the same keys on at-csm differ)."
  },
  {
   "id": "a7m.29g4",
@@ -582,12 +602,12 @@
   "argv": [
    "zsh",
    "-c",
-   "set -e; cd {STEP of 18.a7m.29g3}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+   "set -e; cd {STEP of 18.a7m.29g3}; n=0; for p in **/*.pfm(.N); do [[ $p == *@csm* ]] && continue; cmp $p {CHECK}/$p; n=$((n + 1)); done; (( n > 0 )); print -r -- \"pairs identical: $n\""
   ],
   "lock": "none",
   "expect_exit": 0,
   "expect_regex": "^pairs identical: [1-9][0-9]*$",
-  "why": "supersedes 29.g4: form P on 18.a7m.29g3 (29.md:1207)"
+  "why": "supersedes 29.g4: form P on 18.a7m.29g3 (29.md:1207); the CSM rig captures (every path with @csm) are not compared with {CHECK}: the v3 CSM tap changes them, 22.CSM.m7 compares them with a pre-csm run (closure a7, WP CSM, review round 1)"
  },
  {
   "id": "a7m.27red",
