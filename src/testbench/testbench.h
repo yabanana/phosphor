@@ -123,6 +123,7 @@ struct TestBenchParams {
     u32   burstEvery        = 0;     // --scene-burst-every: updates between bursts (>= 1 when burstCount > 1)
     u32   burstMesh         = ~0u;   // --scene-burst-mesh K: burst k's roots all use mesh (K + k) % meshes (~0u = random)
     u32   burstMaterial     = 0;     // --scene-burst-material: 0 random (~1 % own, the default), 1 own (every root), 2 none
+    bool  burstMotion       = false; // --scene-burst-motion: burst roots carry a MotionComponent (OIT5 seventh review)
     bool  staticHierarchy   = false; // --scene-static-hierarchy: the satellites hang off static roots instead of moving ones
     bool  staticTouch       = false; // --scene-static-touch: every static parent moves once, on update 0 (its children recomputed)
     bool  cullingScript     = false; // --culling-script: bench 7's scripted F6 scenario

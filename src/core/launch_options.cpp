@@ -418,6 +418,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if (*value == "own") out.sceneBurstMaterial = 1;
             else if (*value == "none") out.sceneBurstMaterial = 2;
             else { error = "--scene-burst-material: expected own, none or random"; return false; }
+        } else if (arg == "--scene-burst-motion") {
+            out.sceneBurstMotion = true;
         } else if (arg == "--scene-static-hierarchy") {
             out.sceneStaticHierarchy = true;
         } else if (arg == "--scene-static-touch") {
@@ -1500,6 +1502,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     if (out.sceneStaticTouch && !out.sceneStaticHierarchy) {
         error = "--scene-static-touch needs --scene-static-hierarchy";
+        return false;
+    }
+    if (out.sceneBurstMotion && out.sceneBurst == 0) {
+        error = "--scene-burst-motion needs --scene-burst N >= 1";
         return false;
     }
     if (out.sceneBurstCount > 1 && out.sceneBurstEvery == 0) {

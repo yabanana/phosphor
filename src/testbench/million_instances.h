@@ -68,6 +68,9 @@ public:
     [[nodiscard]] u32   burstEvery() const { return burstEvery_; }
     [[nodiscard]] u32   burstMesh() const { return burstMesh_; }
     [[nodiscard]] u32   burstMaterial() const { return burstMaterial_; }
+    /// Seventh review rig: burstMotion() -- burst roots are moving roots (translation 0, a MotionComponent centred where the leaf
+    /// would have been), so every burst changes the store's motion list: a structure change per burst.
+    [[nodiscard]] bool  burstMotion() const { return burstMotion_; }
     [[nodiscard]] bool  staticHierarchy() const { return staticHierarchy_; }
     /// staticTouch(): every static parent moves once, on update 0 -- its children are then recomputed by the dirty-parent
     /// path, so a later failure isolates what happened after it (e.g. a reallocation) from the load.
@@ -100,6 +103,7 @@ private:
     u32   burstEvery_      = 0;
     u32   burstMesh_       = ~0u;
     u32   burstMaterial_   = 0;
+    bool  burstMotion_     = false;
     u32   burstsDone_      = 0;
     bool  staticHierarchy_ = false;
     bool  staticTouch_     = false;

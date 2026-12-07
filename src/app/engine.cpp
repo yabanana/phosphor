@@ -1331,6 +1331,7 @@ void Engine::switchTestBench(TestBenchType type) {
     benchParams.burstEvery        = options_.sceneBurstEvery;
     benchParams.burstMesh         = options_.sceneBurstMesh;
     benchParams.burstMaterial     = options_.sceneBurstMaterial;
+    benchParams.burstMotion       = options_.sceneBurstMotion;  // seventh review: a moving spawn per burst
     benchParams.staticHierarchy   = options_.sceneStaticHierarchy;
     benchParams.staticTouch       = options_.sceneStaticTouch;
     benchParams.cullingScript     = options_.cullingScript;

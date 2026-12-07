@@ -181,6 +181,37 @@ TEST_CASE("bench 8: sixth review burst rigs -- count / every, one mesh per burst
     CHECK(c.ecs.getArray<MaterialComponent>().size() == before);
 }
 
+TEST_CASE("bench 8: --scene-burst-motion -- one moving spawn per update (F16 closure OIT5 seventh review)") {
+    TestBenchParams p = smallParams(2000);
+    p.burst = 1;
+    p.burstAt = 0;
+    p.burstCount = 5;
+    p.burstEvery = 1;
+    p.burstMotion = true;
+    Bench8 b(p);
+    auto& bench = dynamic_cast<MillionInstances&>(*b.bench);
+    REQUIRE(bench.burstMotion());
+    const u32 moving = static_cast<u32>(b.ecs.getArray<MotionComponent>().size());
+    for (u32 update = 0; update < 7; ++update) {
+        b.bench->update(1.0f / 60.0f, b.ecs);
+        CHECK(bench.liveInstances() == 2000u + std::min(update + 1, 5u));
+        CHECK(b.ecs.getArray<MotionComponent>().size() == moving + std::min(update + 1, 5u)); // one moving root per update
+    }
+    // The burst roots are moving roots: translation 0, the motion places them.
+    u32 checked = 0;
+    for (EntityID e : b.ecs.getArray<MotionComponent>().entities()) {
+        if (b.ecs.getComponent<TransformComponent>(e).position == glm::vec3(0.0f)) ++checked;
+    }
+    CHECK(checked == static_cast<u32>(b.ecs.getArray<MotionComponent>().size()));
+    // Control: without the option the burst roots have no motion.
+    p.burstMotion = false;
+    Bench8 c(p);
+    const u32 before = static_cast<u32>(c.ecs.getArray<MotionComponent>().size());
+    for (u32 update = 0; update < 7; ++update) c.bench->update(1.0f / 60.0f, c.ecs);
+    CHECK(dynamic_cast<MillionInstances&>(*c.bench).liveInstances() == 2005u);
+    CHECK(c.ecs.getArray<MotionComponent>().size() == before);
+}
+
 TEST_CASE("bench 8: --scene-static-hierarchy hangs the satellites off static roots outside the churn pool (F16 closure OIT5)") {
     TestBenchParams p = smallParams(2000);
     p.staticHierarchy = true;

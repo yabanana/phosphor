@@ -156,6 +156,7 @@ namespace phosphor {
 //   --scene-burst-count C / --scene-burst-every E  bench 8: C bursts, E updates apart (default 1; E >= 1 when C > 1)
 //   --scene-burst-mesh K  bench 8: burst k's roots all use mesh (K + k) % meshes (default: random meshes)
 //   --scene-burst-material own|none|random  bench 8: burst roots with an own material always / never / ~1 % (default)
+//   --scene-burst-motion      bench 8: burst roots carry a MotionComponent (moving roots: a structure change per burst)
 //   --scene-static-hierarchy  bench 8: the satellites hang off static roots (no motion parent; F16 closure, OIT5 sixth review)
 //   --scene-static-touch      bench 8: with --scene-static-hierarchy, every static parent moves once, on update 0
 //   --cull-distance D  F5.5: instances farther than D from the camera are
@@ -432,6 +433,7 @@ struct LaunchOptions {
     u32         sceneBurstEvery  = 0;     // --scene-burst-every E: updates between bursts
     u32         sceneBurstMesh   = ~0u;   // --scene-burst-mesh K (~0u = random meshes)
     u32         sceneBurstMaterial = 0;   // --scene-burst-material: 0 random, 1 own, 2 none
+    bool        sceneBurstMotion = false; // --scene-burst-motion (bench 8, OIT5 seventh review)
     bool        sceneStaticHierarchy = false; // --scene-static-hierarchy
     bool        sceneStaticTouch = false;     // --scene-static-touch
     float       cullDistance     = 0.0f;  // --cull-distance D (0 = off)

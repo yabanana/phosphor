@@ -68,6 +68,7 @@ MillionInstances::MillionInstances(const TestBenchParams& params) {
     burstEvery_ = params.burstEvery;
     burstMesh_  = params.burstMesh;
     burstMaterial_   = std::min(params.burstMaterial, 2u);
+    burstMotion_     = params.burstMotion;
     staticHierarchy_ = params.staticHierarchy;
     staticTouch_     = params.staticHierarchy && params.staticTouch;
     // The slab keeps the instance density of the 1M default whatever N is.
@@ -360,7 +361,23 @@ void MillionInstances::update(float dt, ECS& ecs) {
         const u32 mesh = burstMesh_ == ~0u ? ~0u : (burstMesh_ + burstsDone_) % meshes_;
         const int own = burstMaterial_ == 1 ? 1 : burstMaterial_ == 2 ? 0 : -1;
         records_.reserve(records_.size() + burst_);
-        for (u32 i = 0; i < burst_; ++i) records_.push_back({createLeafRoot(ecs, rng, mesh, own)});
+        for (u32 i = 0; i < burst_; ++i) {
+            const EntityID e = createLeafRoot(ecs, rng, mesh, own);
+            records_.push_back({e});
+            if (burstMotion_) { // seventh review rig: a moving root (the leaf's draws unchanged, the motion's after them)
+                std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+                TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
+                MotionComponent mo{};
+                mo.centre     = xf.position;
+                mo.radius     = 0.5f + 5.5f * unit(rng);
+                mo.phase      = glm::two_pi<float>() * unit(rng);
+                mo.height     = (unit(rng) - 0.5f) * 6.0f;
+                mo.speedClass = std::uniform_int_distribution<u32>(0, SCENE_MOTION_CLASSES - 1)(rng);
+                xf.position = glm::vec3(0.0f);
+                xf.updateMatrix();
+                ecs.addComponent(e, std::move(mo));
+            }
+        }
         ++burstsDone_;
         LOG_INFO("MillionInstances: burst of %u leaf instances on update %llu (--scene-burst, %u live)", burst_,
                  static_cast<unsigned long long>(frame_), static_cast<u32>(records_.size()));
