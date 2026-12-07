@@ -162,12 +162,27 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 /// A run-time BLEND, thickness or instance edit moves a frame between the two; 0 (no list) binds no list pipeline.
 [[nodiscard]] std::array<u32, 2> transparentGateBitSets(bool routeAll);
 
-/// F16 R7 (closing review, item 3): whether a frame can carry TRANSPARENCY_BLEND without a held edit -- the list machinery is wanted
-/// and the scene declares a blended material (blendMaterials, library included).  transparentListBits gives TRANSPARENCY_BLEND only
-/// with the kernels wanted and no routed instance: without a declared blended material, losing the last routed instance leaves no
-/// list (bits 0), and a material that becomes blended is a held edit (the BLEND gate prewarms its forms and waits for them).  The load
-/// prewarms the TRANSPARENCY_BLEND forms (skip twins, lit pair) only when this holds.
+/// F16 R7 (closing review, item 3): whether a frame can carry TRANSPARENCY_BLEND without a held edit at the LOAD -- the list machinery
+/// is wanted and the scene declares a blended material (blendMaterials, library included).  transparentListBits gives TRANSPARENCY_BLEND
+/// only with the kernels wanted and no routed instance: without a blended material, losing the last routed instance leaves no list
+/// (bits 0).  The load prewarms the TRANSPARENCY_BLEND forms (skip twins, lit pair) only when this holds.  Second closing review, item 1:
+/// reachability is dynamic after the load -- a material that becomes blended under routed gate bits is held by the BLEND gate until
+/// those forms are final (transparentGateNeedsBlendForms), and the lane requests them while a blended material exists
+/// (transparentBlendFormsWanted), so a later un-routing edit, never held, finds them final.
 [[nodiscard]] bool transparentBlendReachable(const TransparentListFacts& facts);
+
+/// F16 R7 (second closing review, item 1): the BLEND gate also needs the TRANSPARENCY_BLEND forms of the list pipelines (the skip twins
+/// of every base the overflow owners may serve, the lit pair, the kernels) whenever the gate bits carry RASTER_TRANSPORT.  No edit that
+/// un-routes is held (removing BLEND, transmission or scene thickness from a routed material, removing a routed instance): it takes the
+/// bits to TRANSPARENCY_BLEND at once whenever a blended material exists.  The gate decides only the edits that newly set BLEND, i.e. the
+/// moment a blended material comes to exist (routed or not: a routed blended material can itself be un-routed), so such an edit is held
+/// until those forms are final, and the un-routing edits that follow find them final.
+[[nodiscard]] bool transparentGateNeedsBlendForms(const TransparentListFacts& facts);
+
+/// F16 R7 (second closing review, item 1): dynamic reachability -- the frame requests the TRANSPARENCY_BLEND forms (prewarm, never
+/// waited for) when the gate needs them (transparentGateNeedsBlendForms) and a blended material exists, applied or held
+/// (blendMaterials + heldBlendMaterials).  A scene whose load waited for them (transparentBlendReachable) finds them cached.
+[[nodiscard]] bool transparentBlendFormsWanted(const TransparentListFacts& facts);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /

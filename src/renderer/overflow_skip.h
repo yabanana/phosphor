@@ -121,12 +121,20 @@ public:
     /// that twin carries other specialisation constants (the union-0 base has no extension lobes), so the owner's adapter counts every
     /// hold as a fallback use (serveOverflowSkip) and the OVERFLOW-SKIP line reports it per owner.
     [[nodiscard]] u64 holds() const { return holds_; }
-    /// F16 R7 (closing review, item 3): whether TRANSPARENCY_BLEND is reachable without a held edit (transparentBlendReachable: a
-    /// declared blended material).  Without it, a routed load does not wait for its TRANSPARENCY_BLEND twin and prewarmTwin skips that
-    /// value: the bits reach it only through a newly blended material, which the BLEND gate holds until its twins are final.  Set by
-    /// the lane before the load prewarm; true until then (every value prewarmed).
-    void setBlendReachable(bool reachable) { blendReachable_ = reachable; }
+    /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm.  `blendReachable`: whether
+    /// TRANSPARENCY_BLEND is reachable without a held edit at the load (transparentBlendReachable: a declared blended material).  Without
+    /// it, a routed load does not wait for its TRANSPARENCY_BLEND twin and prewarmTwin skips that value; the bits reach it only once a
+    /// blended material exists, and the lane then requests those twins at run time (prewarm(TRANSPARENCY_BLEND), dynamic reachability)
+    /// while the BLEND gate holds the newly blended material until they are final (transparentGateNeedsBlendForms).  Also forgets the
+    /// later bases of the previous scene (prewarmTwin).  Reachable until the first call (every value prewarmed).
+    void beginLoad(bool blendReachable) {
+        blendReachable_ = blendReachable;
+        laterBases_.clear();
+    }
     [[nodiscard]] bool blendReachable() const { return blendReachable_; }
+    /// F16 R7 (second closing review, item 1): the bases prewarmTwin was given since the last beginLoad (the full-union bases a later
+    /// frame may serve), once each.
+    [[nodiscard]] const std::vector<pipe::PipelineHandle>& laterBases() const { return laterBases_; }
     /// F16 ticket 24: the list bits of the twins requested from now on (the frame's transparentListBits); a change requests the twins of
     /// the new value once, earlier ones stay cached.  0 is ignored (no list machinery this frame: the lane disarms the owners through
     /// wanted), as TransparencyPasses::setListBits.
@@ -159,6 +167,8 @@ public:
     /// later frame may serve (the full-union DI receiver of a scene whose featured materials are all routed at the load), with list bits
     /// that frame may carry (third review, finding 1: the activation can also change the list bits; the DI load prewarms every value of
     /// transparentGateBitSets).  Nothing when the owner is not armed, under the control, for an invalid base or for listBits 0.
+    /// Second closing review, item 1: `base` joins laterBases() (also when the value is skipped as unreachable), so prewarm() requests
+    /// and readyFor() requires its twins of the gate's values too (a value the load did not reach is requested at run time).
     void prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base, u32 listBits);
     /// F16 R7: a scene load.  The next setHoldKey() is adopted by the load prewarm's hold only; a hold an earlier frame recorded under
     /// another key is dropped by it (second review, finding 2).
@@ -167,11 +177,14 @@ public:
     [[nodiscard]] u64 keyDrops() const { return keyDrops_; }
     /// F16 ticket 22: requests (never serves) the twin of the last base this pass was given to serve, with `listBits` (the gate bits
     /// of a held BLEND edit); the twin is cached, so serve() finds it once the bits are applied.  Nothing when the owner is not armed,
-    /// under the control, before the first serve or load prewarm (ticket 22c), or for 0.
+    /// under the control, before the first serve or load prewarm (ticket 22c), or for 0.  F16 R7 (second closing review, item 1): also
+    /// the twins of every later base (laterBases(), never waited for here), so the frame that applies the edit finds them whichever base
+    /// FeaturePipelines::serve takes (the full union while a new union's pipeline compiles).
     void prewarm(OverflowSkipCache& cache, u32 listBits);
     /// F16 ticket 22: the gate's readiness for `listBits`: the control, or the cached twin of the last served base with those bits
     /// is valid and final.  Unlike ready() it does not depend on the armed state (a disarmed owner keeps its cached twins).
-    /// Ticket 22c: before the first serve() the base is the one of the load prewarm (request with loading).
+    /// Ticket 22c: before the first serve() the base is the one of the load prewarm (request with loading).  F16 R7 (second closing
+    /// review, item 1): and the twin of every later base with those bits is valid and final.
     [[nodiscard]] bool readyFor(const OverflowSkipCache& cache, u32 listBits) const;
 
 private:
@@ -196,7 +209,8 @@ private:
     /// The hold of a list-bit value: TRANSPARENCY_BLEND, the routed form and the routed form under routeAll; nullptr for any other
     /// value (no hold is kept for it).
     [[nodiscard]] Hold* holdFor(u32 listBits);
-    bool blendReachable_ = true; // closing review, item 3: setBlendReachable()
+    bool blendReachable_ = true; // closing review, item 3: beginLoad()
+    std::vector<pipe::PipelineHandle> laterBases_; // second closing review, item 1: prewarmTwin()'s bases since beginLoad()
     u32 holdKey_ = 0; bool keyed_ = false; u64 keyDrops_ = 0; // F16 R7: setHoldKey()
     u64 misses_ = 0, warnings_ = 0, holds_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;

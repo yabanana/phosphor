@@ -1210,7 +1210,7 @@ TEST_CASE("F16 R7 closing review 3: the TRANSPARENCY_BLEND forms are prewarmed o
         SkipCache cache;
         const pipe::PipelineHandle base = cache.addBase(receiverBase(TRANS)), other = cache.addBase(receiverBase(TRANS | SHEEN));
         OverflowSkipPipelines owner("Visibility overflow fallback");
-        owner.setBlendReachable(reachable);
+        owner.beginLoad(reachable);
         owner.setListBits(routedBits);
         owner.request(cache, base, true);
         CHECK(cache.waits == (reachable ? 2u : 1u)); // the routed twin, and the BLEND twin only when reachable
@@ -1222,14 +1222,14 @@ TEST_CASE("F16 R7 closing review 3: the TRANSPARENCY_BLEND forms are prewarmed o
     }
     OverflowSkipPipelines fresh("Visibility overflow fallback");
     CHECK(fresh.blendReachable()); // every value until the lane sets it
-    // The lane sets every owner before the early returns, and the lit pair's BLEND prewarm reads the same rule (scan above).
+    // The lane starts every owner's load before the early returns, and the lit pair's BLEND prewarm reads the same rule (scan above).
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
     REQUIRE_FALSE(oit.empty());
     for (const char* owner : {"visibility_->", "shadows_->", "directLighting_->"}) {
         CAPTURE(owner);
-        CHECK(countOf(oit, std::string(owner) + "setTransparentBlendReachable(blendReachable);") == 1u);
+        CHECK(countOf(oit, std::string(owner) + "beginTransparentOverflowLoad(blendReachable);") == 1u);
     }
-    const size_t setters = oit.find("setTransparentBlendReachable(blendReachable);");
+    const size_t setters = oit.find("beginTransparentOverflowLoad(blendReachable);");
     const size_t returns = oit.find("if(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE)return;if(!transparentKernelsWanted(");
     REQUIRE(returns != std::string::npos);
     CHECK(setters < returns);
@@ -1284,4 +1284,225 @@ TEST_CASE("F16 R7 closing review 2: the overflow-skip verdict of a forced-overfl
     CHECK(countOf(engine, "visibility_&&overflowSkipActive?formatOverflowSkipSuffix(overflowSkip).c_str():\"\");") == 1u);
     CHECK(countOf(engine, "pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();") == 3u);
     CHECK(countOf(engine, "if(visibility_)report.overflowSkipJson=overflowSkipJson(overflowSkipNow());") == 1u);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Second closing review of d59f589b, item 1: TRANSPARENCY_BLEND reachability is dynamic.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// The overflow-skip cache of the item-1 sequence: a request becomes final two frames after it was made (an asynchronous compile),
+// or at once when waited for (a scene load).
+class DelayCache final : public OverflowSkipCache {
+public:
+    std::vector<pipe::PipelineDesc> descs;
+    std::unordered_map<pipe::PipelineKey, pipe::PipelineHandle> byKey;
+    std::unordered_map<pipe::PipelineHandle, u32> requestedAt;
+    std::set<pipe::PipelineHandle> finals;
+    u32 frame = 0, waits = 0;
+
+    pipe::PipelineHandle addBase(const pipe::PipelineDesc& d) {
+        descs.push_back(d);
+        const auto h = static_cast<pipe::PipelineHandle>(descs.size() - 1);
+        finals.insert(h); // the bases are final (the load waited for them)
+        return h;
+    }
+    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const override { return descs.at(h); }
+    pipe::PipelineHandle request(const pipe::PipelineDesc& desc) override {
+        const pipe::PipelineKey key = pipe::pipelineKey(desc);
+        if (const auto known = byKey.find(key); known != byKey.end()) return known->second;
+        descs.push_back(desc);
+        const auto h = static_cast<pipe::PipelineHandle>(descs.size() - 1);
+        byKey.emplace(key, h);
+        requestedAt.emplace(h, frame);
+        return h;
+    }
+    void waitReady(pipe::PipelineHandle h) override {
+        ++waits;
+        finals.insert(h);
+    }
+    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return finals.count(h) != 0; }
+    void nextFrame() { // PipelineCache::beginFrame: the compiles of two frames ago become visible
+        ++frame;
+        for (const auto& [h, at] : requestedAt)
+            if (frame >= at + 2u) finals.insert(h);
+    }
+};
+
+struct LateRun {
+    u64 misses = 0, holds = 0;
+    u32 heldFrames = 0, blendedInstances = 0, finalBits = 0, loadVisibilityUnion = 0, finalVisibilityUnion = 0, finalUnion = 0, loadWaits = 0;
+    bool reachableAtLoad = false;
+};
+
+// route-toggle/late=1[/declared=1] through a real store, with the engine's per-frame order: the compiles of two frames ago become visible,
+// the gate is set from the readiness, the bench edits and the store syncs, the lane requests, the owner serves.  The one owner has the
+// visibility overflow fallback's shape: the load prewarm takes the union-0 base, every frame serves the full-union base (prewarmed at the
+// load for each gate value the load reaches).  `fixedGate`: the gate also needs the TRANSPARENCY_BLEND forms under routed gate bits
+// (transparentGateNeedsBlendForms); otherwise the readiness of the gate bits only (before item 1).
+LateRun runLate(const std::string& rig, bool fixedGate) {
+    LateRun out;
+    GpuScene scene;
+    ECS ecs;
+    SceneStore store;
+    test::NullTextureManager textures;
+    TransparencyValidation bench(rig, OitOrder{}, 2); // update 2: the BLEND add (late=1), update 3: the pane un-blended
+    bench.setup(ecs, scene, textures);
+    store.setTransmissionRouting(true, false);
+    const auto sync = [&] {
+        store.sync(ecs, scene);
+        REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
+        ecs.endFrame();
+    };
+    sync();
+    DelayCache cache;
+    const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
+    OverflowSkipPipelines owner("Visibility overflow fallback");
+    TransparentListFacts facts = transparentListFacts(true, true, store);
+    REQUIRE(transparentListBits(facts) == (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT));
+    out.reachableAtLoad = transparentBlendReachable(facts);
+    out.loadVisibilityUnion = store.visibilityFeatureUnion();
+    // Engine::loadF16OverflowSkip: beginLoad, the load prewarm, the full-union prewarm (each gate value the load reaches).
+    owner.beginLoad(out.reachableAtLoad);
+    owner.setListBits(transparentListBits(facts));
+    owner.request(cache, unionZero, true);
+    for (const u32 bits : transparentGateBitSets(false)) owner.prewarmTwin(cache, full, bits);
+    out.loadWaits = cache.waits;
+    for (u32 frame = 0; frame < 12u; ++frame) {
+        cache.nextFrame();
+        // Engine::f16BlendGateOpen + beginF16BlendSync (the owner's term of TransparencyReadiness).
+        facts = transparentListFacts(true, true, store);
+        const u32 gateBits = transparentGateBits(facts);
+        bool open = owner.readyFor(cache, gateBits);
+        if (fixedGate && transparentGateNeedsBlendForms(facts)) open = open && owner.readyFor(cache, TRANSPARENCY_BLEND);
+        store.setBlendGate(open);
+        bench.update(0.0f, ecs);
+        sync();
+        facts = transparentListFacts(true, true, store);
+        if (store.heldBlendMaterialCount() > 0u) ++out.heldFrames;
+        // Engine::prepareF16OverflowSkip.
+        const u32 bits = transparentListBits(facts);
+        const bool wanted = transparentKernelsWanted(facts);
+        if (wanted) {
+            owner.setListBits(bits);
+            owner.request(cache, pipe::INVALID_PIPELINE, false);
+            if (facts.heldBlendMaterials > 0u) owner.prewarm(cache, transparentGateBits(facts));
+            if (transparentBlendFormsWanted(facts)) owner.prewarm(cache, TRANSPARENCY_BLEND);
+        }
+        owner.setListBits(bits);
+        owner.setFrame(transparentListRuns(facts, 0u), false, wanted);
+        (void)owner.serve(cache, full);
+    }
+    out.misses = owner.misses();
+    out.holds = owner.holds();
+    out.blendedInstances = store.blendedInstanceCount();
+    out.finalBits = transparentListBits(transparentListFacts(true, true, store));
+    out.finalVisibilityUnion = store.visibilityFeatureUnion();
+    out.finalUnion = store.featureUnion();
+    bench.teardown(ecs, scene);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("F16 R7 second closing review 1: the gate needs the TRANSPARENCY_BLEND forms under routed gate bits; the lane requests them") {
+    TransparentListFacts f;
+    f.visibility = f.transparency = true;
+    f.rasterTransportInstances = 1; // routed gate bits, no blended material
+    CHECK(transparentGateNeedsBlendForms(f));
+    CHECK_FALSE(transparentBlendFormsWanted(f)); // nothing to request until a blended material exists
+    f.heldBlendMaterials = 1; // the held BLEND add
+    CHECK(transparentBlendFormsWanted(f));
+    f.heldBlendMaterials = 0;
+    f.blendMaterials = 1; // applied (or declared)
+    CHECK(transparentBlendFormsWanted(f));
+    f.rasterTransportInstances = 0; // the gate bits are TRANSPARENCY_BLEND themselves
+    CHECK_FALSE(transparentGateNeedsBlendForms(f));
+    CHECK_FALSE(transparentBlendFormsWanted(f));
+    f.pendingRasterTransportInstances = 1; // a held edit that becomes routed
+    CHECK(transparentGateNeedsBlendForms(f));
+    CHECK(transparentBlendFormsWanted(f));
+    f.transparency = false;
+    CHECK_FALSE(transparentGateNeedsBlendForms(f));
+    CHECK_FALSE(transparentBlendFormsWanted(f));
+
+    // prewarm() requests (never waits for) the twins of the last base and of every later base; readyFor() needs all of them final.
+    const u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    DelayCache cache;
+    const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
+    OverflowSkipPipelines owner("Visibility overflow fallback");
+    owner.beginLoad(false); // a routed-only load
+    owner.setListBits(routedBits);
+    owner.request(cache, unionZero, true);
+    owner.prewarmTwin(cache, full, routedBits);
+    owner.prewarmTwin(cache, full, TRANSPARENCY_BLEND); // skipped (not reachable at the load), the base still recorded
+    CHECK(cache.waits == 2u);
+    REQUIRE(owner.laterBases().size() == 1u);
+    CHECK(owner.laterBases()[0] == full);
+    CHECK(owner.readyFor(cache, routedBits));
+    CHECK_FALSE(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    const size_t requested = cache.requestedAt.size();
+    owner.prewarm(cache, TRANSPARENCY_BLEND);
+    CHECK(cache.waits == 2u); // never waited for in a frame
+    CHECK(cache.requestedAt.size() == requested + 2u); // the union-0 base's twin and the full-union base's
+    CHECK_FALSE(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    cache.nextFrame();
+    cache.nextFrame();
+    CHECK(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    owner.beginLoad(true); // the next scene forgets the later bases
+    CHECK(owner.laterBases().empty());
+}
+
+TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add, un-route -- no miss; the old gate misses") {
+    // The fix: the BLEND add is held while the TRANSPARENCY_BLEND twins compile; the un-routing frame finds no list to skip (the slab
+    // and the sphere still held) and the frame that applies the add finds the twins final.
+    const LateRun fixed = runLate("route-toggle/late=1", true);
+    CHECK_FALSE(fixed.reachableAtLoad); // routed as liquids, no blended material
+    CHECK(fixed.loadWaits == 2u); // the routed twins of the union-0 and full-union bases only
+    CHECK(fixed.heldFrames >= 2u);
+    CHECK(fixed.misses == 0u);
+    CHECK(fixed.holds == 0u);
+    // The declared reference: no held frame, no miss, the same final state.
+    const LateRun declared = runLate("route-toggle/late=1/declared=1", true);
+    CHECK(declared.reachableAtLoad);
+    CHECK(declared.loadWaits == 4u); // and the TRANSPARENCY_BLEND twins of both
+    CHECK(declared.heldFrames == 0u);
+    CHECK(declared.misses == 0u);
+    CHECK(declared.holds == 0u);
+    for (const LateRun* r : {&fixed, &declared}) {
+        CHECK(r->blendedInstances == 1u); // the pane
+        CHECK(r->finalBits == TRANSPARENCY_BLEND);
+        CHECK(r->finalVisibilityUnion == r->loadVisibilityUnion); // no union changes: the library materials stay
+        CHECK(r->finalUnion == declared.finalUnion);
+    }
+    // The failing-first control: the gate reads the gate bits only, the add applies at once, the un-routing frame misses.
+    const LateRun old = runLate("route-toggle/late=1", false);
+    CHECK(old.heldFrames == 0u);
+    CHECK(old.misses > 0u);
+
+    // The rig's fields.
+    for (const char* name : {"route-toggle/late=1", "route-toggle/late=1/declared=1", "route-toggle/declared=1/late=1"}) {
+        CAPTURE(name);
+        CHECK(TransparencyValidation::validScenario(name));
+    }
+    for (const char* name : {"route-toggle/declared=1", "route-toggle/late=1/late=1", "route-toggle/late=1/declared=1/declared=1",
+                             "route-toggle/blend=1/late=1", "route-toggle/blend=1/solo=1/late=1", "route-toggle/late=1/routed=1",
+                             "route-toggle/late=1/strip=1", "route-toggle/late=1/thin=1", "route-toggle/late=0", "route-glass/late=1"}) {
+        CAPTURE(name);
+        CHECK_FALSE(TransparencyValidation::validScenario(name));
+    }
+
+    // The engine composes the gate and the run-time requests from the two rules.
+    const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
+    REQUIRE_FALSE(oit.empty());
+    CHECK(countOf(oit, "if(transparentGateNeedsBlendForms(facts)){r.lit=r.lit&&transparency_->litReadyFor(featureUnion,TRANSPARENCY_BLEND);"
+                       "r.kernels=r.kernels&&mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);"
+                       "r.overflowFallback=r.overflowFallback&&(overflowControl||!visibility_||visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));"
+                       "r.overflowReceivers=r.overflowReceivers&&(overflowControl||!shadows_||shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));"
+                       "r.overflowMaterials=r.overflowMaterials&&(overflowControl||!directLighting_||directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));}") == 1u);
+    CHECK(countOf(oit, "if(transparentBlendFormsWanted(facts)){visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
+                       "if(shadows_)shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
+                       "if(directLighting_)directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);}") == 1u);
+    CHECK(countOf(oit, "if(transparentBlendFormsWanted(list))transparency_->prewarmLit(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
 }

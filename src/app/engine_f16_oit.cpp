@@ -171,6 +171,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
     if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->pipelineFeatureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair; ticket 14b: markers included
     if (list.heldBlendMaterials > 0u) transparency_->prewarmLit(store_->pipelineFeatureUnion(), transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
+    if (transparentBlendFormsWanted(list)) transparency_->prewarmLit(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND); // F16 R7 (second closing review, item 1): the BLEND lit pair the gate waits for
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageMap(false); // F16 ticket 22: 18b's transmittance-map pipelines (item 5b), requested once
     if (particles_ && particles_->capacity() != 0u) transparency_->requestParticles(false); // F16 ticket 33b: an active particle module: 09a's three, the particle draw and its counters, requested once
@@ -306,6 +307,15 @@ bool Engine::f16BlendGateOpen() const {
         r.overflowMaterials = overflowControl || !directLighting_ || directLighting_->transparentOverflowReadyFor(bits);
         r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
         r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
+        // F16 R7 (second closing review, item 1): under routed gate bits an un-routing edit (never held) can take a frame to
+        // TRANSPARENCY_BLEND whenever a blended material exists, so the edit that makes one exist waits for those forms too.
+        if (transparentGateNeedsBlendForms(facts)) {
+            r.lit               = r.lit && transparency_->litReadyFor(featureUnion, TRANSPARENCY_BLEND);
+            r.kernels           = r.kernels && mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);
+            r.overflowFallback  = r.overflowFallback && (overflowControl || !visibility_ || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+            r.overflowReceivers = r.overflowReceivers && (overflowControl || !shadows_ || shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+            r.overflowMaterials = r.overflowMaterials && (overflowControl || !directLighting_ || directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+        }
     }
     return blendGateOpen(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r);
 }
@@ -406,9 +416,9 @@ void Engine::loadF16OverflowSkip() {
     // F16 R7 (closing review, item 3): the TRANSPARENCY_BLEND twins are prewarmed (here and by the DI load) only when a frame can reach
     // those bits without a held edit.
     const bool blendReachable = transparentBlendReachable(transparentListFacts(options_.visibility, options_.transparency, *store_));
-    visibility_->setTransparentBlendReachable(blendReachable);
-    if (shadows_) shadows_->setTransparentBlendReachable(blendReachable);
-    if (directLighting_) directLighting_->setTransparentBlendReachable(blendReachable);
+    visibility_->beginTransparentOverflowLoad(blendReachable);
+    if (shadows_) shadows_->beginTransparentOverflowLoad(blendReachable);
+    if (directLighting_) directLighting_->beginTransparentOverflowLoad(blendReachable);
     if (options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) return;
     if (!transparentKernelsWanted(transparentListFacts(options_.visibility, options_.transparency, *store_))) return;
     const u32 bits = transparentListBits(transparentListFacts(options_.visibility, options_.transparency, *store_)); // F16 ticket 24: the twins of the scene's list bits
@@ -449,6 +459,13 @@ void Engine::prepareF16OverflowSkip() {
             visibility_->prewarmTransparentOverflow(gate);
             if (shadows_) shadows_->prewarmTransparentOverflow(gate);
             if (directLighting_) directLighting_->prewarmTransparentOverflow(gate);
+        }
+        // F16 R7 (second closing review, item 1): dynamic reachability -- a blended material (applied or held) under routed gate bits: the
+        // TRANSPARENCY_BLEND twins of every base the owners may serve, which the gate waits for (transparentGateNeedsBlendForms).
+        if (transparentBlendFormsWanted(facts)) {
+            visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
+            if (shadows_) shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
+            if (directLighting_) directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
         }
     }
     const bool skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets); // F16 ticket 13b: the operand is deleted (the skip runs whenever the list ran)

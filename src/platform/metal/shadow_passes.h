@@ -69,8 +69,9 @@ public:
     void prewarmTransparentOverflow(u32 listBits);
     /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
     [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
-    /// F16 R7 (closing review, item 3): before the load prewarm, whether TRANSPARENCY_BLEND is reachable without a held edit.
-    void setTransparentBlendReachable(bool reachable);
+    /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm: whether TRANSPARENCY_BLEND is
+    /// reachable without a held edit, and no later base yet (OverflowSkipPipelines::beginLoad).
+    void beginTransparentOverflowLoad(bool blendReachable);
     /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
     [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const;
     /// F16 ticket 18a (R7 hook of ticket 22's readiness set): no RT sun kernel exists (no --shadows rt), or the last prepareFrame requested no

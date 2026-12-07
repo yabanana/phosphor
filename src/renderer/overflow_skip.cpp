@@ -5,6 +5,7 @@
 #include "pipeline/pipeline_key.h"
 #include "renderer/transparent_candidates.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace phosphor {
@@ -115,7 +116,8 @@ void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHand
     // F16 R7 (third review, finding 1): a routed load (RASTER_TRANSPORT in its bits) can lose its last routed instance through an edit the
     // BLEND gate never holds (removing BLEND, SceneStore::setMaterial): when another blended material keeps the list, the same frame
     // carries TRANSPARENCY_BLEND, so that twin is waited for at the load too, and held (a hold is counted as a fallback use).  Closing
-    // review, item 3: only when TRANSPARENCY_BLEND is reachable without a held edit (setBlendReachable).
+    // review, item 3: only when TRANSPARENCY_BLEND is reachable without a held edit (beginLoad); otherwise the lane requests it at run time
+    // once a blended material exists (prewarm) and the gate waits for it (second closing review, item 1).
     if ((listBits_ & TRANSPARENCY_RASTER_TRANSPORT) != 0u && blendReachable_) {
         const pipe::PipelineHandle blendTwin = twinFor(cache, base, TRANSPARENCY_BLEND);
         if (blendTwin != pipe::INVALID_PIPELINE) {
@@ -189,7 +191,11 @@ bool OverflowSkipPipelines::ready(const OverflowSkipCache& cache) const {
 
 void OverflowSkipPipelines::prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base, u32 listBits) {
     if (!armed_ || control_ || base == pipe::INVALID_PIPELINE || listBits == 0u) return;
-    if (listBits == TRANSPARENCY_BLEND && !blendReachable_) return; // closing review, item 3: reachable only through a held edit
+    // F16 R7 (second closing review, item 1): a base a later frame may serve, for prewarm() / readyFor() of every gate value (scene load
+    // only: no frame allocates here).
+    if (std::find(laterBases_.begin(), laterBases_.end(), base) == laterBases_.end()) laterBases_.push_back(base);
+    // Closing review, item 3: not reachable at the load; once a blended material exists the lane requests it (prewarm), the gate waits.
+    if (listBits == TRANSPARENCY_BLEND && !blendReachable_) return;
     const pipe::PipelineHandle twin = twinFor(cache, base, listBits);
     if (twin != pipe::INVALID_PIPELINE) cache.waitReady(twin);
 }
@@ -197,13 +203,20 @@ void OverflowSkipPipelines::prewarmTwin(OverflowSkipCache& cache, pipe::Pipeline
 void OverflowSkipPipelines::prewarm(OverflowSkipCache& cache, u32 listBits) {
     if (!armed_ || control_ || listBits == 0u || lastBase_ == pipe::INVALID_PIPELINE) return;
     twinFor(cache, lastBase_, listBits); // requested and cached in twins_, never served here
+    for (const pipe::PipelineHandle base : laterBases_) twinFor(cache, base, listBits); // second closing review, item 1: never waited for
 }
 
 bool OverflowSkipPipelines::readyFor(const OverflowSkipCache& cache, u32 listBits) const {
     if (control_) return true;
     if (lastBase_ == pipe::INVALID_PIPELINE) return false;
-    const auto known = twins_.find((u64{listBits} << 32) | u64{lastBase_});
-    return known != twins_.end() && known->second != pipe::INVALID_PIPELINE && cache.isFinal(known->second);
+    const auto finalTwin = [&](pipe::PipelineHandle base) {
+        const auto known = twins_.find((u64{listBits} << 32) | u64{base});
+        return known != twins_.end() && known->second != pipe::INVALID_PIPELINE && cache.isFinal(known->second);
+    };
+    if (!finalTwin(lastBase_)) return false;
+    for (const pipe::PipelineHandle base : laterBases_) // second closing review, item 1: every base a later frame may serve
+        if (!finalTwin(base)) return false;
+    return true;
 }
 
 OverflowSkipReport overflowSkipReport(const std::array<OverflowSkipCounters, 3>& now, const std::array<OverflowSkipCounters, 3>& atStart,

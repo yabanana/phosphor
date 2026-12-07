@@ -154,6 +154,7 @@ struct Parsed {
     bool routeThin = false;   // F16 R7: /thin=1 on route-toggle
     bool routeStrip = false;  // F16 R7 (second review): /strip=1 on route-toggle (alone)
     bool routeSolo = false;   // F16 R7 (third review): /solo=1 on route-toggle (with /blend=1)
+    bool routeLate = false, routeLateDeclared = false; // F16 R7 (second closing review): /late=1, /declared=1 on route-toggle
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
     bool activationGrow = false; // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1
@@ -392,6 +393,10 @@ Parsed parse(std::string_view scenario) {
                 out.routeStrip = true; // F16 R7 (second review, finding 1): alone (checked after the loop)
             } else if (field == "solo=1" && route == TransparencyValidation::RouteToggle && !out.routeSolo) {
                 out.routeSolo = true; // F16 R7 (third review, finding 1): with /blend=1, without /routed=1 (checked after the loop)
+            } else if (field == "late=1" && route == TransparencyValidation::RouteToggle && !out.routeLate) {
+                out.routeLate = true; // F16 R7 (second closing review, item 1): alone or with /declared=1 (checked after the loop)
+            } else if (field == "declared=1" && route == TransparencyValidation::RouteToggle && !out.routeLateDeclared) {
+                out.routeLateDeclared = true; // F16 R7 (second closing review, item 1): with /late=1 (checked after the loop)
             } else {
                 if (field != "mirror=1" || seenMirror || (route != TransparencyValidation::RouteGlass && route != TransparencyValidation::RouteTwinBlend))
                     return out;
@@ -403,6 +408,8 @@ Parsed parse(std::string_view scenario) {
         }
         if (out.routeStrip && (out.routeRouted || out.routeBlend || out.routeThin)) return out; // /strip=1 changes the toggle: alone
         if (out.routeSolo && (!out.routeBlend || out.routeRouted || out.routeStrip)) return out; // /solo=1: the pane routed at the load, alone
+        if (out.routeLate && (out.routeSolo || out.routeBlend || out.routeRouted || out.routeStrip || out.routeThin)) return out; // /late=1: alone
+        if (out.routeLateDeclared && !out.routeLate) return out;           // /declared=1: the reference of /late=1
         out.ok = true;
         return out;
     }
@@ -1284,6 +1291,8 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
         s.routeThin   = p.routeThin;
         s.routeStrip  = p.routeStrip; // F16 R7 (second review)
         s.routeSolo   = p.routeSolo;  // F16 R7 (third review)
+        s.routeLate         = p.routeLate; // F16 R7 (second closing review)
+        s.routeLateDeclared = p.routeLateDeclared;
         s.environment = RouteEnvironment;
         if (route == RouteToggle) s.toggleTarget = RouteToggleTarget;
     }
@@ -1835,6 +1844,13 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             const bool slabBlend = s.routeRouted || s.routeSolo, slabTransmission = !s.routeStrip && !s.routeSolo;
             slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, slabBlend, 1.0f, slabTransmission, RouteSlabThickness);
             sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, slabBlend, 1.0f, slabTransmission, RouteSphereThickness);
+            if (s.routeLate) { // F16 R7 (second closing review, item 1): liquids (scene-depth thickness, ticket 28): routed without BLEND
+                for (const u32 index : {slabMaterial, sphereMaterial}) {
+                    MaterialDescription liquid = scene.materialDescriptions()[index];
+                    liquid.volume->thicknessSource = ThicknessSource::SceneDepth;
+                    scene.setMaterialDescription(index, liquid);
+                }
+            }
         }
         const EntityID pane = routeInstance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, paneMaterial);
         routeInstance(slab, {0.0f, RouteY, 0.0f}, glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),
@@ -1851,8 +1867,9 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             material.metallicFactor  = 0.0f;
             material.roughnessFactor = 0.0f;
             material.doubleSided     = true;
-            material.blend           = s.routeBlend; // F16 R7: route-toggle/blend=1 starts blended
-            MaterialDescription paneDescription = routeDescription(true, false, 1.0f, true, 0.0f);
+            material.blend           = s.routeBlend || s.routeLateDeclared; // F16 R7: route-toggle/blend=1 (and /late=1/declared=1) starts blended
+            // F16 R7 (second closing review, item 1): /late=1: no transmission, so the blended pane is never routed.
+            MaterialDescription paneDescription = routeDescription(true, false, 1.0f, !s.routeLate, 0.0f);
             if (s.routeThin) { // F16 R7: route-toggle/thin=1
                 SubsurfaceBlock thin;
                 thin.mode   = SubsurfaceMode::Thin;
@@ -2694,6 +2711,19 @@ void TransparencyValidation::update(float, ECS& ecs) {
     }
     // F16 ticket 24: route-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
     if (toggleEvery_ == 0 || route_.empty() || spec(scenario_).route != RouteToggle) return;
+    if (spec(scenario_).routeLate) { // F16 R7 (second closing review, item 1): one BLEND add, one un-routing edit, nothing after
+        ++updates_;
+        if (updates_ == toggleEvery_ && !spec(scenario_).routeLateDeclared) {
+            ecs.getComponent<MaterialComponent>(route_[0]).blend = true; // the pane (mutable access marks the change)
+            toggleEvent_ = true;
+        } else if (updates_ == toggleEvery_ + 1u && route_.size() == 3u) {
+            ecs.destroyEntity(route_[1]); // the slab and the sphere: removing the routed instances is never held
+            ecs.destroyEntity(route_[2]);
+            route_.resize(1);
+            toggleEvent_ = true;
+        }
+        return;
+    }
     if (++updates_ % toggleEvery_ != 0) return;
     MaterialComponent& m = ecs.getComponent<MaterialComponent>(route_[0]); // mutable access marks the change
     if (spec(scenario_).routeStrip) std::swap(m.extension, routeStripped_); // F16 R7 (second review): the extension removed / restored

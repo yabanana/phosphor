@@ -198,6 +198,14 @@ bool transparentBlendReachable(const TransparentListFacts& facts) {
     return transparentKernelsWanted(facts) && facts.blendMaterials > 0u;
 }
 
+bool transparentGateNeedsBlendForms(const TransparentListFacts& facts) {
+    return (transparentGateBits(facts) & TRANSPARENCY_RASTER_TRANSPORT) != 0u;
+}
+
+bool transparentBlendFormsWanted(const TransparentListFacts& facts) {
+    return transparentGateNeedsBlendForms(facts) && u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} > 0u;
+}
+
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;
     return (allocated || listRuns) && differs;

@@ -94,6 +94,15 @@ struct TransparencyScenarioSpec {
     // only featured material: the first toggle un-blends it, which activates the lobe guide (full union) and takes the list bits from
     // BLEND | RASTER_TRANSPORT to BLEND in the same frame.
     bool routeSolo = false;
+    // F16 R7 (second closing review, item 1): /late=1 (alone, or with /declared=1): the slab and the sphere keep plain route-toggle's
+    // library materials as liquids (transmission and a scene-depth volume thickness, ticket 28; NOT blended: routed as liquids) and the
+    // pane's entity material has no transmission (never routed), opaque at the load: a routed load without a blended material, so
+    // TRANSPARENCY_BLEND is not reachable at the load.  The schedule replaces the toggle: update N (= --material-toggle-every) blends the pane (a run-time BLEND add while the
+    // slab and the sphere are routed), update N + 1 destroys the slab and the sphere (an un-routing edit, never held: the list bits go to
+    // BLEND; their library materials stay, so no feature union changes), nothing after.  /declared=1: the pane is blended at the load,
+    // update N changes nothing, update N + 1 is the same: the reference whose final frame the run-time add must equal.
+    bool routeLate = false;
+    bool routeLateDeclared = false;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     bool grazing = false;        // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth (every pane yawed about its own Y axis by RasterGrazingYawDegrees)
