@@ -69,6 +69,10 @@ public:
     [[nodiscard]] u32   burstMesh() const { return burstMesh_; }
     [[nodiscard]] u32   burstMaterial() const { return burstMaterial_; }
     [[nodiscard]] bool  staticHierarchy() const { return staticHierarchy_; }
+    /// staticTouch(): every static parent moves once, on update 0 -- its children are then recomputed by the dirty-parent
+    /// path, so a later failure isolates what happened after it (e.g. a reallocation) from the load.
+    [[nodiscard]] bool  staticTouch() const { return staticTouch_; }
+    [[nodiscard]] u32   staticParents() const { return static_cast<u32>(staticParents_.size()); }
     /// Half extent of the scene slab in x and z.
     [[nodiscard]] float extent() const { return extent_; }
     /// Entities of the instances currently alive (roots and satellites).
@@ -98,6 +102,7 @@ private:
     u32   burstMaterial_   = 0;
     u32   burstsDone_      = 0;
     bool  staticHierarchy_ = false;
+    bool  staticTouch_     = false;
     float extent_          = 300.0f;
 
     u32 meshBase_ = 0;                // handle of the first mesh
@@ -106,6 +111,7 @@ private:
 
     std::vector<Record>   records_;   // every live instance (roots + satellites)
     std::vector<u32>      leaves_;    // indices into records_: churnable leaf roots
+    std::vector<u32>      staticParents_; // --scene-static-hierarchy: indices into records_ of the static parents
     std::vector<EntityID> lights_;
     u64  frame_ = 0;
 };

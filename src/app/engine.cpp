@@ -1331,6 +1331,7 @@ void Engine::switchTestBench(TestBenchType type) {
     benchParams.burstMesh         = options_.sceneBurstMesh;
     benchParams.burstMaterial     = options_.sceneBurstMaterial;
     benchParams.staticHierarchy   = options_.sceneStaticHierarchy;
+    benchParams.staticTouch       = options_.sceneStaticTouch;
     benchParams.cullingScript     = options_.cullingScript;
     activeBench_ = createTestBench(type, benchParams);
     LOG_INFO("Switching to test bench: %s", activeBench_->getName());

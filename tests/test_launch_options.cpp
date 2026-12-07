@@ -528,6 +528,13 @@ TEST_CASE("launch options: F16 closure OIT5 sixth review burst rigs and --scene-
     CHECK_FALSE(parse({"--scene-burst-count", "2"}, o, err)); // needs --scene-burst-every
     CHECK(err.find("--scene-burst-every") != std::string::npos);
     CHECK_FALSE(parse({"--scene-burst-mesh", "x"}, o, err));
+    LaunchOptions t;
+    CHECK_FALSE(t.sceneStaticTouch);
+    REQUIRE(parse({"--scene-static-hierarchy", "--scene-static-touch"}, t, err));
+    CHECK(t.sceneStaticTouch);
+    LaunchOptions u;
+    CHECK_FALSE(parse({"--scene-static-touch"}, u, err)); // needs --scene-static-hierarchy
+    CHECK(err.find("--scene-static-hierarchy") != std::string::npos);
 }
 
 TEST_CASE("bench report: schema v5 scene and cpu_phases objects") {

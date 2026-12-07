@@ -69,6 +69,7 @@ MillionInstances::MillionInstances(const TestBenchParams& params) {
     burstMesh_  = params.burstMesh;
     burstMaterial_   = std::min(params.burstMaterial, 2u);
     staticHierarchy_ = params.staticHierarchy;
+    staticTouch_     = params.staticHierarchy && params.staticTouch;
     // The slab keeps the instance density of the 1M default whatever N is.
     extent_ = std::max(20.0f, 300.0f * std::cbrt(static_cast<float>(instances_) / static_cast<float>(DEFAULT_INSTANCES)));
 }
@@ -261,8 +262,12 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
         records_.push_back({createInstance(ecs, rng, xf, nullptr, parent)});
         if (depth < MAX_SATELLITE_DEPTH) eligible.push_back({rec, depth});
     }
-    if (staticHierarchy_) // a parent never joins the churn (destroying it would orphan its satellites)
+    staticParents_.clear();
+    if (staticHierarchy_) { // a parent never joins the churn (destroying it would orphan its satellites)
+        for (u32 r : leaves_)
+            if (isParent[r]) staticParents_.push_back(r);
         leaves_.erase(std::remove_if(leaves_.begin(), leaves_.end(), [&](u32 r) { return isParent[r] != 0; }), leaves_.end());
+    }
     // Instances the loops above could not place as satellites (no moving root
     // to hang them on) become leaf roots, so the requested count is exact.
     while (records_.size() < instances_) {
@@ -319,6 +324,16 @@ void MillionInstances::update(float dt, ECS& ecs) {
             xf.rotation = glm::normalize(spin * xf.rotation);
             xf.updateMatrix();
             if (++at == n) at = 0;
+        }
+    }
+
+    // Sixth review rig: --scene-static-touch moves every static parent once (a translation: the store lists it as a dirty
+    // parent and the GPU recomputes its subtree).
+    if (staticTouch_ && frame_ == 0) {
+        for (u32 r : staticParents_) {
+            TransformComponent& xf = ecs.getComponent<TransformComponent>(records_[r].entity);
+            xf.position.y += 0.5f;
+            xf.updateMatrix();
         }
     }
 

@@ -213,6 +213,42 @@ TEST_CASE("bench 8: --scene-static-hierarchy hangs the satellites off static roo
     CHECK(motionParents > 0u);
 }
 
+TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on update 0 (F16 closure OIT5)") {
+    TestBenchParams p = smallParams(2000);
+    p.staticHierarchy   = true;
+    p.staticTouch       = true;
+    p.dynamicCpuPercent = 0.0f;
+    Bench8 b(p);
+    auto& bench = dynamic_cast<MillionInstances&>(*b.bench);
+    REQUIRE(bench.staticTouch());
+    REQUIRE(bench.staticParents() > 0u);
+    std::set<EntityID> parents;
+    for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities()) {
+        const EntityID parent = b.ecs.getComponent<HierarchyComponent>(e).parent;
+        if (!b.ecs.hasComponent<HierarchyComponent>(parent)) parents.insert(parent);
+    }
+    CHECK(parents.size() == bench.staticParents());
+    std::map<EntityID, float> y;
+    for (EntityID e : parents) y[e] = b.ecs.getComponent<TransformComponent>(e).position.y;
+    b.ecs.endFrame();
+    b.bench->update(1.0f / 60.0f, b.ecs); // update 0: every static parent moves, nothing else
+    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).position.y == doctest::Approx(y[e] + 0.5f));
+    b.ecs.endFrame();
+    b.bench->update(1.0f / 60.0f, b.ecs); // update 1: once
+    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).position.y == doctest::Approx(y[e] + 0.5f));
+    // Control: without --scene-static-touch the parents stay.
+    p.staticTouch = false;
+    Bench8 c(p);
+    CHECK_FALSE(dynamic_cast<MillionInstances&>(*c.bench).staticTouch());
+    std::map<EntityID, float> y0;
+    for (EntityID e : c.ecs.getArray<HierarchyComponent>().entities()) {
+        const EntityID parent = c.ecs.getComponent<HierarchyComponent>(e).parent;
+        if (!c.ecs.hasComponent<HierarchyComponent>(parent)) y0[parent] = c.ecs.getComponent<TransformComponent>(parent).position.y;
+    }
+    c.bench->update(1.0f / 60.0f, c.ecs);
+    for (const auto& [e, value] : y0) CHECK(c.ecs.getComponent<TransformComponent>(e).position.y == value);
+}
+
 TEST_CASE("bench 8: --scene-blend makes every N-th library material BLEND, nothing else changes (F16 closure OIT5)") {
     Bench8 plain(smallParams(2000));
     TestBenchParams p = smallParams(2000);

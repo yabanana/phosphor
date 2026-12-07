@@ -157,6 +157,7 @@ namespace phosphor {
 //   --scene-burst-mesh K  bench 8: burst k's roots all use mesh (K + k) % meshes (default: random meshes)
 //   --scene-burst-material own|none|random  bench 8: burst roots with an own material always / never / ~1 % (default)
 //   --scene-static-hierarchy  bench 8: the satellites hang off static roots (no motion parent; F16 closure, OIT5 sixth review)
+//   --scene-static-touch      bench 8: with --scene-static-hierarchy, every static parent moves once, on update 0
 //   --cull-distance D  F5.5: instances farther than D from the camera are
 //                      culled (0 = off)
 //   --cull-min-pixels P  F5.5: instances whose projected size is below P
@@ -432,6 +433,7 @@ struct LaunchOptions {
     u32         sceneBurstMesh   = ~0u;   // --scene-burst-mesh K (~0u = random meshes)
     u32         sceneBurstMaterial = 0;   // --scene-burst-material: 0 random, 1 own, 2 none
     bool        sceneStaticHierarchy = false; // --scene-static-hierarchy
+    bool        sceneStaticTouch = false;     // --scene-static-touch
     float       cullDistance     = 0.0f;  // --cull-distance D (0 = off)
     float       cullMinPixels    = 0.0f;  // --cull-min-pixels P (0 = off)
     u32         debugGpuScene    = 0;     // --debug-gpu-scene N: exact readback check every N frames (0 = off)

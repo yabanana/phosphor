@@ -420,6 +420,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else { error = "--scene-burst-material: expected own, none or random"; return false; }
         } else if (arg == "--scene-static-hierarchy") {
             out.sceneStaticHierarchy = true;
+        } else if (arg == "--scene-static-touch") {
+            out.sceneStaticTouch = true;
         } else if (arg == "--cull-distance") {
             if (!needFloat(out.cullDistance)) return false;
             if (out.cullDistance < 0.0f) {
@@ -1494,6 +1496,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     if (!out.rtProxyManifestPath.empty() && !out.rtProxyManifest) {
         error = "--rt-proxy-manifest requires --rt-proxy manifest";
+        return false;
+    }
+    if (out.sceneStaticTouch && !out.sceneStaticHierarchy) {
+        error = "--scene-static-touch needs --scene-static-hierarchy";
         return false;
     }
     if (out.sceneBurstCount > 1 && out.sceneBurstEvery == 0) {
