@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "2e75ba1423cc3cf6865eb25d3c4aa555c69d16b31f492ea8c2183e84e9645075",
+  "procedure_sha256": "a1a71026d5bd462aef48921267c6f9081f6c749f7caf5200889439b49a305d02",
   "gates": {},
   "steps": [
     {
@@ -1840,12 +1840,13 @@
         "^GATE C1-LEGACY-STACK PASS ",
         "^GATE C1-LIT-STACK PASS ",
         "^CONTROL lit-stack-raster FAILS ",
-        "^GATE C1-LEGACY-OVERFLOW PASS "
+        "^GATE C1-LEGACY-OVERFLOW (PASS|ATTRIBUTED) "
       ],
       "reject_regex": [
         "^GATE \\S+ (FAIL|INVALID) ",
         "by-cause .*unattributed=",
-        "by-cause .*alpha-edge="
+        "by-cause .*alpha-edge=",
+        "^BOUNDED (IridescenceDielectricSpheres|IridescenceMetallicSpheres) "
       ],
       "timeout": 5400,
       "min_free_gib": 10

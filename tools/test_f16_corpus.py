@@ -1844,6 +1844,39 @@ class LegacyVariantTest(unittest.TestCase):
         code, out, err = self.evaluate(fx, columns="legacy-ovf")
         self.assertEqual(code, 1, out + err)
         self.assertEqual(line_of(out, "GATE C1-LEGACY-OVERFLOW "), f"GATE C1-LEGACY-OVERFLOW FAIL {CC}:blend-kept-opaque-cut-2px")
+        self.assertNotIn("BOUNDED", out)
+
+    def test_the_overflow_divergence_is_bounded(self):
+        # G43b review item 3: one ClearCoatTest pixel stays mismatched under the forced overflow (the transparency pass's indexed
+        # overflow draw keeps a textured mip-boundary fragment its meshlet twin cuts): up to LEGACY_OVERFLOW_BOUND_PX mismatched pixels
+        # per model are a bounded divergence (ATTRIBUTED), one more fails.
+        self.assertEqual(fc.LEGACY_OVERFLOW_BOUND_PX, 1)
+        fx = Fixture(self, (CC,))
+        self.captures(fx, "lg-ovf-", overflow=1, blend_kept=True)
+        rows = copy.copy(fx.images[("lg-ovf-c1-rows", CC)])
+        put(rows, *self.TEXELS[1], EMPTY)  # one of the two rows the opaque test cut
+        fx.images[("lg-ovf-c1-rows", CC)] = rows
+        fx.reports[("lg-ovf-c1-rows", CC)]["transparency"]["covered_pixels_last"] -= 1
+        code, out, err = self.evaluate(fx, columns="legacy-ovf")
+        self.assertEqual(code, 7, out + err)
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-OVERFLOW "), "GATE C1-LEGACY-OVERFLOW ATTRIBUTED 1 models, bounded divergence")
+        self.assertIn(f"BOUNDED {CC} lg-ovf- mismatched 1px limit 1", out.splitlines())
+        # the bound applies to the overflow gate only: the same pixel fails C1-LEGACY-FOOTPRINT
+        fx = self.fixture(blend_kept=True)
+        rows = copy.copy(fx.images[("lg-c1-rows", CC)])
+        put(rows, *self.TEXELS[1], EMPTY)
+        fx.images[("lg-c1-rows", CC)] = rows
+        fx.reports[("lg-c1-rows", CC)]["transparency"]["covered_pixels_last"] -= 1
+        code, out, err = self.evaluate(fx)
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-FOOTPRINT "), f"GATE C1-LEGACY-FOOTPRINT FAIL {CC}:blend-kept-opaque-cut-1px")
+        # an INVALID overflow input is never bounded
+        fx = Fixture(self, (CC,))
+        self.captures(fx, "lg-ovf-", overflow=1, blend_kept=True)
+        fx.images[("lg-ovf-c1-rows", CC)] = rows
+        fx.reports[("lg-ovf-c1-rows", CC)]["transparency"]["covered_pixels_last"] -= 1
+        fx.reports[("lg-ovf-c0", CC)]["meshlets"]["overflow_frames"] = 0
+        code, out, err = self.evaluate(fx, columns="legacy-ovf")
+        self.assertTrue(line_of(out, "GATE C1-LEGACY-OVERFLOW INVALID "), out + err)
 
     def test_the_apple9_variant(self):
         fx = Fixture(self, (CC,))
