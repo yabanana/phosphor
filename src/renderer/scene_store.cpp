@@ -1696,6 +1696,7 @@ u32 SceneStore::heldBlendInstanceCount() const {
     return n;
 }
 void SceneStore::requestFullUpload() { impl_->fullRequested_ = true; } // F16 closure (OIT5, third review item 1)
+bool SceneStore::fullUploadRequested() const { return impl_->fullRequested_; } // fifth review item 4
 void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
     if (impl_->routingEnabled_ == enabled && impl_->routeAll_ == routeAll) return;
     impl_->routingEnabled_ = enabled;

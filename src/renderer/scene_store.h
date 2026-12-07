@@ -155,6 +155,9 @@ public:
     /// sync (stats().forcedFull), uploaded like any full upload (stats().structure, uploadBytes) but not an own structure
     /// change (stats().ownStructure: fifth review item 3).
     void requestFullUpload();
+    /// F16 closure (OIT5, fifth review item 4): a whole upload is pending -- the next sync() is a forced full
+    /// (RtProxyTransitionCheck defers its edit to a sync that takes the delta path).
+    [[nodiscard]] bool fullUploadRequested() const;
 
     /// F16 (ticket 06, directive R7): the BLEND gate, open by default.  While it is closed an edit that would newly set
     /// MATERIAL_FLAG_BLEND on a material is held: the mirror record (and so the GPU record) stays without the bit and

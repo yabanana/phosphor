@@ -196,10 +196,12 @@ def evaluate(case: Case, status: dict, text: str, report, report_error: str | No
                 failures.append("deformation executed no BLAS compaction")
     transition_evidence = None
     if case.transition:
+        # F16 closure (OIT5, fifth review item 4): forced_full = syncs at which the engine deferred the edit because a forced
+        # full was pending, unacquired_redo = promotions undone because their iteration had no drawable (optional: older lines).
         pattern = (r"^RT-PROXY-TRANSITION (mask|emissive|reassign|full-upload) mesh (\d+) source (\d+) "
                    r"before (\d+) after (\d+) material_full ([01]) instances_full ([01]) "
-                   r"material_records (\d+) instance_records (\d+) applied ([01]) promoted ([01]) verified ([01]) "
-                   r"\| (PASS|FAIL)(?:[: ].*)?$")
+                   r"material_records (\d+) instance_records (\d+) applied ([01]) promoted ([01]) verified ([01])"
+                   r"(?: forced_full (\d+) unacquired_redo (\d+))? \| (PASS|FAIL)(?:: (.*))?$")
         records = list(re.finditer(pattern, text, re.M))
         if not records:
             failures.append("missing proxy-transition evidence; checker PASS alone is insufficient")
@@ -207,8 +209,11 @@ def evaluate(case: Case, status: dict, text: str, report, report_error: str | No
             match = records[-1]
             keys = ("mesh", "source", "before", "after", "material_full", "instances_full", "material_records",
                     "instance_records", "applied", "promoted", "verified")
-            transition_evidence = {"mode": match[1], **dict(zip(keys, map(int, match.groups()[1:12]))), "status": match[13]}
+            transition_evidence = {"mode": match[1], **dict(zip(keys, map(int, match.groups()[1:12]))),
+                                   "forced_full": int(match[13] or 0), "unacquired_redo": int(match[14] or 0),
+                                   "status": match[15], "error": match[16] or ""}
             e = transition_evidence
+            before_transition = len(failures)
             if e["mode"] != case.transition or e["status"] != "PASS" or not all(e[k] == 1 for k in ("applied", "promoted", "verified")):
                 failures.append("proxy transition did not apply, promote and verify the requested change")
             if not (e["mesh"] < 0xffffffff and 0 < e["before"] < e["source"] == e["after"]):
@@ -221,6 +226,11 @@ def evaluate(case: Case, status: dict, text: str, report, report_error: str | No
                     failures.append("reassignment transition did not exercise instance deltas")
             elif e["material_full"] or e["material_records"] <= 0:
                 failures.append("material transition did not exercise material deltas")
+            # Fifth review item 4: when forced full uploads (dropped drawables) touched the transition, a failure names them, and
+            # the engine's own error if it blames one.
+            if len(failures) > before_transition and (e["forced_full"] or e["unacquired_redo"] or "forced full" in e["error"]):
+                failures.append(f"proxy transition met forced full uploads: forced_full {e['forced_full']} "
+                                f"unacquired_redo {e['unacquired_redo']}" + (f" ({e['error']})" if e["error"] else ""))
         if not isinstance(rt, dict) or rt.get("proxy_mode") != "manifest":
             failures.append("proxy transition requires an active measured manifest")
         # These cases use primary diagnostics, warmup=0 and a fixed extent:
@@ -304,6 +314,17 @@ def self_test():
     for key, value in (("probe_rays", 21*512), ("blas_builds", 103), ("compactions", 103)):
         bad = copy.deepcopy(transition_report); bad["rt"][key] = value
         expect(False, transition, status, text + marker, bad)
+    # Fifth review item 4: the engine line with the deferral fields; a pass after deferrals and a redo, a fail named by its
+    # forced full, and the delta rule still judged.
+    deferred = marker.replace("verified 1 | PASS", "verified 1 forced_full 2 unacquired_redo 1 | PASS")
+    expect(True, transition, status, text + deferred, transition_report)
+    expect(False, transition, status, text + deferred.replace("material_records 1", "material_records 0"), transition_report)
+    forced_fail = marker.replace("verified 1 | PASS", "verified 0 forced_full 0 unacquired_redo 0 | FAIL: forced full upload on "
+                                 "the check frame 8: the edit took no upload path under test")
+    named = evaluate(transition, status, text + forced_fail, transition_report)
+    if named["passed"] or not any("forced full upload on the check frame 8" in f for f in named["failures"]):
+        raise RuntimeError(f"evaluator fixture {tests} failed: a forced-full failure is not named: {named}")
+    tests += 1
     full = Case("transition-full", [], transition="full-upload", require_zero_allocations=False)
     full_marker = marker.replace("mask mesh", "full-upload mesh").replace("material_full 0", "material_full 1").replace("instances_full 0", "instances_full 1").replace("material_records 1", "material_records 0")
     expect(True, full, status, text + full_marker, transition_report)

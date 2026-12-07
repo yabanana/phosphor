@@ -49,9 +49,9 @@ struct Fixture {
         REQUIRE(control.arm(mode,ecs,scene,store,proxy));
         sync(); // settle the deliberately non-protecting preparation
         REQUIRE(control.afterSync(store,proxy));
-        REQUIRE(control.beforeSync(7,ecs,scene));
+        REQUIRE(control.beforeSync(7,ecs,scene,store));
         CHECK_FALSE(control.status().applied);
-        REQUIRE(control.beforeSync(8,ecs,scene));
+        REQUIRE(control.beforeSync(8,ecs,scene,store));
         sync();
     }
 };
@@ -83,9 +83,26 @@ TEST_CASE("RT proxy transition exercises material delta assignment and full-uplo
     }
 }
 
-TEST_CASE("F16 closure OIT5 fourth review item 4: a forced full on the check frame is accepted in every mode") {
-    // The engine requests a whole upload after an unacquired iteration; when that forced full is the check frame's sync, the
-    // edit arrives in full buffers with empty delta arrays -- the delta-path modes must accept it (and still verify the rest).
+namespace {
+// The mode-specific upload path of the checked sync (what tools/f9_check.py also judges from the line).
+void checkUploadPath(const RtProxyTransitionCheck& control, RtProxyTransition mode) {
+    const auto& st = control.status();
+    if (mode == RtProxyTransition::FullUpload) {
+        CHECK(st.materialFull);
+        CHECK(st.instancesFull);
+        CHECK(st.materialRecords == 0);
+        CHECK(st.instanceRecords == 0);
+    } else if (mode == RtProxyTransition::Reassign) {
+        CHECK_FALSE(st.instancesFull);
+        CHECK(st.instanceRecords > 0);
+    } else {
+        CHECK_FALSE(st.materialFull);
+        CHECK(st.materialRecords > 0);
+    }
+}
+} // namespace
+
+TEST_CASE("F16 closure OIT5 fifth review item 4: with a forced full pending the edit waits for a sync that takes the path under test") {
     for (auto mode : {RtProxyTransition::Mask,RtProxyTransition::Emissive,RtProxyTransition::Reassign,RtProxyTransition::FullUpload}) {
         CAPTURE(rtProxyTransitionName(mode));
         Fixture f;
@@ -93,29 +110,106 @@ TEST_CASE("F16 closure OIT5 fourth review item 4: a forced full on the check fra
         REQUIRE(control.arm(mode,f.ecs,f.scene,f.store,f.proxy));
         f.sync();
         REQUIRE(control.afterSync(f.store,f.proxy));
-        REQUIRE(control.beforeSync(8,f.ecs,f.scene));
-        f.store.requestFullUpload(); // the previous iteration was unacquired
+        // The previous iteration was unacquired: the engine requested a whole upload, so the coming sync is a forced full.
+        f.store.requestFullUpload();
+        REQUIRE(f.store.fullUploadRequested());
+        REQUIRE(control.beforeSync(8,f.ecs,f.scene,f.store));
+        CHECK_FALSE(control.status().applied); // deferred
+        CHECK(control.status().forcedDeferrals == 1u);
         f.sync();
         REQUIRE(f.store.stats().forcedFull);
+        CHECK_FALSE(f.store.fullUploadRequested());
+        CHECK(control.afterSync(f.store,f.proxy)); // nothing applied: nothing checked
+        CHECK_FALSE(control.status().promoted);
+        REQUIRE(control.beforeSync(9,f.ecs,f.scene,f.store));
+        CHECK(control.status().applied);
+        f.sync();
+        REQUIRE_FALSE(f.store.stats().forcedFull);
         f.reload();
-        CHECK(control.afterSync(f.store,f.proxy));
-        CHECK(control.status().forcedFull);
+        REQUIRE(control.afterSync(f.store,f.proxy));
         CHECK(control.status().promoted);
-        CHECK(control.status().materialFull);
-        CHECK(control.status().instancesFull);
+        checkUploadPath(control,mode);
         REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
         CHECK(control.complete());
         CHECK(control.finish());
-        CHECK(control.line().find(" | PASS") != std::string::npos);
+        CHECK(control.line().find(" verified 1 forced_full 1 unacquired_redo 0 | PASS") != std::string::npos);
     }
-    // Control: without the forced full a delta-path mode still rejects full buffers -- the same frame through a library growth
-    // (the FullUpload mode's own path) under Mask expectations fails.
+}
+
+TEST_CASE("F16 closure OIT5 fifth review item 4: a promotion whose iteration was unacquired is undone and applied again on delta syncs") {
+    for (auto mode : {RtProxyTransition::Mask,RtProxyTransition::Emissive,RtProxyTransition::Reassign,RtProxyTransition::FullUpload}) {
+        CAPTURE(rtProxyTransitionName(mode));
+        Fixture f;
+        RtProxyTransitionCheck control;
+        f.stage(control,mode); // the edit applied on frame 8 and synced
+        f.reload();
+        REQUIRE(control.afterSync(f.store,f.proxy));
+        REQUIRE(control.status().promoted);
+        // That iteration had no drawable: its deltas never reached the GPU; the engine requests a whole upload.
+        control.noteUnacquired();
+        CHECK_FALSE(control.status().promoted);
+        CHECK_FALSE(control.status().applied);
+        CHECK(control.status().unacquiredRedos == 1u);
+        f.store.requestFullUpload();
+        REQUIRE(control.beforeSync(9,f.ecs,f.scene,f.store)); // the forced full: the undo waits
+        CHECK(control.status().forcedDeferrals == 1u);
+        f.sync();
+        REQUIRE(f.store.stats().forcedFull);
+        REQUIRE(control.afterSync(f.store,f.proxy));
+        control.noteUnacquired(); // a later unacquired iteration without a promotion changes nothing
+        CHECK(control.status().unacquiredRedos == 1u);
+        REQUIRE(control.beforeSync(10,f.ecs,f.scene,f.store)); // the undo: the prepared state again
+        CHECK_FALSE(control.status().applied);
+        f.sync();
+        REQUIRE_FALSE(f.store.stats().forcedFull);
+        if (mode == RtProxyTransition::Reassign || mode == RtProxyTransition::FullUpload) CHECK(f.store.stats().instanceRecords > 0);
+        else CHECK(f.store.stats().materialRecords > 0);
+        REQUIRE(control.afterSync(f.store,f.proxy));
+        REQUIRE(control.beforeSync(11,f.ecs,f.scene,f.store)); // the redo
+        CHECK(control.status().applied);
+        f.sync();
+        REQUIRE_FALSE(f.store.stats().forcedFull);
+        REQUIRE(control.afterSync(f.store,f.proxy)); // the mesh is still promoted (no demotion without a reload)
+        CHECK(control.status().promoted);
+        checkUploadPath(control,mode);
+        REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
+        CHECK(control.complete());
+        CHECK(control.finish());
+        CHECK(control.line().find(" verified 1 forced_full 1 unacquired_redo 1 | PASS") != std::string::npos);
+        // Once verified, an unacquired iteration is no longer a redo.
+        control.noteUnacquired();
+        CHECK(control.status().unacquiredRedos == 1u);
+        CHECK(control.complete());
+    }
+}
+
+TEST_CASE("F16 closure OIT5 fifth review item 4: a forced full on the check frame fails, naming the frame; full buffers fail delta modes") {
+    // beforeSync never applies the edit with a request pending; a request appearing after it (a broken invariant) must fail.
+    for (auto mode : {RtProxyTransition::Mask,RtProxyTransition::Emissive,RtProxyTransition::Reassign,RtProxyTransition::FullUpload}) {
+        CAPTURE(rtProxyTransitionName(mode));
+        Fixture f;
+        RtProxyTransitionCheck control;
+        REQUIRE(control.arm(mode,f.ecs,f.scene,f.store,f.proxy));
+        f.sync();
+        REQUIRE(control.afterSync(f.store,f.proxy));
+        REQUIRE(control.beforeSync(8,f.ecs,f.scene,f.store));
+        REQUIRE(control.status().applied);
+        f.store.requestFullUpload();
+        f.sync();
+        REQUIRE(f.store.stats().forcedFull);
+        f.reload();
+        CHECK_FALSE(control.afterSync(f.store,f.proxy));
+        CHECK_FALSE(control.finish());
+        CHECK(control.line().find(" | FAIL: forced full upload on the check frame 8") != std::string::npos);
+    }
+    // Control: without a forced full a delta-path mode still rejects full buffers -- a library growth (the FullUpload mode's own
+    // path) under Mask expectations fails.
     Fixture f;
     RtProxyTransitionCheck control;
     REQUIRE(control.arm(RtProxyTransition::Mask,f.ecs,f.scene,f.store,f.proxy));
     f.sync();
     REQUIRE(control.afterSync(f.store,f.proxy));
-    REQUIRE(control.beforeSync(8,f.ecs,f.scene));
+    REQUIRE(control.beforeSync(8,f.ecs,f.scene,f.store));
     auto material = GPUMaterial{};
     material.baseColor[3] = 1;
     material.baseColorTex = material.normalTex = material.metallicRoughnessTex = material.occlusionTex = material.emissiveTex =

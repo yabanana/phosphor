@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <utility>
 
 namespace phosphor {
@@ -57,6 +58,7 @@ bool RtProxyTransitionCheck::arm(RtProxyTransition mode, ECS& ecs, GpuScene& sce
         const u32 material = store.instances()[slot].materialIndex;
         if (material >= store.materials().size()) continue;
         target_ = entity;
+        originalMaterialIndex_ = instance.materialIndex;
         status_.mesh = instance.meshHandle;
         status_.sourceIndices = selection.sourceIndexCount;
         status_.initialIndices = selection.proxyIndexCount;
@@ -73,10 +75,29 @@ bool RtProxyTransitionCheck::arm(RtProxyTransition mode, ECS& ecs, GpuScene& sce
     return true;
 }
 
-bool RtProxyTransitionCheck::beforeSync(u32 frame, ECS& ecs, GpuScene& scene) {
+bool RtProxyTransitionCheck::beforeSync(u32 frame, ECS& ecs, GpuScene& scene, const SceneStore& store) {
     if (!status_.error.empty()) return false;
-    if (status_.applied || frame < 8) return true;
+    promotedThisSync_ = false;
+    if ((status_.applied && !undo_) || frame < 8) return true;
     if (!ecs.hasComponent<MeshInstanceComponent>(target_)) return fail("transition entity disappeared");
+    // F16 closure (OIT5, fifth review item 4): the coming sync is a forced full (the previous iteration had no drawable): the
+    // edit's records would vanish in whole buffers, so the edit (or its undo) waits for a sync that takes the delta path.
+    if (store.fullUploadRequested()) {
+        ++status_.forcedDeferrals;
+        return true;
+    }
+    if (undo_) {
+        // The promoted edit never reached the GPU (noteUnacquired): restore the prepared state on this sync, apply the edit again
+        // on the next one, so its own sync exercises the upload mode under test.
+        if (status_.mode == RtProxyTransition::Mask || status_.mode == RtProxyTransition::Emissive) {
+            if (!ecs.hasComponent<MaterialComponent>(target_)) return fail("prepared material disappeared");
+            ecs.getComponent<MaterialComponent>(target_) = component(baseMaterial_);
+        } else {
+            ecs.getComponent<MeshInstanceComponent>(target_).materialIndex = originalMaterialIndex_;
+        }
+        undo_ = false;
+        return true;
+    }
     if (status_.mode == RtProxyTransition::Mask || status_.mode == RtProxyTransition::Emissive) {
         if (!ecs.hasComponent<MaterialComponent>(target_)) return fail("prepared material disappeared");
         auto& m = ecs.getComponent<MaterialComponent>(target_);
@@ -87,7 +108,20 @@ bool RtProxyTransitionCheck::beforeSync(u32 frame, ECS& ecs, GpuScene& scene) {
         ecs.getComponent<MeshInstanceComponent>(target_).materialIndex = preparedMaterial_;
     }
     status_.applied = true;
+    checkFrame_ = frame;
     return true;
+}
+
+void RtProxyTransitionCheck::noteUnacquired() {
+    // F16 closure (OIT5, fifth review item 4): the iteration whose sync promoted the check produced no frame -- its deltas never
+    // reached the GPU (the next sync is a forced full).  Undo the edit and apply it again on delta syncs, so the run still proves
+    // the upload mode under test reached the GPU.
+    if (!status_.error.empty() || !promotedThisSync_ || status_.verified) return;
+    promotedThisSync_ = false;
+    status_.promoted = false;
+    status_.applied = false;
+    undo_ = true;
+    ++status_.unacquiredRedos;
 }
 
 bool RtProxyTransitionCheck::afterSync(const SceneStore& store, const RtProxyGeometry& geometry) {
@@ -98,13 +132,13 @@ bool RtProxyTransitionCheck::afterSync(const SceneStore& store, const RtProxyGeo
     status_.instancesFull = stats.fullInstances;
     status_.materialRecords = stats.materialRecords;
     status_.instanceRecords = stats.instanceRecords;
-    status_.forcedFull = stats.forcedFull;
-    if (status_.mode == RtProxyTransition::FullUpload || stats.forcedFull) {
-        // F16 closure (OIT5, fourth review item 4): a forced full (the sync after an unacquired iteration) carries the edit of
-        // this check frame in the whole buffers, whatever the mode: the delta-path expectation is replaced by the full-upload one.
+    // F16 closure (OIT5, fifth review item 4): beforeSync applies the edit only when no forced full is pending, so a forced full
+    // here is a broken invariant, never a pass (it would prove no upload mode): named, with the check frame.
+    if (stats.forcedFull)
+        return fail("forced full upload on the check frame " + std::to_string(checkFrame_) + ": the edit took no upload path under test");
+    if (status_.mode == RtProxyTransition::FullUpload) {
         if (!stats.fullMaterials || !stats.fullInstances || !store.materialDeltas().empty() || !store.instanceDeltas().empty())
-            return fail(stats.forcedFull ? "forced full upload did not produce full buffers with empty delta arrays"
-                                         : "full-upload control did not produce full buffers with empty delta arrays");
+            return fail("full-upload control did not produce full buffers with empty delta arrays");
     } else if (status_.mode == RtProxyTransition::Reassign) {
         if (stats.fullInstances || store.instanceDeltas().empty()) return fail("reassignment did not use instance deltas");
     } else {
@@ -131,6 +165,7 @@ bool RtProxyTransitionCheck::afterSync(const SceneStore& store, const RtProxyGeo
     if ((status_.mode == RtProxyTransition::Reassign || status_.mode == RtProxyTransition::FullUpload) &&
         expectedMaterialIndex_ != preparedMaterial_) return fail("material reassignment did not reach SceneStore");
     status_.promoted = true;
+    promotedThisSync_ = true;
     return true;
 }
 
@@ -162,7 +197,8 @@ std::string RtProxyTransitionCheck::line() const {
         " material_full " + std::to_string(status_.materialFull) + " instances_full " + std::to_string(status_.instancesFull) +
         " material_records " + std::to_string(status_.materialRecords) + " instance_records " + std::to_string(status_.instanceRecords) +
         " applied " + std::to_string(status_.applied) + " promoted " + std::to_string(status_.promoted) +
-        " verified " + std::to_string(status_.verified) + " | " + (complete() ? "PASS" : "FAIL") +
+        " verified " + std::to_string(status_.verified) + " forced_full " + std::to_string(status_.forcedDeferrals) +
+        " unacquired_redo " + std::to_string(status_.unacquiredRedos) + " | " + (complete() ? "PASS" : "FAIL") +
         (status_.error.empty() ? "" : ": " + status_.error);
 }
 } // namespace phosphor

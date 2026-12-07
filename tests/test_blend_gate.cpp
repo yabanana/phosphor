@@ -1429,6 +1429,7 @@ bool unacquiredHolds(const std::string& engine, const std::string& lane, const s
     return bodyAfter(engine, "if(!acquired){") ==
                "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(measuring()){++sceneSamples_.unacquiredFrames;"
                "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;}"
+               "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();"
                "noteF16UnacquiredSync();pool->release();returnfalse;" &&
            countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
            bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == std::string(kUnacquiredBody22c) + kUnacquiredParticles;
@@ -1576,6 +1577,10 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;", ""), lane, header));
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;",
                                        "if(store_->stats().structure)++sceneSamples_.structureChanges;"), lane, header));
+    // Fifth review item 4 canary: the RT proxy transition check not told (a promotion whose deltas were lost would pass).
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();", ""), lane, header));
+    // ... and the store reaches its beforeSync (the edit waits while a forced full is pending).
+    CHECK(countOf(engine, "rtProxyTransition_->beforeSync(framesOnBench_,*ecs_,*gpuScene_,*store_)") == 1u);
     // The measured block counts the sync's own structure change (a forced full's override is none).
     CHECK(countOf(engine, "if(st.ownStructure)++ss.structureChanges;") == 1u);
     CHECK(countOf(engine, "if(st.structure)++ss.structureChanges;") == 0u);

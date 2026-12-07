@@ -1600,7 +1600,7 @@ bool Engine::frame(float dt) {
             toggle.toBench   = static_cast<u32>(currentBench_);
             pendingSwitch_   = toggle;                            // completed after the frame (the load times stay 0)
         }
-        if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_)) {
+        if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_, *store_)) {
             exitCode_ = 1;
             running_ = false;
         }
@@ -1675,6 +1675,7 @@ bool Engine::frame(float dt) {
             ++sceneSamples_.unacquiredFrames;
             if (store_->stats().ownStructure) ++sceneSamples_.structureChanges; // fifth review item 3: the lost sync's own change
         }
+        if (rtProxyTransition_) rtProxyTransition_->noteUnacquired(); // fifth review item 4: a promotion whose deltas were lost
         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
         pool->release();
         return false;
