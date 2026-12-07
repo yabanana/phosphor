@@ -1667,9 +1667,9 @@ bool Engine::frame(float dt) {
     frameWait_ = Clock::now() - waitStart;
     if (!acquired) {
         // F16 closure (OIT5, third review item 1): this iteration's scene sync never reaches the GPU and the next sync clears its
-        // deltas, so the next sync sends the whole mirror (one-off, counted like any full upload: a structure change, its bytes).
+        // deltas, so the next sync sends the whole mirror (one-off: scene.forced_full_uploads and its bytes, no structure change).
         // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
-        // scene behind a hidden window never forces one (no structure change, no history reset).
+        // scene behind a hidden window never forces one (no structure re-send, no history reset).
         if (store_->stats().hasGpuWork()) store_->requestFullUpload();
         if (measuring()) { // fourth review item 3: report scene.unacquired_frames
             ++sceneSamples_.unacquiredFrames;
