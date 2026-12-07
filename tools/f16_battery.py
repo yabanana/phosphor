@@ -948,7 +948,8 @@ VALIDATION_STRIPPED = {
     "tools/f16_absence.sh": "*",
     "tools/f16_activation_gate.sh": ("sequence", "sequence-cold", "sequence-declared", "hitch", "hitch-declared", "toggle-acceptance",
                                      "matrix-apple9", "matrix-rt", "matrix-csm", "matrix-temporal", "matrix-atmosphere", "matrix-async",
-                                     "matrix-transients"),
+                                     "matrix-transients",
+                                     "order-grow"),   # OIT5's rig (judge_order_grow: warm_row + run_engine, no debug_layer): rebase onto b5b1e31b
     "tools/f16_raster_toggle_check.sh": ("activation",),
 }
 
