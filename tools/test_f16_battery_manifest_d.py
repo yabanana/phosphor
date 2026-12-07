@@ -364,10 +364,16 @@ class ManifestDTests(unittest.TestCase):
             self.assertEqual((run["class"], run["row"], run["type"], run["out"], run["expect"], run["variant"]),
                              ("step", 18, "f16-run", "own", "green", "overflow"), run_id)
             self.assertEqual(run["only"], only, run_id)
+        # Closure attempt 7: every former manual entry is superseded by a closure-fragment step of 46c (tools/f16_closure_merge.py
+        # writes `by`); a manual entry left behind, or a `by` naming no 46c step, fails.
         manual = [e for e in entries if e["class"] == "manual"]
-        self.assertEqual(sorted(e["id"] for e in manual), sorted(MANUAL))
-        for entry in manual:
-            self.assertNotIn("row", entry, entry["id"])
+        self.assertEqual([e["id"] for e in manual], [])
+        closure_ids = {e["id"] for e in load_file("46c")["steps"]}
+        for entry_id in MANUAL:
+            entry = by_id[entry_id]
+            self.assertEqual(entry["class"], "superseded", entry_id)
+            self.assertIn(entry.get("by"), closure_ids, entry_id)
+            self.assertNotIn("row", entry, entry_id)
         for entry_id, (keys, fields) in REPORT_CHECKS.items():
             check = by_id[entry_id]
             self.assertEqual((check["class"], check["row"], check["type"], check["out"]), ("step", 18, "report-check", "row18"), entry_id)

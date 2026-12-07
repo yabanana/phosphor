@@ -24,6 +24,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import threading
 from datetime import datetime, timezone
 
@@ -123,10 +124,13 @@ class Tree:
         self.git("worktree", "add", "--detach", "--no-checkout", path, commit)
 
     def clone_entries(self, source, target):
-        """`cp -cR` (clonefile) of every entry of `source` except `.git` into `target` (symlinks are copied as links)."""
+        """`cp -cR` (clonefile) of every entry of `source` except `.git` into `target` (symlinks are copied as links).  On Linux (the
+        ctest of CI job core-linux and tools/linux_container_check.sh) GNU cp has no -c: `cp -R --reflink=auto` copies (reflinks where the
+        file system can), with the same symlink semantics (-R does not dereference)."""
+        flags = ["-cR"] if sys.platform == "darwin" else ["-R", "--reflink=auto"]
         for entry in sorted(pathlib.Path(source).iterdir()):
             if entry.name != ".git":
-                self.cmd(["cp", "-cR", entry, pathlib.Path(target) / entry.name])
+                self.cmd(["cp", *flags, entry, pathlib.Path(target) / entry.name])
 
 
 def ensure_links(tree_root, phase, main_checkout, input_links, sponza_dir):
