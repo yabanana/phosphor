@@ -1,13 +1,13 @@
 diff --git a/src/app/engine.cpp b/src/app/engine.cpp
-index e08f6923..217eefc7 100644
+index e07de97d..f917efed 100644
 --- a/src/app/engine.cpp
 +++ b/src/app/engine.cpp
-@@ -1667,7 +1667,7 @@ bool Engine::frame(float dt) {
-         // deltas, so the next sync sends the whole mirror (one-off, counted like any full upload: a structure change, its bytes).
+@@ -1670,7 +1670,7 @@ bool Engine::frame(float dt) {
+         // deltas, so the next sync sends the whole mirror (one-off: scene.forced_full_uploads and its bytes, no structure change).
          // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
-         // scene behind a hidden window never forces one (no structure change, no history reset).
+         // scene behind a hidden window never forces one (no structure re-send, no history reset).
 -        if (store_->stats().hasGpuWork()) store_->requestFullUpload();
 +        // OIT5.drop-drawable control (tools/f16_battery/patches): the whole-upload request removed
-         if (measuring()) ++sceneSamples_.unacquiredFrames; // fourth review item 3: report scene.unacquired_frames
-         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
-         pool->release();
+         if (measuring()) { // fourth review item 3: report scene.unacquired_frames
+             ++sceneSamples_.unacquiredFrames;
+             if (store_->stats().ownStructure) ++sceneSamples_.structureChanges; // fifth review item 3: the lost sync's own change

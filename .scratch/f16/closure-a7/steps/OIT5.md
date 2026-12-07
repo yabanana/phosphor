@@ -81,15 +81,20 @@ the spawn frame 300, the grown ICB holds its bound within the slots, clean `TRAN
 the same edits in a 360-frame warm-up (120 measured frames, `gpu_allocations` 0: O7 after the activation window).  The control
 no-spawn (toggle 200: the spawn after the run) must fail with `no run-time growth of the transparent order ICB`.
 
-### Unacquired iterations: the whole-mirror upload (OIT5.h .. OIT5.m, third review item 1)
+### Unacquired iterations: the whole-mirror upload (OIT5.h .. OIT5.q, third to fifth reviews)
 
 When `beginFrame` finds no drawable, the iteration's scene sync never reaches the GPU and the next sync clears its deltas (a
 pre-existing F5 loss; the order ICB's bound reads the applied flags, so the closure makes it matter).  The engine now calls
 `SceneStore::requestFullUpload()` in the unacquired branch when the lost sync produced GPU work (`SceneSyncStats::hasGpuWork`,
 fourth review item 2): the next acquired frame uploads the whole mirror through the staging ring in ring-sized chunks, never the
-frame ring (fourth review item 1; one-off, counted like any F5 full upload: a structure change and its bytes, report
-`scene.forced_full_uploads` / `scene.unacquired_frames`; `Scene sync: whole scene mirror uploaded on frame N after an unacquired
-iteration`), and the particle step of the unsubmitted sync is undone (`ParticleStepControl::dropUnsubmittedSync`).  The emitter
+frame ring (fourth review item 1; fifth review item 1: a reallocation, forced or not, returns after `loadAll` too), and the particle
+step of the unsubmitted sync is undone (`ParticleStepControl::dropUnsubmittedSync`).  One-off, reported: `scene.unacquired_frames`,
+`scene.forced_full_uploads` with the frames' trace indices `scene.forced_full_frames`; the frame carries `FrameForcedFull`, excluded
+from hitch statistics like a bench switch (fifth review item 2); `structure_changes` counts each sync's own structure change, the
+lost sync's included, never the forced full itself (item 3); `Scene sync: whole scene mirror uploaded on frame N after an
+unacquired iteration`.  The copy runs in the staging ring's own command buffer (`flushUploads`), so its GPU time is outside the
+frame's GPU timing.  The F9 transition check (`--debug-rt-proxy-transition`) defers its edit past a pending forced full and redoes
+an edit whose iteration was unacquired; its line prints `forced_full N unacquired_redo M` and tools/f9_check.py names them (item 4).  The emitter
 table, decals and lights are rebuilt and uploaded whole every sync (stateless).  `--debug-drop-drawable N` (debug only) treats
 `beginFrame` as unacquired once before every N-th produced frame (`DROP-DRAWABLE before frame N`).  Bench 8 rig (`--scene-blend 16`:
 library material i is BLEND when i % 16 == 15):
@@ -103,6 +108,8 @@ library material i is BLEND when i % 16 == 15):
     OIT5.m  patch-run tools/f16_battery/patches/OIT5.drop-drawable-nofull.patch, OIT5.h's command: must FAIL GPU-SCENE (exit 1)
     OIT5.n  B8 at --instances 1000000 --frames 60 --warmup 30 --debug-drop-drawable 40    gpu_allocations 0, rings without overflow
     OIT5.o  oit-quads (static) with and without --debug-drop-drawable 5                   no forced full, frame 20 byte-identical
+    OIT5.p  1M, --scene-burst 300000 on update 39, (i) drop before frame 39, (ii) no drop  same counted allocations, rings unchanged
+    OIT5.q  OIT5.p's two cases, 16 frames, burst on update 9, --debug-gpu-scene 1         GPU-SCENE 16/16 PASS in both
 
 OIT5.h: bench 8 with unacquired iterations -- `--debug-gpu-scene 1` (exact readback of every GPU scene buffer and
 `SceneStore::verifyAgainstEcs`) passes on every frame; the log (tee'd to `{STEP}/log.txt`) holds six `DROP-DRAWABLE` and six
@@ -116,6 +123,12 @@ first unacquired iteration.
 OIT5.n: the whole-mirror upload at 1M instances -- unacquired iterations before frames 39 and 79 (both measured): each forced full is
 ~300 MB, more than the frame ring (<= 128 MiB) holds; through the staging ring `gpu_allocations` is 0, the report's
 `scene.unacquired_frames` and `scene.forced_full_uploads` are 2, and the exit line `Upload rings at exit: ...` shows both rings
-without an overflow buffer (no `UploadRing ... growing` line).
+without an overflow buffer (no `UploadRing ... growing` line); `forced_full_frames` [9, 49], `structure_changes` 0.
+OIT5.p: a forced full that also reallocates at 1M instances (fifth review item 1) -- bench 8 at 1M without blended materials, a spawn burst of 300000
+leaf roots on update 39 (past the buckets' 25 % slack: the store relocates, the GPU buffers grow).  (i) The burst lands in the
+unacquired iteration (log order burst, DROP, reallocation), so frame 39 is a forced full that reallocates; (ii) the same burst
+without drops.  With `PHOSPHOR_TRACE_GPU_ALLOCATIONS=1` the counted allocations from the burst on equal `gpu_allocations` and are one
+labelled list in both runs (the capacity growth, no `Upload overflow`), both rings keep their capacity without an overflow buffer,
+`structure_changes` 1 in both; (i) `forced_full_frames` [9, 49].  OIT5.q: both cases pass `--debug-gpu-scene 1` on every frame.
 OIT5.o: a static scene behind unacquired iterations -- no sync produces GPU work, so no forced full: no whole-mirror line,
 `structure_changes` 0, `forced_full_uploads` 0, `unacquired_frames` 4, and the frame-20 capture equals the run without drops.
