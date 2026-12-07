@@ -20,10 +20,11 @@ struct TransparencyFootprint {
     float2 uvDx;     // dfdx(uv) * exp2(mipBias): the gradients of every shading sample
     float2 uvDy;     // dfdy(uv) * exp2(mipBias)
     bool   legacy;   // !(p.flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT): the opaque alpha test is visibility_alpha_*
-    float  coverage; // legacy only: the opaque alpha test's alpha (0 in the explicit form)
+    bool   own;      // `coverage` is the opaque alpha test's alpha (the lit fragments always; the unlit / burst ones under legacy only)
+    float  coverage; // the opaque alpha test's alpha when `own` (0 otherwise)
 };
 
-// `uv` is the interpolated uv, `baseUv` the base colour slot's (its texture transform applied by the lit overload; uv otherwise).
+// `uv` is the interpolated uv, `baseUv` the base colour slot's (uv: the unlit and burst fragments sample no transform).
 template <typename Handle>
 static TransparencyFootprint transparencyFootprint(constant GPUTransparencyParams& p, float2 uv, float2 baseUv, const device GPUMaterial& m,
                                                    const device Handle* textures) {
@@ -32,6 +33,7 @@ static TransparencyFootprint transparencyFootprint(constant GPUTransparencyParam
     f.uvDx     = dfdx(uv) * scale;
     f.uvDy     = dfdy(uv) * scale;
     f.legacy   = (p.flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) == 0u;
+    f.own      = f.legacy;
     f.coverage = 0.0f;
     if (f.legacy) {
         constexpr sampler sampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
@@ -42,28 +44,47 @@ static TransparencyFootprint transparencyFootprint(constant GPUTransparencyParam
     return f;
 }
 
-// The alpha a fragment cuts and blends with: the opaque alpha test's under legacy lighting (times the vertex colour's alpha in the _vc
-// fragments, as visibility_alpha_vc_fs tests it), the shaded alpha in the explicit form.
+// The alpha a fragment cuts and blends with: the opaque alpha test's when the footprint owns it (times the vertex colour's alpha in the
+// _vc fragments, as visibility_alpha_vc_fs / visibility_alpha_lit_vc_fs test it), the shaded alpha otherwise (the unlit and burst
+// fragments in the explicit form: their shaded alpha is visibility_alpha_lit_fs's expression, and they draw no layer stack).
 static float transparencyCoverage(TransparencyFootprint f, float shaded, float vertexAlpha = 1.0f) {
-    return f.legacy ? f.coverage * vertexAlpha : shaded;
+    return f.own ? f.coverage * vertexAlpha : shaded;
 }
 
 #ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // the lit modules (transparency_shading.h, after material_shading.h: TextureHandle,
                                             // texXfForOn, layerCoverage and LayerAlphaGrad)
-// F16.43 decision C (G43b): the lit fragments' footprint and coverage (this header's first overload).  The base colour slot is
-// sampled at its uv through the slot's texture transform (visibility_alpha_tt_fs's; unchanged for a material without one, so
-// visibility_alpha_fs's uv), and under legacy lighting the coverage takes visibilityStackAlpha's layer-stack factor (F15.4 ticket 23;
-// 1 for any other material): it is the opaque alpha test's alpha.  The first statement of every lit body.
+// F16.43 decision C (G43b) and G43b review item 1: the lit fragments' footprint and coverage, in both configurations the opaque alpha
+// test's alpha computed here with that test's samplers, transform policy and derivatives, never shadeSurface's alpha:
+//   - the base colour slot through its texture transform (texXfForOn: a runtime flag test, as visibility_alpha_tt_fs and
+//     visibility_alpha_lit_tt_fs apply it; a material without one keeps uv, so visibility_alpha_fs / visibility_alpha_lit_fs), sampled
+//     with max_anisotropy(8) and either bias(mipBias) (legacy: the implicit derivatives follow the transformed uv) or the transformed
+//     exp2(mipBias)-scaled gradients (explicit), rounded to half, times the base colour factor;
+//   - times visibilityStackAlpha's layer-stack factor (F15.4 ticket 23; 1 for any other material): layerCoverage with LayerAlphaGrad
+//     (clamp-to-edge mask WITHOUT anisotropy, transforms always applied) at uv and the exp2(mipBias)-scaled raw gradients.  shadeSurface
+//     resolves a stack with LayerRasterSamples (kMaskSampler, max_anisotropy(8); transforms only with kTextureTransform), so at a
+//     grazing footprint its stack alpha can cross the cutoff where the opaque test's does not.
+// --debug-transparency-corrupt stack-raster (explicit form only) hands the fragment shadeSurface's alpha again: the state before the fix.
+// The first statement of every lit body.
 static __attribute__((unused)) TransparencyFootprint transparencyFootprint(constant GPUTransparencyParams& p, float2 uv,
                                                                           const device GPUMaterial* materials, uint materialIndex,
                                                                           const device TextureHandle* textures,
                                                                           constant FrameConstants& frame) {
     const device GPUMaterial& m = materials[materialIndex];
-    float2 baseUv = uv, noDx = float2(0.0f), noDy = float2(0.0f); // the implicit derivatives follow the transformed uv
-    texXfUvOn(texXfForOn(frame.materialExtensions, m.flags, m.textureTransformIndex), TT_SLOT_BASE_COLOR, baseUv, noDx, noDy);
-    TransparencyFootprint f = transparencyFootprint(p, uv, baseUv, m, textures);
-    if (f.legacy)
-        f.coverage *= layerCoverage<TextureHandle, LayerAlphaGrad>(m, materials, textures, uv, f.uvDx, f.uvDy, frame.materialExtensions);
+    TransparencyFootprint f;
+    const float scale = exp2(p.mipBias);
+    f.uvDx   = dfdx(uv) * scale;
+    f.uvDy   = dfdy(uv) * scale;
+    f.legacy = (p.flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) == 0u;
+    f.own    = f.legacy || p.corrupt != TRANSPARENCY_CORRUPT_STACK_RASTER;
+    float2 baseUv = uv, baseDx = f.uvDx, baseDy = f.uvDy;
+    texXfUvOn(texXfForOn(frame.materialExtensions, m.flags, m.textureTransformIndex), TT_SLOT_BASE_COLOR, baseUv, baseDx, baseDy);
+    constexpr sampler sampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    float alpha = 1.0f;
+    if (m.baseColorTex != INVALID_TEXTURE_INDEX)
+        alpha = float(half((f.legacy ? textures[m.baseColorTex].tex.sample(sampling, baseUv, bias(p.mipBias))
+                                     : textures[m.baseColorTex].tex.sample(sampling, baseUv, gradient2d(baseDx, baseDy))).a));
+    f.coverage = m.baseColor[3] * alpha;
+    f.coverage *= layerCoverage<TextureHandle, LayerAlphaGrad>(m, materials, textures, uv, f.uvDx, f.uvDy, frame.materialExtensions);
     return f;
 }
 #endif

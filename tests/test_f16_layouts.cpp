@@ -366,9 +366,10 @@ TEST_CASE("f16 02: corruption constants are distinct and equal ticket 03's table
                                  TRANSPARENCY_CORRUPT_CULL_MIRRORED,  TRANSPARENCY_CORRUPT_LAG,             TRANSPARENCY_CORRUPT_REACTIVE_OFF,
                                  TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1, TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,
                                  TRANSPARENCY_CORRUPT_TT_GRADIENT,    TRANSPARENCY_CORRUPT_LAG_NO_RESET,
-                                 TRANSPARENCY_CORRUPT_FOOTPRINT_LIT}; // F16.43 decision C
+                                 TRANSPARENCY_CORRUPT_FOOTPRINT_LIT,  // F16.43 decision C
+                                 TRANSPARENCY_CORRUPT_STACK_RASTER};  // F16.43 (G43b review item 1)
     CHECK(allDistinct(tc));
-    for (u32 i = 0; i < tc.size(); ++i) CHECK(tc[i] == i); // 0..17 in the order of ticket 03's parser table
+    for (u32 i = 0; i < tc.size(); ++i) CHECK(tc[i] == i); // 0..18 in the order of ticket 03's parser table
 
     const std::vector<u32> pc = {PARTICLE_CORRUPT_NONE, PARTICLE_CORRUPT_ORDER, PARTICLE_CORRUPT_SEED,
                                  PARTICLE_CORRUPT_DROP, PARTICLE_CORRUPT_SKIP_GROUP, PARTICLE_CORRUPT_RESEED};
@@ -812,7 +813,7 @@ TEST_CASE("F16.43: every TRANSPARENCY_PARAM_* flag is a distinct single bit and 
     const std::vector<SourceConstant> corrupt = sourceConstants(text, "TRANSPARENCY_CORRUPT_");
     // The scan reads the compiled definitions (a broken pattern must not pass on an empty list).
     REQUIRE(flags.size() >= 11u);
-    REQUIRE(corrupt.size() >= 18u);
+    REQUIRE(corrupt.size() >= 19u);
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_SUN_RT") == TRANSPARENCY_PARAM_SUN_RT);
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_LAG_RESET") == TRANSPARENCY_PARAM_LAG_RESET);
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT") == TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT);
@@ -834,9 +835,11 @@ TEST_CASE("F16.43: the flag and index scan fails on the collisions of the phase/
     CHECK(index[0] == "TRANSPARENCY_CORRUPT_NAIVE_MERGE repeats index 15 of TRANSPARENCY_CORRUPT_TT_GRADIENT");
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 768;").size() == 1u);  // two bits
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = (1u << 11);").size() == 1u); // not a parsed form
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 19;").size() == 1u); // a gap at 18
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 20;").size() == 1u); // a gap at 19
     // The accepted forms: the next free bit (decimal or shift) and the next index.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 1u << 11;").empty());
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 2048;").empty());
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 18;").empty());
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 19;").empty());
+    // G43b review item 1 took 18 (stack-raster): an R7-style branch that also adds 18 now fails.
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 18;").size() == 1u);
 }

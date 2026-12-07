@@ -96,7 +96,7 @@ bool parseDirectory(std::string_view arg, F16ArgReader& reader, std::string& tar
 // --debug-transmission-route; the transparency-bench predicate.
 
 // 02's TRANSPARENCY_CORRUPT_* indices in the ticket's order (the parser-index doctest pins every name and number).
-constexpr std::array<NamedValue, 17> kTransparencyCorrupt{{
+constexpr std::array<NamedValue, 18> kTransparencyCorrupt{{
     {"unsorted", TRANSPARENCY_CORRUPT_UNSORTED},
     {"overflow-opaque", TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE},
     {"sun", TRANSPARENCY_CORRUPT_SUN},
@@ -114,6 +114,7 @@ constexpr std::array<NamedValue, 17> kTransparencyCorrupt{{
     {"tt-gradient", TRANSPARENCY_CORRUPT_TT_GRADIENT},
     {"lag-no-reset", TRANSPARENCY_CORRUPT_LAG_NO_RESET},
     {"footprint-lit", TRANSPARENCY_CORRUPT_FOOTPRINT_LIT}, // F16.43 decision C
+    {"stack-raster", TRANSPARENCY_CORRUPT_STACK_RASTER},   // F16.43 (G43b review item 1)
 }};
 
 constexpr std::array<NamedValue, 4> kTransmission{{
@@ -266,6 +267,12 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
             if (opaqueLightingReceivers(o))
                 return refuse(error, "--debug-transparency-corrupt footprint-lit requires legacy lighting (no shadows, GI, reflections, AO, "
                                      "lighting denoiser, atmosphere, fog or clouds; --lighting legacy)");
+            break;
+        case TRANSPARENCY_CORRUPT_STACK_RASTER:
+            // F16.43 (G43b review item 1): under legacy lighting the lit fragments take the implicit coverage (no-op control).
+            if (!opaqueLightingReceivers(o))
+                return refuse(error, "--debug-transparency-corrupt stack-raster requires a lighting receiver (shadows, GI, reflections, AO, "
+                                     "the lighting denoiser, atmosphere, fog, clouds or --lighting other than legacy)");
             break;
         default: break;
         }

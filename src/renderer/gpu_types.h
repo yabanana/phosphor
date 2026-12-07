@@ -1591,6 +1591,9 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_TT_GRADIENT = 15; // D10: the tra
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_LAG_NO_RESET = 16; // 20b: the lag switch with its reset rule disabled (the negative control of the reset step)
 /// F16.43 decision C: forces TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT under legacy lighting (the legacy variant of gate 43's control).
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_FOOTPRINT_LIT = 17;
+/// F16.43 (G43b review item 1): with lighting receivers the lit fragments blend and cut with the shaded alpha (shadeSurface's layer-stack
+/// policy) in place of the opaque alpha test's coverage: the state before the fix, the negative control of gate 43's lit stack column.
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_STACK_RASTER = 18;
 // GPUParticleParams::corrupt.
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_NONE = 0;
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_ORDER = 1;
