@@ -64,13 +64,18 @@ RED (exit 6), although the gate and its control pass.  Every message outside the
   written: informational, with MetalFX's tag in the message).
 
 `--metalfx-defect-allowlist` (f16_check `metalfx_defect_filter`) applies only to this step.  f16_check refuses it without `--validate` or
-for any other key.  It removes only these three forms, each with its identifiers: the function name plus both MetalFX allocation frames,
-the marker bracket of the same thread, and the exact info text.  Any other message, a form missing its identifiers, or an unbalanced
+for any other key, and it applies only on the MetalFX versions `metalfx_lifetime` verifies (40.9, 41.1): on any other `CFBundleVersion`
+the step is red with "unverified MetalFX version X" and every message counts.  It removes only these three forms, each with its
+identifiers: the invalid load at offset 12672 on the `MTLBuffer: <no label>, length:12672` buffer with the function name and both MetalFX
+allocation frames, the warning inside an open marker bracket of its own thread (brackets are tracked per thread id, so interleaved
+brackets of two threads are not an error), and the exact info text.  Any other message, a form missing its identifiers, or an unbalanced
 marker keeps the key red.  `script-result.json` (`validation.metalfx_defect`) records the counts per process and the MetalFX
 `CFBundleVersion`, the key `metalfx_lifetime` reads.  Device (2026-12-07, M5 Max, MetalFX 41.1, the variant binary of this tree):
 - **API-only twin** of the step (the same backend and control, 4 processes, API layer only): before the filter, only the redundant warnings
   (33 per process, all inside the markers), the markers and the info lines; after it, nothing.
 - **The step**: GREEN (exit 0).  Per process: 11 invalid loads, 33 redundant warnings, 2 info lines and 11 encode brackets (22 + 66 per
   two-process run).  The control `reactive-off` exits 1 with 0 remaining messages, and every report has `denoise_effective` metalfx with
-  11 encoded frames.
-Test: a doctored log with one extra non-MetalFX message fails, and so does every form stripped of its identifiers.
+  11 encoded frames.  Re-run after review 4 on the variant rebuilt from the tree rebased onto phase/f16: GREEN, the same counts per
+  process (MetalFX 41.1), the control `reactive-off` exits 1 with 0 remaining messages.
+Tests: a doctored log with one extra non-MetalFX message fails, and so does every form stripped of its identifiers; another MetalFX
+version, another offset or buffer length fail; interleaved brackets of two threads pass, a warning after its own thread's end fails.

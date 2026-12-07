@@ -125,7 +125,7 @@
   },
   "o7_controls": {
     "activation-sequence@cold": {
-      "gate-off": {"o7_expect": "late", "late": {"label": "Transient heap", "count": 1, "frame": "T1+applied-absent-frames"}, "why": "WP EXCL decision 2 / review 5: --debug-transparency-corrupt blend-gate-off applies the cold BLEND edit at its toggle frame T1 with nothing held (held-frames 0); its passes enter the graph once its pipelines stop being absent (the gate line's applied-absent-frames: 1 in attempt 6 and in the WP EXCL re-run, frame 120 for T1 119), and that frame's transient heap growth lies outside the activation window [T1, T1 + held-frames]: rule O7 must class the twin O7-LATE with exactly that allocation outside the first activation, as the working gate's twin (held-frames 2 or 3) is O7-ACTIVATION"}
+      "gate-off": {"o7_expect": "late", "late": {"label": "Transient heap", "count": 1, "frame": "T1+applied-absent-frames"}, "why": "WP EXCL decision 2 / review 5: --debug-transparency-corrupt blend-gate-off applies the cold BLEND edit at its toggle frame T1 with nothing held (held-frames 0); its passes enter the graph once its pipelines stop being absent (the gate line's applied-absent-frames: 1 in attempt 6 and the first WP EXCL re-run, frame 120 for T1 119; 2 in the review re-run, frame 121), and that frame's transient heap growth lies outside the activation window [T1, T1 + held-frames]: rule O7 must class the twin O7-LATE with exactly that allocation outside the first activation, as the working gate's twin (held-frames 2 or 3) is O7-ACTIVATION"}
     }
   }
 }
