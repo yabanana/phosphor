@@ -470,21 +470,94 @@ TEST_CASE("scene store: uploadBytes is exactly the frame-ring bytes of the stage
     CHECK(fullFrames > 0u);
 }
 
-TEST_CASE("scene upload route: forced and realloc always, otherwise a quarter of the frame ring (F16 closure OIT5 sixth review item 1)") {
+TEST_CASE("scene upload route: forced and realloc always, otherwise a one-off sync past a quarter of the frame ring (F16 closure OIT5 "
+          "sixth review item 1 and refinement)") {
     constexpr u64 ring = 128ull << 20; // the default frame upload ring
     CHECK(wholeUploadThresholdBytes(ring) == 32ull << 20);
-    CHECK(wholeUploadReason(false, false, 0, 0, ring) == WholeUploadNone);
-    CHECK(wholeUploadReason(false, false, 32ull << 20, 0, ring) == WholeUploadNone); // at the threshold: the frame ring
-    CHECK(wholeUploadReason(false, false, (32ull << 20) + 1, 0, ring) == WholeUploadThreshold);
-    CHECK(wholeUploadReason(false, false, 30ull << 20, 3ull << 20, ring) == WholeUploadThreshold); // the frame's earlier bytes count
-    CHECK(wholeUploadReason(true, false, 0, 0, ring) == WholeUploadForced);
-    CHECK(wholeUploadReason(false, true, 0, 0, ring) == WholeUploadRealloc);
-    CHECK(wholeUploadReason(true, true, 1ull << 30, 0, ring) == (WholeUploadForced | WholeUploadRealloc)); // no threshold bit then
+    CHECK(wholeUploadReason(false, false, true, 0, 0, ring) == WholeUploadNone);
+    CHECK(wholeUploadReason(false, false, true, 32ull << 20, 0, ring) == WholeUploadNone); // at the threshold: the frame ring
+    CHECK(wholeUploadReason(false, false, true, (32ull << 20) + 1, 0, ring) == WholeUploadThreshold);
+    CHECK(wholeUploadReason(false, false, true, 30ull << 20, 3ull << 20, ring) == WholeUploadThreshold); // the frame's earlier bytes count
+    CHECK(wholeUploadReason(true, false, false, 0, 0, ring) == WholeUploadForced);
+    CHECK(wholeUploadReason(false, true, false, 0, 0, ring) == WholeUploadRealloc);
+    CHECK(wholeUploadReason(true, true, true, 1ull << 30, 0, ring) == (WholeUploadForced | WholeUploadRealloc)); // no threshold bit then
     CHECK(wholeUploadReasonName(WholeUploadThreshold) == "threshold");
     CHECK(wholeUploadReasonName(WholeUploadForced | WholeUploadRealloc) == "forced+realloc");
     // At 1M instances (~1.1M slots) one full instance copy alone crosses it; the 20K bench's whole mirror does not.
-    CHECK(wholeUploadReason(false, false, 1100000ull * sizeof(GPUInstance), 0, ring) == WholeUploadThreshold);
-    CHECK(wholeUploadReason(false, false, 25000ull * 3 * sizeof(GPUInstance), 0, ring) == WholeUploadNone);
+    CHECK(wholeUploadReason(false, false, true, 1100000ull * sizeof(GPUInstance), 0, ring) == WholeUploadThreshold);
+    CHECK(wholeUploadReason(false, false, true, 25000ull * 3 * sizeof(GPUInstance), 0, ring) == WholeUploadNone);
+    // Refinement: steady traffic (no one-off whole copy) stays in the frame ring however large -- 113 MiB of full copies per frame
+    // at 1M with --dynamic-cpu 100 (docs/perf-log.md) grow the ring once, in the warm-up, instead of a waitIdle every frame.
+    CHECK(wholeUploadReason(false, false, false, 113ull << 20, 0, ring) == WholeUploadNone);
+    CHECK(wholeUploadReason(false, false, false, 1ull << 30, 64ull << 20, ring) == WholeUploadNone);
+}
+
+// Sixth review refinement: SceneSyncStats::oneOffFull separates one-off whole copies (structure, capacity, build, the first
+// dirty-fraction promotion after kSteadyPromotionSyncs quiet syncs) from steady promotion (more than 1/8 dirty sync after sync).
+TEST_CASE("scene store: a dirty-fraction promotion is one-off after a quiet spell, steady when it recurs (F16 closure OIT5 sixth "
+          "review refinement)") {
+    World w;
+    std::vector<EntityID> movers;
+    for (u32 i = 0; i < 160; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+    w.frame();
+    CHECK(w.store.stats().oneOffFull); // the build
+    CHECK_FALSE(w.store.stats().dirtyPromoted);
+    w.frame();
+    CHECK_FALSE(w.store.stats().oneOffFull); // static: nothing whole
+    const auto moveAll = [&](float y) {
+        for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), y, 0));
+    };
+    const auto moveOne = [&](float y) { w.move(movers[0], glm::vec3(0, y, 0)); };
+    // A spike after a quiet spell: promoted, one-off.
+    moveAll(1.0f);
+    w.frame();
+    CHECK(w.store.stats().fullInstances);
+    CHECK(w.store.stats().dirtyPromoted);
+    CHECK_FALSE(w.store.stats().structure);
+    CHECK(w.store.stats().oneOffFull);
+    // The same traffic on the next syncs: steady (the frame ring grows once for it).
+    for (u32 f = 0; f < 5; ++f) {
+        CAPTURE(f);
+        moveAll(2.0f + static_cast<float>(f));
+        w.frame();
+        CHECK(w.store.stats().dirtyPromoted);
+        CHECK_FALSE(w.store.stats().oneOffFull);
+    }
+    // Gaps up to kSteadyPromotionSyncs keep it steady (a periodic pattern, e.g. --dynamic-cpu 25: 3 syncs in 4).
+    for (u32 f = 0; f < kSteadyPromotionSyncs - 1; ++f) {
+        moveOne(10.0f + static_cast<float>(f)); // records only
+        w.frame();
+        REQUIRE_FALSE(w.store.stats().dirtyPromoted);
+        REQUIRE_FALSE(w.store.stats().oneOffFull);
+    }
+    moveAll(100.0f); // kSteadyPromotionSyncs syncs after the last promotion
+    w.frame();
+    CHECK(w.store.stats().dirtyPromoted);
+    CHECK_FALSE(w.store.stats().oneOffFull);
+    // A longer quiet spell makes the next promotion a one-off spike again.
+    for (u32 f = 0; f < kSteadyPromotionSyncs; ++f) {
+        moveOne(200.0f + static_cast<float>(f));
+        w.frame();
+    }
+    moveAll(300.0f);
+    w.frame();
+    CHECK(w.store.stats().dirtyPromoted);
+    CHECK(w.store.stats().oneOffFull);
+    // A capacity change is a one-off event whatever the promotion history; a promotion caused by it is not a dirty promotion.
+    moveAll(301.0f);
+    for (u32 i = 0; i < 400; ++i) w.add(i % 3, glm::vec3(0, -static_cast<float>(i), 0));
+    w.frame();
+    CHECK(w.store.stats().fullInstances);
+    CHECK(w.store.stats().oneOffFull);
+    CHECK_FALSE(w.store.stats().dirtyPromoted);
+    // clear() (a bench switch) forgets the history: the new mirror's first promotion is a one-off.
+    w.store.clear();
+    w.frame();
+    moveAll(400.0f);
+    w.frame();
+    CHECK(w.store.stats().dirtyPromoted);
+    CHECK_FALSE(w.store.stats().structure);
+    CHECK(w.store.stats().oneOffFull);
 }
 
 TEST_CASE("scene store: random churn, deltas applied to a simulated GPU equal the mirror byte for byte") {

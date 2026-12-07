@@ -308,13 +308,15 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
             if (!scatters_[i].dst) scatters_[i].dst = i == 0 ? instances_ : i == 1 ? materials_ : i == 2 ? nodes_ : i == 3 ? motions_ : materials_;
         }
     };
-    // Sixth review item 1: every sync that would stage more than a quarter of the frame ring takes the same route -- not only a
-    // reallocation or a forced full: full instance / node / motion copies without a reallocation (a bucket relocation inside the
-    // GPU's 1.5x slot slack: the store's slot end grows exactly, so capacityChanged_ does not mean a GPU reallocation; more than
-    // 1/8 of a buffer dirty; a rebuild) staged ~300 MB at 1M instances through the 128 MiB ring (overflow buffers, a permanent
-    // growth).  uploadBytes is exactly what the frame-ring route below writes (test_scene_store.cpp checks it over churn).
+    // Sixth review item 1: a sync with a one-off whole copy that would stage more than a quarter of the frame ring takes the same
+    // route -- not only a reallocation or a forced full: full instance / node / motion copies without a reallocation (a bucket
+    // relocation inside the GPU's 1.5x slot slack: the store's slot end grows exactly, so capacityChanged_ does not mean a GPU
+    // reallocation; a rebuild; a first dirty spike) staged ~300 MB at 1M instances through the 128 MiB ring (overflow buffers, a
+    // permanent growth).  Steady promotion (more than 1/8 dirty sync after sync, SceneSyncStats::oneOffFull false) stays in the
+    // frame ring: it grows once, in the warm-up, instead of a waitIdle every frame (sixth review refinement).  uploadBytes is
+    // exactly what the frame-ring route below writes (test_scene_store.cpp checks it over churn).
     const LinearRing::Stats ring = context_.frameUploads().stats();
-    const u32 route = wholeUploadReason(st.forcedFull, reallocated, st.uploadBytes, ring.frameBytes, ring.capacity);
+    const u32 route = wholeUploadReason(st.forcedFull, reallocated, st.oneOffFull, st.uploadBytes, ring.frameBytes, ring.capacity);
     if (route != WholeUploadNone) {
         // The whole mirror, through loadAll's staging path: a buffer was replaced mid-run (structure growth: identity and queue
         // headers are rebuilt there too), or the forced full after an unacquired iteration (F16 closure, OIT5, fourth review

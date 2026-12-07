@@ -1715,13 +1715,14 @@ TEST_CASE("F16 closure OIT5 sixth review item 7: loadAll writes the identity and
     CHECK_FALSE(inOrderOnce(damage(buffers, "if(identitySlots_!=slotCap_){identitySlots_=slotCap_;", "{"), {guard}));
 }
 
-// F16 closure (OIT5, sixth review item 1): stageFrame takes the whole-mirror route for any sync whose frame-ring bytes exceed a
-// quarter of the ring (renderer/scene_upload_route.h, unit-tested in test_scene_store.cpp), not only for a forced full or a
-// reallocation; nothing is staged in the frame ring on that route.
+// F16 closure (OIT5, sixth review item 1): stageFrame takes the whole-mirror route for any sync with a one-off whole copy whose
+// frame-ring bytes exceed a quarter of the ring (renderer/scene_upload_route.h, unit-tested in test_scene_store.cpp), not only
+// for a forced full or a reallocation; nothing is staged in the frame ring on that route.  Steady promotion (oneOffFull false)
+// stays in the frame ring (sixth review refinement).
 TEST_CASE("F16 closure OIT5 sixth review item 1: stageFrame routes past-threshold syncs through loadAll") {
     const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
     const std::string decide = "constLinearRing::Statsring=context_.frameUploads().stats();constu32route=wholeUploadReason(st.forcedFull,"
-                               "reallocated,st.uploadBytes,ring.frameBytes,ring.capacity);if(route!=WholeUploadNone){";
+                               "reallocated,st.oneOffFull,st.uploadBytes,ring.frameBytes,ring.capacity);if(route!=WholeUploadNone){";
     CHECK(inOrderOnce(buffers, {"constboolreallocated=reserve(store);constSceneSyncStats&st=store.stats();", decide,
                                 "lastWholeUpload_=route;context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();returnwhole;}",
                                 "u64bytes=0;constautostage=[&](u32index,"}));
