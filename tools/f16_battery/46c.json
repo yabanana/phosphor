@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "afdd9ebb72a311b40989bfdecb0adbe523d4c5e3254de2913e94ae19c851e8e8",
+  "procedure_sha256": "3d6d1f3c5147abd6b02a067163964367931b83e43f23d2ae0a5cc3c8daff6add",
   "gates": {},
   "steps": [
     {
@@ -1807,11 +1807,11 @@
       "row": 17,
       "type": "command",
       "owner": "G1",
-      "why": "box 43:104 (C1) and 43:110 (C3), G43.md: supersedes 17.1 (gate-direct 43-RUN, whose literal cmd stops before the diag column and expects PASS only); the six columns, the diag column (four or five toggle pairs, the joint pair and, on alpha-zero models, the alpha-edge pair per failing BLEND model), then --evaluate with per-pixel attribution, the attribution-injected control and the pinned C3 exception of decision D2; f16_corpus.py locks itself",
+      "why": "box 43:104 (C1) and 43:110 (C3), G43.md: supersedes 17.1 (gate-direct 43-RUN, whose literal cmd stops before the diag column and expects PASS only); the six columns, the diag column (four or five toggle pairs, the joint pair and, on alpha-zero models, the alpha-edge pair per failing BLEND model), then the legacy column (G43b decision C: ClearCoatTest under legacy lighting, gate C1-LEGACY-FOOTPRINT at the two G43 texels and its control legacy-footprint-lit), then --evaluate with per-pixel attribution, the attribution-injected control and the pinned C3 exception of decision D2; f16_corpus.py locks itself",
       "argv": [
         "zsh",
         "-c",
-        "o={STEP}/run; mkdir -p $o || exit 2; for c in c0 c1 c1x c2 c3 c4 diag; do python3 -I tools/f16_corpus.py --run --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o > $o/run-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --columns c0,c1,c1x,c2,c3,c4,diag --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o"
+        "o={STEP}/run; mkdir -p $o || exit 2; for c in c0 c1 c1x c2 c3 c4 diag legacy; do python3 -I tools/f16_corpus.py --run --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o > $o/run-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --columns c0,c1,c1x,c2,c3,c4,diag,legacy --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o"
       ],
       "lock": "self",
       "expect_exit": [
@@ -1829,7 +1829,11 @@
         "^CONTROL mask-shifted FAILS ",
         "^CONTROL c2-differs-c1 FAILS ",
         "^CONTROL c4-differs-c3 FAILS ",
-        "^CONTROL attribution-injected (FAILS|NOT_RUN) "
+        "^CONTROL attribution-injected (FAILS|NOT_RUN) ",
+        "^GATE C1-LEGACY-FOOTPRINT PASS ",
+        "^LEGACY ClearCoatTest texel 729,292 opaque (kept blend kept|cut blend cut)$",
+        "^LEGACY ClearCoatTest texel 732,293 opaque (kept blend kept|cut blend cut)$",
+        "^CONTROL legacy-footprint-lit FAILS "
       ],
       "reject_regex": [
         "^GATE \\S+ (FAIL|INVALID) ",
@@ -1862,7 +1866,7 @@
       "row": 17,
       "type": "command",
       "owner": "G1",
-      "why": "box 43:108 (G1, owner approval D4 in owner.json), G43.md: each C1 image of the four BLEND models captured twice more (freeze-1, freeze-2), byte-identical to each other and to the judged c1 image, then the images, freeze-candidates.json and FREEZE.json written to build/f16-baseline/corpus-f16 (the 01b MANIFEST untouched, N5); refused unless 43.run-a7 judged PASS or ATTRIBUTED on this binary; frozen once (an existing folder is refused); the four FROZEN hashes are pinned to the G43b images (transparency footprint fix, measured on binaries c252c2a2 and e457208d)",
+      "why": "box 43:108 (G1, owner approval D4 in owner.json), G43.md: each C1 image of the four BLEND models captured twice more (freeze-1, freeze-2), byte-identical to each other and to the judged c1 image, then the images, freeze-candidates.json and FREEZE.json written to build/f16-baseline/corpus-f16 (the 01b MANIFEST untouched, N5); refused unless 43.run-a7 judged PASS or ATTRIBUTED on this binary; frozen once (an existing folder is refused); the four FROZEN hashes are pinned to the G43b images (transparency footprint fix, measured on binaries c252c2a2 and e457208d; decision C keeps them: lit captures take the explicit form, dry run on dd78449a, built at 7e43369e)",
       "argv": [
         "python3",
         "-I",
