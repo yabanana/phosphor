@@ -64,6 +64,7 @@ void GpuSceneBuffers::releaseAll() {
     }
     slotCap_ = materialCap_ = extensionCap_ = bucketCap_ = commandCap_ = childCap_ = motionCap_ = queueStride_ = motionParentCap_ = 0;
     tIcbCap_ = 0; // F16 ticket 13b
+    identitySlots_ = 0; // sixth review item 7: the next loadAll writes the identity and the queue headers of the new buffers
 }
 
 void GpuSceneBuffers::clear() {
@@ -214,17 +215,23 @@ u64 GpuSceneBuffers::loadAll(const SceneStore& store) {
     // takes a one-off upload buffer (an allocation, O7): stagingAllocate flushes the queued copies and reuses the ring instead.
     const u64 chunkMax = context_.staging().stats().capacity;
     u64 bytes = 0;
-    const auto upload = [&](MTL::Buffer* dst, const void* data, u64 size) {
+    // fill(cpu, offset, n) writes bytes [offset, offset + n) of the source straight into the staging chunk (no CPU copy of the
+    // whole buffer); dstBase: where the source starts in dst.
+    const auto uploadWith = [&](MTL::Buffer* dst, u64 dstBase, u64 size, const auto& fill) {
         bytes += size;
         for (u64 offset = 0; offset < size;) {
             const u64 n = std::min(size - offset, chunkMax);
             const UploadRing::Slice staging = context_.stagingAllocate(n);
-            std::memcpy(staging.cpu, static_cast<const u8*>(data) + offset, n);
-            context_.enqueueUpload([staging, dst, offset, n](MTL4::ComputeCommandEncoder* enc) {
-                enc->copyFromBuffer(staging.buffer, staging.offset, dst, offset, n);
+            fill(staging.cpu, offset, n);
+            const u64 at = dstBase + offset;
+            context_.enqueueUpload([staging, dst, at, n](MTL4::ComputeCommandEncoder* enc) {
+                enc->copyFromBuffer(staging.buffer, staging.offset, dst, at, n);
             });
             offset += n;
         }
+    };
+    const auto upload = [&](MTL::Buffer* dst, const void* data, u64 size, u64 dstBase = 0) {
+        uploadWith(dst, dstBase, size, [data](u8* cpu, u64 offset, u64 n) { std::memcpy(cpu, static_cast<const u8*>(data) + offset, n); });
     };
     upload(instances_, store.instances().data(), bytesOf(store.instances()));
     upload(materials_, store.materials().data(), bytesOf(store.materials()));
@@ -240,18 +247,21 @@ u64 GpuSceneBuffers::loadAll(const SceneStore& store) {
         const std::vector<u8>& q = motionParentQueue(store);
         upload(motionParents_, q.data(), q.size());
     }
-    {
-        std::vector<u32> identity(slotCap_);
-        for (u32 i = 0; i < slotCap_; ++i) identity[i] = i;
-        upload(identity_, identity.data(), u64(slotCap_) * sizeof(u32));
-        // Queue headers: capacity set once, counts cleared every frame on the GPU.
-        std::vector<u8> headers(u64(queueStride_) * kQueues, 0);
-        for (u32 q = 0; q < kQueues; ++q) {
-            GPUQueueHeader h{};
-            h.capacity = slotCap_;
-            std::memcpy(headers.data() + u64(q) * queueStride_, &h, sizeof(h));
-        }
-        upload(queues_, headers.data(), headers.size());
+    // F16 closure (OIT5, sixth review item 7): the identity list and the queue headers depend on the slot capacity alone (the GPU
+    // clears each header's counts every frame, the capacity stays), so they are written once per slot-buffer allocation, not on
+    // every loadAll: a forced full or a non-slot reallocation re-sent the identity and all seven queue buffers whole (~60 MB at
+    // 1.9M slots) from two CPU vectors of that size.  The identity is generated straight into the staging chunks; of the queues
+    // only the seven headers are written (no entry is read past its header's count).
+    if (identitySlots_ != slotCap_) {
+        identitySlots_ = slotCap_;
+        uploadWith(identity_, 0, u64(slotCap_) * sizeof(u32), [](u8* cpu, u64 offset, u64 n) {
+            u32* ids = reinterpret_cast<u32*>(cpu);
+            const u32 first = static_cast<u32>(offset / sizeof(u32));
+            for (u64 i = 0; i < n / sizeof(u32); ++i) ids[i] = first + static_cast<u32>(i);
+        });
+        GPUQueueHeader h{};
+        h.capacity = slotCap_;
+        for (u32 q = 0; q < kQueues; ++q) upload(queues_, &h, sizeof(h), u64(q) * queueStride_);
     }
     context_.flushUploads();
     forceFull_ = false;

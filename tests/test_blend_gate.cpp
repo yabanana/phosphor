@@ -1690,3 +1690,18 @@ TEST_CASE("F16 closure OIT5 sixth review item 2: loadAll arms the whole-mirror r
     CHECK_FALSE(inOrderOnce(damage(buffers, "wholeMirrorPending_=true;", ""), {arm}));
     CHECK_FALSE(inOrderOnce(damage(renderer, use, "conststd::span<constu32>roots=store.dirtyRoots();"), {use}));
 }
+
+// F16 closure (OIT5, sixth review item 7): the identity list and the queue headers are written once per slot-buffer allocation
+// (identitySlots_), the identity straight into the staging chunks, the queues as their seven headers; no CPU vector per loadAll.
+TEST_CASE("F16 closure OIT5 sixth review item 7: loadAll writes the identity and the queue headers only for new slot buffers") {
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string guard = "if(identitySlots_!=slotCap_){identitySlots_=slotCap_;uploadWith(identity_,0,u64(slotCap_)*sizeof(u32),";
+    const std::string headers = "GPUQueueHeaderh{};h.capacity=slotCap_;for(u32q=0;q<kQueues;++q)upload(queues_,&h,sizeof(h),u64(q)*queueStride_);}";
+    CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::loadAll(constSceneStore&store){", guard, headers, "context_.flushUploads();"}));
+    CHECK(countOf(buffers, "std::vector<u32>identity(") == 0u);
+    CHECK(countOf(buffers, "std::vector<u8>headers(") == 0u);
+    CHECK(countOf(buffers, "identitySlots_=0;") == 1u); // releaseAll: new buffers get them again
+    CHECK(inOrderOnce(buffers, {"voidGpuSceneBuffers::releaseAll(){", "identitySlots_=0;", "voidGpuSceneBuffers::clear(){"}));
+    // Canary: the guard dropped (every loadAll writes them again).
+    CHECK_FALSE(inOrderOnce(damage(buffers, "if(identitySlots_!=slotCap_){identitySlots_=slotCap_;", "{"), {guard}));
+}

@@ -168,6 +168,7 @@ private:
     u32 motionParentCap_ = 0;
     std::vector<u8> queueScratch_; // header + entries of the motion parent queue
     u32 queueStride_ = 0;
+    u32 identitySlots_ = 0; // slot capacity whose identity list and queue headers are on the GPU (sixth review item 7)
     u64 version_     = 0;
     bool forceFull_  = false; // a persistent buffer was reallocated: next stageFrame() re-sends everything
     bool wholeMirrorPending_ = false; // loadAll() ran since the last takeWholeMirrorPending() (sixth review item 2)
