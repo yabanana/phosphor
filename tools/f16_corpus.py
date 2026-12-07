@@ -105,6 +105,24 @@ C3_EXCEPTIONS = {
         "c3_base_sha256": "a263848236eefd545435b6f8e1fe03d014a0b122386cf90291acf34370d133fa",
         "indices_sha256": "df5a251cc9b8df5a0231166453b739cbe0d955719ae05f0902698d1cf61b5388",
         "evidence": "D2 / D13: 1-LSB backend code generation of the `// 44A-BRANCH` line of shaders/shadows.metal (strip experiment)"}}
+# Decision D8 (closure plan, 2026-12-07; WP CSM, D11): the C3 column renders the CSM sun (`--shadows csm`, RT off).  F16.46 changed the CSM tap
+# (receiver-plane carry + slope bias, shaders/shadows.metal `shadowPcss`), so those nine captures leave the byte-identity class of C3-IDENTITY by
+# design.  Everything that does NOT go through CSM keeps byte identity against the frozen F15 base (`--shadows off`, `--shadows rt`, the RT chains,
+# C0 / C1: the CSM-only clamp of `shadow_filter` is what keeps them identical).  A C3 capture that differs from its reference is accepted only
+# when its sha256 equals the one pinned here for the `at-csm` marker (ed133fcc, F16.46 v2, stable over two corpus runs; `pre-csm` = 0bd0f45d, whose
+# outputs are the frozen ones), and any other difference stays a failure.  Evidence: .scratch/f16/closure-a7/reports/CSM.md (attribution between the
+# two markers, per-model CSM-to-RT distance F15 vs v2, the D11 gates with their failing control).
+C3_CSM_PINS = {
+    "ABeautifulGame": "cf7ec8093678fecd0e99b932a5741f1239fd3691f5b2b7d2ce9bc0b56b039724",
+    "AnisotropyBarnLamp": "6921779ef4a7e631d49b99bf0b18165c6bd60920782b62d6d70aaa3ed0bc2376",
+    "AttenuationTest": "50df41f159de78e4e712e1b9dc6ad212d4bb8d4e320cac2ad3c95182ca251b21",
+    "IORTestGrid": "a75618fbf225279b47a2e301d975e5ed5777c56ebbef01710458fa5b101bc21b",
+    "IridescenceSuzanne": "d15e673265982a42558c4974a7ddba4511e0f43e1203ad7477c112aaddbc50e0",
+    "ToyCar": "d2bd3de95e9a39cb03e439f914a1e6a629c80e4641eef5f53cd360086726055e",
+    "TransmissionRoughnessTest": "8b672e0ef0929d45d5bd5ec40f3fdb397c2bdc32ff64706c4e12e6aab3cf5c9d",
+    "TransmissionTest": "e286341fa8118a2202fae000ba0cf1ce2836de497245202f035af987b494ac9a",
+    "TransmissionThinwallTestGrid": "8ddad48680c057c7372a2f124b8ad6a59e58d4bfe537f3aef386e8c33da8d64b",
+}
 DATED_REPORT = "docs/research/2026-11-14-f15-khronos-corpus-report.md"
 COLUMN_LABELS = {"c0": "C0 --transparency off", "c1": "C1 default", "c2": "C2 raster, RT", "c3": "C3 probes, no RT", "c4": "C4 raster, no RT",
                  "a9-c0": "A9 C0", "a9-c1": "A9 C1", "a9-c2": "A9 C2"}
@@ -857,6 +875,7 @@ class Evaluation:
         self.attribution = []
         self.attributed_models = []
         self.exceptions = []
+        self.csm_pins = []
         self.freeze = None
         self._failing = None
 
@@ -1112,6 +1131,10 @@ class Evaluation:
             else:
                 reference = self.png("c3-base", model)
             found = [r for r in [self.differs(self.png("c3", model), reference)] if r]
+            if found and model in C3_CSM_PINS and sha256_file(self.png("c3", model)) == C3_CSM_PINS[model]:
+                self.csm_pins.append(model)
+                lines.append(f"EXCEPTION C3-IDENTITY {model} csm-pin {C3_CSM_PINS[model][:16]} (decision D8: the CSM tap of F16.46, at-csm marker)")
+                return []
             if found and model in C3_EXCEPTIONS:
                 signature = c3_signature(self.png("c3", model), reference)
                 if signature == exception_signature(model):
@@ -1123,8 +1146,10 @@ class Evaluation:
             return found
         reasons, per = self.each(models, check)
         result = self.finish(models, reasons, per, lines)
-        if result.status == "PASS" and self.exceptions:
-            result.detail = f"{len(models)} models, pinned exception {', '.join(self.exceptions)} (decision D2)"
+        if result.status == "PASS" and (self.exceptions or self.csm_pins):
+            parts = ([f"pinned exception {', '.join(self.exceptions)} (decision D2)"] if self.exceptions else []) + \
+                    ([f"{len(self.csm_pins)} CSM captures pinned at the at-csm marker (decision D8)"] if self.csm_pins else [])
+            result.detail = f"{len(models)} models, " + ", ".join(parts)
         return result
 
     def folder_checks(self, folder, model, family_check):
@@ -1354,7 +1379,8 @@ class Evaluation:
         if self.attribution:
             (self.run.out / f"attribution-{self.family}.json").write_text(json.dumps(self.attribution, indent=2) + "\n")
         return {"gates": gates, "controls": controls, "lines": lines, "verdict": VERDICT_NAMES[code], "exit": code, "baseline_sha256": self.compared,
-                "exceptions": {m: exception_signature(m) for m in self.exceptions}}
+                "exceptions": {m: exception_signature(m) for m in self.exceptions},
+                "csm_pins": {m: C3_CSM_PINS[m] for m in self.csm_pins}}
 
 
 def evaluate(args, family, judged=None):
@@ -1382,7 +1408,7 @@ def write_summary(args, family, columns, result, summary_path, started):
                 "baseline_sha256": result["baseline_sha256"],
                 "f16_baseline_list": {"path": str(listing), "sha256": sha256_file(listing)} if listing and listing.is_file() else None,
                 "invocation_seconds": round(time.monotonic() - started, 1), "captures": captures, "gates": result["gates"],
-                "controls": result["controls"], "exceptions": result["exceptions"], "verdict": result["verdict"], "exit": result["exit"]}
+                "controls": result["controls"], "exceptions": result["exceptions"], "csm_pins": result["csm_pins"], "verdict": result["verdict"], "exit": result["exit"]}
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     summary_path.write_text(json.dumps(document, indent=2) + "\n")
 
@@ -1803,6 +1829,10 @@ def report_mode(args):
             lines += ["", f"### Pinned exception ({family}, decision D2)", "",
                       f"- C3-IDENTITY {model}: {signature['pixels']} px, max delta {signature['max_delta']}, c3 `{signature['c3_sha256']}`, "
                       f"c3-base `{signature['c3_base_sha256']}`, indices `{signature['indices_sha256']}`: {C3_EXCEPTIONS.get(model, {}).get('evidence', '')}"]
+    for family, summary in summaries.items():
+        if summary.get("csm_pins"):
+            lines += ["", f"### Pinned CSM captures ({family}, decision D8)", ""]
+            lines += [f"- C3-IDENTITY {model}: c3 `{digest}` (at-csm marker; F16.46 changed the CSM tap)" for model, digest in summary["csm_pins"].items()]
     for family in ("native", "apple9"):
         attribution = pathlib.Path(args.out) / f"attribution-{family}.json"
         if not attribution.is_file():

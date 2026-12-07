@@ -4,10 +4,13 @@ capture commands.  numpy only, no GPU process:
 
   uv run --offline --no-project --python 3.13 --with numpy python -I tools/test_f16_csm_check.py
 """
+import contextlib
+import io
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -84,6 +87,19 @@ class LitExactness(unittest.TestCase):
         self.assertEqual(csm.lit_exactness(csm_signal, rt)["off_values"], 0)
         csm_signal[100, 640 - csm.GUARD - 1] = 0.9  # one pixel further: judged
         self.assertEqual(csm.lit_exactness(csm_signal, rt)["off_values"], 3)
+
+    def test_an_rt_reference_one_float16_step_below_one_is_lit_within_the_judge_tolerance_only(self):
+        # the RT chain is not clamped: its lit pixels read 1 - 2^-11 on a few channels, the CSM signal beside them must still be exactly 1
+        rt, csm_signal = grey(1.0), grey(1.0)
+        rt[200:210, 200:210, :] = np.float32(1.0 - 2.0 ** -11)
+        strict = csm.lit_exactness(csm_signal, rt)
+        tolerant = csm.lit_exactness(csm_signal, rt, rt_tolerance=csm.RT_LIT_TOLERANCE)
+        self.assertLess(strict["fully_lit_pixels"], tolerant["fully_lit_pixels"])
+        self.assertEqual(tolerant["off_values"], 0)
+        csm_signal[205, 205, 0] = np.float32(1.0 - 2.0 ** -11)  # a CSM value one step below 1 inside such a window is still a failure
+        self.assertEqual(csm.lit_exactness(csm_signal, rt, rt_tolerance=csm.RT_LIT_TOLERANCE)["off_values"], 1)
+        rt[300:310, 300:310, :] = np.float32(0.99)  # a real penumbra is not within the tolerance
+        self.assertLess(csm.lit_exactness(csm_signal, rt, rt_tolerance=csm.RT_LIT_TOLERANCE)["fully_lit_pixels"], 921600)
 
     def test_no_fully_lit_pixel_is_an_invalid_gate(self):
         result = csm.lit_exactness(grey(0.0), grey(0.0))
@@ -170,6 +186,23 @@ class Commands(unittest.TestCase):
             command = csm.capture_command("/bin/phosphor", name, "/out")
             self.assertIn("--no-pipeline-archive", command)
             self.assertIn("--pipeline-sync", command)
+
+    def test_capture_mode_runs_the_captures_only(self):
+        """`capture` (the older markers have no fix to judge) runs the seven captures and returns their status without evaluating anything."""
+        calls = []
+
+        def fake_run(binary, out, control=False):
+            calls.append((binary, str(out), control))
+            return 0
+
+        with mock.patch.object(csm, "run_captures", fake_run), mock.patch.object(csm, "evaluate", side_effect=AssertionError("evaluated")):
+            self.assertEqual(csm.main(["capture", "--binary", "/bin/phosphor", "--out", "/out"]), 0)
+            self.assertEqual(calls, [("/bin/phosphor", "/out", False)])
+            with mock.patch.object(csm, "run_captures", lambda *a, **k: 6):
+                self.assertEqual(csm.main(["capture", "--binary", "/bin/phosphor", "--out", "/out"]), 6)
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()):
+                csm.main(["capture", "--out", "/out"])
+            self.assertEqual(stop.exception.code, 2)
 
     def test_the_pfm_round_trip_reads_back(self):
         with tempfile.TemporaryDirectory() as folder:
