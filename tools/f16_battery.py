@@ -2841,6 +2841,10 @@ O7_LABEL = re.compile(r"'([^']*)'")
 # Decision O7-RESIZE (orchestrator, 2026-12-07): src/app/engine.cpp logs the frame of each drawable or render-backing size change after the
 # first graph; a resize owns the allocations of exactly those frames.
 O7_RESIZE = re.compile(r"Render graph resize \(frame (\d+)\): ")
+# Review 2 (2026-12-07): a resize frame owns only REALLOCATIONS -- a label the run allocated on an earlier frame (its size may change) --
+# and the graph's heaps; a label first allocated on a resize frame (a lazy allocation at graph build, the depth-copy readback's class)
+# stays O7-LATE.
+O7_RESIZE_HEAPS = ("Transient heap", "placement heap")
 
 
 def _o7_label(text):
@@ -2863,8 +2867,9 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
     O7-NOTRACE  allocations without a frame-indexed trace, or fewer traced allocations than the report counts (the window cannot be shown);
     O7-WINDOW   every allocation in frames 0..window-1 (listed with labels);
     O7-RESIZE   allocations after the window only on resize frames (decision O7-RESIZE: the frames of the engine's `Render graph resize
-                (frame F)` lines, where the drawable or render-backing size changed), listed with labels;
-    O7-ACTIVATION  allocations after the window (resize frames aside), all inside the first activation of ticket 22's listing and matching
+                (frame F)` lines, where the drawable or render-backing size changed), each a reallocation of a label allocated on an earlier
+                frame or a graph heap (review 2: O7_RESIZE_HEAPS), listed with labels;
+    O7-ACTIVATION  allocations after the window (resize reallocations aside), all inside the first activation of ticket 22's listing and matching
                 its counts (listed): frames [T1, T1 + held-frames] of the TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE lines.  Decision 5
                 (2026-12-07): an activation's graph rebuild is its apply frame, T1 + held-frames (the engine lists it, and a declared scene's
                 toggle frame, src/app/engine_f16_oit.cpp); a transient heap growth on any other frame stays LATE -- the blend-gate-off control
@@ -2911,12 +2916,20 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
         frames = sorted({frame for frame, _ in items})
         return "; ".join(f"frame {f}: {_o7_counts(label for frame, label in items if frame == f)}" for f in frames)
 
-    on_resize = [(frame, label) for frame, label in late if frame in resized]
-    rest = [(frame, label) for frame, label in late if frame not in resized]
+    first_frame = {}
+    for frame, label in trace:
+        first_frame[label] = min(frame, first_frame.get(label, frame))
+    on_resize, rest = [], []
+    for frame, label in late:   # review 2: a resize frame owns a reallocation (an earlier frame's label) or a graph heap
+        reallocation = frame in resized and (label in O7_RESIZE_HEAPS or first_frame[label] < frame)
+        (on_resize if reallocation else rest).append((frame, label))
     if on_resize:
-        head += f"; resize frames (decision O7-RESIZE): {listing(on_resize)}"
+        head += f"; resize frames (decision O7-RESIZE, reallocations): {listing(on_resize)}"
     if not rest:
         return "O7-RESIZE", head
+    new_on_resize = [(frame, label) for frame, label in rest if frame in resized]
+    if new_on_resize:
+        head += f"; NEW labels on resize frames (no earlier allocation, review 2): {listing(new_on_resize)}"
     frames = sorted({frame for frame, _ in rest})
     listed = [(frame, n) for frame, n in activations if n > 0 and frame >= window]
     if listed:

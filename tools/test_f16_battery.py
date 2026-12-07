@@ -1537,26 +1537,34 @@ class Rows6And23(TmpCase):
     def test_o7_resize_listing(self):
         """Decision O7-RESIZE (orchestrator, 2026-12-07): allocations after the window pass only on the frames of the engine's `Render graph
         resize (frame F)` lines (src/app/engine.cpp, a drawable or render-backing size change), listed with labels; any other frame stays
-        O7-LATE.  Failing first: decal-mask-64-resize (--resize-every 20) was O7-LATE at frames 20 / 40 / 60 on the device."""
+        O7-LATE.  Failing first: decal-mask-64-resize (--resize-every 20) was O7-LATE at frames 20 / 40 / 60 on the device.  Review 2
+        (2026-12-07): a resize frame owns only reallocations (a label of an earlier frame) and the graph heaps; failing first, "new-label"
+        was O7-RESIZE before it."""
         d = self.dir / "rs"
-        window = [(0, "A"), (1, "B")]
-        resized = [(20, "Offscreen benchmark target"), (20, "Hi-Z current"), (40, "Offscreen benchmark target")]
+        window = [(0, "A"), (1, "B"), (0, "Offscreen benchmark target"), (1, "Hi-Z current")]
+        resized = [(20, "Offscreen benchmark target"), (20, "Hi-Z current"), (20, "Transient heap"), (40, "Offscreen benchmark target"),
+                   (40, "placement heap")]
         lines = ["[INFO] [t] engine.cpp:2040: Render graph resize (frame 20): drawable 1600x900 -> 1280x720, backing 1600x900 -> 1280x720",
                  "[INFO] [t] engine.cpp:2040: Render graph resize (frame 40): drawable 1280x720 -> 1600x900, backing 1280x720 -> 1600x900"]
         cases = {
-            "resize": (5, window + resized, lines),
+            "resize": (9, window + resized, lines),
             # negative control: a doctored allocation one frame after a resize
-            "after-resize": (6, window + resized + [(21, "Hi-Z history")], lines),
+            "after-resize": (10, window + resized + [(21, "Hi-Z history")], lines),
             # negative control: the same allocations without the engine's resize lines (a binary before the line)
-            "no-line": (5, window + resized, []),
+            "no-line": (9, window + resized, []),
+            # review 2, negative control: a label first allocated on a resize frame (a lazy allocation at graph build) is not a reallocation
+            "new-label": (10, window + resized + [(40, "Opaque depth copy check readback")], lines),
         }
         got = {}
         for name, (alloc, trace, extra) in cases.items():
             self.write_twin(d / name / "report.o7.json", alloc, trace, extra)
             got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log")
-        self.assertEqual({k: v[0] for k, v in got.items()}, {"resize": "O7-RESIZE", "after-resize": "O7-LATE", "no-line": "O7-LATE"})
-        self.assertIn("resize frames (decision O7-RESIZE): frame 20: Hi-Z current, Offscreen benchmark target; frame 40: Offscreen benchmark "
-                      "target", got["resize"][1])
+        self.assertEqual({k: v[0] for k, v in got.items()},
+                         {"resize": "O7-RESIZE", "after-resize": "O7-LATE", "no-line": "O7-LATE", "new-label": "O7-LATE"})
+        self.assertIn("resize frames (decision O7-RESIZE, reallocations): frame 20: Hi-Z current, Offscreen benchmark target, Transient heap; "
+                      "frame 40: Offscreen benchmark target, placement heap", got["resize"][1])
+        self.assertIn("NEW labels on resize frames (no earlier allocation, review 2): frame 40: Opaque depth copy check readback", got["new-label"][1])
+        self.assertIn("LATE: frame 40: Opaque depth copy check readback", got["new-label"][1])
         self.assertIn("LATE: frame 21: Hi-Z history", got["after-resize"][1])
         self.assertNotIn("O7-RESIZE", fb.FAIL_CLASSES)
 
