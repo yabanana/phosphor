@@ -716,6 +716,7 @@ bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.s
 void ShadowPasses::prewarmTransparentOverflow(u32 listBits){OverflowSkipCacheAdapter adapter(impl_->pipelines);impl_->overflowSkip.prewarm(adapter,listBits);}
 bool ShadowPasses::transparentOverflowReadyFor(u32 listBits)const{const OverflowSkipCacheAdapter adapter(impl_->pipelines);return impl_->overflowSkip.readyFor(adapter,listBits);}
 void ShadowPasses::beginTransparentOverflowLoad(bool blendReachable){impl_->overflowSkip.beginLoad(blendReachable);} // F16 R7 closing reviews
+bool ShadowPasses::takeTransparentOverflowHeld(){return impl_->overflowSkip.takeHeld();} // F16 R7 second closing review, item 4
 OverflowSkipCounters ShadowPasses::transparentOverflowCounters()const{return {impl_->overflowSkip.misses(),impl_->overflowSkip.holds(),impl_->overflowSkip.fallbacks()};} // F16 R7 closing reviews
 bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
 bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;} // F16 ticket 18b

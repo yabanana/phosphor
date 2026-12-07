@@ -158,6 +158,8 @@ class VisibilityRenderer {
     void prewarmTransparentOverflowFull(const SceneStore &store);
     /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
     [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const { return {overflowSkip_.misses(), overflowSkip_.holds(), overflowSkip_.fallbacks()}; }
+    /// F16 R7 (second closing review, item 4): whether this frame's serve held (OverflowSkipPipelines::takeHeld).
+    bool takeTransparentOverflowHeld() { return overflowSkip_.takeHeld(); }
 
   private:
     void bind(rg::PassContext &ctx, MTL4::ArgumentTable *table, bool withSss = false);

@@ -440,6 +440,7 @@ bool DirectLightingPasses::transparentOverflowServed() const { return impl_->ove
 void DirectLightingPasses::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(impl_->p); impl_->overflowSkip.prewarm(adapter, listBits); }
 bool DirectLightingPasses::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(impl_->p); return impl_->overflowSkip.readyFor(adapter, listBits); }
 void DirectLightingPasses::beginTransparentOverflowLoad(bool blendReachable) { impl_->overflowSkip.beginLoad(blendReachable); } // F16 R7 closing reviews, item 3
+bool DirectLightingPasses::takeTransparentOverflowHeld() { return impl_->overflowSkip.takeHeld(); } // F16 R7 second closing review, item 4
 OverflowSkipCounters DirectLightingPasses::transparentOverflowCounters() const { return {impl_->overflowSkip.misses(), impl_->overflowSkip.holds(), impl_->overflowSkip.fallbacks()}; } // F16 R7 closing reviews
 rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }

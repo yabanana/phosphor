@@ -71,6 +71,8 @@ public:
     void beginTransparentOverflowLoad(bool blendReachable);
     /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
     [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const;
+    /// F16 R7 (second closing review, item 4): whether this frame's serve held (OverflowSkipPipelines::takeHeld).
+    bool takeTransparentOverflowHeld();
     /// --debug-lobe-guide: reads back the slot's guide and DI surfaces (frame complete) and compares them with the CPU
     /// reconstruction; prints the LOBE-GUIDE line; false = FAIL.
     /// With --debug-lobe-guide-dump FILE also FILE.surfaces: the frame's DI surfaces (F16 ticket 38a).

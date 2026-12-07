@@ -166,6 +166,7 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
         const Hold* hold = holdFor(listBits_);
         if (armed_ && !control_ && hold != nullptr && hold->twin != pipe::INVALID_PIPELINE && hold->base != base && cache.isFinal(hold->twin) &&
             sameButConstants(cache.descriptor(hold->base), cache.descriptor(base))) {
+            heldSinceTake_ = true; // second closing review, item 4: the engine attributes it (OverflowSkipHoldLedger)
             if (holds_++ == 0)
                 LOG_INFO("%s: the twin of the served base is not final yet; the final twin of an earlier base (same functions and attachments) serves",
                          pass_);
@@ -231,6 +232,8 @@ OverflowSkipReport overflowSkipReport(const std::array<OverflowSkipCounters, 3>&
         r.measured[i].misses = now[i].misses >= atStart[i].misses ? now[i].misses - atStart[i].misses : now[i].misses;
         r.measured[i].holds  = now[i].holds >= atStart[i].holds ? now[i].holds - atStart[i].holds : now[i].holds;
         r.measured[i].fallbacks = now[i].fallbacks >= atStart[i].fallbacks ? now[i].fallbacks - atStart[i].fallbacks : now[i].fallbacks;
+        r.measured[i].neutralHolds =
+            now[i].neutralHolds >= atStart[i].neutralHolds ? now[i].neutralHolds - atStart[i].neutralHolds : now[i].neutralHolds;
     }
     return r;
 }
@@ -244,27 +247,41 @@ std::string overflowSkipVerdict(const OverflowSkipReport& r) {
 
 std::string formatOverflowSkipSuffix(const OverflowSkipReport& r) {
     std::string line = " | overflow-skip";
-    u64 misses = 0, holds = 0, fallbacks = 0;
+    u64 misses = 0, holds = 0, neutral = 0, fallbacks = 0;
     for (size_t i = 0; i < r.total.size(); ++i) {
         line += (i == 0 ? " " : ", ") + std::string(OverflowSkipReport::kOwners[i]) + " misses " + std::to_string(r.total[i].misses) +
-                " holds " + std::to_string(r.total[i].holds) + " fallbacks " + std::to_string(r.total[i].fallbacks) + " (measured " +
-                std::to_string(r.measured[i].misses) + " " + std::to_string(r.measured[i].holds) + " " + std::to_string(r.measured[i].fallbacks) + ")";
+                " holds " + std::to_string(r.total[i].holds) + " neutral " + std::to_string(r.total[i].neutralHolds) + " fallbacks " +
+                std::to_string(r.total[i].fallbacks) + " (measured " + std::to_string(r.measured[i].misses) + " " +
+                std::to_string(r.measured[i].holds) + " " + std::to_string(r.measured[i].neutralHolds) + " " +
+                std::to_string(r.measured[i].fallbacks) + ")";
         misses += r.measured[i].misses;
         holds += r.measured[i].holds;
+        neutral += r.measured[i].neutralHolds;
         fallbacks += r.measured[i].fallbacks;
     }
-    line += ", measured misses " + std::to_string(misses) + " holds " + std::to_string(holds) + " fallbacks " + std::to_string(fallbacks);
+    line += ", measured misses " + std::to_string(misses) + " holds " + std::to_string(holds) + " neutral " + std::to_string(neutral) +
+            " fallbacks " + std::to_string(fallbacks);
     if (const std::string verdict = overflowSkipVerdict(r); !verdict.empty()) line += " | overflow-skip " + verdict;
     return line;
 }
 
 std::string overflowSkipJson(const OverflowSkipReport& r) {
     std::string json = "{";
-    for (size_t i = 0; i < r.total.size(); ++i)
+    OverflowSkipCounters sum;
+    for (size_t i = 0; i < r.total.size(); ++i) {
         json += "\"" + std::string(OverflowSkipReport::kOwners[i]) + "\":{\"misses\":" + std::to_string(r.total[i].misses) +
-                ",\"holds\":" + std::to_string(r.total[i].holds) + ",\"fallbacks\":" + std::to_string(r.total[i].fallbacks) +
-                ",\"measured_misses\":" + std::to_string(r.measured[i].misses) + ",\"measured_holds\":" + std::to_string(r.measured[i].holds) +
+                ",\"holds\":" + std::to_string(r.total[i].holds) + ",\"neutral_holds\":" + std::to_string(r.total[i].neutralHolds) +
+                ",\"fallbacks\":" + std::to_string(r.total[i].fallbacks) + ",\"measured_misses\":" + std::to_string(r.measured[i].misses) +
+                ",\"measured_holds\":" + std::to_string(r.measured[i].holds) +
+                ",\"measured_neutral_holds\":" + std::to_string(r.measured[i].neutralHolds) +
                 ",\"measured_fallbacks\":" + std::to_string(r.measured[i].fallbacks) + "},";
+        sum.misses += r.measured[i].misses;
+        sum.holds += r.measured[i].holds;
+        sum.neutralHolds += r.measured[i].neutralHolds;
+        sum.fallbacks += r.measured[i].fallbacks;
+    }
+    json += "\"misses\":" + std::to_string(sum.misses) + ",\"holds\":" + std::to_string(sum.holds) +
+            ",\"neutral_holds\":" + std::to_string(sum.neutralHolds) + ",\"fallbacks\":" + std::to_string(sum.fallbacks) + ",";
     const std::string verdict = overflowSkipVerdict(r);
     json += "\"verdict\":" + (verdict.empty() ? std::string("null") : "\"" + verdict + "\"") + "}";
     return json;

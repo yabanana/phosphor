@@ -74,6 +74,8 @@ public:
     void beginTransparentOverflowLoad(bool blendReachable);
     /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
     [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const;
+    /// F16 R7 (second closing review, item 4): whether this frame's serve held (OverflowSkipPipelines::takeHeld).
+    bool takeTransparentOverflowHeld();
     /// F16 ticket 18a (R7 hook of ticket 22's readiness set): no RT sun kernel exists (no --shadows rt), or the last prepareFrame requested no
     /// blended caster or served the full-payload sun kernel (false before the first prepareFrame).
     [[nodiscard]] bool coverageSunReady() const;

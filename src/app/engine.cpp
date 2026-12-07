@@ -754,7 +754,8 @@ void Engine::run() {
     // misses and holds ride on it in a forced-overflow run (with its verdict) or when a skip missed or held (the allowlisted line).
     const OverflowSkipReport overflowSkip = overflowSkipNow();
     bool overflowSkipActive = overflowSkip.forcedOverflow;
-    for (const OverflowSkipCounters& c : overflowSkip.total) overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u || c.fallbacks != 0u;
+    for (const OverflowSkipCounters& c : overflowSkip.total)
+        overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u || c.neutralHolds != 0u || c.fallbacks != 0u;
     std::printf("%s%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str(),
                 visibility_ && overflowSkipActive ? formatOverflowSkipSuffix(overflowSkip).c_str() : "");
     std::fflush(stdout);
@@ -2173,6 +2174,7 @@ bool Engine::frame(float dt) {
     slotFrame_[frame.slot]    = frame.index;
     slotReflectionRecorded_[frame.slot]=graphKey_.reflectionReady;
     slotMeasured_[frame.slot] = measuring();
+    encodeF16OverflowSkipHolds(frame.slot); // F16 R7 (second closing review, item 4)
     if (measuring()) {
         const Clock::time_point s8 = Clock::now();
         SceneSamples& ss = sceneSamples_;
@@ -2449,6 +2451,7 @@ void Engine::onSceneCounters(u32 slot) {
         lastMeshletCounters_ = mesh_->counters(slot);
         mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
         mesh_->consumeTransparentCap(slot); // F16 ticket 12: transparency.triangles_last, capped_*
+        completeF16OverflowSkipHolds(slot, lastMeshletCounters_.overflow != 0u); // F16 R7 (second closing review, item 4)
         if (slotMeasured_[slot]) {
             const GPUMeshletCounters& c = lastMeshletCounters_;
             MeshletSamples& ms          = meshletSamples_;

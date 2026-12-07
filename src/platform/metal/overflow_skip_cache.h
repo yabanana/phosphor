@@ -29,15 +29,15 @@ private:
 inline pipe::PipelineHandle serveOverflowSkip(OverflowSkipPipelines& state, PipelineCache& cache, pipe::PipelineHandle base,
                                               bool baseIntended = true) {
     OverflowSkipCacheAdapter adapter(cache);
-    const u64 misses = state.misses(), holds = state.holds();
+    const u64 misses = state.misses();
     const pipe::PipelineHandle served = state.serve(adapter, base, baseIntended);
     // F16 R7 (review finding 3): a miss encodes the base, so the frame's transparent (and routed) instances reach the opaque pass, the
     // visibility resolve included, with all their lobes while the lighting may see neutral ones: pre-ready behaviour, counted as a
     // fallback use (PIPELINES fallbackDraws, measured frames included).
     if (state.misses() != misses && !state.control()) cache.noteFallbackUse("overflow skip twin not final (base encoded)");
     // F16 R7 (closing review, item 1): a hold encodes the twin of a base with other specialisation constants (a union-0 twin has no
-    // extension lobes), the overflow counterpart of FeaturePipelines::serve's base: also a fallback use.
-    if (state.holds() != holds) cache.noteFallbackUse("overflow skip hold (twin of a base with other constants)");
+    // extension lobes).  Second closing review, item 4: it is a fallback use only on a frame whose overflow pass draws, known once the
+    // frame's meshlet counters are read: the engine notes it then (OverflowSkipHoldLedger), not here.
     return served;
 }
 

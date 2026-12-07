@@ -121,9 +121,16 @@ public:
     [[nodiscard]] u64 warnings() const { return warnings_; }
     [[nodiscard]] u64 lookups() const { return twins_.size(); }
     /// Frames that served the held twin of an earlier base (see serve(); battery attempt 5, 18.09a.d1).  F16 R7 (closing review, item 1):
-    /// that twin carries other specialisation constants (the union-0 base has no extension lobes), so the owner's adapter counts every
-    /// hold as a fallback use (serveOverflowSkip) and the OVERFLOW-SKIP line reports it per owner.
+    /// that twin carries other specialisation constants (the union-0 base has no extension lobes).  Second closing review, item 4: such a
+    /// frame is a fallback use only when its overflow pass draws, which the engine learns from the frame's meshlet counters
+    /// (OverflowSkipHoldLedger, through takeHeld()); a hold of a frame without overflow draws nothing (image-neutral).
     [[nodiscard]] u64 holds() const { return holds_; }
+    /// F16 R7 (second closing review, item 4): whether a serve() since the last call served a hold; clears it.
+    bool takeHeld() {
+        const bool held = heldSinceTake_;
+        heldSinceTake_  = false;
+        return held;
+    }
     /// F16 R7 (second closing review, item 3): frames whose skip ran on a base that is not the intended one (serve's `baseIntended`).
     [[nodiscard]] u64 fallbacks() const { return fallbacks_; }
     /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm.  `blendReachable`: whether
@@ -219,13 +226,45 @@ private:
     u32 holdKey_ = 0; bool keyed_ = false; u64 keyDrops_ = 0; // F16 R7: setHoldKey()
     u64 misses_ = 0, warnings_ = 0, holds_ = 0, fallbacks_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
+    bool heldSinceTake_ = false; // second closing review, item 4: takeHeld()
+};
+
+/// F16 R7 (second closing review, item 4): the attribution of the owners' holds to the frames whose overflow pass draws.  The engine
+/// records, per frame slot, the owners whose serve held (encoded) and, once that frame's meshlet counters are read (completed), counts
+/// each hold as drawn (the frame overflowed: the indexed overflow passes drew with the held twin, a fallback use the caller notes) or
+/// neutral (no overflow: the passes drew nothing, the image is the same).
+struct OverflowSkipHoldLedger {
+    static constexpr u32 kSlots = 3; // the engine's frame slots (Engine::slotFrame_)
+    std::array<u32, kSlots> heldOwners{}; // per slot: bit i = owner i (OverflowSkipReport::kOwners) held in the frame encoded there
+    std::array<u64, 3> drawn{}, neutral{};
+    void encoded(u32 slot, u32 owners) {
+        if (slot < kSlots) heldOwners[slot] = owners;
+    }
+    /// The frame of `slot` completed; `overflowDrew`: its meshlet counters report an overflow.  Returns the drawn holds of that frame.
+    u32 completed(u32 slot, bool overflowDrew) {
+        if (slot >= kSlots) return 0u;
+        const u32 owners = heldOwners[slot];
+        heldOwners[slot] = 0u;
+        u32 count = 0;
+        for (u32 i = 0; i < 3u; ++i) {
+            if ((owners & (1u << i)) == 0u) continue;
+            if (overflowDrew) {
+                ++drawn[i];
+                ++count;
+            } else {
+                ++neutral[i];
+            }
+        }
+        return count;
+    }
 };
 
 /// F16 R7 (closing review, items 1-2): the counters of the three owners (visibility overflow fallback, shadow receiver prepass, DI
 /// material receivers) for the PIPELINES line's overflow-skip suffix and the report's "overflow_skip" object.
 struct OverflowSkipCounters {
     u64 misses = 0, holds = 0;
-    u64 fallbacks = 0; // second closing review, item 3: OverflowSkipPipelines::fallbacks()
+    u64 fallbacks = 0;    // second closing review, item 3: OverflowSkipPipelines::fallbacks()
+    u64 neutralHolds = 0; // second closing review, item 4: holds of frames without overflow (holds: of frames whose overflow pass drew)
 };
 struct OverflowSkipReport {
     static constexpr std::array<const char*, 3> kOwners{"visibility", "shadows", "direct"};
@@ -236,16 +275,19 @@ struct OverflowSkipReport {
 /// measured = now - atStart, per owner (counters never decrease within a run).
 [[nodiscard]] OverflowSkipReport overflowSkipReport(const std::array<OverflowSkipCounters, 3>& now,
                                                     const std::array<OverflowSkipCounters, 3>& atStart, bool forcedOverflow, bool control);
-/// The verdict of a forced-overflow run, independent of the MESHLETS count control: PASS when no owner missed, held or fell back in the
-/// measured frames (a hold encodes a twin with other specialisation constants; a fallback, the twin of a base that is not the intended
-/// one: second closing review, item 3), FAIL otherwise.  Not applicable (empty) without forced overflow or under the control.
+/// The verdict of a forced-overflow run, independent of the MESHLETS count control: PASS when no owner missed, held (on a frame whose
+/// overflow pass drew) or fell back in the measured frames (a hold encodes a twin with other specialisation constants; a fallback, the
+/// twin of a base that is not the intended one: second closing review, item 3), FAIL otherwise; image-neutral holds never fail it.
+/// Not applicable (empty) without forced overflow or under the control.
 [[nodiscard]] std::string overflowSkipVerdict(const OverflowSkipReport& r);
-/// The suffix of the PIPELINES line: " | overflow-skip visibility misses M holds H fallbacks F (measured m h f), shadows ..., direct ...,
-/// measured misses X holds Y fallbacks Z[ | overflow-skip PASS|FAIL]" (the existing parsers of that line read its leading fields only).  It never contains the word
+/// The suffix of the PIPELINES line: " | overflow-skip visibility misses M holds H neutral N fallbacks F (measured m h n f), shadows ...,
+/// direct ..., measured misses X holds Y neutral W fallbacks Z[ | overflow-skip PASS|FAIL]" (the existing parsers of that line read its
+/// leading fields only).  It never contains the word
 /// ERROR; FAIL appears only as the verdict of a forced-overflow run (the overflow runners reject a FAIL outside the MESHLETS lines).
 [[nodiscard]] std::string formatOverflowSkipSuffix(const OverflowSkipReport& r);
-/// {"visibility":{"misses":M,"holds":H,"fallbacks":F,"measured_misses":m,"measured_holds":h,"measured_fallbacks":f},...,
-/// "verdict":"PASS"|"FAIL"|null}
+/// {"visibility":{"misses":M,"holds":H,"neutral_holds":N,"fallbacks":F,"measured_misses":m,"measured_holds":h,"measured_neutral_holds":n,
+/// "measured_fallbacks":f},...,"misses":X,"holds":Y,"neutral_holds":W,"fallbacks":Z,"verdict":"PASS"|"FAIL"|null} -- X..Z: the measured
+/// sums over the owners (second closing review, item 4: neutral_holds, the image-neutral holds, never in pipelines fallbackDraws).
 [[nodiscard]] std::string overflowSkipJson(const OverflowSkipReport& r);
 
 } // namespace phosphor

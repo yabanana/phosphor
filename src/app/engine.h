@@ -405,6 +405,10 @@ private:
     std::array<OverflowSkipCounters, 3> overflowSkipAtStart_{}; // F16 R7 (closing review): per-owner overflow-skip counters at the same instant
     [[nodiscard]] std::array<OverflowSkipCounters, 3> overflowSkipCounters() const; // visibility, shadows, direct (zero for a missing owner)
     [[nodiscard]] OverflowSkipReport overflowSkipNow() const;
+    // F16 R7 (second closing review, item 4): the owners' holds per frame slot, attributed once the slot's meshlet counters are read.
+    void encodeF16OverflowSkipHolds(u32 slot);
+    void completeF16OverflowSkipHolds(u32 slot, bool overflowDrew);
+    OverflowSkipHoldLedger overflowSkipHolds_;
     u64                      heapBlocksAtStart_  = 0;
     u64                      heapBytesAtStart_   = 0;
     // CPU time spent blocked in beginFrame() (slot + drawable waits).

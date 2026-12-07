@@ -1168,15 +1168,17 @@ TEST_CASE("F16 R7 closing review 1: the visibility load prewarms the full-union 
         CHECK(owner.misses() == 0u);
         CHECK(cache.waits == waits); // nothing compiled at run time
     }
-    // Every hold is a fallback use; the visibility load calls the full-union prewarm after arming, except under the control.
+    // A hold is a fallback use when its frame's overflow pass draws (second closing review, item 4: noted by the engine at the slot's
+    // completion, not by the adapter); the visibility load calls the full-union prewarm after arming, except under the control.
     const std::string adapter = withoutSpaces(readSource("src/platform/metal/overflow_skip_cache.h"));
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
     const std::string vis = withoutSpaces(readSource("src/platform/metal/visibility_renderer.cpp"));
     REQUIRE_FALSE(adapter.empty());
     REQUIRE_FALSE(oit.empty());
     REQUIRE_FALSE(vis.empty());
-    CHECK(countOf(adapter, "constu64misses=state.misses(),holds=state.holds();") == 1u);
-    CHECK(countOf(adapter, "if(state.holds()!=holds)cache.noteFallbackUse(\"overflowskiphold(twinofabasewithotherconstants)\");") == 1u);
+    CHECK(countOf(adapter, "constu64misses=state.misses();") == 1u);
+    CHECK(countOf(adapter, "overflowskiphold") == 0u);
+    CHECK(countOf(oit, "pipelines_->noteFallbackUse(\"overflowskiphold(twinofabasewithotherconstants)\");") == 1u);
     const std::string arm = "visibility_->requestTransparentOverflow(true,bits);";
     const std::string full = "if(options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_NO_FULL_TWINS)visibility_->prewarmTransparentOverflowFull(*store_);";
     REQUIRE(countOf(oit, arm) == 1u);
@@ -1247,9 +1249,9 @@ TEST_CASE("F16 R7 closing review 2: the overflow-skip verdict of a forced-overfl
         const OverflowSkipReport r = overflowSkipReport(now, start, true, false);
         CHECK(overflowSkipVerdict(r) == "PASS");
         const std::string suffix = formatOverflowSkipSuffix(r);
-        CHECK(suffix.rfind(" | overflow-skip visibility misses 2 holds 3 fallbacks 0 (measured 0 0 0), shadows misses 0 holds 0 fallbacks 0 "
-                           "(measured 0 0 0), direct", 0) == 0u);
-        CHECK(endsWith(suffix, ", measured misses 0 holds 0 fallbacks 0 | overflow-skip PASS"));
+        CHECK(suffix.rfind(" | overflow-skip visibility misses 2 holds 3 neutral 0 fallbacks 0 (measured 0 0 0 0), shadows misses 0 holds 0 "
+                           "neutral 0 fallbacks 0 (measured 0 0 0 0), direct", 0) == 0u);
+        CHECK(endsWith(suffix, ", measured misses 0 holds 0 neutral 0 fallbacks 0 | overflow-skip PASS"));
         CHECK(overflowSkipJson(r).find("\"verdict\":\"PASS\"") != std::string::npos);
     }
     SUBCASE("one measured hold (shadows) or one measured miss (direct): FAIL") {
@@ -1261,10 +1263,10 @@ TEST_CASE("F16 R7 closing review 2: the overflow-skip verdict of a forced-overfl
             const OverflowSkipReport r = overflowSkipReport(later, start, true, false);
             CHECK(overflowSkipVerdict(r) == "FAIL");
             const std::string suffix = formatOverflowSkipSuffix(r);
-            CHECK(suffix.find(owner == 1u ? "shadows misses 0 holds 1 fallbacks 0 (measured 0 1 0)" : "direct misses 1 holds 0 fallbacks 0 (measured 1 0 0)") !=
-                  std::string::npos);
-            CHECK(endsWith(suffix, owner == 1u ? ", measured misses 0 holds 1 fallbacks 0 | overflow-skip FAIL"
-                                               : ", measured misses 1 holds 0 fallbacks 0 | overflow-skip FAIL"));
+            CHECK(suffix.find(owner == 1u ? "shadows misses 0 holds 1 neutral 0 fallbacks 0 (measured 0 1 0 0)"
+                                          : "direct misses 1 holds 0 neutral 0 fallbacks 0 (measured 1 0 0 0)") != std::string::npos);
+            CHECK(endsWith(suffix, owner == 1u ? ", measured misses 0 holds 1 neutral 0 fallbacks 0 | overflow-skip FAIL"
+                                               : ", measured misses 1 holds 0 neutral 0 fallbacks 0 | overflow-skip FAIL"));
             CHECK(suffix.find("ERROR") == std::string::npos);
             CHECK(overflowSkipJson(r).find("\"verdict\":\"FAIL\"") != std::string::npos);
         }
@@ -1539,7 +1541,7 @@ TEST_CASE("F16 R7 second closing review 3: a skip on a base that is not the inte
     now[0].fallbacks = 1u;
     const OverflowSkipReport r = overflowSkipReport(now, start, true, false);
     CHECK(overflowSkipVerdict(r) == "FAIL");
-    CHECK(formatOverflowSkipSuffix(r).find("visibility misses 0 holds 0 fallbacks 1 (measured 0 0 1)") != std::string::npos);
+    CHECK(formatOverflowSkipSuffix(r).find("visibility misses 0 holds 0 neutral 0 fallbacks 1 (measured 0 0 0 1)") != std::string::npos);
     CHECK(overflowSkipJson(r).find("\"fallbacks\":1,") != std::string::npos);
     CHECK(overflowSkipJson(r).find("\"measured_fallbacks\":1") != std::string::npos);
     CHECK(overflowSkipVerdict(overflowSkipReport(now, now, true, false)) == "PASS"); // before the measured frames only
@@ -1558,5 +1560,76 @@ TEST_CASE("F16 R7 second closing review 3: a skip on a base that is not the inte
     CHECK(countOf(shadows, "receiverServed=receiver;boolreceiverIntended=true;") == 1u);
     CHECK(countOf(shadows, "else{pipelines.noteFallbackUse(\"shadowreceivervariant\");receiverIntended=false;}") == 1u);
     CHECK(countOf(shadows, "receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed,receiverIntended);") == 1u);
-    CHECK(countOf(engine, "overflowSkipActive=overflowSkipActive||c.misses!=0u||c.holds!=0u||c.fallbacks!=0u;") == 1u);
+    CHECK(countOf(engine, "overflowSkipActive=overflowSkipActive||c.misses!=0u||c.holds!=0u||c.neutralHolds!=0u||c.fallbacks!=0u;") == 1u);
+}
+
+TEST_CASE("F16 R7 second closing review 4: a hold is a fallback use only on a frame whose overflow pass draws; the others are neutral") {
+    // The owner flags each serve that held (takeHeld, cleared on read).
+    const u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    SkipCache cache;
+    const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
+    OverflowSkipPipelines owner("Visibility overflow fallback");
+    owner.setListBits(routedBits);
+    owner.request(cache, unionZero, true);
+    owner.setFrame(true, false, true);
+    CHECK_FALSE(owner.takeHeld());
+    (void)owner.serve(cache, full); // the full-union twin is not final: the union-0 twin is held
+    REQUIRE(owner.holds() == 1u);
+    CHECK(owner.takeHeld());
+    CHECK_FALSE(owner.takeHeld()); // cleared
+    (void)owner.serve(cache, unionZero); // its own final twin: no hold
+    CHECK_FALSE(owner.takeHeld());
+
+    // The ledger: per slot the owners that held, attributed at the slot's completion by the frame's meshlet overflow flag.
+    OverflowSkipHoldLedger ledger;
+    ledger.encoded(0u, 1u | 2u); // visibility and shadows held in the frame of slot 0
+    ledger.encoded(1u, 4u);      // direct held in the frame of slot 1
+    ledger.encoded(2u, 0u);      // nothing held in slot 2
+    CHECK(ledger.completed(1u, false) == 0u); // no overflow: the overflow passes drew nothing, image-neutral
+    CHECK(ledger.completed(0u, true) == 2u);  // overflow: both holds drew with a twin of other constants
+    CHECK(ledger.completed(2u, true) == 0u);
+    CHECK(ledger.completed(0u, true) == 0u); // a slot is attributed once
+    CHECK(ledger.completed(7u, true) == 0u); // out of range: ignored
+    ledger.encoded(7u, 7u);
+    CHECK(ledger.drawn == std::array<u64, 3>{1u, 1u, 0u});
+    CHECK(ledger.neutral == std::array<u64, 3>{0u, 0u, 1u});
+    // Failing-first control: the closing-review rule (every hold a fallback use, at serve) counted the neutral hold as well.
+    const u64 oldFallbackUses = 3u, newFallbackUses = ledger.drawn[0] + ledger.drawn[1] + ledger.drawn[2];
+    CHECK(newFallbackUses == 2u);
+    CHECK(oldFallbackUses != newFallbackUses);
+
+    // Neutral holds are reported (suffix, JSON) but never fail the verdict; a drawn hold does.
+    std::array<OverflowSkipCounters, 3> start{}, now{};
+    now[2].neutralHolds = 4u;
+    OverflowSkipReport r = overflowSkipReport(now, start, true, false);
+    CHECK(overflowSkipVerdict(r) == "PASS");
+    CHECK(formatOverflowSkipSuffix(r).find("direct misses 0 holds 0 neutral 4 fallbacks 0 (measured 0 0 4 0)") != std::string::npos);
+    CHECK(formatOverflowSkipSuffix(r).find(", measured misses 0 holds 0 neutral 4 fallbacks 0 | overflow-skip PASS") != std::string::npos);
+    const std::string json = overflowSkipJson(r);
+    CHECK(json.find("\"direct\":{\"misses\":0,\"holds\":0,\"neutral_holds\":4,\"fallbacks\":0,\"measured_misses\":0,\"measured_holds\":0,"
+                    "\"measured_neutral_holds\":4,\"measured_fallbacks\":0}") != std::string::npos);
+    CHECK(json.find(",\"misses\":0,\"holds\":0,\"neutral_holds\":4,\"fallbacks\":0,\"verdict\":\"PASS\"}") != std::string::npos);
+    now[0].holds = 1u;
+    r = overflowSkipReport(now, start, true, false);
+    CHECK(overflowSkipVerdict(r) == "FAIL");
+
+    // The engine: the slot's hold mask after the submit, the attribution where the slot's meshlet counters are read, the fallback use
+    // noted there, the counters reported from the ledger.
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
+    REQUIRE_FALSE(engine.empty());
+    REQUIRE_FALSE(oit.empty());
+    const std::string record = "slotMeasured_[frame.slot]=measuring();encodeF16OverflowSkipHolds(frame.slot);";
+    const std::string consume = "completeF16OverflowSkipHolds(slot,lastMeshletCounters_.overflow!=0u);";
+    CHECK(countOf(engine, record) == 1u);
+    CHECK(countOf(engine, consume) == 1u);
+    CHECK(engine.find("context_->submitFrame(frame);") < engine.find(record));
+    CHECK(engine.find("lastMeshletCounters_=mesh_->counters(slot);") < engine.find(consume)); // after the slot's counters are read
+    CHECK(engine.find(consume) < engine.find("if(c.overflow)++ms.overflowFrames;"));
+    CHECK(countOf(oit, "for(u32drawn=overflowSkipHolds_.completed(slot,overflowDrew);drawn>0u;--drawn)"
+                       "pipelines_->noteFallbackUse(\"overflowskiphold(twinofabasewithotherconstants)\");") == 1u);
+    CHECK(countOf(oit, "c[i].holds=overflowSkipHolds_.drawn[i];c[i].neutralHolds=overflowSkipHolds_.neutral[i];") == 1u);
+    CHECK(countOf(oit, "u32owners=visibility_->takeTransparentOverflowHeld()?1u:0u;") == 1u);
+    CHECK(countOf(oit, "if(shadows_&&shadows_->takeTransparentOverflowHeld())owners|=2u;") == 1u);
+    CHECK(countOf(oit, "if(directLighting_&&directLighting_->takeTransparentOverflowHeld())owners|=4u;") == 1u);
 }

@@ -436,7 +436,28 @@ std::array<OverflowSkipCounters, 3> Engine::overflowSkipCounters() const {
     if (visibility_) c[0] = visibility_->transparentOverflowCounters();
     if (shadows_) c[1] = shadows_->transparentOverflowCounters();
     if (directLighting_) c[2] = directLighting_->transparentOverflowCounters();
+    // F16 R7 (second closing review, item 4): the holds of the completed frames, split by whether their overflow pass drew (the owners
+    // count every hold they encoded; the in-flight ones are attributed when drained).
+    for (size_t i = 0; i < c.size(); ++i) {
+        c[i].holds        = overflowSkipHolds_.drawn[i];
+        c[i].neutralHolds = overflowSkipHolds_.neutral[i];
+    }
     return c;
+}
+
+void Engine::encodeF16OverflowSkipHolds(u32 slot) {
+    if (!visibility_) return;
+    u32 owners = visibility_->takeTransparentOverflowHeld() ? 1u : 0u;
+    if (shadows_ && shadows_->takeTransparentOverflowHeld()) owners |= 2u;
+    if (directLighting_ && directLighting_->takeTransparentOverflowHeld()) owners |= 4u;
+    overflowSkipHolds_.encoded(slot, owners);
+}
+
+void Engine::completeF16OverflowSkipHolds(u32 slot, bool overflowDrew) {
+    // A hold on a frame whose indexed overflow passes drew encoded the twin of a base with other specialisation constants: a fallback use
+    // (PIPELINES fallbackDraws); without overflow those passes drew nothing (overflow_skip neutral_holds, never a fallback use).
+    for (u32 drawn = overflowSkipHolds_.completed(slot, overflowDrew); drawn > 0u; --drawn)
+        pipelines_->noteFallbackUse("overflow skip hold (twin of a base with other constants)");
 }
 
 OverflowSkipReport Engine::overflowSkipNow() const {
