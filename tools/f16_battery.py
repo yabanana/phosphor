@@ -121,7 +121,8 @@ REGISTRATION_NAMED = ("test_f16_band", "test_f16_archive_metrics", "test_f16_che
 REGISTRATION_CPP = ("tests/test_f16_layouts.cpp", "tests/test_decal_scene.cpp", "tests/test_decal_math.cpp")
 BASE_ALLOCATION_RANGES = {"f15-check report.json": (16, 123), "f13-f14 renderer.json": (61, 426), "apple9-f15 <s>-<fam>.json": (85, 97),
                           "clips (brief 42b)": (77, 82)}  # brief 46a "Code at the base" (review F9)
-FAIL_CLASSES = ("TWIN-HIGHER", "O7-NONZERO", "O7-MISSING", "O7-LATE", "O7-NOTRACE")  # O7-LATE / O7-NOTRACE: o7_twin_verdict (WP EXCL)
+FAIL_CLASSES = ("TWIN-HIGHER", "O7-NONZERO", "O7-MISSING", "O7-LATE", "O7-NOTRACE", "O7-CONTROL-BROKEN")  # O7-LATE / O7-NOTRACE: o7_twin_verdict;
+# O7-CONTROL-BROKEN: o7_expected (WP EXCL)
 O7_SUFFIXES = ("@apple9", "@validate", "@overflow")
 ROW_TITLES = {0: "preflight", 1: "build and hashes", 2: "unit tests", 3: "Metal host syntax",
               4: "visual_check, 8 benches, API + shader validation, each graph debug flag", 5: "variants",
@@ -293,6 +294,7 @@ class Manifest:
     coverage: tuple = ()                                  # (brief, file id, class, why) of every entry that makes no step
     o7_listed: dict = field(default_factory=dict)         # WP EXCL: rows.json `o7_listed`, report name pattern -> why it has no O7 twin
     o7_binaries: dict = field(default_factory=dict)       # WP EXCL: rows.json `o7_binaries`, program name pattern -> why its runs get no twin
+    o7_controls: dict = field(default_factory=dict)       # WP EXCL: rows.json `o7_controls`, key -> {control -> {"o7_expect", "why"}}
 
 
 EMPTY_MANIFEST = Manifest()
@@ -1206,8 +1208,8 @@ def _read_invocation(data, name, row, index, raw):
 
 def _read_rows(data, doc):
     name = "rows.json"
-    allowed = ("schema", *(f"row{r}" for r in ROWS_KEYS), "exclusions", "automatic", "o7_listed", "o7_binaries")
-    out = {"invocations": {}, "exclusions": {}, "automatic": {}, "o7_listed": {}, "o7_binaries": {}}
+    allowed = ("schema", *(f"row{r}" for r in ROWS_KEYS), "exclusions", "automatic", "o7_listed", "o7_binaries", "o7_controls")
+    out = {"invocations": {}, "exclusions": {}, "automatic": {}, "o7_listed": {}, "o7_binaries": {}, "o7_controls": {}}
     if not _check_top(data, name, doc, ("schema",), allowed, SUPPORT_SCHEMAS[name]):
         return out
     seen = set()
@@ -1265,6 +1267,20 @@ def _read_rows(data, doc):
                     data.add(name, f"o7_binaries[{pattern!r}]: a program name relative to {{ROOT}} or {{OUT}} ending in /phosphor (o7_program_name)")
                 else:
                     out["o7_binaries"][pattern] = why
+    controls = doc.get("o7_controls")   # WP EXCL decision 2: a backend control whose O7 twin must stay O7-LATE (o7_expected)
+    if controls is not None:
+        if not isinstance(controls, dict):
+            data.add(name, "o7_controls is not an object")
+        else:
+            for key, items in controls.items():
+                good = _is_str(key) and isinstance(items, dict) and items and all(
+                    _is_str(control) and isinstance(spec, dict) and set(spec) == {"o7_expect", "why"} and spec["o7_expect"] in O7_EXPECT
+                    and _is_str(spec["why"]) and "\n" not in spec["why"] for control, spec in items.items())
+                if not good:
+                    data.add(name, f"o7_controls[{key!r}]: must map control names to {{\"o7_expect\": one of {sorted(O7_EXPECT)}, \"why\": a "
+                                   "non-empty single-line reason}")
+                else:
+                    out["o7_controls"][key] = {control: dict(spec) for control, spec in items.items()}
     return out
 
 
@@ -1972,7 +1988,7 @@ def build_manifest(data):
                 coverage.append((stem, gid, item["class"], item["why"]))
         if doc.accepted:
             accepted.update({scenario: doc.accepted["ticket"] for scenario in doc.accepted["scenarios"]})
-    rows = data.rows or {"invocations": {}, "exclusions": {}, "automatic": {}, "o7_listed": {}, "o7_binaries": {}}
+    rows = data.rows or {"invocations": {}, "exclusions": {}, "automatic": {}, "o7_listed": {}, "o7_binaries": {}, "o7_controls": {}}
     markers = data.markers or {}
     specs = {name: {"commit": m["commit"], "source": m["source"], "required": flags[name]["required"], "debug": flags[name]["debug"]}
              for name, m in markers.items()}
@@ -1980,7 +1996,8 @@ def build_manifest(data):
                     exclusions={row: dict(keys) for row, keys in rows["exclusions"].items()},
                     owner_answers={item: values["answer"] for item, values in (data.owner or {}).items()}, accepted_changes={"8": accepted} if accepted else {},
                     files=tuple(data.files), marker_specs=specs, prep=tuple(prep), coverage=tuple(coverage),
-                    o7_listed=dict(rows.get("o7_listed") or {}), o7_binaries=dict(rows.get("o7_binaries") or {}))
+                    o7_listed=dict(rows.get("o7_listed") or {}), o7_binaries=dict(rows.get("o7_binaries") or {}),
+                    o7_controls=dict(rows.get("o7_controls") or {}))
 
 
 # --- the manifest layer: partitions and the composite steps ---------------------------------------------------------------------------
@@ -2734,7 +2751,8 @@ def allocations(reports, base, o7, o7_paths=None, listed=None):
     holds for every run of the F16 binary, the F15 keys it re-runs included, and no class passes unjudged): a report with gpu_allocations 0
     is PASS; any other report takes its O7 verdict -- `o7` maps a {CHECK} folder to its capture re-run's allocations (O7-ZERO / O7-NONZERO),
     `o7_paths` a report path (absolute, or relative to {CHECK}) to its twin's (class, detail) from o7_twin_verdict (O7-ZERO / O7-WINDOW /
-    O7-RESIZE / O7-ACTIVATION pass, O7-LATE / O7-NOTRACE / O7-MISSING fail; the detail lists the first-use window and activation allocations with their
+    O7-RESIZE / O7-ACTIVATION pass, O7-LATE / O7-NOTRACE / O7-MISSING fail; a declared control's twin through o7_expected:
+    O7-EXPECTED-LATE passes, O7-CONTROL-BROKEN fails; the detail lists the first-use window and activation allocations with their
     labels) or a bare allocation count / None; a report with neither is O7-MISSING unless `listed` (rows.json `o7_listed`: name pattern ->
     why, o7_report_name) names it: O7-LISTED with the reason.  A row 8 / 9 / 11 report above its F15 baseline twin is TWIN-HIGHER.  A file
     without the gpu_allocations field is NO-FIELD: not an engine report (an evaluator's or a reference's JSON)."""
@@ -2850,7 +2868,7 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
                 its counts (listed): frames [T1, T1 + held-frames] of the TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE lines.  Decision 5
                 (2026-12-07): an activation's graph rebuild is its apply frame, T1 + held-frames (the engine lists it, and a declared scene's
                 toggle frame, src/app/engine_f16_oit.cpp); a transient heap growth on any other frame stays LATE -- the blend-gate-off control
-                applies at T1 with held-frames 0 and its passes enter the graph two frames later;
+                applies at T1 with held-frames 0 and its passes enter the graph two frames later (its rows.json o7_controls expectation);
     O7-LATE     an allocation after the window outside them (listed: `frame F: label xN`)."""
     import f16_activation_gate as activation   # the TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE line formats (ticket 22)
 
@@ -2909,6 +2927,32 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
             return "O7-ACTIVATION", f"{head}; first activation frames [{start}, {end}] (ticket 22 listing): {listing(rest)}"
         return "O7-LATE", f"{head}; LATE outside the first activation [{start}, {end}] or not its listed count: {listing(rest)}"
     return "O7-LATE", f"{head}; LATE: {listing(rest)}"
+
+
+O7_EXPECT = {"late": "O7-LATE"}   # rows.json o7_controls' o7_expect -> the class the control's twin must take
+
+
+def o7_control_name(job, relative):
+    """The backend control of a script job's twin: the job's own `--control` (a control job, a recorded control run), else a twin under the
+    key folder's `control-<name>/` (`relative`: the twin's path inside the job's output folder); None for the key's own reports."""
+    if "--control" in job.argv:
+        return job.argv[job.argv.index("--control") + 1]
+    parts = pathlib.PurePath(relative).parts
+    return parts[0][len("control-"):] if len(parts) > 1 and parts[0].startswith("control-") else None
+
+
+def o7_expected(verdict, key, control, controls):
+    """Decision 2 (orchestrator, 2026-12-07): a control that rows.json `o7_controls` declares `"o7_expect": "late"` for `key` PASSES only
+    when its twin is O7-LATE (O7-EXPECTED-LATE, its reason and the LATE detail kept) and FAILS on any other class (O7-CONTROL-BROKEN: a
+    control that stops failing is a broken control); every other twin keeps its verdict."""
+    spec = (controls or {}).get(key, {}).get(control) if control else None
+    if spec is None:
+        return verdict
+    klass, detail = verdict
+    if klass == O7_EXPECT[spec["o7_expect"]]:
+        return "O7-EXPECTED-LATE", f"rows.json o7_controls {key} control {control}: {spec['why']}; {detail}"
+    return "O7-CONTROL-BROKEN", (f"rows.json o7_controls {key} control {control} expects {O7_EXPECT[spec['o7_expect']]}, the twin is {klass}"
+                                 + (f": {detail}" if detail else ""))
 
 
 # WP EXCL (owner method 1): the twins of the reports outside {CHECK}'s captures.  A report written by a renderer process whose command line
@@ -3207,7 +3251,7 @@ def o7_command_jobs(jobs, check, binary, step_dir, reports, commands, binaries=N
     return found
 
 
-def o7_classes(jobs, check, rerun):
+def o7_classes(jobs, check, rerun, controls=None):
     """23.1's lookups from a 23.2 run: ({} -- no capture re-run since WP EXCL, the form allocations() still reads --, {absolute report path:
     (class, detail) of its twin, o7_twin_verdict} of the script jobs (each covered key folder's reports, by their path inside it) and of the
     command jobs)."""
@@ -3226,7 +3270,8 @@ def o7_classes(jobs, check, rerun):
             for cover in job.covers or [str(pathlib.Path(check) / job.folder)]:
                 for report in _reports_of(cover):
                     twin = f16_o7_shim.twin_report(out / report.relative_to(cover))
-                    paths[str(report)] = o7_twin_verdict(twin, f16_o7_shim.twin_log(twin))
+                    paths[str(report)] = o7_expected(o7_twin_verdict(twin, f16_o7_shim.twin_log(twin)), job.key,
+                                                     o7_control_name(job, report.relative_to(cover)), controls)
     return folders, paths
 
 
@@ -4926,7 +4971,8 @@ def b_o7(battery, step, k, folder):
         log = folder / f"{index:03d}-{sub.name}.log"
         code = battery.runner([*_lock_words(battery.ctx), *job.argv], {}, str(battery.ctx.root), str(log), step.timeout)
         twins = sorted(p for p in sub.rglob("*.o7.json") if p.is_file())
-        verdicts = [o7_twin_verdict(p, f16_o7_shim.twin_log(p)) for p in twins]
+        verdicts = [o7_expected(o7_twin_verdict(p, f16_o7_shim.twin_log(p)), job.key, o7_control_name(job, p.relative_to(sub)),
+                                battery.manifest.o7_controls) for p in twins]
         met = bool(twins) and all(v[0] not in FAIL_CLASSES for v in verdicts)
         ok = ok and met
         lines.append(f"{job.folder} (script{' ' + job.argv[-1] if '--control' in job.argv else ''}): backend exit {code}, {len(twins)} twin report(s), "
@@ -4945,7 +4991,7 @@ def b_allocations(battery, step, k, folder):
     if rerun is not None and check is not None:
         jobs = o7_jobs(battery.registry, check, ctx.bin, rerun, battery.o7_keys(), roots=roots, reports=reports, commands=commands, cwds=(ctx.root,),
                        binaries=battery.manifest.o7_binaries, base={"out": ctx.out, "root": ctx.root})
-        o7, o7_paths = o7_classes(jobs, check, rerun)
+        o7, o7_paths = o7_classes(jobs, check, rerun, battery.manifest.o7_controls)
     found = allocations(sorted(reports), {"out": ctx.out, "root": ctx.root, "check": check, "baseline": ctx.root / "build/f16-baseline"}, o7,
                         o7_paths, battery.manifest.o7_listed)
     listing = [f"{e['class']:12s} {e['allocations']!s:>6s} {e['path']}" + (f"  {e['detail']}" if e.get("detail") else "") for e in found.data["entries"]]

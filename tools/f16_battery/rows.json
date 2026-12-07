@@ -122,5 +122,10 @@
   "o7_binaries": {
     "markers/*/phosphor": "a marker worktree's build ({OUT}/markers/<marker>/root: the tree at a pre-ticket commit, built for a negative control that must fail): not the HEAD binary under test; rule O7 judges the HEAD builds ({ROOT}/build/release, {ROOT}/build/f16-reference)",
     "build/f16-base*/phosphor": "an F15 base build (build/f16-base*: the pre-F16 reference of a gate's control, e.g. 20a.c5's build/f16-base-41): not an F16 binary"
+  },
+  "o7_controls": {
+    "activation-sequence@cold": {
+      "gate-off": {"o7_expect": "late", "why": "WP EXCL decision 2: --debug-transparency-corrupt blend-gate-off applies the cold BLEND edit at its toggle frame with nothing held (held-frames 0), so the transient heap growth of the frame its passes enter the graph (two frames later, when their pipelines are final) lies outside the activation window [T1, T1 + held-frames]: rule O7 must class it O7-LATE, as the working gate's twin (held-frames 2) is O7-ACTIVATION"}
+    }
   }
 }

@@ -1596,6 +1596,45 @@ class Rows6And23(TmpCase):
                           "gate-off": "O7-LATE"})
         self.assertIn("first activation frames [119, 119] (ticket 22 listing): frame 119: Transient heap", got["declared"][1])
 
+    def test_o7_controls_expect_late(self):
+        """Decision 2 (orchestrator, 2026-12-07): a control rows.json o7_controls declares `"o7_expect": "late"` PASSES only as O7-LATE
+        (O7-EXPECTED-LATE) and FAILS otherwise (O7-CONTROL-BROKEN: a control that stops failing is a broken control); the key's own
+        reports and undeclared controls keep their verdicts."""
+        reg, check, keys18 = self.o7_fixture()
+        rerun = self.dir / "rerun"
+        late = [(0, "A"), (1, "B"), (121, "Transient heap")]
+        self.write_twin(rerun / "scr/report.o7.json", 2, [(0, "A"), (1, "B")])
+        self.write_twin(rerun / "scr/control-c1/report.o7.json", 3, late)
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18)
+        controls = {"scr": {"c1": {"o7_expect": "late", "why": "the gate-off control applies with nothing held"}}}
+        rel = lambda paths: {str(Path(k).relative_to(check)): v for k, v in paths.items() if "scr/" in k}   # noqa: E731
+        paths = rel(fb.o7_classes(jobs, check, rerun, controls)[1])
+        self.assertEqual(paths["scr/report.json"][0], "O7-WINDOW")
+        self.assertEqual(paths["scr/control-c1/report.json"][0], "O7-EXPECTED-LATE")
+        self.assertIn("the gate-off control applies with nothing held; first-use window", paths["scr/control-c1/report.json"][1])
+        self.assertNotIn("O7-EXPECTED-LATE", fb.FAIL_CLASSES)
+        # without the declaration the same twin fails as O7-LATE (failing first)
+        self.assertEqual(rel(fb.o7_classes(jobs, check, rerun)[1])["scr/control-c1/report.json"][0], "O7-LATE")
+        # negative control: the control stops failing (its twin is inside the window) -> O7-CONTROL-BROKEN, a FAIL class
+        self.write_twin(rerun / "scr/control-c1/report.o7.json", 2, [(0, "A"), (1, "B")])
+        broken = rel(fb.o7_classes(jobs, check, rerun, controls)[1])["scr/control-c1/report.json"]
+        self.assertEqual(broken[0], "O7-CONTROL-BROKEN")
+        self.assertIn("expects O7-LATE, the twin is O7-WINDOW", broken[1])
+        self.assertIn("O7-CONTROL-BROKEN", fb.FAIL_CLASSES)
+        # the control's name: a control job's own --control, else a twin under control-<name>/
+        self.assertEqual(fb.o7_control_name(jobs[1], "report.o7.json"), "c1")
+        self.assertEqual(fb.o7_control_name(jobs[0], "control-c1/report.o7.json"), "c1")
+        self.assertIsNone(fb.o7_control_name(jobs[0], "report.o7.json"))
+        # rows.json o7_controls is read and checked
+        data = fb.ManifestData()
+        self.assertEqual(fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_controls": controls})["o7_controls"], controls)
+        self.assertEqual(data.problems, [])
+        for bad in ({"scr": {"c1": {"o7_expect": "pass", "why": "w"}}}, {"scr": {"c1": {"o7_expect": "late"}}}, {"scr": {}},
+                    {"scr": {"c1": {"o7_expect": "late", "why": "a\nb"}}}, ["scr"]):
+            data = fb.ManifestData()
+            fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_controls": bad})
+            self.assertTrue(any("o7_controls" in problem for problem in data.problems), (bad, data.problems))
+
     def test_row_23_covers_family_apple9_and_validate_script_folders(self):
         """WP EXCL (row 23): row 19's backend keys write `{CHECK}/family-apple9/<key>@apple9`, row 22's `<key>@validate`; each folder with a
         non-zero report gets its own twin job, the family one through a forced-Apple9 shim, and every report there is classed (none
