@@ -134,30 +134,36 @@ labelled list in both runs (the capacity growth, no `Upload overflow`), both rin
 OIT5.o: a static scene behind unacquired iterations -- no sync produces GPU work, so no forced full: no whole-mirror line,
 `structure_changes` 0, `forced_full_uploads` 0, `unacquired_frames` 4, and the frame-20 capture equals the run without drops.
 
-### Sixth review: whole uploads past a quarter of the frame ring, static parents, transitions behind drops (OIT5.r .. OIT5.x)
+### Sixth and seventh reviews: whole uploads past a quarter of the frame ring, static parents, transitions behind drops (OIT5.r .. OIT5.y)
 
-`GpuSceneBuffers::stageFrame` takes the staging route (`waitIdle` + `loadAll` in staging-ring-sized chunks) for a forced full, a
-reallocation and now any sync with a one-off whole copy (`SceneSyncStats::oneOffFull`) whose frame-ring bytes
-(`SceneSyncStats::uploadBytes`: records, whole-buffer copies, motion parent queue, structure buffers) plus the frame's earlier ring
-bytes exceed a quarter of the frame ring (`wholeUploadThresholdBytes`,
-renderer/scene_upload_route.h: with 3 frames in flight, three frames under a quarter fill at most three quarters, leaving a quarter
-for the uploads after the scene sync; past its capacity the ring takes a one-off `Upload overflow` buffer and grows for good).
-One-off: a structure change (a relocation), the store's exact `slotEnd` growth inside the GPU 1.5x slack (capacityChanged_ without
-a reallocation), a material / extension capacity change, a non-switch rebuild, and the first dirty-fraction promotion (more than
-1/8 of a buffer dirty) after 60 syncs without one (`kSteadyPromotionSyncs`).  Steady promotion -- another promotion within 60
-syncs, e.g. `--dynamic-cpu 25` (3 syncs in 4) or `--dynamic-cpu 100` (every sync, 113 MiB, docs/perf-log.md) at 1M -- stays in the
-frame ring as before: the ring grows once, in the warm-up, and no frame waits for the GPU.  A dirty spike that recurs within 60
-syncs and does not fit the ring in measured frames grows it there: an O7 allocation (visible, not silent).  Every whole
-upload is flagged (`FrameFullUpload`, `scene.full_upload_frames` reason threshold; a full-upload frame opens its own steady-set
-window and ends a bench switch's window like the next switch, item 5).  After any `loadAll` (this frame's or the bench load's)
+`GpuSceneBuffers::stageFrame` takes the staging route (`waitIdle` + `loadAll` in staging-ring-sized chunks) by one rate-based rule
+(seventh review; `WholeUploadGate`, renderer/scene_upload_route.h, unit-tested): a forced full or a reallocation always (one-off by
+nature; capacity grows geometrically); any other sync whose frame-ring bytes (`SceneSyncStats::uploadBytes`: records, whole-buffer
+copies, motion parent queue, structure buffers) plus the frame's earlier ring bytes exceed a quarter of the frame ring
+(`wholeUploadThresholdBytes`: with 3 frames in flight, three frames under a quarter fill at most three quarters, leaving a quarter
+for the uploads after the scene sync; past its capacity the ring takes a one-off `Upload overflow` buffer and grows for good) is a
+candidate, whatever its cause (structure change, relocation, slack growth, dirty-fraction promotion, rebuild), and is staged only
+when no other candidate and no staging-route load occurred in the previous 60 syncs (`kWholeUploadWindowSyncs`).  Every candidate
+and every staging-route load -- the bench load's `loadScene`, a forced full, a reallocation (`loadAll` notes it) -- restarts the
+window, which is keyed on candidates only: small per-buffer promotions below the threshold never refresh it.  So at most one
+threshold staging per 60 syncs, structurally: steady heavy traffic (`--dynamic-cpu 25` = 3 syncs in 4, `--dynamic-cpu 100` = every
+sync, 113 MiB, docs/perf-log.md; a moving spawn every frame) stays in the frame ring, which grows once, and no frame waits for the
+GPU every frame; growth inside measured frames is an O7 allocation (visible, not silent).  The first promotion right after a switch
+is inside the load's window and stays in the frame ring (no second ~300 MB blocking load); such a frame may grow the ring right after
+the load frame, which is excluded from measurement with its window (D5).  Candidates kept in the frame ring log `... they stay in the
+frame ring (N such frames)`.  Every whole upload is flagged (`FrameFullUpload`, `scene.full_upload_frames` with its reason; a
+full-upload frame opens its own steady-set window and ends a bench switch's window like the next switch, item 5) -- realloc frames
+included: since the sixth review a mid-run reallocation is flagged `realloc` and opens its own exclusion window (seventh review
+item 6), where before it was an unflagged measured frame.  After any `loadAll` (this frame's or the bench load's)
 `SceneRenderer::prepareFrame` queues `SceneStore::wholeUploadRoots()` (every non-motion root with children, plus the dirty ones),
 not only the dirty roots: `loadAll` overwrote their children's GPU-computed world matrices with CPU placeholders (item 2).
 
     M1 = {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh
          --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync     (PHOSPHOR_TRACE_GPU_ALLOCATIONS=1)
-    OIT5.r  M1 --scene-burst 200000 (inside the slack) on update 9, 16 frames, GPU-SCENE   full_upload_frames [[9, threshold]]
-    OIT5.s  M1 --scene-meshes 32, bursts of 12000 on updates 5 and 15, 20 frames         [[5, realloc], [15, threshold]]
-    OIT5.t  M1 --dynamic-cpu 25 and 100, 30 + 60 frames, GPU-SCENE   steady: measured full_upload_frames [], 0 allocations
+    OIT5.r  M1 --scene-burst 200000 (inside the slack) on update 70, 80 frames, GPU-SCENE  full_upload_frames [[70, threshold]]
+    OIT5.s  M1 --scene-meshes 32, bursts of 12000 on updates 70 and 140, 150 frames     [[70, realloc], [140, threshold]]
+    OIT5.t  M1 --dynamic-cpu 25 and 100, 30 + 60 frames, GPU-SCENE   no staging; measured full_upload_frames [], 0 allocations
+    OIT5.y  M1 --dynamic-cpu 100 + a moving spawn per update, 30 + 60, GPU-SCENE   the same; structure_changes 60
     OIT5.u  20K static hierarchy: (i) the load, (ii) static touch + 64 own-material leaves  GPU-SCENE 16/16 PASS in both
     OIT5.x  patch-run tools/f16_battery/patches/OIT5.static-roots-dirty-only.patch, OIT5.u's command: both runs FAIL, exit 1
     OIT5.v  tools/f9_check.py --only '*proxy-transition-*-drop' (native + apple9)        8 PASS (forced_full, unacquired_redo >= 1)
@@ -167,13 +173,19 @@ OIT5.r: whole-buffer syncs past a quarter of the frame ring at 1M instances -- O
 on every frame; the only `Upload` allocations are the two rings of start-up (exit 5), the exit line `Upload rings at exit: frame ring
 134217728 bytes (0 overflow buffers), staging ring 268435456 bytes (0 overflow buffers)` (exit 8), no `UploadRing ... growing`, the
 threshold line `... bytes to stage exceed a quarter of the frame upload ring ...`, and `full_upload_frames` printed and checked (jq,
-exit 9).  r's burst is the first promotion after a quiet spell (no structure change), s's frame 15 a relocation.  The old binary
-(OIT5.md): r staged 100973320 bytes through the frame ring on frame 9; s staged 389040288 bytes on frame 15 (two `Upload overflow`
-buffers, the ring grown to 899930688 bytes).
+exit 9).  Each burst lands 70 updates (71 syncs) after the bench load or the reallocation, outside their windows: r's burst is a
+promotion without structure change, s's second burst a relocation inside the GPU slack.  The old binary (OIT5.md): r staged
+100973320 bytes through the frame ring; s staged 389040288 bytes for the relocation (two `Upload overflow` buffers, the ring grown
+to 899930688 bytes).
 OIT5.t: steady promotion stays in the frame ring at 1M instances -- `--dynamic-cpu 25` and `100`, 30 warm-up + 60 measured frames,
-`--debug-gpu-scene 1`: each run GPU-SCENE 90/90 PASS (exit 8), exactly one staged promotion, the first, in the warm-up (exit 6), and
-in the measured frames `gpu_allocations` 0, `full_upload_frames` [], `forced_full_uploads` 0, `structure_changes` 0 (jq, exit 9);
-the ring grows in the warm-up (expected).  Device (OIT5.md): the same `Frame uploads` re-allocations as the attempt-6 phase binary.
+`--debug-gpu-scene 1`: each run GPU-SCENE 90/90 PASS (exit 8), no staged sync (the first promotion is inside the load's window) and
+the frame-ring candidate line (exit 6), and in the measured frames `gpu_allocations` 0, `full_upload_frames` [],
+`forced_full_uploads` 0, `structure_changes` 0 (jq, exit 9); the ring grows in the warm-up (expected).  Device (OIT5.md): the same
+`Frame uploads` re-allocations as the attempt-6 phase binary.
+OIT5.y: a moving spawn every frame on top of steady promotion at 1M instances -- `--scene-burst 1 --scene-burst-every 1
+--scene-burst-motion` spawns one moving root per update (a structure change every frame: the store's motion list changes) on top of
+`--dynamic-cpu 100`; the same checks as OIT5.t with `structure_changes` 60.  The sixth-review classification called every such sync
+one-off and staged it: the before binary flagged all 60 measured frames `threshold` (waitIdle + a 126.9 MB loadAll every frame).
 OIT5.u: static parents after a whole upload -- `--scene-static-hierarchy` parents depth-1 satellites to static leaf roots (out of the
 churn pool); (i) the bench load's `loadAll` alone; (ii) `--scene-static-touch` moves every static parent once on update 0, then a
 burst of 64 leaf roots with their own material on update 9 (`--scene-burst-material own`): the material buffer grows, the slots stay
