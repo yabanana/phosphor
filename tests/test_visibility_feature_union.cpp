@@ -915,8 +915,10 @@ TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm
     CHECK(loadAt < rowsAt); // inside loadF16Decals, under its "the scene has decals" branch
     CHECK(rowsAt < callAt);
     CHECK(callAt < syncAt);
-    // Finding 6: newPlacementHeap traces its counted allocation like every resource (category, label, bytes).
-    CHECK(countOf(memory, "LOG_INFO(\"GPUallocation%llu:%s'%s'%llubytes\"") == 2u);
+    // Finding 6: newPlacementHeap traces its counted allocation like every resource (category, label, bytes).  Since F16.42 (4ccf292a,
+    // phase/f16) both name the frame and the heap trace says "CATEGORY heap 'LABEL'" (tools/f16_guide_allocations.py reads both forms).
+    CHECK(countOf(memory, "LOG_INFO(\"GPUallocation%llu(frame%llu):%s'%s'%llubytes\"") == 1u);
+    CHECK(countOf(memory, "LOG_INFO(\"GPUallocation%llu(frame%llu):%sheap'%s'%llubytes\"") == 1u);
 }
 
 TEST_CASE("F16 R7 third review 1: the activation's skip twins cover every list-bit value the gate can produce") {
