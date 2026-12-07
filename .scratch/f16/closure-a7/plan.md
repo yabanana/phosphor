@@ -49,6 +49,10 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
 - D14. O7 classes: a negative control declares `o7_expect: late` (passes only when LATE); resize frames get an O7-RESIZE listing
   (labelled allocations only on frames whose drawable/backing size changed); an activation's consequent graph rebuild must fall in
   its listing (or be sized in the activation frame); lazily allocated check resources are moved to load (depth-copy check).
+- D15. Gate 43 legacy: two 1-px bounds at ClearCoatTest (741,240), blend-kept / opaque-cut (overflow column and the single-layer
+  twin of legacy-layers), accepted. Cause measured: the implicit dfdy at a primitive edge depends on which draw shades the 2x2 quad
+  (helper lane from the neighbour triangle 1093), LOD 0.6914 vs 0.6797, alpha 0 vs 1/4080. This is the OPT-2.0 analytic-derivative
+  item (post-F8 review), not authorised in F16; each bound is pinned to pixel, direction and twin, and anything else fails.
 - D5. 6.14a.d12: O7 / fallback criteria are judged on measured frames (load frames of each switch excluded, as O7 defines them),
   with `--pipeline-sync`; the literal 1 -> 3 switch is made reachable.
 
