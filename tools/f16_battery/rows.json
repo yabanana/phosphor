@@ -59,9 +59,9 @@
   "row22": [
     {
       "id": "22.1",
-      "only": "capture-rest",
+      "only": "capture-and-backend-rest",
       "validate": true,
-      "why": "API + shader validation over every capture key of the rest selector; the reader splits it by rt_capture into the non-RT part (--validate) and the RT part (API layer only), 46a A6a and ticket 46 row 22"
+      "why": "API + shader validation over every capture key of the rest selector; the reader splits it by rt_capture into the non-RT part (--validate), the RT part (API layer only) and, decision D1, the RT part under API + shader validation, 46a A6a and ticket 46 row 22. Closure attempt 7 (WP EXCL decision 2): then every active script and self-check key of rest that does not force the family itself and is not a strip-all rig (f16_battery.backend_rest(validate=True), VALIDATION_STRIPPED), in the --validate part: f16_check gives the backend VALIDATE_ENV and a wrapper of the binary that adds --no-pipeline-archive, plus --pipeline-sync to a shader-validated process unless the key is `async` (decision D1), and records each process's validation mode; a run whose processes all ran without the layers, or with a validation message outside the shared allowlist, fails. WP EXCL device sample (M5 Max, binary 309366b7, 2026-12-06/07): 40 of the 44 sampled backend keys GREEN (dec-equal-clustered on its retry: the first run was invalidated by a foreign renderer process; shd1-coverage@rt rerun under D1), the 3 strip-all rigs refused (exit 6, now left out by the selector), reactive-pane-denoised excluded below"
     }
   ],
   "exclusions": {
@@ -76,6 +76,9 @@
     },
     "19": {
       "reactive-pane-denoised": "the row-18 exclusion's reason under forced Apple9 (WP EXCL (c) item 3, 19.1 now selects the backend keys): the f16-reference preset builds without PHOSPHOR_METALFX_DENOISED_FACTORY (cmake/App.cmake:519), the backend returns invalid (exit 3, f16_check exit 6) and that ends 19.1 at this key. Gate 20A1-DENOISED records the void case (20a1.md:642-643, 698-704)."
+    },
+    "22": {
+      "reactive-pane-denoised": "the row-18 exclusion's reason under --validate (WP EXCL decision 2, 22.1 now selects the backend keys): the f16-reference preset builds without PHOSPHOR_METALFX_DENOISED_FACTORY (cmake/App.cmake:519), the backend returns invalid (exit 3, f16_check exit 6) and that ends 22.1 at this key (WP EXCL device sample v-042, binary 309366b7, 2026-12-07: 'backend exit 3 is an invalid run'). Gate 20A1-DENOISED records the void case (20a1.md:642-643, 698-704)."
     }
   },
   "automatic": {
