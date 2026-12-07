@@ -123,12 +123,20 @@ def lit2_csm_pair(context, name, spec, folder):
         tolerance = float(g["p99"]) * PRECONDITION_GATE_FRACTION
         values = signal[unoccluded].astype(np.float64)
         deficit = np.float64(1.0) - values
-        precondition = {"unoccluded_pixels": n, "off": int(np.count_nonzero(deficit > tolerance)),
-                        "below_one": int(np.count_nonzero(values != 1.0)), "above_one": int(np.count_nonzero(values > 1.0)),
-                        "max_deficit": float(max(0.0, float(deficit.max()))) if deficit.size else 0.0, "tolerance": tolerance}
+        # closure a7 (WP CSM review): the signal must be 1 on BOTH sides (a value above 1 is as invalid as one below it), and the ROI must hold pixels
+        # (an empty one proves nothing)
+        precondition = {"unoccluded_pixels": n, "off": int(np.count_nonzero(np.abs(deficit) > tolerance)),
+                        "below_one": int(np.count_nonzero(values < 1.0)), "above_one": int(np.count_nonzero(values > 1.0)),
+                        "max_deficit": float(max(0.0, float(deficit.max()))) if deficit.size else 0.0,
+                        "max_excess": float(max(0.0, float(-deficit.min()))) if deficit.size else 0.0, "tolerance": tolerance}
+        if n == 0:
+            reason = "precondition: the unoccluded pane of the shadow rig holds no pixel (the opaque shadow signal is not checked)"
+            _finish(folder, {"pass": False, "void": True, "reason": reason, "controls": {}, "precondition": precondition})
+            raise RuntimeError(reason)
         if precondition["off"] > 0 or not np.all(np.isfinite(values)):
-            reason = (f"precondition: the opaque shadow signal is below 1 by more than {tolerance:g} on {precondition['off']} channel "
-                      f"values of the unoccluded pane ({n} pixels; largest deficit {precondition['max_deficit']:.6f})")
+            reason = (f"precondition: the opaque shadow signal differs from 1 by more than {tolerance:g} on {precondition['off']} channel "
+                      f"values of the unoccluded pane ({n} pixels; {precondition['below_one']} below 1, {precondition['above_one']} above 1; "
+                      f"largest deficit {precondition['max_deficit']:.6f}, largest excess {precondition['max_excess']:.6f})")
             _finish(folder, {"pass": False, "void": True, "reason": reason, "controls": {}, "precondition": precondition})
             raise RuntimeError(reason)
 

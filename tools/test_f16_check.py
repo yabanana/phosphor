@@ -413,6 +413,26 @@ class Runs(Env):
         self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2"), 5)
         self.assertNotIn("refused oit-planes-2", self.stdout)
 
+    def test_an_invalid_key_run_does_not_hide_the_verdict_of_the_later_keys(self):
+        # closure a7 (WP CSM): a void evaluator (RuntimeError) used to end the invocation: the keys after it got no verdict and no results.json
+        self.module("05", 'def voids(context, name, spec, folder):\n    if name == "oit-planes-2":\n        raise RuntimeError("precondition: the signal is below 1")\n'
+                          '    return {"pass": True}\nKEYS = {}\nKINDS = {"oit-blend": voids}\n')
+        out = self.out()
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out), "--only", "oit-planes-2", "--only", "oit-planes-3"), 5)
+        entries = {e["key"]: e for e in json.loads((out / "results.json").read_text())["entries"]}
+        self.assertEqual(set(entries), {"oit-planes-2", "oit-planes-3"})
+        self.assertIs(entries["oit-planes-2"]["result"]["invalid"], True)
+        self.assertIn("precondition: the signal is below 1", entries["oit-planes-2"]["result"]["reason"])
+        self.assertIs(entries["oit-planes-2"]["expectation"]["met"], False)
+        self.assertIs(entries["oit-planes-3"]["result"]["pass"], True)   # the later key has its own verdict
+        self.assertNotIn("invalid", entries["oit-planes-3"]["result"])
+        self.assertIn("invalid oit-planes-2: invalid run: precondition", self.stderr)
+        self.assertIn("INVALID_RUN (exit 5)", self.stdout)
+        # control: a registry error raised from an evaluator still ends the invocation as a usage error, it is not an invalid key run
+        self.module("05", 'import f16_check\ndef bad(context, name, spec, folder):\n    raise f16_check.RegistryError("malformed")\n'
+                          'KEYS = {}\nKINDS = {"oit-blend": bad}\n')
+        self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "oit-planes-2", "--only", "oit-planes-3"), 2)
+
     def test_a_control_that_passes_its_gate_exits_3(self):
         self.module("05", 'def bad(context, name, spec, folder):\n    return {"pass": False, "controls": {"submission-order": {"fails_gate": False}}}\n'
                           'KEYS = {}\nKINDS = {"oit-blend": bad}\n')

@@ -21,6 +21,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
@@ -249,6 +250,45 @@ class Evaluators(Env):
         with self.assertRaises(RuntimeError):
             kind()
         self.assertEqual(json.loads((folder / "evaluation.json").read_text())["precondition"]["off"], 1)
+
+    def test_e_a_value_just_above_one_voids_the_run(self):
+        # closure a7 (WP CSM review): "exactly 1" holds on both sides, a signal above 1 on the unoccluded pane is as invalid as one below it
+        def edit(signal):
+            signal[360, 640, 2] = np.nextafter(np.float32(1.0), np.float32(2.0))
+        kind, folder, _ = self.run_kind(signal_edit=edit)
+        with self.assertRaises(RuntimeError) as caught:
+            kind()
+        self.assertIn("1 above 1", str(caught.exception))
+        p = json.loads((folder / "evaluation.json").read_text())["precondition"]
+        self.assertEqual((p["off"], p["below_one"], p["above_one"]), (1, 0, 1))
+        self.assertEqual(p["max_deficit"], 0.0)
+        self.assertGreater(p["max_excess"], 0.0)
+
+    def test_e_a_value_above_one_in_the_band_is_not_part_of_the_precondition(self):
+        # control of the ROI: the same excess on a band pixel (outside the unoccluded pane) does not void the run
+        visible, shadow = rig()
+        band = lit.dilate(visible & shadow, 2) & lit.dilate(visible & ~shadow, 2) & lit.erode(visible)
+        rows, columns = np.nonzero(band)
+        row, column = int(rows[0]), int(columns[0])
+
+        def edit(signal):
+            signal[row, column, :] = np.float32(1.5)
+        kind, _, _ = self.run_kind(signal_edit=edit)
+        result = kind()
+        self.assertTrue(result["pass"], result)
+        self.assertEqual(result["precondition"]["above_one"], 0)
+
+    def test_e_an_empty_region_voids_the_run(self):
+        # closure a7 (WP CSM review): an ROI without pixels proves nothing (numpy reductions of an empty array would pass silently)
+        kind, folder, _ = self.run_kind()
+        empty = np.zeros((H, W), dtype=bool)
+        with mock.patch.object(lit, "shadow_rig", return_value=(empty, empty)):
+            with self.assertRaises(RuntimeError) as caught:
+                kind()
+        self.assertIn("holds no pixel", str(caught.exception))
+        document = json.loads((folder / "evaluation.json").read_text())
+        self.assertTrue(document["void"])
+        self.assertEqual(document["precondition"]["unoccluded_pixels"], 0)
 
     def test_e_a_band_pixel_is_not_part_of_the_precondition(self):
         visible, shadow = rig()
