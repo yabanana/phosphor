@@ -867,8 +867,8 @@ PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_RECEIVER_OWN_IGNORED = 1u << 7;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_RECEIVER_PLANE_BIAS = 1u << 8;
 // F16.46 (closure attempt 7, WP CSM, D11): the negative control `--debug-csm-plane off`.  The CSM taps compare the receiver's depth at its own uv with
 // the sampler's nearest texel and a quarter-texel slope bias (the F15 rule, which self-shadows a tilted receiver that is also a caster in bands along
-// the texel grid); clear = every tap carries the receiver's depth along its plane to the centre of the texel it reads (shadowPlaneTapVisible).
-// The F15 flag above is retired: the plane compare covers the scenes it was set for (the host still sets it, the kernel no longer reads it).
+// the texel grid); clear = in scenes without the F15.1 filter bias (neither SHADOW_FLAG_TRANSMITTANCE_MAP nor the flag above) every tap raises the
+// receiver's depth along its plane to the centre of the texel it reads (shadowPlaneTapVisible); the scenes with that bias keep the F15 tap either way.
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_FLAG_PLANE_IGNORED = 1u << 9;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_NONE = 0u;
 PHOSPHOR_GPU_CONSTANT u32 SHADOW_CORRUPT_BIAS = 1u;

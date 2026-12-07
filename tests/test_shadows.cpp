@@ -421,8 +421,9 @@ TEST_CASE("CSM transmittance map: the divisor is 1, 2 or 4 and keeps a usable ma
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// F16.46 (closure attempt 7, WP CSM, decision D11): the CSM receiver-plane tap (shadowPlaneTapVisible).  The fixture rasterises a receiver plane
-// into a cascade map the way the GPU does (the depth of the plane at every texel centre), then applies the kernel's tap arithmetic.
+// F16.46 (closure attempt 7, WP CSM, decision D11): the CSM receiver-plane tap (shadowPlaneTapVisible, a one-sided carry with the F15 bias).  The
+// fixture rasterises a receiver plane into a cascade map the way the GPU does (the depth of the plane at every texel centre), then applies the
+// kernel's tap arithmetic.
 namespace {
 struct PlaneFixture {
     GPUShadowCascade c{};
@@ -461,11 +462,12 @@ struct PlaneFixture {
     float dzdu() const { return shadowCascadePlaneDzDu(c, normal.x, normal.y, normal.z, glm::dot(normal, light)); }
     float dzdv() const { return shadowCascadePlaneDzDv(c, normal.x, normal.y, normal.z, glm::dot(normal, light)); }
     float slope() const { const float d = glm::dot(normal, light); return std::sqrt(std::max(0.0f, 1 - d * d)) / std::max(std::abs(d), 0.2f); }
-    // One tap at uv offset (ou, ov): the plane rule with the kernel's bias (biasWorld + kShadowPlaneSlopeBias texel * slope), the same rule with the
-    // depth bias only (`exact`) and the F15 rule (constant receiver depth, quarter-texel slope bias, sampler's nearest texel).  `curvature` (1/m) bends
-    // the surface the map stores away from the receiver's plane towards the sun (a concave receiver): height 0.5 curvature r^2 above the plane at the
-    // lateral distance r to the texel centre, which moves the stored depth by that height times dot(normal, light).
-    struct Tap { bool plane, exact, old; };
+    // One tap at uv offset (ou, ov): the plane rule with the kernel's bias (the F15 bias: biasWorld + 0.25 texel * slope), the same rule with the
+    // depth bias only (`exact`), the F15 rule (constant receiver depth, the same bias, sampler's nearest texel) and the TWO-sided carry with the
+    // F15 bias (`both`, the rejected v2 rule without its extra bias).  `curvature` (1/m) bends the surface the map stores away from the receiver's
+    // plane towards the sun (a concave receiver): height 0.5 curvature r^2 above the plane at the lateral distance r to the texel centre, which
+    // moves the stored depth by that height times dot(normal, light).
+    struct Tap { bool plane, exact, old, both; };
     Tap tap(float a, float b, float ou, float ov, float lift = 0.0f, float curvature = 0.0f) const {
         const glm::vec4 clip = receiver(a, b);
         const float u = clip.x * 0.5f + 0.5f, v = clip.y * -0.5f + 0.5f;
@@ -475,9 +477,11 @@ struct PlaneFixture {
         const float lateral = std::hypot(cu - u, cv - v) * 2.0f * c.radius;
         const float stored = storedAt(u32(tu), u32(tv), lift + 0.5f * curvature * lateral * lateral * glm::dot(normal, light));
         Tap r;
-        r.plane = shadowPlaneTapVisible(clip.z, dzdu(), dzdv(), cu - u, cv - v, stored, (c.biasWorld + c.texelWorld * slope() * kShadowPlaneSlopeBias) / c.depthRange);
+        const float f15 = (c.biasWorld + c.texelWorld * slope() * 0.25f) / c.depthRange;
+        r.plane = shadowPlaneTapVisible(clip.z, dzdu(), dzdv(), cu - u, cv - v, stored, f15);
         r.exact = shadowPlaneTapVisible(clip.z, dzdu(), dzdv(), cu - u, cv - v, stored, c.biasWorld / c.depthRange);
-        r.old = shadowDepthVisible(clip.z, stored, (c.biasWorld + c.texelWorld * slope() * 0.25f) / c.depthRange);
+        r.old = shadowDepthVisible(clip.z, stored, f15);
+        r.both = shadowDepthVisible(clip.z + dzdu() * (cu - u) + dzdv() * (cv - v), stored, f15);
         return r;
     }
 };
@@ -516,51 +520,59 @@ TEST_CASE("F16.46 CSM receiver plane: a lit tilted plane never self-shadows; the
             }
         }
         CHECK(planeShadowed == 0);
-        CHECK(exactShadowed == 0); // the carry alone is exact on a plane: the slope bias is only for curved receivers
+        CHECK(exactShadowed == 0); // the one-sided carry alone is exact on a plane (depth bias only): the F15 bias is for curved receivers and rounding
         CHECK(oldShadowed > taps / 20); // the filter taps leak at every tilt (their radius times the slope), the centre tap from a grazing sun
         if (k.centreLeaks) CHECK(centreOld > 400u / 20u);
     }
 }
 
-TEST_CASE("F16.46 CSM receiver plane: an occluder blocks from exactly the depth bias, the slope bias and the normal bias up") {
-    // Cascade 3 (texel ~6 cm): the dead band of the kernel is biasWorld + kShadowPlaneSlopeBias * texel * slope (the F15 rule's was half of that
-    // slope term on top of an uncarried compare) plus the normal bias seen along the light; the `exact` variant (depth bias only) blocks from the thin band.
+TEST_CASE("F16.46 CSM receiver plane: an occluder blocks from the F15 dead band up, wider where the carry is dropped, and the carry never darkens a tap") {
+    // Cascade 3 (texel ~6 cm).  The kernel's dead band is the F15 bias biasWorld + 0.25 texel * slope plus the normal bias seen along the light; where the
+    // texel centre lies BELOW the receiver (the one-sided carry is dropped) the band is wider by that distance, at most 0.7071 texel * slope per
+    // axis.  So an occluder under the dead band never blocks, one above the band plus the widest drop always does, and the F15 rule (no carry) is
+    // never lighter than the kernel on any tap.
     for (const glm::vec3 light : {glm::vec3(0.9f, 0.342f, 0.3f), glm::vec3(0.1f, 1.0f, 0.1f)}) {
         const PlaneFixture f(light, {0, 1, 0}, 3);
         const float normalPart = f.normalBias / glm::dot(f.normal, f.light); // the receiver sits normalBias above its plane
-        const float threshold = f.biasWorld + f.c.texelWorld * f.slope() * kShadowPlaneSlopeBias + normalPart;
-        const float exactThreshold = f.biasWorld + normalPart;
-        u32 blocked = 0, kept = 0, exactBlocked = 0, exactKept = 0, total = 0;
+        const float threshold = f.biasWorld + f.c.texelWorld * f.slope() * 0.25f + normalPart;
+        const float widest = threshold + 1.4143f * f.c.texelWorld * f.slope();
+        u32 blocked = 0, kept = 0, exactKept = 0, total = 0, darker = 0, between = 0, betweenBlocked = 0;
         for (u32 i = 0; i < 300; ++i) {
             const float a = (planeHash(i * 3 + 1) - 0.5f) * 16.0f, b = (planeHash(i * 3 + 2) - 0.5f) * 16.0f;
-            const auto above = f.tap(a, b, 0, 0, 1.5f * threshold), below = f.tap(a, b, 0, 0, 0.5f * threshold);
-            const auto exactAbove = f.tap(a, b, 0, 0, 1.5f * exactThreshold), exactBelow = f.tap(a, b, 0, 0, 0.5f * exactThreshold);
-            ++total; blocked += above.plane ? 0u : 1u; kept += below.plane ? 1u : 0u;
-            exactBlocked += exactAbove.exact ? 0u : 1u; exactKept += exactBelow.exact ? 1u : 0u;
+            const auto above = f.tap(a, b, 0, 0, 1.2f * widest), below = f.tap(a, b, 0, 0, 0.5f * threshold), mid = f.tap(a, b, 0, 0, 1.5f * threshold);
+            const auto exactBelow = f.tap(a, b, 0, 0, 0.5f * (f.biasWorld + normalPart));
+            ++total; blocked += above.plane ? 0u : 1u; kept += below.plane ? 1u : 0u; exactKept += exactBelow.exact ? 1u : 0u;
+            darker += (mid.old && !mid.plane) ? 1u : 0u; // a tap the F15 rule lit, shadowed by the kernel
+            ++between; betweenBlocked += mid.plane ? 0u : 1u;
         }
         CHECK(blocked == total);
         CHECK(kept == total);
-        CHECK(exactBlocked == total);
         CHECK(exactKept == total);
+        CHECK(darker == 0);
+        CHECK(betweenBlocked > 0); // an occluder 1.5 bands up still blocks the taps whose centre texel is above the receiver ...
+        CHECK(betweenBlocked < between); // ... and not those whose carry was dropped
     }
 }
 
-TEST_CASE("F16.46 CSM receiver plane: a concave receiver needs the slope bias; the carry alone reads false blockers on it") {
+TEST_CASE("F16.46 CSM receiver plane: a concave receiver is never darker than under the F15 rule; the two-sided carry is") {
     // The ToyCar cloth case in one number: a bowl of curvature radius 0.2 m under a sun 20 degrees above its tangent plane (cascade 2, texel ~1.5 cm,
     // the 16 taps of a 6-texel disk).  The map stores the bowl, the receiver carries its tangent plane: every tap rises above the carried depth by
-    // 0.5 curvature r^2 dot(n, l).  The exact rule shadows part of the taps of a surface that is nowhere occluded, the kernel's bias none.
+    // 0.5 curvature r^2 dot(n, l).  The two-sided carry (the rejected rule) shadows part of the taps of a surface that is nowhere occluded and the F15
+    // rule leaks light there; the one-sided carry reads no tap the F15 rule lit as shadowed and fewer blockers than the F15 rule.
     const PlaneFixture f({0.9f, 0.342f, 0.3f}, {0, 1, 0}, 2);
-    u32 taps = 0, planeShadowed = 0, exactShadowed = 0;
+    u32 taps = 0, planeShadowed = 0, oldShadowed = 0, bothShadowed = 0, darker = 0;
     for (u32 i = 0; i < 400; ++i) {
         const float a = (planeHash(i * 5 + 1) - 0.5f) * 8.0f, b = (planeHash(i * 5 + 2) - 0.5f) * 8.0f;
         for (u32 s = 1; s < 17; ++s) {
             const float r = 6.0f / float(f.resolution) * std::sqrt((float(s - 1) + 0.5f) / 16.0f), th = 2.399963229728653f * float(s - 1) + 6.2831853f * planeHash(i);
             const auto t = f.tap(a, b, r * std::cos(th), r * std::sin(th), 0.0f, 5.0f);
-            ++taps; planeShadowed += t.plane ? 0u : 1u; exactShadowed += t.exact ? 0u : 1u;
+            ++taps; planeShadowed += t.plane ? 0u : 1u; oldShadowed += t.old ? 0u : 1u; bothShadowed += t.both ? 0u : 1u;
+            darker += (t.old && !t.plane) ? 1u : 0u;
         }
     }
-    CHECK(planeShadowed == 0);
-    CHECK(exactShadowed > taps / 50);
+    CHECK(darker == 0);
+    CHECK(planeShadowed <= oldShadowed);
+    CHECK(bothShadowed > planeShadowed); // the negative control of the rule: the two-sided carry reads false blockers the one-sided one does not
 }
 
 TEST_CASE("F16.46 CSM receiver plane: the cosine clamp bounds the gradient of a receiver edge-on to the sun") {

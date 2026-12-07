@@ -42,12 +42,6 @@ SHADOW_FN bool shadowDepthVisible(float receiverDepth, float storedDepth, float 
 // (nLight -> 0) has an unbounded gradient and no light to shadow.
 // ---------------------------------------------------------------------------
 PHOSPHOR_GPU_CONSTANT float kShadowPlaneMinCosine = 0.05f;
-// The slope-scaled bias that stays on top of the carry, in texels of the cascade times the receiver's slope (sqrt(1 - nLight^2) / nLight, nLight >= 0.2):
-// the carry is exact on a plane, but a nearest tap reads the depth at its texel centre of whatever surface is there, so a curved or creased receiver
-// (concave: the neighbour rises above the tangent plane) is off by up to half a texel of lateral uncertainty times the slope.  0.5 removed the false
-// umbra patches that 0.0 left on the ToyCar cloth (0.25, the F15 rule's value, left a few); the per-model corpus distance to the RT sun is in
-// .scratch/f16/closure-a7/reports/CSM.md (k is a trade: more bias, fewer false umbra patches, more light leaking at contact).
-PHOSPHOR_GPU_CONSTANT float kShadowPlaneSlopeBias = 0.5f;
 /// Depth change per unit of uv along u: dz/du = -2 radius nRight / (nLight depthRange).
 SHADOW_FN float shadowPlaneDzDu(float nRight, float nLight, float radius, float depthRange) {
     return -2.0f * radius * nRight / (SHADOW_MAX(nLight, kShadowPlaneMinCosine) * SHADOW_MAX(depthRange, 1e-6f));
@@ -66,10 +60,14 @@ SHADOW_FN float shadowCascadePlaneDzDv(const SHADOW_AS GPUShadowCascade& c, floa
     const float nUp = (nx * c.viewProjection[1] + ny * c.viewProjection[5] + nz * c.viewProjection[9]) * c.radius;
     return shadowPlaneDzDv(nUp, nLight, c.radius, c.depthRange);
 }
-/// The receiver-plane test of one nearest tap: the receiver's depth carried by (du, dv) (the offset in uv from the receiver to the centre of
-/// the texel read) against that texel's stored depth, with the caller's depth bias (biasWorld plus kShadowPlaneSlopeBias texel * slope).
+/// The receiver-plane test of one nearest tap: the receiver's depth raised by the plane's change over (du, dv) (the offset in uv from the receiver to
+/// the centre of the texel read) against that texel's stored depth, with the caller's depth bias (the F15 bias: biasWorld plus a quarter texel * slope).
+/// The carry is ONE-SIDED: a change that would lower the receiver is dropped.  Exact on a plane (a texel the plane descends to is below the receiver
+/// already, one it ascends to is reached by the carry), and it can only turn a shadowed tap lit, never a lit one shadowed: so it never darkens a tap
+/// the F15 rule (the same bias, no carry) lit, which the two-sided carry did on curved receivers (the tangent plane extended over the filter disk
+/// reads the concave neighbour above it as a blocker: ToyCar +0.037 code of mean distance to the RT sun).
 SHADOW_FN bool shadowPlaneTapVisible(float receiverDepth, float dzdu, float dzdv, float du, float dv, float storedDepth, float biasDepth) {
-    return shadowDepthVisible(receiverDepth + dzdu * du + dzdv * dv, storedDepth, biasDepth);
+    return shadowDepthVisible(receiverDepth + SHADOW_MAX(dzdu * du + dzdv * dv, 0.0f), storedDepth, biasDepth);
 }
 // A raw solar sample is Bernoulli, so an all-zero/all-one neighborhood is
 // legitimate Monte Carlo noise, not a bound on the expected visibility.

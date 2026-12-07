@@ -440,9 +440,10 @@ static float shadowMapRead(depth2d<float,access::sample> map0,depth2d<float,acce
 }
 // F16.46 (closure attempt 7, WP CSM): one nearest tap with the receiver-plane depth.  `at` (inside [0,1]) falls in one texel; it is read by integer
 // coordinates (a sampler's rounding of a coordinate on a texel border must not decide which texel the plane is carried to) and the receiver's
-// depth is carried to that texel's centre, where the map stored the depth of the receiver's own plane (shadowPlaneTapVisible,
-// renderer/shadow_math.h).  `stored` returns the texel's depth.  Without `planar` (--debug-csm-plane off, the negative control) it is the F15 tap:
-// the sampler's nearest texel against the receiver's depth at its own uv.
+// depth is raised to that texel's centre along the receiver's own plane, where the map stored the depth of that plane (shadowPlaneTapVisible,
+// renderer/shadow_math.h; a carry that would lower the depth is dropped).  `stored` returns the texel's depth.  Without `planar` (scenes with the
+// F15.1 filter bias, and --debug-csm-plane off, the negative control) it is the F15 tap: the sampler's nearest texel against the receiver's depth
+// at its own uv.
 static bool shadowPlaneTap(depth2d<float,access::sample> map0,depth2d<float,access::sample> map1,
                            depth2d<float,access::sample> map2,depth2d<float,access::sample> map3,uint cascade,bool planar,
                            float2 at,float2 uv,float receiverDepth,float dzdu,float dzdv,float bias,thread float& stored) {
@@ -473,19 +474,19 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     if(any(uv<0)||any(uv>1)||clip.z<0||clip.z>1) return 1;
     const float slope=sqrt(max(0.0f,1-dot(normal,light)*dot(normal,light)))/max(abs(dot(normal,light)),0.2f);
     const float bias=(c.biasWorld+c.texelWorld*slope*0.25f)/max(c.depthRange,1e-6f);
-    // F16.46 (closure attempt 7, WP CSM, decision D11): every tap compares the receiver's depth carried to the tap's texel centre along the
-    // receiver's own plane (the geometric normal), with a slope-scaled bias for non-planar receivers (below).  The F15 rule compared the depth at the receiver's
-    // uv with a quarter-texel slope bias: a tilted receiver that is also a caster (the floor) lies up to 0.7071 texel * slope nearer the sun at
-    // the texel centre than at its own uv, so about half of the nearest taps (the blocker search's too) read the floor as its own blocker and
-    // the sun mask banded 0.52..1.0 along the texel grid.  SHADOW_FLAG_PLANE_IGNORED (--debug-csm-plane off) restores that rule (negative control).
-    const bool planar=(p.flags&SHADOW_FLAG_PLANE_IGNORED)==0u;
+    // F16.46 (closure attempt 7, WP CSM, decision D11): the F15 rule compared the receiver's depth at its own uv with a quarter-texel slope bias: a
+    // tilted receiver that is also a caster (the floor) lies up to 0.7071 texel * slope nearer the sun at the texel centre than at its own uv, so
+    // about half of the nearest taps (the blocker search's too) read the floor as its own blocker and the sun mask banded 0.52..1.0 along the texel
+    // grid.  The tap now raises the receiver's depth to the texel centre along the receiver's plane (a one-sided carry, shadowPlaneTapVisible): exact on a
+    // plane whatever the bias, and it can only light a tap, never darken one the F15 rule lit (a two-sided carry darkened curved receivers:
+    // ToyCar +0.037 code of mean distance to the RT sun, up to 148 codes).  Scenes with the F15.1 receiver-plane filter bias (a transmittance map or
+    // feature casters, `featured`, below) keep that bias and the F15 tap unchanged.  SHADOW_FLAG_PLANE_IGNORED (--debug-csm-plane off) restores the
+    // F15 tap everywhere (negative control).
+    const bool featured=(p.flags&(SHADOW_FLAG_TRANSMITTANCE_MAP|SHADOW_FLAG_RECEIVER_PLANE_BIAS))!=0u;
+    const bool planar=(p.flags&SHADOW_FLAG_PLANE_IGNORED)==0u&&!featured;
     const float nLight=dot(normal,light);
     const float dzdu=planar?shadowCascadePlaneDzDu(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
     const float dzdv=planar?shadowCascadePlaneDzDv(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
-    // The carry is exact for a planar receiver; a curved or creased one (a cloth, a fillet, a sphere) leaves the carried plane by up to half a texel
-    // of lateral uncertainty of the stored depth times the surface slope, so every tap keeps kShadowPlaneSlopeBias texel * slope of bias (the F15
-    // rule kept a quarter on top of the uncarried compare): without it the ToyCar cloth read false umbra patches that neither the F15 rule nor RT show.
-    const float tapBias=planar?(c.biasWorld+c.texelWorld*slope*kShadowPlaneSlopeBias)/max(c.depthRange,1e-6f):bias;
     const float receiverDistance=(1-clip.z)*c.depthRange;
     const float searchWorld=receiverDistance*tan(p.lightDirection[3]);
     const float searchUv=min(searchWorld/(2*c.radius),0.25f);
@@ -496,16 +497,22 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
         const float2 at=uv+shadowDisk(s,searchCount,rotation)*searchUv;
         if(any(at<0)||any(at>1)) continue;
         float d;
-        if(!shadowPlaneTap(map0,map1,map2,map3,cascade,planar,at,uv,clip.z,dzdu,dzdv,tapBias,d)) { blockerDistance+=(1-d)*c.depthRange; blockers+=1; }
+        if(!shadowPlaneTap(map0,map1,map2,map3,cascade,planar,at,uv,clip.z,dzdu,dzdv,bias,d)) { blockerDistance+=(1-d)*c.depthRange; blockers+=1; }
     }
     if(blockers==0) return 1;
     const float penumbra=shadowPenumbraWorld(receiverDistance,blockerDistance/blockers,p.lightDirection[3]);
     const float radiusUv=min(max(penumbra,c.texelWorld*0.5f)/(2*c.radius),0.25f);
+    // F15.1 (ticket 15): with a transmittance map the filter taps use a receiver-plane bias: a tilted receiver that is also a caster (a large floor)
+    // has a stored depth that differs from the receiver's by the filter radius times the slope (plus the nearest-texel quantisation), which the
+    // fixed slope term (a quarter texel) does not cover: the taps then self-shadow in bands along the texel grid (measured 0.82-0.95 of the lit
+    // floor on the pane fixtures).  Without the map the carry above replaces it (F16.46); the stored F15 behaviour of featured scenes is unchanged.
+    float filterBias=bias;
+    if(featured) filterBias=bias+(max(penumbra,c.texelWorld*0.5f)+c.texelWorld*0.25f)*slope/max(c.depthRange,1e-6f);
     float visible=0;
     for(uint s=0;s<filterCount;++s) {
         const float2 at=uv+shadowDisk(s,filterCount,rotation)*radiusUv;
         float d;
-        visible+=any(at<0)||any(at>1)?1.0f:float(shadowPlaneTap(map0,map1,map2,map3,cascade,planar,at,uv,clip.z,dzdu,dzdv,tapBias,d));
+        visible+=any(at<0)||any(at>1)?1.0f:float(shadowPlaneTap(map0,map1,map2,map3,cascade,planar,at,uv,clip.z,dzdu,dzdv,filterBias,d));
     }
     return visible/float(filterCount);
 }
