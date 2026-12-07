@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "b3665e9e57a945c111f087beb4734047ab76701a328c95fd635b520250e7b9b0",
+  "procedure_sha256": "9a2221f81166898a638b8bb950e57f830c57fc1963577f54be8afefd343d93a0",
   "gates": {},
   "steps": [
     {
@@ -1811,7 +1811,7 @@
       "argv": [
         "zsh",
         "-c",
-        "o={STEP}/run; mkdir -p $o || exit 2; for c in c0 c1 c1x c2 c3 c4 diag legacy stack legacy-ovf; do python3 -I tools/f16_corpus.py --run --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o > $o/run-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --columns c0,c1,c1x,c2,c3,c4,diag,legacy,stack,legacy-ovf --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o"
+        "o={STEP}/run; mkdir -p $o || exit 2; for c in c0 c1 c1x c2 c3 c4 diag legacy stack legacy-ovf legacy-vc legacy-layers; do python3 -I tools/f16_corpus.py --run --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o > $o/run-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --columns c0,c1,c1x,c2,c3,c4,diag,legacy,stack,legacy-ovf,legacy-vc,legacy-layers --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o"
       ],
       "lock": "self",
       "expect_exit": [
@@ -1840,7 +1840,14 @@
         "^GATE C1-LEGACY-STACK PASS ",
         "^GATE C1-LIT-STACK PASS ",
         "^CONTROL lit-stack-raster FAILS ",
-        "^GATE C1-LEGACY-OVERFLOW (PASS|ATTRIBUTED) "
+        "^GATE C1-LEGACY-OVERFLOW (PASS|ATTRIBUTED) ",
+        "^GATE C1-LEGACY-VC PASS ",
+        "^CONTROL legacy-vc-footprint-lit FAILS ",
+        "^CONTROL legacy-vc-nocolor FAILS ",
+        "^GATE C1-LEGACY-LAYERS (PASS|ATTRIBUTED) ",
+        "^CONTROL legacy-layers-plain FAILS ",
+        "^LAYERS ClearCoatTest lg- undecided ([1-9]\\d*) single-layer-in-lg-sl- \\1 matched \\d+ bounded \\d+ ",
+        "^LAYERS ClearCoatTest lg-tt- undecided ([1-9]\\d*) single-layer-in-lg-sl-tt- \\1 matched \\1 bounded 0 "
       ],
       "reject_regex": [
         "^GATE \\S+ (FAIL|INVALID) ",
@@ -1940,7 +1947,7 @@
       "argv": [
         "zsh",
         "-c",
-        "o={STEP of 17.46c.G43-43-run-a7}/run; test -d $o/c1 || exit 2; test -e $o/summary-apple9.json && exit 2; for c in a9 diag legacy; do python3 -I tools/f16_corpus.py --apple9 --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --out $o > $o/run-apple9-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-apple9-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --family apple9 --columns a9,diag,legacy --out $o"
+        "o={STEP of 17.46c.G43-43-run-a7}/run; test -d $o/c1 || exit 2; test -e $o/summary-apple9.json && exit 2; for c in a9 diag legacy legacy-vc; do python3 -I tools/f16_corpus.py --apple9 --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --out $o > $o/run-apple9-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-apple9-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --family apple9 --columns a9,diag,legacy,legacy-vc --out $o"
       ],
       "lock": "self",
       "expect_exit": [
@@ -1957,7 +1964,10 @@
         "^CONTROL a9-attribution-injected (FAILS|NOT_RUN) ",
         "^GATE A9-LEGACY-BLEND (PASS|ATTRIBUTED) ",
         "^GATE A9-LEGACY-FOOTPRINT PASS ",
-        "^CONTROL a9-legacy-footprint-lit FAILS "
+        "^CONTROL a9-legacy-footprint-lit FAILS ",
+        "^GATE A9-LEGACY-VC PASS ",
+        "^CONTROL a9-legacy-vc-footprint-lit FAILS ",
+        "^CONTROL a9-legacy-vc-nocolor FAILS "
       ],
       "reject_regex": [
         "^GATE \\S+ (FAIL|INVALID) ",
