@@ -563,9 +563,10 @@ class ColumnCommandTest(unittest.TestCase):
             self.assertEqual(self.command(folder, TT if "st-" in folder else CC)[1], {}, folder)
             self.assertTrue(fc.is_diag(folder), folder)
         self.assertTrue(all(fc.is_diag(folder) for folder in fc.column_folders("apple9", "legacy")))
-        self.assertEqual(fc.COLUMN_NAMES, {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag", "legacy", "stack", "legacy-ovf", "legacy-vc"),
+        self.assertEqual(fc.COLUMN_NAMES, {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag", "legacy", "stack", "legacy-ovf", "legacy-vc",
+                                                      "legacy-layers"),
                                            "apple9": ("a9", "diag", "legacy", "legacy-vc"), "validate": ("c1", "c2", "c4")})
-        for column in ("legacy", "stack", "legacy-ovf", "legacy-vc"):
+        for column in ("legacy", "stack", "legacy-ovf", "legacy-vc", "legacy-layers"):
             self.assertNotIn(column, fc.DEFAULT_COLUMNS["native"])  # opt-in, like diag
         self.assertNotIn("legacy-vc", fc.DEFAULT_COLUMNS["apple9"])
         self.assertNotIn("legacy", fc.DEFAULT_COLUMNS["apple9"])
@@ -1720,8 +1721,9 @@ class LegacyVariantTest(unittest.TestCase):
     def test_a_two_layer_pixel_is_judged_by_its_row_count(self):
         # C0 draws the BLEND surfaces opaque, so the masks judge a pixel's front surface.  Over two layers (the notex rows) one row is
         # either layer: undecided, not a mismatch (the G43b final run's 15 ClearCoatTest pixels); two rows keep the front surface too.
-        for rows_grey, gate, counts in ((ROW, "GATE C1-LEGACY-FOOTPRINT PASS 1 models", "blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 "
-                                         "multi-layer 2 multi-layer-undecided 2"),
+        # (round 2: undecided pixels are not discriminating, so the all-undecided case is INVALID)
+        for rows_grey, gate, counts in ((ROW, "GATE C1-LEGACY-FOOTPRINT INVALID all:no-discriminating-pixel",
+                                         "blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 multi-layer 2 multi-layer-undecided 2"),
                                         (ROW2, f"GATE C1-LEGACY-FOOTPRINT FAIL {CC}:blend-kept-opaque-cut-2px",
                                          "blend-kept-opaque-cut 2 blend-cut-opaque-kept 0 multi-layer 2 multi-layer-undecided 0")):
             fx = self.fixture(blend_kept=True)
@@ -1931,6 +1933,103 @@ class LegacyVariantTest(unittest.TestCase):
         self.assertEqual(fc.plan_captures("native", ("stack",), [TT]),
                          [(f"st-{s}", TT) for s in ("c0-a", "c0-b", "rows", "rows-none", "rows-all", "rows-ctl")])
 
+    # --- undecided pixels: pinned, not discriminating, decided on the single-layer twin (round 2 item 1) --------------------------------
+    def undecided_fixture(self, both=False, **kwargs):
+        """lg- and lg-tt- with TEXELS[0] on two layers and one row (undecided; with `both`, TEXELS[1] too)."""
+        fx = self.fixture(**kwargs)
+        for prefix in ("lg-", "lg-tt-"):
+            geometry, rows = copy.copy(fx.images[(f"{prefix}c1-rows-notex", CC)]), copy.copy(fx.images[(f"{prefix}c1-rows", CC)])
+            for x, y in self.TEXELS[:2 if both else 1]:
+                put(geometry, x, y, ROW2)
+                put(rows, x, y, ROW)
+            fx.images[(f"{prefix}c1-rows-notex", CC)], fx.images[(f"{prefix}c1-rows", CC)] = geometry, rows
+            for folder in (f"{prefix}c1-rows", f"{prefix}c1"):
+                fx.reports[(folder, CC)]["transparency"]["covered_pixels_last"] = lit_pixels(rows)
+        return fx
+
+    def test_undecided_pixels_are_pinned(self):
+        self.assertEqual(fc.UNDECIDED_LIMITS, {("lg-", CC): 23, ("a9-lg-", CC): 23, ("lg-tt-", CC): 19, ("lg-ovf-", CC): 22})
+        for limit, gate in ((0, f"GATE C1-LEGACY-FOOTPRINT FAIL {CC}:multi-layer-undecided-1-above-0"), (1, "GATE C1-LEGACY-FOOTPRINT PASS 1 models")):
+            with mock.patch.object(fc, "UNDECIDED_LIMITS", {("lg-", CC): limit, ("lg-tt-", CC): 1}):
+                code, out, err = self.evaluate(self.undecided_fixture())
+            self.assertEqual(line_of(out, "GATE C1-LEGACY-FOOTPRINT "), gate, out + err)
+        # any other (prefix, model) pair allows none
+        with mock.patch.object(fc, "UNDECIDED_LIMITS", {("lg-", CC): 1}):
+            code, out, err = self.evaluate(self.undecided_fixture())
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-TT "), f"GATE C1-LEGACY-TT FAIL {CC}:multi-layer-undecided-1-above-0", out + err)
+
+    def test_undecided_pixels_are_not_discriminating(self):
+        with mock.patch.object(fc, "UNDECIDED_LIMITS", {("lg-", CC): 2, ("lg-tt-", CC): 2}):
+            code, out, err = self.evaluate(self.undecided_fixture(both=True))
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-FOOTPRINT "), "GATE C1-LEGACY-FOOTPRINT INVALID all:no-discriminating-pixel", out + err)
+
+    def layers_fixture(self, twin_layers=1, twin_kept=False):
+        """undecided_fixture plus the single-layer twins lg-sl- / lg-sl-tt- (TEXELS[0] on `twin_layers` layers, its row kept when
+        `twin_kept`)."""
+        fx = self.undecided_fixture()
+        for twin in ("lg-sl-", "lg-sl-tt-"):
+            self.captures(fx, twin, blend_kept=False)
+            geometry, rows = copy.copy(fx.images[(f"{twin}c1-rows-notex", CC)]), copy.copy(fx.images[(f"{twin}c1-rows", CC)])
+            put(geometry, *self.TEXELS[0], ROW2 if twin_layers == 2 else ROW)
+            if twin_kept or twin_layers == 2:
+                put(rows, *self.TEXELS[0], ROW)
+            fx.images[(f"{twin}c1-rows-notex", CC)], fx.images[(f"{twin}c1-rows", CC)] = geometry, rows
+            fx.reports[(f"{twin}c1-rows", CC)]["transparency"]["covered_pixels_last"] = lit_pixels(rows)
+        return fx
+
+    def test_the_single_layer_twin_decides_the_undecided_pixels(self):
+        limits = {("lg-", CC): 1, ("lg-tt-", CC): 1}
+        with mock.patch.object(fc, "UNDECIDED_LIMITS", limits):
+            code, out, err = self.evaluate(self.layers_fixture(), columns="legacy,legacy-layers")
+        lines = out.splitlines()
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-LAYERS "), "GATE C1-LEGACY-LAYERS PASS 1 models", out + err)
+        self.assertIn(f"LAYERS {CC} lg- undecided 1 single-layer-in-lg-sl- 1 matched 1 old-rule-mismatch 1", lines)
+        self.assertIn(f"LAYERS {CC} lg-tt- undecided 1 single-layer-in-lg-sl-tt- 1 matched 1 old-rule-mismatch 1", lines)
+        self.assertEqual(line_of(out, "CONTROL legacy-layers-plain "),
+                         f"CONTROL legacy-layers-plain FAILS {CC} plain as its own twin: status FAIL lg-not-single-layer-1px, lg-tt-not-single-layer-1px")
+        # the twin still multi-layer, or its row kept where the opaque test cuts: the gate fails
+        for kwargs, reason in (({"twin_layers": 2}, "lg-not-single-layer-1px"), ({"twin_kept": True}, "lg-twin-mismatch-1px")):
+            with mock.patch.object(fc, "UNDECIDED_LIMITS", limits):
+                code, out, err = self.evaluate(self.layers_fixture(**kwargs), columns="legacy,legacy-layers")
+            line = line_of(out, "GATE C1-LEGACY-LAYERS ")
+            self.assertTrue(line.startswith("GATE C1-LEGACY-LAYERS FAIL "), out + err)
+            self.assertIn(f"{CC}:{reason}", line)
+        # without an undecided pixel there is nothing to decide
+        with mock.patch.object(fc, "UNDECIDED_LIMITS", limits):
+            fx = self.fixture()
+            for twin in ("lg-sl-", "lg-sl-tt-"):
+                self.captures(fx, twin)
+            code, out, err = self.evaluate(fx, columns="legacy,legacy-layers")
+        self.assertTrue(line_of(out, "GATE C1-LEGACY-LAYERS INVALID ").endswith(f"{CC}:lg-no-undecided-pixel, {CC}:lg-tt-no-undecided-pixel"), out)
+
+    def test_the_single_layer_twin_plan_and_document(self):
+        variant = ("c0", "c0-mask", "c0-mask-edge", "c1-rows", "c1-rows-notex")
+        self.assertEqual(fc.plan_captures("native", ("legacy-layers",), [CC, DT]), [(f"{p}{s}", CC) for p in ("lg-sl-", "lg-sl-tt-") for s in variant])
+        command, _ = fc.folder_command("lg-sl-tt-c0-mask", CC, "/o", "/b/phosphor", "/b/base", "/corpus")
+        self.assertEqual(command[command.index("--scene") + 1], "/o/twin-scenes/ClearCoatTest-sl.gltf")
+        self.assertEqual(command[command.index("--material-overrides") + 1], "/o/diag-overrides/ClearCoatTest-tt-mask.json")
+        self.assertEqual(fc.SL_PLATE_Z, 0.05)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = pathlib.Path(tmp) / CC / "glTF"
+            folder.mkdir(parents=True)
+            positions = [(0, 0, 0.0), (1, 0, 0.0), (0, 1, 0.04), (0, 0, 0.5)]  # triangle 0 1 2 on the plate, 0 1 3 above it
+            blob = struct.pack("<12f", *[c for p in positions for c in p]) + struct.pack("<6H", 0, 1, 2, 0, 1, 3)
+            (folder / "cc.bin").write_bytes(blob)
+            document = {"materials": [{"name": "Partial_Coating"}], "buffers": [{"uri": "cc.bin", "byteLength": len(blob)}],
+                        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 48}, {"buffer": 0, "byteOffset": 48, "byteLength": 12}],
+                        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+                                      {"bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR"}],
+                        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}]}
+            (folder / f"{CC}.gltf").write_text(json.dumps(document))
+            files = fc.twin_files(tmp, "sl")
+            twin = json.loads(files["ClearCoatTest-sl.gltf"])
+            indices = twin["accessors"][twin["meshes"][0]["primitives"][0]["indices"]]
+            self.assertEqual((indices["componentType"], indices["count"]), (5123, 3))
+            view = twin["bufferViews"][indices["bufferView"]]
+            self.assertEqual(struct.unpack_from("<3H", files["ClearCoatTest-sl.bin"], view["byteOffset"]), (0, 1, 3))
+            self.assertEqual(twin["accessors"][1], document["accessors"][1])  # the original index accessor stays
+            self.assertNotIn("COLOR_0", twin["meshes"][0]["primitives"][0]["attributes"])
+
     # --- the vertex-colour twin (column legacy-vc) ------------------------------------------------------------------------------------
     ZERO = tuple((1, y) for y in range(H))  # the twin's zero-alpha column: rows in the plain notex, none in the twin's
 
@@ -2016,7 +2115,7 @@ class LegacyVariantTest(unittest.TestCase):
         self.assertEqual(fc.plan_captures("apple9", ("legacy-vc",), [CC]), [(f"a9-lg-vc-{s}", CC) for s in variant])
         self.assertEqual(fc.plan_captures("native", ("legacy",), [CC])[-1], ("lg-tt-c1-rows-lit", CC))  # the legacy column is unchanged
         command, env = fc.folder_command("a9-lg-vc-c0-mask", CC, "/o", "/b/phosphor", "/b/base", "/corpus")
-        self.assertEqual(command[command.index("--scene") + 1], "/o/vc-scene/ClearCoatTest-vc.gltf")
+        self.assertEqual(command[command.index("--scene") + 1], "/o/twin-scenes/ClearCoatTest-vc.gltf")
         self.assertEqual(command[command.index("--force-family") + 1], "apple9")
         self.assertEqual(command[command.index("--lighting") + 1], "legacy")
         self.assertEqual(command[command.index("--material-overrides") + 1], "/o/diag-overrides/ClearCoatTest.json")
