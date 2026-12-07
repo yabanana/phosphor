@@ -185,6 +185,8 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a promotion whose iteration was
 
 TEST_CASE("F16 closure OIT5 fifth review item 4: a forced full on the check frame fails, naming the frame; full buffers fail delta modes") {
     // beforeSync never applies the edit with a request pending; a request appearing after it (a broken invariant) must fail.
+    // (FullUpload's edit grows the library: that sync rebuilds, which drops the request -- fifth review item 5 -- and uploads
+    // everything as its own full, the mode's expected path.)
     for (auto mode : {RtProxyTransition::Mask,RtProxyTransition::Emissive,RtProxyTransition::Reassign,RtProxyTransition::FullUpload}) {
         CAPTURE(rtProxyTransitionName(mode));
         Fixture f;
@@ -196,8 +198,15 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a forced full on the check fram
         REQUIRE(control.status().applied);
         f.store.requestFullUpload();
         f.sync();
-        REQUIRE(f.store.stats().forcedFull);
         f.reload();
+        if (mode == RtProxyTransition::FullUpload) {
+            CHECK_FALSE(f.store.stats().forcedFull);
+            CHECK_FALSE(f.store.fullUploadRequested());
+            CHECK(control.afterSync(f.store,f.proxy));
+            checkUploadPath(control,mode);
+            continue;
+        }
+        REQUIRE(f.store.stats().forcedFull);
         CHECK_FALSE(control.afterSync(f.store,f.proxy));
         CHECK_FALSE(control.finish());
         CHECK(control.line().find(" | FAIL: forced full upload on the check frame 8") != std::string::npos);

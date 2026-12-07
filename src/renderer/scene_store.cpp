@@ -946,6 +946,9 @@ struct SceneStore::Impl {
         lqInstances_ = 0; // F16 (ticket 28)
         materialUses_.clear(); heldBlend_.clear();
         std::memset(depthCount_, 0, sizeof(depthCount_));
+        // F16 closure (OIT5, fifth review item 5): a pending whole-upload request belongs to the dropped mirror (a clear before a
+        // bench switch, or a rebuild, which uploads everything anyway).
+        fullRequested_ = false;
         built_ = false;
     }
 

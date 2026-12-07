@@ -709,6 +709,32 @@ TEST_CASE("scene store: F16 closure OIT5 fifth review item 3 -- the engine's str
     }
 }
 
+TEST_CASE("scene store: F16 closure OIT5 fifth review item 5 -- clear() drops a pending whole-upload request") {
+    World w;
+    for (u32 i = 0; i < 20; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0));
+    w.frame();
+    w.frame();
+    w.store.requestFullUpload();
+    REQUIRE(w.store.fullUploadRequested());
+    w.store.clear(); // a bench switch drops the mirror the request was about
+    CHECK_FALSE(w.store.fullUploadRequested());
+    w.sync();        // the rebuild uploads everything as the build's own full, not as a forced one
+    CHECK_FALSE(w.store.stats().forcedFull);
+    CHECK(w.store.stats().fullInstances);
+    CHECK(w.store.stats().ownStructure);
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    w.sync();
+    CHECK_FALSE(w.store.stats().forcedFull); // and nothing left over for a later sync
+    w.ecs.endFrame();
+    // Control: without the clear the request is consumed by the next sync as a forced full.
+    w.store.requestFullUpload();
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK_FALSE(w.store.fullUploadRequested());
+    w.ecs.endFrame();
+}
+
 TEST_CASE("scene store: negative control, ignoring dirtyRoots() leaves stale child matrices") {
     const ChurnResult r = runChurn(200, 1, false, /*skipDirty*/ true);
     CHECK(r.worldBad > 10);
