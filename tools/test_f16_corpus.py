@@ -2005,8 +2005,8 @@ class LegacyVariantTest(unittest.TestCase):
             code, out, err = self.evaluate(self.layers_fixture(), columns="legacy,legacy-layers")
         lines = out.splitlines()
         self.assertEqual(line_of(out, "GATE C1-LEGACY-LAYERS "), "GATE C1-LEGACY-LAYERS PASS 1 models", out + err)
-        self.assertIn(f"LAYERS {CC} lg- undecided 1 single-layer-in-lg-sl- 1 matched 1 old-rule-mismatch 1", lines)
-        self.assertIn(f"LAYERS {CC} lg-tt- undecided 1 single-layer-in-lg-sl-tt- 1 matched 1 old-rule-mismatch 1", lines)
+        self.assertIn(f"LAYERS {CC} lg- undecided 1 single-layer-in-lg-sl- 1 matched 1 bounded 0 old-rule-mismatch 1", lines)
+        self.assertIn(f"LAYERS {CC} lg-tt- undecided 1 single-layer-in-lg-sl-tt- 1 matched 1 bounded 0 old-rule-mismatch 1", lines)
         self.assertEqual(line_of(out, "CONTROL legacy-layers-plain "),
                          f"CONTROL legacy-layers-plain FAILS {CC} plain as its own twin: status FAIL lg-not-single-layer-1px, lg-tt-not-single-layer-1px")
         # the twin still multi-layer, or its row kept where the opaque test cuts: the gate fails
@@ -2023,6 +2023,31 @@ class LegacyVariantTest(unittest.TestCase):
                 self.captures(fx, twin)
             code, out, err = self.evaluate(fx, columns="legacy,legacy-layers")
         self.assertTrue(line_of(out, "GATE C1-LEGACY-LAYERS INVALID ").endswith(f"{CC}:lg-no-undecided-pixel, {CC}:lg-tt-no-undecided-pixel"), out)
+
+    def test_the_single_layer_twin_bounds_only_the_listed_quad_derivative_pixel(self):
+        """Round 2: a twin mismatch listed in LEGACY_LAYERS_BOUNDED (twin, model, pixel, direction) makes the gate ATTRIBUTED with a
+        BOUNDED line and decides its undecided pixel as bounded; another pixel, direction or twin fails."""
+        self.assertEqual(fc.LEGACY_LAYERS_BOUNDED, {("lg-sl-", CC, 741, 240, "blend-kept-opaque-cut")})
+        limits = {("lg-", CC): 1, ("lg-tt-", CC): 1}
+        both = {(twin, CC, 2, 1, "blend-kept-opaque-cut") for twin in ("lg-sl-", "lg-sl-tt-")}
+        with mock.patch.object(fc, "UNDECIDED_LIMITS", limits), mock.patch.object(fc, "LEGACY_LAYERS_BOUNDED", both):
+            code, out, err = self.evaluate(self.layers_fixture(twin_kept=True), columns="legacy,legacy-layers")
+        lines = out.splitlines()
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-LAYERS "), "GATE C1-LEGACY-LAYERS ATTRIBUTED 1 models, bounded divergence", out + err)
+        self.assertIn(f"BOUNDED {CC} lg-sl- 2,1 blend-kept-opaque-cut", lines)
+        self.assertIn(f"BOUNDED {CC} lg-sl-tt- 2,1 blend-kept-opaque-cut", lines)
+        self.assertIn(f"LAYERS {CC} lg- undecided 1 single-layer-in-lg-sl- 1 matched 0 bounded 1 old-rule-mismatch 1", lines)
+        self.assertEqual(code, 7, out + err)
+        # another pixel, the other direction, or a twin that is not listed: FAIL
+        for bounded, reason in (({(t, CC, 5, 2, "blend-kept-opaque-cut") for t in ("lg-sl-", "lg-sl-tt-")}, "lg-sl-blend-kept-opaque-cut-1px"),
+                                ({(t, CC, 2, 1, "blend-cut-opaque-kept") for t in ("lg-sl-", "lg-sl-tt-")}, "lg-sl-blend-kept-opaque-cut-1px"),
+                                ({("lg-sl-", CC, 2, 1, "blend-kept-opaque-cut")}, "lg-sl-tt-blend-kept-opaque-cut-1px")):
+            with mock.patch.object(fc, "UNDECIDED_LIMITS", limits), mock.patch.object(fc, "LEGACY_LAYERS_BOUNDED", bounded):
+                code, out, err = self.evaluate(self.layers_fixture(twin_kept=True), columns="legacy,legacy-layers")
+            line = line_of(out, "GATE C1-LEGACY-LAYERS ")
+            self.assertTrue(line.startswith("GATE C1-LEGACY-LAYERS FAIL "), out + err)
+            self.assertIn(f"{CC}:{reason}", line)
+            self.assertEqual(code, 1, out + err)
 
     def test_the_single_layer_twin_plan_and_document(self):
         variant = ("c0", "c0-mask", "c0-mask-edge", "c1-rows", "c1-rows-notex")

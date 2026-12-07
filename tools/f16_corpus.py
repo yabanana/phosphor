@@ -121,8 +121,12 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 #     mismatches listed in LEGACY_OVERFLOW_BOUNDED (model, x, y, direction) are a bounded divergence (ATTRIBUTED, a `BOUNDED` line);
 #     any other pixel, direction or model fails (round 2 item 2).  The one pixel: the transparency pass's indexed overflow draw (transparency_vs) keeps a textured fragment at a mip-boundary texel that its meshlet twin and both
 #     opaque paths cut (G43b final run: ClearCoatTest 741,240, the only pixel where lg-c1-rows and lg-ovf-c1-rows differ, 1 -> 2 rows,
-#     the same on the decision-C binary; 7 px before 5271a92b).  Not the opaque fallback's clip expression: forward_surface_vs computing
-#     (viewProjection * model) * vertex like transparency_vs (a scratch experiment) leaves the same pixel; the cause is not identified.
+#     the same on the decision-C binary; 7 px before 5271a92b).  Cause (G43b round 2, the diag recorder at that pixel): the implicit
+#     derivatives.  The pixel's 2x2 quad holds three pixels of one front triangle and one, (741,241), of its neighbour; every draw
+#     records the same uv and dfdx, but dfdy is (-0.00346857, 0.00735646) in the opaque passes and the plain meshlet rows and
+#     (-0.00274014, 0.00832498) in the indexed overflow rows (and in the single-layer twin's rows), so the implicit LOD is 0.6914 or
+#     0.6797 and the filtered base alpha 0 or 0.000245 (1/4080): cut or kept.  Raster derivatives at a primitive edge depend on the draw
+#     (the helper-lane note of OPT-2.0, analytic derivatives, not authorised in F16).
 #   - C1-LEGACY-VC / A9-LEGACY-VC (column `legacy-vc`, native and Apple9): the footprint check on ClearCoatTest's vertex-colour twin
 #     (vc_twin_files: COLOR_0 on VC_MATERIAL's primitive only, rgb 1, alpha 0 on the vertices above mesh-local y VC_ZERO_Y, 1 below), so
 #     the opaque alpha test is visibility_alpha_vc_fs and the rows come from transparency_lit_fs_vc (the helper's legacy vertex-colour
@@ -139,8 +143,13 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 #     the back layer of every undecided pixel; the front surfaces keep their vertices, so they rasterise the same): every undecided
 #     pixel of lg- and lg-tt- must be single-layer in lg-sl- / lg-sl-tt- with blend and opaque cut agreeing, and the twins' own footprint
 #     checks pass (`LAYERS` lines; old-rule-mismatch counts the pixels the rule before 4c36ba78 failed: 15 + 10 in the final run).
-#     Control `legacy-layers-plain`: the same check with the plain model as its own twin (the plate stays) must fail.
+#     Control `legacy-layers-plain`: the same check with the plain model as its own twin (the plate stays) must fail.  Bounded:
+#     LEGACY_LAYERS_BOUNDED lists the twin mismatches that are the quad-derivative pixel above (the twin's rows take the overflow rows'
+#     dfdy at ClearCoatTest 741,240, its opaque passes the plain one), a `BOUNDED` line and ATTRIBUTED; an undecided pixel decided by
+#     it counts as `bounded`.  Any other twin mismatch fails.  In the plain scene the diag recorder decides that pixel by per-row
+#     identity: front surface alpha 0 in both paths (same derivatives), the plate behind it 0.491 in both: one row, matched.
 LEGACY_OVERFLOW_BOUNDED = {("ClearCoatTest", 741, 240, "blend-kept-opaque-cut")}
+LEGACY_LAYERS_BOUNDED = {("lg-sl-", "ClearCoatTest", 741, 240, "blend-kept-opaque-cut")}
 UNDECIDED_LIMITS = {("lg-", "ClearCoatTest"): 23, ("a9-lg-", "ClearCoatTest"): 23, ("lg-tt-", "ClearCoatTest"): 19,
                     ("lg-ovf-", "ClearCoatTest"): 22}
 SL_PLATE_Z = 0.05
@@ -1501,7 +1510,8 @@ class Evaluation:
 
     def legacy_layers(self, models, twins=None):
         """C1-LEGACY-LAYERS: every undecided pixel of lg- and lg-tt- (ClearCoatTest) is single-layer and decided in its single-layer twin
-        (LAYER_TWINS, or `twins` for the legacy-layers-plain control), and each twin's own footprint check passes."""
+        (LAYER_TWINS, or `twins` for the legacy-layers-plain control), and each twin's own footprint check passes; a twin mismatch listed in
+        LEGACY_LAYERS_BOUNDED makes it ATTRIBUTED (a `BOUNDED` line) and decides its undecided pixel as `bounded`."""
         twins, reasons, lines, statuses = twins or LAYER_TWINS, [], [], []
         for plain, twin in twins.items():
             plain_detail, twin_detail = {}, {}
@@ -1512,31 +1522,41 @@ class Evaluation:
                 statuses.append("FAIL")
                 reasons.append((CC, f"{twin}unreadable"))
                 continue
-            undecided = plain_detail.get("undecided", [])
-            single = matched = old = 0
+            undecided, width = plain_detail.get("undecided", []), plain_detail.get("width", 1)
+            mismatches = twin_detail.get("mismatches", [])
+            bounded_twin = {m for m in mismatches if (twin, CC, *m) in LEGACY_LAYERS_BOUNDED}
+            if status == "FAIL" and mismatches and len(bounded_twin) == len(mismatches) and all(
+                    reason.startswith(("blend-kept-opaque-cut-", "blend-cut-opaque-kept-")) for reason in found):
+                status, found = "ATTRIBUTED", []
+                extra = extra + [f"BOUNDED {CC} {twin} {x},{y} {direction}" for x, y, direction in mismatches]
+            single = matched = bounded = old = 0
             for index in undecided:
                 entry = twin_detail.get("judged", {}).get(index)
                 old += 0 if plain_detail["judged"][index][2] else 1  # the rule before 4c36ba78: a row means kept, the opaque test cut
                 if entry is None or entry[0] != 1:
                     continue
                 single += 1
-                matched += 1 if bool(entry[1]) == entry[2] else 0
-            width = plain_detail.get("width", 1)
+                direction = "blend-kept-opaque-cut" if entry[1] else "blend-cut-opaque-kept"
+                if bool(entry[1]) == entry[2]:
+                    matched += 1
+                elif (index % width, index // width, direction) in bounded_twin:
+                    bounded += 1
             lines += extra + [f"LAYERS {CC} {plain} undecided {len(undecided)} single-layer-in-{twin} {single} matched {matched} "
-                              f"old-rule-mismatch {old}"]
+                              f"bounded {bounded} old-rule-mismatch {old}"]
             found = [f"{twin}{reason}" for reason in found]
             if not undecided:
                 status, found = "INVALID", found + [f"{plain}no-undecided-pixel"]
-            elif single < len(undecided) or matched < len(undecided):
+            elif single < len(undecided) or matched + bounded < len(undecided):
                 status = "INVALID" if status == "INVALID" else "FAIL"
                 found += [f"{plain}not-single-layer-{len(undecided) - single}px"] if single < len(undecided) else []
-                found += [f"{plain}twin-mismatch-{single - matched}px"] if matched < single else []
+                found += [f"{plain}twin-mismatch-{single - matched - bounded}px"] if matched + bounded < single else []
                 lines += [f"LAYERS {CC} {plain} pixel {i % width},{i // width} not decided in {twin}" for i in undecided
                           if (twin_detail.get("judged", {}).get(i) or (0, 0, False))[0] != 1][:10]
             statuses.append(status)
             reasons += [(CC, reason) for reason in found]
         status = worst(statuses)
-        return Result(status, reasons, f"{len(models)} models" if status == "PASS" else None, {CC: status}, lines)
+        detail = f"{len(models)} models" if status == "PASS" else f"{len(models)} models, bounded divergence" if status == "ATTRIBUTED" else None
+        return Result(status, reasons, detail, {CC: status}, lines)
 
     def legacy_tt(self, models):
         """G43b review: C1-LEGACY-TT, the blend and the footprint check of the texture-transform case (lg-tt-) combined."""
