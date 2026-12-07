@@ -205,6 +205,9 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
     // F16.43: the opaque passes' derivative footprint, the frame's GPUTemporalParams::mipBias handed over by Engine::frame (as to
     // prepareF16Decals): PostProcessor::prepareFrame's value, 0 without post.
     params.mipBias = mipBias;
+    // F16.43 decision C: the coverage footprint of this frame's opaque alpha test (MeshRenderer's visibility_alpha_lit_* with lighting
+    // receivers, visibility_alpha_* with legacy lighting), from the predicate engine.cpp hands MeshRenderer::Options.
+    params.explicitFootprint = opaqueLightingReceivers(options_);
     transparency_->prepareFrame(facts, params);
     // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
     // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes

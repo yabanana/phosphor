@@ -451,9 +451,9 @@ const char* const HELPER_BODY =
     "returncsmSurfaceVisibility(worldPos,normalize(normal),viewDepth,shadow,map0,map1,map2,map3);";
 // The three edits that turn transparency_lit_fs's body into transparency_lit_csm_fs's, and 14b's transparency_lit_fs_vc's into
 // transparency_lit_csm_fs_vc's (the brief's item S1; the first and the third are brief 15a's edits).
-const char* const EDIT_DPDX_FROM = "constfloat2uvDy=dfdy(in.uv)*footprint;"; // F16.43: the footprint-scaled derivatives
+const char* const EDIT_DPDX_FROM = "constfloat2uvDy=footprint.uvDy;"; // F16.43 decision C: the helper's derivatives
 const char* const EDIT_DPDX_TO   =
-    "constfloat2uvDy=dfdy(in.uv)*footprint;constfloat3dpdx=dfdx(in.worldPos);constfloat3dpdy=dfdy(in.worldPos);";
+    "constfloat2uvDy=footprint.uvDy;constfloat3dpdx=dfdx(in.worldPos);constfloat3dpdy=dfdy(in.worldPos);";
 const char* const EDIT_VIS_FROM  = "&&!front)discard_fragment();";
 const char* const EDIT_VIS_TO =
     "&&!front)discard_fragment();constfloatsunVisibility=(p.flags&TRANSPARENCY_PARAM_SUN_CSM)!=0u?transparencyCsmVisibility(in.worldPos,"

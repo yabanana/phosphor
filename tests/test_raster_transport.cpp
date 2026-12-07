@@ -8,6 +8,7 @@
 // Every expected value is typed from ticket 25 / decision 07 / brief 26, never produced by the code under test.
 #include <doctest/doctest.h>
 
+#include "core/launch_options.h" // F16.43 decision C: opaqueLightingReceivers
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_types.h"
 #include "renderer/oit_composite_math.h"
@@ -402,6 +403,181 @@ TEST_CASE("F16.43: Engine::frame hands the frame's temporal.mipBias to prepareF1
     CHECK(countOf(body, "mipBias()") == 0); // no read of PostProcessor::mipBias: no dependence on the call order
 }
 
+// ----- F16.43 decision C (G43b): the transparency fragments' sampling footprint follows the lighting configuration -----------------
+// The opaque alpha test is visibility_alpha_lit_* (explicit gradient2d(dfdx(uv) * exp2(mipBias), ...)) with lighting receivers and
+// visibility_alpha_* (implicit LOD + bias(mipBias), the F7/F8 forward-reference contract) without; the transparency fragments read
+// TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT, set by the CPU from the same predicate, through one helper (shaders/transparency_footprint.h).
+
+TEST_CASE("F16.43 C: the parameter word's explicit-footprint bit follows the lighting configuration; footprint-lit forces it") {
+    CHECK(TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT == 1024u); // typed: the next free bit of GPUTransparencyParams::flags
+    CHECK(TRANSPARENCY_CORRUPT_FOOTPRINT_LIT == 17u);      // typed: the next index of ticket 03's corrupt table
+    TransparencyFrameParams f;
+    f.width = f.regionWidth = 640;
+    f.height = f.regionHeight = 360;
+    CHECK((transparencyParams(f).flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) == 0u); // legacy lighting: the implicit form
+    f.explicitFootprint = true;
+    const GPUTransparencyParams lit = transparencyParams(f);
+    CHECK((lit.flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) != 0u);
+    CHECK((transparencyLitParams(lit, f, 0u).flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) != 0u); // the lit word keeps it
+    CHECK((lit.flags & ~TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) == 0u);                            // and it is the only bit it adds
+    // The negative control of the legacy variant of gate 43: footprint-lit forces the explicit form under legacy lighting.
+    f.explicitFootprint = false;
+    f.corrupt           = TRANSPARENCY_CORRUPT_FOOTPRINT_LIT;
+    CHECK((transparencyParams(f).flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) != 0u);
+    f.corrupt = TRANSPARENCY_CORRUPT_BLEND_GATE_OFF; // no other corrupt value touches it
+    CHECK((transparencyParams(f).flags & TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT) == 0u);
+}
+
+TEST_CASE("F16.43 C: opaqueLightingReceivers is MeshRenderer's alpha-test predicate; the engine feeds both consumers from it") {
+    LaunchOptions o; // the defaults are legacy lighting
+    CHECK_FALSE(opaqueLightingReceivers(o));
+    const auto receives = [](void (*edit)(LaunchOptions&)) {
+        LaunchOptions x;
+        edit(x);
+        return opaqueLightingReceivers(x);
+    };
+    CHECK(receives([](LaunchOptions& x) { x.shadows = ShadowMode::CSM; }));
+    CHECK(receives([](LaunchOptions& x) { x.shadows = ShadowMode::RT; }));
+    CHECK(receives([](LaunchOptions& x) { x.directLighting = DirectLightingMode::ReSTIR; }));
+    CHECK(receives([](LaunchOptions& x) { x.gi = GiMode::DDGI; }));
+    CHECK(receives([](LaunchOptions& x) { x.reflections = ReflectionMode::Probes; }));
+    CHECK(receives([](LaunchOptions& x) { x.ao = AoMode::GTAO; }));
+    CHECK(receives([](LaunchOptions& x) { x.lightingDenoise = LightingDenoiseMode::Custom; }));
+    CHECK(receives([](LaunchOptions& x) { x.atmosphere = true; }));
+    CHECK(receives([](LaunchOptions& x) { x.fog = true; }));
+    CHECK(receives([](LaunchOptions& x) { x.clouds = true; }));
+    // One predicate, two consumers: the opaque alpha-test selection and the transparency word.
+    const std::string engine = codeOf("src/app/engine.cpp");
+    CHECK(countOf(engine, "mo.lightingReceivers=opaqueLightingReceivers(options_);") == 1);
+    CHECK(countOf(engine, "mo.lightingReceivers=options_.") == 0);
+    const std::string body = bodyAfter(codeOf("src/app/engine_f16_oit.cpp"),
+                                       "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
+    CHECK(countOf(body, "params.explicitFootprint=opaqueLightingReceivers(options_);") == 1);
+}
+
+namespace {
+
+// The eight transparency surface fragments: the six production lit entry points, the debug burst (--debug-oit-burst) and
+// transparency_unlit_fs (referenced by no pipeline descriptor, kept in step all the same).
+struct SurfaceEntry {
+    const char* file;
+    const char* name;
+};
+constexpr SurfaceEntry kSurfaceEntries[] = {
+    {"shaders/transparency_lit.metal", "transparency_lit_fs"},           {"shaders/transparency_lit_vc.metal", "transparency_lit_fs_vc"},
+    {"shaders/transparency_lit_rt.metal", "transparency_lit_rt_fs"},     {"shaders/transparency_lit_rt.metal", "transparency_lit_rt_fs_vc"},
+    {"shaders/transparency_lit_csm.metal", "transparency_lit_csm_fs"},   {"shaders/transparency_lit_csm.metal", "transparency_lit_csm_fs_vc"},
+    {"shaders/transparency_burst.metal", "transparency_burst_fs"},       {"shaders/transparency_draw.metal", "transparency_unlit_fs"},
+};
+
+// The body of `fragment <type> name(...)` in whitespace-free code: after the parameter list's closing parenthesis.
+std::string fragmentBody(const std::string& code, const std::string& name) {
+    const size_t at = code.find(name + "(");
+    if (at == std::string::npos) return {};
+    const size_t args = code.find('(', at);
+    const size_t argsEnd = matching(code, args);
+    if (argsEnd == std::string::npos || argsEnd + 1 >= code.size() || code[argsEnd + 1] != '{') return {};
+    const size_t close = matching(code, argsEnd + 1);
+    return close == std::string::npos ? std::string{} : code.substr(argsEnd + 2, close - argsEnd - 2);
+}
+
+// The helper is the body's first statement (after the lit fragments' texture macro), its result is the only source of the uv
+// derivatives and the coverage, and the body samples no derivative or bias of its own.
+bool usesFootprintHelper(const std::string& body) {
+    const std::string head = "constTransparencyFootprintfootprint=transparencyFootprint(";
+    const std::string macro = "TRANSPARENCY_FRAGMENT_TEXTURES;";
+    const size_t first = body.rfind(macro, 0) == 0 ? macro.size() : 0;
+    return !body.empty() && body.compare(first, head.size(), head) == 0 && countOf(body, "transparencyFootprint(") == 1 &&
+           countOf(body, "transparencyCoverage(footprint,") == 1 && countOf(body, "dfdx(in.uv)") == 0 && countOf(body, "dfdy(in.uv)") == 0 &&
+           countOf(body, "exp2(p.mipBias)") == 0 && countOf(body, "bias(") == 0;
+}
+
+// The body of a visibility alpha-test entry point of shaders/meshlet.metal.
+std::string alphaTestBody(const std::string& code, const std::string& name) { return fragmentBody(code, "fragmentuint" + name); }
+
+} // namespace
+
+TEST_CASE("F16.43 C: every transparency surface fragment takes its footprint and coverage from the one helper") {
+    for (const SurfaceEntry& entry : kSurfaceEntries) {
+        const std::string name = entry.name;
+        CAPTURE(name);
+        CHECK(usesFootprintHelper(fragmentBody(codeOf(entry.file), "fragmentOitOut" + name)));
+    }
+    // Control: the 748b66d7 form (the fragment scales its own derivatives) fails the predicate.
+    const std::string lit = fragmentBody(codeOf("shaders/transparency_lit.metal"), "fragmentOitOuttransparency_lit_fs");
+    REQUIRE(usesFootprintHelper(lit));
+    CHECK_FALSE(usesFootprintHelper(replaceOnce(lit, "constfloat2uvDx=footprint.uvDx;", "constfloat2uvDx=dfdx(in.uv)*exp2(p.mipBias);")));
+    // The coverage argument of each entry: the shaded alpha of the lit bodies (times COLOR_0's alpha in the _vc twins, as
+    // visibility_alpha_vc_fs tests it), the factor x texture alpha of the burst and unlit fragments.
+    for (const SurfaceEntry& entry : kSurfaceEntries) {
+        const std::string name = entry.name;
+        CAPTURE(name);
+        const std::string body = fragmentBody(codeOf(entry.file), "fragmentOitOut" + name);
+        const bool vc  = name.size() > 3 && name.compare(name.size() - 3, 3, "_vc") == 0;
+        const bool lit = name.rfind("transparency_lit", 0) == 0;
+        const char* const call = !lit ? "transparencyCoverage(footprint,m.baseColor[3]*float(baseTex.a))"
+                                 : vc ? "value.alpha=transparencyCoverage(footprint,value.alpha,in.color.a);"
+                                      : "value.alpha=transparencyCoverage(footprint,value.alpha);";
+        CHECK(countOf(body, call) == 1);
+        CHECK(countOf(body, lit ? "transparencyFootprint(p,in.uv,materials,in.materialIndex,textures,frame);"
+                                : "transparencyFootprint(p,in.uv,in.uv,materials[in.materialIndex],textures);") == 1);
+    }
+}
+
+TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alpha_fs and the explicit form like the _lit tests") {
+    const std::string helper = codeOf("shaders/transparency_footprint.h");
+    const std::string meshlet = codeOf("shaders/meshlet.metal");
+    const std::string sampler = "constexprsamplersampling(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));";
+    // Legacy: the base colour's alpha with the implicit LOD and bias(mipBias), half-rounded, times the factor (visibility_alpha_fs).
+    const std::string legacy = "m.baseColor[3]*(m.baseColorTex==INVALID_TEXTURE_INDEX?1.0f:float(half(textures[m.baseColorTex].tex.sample("
+                               "sampling,baseUv,bias(p.mipBias)).a)))";
+    const std::string opaque = "material.baseColor[3]*(material.baseColorTex==INVALID_TEXTURE_INDEX?1.0f:float(half(textures[material."
+                               "baseColorTex].tex.sample(sampling,in.vert.uv,bias(temporal.mipBias)).a)))";
+    CHECK(countOf(helper, sampler) == 1);
+    CHECK(countOf(helper, legacy) == 1);
+    CHECK(countOf(helper, "(p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u") == 1);
+    // Both configurations shade with the derivatives scaled by exp2(mipBias) (the _lit tests' footprint and 748b66d7's form).
+    CHECK(countOf(helper, "constfloatscale=exp2(p.mipBias);") == 1);
+    CHECK(countOf(helper, "f.uvDx=dfdx(uv)*scale;") == 1);
+    CHECK(countOf(helper, "f.uvDy=dfdy(uv)*scale;") == 1);
+    CHECK(countOf(helper, "returnf.legacy?f.coverage*vertexAlpha:shaded;") == 1);
+    // The lit overload: the base colour slot through its texture transform (visibility_alpha_tt_fs's statement) and the layer-stack
+    // factor of visibilityStackAlpha (LayerAlphaGrad at the scaled derivatives of the interpolated uv).
+    CHECK(countOf(helper, "texXfUvOn(texXfForOn(frame.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_BASE_COLOR,baseUv,noDx,"
+                          "noDy);") == 1);
+    CHECK(countOf(alphaTestBody(meshlet, "visibility_alpha_tt_fs"), "texXfUvOn(texXfForOn(frame.materialExtensions,material.flags,"
+                                                                  "material.textureTransformIndex),TT_SLOT_BASE_COLOR,uv,noDx,noDy);") == 1);
+    CHECK(countOf(helper, "f.coverage*=layerCoverage<TextureHandle,LayerAlphaGrad>(m,materials,textures,uv,f.uvDx,f.uvDy,"
+                          "frame.materialExtensions);") == 1);
+    CHECK(countOf(meshlet, "layerCoverage<VisibilityTextureHandle,LayerAlphaGrad>(materials[materialIndex],materials,textures,uv,dfdx(uv)*"
+                           "scale,dfdy(uv)*scale,temporal.materialExtensions);") == 1);
+    // The opaque side of the contract (the F7/F8 forward-reference form, kept by the revert of 402e1e35): the legacy alpha tests sample
+    // with bias(temporal.mipBias), the _lit ones with the explicit footprint.
+    for (const char* name : {"visibility_alpha_fs", "visibility_alpha_vc_fs"}) {
+        const std::string body = alphaTestBody(meshlet, name);
+        CAPTURE(std::string(name));
+        CHECK(countOf(body, sampler) == 1);
+        CHECK(countOf(body, opaque) == 1);
+        CHECK(countOf(body, "gradient2d(") == 0);
+    }
+    for (const char* name : {"visibility_alpha_tt_fs", "visibility_alpha_tt_vc_fs"}) {
+        const std::string body = alphaTestBody(meshlet, name);
+        CAPTURE(std::string(name));
+        CHECK(countOf(body, "sample(sampling,uv,bias(temporal.mipBias))") == 1);
+        CHECK(countOf(body, "gradient2d(") == 0);
+    }
+    for (const char* name : {"visibility_alpha_lit_fs", "visibility_alpha_lit_vc_fs", "visibility_alpha_lit_tt_fs", "visibility_alpha_lit_tt_vc_fs"}) {
+        const std::string body = alphaTestBody(meshlet, name);
+        CAPTURE(std::string(name));
+        CHECK(countOf(body, "exp2(temporal.mipBias)") == 1);
+        CHECK(countOf(body, "gradient2d(uvDx,uvDy)") == 1);
+        CHECK(countOf(body, "bias(temporal.mipBias)") == 0);
+    }
+    // Control: the explicit form in a legacy alpha test (402e1e35) fails the legacy pin.
+    const std::string plain = alphaTestBody(meshlet, "visibility_alpha_fs");
+    CHECK(countOf(replaceOnce(plain, "bias(temporal.mipBias)", "gradient2d(uvDx,uvDy)"), opaque) == 0);
+}
+
 // ===== G: the graph ===============================================================================================================
 
 namespace {
@@ -556,8 +732,9 @@ bool includersOk(const SourceFiles& files) {
             const std::vector<std::string> directives = directiveLines(file.second, false);
             if (directives.empty() || directives[0] != DEFINE_LINE) return false;
         }
+        // F16.43 decision C: transparency_footprint.h (included by transparency_shading.h) guards its lit overload with the define.
         if (file.second.find("PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE") != std::string::npos && !includes && file.first != "material_shading.h" &&
-            file.first != "transparency_shading.h")
+            file.first != "transparency_shading.h" && file.first != "transparency_footprint.h")
             return false;
     }
     if (includers.size() < 4) return false;

@@ -843,7 +843,8 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
         "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28, as 09b's)",
         "using namespace metal;",
         "using namespace phosphor;",
-        "#include \"surface_geometry.h\""};
+        "#include \"surface_geometry.h\"",
+        "#include \"transparency_footprint.h\" // F16.43 decision C: the footprint and coverage of the opaque alpha test"};
     if (directiveLines(burst, true) != directives) return false;
     if (countOf(bs, "[[mesh]]") != 1u || countOf(bs, "[[object]]") != 0u) return false;
     if (countIdent(bs, "fragment") != 1u || countIdent(bs, "vertex") != 0u || countIdent(bs, "kernel") != 0u) return false;

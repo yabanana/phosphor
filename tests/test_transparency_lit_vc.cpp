@@ -223,7 +223,9 @@ Edits fragmentEdits() {
     return {{"fragmentOitOuttransparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){",
              "fragmentOitOuttransparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)){"},
             {"constSurfaceInputsurface{", "SurfaceInputsurface{"},
-            {"constShadingResultvalue=", "surface.vertexColor=in.color;constShadingResultvalue="}};
+            {"ShadingResultvalue=", "surface.vertexColor=in.color;ShadingResultvalue="},
+            // F16.43 decision C: the legacy coverage takes the vertex colour's alpha, as visibility_alpha_vc_fs tests it.
+            {"value.alpha=transparencyCoverage(footprint,value.alpha);", "value.alpha=transparencyCoverage(footprint,value.alpha,in.color.a);"}};
 }
 
 // P1: the _vc stage interface is 14a's stage-in plus the colour (last); the payload and the two matrix loaders are 09b's.

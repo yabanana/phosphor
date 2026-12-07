@@ -327,11 +327,11 @@ bool vsOk(const std::string& module, const std::string& base) {
 bool fragmentStatementsOk(const std::string& module) {
     const std::string code = normalise(stripNonCode(module));
     const std::vector<std::string> statements = {
-        "const float footprint = exp2(p.mipBias);",
-        "const float2 uvDx = dfdx(in.uv) * footprint;",
+        "const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);", // F16.43 C
+        "const float2 uvDx = footprint.uvDx;",
         "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);",
         "if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();",
-        "const float a = saturate(m.baseColor[3] * float(baseTex.a));",
+        "const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a)));", // F16.43 decision C
         "if (a == 0.0f) discard_fragment();",
         "for (uint i = 0u; i < n; ++i)",
         "if (skew < 0.0f) discard_fragment();",
@@ -363,7 +363,8 @@ bool moduleScanOk(const std::string& module) {
         "#include \"pipeline/forward_variants.generated.metal.h\" // kTransparency (function constant 28)",
         "using namespace metal;",
         "using namespace phosphor;",
-        "#include \"surface_geometry.h\""};
+        "#include \"surface_geometry.h\"",
+        "#include \"transparency_footprint.h\" // F16.43 decision C: the footprint and coverage of the opaque alpha test"};
     if (directiveLines(module, true) != expected) return false;
     const std::string stripped = stripNonCode(module);
     if (countOf(stripped, "[[object]]") != 1 || countOf(stripped, "[[mesh]]") != 1) return false;
@@ -589,11 +590,11 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
                                       const device GPUMaterial* materials [[buffer(3)]],
                                       const device TransparencyTextureHandle* textures [[buffer(5)]],
                                       constant GPUTransparencyParams& p [[buffer(17)]]) {
-    // Raster derivatives first, in uniform control flow: both samples below use them, scaled by the opaque passes' footprint
-    // exp2(mipBias) (F16.43: the transparency_lit_fs rule).
-    const float footprint = exp2(p.mipBias);
-    const float2 uvDx = dfdx(in.uv) * footprint;
-    const float2 uvDy = dfdy(in.uv) * footprint;
+    // Raster derivatives first, in uniform control flow: both samples below use them.  F16.43 decision C: the footprint and coverage
+    // of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
+    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);
+    const float2 uvDx = footprint.uvDx;
+    const float2 uvDy = footprint.uvDy;
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
     const device GPUMaterial& m = materials[in.materialIndex];
@@ -602,7 +603,7 @@ fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], boo
         m.baseColorTex == INVALID_TEXTURE_INDEX
             ? half4(1.0h)
             : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
-    const float a = saturate(m.baseColor[3] * float(baseTex.a));
+    const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a))); // F16.43 decision C
     if (a == 0.0f) discard_fragment();
     const half4 emTex =
         m.emissiveTex == INVALID_TEXTURE_INDEX

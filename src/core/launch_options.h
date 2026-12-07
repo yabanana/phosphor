@@ -241,8 +241,9 @@ namespace phosphor {
 //   --debug-imageblock N  explicit imageblock bytes, 4 ... 128, multiple of 4 (needs --render-path visibility and --frames)
 //   --export-fog DIR   export the fog volume of the run (needs --fog on and --frames)
 //   --debug-transparency-corrupt unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|
-//                      cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset  negative controls of the
-//                      transparency checks (visibility path, transparency on; each value has its own prerequisite)
+//                      cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset|
+//                      footprint-lit  negative controls of the transparency checks (visibility path, transparency on; each value
+//                      has its own prerequisite)
 //   --debug-transparency-indexed  draw transparent instances through the every-frame ICB instead of the meshlet draw
 //   --debug-meshlets-corrupt tcount  (existing option, F16 value) transparent list capacity forced to 0
 //   --debug-particles N  particle self-check every N frames (needs --frames and --fixed-timestep, particles and transparency on)
@@ -659,6 +660,17 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
 inline bool reflectionPathsSeeEmitters(const LaunchOptions& o) {
     return o.reflections == ReflectionMode::RT || o.reflections == ReflectionMode::SSR ||
            (o.reflections == ReflectionMode::Probes && o.reflectionCaptureProbe);
+}
+
+/// F16.43 decision C (G43b): the lighting configuration whose opaque alpha tests sample with the explicit derivative footprint
+/// (MeshRenderer::Options::lightingReceivers: visibility_alpha_lit_*): any lighting receiver (shadows, non-legacy direct lighting, GI,
+/// reflections, AO, the lighting denoiser, atmosphere, fog or clouds).  Under legacy lighting the opaque alpha test keeps the implicit
+/// LOD with bias(mipBias) (the F7/F8 forward-reference contract).  The transparency word's TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT is
+/// the same predicate.
+[[nodiscard]] inline bool opaqueLightingReceivers(const LaunchOptions& o) {
+    return o.shadows != ShadowMode::Off || o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off ||
+           o.reflections != ReflectionMode::Off || o.ao != AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Off || o.atmosphere ||
+           o.fog || o.clouds;
 }
 
 /// Whether the F13 custom denoiser filters the GI signal (see ddgiDenoise).

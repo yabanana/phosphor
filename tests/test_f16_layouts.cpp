@@ -359,9 +359,10 @@ TEST_CASE("f16 02: corruption constants are distinct and equal ticket 03's table
                                  TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH, TRANSPARENCY_CORRUPT_CASTER_OPAQUE, TRANSPARENCY_CORRUPT_TLAS_OPAQUE,
                                  TRANSPARENCY_CORRUPT_CULL_MIRRORED,  TRANSPARENCY_CORRUPT_LAG,             TRANSPARENCY_CORRUPT_REACTIVE_OFF,
                                  TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1, TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,
-                                 TRANSPARENCY_CORRUPT_TT_GRADIENT,    TRANSPARENCY_CORRUPT_LAG_NO_RESET};
+                                 TRANSPARENCY_CORRUPT_TT_GRADIENT,    TRANSPARENCY_CORRUPT_LAG_NO_RESET,
+                                 TRANSPARENCY_CORRUPT_FOOTPRINT_LIT}; // F16.43 decision C
     CHECK(allDistinct(tc));
-    for (u32 i = 0; i < tc.size(); ++i) CHECK(tc[i] == i); // 0..16 in the order of ticket 03's parser table
+    for (u32 i = 0; i < tc.size(); ++i) CHECK(tc[i] == i); // 0..17 in the order of ticket 03's parser table
 
     const std::vector<u32> pc = {PARTICLE_CORRUPT_NONE, PARTICLE_CORRUPT_ORDER, PARTICLE_CORRUPT_SEED,
                                  PARTICLE_CORRUPT_DROP, PARTICLE_CORRUPT_SKIP_GROUP, PARTICLE_CORRUPT_RESEED};

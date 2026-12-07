@@ -30,12 +30,11 @@ static float transparencyCsmVisibility(float3 worldPos, float3 dpdx, float3 dpdy
 
 fragment OitOut transparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)) {
     TRANSPARENCY_FRAGMENT_TEXTURES; // F16 battery fix F3: the TF_TEXTURES handles under the frozen signature's names
-    // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them, scaled by the opaque passes'
-    // footprint exp2(mipBias) (F16.43, brief 14a R6's residue; forward_surface.inc, visibility_alpha_lit_fs): the raw derivatives
-    // were not equivalent at native, the backend lowered a gradient sample of raw dfdx/dfdy like the implicit-LOD sample.
-    const float footprint = exp2(p.mipBias);
-    const float2 uvDx = dfdx(in.uv) * footprint;
-    const float2 uvDy = dfdy(in.uv) * footprint;
+    // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them.  F16.43 decision C: the
+    // footprint and coverage of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
+    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, materials, in.materialIndex, textures, frame);
+    const float2 uvDx = footprint.uvDx;
+    const float2 uvDy = footprint.uvDy;
     const float3 dpdx = dfdx(in.worldPos); // F16 ticket 15b: the lookup's geometric normal, in uniform control flow too
     const float3 dpdy = dfdy(in.worldPos);
     // F16 ticket 16: the geometric normal of the DDGI lookup, from the world-position derivatives (uniform control flow too).
@@ -64,10 +63,11 @@ fragment OitOut transparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyV
     }
     const SurfaceInput surface{in.worldPos, in.normal, in.tangent, in.uv, uvDx, uvDy,
                                in.materialIndex, in.mirrored, frontFacing, in.volumeScale};
-    const ShadingResult value =
+    ShadingResult value =
         shadeSurface(surface, frame, materials, lights, textures, false, float3(sunVisibility), p.sunIndex, false, float3(0.0f), gi, giE,
                      false, (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u, false,
                      float3(p.environment[0], p.environment[1], p.environment[2]), p.sunAngularRadius);
+    value.alpha = transparencyCoverage(footprint, value.alpha); // F16.43 decision C: the opaque alpha test's coverage
     // F16 ticket 26c: the alpha cut-out (transparency_shading.h): 14a's a == 0, or the glTF alpha mode under raster transport
     if (transparencyCutOut(value.alpha, materials[in.materialIndex].alphaCutoff, materials[in.materialIndex].flags)) discard_fragment();
     // F16 ticket 17 (FOG-1, decision 05): with --fog on (TRANSPARENCY_PARAM_FOG) the row carries the froxel fog in front of the
@@ -126,12 +126,11 @@ struct TransparencyVertexOutVC {
 
 fragment OitOut transparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)) {
     TRANSPARENCY_FRAGMENT_TEXTURES; // F16 battery fix F3: the TF_TEXTURES handles under the frozen signature's names
-    // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them, scaled by the opaque passes'
-    // footprint exp2(mipBias) (F16.43, brief 14a R6's residue; forward_surface.inc, visibility_alpha_lit_fs): the raw derivatives
-    // were not equivalent at native, the backend lowered a gradient sample of raw dfdx/dfdy like the implicit-LOD sample.
-    const float footprint = exp2(p.mipBias);
-    const float2 uvDx = dfdx(in.uv) * footprint;
-    const float2 uvDy = dfdy(in.uv) * footprint;
+    // Raster derivatives first, in uniform control flow (09b's order): shadeSurface samples with them.  F16.43 decision C: the
+    // footprint and coverage of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
+    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, materials, in.materialIndex, textures, frame);
+    const float2 uvDx = footprint.uvDx;
+    const float2 uvDy = footprint.uvDy;
     const float3 dpdx = dfdx(in.worldPos); // F16 ticket 15b: the lookup's geometric normal, in uniform control flow too
     const float3 dpdy = dfdy(in.worldPos);
     // F16 ticket 16: the geometric normal of the DDGI lookup, from the world-position derivatives (uniform control flow too).
@@ -161,10 +160,11 @@ fragment OitOut transparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(Transparen
     SurfaceInput surface{in.worldPos, in.normal, in.tangent, in.uv, uvDx, uvDy,
                          in.materialIndex, in.mirrored, frontFacing, in.volumeScale};
     surface.vertexColor = in.color; // F16 ticket 14b (COLOR_0): read by shadeSurface only under kVertexColor
-    const ShadingResult value =
+    ShadingResult value =
         shadeSurface(surface, frame, materials, lights, textures, false, float3(sunVisibility), p.sunIndex, false, float3(0.0f), gi, giE,
                      false, (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u, false,
                      float3(p.environment[0], p.environment[1], p.environment[2]), p.sunAngularRadius);
+    value.alpha = transparencyCoverage(footprint, value.alpha, in.color.a); // F16.43 decision C: the opaque alpha test's coverage
     // F16 ticket 26c: the alpha cut-out (transparency_shading.h): 14a's a == 0, or the glTF alpha mode under raster transport
     if (transparencyCutOut(value.alpha, materials[in.materialIndex].alphaCutoff, materials[in.materialIndex].flags)) discard_fragment();
     // F16 ticket 17 (FOG-1, decision 05): with --fog on (TRANSPARENCY_PARAM_FOG) the row carries the froxel fog in front of the

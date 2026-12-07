@@ -281,10 +281,13 @@ struct TransparencyFrameParams {
     // --debug-neutral-mip-bias, which forces 0; min(0, log2(input / output)) otherwise): the surface fragments scale their raster
     // derivatives by exp2 of it, as the opaque passes do.
     float mipBias = 0.0f;
+    // F16.43 decision C (G43b): TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT, opaqueLightingReceivers(options): the opaque alpha test of this
+    // frame samples with the explicit footprint (lighting receivers) or the implicit LOD + bias (legacy lighting).
+    bool  explicitFootprint = false;
 };
 
 /// The 144-byte parameter word: value-initialised, then the six fields, pyramidLevels and mipBias (F16.43), rows = OIT_ROWS and
-/// sunIndex = 0xFFFFFFFF (none).
+/// sunIndex = 0xFFFFFFFF (none); the reactive bits and limit, and TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT (F16.43 decision C).
 [[nodiscard]] inline GPUTransparencyParams transparencyParams(const TransparencyFrameParams& f) {
     GPUTransparencyParams p{};
     p.width        = f.width;
@@ -307,6 +310,9 @@ struct TransparencyFrameParams {
     if (denoised) p.flags |= TRANSPARENCY_PARAM_REACTIVE_COVERAGE;
     if (temporal) p.reactiveLimit = f.corrupt == TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1 ? 1.0f : TRANSPARENCY_REACTIVE_LIMIT;
     if (denoised) p.reactiveLimit = 1.0f;
+    // F16.43 decision C: the coverage footprint of the opaque alpha test (TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT); footprint-lit, the
+    // negative control of gate 43's legacy variant, forces the explicit form under legacy lighting.
+    if (f.explicitFootprint || f.corrupt == TRANSPARENCY_CORRUPT_FOOTPRINT_LIT) p.flags |= TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT;
     return p;
 }
 
