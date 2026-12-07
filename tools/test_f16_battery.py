@@ -1534,6 +1534,68 @@ class Rows6And23(TmpCase):
         for name in ("zero", "window", "activation"):
             self.assertNotIn(got[name][0], fb.FAIL_CLASSES, name)
 
+    def test_o7_resize_listing(self):
+        """Decision O7-RESIZE (orchestrator, 2026-12-07): allocations after the window pass only on the frames of the engine's `Render graph
+        resize (frame F)` lines (src/app/engine.cpp, a drawable or render-backing size change), listed with labels; any other frame stays
+        O7-LATE.  Failing first: decal-mask-64-resize (--resize-every 20) was O7-LATE at frames 20 / 40 / 60 on the device."""
+        d = self.dir / "rs"
+        window = [(0, "A"), (1, "B")]
+        resized = [(20, "Offscreen benchmark target"), (20, "Hi-Z current"), (40, "Offscreen benchmark target")]
+        lines = ["[INFO] [t] engine.cpp:2040: Render graph resize (frame 20): drawable 1600x900 -> 1280x720, backing 1600x900 -> 1280x720",
+                 "[INFO] [t] engine.cpp:2040: Render graph resize (frame 40): drawable 1280x720 -> 1600x900, backing 1280x720 -> 1600x900"]
+        cases = {
+            "resize": (5, window + resized, lines),
+            # negative control: a doctored allocation one frame after a resize
+            "after-resize": (6, window + resized + [(21, "Hi-Z history")], lines),
+            # negative control: the same allocations without the engine's resize lines (a binary before the line)
+            "no-line": (5, window + resized, []),
+        }
+        got = {}
+        for name, (alloc, trace, extra) in cases.items():
+            self.write_twin(d / name / "report.o7.json", alloc, trace, extra)
+            got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log")
+        self.assertEqual({k: v[0] for k, v in got.items()}, {"resize": "O7-RESIZE", "after-resize": "O7-LATE", "no-line": "O7-LATE"})
+        self.assertIn("resize frames (decision O7-RESIZE): frame 20: Hi-Z current, Offscreen benchmark target; frame 40: Offscreen benchmark "
+                      "target", got["resize"][1])
+        self.assertIn("LATE: frame 21: Hi-Z history", got["after-resize"][1])
+        self.assertNotIn("O7-RESIZE", fb.FAIL_CLASSES)
+
+    def test_o7_declared_toggle_and_the_gate_window(self):
+        """Decision 5 (orchestrator, 2026-12-07): activation-sequence@declared grew the transient heap on its first toggle frame (119) and
+        no TRANSPARENCY-ACTIVATION line listed it (a declared scene's lane allocates nothing, so the engine never marked it); the engine
+        now lists a presence change on a toggle frame (src/app/engine_f16_oit.cpp).  The activation window stays [T1, T1 + held-frames]:
+        a transient heap growth on any other frame is LATE, as the blend-gate-off control's frame 121 (applied at 119, held 0)."""
+        d = self.dir / "dc"
+        window = [(0, "A"), (1, "B")]
+        gate = "TRANSPARENCY-GATE held-frames {} | applies 6 | applied-absent-frames {} | uncovered-blend-frames 0 | activation-allocations {}"
+        lanes = [(119, "Transparency counters")] * 3 + [(119, "Meshlet transparent range")] * 3
+        cases = {
+            "declared": (3, window + [(119, "Transient heap")],
+                         ["TRANSPARENCY-ACTIVATION frame 119 | allocations 1 | measured 1", gate.format(0, 0, 1)]),
+            # failing first: the same twin before the engine change (no listing of the toggle frame)
+            "declared-unlisted": (3, window + [(119, "Transient heap")], [gate.format(0, 0, 0)]),
+            # negative control: the heap grows on the frame after the listed toggle
+            "declared-next-frame": (4, window + [(119, "Transient heap"), (120, "Transient heap")],
+                                    ["TRANSPARENCY-ACTIVATION frame 119 | allocations 1 | measured 1",
+                                     "TRANSPARENCY-ACTIVATION frame 120 | allocations 1 | measured 1", gate.format(0, 0, 2)]),
+            # @cold: the working gate holds 2 frames and its apply frame 121 rebuilds the graph
+            "cold": (9, window + lanes + [(121, "Transient heap")],
+                     ["TRANSPARENCY-ACTIVATION frame 119 | allocations 6 | measured 1",
+                      "TRANSPARENCY-ACTIVATION frame 121 | allocations 1 | measured 1", gate.format(2, 0, 7)]),
+            # the blend-gate-off control: the same allocations, applied at 119 with nothing held
+            "gate-off": (9, window + lanes + [(121, "Transient heap")],
+                         ["TRANSPARENCY-ACTIVATION frame 119 | allocations 6 | measured 1",
+                          "TRANSPARENCY-ACTIVATION frame 121 | allocations 1 | measured 1", gate.format(0, 2, 7)]),
+        }
+        got = {}
+        for name, (alloc, trace, extra) in cases.items():
+            self.write_twin(d / name / "report.o7.json", alloc, trace, extra)
+            got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log")
+        self.assertEqual({k: v[0] for k, v in got.items()},
+                         {"declared": "O7-ACTIVATION", "declared-unlisted": "O7-LATE", "declared-next-frame": "O7-LATE", "cold": "O7-ACTIVATION",
+                          "gate-off": "O7-LATE"})
+        self.assertIn("first activation frames [119, 119] (ticket 22 listing): frame 119: Transient heap", got["declared"][1])
+
     def test_row_23_covers_family_apple9_and_validate_script_folders(self):
         """WP EXCL (row 23): row 19's backend keys write `{CHECK}/family-apple9/<key>@apple9`, row 22's `<key>@validate`; each folder with a
         non-zero report gets its own twin job, the family one through a forced-Apple9 shim, and every report there is classed (none

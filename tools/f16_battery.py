@@ -2734,7 +2734,7 @@ def allocations(reports, base, o7, o7_paths=None, listed=None):
     holds for every run of the F16 binary, the F15 keys it re-runs included, and no class passes unjudged): a report with gpu_allocations 0
     is PASS; any other report takes its O7 verdict -- `o7` maps a {CHECK} folder to its capture re-run's allocations (O7-ZERO / O7-NONZERO),
     `o7_paths` a report path (absolute, or relative to {CHECK}) to its twin's (class, detail) from o7_twin_verdict (O7-ZERO / O7-WINDOW /
-    O7-ACTIVATION pass, O7-LATE / O7-NOTRACE / O7-MISSING fail; the detail lists the first-use window and activation allocations with their
+    O7-RESIZE / O7-ACTIVATION pass, O7-LATE / O7-NOTRACE / O7-MISSING fail; the detail lists the first-use window and activation allocations with their
     labels) or a bare allocation count / None; a report with neither is O7-MISSING unless `listed` (rows.json `o7_listed`: name pattern ->
     why, o7_report_name) names it: O7-LISTED with the reason.  A row 8 / 9 / 11 report above its F15 baseline twin is TWIN-HIGHER.  A file
     without the gpu_allocations field is NO-FIELD: not an engine report (an evaluator's or a reference's JSON)."""
@@ -2820,6 +2820,9 @@ REPORT_PATTERNS = ("report.json", "renderer.json", "*-native.json", "*-apple9.js
 O7_WINDOW = 2
 O7_TRACE = re.compile(r"GPU allocation (\d+)(?: \(frame (\d+)\))?: (.*)$")   # tools/f16_o7_sweep.py TRACE; no frame index: an older binary
 O7_LABEL = re.compile(r"'([^']*)'")
+# Decision O7-RESIZE (orchestrator, 2026-12-07): src/app/engine.cpp logs the frame of each drawable or render-backing size change after the
+# first graph; a resize owns the allocations of exactly those frames.
+O7_RESIZE = re.compile(r"Render graph resize \(frame (\d+)\): ")
 
 
 def _o7_label(text):
@@ -2841,8 +2844,14 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
     O7-ZERO     gpu_allocations 0;
     O7-NOTRACE  allocations without a frame-indexed trace, or fewer traced allocations than the report counts (the window cannot be shown);
     O7-WINDOW   every allocation in frames 0..window-1 (listed with labels);
-    O7-ACTIVATION  allocations after the window, all inside the first activation of ticket 22's listing and matching its counts (listed);
-    O7-LATE     an allocation after the window outside it (listed: `frame F: label xN`)."""
+    O7-RESIZE   allocations after the window only on resize frames (decision O7-RESIZE: the frames of the engine's `Render graph resize
+                (frame F)` lines, where the drawable or render-backing size changed), listed with labels;
+    O7-ACTIVATION  allocations after the window (resize frames aside), all inside the first activation of ticket 22's listing and matching
+                its counts (listed): frames [T1, T1 + held-frames] of the TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE lines.  Decision 5
+                (2026-12-07): an activation's graph rebuild is its apply frame, T1 + held-frames (the engine lists it, and a declared scene's
+                toggle frame, src/app/engine_f16_oit.cpp); a transient heap growth on any other frame stays LATE -- the blend-gate-off control
+                applies at T1 with held-frames 0 and its passes enter the graph two frames later;
+    O7-LATE     an allocation after the window outside them (listed: `frame F: label xN`)."""
     import f16_activation_gate as activation   # the TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE line formats (ticket 22)
 
     alloc = _read_allocations(report)
@@ -2854,11 +2863,15 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
         lines = pathlib.Path(log).read_text(errors="replace").splitlines()
     except OSError:
         lines = []
-    trace, activations, gate = [], [], None
+    trace, activations, gate, resized = [], [], None, set()
     for line in lines:
         match = O7_TRACE.search(line)
         if match:
             trace.append((int(match.group(2)) if match.group(2) is not None else -1, _o7_label(match.group(3))))
+            continue
+        match = O7_RESIZE.search(line)
+        if match:
+            resized.add(int(match.group(1)))
             continue
         match = activation.ACTIVATION_LINE.fullmatch(line.strip())
         if match:
@@ -2875,17 +2888,27 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
     head = f"first-use window frames 0-{window - 1}: {len(first_use)} ({_o7_counts(first_use)})" if first_use else "first-use window: none"
     if not late:
         return "O7-WINDOW", head
-    frames = sorted({frame for frame, _ in late})
-    listing = "; ".join(f"frame {f}: {_o7_counts(label for frame, label in late if frame == f)}" for f in frames)
+
+    def listing(items):
+        frames = sorted({frame for frame, _ in items})
+        return "; ".join(f"frame {f}: {_o7_counts(label for frame, label in items if frame == f)}" for f in frames)
+
+    on_resize = [(frame, label) for frame, label in late if frame in resized]
+    rest = [(frame, label) for frame, label in late if frame not in resized]
+    if on_resize:
+        head += f"; resize frames (decision O7-RESIZE): {listing(on_resize)}"
+    if not rest:
+        return "O7-RESIZE", head
+    frames = sorted({frame for frame, _ in rest})
     listed = [(frame, n) for frame, n in activations if n > 0 and frame >= window]
     if listed:
         start = min(frame for frame, _ in listed)
         end = start + (gate or 0)
         inside = all(start <= frame <= end for frame in frames)
-        if inside and len(late) == sum(n for frame, n in listed if start <= frame <= end):
-            return "O7-ACTIVATION", f"{head}; first activation frames [{start}, {end}] (ticket 22 listing): {listing}"
-        return "O7-LATE", f"{head}; LATE outside the first activation [{start}, {end}] or not its listed count: {listing}"
-    return "O7-LATE", f"{head}; LATE: {listing}"
+        if inside and len(rest) == sum(n for frame, n in listed if start <= frame <= end):
+            return "O7-ACTIVATION", f"{head}; first activation frames [{start}, {end}] (ticket 22 listing): {listing(rest)}"
+        return "O7-LATE", f"{head}; LATE outside the first activation [{start}, {end}] or not its listed count: {listing(rest)}"
+    return "O7-LATE", f"{head}; LATE: {listing(rest)}"
 
 
 # WP EXCL (owner method 1): the twins of the reports outside {CHECK}'s captures.  A report written by a renderer process whose command line

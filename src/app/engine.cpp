@@ -2118,6 +2118,13 @@ bool Engine::frame(float dt) {
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
+        // Rule O7, decision O7-RESIZE (closure attempt 7, WP EXCL): the frame index of a drawable or render-backing size change after the
+        // first graph, the frames whose allocations a resize owns (tools/f16_battery.py o7_twin_verdict reads this line).
+        if (graphKey_.width != 0u && (key.width != graphKey_.width || key.height != graphKey_.height ||
+                                      key.backingWidth != graphKey_.backingWidth || key.backingHeight != graphKey_.backingHeight))
+            LOG_INFO("Render graph resize (frame %llu): drawable %ux%u -> %ux%u, backing %ux%u -> %ux%u",
+                     static_cast<unsigned long long>(context_->frameIndex()), graphKey_.width, graphKey_.height, key.width, key.height,
+                     graphKey_.backingWidth, graphKey_.backingHeight, key.backingWidth, key.backingHeight);
         graphKey_ = key;
         buildFrameGraph(width, height);
     }
