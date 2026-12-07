@@ -1,0 +1,79 @@
+[
+ {
+  "id": "EXCL.a9-forward",
+  "anchor": "### 19: every script key of 19.1 ran its renderer processes under forced Apple9",
+  "class": "step",
+  "row": 19,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e -o pipefail\npython3 -I - \"$1\" <<'PY'\nimport json, pathlib, sys\nsys.path.insert(0, \"tools\")\nimport f16_battery as fb, f16_check\ncheck = pathlib.Path(sys.argv[1])\nreg = f16_check.load_registry()\nmanifest = fb.load_manifest(pathlib.Path(\"tools/f16_battery\"))\ninv = [i for i in fb.resolve_partitions(reg, manifest.partition, manifest.exclusions)[\"19\"] if i.step_id == \"19.1\"][0]\nkeys = [k for k in (sys.argv[2:] or inv.only) if (fb._spec_of(reg, k) or dict()).get(\"kind\") == \"script\"]\nbad = []\nfor k in keys:\n    p = f16_check.key_dir(check, k, f16_check.variant_suffix(None, None, \"apple9\")) / \"script-result.json\"\n    f = (json.loads(p.read_text()).get(\"forward\") or dict()) if p.is_file() else dict()\n    if (f.get(\"renderer_processes\") or 0) < 1 or f.get(\"tokens\", [])[-2:] != [\"--force-family\", \"apple9\"]:\n        bad.append(k)\nprint(\"EXCL-A9-FORWARD %d script keys of 19.1, %d with forwarded Apple9 renderer processes\" % (len(keys), len(keys) - len(bad))\n      + (\"; not forwarded: \" + \" \".join(bad) if bad else \"\"))\nsys.exit(1 if bad or not keys else 0)\nPY\n",
+   "a9-forward",
+   "{CHECK}"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^EXCL-A9-FORWARD ([0-9]+) script keys of 19\\.1, \\1 with forwarded Apple9 renderer processes$",
+  "why": "WP EXCL (c) item 3: every script key of 19.1 (capture-and-backend-rest, 242 on the merged tree) has {CHECK}/family-apple9/<key>@apple9/script-result.json with renderer_processes >= 1 and tokens ending in --force-family apple9 (f16_check ForwardedBinary); with 18.1's 25 self-forced keys, PAR5's two @apple9 keys and reactive-pane-denoised (STEPS2.20a-gate, subset a9s-007) all 270 active script keys run under Apple9"
+ },
+ {
+  "id": "EXCL.denoised-a9",
+  "anchor": "### 19: `reactive-pane-denoised` under forced Apple9 on the denoised-factory variant binary",
+  "class": "step",
+  "row": 19,
+  "type": "patch-run",
+  "base": "root",
+  "expect": "green",
+  "patch": "tools/f16_battery/patches/20a-denoised-factory.patch",
+  "patch_sha256": "83bcfaa0048dbf320f0660bbe5d6ffae80196eb8f030a2ed3148debd871a2dbc",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "reactive-pane-denoised"
+   ],
+   "out": "own",
+   "expect": "green",
+   "family": "apple9",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "why": "row 19 form of reactive-pane-denoised (WP EXCL): 19.1 excludes the key because the f16-reference preset has no MetalFX denoised factory (backend void, f16_check exit 6); this runs gate 20A1-DENOISED (the runner's control reactive-off included) under --family apple9 --extra=--no-pipeline-archive on the root built with PHOSPHOR_METALFX_DENOISED_FACTORY=ON, the patch tree of 46c.STEPS2-20a-gate",
+  "supersedes": [
+   "selector:19:reactive-pane-denoised"
+  ]
+ },
+ {
+  "id": "EXCL.denoised-validate",
+  "anchor": "### 22: `reactive-pane-denoised` under --validate on the denoised-factory variant binary",
+  "class": "step",
+  "row": 22,
+  "type": "patch-run",
+  "base": "root",
+  "expect": "green",
+  "patch": "tools/f16_battery/patches/20a-denoised-factory.patch",
+  "patch_sha256": "83bcfaa0048dbf320f0660bbe5d6ffae80196eb8f030a2ed3148debd871a2dbc",
+  "run": {
+   "type": "command",
+   "argv": [
+    "{M}",
+    "{PHASE}/tools/f16_check.py",
+    "--run",
+    "--expect",
+    "green",
+    "--binary",
+    "{BIN}",
+    "--out",
+    "{STEP}",
+    "--validate",
+    "--only",
+    "reactive-pane-denoised"
+   ],
+   "expect_exit": 0,
+   "expect_regex": "^GREEN \\(exit 0\\)$",
+   "timeout": 1800
+  },
+  "why": "row 22 form of reactive-pane-denoised (WP EXCL): 22.1 excludes the key for the same reason as 19.1; this runs it with f16_check --validate (VALIDATE_ENV and the decision-D1 wrapper: shader validation, --no-pipeline-archive, --pipeline-sync) on the denoised-factory variant; a command run because a patch-run's f16-run refuses validate (tools/f16_battery.py), so rows.json's row-22 exclusion names this step by hand"
+ }
+]
