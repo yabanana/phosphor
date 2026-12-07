@@ -2011,6 +2011,155 @@ class SponzaLinks(TmpCase):
         self.assertEqual(os.readlink(link), str(self.dir))
 
 
+# --- F16.46 GPU hold ------------------------------------------------------------------------------------------------------------------
+HOLD_PROBE = """import fcntl, os, subprocess, sys
+build = subprocess.run([sys.executable, "-I", sys.argv[1], "run", "--weight", "1", "--try", "--holder", "probe-build", "--", "true"],
+                       capture_output=True).returncode
+fd = os.open(os.environ["F16_GPU_LOCK_FILE"], os.O_RDWR | os.O_CREAT, 0o666)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    raw = "free"
+except OSError:
+    raw = "held"
+print(f"weight {os.environ.get('F16_HEAVY_LOCK_WEIGHT')} build-try {build} raw-gpu-flock {raw}")
+"""
+
+
+class GpuHold(TmpCase):
+    """F16.46 (WP EXCL review, coordinator decision 2026-12-07): every GPU job of a correctness row runs inside `tools/heavy_lock.py run
+    --weight 2`, so no build (weight 1) overlaps it (module docstring "GPU hold")."""
+
+    def heavy(self, holder, private=False):
+        words = ["python3", "-I", f"{REPO}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}"]
+        return words + (["--gpu-lock", str(self.out / fb.PRIVATE_GPU_LOCK)] if private else []) + ["--"]
+
+    def run_steps(self, steps, runner):
+        battery = self.battery(runner=runner)
+        for s in steps:
+            battery.finalize(s)
+        battery.execute(steps)
+        return battery
+
+    def test_the_plan_holds_rows_18_19_22_23_and_every_gpu_job(self):
+        steps = self.plan_steps()
+        battery = self.battery()
+        for s in steps:
+            if s.kind != "command":
+                continue
+            tool = fb.tool_name_of(battery.expand(s))
+            expected = {"gpu_lock": "shared", "heavy2": None, "none": None}.get(s.lock)
+            if s.lock == "self":
+                expected = None if tool == "f16_gates.py" or s.declared_lock else ("private" if f"tools/{tool}" in fb.RAW_FLOCK_TOOLS else "shared")
+            if s.lock == "self" and s.declared_lock:
+                continue   # `zsh -c` strings: test_shell_strings
+            self.assertEqual(s.hold, expected, (s.id, s.lock, tool))
+        by_id = {s.id: s for s in steps}
+        for row in (18, 19, 22):
+            checks = [s for s in steps if s.row == row and s.kind == "command" and fb.tool_name_of(battery.expand(s)) == "f16_check.py"]
+            self.assertTrue(checks, row)
+            self.assertEqual({s.hold for s in checks}, {"shared"}, row)
+        self.assertEqual((by_id["23.2"].hold, by_id["23.3"].hold, by_id["8.1"].hold), ("shared", "shared", "private"))
+        self.assertTrue(any(line.startswith("# GPU hold (tools/heavy_lock.py run --weight 2 per job, F16.46): shared GPU lock ") and " 18.R " in line
+                            and " 23.2 " in line and " 8.1 " in line for line in self.plan_lines()))
+        # row 24, the timing window, is never held (it runs alone after its quiet check)
+        row24 = [s for s in fb.Battery(self.ctx(), runner=FakeRunner(), query=FakeQuery(), options=fb.Options(rows=(24,))).build_plan()
+                 if isinstance(s, fb.Step) and s.row == 24]
+        self.assertTrue(row24)
+        self.assertEqual({s.hold for s in row24}, {None})
+
+    def test_the_runner_gets_the_hold_and_the_judge_the_step(self):
+        runner = FakeRunner({"vc": (0, "ok\n"), "busy": (4, BUSY_TEXT + "\n")})
+        steps = [fb.Step(id="4.1", row=4, name="visual", argv=["{LOCK}", "bash", "tools/visual_check.sh", "vc"], expect_regex=r"^ok$"),
+                 fb.Step(id="8.1", row=8, name="raw", argv=["{M}", "tools/f15_check.py", "--run", "raw"]),
+                 fb.Step(id="1.4", row=1, name="build", argv=["{HEAVY:build}", "cmake", "--build", "build"]),
+                 fb.Step(id="24.9", row=24, name="timing", argv=["{LOCK}", "bash", "tools/visual_check.sh", "timing"]),
+                 fb.Step(id="18.1", row=18, name="check", argv=["{M}", "tools/f16_check.py", "--run", "--wait-lock", "busy"])]
+        battery = self.run_steps(steps, runner)
+        calls = {c["argv"][-1]: c["argv"] for c in runner.calls}
+        self.assertEqual(len(runner.calls), 5)
+        self.assertEqual(calls["vc"], self.heavy("4.1") + battery.expand(steps[0]))
+        self.assertEqual(calls["raw"], self.heavy("8.1", private=True) + battery.expand(steps[1]))
+        self.assertEqual(calls["build"], battery.expand(steps[2]))   # a build keeps its own weight-2 wrapper, never a second hold
+        self.assertEqual(calls["timing"], battery.expand(steps[3]))   # row 24: no hold
+        self.assertEqual(calls["timing"][:3], ["python3", "-I", f"{REPO}/tools/gpu_lock.py"])
+        self.assertEqual(calls["busy"], self.heavy("18.1") + battery.expand(steps[4]))
+        lines = parse_steps(self.out)
+        self.assertIn(" PASS ", lines[0])
+        self.assertIn(" BUSY ", lines[4])   # judged on the step's own argv (f16_check.py's busy rule), not the held one
+
+    def test_a_direct_gate_and_its_control_are_held(self):
+        brief = {"ticket": "43", "gates": [{"id": "G", "cmd": ["python3", "-I", "tools/f15_check.py", "g"], "expect_exit": 0, "expect_regex": "^ok$",
+                                            "control": {"cmd": ["python3", "-I", "tools/f15_check.py", "c"], "expect": "fail", "expect_exit": 1,
+                                                        "expect_regex": "^bad$"}}]}
+        runner = FakeRunner({"g": (0, "ok\n"), "c": (1, "bad\n")})
+        s = fb.Step(id="17.1", row=17, name="gate G", kind="gate-direct", args={"ticket": "43", "gate": "G"})
+        battery = fb.Battery(self.ctx(), runner=runner, query=FakeQuery(), read_brief=lambda ticket, branch=None: brief,
+                             clock=lambda: datetime(2026, 12, 2, 10, 0, 0))
+        battery.finalize(s)
+        self.assertEqual(s.hold, "private")
+        battery.execute([s])
+        self.assertEqual([c["argv"] for c in runner.calls], [self.heavy("17.1", True) + brief["gates"][0]["cmd"],
+                                                             self.heavy("17.1.control", True) + brief["gates"][0]["control"]["cmd"]])
+        self.assertIn(" PASS ", parse_steps(self.out)[0])
+
+    def test_every_23_2_twin_goes_through_the_hold(self):
+        source = (REPO / "tools" / "f16_battery.py").read_text()
+        self.assertEqual(source.count("battery.runner(battery.held(step.hold, f\"{step.id}:{index:03d}\", [*_lock_words(battery.ctx), *job.argv])"), 2)
+        self.assertEqual(source.count("battery.runner("), 2)
+        self.assertEqual(source.count("self.runner("), 3)
+        self.assertEqual(source.count("self.runner(self.held(step.hold, "), 3)
+
+    def test_shell_strings(self):
+        def hold(text, declared="self"):
+            return fb.gpu_hold(["zsh", "-c", text], declared)
+        self.assertEqual(hold("python3 -I tools/f16_battery/patches/ctrl_step.py 09a.d3 --bin b"), "shared")
+        self.assertEqual(hold("python3 -I tools/f15_corpus.py --run --binary b"), "private")
+        self.assertIsNone(hold("bash tools/linux_container_check.sh --src r --heavy-lock battery:linux"))
+        self.assertIsNone(hold("python3 -I tools/f16_check.py --run", declared="none"))
+        for text in ("python3 -I tools/unknown_gpu_tool.py", "tools/f15_corpus.py; tools/f16_check.py", "tools/f16_gates.py; tools/f16_check.py"):
+            with self.subTest(text=text), self.assertRaises(fb.PlanError):
+                hold(text)
+        self.assertEqual(fb.gpu_hold(["python3", "-I", "/p/tools/gpu_lock.py", "zsh", "-c", "x"], "gpu_lock"), "shared")
+        self.assertIsNone(fb.gpu_hold(["python3", "-I", "/r/tools/f16_gates.py", "--ticket", "01a"]))
+        self.assertIsNone(fb.gpu_hold(["python3", "-I", "/p/tools/heavy_lock.py", "run", "--weight", "2", "--holder", "b", "--", "cmake", "--build", "x"]))
+
+    def test_an_outer_holder(self):
+        battery = self.battery()
+        with unittest.mock.patch.dict(os.environ, {"F16_HEAVY_LOCK_WEIGHT": "2"}):
+            self.assertEqual(battery.held("shared", "4.1", ["a"]), ["a"])
+        with unittest.mock.patch.dict(os.environ, {"F16_HEAVY_LOCK_WEIGHT": "1"}), self.assertRaises(fb.UsageError):
+            battery.held("shared", "4.1", ["a"])
+        with unittest.mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+            self.assertEqual(battery.held("private", "8.1", ["a"]), self.heavy("8.1", True) + ["a"])
+            self.assertEqual(battery.held(None, "0.1", ["a"]), ["a"])
+
+    def test_the_real_heavy_lock_keeps_builds_out_and_picks_the_gpu_file(self):
+        # The real tools/heavy_lock.py through the real runner, in private lock folders: inside a hold a weight-1 `--try` (a build) is busy
+        # (4); a shared hold holds the GPU lock file (a raw-flock tool would be busy), a private one leaves it free (the raw tool takes it).
+        # Negative control: without a hold the build starts (0).  tools/gpu_lock.py inside a shared hold finishes (no flock of its own).
+        self.out.mkdir(parents=True)
+        probe, ps = self.dir / "probe.py", self.dir / "ps.txt"
+        probe.write_text(HOLD_PROBE)
+        ps.write_text("")
+        env = {"F16_HEAVY_LOCK_DIR": str(self.dir / "heavy"), "F16_GPU_LOCK_FILE": str(self.dir / "gpu.lock"), "F16_GPU_LOCK_PS_FILE": str(ps),
+               "F16_GPU_LOCK_POLL": "0.05", "F16_HEAVY_LOCK_POLL": "0.02"}
+        battery = self.battery()
+        command = [sys.executable, "-I", str(probe), str(REPO / "tools" / "heavy_lock.py")]
+        got = {}
+        with unittest.mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+            for name, mode, argv in (("shared", "shared", command), ("private", "private", command), ("none", None, command),
+                                     ("gpu_lock", "shared", ["python3", "-I", str(REPO / "tools" / "gpu_lock.py"), *command])):
+                log = self.dir / f"{name}.log"
+                code = fb.default_runner(battery.held(mode, name, argv), env, str(self.dir), str(log), 60)
+                got[name] = (code, log.read_text().strip().splitlines()[-1] if log.read_text().strip() else "")
+        self.assertEqual(got["shared"], (0, "weight 2 build-try 4 raw-gpu-flock held"))
+        self.assertEqual(got["private"], (0, "weight 2 build-try 4 raw-gpu-flock free"))
+        self.assertEqual(got["none"], (0, "weight None build-try 0 raw-gpu-flock free"))
+        self.assertEqual(got["gpu_lock"], (0, "weight 2 build-try 4 raw-gpu-flock held"))
+
+
 # The closure round's new tools (attempt 7) are tested in their own files; importing their cases here makes the registered ctest
 # f16_battery_python run them without a new registration under tests/ (a binary-neutral delta, see check_code_paths).
 from test_f16_backend_validation import Commands as BackendValidationCommands, Main as BackendValidationMain  # noqa: E402,F401

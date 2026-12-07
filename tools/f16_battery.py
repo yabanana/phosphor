@@ -21,6 +21,15 @@ Seams: every command of a step goes through the injectable `runner(argv, env, cw
 process group is killed on timeout and on SIGINT / SIGTERM, tools/f16_check.py:380-398); every query the driver makes on its own (git, ctest,
 shasum, image_diff, the briefs of the direct gates) goes through the injectable `query(argv, cwd, timeout) -> (exit, stdout)`.
 
+GPU hold (F16.46, WP EXCL review, coordinator decision of 2026-12-07; defence in depth beside the activation rigs' deferred flips): every GPU job of a
+correctness row -- a command step, a direct gate and its control, each 23.2 twin -- runs inside `tools/heavy_lock.py run --weight 2 --holder
+battery:gpu:<step>`, so no build (weight 1) overlaps it: a build that loads the CPU stretches a cold pipeline compile past the frames an activation
+window allows (attempt 7's O7-LATE of activation-matrix@csm, reproduced with 24 busy loops).  `gpu_hold` picks the GPU lock file of the hold:
+`shared` (heavy_lock's default) for the `{LOCK}` steps and the heavy-aware tools (tools/gpu_lock.py sees F16_HEAVY_LOCK_WEIGHT=2 and takes no
+flock, it still waits for other GPU processes); `private` (a file in OUT) for the raw-flock tools, which take the shared lock themselves; none for
+CPU steps, the weight-2 wrappers already there, tools/f16_gates.py (it holds the heavy lock per gate; a holder never acquires again) and row 24
+(the timing window runs alone after its quiet check).  The plan lists the held steps in one `# GPU hold` line; the judged argv stays the step's.
+
 Row 24 (the D2 band and costs) is a separate invocation: `--row 24` never combines with another row or `--from`.
 Exit codes of `plan` / `run`: 0 every executed step met its expectation (PASS, OPEN-OWNER, MANUAL, SKIPPED), 1 a step failed or the invocation was
 interrupted, 2 usage error or a refused precondition, 5 internal error (traceback).
@@ -342,6 +351,7 @@ class Step:
     plan_text: str = None
     declared_lock: str = None
     min_free_gib: float = None
+    hold: str = None                   # F16.46: the GPU hold of the step's jobs (gpu_hold: shared | private | None), set at plan time
 
 
 @dataclass
@@ -612,6 +622,52 @@ def _lock_words(ctx):
 
 def _heavy_words(ctx, holder):
     return ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:{holder}", "--"]
+
+
+# F16.46 (WP EXCL review): the weight-2 GPU hold of a correctness job (module docstring "GPU hold").
+GPU_HOLD_EXEMPT_ROWS = (24,)   # the timing window: alone after 24.pre0's quiet check, its tools take their own locks
+PRIVATE_GPU_LOCK = "gpu-hold-private.lock"   # the GPU lock file of a `private` hold (OUT/<this>): never the shared one
+# The tools a `zsh -c` string declared `self` may name, by hold (beside the A4 tables, which stay brief 46a's evidence):
+OWN_HEAVY_TOOLS = (GATES_TOOL, "tools/linux_container_check.sh")   # they take tools/heavy_lock.py themselves (its --heavy-lock: weight 1)
+HOLD_RAW_TOOLS = (*RAW_FLOCK_TOOLS, "tools/f15_corpus.py")          # tools/f15_corpus.py:89-99: a non-blocking flock of the shared file
+HOLD_AWARE_TOOLS = (*HEAVY_AWARE_TOOLS, "tools/f16_battery/patches/ctrl_step.py")   # ctrl_step.py:191-192 skips gpu_lock.hold at weight 2
+
+
+def gpu_hold(argv, declared=None):
+    """The GPU lock file of the weight-2 hold an expanded command needs: "shared", "private" or None (no hold).  A `zsh -c` string declared
+    `self` must name a tool of OWN_HEAVY_TOOLS, HOLD_RAW_TOOLS or HOLD_AWARE_TOOLS (PlanError otherwise: no GPU job runs unheld by omission)."""
+    wrapper, inner = strip_wrapper(argv)
+    if wrapper == "heavy2":
+        return None   # a build or archive_build_time.py: already weight 2
+    if wrapper == "gpu_lock":
+        return "shared"   # tools/gpu_lock.py under F16_HEAVY_LOCK_WEIGHT=2 takes no flock (a flock of its own would wait for the hold)
+    name, extra = command_tool(inner)
+    if name == "shell-c":
+        if declared != "self":
+            return None   # declared none: CPU only (a declared gpu_lock string has the wrapper, above)
+        text = extra or ""
+        own, raw, aware = ([_base(t) for t in table if _base(t) in text] for table in (OWN_HEAVY_TOOLS, HOLD_RAW_TOOLS, HOLD_AWARE_TOOLS))
+        if own:
+            if raw or aware:
+                raise PlanError(f"GPU hold: a `zsh -c` string names {own}, which take the heavy lock themselves, beside GPU tools {raw + aware}")
+            return None
+        if raw and aware:
+            raise PlanError(f"GPU hold: a `zsh -c` string names raw-flock tools {raw} and heavy-aware tools {aware}: split the step")
+        if not raw and not aware:
+            raise PlanError("GPU hold: a `zsh -c` string declared self names no tool of a known GPU hold: " + text[:200])
+        return "private" if raw else "shared"
+    if name in {_base(t) for t in RAW_FLOCK_TOOLS}:
+        return "private"   # it takes the shared lock itself, non-blocking: a hold of that file would make it busy
+    if name in {_base(t) for t in HEAVY_AWARE_TOOLS}:
+        return "shared"
+    return None   # CPU-only tools and tools/f16_gates.py (it takes the heavy lock per gate)
+
+
+def gpu_hold_words(ctx, holder, mode):
+    words = ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}"]
+    if mode == "private":
+        words += ["--gpu-lock", str(pathlib.Path(ctx.out) / PRIVATE_GPU_LOCK)]
+    return [*words, "--"]
 
 
 def expand_text(text, ctx, step_id=None, k=None, strict=False, check=None):
@@ -3926,6 +3982,7 @@ class Battery:
         if step.kind == "command":
             argv = self.expand(step)
             step.lock = validate_step(dataclasses.replace(step, argv=argv), read_brief=lambda ticket: self.read_brief(ticket))
+            step.hold = None if step.row in GPU_HOLD_EXEMPT_ROWS else gpu_hold(argv, step.declared_lock)
         elif step.kind == "gate-direct":
             head = self.head_sha()
             brief = self.read_brief(step.args["ticket"], branch=head)
@@ -3936,6 +3993,10 @@ class Battery:
             if validate_step(probe) != "self":
                 raise PlanError(f"{step.id}: direct gate {gate['id']} is not a self-locking command")
             step.lock = "self"
+            holds = {gpu_hold(list(command), "self") for command in (gate["cmd"], gate["control"]["cmd"])} - {None}
+            if len(holds) > 1:
+                raise PlanError(f"{step.id}: direct gate {gate['id']} and its control need different GPU holds {sorted(holds)}")
+            step.hold = None if step.row in GPU_HOLD_EXEMPT_ROWS or not holds else holds.pop()
 
     def plan_line(self, step):
         if step.plan_text is not None:
@@ -3959,6 +4020,10 @@ class Battery:
             if index + 1 == len(rows) or rows[index + 1] != row + 1:
                 spans.append(str(start) if start == row else f"{start}-{row}")
                 start = None
+        held = {mode: [s.id for s in steps if s.hold == mode] for mode in ("shared", "private")}
+        if held["shared"] or held["private"]:
+            lines.append(f"# GPU hold (tools/heavy_lock.py run --weight 2 per job, F16.46): shared GPU lock {len(held['shared'])} step(s) "
+                         f"{' '.join(held['shared']) or '-'}; private GPU lock file {len(held['private'])} step(s) {' '.join(held['private']) or '-'}")
         owners = {s.owner for s in steps if s.owner and self.manifest.owner_answers.get(s.owner) is None}
         manual = sum(1 for s in steps if s.kind == "manual")
         markers = list(self.manifest.markers)
@@ -3971,6 +4036,18 @@ class Battery:
         self.ctx.out.mkdir(parents=True, exist_ok=True)
         with open(self.ctx.out / "steps.txt", "a") as handle:
             handle.write(line + "\n")
+
+    def held(self, mode, holder, argv):
+        """argv inside the weight-2 GPU hold `mode` (gpu_hold), or argv itself for None (module docstring "GPU hold")."""
+        if mode is None:
+            return list(argv)
+        outer = os.environ.get("F16_HEAVY_LOCK_WEIGHT")
+        if outer == "2":
+            return list(argv)   # the battery itself runs under a weight-2 holder: both slots are already held
+        if outer:
+            raise UsageError(f"the battery runs under a weight-{outer} heavy_lock holder: the weight-2 GPU hold of {holder} would wait for its "
+                             "own slot")
+        return [*gpu_hold_words(self.ctx, holder, mode), *argv]
 
     def record(self, step, k, code, verdict, name=None):
         self.append_steps(f"{self.now()} row {step.row} step {step.id} r{k} exit {code} {verdict} {name or step.name}")
@@ -4088,7 +4165,7 @@ class Battery:
         if problems:
             log.write_text("\n".join(problems) + "\n")
             return "FAIL", 1
-        code = self.runner(argv, env, cwd, str(log), step.timeout)
+        code = self.runner(self.held(step.hold, step.id, argv), env, cwd, str(log), step.timeout)   # judged on the step's own argv
         text = log.read_text(errors="replace") if log.exists() else ""
         verdict = judge(step, argv, code, text, self.manifest.owner_answers)
         if step.args.get("type") == "patch-run" and step.args.get("expect") == "red":
@@ -4109,9 +4186,9 @@ class Battery:
             raise UsageError(f"{step.id}: ticket {step.args['ticket']} has no gate {step.args['gate']}")
         timeout = gate.get("timeout", GATE_DEFAULT_TIMEOUT)
         cwd = str(self.ctx.root)
-        code = self.runner(list(gate["cmd"]), {}, cwd, str(log), timeout)
+        code = self.runner(self.held(step.hold, step.id, list(gate["cmd"])), {}, cwd, str(log), timeout)
         control_log = step_log(self.ctx.out, step.id, k, ".control")
-        control_code = self.runner(list(gate["control"]["cmd"]), {}, cwd, str(control_log), timeout)
+        control_code = self.runner(self.held(step.hold, f"{step.id}.control", list(gate["control"]["cmd"])), {}, cwd, str(control_log), timeout)
         text = log.read_text(errors="replace") if log.exists() else ""
         control_text = control_log.read_text(errors="replace") if control_log.exists() else ""
         verdict, why = judge_gate(gate, code, text, control_code, control_text)
@@ -4860,6 +4937,7 @@ def row_23(battery):
     o7 = builtin_step("23.2", "O7 first-use window twins", "o7", args={"uses_check": True},
                       plan_text="o7: a first-use window twin (--warmup 0, allocation trace) per distinct recorded renderer command and per script key and forward (every f16_check output), for every non-zero report, chosen after row 18")
     o7.lock = "gpu_lock"
+    o7.hold = "shared"   # F16.46: each twin (`{LOCK}`-wrapped) inside its own weight-2 GPU hold
     leaks = [*_LOCKED, "leaks", "--atExit", "--", *f16_check.capture_command("{BIN}", battery.registry.keys["oit-planes-4"], pathlib.PurePosixPath("{STEP}"))]
     # Battery attempt 4 (2026-12-04): 23.1 classes each non-zero report by 23.2's twins (o7_rerun(out) in b_allocations), so 23.2 runs
     # first; in id order 23.1 found no re-run and classed 571 reports O7-MISSING.
@@ -5058,8 +5136,8 @@ def b_o7(battery, step, k, folder):
             sub = folder / job.folder
             sub.mkdir(parents=True, exist_ok=True)
             twin = sub / "report.o7.json"
-            code = battery.runner([*_lock_words(battery.ctx), *job.argv], dict(f16_o7_shim.TRACE_ENV), job.cwd or str(battery.ctx.root),
-                                  f16_o7_shim.twin_log(twin), f16_o7_shim.TWIN_TIMEOUT)
+            code = battery.runner(battery.held(step.hold, f"{step.id}:{index:03d}", [*_lock_words(battery.ctx), *job.argv]),
+                                  dict(f16_o7_shim.TRACE_ENV), job.cwd or str(battery.ctx.root), f16_o7_shim.twin_log(twin), f16_o7_shim.TWIN_TIMEOUT)
             verdict = o7_twin_verdict(twin, f16_o7_shim.twin_log(twin))
             met = verdict[0] not in FAIL_CLASSES
             ok = ok and met
@@ -5069,7 +5147,8 @@ def b_o7(battery, step, k, folder):
         sub = pathlib.Path(job.argv[3])   # a script job: the backend's own verdict is not 23.2's, each twin report is classed by 23.1
         sub.mkdir(parents=True, exist_ok=True)
         log = folder / f"{index:03d}-{sub.name}.log"
-        code = battery.runner([*_lock_words(battery.ctx), *job.argv], {}, str(battery.ctx.root), str(log), step.timeout)
+        code = battery.runner(battery.held(step.hold, f"{step.id}:{index:03d}", [*_lock_words(battery.ctx), *job.argv]), {}, str(battery.ctx.root),
+                              str(log), step.timeout)
         twins = sorted(p for p in sub.rglob("*.o7.json") if p.is_file())
         verdicts = [_o7_twin_expected(p, job, p.relative_to(sub), battery.manifest.o7_controls) for p in twins]
         met = bool(twins) and all(v[0] not in FAIL_CLASSES for v in verdicts)
