@@ -89,8 +89,9 @@ pre-existing F5 loss; the order ICB's bound reads the applied flags, so the clos
 fourth review item 2): the next acquired frame uploads the whole mirror through the staging ring in ring-sized chunks, never the
 frame ring (fourth review item 1; fifth review item 1: a reallocation, forced or not, returns after `loadAll` too), and the particle
 step of the unsubmitted sync is undone (`ParticleStepControl::dropUnsubmittedSync`).  One-off, reported: `scene.unacquired_frames`,
-`scene.forced_full_uploads` with the frames' trace indices `scene.forced_full_frames`; the frame carries `FrameForcedFull`, excluded
-from hitch statistics like a bench switch (fifth review item 2); `structure_changes` counts each sync's own structure change, the
+`scene.forced_full_uploads`; every whole upload is listed in `scene.full_upload_frames` with its trace index and reason (forced,
+realloc, forced+realloc, threshold) and its frame carries `FrameFullUpload`, excluded with its window from the steady statistics like a
+bench switch (fifth review item 2, sixth review item 5); `structure_changes` counts each sync's own structure change, the
 lost sync's included, never the forced full itself (item 3); `Scene sync: whole scene mirror uploaded on frame N after an
 unacquired iteration`.  The copy runs in the staging ring's own command buffer (`flushUploads`), so its GPU time is outside the
 frame's GPU timing.  The F9 transition check (`--debug-rt-proxy-transition`) defers its edit past a pending forced full and redoes
@@ -123,12 +124,55 @@ first unacquired iteration.
 OIT5.n: the whole-mirror upload at 1M instances -- unacquired iterations before frames 39 and 79 (both measured): each forced full is
 ~300 MB, more than the frame ring (<= 128 MiB) holds; through the staging ring `gpu_allocations` is 0, the report's
 `scene.unacquired_frames` and `scene.forced_full_uploads` are 2, and the exit line `Upload rings at exit: ...` shows both rings
-without an overflow buffer (no `UploadRing ... growing` line); `forced_full_frames` [9, 49], `structure_changes` 0.
+without an overflow buffer (no `UploadRing ... growing` line); `full_upload_frames` [[9, forced], [49, forced]], `structure_changes` 0.
 OIT5.p: a forced full that also reallocates at 1M instances (fifth review item 1) -- bench 8 at 1M without blended materials, a spawn burst of 300000
 leaf roots on update 39 (past the buckets' 25 % slack: the store relocates, the GPU buffers grow).  (i) The burst lands in the
 unacquired iteration (log order burst, DROP, reallocation), so frame 39 is a forced full that reallocates; (ii) the same burst
 without drops.  With `PHOSPHOR_TRACE_GPU_ALLOCATIONS=1` the counted allocations from the burst on equal `gpu_allocations` and are one
 labelled list in both runs (the capacity growth, no `Upload overflow`), both rings keep their capacity without an overflow buffer,
-`structure_changes` 1 in both; (i) `forced_full_frames` [9, 49].  OIT5.q: both cases pass `--debug-gpu-scene 1` on every frame.
+`structure_changes` 1 in both; (i) `full_upload_frames` [[9, forced+realloc], [49, forced]], (ii) [[9, realloc]].  OIT5.q: both cases pass `--debug-gpu-scene 1` on every frame.
 OIT5.o: a static scene behind unacquired iterations -- no sync produces GPU work, so no forced full: no whole-mirror line,
 `structure_changes` 0, `forced_full_uploads` 0, `unacquired_frames` 4, and the frame-20 capture equals the run without drops.
+
+### Sixth review: whole uploads past a quarter of the frame ring, static parents, transitions behind drops (OIT5.r .. OIT5.x)
+
+`GpuSceneBuffers::stageFrame` takes the staging route (`waitIdle` + `loadAll` in staging-ring-sized chunks) for a forced full, a
+reallocation and now any sync whose frame-ring bytes (`SceneSyncStats::uploadBytes`: records, whole-buffer copies, motion parent
+queue, structure buffers) plus the frame's earlier ring bytes exceed a quarter of the frame ring (`wholeUploadThresholdBytes`,
+renderer/scene_upload_route.h: with 3 frames in flight, three frames under a quarter fill at most three quarters, leaving a quarter
+for the uploads after the scene sync; past its capacity the ring takes a one-off `Upload overflow` buffer and grows for good).  Paths: the store's exact `slotEnd` growth inside
+the GPU 1.5x slack (capacityChanged_ without a reallocation), more than 1/8 of the slots dirty, a non-switch rebuild.  Every whole
+upload is flagged (`FrameFullUpload`, `scene.full_upload_frames` reason threshold; a full-upload frame opens its own steady-set
+window and ends a bench switch's window like the next switch, item 5).  After any `loadAll` (this frame's or the bench load's)
+`SceneRenderer::prepareFrame` queues `SceneStore::wholeUploadRoots()` (every non-motion root with children, plus the dirty ones),
+not only the dirty roots: `loadAll` overwrote their children's GPU-computed world matrices with CPU placeholders (item 2).
+
+    M1 = {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh
+         --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync     (PHOSPHOR_TRACE_GPU_ALLOCATIONS=1)
+    OIT5.r  M1 --scene-burst 200000 (inside the slack) on update 9, 16 frames, GPU-SCENE   full_upload_frames [[9, threshold]]
+    OIT5.s  M1 --scene-meshes 32, bursts of 12000 on updates 5 and 15, 20 frames         [[5, realloc], [15, threshold]]
+    OIT5.t  M1 --dynamic-cpu 25 (> 1/8 dirty), 16 frames                                 threshold on 12 frames (not 3, 7, 11, 15)
+    OIT5.u  20K static hierarchy: (i) the load, (ii) static touch + 64 own-material leaves  GPU-SCENE 16/16 PASS in both
+    OIT5.x  patch-run tools/f16_battery/patches/OIT5.static-roots-dirty-only.patch, OIT5.u's command: both runs FAIL, exit 1
+    OIT5.v  tools/f9_check.py --only '*proxy-transition-*-drop' (native + apple9)        8 PASS (forced_full, unacquired_redo >= 1)
+    OIT5.w  patch-run tools/f16_battery/patches/OIT5.transition-noscatter.patch: native mask / emissive / reassign drop FAIL, exit 1
+
+OIT5.r: whole-buffer syncs past a quarter of the frame ring at 1M instances -- OIT5.r, OIT5.s, OIT5.t each pass `--debug-gpu-scene 1`
+on every frame; the only `Upload` allocations are the two rings of start-up (exit 5), the exit line `Upload rings at exit: frame ring
+134217728 bytes (0 overflow buffers), staging ring 268435456 bytes (0 overflow buffers)` (exit 8), no `UploadRing ... growing`, the
+threshold line `... bytes to stage exceed a quarter of the frame upload ring ...`, and `full_upload_frames` printed and checked (jq,
+exit 9).  The old binary (OIT5.md): r staged 100973320 bytes through the frame ring on frame 9; s staged 389040288 bytes on frame 15
+(two `Upload overflow` buffers, the ring grown to 899930688 bytes); t grew the ring to 400060736 bytes.  t's frames 3, 7, 11, 15
+stage 24104720 bytes in both binaries (below the quarter: the 25 % window's fourth quarter of the records).
+OIT5.u: static parents after a whole upload -- `--scene-static-hierarchy` parents depth-1 satellites to static leaf roots (out of the
+churn pool); (i) the bench load's `loadAll` alone; (ii) `--scene-static-touch` moves every static parent once on update 0, then a
+burst of 64 leaf roots with their own material on update 9 (`--scene-burst-material own`): the material buffer grows, the slots stay
+at 25008 (jq), one reallocation (exit 8), `full_upload_frames` [[9, realloc]].  The old binary failed (i) on all 16 frames and (ii)
+on frames 9-15 (matrices WRONG 2000); OIT5.x is the same command with prepareFrame queueing only the dirty roots ('static hierarchy
+runs failed: 2').
+OIT5.v: proxy transitions behind unacquired iterations -- item 4: the drop cases require the transition evidence fields and
+forced_full >= 1, unacquired_redo >= 1 (tools/f9_check.py --self-test fixture 36); item 3: each redo differs from both the undo state
+and the previous application (cutoff 0.5 / 0.375, emissive 2 / 3, an alternating reassign target, a new material per full-upload
+application), so a redo that never reaches the GPU fails the same-frame readback.  OIT5.w: the patch drops the material and
+instance scatter records after the first forced full; full-upload is outside its loop (its redo adds a material, copied whole, not a
+scatter record: it passes on the control).

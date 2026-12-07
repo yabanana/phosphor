@@ -160,7 +160,7 @@
     ],
     "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|GPU-SCENE frame .*FAIL",
     "timeout": 600,
-    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index in scene.forced_full_frames and the frame flag FrameForcedFull, excluded from hitch statistics like a bench switch -- fifth review item 2; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on: --debug-gpu-scene 1 (exact readback of every GPU scene buffer + SceneStore::verifyAgainstEcs) passes on all 32 frames, six DROP-DRAWABLE lines and six whole-mirror lines (exit 8 otherwise)"
+    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index and reason in scene.full_upload_frames and the frame flag FrameFullUpload, excluded with its window from the steady statistics like a bench switch -- fifth review item 2, sixth review item 5; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on: --debug-gpu-scene 1 (exact readback of every GPU scene buffer + SceneStore::verifyAgainstEcs) passes on all 32 frames, six DROP-DRAWABLE lines and six whole-mirror lines (exit 8 otherwise)"
   },
   {
     "id": "OIT5.i",
@@ -184,7 +184,7 @@
     ],
     "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|GPU-SCENE frame .*FAIL",
     "timeout": 600,
-    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index in scene.forced_full_frames and the frame flag FrameForcedFull, excluded from hitch statistics like a bench switch -- fifth review item 2; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on, forced indexed overflow (--debug-meshlets 1 --debug-meshlets-corrupt count: exit 1 by design): GPU-SCENE 32/32 PASS, no `order icb` failure, the report's transparency.order_shortfall_frames 0 and meshlets.overflow_frames 32 (jq, exit 9 otherwise)"
+    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index and reason in scene.full_upload_frames and the frame flag FrameFullUpload, excluded with its window from the steady statistics like a bench switch -- fifth review item 2, sixth review item 5; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on, forced indexed overflow (--debug-meshlets 1 --debug-meshlets-corrupt count: exit 1 by design): GPU-SCENE 32/32 PASS, no `order icb` failure, the report's transparency.order_shortfall_frames 0 and meshlets.overflow_frames 32 (jq, exit 9 otherwise)"
   },
   {
     "id": "OIT5.j",
@@ -211,7 +211,7 @@
       "^collected: nothing$"
     ],
     "timeout": 900,
-    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index in scene.forced_full_frames and the frame flag FrameForcedFull, excluded from hitch statistics like a bench switch -- fifth review item 2; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on: OIT5.h under MTL_DEBUG_LAYER + MTL_SHADER_VALIDATION (--no-pipeline-archive --pipeline-sync): the run passes (GPU-SCENE 32/32, whole-mirror upload on frame 29), no validation message (f16_collect metal: nothing)"
+    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index and reason in scene.full_upload_frames and the frame flag FrameFullUpload, excluded with its window from the steady statistics like a bench switch -- fifth review item 2, sixth review item 5; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on: OIT5.h under MTL_DEBUG_LAYER + MTL_SHADER_VALIDATION (--no-pipeline-archive --pipeline-sync): the run passes (GPU-SCENE 32/32, whole-mirror upload on frame 29), no validation message (f16_collect metal: nothing)"
   },
   {
     "id": "OIT5.k",
@@ -240,7 +240,7 @@
     ],
     "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:",
     "timeout": 900,
-    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index in scene.forced_full_frames and the frame flag FrameForcedFull, excluded from hitch statistics like a bench switch -- fifth review item 2; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on: OIT5.i (forced overflow, exit 1 by design) under MTL_DEBUG_LAYER + MTL_SHADER_VALIDATION: GPU-SCENE 32/32 PASS, whole-mirror upload on frame 29, no `order icb` failure, no validation message: f16_collect's metal.json holds exactly the 34 by-design lines outside the allowlist (32 forced-overflow MESHLETS frame FAILs, their summary, EXIT 1), validation [] and gpu_feedback_failures [] (jq)"
+    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index and reason in scene.full_upload_frames and the frame flag FrameFullUpload, excluded with its window from the steady statistics like a bench switch -- fifth review item 2, sixth review item 5; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on: OIT5.i (forced overflow, exit 1 by design) under MTL_DEBUG_LAYER + MTL_SHADER_VALIDATION: GPU-SCENE 32/32 PASS, whole-mirror upload on frame 29, no `order icb` failure, no validation message: f16_collect's metal.json holds exactly the 34 by-design lines outside the allowlist (32 forced-overflow MESHLETS frame FAILs, their summary, EXIT 1), validation [] and gpu_feedback_failures [] (jq)"
   },
   {
     "id": "OIT5.l",
@@ -263,7 +263,7 @@
     ],
     "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:",
     "timeout": 600,
-    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index in scene.forced_full_frames and the frame flag FrameForcedFull, excluded from hitch statistics like a bench switch -- fifth review item 2; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on, rule O7: 30 warm-up + 60 measured frames, 18 unacquired iterations (12 in the measured frames): the whole-mirror uploads reuse the store's buffers -- the report's gpu_allocations is 0 (jq, exit 9 otherwise)"
+    "why": "third review of OIT5, item 1 (OIT5.md): when beginFrame finds no drawable the iteration's scene sync never reaches the GPU and the next sync clears its deltas (pre-existing F5 loss); the engine now asks SceneStore::requestFullUpload on that iteration when its sync produced GPU work (fourth review item 2), so the next acquired frame uploads the whole mirror through the staging ring (fourth review item 1; one-off: its bytes, report scene.forced_full_uploads, its trace index and reason in scene.full_upload_frames and the frame flag FrameFullUpload, excluded with its window from the steady statistics like a bench switch -- fifth review item 2, sixth review item 5; a structure change only when the lost sync carried one -- fifth review item 3), and the particle step of the unsubmitted sync is undone.  --debug-drop-drawable 5 (debug only) treats beginFrame as unacquired before frames 4, 9, ..., 29; bench 8 with churn 64 and blended materials (--scene-blend 16) on the visibility path with transparency on, rule O7: 30 warm-up + 60 measured frames, 18 unacquired iterations (12 in the measured frames): the whole-mirror uploads reuse the store's buffers -- the report's gpu_allocations is 0 (jq, exit 9 otherwise)"
   },
   {
     "id": "OIT5.m",
@@ -273,7 +273,7 @@
     "type": "patch-run",
     "base": "root",
     "patch": "tools/f16_battery/patches/OIT5.drop-drawable-nofull.patch",
-    "patch_sha256": "8341f77593906da7a58f8d00c334ffc8bb341e1934816bffd465a9d6d70f44ac",
+    "patch_sha256": "a5f4ee667d535f34021cfd516c13ca1267d56a874455008bd14c5f430d7fdbca",
     "run": {
       "type": "command",
       "argv": [
@@ -313,19 +313,20 @@
       "{LOCK}",
       "zsh",
       "-c",
-      "mkdir -p {STEP} || exit 2; {BIN} --scene procedural --bench 8 --instances 1000000 --scene-blend 16 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --frames 60 --warmup 30 --debug-drop-drawable 40 --report {STEP}/report.json 2>&1 | tee {STEP}/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; jq -e '.gpu_allocations == 0 and .scene.unacquired_frames == 2 and .scene.forced_full_uploads == 2 and .scene.forced_full_frames == [9, 49] and .scene.structure_changes == 0' {STEP}/report.json || exit 9; exit 0"
+      "mkdir -p {STEP} || exit 2; {BIN} --scene procedural --bench 8 --instances 1000000 --scene-blend 16 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --frames 60 --warmup 30 --debug-drop-drawable 40 --report {STEP}/report.json 2>&1 | tee {STEP}/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; jq -c '.scene.full_upload_frames | map([.frame, .reason])' {STEP}/report.json; jq -e '.gpu_allocations == 0 and .scene.unacquired_frames == 2 and .scene.forced_full_uploads == 2 and (.scene.full_upload_frames | map([.frame, .reason])) == [[9, \"forced\"], [49, \"forced\"]] and .scene.structure_changes == 0' {STEP}/report.json || exit 9; exit 0"
     ],
     "lock": "gpu_lock",
     "expect_exit": 0,
     "expect_regex": [
       "Upload rings at exit: frame ring \\d+ bytes \\(0 overflow buffers\\), staging ring \\d+ bytes \\(0 overflow buffers\\)",
       "Scene sync: whole scene mirror uploaded on frame 79 after an unacquired iteration",
+      "^\\[\\[9,\"forced\"\\],\\[49,\"forced\"\\]\\]$",
       "^true$",
       "^EXIT 0$"
     ],
     "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|UploadRing '[^']*': growing",
     "timeout": 900,
-    "why": "fourth review of OIT5, item 1 (OIT5.md), rule O7 at scale: bench 8 at 1M instances (churn 64, 16 blended materials), 30 warm-up + 60 measured frames, unacquired iterations before frames 39 and 79 (both measured): each forced full is the whole mirror (~300 MB), which through the frame ring (<= 128 MiB) took a one-off 'Upload overflow' buffer and grew the ring for good; through the staging ring in ring-sized chunks: gpu_allocations 0, scene.unacquired_frames 2, scene.forced_full_uploads 2 at trace indices scene.forced_full_frames [9, 49] (fifth review item 2) and scene.structure_changes 0 (fifth review item 3: churn alone changes no structure, a forced full is not one; jq, exit 9 otherwise), both rings without an overflow buffer at exit, no ring growth"
+    "why": "fourth review of OIT5, item 1 (OIT5.md), rule O7 at scale: bench 8 at 1M instances (churn 64, 16 blended materials), 30 warm-up + 60 measured frames, unacquired iterations before frames 39 and 79 (both measured): each forced full is the whole mirror (~300 MB), which through the frame ring (<= 128 MiB) took a one-off 'Upload overflow' buffer and grew the ring for good; through the staging ring in ring-sized chunks: gpu_allocations 0, scene.unacquired_frames 2, scene.forced_full_uploads 2, scene.full_upload_frames [[9, forced], [49, forced]] (fifth review item 2, sixth review item 5) and scene.structure_changes 0 (fifth review item 3: churn alone changes no structure, a forced full is not one; jq, exit 9 otherwise), both rings without an overflow buffer at exit, no ring growth"
   },
   {
     "id": "OIT5.o",
@@ -360,7 +361,7 @@
       "{LOCK}",
       "zsh",
       "-c",
-      "mkdir -p {STEP}/drop {STEP}/plain || exit 2; {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --scene-burst 300000 --scene-burst-at 39 --frames 60 --warmup 30 --debug-drop-drawable 40 --report {STEP}/drop/report.json 2>&1 | tee {STEP}/drop/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --scene-burst 300000 --scene-burst-at 39 --frames 60 --warmup 30 --report {STEP}/plain/report.json 2>&1 | tee {STEP}/plain/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; b=$(grep -n 'burst of 300000' {STEP}/drop/log.txt | head -1 | cut -d: -f1); d=$(grep -n 'DROP-DRAWABLE before frame 39:' {STEP}/drop/log.txt | head -1 | cut -d: -f1); w=$(grep -n 'GPU scene buffers reallocated' {STEP}/drop/log.txt | head -1 | cut -d: -f1); [ -n \"$b\" ] && [ -n \"$d\" ] && [ -n \"$w\" ] && [ $b -lt $d ] && [ $d -lt $w ] || exit 4; for r in drop plain; do sed -n '/burst of 300000/,$p' {STEP}/$r/log.txt | grep -o 'GPU allocation [0-9]*: .*' | sed 's/^GPU allocation [0-9]*: //' > {STEP}/$r/labels.txt; test $(grep -c . {STEP}/$r/labels.txt) -eq $(jq .gpu_allocations {STEP}/$r/report.json) || exit 5; done; cmp {STEP}/drop/labels.txt {STEP}/plain/labels.txt || exit 7; grep -q 'Upload overflow' {STEP}/plain/labels.txt && exit 6; test $(cat {STEP}/drop/log.txt {STEP}/plain/log.txt | grep -cF 'Upload rings at exit: frame ring 134217728 bytes (0 overflow buffers), staging ring 268435456 bytes (0 overflow buffers)') -eq 2 || exit 8; jq -e '.scene.unacquired_frames == 2 and .scene.forced_full_uploads == 2 and .scene.forced_full_frames == [9, 49] and .scene.structure_changes == 1' {STEP}/drop/report.json || exit 9; jq -e '.scene.unacquired_frames == 0 and .scene.forced_full_uploads == 0 and .scene.forced_full_frames == [] and .scene.structure_changes == 1 and .gpu_allocations > 0' {STEP}/plain/report.json || exit 9; echo \"burst allocations: $(grep -c . {STEP}/plain/labels.txt) in both runs\"; cat {STEP}/plain/labels.txt; exit 0"
+      "mkdir -p {STEP}/drop {STEP}/plain || exit 2; {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --scene-burst 300000 --scene-burst-at 39 --frames 60 --warmup 30 --debug-drop-drawable 40 --report {STEP}/drop/report.json 2>&1 | tee {STEP}/drop/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --scene-burst 300000 --scene-burst-at 39 --frames 60 --warmup 30 --report {STEP}/plain/report.json 2>&1 | tee {STEP}/plain/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; b=$(grep -n 'burst of 300000' {STEP}/drop/log.txt | head -1 | cut -d: -f1); d=$(grep -n 'DROP-DRAWABLE before frame 39:' {STEP}/drop/log.txt | head -1 | cut -d: -f1); w=$(grep -n 'GPU scene buffers reallocated' {STEP}/drop/log.txt | head -1 | cut -d: -f1); [ -n \"$b\" ] && [ -n \"$d\" ] && [ -n \"$w\" ] && [ $b -lt $d ] && [ $d -lt $w ] || exit 4; for r in drop plain; do sed -n '/burst of 300000/,$p' {STEP}/$r/log.txt | grep -o 'GPU allocation [0-9]*: .*' | sed 's/^GPU allocation [0-9]*: //' > {STEP}/$r/labels.txt; test $(grep -c . {STEP}/$r/labels.txt) -eq $(jq .gpu_allocations {STEP}/$r/report.json) || exit 5; done; cmp {STEP}/drop/labels.txt {STEP}/plain/labels.txt || exit 7; grep -q 'Upload overflow' {STEP}/plain/labels.txt && exit 6; test $(cat {STEP}/drop/log.txt {STEP}/plain/log.txt | grep -cF 'Upload rings at exit: frame ring 134217728 bytes (0 overflow buffers), staging ring 268435456 bytes (0 overflow buffers)') -eq 2 || exit 8; for r in drop plain; do jq -c '.scene.full_upload_frames | map([.frame, .reason])' {STEP}/$r/report.json; done; jq -e '.scene.unacquired_frames == 2 and .scene.forced_full_uploads == 2 and (.scene.full_upload_frames | map([.frame, .reason])) == [[9, \"forced+realloc\"], [49, \"forced\"]] and .scene.structure_changes == 1' {STEP}/drop/report.json || exit 9; jq -e '.scene.unacquired_frames == 0 and .scene.forced_full_uploads == 0 and (.scene.full_upload_frames | map([.frame, .reason])) == [[9, \"realloc\"]] and .scene.structure_changes == 1 and .gpu_allocations > 0' {STEP}/plain/report.json || exit 9; echo \"burst allocations: $(grep -c . {STEP}/plain/labels.txt) in both runs\"; cat {STEP}/plain/labels.txt; exit 0"
     ],
     "lock": "gpu_lock",
     "env": {
@@ -373,12 +374,14 @@
       "Scene sync: whole scene mirror uploaded on frame 39 after an unacquired iteration",
       "GPU scene buffers reallocated during the frame loop: full re-upload",
       "^burst allocations: [1-9][0-9]* in both runs$",
+      "^\\[\\[9,\"forced\\+realloc\"\\],\\[49,\"forced\"\\]\\]$",
+      "^\\[\\[9,\"realloc\"\\]\\]$",
       "^true$",
       "^EXIT 0$"
     ],
     "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|UploadRing '[^']*': growing",
     "timeout": 1800,
-    "why": "fifth review of OIT5, item 1 (OIT5.md): GpuSceneBuffers::stageFrame returns after loadAll (staging ring, ring-sized chunks) when the buffers were reallocated OR the sync is a forced full -- a forced full that also reallocates no longer goes through the frame ring.  Bench 8 at 1M instances (churn 64), 30 warm-up + 60 measured frames, a spawn burst of 300000 leaf roots on update 39 (--scene-burst; past the buckets' 25 % slack: SceneStore relocates, the GPU buffers grow).  (i) drop: the burst lands in the unacquired iteration before frame 39 (log order burst < DROP < reallocation, exit 4 otherwise), so frame 39 is a forced full that reallocates; (ii) plain: the same burst without drops (a plain reallocation).  Both: both rings at their capacity without an overflow buffer at exit (exit 8), no ring growth; with PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 the counted allocations from the burst on are exactly the measured gpu_allocations (exit 5), the same labelled list in both runs (cmp, exit 7) -- the capacity growth itself, no 'Upload overflow' (exit 6) -- and scene.structure_changes 1 in both (the growth: the lost sync's own change in (i), the burst sync's in (ii)); (i) also unacquired_frames 2, forced_full_uploads 2 at trace indices [9, 49] (jq, exit 9)"
+    "why": "fifth review of OIT5, item 1 (OIT5.md): GpuSceneBuffers::stageFrame returns after loadAll (staging ring, ring-sized chunks) when the buffers were reallocated OR the sync is a forced full -- a forced full that also reallocates no longer goes through the frame ring.  Bench 8 at 1M instances (churn 64), 30 warm-up + 60 measured frames, a spawn burst of 300000 leaf roots on update 39 (--scene-burst; past the buckets' 25 % slack: SceneStore relocates, the GPU buffers grow).  (i) drop: the burst lands in the unacquired iteration before frame 39 (log order burst < DROP < reallocation, exit 4 otherwise), so frame 39 is a forced full that reallocates; (ii) plain: the same burst without drops (a plain reallocation).  Both: both rings at their capacity without an overflow buffer at exit (exit 8), no ring growth; with PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 the counted allocations from the burst on are exactly the measured gpu_allocations (exit 5), the same labelled list in both runs (cmp, exit 7) -- the capacity growth itself, no 'Upload overflow' (exit 6) -- and scene.structure_changes 1 in both (the growth: the lost sync's own change in (i), the burst sync's in (ii)); (i) also unacquired_frames 2, forced_full_uploads 2, full_upload_frames [[9, forced+realloc], [49, forced]], (ii) full_upload_frames [[9, realloc]] (sixth review item 5: every whole upload is listed with its reason; jq, exit 9)"
   },
   {
     "id": "OIT5.q",
@@ -403,5 +406,223 @@
     "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|GPU-SCENE frame .*FAIL|UploadRing '[^']*': growing",
     "timeout": 1800,
     "why": "fifth review of OIT5, item 1 (OIT5.md): OIT5.p's two cases under --debug-gpu-scene 1 (exact readback of every GPU scene buffer + SceneStore::verifyAgainstEcs on every frame), 16 frames with the burst on update 9: (i) the burst in the unacquired iteration before frame 9 (log order burst < DROP < reallocation, exit 4), (ii) without drops; both GPU-SCENE 16/16 PASS and one reallocation each (exit 8 otherwise)"
+  },
+  {
+    "id": "OIT5.r",
+    "anchor": "OIT5.r: whole-buffer syncs past a quarter of the frame ring at 1M instances",
+    "class": "step",
+    "row": 23,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "mkdir -p {STEP} || exit 2; {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --scene-burst 200000 --scene-burst-material none --scene-burst-at 9 --frames 16 --warmup 0 --debug-gpu-scene 1 --report {STEP}/report.json 2>&1 | tee {STEP}/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; test $(grep -cF 'Upload rings at exit: frame ring 134217728 bytes (0 overflow buffers), staging ring 268435456 bytes (0 overflow buffers)' {STEP}/log.txt) -eq 1 || exit 8; test $(grep -c 'GPU allocation [0-9]*: Upload ' {STEP}/log.txt) -eq 2 || exit 5; jq -c '.scene.full_upload_frames | map([.frame, .reason])' {STEP}/report.json; jq -e '(.scene.full_upload_frames | map([.frame, .reason])) == [[9, \"threshold\"]] and .scene.structure_changes == 0' {STEP}/report.json || exit 9; exit 0"
+    ],
+    "lock": "gpu_lock",
+    "env": {
+      "PHOSPHOR_TRACE_GPU_ALLOCATIONS": "1"
+    },
+    "expect_exit": 0,
+    "expect_regex": [
+      "MillionInstances: burst of 200000 leaf instances on update 9",
+      "GPU scene buffers: [0-9]+ bytes to stage exceed a quarter of the frame upload ring \\(134217728 bytes\\): whole mirror through the staging ring \\(1 such frames\\)",
+      "^GPU-SCENE checks 16 \\| failures 0 \\| PASS$",
+      "^\\[\\[9,\"threshold\"\\]\\]$",
+      "^true$",
+      "^EXIT 0$"
+    ],
+    "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|GPU-SCENE frame .*FAIL|UploadRing '[^']*': growing|'Upload overflow'",
+    "timeout": 900,
+    "why": "sixth review of OIT5, item 1 (OIT5.md): GpuSceneBuffers::stageFrame computes the sync's frame-ring bytes (records, whole-buffer copies, motion parent queue, structure buffers: SceneSyncStats::uploadBytes) and, when they plus the frame's earlier ring bytes exceed a quarter of the frame ring (wholeUploadThresholdBytes: the ring holds 3 frames in flight, a larger frame takes an 'Upload overflow' buffer and grows the ring for good), takes the staging route (waitIdle + loadAll in ring-sized chunks) and flags the frame (full_upload_frames reason threshold).  Bench 8 at 1M instances, churn 64, PHOSPHOR_TRACE_GPU_ALLOCATIONS=1, --debug-gpu-scene 1 (exact readback of every GPU scene buffer + verifyAgainstEcs on every frame): (a) a burst of 200000 leaf roots on update 9 inside the GPU slack (1.25M slots, no reallocation): its capacityChanged_ copies were ~100 MB through the frame ring (OIT5.md: 100973320 bytes, 75 % of it); now frame 9 is the only whole upload, reason threshold (jq, exit 9), GPU-SCENE 16/16 PASS, no ring growth, the rings at their start-up capacity with no overflow buffer at exit"
+  },
+  {
+    "id": "OIT5.s",
+    "anchor": "OIT5.r: whole-buffer syncs past a quarter of the frame ring at 1M instances",
+    "class": "step",
+    "row": 23,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "mkdir -p {STEP} || exit 2; {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --scene-meshes 32 --scene-burst 12000 --scene-burst-mesh 0 --scene-burst-count 2 --scene-burst-every 10 --scene-burst-material none --scene-burst-at 5 --frames 20 --warmup 0 --debug-gpu-scene 1 --report {STEP}/report.json 2>&1 | tee {STEP}/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; test $(grep -cF 'Upload rings at exit: frame ring 134217728 bytes (0 overflow buffers), staging ring 268435456 bytes (0 overflow buffers)' {STEP}/log.txt) -eq 1 || exit 8; test $(grep -c 'GPU allocation [0-9]*: Upload ' {STEP}/log.txt) -eq 2 || exit 5; jq -c '.scene.full_upload_frames | map([.frame, .reason])' {STEP}/report.json; jq -e '(.scene.full_upload_frames | map([.frame, .reason])) == [[5, \"realloc\"], [15, \"threshold\"]] and .scene.structure_changes == 2' {STEP}/report.json || exit 9; exit 0"
+    ],
+    "lock": "gpu_lock",
+    "env": {
+      "PHOSPHOR_TRACE_GPU_ALLOCATIONS": "1"
+    },
+    "expect_exit": 0,
+    "expect_regex": [
+      "MillionInstances: burst of 12000 leaf instances on update 5",
+      "MillionInstances: burst of 12000 leaf instances on update 15",
+      "GPU scene buffers reallocated during the frame loop: full re-upload",
+      "GPU scene buffers: [0-9]+ bytes to stage exceed a quarter of the frame upload ring \\(134217728 bytes\\): whole mirror through the staging ring \\(1 such frames\\)",
+      "^GPU-SCENE checks 20 \\| failures 0 \\| PASS$",
+      "^\\[\\[5,\"realloc\"\\],\\[15,\"threshold\"\\]\\]$",
+      "^true$",
+      "^EXIT 0$"
+    ],
+    "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|GPU-SCENE frame .*FAIL|UploadRing '[^']*': growing|'Upload overflow'",
+    "timeout": 900,
+    "why": "sixth review of OIT5, item 1 (OIT5.md): GpuSceneBuffers::stageFrame computes the sync's frame-ring bytes (records, whole-buffer copies, motion parent queue, structure buffers: SceneSyncStats::uploadBytes) and, when they plus the frame's earlier ring bytes exceed a quarter of the frame ring (wholeUploadThresholdBytes: the ring holds 3 frames in flight, a larger frame takes an 'Upload overflow' buffer and grows the ring for good), takes the staging route (waitIdle + loadAll in ring-sized chunks) and flags the frame (full_upload_frames reason threshold).  Bench 8 at 1M instances, churn 64, PHOSPHOR_TRACE_GPU_ALLOCATIONS=1, --debug-gpu-scene 1 (exact readback of every GPU scene buffer + verifyAgainstEcs on every frame): (b) 32 meshes, a burst of 12000 leaf roots on mesh 0 on update 5 (the store's exact slotEnd growth: the GPU buffers grow 1.5x, reason realloc), then 12000 more on mesh 1 on update 15 (the bucket relocates inside the GPU slack: capacityChanged_ without a reallocation): the old binary staged 389040288 bytes into the frame ring on frame 15 (two 'Upload overflow' buffers, the ring grown to 899930688 bytes, OIT5.md); now full_upload_frames [[5, realloc], [15, threshold]] (jq, exit 9), GPU-SCENE 20/20 PASS, no ring growth, no overflow buffer"
+  },
+  {
+    "id": "OIT5.t",
+    "anchor": "OIT5.r: whole-buffer syncs past a quarter of the frame ring at 1M instances",
+    "class": "step",
+    "row": 23,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "mkdir -p {STEP} || exit 2; {BIN} --scene procedural --bench 8 --instances 1000000 --churn 64 --render-path visibility --geometry-path mesh --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --dynamic-cpu 25 --frames 16 --warmup 0 --debug-gpu-scene 1 --report {STEP}/report.json 2>&1 | tee {STEP}/log.txt; c=$pipestatus[1]; [ $c -ne 0 ] && exit $c; test $(grep -cF 'Upload rings at exit: frame ring 134217728 bytes (0 overflow buffers), staging ring 268435456 bytes (0 overflow buffers)' {STEP}/log.txt) -eq 1 || exit 8; test $(grep -c 'GPU allocation [0-9]*: Upload ' {STEP}/log.txt) -eq 2 || exit 5; jq -c '.scene.full_upload_frames | map([.frame, .reason])' {STEP}/report.json; jq -e '(.scene.full_upload_frames | map(.frame)) == [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14] and all(.scene.full_upload_frames[]; .reason == \"threshold\") and .scene.structure_changes == 0' {STEP}/report.json || exit 9; exit 0"
+    ],
+    "lock": "gpu_lock",
+    "env": {
+      "PHOSPHOR_TRACE_GPU_ALLOCATIONS": "1"
+    },
+    "expect_exit": 0,
+    "expect_regex": [
+      "GPU scene buffers: [0-9]+ bytes to stage exceed a quarter of the frame upload ring \\(134217728 bytes\\): whole mirror through the staging ring \\(8 such frames\\)",
+      "^GPU-SCENE checks 16 \\| failures 0 \\| PASS$",
+      "^true$",
+      "^EXIT 0$"
+    ],
+    "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|GPU-SCENE frame .*FAIL|UploadRing '[^']*': growing|'Upload overflow'",
+    "timeout": 900,
+    "why": "sixth review of OIT5, item 1 (OIT5.md): GpuSceneBuffers::stageFrame computes the sync's frame-ring bytes (records, whole-buffer copies, motion parent queue, structure buffers: SceneSyncStats::uploadBytes) and, when they plus the frame's earlier ring bytes exceed a quarter of the frame ring (wholeUploadThresholdBytes: the ring holds 3 frames in flight, a larger frame takes an 'Upload overflow' buffer and grows the ring for good), takes the staging route (waitIdle + loadAll in ring-sized chunks) and flags the frame (full_upload_frames reason threshold).  Bench 8 at 1M instances, churn 64, PHOSPHOR_TRACE_GPU_ALLOCATIONS=1, --debug-gpu-scene 1 (exact readback of every GPU scene buffer + verifyAgainstEcs on every frame): (c) --dynamic-cpu 25 (a window of 25 % of the instances rotated every frame: more than 1/8 of the slots dirty, whole-buffer copies of ~100 MB per frame; the old binary grew the frame ring to 400060736 bytes after an overflow, OIT5.md): frames 0-2, 4-6, 8-10, 12-14 take the threshold route (jq, exit 9; frames 3, 7, 11, 15 stage 24104720 bytes in both binaries: the window's fourth quarter), GPU-SCENE 16/16 PASS, no ring growth, no overflow buffer"
+  },
+  {
+    "id": "OIT5.u",
+    "anchor": "OIT5.u: static parents after a whole upload",
+    "class": "step",
+    "row": 10,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "mkdir -p {STEP}/load {STEP}/realloc || exit 2; n=0; {BIN} --scene procedural --bench 8 --instances 20000 --dynamic-cpu 0 --scene-static-hierarchy --render-path visibility --geometry-path mesh --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --no-gpu-timing --frames 16 --warmup 0 --debug-gpu-scene 1 --report {STEP}/load/report.json 2>&1 | tee {STEP}/load/log.txt; [ $pipestatus[1] -ne 0 ] && n=$((n + 1)); {BIN} --scene procedural --bench 8 --instances 20000 --dynamic-cpu 0 --scene-static-hierarchy --render-path visibility --geometry-path mesh --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --no-gpu-timing --frames 16 --warmup 0 --debug-gpu-scene 1 --scene-static-touch --scene-burst 64 --scene-burst-at 9 --scene-burst-material own --report {STEP}/realloc/report.json 2>&1 | tee {STEP}/realloc/log.txt; [ $pipestatus[1] -ne 0 ] && n=$((n + 1)); echo \"static hierarchy runs failed: $n\"; [ $n -ne 0 ] && exit 1; test $(grep -c 'GPU scene buffers reallocated during the frame loop' {STEP}/realloc/log.txt) -eq 1 || exit 8; grep -q 'GPU scene buffers reallocated' {STEP}/load/log.txt && exit 8; jq -e '.scene.full_upload_frames == [] and .scene.structure_changes == 0 and .scene.slots == 25008' {STEP}/load/report.json || exit 9; jq -e '(.scene.full_upload_frames | map([.frame, .reason])) == [[9, \"realloc\"]] and .scene.structure_changes == 1 and .scene.slots == 25008' {STEP}/realloc/report.json || exit 9; exit 0"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^static hierarchy runs failed: 0$",
+      "MillionInstances: burst of 64 leaf instances on update 9",
+      "GPU scene buffers reallocated during the frame loop: full re-upload",
+      "^GPU-SCENE checks 16 \\| failures 0 \\| PASS$",
+      "^true$",
+      "^EXIT 0$"
+    ],
+    "reject_regex": "GPU timeout|command buffers failed|Metal Validation Error|Shader Validation Error|GPU feedback failure|\\[ERROR\\]|order icb:|GPU-SCENE frame .*FAIL",
+    "timeout": 600,
+    "why": "sixth review of OIT5, item 2 (OIT5.md): loadAll re-uploads instances_ from the CPU mirror, whose children of static roots hold placeholders; the GPU recomputed only the dirty roots' subtrees, so after the bench load (loadScene) or a non-slot reallocation the children of static roots kept wrong world matrices.  GpuSceneBuffers::loadAll now arms takeWholeMirrorPending(), and SceneRenderer::prepareFrame then queues SceneStore::wholeUploadRoots() (every non-motion root with children, plus the dirty ones) instead of dirtyRoots().  Rig (bench 8, 20000 instances, --dynamic-cpu 0, --scene-static-hierarchy: depth-1 satellites under static leaf roots, their parents out of the churn pool), 16 frames, --debug-gpu-scene 1: (i) the load path alone; (ii) --scene-static-touch (every static parent moves once on update 0) and a burst of 64 leaf roots with their own material on update 9 (--scene-burst-material own: the material buffer grows, the slots stay at 25008 inside the slack, jq): both runs GPU-SCENE 16/16 PASS ('static hierarchy runs failed: 0'), one reallocation in (ii) and none in (i) (exit 8), full_upload_frames [] in (i) and [[9, realloc]] in (ii) (jq, exit 9).  The old binary failed (i) on every frame and (ii) from frame 9 (matrices WRONG 2000; OIT5.x is the same run without the fix)"
+  },
+  {
+    "id": "OIT5.x",
+    "anchor": "OIT5.u: static parents after a whole upload",
+    "class": "step",
+    "row": 10,
+    "type": "patch-run",
+    "base": "root",
+    "patch": "tools/f16_battery/patches/OIT5.static-roots-dirty-only.patch",
+    "patch_sha256": "027dc97127e4700fda4070fd27af699ef17b9ef277e76e442ee766e6d8ebc8cd",
+    "run": {
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "mkdir -p {STEP}/load {STEP}/realloc || exit 2; n=0; {BIN} --scene procedural --bench 8 --instances 20000 --dynamic-cpu 0 --scene-static-hierarchy --render-path visibility --geometry-path mesh --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --no-gpu-timing --frames 16 --warmup 0 --debug-gpu-scene 1 --report {STEP}/load/report.json 2>&1 | tee {STEP}/load/log.txt; [ $pipestatus[1] -ne 0 ] && n=$((n + 1)); {BIN} --scene procedural --bench 8 --instances 20000 --dynamic-cpu 0 --scene-static-hierarchy --render-path visibility --geometry-path mesh --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync --no-gpu-timing --frames 16 --warmup 0 --debug-gpu-scene 1 --scene-static-touch --scene-burst 64 --scene-burst-at 9 --scene-burst-material own --report {STEP}/realloc/report.json 2>&1 | tee {STEP}/realloc/log.txt; [ $pipestatus[1] -ne 0 ] && n=$((n + 1)); echo \"static hierarchy runs failed: $n\"; [ $n -ne 0 ] && exit 1; test $(grep -c 'GPU scene buffers reallocated during the frame loop' {STEP}/realloc/log.txt) -eq 1 || exit 8; grep -q 'GPU scene buffers reallocated' {STEP}/load/log.txt && exit 8; jq -e '.scene.full_upload_frames == [] and .scene.structure_changes == 0 and .scene.slots == 25008' {STEP}/load/report.json || exit 9; jq -e '(.scene.full_upload_frames | map([.frame, .reason])) == [[9, \"realloc\"]] and .scene.structure_changes == 1 and .scene.slots == 25008' {STEP}/realloc/report.json || exit 9; exit 0"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^static hierarchy runs failed: 0$",
+        "MillionInstances: burst of 64 leaf instances on update 9",
+        "GPU scene buffers reallocated during the frame loop: full re-upload",
+        "^GPU-SCENE checks 16 \\| failures 0 \\| PASS$",
+        "^true$",
+        "^EXIT 0$"
+      ],
+      "timeout": 600
+    },
+    "expect": "red",
+    "red_exit": [
+      1
+    ],
+    "red_regex": [
+      "^static hierarchy runs failed: 2$",
+      "^GPU-SCENE frame 0 \\| .*matrices WRONG \\([1-9][0-9]*\\) .*\\| FAIL \\| first: ",
+      "^GPU-SCENE checks 16 \\| failures 16 \\| FAIL$",
+      "^GPU-SCENE checks 16 \\| failures 7 \\| FAIL$"
+    ],
+    "why": "negative control of OIT5.u (CTRL style): the patch makes prepareFrame queue only store.dirtyRoots() after a loadAll (the pre-fix behaviour); the same two runs must both fail the GPU-scene self-check: (i) on all 16 frames from frame 0, (ii) on the 7 frames from the reallocation on (frame 9) on, matrices WRONG; exit 1 ('static hierarchy runs failed: 2')"
+  },
+  {
+    "id": "OIT5.v",
+    "anchor": "OIT5.v: proxy transitions behind unacquired iterations",
+    "class": "step",
+    "row": 21,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "python3 tools/f9_check.py --build {B} --out {STEP}/f9 --only '*proxy-transition-*-drop'"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^PASS: native-proxy-transition-mask-drop$",
+      "^PASS: native-proxy-transition-emissive-drop$",
+      "^PASS: native-proxy-transition-reassign-drop$",
+      "^PASS: native-proxy-transition-full-upload-drop$",
+      "^PASS: apple9-proxy-transition-mask-drop$",
+      "^PASS: apple9-proxy-transition-emissive-drop$",
+      "^PASS: apple9-proxy-transition-reassign-drop$",
+      "^PASS: apple9-proxy-transition-full-upload-drop$"
+    ],
+    "reject_regex": "^FAIL: ",
+    "timeout": 1800,
+    "why": "sixth review of OIT5, item 4 (OIT5.md): f9_check.py's proxy-transition-*-drop cases (Sponza, --rt-proxy manifest, --debug-rt-proxy-transition mask / emissive / reassign / full-upload, --debug-drop-drawable 9) on native and forced Apple9 require the transition evidence fields and forced_full >= 1 and unacquired_redo >= 1 (a drop case without a forced full between the undo and the redo fails; f9_check --self-test fixture 36).  Item 3: RtProxyTransitionCheck redoes with a value that differs from both the undo state and the previous application (cutoff 0.5 / 0.375, emissive 2 / 3, the reassign target alternates, full-upload adds a new material), so the redo after the forced full must reach the GPU through the scatter; all 8 cases PASS (the plain cases stay in the F9 rows)"
+  },
+  {
+    "id": "OIT5.w",
+    "anchor": "OIT5.v: proxy transitions behind unacquired iterations",
+    "class": "step",
+    "row": 21,
+    "type": "patch-run",
+    "base": "root",
+    "patch": "tools/f16_battery/patches/OIT5.transition-noscatter.patch",
+    "patch_sha256": "c739d724b6ae13e4c43b237667420c835da91e5671fdd531d06c84bc98a6f3b8",
+    "run": {
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "mkdir -p {STEP} || exit 2; n=0; for t in mask emissive reassign; do python3 tools/f9_check.py --build {B} --out {STEP}/$t --families native --only native-proxy-transition-$t-drop || n=$((n + 1)); grep -h 'RT-PROXY-TRANSITION' {STEP}/$t/*.log; done; echo \"drop transitions failed: $n\"; [ $n -ne 0 ] && exit 1; exit 0"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^drop transitions failed: 0$"
+      ],
+      "timeout": 1800
+    },
+    "expect": "red",
+    "red_exit": [
+      1
+    ],
+    "red_regex": [
+      "^drop transitions failed: 3$",
+      "RT-PROXY-TRANSITION mask .* forced_full 1 unacquired_redo 1 \\| FAIL: GPU transition material differs from the same-frame CPU snapshot",
+      "RT-PROXY-TRANSITION emissive .* forced_full 1 unacquired_redo 1 \\| FAIL: GPU transition material differs from the same-frame CPU snapshot",
+      "RT-PROXY-TRANSITION reassign .* forced_full 1 unacquired_redo 1 \\| FAIL: GPU transition instance assignment differs from the same-frame CPU snapshot"
+    ],
+    "why": "negative control of OIT5.v (sixth review item 3, CTRL style): the patch drops the material and instance scatter records of every sync after the first forced full (the undo / redo deltas never reach the GPU); the native mask, emissive and reassign drop cases must each fail on the transition readback (forced_full 1 unacquired_redo 1, GPU material / assignment differs from the same-frame CPU snapshot), exit 1.  full-upload is not in the loop: its redo adds a material, uploaded whole, not a scatter record (it passes on the control, OIT5.md)"
   }
 ]

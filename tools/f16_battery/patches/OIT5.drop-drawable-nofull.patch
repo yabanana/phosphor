@@ -1,8 +1,8 @@
 diff --git a/src/app/engine.cpp b/src/app/engine.cpp
-index e07de97d..f917efed 100644
+index c9fdea1c..bb2d8ebf 100644
 --- a/src/app/engine.cpp
 +++ b/src/app/engine.cpp
-@@ -1670,7 +1670,7 @@ bool Engine::frame(float dt) {
+@@ -1677,7 +1677,7 @@ bool Engine::frame(float dt) {
          // deltas, so the next sync sends the whole mirror (one-off: scene.forced_full_uploads and its bytes, no structure change).
          // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
          // scene behind a hidden window never forces one (no structure re-send, no history reset).
