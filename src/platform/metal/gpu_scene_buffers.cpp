@@ -283,14 +283,6 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
     copies_.clear();
     scatters_ = {};
     const bool reallocated = reserve(store);
-    if (reallocated) {
-        // A buffer was replaced mid-run (structure growth): send the whole
-        // mirror; identity and queue headers are rebuilt by loadAll's path.
-        // Rare event (churn beyond the slack), outside measured frames.
-        LOG_WARN("GPU scene buffers reallocated during the frame loop: full re-upload");
-        context_.waitIdle();
-        loadAll(store);
-    }
     const SceneSyncStats& st = store.stats();
     // Scatters without records keep a harmless destination (count 0).
     const auto defaultScatterDestinations = [&] {
@@ -299,13 +291,16 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
             if (!scatters_[i].dst) scatters_[i].dst = i == 0 ? instances_ : i == 1 ? materials_ : i == 2 ? nodes_ : i == 3 ? motions_ : materials_;
         }
     };
-    if (st.forcedFull && !reallocated) {
-        // F16 closure (OIT5, fourth review item 1): the forced full after an unacquired iteration is the whole mirror (~310 B per
-        // slot: ~300 MB at 1M instances).  Through the frame ring (<= 128 MiB, every in-flight frame's bytes must fit) it took a
-        // one-off "Upload overflow" buffer and grew the ring for good (O7, memory, a hitch); it goes through loadAll's staging
-        // path instead, as a reallocation does: the frames in flight read these buffers, so wait for them, then copy blocking
-        // (the staging ring is reused chunk by chunk, no allocation).  The copies complete before this frame is committed, so
-        // the frame's "Scene update" has nothing to apply: no scatter, no copy.
+    if (reallocated || st.forcedFull) {
+        // The whole mirror, through loadAll's staging path: a buffer was replaced mid-run (structure growth: identity and queue
+        // headers are rebuilt there too), or the forced full after an unacquired iteration (F16 closure, OIT5, fourth review
+        // item 1; ~310 B per slot: ~300 MB at 1M instances).  The frames in flight read these buffers, so wait for them, then
+        // copy blocking (the staging ring is reused chunk by chunk, no allocation).  The copies complete before this frame is
+        // committed, so the frame's "Scene update" has nothing to apply: no scatter, no copy.  Fifth review item 1: this returns
+        // for a reallocation too -- falling through staged the full instance / node / motion buffers (all of them on a forced
+        // full) a second time through the frame ring (<= 128 MiB, every in-flight frame's bytes must fit): a one-off "Upload
+        // overflow" buffer, a permanent ring growth and a hitch.
+        if (reallocated) LOG_WARN("GPU scene buffers reallocated during the frame loop: full re-upload");
         context_.waitIdle();
         const u64 whole = loadAll(store);
         defaultScatterDestinations();
@@ -336,12 +331,12 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
     if (extensions_)
         stage(4, store.extensionDeltas(), st.fullExtensions, extensions_, store.extensions().data(), bytesOf(store.extensions()));
     defaultScatterDestinations();
-    if (st.motionParentsChanged && !reallocated) {
+    if (st.motionParentsChanged) {
         const std::vector<u8>& q = motionParentQueue(store);
         stageFull(motionParents_, q.data(), q.size());
         bytes += q.size();
     }
-    if (st.structure && !reallocated) {
+    if (st.structure) {
         stageFull(buckets_, store.gpuBuckets().data(), bytesOf(store.gpuBuckets()));
         stageFull(commandBuckets_, store.commandBuckets().data(), bytesOf(store.commandBuckets()));
         stageFull(childOffsets_, store.childOffsets().data(), bytesOf(store.childOffsets()));

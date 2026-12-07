@@ -32,8 +32,9 @@ class SceneStore;
 // one-off upload buffer).  stageFrame() writes the frame's delta records,
 // full copies and structure buffers into the frame upload ring and lists
 // what the "Scene update" pass must encode (scatters and copies); a forced
-// full (SceneSyncStats::forcedFull, after an unacquired iteration) is the
-// whole mirror and goes through loadAll() instead (F16 closure, OIT5).
+// full (SceneSyncStats::forcedFull, after an unacquired iteration) or a
+// reallocation is the whole mirror and goes through loadAll() instead, with
+// nothing staged in the frame ring (F16 closure, OIT5, fourth/fifth review).
 // ---------------------------------------------------------------------------
 
 class GpuSceneBuffers {
@@ -80,7 +81,8 @@ public:
     u64 loadAll(const SceneStore& store);
     /// Frame: (re)size if the structure grew, then write the frame's deltas,
     /// full copies and structure buffers into the frame upload ring.  Fills
-    /// scatters() and copies(); returns the bytes written by the CPU.
+    /// scatters() and copies(); returns the bytes written by the CPU.  A
+    /// reallocation or a forced full is loadAll() alone (no scatter, no copy).
     u64 stageFrame(const SceneStore& store);
 
     /// Scatters: 0 instances, 1 materials, 2 nodes, 3 motion, 4 material extensions (F15.1).

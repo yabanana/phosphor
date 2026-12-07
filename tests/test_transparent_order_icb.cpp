@@ -385,18 +385,25 @@ TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order 
                             needles));
 }
 
-TEST_CASE("F16 closure OIT5 fourth review item 1: a forced full goes through the staging path in ring-sized chunks, never the frame ring") {
+TEST_CASE("F16 closure OIT5 fourth/fifth review item 1: a forced full or a reallocation is loadAll alone, never the frame ring") {
     // The whole mirror (~300 MB at 1M instances) through the frame ring (<= 128 MiB) took a one-off "Upload overflow" buffer and
-    // grew the ring for good.  stageFrame routes a forced full to loadAll (after waitIdle: the frames in flight read the buffers)
-    // and returns before any frame-ring copy; loadAll stages every buffer in chunks no larger than the staging ring.
+    // grew the ring for good.  stageFrame routes a forced full AND a reallocation to loadAll (after waitIdle: the frames in flight
+    // read the buffers) and returns before any frame-ring copy (fifth review item 1: a reallocation used to fall through and stage
+    // the full buffers a second time); loadAll stages every buffer in chunks no larger than the staging ring.
     const std::string code = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
     const std::string stage = bodyAfter(code, "u64GpuSceneBuffers::stageFrame(constSceneStore&store){");
     REQUIRE_FALSE(stage.empty());
-    const std::string forced = "if(st.forcedFull&&!reallocated){";
-    CHECK(bodyAfter(stage, forced) == "context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();returnwhole;");
-    // The forced block precedes the frame-ring staging (the stage lambda, the motion-parent and structure copies).
-    CHECK(inOrderOnce(stage, {"constSceneSyncStats&st=store.stats();", forced, "u64bytes=0;", "constautostage=[&]",
-                              "if(st.motionParentsChanged&&!reallocated){", "if(st.structure&&!reallocated){"}));
+    const std::string whole = "if(reallocated||st.forcedFull){";
+    const std::string body = "if(reallocated)LOG_WARN();context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();"
+                             "returnwhole;";
+    CHECK(bodyAfter(stage, whole) == body);
+    // The whole-mirror block precedes the frame-ring staging (the stage lambda, the motion-parent and structure copies), which no
+    // longer needs a reallocation exception; reserve runs once, before it.
+    CHECK(inOrderOnce(stage, {"constboolreallocated=reserve(store);", "constSceneSyncStats&st=store.stats();", whole, "u64bytes=0;",
+                              "constautostage=[&]", "if(st.motionParentsChanged){", "if(st.structure){"}));
+    CHECK(countOf(stage, "loadAll(store)") == 1u);
+    CHECK(countOf(stage, "&&!reallocated") == 0u);
+    CHECK(countOf(stage, "if(reallocated){") == 0u);
     const std::string load = bodyAfter(code, "u64GpuSceneBuffers::loadAll(constSceneStore&store){");
     REQUIRE_FALSE(load.empty());
     CHECK(inOrderOnce(load, {"constu64chunkMax=context_.staging().stats().capacity;", "for(u64offset=0;offset<size;){",
@@ -408,10 +415,11 @@ TEST_CASE("F16 closure OIT5 fourth review item 1: a forced full goes through the
     // The exit log of the rings' capacities and overflow buffers (the device evidence reads it).
     CHECK(countOf(readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "src/app/engine.cpp"),
                   "\"Upload rings at exit: frame ring %llu bytes (%u overflow buffers), staging ring %llu bytes (%u overflow buffers)\"") == 1u);
-    // Canaries: the forced block removed (the forced full falls through to the frame ring); no wait for the frames in flight.
-    CHECK(bodyAfter(damage(stage, forced, "if(false){"), forced).empty());
-    CHECK(bodyAfter(damage(stage, "context_.waitIdle();constu64whole", "constu64whole"), forced) !=
-          "context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();returnwhole;");
+    // Canaries: the block removed (both fall through to the frame ring); the fourth-review condition (a reallocation falls
+    // through after its loadAll); no wait for the frames in flight.
+    CHECK(bodyAfter(damage(stage, whole, "if(false){"), whole).empty());
+    CHECK(bodyAfter(damage(stage, whole, "if(st.forcedFull&&!reallocated){"), whole).empty());
+    CHECK(bodyAfter(damage(stage, "context_.waitIdle();constu64whole", "constu64whole"), whole) != body);
     CHECK_FALSE(inOrderOnce(damage(load, "constu64n=std::min(size-offset,chunkMax);", "constu64n=size-offset;"),
                             {"constu64n=std::min(size-offset,chunkMax);"}));
 }
