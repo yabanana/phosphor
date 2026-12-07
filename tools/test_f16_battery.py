@@ -1650,14 +1650,20 @@ class Rows6And23(TmpCase):
     def test_o7_controls_expect_late(self):
         """Decision 2 (orchestrator, 2026-12-07): a control rows.json o7_controls declares `"o7_expect": "late"` PASSES only as O7-LATE
         (O7-EXPECTED-LATE) and FAILS otherwise (O7-CONTROL-BROKEN: a control that stops failing is a broken control); the key's own
-        reports and undeclared controls keep their verdicts."""
+        reports and undeclared controls keep their verdicts.  Review 5: the LATE detail must be exactly the control's pin (label, count,
+        frame); failing first, every LATE twin of the control was O7-EXPECTED-LATE before it."""
         reg, check, keys18 = self.o7_fixture()
         rerun = self.dir / "rerun"
-        late = [(0, "A"), (1, "B"), (121, "Transient heap")]
+        lanes = [(119, "Transparency counters")] * 3 + [(119, "Meshlet transparent range")] * 3
+        gate_off = ["[INFO] [t] engine.cpp:1613: Bench toggle (frame 119)", "TRANSPARENCY-ACTIVATION frame 119 | allocations 6 | measured 1",
+                    "TRANSPARENCY-ACTIVATION frame 120 | allocations 1 | measured 1",
+                    "TRANSPARENCY-GATE held-frames 0 | applies 0 | applied-absent-frames 1 | uncovered-blend-frames 0 | activation-allocations 7"]
+        late = [(0, "A"), (1, "B"), *lanes, (120, "Transient heap")]
         self.write_twin(rerun / "scr/report.o7.json", 2, [(0, "A"), (1, "B")])
-        self.write_twin(rerun / "scr/control-c1/report.o7.json", 3, late)
+        self.write_twin(rerun / "scr/control-c1/report.o7.json", 9, late, gate_off)
         jobs = fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18)
-        controls = {"scr": {"c1": {"o7_expect": "late", "why": "the gate-off control applies with nothing held"}}}
+        pin = {"label": "Transient heap", "count": 1, "frame": "T1+applied-absent-frames"}
+        controls = {"scr": {"c1": {"o7_expect": "late", "late": pin, "why": "the gate-off control applies with nothing held"}}}
         rel = lambda paths: {str(Path(k).relative_to(check)): v for k, v in paths.items() if "scr/" in k}   # noqa: E731
         paths = rel(fb.o7_classes(jobs, check, rerun, controls)[1])
         self.assertEqual(paths["scr/report.json"][0], "O7-WINDOW")
@@ -1672,6 +1678,23 @@ class Rows6And23(TmpCase):
         self.assertEqual(broken[0], "O7-CONTROL-BROKEN")
         self.assertIn("expects O7-LATE, the twin is O7-WINDOW", broken[1])
         self.assertIn("O7-CONTROL-BROKEN", fb.FAIL_CLASSES)
+        # review 5, negative controls: a LATE twin that is not exactly the pin is a broken control
+        for name, trace, lines, why in (
+                ("another late allocation", late + [(130, "Hi-Z history")], gate_off, "frame 130: Hi-Z history"),
+                ("the heap on another frame", late[:-1] + [(121, "Transient heap")], gate_off, "frame 121: Transient heap, the pin 1 x"),
+                ("a foreign label in the activation", late + [(119, "Hi-Z history")],
+                 [line.replace("allocations 6 ", "allocations 7 ") for line in gate_off], "labels no activation allocates inside it"),
+                ("no gate line", late, gate_off[:-1], "no TRANSPARENCY-GATE line")):
+            self.write_twin(rerun / "scr/control-c1/report.o7.json", len(trace), trace, lines)
+            broken = rel(fb.o7_classes(jobs, check, rerun, controls)[1])["scr/control-c1/report.json"]
+            self.assertEqual(broken[0], "O7-CONTROL-BROKEN", name)
+            self.assertIn(why, broken[1], name)
+        # an integer offset pins a fixed frame
+        self.write_twin(rerun / "scr/control-c1/report.o7.json", 9, late, gate_off)
+        fixed = {"scr": {"c1": {**controls["scr"]["c1"], "late": {**pin, "frame": "T1+2"}}}}
+        self.assertEqual(rel(fb.o7_classes(jobs, check, rerun, fixed)[1])["scr/control-c1/report.json"][0], "O7-CONTROL-BROKEN")
+        fixed["scr"]["c1"]["late"]["frame"] = "T1+1"
+        self.assertEqual(rel(fb.o7_classes(jobs, check, rerun, fixed)[1])["scr/control-c1/report.json"][0], "O7-EXPECTED-LATE")
         # the control's name: a control job's own --control, else a twin under control-<name>/
         self.assertEqual(fb.o7_control_name(jobs[1], "report.o7.json"), "c1")
         self.assertEqual(fb.o7_control_name(jobs[0], "control-c1/report.o7.json"), "c1")
@@ -1680,8 +1703,13 @@ class Rows6And23(TmpCase):
         data = fb.ManifestData()
         self.assertEqual(fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_controls": controls})["o7_controls"], controls)
         self.assertEqual(data.problems, [])
-        for bad in ({"scr": {"c1": {"o7_expect": "pass", "why": "w"}}}, {"scr": {"c1": {"o7_expect": "late"}}}, {"scr": {}},
-                    {"scr": {"c1": {"o7_expect": "late", "why": "a\nb"}}}, ["scr"]):
+        for bad in ({"scr": {"c1": {"o7_expect": "pass", "late": pin, "why": "w"}}}, {"scr": {"c1": {"o7_expect": "late", "late": pin}}},
+                    {"scr": {}}, {"scr": {"c1": {"o7_expect": "late", "late": pin, "why": "a\nb"}}}, ["scr"],
+                    {"scr": {"c1": {"o7_expect": "late", "why": "w"}}},                                           # review 5: the pin is required
+                    {"scr": {"c1": {"o7_expect": "late", "late": {**pin, "frame": "T2+1"}, "why": "w"}}},
+                    {"scr": {"c1": {"o7_expect": "late", "late": {**pin, "count": 0}, "why": "w"}}},
+                    {"scr": {"c1": {"o7_expect": "late", "late": {**pin, "count": True}, "why": "w"}}},
+                    {"scr": {"c1": {"o7_expect": "late", "late": {"label": "Transient heap", "frame": "T1+1"}, "why": "w"}}}):
             data = fb.ManifestData()
             fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_controls": bad})
             self.assertTrue(any("o7_controls" in problem for problem in data.problems), (bad, data.problems))

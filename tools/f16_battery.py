@@ -1274,14 +1274,21 @@ def _read_rows(data, doc):
         else:
             for key, items in controls.items():
                 good = _is_str(key) and isinstance(items, dict) and items and all(
-                    _is_str(control) and isinstance(spec, dict) and set(spec) == {"o7_expect", "why"} and spec["o7_expect"] in O7_EXPECT
-                    and _is_str(spec["why"]) and "\n" not in spec["why"] for control, spec in items.items())
+                    _is_str(control) and isinstance(spec, dict) and set(spec) == {"o7_expect", "late", "why"} and spec["o7_expect"] in O7_EXPECT
+                    and _is_str(spec["why"]) and "\n" not in spec["why"] and _o7_pin_ok(spec["late"]) for control, spec in items.items())
                 if not good:
-                    data.add(name, f"o7_controls[{key!r}]: must map control names to {{\"o7_expect\": one of {sorted(O7_EXPECT)}, \"why\": a "
-                                   "non-empty single-line reason}")
+                    data.add(name, f"o7_controls[{key!r}]: must map control names to {{\"o7_expect\": one of {sorted(O7_EXPECT)}, \"late\": "
+                                   "{\"label\": a label, \"count\": a positive integer, \"frame\": \"T1+N\" or \"T1+applied-absent-frames\"}, "
+                                   "\"why\": a non-empty single-line reason}")
                 else:
                     out["o7_controls"][key] = {control: dict(spec) for control, spec in items.items()}
     return out
+
+
+def _o7_pin_ok(pin):
+    """rows.json o7_controls' `late` pin (review 5, o7_pin_mismatch)."""
+    return (isinstance(pin, dict) and set(pin) == {"label", "count", "frame"} and _is_str(pin["label"]) and type(pin["count"]) is int
+            and pin["count"] > 0 and isinstance(pin["frame"], str) and O7_PIN_FRAME.fullmatch(pin["frame"]) is not None)
 
 
 def _parse_out(value, field_name, fail):
@@ -2993,18 +3000,60 @@ def o7_control_name(job, relative):
     return parts[0][len("control-"):] if len(parts) > 1 and parts[0].startswith("control-") else None
 
 
-def o7_expected(verdict, key, control, controls):
+O7_PIN_FRAME = re.compile(r"T1\+(\d+|applied-absent-frames)")
+
+
+def o7_pin_mismatch(pin, facts):
+    """Review 5 (2026-12-07): why a LATE twin is not exactly its control's pin (None when it is).  The pin {"label", "count", "frame"}
+    names the only allocations allowed outside the first activation: `count` x `label` on frame T1 + N, N an integer or the gate line's
+    applied-absent-frames (`T1+applied-absent-frames`: the frame the blend-gate-off control's passes enter the graph).  Inside the first
+    activation every allocation must still be an activation label and match ticket 22's listed count."""
+    if "t1" not in facts:
+        return "no first activation placed (no listing or no toggle line)"
+    offset = O7_PIN_FRAME.fullmatch(pin["frame"]).group(1)
+    if offset == "applied-absent-frames":
+        if facts.get("absent") is None:
+            return "no TRANSPARENCY-GATE line (applied-absent-frames unknown)"
+        offset = facts["absent"]
+    frame = facts["t1"] + int(offset)
+    want = [(frame, pin["label"])] * pin["count"]
+    problems = []
+    if sorted(facts["outside"]) != want:
+        got = "; ".join(f"frame {f}: {label}" for f, label in sorted(facts["outside"])) or "none"
+        problems.append(f"outside the first activation: {got}, the pin {pin['count']} x {pin['label']!r} at frame {frame} "
+                        f"({pin['frame']}, T1 {facts['t1']})")
+    if facts["foreign"]:
+        problems.append("labels no activation allocates inside it: " + "; ".join(f"frame {f}: {label}" for f, label in facts["foreign"]))
+    if not facts["counted"]:
+        problems.append("the first activation's allocations differ from the listed count")
+    return "; ".join(problems) or None
+
+
+def o7_expected(verdict, key, control, controls, facts=None):
     """Decision 2 (orchestrator, 2026-12-07): a control that rows.json `o7_controls` declares `"o7_expect": "late"` for `key` PASSES only
-    when its twin is O7-LATE (O7-EXPECTED-LATE, its reason and the LATE detail kept) and FAILS on any other class (O7-CONTROL-BROKEN: a
-    control that stops failing is a broken control); every other twin keeps its verdict."""
+    when its twin is O7-LATE with exactly the pinned LATE allocations (review 5: o7_pin_mismatch over o7_twin_verdict's `facts`;
+    O7-EXPECTED-LATE, its reason and the LATE detail kept) and FAILS otherwise (O7-CONTROL-BROKEN: a control that stops failing, or fails
+    for another reason, is a broken control); every other twin keeps its verdict."""
     spec = (controls or {}).get(key, {}).get(control) if control else None
     if spec is None:
         return verdict
     klass, detail = verdict
-    if klass == O7_EXPECT[spec["o7_expect"]]:
-        return "O7-EXPECTED-LATE", f"rows.json o7_controls {key} control {control}: {spec['why']}; {detail}"
-    return "O7-CONTROL-BROKEN", (f"rows.json o7_controls {key} control {control} expects {O7_EXPECT[spec['o7_expect']]}, the twin is {klass}"
+    expected = O7_EXPECT[spec["o7_expect"]]
+    pin = spec["late"]
+    if klass == expected:
+        mismatch = o7_pin_mismatch(pin, facts or {})
+        if mismatch is None:
+            return "O7-EXPECTED-LATE", f"rows.json o7_controls {key} control {control}: {spec['why']}; {detail}"
+        return "O7-CONTROL-BROKEN", f"rows.json o7_controls {key} control {control}: LATE, not its pin: {mismatch}; {detail}"
+    return "O7-CONTROL-BROKEN", (f"rows.json o7_controls {key} control {control} expects {expected}, the twin is {klass}"
                                  + (f": {detail}" if detail else ""))
+
+
+def _o7_twin_expected(twin, job, relative, controls):
+    """A script job's twin `twin` (its path inside the job's output folder: `relative`) through o7_twin_verdict and o7_expected."""
+    facts = {}
+    verdict = o7_twin_verdict(twin, f16_o7_shim.twin_log(twin), facts=facts)
+    return o7_expected(verdict, job.key, o7_control_name(job, relative), controls, facts)
 
 
 # WP EXCL (owner method 1): the twins of the reports outside {CHECK}'s captures.  A report written by a renderer process whose command line
@@ -3321,9 +3370,8 @@ def o7_classes(jobs, check, rerun, controls=None):
             out = pathlib.Path(rerun) / job.folder
             for cover in job.covers or [str(pathlib.Path(check) / job.folder)]:
                 for report in _reports_of(cover):
-                    twin = f16_o7_shim.twin_report(out / report.relative_to(cover))
-                    paths[str(report)] = o7_expected(o7_twin_verdict(twin, f16_o7_shim.twin_log(twin)), job.key,
-                                                     o7_control_name(job, report.relative_to(cover)), controls)
+                    paths[str(report)] = _o7_twin_expected(f16_o7_shim.twin_report(out / report.relative_to(cover)), job,
+                                                           report.relative_to(cover), controls)
     return folders, paths
 
 
@@ -5023,8 +5071,7 @@ def b_o7(battery, step, k, folder):
         log = folder / f"{index:03d}-{sub.name}.log"
         code = battery.runner([*_lock_words(battery.ctx), *job.argv], {}, str(battery.ctx.root), str(log), step.timeout)
         twins = sorted(p for p in sub.rglob("*.o7.json") if p.is_file())
-        verdicts = [o7_expected(o7_twin_verdict(p, f16_o7_shim.twin_log(p)), job.key, o7_control_name(job, p.relative_to(sub)),
-                                battery.manifest.o7_controls) for p in twins]
+        verdicts = [_o7_twin_expected(p, job, p.relative_to(sub), battery.manifest.o7_controls) for p in twins]
         met = bool(twins) and all(v[0] not in FAIL_CLASSES for v in verdicts)
         ok = ok and met
         lines.append(f"{job.folder} (script{' ' + job.argv[-1] if '--control' in job.argv else ''}): backend exit {code}, {len(twins)} twin report(s), "
