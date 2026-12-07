@@ -483,8 +483,10 @@ void Engine::prepareF16OverflowSkip() {
         }
         // F16 R7 (second closing review, item 1): dynamic reachability -- a blended material (applied or held) under routed gate bits: the
         // TRANSPARENCY_BLEND twins of every base the owners may serve, which the gate waits for (transparentGateNeedsBlendForms).
+        // Under --debug-transparency-corrupt no-full-twins (the control of the load's full-union prewarm) the visibility owner requests none
+        // either: the run-time request would make the twin final before a late activation and hide the missing load prewarm.
         if (transparentBlendFormsWanted(facts)) {
-            visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
+            if (options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_NO_FULL_TWINS) visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
             if (shadows_) shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
             if (directLighting_) directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
         }

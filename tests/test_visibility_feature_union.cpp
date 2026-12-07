@@ -1507,7 +1507,8 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
                        "r.overflowFallback=r.overflowFallback&&(overflowControl||!visibility_||visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));"
                        "r.overflowReceivers=r.overflowReceivers&&(overflowControl||!shadows_||shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));"
                        "r.overflowMaterials=r.overflowMaterials&&(overflowControl||!directLighting_||directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));}") == 1u);
-    CHECK(countOf(oit, "if(transparentBlendFormsWanted(facts)){visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
+    CHECK(countOf(oit, "if(transparentBlendFormsWanted(facts)){if(options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_NO_FULL_TWINS)"
+                       "visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
                        "if(shadows_)shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
                        "if(directLighting_)directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);}") == 1u);
     CHECK(countOf(oit, "if(transparentBlendFormsWanted(list))transparency_->prewarmLit(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
