@@ -1655,7 +1655,8 @@ bool Engine::frame(float dt) {
         activeBench_->update(dt, *ecs_);
         // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
         // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
-        if (activeBench_->takeToggleEvent() && measuring() && !pendingSwitch_) {
+        f16ToggleThisFrame_ = activeBench_->takeToggleEvent(); // F16 ticket 22 / rule O7: a toggle's presence change is listed (noteF16TransparencyFrame)
+        if (f16ToggleThisFrame_ && measuring() && !pendingSwitch_) {
             frameFlags_ |= FrameBenchSwitch;
             SwitchRecord toggle;
             toggle.frame     = static_cast<u32>(samples_.size()); // the frame about to be produced

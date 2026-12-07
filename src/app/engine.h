@@ -347,6 +347,7 @@ private:
     std::unique_ptr<TransparencyPasses> transparency_; // F16 ticket 09a; declared after context_ and pipelines_ (destroyed before them)
     BlendGateCounters f16Gate_{};      // F16 ticket 22: the TRANSPARENCY-GATE counters
     u64  f16TransparencyVersion_ = 0;  // F16 ticket 22: TransparencyPasses::version() at the previous frame
+    bool f16ToggleThisFrame_ = false;  // rule O7 (WP EXCL): the bench took a toggle event in this frame's simulation
     u64  f16FrameAllocations_ = 0;     // F16 ticket 22: GPU allocations (memory + temporal workers) at this frame's beginF16BlendSync
     u64  f16ActivationFrame_ = 0;      // F16 ticket 22: presentedFrames_ of the marked frame
     u32  f16HeldBefore_ = 0;           // F16 ticket 22: SceneStore::heldBlendMaterialCount() before this frame's sync

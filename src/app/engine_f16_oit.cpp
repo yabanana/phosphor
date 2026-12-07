@@ -443,7 +443,16 @@ void Engine::noteF16TransparencyFrame() {
     }
     // A presence change after the run's first marked frame (a held edit, or lane requests that allocated) is listed too: the apply
     // frame's graph recompile; a scene that never edits BLEND at run time and allocates nothing in the lane is never listed.
-    if (version != f16TransparencyVersion_ && f16Activated_) markF16ActivationFrame();
+    if (version != f16TransparencyVersion_ && f16Activated_) {
+        markF16ActivationFrame();
+    } else if (version != f16TransparencyVersion_ && f16ToggleThisFrame_ && !f16ActivationPending_) {
+        // Rule O7 (closure attempt 7, WP EXCL decision 5): a presence change on a bench toggle frame is listed as well -- the graph
+        // recompile of a declared scene's toggle (its transient heap growth), whose lane allocates nothing -- without marking the run
+        // activated (no SWITCH record for later presence changes); the line prints only when the frame allocated.
+        f16ActivationPending_  = true;
+        f16ActivationFrame_    = presentedFrames_;
+        f16ActivationMeasured_ = measuring();
+    }
     f16TransparencyVersion_ = version;
     // F16 ticket 33b: blended instances are applied-absent unless the SURFACE part of the pass is present (an emitter alone keeps the pass
     // present without them); without an emitter present() implies wanted(), so the argument is the base's.
