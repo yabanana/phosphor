@@ -1056,12 +1056,15 @@ class MetalfxDefectAllowlist(Env):
     are removed for ONE step (--metalfx-defect-allowlist, reactive-pane-denoised only), each form only with its MetalFX identifiers; any
     other message keeps the key red.  Failing first: without the option the same log fails the key (code 6)."""
 
-    def problems(self, text):
+    def problems(self, text, version=None):
         folder = self.tmp / f"v{self.out_counter}"
         self.out_counter += 1
         folder.mkdir(parents=True)
         defect = {}
-        return f16_check.backend_validation_problems(folder, {"shader": 1}, text, 0, defect), defect
+        if version is None:   # the device's version (41.1); a host without MetalFX (Linux CI) reads "unknown"
+            version = "41.1"
+        with mock.patch.object(f16_check, "metalfx_framework_version", lambda: version):
+            return f16_check.backend_validation_problems(folder, {"shader": 1}, text, 0, defect), defect
 
     def test_the_three_forms_with_their_identifiers_are_removed_and_counted(self):
         problems, defect = self.problems(MFX_PROCESS)
@@ -1069,6 +1072,39 @@ class MetalfxDefectAllowlist(Env):
         self.assertEqual(defect["counts"], {MFX_PID: {"invalid_load_conv3x3stride1u8": 2, "redundant_set_compute_pipeline_state": 4,
                                                       "metalfx_info": 2, "encode_brackets": 2}})
         self.assertRegex(defect["metalfx_version"], r"^(\d+(\.\d+)*|unknown)$")
+
+    def problems_on(self, text, version="41.1"):
+        return self.problems(text, version)
+
+    def test_an_unverified_metalfx_version_keeps_the_step_red(self):
+        # review 4: the allowlist applies only on the versions metalfx_lifetime verifies (40.9, 41.1)
+        for version in ("40.9", "41.1"):
+            self.assertEqual(self.problems_on(MFX_PROCESS, version)[0], [], version)
+        problems, defect = self.problems_on(MFX_PROCESS, "42.0")
+        self.assertIn("unverified MetalFX version 42.0", problems[0])
+        self.assertEqual(len(problems), 2, problems)   # and every MetalFX message stays a message
+        self.assertNotIn("counts", defect)
+
+    def test_the_invalid_load_must_be_the_observed_buffer_and_offset(self):
+        for name, old, new in (("another offset", "at offset 12672, executing", "at offset 4096, executing"),
+                               ("another buffer", "length:12672,", "length:65536,")):
+            problems, _ = self.problems_on(MFX_PROCESS.replace(old, new, 1))
+            self.assertEqual(len(problems), 1, name)
+
+    def test_interleaved_brackets_of_two_threads_are_not_an_error(self):
+        other = "87029999"
+        text = "\n".join([f"METALFX-ENCODE begin denoised thread {MFX_TID}", f"METALFX-ENCODE begin denoised thread {other}",
+                          MFX_REDUNDANT, MFX_REDUNDANT.replace(MFX_TID, other), f"METALFX-ENCODE end denoised thread {MFX_TID}",
+                          MFX_REDUNDANT.replace(MFX_TID, other), f"METALFX-ENCODE end denoised thread {other}", "EXIT 0"])
+        problems, defect = self.problems_on(text)
+        self.assertEqual(problems, [])
+        self.assertEqual(defect["counts"][MFX_PID]["redundant_set_compute_pipeline_state"], 3)
+        self.assertEqual(defect["counts"][MFX_PID]["encode_brackets"], 2)
+        # control: the warning of the first thread after its end is a message
+        problems, _ = self.problems_on(text.replace(
+            f"{MFX_REDUNDANT.replace(MFX_TID, other)}\nMETALFX-ENCODE end denoised thread {other}",
+            f"{MFX_REDUNDANT}\nMETALFX-ENCODE end denoised thread {other}"))
+        self.assertEqual(len(problems), 1)
 
     def test_a_doctored_log_with_one_extra_non_metalfx_message_fails(self):
         extra = mfx_nslog("Compute Command Encoder Set Buffer Validation") + "\nbuffer index 3 out of range."
@@ -1108,7 +1144,8 @@ class MetalfxDefectAllowlist(Env):
             (folder / "summary.json").write_text("{}")
             return 1 if "--control" in command else 0
 
-        with mock.patch.object(f16_check, "METALFX_DEFECT_KEYS", ("dec-overflow/rig=decal-attached",)):
+        with mock.patch.object(f16_check, "METALFX_DEFECT_KEYS", ("dec-overflow/rig=decal-attached",)), \
+                mock.patch.object(f16_check, "metalfx_framework_version", lambda: "41.1"):
             code = test.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args, backend=fake)
         return code, out / "dec-overflow_rig_decal-attached@validate", envs
 

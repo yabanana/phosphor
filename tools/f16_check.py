@@ -873,8 +873,14 @@ def backend_validation_problems(folder, modes, text, unfinished, metalfx_defect=
     if unfinished:
         problems.append(f"{unfinished} renderer stderr copy(ies) did not finish")
     if metalfx_defect is not None:   # --metalfx-defect-allowlist: `metalfx_defect` receives the counts (a dict, filled in place)
-        text, counts = metalfx_defect_filter(text)
-        metalfx_defect.update(counts=counts, metalfx_version=metalfx_framework_version())
+        version = metalfx_framework_version()
+        metalfx_defect["metalfx_version"] = version
+        if version in METALFX_VERIFIED_VERSIONS:
+            text, counts = metalfx_defect_filter(text)
+            metalfx_defect["counts"] = counts
+        else:   # review 4: the defect is characterised on these versions only; elsewhere every message counts
+            problems.append(f"unverified MetalFX version {version}: --metalfx-defect-allowlist applies to MetalFX "
+                            f"{', '.join(METALFX_VERIFIED_VERSIONS)} only")
     return problems + validation_problems(folder, None, text)
 
 
@@ -887,15 +893,19 @@ def backend_validation_problems(folder, modes, text, unfinished, metalfx_defect=
 # ACTIVE" lines.  The engine passes nothing that sizes that buffer.  Only these three forms, each with its MetalFX identifiers, are
 # removed: the warning only between the engine's METALFX-ENCODE begin/end markers of the same thread (PHOSPHOR_METALFX_ENCODE_MARKERS,
 # src/platform/metal/metalfx_denoise.cpp: the API layer names no encoder in it), the invalid load only with its function and its
-# MetalFX allocation stack.  Every other line goes to the shared allowlist unchanged.
+# MetalFX allocation stack.  Every other line goes to the shared allowlist unchanged.  Review 4 (2026-12-07): only on the MetalFX versions
+# metalfx_lifetime verifies (VerifiedFrameworkVersions, src/platform/metal/metalfx_lifetime.cpp), only the observed 12672-byte buffer read
+# at offset 12672, and the encode brackets are tracked per thread (interleaved brackets of two threads are not an error).
 METALFX_DEFECT_KEYS = ("reactive-pane-denoised",)
+METALFX_VERIFIED_VERSIONS = ("40.9", "41.1")
 METALFX_MARKERS_ENV = {"PHOSPHOR_METALFX_ENCODE_MARKERS": "1"}
 METALFX_BUNDLE_PLIST = pathlib.Path("/System/Library/Frameworks/MetalFX.framework/Resources/Info.plist")
 _NSLOG = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ [^\[\s]+\[(\d+):(\d+)\] (.*)$")
 _ENCODE_MARK = re.compile(r"^METALFX-ENCODE (begin|end) denoised thread (\d+)$")
 _SEPARATOR = "=" * 65
-_INVALID_LOAD = re.compile(r"^Invalid Metal usage: Invalid load in 'device' or 'constant' address space at offset \d+, executing compute "
+_INVALID_LOAD = re.compile(r"^Invalid Metal usage: Invalid load in 'device' or 'constant' address space at offset 12672, executing compute "
                            r'function: "Conv3x3Stride1U8" ?$')
+_INVALID_BUFFER = re.compile(r"^MTLBuffer: <no label>, length:12672, ")
 _ALLOCATED_BY = (re.compile(r"^\d+\s+MetalFX\s+0x[0-9a-f]+ -\[Conv3x3Stride1 createBuffers\] \+ \d+$"),
                  re.compile(r"^\d+\s+MetalFX\s+0x[0-9a-f]+ -\[UBFNet setupModelWithLibrary:\] \+ \d+$"))
 _REDUNDANT = ("Compute Command Encoder Set Compute Pipeline State Validation", "Redundant call to setComputePipelineState.")
@@ -915,9 +925,9 @@ def metalfx_framework_version(plist=METALFX_BUNDLE_PLIST):
 def metalfx_defect_filter(text):
     """(the text without the three MetalFX forms above, counts): `counts` has per process (the pid of the latest NSLog line) the invalid
     loads, the redundant-pipeline warnings and the MetalFX info lines removed, and the encode brackets seen.  A form missing any of its
-    identifiers stays in the text, as do unbalanced markers."""
+    identifiers stays in the text, as do unbalanced markers (per thread: `open` holds the threads inside a bracket)."""
     lines = text.splitlines()
-    kept, counts, pid, inside, i = [], {}, None, None, 0
+    kept, counts, pid, open_threads, i = [], {}, None, set(), 0
 
     def bump(field):
         entry = counts.setdefault(pid or "unknown", {"invalid_load_conv3x3stride1u8": 0, "redundant_set_compute_pipeline_state": 0,
@@ -931,12 +941,13 @@ def metalfx_defect_filter(text):
             pid = nslog.group(1)
         mark = _ENCODE_MARK.match(line)
         if mark:
-            if mark.group(1) == "begin" and inside is None:
-                inside = mark.group(2)
+            thread = mark.group(2)
+            if mark.group(1) == "begin" and thread not in open_threads:
+                open_threads.add(thread)
                 i += 1
                 continue
-            if mark.group(1) == "end" and inside == mark.group(2):
-                inside = None
+            if mark.group(1) == "end" and thread in open_threads:
+                open_threads.discard(thread)
                 bump("encode_brackets")
                 i += 1
                 continue
@@ -948,7 +959,7 @@ def metalfx_defect_filter(text):
             i += 1
             continue
         if (nslog and nslog.group(3) == _REDUNDANT[0] and i + 1 < len(lines) and lines[i + 1] == _REDUNDANT[1]
-                and inside is not None and nslog.group(2) == inside):
+                and nslog.group(2) in open_threads):
             bump("redundant_set_compute_pipeline_state")
             i += 2
             continue
@@ -956,14 +967,14 @@ def metalfx_defect_filter(text):
             end = next((j for j in range(i + 2, len(lines)) if lines[j] == _SEPARATOR), None)
             block = lines[i + 1:end] if end is not None else []
             tail = block[next((k for k, b in enumerate(block) if b.strip() == "MTLBuffer allocated here:"), len(block)):]
-            if end is not None and all(any(rule.match(b.strip()) for b in tail) for rule in _ALLOCATED_BY):
+            if (end is not None and any(_INVALID_BUFFER.match(b) for b in block)
+                    and all(any(rule.match(b.strip()) for b in tail) for rule in _ALLOCATED_BY)):
                 bump("invalid_load_conv3x3stride1u8")
                 i = end + 1
                 continue
         kept.append(line)
         i += 1
-    if inside is not None:
-        kept.append(f"METALFX-ENCODE begin denoised thread {inside} without its end")
+    kept += [f"METALFX-ENCODE begin denoised thread {thread} without its end" for thread in sorted(open_threads)]
     return "\n".join(kept) + ("\n" if kept else ""), counts
 
 
