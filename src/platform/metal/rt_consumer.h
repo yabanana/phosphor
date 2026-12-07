@@ -34,8 +34,9 @@ private:
     u32 slot_ = 0;
 };
 // F16 ticket 15a: the render twin of RtConsumer.  Every frame slot's table belongs to a resolved RENDER pipeline's fragment stage
-// (rt_alpha_lite at slot 0); createTables makes them (no AS resource needed: at the load's wait, review F7) and remakes the stale
-// ones after a pipeline or cache-generation change; prepare refills the slot's buffers 0-7 from its trace resources every frame.
+// (rt_alpha_lite at slot 0); createTables makes them (no AS resource needed: at the load's wait, review F7) for a pipeline without
+// tables and remakes them all after a cache-generation change; prepare refills the slot's buffers 0-7 from its trace resources every
+// frame.
 class RtRenderConsumer {
 public:
     RtRenderConsumer(MetalContext&, PipelineCache&, AccelerationStructures&);
@@ -46,15 +47,21 @@ public:
     void prepare(u32 slot, pipe::PipelineHandle pipeline);
     void bind(MTL4::ArgumentTable*, u32 tlasBinding, u32 iftBinding) const;
 private:
-    struct Slot {
+    struct Table {
         MTL::IntersectionFunctionTable* table = nullptr;
         MTL::RenderPipelineState* pipeline = nullptr; // identity only
-        u32 generation = ~u32{0};
     };
+    // F16 R7 (third review): every frame slot keeps the table of each pipeline it was created for in the current cache generation (the
+    // pattern of RtConsumer, battery attempt 4).  A scene whose list bits flip (route-toggle/blend=1/solo=1: the only routed instance
+    // un-blended and blended again) alternates between the routed and the BLEND RT pairs, both waited for at the load: remaking one
+    // table set per pipeline change allocated 6 tables per toggle in the measured frames.  A generation change releases them all.
+    [[nodiscard]] MTL::IntersectionFunctionTable* tableOf(u32 slot, MTL::RenderPipelineState* pipeline) const;
     MetalContext& context_;
     PipelineCache& pipelines_;
     AccelerationStructures& rt_;
-    std::array<Slot, METAL_FRAMES_IN_FLIGHT> slots_{};
+    std::array<std::vector<Table>, METAL_FRAMES_IN_FLIGHT> tables_{};
+    std::array<MTL::IntersectionFunctionTable*, METAL_FRAMES_IN_FLIGHT> current_{};
+    u32 generation_ = ~u32{0};
     u32 slot_ = 0;
 };
 } // namespace phosphor
