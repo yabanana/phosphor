@@ -137,3 +137,6 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
    Also R7 load cost (launch to first frame, base vs final): `python3 -I tools/heavy_lock.py run --weight 2 --holder gpu:timing --
    zsh .scratch/f16/closure-a7/r7-load-timing.sh <final>/phosphor <a6>/phosphor <out> "transmission-test-rt cost-glass-pane
    ras-blended-pane"`, once with a cold Metal compiler cache is NOT possible without system changes: report warm-cache only.
+   Also OIT5 steady dynamic traffic (1M, `--dynamic-cpu 100`, churn 64): base a6 vs final, CPU/GPU p50, 300 frames / warmup 60
+   (command in reports/OIT5.md); a regression means the one-off/steady classification is wrong.
+   Also G43b costs: `zsh .scratch/f16/closure-a7/g43b-costs.sh PRE C FINAL OUT` (no-archive bundles; G43B_MODE=load for load cost).
