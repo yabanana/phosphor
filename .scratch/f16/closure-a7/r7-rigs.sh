@@ -24,6 +24,7 @@
 #                                 archive (asynchronous compiles), API + shader validation, delay 0 / 3: no miss, no skipped draw, the
 #                                 add held then applied once (applies 1), the routed instances destroyed the frame after the apply.
 #                                 500 frames: a cold compile cache kept fallbacks to frame 177 on 09805ce5; the bench's bound is 400.
+#   Every judged run follows a warm pass of the identical command (run()): the verdicts never depend on the Metal compiler cache.
 #   late-lit-control              late-lit-d3 + blend-gate-off: the add applies at once, the un-routing frame finds the TRANSPARENCY_BLEND
 #                                 forms not final: must miss or skip.
 #   late-identity / -d3           non-temporal (tools/f16_raster_toggle_check.py's APP), forced overflow, no archive, API validation,
@@ -55,8 +56,16 @@ D3=(--debug-pipeline-delay 3)
 VAL=(MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog PHOSPHOR_TRACE_FALLBACK_USE=1)
 API=(MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog PHOSPHOR_TRACE_FALLBACK_USE=1)
 ARCH=(-u MTL_DEBUG_LAYER -u MTL_SHADER_VALIDATION PHOSPHOR_TRACE_FALLBACK_USE=1)
-run() { # KIND TAG EXPECT COMMAND...: one engine run and its judge (MIN_HELD from the environment, default 1); returns the judge's status
+run() { # KIND TAG EXPECT COMMAND...: a warm pass, then the judged engine run and its judge (MIN_HELD from the environment, default 1)
   local kind=$1 tag=$2 expect=$3; shift 3
+  # Warm pass (not judged): the identical command first, so the judged run never meets a cold Metal compiler cache.  Measured on
+  # 1e367c1a, the first validation runs after a shader change compiled for seconds (solo-vo: 178 compiler calls in 14.6 s, max 3.3 s,
+  # against 0.24 s warm): feature-pipeline fallbacks past the warm-up, and the late add held 402 frames (beyond the bench's 400-update
+  # bound) while its TRANSPARENCY_BLEND forms compiled -- no miss, applied once.  Its captures are deleted before the judged run.
+  "$@" --report $OUT/$tag-warm.json > $OUT/$tag-warm.log 2>&1
+  echo "$tag warm pass: rc $? | $(grep -oE 'compiler calls [0-9]+ \([0-9.]+ ms, max [0-9.]+ ms\)' $OUT/$tag-warm.log | tail -1)"
+  local i
+  for (( i = 1; i < $#; ++i )); do [[ ${@[i]} == --capture-linear ]] && rm -f ${@[i+1]}; done
   "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1; local rc=$?
   python3 -I $HERE/r7_rig_verdict.py $kind $tag $expect $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1}
 }
