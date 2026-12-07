@@ -1323,6 +1323,8 @@ void Engine::switchTestBench(TestBenchType type) {
     benchParams.dynamicCpuPercent = options_.dynamicCpuPercent;
     benchParams.churn             = options_.churn;
     benchParams.blendEvery        = options_.sceneBlendEvery; // F16 closure (OIT5, third review item 1)
+    benchParams.burst             = options_.sceneBurst;      // F16 closure (OIT5, fifth review item 1)
+    benchParams.burstAt           = options_.sceneBurstAt;
     benchParams.cullingScript     = options_.cullingScript;
     activeBench_ = createTestBench(type, benchParams);
     LOG_INFO("Switching to test bench: %s", activeBench_->getName());

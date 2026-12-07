@@ -62,6 +62,8 @@ MillionInstances::MillionInstances(const TestBenchParams& params) {
     if (params.dynamicCpuPercent >= 0.0f) dynamicPercent_ = std::min(params.dynamicCpuPercent, 100.0f);
     churn_ = params.churn;
     blendEvery_ = params.blendEvery;
+    burst_      = params.burst;
+    burstAt_    = params.burstAt;
     // The slab keeps the instance density of the 1M default whatever N is.
     extent_ = std::max(20.0f, 300.0f * std::cbrt(static_cast<float>(instances_) / static_cast<float>(DEFAULT_INSTANCES)));
 }
@@ -316,6 +318,15 @@ void MillionInstances::update(float dt, ECS& ecs) {
             ecs.destroyEntity(records_[rec].entity);
             records_[rec].entity = createLeafRoot(ecs, rng);
         }
+    }
+    // F16 closure (OIT5, fifth review item 1): a one-off spawn burst past the buckets' slack (bucket relocations, a slot capacity
+    // growth: the GPU scene buffers are reallocated on the next acquired frame).  Its own RNG: the churn draws stay unchanged.
+    if (burst_ > 0 && frame_ == burstAt_) {
+        std::mt19937 rng(static_cast<u32>(0xB0B5EEDu ^ burst_));
+        records_.reserve(records_.size() + burst_);
+        for (u32 i = 0; i < burst_; ++i) records_.push_back({createLeafRoot(ecs, rng)});
+        LOG_INFO("MillionInstances: burst of %u leaf instances on update %llu (--scene-burst, %u live)", burst_,
+                 static_cast<unsigned long long>(frame_), static_cast<u32>(records_.size()));
     }
     ++frame_;
 }

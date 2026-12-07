@@ -57,6 +57,10 @@ public:
     [[nodiscard]] u32   churn() const { return churn_; }
     /// F16 closure (OIT5, third review item 1): every blendEvery()-th library material is BLEND (0 = none).
     [[nodiscard]] u32   blendEvery() const { return blendEvery_; }
+    /// F16 closure (OIT5, fifth review item 1): burst() extra leaf roots are created once, on update number burstAt() (0-based,
+    /// one update per engine iteration, unacquired ones included), and kept; they never join the churn pool.
+    [[nodiscard]] u32   burst() const { return burst_; }
+    [[nodiscard]] u32   burstAt() const { return burstAt_; }
     /// Half extent of the scene slab in x and z.
     [[nodiscard]] float extent() const { return extent_; }
     /// Entities of the instances currently alive (roots and satellites).
@@ -77,6 +81,8 @@ private:
     float dynamicPercent_  = DEFAULT_DYNAMIC_PERCENT;
     u32   churn_           = 0;
     u32   blendEvery_      = 0;
+    u32   burst_           = 0;
+    u32   burstAt_         = 0;
     float extent_          = 300.0f;
 
     u32 meshBase_ = 0;                // handle of the first mesh

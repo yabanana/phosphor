@@ -400,6 +400,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needCount(out.churn)) return false;
         } else if (arg == "--scene-blend") {
             if (!needCount(out.sceneBlendEvery)) return false;
+        } else if (arg == "--scene-burst") {
+            if (!needCount(out.sceneBurst)) return false;
+        } else if (arg == "--scene-burst-at") {
+            if (!needCount(out.sceneBurstAt)) return false;
         } else if (arg == "--cull-distance") {
             if (!needFloat(out.cullDistance)) return false;
             if (out.cullDistance < 0.0f) {

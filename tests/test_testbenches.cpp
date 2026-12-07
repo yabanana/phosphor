@@ -109,6 +109,36 @@ TEST_CASE("bench 8: factory and name table") {
     CHECK(dynamic_cast<MillionInstances&>(*bench).dynamicCpuPercent() == doctest::Approx(1.0f));
 }
 
+TEST_CASE("bench 8: --scene-burst creates the extra leaf roots once, on the given update, and keeps them (F16 closure OIT5)") {
+    TestBenchParams p = smallParams(2000);
+    p.burst   = 500;
+    p.burstAt = 3;
+    Bench8 b(p);
+    auto& bench = dynamic_cast<MillionInstances&>(*b.bench);
+    CHECK(bench.burst() == 500u);
+    CHECK(bench.burstAt() == 3u);
+    const auto roots = [&] {
+        u32 n = 0;
+        for (EntityID e : b.ecs.getArray<MeshInstanceComponent>().entities()) n += b.ecs.hasComponent<HierarchyComponent>(e) ? 0u : 1u;
+        return n;
+    };
+    const u32 rootsBefore = roots();
+    for (u32 update = 0; update < 3; ++update) {
+        b.bench->update(1.0f / 60.0f, b.ecs);
+        CHECK(bench.liveInstances() == 2000u); // updates 0..2: no burst
+    }
+    b.bench->update(1.0f / 60.0f, b.ecs); // update 3
+    CHECK(bench.liveInstances() == 2500u);
+    CHECK(b.ecs.getArray<MeshInstanceComponent>().size() == 2500u);
+    CHECK(roots() == rootsBefore + 500u); // leaf roots: no parent
+    for (u32 update = 4; update < 8; ++update) b.bench->update(1.0f / 60.0f, b.ecs);
+    CHECK(bench.liveInstances() == 2500u); // once
+    // Control: without the option nothing is added.
+    Bench8 plain(smallParams(2000));
+    for (u32 update = 0; update < 8; ++update) plain.bench->update(1.0f / 60.0f, plain.ecs);
+    CHECK(dynamic_cast<MillionInstances&>(*plain.bench).liveInstances() == 2000u);
+}
+
 TEST_CASE("bench 8: --scene-blend makes every N-th library material BLEND, nothing else changes (F16 closure OIT5)") {
     Bench8 plain(smallParams(2000));
     TestBenchParams p = smallParams(2000);

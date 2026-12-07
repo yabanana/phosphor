@@ -491,6 +491,19 @@ TEST_CASE("launch options: F16 closure OIT5 --debug-drop-drawable and --scene-bl
     CHECK_FALSE(parse({"--scene-blend", "x"}, o, err));
 }
 
+TEST_CASE("launch options: F16 closure OIT5 fifth review --scene-burst and --scene-burst-at") {
+    LaunchOptions o;
+    std::string err;
+    CHECK(o.sceneBurst == 0u); // no burst by default
+    CHECK(o.sceneBurstAt == 0u);
+    REQUIRE(parse({"--bench", "8", "--scene-burst", "300000", "--scene-burst-at", "39"}, o, err));
+    CHECK(o.sceneBurst == 300000u);
+    CHECK(o.sceneBurstAt == 39u);
+    CHECK_FALSE(parse({"--scene-burst", "-1"}, o, err));
+    CHECK_FALSE(parse({"--scene-burst"}, o, err));
+    CHECK_FALSE(parse({"--scene-burst-at", "x"}, o, err));
+}
+
 TEST_CASE("bench report: schema v5 scene and cpu_phases objects") {
     BenchReport base = timedReport();
     const std::string v4 = reportToJson(base);

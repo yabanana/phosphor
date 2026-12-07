@@ -116,6 +116,8 @@ struct TestBenchParams {
     float dynamicCpuPercent = -1.0f; // --dynamic-cpu (0..100)
     u32   churn             = 0;     // --churn: instances destroyed + created per frame
     u32   blendEvery        = 0;     // --scene-blend: every N-th library material BLEND (F16 closure, OIT5; 0 = none)
+    u32   burst             = 0;     // --scene-burst: extra leaf instances created once (F16 closure, OIT5 fifth review; 0 = none)
+    u32   burstAt           = 0;     // --scene-burst-at: the bench update (0-based, every iteration) that creates them
     bool  cullingScript     = false; // --culling-script: bench 7's scripted F6 scenario
 };
 
