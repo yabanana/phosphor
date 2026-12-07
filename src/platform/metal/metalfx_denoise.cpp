@@ -11,7 +11,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <pthread.h>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -22,6 +21,9 @@
 #define PHOSPHOR_HAS_METALFX_DENOISED 1
 #include <MetalFX/MTL4FXTemporalDenoisedScaler.hpp>
 #include <MetalFX/MTLFXTemporalDenoisedScaler.hpp>
+#if defined(__APPLE__)
+#include <pthread.h> // pthread_threadid_np (the encode markers, WP EXCL)
+#endif
 #else
 #define PHOSPHOR_HAS_METALFX_DENOISED 0
 #endif
@@ -37,14 +39,23 @@ bool finiteMatrix(const std::array<float,16>& m) {
 pipe::PipelineDesc packPipeline(const char* name) {
     pipe::PipelineDesc d;d.kind=pipe::PipelineKind::Compute;d.label=name;d.functions={name,"",""};return d;
 }
+#if PHOSPHOR_HAS_METALFX_DENOISED
 // WP EXCL decision 1 (closure attempt 7): PHOSPHOR_METALFX_ENCODE_MARKERS=1 brackets MetalFX's encode call on stderr with the calling
 // thread (NSLog's thread id), so tools/f16_check.py --metalfx-defect-allowlist attributes the API layer's messages logged inside the
-// call to MetalFX's own encoder (the messages carry no encoder label).
+// call to MetalFX's own encoder (the messages carry no encoder label).  pthread_threadid_np is Darwin-only (the Linux syntax check
+// has the MetalFX headers but not it).
 bool encodeMarkers() {
     static const bool on=[]{const char* v=std::getenv("PHOSPHOR_METALFX_ENCODE_MARKERS");return v&&v[0]=='1'&&v[1]=='\0';}();
     return on;
 }
-unsigned long long encodeThread() {u64 id=0;pthread_threadid_np(nullptr,&id);return static_cast<unsigned long long>(id);}
+unsigned long long encodeThread() {
+#if defined(__APPLE__)
+    u64 id=0;pthread_threadid_np(nullptr,&id);return static_cast<unsigned long long>(id);
+#else
+    return 0;
+#endif
+}
+#endif
 }
 
 struct MetalfxDenoise::Impl {
