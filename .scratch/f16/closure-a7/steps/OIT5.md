@@ -137,11 +137,17 @@ OIT5.o: a static scene behind unacquired iterations -- no sync produces GPU work
 ### Sixth review: whole uploads past a quarter of the frame ring, static parents, transitions behind drops (OIT5.r .. OIT5.x)
 
 `GpuSceneBuffers::stageFrame` takes the staging route (`waitIdle` + `loadAll` in staging-ring-sized chunks) for a forced full, a
-reallocation and now any sync whose frame-ring bytes (`SceneSyncStats::uploadBytes`: records, whole-buffer copies, motion parent
-queue, structure buffers) plus the frame's earlier ring bytes exceed a quarter of the frame ring (`wholeUploadThresholdBytes`,
+reallocation and now any sync with a one-off whole copy (`SceneSyncStats::oneOffFull`) whose frame-ring bytes
+(`SceneSyncStats::uploadBytes`: records, whole-buffer copies, motion parent queue, structure buffers) plus the frame's earlier ring
+bytes exceed a quarter of the frame ring (`wholeUploadThresholdBytes`,
 renderer/scene_upload_route.h: with 3 frames in flight, three frames under a quarter fill at most three quarters, leaving a quarter
-for the uploads after the scene sync; past its capacity the ring takes a one-off `Upload overflow` buffer and grows for good).  Paths: the store's exact `slotEnd` growth inside
-the GPU 1.5x slack (capacityChanged_ without a reallocation), more than 1/8 of the slots dirty, a non-switch rebuild.  Every whole
+for the uploads after the scene sync; past its capacity the ring takes a one-off `Upload overflow` buffer and grows for good).
+One-off: a structure change (a relocation), the store's exact `slotEnd` growth inside the GPU 1.5x slack (capacityChanged_ without
+a reallocation), a material / extension capacity change, a non-switch rebuild, and the first dirty-fraction promotion (more than
+1/8 of a buffer dirty) after 60 syncs without one (`kSteadyPromotionSyncs`).  Steady promotion -- another promotion within 60
+syncs, e.g. `--dynamic-cpu 25` (3 syncs in 4) or `--dynamic-cpu 100` (every sync, 113 MiB, docs/perf-log.md) at 1M -- stays in the
+frame ring as before: the ring grows once, in the warm-up, and no frame waits for the GPU.  A dirty spike that recurs within 60
+syncs and does not fit the ring in measured frames grows it there: an O7 allocation (visible, not silent).  Every whole
 upload is flagged (`FrameFullUpload`, `scene.full_upload_frames` reason threshold; a full-upload frame opens its own steady-set
 window and ends a bench switch's window like the next switch, item 5).  After any `loadAll` (this frame's or the bench load's)
 `SceneRenderer::prepareFrame` queues `SceneStore::wholeUploadRoots()` (every non-motion root with children, plus the dirty ones),
@@ -151,19 +157,23 @@ not only the dirty roots: `loadAll` overwrote their children's GPU-computed worl
          --transparency on --fixed-timestep --no-ui --no-vsync --offscreen --pipeline-sync     (PHOSPHOR_TRACE_GPU_ALLOCATIONS=1)
     OIT5.r  M1 --scene-burst 200000 (inside the slack) on update 9, 16 frames, GPU-SCENE   full_upload_frames [[9, threshold]]
     OIT5.s  M1 --scene-meshes 32, bursts of 12000 on updates 5 and 15, 20 frames         [[5, realloc], [15, threshold]]
-    OIT5.t  M1 --dynamic-cpu 25 (> 1/8 dirty), 16 frames                                 threshold on 12 frames (not 3, 7, 11, 15)
+    OIT5.t  M1 --dynamic-cpu 25 and 100, 30 + 60 frames, GPU-SCENE   steady: measured full_upload_frames [], 0 allocations
     OIT5.u  20K static hierarchy: (i) the load, (ii) static touch + 64 own-material leaves  GPU-SCENE 16/16 PASS in both
     OIT5.x  patch-run tools/f16_battery/patches/OIT5.static-roots-dirty-only.patch, OIT5.u's command: both runs FAIL, exit 1
     OIT5.v  tools/f9_check.py --only '*proxy-transition-*-drop' (native + apple9)        8 PASS (forced_full, unacquired_redo >= 1)
     OIT5.w  patch-run tools/f16_battery/patches/OIT5.transition-noscatter.patch: native mask / emissive / reassign drop FAIL, exit 1
 
-OIT5.r: whole-buffer syncs past a quarter of the frame ring at 1M instances -- OIT5.r, OIT5.s, OIT5.t each pass `--debug-gpu-scene 1`
+OIT5.r: whole-buffer syncs past a quarter of the frame ring at 1M instances -- OIT5.r and OIT5.s each pass `--debug-gpu-scene 1`
 on every frame; the only `Upload` allocations are the two rings of start-up (exit 5), the exit line `Upload rings at exit: frame ring
 134217728 bytes (0 overflow buffers), staging ring 268435456 bytes (0 overflow buffers)` (exit 8), no `UploadRing ... growing`, the
 threshold line `... bytes to stage exceed a quarter of the frame upload ring ...`, and `full_upload_frames` printed and checked (jq,
-exit 9).  The old binary (OIT5.md): r staged 100973320 bytes through the frame ring on frame 9; s staged 389040288 bytes on frame 15
-(two `Upload overflow` buffers, the ring grown to 899930688 bytes); t grew the ring to 400060736 bytes.  t's frames 3, 7, 11, 15
-stage 24104720 bytes in both binaries (below the quarter: the 25 % window's fourth quarter of the records).
+exit 9).  r's burst is the first promotion after a quiet spell (no structure change), s's frame 15 a relocation.  The old binary
+(OIT5.md): r staged 100973320 bytes through the frame ring on frame 9; s staged 389040288 bytes on frame 15 (two `Upload overflow`
+buffers, the ring grown to 899930688 bytes).
+OIT5.t: steady promotion stays in the frame ring at 1M instances -- `--dynamic-cpu 25` and `100`, 30 warm-up + 60 measured frames,
+`--debug-gpu-scene 1`: each run GPU-SCENE 90/90 PASS (exit 8), exactly one staged promotion, the first, in the warm-up (exit 6), and
+in the measured frames `gpu_allocations` 0, `full_upload_frames` [], `forced_full_uploads` 0, `structure_changes` 0 (jq, exit 9);
+the ring grows in the warm-up (expected).  Device (OIT5.md): the same `Frame uploads` re-allocations as the attempt-6 phase binary.
 OIT5.u: static parents after a whole upload -- `--scene-static-hierarchy` parents depth-1 satellites to static leaf roots (out of the
 churn pool); (i) the bench load's `loadAll` alone; (ii) `--scene-static-touch` moves every static parent once on update 0, then a
 burst of 64 leaf roots with their own material on update 9 (`--scene-burst-material own`): the material buffer grows, the slots stay
