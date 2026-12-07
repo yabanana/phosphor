@@ -160,6 +160,10 @@ struct Sim {
     std::vector<u32> cmds, csrOff, csrSlots, motionSlots;
     std::vector<u32> motionParents; // F16 closure (OIT5): the GPU's copy, re-sent only when stats().motionParentsChanged
     bool dropRecord = false; // negative control: lose one instance record per frame
+    // F16 closure (OIT5, sixth review item 2): GpuSceneBuffers::loadAll this frame -- every buffer written whole whatever the
+    // sync's flags; queue 0 is wholeUploadRoots() (wholeRoots) or, the negative control, dirtyRoots().
+    bool wholeUpload = false;
+    bool wholeRoots  = true;
     bool skipDirty  = false; // negative control: ignore dirtyRoots()
 
     template <typename T>
@@ -198,19 +202,20 @@ struct Sim {
     Result step(const SceneStore& s, const ECS& ecs, const std::vector<EntityID>& all) {
         Result r;
         const SceneSyncStats& st = s.stats();
-        r.bytesOk &= applyBuf(instRaw, s.instances(), st.fullInstances, s.instanceDeltas(), dropRecord);
-        applyBuf(inst, s.instances(), st.fullInstances, s.instanceDeltas(), dropRecord);
-        r.bytesOk &= applyBuf(mat, s.materials(), st.fullMaterials, s.materialDeltas(), false);
-        r.bytesOk &= applyBuf(node, s.nodes(), st.fullNodes, s.nodeDeltas(), false);
-        r.bytesOk &= applyBuf(motion, s.motions(), st.fullMotions, s.motionDeltas(), false);
-        if (st.structure) {
+        const bool whole = wholeUpload;
+        r.bytesOk &= applyBuf(instRaw, s.instances(), whole || st.fullInstances, s.instanceDeltas(), dropRecord);
+        applyBuf(inst, s.instances(), whole || st.fullInstances, s.instanceDeltas(), dropRecord);
+        r.bytesOk &= applyBuf(mat, s.materials(), whole || st.fullMaterials, s.materialDeltas(), false);
+        r.bytesOk &= applyBuf(node, s.nodes(), whole || st.fullNodes, s.nodeDeltas(), false);
+        r.bytesOk &= applyBuf(motion, s.motions(), whole || st.fullMotions, s.motionDeltas(), false);
+        if (whole || st.structure) {
             buckets.assign(s.gpuBuckets().begin(), s.gpuBuckets().end());
             cmds.assign(s.commandBuckets().begin(), s.commandBuckets().end());
             csrOff.assign(s.childOffsets().begin(), s.childOffsets().end());
             csrSlots.assign(s.childSlots().begin(), s.childSlots().end());
             motionSlots.assign(s.motionSlots().begin(), s.motionSlots().end());
         }
-        if (st.motionParentsChanged) motionParents.assign(s.motionParentSlots().begin(), s.motionParentSlots().end());
+        if (whole || st.motionParentsChanged) motionParents.assign(s.motionParentSlots().begin(), s.motionParentSlots().end());
         r.bytesOk &= same(buckets, s.gpuBuckets()) && same(cmds, s.commandBuckets()) && same(csrOff, s.childOffsets()) &&
                      same(csrSlots, s.childSlots()) && same(motionSlots, s.motionSlots()) &&
                      same(motionParents, s.motionParentSlots());
@@ -227,10 +232,11 @@ struct Sim {
             std::memcpy(inst[slot].modelMatrix, &w[0][0], sizeof(inst[slot].modelMatrix));
         }
         if (!skipDirty) {
-            std::vector<u32> seen(s.dirtyRoots().begin(), s.dirtyRoots().end());
+            const std::span<const u32> queue0 = whole && wholeRoots ? s.wholeUploadRoots() : s.dirtyRoots();
+            std::vector<u32> seen(queue0.begin(), queue0.end());
             std::sort(seen.begin(), seen.end());
             if (std::adjacent_find(seen.begin(), seen.end()) != seen.end()) r.worldOk = false; // not deduplicated
-            for (u32 root : s.dirtyRoots()) {
+            for (u32 root : queue0) {
                 if (root >= inst.size()) { r.worldOk = false; continue; }
                 visit(root);
             }
@@ -1396,6 +1402,62 @@ TEST_CASE("scene store: simulated GPU world matrices follow the hierarchy throug
         CHECK(r.worldOk);
         CHECK(w.verify().empty());
         w.ecs.endFrame();
+    }
+}
+
+TEST_CASE("scene store: a whole-mirror upload without a full instance copy recomputes the children of static roots (F16 closure "
+          "OIT5 sixth review item 2)") {
+    for (const bool useWholeRoots : {true, false}) {
+        CAPTURE(useWholeRoots);
+        World w;
+        Sim sim;
+        sim.wholeRoots = useWholeRoots;
+        const EntityID P = w.add(0, glm::vec3(0));                 // static root with a two-level subtree
+        const EntityID K = w.child(P, 0, glm::vec3(1, 0, 0));
+        const EntityID G = w.child(K, 1, glm::vec3(0, 1, 0));
+        const EntityID Q = w.add(2, glm::vec3(4, 0, 0));           // static root, moved on the whole-upload frame (deduplicated)
+        const EntityID QK = w.child(Q, 2, glm::vec3(0, 0, 2));
+        const EntityID M = w.add(1, glm::vec3(0, 3, 0));           // motion root: its own queue, never in queue 0
+        w.addMotion(M);
+        const EntityID MK = w.child(M, 0, glm::vec3(0, 0, 1));
+        const EntityID L = w.add(1, glm::vec3(9, 9, 9));           // leaf root
+        (void)G; (void)QK; (void)MK;
+        for (u32 f = 0; f < 4; ++f) {
+            CAPTURE(f);
+            sim.wholeUpload = f == 2; // e.g. the materials buffer reallocated: loadAll writes every buffer whole
+            if (f == 2) {
+                w.move(Q, glm::vec3(5, 1, 0));
+                w.add(2, glm::vec3(-3, 0, 0), glm::vec3(1.0f), 0, true); // an own material (the kind of edit that grows a buffer)
+            }
+            w.sync();
+            const SceneSyncStats& st = w.store.stats();
+            if (f == 0) { // the build: a full instance copy, dirtyRoots() already lists every static root with children
+                REQUIRE(st.fullInstances);
+                const std::span<const u32> d = w.store.dirtyRoots(), whole = w.store.wholeUploadRoots();
+                CHECK(std::vector<u32>(d.begin(), d.end()) == std::vector<u32>(whole.begin(), whole.end()));
+            }
+            if (f == 2) {
+                REQUIRE_FALSE(st.fullInstances); // the precondition of the defect: dirtyRoots() lists only Q
+                const std::span<const u32> d = w.store.dirtyRoots();
+                CHECK(std::vector<u32>(d.begin(), d.end()) == std::vector<u32>{w.store.slotOf(Q)});
+                const std::span<const u32> whole = w.store.wholeUploadRoots();
+                std::vector<u32> sorted(whole.begin(), whole.end());
+                std::sort(sorted.begin(), sorted.end());
+                std::vector<u32> expected{w.store.slotOf(P), w.store.slotOf(Q)};
+                std::sort(expected.begin(), expected.end());
+                CHECK(sorted == expected); // not M (motion parent), K (a child) or L (no children); Q once
+                CHECK(whole[0] == w.store.slotOf(Q)); // the dirty roots first
+            }
+            const Sim::Result r = sim.step(w.store, w.ecs, w.all);
+            CHECK(r.bytesOk);
+            if (useWholeRoots || f < 2) {
+                CHECK(r.worldOk);
+            } else {
+                CHECK_FALSE(r.worldOk); // negative control: dirtyRoots() leaves K and G at their placeholders, for good (P stays put)
+            }
+            CHECK(w.verify().empty());
+            w.ecs.endFrame();
+        }
     }
 }
 

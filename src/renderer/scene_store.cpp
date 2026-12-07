@@ -170,6 +170,7 @@ struct SceneStore::Impl {
     std::vector<u32> motionParents_; // entities: motion roots with live children
     std::vector<u32> csrOffsets_, csrSlots_, csrScratch_, csrSlotsNew_, csrCursor_;
     std::vector<u32> dirtyRoots_;
+    std::vector<u32> wholeRoots_; // wholeUploadRoots() scratch (sixth review item 2)
     std::vector<std::vector<u32>> holes_; // per bucket id: free slots inside [firstSlot, firstSlot + used)
     std::vector<u32> motionParentSlots_, motionParentScratch_;
     bool motionParentsDirty_ = true; // the set changed or one of its slots moved
@@ -1679,6 +1680,20 @@ std::span<const u32> SceneStore::motionSlots() const { return impl_->motionSlots
 std::span<const u32> SceneStore::childOffsets() const { return impl_->csrOffsets_; }
 std::span<const u32> SceneStore::childSlots() const { return impl_->csrSlots_; }
 std::span<const u32> SceneStore::dirtyRoots() const { return impl_->dirtyRoots_; }
+std::span<const u32> SceneStore::wholeUploadRoots() const {
+    Impl& m = *impl_;
+    if (m.stats_.fullInstances) return m.dirtyRoots_; // the full copy listed every root with children (finish)
+    m.wholeRoots_.assign(m.dirtyRoots_.begin(), m.dirtyRoots_.end());
+    for (u32 s = 0; s < m.slotEnd(); ++s) {
+        const u32 e = m.slotEntity_[s];
+        if (e == NONE) continue;
+        const Impl::Ent& en = m.ent_[e];
+        // Motion parents: their own persistent queue expands them every frame.  rootStamp_ == frame_: already in dirtyRoots_.
+        if (en.d.depth == 0 && en.liveChildren > 0 && en.motionParentPos == NONE && m.rootStamp_[s] != m.frame_)
+            m.wholeRoots_.push_back(s);
+    }
+    return m.wholeRoots_;
+}
 std::span<const u32> SceneStore::motionParentSlots() const { return impl_->motionParentSlots_; }
 u32 SceneStore::maxDepth() const {
     u32 d = 0;

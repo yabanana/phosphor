@@ -1670,3 +1670,23 @@ TEST_CASE("F16 closure OIT5 fifth review item 2: the forced frame is flagged and
     CHECK_FALSE(inOrderOnce(damage(engine, "frameFlags_|=FrameForcedFull;", ""), {flag}));
     CHECK_FALSE(inOrderOnce(damage(engine, "if(ss.forcedFullFrames.size()<ss.forcedFullFrames.capacity())", ""), {record}));
 }
+
+// =================================================================================================================================
+// F16 closure (OIT5, sixth review item 2): every loadAll (bench switch, reallocation of any buffer, forced full) overwrites the GPU
+// child world matrices with the CPU placeholders, so the next queue 0 is SceneStore::wholeUploadRoots().  The behaviour is proven by
+// the simulated-GPU test in test_scene_store.cpp and the bench 8 --scene-static-hierarchy readback; this pins the host wiring.
+TEST_CASE("F16 closure OIT5 sixth review item 2: loadAll arms the whole-mirror roots, prepareFrame consumes them for queue 0") {
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string renderer = codeOf("src/platform/metal/scene_renderer.cpp");
+    const std::string arm = "context_.flushUploads();forceFull_=false;wholeMirrorPending_=true;returnbytes;";
+    const std::string use = "conststd::span<constu32>roots=buffers_.takeWholeMirrorPending()?store.wholeUploadRoots():store.dirtyRoots();";
+    CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::loadAll(constSceneStore&store){", arm}));
+    CHECK(countOf(buffers, "wholeMirrorPending_=true;") == 1u);
+    CHECK(inOrderOnce(renderer, {"u64bytes=buffers_.stageFrame(store);", use}));
+    CHECK(countOf(renderer, "store.dirtyRoots()") == 1u); // queue 0 is the only reader
+    const std::string header = codeOf("src/platform/metal/gpu_scene_buffers.h");
+    CHECK(countOf(header, "[[nodiscard]]booltakeWholeMirrorPending(){constboolpending=wholeMirrorPending_;wholeMirrorPending_=false;returnpending;}") == 1u);
+    // Canaries: the arm dropped; queue 0 back to dirtyRoots() alone.
+    CHECK_FALSE(inOrderOnce(damage(buffers, "wholeMirrorPending_=true;", ""), {arm}));
+    CHECK_FALSE(inOrderOnce(damage(renderer, use, "conststd::span<constu32>roots=store.dirtyRoots();"), {use}));
+}

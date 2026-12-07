@@ -198,6 +198,11 @@ public:
     /// CPU change (GPU queue 0).  Motion roots with children are NOT listed:
     /// they move every frame and are expanded from motionParentSlots().
     [[nodiscard]] std::span<const u32> dirtyRoots() const;
+    /// F16 closure (OIT5, sixth review item 2): queue 0 of a frame whose GPU instance buffer was just written whole by
+    /// GpuSceneBuffers::loadAll (bench switch, reallocation, forced full, staging threshold), which overwrote every child's world
+    /// matrix with its placeholder: dirtyRoots() followed by every other non-motion root with live children (slot order, no
+    /// duplicate).  After a full instance copy dirtyRoots() already lists them all and is returned as is.  O(slots).
+    [[nodiscard]] std::span<const u32> wholeUploadRoots() const;
     /// Slots of the motion roots that have children (a persistent GPU queue,
     /// re-sent only when stats().motionParentsChanged).
     [[nodiscard]] std::span<const u32> motionParentSlots() const;

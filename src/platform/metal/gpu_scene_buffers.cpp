@@ -68,6 +68,7 @@ void GpuSceneBuffers::releaseAll() {
 
 void GpuSceneBuffers::clear() {
     releaseAll();
+    wholeMirrorPending_ = false; // nothing uploaded: the next loadAll() sets it
     ++version_;
     forceFull_ = true;
 }
@@ -254,6 +255,10 @@ u64 GpuSceneBuffers::loadAll(const SceneStore& store) {
     }
     context_.flushUploads();
     forceFull_ = false;
+    // Sixth review item 2: the whole instance buffer now holds the CPU placeholders of every child's world matrix (a bench switch,
+    // a reallocation of any buffer -- materials, buckets, commands, CSR, motion -- or a forced full); the next queue 0 lists every
+    // root with children, as after a full instance copy, so the children of static roots are recomputed.
+    wholeMirrorPending_ = true;
     return bytes;
 }
 

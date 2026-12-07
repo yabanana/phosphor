@@ -84,6 +84,14 @@ public:
     /// scatters() and copies(); returns the bytes written by the CPU.  A
     /// reallocation or a forced full is loadAll() alone (no scatter, no copy).
     u64 stageFrame(const SceneStore& store);
+    /// F16 closure (OIT5, sixth review item 2): true once after every loadAll() -- the instance buffer then holds the
+    /// placeholders of every child's world matrix, so the next frame's queue 0 must be SceneStore::wholeUploadRoots(), not
+    /// dirtyRoots() (which lists every root only after a full instance copy).  Consumed by SceneRenderer::prepareFrame.
+    [[nodiscard]] bool takeWholeMirrorPending() {
+        const bool pending = wholeMirrorPending_;
+        wholeMirrorPending_ = false;
+        return pending;
+    }
 
     /// Scatters: 0 instances, 1 materials, 2 nodes, 3 motion, 4 material extensions (F15.1).
     static constexpr u32 kScatters = 5;
@@ -162,6 +170,7 @@ private:
     u32 queueStride_ = 0;
     u64 version_     = 0;
     bool forceFull_  = false; // a persistent buffer was reallocated: next stageFrame() re-sends everything
+    bool wholeMirrorPending_ = false; // loadAll() ran since the last takeWholeMirrorPending() (sixth review item 2)
     bool transparentIcb_ = false; // F16 ticket 13b (directive S7)
     u32  tIcbCap_ = 0;         // F16 ticket 13b: the command capacity the transparent ICB set was sized for
     bool icbRayTracing_ = false; // F16 ticket 15a2: supportRayTracing on both ICB descriptors (setIcbRayTracing)
