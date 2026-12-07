@@ -1,40 +1,40 @@
 # OIT5 report (closure attempt 7, branch closure/a7-oit5, base phase/f16 48201b7a)
 Commits: 9cc079cd (fix), 715f6f21, a18fd197, 2c94284c; review 1: 66de0176, 9e66e0c5, bdae24f5, 270ad331; review 2: 01b8b2d9, 41b9ab6f,
-e2451d0a, 808c59a4, 2d7f2327, eafb6eab, 6e105f32; review 3: cde94913, 6d73b5da, bc1dada7, 4910710d, 90a2e757, a216d57c, 859c0f9d,
-e74ee3ff, 2644f994; review 4: 23b9cc22 (1), 08f0c2e2 (2), 65e32fd3 (3), 1fc87c3a (4), 8c77e551 (fragments n, o + control patch), then
-this report.  Binary of every review-4 run: sha256 af7db6e5, left in build/release (review 3: a19e8ddd).
+e2451d0a, 808c59a4, 2d7f2327, eafb6eab, 6e105f32; review 3: cde94913 .. 2644f994 (9); review 4: 23b9cc22, 08f0c2e2, 65e32fd3, 1fc87c3a,
+8c77e551, aa7d5349; review 5: f092426f (rig --scene-burst), 3c19af5e (1), 9ef94494 (2), 92d67abd + 1f73aa67 (3), 019f4429 (4),
+d4d9b70a (5), bed93478 (fragments p, q + patch 8341f775), this report.  Binary of every review-5 run: sha256 d3804653, in build/release.
 Fix: the overflow draw ran the F5 ICB in (class, bucket, slot) order (phase p99 0.0766 FAIL); a per-frame-slot order ICB is rewritten
-every frame (command i = ordered pair i if admitted, else reset) and executed alone by the indexed overflow draw (no F5 fallback).
-Owner choice (C) **guard = detection, bound proven**: pairs <= B = SceneStore::transparentCandidateInstances and <= slots, so commands
-= min(B, slots) >= pairs every frame (doctest, exhaustive).  A break (only `--debug-meshlets-corrupt ocount`) resets every command and
-is reported (`transparency.order_shortfall_frames`, WARN, self-checks and f16_check fail).  Order ICBs grow only in
-requestTransparentKernels (prepareFrame throws otherwise; no device negative control of "the growth is listed").  Review 3: item 1
-`SceneStore::requestFullUpload()` in the unacquired branch (next sync = the tested F5 full path, one-off, a structure change + bytes;
-the unsubmitted particle step undone, emitter table / decals / lights stateless); items 2-5 routing recount, Vertex read declared,
-shortfall key required with overflow, run-time ICB growth counted.
-Review 4 item 1 (O7 at scale): the forced full goes through the staging path, not the frame ring: stageFrame waits idle (in-flight
-frames read the buffers, as on reallocation) and GpuSceneBuffers::loadAll copies each buffer in staging-ring-sized chunks
-(stagingAllocate / flushUploads); Scene update gets no scatter that frame.  Chosen over a mirror-sized frame ring: that ring is per
-frame in flight (~3 x 310 MB resident at 1M for a one-off event); the 256 MiB staging ring exists and is reused per chunk.
-Item 2: request only if `stats().hasGpuWork()` (records, any full flag, structure, motionParentsChanged, dirtyRoots); a lost forced
-full renews itself.  The RT proxy rescan runs on `instancesOrMaterialsChanged` (own changes == old trigger on unforced syncs, doctest),
-so hidden static iterations skip the O(N) scan.  Item 3: `scene.unacquired_frames` / `forced_full_uploads` in the key-table test.
-Item 4: RtProxyTransitionCheck takes the full-upload expectation on a forced full (test, failing first; a Mask growth still fails).
-Item 5 (by design): particles drop the lost iteration's dt -- an emission gap while hidden, consistent with the CPU twin, no pool jump.
-Evidence, review 4 (scratchpad oit5/runs/gpu12-verdicts.txt; captures deleted):
-- bench 8 1M inst, churn 64, 30 + 60, drops before frames 39 / 79: before (item-2 build 25144530) gpu_allocations 4 and "UploadRing
-  'Frame uploads': growing 134217728 -> 404050624"; after 0, "frame ring 134217728 bytes (0 overflow buffers), staging ring 268435456
-  bytes (0 overflow buffers)", unacquired 2, forced 2, whole mirror 309923628 B; no drops 0 / 0 / 0.  1M + --debug-gpu-scene + a drop
-  every 5th: 24/24 PASS, 4 whole uploads.  Static oit-quads and lit-shadow-half (RT shadows), drop every 5th: frame 20 byte-identical
-  to no drops (two no-drop runs identical too), structure_changes 0, forced 0, unacquired 4.
-- Steps h, i, j, k, l, n (1M O7), o (static), e pass as written; control OIT5.m (regenerated patch 077c1ded, binary 13b539cf): frame 4
-  instances WRONG (72), counters WRONG, 28/32 FAIL, exit 1.  ocount 8/8 detection FAIL; brute-force verify oit 8/8, grow 60/60 (also
-  with drops), route x auto/raster 16/16; particles with drops all PASS; identity vs a1: 133 identical, 2 differ by design
-  (oit-quads@overflow == a1 oit-quads, @generated == a1 @unsorted), 148/148 shortfall 0, only particles-pool@counts red (resim CLI not
-  built), lists GREEN.  CPU: phosphor_tests 1967/1967.  Review 3: 20K drop rig 32/32 plain / overflow / validated (validation []).
-Note: a same-source rebuild gave 2f766586 (only UUID, signature, 10 stub bytes picking one of two _objc_msgSend GOT slots differ).
-Table (normal frames, commands alloc/exec, Scene MiB; phase / 66de0176 / bdae24f5 / fix): oit-quads 0, 2100/1400, 96/64, 96/64 --
-  1.37 / 5.58 / 1.62 / 1.60; n=3000 4.48 / 19.67 / 13.58 / 13.48; tiny-quad 0.87 / 2.93 / 1.02 / 1.01; Irid. 77.39/143.58/77.95/77.53.
+every frame (command i = ordered pair i if admitted, else reset) and executed alone by the indexed overflow draw.  Owner choice (C)
+**guard = detection, bound proven**: pairs <= min(B, slots) = commands every frame (doctest, exhaustive); a break (only `ocount`)
+resets every command and is reported (`transparency.order_shortfall_frames`, WARN, self-checks, f16_check).  ICBs grow only in
+requestTransparentKernels.  Review 3: SceneStore::requestFullUpload() in the unacquired branch (lost deltas -> next sync uploads the
+whole mirror; the unsubmitted particle step undone); routing recount, Vertex read, shortfall key, counted run-time ICB growth.
+Review 4: the forced full goes through loadAll (waitIdle, staging-ring-sized chunks, no scatter), not the frame ring; request only if
+the lost sync had GPU work; unacquired_frames / forced_full_uploads reported (gpu12: 1M drops 4 -> 0 allocations, static drops identical).
+Review 5: 1. stageFrame returns after loadAll when `reallocated || st.forcedFull` (a reallocation never stages the frame ring).
+2. FrameFlags::FrameForcedFull on the forced frame, excluded from hitch statistics like FrameBenchSwitch (window trigger + the
+   following window, doctest); report scene.forced_full_frames = trace indices (reserved, no allocation).  The copy runs in the
+   staging ring's own command buffer (flushUploads, CPU waits): its GPU time is outside the frame's GPU timing.
+3. SceneSyncStats::ownStructure = structure_ || the sync's own full (never the forced override); structure_changes counts it on
+   acquired frames and for the lost sync in the unacquired branch (test: counts independent of drops, seeds 1-3, every 7th dropped).
+4. RtProxyTransitionCheck::beforeSync takes the store: with SceneStore::fullUploadRequested() pending it defers the edit (or its undo)
+   to a delta sync; noteUnacquired() undoes a promotion whose iteration had no drawable and redoes it on delta syncs; a forced full on
+   the check frame fails naming the frame; the line prints `forced_full N unacquired_redo M`; f9_check parses them and names forced
+   fulls in its failures (self-test 41 fixtures).  5. resetState clears fullRequested_ (test fails first without it: 2/11).
+Evidence, review 5 (scratchpad oit5/runs/gpu15-verdicts.txt; captures deleted):
+- 1M bench 8, churn 64, 30 + 60, burst 300000 on update 39: before (rig build 8ae426d5) (i) drop and (ii) plain both gpu_allocations
+  46 = 42 capacity-growth buffers + 3 'Upload overflow' (300 MB) + the 'Frame uploads' ring grown 134217728 -> 1206038208 ("3 overflow
+  buffers" at exit); (i) structure_changes 2.  After: 42 in both, one labelled list (Scene / Meshlet buffers per frame set, 4
+  placement heaps, previous poses), rings 134217728 / 268435456 with 0 overflow buffers, structure_changes 1 in both, (i) unacquired 2,
+  forced 2, forced_full_frames [9, 49], log order burst < DROP 39 < reallocation.  --debug-gpu-scene at 1M with the burst: 16/16 both.
+- Steps p, q, n (1M O7: forced_full_frames [9, 49], structure 0), h, i, j, k (20K drop rig, plain / overflow / validated), l, o, e
+  (ocount) PASS as written; control OIT5.m on the patched build: red MET (frame 4 instances WRONG (72), 28/32 FAIL, exit 1).
+- f9 proxy transitions native + apple9 (8): PASS, `forced_full 0 unacquired_redo 0`; with --debug-drop-drawable 9 (the edit's
+  iteration unacquired) all 4 modes `forced_full 1 unacquired_redo 1 | PASS`, judge PASS, 0 disagreements, RT checks 24/24.
+- Brute-force verify oit 8/8, grow 60/60 (also with drops), route x auto/raster 16/16; ocount 8/8 detection FAIL.  Identity vs a1:
+  133 identical, 2 differ by design (oit-quads@overflow == a1 oit-quads, @generated == a1 @unsorted), 148/148 shortfall 0, only
+  particles-pool@counts red (resim CLI not built), lists GREEN.  CPU: phosphor_tests 1976/1976.
+Note: same-source rebuilds differ only in UUID, signature and stub GOT-slot bytes (a934c2f7 vs d3804653, checked with cmp/dyld_info).
 Outside OIT5 ownership: scene_store.* (R7), emitter_table / particle_step_control / particle_passes (PAR5), tests 22c/24/27b/28,
 tools/f16_battery/patches (CTRL).  Fragments: f16_closure_merge.py (closure/a7-bat4) in a scratch copy: 0 problems.  Cost (GPU p50/p95):
 python3 -I tools/f16_costs.py run --only rep-overflow --binary B --binary-sha256 <sha of B> --out D, for B = phase a6 / bdae24f5 / this.
