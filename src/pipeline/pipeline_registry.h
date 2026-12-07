@@ -150,6 +150,28 @@ public:
         return stats_;
     }
 
+    /// F16 R7 (third closing review, item 2; --debug-pipeline-delay N): the completions of the entries `chosen` selects are published
+    /// `frames` frame drains late.  A frame drain is a drain() after advanceFrame() (PipelineCache::beginFrame); a completion drained
+    /// at frame f is published by the drain of frame f + frames, in arrival order, before that drain's own completions.  A wait publishes
+    /// at once: expedite(h) (PipelineCache::waitReady / waitFinal) and expediteAll() (waitAllReady / waitAllFinal) exempt the entries
+    /// from the delay from then on, so a scene load never waits on it.  Host-only and deterministic (no timing involved): a test hook
+    /// that makes a run-time compile visible no earlier than `frames` frames after the frame its result arrived.  0 (default): off.
+    using DelayChosenFn = bool (*)(const PipelineDesc&);
+    void setPublishDelay(u32 frames, DelayChosenFn chosen) {
+        delayFrames_ = frames;
+        delayChosen_ = chosen;
+    }
+    void advanceFrame() { ++frame_; }
+    void expedite(PipelineHandle h) {
+        if (h < entries_.size()) entries_[h].expedited = true;
+    }
+    void expediteAll() {
+        for (Entry& e : entries_) e.expedited = true;
+    }
+    /// Completions the delay held back so far (each counted once) and those still held.
+    [[nodiscard]] u64 delayedCompletions() const { return delayedTotal_; }
+    [[nodiscard]] size_t delayedPending() const { return delayed_.size(); }
+
     // --- any thread ------------------------------------------------------------
     void post(const Completion& completion);
 
@@ -165,9 +187,15 @@ private:
         bool  stagedDone = false;
         bool  servedFallback = false;
         bool  bornPending    = false; // added while a reload was pending
+        bool  expedited      = false; // F16 R7: a wait asked for it, the publish delay no longer applies
+    };
+    struct Delayed {
+        Completion completion;
+        u64 due = 0; // the frame drain that publishes it
     };
 
     void release(void* object) const;
+    void publish(const Completion& c, u32& changed); // the statistics and the object of one completion (drain)
     void applyCurrent(Entry& e, const Completion& c, u32& changed);
     void abandonReload();
     void commitOrAbandonReload(u32& changed);
@@ -187,6 +215,12 @@ private:
     mutable std::mutex      mutex_;   // guards queue_
     std::vector<Completion> queue_;   // reserved; swapped with drained_ in drain()
     std::vector<Completion> drained_;
+
+    // F16 R7 (third closing review, item 2): setPublishDelay
+    u32 delayFrames_ = 0;
+    DelayChosenFn delayChosen_ = nullptr;
+    u64 frame_ = 0, delayedTotal_ = 0;
+    std::vector<Delayed> delayed_;
 };
 
 } // namespace phosphor::pipe

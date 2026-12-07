@@ -286,6 +286,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.debugMaterialModuleAll  = v == "exact-all";
         } else if (arg == "--debug-pipeline-xpc-fail") {
             if (!needCount(out.debugPipelineXpcFail)) return false;
+        } else if (arg == "--debug-pipeline-delay") {
+            if (!needCount(out.debugPipelineDelay)) return false; // F16 R7 (third closing review, item 2)
         } else if (arg == "--debug-compile-storm") {
             out.debugCompileStorm = true;
         } else if (arg == "--frame-trace") {

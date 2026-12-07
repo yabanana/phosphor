@@ -90,7 +90,19 @@ public:
     virtual pipe::PipelineHandle request(const pipe::PipelineDesc& desc) = 0; // never a flexible fallback object
     virtual void waitReady(pipe::PipelineHandle h) = 0;
     [[nodiscard]] virtual bool isFinal(pipe::PipelineHandle h) const = 0;
+    /// F16 R7 (third closing review, item 5): the entry's final compile failed: it never becomes final (PipelineCache::failed).
+    [[nodiscard]] virtual bool failed(pipe::PipelineHandle h) const {
+        (void)h;
+        return false;
+    }
 };
+
+/// F16 R7 (third closing review, item 5): the owner name of an overflow pass (visibility, shadows, direct; the pass name otherwise).
+[[nodiscard]] const char* overflowSkipOwnerName(const char* pass);
+/// F16 R7 (third closing review, item 5): "OVERFLOW-SKIP HOLD-ABANDONED owner=<owner> form=<label>:bits=<listBits> reason=<reason>"
+/// (spaces of the label replaced by '_').  Printed once per twin when the gate stops waiting for a twin that can never become final
+/// (reason failed: its compile failed; reason no-twin: the base has no skip twin); not allowlisted by the log collectors.
+[[nodiscard]] std::string overflowSkipAbandonedLine(const char* pass, const std::string& label, u32 listBits, const char* reason);
 
 /// The skip twins of ONE pass.  Directive R7 (readiness under the control is true, otherwise false until the twin of the
 /// last served pipeline is final) and R20 (a non-final pipeline with constant 28 is never bound).  Identity: an owner that
@@ -113,6 +125,12 @@ public:
     /// F16 R7 (second closing review, item 3): `baseIntended` false when `base` is not the pipeline the owner wants this frame (the
     /// union-0 base FeaturePipelines::serve falls back to, a shadow receiver variant that is not final): a frame whose skip runs on it
     /// serves that base's twin, also not the intended pipeline, so fallbacks() counts it (and the verdict fails on it).
+    /// Third closing review, item 3: every serve() also refreshes the hold of each OTHER list-bit value from the served base's twin with
+    /// those bits when that twin is cached and final, whatever the load reached (a load whose TRANSPARENCY_BLEND was unreachable had no
+    /// such hold).  So an edit the BLEND gate never holds (an un-routing removal, which SceneStore cannot keep: the entity is gone) that
+    /// moves the bits on a frame whose new base's twin with them is not final yet -- a base change after the activation, whose new twins
+    /// the lane only requests -- holds the previous base's final twin until the new one is final (counted, attributed drawn or neutral)
+    /// instead of missing.
     [[nodiscard]] pipe::PipelineHandle serve(OverflowSkipCache& cache, pipe::PipelineHandle base, bool baseIntended = true);
     [[nodiscard]] bool ready(const OverflowSkipCache& cache) const;
     [[nodiscard]] bool served() const { return served_; }
@@ -200,8 +218,13 @@ public:
     /// F16 ticket 22: the gate's readiness for `listBits`: the control, or the cached twin of the last served base with those bits
     /// is valid and final.  Unlike ready() it does not depend on the armed state (a disarmed owner keeps its cached twins).
     /// Ticket 22c: before the first serve() the base is the one of the load prewarm (request with loading).  F16 R7 (second closing
-    /// review, item 1): and the twin of every later base with those bits is valid and final.
+    /// review, item 1): and the twin of every later base with those bits is valid and final.  Third closing review, item 5: a twin that
+    /// can never become final (its compile failed, or the base has no skip twin) does not keep the gate's hold: it counts as ready, and
+    /// the first such answer prints overflowSkipAbandonedLine (once per twin; abandoned() counts them).  The frames that would encode it
+    /// then miss or hold, counted as before.
     [[nodiscard]] bool readyFor(const OverflowSkipCache& cache, u32 listBits) const;
+    /// F16 R7 (third closing review, item 5): the twins readyFor() stopped waiting for (each once).
+    [[nodiscard]] u64 abandoned() const { return abandoned_.size(); }
 
 private:
     [[nodiscard]] pipe::PipelineHandle twinOf(OverflowSkipCache& cache, pipe::PipelineHandle base);
@@ -232,6 +255,10 @@ private:
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
     bool heldSinceTake_ = false; // second closing review, item 4: takeHeld()
     bool armedAtLoad_ = false;   // second closing review, item 1: armedAtLoad()
+    mutable std::vector<u64> abandoned_; // third closing review, item 5: the keys (listBits << 32 | base) readyFor() abandoned
+    /// Third closing review, item 3: the holds of the list-bit values other than the frame's, refreshed from the final twins of the
+    /// served base (serve()).
+    void refreshHolds(OverflowSkipCache& cache, pipe::PipelineHandle base);
 };
 
 /// F16 R7 (second closing review, item 4): the attribution of the owners' holds to the frames whose overflow pass draws.  The engine

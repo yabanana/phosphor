@@ -82,6 +82,13 @@ namespace phosphor {
 //                      error (XPC_ERROR_CONNECTION_INTERRUPTED), injected
 //                      before the real compile call: N up to 3 is absorbed
 //                      by the bounded retry, a larger N must fail (control)
+//   --debug-pipeline-delay N  TEST (F16 R7): the pipelines whose function
+//                      constant 28 (TRANSPARENT_LIST_BITS) carries
+//                      TRANSPARENCY_BLEND (the overflow-skip twins, the lit
+//                      pair, the transparent kernels) publish their results
+//                      N frames late; waits (scene loads) are exempt.  Host
+//                      only and deterministic: a compile latency of N frames
+//                      for the BLEND gate rigs (0 = off)
 //   --debug-mode N     start in debug view N (0 lit, 1 normals, 2 base colour;
 //                      the F1-F3 keys, for benchmark/capture runs)
 //   --force-variant N  the forward pass always draws with variant N of the
@@ -393,6 +400,7 @@ struct LaunchOptions {
     bool        debugMaterialModuleFast = false; // --debug-material-module fast
     bool        debugMaterialModuleAll  = false; // --debug-material-module exact-all
     u32         debugPipelineXpcFail  = 0;    // --debug-pipeline-xpc-fail N (0 = off)
+    u32         debugPipelineDelay    = 0;    // --debug-pipeline-delay N (0 = off; F16 R7)
     bool        debugFlexiblePipelines = false;
     u32         debugMode      = 0;
     std::optional<u32> forceVariant;

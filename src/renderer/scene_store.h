@@ -203,6 +203,15 @@ public:
     /// material is marked dirty in that sync).  Closing it never touches an applied record.  Materials present at a build
     /// follow the gate state at build.  The setting is kept across clear() and rebuilds; this stores the state only.
     void setBlendGate(bool open);
+    /// F16 R7 (third closing review, item 4): the routed half of the gate, open by default.  While it is closed an edit that would
+    /// newly set MATERIAL_FLAG_BLEND AND make a used material routed (rasterTransportMaterial of the record with the bit; at least one
+    /// valid slot) is held as setBlendGate(false) holds it, whatever setBlendGate says: on a load whose gate bits are TRANSPARENCY_BLEND
+    /// such an edit takes the list bits to the routed value, whose pipelines the BLEND gate never checked.  The held edit is pending
+    /// (pendingRasterTransportInstances), so the gate bits become routed and the engine's lanes request that value's pipelines.  Stores
+    /// the state only, a setting like setBlendGate.
+    void setRoutedBlendGate(bool open);
+    /// F16 R7 (third closing review, item 4): setTransmissionRouting's `enabled`.
+    [[nodiscard]] bool transmissionRoutingEnabled() const;
 
     /// F16 (ticket 24): transmission routing.  `enabled` (visibility path and --transparency on) makes the store count raster-transport
     /// instances (renderer/transmission_route.h rasterTransportMaterial on the APPLIED mirror record); `routeAll` is --transmission raster

@@ -27,6 +27,13 @@ inline constexpr const char* KERNEL_TRANSPARENT_ORDER_SORT   = "transparent_orde
 inline constexpr const char* KERNEL_TRANSPARENT_ORDER_PREFIX = "transparent_order_prefix";
 inline constexpr const char* KERNEL_TRANSPARENT_ORDER_WRITE  = "transparent_order_write";
 
+/// F16 R7 (third closing review, item 2): the pipelines --debug-pipeline-delay delays (PipelineCache::Options::publishDelayChosen):
+/// a descriptor whose function constant 28 (TRANSPARENT_LIST_BITS, pipe::forward::gen::kTransparencyConstantIndex) carries
+/// TRANSPARENCY_BLEND -- the overflow-skip twins of every list-bit value (overflowSkipDesc), the transparent kernels
+/// (transparentCandidateKernelDesc) and the lit pair (transparency_pass_rules.h: listBits | TRANSPARENCY_FRAGMENT).  The pass
+/// pipelines whose constant is TRANSPARENCY_FRAGMENT alone and every other pipeline are not delayed.
+[[nodiscard]] bool transparencyBlendFormDesc(const pipe::PipelineDesc& desc);
+
 /// Compute descriptor of one of the three kernels: the shape of mesh_renderer.cpp's kernelDesc plus exactly one function
 /// constant, index 28 (TRANSPARENCY) = `listBits` (TRANSPARENT_LIST_BITS for a frame without a routed instance; ticket 24: the
 /// frame's transparentListBits).

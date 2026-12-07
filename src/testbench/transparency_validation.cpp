@@ -8,6 +8,7 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 #include "scene/texture_manager.h"
+#include <cstdio>
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
@@ -392,7 +393,7 @@ Parsed parse(std::string_view scenario) {
             } else if (field == "strip=1" && route == TransparencyValidation::RouteToggle && !out.routeStrip) {
                 out.routeStrip = true; // F16 R7 (second review, finding 1): alone (checked after the loop)
             } else if (field == "solo=1" && route == TransparencyValidation::RouteToggle && !out.routeSolo) {
-                out.routeSolo = true; // F16 R7 (third review, finding 1): with /blend=1, without /routed=1 (checked after the loop)
+                out.routeSolo = true; // F16 R7 (third review, finding 1): without /routed=1 or /strip=1 (checked after the loop)
             } else if (field == "late=1" && route == TransparencyValidation::RouteToggle && !out.routeLate) {
                 out.routeLate = true; // F16 R7 (second closing review, item 1): alone or with /declared=1 (checked after the loop)
             } else if (field == "declared=1" && route == TransparencyValidation::RouteToggle && !out.routeLateDeclared) {
@@ -407,7 +408,9 @@ Parsed parse(std::string_view scenario) {
             routeRest = routeRest.substr(routeNext + 1);
         }
         if (out.routeStrip && (out.routeRouted || out.routeBlend || out.routeThin)) return out; // /strip=1 changes the toggle: alone
-        if (out.routeSolo && (!out.routeBlend || out.routeRouted || out.routeStrip)) return out; // /solo=1: the pane routed at the load, alone
+        // /solo=1: the pane is the only routed instance -- with /blend=1 from the load; without it (F16 R7 third closing review, item 4)
+        // the pane starts opaque, a BLEND-only load (the slab and the sphere blended, featureless) whose first toggle routes the pane.
+        if (out.routeSolo && (out.routeRouted || out.routeStrip)) return out;
         if (out.routeLate && (out.routeSolo || out.routeBlend || out.routeRouted || out.routeStrip || out.routeThin)) return out; // /late=1: alone
         if (out.routeLateDeclared && !out.routeLate) return out;           // /declared=1: the reference of /late=1
         out.ok = true;
@@ -2713,15 +2716,48 @@ void TransparencyValidation::update(float, ECS& ecs) {
     if (toggleEvery_ == 0 || route_.empty() || spec(scenario_).route != RouteToggle) return;
     if (spec(scenario_).routeLate) { // F16 R7 (second closing review, item 1): one BLEND add, one un-routing edit, nothing after
         ++updates_;
-        if (updates_ == toggleEvery_ && !spec(scenario_).routeLateDeclared) {
-            ecs.getComponent<MaterialComponent>(route_[0]).blend = true; // the pane (mutable access marks the change)
-            toggleEvent_ = true;
-        } else if (updates_ == toggleEvery_ + 1u && route_.size() == 3u) {
+        const auto unroute = [&] {
             ecs.destroyEntity(route_[1]); // the slab and the sphere: removing the routed instances is never held
             ecs.destroyEntity(route_[2]);
             route_.resize(1);
             toggleEvent_ = true;
+        };
+        if (spec(scenario_).routeLateDeclared) { // the reference: no add, the un-routing edit one update after the add's update
+            if (updates_ == toggleEvery_ + 1u && route_.size() == 3u) {
+                unroute();
+                std::printf("ROUTE-LATE declared unroute-frame %llu\n", static_cast<unsigned long long>(observedFrame_));
+                std::fflush(stdout);
+            }
+            return;
         }
+        if (updates_ == toggleEvery_) {
+            ecs.getComponent<MaterialComponent>(route_[0]).blend = true; // the pane (mutable access marks the change)
+            toggleEvent_  = true;
+            lateAddFrame_ = observedFrame_;
+            lateAwaiting_ = true;
+            return;
+        }
+        // Third closing review, item 1: the un-routing edit only once the add has been APPLIED (the held count the engine reports
+        // after the previous frame's sync is 0 again), so the run proves the gate's hold: the add's sync is the frame before this one.
+        // Bounded: an add still held LateApplyBound updates later is a failure (a non-allowlisted line), and nothing is un-routed.
+        if (!lateAwaiting_ || route_.size() != 3u) return;
+        if (observedHeld_ > 0u) {
+            ++lateHeldObserved_;
+            if (updates_ >= toggleEvery_ + LateApplyBound && !lateFailed_) {
+                std::printf("ROUTE-LATE FAIL add-frame %llu still held at frame %llu (bound %u frames)\n",
+                            static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_), LateApplyBound);
+                std::fflush(stdout);
+                lateFailed_   = true;
+                lateAwaiting_ = false;
+            }
+            return;
+        }
+        unroute();
+        lateAwaiting_ = false;
+        std::printf("ROUTE-LATE add-frame %llu applied-frame %llu unroute-frame %llu held-observed %u\n",
+                    static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_ - 1u),
+                    static_cast<unsigned long long>(observedFrame_), lateHeldObserved_);
+        std::fflush(stdout);
         return;
     }
     if (++updates_ % toggleEvery_ != 0) return;
@@ -2756,6 +2792,11 @@ EntityID TransparencyValidation::spawnGrowSphere(ECS& ecs, u32 index, bool blend
     material.extension       = nullptr;
     ecs.addComponent(e, std::move(material));
     return e;
+}
+
+void TransparencyValidation::observeBlendGate(u64 frame, u32 heldBlendMaterials) {
+    observedFrame_ = frame;
+    observedHeld_  = heldBlendMaterials;
 }
 
 void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {

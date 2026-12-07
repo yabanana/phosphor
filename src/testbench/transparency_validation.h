@@ -243,6 +243,7 @@ public:
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float dt, ECS& ecs) override;
     bool takeToggleEvent() override;
+    void observeBlendGate(u64 frame, u32 heldBlendMaterials) override; // F16 R7 (third closing review, item 1): route-toggle/late=1
     void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
@@ -334,6 +335,10 @@ public:
     static constexpr float RouteBaseR = 0.9f, RouteBaseG = 0.55f, RouteBaseB = 0.25f;
     static constexpr float RoutePaneX = -1.2f, RouteSphereX = 1.2f, RouteY = 1.0f;
     static constexpr float RouteSlabYawDegrees = 25.0f, RouteSlabDepth = 0.2f;
+    // F16 R7 (third closing review, item 1): route-toggle/late=1 un-routes once the BLEND add is applied; an add still held this many
+    // updates after it is a failure ("ROUTE-LATE FAIL").  Above the cold-cache activation (the gate applied the add near frame 180 of
+    // the 500-frame lit rig after a shader change) and below that rig's length.
+    static constexpr u32 LateApplyBound = 400;
     static constexpr float RouteSphereRadius = 0.4f;
     static constexpr u32 RouteSphereSlices = 48, RouteSphereStacks = 24;
     static constexpr float RouteSlabThickness = 1.0f, RouteSphereThickness = 0.8f;
@@ -625,6 +630,11 @@ private:
     MaterialDescriptionPtr routeStripped_;  // F16 R7 (second review): route-toggle/strip=1, the pane's extension while it is removed
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
+    // F16 R7 (third closing review, item 1): route-toggle/late=1 -- the frame and held count observeBlendGate gave before this update,
+    // the add's frame, the frames the add was observed held, and whether the add is still awaited (late=1 waits for its apply).
+    u64 observedFrame_ = 0, lateAddFrame_ = 0;
+    u32 observedHeld_ = 0, lateHeldObserved_ = 0;
+    bool lateAwaiting_ = false, lateFailed_ = false;
     std::vector<u32> listing_;
     EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
     u32 mesh_ = ~0u;

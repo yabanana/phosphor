@@ -20,7 +20,10 @@ public:
     // F16 R7 (second closing review, item 6): a twin is requested as loading (no flexible object), so waitReady already returned only
     // with the final object; waitFinal says so, whatever the request path.
     void waitReady(pipe::PipelineHandle h) override { cache_.waitFinal(h); }
-    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return cache_.isFinal(h); }
+    // F16 R7 (third closing review, item 5): final, or usable under fallbackOnly (--debug-flexible-pipelines: a final object never
+    // replaces the flexible one), as PipelineCache::waitFinal accepts; serving and the gate's readiness then agree with the load's wait.
+    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return cache_.isFinal(h) || cache_.fallbackOnlyUsable(h); }
+    [[nodiscard]] bool failed(pipe::PipelineHandle h) const override { return cache_.failed(h); }
 
 private:
     PipelineCache& cache_;

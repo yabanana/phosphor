@@ -11,6 +11,12 @@
 
 namespace phosphor {
 
+bool transparencyBlendFormDesc(const pipe::PipelineDesc& desc) {
+    for (u32 i = 0; i < desc.constantCount && i < desc.constants.size(); ++i)
+        if (desc.constants[i].index == pipe::forward::gen::kTransparencyConstantIndex) return (desc.constants[i].bits & TRANSPARENCY_BLEND) != 0u;
+    return false;
+}
+
 pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel, u32 listBits) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Compute;

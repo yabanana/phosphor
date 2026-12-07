@@ -6,9 +6,26 @@
 #include "renderer/transparent_candidates.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <utility>
 
 namespace phosphor {
+
+const char* overflowSkipOwnerName(const char* pass) {
+    if (pass == nullptr) return "unknown";
+    if (std::strcmp(pass, OVERFLOW_PASS_FALLBACK) == 0) return OverflowSkipReport::kOwners[0];
+    if (std::strcmp(pass, OVERFLOW_PASS_RECEIVER_PREPASS) == 0) return OverflowSkipReport::kOwners[1];
+    if (std::strcmp(pass, OVERFLOW_PASS_MATERIAL_RECEIVERS) == 0) return OverflowSkipReport::kOwners[2];
+    return pass;
+}
+
+std::string overflowSkipAbandonedLine(const char* pass, const std::string& label, u32 listBits, const char* reason) {
+    std::string form = label;
+    std::replace(form.begin(), form.end(), ' ', '_');
+    return "OVERFLOW-SKIP HOLD-ABANDONED owner=" + std::string(overflowSkipOwnerName(pass)) + " form=" + form + ":bits=" +
+           std::to_string(listBits) + " reason=" + reason;
+}
 
 std::optional<pipe::PipelineDesc> overflowSkipDesc(const pipe::PipelineDesc& base, u32 listBits) {
     if (base.kind != pipe::PipelineKind::Render) return std::nullopt;
@@ -150,6 +167,7 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
     // F16 R7 (second closing review, item 3): the skip runs on a base the owner did not want (its twin is not the intended pipeline).
     if (skip_ && armed_ && !control_ && !baseIntended && base != pipe::INVALID_PIPELINE) ++fallbacks_;
     lastTwin_ = armed_ && !control_ && base != pipe::INVALID_PIPELINE ? twinOf(cache, base) : pipe::INVALID_PIPELINE;
+    if (armed_ && !control_ && base != pipe::INVALID_PIPELINE) refreshHolds(cache, base); // third closing review, item 3
     const bool valid = lastTwin_ != pipe::INVALID_PIPELINE;
     switch (overflowSkipServe(skip_, valid, valid && cache.isFinal(lastTwin_))) {
     case OverflowSkipServe::Twin:
@@ -188,6 +206,20 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
     return base;
 }
 
+void OverflowSkipPipelines::refreshHolds(OverflowSkipCache& cache, pipe::PipelineHandle base) {
+    // F16 R7 (third closing review, item 3): the holds of the other list-bit values follow the served base as soon as its twins with
+    // those bits are final (the lane requests them: the gate bits of a held edit, TRANSPARENCY_BLEND while a blended material exists
+    // under routed bits); a lookup only, never a request (no allocation).  The frame's own value is refreshed by the Twin case.
+    static constexpr std::array<u32, 3> kValues{TRANSPARENCY_BLEND, TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT,
+                                                TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT | TRANSPARENCY_ROUTE_TRANSMISSIVE};
+    for (const u32 value : kValues) {
+        if (value == listBits_) continue;
+        const auto known = twins_.find((u64{value} << 32) | u64{base});
+        if (known == twins_.end() || known->second == pipe::INVALID_PIPELINE || !cache.isFinal(known->second)) continue;
+        if (Hold* hold = holdFor(value)) *hold = Hold{known->second, base, holdKey_, keyed_};
+    }
+}
+
 bool OverflowSkipPipelines::ready(const OverflowSkipCache& cache) const {
     const bool valid = lastTwin_ != pipe::INVALID_PIPELINE;
     return overflowSkipReady(control_, valid, valid && cache.isFinal(lastTwin_));
@@ -213,9 +245,27 @@ void OverflowSkipPipelines::prewarm(OverflowSkipCache& cache, u32 listBits) {
 bool OverflowSkipPipelines::readyFor(const OverflowSkipCache& cache, u32 listBits) const {
     if (control_) return true;
     if (lastBase_ == pipe::INVALID_PIPELINE) return false;
+    // Third closing review, item 5: a twin that can never become final is abandoned (counted ready, reported once), never waited for.
+    const auto abandon = [&](u64 key, const std::string& label, const char* reason) {
+        if (std::find(abandoned_.begin(), abandoned_.end(), key) != abandoned_.end()) return;
+        abandoned_.push_back(key);
+        std::printf("%s\n", overflowSkipAbandonedLine(pass_, label, listBits, reason).c_str());
+        std::fflush(stdout);
+    };
     const auto finalTwin = [&](pipe::PipelineHandle base) {
-        const auto known = twins_.find((u64{listBits} << 32) | u64{base});
-        return known != twins_.end() && known->second != pipe::INVALID_PIPELINE && cache.isFinal(known->second);
+        const u64 key    = (u64{listBits} << 32) | u64{base};
+        const auto known = twins_.find(key);
+        if (known == twins_.end()) return false; // not requested yet: the lane requests every value the gate waits for (prewarm)
+        if (known->second == pipe::INVALID_PIPELINE) {
+            abandon(key, cache.descriptor(base).label, "no-twin");
+            return true;
+        }
+        if (cache.isFinal(known->second)) return true;
+        if (cache.failed(known->second)) {
+            abandon(key, cache.descriptor(known->second).label, "failed");
+            return true;
+        }
+        return false;
     };
     if (!finalTwin(lastBase_)) return false;
     for (const pipe::PipelineHandle base : laterBases_) // second closing review, item 1: every base a later frame may serve

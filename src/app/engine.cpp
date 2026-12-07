@@ -35,6 +35,7 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/metal_texture_manager.h"
 #include "platform/metal/pipeline_cache.h"
+#include "renderer/transparent_list.h" // F16 R7: transparencyBlendFormDesc (--debug-pipeline-delay)
 #include "platform/metal/scenario_passes.h"
 #include "platform/metal/shader_reloader.h"
 #include "platform/metal/scene_renderer.h"
@@ -262,6 +263,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelineOptions.interactiveQos = options_.compileQosInteractive;
     pipelineOptions.fallbackOnly   = options_.debugFlexiblePipelines;
     pipelineOptions.debugXpcFail   = options_.debugPipelineXpcFail;
+    pipelineOptions.publishDelay   = options_.debugPipelineDelay; // F16 R7 (third closing review, item 2)
+    pipelineOptions.publishDelayChosen = &transparencyBlendFormDesc;
     pipelineOptions.specularMs     = options_.specularMs;
     pipe::forward::setExactMaterialModule(!options_.debugMaterialModuleFast);
     pipe::forward::setExactModuleAllScenes(options_.debugMaterialModuleAll);
@@ -1648,6 +1651,7 @@ bool Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
+        activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldBlendMaterialCount() : 0u); // F16 R7 (third closing review, item 1)
         activeBench_->update(dt, *ecs_);
         // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
         // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.

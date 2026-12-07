@@ -192,6 +192,7 @@ struct SceneStore::Impl {
     std::vector<u32> materialUses_;
     std::vector<u8>  heldBlend_;
     bool blendGateOpen_ = true;
+    bool routedGateOpen_ = true; // F16 R7 (third closing review, item 4): setRoutedBlendGate, a setting like blendGateOpen_
     u32  ttDebugBits_ = 0u; // D10: TT_DEBUG_* bits of the negative control (a setting: survives clear() and rebuilds)
     // F16 (ticket 24): routing settings (kept across clear(), like the gate) and the counts of the APPLIED records.
     bool routingEnabled_ = false, routeAll_ = false;
@@ -423,7 +424,10 @@ struct SceneStore::Impl {
         // is stored (and uploaded) without the bit and remembered in heldBlend_.  An edit that removes the bit, or any edit of a
         // material that already has it applied, is never held.  The held state is settled BEFORE the no-change return, so an edit
         // back to opaque clears it and a held edit re-applied every sync stays a no-op.
-        const bool hold = !blendGateOpen_ && (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND);
+        // F16 R7 (third closing review, item 4): with the routed half closed, an edit that would also route a used material is held
+        // too (setRoutedBlendGate).
+        const bool newlyBlend = (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND);
+        const bool hold = newlyBlend && (!blendGateOpen_ || (!routedGateOpen_ && materialUses_[idx] > 0u && routed(in)));
         if (hold != (heldBlend_[idx] != 0)) {
             heldBlend_[idx] = hold ? u8{1} : u8{0};
             heldCount_ = hold ? heldCount_ + 1u : heldCount_ - 1u;
@@ -1259,7 +1263,7 @@ struct SceneStore::Impl {
         } else {
             // F16 (ticket 06): the gate opened since the last sync: apply every held BLEND edit now, so the material is marked dirty
             // in THIS sync and the counts move (a rebuild applies everything anyway).  Closing the gate never touches a record.
-            if (blendGateOpen_ && heldCount_ > 0)
+            if (blendGateOpen_ && heldCount_ > 0) // a routed hold (routedGateOpen_ closed) stays held in setMaterial
                 for (u32 i = 0; i < materials_.size(); ++i)
                     if (heldBlend_[i]) {
                         GPUMaterial g = materials_[i];
@@ -1726,6 +1730,8 @@ u32 SceneStore::maxDepth() const {
 }
 bool SceneStore::hasEmissive() const { return impl_->emissiveCount_ > 0; }
 void SceneStore::setBlendGate(bool open) { impl_->blendGateOpen_ = open; }
+void SceneStore::setRoutedBlendGate(bool open) { impl_->routedGateOpen_ = open; } // F16 R7 (third closing review, item 4)
+bool SceneStore::transmissionRoutingEnabled() const { return impl_->routingEnabled_; }
 void SceneStore::setTextureTransformDebug(u32 bits) { impl_->ttDebugBits_ = bits; }
 u32 SceneStore::blendMaterialCount() const { return impl_->blendCount_; }
 u32 SceneStore::blendedInstanceCount() const { return impl_->blendedInstances_; }

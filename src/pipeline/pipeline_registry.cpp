@@ -84,6 +84,7 @@ PipelineRegistry::~PipelineRegistry() {
     }
     for (const Completion& c : queue_) release(c.object);
     for (const Completion& c : drained_) release(c.object);
+    for (const Delayed& d : delayed_) release(d.completion.object);
 }
 
 void PipelineRegistry::setReleaser(ReleaseFn release, void* context) {
@@ -182,46 +183,68 @@ void PipelineRegistry::applyCurrent(Entry& e, const Completion& c, u32& changed)
     }
 }
 
+void PipelineRegistry::publish(const Completion& c, u32& changed) {
+    // Statistics: every completion, whatever happens to its object.
+    stats_.compilerCalls += c.compilerCalls;
+    stats_.compileMs += static_cast<double>(c.compileMs);
+    stats_.compileMsMax = std::max(stats_.compileMsMax, c.compileMs);
+    if (!c.object) ++stats_.failures;
+    if (!c.fallback) {
+        switch (c.archive) {
+            case ArchiveOutcome::Hit:         ++stats_.archiveHits; break;
+            case ArchiveOutcome::Miss:        ++stats_.archiveMisses; break;
+            case ArchiveOutcome::Unavailable: ++stats_.archiveUnavailable; break;
+            case ArchiveOutcome::NotTried:    break;
+        }
+    }
+
+    if (c.handle >= entries_.size()) {
+        release(c.object);
+        return;
+    }
+    Entry& e = entries_[c.handle];
+    if (c.generation == e.generation) {
+        applyCurrent(e, c, changed);
+    } else if (reloadPending() && c.generation == pendingGeneration_ && !c.fallback) {
+        // Staged final object of the pending generation.
+        if (!c.object) {
+            reloadFailed_ = true;
+        } else {
+            if (e.staged != c.object) release(e.staged);
+            e.staged     = c.object;
+            e.stagedDone = true;
+        }
+    } else {
+        release(c.object); // stale generation (or a fallback for a pending one)
+    }
+}
+
 u32 PipelineRegistry::drain() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         std::swap(queue_, drained_); // drained_ is empty here; both keep their capacity
     }
     u32 changed = 0;
-    for (const Completion& c : drained_) {
-        // Statistics: every completion, whatever happens to its object.
-        stats_.compilerCalls += c.compilerCalls;
-        stats_.compileMs += static_cast<double>(c.compileMs);
-        stats_.compileMsMax = std::max(stats_.compileMsMax, c.compileMs);
-        if (!c.object) ++stats_.failures;
-        if (!c.fallback) {
-            switch (c.archive) {
-                case ArchiveOutcome::Hit:         ++stats_.archiveHits; break;
-                case ArchiveOutcome::Miss:        ++stats_.archiveMisses; break;
-                case ArchiveOutcome::Unavailable: ++stats_.archiveUnavailable; break;
-                case ArchiveOutcome::NotTried:    break;
-            }
+    // F16 R7 (third closing review, item 2): the delayed completions due at this frame drain (or whose entry a wait expedited) first,
+    // in arrival order; the rest stay held.  Waits drain without advancing the frame, so they publish only expedited entries early.
+    if (!delayed_.empty()) {
+        size_t kept = 0;
+        for (size_t i = 0; i < delayed_.size(); ++i) {
+            const Delayed d = delayed_[i];
+            const bool expedited = d.completion.handle < entries_.size() && entries_[d.completion.handle].expedited;
+            if (d.due <= frame_ || expedited) publish(d.completion, changed);
+            else delayed_[kept++] = d;
         }
-
-        if (c.handle >= entries_.size()) {
-            release(c.object);
+        delayed_.resize(kept);
+    }
+    for (const Completion& c : drained_) {
+        if (delayFrames_ != 0u && delayChosen_ != nullptr && c.handle < entries_.size() && !entries_[c.handle].expedited &&
+            delayChosen_(entries_[c.handle].desc)) {
+            delayed_.push_back(Delayed{c, frame_ + delayFrames_});
+            ++delayedTotal_;
             continue;
         }
-        Entry& e = entries_[c.handle];
-        if (c.generation == e.generation) {
-            applyCurrent(e, c, changed);
-        } else if (reloadPending() && c.generation == pendingGeneration_ && !c.fallback) {
-            // Staged final object of the pending generation.
-            if (!c.object) {
-                reloadFailed_ = true;
-            } else {
-                if (e.staged != c.object) release(e.staged);
-                e.staged     = c.object;
-                e.stagedDone = true;
-            }
-        } else {
-            release(c.object); // stale generation (or a fallback for a pending one)
-        }
+        publish(c, changed);
     }
     drained_.clear();
 
