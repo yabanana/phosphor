@@ -63,6 +63,8 @@ const std::vector<AcceptCase>& acceptTable() {
         {"debug-imageblock max", {"--debug-imageblock", "128", "--render-path", "visibility", "--frames", "4"}},
         {"export-fog", {"--export-fog", "fogdir", "--fog", "on", "--frames", "4"}},
         {"debug-transparency-corrupt unsorted", {"--debug-transparency-corrupt", "unsorted", "--render-path", "visibility"}},
+        // F16.43 decision C: the engine default is legacy lighting, where footprint-lit forces the explicit form
+        {"debug-transparency-corrupt footprint-lit", {"--debug-transparency-corrupt", "footprint-lit", "--render-path", "visibility"}},
         {"debug-transparency-indexed", {"--debug-transparency-indexed", "--render-path", "visibility"}},
         {"debug-meshlets-corrupt tcount", {"--debug-meshlets-corrupt", "tcount", "--render-path", "visibility"}},
         {"debug-particles", {"--debug-particles", "8", "--frames", "8", "--fixed-timestep"}},
@@ -598,6 +600,9 @@ const std::vector<RefuseRow>& refusals() {
          {"--debug-transparency-corrupt", "--upscaler"}},
         {"debug-transparency-corrupt reactive-limit-1 without temporal",
          {"--debug-transparency-corrupt", "reactive-limit-1", "--render-path", "visibility"}, {"--debug-transparency-corrupt", "--upscaler"}},
+        // F16.43 decision C: with a lighting receiver the transparency fragments already take the explicit form (a no-op control)
+        {"debug-transparency-corrupt footprint-lit with a lighting receiver",
+         {"--debug-transparency-corrupt", "footprint-lit", "--render-path", "visibility", "--ao", "gtao"}, {"--debug-transparency-corrupt", "--lighting"}},
         {"debug-transparency-indexed with transparency off", {"--debug-transparency-indexed", "--render-path", "visibility", "--transparency", "off"},
          {"--debug-transparency-indexed", "--transparency"}},
         {"debug-transparency-indexed without visibility", {"--debug-transparency-indexed"}, {"--debug-transparency-indexed", "--render-path"}},
