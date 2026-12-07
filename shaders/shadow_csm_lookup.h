@@ -8,6 +8,12 @@
 //                         and its clip test, the slope-scaled bias; then ONE nearest tap compared with shadowDepthVisible
 //                         (renderer/shadow_math.h): 1 or 0;
 //   csmLookupTap          shadowMapRead (nearest, clamp to edge);   csmLookupMatrix  shadowMatrix.
+// F16.46 (closure attempt 7, WP CSM, D11): the opaque kernel's centre tap now carries the receiver to the centre of the texel it reads along its own
+// plane (shadowPlaneTap, a one-sided carry) and this lookup does NOT: it keeps the F15 receiver statements up to the bias and one nearest tap with the
+// F15 rule (the text-identity test pins that).  The carry removes the self-shadowing of a receiver that is also a caster (a tilted floor reading its own
+// depth); a blended receiver is never in the depth maps (coverage lives in the transmittance map, decision 10), so this tap cannot meet its own depth.
+// Bounded residual: a non-casting blended receiver on a tilted opaque caster reads a shadow edge up to one texel of plane change (texel * slope, in
+// depth) darker than the opaque neighbour does; lit-shadow@csm (LIT-2, blended pane against opaque pane) stays within its gates.
 // MSL only; include after material_shading.h (its `using namespace metal; using namespace phosphor;`).  Included by
 // shaders/transparency_lit_csm.metal only: shaders/shadows.metal and shaders/fog.metal do not change (the fog keeps its point rule).
 #include "renderer/shadow_math.h"

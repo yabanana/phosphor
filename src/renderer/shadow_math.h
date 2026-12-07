@@ -63,12 +63,21 @@ SHADOW_FN float shadowCascadePlaneDzDv(const SHADOW_AS GPUShadowCascade& c, floa
 /// The receiver-plane test of one nearest tap: the receiver's depth raised by the plane's change over (du, dv) (the offset in uv from the receiver to
 /// the centre of the texel read) against that texel's stored depth, with the caller's depth bias (the F15 bias: biasWorld plus a quarter texel * slope).
 /// The carry is ONE-SIDED: a change that would lower the receiver is dropped.  Exact on a plane (a texel the plane descends to is below the receiver
-/// already, one it ascends to is reached by the carry), and it can only turn a shadowed tap lit, never a lit one shadowed: so it never darkens a tap
-/// the F15 rule (the same bias, no carry) lit, which the two-sided carry did on curved receivers (the tangent plane extended over the filter disk
-/// reads the concave neighbour above it as a blocker: ToyCar +0.037 code of mean distance to the RT sun).
+/// already, one it ascends to is reached by the carry), and it can only turn a shadowed tap lit, never a lit one shadowed: so, per tap, it never darkens
+/// a tap the F15 rule (the same bias, no carry) lit, which the two-sided carry did on curved receivers (the tangent plane extended over the filter disk
+/// reads the concave neighbour above it as a blocker: ToyCar +0.037 code of mean distance to the RT sun).  Per pixel the PCSS penumbra estimate also
+/// changes, because the self-blockers it no longer counts used to shrink the average blocker distance.
 SHADOW_FN bool shadowPlaneTapVisible(float receiverDepth, float dzdu, float dzdv, float du, float dv, float storedDepth, float biasDepth) {
     return shadowDepthVisible(receiverDepth + SHADOW_MAX(dzdu * du + dzdv * dv, 0.0f), storedDepth, biasDepth);
 }
+/// Which tap rule a CSM frame uses is SCENE state, not receiver state: the F15.1 receiver-plane filter bias (`SHADOW_FLAG_TRANSMITTANCE_MAP` or
+/// `SHADOW_FLAG_RECEIVER_PLANE_BIAS`: one feature caster anywhere selects it for every receiver) and the F16.46 carry (only without that bias; clear
+/// `SHADOW_FLAG_PLANE_IGNORED`, the negative control, restores the F15 tap everywhere).  The scene-level answer flips at runtime (an async transmit
+/// pipeline becoming visible, a streamed feature caster), and a history sample built under the other rule blends two rules, so the host keys the shadow
+/// history on `shadowTapRuleKey` and the kernel takes the carry from `shadowPlaneCarryActive`: one definition for both.
+PHOSPHOR_GPU_CONSTANT u32 kShadowTapRuleFlags = SHADOW_FLAG_TRANSMITTANCE_MAP | SHADOW_FLAG_RECEIVER_PLANE_BIAS | SHADOW_FLAG_PLANE_IGNORED;
+SHADOW_FN u32 shadowTapRuleKey(u32 flags) { return flags & kShadowTapRuleFlags; }
+SHADOW_FN bool shadowPlaneCarryActive(u32 flags) { return shadowTapRuleKey(flags) == 0u; }
 // A raw solar sample is Bernoulli, so an all-zero/all-one neighborhood is
 // legitimate Monte Carlo noise, not a bound on the expected visibility.
 // Geometry/revision checks reject stale history before this bounded mean.

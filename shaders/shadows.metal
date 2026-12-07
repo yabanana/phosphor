@@ -478,12 +478,17 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     // tilted receiver that is also a caster (the floor) lies up to 0.7071 texel * slope nearer the sun at the texel centre than at its own uv, so
     // about half of the nearest taps (the blocker search's too) read the floor as its own blocker and the sun mask banded 0.52..1.0 along the texel
     // grid.  The tap now raises the receiver's depth to the texel centre along the receiver's plane (a one-sided carry, shadowPlaneTapVisible): exact on a
-    // plane whatever the bias, and it can only light a tap, never darken one the F15 rule lit (a two-sided carry darkened curved receivers:
-    // ToyCar +0.037 code of mean distance to the RT sun, up to 148 codes).  Scenes with the F15.1 receiver-plane filter bias (a transmittance map or
-    // feature casters, `featured`, below) keep that bias and the F15 tap unchanged.  SHADOW_FLAG_PLANE_IGNORED (--debug-csm-plane off) restores the
-    // F15 tap everywhere (negative control).
+    // plane whatever the bias, and, tap by tap, it can only light a tap, never darken one the F15 rule lit (a two-sided carry darkened curved receivers:
+    // ToyCar +0.037 code of mean distance to the RT sun, up to 148 codes).  The pixel is another matter: the PCSS penumbra estimate below changes because
+    // self-blockers no longer count, so a pixel near an occluder's penumbra can read darker than under F15 (the more correct value).  SCOPE (scene
+    // level, shadowPlaneCarryActive): scenes with the F15.1 receiver-plane filter bias (a transmittance map or feature casters, `featured`, below: one
+    // feature caster anywhere selects it for every receiver) keep that bias and the F15 tap unchanged.  Carrying on top of that bias too was measured
+    // (all nine Khronos models change, 32 .. 5426 px, ABeautifulGame +12e-4, Anisotropy +11e-4, ToyCar +4e-4 codes further from the RT sun than F15) and
+    // rejected: the bounded residual is the bias alone leaving ~3 % of the taps of a lit plane shadowed under a high sun at cascade 0.  The rule flips
+    // at runtime, so the host keys the shadow history on shadowTapRuleKey.  SHADOW_FLAG_PLANE_IGNORED (--debug-csm-plane off) restores the F15 tap
+    // everywhere (negative control).
     const bool featured=(p.flags&(SHADOW_FLAG_TRANSMITTANCE_MAP|SHADOW_FLAG_RECEIVER_PLANE_BIAS))!=0u;
-    const bool planar=(p.flags&SHADOW_FLAG_PLANE_IGNORED)==0u&&!featured;
+    const bool planar=shadowPlaneCarryActive(p.flags);
     const float nLight=dot(normal,light);
     const float dzdu=planar?shadowCascadePlaneDzDu(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
     const float dzdv=planar?shadowCascadePlaneDzDv(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;

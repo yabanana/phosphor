@@ -92,8 +92,8 @@ struct ShadowPasses::Impl {
     std::vector<ShadowBounds> casterBounds,changedBounds;
     u64 staticCasterRevision=1;
     u64 capacity=0, casterCapacity=0, graphVersion=1, casterRevision=1, materialRevision=1, lightRevision=1;
-    struct Signal {u64 scene,casters,materials,light,geometry;bool operator==(const Signal&)const=default;};
-    Signal lastSignal{~u64{0},0,0,0,0};u64 signalEpoch=1;
+    struct Signal {u64 scene,casters,materials,light,geometry;u32 tapRule;bool operator==(const Signal&)const=default;}; // F16.46: tapRule = shadowTapRuleKey of the frame's flags
+    Signal lastSignal{~u64{0},0,0,0,0,0};u64 signalEpoch=1;
     u64 previousLightHash=0;
     u32 cachedPipelineGeneration=0;
     u32 selectedSun=~0u;
@@ -372,7 +372,20 @@ struct ShadowPasses::Impl {
         for(u32 i=0;i<lights.size();++i)if(lights[i].type==LIGHT_DIRECTIONAL){selectedSun=i;break;}
         if(selectedSun!=~0u)for(u32 b:std::bit_cast<std::array<u32,sizeof(GPULight)/4>>(lights[selectedSun])){hash^=b;hash*=1099511628211ull;}
         if(hash!=previousLightHash){++lightRevision;previousLightHash=hash;}
-        const Signal signal{f.scene,casterRevision,materialRevision,lightRevision,rt?rt->geometryRevision():0};
+        // F16.46 (WP CSM review): the caster scan below sets hasFeatureCasters / hasTransmissive for THIS frame, so it runs before the history key is
+        // formed (the tap rule of a flip frame is then in the key of that same frame).
+        // F16 ticket 18b (ticket 22's readiness set): on the cascaded path the transmittance-map pipelines are requested as soon as instances
+        // request a blended caster (applied or held by the blend gate), so a held BLEND edit is applied only once the map can draw it.
+        const bool transparencyEffective=options.visibility&&options.transparency;
+        const bool coverageRequested=settings.mode==ShadowTechnique::Cascaded&&
+            blendedCastersRequested(transparencyEffective,store.blendedInstanceCount(),transparencyEffective?store.heldBlendInstanceCount():0u);
+        if(coverageRequested)requestTransmitPipelines();
+        fullCasterBounds(store,f);
+        coverageMap=!coverageRequested||(pipelines.isFinal(transmitIndexed)&&pipelines.isFinal(transmitMesh)); // F16 ticket 18b: final pipelines only (directive R20)
+        // F16.46 (WP CSM review): the tap rule of the CSM kernel is scene state (a feature caster anywhere selects the F15.1 bias for every receiver, which
+        // switches the carry off) and flips at runtime (async transmit pipelines, streaming): a flip restarts the history like a light or caster change.
+        const u32 tapRuleFlags=(hasTransmissive?SHADOW_FLAG_TRANSMITTANCE_MAP:0u)|(hasFeatureCasters?SHADOW_FLAG_RECEIVER_PLANE_BIAS:0u)|(!options.debugCsmPlane?SHADOW_FLAG_PLANE_IGNORED:0u);
+        const Signal signal{f.scene,casterRevision,materialRevision,lightRevision,rt?rt->geometryRevision():0,shadowTapRuleKey(tapRuleFlags)};
         if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;
         // F15 ticket 24: the temporal kernel and its history record layout follow the feature union (see shadows.metal); a change of layout
         // (a material edit that adds or removes glass) restarts every history, whatever the kernel that serves the transition frame.
@@ -400,14 +413,6 @@ struct ShadowPasses::Impl {
         std::memcpy(params.lightDirection,glm::value_ptr(toward),12);params.lightDirection[3]=settings.sunAngularRadius;
         ShadowCamera camera;camera.inverseViewProjection=glm::inverse(glm::make_mat4(f.unjitteredVP));camera.position=glm::make_vec3(f.constants.cameraPosition);
         camera.forward=-glm::vec3(glm::inverse(glm::make_mat4(f.constants.view))[2]);camera.nearPlane=f.nearPlane;
-        // F16 ticket 18b (ticket 22's readiness set): on the cascaded path the transmittance-map pipelines are requested as soon as instances
-        // request a blended caster (applied or held by the blend gate), so a held BLEND edit is applied only once the map can draw it.
-        const bool transparencyEffective=options.visibility&&options.transparency;
-        const bool coverageRequested=settings.mode==ShadowTechnique::Cascaded&&
-            blendedCastersRequested(transparencyEffective,store.blendedInstanceCount(),transparencyEffective?store.heldBlendInstanceCount():0u);
-        if(coverageRequested)requestTransmitPipelines();
-        fullCasterBounds(store,f);
-        coverageMap=!coverageRequested||(pipelines.isFinal(transmitIndexed)&&pipelines.isFinal(transmitMesh)); // F16 ticket 18b: final pipelines only (directive R20)
         const auto cascades=makeShadowCascades(camera,toward,settings,casterBounds);std::copy(cascades.begin(),cascades.end(),params.cascades);
         params.width=f.width;params.height=f.height;params.slotCount=store.slotCapacity();params.meshCount=geometry.size();
         params.candidateCapacity=mesh.capacity();params.materialCount=store.materials().size();params.frameIndex=f.index;
