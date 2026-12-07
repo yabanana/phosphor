@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""R7 residual review: synthetic logs for r7_rig_verdict.py (python3 -I test_r7_rig_verdict.py).
+
+Proves the judge's negative controls: a late rig without a ROUTE-LATE line (the schedule never ran: a bench re-entry) is never GREEN and
+never a met control; a delay rig whose PIPELINE-DELAY line shows nothing delayed is never GREEN and never a met control; a hold rig needs
+its ROUTE-HOLD edit / applied lines and the TRANSPARENCY-ROUTE-HOLD count.
+"""
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import r7_rig_verdict as judge  # noqa: E402
+
+OWNERS_ZERO = {"misses": 0, "holds": 0, "fallbacks": 0, "neutral_holds": 0, "measured_misses": 0, "measured_holds": 0,
+               "measured_fallbacks": 0, "measured_neutral_holds": 0}
+
+
+def report(deferred=0, fallback_draws=0, verdict="PASS"):
+    skip = {"verdict": verdict}
+    for o in judge.OWNERS:
+        skip[o] = dict(OWNERS_ZERO)
+    return {"overflow_skip": skip, "pipelines": {"measured": {"fallbackDraws": fallback_draws}}, "transparency": {"deferred_draws": deferred},
+            "gpu_allocations": 0, "meshlets": {"overflow_frames": 10}}
+
+
+GATE = "TRANSPARENCY-GATE held-frames {h} | applies {a} | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations 0"
+SOLO_TAIL = ["GPU-SCENE checks 20 | failures 0 | PASS", "PIPELINES x | overflow-skip PASS", "EXIT 1"]
+
+
+class Judge(unittest.TestCase):
+    def run_judge(self, kind, expect, lines, rep, rc=1, min_held="1", delayed="0"):
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "r.log")
+            js = os.path.join(d, "r.json")
+            with open(log, "w") as f:
+                f.write("\n".join(lines) + "\n")
+            with open(js, "w") as f:
+                json.dump(rep, f)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = judge.main(["j", kind, "T", expect, str(rc), log, js, min_held, delayed])
+            return code, out.getvalue()
+
+    # late: the schedule's line is required
+    def test_late_pass_needs_route_late(self):
+        base = [GATE.format(h=3, a=1), "EXIT 1"]
+        code, out = self.run_judge("late", "pass", base + ["ROUTE-LATE add-frame 30 applied-frame 33 unroute-frame 34 held-observed 3"],
+                                   report(deferred=3))
+        self.assertEqual(code, 0, out)
+        code, out = self.run_judge("late", "pass", base, report(deferred=3))
+        self.assertEqual(code, 1, out)
+        self.assertIn("no ROUTE-LATE line", out)
+
+    def test_late_control_without_schedule_is_invalid(self):
+        lines = [GATE.format(h=0, a=0), "Transparent draw skipped", "EXIT 1"]
+        code, out = self.run_judge("late", "fail", lines, report())
+        self.assertEqual(code, 1, out)
+        self.assertIn("INVALID", out)
+        code, out = self.run_judge("late", "fail", lines + ["ROUTE-LATE add-frame 30 applied-frame 30 unroute-frame 31 held-observed 0"], report())
+        self.assertEqual(code, 0, out)
+        self.assertIn("FAILS-AS-REQUIRED", out)
+
+    def test_late_ref_needs_declared(self):
+        code, out = self.run_judge("late", "ref", [GATE.format(h=0, a=0), "EXIT 1"], report())
+        self.assertEqual(code, 1, out)
+        code, out = self.run_judge("late", "ref", [GATE.format(h=0, a=0), "ROUTE-LATE declared unroute-frame 31", "EXIT 1"], report())
+        self.assertEqual(code, 0, out)
+
+    # the delay's evidence
+    def test_delay_required(self):
+        base = [GATE.format(h=3, a=1), "ROUTE-LATE add-frame 30 applied-frame 33 unroute-frame 34 held-observed 3", "EXIT 1"]
+        acted = "PIPELINE-DELAY frames 3 | delayed 12 | pending 0 | abandoned-twins 0"
+        idle = "PIPELINE-DELAY frames 3 | delayed 0 | pending 0 | abandoned-twins 0"
+        self.assertEqual(self.run_judge("late", "pass", base + [acted], report(deferred=3), delayed="1")[0], 0)
+        code, out = self.run_judge("late", "pass", base + [idle], report(deferred=3), delayed="1")
+        self.assertEqual(code, 1, out)
+        self.assertIn("the delay did not act", out)
+        code, out = self.run_judge("late", "pass", base, report(deferred=3), delayed="1")
+        self.assertEqual(code, 1, out)
+        # not required: no line is fine
+        self.assertEqual(self.run_judge("late", "pass", base, report(deferred=3))[0], 0)
+        # a control whose delay did not act is invalid, even with failure evidence
+        ctl = [GATE.format(h=0, a=0), "ROUTE-LATE add-frame 30 applied-frame 30 unroute-frame 31 held-observed 0", "Transparent draw skipped", idle]
+        code, out = self.run_judge("late", "fail", ctl, report(), delayed="1")
+        self.assertEqual(code, 1, out)
+        self.assertIn("INVALID", out)
+
+    # hold
+    HOLD_OK = ["ROUTE-HOLD trans edit at frame 30", "ROUTE-HOLD trans add-frame 30 applied-frame 33 held-observed 3",
+               "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0"]
+
+    def test_hold_pass(self):
+        code, out = self.run_judge("hold", "pass", [GATE.format(h=3, a=1)] + self.HOLD_OK + SOLO_TAIL, report(deferred=3), min_held="3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("GREEN", out)
+
+    def test_hold_pass_needs_every_line(self):
+        for drop in range(3):
+            lines = [GATE.format(h=3, a=1)] + [l for i, l in enumerate(self.HOLD_OK) if i != drop] + SOLO_TAIL
+            code, out = self.run_judge("hold", "pass", lines, report(deferred=3))
+            self.assertEqual(code, 1, (drop, out))
+        lines = [GATE.format(h=3, a=1)] + self.HOLD_OK + ["ROUTE-HOLD FAIL trans add-frame 30 still held at frame 220 (bound 189 frames)"] + SOLO_TAIL
+        self.assertEqual(self.run_judge("hold", "pass", lines, report(deferred=3))[0], 1)
+        # held fewer frames than required, a skipped draw, a list-deferred fallback use
+        self.assertEqual(self.run_judge("hold", "pass", [GATE.format(h=1, a=1)] + self.HOLD_OK + SOLO_TAIL, report(deferred=1), min_held="3")[0], 1)
+        self.assertEqual(self.run_judge("hold", "pass", [GATE.format(h=3, a=1)] + self.HOLD_OK + SOLO_TAIL, report(deferred=4))[0], 1)
+        listed = ["Pipeline fallback use 1: transparent candidate list deferred (kernels not final)"]
+        self.assertEqual(self.run_judge("hold", "pass", [GATE.format(h=3, a=1)] + self.HOLD_OK + listed + SOLO_TAIL, report(deferred=3))[0], 1)
+
+    def test_hold_control(self):
+        listed = ["Pipeline fallback use 1: transparent candidate list deferred (kernels not final)"]
+        made = ["ROUTE-HOLD trans edit at frame 30", "ROUTE-HOLD trans add-frame 30 applied-frame 29 held-observed 0"]
+        code, out = self.run_judge("hold", "fail", [GATE.format(h=0, a=0)] + made + listed + SOLO_TAIL, report())
+        self.assertEqual(code, 0, out)
+        self.assertIn("FAILS-AS-REQUIRED", out)
+        # no evidence: not met; the delta never made: invalid
+        self.assertEqual(self.run_judge("hold", "fail", [GATE.format(h=0, a=0)] + made + SOLO_TAIL, report())[0], 1)
+        code, out = self.run_judge("hold", "fail", [GATE.format(h=0, a=0)] + listed + SOLO_TAIL, report())
+        self.assertEqual(code, 1, out)
+        self.assertIn("INVALID", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

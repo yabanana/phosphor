@@ -30,6 +30,15 @@
 #   late-identity / -d3           non-temporal (tools/f16_raster_toggle_check.py's APP), forced overflow, no archive, API validation,
 #                                 delay 0 / 3: late=1 judged as late-lit, late=1/declared=1 as the reference, HDR frame 239 byte-identical.
 #   late-control                  late-identity's late=1 + blend-gate-off + delay 3: must miss or skip.
+#   hold-K / hold-K-d3            (R7 residual review) route-toggle/hold=K, K in trans liquid thick spawn own move rebuild: a BLEND-only
+#                                 load (blend-only's lit preset), one routed delta at update 30 that the generalised routed half holds
+#                                 until its routed kernels, lit pair at the target union, twins, BLEND forms (and, for liquid, the
+#                                 opaque depth copy) are final; API + shader validation, forced overflow, delay 0 / 3: the hold kind's
+#                                 checks (applies 1, held-frames >= 1 / >= 3, ROUTE-HOLD applied line, TRANSPARENCY-ROUTE-HOLD count, no
+#                                 skipped draw, no list-deferred fallback use, solo pass checks).
+#   hold-K-control                hold-K-d3 + blend-gate-off (the routed half open too: the delta applies at once): must miss, skip or
+#                                 defer the list, with the delta made.
+#   Every -d3 rig and every control (delay 3) also requires "PIPELINE-DELAY ... delayed D" with D > 0 (the delay acted).
 # Last line "R7-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation, 1 otherwise, 2 usage.
 set -u
 (( $# == 3 )) || { echo "usage: r7-rigs.sh BINARY OUTDIR RIG"; exit 2; }
@@ -51,6 +60,7 @@ BO=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh -
     --gi-grid 16x8x16 --gi-rays 64 --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720
     --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --transparency on --transmission auto
     --material-scenario route-toggle/solo=1 --material-toggle-every 30 --frames 200 --warmup 20 --debug-gpu-scene 10 --offscreen)
+HB=(${BO[1,-12]} --material-toggle-every 30 --frames 200 --warmup 20 --debug-gpu-scene 10 --offscreen) # BO without its scenario (hold-K)
 OVF=(--debug-meshlets 1 --debug-meshlets-corrupt count)
 D3=(--debug-pipeline-delay 3)
 VAL=(MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog PHOSPHOR_TRACE_FALLBACK_USE=1)
@@ -67,13 +77,14 @@ run() { # KIND TAG EXPECT COMMAND...: a warm pass, then the judged engine run an
   local i
   for (( i = 1; i < $#; ++i )); do [[ ${@[i]} == --capture-linear ]] && rm -f ${@[i+1]}; done
   "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1; local rc=$?
-  python3 -I $HERE/r7_rig_verdict.py $kind $tag $expect $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1}
+  python3 -I $HERE/r7_rig_verdict.py $kind $tag $expect $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0}
 }
 identity() { # SUFFIX DELAY-ARGS...: late=1 and late=1/declared=1, both judged, frame 239 compared
   local sfx=$1; shift
   rm -f $OUT/nl$sfx.pfm $OUT/nd$sfx.pfm
-  run late NL$sfx pass env $API $BIN $NT $OVF "$@" --material-scenario route-toggle/late=1 --capture-linear $OUT/nl$sfx.pfm --capture-linear-frame 239 || ok=0
+  DELAYED=${IDELAY:-0} run late NL$sfx pass env $API $BIN $NT $OVF "$@" --material-scenario route-toggle/late=1 --capture-linear $OUT/nl$sfx.pfm --capture-linear-frame 239 || ok=0
   run late ND$sfx ref env $API $BIN $NT $OVF "$@" --material-scenario route-toggle/late=1/declared=1 --capture-linear $OUT/nd$sfx.pfm --capture-linear-frame 239 || ok=0
+  # (the reference requests no run-time TRANSPARENCY_BLEND form: DELAYED is required of late=1 only, through IDELAY)
   if [[ -s $OUT/nl$sfx.pfm && -s $OUT/nd$sfx.pfm ]] && cmp -s $OUT/nl$sfx.pfm $OUT/nd$sfx.pfm; then echo "frame 239 HDR: late=1 and late=1/declared=1 byte-identical"
   else echo "frame 239 HDR: late=1 and late=1/declared=1 DIFFER (or a capture is missing)"; ok=0; fi
   rm -f $OUT/nl$sfx.pfm $OUT/nd$sfx.pfm
@@ -85,18 +96,26 @@ case $RIG in
   solo-ao) run solo AO pass env $ARCH $BIN $SOLO $OVF || ok=0;;
   solo-vc) run solo VC fail env $VAL $BIN $SOLO $OVF --debug-transparency-corrupt no-full-twins || ok=0;;
   blend-only) run blendonly BO pass env $VAL $BIN $BO $OVF || ok=0;;
-  blend-only-d3) MIN_HELD=3 run blendonly BO3 pass env $VAL $BIN $BO $OVF $D3 || ok=0;;
-  blend-only-control) run blendonly BC3 fail env $VAL $BIN $BO $OVF $D3 --debug-transparency-corrupt blend-gate-off || ok=0;;
+  blend-only-d3) MIN_HELD=3 DELAYED=1 run blendonly BO3 pass env $VAL $BIN $BO $OVF $D3 || ok=0;;
+  blend-only-control) DELAYED=1 run blendonly BC3 fail env $VAL $BIN $BO $OVF $D3 --debug-transparency-corrupt blend-gate-off || ok=0;;
   late-lit) run late LA pass env $VAL $BIN $LIT $OVF || ok=0;;
-  late-lit-d3) run late LA3 pass env $VAL $BIN $LIT $OVF $D3 || ok=0;;
-  late-lit-control) run late LC3 fail env $VAL $BIN $LIT $OVF $D3 --debug-transparency-corrupt blend-gate-off || ok=0;;
+  late-lit-d3) DELAYED=1 run late LA3 pass env $VAL $BIN $LIT $OVF $D3 || ok=0;;
+  late-lit-control) DELAYED=1 run late LC3 fail env $VAL $BIN $LIT $OVF $D3 --debug-transparency-corrupt blend-gate-off || ok=0;;
   late-identity) identity "";;
-  late-identity-d3) identity 3 $D3;;
-  late-control) run late NC3 fail env $API $BIN $NT $OVF $D3 --material-scenario route-toggle/late=1 --debug-transparency-corrupt blend-gate-off || ok=0;;
+  late-identity-d3) IDELAY=1 identity 3 $D3;;
+  late-control) DELAYED=1 run late NC3 fail env $API $BIN $NT $OVF $D3 --material-scenario route-toggle/late=1 --debug-transparency-corrupt blend-gate-off || ok=0;;
+  hold-trans|hold-liquid|hold-thick|hold-spawn|hold-own|hold-move|hold-rebuild)
+    run hold H-${RIG#hold-} pass env $VAL $BIN $HB $OVF --material-scenario route-toggle/hold=${RIG#hold-} || ok=0;;
+  hold-*-d3)
+    k=${${RIG#hold-}%-d3}
+    MIN_HELD=3 DELAYED=1 run hold H3-$k pass env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=$k || ok=0;;
+  hold-*-control)
+    k=${${RIG#hold-}%-control}
+    DELAYED=1 run hold HC3-$k fail env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=$k --debug-transparency-corrupt blend-gate-off || ok=0;;
   *) echo "unknown rig $RIG"; exit 2;;
 esac
 case $RIG in
-  solo-vc|blend-only-control|late-lit-control|late-control) (( ok )) && echo "R7-RIG $RIG FAILS-AS-REQUIRED" || echo "R7-RIG $RIG RED: the control did not fail";;
+  solo-vc|blend-only-control|late-lit-control|late-control|hold-*-control) (( ok )) && echo "R7-RIG $RIG FAILS-AS-REQUIRED" || echo "R7-RIG $RIG RED: the control did not fail";;
   *) (( ok )) && echo "R7-RIG $RIG GREEN" || echo "R7-RIG $RIG RED";;
 esac
 (( ok )) && exit 0 || exit 1

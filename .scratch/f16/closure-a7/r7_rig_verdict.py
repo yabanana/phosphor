@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """R7 (closure attempt 7): the judge of one run of the R7 rigs (.scratch/f16/closure-a7/r7-rigs.sh).  Stdlib only, CPU only.
 
-  python3 -I r7_rig_verdict.py KIND TAG EXPECT RC LOG REPORT_JSON [MIN_HELD]
+  python3 -I r7_rig_verdict.py KIND TAG EXPECT RC LOG REPORT_JSON [MIN_HELD [DELAYED]]
+
+DELAYED 1 (the --debug-pipeline-delay rigs, pass and fail alike; R7 residual review): the run must print "PIPELINE-DELAY frames N | delayed D
+| ..." with D > 0 (the delay acted), else the run is RED / INVALID.
 
 KIND solo: route-toggle/blend=1/solo=1 (first toggle measured).  TAG VN = no forced overflow, any other tag = forced overflow
            (--debug-meshlets-corrupt count, exit 1 from the MESHLETS control by design).
@@ -24,7 +27,14 @@ KIND late: route-toggle/late=1 (routed-only load, BLEND add at update N, the rou
                uncovered-blend frames 0), TRANSPARENCY-GATE applies == 1 (the add was held by at least one sync and applied once), one
                ROUTE-LATE line with U == P + 1 > A and H >= 1, no ROUTE-LATE FAIL, exit 1 with EXIT 1, no validation / error line.
   EXPECT ref:  the declared reference (/declared=1): as pass, with applies 0 and its "ROUTE-LATE declared unroute-frame U" line.
-  EXPECT fail: the control -- a miss, a not-served warning, a skipped draw, or an applied-absent / uncovered frame.
+  EXPECT fail: the control -- a miss, a not-served warning, a skipped draw, or an applied-absent / uncovered frame; and the schedule ran
+               (a ROUTE-LATE line: R7 residual review -- a run without one, e.g. a bench re-entry that never re-ran the add, is never a
+               pass and never a met control).
+KIND hold: route-toggle/hold=K (R7 residual review: one routed delta at update N on a BLEND-only load), forced overflow.
+  EXPECT pass: blendonly's pass checks (applies 1, held-frames >= MIN_HELD, no skipped draw, no applied-absent / uncovered frame, no
+               list-deferred fallback use, the solo checks), exactly one "ROUTE-HOLD K add-frame A applied-frame P held-observed H" line
+               with P >= A and H >= 1, no ROUTE-HOLD FAIL, and a TRANSPARENCY-ROUTE-HOLD line counting the hold (edits + placements >= 1).
+  EXPECT fail: the control -- blendonly's failure evidence, and the delta was made (a "ROUTE-HOLD K edit at frame F" line).
 Prints its observations and a last line "R7-RUN <TAG> GREEN | RED: ... | FAILS-AS-REQUIRED | DID-NOT-FAIL"; exit 0 when the run met
 EXPECT, 1 otherwise.
 """
@@ -44,6 +54,7 @@ def owner(skip, name, key):
 def main(argv):
     kind, tag, expect, rc, log_path, json_path = argv[1], argv[2], argv[3], int(argv[4]), argv[5], argv[6]
     min_held = int(argv[7]) if len(argv) > 7 else 1
+    delayed_required = len(argv) > 8 and argv[8] == "1"
     text = open(log_path, errors="replace").read()
     lines = text.splitlines()
     try:
@@ -69,6 +80,34 @@ def main(argv):
     held, applies, absent, uncovered = (int(g) for g in gate.groups()) if gate else (0, 0, 0, 0)
     deferred = (report.get("transparency") or {}).get("deferred_draws")
     skipped = deferred - held if deferred is not None else None
+    # R7 residual review: the delay's evidence on the delay rigs (pass and fail alike).
+    delay = re.search(r"^PIPELINE-DELAY frames (\d+) \| delayed (\d+) \| pending (\d+) \| abandoned-twins (\d+)$", text, re.M)
+    if delayed_required:
+        print(f"  PIPELINE-DELAY {delay.groups() if delay else 'missing'}")
+        if not delay or int(delay.group(2)) == 0:
+            if expect == "fail":
+                print(f"R7-RUN {tag} DID-NOT-FAIL: INVALID (the delay did not act: {delay.group(0) if delay else 'no PIPELINE-DELAY line'})")
+                return 1
+            red.append("the delay did not act (PIPELINE-DELAY delayed 0 or missing)")
+    if kind == "hold":
+        edits = re.findall(r"^ROUTE-HOLD (\w+) edit at frame (\d+)$", text, re.M)
+        lines_ = re.findall(r"^ROUTE-HOLD (\w+) add-frame (\d+) applied-frame (\d+) held-observed (\d+)$", text, re.M)
+        hold_fail = [l for l in lines if l.startswith("ROUTE-HOLD FAIL")]
+        counted = re.search(r"^TRANSPARENCY-ROUTE-HOLD edits (\d+) \| placements (\d+) \| held-last (\d+)$", text, re.M)
+        print(f"  ROUTE-HOLD edits {edits or 'none'} | applied {lines_ or 'none'} | FAIL {hold_fail or 'none'} | counted "
+              f"{counted.groups() if counted else 'none'}")
+        if expect == "fail" and not edits:
+            print(f"R7-RUN {tag} DID-NOT-FAIL: INVALID (no ROUTE-HOLD edit line: the delta was never made)")
+            return 1
+        if expect != "fail":
+            if len(edits) != 1: red.append(f"{len(edits)} ROUTE-HOLD edit lines")
+            if hold_fail: red.append("ROUTE-HOLD FAIL (the delta was not applied within the bound)")
+            if len(lines_) != 1: red.append(f"{len(lines_)} ROUTE-HOLD applied lines (missing: the delta was never applied or observed)")
+            else:
+                _, a, p, h = lines_[0]
+                if not (int(p) >= int(a) and int(h) >= 1): red.append(f"ROUTE-HOLD add {a} applied {p} held-observed {h}")
+            if not counted or int(counted.group(1)) + int(counted.group(2)) < 1: red.append("the hold is not counted (TRANSPARENCY-ROUTE-HOLD)")
+        kind = "blendonly"
     if kind == "blendonly":
         listed = sum(n for r, n in reasons.items() if r.startswith("transparent candidate list deferred"))
         print(f"  gate held-frames {held} applies {applies} applied-absent {absent} uncovered {uncovered} | deferred_draws {deferred} -> "
@@ -112,7 +151,11 @@ def main(argv):
         print(f"  overflow-skip misses {misses} holds {holds} neutral {neutral} fallbacks {fallbacks} not-served {not_served} | gate held-frames "
               f"{held} applies {applies} applied-absent {absent} uncovered {uncovered} | deferred_draws {deferred} -> skipped {skipped} "
               f"(warnings {warned})")
+        late_any = re.findall(r"^ROUTE-LATE (add-frame|FAIL|declared)", text, re.M)
         if expect == "fail":
+            if not late_any:  # R7 residual review: the schedule never ran (e.g. a bench re-entry): not a met control
+                print(f"R7-RUN {tag} DID-NOT-FAIL: INVALID (no ROUTE-LATE line: the schedule never ran)")
+                return 1
             met = bool(misses or not_served or (skipped or 0) > 0 or warned or absent or uncovered)
             print(f"R7-RUN {tag} {'FAILS-AS-REQUIRED' if met else 'DID-NOT-FAIL'}")
             return 0 if met else 1
@@ -124,6 +167,7 @@ def main(argv):
         late_fail = [l for l in lines if l.startswith("ROUTE-LATE FAIL")]
         print(f"  ROUTE-LATE {late or declared or 'none'} | ROUTE-LATE FAIL {late_fail or 'none'}")
         if late_fail: red.append("ROUTE-LATE FAIL (the add was not applied within the bound)")
+        if not late_any: red.append("no ROUTE-LATE line (the schedule never ran)")
         if expect == "pass":
             if applies != 1: red.append(f"applies {applies} (the add must be held, then applied once)")
             if len(late) != 1: red.append(f"{len(late)} ROUTE-LATE lines")
