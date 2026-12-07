@@ -128,14 +128,19 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 #     0.6797 and the filtered base alpha 0 or 0.000245 (1/4080): cut or kept.  Raster derivatives at a primitive edge depend on the draw
 #     (the helper-lane note of OPT-2.0, analytic derivatives, not authorised in F16).
 #   - C1-LEGACY-VC / A9-LEGACY-VC (column `legacy-vc`, native and Apple9): the footprint check on ClearCoatTest's vertex-colour twin
-#     (vc_twin_files: COLOR_0 on VC_MATERIAL's primitive only, rgb 1, alpha 0 on the vertices above mesh-local y VC_ZERO_Y, 1 below), so
-#     the opaque alpha test is visibility_alpha_vc_fs and the rows come from transparency_lit_fs_vc (the helper's legacy vertex-colour
-#     branch, which no corpus model reaches).  The twin's notex rows lose the zero-alpha triangles, so the layers come from the plain
-#     model's {base}c1-rows-notex (same rig and geometry): the twin's notex rows must hold no more rows than it on any pixel, and the
-#     zero-alpha region (rows in the plain notex, none in the twin's) needs VC_MIN_PIXELS, or the check does not exercise the vertex
-#     alpha.  Controls: `legacy-vc-footprint-lit` / `a9-legacy-vc-footprint-lit` (the explicit form forced, as above) and
-#     `legacy-vc-nocolor` / `a9-legacy-vc-nocolor` (the plain model's rows, a fragment that ignores COLOR_0: the zero-alpha region keeps
-#     rows the opaque test cuts) must fail.
+#     (vc_twin_files: VC_MATERIAL's primitive without the base plate, as the sl twin below, and with COLOR_0: rgb 1, alpha 0 on the
+#     vertices above mesh-local y VC_ZERO_Y, 1 below), so the opaque alpha test is visibility_alpha_vc_fs and the rows come from
+#     transparency_lit_fs_vc (the helper's legacy vertex-colour branch, which no corpus model reaches).  The twin's notex rows lose the
+#     zero-alpha triangles, so the layers come from its reference, the same geometry without COLOR_0 (the sl scene) captured in the
+#     same column and family: {ref}c1-rows-notex, {ref}c1-rows with ref = VC_PREFIXES[prefix].  The twin's notex rows must hold no more
+#     rows than the reference on any pixel, and the zero-alpha region (rows in the reference notex, none in the twin's) needs
+#     VC_MIN_PIXELS, or the check does not exercise the vertex alpha.  G43b round 2, run g-1 (the first design kept the plate and the
+#     zero region above y 0.3): 94 zero-alpha pixels and 504 undecided ones (the plate behind every zero-alpha front surface), INVALID.
+#     Without the plate the region is single-layer; VC_ZERO_Y -0.2 gives about 1700 zero-alpha pixels (CPU raster of the rig) and puts
+#     the quad-derivative pixel 741,240 (below) in it, so the vertex alpha cuts it on both sides whatever the derivatives, while the
+#     lit control's two pixels at y -0.3 .. -0.47 keep vertex alpha 1.  Controls: `legacy-vc-footprint-lit` /
+#     `a9-legacy-vc-footprint-lit` (the explicit form forced, as above) and `legacy-vc-nocolor` / `a9-legacy-vc-nocolor` (the
+#     reference's rows, a fragment that ignores COLOR_0: the zero-alpha region keeps rows the opaque test cuts) must fail.
 #   - Undecided pixels (0 < r < n) are pinned: UNDECIDED_LIMITS per (prefix, model) at the G43b final run's counts (any other pair: 0),
 #     one more FAILs; they do not count as discriminating for the no-discriminating-pixel guard.  The rows carry no per-row identity
 #     (--oit-debug rows counts rows), so C1-LEGACY-LAYERS (column `legacy-layers`) decides them on ClearCoatTest's single-layer twin
@@ -155,9 +160,9 @@ UNDECIDED_LIMITS = {("lg-", "ClearCoatTest"): 23, ("a9-lg-", "ClearCoatTest"): 2
 SL_PLATE_Z = 0.05
 LAYER_TWINS = {"lg-": "lg-sl-", "lg-tt-": "lg-sl-tt-"}
 VC_MATERIAL = "Partial_Coating"
-VC_ZERO_Y = 0.3
+VC_ZERO_Y = -0.2
 VC_MIN_PIXELS = 200
-VC_PREFIXES = {"lg-vc-": "lg-", "a9-lg-vc-": "a9-lg-"}
+VC_PREFIXES = {"lg-vc-": "lg-vc-ref-", "a9-lg-vc-": "a9-lg-vc-ref-"}
 LEGACY_FLAGS = (("--shadows", "off"), ("--lighting", "legacy"), ("--reflections", "off"), ("--lighting-denoise", "off"))
 LEGACY_TEXELS = ((729, 292), (732, 293))
 LEGACY_TT_TRANSFORM = {"offset": [0.25, 0.1], "rotation": 0.5, "scale": [1.5, 0.75]}
@@ -282,6 +287,10 @@ for _prefix, _family, _extra, _env in (("lg-vc-", "native", (), {}), ("a9-lg-vc-
     for _suffix, _args in (("c0", _OFF), ("c0-mask", _OFF + _OVERRIDE), ("c0-mask-edge", _OFF + _OVERRIDE_EDGE), ("c1-rows", _ROWS),
                            ("c1-rows-notex", _ROWS + _OVERRIDE_NOTEX), ("c1-rows-lit", _ROWS + _LIT)):
         _folder(f"{_prefix}{_suffix}", _family, "legacy-vc", "cc", engine_args=_args + _extra, edits=LEGACY_FLAGS, env=_env, scene="vc")
+    # the reference: the twin's geometry without COLOR_0 (the sl scene), its rows and its layers
+    for _suffix, _args in (("c1-rows", _ROWS), ("c1-rows-notex", _ROWS + _OVERRIDE_NOTEX)):
+        _folder(f"{VC_PREFIXES[_prefix]}{_suffix}", _family, "legacy-vc", "cc", engine_args=_args + _extra, edits=LEGACY_FLAGS, env=_env,
+                scene="sl")
 # the single-layer twin (scene "sl"), plain and with the texture transform: the footprint folders of lg- and lg-tt-
 for _prefix, _args_of in (("lg-sl-", (_OFF, _OFF + _OVERRIDE, _OFF + _OVERRIDE_EDGE, _ROWS, _ROWS + _OVERRIDE_NOTEX)),
                           ("lg-sl-tt-", (_OFF + _OVERRIDE_TT, _OFF + _OVERRIDE_TT_MASK, _OFF + _OVERRIDE_TT_EDGE, _ROWS + _OVERRIDE_TT,
@@ -389,9 +398,10 @@ def twin_files(corpus_dir, kind):
     """{file name: bytes} of a ClearCoatTest twin, written next to twin_scene_path: the glTF with VC_MATERIAL's primitive changed, its
     buffer with the new data appended, and copies of the images (relative URIs).  The POSITION accessor is shared with the other samples,
     which stay as they are; the rig frames the same bounds, so the camera is ClearCoatTest's.
-      vc (column legacy-vc): one more accessor, COLOR_0 (float VEC4, rgb 1, alpha 0 on the vertices whose mesh-local y exceeds VC_ZERO_Y,
-         1 otherwise).
-      sl (column legacy-layers): a new index accessor without the triangles whose three vertices lie below mesh-local z SL_PLATE_Z."""
+      sl (columns legacy-layers, legacy-vc): a new index accessor without the triangles whose three vertices lie below mesh-local z
+         SL_PLATE_Z.
+      vc (column legacy-vc): the sl index accessor and COLOR_0 (float VEC4, rgb 1, alpha 0 on the vertices whose mesh-local y exceeds
+         VC_ZERO_Y, 1 otherwise)."""
     source = corpus.gltf_path(absolute(corpus_dir), CC)
     if source is None:
         raise CorpusError(f"{CC} has no glTF file under {corpus_dir}/{CC}/glTF")
@@ -402,8 +412,8 @@ def twin_files(corpus_dir, kind):
         raise CorpusError(f"{source}: the vertex-colour twin needs one {VC_MATERIAL} material and one buffer")
     material = names.index(VC_MATERIAL)
     primitives = [p for mesh in document["meshes"] for p in mesh["primitives"] if p.get("material") == material]
-    if len(primitives) != 1 or "COLOR_0" in primitives[0]["attributes"] or (kind == "sl" and "indices" not in primitives[0]):
-        raise CorpusError(f"{source}: {VC_MATERIAL} must be drawn by one primitive without COLOR_0 (indexed for the sl twin)")
+    if len(primitives) != 1 or "COLOR_0" in primitives[0]["attributes"] or "indices" not in primitives[0]:
+        raise CorpusError(f"{source}: {VC_MATERIAL} must be drawn by one indexed primitive without COLOR_0")
     blob = bytearray((source.parent / document["buffers"][0]["uri"]).read_bytes())
     position = document["accessors"][primitives[0]["attributes"]["POSITION"]]
     view = document["bufferViews"][position["bufferView"]]
@@ -411,31 +421,29 @@ def twin_files(corpus_dir, kind):
         raise CorpusError(f"{source}: {VC_MATERIAL}'s POSITION is not float VEC3")
     stride, start = view.get("byteStride", 12), view.get("byteOffset", 0) + position.get("byteOffset", 0)
     positions = [struct.unpack_from("<3f", blob, start + vertex * stride) for vertex in range(position["count"])]
-    blob += bytes(-len(blob) % 4)
-    offset = len(blob)
+    indices_accessor = document["accessors"][primitives[0]["indices"]]
+    code = {5121: "B", 5123: "H", 5125: "I"}[indices_accessor["componentType"]]
+    index_view = document["bufferViews"][indices_accessor["bufferView"]]
+    first = index_view.get("byteOffset", 0) + indices_accessor.get("byteOffset", 0)
+    indices = struct.unpack_from(f"<{indices_accessor['count']}{code}", blob, first)
+    kept = [i for t in range(0, len(indices), 3) for i in indices[t:t + 3] if not all(positions[v][2] < SL_PLATE_Z for v in indices[t:t + 3])]
+    pieces = [(struct.pack(f"<{len(kept)}{code}", *kept),
+               {"componentType": indices_accessor["componentType"], "count": len(kept), "type": "SCALAR"}, "indices")]
     if kind == "vc":
         colours = [value for p in positions for value in (1.0, 1.0, 1.0, 0.0 if p[1] > VC_ZERO_Y else 1.0)]
-        data = struct.pack(f"<{len(colours)}f", *colours)
-        accessor = {"componentType": 5126, "count": position["count"], "type": "VEC4"}
-    else:
-        indices_accessor = document["accessors"][primitives[0]["indices"]]
-        code = {5121: "B", 5123: "H", 5125: "I"}[indices_accessor["componentType"]]
-        index_view = document["bufferViews"][indices_accessor["bufferView"]]
-        first = index_view.get("byteOffset", 0) + indices_accessor.get("byteOffset", 0)
-        indices = struct.unpack_from(f"<{indices_accessor['count']}{code}", blob, first)
-        kept = [i for t in range(0, len(indices), 3) for i in indices[t:t + 3]
-                if not all(positions[v][2] < SL_PLATE_Z for v in indices[t:t + 3])]
-        data = struct.pack(f"<{len(kept)}{code}", *kept)
-        accessor = {"componentType": indices_accessor["componentType"], "count": len(kept), "type": "SCALAR"}
-    blob += data
+        pieces.append((struct.pack(f"<{len(colours)}f", *colours), {"componentType": 5126, "count": position["count"], "type": "VEC4"},
+                       "COLOR_0"))
+    for data, accessor, target in pieces:
+        blob += bytes(-len(blob) % 4)
+        document["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data)})
+        blob += data
+        document["accessors"].append({"bufferView": len(document["bufferViews"]) - 1, **accessor})
+        if target == "indices":
+            primitives[0]["indices"] = len(document["accessors"]) - 1
+        else:
+            primitives[0]["attributes"][target] = len(document["accessors"]) - 1
     binary_name = f"{CC}-{kind}.bin"
     document["buffers"] = [{"byteLength": len(blob), "uri": binary_name}]
-    document["bufferViews"].append({"buffer": 0, "byteOffset": offset, "byteLength": len(data)})
-    document["accessors"].append({"bufferView": len(document["bufferViews"]) - 1, **accessor})
-    if kind == "vc":
-        primitives[0]["attributes"]["COLOR_0"] = len(document["accessors"]) - 1
-    else:
-        primitives[0]["indices"] = len(document["accessors"]) - 1
     files = {twin_scene_path(".", kind).name: (json.dumps(document, indent=2) + "\n").encode(), binary_name: bytes(blob)}
     for image in document.get("images", []):
         if "uri" in image:
@@ -1404,7 +1412,7 @@ class Evaluation:
         ({prefix}c1-rows) more undecided pixels than UNDECIDED_LIMITS allows fail the check."""
         run, invalid, reasons, lines = self.run, [], [], []
         c0_folders, notex = footprint_folders(prefix)[:3], f"{prefix}c1-rows-notex"
-        plain = VC_PREFIXES.get(prefix)  # the vertex-colour twin: the layers come from the plain model's notex rows
+        plain = VC_PREFIXES.get(prefix)  # the vertex-colour twin: the layers come from its reference's notex rows (no COLOR_0)
         for folder in c0_folders:
             if (run.record(folder, model)["transparency"] or {}).get("pass_present"):
                 invalid.append(f"{folder}-pass-present")
@@ -1828,7 +1836,7 @@ class Evaluation:
             detail = f"{CC} plain as its own twin: status {result.status} " + ", ".join(reason for _, reason in result.reasons)
             return ("FAILS", detail.rstrip()) if result.status == "FAIL" else ("DOES_NOT_FAIL", detail.rstrip())
         if name in ("legacy-vc-nocolor", "a9-legacy-vc-nocolor"):
-            # the vertex-colour twin's footprint check on the plain model's rows (a fragment that ignores COLOR_0)
+            # the vertex-colour twin's footprint check on its reference's rows (a fragment that ignores COLOR_0)
             prefix = "lg-vc-" if name == "legacy-vc-nocolor" else "a9-lg-vc-"
             rows_folder = f"{VC_PREFIXES[prefix]}c1-rows"
             folders = footprint_folders(prefix)[:3] + [f"{prefix}c1-rows-notex", f"{VC_PREFIXES[prefix]}c1-rows-notex", rows_folder]
