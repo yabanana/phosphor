@@ -117,6 +117,8 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
 3. macOS ctest, `tools/linux_container_check.sh` (Linux ctest + metal_syntax_check), `tools/f16_gates.py --only <CPU gates>`.
 4. Closure manifest merged (`tools/f16_closure_merge.py`), `check-manifest` 0 problems, driver tests green; superseded steps marked
    (22.a8 -> 22.a8r, 6.14a.d12 -> a7s.14a-d12-*); duplicate 18.1 / 35a.p5k1 resolved.
+4b. `particles-pool@counts` needs the particle resim CLI built (`f16_particle_resim` or the target the key names); every WP saw it red only
+   because the CLI was not compiled locally. The prebuild must build it and attempt 7 must show the key green.
 5. `prebuild`: markers (reused from a6 where the commit is unchanged), -f3 markers, patch-run binaries, the denoised-factory variant.
 6. Disk: free attempt-6 PFM captures once attempt 7's matching rows exist (attempt 6 = 128 GB, free 108 GiB at 15:00).
 6b. Archive misses to clear with the harvest (item 2) and prove with `tools/archive_check.sh`: 38b2:128 `decal-features-unlit`
