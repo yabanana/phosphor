@@ -269,6 +269,7 @@ struct Frame {
         set(5, INSTANCE_FLAG_VALID, 2, 2, 1);
         params.candidateCapacity = kCapacity;
         params.slotCount = 6;
+        params.transparentOrderCommands = 6; // F16 closure (OIT5, R1): the order ICB holds every ordered pair (at most the slots)
     }
     void set(u32 slot, u32 flags, u32 mesh, u32 material, u32 visible) {
         GPUInstance& in = instances[slot];
@@ -1150,7 +1151,7 @@ TEST_CASE("F16 11 P2: shaders/meshlet_transparent_order.metal has the three kern
     CHECK(inOrderOnce(prefixBody, prefixNeedles));
     const std::string gateTest = "||gate[0]!=0u";
     const std::vector<std::string> writeNeedles = {
-        "if(tid>=orderedSlots(p,groupSums)||gate[0]!=0u)return;",
+        "if(tid>=pairs||gate[0]!=0u)return;", // F16 closure (OIT5): the pairs computed once at the top of the kernel
         "constuintslot=order[2u*tid+1u];",
         "constuintw=transparentSlotWeight(mesh.meshletCount);",
         "constuintpos=prefix[tid];",
@@ -1230,7 +1231,13 @@ TEST_CASE("F16 11 P3: MeshRenderer requests, readiness, buffers, encoding and th
     CHECK(eachOnce(encodeBody, encodeNeedles));
 
     const std::string consumeBody = bodyAfter(code, "voidMeshRenderer::consumeTransparentOrder(u32slot){");
-    const std::string consumeWant = "if(slot>=tOrderPending_.size()||!tOrderPending_[slot])return;tOrderPending_[slot]=false;if(transparentCounters(slot).unsortedRegions!=0u)++transparentUnsortedFrames_;";
+    // F16 closure (OIT5, review R1; second review: guard = detection): the same counters also count the order ICB's short frames, keep
+    // the first one's produced index (transparency.order_shortfall_first_frame) and warn once per episode.
+    const std::string consumeWant = "if(slot>=tOrderPending_.size()||!tOrderPending_[slot])return;tOrderPending_[slot]=false;"
+                                    "constGPUTransparentCountersc=transparentCounters(slot);if(c.unsortedRegions!=0u)++transparentUnsortedFrames_;"
+                                    "if(c.orderShortfall!=0u){if(transparentOrderShortFrames_++==0u)tOrderShortFirstFrame_=tOrderFrame_[slot];"
+                                    "if(!tOrderShortWarned_){LOG_WARN(,c.orderShortfall,static_cast<unsignedlonglong>(tOrderFrame_[slot]));"
+                                    "tOrderShortWarned_=true;}}else{tOrderShortWarned_=false;}";
     CHECK(consumeBody == consumeWant);
 
     // Canaries.

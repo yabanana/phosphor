@@ -161,15 +161,15 @@ const MaterialSupportTable& currentSupportTable() {
         volume.level                = SupportLevel::Approximated;
         volume.approximation        = "beer_lambert_along_real_inside_segment_with_rt;rt_off_uses_thickness_hint;thickness_texture_ignored_with_rt;no_scattering";
 
-        // F16 (ticket 03): the frozen ids of the transparency, particle and decal systems (79 ids, each in exactly one entry; the ticket
-        // names the ticket that implements or first verifies each).  Ids are appended in the ticket's row order.
+        // F16 (ticket 03): the frozen ids of the transparency, particle and decal systems (78 ids, each in exactly one entry; the ticket
+        // names the ticket that implements or first verifies each).  Ids are appended in the ticket's row order.  The F16 closure (OIT5,
+        // 9cc079cd) retired indexed_overflow_frames_not_sorted_back_to_front: overflow frames are drawn in the transparent list's order.
         t.alphaBlend.level = SupportLevel::Approximated;
         t.alphaBlend.approximation =
             "blending_array_exact_up_to_4_fragments_per_pixel;"
             "beyond_4_farthest_rows_merged_weakly_order_dependent_counted;"
             "transparent_geometry_capped_at_4m_triangles_per_pass_excess_not_drawn_counted;"
             "partial_render_flush_not_reproducible;"
-            "indexed_overflow_frames_not_sorted_back_to_front;"
             "lighting_sun_one_unfiltered_shadow_ray;"
             "local_lights_unshadowed_at_most_8_nearest;"
             "no_restir_rt_reflections_probes_or_emissive_triangle_lights;"

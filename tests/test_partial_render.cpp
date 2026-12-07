@@ -372,6 +372,7 @@ struct Frame {
         set(5, INSTANCE_FLAG_VALID, 2, 2, 1);
         params.candidateCapacity = kCapacity;
         params.slotCount = 6;
+        params.transparentOrderCommands = 6; // F16 closure (OIT5, R1): the order ICB holds every ordered pair (at most the slots)
     }
     void set(u32 slot, u32 flags, u32 mesh, u32 material, u32 visible) {
         GPUInstance& in = instances[slot];
@@ -653,7 +654,10 @@ ListsGraph buildListsGraph(rg::RenderGraph& g, const TransparencyPassState& stat
     draw.sceneData  = s.data;
     draw.frameLists = s.lists;
     draw.hiz        = s.hiz;
-    if (withLists) draw.sceneLists = s.sceneLists;
+    if (withLists) {
+        draw.sceneLists  = s.sceneLists;
+        draw.indexedDraw = true; // F16 closure (OIT5, review R4): the engine's pass holds the indexed draw with the F5 lists
+    }
     s.refs = addTransparencyPasses(g, state, s.hdr, s.depth, {}, {}, draw);
     const rg::TextureRef finalHdr = s.refs.hdr.valid() ? s.refs.hdr : s.hdr;
     g.addPass("post", rg::PassType::Compute, [&](rg::PassBuilder& b) {
@@ -743,7 +747,10 @@ bool meshRendererSourceOk(const std::string& code) {
 const char* const kFillReportBody =
     "if(transparency_)transparency_->fillReport(report.transparency);if(mesh_){constMeshRenderer::TransparentCapcap=mesh_->transparentCapLast();"
     "report.transparency.trianglesLast=cap.trianglesDrawn;report.transparency.cappedTriangles=cap.trianglesCapped;"
-    "report.transparency.cappedInstances=cap.instancesCapped;report.transparency.cappedFramesTotal=mesh_->transparentCappedFrames();}";
+    "report.transparency.cappedInstances=cap.instancesCapped;report.transparency.cappedFramesTotal=mesh_->transparentCappedFrames();}"
+    // F16 closure (OIT5, second review: guard = detection): the order ICB's short frames after ticket 12's block.
+    "if(mesh_){report.transparency.orderShortfallFrames=mesh_->transparentOrderShortFrames();"
+    "report.transparency.orderShortfallFirstFrame=mesh_->transparentOrderShortFirstFrame();}";
 
 bool engineHookOk(const std::string& code) {
     return countOf(code, "mesh_->consumeTransparentOrder(slot);mesh_->consumeTransparentCap(slot);") == 1u;

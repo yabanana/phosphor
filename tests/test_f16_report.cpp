@@ -2,6 +2,7 @@
 // state.  The key lists are typed from the ticket's report table, never read from the code under test.
 #include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
+#include "renderer/scene_upload_route.h"
 #include "diagnostics/f16_report_state.h"
 #include "renderer/material_support.h"
 
@@ -49,7 +50,9 @@ const std::vector<std::string>& transparencyKeys() {
         "tile_height", "blended_instances_last", "held_blend_materials_last", "deferred_frames_total", "covered_pixels_last", "overflow_pixels_last",
         "overflow_pixels_max", "triangles_last", "capped_triangles", "capped_instances", "capped_frames_total", "unsorted_frames_total",
         "deferred_draws", "pyramid_levels", "pyramid_width", "pyramid_height", "pyramid_bytes", "pyramid_deferred_frames_total", "opaque_depth_bytes",
-        "opaque_depth_deferred_frames_total", "raster_transport_materials", "raster_transport_instances", "lag_resets", "lag_reset_count"};
+        "opaque_depth_deferred_frames_total", "raster_transport_materials", "raster_transport_instances", "lag_resets", "lag_reset_count",
+        // F16 closure (OIT5, second review: guard = detection, bound proven): additive keys of schema 13 (readers use .get()).
+        "order_shortfall_frames", "order_shortfall_first_frame"};
     return keys;
 }
 const std::vector<std::string>& particlesKeys() {
@@ -113,6 +116,63 @@ TEST_CASE("F16 03 report: the objects are absent unless present, memory is in ev
     const Json cleared = Json::parse(reportToJson(report));
     CHECK_FALSE(cleared.contains("particles"));
     CHECK_FALSE(cleared.contains("decals"));
+}
+
+TEST_CASE("F16 closure OIT5 report: the order ICB's short frames and the first one (null when none) are in every transparency object") {
+    BenchReport report = reportFor({"--render-path", "visibility"});
+    Json t = Json::parse(reportToJson(report)).at("transparency");
+    CHECK(t.at("order_shortfall_frames") == 0);
+    CHECK(t.at("order_shortfall_first_frame").is_null());
+    report.transparency.orderShortfallFrames     = 3;
+    report.transparency.orderShortfallFirstFrame = 17;
+    t = Json::parse(reportToJson(report)).at("transparency");
+    CHECK(t.at("order_shortfall_frames") == 3);
+    CHECK(t.at("order_shortfall_first_frame") == 17);
+    // Control: frame 0 is a real first frame, not "none".
+    report.transparency.orderShortfallFirstFrame = 0;
+    CHECK(Json::parse(reportToJson(report)).at("transparency").at("order_shortfall_first_frame") == 0);
+}
+
+TEST_CASE("F16 closure OIT5 fourth-sixth review: the scene object carries exactly its keys, with the unacquired / forced / whole-upload frames") {
+    // The F5 scene table (schema 5) plus the additive keys of schema 13: the unacquired iterations, the forced full uploads and
+    // (sixth review item 5, replacing forced_full_frames) every frame of the whole-mirror staging route with its reasons, the
+    // frames flagged FrameFullUpload.  A forced full is no structure change by itself (fifth review item 3).
+    static const std::vector<std::string> sceneKeys = {
+        "mode", "instances", "slots", "buckets", "materials", "commands", "structure_changes", "queue_overflow", "upload_bytes",
+        "delta_records", "visible", "culled_frustum", "culled_distance", "culled_size", "draw_commands", "cpu_commands",
+        "unacquired_frames", "forced_full_uploads", "full_upload_frames"};
+    BenchReport report;
+    report.scene.present = true;
+    report.scene.mode = "on";
+    Json scene = Json::parse(reportToJson(report)).at("scene");
+    CHECK(keysOf(scene) == std::set<std::string>(sceneKeys.begin(), sceneKeys.end()));
+    CHECK(scene.at("unacquired_frames") == 0);
+    CHECK(scene.at("forced_full_uploads") == 0);
+    CHECK(scene.at("full_upload_frames").is_array());
+    CHECK(scene.at("full_upload_frames").empty());
+    report.scene.structureChanges  = 7;
+    report.scene.unacquiredFrames  = 5;
+    report.scene.forcedFullUploads = 4;
+    report.scene.fullUploadFrames  = {{0, WholeUploadForced}, {9, WholeUploadForced | WholeUploadRealloc}, {39, WholeUploadRealloc},
+                                      {79, WholeUploadForced}};
+    scene = Json::parse(reportToJson(report)).at("scene");
+    CHECK(scene.at("structure_changes") == 7);
+    CHECK(scene.at("unacquired_frames") == 5);
+    CHECK(scene.at("forced_full_uploads") == 4);
+    const Json& full = scene.at("full_upload_frames");
+    REQUIRE(full.size() == 4u);
+    for (const Json& entry : full) CHECK(keysOf(entry) == std::set<std::string>{"frame", "reason"});
+    CHECK(full.at(0).at("frame") == 0); // frame 0 is a real index
+    CHECK(full.at(0).at("reason") == "forced");
+    CHECK(full.at(1).at("frame") == 9);
+    CHECK(full.at(1).at("reason") == "forced+realloc");
+    CHECK(full.at(2).at("frame") == 39);
+    CHECK(full.at(2).at("reason") == "realloc");
+    CHECK(full.at(3).at("frame") == 79);
+    CHECK(wholeUploadReasonName(WholeUploadNone) == "none");
+    // Control: the keys are absent with the scene object.
+    report.scene.present = false;
+    CHECK_FALSE(Json::parse(reportToJson(report)).contains("scene"));
 }
 
 TEST_CASE("F16 03 report: every key of schema 12 is still there") {

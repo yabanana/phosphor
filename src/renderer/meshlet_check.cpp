@@ -157,6 +157,19 @@ void checkTransparentOrder(const MeshletCheckInput& in, const TransparentOrderRe
     fail.add("transparent order", detail);
 }
 
+// F16 closure (OIT5, review R1): the transparent order ICB held every ordered pair of the frame (overflow or not) -- the reference
+// pairs (the kept transparent slots that write meshlets: the slots of the split reference's transparent list) are at most the
+// frame's commands (params.transparentOrderCommands, the CPU bound), and the GPU counted no shortfall (its guard did not fire).
+void checkTransparentOrderCommands(const MeshletCheckInput& in, const MeshletListRef& transparent, Failures& fail) {
+    u32 pairs = 0;
+    for (size_t i = 0; i < transparent.list.size(); ++i)
+        if (i == 0 || transparent.list[i].slot != transparent.list[i - 1].slot) ++pairs;
+    const u32 commands = in.params.transparentOrderCommands;
+    if (pairs <= commands && in.transparentCounters.orderShortfall == 0u) return;
+    fail.add("order icb", "pairs CPU " + std::to_string(pairs) + " commands " + std::to_string(commands) + " GPU shortfall " +
+                              std::to_string(in.transparentCounters.orderShortfall));
+}
+
 } // namespace
 
 HiZPyramid pyramidFromReadback(std::span<const float> data, u32 width0, u32 height0, u32 levels) {
@@ -184,6 +197,12 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     Failures fail{r};
     const GPUMeshletCullParams& p = in.params;
 
+    // F16 ticket 08: with the list the opaque list is the split one; without it no meshlet of the frame may be transparent.
+    const MeshletSplitRef split = buildSplitCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount,
+                                                                in.transparencyBits);
+    // F16 closure (OIT5, review R1): every frame that ran the list, overflow included (the indexed draw executes the order ICB then).
+    if (in.transparentList) checkTransparentOrderCommands(in, split.transparent, fail);
+
     // ---- overflow ---------------------------------------------------------------------
     const bool transparentOverflow = in.transparentList && in.transparentCounters.overflow != 0; // F16 ticket 08
     if (in.counters.overflow != 0 || in.gate != 0 || transparentOverflow) {
@@ -194,9 +213,6 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     }
 
     // ---- candidates ---------------------------------------------------------------------
-    // F16 ticket 08: with the list the opaque list is the split one; without it no meshlet of the frame may be transparent.
-    const MeshletSplitRef split = buildSplitCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount,
-                                                                in.transparencyBits);
     const MeshletListRef cand = in.transparentList ? split.opaque
                                                    : buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags,
                                                                               in.slotCount);
@@ -382,6 +398,30 @@ std::string formatMeshletCheck(const MeshletCheckResult& r) {
     if (r.transparentList) s.insert(s.find(" | "), " | transparent " + std::to_string(r.transparentCandidates)); // F16 ticket 08
     if (!r.pass) s += " | " + r.failures;
     return s;
+}
+
+std::string formatTransparentListDump(const MeshletCheckInput& in, u32 limit) {
+    // F16 closure (ticket 11): only a frame whose list was written (no overflow: the joint gate skips every list write).
+    if (!in.transparentList || in.transparentRange == nullptr || in.gate != 0u || in.counters.overflow != 0u ||
+        in.transparentCounters.overflow != 0u)
+        return {};
+    const u64 entries = std::min<u64>(in.transparentRange->count, in.transparentCandidates.size());
+    std::string tokens;
+    u32 runs = 0;
+    u32 hash = 2166136261u; // FNV-1a (32 bits) over the material indices in list order (order-dependent: two lists of the same
+                            // materials in another order hash differently; independent of the slots creation order gave the instances)
+    for (u64 i = 0; i < entries; ++i) {
+        const u32 slot = in.transparentCandidates[i].slot;
+        if (i != 0 && in.transparentCandidates[i - 1].slot == slot) continue;
+        const u32 material = slot < in.instances.size() ? in.instances[slot].materialIndex : ~0u;
+        for (u32 b = 0; b < 4; ++b) hash = (hash ^ ((material >> (8u * b)) & 0xFFu)) * 16777619u;
+        if (runs < limit) tokens += (runs ? "," : "") + std::to_string(slot) + ":" + std::to_string(material);
+        else if (runs == limit) tokens += ",...";
+        ++runs;
+    }
+    char head[96];
+    std::snprintf(head, sizeof head, "MESHLET transparent list | instances %u | materials fnv1a %08x | ", runs, hash);
+    return head + tokens;
 }
 
 } // namespace phosphor

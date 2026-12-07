@@ -282,6 +282,8 @@ void TransparencyPasses::consume(u32 slot) {
 
 bool TransparencyPasses::indexedReady() const {
     if (!indexedTable_ || !scene_ || !scene_->icbReady(indexedEveryFrame_)) return false;
+    // F16 closure (OIT-5 on the indexed overflow path): the overflow draw executes the transparent order ICB of this frame.
+    if (!indexedEveryFrame_ && (!mesh_ || !mesh_->transparentOrderIcbReady())) return false;
     const pipe::PipelineHandle h = litIndexedHandle(); // F16 ticket 14a: the drawn pair's lit indexed pipeline
     return pipelines_.isFinal(h) && pipelines_.render(h) != nullptr;
 }
@@ -308,8 +310,18 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
     uploadSurfaceTextures(indexedTable_); // F16 battery fix F3: TF_TEXTURES (ICB commands inherit the encoder's buffers)
     // Directives N9 / R10: no winding (the caller's CCW bracket) and no cull mode (Metal's default None); the depth state and
     // the region viewport are the mesh draw's (tracked: no redundant call).
-    scene_->encodeIcb(enc, indexed, depthTest_, indexedTable_,
-                      MTL::Viewport{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0}, indexedEveryFrame_);
+    const MTL::Viewport region{0.0, 0.0, double(regionWidth_), double(regionHeight_), 0.0, 1.0};
+    // F16 closure (OIT-5 on the indexed overflow path): an overflow frame draws the transparent instances in the transparent
+    // list's order (back to front; slot order where the list keeps it) through the transparent order ICB that
+    // transparent_order_write rewrote this frame, not in the F5 ICB's (class, bucket, slot) order, so a coherent stream merges
+    // its rows beyond four fragments exactly as on the meshlet path.  Directive S7's every-frame ICB keeps 13b's execution.
+    // F16 closure (OIT5, second review: guard = detection, bound proven): the order ICB alone -- its commands are a CPU bound proven
+    // >= the frame's ordered pairs (renderer/transparent_list.h transparentOrderBound); a frame short of it (only the ocount control)
+    // draws no transparent instance here and fails loudly (transparency.order_shortfall_frames, WARN, self-checks): no F5-ICB fallback.
+    if (indexedEveryFrame_)
+        scene_->encodeIcb(enc, indexed, depthTest_, indexedTable_, region, true);
+    else
+        mesh_->encodeTransparentOrderIcb(enc, indexed, depthTest_, indexedTable_, region);
     // Ticket 10: the resolve reads TF_COUNTERS from the table bound at the Fragment stage and the indexed table leaves slot
     // 16 unbound, so the Transparency arguments go back to the Fragment stage before the resolve's pipeline state.
     enc->setArgumentTable(rasterTable_, MTL::RenderStageFragment);

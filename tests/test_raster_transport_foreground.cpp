@@ -399,12 +399,12 @@ TEST_CASE("F16 27b M4: SceneStore::rasterVolumeInstances follows every instance,
     CHECK(fresh(true, true) == 3u); // e0, e1, e3 (e4's material has no transmission)
     CHECK(fresh(false, false) == 0u);
 
-    // Control (the count is maintained by the writes, not computed on demand): routing configured AFTER the sync applies to later writes
-    // only, so the count stays 0 while the brute force under that routing gives 1 (e0).
+    // Routing configured AFTER the sync: F16 closure (OIT5, third review item 2) -- the setter recounts every routed count from the
+    // applied records (it used to apply to later writes only, which left 0 here against the brute force's 1, e0).
     SceneStore late;
     late.sync(w.ecs, w.scene);
     late.setTransmissionRouting(true, false);
-    CHECK(late.rasterVolumeInstances() == 0u);
+    CHECK(late.rasterVolumeInstances() == 1u);
     CHECK(bruteVolume(late, false) == 1u);
 }
 

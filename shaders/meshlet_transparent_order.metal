@@ -13,6 +13,16 @@
 //                             1024 with a running carry, the scanSingles pattern).
 //   transparent_order_write   one thread per pair: the slot's meshlets at the transparent list's position = its prefix
 //                             (the same entries as the slot-order list, permuted), skipped on an overflow frame.
+//                             F16 closure (OIT-5 on the indexed overflow path): first, every thread below
+//                             transparentOrderCommands (review R1: the CPU bound of the pairs) rewrites command `tid` of the
+//                             frame slot's transparent order ICB (MB_T_ORDER_ICB) -- on an overflow frame the indexed draw of
+//                             pair tid's instance (its whole mesh, one instance, base instance = its slot: the Transparency
+//                             pass binds the identity list as the visible list) when the cap admitted it, reset otherwise
+//                             (transparentOrderCommandDraws); so the indexed overflow draw submits the instances in the list's
+//                             order instead of the F5 ICB's (class, bucket, slot).  Guard = detection, bound proven (OIT5
+//                             second review): when the pairs exceed the commands (transparentOrderShort, only the ocount
+//                             control) no command draws and thread 0 writes GPUTransparentCounters::orderShortfall, which the
+//                             host reports, warns about and fails the self-checks on.
 //
 // Rules: renderer/transparent_order_math.h, the same code the CPU reference runs.  Dispatch rules: sort (1, 1024), prefix
 // (1, 1024), write (groupCount, 1024), each after a Dispatch -> Dispatch barrier.  Every loop has a hard bound: the network
@@ -39,6 +49,13 @@ static_assert(MB_PARAMS == 0 && MB_INSTANCES == 1 && MB_MESHES == 2 && MB_GROUP_
                   MB_T_CANDIDATES == 16 && MB_T_COUNTERS == 17 && MB_T_ORDER == 18 && MB_T_PREFIX == 19,
               "slots (attribute slots are literals)");
 static_assert(MB_T_RANGE == 14 && MB_T_ARGS == 15 && MB_T_ADMITTED == 20, "F16 ticket 12: slots (attribute slots are literals)");
+static_assert(MB_T_ORDER_ICB == 21 && MB_T_INDICES == 22 && MB_T_COUNTERS == 17,
+              "F16 closure: the order ICB's slots (attribute slots are literals)");
+
+// F16 closure: the argument buffer of the transparent order ICB (MB_T_ORDER_ICB), the pattern of shaders/gpu_scene.metal.
+struct GPUOrderIcbContainer {
+    command_buffer icb [[id(0)]];
+};
 static_assert(TRANSPARENT_ORDER_THREADS == 1024 && TRANSPARENT_SORT_MAX == 2048, "kernels written for these sizes");
 
 // The slot count of the pairs: the scan's total, never above the slot count of the frame.
@@ -202,9 +219,30 @@ kernel void transparent_order_write(constant GPUMeshletCullParams& p [[buffer(0)
                                     device GPUMeshletCandidate* tCandidates [[buffer(16)]],
                                     const device uint* order [[buffer(18)]], const device uint* prefix [[buffer(19)]],
                                     uint tid [[thread_position_in_grid]],
-                                    const device uint* admitted [[buffer(20)]]) { // F16 ticket 12: MB_T_ADMITTED
+                                    const device uint* admitted [[buffer(20)]], // F16 ticket 12: MB_T_ADMITTED
+                                    constant GPUOrderIcbContainer& orderIcb [[buffer(21)]], // F16 closure: MB_T_ORDER_ICB
+                                    const device uint* indices [[buffer(22)]],             // F16 closure: MB_T_INDICES
+                                    device GPUTransparentCounters* tCounters [[buffer(17)]]) { // F16 closure (R1): orderShortfall
     if ((kTransparency & TRANSPARENCY_BLEND) == 0u) return;
-    if (tid >= orderedSlots(p, groupSums) || gate[0] != 0u) return;
+    const uint pairs    = orderedSlots(p, groupSums);
+    const uint commands = p.transparentOrderCommands; // F16 closure (review R1): the commands the Transparency pass executes
+    // F16 closure: command tid of the transparent order ICB, every frame (the Transparency pass executes commands
+    // [0, commands) on every frame, so none of them may keep an earlier frame's draw).
+    if (tid < commands) {
+        const uint slot = tid < pairs ? order[2u * tid + 1u] : 0u;
+        render_command cmd(orderIcb.icb, tid);
+        if (transparentOrderCommandDraws(gate[0], tid, pairs, tid < pairs ? admitted[slot] : 0u, commands)) {
+            const device GPUMeshInfo& mesh = meshes[instances[slot].meshIndex];
+            cmd.draw_indexed_primitives(primitive_type::triangle, mesh.indexCount, indices + mesh.indexOffset, 1u,
+                                        mesh.vertexOffset, slot);
+        } else {
+            cmd.reset();
+        }
+    }
+    // F16 closure (OIT5 second review, guard = detection): pairs beyond the commands are counted (the bound proof makes it 0 outside
+    // the ocount control; the host fails loudly on it).
+    if (tid == 0u) tCounters->orderShortfall = transparentOrderShortfall(pairs, commands);
+    if (tid >= pairs || gate[0] != 0u) return;
     const uint slot = order[2u * tid + 1u];
     if (admitted[slot] == 0u) return; // F16 ticket 12: an entry the cap skipped writes nothing
     const device GPUMeshInfo& mesh = meshes[instances[slot].meshIndex];

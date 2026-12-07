@@ -168,6 +168,28 @@ u32 transparentGateBits(const TransparentListFacts& facts) {
                : 0u;
 }
 
+TransparentOrderBound transparentOrderBound(const SceneStore& store) {
+    TransparentOrderBound b;
+    b.slots = store.slotCapacity();
+    b.frame = std::min(store.transparentCandidateInstances(), b.slots); // valid slots: never above the slot capacity
+    const u32 held = store.heldBlendMaterialCount() > 0u ? store.heldBlendInstanceCount() : 0u; // O(materials) only with a held edit
+    b.capacity = static_cast<u32>(std::min<u64>(u64{b.frame} + held, b.slots));
+    return b;
+}
+
+u32 transparentOrderIcbCommands(u32 have, u32 need, u32 slots) {
+    const u32 cap = std::max(slots, 1u);
+    const u32 n   = std::min(need, cap);
+    if (have != 0u && n <= have) return have;
+    const u64 grown = std::max<u64>(u64{n} + n / 2u, TRANSPARENT_ORDER_MIN_COMMANDS);
+    return static_cast<u32>(std::min<u64>(grown, cap)); // >= n: n <= cap and grown >= n
+}
+
+u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortControl) {
+    const u32 commands = std::min(frameBound, slotCount);
+    return shortControl ? std::min(commands, 1u) : commands;
+}
+
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
     const bool differs = setCapacity != baseCapacity || setSlotCap != baseSlotCap;
     return (allocated || listRuns) && differs;

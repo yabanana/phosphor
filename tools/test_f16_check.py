@@ -176,7 +176,7 @@ class Env(unittest.TestCase):
             code = expected if returncode is None else returncode
             text = log if log is not None else f"PIPELINES requests 3 | fallbacks 0 (draws {draws})\n"
             pathlib.Path(log_path).write_text(text + extra_log + f"EXIT {code}\n")
-            default = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}}
+            default = {"transparency": {"pass_present": False, "order_shortfall_frames": 0}, "meshlets": {"overflow_frames": 8}}
             if "--force-family" in command:
                 default["hardware"] = {"effective_capabilities": "apple9"}
             (folder / "report.json").write_text(json.dumps(report if report is not None else default))
@@ -473,7 +473,7 @@ class Runs(Env):
             pipelines = {"fallbackDraws": 8}
             if measured is not None:
                 pipelines["measured"] = {"fallbackDraws": measured}
-            return {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}, "pipelines": pipelines}
+            return {"transparency": {"pass_present": False, "order_shortfall_frames": 0}, "meshlets": {"overflow_frames": 8}, "pipelines": pipelines}
         run = lambda r: self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(draws=8, report=r))
         self.assertEqual(run(report(0)), 0)
         self.assertEqual(run(report(2)), 6)     # a draw in the measured window still invalidates the capture
@@ -607,6 +607,54 @@ class Overflow(Env):
         self.assertEqual(self.main("--run", "--variant", "overflow", "--out", str(out), "--only", "oit-backdrop",
                                    capture=self.fake_capture(returncode=1, extra_log=OVERFLOW_LOG)), 0)
         self.assertTrue((out / "oit-backdrop@overflow" / "report.json").is_file())
+
+    def test_a_short_transparent_order_icb_voids_every_capture_and_a_forced_overflow_must_report_the_count(self):
+        # F16 closure (OIT5, second review: guard = detection, bound proven): a nonzero transparency.order_shortfall_frames is never
+        # shipped, in a forced-overflow capture and in a plain one; f16_check's own forced-overflow captures must carry the key.
+        short = {"transparency": {"pass_present": False, "order_shortfall_frames": 3, "order_shortfall_first_frame": 0},
+                 "meshlets": {"overflow_frames": 8}}
+        self.assertEqual(self.run_overflow(report=short), 6)
+        missing = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}}
+        self.assertEqual(self.run_overflow(report=missing), 6)
+        bad_type = {"transparency": {"pass_present": False, "order_shortfall_frames": "0"}, "meshlets": {"overflow_frames": 8}}
+        self.assertEqual(self.run_overflow(report=bad_type), 6)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=short)), 6)
+        # Third review item 4: a forced-overflow report without the transparency object, and a PLAIN capture whose report shows overflow
+        # frames but lacks the key (or the object), are rejected.
+        self.assertEqual(self.run_overflow(report={"meshlets": {"overflow_frames": 8}}), 6)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=missing)), 6)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop",
+                                   capture=self.fake_capture(report={"meshlets": {"overflow_frames": 3}})), 6)
+        # Controls: the count 0 is accepted in both, and a plain capture without overflow frames needs no key (an older report).
+        self.assertEqual(self.run_overflow(), 0, self.stderr)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture()), 0, self.stderr)
+        no_overflow = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 0}}
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=no_overflow)),
+                         0, self.stderr)
+
+    def test_order_shortfall_problems_rule(self):
+        rule = f16_check.order_shortfall_problems
+        self.assertEqual(rule({"transparency": {"order_shortfall_frames": 0}}), [])
+        self.assertEqual(rule({"transparency": {}}), [])
+        self.assertEqual(rule({}), [])
+        self.assertEqual(rule(None), [])
+        self.assertEqual(len(rule({"transparency": {}}, required=True)), 1)
+        # Third review item 4: required and no transparency object at all is a problem too (it used to pass).
+        self.assertEqual(rule({}, required=True), ["transparency.order_shortfall_frames is missing (the report has no transparency object)"])
+        self.assertEqual(len(rule(None, required=True)), 1)
+        self.assertEqual(len(rule({"transparency": None}, required=True)), 1)
+        self.assertEqual(rule({"transparency": {"order_shortfall_frames": 0}}, required=True), [])  # control
+        self.assertEqual(f16_check.reported_overflow_frames({"meshlets": {"overflow_frames": 5}}), 5)
+        self.assertEqual(f16_check.reported_overflow_frames({"meshlets": {"overflow_frames": True}}), 0)
+        self.assertEqual(f16_check.reported_overflow_frames(None), 0)
+        self.assertIn("order_shortfall_frames is 1", rule({"transparency": {"order_shortfall_frames": 1, "order_shortfall_first_frame": 7}})[0])
+        self.assertIn("first frame 7", rule({"transparency": {"order_shortfall_frames": 1, "order_shortfall_first_frame": 7}})[0])
+        self.assertEqual(len(rule({"transparency": {"order_shortfall_frames": True}})), 1)  # a bool is not a count
+        # The shared forced-overflow rule (tools/f16_blend_ray.py, f16_depth_copy_check.py, f16_decal_overflow.py) rejects a nonzero count.
+        report = {"meshlets": {"overflow_frames": 8}, "transparency": {"order_shortfall_frames": 2}}
+        self.assertTrue(any("order_shortfall_frames" in p for p in f16_check.overflow_problems(1, OVERFLOW_LOG, report)))
+        report["transparency"]["order_shortfall_frames"] = 0
+        self.assertEqual(f16_check.overflow_problems(1, OVERFLOW_LOG, report), [])  # control
 
     def test_control_a_rule_that_ignores_the_exit_code_accepts_the_exit_0_case(self):
         report = {"meshlets": {"overflow_frames": 8}}

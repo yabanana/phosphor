@@ -533,14 +533,15 @@ TEST_CASE("F16 24 R3: the routed counts follow every instance and material write
         CHECK(freshCounts(initial.w, true, true) == RtCounts{4, 3});
     }
 
-    // The control: routing configured AFTER the sync applies to later writes only; the verify check can fail.
+    // Routing configured AFTER the sync: F16 closure (OIT5, third review item 2) -- the setter recounts every routed count from the
+    // applied records (it used to apply to later writes only: 0 against the brute force's 4, which the verify check reported).
     {
         SceneStore late;
         late.sync(w.ecs, w.scene);
         late.setTransmissionRouting(true, false);
-        CHECK(late.rasterTransportInstances() == 0u);
+        CHECK(late.rasterTransportInstances() == 4u);
         CHECK(bruteRt(late, false).instances == 4u); // e0, e1, e2, e3 (e5 is Opaque without routeAll)
-        CHECK(late.verifyAgainstEcs(w.ecs, w.scene) == "raster-transport instance count differs");
+        CHECK(late.verifyAgainstEcs(w.ecs, w.scene).empty());
     }
 }
 

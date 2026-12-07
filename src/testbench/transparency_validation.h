@@ -104,6 +104,7 @@ struct TransparencyScenarioSpec {
     u32  litLights = 0;          // lit-limit-N: N point lights
     std::string_view activation; // F16 ticket 22: activation-toggle | tiny-quad, empty otherwise
     bool declared = false;       // F16 ticket 22: activation-toggle/declared=1: an unused library material with alphaMode BLEND
+    bool activationGrow = false; // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1 (see ActivationGrowColumns)
     std::string_view state;      // F16 ticket 22: opaque | blend | absent for activation-toggle/state=..., empty otherwise
     std::string_view cost;       // F16 ticket 45: cost-quad64 | cost-pane-1 | cost-pane-2 | cost-four-panes | cost-glass-pane | cost-particles, empty otherwise
     bool costVolume = false;     // F16 ticket 45: cost-glass-pane/volume=1 (volume thickness CostGlassThickness)
@@ -238,6 +239,9 @@ public:
     /// rigs), the tiny quad (INVALID_ENTITY for /bg=1 and the activation rigs) and the sun of the activation rigs.
     [[nodiscard]] std::span<const EntityID> activationSpheres() const { return spheres_; }
     [[nodiscard]] EntityID activationPane() const { return pane_; }
+    /// F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1's small spheres, row by row (opaque until update 2N, none from
+    /// update 2N to 2N + 1, blended from update 2N + 1); empty for every other rig.
+    [[nodiscard]] std::span<const EntityID> activationGrowSpheres() const { return grow_; }
     [[nodiscard]] EntityID tinyQuad() const { return quad_; }
     [[nodiscard]] EntityID sun() const { return sun_; }
     /// F16 ticket 19: the cull rigs' primitives in creation order (cull-classes: Q1..Q6, the cube, Q7, Q8; cull-lit-*: L1, L2, L3;
@@ -486,6 +490,16 @@ public:
     static constexpr float ActivationSunIrradiance = 3.0f;
     static constexpr float ActivationSunX = 0.4f, ActivationSunY = 0.7f, ActivationSunZ = 0.6f; // towards the sun (normalised)
     static constexpr float TinyQuadSize = 0.342f;
+    // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1 adds ActivationGrowColumns x ActivationGrowRows small spheres (the
+    // grid's sphere mesh at ActivationGrowScale, ActivationGrowSpacing apart from (ActivationGrowX0, ActivationGrowY0, ActivationGrowZ),
+    // each with an opaque ENTITY material).  The schedule of the toggle N: update N blends the pane (a run-time BLEND edit, the first
+    // activation); update 2N destroys the small spheres; update 2N + 1 spawns as many BLENDED small spheres at the same places (recycled
+    // entity ids, bucket slots and material records), so the transparent instances outgrow the order ICB sized at the first activation
+    // (1 + 96 > TRANSPARENT_ORDER_MIN_COMMANDS): the ICB grows at run time inside the frame's listed activation.  Nothing after 2N + 1.
+    static constexpr u32 ActivationGrowColumns = 12, ActivationGrowRows = 8;
+    static constexpr float ActivationGrowScale = 0.25f, ActivationGrowSpacing = 0.45f;
+    static constexpr float ActivationGrowX0 = -2.475f, ActivationGrowY0 = -0.1f, ActivationGrowZ = -1.0f;
+    static constexpr float ActivationGrowAlpha = 0.5f;
     // F16 ticket 19: the cull-class rigs (not among the ten names).  cull-classes and cull-mixed-overflow: camera (0, CullCameraY, CullCameraZ)
     // -> (0, CullCameraY, 0), vertical field of view 60 degrees, environment 0, no light; an opaque floor (y = 0, CullFloorSide m square)
     // and back wall (z = CullWallZ, CullWallWidth x CullWallHeight m standing on the floor), lowered unlit and double-sided; the blended
@@ -579,6 +593,9 @@ private:
     std::vector<EntityID> route_;
     std::vector<EntityID> lit_; // F16 ticket 14a: the lit rigs' entities that are not in blended_ (back plane, opaque spheres, lights)
     std::vector<EntityID> spheres_; // F16 ticket 22
+    std::vector<EntityID> grow_;    // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1's small spheres
+    u32 growMesh_ = ~0u;            // their mesh (the grid's sphere), for the spawn of update 2N + 1
+    EntityID spawnGrowSphere(ECS& ecs, u32 index, bool blend);
     EntityID pane_ = INVALID_ENTITY, quad_ = INVALID_ENTITY, sun_ = INVALID_ENTITY; // F16 ticket 22
     EntityID toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b
     u32 toggleEvery_ = 0, updates_ = 0;

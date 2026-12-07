@@ -6,6 +6,7 @@
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/residency_manager.h"
 #include "core/log.h"
+#include "core/log_pacing.h"
 
 #include <chrono>
 #include <cmath>
@@ -303,8 +304,10 @@ bool MetalContext::beginFrame(Frame& frame) {
     }
     CA::MetalDrawable *drawable = offscreen_ ? nullptr : layer_->nextDrawable();
     if (!offscreen_ && !drawable) {
-        LOG_WARN("No drawable available for frame %llu (window hidden or occluded?)",
-                 static_cast<unsigned long long>(index));
+        // F16 closure (OIT5, eighth review): paced (a hidden window misses every frame); the engine logs the total at exit.
+        if (logOccurrence(++missingDrawables_, kMissingDrawableLogs))
+            LOG_WARN("No drawable available for frame %llu (window hidden or occluded?; %llu such frames)",
+                     static_cast<unsigned long long>(index), static_cast<unsigned long long>(missingDrawables_));
         return false;
     }
     frameUploads_->beginFrame(index);

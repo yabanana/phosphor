@@ -119,6 +119,21 @@ struct SceneReport {
     TimingSummary culledSize;
     TimingSummary drawCommands;    // non-empty draws (on: ICB commands written; off: CPU draws)
     TimingSummary cpuCommands;     // commands the CPU encoded for the scene per frame (O8)
+    // F16 closure (OIT5, fourth review item 3; additive keys of schema 13): during the measured frames, the iterations whose
+    // beginFrame found no drawable, and the whole-mirror uploads they forced.  Fifth review item 3: a forced full is not a
+    // structure change by itself -- structureChanges counts every sync's OWN structure (SceneSyncStats::ownStructure), an
+    // unacquired sync's included, so the count does not depend on dropped drawables.
+    u32           unacquiredFrames  = 0;
+    u32           forcedFullUploads = 0;
+    // Sixth review item 5 (replaces fifth review item 2's forced_full_frames): every measured frame whose scene upload took the
+    // whole-mirror staging route, flagged FrameFullUpload (its waitIdle and blocking copy are frame CPU time; the copy's GPU time
+    // is in its own upload command buffers, outside the frame's GPU timing): the frame-trace index and the WholeUploadReason bits
+    // (renderer/scene_upload_route.h), reported as {"frame": i, "reason": "forced" | "realloc" | "forced+realloc" | ...}.
+    struct FullUploadFrame {
+        u32 frame   = 0;
+        u32 reasons = 0;
+    };
+    std::vector<FullUploadFrame> fullUploadFrames;
 };
 
 // F5 (schema 5): CPU ms per frame phase (replaces the F5 spike S1 line).
@@ -239,6 +254,9 @@ struct TransparencyReport {
     u64         rasterTransportMaterials = 0, rasterTransportInstances = 0;
     std::vector<u64> lagResetFrames; // F16 closure (20b): --debug-transparency-corrupt lag: the first frames whose composite read the identity or a fresh target (capped by the module)
     u64              lagResetCount = 0; // F16 closure (20b): the total number of those frames (the list above stops at the module's cap)
+    // F16 closure (OIT5, second review: guard = detection, bound proven): completed frames whose ordered pairs exceeded the transparent
+    // order ICB's commands (0 outside --debug-meshlets-corrupt ocount) and the produced index of the first one (~0 = none: null).
+    u64         orderShortfallFrames = 0, orderShortfallFirstFrame = ~0ull;
 };
 struct ParticlesReport {
     bool        present = false;

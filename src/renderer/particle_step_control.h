@@ -55,6 +55,10 @@ public:
     /// One frame.  Nothing (returns true) when `!active`.  With `!pipelinesFinal` the table syncs with dt = 0 and the frame is a held
     /// frame when the table is non-empty afterwards; otherwise the table syncs with `dt`.  Returns false for a lost step (see above).
     [[nodiscard]] bool sync(const ECS& ecs, bool active, bool pipelinesFinal, float dt, u32 frameIndex);
+    /// F16 closure (OIT5, third review item 1): the frame of the last sync was never produced (Engine::frame without a drawable).  A
+    /// step it took is undone (EmitterTable::rewindStep, the step index and stepsTotal), a held frame it counted is uncounted: the
+    /// iteration is a dt = 0 frame for the particles (R13), so the next sync is not a lost step and the pool matches the step index.
+    void dropUnsubmittedSync();
 
     /// The pass of this frame was encoded into `slot`: remembers the emitter count and flips the source pool.
     void recordSlot(u32 slot);
@@ -98,6 +102,7 @@ private:
     u32                     sourcePool_ = 0;
     bool                    present_ = false;
     bool                    stepPending_ = false; // the last sync stepped and no recordSlot followed yet
+    bool                    heldLast_ = false;    // F16 closure (OIT5): the last sync counted a held frame (dropUnsubmittedSync)
     std::optional<ParticleResim> twin_;           // ticket 31b (enableTwin)
     u32                     twinCapacity_ = 0;
     std::vector<u64>        droppedBySlot_;       // cumulative per emitter slot over the consumed frames (twin only)

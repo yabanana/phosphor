@@ -10,6 +10,7 @@
 
 #include "core/input.h"
 #include "core/log.h"
+#include "core/log_pacing.h"
 #include "core/timer.h"
 #include "diagnostics/frame_stats.h"
 #include "imgui/imgui_renderer.h"
@@ -61,6 +62,7 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_check.h"
 #include "renderer/scene_store.h"
+#include "renderer/scene_upload_route.h"
 #include "renderer/material_class_export.h"
 #include "renderer/transform_math.h"
 #include "rendergraph/graph_dump.h"
@@ -547,6 +549,14 @@ bool Engine::measuring() const {
 }
 
 Engine::~Engine() {
+    // F16 closure (OIT5, eighth review): the totals of the paced per-frame lines.
+    if (reacquireFulls_ > 0)
+        LOG_INFO("At exit: %llu whole-mirror uploads after an unacquired iteration (logged: the first %llu, then powers of two)",
+                 static_cast<unsigned long long>(reacquireFulls_), static_cast<unsigned long long>(kReacquireFullLogs));
+    if (context_ && context_->missingDrawables() > 0)
+        LOG_INFO("At exit: %llu frames without a drawable (logged: the first %llu, then powers of two)",
+                 static_cast<unsigned long long>(context_->missingDrawables()),
+                 static_cast<unsigned long long>(MetalContext::kMissingDrawableLogs));
     if (context_) context_->waitIdle();
     rtChecker_.reset();
     rtVisibility_.reset();
@@ -963,6 +973,9 @@ void Engine::finishBenchmark() {
         (void)st;
         sr.structureChanges = ss.structureChanges;
         sr.queueOverflow    = ss.queueOverflow;
+        sr.unacquiredFrames  = ss.unacquiredFrames;
+        sr.forcedFullUploads = ss.forcedFullUploads;
+        sr.fullUploadFrames  = ss.fullUploadFrames;
         sr.uploadBytes    = summarize(ss.uploadBytes);
         sr.deltaRecords   = summarize(ss.deltaRecords);
         sr.visible        = summarize(ss.visible);
@@ -1153,6 +1166,15 @@ void Engine::finishBenchmark() {
     }
     // stdout, not the log: scripts collect this line.
     std::printf("BENCH %s\n", formatReportLine(report).c_str());
+    {
+        // F16 closure (OIT5, fourth review item 1): the upload rings' capacities at exit and their one-off overflow buffers (a
+        // frame-ring overflow grows the ring for good) -- a forced full goes through the staging ring and leaves both unchanged.
+        const UploadRing& frameRing = context_->frameUploads();
+        const UploadRing& stagingRing = context_->staging();
+        LOG_INFO("Upload rings at exit: frame ring %llu bytes (%u overflow buffers), staging ring %llu bytes (%u overflow buffers)",
+                 static_cast<unsigned long long>(frameRing.stats().capacity), frameRing.oneOffBuffers(),
+                 static_cast<unsigned long long>(stagingRing.stats().capacity), stagingRing.oneOffBuffers());
+    }
     if (rt_) {
         const auto& r = report.rt;
         std::printf("RT %u BLAS (%llu bytes, %u compacted) | %u instances/%u slots | TLAS %llu builds %llu refits | "
@@ -1333,6 +1355,16 @@ void Engine::switchTestBench(TestBenchType type) {
     benchParams.meshes            = options_.sceneMeshes;
     benchParams.dynamicCpuPercent = options_.dynamicCpuPercent;
     benchParams.churn             = options_.churn;
+    benchParams.blendEvery        = options_.sceneBlendEvery; // F16 closure (OIT5, third review item 1)
+    benchParams.burst             = options_.sceneBurst;      // F16 closure (OIT5, fifth review item 1)
+    benchParams.burstAt           = options_.sceneBurstAt;
+    benchParams.burstCount        = options_.sceneBurstCount;  // F16 closure (OIT5, sixth review): upload-path rigs
+    benchParams.burstEvery        = options_.sceneBurstEvery;
+    benchParams.burstMesh         = options_.sceneBurstMesh;
+    benchParams.burstMaterial     = options_.sceneBurstMaterial;
+    benchParams.burstMotion       = options_.sceneBurstMotion;  // seventh review: a moving spawn per burst
+    benchParams.staticHierarchy   = options_.sceneStaticHierarchy;
+    benchParams.staticTouch       = options_.sceneStaticTouch;
     benchParams.cullingScript     = options_.cullingScript;
     activeBench_ = createTestBench(type, benchParams);
     LOG_INFO("Switching to test bench: %s", activeBench_->getName());
@@ -1617,7 +1649,7 @@ bool Engine::frame(float dt) {
             toggle.toBench   = static_cast<u32>(currentBench_);
             pendingSwitch_   = toggle;                            // completed after the frame (the load times stay 0)
         }
-        if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_)) {
+        if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_, *store_)) {
             exitCode_ = 1;
             running_ = false;
         }
@@ -1647,9 +1679,10 @@ bool Engine::frame(float dt) {
     // Material reassignment can invalidate an offline proxy's protection.
     // Rebuild before beginning a GPU frame, with affected meshes promoted to
     // full geometry; never keep a simplified MASK/emissive mesh silently.
-    if (rt_ && rt_->geometry().manifestApplied &&
-        (store_->stats().fullMaterials || store_->stats().fullInstances ||
-         !store_->materialDeltas().empty() || !store_->instanceDeltas().empty())) {
+    // F16 closure (OIT5, fourth review item 2): the sync's own instance/material changes -- on a sync without a forced full the
+    // same as full instances/materials or their records; a forced full after an unacquired iteration re-sends content every
+    // earlier sync already rescanned here (this block runs on every sync, acquired or not), so it alone does not rescan.
+    if (rt_ && rt_->geometry().manifestApplied && store_->stats().instancesOrMaterialsChanged) {
         bool reload = false;
         for (u32 mesh : rtProxyProtectedMeshes(gpuScene_->getMeshCount(), store_->instances(), store_->materials()))
             reload |= rt_->geometry().selections[mesh].level != RtProxyLevel::Full;
@@ -1679,15 +1712,32 @@ bool Engine::frame(float dt) {
     // --- Render ------------------------------------------------------------
     MetalContext::Frame frame;
     const Clock::time_point waitStart = Clock::now();
-    const bool acquired = context_->beginFrame(frame);
+    const bool acquired = !debugDropDrawable() && context_->beginFrame(frame);
     frameWait_ = Clock::now() - waitStart;
     if (!acquired) {
+        // F16 closure (OIT5, third review item 1): this iteration's scene sync never reaches the GPU and the next sync clears its
+        // deltas, so the next sync sends the whole mirror (one-off: scene.forced_full_uploads and its bytes, no structure change).
+        // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
+        // scene behind a hidden window never forces one (no structure re-send, no history reset).
+        if (store_->stats().hasGpuWork()) store_->requestFullUpload();
+        if (measuring()) { // fourth review item 3: report scene.unacquired_frames
+            ++sceneSamples_.unacquiredFrames;
+            if (store_->stats().ownStructure) ++sceneSamples_.structureChanges; // fifth review item 3: the lost sync's own change
+        }
+        if (rtProxyTransition_) rtProxyTransition_->noteUnacquired(); // fifth review item 4: a promotion whose deltas were lost
         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
         pool->release();
         return false;
     }
     // F5: the slot's previous frame has completed: its scene counters.
     onSceneCounters(frame.slot);
+    if (store_->stats().forcedFull) {
+        // F16 closure (OIT5, eighth review): paced -- alternating drops make this every acquired frame; the total is logged at exit.
+        // The first kReacquireFullLogs are all logged (the battery steps count up to 18 of them, OIT5.l).
+        if (logOccurrence(++reacquireFulls_, kReacquireFullLogs))
+            LOG_INFO("Scene sync: whole scene mirror uploaded on frame %u after an unacquired iteration (%llu bytes; F16 closure, OIT5)",
+                     presentedFrames_, static_cast<unsigned long long>(store_->stats().uploadBytes));
+    }
 
     MTL::Texture *target = frame.target;
     const u32 width = static_cast<u32>(target->width()), height = static_cast<u32>(target->height());
@@ -1801,11 +1851,17 @@ bool Engine::frame(float dt) {
     prepareF16Decals(constants, frame.slot, renderWidth, renderHeight, temporal.mipBias); // F16 ticket 37: sets constants.decalFrame
     const u64 sceneBytes = renderer_->prepareFrame(*store_, lights_, constants, textures_->tableAddress(), sceneParams);
     constants.materialExtensions = renderer_->materialExtensionsAddress(); // F15.1: after the (re)allocation in prepareFrame
+    // F16 closure (OIT5, sixth review item 5): a scene upload through the whole-mirror staging route (waitIdle + loadAll: a forced
+    // full, a reallocation, a sync past the staging threshold -- item 1) is flagged like a switch frame -- excluded from the hitch
+    // statistics with its window -- and listed in scene.full_upload_frames with its reasons.
+    const u32 wholeUpload = renderer_->buffers().lastWholeUpload();
+    if (wholeUpload != WholeUploadNone) frameFlags_ |= FrameFullUpload;
     const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;
     const bool lobeGuideCheckFrame = directLighting_ && options_.debugLobeGuide > 0 && (presentedFrames_ + 1) % options_.debugLobeGuide == 0;
     if (mesh_) {
         MeshRenderer::FrameParams mp;
         mp.slot   = frame.slot;
+        mp.frameIndex = frame.index; // F16 closure (OIT5, second review): transparency.order_shortfall_first_frame
         mp.width = renderWidth;
         mp.height = renderHeight;
         mp.allocationWidth = renderBackingWidth_;
@@ -2111,7 +2167,13 @@ bool Engine::frame(float dt) {
         ss.deltaRecords.push_back(static_cast<float>(st.instanceRecords + st.materialRecords + st.nodeRecords +
                                                      st.motionRecords));
         ss.cpuCommands.push_back(static_cast<float>(lastCpuCommands_));
-        if (st.structure) ++ss.structureChanges;
+        // F16 closure (OIT5, fifth review item 3): the sync's OWN structure change -- a forced full's override is none (its count
+        // is scene.forced_full_uploads); an unacquired sync's own change is counted in the unacquired branch.
+        if (st.ownStructure) ++ss.structureChanges;
+        if (st.forcedFull) ++ss.forcedFullUploads; // F16 closure (OIT5, fourth review item 3): scene.forced_full_uploads
+        // Sixth review item 5: scene.full_upload_frames -- the frame trace index of this frame and why it took the staging route.
+        if (wholeUpload != WholeUploadNone && ss.fullUploadFrames.size() < ss.fullUploadFrames.capacity())
+            ss.fullUploadFrames.push_back({static_cast<u32>(samples_.size()), wholeUpload});
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
     if (!checkF16Particles()) exitCode_ = 1; // F16 ticket 31b: --debug-particles check frames (readback against the CPU twin)
@@ -2307,6 +2369,10 @@ void Engine::SceneSamples::reserve(u32 frames) {
     }
     structureChanges = 0;
     queueOverflow    = 0;
+    unacquiredFrames  = 0; // F16 closure (OIT5)
+    forcedFullUploads = 0;
+    fullUploadFrames.clear();
+    fullUploadFrames.reserve(frames); // at most one per measured frame: push_back never allocates while measuring
 }
 
 void Engine::MeshletSamples::reserve(u32 frames) {
@@ -2502,9 +2568,16 @@ bool Engine::checkGpuScene(u32 slot) {
     if (!sceneChecker_) sceneChecker_ = std::make_unique<GpuSceneChecker>(*context_);
     // F6: in the mesh path Draw build writes draws only on an overflow frame.
     const bool gateOpen = !mesh_ || *static_cast<const u32*>(mesh_->frame(slot).gate->contents()) != 0u;
-    const SceneCheckResult r = sceneChecker_->check(*renderer_, *store_, *gpuScene_, *ecs_, cullParams_,
-                                                    motionSinCos_.data(), slot, mesh_ ? GpuDrivenMode::On : options_.gpuDriven,
-                                                    gateOpen);
+    SceneCheckResult r = sceneChecker_->check(*renderer_, *store_, *gpuScene_, *ecs_, cullParams_,
+                                              motionSinCos_.data(), slot, mesh_ ? GpuDrivenMode::On : options_.gpuDriven,
+                                              gateOpen);
+    // F16 closure (OIT5, second review: guard = detection, bound proven): the frame's transparent ordered pairs exceeded the order
+    // ICB's commands (the CPU bound verifyAgainstEcs re-counts above) -- a GPU counter error of this frame, never a silent pass.
+    if (const u32 shortfall = mesh_ ? mesh_->transparentOrderShortfall(slot) : 0u; shortfall != 0u) {
+        ++r.counterErrors;
+        if (r.pass) r.first = "transparent order ICB short by " + std::to_string(shortfall) + " ordered pairs (F16 closure, OIT5)";
+        r.pass = false;
+    }
     if (!r.pass) ++gpuSceneFailures_;
     // stdout: scripts and the negative controls read these lines.
     std::printf("GPU-SCENE frame %u | %s\n", presentedFrames_, formatSceneCheck(r).c_str());

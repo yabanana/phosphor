@@ -5,6 +5,7 @@
 #include "renderer/material_extension_pack.h"
 #include "renderer/raster_transport_math.h"
 #include "renderer/transmission_route.h"
+#include "renderer/transparent_candidates.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
@@ -169,6 +170,7 @@ struct SceneStore::Impl {
     std::vector<u32> motionParents_; // entities: motion roots with live children
     std::vector<u32> csrOffsets_, csrSlots_, csrScratch_, csrSlotsNew_, csrCursor_;
     std::vector<u32> dirtyRoots_;
+    std::vector<u32> wholeRoots_; // wholeUploadRoots() scratch (sixth review item 2)
     std::vector<std::vector<u32>> holes_; // per bucket id: free slots inside [firstSlot, firstSlot + used)
     std::vector<u32> motionParentSlots_, motionParentScratch_;
     bool motionParentsDirty_ = true; // the set changed or one of its slots moved
@@ -192,6 +194,13 @@ struct SceneStore::Impl {
     // F16 (ticket 24): routing settings (kept across clear(), like the gate) and the counts of the APPLIED records.
     bool routingEnabled_ = false, routeAll_ = false;
     u32 rtInstances_ = 0, rtMaterials_ = 0;
+    // F16 closure (OIT5, second review, item 1(b)): valid slots whose APPLIED material can be a transparent candidate under the routing
+    // settings (candidateTransparentRouted): a bound of the transparent slots of any frame whatever its list bits or gate state
+    // (transparentOrderBound).
+    u32 tcInstances_ = 0;
+    [[nodiscard]] bool transparentCandidate(const GPUMaterial& m) const {
+        return candidateTransparentRouted(m.flags, routingEnabled_, routeAll_);
+    }
     [[nodiscard]] bool routed(const GPUMaterial& m) const {
         return routingEnabled_ && rasterTransportMaterial(m.flags, m.extensionIndex, routeAll_);
     }
@@ -209,6 +218,7 @@ struct SceneStore::Impl {
 
     bool structure_ = false, capacityChanged_ = false, matCapChanged_ = false;
     bool csrDirty_ = false, bucketsDirty_ = false, fullAll_ = false;
+    bool fullRequested_ = false; // F16 closure (OIT5, third review item 1): requestFullUpload, consumed by the next sync
     SceneSyncStats stats_;
 
     // ========================================================================
@@ -249,6 +259,7 @@ struct SceneStore::Impl {
     void growSlots(u32 newEnd) {
         if (newEnd <= instances_.size()) return;
         growVector(instances_, newEnd);
+        growVector(wholeRoots_, newEnd); // F16 closure (OIT5, seventh review item 5): reserved with the slots, from the load on
         growVector(nodes_, newEnd);
         growVector(motions_, newEnd);
         growVector(slotEntity_, newEnd);
@@ -371,13 +382,29 @@ struct SceneStore::Impl {
     void addUse(u32 m) {
         ++materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) ++blendedInstances_;
+        if (transparentCandidate(materials_[m])) ++tcInstances_; // F16 closure (OIT5)
         if (routed(materials_[m])) { ++rtInstances_; if (materialUses_[m] == 1u) ++rtMaterials_; } // F16 (ticket 24)
         if (routedVolume(materials_[m])) ++rvInstances_; // F16 (ticket 27b)
         if (routedLiquid(materials_[m])) ++lqInstances_; // F16 (ticket 28)
     }
+    // F16 closure (OIT5, third review item 2): every count that depends on the routing settings, from the applied records and the
+    // valid uses (setTransmissionRouting after a build).
+    void recountRouting() {
+        tcInstances_ = rtInstances_ = rtMaterials_ = rvInstances_ = lqInstances_ = 0;
+        for (u32 m = 0; m < materials_.size() && m < materialUses_.size(); ++m) {
+            const u32 uses = materialUses_[m];
+            if (uses == 0u) continue;
+            const GPUMaterial& g = materials_[m];
+            if (transparentCandidate(g)) tcInstances_ += uses;
+            if (routed(g)) { rtInstances_ += uses; ++rtMaterials_; }
+            if (routedVolume(g)) rvInstances_ += uses;
+            if (routedLiquid(g)) lqInstances_ += uses;
+        }
+    }
     void removeUse(u32 m) {
         --materialUses_[m];
         if (materials_[m].flags & MATERIAL_FLAG_BLEND) --blendedInstances_;
+        if (transparentCandidate(materials_[m])) --tcInstances_; // F16 closure (OIT5)
         if (routed(materials_[m])) { --rtInstances_; if (materialUses_[m] == 0u) --rtMaterials_; } // F16 (ticket 24)
         if (routedVolume(materials_[m])) --rvInstances_; // F16 (ticket 27b)
         if (routedLiquid(materials_[m])) --lqInstances_; // F16 (ticket 28)
@@ -400,6 +427,10 @@ struct SceneStore::Impl {
         if ((cur.flags ^ gm.flags) & MATERIAL_FLAG_BLEND) {
             if (gm.flags & MATERIAL_FLAG_BLEND) { ++blendCount_; blendedInstances_ += materialUses_[idx]; }
             else                                { --blendCount_; blendedInstances_ -= materialUses_[idx]; }
+        }
+        if (transparentCandidate(cur) != transparentCandidate(gm)) { // F16 closure (OIT5): the applied record
+            if (transparentCandidate(gm)) tcInstances_ += materialUses_[idx];
+            else                                       tcInstances_ -= materialUses_[idx];
         }
         if (routed(cur) != routed(gm) && materialUses_[idx] > 0u) { // F16 (ticket 24): the routed count follows the applied record
             if (routed(gm)) { rtInstances_ += materialUses_[idx]; ++rtMaterials_; }
@@ -913,10 +944,14 @@ struct SceneStore::Impl {
         liveCount_ = emissiveCount_ = 0;
         blendCount_ = blendedInstances_ = heldCount_ = 0; // blendGateOpen_ is a setting: kept
         rtInstances_ = rtMaterials_ = 0; // F16 (ticket 24): the routing settings are kept
+        tcInstances_ = 0; // F16 closure (OIT5)
         rvInstances_ = 0; // F16 (ticket 27b)
         lqInstances_ = 0; // F16 (ticket 28)
         materialUses_.clear(); heldBlend_.clear();
         std::memset(depthCount_, 0, sizeof(depthCount_));
+        // F16 closure (OIT5, fifth review item 5): a pending whole-upload request belongs to the dropped mirror (a clear before a
+        // bench switch, or a rebuild, which uploads everything anyway).
+        fullRequested_ = false;
         built_ = false;
     }
 
@@ -1108,9 +1143,14 @@ struct SceneStore::Impl {
         count = static_cast<u32>(recs.size());
     }
 
-    void finish() {
+    void finish(bool ownFull) {
         if (bucketsDirty_) rebuildBucketTables();
         if (csrDirty_) rebuildCsr();
+        // F16 closure (OIT5, fourth review item 2): before the forced full flags are derived (ownFull = fullAll_ of this sync's own
+        // build, before requestFullUpload's override).
+        stats_.instancesOrMaterialsChanged =
+            ownFull || capacityChanged_ || matCapChanged_ || !instDirty_.empty() || !matDirty_.empty();
+        stats_.ownStructure = structure_ || ownFull; // fifth review item 3: what the engine counts as a structure change
 
         stats_.structure = structure_ || fullAll_;
         deltas(capacityChanged_, instDirty_, instances_, instRecs_, stats_.fullInstances, stats_.instanceRecords);
@@ -1151,6 +1191,10 @@ struct SceneStore::Impl {
             stats_.motionParentsChanged = motionParentScratch_ != motionParentSlots_;
             if (stats_.motionParentsChanged) motionParentSlots_.swap(motionParentScratch_);
         }
+        if (stats_.forcedFull) stats_.motionParentsChanged = true; // F16 closure (OIT5): the queue of the last sync may never have arrived
+        // Sixth review item 6: a rebuild (ownFull) compared the new set with the copy resetState had just emptied, so a set that
+        // became empty in the rebuild was never re-sent and the GPU kept expanding the old slots: always re-send it (32 B + 4 B/slot).
+        if (ownFull) stats_.motionParentsChanged = true;
 
         if (stats_.structure) ++structureVersion_;
 
@@ -1230,7 +1274,13 @@ struct SceneStore::Impl {
             gather();
             processWork();
         }
-        finish();
+        const bool ownFull = fullAll_;
+        if (fullRequested_) { // F16 closure (OIT5, third review item 1): the previous sync's deltas never reached the GPU
+            fullRequested_ = false;
+            fullAll_ = true;
+            stats_.forcedFull = true;
+        }
+        finish(ownFull);
         scene_ = nullptr;
     }
 
@@ -1527,6 +1577,17 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             }
         }
         if (rtInstances != rtInstances_) return "raster-transport instance count differs";
+        // F16 closure (OIT5, second review): the transparent-candidate count under the routing settings, by brute force over the valid
+        // slots and straight from the predicate's clauses (blended, or transmissive and routable: scene thickness or route-all).
+        u32 tcInstances = 0;
+        for (const GPUInstance& gi : instances_) {
+            if (!(gi.flags & INSTANCE_FLAG_VALID)) continue;
+            const u32 f = materials_[gi.materialIndex].flags;
+            const bool routable = routingEnabled_ && (f & (MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT)) != 0u &&
+                                  ((f & MATERIAL_FLAG_SCENE_THICKNESS) != 0u || routeAll_);
+            if ((f & MATERIAL_FLAG_BLEND) != 0u || routable) ++tcInstances;
+        }
+        if (tcInstances != tcInstances_) return "transparent-candidate instance count differs";
         if (rtMaterials != rtMaterials_) return "raster-transport material count differs";
         // F16 (ticket 27b): the routed volume count, by brute force over the valid slots.
         u32 rvInstances = 0;
@@ -1624,6 +1685,20 @@ std::span<const u32> SceneStore::motionSlots() const { return impl_->motionSlots
 std::span<const u32> SceneStore::childOffsets() const { return impl_->csrOffsets_; }
 std::span<const u32> SceneStore::childSlots() const { return impl_->csrSlots_; }
 std::span<const u32> SceneStore::dirtyRoots() const { return impl_->dirtyRoots_; }
+std::span<const u32> SceneStore::wholeUploadRoots() const {
+    Impl& m = *impl_;
+    if (m.stats_.fullInstances) return m.dirtyRoots_; // the full copy listed every root with children (finish)
+    m.wholeRoots_.assign(m.dirtyRoots_.begin(), m.dirtyRoots_.end());
+    for (u32 s = 0; s < m.slotEnd(); ++s) {
+        const u32 e = m.slotEntity_[s];
+        if (e == NONE) continue;
+        const Impl::Ent& en = m.ent_[e];
+        // Motion parents: their own persistent queue expands them every frame.  rootStamp_ == frame_: already in dirtyRoots_.
+        if (en.d.depth == 0 && en.liveChildren > 0 && en.motionParentPos == NONE && m.rootStamp_[s] != m.frame_)
+            m.wholeRoots_.push_back(s);
+    }
+    return m.wholeRoots_;
+}
 std::span<const u32> SceneStore::motionParentSlots() const { return impl_->motionParentSlots_; }
 u32 SceneStore::maxDepth() const {
     u32 d = 0;
@@ -1644,11 +1719,16 @@ u32 SceneStore::heldBlendInstanceCount() const {
         if (impl_->heldBlend_[i]) n += impl_->materialUses_[i];
     return n;
 }
+void SceneStore::requestFullUpload() { impl_->fullRequested_ = true; } // F16 closure (OIT5, third review item 1)
+bool SceneStore::fullUploadRequested() const { return impl_->fullRequested_; } // fifth review item 4
 void SceneStore::setTransmissionRouting(bool enabled, bool routeAll) {
+    if (impl_->routingEnabled_ == enabled && impl_->routeAll_ == routeAll) return;
     impl_->routingEnabled_ = enabled;
     impl_->routeAll_       = routeAll;
+    impl_->recountRouting(); // F16 closure (OIT5, third review item 2): a change after a build recounts B and the routed counts
 }
 u32 SceneStore::rasterTransportInstances() const { return impl_->rtInstances_; }
+u32 SceneStore::transparentCandidateInstances() const { return impl_->tcInstances_; } // F16 closure (OIT5, review R1)
 u32 SceneStore::rasterTransportMaterials() const { return impl_->rtMaterials_; }
 u32 SceneStore::rasterVolumeInstances() const { return impl_->rvInstances_; } // F16 (ticket 27b)
 u32 SceneStore::liquidInstances() const { return impl_->lqInstances_; } // F16 (ticket 28)

@@ -153,6 +153,15 @@ namespace phosphor {
 //   --dynamic-cpu PCT  bench 8: percentage of the instances whose transform
 //                      the CPU changes every frame (0..100, default 1)
 //   --churn N          bench 8: N leaf instances destroyed and N created per frame
+//   --scene-blend N    bench 8: every N-th library material is BLEND (alpha 0.5; 0 = none, the default; F16 closure, OIT5)
+//   --scene-burst N    bench 8: N extra leaf instances created once and kept (0 = none; F16 closure, OIT5 fifth review)
+//   --scene-burst-at F bench 8: the burst happens on bench update F (0-based, one per iteration; default 0)
+//   --scene-burst-count C / --scene-burst-every E  bench 8: C bursts, E updates apart (default 1; E >= 1 when C > 1)
+//   --scene-burst-mesh K  bench 8: burst k's roots all use mesh (K + k) % meshes (default: random meshes)
+//   --scene-burst-material own|none|random  bench 8: burst roots with an own material always / never / ~1 % (default)
+//   --scene-burst-motion      bench 8: burst roots carry a MotionComponent (moving roots: a structure change per burst)
+//   --scene-static-hierarchy  bench 8: the satellites hang off static roots (no motion parent; F16 closure, OIT5 sixth review)
+//   --scene-static-touch      bench 8: with --scene-static-hierarchy, every static parent moves once, on update 0
 //   --cull-distance D  F5.5: instances farther than D from the camera are
 //                      culled (0 = off)
 //   --cull-min-pixels P  F5.5: instances whose projected size is below P
@@ -160,6 +169,8 @@ namespace phosphor {
 //   --debug-gpu-scene N  F5 self-check: every N frames the GPU scene is read
 //                      back and compared exactly with the CPU model (prints a
 //                      GPU-SCENE line, exit code 1 on mismatch; 0 = off)
+//   --debug-drop-drawable N  F16 closure (OIT5, third review): before every N-th produced frame one loop iteration treats
+//                      its beginFrame as unacquired (no drawable: the iteration's syncs never reach the GPU), debug only
 //   --debug-gpu-scene-corrupt KIND  negative control of the check above:
 //                      delta, plane, command or touch (one deliberate
 //                      corruption that the check must report)
@@ -246,6 +257,7 @@ namespace phosphor {
 //                      has its own prerequisite)
 //   --debug-transparency-indexed  draw transparent instances through the every-frame ICB instead of the meshlet draw
 //   --debug-meshlets-corrupt tcount  (existing option, F16 value) transparent list capacity forced to 0
+//   --debug-meshlets-corrupt ocount  (existing option, F16 closure value) transparent order ICB of one command on a forced-overflow frame
 //   --debug-particles N  particle self-check every N frames (needs --frames and --fixed-timestep, particles and transparency on)
 //   --debug-particles-corrupt order|seed|drop|skip-group|reseed  negative controls of the particle checks
 //   --debug-particles-dump DIR  pool export at every check frame (needs --debug-particles N)
@@ -305,7 +317,9 @@ enum class SceneCorruption : u8 { None, Delta, Plane, Command, Touch, Extension 
 enum class GeometryPath : u8 { Indexed, Mesh };
 enum class MeshletCull : u8 { Off, Frustum, TwoPhase };
 enum class HiZPath : u8 { Auto, Compute, Sampler };
-enum class MeshletCorruption : u8 { None, Id, Depth, Count, TCount }; // TCount (F16 ticket 03): the transparent list capacity forced to 0
+enum class MeshletCorruption : u8 { None, Id, Depth, Count, TCount, OCount }; // TCount (F16 ticket 03): the transparent list capacity forced to 0
+// OCount (F16 closure, OIT5 review R1): the transparent order ICB executes at most one command on a forced-overflow frame (the detection
+// control, guard = detection: GPUTransparentCounters::orderShortfall > 0 on every frame, no transparent instance drawn, the self-check fails)
 enum class MeshletDebugView : u8 { None, Meshlets, Cull, HiZ, RT };
 
 /// F16 (ticket 03): requested transport of transmissive materials (--transmission) and the OIT debug view (--oit-debug).
@@ -417,9 +431,20 @@ struct LaunchOptions {
     u32         sceneMeshes      = 0;     // --scene-meshes K (bench 8; 0 = bench default)
     float       dynamicCpuPercent = -1.0f; // --dynamic-cpu PCT (bench 8; < 0 = bench default)
     u32         churn            = 0;     // --churn N spawn + despawn per frame (bench 8)
+    u32         sceneBlendEvery  = 0;     // --scene-blend N: every N-th library material BLEND (bench 8; 0 = none)
+    u32         sceneBurst       = 0;     // --scene-burst N: extra leaf instances created once (bench 8; 0 = none)
+    u32         sceneBurstAt     = 0;     // --scene-burst-at F: the bench update of the burst (bench 8)
+    u32         sceneBurstCount  = 1;     // --scene-burst-count C (bench 8, OIT5 sixth review)
+    u32         sceneBurstEvery  = 0;     // --scene-burst-every E: updates between bursts
+    u32         sceneBurstMesh   = ~0u;   // --scene-burst-mesh K (~0u = random meshes)
+    u32         sceneBurstMaterial = 0;   // --scene-burst-material: 0 random, 1 own, 2 none
+    bool        sceneBurstMotion = false; // --scene-burst-motion (bench 8, OIT5 seventh review)
+    bool        sceneStaticHierarchy = false; // --scene-static-hierarchy
+    bool        sceneStaticTouch = false;     // --scene-static-touch
     float       cullDistance     = 0.0f;  // --cull-distance D (0 = off)
     float       cullMinPixels    = 0.0f;  // --cull-min-pixels P (0 = off)
     u32         debugGpuScene    = 0;     // --debug-gpu-scene N: exact readback check every N frames (0 = off)
+    u32         debugDropDrawable = 0;    // --debug-drop-drawable N: an unacquired iteration before every N-th frame (0 = off)
     SceneCorruption debugGpuSceneCorrupt = SceneCorruption::None; // --debug-gpu-scene-corrupt KIND
     // F6: mesh shaders, meshlet culling, Hi-Z, capabilities.
     GeometryPath geometryPath    = GeometryPath::Indexed;

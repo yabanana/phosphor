@@ -8,6 +8,10 @@
 //   transparent   candidateTransparent: the slot's material is blended (MATERIAL_FLAG_BLEND) and the constant 28 of the
 //                 kernel (TRANSPARENT_LIST_BITS) carries TRANSPARENCY_BLEND, or (ticket 24) the material is a raster-transport
 //                 candidate for the constant (renderer/transmission_route.h rasterTransportCandidate).
+//   routed        candidateTransparentRouted (F16 closure, OIT5 second review, item 1(b)): blended, or transmissive where the CURRENT
+//                 routing settings can route it -- implied by candidateTransparent for every list-bits value those settings produce
+//                 (transparencyListBits), so the valid slots whose applied material has it bound the transparent slots of any frame
+//                 (SceneStore::transparentCandidateInstances, the order ICB's commands; guard = detection, bound proven).
 //   grids         candidateObjectGroups / candidateDirectGridX / candidateDirectGridY: the object grid (one group of
 //                 MESHLET_OBJECT_GROUP candidates) and the direct 2D mesh grid (x <= MESHLET_DIRECT_GRID_X) of one draw.
 //   overflow      candidateTransparentCapacity / candidateListsOverflow: the JOINT gate (either list over its capacity);
@@ -47,6 +51,15 @@ PHOSPHOR_TC_FN u32 candidateCullClass(u32 instanceFlags, u32 materialFlags) {
 PHOSPHOR_TC_FN bool candidateTransparent(u32 materialFlags, u32 transparencyBits) {
     return ((transparencyBits & TRANSPARENCY_BLEND) != 0u && (materialFlags & MATERIAL_FLAG_BLEND) != 0u) ||
            rasterTransportCandidate(materialFlags, transparencyBits); // F16 ticket 24: the routed instances
+}
+// F16 closure (OIT5, second review, item 1(b)): the material can be a transparent candidate under the routing settings (SceneStore's
+// setTransmissionRouting: `routingEnabled`, `routeAll` = the effective route-all).  The list bits a frame's kernels run with are
+// transparencyListBits(wanted, rasterTransportInstances, routeAll): RASTER_TRANSPORT only with a routed instance (so only with routing
+// enabled), ROUTE_TRANSMISSIVE only with routeAll; candidateTransparent under any of them implies this predicate (an unrouted
+// transmissive material is never a candidate, so it never raises the bound).
+PHOSPHOR_TC_FN bool candidateTransparentRouted(u32 materialFlags, bool routingEnabled, bool routeAll) {
+    return (materialFlags & MATERIAL_FLAG_BLEND) != 0u ||
+           (routingEnabled && transmissiveFeature(materialFlags) && ((materialFlags & MATERIAL_FLAG_SCENE_THICKNESS) != 0u || routeAll));
 }
 PHOSPHOR_TC_FN u32 candidateObjectGroups(u32 count) { return (count + MESHLET_OBJECT_GROUP - 1u) / MESHLET_OBJECT_GROUP; }
 PHOSPHOR_TC_FN u32 candidateDirectGridX(u32 count) { return count < MESHLET_DIRECT_GRID_X ? count : MESHLET_DIRECT_GRID_X; }

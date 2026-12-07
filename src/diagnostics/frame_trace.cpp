@@ -73,7 +73,7 @@ HitchReport analyzeHitches(const FrameTrace& trace, const HitchConfig& config) {
     steady.reserve(frames.size());
     u32 excludeLeft = 0;
     for (const FrameRecord& f : frames) {
-        if (f.flags & (FrameBenchSwitch | FrameResize)) {
+        if (f.flags & (FrameBenchSwitch | FrameResize | FrameFullUpload)) {
             excludeLeft = config.window;
             continue;
         }
@@ -129,7 +129,10 @@ HitchReport analyzeHitches(const FrameTrace& trace, const HitchConfig& config) {
             }
             for (size_t i = pos + 1, n = 0; i < frames.size() && n < config.window; ++i, ++n) {
                 const FrameRecord& f = frames[i];
-                if ((hasNext && f.index >= nextSwitch) || (f.flags & FrameBenchSwitch)) break;
+                // F16 closure (OIT5, sixth review item 5): a whole-mirror upload frame opens its own `window` (the steady set
+                // above), so it ends this switch's window like the next switch: neither it nor the frames after it are this
+                // switch's hitch (each later frame of this window lies inside the upload's window, the same length).
+                if ((hasNext && f.index >= nextSwitch) || (f.flags & (FrameBenchSwitch | FrameFullUpload))) break;
                 r.worstPostSwitchCpuMs = std::max(r.worstPostSwitchCpuMs, engineCpu(f));
                 r.worstEventMs = std::max(r.worstEventMs, f.eventMs);
                 if (f.eventMs > 16.67f)

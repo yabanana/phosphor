@@ -701,6 +701,12 @@ def evaluate_overflow(run_dir, code=0):
     except (OSError, ValueError):
         report = None
     problems = list(f16_check.overflow_problems(code, log_text, report, frames=OVERFLOW_FRAMES))
+    # F16 closure (OIT5, third review item 4): the measured report itself shows the overflow path ran and no frame was short of the
+    # order ICB's commands (the key required).
+    overflow = ((report or {}).get("meshlets") or {}).get("overflow_frames")
+    if type(overflow) is not int or overflow <= 0:
+        problems.append(f"meshlets.overflow_frames is {overflow!r}, expected > 0 (the forced overflow did not run)")
+    problems += [p for p in f16_check.order_shortfall_problems(report, required=True) if p not in problems]
     gpu = (report or {}).get("gpu_ms") or {}
     return {"problems": problems, "frame_p50": gpu.get("p50"), "frame_p95": gpu.get("p95")}, problems
 

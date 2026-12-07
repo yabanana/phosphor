@@ -1,6 +1,7 @@
 #include "diagnostics/bench_report.h"
 
 #include "diagnostics/f16_report_state.h"
+#include "renderer/scene_upload_route.h"
 
 #include <algorithm>
 #include <cmath>
@@ -236,7 +237,9 @@ static std::string transparencyToJson(const TransparencyReport& t) {
         ", \"opaque_depth_bytes\": " + jsonNum(t.opaqueDepthBytes) +
         ", \"opaque_depth_deferred_frames_total\": " + jsonNum(t.opaqueDepthDeferredFramesTotal) +
         ", \"raster_transport_materials\": " + jsonNum(t.rasterTransportMaterials) +
-        ", \"raster_transport_instances\": " + jsonNum(t.rasterTransportInstances) + ", \"lag_resets\": " + lagResets + ", \"lag_reset_count\": " + jsonNum(t.lagResetCount) + "}";
+        ", \"raster_transport_instances\": " + jsonNum(t.rasterTransportInstances) + ", \"lag_resets\": " + lagResets + ", \"lag_reset_count\": " + jsonNum(t.lagResetCount) +
+        ", \"order_shortfall_frames\": " + jsonNum(t.orderShortfallFrames) + ", \"order_shortfall_first_frame\": " +
+        (t.orderShortfallFirstFrame == ~0ull ? std::string("null") : jsonNum(t.orderShortfallFirstFrame)) + "}";
 }
 
 static std::string particlesToJson(const ParticlesReport& p) {
@@ -322,6 +325,11 @@ std::string reportToJson(const BenchReport& r) {
     if (r.scene.present) {
         const SceneReport& sc = r.scene;
         auto u = [](u64 v) { return std::to_string(static_cast<unsigned long long>(v)); };
+        std::string fullFrames = "[";
+        for (size_t i = 0; i < sc.fullUploadFrames.size(); ++i)
+            fullFrames += std::string(i ? ", " : "") + "{\"frame\": " + u(sc.fullUploadFrames[i].frame) + ", \"reason\": \"" +
+                          wholeUploadReasonName(sc.fullUploadFrames[i].reasons) + "\"}";
+        fullFrames += "]";
         scene = ",\n  \"scene\": {\"mode\": \"" + jsonEscape(sc.mode) + "\", \"instances\": " + u(sc.instances) +
                 ", \"slots\": " + u(sc.slots) + ", \"buckets\": " + u(sc.buckets) +
                 ", \"materials\": " + u(sc.materials) + ", \"commands\": " + u(sc.commands) +
@@ -333,7 +341,9 @@ std::string reportToJson(const BenchReport& r) {
                 ", \"culled_distance\": " + summaryToJson(sc.culledDistance) +
                 ", \"culled_size\": " + summaryToJson(sc.culledSize) +
                 ", \"draw_commands\": " + summaryToJson(sc.drawCommands) +
-                ", \"cpu_commands\": " + summaryToJson(sc.cpuCommands) + "}";
+                ", \"cpu_commands\": " + summaryToJson(sc.cpuCommands) +
+                ", \"unacquired_frames\": " + u(sc.unacquiredFrames) + ", \"forced_full_uploads\": " + u(sc.forcedFullUploads) +
+                ", \"full_upload_frames\": " + fullFrames + "}";
     }
     std::string phases;
     if (r.cpuPhases.present) {

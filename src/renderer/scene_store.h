@@ -107,7 +107,25 @@ struct SceneSyncStats {
     bool structure       = false; // bucket table / CSR / motion list / capacity changed
     bool csrRebuilt      = false; // hierarchy-related slots moved: the CSR was recomputed (O(slots))
     bool motionParentsChanged = false; // motionParentSlots() differs from the previous sync
+    bool forcedFull      = false; // F16 closure (OIT5, third review item 1): the whole mirror, requested by requestFullUpload()
+    /// F16 closure (OIT5, fourth review item 2): this sync's OWN instance or material changes (a build, a capacity change, a dirty
+    /// instance or material) -- false for a forced full that carries nothing new; the engine's RT proxy rescan reads it.  On a sync
+    /// without a forced full it equals "fullInstances || fullMaterials || instance records || material records".
+    bool instancesOrMaterialsChanged = false;
+    /// F16 closure (OIT5, fifth review item 3): this sync's OWN structure change (bucket table / CSR / motion list / capacity, or
+    /// its own build) -- `structure` without a forced full's override.  The engine counts it as a structure change, for an
+    /// unacquired sync too, so scene.structure_changes does not depend on dropped drawables; `structure` (what consumers
+    /// re-read) stays true on a forced full.
+    bool ownStructure = false;
     u64  uploadBytes     = 0;     // bytes the CPU must write this frame (records + full copies + structure)
+
+    /// F16 closure (OIT5, fourth review item 2): this sync produced something the GPU must receive -- delta records, a full
+    /// buffer, structure, the motion-parent queue or dirty roots.  An unacquired iteration requests the next full upload only
+    /// then: a static scene behind a hidden window never forces one (no structure change, no history reset).
+    [[nodiscard]] bool hasGpuWork() const {
+        return instanceRecords + materialRecords + extensionRecords + nodeRecords + motionRecords > 0 || dirtyRoots > 0 ||
+               fullInstances || fullMaterials || fullExtensions || fullNodes || fullMotions || structure || motionParentsChanged;
+    }
 };
 
 class SceneStore {
@@ -130,6 +148,17 @@ public:
     /// material library.
     void sync(ECS& ecs, const GpuScene& scene);
 
+    /// F16 closure (OIT5, third review item 1): the next sync() sends the whole mirror -- every full* flag, structure (bucket
+    /// tables, CSR, motion list), the motion-parent queue and the dirty roots of every hierarchy -- as the first sync after a
+    /// build does.  For a sync whose deltas never reached the GPU (Engine::frame without a drawable): the next sync clears
+    /// them, so only a whole upload makes the GPU mirror equal to this one again.  One-off: the request is consumed by the next
+    /// sync (stats().forcedFull), uploaded like any full upload (stats().structure, uploadBytes) but not an own structure
+    /// change (stats().ownStructure: fifth review item 3).
+    void requestFullUpload();
+    /// F16 closure (OIT5, fifth review item 4): a whole upload is pending -- the next sync() is a forced full
+    /// (RtProxyTransitionCheck defers its edit to a sync that takes the delta path).
+    [[nodiscard]] bool fullUploadRequested() const;
+
     /// F16 (ticket 06, directive R7): the BLEND gate, open by default.  While it is closed an edit that would newly set
     /// MATERIAL_FLAG_BLEND on a material is held: the mirror record (and so the GPU record) stays without the bit and
     /// heldBlendMaterialCount() counts the material.  Opening the gate applies every held edit in the next sync() (the
@@ -139,8 +168,9 @@ public:
 
     /// F16 (ticket 24): transmission routing.  `enabled` (visibility path and --transparency on) makes the store count raster-transport
     /// instances (renderer/transmission_route.h rasterTransportMaterial on the APPLIED mirror record); `routeAll` is --transmission raster
-    /// with the route on (the effective Raster transport).  A setting like the BLEND gate: kept across clear() and rebuilds; set it before
-    /// the build (the counts follow every later instance and material write).  Default: disabled (every count 0).
+    /// with the route on (the effective Raster transport).  A setting like the BLEND gate: kept across clear() and rebuilds; the counts
+    /// follow every later instance and material write, and a change of the setting recounts them (transparentCandidateInstances
+    /// included: F16 closure, OIT5 third review item 2).  Default: disabled (every count 0).
     void setTransmissionRouting(bool enabled, bool routeAll);
 
     /// Battery decision D10 (--debug-transparency-corrupt tt-gradient): TT_DEBUG_* bits OR-ed into the slot mask of every texture-transform
@@ -173,6 +203,11 @@ public:
     /// CPU change (GPU queue 0).  Motion roots with children are NOT listed:
     /// they move every frame and are expanded from motionParentSlots().
     [[nodiscard]] std::span<const u32> dirtyRoots() const;
+    /// F16 closure (OIT5, sixth review item 2): queue 0 of a frame whose GPU instance buffer was just written whole by
+    /// GpuSceneBuffers::loadAll (bench switch, reallocation, forced full, staging threshold), which overwrote every child's world
+    /// matrix with its placeholder: dirtyRoots() followed by every other non-motion root with live children (slot order, no
+    /// duplicate).  After a full instance copy dirtyRoots() already lists them all and is returned as is.  O(slots).
+    [[nodiscard]] std::span<const u32> wholeUploadRoots() const;
     /// Slots of the motion roots that have children (a persistent GPU queue,
     /// re-sent only when stats().motionParentsChanged).
     [[nodiscard]] std::span<const u32> motionParentSlots() const;
@@ -189,6 +224,12 @@ public:
     [[nodiscard]] u32 heldBlendMaterialCount() const;
     /// F16 (ticket 06): valid instance slots that reference a held material (computed on demand).
     [[nodiscard]] u32 heldBlendInstanceCount() const;
+    /// F16 closure (OIT5, second review, item 1(b)): valid instance slots whose APPLIED material can be a transparent candidate under
+    /// the routing settings (renderer/transparent_candidates.h candidateTransparentRouted: blended, or transmissive and routable).
+    /// candidateTransparent implies that predicate for every list-bits value the routing settings produce, so this bounds the
+    /// transparent slots of any frame whatever its kernels' bits or the gate (a held edit counts once applied); an unrouted
+    /// transmissive instance is not counted.  O(1), checked by brute force in the consistency check (verifyAgainstEcs).
+    [[nodiscard]] u32 transparentCandidateInstances() const;
     /// F16 (ticket 24): valid instance slots whose material is a raster-transport material (0 while routing is disabled).  THE presence
     /// fact of the routed path (list, Transparency pass, pyramid).
     [[nodiscard]] u32 rasterTransportInstances() const;

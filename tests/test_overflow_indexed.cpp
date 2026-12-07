@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -235,7 +236,9 @@ struct ListsGraph {
     TransparencyGraphRefs refs;
 };
 
-ListsGraph buildListsGraph(rg::RenderGraph& g, const TransparencyPassState& state, bool withLists) {
+// F16 closure (OIT5, review R4; second review item 3): `indexedDraw` declares the indexed draw; `withLists` passes the F5 lists.  The
+// rules require both together (addTransparencyPasses refuses one without the other).
+ListsGraph buildListsGraph(rg::RenderGraph& g, const TransparencyPassState& state, bool withLists, bool indexedDraw) {
     ListsGraph s;
     g.addPass("Scene update", rg::PassType::Compute, [&](rg::PassBuilder& b) {
         s.data = b.write(b.createBuffer("Scene data", {4096}), rg::Usage::ShaderWrite, rg::StageDispatch);
@@ -268,6 +271,7 @@ ListsGraph buildListsGraph(rg::RenderGraph& g, const TransparencyPassState& stat
     draw.frameLists = s.lists;
     draw.hiz        = s.hiz;
     if (withLists) draw.sceneLists = s.sceneLists;
+    draw.indexedDraw = indexedDraw; // F16 closure (OIT5, review R4): the engine's pass holds the indexed draw with the F5 lists
     s.refs = addTransparencyPasses(g, state, s.hdr, s.depth, {}, {}, draw);
     const rg::TextureRef finalHdr = s.refs.hdr.valid() ? s.refs.hdr : s.hdr;
     g.addPass("post", rg::PassType::Compute, [&](rg::PassBuilder& b) {
@@ -275,6 +279,10 @@ ListsGraph buildListsGraph(rg::RenderGraph& g, const TransparencyPassState& stat
         b.setSideEffect();
     }, {});
     return s;
+}
+// The engine's form: the indexed draw exactly with the F5 lists.
+ListsGraph buildListsGraph(rg::RenderGraph& g, const TransparencyPassState& state, bool withLists) {
+    return buildListsGraph(g, state, withLists, withLists);
 }
 
 // --- source-scan predicates ----------------------------------------------------------------------------------------------------
@@ -612,6 +620,56 @@ TEST_CASE("F16 13b I3: the Transparency pass reads the scene frame lists at the 
         CHECK(t.profileShaders == std::vector<std::string>{"transparency_clear_rows", "transparency_object", "transparency_mesh",
                                                            "transparency_lit_fs", "transparency_fullscreen_vs",
                                                            "transparency_resolve_fs"});
+    }
+}
+
+TEST_CASE("F16 closure OIT5 R4 / second review item 3: the indexed draw's Vertex reads are tied to the draw, the F5 lists required with it") {
+    StateUnderTest state;
+    state.update(facts(true, 4, true, true));
+    REQUIRE(state.present());
+    SUBCASE("the indexed draw declares all three Vertex reads and waits at Vertex for both compute producers") {
+        rg::RenderGraph g;
+        const ListsGraph s = buildListsGraph(g, state, true, true);
+        const rg::CompiledGraph c = rg::compile(g);
+        REQUIRE(c.ok);
+        const int raster = passIndex(g, "Transparency");
+        REQUIRE(raster >= 0);
+        const rg::PassNode& t = g.passes()[static_cast<size_t>(raster)];
+        REQUIRE(t.reads.size() == 5);
+        CHECK(t.reads[1].resource == s.data.resource);
+        CHECK(t.reads[1].stages == (rg::StageObject | rg::StageMesh | rg::StageFragment | rg::StageVertex));
+        CHECK(t.reads[2].resource == s.lists.resource);
+        CHECK(t.reads[2].usage == rg::Usage::IndirectArgs);
+        CHECK(t.reads[2].stages == (rg::StageObject | rg::StageMesh | rg::StageVertex));
+        CHECK(t.reads[4].resource == s.sceneLists.resource);
+        CHECK(t.reads[4].usage == rg::Usage::IndirectArgs);
+        CHECK(t.reads[4].stages == rg::StageVertex);
+        CHECK(hasQueueBarrier(c, c.position(static_cast<u32>(raster)), rg::StageDispatch, rg::StageVertex));
+    }
+    SUBCASE("refused: the indexed draw without the F5 lists, and the F5 lists without the indexed draw") {
+        rg::RenderGraph g;
+        CHECK_THROWS_AS((void)buildListsGraph(g, state, false, true), std::logic_error);
+        rg::RenderGraph h;
+        CHECK_THROWS_AS((void)buildListsGraph(h, state, true, false), std::logic_error);
+        // Also refused while the state is not present (a caller error is never hidden by an absent pass).
+        StateUnderTest absent;
+        absent.update(facts(false, 0, true, true));
+        REQUIRE_FALSE(absent.present());
+        rg::RenderGraph k;
+        CHECK_THROWS_AS((void)buildListsGraph(k, absent, false, true), std::logic_error);
+    }
+    SUBCASE("control: no indexed draw, no F5 lists -- no Vertex consumer and no Dispatch to Vertex barrier") {
+        rg::RenderGraph g;
+        (void)buildListsGraph(g, state, false, false);
+        const rg::CompiledGraph c = rg::compile(g);
+        REQUIRE(c.ok);
+        const int raster = passIndex(g, "Transparency");
+        REQUIRE(raster >= 0);
+        const rg::PassNode& t = g.passes()[static_cast<size_t>(raster)];
+        REQUIRE(t.reads.size() == 4);
+        CHECK(t.reads[1].stages == (rg::StageObject | rg::StageMesh | rg::StageFragment));
+        CHECK(t.reads[2].stages == (rg::StageObject | rg::StageMesh));
+        CHECK_FALSE(hasQueueBarrier(c, c.position(static_cast<u32>(raster)), rg::StageDispatch, rg::StageVertex));
     }
 }
 

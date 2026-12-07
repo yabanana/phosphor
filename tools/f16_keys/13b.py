@@ -11,7 +11,9 @@ background's forced-overflow capture must equal its meshlet capture byte for byt
 otherwise the key fails and OVF-1 is not evaluated), then the rig's forced-overflow capture must equal its meshlet capture
 byte for byte (OVF-1, `ovf1.unlit_ulp` = 0); the control's forced-overflow capture must differ from the rig's meshlet capture
 (`overflow-opaque`: the blended instances also drawn opaque by the overflow passes; `generated-order`: the quads submitted in
-creation order beyond four fragments, the capture of the 13b-owned support key `oit-quads@generated`).  A control capture
+creation order beyond four fragments, the capture of the 13b-owned support key `oit-quads@generated`; F16 closure, attempt 7: the
+indexed overflow draw now submits the transparent list's back-to-front order, so the key carries
+`--debug-transparency-corrupt unsorted`, which keeps the list -- and that draw -- in slot = creation order).  A control capture
 whose size differs from the rig's is a ValueError.  No number appears in KEYS.  The module is named after the ticket, not the
 brief: the runner lets a module activate only keys whose owner is its file stem.
 """
@@ -38,7 +40,7 @@ KEYS = {
     "oit-planes-3@overflow-opaque": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-3", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
     "oit-planes-4@overflow-opaque": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-4", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
     "oit-occluded@overflow-opaque": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-occluded", "gated": False, "extra": ["--debug-transparency-corrupt", "overflow-opaque"]},
-    "oit-quads@generated": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False},
+    "oit-quads@generated": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-quads", "gated": False, "extra": ["--debug-transparency-corrupt", "unsorted"]},
     "oit-planes-4/bg=1": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-4/bg=1", "gated": False},
     "oit-quads/bg=1": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-quads/bg=1", "gated": False},
     "oit-planes-4/light=1": {"gate": None, "kind": "support", "owner": "13b", "threshold": None, "controls": [], "scene": "oit-planes-4/light=1", "gated": False},

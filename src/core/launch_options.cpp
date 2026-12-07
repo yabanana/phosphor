@@ -415,6 +415,32 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.dynamicCpuPercent = pct;
         } else if (arg == "--churn") {
             if (!needCount(out.churn)) return false;
+        } else if (arg == "--scene-blend") {
+            if (!needCount(out.sceneBlendEvery)) return false;
+        } else if (arg == "--scene-burst") {
+            if (!needCount(out.sceneBurst)) return false;
+        } else if (arg == "--scene-burst-at") {
+            if (!needCount(out.sceneBurstAt)) return false;
+        } else if (arg == "--scene-burst-count") {
+            if (!needCount(out.sceneBurstCount)) return false;
+            if (out.sceneBurstCount == 0) { error = "--scene-burst-count: expected a count >= 1"; return false; }
+        } else if (arg == "--scene-burst-every") {
+            if (!needCount(out.sceneBurstEvery)) return false;
+        } else if (arg == "--scene-burst-mesh") {
+            if (!needCount(out.sceneBurstMesh)) return false;
+        } else if (arg == "--scene-burst-material") {
+            const auto value = needValue();
+            if (!value) return false;
+            if (*value == "random") out.sceneBurstMaterial = 0;
+            else if (*value == "own") out.sceneBurstMaterial = 1;
+            else if (*value == "none") out.sceneBurstMaterial = 2;
+            else { error = "--scene-burst-material: expected own, none or random"; return false; }
+        } else if (arg == "--scene-burst-motion") {
+            out.sceneBurstMotion = true;
+        } else if (arg == "--scene-static-hierarchy") {
+            out.sceneStaticHierarchy = true;
+        } else if (arg == "--scene-static-touch") {
+            out.sceneStaticTouch = true;
         } else if (arg == "--cull-distance") {
             if (!needFloat(out.cullDistance)) return false;
             if (out.cullDistance < 0.0f) {
@@ -429,6 +455,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             }
         } else if (arg == "--debug-gpu-scene") {
             if (!needCount(out.debugGpuScene)) return false;
+        } else if (arg == "--debug-drop-drawable") {
+            if (!needCount(out.debugDropDrawable)) return false;
         } else if (arg == "--debug-gpu-scene-corrupt") {
             const auto value = needValue();
             if (!value) return false;
@@ -489,8 +517,9 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if (*value == "depth") out.debugMeshletsCorrupt = MeshletCorruption::Depth;
             else if (*value == "count") out.debugMeshletsCorrupt = MeshletCorruption::Count;
             else if (*value == "tcount") out.debugMeshletsCorrupt = MeshletCorruption::TCount; // F16 ticket 03
+            else if (*value == "ocount") out.debugMeshletsCorrupt = MeshletCorruption::OCount; // F16 closure (OIT5, review R1)
             else {
-                error = "--debug-meshlets-corrupt: expected id, depth, count or tcount, got '" + std::string(*value) + "'";
+                error = "--debug-meshlets-corrupt: expected id, depth, count, tcount or ocount, got '" + std::string(*value) + "'";
                 return false;
             }
         } else if (arg == "--rt") {
@@ -1493,6 +1522,18 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     if (!out.rtProxyManifestPath.empty() && !out.rtProxyManifest) {
         error = "--rt-proxy-manifest requires --rt-proxy manifest";
+        return false;
+    }
+    if (out.sceneStaticTouch && !out.sceneStaticHierarchy) {
+        error = "--scene-static-touch needs --scene-static-hierarchy";
+        return false;
+    }
+    if (out.sceneBurstMotion && out.sceneBurst == 0) {
+        error = "--scene-burst-motion needs --scene-burst N >= 1";
+        return false;
+    }
+    if (out.sceneBurstCount > 1 && out.sceneBurstEvery == 0) {
+        error = "--scene-burst-count > 1 needs --scene-burst-every E >= 1";
         return false;
     }
     if (out.debugRtProxyTransition != RtProxyTransition::None) {

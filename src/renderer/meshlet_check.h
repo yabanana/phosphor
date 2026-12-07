@@ -42,6 +42,9 @@ namespace phosphor {
 //               blended meshlet left in the opaque list fails, decision 11)
 //               F16 ticket 12: the reference is the admitted tail of the counted cap (transparentAdmission, the frame's budget)
 //   joint gate  (F16 ticket 08) an overflow frame with the list has gate 1, both counts 0 and empty ranges
+//   order icb   (F16 closure, OIT5 review R1) every frame with the list, overflow included: the reference ordered pairs (kept
+//               transparent slots that write meshlets) <= params.transparentOrderCommands and GPUTransparentCounters::
+//               orderShortfall == 0 (the order ICB held them all; --debug-meshlets-corrupt ocount must FAIL here)
 //   counters    candidates, drawnA + frustum + cone + history (+ size) ==
 //               candidates, testedB == history rejects == B total, drawnB +
 //               occludedB == testedB, and the counts equal the decisions
@@ -94,6 +97,15 @@ struct MeshletCheckResult {
 
 [[nodiscard]] MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in);
 [[nodiscard]] std::string formatMeshletCheck(const MeshletCheckResult& r);
+
+/// F16 closure (ticket 11, OIT-2 still varies the submission): the self-check dump of a frame's GPU transparent list (the
+/// readback that checkMeshletFrame compares with the CPU reference):
+///   "MESHLET transparent list | instances N | materials fnv1a XXXXXXXX | s0:m0,s1:m1,..."
+/// with the instances of the list's entries [0, range count) in list order, consecutive entries of one slot once (N of them):
+/// the FNV-1a hash (32 bits over the little-endian u32 material indices in list order: order-dependent, and independent of the slot
+/// its creation order gave each instance) and the first `limit` "slot:material" pairs ("..." after them).  "" when the frame ran no
+/// transparent list or overflowed (no list was written).
+[[nodiscard]] std::string formatTransparentListDump(const MeshletCheckInput& in, u32 limit = 64);
 
 /// A pyramid of the given level-0 size from a tight level-after-level dump.
 [[nodiscard]] HiZPyramid pyramidFromReadback(std::span<const float> data, u32 width0, u32 height0, u32 levels);

@@ -173,6 +173,8 @@ def after(option):
 
 sequence = after("--capture-sequence")
 key = pathlib.Path(sequence).name if sequence else "main"
+if not sequence and after("--report") and pathlib.Path(after("--report")).parent.name in case.get("runs", {}):
+    key = pathlib.Path(after("--report")).parent.name  # a rig with several runs without sequences (order-grow): the run's folder
 if key == "seq" and after("--frames") == "720":
     key = "seq720"
 run = dict(case.get("default", {}), **case.get("runs", {}).get(key, {}))
@@ -765,6 +767,119 @@ class Matrix(Env):
         shutil.rmtree(self.out, ignore_errors=True)
         short = {"twin-refit": {"images": ["twin-a"] * 48}, "twin-rebuild": {"images": ["twin-a"] * 47}}
         code, summary = self.run_rig("matrix-rt", {"runs": {"main": hitch_run(), **short}})
+        self.assert_verdict(code, summary, 3)
+
+
+# --- (n) F16 closure (OIT5, second review 1(e)): the order ICB's run-time growth -------------------------------------------------------
+def order_icb_line(commands=64, frame=0, capacity=1, slots=209, grown=True):
+    # src/platform/metal/mesh_renderer_transparent.cpp ensureTransparentOrderIcbs (LOG_INFO, src/core/log.h prefix)
+    return (f"[INFO] [2026-12-06 10:00:00] mesh_renderer_transparent.cpp:204: Meshlet transparent order ICBs: {commands} commands per frame "
+            f"slot (bound: {frame} transparent instances, {capacity} with held edits, {slots} slots)" + (" -- grown at run time (listed)" if grown else ""))
+
+
+def grow_run(lines=None, report=None, sizes=None, gate=None):
+    log = [switch_line(n=3), PIPELINES, gate_line(allocations=10) if gate is None else gate]
+    log += [activation_line(149, 6), activation_line(300, 4)] if lines is None else lines
+    log += [order_icb_line(64, 0, 1), order_icb_line(145, 1, 97)] if sizes is None else sizes
+    return {"log": log, "report": report_of(allocations=10, order_shortfall_frames=0) if report is None else report,
+            "trace": {"frames": 240, "flags": {}, "switches": [29, 179, 180], "cpu": {}, "event": {}}}
+
+
+def grow_warm_run(report=None, lines=None, sizes=None):
+    log = [PIPELINES, gate_line(allocations=10)]
+    log += [activation_line(149, 6, 0), activation_line(300, 4, 0)] if lines is None else lines
+    log += [order_icb_line(64, 0, 1), order_icb_line(145, 1, 97)] if sizes is None else sizes
+    return {"log": log, "report": report_of(allocations=0, order_shortfall_frames=0) if report is None else report}
+
+
+class OrderGrow(Env):
+    def run_grow(self, grow=None, warm=None, control=None, nospawn=None):
+        runs = {"order-grow": grow or grow_run(), "order-grow-warm": warm or grow_warm_run()}
+        if nospawn is not None:
+            runs["order-grow-nospawn"] = nospawn
+        return self.run_rig("order-grow", {"runs": runs}, control=control)
+
+    def test_the_listed_growth_with_no_allocation_after_the_window_meets_the_gate(self):
+        code, summary = self.run_grow()
+        self.assert_verdict(code, summary, 0)
+        self.assertEqual(summary["published"]["edits"], {"blend": 149, "destroy": 299, "spawn": 300})
+        self.assertEqual(summary["published"]["warm"]["gpu_allocations"], 0)
+
+    def test_the_argv(self):
+        self.run_grow()
+        out = str(self.out)
+        self.assertEqual(self.argv_records(), [
+            ["--frames", "240", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace", f"{out}/order-grow/trace.csv",
+             "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1920x1080",
+             "--fixed-timestep", "--lighting-seed", "1", "--material-scenario", "activation-toggle/grow=1", "--material-toggle-every", "150",
+             "--report", f"{out}/order-grow/report.json"],
+            ["--frames", "120", "--warmup", "360", "--no-vsync", "--no-ui",
+             "--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1920x1080",
+             "--fixed-timestep", "--lighting-seed", "1", "--material-scenario", "activation-toggle/grow=1", "--material-toggle-every", "150",
+             "--report", f"{out}/order-grow-warm/report.json"]])
+
+    def test_an_unlisted_allocation_fails(self):
+        code, summary = self.run_grow(grow=grow_run(report=report_of(allocations=12, order_shortfall_frames=0)))
+        self.assert_verdict(code, summary, 1, "differs from the sum of the measured activation lines")
+
+    def test_a_growth_without_a_line_on_the_spawn_frame_fails(self):
+        code, summary = self.run_grow(grow=grow_run(lines=[activation_line(149, 6), activation_line(310, 4)]))
+        self.assert_verdict(code, summary, 1, "no measured activation line on the spawn frame 300")
+
+    def test_no_growth_fails(self):
+        code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1, grown=False)]))
+        self.assert_verdict(code, summary, 1, "no run-time growth of the transparent order ICB")
+        # The run-time CREATION of the first ICB is marked like a growth by the engine; it is not one (device control, 2026-12-06).
+        code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1)]))
+        self.assert_verdict(code, summary, 1, "no run-time growth of the transparent order ICB")
+        # Nor is a later run-time line that does not raise the commands.
+        code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1), order_icb_line(64, 1, 1)]))
+        self.assert_verdict(code, summary, 1, "no run-time growth of the transparent order ICB")
+
+    def test_a_grown_icb_below_its_bound_or_above_the_slots_fails(self):
+        code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1), order_icb_line(90, 1, 97)]))
+        self.assert_verdict(code, summary, 1, "below its bound")
+        code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1), order_icb_line(300, 1, 97, slots=209)]))
+        self.assert_verdict(code, summary, 1, "exceeds the slot capacity")
+        # Control: a bound above the slots is clamped -- the slot capacity is enough.
+        code, summary = self.run_grow(grow=grow_run(sizes=[order_icb_line(64, 0, 1), order_icb_line(80, 1, 97, slots=80)]))
+        self.assert_verdict(code, summary, 0)
+
+    def test_a_short_frame_or_a_missing_count_fails(self):
+        code, summary = self.run_grow(grow=grow_run(report=report_of(allocations=10, order_shortfall_frames=2)))
+        self.assert_verdict(code, summary, 1, "order_shortfall_frames is 2")
+        code, summary = self.run_grow(warm=grow_warm_run(report=report_of(allocations=0, pass_present=True)))
+        self.assert_verdict(code, summary, 1, "warm: transparency.order_shortfall_frames is missing")
+        code, summary = self.run_grow(warm=grow_warm_run(report=report_of(allocations=0)))
+        self.assert_verdict(code, summary, 1, "warm: the report has no transparency object")
+
+    def test_an_allocation_after_the_activation_window_fails(self):
+        code, summary = self.run_grow(warm=grow_warm_run(report=report_of(allocations=4, order_shortfall_frames=0)))
+        self.assert_verdict(code, summary, 1, "after the activation window, expected 0 (O7)")
+        code, summary = self.run_grow(warm=grow_warm_run(lines=[activation_line(149, 6, 0), activation_line(400, 4, 1)]))
+        self.assert_verdict(code, summary, 1, "a measured TRANSPARENCY-ACTIVATION line after the activation window")
+
+    def test_a_dirty_gate_line_fails(self):
+        code, summary = self.run_grow(grow=grow_run(gate=gate_line(absent=1, allocations=10)))
+        self.assert_verdict(code, summary, 1, "applied-absent-frames")
+
+    def test_the_no_spawn_control_fails_and_a_growing_control_run_passes(self):
+        nospawn = {"log": [switch_line(n=1), PIPELINES, gate_line(allocations=37), activation_line(199, 36), activation_line(201, 1),
+                           order_icb_line(64, 0, 1)]}  # the device control's log: the run-time creation only
+        code, summary = self.run_grow(control="no-spawn", nospawn=nospawn)
+        self.assert_verdict(code, summary, 1, "no run-time growth")
+        out = str(self.out)
+        self.assertEqual(self.argv_records()[-1][:8], ["--frames", "240", "--warmup", "120", "--no-vsync", "--no-ui", "--frame-trace",
+                                                        f"{out}/order-grow-nospawn/trace.csv"])
+        self.assertIn("200", self.argv_records()[-1])
+        nospawn["log"].append(order_icb_line(145, 1, 97))
+        code, summary = self.run_grow(control="no-spawn", nospawn=nospawn)
+        self.assert_verdict(code, summary, 0)
+
+    def test_a_crash_is_an_invalid_run(self):
+        crashed = grow_run()
+        crashed["abort"] = True
+        code, summary = self.run_grow(grow=crashed)
         self.assert_verdict(code, summary, 3)
 
 

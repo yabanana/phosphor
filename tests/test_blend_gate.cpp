@@ -1419,11 +1419,20 @@ bool loadBaseHolds(const std::string& code) {
 }
 
 const char* const kUnacquiredBody22c = "if(transparency_)f16Gate_.sync(f16GateOpen_,f16HeldBefore_,store_->heldBlendMaterialCount());";
+// F16 closure (OIT5, third review item 1): the unacquired iteration's particle step is undone after 22c's count.
+const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmittedSync();";
 
 bool unacquiredHolds(const std::string& engine, const std::string& lane, const std::string& header) {
-    return bodyAfter(engine, "if(!acquired){") == "noteF16UnacquiredSync();pool->release();returnfalse;" &&
+    // F16 closure (OIT5, third review item 1): the block first requests the next sync's whole scene upload.
+    // Fourth review item 2: only when the lost sync produced GPU work.  Fifth review item 3: the lost sync's own structure change is
+    // counted here (measured).
+    return bodyAfter(engine, "if(!acquired){") ==
+               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(measuring()){++sceneSamples_.unacquiredFrames;"
+               "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;}"
+               "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();"
+               "noteF16UnacquiredSync();pool->release();returnfalse;" &&
            countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
-           bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == kUnacquiredBody22c;
+           bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == std::string(kUnacquiredBody22c) + kUnacquiredParticles;
 }
 
 } // namespace
@@ -1561,6 +1570,31 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     std::string heldToo = "transparency_->noteHeldFrame(true);";
     heldToo += kUnacquiredBody22c;
     CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredBody22c, heldToo), header));
+    // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", ""), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "++sceneSamples_.unacquiredFrames;if", "if"), lane, header)); // fourth review item 3
+    // Fifth review item 3 canaries: the lost sync's own structure change not counted; counted from stats().structure.
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;", ""), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().ownStructure)++sceneSamples_.structureChanges;",
+                                       "if(store_->stats().structure)++sceneSamples_.structureChanges;"), lane, header));
+    // Fifth review item 4 canary: the RT proxy transition check not told (a promotion whose deltas were lost would pass).
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(rtProxyTransition_)rtProxyTransition_->noteUnacquired();", ""), lane, header));
+    // ... and the store reaches its beforeSync (the edit waits while a forced full is pending).
+    CHECK(countOf(engine, "rtProxyTransition_->beforeSync(framesOnBench_,*ecs_,*gpuScene_,*store_)") == 1u);
+    // The measured block counts the sync's own structure change (a forced full's override is none).
+    CHECK(countOf(engine, "if(st.ownStructure)++ss.structureChanges;") == 1u);
+    CHECK(countOf(engine, "if(st.structure)++ss.structureChanges;") == 0u);
+    // Fourth review item 2 canaries: the unconditional request (a static hidden scene would force a full and reset histories).
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();"),
+                                lane, header));
+    // The RT proxy rescan reads the sync's own instance/material changes (a forced full alone does not rescan); canary: the old
+    // trigger, which a forced full always meets.
+    const std::string rescan = "if(rt_&&rt_->geometry().manifestApplied&&store_->stats().instancesOrMaterialsChanged){";
+    CHECK(countOf(engine, rescan) == 1u);
+    CHECK(countOf(engine, "store_->stats().fullMaterials||store_->stats().fullInstances") == 0u);
+    CHECK(countOf(damage(engine, "store_->stats().instancesOrMaterialsChanged){", "store_->stats().fullMaterials||store_->stats().fullInstances){"),
+                  rescan) == 0u);
+    CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredParticles, ""), header));
 
     // Documentation of the counting rule (not a control): the real store and BlendGateCounters over frame A (held), frame B (not
     // acquired, its sync applies), frame C.
@@ -1609,4 +1643,120 @@ TEST_CASE("F16 22c C4: MeshRenderer remembers every kernel set; the portable hea
     CHECK_FALSE(portableHeader22c(withMetal));
     CHECK(shaderIncluders({"transparent_kernel_sets.h"}).empty());
     CHECK_FALSE(shaderIncluders({"transparent_candidates.h"}).empty());
+}
+
+// =================================================================================================================================
+// F16 closure (OIT5, fifth review item 2, sixth review item 5): a frame whose scene upload took the whole-mirror staging route is
+// flagged FrameFullUpload (excluded from the hitch statistics like a switch frame) and listed in scene.full_upload_frames with
+// its reasons; the forced full keeps its log line and scene.forced_full_uploads.
+TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagged and recorded with its reasons without allocating") {
+    const std::string engine = codeOf("src/app/engine.cpp");
+    const std::string log    = "if(store_->stats().forcedFull){if(logOccurrence(++reacquireFulls_,kReacquireFullLogs))LOG_INFO(,presentedFrames_,"
+                               "static_cast<unsignedlonglong>(store_->stats().uploadBytes));}"; // paced since the eighth review
+    const std::string flag   = "constu32wholeUpload=renderer_->buffers().lastWholeUpload();if(wholeUpload!=WholeUploadNone)frameFlags_|=FrameFullUpload;";
+    const std::string record = "if(st.forcedFull)++ss.forcedFullUploads;if(wholeUpload!=WholeUploadNone&&ss.fullUploadFrames.size()<"
+                               "ss.fullUploadFrames.capacity())ss.fullUploadFrames.push_back({static_cast<u32>(samples_.size()),wholeUpload});";
+    const std::string reserve = "fullUploadFrames.clear();fullUploadFrames.reserve(frames);";
+    // The flag is set from this frame's stageFrame (inside prepareFrame), the index taken in the measured block (samples_.size() =
+    // this frame's FrameRecord::index, recorded after the frame).
+    CHECK(inOrderOnce(engine, {"constboolacquired=!debugDropDrawable()&&context_->beginFrame(frame);", log,
+                               "constu64sceneBytes=renderer_->prepareFrame(", flag, record, "voidEngine::SceneSamples::reserve(u32frames){",
+                               reserve}));
+    CHECK(countOf(engine, "sr.fullUploadFrames=ss.fullUploadFrames;") == 1u);
+    CHECK(countOf(engine, "FrameFullUpload") == 1u);
+    CHECK(countOf(engine, "FrameForcedFull") == 0u);
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::stageFrame(constSceneStore&store){", "lastWholeUpload_=WholeUploadNone;",
+                                "constboolreallocated=reserve(store);",
+                                "lastWholeUpload_=route;", "context_.waitIdle();constu64whole=loadAll(store);"}));
+    const std::string trace = codeOf("src/diagnostics/frame_trace.cpp");
+    CHECK(countOf(trace, "if(f.flags&(FrameBenchSwitch|FrameResize|FrameFullUpload)){excludeLeft=config.window;continue;}") == 1u);
+    CHECK(countOf(trace, "if((hasNext&&f.index>=nextSwitch)||(f.flags&(FrameBenchSwitch|FrameFullUpload)))break;") == 1u);
+    CHECK(countOf(trace, "FrameForcedFull") == 0u);
+    CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameFullUpload=1u<<6,") == 1u);
+    CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "\\\"full_upload_frames\\\": \" + fullFrames") == 1u);
+    CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "forced_full_frames") == 0u);
+    // Canaries: the flag not set; the push without the capacity guard (could allocate inside the measured frames).
+    CHECK_FALSE(inOrderOnce(damage(engine, "frameFlags_|=FrameFullUpload;", ""), {flag}));
+    CHECK_FALSE(inOrderOnce(damage(engine, "&&ss.fullUploadFrames.size()<ss.fullUploadFrames.capacity()", ""), {record}));
+}
+
+// =================================================================================================================================
+// F16 closure (OIT5, sixth review item 2): every loadAll (bench switch, reallocation of any buffer, forced full) overwrites the GPU
+// child world matrices with the CPU placeholders, so the next queue 0 is SceneStore::wholeUploadRoots().  The behaviour is proven by
+// the simulated-GPU test in test_scene_store.cpp and the bench 8 --scene-static-hierarchy readback; this pins the host wiring.
+TEST_CASE("F16 closure OIT5 sixth review item 2: loadAll arms the whole-mirror roots, prepareFrame consumes them for queue 0") {
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string renderer = codeOf("src/platform/metal/scene_renderer.cpp");
+    const std::string arm = "context_.flushUploads();wholeMirrorPending_=true;wholeGate_.noteLoad(stagedSyncs_);returnbytes;";
+    const std::string use = "conststd::span<constu32>roots=buffers_.takeWholeMirrorPending()?store.wholeUploadRoots():store.dirtyRoots();";
+    CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::loadAll(constSceneStore&store){", arm}));
+    CHECK(countOf(buffers, "wholeMirrorPending_=true;") == 1u);
+    CHECK(inOrderOnce(renderer, {"u64bytes=buffers_.stageFrame(store);", use}));
+    CHECK(countOf(renderer, "store.dirtyRoots()") == 1u); // queue 0 is the only reader
+    const std::string header = codeOf("src/platform/metal/gpu_scene_buffers.h");
+    CHECK(countOf(header, "[[nodiscard]]booltakeWholeMirrorPending(){constboolpending=wholeMirrorPending_;wholeMirrorPending_=false;returnpending;}") == 1u);
+    // Canaries: the arm dropped; queue 0 back to dirtyRoots() alone.
+    CHECK_FALSE(inOrderOnce(damage(buffers, "wholeMirrorPending_=true;", ""), {arm}));
+    CHECK_FALSE(inOrderOnce(damage(renderer, use, "conststd::span<constu32>roots=store.dirtyRoots();"), {use}));
+}
+
+// F16 closure (OIT5, sixth review item 7): the identity list and the queue headers are written once per slot-buffer allocation
+// (identitySlots_), the identity straight into the staging chunks, the queues as their seven headers; no CPU vector per loadAll.
+TEST_CASE("F16 closure OIT5 sixth review item 7: loadAll writes the identity and the queue headers only for new slot buffers") {
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string guard = "if(identitySlots_!=slotCap_){identitySlots_=slotCap_;uploadWith(identity_,0,u64(slotCap_)*sizeof(u32),";
+    const std::string headers = "GPUQueueHeaderh{};h.capacity=slotCap_;for(u32q=0;q<kQueues;++q)upload(queues_,&h,sizeof(h),u64(q)*queueStride_);}";
+    CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::loadAll(constSceneStore&store){", guard, headers, "context_.flushUploads();"}));
+    CHECK(countOf(buffers, "std::vector<u32>identity(") == 0u);
+    CHECK(countOf(buffers, "std::vector<u8>headers(") == 0u);
+    CHECK(countOf(buffers, "identitySlots_=0;") == 1u); // releaseAll: new buffers get them again
+    CHECK(inOrderOnce(buffers, {"voidGpuSceneBuffers::releaseAll(){", "identitySlots_=0;", "voidGpuSceneBuffers::clear(){"}));
+    // Canary: the guard dropped (every loadAll writes them again).
+    CHECK_FALSE(inOrderOnce(damage(buffers, "if(identitySlots_!=slotCap_){identitySlots_=slotCap_;", "{"), {guard}));
+}
+
+// F16 closure (OIT5, sixth review item 1, seventh review): stageFrame takes the whole-mirror route for a forced full, a
+// reallocation, or a sync whose frame-ring bytes exceed a quarter of the ring with no other such sync and no staging-route load
+// in the previous 60 syncs (WholeUploadGate, renderer/scene_upload_route.h, unit-tested in test_scene_store.cpp); nothing is
+// staged in the frame ring on that route.  loadAll notes every staging-route load (a bench switch's loadScene included).
+TEST_CASE("F16 closure OIT5 sixth review item 1: stageFrame routes past-threshold syncs through loadAll") {
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string decide = "constLinearRing::Statsring=context_.frameUploads().stats();constu32route=wholeGate_.route(++stagedSyncs_,"
+                               "st.forcedFull,reallocated,st.uploadBytes,ring.frameBytes,ring.capacity);";
+    CHECK(inOrderOnce(buffers, {"constboolreallocated=reserve(store);constSceneSyncStats&st=store.stats();", decide,
+                                "if(route!=WholeUploadNone){",
+                                "lastWholeUpload_=route;context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();returnwhole;}",
+                                "u64bytes=0;constautostage=[&](u32index,"}));
+    CHECK(countOf(buffers, "if(reallocated||st.forcedFull)") == 0u);
+    CHECK(countOf(buffers, "++stagedSyncs_") == 1u);
+    // Every loadAll (stageFrame's route and SceneRenderer::loadScene) restarts the window.
+    CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::loadAll(constSceneStore&store){", "wholeMirrorPending_=true;"
+                                "wholeGate_.noteLoad(stagedSyncs_);", "u64GpuSceneBuffers::stageFrame("}));
+    CHECK_FALSE(inOrderOnce(damage(buffers, "wholeGate_.noteLoad(stagedSyncs_);", ""),
+                            {"wholeMirrorPending_=true;wholeGate_.noteLoad(stagedSyncs_);"}));
+    // Canary: the old condition (a forced full or a reallocation only).
+    CHECK_FALSE(inOrderOnce(damage(buffers, decide, "if(reallocated||st.forcedFull){"), {decide}));
+}
+
+// F16 closure (OIT5, eighth review): the per-frame lines are paced (logOccurrence, core/log_pacing.h) with their totals at exit,
+// a bench switch restarts the upload logs' counts, and the dead forceFull_ flag is gone.
+TEST_CASE("F16 closure OIT5 eighth review: paced per-frame logs, counts reset on a switch, no forceFull_") {
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string engine = codeOf("src/app/engine.cpp");
+    const std::string context = codeOf("src/platform/metal/metal_context.cpp");
+    CHECK(countOf(buffers, "forceFull_") == 0u);
+    CHECK(countOf(codeOf("src/platform/metal/gpu_scene_buffers.h"), "forceFull_") == 0u);
+    CHECK(countOf(buffers, "if(logOccurrence(n,3))") == 1u);
+    CHECK(countOf(buffers, "if(route==WholeUploadThreshold&&logOccurrence(++thresholdUploads_,3))") == 1u);
+    CHECK(inOrderOnce(buffers, {"voidGpuSceneBuffers::clear(){", "thresholdUploads_=0;wholeGate_.resetFrameRingCandidates();}",
+                                "boolGpuSceneBuffers::reserve("}));
+    CHECK(inOrderOnce(engine, {"if(store_->stats().forcedFull){", "if(logOccurrence(++reacquireFulls_,kReacquireFullLogs))LOG_INFO("}));
+    CHECK(inOrderOnce(engine, {"Engine::~Engine(){", "if(reacquireFulls_>0)LOG_INFO(",
+                               "if(context_&&context_->missingDrawables()>0)LOG_INFO(", "if(context_)context_->waitIdle();"}));
+    CHECK(inOrderOnce(context, {"if(!offscreen_&&!drawable){", "if(logOccurrence(++missingDrawables_,kMissingDrawableLogs))LOG_WARN(",
+                                "returnfalse;}"}));
+    // Canary: the reset dropped.
+    CHECK_FALSE(inOrderOnce(damage(buffers, "wholeGate_.resetFrameRingCandidates();", ""),
+                            {"thresholdUploads_=0;wholeGate_.resetFrameRingCandidates();}"}));
 }

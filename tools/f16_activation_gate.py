@@ -8,7 +8,10 @@ processes run one after the other.  Rigs (the command lines are, token for token
 tests/test_blend_gate.cpp:422-496, with `out/...` replaced by OUTDIR paths):
   hitch  hitch-declared  toggle-acceptance  sequence  sequence-cold  sequence-declared  matrix-overflow  matrix-apple9  matrix-rt
   matrix-csm  matrix-temporal  matrix-atmosphere  matrix-async  matrix-transients
-Controls (each must FAIL the gate, exit 1, or the runner exits 3): hitch/sync-cold, toggle-acceptance/no-toggle, sequence-cold/gate-off.
+F16 closure (OIT5, second review 1(e)), not a ticket-22 line: order-grow (activation-toggle/grow=1: a run-time BLEND edit, then 96
+blended spheres spawned into recycled slots outgrow the transparent order ICB, which grows inside the frame's listed activation).
+Controls (each must FAIL the gate, exit 1, or the runner exits 3): hitch/sync-cold, toggle-acceptance/no-toggle, sequence-cold/gate-off,
+order-grow/no-spawn.
 
 Exit status: 0 gate met, 1 gate failed, 2 usage, 3 invalid run (a crash, a signal, a timeout, an exhausted budget, a missing or wrong EXIT
 line, an unreadable output, ANY exception after the argument checks, a failure to write summary.json).  OUTDIR/summary.json is written for 0, 1
@@ -51,6 +54,8 @@ WARMUP = 120  # tools/f16_activation_check.sh:35
 BASE = ["--scene", "procedural", "--bench", "2", "--render-path", "visibility", "--geometry-path", "mesh", "--resolution", "1920x1080",
         "--fixed-timestep", "--lighting-seed", "1"]
 TOGGLE, DECLARED = "activation-toggle", "activation-toggle/declared=1"
+GROW = "activation-toggle/grow=1"  # F16 closure (OIT5, second review 1(e))
+GROW_EVERY, GROW_FRAMES, GROW_WARM_WARMUP, GROW_WARM_FRAMES = 150, 240, 360, 120
 HALF = ["--resolution", "960x540"]
 TWIN_FRAMES, TWIN_FIRST_JUDGED = 48, 16
 REFERENCE_FRAME = 7
@@ -63,6 +68,9 @@ GATE_LINE = re.compile(r"^TRANSPARENCY-GATE held-frames (\d+) \| applies (\d+) \
                        r"activation-allocations (\d+)$")
 ACTIVATION_LINE = re.compile(r"^TRANSPARENCY-ACTIVATION frame (\d+) \| allocations (\d+) \| measured ([01])$")
 EXIT_LINE = re.compile(r"^EXIT (-?\d+)$")
+# src/platform/metal/mesh_renderer_transparent.cpp ensureTransparentOrderIcbs (a LOG_INFO line: searched, the log prefix precedes it).
+ORDER_ICB_LINE = re.compile(r"Meshlet transparent order ICBs: (\d+) commands per frame slot \(bound: (\d+) transparent instances, (\d+) "
+                            r"with held edits, (\d+) slots\)( -- grown at run time \(listed\))?$")
 # src/diagnostics/frame_trace.cpp:159-174; tools/f16_activation_check.sh:45, :51.
 SWITCH_COUNT = re.compile(r"^SWITCH n=([0-9]+)")
 SWITCH_HITCHES = re.compile(r" hitches ([0-9]+)")
@@ -84,8 +92,8 @@ MATRIX_EXTRAS = {
 HANDLERS = {"hitch": "judge_hitch", "hitch-declared": "judge_hitch", "toggle-acceptance": "judge_acceptance",
             "sequence": "judge_sequence", "sequence-cold": "judge_sequence", "sequence-declared": "judge_sequence",
             "matrix-overflow": "judge_overflow", "matrix-async": "judge_self_check", "matrix-transients": "judge_self_check",
-            **{rig: "judge_matrix" for rig in MATRIX_EXTRAS}}
-CONTROLS = {"hitch": ("sync-cold",), "toggle-acceptance": ("no-toggle",), "sequence-cold": ("gate-off",)}
+            **{rig: "judge_matrix" for rig in MATRIX_EXTRAS}, "order-grow": "judge_order_grow"}
+CONTROLS = {"hitch": ("sync-cold",), "toggle-acceptance": ("no-toggle",), "sequence-cold": ("gate-off",), "order-grow": ("no-spawn",)}
 
 
 class InvalidRun(Exception):
@@ -594,6 +602,92 @@ def judge_acceptance(ctx, rig, control):
             return ["the script reports SWITCH n=0 for a run that toggles nothing"]
         raise InvalidRun("no-toggle: the script failed for another reason than SWITCH n=0")
     return [] if code == 0 else [f"the activation script failed: {stderr.strip().splitlines()[-1] if stderr.strip() else 'exit 1'}"]
+
+
+# --- the order ICB's run-time growth (F16 closure, OIT5, second review 1(e)) ----------------------------------------------------
+def parse_order_icb(text):
+    """Every order-ICB sizing line of the log, in order: {commands, frame_bound, capacity_bound, slots, grown}."""
+    lines = []
+    for line in text.splitlines():
+        match = ORDER_ICB_LINE.search(line)
+        if match:
+            commands, frame, capacity, slots = (int(match.group(i)) for i in range(1, 5))
+            lines.append({"commands": commands, "frame_bound": frame, "capacity_bound": capacity, "slots": slots, "grown": bool(match.group(5))})
+    return lines
+
+
+def growths(sizes):
+    """The run-time growths of a run's sizing lines: a line marked run-time whose commands exceed the previous line's.  The engine marks
+    every run-time sizing `grown at run time (listed)`, also the CREATION of the first ICB at a run-time activation (device run of
+    2026-12-06: the no-spawn control's single 64-command line), which is not a growth."""
+    return [current for previous, current in zip(sizes, sizes[1:]) if current["grown"] and current["commands"] > previous["commands"]]
+
+
+def shortfall_reasons(report):
+    """No short order-ICB frame (tools/f16_check.py order_shortfall_problems); this rig's reports must carry the transparency object."""
+    if not isinstance(report.get("transparency"), dict):
+        return ["the report has no transparency object"]
+    return f16_check.order_shortfall_problems(report, required=True)
+
+
+def grow_edits(every):
+    """(blend, destroy, spawn) produced frames of activation-toggle/grow=1 with toggle `every` (update k runs on produced frame k - 1)."""
+    return every - 1, 2 * every - 1, 2 * every
+
+
+def judge_order_grow(ctx, rig, control):
+    """activation-toggle/grow=1 (src/testbench/transparency_validation.h ActivationGrow*): the pane turns BLEND at run time (the first
+    activation sizes the order ICB), then 96 blended spheres are spawned into the slots of 96 destroyed opaque ones; the transparent
+    instances (97) outgrow the ICB, which must grow at run time INSIDE the frame's listed activation.  Two runs:
+      grow       WARM(240): every edit is measured -- gpu_allocations equals the sum of the measured activation lines (22's R11), a listed
+                 line on the spawn frame, the grown ICB holds the bound, the gate line is clean, no short frame;
+      grow-warm  the edits in a 360-frame warm-up, 120 measured frames: gpu_allocations 0 (O7 after the activation window), no measured
+                 activation line, the ICB grew, no short frame.
+    Control no-spawn (toggle 200: the spawn of update 401 is after the run's 360 frames) must fail: no run-time growth."""
+    if control == "no-spawn":
+        data = warm_row(ctx, "order-grow-nospawn", GROW, 200, ["--frames", str(GROW_FRAMES)], read_files=False)
+        sizes = parse_order_icb(data["text"])
+        ctx.state["published"].update({"order_icb_lines": sizes, "activation_lines": data["lines"]})
+        return [] if growths(sizes) else ["no run-time growth of the transparent order ICB"]
+    reasons = []
+    blend, destroy, spawn = grow_edits(GROW_EVERY)
+    data = warm_row(ctx, "order-grow", GROW, GROW_EVERY, ["--frames", str(GROW_FRAMES)])
+    sizes = parse_order_icb(data["text"])
+    published = ctx.state["published"]
+    published.update({"edits": {"blend": blend, "destroy": destroy, "spawn": spawn}, "gate_line": data["gate"],
+                      "activation_lines": data["lines"], "order_icb_lines": sizes})
+    reasons += gate_reasons(data["gate"]) + allocation_reasons(ctx, data)
+    reasons += shortfall_reasons(data["report"])
+    frames = {line["frame"] for line in data["lines"] if line["measured"] == 1}
+    if blend not in frames:
+        reasons.append(f"no measured activation line on the blend frame {blend} (lines on {sorted(frames)})")
+    if spawn not in frames:
+        reasons.append(f"no measured activation line on the spawn frame {spawn}: the order ICB's growth is not listed (lines on {sorted(frames)})")
+    grown = growths(sizes)
+    if not grown:
+        reasons.append("no run-time growth of the transparent order ICB")
+    elif grown[-1]["commands"] < max(grown[-1]["frame_bound"], grown[-1]["capacity_bound"]) and grown[-1]["commands"] < grown[-1]["slots"]:
+        reasons.append(f"the grown order ICB ({grown[-1]['commands']} commands) is below its bound {grown[-1]}")
+    elif grown[-1]["commands"] > grown[-1]["slots"]:
+        reasons.append(f"the grown order ICB ({grown[-1]['commands']} commands) exceeds the slot capacity {grown[-1]['slots']}")
+    # O7 after the activation window: the same edits inside the warm-up.
+    folder = ctx.out / "order-grow-warm"
+    (folder / "report.json").unlink(missing_ok=True)
+    argv = build(ctx.binary, ["--frames", str(GROW_WARM_FRAMES), "--warmup", str(GROW_WARM_WARMUP), "--no-vsync", "--no-ui"], BASE,
+                 ["--material-scenario", GROW, "--material-toggle-every", str(GROW_EVERY), "--report", str(folder / "report.json")])
+    _, text = run_engine(ctx, "order-grow-warm", argv, folder)
+    report = read_json(folder / "report.json")
+    warm_lines = parse_activations(text, GROW_WARM_WARMUP)
+    warm_allocations = required(report, "gpu_allocations")
+    published["warm"] = {"gpu_allocations": warm_allocations, "activation_lines": warm_lines, "order_icb_lines": parse_order_icb(text)}
+    if warm_allocations != 0:
+        reasons.append(f"warm: gpu_allocations {warm_allocations} after the activation window, expected 0 (O7)")
+    if any(line["measured"] == 1 for line in warm_lines):
+        reasons.append("warm: a measured TRANSPARENCY-ACTIVATION line after the activation window")
+    if not growths(published["warm"]["order_icb_lines"]):
+        reasons.append("warm: no run-time growth of the transparent order ICB in the warm-up")
+    reasons += ["warm: " + problem for problem in shortfall_reasons(report)]
+    return reasons
 
 
 # --- overflow, async, transients --------------------------------------------------------------------------------------------------

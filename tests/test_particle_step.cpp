@@ -403,6 +403,70 @@ TEST_CASE("F31a step control: a stepping sync that is never recorded is a lost s
     third.endFrame();
 }
 
+TEST_CASE("F16 closure OIT5: an unsubmitted sync is undone -- the next sync is not lost and matches a run without that iteration") {
+    // Engine::frame without a drawable (third review item 1): the iteration's step never reached the GPU.
+    ECS ecs, ref;
+    addPlain(ecs, plainSpec());
+    addPlain(ref, plainSpec());
+    ParticleStepControl control(3), reference(3);
+    control.noteActivated();
+    reference.noteActivated();
+    for (u32 f = 0; f < 3; ++f) { // three produced frames on both
+        CHECK(control.sync(ecs, true, true, kDt, f));
+        CHECK(reference.sync(ref, true, true, kDt, f));
+        ecs.endFrame();
+        ref.endFrame();
+        control.recordSlot(f % 3);
+        reference.recordSlot(f % 3);
+    }
+    // The unacquired iteration: it steps, then is dropped.
+    CHECK(control.sync(ecs, true, true, kDt, 3));
+    ecs.endFrame();
+    CHECK(control.stepIndex() == 4u);
+    control.dropUnsubmittedSync();
+    CHECK(control.stepIndex() == 3u);
+    CHECK(control.stepDt() == 0.0f);
+    CHECK(control.table().totalSpawn() == 0u);
+    CHECK(control.table().emitTime(0) == reference.table().emitTime(0));
+    CHECK(control.table().emitted(0) == reference.table().emitted(0));
+    // The next produced frame: not a lost step, the same table, step index and totals as the run that never had the iteration.
+    CHECK(control.sync(ecs, true, true, kDt, 3));
+    CHECK(reference.sync(ref, true, true, kDt, 3));
+    ecs.endFrame();
+    ref.endFrame();
+    REQUIRE(control.table().emitters().size() == reference.table().emitters().size());
+    CHECK(std::memcmp(control.table().emitters().data(), reference.table().emitters().data(),
+                      control.table().emitters().size() * sizeof(GPUEmitter)) == 0);
+    CHECK(control.table().totalSpawn() == reference.table().totalSpawn());
+    CHECK(control.stepIndex() == reference.stepIndex());
+    CHECK(control.totals().stepsTotal == reference.totals().stepsTotal);
+    CHECK(control.totals().firstStepFrame == reference.totals().firstStepFrame);
+    // Control: without the drop the same sequence is a lost step.
+    ParticleStepControl undropped(3);
+    undropped.noteActivated();
+    ECS third;
+    addPlain(third, plainSpec());
+    CHECK(undropped.sync(third, true, true, kDt, 0));
+    third.endFrame();
+    CHECK_FALSE(undropped.sync(third, true, true, kDt, 1));
+    // A held sync that is dropped is not a held frame (it produced no frame); a drop after a recorded frame changes nothing.
+    ParticleStepControl held(3);
+    held.noteActivated();
+    ECS fourth;
+    addPlain(fourth, plainSpec());
+    CHECK(held.sync(fourth, true, false, kDt, 0));
+    fourth.endFrame();
+    CHECK(held.totals().deferredFramesTotal == 1u);
+    held.dropUnsubmittedSync();
+    CHECK(held.totals().deferredFramesTotal == 0u);
+    CHECK(held.sync(fourth, true, true, kDt, 0));
+    fourth.endFrame();
+    held.recordSlot(0);
+    held.dropUnsubmittedSync(); // nothing pending: no change
+    CHECK(held.stepIndex() == 1u);
+    CHECK(held.totals().stepsTotal == 1u);
+}
+
 TEST_CASE("F31a step control: params() field by field, every other byte zero") {
     ECS ecs;
     addPlain(ecs, plainSpec(600.0f));

@@ -14,7 +14,9 @@ Modes (one `phosphor` process at a time, under the shared GPU lock of tools/gpu_
   --evaluate     evaluate existing captures (no GPU process)
 Selection: --only KEY (repeatable), --report-only (the keys with "gated": false).
 Capture options: --variant overflow (appends `--debug-meshlets 1 --debug-meshlets-corrupt count`, expects exit 1; valid only when
-`meshlets.overflow_frames` equals the frame count, every meshlet failure names "overflow" and every other self-check line says PASS),
+`meshlets.overflow_frames` equals the frame count, every meshlet failure names "overflow", every other self-check line says PASS and
+`transparency.order_shortfall_frames` is present and 0 -- F16 closure OIT5: guard = detection, bound proven), every capture whose report
+has `transparency.order_shortfall_frames` must have it 0 (a short transparent order ICB never ships an image),
 --family apple9 (appends `--force-family apple9`, keeps --pipeline-sync, checks `hardware.effective_capabilities`), --signal NAME
 (replaces `--capture-linear-signal hdr`), --extra ARG (repeatable; an option already in the command has its value replaced).
 A key's `omit` (list of `--option` names) removes those options and their values from the capture command (ticket 31a: the held-frame
@@ -479,9 +481,33 @@ def read_report(folder):
     return json.loads(path.read_text()) if path.is_file() else None
 
 
+def order_shortfall_problems(report, required=False):
+    """F16 closure (OIT5, second review: guard = detection, bound proven): the frames whose transparent ordered pairs exceeded the order
+    ICB's commands (`transparency.order_shortfall_frames`, src/diagnostics/bench_report.cpp) must be 0 -- the CPU bound is proven >= the
+    pairs, so a nonzero count is a broken proof (or the ocount control) and the image is not the engine's.  `required`: the report must
+    carry the key -- a report without a `transparency` object fails too (third review item 4; the engine writes the object in every
+    report, src/diagnostics/f16_report_state.cpp).  Not required: older fixtures of other tools may lack it."""
+    transparency = (report or {}).get("transparency")
+    if not isinstance(transparency, dict):
+        return ["transparency.order_shortfall_frames is missing (the report has no transparency object)"] if required else []
+    if "order_shortfall_frames" not in transparency:
+        return ["transparency.order_shortfall_frames is missing"] if required else []
+    count = transparency["order_shortfall_frames"]
+    if type(count) is not int or count != 0:
+        return [f"transparency.order_shortfall_frames is {count!r} (first frame {transparency.get('order_shortfall_first_frame')!r}), "
+                f"expected 0: the transparent order ICB was short of the ordered pairs (guard = detection, bound proven)"]
+    return []
+
+
+def reported_overflow_frames(report):
+    """`meshlets.overflow_frames` of a report as a count (0 when absent or not an integer)."""
+    count = ((report or {}).get("meshlets") or {}).get("overflow_frames")
+    return count if type(count) is int else 0
+
+
 def overflow_problems(returncode, log_text, report, frames=FRAMES):
     """Why a `--variant overflow` run is NOT a valid forced-overflow capture (empty list = valid)."""
-    problems = []
+    problems = order_shortfall_problems(report)
     if returncode != 1:
         problems.append(f"exit {returncode}, expected 1" + (" (overflow not forced)" if returncode == 0 else ""))
     count = ((report or {}).get("meshlets") or {}).get("overflow_frames")
@@ -546,10 +572,16 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
     text = log.read_text(errors="replace") if log.is_file() else ""
     problems = []
     report = read_report(folder)
+    # F16 closure (OIT5, third review item 4): the shortfall key is required in every capture whose report shows an overflow frame
+    # (the order ICB ran), not only in --variant overflow.
+    required = variant == "overflow" or reported_overflow_frames(report) > 0
     if variant == "overflow":
         problems += overflow_problems(status.get("returncode"), text, report, frames=frames)
-    elif not status.get("passed"):
-        problems.append(f"capture failed: {status.get('failures')}")
+        problems += [p for p in order_shortfall_problems(report, required=True) if p not in problems]
+    else:
+        problems += order_shortfall_problems(report, required=required)
+        if not status.get("passed"):
+            problems.append(f"capture failed: {status.get('failures')}")
     draws = captured_fallback_draws(text, report, measured_capture)
     if draws is None or draws > 0:
         problems.append(f"capture served fallback pipelines (fallback draws {draws}); its image is not the engine's")

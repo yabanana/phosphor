@@ -91,6 +91,8 @@ public:
     void loadScene(const ECS& ecs);
     /// Once per frame after the scene sync: activates on the first emitter, then ParticleStepControl::sync.  False = a lost step.
     [[nodiscard]] bool sync(const ECS& ecs, float dt, u32 frameIndex);
+    /// F16 closure (OIT5, third review item 1): the frame of the last sync was never produced: ParticleStepControl::dropUnsubmittedSync.
+    void dropUnsubmittedSync();
     /// Only while present(): the slot's counters header, the emitter table and the step constants.
     void prepareFrame(u32 slot, u64 frameIndex);
     /// Ticket 32: the frame's FrameConstants::view and the camera near plane, before prepareFrame; stored, used only in mode Sorted.

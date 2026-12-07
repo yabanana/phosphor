@@ -1,0 +1,15 @@
+diff --git a/src/platform/metal/scene_renderer.cpp b/src/platform/metal/scene_renderer.cpp
+index a73bf090..62ab3630 100644
+--- a/src/platform/metal/scene_renderer.cpp
++++ b/src/platform/metal/scene_renderer.cpp
+@@ -307,7 +307,9 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
+     {
+         // F16 closure (OIT5, sixth review item 2): after a loadAll (this frame's stageFrame or the bench switch's loadScene) every
+         // root with children, not only the dirty ones: the whole upload overwrote the GPU-computed child world matrices.
+-        const std::span<const u32> roots = buffers_.takeWholeMirrorPending() ? store.wholeUploadRoots() : store.dirtyRoots();
++        // OIT5.static-roots-dirty-only control (tools/f16_battery/patches): only the dirty roots after a loadAll (pre-fix)
++        (void)buffers_.takeWholeMirrorPending();
++        const std::span<const u32> roots = store.dirtyRoots();
+         GPUQueueHeader h{};
+         h.count     = static_cast<u32>(roots.size());
+         h.capacity  = h.count;

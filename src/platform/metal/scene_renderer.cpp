@@ -305,7 +305,9 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     for (u32 l = 0; l < SCENE_MAX_LEVELS; ++l) hier[l].level = l;
     hierParams_ = put(hier.data(), sizeof(hier));
     {
-        const std::span<const u32> roots = store.dirtyRoots();
+        // F16 closure (OIT5, sixth review item 2): after a loadAll (this frame's stageFrame or the bench switch's loadScene) every
+        // root with children, not only the dirty ones: the whole upload overwrote the GPU-computed child world matrices.
+        const std::span<const u32> roots = buffers_.takeWholeMirrorPending() ? store.wholeUploadRoots() : store.dirtyRoots();
         GPUQueueHeader h{};
         h.count     = static_cast<u32>(roots.size());
         h.capacity  = h.count;

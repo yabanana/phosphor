@@ -61,6 +61,9 @@ void Engine::initF16Oit() {
     // mesh_) executes the RT indexed pipeline inside the Scene ICB (the overflow draw) or the transparent ICB (directive S7): both are
     // created with supportRayTracing (the first scene load comes later).
     if (transparency_ && renderer_ && mesh_ && transparency_->sunRay()) renderer_->setIcbRayTracing(true);
+    // F16 closure (OIT-5 on the indexed overflow path): the overflow draw executes the same RT indexed pipeline inside the mesh
+    // renderer's transparent order ICBs (allocated with the transparent lists, after this).
+    if (transparency_ && mesh_ && transparency_->sunRay()) mesh_->setTransparentOrderIcbRayTracing(true);
     if (transparency_ && options_.debugOitBurst) transparency_->setBurst(true); // F16 ticket 12: the burst pipeline replaces the lit mesh pipeline (decision 03's fixture)
     if (options_.debugImageblock == 0) return;
     // The declaration alone, compiled on the CPU before any pipeline is requested: a declaration that does not fit (N = 60: 68 B per
@@ -118,6 +121,7 @@ void Engine::warnF16OpaqueBlend() {
 
 void Engine::loadF16TransparentList() {
     if (!mesh_) return;
+    mesh_->setTransparentOrderBound(transparentOrderBound(*store_)); // F16 closure (OIT5, review R1): sizes the order ICBs at the load
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     // Prewarm: the scene load waits for the final kernels.
     if (transparentKernelsWanted(facts)) mesh_->requestTransparentKernels(true);
@@ -135,6 +139,9 @@ void Engine::loadF16TransparentList() {
 
 bool Engine::prepareF16TransparentList() {
     if (!mesh_) return false;
+    // F16 closure (OIT5, review R1): this frame's bound of the transparent instances, before the requests below (a growth of the order
+    // ICBs then allocates inside the activation accounting of the frame that raised it).
+    mesh_->setTransparentOrderBound(transparentOrderBound(*store_));
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     if (transparentKernelsWanted(facts)) { // a material that becomes blended at run time (22 drives the gate)
         const u64 before = mesh_->transparentAllocations();
@@ -230,6 +237,8 @@ void Engine::addF16TransparencyPasses() {
     draw.hiz        = mesh_ ? mesh_->hizFinalRef() : rg::TextureRef{};
     // F16 ticket 13b: the indexed overflow draw executes the F5 ICB written by "Draw build" (IndirectArgs at Vertex).
     draw.sceneLists = renderer_->frameListsRef();
+    // F16 closure (OIT5, review R4): every Transparency pass encodes the indexed draw (the Vertex reads of the order ICB follow it).
+    draw.indexedDraw = true;
     // F16 ticket 33b: while the particle draw is part of the pass, it reads the pool and the order lists the particle passes of this graph
     // wrote (TransparencyPasses imports the frame slot's drawn counter).
     if (particles_ && transparency_->particlesPresent()) {
@@ -256,6 +265,10 @@ void Engine::fillF16OitReport(BenchReport& report) const {
         report.transparency.cappedTriangles   = cap.trianglesCapped;
         report.transparency.cappedInstances   = cap.instancesCapped;
         report.transparency.cappedFramesTotal = mesh_->transparentCappedFrames();
+    }
+    if (mesh_) { // F16 closure (OIT5, second review: guard = detection): frames short of the order ICB's commands, and the first one
+        report.transparency.orderShortfallFrames     = mesh_->transparentOrderShortFrames();
+        report.transparency.orderShortfallFirstFrame = mesh_->transparentOrderShortFirstFrame();
     }
 }
 
@@ -315,6 +328,19 @@ void Engine::noteF16UnacquiredSync() {
     // noteF16BlendSync) did not run: the apply of that sync is counted here.  The iteration produces no frame (no trace row, its flags
     // dropped, presentedFrames_ unchanged): it is neither a held frame (deferred_draws, FrameHeldBlend) nor marked.
     if (transparency_) f16Gate_.sync(f16GateOpen_, f16HeldBefore_, store_->heldBlendMaterialCount());
+    // F16 closure (OIT5, third review item 1): the particle step of this sync never reached the GPU (the emitter table itself is rebuilt
+    // and uploaded whole every frame, the decal table and the lights too): it is undone, the iteration is a dt = 0 frame for the pool.
+    if (particles_) particles_->dropUnsubmittedSync();
+}
+
+bool Engine::debugDropDrawable() {
+    // F16 closure (OIT5, third review item 1): one iteration before every N-th produced frame (presentedFrames_ does not advance on an
+    // unacquired iteration, so the next iteration acquires).  Debug only: the product never sets the option.
+    const u32 n = options_.debugDropDrawable;
+    if (n == 0u || presentedFrames_ % n != n - 1u || droppedBefore_ == presentedFrames_) return false;
+    droppedBefore_ = presentedFrames_;
+    LOG_INFO("DROP-DRAWABLE before frame %u: beginFrame treated as unacquired (--debug-drop-drawable %u)", presentedFrames_, n);
+    return true;
 }
 
 void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {

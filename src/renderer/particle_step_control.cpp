@@ -38,13 +38,15 @@ bool ParticleStepControl::sync(const ECS& ecs, bool active, bool pipelinesFinal,
     // A step of the previous sync that was never recorded for a frame slot: the frame did not reach the GPU.
     const bool lost = stepPending_;
     stepPending_ = false;
+    heldLast_ = false;
     stepDt_ = 0.0f;
     if (!active) return !lost;
 
     if (!pipelinesFinal) {
         // Held frame (R13, R20): the table syncs with dt = 0, so no emit clock, no step index and no pool moves.
         table_.sync(ecs, 0.0f);
-        if (!table_.emitters().empty()) ++totals_.deferredFramesTotal;
+        heldLast_ = !table_.emitters().empty();
+        if (heldLast_) ++totals_.deferredFramesTotal;
         setPresent(false);
         return !lost;
     }
@@ -59,6 +61,17 @@ bool ParticleStepControl::sync(const ECS& ecs, bool active, bool pipelinesFinal,
         stepPending_ = true;
     }
     return !lost;
+}
+
+void ParticleStepControl::dropUnsubmittedSync() {
+    if (heldLast_) --totals_.deferredFramesTotal;
+    heldLast_ = false;
+    if (!stepPending_) return;
+    table_.rewindStep();
+    --stepIndex_;
+    --totals_.stepsTotal;
+    stepPending_ = false;
+    stepDt_ = 0.0f;
 }
 
 void ParticleStepControl::recordSlot(u32 slot) {

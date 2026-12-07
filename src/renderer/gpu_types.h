@@ -748,7 +748,11 @@ struct GPUMeshletCullParams {
     // F16 (ticket 02): written by the engine only while the transparent list is enabled (08), read only behind kTransparency (12).
     // TRANSPARENT_TRIANGLE_CAP - PARTICLE_TRIANGLES_PER_PARTICLE x particle capacity (0 pool: the whole cap).
     u32   transparentTriangleBudget;
-    u32   reserved[3];       // written 0
+    // F16 closure (OIT5, review R1): the commands of the transparent order ICB that transparent_order_write writes and the
+    // Transparency pass executes this frame -- an upper bound of the ordered pairs (renderer/transparent_list.h
+    // transparentOrderBound); written only on a frame that runs the list (read only behind kTransparency).
+    u32   transparentOrderCommands;
+    u32   reserved[2];       // written 0
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUMeshletCullParams) == 288, "GPUMeshletCullParams layout");
 
@@ -1852,7 +1856,8 @@ struct GPUTransparentCounters {
     u32 trianglesCapped;   // triangles of the instances skipped by the cap (12)
     u32 instancesCapped;
     u32 unsortedRegions;   // 1 = the transparent region exceeded the sort limit this frame (11)
-    u32 reserved[2];
+    u32 orderShortfall;    // F16 closure (OIT5, R1): ordered pairs beyond the order ICB's commands (0 = the ICB held them all)
+    u32 reserved;
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUTransparentCounters) == 32, "GPUTransparentCounters layout");
 

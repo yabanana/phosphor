@@ -119,6 +119,17 @@ struct TestBenchParams {
     u32   meshes            = 0;     // --scene-meshes
     float dynamicCpuPercent = -1.0f; // --dynamic-cpu (0..100)
     u32   churn             = 0;     // --churn: instances destroyed + created per frame
+    u32   blendEvery        = 0;     // --scene-blend: every N-th library material BLEND (F16 closure, OIT5; 0 = none)
+    u32   burst             = 0;     // --scene-burst: extra leaf instances created once (F16 closure, OIT5 fifth review; 0 = none)
+    u32   burstAt           = 0;     // --scene-burst-at: the bench update (0-based, every iteration) that creates them
+    // F16 closure (OIT5, sixth review): rigs of the GPU scene upload paths (bench 8 only; defaults = the fifth-review burst).
+    u32   burstCount        = 1;     // --scene-burst-count: bursts, burstEvery updates apart
+    u32   burstEvery        = 0;     // --scene-burst-every: updates between bursts (>= 1 when burstCount > 1)
+    u32   burstMesh         = ~0u;   // --scene-burst-mesh K: burst k's roots all use mesh (K + k) % meshes (~0u = random)
+    u32   burstMaterial     = 0;     // --scene-burst-material: 0 random (~1 % own, the default), 1 own (every root), 2 none
+    bool  burstMotion       = false; // --scene-burst-motion: burst roots carry a MotionComponent (OIT5 seventh review)
+    bool  staticHierarchy   = false; // --scene-static-hierarchy: the satellites hang off static roots instead of moving ones
+    bool  staticTouch       = false; // --scene-static-touch: every static parent moves once, on update 0 (its children recomputed)
     bool  cullingScript     = false; // --culling-script: bench 7's scripted F6 scenario
 };
 

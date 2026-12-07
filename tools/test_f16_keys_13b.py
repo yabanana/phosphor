@@ -347,6 +347,8 @@ class Evaluators(Env):
         generated = self.registry.keys["oit-quads@generated"]
         self.assertEqual((generated["kind"], generated["owner"], generated["scene"], generated["gated"]),
                          ("support", "13b", "oit-quads", False))
+        # F16 closure (attempt 7): the overflow draw sorts the generated quads too; the control keeps creation order by the switch.
+        self.assertEqual(generated["extra"], ["--debug-transparency-corrupt", "unsorted"])
         out, folder, spec = self.build(name=R9_KEY, control_log="")
         self.assertEqual(self.path(out, "oit-quads@generated", "@overflow").parent.name, "oit-quads@generated@overflow")
         self.assertEqual(self.path(out, "oit-quads/order=sorted", "").parent.name, "oit-quads_order_sorted")
