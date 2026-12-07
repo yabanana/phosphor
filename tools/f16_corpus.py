@@ -15,7 +15,8 @@ these columns; every comparison is an identity, a subset rule, a count or a name
         outside pixel is attributed to the first cause whose diff is 0 at that pixel, or the gate fails (closure a7, WP G43)
   legacy  legacy lighting, native and Apple9: the BLEND subset test with alpha causes, the full-image footprint of the alpha-zero models,
           the texture-transform case and the layer stack (C1-LEGACY-*, A9-LEGACY-*; G43b review); stack  the layer stack with a lighting
-          receiver (C1-LIT-STACK); legacy-ovf  the footprint with the meshlet overflow forced (C1-LEGACY-OVERFLOW); all three opt-in
+          receiver (C1-LIT-STACK); legacy-ovf  the footprint with the meshlet overflow forced (C1-LEGACY-OVERFLOW); legacy-vc  the
+          footprint of ClearCoatTest's vertex-colour twin, native and Apple9 (C1-LEGACY-VC, A9-LEGACY-VC); all four opt-in
   a9  forced Apple9 pairs (apple9 family); validate  API + shader validation of c1, c2, c4 (validate family)
 
 Modes (exactly one): --static (CPU: glTF facts), --plan (prints the captures, writes nothing), --run, --apple9, --validate (renderer captures
@@ -121,7 +122,20 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 #     opaque paths cut (G43b final run: ClearCoatTest 741,240, the only pixel where lg-c1-rows and lg-ovf-c1-rows differ, 1 -> 2 rows,
 #     the same on the decision-C binary; 7 px before 5271a92b).  Not the opaque fallback's clip expression: forward_surface_vs computing
 #     (viewProjection * model) * vertex like transparency_vs (a scratch experiment) leaves the same pixel; the cause is not identified.
+#   - C1-LEGACY-VC / A9-LEGACY-VC (column `legacy-vc`, native and Apple9): the footprint check on ClearCoatTest's vertex-colour twin
+#     (vc_twin_files: COLOR_0 on VC_MATERIAL's primitive only, rgb 1, alpha 0 on the vertices above mesh-local y VC_ZERO_Y, 1 below), so
+#     the opaque alpha test is visibility_alpha_vc_fs and the rows come from transparency_lit_fs_vc (the helper's legacy vertex-colour
+#     branch, which no corpus model reaches).  The twin's notex rows lose the zero-alpha triangles, so the layers come from the plain
+#     model's {base}c1-rows-notex (same rig and geometry): the twin's notex rows must hold no more rows than it on any pixel, and the
+#     zero-alpha region (rows in the plain notex, none in the twin's) needs VC_MIN_PIXELS, or the check does not exercise the vertex
+#     alpha.  Controls: `legacy-vc-footprint-lit` / `a9-legacy-vc-footprint-lit` (the explicit form forced, as above) and
+#     `legacy-vc-nocolor` / `a9-legacy-vc-nocolor` (the plain model's rows, a fragment that ignores COLOR_0: the zero-alpha region keeps
+#     rows the opaque test cuts) must fail.
 LEGACY_OVERFLOW_BOUND_PX = 1
+VC_MATERIAL = "Partial_Coating"
+VC_ZERO_Y = 0.3
+VC_MIN_PIXELS = 200
+VC_PREFIXES = {"lg-vc-": "lg-", "a9-lg-vc-": "a9-lg-"}
 LEGACY_FLAGS = (("--shadows", "off"), ("--lighting", "legacy"), ("--reflections", "off"), ("--lighting-denoise", "off"))
 LEGACY_TEXELS = ((729, 292), (732, 293))
 LEGACY_TT_TRANSFORM = {"offset": [0.25, 0.1], "rotation": 0.5, "scale": [1.5, 0.75]}
@@ -172,10 +186,11 @@ class CorpusError(Exception):
 FOLDERS = {}
 
 
-def _folder(name, family, column, models, binary="binary", engine_args=(), edits=(), appended=(), env=None, validation=False, expect_exit=0):
+def _folder(name, family, column, models, binary="binary", engine_args=(), edits=(), appended=(), env=None, validation=False, expect_exit=0,
+            scene=None):
     FOLDERS[name] = {"family": family, "column": column, "models": models, "binary": binary, "engine_args": tuple(engine_args),
                      "edits": tuple(edits), "appended": tuple(appended), "env": dict(env or {}), "validation": validation,
-                     "expect_exit": expect_exit}
+                     "expect_exit": expect_exit, "scene": scene}
 
 
 _OFF = ("--transparency", "off")
@@ -240,6 +255,11 @@ _folder("st-rows-ctl", "native", "stack", "tt", engine_args=_RASTER + _ROWS + _O
 for _suffix, _args in (("c0", _OFF), ("c0-mask", _OFF + _OVERRIDE), ("c0-mask-edge", _OFF + _OVERRIDE_EDGE), ("c1-rows", _ROWS),
                        ("c1-rows-notex", _ROWS + _OVERRIDE_NOTEX)):
     _folder(f"lg-ovf-{_suffix}", "native", "legacy-ovf", "legacy-mask", engine_args=_args + OVF_ARGS, edits=LEGACY_FLAGS, expect_exit=1)
+# the vertex-colour case: ClearCoatTest's vertex-colour twin (scene "vc": folder_command swaps the glTF), native and forced Apple9
+for _prefix, _family, _extra, _env in (("lg-vc-", "native", (), {}), ("a9-lg-vc-", "apple9", _A9, APPLE9_ENV)):
+    for _suffix, _args in (("c0", _OFF), ("c0-mask", _OFF + _OVERRIDE), ("c0-mask-edge", _OFF + _OVERRIDE_EDGE), ("c1-rows", _ROWS),
+                           ("c1-rows-notex", _ROWS + _OVERRIDE_NOTEX), ("c1-rows-lit", _ROWS + _LIT)):
+        _folder(f"{_prefix}{_suffix}", _family, "legacy-vc", "cc", engine_args=_args + _extra, edits=LEGACY_FLAGS, env=_env, scene="vc")
 _folder("a9-c0", "apple9", "a9", "apple9", engine_args=_OFF + _A9, env=APPLE9_ENV)
 _folder("a9-c1", "apple9", "a9", "blend", engine_args=_A9, env=APPLE9_ENV)
 _folder("a9-c1-rows", "apple9", "a9", "blend", engine_args=("--oit-debug", "rows") + _A9, env=APPLE9_ENV)
@@ -253,7 +273,8 @@ _folder("validate-c4", "validate", "c4", "transmission", engine_args=("--transmi
 _folder("freeze-1", "freeze", "freeze", "blend")
 _folder("freeze-2", "freeze", "freeze", "blend")
 
-COLUMN_NAMES = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag", "legacy", "stack", "legacy-ovf"), "apple9": ("a9", "diag", "legacy"),
+COLUMN_NAMES = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag", "legacy", "stack", "legacy-ovf", "legacy-vc"),
+                "apple9": ("a9", "diag", "legacy", "legacy-vc"),
                 "validate": ("c1", "c2", "c4")}
 DEFAULT_COLUMNS = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4"), "apple9": ("a9",), "validate": ("c1", "c2", "c4")}
 
@@ -316,10 +337,59 @@ def folder_command(folder, model, out, binary, base_binary, corpus_dir):
         engine_args = [token.replace(override_token(kind), str(override_path(out, model, kind))) for token in engine_args]
     exe = base_binary if spec["binary"] == "base" else binary
     command = corpus.capture_command(pathlib.Path(exe), pathlib.Path(corpus_dir), model, out / folder / model, spec["validation"], None, engine_args)
+    if spec["scene"] == "vc":
+        command[command.index("--scene") + 1] = str(vc_scene_path(out))
     for flag, value in spec["edits"]:
         set_flag(command, flag, value)
     command += list(spec["appended"])
     return command, dict(spec["env"])
+
+
+def vc_scene_path(out):
+    return pathlib.Path(out) / "vc-scene" / f"{CC}-vc.gltf"
+
+
+def vc_twin_files(corpus_dir):
+    """{file name: bytes} of ClearCoatTest's vertex-colour twin (the legacy-vc column), written next to vc_scene_path: the glTF with one
+    more accessor, COLOR_0 on VC_MATERIAL's primitive (float VEC4, rgb 1, alpha 0 on the vertices whose mesh-local y exceeds VC_ZERO_Y,
+    1 otherwise; the POSITION accessor is shared with the other samples, which keep no COLOR_0), its buffer with the colours appended,
+    and copies of the images (relative URIs).  The rig frames the bounds of the positions, unchanged, so the camera is ClearCoatTest's."""
+    source = corpus.gltf_path(absolute(corpus_dir), CC)
+    if source is None:
+        raise CorpusError(f"{CC} has no glTF file under {corpus_dir}/{CC}/glTF")
+    source = pathlib.Path(source)
+    document = json.loads(source.read_text())
+    names = [material.get("name") for material in document.get("materials", [])]
+    if names.count(VC_MATERIAL) != 1 or len(document.get("buffers", [])) != 1:
+        raise CorpusError(f"{source}: the vertex-colour twin needs one {VC_MATERIAL} material and one buffer")
+    material = names.index(VC_MATERIAL)
+    primitives = [p for mesh in document["meshes"] for p in mesh["primitives"] if p.get("material") == material]
+    if len(primitives) != 1 or "COLOR_0" in primitives[0]["attributes"]:
+        raise CorpusError(f"{source}: {VC_MATERIAL} must be drawn by one primitive without COLOR_0")
+    blob = bytearray((source.parent / document["buffers"][0]["uri"]).read_bytes())
+    position = document["accessors"][primitives[0]["attributes"]["POSITION"]]
+    view = document["bufferViews"][position["bufferView"]]
+    if position["componentType"] != 5126 or position["type"] != "VEC3":
+        raise CorpusError(f"{source}: {VC_MATERIAL}'s POSITION is not float VEC3")
+    stride, start = view.get("byteStride", 12), view.get("byteOffset", 0) + position.get("byteOffset", 0)
+    colours = []
+    for vertex in range(position["count"]):
+        y = struct.unpack_from("<3f", blob, start + vertex * stride)[1]
+        colours += [1.0, 1.0, 1.0, 0.0 if y > VC_ZERO_Y else 1.0]
+    blob += bytes(-len(blob) % 4)
+    offset, data = len(blob), struct.pack(f"<{len(colours)}f", *colours)
+    blob += data
+    binary_name = f"{CC}-vc.bin"
+    document["buffers"] = [{"byteLength": len(blob), "uri": binary_name}]
+    document["bufferViews"].append({"buffer": 0, "byteOffset": offset, "byteLength": len(data)})
+    document["accessors"].append({"bufferView": len(document["bufferViews"]) - 1, "componentType": 5126, "count": position["count"],
+                                  "type": "VEC4"})
+    primitives[0]["attributes"]["COLOR_0"] = len(document["accessors"]) - 1
+    files = {vc_scene_path(".").name: (json.dumps(document, indent=2) + "\n").encode(), binary_name: bytes(blob)}
+    for image in document.get("images", []):
+        if "uri" in image:
+            files[image["uri"]] = (source.parent / image["uri"]).read_bytes()
+    return files
 
 
 # --- the override files of the alpha causes ----------------------------------------------------------------------------------------
@@ -1098,7 +1168,8 @@ class Evaluation:
         # G43b review: gate -> (prefix, the parts it judges: the blend subset test with its alpha causes, the footprint check)
         legacy = {"C1-LEGACY-BLEND": ("lg-", ("blend",)), "C1-LEGACY-FOOTPRINT": ("lg-", ("footprint",)),
                   "C1-LEGACY-TT": ("lg-tt-", ("blend", "footprint")), "C1-LEGACY-OVERFLOW": ("lg-ovf-", ("footprint",)),
-                  "A9-LEGACY-BLEND": ("a9-lg-", ("blend",)), "A9-LEGACY-FOOTPRINT": ("a9-lg-", ("footprint",))}
+                  "A9-LEGACY-BLEND": ("a9-lg-", ("blend",)), "A9-LEGACY-FOOTPRINT": ("a9-lg-", ("footprint",)),
+                  "C1-LEGACY-VC": ("lg-vc-", ("footprint",)), "A9-LEGACY-VC": ("a9-lg-vc-", ("footprint",))}
         stacks = {"C1-LEGACY-STACK": "lg-st-", "C1-LIT-STACK": "st-"}
         if gate in legacy:
             prefix, parts = legacy[gate]
@@ -1108,7 +1179,7 @@ class Evaluation:
                 if "blend" in parts:
                     folders += [names["c0"], names["c1"], names["rows"]] + diag_folder_names(self.family, m, names)
                 if "footprint" in parts:
-                    folders += footprint_folders(prefix)
+                    folders += footprint_folders(prefix) + ([f"{VC_PREFIXES[prefix]}c1-rows-notex"] if prefix in VC_PREFIXES else [])
                 items += [(folder, m) for folder in dict.fromkeys(folders)]
             return items
         if gate in stacks:
@@ -1277,6 +1348,7 @@ class Evaluation:
         layers on a judged pixel, makes the check INVALID.  `counts`, when given, receives the pixel counts."""
         run, invalid, reasons, lines = self.run, [], [], []
         c0_folders, notex = footprint_folders(prefix)[:3], f"{prefix}c1-rows-notex"
+        plain = VC_PREFIXES.get(prefix)  # the vertex-colour twin: the layers come from the plain model's notex rows
         for folder in c0_folders:
             if (run.record(folder, model)["transparency"] or {}).get("pass_present"):
                 invalid.append(f"{folder}-pass-present")
@@ -1292,6 +1364,19 @@ class Evaluation:
         if sum(coverage_mask(rows_image)) != tr.get("covered_pixels_last"):
             invalid.append("mask-not-coverage")
         (rows, unknown_rows), (layers, unknown_layers) = row_counts(rows_image), row_counts(notex_image)
+        if plain:
+            plain_image = run.image(f"{plain}c1-rows-notex", model)
+            if (plain_image.width, plain_image.height) != (c0.width, c0.height):
+                raise CorpusError(f"{model}: the {prefix} footprint images differ in size from {plain}c1-rows-notex")
+            twin, (layers, unknown_plain) = layers, row_counts(plain_image)
+            unknown_layers += unknown_plain
+            above = sum(1 for t, n in zip(twin, layers) if t > n)
+            zero = sum(1 for t, n in zip(twin, layers) if n and not t)
+            lines.append(f"VC {model} {prefix} zero-alpha {zero} twin-above-plain {above}")
+            if above:
+                invalid.append("vc-twin-above-plain")
+            if zero < VC_MIN_PIXELS:
+                invalid.append("few-vc-zero-pixels")  # the vertex alpha is not exercised
         if unknown_rows or unknown_layers:
             invalid.append("rows-level-unknown")
         cut, discriminating = pixel_diff(masked, c0), pixel_diff(edge, c0)
@@ -1620,13 +1705,31 @@ class Evaluation:
             return ("FAILS", f"{outside} pixels outside the shifted mask") if outside > 0 else ("DOES_NOT_FAIL", "the shifted mask still holds the diff")
         if name in ("attribution-injected", "a9-attribution-injected"):
             return self.attribution_injected()
-        if name in ("legacy-footprint-lit", "a9-legacy-footprint-lit", "legacy-tt-footprint-lit"):
+        if name in ("legacy-vc-nocolor", "a9-legacy-vc-nocolor"):
+            # the vertex-colour twin's footprint check on the plain model's rows (a fragment that ignores COLOR_0)
+            prefix = "lg-vc-" if name == "legacy-vc-nocolor" else "a9-lg-vc-"
+            rows_folder = f"{VC_PREFIXES[prefix]}c1-rows"
+            folders = footprint_folders(prefix)[:3] + [f"{prefix}c1-rows-notex", f"{VC_PREFIXES[prefix]}c1-rows-notex", rows_folder]
+            if not self.control_ready(CC, ("legacy", "legacy-vc"), folders):
+                return "NOT_RUN", f"needs {CC} in columns legacy and legacy-vc"
+            try:
+                status, found, _ = self.footprint_model(CC, prefix, rows_folder)
+            except CorpusError:
+                return "DOES_NOT_FAIL", f"{rows_folder} unreadable"
+            detail = f"{CC} {prefix} footprint on {rows_folder}: status {status} {', '.join(found)}".rstrip()
+            return ("FAILS", detail) if status == "FAIL" else ("DOES_NOT_FAIL", detail)
+        if name in ("legacy-footprint-lit", "a9-legacy-footprint-lit", "legacy-tt-footprint-lit", "legacy-vc-footprint-lit",
+                    "a9-legacy-vc-footprint-lit"):
             # G43b review: the footprint check on the rows with the lit footprint forced (--debug-transparency-corrupt footprint-lit)
-            prefix = {"legacy-footprint-lit": "lg-", "a9-legacy-footprint-lit": "a9-lg-", "legacy-tt-footprint-lit": "lg-tt-"}[name]
+            prefix = {"legacy-footprint-lit": "lg-", "a9-legacy-footprint-lit": "a9-lg-", "legacy-tt-footprint-lit": "lg-tt-",
+                      "legacy-vc-footprint-lit": "lg-vc-", "a9-legacy-vc-footprint-lit": "a9-lg-vc-"}[name]
             folders = footprint_folders(prefix, "c1-rows-lit")
-            if not self.control_ready(CC, ("legacy",), folders):
-                return "NOT_RUN", f"needs {CC} in column legacy"
-            pool = (CC,) if prefix == "lg-tt-" else ALPHA_ZERO_MODELS
+            columns = ("legacy",)
+            if prefix in VC_PREFIXES:
+                folders, columns = folders + [f"{VC_PREFIXES[prefix]}c1-rows-notex"], ("legacy", "legacy-vc")
+            if not self.control_ready(CC, columns, folders):
+                return "NOT_RUN", f"needs {CC} in column{'s' if len(columns) > 1 else ''} {' and '.join(columns)}"
+            pool = (CC,) if prefix in ("lg-tt-",) + tuple(VC_PREFIXES) else ALPHA_ZERO_MODELS
             models = [m for m in self.selected if m in pool and all(self.run.ok(f, m) for f in folders)]
             result = self.legacy_footprint(models, prefix, "c1-rows-lit")
             detail = (f"{prefix}c1-rows-lit status {result.status}: " + ", ".join(f"{m} {result.per_model.get(m)}" for m in models)
@@ -1672,6 +1775,8 @@ class Evaluation:
                     ("C1-LIT-STACK", ("stack",), tt, "lit-stack-raster", lambda models: self.stack_gate(models, "st-", "st-rows")),
                     ("C1-LEGACY-OVERFLOW", ("legacy-ovf",), ALPHA_ZERO_MODELS, None,
                      lambda models: self.legacy_footprint(models, "lg-ovf-", overflow=True)),
+                    ("C1-LEGACY-VC", ("legacy", "legacy-vc"), (CC,), "legacy-vc-footprint-lit",
+                     lambda models: self.legacy_footprint(models, "lg-vc-")),
                     ("PATH-CHECKS", None, None, None, self.path_checks)]
         if self.family == "apple9":
             return [("A9-C0", ("a9",), APPLE9_MODELS, "a9-c1-differs", self.a9_c0),
@@ -1680,6 +1785,8 @@ class Evaluation:
                     ("A9-LEGACY-BLEND", ("legacy",), blend, "a9-legacy-footprint-lit", lambda models: self.legacy_blend(models, "a9-lg-")),
                     ("A9-LEGACY-FOOTPRINT", ("legacy",), ALPHA_ZERO_MODELS, "a9-legacy-footprint-lit",
                      lambda models: self.legacy_footprint(models, "a9-lg-")),
+                    ("A9-LEGACY-VC", ("legacy", "legacy-vc"), (CC,), "a9-legacy-vc-footprint-lit",
+                     lambda models: self.legacy_footprint(models, "a9-lg-vc-")),
                     ("A9-FAMILY", None, None, None, self.a9_family)]
         return [("VALIDATE-C1", ("c1",), blend, None, lambda models: self.validate_gate("validate-c1", models)),
                 ("VALIDATE-C2", ("c2",), trans, None, lambda models: self.validate_gate("validate-c2", models)),
@@ -1719,8 +1826,9 @@ class Evaluation:
             lines += entry.pop("lines", [])
         controls = []
         names = {"native": ("c1-differs", "mask-shifted", "c2-differs-c1", "c4-differs-c3", "attribution-injected", "legacy-footprint-lit",
-                            "legacy-tt-footprint-lit", "lit-stack-raster"),
-                 "apple9": ("a9-c1-differs", "a9-attribution-injected", "a9-legacy-footprint-lit"), "validate": ()}[self.family]
+                            "legacy-tt-footprint-lit", "lit-stack-raster", "legacy-vc-footprint-lit", "legacy-vc-nocolor"),
+                 "apple9": ("a9-c1-differs", "a9-attribution-injected", "a9-legacy-footprint-lit", "a9-legacy-vc-footprint-lit",
+                            "a9-legacy-vc-nocolor"), "validate": ()}[self.family]
         for name in names:
             status, detail = self.control(name)
             controls.append({"name": name, "status": status, "detail": detail})
@@ -1927,6 +2035,11 @@ def run_mode(args, family, started, summary_path):
     for path, text in overrides.items():
         if path.is_file() and path.read_text() != text:
             raise CorpusError(f"{path} differs from the alpha-cause override: choose a new --out")
+    twin = vc_twin_files(args.corpus) if any(FOLDERS[folder]["scene"] == "vc" for folder, _ in plan) else {}
+    for name, data in twin.items():
+        target = vc_scene_path(args.out).parent / name
+        if target.is_file() and target.read_bytes() != data:
+            raise CorpusError(f"{target} differs from the vertex-colour twin: choose a new --out")
     if any(FOLDERS[folder]["binary"] == "base" for folder, _ in plan):
         check_base_binary(args)
     judged = set(columns) | complete_columns(run, family, selected, args)
@@ -1936,6 +2049,11 @@ def run_mode(args, family, started, summary_path):
         if not path.is_file():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
+    for name, data in twin.items():
+        target = vc_scene_path(args.out).parent / name
+        if not target.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
     timeout = args.timeout if args.timeout is not None else (VALIDATE_TIMEOUT_SECONDS if family == "validate" else TIMEOUT_SECONDS)
     if capture_plan(args, plan, timeout) is None:
         return EXIT_CAPTURE

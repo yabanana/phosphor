@@ -563,10 +563,11 @@ class ColumnCommandTest(unittest.TestCase):
             self.assertEqual(self.command(folder, TT if "st-" in folder else CC)[1], {}, folder)
             self.assertTrue(fc.is_diag(folder), folder)
         self.assertTrue(all(fc.is_diag(folder) for folder in fc.column_folders("apple9", "legacy")))
-        self.assertEqual(fc.COLUMN_NAMES, {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag", "legacy", "stack", "legacy-ovf"),
-                                           "apple9": ("a9", "diag", "legacy"), "validate": ("c1", "c2", "c4")})
-        for column in ("legacy", "stack", "legacy-ovf"):
+        self.assertEqual(fc.COLUMN_NAMES, {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag", "legacy", "stack", "legacy-ovf", "legacy-vc"),
+                                           "apple9": ("a9", "diag", "legacy", "legacy-vc"), "validate": ("c1", "c2", "c4")})
+        for column in ("legacy", "stack", "legacy-ovf", "legacy-vc"):
             self.assertNotIn(column, fc.DEFAULT_COLUMNS["native"])  # opt-in, like diag
+        self.assertNotIn("legacy-vc", fc.DEFAULT_COLUMNS["apple9"])
         self.assertNotIn("legacy", fc.DEFAULT_COLUMNS["apple9"])
         # the model sets: c0 / c1 / rows over every BLEND model, the alpha folders over the alpha-zero ones
         everything, alpha = list(c.MODELS), [CC, "IridescenceDielectricSpheres", "IridescenceMetallicSpheres"]
@@ -1929,6 +1930,139 @@ class LegacyVariantTest(unittest.TestCase):
                          [(f"lg-ovf-{s}", CC) for s in ("c0", "c0-mask", "c0-mask-edge", "c1-rows", "c1-rows-notex")])
         self.assertEqual(fc.plan_captures("native", ("stack",), [TT]),
                          [(f"st-{s}", TT) for s in ("c0-a", "c0-b", "rows", "rows-none", "rows-all", "rows-ctl")])
+
+    # --- the vertex-colour twin (column legacy-vc) ------------------------------------------------------------------------------------
+    ZERO = tuple((1, y) for y in range(H))  # the twin's zero-alpha column: rows in the plain notex, none in the twin's
+
+    def vc_captures(self, fx, prefix="lg-vc-", twin_rows_kept=False, zero=None):
+        """The twin's folders: the lg- / a9-lg- captures with the ZERO column cut by the vertex alpha (the opaque masks, the twin's notex
+        rows, its lit rows; its rows too unless `twin_rows_kept`, a fragment that ignores COLOR_0)."""
+        self.captures(fx, prefix)
+        zero = self.ZERO if zero is None else zero
+        for suffix in ("c0-mask", "c0-mask-edge", "c1-rows", "c1-rows-notex", "c1-rows-lit"):
+            if suffix == "c1-rows" and twin_rows_kept:
+                continue
+            key = (f"{prefix}{suffix}", CC)
+            image = copy.copy(fx.images[key])
+            for x, y in zero:
+                put(image, x, y, BACKGROUND if suffix.startswith("c0") else EMPTY)
+            fx.images[key] = image
+            if suffix.startswith("c1"):
+                fx.reports[key]["transparency"]["covered_pixels_last"] = lit_pixels(image)
+
+    def vc_fixture(self, family="native", **kwargs):
+        """The legacy column of ClearCoatTest (native: lg- and lg-tt-, apple9: a9-lg-) plus the twin's legacy-vc folders."""
+        if family == "native":
+            fx = self.fixture()
+        else:
+            fx = Fixture(self, (CC,))
+            self.captures(fx, "a9-lg-")
+        self.vc_captures(fx, "lg-vc-" if family == "native" else "a9-lg-vc-", **kwargs)
+        return fx
+
+    def test_the_vertex_colour_twin_cuts_agree_and_its_controls_fail(self):
+        with mock.patch.object(fc, "VC_MIN_PIXELS", len(self.ZERO)):
+            fx = self.vc_fixture()
+            code, out, err = self.evaluate(fx, columns="legacy,legacy-vc")
+        lines = out.splitlines()
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-VC "), "GATE C1-LEGACY-VC PASS 1 models", out + err)
+        self.assertIn(f"VC {CC} lg-vc- zero-alpha 4 twin-above-plain 0", lines)
+        self.assertIn(f"LEGACY-FOOTPRINT {CC} lg-vc- discriminating 6 opaque-cut 6 opaque-kept 0 blend-kept-opaque-cut 0 blend-cut-opaque-kept 0 "
+                      "multi-layer 0 multi-layer-undecided 0", lines)
+        control = line_of(out, "CONTROL legacy-vc-footprint-lit ")
+        self.assertTrue(control.startswith(f"CONTROL legacy-vc-footprint-lit FAILS lg-vc-c1-rows-lit status FAIL: {CC} FAIL"), control)
+        self.assertIn(f"{CC}:blend-kept-opaque-cut-2px", control)
+        self.assertEqual(line_of(out, "CONTROL legacy-vc-nocolor "),
+                         f"CONTROL legacy-vc-nocolor FAILS {CC} lg-vc- footprint on lg-c1-rows: status FAIL blend-kept-opaque-cut-4px")
+        self.assertEqual(code, 7, out + err)  # C1-LEGACY-BLEND attributes the lg- pixels to alpha-zero
+        # without the legacy-vc column the gate and its controls do not run
+        fx = self.fixture()
+        code, out, err = self.evaluate(fx)
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-VC "), "GATE C1-LEGACY-VC NOT_RUN columns not judged")
+        self.assertEqual(line_of(out, "CONTROL legacy-vc-nocolor "), f"CONTROL legacy-vc-nocolor NOT_RUN needs {CC} in columns legacy and legacy-vc")
+
+    def test_a_twin_fragment_that_ignores_the_vertex_alpha_fails(self):
+        with mock.patch.object(fc, "VC_MIN_PIXELS", len(self.ZERO)):
+            fx = self.vc_fixture(twin_rows_kept=True)
+            code, out, err = self.evaluate(fx, columns="legacy,legacy-vc")
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-VC "), f"GATE C1-LEGACY-VC FAIL {CC}:blend-kept-opaque-cut-4px")
+
+    def test_the_twin_needs_its_zero_region_and_the_plain_geometry(self):
+        fx = self.vc_fixture()  # VC_MIN_PIXELS (200) above the 4 zero pixels: the vertex alpha is not exercised
+        code, out, err = self.evaluate(fx, columns="legacy,legacy-vc")
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-VC "), f"GATE C1-LEGACY-VC INVALID {CC}:few-vc-zero-pixels", out + err)
+        self.assertEqual(fc.VC_MIN_PIXELS, 200)
+        with mock.patch.object(fc, "VC_MIN_PIXELS", len(self.ZERO)):
+            fx = self.vc_fixture()
+            notex = copy.copy(fx.images[("lg-vc-c1-rows-notex", CC)])
+            put(notex, 3, 0, ROW2)  # two layers where the plain geometry has one
+            fx.images[("lg-vc-c1-rows-notex", CC)] = notex
+            code, out, err = self.evaluate(fx, columns="legacy,legacy-vc")
+        self.assertEqual(line_of(out, "GATE C1-LEGACY-VC "), f"GATE C1-LEGACY-VC INVALID {CC}:vc-twin-above-plain", out + err)
+        self.assertIn(f"VC {CC} lg-vc- zero-alpha 4 twin-above-plain 1", out.splitlines())
+
+    def test_the_apple9_vertex_colour_twin(self):
+        with mock.patch.object(fc, "VC_MIN_PIXELS", len(self.ZERO)):
+            fx = self.vc_fixture(family="apple9")
+            code, out, err = self.evaluate(fx, columns="legacy,legacy-vc", family="apple9")
+        self.assertEqual(line_of(out, "GATE A9-LEGACY-VC "), "GATE A9-LEGACY-VC PASS 1 models", out + err)
+        self.assertTrue(line_of(out, "CONTROL a9-legacy-vc-footprint-lit FAILS a9-lg-vc-c1-rows-lit status FAIL"), out)
+        self.assertTrue(line_of(out, "CONTROL a9-legacy-vc-nocolor FAILS"), out)
+
+    def test_the_vertex_colour_twin_plan_inputs_and_command(self):
+        variant = ("c0", "c0-mask", "c0-mask-edge", "c1-rows", "c1-rows-notex", "c1-rows-lit")
+        self.assertEqual(fc.plan_captures("native", ("legacy-vc",), [CC, DT, TT]), [(f"lg-vc-{s}", CC) for s in variant])
+        self.assertEqual(fc.plan_captures("apple9", ("legacy-vc",), [CC]), [(f"a9-lg-vc-{s}", CC) for s in variant])
+        self.assertEqual(fc.plan_captures("native", ("legacy",), [CC])[-1], ("lg-tt-c1-rows-lit", CC))  # the legacy column is unchanged
+        command, env = fc.folder_command("a9-lg-vc-c0-mask", CC, "/o", "/b/phosphor", "/b/base", "/corpus")
+        self.assertEqual(command[command.index("--scene") + 1], "/o/vc-scene/ClearCoatTest-vc.gltf")
+        self.assertEqual(command[command.index("--force-family") + 1], "apple9")
+        self.assertEqual(command[command.index("--lighting") + 1], "legacy")
+        self.assertEqual(command[command.index("--material-overrides") + 1], "/o/diag-overrides/ClearCoatTest.json")
+        plain, _ = fc.folder_command("lg-c0", CC, "/o", "/b/phosphor", "/b/base", "/corpus")
+        self.assertNotIn("vc-scene", " ".join(plain))
+        fx = Fixture(self, (CC,))
+        fx.write_inputs()
+        args = fc.build_parser().parse_args([str(a) for a in fx.argv(columns="legacy,legacy-vc", only=[CC])])
+        fc.prepare(args)
+        evaluation = fc.Evaluation(args, "native", {"legacy", "legacy-vc"})
+        self.assertEqual(evaluation.inputs("C1-LEGACY-VC", [CC]),
+                         [(f, CC) for f in ("lg-vc-c0", "lg-vc-c0-mask", "lg-vc-c0-mask-edge", "lg-vc-c1-rows", "lg-vc-c1-rows-notex",
+                                            "lg-c1-rows-notex")])
+
+    def test_the_vertex_colour_twin_document(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = pathlib.Path(tmp) / CC / "glTF"
+            folder.mkdir(parents=True)
+            # two vertices of the shared POSITION accessor, interleaved (stride 16: position + one float)
+            blob = struct.pack("<8f", 0.0, 0.5, 0.0, 9.0, 0.0, 0.2, 0.0, 9.0)
+            (folder / "cc.bin").write_bytes(blob)
+            (folder / "alpha.png").write_bytes(b"png bytes")
+            document = {"materials": [{"name": "Simple_Base"}, {"name": "Partial_Coating"}], "images": [{"uri": "alpha.png"}],
+                        "buffers": [{"uri": "cc.bin", "byteLength": len(blob)}],
+                        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(blob), "byteStride": 16}],
+                        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC3"}],
+                        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]},
+                                   {"primitives": [{"attributes": {"POSITION": 0}, "material": 1}]}]}
+            (folder / f"{CC}.gltf").write_text(json.dumps(document))
+            files = fc.vc_twin_files(tmp)
+            self.assertEqual(sorted(files), ["ClearCoatTest-vc.bin", "ClearCoatTest-vc.gltf", "alpha.png"])
+            self.assertEqual(files["alpha.png"], b"png bytes")
+            twin = json.loads(files["ClearCoatTest-vc.gltf"])
+            self.assertNotIn("COLOR_0", twin["meshes"][0]["primitives"][0]["attributes"])
+            colour = twin["accessors"][twin["meshes"][1]["primitives"][0]["attributes"]["COLOR_0"]]
+            self.assertEqual((colour["componentType"], colour["type"], colour["count"]), (5126, "VEC4", 2))
+            view = twin["bufferViews"][colour["bufferView"]]
+            data = files["ClearCoatTest-vc.bin"]
+            self.assertEqual(data[:len(blob)], blob)
+            self.assertEqual(twin["buffers"], [{"byteLength": len(data), "uri": "ClearCoatTest-vc.bin"}])
+            self.assertEqual(struct.unpack_from("<8f", data, view["byteOffset"]), (1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0))  # y 0.5 > 0.3
+            self.assertEqual(fc.VC_ZERO_Y, 0.3)
+            document["materials"][1]["name"] = "Other"
+            (folder / f"{CC}.gltf").write_text(json.dumps(document))
+            with self.assertRaises(fc.CorpusError):
+                fc.vc_twin_files(tmp)
 
 
 class StackTest(unittest.TestCase):
