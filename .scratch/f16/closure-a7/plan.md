@@ -116,8 +116,13 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
 ## Engine-freeze checklist (before attempt 7)
 
 1. All engine WPs merged after independent review (R7, O7DEC, OIT5, G43, F78, EXCL engine parts, STEPS `--switch-sequence` (reviewed by the orchestrator), PAR5 fixture).
-2. `tools/harvest_pipelines.sh` on the frozen tree (38b2:128: `decal-features-unlit` misses `phx_exact::visibility_resolve`, stale descriptor);
-   descriptor count against the limit 2876; the `pipelines script` unit test green.
+2. TARGETED harvest on the frozen tree (WP HARV, 2026-12-07): never `tools/harvest_pipelines.sh` (a full re-harvest overwrites the script
+   and drops every F15/F16 targeted entry, `.scratch/f16/harvest-2026-12-02/harvest-plan.md`); the F15 template instead: normalise,
+   `tools/filter_pipeline_harvest.py --constant N [--function F]... --skip-present`, `tools/merge_pipeline_harvests.py`, `jq -S`
+   (as 6f628209 / ef9d7a6f / 172c9fde). Covers 38b2:128 (`decal-features-unlit` misses `phx_exact::visibility_resolve`) and item 6b;
+   descriptor count against the row-10 limit 2876 and archive last offset below 3.8e9; the `pipelines script` unit test green.
+   Two rounds: round 1 on phase/f16 after G43b + OIT5 (95089536); round 2 after the R7 and EXCL merges (R7 changes visibility-path
+   specialisations).
 3. macOS ctest, `tools/linux_container_check.sh` (Linux ctest + metal_syntax_check), `tools/f16_gates.py --only <CPU gates>`.
 4. Closure manifest merged (`tools/f16_closure_merge.py`), `check-manifest` 0 problems, driver tests green; superseded steps marked
    (22.a8 -> 22.a8r, 6.14a.d12 -> a7s.14a-d12-*); duplicate 18.1 / 35a.p5k1 resolved.
