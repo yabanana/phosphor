@@ -28,9 +28,12 @@ class SceneStore;
 // persistent buffer is re-sent in full.
 //
 // Data flow (D1): loadAll() copies the whole mirror through the staging ring
-// (bench switch, blocking).  stageFrame() writes the frame's delta records,
+// (bench switch, blocking; in chunks no larger than the ring, so never a
+// one-off upload buffer).  stageFrame() writes the frame's delta records,
 // full copies and structure buffers into the frame upload ring and lists
-// what the "Scene update" pass must encode (scatters and copies).
+// what the "Scene update" pass must encode (scatters and copies); a forced
+// full (SceneSyncStats::forcedFull, after an unacquired iteration) is the
+// whole mirror and goes through loadAll() instead (F16 closure, OIT5).
 // ---------------------------------------------------------------------------
 
 class GpuSceneBuffers {
@@ -72,8 +75,9 @@ public:
     /// Drop everything (bench switch; GPU idle).
     void clear();
     /// Size every buffer for `store` and upload the whole mirror through the
-    /// staging ring (blocking; load time and structure changes outside a frame).
-    void loadAll(const SceneStore& store);
+    /// staging ring (blocking; load time, structure changes, and a forced full
+    /// with the GPU idle).  Returns the bytes copied.
+    u64 loadAll(const SceneStore& store);
     /// Frame: (re)size if the structure grew, then write the frame's deltas,
     /// full copies and structure buffers into the frame upload ring.  Fills
     /// scatters() and copies(); returns the bytes written by the CPU.

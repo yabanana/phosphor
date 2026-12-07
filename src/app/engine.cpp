@@ -1131,6 +1131,15 @@ void Engine::finishBenchmark() {
     }
     // stdout, not the log: scripts collect this line.
     std::printf("BENCH %s\n", formatReportLine(report).c_str());
+    {
+        // F16 closure (OIT5, fourth review item 1): the upload rings' capacities at exit and their one-off overflow buffers (a
+        // frame-ring overflow grows the ring for good) -- a forced full goes through the staging ring and leaves both unchanged.
+        const UploadRing& frameRing = context_->frameUploads();
+        const UploadRing& stagingRing = context_->staging();
+        LOG_INFO("Upload rings at exit: frame ring %llu bytes (%u overflow buffers), staging ring %llu bytes (%u overflow buffers)",
+                 static_cast<unsigned long long>(frameRing.stats().capacity), frameRing.oneOffBuffers(),
+                 static_cast<unsigned long long>(stagingRing.stats().capacity), stagingRing.oneOffBuffers());
+    }
     if (rt_) {
         const auto& r = report.rt;
         std::printf("RT %u BLAS (%llu bytes, %u compacted) | %u instances/%u slots | TLAS %llu builds %llu refits | "

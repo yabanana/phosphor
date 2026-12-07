@@ -206,16 +206,24 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
     return changed;
 }
 
-void GpuSceneBuffers::loadAll(const SceneStore& store) {
+u64 GpuSceneBuffers::loadAll(const SceneStore& store) {
     PH_ZONE("Scene load");
     reserve(store);
+    // F16 closure (OIT5, fourth review item 1): chunks no larger than the staging ring, so a buffer larger than the ring never
+    // takes a one-off upload buffer (an allocation, O7): stagingAllocate flushes the queued copies and reuses the ring instead.
+    const u64 chunkMax = context_.staging().stats().capacity;
+    u64 bytes = 0;
     const auto upload = [&](MTL::Buffer* dst, const void* data, u64 size) {
-        if (size == 0) return;
-        const UploadRing::Slice staging = context_.stagingAllocate(size);
-        std::memcpy(staging.cpu, data, size);
-        context_.enqueueUpload([staging, dst, size](MTL4::ComputeCommandEncoder* enc) {
-            enc->copyFromBuffer(staging.buffer, staging.offset, dst, 0, size);
-        });
+        bytes += size;
+        for (u64 offset = 0; offset < size;) {
+            const u64 n = std::min(size - offset, chunkMax);
+            const UploadRing::Slice staging = context_.stagingAllocate(n);
+            std::memcpy(staging.cpu, static_cast<const u8*>(data) + offset, n);
+            context_.enqueueUpload([staging, dst, offset, n](MTL4::ComputeCommandEncoder* enc) {
+                enc->copyFromBuffer(staging.buffer, staging.offset, dst, offset, n);
+            });
+            offset += n;
+        }
     };
     upload(instances_, store.instances().data(), bytesOf(store.instances()));
     upload(materials_, store.materials().data(), bytesOf(store.materials()));
@@ -246,6 +254,7 @@ void GpuSceneBuffers::loadAll(const SceneStore& store) {
     }
     context_.flushUploads();
     forceFull_ = false;
+    return bytes;
 }
 
 const std::vector<u8>& GpuSceneBuffers::motionParentQueue(const SceneStore& store) {
@@ -283,6 +292,25 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
         loadAll(store);
     }
     const SceneSyncStats& st = store.stats();
+    // Scatters without records keep a harmless destination (count 0).
+    const auto defaultScatterDestinations = [&] {
+        for (u32 i = 0; i < kScatters; ++i) {
+            // (no extension buffer: the empty extension scatter points at a harmless destination, count 0)
+            if (!scatters_[i].dst) scatters_[i].dst = i == 0 ? instances_ : i == 1 ? materials_ : i == 2 ? nodes_ : i == 3 ? motions_ : materials_;
+        }
+    };
+    if (st.forcedFull && !reallocated) {
+        // F16 closure (OIT5, fourth review item 1): the forced full after an unacquired iteration is the whole mirror (~310 B per
+        // slot: ~300 MB at 1M instances).  Through the frame ring (<= 128 MiB, every in-flight frame's bytes must fit) it took a
+        // one-off "Upload overflow" buffer and grew the ring for good (O7, memory, a hitch); it goes through loadAll's staging
+        // path instead, as a reallocation does: the frames in flight read these buffers, so wait for them, then copy blocking
+        // (the staging ring is reused chunk by chunk, no allocation).  The copies complete before this frame is committed, so
+        // the frame's "Scene update" has nothing to apply: no scatter, no copy.
+        context_.waitIdle();
+        const u64 whole = loadAll(store);
+        defaultScatterDestinations();
+        return whole;
+    }
     u64 bytes = 0;
     const auto stage = [&](u32 index, std::span<const GPUDeltaRecord> records, bool full, MTL::Buffer* dst,
                            const void* data, u64 size) {
@@ -307,10 +335,7 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
     stage(3, store.motionDeltas(), st.fullMotions, motions_, store.motions().data(), bytesOf(store.motions()));
     if (extensions_)
         stage(4, store.extensionDeltas(), st.fullExtensions, extensions_, store.extensions().data(), bytesOf(store.extensions()));
-    for (u32 i = 0; i < kScatters; ++i) {
-        // (no extension buffer: the empty extension scatter points at a harmless destination, count 0)
-        if (!scatters_[i].dst) scatters_[i].dst = i == 0 ? instances_ : i == 1 ? materials_ : i == 2 ? nodes_ : i == 3 ? motions_ : materials_;
-    }
+    defaultScatterDestinations();
     if (st.motionParentsChanged && !reallocated) {
         const std::vector<u8>& q = motionParentQueue(store);
         stageFull(motionParents_, q.data(), q.size());

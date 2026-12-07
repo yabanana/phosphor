@@ -385,6 +385,37 @@ TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order 
                             needles));
 }
 
+TEST_CASE("F16 closure OIT5 fourth review item 1: a forced full goes through the staging path in ring-sized chunks, never the frame ring") {
+    // The whole mirror (~300 MB at 1M instances) through the frame ring (<= 128 MiB) took a one-off "Upload overflow" buffer and
+    // grew the ring for good.  stageFrame routes a forced full to loadAll (after waitIdle: the frames in flight read the buffers)
+    // and returns before any frame-ring copy; loadAll stages every buffer in chunks no larger than the staging ring.
+    const std::string code = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string stage = bodyAfter(code, "u64GpuSceneBuffers::stageFrame(constSceneStore&store){");
+    REQUIRE_FALSE(stage.empty());
+    const std::string forced = "if(st.forcedFull&&!reallocated){";
+    CHECK(bodyAfter(stage, forced) == "context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();returnwhole;");
+    // The forced block precedes the frame-ring staging (the stage lambda, the motion-parent and structure copies).
+    CHECK(inOrderOnce(stage, {"constSceneSyncStats&st=store.stats();", forced, "u64bytes=0;", "constautostage=[&]",
+                              "if(st.motionParentsChanged&&!reallocated){", "if(st.structure&&!reallocated){"}));
+    const std::string load = bodyAfter(code, "u64GpuSceneBuffers::loadAll(constSceneStore&store){");
+    REQUIRE_FALSE(load.empty());
+    CHECK(inOrderOnce(load, {"constu64chunkMax=context_.staging().stats().capacity;", "for(u64offset=0;offset<size;){",
+                             "constu64n=std::min(size-offset,chunkMax);", "context_.stagingAllocate(n);",
+                             "enc->copyFromBuffer(staging.buffer,staging.offset,dst,offset,n);", "offset+=n;",
+                             "context_.flushUploads();", "returnbytes;"}));
+    CHECK(countOf(code, "stagingAllocate(size)") == 0u);
+    CHECK(countOf(code, "frameUploads().allocate") == 2u); // stageFull and the delta records only
+    // The exit log of the rings' capacities and overflow buffers (the device evidence reads it).
+    CHECK(countOf(readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "src/app/engine.cpp"),
+                  "\"Upload rings at exit: frame ring %llu bytes (%u overflow buffers), staging ring %llu bytes (%u overflow buffers)\"") == 1u);
+    // Canaries: the forced block removed (the forced full falls through to the frame ring); no wait for the frames in flight.
+    CHECK(bodyAfter(damage(stage, forced, "if(false){"), forced).empty());
+    CHECK(bodyAfter(damage(stage, "context_.waitIdle();constu64whole", "constu64whole"), forced) !=
+          "context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();returnwhole;");
+    CHECK_FALSE(inOrderOnce(damage(load, "constu64n=std::min(size-offset,chunkMax);", "constu64n=size-offset;"),
+                            {"constu64n=std::min(size-offset,chunkMax);"}));
+}
+
 TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB alone on overflow frames, S7's ICB every frame") {
     const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
     const std::string draw = bodyAfter(code, "voidTransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder*enc)const{");
