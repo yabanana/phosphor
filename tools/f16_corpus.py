@@ -90,6 +90,17 @@ OVERRIDES_VERSION = 2  # src/renderer/material_description.h:29
 # the 48 pixels the blend path cuts, the opaque path at ALPHA_ZERO_CUTOFF cuts 46 and keeps 2, whose opaque alpha lies in [2^-14, 2^-10)).
 # G43b (F16.43): those 2 came from the transparency fragments' raw derivatives (an implicit-equivalent sample) against the opaque path's
 # exp2(mipBias)-scaled ones; with the forms aligned the cause counts 0, and an alpha-edge pixel now FAILS its model (reason alpha-edge-Npx).
+# G43b (F16.43, decision C): the legacy-lighting variant of gate 43 (column `legacy`, ClearCoatTest only).  Under legacy lighting the
+# opaque alpha test is visibility_alpha_fs (implicit LOD + bias(mipBias), the F7/F8 forward-reference contract) and the transparency
+# fragments sample their coverage in the same form (TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT clear).  At LEGACY_TEXELS, the two pixels of
+# G43 (attempt-5 residue: lit opaque alpha 2^-12, blend 0 before 748b66d7), both paths must agree: the C0 capture masked at
+# ALPHA_ZERO_CUTOFF keeps the surface (equals C0) exactly when the rows capture has a row there.  A texel is discriminating when the C0
+# capture masked at ALPHA_EDGE_CUTOFF removes the surface (its opaque alpha is below one 8-bit code).  Control `legacy-footprint-lit`:
+# the same check on the rows of --debug-transparency-corrupt footprint-lit (the explicit form forced in legacy: the fix-1 state, whose
+# blend alpha 2^-12 keeps a row the opaque test cuts) must fail.  The lighting is edited in place (LEGACY_FLAGS: no lighting receiver).
+LEGACY_FLAGS = (("--shadows", "off"), ("--lighting", "legacy"), ("--reflections", "off"), ("--lighting-denoise", "off"))
+LEGACY_TEXELS = ((729, 292), (732, 293))
+LEGACY_C0 = ("lg-c0", "lg-c0-mask", "lg-c0-mask-edge")
 CAUSES = ("shadows", "reflections", "alpha-zero", "alpha-edge", "joint")
 ALPHA_CAUSES = ("alpha-zero", "alpha-edge")
 TOGGLE_CAUSES = {"shadows": (("--shadows", "off"),), "reflections": (("--reflections", "off"),),
@@ -162,6 +173,12 @@ for _prefix, _family, _extra, _env in (("diag-", "native", (), {}), ("a9-diag-",
     # G43 (closure a7): the alpha-edge pair, C0 alpha-masked at ALPHA_EDGE_CUTOFF and the rows of the blended geometry without its texture
     _folder(f"{_prefix}c0-mask-edge", _family, "diag", "diag-mask", engine_args=_OFF + _OVERRIDE_EDGE + _extra, env=_env)
     _folder(f"{_prefix}c1-rows-notex", _family, "diag", "diag-mask", engine_args=_ROWS + _OVERRIDE_NOTEX + _extra, env=_env)
+# G43b (F16.43, decision C): the legacy-lighting variant (LEGACY_FLAGS edited in place); lg-c1-rows-lit is its control's capture
+_folder("lg-c0", "native", "legacy", "legacy", engine_args=_OFF, edits=LEGACY_FLAGS)
+_folder("lg-c0-mask", "native", "legacy", "legacy", engine_args=_OFF + _OVERRIDE, edits=LEGACY_FLAGS)
+_folder("lg-c0-mask-edge", "native", "legacy", "legacy", engine_args=_OFF + _OVERRIDE_EDGE, edits=LEGACY_FLAGS)
+_folder("lg-c1-rows", "native", "legacy", "legacy", engine_args=_ROWS, edits=LEGACY_FLAGS)
+_folder("lg-c1-rows-lit", "native", "legacy", "legacy", engine_args=_ROWS + ("--debug-transparency-corrupt", "footprint-lit"), edits=LEGACY_FLAGS)
 _folder("a9-c0", "apple9", "a9", "apple9", engine_args=_OFF + _A9, env=APPLE9_ENV)
 _folder("a9-c1", "apple9", "a9", "blend", engine_args=_A9, env=APPLE9_ENV)
 _folder("a9-c1-rows", "apple9", "a9", "blend", engine_args=("--oit-debug", "rows") + _A9, env=APPLE9_ENV)
@@ -175,7 +192,7 @@ _folder("validate-c4", "validate", "c4", "transmission", engine_args=("--transmi
 _folder("freeze-1", "freeze", "freeze", "blend")
 _folder("freeze-2", "freeze", "freeze", "blend")
 
-COLUMN_NAMES = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag"), "apple9": ("a9", "diag"), "validate": ("c1", "c2", "c4")}
+COLUMN_NAMES = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4", "diag", "legacy"), "apple9": ("a9", "diag"), "validate": ("c1", "c2", "c4")}
 DEFAULT_COLUMNS = {"native": ("c0", "c1", "c1x", "c2", "c3", "c4"), "apple9": ("a9",), "validate": ("c1", "c2", "c4")}
 
 
@@ -184,7 +201,9 @@ def column_folders(family, column):
 
 
 def is_diag(folder):
-    return folder.startswith("diag-") or folder.startswith("a9-diag-")
+    """Folders judged by process and fallback draws only: the diag column and the legacy variant (G43b: legacy lighting is outside the
+    harvested archive, and the variant judges its texels, not the path)."""
+    return folder.startswith(("diag-", "a9-diag-", "lg-"))
 
 
 def select_models(only):
@@ -204,6 +223,8 @@ def folder_models(folder, selected, failing=None, record_missing=None):
         pool = list(APPLE9_MODELS)
     elif kind == "tt":
         pool = [TT]
+    elif kind == "legacy":
+        pool = [CC]
     elif kind in ("diag", "diag-mask"):
         pool = [m for m in BLEND_MODELS if failing is None or m in failing]
         if kind == "diag-mask":
@@ -912,7 +933,8 @@ class Evaluation:
         names = {"C0-IDENTITY": ("c0",), "C1-UNCHANGED": ("c1",), "C1-BLEND": ("c0", "c1", "c1-rows"), "C1-REPEAT": ("c1", "c1-repeat"),
                  "C1-GRAPH-FLAGS": ("c1", "c1-async", "c1-transients"), "C1-F16-BASELINE": ("c1",), "C2-C4-TRANSPORT": ("c1", "c2", "c3", "c4"),
                  "C3-IDENTITY": ("c3", "c3-base"), "A9-C1-BLEND": ("a9-c0", "a9-c1", "a9-c1-rows"), "A9-C2": ("a9-c2",),
-                 "VALIDATE-C1": ("validate-c1",), "VALIDATE-C2": ("validate-c2",), "VALIDATE-C4": ("validate-c4",)}
+                 "VALIDATE-C1": ("validate-c1",), "VALIDATE-C2": ("validate-c2",), "VALIDATE-C4": ("validate-c4",),
+                 "C1-LEGACY-FOOTPRINT": LEGACY_C0 + ("lg-c1-rows",)}
         if gate == "A9-C0":
             missing = record_missing_models(self.args, self.selected)
             return [("a9-c0", m) for m in models] + [("a9-base-c0", m) for m in models if m in missing]
@@ -1058,6 +1080,53 @@ class Evaluation:
         status = "INVALID" if "INVALID" in statuses else "FAIL" if "FAIL" in statuses else "ATTRIBUTED" if "ATTRIBUTED" in statuses else "PASS"
         detail = None if status in ("FAIL", "INVALID") else (f"{len(models)} models" if status == "PASS" else f"{len(models)} models, differences attributed")
         return Result(status, reasons, detail, per, lines)
+
+    def legacy_model(self, model, rows_folder):
+        """G43b (F16.43, decision C): (status, reasons, lines) of one model of C1-LEGACY-FOOTPRINT over the rows capture `rows_folder`
+        (lg-c1-rows for the gate, lg-c1-rows-lit for its control)."""
+        run, invalid, reasons, lines = self.run, [], [], []
+        for folder in LEGACY_C0:
+            if (run.record(folder, model)["transparency"] or {}).get("pass_present"):
+                invalid.append(f"{folder}-pass-present")
+        tr = run.record(rows_folder, model)["transparency"] or {}
+        if tr.get("pass_present") is not True:
+            invalid.append("pass-absent")
+        c0, masked, edge = (run.image(folder, model) for folder in LEGACY_C0)
+        rows = coverage_mask(run.image(rows_folder, model))
+        if sum(rows) != tr.get("covered_pixels_last"):
+            invalid.append("mask-not-coverage")
+
+        def pixel(image, index):
+            return image.pixels[index * image.channels:index * image.channels + 3]
+        for x, y in LEGACY_TEXELS:
+            if not (0 <= x < c0.width and 0 <= y < c0.height):
+                invalid.append(f"texel-{x},{y}-outside")
+                continue
+            index = y * c0.width + x
+            if pixel(edge, index) == pixel(c0, index):
+                invalid.append(f"texel-{x},{y}-not-discriminating")
+                continue
+            opaque, blend = pixel(masked, index) == pixel(c0, index), bool(rows[index])
+            word = {True: "kept", False: "cut"}
+            lines.append(f"LEGACY {model} texel {x},{y} opaque {word[opaque]} blend {word[blend]}")
+            if opaque != blend:
+                reasons.append(f"texel-{x},{y}-opaque-{word[opaque]}-blend-{word[blend]}")
+        status = "INVALID" if invalid else "FAIL" if reasons else "PASS"
+        return status, reasons + invalid, lines
+
+    def legacy_footprint(self, models):
+        reasons, per, lines = [], {}, []
+        for model in models:
+            try:
+                status, found, extra = self.legacy_model(model, "lg-c1-rows")
+            except CorpusError:
+                status, found, extra = "FAIL", ["unreadable"], []
+            per[model] = status
+            lines += extra
+            reasons += [(model, reason) for reason in found]
+        statuses = set(per.values())
+        status = "INVALID" if "INVALID" in statuses else "FAIL" if "FAIL" in statuses else "PASS"
+        return Result(status, reasons, f"{len(models)} models" if status == "PASS" else None, per, lines)
 
     def c1_blend(self, models):
         return self.blend_gate(models)
@@ -1267,6 +1336,15 @@ class Evaluation:
             return ("FAILS", f"{outside} pixels outside the shifted mask") if outside > 0 else ("DOES_NOT_FAIL", "the shifted mask still holds the diff")
         if name in ("attribution-injected", "a9-attribution-injected"):
             return self.attribution_injected()
+        if name == "legacy-footprint-lit":
+            if not self.control_ready(CC, ("legacy",), LEGACY_C0 + ("lg-c1-rows-lit",)):
+                return "NOT_RUN", "needs ClearCoatTest in column legacy"
+            try:
+                status, found, _ = self.legacy_model(CC, "lg-c1-rows-lit")
+            except CorpusError:
+                return "DOES_NOT_FAIL", "lg-c1-rows-lit unreadable"
+            detail = f"{CC} with the lit footprint forced: status {status} {', '.join(found)}".rstrip()
+            return ("FAILS", detail) if status == "FAIL" else ("DOES_NOT_FAIL", detail)
         if name in ("c2-differs-c1", "c4-differs-c3"):
             pair = ("c1", "c2") if name == "c2-differs-c1" else ("c3", "c4")
             if not self.control_ready(TT, pair, pair):
@@ -1290,6 +1368,7 @@ class Evaluation:
                     ("C1-F16-BASELINE", ("c1",), blend, "c1-differs", self.c1_f16_baseline),
                     ("C2-C4-TRANSPORT", ("c1", "c2", "c3", "c4"), trans, "c2-differs-c1", self.c2_c4_transport),
                     ("C3-IDENTITY", ("c3",), trans, "c4-differs-c3", self.c3_identity),
+                    ("C1-LEGACY-FOOTPRINT", ("legacy",), (CC,), "legacy-footprint-lit", self.legacy_footprint),
                     ("PATH-CHECKS", None, None, None, self.path_checks)]
         if self.family == "apple9":
             return [("A9-C0", ("a9",), APPLE9_MODELS, "a9-c1-differs", self.a9_c0),
@@ -1333,7 +1412,7 @@ class Evaluation:
             lines.append(f"GATE {gate} {entry['status']} {entry['detail']}".rstrip())
             lines += entry.pop("lines", [])
         controls = []
-        names = {"native": ("c1-differs", "mask-shifted", "c2-differs-c1", "c4-differs-c3", "attribution-injected"),
+        names = {"native": ("c1-differs", "mask-shifted", "c2-differs-c1", "c4-differs-c3", "attribution-injected", "legacy-footprint-lit"),
                  "apple9": ("a9-c1-differs", "a9-attribution-injected"), "validate": ()}[self.family]
         for name in names:
             status, detail = self.control(name)
@@ -1863,7 +1942,7 @@ def build_parser():
         return model, pathlib.Path(path)
 
     parser.add_argument("--c3-override", type=c3_override, action="append", default=[], metavar="MODEL=PATH")
-    parser.add_argument("--columns", default=None, help="comma list; native c0,c1,c1x,c2,c3,c4,diag; apple9 a9,diag; validate c1,c2,c4")
+    parser.add_argument("--columns", default=None, help="comma list; native c0,c1,c1x,c2,c3,c4,diag,legacy; apple9 a9,diag; validate c1,c2,c4")
     parser.add_argument("--family", choices=("native", "apple9", "validate"), default="native")
     parser.add_argument("--only", action="append", default=[], choices=sorted(corpus.MODELS))
     parser.add_argument("--summary", type=pathlib.Path, default=None)

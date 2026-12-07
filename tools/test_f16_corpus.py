@@ -500,6 +500,28 @@ class ColumnCommandTest(unittest.TestCase):
         for folder in ("validate-c1", "validate-c2", "validate-c4"):
             self.assertEqual(self.command(folder)[1], c.VALIDATION_ENV, folder)
 
+    LEGACY = (("--shadows", "off"), ("--lighting", "legacy"), ("--reflections", "off"), ("--lighting-denoise", "off"))
+
+    def test_legacy_columns(self):
+        # G43b (F16.43, decision C): the legacy-lighting variant, ClearCoatTest only, the lighting edited in place
+        legacy = lambda folder: in_place(self.expected(folder), self.LEGACY)  # noqa: E731
+        self.assertEqual(self.command("lg-c0")[0], before_capture(legacy("lg-c0"), ["--transparency", "off"]))
+        mask = ["--transparency", "off", "--material-overrides", "/o/diag-overrides/ClearCoatTest.json"]
+        self.assertEqual(self.command("lg-c0-mask")[0], before_capture(legacy("lg-c0-mask"), mask))
+        edge = ["--transparency", "off", "--material-overrides", "/o/diag-overrides/ClearCoatTest-edge.json"]
+        self.assertEqual(self.command("lg-c0-mask-edge")[0], before_capture(legacy("lg-c0-mask-edge"), edge))
+        self.assertEqual(self.command("lg-c1-rows")[0], before_capture(legacy("lg-c1-rows"), ["--oit-debug", "rows"]))
+        self.assertEqual(self.command("lg-c1-rows-lit")[0],
+                         before_capture(legacy("lg-c1-rows-lit"), ["--oit-debug", "rows", "--debug-transparency-corrupt", "footprint-lit"]))
+        for folder in fc.column_folders("native", "legacy"):
+            self.assertEqual(self.command(folder)[1], {}, folder)
+            self.assertEqual(fc.folder_models(folder, list(c.MODELS)), [CC], folder)
+        self.assertEqual(fc.column_folders("native", "legacy"), ["lg-c0", "lg-c0-mask", "lg-c0-mask-edge", "lg-c1-rows", "lg-c1-rows-lit"])
+        self.assertIn("legacy", fc.COLUMN_NAMES["native"])
+        self.assertNotIn("legacy", fc.DEFAULT_COLUMNS["native"])  # opt-in, like diag
+        # the two ClearCoatTest pixels of G43 (attempt-5 residue: the opaque alpha 2^-12 the blend path cut)
+        self.assertEqual(fc.LEGACY_TEXELS, ((729, 292), (732, 293)))
+
     def test_model_sets(self):
         everything = list(c.MODELS)
         nine = [TT, "TransmissionRoughnessTest", "TransmissionThinwallTestGrid", "AttenuationTest", "IORTestGrid", "IridescenceSuzanne",
@@ -1393,6 +1415,133 @@ class EvaluateTest(unittest.TestCase):
         clean.write_inputs()
         write_folder(clean.out / "validate-c1" / CC, report=make_report(pass_present=True, covered=16), log_extra=GATE_LINE + "\n" + notices)
         self.check(clean, "VALIDATE-C1", "PASS", code=0, family="validate", columns="c1", only=[CC])
+
+
+class LegacyFootprintTest(unittest.TestCase):
+    """G43b (F16.43, decision C): gate 43's legacy-lighting variant.  At the G43 texels (patched onto the 8x4 fixture) the opaque alpha
+    test and the blend path must agree: the surface is kept by both (C0 masked at 2^-24 unchanged, a row present) or cut by both.  The
+    control forces the lit footprint in legacy (--debug-transparency-corrupt footprint-lit) and must fail."""
+    TEXELS = ((2, 1), (5, 2))
+
+    def setUp(self):
+        patcher = mock.patch.object(fc, "LEGACY_TEXELS", self.TEXELS)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fixture(self, opaque_kept=False, blend_kept=False, control_kept=True):
+        fx = Fixture(self, (CC,))
+        surface = copy.copy(fx.base[CC])
+        box(surface, 1, 0, 6, 3, (90, 90, 90))  # the BLEND material drawn opaque by C0
+        cut = copy.copy(surface)
+        for x, y in self.TEXELS:
+            put(cut, x, y, (10, 10, 10))  # the background behind the cut surface
+        rows, rows_cut = solid((0, 0, 0)), solid((0, 0, 0))
+        box(rows, 1, 0, 6, 3, (64, 64, 64))
+        box(rows_cut, 1, 0, 6, 3, (64, 64, 64))
+        for x, y in self.TEXELS:
+            put(rows_cut, x, y, (0, 0, 0))
+        fx.images[("lg-c0", CC)] = surface
+        fx.images[("lg-c0-mask", CC)] = surface if opaque_kept else cut
+        fx.images[("lg-c0-mask-edge", CC)] = cut
+        fx.images[("lg-c1-rows", CC)] = rows if blend_kept else rows_cut
+        fx.images[("lg-c1-rows-lit", CC)] = rows if control_kept else rows_cut
+        for folder in ("lg-c0", "lg-c0-mask", "lg-c0-mask-edge"):
+            fx.reports[(folder, CC)] = make_report()
+        fx.reports[("lg-c1-rows", CC)] = make_report(pass_present=True, covered=24 if blend_kept else 22)
+        fx.reports[("lg-c1-rows-lit", CC)] = make_report(pass_present=True, covered=24 if control_kept else 22)
+        return fx
+
+    def evaluate(self, fx):
+        fx.write()
+        return fx.evaluate(columns="legacy", only=[CC])
+
+    def test_both_paths_cut_the_texels_and_the_lit_footprint_control_fails(self):
+        code, out, err = self.evaluate(self.fixture())
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("GATE C1-LEGACY-FOOTPRINT PASS 1 models", out.splitlines())
+        self.assertIn(f"LEGACY {CC} texel 2,1 opaque cut blend cut", out.splitlines())
+        self.assertIn(f"LEGACY {CC} texel 5,2 opaque cut blend cut", out.splitlines())
+        control = line_of(out, "CONTROL legacy-footprint-lit ")
+        self.assertTrue(control.startswith("CONTROL legacy-footprint-lit FAILS "), control)
+        self.assertIn("texel-2,1-opaque-cut-blend-kept", control)
+        self.assertTrue(line_of(out, "GATE PATH-CHECKS PASS"), out)
+        self.assertTrue(line_of(out, "GATE C1-BLEND NOT_RUN"), out)
+
+    def test_both_paths_keep_the_texels(self):
+        code, out, err = self.evaluate(self.fixture(opaque_kept=True, blend_kept=True))
+        self.assertIn("GATE C1-LEGACY-FOOTPRINT PASS 1 models", out.splitlines())
+        # the control keeps them too: it does not fail, so the run does not discriminate
+        self.assertTrue(line_of(out, "CONTROL legacy-footprint-lit DOES_NOT_FAIL"), out)
+        self.assertEqual(code, 3, out + err)
+
+    def test_a_blend_row_the_opaque_test_cut_fails(self):
+        code, out, err = self.evaluate(self.fixture(blend_kept=True))
+        self.assertEqual(code, 1, out + err)
+        line = line_of(out, "GATE C1-LEGACY-FOOTPRINT ")
+        self.assertTrue(line.startswith("GATE C1-LEGACY-FOOTPRINT FAIL "), line)
+        self.assertIn(f"{CC}:texel-2,1-opaque-cut-blend-kept", line)
+        self.assertIn(f"{CC}:texel-5,2-opaque-cut-blend-kept", line)
+
+    def test_an_opaque_surface_the_blend_path_cut_fails(self):
+        code, out, err = self.evaluate(self.fixture(opaque_kept=True))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(f"{CC}:texel-2,1-opaque-kept-blend-cut", line_of(out, "GATE C1-LEGACY-FOOTPRINT "))
+
+    def test_a_texel_the_edge_mask_does_not_change_is_not_discriminating(self):
+        fx = self.fixture()
+        edge = copy.copy(fx.images[("lg-c0-mask-edge", CC)])
+        put(edge, 5, 2, (90, 90, 90))
+        fx.images[("lg-c0-mask-edge", CC)] = edge
+        code, out, err = self.evaluate(fx)
+        self.assertEqual(code, 3, out + err)
+        line = line_of(out, "GATE C1-LEGACY-FOOTPRINT ")
+        self.assertTrue(line.startswith("GATE C1-LEGACY-FOOTPRINT INVALID "), line)
+        self.assertIn(f"{CC}:texel-5,2-not-discriminating", line)
+
+    def test_the_rows_capture_must_be_its_coverage_and_c0_must_have_no_pass(self):
+        fx = self.fixture()
+        fx.reports[("lg-c1-rows", CC)]["transparency"]["covered_pixels_last"] = 21
+        fx.reports[("lg-c0-mask", CC)] = make_report(pass_present=True, covered=1)
+        code, out, err = self.evaluate(fx)
+        self.assertEqual(code, 3, out + err)
+        line = line_of(out, "GATE C1-LEGACY-FOOTPRINT ")
+        self.assertIn(f"{CC}:mask-not-coverage", line)
+        self.assertIn(f"{CC}:lg-c0-mask-pass-present", line)
+
+    def test_a_texel_outside_the_image_is_refused(self):
+        with mock.patch.object(fc, "LEGACY_TEXELS", ((2, 1), (8, 0))):
+            code, out, err = self.evaluate(self.fixture())
+        self.assertEqual(code, 3, out + err)
+        self.assertIn(f"{CC}:texel-8,0-outside", line_of(out, "GATE C1-LEGACY-FOOTPRINT "))
+
+    def test_a_missing_control_capture_leaves_the_control_unrun(self):
+        fx = self.fixture()
+        fx.skip.add(("lg-c1-rows-lit", CC))
+        code, out, err = self.evaluate(fx)
+        self.assertTrue(line_of(out, "CONTROL legacy-footprint-lit NOT_RUN"), out)
+        self.assertEqual(code, 6, out + err)  # a planned capture of the column is missing (PATH-CHECKS)
+
+    def test_a_missing_gate_capture_is_a_capture_failure(self):
+        fx = self.fixture()
+        fx.skip.add(("lg-c0-mask", CC))
+        code, out, err = self.evaluate(fx)
+        self.assertEqual(code, 6, out + err)
+
+    def test_the_legacy_folders_are_judged_like_the_diagnostic_ones(self):
+        fx = self.fixture()
+        fx.misses[("lg-c1-rows", CC)] = 3  # legacy lighting is outside the harvested archive: misses are not judged
+        code, out, err = self.evaluate(fx)
+        self.assertEqual(code, 0, out + err)
+        broken = self.fixture()
+        broken.draws[("lg-c0", CC)] = 1
+        code, out, err = self.evaluate(broken)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(f"{CC}:lg-c0-fallback-draws", line_of(out, "GATE PATH-CHECKS "))
+
+    def test_the_plan_of_the_legacy_column(self):
+        plan = fc.plan_captures("native", ("legacy",), list(c.MODELS))
+        self.assertEqual(plan, [(folder, CC) for folder in ("lg-c0", "lg-c0-mask", "lg-c0-mask-edge", "lg-c1-rows", "lg-c1-rows-lit")])
+        self.assertEqual(fc.plan_captures("native", ("legacy",), [SP]), [])
 
 
 # --- orchestration of the runs -----------------------------------------------------------------------------------------------------
