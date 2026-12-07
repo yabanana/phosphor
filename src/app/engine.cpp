@@ -35,6 +35,7 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/metal_texture_manager.h"
 #include "platform/metal/pipeline_cache.h"
+#include "renderer/transparent_list.h" // F16 R7: transparencyBlendFormDesc (--debug-pipeline-delay)
 #include "platform/metal/scenario_passes.h"
 #include "platform/metal/shader_reloader.h"
 #include "platform/metal/scene_renderer.h"
@@ -262,6 +263,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelineOptions.interactiveQos = options_.compileQosInteractive;
     pipelineOptions.fallbackOnly   = options_.debugFlexiblePipelines;
     pipelineOptions.debugXpcFail   = options_.debugPipelineXpcFail;
+    pipelineOptions.publishDelay   = options_.debugPipelineDelay; // F16 R7 (third closing review, item 2)
+    pipelineOptions.publishDelayChosen = &transparencyBlendFormDesc;
     pipelineOptions.specularMs     = options_.specularMs;
     pipe::forward::setExactMaterialModule(!options_.debugMaterialModuleFast);
     pipe::forward::setExactModuleAllScenes(options_.debugMaterialModuleAll);
@@ -655,7 +658,7 @@ void Engine::run() {
             meshletSamples_.reserve(options_.frames);
             allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
             commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats();
+        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
             heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
         }
     }
@@ -750,8 +753,17 @@ void Engine::run() {
     if (options_.benchmark()) {
         finishBenchmark();
     }
-    // stdout, not the log: scripts collect this line (F3.5 miss rate).
-    std::printf("%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str());
+    // stdout, not the log: scripts collect this line (F3.5 miss rate).  F16 R7 (closing review, items 1-2): the per-owner overflow-skip
+    // misses and holds ride on it in a forced-overflow run (with its verdict) or when a skip missed or held (the allowlisted line).
+    const OverflowSkipReport overflowSkip = overflowSkipNow();
+    bool overflowSkipActive = overflowSkip.forcedOverflow;
+    for (const OverflowSkipCounters& c : overflowSkip.total)
+        overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u || c.neutralHolds != 0u || c.fallbacks != 0u;
+    std::printf("%s%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str(),
+                visibility_ && overflowSkipActive ? formatOverflowSkipSuffix(overflowSkip).c_str() : "");
+    // F16 R7 (second closing review, item 5): a FAIL verdict also on its own, non-allowlisted line per failing owner.
+    if (visibility_)
+        for (const std::string& line : overflowSkipFailLines(overflowSkip)) std::printf("%s\n", line.c_str());
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
@@ -844,7 +856,7 @@ void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
         trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + options_.frames / std::max(options_.materialToggleEvery, 1u) + 2);
         allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
         commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats();
+        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
         heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
     } else if (presentedFrames_ > options_.warmup) {
         FrameRecord record;
@@ -918,6 +930,7 @@ void Engine::finishBenchmark() {
     report.cpuHeapBytesDelta  = static_cast<i64>(heapBytes) - static_cast<i64>(heapBytesAtStart_);
     summarizeSamples(samples_, report);
     report.pipelinesJson = pipe::pipelineStatsJson(pipelines_->stats(), &pipelineStatsAtStart_);
+    if (visibility_) report.overflowSkipJson = overflowSkipJson(overflowSkipNow()); // F16 R7 (closing review, items 1-2)
     // F15.3: support report of the loaded glTF materials (omitted for procedural scenes).
     for (const auto& materialSupport : gpuScene_->materialSupport()) {
         if (!materialSupport.valid()) continue;
@@ -1638,6 +1651,7 @@ bool Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
+        activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldBlendMaterialCount() : 0u); // F16 R7 (third closing review, item 1)
         activeBench_->update(dt, *ecs_);
         // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
         // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
@@ -1964,7 +1978,7 @@ bool Engine::frame(float dt) {
             measureFirstFrame_=frame.index;measureLastFrame_=frame.index+options_.frames-1;
             context_->beginGpuTimeCapture(options_.frames);sceneSamples_.reserve(options_.frames);meshletSamples_.reserve(options_.frames);
             allocationsAtStart_=context_->memory().allocationCount()+TemporalWorker::totalGpuAllocations();
-            commandRebuildsAtStart_=context_->commandBufferRebuilds();pipelineStatsAtStart_=pipelines_->stats();heapUsage(heapBlocksAtStart_,heapBytesAtStart_);
+            commandRebuildsAtStart_=context_->commandBufferRebuilds();pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();heapUsage(heapBlocksAtStart_,heapBytesAtStart_);
             fixtureMeasurementStarted_=true;
         }
     }
@@ -1980,7 +1994,21 @@ bool Engine::frame(float dt) {
         sf.motionSinCos=motionSinCos_;sf.motionSinCosValid=true;
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
         shadows_->prepareFrame(*store_,lights_,sf);
-        if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);directLighting_->prepareFrame(*gpuScene_,*store_,lights_,sf);}
+        if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);
+            const u64 guideActivations=directLighting_->guideActivations(),allocationsBefore=context_->memory().allocationCount();
+            directLighting_->prepareFrame(*gpuScene_,*store_,lights_,sf);
+            // F16 R7 (review finding 2): a lobe guide that appears after the load's first frame (the latch's union going 0 -> non-zero at
+            // run time) is listed with its allocation range (tools/f16_guide_allocations.py), marked as an activation frame and counted
+            // as a structure change when measured.  The DI's graphVersion bump recompiles the graph.  Second review, finding 3: a growth of
+            // an existing guide (a resize) is a resize reallocation, never listed or counted here.
+            if(directLighting_->guideActivations()!=guideActivations){
+                const u64 allocationsAfter=context_->memory().allocationCount();
+                std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause activation | allocations %llu-%llu | bytes %llu | measured %u\n",static_cast<unsigned long long>(presentedFrames_),
+                            static_cast<unsigned long long>(allocationsBefore+1),
+                            static_cast<unsigned long long>(allocationsAfter),static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),measuring()?1u:0u);
+                std::fflush(stdout);
+                noteF16ActivationAllocations(allocationsBefore,true);
+            }}
         // F15 (F13.1 residue found in F15): the GI passes receive the declared environment in EVERY scene (the atmosphere's is set in the scene sync
         // above; a corpus rig, material scenario or specular-environment fixture declares its own constant one).  Escaped probe / candidate rays
         // return it (ownership rule: shaders/gi_common.h giEscapeRadiance); before, GI saw black outside the geometry unless an atmosphere ran.
@@ -2153,6 +2181,7 @@ bool Engine::frame(float dt) {
     slotFrame_[frame.slot]    = frame.index;
     slotReflectionRecorded_[frame.slot]=graphKey_.reflectionReady;
     slotMeasured_[frame.slot] = measuring();
+    encodeF16OverflowSkipHolds(frame.slot); // F16 R7 (second closing review, item 4)
     if (measuring()) {
         const Clock::time_point s8 = Clock::now();
         SceneSamples& ss = sceneSamples_;
@@ -2429,6 +2458,7 @@ void Engine::onSceneCounters(u32 slot) {
         lastMeshletCounters_ = mesh_->counters(slot);
         mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
         mesh_->consumeTransparentCap(slot); // F16 ticket 12: transparency.triangles_last, capped_*
+        completeF16OverflowSkipHolds(slot, lastMeshletCounters_.overflow != 0u); // F16 R7 (second closing review, item 4)
         if (slotMeasured_[slot]) {
             const GPUMeshletCounters& c = lastMeshletCounters_;
             MeshletSamples& ms          = meshletSamples_;

@@ -440,7 +440,8 @@ std::string reportToJson(const BenchReport& r) {
            transparencyToJson(r.transparency) + particlesToJson(r.particles) + decalsToJson(r.decals) +
            (r.denoisedFixtureJson.empty()?std::string():",\n  \"denoised_fixture\": "+r.denoisedFixtureJson) +
            (r.materialsJson.empty() ? std::string() : ",\n  \"materials\": " + r.materialsJson) +
-           (r.subsurfaceJson.empty() ? std::string() : ",\n  \"subsurface\": " + r.subsurfaceJson) + "\n}\n";
+           (r.subsurfaceJson.empty() ? std::string() : ",\n  \"subsurface\": " + r.subsurfaceJson) +
+           (r.overflowSkipJson.empty() ? std::string() : ",\n  \"overflow_skip\": " + r.overflowSkipJson) + "\n}\n";
 }
 
 } // namespace phosphor

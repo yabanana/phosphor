@@ -153,6 +153,8 @@ struct SceneStore::Impl {
     std::vector<u32>              extDirty_;
     u32 extHigh_ = 0, extCap_ = 0;            // groups handed out / capacity (groups)
     u32 featureCount_[MATERIAL_FEATURE_COUNT] = {};
+    // F16 R7 (cost row 7): featureCount_ over the APPLIED records that are not routed to the raster transport (visibilityFeatureUnion).
+    u32 visFeatureCount_[MATERIAL_FEATURE_COUNT] = {};
     u64 editVersion_ = 0;                     // GpuScene::materialEditVersion mirrored
     bool extCapChanged_ = false;
     std::vector<u32>              slotEntity_;
@@ -190,6 +192,7 @@ struct SceneStore::Impl {
     std::vector<u32> materialUses_;
     std::vector<u8>  heldBlend_;
     bool blendGateOpen_ = true;
+    bool routedGateOpen_ = true; // F16 R7 (third closing review, item 4): setRoutedBlendGate, a setting like blendGateOpen_
     u32  ttDebugBits_ = 0u; // D10: TT_DEBUG_* bits of the negative control (a setting: survives clear() and rebuilds)
     // F16 (ticket 24): routing settings (kept across clear(), like the gate) and the counts of the APPLIED records.
     bool routingEnabled_ = false, routeAll_ = false;
@@ -376,6 +379,11 @@ struct SceneStore::Impl {
         const u32 bits = materialFeatureBits(m);
         for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
             if (bits & (1u << f)) featureCount_[f] = u32(int(featureCount_[f]) + delta);
+        // F16 R7: a routed record never reaches the visibility buffer.  routed() reads the record itself (flags and extension group),
+        // so the -1 of the old record and the +1 of the new one each see their own routing.
+        if (routed(m)) return;
+        for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+            if (bits & (1u << f)) visFeatureCount_[f] = u32(int(visFeatureCount_[f]) + delta);
     }
 
     // F16 (ticket 06): a use of material m by a valid instance slot.  The blended-instance count follows the APPLIED bit.
@@ -400,6 +408,14 @@ struct SceneStore::Impl {
             if (routedVolume(g)) rvInstances_ += uses;
             if (routedLiquid(g)) lqInstances_ += uses;
         }
+        // F16 R7: the visibility-path feature counters follow the routing too (a routed record never reaches the visibility buffer);
+        // they count every record, referenced or not, as countFeatures does.
+        std::memset(visFeatureCount_, 0, sizeof(visFeatureCount_));
+        for (const GPUMaterial& g : materials_) {
+            if (routed(g)) continue;
+            const u32 bits = materialFeatureBits(g);
+            for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f) visFeatureCount_[f] += (bits >> f) & 1u;
+        }
     }
     void removeUse(u32 m) {
         --materialUses_[m];
@@ -416,7 +432,10 @@ struct SceneStore::Impl {
         // is stored (and uploaded) without the bit and remembered in heldBlend_.  An edit that removes the bit, or any edit of a
         // material that already has it applied, is never held.  The held state is settled BEFORE the no-change return, so an edit
         // back to opaque clears it and a held edit re-applied every sync stays a no-op.
-        const bool hold = !blendGateOpen_ && (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND);
+        // F16 R7 (third closing review, item 4): with the routed half closed, an edit that would also route a used material is held
+        // too (setRoutedBlendGate).
+        const bool newlyBlend = (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND);
+        const bool hold = newlyBlend && (!blendGateOpen_ || (!routedGateOpen_ && materialUses_[idx] > 0u && routed(in)));
         if (hold != (heldBlend_[idx] != 0)) {
             heldBlend_[idx] = hold ? u8{1} : u8{0};
             heldCount_ = hold ? heldCount_ + 1u : heldCount_ - 1u;
@@ -938,6 +957,7 @@ struct SceneStore::Impl {
         ext_.clear(); extStamp_.clear(); matGroup_.clear(); extFree_.clear(); matTt_.clear(); ttFree_.clear(); ttCount_ = 0; extRecs_.clear(); extDirty_.clear();
         extHigh_ = extCap_ = 0;
         std::memset(featureCount_, 0, sizeof(featureCount_));
+        std::memset(visFeatureCount_, 0, sizeof(visFeatureCount_));
         work_.clear(); dirtyParents_.clear();
         matFree_.clear();
         matHigh_ = matCap_ = 0;
@@ -1251,7 +1271,7 @@ struct SceneStore::Impl {
         } else {
             // F16 (ticket 06): the gate opened since the last sync: apply every held BLEND edit now, so the material is marked dirty
             // in THIS sync and the counts move (a rebuild applies everything anyway).  Closing the gate never touches a record.
-            if (blendGateOpen_ && heldCount_ > 0)
+            if (blendGateOpen_ && heldCount_ > 0) // a routed hold (routedGateOpen_ closed) stays held in setMaterial
                 for (u32 i = 0; i < materials_.size(); ++i)
                     if (heldBlend_[i]) {
                         GPUMaterial g = materials_[i];
@@ -1628,6 +1648,15 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         }
         for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
             if (counts[f] != featureCount_[f]) return fmt("feature %u count differs", f);
+        // F16 R7: the visibility-path counters, the same brute force without the records routed to the raster transport.
+        u32 visCounts[MATERIAL_FEATURE_COUNT] = {};
+        for (const GPUMaterial& m : materials_) {
+            if (routed(m)) continue;
+            const u32 bits = materialFeatureBits(m);
+            for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f) visCounts[f] += (bits >> f) & 1u;
+        }
+        for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+            if (visCounts[f] != visFeatureCount_[f]) return fmt("visibility feature %u count differs", f);
     }
 
     // CSR.
@@ -1709,6 +1738,8 @@ u32 SceneStore::maxDepth() const {
 }
 bool SceneStore::hasEmissive() const { return impl_->emissiveCount_ > 0; }
 void SceneStore::setBlendGate(bool open) { impl_->blendGateOpen_ = open; }
+void SceneStore::setRoutedBlendGate(bool open) { impl_->routedGateOpen_ = open; } // F16 R7 (third closing review, item 4)
+bool SceneStore::transmissionRoutingEnabled() const { return impl_->routingEnabled_; }
 void SceneStore::setTextureTransformDebug(u32 bits) { impl_->ttDebugBits_ = bits; }
 u32 SceneStore::blendMaterialCount() const { return impl_->blendCount_; }
 u32 SceneStore::blendedInstanceCount() const { return impl_->blendedInstances_; }
@@ -1754,6 +1785,17 @@ u32 SceneStore::featureUnion() const {
     for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
         if (impl_->featureCount_[f] > 0) u |= 1u << f;
     return u;
+}
+u32 SceneStore::visibilityFeatureUnion() const {
+    u32 u = 0;
+    for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+        if (impl_->visFeatureCount_[f] > 0) u |= 1u << f;
+    return u;
+}
+u32 SceneStore::lobeFeatureUnion(bool reflections, bool denoiser) const {
+    const u32 all = featureUnion();
+    if (reflections && denoiser && (all & LOBE_GUIDE_RESOLVED_FEATURES) != 0u) return all; // the specular denoiser's lobe kernels need the guide
+    return visibilityFeatureUnion() != 0u ? all : 0u; // all or nothing: no specialisation the full union does not already request
 }
 bool SceneStore::volumetricSubsurface() const {
     if ((featureUnion() & MATERIAL_FEATURE_SUBSURFACE) == 0u) return false;

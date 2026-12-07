@@ -796,35 +796,44 @@ TEST_CASE("F16 24 R7: the skip twins are requested and served per list bits; 0 i
 
     owner.setListBits(7u);
     owner.request(cache, base, true);
-    REQUIRE(cache.requests == 1u);
+    // F16 R7 (third review, finding 1): a routed load also waits for the TRANSPARENCY_BLEND twin (un-routing the last routed instance is an
+    // edit the BLEND gate never holds).
+    REQUIRE(cache.requests == 2u);
     CHECK(pipe::canonicalString(cache.asked[0]).find("c28:u=7") != std::string::npos);
     CHECK(listBitsOf(cache.asked[0]) == 7u);
-    const pipe::PipelineHandle twin7 = cache.lastRequested;
+    CHECK(listBitsOf(cache.asked[1]) == 1u);
+    const pipe::PipelineHandle twin7 = cache.byKey.at(pipe::pipelineKey(cache.asked[0]));
+    const pipe::PipelineHandle twin1 = cache.byKey.at(pipe::pipelineKey(cache.asked[1]));
     CHECK(cache.isFinal(twin7));
-    CHECK(cache.waits == 1u);
-    CHECK(owner.lookups() == 1u);
+    CHECK(cache.isFinal(twin1));
+    CHECK(cache.waits == 2u);
+    CHECK(owner.lookups() == 2u);
 
     owner.setListBits(1u);
     owner.setFrame(true, false, true);
+    CHECK(owner.serve(cache, base) == twin1); // prewarmed at the load: served at once
+    CHECK(owner.misses() == 0u);
+
+    owner.setListBits(3u);
     const pipe::PipelineHandle first = owner.serve(cache, base);
-    CHECK(cache.requests == 2u);
-    CHECK(listBitsOf(cache.asked[1]) == 1u);
-    CHECK(owner.lookups() == 2u);
-    CHECK(first == base); // the bits-1 twin is not final: a counted miss, the base is encoded
+    CHECK(cache.requests == 3u);
+    CHECK(listBitsOf(cache.asked[2]) == 3u);
+    CHECK(owner.lookups() == 3u);
+    CHECK(first == base); // the bits-3 twin is not final: a counted miss, the base is encoded
     CHECK_FALSE(owner.served());
     CHECK(owner.misses() == 1u);
 
     owner.setListBits(7u);
     const pipe::PipelineHandle second = owner.serve(cache, base);
-    CHECK(cache.requests == 2u);
+    CHECK(cache.requests == 3u);
     CHECK(owner.served());
     CHECK(second == twin7);
-    CHECK(owner.lookups() == 2u);
+    CHECK(owner.lookups() == 3u);
 
     owner.setListBits(0u);
     CHECK(owner.listBits() == 7u);
     const pipe::PipelineHandle third = owner.serve(cache, base);
-    CHECK(cache.requests == 2u);
+    CHECK(cache.requests == 3u);
     CHECK(third == twin7);
 }
 

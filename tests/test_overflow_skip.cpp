@@ -1199,7 +1199,7 @@ TEST_CASE("F16 13a S9: the three owners serve the skip twin between their own ch
     {
         const std::string raw      = readFile(root / "src/platform/metal/visibility_renderer.cpp");
         const std::string stripped = withoutSpaces(raw);
-        const std::string line     = "servedFallback_=serveOverflowSkip(overflowSkip_,pipelines_,servedFallback_);";
+        const std::string line     = "servedFallback_=serveOverflowSkip(overflowSkip_,pipelines_,servedFallback_,fallbackShade==0u||servedFallback_!=fallbackBase);";
         REQUIRE(countOf(stripped, line) == 1);
         const std::string removed = replaceOnce(stripped, line, "");
         const std::string moved   = replaceOnce(removed, "servedFallback_=features_.serve(", line + "servedFallback_=features_.serve(");

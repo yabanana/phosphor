@@ -36,6 +36,18 @@ public:
     /// True when this frame's guide was written by the producers specialised for the scene's feature union (not by a
     /// base-pipeline fallback while they compile): mirrored by GPUDIParams::flags DI_LOBE_GUIDE_VALID.
     [[nodiscard]] bool lobeGuideValid() const;
+    /// F16 R7: the union of the lobe guide this frame (SceneStore::lobeFeatureUnion through the scene's LobeGuideLatch; 0 = no guide in use),
+    /// set by prepareFrame; ReflectionPasses reads it (one decision for the guide and every consumer).
+    [[nodiscard]] u32 guideFeatureUnion() const;
+    /// F16 R7 (third review): the union guideFeatureUnion() takes when the lobe guide of `store` appears at run time (its featured materials
+    /// are all routed at the load), else 0; read at the load to prewarm the consumers that frame serves.
+    [[nodiscard]] u32 activationFeatureUnion(const SceneStore& store) const;
+    /// F16 R7 (review finding 2; second review, finding 3): run-time activations of the lobe guide (its first allocation after the first
+    /// frame of the scene load: the latch's union going 0 -> non-zero) and the last one's bytes (allocatedSize of every frame slot's
+    /// 'Lobe guide').  The engine lists each one (LOBE-GUIDE-ALLOCATION, tools/f16_guide_allocations.py) and counts it as a structure
+    /// change.  A growth of an existing guide (a resize) is not an activation.
+    [[nodiscard]] u64 guideActivations() const;
+    [[nodiscard]] u64 lastGuideActivationBytes() const;
     /// F15.1 (ticket 17, RT tier): before prepareFrame, whether the volumetric-subsurface walk is effective (DI then leaves the diffuse of the weight share of
     /// volumetric pixels, for the delta lights, to the walk: GPUDIParams::flags DI_SSS_WALK).
     void setSubsurfaceWalk(bool active);
@@ -54,6 +66,13 @@ public:
     void prewarmTransparentOverflow(u32 listBits);
     /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
     [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
+    /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm: whether TRANSPARENCY_BLEND is
+    /// reachable without a held edit, and no later base yet (OverflowSkipPipelines::beginLoad).
+    void beginTransparentOverflowLoad(bool blendReachable);
+    /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
+    [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const;
+    /// F16 R7 (second closing review, item 4): whether this frame's serve held (OverflowSkipPipelines::takeHeld).
+    bool takeTransparentOverflowHeld();
     /// --debug-lobe-guide: reads back the slot's guide and DI surfaces (frame complete) and compares them with the CPU
     /// reconstruction; prints the LOBE-GUIDE line; false = FAIL.
     /// With --debug-lobe-guide-dump FILE also FILE.surfaces: the frame's DI surfaces (F16 ticket 38a).
@@ -67,6 +86,10 @@ public:
     /// F16 ticket 38c: requests (never serves) the DI receiver pipeline with DECALS (slot 201) for store's markers and lobes and returns its
     /// handle; the lane asks isFinal on it.
     [[nodiscard]] pipe::PipelineHandle requestDecalReceiver(const SceneStore& store);
+    /// F16 R7 (second review, finding 4): at the load of a scene with decals (the decal lane, after loadScene), waits for the DECALS guides
+    /// kernel and DI receiver (and its skip twin) with the full union when the lobe guide does not exist at the load, the pipelines a
+    /// run-time activation serves.
+    void prewarmDecalActivation(const SceneStore& store);
     /// Before prepareFrame: the guides kernel takes DECALS (the lane passes DecalPasses::present() of the frame, false for the after-guides control).
     void setDecalsApplied(bool applied);
     /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent.

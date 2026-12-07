@@ -84,6 +84,14 @@ public:
     /// (tools/f16_activation_check.sh).  Reading clears it.
     virtual bool takeToggleEvent() { return false; }
 
+    /// F16 R7 (third closing review, item 1): called right before every `update` with the index of the frame being produced (the
+    /// engine's presented frames, warm-up included) and the materials whose BLEND edit the gate holds after the previous frame's sync
+    /// (SceneStore::heldBlendMaterialCount): a bench can sequence an edit after an earlier held edit has been APPLIED.
+    virtual void observeBlendGate(u64 frame, u32 heldBlendMaterials) {
+        (void)frame;
+        (void)heldBlendMaterials;
+    }
+
     /// F16 closure (rule O7): true when the bench creates decal entities after `setup` (an appearance or a toggle script), so the engine
     /// takes the decal module's buffers at scene load instead of inside the measured frames of the update that creates the first row.
     [[nodiscard]] virtual bool createsDecalsLate() const { return false; }

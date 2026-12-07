@@ -216,6 +216,7 @@ const std::vector<CorruptName>& transparencyCorrupt() {
         {"tt-gradient", 15}, {"lag-no-reset", 16},
         {"footprint-lit", 17}, // F16.43 decision C: the legacy variant of gate 43's control
         {"stack-raster", 18},  // F16.43 (G43b review item 1): the lit stack column's control
+        {"no-full-twins", 19}, // F16 R7 closing review: the control of the visibility full-union overflow prewarm
     };
     return table;
 }
@@ -453,7 +454,8 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         TRANSPARENCY_CORRUPT_CASTER_OPAQUE, TRANSPARENCY_CORRUPT_TLAS_OPAQUE,    TRANSPARENCY_CORRUPT_CULL_MIRRORED,
         TRANSPARENCY_CORRUPT_LAG,          TRANSPARENCY_CORRUPT_REACTIVE_OFF,    TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1,
         TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, TRANSPARENCY_CORRUPT_TT_GRADIENT,
-        TRANSPARENCY_CORRUPT_LAG_NO_RESET, TRANSPARENCY_CORRUPT_FOOTPRINT_LIT, TRANSPARENCY_CORRUPT_STACK_RASTER};
+        TRANSPARENCY_CORRUPT_LAG_NO_RESET, TRANSPARENCY_CORRUPT_FOOTPRINT_LIT, TRANSPARENCY_CORRUPT_STACK_RASTER,
+        TRANSPARENCY_CORRUPT_NO_FULL_TWINS};
     REQUIRE(transparencyConstants.size() == transparencyCorrupt().size());
     for (size_t i = 0; i < transparencyCorrupt().size(); ++i) {
         const CorruptName& c = transparencyCorrupt()[i];

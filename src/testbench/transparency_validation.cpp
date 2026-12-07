@@ -8,6 +8,7 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 #include "scene/texture_manager.h"
+#include <cstdio>
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
@@ -149,6 +150,12 @@ struct Parsed {
     bool dup = false, bg = false, light = false;
     u32 latticeQuads = 0; // F16 ticket 11: the N of /n=N (0 = the 64 generated quads)
     bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
+    bool routeRouted = false; // F16 R7: /routed=1 on route-toggle
+    bool routeBlend = false;  // F16 R7: /blend=1 on route-toggle
+    bool routeThin = false;   // F16 R7: /thin=1 on route-toggle
+    bool routeStrip = false;  // F16 R7 (second review): /strip=1 on route-toggle (alone)
+    bool routeSolo = false;   // F16 R7 (third review): /solo=1 on route-toggle (with /blend=1)
+    bool routeLate = false, routeLateDeclared = false; // F16 R7 (second closing review): /late=1, /declared=1 on route-toggle
     PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
     std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
     bool activationGrow = false; // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1
@@ -363,19 +370,49 @@ Parsed parse(std::string_view scenario) {
     }
     if (const std::string_view route = routeStable(base); !route.empty()) {
         // F16 ticket 24: the route rigs take `/mirror=1` (route-glass and route-twin-blend only, at most once) and nothing else.
+        // F16 R7: route-toggle takes `/routed=1`, `/blend=1` and `/thin=1` (each at most once, any order): the slab and the sphere
+        // blended and the cells lit (routed under --transmission auto; lit cells are featureless: the pane is the last featured material
+        // that can reach the visibility buffer),
+        // the pane blended at the load (with /routed=1 every featured material is routed, the first toggle brings the pane back to the
+        // visibility buffer) and a weight-1 thin subsurface lobe on the pane (a routed thin-subsurface material while it is blended).
         out.base = route;
-        bool seenMirror = false;
+        bool seenMirror = false, seenBlend = false, seenThin = false, seenRouted = false;
         std::string_view routeRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
         while (slash != std::string_view::npos) {
             const size_t routeNext = routeRest.find('/');
             const std::string_view field = routeRest.substr(0, routeNext);
-            if (field != "mirror=1" || seenMirror || (route != TransparencyValidation::RouteGlass && route != TransparencyValidation::RouteTwinBlend))
-                return out;
-            seenMirror = true;
-            out.mirror = true;
+            if (field == "blend=1" && route == TransparencyValidation::RouteToggle && !seenBlend) {
+                seenBlend      = true;
+                out.routeBlend = true;
+            } else if (field == "thin=1" && route == TransparencyValidation::RouteToggle && !seenThin) {
+                seenThin      = true;
+                out.routeThin = true;
+            } else if (field == "routed=1" && route == TransparencyValidation::RouteToggle && !seenRouted) {
+                seenRouted      = true;
+                out.routeRouted = true;
+            } else if (field == "strip=1" && route == TransparencyValidation::RouteToggle && !out.routeStrip) {
+                out.routeStrip = true; // F16 R7 (second review, finding 1): alone (checked after the loop)
+            } else if (field == "solo=1" && route == TransparencyValidation::RouteToggle && !out.routeSolo) {
+                out.routeSolo = true; // F16 R7 (third review, finding 1): without /routed=1 or /strip=1 (checked after the loop)
+            } else if (field == "late=1" && route == TransparencyValidation::RouteToggle && !out.routeLate) {
+                out.routeLate = true; // F16 R7 (second closing review, item 1): alone or with /declared=1 (checked after the loop)
+            } else if (field == "declared=1" && route == TransparencyValidation::RouteToggle && !out.routeLateDeclared) {
+                out.routeLateDeclared = true; // F16 R7 (second closing review, item 1): with /late=1 (checked after the loop)
+            } else {
+                if (field != "mirror=1" || seenMirror || (route != TransparencyValidation::RouteGlass && route != TransparencyValidation::RouteTwinBlend))
+                    return out;
+                seenMirror = true;
+                out.mirror = true;
+            }
             if (routeNext == std::string_view::npos) break;
             routeRest = routeRest.substr(routeNext + 1);
         }
+        if (out.routeStrip && (out.routeRouted || out.routeBlend || out.routeThin)) return out; // /strip=1 changes the toggle: alone
+        // /solo=1: the pane is the only routed instance -- with /blend=1 from the load; without it (F16 R7 third closing review, item 4)
+        // the pane starts opaque, a BLEND-only load (the slab and the sphere blended, featureless) whose first toggle routes the pane.
+        if (out.routeSolo && (out.routeRouted || out.routeStrip)) return out;
+        if (out.routeLate && (out.routeSolo || out.routeBlend || out.routeRouted || out.routeStrip || out.routeThin)) return out; // /late=1: alone
+        if (out.routeLateDeclared && !out.routeLate) return out;           // /declared=1: the reference of /late=1
         out.ok = true;
         return out;
     }
@@ -1252,6 +1289,13 @@ TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario)
     if (const std::string_view route = routeStable(p.base); !route.empty()) { // F16 ticket 24
         s.route       = route;
         s.mirror      = p.mirror;
+        s.routeRouted = p.routeRouted; // F16 R7
+        s.routeBlend  = p.routeBlend;
+        s.routeThin   = p.routeThin;
+        s.routeStrip  = p.routeStrip; // F16 R7 (second review)
+        s.routeSolo   = p.routeSolo;  // F16 R7 (third review)
+        s.routeLate         = p.routeLate; // F16 R7 (second closing review)
+        s.routeLateDeclared = p.routeLateDeclared;
         s.environment = RouteEnvironment;
         if (route == RouteToggle) s.toggleTarget = RouteToggleTarget;
     }
@@ -1754,8 +1798,12 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         // F16 ticket 24: the route rigs.  The backdrop is ticket 23's cells (its own two materials); then the pane (the unit quad, mesh_), the
         // slab (a cube scaled to RouteSlabDepth) and the sphere, each with its own library material (route-toggle: the pane is an entity
         // material), and for route-mixed a blended transmissive pane created last.
-        const u32 bright = addLibraryMaterial(scene, "route-checker-bright", glm::vec3(PyramidBright), 1.0f, false, false);
-        const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, false, false);
+        // F16 R7: route-toggle/routed=1 lights the cells (the unlit lowering adds a specular block: SPECULAR_IOR on every cell), so the
+        // pane is the only featured material that can reach the visibility buffer.
+        // F16 R7 (second review): /strip=1 lights them too (the pane is then the only featured material of the scene); so does /solo=1.
+        const bool litCells = s.routeRouted || s.routeStrip || s.routeSolo;
+        const u32 bright = addLibraryMaterial(scene, "route-checker-bright", glm::vec3(PyramidBright), 1.0f, litCells, false);
+        const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, litCells, false);
         for (int row = 0; row < PyramidRows; ++row)
             for (int column = 0; column < PyramidColumns; ++column)
                 backdrop_.push_back(instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
@@ -1792,8 +1840,20 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             sphereMaterial = addRouteMaterial(scene, "route-twin-sphere", false, true, 1.0f, false, 0.0f);
         } else {
             if (s.route != RouteToggle) paneMaterial = addRouteMaterial(scene, "route-glass-pane", true, false, 1.0f, true, 0.0f);
-            slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, false, 1.0f, true, RouteSlabThickness);
-            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, false, 1.0f, true, RouteSphereThickness);
+            // F16 R7: route-toggle/routed=1 blends the slab and the sphere (routed under --transmission auto).
+            // F16 R7 (second review): /strip=1 leaves them without transmission (featureless).
+            // F16 R7 (third review): /solo=1 blends them without transmission (featureless, in the BLEND list, never routed): the pane is
+            // the only routed instance, so un-blending it takes the list bits from BLEND | RASTER_TRANSPORT to BLEND.
+            const bool slabBlend = s.routeRouted || s.routeSolo, slabTransmission = !s.routeStrip && !s.routeSolo;
+            slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, slabBlend, 1.0f, slabTransmission, RouteSlabThickness);
+            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, slabBlend, 1.0f, slabTransmission, RouteSphereThickness);
+            if (s.routeLate) { // F16 R7 (second closing review, item 1): liquids (scene-depth thickness, ticket 28): routed without BLEND
+                for (const u32 index : {slabMaterial, sphereMaterial}) {
+                    MaterialDescription liquid = scene.materialDescriptions()[index];
+                    liquid.volume->thicknessSource = ThicknessSource::SceneDepth;
+                    scene.setMaterialDescription(index, liquid);
+                }
+            }
         }
         const EntityID pane = routeInstance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, paneMaterial);
         routeInstance(slab, {0.0f, RouteY, 0.0f}, glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),
@@ -1810,8 +1870,16 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             material.metallicFactor  = 0.0f;
             material.roughnessFactor = 0.0f;
             material.doubleSided     = true;
-            material.blend           = false;
-            material.extension       = std::make_shared<MaterialDescription>(routeDescription(true, false, 1.0f, true, 0.0f));
+            material.blend           = s.routeBlend || s.routeLateDeclared; // F16 R7: route-toggle/blend=1 (and /late=1/declared=1) starts blended
+            // F16 R7 (second closing review, item 1): /late=1: no transmission, so the blended pane is never routed.
+            MaterialDescription paneDescription = routeDescription(true, false, 1.0f, !s.routeLate, 0.0f);
+            if (s.routeThin) { // F16 R7: route-toggle/thin=1
+                SubsurfaceBlock thin;
+                thin.mode   = SubsurfaceMode::Thin;
+                thin.weight = 1.0f;
+                paneDescription.subsurface = thin;
+            }
+            material.extension       = std::make_shared<MaterialDescription>(std::move(paneDescription));
             ecs.addComponent(pane, std::move(material));
         }
         return;
@@ -2646,9 +2714,56 @@ void TransparencyValidation::update(float, ECS& ecs) {
     }
     // F16 ticket 24: route-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
     if (toggleEvery_ == 0 || route_.empty() || spec(scenario_).route != RouteToggle) return;
+    if (spec(scenario_).routeLate) { // F16 R7 (second closing review, item 1): one BLEND add, one un-routing edit, nothing after
+        ++updates_;
+        const auto unroute = [&] {
+            ecs.destroyEntity(route_[1]); // the slab and the sphere: removing the routed instances is never held
+            ecs.destroyEntity(route_[2]);
+            route_.resize(1);
+            toggleEvent_ = true;
+        };
+        if (spec(scenario_).routeLateDeclared) { // the reference: no add, the un-routing edit one update after the add's update
+            if (updates_ == toggleEvery_ + 1u && route_.size() == 3u) {
+                unroute();
+                std::printf("ROUTE-LATE declared unroute-frame %llu\n", static_cast<unsigned long long>(observedFrame_));
+                std::fflush(stdout);
+            }
+            return;
+        }
+        if (updates_ == toggleEvery_) {
+            ecs.getComponent<MaterialComponent>(route_[0]).blend = true; // the pane (mutable access marks the change)
+            toggleEvent_  = true;
+            lateAddFrame_ = observedFrame_;
+            lateAwaiting_ = true;
+            return;
+        }
+        // Third closing review, item 1: the un-routing edit only once the add has been APPLIED (the held count the engine reports
+        // after the previous frame's sync is 0 again), so the run proves the gate's hold: the add's sync is the frame before this one.
+        // Bounded: an add still held LateApplyBound updates later is a failure (a non-allowlisted line), and nothing is un-routed.
+        if (!lateAwaiting_ || route_.size() != 3u) return;
+        if (observedHeld_ > 0u) {
+            ++lateHeldObserved_;
+            if (updates_ >= toggleEvery_ + LateApplyBound && !lateFailed_) {
+                std::printf("ROUTE-LATE FAIL add-frame %llu still held at frame %llu (bound %u frames)\n",
+                            static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_), LateApplyBound);
+                std::fflush(stdout);
+                lateFailed_   = true;
+                lateAwaiting_ = false;
+            }
+            return;
+        }
+        unroute();
+        lateAwaiting_ = false;
+        std::printf("ROUTE-LATE add-frame %llu applied-frame %llu unroute-frame %llu held-observed %u\n",
+                    static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_ - 1u),
+                    static_cast<unsigned long long>(observedFrame_), lateHeldObserved_);
+        std::fflush(stdout);
+        return;
+    }
     if (++updates_ % toggleEvery_ != 0) return;
     MaterialComponent& m = ecs.getComponent<MaterialComponent>(route_[0]); // mutable access marks the change
-    m.blend              = !m.blend;
+    if (spec(scenario_).routeStrip) std::swap(m.extension, routeStripped_); // F16 R7 (second review): the extension removed / restored
+    else m.blend = !m.blend;
     toggleEvent_         = true;
 }
 
@@ -2679,6 +2794,11 @@ EntityID TransparencyValidation::spawnGrowSphere(ECS& ecs, u32 index, bool blend
     return e;
 }
 
+void TransparencyValidation::observeBlendGate(u64 frame, u32 heldBlendMaterials) {
+    observedFrame_ = frame;
+    observedHeld_  = heldBlendMaterials;
+}
+
 void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : blended_) ecs.destroyEntity(e);
     for (EntityID e : backdrop_) ecs.destroyEntity(e);
@@ -2687,6 +2807,7 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : lit_) ecs.destroyEntity(e); // F16 ticket 14a
     lit_.clear();
     toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b: the entity is in lit_, destroyed by the loop above
+    routeStripped_.reset();       // F16 R7 (second review)
     if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     for (EntityID e : spheres_) ecs.destroyEntity(e); // F16 ticket 22

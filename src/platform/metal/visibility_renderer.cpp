@@ -134,7 +134,7 @@ bool VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
     if (adaptive_ || tileResolve_)
         throw std::logic_error("Decals: the DECALS resolve does not exist on the tile and adaptive resolves");
     DecalResolveFacts facts;
-    facts.featureUnion = store.featureUnion();
+    facts.featureUnion = store.featureUnion(); // F16 R7: the full union, as prepareFrame (see the resolve mask there)
     facts.markers = store.pipelineFeatureUnion() & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
     facts.lighting = lighting_;
     facts.binning = binning_;
@@ -235,6 +235,12 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
     // (its own cache slots: the same union without subsurface keeps its pipelines).
     {
         // --resolve-features all: the all-lobes pipeline resolves the whole scene (reference of the class pipelines).
+        // F16 R7 (cost row 7): the resolve keeps the FULL union, not SceneStore::visibilityFeatureUnion().  Measured on the first R7
+        // build (Khronos corpus, --transmission raster with RT reflections, where only the resolve took the visibility union): the
+        // union-0 resolve (legacy classes, base pipelines) is not bit-identical to the feature-bin resolve on featureless pixels (five
+        // models changed, up to 1495 px and 4 levels), and a non-zero subset requested specialisations the archive does not hold.  The
+        // full union also keeps every routed instance that still reaches the visibility buffer (raster-transport kernels not ready,
+        // overflow frame without its skip twin) resolved with all its lobes.
         const u32 mask = forceAllLobes_ && store.featureUnion() != 0u ? MATERIAL_FEATURES_ALL : store.featureUnion();
         // F15.1 (ticket 22): per-slot texture transforms: the marker rides on the mask the shading pipelines are served with (the
         // lobe-only `mask` keeps deciding binning, subsurface and the tile path).
@@ -251,6 +257,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         // Ticket 17/18: the optional RT walk replaces the diffusion when the acceleration structures exist and its kernel is resident.
         // F15.1 (ticket 14, round 3): a scene with transmissive materials is served by the glass walk (full payload, shadow rays through glass). F16 ticket 18a: also for blended casters.
         if (walkWanted_ && sssWalkLite_ != pipe::INVALID_PIPELINE) {
+            // F16 R7: the full union here: the walk's shadow rays cross every transmissive caster, routed glass included.
             const bool glass = transmittedShadowCasters(store.featureUnion(), transparencyEffective_, store.blendedInstanceCount(), // F16 ticket 18a
                                                         transparencyEffective_ ? store.heldBlendInstanceCount() : 0u);
             if (glass && sssWalkGlass_ == pipe::INVALID_PIPELINE) sssWalkGlass_ = pipelines_.request(lighting::kernel("subsurface_walk_glass", true, false));
@@ -304,14 +311,16 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         });
         // F16 ticket 38c: the overflow fallback takes DECALS with the resolve (not under --debug-decals-corrupt no-overflow, test only).
         const u32 fallbackShade = decalOverflowNoMarker_ ? shadeMask : decalShade;
-        servedFallback_ = features_.serve(pipelines_, 112 + so, subsurface_ ? fallbackSss_ : fallback_, fallbackShade,
-                                          [&] { return fallbackDesc(sssOutput()); });
+        const pipe::PipelineHandle fallbackBase = subsurface_ ? fallbackSss_ : fallback_;
+        servedFallback_ = features_.serve(pipelines_, 112 + so, fallbackBase, fallbackShade, [&] { return fallbackDesc(sssOutput()); });
         if (decalsApplied_ && !decalOverflowNoMarker_ &&
             servedFallback_ != features_.request(pipelines_, 112 + so, decalShade, [&] { return fallbackDesc(sssOutput()); }))
             throw std::logic_error("Decals: the DECALS overflow fallback is not final (ticket 38c's readiness rule)");
-        servedFallback_ = serveOverflowSkip(overflowSkip_, pipelines_, servedFallback_); // F16 ticket 13a: the skip twin on a frame whose skip runs
+        // F16 ticket 13a: the skip twin on a frame whose skip runs.  F16 R7 (second closing review, item 3): FeaturePipelines::serve's
+        // union-0 base (its fallback for a non-zero mask) is not the intended pipeline, nor is its twin.
+        servedFallback_ = serveOverflowSkip(overflowSkip_, pipelines_, servedFallback_, fallbackShade == 0u || servedFallback_ != fallbackBase);
     }
-    featureBins_ = binning_ && !forceAllLobes_ && store.featureUnion() != 0u;
+    featureBins_ = binning_ && !forceAllLobes_ && store.featureUnion() != 0u; // F16 R7: the resolve's full union (mask above)
     if (featureBins_) {
         // F15.2 (ticket 21): one pipeline per class of the scene's class table (the archived class pipelines of the
         // generator) plus the all-lobes overflow bin when the scene has more classes than the budget; while one is not
@@ -909,6 +918,33 @@ rg::TextureRef VisibilityRenderer::addPresent(rg::RenderGraph &graph, rg::Textur
 }
 // F16 ticket 13a: the skip twin of the overflow fallback pipeline.
 void VisibilityRenderer::requestTransparentOverflow(bool loading, u32 listBits) { overflowSkip_.setListBits(listBits); requestOverflowSkip(overflowSkip_, pipelines_, fallback_, loading); }
+void VisibilityRenderer::prewarmTransparentOverflowFull(const SceneStore &store) {
+    // F16 R7 (closing review, item 1): the base prepareFrame serves (slot 112 + so, fallbackShade without DECALS: the decal sites are
+    // decided after this load), computed as there.  Requested as a loading request first (no flexible object), waited for until FINAL
+    // (second closing review, item 6: waitFinal; waitReady returns on any usable object; under --debug-pipeline-fallback the final
+    // object never comes and the fallback object is what every frame serves anyway), so FeaturePipelines::serve never switches to the
+    // all-lobes pipeline under it; then through the same slot (the identical key: one handle).  DECALS frames and a run-time union
+    // change keep the counted hold or miss (the R7 report).
+    const u32 mask = forceAllLobes_ && store.featureUnion() != 0u ? MATERIAL_FEATURES_ALL : store.featureUnion();
+    if (mask == 0u) return;
+    const u32 shadeMask = mask | (store.textureTransformInUse() ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) |
+                          (store.vertexColorInUse() ? FEATURE_UNION_VERTEX_COLOR : 0u);
+    const bool sss = subsurfaceAllowed_ && !tileResolve_ && store.volumetricSubsurface();
+    const bool walkPossible = sss && walkWanted_ && walkRt_ && sssWalkLite_ != pipe::INVALID_PIPELINE; // walk_'s load-time terms
+    struct Form { u32 so, sss; };
+    std::array<Form, 2> forms{{{sss ? 50u : 0u, sss ? 1u : 0u}, {100u, 2u}}};
+    const u32 bits = overflowSkip_.listBits();
+    OverflowSkipCacheAdapter adapter(pipelines_);
+    for (u32 i = 0; i < (walkPossible ? 2u : 1u); ++i) {
+        const Form f = forms[i];
+        const pipe::PipelineHandle direct = pipelines_.request(pipe::forward::servedDesc(fallbackDesc(f.sss), shadeMask), true);
+        pipelines_.waitFinal(direct);
+        const pipe::PipelineHandle base = features_.request(pipelines_, 112 + f.so, shadeMask, [&] { return fallbackDesc(f.sss); });
+        if (base != direct) LOG_WARN("Visibility overflow fallback: the full-union prewarm is not the frame's slot pipeline (holds stay counted)");
+        overflowSkip_.prewarmTwin(adapter, base, bits); // the load's bits (the first frames)
+        if (bits != TRANSPARENCY_BLEND) overflowSkip_.prewarmTwin(adapter, base, TRANSPARENCY_BLEND); // reachable only (closing review, item 3)
+    }
+}
 bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
 void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { overflowSkip_.setListBits(listBits); overflowSkip_.setFrame(skip, control, wanted); }
 bool VisibilityRenderer::transparentOverflowServed() const { return overflowSkip_.served(); }

@@ -15,6 +15,7 @@
 #include "rendergraph/render_graph.h"
 #include "renderer/gpu_types.h"
 #include "renderer/history_registry.h"
+#include "renderer/overflow_skip.h"
 #include "renderer/gi_lighting_epoch.h"
 #include "renderer/scene_extract.h"
 #include "testbench/testbench.h"
@@ -149,6 +150,9 @@ private:
     /// F16 ticket 22: the BLEND gate of this frame's sync (renderer/blend_gate.h): closed without the module, open under blend-gate-off,
     /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
     [[nodiscard]] bool f16BlendGateOpen() const;
+    /// F16 R7 (third closing review, item 4): the routed half of this sync's gate (SceneStore::setRoutedBlendGate): f16BlendGateOpen
+    /// when the gate bits already carry RASTER_TRANSPORT (or routing is off), else that composition over the routed gate value.
+    [[nodiscard]] bool f16RoutedBlendGateOpen() const;
     /// F16 ticket 22: right before the per-frame SceneStore::sync: lists the previous frame if marked, sets the gate, remembers the
     /// held count.
     void beginF16BlendSync();
@@ -401,6 +405,13 @@ private:
     u64                      allocationsAtStart_ = 0;
     u64 commandRebuildsAtStart_ = 0;
     pipe::PipelineStats pipelineStatsAtStart_{}; // F15.2: pipeline counters when the measured frames start (report pipelines.measured)
+    std::array<OverflowSkipCounters, 3> overflowSkipAtStart_{}; // F16 R7 (closing review): per-owner overflow-skip counters at the same instant
+    [[nodiscard]] std::array<OverflowSkipCounters, 3> overflowSkipCounters() const; // visibility, shadows, direct (zero for a missing owner)
+    [[nodiscard]] OverflowSkipReport overflowSkipNow() const;
+    // F16 R7 (second closing review, item 4): the owners' holds per frame slot, attributed once the slot's meshlet counters are read.
+    void encodeF16OverflowSkipHolds(u32 slot);
+    void completeF16OverflowSkipHolds(u32 slot, bool overflowDrew);
+    OverflowSkipHoldLedger overflowSkipHolds_;
     u64                      heapBlocksAtStart_  = 0;
     u64                      heapBytesAtStart_   = 0;
     // CPU time spent blocked in beginFrame() (slot + drawable waits).

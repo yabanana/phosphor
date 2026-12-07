@@ -299,6 +299,11 @@ std::shared_ptr<void> retainLibrary(MTL::Library* library) {
 PipelineCache::PipelineCache(MetalContext& context, const Options& options)
     : context_(context), options_(options) {
     xpcFailBudget_.store(options.debugXpcFail);
+    if (options.publishDelay != 0u && options.publishDelayChosen != nullptr) {
+        registry_.setPublishDelay(options.publishDelay, options.publishDelayChosen); // F16 R7 (third closing review, item 2)
+        LOG_INFO("Pipeline cache: --debug-pipeline-delay %u (the chosen entries publish their results %u frames late; waits are exempt)",
+                 options.publishDelay, options.publishDelay);
+    }
     MTL::Device* device = context_.device();
     NS::Error* error = nullptr;
 
@@ -789,13 +794,24 @@ void PipelineCache::waitForCompletions(const std::function<bool()>& done) {
     }
 }
 
+// F16 R7 (third closing review, item 2): a wait is never delayed by --debug-pipeline-delay (PipelineRegistry::expedite / expediteAll).
 void PipelineCache::waitReady(pipe::PipelineHandle handle) {
+    registry_.expedite(handle);
     waitForCompletions([&] {
         return registry_.get(handle) != nullptr || registry_.state(handle) == pipe::PipelineState::Failed;
     });
 }
 
+void PipelineCache::waitFinal(pipe::PipelineHandle handle) {
+    registry_.expedite(handle);
+    waitForCompletions([&] {
+        if (registry_.isFinal(handle) || registry_.state(handle) == pipe::PipelineState::Failed) return true;
+        return options_.fallbackOnly && registry_.get(handle) != nullptr;
+    });
+}
+
 void PipelineCache::waitAllReady() {
+    registry_.expediteAll();
     waitForCompletions([&] {
         for (u32 h = 0; h < registry_.size(); ++h) {
             if (registry_.get(h)) continue;
@@ -814,6 +830,7 @@ void PipelineCache::waitAllFinal() {
     // so a check of outstanding() that falls between the two sees one job left
     // and would then wait for a completion that never comes (F4, measured: a
     // capture run hung here for 25 minutes with every compile thread idle).
+    registry_.expediteAll();
     for (;;) {
         if (queue_) queue_->waitIdle();
         drain();
@@ -842,7 +859,10 @@ MTL::ComputePipelineState* PipelineCache::compute(pipe::PipelineHandle h) const 
     return static_cast<MTL::ComputePipelineState*>(static_cast<NS::Object*>(registry_.get(h)));
 }
 
-u32 PipelineCache::beginFrame() { return drain(); }
+u32 PipelineCache::beginFrame() {
+    registry_.advanceFrame(); // F16 R7 (third closing review, item 2): the frame drains of --debug-pipeline-delay
+    return drain();
+}
 
 u32 PipelineCache::drain() {
     const u32 changed = registry_.drain();

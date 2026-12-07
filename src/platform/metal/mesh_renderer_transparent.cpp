@@ -255,6 +255,10 @@ void MeshRenderer::prepareTransparentList(const FrameParams& params) {
     }
     if (params.transparentList && !frame_.transparentList) {
         ++transparentDeferredFrames_;
+        // F16 R7 (review finding 3): the blended and routed instances stay in the opaque list, so they reach the visibility buffer and
+        // its resolve with all their lobes while the lighting may see neutral ones (no lobe guide): pre-ready behaviour, counted as a
+        // fallback use (PIPELINES fallbackDraws, measured frames included).
+        pipelines_.noteFallbackUse("transparent candidate list deferred (kernels not final)");
         if (!deferredWarned_) {
             LOG_WARN("Transparent candidate list deferred: the candidate kernels are not final; blended instances stay in the opaque list");
             deferredWarned_ = true;

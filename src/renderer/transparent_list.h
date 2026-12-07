@@ -10,6 +10,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_cull_reference.h"
 
+#include <array>
 #include <span>
 #include <vector>
 
@@ -25,6 +26,13 @@ inline constexpr const char* KERNEL_MESHLET_TCAND_WRITE = "meshlet_tcand_write";
 inline constexpr const char* KERNEL_TRANSPARENT_ORDER_SORT   = "transparent_order_sort";
 inline constexpr const char* KERNEL_TRANSPARENT_ORDER_PREFIX = "transparent_order_prefix";
 inline constexpr const char* KERNEL_TRANSPARENT_ORDER_WRITE  = "transparent_order_write";
+
+/// F16 R7 (third closing review, item 2): the pipelines --debug-pipeline-delay delays (PipelineCache::Options::publishDelayChosen):
+/// a descriptor whose function constant 28 (TRANSPARENT_LIST_BITS, pipe::forward::gen::kTransparencyConstantIndex) carries
+/// TRANSPARENCY_BLEND -- the overflow-skip twins of every list-bit value (overflowSkipDesc), the transparent kernels
+/// (transparentCandidateKernelDesc) and the lit pair (transparency_pass_rules.h: listBits | TRANSPARENCY_FRAGMENT).  The pass
+/// pipelines whose constant is TRANSPARENCY_FRAGMENT alone and every other pipeline are not delayed.
+[[nodiscard]] bool transparencyBlendFormDesc(const pipe::PipelineDesc& desc);
 
 /// Compute descriptor of one of the three kernels: the shape of mesh_renderer.cpp's kernelDesc plus exactly one function
 /// constant, index 28 (TRANSPARENCY) = `listBits` (TRANSPARENT_LIST_BITS for a frame without a routed instance; ticket 24: the
@@ -155,6 +163,33 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 /// pairs never exceed them); with `shortControl` (--debug-meshlets-corrupt ocount) at most one, so the GPU detection must fire on a
 /// frame with two ordered pairs or more.
 [[nodiscard]] u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortControl);
+
+/// F16 R7 (third review, finding 1): every non-zero value transparentGateBits (and transparentListBits) can take in a run with this
+/// routeAll: TRANSPARENT_LIST_BITS without a routed instance and the routed form (with TRANSPARENCY_ROUTE_TRANSMISSIVE under routeAll).
+/// A run-time BLEND, thickness or instance edit moves a frame between the two; 0 (no list) binds no list pipeline.
+[[nodiscard]] std::array<u32, 2> transparentGateBitSets(bool routeAll);
+
+/// F16 R7 (closing review, item 3): whether a frame can carry TRANSPARENCY_BLEND without a held edit at the LOAD -- the list machinery
+/// is wanted and the scene declares a blended material (blendMaterials, library included).  transparentListBits gives TRANSPARENCY_BLEND
+/// only with the kernels wanted and no routed instance: without a blended material, losing the last routed instance leaves no list
+/// (bits 0).  The load prewarms the TRANSPARENCY_BLEND forms (skip twins, lit pair) only when this holds.  Second closing review, item 1:
+/// reachability is dynamic after the load -- a material that becomes blended under routed gate bits is held by the BLEND gate until
+/// those forms are final (transparentGateNeedsBlendForms), and the lane requests them while a blended material exists
+/// (transparentBlendFormsWanted), so a later un-routing edit, never held, finds them final.
+[[nodiscard]] bool transparentBlendReachable(const TransparentListFacts& facts);
+
+/// F16 R7 (second closing review, item 1): the BLEND gate also needs the TRANSPARENCY_BLEND forms of the list pipelines (the skip twins
+/// of every base the overflow owners may serve, the lit pair, the kernels) whenever the gate bits carry RASTER_TRANSPORT.  No edit that
+/// un-routes is held (removing BLEND, transmission or scene thickness from a routed material, removing a routed instance): it takes the
+/// bits to TRANSPARENCY_BLEND at once whenever a blended material exists.  The gate decides only the edits that newly set BLEND, i.e. the
+/// moment a blended material comes to exist (routed or not: a routed blended material can itself be un-routed), so such an edit is held
+/// until those forms are final, and the un-routing edits that follow find them final.
+[[nodiscard]] bool transparentGateNeedsBlendForms(const TransparentListFacts& facts);
+
+/// F16 R7 (second closing review, item 1): dynamic reachability -- the frame requests the TRANSPARENCY_BLEND forms (prewarm, never
+/// waited for) when the gate needs them (transparentGateNeedsBlendForms) and a blended material exists, applied or held
+/// (blendMaterials + heldBlendMaterials).  A scene whose load waited for them (transparentBlendReachable) finds them cached.
+[[nodiscard]] bool transparentBlendFormsWanted(const TransparentListFacts& facts);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /

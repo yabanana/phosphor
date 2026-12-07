@@ -629,23 +629,27 @@ bool hostOk(const std::string& lit, const std::string& rt, const std::string& he
                              "std::unique_ptr<RtRenderConsumer>rtMesh_;", "std::unique_ptr<RtRenderConsumer>rtIndexed_;"});
 }
 
+// F16 R7 (third review): the tables of every pipeline seen in the cache generation are kept (the pattern of RtConsumer).
+const char* const RENDER_TABLE_OF_HEAD = "MTL::IntersectionFunctionTable*RtRenderConsumer::tableOf(u32slot,MTL::RenderPipelineState*pipeline)const{";
+const char* const RENDER_TABLE_OF_BODY = "for(constauto&t:tables_.at(slot))if(t.pipeline==pipeline)returnt.table;returnnullptr;";
 const char* const RENDER_CREATE_BODY =
-    "auto*pipeline=pipelines_.render(handle);if(!pipeline)throwstd::runtime_error();for(auto&s:slots_){"
-    "if(s.pipeline==pipeline&&s.generation==pipelines_.generation())continue;context_.memory().release(s.table,MemoryCategory::RayTracing);"
-    "s.table=nullptr;auto*function=pipeline->functionHandle(NS::String::string(,NS::UTF8StringEncoding),MTL::RenderStageFragment);"
-    "if(!function)throwstd::runtime_error();s.table=context_.memory().newIntersectionFunctionTable(pipeline,MTL::RenderStageFragment,1,"
-    "MemoryCategory::RayTracing,);if(!s.table)throwstd::runtime_error();s.table->setFunction(function,0);s.pipeline=pipeline;"
-    "s.generation=pipelines_.generation();}";
+    "auto*pipeline=pipelines_.render(handle);if(!pipeline)throwstd::runtime_error();if(generation_!=pipelines_.generation()){"
+    "for(auto&list:tables_){for(auto&t:list)context_.memory().release(t.table,MemoryCategory::RayTracing);list.clear();}"
+    "current_.fill(nullptr);generation_=pipelines_.generation();}for(u32s=0;s<tables_.size();++s){if(tableOf(s,pipeline))continue;"
+    "auto*function=pipeline->functionHandle(NS::String::string(,NS::UTF8StringEncoding),MTL::RenderStageFragment);"
+    "if(!function)throwstd::runtime_error();auto*created=context_.memory().newIntersectionFunctionTable(pipeline,MTL::RenderStageFragment,1,"
+    "MemoryCategory::RayTracing,);if(!created)throwstd::runtime_error();created->setFunction(function,0);"
+    "tables_[s].push_back({created,pipeline});}";
 const char* const RENDER_PREPARE_BODY =
-    "slot_=slot;auto&s=slots_.at(slot);"
-    "if(!s.table||s.pipeline!=pipelines_.render(handle)||s.generation!=pipelines_.generation())throwstd::logic_error();"
+    "slot_=slot;auto*table=generation_==pipelines_.generation()?tableOf(slot,pipelines_.render(handle)):nullptr;"
+    "if(!table)throwstd::logic_error();current_[slot]=table;"
     "constautor=rt_.traceResources(slot);if(!r.tlas||!r.params)throwstd::logic_error();"
-    "s.table->setBuffer(r.materials,0,0);s.table->setBuffer(r.textures,0,1);s.table->setBuffer(r.vertices,0,2);"
-    "s.table->setBuffer(r.indices,0,3);s.table->setBuffer(r.instances,0,4);s.table->setBuffer(r.meshes,0,5);"
-    "s.table->setBuffer(r.params,0,6);s.table->setBuffer(r.extensions,0,7);";
+    "table->setBuffer(r.materials,0,0);table->setBuffer(r.textures,0,1);table->setBuffer(r.vertices,0,2);"
+    "table->setBuffer(r.indices,0,3);table->setBuffer(r.instances,0,4);table->setBuffer(r.meshes,0,5);"
+    "table->setBuffer(r.params,0,6);table->setBuffer(r.extensions,0,7);";
 const char* const RENDER_BIND_BODY =
-    "constautor=rt_.traceResources(slot_);if(!r.tlas||!slots_[slot_].table)throwstd::logic_error();"
-    "table->setResource(r.tlas->gpuResourceID(),asBinding);table->setResource(slots_[slot_].table->gpuResourceID(),iftBinding);";
+    "constautor=rt_.traceResources(slot_);if(!r.tlas||!current_[slot_])throwstd::logic_error();"
+    "table->setResource(r.tlas->gpuResourceID(),asBinding);table->setResource(current_[slot_]->gpuResourceID(),iftBinding);";
 const char* const MEMORY_HEAD =
     "MTL::IntersectionFunctionTable*GpuMemory::newIntersectionFunctionTable(MTL::RenderPipelineState*pipeline,MTL::RenderStagesstage,"
     "u32count,MemoryCategorycategory,constchar*label){";
@@ -657,6 +661,7 @@ const char* const MEMORY_BODY =
 // P7: the render consumer (the F16-S5 sequence: every slot's table at createTables, the buffers at prepare) and the render overload of
 // GpuMemory's table.
 bool consumerOk(const std::string& consumer, const std::string& rawConsumer, const std::string& memory, const std::string& memoryHeader) {
+    if (countOf(consumer, RENDER_TABLE_OF_HEAD) != 1 || bodyAfter(consumer, RENDER_TABLE_OF_HEAD) != RENDER_TABLE_OF_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::createTables(pipe::PipelineHandlehandle){") != RENDER_CREATE_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::prepare(u32slot,pipe::PipelineHandlehandle){") != RENDER_PREPARE_BODY) return false;
     if (bodyAfter(consumer, "voidRtRenderConsumer::bind(MTL4::ArgumentTable*table,u32asBinding,u32iftBinding)const{") != RENDER_BIND_BODY)
@@ -787,12 +792,18 @@ TEST_CASE("F16 15a P7: the render consumer and GpuMemory's render-pipeline table
     const std::string memoryHeader = codeOf("src/platform/metal/gpu_memory.h");
     REQUIRE(consumer.find("voidRtRenderConsumer::prepare(") != std::string::npos);
     CHECK(consumerOk(consumer, rawConsumer, memory, memoryHeader));
-    // Canaries: no table recreation after a shader reload (the generation); a prepare on stale tables; the table of the vertex stage.
-    CHECK_FALSE(consumerOk(damage(consumer, "if(s.pipeline==pipeline&&s.generation==pipelines_.generation())continue;",
-                                  "if(s.pipeline==pipeline)continue;"),
+    // Canaries: no table recreation after a shader reload (the generation); a prepare on stale tables; one table set per slot; the
+    // table of the vertex stage.
+    CHECK_FALSE(consumerOk(damage(consumer, "pipelines_.render(handle);if(!pipeline)throwstd::runtime_error();if(generation_!=pipelines_.generation()){",
+                                  "pipelines_.render(handle);if(!pipeline)throwstd::runtime_error();if(false){"),
                            rawConsumer, memory, memoryHeader));
-    CHECK_FALSE(consumerOk(damage(consumer, "if(!s.table||s.pipeline!=pipelines_.render(handle)||s.generation!=pipelines_.generation())",
-                                  "if(!s.table)"),
+    CHECK_FALSE(consumerOk(damage(consumer, "auto*table=generation_==pipelines_.generation()?tableOf(slot,pipelines_.render(handle)):nullptr;",
+                                  "auto*table=tableOf(slot,pipelines_.render(handle));"),
+                           rawConsumer, memory, memoryHeader));
+    // F16 R7 (third review): one table set per slot again (a pipeline change would allocate in the frame that alternates the pairs).
+    CHECK_FALSE(consumerOk(damage(consumer, "if(tableOf(s,pipeline))continue;", "if(!tables_[s].empty())continue;"),
+                           rawConsumer, memory, memoryHeader));
+    CHECK_FALSE(consumerOk(damage(consumer, "for(constauto&t:tables_.at(slot))if(t.pipeline==pipeline)returnt.table;", "for(constauto&t:tables_.at(slot))returnt.table;"),
                            rawConsumer, memory, memoryHeader));
     CHECK_FALSE(consumerOk(damage(consumer, "MTL::RenderStageFragment,1,MemoryCategory::RayTracing,);",
                                   "MTL::RenderStageVertex,1,MemoryCategory::RayTracing,);"), rawConsumer, memory, memoryHeader));

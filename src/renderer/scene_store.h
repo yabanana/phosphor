@@ -52,7 +52,8 @@ class GpuScene;
 // reallocates; its records are produced by packMaterialExtensions from the
 // library description (GpuScene::materialDescriptions) or the entity's
 // MaterialComponent::extension and travel as deltas exactly like materials.
-// featureUnion() is the OR of the feature bits of the live materials.
+// featureUnion() is the OR of the feature bits of the live materials; visibilityFeatureUnion() (F16 R7) leaves out the materials
+// routed to the raster transport.
 //
 // Hierarchy (F5.2): an entity with a HierarchyComponent is a child: its
 // slot has a GPUTransformNode (local matrix = its TransformComponent's
@@ -128,6 +129,43 @@ struct SceneSyncStats {
     }
 };
 
+/// F16 R7 (review finding 2): the lobe guide's existence is monotonic within a scene load.  Once the guide's union has been non-zero in an
+/// epoch (DirectLightingPasses: the frame's scene epoch, which a scene load or rebuild changes) the guide stays allocated and its union is
+/// featureUnion() (the pre-R7 configuration) until the epoch changes: a material routed at run time never releases the guide and never
+/// switches its producers; a guide that appears at run time (0 -> non-zero) is the counted structure change of the host (allocation,
+/// graph rebuild).  Portable: tests/test_visibility_feature_union.cpp.
+struct LobeGuideLatch {
+    /// The guide's union this frame without changing the state (`lobeUnion` = SceneStore::lobeFeatureUnion, `fullUnion` = featureUnion).
+    [[nodiscard]] u32 peek(u32 lobeUnion, u32 fullUnion) const { return latched ? fullUnion : lobeUnion; }
+    /// The frame's update: a new epoch drops the latch first; a non-zero union latches it.
+    u32 update(u64 frameEpoch, u32 lobeUnion, u32 fullUnion) {
+        if (frameEpoch != epoch) {
+            epoch   = frameEpoch;
+            latched = false;
+        }
+        const u32 u = peek(lobeUnion, fullUnion);
+        if (u != 0u) latched = true;
+        return u;
+    }
+    /// The guide stays allocated (even while its union is 0: every material lost its features at run time).
+    [[nodiscard]] bool keepsGuide() const { return latched; }
+    u64 epoch = ~0ull;
+    bool latched = false;
+};
+
+/// F16 R7 (second review, finding 1): what DirectLightingPasses::reserveGuide does with the guide's backing this frame, from the latch's
+/// union `mask`, LobeGuideLatch::keepsGuide(), the records the guide has (`capacity`, 0 = none) and the frame's backing `pixels`.
+/// A latched guide whose union became 0 (every material lost its features at run time) is kept AND still grows with the backing: it stays
+/// bound (DI_LOBE_GUIDE_BOUND, the forward receivers' slots 11/12 with the frame's width), so the receiver pack and a held full-union
+/// overflow-skip twin index it with the new size (lobeGuide[y * width + x]).  Allocate (no backing yet) is the only case that can be a
+/// run-time activation (the latch's 0 -> non-zero); Grow is a resize reallocation.  Portable: tests/test_visibility_feature_union.cpp.
+enum class LobeGuideAction : u8 { Keep, Release, Allocate, Grow };
+[[nodiscard]] inline LobeGuideAction lobeGuideAction(u32 mask, bool keepsGuide, u64 capacity, u64 pixels) {
+    if (mask == 0u && !keepsGuide) return capacity != 0u ? LobeGuideAction::Release : LobeGuideAction::Keep;
+    if (capacity == 0u) return mask != 0u ? LobeGuideAction::Allocate : LobeGuideAction::Keep; // latched, union gone before the first allocation
+    return pixels > capacity ? LobeGuideAction::Grow : LobeGuideAction::Keep;
+}
+
 class SceneStore {
 public:
     struct ClassRange {
@@ -165,6 +203,15 @@ public:
     /// material is marked dirty in that sync).  Closing it never touches an applied record.  Materials present at a build
     /// follow the gate state at build.  The setting is kept across clear() and rebuilds; this stores the state only.
     void setBlendGate(bool open);
+    /// F16 R7 (third closing review, item 4): the routed half of the gate, open by default.  While it is closed an edit that would
+    /// newly set MATERIAL_FLAG_BLEND AND make a used material routed (rasterTransportMaterial of the record with the bit; at least one
+    /// valid slot) is held as setBlendGate(false) holds it, whatever setBlendGate says: on a load whose gate bits are TRANSPARENCY_BLEND
+    /// such an edit takes the list bits to the routed value, whose pipelines the BLEND gate never checked.  The held edit is pending
+    /// (pendingRasterTransportInstances), so the gate bits become routed and the engine's lanes request that value's pipelines.  Stores
+    /// the state only, a setting like setBlendGate.
+    void setRoutedBlendGate(bool open);
+    /// F16 R7 (third closing review, item 4): setTransmissionRouting's `enabled`.
+    [[nodiscard]] bool transmissionRoutingEnabled() const;
 
     /// F16 (ticket 24): transmission routing.  `enabled` (visibility path and --transparency on) makes the store count raster-transport
     /// instances (renderer/transmission_route.h rasterTransportMaterial on the APPLIED mirror record); `routeAll` is --transmission raster
@@ -256,6 +303,26 @@ public:
     /// F15.1: OR of the feature bits (MaterialFeature bit values, unshifted) of
     /// the live materials; 0 for a scene without features (Sponza, benches).
     [[nodiscard]] u32 featureUnion() const;
+    /// F16 R7 (cost row 7): the visibility-path feature union -- the OR of the feature bits of the live materials whose instances can
+    /// reach the visibility buffer: featureUnion() without the materials routed to the F16 raster transport (routedToRasterTransport:
+    /// drawn by the Transparency pass, never resolved from the visibility buffer).  Maintained incrementally on the APPLIED records like
+    /// featureUnion(), library materials counted referenced or not.  A material whose BLEND edit is held by the closed gate is not
+    /// routed yet (pendingRasterTransportInstances counts its instances: they are still drawn into the visibility buffer) and keeps
+    /// counting until the edit is applied; an edit that removes the BLEND bit counts again in the same sync.  Equal to featureUnion()
+    /// while routing is disabled (--transparency off, forward path).  Like the routed counts, a change of setTransmissionRouting after a
+    /// build recounts it from the applied records (F16 closure, OIT5 third review item 2).  The renderer reads it through
+    /// lobeFeatureUnion(); the material resolve, RT hit shading, shadows, the specialisation of every lobe kernel and load-time decisions
+    /// keep featureUnion().
+    [[nodiscard]] u32 visibilityFeatureUnion() const;
+    /// F16 R7: the union of the lobe guide (DirectLightingPasses reserves it; its guides kernel and DI receivers write it; the DI, reflection
+    /// and denoiser lobe kernels read it), all or nothing: 0 when visibilityFeatureUnion() is 0 (no primary pixel needs a lobe: no guide),
+    /// else featureUnion() (the pre-R7 configuration: a subset would only request specialisations the pipeline archive does not hold).
+    /// The DI and reflection lobe kernels keep featureUnion() and serve WITHOUT the guide when this is 0 (every lobe neutral, exactly what
+    /// the guide's featureless records gave them): the base kernels are not bit-identical to them on featureless pixels.  Except when the
+    /// specular denoiser may run (`reflections`: --reflections not off, `denoiser`: --lighting-denoise not off) in a scene whose union
+    /// resolves a lobe (LOBE_GUIDE_RESOLVED_FEATURES): featureUnion() always -- the denoiser's lobe-contract kernels read the guide for
+    /// transmission whatever the pixel (shaders/denoise.metal) and cannot serve without it (DenoisePasses throws).
+    [[nodiscard]] u32 lobeFeatureUnion(bool reflections, bool denoiser) const;
     /// F15.1 (ticket 22): a live material carries per-slot KHR_texture_transform data (MATERIAL_FLAG_TEXTURE_TRANSFORM): the scene's
     /// shading pipelines compile the transform (reserved constant TEXTURE_TRANSFORM); false for Sponza and every featureless scene.
     [[nodiscard]] bool textureTransformInUse() const;

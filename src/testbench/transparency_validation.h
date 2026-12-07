@@ -79,6 +79,30 @@ struct TransparencyScenarioSpec {
     bool latticeQuads = false;   // F16 ticket 11: oit-quads/n=N, Q0..Q(N-1) of latticeQuads(N) (quads = N)
     std::string_view route;      // F16 ticket 24: route-glass | route-twin-blend | route-mixed | route-toggle, empty otherwise
     bool mirror = false;         // F16 ticket 24: /mirror=1: the slab scaled (-1, 1, RouteSlabDepth)
+    // F16 R7 (review findings 2 and 4): route-toggle fields.  /routed=1: the slab and the sphere are blended (routed under --transmission
+    // auto) and the cells lit (featureless), so the pane is the only featured material that can reach the visibility buffer; /blend=1: the pane starts blended (with
+    // /routed=1 every featured material is routed at the load); /thin=1: the pane also carries a weight-1 thin subsurface lobe.
+    bool routeRouted = false;
+    bool routeBlend = false;
+    bool routeThin = false;
+    // F16 R7 (second review, finding 1): /strip=1 (alone): the cells lit and the slab and the sphere without transmission (featureless),
+    // so the pane is the only featured material, and the toggle removes and restores the pane's extension instead of flipping BLEND: the
+    // FULL feature union goes TRANS -> 0 -> TRANS (a latched lobe guide with an empty union, then a resize).
+    bool routeStrip = false;
+    // F16 R7 (third review, finding 1): /solo=1 (with /blend=1, without /routed=1 or /strip=1): the cells lit and the slab and the sphere
+    // blended WITHOUT transmission (featureless, in the BLEND list, never routed), so the blended pane is the only routed instance and the
+    // only featured material: the first toggle un-blends it, which activates the lobe guide (full union) and takes the list bits from
+    // BLEND | RASTER_TRANSPORT to BLEND in the same frame.
+    bool routeSolo = false;
+    // F16 R7 (second closing review, item 1): /late=1 (alone, or with /declared=1): the slab and the sphere keep plain route-toggle's
+    // library materials as liquids (transmission and a scene-depth volume thickness, ticket 28; NOT blended: routed as liquids) and the
+    // pane's entity material has no transmission (never routed), opaque at the load: a routed load without a blended material, so
+    // TRANSPARENCY_BLEND is not reachable at the load.  The schedule replaces the toggle: update N (= --material-toggle-every) blends the pane (a run-time BLEND add while the
+    // slab and the sphere are routed), update N + 1 destroys the slab and the sphere (an un-routing edit, never held: the list bits go to
+    // BLEND; their library materials stay, so no feature union changes), nothing after.  /declared=1: the pane is blended at the load,
+    // update N changes nothing, update N + 1 is the same: the reference whose final frame the run-time add must equal.
+    bool routeLate = false;
+    bool routeLateDeclared = false;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     bool grazing = false;        // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth (every pane yawed about its own Y axis by RasterGrazingYawDegrees)
@@ -219,6 +243,7 @@ public:
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float dt, ECS& ecs) override;
     bool takeToggleEvent() override;
+    void observeBlendGate(u64 frame, u32 heldBlendMaterials) override; // F16 R7 (third closing review, item 1): route-toggle/late=1
     void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
@@ -310,6 +335,10 @@ public:
     static constexpr float RouteBaseR = 0.9f, RouteBaseG = 0.55f, RouteBaseB = 0.25f;
     static constexpr float RoutePaneX = -1.2f, RouteSphereX = 1.2f, RouteY = 1.0f;
     static constexpr float RouteSlabYawDegrees = 25.0f, RouteSlabDepth = 0.2f;
+    // F16 R7 (third closing review, item 1): route-toggle/late=1 un-routes once the BLEND add is applied; an add still held this many
+    // updates after it is a failure ("ROUTE-LATE FAIL").  Above the cold-cache activation (the gate applied the add near frame 180 of
+    // the 500-frame lit rig after a shader change) and below that rig's length.
+    static constexpr u32 LateApplyBound = 400;
     static constexpr float RouteSphereRadius = 0.4f;
     static constexpr u32 RouteSphereSlices = 48, RouteSphereStacks = 24;
     static constexpr float RouteSlabThickness = 1.0f, RouteSphereThickness = 0.8f;
@@ -598,8 +627,14 @@ private:
     EntityID spawnGrowSphere(ECS& ecs, u32 index, bool blend);
     EntityID pane_ = INVALID_ENTITY, quad_ = INVALID_ENTITY, sun_ = INVALID_ENTITY; // F16 ticket 22
     EntityID toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b
+    MaterialDescriptionPtr routeStripped_;  // F16 R7 (second review): route-toggle/strip=1, the pane's extension while it is removed
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
+    // F16 R7 (third closing review, item 1): route-toggle/late=1 -- the frame and held count observeBlendGate gave before this update,
+    // the add's frame, the frames the add was observed held, and whether the add is still awaited (late=1 waits for its apply).
+    u64 observedFrame_ = 0, lateAddFrame_ = 0;
+    u32 observedHeld_ = 0, lateHeldObserved_ = 0;
+    bool lateAwaiting_ = false, lateFailed_ = false;
     std::vector<u32> listing_;
     EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
     u32 mesh_ = ~0u;

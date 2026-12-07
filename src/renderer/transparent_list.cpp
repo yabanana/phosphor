@@ -11,6 +11,12 @@
 
 namespace phosphor {
 
+bool transparencyBlendFormDesc(const pipe::PipelineDesc& desc) {
+    for (u32 i = 0; i < desc.constantCount && i < desc.constants.size(); ++i)
+        if (desc.constants[i].index == pipe::forward::gen::kTransparencyConstantIndex) return (desc.constants[i].bits & TRANSPARENCY_BLEND) != 0u;
+    return false;
+}
+
 pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel, u32 listBits) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Compute;
@@ -188,6 +194,22 @@ u32 transparentOrderIcbCommands(u32 have, u32 need, u32 slots) {
 u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortControl) {
     const u32 commands = std::min(frameBound, slotCount);
     return shortControl ? std::min(commands, 1u) : commands;
+}
+
+std::array<u32, 2> transparentGateBitSets(bool routeAll) {
+    return {transparencyListBits(true, 0u, routeAll), transparencyListBits(true, 1u, routeAll)};
+}
+
+bool transparentBlendReachable(const TransparentListFacts& facts) {
+    return transparentKernelsWanted(facts) && facts.blendMaterials > 0u;
+}
+
+bool transparentGateNeedsBlendForms(const TransparentListFacts& facts) {
+    return (transparentGateBits(facts) & TRANSPARENCY_RASTER_TRANSPORT) != 0u;
+}
+
+bool transparentBlendFormsWanted(const TransparentListFacts& facts) {
+    return transparentGateNeedsBlendForms(facts) && u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} > 0u;
 }
 
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {

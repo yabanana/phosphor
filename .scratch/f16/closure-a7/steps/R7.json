@@ -1,0 +1,314 @@
+[
+ {
+  "id": "a7r7.solo-vo",
+  "anchor": "(1) solo-vo:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} solo-vo"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG solo-vo GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 closing review items 1-2 and second closing review items 3-5: the solo rig under API + shader validation with forced overflow, verdict PASS on the PIPELINES line and in overflow_skip, 0 measured misses / drawn holds / fallbacks in the three owners, 0 measured fallback draws, GPU-SCENE PASS"
+ },
+ {
+  "id": "a7r7.solo-vn",
+  "anchor": "(2) solo-vn:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} solo-vn"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG solo-vn GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 closing review: the solo rig under validation without forced overflow, no verdict, the same zero counters, exit 0"
+ },
+ {
+  "id": "a7r7.solo-ao",
+  "anchor": "(3) solo-ao:",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} solo-ao"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG solo-ao GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 closing review: the solo rig with the pipeline archive and no validation layers, forced overflow, verdict PASS and zero counters"
+ },
+ {
+  "id": "a7r7.solo-vc",
+  "anchor": "(4) control no-full-twins:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} solo-vc"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG solo-vc FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "negative control of (1): --debug-transparency-corrupt no-full-twins (value 19) skips the load's full-union overflow prewarm and the visibility owner's run-time TRANSPARENCY_BLEND twin (and the gate's wait for it); the un-routing frame holds a union-0 twin on a drawn overflow frame, so the verdict is FAIL with an OVERFLOW-SKIP FAIL line"
+ },
+ {
+  "id": "a7r7.blend-only",
+  "anchor": "(5) blend-only:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} blend-only"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG blend-only GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 third closing review item 4: a BLEND-only load whose first toggle routes the pane through a new BLEND edit; the routed half of the gate holds it until the routed value's kernels, lit pair, pyramid and skip twins are final (applies 1, held >= 1), then the solo checks, no skipped draw, no list-deferred fallback use"
+ },
+ {
+  "id": "a7r7.blend-only-d3",
+  "anchor": "(6) blend-only-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} blend-only-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG blend-only-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 third closing review items 2 and 4: (5) with --debug-pipeline-delay 3 (the TRANSPARENCY_BLEND-carrying pipelines publish 3 frames late): held >= 3 frames, the same clean counters"
+ },
+ {
+  "id": "a7r7.blend-only-control",
+  "anchor": "(7) control gate-off, BLEND-only load:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} blend-only-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG blend-only-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "negative control of (6): blend-gate-off (gate-only: both halves open, every request kept) with delay 3 applies the routing edit at once; the list is deferred on the activation frames (kernels not final): measured fallback draws"
+ },
+ {
+  "id": "a7r7.late-lit",
+  "anchor": "(8) late-lit:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} late-lit"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG late-lit GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 second closing review item 1 and third closing review item 1: routed-only load (liquids), run-time BLEND add, the routed instances destroyed the frame after the add is applied, lit (three owners), forced overflow, no archive, validation: the add held then applied once, no miss, no skipped transparent draw"
+ },
+ {
+  "id": "a7r7.late-lit-d3",
+  "anchor": "(9) late-lit-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} late-lit-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG late-lit-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 third closing review items 1-2: (8) with --debug-pipeline-delay 3: the same verdict"
+ },
+ {
+  "id": "a7r7.late-lit-control",
+  "anchor": "(10) control gate-off:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} late-lit-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG late-lit-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "negative control of (9): blend-gate-off (gate-only, requests kept) with delay 3; the add applies at once and the un-routing frame finds the TRANSPARENCY_BLEND forms not final: misses and skipped draws"
+ },
+ {
+  "id": "a7r7.late-identity",
+  "anchor": "(11) late-identity:",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} late-identity"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG late-identity GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 second closing review item 1: the non-temporal late=1 run is clean (judged as (8)) and its HDR frame 239 is byte-identical to the load that declared BLEND (late=1/declared=1)"
+ },
+ {
+  "id": "a7r7.late-identity-d3",
+  "anchor": "(12) late-identity-d3:",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} late-identity-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG late-identity-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 third closing review items 1-2: (11) with --debug-pipeline-delay 3, frame 239 still byte-identical"
+ },
+ {
+  "id": "a7r7.late-control",
+  "anchor": "(13) control gate-off, non-temporal:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} late-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG late-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "negative control of (12): late=1 with blend-gate-off (gate-only) and delay 3 misses or skips on the un-routing frame"
+ }
+]

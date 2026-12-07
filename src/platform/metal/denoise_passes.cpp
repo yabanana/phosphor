@@ -8,6 +8,7 @@
 #include <array>
 #include <cstring>
 #include <cstdio>
+#include <utility>
 #include <cstdlib>
 #include <string>
 #include <limits>
@@ -113,10 +114,16 @@ struct DenoisePasses::Impl {
         registries[sig].invalidate(frame.view,"denoise allocation growth");++graphVersion;
     }
     // Chooses the specular kernel set of this frame (all lobe variants, or all base kernels).
+    // The union-0 descriptor of one specular lobe kernel (FeaturePipelines specialises it by the mask).
+    pipe::PipelineDesc lobeKernelDesc(const char* name)const{auto d=lighting::kernel(name);d.constant(40,pipe::ConstantType::UInt,diagnosticGeneric?0xffffffffu:DENOISE_SIGNAL_SPECULAR);return d;}
+    // F16 R7 (third review): the five lobe kernels of `mask`, requested and waited for (the load of a scene whose lobe guide appears at run time).
+    void prewarmLobe(u32 mask){if(!mask)return;
+        constexpr std::array<std::pair<u32,const char*>,5> lobes{{{214,"denoise_temporal_lobe"},{215,"denoise_atrous_lobe"},{216,"denoise_atrous_guide4_lobe"},{217,"denoise_atrous_tile1_lobe"},{218,"denoise_atrous_tile2_lobe"}}};
+        for(const auto& [slot,name]:lobes)pipelines.waitReady(features.request(pipelines,slot,mask,[&]{return lobeKernelDesc(name);}));}
     void resolveLobe(){
         lobeActive=false;if(!lobeMask)return;const auto& base=kernels[DENOISE_SIGNAL_SPECULAR];
         auto serve=[&](u32 slot,pipe::PipelineHandle handle,const char* name){
-            return features.serve(pipelines,slot,handle,lobeMask,[&]{auto d=lighting::kernel(name);d.constant(40,pipe::ConstantType::UInt,diagnosticGeneric?0xffffffffu:DENOISE_SIGNAL_SPECULAR);return d;});};
+            return features.serve(pipelines,slot,handle,lobeMask,[&]{return lobeKernelDesc(name);});};
         const auto t=serve(214,base.temporal,"denoise_temporal_lobe"),a=serve(215,base.atrous,"denoise_atrous_lobe"),g=serve(216,base.guide4,"denoise_atrous_guide4_lobe"),
             t1=serve(217,base.tiled[0],"denoise_atrous_tile1_lobe"),t2=serve(218,base.tiled[1],"denoise_atrous_tile2_lobe");
         if(lobeWanted&&t!=base.temporal&&a!=base.atrous&&g!=base.guide4&&t1!=base.tiled[0]&&t2!=base.tiled[1]){lobeKernels={t,a,g,{t1,t2}};lobeActive=true;}
@@ -306,6 +313,7 @@ void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,u64 epoch,const st
 void DenoisePasses::invalidateAll(const char* reason){impl_->invalidate(reason);}
 rg::TextureRef DenoisePasses::addSignal(rg::RenderGraph& g,u32 s,rg::TextureRef r,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->add(g,s,r,m,b,metadata,false,lobeGuide);}
 void DenoisePasses::configureLobe(u32 featureMask,bool enable){impl_->lobeMask=featureMask;impl_->lobeWanted=enable;}
+void DenoisePasses::prewarmLobe(u32 featureMask){impl_->prewarmLobe(featureMask);}
 bool DenoisePasses::lobeKernelsActive()const{return impl_->lobeActive;}
 std::array<rg::TextureRef,3> DenoisePasses::addDiffuseSignals(rg::RenderGraph& g,std::array<rg::TextureRef,3> r,rg::TextureRef m,rg::BufferRef b,bool withDI){return impl_->addDiffuse(g,r,m,b,withDI);}
 void DenoisePasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}u64 DenoisePasses::version()const{return impl_->graphVersion;}

@@ -6,6 +6,7 @@
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/imageblock_probe_pass.h"
 #include "platform/metal/mesh_renderer.h"
+#include "platform/metal/metal_context.h" // F16 R7: METAL_FRAMES_IN_FLIGHT (the hold ledger bound)
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/opaque_pyramid.h" // F16 ticket 26
 #include "platform/metal/opaque_depth_copy.h" // F16 ticket 27b
@@ -32,6 +33,10 @@
 #include <utility>
 
 namespace phosphor {
+
+// F16 R7 (third closing review, item 7): the hold ledger keeps one entry per frame slot (Engine::slotFrame_); renderer/overflow_skip.h
+// stays portable (no Metal header), so its bound is checked here.
+static_assert(OverflowSkipHoldLedger::kSlots >= METAL_FRAMES_IN_FLIGHT, "one overflow-skip hold-ledger slot per frame in flight");
 
 void Engine::initF16Oit() {
     // F16 ticket 09a: the Transparency module exists on the visibility path with --transparency on; it creates and requests nothing until
@@ -129,6 +134,12 @@ void Engine::loadF16TransparentList() {
     if (transparency_) transparency_->setListBits(transparentListBits(facts)); // F16 ticket 24: before requestAll / requestLit (14a: the lit pair carries the bits)
     if (transparency_ && (transparentKernelsWanted(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_ALWAYS_PRESENT)) transparency_->requestAll(true); // F16 ticket 09a: prewarm, a declared scene never defers (decision 11, R7); ticket 22: the always-present control requests 09a's three
     if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->pipelineFeatureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7); ticket 14b: the pipeline union (COLOR_0 / KHR_texture_transform markers)
+    // F16 R7 (third review, finding 1): a routed load can lose its last routed instance through an edit the BLEND gate never holds (removing
+    // BLEND): with another blended material the same frame draws with TRANSPARENCY_BLEND, so that lit pair is waited for at the load too.
+    // Closing review, item 3: only with a declared blended material (transparentBlendReachable); without one the bits never reach BLEND
+    // unless a material becomes blended, a held edit whose forms the BLEND gate prewarms.
+    if (transparency_ && transparentBlendReachable(facts) && (transparentListBits(facts) & TRANSPARENCY_RASTER_TRANSPORT) != 0u)
+        transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND);
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageSun(true); // F16 ticket 22: the full-payload RT sun kernel of blended casters, waited for (item 5a)
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageMap(true); // F16 ticket 22: 18b's transmittance-map pipelines, waited for (item 5b)
     // F16 ticket 26 (decision 11, R7): a declared routed scene waits for the opaque colour pyramid's two pipelines (its raster rows sample it).
@@ -165,6 +176,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
     if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->pipelineFeatureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair; ticket 14b: markers included
     if (list.heldBlendMaterials > 0u) transparency_->prewarmLit(store_->pipelineFeatureUnion(), transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
+    if (transparentBlendFormsWanted(list)) transparency_->prewarmLit(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND); // F16 R7 (second closing review, item 1): the BLEND lit pair the gate waits for
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageMap(false); // F16 ticket 22: 18b's transmittance-map pipelines (item 5b), requested once
     if (particles_ && particles_->capacity() != 0u) transparency_->requestParticles(false); // F16 ticket 33b: an active particle module: 09a's three, the particle draw and its counters, requested once
@@ -287,6 +299,7 @@ bool Engine::f16BlendGateOpen() const {
     // bits (the bits once the held edits apply) and the scene's feature union.  13a's overflow-opaque control serves the base
     // pipelines by design: its passes are ready.
     const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
+    const bool noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS; // F16 R7 (third closing review, item 6)
     TransparencyReadiness r;
     if (transparency_ && mesh_) {
         const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
@@ -300,8 +313,49 @@ bool Engine::f16BlendGateOpen() const {
         r.overflowMaterials = overflowControl || !directLighting_ || directLighting_->transparentOverflowReadyFor(bits);
         r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
         r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
+        // F16 R7 (second closing review, item 1): under routed gate bits an un-routing edit (never held) can take a frame to
+        // TRANSPARENCY_BLEND whenever a blended material exists, so the edit that makes one exist waits for those forms too.  Third
+        // closing review, item 6: not for the visibility owner under no-full-twins, the control that skips that owner's request
+        // (prepareF16OverflowSkip): its un-routing frame then misses, as the control requires.
+        if (transparentGateNeedsBlendForms(facts)) {
+            r.lit               = r.lit && transparency_->litReadyFor(featureUnion, TRANSPARENCY_BLEND);
+            r.kernels           = r.kernels && mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);
+            r.overflowFallback  = r.overflowFallback && (overflowControl || noFullTwins || !visibility_ || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+            r.overflowReceivers = r.overflowReceivers && (overflowControl || !shadows_ || shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+            r.overflowMaterials = r.overflowMaterials && (overflowControl || !directLighting_ || directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+        }
     }
     return blendGateOpen(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r);
+}
+
+bool Engine::f16RoutedBlendGateOpen() const {
+    // F16 R7 (third closing review, item 4): on a frame whose gate bits are TRANSPARENCY_BLEND (no routed instance applied or held: a
+    // BLEND-only load) a new BLEND edit that routes its material takes the list bits to the routed gate value at once; SceneStore holds
+    // such an edit while this is closed.  It is the gate's composition over that value (transparentGateBitSets) plus the
+    // TRANSPARENCY_BLEND forms, as for routed gate bits: the kernels, the lit pair (and the opaque pyramid through litReadyFor), the three
+    // owners' skip twins, the coverage passes.  The held edit is pending, so the next gate bits are routed: the lanes request those
+    // pipelines (their held-edit prewarms) and f16BlendGateOpen waits for them.  The cheaper of the two options of the review, measured
+    // in the R7 report: nothing is prewarmed at the load.
+    if (!f16GateOpen_ || !transparency_ || !mesh_ || !store_->transmissionRoutingEnabled()) return f16GateOpen_;
+    const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
+    if (transparentGateNeedsBlendForms(facts)) return f16GateOpen_; // the gate bits are routed already: the same composition
+    const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
+    const bool noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS;
+    const u32  bits            = transparentGateBitSets(facts.routeAll)[1];
+    const u32  litUnion        = store_->pipelineFeatureUnion(); // requestLit's union, as f16BlendGateOpen
+    TransparencyReadiness r;
+    r.pass              = transparency_->passReady();
+    r.lit               = transparency_->litReadyFor(litUnion, bits) && transparency_->litReadyFor(litUnion, TRANSPARENCY_BLEND);
+    r.kernels           = mesh_->transparentKernelsReadyFor(bits) && mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);
+    r.overflowFallback  = overflowControl || !visibility_ ||
+                          (visibility_->transparentOverflowReadyFor(bits) && (noFullTwins || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
+    r.overflowReceivers = overflowControl || !shadows_ ||
+                          (shadows_->transparentOverflowReadyFor(bits) && shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+    r.overflowMaterials = overflowControl || !directLighting_ ||
+                          (directLighting_->transparentOverflowReadyFor(bits) && directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+    r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
+    r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
+    return blendGateOpen(true, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r);
 }
 
 void Engine::beginF16BlendSync() {
@@ -310,6 +364,7 @@ void Engine::beginF16BlendSync() {
     f16GateOpen_   = f16BlendGateOpen();
     f16HeldBefore_ = store_->heldBlendMaterialCount();
     store_->setBlendGate(f16GateOpen_);
+    store_->setRoutedBlendGate(f16RoutedBlendGateOpen()); // F16 R7 (third closing review, item 4)
 }
 
 void Engine::noteF16BlendSync() {
@@ -396,13 +451,57 @@ void Engine::noteF16TransparencyFrame() {
 }
 
 void Engine::loadF16OverflowSkip() {
-    if (!mesh_ || !visibility_ || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) return;
+    if (!mesh_ || !visibility_) return;
+    // F16 R7 (closing review, item 3): the TRANSPARENCY_BLEND twins are prewarmed (here and by the DI load) only when a frame can reach
+    // those bits without a held edit.
+    const bool blendReachable = transparentBlendReachable(transparentListFacts(options_.visibility, options_.transparency, *store_));
+    visibility_->beginTransparentOverflowLoad(blendReachable);
+    if (shadows_) shadows_->beginTransparentOverflowLoad(blendReachable);
+    if (directLighting_) directLighting_->beginTransparentOverflowLoad(blendReachable);
+    if (options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) return;
     if (!transparentKernelsWanted(transparentListFacts(options_.visibility, options_.transparency, *store_))) return;
     const u32 bits = transparentListBits(transparentListFacts(options_.visibility, options_.transparency, *store_)); // F16 ticket 24: the twins of the scene's list bits
     // Prewarm (ticket 13a, R7): the twins of the three passes' base pipelines, waited for at the load.
     visibility_->requestTransparentOverflow(true, bits);
+    // F16 R7 (closing review, item 1): the visibility frames serve the full-union fallback, not the union-0 base above: its twins too
+    // (not under --debug-transparency-corrupt no-full-twins, the control of the PIPELINES line's overflow-skip verdict).
+    if (options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_NO_FULL_TWINS) visibility_->prewarmTransparentOverflowFull(*store_);
     if (shadows_) shadows_->requestTransparentOverflow(true, bits);
     if (directLighting_) directLighting_->requestTransparentOverflow(true, bits);
+}
+
+std::array<OverflowSkipCounters, 3> Engine::overflowSkipCounters() const {
+    std::array<OverflowSkipCounters, 3> c{};
+    if (visibility_) c[0] = visibility_->transparentOverflowCounters();
+    if (shadows_) c[1] = shadows_->transparentOverflowCounters();
+    if (directLighting_) c[2] = directLighting_->transparentOverflowCounters();
+    // F16 R7 (second closing review, item 4): the holds of the completed frames, split by whether their overflow pass drew (the owners
+    // count every hold they encoded; the in-flight ones are attributed when drained).
+    for (size_t i = 0; i < c.size(); ++i) {
+        c[i].holds        = overflowSkipHolds_.drawn[i];
+        c[i].neutralHolds = overflowSkipHolds_.neutral[i];
+    }
+    return c;
+}
+
+void Engine::encodeF16OverflowSkipHolds(u32 slot) {
+    if (!visibility_) return;
+    u32 owners = visibility_->takeTransparentOverflowHeld() ? 1u : 0u;
+    if (shadows_ && shadows_->takeTransparentOverflowHeld()) owners |= 2u;
+    if (directLighting_ && directLighting_->takeTransparentOverflowHeld()) owners |= 4u;
+    overflowSkipHolds_.encoded(slot, owners);
+}
+
+void Engine::completeF16OverflowSkipHolds(u32 slot, bool overflowDrew) {
+    // A hold on a frame whose indexed overflow passes drew encoded the twin of a base with other specialisation constants: a fallback use
+    // (PIPELINES fallbackDraws); without overflow those passes drew nothing (overflow_skip neutral_holds, never a fallback use).
+    for (u32 drawn = overflowSkipHolds_.completed(slot, overflowDrew); drawn > 0u; --drawn)
+        pipelines_->noteFallbackUse("overflow skip hold (twin of a base with other constants)");
+}
+
+OverflowSkipReport Engine::overflowSkipNow() const {
+    return overflowSkipReport(overflowSkipCounters(), overflowSkipAtStart_, options_.debugMeshletsCorrupt == MeshletCorruption::Count,
+                              options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE);
 }
 
 void Engine::prepareF16OverflowSkip() {
@@ -420,6 +519,17 @@ void Engine::prepareF16OverflowSkip() {
             visibility_->prewarmTransparentOverflow(gate);
             if (shadows_) shadows_->prewarmTransparentOverflow(gate);
             if (directLighting_) directLighting_->prewarmTransparentOverflow(gate);
+        }
+        // F16 R7 (second closing review, item 1): dynamic reachability -- a blended material (applied or held) under routed gate bits: the
+        // TRANSPARENCY_BLEND twins of every base the owners may serve, which the gate waits for (transparentGateNeedsBlendForms).
+        // Under --debug-transparency-corrupt no-full-twins (the control of the load's full-union prewarm) the visibility owner requests none
+        // either: the run-time request would make the twin final before a late activation and hide the missing load prewarm (and the gate
+        // does not wait for it: third closing review, item 6).  Third closing review, item 2: blend-gate-off is a gate-only control again
+        // (these requests and the lit lane's stay); --debug-pipeline-delay makes its failure deterministic.
+        if (transparentBlendFormsWanted(facts)) {
+            if (options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_NO_FULL_TWINS) visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
+            if (shadows_) shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
+            if (directLighting_) directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
         }
     }
     const bool skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets); // F16 ticket 13b: the operand is deleted (the skip runs whenever the list ran)

@@ -76,6 +76,10 @@ public:
         bool        fallbackOnly   = false; // debug: never apply final objects
         u32         debugXpcFail   = 0;     // debug: first N compile attempts fail with a synthetic XPC interruption
         bool        specularMs     = false; // --specular-ms: shading pipelines (forward_*, resolve) get SPECULAR_MS = 1 (variants.def)
+        // F16 R7 (third closing review, item 2): --debug-pipeline-delay N -- the entries `publishDelayChosen` selects publish their
+        // results N frames late (pipe::PipelineRegistry::setPublishDelay; waits are exempt).  0: off.
+        u32         publishDelay   = 0;
+        pipe::PipelineRegistry::DelayChosenFn publishDelayChosen = nullptr;
     };
 
     PipelineCache(MetalContext& context, const Options& options);
@@ -93,6 +97,11 @@ public:
     /// Block until the entry has a usable object (fallback or final).  Startup
     /// and loading only.
     void waitReady(pipe::PipelineHandle handle);
+    /// F16 R7 (second closing review, item 6): block until the entry has its final object (or failed), not merely a flexible fallback
+    /// object; under fallbackOnly (--debug-flexible-pipelines, engine.cpp: the final object never replaces the fallback) until it is
+    /// usable.
+    /// Loading only (load-time prewarms whose purpose is a final pipeline on a later frame).
+    void waitFinal(pipe::PipelineHandle handle);
     /// Block until every requested entry is usable (fallback or final); throws
     /// if one failed without a fallback.  Startup only.
     void waitAllReady();
@@ -102,8 +111,12 @@ public:
     [[nodiscard]] MTL::RenderPipelineState*  render(pipe::PipelineHandle h) const;
     [[nodiscard]] MTL::ComputePipelineState* compute(pipe::PipelineHandle h) const;
     [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return registry_.isFinal(h); }
-    /// True when the entry's compilation failed (no final object will come).
-    [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return registry_.state(h) == pipe::PipelineState::Failed; }
+    /// True when the entry's compilation failed (no final object will come).  F16 R7 (third closing review, item 5) reads it too; an
+    /// out-of-range handle is not failed.
+    [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return h < registry_.size() && registry_.state(h) == pipe::PipelineState::Failed; }
+    /// F16 R7 (third closing review, item 5): what waitFinal() accepts besides a final object -- under fallbackOnly
+    /// (--debug-flexible-pipelines: the final object never replaces the fallback) a usable object.
+    [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle h) const { return options_.fallbackOnly && registry_.get(h) != nullptr; }
     /// True when the handle has an object to bind now (final or a fallback).
     /// Compute pipelines have no fallback object: until they compile this is false.
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return registry_.get(h) != nullptr; }
