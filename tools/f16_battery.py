@@ -2845,6 +2845,22 @@ O7_RESIZE = re.compile(r"Render graph resize \(frame (\d+)\): ")
 # and the graph's heaps; a label first allocated on a resize frame (a lazy allocation at graph build, the depth-copy readback's class)
 # stays O7-LATE.
 O7_RESIZE_HEAPS = ("Transient heap", "placement heap")
+# Review 3 (2026-12-07): src/app/engine.cpp logs every bench toggle event with its frame; the first activation's window starts at the
+# rig's first toggle frame at or after the first-use window (tools/f16_activation_allocations.py first_toggle_frame: under the twin's
+# --warmup 0 that is the first toggle of the timeline), never at the first frame that happened to allocate.
+O7_TOGGLE = re.compile(r"Bench toggle \(frame (\d+)\)$")
+# Review 3: the labels a transparency activation allocates (ticket 22's first activation), each from its source: the per-frame-slot
+# meshlet transparent lists (src/platform/metal/mesh_renderer_transparent.cpp, `Meshlet transparent ...`), the transparency passes' own
+# resources (`Transparency ...`: transparency_passes.cpp counters, transparency_passes_lit.cpp lit bindings, rt_consumer.cpp the RT
+# pair's per-slot IFT), the graph's Transient heap (the activation's graph rebuild) and the sun RT shadow consumer's tables of the
+# full-payload kernel that serves blended casters (shadow_passes.cpp, ticket 18a: `Sun shadow per-slot alpha IFT`).  Any other label on
+# an activation frame stays O7-LATE.
+O7_ACTIVATION_PREFIXES = ("Meshlet transparent ", "Transparency ")
+O7_ACTIVATION_LABELS = ("Transient heap", "Sun shadow per-slot alpha IFT")
+
+
+def _o7_activation_label(label):
+    return label in O7_ACTIVATION_LABELS or label.startswith(O7_ACTIVATION_PREFIXES)
 
 
 def _o7_label(text):
@@ -2860,7 +2876,7 @@ def _o7_counts(items):
     return ", ".join(f"{label} x{n}" if n > 1 else label for label, n in sorted(counts.items()))
 
 
-def o7_twin_verdict(report, log, window=O7_WINDOW):
+def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
     """(class, detail) of one script-key twin: its report `<stem>.o7.json` and its output `<stem>.o7.log` (tools/f16_o7_shim.py).
     O7-MISSING  no twin report (the twin did not run or crashed);
     O7-ZERO     gpu_allocations 0;
@@ -2869,12 +2885,17 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
     O7-RESIZE   allocations after the window only on resize frames (decision O7-RESIZE: the frames of the engine's `Render graph resize
                 (frame F)` lines, where the drawable or render-backing size changed), each a reallocation of a label allocated on an earlier
                 frame or a graph heap (review 2: O7_RESIZE_HEAPS), listed with labels;
-    O7-ACTIVATION  allocations after the window (resize reallocations aside), all inside the first activation of ticket 22's listing and matching
-                its counts (listed): frames [T1, T1 + held-frames] of the TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE lines.  Decision 5
-                (2026-12-07): an activation's graph rebuild is its apply frame, T1 + held-frames (the engine lists it, and a declared scene's
-                toggle frame, src/app/engine_f16_oit.cpp); a transient heap growth on any other frame stays LATE -- the blend-gate-off control
-                applies at T1 with held-frames 0 and its passes enter the graph two frames later (its rows.json o7_controls expectation);
-    O7-LATE     an allocation after the window outside them (listed: `frame F: label xN`)."""
+    O7-ACTIVATION  allocations after the window (resize reallocations aside), all inside the first activation and matching ticket 22's
+                listed counts (listed): frames [T1, T1 + held-frames], T1 the rig's first toggle frame at or after the window (the
+                engine's `Bench toggle (frame F)` lines, review 3) and held-frames from the TRANSPARENCY-GATE line, every label one an
+                activation allocates (O7_ACTIVATION_PREFIXES / O7_ACTIVATION_LABELS).  Decision 5 (2026-12-07): an activation's graph
+                rebuild is its apply frame, T1 + held-frames (the engine lists it, and a declared scene's toggle frame,
+                src/app/engine_f16_oit.cpp); a transient heap growth on any other frame stays LATE -- the blend-gate-off control applies at
+                T1 with held-frames 0 and its passes enter the graph after its applied-absent frames (its rows.json o7_controls pin);
+    O7-LATE     an allocation after the window outside them (listed: `frame F: label xN`).
+    `facts` (a dict, filled in place) receives what a declared control's pin needs (o7_expected): t1, held, absent (applied-absent-frames),
+    outside (the (frame, label) allocations after the window outside the first activation and the resize reallocations), foreign (labels
+    no activation allocates inside it) and counted (the window's allocations equal the listing's)."""
     import f16_activation_gate as activation   # the TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE line formats (ticket 22)
 
     alloc = _read_allocations(report)
@@ -2886,7 +2907,8 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
         lines = pathlib.Path(log).read_text(errors="replace").splitlines()
     except OSError:
         lines = []
-    trace, activations, gate, resized = [], [], None, set()
+    trace, activations, gate, resized, toggles = [], [], None, set(), []
+    facts = {} if facts is None else facts
     for line in lines:
         match = O7_TRACE.search(line)
         if match:
@@ -2896,13 +2918,17 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
         if match:
             resized.add(int(match.group(1)))
             continue
+        match = O7_TOGGLE.search(line)
+        if match:
+            toggles.append(int(match.group(1)))
+            continue
         match = activation.ACTIVATION_LINE.fullmatch(line.strip())
         if match:
             activations.append((int(match.group(1)), int(match.group(2))))
             continue
         match = activation.GATE_LINE.fullmatch(line.strip())
         if match:
-            gate = int(match.group(1))
+            gate = dict(zip(("held", "applies", "absent", "uncovered", "allocations"), map(int, match.groups())))
     if not trace or any(frame < 0 for frame, _ in trace) or len(trace) < alloc:
         return "O7-NOTRACE", (f"gpu_allocations {alloc}, {len(trace)} traced allocation(s)"
                               + (", no frame index (a binary without the frame trace)" if any(f < 0 for f, _ in trace) else ""))
@@ -2930,15 +2956,28 @@ def o7_twin_verdict(report, log, window=O7_WINDOW):
     new_on_resize = [(frame, label) for frame, label in rest if frame in resized]
     if new_on_resize:
         head += f"; NEW labels on resize frames (no earlier allocation, review 2): {listing(new_on_resize)}"
-    frames = sorted({frame for frame, _ in rest})
     listed = [(frame, n) for frame, n in activations if n > 0 and frame >= window]
     if listed:
-        start = min(frame for frame, _ in listed)
-        end = start + (gate or 0)
-        inside = all(start <= frame <= end for frame in frames)
-        if inside and len(rest) == sum(n for frame, n in listed if start <= frame <= end):
-            return "O7-ACTIVATION", f"{head}; first activation frames [{start}, {end}] (ticket 22 listing): {listing(rest)}"
-        return "O7-LATE", f"{head}; LATE outside the first activation [{start}, {end}] or not its listed count: {listing(rest)}"
+        t1 = min((frame for frame in toggles if frame >= window), default=None)
+        if t1 is None:
+            return "O7-LATE", (f"{head}; LATE: ticket 22 lists an activation but no `Bench toggle (frame F)` line at or after frame {window} "
+                               f"places its window (review 3): {listing(rest)}")
+        held = gate["held"] if gate else 0
+        start, end = t1, t1 + held
+        inside = [(frame, label) for frame, label in rest if start <= frame <= end]
+        outside = [(frame, label) for frame, label in rest if not start <= frame <= end]
+        foreign = [(frame, label) for frame, label in inside if not _o7_activation_label(label)]
+        counted = sum(n for frame, n in listed if start <= frame <= end)
+        facts.update(t1=t1, held=held, absent=gate["absent"] if gate else None, outside=outside, foreign=foreign,
+                     counted=len(inside) == counted)
+        if not outside and not foreign and len(inside) == counted:
+            return "O7-ACTIVATION", (f"{head}; first activation frames [{start}, {end}] (the first toggle at frame {t1}, ticket 22 listing): "
+                                     f"{listing(rest)}")
+        why = [f"outside it: {listing(outside)}"] if outside else []
+        why += [f"labels no activation allocates: {listing(foreign)}"] if foreign else []
+        why += [f"{len(inside)} allocation(s) inside it, the listing counts {counted}"] if len(inside) != counted else []
+        return "O7-LATE", (f"{head}; LATE against the first activation [{start}, {end}] (the first toggle at frame {t1}): "
+                           + "; ".join(why) + f"; all after the window: {listing(rest)}")
     return "O7-LATE", f"{head}; LATE: {listing(rest)}"
 
 

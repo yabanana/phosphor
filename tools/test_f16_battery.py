@@ -1502,18 +1502,20 @@ class Rows6And23(TmpCase):
         """WP EXCL (row 23): rule O7 on a script key's twin (owner ruling 2026-12-06: frames 0-1 are the first-use window, listed; later
         frames allocate nothing), ticket 22's activation listing for a rig that toggles on purpose, and the invalid forms."""
         d = self.dir / "v"
+        toggles = [f"[INFO] [t] engine.cpp:1613: Bench toggle (frame {frame})" for frame in (150, 300, 450)]
         cases = {
             "zero": (0, [], []),
             "window": (2, [(0, "A"), (1, "B")], []),
             "late": (3, [(0, "A"), (1, "B"), (10, "Transient heap")], []),                       # negative control: frame 10 fails
             "noframe": (2, [(None, "A"), (None, "B")], []),                                       # a binary without the frame trace
             "short": (3, [(0, "A"), (1, "B")], []),                                               # fewer traced than counted
-            "activation": (4, [(0, "A"), (1, "B"), (150, "OIT nodes"), (151, "OIT heads")],
-                           ["TRANSPARENCY-ACTIVATION frame 150 | allocations 1 | measured 1",
+            "activation": (4, [(0, "A"), (1, "B"), (150, "Transparency counters"), (151, "Transient heap")],
+                           [*toggles, "TRANSPARENCY-ACTIVATION frame 150 | allocations 1 | measured 1",
                             "TRANSPARENCY-ACTIVATION frame 151 | allocations 1 | measured 1",
                             "TRANSPARENCY-GATE held-frames 1 | applies 3 | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations 2"]),
-            "second-activation": (5, [(0, "A"), (1, "B"), (150, "OIT nodes"), (151, "OIT heads"), (450, "OIT nodes")],   # control: a later toggle
-                                  ["TRANSPARENCY-ACTIVATION frame 150 | allocations 1 | measured 1",
+            "second-activation": (5, [(0, "A"), (1, "B"), (150, "Transparency counters"), (151, "Transient heap"),   # control: a later toggle
+                                      (450, "Transparency counters")],
+                                  [*toggles, "TRANSPARENCY-ACTIVATION frame 150 | allocations 1 | measured 1",
                                    "TRANSPARENCY-ACTIVATION frame 151 | allocations 1 | measured 1",
                                    "TRANSPARENCY-GATE held-frames 1 | applies 3 | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations 2"]),
         }
@@ -1526,13 +1528,51 @@ class Rows6And23(TmpCase):
                          {"zero": "O7-ZERO", "window": "O7-WINDOW", "late": "O7-LATE", "noframe": "O7-NOTRACE", "short": "O7-NOTRACE",
                           "activation": "O7-ACTIVATION", "second-activation": "O7-LATE", "missing": "O7-MISSING"})
         self.assertEqual(got["window"][1], "first-use window frames 0-1: 2 (A, B)")
-        self.assertIn("first activation frames [150, 151] (ticket 22 listing): frame 150: OIT nodes; frame 151: OIT heads", got["activation"][1])
-        self.assertIn("frame 450: OIT nodes", got["second-activation"][1])
+        self.assertIn("first activation frames [150, 151] (the first toggle at frame 150, ticket 22 listing): frame 150: Transparency counters; "
+                      "frame 151: Transient heap", got["activation"][1])
+        self.assertIn("outside it: frame 450: Transparency counters", got["second-activation"][1])
         self.assertIn("no frame index", got["noframe"][1])
         for name in ("late", "noframe", "short", "second-activation", "missing"):
             self.assertIn(got[name][0], fb.FAIL_CLASSES, name)
         for name in ("zero", "window", "activation"):
             self.assertNotIn(got[name][0], fb.FAIL_CLASSES, name)
+
+    def test_o7_activation_labels_and_the_first_toggle_frame(self):
+        """Review 3 (2026-12-07): an activation frame owns only the labels an activation allocates (O7_ACTIVATION_PREFIXES / LABELS: the
+        transparent lists, the transparency resources, the Transient heap, the sun RT shadow tables), and the window starts at the rig's
+        first toggle frame (the engine's `Bench toggle (frame F)` lines), not at the first frame that allocated.  Failing first: before
+        the review, "foreign" was O7-ACTIVATION (count and frames only) and "quiet-toggle" was O7-ACTIVATION (window [150, 151])."""
+        d = self.dir / "al"
+        window = [(0, "A"), (1, "B"), (0, "Lighting consumer per-slot alpha IFT")]
+        gate = "TRANSPARENCY-GATE held-frames 1 | applies 3 | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations {}"
+        toggle = lambda *frames: [f"[INFO] [t] engine.cpp:1613: Bench toggle (frame {f})" for f in frames]   # noqa: E731
+        listed = lambda *pairs: [f"TRANSPARENCY-ACTIVATION frame {f} | allocations {n} | measured 1" for f, n in pairs]   # noqa: E731
+        rt = [(149, "Meshlet transparent order"), (149, "Transparency lit zero bindings"), (150, "Sun shadow per-slot alpha IFT"),
+              (150, "Transparency per-slot alpha IFT")]
+        cases = {
+            # activation-matrix@rt's shape: lists, lit bindings, the sun shadow tables of the full kernel and the RT pair's tables
+            "rt": (7, window + rt, [*toggle(149, 299), *listed((149, 2), (150, 2)), gate.format(4)]),
+            # negative control: a doctored unrelated label on the toggle frame, inside the listed count
+            "foreign": (8, window + rt + [(149, "Hi-Z history")], [*toggle(149, 299), *listed((149, 3), (150, 2)), gate.format(5)]),
+            # negative control: another consumer's table (the generic label) on an activation frame
+            "other-consumer": (8, window + rt + [(150, "Lighting consumer per-slot alpha IFT")],
+                               [*toggle(149, 299), *listed((149, 2), (150, 3)), gate.format(5)]),
+            # negative control: the toggle frame 149 allocates nothing, so the window is [149, 150] and frame 151 lies outside it
+            "quiet-toggle": (4, window + [(150, "Transparency counters"), (151, "Transient heap")],
+                             [*toggle(149, 299), *listed((150, 1), (151, 1)), gate.format(2)]),
+            # negative control: a listing without the toggle lines (a binary before them) places no window
+            "no-toggle": (5, window + rt, [*listed((149, 2), (150, 2)), gate.format(4)]),
+        }
+        got = {}
+        for name, (alloc, trace, extra) in cases.items():
+            self.write_twin(d / name / "report.o7.json", alloc, trace, extra)
+            got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log")
+        self.assertEqual({k: v[0] for k, v in got.items()}, {"rt": "O7-ACTIVATION", "foreign": "O7-LATE", "other-consumer": "O7-LATE",
+                                                             "quiet-toggle": "O7-LATE", "no-toggle": "O7-LATE"})
+        self.assertIn("labels no activation allocates: frame 149: Hi-Z history", got["foreign"][1])
+        self.assertIn("labels no activation allocates: frame 150: Lighting consumer per-slot alpha IFT", got["other-consumer"][1])
+        self.assertIn("first activation [149, 150] (the first toggle at frame 149): outside it: frame 151: Transient heap", got["quiet-toggle"][1])
+        self.assertIn("no `Bench toggle (frame F)` line", got["no-toggle"][1])
 
     def test_o7_resize_listing(self):
         """Decision O7-RESIZE (orchestrator, 2026-12-07): allocations after the window pass only on the frames of the engine's `Render graph
@@ -1572,28 +1612,30 @@ class Rows6And23(TmpCase):
         """Decision 5 (orchestrator, 2026-12-07): activation-sequence@declared grew the transient heap on its first toggle frame (119) and
         no TRANSPARENCY-ACTIVATION line listed it (a declared scene's lane allocates nothing, so the engine never marked it); the engine
         now lists a presence change on a toggle frame (src/app/engine_f16_oit.cpp).  The activation window stays [T1, T1 + held-frames]:
-        a transient heap growth on any other frame is LATE, as the blend-gate-off control's frame 121 (applied at 119, held 0)."""
+        a transient heap growth on any other frame is LATE, as the blend-gate-off control's frame 120 (applied at 119, held 0, its passes
+        absent one frame)."""
         d = self.dir / "dc"
         window = [(0, "A"), (1, "B")]
+        toggle = "[INFO] [t] engine.cpp:1613: Bench toggle (frame 119)"
         gate = "TRANSPARENCY-GATE held-frames {} | applies 6 | applied-absent-frames {} | uncovered-blend-frames 0 | activation-allocations {}"
         lanes = [(119, "Transparency counters")] * 3 + [(119, "Meshlet transparent range")] * 3
         cases = {
             "declared": (3, window + [(119, "Transient heap")],
-                         ["TRANSPARENCY-ACTIVATION frame 119 | allocations 1 | measured 1", gate.format(0, 0, 1)]),
+                         [toggle, "TRANSPARENCY-ACTIVATION frame 119 | allocations 1 | measured 1", gate.format(0, 0, 1)]),
             # failing first: the same twin before the engine change (no listing of the toggle frame)
-            "declared-unlisted": (3, window + [(119, "Transient heap")], [gate.format(0, 0, 0)]),
+            "declared-unlisted": (3, window + [(119, "Transient heap")], [toggle, gate.format(0, 0, 0)]),
             # negative control: the heap grows on the frame after the listed toggle
             "declared-next-frame": (4, window + [(119, "Transient heap"), (120, "Transient heap")],
-                                    ["TRANSPARENCY-ACTIVATION frame 119 | allocations 1 | measured 1",
+                                    [toggle, "TRANSPARENCY-ACTIVATION frame 119 | allocations 1 | measured 1",
                                      "TRANSPARENCY-ACTIVATION frame 120 | allocations 1 | measured 1", gate.format(0, 0, 2)]),
             # @cold: the working gate holds 2 frames and its apply frame 121 rebuilds the graph
             "cold": (9, window + lanes + [(121, "Transient heap")],
-                     ["TRANSPARENCY-ACTIVATION frame 119 | allocations 6 | measured 1",
+                     [toggle, "TRANSPARENCY-ACTIVATION frame 119 | allocations 6 | measured 1",
                       "TRANSPARENCY-ACTIVATION frame 121 | allocations 1 | measured 1", gate.format(2, 0, 7)]),
-            # the blend-gate-off control: the same allocations, applied at 119 with nothing held
-            "gate-off": (9, window + lanes + [(121, "Transient heap")],
-                         ["TRANSPARENCY-ACTIVATION frame 119 | allocations 6 | measured 1",
-                          "TRANSPARENCY-ACTIVATION frame 121 | allocations 1 | measured 1", gate.format(0, 2, 7)]),
+            # the blend-gate-off control: applied at 119 with nothing held, its passes absent one frame (attempt 6, the re-run)
+            "gate-off": (9, window + lanes + [(120, "Transient heap")],
+                         [toggle, "TRANSPARENCY-ACTIVATION frame 119 | allocations 6 | measured 1",
+                          "TRANSPARENCY-ACTIVATION frame 120 | allocations 1 | measured 1", gate.format(0, 1, 7)]),
         }
         got = {}
         for name, (alloc, trace, extra) in cases.items():
@@ -1602,7 +1644,8 @@ class Rows6And23(TmpCase):
         self.assertEqual({k: v[0] for k, v in got.items()},
                          {"declared": "O7-ACTIVATION", "declared-unlisted": "O7-LATE", "declared-next-frame": "O7-LATE", "cold": "O7-ACTIVATION",
                           "gate-off": "O7-LATE"})
-        self.assertIn("first activation frames [119, 119] (ticket 22 listing): frame 119: Transient heap", got["declared"][1])
+        self.assertIn("first activation frames [119, 119] (the first toggle at frame 119, ticket 22 listing): frame 119: Transient heap",
+                      got["declared"][1])
 
     def test_o7_controls_expect_late(self):
         """Decision 2 (orchestrator, 2026-12-07): a control rows.json o7_controls declares `"o7_expect": "late"` PASSES only as O7-LATE
