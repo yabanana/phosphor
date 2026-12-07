@@ -1,7 +1,7 @@
 [
   {
     "id": "CSM.d1",
-    "anchor": "Step CSM.d1: the six doctests `F16.46 *` of `phosphor_tests`",
+    "anchor": "Step CSM.d1: the nine doctests `F16.46 *` of `phosphor_tests`",
     "class": "step",
     "row": 2,
     "type": "command",
@@ -13,7 +13,7 @@
     "lock": "none",
     "expect_exit": 0,
     "expect_regex": [
-      "^\\[doctest\\] test cases: +6 \\| +6 passed \\| +0 failed",
+      "^\\[doctest\\] test cases: +9 \\| +9 passed \\| +0 failed",
       "^\\[doctest\\] Status: SUCCESS!$"
     ],
     "why": "D11: the portable math of the receiver-plane tap (renderer/shadow_math.h, fp contract off) and the launch option --debug-csm-plane; the test 'a lit tilted plane never self-shadows; the F15 constant-depth rule does, in bands' is the in-test negative control (it proves the F15 rule leaks on the same fixture)"
@@ -132,7 +132,7 @@
       "^GATE [A-Z-]+ FAIL ",
       "^CAPTURE .* FAILED"
     ],
-    "why": "decision D8 (a), attribution: the same seven captures and the judge on the v3 commit (marker at-csm = cf5b6569): every gate passes, so the fix is on the right side of the pair"
+    "why": "decision D8 (a), attribution: the same seven captures and the judge on the v3 commit (marker at-csm = 6db9c2d3, the final CSM engine commit): every gate passes, so the fix is on the right side of the pair"
   },
   {
     "id": "CSM.m3",

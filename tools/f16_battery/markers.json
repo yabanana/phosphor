@@ -219,12 +219,12 @@
     "pre-csm": {
       "commit": "0bd0f45df054b304154e13a4a9553deed55162c2",
       "source": "commit 0bd0f45df054b304154e13a4a9553deed55162c2",
-      "why": "closure a7 (WP CSM, decision D8): the commit immediately before 06024dea (F16.46's first CSM change), the F15 CSM tap and the unclamped shadow_filter; the left side of the attribution pairs of 46c.CSM-m3 (the judge's captures: the non-CSM ones byte-identical to at-csm) and of 46c.CSM-m5 (its CSM captures fail the D11 gates)"
+      "why": "closure a7 (WP CSM, decision D8): the commit immediately before f5417aa7 (F16.46's first CSM change), the F15 CSM tap and the unclamped shadow_filter; the left side of the attribution pairs of 46c.CSM-m3 (the judge's captures: the non-CSM ones byte-identical to at-csm) and of 46c.CSM-m5 (its CSM captures fail the D11 gates)"
     },
     "at-csm": {
-      "commit": "cf5b6569c0e9275464585fc8beda54d273097394",
-      "source": "commit cf5b6569c0e9275464585fc8beda54d273097394",
-      "why": "closure a7 (WP CSM, decision D8): the v3 CSM tap (one-sided receiver-plane carry in scenes without the F15.1 filter bias, the F15 tap and bias elsewhere, shadow_filter clamp on the CSM chain only); the right side of the attribution pairs of 46c.CSM-m3 and the build whose C3 outputs the pins C3_CSM_PINS of tools/f16_corpus.py name (they equal the F15 captures but for the clamp)"
+      "commit": "6db9c2d3034a40c4ef3d142f6a39e4dea5289954",
+      "source": "commit 6db9c2d3034a40c4ef3d142f6a39e4dea5289954",
+      "why": "closure a7 (WP CSM, decision D8): the final v3 CSM tap (one-sided receiver-plane carry in scenes without the F15.1 filter bias, the F15 tap and bias elsewhere, the tap rule keyed in the shadow history, shadow_filter clamp on the CSM chain only); the right side of the attribution pairs of 46c.CSM-m3 and the build whose C3 outputs the pins C3_CSM_PINS of tools/f16_corpus.py name (they equal the F15 captures but for the clamp)"
     }
   }
 }
