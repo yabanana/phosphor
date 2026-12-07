@@ -717,7 +717,7 @@ void ShadowPasses::prewarmTransparentOverflow(u32 listBits){OverflowSkipCacheAda
 bool ShadowPasses::transparentOverflowReadyFor(u32 listBits)const{const OverflowSkipCacheAdapter adapter(impl_->pipelines);return impl_->overflowSkip.readyFor(adapter,listBits);}
 void ShadowPasses::beginTransparentOverflowLoad(bool blendReachable){impl_->overflowSkip.beginLoad(blendReachable);} // F16 R7 closing reviews
 bool ShadowPasses::takeTransparentOverflowHeld(){return impl_->overflowSkip.takeHeld();} // F16 R7 second closing review, item 4
-OverflowSkipCounters ShadowPasses::transparentOverflowCounters()const{return {impl_->overflowSkip.misses(),impl_->overflowSkip.holds(),impl_->overflowSkip.fallbacks()};} // F16 R7 closing reviews
+OverflowSkipCounters ShadowPasses::transparentOverflowCounters()const{return {impl_->overflowSkip.misses(),impl_->overflowSkip.holds(),impl_->overflowSkip.fallbacks(),0u,impl_->overflowSkip.abandoned()};} // F16 R7 closing reviews
 bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
 bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;} // F16 ticket 18b
 void ShadowPasses::prewarmCoverageSun(bool loading){if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel("shadow_sun_rt",true),loading);if(loading)impl_->pipelines.waitReady(impl_->sunGlass);} // F16 ticket 22

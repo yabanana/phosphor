@@ -297,6 +297,7 @@ struct OverflowSkipCounters {
     u64 misses = 0, holds = 0;
     u64 fallbacks = 0;    // second closing review, item 3: OverflowSkipPipelines::fallbacks()
     u64 neutralHolds = 0; // second closing review, item 4: holds of frames without overflow (holds: of frames whose overflow pass drew)
+    u64 abandoned = 0;    // R7 residual review (INFO): OverflowSkipPipelines::abandoned(), the PIPELINE-DELAY exit line
 };
 struct OverflowSkipReport {
     static constexpr std::array<const char*, 3> kOwners{"visibility", "shadows", "direct"};

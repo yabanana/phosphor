@@ -150,9 +150,15 @@ private:
     /// F16 ticket 22: the BLEND gate of this frame's sync (renderer/blend_gate.h): closed without the module, open under blend-gate-off,
     /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
     [[nodiscard]] bool f16BlendGateOpen() const;
-    /// F16 R7 (third closing review, item 4): the routed half of this sync's gate (SceneStore::setRoutedBlendGate): f16BlendGateOpen
-    /// when the gate bits already carry RASTER_TRANSPORT (or routing is off), else that composition over the routed gate value.
-    [[nodiscard]] bool f16RoutedBlendGateOpen() const;
+    /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of this sync's gate
+    /// (SceneStore::setRoutedBlendGate): closed while f16BlendGateOpen is; otherwise the routed gate value's and TRANSPARENCY_BLEND's forms
+    /// for the target union (pipelineFeatureUnion | heldFeatureUnion) and, with a pending routed volume, the depth copy; what it covers.
+    struct F16RoutedGate {
+        bool open = true;
+        u32  coveredUnion = ~0u;
+        bool coveredDepthCopy = true;
+    };
+    [[nodiscard]] F16RoutedGate f16RoutedBlendGate() const;
     /// F16 ticket 22: right before the per-frame SceneStore::sync: lists the previous frame if marked, sets the gate, remembers the
     /// held count.
     void beginF16BlendSync();

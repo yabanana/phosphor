@@ -104,6 +104,9 @@ struct TransparentListFacts {
     u32 rasterTransportInstances = 0; // F16 ticket 24: SceneStore::rasterTransportInstances()
     bool routeAll = false;            // F16 ticket 24: SceneStore::transmissionRouteAll()
     u32 pendingRasterTransportInstances = 0; // F16 ticket 22: SceneStore::pendingRasterTransportInstances()
+    // F16 R7 residual (generalised routed hold): SceneStore::heldRouteMaterialCount() + heldPlacementCount(),
+    // pendingRasterVolumeInstances() and heldFeatureUnion().
+    u32 heldRoutes = 0, pendingRasterVolumeInstances = 0, heldFeatureUnion = 0;
 };
 
 [[nodiscard]] TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store);
@@ -113,6 +116,10 @@ struct TransparentListFacts {
 /// at run time must find its kernels final) or (ticket 24) has a live raster-transport instance.  The engine ANDs the kernels'
 /// readiness (directive R20).
 [[nodiscard]] bool transparentKernelsWanted(const TransparentListFacts& facts);
+
+/// F16 R7 residual: the held deltas the lanes request for (a held BLEND edit, a held route edit, a held placement): heldBlendMaterials +
+/// heldRoutes.  The kernels are wanted while one is held, like a held BLEND edit.
+[[nodiscard]] u32 transparentHeldEdits(const TransparentListFacts& facts);
 
 /// Enable rule: visibility and transparency are on and at least one valid instance references a material whose BLEND bit is
 /// applied (applied bits only, directive R7) or (ticket 24) a live instance is routed to the raster transport.  The engine ANDs the kernels' readiness (directive R20).
@@ -188,7 +195,8 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 
 /// F16 R7 (second closing review, item 1): dynamic reachability -- the frame requests the TRANSPARENCY_BLEND forms (prewarm, never
 /// waited for) when the gate needs them (transparentGateNeedsBlendForms) and a blended material exists, applied or held
-/// (blendMaterials + heldBlendMaterials).  A scene whose load waited for them (transparentBlendReachable) finds them cached.
+/// (blendMaterials + heldBlendMaterials; R7 residual: or a held routed delta, whose routed half waits for them too).  A scene whose load
+/// waited for them (transparentBlendReachable) finds them cached.
 [[nodiscard]] bool transparentBlendFormsWanted(const TransparentListFacts& facts);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:

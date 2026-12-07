@@ -764,6 +764,14 @@ void Engine::run() {
     // F16 R7 (second closing review, item 5): a FAIL verdict also on its own, non-allowlisted line per failing owner.
     if (visibility_)
         for (const std::string& line : overflowSkipFailLines(overflowSkip)) std::printf("%s\n", line.c_str());
+    // F16 R7 residual review (INFO, debug only): the delay's evidence -- completions it held back, those still held, abandoned twins.
+    if (options_.debugPipelineDelay != 0u) {
+        u64 abandoned = 0;
+        for (const OverflowSkipCounters& c : overflowSkip.total) abandoned += c.abandoned;
+        std::printf("PIPELINE-DELAY frames %u | delayed %llu | pending %llu | abandoned-twins %llu\n", options_.debugPipelineDelay,
+                    static_cast<unsigned long long>(pipelines_->delayedCompletions()), static_cast<unsigned long long>(pipelines_->delayedPending()),
+                    static_cast<unsigned long long>(abandoned));
+    }
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
@@ -1362,7 +1370,7 @@ void Engine::switchTestBench(TestBenchType type) {
     benchParams.materialOverridesPath = options_.materialOverridesPath;
     benchParams.terrainTexturesPath = options_.terrainTexturesPath;
     benchParams.oitOrder = options_.debugOitOrder; // F16 ticket 03 (consumed by the transparency bench of 04)
-    benchParams.materialToggleEvery=options_.materialToggleEvery;benchParams.transmissionMotion=options_.transmissionMotion;benchParams.materialMotion=options_.materialMotion;benchParams.materialScenario=options_.materialScene;benchParams.lightingScenario=options_.lightingScene;benchParams.reflectionScenario=options_.reflectionScene;
+    benchParams.materialToggleEvery=options_.materialToggleEvery;benchParams.runUpdates=options_.benchmark()?options_.warmup+options_.frames:0u;benchParams.transmissionMotion=options_.transmissionMotion;benchParams.materialMotion=options_.materialMotion;benchParams.materialScenario=options_.materialScene;benchParams.lightingScenario=options_.lightingScene;benchParams.reflectionScenario=options_.reflectionScene;
     benchParams.instances         = options_.sceneInstances;
     benchParams.localLightCount=options_.localLightCount;benchParams.areaLights=options_.areaLights;benchParams.stationaryLights=options_.stationaryLights;
     benchParams.meshes            = options_.sceneMeshes;
@@ -1400,6 +1408,7 @@ void Engine::switchTestBench(TestBenchType type) {
     // defers) and set before every later sync from the readiness of what a held edit needs (beginF16BlendSync).
     store_->setBlendGate(options_.visibility && options_.transparency);
     store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
+    store_->setRoutedBlendGate(true); // F16 R7 residual review (LOW): the routed half too, open and covering everything for the build
     store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();
@@ -1651,7 +1660,7 @@ bool Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
-        activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldBlendMaterialCount() : 0u); // F16 R7 (third closing review, item 1)
+        activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldEditCount() : 0u); // F16 R7 (third closing review, item 1; residual: every held delta)
         activeBench_->update(dt, *ecs_);
         // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
         // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.

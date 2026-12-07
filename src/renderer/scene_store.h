@@ -203,13 +203,22 @@ public:
     /// material is marked dirty in that sync).  Closing it never touches an applied record.  Materials present at a build
     /// follow the gate state at build.  The setting is kept across clear() and rebuilds; this stores the state only.
     void setBlendGate(bool open);
-    /// F16 R7 (third closing review, item 4): the routed half of the gate, open by default.  While it is closed an edit that would
-    /// newly set MATERIAL_FLAG_BLEND AND make a used material routed (rasterTransportMaterial of the record with the bit; at least one
-    /// valid slot) is held as setBlendGate(false) holds it, whatever setBlendGate says: on a load whose gate bits are TRANSPARENCY_BLEND
-    /// such an edit takes the list bits to the routed value, whose pipelines the BLEND gate never checked.  The held edit is pending
-    /// (pendingRasterTransportInstances), so the gate bits become routed and the engine's lanes request that value's pipelines.  Stores
-    /// the state only, a setting like setBlendGate.
-    void setRoutedBlendGate(bool open);
+    /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of the gate, open and covering everything by
+    /// default.  `open`: the routed gate value's forms (kernels, lit pair, skip twins, pyramid) and the TRANSPARENCY_BLEND ones are final
+    /// for the pipeline feature union `coveredUnion`; `coveredDepthCopy`: the opaque depth copy's pipeline is final.  A routed record is
+    /// covered when the half is open, its pipeline bits (feature bits and texture-transform marker) are in `coveredUnion` and, for a volume
+    /// boundary, `coveredDepthCopy` holds.  Every sync delta that would add a routed form the half does not cover is held:
+    ///   - an edit of a used material that would make it routed, a routed volume boundary, or give a routed record new pipeline bits
+    ///     (transmission, a scene thickness or a volume added, a new BLEND bit on a transmissive record): the record keeps its previous
+    ///     BLEND, SCENE_THICKNESS and feature bits (a new BLEND bit counts in heldBlendMaterialCount, any other edit in
+    ///     heldRouteMaterialCount), so its instances keep their previous route and the feature union does not move;
+    ///   - a placement on a routed record that is not the material the entity is drawn with (a new or newly visible instance, an entity
+    ///     created with its own routed material, an instance moved to a routed material, a run-time rebuild): a new instance is not
+    ///     inserted (its children wait with it), a moved one keeps its previous material (heldPlacementCount).
+    /// Un-routing edits never add a routed form: never held.  Held deltas are re-decided every sync and pending
+    /// (pendingRasterTransportInstances, pendingRasterVolumeInstances, heldFeatureUnion), so the gate bits become routed and the engine's
+    /// lanes request the target's pipelines.  Stores the state only, a setting like setBlendGate (an engine load opens it: R7 residual).
+    void setRoutedBlendGate(bool open, u32 coveredUnion = ~0u, bool coveredDepthCopy = true);
     /// F16 R7 (third closing review, item 4): setTransmissionRouting's `enabled`.
     [[nodiscard]] bool transmissionRoutingEnabled() const;
 
@@ -269,8 +278,25 @@ public:
     [[nodiscard]] u32 blendedInstanceCount() const;
     /// F16 (ticket 06): materials whose BLEND edit is held back by the closed gate.
     [[nodiscard]] u32 heldBlendMaterialCount() const;
-    /// F16 (ticket 06): valid instance slots that reference a held material (computed on demand).
+    /// F16 (ticket 06): valid instance slots that reference a held material (computed on demand).  F16 R7 residual: plus the held
+    /// placements of a blended record.
     [[nodiscard]] u32 heldBlendInstanceCount() const;
+    /// F16 R7 residual (setRoutedBlendGate): used materials whose routed edit (not a new BLEND bit) is held; held placements; their sum
+    /// with heldBlendMaterialCount (THE held count of the engine: held frames, applies, the late rigs).
+    [[nodiscard]] u32 heldRouteMaterialCount() const;
+    [[nodiscard]] u32 heldPlacementCount() const;
+    [[nodiscard]] u32 heldEditCount() const;
+    /// F16 R7 residual: the routed holds started so far (material edits, placements): the report's counters, never reset.
+    [[nodiscard]] u64 routeHoldEdits() const;
+    [[nodiscard]] u64 routeHoldPlacements() const;
+    /// F16 R7 residual: the pipeline bits (feature bits, texture-transform marker) of the held desired records and placements: the engine
+    /// requests and waits for the routed and BLEND forms of pipelineFeatureUnion() | heldFeatureUnion().
+    [[nodiscard]] u32 heldFeatureUnion() const;
+    /// F16 R7 residual: instances a held route edit or a held placement of a record without BLEND adds to the transparent candidates
+    /// (blended ones: heldBlendInstanceCount), for OIT5's order bound.
+    [[nodiscard]] u32 heldRouteInstanceCount() const;
+    /// F16 R7 residual: instances that become routed volume boundaries once the held deltas apply (the opaque depth copy's prewarm).
+    [[nodiscard]] u32 pendingRasterVolumeInstances() const;
     /// F16 closure (OIT5, second review, item 1(b)): valid instance slots whose APPLIED material can be a transparent candidate under
     /// the routing settings (renderer/transparent_candidates.h candidateTransparentRouted: blended, or transmissive and routable).
     /// candidateTransparent implies that predicate for every list-bits value the routing settings produce, so this bounds the
@@ -298,7 +324,8 @@ public:
     [[nodiscard]] bool transmissionRouteAll() const;
     /// F16 (ticket 22): valid instance slots whose material is HELD by the BLEND gate and becomes a raster-transport material once the
     /// held bit is applied (routing enabled; renderer/transmission_route.h rasterTransportMaterial of the mirror record with
-    /// MATERIAL_FLAG_BLEND set, and not routed now); 0 while routing is disabled or nothing is held.  Computed on demand.
+    /// MATERIAL_FLAG_BLEND set, and not routed now); 0 while routing is disabled or nothing is held.  Computed on demand.  F16 R7
+    /// residual: every held record with its desired bits, plus the held placements not drawn routed.
     [[nodiscard]] u32 pendingRasterTransportInstances() const;
     /// F15.1: OR of the feature bits (MaterialFeature bit values, unshifted) of
     /// the live materials; 0 for a scene without features (Sponza, benches).

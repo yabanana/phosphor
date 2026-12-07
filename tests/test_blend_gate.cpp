@@ -1020,7 +1020,7 @@ const std::vector<std::string>& frameOrder() {
         "constu64allocationsBefore=context_->memory().allocationCount();",
         "transparency_->setListBits(transparentListBits(list));",
         "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,store_->pipelineFeatureUnion());",
-        "if(list.heldBlendMaterials>0u)transparency_->prewarmLit(store_->pipelineFeatureUnion(),transparentGateBits(list));",
+        "if(transparentHeldEdits(list)>0u)transparency_->prewarmLit(targetUnion,transparentGateBits(list));", // F16 R7 residual: any held delta, the target union
         "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageSun(false);",
         "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageMap(false);",
         "noteF16ActivationAllocations(allocationsBefore,true);",
@@ -1032,7 +1032,7 @@ const std::vector<std::string>& frameOrder() {
 
 const std::vector<std::string>& kernelPrewarmOrder() {
     static const std::vector<std::string> order = {"mesh_->retargetTransparentKernels(transparentListBits(facts),false);",
-                                                   "if(facts.heldBlendMaterials>0u)mesh_->prewarmTransparentKernels(transparentGateBits(facts));"};
+                                                   "if(transparentHeldEdits(facts)>0u)mesh_->prewarmTransparentKernels(transparentGateBits(facts));"}; // F16 R7 residual
     return order;
 }
 
@@ -1057,7 +1057,7 @@ const std::vector<std::string>& loadOrder() {
 }
 
 constexpr const char* kOverflowBlock =
-    "if(facts.heldBlendMaterials>0u){constu32gate=transparentGateBits(facts);visibility_->prewarmTransparentOverflow(gate);"
+    "if(transparentHeldEdits(facts)>0u){constu32gate=transparentGateBits(facts);visibility_->prewarmTransparentOverflow(gate);" // F16 R7 residual
     "if(shadows_)shadows_->prewarmTransparentOverflow(gate);if(directLighting_)directLighting_->prewarmTransparentOverflow(gate);}";
 
 const std::vector<std::string>& transparencyFrameNeedles() {
@@ -1418,7 +1418,7 @@ bool loadBaseHolds(const std::string& code) {
            countOf(code, "lastBase_=base;") == 2;
 }
 
-const char* const kUnacquiredBody22c = "if(transparency_)f16Gate_.sync(f16GateOpen_,f16HeldBefore_,store_->heldBlendMaterialCount());";
+const char* const kUnacquiredBody22c = "if(transparency_)f16Gate_.sync(f16GateOpen_,f16HeldBefore_,store_->heldEditCount());"; // F16 R7 residual
 // F16 closure (OIT5, third review item 1): the unacquired iteration's particle step is undone after 22c's count.
 const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmittedSync();";
 

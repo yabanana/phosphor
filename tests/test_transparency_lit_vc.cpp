@@ -276,7 +276,8 @@ bool hostOk(const std::string& litCode, const std::string& lane, const std::stri
         return false;
     if (countOf(lane, "store_->featureUnion()") != 0 || countOf(lane, "transparency_->requestLit(true,store_->pipelineFeatureUnion());") != 1 ||
         countOf(lane, "transparency_->requestLit(false,store_->pipelineFeatureUnion());") != 1 ||
-        countOf(lane, "transparency_->prewarmLit(store_->pipelineFeatureUnion(),transparentGateBits(list));") != 1 ||
+        countOf(lane, "transparency_->prewarmLit(targetUnion,transparentGateBits(list));") != 1 || // F16 R7 residual: the target union (held deltas)
+        countOf(lane, "constu32targetUnion=store_->pipelineFeatureUnion()|list.heldFeatureUnion;") != 1 ||
         countOf(lane, "constu32featureUnion=store_->pipelineFeatureUnion();r.pass=transparency_->passReady();"
                       "r.lit=transparency_->litReadyFor(featureUnion,bits);") != 1)
         return false;

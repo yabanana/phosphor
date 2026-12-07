@@ -154,7 +154,10 @@ public:
     /// `frames` frame drains late.  A frame drain is a drain() after advanceFrame() (PipelineCache::beginFrame); a completion drained
     /// at frame f is published by the drain of frame f + frames, in arrival order, before that drain's own completions.  A wait publishes
     /// at once: expedite(h) (PipelineCache::waitReady / waitFinal) and expediteAll() (waitAllReady / waitAllFinal) exempt the entries
-    /// from the delay from then on, so a scene load never waits on it.  Host-only and deterministic (no timing involved): a test hook
+    /// from the delay from then on, so a scene load never waits on it.  The exemption is per entry and never inherited: expediteAll()
+    /// marks the entries that exist at the call (the ones the waiting load requested or found), an entry added later starts with
+    /// `expedited` false and is delayed like any other run-time request (R7 residual review; doctest "expediteAll exempts only the
+    /// entries that exist").  Rejected with --pipeline-sync (launch options).  Host-only and deterministic (no timing involved): a test hook
     /// that makes a run-time compile visible no earlier than `frames` frames after the frame its result arrived.  0 (default): off.
     using DelayChosenFn = bool (*)(const PipelineDesc&);
     void setPublishDelay(u32 frames, DelayChosenFn chosen) {

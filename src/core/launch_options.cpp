@@ -1359,6 +1359,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         error = "--offscreen requires --frames";
         return false;
     }
+    if (out.debugPipelineDelay != 0 && out.pipelineSync) { // F16 R7 residual review (INFO): a synchronous request is final at its return
+        error = "--debug-pipeline-delay cannot be combined with --pipeline-sync (a synchronous request must be final when it returns)";
+        return false;
+    }
     if (out.referenceScale > 1 && (out.temporalUpscale || out.dynamicResolution || out.resolutionScript)) {
         error = "Supersampled reference requires fixed native reconstruction";
         return false;

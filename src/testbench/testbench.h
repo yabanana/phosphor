@@ -120,6 +120,7 @@ struct TestBenchParams {
     bool materialMotion = false;     // F15.1 (ticket 17/18): --material-motion (camera orbit on a material scenario)
     bool transmissionMotion = false; // F15.1 ticket 13: --transmission-motion (camera orbit + moving emissive panel on a transmission fixture)
     u32 materialToggleEvery = 0; // F15.1: specular grids edit/toggle the extension every N frames (0 = never)
+    u32 runUpdates = 0;          // F16 R7 residual review: --warmup + --frames of a benchmark run (0 = interactive, unbounded)
     OitOrder oitOrder;           // F16 ticket 03: --debug-oit-order, the creation order of the transparency bench's blended instances (04)
     u32 localLightCount = 1024;
     bool areaLights = false, stationaryLights = false;

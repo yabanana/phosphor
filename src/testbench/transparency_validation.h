@@ -89,10 +89,11 @@ struct TransparencyScenarioSpec {
     // so the pane is the only featured material, and the toggle removes and restores the pane's extension instead of flipping BLEND: the
     // FULL feature union goes TRANS -> 0 -> TRANS (a latched lobe guide with an empty union, then a resize).
     bool routeStrip = false;
-    // F16 R7 (third review, finding 1): /solo=1 (with /blend=1, without /routed=1 or /strip=1): the cells lit and the slab and the sphere
-    // blended WITHOUT transmission (featureless, in the BLEND list, never routed), so the blended pane is the only routed instance and the
-    // only featured material: the first toggle un-blends it, which activates the lobe guide (full union) and takes the list bits from
-    // BLEND | RASTER_TRANSPORT to BLEND in the same frame.
+    // F16 R7 (third review, finding 1): /solo=1 (without /routed=1 or /strip=1): the cells lit and the slab and the sphere blended
+    // WITHOUT transmission (featureless, in the BLEND list, never routed), so the pane is the only routable instance and the only featured
+    // material.  With /blend=1 the pane is blended (routed) from the load: the first toggle un-blends it, which activates the lobe guide
+    // (full union) and takes the list bits from BLEND | RASTER_TRANSPORT to BLEND in the same frame.  Without /blend=1 (third closing
+    // review, item 4) the pane starts opaque: a BLEND-only load whose first toggle routes the pane through a new BLEND edit.
     bool routeSolo = false;
     // F16 R7 (second closing review, item 1): /late=1 (alone, or with /declared=1): the slab and the sphere keep plain route-toggle's
     // library materials as liquids (transmission and a scene-depth volume thickness, ticket 28; NOT blended: routed as liquids) and the
@@ -103,6 +104,16 @@ struct TransparencyScenarioSpec {
     // update N changes nothing, update N + 1 is the same: the reference whose final frame the run-time add must equal.
     bool routeLate = false;
     bool routeLateDeclared = false;
+    // F16 R7 residual review (generalised routed hold): /hold=K (alone): /solo=1's BLEND-only load (the slab and the sphere blended and
+    // featureless, the pane opaque and transmissive) plus two unused library materials -- route-hold-volume (opaque, transmission and a
+    // volume: TRANSMISSION | VOLUME are in the feature union from the load) and route-hold-glass (blended and transmissive: routed once
+    // instanced) -- and one routed delta at update N (= --material-toggle-every) instead of the toggle, observed until applied
+    // ("ROUTE-HOLD K add-frame A applied-frame P held-observed H", or "ROUTE-HOLD FAIL" past the bound): trans (the slab's library
+    // material gains transmission), liquid (transmission and a scene-depth volume: a routed liquid, the opaque depth copy), thick (the
+    // pane's entity material gains a scene-depth volume: routed by its thickness), spawn (a sphere of route-hold-glass created), own (a
+    // sphere created with its own blended transmissive material), move (the sphere moved to route-hold-glass), rebuild (trans with the
+    // slab material's double-sided flag flipped: a run-time SceneStore rebuild).  No feature union changes in any of them.
+    std::string_view routeHold;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     bool grazing = false;        // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth (every pane yawed about its own Y axis by RasterGrazingYawDegrees)
@@ -161,7 +172,11 @@ class TransparencyValidation final : public TestBench {
 public:
     /// `toggleEvery` > 0 only for a rig with a toggle target (route-toggle, activation-toggle and activation-toggle/declared=1),
     /// std::invalid_argument otherwise.
-    explicit TransparencyValidation(std::string scenario, OitOrder order = {}, u32 toggleEvery = 0);
+    /// `runUpdates`: the run's update count (--warmup + --frames; 0 = unbounded).  F16 R7 residual review: a route-toggle/late=1 or /hold=
+    /// schedule that cannot fit in it (the add, one held update, the apply and the un-routing update: toggleEvery + 3) is rejected, and the
+    /// apply bound is clamped to the updates left after the add (lateBound()).
+    explicit TransparencyValidation(std::string scenario, OitOrder order = {}, u32 toggleEvery = 0, u32 runUpdates = 0);
+    [[nodiscard]] u32 lateBound() const { return lateBound_; }
     /// True for the ten names, optionally followed by `/order=sorted|front` (oit-quads, oit-absorbers), `/dup=1` (plane rigs),
     /// `/bg=1` (any), `/light=1` (oit-planes-1..4); and for the test environment rig while a ScopedTestEnvironment is alive.
     [[nodiscard]] static bool validScenario(std::string_view scenario);
@@ -634,6 +649,12 @@ private:
     // the add's frame, the frames the add was observed held, and whether the add is still awaited (late=1 waits for its apply).
     u64 observedFrame_ = 0, lateAddFrame_ = 0;
     u32 observedHeld_ = 0, lateHeldObserved_ = 0;
+    u32 lateBound_ = LateApplyBound; // R7 residual review: LateApplyBound clamped to the run (constructor)
+    // F16 R7 residual: route-toggle/hold=K -- the scene (library edits at run time), the slab's and route-hold-glass's library materials,
+    // the sphere mesh.
+    GpuScene* holdScene_ = nullptr;
+    u32 holdSlabMaterial_ = ~0u, holdGlassMaterial_ = ~0u, holdSphereMesh_ = ~0u;
+    void applyRouteHoldEdit(ECS& ecs, std::string_view kind);
     bool lateAwaiting_ = false, lateFailed_ = false;
     std::vector<u32> listing_;
     EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
