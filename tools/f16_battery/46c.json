@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "3d6d1f3c5147abd6b02a067163964367931b83e43f23d2ae0a5cc3c8daff6add",
+  "procedure_sha256": "2e75ba1423cc3cf6865eb25d3c4aa555c69d16b31f492ea8c2183e84e9645075",
   "gates": {},
   "steps": [
     {
@@ -1807,11 +1807,11 @@
       "row": 17,
       "type": "command",
       "owner": "G1",
-      "why": "box 43:104 (C1) and 43:110 (C3), G43.md: supersedes 17.1 (gate-direct 43-RUN, whose literal cmd stops before the diag column and expects PASS only); the six columns, the diag column (four or five toggle pairs, the joint pair and, on alpha-zero models, the alpha-edge pair per failing BLEND model), then the legacy column (G43b decision C: ClearCoatTest under legacy lighting, gate C1-LEGACY-FOOTPRINT at the two G43 texels and its control legacy-footprint-lit), then --evaluate with per-pixel attribution, the attribution-injected control and the pinned C3 exception of decision D2; f16_corpus.py locks itself",
+      "why": "box 43:104 (C1) and 43:110 (C3), G43.md: supersedes 17.1 (gate-direct 43-RUN, whose literal cmd stops before the diag column and expects PASS only); the six columns, the diag column (four or five toggle pairs, the joint pair and, on alpha-zero models, the alpha-edge pair per failing BLEND model), then the legacy column (G43b decision C and its review: every gate-43 BLEND model under legacy lighting at full-image scope, gates C1-LEGACY-BLEND (attribution) and C1-LEGACY-FOOTPRINT (every discriminating pixel: opaque cut = blend cut), the texture-transform case C1-LEGACY-TT and the layer-stack case C1-LEGACY-STACK; controls legacy-footprint-lit and legacy-tt-footprint-lit), the stack column (review item 1: TransmissionTest's GreenMask as a MASK layer stack at the grazing rig 65,0, lit; gate C1-LIT-STACK and its control lit-stack-raster) and the legacy-ovf column (review item 3: the legacy footprint under forced meshlet overflow, gate C1-LEGACY-OVERFLOW; its captures exit 1 by design), then --evaluate with per-pixel attribution, the attribution-injected control and the pinned C3 exception of decision D2; f16_corpus.py locks itself",
       "argv": [
         "zsh",
         "-c",
-        "o={STEP}/run; mkdir -p $o || exit 2; for c in c0 c1 c1x c2 c3 c4 diag legacy; do python3 -I tools/f16_corpus.py --run --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o > $o/run-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --columns c0,c1,c1x,c2,c3,c4,diag,legacy --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o"
+        "o={STEP}/run; mkdir -p $o || exit 2; for c in c0 c1 c1x c2 c3 c4 diag legacy stack legacy-ovf; do python3 -I tools/f16_corpus.py --run --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o > $o/run-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --columns c0,c1,c1x,c2,c3,c4,diag,legacy,stack,legacy-ovf --c3-override TransmissionTest={ROOT}/build/f16-defects/transmissiontest-rtoff/engine.png --out $o"
       ],
       "lock": "self",
       "expect_exit": [
@@ -1830,10 +1830,17 @@
         "^CONTROL c2-differs-c1 FAILS ",
         "^CONTROL c4-differs-c3 FAILS ",
         "^CONTROL attribution-injected (FAILS|NOT_RUN) ",
+        "^GATE C1-LEGACY-BLEND (PASS|ATTRIBUTED) ",
         "^GATE C1-LEGACY-FOOTPRINT PASS ",
         "^LEGACY ClearCoatTest texel 729,292 opaque (kept blend kept|cut blend cut)$",
         "^LEGACY ClearCoatTest texel 732,293 opaque (kept blend kept|cut blend cut)$",
-        "^CONTROL legacy-footprint-lit FAILS "
+        "^CONTROL legacy-footprint-lit FAILS ",
+        "^GATE C1-LEGACY-TT (PASS|ATTRIBUTED) ",
+        "^CONTROL legacy-tt-footprint-lit FAILS ",
+        "^GATE C1-LEGACY-STACK PASS ",
+        "^GATE C1-LIT-STACK PASS ",
+        "^CONTROL lit-stack-raster FAILS ",
+        "^GATE C1-LEGACY-OVERFLOW PASS "
       ],
       "reject_regex": [
         "^GATE \\S+ (FAIL|INVALID) ",
@@ -1928,11 +1935,11 @@
       "class": "step",
       "row": 17,
       "type": "command",
-      "why": "box 43:114 (A9 (a)-(c)), G43.md: supersedes 17.2 (gate-direct 43-APPLE9, PASS only, no diag column); the a9 column, the A9 diag column, then --evaluate --family apple9 with per-pixel attribution and the a9-attribution-injected control, into the run folder of 43.run-a7 (the a9-* folders and summary-apple9.json do not collide with the native ones, so the page and the addendum read both families from one folder)",
+      "why": "box 43:114 (A9 (a)-(c)), G43.md: supersedes 17.2 (gate-direct 43-APPLE9, PASS only, no diag column); the a9 column, the A9 diag column, then --evaluate --family apple9 with per-pixel attribution and the a9-attribution-injected control, into the run folder of 43.run-a7 (the a9-* folders and summary-apple9.json do not collide with the native ones, so the page and the addendum read both families from one folder); G43b review item 2: then the legacy column under forced Apple9 (every BLEND model, full image: gates A9-LEGACY-BLEND and A9-LEGACY-FOOTPRINT, control a9-legacy-footprint-lit)",
       "argv": [
         "zsh",
         "-c",
-        "o={STEP of 17.46c.G43-43-run-a7}/run; test -d $o/c1 || exit 2; test -e $o/summary-apple9.json && exit 2; for c in a9 diag; do python3 -I tools/f16_corpus.py --apple9 --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --out $o > $o/run-apple9-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-apple9-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --family apple9 --columns a9,diag --out $o"
+        "o={STEP of 17.46c.G43-43-run-a7}/run; test -d $o/c1 || exit 2; test -e $o/summary-apple9.json && exit 2; for c in a9 diag legacy; do python3 -I tools/f16_corpus.py --apple9 --columns $c --binary {BIN} --base-binary {ROOT}/build/f16-base/phosphor --out $o > $o/run-apple9-$c.log 2>&1; r=$?; (( r == 0 || r == 1 || r == 3 || r == 7 )) || (cat $o/run-apple9-$c.log; exit $r) || exit $r; done; python3 -I tools/f16_corpus.py --evaluate --family apple9 --columns a9,diag,legacy --out $o"
       ],
       "lock": "self",
       "expect_exit": [
@@ -1946,7 +1953,10 @@
         "^GATE A9-C2 PASS ",
         "^GATE A9-FAMILY PASS ",
         "^CONTROL a9-c1-differs FAILS ",
-        "^CONTROL a9-attribution-injected (FAILS|NOT_RUN) "
+        "^CONTROL a9-attribution-injected (FAILS|NOT_RUN) ",
+        "^GATE A9-LEGACY-BLEND (PASS|ATTRIBUTED) ",
+        "^GATE A9-LEGACY-FOOTPRINT PASS ",
+        "^CONTROL a9-legacy-footprint-lit FAILS "
       ],
       "reject_regex": [
         "^GATE \\S+ (FAIL|INVALID) ",
