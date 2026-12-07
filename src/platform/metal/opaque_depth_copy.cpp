@@ -60,6 +60,20 @@ bool OpaqueDepthCopy::pipelinesFinal() const { return pipeline_ != pipe::INVALID
 
 void OpaqueDepthCopy::prepareFrame(u32 width, u32 height, bool checkFrame) {
     checkEncoded_ = false;
+    // Rule O7 (closure attempt 7, WP EXCL): the --debug-opaque-depth readback is allocated on the first frame the check is enabled (its
+    // Debug bit) and again only when the backing size changes, never lazily at the graph build of the first check frame (frame 3).
+    if ((mask_ & Debug) != 0u && width != 0u && height != 0u && (!checkDepth_ || checkWidth_ != width || checkHeight_ != height)) {
+        context_.memory().release(checkDepth_, MemoryCategory::Other);
+        context_.memory().release(checkCopy_, MemoryCategory::Other);
+        checkWidth_  = width;
+        checkHeight_ = height;
+        const u64 bytes = static_cast<u64>(checkWidth_) * checkHeight_ * 4u;
+        checkDepth_ = context_.memory().newBuffer(bytes, MTL::ResourceStorageModeShared, MemoryCategory::Other,
+                                                  "Opaque depth copy check depth");
+        checkCopy_  = context_.memory().newBuffer(bytes, MTL::ResourceStorageModeShared, MemoryCategory::Other,
+                                                  "Opaque depth copy check copy");
+        if (!checkDepth_ || !checkCopy_) throw std::runtime_error("Opaque depth copy check readback allocation failed");
+    }
     const bool final = pipelinesFinal(); // F16 ticket 27b: one rule with the load prewarm
     update(mask_, final, checkFrame, width, height);
     if (!present()) return;
@@ -73,19 +87,9 @@ void OpaqueDepthCopy::prepareFrame(u32 width, u32 height, bool checkFrame) {
 rg::TextureRef OpaqueDepthCopy::addToGraph(rg::RenderGraph& graph, rg::TextureRef source, rg::TextureRef finalDepth) {
     copy_ = {};
     if (!present()) return {};
-    if (checkPresent() && (!checkDepth_ || checkWidth_ != width() || checkHeight_ != height())) {
-        // Allocated at the graph build of a check frame (the extent exists only per frame); the timing arm has no check frame.
-        context_.memory().release(checkDepth_, MemoryCategory::Other);
-        context_.memory().release(checkCopy_, MemoryCategory::Other);
-        checkWidth_  = width();
-        checkHeight_ = height();
-        const u64 bytes = static_cast<u64>(checkWidth_) * checkHeight_ * 4u;
-        checkDepth_ = context_.memory().newBuffer(bytes, MTL::ResourceStorageModeShared, MemoryCategory::Other,
-                                                  "Opaque depth copy check depth");
-        checkCopy_  = context_.memory().newBuffer(bytes, MTL::ResourceStorageModeShared, MemoryCategory::Other,
-                                                  "Opaque depth copy check copy");
-        if (!checkDepth_ || !checkCopy_) throw std::runtime_error("Opaque depth copy check readback allocation failed");
-    }
+    // prepareFrame allocated the readback at this frame's extent (the check frame's Debug bit is set by then).
+    if (checkPresent() && (!checkDepth_ || checkWidth_ != width() || checkHeight_ != height()))
+        throw std::runtime_error("Opaque depth copy check readback does not match the frame extent");
     copy_ = addOpaqueDepthCopyPasses(
         graph, *this, source, finalDepth, [this, source](rg::PassContext& ctx) { encodeCopy(ctx, source); },
         [this, finalDepth](rg::PassContext& ctx) { encodeCheck(ctx, finalDepth); });

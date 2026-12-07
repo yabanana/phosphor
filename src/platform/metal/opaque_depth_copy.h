@@ -21,7 +21,8 @@ class PipelineCache;
 // (no argument table, no pipeline, no pass).
 //
 // --debug-opaque-depth N: on check frames a Blit pass "Opaque depth copy check" copies the depth and the copy into two shared
-// buffers, the CPU compares them word by word after the frame has completed (compareCheck, behind a waitIdle).
+// buffers (allocated by prepareFrame on the first frame the check is enabled, rule O7), the CPU compares them word by word after the
+// frame has completed (compareCheck, behind a waitIdle).
 //
 // The state machine (consumers, version, bytes, deferred frames) is OpaqueDepthCopyState in renderer/opaque_depth_copy_rules.h,
 // unit-tested without a GPU.
