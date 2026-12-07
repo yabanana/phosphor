@@ -1059,3 +1059,67 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
     CHECK(countOf(denoise, "returnfeatures.serve(pipelines,slot,handle,lobeMask,[&]{returnlobeKernelDesc(name);});") == 1u); // one descriptor
     CHECK(countOf(direct, "u32activationUnion(constSceneStore&s)const{returns.featureUnion()!=0u&&lobeUnion(s)==0u?s.featureUnion():0u;}") == 1u);
 }
+
+TEST_CASE("F16 R7 third review 1: one hold per list-bit value -- a routed load's TRANSPARENCY_BLEND twin holds the un-routing frame") {
+    // The visibility overflow fallback's shape (route-toggle/blend=1/solo=1, measured on 0a8b7ccf): R7 keeps the FULL union on the
+    // fallback, so frame 0 serves the full-union base while the load prewarmed the twins of the union-0 base.  Frame 0 is held by the
+    // load's routed twin (equal bits); the un-routing frame (BLEND) asks for the full-union base's BLEND twin, never requested before:
+    // the load's final BLEND twin of the union-0 base (same functions and attachments, equal bits) serves it.
+    const u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    SkipCache cache;
+    const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
+    OverflowSkipPipelines owner("Visibility overflow fallback");
+    owner.setListBits(routedBits);
+    owner.request(cache, unionZero, true); // the load: routed twin and BLEND twin of the union-0 base, both final
+    REQUIRE(cache.waits == 2u);
+    owner.setFrame(true, false, true);
+    const pipe::PipelineHandle frame0 = owner.serve(cache, full); // the load's routed twin holds
+    CHECK(frame0 != full);
+    CHECK(owner.holds() == 1u);
+    const pipe::PipelineHandle fullRouted = cache.lastRequested;
+    REQUIRE(fullRouted != frame0);
+    cache.finals.insert(fullRouted);
+    CHECK(owner.serve(cache, full) == fullRouted); // the full-union routed twin is final: now held for the routed bits
+    owner.setListBits(TRANSPARENCY_BLEND);         // the un-routing edit, never held by the gate
+    const pipe::PipelineHandle unrouted = owner.serve(cache, full);
+    CHECK(unrouted != full);
+    CHECK(cache.isFinal(unrouted));
+    CHECK(owner.misses() == 0u);
+    const pipe::PipelineHandle fullBlend = cache.lastRequested;
+    REQUIRE(fullBlend != unrouted);
+    cache.finals.insert(fullBlend);
+    CHECK(owner.serve(cache, full) == fullBlend);
+    owner.setListBits(routedBits); // re-routing: the routed twin of the full-union base serves at once
+    CHECK(owner.serve(cache, full) == fullRouted);
+    CHECK(owner.misses() == 0u);
+    CHECK(cache.waits == 2u); // nothing waited for at run time
+
+    SUBCASE("each hold keeps its key: a key change drops both load holds (one drop each), and a later load replaces every hold") {
+        SkipCache keyed;
+        const pipe::PipelineHandle zero = keyed.addBase(receiverBase(0u)), feat = keyed.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines di("Material lighting receivers");
+        di.setListBits(routedBits);
+        di.request(keyed, zero, true);
+        di.resetHoldKey();
+        di.setHoldKey(0u); // both load holds adopt the first key
+        CHECK(di.keyDrops() == 0u);
+        di.setHoldKey(1u); // the guide is allocated
+        CHECK(di.keyDrops() == 2u);
+        di.setFrame(true, false, true);
+        di.setListBits(TRANSPARENCY_BLEND);
+        CHECK(di.serve(keyed, feat) == feat); // no hold crosses the key
+        CHECK(di.misses() == 1u);
+        // A routed hold of an earlier scene does not survive the next load's prewarm (which replaces the holds, as before).
+        SkipCache two;
+        const pipe::PipelineHandle a = two.addBase(receiverBase(0u)), b = two.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines reload("Visibility overflow fallback");
+        reload.setListBits(routedBits);
+        reload.request(two, a, true);
+        reload.setListBits(TRANSPARENCY_BLEND);
+        reload.request(two, a, true); // the next scene: a BLEND-only load
+        reload.setFrame(true, false, true);
+        reload.setListBits(routedBits);
+        CHECK(reload.serve(two, b) == b); // the earlier scene's routed hold is gone
+        CHECK(reload.misses() == 1u);
+    }
+}

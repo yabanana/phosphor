@@ -131,15 +131,17 @@ public:
     /// the last guide-release point).  Only the hold of the load prewarm (request with loading), made before any key of the scene is known,
     /// adopts the next key.  The DI receivers key it on the lobe guide's existence, so a twin that writes the guide is never encoded after
     /// the guide is released, nor one that writes none after it is allocated.
+    /// Third review: every hold (one per list-bit value) follows these rules on its own; each dropped hold counts in keyDrops().
     void setHoldKey(u32 key) {
-        if (heldTwin_ != pipe::INVALID_PIPELINE) {
-            if (heldKeyed_ && heldKey_ != key) {
-                heldTwin_ = heldBase_ = pipe::INVALID_PIPELINE;
-                heldKeyed_            = false;
+        for (auto& entry : held_) {
+            Hold& hold = entry.second;
+            if (hold.twin == pipe::INVALID_PIPELINE) continue;
+            if (hold.keyed && hold.key != key) {
+                hold = Hold{};
                 ++keyDrops_;
-            } else if (!heldKeyed_) { // the load prewarm's hold
-                heldKey_   = key;
-                heldKeyed_ = true;
+            } else if (!hold.keyed) { // a load prewarm's hold
+                hold.key   = key;
+                hold.keyed = true;
             }
         }
         holdKey_ = key;
@@ -172,11 +174,17 @@ private:
     u32 listBits_ = TRANSPARENCY_BLEND; // F16 ticket 24: TRANSPARENT_LIST_BITS until the lane sets the frame's bits
     pipe::PipelineHandle lastTwin_ = pipe::INVALID_PIPELINE;
     pipe::PipelineHandle lastBase_ = pipe::INVALID_PIPELINE; // F16 ticket 22: the base of the last serve() (ticket 22c: or of the load prewarm before it)
-    // The last final twin this owner encoded or waited for at the load, with its base and list bits (the hold of serve()).
-    pipe::PipelineHandle heldTwin_ = pipe::INVALID_PIPELINE, heldBase_ = pipe::INVALID_PIPELINE;
-    u32 heldBits_ = 0;
+    // The holds of serve(): per list-bit value, the last final twin this owner encoded or waited for at the load, with its base and the
+    // key stored with it (F16 R7 second review, finding 2).  F16 R7 third review, finding 1: one per value, so the TRANSPARENCY_BLEND twin
+    // a routed load waits for still holds the frame an un-routing edit (never held by the gate) takes the bits to BLEND, after the
+    // routed bits served a newer base.  A load prewarm replaces every hold (the single hold it overwrote before).
+    struct Hold {
+        pipe::PipelineHandle twin = pipe::INVALID_PIPELINE, base = pipe::INVALID_PIPELINE;
+        u32 key = 0;
+        bool keyed = false;
+    };
+    std::unordered_map<u32, Hold> held_;
     u32 holdKey_ = 0; bool keyed_ = false; u64 keyDrops_ = 0; // F16 R7: setHoldKey()
-    u32 heldKey_ = 0; bool heldKeyed_ = false;                 // F16 R7 (second review, finding 2): the key stored with the hold
     u64 misses_ = 0, warnings_ = 0, holds_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
 };

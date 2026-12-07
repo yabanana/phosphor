@@ -108,17 +108,20 @@ void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHand
     lastTwin_ = twinOf(cache, base); // prewarm: the twin of the pass's base pipeline, waited for at the scene load
     if (lastTwin_ != pipe::INVALID_PIPELINE) {
         cache.waitReady(lastTwin_);
-        heldTwin_  = lastTwin_;
-        heldBase_  = base;
-        heldBits_  = listBits_;
-        heldKeyed_ = false; // F16 R7 (second review, finding 2): made before the scene's first key; the first setHoldKey() adopts it
+        held_.clear(); // the load's holds replace every earlier one
+        // F16 R7 (second review, finding 2): made before the scene's first key; the first setHoldKey() adopts it
+        held_[listBits_] = Hold{lastTwin_, base, 0u, false};
     }
     // F16 R7 (third review, finding 1): a routed load (RASTER_TRANSPORT in its bits) can lose its last routed instance through an edit the
     // BLEND gate never holds (removing BLEND, SceneStore::setMaterial): when another blended material keeps the list, the same frame
-    // carries TRANSPARENCY_BLEND, so that twin is waited for at the load too.
+    // carries TRANSPARENCY_BLEND, so that twin is waited for at the load too, and held: an owner whose frames serve a base other than
+    // the load's (the visibility fallback's full-union base, R7) finds it when that frame asks for a twin not requested before.
     if ((listBits_ & TRANSPARENCY_RASTER_TRANSPORT) != 0u) {
         const pipe::PipelineHandle blendTwin = twinFor(cache, base, TRANSPARENCY_BLEND);
-        if (blendTwin != pipe::INVALID_PIPELINE) cache.waitReady(blendTwin);
+        if (blendTwin != pipe::INVALID_PIPELINE) {
+            cache.waitReady(blendTwin);
+            if (lastTwin_ != pipe::INVALID_PIPELINE) held_[TRANSPARENCY_BLEND] = Hold{blendTwin, base, 0u, false};
+        }
     }
 }
 
@@ -136,26 +139,24 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
     const bool valid = lastTwin_ != pipe::INVALID_PIPELINE;
     switch (overflowSkipServe(skip_, valid, valid && cache.isFinal(lastTwin_))) {
     case OverflowSkipServe::Twin:
-        served_   = true;
-        warned_   = false;
-        heldTwin_  = lastTwin_;
-        heldBase_  = base;
-        heldBits_  = listBits_;
-        heldKey_   = holdKey_; // F16 R7 (second review, finding 2): the key of the frame that encoded it
-        heldKeyed_ = keyed_;
+        served_ = true;
+        warned_ = false;
+        held_[listBits_] = Hold{lastTwin_, base, holdKey_, keyed_}; // F16 R7 (second review, finding 2): the key of the frame that encoded it
         return lastTwin_;
-    case OverflowSkipServe::Miss:
+    case OverflowSkipServe::Miss: {
         // F16 battery attempt 5 (18.09a.d1): the feature-specialised base became final one frame before its twin; the last final
         // twin of a base that differs only in constants skips the same instances with the same attachments, so it serves instead.
-        // Never under the control or for an owner that is not armed: those encode the base by design.
-        if (armed_ && !control_ && heldTwin_ != pipe::INVALID_PIPELINE && heldBase_ != base && heldBits_ == listBits_ &&
-            cache.isFinal(heldTwin_) &&
-            sameButConstants(cache.descriptor(heldBase_), cache.descriptor(base))) {
+        // Never under the control or for an owner that is not armed: those encode the base by design.  F16 R7 third review: the hold
+        // of the frame's list bits (equal bits, as before).
+        const auto hold = held_.find(listBits_);
+        if (armed_ && !control_ && hold != held_.end() && hold->second.twin != pipe::INVALID_PIPELINE && hold->second.base != base &&
+            cache.isFinal(hold->second.twin) &&
+            sameButConstants(cache.descriptor(hold->second.base), cache.descriptor(base))) {
             if (holds_++ == 0)
                 LOG_INFO("%s: the twin of the served base is not final yet; the final twin of an earlier base (same functions and attachments) serves",
                          pass_);
             served_ = true;
-            return heldTwin_;
+            return hold->second.twin;
         }
         ++misses_;
         if (!warned_) {
@@ -164,6 +165,7 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
             ++warnings_;
         }
         return base;
+    }
     case OverflowSkipServe::Base: break;
     }
     warned_ = false;
