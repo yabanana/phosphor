@@ -800,11 +800,15 @@ class Matrix(Env):
 
     def test_f16_46_a_timeout_fails_the_matrix_row_and_the_logged_flips_are_published(self):
         # The flip waited the bound (or the run ended with one due): the engine exits 1 with its line; the row FAILS with the rig's key.
-        for line, text in ((timeout_line(held=900, frame=1049, ended=False), "held=900 (csm: a flip waited the 900-update bound)"),
-                           (timeout_line(held=420, frame=719), "held=420 (csm: the run ended with a flip still due)")):
-            with self.subTest(line=line):
+        # Both (device run with --debug-pipeline-delay 1200 --frames 1200: the bound at frame 1199, then a flip still due at 1320).
+        cases = (([timeout_line(held=900, frame=1049, ended=False)], "held=900 (csm: a flip waited the 900-update bound)"),
+                 ([timeout_line(held=420, frame=719)], "held=420 (csm: the run ended with a flip still due)"),
+                 ([timeout_line(held=900, frame=1199, ended=False), timeout_line(held=119, frame=1320)],
+                  "held=900 (csm: a flip waited the 900-update bound; the run ended with a flip still due (held 119))"))
+        for lines, text in cases:
+            with self.subTest(lines=lines):
                 shutil.rmtree(self.out, ignore_errors=True)
-                code, summary = self.run_rig("matrix-csm", {"runs": {"main": hitch_run(extra_log=[line], exit=1)}})
+                code, summary = self.run_rig("matrix-csm", {"runs": {"main": hitch_run(extra_log=lines, exit=1)}})
                 self.assert_verdict(code, summary, 1, f"ACTIVATION RIG TIMEOUT key=matrix-csm {text}")
         # A deferred flip: the warm row publishes the logged flips (measured indices), the period's stay beside them.
         shutil.rmtree(self.out, ignore_errors=True)

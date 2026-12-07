@@ -122,10 +122,14 @@ class RigTimeout(Exception):
         self.name, self.lines = name, lines
 
     def reason(self, rig, control):
-        held = max(int(line.group(2)) for line in self.lines)
-        ended = any(line.group(4) for line in self.lines)
-        return (f"ACTIVATION RIG TIMEOUT key={rig}{'/' + control if control else ''} held={held} ({self.name}: "
-                + ("the run ended with a flip still due" if ended else f"a flip waited the {held}-update bound") + ")")
+        # A bound line names the bound (its held count); a run-end line names the cut; a run with both (device, delay 1200: the bound
+        # at frame 1199, then a flip still due at 1320) names both, each with its own held count.
+        bound = [int(line.group(2)) for line in self.lines if not line.group(4)]
+        ended = [int(line.group(2)) for line in self.lines if line.group(4)]
+        parts = [f"a flip waited the {max(bound)}-update bound"] if bound else []
+        parts += [f"the run ended with a flip still due (held {ended[-1]})" if bound else "the run ended with a flip still due"] if ended else []
+        held = max(bound) if bound else ended[-1]
+        return f"ACTIVATION RIG TIMEOUT key={rig}{'/' + control if control else ''} held={held} ({self.name}: {'; '.join(parts)})"
 
 
 class Context:
