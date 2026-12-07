@@ -395,7 +395,7 @@ TEST_CASE("F16 closure OIT5 fourth-sixth review item 1: a forced full, a realloc
     const std::string stage = bodyAfter(code, "u64GpuSceneBuffers::stageFrame(constSceneStore&store){");
     REQUIRE_FALSE(stage.empty());
     const std::string decide =
-        "constu32route=wholeUploadReason(st.forcedFull,reallocated,st.oneOffFull,st.uploadBytes,ring.frameBytes,ring.capacity);";
+        "constu32route=wholeGate_.route(++stagedSyncs_,st.forcedFull,reallocated,st.uploadBytes,ring.frameBytes,ring.capacity);";
     const std::string whole = "if(route!=WholeUploadNone){";
     const std::string tail = "lastWholeUpload_=route;context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();"
                              "returnwhole;";

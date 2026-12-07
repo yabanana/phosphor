@@ -20,11 +20,10 @@ enum WholeUploadReason : u32 {
     WholeUploadNone    = 0,
     WholeUploadForced  = 1u << 0, // a forced full: the previous iteration's sync never reached the GPU (SceneSyncStats::forcedFull)
     WholeUploadRealloc = 1u << 1, // a persistent scene buffer was (re)allocated: every buffer is re-sent
-    // Sixth review item 1: a sync with a ONE-OFF whole copy (SceneSyncStats::oneOffFull: a build, a structure change such as a
-    // bucket relocation, a capacity change inside the GPU's 1.5x slot slack, the first dirty-fraction promotion after a quiet
-    // spell) whose frame-ring bytes (records, full copies, motion parent queue, structure buffers: SceneSyncStats::uploadBytes)
-    // plus what the frame already staged exceed wholeUploadThresholdBytes(); at 1M instances ~90 MB per full buffer.  Steady
-    // promotion (more than 1/8 dirty on consecutive syncs) stays in the frame ring: it grows once, in the warm-up.
+    // Sixth review item 1, seventh review rule: a sync whose frame-ring bytes (records, full copies, motion parent queue,
+    // structure buffers: SceneSyncStats::uploadBytes) plus what the frame already staged exceed wholeUploadThresholdBytes(),
+    // whatever the cause (structure change, relocation, slack growth, dirty-fraction promotion, rebuild), with no other such
+    // sync and no staging-route load in the previous kWholeUploadWindowSyncs syncs (WholeUploadGate).
     WholeUploadThreshold = 1u << 2,
 };
 
@@ -32,27 +31,57 @@ enum WholeUploadReason : u32 {
 /// bytes (UploadRing::allocate grows to max(2 x capacity, 4 x the overflowing frame's bytes)) with three frames in flight
 /// (METAL_FRAMES_IN_FLIGHT): a frame staging more than a quarter can find no room while the other in-flight frames hold theirs,
 /// and then takes a one-off "Upload overflow" buffer (an allocation in a measured frame, O7), a permanent ring growth and a hitch.
-/// 32 MiB of the default 128 MiB ring: Sponza and the 20K / 100K benches stay far below; at 1M only full instance-sized copies
-/// (~80 B x 1.1M slots each) cross it, the structure buffers alone (~8 MB) do not.
+/// 32 MiB of the default 128 MiB ring.  Measured with bench 8's defaults (SceneStore build sync, every buffer whole): 20K
+/// instances 6.2 MB (25K slots) -- far below; 100K 31.0 MB = 29.6 MiB (125K slots: the three slot-sized buffers alone, 240 B per
+/// slot, are 28.6 MiB), only 2.4 MiB (7.5 %) under the threshold, so a 100K sync copying every buffer whole while the frame has
+/// staged a few MiB already is a candidate; 1M 310 MB (1.25M slots): one full instance-sized copy (80 B x 1.25M = 100 MB) is a
+/// candidate alone, the structure buffers alone (~8 MB) are not.
 inline constexpr u64 wholeUploadThresholdBytes(u64 ringCapacity) { return ringCapacity / 4; }
 
-/// Sixth review refinement: a dirty-fraction promotion (a buffer copied whole because more than 1/8 of it is dirty) is steady
-/// traffic when another promotion happened within this many syncs, else a one-off spike (SceneSyncStats::oneOffFull).  A
-/// --dynamic-cpu P workload above the promotion fraction promotes on most syncs (measured at 1M: P = 25 on 3 syncs in 4, P = 100
-/// on every sync): the frame ring grows for it once, in the warm-up, and no frame waits for the GPU.  60 syncs (about a second at
-/// 60 Hz) leave a wide margin over such periods; a spike after a quiet second (a spawn burst) goes through the staging ring once.
-inline constexpr u32 kSteadyPromotionSyncs = 60;
+/// Seventh review: the window of the threshold rule, in stageFrame syncs (about a second at 60 Hz).  At most one threshold
+/// staging per window, structurally: heavy traffic that recurs within it (steady dirty-fraction promotion, a structure change
+/// every frame, a burst followed by more) stays in the frame ring.
+inline constexpr u64 kWholeUploadWindowSyncs = 60;
 
-/// The route of one GpuSceneBuffers::stageFrame (WholeUploadReason bits, 0 = the frame ring): a forced full and a reallocation
-/// always take the whole-mirror route; otherwise a sync with a one-off whole copy takes it when its frame-ring bytes plus the
-/// bytes the frame already allocated in the ring exceed the threshold.  Steady traffic (oneOffFull false) always stays in the
-/// frame ring, however large: a one-off dirty spike that recurs within kSteadyPromotionSyncs grows the ring (O7 shows it).
-inline constexpr u32 wholeUploadReason(bool forced, bool reallocated, bool oneOffFull, u64 stageBytes, u64 ringFrameBytes,
-                                       u64 ringCapacity) {
-    const u32 reasons = (forced ? u32(WholeUploadForced) : 0u) | (reallocated ? u32(WholeUploadRealloc) : 0u);
-    if (reasons != 0) return reasons;
-    return oneOffFull && stageBytes + ringFrameBytes > wholeUploadThresholdBytes(ringCapacity) ? u32(WholeUploadThreshold) : 0u;
-}
+/// The route of every GpuSceneBuffers::stageFrame (WholeUploadReason bits, 0 = the frame ring), one rate-based rule:
+///  * a forced full or a reallocation always takes the whole-mirror staging route (one-off by nature; capacity grows
+///    geometrically);
+///  * any other sync whose frame-ring bytes plus the frame's already-allocated ring bytes exceed a quarter of the ring is a
+///    threshold candidate, whatever its cause; it takes the staging route only when no other candidate and no staging-route load
+///    occurred in the previous kWholeUploadWindowSyncs syncs, else it stays in the frame ring -- steady heavy traffic, for which
+///    the ring grows once (an O7 allocation when that happens in measured frames: visible, never a waitIdle per frame);
+///  * every candidate (staged or not) and every staging-route load -- a bench switch's loadScene, a forced full, a reallocation --
+///    restarts the window (noteLoad), so the first promotion right after a switch does not block on a second whole upload; such a
+///    frame may grow the ring right after the load frame (load frames are excluded from measurement, D5).
+/// The window is keyed on candidates, never on small per-buffer promotions below the threshold.  Portable: unit-tested.
+class WholeUploadGate {
+public:
+    /// The route of stageFrame sync number `sync` (strictly increasing, from 1).
+    u32 route(u64 sync, bool forced, bool reallocated, u64 stageBytes, u64 ringFrameBytes, u64 ringCapacity) {
+        const u32 reasons = (forced ? u32(WholeUploadForced) : 0u) | (reallocated ? u32(WholeUploadRealloc) : 0u);
+        if (reasons != 0) {
+            noteLoad(sync);
+            return reasons;
+        }
+        if (stageBytes + ringFrameBytes <= wholeUploadThresholdBytes(ringCapacity)) return WholeUploadNone;
+        const bool quiet = !seen_ || sync - last_ > kWholeUploadWindowSyncs;
+        noteLoad(sync);
+        if (!quiet) ++frameRingCandidates_;
+        return quiet ? u32(WholeUploadThreshold) : u32(WholeUploadNone);
+    }
+    /// A staging-route load at sync `sync` (loadAll: a bench switch's loadScene; route() notes forced / realloc / threshold).
+    void noteLoad(u64 sync) {
+        seen_ = true;
+        last_ = sync;
+    }
+    /// Candidates that stayed in the frame ring (another candidate or load within the window).
+    [[nodiscard]] u32 frameRingCandidates() const { return frameRingCandidates_; }
+
+private:
+    bool seen_ = false;
+    u64  last_ = 0;
+    u32  frameRingCandidates_ = 0;
+};
 
 /// "forced", "realloc", "forced+realloc", "threshold" ("none" for 0): the reason of a scene.full_upload_frames entry.
 inline std::string wholeUploadReasonName(u32 reasons) {

@@ -5,7 +5,6 @@
 #include "platform/metal/gpu_memory.h"
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
-#include "renderer/scene_upload_route.h"
 
 #include <algorithm>
 #include <cstring>
@@ -270,6 +269,7 @@ u64 GpuSceneBuffers::loadAll(const SceneStore& store) {
     // a reallocation of any buffer -- materials, buckets, commands, CSR, motion -- or a forced full); the next queue 0 lists every
     // root with children, as after a full instance copy, so the children of static roots are recomputed.
     wholeMirrorPending_ = true;
+    wholeGate_.noteLoad(stagedSyncs_); // seventh review: a staging-route load restarts the threshold window (switch, forced, realloc)
     return bytes;
 }
 
@@ -308,15 +308,22 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
             if (!scatters_[i].dst) scatters_[i].dst = i == 0 ? instances_ : i == 1 ? materials_ : i == 2 ? nodes_ : i == 3 ? motions_ : materials_;
         }
     };
-    // Sixth review item 1: a sync with a one-off whole copy that would stage more than a quarter of the frame ring takes the same
-    // route -- not only a reallocation or a forced full: full instance / node / motion copies without a reallocation (a bucket
-    // relocation inside the GPU's 1.5x slot slack: the store's slot end grows exactly, so capacityChanged_ does not mean a GPU
-    // reallocation; a rebuild; a first dirty spike) staged ~300 MB at 1M instances through the 128 MiB ring (overflow buffers, a
-    // permanent growth).  Steady promotion (more than 1/8 dirty sync after sync, SceneSyncStats::oneOffFull false) stays in the
-    // frame ring: it grows once, in the warm-up, instead of a waitIdle every frame (sixth review refinement).  uploadBytes is
-    // exactly what the frame-ring route below writes (test_scene_store.cpp checks it over churn).
+    // Sixth review item 1, seventh review rule (WholeUploadGate, renderer/scene_upload_route.h): besides a forced full or a
+    // reallocation, a sync that would stage more than a quarter of the frame ring (full instance / node / motion copies without a
+    // reallocation: a relocation inside the GPU's 1.5x slot slack, a rebuild, a dirty spike -- ~300 MB at 1M through the 128 MiB
+    // ring: overflow buffers, a permanent growth) takes the staging route, but only when no other such sync and no staging-route
+    // load happened in the previous 60 syncs; heavy traffic that recurs stays in the frame ring, which grows once (never a
+    // waitIdle per frame).  uploadBytes is exactly what the frame-ring route below writes (test_scene_store.cpp checks it).
     const LinearRing::Stats ring = context_.frameUploads().stats();
-    const u32 route = wholeUploadReason(st.forcedFull, reallocated, st.oneOffFull, st.uploadBytes, ring.frameBytes, ring.capacity);
+    const u32 route = wholeGate_.route(++stagedSyncs_, st.forcedFull, reallocated, st.uploadBytes, ring.frameBytes, ring.capacity);
+    if (route == WholeUploadNone && st.uploadBytes + ring.frameBytes > wholeUploadThresholdBytes(ring.capacity)) {
+        const u32 n = wholeGate_.frameRingCandidates();
+        if (n <= 3 || (n & (n - 1)) == 0)
+            LOG_INFO("GPU scene buffers: %llu bytes to stage, over a quarter of the frame upload ring (%llu bytes), within %llu "
+                     "syncs of the last whole upload: they stay in the frame ring (%u such frames)",
+                     static_cast<unsigned long long>(st.uploadBytes + ring.frameBytes), static_cast<unsigned long long>(ring.capacity),
+                     static_cast<unsigned long long>(kWholeUploadWindowSyncs), n);
+    }
     if (route != WholeUploadNone) {
         // The whole mirror, through loadAll's staging path: a buffer was replaced mid-run (structure growth: identity and queue
         // headers are rebuilt there too), or the forced full after an unacquired iteration (F16 closure, OIT5, fourth review

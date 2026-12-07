@@ -4,7 +4,6 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
 #include "renderer/raster_transport_math.h"
-#include "renderer/scene_upload_route.h"
 #include "renderer/transmission_route.h"
 #include "renderer/transparent_candidates.h"
 #include "scene/components.h"
@@ -133,7 +132,6 @@ struct SceneStore::Impl {
     u32  meshCount_ = 0;
     u32  frame_ = 0;
     u32  buildStamp_ = 0;
-    u32  lastPromotion_ = 0; // F16 closure (OIT5, sixth review refinement): frame_ of the last dirty-fraction promotion (0: none)
 
     std::vector<Ent> ent_;
 
@@ -260,6 +258,7 @@ struct SceneStore::Impl {
     void growSlots(u32 newEnd) {
         if (newEnd <= instances_.size()) return;
         growVector(instances_, newEnd);
+        growVector(wholeRoots_, newEnd); // F16 closure (OIT5, seventh review item 5): reserved with the slots, from the load on
         growVector(nodes_, newEnd);
         growVector(motions_, newEnd);
         growVector(slotEntity_, newEnd);
@@ -952,7 +951,6 @@ struct SceneStore::Impl {
         // F16 closure (OIT5, fifth review item 5): a pending whole-upload request belongs to the dropped mirror (a clear before a
         // bench switch, or a rebuild, which uploads everything anyway).
         fullRequested_ = false;
-        lastPromotion_ = 0; // sixth review refinement: the new mirror's first promotion is a one-off again
         built_ = false;
     }
 
@@ -1159,15 +1157,6 @@ struct SceneStore::Impl {
         deltas(capacityChanged_, motDirty_, motions_, motRecs_, stats_.fullMotions, stats_.motionRecords);
         deltas(matCapChanged_, matDirty_, materials_, matRecs_, stats_.fullMaterials, stats_.materialRecords);
         deltas(extCapChanged_, extDirty_, ext_, extRecs_, stats_.fullExtensions, stats_.extensionRecords);
-        // F16 closure (OIT5, sixth review refinement): a whole copy only from the dirty fraction is steady traffic unless no other
-        // promotion happened in the previous kSteadyPromotionSyncs syncs; every other whole copy is a one-off event.  The upload
-        // route stages one-off copies past a quarter of the frame ring through the staging ring; steady ones stay in the frame ring.
-        stats_.dirtyPromoted = !fullAll_ && ((!capacityChanged_ && (stats_.fullInstances || stats_.fullNodes || stats_.fullMotions)) ||
-                                             (!matCapChanged_ && stats_.fullMaterials) || (!extCapChanged_ && stats_.fullExtensions));
-        const bool firstPromotion =
-            stats_.dirtyPromoted && (lastPromotion_ == 0 || frame_ - lastPromotion_ > kSteadyPromotionSyncs);
-        if (stats_.dirtyPromoted) lastPromotion_ = frame_;
-        stats_.oneOffFull = stats_.structure || capacityChanged_ || matCapChanged_ || extCapChanged_ || firstPromotion;
 
         // Dirty roots (GPU queue 0): parents whose descendants must be recomputed.
         dirtyRoots_.clear();

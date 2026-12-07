@@ -470,94 +470,240 @@ TEST_CASE("scene store: uploadBytes is exactly the frame-ring bytes of the stage
     CHECK(fullFrames > 0u);
 }
 
-TEST_CASE("scene upload route: forced and realloc always, otherwise a one-off sync past a quarter of the frame ring (F16 closure OIT5 "
-          "sixth review item 1 and refinement)") {
+TEST_CASE("scene upload route: forced and realloc always; a past-quarter candidate is staged only when first in 60 syncs (F16 "
+          "closure OIT5 sixth review item 1, seventh review)") {
     constexpr u64 ring = 128ull << 20; // the default frame upload ring
+    constexpr u64 over = (32ull << 20) + 1;
     CHECK(wholeUploadThresholdBytes(ring) == 32ull << 20);
-    CHECK(wholeUploadReason(false, false, true, 0, 0, ring) == WholeUploadNone);
-    CHECK(wholeUploadReason(false, false, true, 32ull << 20, 0, ring) == WholeUploadNone); // at the threshold: the frame ring
-    CHECK(wholeUploadReason(false, false, true, (32ull << 20) + 1, 0, ring) == WholeUploadThreshold);
-    CHECK(wholeUploadReason(false, false, true, 30ull << 20, 3ull << 20, ring) == WholeUploadThreshold); // the frame's earlier bytes count
-    CHECK(wholeUploadReason(true, false, false, 0, 0, ring) == WholeUploadForced);
-    CHECK(wholeUploadReason(false, true, false, 0, 0, ring) == WholeUploadRealloc);
-    CHECK(wholeUploadReason(true, true, true, 1ull << 30, 0, ring) == (WholeUploadForced | WholeUploadRealloc)); // no threshold bit then
+    CHECK(kWholeUploadWindowSyncs == 60u);
+    WholeUploadGate g;
+    CHECK(g.route(1, false, false, 0, 0, ring) == WholeUploadNone);
+    CHECK(g.route(2, false, false, 32ull << 20, 0, ring) == WholeUploadNone); // at the threshold: not a candidate
+    CHECK(g.route(3, false, false, over, 0, ring) == WholeUploadThreshold);   // the first candidate: staged
+    CHECK(g.route(4, false, false, over, 0, ring) == WholeUploadNone);        // the next within the window: the frame ring
+    CHECK(g.frameRingCandidates() == 1u);
+    CHECK(g.route(64, false, false, over, 0, ring) == WholeUploadNone);       // 60 syncs after sync 4: inside, and it refreshes
+    CHECK(g.route(125, false, false, over, 0, ring) == WholeUploadThreshold); // 61 after sync 64
+    CHECK(g.route(126, false, false, 1ull << 20, 0, ring) == WholeUploadNone); // small syncs never touch the window
+    CHECK(g.route(186, false, false, over, 0, ring) == WholeUploadThreshold); // 61 after sync 125
+    CHECK(g.frameRingCandidates() == 2u);
+    WholeUploadGate h; // the frame's earlier ring bytes count
+    CHECK(h.route(1, false, false, 30ull << 20, 3ull << 20, ring) == WholeUploadThreshold);
+    // Forced and realloc: always the staging route (no threshold bit), inside the window too; they open it.
+    WholeUploadGate f;
+    CHECK(f.route(1, true, false, 0, 0, ring) == WholeUploadForced);
+    CHECK(f.route(2, false, false, over, 0, ring) == WholeUploadNone);
+    CHECK(f.route(3, false, true, 0, 0, ring) == WholeUploadRealloc);
+    CHECK(f.route(4, true, true, 1ull << 30, 0, ring) == (WholeUploadForced | WholeUploadRealloc));
+    CHECK(f.route(65, false, false, over, 0, ring) == WholeUploadThreshold); // 61 after the last load
+    // A staging-route load (a bench switch's loadScene at sync count 0) opens it as well.
+    WholeUploadGate l60, l61;
+    l60.noteLoad(0);
+    l61.noteLoad(0);
+    CHECK(l60.route(60, false, false, over, 0, ring) == WholeUploadNone);
+    CHECK(l61.route(61, false, false, over, 0, ring) == WholeUploadThreshold);
     CHECK(wholeUploadReasonName(WholeUploadThreshold) == "threshold");
     CHECK(wholeUploadReasonName(WholeUploadForced | WholeUploadRealloc) == "forced+realloc");
-    // At 1M instances (~1.1M slots) one full instance copy alone crosses it; the 20K bench's whole mirror does not.
-    CHECK(wholeUploadReason(false, false, true, 1100000ull * sizeof(GPUInstance), 0, ring) == WholeUploadThreshold);
-    CHECK(wholeUploadReason(false, false, true, 25000ull * 3 * sizeof(GPUInstance), 0, ring) == WholeUploadNone);
-    // Refinement: steady traffic (no one-off whole copy) stays in the frame ring however large -- 113 MiB of full copies per frame
-    // at 1M with --dynamic-cpu 100 (docs/perf-log.md) grow the ring once, in the warm-up, instead of a waitIdle every frame.
-    CHECK(wholeUploadReason(false, false, false, 113ull << 20, 0, ring) == WholeUploadNone);
-    CHECK(wholeUploadReason(false, false, false, 1ull << 30, 64ull << 20, ring) == WholeUploadNone);
+    // Bench 8 (build syncs, every buffer whole; scene_upload_route.h): at 1M (1.25M slots) one full instance copy alone is a
+    // candidate; the 20K whole mirror (6.2 MB) is not; the 100K one (31.0 MB) is not alone, but is with 2.6 MB more in the frame.
+    WholeUploadGate m;
+    CHECK(m.route(1, false, false, 1250008ull * sizeof(GPUInstance), 0, ring) == WholeUploadThreshold);
+    CHECK(m.route(100, false, false, 6219484ull, 0, ring) == WholeUploadNone);
+    CHECK(m.route(101, false, false, 31013216ull, 0, ring) == WholeUploadNone);
+    CHECK(m.route(200, false, false, 31013216ull, 2600000ull, ring) == WholeUploadThreshold);
 }
 
-// Sixth review refinement: SceneSyncStats::oneOffFull separates one-off whole copies (structure, capacity, build, the first
-// dirty-fraction promotion after kSteadyPromotionSyncs quiet syncs) from steady promotion (more than 1/8 dirty sync after sync).
-TEST_CASE("scene store: a dirty-fraction promotion is one-off after a quiet spell, steady when it recurs (F16 closure OIT5 sixth "
-          "review refinement)") {
+namespace {
+
+// Seventh review: GpuSceneBuffers::stageFrame's route over a recorded run -- one entry per SceneStore sync (its forcedFull and
+// uploadBytes; the frame's other ring bytes 0) and the staging-route loads between them (a bench switch's loadScene: noteLoad at
+// the current sync count).  The gate depends only on these, so a run is recorded once and routed for any ring capacity.
+struct RouteRun {
+    struct Event {
+        bool load = false;
+        bool forced = false;
+        u64  bytes = 0;
+    };
+    std::vector<Event> events;
+    void sync(const SceneSyncStats& st) { events.push_back({false, st.forcedFull, st.uploadBytes}); }
+    void load() { events.push_back({true, false, 0}); }
+    [[nodiscard]] std::vector<u32> routes(u64 ring) const { // the route of every sync, in order
+        WholeUploadGate gate;
+        u64 n = 0;
+        std::vector<u32> out;
+        for (const Event& e : events) {
+            if (e.load) gate.noteLoad(n);
+            else out.push_back(gate.route(++n, e.forced, false, e.bytes, 0, ring));
+        }
+        return out;
+    }
+};
+
+std::vector<u32> routesExpected(size_t n, std::initializer_list<std::pair<size_t, u32>> staged) {
+    std::vector<u32> v(n, WholeUploadNone);
+    for (const auto& [i, r] : staged) v[i] = r;
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("scene upload route: steady promotion plus a structure change every frame -- one staging, then the frame ring (F16 "
+          "closure OIT5 seventh review)") {
     World w;
+    RouteRun run;
     std::vector<EntityID> movers;
     for (u32 i = 0; i < 160; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
     w.frame();
-    CHECK(w.store.stats().oneOffFull); // the build
-    CHECK_FALSE(w.store.stats().dirtyPromoted);
-    w.frame();
-    CHECK_FALSE(w.store.stats().oneOffFull); // static: nothing whole
-    const auto moveAll = [&](float y) {
-        for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), y, 0));
-    };
-    const auto moveOne = [&](float y) { w.move(movers[0], glm::vec3(0, y, 0)); };
-    // A spike after a quiet spell: promoted, one-off.
-    moveAll(1.0f);
-    w.frame();
-    CHECK(w.store.stats().fullInstances);
-    CHECK(w.store.stats().dirtyPromoted);
-    CHECK_FALSE(w.store.stats().structure);
-    CHECK(w.store.stats().oneOffFull);
-    // The same traffic on the next syncs: steady (the frame ring grows once for it).
-    for (u32 f = 0; f < 5; ++f) {
+    run.load(); // the build: loadScene
+    for (u32 f = 0; f < 61; ++f) { // a quiet second
+        w.frame();
+        run.sync(w.store.stats());
+    }
+    u64 ring = 0;
+    for (u32 f = 0; f < 20; ++f) {
         CAPTURE(f);
-        moveAll(2.0f + static_cast<float>(f));
+        for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), static_cast<float>(f + 1), 0));
+        const EntityID s = w.add(f % 3, glm::vec3(0, -1.0f - static_cast<float>(f), 0)); // a moving spawn: the motion list changes
+        w.addMotion(s);
         w.frame();
-        CHECK(w.store.stats().dirtyPromoted);
-        CHECK_FALSE(w.store.stats().oneOffFull);
+        const SceneSyncStats& st = w.store.stats();
+        REQUIRE(st.structure); // the sixth-review classification called every one of these a one-off event
+        REQUIRE(st.fullInstances);
+        if (ring == 0) ring = st.uploadBytes;
+        REQUIRE(st.uploadBytes > wholeUploadThresholdBytes(ring)); // every frame of this traffic is a candidate
+        run.sync(st);
     }
-    // Gaps up to kSteadyPromotionSyncs keep it steady (a periodic pattern, e.g. --dynamic-cpu 25: 3 syncs in 4).
-    for (u32 f = 0; f < kSteadyPromotionSyncs - 1; ++f) {
-        moveOne(10.0f + static_cast<float>(f)); // records only
+    // One staging (the first candidate after the quiet second), then the frame ring: never a waitIdle per frame.
+    CHECK(run.routes(ring) == routesExpected(81, {{61, WholeUploadThreshold}}));
+}
+
+TEST_CASE("scene upload route: a one-off spike after a quiet window is staged, one inside the window is not (F16 closure OIT5 "
+          "seventh review)") {
+    World w;
+    RouteRun run;
+    std::vector<EntityID> movers;
+    for (u32 i = 0; i < 160; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+    w.frame();
+    run.load(); // sync count 0
+    float y = 0.0f;
+    const auto quiet = [&](u32 n) {
+        for (u32 f = 0; f < n; ++f) {
+            w.move(movers[0], glm::vec3(0, y += 1.0f, 0)); // one record
+            w.frame();
+            run.sync(w.store.stats());
+        }
+    };
+    u64 spikeBytes = 0;
+    const auto spike = [&] {
+        y += 1.0f;
+        for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), y, 0));
         w.frame();
-        REQUIRE_FALSE(w.store.stats().dirtyPromoted);
-        REQUIRE_FALSE(w.store.stats().oneOffFull);
-    }
-    moveAll(100.0f); // kSteadyPromotionSyncs syncs after the last promotion
+        REQUIRE(w.store.stats().fullInstances);
+        spikeBytes = std::max(spikeBytes, w.store.stats().uploadBytes);
+        run.sync(w.store.stats());
+    };
+    quiet(61);
+    spike(); // sync 62: 62 syncs after the load
+    quiet(59);
+    spike(); // sync 122: 60 syncs after the last candidate -- inside the window
+    quiet(60);
+    spike(); // sync 183: 61 after -- staged
+    quiet(70);
+    spike(); // sync 254: staged
+    const u64 ring = 2 * spikeBytes; // a quarter = half a spike
+    for (const RouteRun::Event& e : run.events)
+        if (!e.load && e.bytes != spikeBytes) REQUIRE(e.bytes <= wholeUploadThresholdBytes(ring)); // the quiet syncs are no candidates
+    CHECK(run.routes(ring) ==
+          routesExpected(254, {{61, WholeUploadThreshold}, {182, WholeUploadThreshold}, {253, WholeUploadThreshold}}));
+}
+
+TEST_CASE("scene upload route: a small buffer promoted every frame never refreshes the window -- an instance spike is staged (F16 "
+          "closure OIT5 seventh review)") {
+    World w;
+    RouteRun run;
+    std::vector<EntityID> movers, owners;
+    for (u32 i = 0; i < 200; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+    for (u32 i = 0; i < 16; ++i) owners.push_back(w.add(i % 3, glm::vec3(0, 0, static_cast<float>(i)), glm::vec3(1.0f), 0, true));
     w.frame();
-    CHECK(w.store.stats().dirtyPromoted);
-    CHECK_FALSE(w.store.stats().oneOffFull);
-    // A longer quiet spell makes the next promotion a one-off spike again.
-    for (u32 f = 0; f < kSteadyPromotionSyncs; ++f) {
-        moveOne(200.0f + static_cast<float>(f));
+    run.load();
+    const auto touchMaterials = [&](u32 f) {
+        // 12 of the 16 own materials (the material buffer holds 2 + 64: more than 1/8 dirty), a new value every frame
+        for (u32 i = 0; i < 12; ++i)
+            w.ecs.getComponent<MaterialComponent>(owners[(f + i) % owners.size()]).roughnessFactor =
+                0.2f + 0.001f * static_cast<float>(f) + 0.0001f * static_cast<float>(i);
+    };
+    u64 smallBytes = 0;
+    for (u32 f = 0; f < 70; ++f) {
+        touchMaterials(f);
         w.frame();
+        REQUIRE(w.store.stats().fullMaterials); // promoted on every sync (the sixth-review window refreshed every frame)
+        REQUIRE_FALSE(w.store.stats().fullInstances);
+        smallBytes = std::max(smallBytes, w.store.stats().uploadBytes);
+        run.sync(w.store.stats());
     }
-    moveAll(300.0f);
+    touchMaterials(70);
+    for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), 50.0f, 0));
     w.frame();
-    CHECK(w.store.stats().dirtyPromoted);
-    CHECK(w.store.stats().oneOffFull);
-    // A capacity change is a one-off event whatever the promotion history; a promotion caused by it is not a dirty promotion.
-    moveAll(301.0f);
-    for (u32 i = 0; i < 400; ++i) w.add(i % 3, glm::vec3(0, -static_cast<float>(i), 0));
+    const SceneSyncStats& st = w.store.stats();
+    REQUIRE(st.fullInstances);
+    REQUIRE(st.uploadBytes > 2 * smallBytes);
+    run.sync(st);
+    const u64 ring = 2 * st.uploadBytes; // a quarter = half the spike: the material syncs are no candidates
+    REQUIRE(smallBytes <= wholeUploadThresholdBytes(ring));
+    CHECK(run.routes(ring) == routesExpected(71, {{70, WholeUploadThreshold}})); // the first candidate in 60 syncs
+    // Control: with a ring small enough for the material syncs to be candidates themselves, the spike is not staged.
+    const u64 tiny = 2 * smallBytes;
+    REQUIRE(smallBytes > wholeUploadThresholdBytes(tiny));
+    const std::vector<u32> r = run.routes(tiny);
+    CHECK(r.front() == WholeUploadNone); // inside the load's window
+    CHECK(r.back() == WholeUploadNone);
+}
+
+TEST_CASE("scene upload route: a bench switch then an immediate promotion -- no second staging (F16 closure OIT5 seventh review)") {
+    World w;
+    RouteRun run;
+    std::vector<EntityID> movers;
+    for (u32 i = 0; i < 160; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
     w.frame();
-    CHECK(w.store.stats().fullInstances);
-    CHECK(w.store.stats().oneOffFull);
-    CHECK_FALSE(w.store.stats().dirtyPromoted);
-    // clear() (a bench switch) forgets the history: the new mirror's first promotion is a one-off.
-    w.store.clear();
+    run.load();
+    for (u32 f = 0; f < 70; ++f) {
+        w.frame();
+        run.sync(w.store.stats());
+    }
+    w.store.clear(); // a bench switch: the rebuild sync goes through loadScene -> loadAll (the staging route), not stageFrame
     w.frame();
-    moveAll(400.0f);
+    RouteRun noLoad = run; // control: the same syncs without the switch's load
+    run.load();
+    for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), 7.0f, 0));
     w.frame();
-    CHECK(w.store.stats().dirtyPromoted);
-    CHECK_FALSE(w.store.stats().structure);
-    CHECK(w.store.stats().oneOffFull);
+    const SceneSyncStats& st = w.store.stats();
+    REQUIRE(st.fullInstances);
+    run.sync(st);
+    noLoad.sync(st);
+    const u64 ring = st.uploadBytes; // a quarter: the promotion is a candidate
+    CHECK(run.routes(ring) == routesExpected(71, {})); // the frame ring: it may grow right after the load frame (D5 excludes it)
+    CHECK(noLoad.routes(ring) == routesExpected(71, {{70, WholeUploadThreshold}}));
+}
+
+TEST_CASE("scene store: wholeUploadRoots() grows no heap on the first whole-upload frame -- reserved with the slots (F16 closure "
+          "OIT5 seventh review item 5)") {
+    World w;
+    std::vector<EntityID> roots;
+    for (u32 i = 0; i < 64; ++i) {
+        roots.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+        w.child(roots.back(), (i + 1) % 3, glm::vec3(0, 1, 0));
+    }
+    const EntityID mover = w.add(1, glm::vec3(0, 0, 5));
+    w.frame(); // the build
+    w.move(mover, glm::vec3(0, 0, 6));
+    w.frame();
+    REQUIRE_FALSE(w.store.stats().fullInstances); // the list is assembled from every static root with children
+    g_allocs.store(0);
+    g_countAllocs.store(true);
+    const std::span<const u32> whole = w.store.wholeUploadRoots();
+    g_countAllocs.store(false);
+    CHECK(g_allocs.load() == 0);
+    CHECK(whole.size() == 64u);
 }
 
 TEST_CASE("scene store: random churn, deltas applied to a simulated GPU equal the mirror byte for byte") {

@@ -117,14 +117,6 @@ struct SceneSyncStats {
     /// unacquired sync too, so scene.structure_changes does not depend on dropped drawables; `structure` (what consumers
     /// re-read) stays true on a forced full.
     bool ownStructure = false;
-    /// F16 closure (OIT5, sixth review refinement): some buffer is copied whole only because more than 1/8 of it is dirty (no
-    /// build, forced full or capacity change of its own) -- the per-frame traffic of a high dirty fraction.
-    bool dirtyPromoted = false;
-    /// F16 closure (OIT5, sixth review refinement): this sync's whole copies include a one-off event -- a build or forced full, a
-    /// structure change (bucket table / CSR / motion list: a relocation), a capacity change (slots, materials, extensions), or a
-    /// dirty-fraction promotion with no other promotion in the previous kSteadyPromotionSyncs syncs (scene_upload_route.h).
-    /// GpuSceneBuffers::stageFrame applies the frame-ring threshold only to such syncs.
-    bool oneOffFull = false;
     u64  uploadBytes     = 0;     // bytes the CPU must write this frame (records + full copies + structure)
 
     /// F16 closure (OIT5, fourth review item 2): this sync produced something the GPU must receive -- delta records, a full

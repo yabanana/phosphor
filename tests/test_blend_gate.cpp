@@ -1687,7 +1687,7 @@ TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagg
 TEST_CASE("F16 closure OIT5 sixth review item 2: loadAll arms the whole-mirror roots, prepareFrame consumes them for queue 0") {
     const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
     const std::string renderer = codeOf("src/platform/metal/scene_renderer.cpp");
-    const std::string arm = "context_.flushUploads();forceFull_=false;wholeMirrorPending_=true;returnbytes;";
+    const std::string arm = "context_.flushUploads();forceFull_=false;wholeMirrorPending_=true;wholeGate_.noteLoad(stagedSyncs_);returnbytes;";
     const std::string use = "conststd::span<constu32>roots=buffers_.takeWholeMirrorPending()?store.wholeUploadRoots():store.dirtyRoots();";
     CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::loadAll(constSceneStore&store){", arm}));
     CHECK(countOf(buffers, "wholeMirrorPending_=true;") == 1u);
@@ -1715,18 +1715,25 @@ TEST_CASE("F16 closure OIT5 sixth review item 7: loadAll writes the identity and
     CHECK_FALSE(inOrderOnce(damage(buffers, "if(identitySlots_!=slotCap_){identitySlots_=slotCap_;", "{"), {guard}));
 }
 
-// F16 closure (OIT5, sixth review item 1): stageFrame takes the whole-mirror route for any sync with a one-off whole copy whose
-// frame-ring bytes exceed a quarter of the ring (renderer/scene_upload_route.h, unit-tested in test_scene_store.cpp), not only
-// for a forced full or a reallocation; nothing is staged in the frame ring on that route.  Steady promotion (oneOffFull false)
-// stays in the frame ring (sixth review refinement).
+// F16 closure (OIT5, sixth review item 1, seventh review): stageFrame takes the whole-mirror route for a forced full, a
+// reallocation, or a sync whose frame-ring bytes exceed a quarter of the ring with no other such sync and no staging-route load
+// in the previous 60 syncs (WholeUploadGate, renderer/scene_upload_route.h, unit-tested in test_scene_store.cpp); nothing is
+// staged in the frame ring on that route.  loadAll notes every staging-route load (a bench switch's loadScene included).
 TEST_CASE("F16 closure OIT5 sixth review item 1: stageFrame routes past-threshold syncs through loadAll") {
     const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
-    const std::string decide = "constLinearRing::Statsring=context_.frameUploads().stats();constu32route=wholeUploadReason(st.forcedFull,"
-                               "reallocated,st.oneOffFull,st.uploadBytes,ring.frameBytes,ring.capacity);if(route!=WholeUploadNone){";
+    const std::string decide = "constLinearRing::Statsring=context_.frameUploads().stats();constu32route=wholeGate_.route(++stagedSyncs_,"
+                               "st.forcedFull,reallocated,st.uploadBytes,ring.frameBytes,ring.capacity);";
     CHECK(inOrderOnce(buffers, {"constboolreallocated=reserve(store);constSceneSyncStats&st=store.stats();", decide,
+                                "if(route!=WholeUploadNone){",
                                 "lastWholeUpload_=route;context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();returnwhole;}",
                                 "u64bytes=0;constautostage=[&](u32index,"}));
     CHECK(countOf(buffers, "if(reallocated||st.forcedFull)") == 0u);
+    CHECK(countOf(buffers, "++stagedSyncs_") == 1u);
+    // Every loadAll (stageFrame's route and SceneRenderer::loadScene) restarts the window.
+    CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::loadAll(constSceneStore&store){", "wholeMirrorPending_=true;"
+                                "wholeGate_.noteLoad(stagedSyncs_);", "u64GpuSceneBuffers::stageFrame("}));
+    CHECK_FALSE(inOrderOnce(damage(buffers, "wholeGate_.noteLoad(stagedSyncs_);", ""),
+                            {"wholeMirrorPending_=true;wholeGate_.noteLoad(stagedSyncs_);"}));
     // Canary: the old condition (a forced full or a reallocation only).
     CHECK_FALSE(inOrderOnce(damage(buffers, decide, "if(reallocated||st.forcedFull){"), {decide}));
 }

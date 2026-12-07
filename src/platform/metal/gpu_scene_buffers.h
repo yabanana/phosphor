@@ -3,6 +3,7 @@
 #include "core/types.h"
 #include "platform/metal/metal_context.h"
 #include "renderer/gpu_scene_layout.h"
+#include "renderer/scene_upload_route.h"
 
 #include <array>
 #include <vector>
@@ -178,6 +179,8 @@ private:
     bool wholeMirrorPending_ = false; // loadAll() ran since the last takeWholeMirrorPending() (sixth review item 2)
     u32  lastWholeUpload_ = 0;        // WholeUploadReason bits of the last stageFrame() (sixth review item 5)
     u32  thresholdUploads_ = 0;       // stageFrame()s that took the whole-mirror route for the threshold alone (log pacing)
+    WholeUploadGate wholeGate_;       // seventh review: at most one threshold staging per kWholeUploadWindowSyncs syncs
+    u64  stagedSyncs_ = 0;            // stageFrame() calls (the gate's sync numbers; loadAll notes the current one)
     bool transparentIcb_ = false; // F16 ticket 13b (directive S7)
     u32  tIcbCap_ = 0;         // F16 ticket 13b: the command capacity the transparent ICB set was sized for
     bool icbRayTracing_ = false; // F16 ticket 15a2: supportRayTracing on both ICB descriptors (setIcbRayTracing)
