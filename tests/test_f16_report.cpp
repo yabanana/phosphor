@@ -2,6 +2,7 @@
 // state.  The key lists are typed from the ticket's report table, never read from the code under test.
 #include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
+#include "renderer/scene_upload_route.h"
 #include "diagnostics/f16_report_state.h"
 #include "renderer/material_support.h"
 
@@ -132,14 +133,14 @@ TEST_CASE("F16 closure OIT5 report: the order ICB's short frames and the first o
     CHECK(Json::parse(reportToJson(report)).at("transparency").at("order_shortfall_first_frame") == 0);
 }
 
-TEST_CASE("F16 closure OIT5 fourth/fifth review: the scene object carries exactly its keys, with the unacquired / forced-full counts") {
+TEST_CASE("F16 closure OIT5 fourth-sixth review: the scene object carries exactly its keys, with the unacquired / forced / whole-upload frames") {
     // The F5 scene table (schema 5) plus the additive keys of schema 13: the unacquired iterations, the forced full uploads and
-    // their frame-trace indices (fifth review item 2: the frames flagged FrameForcedFull, for hitch analysis).  A forced full is
-    // no structure change by itself (fifth review item 3), so nothing is subtracted from structure_changes.
+    // (sixth review item 5, replacing forced_full_frames) every frame of the whole-mirror staging route with its reasons, the
+    // frames flagged FrameFullUpload.  A forced full is no structure change by itself (fifth review item 3).
     static const std::vector<std::string> sceneKeys = {
         "mode", "instances", "slots", "buckets", "materials", "commands", "structure_changes", "queue_overflow", "upload_bytes",
         "delta_records", "visible", "culled_frustum", "culled_distance", "culled_size", "draw_commands", "cpu_commands",
-        "unacquired_frames", "forced_full_uploads", "forced_full_frames"};
+        "unacquired_frames", "forced_full_uploads", "full_upload_frames"};
     BenchReport report;
     report.scene.present = true;
     report.scene.mode = "on";
@@ -147,21 +148,28 @@ TEST_CASE("F16 closure OIT5 fourth/fifth review: the scene object carries exactl
     CHECK(keysOf(scene) == std::set<std::string>(sceneKeys.begin(), sceneKeys.end()));
     CHECK(scene.at("unacquired_frames") == 0);
     CHECK(scene.at("forced_full_uploads") == 0);
-    CHECK(scene.at("forced_full_frames").is_array());
-    CHECK(scene.at("forced_full_frames").empty());
+    CHECK(scene.at("full_upload_frames").is_array());
+    CHECK(scene.at("full_upload_frames").empty());
     report.scene.structureChanges  = 7;
     report.scene.unacquiredFrames  = 5;
     report.scene.forcedFullUploads = 4;
-    report.scene.forcedFullFrames  = {0, 9, 39, 79};
+    report.scene.fullUploadFrames  = {{0, WholeUploadForced}, {9, WholeUploadForced | WholeUploadRealloc}, {39, WholeUploadRealloc},
+                                      {79, WholeUploadForced}};
     scene = Json::parse(reportToJson(report)).at("scene");
     CHECK(scene.at("structure_changes") == 7);
     CHECK(scene.at("unacquired_frames") == 5);
     CHECK(scene.at("forced_full_uploads") == 4);
-    REQUIRE(scene.at("forced_full_frames").size() == 4u);
-    CHECK(scene.at("forced_full_frames").at(0) == 0); // frame 0 is a real index
-    CHECK(scene.at("forced_full_frames").at(1) == 9);
-    CHECK(scene.at("forced_full_frames").at(2) == 39);
-    CHECK(scene.at("forced_full_frames").at(3) == 79);
+    const Json& full = scene.at("full_upload_frames");
+    REQUIRE(full.size() == 4u);
+    for (const Json& entry : full) CHECK(keysOf(entry) == std::set<std::string>{"frame", "reason"});
+    CHECK(full.at(0).at("frame") == 0); // frame 0 is a real index
+    CHECK(full.at(0).at("reason") == "forced");
+    CHECK(full.at(1).at("frame") == 9);
+    CHECK(full.at(1).at("reason") == "forced+realloc");
+    CHECK(full.at(2).at("frame") == 39);
+    CHECK(full.at(2).at("reason") == "realloc");
+    CHECK(full.at(3).at("frame") == 79);
+    CHECK(wholeUploadReasonName(WholeUploadNone) == "none");
     // Control: the keys are absent with the scene object.
     report.scene.present = false;
     CHECK_FALSE(Json::parse(reportToJson(report)).contains("scene"));

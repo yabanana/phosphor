@@ -61,6 +61,7 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_check.h"
 #include "renderer/scene_store.h"
+#include "renderer/scene_upload_route.h"
 #include "renderer/material_class_export.h"
 #include "renderer/transform_math.h"
 #include "rendergraph/graph_dump.h"
@@ -943,7 +944,7 @@ void Engine::finishBenchmark() {
         sr.queueOverflow    = ss.queueOverflow;
         sr.unacquiredFrames  = ss.unacquiredFrames;
         sr.forcedFullUploads = ss.forcedFullUploads;
-        sr.forcedFullFrames  = ss.forcedFullFrames;
+        sr.fullUploadFrames  = ss.fullUploadFrames;
         sr.uploadBytes    = summarize(ss.uploadBytes);
         sr.deltaRecords   = summarize(ss.deltaRecords);
         sr.visible        = summarize(ss.visible);
@@ -1691,7 +1692,6 @@ bool Engine::frame(float dt) {
     if (store_->stats().forcedFull) {
         LOG_INFO("Scene sync: whole scene mirror uploaded on frame %u after an unacquired iteration (%llu bytes; F16 closure, OIT5)",
                  presentedFrames_, static_cast<unsigned long long>(store_->stats().uploadBytes));
-        frameFlags_ |= FrameForcedFull; // fifth review item 2: excluded from the hitch statistics like a switch frame
     }
 
     MTL::Texture *target = frame.target;
@@ -1817,6 +1817,11 @@ bool Engine::frame(float dt) {
     prepareF16Decals(constants, frame.slot, renderWidth, renderHeight, temporal.mipBias); // F16 ticket 37: sets constants.decalFrame
     const u64 sceneBytes = renderer_->prepareFrame(*store_, lights_, constants, textures_->tableAddress(), sceneParams);
     constants.materialExtensions = renderer_->materialExtensionsAddress(); // F15.1: after the (re)allocation in prepareFrame
+    // F16 closure (OIT5, sixth review item 5): a scene upload through the whole-mirror staging route (waitIdle + loadAll: a forced
+    // full, a reallocation) is flagged like a switch frame -- excluded from the hitch statistics with its window -- and listed
+    // in scene.full_upload_frames with its reasons.
+    const u32 wholeUpload = renderer_->buffers().lastWholeUpload();
+    if (wholeUpload != WholeUploadNone) frameFlags_ |= FrameFullUpload;
     const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;
     const bool lobeGuideCheckFrame = directLighting_ && options_.debugLobeGuide > 0 && (presentedFrames_ + 1) % options_.debugLobeGuide == 0;
     if (mesh_) {
@@ -2131,11 +2136,10 @@ bool Engine::frame(float dt) {
         // F16 closure (OIT5, fifth review item 3): the sync's OWN structure change -- a forced full's override is none (its count
         // is scene.forced_full_uploads); an unacquired sync's own change is counted in the unacquired branch.
         if (st.ownStructure) ++ss.structureChanges;
-        if (st.forcedFull) { // F16 closure (OIT5, fourth review item 3 / fifth review item 2): scene.forced_full_uploads / _frames
-            ++ss.forcedFullUploads;
-            if (ss.forcedFullFrames.size() < ss.forcedFullFrames.capacity())
-                ss.forcedFullFrames.push_back(static_cast<u32>(samples_.size())); // the frame trace index of this frame
-        }
+        if (st.forcedFull) ++ss.forcedFullUploads; // F16 closure (OIT5, fourth review item 3): scene.forced_full_uploads
+        // Sixth review item 5: scene.full_upload_frames -- the frame trace index of this frame and why it took the staging route.
+        if (wholeUpload != WholeUploadNone && ss.fullUploadFrames.size() < ss.fullUploadFrames.capacity())
+            ss.fullUploadFrames.push_back({static_cast<u32>(samples_.size()), wholeUpload});
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
     if (!checkF16Particles()) exitCode_ = 1; // F16 ticket 31b: --debug-particles check frames (readback against the CPU twin)
@@ -2333,8 +2337,8 @@ void Engine::SceneSamples::reserve(u32 frames) {
     queueOverflow    = 0;
     unacquiredFrames  = 0; // F16 closure (OIT5)
     forcedFullUploads = 0;
-    forcedFullFrames.clear();
-    forcedFullFrames.reserve(frames); // at most one per measured frame: push_back never allocates while measuring
+    fullUploadFrames.clear();
+    fullUploadFrames.reserve(frames); // at most one per measured frame: push_back never allocates while measuring
 }
 
 void Engine::MeshletSamples::reserve(u32 frames) {

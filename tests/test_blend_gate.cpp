@@ -1646,29 +1646,39 @@ TEST_CASE("F16 22c C4: MeshRenderer remembers every kernel set; the portable hea
 }
 
 // =================================================================================================================================
-// F16 closure (OIT5, fifth review item 2): the forced full's frame is flagged FrameForcedFull (excluded from the hitch statistics like
-// a switch frame) and its frame-trace index is reported next to scene.forced_full_uploads.
-TEST_CASE("F16 closure OIT5 fifth review item 2: the forced frame is flagged and its trace index recorded without allocating") {
+// F16 closure (OIT5, fifth review item 2, sixth review item 5): a frame whose scene upload took the whole-mirror staging route is
+// flagged FrameFullUpload (excluded from the hitch statistics like a switch frame) and listed in scene.full_upload_frames with
+// its reasons; the forced full keeps its log line and scene.forced_full_uploads.
+TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagged and recorded with its reasons without allocating") {
     const std::string engine = codeOf("src/app/engine.cpp");
-    const std::string flag   = "if(store_->stats().forcedFull){LOG_INFO(,presentedFrames_,static_cast<unsignedlonglong>(store_->stats().uploadBytes));"
-                               "frameFlags_|=FrameForcedFull;}";
-    const std::string record = "if(st.forcedFull){++ss.forcedFullUploads;if(ss.forcedFullFrames.size()<ss.forcedFullFrames.capacity())"
-                               "ss.forcedFullFrames.push_back(static_cast<u32>(samples_.size()));}";
-    const std::string reserve = "forcedFullFrames.clear();forcedFullFrames.reserve(frames);";
-    // The flag is set after the acquired beginFrame (the frame is produced) and before the frame's work; the index is taken in the
-    // measured block (samples_.size() = this frame's FrameRecord::index, recorded after the frame).
-    CHECK(inOrderOnce(engine, {"constboolacquired=!debugDropDrawable()&&context_->beginFrame(frame);", flag, record,
-                               "voidEngine::SceneSamples::reserve(u32frames){", reserve}));
-    CHECK(countOf(engine, "sr.forcedFullFrames=ss.forcedFullFrames;") == 1u);
-    CHECK(countOf(engine, "FrameForcedFull") == 1u);
+    const std::string log    = "if(store_->stats().forcedFull){LOG_INFO(,presentedFrames_,static_cast<unsignedlonglong>(store_->stats().uploadBytes));}";
+    const std::string flag   = "constu32wholeUpload=renderer_->buffers().lastWholeUpload();if(wholeUpload!=WholeUploadNone)frameFlags_|=FrameFullUpload;";
+    const std::string record = "if(st.forcedFull)++ss.forcedFullUploads;if(wholeUpload!=WholeUploadNone&&ss.fullUploadFrames.size()<"
+                               "ss.fullUploadFrames.capacity())ss.fullUploadFrames.push_back({static_cast<u32>(samples_.size()),wholeUpload});";
+    const std::string reserve = "fullUploadFrames.clear();fullUploadFrames.reserve(frames);";
+    // The flag is set from this frame's stageFrame (inside prepareFrame), the index taken in the measured block (samples_.size() =
+    // this frame's FrameRecord::index, recorded after the frame).
+    CHECK(inOrderOnce(engine, {"constboolacquired=!debugDropDrawable()&&context_->beginFrame(frame);", log,
+                               "constu64sceneBytes=renderer_->prepareFrame(", flag, record, "voidEngine::SceneSamples::reserve(u32frames){",
+                               reserve}));
+    CHECK(countOf(engine, "sr.fullUploadFrames=ss.fullUploadFrames;") == 1u);
+    CHECK(countOf(engine, "FrameFullUpload") == 1u);
+    CHECK(countOf(engine, "FrameForcedFull") == 0u);
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::stageFrame(constSceneStore&store){", "lastWholeUpload_=WholeUploadNone;",
+                                "constboolreallocated=reserve(store);",
+                                "lastWholeUpload_=(st.forcedFull?WholeUploadForced:0u)|(reallocated?WholeUploadRealloc:0u);",
+                                "context_.waitIdle();constu64whole=loadAll(store);"}));
     const std::string trace = codeOf("src/diagnostics/frame_trace.cpp");
-    CHECK(countOf(trace, "if(f.flags&(FrameBenchSwitch|FrameResize|FrameForcedFull)){") == 1u);
-    CHECK(countOf(trace, "if(f.flags&FrameForcedFull)continue;") == 1u);
-    CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameForcedFull=1u<<6,") == 1u);
-    CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "\\\"forced_full_frames\\\": \" + forcedFrames") == 1u);
+    CHECK(countOf(trace, "if(f.flags&(FrameBenchSwitch|FrameResize|FrameFullUpload)){excludeLeft=config.window;continue;}") == 1u);
+    CHECK(countOf(trace, "if((hasNext&&f.index>=nextSwitch)||(f.flags&(FrameBenchSwitch|FrameFullUpload)))break;") == 1u);
+    CHECK(countOf(trace, "FrameForcedFull") == 0u);
+    CHECK(countOf(codeOf("src/diagnostics/frame_trace.h"), "FrameFullUpload=1u<<6,") == 1u);
+    CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "\\\"full_upload_frames\\\": \" + fullFrames") == 1u);
+    CHECK(countOf(repoText("src/diagnostics/bench_report.cpp"), "forced_full_frames") == 0u);
     // Canaries: the flag not set; the push without the capacity guard (could allocate inside the measured frames).
-    CHECK_FALSE(inOrderOnce(damage(engine, "frameFlags_|=FrameForcedFull;", ""), {flag}));
-    CHECK_FALSE(inOrderOnce(damage(engine, "if(ss.forcedFullFrames.size()<ss.forcedFullFrames.capacity())", ""), {record}));
+    CHECK_FALSE(inOrderOnce(damage(engine, "frameFlags_|=FrameFullUpload;", ""), {flag}));
+    CHECK_FALSE(inOrderOnce(damage(engine, "&&ss.fullUploadFrames.size()<ss.fullUploadFrames.capacity()", ""), {record}));
 }
 
 // =================================================================================================================================

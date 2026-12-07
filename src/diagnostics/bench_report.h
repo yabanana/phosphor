@@ -125,9 +125,15 @@ struct SceneReport {
     // unacquired sync's included, so the count does not depend on dropped drawables.
     u32           unacquiredFrames  = 0;
     u32           forcedFullUploads = 0;
-    // Fifth review item 2: the measured-frame (frame trace) indices of those uploads, flagged FrameForcedFull (their waitIdle and
-    // blocking copy are frame CPU time; the copy's GPU time is in its own upload command buffer, outside the frame's GPU timing).
-    std::vector<u32> forcedFullFrames;
+    // Sixth review item 5 (replaces fifth review item 2's forced_full_frames): every measured frame whose scene upload took the
+    // whole-mirror staging route, flagged FrameFullUpload (its waitIdle and blocking copy are frame CPU time; the copy's GPU time
+    // is in its own upload command buffers, outside the frame's GPU timing): the frame-trace index and the WholeUploadReason bits
+    // (renderer/scene_upload_route.h), reported as {"frame": i, "reason": "forced" | "realloc" | "forced+realloc" | ...}.
+    struct FullUploadFrame {
+        u32 frame   = 0;
+        u32 reasons = 0;
+    };
+    std::vector<FullUploadFrame> fullUploadFrames;
 };
 
 // F5 (schema 5): CPU ms per frame phase (replaces the F5 spike S1 line).

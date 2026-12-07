@@ -5,6 +5,7 @@
 #include "platform/metal/gpu_memory.h"
 #include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
+#include "renderer/scene_upload_route.h"
 
 #include <algorithm>
 #include <cstring>
@@ -297,6 +298,7 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
     PH_ZONE("Scene stage");
     copies_.clear();
     scatters_ = {};
+    lastWholeUpload_ = WholeUploadNone;
     const bool reallocated = reserve(store);
     const SceneSyncStats& st = store.stats();
     // Scatters without records keep a harmless destination (count 0).
@@ -316,6 +318,7 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
         // full) a second time through the frame ring (<= 128 MiB, every in-flight frame's bytes must fit): a one-off "Upload
         // overflow" buffer, a permanent ring growth and a hitch.
         if (reallocated) LOG_WARN("GPU scene buffers reallocated during the frame loop: full re-upload");
+        lastWholeUpload_ = (st.forcedFull ? WholeUploadForced : 0u) | (reallocated ? WholeUploadRealloc : 0u);
         context_.waitIdle();
         const u64 whole = loadAll(store);
         defaultScatterDestinations();

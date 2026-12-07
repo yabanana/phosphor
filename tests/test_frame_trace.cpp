@@ -65,35 +65,47 @@ TEST_CASE("steady set excludes switch/resize/compile frames and the window after
     CHECK(r.steadyFrames == 30 - 4 - 4 - 1);
 }
 
-TEST_CASE("F16 closure OIT5 fifth review item 2: a forced full frame is excluded like a switch frame, never a switch's hitch") {
-    // FrameForcedFull: the frame whose scene sync was the whole mirror after an unacquired iteration (waitIdle + blocking upload).
-    CHECK(FrameForcedFull == 64u);
-    CHECK((FrameForcedFull & (FrameBenchSwitch | FrameResize | FrameGraphCompile | FramePipelineSwap | FrameFallbackDraw |
+TEST_CASE("F16 closure OIT5 fifth/sixth review: a whole-upload frame is excluded like a switch frame, with its window, never a switch's hitch") {
+    // FrameFullUpload: the frame whose scene upload took the whole-mirror staging route (waitIdle + blocking loadAll).
+    CHECK(FrameFullUpload == 64u);
+    CHECK((FrameFullUpload & (FrameBenchSwitch | FrameResize | FrameGraphCompile | FramePipelineSwap | FrameFallbackDraw |
                               FrameHeldBlend)) == 0u);
     std::vector<FrameRecord> fr = steadyFrames(30);
-    fr[5].flags = FrameForcedFull; // excludes 5..8 (window 3), like a switch
+    fr[5].flags = FrameFullUpload; // excludes 5..8 (window 3), like a switch
     fr[5].cpuMs = 300.0f;
+    fr[6].cpuMs = 300.0f; // the frame after it: inside its window
     HitchConfig cfg;
     cfg.window = 3;
     HitchReport r = analyzeHitches(build(fr), cfg);
     CHECK(r.steadyFrames == 30 - 4);
-    CHECK(r.steadyCpuP99 == doctest::Approx(1.0f)); // its blocking upload does not raise the threshold
-    // Inside a switch's window it is skipped: not a hitch of that switch (the switch at 10, the forced frame at 12).
+    CHECK(r.steadyCpuP99 == doctest::Approx(1.0f)); // neither its blocking upload nor its window raises the threshold
+    // Sixth review item 5: inside a switch's window it ends that window like the next switch -- the same exclusion as in the
+    // steady set (switch at 10, whole upload at 12, the slow frames 12 and 13 inside the upload's own window).
     std::vector<FrameRecord> sw2 = steadyFrames(100);
     sw2[10].flags = FrameBenchSwitch;
-    sw2[12].flags = FrameForcedFull;
+    sw2[12].flags = FrameFullUpload;
     sw2[12].cpuMs = 300.0f;
+    sw2[13].cpuMs = 300.0f;
     cfg.window = 5;
     r = analyzeHitches(build(sw2, {sw(10)}), cfg);
     CHECK(r.hitchSwitches == 0);
     CHECK(r.framesOverThreshold == 0);
     CHECK(r.worstPostSwitchCpuMs == doctest::Approx(1.0f));
-    // Control: the same frame without the flag is a hitch of the switch and, outside a window, raises the steady p99.
+    CHECK(r.steadyFrames == 100 - 8); // the switch excludes 10..15, the upload 12..17: together 10..17
+    // Control: the fifth review's skip of the frame alone would count frame 13 as this switch's hitch.
+    sw2[12].cpuMs = 1.0f;
     sw2[12].flags = 0;
     r = analyzeHitches(build(sw2, {sw(10)}), cfg);
     CHECK(r.hitchSwitches == 1);
     CHECK(r.framesOverThreshold == 1);
+    // Control: the same frame without the flag is a hitch of the switch and, outside a window, raises the steady p99.
+    sw2[12].cpuMs = 300.0f;
+    sw2[13].cpuMs = 1.0f;
+    r = analyzeHitches(build(sw2, {sw(10)}), cfg);
+    CHECK(r.hitchSwitches == 1);
+    CHECK(r.framesOverThreshold == 1);
     fr[5].flags = 0;
+    fr[6].cpuMs = 1.0f;
     cfg.window = 3;
     CHECK(analyzeHitches(build(fr), cfg).steadyFrames == 30);
 }

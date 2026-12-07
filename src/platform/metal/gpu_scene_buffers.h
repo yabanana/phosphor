@@ -87,6 +87,8 @@ public:
     /// F16 closure (OIT5, sixth review item 2): true once after every loadAll() -- the instance buffer then holds the
     /// placeholders of every child's world matrix, so the next frame's queue 0 must be SceneStore::wholeUploadRoots(), not
     /// dirtyRoots() (which lists every root only after a full instance copy).  Consumed by SceneRenderer::prepareFrame.
+    /// F16 closure (OIT5, sixth review item 5): WholeUploadReason bits of the last stageFrame() (0: the frame ring route).
+    [[nodiscard]] u32 lastWholeUpload() const { return lastWholeUpload_; }
     [[nodiscard]] bool takeWholeMirrorPending() {
         const bool pending = wholeMirrorPending_;
         wholeMirrorPending_ = false;
@@ -172,6 +174,7 @@ private:
     u64 version_     = 0;
     bool forceFull_  = false; // a persistent buffer was reallocated: next stageFrame() re-sends everything
     bool wholeMirrorPending_ = false; // loadAll() ran since the last takeWholeMirrorPending() (sixth review item 2)
+    u32  lastWholeUpload_ = 0;        // WholeUploadReason bits of the last stageFrame() (sixth review item 5)
     bool transparentIcb_ = false; // F16 ticket 13b (directive S7)
     u32  tIcbCap_ = 0;         // F16 ticket 13b: the command capacity the transparent ICB set was sized for
     bool icbRayTracing_ = false; // F16 ticket 15a2: supportRayTracing on both ICB descriptors (setIcbRayTracing)

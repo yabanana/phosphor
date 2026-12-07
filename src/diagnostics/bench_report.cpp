@@ -1,6 +1,7 @@
 #include "diagnostics/bench_report.h"
 
 #include "diagnostics/f16_report_state.h"
+#include "renderer/scene_upload_route.h"
 
 #include <algorithm>
 #include <cmath>
@@ -321,9 +322,11 @@ std::string reportToJson(const BenchReport& r) {
     if (r.scene.present) {
         const SceneReport& sc = r.scene;
         auto u = [](u64 v) { return std::to_string(static_cast<unsigned long long>(v)); };
-        std::string forcedFrames = "[";
-        for (size_t i = 0; i < sc.forcedFullFrames.size(); ++i) forcedFrames += (i ? ", " : "") + u(sc.forcedFullFrames[i]);
-        forcedFrames += "]";
+        std::string fullFrames = "[";
+        for (size_t i = 0; i < sc.fullUploadFrames.size(); ++i)
+            fullFrames += std::string(i ? ", " : "") + "{\"frame\": " + u(sc.fullUploadFrames[i].frame) + ", \"reason\": \"" +
+                          wholeUploadReasonName(sc.fullUploadFrames[i].reasons) + "\"}";
+        fullFrames += "]";
         scene = ",\n  \"scene\": {\"mode\": \"" + jsonEscape(sc.mode) + "\", \"instances\": " + u(sc.instances) +
                 ", \"slots\": " + u(sc.slots) + ", \"buckets\": " + u(sc.buckets) +
                 ", \"materials\": " + u(sc.materials) + ", \"commands\": " + u(sc.commands) +
@@ -337,7 +340,7 @@ std::string reportToJson(const BenchReport& r) {
                 ", \"draw_commands\": " + summaryToJson(sc.drawCommands) +
                 ", \"cpu_commands\": " + summaryToJson(sc.cpuCommands) +
                 ", \"unacquired_frames\": " + u(sc.unacquiredFrames) + ", \"forced_full_uploads\": " + u(sc.forcedFullUploads) +
-                ", \"forced_full_frames\": " + forcedFrames + "}";
+                ", \"full_upload_frames\": " + fullFrames + "}";
     }
     std::string phases;
     if (r.cpuPhases.present) {
