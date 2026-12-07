@@ -209,6 +209,16 @@ class MetalTest(RunDirCase):
         self.assertEqual(result['unmatched_sample'], [fail])
         self.assertFalse(any(p.search(fail) for p in C.load_allowlist()))
 
+    def test_overflow_skip_hold_abandoned_line_is_flagged(self):
+        # F16 R7 (third closing review, item 5): a twin that can never become final releases the gate's hold and prints this line once;
+        # the collector must not let it pass (control: the same log without it is clean).
+        line = 'OVERFLOW-SKIP HOLD-ABANDONED owner=visibility form=Visibility_overflow_fallback_(overflow_skip):bits=1 reason=failed'
+        self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\nEXIT 0\n')))
+        result = C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\n' + line + '\nEXIT 0\n'))
+        self.assertEqual(result['unmatched_count'], 1)
+        self.assertEqual(result['unmatched_sample'], [line])
+        self.assertFalse(any(p.search(line) for p in C.load_allowlist()))
+
     def test_allowlisted_log_is_clean_and_nonzero_exit_is_not(self):
         self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\nEXIT 0\n')))
         self.assertEqual(C.collect_metal(self.dir, self.log('[INFO] x\nEXIT 3\n'))['unmatched_count'], 1)
