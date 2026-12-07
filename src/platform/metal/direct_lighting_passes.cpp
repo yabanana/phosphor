@@ -85,7 +85,8 @@ struct DirectLightingPasses::Impl {
         const u32 decalMask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u)|FEATURE_UNION_DECALS;
         p.waitReady(features.request(p,200,decalMask,[&]{return lighting::kernel("material_lighting_guides");}));
         const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
-        p.waitReady(decalReceiver);prewarmOverflowSkipTwins(overflowSkip,p,decalReceiver,s.transmissionRouteAll()); // third review: every gate bit value
+        // F16 R7 (second closing review, item 6): a run-time load's receiver request may get a flexible object first: wait for final.
+        p.waitFinal(decalReceiver);prewarmOverflowSkipTwins(overflowSkip,p,decalReceiver,s.transmissionRouteAll()); // third review: every gate bit value
     }
     // The DI receiver pipeline of `mask` (slot 201), requested, never served (the DECALS lane, R7's load prewarm).
     pipe::PipelineHandle requestReceiver(u32 mask){return features.request(p,201,mask,[&]{return receiverDesc(receiverFragment(mask,options.debugLobeGuideNoRog));});}
@@ -171,7 +172,8 @@ struct DirectLightingPasses::Impl {
             const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
             // and its skip twins (armed by the load's overflow prewarm), for every list-bit value the activation frame may carry: un-routing
             // the last routed instance also takes the bits from BLEND | RASTER_TRANSPORT to BLEND (F16 R7 third review, finding 1).
-            p.waitReady(fullReceiver);prewarmOverflowSkipTwins(overflowSkip,p,fullReceiver,s.transmissionRouteAll());}
+            // F16 R7 (second closing review, item 6): final, not a flexible object of the run-time load's request.
+            p.waitFinal(fullReceiver);prewarmOverflowSkipTwins(overflowSkip,p,fullReceiver,s.transmissionRouteAll());}
         lightScene.rebuild(g,s,g.lights());for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}

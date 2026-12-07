@@ -795,6 +795,13 @@ void PipelineCache::waitReady(pipe::PipelineHandle handle) {
     });
 }
 
+void PipelineCache::waitFinal(pipe::PipelineHandle handle) {
+    waitForCompletions([&] {
+        if (registry_.isFinal(handle) || registry_.state(handle) == pipe::PipelineState::Failed) return true;
+        return options_.fallbackOnly && registry_.get(handle) != nullptr;
+    });
+}
+
 void PipelineCache::waitAllReady() {
     waitForCompletions([&] {
         for (u32 h = 0; h < registry_.size(); ++h) {

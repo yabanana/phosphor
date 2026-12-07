@@ -1656,3 +1656,28 @@ TEST_CASE("F16 R7 second closing review 5: a FAIL verdict also prints one non-al
     CHECK(countOf(engine, failLines) == 1u);
     CHECK(engine.find(pipelinesLine) < engine.find(failLines));
 }
+
+TEST_CASE("F16 R7 second closing review 6: the load prewarms wait for the final pipeline, not a flexible object") {
+    // PipelineCache::waitReady returns on any usable object (a flexible fallback included); waitFinal on the final object or a failure,
+    // or on a usable one under --debug-pipeline-fallback (whose final object never replaces the fallback).
+    const std::string cache = withoutSpaces(readSource("src/platform/metal/pipeline_cache.cpp"));
+    const std::string adapter = withoutSpaces(readSource("src/platform/metal/overflow_skip_cache.h"));
+    const std::string vis = withoutSpaces(readSource("src/platform/metal/visibility_renderer.cpp"));
+    const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
+    REQUIRE_FALSE(cache.empty());
+    REQUIRE_FALSE(adapter.empty());
+    REQUIRE_FALSE(vis.empty());
+    REQUIRE_FALSE(direct.empty());
+    const std::string waitFinal = "voidPipelineCache::waitFinal(pipe::PipelineHandlehandle){waitForCompletions([&]{"
+                                  "if(registry_.isFinal(handle)||registry_.state(handle)==pipe::PipelineState::Failed)returntrue;"
+                                  "returnoptions_.fallbackOnly&&registry_.get(handle)!=nullptr;});}";
+    CHECK(countOf(cache, waitFinal) == 1u);
+    // Control: waitReady's predicate (usable) is not waitFinal's.
+    CHECK(countOf(cache, "returnregistry_.get(handle)!=nullptr||registry_.state(handle)==pipe::PipelineState::Failed;") == 1u);
+    CHECK(countOf(adapter, "voidwaitReady(pipe::PipelineHandleh)override{cache_.waitFinal(h);}") == 1u);
+    CHECK(countOf(adapter, "cache_.waitReady(") == 0u);
+    CHECK(countOf(vis, "pipelines_.waitFinal(direct);") == 1u);
+    CHECK(countOf(vis, "pipelines_.waitReady(direct);") == 0u);
+    CHECK(countOf(direct, "p.waitFinal(decalReceiver);prewarmOverflowSkipTwins(overflowSkip,p,decalReceiver,s.transmissionRouteAll());") == 1u);
+    CHECK(countOf(direct, "p.waitFinal(fullReceiver);prewarmOverflowSkipTwins(overflowSkip,p,fullReceiver,s.transmissionRouteAll());}") == 1u);
+}

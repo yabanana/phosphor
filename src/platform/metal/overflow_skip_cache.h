@@ -17,7 +17,9 @@ public:
     explicit OverflowSkipCacheAdapter(PipelineCache& cache) : cache_(cache) {}
     [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const override { return cache_.descriptor(h); }
     pipe::PipelineHandle request(const pipe::PipelineDesc& desc) override { return cache_.request(desc, true); }
-    void waitReady(pipe::PipelineHandle h) override { cache_.waitReady(h); }
+    // F16 R7 (second closing review, item 6): a twin is requested as loading (no flexible object), so waitReady already returned only
+    // with the final object; waitFinal says so, whatever the request path.
+    void waitReady(pipe::PipelineHandle h) override { cache_.waitFinal(h); }
     [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return cache_.isFinal(h); }
 
 private:

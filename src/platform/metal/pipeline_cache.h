@@ -93,6 +93,10 @@ public:
     /// Block until the entry has a usable object (fallback or final).  Startup
     /// and loading only.
     void waitReady(pipe::PipelineHandle handle);
+    /// F16 R7 (second closing review, item 6): block until the entry has its final object (or failed), not merely a flexible fallback
+    /// object; under --debug-pipeline-fallback (fallbackOnly: the final object never replaces the fallback) until it is usable.
+    /// Loading only (load-time prewarms whose purpose is a final pipeline on a later frame).
+    void waitFinal(pipe::PipelineHandle handle);
     /// Block until every requested entry is usable (fallback or final); throws
     /// if one failed without a fallback.  Startup only.
     void waitAllReady();
