@@ -1173,6 +1173,16 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();",
                                    "if(version!=f16TransparencyVersion_)markF16ActivationFrame();"),
                             transparencyFrameNeedles()));
+    // Rule O7 (WP EXCL decision 5): a presence change on a bench toggle frame of a run not yet activated is listed (pending mark, the
+    // frame, measured) without marking the run activated; canaries: the toggle condition dropped, the run marked activated.
+    const std::vector<std::string> toggleNeedles = {
+        "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();elseif(version!=f16TransparencyVersion_&&"
+        "f16ToggleThisFrame_&&!f16ActivationPending_){f16ActivationPending_=true;f16ActivationFrame_=presentedFrames_;"
+        "f16ActivationMeasured_=measuring();}"};
+    CHECK(inOrderOnce(transparencyFrame, toggleNeedles));
+    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&f16ToggleThisFrame_&&", "&&"), toggleNeedles));
+    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "{f16ActivationPending_=true;", "{f16Activated_=true;f16ActivationPending_=true;"),
+                            toggleNeedles));
     // (h) noteF16BlendSync.
     const std::string syncBody = bodyAfter(lane, "voidEngine::noteF16BlendSync(){");
     const std::vector<std::string> syncNeedles = {"transparency_->noteHeldFrame(held>0u);", "if(held>0u){frameFlags_|=FrameHeldBlend;markF16ActivationFrame();}"};

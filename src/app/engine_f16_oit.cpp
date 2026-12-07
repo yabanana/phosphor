@@ -443,9 +443,8 @@ void Engine::noteF16TransparencyFrame() {
     }
     // A presence change after the run's first marked frame (a held edit, or lane requests that allocated) is listed too: the apply
     // frame's graph recompile; a scene that never edits BLEND at run time and allocates nothing in the lane is never listed.
-    if (version != f16TransparencyVersion_ && f16Activated_) {
-        markF16ActivationFrame();
-    } else if (version != f16TransparencyVersion_ && f16ToggleThisFrame_ && !f16ActivationPending_) {
+    if (version != f16TransparencyVersion_ && f16Activated_) markF16ActivationFrame();
+    else if (version != f16TransparencyVersion_ && f16ToggleThisFrame_ && !f16ActivationPending_) {
         // Rule O7 (closure attempt 7, WP EXCL decision 5): a presence change on a bench toggle frame is listed as well -- the graph
         // recompile of a declared scene's toggle (its transient heap growth), whose lane allocates nothing -- without marking the run
         // activated (no SWITCH record for later presence changes); the line prints only when the frame allocated.
