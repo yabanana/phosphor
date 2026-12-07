@@ -67,6 +67,7 @@
     "--out",
     "{STEP}",
     "--validate",
+    "--metalfx-defect-allowlist",
     "--only",
     "reactive-pane-denoised"
    ],
@@ -74,6 +75,6 @@
    "expect_regex": "^GREEN \\(exit 0\\)$",
    "timeout": 1800
   },
-  "why": "row 22 form of reactive-pane-denoised (WP EXCL): 22.1 excludes the key for the same reason as 19.1; this runs it with f16_check --validate (VALIDATE_ENV and the decision-D1 wrapper: shader validation, --no-pipeline-archive, --pipeline-sync) on the denoised-factory variant; a command run because a patch-run's f16-run refuses validate (tools/f16_battery.py), so rows.json's row-22 exclusion names this step by hand"
+  "why": "row 22 form of reactive-pane-denoised (WP EXCL): 22.1 excludes the key for the same reason as 19.1; this runs it with f16_check --validate (VALIDATE_ENV and the decision-D1 wrapper: shader validation, --no-pipeline-archive, --pipeline-sync) on the denoised-factory variant, with --metalfx-defect-allowlist (decision 1: the scoped MetalFX framework-defect allowlist, f16_check metalfx_defect_filter; refused for any other key); a command run because a patch-run's f16-run refuses validate (tools/f16_battery.py), so rows.json's row-22 exclusion names this step by hand"
  }
 ]

@@ -835,7 +835,8 @@ def run_captures(registry, names, args, out, binary, suffix):
                 spec, folder = registry.keys[n], key_dir(out, n, suffix)
                 folder.mkdir(parents=True, exist_ok=True)
                 if spec["kind"] == "script":
-                    run_script(spec, n, folder, binary, args.timeout, forward, family, env)
+                    run_script(spec, n, folder, binary, args.timeout, forward, family, env,
+                               metalfx_defect=bool(getattr(args, "metalfx_defect_allowlist", False)))
                     continue
                 if spec["kind"] == "ctest":
                     run_ctest(spec, n, folder, binary, args.timeout)
@@ -860,7 +861,7 @@ def script_rig(name, spec):
     return match.group(1) if match else spec.get("rig")
 
 
-def backend_validation_problems(folder, modes, text, unfinished):
+def backend_validation_problems(folder, modes, text, unfinished, metalfx_defect=None):
     """Why the gate run of a backend key is not a clean --validate run (empty = it is), decision 2: no renderer process went through
     the wrapper, every renderer process ran without the validation layers (its backend strips them: a timing or hitch gate, never a
     validated run), a stderr copy did not finish, or a message outside the shared allowlist (validation_problems)."""
@@ -871,10 +872,102 @@ def backend_validation_problems(folder, modes, text, unfinished):
         problems.append(f"every renderer process ran without the validation layers (modes {modes}): the backend strips them")
     if unfinished:
         problems.append(f"{unfinished} renderer stderr copy(ies) did not finish")
+    if metalfx_defect is not None:   # --metalfx-defect-allowlist: `metalfx_defect` receives the counts (a dict, filled in place)
+        text, counts = metalfx_defect_filter(text)
+        metalfx_defect.update(counts=counts, metalfx_version=metalfx_framework_version())
     return problems + validation_problems(folder, None, text)
 
 
-def run_script(spec, name, folder, binary, timeout, forward=None, family=None, env=None):
+# WP EXCL decision 1 (orchestrator, 2026-12-07): the MetalFX temporal denoised scaler under shader validation, a framework defect
+# scoped to ONE step (closure fragment EXCL, `EXCL.denoised-validate`: --metalfx-defect-allowlist, refused for any other key or without
+# --validate).  Each renderer process of reactive-pane-denoised@validate logged, on the device (MetalFX 41.1, macOS 27.3, M5 Max): 11
+# shader-validation "Invalid load ... at offset 12672" reports in MetalFX's Conv3x3Stride1U8 kernel on a 12672-byte buffer that MetalFX
+# allocates itself (-[Conv3x3Stride1 createBuffers] from -[UBFNet setupModelWithLibrary:]), 33 API-layer "Redundant call to
+# setComputePipelineState" warnings logged inside MetalFX's encode call, and MetalFX's own two "[MetalFX] UBFNet / dBFNet fused-MXU path
+# ACTIVE" lines.  The engine passes nothing that sizes that buffer.  Only these three forms, each with its MetalFX identifiers, are
+# removed: the warning only between the engine's METALFX-ENCODE begin/end markers of the same thread (PHOSPHOR_METALFX_ENCODE_MARKERS,
+# src/platform/metal/metalfx_denoise.cpp: the API layer names no encoder in it), the invalid load only with its function and its
+# MetalFX allocation stack.  Every other line goes to the shared allowlist unchanged.
+METALFX_DEFECT_KEYS = ("reactive-pane-denoised",)
+METALFX_MARKERS_ENV = {"PHOSPHOR_METALFX_ENCODE_MARKERS": "1"}
+METALFX_BUNDLE_PLIST = pathlib.Path("/System/Library/Frameworks/MetalFX.framework/Resources/Info.plist")
+_NSLOG = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ [^\[\s]+\[(\d+):(\d+)\] (.*)$")
+_ENCODE_MARK = re.compile(r"^METALFX-ENCODE (begin|end) denoised thread (\d+)$")
+_SEPARATOR = "=" * 65
+_INVALID_LOAD = re.compile(r"^Invalid Metal usage: Invalid load in 'device' or 'constant' address space at offset \d+, executing compute "
+                           r'function: "Conv3x3Stride1U8" ?$')
+_ALLOCATED_BY = (re.compile(r"^\d+\s+MetalFX\s+0x[0-9a-f]+ -\[Conv3x3Stride1 createBuffers\] \+ \d+$"),
+                 re.compile(r"^\d+\s+MetalFX\s+0x[0-9a-f]+ -\[UBFNet setupModelWithLibrary:\] \+ \d+$"))
+_REDUNDANT = ("Compute Command Encoder Set Compute Pipeline State Validation", "Redundant call to setComputePipelineState.")
+_METALFX_INFO = re.compile(r"^\[MetalFX\] (UBFNet|dBFNet) fused-MXU path ACTIVE \(Metal4; NHWC-native\)$")
+
+
+def metalfx_framework_version(plist=METALFX_BUNDLE_PLIST):
+    """CFBundleVersion of /System/Library/Frameworks/MetalFX.framework, the key metalfx_lifetime reads (loadedFrameworkVersion)."""
+    import plistlib
+    try:
+        with open(plist, "rb") as handle:
+            return str(plistlib.load(handle).get("CFBundleVersion") or "unknown")
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return "unknown"
+
+
+def metalfx_defect_filter(text):
+    """(the text without the three MetalFX forms above, counts): `counts` has per process (the pid of the latest NSLog line) the invalid
+    loads, the redundant-pipeline warnings and the MetalFX info lines removed, and the encode brackets seen.  A form missing any of its
+    identifiers stays in the text, as do unbalanced markers."""
+    lines = text.splitlines()
+    kept, counts, pid, inside, i = [], {}, None, None, 0
+
+    def bump(field):
+        entry = counts.setdefault(pid or "unknown", {"invalid_load_conv3x3stride1u8": 0, "redundant_set_compute_pipeline_state": 0,
+                                                     "metalfx_info": 0, "encode_brackets": 0})
+        entry[field] += 1
+
+    while i < len(lines):
+        line = lines[i]
+        nslog = _NSLOG.match(line)
+        if nslog:
+            pid = nslog.group(1)
+        mark = _ENCODE_MARK.match(line)
+        if mark:
+            if mark.group(1) == "begin" and inside is None:
+                inside = mark.group(2)
+                i += 1
+                continue
+            if mark.group(1) == "end" and inside == mark.group(2):
+                inside = None
+                bump("encode_brackets")
+                i += 1
+                continue
+            kept.append(line)   # an unbalanced or foreign marker is a message
+            i += 1
+            continue
+        if nslog and _METALFX_INFO.match(nslog.group(3)):
+            bump("metalfx_info")
+            i += 1
+            continue
+        if (nslog and nslog.group(3) == _REDUNDANT[0] and i + 1 < len(lines) and lines[i + 1] == _REDUNDANT[1]
+                and inside is not None and nslog.group(2) == inside):
+            bump("redundant_set_compute_pipeline_state")
+            i += 2
+            continue
+        if line == _SEPARATOR and i + 1 < len(lines) and _INVALID_LOAD.match(lines[i + 1]):
+            end = next((j for j in range(i + 2, len(lines)) if lines[j] == _SEPARATOR), None)
+            block = lines[i + 1:end] if end is not None else []
+            tail = block[next((k for k, b in enumerate(block) if b.strip() == "MTLBuffer allocated here:"), len(block)):]
+            if end is not None and all(any(rule.match(b.strip()) for b in tail) for rule in _ALLOCATED_BY):
+                bump("invalid_load_conv3x3stride1u8")
+                i = end + 1
+                continue
+        kept.append(line)
+        i += 1
+    if inside is not None:
+        kept.append(f"METALFX-ENCODE begin denoised thread {inside} without its end")
+    return "\n".join(kept) + ("\n" if kept else ""), counts
+
+
+def run_script(spec, name, folder, binary, timeout, forward=None, family=None, env=None, metalfx_defect=False):
     """`zsh <script> <binary> <folder> <rig> [--control NAME]`: the gate run, then one run per control (which must fail).  With
     --family / --extra / --validate the backend is given the ForwardedBinary's wrapper instead of the binary (closure attempt 7,
     WP EXCL); the renderer processes it started and the forwarded tokens are recorded in script-result.json, and under --family
@@ -890,7 +983,8 @@ def run_script(spec, name, folder, binary, timeout, forward=None, family=None, e
     before = forward.processes() if forward is not None else 0
     validating = forward is not None and forward.validate
     asynchronous = validating and spec.get("async") is True   # decision D1: an async-readiness rig, judged on validation only
-    backend_env = {"env": {**env, FORWARD_SYNC_ENV: "0" if asynchronous else "1"}} if validating and env else {}
+    backend_env = {"env": {**env, FORWARD_SYNC_ENV: "0" if asynchronous else "1", **(METALFX_MARKERS_ENV if metalfx_defect else {})}} \
+        if validating and env else {}
     if validating:
         forward.take_stderr(wait_s=0)  # nothing left from an earlier key
     result = {"exit": run_backend(["zsh", script, given, str(folder), rig], folder / "backend.log", timeout, **backend_env), "controls": {}}
@@ -898,8 +992,9 @@ def run_script(spec, name, folder, binary, timeout, forward=None, family=None, e
     if validating:
         modes = forward.modes(before)
         text, unfinished = forward.take_stderr()
-        validation = backend_validation_problems(folder, modes, text, unfinished)
-        result["validation"] = {"modes": modes, "problems": validation, "controls": {}}
+        defect = {} if metalfx_defect else None
+        validation = backend_validation_problems(folder, modes, text, unfinished, defect)
+        result["validation"] = {"modes": modes, "problems": validation, "controls": {}, **({"metalfx_defect": defect} if metalfx_defect else {})}
     if result["exit"] not in (0, 1):
         raise CaptureFailed(f"{name}: backend exit {result['exit']} is an invalid run")
     if result["exit"] == 0:  # `summary.json` is the summary the script writes in the directory it is given
@@ -915,7 +1010,12 @@ def run_script(spec, name, folder, binary, timeout, forward=None, family=None, e
                            **backend_env)
         if validating:
             text, _ = forward.take_stderr()
-            result["validation"]["controls"][control] = {"modes": forward.modes(start), "messages": len(validation_problems(control_dir, None, text))}
+            defect = {}
+            if metalfx_defect:
+                text, counts = metalfx_defect_filter(text)
+                defect = {"metalfx_defect": {"counts": counts}}
+            result["validation"]["controls"][control] = {"modes": forward.modes(start), "messages": len(validation_problems(control_dir, None, text)),
+                                                         **defect}
         if code not in (0, 1):
             raise CaptureFailed(f"{name}: backend control {control} exit {code} is an invalid run")
         result["controls"][control] = code
@@ -1186,7 +1286,8 @@ def build_manifest(registry, binary, args, names):
                             "f16_thresholds.json": sha256_file(THRESHOLDS_PATH),
                             **{f"f16_keys/{t}.py": sha256_file(KEYS_DIR / f"{t}.py") for t in registry.modules if (KEYS_DIR / f"{t}.py").is_file()}},
             "frames": FRAMES, "resolution": RESOLUTION, "variant": args.variant, "family": args.family, "signal": args.signal,
-            "extra": list(args.extra), "thresholds": THRESHOLDS, "keys": names}
+            "extra": list(args.extra), "thresholds": THRESHOLDS, "keys": names,
+            **({"metalfx_defect_allowlist": True} if getattr(args, "metalfx_defect_allowlist", False) else {})}
 
 
 def plan_entries(registry, names, out, binary, args, suffix):
@@ -1230,6 +1331,9 @@ def build_parser():
     parser.add_argument("--extra", action="append", default=[], help="one token of an extra capture option (repeatable)")
     parser.add_argument("--validate", action="store_true", help="API + shader validation (MTL_* in the child environment, --no-pipeline-archive); "
                                                                 "any Metal message makes the capture invalid")
+    parser.add_argument("--metalfx-defect-allowlist", action="store_true",
+                        help="WP EXCL decision 1: under --validate, for reactive-pane-denoised only, remove the MetalFX denoised scaler's "
+                             "framework-defect messages (metalfx_defect_filter) before the shared allowlist")
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--wait-lock", action="store_true",
                         help="wait for the shared GPU lock and for running GPU processes before the first capture instead of exiting 4 "
@@ -1244,6 +1348,9 @@ def run(argv=None):
         registry = load_registry(args.keys_dir)
         names = select(registry, args.only, args.report_only)
         option_groups(args.extra)
+        if args.metalfx_defect_allowlist and (not args.validate or not names or any(n not in METALFX_DEFECT_KEYS for n in names)):
+            raise ValueError(f"--metalfx-defect-allowlist needs --validate and only the keys {', '.join(METALFX_DEFECT_KEYS)} (WP EXCL "
+                             "decision 1: a scoped framework-defect allowlist, never a global one)")
     except (RegistryError, ValueError) as error:
         parser.error(str(error))
     out, binary = args.out.resolve(), args.binary.resolve()

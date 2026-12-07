@@ -1011,6 +1011,139 @@ class ValidateForwarding(Env):
         self.assertEqual(envs[-1], f16_check.VALIDATE_ENV)   # decision D1: an RT command keeps shader validation
 
 
+# WP EXCL decision 1: the message forms of one process of reactive-pane-denoised@validate on the device (MetalFX 41.1; the run of
+# build/excl-device/dn, closure attempt 7), with the engine's encode markers.
+MFX_PID, MFX_TID = "64598", "87027654"
+MFX_INVALID_LOAD = "\n".join([
+    "=" * 65,
+    "Invalid Metal usage: Invalid load in 'device' or 'constant' address space at offset 12672, executing compute function: "
+    '"Conv3x3Stride1U8" ',
+    "MTLBuffer: <no label>, length:12672,  gpuAddress: 0x12a1010440c600, resident:Read Write",
+    "",
+    'pipeline: "(null)", pipeline UID: "94204E38DF53441728139A4A33D463DDE1B80648DE76C53FDF04993A36EBDAB8"',
+    "",
+    'Error detected in dispatchThreadgroups:threadsPerThreadgroup: in encoder with label "<no label>"',
+    "GPU stack trace:",
+    "The Metal library doesn't contain debug info. Please recompile with -gline-tables-only or -Zi, depending on your compiler, to obtain "
+    "a GPU stack trace for this error",
+    "",
+    "MTLBuffer allocated here: ",
+    "0   MetalFX                             0x000000026a899dd8 -[Conv3x3Stride1 createBuffers] + 836",
+    "1   MetalFX                             0x000000026a899388 -[Conv3x3Stride1 initWithDescriptor:library:] + 188",
+    "2   MetalFX                             0x000000026a831da0 -[UBFNet setupModelWithLibrary:] + 2096",
+    "3   MetalFX                             0x000000026a83089c -[UBFNet initWithDevice:library:descriptor:residencySet:] + 232",
+    "6   phosphor                            0x0000000100f9f700 phosphor::pipe::CompileQueue::workerMain(unsigned int) + 656",
+    "=" * 65])
+
+
+def mfx_nslog(message, tid=MFX_TID):
+    return f"2026-12-07 02:44:58.462 phosphor[{MFX_PID}:{tid}] {message}"
+
+
+MFX_REDUNDANT = mfx_nslog("Compute Command Encoder Set Compute Pipeline State Validation") + "\nRedundant call to setComputePipelineState."
+MFX_PROCESS = "\n".join([
+    mfx_nslog("Metal API Validation Enabled", "87027250"),
+    mfx_nslog("[MetalFX] UBFNet fused-MXU path ACTIVE (Metal4; NHWC-native)", "87027669"),
+    mfx_nslog("[MetalFX] dBFNet fused-MXU path ACTIVE (Metal4; NHWC-native)", "87027669"),
+    f"METALFX-ENCODE begin denoised thread {MFX_TID}", MFX_REDUNDANT, MFX_REDUNDANT, MFX_REDUNDANT, f"METALFX-ENCODE end denoised thread {MFX_TID}",
+    MFX_INVALID_LOAD, "",
+    f"METALFX-ENCODE begin denoised thread {MFX_TID}", MFX_REDUNDANT, f"METALFX-ENCODE end denoised thread {MFX_TID}", MFX_INVALID_LOAD,
+    "EXIT 0"])
+
+
+class MetalfxDefectAllowlist(Env):
+    """WP EXCL decision 1 (orchestrator, 2026-12-07): the MetalFX denoised scaler's framework-defect messages under shader validation
+    are removed for ONE step (--metalfx-defect-allowlist, reactive-pane-denoised only), each form only with its MetalFX identifiers; any
+    other message keeps the key red.  Failing first: without the option the same log fails the key (code 6)."""
+
+    def problems(self, text):
+        folder = self.tmp / f"v{self.out_counter}"
+        self.out_counter += 1
+        folder.mkdir(parents=True)
+        defect = {}
+        return f16_check.backend_validation_problems(folder, {"shader": 1}, text, 0, defect), defect
+
+    def test_the_three_forms_with_their_identifiers_are_removed_and_counted(self):
+        problems, defect = self.problems(MFX_PROCESS)
+        self.assertEqual(problems, [])
+        self.assertEqual(defect["counts"], {MFX_PID: {"invalid_load_conv3x3stride1u8": 2, "redundant_set_compute_pipeline_state": 4,
+                                                      "metalfx_info": 2, "encode_brackets": 2}})
+        self.assertRegex(defect["metalfx_version"], r"^(\d+(\.\d+)*|unknown)$")
+
+    def test_a_doctored_log_with_one_extra_non_metalfx_message_fails(self):
+        extra = mfx_nslog("Compute Command Encoder Set Buffer Validation") + "\nbuffer index 3 out of range."
+        problems, _ = self.problems(MFX_PROCESS.replace("EXIT 0", extra + "\nEXIT 0"))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("2 Metal validation or unexpected log message(s)", problems[0])
+
+    def test_a_form_without_its_metalfx_identifiers_stays_a_message(self):
+        cases = {
+            "the warning outside the encode markers": MFX_PROCESS.replace("EXIT 0", MFX_REDUNDANT + "\nEXIT 0"),
+            "the warning on another thread inside the markers": MFX_PROCESS.replace(
+                f"METALFX-ENCODE begin denoised thread {MFX_TID}\n{MFX_REDUNDANT}\nMETALFX",
+                f"METALFX-ENCODE begin denoised thread {MFX_TID}\n{MFX_REDUNDANT.replace(MFX_TID, '1')}\nMETALFX"),
+            "an invalid load in another function": MFX_PROCESS.replace('"Conv3x3Stride1U8" \nMTLBuffer', '"forward_lit" \nMTLBuffer', 1),
+            "an invalid load on a buffer MetalFX did not allocate": MFX_PROCESS.replace(
+                "0   MetalFX                             0x000000026a899dd8 -[Conv3x3Stride1 createBuffers] + 836",
+                "0   phosphor                            0x000000026a899dd8 phosphor::GpuMemory::newBuffer + 836", 1),
+            "an unbalanced encode marker": MFX_PROCESS.replace(f"METALFX-ENCODE end denoised thread {MFX_TID}\n{MFX_INVALID_LOAD}\nEXIT",
+                                                               f"{MFX_INVALID_LOAD}\nEXIT"),
+            "another MetalFX line": MFX_PROCESS.replace("EXIT 0", mfx_nslog("[MetalFX] fallback path ACTIVE") + "\nEXIT 0"),
+        }
+        for name, text in cases.items():
+            problems, _ = self.problems(text)
+            self.assertEqual(len(problems), 1, name)
+
+    def run_key(self, *args, stderr=MFX_PROCESS):
+        out = self.out()
+        envs = []
+        test = self
+
+        def fake(command, log, timeout, env=None):
+            envs.append(env)
+            folder = pathlib.Path(command[3])
+            folder.mkdir(parents=True, exist_ok=True)
+            child = dict(os.environ, **(env or {}), F16_FORWARD_ARGS=str(folder / "args.txt"), F16_FAKE_STDERR=stderr)
+            subprocess.run([command[2], "--frames", "8"], env=child, capture_output=True, text=True, check=True)
+            (folder / "summary.json").write_text("{}")
+            return 1 if "--control" in command else 0
+
+        with mock.patch.object(f16_check, "METALFX_DEFECT_KEYS", ("dec-overflow/rig=decal-attached",)):
+            code = test.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args, backend=fake)
+        return code, out / "dec-overflow_rig_decal-attached@validate", envs
+
+    def setUp(self):
+        super().setUp()
+        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
+        self.binary.write_text(FAKE_RENDERER)
+        self.binary.chmod(0o755)
+
+    def test_the_step_is_green_with_the_option_and_red_without_it(self):
+        code, folder, envs = self.run_key("--validate", "--metalfx-defect-allowlist")
+        self.assertEqual(code, 0, self.stderr)
+        self.assertTrue(envs and all(env.get("PHOSPHOR_METALFX_ENCODE_MARKERS") == "1" for env in envs), envs)
+        result = json.loads((folder / "script-result.json").read_text())
+        self.assertEqual(result["validation"]["metalfx_defect"]["counts"][MFX_PID]["redundant_set_compute_pipeline_state"], 4)
+        self.assertEqual(result["validation"]["controls"]["no-overflow"]["messages"], 0)
+        # failing first: the same log without the option fails the key, and the renderer gets no markers
+        code, _, envs = self.run_key("--validate")
+        self.assertEqual(code, 6)
+        self.assertTrue(all("PHOSPHOR_METALFX_ENCODE_MARKERS" not in env for env in envs))
+        # one extra non-MetalFX message keeps the step red with the option
+        code, _, _ = self.run_key("--validate", "--metalfx-defect-allowlist",
+                                  stderr=MFX_PROCESS.replace("EXIT 0", "-[MTLDebugComputeCommandEncoder x]: Metal Validation Error: y\nEXIT 0"))
+        self.assertEqual(code, 6)
+
+    def test_the_option_is_refused_outside_its_scope(self):
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
+                                   "--validate", "--metalfx-defect-allowlist"), 2)   # not a MetalFX defect key
+        self.assertIn("--metalfx-defect-allowlist needs --validate", self.stderr)
+        with mock.patch.object(f16_check, "METALFX_DEFECT_KEYS", ("dec-overflow/rig=decal-attached",)):
+            self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
+                                       "--metalfx-defect-allowlist"), 2)   # without --validate
+        self.assertEqual(f16_check.METALFX_DEFECT_KEYS, ("reactive-pane-denoised",))
+
+
 def kind_module(kind, passes, extra=""):
     return f'def evaluator(context, name, spec, folder):\n    return {{"pass": {passes}}}\nKINDS = {{"{kind}": evaluator}}\n{extra}'
 
