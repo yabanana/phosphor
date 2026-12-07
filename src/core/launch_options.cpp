@@ -404,6 +404,22 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needCount(out.sceneBurst)) return false;
         } else if (arg == "--scene-burst-at") {
             if (!needCount(out.sceneBurstAt)) return false;
+        } else if (arg == "--scene-burst-count") {
+            if (!needCount(out.sceneBurstCount)) return false;
+            if (out.sceneBurstCount == 0) { error = "--scene-burst-count: expected a count >= 1"; return false; }
+        } else if (arg == "--scene-burst-every") {
+            if (!needCount(out.sceneBurstEvery)) return false;
+        } else if (arg == "--scene-burst-mesh") {
+            if (!needCount(out.sceneBurstMesh)) return false;
+        } else if (arg == "--scene-burst-material") {
+            const auto value = needValue();
+            if (!value) return false;
+            if (*value == "random") out.sceneBurstMaterial = 0;
+            else if (*value == "own") out.sceneBurstMaterial = 1;
+            else if (*value == "none") out.sceneBurstMaterial = 2;
+            else { error = "--scene-burst-material: expected own, none or random"; return false; }
+        } else if (arg == "--scene-static-hierarchy") {
+            out.sceneStaticHierarchy = true;
         } else if (arg == "--cull-distance") {
             if (!needFloat(out.cullDistance)) return false;
             if (out.cullDistance < 0.0f) {
@@ -1478,6 +1494,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     if (!out.rtProxyManifestPath.empty() && !out.rtProxyManifest) {
         error = "--rt-proxy-manifest requires --rt-proxy manifest";
+        return false;
+    }
+    if (out.sceneBurstCount > 1 && out.sceneBurstEvery == 0) {
+        error = "--scene-burst-count > 1 needs --scene-burst-every E >= 1";
         return false;
     }
     if (out.debugRtProxyTransition != RtProxyTransition::None) {

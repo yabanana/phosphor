@@ -61,6 +61,14 @@ public:
     /// one update per engine iteration, unacquired ones included), and kept; they never join the churn pool.
     [[nodiscard]] u32   burst() const { return burst_; }
     [[nodiscard]] u32   burstAt() const { return burstAt_; }
+    /// Sixth review rigs: burstCount() bursts burstEvery() updates apart; burst k's roots on mesh (burstMesh() + k) % meshes
+    /// (~0u = random), with an own material always (burstMaterial() 1), never (2) or ~1 % (0, the default); staticHierarchy():
+    /// the satellites hang off static roots (taken out of the churn pool), so no motion parent recomputes them every frame.
+    [[nodiscard]] u32   burstCount() const { return burstCount_; }
+    [[nodiscard]] u32   burstEvery() const { return burstEvery_; }
+    [[nodiscard]] u32   burstMesh() const { return burstMesh_; }
+    [[nodiscard]] u32   burstMaterial() const { return burstMaterial_; }
+    [[nodiscard]] bool  staticHierarchy() const { return staticHierarchy_; }
     /// Half extent of the scene slab in x and z.
     [[nodiscard]] float extent() const { return extent_; }
     /// Entities of the instances currently alive (roots and satellites).
@@ -71,9 +79,10 @@ private:
         EntityID entity = INVALID_ENTITY;
     };
 
+    // mesh / ownMaterial: overrides applied after the random draws (the draw sequence never changes; ~0u / -1 = keep the draw).
     EntityID createInstance(ECS& ecs, std::mt19937& rng, TransformComponent xf, const MotionComponent* motion,
-                            EntityID parent);
-    EntityID createLeafRoot(ECS& ecs, std::mt19937& rng);
+                            EntityID parent, u32 mesh = ~0u, int ownMaterial = -1);
+    EntityID createLeafRoot(ECS& ecs, std::mt19937& rng, u32 mesh = ~0u, int ownMaterial = -1);
     void     mirrorSome(std::mt19937& rng, TransformComponent& xf) const;
 
     u32   instances_       = DEFAULT_INSTANCES;
@@ -83,6 +92,12 @@ private:
     u32   blendEvery_      = 0;
     u32   burst_           = 0;
     u32   burstAt_         = 0;
+    u32   burstCount_      = 1;
+    u32   burstEvery_      = 0;
+    u32   burstMesh_       = ~0u;
+    u32   burstMaterial_   = 0;
+    u32   burstsDone_      = 0;
+    bool  staticHierarchy_ = false;
     float extent_          = 300.0f;
 
     u32 meshBase_ = 0;                // handle of the first mesh

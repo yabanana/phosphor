@@ -504,6 +504,32 @@ TEST_CASE("launch options: F16 closure OIT5 fifth review --scene-burst and --sce
     CHECK_FALSE(parse({"--scene-burst-at", "x"}, o, err));
 }
 
+TEST_CASE("launch options: F16 closure OIT5 sixth review burst rigs and --scene-static-hierarchy") {
+    LaunchOptions o;
+    std::string err;
+    CHECK(o.sceneBurstCount == 1u); // defaults: the fifth review's single random burst
+    CHECK(o.sceneBurstEvery == 0u);
+    CHECK(o.sceneBurstMesh == ~0u);
+    CHECK(o.sceneBurstMaterial == 0u);
+    CHECK_FALSE(o.sceneStaticHierarchy);
+    REQUIRE(parse({"--bench", "8", "--scene-burst", "9000", "--scene-burst-count", "2", "--scene-burst-every", "10",
+                   "--scene-burst-mesh", "3", "--scene-burst-material", "none", "--scene-static-hierarchy"}, o, err));
+    CHECK(o.sceneBurstCount == 2u);
+    CHECK(o.sceneBurstEvery == 10u);
+    CHECK(o.sceneBurstMesh == 3u);
+    CHECK(o.sceneBurstMaterial == 2u);
+    CHECK(o.sceneStaticHierarchy);
+    REQUIRE(parse({"--scene-burst-material", "own"}, o, err));
+    CHECK(o.sceneBurstMaterial == 1u);
+    REQUIRE(parse({"--scene-burst-material", "random"}, o, err));
+    CHECK(o.sceneBurstMaterial == 0u);
+    CHECK_FALSE(parse({"--scene-burst-material", "some"}, o, err));
+    CHECK_FALSE(parse({"--scene-burst-count", "0"}, o, err));
+    CHECK_FALSE(parse({"--scene-burst-count", "2"}, o, err)); // needs --scene-burst-every
+    CHECK(err.find("--scene-burst-every") != std::string::npos);
+    CHECK_FALSE(parse({"--scene-burst-mesh", "x"}, o, err));
+}
+
 TEST_CASE("bench report: schema v5 scene and cpu_phases objects") {
     BenchReport base = timedReport();
     const std::string v4 = reportToJson(base);

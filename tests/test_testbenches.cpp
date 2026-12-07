@@ -139,6 +139,80 @@ TEST_CASE("bench 8: --scene-burst creates the extra leaf roots once, on the give
     CHECK(dynamic_cast<MillionInstances&>(*plain.bench).liveInstances() == 2000u);
 }
 
+TEST_CASE("bench 8: sixth review burst rigs -- count / every, one mesh per burst, own or no materials (F16 closure OIT5)") {
+    TestBenchParams p = smallParams(2000);
+    p.burst = 100;
+    p.burstAt = 2;
+    p.burstCount = 2;
+    p.burstEvery = 3;
+    p.burstMesh = 1;
+    p.burstMaterial = 1; // own
+    Bench8 b(p);
+    auto& bench = dynamic_cast<MillionInstances&>(*b.bench);
+    CHECK(bench.burstCount() == 2u);
+    const u32 materialsBefore = static_cast<u32>(b.ecs.getArray<MaterialComponent>().size());
+    std::vector<u32> live;
+    for (u32 update = 0; update < 9; ++update) {
+        b.bench->update(1.0f / 60.0f, b.ecs);
+        live.push_back(bench.liveInstances());
+    }
+    CHECK(live == std::vector<u32>{2000, 2000, 2100, 2100, 2100, 2200, 2200, 2200, 2200}); // updates 2 and 5
+    CHECK(b.ecs.getArray<MaterialComponent>().size() == materialsBefore + 200u);    // every burst root owns one
+    // Burst 0 on mesh 1, burst 1 on mesh 2 (entity ids grow: the 200 newest entities are the bursts, in order).
+    std::vector<std::pair<EntityID, u32>> burstRoots;
+    for (EntityID e : b.ecs.getArray<MeshInstanceComponent>().entities())
+        burstRoots.push_back({e, b.ecs.getComponent<MeshInstanceComponent>(e).meshHandle});
+    std::sort(burstRoots.begin(), burstRoots.end());
+    REQUIRE(burstRoots.size() == 2200u);
+    const u32 base = burstRoots[2000].second - 1; // mesh handle of mesh 0
+    for (u32 i = 0; i < 100; ++i) {
+        CHECK(burstRoots[2000 + i].second == base + 1);
+        CHECK(burstRoots[2100 + i].second == base + 2);
+    }
+    // Material none: no burst root owns a material.
+    TestBenchParams q = smallParams(2000);
+    q.burst = 300;
+    q.burstAt = 0;
+    q.burstMaterial = 2;
+    Bench8 c(q);
+    const u32 before = static_cast<u32>(c.ecs.getArray<MaterialComponent>().size());
+    c.bench->update(1.0f / 60.0f, c.ecs);
+    CHECK(dynamic_cast<MillionInstances&>(*c.bench).liveInstances() == 2300u);
+    CHECK(c.ecs.getArray<MaterialComponent>().size() == before);
+}
+
+TEST_CASE("bench 8: --scene-static-hierarchy hangs the satellites off static roots outside the churn pool (F16 closure OIT5)") {
+    TestBenchParams p = smallParams(2000);
+    p.staticHierarchy = true;
+    p.churn = 64;
+    Bench8 b(p);
+    CHECK(dynamic_cast<MillionInstances&>(*b.bench).staticHierarchy());
+    u32 satellites = 0, staticParents = 0;
+    std::set<EntityID> parents;
+    for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities()) {
+        ++satellites;
+        const EntityID parent = b.ecs.getComponent<HierarchyComponent>(e).parent;
+        CHECK_FALSE(b.ecs.hasComponent<MotionComponent>(parent)); // no motion parent anywhere
+        if (!b.ecs.hasComponent<HierarchyComponent>(parent)) parents.insert(parent);
+    }
+    staticParents = static_cast<u32>(parents.size());
+    CHECK(satellites == 200u);
+    CHECK(staticParents > 0u);
+    // The churn never destroys a parent: every satellite keeps its parent over many updates.
+    for (u32 update = 0; update < 40; ++update) b.bench->update(1.0f / 60.0f, b.ecs);
+    for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities())
+        CHECK(b.ecs.getArray<MeshInstanceComponent>().has(b.ecs.getComponent<HierarchyComponent>(e).parent));
+    CHECK(b.ecs.getArray<HierarchyComponent>().size() == 200u);
+    // Control: without the option the depth-1 parents are moving roots.
+    Bench8 plain(smallParams(2000));
+    u32 motionParents = 0;
+    for (EntityID e : plain.ecs.getArray<HierarchyComponent>().entities()) {
+        const EntityID parent = plain.ecs.getComponent<HierarchyComponent>(e).parent;
+        motionParents += plain.ecs.hasComponent<MotionComponent>(parent) ? 1u : 0u;
+    }
+    CHECK(motionParents > 0u);
+}
+
 TEST_CASE("bench 8: --scene-blend makes every N-th library material BLEND, nothing else changes (F16 closure OIT5)") {
     Bench8 plain(smallParams(2000));
     TestBenchParams p = smallParams(2000);

@@ -153,6 +153,10 @@ namespace phosphor {
 //   --scene-blend N    bench 8: every N-th library material is BLEND (alpha 0.5; 0 = none, the default; F16 closure, OIT5)
 //   --scene-burst N    bench 8: N extra leaf instances created once and kept (0 = none; F16 closure, OIT5 fifth review)
 //   --scene-burst-at F bench 8: the burst happens on bench update F (0-based, one per iteration; default 0)
+//   --scene-burst-count C / --scene-burst-every E  bench 8: C bursts, E updates apart (default 1; E >= 1 when C > 1)
+//   --scene-burst-mesh K  bench 8: burst k's roots all use mesh (K + k) % meshes (default: random meshes)
+//   --scene-burst-material own|none|random  bench 8: burst roots with an own material always / never / ~1 % (default)
+//   --scene-static-hierarchy  bench 8: the satellites hang off static roots (no motion parent; F16 closure, OIT5 sixth review)
 //   --cull-distance D  F5.5: instances farther than D from the camera are
 //                      culled (0 = off)
 //   --cull-min-pixels P  F5.5: instances whose projected size is below P
@@ -423,6 +427,11 @@ struct LaunchOptions {
     u32         sceneBlendEvery  = 0;     // --scene-blend N: every N-th library material BLEND (bench 8; 0 = none)
     u32         sceneBurst       = 0;     // --scene-burst N: extra leaf instances created once (bench 8; 0 = none)
     u32         sceneBurstAt     = 0;     // --scene-burst-at F: the bench update of the burst (bench 8)
+    u32         sceneBurstCount  = 1;     // --scene-burst-count C (bench 8, OIT5 sixth review)
+    u32         sceneBurstEvery  = 0;     // --scene-burst-every E: updates between bursts
+    u32         sceneBurstMesh   = ~0u;   // --scene-burst-mesh K (~0u = random meshes)
+    u32         sceneBurstMaterial = 0;   // --scene-burst-material: 0 random, 1 own, 2 none
+    bool        sceneStaticHierarchy = false; // --scene-static-hierarchy
     float       cullDistance     = 0.0f;  // --cull-distance D (0 = off)
     float       cullMinPixels    = 0.0f;  // --cull-min-pixels P (0 = off)
     u32         debugGpuScene    = 0;     // --debug-gpu-scene N: exact readback check every N frames (0 = off)
