@@ -131,6 +131,15 @@ def hitch_run(hitches=0, compile_ms="0.00", gate=None, activations=None, report=
 T1, T2, T3 = 119, 239, 359
 
 
+def toggle_log(*frames):
+    """The engine's `Bench toggle (frame F)` log lines (src/app/engine.cpp, LOG_INFO prefix included)."""
+    return [f"[INFO] [2026-12-07 07:49:46] src/app/engine.cpp:1614: Bench toggle (frame {frame})" for frame in frames]
+
+
+def timeout_line(held=241, frame=359, ended=True):
+    return f"ACTIVATION RIG TIMEOUT key=activation-toggle held={held} frame={frame}" + (" (the run ended)" if ended else "")
+
+
 def sequence_images(a=124, t1=T1, t2=T2, t3=T3, total=360, mode="normal"):
     ids = []
     for index in range(total):
@@ -149,10 +158,11 @@ def sequence_trace(a=124, t1=T1, t2=T2, total=360, held=True):
     return {"frames": total, "flags": flags, "switches": []}
 
 
-def sequence_case(a=124, t1=T1, t2=T2, t3=T3, total=360, gate=None, report=None):
+def sequence_case(a=124, t1=T1, t2=T2, t3=T3, total=360, gate=None, report=None, toggles=None):
+    log = ([gate_line() if gate is None else gate] if gate != "" else []) + [activation_line(frame=a - 1)]
+    log += toggle_log(*(toggles if toggles is not None else [t for t in (t1, t2, t3) if t < total]))
     run = {"images": sequence_images(a, t1, t2, t3, total), "trace": sequence_trace(a, t1, t2, total),
-           "report": report if report is not None else report_of(allocations=21, deferred_draws=a - t1, deferred_frames_total=0),
-           "log": [gate_line() if gate is None else gate, activation_line(frame=a - 1)] if gate != "" else [activation_line(frame=a - 1)]}
+           "report": report if report is not None else report_of(allocations=21, deferred_draws=a - t1, deferred_frames_total=0), "log": log}
     return {"seq": run, **reference_runs()}
 
 
@@ -413,7 +423,8 @@ class Sequence(Env):
         case["seq"]["trace"]["flags"].pop("250")
         late = case["seq"]
         good = {"images": sequence_images(a=244, t1=239, t2=479, t3=719, total=720), "trace": sequence_trace(a=244, t1=239, t2=479, total=720),
-                "report": report_of(deferred_draws=5, deferred_frames_total=0), "log": [gate_line(), activation_line(frame=243)]}
+                "report": report_of(deferred_draws=5, deferred_frames_total=0),
+                "log": [gate_line(), activation_line(frame=243), *toggle_log(239, 479, 719)]}
         late["trace"]["flags"] = {str(i): 32 for i in range(119, 250)}
         code, summary = self.run_rig("sequence", {"runs": {**case, "seq720": good}})
         self.assert_verdict(code, summary, 0)
@@ -428,6 +439,56 @@ class Sequence(Env):
         code, summary = self.run_rig("sequence", {"runs": {**case, "seq720": still_late}})
         self.assert_verdict(code, summary, 3)
         self.assertEqual(len([r for r in self.argv_records() if "720" in r]), 1)
+
+    def test_f16_46_a_deferred_flip_is_judged_on_the_logged_frames(self):
+        # The first activation held until frame 298 (a slow compile): the OPAQUE flip due at 239 waited and the engine logged it at 300.
+        case = sequence_case(a=299, t2=300)
+        code, summary = self.run_rig("sequence", {"runs": case})
+        self.assert_verdict(code, summary, 0)
+        self.assertEqual(summary["published"]["toggle_frames"], [119, 300, 359])
+        self.assertEqual(summary["published"]["period_frames"], [119, 239, 359])
+        self.assertEqual(summary["published"]["first_unheld_frame"], 299)
+        self.assertNotIn("rerun", summary["published"])
+        # Negative control: the same run judged on the period (the old rule, T2 = 239) is a cut cycle -- rerun, no good rerun: not met.
+        shutil.rmtree(self.out, ignore_errors=True)
+        period = sequence_case(a=299, t2=300, toggles=(119, 239, 359))
+        code, summary = self.run_rig("sequence", {"runs": period})
+        self.assertNotEqual(code, 0)
+
+    def test_f16_46_a_timeout_of_the_first_run_reruns_and_a_timeout_of_the_rerun_fails(self):
+        case = sequence_case()
+        case["seq"].update(log=[timeout_line()] + toggle_log(119), exit=1)
+        good = {"images": sequence_images(a=244, t1=239, t2=479, t3=719, total=720), "trace": sequence_trace(a=244, t1=239, t2=479, total=720),
+                "report": report_of(deferred_draws=5, deferred_frames_total=0),
+                "log": [gate_line(), activation_line(frame=243), *toggle_log(239, 479, 719)]}
+        code, summary = self.run_rig("sequence", {"runs": {**case, "seq720": good}})
+        self.assert_verdict(code, summary, 0)
+        self.assertIn("ACTIVATION RIG TIMEOUT key=sequence held=241", summary["published"]["rerun"]["timeout_of_first_run"])
+        shutil.rmtree(self.out, ignore_errors=True)
+        stuck = dict(good, log=[timeout_line(held=481, frame=719)] + toggle_log(239), exit=1)
+        code, summary = self.run_rig("sequence", {"runs": {**case, "seq720": stuck}})
+        self.assert_verdict(code, summary, 1, "ACTIVATION RIG TIMEOUT key=sequence held=481 (seq: the run ended with a flip still due)")
+        # A timeout line the engine did not fail on is no valid run; a control with a timeout is invalid, never its designed failure.
+        shutil.rmtree(self.out, ignore_errors=True)
+        quiet = sequence_case()
+        quiet["seq"]["log"].append(timeout_line())
+        code, summary = self.run_rig("sequence", {"runs": quiet})
+        self.assert_verdict(code, summary, 3, "an ACTIVATION RIG TIMEOUT line with the return code 0")
+        shutil.rmtree(self.out, ignore_errors=True)
+        control = sequence_case(gate=gate_line(absent=1))
+        control["seq"].update(log=control["seq"]["log"] + [timeout_line()], exit=1)
+        code, summary = self.run_rig("sequence-cold", {"runs": control}, control="gate-off")
+        self.assert_verdict(code, summary, 3, "ACTIVATION RIG TIMEOUT key=sequence-cold/gate-off")
+
+    def test_f16_46_fewer_than_three_logged_flips_rerun_then_invalid(self):
+        case = sequence_case(toggles=(119, 239))
+        code, summary = self.run_rig("sequence", {"runs": case})
+        self.assert_verdict(code, summary, 3)
+        self.assertEqual(summary["published"]["rerun"]["toggles_of_first_run"], None)
+        shutil.rmtree(self.out, ignore_errors=True)
+        declared_short = sequence_case(toggles=(119,))
+        code, summary = self.run_rig("sequence-declared", {"runs": declared_short})
+        self.assert_verdict(code, summary, 3, "fewer than three `Bench toggle (frame F)` lines")
 
     def test_the_allocation_sum_is_published_not_judged_on_the_sequence(self):
         case = sequence_case(report=report_of(allocations=999, deferred_draws=5, deferred_frames_total=0))
@@ -492,7 +553,7 @@ class Sequence(Env):
     def test_declared_sequence(self):
         def declared(**changes):
             run = {"images": sequence_images(mode="declared"), "trace": {"frames": 360, "flags": {}, "switches": []},
-                   "report": report_of(deferred_draws=0, deferred_frames_total=0), "log": []}
+                   "report": report_of(deferred_draws=0, deferred_frames_total=0), "log": toggle_log(T1, T2, T3)}
             run.update(changes)
             return {"seq": run, **reference_runs()}
 
@@ -737,6 +798,22 @@ class Matrix(Env):
                 code, summary = self.run_rig(rig, {"runs": {"main": hitch_run()}})
                 self.assert_verdict(code, summary, 0)
 
+    def test_f16_46_a_timeout_fails_the_matrix_row_and_the_logged_flips_are_published(self):
+        # The flip waited the bound (or the run ended with one due): the engine exits 1 with its line; the row FAILS with the rig's key.
+        for line, text in ((timeout_line(held=900, frame=1049, ended=False), "held=900 (csm: a flip waited the 900-update bound)"),
+                           (timeout_line(held=420, frame=719), "held=420 (csm: the run ended with a flip still due)")):
+            with self.subTest(line=line):
+                shutil.rmtree(self.out, ignore_errors=True)
+                code, summary = self.run_rig("matrix-csm", {"runs": {"main": hitch_run(extra_log=[line], exit=1)}})
+                self.assert_verdict(code, summary, 1, f"ACTIVATION RIG TIMEOUT key=matrix-csm {text}")
+        # A deferred flip: the warm row publishes the logged flips (measured indices), the period's stay beside them.
+        shutil.rmtree(self.out, ignore_errors=True)
+        code, summary = self.run_rig("matrix-csm", {"runs": {"main": hitch_run(extra_log=toggle_log(149, 386, 449, 599))}})
+        self.assert_verdict(code, summary, 0)
+        self.assertEqual(summary["published"]["toggles"], [29, 266, 329, 479])
+        self.assertEqual(summary["published"]["toggles_150"], [29, 179, 329, 479])
+        self.assertEqual([entry["index"] for entry in summary["published"]["apply_frames"]], [31, 179])
+
     def test_a_matrix_row_needs_no_fallback_draws_and_the_allocation_sum(self):
         for run in (hitch_run(report=report_of(fallback=3)), hitch_run(report=report_of(allocations=20)), hitch_run(gate=gate_line(applies=0))):
             shutil.rmtree(self.out, ignore_errors=True)
@@ -950,6 +1027,23 @@ class FrozenCommandLines(Env):
                      GATE_LITERAL.replace("TRANSPARENCY-GATE", "TRANSPARENCY-GATEX")):
             self.assertIsNone(act.GATE_LINE.fullmatch(line) or act.ACTIVATION_LINE.fullmatch(line), line)
 
+    def test_f16_46_the_timeout_and_toggle_patterns_match_the_engine_format(self):
+        # The engine's own format strings (src/app/engine_f16_oit.cpp, src/app/engine.cpp), filled the way printf fills them.
+        lane = (act.REPO / "src" / "app" / "engine_f16_oit.cpp").read_text()
+        engine = (act.REPO / "src" / "app" / "engine.cpp").read_text()
+        bound = '"ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu\\n"'
+        ended = '"ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu (the run ended)\\n"'
+        self.assertEqual(lane.count(bound), 1)
+        self.assertEqual(lane.count(ended), 1)
+        self.assertEqual(engine.count('LOG_INFO("Bench toggle (frame %llu)"'), 1)
+        filled = bound.strip('"').replace("\\n", "").replace("%s", "activation-toggle").replace("%u", "900").replace("%llu", "1049")
+        self.assertEqual(act.TIMEOUT_LINE.fullmatch(filled).groups(), ("activation-toggle", "900", "1049", None))
+        filled = ended.strip('"').replace("\\n", "").replace("%s", "activation-toggle").replace("%u", "420").replace("%llu", "719")
+        self.assertEqual(act.TIMEOUT_LINE.fullmatch(filled).group(4), " (the run ended)")
+        self.assertEqual(act.toggle_lines("\n".join(toggle_log(149, 386))), [149, 386])
+        for line in (timeout_line() + " ", "x" + timeout_line(), timeout_line().replace("held=241", "held=")):
+            self.assertIsNone(act.TIMEOUT_LINE.fullmatch(line), line)
+
 
 # --- (j) budget, usage -------------------------------------------------------------------------------------------------------------------
 class BudgetAndUsage(Env):
@@ -1039,6 +1133,13 @@ class Allowlist(unittest.TestCase):
         patterns = f16_collect.load_allowlist()
         self.assertFalse(any(p.search(GATE_LITERAL.replace("TRANSPARENCY-GATE", "TRANSPARENCY-GATEX")) for p in patterns))
         self.assertFalse(any(p.search("x " + ACTIVATION_LITERAL) for p in patterns))
+
+    def test_f16_46_the_timeout_line_is_never_allowlisted(self):
+        # The log scan reports every line no pattern allows (f16_collect.collect_metal): the timeout stays visible there too.
+        patterns = f16_collect.load_allowlist()
+        for line in (timeout_line(held=900, frame=1049, ended=False), timeout_line()):
+            self.assertFalse(any(p.search(line) for p in patterns), line)
+        self.assertTrue(any(p.search(toggle_log(149)[0]) for p in patterns))  # the toggle line is an [INFO] line
 
 
 if __name__ == "__main__":
