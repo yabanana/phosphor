@@ -758,6 +758,9 @@ void Engine::run() {
         overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u || c.neutralHolds != 0u || c.fallbacks != 0u;
     std::printf("%s%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str(),
                 visibility_ && overflowSkipActive ? formatOverflowSkipSuffix(overflowSkip).c_str() : "");
+    // F16 R7 (second closing review, item 5): a FAIL verdict also on its own, non-allowlisted line per failing owner.
+    if (visibility_)
+        for (const std::string& line : overflowSkipFailLines(overflowSkip)) std::printf("%s\n", line.c_str());
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;

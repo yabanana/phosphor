@@ -1633,3 +1633,26 @@ TEST_CASE("F16 R7 second closing review 4: a hold is a fallback use only on a fr
     CHECK(countOf(oit, "if(shadows_&&shadows_->takeTransparentOverflowHeld())owners|=2u;") == 1u);
     CHECK(countOf(oit, "if(directLighting_&&directLighting_->takeTransparentOverflowHeld())owners|=4u;") == 1u);
 }
+
+TEST_CASE("F16 R7 second closing review 5: a FAIL verdict also prints one non-allowlisted OVERFLOW-SKIP FAIL line per failing owner") {
+    std::array<OverflowSkipCounters, 3> start{}, now{};
+    now[0].neutralHolds = 3u; // never a failure
+    CHECK(overflowSkipFailLines(overflowSkipReport(now, start, true, false)).empty()); // PASS
+    now[1].holds = 2u;
+    now[2].misses = 1u;
+    now[2].fallbacks = 4u;
+    const std::vector<std::string> lines = overflowSkipFailLines(overflowSkipReport(now, start, true, false));
+    REQUIRE(lines.size() == 2u);
+    CHECK(lines[0] == "OVERFLOW-SKIP FAIL owner=shadows misses=0 holds=2 fallbacks=0");
+    CHECK(lines[1] == "OVERFLOW-SKIP FAIL owner=direct misses=1 holds=0 fallbacks=4");
+    CHECK(overflowSkipFailLines(overflowSkipReport(now, now, true, false)).empty());   // nothing measured
+    CHECK(overflowSkipFailLines(overflowSkipReport(now, start, false, false)).empty()); // no forced overflow: no verdict
+    CHECK(overflowSkipFailLines(overflowSkipReport(now, start, true, true)).empty());   // the overflow-opaque control
+    // The engine prints them right after the PIPELINES line (stdout).
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    REQUIRE_FALSE(engine.empty());
+    const std::string pipelinesLine = "visibility_&&overflowSkipActive?formatOverflowSkipSuffix(overflowSkip).c_str():\"\");";
+    const std::string failLines = "if(visibility_)for(conststd::string&line:overflowSkipFailLines(overflowSkip))std::printf(\"%s\\n\",line.c_str());";
+    CHECK(countOf(engine, failLines) == 1u);
+    CHECK(engine.find(pipelinesLine) < engine.find(failLines));
+}

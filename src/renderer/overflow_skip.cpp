@@ -245,6 +245,18 @@ std::string overflowSkipVerdict(const OverflowSkipReport& r) {
     return "PASS";
 }
 
+std::vector<std::string> overflowSkipFailLines(const OverflowSkipReport& r) {
+    std::vector<std::string> lines;
+    if (overflowSkipVerdict(r) != "FAIL") return lines;
+    for (size_t i = 0; i < r.measured.size(); ++i) {
+        const OverflowSkipCounters& c = r.measured[i];
+        if (c.misses == 0u && c.holds == 0u && c.fallbacks == 0u) continue;
+        lines.push_back("OVERFLOW-SKIP FAIL owner=" + std::string(OverflowSkipReport::kOwners[i]) + " misses=" + std::to_string(c.misses) +
+                        " holds=" + std::to_string(c.holds) + " fallbacks=" + std::to_string(c.fallbacks));
+    }
+    return lines;
+}
+
 std::string formatOverflowSkipSuffix(const OverflowSkipReport& r) {
     std::string line = " | overflow-skip";
     u64 misses = 0, holds = 0, neutral = 0, fallbacks = 0;

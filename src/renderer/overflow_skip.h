@@ -280,6 +280,10 @@ struct OverflowSkipReport {
 /// twin of a base that is not the intended one: second closing review, item 3), FAIL otherwise; image-neutral holds never fail it.
 /// Not applicable (empty) without forced overflow or under the control.
 [[nodiscard]] std::string overflowSkipVerdict(const OverflowSkipReport& r);
+/// F16 R7 (second closing review, item 5): on a FAIL verdict, one stdout line per failing owner, "OVERFLOW-SKIP FAIL owner=<name>
+/// misses=<m> holds=<h> fallbacks=<f>" (measured counts).  The PIPELINES line carrying the verdict is allowlisted by the log
+/// collectors (^PIPELINES); this line is not, so a collector flags the failure.  Empty otherwise (PASS, no verdict).
+[[nodiscard]] std::vector<std::string> overflowSkipFailLines(const OverflowSkipReport& r);
 /// The suffix of the PIPELINES line: " | overflow-skip visibility misses M holds H neutral N fallbacks F (measured m h n f), shadows ...,
 /// direct ..., measured misses X holds Y neutral W fallbacks Z[ | overflow-skip PASS|FAIL]" (the existing parsers of that line read its
 /// leading fields only).  It never contains the word
