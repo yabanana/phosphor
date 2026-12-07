@@ -5,6 +5,7 @@
 #include "renderer/scene_upload_route.h"
 #include "diagnostics/f16_report_state.h"
 #include "renderer/material_support.h"
+#include "renderer/overflow_skip.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
@@ -182,13 +183,31 @@ TEST_CASE("F16 03 report: every key of schema 12 is still there") {
     report.scene.present = true;
     report.materialsJson = R"({"schema":"phosphor.materials.v3","count":0})";
     report.subsurfaceJson = R"({"requested":"diffusion"})";
+    // F16 R7 (closing reviews): the visibility path's overflow_skip object (Engine::finishBenchmark), with a forced-overflow verdict.
+    std::array<OverflowSkipCounters, 3> start{}, now{};
+    now[1].neutralHolds = 2u;
+    report.overflowSkipJson = overflowSkipJson(overflowSkipReport(now, start, true, false));
     const Json doc = Json::parse(reportToJson(report));
     for (const char* key : {"schema_version", "bench", "device", "width", "height", "vsync", "ui", "frames", "fps", "gpu_allocations",
                             "cpu_heap_blocks_delta", "cpu_heap_bytes_delta", "frame_ms", "cpu_ms", "gpu_ms", "wait_ms", "gpu_timing",
-                            "gpu_timing_unfused", "scene", "rt", "lighting", "materials", "subsurface"}) {
+                            "gpu_timing_unfused", "scene", "rt", "lighting", "materials", "subsurface", "overflow_skip"}) {
         CAPTURE(key);
         CHECK(doc.contains(key));
     }
+    const Json& skip = doc.at("overflow_skip");
+    CHECK(keysOf(skip) == std::set<std::string>{"visibility", "shadows", "direct", "misses", "holds", "neutral_holds", "fallbacks", "verdict"});
+    for (const char* owner : {"visibility", "shadows", "direct"}) {
+        CAPTURE(owner);
+        CHECK(keysOf(skip.at(owner)) == std::set<std::string>{"misses", "holds", "neutral_holds", "fallbacks", "measured_misses", "measured_holds",
+                                                              "measured_neutral_holds", "measured_fallbacks"});
+    }
+    CHECK(skip.at("shadows").at("neutral_holds") == 2);
+    CHECK(skip.at("neutral_holds") == 2);
+    CHECK(skip.at("holds") == 0);
+    CHECK(skip.at("verdict") == "PASS");
+    // Control: without the object (forward path, no visibility renderer) the key is omitted.
+    report.overflowSkipJson.clear();
+    CHECK_FALSE(Json::parse(reportToJson(report)).contains("overflow_skip"));
 }
 
 TEST_CASE("F16 03 report: the forward path reports effective false with reason 'forward path' on all three objects") {
