@@ -124,6 +124,8 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
    4x `visibility_resolve`); after the harvest, run lit-textured-tt / lit-textured-xf with the archive ON as well.
    Also (G43b): `transparency_lit_fs_vc` misses on vc-unlit-blend/alpha=0.5 with an archive; after the harvest run that key with the
    archive ON too.  Freeze rule: after the harvest, archive_check plus every key above with the archive ON, 0 misses.
+   Also (G43b): the legacy-lighting configuration of the gate-43 scenes is not harvested (5-8 misses per legacy capture); include
+   every product-reachable lighting configuration in the harvest, and add the gate's legacy folders to the archive-ON run.
 7. Invocations: (A) correctness rows, (B) closure manifest on the same binary sha256, (C) timing rows + the orchestrator's cost windows
    (row 7, tiny-quad R27, 01a A/A, 09a/12/13b costs, 28.k2 / 29.h1 / 29.h2) on a quiet machine, AC power, `.noindex` output folders.
    Added: OIT5 order-ICB per-frame cost (before/after the reduction) -- `tools/f16_costs.py run --only rep-overflow` on the
