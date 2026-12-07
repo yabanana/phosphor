@@ -253,11 +253,18 @@ u32 MeshRenderer::prewarmAlphaVariants(bool vertexColor, bool textureTransform) 
         const pipe::PipelineDesc desc = visibilityRasterDesc(2, textureTransform);
         handle = pipelines_.request(vertexColor ? pipe::forward::withVertexColor(desc) : desc, true);
     }
+    // No timeout, like the transparency passes' requestAll(true) and the other loading prewarms: waitReady returns once the entry has
+    // an object or failed.
     const auto start = std::chrono::steady_clock::now();
     pipelines_.waitReady(handle);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    LOG_INFO("ALPHA-PREWARM %s%s final %d wait %.3f ms", vertexColor ? "vertex-colour" : "texture-transform",
-             vertexColor && textureTransform ? "+texture-transform" : "", pipelines_.isFinal(handle) ? 1 : 0, ms);
+    const char* twin = vertexColor ? (textureTransform ? "vertex-colour+texture-transform" : "vertex-colour") : "texture-transform";
+    if (pipelines_.failed(handle)) {
+        // G43b review round 2 item 3: an error, so the run collectors fail the run (the frame keeps the plain alpha pipeline).
+        LOG_ERROR("ALPHA-PREWARM %s failed to compile (wait %.3f ms)", twin, ms);
+        return 0u;
+    }
+    LOG_INFO("ALPHA-PREWARM %s final %d wait %.3f ms", twin, pipelines_.isFinal(handle) ? 1 : 0, ms);
     return 1u;
 }
 
@@ -389,16 +396,23 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         // transforms rasterises its cut-outs with the pipeline that compiles them (requested on first use; the plain one serves
         // until it is final, a transient that --pipeline-sync removes).
         alphaServed_ = visibilityAlpha_;
+        // G43b review round 2 item 3: loadScene prewarms the twin of the loaded flags (prewarmAlphaVariants); a material edit that
+        // changes them later (textureTransformInUse follows the live materials) requests the new twin here, in the frame the edit lands,
+        // and the frames until it is final keep the plain pipeline, counted as fallback draws.
         if (scene_.vertexColorInUse()) {
             // F15 closure (COLOR_0): the alpha test multiplies the vertex colour's alpha; the mesh stage emits it.
             const u32 k = scene_.textureTransformInUse() ? 1u : 0u;
-            if (visibilityAlphaVC_[k] == pipe::INVALID_PIPELINE)
+            if (visibilityAlphaVC_[k] == pipe::INVALID_PIPELINE) {
                 visibilityAlphaVC_[k] = pipelines_.request(pipe::forward::withVertexColor(visibilityRasterDesc(2, k == 1u)));
+                LOG_INFO("ALPHA-VARIANT vertex-colour%s requested at frame time (in-use flags changed after load)", k ? "+texture-transform" : "");
+            }
             if (pipelines_.isFinal(visibilityAlphaVC_[k])) alphaServed_ = visibilityAlphaVC_[k];
             else pipelines_.noteFallbackUse("mesh visibility alpha (vertex colour)");
         } else if (scene_.textureTransformInUse()) {
-            if (visibilityAlphaTT_ == pipe::INVALID_PIPELINE)
+            if (visibilityAlphaTT_ == pipe::INVALID_PIPELINE) {
                 visibilityAlphaTT_ = pipelines_.request(visibilityRasterDesc(2, true));
+                LOG_INFO("ALPHA-VARIANT texture-transform requested at frame time (in-use flags changed after load)");
+            }
             if (pipelines_.isFinal(visibilityAlphaTT_)) alphaServed_ = visibilityAlphaTT_;
             else pipelines_.noteFallbackUse("mesh visibility alpha (texture transform)");
         }
