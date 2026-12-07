@@ -54,6 +54,7 @@ class Case:
     capture: bool = False
     transition: str | None = None
     deform: bool = False
+    drop: bool = False  # F16 closure (OIT5, sixth review item 4): the transition with an unacquired check iteration
 
 
 def make_cases(families: list[str], proxy_manifest: Path, quick: bool) -> list[Case]:
@@ -85,6 +86,14 @@ def make_cases(families: list[str], proxy_manifest: Path, quick: bool) -> list[C
                 add(f"proxy-transition-{transition}", [*sponza, "--rt-proxy", "manifest", "--rt-proxy-manifest", str(proxy_manifest),
                     "--debug-rt-proxy-transition", transition, "--warmup", "0", "--frames", "24"],
                     transition=transition, needs_sponza=True, require_zero_allocations=False)
+            # F16 closure (OIT5, sixth review item 4): the same transitions with the iteration that carries the edit (the one
+            # before frame 8) unacquired: the run must defer the edit past the forced full and redo it on delta syncs, and its
+            # line must say so (forced_full >= 1, unacquired_redo >= 1).
+            for transition in ("mask", "emissive", "reassign", "full-upload"):
+                add(f"proxy-transition-{transition}-drop", [*sponza, "--rt-proxy", "manifest", "--rt-proxy-manifest",
+                    str(proxy_manifest), "--debug-rt-proxy-transition", transition, "--warmup", "0", "--frames", "24",
+                    "--debug-drop-drawable", "9"],
+                    transition=transition, drop=True, needs_sponza=True, require_zero_allocations=False)
             for flight in (1, 2, 3):
                 add(f"flight-{flight}", ["--scene", "procedural", "--bench", "1", "--frames-in-flight", str(flight)])
             add("dynamic-churn", ["--scene", "procedural", "--bench", "8", "--instances", "10000",
@@ -214,6 +223,11 @@ def evaluate(case: Case, status: dict, text: str, report, report_error: str | No
                                    "status": match[15], "error": match[16] or ""}
             e = transition_evidence
             before_transition = len(failures)
+            # Sixth review item 4: a drop case must show the deferral and the redo (the fields are required there).
+            if case.drop and (match[13] is None or e["forced_full"] < 1 or e["unacquired_redo"] < 1):
+                failures.append("drop case: the unacquired check iteration was not deferred past a forced full and redone "
+                                f"(forced_full {e['forced_full']} unacquired_redo {e['unacquired_redo']}"
+                                + (", fields missing)" if match[13] is None else ")"))
             if e["mode"] != case.transition or e["status"] != "PASS" or not all(e[k] == 1 for k in ("applied", "promoted", "verified")):
                 failures.append("proxy transition did not apply, promote and verify the requested change")
             if not (e["mesh"] < 0xffffffff and 0 < e["before"] < e["source"] == e["after"]):
@@ -324,6 +338,21 @@ def self_test():
     named = evaluate(transition, status, text + forced_fail, transition_report)
     if named["passed"] or not any("forced full upload on the check frame 8" in f for f in named["failures"]):
         raise RuntimeError(f"evaluator fixture {tests} failed: a forced-full failure is not named: {named}")
+    tests += 1
+    # Sixth review item 4: a drop case passes only with forced_full >= 1 and unacquired_redo >= 1 on the line; a plain case
+    # does not need them.
+    dropped = Case("transition-drop", [], transition="mask", drop=True, require_zero_allocations=False)
+    redone = marker.replace("verified 1 | PASS", "verified 1 forced_full 1 unacquired_redo 1 | PASS")
+    expect(True, dropped, status, text + redone, transition_report)
+    expect(True, dropped, status, text + deferred, transition_report)
+    expect(False, dropped, status, text + marker, transition_report)  # no fields
+    expect(False, dropped, status, text + redone.replace("unacquired_redo 1", "unacquired_redo 0"), transition_report)
+    expect(False, dropped, status, text + redone.replace("forced_full 1", "forced_full 0"), transition_report)
+    expect(True, transition, status, text + redone.replace("forced_full 1 unacquired_redo 1", "forced_full 0 unacquired_redo 0"),
+           transition_report)
+    named_drop = evaluate(dropped, status, text + marker, transition_report)
+    if named_drop["passed"] or not any("fields missing" in f for f in named_drop["failures"]):
+        raise RuntimeError(f"evaluator fixture {tests} failed: a drop case without fields is not named: {named_drop}")
     tests += 1
     full = Case("transition-full", [], transition="full-upload", require_zero_allocations=False)
     full_marker = marker.replace("mask mesh", "full-upload mesh").replace("material_full 0", "material_full 1").replace("instances_full 0", "instances_full 1").replace("material_records 1", "material_records 0")
