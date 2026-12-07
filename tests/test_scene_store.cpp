@@ -1513,6 +1513,37 @@ TEST_CASE("scene store: a whole-mirror upload without a full instance copy recom
     }
 }
 
+TEST_CASE("scene store: a rebuild re-sends the motion parent queue even when the new set is empty (F16 closure OIT5 sixth review "
+          "item 6)") {
+    World w;
+    Sim sim;
+    const EntityID M = w.add(1, glm::vec3(0, 3, 0));
+    w.addMotion(M);
+    const EntityID C = w.child(M, 0, glm::vec3(0, 0, 1));
+    w.add(2, glm::vec3(5, 0, 0));
+    w.sync();
+    REQUIRE(w.store.motionParentSlots().size() == 1u); // M with its child: the GPU queue holds M's slot
+    CHECK(sim.step(w.store, w.ecs, w.all).bytesOk);
+    w.ecs.endFrame();
+    // The child goes and, in the same sync, a library material is added: a rebuild (resetState empties the store's copy of the
+    // set first), whose new set is empty as well.  The GPU still holds [M]: the queue must be re-sent.
+    w.ecs.destroyEntity(C);
+    GPUMaterial extra{};
+    extra.roughness = 0.9f;
+    w.scene.addMaterial(extra);
+    w.sync();
+    CHECK(w.store.motionParentSlots().empty());
+    CHECK(w.store.stats().motionParentsChanged);
+    const Sim::Result r = sim.step(w.store, w.ecs, w.all);
+    CHECK(r.bytesOk); // the simulated GPU queue is empty too
+    CHECK(sim.motionParents.empty());
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    // Steady frame afterwards: nothing re-sent.
+    w.sync();
+    CHECK_FALSE(w.store.stats().motionParentsChanged);
+}
+
 // ===========================================================================
 // (h) motion
 // ===========================================================================

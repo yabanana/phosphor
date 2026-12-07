@@ -1190,6 +1190,9 @@ struct SceneStore::Impl {
             if (stats_.motionParentsChanged) motionParentSlots_.swap(motionParentScratch_);
         }
         if (stats_.forcedFull) stats_.motionParentsChanged = true; // F16 closure (OIT5): the queue of the last sync may never have arrived
+        // Sixth review item 6: a rebuild (ownFull) compared the new set with the copy resetState had just emptied, so a set that
+        // became empty in the rebuild was never re-sent and the GPU kept expanding the old slots: always re-send it (32 B + 4 B/slot).
+        if (ownFull) stats_.motionParentsChanged = true;
 
         if (stats_.structure) ++structureVersion_;
 
