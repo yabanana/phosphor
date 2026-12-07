@@ -93,7 +93,7 @@
    "^Traceback"
   ],
   "timeout": 300,
-  "why": "negative control of (1): --debug-transparency-corrupt no-full-twins (value 18) skips the load's full-union overflow prewarm and the visibility owner's run-time TRANSPARENCY_BLEND twin (and the gate's wait for it); the un-routing frame holds a union-0 twin on a drawn overflow frame, so the verdict is FAIL with an OVERFLOW-SKIP FAIL line"
+  "why": "negative control of (1): --debug-transparency-corrupt no-full-twins (value 19) skips the load's full-union overflow prewarm and the visibility owner's run-time TRANSPARENCY_BLEND twin (and the gate's wait for it); the un-routing frame holds a union-0 twin on a drawn overflow frame, so the verdict is FAIL with an OVERFLOW-SKIP FAIL line"
  },
  {
   "id": "a7r7.blend-only",
