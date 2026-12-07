@@ -119,7 +119,7 @@ LEGACY_FLAGS = (("--shadows", "off"), ("--lighting", "legacy"), ("--reflections"
 LEGACY_TEXELS = ((729, 292), (732, 293))
 LEGACY_TT_TRANSFORM = {"offset": [0.25, 0.1], "rotation": 0.5, "scale": [1.5, 0.75]}
 STACK_RIG = "65,0"
-STACK_CUTOFF = 0.25
+STACK_CUTOFF = 0.13
 STACK_MIN_PIXELS = 200
 STACK_LIT_FLAGS = (("--lighting", "legacy"), ("--reflections", "off"), ("--lighting-denoise", "off"), ("--corpus-rig", STACK_RIG))
 STACK_LEGACY_FLAGS = LEGACY_FLAGS + (("--corpus-rig", STACK_RIG),)
@@ -331,8 +331,11 @@ OVERRIDE_KINDS = {"mask": ("", {"alphaMode": "mask", "alphaCutoff": ALPHA_ZERO_C
 # applyMaterialOverridesToScene).
 TT_KINDS = {"tt": None, "tt-mask": "mask", "tt-edge": "edge", "tt-notex": "notex"}
 # The stack kinds (TransmissionTest): GreenMask becomes MASK with a two-layer stack over ClearCoatTest's RoughnessStripes.png, YellowTrans
-# on the R channel (alpha 1) and YellowTransRough on the A channel (alpha 0), so the stack coverage is w_R * 1 + w_A * 0 = R / (R + 1) of
-# the stripes mask, cut at STACK_CUTOFF (stack-all: ALPHA_ZERO_CUTOFF, the footprint of every pixel the stack covers; stack-none: base alpha
+# on the G channel (alpha 1) and YellowTransRough on the B channel (alpha 0), so the stack coverage is w_G * 1 + w_B * 0 = G / (G + B).
+# The texture is RGB (no alpha: A reads 1) with R = B = 255 everywhere and G in vertical stripes of 11 / 71 (period 16 texels), so the
+# coverage alternates 0.041 / 0.218 and only a filtered texel crosses STACK_CUTOFF, the midpoint (R or A would give a constant 0.5,
+# nothing cut: the first stack run, INVALID).  A filter that blurs the stripes isotropically (a grazing V axis) lands at 0.139, above
+# the cutoff, where an anisotropic one still resolves them.  Cut at STACK_CUTOFF (stack-all: ALPHA_ZERO_CUTOFF, the footprint of every pixel the stack covers; stack-none: base alpha
 # 0, nothing kept: the other routed fragments).  The layers' emission marks the stack's pixels in the C0 captures (red, stack-b blue):
 # c0-a and c0-b differ exactly where the opaque alpha test keeps the stack.
 STACK_KINDS = ("stack-a", "stack-b", "stack-none", "stack-all")
@@ -383,8 +386,8 @@ def overrides_document(model, kind="mask", corpus_dir=None):
         green = {"alphaMode": "mask", "alphaCutoff": ALPHA_ZERO_CUTOFF if kind == "stack-all" else STACK_CUTOFF, "baseColorTexture": None,
                  "baseColor": [0.1499594897031784, 0.83077073097229, 0.19120188057422638, 0.0 if kind == "stack-none" else 1.0]}
         overrides = [{"name": "GreenMask", "base": green,
-                      "layers": {"mask": {"path": str(stripes)}, "layers": [{"material": "YellowTrans", "maskChannel": "R"},
-                                                                           {"material": "YellowTransRough", "maskChannel": "A"}]}},
+                      "layers": {"mask": {"path": str(stripes)}, "layers": [{"material": "YellowTrans", "maskChannel": "G"},
+                                                                           {"material": "YellowTransRough", "maskChannel": "B"}]}},
                      {"name": "YellowTrans", "base": {"emissive": list(emissive)}},
                      {"name": "YellowTransRough", "base": {"baseColor": [0.8468738198280334, 0.8713662624359131, 0.09305903315544128, 0.0],
                                                            "emissive": list(emissive)}}]

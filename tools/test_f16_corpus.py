@@ -720,10 +720,10 @@ class AlphaZeroOverrideTest(unittest.TestCase):
         stripes = str(corpus / CC / "glTF" / "RoughnessStripes.png")
         document = fc.overrides_document(TT, "stack-a", corpus)
         self.assertEqual(document, {"schema": "phosphor-material-overrides", "version": 2, "overrides": [
-            {"name": "GreenMask", "base": {"alphaMode": "mask", "alphaCutoff": 0.25, "baseColorTexture": None,
+            {"name": "GreenMask", "base": {"alphaMode": "mask", "alphaCutoff": 0.13, "baseColorTexture": None,
                                            "baseColor": [0.1499594897031784, 0.83077073097229, 0.19120188057422638, 1.0]},
-             "layers": {"mask": {"path": stripes}, "layers": [{"material": "YellowTrans", "maskChannel": "R"},
-                                                              {"material": "YellowTransRough", "maskChannel": "A"}]}},
+             "layers": {"mask": {"path": stripes}, "layers": [{"material": "YellowTrans", "maskChannel": "G"},
+                                                              {"material": "YellowTransRough", "maskChannel": "B"}]}},
             {"name": "YellowTrans", "base": {"emissive": [1.0, 0.0, 0.0]}},
             {"name": "YellowTransRough", "base": {"baseColor": [0.8468738198280334, 0.8713662624359131, 0.09305903315544128, 0.0],
                                                   "emissive": [1.0, 0.0, 0.0]}}]})
@@ -738,7 +738,7 @@ class AlphaZeroOverrideTest(unittest.TestCase):
         self.assertEqual(every[0]["base"]["alphaCutoff"], 2.0 ** -24)
         self.assertEqual(every[0]["base"]["baseColor"][3], 1.0)
         self.assertEqual([entry["base"]["emissive"] for entry in every[1:] + none[1:]], [[1.0, 0.0, 0.0]] * 4)
-        self.assertEqual((fc.STACK_RIG, fc.STACK_CUTOFF, fc.STACK_MIN_PIXELS), ("65,0", 0.25, 200))
+        self.assertEqual((fc.STACK_RIG, fc.STACK_CUTOFF, fc.STACK_MIN_PIXELS), ("65,0", 0.13, 200))
         self.assertEqual([fc.override_kind(f) for f in ("lg-st-c0-a", "st-c0-b", "st-rows", "st-rows-none", "lg-st-rows-all", "st-rows-ctl")],
                          ["stack-a", "stack-b", "stack-a", "stack-none", "stack-all", "stack-a"])
         self.assertEqual(fc.override_path("/o", TT, "stack-none"), pathlib.Path(f"/o/diag-overrides/{TT}-stack-none.json"))
