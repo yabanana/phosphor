@@ -256,6 +256,7 @@ struct Sim {
 struct ChurnResult {
     u32 bytesBad = 0, worldBad = 0, verifyBad = 0;
     u32 droppedFrames = 0, forcedFrames = 0, forcedAfterAcquired = 0; // F16 closure (OIT5): unacquired iterations
+    u32 droppedWithWork = 0; // ... whose sync produced GPU work (SceneSyncStats::hasGpuWork: the engine's request rule)
     u32 relocations = 0, deltaFrames = 0, fullFrames = 0, csrFrames = 0, dirtyFrames = 0, motionFrames = 0;
     std::string firstVerify;
 };
@@ -409,7 +410,8 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty, u32 
         if (st.forcedFull && !previousDropped) ++res.forcedAfterAcquired; // a one-off: only right after an unacquired iteration
         previousDropped = dropEvery > 0 && f % dropEvery == dropEvery - 1;
         if (previousDropped) { // the iteration never reaches the GPU
-            if (requestFull) w.store.requestFullUpload();
+            if (st.hasGpuWork()) ++res.droppedWithWork;
+            if (requestFull && st.hasGpuWork()) w.store.requestFullUpload(); // the engine's rule (fourth review item 2)
             ++res.droppedFrames;
             w.ecs.endFrame();
             continue;
@@ -457,7 +459,11 @@ TEST_CASE("scene store: F16 closure OIT5 -- after unacquired iterations the next
         CHECK(r.bytesBad == 0);
         CHECK(r.worldBad == 0);
         CHECK(r.droppedFrames == 450u / 7u);
-        CHECK(r.forcedFrames == r.droppedFrames); // every drop is followed by exactly one forced sync ...
+        // Fourth review item 2: a drop whose sync produced no GPU work requests nothing (some churn frames change nothing the GPU
+        // holds) -- and the mirror stays exact (bytesBad 0 above), which is the safety of the rule.
+        CHECK(r.droppedWithWork > r.droppedFrames / 2u);
+        CHECK(r.droppedWithWork < r.droppedFrames);  // the run exercises drops without GPU work
+        CHECK(r.forcedFrames == r.droppedWithWork);  // every drop with GPU work is followed by exactly one forced sync ...
         CHECK(r.forcedAfterAcquired == 0u);      // ... and none elsewhere (a one-off)
         CHECK(r.deltaFrames > 100);              // the other frames stay incremental
     }
@@ -501,6 +507,118 @@ TEST_CASE("scene store: F16 closure OIT5 -- requestFullUpload sends the whole mi
     CHECK_FALSE(w.store.stats().motionParentsChanged);
     CHECK(w.store.stats().uploadBytes == 0);
     w.ecs.endFrame();
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- hasGpuWork is true exactly when the sync wrote something") {
+    SceneSyncStats st;
+    CHECK_FALSE(st.hasGpuWork());
+    st.instances = 5; st.slots = 8; st.buckets = 2; st.materials = 3; st.csrRebuilt = true; st.uploadBytes = 0;
+    CHECK_FALSE(st.hasGpuWork()); // counts and the CSR rebuild flag alone are not GPU work
+    const auto one = [](auto set) { SceneSyncStats x; set(x); return x.hasGpuWork(); };
+    CHECK(one([](SceneSyncStats& x) { x.instanceRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.materialRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.extensionRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.nodeRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.motionRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.dirtyRoots = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullInstances = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullMaterials = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullExtensions = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullNodes = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullMotions = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.structure = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.motionParentsChanged = true; }));
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- a static scene behind hidden iterations never forces a full upload") {
+    World w;
+    for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0), glm::vec3(1.0f), i % 2, i % 5 == 0);
+    const EntityID root = w.add(0, glm::vec3(0), glm::vec3(1.0f), 0, true);
+    w.child(root, 1, glm::vec3(1, 1, 1));
+    const EntityID mover = w.add(2);
+    w.addMotion(mover);
+    w.frame();
+    w.frame();
+    const u64 version = w.store.structureVersion();
+    // Ten unacquired iterations in a row, then an acquired one, with the engine's rule.
+    for (u32 i = 0; i < 11; ++i) {
+        w.sync();
+        const SceneSyncStats& st = w.store.stats();
+        CHECK_FALSE(st.forcedFull);
+        CHECK_FALSE(st.structure);
+        CHECK_FALSE(st.hasGpuWork());
+        CHECK_FALSE(st.instancesOrMaterialsChanged); // no RT proxy rescan either
+        if (i < 10 && st.hasGpuWork()) w.store.requestFullUpload();
+        w.ecs.endFrame();
+    }
+    CHECK(w.store.structureVersion() == version); // no structure change: no history reset downstream
+    // Control: the unconditional request (the third-review engine) forces a full and a structure change on the same scene.
+    w.sync();
+    w.ecs.endFrame();
+    w.store.requestFullUpload();
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().structure);
+    CHECK(w.store.structureVersion() == version + 1u);
+    w.ecs.endFrame();
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- consecutive drops keep the request; a forced full alone is no own change") {
+    World w;
+    for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0), glm::vec3(1.0f), i % 2, i % 5 == 0);
+    w.frame();
+    w.frame();
+    // A lost sync with an edit: the rule requests; the next sync (lost too) is a forced full with nothing new -- still GPU work,
+    // so the request is renewed until a sync reaches the GPU; none of the forced syncs is an own instance/material change.
+    w.move(w.all[3], glm::vec3(7, 7, 7));
+    w.sync();
+    CHECK(w.store.stats().instancesOrMaterialsChanged);
+    CHECK(w.store.stats().instanceRecords == 1u);
+    REQUIRE(w.store.stats().hasGpuWork());
+    w.store.requestFullUpload();
+    w.ecs.endFrame();
+    for (u32 i = 0; i < 3; ++i) {
+        w.sync();
+        const SceneSyncStats& st = w.store.stats();
+        CHECK(st.forcedFull);
+        CHECK(st.hasGpuWork());
+        CHECK_FALSE(st.instancesOrMaterialsChanged);
+        w.store.requestFullUpload(); // lost again: the engine renews the request
+        w.ecs.endFrame();
+    }
+    // The acquired forced sync carrying an own edit: both.
+    w.move(w.all[4], glm::vec3(8, 8, 8));
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().instancesOrMaterialsChanged);
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    // Without a forced full the flag equals the RT rescan's old trigger: full instances/materials or their records.
+    w.sync();
+    const SceneSyncStats& st = w.store.stats();
+    CHECK(st.instancesOrMaterialsChanged ==
+          (st.fullInstances || st.fullMaterials || !w.store.instanceDeltas().empty() || !w.store.materialDeltas().empty()));
+    CHECK_FALSE(st.instancesOrMaterialsChanged);
+    w.ecs.endFrame();
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- the own-change flag equals the old rescan trigger over random churn") {
+    World w;
+    Churn churn(w, 3);
+    for (u32 i = 0; i < 200; ++i) churn.spawn();
+    u32 changed = 0;
+    for (u32 f = 0; f < 200; ++f) {
+        const u32 n = churn.rnd(4); // 0..3 ops: some frames change nothing
+        for (u32 k = 0; k < n; ++k) churn.op(25);
+        w.sync();
+        const SceneSyncStats& st = w.store.stats();
+        const bool old = st.fullInstances || st.fullMaterials || !w.store.instanceDeltas().empty() || !w.store.materialDeltas().empty();
+        CHECK(st.instancesOrMaterialsChanged == old);
+        changed += old ? 1u : 0u;
+        w.ecs.endFrame();
+    }
+    CHECK(changed > 50u);
+    CHECK(changed < 200u);
 }
 
 TEST_CASE("scene store: negative control, ignoring dirtyRoots() leaves stale child matrices") {

@@ -1424,7 +1424,9 @@ const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmit
 
 bool unacquiredHolds(const std::string& engine, const std::string& lane, const std::string& header) {
     // F16 closure (OIT5, third review item 1): the block first requests the next sync's whole scene upload.
-    return bodyAfter(engine, "if(!acquired){") == "store_->requestFullUpload();noteF16UnacquiredSync();pool->release();returnfalse;" &&
+    // Fourth review item 2: only when the lost sync produced GPU work.
+    return bodyAfter(engine, "if(!acquired){") ==
+               "if(store_->stats().hasGpuWork())store_->requestFullUpload();noteF16UnacquiredSync();pool->release();returnfalse;" &&
            countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
            bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == std::string(kUnacquiredBody22c) + kUnacquiredParticles;
 }
@@ -1565,7 +1567,18 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     heldToo += kUnacquiredBody22c;
     CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredBody22c, heldToo), header));
     // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "store_->requestFullUpload();noteF16UnacquiredSync();", "noteF16UnacquiredSync();"), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();noteF16UnacquiredSync();",
+                                       "noteF16UnacquiredSync();"), lane, header));
+    // Fourth review item 2 canaries: the unconditional request (a static hidden scene would force a full and reset histories).
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();"),
+                                lane, header));
+    // The RT proxy rescan reads the sync's own instance/material changes (a forced full alone does not rescan); canary: the old
+    // trigger, which a forced full always meets.
+    const std::string rescan = "if(rt_&&rt_->geometry().manifestApplied&&store_->stats().instancesOrMaterialsChanged){";
+    CHECK(countOf(engine, rescan) == 1u);
+    CHECK(countOf(engine, "store_->stats().fullMaterials||store_->stats().fullInstances") == 0u);
+    CHECK(countOf(damage(engine, "store_->stats().instancesOrMaterialsChanged){", "store_->stats().fullMaterials||store_->stats().fullInstances){"),
+                  rescan) == 0u);
     CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredParticles, ""), header));
 
     // Documentation of the counting rule (not a control): the real store and BlendGateCounters over frame A (held), frame B (not

@@ -1616,9 +1616,10 @@ bool Engine::frame(float dt) {
     // Material reassignment can invalidate an offline proxy's protection.
     // Rebuild before beginning a GPU frame, with affected meshes promoted to
     // full geometry; never keep a simplified MASK/emissive mesh silently.
-    if (rt_ && rt_->geometry().manifestApplied &&
-        (store_->stats().fullMaterials || store_->stats().fullInstances ||
-         !store_->materialDeltas().empty() || !store_->instanceDeltas().empty())) {
+    // F16 closure (OIT5, fourth review item 2): the sync's own instance/material changes -- on a sync without a forced full the
+    // same as full instances/materials or their records; a forced full after an unacquired iteration re-sends content every
+    // earlier sync already rescanned here (this block runs on every sync, acquired or not), so it alone does not rescan.
+    if (rt_ && rt_->geometry().manifestApplied && store_->stats().instancesOrMaterialsChanged) {
         bool reload = false;
         for (u32 mesh : rtProxyProtectedMeshes(gpuScene_->getMeshCount(), store_->instances(), store_->materials()))
             reload |= rt_->geometry().selections[mesh].level != RtProxyLevel::Full;
@@ -1653,7 +1654,9 @@ bool Engine::frame(float dt) {
     if (!acquired) {
         // F16 closure (OIT5, third review item 1): this iteration's scene sync never reaches the GPU and the next sync clears its
         // deltas, so the next sync sends the whole mirror (one-off, counted like any full upload: a structure change, its bytes).
-        store_->requestFullUpload();
+        // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
+        // scene behind a hidden window never forces one (no structure change, no history reset).
+        if (store_->stats().hasGpuWork()) store_->requestFullUpload();
         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
         pool->release();
         return false;

@@ -1137,9 +1137,13 @@ struct SceneStore::Impl {
         count = static_cast<u32>(recs.size());
     }
 
-    void finish() {
+    void finish(bool ownFull) {
         if (bucketsDirty_) rebuildBucketTables();
         if (csrDirty_) rebuildCsr();
+        // F16 closure (OIT5, fourth review item 2): before the forced full flags are derived (ownFull = fullAll_ of this sync's own
+        // build, before requestFullUpload's override).
+        stats_.instancesOrMaterialsChanged =
+            ownFull || capacityChanged_ || matCapChanged_ || !instDirty_.empty() || !matDirty_.empty();
 
         stats_.structure = structure_ || fullAll_;
         deltas(capacityChanged_, instDirty_, instances_, instRecs_, stats_.fullInstances, stats_.instanceRecords);
@@ -1260,12 +1264,13 @@ struct SceneStore::Impl {
             gather();
             processWork();
         }
+        const bool ownFull = fullAll_;
         if (fullRequested_) { // F16 closure (OIT5, third review item 1): the previous sync's deltas never reached the GPU
             fullRequested_ = false;
             fullAll_ = true;
             stats_.forcedFull = true;
         }
-        finish();
+        finish(ownFull);
         scene_ = nullptr;
     }
 

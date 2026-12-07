@@ -108,7 +108,19 @@ struct SceneSyncStats {
     bool csrRebuilt      = false; // hierarchy-related slots moved: the CSR was recomputed (O(slots))
     bool motionParentsChanged = false; // motionParentSlots() differs from the previous sync
     bool forcedFull      = false; // F16 closure (OIT5, third review item 1): the whole mirror, requested by requestFullUpload()
+    /// F16 closure (OIT5, fourth review item 2): this sync's OWN instance or material changes (a build, a capacity change, a dirty
+    /// instance or material) -- false for a forced full that carries nothing new; the engine's RT proxy rescan reads it.  On a sync
+    /// without a forced full it equals "fullInstances || fullMaterials || instance records || material records".
+    bool instancesOrMaterialsChanged = false;
     u64  uploadBytes     = 0;     // bytes the CPU must write this frame (records + full copies + structure)
+
+    /// F16 closure (OIT5, fourth review item 2): this sync produced something the GPU must receive -- delta records, a full
+    /// buffer, structure, the motion-parent queue or dirty roots.  An unacquired iteration requests the next full upload only
+    /// then: a static scene behind a hidden window never forces one (no structure change, no history reset).
+    [[nodiscard]] bool hasGpuWork() const {
+        return instanceRecords + materialRecords + extensionRecords + nodeRecords + motionRecords > 0 || dirtyRoots > 0 ||
+               fullInstances || fullMaterials || fullExtensions || fullNodes || fullMotions || structure || motionParentsChanged;
+    }
 };
 
 class SceneStore {
