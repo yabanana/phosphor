@@ -103,6 +103,12 @@ public:
     /// so the old ones are freed by that collection and no allocation or
     /// deferred release lands in the frames after the switch (hitch check).
     void loadScene(const SceneStore& store, const GpuScene& scene);
+    /// F16.43 (G43b review item 4): the visibility alpha pipeline the frames of `store` serve (the texture-transform and vertex-colour
+    /// twins of visibilityRasterDesc(2)), requested as loading requests and waited for (PipelineCache::waitReady: no flexible fallback
+    /// is specialised for a loading request, so it returns on the final object or a failed compile), so the plain alpha pipeline never
+    /// serves a frame of a scene with such materials (the transparency helper always applies the transform and the vertex-colour
+    /// alpha).  Called by loadScene; returns the number of pipelines it waited for (0, 1).
+    u32 prewarmAlphaVariants(bool vertexColor, bool textureTransform);
     /// Frame: capacities, parameters into the frame ring, bindings, variant.
     /// After SceneRenderer::prepareFrame (uses its constants/lights addresses).
     void prepareFrame(const SceneStore& store, const GpuScene& scene, const FrameParams& params);

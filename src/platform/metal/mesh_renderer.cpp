@@ -1,5 +1,7 @@
 #include "platform/metal/mesh_renderer.h"
 
+#include <chrono>
+
 #include "core/log.h"
 #include "core/profile.h"
 #include "pipeline/forward_variants.h"
@@ -240,6 +242,23 @@ void MeshRenderer::loadScene(const SceneStore& store, const GpuScene& scene) {
     width_ = height_ = 0;
     structureVersion_ = store.structureVersion();
     ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
+    prewarmAlphaVariants(store.vertexColorInUse(), store.textureTransformInUse()); // F16.43 (G43b review item 4)
+}
+
+u32 MeshRenderer::prewarmAlphaVariants(bool vertexColor, bool textureTransform) {
+    if (!options_.visibility || (!vertexColor && !textureTransform)) return 0u;
+    // The handle the frame's selection (prepareFrame, the alphaServed_ block) looks up, created here as a loading request.
+    pipe::PipelineHandle& handle = vertexColor ? visibilityAlphaVC_[textureTransform ? 1u : 0u] : visibilityAlphaTT_;
+    if (handle == pipe::INVALID_PIPELINE) {
+        const pipe::PipelineDesc desc = visibilityRasterDesc(2, textureTransform);
+        handle = pipelines_.request(vertexColor ? pipe::forward::withVertexColor(desc) : desc, true);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    pipelines_.waitReady(handle);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    LOG_INFO("ALPHA-PREWARM %s%s final %d wait %.3f ms", vertexColor ? "vertex-colour" : "texture-transform",
+             vertexColor && textureTransform ? "+texture-transform" : "", pipelines_.isFinal(handle) ? 1 : 0, ms);
+    return 1u;
 }
 
 void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
