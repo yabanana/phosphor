@@ -38,7 +38,13 @@ TEST_CASE("f16 02: the grown structs have their frozen sizes") {
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <regex>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -718,4 +724,119 @@ TEST_CASE("f16 02: Transparency composite arguments") {
 TEST_CASE("f16 02: the names header re-exports ticket 02's headers") {
     CHECK(phosphor::TF_PARAMS == 17);
     CHECK(phosphor::OIT_SAMPLE_BYTES == 56);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// F16.43 (G43b rebase onto phase/f16): the TRANSPARENCY_PARAM_* flags and TRANSPARENCY_CORRUPT_* indices are read from gpu_types.h's
+// source, so a constant added on another branch is covered without being added to any list.  The rebase met two collisions that the
+// list-based checks above could not see (flag 512: LAG_RESET and EXPLICIT_FOOTPRINT; index 15: TT_GRADIENT and FOOTPRINT_LIT).
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+struct SourceConstant {
+    std::string name;
+    std::string expression;
+    u64         value; // UINT64_MAX when the expression is neither a decimal literal nor `1u << n`
+};
+
+std::vector<SourceConstant> sourceConstants(const std::string& text, const std::string& prefix) {
+    std::vector<SourceConstant> out;
+    const std::regex definition("PHOSPHOR_GPU_CONSTANT\\s+u32\\s+(" + prefix + "[A-Z0-9_]+)\\s*=\\s*([^;]+);");
+    const std::regex decimal("\\s*([0-9]+)u?\\s*");
+    const std::regex shift("\\s*1u?\\s*<<\\s*([0-9]+)\\s*");
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), definition); it != std::sregex_iterator(); ++it) {
+        const std::string expression = (*it)[2].str();
+        std::smatch       m;
+        u64               value = UINT64_MAX;
+        if (std::regex_match(expression, m, decimal)) value = std::stoull(m[1].str());
+        else if (std::regex_match(expression, m, shift) && std::stoul(m[1].str()) < 32u) value = 1ull << std::stoul(m[1].str());
+        out.push_back({(*it)[1].str(), expression, value});
+    }
+    return out;
+}
+
+/// Every problem of the two families in `text`: a flag that is not a single bit of a u32 or repeats another flag's bit, a corruption
+/// index that is not a literal or repeats another, or an index set with a gap (ticket 03's parser table lists them 0..N-1 in order).
+std::vector<std::string> transparencyConstantProblems(const std::string& text) {
+    std::vector<std::string>   problems;
+    std::map<u64, std::string> seen;
+    for (const SourceConstant& c : sourceConstants(text, "TRANSPARENCY_PARAM_")) {
+        if (c.value > 0xFFFFFFFFull || !isSingleBit(static_cast<u32>(c.value))) {
+            problems.push_back(c.name + " = " + c.expression + " is not a single bit");
+        } else if (const auto [it, inserted] = seen.emplace(c.value, c.name); !inserted) {
+            problems.push_back(c.name + " repeats bit " + std::to_string(c.value) + " of " + it->second);
+        }
+    }
+    seen.clear();
+    for (const SourceConstant& c : sourceConstants(text, "TRANSPARENCY_CORRUPT_")) {
+        if (c.value == UINT64_MAX) {
+            problems.push_back(c.name + " = " + c.expression + " is not a literal index");
+        } else if (const auto [it, inserted] = seen.emplace(c.value, c.name); !inserted) {
+            problems.push_back(c.name + " repeats index " + std::to_string(c.value) + " of " + it->second);
+        }
+    }
+    for (u64 i = 0; i < seen.size(); ++i) {
+        if (seen.count(i) == 0) {
+            problems.push_back("TRANSPARENCY_CORRUPT_* has no index " + std::to_string(i));
+            break;
+        }
+    }
+    return problems;
+}
+
+std::string gpuTypesSource() {
+    std::ifstream      in(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "src/renderer/gpu_types.h", std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+u64 valueOf(const std::vector<SourceConstant>& constants, const std::string& name) {
+    for (const SourceConstant& c : constants)
+        if (c.name == name) return c.value;
+    return UINT64_MAX;
+}
+
+std::string joined(const std::vector<std::string>& lines) {
+    std::string out;
+    for (const std::string& line : lines) out += line + "\n";
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("F16.43: every TRANSPARENCY_PARAM_* flag is a distinct single bit and every TRANSPARENCY_CORRUPT_* index is unique") {
+    const std::string                 text    = gpuTypesSource();
+    const std::vector<SourceConstant> flags   = sourceConstants(text, "TRANSPARENCY_PARAM_");
+    const std::vector<SourceConstant> corrupt = sourceConstants(text, "TRANSPARENCY_CORRUPT_");
+    // The scan reads the compiled definitions (a broken pattern must not pass on an empty list).
+    REQUIRE(flags.size() >= 11u);
+    REQUIRE(corrupt.size() >= 18u);
+    CHECK(valueOf(flags, "TRANSPARENCY_PARAM_SUN_RT") == TRANSPARENCY_PARAM_SUN_RT);
+    CHECK(valueOf(flags, "TRANSPARENCY_PARAM_LAG_RESET") == TRANSPARENCY_PARAM_LAG_RESET);
+    CHECK(valueOf(flags, "TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT") == TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT);
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_TT_GRADIENT") == TRANSPARENCY_CORRUPT_TT_GRADIENT);
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_FOOTPRINT_LIT") == TRANSPARENCY_CORRUPT_FOOTPRINT_LIT);
+    const std::vector<std::string> problems = transparencyConstantProblems(text);
+    CHECK_MESSAGE(problems.empty(), joined(problems));
+}
+
+TEST_CASE("F16.43: the flag and index scan fails on the collisions of the phase/f16 rebase (negative controls)") {
+    const std::string text    = gpuTypesSource();
+    const auto        withOne = [&](const std::string& definition) { return transparencyConstantProblems(text + "\n" + definition + "\n"); };
+    // The "keep both sides" merge: 20b's LAG_RESET and decision C's flag both at 512, D10's TT_GRADIENT and footprint-lit both at 15.
+    const std::vector<std::string> bit = withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 512;");
+    REQUIRE(bit.size() == 1u);
+    CHECK(bit[0] == "TRANSPARENCY_PARAM_NAIVE_MERGE repeats bit 512 of TRANSPARENCY_PARAM_LAG_RESET");
+    const std::vector<std::string> index = withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 15;");
+    REQUIRE(index.size() == 1u);
+    CHECK(index[0] == "TRANSPARENCY_CORRUPT_NAIVE_MERGE repeats index 15 of TRANSPARENCY_CORRUPT_TT_GRADIENT");
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 768;").size() == 1u);  // two bits
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = (1u << 11);").size() == 1u); // not a parsed form
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 19;").size() == 1u); // a gap at 18
+    // The accepted forms: the next free bit (decimal or shift) and the next index.
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 1u << 11;").empty());
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 2048;").empty());
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 18;").empty());
 }
