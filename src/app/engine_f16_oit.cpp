@@ -96,6 +96,26 @@ void Engine::addF16OitPasses(u32 width, u32 height) {
     if (imageblockProbe_ && imageblockProbe_->ready()) imageblockProbe_->addToGraph(frameGraph_, width, height);
 }
 
+void Engine::noteF16ToggleTimeout(u32 waited) {
+    // F16.46 (WP EXCL review, coordinator decision of 2026-12-07): activation-toggle's flip waited ActivationToggleWaitBound updates for
+    // a held BLEND edit and fired anyway; the rig's schedule no longer holds, so the run fails with a line no allowlist removes.
+    if (waited == 0u) return;
+    std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu\n", options_.materialScene.c_str(), waited,
+                static_cast<unsigned long long>(context_->frameIndex()));
+    std::fflush(stdout);
+    exitCode_ = 1;
+}
+
+bool Engine::finishF16ActivationToggle() {
+    // F16.46: a flip still due when the run ends (it was waiting for a held BLEND edit, or fired late behind one): the schedule was cut.
+    u32 waited = 0;
+    if (!activeBench_ || !activeBench_->pendingToggle(waited)) return true;
+    std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu (the run ended)\n", options_.materialScene.c_str(), waited,
+                static_cast<unsigned long long>(context_->frameIndex()));
+    std::fflush(stdout);
+    return false;
+}
+
 bool Engine::finishF16Oit() {
     flushF16ActivationFrame(); // F16 ticket 22: the last marked frame's allocations (no later beginF16BlendSync reads them)
     // F16 ticket 22: the gate's counters (only when the gate held, applied or counted something, or under the gate-off control).

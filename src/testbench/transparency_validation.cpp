@@ -1172,7 +1172,7 @@ TransparencyValidation::ScopedTestEnvironment::~ScopedTestEnvironment() {
 bool TransparencyValidation::takeToggleEvent() { return std::exchange(toggleEvent_, false); }
 
 TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder order, u32 toggleEvery)
-    : scenario_(std::move(scenario)), order_(order), toggleEvery_(toggleEvery) {
+    : scenario_(std::move(scenario)), order_(order), toggleEvery_(toggleEvery), paneSchedule_(toggleEvery) {
     if (!validScenario(scenario_)) throw std::invalid_argument("Unknown transparency validation scenario: " + scenario_);
     name_ = "Transparency validation: " + scenario_;
     if (toggleEvery_ > 0 && spec(scenario_).toggleTarget.empty())
@@ -2697,8 +2697,10 @@ void TransparencyValidation::update(float, ECS& ecs) {
         return;
     }
     // F16 ticket 22: activation-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
+    // F16.46 (WP EXCL review): a flip due while a gated BLEND edit is still held (observeBlendGate's count after the previous sync)
+    // waits for its apply (testbench/toggle_schedule.h).
     if (toggleEvery_ != 0 && pane_ != INVALID_ENTITY) {
-        if (++updates_ % toggleEvery_ != 0) return;
+        if (!paneSchedule_.update(observedHeld_ > 0u)) return;
         MaterialComponent& m = ecs.getComponent<MaterialComponent>(pane_); // mutable access marks the change
         m.blend              = !m.blend;
         toggleEvent_         = true;
