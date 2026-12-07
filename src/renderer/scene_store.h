@@ -309,8 +309,8 @@ public:
     /// featureUnion(), library materials counted referenced or not.  A material whose BLEND edit is held by the closed gate is not
     /// routed yet (pendingRasterTransportInstances counts its instances: they are still drawn into the visibility buffer) and keeps
     /// counting until the edit is applied; an edit that removes the BLEND bit counts again in the same sync.  Equal to featureUnion()
-    /// while routing is disabled (--transparency off, forward path).  Like the routed counts it follows setTransmissionRouting only for
-    /// writes after the call (set it before the build; verifyAgainstEcs reports a stale counter).  The renderer reads it through
+    /// while routing is disabled (--transparency off, forward path).  Like the routed counts, a change of setTransmissionRouting after a
+    /// build recounts it from the applied records (F16 closure, OIT5 third review item 2).  The renderer reads it through
     /// lobeFeatureUnion(); the material resolve, RT hit shading, shadows, the specialisation of every lobe kernel and load-time decisions
     /// keep featureUnion().
     [[nodiscard]] u32 visibilityFeatureUnion() const;

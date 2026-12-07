@@ -337,9 +337,11 @@ TEST_CASE("F16 R7: a BLEND edit held by the closed gate keeps counting until it 
     CHECK(h.store.lobeFeatureUnion(false, false) == (TRANS | SHEEN));
 }
 
-TEST_CASE("F16 R7: the verify check of the visibility counters can fail (routing configured after the build)") {
-    // No instance references the routed materials, so the raster-transport instance checks pass and the visibility counter check is
-    // the one that reports the stale counters.
+TEST_CASE("F16 R7: routing configured after the build recounts the visibility counters (OIT5 third review item 2)") {
+    // No instance references the routed material: only the visibility counters depend on the change.  Before the rebase onto the
+    // OIT5 merge the setter left them stale (this test pinned the verify report "visibility feature ..."); OIT5's recountRouting
+    // recounts the routed counts, and without the visibility counters in it the verify check failed in two OIT5/ticket 24 doctests
+    // ("visibility feature 5 count differs"): the check's own negative control.
     World w;
     w.library({"coat", false, false, false, COAT});
     w.library({"blend-sheen", true, true, false, SHEEN});
@@ -347,9 +349,21 @@ TEST_CASE("F16 R7: the verify check of the visibility counters can fail (routing
     SceneStore late;
     late.sync(w.ecs, w.scene);
     REQUIRE(late.verifyAgainstEcs(w.ecs, w.scene).empty());
+    CHECK(late.visibilityFeatureUnion() == (COAT | TRANS | SHEEN));
     late.setTransmissionRouting(true, false);
-    CHECK(late.verifyAgainstEcs(w.ecs, w.scene).rfind("visibility feature", 0) == 0);
+    CHECK(late.verifyAgainstEcs(w.ecs, w.scene).empty());
+    CHECK(late.visibilityFeatureUnion() == COAT);
     CHECK(bruteVisibility(late, true, false) == COAT);
+    late.setTransmissionRouting(false, false); // and back: every record counts again
+    CHECK(late.verifyAgainstEcs(w.ecs, w.scene).empty());
+    CHECK(late.visibilityFeatureUnion() == (COAT | TRANS | SHEEN));
+    // Wiring: recountRouting resets and recounts the visibility counters, skipping the routed records.
+    const std::string src = withoutSpaces(readSource("src/renderer/scene_store.cpp"));
+    const size_t at = src.find("voidrecountRouting(){");
+    REQUIRE(at != std::string::npos);
+    const std::string body = src.substr(at, src.find("voidremoveUse(", at) - at);
+    CHECK(body.find("std::memset(visFeatureCount_,0,sizeof(visFeatureCount_));") != std::string::npos);
+    CHECK(body.find("if(routed(g))continue;") != std::string::npos);
 }
 
 TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan)") {
@@ -825,10 +839,11 @@ TEST_CASE("F16 R7 review 5: clear() and a rebuild after a routing change") {
     w.instance(glass);
     w.store.setTransmissionRouting(true, false);
     step(w, "auto", COAT | TRANS | SHEEN, COAT | TRANS | SHEEN, true, false);
-    // routeAll configured after the build: the counters are stale until the rebuild (the verify reports them) ...
+    // routeAll configured after the build: the setter recounts (OIT5 third review item 2), the glass is routed at once ...
     w.store.setTransmissionRouting(true, true);
-    CHECK_FALSE(w.store.verifyAgainstEcs(w.ecs, w.scene).empty());
-    w.store.clear(); // ... and a rebuild under the new routing counts afresh
+    CHECK(w.store.verifyAgainstEcs(w.ecs, w.scene).empty());
+    CHECK(w.store.visibilityFeatureUnion() == COAT);
+    w.store.clear(); // ... and a rebuild under the new routing counts the same
     step(w, "rebuilt under routeAll", COAT | TRANS | SHEEN, COAT, true, true);
     CHECK(w.store.lobeFeatureUnion(false, false) == (COAT | TRANS | SHEEN));
     w.store.setTransmissionRouting(false, false);

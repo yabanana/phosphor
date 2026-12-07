@@ -408,6 +408,14 @@ struct SceneStore::Impl {
             if (routedVolume(g)) rvInstances_ += uses;
             if (routedLiquid(g)) lqInstances_ += uses;
         }
+        // F16 R7: the visibility-path feature counters follow the routing too (a routed record never reaches the visibility buffer);
+        // they count every record, referenced or not, as countFeatures does.
+        std::memset(visFeatureCount_, 0, sizeof(visFeatureCount_));
+        for (const GPUMaterial& g : materials_) {
+            if (routed(g)) continue;
+            const u32 bits = materialFeatureBits(g);
+            for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f) visFeatureCount_[f] += (bits >> f) & 1u;
+        }
     }
     void removeUse(u32 m) {
         --materialUses_[m];
