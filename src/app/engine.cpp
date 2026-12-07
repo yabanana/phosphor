@@ -286,7 +286,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         }
         MeshRenderer::Options mo;
         mo.visibility = options_.visibility;
-        mo.lightingReceivers = options_.shadows != ShadowMode::Off || options_.directLighting != DirectLightingMode::Legacy || options_.gi != GiMode::Off || options_.reflections!=ReflectionMode::Off || options_.ao!=AoMode::Off || options_.lightingDenoise!=LightingDenoiseMode::Off || options_.atmosphere || options_.fog || options_.clouds;
+        mo.lightingReceivers = opaqueLightingReceivers(options_); // F16.43 decision C: shared with the transparency word
         mo.cull        = options_.meshletCull;
         mo.hiz         = hiz;
         mo.debugView   = options_.debugView == MeshletDebugView::RT ? MeshletDebugView::None : options_.debugView;
@@ -304,7 +304,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         visibility_ = std::make_unique<VisibilityRenderer>(*context_, *pipelines_, *renderer_, *mesh_,
                                                            options_.materialBinning, options_.debugVisibility,
                                                            options_.tileResolve, options_.adaptiveShading,
-                                                           options_.shadows != ShadowMode::Off || options_.directLighting != DirectLightingMode::Legacy || options_.gi != GiMode::Off || options_.reflections!=ReflectionMode::Off || options_.ao!=AoMode::Off || options_.lightingDenoise!=LightingDenoiseMode::Off || options_.atmosphere || options_.fog || options_.clouds);
+                                                           opaqueLightingReceivers(options_)); // F16.43 (G43b item 3): the fallback's lighting choice and the alpha tests' share one predicate
     if (visibility_) visibility_->setFeatureDebug(options_.resolveFeaturesAll, options_.debugClassDropLobes, options_.debugClassBudget);
     if (options_.post) {
         PostProcessor::Options po;
@@ -2003,7 +2003,7 @@ bool Engine::frame(float dt) {
         settings_.overlay = static_cast<int>(overlayMode_);
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
-    prepareF16Transparency(renderWidth, renderHeight); // F16 ticket 09a: presence and parameters of the Transparency passes
+    prepareF16Transparency(renderWidth, renderHeight, temporal.mipBias); // F16 ticket 09a: presence and parameters of the Transparency passes (F16.43: mipBias)
     const GraphKey key{width,
                        height,
                        options_.ui,

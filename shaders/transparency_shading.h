@@ -43,6 +43,7 @@
 #include "gi_common.h" // F16 ticket 16: giIrradiance (called unchanged), the DDGI lookup of the lit fragments
 #include "raster_transport.h"
 #include "fog_lookup.h"
+#include "transparency_footprint.h" // F16.43 decision C: the footprint and coverage of the opaque alpha test
 
 struct TransparencyVertexOut {
     float4 position [[position, invariant]];

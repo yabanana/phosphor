@@ -16,6 +16,7 @@
 using namespace metal;
 using namespace phosphor;
 #include "surface_geometry.h"
+#include "transparency_footprint.h" // F16.43 decision C: the footprint and coverage of the opaque alpha test
 
 static_assert(MESHLET_OBJECT_GROUP == 32 && MESHLET_MESH_GROUP == 128 && MESHLET_PAYLOAD_BYTES == 384,
               "written for these sizes");
@@ -138,9 +139,11 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
                                       const device GPUMaterial* materials [[buffer(3)]],
                                       const device TransparencyTextureHandle* textures [[buffer(5)]],
                                       constant GPUTransparencyParams& p [[buffer(17)]]) {
-    // Raster derivatives first, in uniform control flow: both samples below use them.
-    const float2 uvDx = dfdx(in.uv);
-    const float2 uvDy = dfdy(in.uv);
+    // Raster derivatives first, in uniform control flow: both samples below use them.  F16.43 decision C: the footprint and coverage
+    // of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
+    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);
+    const float2 uvDx = footprint.uvDx;
+    const float2 uvDy = footprint.uvDy;
     // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
     const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
     const device GPUMaterial& m = materials[in.materialIndex];
@@ -149,7 +152,7 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
         m.baseColorTex == INVALID_TEXTURE_INDEX
             ? half4(1.0h)
             : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
-    const float a = saturate(m.baseColor[3] * float(baseTex.a));
+    const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a))); // F16.43 decision C
     if (a == 0.0f) discard_fragment();
     const half4 emTex =
         m.emissiveTex == INVALID_TEXTURE_INDEX

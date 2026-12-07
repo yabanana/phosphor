@@ -331,8 +331,8 @@ const char* const GI_LOOKUP_HEAD =
 bool fragmentGiOk(const std::string& module, const char* head) {
     const std::string body = bodyAfter(module, head);
     return countOf(module, head) == 1 &&
-           inOrderOnce(body, {"constfloat2uvDy=dfdy(in.uv);", GI_GEOMETRY, "&&!front)discard_fragment();", GI_BLOCK,
-                              "constShadingResultvalue=", GI_SHADE});
+           inOrderOnce(body, {"constfloat2uvDy=footprint.uvDy;", GI_GEOMETRY, "&&!front)discard_fragment();", GI_BLOCK,
+                              "ShadingResultvalue=", GI_SHADE}); // F16.43 decision C: the helper's derivatives, the coverage after
 }
 
 // P1's inputs: the four lit modules (code, whitespace-free) and their raw text, the shared header (raw) and gi_common.h (code).
@@ -359,10 +359,12 @@ bool shadersOk(const ShaderTexts& s) {
         countIdent(stripNonCode(s.rawRt), "giIrradiance") != 2 || countIdent(stripNonCode(s.rawCsm), "giIrradiance") != 2)
         return false;
     const std::vector<std::string> directives = directiveLines(s.rawHeader, false);
-    // Battery fix F3 appended the twelfth directive, TRANSPARENCY_FRAGMENT_TEXTURES (the TF_TEXTURES handles under the frozen names).
-    if (directives.size() != 12 || directives[0] != "#pragma once" || directives[6] != "#include \"renderer/transparency_bindings.h\"" ||
-        directives[7].rfind("#include \"gi_common.h\"", 0) != 0 || directives[10].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0 ||
-        directives[11].rfind("#define TRANSPARENCY_FRAGMENT_TEXTURES", 0) != 0)
+    // Battery fix F3 appended the twelfth directive, TRANSPARENCY_FRAGMENT_TEXTURES (the TF_TEXTURES handles under the frozen names);
+    // F16.43 decision C inserted transparency_footprint.h after fog_lookup.h (the eleventh).
+    if (directives.size() != 13 || directives[0] != "#pragma once" || directives[6] != "#include \"renderer/transparency_bindings.h\"" ||
+        directives[7].rfind("#include \"gi_common.h\"", 0) != 0 || directives[10].rfind("#include \"transparency_footprint.h\"", 0) != 0 ||
+        directives[11].rfind("#define TRANSPARENCY_FRAGMENT_ARGS", 0) != 0 ||
+        directives[12].rfind("#define TRANSPARENCY_FRAGMENT_TEXTURES", 0) != 0)
         return false;
     return countOf(s.giCommon, GI_LOOKUP_HEAD) == 1;
 }
@@ -421,7 +423,7 @@ bool laneOk(const std::string& lane, const std::string& rawCmake) {
                      {"transparency_->setSunRaySource(rt_.get());", "transparency_->setSunCsm(true);",
                       "if(transparency_&&gi_)transparency_->setGiSource(gi_.get());"}))
         return false;
-    if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){"),
+    if (!inOrderOnce(bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){"),
                      {"params.sunRay=transparency_->sunRay();", "params.sunCsm=transparency_->sunCsm();",
                       "params.gi=transparency_->giLookup();", "transparency_->prepareFrame(facts,params);"}))
         return false;

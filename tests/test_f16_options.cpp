@@ -63,6 +63,10 @@ const std::vector<AcceptCase>& acceptTable() {
         {"debug-imageblock max", {"--debug-imageblock", "128", "--render-path", "visibility", "--frames", "4"}},
         {"export-fog", {"--export-fog", "fogdir", "--fog", "on", "--frames", "4"}},
         {"debug-transparency-corrupt unsorted", {"--debug-transparency-corrupt", "unsorted", "--render-path", "visibility"}},
+        // F16.43 decision C: the engine default is legacy lighting, where footprint-lit forces the explicit form
+        {"debug-transparency-corrupt footprint-lit", {"--debug-transparency-corrupt", "footprint-lit", "--render-path", "visibility"}},
+        // F16.43 (G43b review item 1): stack-raster needs a lighting receiver (the explicit form it reverts)
+        {"debug-transparency-corrupt stack-raster", {"--debug-transparency-corrupt", "stack-raster", "--render-path", "visibility", "--ao", "gtao"}},
         {"debug-transparency-indexed", {"--debug-transparency-indexed", "--render-path", "visibility"}},
         {"debug-meshlets-corrupt tcount", {"--debug-meshlets-corrupt", "tcount", "--render-path", "visibility"}},
         {"debug-particles", {"--debug-particles", "8", "--frames", "8", "--fixed-timestep"}},
@@ -210,6 +214,8 @@ const std::vector<CorruptName>& transparencyCorrupt() {
         {"tlas-opaque", 8}, {"cull-mirrored", 9}, {"lag", 10}, {"reactive-off", 11}, {"reactive-limit-1", 12}, {"always-present", 13},
         {"blend-gate-off", 14},
         {"tt-gradient", 15}, {"lag-no-reset", 16},
+        {"footprint-lit", 17}, // F16.43 decision C: the legacy variant of gate 43's control
+        {"stack-raster", 18},  // F16.43 (G43b review item 1): the lit stack column's control
     };
     return table;
 }
@@ -447,7 +453,7 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         TRANSPARENCY_CORRUPT_CASTER_OPAQUE, TRANSPARENCY_CORRUPT_TLAS_OPAQUE,    TRANSPARENCY_CORRUPT_CULL_MIRRORED,
         TRANSPARENCY_CORRUPT_LAG,          TRANSPARENCY_CORRUPT_REACTIVE_OFF,    TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1,
         TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, TRANSPARENCY_CORRUPT_TT_GRADIENT,
-        TRANSPARENCY_CORRUPT_LAG_NO_RESET};
+        TRANSPARENCY_CORRUPT_LAG_NO_RESET, TRANSPARENCY_CORRUPT_FOOTPRINT_LIT, TRANSPARENCY_CORRUPT_STACK_RASTER};
     REQUIRE(transparencyConstants.size() == transparencyCorrupt().size());
     for (size_t i = 0; i < transparencyCorrupt().size(); ++i) {
         const CorruptName& c = transparencyCorrupt()[i];
@@ -597,6 +603,12 @@ const std::vector<RefuseRow>& refusals() {
          {"--debug-transparency-corrupt", "--upscaler"}},
         {"debug-transparency-corrupt reactive-limit-1 without temporal",
          {"--debug-transparency-corrupt", "reactive-limit-1", "--render-path", "visibility"}, {"--debug-transparency-corrupt", "--upscaler"}},
+        // F16.43 decision C: with a lighting receiver the transparency fragments already take the explicit form (a no-op control)
+        {"debug-transparency-corrupt footprint-lit with a lighting receiver",
+         {"--debug-transparency-corrupt", "footprint-lit", "--render-path", "visibility", "--ao", "gtao"}, {"--debug-transparency-corrupt", "--lighting"}},
+        // F16.43 (G43b review item 1): under legacy lighting the lit fragments take the implicit coverage (a no-op control)
+        {"debug-transparency-corrupt stack-raster under legacy lighting",
+         {"--debug-transparency-corrupt", "stack-raster", "--render-path", "visibility"}, {"--debug-transparency-corrupt stack-raster", "--lighting"}},
         {"debug-transparency-indexed with transparency off", {"--debug-transparency-indexed", "--render-path", "visibility", "--transparency", "off"},
          {"--debug-transparency-indexed", "--transparency"}},
         {"debug-transparency-indexed without visibility", {"--debug-transparency-indexed"}, {"--debug-transparency-indexed", "--render-path"}},

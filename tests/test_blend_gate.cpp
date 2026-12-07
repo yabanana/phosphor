@@ -1141,7 +1141,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(gateOpenHolds(damage(gateBody, "coverageSunPrewarmed()", "coverageSunReady()")));
     CHECK_FALSE(gateOpenHolds(damage(gateBody, "&&shadows_->coverageMapPrewarmed()", "")));
     // (c) prepareF16Transparency.
-    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){");
+    const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
     const std::string movedFrame = damage(damage(frameBody, "noteF16TransparencyFrame();", ""), "transparency_->prepareFrame(facts,params);",
                                           "noteF16TransparencyFrame();transparency_->prepareFrame(facts,params);");

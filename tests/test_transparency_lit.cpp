@@ -370,7 +370,9 @@ const char* const EXPECTED_TEXTURES =
 // The body of transparency_lit_fs, whitespace-free (the brief's item S2).
 const char* const EXPECTED_BODY =
     "TRANSPARENCY_FRAGMENT_TEXTURES;" // battery fix F3: the handle table's textures under the signature's names
-    "constfloat2uvDx=dfdx(in.uv);constfloat2uvDy=dfdy(in.uv);constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
+    "constTransparencyFootprintfootprint=transparencyFootprint(p,in.uv,materials,in.materialIndex,textures,frame);" // F16.43 decision C
+    "constfloat2uvDx=footprint.uvDx;constfloat2uvDy=footprint.uvDy;"
+    "constfloat3giGeometric=cross(dfdx(in.worldPos),dfdy(in.worldPos));"
     "constboolfront=frontFacing!=(in.mirrored!=0u&&p.corrupt!=TRANSPARENCY_CORRUPT_CULL_MIRRORED);"
     "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||"
     "transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();" // F16 ticket 27: the volume boundary
@@ -380,9 +382,10 @@ const char* const EXPECTED_BODY =
     "giE=giIrradiance(in.worldPos,giNormal,probeGrid,probeStates,irradiance,moments,true);}"
     "constSurfaceInputsurface{in.worldPos,in.normal,in.tangent,in.uv,uvDx,uvDy,in.materialIndex,in.mirrored,frontFacing,"
     "in.volumeScale};"
-    "constShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(1.0f),p.sunIndex,false,"
+    "ShadingResultvalue=shadeSurface(surface,frame,materials,lights,textures,false,float3(1.0f),p.sunIndex,false,"
     "float3(0.0f),gi,giE,false,(p.flags&TRANSPARENCY_PARAM_PHYSICAL_GI)!=0u,false,"
     "float3(p.environment[0],p.environment[1],p.environment[2]),p.sunAngularRadius);"
+    "value.alpha=transparencyCoverage(footprint,value.alpha);" // F16.43 decision C: the opaque alpha test's coverage
     "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,materials[in.materialIndex].flags))discard_fragment();constboolfogOn=(p.flags&TRANSPARENCY_PARAM_FOG)!=0u;"
     "constfloat4fogLT=fogOn?fogLookup(uint2(in.position.xy),min(fog.farDistance,1.0f/in.position.w),fog,fogIntegrated,fogCells)"
     ":float4(0.0f,0.0f,0.0f,1.0f);"
@@ -551,7 +554,7 @@ bool laneOk14a(const std::string& lane, const std::string& scene, const std::str
                      {"if(transparency_)transparency_->setListBits(transparentListBits(facts));", "transparency_->requestAll(true);",
                       "transparency_->requestLit(true,store_->pipelineFeatureUnion());"}))
         return false;
-    const std::string prepare = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight){");
+    const std::string prepare = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
     if (!inOrderOnce(prepare, {"constFrameConstants&sceneConstants=renderer_->frameConstantsData();", "params.lights=lights_;",
                                "params.sceneConstants=&sceneConstants;", "params.sceneConstantsAddress=renderer_->frameConstantsAddress();",
                                "params.sceneLightsAddress=renderer_->lightsAddress();", "if(shadows_&&visibility_){",

@@ -102,6 +102,8 @@ public:
     [[nodiscard]] MTL::RenderPipelineState*  render(pipe::PipelineHandle h) const;
     [[nodiscard]] MTL::ComputePipelineState* compute(pipe::PipelineHandle h) const;
     [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return registry_.isFinal(h); }
+    /// True when the entry's compilation failed (no final object will come).
+    [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return registry_.state(h) == pipe::PipelineState::Failed; }
     /// True when the handle has an object to bind now (final or a fallback).
     /// Compute pipelines have no fallback object: until they compile this is false.
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return registry_.get(h) != nullptr; }
