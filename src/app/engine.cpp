@@ -941,6 +941,8 @@ void Engine::finishBenchmark() {
         (void)st;
         sr.structureChanges = ss.structureChanges;
         sr.queueOverflow    = ss.queueOverflow;
+        sr.unacquiredFrames  = ss.unacquiredFrames;
+        sr.forcedFullUploads = ss.forcedFullUploads;
         sr.uploadBytes    = summarize(ss.uploadBytes);
         sr.deltaRecords   = summarize(ss.deltaRecords);
         sr.visible        = summarize(ss.visible);
@@ -1666,6 +1668,7 @@ bool Engine::frame(float dt) {
         // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
         // scene behind a hidden window never forces one (no structure change, no history reset).
         if (store_->stats().hasGpuWork()) store_->requestFullUpload();
+        if (measuring()) ++sceneSamples_.unacquiredFrames; // fourth review item 3: report scene.unacquired_frames
         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
         pool->release();
         return false;
@@ -2111,6 +2114,7 @@ bool Engine::frame(float dt) {
                                                      st.motionRecords));
         ss.cpuCommands.push_back(static_cast<float>(lastCpuCommands_));
         if (st.structure) ++ss.structureChanges;
+        if (st.forcedFull) ++ss.forcedFullUploads; // F16 closure (OIT5, fourth review item 3): report scene.forced_full_uploads
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
     if (!checkF16Particles()) exitCode_ = 1; // F16 ticket 31b: --debug-particles check frames (readback against the CPU twin)

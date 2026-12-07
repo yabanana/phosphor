@@ -1426,7 +1426,8 @@ bool unacquiredHolds(const std::string& engine, const std::string& lane, const s
     // F16 closure (OIT5, third review item 1): the block first requests the next sync's whole scene upload.
     // Fourth review item 2: only when the lost sync produced GPU work.
     return bodyAfter(engine, "if(!acquired){") ==
-               "if(store_->stats().hasGpuWork())store_->requestFullUpload();noteF16UnacquiredSync();pool->release();returnfalse;" &&
+               "if(store_->stats().hasGpuWork())store_->requestFullUpload();if(measuring())++sceneSamples_.unacquiredFrames;"
+               "noteF16UnacquiredSync();pool->release();returnfalse;" &&
            countOf(engine, "noteF16UnacquiredSync();") == 1 && countOf(header, "voidnoteF16UnacquiredSync();") == 1 &&
            bodyAfter(lane, "voidEngine::noteF16UnacquiredSync(){") == std::string(kUnacquiredBody22c) + kUnacquiredParticles;
 }
@@ -1567,8 +1568,8 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     heldToo += kUnacquiredBody22c;
     CHECK_FALSE(unacquiredHolds(engine, damage(lane, kUnacquiredBody22c, heldToo), header));
     // F16 closure (OIT5, third review item 1) canaries: no whole upload requested; the particle step not undone.
-    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();noteF16UnacquiredSync();",
-                                       "noteF16UnacquiredSync();"), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", ""), lane, header));
+    CHECK_FALSE(unacquiredHolds(damage(engine, "if(measuring())++sceneSamples_.unacquiredFrames;", ""), lane, header)); // item 3
     // Fourth review item 2 canaries: the unconditional request (a static hidden scene would force a full and reset histories).
     CHECK_FALSE(unacquiredHolds(damage(engine, "if(store_->stats().hasGpuWork())store_->requestFullUpload();", "store_->requestFullUpload();"),
                                 lane, header));

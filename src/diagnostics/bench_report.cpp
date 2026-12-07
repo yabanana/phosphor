@@ -332,7 +332,8 @@ std::string reportToJson(const BenchReport& r) {
                 ", \"culled_distance\": " + summaryToJson(sc.culledDistance) +
                 ", \"culled_size\": " + summaryToJson(sc.culledSize) +
                 ", \"draw_commands\": " + summaryToJson(sc.drawCommands) +
-                ", \"cpu_commands\": " + summaryToJson(sc.cpuCommands) + "}";
+                ", \"cpu_commands\": " + summaryToJson(sc.cpuCommands) +
+                ", \"unacquired_frames\": " + u(sc.unacquiredFrames) + ", \"forced_full_uploads\": " + u(sc.forcedFullUploads) + "}";
     }
     std::string phases;
     if (r.cpuPhases.present) {

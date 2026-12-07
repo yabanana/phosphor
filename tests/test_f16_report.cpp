@@ -132,6 +132,32 @@ TEST_CASE("F16 closure OIT5 report: the order ICB's short frames and the first o
     CHECK(Json::parse(reportToJson(report)).at("transparency").at("order_shortfall_first_frame") == 0);
 }
 
+TEST_CASE("F16 closure OIT5 fourth review item 3: the scene object carries exactly its keys, with the unacquired / forced-full counts") {
+    // The F5 scene table (schema 5) plus the two additive keys of schema 13: a judge subtracts forced_full_uploads from
+    // structure_changes to see the real structure changes.
+    static const std::vector<std::string> sceneKeys = {
+        "mode", "instances", "slots", "buckets", "materials", "commands", "structure_changes", "queue_overflow", "upload_bytes",
+        "delta_records", "visible", "culled_frustum", "culled_distance", "culled_size", "draw_commands", "cpu_commands",
+        "unacquired_frames", "forced_full_uploads"};
+    BenchReport report;
+    report.scene.present = true;
+    report.scene.mode = "on";
+    Json scene = Json::parse(reportToJson(report)).at("scene");
+    CHECK(keysOf(scene) == std::set<std::string>(sceneKeys.begin(), sceneKeys.end()));
+    CHECK(scene.at("unacquired_frames") == 0);
+    CHECK(scene.at("forced_full_uploads") == 0);
+    report.scene.structureChanges  = 7;
+    report.scene.unacquiredFrames  = 5;
+    report.scene.forcedFullUploads = 4;
+    scene = Json::parse(reportToJson(report)).at("scene");
+    CHECK(scene.at("structure_changes") == 7);
+    CHECK(scene.at("unacquired_frames") == 5);
+    CHECK(scene.at("forced_full_uploads") == 4);
+    // Control: the keys are absent with the scene object.
+    report.scene.present = false;
+    CHECK_FALSE(Json::parse(reportToJson(report)).contains("scene"));
+}
+
 TEST_CASE("F16 03 report: every key of schema 12 is still there") {
     BenchReport report;
     report.rt.present = true;

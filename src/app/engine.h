@@ -403,6 +403,8 @@ private:
         std::vector<float> visible, culledFrustum, culledDistance, culledSize, drawCommands; // GPU counters
         u32 structureChanges = 0;
         u32 queueOverflow    = 0;
+        u32 unacquiredFrames  = 0; // F16 closure (OIT5, fourth review item 3): measured iterations without a drawable
+        u32 forcedFullUploads = 0; // ... and the whole-mirror uploads they forced (also counted in structureChanges)
         void reserve(u32 frames);
     } sceneSamples_;
     F16MemorySamples f16Memory_; // F16 ticket 03 (report schema 13 `memory`): GpuMemory per category over the measured frames

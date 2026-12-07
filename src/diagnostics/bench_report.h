@@ -119,6 +119,11 @@ struct SceneReport {
     TimingSummary culledSize;
     TimingSummary drawCommands;    // non-empty draws (on: ICB commands written; off: CPU draws)
     TimingSummary cpuCommands;     // commands the CPU encoded for the scene per frame (O8)
+    // F16 closure (OIT5, fourth review item 3; additive keys of schema 13): during the measured frames, the iterations whose
+    // beginFrame found no drawable, and the whole-mirror uploads they forced -- each also counts in structureChanges, so a judge
+    // subtracts them to see the real structure changes.
+    u32           unacquiredFrames  = 0;
+    u32           forcedFullUploads = 0;
 };
 
 // F5 (schema 5): CPU ms per frame phase (replaces the F5 spike S1 line).
