@@ -32,6 +32,11 @@ struct RtProxyTransitionStatus {
 // mode is always the one under test; noteUnacquired (the engine's branch
 // without a drawable) undoes a promotion whose deltas never reached the GPU
 // and the edit is applied again (undo, then redo, both on delta syncs).
+// Sixth review item 3: the k-th application uses value set k % 2 (MASK
+// cutoff 0.5 / 0.375, emissive red 2 / 3, reassignment to the prepared or
+// the redo material, a new full-upload material), so a redo always differs
+// from what the forced full uploaded (the previous application): a lost
+// undo/redo scatter leaves the GPU at the forced full's value and fails.
 class RtProxyTransitionCheck {
 public:
     bool arm(RtProxyTransition mode, ECS&, GpuScene&, const SceneStore&, const RtProxyGeometry&);
@@ -49,6 +54,10 @@ private:
     EntityID target_ = INVALID_ENTITY;
     u32 preparedMaterial_ = ~0u, expectedSlot_ = ~0u, expectedGeneration_ = 0, expectedMaterialIndex_ = ~0u;
     u32 originalMaterialIndex_ = ~0u, checkFrame_ = ~0u; // fifth review item 4: the undo target, the frame of the applied edit
+    // Sixth review item 3: the value set of the current application -- the expected MASK cutoff, emissive red, assigned material,
+    // and the reassignment's material for odd applications (prepared at arm, like preparedMaterial_).
+    float expectedCutoff_ = 0.5f, expectedEmissive_ = 2.0f;
+    u32 expectedAssigned_ = ~0u, redoMaterial_ = ~0u;
     bool undo_ = false, promotedThisSync_ = false;
     GPUMaterial baseMaterial_{}, expectedMaterial_{};
 };

@@ -24,8 +24,11 @@ MaterialComponent component(const GPUMaterial& m) {
     out.doubleSided = (m.flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
     return out;
 }
-GPUMaterial masked(GPUMaterial m) {
-    m.alphaCutoff = 0.5f;
+// Sixth review item 3: application k (0 = the first, k = the k-th redo) uses value set k % 2.
+float cutoffOf(u32 application) { return application % 2 == 0 ? 0.5f : 0.375f; }
+float emissiveOf(u32 application) { return application % 2 == 0 ? 2.0f : 3.0f; }
+GPUMaterial masked(GPUMaterial m, float cutoff = 0.5f) {
+    m.alphaCutoff = cutoff;
     m.baseColor[3] = 0; // Deterministically transparent, independent of texture alpha.
     return m;
 }
@@ -71,6 +74,7 @@ bool RtProxyTransitionCheck::arm(RtProxyTransition mode, ECS& ecs, GpuScene& sce
         else ecs.addComponent(target_, std::move(copy));
     } else if (mode == RtProxyTransition::Reassign) {
         preparedMaterial_ = scene.addMaterial(masked(baseMaterial_)); // Unused until frame eight.
+        redoMaterial_ = scene.addMaterial(masked(baseMaterial_, cutoffOf(1))); // sixth review item 3: odd applications (redos)
     }
     return true;
 }
@@ -98,14 +102,24 @@ bool RtProxyTransitionCheck::beforeSync(u32 frame, ECS& ecs, GpuScene& scene, co
         undo_ = false;
         return true;
     }
+    // Sixth review item 3: a redo uses the other value set than the application whose deltas were lost -- the forced full
+    // uploaded that one, so returning to it would let a lost undo/redo scatter pass.
+    const u32 application = status_.unacquiredRedos;
+    expectedCutoff_ = cutoffOf(application);
+    expectedEmissive_ = emissiveOf(application);
     if (status_.mode == RtProxyTransition::Mask || status_.mode == RtProxyTransition::Emissive) {
         if (!ecs.hasComponent<MaterialComponent>(target_)) return fail("prepared material disappeared");
         auto& m = ecs.getComponent<MaterialComponent>(target_);
-        if (status_.mode == RtProxyTransition::Mask) { m.alphaCutoff = 0.5f; m.baseColorFactor.a = 0; }
-        else m.emissiveFactor = {2,0,0};
+        if (status_.mode == RtProxyTransition::Mask) { m.alphaCutoff = expectedCutoff_; m.baseColorFactor.a = 0; }
+        else m.emissiveFactor = {expectedEmissive_,0,0};
     } else {
-        if (status_.mode == RtProxyTransition::FullUpload) preparedMaterial_ = scene.addMaterial(masked(baseMaterial_));
-        ecs.getComponent<MeshInstanceComponent>(target_).materialIndex = preparedMaterial_;
+        if (status_.mode == RtProxyTransition::FullUpload) {
+            preparedMaterial_ = scene.addMaterial(masked(baseMaterial_, expectedCutoff_)); // a new index per application
+            expectedAssigned_ = preparedMaterial_;
+        } else {
+            expectedAssigned_ = application % 2 == 0 ? preparedMaterial_ : redoMaterial_;
+        }
+        ecs.getComponent<MeshInstanceComponent>(target_).materialIndex = expectedAssigned_;
     }
     status_.applied = true;
     checkFrame_ = frame;
@@ -158,12 +172,12 @@ bool RtProxyTransitionCheck::afterSync(const SceneStore& store, const RtProxyGeo
         return fail("transition scene assignment is invalid");
     expectedMaterial_ = store.materials()[expectedMaterialIndex_];
     if (status_.mode == RtProxyTransition::Emissive) {
-        if (expectedMaterial_.emissive[0] != 2) return fail("emissive factor did not reach SceneStore");
-    } else if (expectedMaterial_.alphaCutoff != 0.5f || expectedMaterial_.baseColor[3] != 0) {
+        if (expectedMaterial_.emissive[0] != expectedEmissive_) return fail("emissive factor did not reach SceneStore");
+    } else if (expectedMaterial_.alphaCutoff != expectedCutoff_ || expectedMaterial_.baseColor[3] != 0) {
         return fail("MASK change did not reach SceneStore");
     }
     if ((status_.mode == RtProxyTransition::Reassign || status_.mode == RtProxyTransition::FullUpload) &&
-        expectedMaterialIndex_ != preparedMaterial_) return fail("material reassignment did not reach SceneStore");
+        expectedMaterialIndex_ != expectedAssigned_) return fail("material reassignment did not reach SceneStore");
     status_.promoted = true;
     promotedThisSync_ = true;
     return true;

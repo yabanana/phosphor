@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 #include <array>
+#include <vector>
+#include <cstring>
 #include "renderer/rt_proxy_transition.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_store.h"
@@ -155,6 +157,9 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a promotion whose iteration was
         CHECK(control.status().forcedDeferrals == 1u);
         f.sync();
         REQUIRE(f.store.stats().forcedFull);
+        // Sixth review item 3: what the forced full put on the GPU -- the state a lost undo/redo scatter would leave there.
+        const std::vector<GPUInstance> forcedInstances(f.store.instances().begin(), f.store.instances().end());
+        const std::vector<GPUMaterial> forcedMaterials(f.store.materials().begin(), f.store.materials().end());
         REQUIRE(control.afterSync(f.store,f.proxy));
         control.noteUnacquired(); // a later unacquired iteration without a promotion changes nothing
         CHECK(control.status().unacquiredRedos == 1u);
@@ -172,6 +177,13 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a promotion whose iteration was
         REQUIRE(control.afterSync(f.store,f.proxy)); // the mesh is still promoted (no demotion without a reload)
         CHECK(control.status().promoted);
         checkUploadPath(control,mode);
+        // Sixth review item 3: the redo uses the other value set, so the GPU state the forced full left (a lost undo/redo
+        // scatter) differs from the redo's CPU snapshot and must fail; a copy of the controller judges it, the real one passes.
+        {
+            RtProxyTransitionCheck stale = control;
+            CHECK_FALSE(stale.afterReadback(forcedInstances,forcedMaterials,true));
+            CHECK(stale.line().find(" differs from the same-frame CPU snapshot") != std::string::npos);
+        }
         REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
         CHECK(control.complete());
         CHECK(control.finish());
@@ -180,6 +192,55 @@ TEST_CASE("F16 closure OIT5 fifth review item 4: a promotion whose iteration was
         control.noteUnacquired();
         CHECK(control.status().unacquiredRedos == 1u);
         CHECK(control.complete());
+    }
+}
+
+TEST_CASE("F16 closure OIT5 sixth review item 3: each application alternates its value set, the redo never repeats the lost one") {
+    for (auto mode : {RtProxyTransition::Mask,RtProxyTransition::Emissive,RtProxyTransition::Reassign,RtProxyTransition::FullUpload}) {
+        CAPTURE(rtProxyTransitionName(mode));
+        Fixture f;
+        RtProxyTransitionCheck control;
+        f.stage(control,mode);
+        f.reload();
+        REQUIRE(control.afterSync(f.store,f.proxy));
+        const EntityID target = f.ecs.getArray<MeshInstanceComponent>().entities()[0];
+        const auto slotMaterial = [&] { return f.store.materials()[f.store.instances()[f.store.slotOf(target)].materialIndex]; };
+        const u32 firstIndex = f.store.instances()[f.store.slotOf(target)].materialIndex;
+        const GPUMaterial first = slotMaterial();
+        // Two unacquired promotions in a row: application 1 (the first redo), then application 2 (the second).
+        std::vector<u32> indices{firstIndex};
+        std::vector<GPUMaterial> materials{first};
+        for (u32 redo = 1; redo <= 2; ++redo) {
+            CAPTURE(redo);
+            control.noteUnacquired();
+            f.store.requestFullUpload();
+            REQUIRE(control.beforeSync(8 + 3 * redo - 2,f.ecs,f.scene,f.store)); // the forced full
+            f.sync();
+            REQUIRE(control.afterSync(f.store,f.proxy));
+            REQUIRE(control.beforeSync(8 + 3 * redo - 1,f.ecs,f.scene,f.store)); // the undo
+            f.sync();
+            REQUIRE(control.afterSync(f.store,f.proxy));
+            REQUIRE(control.beforeSync(8 + 3 * redo,f.ecs,f.scene,f.store)); // the redo
+            f.sync();
+            f.reload();
+            REQUIRE(control.afterSync(f.store,f.proxy));
+            REQUIRE(control.status().promoted);
+            indices.push_back(f.store.instances()[f.store.slotOf(target)].materialIndex);
+            materials.push_back(slotMaterial());
+        }
+        CHECK(control.status().unacquiredRedos == 2u);
+        for (u32 k = 1; k <= 2; ++k) { // each application differs from the previous one (what its forced full uploaded)
+            CAPTURE(k);
+            const bool sameRecord = std::memcmp(&materials[k], &materials[k - 1], sizeof(GPUMaterial)) == 0;
+            CHECK((indices[k] != indices[k - 1] || !sameRecord));
+            if (mode == RtProxyTransition::Mask) CHECK(materials[k].alphaCutoff == (k % 2 ? 0.375f : 0.5f));
+            if (mode == RtProxyTransition::Emissive) CHECK(materials[k].emissive[0] == (k % 2 ? 3.0f : 2.0f));
+            if (mode == RtProxyTransition::Reassign) CHECK(indices[k] == (k % 2 ? indices[0] + 1 : indices[0])); // redo material
+            if (mode == RtProxyTransition::FullUpload) CHECK(indices[k] > indices[k - 1]);                          // a new one
+        }
+        REQUIRE(control.afterReadback(f.store.instances(),f.store.materials(),true));
+        CHECK(control.complete());
+        CHECK(control.line().find(" unacquired_redo 2 | PASS") != std::string::npos);
     }
 }
 
