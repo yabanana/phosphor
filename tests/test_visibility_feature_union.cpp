@@ -1329,10 +1329,11 @@ public:
         finals.insert(h);
     }
     [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const override { return finals.count(h) != 0; }
-    void nextFrame() { // PipelineCache::beginFrame: the compiles of two frames ago become visible
+    u32 delay = 2; // frames from a request to its PipelineCache::beginFrame (1: a warm compile cache)
+    void nextFrame() { // PipelineCache::beginFrame: the compiles of `delay` frames ago become visible
         ++frame;
         for (const auto& [h, at] : requestedAt)
-            if (frame >= at + 2u) finals.insert(h);
+            if (frame >= at + delay) finals.insert(h);
     }
 };
 
@@ -1346,8 +1347,9 @@ struct LateRun {
 // the gate is set from the readiness, the bench edits and the store syncs, the lane requests, the owner serves.  The one owner has the
 // visibility overflow fallback's shape: the load prewarm takes the union-0 base, every frame serves the full-union base (prewarmed at the
 // load for each gate value the load reaches).  `fixedGate`: the gate also needs the TRANSPARENCY_BLEND forms under routed gate bits
-// (transparentGateNeedsBlendForms); otherwise the readiness of the gate bits only (before item 1).
-LateRun runLate(const std::string& rig, bool fixedGate) {
+// (transparentGateNeedsBlendForms); otherwise the readiness of the gate bits only (before item 1).  `gateOff` models
+// --debug-transparency-corrupt blend-gate-off: 1 opens the gate only (09805ce5 .. 36bd70e3), 2 also drops item 1's run-time requests.
+LateRun runLate(const std::string& rig, bool fixedGate, u32 delay = 2u, int gateOff = 0) {
     LateRun out;
     GpuScene scene;
     ECS ecs;
@@ -1363,6 +1365,7 @@ LateRun runLate(const std::string& rig, bool fixedGate) {
     };
     sync();
     DelayCache cache;
+    cache.delay = delay;
     const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
     OverflowSkipPipelines owner("Visibility overflow fallback");
     TransparentListFacts facts = transparentListFacts(true, true, store);
@@ -1382,7 +1385,7 @@ LateRun runLate(const std::string& rig, bool fixedGate) {
         const u32 gateBits = transparentGateBits(facts);
         bool open = owner.readyFor(cache, gateBits);
         if (fixedGate && transparentGateNeedsBlendForms(facts)) open = open && owner.readyFor(cache, TRANSPARENCY_BLEND);
-        store.setBlendGate(open);
+        store.setBlendGate(open || gateOff != 0);
         bench.update(0.0f, ecs);
         sync();
         facts = transparentListFacts(true, true, store);
@@ -1394,7 +1397,7 @@ LateRun runLate(const std::string& rig, bool fixedGate) {
             owner.setListBits(bits);
             owner.request(cache, pipe::INVALID_PIPELINE, false);
             if (facts.heldBlendMaterials > 0u) owner.prewarm(cache, transparentGateBits(facts));
-            if (transparentBlendFormsWanted(facts)) owner.prewarm(cache, TRANSPARENCY_BLEND);
+            if (transparentBlendFormsWanted(facts) && gateOff != 2) owner.prewarm(cache, TRANSPARENCY_BLEND);
         }
         owner.setListBits(bits);
         owner.setFrame(transparentListRuns(facts, 0u), false, wanted);
@@ -1486,6 +1489,22 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
     const LateRun old = runLate("route-toggle/late=1", false);
     CHECK(old.heldFrames == 0u);
     CHECK(old.misses > 0u);
+    // The device control, blend-gate-off, under a warm compile cache (a compile visible one frame after its request): opening the gate
+    // alone keeps item 1's request at the add, so the un-routing frame (the next one) finds the twin final and the control passed (the
+    // late rigs on 36bd70e3); dropping the requests too, the un-routing frame requests the twin itself: a miss for any delay.
+    const LateRun fixedWarm = runLate("route-toggle/late=1", true, 1u);
+    CHECK(fixedWarm.misses == 0u);
+    CHECK(fixedWarm.holds == 0u);
+    CHECK(fixedWarm.heldFrames >= 1u);
+    const LateRun openOnly = runLate("route-toggle/late=1", true, 1u, 1);
+    CHECK(openOnly.heldFrames == 0u);
+    CHECK(openOnly.misses == 0u);
+    for (const u32 delay : {1u, 2u}) {
+        CAPTURE(delay);
+        const LateRun control = runLate("route-toggle/late=1", true, delay, 2);
+        CHECK(control.heldFrames == 0u);
+        CHECK(control.misses > 0u);
+    }
 
     // The rig's fields.
     for (const char* name : {"route-toggle/late=1", "route-toggle/late=1/declared=1", "route-toggle/declared=1/late=1"}) {
@@ -1507,11 +1526,15 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
                        "r.overflowFallback=r.overflowFallback&&(overflowControl||!visibility_||visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));"
                        "r.overflowReceivers=r.overflowReceivers&&(overflowControl||!shadows_||shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));"
                        "r.overflowMaterials=r.overflowMaterials&&(overflowControl||!directLighting_||directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));}") == 1u);
-    CHECK(countOf(oit, "if(transparentBlendFormsWanted(facts)){if(options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_NO_FULL_TWINS)"
+    // Not under blend-gate-off (the late rig's control drops item 1 whole: gate and requests).
+    CHECK(countOf(oit, "if(transparentBlendFormsWanted(facts)&&options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_BLEND_GATE_OFF){"
+                       "if(options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_NO_FULL_TWINS)"
                        "visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
                        "if(shadows_)shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);"
                        "if(directLighting_)directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);}") == 1u);
-    CHECK(countOf(oit, "if(transparentBlendFormsWanted(list))transparency_->prewarmLit(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
+    CHECK(countOf(oit, "if(transparentBlendFormsWanted(list)&&options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_BLEND_GATE_OFF)"
+                       "transparency_->prewarmLit(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
+    CHECK(countOf(oit, "transparentBlendFormsWanted(") == 2u); // the two request sites above, nothing else
     // The DI owner: a load that armed the skip prewarms the full-union receiver its frames serve (the latch) and that receiver's twins,
     // also with a guide at the load (the late rig measured a union-0 fallback, then a missed run-time twin, on its first frames).
     const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));

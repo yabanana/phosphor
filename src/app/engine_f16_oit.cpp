@@ -171,7 +171,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
     if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->pipelineFeatureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair; ticket 14b: markers included
     if (list.heldBlendMaterials > 0u) transparency_->prewarmLit(store_->pipelineFeatureUnion(), transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
-    if (transparentBlendFormsWanted(list)) transparency_->prewarmLit(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND); // F16 R7 (second closing review, item 1): the BLEND lit pair the gate waits for
+    if (transparentBlendFormsWanted(list) && options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_BLEND_GATE_OFF) transparency_->prewarmLit(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND); // F16 R7 (second closing review, item 1): the BLEND lit pair the gate waits for
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageMap(false); // F16 ticket 22: 18b's transmittance-map pipelines (item 5b), requested once
     if (particles_ && particles_->capacity() != 0u) transparency_->requestParticles(false); // F16 ticket 33b: an active particle module: 09a's three, the particle draw and its counters, requested once
@@ -484,8 +484,11 @@ void Engine::prepareF16OverflowSkip() {
         // F16 R7 (second closing review, item 1): dynamic reachability -- a blended material (applied or held) under routed gate bits: the
         // TRANSPARENCY_BLEND twins of every base the owners may serve, which the gate waits for (transparentGateNeedsBlendForms).
         // Under --debug-transparency-corrupt no-full-twins (the control of the load's full-union prewarm) the visibility owner requests none
-        // either: the run-time request would make the twin final before a late activation and hide the missing load prewarm.
-        if (transparentBlendFormsWanted(facts)) {
+        // either: the run-time request would make the twin final before a late activation and hide the missing load prewarm.  Under
+        // blend-gate-off (the gate's control) nothing here or in the lit lane: the control then drops item 1 whole, so the un-routing frame
+        // of the late rig requests the TRANSPARENCY_BLEND forms itself and cannot serve them final (a compile is visible from a later
+        // PipelineCache::beginFrame); otherwise a warm compile cache made them final one frame after the add and the control passed.
+        if (transparentBlendFormsWanted(facts) && options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_BLEND_GATE_OFF) {
             if (options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_NO_FULL_TWINS) visibility_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
             if (shadows_) shadows_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
             if (directLighting_) directLighting_->prewarmTransparentOverflow(TRANSPARENCY_BLEND);
