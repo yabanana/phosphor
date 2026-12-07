@@ -148,6 +148,15 @@ class VisibilityRenderer {
     void prewarmTransparentOverflow(u32 listBits);
     /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
     [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
+    /// F16 R7 (closing review, item 3): before the load prewarm, whether TRANSPARENCY_BLEND is reachable without a held edit.
+    void setTransparentBlendReachable(bool reachable) { overflowSkip_.setBlendReachable(reachable); }
+    /// F16 R7 (closing review, item 1): after requestTransparentOverflow(true, ...): every frame of a featured scene serves the
+    /// full-union fallback (slot 112 + SSS offset, the R7 full union), not the union-0 base the load prewarm used.  Requests and waits
+    /// for that base (each SSS offset the frames can take) and for its skip twins with every reachable gate value, so neither the first
+    /// frames nor an un-routing edit serve a hold (a union-0 twin, no extension lobes).  Nothing for union 0 (the load's base serves).
+    void prewarmTransparentOverflowFull(const SceneStore &store);
+    /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
+    [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const { return {overflowSkip_.misses(), overflowSkip_.holds()}; }
 
   private:
     void bind(rg::PassContext &ctx, MTL4::ArgumentTable *table, bool withSss = false);

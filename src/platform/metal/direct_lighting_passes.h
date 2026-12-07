@@ -66,6 +66,10 @@ public:
     void prewarmTransparentOverflow(u32 listBits);
     /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
     [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
+    /// F16 R7 (closing review, item 3): before the load prewarm, whether TRANSPARENCY_BLEND is reachable without a held edit.
+    void setTransparentBlendReachable(bool reachable);
+    /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
+    [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const;
     /// --debug-lobe-guide: reads back the slot's guide and DI surfaces (frame complete) and compares them with the CPU
     /// reconstruction; prints the LOBE-GUIDE line; false = FAIL.
     /// With --debug-lobe-guide-dump FILE also FILE.surfaces: the frame's DI surfaces (F16 ticket 38a).

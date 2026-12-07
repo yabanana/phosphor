@@ -655,7 +655,7 @@ void Engine::run() {
             meshletSamples_.reserve(options_.frames);
             allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
             commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats();
+        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
             heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
         }
     }
@@ -750,8 +750,13 @@ void Engine::run() {
     if (options_.benchmark()) {
         finishBenchmark();
     }
-    // stdout, not the log: scripts collect this line (F3.5 miss rate).
-    std::printf("%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str());
+    // stdout, not the log: scripts collect this line (F3.5 miss rate).  F16 R7 (closing review, items 1-2): the per-owner overflow-skip
+    // misses and holds ride on it in a forced-overflow run (with its verdict) or when a skip missed or held (the allowlisted line).
+    const OverflowSkipReport overflowSkip = overflowSkipNow();
+    bool overflowSkipActive = overflowSkip.forcedOverflow;
+    for (const OverflowSkipCounters& c : overflowSkip.total) overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u;
+    std::printf("%s%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str(),
+                visibility_ && overflowSkipActive ? formatOverflowSkipSuffix(overflowSkip).c_str() : "");
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
@@ -844,7 +849,7 @@ void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
         trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + options_.frames / std::max(options_.materialToggleEvery, 1u) + 2);
         allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
         commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats();
+        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
         heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
     } else if (presentedFrames_ > options_.warmup) {
         FrameRecord record;
@@ -918,6 +923,7 @@ void Engine::finishBenchmark() {
     report.cpuHeapBytesDelta  = static_cast<i64>(heapBytes) - static_cast<i64>(heapBytesAtStart_);
     summarizeSamples(samples_, report);
     report.pipelinesJson = pipe::pipelineStatsJson(pipelines_->stats(), &pipelineStatsAtStart_);
+    if (visibility_) report.overflowSkipJson = overflowSkipJson(overflowSkipNow()); // F16 R7 (closing review, items 1-2)
     // F15.3: support report of the loaded glTF materials (omitted for procedural scenes).
     for (const auto& materialSupport : gpuScene_->materialSupport()) {
         if (!materialSupport.valid()) continue;
@@ -1964,7 +1970,7 @@ bool Engine::frame(float dt) {
             measureFirstFrame_=frame.index;measureLastFrame_=frame.index+options_.frames-1;
             context_->beginGpuTimeCapture(options_.frames);sceneSamples_.reserve(options_.frames);meshletSamples_.reserve(options_.frames);
             allocationsAtStart_=context_->memory().allocationCount()+TemporalWorker::totalGpuAllocations();
-            commandRebuildsAtStart_=context_->commandBufferRebuilds();pipelineStatsAtStart_=pipelines_->stats();heapUsage(heapBlocksAtStart_,heapBytesAtStart_);
+            commandRebuildsAtStart_=context_->commandBufferRebuilds();pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();heapUsage(heapBlocksAtStart_,heapBytesAtStart_);
             fixtureMeasurementStarted_=true;
         }
     }

@@ -18,6 +18,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_check.h"
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -116,8 +117,16 @@ public:
     [[nodiscard]] bool control() const { return control_; } // F16 R7: the negative control encodes the base by design
     [[nodiscard]] u64 warnings() const { return warnings_; }
     [[nodiscard]] u64 lookups() const { return twins_.size(); }
-    /// Frames that served the held twin of an earlier base (see serve(); battery attempt 5, 18.09a.d1).
+    /// Frames that served the held twin of an earlier base (see serve(); battery attempt 5, 18.09a.d1).  F16 R7 (closing review, item 1):
+    /// that twin carries other specialisation constants (the union-0 base has no extension lobes), so the owner's adapter counts every
+    /// hold as a fallback use (serveOverflowSkip) and the OVERFLOW-SKIP line reports it per owner.
     [[nodiscard]] u64 holds() const { return holds_; }
+    /// F16 R7 (closing review, item 3): whether TRANSPARENCY_BLEND is reachable without a held edit (transparentBlendReachable: a
+    /// declared blended material).  Without it, a routed load does not wait for its TRANSPARENCY_BLEND twin and prewarmTwin skips that
+    /// value: the bits reach it only through a newly blended material, which the BLEND gate holds until its twins are final.  Set by
+    /// the lane before the load prewarm; true until then (every value prewarmed).
+    void setBlendReachable(bool reachable) { blendReachable_ = reachable; }
+    [[nodiscard]] bool blendReachable() const { return blendReachable_; }
     /// F16 ticket 24: the list bits of the twins requested from now on (the frame's transparentListBits); a change requests the twins of
     /// the new value once, earlier ones stay cached.  0 is ignored (no list machinery this frame: the lane disarms the owners through
     /// wanted), as TransparencyPasses::setListBits.
@@ -133,8 +142,7 @@ public:
     /// the guide is released, nor one that writes none after it is allocated.
     /// Third review: every hold (one per list-bit value) follows these rules on its own; each dropped hold counts in keyDrops().
     void setHoldKey(u32 key) {
-        for (auto& entry : held_) {
-            Hold& hold = entry.second;
+        for (Hold& hold : held_) {
             if (hold.twin == pipe::INVALID_PIPELINE) continue;
             if (hold.keyed && hold.key != key) {
                 hold = Hold{};
@@ -178,15 +186,45 @@ private:
     // key stored with it (F16 R7 second review, finding 2).  F16 R7 third review, finding 1: one per value, so the TRANSPARENCY_BLEND twin
     // a routed load waits for still holds the frame an un-routing edit (never held by the gate) takes the bits to BLEND, after the
     // routed bits served a newer base.  A load prewarm replaces every hold (the single hold it overwrote before).
+    // Closing review (nit): a fixed array indexed by holdSlot() (the three non-zero list-bit values), no heap allocation in a frame.
     struct Hold {
         pipe::PipelineHandle twin = pipe::INVALID_PIPELINE, base = pipe::INVALID_PIPELINE;
         u32 key = 0;
         bool keyed = false;
     };
-    std::unordered_map<u32, Hold> held_;
+    std::array<Hold, 3> held_{};
+    /// The hold of a list-bit value: TRANSPARENCY_BLEND, the routed form and the routed form under routeAll; nullptr for any other
+    /// value (no hold is kept for it).
+    [[nodiscard]] Hold* holdFor(u32 listBits);
+    bool blendReachable_ = true; // closing review, item 3: setBlendReachable()
     u32 holdKey_ = 0; bool keyed_ = false; u64 keyDrops_ = 0; // F16 R7: setHoldKey()
     u64 misses_ = 0, warnings_ = 0, holds_ = 0;
     bool armed_ = false, skip_ = false, control_ = false, served_ = false, warned_ = false, unknownWarned_ = false;
 };
+
+/// F16 R7 (closing review, items 1-2): the counters of the three owners (visibility overflow fallback, shadow receiver prepass, DI
+/// material receivers) for the PIPELINES line's overflow-skip suffix and the report's "overflow_skip" object.
+struct OverflowSkipCounters {
+    u64 misses = 0, holds = 0;
+};
+struct OverflowSkipReport {
+    static constexpr std::array<const char*, 3> kOwners{"visibility", "shadows", "direct"};
+    std::array<OverflowSkipCounters, 3> total{}, measured{}; // measured: since the measured frames started
+    bool forcedOverflow = false; // --debug-meshlets-corrupt count: every frame overflows, the line carries a verdict
+    bool control = false;        // --debug-transparency-corrupt overflow-opaque: the base is encoded by design, no verdict
+};
+/// measured = now - atStart, per owner (counters never decrease within a run).
+[[nodiscard]] OverflowSkipReport overflowSkipReport(const std::array<OverflowSkipCounters, 3>& now,
+                                                    const std::array<OverflowSkipCounters, 3>& atStart, bool forcedOverflow, bool control);
+/// The verdict of a forced-overflow run, independent of the MESHLETS count control: PASS when no owner missed or held in the measured
+/// frames (a hold encodes a twin with other specialisation constants), FAIL otherwise.  Not applicable (empty) without forced overflow
+/// or under the control.
+[[nodiscard]] std::string overflowSkipVerdict(const OverflowSkipReport& r);
+/// The suffix of the PIPELINES line: " | overflow-skip visibility misses M holds H (measured m h), shadows ..., direct ..., measured misses X
+/// holds Y[ | overflow-skip PASS|FAIL]" (the existing parsers of that line read its leading fields only).  It never contains the word
+/// ERROR; FAIL appears only as the verdict of a forced-overflow run (the overflow runners reject a FAIL outside the MESHLETS lines).
+[[nodiscard]] std::string formatOverflowSkipSuffix(const OverflowSkipReport& r);
+/// {"visibility":{"misses":M,"holds":H,"measured_misses":m,"measured_holds":h},...,"verdict":"PASS"|"FAIL"|null}
+[[nodiscard]] std::string overflowSkipJson(const OverflowSkipReport& r);
 
 } // namespace phosphor

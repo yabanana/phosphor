@@ -916,6 +916,31 @@ rg::TextureRef VisibilityRenderer::addPresent(rg::RenderGraph &graph, rg::Textur
 }
 // F16 ticket 13a: the skip twin of the overflow fallback pipeline.
 void VisibilityRenderer::requestTransparentOverflow(bool loading, u32 listBits) { overflowSkip_.setListBits(listBits); requestOverflowSkip(overflowSkip_, pipelines_, fallback_, loading); }
+void VisibilityRenderer::prewarmTransparentOverflowFull(const SceneStore &store) {
+    // F16 R7 (closing review, item 1): the base prepareFrame serves (slot 112 + so, fallbackShade without DECALS: the decal sites are
+    // decided after this load), computed as there.  Requested as a loading request first (no flexible object: the wait below is for
+    // the final pipeline, so FeaturePipelines::serve never switches to the all-lobes pipeline under it), then through the same slot
+    // (the identical key: one handle).  DECALS frames and a run-time union change keep the counted hold or miss (the R7 report).
+    const u32 mask = forceAllLobes_ && store.featureUnion() != 0u ? MATERIAL_FEATURES_ALL : store.featureUnion();
+    if (mask == 0u) return;
+    const u32 shadeMask = mask | (store.textureTransformInUse() ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) |
+                          (store.vertexColorInUse() ? FEATURE_UNION_VERTEX_COLOR : 0u);
+    const bool sss = subsurfaceAllowed_ && !tileResolve_ && store.volumetricSubsurface();
+    const bool walkPossible = sss && walkWanted_ && walkRt_ && sssWalkLite_ != pipe::INVALID_PIPELINE; // walk_'s load-time terms
+    struct Form { u32 so, sss; };
+    std::array<Form, 2> forms{{{sss ? 50u : 0u, sss ? 1u : 0u}, {100u, 2u}}};
+    const u32 bits = overflowSkip_.listBits();
+    OverflowSkipCacheAdapter adapter(pipelines_);
+    for (u32 i = 0; i < (walkPossible ? 2u : 1u); ++i) {
+        const Form f = forms[i];
+        const pipe::PipelineHandle direct = pipelines_.request(pipe::forward::servedDesc(fallbackDesc(f.sss), shadeMask), true);
+        pipelines_.waitReady(direct);
+        const pipe::PipelineHandle base = features_.request(pipelines_, 112 + f.so, shadeMask, [&] { return fallbackDesc(f.sss); });
+        if (base != direct) LOG_WARN("Visibility overflow fallback: the full-union prewarm is not the frame's slot pipeline (holds stay counted)");
+        overflowSkip_.prewarmTwin(adapter, base, bits); // the load's bits (the first frames)
+        if (bits != TRANSPARENCY_BLEND) overflowSkip_.prewarmTwin(adapter, base, TRANSPARENCY_BLEND); // reachable only (closing review, item 3)
+    }
+}
 bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
 void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { overflowSkip_.setListBits(listBits); overflowSkip_.setFrame(skip, control, wanted); }
 bool VisibilityRenderer::transparentOverflowServed() const { return overflowSkip_.served(); }

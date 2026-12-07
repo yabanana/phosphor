@@ -330,6 +330,7 @@ struct BenchReport {
     std::string denoisedFixtureJson; // actual native fixture evidence, never phase acceptance
     std::string materialsJson;       // F15 (schema 12): support report object (supportToJson), empty = omitted
     std::string subsurfaceJson;      // F15.1 (ticket 17/18): volumetric subsurface technique requested/effective, empty = omitted
+    std::string overflowSkipJson;    // F16 R7 (closing review): per-owner overflow-skip misses and holds (overflowSkipJson), empty = omitted
 };
 
 /// Nearest-rank statistics of `values` (empty input gives all zeros).

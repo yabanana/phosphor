@@ -398,7 +398,7 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);
     CHECK(countOf(visibility, "store.lobeFeatureUnion(") == 0u);
     CHECK(countOf(visibility, "transmittedShadowCasters(store.featureUnion(),") == 1u);
-    CHECK(countOf(visibility, "store.featureUnion()") == 5u);
+    CHECK(countOf(visibility, "store.featureUnion()") == 7u); // + the closing review's full-union overflow prewarm (the frame's mask, x2)
     CHECK(countOf(visibility, "facts.featureUnion=store.featureUnion();") == 1u);
     CHECK(countOf(visibility, "featureBins_=binning_&&!forceAllLobes_&&store.featureUnion()!=0u;") == 1u);
     // The reflection transport / composite: lobe variants specialised by the full union; the guide bits and the denoiser's lobe
@@ -1046,13 +1046,13 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
     REQUIRE_FALSE(oit.empty());
     REQUIRE_FALSE(reflection.empty());
     REQUIRE_FALSE(denoise.empty());
-    CHECK(countOf(oit, "if(transparency_&&transparentKernelsWanted(facts)&&(transparentListBits(facts)&TRANSPARENCY_RASTER_TRANSPORT)!=0u)"
+    CHECK(countOf(oit, "if(transparency_&&transparentBlendReachable(facts)&&(transparentListBits(facts)&TRANSPARENCY_RASTER_TRANSPORT)!=0u)" // closing review, item 3
                        "transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
     const std::string passes = withoutSpaces(readSource("src/platform/metal/transparency_passes.cpp"));
     REQUIRE_FALSE(passes.empty());
     CHECK(countOf(passes, "listBits_=listBits;requestLit(true,featureUnion);") == 1u);
     CHECK(countOf(passes, "listBits_=drawn;requestLit(true,featureUnion);") == 1u);
-    CHECK(countOf(skip, "if((listBits_&TRANSPARENCY_RASTER_TRANSPORT)!=0u){constpipe::PipelineHandleblendTwin=twinFor(cache,base,TRANSPARENCY_BLEND);") == 1u);
+    CHECK(countOf(skip, "if((listBits_&TRANSPARENCY_RASTER_TRANSPORT)!=0u&&blendReachable_){constpipe::PipelineHandleblendTwin=twinFor(cache,base,TRANSPARENCY_BLEND);") == 1u);
     CHECK(countOf(reflection, "if(options.lightingDenoise==LightingDenoiseMode::Custom){constu32activation=direct.activationFeatureUnion(store);"
                               "if(activation&LOBE_GUIDE_RESOLVED_FEATURES)denoise.prewarmLobe(activation);}") == 1u);
     CHECK(countOf(denoise, "pipelines.waitReady(features.request(pipelines,slot,mask,[&]{returnlobeKernelDesc(name);}));") == 1u);
@@ -1122,4 +1122,164 @@ TEST_CASE("F16 R7 third review 1: one hold per list-bit value -- a routed load's
         CHECK(reload.serve(two, b) == b); // the earlier scene's routed hold is gone
         CHECK(reload.misses() == 1u);
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Closing review of 525b194f..a52a246e.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("F16 R7 closing review 1: the visibility load prewarms the full-union twins; a hold is counted") {
+    // route-toggle/blend=1/solo=1 with forced overflow: frame 0 routed, the un-routing frame (BLEND), re-routing.  The frames serve the
+    // full-union fallback; the load's request() prewarms the union-0 base's twins.
+    const u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    const auto frames = [&](SkipCache& cache, OverflowSkipPipelines& owner, pipe::PipelineHandle full) {
+        for (const u32 bits : {routedBits, TRANSPARENCY_BLEND, routedBits}) {
+            CAPTURE(bits);
+            owner.setListBits(bits);
+            owner.setFrame(true, false, true);
+            const pipe::PipelineHandle served = owner.serve(cache, full);
+            CHECK(served != full); // never the base: the transparent instances stay skipped
+            CHECK(owner.served());
+        }
+    };
+    SUBCASE("the no-full-twins control: every frame holds a union-0 twin (no extension lobes), each one counted") {
+        SkipCache cache;
+        const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Visibility overflow fallback");
+        owner.setListBits(routedBits);
+        owner.request(cache, unionZero, true);
+        frames(cache, owner, full);
+        CHECK(owner.holds() == 3u);
+        CHECK(owner.misses() == 0u);
+    }
+    SUBCASE("the fix: the full-union base's twins of the load's bits and of TRANSPARENCY_BLEND are final at the load, no hold") {
+        SkipCache cache;
+        const pipe::PipelineHandle unionZero = cache.addBase(receiverBase(0u)), full = cache.addBase(receiverBase(TRANS));
+        OverflowSkipPipelines owner("Visibility overflow fallback");
+        owner.setListBits(routedBits);
+        owner.request(cache, unionZero, true);
+        owner.prewarmTwin(cache, full, routedBits); // VisibilityRenderer::prewarmTransparentOverflowFull
+        owner.prewarmTwin(cache, full, TRANSPARENCY_BLEND);
+        const u32 waits = cache.waits;
+        frames(cache, owner, full);
+        CHECK(owner.holds() == 0u);
+        CHECK(owner.misses() == 0u);
+        CHECK(cache.waits == waits); // nothing compiled at run time
+    }
+    // Every hold is a fallback use; the visibility load calls the full-union prewarm after arming, except under the control.
+    const std::string adapter = withoutSpaces(readSource("src/platform/metal/overflow_skip_cache.h"));
+    const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
+    const std::string vis = withoutSpaces(readSource("src/platform/metal/visibility_renderer.cpp"));
+    REQUIRE_FALSE(adapter.empty());
+    REQUIRE_FALSE(oit.empty());
+    REQUIRE_FALSE(vis.empty());
+    CHECK(countOf(adapter, "constu64misses=state.misses(),holds=state.holds();") == 1u);
+    CHECK(countOf(adapter, "if(state.holds()!=holds)cache.noteFallbackUse(\"overflowskiphold(twinofabasewithotherconstants)\");") == 1u);
+    const std::string arm = "visibility_->requestTransparentOverflow(true,bits);";
+    const std::string full = "if(options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_NO_FULL_TWINS)visibility_->prewarmTransparentOverflowFull(*store_);";
+    REQUIRE(countOf(oit, arm) == 1u);
+    REQUIRE(countOf(oit, full) == 1u);
+    CHECK(oit.find(arm) < oit.find(full));
+    // The prewarm requests the slot and mask the frame serves (prepareFrame's fallback without DECALS).
+    CHECK(countOf(vis, "servedFallback_=features_.serve(pipelines_,112+so,subsurface_?fallbackSss_:fallback_,fallbackShade,[&]{returnfallbackDesc(sssOutput());});") == 1u);
+    CHECK(countOf(vis, "constpipe::PipelineHandlebase=features_.request(pipelines_,112+f.so,shadeMask,[&]{returnfallbackDesc(f.sss);});") == 1u);
+    CHECK(countOf(vis, "constu32mask=forceAllLobes_&&store.featureUnion()!=0u?MATERIAL_FEATURES_ALL:store.featureUnion();") == 2u);
+}
+
+TEST_CASE("F16 R7 closing review 3: the TRANSPARENCY_BLEND forms are prewarmed only when a frame can reach them without a held edit") {
+    TransparentListFacts f;
+    f.visibility = f.transparency = true;
+    CHECK_FALSE(transparentBlendReachable(f));
+    f.rasterTransportInstances = 1; // routed-only: un-routing leaves no list
+    CHECK_FALSE(transparentBlendReachable(f));
+    f.heldBlendMaterials = 1; // a held BLEND edit: the gate prewarms its forms
+    CHECK_FALSE(transparentBlendReachable(f));
+    f.blendMaterials = 1; // a declared blended material (library included)
+    CHECK(transparentBlendReachable(f));
+    f.transparency = false;
+    CHECK_FALSE(transparentBlendReachable(f));
+    f.transparency = true;
+    f.visibility = false;
+    CHECK_FALSE(transparentBlendReachable(f));
+
+    const u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    for (const bool reachable : {false, true}) {
+        CAPTURE(reachable);
+        SkipCache cache;
+        const pipe::PipelineHandle base = cache.addBase(receiverBase(TRANS)), other = cache.addBase(receiverBase(TRANS | SHEEN));
+        OverflowSkipPipelines owner("Visibility overflow fallback");
+        owner.setBlendReachable(reachable);
+        owner.setListBits(routedBits);
+        owner.request(cache, base, true);
+        CHECK(cache.waits == (reachable ? 2u : 1u)); // the routed twin, and the BLEND twin only when reachable
+        const u32 waits = cache.waits;
+        owner.prewarmTwin(cache, other, TRANSPARENCY_BLEND);
+        CHECK(cache.waits == waits + (reachable ? 1u : 0u));
+        owner.prewarmTwin(cache, other, routedBits); // the load's bits: always
+        CHECK(cache.waits == waits + (reachable ? 2u : 1u));
+    }
+    OverflowSkipPipelines fresh("Visibility overflow fallback");
+    CHECK(fresh.blendReachable()); // every value until the lane sets it
+    // The lane sets every owner before the early returns, and the lit pair's BLEND prewarm reads the same rule (scan above).
+    const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
+    REQUIRE_FALSE(oit.empty());
+    for (const char* owner : {"visibility_->", "shadows_->", "directLighting_->"}) {
+        CAPTURE(owner);
+        CHECK(countOf(oit, std::string(owner) + "setTransparentBlendReachable(blendReachable);") == 1u);
+    }
+    const size_t setters = oit.find("setTransparentBlendReachable(blendReachable);");
+    const size_t returns = oit.find("if(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE)return;if(!transparentKernelsWanted(");
+    REQUIRE(returns != std::string::npos);
+    CHECK(setters < returns);
+}
+
+TEST_CASE("F16 R7 closing review 2: the overflow-skip verdict of a forced-overflow run, independent of the MESHLETS control") {
+    std::array<OverflowSkipCounters, 3> start{}, now{};
+    now[0] = {2u, 3u}; // visibility: misses and holds before the measured frames
+    start  = now;
+    const auto endsWith = [](const std::string& s, const std::string& tail) {
+        return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
+    };
+    SUBCASE("misses and holds before the measured frames only: PASS") {
+        const OverflowSkipReport r = overflowSkipReport(now, start, true, false);
+        CHECK(overflowSkipVerdict(r) == "PASS");
+        const std::string suffix = formatOverflowSkipSuffix(r);
+        CHECK(suffix.rfind(" | overflow-skip visibility misses 2 holds 3 (measured 0 0), shadows misses 0 holds 0 (measured 0 0), direct", 0) == 0u);
+        CHECK(endsWith(suffix, ", measured misses 0 holds 0 | overflow-skip PASS"));
+        CHECK(overflowSkipJson(r).find("\"verdict\":\"PASS\"") != std::string::npos);
+    }
+    SUBCASE("one measured hold (shadows) or one measured miss (direct): FAIL") {
+        for (const u32 owner : {1u, 2u}) {
+            CAPTURE(owner);
+            std::array<OverflowSkipCounters, 3> later = now;
+            if (owner == 1u) later[1].holds = 1u;
+            else later[2].misses = 1u;
+            const OverflowSkipReport r = overflowSkipReport(later, start, true, false);
+            CHECK(overflowSkipVerdict(r) == "FAIL");
+            const std::string suffix = formatOverflowSkipSuffix(r);
+            CHECK(suffix.find(owner == 1u ? "shadows misses 0 holds 1 (measured 0 1)" : "direct misses 1 holds 0 (measured 1 0)") != std::string::npos);
+            CHECK(endsWith(suffix, owner == 1u ? ", measured misses 0 holds 1 | overflow-skip FAIL" : ", measured misses 1 holds 0 | overflow-skip FAIL"));
+            CHECK(suffix.find("ERROR") == std::string::npos);
+            CHECK(overflowSkipJson(r).find("\"verdict\":\"FAIL\"") != std::string::npos);
+        }
+    }
+    SUBCASE("no verdict without forced overflow or under the overflow-opaque control") {
+        std::array<OverflowSkipCounters, 3> later = now;
+        later[0].holds += 5u;
+        for (const bool control : {false, true}) {
+            CAPTURE(control);
+            const OverflowSkipReport r = overflowSkipReport(later, start, control, control);
+            CHECK(overflowSkipVerdict(r).empty());
+            const std::string suffix = formatOverflowSkipSuffix(r);
+            CHECK(suffix.find("PASS") == std::string::npos);
+            CHECK(suffix.find("FAIL") == std::string::npos);
+            CHECK(overflowSkipJson(r).find("\"verdict\":null") != std::string::npos);
+        }
+    }
+    // The engine prints the suffix on the PIPELINES line and snapshots the counters with the pipeline counters (three sites).
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    REQUIRE_FALSE(engine.empty());
+    CHECK(countOf(engine, "visibility_&&overflowSkipActive?formatOverflowSkipSuffix(overflowSkip).c_str():\"\");") == 1u);
+    CHECK(countOf(engine, "pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();") == 3u);
+    CHECK(countOf(engine, "if(visibility_)report.overflowSkipJson=overflowSkipJson(overflowSkipNow());") == 1u);
 }

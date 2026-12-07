@@ -162,6 +162,13 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 /// A run-time BLEND, thickness or instance edit moves a frame between the two; 0 (no list) binds no list pipeline.
 [[nodiscard]] std::array<u32, 2> transparentGateBitSets(bool routeAll);
 
+/// F16 R7 (closing review, item 3): whether a frame can carry TRANSPARENCY_BLEND without a held edit -- the list machinery is wanted
+/// and the scene declares a blended material (blendMaterials, library included).  transparentListBits gives TRANSPARENCY_BLEND only
+/// with the kernels wanted and no routed instance: without a declared blended material, losing the last routed instance leaves no
+/// list (bits 0), and a material that becomes blended is a held edit (the BLEND gate prewarms its forms and waits for them).  The load
+/// prewarms the TRANSPARENCY_BLEND forms (skip twins, lit pair) only when this holds.
+[[nodiscard]] bool transparentBlendReachable(const TransparentListFacts& facts);
+
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /
 /// `setSlotCap`: what it was sized for; `baseCapacity` / `baseSlotCap`: the base lists' sizes now; `listRuns`: this frame

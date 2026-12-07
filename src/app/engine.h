@@ -15,6 +15,7 @@
 #include "rendergraph/render_graph.h"
 #include "renderer/gpu_types.h"
 #include "renderer/history_registry.h"
+#include "renderer/overflow_skip.h"
 #include "renderer/gi_lighting_epoch.h"
 #include "renderer/scene_extract.h"
 #include "testbench/testbench.h"
@@ -401,6 +402,9 @@ private:
     u64                      allocationsAtStart_ = 0;
     u64 commandRebuildsAtStart_ = 0;
     pipe::PipelineStats pipelineStatsAtStart_{}; // F15.2: pipeline counters when the measured frames start (report pipelines.measured)
+    std::array<OverflowSkipCounters, 3> overflowSkipAtStart_{}; // F16 R7 (closing review): per-owner overflow-skip counters at the same instant
+    [[nodiscard]] std::array<OverflowSkipCounters, 3> overflowSkipCounters() const; // visibility, shadows, direct (zero for a missing owner)
+    [[nodiscard]] OverflowSkipReport overflowSkipNow() const;
     u64                      heapBlocksAtStart_  = 0;
     u64                      heapBytesAtStart_   = 0;
     // CPU time spent blocked in beginFrame() (slot + drawable waits).

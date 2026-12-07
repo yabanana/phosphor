@@ -108,20 +108,29 @@ void OverflowSkipPipelines::request(OverflowSkipCache& cache, pipe::PipelineHand
     lastTwin_ = twinOf(cache, base); // prewarm: the twin of the pass's base pipeline, waited for at the scene load
     if (lastTwin_ != pipe::INVALID_PIPELINE) {
         cache.waitReady(lastTwin_);
-        held_.clear(); // the load's holds replace every earlier one
+        held_.fill(Hold{}); // the load's holds replace every earlier one
         // F16 R7 (second review, finding 2): made before the scene's first key; the first setHoldKey() adopts it
-        held_[listBits_] = Hold{lastTwin_, base, 0u, false};
+        if (Hold* hold = holdFor(listBits_)) *hold = Hold{lastTwin_, base, 0u, false};
     }
     // F16 R7 (third review, finding 1): a routed load (RASTER_TRANSPORT in its bits) can lose its last routed instance through an edit the
     // BLEND gate never holds (removing BLEND, SceneStore::setMaterial): when another blended material keeps the list, the same frame
-    // carries TRANSPARENCY_BLEND, so that twin is waited for at the load too, and held: an owner whose frames serve a base other than
-    // the load's (the visibility fallback's full-union base, R7) finds it when that frame asks for a twin not requested before.
-    if ((listBits_ & TRANSPARENCY_RASTER_TRANSPORT) != 0u) {
+    // carries TRANSPARENCY_BLEND, so that twin is waited for at the load too, and held (a hold is counted as a fallback use).  Closing
+    // review, item 3: only when TRANSPARENCY_BLEND is reachable without a held edit (setBlendReachable).
+    if ((listBits_ & TRANSPARENCY_RASTER_TRANSPORT) != 0u && blendReachable_) {
         const pipe::PipelineHandle blendTwin = twinFor(cache, base, TRANSPARENCY_BLEND);
         if (blendTwin != pipe::INVALID_PIPELINE) {
             cache.waitReady(blendTwin);
-            if (lastTwin_ != pipe::INVALID_PIPELINE) held_[TRANSPARENCY_BLEND] = Hold{blendTwin, base, 0u, false};
+            if (lastTwin_ != pipe::INVALID_PIPELINE) *holdFor(TRANSPARENCY_BLEND) = Hold{blendTwin, base, 0u, false};
         }
+    }
+}
+
+OverflowSkipPipelines::Hold* OverflowSkipPipelines::holdFor(u32 listBits) {
+    switch (listBits) {
+    case TRANSPARENCY_BLEND: return &held_[0];
+    case TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT: return &held_[1];
+    case TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT | TRANSPARENCY_ROUTE_TRANSMISSIVE: return &held_[2];
+    default: return nullptr;
     }
 }
 
@@ -141,22 +150,23 @@ pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe
     case OverflowSkipServe::Twin:
         served_ = true;
         warned_ = false;
-        held_[listBits_] = Hold{lastTwin_, base, holdKey_, keyed_}; // F16 R7 (second review, finding 2): the key of the frame that encoded it
+        if (Hold* hold = holdFor(listBits_))
+            *hold = Hold{lastTwin_, base, holdKey_, keyed_}; // F16 R7 (second review, finding 2): the key of the frame that encoded it
         return lastTwin_;
     case OverflowSkipServe::Miss: {
         // F16 battery attempt 5 (18.09a.d1): the feature-specialised base became final one frame before its twin; the last final
         // twin of a base that differs only in constants skips the same instances with the same attachments, so it serves instead.
         // Never under the control or for an owner that is not armed: those encode the base by design.  F16 R7 third review: the hold
-        // of the frame's list bits (equal bits, as before).
-        const auto hold = held_.find(listBits_);
-        if (armed_ && !control_ && hold != held_.end() && hold->second.twin != pipe::INVALID_PIPELINE && hold->second.base != base &&
-            cache.isFinal(hold->second.twin) &&
-            sameButConstants(cache.descriptor(hold->second.base), cache.descriptor(base))) {
+        // of the frame's list bits (equal bits, as before).  Closing review, item 1: its constants differ (a union-0 twin has no
+        // extension lobes), so holds() counts it and the adapter notes a fallback use.
+        const Hold* hold = holdFor(listBits_);
+        if (armed_ && !control_ && hold != nullptr && hold->twin != pipe::INVALID_PIPELINE && hold->base != base && cache.isFinal(hold->twin) &&
+            sameButConstants(cache.descriptor(hold->base), cache.descriptor(base))) {
             if (holds_++ == 0)
                 LOG_INFO("%s: the twin of the served base is not final yet; the final twin of an earlier base (same functions and attachments) serves",
                          pass_);
             served_ = true;
-            return hold->second.twin;
+            return hold->twin;
         }
         ++misses_;
         if (!warned_) {
@@ -179,6 +189,7 @@ bool OverflowSkipPipelines::ready(const OverflowSkipCache& cache) const {
 
 void OverflowSkipPipelines::prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base, u32 listBits) {
     if (!armed_ || control_ || base == pipe::INVALID_PIPELINE || listBits == 0u) return;
+    if (listBits == TRANSPARENCY_BLEND && !blendReachable_) return; // closing review, item 3: reachable only through a held edit
     const pipe::PipelineHandle twin = twinFor(cache, base, listBits);
     if (twin != pipe::INVALID_PIPELINE) cache.waitReady(twin);
 }
@@ -193,6 +204,52 @@ bool OverflowSkipPipelines::readyFor(const OverflowSkipCache& cache, u32 listBit
     if (lastBase_ == pipe::INVALID_PIPELINE) return false;
     const auto known = twins_.find((u64{listBits} << 32) | u64{lastBase_});
     return known != twins_.end() && known->second != pipe::INVALID_PIPELINE && cache.isFinal(known->second);
+}
+
+OverflowSkipReport overflowSkipReport(const std::array<OverflowSkipCounters, 3>& now, const std::array<OverflowSkipCounters, 3>& atStart,
+                                      bool forcedOverflow, bool control) {
+    OverflowSkipReport r;
+    r.total          = now;
+    r.forcedOverflow = forcedOverflow;
+    r.control        = control;
+    for (size_t i = 0; i < now.size(); ++i) {
+        r.measured[i].misses = now[i].misses >= atStart[i].misses ? now[i].misses - atStart[i].misses : now[i].misses;
+        r.measured[i].holds  = now[i].holds >= atStart[i].holds ? now[i].holds - atStart[i].holds : now[i].holds;
+    }
+    return r;
+}
+
+std::string overflowSkipVerdict(const OverflowSkipReport& r) {
+    if (!r.forcedOverflow || r.control) return {};
+    for (const OverflowSkipCounters& c : r.measured)
+        if (c.misses != 0u || c.holds != 0u) return "FAIL";
+    return "PASS";
+}
+
+std::string formatOverflowSkipSuffix(const OverflowSkipReport& r) {
+    std::string line = " | overflow-skip";
+    u64 misses = 0, holds = 0;
+    for (size_t i = 0; i < r.total.size(); ++i) {
+        line += (i == 0 ? " " : ", ") + std::string(OverflowSkipReport::kOwners[i]) + " misses " + std::to_string(r.total[i].misses) +
+                " holds " + std::to_string(r.total[i].holds) + " (measured " + std::to_string(r.measured[i].misses) + " " +
+                std::to_string(r.measured[i].holds) + ")";
+        misses += r.measured[i].misses;
+        holds += r.measured[i].holds;
+    }
+    line += ", measured misses " + std::to_string(misses) + " holds " + std::to_string(holds);
+    if (const std::string verdict = overflowSkipVerdict(r); !verdict.empty()) line += " | overflow-skip " + verdict;
+    return line;
+}
+
+std::string overflowSkipJson(const OverflowSkipReport& r) {
+    std::string json = "{";
+    for (size_t i = 0; i < r.total.size(); ++i)
+        json += "\"" + std::string(OverflowSkipReport::kOwners[i]) + "\":{\"misses\":" + std::to_string(r.total[i].misses) +
+                ",\"holds\":" + std::to_string(r.total[i].holds) + ",\"measured_misses\":" + std::to_string(r.measured[i].misses) +
+                ",\"measured_holds\":" + std::to_string(r.measured[i].holds) + "},";
+    const std::string verdict = overflowSkipVerdict(r);
+    json += "\"verdict\":" + (verdict.empty() ? std::string("null") : "\"" + verdict + "\"") + "}";
+    return json;
 }
 
 } // namespace phosphor

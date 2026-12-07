@@ -131,7 +131,9 @@ void Engine::loadF16TransparentList() {
     if (transparency_ && transparentKernelsWanted(facts)) transparency_->requestLit(true, store_->pipelineFeatureUnion()); // F16 ticket 14a: the lit pair of the scene's union and bits and the dummies, loading requests waited for (decision 11, R7); ticket 14b: the pipeline union (COLOR_0 / KHR_texture_transform markers)
     // F16 R7 (third review, finding 1): a routed load can lose its last routed instance through an edit the BLEND gate never holds (removing
     // BLEND): with another blended material the same frame draws with TRANSPARENCY_BLEND, so that lit pair is waited for at the load too.
-    if (transparency_ && transparentKernelsWanted(facts) && (transparentListBits(facts) & TRANSPARENCY_RASTER_TRANSPORT) != 0u)
+    // Closing review, item 3: only with a declared blended material (transparentBlendReachable); without one the bits never reach BLEND
+    // unless a material becomes blended, a held edit whose forms the BLEND gate prewarms.
+    if (transparency_ && transparentBlendReachable(facts) && (transparentListBits(facts) & TRANSPARENCY_RASTER_TRANSPORT) != 0u)
         transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND);
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageSun(true); // F16 ticket 22: the full-payload RT sun kernel of blended casters, waited for (item 5a)
     if (shadows_ && transparentKernelsWanted(facts)) shadows_->prewarmCoverageMap(true); // F16 ticket 22: 18b's transmittance-map pipelines, waited for (item 5b)
@@ -400,13 +402,36 @@ void Engine::noteF16TransparencyFrame() {
 }
 
 void Engine::loadF16OverflowSkip() {
-    if (!mesh_ || !visibility_ || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) return;
+    if (!mesh_ || !visibility_) return;
+    // F16 R7 (closing review, item 3): the TRANSPARENCY_BLEND twins are prewarmed (here and by the DI load) only when a frame can reach
+    // those bits without a held edit.
+    const bool blendReachable = transparentBlendReachable(transparentListFacts(options_.visibility, options_.transparency, *store_));
+    visibility_->setTransparentBlendReachable(blendReachable);
+    if (shadows_) shadows_->setTransparentBlendReachable(blendReachable);
+    if (directLighting_) directLighting_->setTransparentBlendReachable(blendReachable);
+    if (options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE) return;
     if (!transparentKernelsWanted(transparentListFacts(options_.visibility, options_.transparency, *store_))) return;
     const u32 bits = transparentListBits(transparentListFacts(options_.visibility, options_.transparency, *store_)); // F16 ticket 24: the twins of the scene's list bits
     // Prewarm (ticket 13a, R7): the twins of the three passes' base pipelines, waited for at the load.
     visibility_->requestTransparentOverflow(true, bits);
+    // F16 R7 (closing review, item 1): the visibility frames serve the full-union fallback, not the union-0 base above: its twins too
+    // (not under --debug-transparency-corrupt no-full-twins, the control of the PIPELINES line's overflow-skip verdict).
+    if (options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_NO_FULL_TWINS) visibility_->prewarmTransparentOverflowFull(*store_);
     if (shadows_) shadows_->requestTransparentOverflow(true, bits);
     if (directLighting_) directLighting_->requestTransparentOverflow(true, bits);
+}
+
+std::array<OverflowSkipCounters, 3> Engine::overflowSkipCounters() const {
+    std::array<OverflowSkipCounters, 3> c{};
+    if (visibility_) c[0] = visibility_->transparentOverflowCounters();
+    if (shadows_) c[1] = shadows_->transparentOverflowCounters();
+    if (directLighting_) c[2] = directLighting_->transparentOverflowCounters();
+    return c;
+}
+
+OverflowSkipReport Engine::overflowSkipNow() const {
+    return overflowSkipReport(overflowSkipCounters(), overflowSkipAtStart_, options_.debugMeshletsCorrupt == MeshletCorruption::Count,
+                              options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE);
 }
 
 void Engine::prepareF16OverflowSkip() {
