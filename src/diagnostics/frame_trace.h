@@ -42,7 +42,8 @@ enum FrameFlags : u32 {
     FrameHeldBlend     = 1u << 5, // F16 ticket 22: a BLEND edit was held by the gate at the end of this frame's sync
     FrameFullUpload    = 1u << 6, // F16 closure (OIT5, fifth/sixth review): the scene upload took the whole-mirror staging route
                                   // (waitIdle + blocking loadAll, like a switch's load): a forced full after an unacquired
-                                  // iteration or a buffer reallocation (WholeUploadReason, scene.full_upload_frames)
+                                  // iteration, a buffer reallocation or a sync past the staging threshold (WholeUploadReason,
+                                  // scene.full_upload_frames)
 };
 
 struct FrameRecord {

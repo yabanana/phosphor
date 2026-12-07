@@ -3,7 +3,9 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
 #include "renderer/scene_extract.h"
+#include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
+#include "renderer/scene_upload_route.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
@@ -263,6 +265,7 @@ struct ChurnResult {
     u32 bytesBad = 0, worldBad = 0, verifyBad = 0;
     u32 droppedFrames = 0, forcedFrames = 0, forcedAfterAcquired = 0; // F16 closure (OIT5): unacquired iterations
     u32 droppedWithWork = 0; // ... whose sync produced GPU work (SceneSyncStats::hasGpuWork: the engine's request rule)
+    u32 stagedMismatch = 0;  // sixth review item 1: frames whose uploadBytes differs from stagedBytes()
     u32 relocations = 0, deltaFrames = 0, fullFrames = 0, csrFrames = 0, dirtyFrames = 0, motionFrames = 0;
     std::string firstVerify;
 };
@@ -385,6 +388,23 @@ struct Churn {
 
 // `dropEvery` (F16 closure, OIT5 third review item 1): every dropEvery-th frame is an unacquired iteration -- the store syncs, the
 // simulated GPU never sees it; `requestFull` is the engine's fix (SceneStore::requestFullUpload), false = the negative control.
+// The frame-ring bytes GpuSceneBuffers::stageFrame writes for this sync -- its stage lambda (a full buffer or its records), the
+// motion parent queue and the structure buffers -- from the public spans: the sixth review's staging threshold (item 1) compares
+// SceneSyncStats::uploadBytes with the ring, so the two must agree.
+u64 stagedBytes(const SceneStore& s) {
+    const SceneSyncStats& st = s.stats();
+    const auto part = [](bool full, std::span<const GPUDeltaRecord> records, u64 whole) { return full ? whole : records.size_bytes(); };
+    u64 b = part(st.fullInstances, s.instanceDeltas(), s.instances().size_bytes()) +
+            part(st.fullMaterials, s.materialDeltas(), s.materials().size_bytes()) +
+            part(st.fullNodes, s.nodeDeltas(), s.nodes().size_bytes()) + part(st.fullMotions, s.motionDeltas(), s.motions().size_bytes());
+    if (!s.extensions().empty()) b += part(st.fullExtensions, s.extensionDeltas(), s.extensions().size_bytes());
+    if (st.motionParentsChanged) b += gpuQueueBytes(static_cast<u32>(s.motionParentSlots().size()));
+    if (st.structure)
+        b += s.gpuBuckets().size_bytes() + s.commandBuckets().size_bytes() + s.childOffsets().size_bytes() +
+             s.childSlots().size_bytes() + s.motionSlots().size_bytes();
+    return b;
+}
+
 ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty, u32 dropEvery = 0, bool requestFull = true) {
     World w;
     Churn churn(w, seed);
@@ -412,6 +432,7 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty, u32 
         if (!v.empty()) {
             if (res.verifyBad++ == 0) res.firstVerify = "frame " + std::to_string(f) + ": " + v;
         }
+        if (st.uploadBytes != stagedBytes(w.store)) ++res.stagedMismatch;
         if (st.forcedFull) ++res.forcedFrames;
         if (st.forcedFull && !previousDropped) ++res.forcedAfterAcquired; // a one-off: only right after an unacquired iteration
         previousDropped = dropEvery > 0 && f % dropEvery == dropEvery - 1;
@@ -435,6 +456,37 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty, u32 
 // ===========================================================================
 // (a) random churn
 // ===========================================================================
+TEST_CASE("scene store: uploadBytes is exactly the frame-ring bytes of the stage route, the staging threshold's input (F16 closure "
+          "OIT5 sixth review item 1)") {
+    u32 fullFrames = 0;
+    for (u32 seed : {1u, 7u, 23u}) {
+        CAPTURE(seed);
+        const ChurnResult r = runChurn(450, seed, false, false, 9); // drops too: forced fulls with their queue and structure
+        CHECK(r.stagedMismatch == 0u);
+        CHECK(r.forcedFrames > 0u);
+        CHECK(r.relocations > 0u);
+        fullFrames += r.fullFrames;
+    }
+    CHECK(fullFrames > 0u);
+}
+
+TEST_CASE("scene upload route: forced and realloc always, otherwise a quarter of the frame ring (F16 closure OIT5 sixth review item 1)") {
+    constexpr u64 ring = 128ull << 20; // the default frame upload ring
+    CHECK(wholeUploadThresholdBytes(ring) == 32ull << 20);
+    CHECK(wholeUploadReason(false, false, 0, 0, ring) == WholeUploadNone);
+    CHECK(wholeUploadReason(false, false, 32ull << 20, 0, ring) == WholeUploadNone); // at the threshold: the frame ring
+    CHECK(wholeUploadReason(false, false, (32ull << 20) + 1, 0, ring) == WholeUploadThreshold);
+    CHECK(wholeUploadReason(false, false, 30ull << 20, 3ull << 20, ring) == WholeUploadThreshold); // the frame's earlier bytes count
+    CHECK(wholeUploadReason(true, false, 0, 0, ring) == WholeUploadForced);
+    CHECK(wholeUploadReason(false, true, 0, 0, ring) == WholeUploadRealloc);
+    CHECK(wholeUploadReason(true, true, 1ull << 30, 0, ring) == (WholeUploadForced | WholeUploadRealloc)); // no threshold bit then
+    CHECK(wholeUploadReasonName(WholeUploadThreshold) == "threshold");
+    CHECK(wholeUploadReasonName(WholeUploadForced | WholeUploadRealloc) == "forced+realloc");
+    // At 1M instances (~1.1M slots) one full instance copy alone crosses it; the 20K bench's whole mirror does not.
+    CHECK(wholeUploadReason(false, false, 1100000ull * sizeof(GPUInstance), 0, ring) == WholeUploadThreshold);
+    CHECK(wholeUploadReason(false, false, 25000ull * 3 * sizeof(GPUInstance), 0, ring) == WholeUploadNone);
+}
+
 TEST_CASE("scene store: random churn, deltas applied to a simulated GPU equal the mirror byte for byte") {
     for (u32 seed : {1u, 7u}) {
         const ChurnResult r = runChurn(450, seed, false, false);

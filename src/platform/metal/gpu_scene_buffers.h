@@ -32,9 +32,11 @@ class SceneStore;
 // one-off upload buffer).  stageFrame() writes the frame's delta records,
 // full copies and structure buffers into the frame upload ring and lists
 // what the "Scene update" pass must encode (scatters and copies); a forced
-// full (SceneSyncStats::forcedFull, after an unacquired iteration) or a
-// reallocation is the whole mirror and goes through loadAll() instead, with
-// nothing staged in the frame ring (F16 closure, OIT5, fourth/fifth review).
+// full (SceneSyncStats::forcedFull, after an unacquired iteration), a
+// reallocation, or a sync whose frame-ring bytes exceed a quarter of the ring
+// (renderer/scene_upload_route.h) is the whole mirror and goes through
+// loadAll() instead, with nothing staged in the frame ring (F16 closure,
+// OIT5, fourth/fifth/sixth review).
 // ---------------------------------------------------------------------------
 
 class GpuSceneBuffers {
@@ -175,6 +177,7 @@ private:
     bool forceFull_  = false; // a persistent buffer was reallocated: next stageFrame() re-sends everything
     bool wholeMirrorPending_ = false; // loadAll() ran since the last takeWholeMirrorPending() (sixth review item 2)
     u32  lastWholeUpload_ = 0;        // WholeUploadReason bits of the last stageFrame() (sixth review item 5)
+    u32  thresholdUploads_ = 0;       // stageFrame()s that took the whole-mirror route for the threshold alone (log pacing)
     bool transparentIcb_ = false; // F16 ticket 13b (directive S7)
     u32  tIcbCap_ = 0;         // F16 ticket 13b: the command capacity the transparent ICB set was sized for
     bool icbRayTracing_ = false; // F16 ticket 15a2: supportRayTracing on both ICB descriptors (setIcbRayTracing)

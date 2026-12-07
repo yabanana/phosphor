@@ -308,7 +308,14 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
             if (!scatters_[i].dst) scatters_[i].dst = i == 0 ? instances_ : i == 1 ? materials_ : i == 2 ? nodes_ : i == 3 ? motions_ : materials_;
         }
     };
-    if (reallocated || st.forcedFull) {
+    // Sixth review item 1: every sync that would stage more than a quarter of the frame ring takes the same route -- not only a
+    // reallocation or a forced full: full instance / node / motion copies without a reallocation (a bucket relocation inside the
+    // GPU's 1.5x slot slack: the store's slot end grows exactly, so capacityChanged_ does not mean a GPU reallocation; more than
+    // 1/8 of a buffer dirty; a rebuild) staged ~300 MB at 1M instances through the 128 MiB ring (overflow buffers, a permanent
+    // growth).  uploadBytes is exactly what the frame-ring route below writes (test_scene_store.cpp checks it over churn).
+    const LinearRing::Stats ring = context_.frameUploads().stats();
+    const u32 route = wholeUploadReason(st.forcedFull, reallocated, st.uploadBytes, ring.frameBytes, ring.capacity);
+    if (route != WholeUploadNone) {
         // The whole mirror, through loadAll's staging path: a buffer was replaced mid-run (structure growth: identity and queue
         // headers are rebuilt there too), or the forced full after an unacquired iteration (F16 closure, OIT5, fourth review
         // item 1; ~310 B per slot: ~300 MB at 1M instances).  The frames in flight read these buffers, so wait for them, then
@@ -318,7 +325,12 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
         // full) a second time through the frame ring (<= 128 MiB, every in-flight frame's bytes must fit): a one-off "Upload
         // overflow" buffer, a permanent ring growth and a hitch.
         if (reallocated) LOG_WARN("GPU scene buffers reallocated during the frame loop: full re-upload");
-        lastWholeUpload_ = (st.forcedFull ? WholeUploadForced : 0u) | (reallocated ? WholeUploadRealloc : 0u);
+        if (route == WholeUploadThreshold && (++thresholdUploads_ <= 3 || (thresholdUploads_ & (thresholdUploads_ - 1)) == 0))
+            LOG_INFO("GPU scene buffers: %llu bytes to stage exceed a quarter of the frame upload ring (%llu bytes): whole mirror "
+                     "through the staging ring (%u such frames)",
+                     static_cast<unsigned long long>(st.uploadBytes + ring.frameBytes), static_cast<unsigned long long>(ring.capacity),
+                     thresholdUploads_);
+        lastWholeUpload_ = route;
         context_.waitIdle();
         const u64 whole = loadAll(store);
         defaultScatterDestinations();

@@ -1818,8 +1818,8 @@ bool Engine::frame(float dt) {
     const u64 sceneBytes = renderer_->prepareFrame(*store_, lights_, constants, textures_->tableAddress(), sceneParams);
     constants.materialExtensions = renderer_->materialExtensionsAddress(); // F15.1: after the (re)allocation in prepareFrame
     // F16 closure (OIT5, sixth review item 5): a scene upload through the whole-mirror staging route (waitIdle + loadAll: a forced
-    // full, a reallocation) is flagged like a switch frame -- excluded from the hitch statistics with its window -- and listed
-    // in scene.full_upload_frames with its reasons.
+    // full, a reallocation, a sync past the staging threshold -- item 1) is flagged like a switch frame -- excluded from the hitch
+    // statistics with its window -- and listed in scene.full_upload_frames with its reasons.
     const u32 wholeUpload = renderer_->buffers().lastWholeUpload();
     if (wholeUpload != WholeUploadNone) frameFlags_ |= FrameFullUpload;
     const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;

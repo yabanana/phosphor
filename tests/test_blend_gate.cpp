@@ -1667,8 +1667,7 @@ TEST_CASE("F16 closure OIT5 sixth review item 5: the whole-upload frame is flagg
     const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
     CHECK(inOrderOnce(buffers, {"u64GpuSceneBuffers::stageFrame(constSceneStore&store){", "lastWholeUpload_=WholeUploadNone;",
                                 "constboolreallocated=reserve(store);",
-                                "lastWholeUpload_=(st.forcedFull?WholeUploadForced:0u)|(reallocated?WholeUploadRealloc:0u);",
-                                "context_.waitIdle();constu64whole=loadAll(store);"}));
+                                "lastWholeUpload_=route;", "context_.waitIdle();constu64whole=loadAll(store);"}));
     const std::string trace = codeOf("src/diagnostics/frame_trace.cpp");
     CHECK(countOf(trace, "if(f.flags&(FrameBenchSwitch|FrameResize|FrameFullUpload)){excludeLeft=config.window;continue;}") == 1u);
     CHECK(countOf(trace, "if((hasNext&&f.index>=nextSwitch)||(f.flags&(FrameBenchSwitch|FrameFullUpload)))break;") == 1u);
@@ -1714,4 +1713,19 @@ TEST_CASE("F16 closure OIT5 sixth review item 7: loadAll writes the identity and
     CHECK(inOrderOnce(buffers, {"voidGpuSceneBuffers::releaseAll(){", "identitySlots_=0;", "voidGpuSceneBuffers::clear(){"}));
     // Canary: the guard dropped (every loadAll writes them again).
     CHECK_FALSE(inOrderOnce(damage(buffers, "if(identitySlots_!=slotCap_){identitySlots_=slotCap_;", "{"), {guard}));
+}
+
+// F16 closure (OIT5, sixth review item 1): stageFrame takes the whole-mirror route for any sync whose frame-ring bytes exceed a
+// quarter of the ring (renderer/scene_upload_route.h, unit-tested in test_scene_store.cpp), not only for a forced full or a
+// reallocation; nothing is staged in the frame ring on that route.
+TEST_CASE("F16 closure OIT5 sixth review item 1: stageFrame routes past-threshold syncs through loadAll") {
+    const std::string buffers = codeOf("src/platform/metal/gpu_scene_buffers.cpp");
+    const std::string decide = "constLinearRing::Statsring=context_.frameUploads().stats();constu32route=wholeUploadReason(st.forcedFull,"
+                               "reallocated,st.uploadBytes,ring.frameBytes,ring.capacity);if(route!=WholeUploadNone){";
+    CHECK(inOrderOnce(buffers, {"constboolreallocated=reserve(store);constSceneSyncStats&st=store.stats();", decide,
+                                "lastWholeUpload_=route;context_.waitIdle();constu64whole=loadAll(store);defaultScatterDestinations();returnwhole;}",
+                                "u64bytes=0;constautostage=[&](u32index,"}));
+    CHECK(countOf(buffers, "if(reallocated||st.forcedFull)") == 0u);
+    // Canary: the old condition (a forced full or a reallocation only).
+    CHECK_FALSE(inOrderOnce(damage(buffers, decide, "if(reallocated||st.forcedFull){"), {decide}));
 }
