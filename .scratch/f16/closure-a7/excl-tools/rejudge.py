@@ -5,6 +5,7 @@
                                                                   o7_twin_verdict of the TOOLS folder
   python3 -I rejudge.py compare BEFORE.json AFTER.json            the classes side by side; the paths whose class changed are listed
   python3 -I rejudge.py sequence TOOLS FOLDER...                  the sequence rig's steady spans (T1-T3, A, shortfalls) of saved `activation-sequence*` folders
+  python3 -I rejudge.py alloc TOOLS FOLDER...                     f16_activation_allocations.py runtime on saved rig folders (report.json, engine.log, trace.csv)
   python3 -I rejudge.py gate TOOLS ENGINE_LOG                     the matrix rig's judge pieces (switch / gate reasons) on a saved engine.log
 
 A twin's log is the `.o7.log` beside its `.o7.json` (tools/f16_o7_shim.py twin_log).  Stdlib only.
@@ -54,6 +55,19 @@ def sequence(tools, folders):
     return 0
 
 
+def alloc(tools, folders):
+    """tools/f16_activation_allocations.py runtime (warm-up 120, every 150: the hitch and matrix rigs) on saved rig folders holding
+    `report.json` and `engine.log` (and the `trace.csv` the new tool reads beside them): the exit code, the window and the reasons."""
+    import subprocess
+    for folder in map(pathlib.Path, folders):
+        done = subprocess.run([sys.executable, "-I", f"{tools}/f16_activation_allocations.py", "runtime", "--report", str(folder / "report.json"),
+                               "--log", str(folder / "engine.log"), "--warmup", "120", "--toggle-every", "150"], capture_output=True, text=True)
+        lines = (done.stdout + done.stderr).splitlines()
+        note = [line.strip()[:210] for line in lines if line.startswith(("first activation window", "not met", "invalid"))]
+        print(f"{done.returncode} {folder} | " + " | ".join(note))
+    return 0
+
+
 def gate(tools, log):
     sys.path.insert(0, tools)
     import f16_activation_gate as act
@@ -68,6 +82,8 @@ if __name__ == "__main__":
         sys.exit(judge(sys.argv[2], sys.argv[3:]))
     if len(sys.argv) == 4 and sys.argv[1] == "compare":
         sys.exit(compare(sys.argv[2], sys.argv[3]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "alloc":
+        sys.exit(alloc(sys.argv[2], sys.argv[3:]))
     if len(sys.argv) >= 4 and sys.argv[1] == "sequence":
         sys.exit(sequence(sys.argv[2], sys.argv[3:]))
     if len(sys.argv) == 4 and sys.argv[1] == "gate":
