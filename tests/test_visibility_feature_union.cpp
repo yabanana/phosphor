@@ -2645,6 +2645,36 @@ TEST_CASE("F16 R7 residual review 3: a texture-transform-only edit of a used rou
     CHECK(h.w.store.rasterTransportInstances() == 1u);
 }
 
+TEST_CASE("F16 R7 residual review 5: a held placement keeps the cull class of the material it is drawn with") {
+    HoldScene h;
+    const u32 dsGlass = h.w.library({"ds-glass", true, true, false, 0u}); // blended, transmissive (routed), double-sided
+    editLibrary(h.w, dsGlass, [](MaterialDescription& d) { d.base.doubleSided = true; });
+    syncChecked(h.w); // the library grew: a rebuild
+    REQUIRE((h.w.store.materials()[dsGlass].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u);
+    REQUIRE((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u);
+    // The cull class of the bucket holding the one valid instance drawn with `material`.
+    const auto cullOf = [&](u32 material) {
+        std::vector<CullClass> found;
+        for (const SceneBucket& b : h.w.store.buckets())
+            for (u32 slot = b.firstSlot; slot < b.firstSlot + b.used; ++slot) {
+                const GPUInstance& gi = h.w.store.instances()[slot];
+                if ((gi.flags & INSTANCE_FLAG_VALID) && gi.materialIndex == material) found.push_back(b.cull);
+            }
+        REQUIRE(found.size() == 1u);
+        return found[0];
+    };
+    CHECK(cullOf(h.slab) == CullClass::Back);
+    h.w.store.setRoutedBlendGate(false);
+    h.w.ecs.getComponent<MeshInstanceComponent>(h.slabEntity).materialIndex = dsGlass;
+    syncChecked(h.w);
+    CHECK(h.w.store.heldPlacementCount() == 1u);
+    CHECK(cullOf(h.slab) == CullClass::Back); // still drawn with the single-sided slab: back faces culled
+    h.w.store.setRoutedBlendGate(true);
+    syncChecked(h.w);
+    CHECK(h.w.store.heldEditCount() == 0u);
+    CHECK(cullOf(dsGlass) == CullClass::None); // applied: the double-sided glass's class
+}
+
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const char* kind : {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild"}) {
         CAPTURE(kind);

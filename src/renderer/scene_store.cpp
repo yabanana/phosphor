@@ -1039,6 +1039,12 @@ struct SceneStore::Impl {
                 heldEntities_.pop_back();
             }
         }
+        // R7 residual review 5: a placement kept on the material it is drawn with takes that material's cull class (decide() took the
+        // desired material's double-sided flag): the old material never draws with the new material's culling.
+        if (hold && prevMat != NONE) {
+            const bool ds = (materials_[prevMat].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u;
+            nd.key = makeKey(ds ? CullClass::None : (nd.neg ? CullClass::BackMirrored : CullClass::Back), static_cast<u32>(nd.key & 0xFFFFFFFFu));
+        }
         en.routeHeld    = hold;
         en.heldMat      = hold ? prevMat : NONE;
         en.heldFlags    = hold ? rec.flags : 0u;
@@ -1569,6 +1575,9 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         bool ds;
         if (const MaterialComponent* mc = mat.tryGet(e)) ds = mc->doubleSided;
         else ds = (expLib[m->materialIndex < libRegion ? m->materialIndex : 0].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
+        // R7 residual review 5: a held placement drawn with its previous material is in that material's cull class.
+        if (e < ent_.size() && ent_[e].routeHeld && ent_[e].heldMat != NONE && ent_[e].heldMat < materials_.size())
+            ds = (materials_[ent_[e].heldMat].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
         y.want = true;
         y.neg = neg;
         y.depth = depth;
