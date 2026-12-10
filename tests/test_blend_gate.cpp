@@ -995,6 +995,136 @@ TEST_CASE("F16 22 G9: a held BLEND edit is uploaded opaque until the gate opens,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+// F16.46 (WP EXCL review): activation-toggle's flips wait for a held BLEND edit (testbench/toggle_schedule.h).
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// The updates (1-based) at which the schedule fires over `updates` calls, `held(u)` the hold handed over before update u.
+template <typename Held>
+std::vector<u32> firingUpdates(ActivationToggleSchedule& schedule, u32 updates, Held held) {
+    std::vector<u32> fired;
+    for (u32 u = 1; u <= updates; ++u)
+        if (schedule.update(held(u))) fired.push_back(u);
+    return fired;
+}
+
+} // namespace
+
+TEST_CASE("F16.46 activation-toggle schedule: fast edits keep the N grid, a held edit defers the next flip, the wait is bounded") {
+    // Fast compiles: never held, or held a few updates after each BLEND flip (the odd ones) -- exactly the old `++updates_ % N` grid.
+    ActivationToggleSchedule never(150);
+    CHECK(firingUpdates(never, 720, [](u32) { return false; }) == std::vector<u32>{150, 300, 450, 600});
+    ActivationToggleSchedule shortHold(150);
+    CHECK(firingUpdates(shortHold, 720, [](u32 u) { return (u > 150 && u <= 153) || (u > 450 && u <= 452); }) ==
+          std::vector<u32>{150, 300, 450, 600});
+    u32 waited = 7;
+    CHECK_FALSE(shortHold.pending(waited));
+    CHECK(waited == 0u);
+    CHECK(shortHold.takeTimeout() == 0u);
+    // A slow first activation (held after the flip at 150 until the sync of update 385): the OPAQUE flip due at 300 fires at 386, the
+    // first update after the apply; the later flips keep their grid frames.
+    ActivationToggleSchedule slow(150);
+    CHECK(firingUpdates(slow, 720, [](u32 u) { return u > 150 && u <= 385; }) == std::vector<u32>{150, 386, 450, 600});
+    CHECK(slow.takeTimeout() == 0u);
+    CHECK_FALSE(slow.pending(waited));
+    // Held past the next due flip too: the overdue flips fire in order on consecutive updates, none is dropped (the pane's parity).
+    ActivationToggleSchedule overdue(150);
+    CHECK(firingUpdates(overdue, 720, [](u32 u) { return u > 150 && u <= 470; }) == std::vector<u32>{150, 471, 472, 600});
+    // The bound: after `bound` waited updates the flip fires anyway and the timeout is reported once.
+    ActivationToggleSchedule bounded(150, 10);
+    CHECK(firingUpdates(bounded, 320, [](u32 u) { return u > 150; }) == std::vector<u32>{150, 310});
+    CHECK(bounded.takeTimeout() == 10u);
+    CHECK(bounded.takeTimeout() == 0u);
+    // A flip still due when the run ends: pending, with the updates it waited (the run's schedule was cut).
+    ActivationToggleSchedule cut(150);
+    CHECK(firingUpdates(cut, 400, [](u32 u) { return u > 150; }) == std::vector<u32>{150});
+    CHECK(cut.pending(waited));
+    CHECK(waited == 101u); // due at update 300, held through 400
+    CHECK(cut.takeTimeout() == 0u);
+    // Inert without a period.
+    ActivationToggleSchedule inert(0);
+    CHECK(firingUpdates(inert, 400, [](u32) { return true; }).empty());
+    CHECK_FALSE(inert.pending(waited));
+    // Negative control of the grid check: a flip moved by one update is told apart.
+    ActivationToggleSchedule moved(150);
+    CHECK(firingUpdates(moved, 720, [](u32 u) { return u > 150 && u <= 300; }) != std::vector<u32>{150, 300, 450, 600});
+}
+
+TEST_CASE("F16.46 activation-toggle bench: the OPAQUE flip waits for the held BLEND edit of a real store, the other rigs ignore the hold") {
+    Rig toggled("activation-toggle", 20u);
+    syncRig(toggled.w); // the build: the gate is open
+    toggled.w.store.setBlendGate(false);
+    u64 frame = 0; // the produced frame index Engine::frame passes (not read by activation-toggle)
+    auto step = [&](Rig& rig) {
+        rig.bench.observeBlendGate(frame++, rig.w.store.heldBlendMaterialCount()); // as Engine::frame hands it over
+        rig.bench.update(0.016f, rig.w.ecs);
+        const bool event = rig.bench.takeToggleEvent();
+        syncRig(rig.w);
+        return event;
+    };
+    std::vector<u32> flips;
+    for (u32 u = 1; u <= 60; ++u) {
+        if (u == 45) toggled.w.store.setBlendGate(true); // the pipelines become final: the sync of update 45 applies the held edit
+        if (step(toggled)) flips.push_back(u);
+    }
+    CHECK(flips == std::vector<u32>{20, 46, 60}); // the OPAQUE flip due at 40 waits for the apply at 45; the third keeps its frame
+    CHECK(toggled.w.store.blendedInstanceCount() == 1u);
+    CHECK(toggled.bench.takeToggleTimeout() == 0u);
+    u32 waited = 0;
+    CHECK_FALSE(toggled.bench.pendingToggle(waited));
+    // The same run with the gate open throughout (fast compiles): the grid 20, 40, 60.
+    Rig fast("activation-toggle", 20u);
+    syncRig(fast.w);
+    std::vector<u32> fastFlips;
+    for (u32 u = 1; u <= 60; ++u)
+        if (step(fast)) fastFlips.push_back(u);
+    CHECK(fastFlips == std::vector<u32>{20, 40, 60});
+    // A gate that never opens: the OPAQUE flip is still due at the end (the engine prints ACTIVATION RIG TIMEOUT ... (the run ended)).
+    Rig stuck("activation-toggle", 20u);
+    syncRig(stuck.w);
+    stuck.w.store.setBlendGate(false);
+    for (u32 u = 1; u <= 50; ++u) step(stuck);
+    CHECK(stuck.bench.pendingToggle(waited));
+    CHECK(waited == 11u); // due at 40, held through 50
+    // The base TestBench (every other bench) ignores the hold and never reports a pending flip.
+    struct Plain final : TestBench {
+        void setup(ECS&, GpuScene&, TextureManager&) override {}
+        void update(float, ECS&) override {}
+        void teardown(ECS&, GpuScene&) override {}
+        [[nodiscard]] const char* getName() const override { return "plain"; }
+        [[nodiscard]] CameraSetup getDefaultCamera() const override { return {}; }
+    } plain;
+    plain.observeBlendGate(1u, 1u);
+    CHECK(plain.takeToggleTimeout() == 0u);
+    CHECK_FALSE(plain.pendingToggle(waited));
+}
+
+TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeout after it, the end-of-run check before the gate line") {
+    const std::string engine = codeOf("src/app/engine.cpp");
+    const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
+    // Merge of R7 residual into phase/f16: the observed count is every held delta (SceneStore::heldEditCount: BLEND edits, routed edits,
+    // placements), the engine's one held count.
+    const std::vector<std::string> update = {"activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);"
+                                             "activeBench_->update(dt,*ecs_);"
+                                             "noteF16ToggleTimeout(activeBench_->takeToggleTimeout());"};
+    const std::vector<std::string> finish = {"if(!finishF16ActivationToggle())exitCode_=1;if(!finishF16Oit())exitCode_=1;"};
+    CHECK(inOrderOnce(engine, update));
+    CHECK(inOrderOnce(engine, finish));
+    CHECK_FALSE(inOrderOnce(damage(engine, "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);", ""),
+                            update));
+    CHECK_FALSE(inOrderOnce(damage(engine, "noteF16ToggleTimeout(activeBench_->takeToggleTimeout());", ""), update));
+    CHECK_FALSE(inOrderOnce(damage(engine, "if(!finishF16ActivationToggle())exitCode_=1;", ""), finish));
+    const std::string timeout = bodyAfter(lane, "voidEngine::noteF16ToggleTimeout(u32waited){");
+    CHECK(inOrderOnce(timeout, {"if(waited==0u)return;", "std::printf(", "exitCode_=1;"}));
+    CHECK_FALSE(inOrderOnce(damage(timeout, "exitCode_=1;", ""), {"if(waited==0u)return;", "std::printf(", "exitCode_=1;"}));
+    const std::string end = bodyAfter(lane, "boolEngine::finishF16ActivationToggle(){");
+    CHECK(inOrderOnce(end, {"if(!activeBench_||!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
+    CHECK_FALSE(inOrderOnce(damage(end, "returnfalse;", "returntrue;"),
+                            {"if(!activeBench_||!activeBench_->pendingToggle(waited))returntrue;", "std::printf(", "returnfalse;"}));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
 // G10: source scans of the host hooks.
 // ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -1182,6 +1312,16 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();",
                                    "if(version!=f16TransparencyVersion_)markF16ActivationFrame();"),
                             transparencyFrameNeedles()));
+    // Rule O7 (WP EXCL decision 5): a presence change on a bench toggle frame of a run not yet activated is listed (pending mark, the
+    // frame, measured) without marking the run activated; canaries: the toggle condition dropped, the run marked activated.
+    const std::vector<std::string> toggleNeedles = {
+        "if(version!=f16TransparencyVersion_&&f16Activated_)markF16ActivationFrame();elseif(version!=f16TransparencyVersion_&&"
+        "f16ToggleThisFrame_&&!f16ActivationPending_){f16ActivationPending_=true;f16ActivationFrame_=presentedFrames_;"
+        "f16ActivationMeasured_=measuring();}"};
+    CHECK(inOrderOnce(transparencyFrame, toggleNeedles));
+    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "&&f16ToggleThisFrame_&&", "&&"), toggleNeedles));
+    CHECK_FALSE(inOrderOnce(damage(transparencyFrame, "{f16ActivationPending_=true;", "{f16Activated_=true;f16ActivationPending_=true;"),
+                            toggleNeedles));
     // (h) noteF16BlendSync.
     const std::string syncBody = bodyAfter(lane, "voidEngine::noteF16BlendSync(){");
     const std::vector<std::string> syncNeedles = {"transparency_->noteHeldFrame(held>0u);", "if(held>0u){frameFlags_|=FrameHeldBlend;markF16ActivationFrame();}"};

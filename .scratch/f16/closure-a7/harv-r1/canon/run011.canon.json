@@ -1,0 +1,174 @@
+{
+  "function_descriptors": {
+    "library_function_descriptors": [
+      {
+        "label": "C34164E7AE7D0FF4D522FEF03442C7EFE1A3FE6B8A389CFE592A165CB2AA95A6",
+        "library": "7ABC3D115F78158C2569D5943ED8A37FA10B44A2B9EDC57A8885A481BACA40B9",
+        "name": "transparency_mesh_vc"
+      },
+      {
+        "label": "93E240F412F855E8B80CCC86395EEDC1BA672A932E3E12D3E7539492BEFD966A",
+        "library": "7ABC3D115F78158C2569D5943ED8A37FA10B44A2B9EDC57A8885A481BACA40B9",
+        "name": "transparency_lit_fs_vc"
+      },
+      {
+        "label": "B8D82DFEFBE02FE89C730E1B8F3A9717515500B401C469C70769A2AA29750CF1",
+        "library": "7ABC3D115F78158C2569D5943ED8A37FA10B44A2B9EDC57A8885A481BACA40B9",
+        "name": "transparency_vs_vc"
+      },
+      {
+        "label": "A9EE5EE38DA945B8287E8EEA46D6EEF0D7328107EC110C92192D353E6DBA1378",
+        "library": "7ABC3D115F78158C2569D5943ED8A37FA10B44A2B9EDC57A8885A481BACA40B9",
+        "name": "transparency_object"
+      }
+    ],
+    "specialized_function_descriptors": [
+      {
+        "constant_values": [
+          {
+            "id": {
+              "data": 22
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 1
+            },
+            "value_type": "ConstantUInt"
+          },
+          {
+            "id": {
+              "data": 25
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 1
+            },
+            "value_type": "ConstantUInt"
+          },
+          {
+            "id": {
+              "data": 27
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 1
+            },
+            "value_type": "ConstantUInt"
+          },
+          {
+            "id": {
+              "data": 28
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 9
+            },
+            "value_type": "ConstantUInt"
+          }
+        ],
+        "function_descriptor": "fnd:B8D82DFEFBE02FE89C730E1B8F3A9717515500B401C469C70769A2AA29750CF1",
+        "label": "8FEA3124D2FBD4778D4DF0FB0C75B62729B02BF5881D0C58FB3AAA3DDE943BC4"
+      },
+      {
+        "constant_values": [
+          {
+            "id": {
+              "data": 22
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 1
+            },
+            "value_type": "ConstantUInt"
+          },
+          {
+            "id": {
+              "data": 25
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 1
+            },
+            "value_type": "ConstantUInt"
+          },
+          {
+            "id": {
+              "data": 27
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 1
+            },
+            "value_type": "ConstantUInt"
+          },
+          {
+            "id": {
+              "data": 28
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 9
+            },
+            "value_type": "ConstantUInt"
+          }
+        ],
+        "function_descriptor": "fnd:93E240F412F855E8B80CCC86395EEDC1BA672A932E3E12D3E7539492BEFD966A",
+        "label": "4AC0349B8CC80AB4A2B697517F6D92E478E28BF34B9F2AC34B39D47169FE25B9"
+      }
+    ]
+  },
+  "generator": "MetalFramework",
+  "libraries": [
+    {
+      "label": "7ABC3D115F78158C2569D5943ED8A37FA10B44A2B9EDC57A8885A481BACA40B9",
+      "path": "@PHOSPHOR_METALLIB@"
+    }
+  ],
+  "pipeline_descriptors": {
+    "compute_pipeline_descriptors": [],
+    "mesh_render_pipeline_descriptors": [
+      {
+        "color_attachments": [
+          {
+            "pixel_format": "RGBA16Float"
+          }
+        ],
+        "fragment_function_descriptor": "fnd:4AC0349B8CC80AB4A2B697517F6D92E478E28BF34B9F2AC34B39D47169FE25B9",
+        "max_total_threadgroups_per_mesh_grid": 32,
+        "max_total_threads_per_mesh_threadgroup": 128,
+        "max_total_threads_per_object_threadgroup": 32,
+        "mesh_function_descriptor": "fnd:C34164E7AE7D0FF4D522FEF03442C7EFE1A3FE6B8A389CFE592A165CB2AA95A6",
+        "object_function_descriptor": "fnd:A9EE5EE38DA945B8287E8EEA46D6EEF0D7328107EC110C92192D353E6DBA1378",
+        "payload_memory_length": 384,
+        "required_threads_per_mesh_threadgroup": [
+          0,
+          0,
+          0
+        ],
+        "required_threads_per_object_threadgroup": [
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "render_pipeline_descriptors": [
+      {
+        "color_attachments": [
+          {
+            "pixel_format": "RGBA16Float"
+          }
+        ],
+        "fragment_function_descriptor": "fnd:4AC0349B8CC80AB4A2B697517F6D92E478E28BF34B9F2AC34B39D47169FE25B9",
+        "support_indirect_command_buffers": "Enabled",
+        "vertex_function_descriptor": "fnd:8FEA3124D2FBD4778D4DF0FB0C75B62729B02BF5881D0C58FB3AAA3DDE943BC4"
+      }
+    ],
+    "tile_render_pipeline_descriptors": []
+  },
+  "version": {
+    "major": 0,
+    "minor": 1,
+    "sub_minor": 0
+  }
+}

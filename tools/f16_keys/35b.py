@@ -37,7 +37,7 @@ KEYS = {
     "particles-soft@transients": {"gate": None, "kind": "script", "owner": "35b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-transients"},
     "particles-soft@transparency-off": {"gate": None, "kind": "script", "owner": "35b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-transparency-off"},
     "particles-soft-late": {"gate": None, "kind": "script", "owner": "35b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-late"},
-    "particles-soft-late@async-compile": {"gate": None, "kind": "script", "owner": "35b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-late-async"},
+    "particles-soft-late@async-compile": {"gate": None, "kind": "script", "owner": "35b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "soft-late-async", "async": True, "async_why": "rig soft-late-async removes --pipeline-sync: it asserts the soft emitter's run-time activation with the pipelines compiled asynchronously"},
     "particles-lit-sun@reseed": {"gate": None, "kind": "script", "owner": "35b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_media_check.sh", "rig": "lit-reseed"},
     "clip-particles-light": {"gate": "temporal", "kind": "particles-clip", "owner": "35b", "threshold": None, "controls": ["stale-clip", "reseed"], "scene": None, "gated": True},
 }

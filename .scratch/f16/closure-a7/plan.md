@@ -53,6 +53,12 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
   twin of legacy-layers), accepted. Cause measured: the implicit dfdy at a primitive edge depends on which draw shades the 2x2 quad
   (helper lane from the neighbour triangle 1093), LOD 0.6914 vs 0.6797, alpha 0 vs 1/4080. This is the OPT-2.0 analytic-derivative
   item (post-F8 review), not authorised in F16; each bound is pinned to pixel, direction and twin, and anything else fails.
+- D16. Archive budget (row 10, 2026-12-10): the targeted harvest does NOT add the 49 f16_corpus legacy-column descriptors (G43b
+  legacy lighting folders lg-, a9-lg-, lg-vc-, lg-tt-, lg-sl-tt-, lg-ovf-; +9.54 MB native, floor last offset 3,837,297,392 > 3.8e9)
+  nor the MATERIAL_FEATURES 288 stack-folder pipelines (lg-st-, st-; outside material_class_plan.json, f15_material_class_archive
+  fails with them). Those columns are diagnostic (archive misses not judged), so they cost a load-time compile only; the remaining
+  ~4.3 MB native headroom is kept for round 2 (R7/EXCL edit-path specialisations). No stale descriptor with proof was found to free
+  bytes. Premise check (misses not judged in those folders, file:line) and per-group costs: reports/HARV.md.
 - D5. 6.14a.d12: O7 / fallback criteria are judged on measured frames (load frames of each switch excluded, as O7 defines them),
   with `--pipeline-sync`; the literal 1 -> 3 switch is made reachable.
 

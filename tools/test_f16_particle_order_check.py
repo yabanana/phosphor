@@ -663,5 +663,21 @@ class ParticleOrderCheck(unittest.TestCase):
         self.assertEqual(sorted(KEYS.values()), sorted(backend.RIGS))
 
 
+class JudgedFrameFallbacks(unittest.TestCase):
+    """Closure attempt 7 (WP EXCL, task 2): the late-async rig omits --pipeline-sync, so its first frame draws with the generic pipeline (F3);
+    the fallback draws are judged from the first checked step (report pipelines.lastFallbackFrame), not from start-up.  Failing first:
+    the start-up total condemned every such run; a fallback draw in the first checked step still fails."""
+
+    def reason(self, last):
+        command = backend.build_command("/bin/phosphor", "/tmp/x", "late-async")
+        report = {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
+        return backend.invalid_reason("late-async", False, 0, "PIPELINES requests 120 | hits 118 | fallbacks 1 (draws 8) | compiled 2\nEXIT 0\n", report, ([], [], []), command) or ""
+
+    def test_the_first_frame_draws_pass_and_a_draw_in_a_checked_frame_fails(self):
+        self.assertNotIn("fallback", self.reason(0))
+        self.assertIn("fallback pipelines served", self.reason(60))
+        self.assertNotIn("--pipeline-sync", backend.build_command("/bin/phosphor", "/tmp/x", "late-async"))
+
+
 if __name__ == "__main__":
     unittest.main()

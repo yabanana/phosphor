@@ -4,8 +4,8 @@
 #include "platform/metal/gpu_memory.h"
 #include <stdexcept>
 namespace phosphor {
-RtConsumer::RtConsumer(MetalContext& c, PipelineCache& p, AccelerationStructures& rt)
-    : context_(c), pipelines_(p), rt_(rt) {}
+RtConsumer::RtConsumer(MetalContext& c, PipelineCache& p, AccelerationStructures& rt, const char* label)
+    : context_(c), pipelines_(p), rt_(rt), label_(label) {}
 RtConsumer::~RtConsumer() {
     context_.waitIdle();
     for (auto& list : tables_)
@@ -36,8 +36,7 @@ void RtConsumer::prepare(u32 slot, pipe::PipelineHandle handle) {
         if (!function) throw std::runtime_error("RT consumer PSO is missing its linked alpha function");
         for (u32 s = 0; s < tables_.size(); ++s) {
             if (find(s)) continue;
-            auto* created = context_.memory().newIntersectionFunctionTable(pipeline, 1, MemoryCategory::RayTracing,
-                                                                           "Lighting consumer per-slot alpha IFT");
+            auto* created = context_.memory().newIntersectionFunctionTable(pipeline, 1, MemoryCategory::RayTracing, label_);
             if (!created) throw std::runtime_error("RT consumer IFT allocation failed");
             created->setFunction(function, 0);
             tables_[s].push_back({created, pipeline});

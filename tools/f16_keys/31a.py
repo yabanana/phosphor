@@ -11,7 +11,11 @@ capture the particles-budget rigs (timing and report only, no gate).
 Kinds: `particle-counts` (the count comparison above), `particle-counts-held` (the same, and the run must have held at least one frame:
 `particles.deferred_frames_total > 0`, the late scene without `--pipeline-sync`).  A `particles-pool-late` scene also needs
 `gpu_allocations == 0` (O7: the allocation lands in the warm-up).  The key option `omit` (tools/f16_check.py) removes options of the
-capture command (`--pipeline-sync` for the held-frame key).
+capture command (`--pipeline-sync` for the held-frame key).  The held-frame key captures its last frame (599, closure attempt 7, WP EXCL):
+without --pipeline-sync its first frames draw with the generic pipeline by design (F3), and f16_check judges the fallback draws from the
+first captured frame or the warm-up (process_fallback_draws, report pipelines.lastFallbackFrame).  Captured at frame 7, the --validate
+run (slower compiles under shader validation) drew fallbacks until frame 12, so its captured frame was not the engine's (device run,
+2026-12-06); the counts the key judges are the report's and do not depend on the capture frame.
 
 No number appears in KEYS (thresholds live in tools/f16_thresholds.json; these keys compare exact counts and have none).
 """
@@ -31,7 +35,7 @@ KEYS = {
     "particles-pool@counts-async": {"gate": None, "kind": "particle-counts", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096", "--debug-async-compute"]},
     "particles-pool@counts-transients": {"gate": None, "kind": "particle-counts", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool", "gated": True, "extra": ["--frames", "600", "--particle-capacity", "4096", "--debug-graph-transients"]},
     "particles-pool-late@counts": {"gate": None, "kind": "particle-counts", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool-late", "gated": True, "extra": ["--warmup", "128", "--frames", "472", "--particle-capacity", "4096"]},
-    "particles-pool-late@async-compile": {"gate": None, "kind": "particle-counts-held", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool-late", "gated": True, "extra": ["--warmup", "128", "--frames", "472", "--particle-capacity", "4096"], "omit": ["--pipeline-sync"]},
+    "particles-pool-late@async-compile": {"gate": None, "kind": "particle-counts-held", "owner": "31a", "threshold": None, "controls": ["seed-plus-one"], "scene": "particles-pool-late", "gated": True, "extra": ["--warmup", "128", "--frames", "472", "--particle-capacity", "4096", "--capture-linear-frame", "599", "--export-reference-frame", "599"], "omit": ["--pipeline-sync"]},
     "particles-budget": {"gate": None, "kind": "support", "owner": "31a", "threshold": None, "controls": [], "scene": "particles-budget", "gated": False, "extra": ["--resolution", "1920x1080"]},
     "particles-budget/bg=1": {"gate": None, "kind": "support", "owner": "31a", "threshold": None, "controls": [], "scene": "particles-budget/bg=1", "gated": False, "extra": ["--resolution", "1920x1080"]},
     "particles-budget/n=1048576": {"gate": None, "kind": "support", "owner": "31a", "threshold": None, "controls": [], "scene": "particles-budget/n=1048576", "gated": False, "extra": ["--resolution", "1920x1080", "--particle-capacity", "1048576"]},

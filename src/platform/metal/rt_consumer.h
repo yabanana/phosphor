@@ -10,7 +10,9 @@ class PipelineCache;
 // It may never be borrowed from a diagnostic or another trace kernel.
 class RtConsumer {
 public:
-    RtConsumer(MetalContext&, PipelineCache&, AccelerationStructures&);
+    // `label` names the per-slot tables (WP EXCL review 3: rule O7 tells the sun shadow consumer's tables, which a blend activation
+    // allocates, from every other consumer's).
+    RtConsumer(MetalContext&, PipelineCache&, AccelerationStructures&, const char* label = "Lighting consumer per-slot alpha IFT");
     ~RtConsumer();
     RtConsumer(const RtConsumer&) = delete;
     RtConsumer& operator=(const RtConsumer&) = delete;
@@ -28,6 +30,7 @@ private:
     MetalContext& context_;
     PipelineCache& pipelines_;
     AccelerationStructures& rt_;
+    const char* label_;
     std::array<std::vector<Table>, METAL_FRAMES_IN_FLIGHT> tables_{};
     std::array<MTL::IntersectionFunctionTable*, METAL_FRAMES_IN_FLIGHT> current_{};
     u32 generation_ = ~u32{0};

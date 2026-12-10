@@ -116,6 +116,7 @@ class Result(typing.NamedTuple):
     returncode: typing.Optional[int]
     text: str
     report: typing.Optional[dict]
+    command: tuple = ()  # closure attempt 7 (WP EXCL): f16_check.process_fallback_draws judges the captured frames of this command
 
 
 # --- the commands (brief 35b1 item 3; the launcher accepts them: brief 35b's doctest R6) -----------------------------------------------
@@ -273,7 +274,7 @@ def run_renderer(command, folder, deadline, timeout):
                                         check=False).returncode
         except subprocess.TimeoutExpired:
             returncode = None
-    return Result(returncode, log.read_text(errors="replace"), read_report_file(folder))
+    return Result(returncode, log.read_text(errors="replace"), read_report_file(folder), tuple(command))
 
 
 def exit_line_problems(result):
@@ -293,7 +294,7 @@ def process_problems(result):
     problems = exit_line_problems(result)
     if result.returncode != 0:
         problems.append(f"return code {result.returncode}, expected 0")
-    draws = f16_check.fallback_draws(result.text)
+    draws = f16_check.process_fallback_draws(result.text, result.report, result.command)  # closure attempt 7 (WP EXCL)
     if draws is None or draws > 0:
         problems.append(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
     if result.report is None:
@@ -308,7 +309,7 @@ def overflow_run_problems(result, frames):
     if result.returncode < 0:
         return [f"return code {result.returncode}, expected 1 (killed by signal {-result.returncode})"]
     problems = exit_line_problems(result)
-    draws = f16_check.fallback_draws(result.text)
+    draws = f16_check.process_fallback_draws(result.text, result.report, result.command)  # closure attempt 7 (WP EXCL)
     if draws is None or draws > 0:
         problems.append(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
     if result.report is None:

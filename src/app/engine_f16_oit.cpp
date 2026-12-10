@@ -96,6 +96,26 @@ void Engine::addF16OitPasses(u32 width, u32 height) {
     if (imageblockProbe_ && imageblockProbe_->ready()) imageblockProbe_->addToGraph(frameGraph_, width, height);
 }
 
+void Engine::noteF16ToggleTimeout(u32 waited) {
+    // F16.46 (WP EXCL review, coordinator decision of 2026-12-07): activation-toggle's flip waited ActivationToggleWaitBound updates for
+    // a held BLEND edit and fired anyway; the rig's schedule no longer holds, so the run fails with a line no allowlist removes.
+    if (waited == 0u) return;
+    std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu\n", options_.materialScene.c_str(), waited,
+                static_cast<unsigned long long>(context_->frameIndex()));
+    std::fflush(stdout);
+    exitCode_ = 1;
+}
+
+bool Engine::finishF16ActivationToggle() {
+    // F16.46: a flip still due when the run ends (it was waiting for a held BLEND edit, or fired late behind one): the schedule was cut.
+    u32 waited = 0;
+    if (!activeBench_ || !activeBench_->pendingToggle(waited)) return true;
+    std::printf("ACTIVATION RIG TIMEOUT key=%s held=%u frame=%llu (the run ended)\n", options_.materialScene.c_str(), waited,
+                static_cast<unsigned long long>(context_->frameIndex()));
+    std::fflush(stdout);
+    return false;
+}
+
 bool Engine::finishF16Oit() {
     flushF16ActivationFrame(); // F16 ticket 22: the last marked frame's allocations (no later beginF16BlendSync reads them)
     // F16 ticket 22: the gate's counters (only when the gate held, applied or counted something, or under the gate-off control).
@@ -490,6 +510,14 @@ void Engine::noteF16TransparencyFrame() {
     // A presence change after the run's first marked frame (a held edit, or lane requests that allocated) is listed too: the apply
     // frame's graph recompile; a scene that never edits BLEND at run time and allocates nothing in the lane is never listed.
     if (version != f16TransparencyVersion_ && f16Activated_) markF16ActivationFrame();
+    else if (version != f16TransparencyVersion_ && f16ToggleThisFrame_ && !f16ActivationPending_) {
+        // Rule O7 (closure attempt 7, WP EXCL decision 5): a presence change on a bench toggle frame is listed as well -- the graph
+        // recompile of a declared scene's toggle (its transient heap growth), whose lane allocates nothing -- without marking the run
+        // activated (no SWITCH record for later presence changes); the line prints only when the frame allocated.
+        f16ActivationPending_  = true;
+        f16ActivationFrame_    = presentedFrames_;
+        f16ActivationMeasured_ = measuring();
+    }
     f16TransparencyVersion_ = version;
     // F16 ticket 33b: blended instances are applied-absent unless the SURFACE part of the pass is present (an emitter alone keeps the pass
     // present without them); without an emitter present() implies wanted(), so the argument is the base's.

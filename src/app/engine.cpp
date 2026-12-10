@@ -779,6 +779,7 @@ void Engine::run() {
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
+    if (!finishF16ActivationToggle()) exitCode_ = 1; // F16.46 (WP EXCL review): a flip still due at the end cut the rig's schedule
     if (!finishF16Oit()) exitCode_ = 1;
     if (capture_) {
         if (captured_) {
@@ -1667,9 +1668,13 @@ bool Engine::frame(float dt) {
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
         activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldEditCount() : 0u); // F16 R7 (third closing review, item 1; residual: every held delta)
         activeBench_->update(dt, *ecs_);
+        noteF16ToggleTimeout(activeBench_->takeToggleTimeout()); // F16.46: a flip the wait bound released fails the run
         // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
         // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
-        if (activeBench_->takeToggleEvent() && measuring() && !pendingSwitch_) {
+        f16ToggleThisFrame_ = activeBench_->takeToggleEvent(); // F16 ticket 22 / rule O7: a toggle's presence change is listed (noteF16TransparencyFrame)
+        if (f16ToggleThisFrame_) // rule O7 (WP EXCL review 3): the first activation's window starts at the rig's first toggle frame
+            LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
+        if (f16ToggleThisFrame_ && measuring() && !pendingSwitch_) {
             frameFlags_ |= FrameBenchSwitch;
             SwitchRecord toggle;
             toggle.frame     = static_cast<u32>(samples_.size()); // the frame about to be produced
@@ -1757,6 +1762,7 @@ bool Engine::frame(float dt) {
         pool->release();
         return false;
     }
+    pipelines_->setFrame(frame.index); // the frame of report pipelines.lastFallbackFrame (closure attempt 7, WP EXCL)
     // F5: the slot's previous frame has completed: its scene counters.
     onSceneCounters(frame.slot);
     if (store_->stats().forcedFull) {
@@ -2131,6 +2137,13 @@ bool Engine::frame(float dt) {
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
+        // Rule O7, decision O7-RESIZE (closure attempt 7, WP EXCL): the frame index of a drawable or render-backing size change after the
+        // first graph, the frames whose allocations a resize owns (tools/f16_battery.py o7_twin_verdict reads this line).
+        if (graphKey_.width != 0u && (key.width != graphKey_.width || key.height != graphKey_.height ||
+                                      key.backingWidth != graphKey_.backingWidth || key.backingHeight != graphKey_.backingHeight))
+            LOG_INFO("Render graph resize (frame %llu): drawable %ux%u -> %ux%u, backing %ux%u -> %ux%u",
+                     static_cast<unsigned long long>(context_->frameIndex()), graphKey_.width, graphKey_.height, key.width, key.height,
+                     graphKey_.backingWidth, graphKey_.backingHeight, key.backingWidth, key.backingHeight);
         graphKey_ = key;
         buildFrameGraph(width, height);
     }

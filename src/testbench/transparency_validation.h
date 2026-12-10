@@ -6,6 +6,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/particle_validation.h" // F16 ticket 45: costEmitters()
 #include "testbench/testbench.h"
+#include "testbench/toggle_schedule.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <array>
@@ -266,6 +267,10 @@ public:
     void update(float dt, ECS& ecs) override;
     bool takeToggleEvent() override;
     void observeBlendGate(u64 frame, u32 heldBlendMaterials) override; // F16 R7 (third closing review, item 1): route-toggle/late=1
+    // F16.46 (WP EXCL review): activation-toggle's flips wait for a held BLEND edit (ActivationToggleSchedule over observeBlendGate's held
+    // count); the other toggle rigs (cull-classes/toggle=1, ras-volume-toggle, route-toggle) keep their fixed schedule.
+    u32 takeToggleTimeout() override { return paneSchedule_.takeTimeout(); }
+    bool pendingToggle(u32& waited) const override { return paneSchedule_.pending(waited); }
     void teardown(ECS&, GpuScene&) override;
     [[nodiscard]] const char* getName() const override { return name_.c_str(); }
     [[nodiscard]] const char* assetSource() const override { return "procedural-transparency-validation-v1"; }
@@ -666,6 +671,7 @@ private:
     u32 holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u; // R7 residual review 2 (nb-rebuild) and 3 (tt)
     void applyRouteHoldEdit(ECS& ecs, std::string_view kind);
     bool lateAwaiting_ = false, lateFailed_ = false;
+    ActivationToggleSchedule paneSchedule_; // F16.46 (WP EXCL review): activation-toggle's flips (toggleEvery_; inert for the other rigs)
     std::vector<u32> listing_;
     EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
     u32 mesh_ = ~0u;

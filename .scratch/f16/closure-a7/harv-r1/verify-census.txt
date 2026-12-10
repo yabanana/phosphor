@@ -1,0 +1,133 @@
+
+== disc-after (capture keys, script keys, corpus columns): 231 logs read
+   D16-legacy: 534 miss lines in 84 logs, 12 distinct (label|function)
+          286  visibility_resolve|phx_exact::visibility_resolve
+           54  Visibility indexed overflow fallback|forward_surface_fs
+           46  Transparency lit|transparency_lit_fs
+           46  Transparency lit indexed|transparency_lit_fs
+           28  Visibility indexed overflow fallback (overflow skip)|forward_surface_fs
+           22  visibility_tile|visibility_tile
+           12  Forward v7|forward_fs_vc
+           12  Visibility indexed overflow fallback|forward_surface_fs_vc
+           10  Forward v7|forward_fs
+            6  Transparency lit|transparency_lit_fs_vc
+            6  Transparency lit indexed|transparency_lit_fs_vc
+            6  Visibility indexed overflow fallback (overflow skip)|forward_surface_fs_vc
+   D16-stack: 101 miss lines in 11 logs, 10 distinct (label|function)
+           30  visibility_lit_resolve|phx_exact::visibility_lit_resolve
+           25  visibility_resolve|phx_exact::visibility_resolve
+           11  Forward v7|forward_fs
+           11  visibility_tile|visibility_tile
+            6  Visibility indexed overflow fallback|forward_surface_lit_fs
+            5  Visibility indexed overflow fallback|forward_surface_fs
+            4  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
+            3  Transparency lit|transparency_lit_fs
+            3  Transparency lit indexed|transparency_lit_fs
+            3  Visibility indexed overflow fallback (overflow skip)|forward_surface_fs
+   control-flag --debug-decals-corrupt: 5 miss lines in 5 logs, 1 distinct (label|function)
+            5  material_lighting_guides|phx_decal::material_lighting_guides
+   control-flag --debug-material-module: 4 miss lines in 4 logs, 1 distinct (label|function)
+            4  visibility_lit_resolve|phx_exact_decal::visibility_lit_resolve
+
+== verify-after (every plan run): 149 logs read
+   D16-legacy: 530 miss lines in 82 logs, 12 distinct (label|function)
+          286  visibility_resolve|phx_exact::visibility_resolve
+           54  Visibility indexed overflow fallback|forward_surface_fs
+           44  Transparency lit|transparency_lit_fs
+           44  Transparency lit indexed|transparency_lit_fs
+           28  Visibility indexed overflow fallback (overflow skip)|forward_surface_fs
+           22  visibility_tile|visibility_tile
+           12  Forward v7|forward_fs_vc
+           12  Visibility indexed overflow fallback|forward_surface_fs_vc
+           10  Forward v7|forward_fs
+            6  Transparency lit|transparency_lit_fs_vc
+            6  Transparency lit indexed|transparency_lit_fs_vc
+            6  Visibility indexed overflow fallback (overflow skip)|forward_surface_fs_vc
+   D16-stack: 101 miss lines in 11 logs, 10 distinct (label|function)
+           30  visibility_lit_resolve|phx_exact::visibility_lit_resolve
+           25  visibility_resolve|phx_exact::visibility_resolve
+           11  Forward v7|forward_fs
+           11  visibility_tile|visibility_tile
+            6  Visibility indexed overflow fallback|forward_surface_lit_fs
+            5  Visibility indexed overflow fallback|forward_surface_fs
+            4  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
+            3  Transparency lit|transparency_lit_fs
+            3  Transparency lit indexed|transparency_lit_fs
+            3  Visibility indexed overflow fallback (overflow skip)|forward_surface_fs
+
+== per-run cross-check against the dry process of the committed script: 149 runs, 93 runs still lack descriptors, 93 runs log residual misses, 0 disagree
+
+== corpus miss lines per folder, pre-harvest discovery -> verification (total 813 -> 635, 63 folders)
+   a9-lg-c0                       20 ->   15
+   a9-lg-c0-mask                  15 ->   10
+   a9-lg-c0-mask-edge             15 ->   10
+   a9-lg-c1                       32 ->   26
+   a9-lg-c1-rows                  32 ->   26
+   a9-lg-c1-rows-lit              24 ->   18
+   a9-lg-c1-rows-notex            24 ->   18
+   a9-lg-vc-c0                     8 ->    8
+   a9-lg-vc-c0-mask                8 ->    8
+   a9-lg-vc-c0-mask-edge           8 ->    8
+   a9-lg-vc-c1-rows               11 ->   11
+   a9-lg-vc-c1-rows-lit           11 ->   11
+   a9-lg-vc-c1-rows-notex         11 ->   11
+   a9-lg-vc-ref-c1-rows            8 ->    2
+   a9-lg-vc-ref-c1-rows-notex      8 ->    2
+   lg-c0                          20 ->   15
+   lg-c0-mask                     15 ->   10
+   lg-c0-mask-edge                15 ->   10
+   lg-c1                          32 ->   26
+   lg-c1-rows                     32 ->   26
+   lg-c1-rows-lit                 24 ->   18
+   lg-c1-rows-notex               24 ->   18
+   lg-ovf-c0                      15 ->   10
+   lg-ovf-c0-mask                 15 ->   10
+   lg-ovf-c0-mask-edge            15 ->   10
+   lg-ovf-c1-rows                 24 ->   18
+   lg-ovf-c1-rows-notex           24 ->   18
+   lg-sl-c0                        5 ->    0
+   lg-sl-c0-mask                   5 ->    0
+   lg-sl-c0-mask-edge              5 ->    0
+   lg-sl-c1-rows                   8 ->    2
+   lg-sl-c1-rows-notex             8 ->    2
+   lg-sl-tt-c0                     9 ->    8
+   lg-sl-tt-c0-mask                9 ->    8
+   lg-sl-tt-c0-mask-edge           9 ->    8
+   lg-sl-tt-c1-rows               12 ->   11
+   lg-sl-tt-c1-rows-notex          8 ->    2
+   lg-st-c0-a                      8 ->    8
+   lg-st-c0-b                      8 ->    8
+   lg-st-rows                     11 ->   11
+   lg-st-rows-all                 11 ->   11
+   lg-st-rows-none                11 ->   11
+   lg-tt-c0                        9 ->    8
+   lg-tt-c0-mask                   9 ->    8
+   lg-tt-c0-mask-edge              9 ->    8
+   lg-tt-c1                       12 ->   11
+   lg-tt-c1-rows                  12 ->   11
+   lg-tt-c1-rows-lit              12 ->   11
+   lg-tt-c1-rows-notex             8 ->    2
+   lg-vc-c0                        8 ->    8
+   lg-vc-c0-mask                   8 ->    8
+   lg-vc-c0-mask-edge              8 ->    8
+   lg-vc-c1-rows                  11 ->   11
+   lg-vc-c1-rows-lit              11 ->   11
+   lg-vc-c1-rows-notex            11 ->   11
+   lg-vc-ref-c1-rows               8 ->    2
+   lg-vc-ref-c1-rows-notex         8 ->    2
+   st-c0-a                         8 ->    8
+   st-c0-b                         8 ->    8
+   st-rows                         9 ->    9
+   st-rows-all                     9 ->    9
+   st-rows-ctl                     9 ->    9
+   st-rows-none                    9 ->    9
+
+== negative control (capture keys on the pre-harvest archive): 48 miss lines in 13 keys, 7 distinct (label|function)
+           24  visibility_resolve|visibility_resolve
+            8  Forward v6|forward_fs
+            6  Visibility raster|visibility_alpha_tt_fs
+            3  Transparency lit|transparency_lit_fs_vc
+            3  Transparency lit indexed|transparency_lit_fs_vc
+            2  Transparency lit csm|transparency_lit_csm_fs
+            2  Transparency lit csm indexed|transparency_lit_csm_fs
+   keys with misses: fog-pane@csm-fog, fog-pane@csm-fog@fog-opaque-depth, lit-features-alpha1, lit-features-opaque, lit-textured-alpha1, lit-textured-alpha1_tt-twin_1, lit-textured-alpha1_xf-candidate_1, lit-textured-alpha1_xf-candidate_1@tt-gradient, lit-textured-alpha1_xf-twin_1, lit-textured-opaque, vc-unlit-blend@alpha1, vc-unlit-blend_alpha_0.5, vc-unlit-blend_alpha_0.5@overflow-opaque
