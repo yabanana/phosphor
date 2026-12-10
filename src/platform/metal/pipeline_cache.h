@@ -128,6 +128,7 @@ public:
     u32 beginFrame();
     /// Count a draw/dispatch that used a fallback object.
     void noteFallbackUse(const char* site = nullptr) { registry_.noteFallbackUse(site); }
+    void setFrame(u64 frame) { registry_.setFrame(frame); } // PipelineRegistry::setFrame (closure attempt 7, WP EXCL)
     /// Mark the end of startup: from now on compiles the render thread waits
     /// for are reported as render-thread compiles (hitches).
     void startupDone() { startupDone_ = true; }

@@ -86,10 +86,19 @@ public:
 
     /// F16 R7 (third closing review, item 1): called right before every `update` with the index of the frame being produced (the
     /// engine's presented frames, warm-up included) and the materials whose BLEND edit the gate holds after the previous frame's sync
-    /// (SceneStore::heldBlendMaterialCount): a bench can sequence an edit after an earlier held edit has been APPLIED.
+    /// (SceneStore::heldBlendMaterialCount): a bench can sequence an edit after an earlier held edit has been APPLIED.  F16.46 (WP EXCL
+    /// review): activation-toggle defers its next flip on it (testbench/toggle_schedule.h).
     virtual void observeBlendGate(u64 frame, u32 heldBlendMaterials) {
         (void)frame;
         (void)heldBlendMaterials;
+    }
+    /// F16.46: the updates a flip waited before ActivationToggleWaitBound released it, 0 when none did.  Read after every `update`;
+    /// reading clears it.
+    virtual u32 takeToggleTimeout() { return 0; }
+    /// F16.46: read when the run is over: true when a flip is due but never fired (the schedule was cut), `waited` its updates waited.
+    virtual bool pendingToggle(u32& waited) const {
+        waited = 0;
+        return false;
     }
 
     /// F16 closure (rule O7): true when the bench creates decal entities after `setup` (an appearance or a toggle script), so the engine

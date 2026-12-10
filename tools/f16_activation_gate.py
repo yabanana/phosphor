@@ -22,6 +22,16 @@ nothing else does.
 
 Frame-index spaces (22's R23): the trace `index` and the switch rows are MEASURED indices; the activation line's frame and the capture-sequence
 file index are PRODUCED indices (warm-up included); measured = F - warm-up.
+
+F16.46 (WP EXCL review, coordinator decision of 2026-12-07): activation-toggle's flips wait for a held BLEND edit (src/testbench/
+toggle_schedule.h), so a slow first activation -- a cold compile of its pipelines under CPU contention, measured at 1985 ms against the
+150-frame period, which left `applies 0` -- is never cut by the next flip.  Fast runs keep every flip on the period.  The sequence rows
+take T1, T2, T3 from the engine's `Bench toggle (frame F)` lines (the period's frames are published as `period_frames`); the warm rows
+publish the logged flips as `toggles`.  A flip that waits ActivationToggleWaitBound (900) updates, or one still due when the run ends,
+makes the renderer print `ACTIVATION RIG TIMEOUT key=<scenario> held=<N> frame=<F>` and exit 1: the rig FAILS (verdict 1) with
+`ACTIVATION RIG TIMEOUT key=<rig> held=<N> (...)`; the sequence rows first rerun a cut cycle with the doubled interval -- a timeout, or a
+steady span ([A, T2), [T2, T3)) of fewer than STEADY_MIN frames (a flip that waited fires one update after the apply, so T2 = A + 1 when
+the first activation outlasts the period) -- and FAIL when the rerun is still not evaluable.
 """
 from __future__ import annotations
 
@@ -60,6 +70,7 @@ HALF = ["--resolution", "960x540"]
 TWIN_FRAMES, TWIN_FIRST_JUDGED = 48, 16
 REFERENCE_FRAME = 7
 SEQUENCE_FRAMES = 360
+STEADY_MIN = 3  # F16.46 (WP EXCL review 2): the frames a steady span needs to be judged (steady_shortfalls)
 HELD_FLAG, COMPILE_FLAG = 32, 4  # src/diagnostics/frame_trace.h:34-39 (FrameHeldBlend, FrameGraphCompile)
 STATES = ("opaque", "blend", "absent")
 
@@ -71,6 +82,11 @@ EXIT_LINE = re.compile(r"^EXIT (-?\d+)$")
 # src/platform/metal/mesh_renderer_transparent.cpp ensureTransparentOrderIcbs (a LOG_INFO line: searched, the log prefix precedes it).
 ORDER_ICB_LINE = re.compile(r"Meshlet transparent order ICBs: (\d+) commands per frame slot \(bound: (\d+) transparent instances, (\d+) "
                             r"with held edits, (\d+) slots\)( -- grown at run time \(listed\))?$")
+# F16.46 (WP EXCL review): src/app/engine_f16_oit.cpp noteF16ToggleTimeout / finishF16ActivationToggle (a flip that waited
+# ActivationToggleWaitBound updates for a held BLEND edit, or one still due when the run ended; the engine exits 1), and the engine's
+# `Bench toggle (frame F)` log line (src/app/engine.cpp: the produced frame of every flip, warm-up included).
+TIMEOUT_LINE = re.compile(r"^ACTIVATION RIG TIMEOUT key=(\S+) held=(\d+) frame=(\d+)( \(the run ended\))?$")
+TOGGLE_LINE = re.compile(r"Bench toggle \(frame (\d+)\)$")
 # src/diagnostics/frame_trace.cpp:159-174; tools/f16_activation_check.sh:45, :51.
 SWITCH_COUNT = re.compile(r"^SWITCH n=([0-9]+)")
 SWITCH_HITCHES = re.compile(r" hitches ([0-9]+)")
@@ -98,6 +114,25 @@ CONTROLS = {"hitch": ("sync-cold",), "toggle-acceptance": ("no-toggle",), "seque
 
 class InvalidRun(Exception):
     """An invalid run (verdict 3): the reason goes into the summary."""
+
+
+class RigTimeout(Exception):
+    """F16.46 (WP EXCL review): the renderer printed ACTIVATION RIG TIMEOUT (a flip waited ActivationToggleWaitBound updates for a held
+    BLEND edit, or the run ended with a flip still due): the rig's schedule did not hold, a FAILED gate (verdict 1), never a pass."""
+
+    def __init__(self, name, lines):
+        super().__init__(name)
+        self.name, self.lines = name, lines
+
+    def reason(self, rig, control):
+        # A bound line names the bound (its held count); a run-end line names the cut; a run with both (device, delay 1200: the bound
+        # at frame 1199, then a flip still due at 1320) names both, each with its own held count.
+        bound = [int(line.group(2)) for line in self.lines if not line.group(4)]
+        ended = [int(line.group(2)) for line in self.lines if line.group(4)]
+        parts = [f"a flip waited the {max(bound)}-update bound"] if bound else []
+        parts += [f"the run ended with a flip still due (held {ended[-1]})" if bound else "the run ended with a flip still due"] if ended else []
+        held = max(bound) if bound else ended[-1]
+        return f"ACTIVATION RIG TIMEOUT key={rig}{'/' + control if control else ''} held={held} ({self.name}: {'; '.join(parts)})"
 
 
 class Context:
@@ -176,6 +211,11 @@ def run_engine(ctx, name, argv, folder, expected=(0,), debug_layer=False, extra_
         raise InvalidRun(f"{name}: the last log line is not an EXIT line")
     if int(match.group(1)) != code:
         raise InvalidRun(f"{name}: the last EXIT line ({match.group(1)}) differs from the return code {code}")
+    timeouts = [found for found in (TIMEOUT_LINE.fullmatch(line.strip()) for line in lines) if found]
+    if timeouts:
+        if code != 1:
+            raise InvalidRun(f"{name}: an ACTIVATION RIG TIMEOUT line with the return code {code} (the engine exits 1 on it)")
+        raise RigTimeout(name, timeouts)
     if code not in expected:
         raise InvalidRun(f"{name}: return code {code}, expected {' or '.join(str(e) for e in expected)}")
     return code, text
@@ -273,6 +313,50 @@ def read_trace(path):
     return frames, switches
 
 
+def held_frame_list(path):
+    """The frame indexes a frame-trace CSV flags FrameHeldBlend, sorted; None when the file is missing, unreadable or has no frame rows."""
+    try:
+        with open(path, newline="") as handle:
+            rows = [row for row in csv.DictReader(handle) if row.get("kind") == "frame"]
+        flagged = sorted(int(row["index"]) for row in rows if int(row["flags"]) & HELD_FLAG)
+    except (OSError, ValueError, KeyError):
+        return None
+    return flagged if rows else None
+
+
+def first_activation_end(t1, held_total, applies, toggles, held_frames, frames):
+    """(A, None) or (None, why): the frame A at which the first activation's held edit applies -- the one rule of the O7 twin
+    (tools/f16_battery.py o7_twin_verdict) and of the run-time allocation check (tools/f16_activation_allocations.py), review 2 of WP EXCL.
+    The gate line's held-frames count the held frames of the WHOLE run, a later held edit included (`applies` counts the edits), so
+    T1 + held-frames is A only when one edit applied.  With the run's own frame trace (`held_frames`: the FrameHeldBlend flags, in the same
+    frame numbering as T1) A is the last consecutive held frame from T1 on, plus one -- T1 when nothing is held from T1 on.  Without it:
+    T1 + held-frames, capped at the frame before the next flip when several edits applied (a flip waits for the held edit, so the first
+    one applies before it fires).  `toggles` are the logged flip frames, `frames` the run's frame count in the same numbering as T1 (None:
+    unknown).  A held edit that is still held at the last frame of the run is (None, why): the schedule was cut."""
+    if held_frames is not None:
+        run = [frame for frame in held_frames if frame >= t1]
+        if not run:
+            return t1, None
+        last = run[0]
+        for frame in run[1:]:
+            if frame != last + 1:
+                break
+            last = frame
+        if frames is not None and last >= frames - 1:
+            return None, f"frames {run[0]}-{last} are flagged held to the last frame of the run ({frames} frames): the held edit never applied"
+        return last + 1, None
+    if held_total == 0:
+        return t1, None
+    end = t1 + held_total
+    later = [frame for frame in toggles if frame > t1]
+    if applies >= 2 and later:
+        end = min(end, later[0] - 1)
+    if frames is not None and end >= frames - 1:
+        return None, (f"held-frames {held_total} from T1 {t1} reach the last frame {frames - 1} of the run ({frames} frames): "
+                      f"the held edit never applied")
+    return end, None
+
+
 def fallback_draws(report):
     return required(report, "pipelines", "measured", "fallbackDraws")
 
@@ -301,11 +385,21 @@ def allocation_reasons(ctx, data):
     return [] if allocations == total else [f"gpu_allocations {allocations} differs from the sum of the measured activation lines {total}"]
 
 
+def toggle_lines(text):
+    """F16.46 (WP EXCL review): the produced frames of the engine's `Bench toggle (frame F)` lines, in order (a flip that waited for a
+    held BLEND edit is at its real frame, not on the fixed period)."""
+    return [int(found.group(1)) for found in (TOGGLE_LINE.search(line) for line in text.splitlines()) if found]
+
+
 def publish_warm(ctx, data):
     published = ctx.state["published"]
     published.update({"switch": data["switch"], "gate_line": data["gate"], "activation_lines": data["lines"], "toggles_150": TOGGLES_150})
+    # The measured indices of the flips the engine logged (TOGGLES_150 when a fast run kept the period; a deferred flip moves).
+    logged = [frame - WARMUP for frame in toggle_lines(data["text"]) if frame >= WARMUP]
+    toggles = logged or TOGGLES_150
+    published["toggles"] = toggles
     applies = []
-    for index in sorted(set(data["switches"]) - set(TOGGLES_150)):
+    for index in sorted(set(data["switches"]) - set(toggles)):
         row = data["frames"].get(index)
         applies.append({"index": index, "cpu_minus_event_ms": round(row["cpu"] - row["event"], 4) if row else None,
                         "steady_threshold_ms": data["switch"]["threshold_ms"]})
@@ -404,7 +498,14 @@ def twin_reasons(ctx):
 
 
 def toggle_frames(every):
+    """The period's flip frames (published beside the logged ones: they differ only when a flip waited for a held BLEND edit)."""
     return [every * k - 1 for k in (1, 2, 3)]
+
+
+def sequence_toggles(text, frames):
+    """F16.46 (WP EXCL review): (T1, T2, T3), the first three flips the engine logged inside the run, or None with fewer."""
+    logged = [frame for frame in toggle_lines(text) if frame < frames]
+    return tuple(logged[:3]) if len(logged) >= 3 else None
 
 
 def run_sequence(ctx, scenario, every, frames, extra):
@@ -423,6 +524,17 @@ def run_sequence(ctx, scenario, every, frames, extra):
     if len(trace) != frames:
         raise InvalidRun(f"seq: {len(trace)} trace frame rows, expected {frames}")
     return trace, read_json(ctx.out / "report.json"), text
+
+
+def steady_shortfalls(toggles, first):
+    """F16.46 (WP EXCL review 2, finding 3): the steady spans the sequence judge reads -- [A, T2) (state blend) and [T2, T3) (state opaque),
+    A the first unheld frame -- that hold fewer than STEADY_MIN frames, as text.  A flip that waits for a held BLEND edit fires on the
+    update after the apply (T2 = A + 1 when the edit outlasts the period) and the overdue flips fire on consecutive updates (T3 = T2 + 1,
+    tests/test_blend_gate.cpp: 150, 471, 472), so such a span is one frame and `a < i < t2` is empty: a check that cannot be evaluated
+    is never a pass.  Frames A and the one before T2 are not interior; STEADY_MIN = 3 leaves at least one interior frame."""
+    t1, t2, t3 = toggles
+    return [f"{label} = [{low}, {high}) holds {high - low} frame(s), the judge needs {STEADY_MIN}"
+            for label, low, high in (("[A, T2)", first, t2), ("[T2, T3)", t2, t3)) if high - low < STEADY_MIN]
 
 
 def first_unheld(trace, start, frames):
@@ -484,21 +596,45 @@ def judge_sequence(ctx, rig, control):
     extra = (["--no-pipeline-archive"] if rig == "sequence-cold" else []) + (["--debug-transparency-corrupt", "blend-gate-off"] if gate_off else [])
     published = ctx.state["published"]
     every, frames = 120, SEQUENCE_FRAMES
-    trace, report, text = run_sequence(ctx, scenario, every, frames, extra)
-    t1, t2, t3 = toggle_frames(every)
-    first = None if declared or gate_off else first_unheld(trace, t1, frames)
-    if not declared and not gate_off and (first is None or first >= t2):
-        # The ticket: "never judged on a cut cycle": one rerun with the doubled interval.
-        every, frames = 240, 2 * SEQUENCE_FRAMES
-        published["rerun"] = {"first_unheld_frame_of_first_run": first}
+    # F16.46 (WP EXCL review): T1, T2, T3 are the flips the engine logged (a flip waits for a held BLEND edit), never the period's frames.
+    cut = None
+    try:
         trace, report, text = run_sequence(ctx, scenario, every, frames, extra)
-        t1, t2, t3 = toggle_frames(every)
-        first = first_unheld(trace, t1, frames)
-        if first is None or first >= t2:
-            raise InvalidRun(f"the first unheld frame {first} is not before the second toggle frame {t2} even with the doubled interval")
+        toggles = sequence_toggles(text, frames)
+    except RigTimeout as timeout:  # the run ended with a flip still due: a cut cycle, rerun below (a control or declared row fails)
+        if declared or gate_off:
+            raise
+        cut, toggles, trace = timeout, None, None
+    first = first_unheld(trace, toggles[0], frames) if toggles and not declared and not gate_off else None
+    short = steady_shortfalls(toggles, first) if toggles and first is not None else []
+    if not declared and not gate_off and (toggles is None or first is None or short):
+        # The ticket: "never judged on a cut cycle": one rerun with the doubled interval (a timeout of the rerun fails the gate).  With the
+        # held-edit deferral a slow first activation no longer overlaps T2 (the flip waits): the cycle is cut when a steady span is left
+        # too short to judge (review 2, finding 3).
+        every, frames = 240, 2 * SEQUENCE_FRAMES
+        published["rerun"] = {"first_unheld_frame_of_first_run": first, "toggles_of_first_run": list(toggles) if toggles else None,
+                              "steady_shortfalls_of_first_run": short,
+                              "timeout_of_first_run": cut.reason(rig, control) if cut else None}
+        trace, report, text = run_sequence(ctx, scenario, every, frames, extra)
+        toggles = sequence_toggles(text, frames)
+        if toggles is None:
+            raise InvalidRun(f"fewer than three `Bench toggle (frame F)` lines in the {frames} frames even with the doubled interval: "
+                             f"{toggle_lines(text)}")
+        first = first_unheld(trace, toggles[0], frames)
+        if first is None:
+            raise InvalidRun(f"no unheld frame from the first toggle frame {toggles[0]} on, even with the doubled interval")
+        short = steady_shortfalls(toggles, first)
+        if short:   # not evaluable: never a pass (review 2, finding 3), a FAILED gate like a timeout of the rerun
+            published["rerun"]["steady_shortfalls_of_second_run"] = short
+            published.update({"toggle_frames": list(toggles), "first_unheld_frame": first, "period_frames": toggle_frames(every)})
+            return [f"the steady spans cannot be evaluated even with the doubled interval (T1 {toggles[0]}, A {first}, T2 {toggles[1]}, "
+                    f"T3 {toggles[2]}): " + "; ".join(short)]
+    if toggles is None:
+        raise InvalidRun(f"seq: fewer than three `Bench toggle (frame F)` lines in the {frames} frames: {toggle_lines(text)}")
+    t1, t2, t3 = toggles
     if first is None:
         first = first_unheld(trace, t1, frames)  # published only (control and declared rows)
-    published.update({"toggle_frames": [t1, t2, t3], "first_unheld_frame": first})
+    published.update({"toggle_frames": [t1, t2, t3], "first_unheld_frame": first, "period_frames": toggle_frames(every)})
     digests = reference_digests(ctx)
     classes = classify(ctx, digests, frames)
     published["classes"] = {kind: classes.count(kind) for kind in (*STATES, "neither")}
@@ -768,6 +904,9 @@ def main(argv=None):
         reasons = globals()[HANDLERS[rig]](ctx, rig, control)
         verdict = EXIT_FAILED if reasons else EXIT_MET
         state["reasons"] = list(reasons)
+    except RigTimeout as timeout:  # F16.46 (WP EXCL review): a failed gate with its own line, whatever the judgment would have said;
+        # in a control it would pass for the control's designed failure, so a control run with a timeout is invalid instead.
+        verdict, state["reasons"] = EXIT_INVALID if control else EXIT_FAILED, [timeout.reason(rig, control)]
     except InvalidRun as error:
         verdict, state["reasons"] = EXIT_INVALID, [str(error)]
     except Exception:  # a crash of the backend is an invalid run (3), never a failed gate (1)

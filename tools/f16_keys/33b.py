@@ -29,7 +29,7 @@ KEYS = {
     "particles-image-sparse@async": {"gate": None, "kind": "script", "owner": "33b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_image_check.sh", "rig": "sparse-async"},
     "particles-image-sparse@transients": {"gate": None, "kind": "script", "owner": "33b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_image_check.sh", "rig": "sparse-transients"},
     "particles-image-dense@sort-off": {"gate": None, "kind": "script", "owner": "33b", "threshold": None, "controls": [], "scene": None, "gated": False, "script": "tools/f16_particle_image_check.sh", "rig": "dense-sort-off"},
-    "particles-image-late": {"gate": None, "kind": "script", "owner": "33b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_image_check.sh", "rig": "late"},
+    "particles-image-late": {"gate": None, "kind": "script", "owner": "33b", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_image_check.sh", "rig": "late", "async": True, "async_why": "the late run is ticket 33b's only run without --pipeline-sync: it asserts the run-time readiness of the image emitter's pipelines"},
 }
 # f16-keys end
 

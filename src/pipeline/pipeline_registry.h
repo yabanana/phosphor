@@ -78,6 +78,7 @@ struct PipelineStats {
     float  compileMsMax       = 0.0f;
     u32    fallbacksServed    = 0; // entries that served a fallback before their final object
     u64    fallbackDraws      = 0; // encodes that used a fallback object (noteFallbackUse)
+    u64    lastFallbackFrame  = 0; // the frame (setFrame) of the last noteFallbackUse; meaningful when fallbackDraws > 0
     u32    renderThreadCompiles  = 0; // compiles the render thread waited for after startup
     double renderThreadCompileMs = 0.0;
     u32    failures           = 0; // failed completions (any generation)
@@ -140,6 +141,11 @@ public:
     /// Count an encode that used a fallback object (stats only).  `site` names the serving code for the opt-in trace
     /// (PHOSPHOR_TRACE_FALLBACK_USE=1 logs every use with its site: battery attempt 4 diagnosis, like PHOSPHOR_TRACE_GPU_ALLOCATIONS).
     void noteFallbackUse(const char* site = nullptr);
+    /// The index of the frame being encoded (MetalContext::Frame::index, the index of --capture-linear-frame and of the particle
+    /// steps): noteFallbackUse records it as PipelineStats::lastFallbackFrame, so a tool judges the fallback draws of the frames
+    /// it captures, not of the whole run (closure attempt 7, WP EXCL: a key without --pipeline-sync draws its first frames with the
+    /// generic pipeline by design, F3).
+    void setFrame(u64 frame) { encodeFrame_ = frame; }
     void recordRenderThreadCompile(float ms);
 
     /// Count a retried transient compile failure (any compile thread).
@@ -207,6 +213,7 @@ private:
     u32 lastIssued_        = 0;      // highest generation number handed out
     bool reloadFailed_     = false;
     mutable PipelineStats stats_; // stats() folds in compileRetries_
+    u64 encodeFrame_ = 0;         // setFrame (the encoded frame index; frame_ below counts R7's frame drains)
     std::atomic<u32> compileRetries_{0};
 
     ReleaseFn releaseFn_  = nullptr;

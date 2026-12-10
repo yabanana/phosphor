@@ -118,6 +118,80 @@ class RuntimeCase(Base):
         self.assertEqual(allocs.first_toggle_frame(150, 150), 299)
         self.assertEqual(allocs.first_toggle_frame(0, 1), 0)
 
+    # --- review 2 of WP EXCL: the window ends at the apply frame (the same rule as the O7 twin), a cut schedule is not met ---------------
+
+    TOGGLES = "".join(f"[INFO] [2026-12-10 10:00:00] engine.cpp:1662: Bench toggle (frame {frame})\n" for frame in (149, 299, 449, 599))
+    CUT = "ACTIVATION RIG TIMEOUT key=activation-toggle held=421 frame=719 (the run ended)\n"
+
+    def judge(self, lines, allocations, held, applies=1, held_frames=None, trace_held=None, frames=600, tail="EXIT 0\n", extra=()):
+        """The device shape of a --warmup 120 run of 600 frames: the flips at 149/299/449/599, the gate line's TOTAL `held`, the report's
+        `frames`, and (trace_held) the frame trace's held flags as MEASURED indexes written beside the report."""
+        total = sum(count for _, count, _ in lines)
+        log = (NOISE + self.TOGGLES + "".join(activation(*line) for line in lines) + (extra[0] if extra else "")
+               + gate(held=held, applies=applies, total=total) + tail)
+        report, log_path = self.files(log, allocations)
+        report.write_text(json.dumps({"gpu_allocations": allocations, "frames": frames}))
+        trace = self.dir / "trace.csv"
+        trace.unlink(missing_ok=True)
+        if trace_held is not None:
+            rows = ["kind,index,bench,flags,frameMs,cpuMs,eventMs"] + [f"frame,{i},1,{32 if i in set(trace_held) else 0},1.0,0.5,0.1"
+                                                                   for i in range(frames)]
+            trace.write_text("\n".join(rows) + "\n")
+        done = subprocess.run([sys.executable, "-I", str(TOOL), "runtime", "--report", str(report), "--log", str(log_path), *self.ARGS],
+                              capture_output=True, text=True, timeout=60)
+        return done.returncode, done.stdout + done.stderr
+
+    def test_an_unrelated_allocation_after_the_real_apply_is_not_the_activation(self):
+        """Failing first: the window was [T1, T1 + the gate line's TOTAL held-frames].  The first held edit applies at frame 200 (held
+        measured 29..79, 50 frames); the later held edit (applies 2) lengthens the total to 301, so the old window [149, 450] counted the
+        allocation at frame 250 as activation and the run was met."""
+        trace_held = range(29, 80)   # produced 149..199: the edit applies at 200
+        rc, text = self.judge(((149, 30, 1), (200, 1, 1), (250, 1, 1)), 32, held=301, applies=2, trace_held=trace_held)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("outside the first activation [149, 200]", text)
+        self.assertIn("frame 250 (1)", text)
+        rc, text = self.judge(((149, 30, 1), (200, 1, 1)), 31, held=301, applies=2, trace_held=trace_held)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("first activation window: produced frames [149, 200] (from the run's frame trace)", text)
+
+    def test_without_a_trace_the_window_is_capped_before_the_next_flip(self):
+        # the old window [149, 450] counted frame 320 (after the second flip, 299); the cap [149, 298] does not
+        rc, text = self.judge(((149, 30, 1), (200, 1, 1), (320, 1, 1)), 32, held=301, applies=2)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("outside the first activation [149, 298]", text)
+        self.assertIn("frame 320 (1)", text)
+        self.assertIn("(from the gate line's held-frames)", text)
+        # one edit applied: the total IS the first activation's (the slow cold run: the apply at 306 inside T1 + held 157)
+        rc, text = self.judge(((149, 36, 1), (306, 1, 1)), 37, held=157, applies=1)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("[149, 306]", text)
+
+    def test_a_cut_schedule_is_not_met_not_invalid(self):
+        # the engine's timeout line and its EXIT 1: exit 1 (a FAIL class), not 3 (invalid input) as before
+        rc, text = self.judge(((149, 36, 1),), 36, held=571, applies=0, tail=self.CUT + "EXIT 1\n")
+        self.assertEqual(rc, 1, text)
+        self.assertIn("the run's schedule was cut, the held edit never applied: ACTIVATION RIG TIMEOUT key=activation-toggle held=421", text)
+        # a timeout line with another exit status, and an EXIT 1 without it, stay invalid input
+        self.assertEqual(self.judge(((149, 36, 1),), 36, held=571, applies=0, tail=self.CUT + "EXIT 0 (killed)\n")[0], 3)
+        self.assertEqual(self.judge(((149, 36, 1),), 36, held=571, applies=0, tail="EXIT 1\n")[0], 3)
+
+    def test_a_first_activation_still_held_at_the_last_frame_is_not_met(self):
+        # the log says EXIT 0 and holds no timeout line, but the edit never applied: held from 149 to the last frame (719)
+        rc, text = self.judge(((149, 36, 1),), 36, held=571, applies=0, trace_held=range(29, 600))
+        self.assertEqual(rc, 1, text)
+        self.assertIn("flagged held to the last frame of the run (720 frames)", text)
+        self.assertIn("(from the run's frame trace)", text)
+        rc, text = self.judge(((149, 36, 1),), 36, held=571, applies=1)   # no trace: T1 + held reaches 720 frames
+        self.assertEqual(rc, 1, text)
+        self.assertIn("reach the last frame 719 of the run", text)
+
+    def test_the_device_shapes_keep_their_verdict(self):
+        # activation-hitch (held 2, apply 151), a run that held nothing, and a flip-deferred cold run (apply 327, flip 299 -> 328)
+        self.assertEqual(self.judge(((149, 30, 1), (151, 1, 1)), 31, held=2, trace_held=[29, 30])[0], 0)
+        self.assertEqual(self.judge(((149, 30, 1), (151, 1, 1)), 31, held=2)[0], 0)
+        self.assertEqual(self.judge(((149, 31, 1),), 31, held=0, applies=0, trace_held=[])[0], 0)
+        self.assertEqual(self.judge(((149, 36, 1), (327, 1, 1)), 37, held=178, trace_held=range(29, 207))[0], 0)
+
 
 class DeclaredCase(Base):
     def test_zero_allocations_and_no_measured_line_is_met(self):

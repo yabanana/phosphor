@@ -122,6 +122,11 @@ private:
     void addF16OitPasses(u32 width, u32 height);
     /// After waitIdle(): prints `IMAGEBLOCK probe | PASS|FAIL`; false = FAIL (exit 1).
     [[nodiscard]] bool finishF16Oit();
+    /// F16.46 (WP EXCL review): after the bench's update: a flip that ActivationToggleWaitBound released (`waited` > 0) prints
+    /// `ACTIVATION RIG TIMEOUT key=<scenario> held=<waited> frame=<F>` and sets the exit code 1.
+    void noteF16ToggleTimeout(u32 waited);
+    /// F16.46: at the end of the run: a flip still due prints the same line with `(the run ended)`; false = exit 1.
+    [[nodiscard]] bool finishF16ActivationToggle();
     /// F16 ticket 06: once per loaded scene, after the store's load sync: warns when blended materials will be drawn opaque.
     void warnF16OpaqueBlend();
     /// F16 ticket 08: after the scene load (mesh path loaded): requests the transparent candidate kernels and waits for them when the scene declares a blended material.
@@ -347,6 +352,7 @@ private:
     std::unique_ptr<TransparencyPasses> transparency_; // F16 ticket 09a; declared after context_ and pipelines_ (destroyed before them)
     BlendGateCounters f16Gate_{};      // F16 ticket 22: the TRANSPARENCY-GATE counters
     u64  f16TransparencyVersion_ = 0;  // F16 ticket 22: TransparencyPasses::version() at the previous frame
+    bool f16ToggleThisFrame_ = false;  // rule O7 (WP EXCL): the bench took a toggle event in this frame's simulation
     u64  f16FrameAllocations_ = 0;     // F16 ticket 22: GPU allocations (memory + temporal workers) at this frame's beginF16BlendSync
     u64  f16ActivationFrame_ = 0;      // F16 ticket 22: presentedFrames_ of the marked frame
     u32  f16HeldBefore_ = 0;           // F16 ticket 22: SceneStore::heldBlendMaterialCount() before this frame's sync

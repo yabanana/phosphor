@@ -28,7 +28,7 @@ COUNT_KEYS = ["particles-pool@counts", "particles-pool@counts-rt", "particles-po
 SUPPORT_KEYS = ["particles-budget", "particles-budget/bg=1", "particles-budget/n=1048576"]
 
 
-def literal(scene, *, frames="8", warmup="0", resolution="1280x720", rt="off", pipeline_sync=True, before_capture=()):
+def literal(scene, *, frames="8", warmup="0", resolution="1280x720", rt="off", pipeline_sync=True, before_capture=(), capture="7"):
     """The capture command of the ticket for a bench-2 scene, typed out; `before_capture` = options the key adds (after --transparency)."""
     argv = [str(BIN), "--scene", "procedural", "--bench", "2", "--material-scenario", scene, "--render-path", "visibility",
             "--geometry-path", "mesh", "--rt", rt, "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off",
@@ -36,8 +36,8 @@ def literal(scene, *, frames="8", warmup="0", resolution="1280x720", rt="off", p
             "--warmup", warmup, "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing"]
     if pipeline_sync:
         argv.append("--pipeline-sync")
-    argv += ["--transparency", "on", *before_capture, "--capture-linear", f"{DIR}/engine.pfm", "--capture-linear-frame", "7",
-             "--capture-linear-signal", "hdr", "--export-reference", f"{DIR}/snapshot", "--export-reference-frame", "7",
+    argv += ["--transparency", "on", *before_capture, "--capture-linear", f"{DIR}/engine.pfm", "--capture-linear-frame", capture,
+             "--capture-linear-signal", "hdr", "--export-reference", f"{DIR}/snapshot", "--export-reference-frame", capture,
              "--report", f"{DIR}/report.json"]
     return argv
 
@@ -50,7 +50,7 @@ LITERALS = {
                                                 before_capture=["--particle-capacity", "4096", "--debug-graph-transients"]),
     "particles-pool-late@counts": literal("particles-pool-late", frames="472", warmup="128", before_capture=["--particle-capacity", "4096"]),
     "particles-pool-late@async-compile": literal("particles-pool-late", frames="472", warmup="128", pipeline_sync=False,
-                                                 before_capture=["--particle-capacity", "4096"]),
+                                                 before_capture=["--particle-capacity", "4096"], capture="599"),  # closure attempt 7 (WP EXCL)
     "particles-budget": literal("particles-budget", resolution="1920x1080"),
     "particles-budget/bg=1": literal("particles-budget/bg=1", resolution="1920x1080"),
     "particles-budget/n=1048576": literal("particles-budget/n=1048576", resolution="1920x1080",
@@ -165,7 +165,9 @@ class Commands(Env):
         counts = f16_check.capture_command(BIN, self.registry.keys["particles-pool-late@counts"], DIR)
         self.assertNotIn("--pipeline-sync", async_compile)
         self.assertIn("--pipeline-sync", counts)
-        self.assertEqual(async_compile, [t for t in counts if t != "--pipeline-sync"])
+        # closure attempt 7 (WP EXCL): the held-frame key captures its last frame (599), in its measured window
+        self.assertEqual(async_compile, [("599" if t == "7" else t) for t in counts if t != "--pipeline-sync"])
+        self.assertTrue(f16_check.capture_window_measured(async_compile))
 
     def test_omit_also_applies_to_a_key_without_extras_and_removes_the_values_of_the_option(self):
         spec = dict(self.registry.keys["particles-pool@counts"], extra=[], omit=["--resolution", "--no-ui"])

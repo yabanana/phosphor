@@ -14,6 +14,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import subprocess
 import tempfile
 import types
 import unittest
@@ -457,6 +458,18 @@ class Runs(Env):
         self.assertEqual(self.calls, [])
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 0)  # control: the lock is free again
 
+    def test_wait_lock_waits_for_the_lock_instead_of_exiting_4(self):
+        """Closure attempt 7 (WP EXCL): a held lock exits 4 without --wait-lock and is waited for with it."""
+        import threading
+        handle = open(self.tmp / "gpu.lock", "a+")
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 4)
+        timer = threading.Timer(0.3, lambda: (fcntl.flock(handle, fcntl.LOCK_UN), handle.close()))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        self.assertEqual(self.main("--run", "--wait-lock", "--out", str(self.out()), "--only", "oit-backdrop"), 0, self.stderr)
+        self.assertEqual(len(self.calls), 1)
+
     def test_a_running_gpu_process_exits_4(self):
         (self.tmp / "ps.txt").write_text("4242 1 /x/phosphor\n")
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop"), 4)
@@ -481,14 +494,25 @@ class Runs(Env):
         self.assertEqual(run(report("0")), 6)   # not an integer: the log total
 
     def test_a_suffixed_folder_that_is_a_registered_keys_folder_is_named_in_the_usage_error(self):
-        # battery attempt 4 (2026-12-04): ras-dispersion under --family apple9 lands in the folder of the registered ras-dispersion@apple9
+        # battery attempt 4 (2026-12-04): ras-dispersion under --family apple9 landed in the folder of the registered ras-dispersion@apple9;
+        # closure attempt 7 (WP EXCL): the family folders live in <out>/family-apple9/, so that collision is gone and the note stays for others
         registry = types.SimpleNamespace(keys={"ras-dispersion": {}, "ras-dispersion@apple9": {}, "oit-backdrop": {}, "k/rig=a": {}, "k_rig_a@x": {}})
-        note = f16_check.suffix_collision(registry, "ras-dispersion", "@apple9")
-        self.assertIn("suffix collision", note)
-        self.assertIn("registered key ras-dispersion@apple9", note)
-        self.assertEqual(f16_check.suffix_collision(registry, "oit-backdrop", "@apple9"), "")  # control: no registered twin
+        self.assertEqual(f16_check.suffix_collision(registry, "ras-dispersion", "@apple9"), "")
         self.assertEqual(f16_check.suffix_collision(registry, "ras-dispersion", ""), "")       # a plain run has no suffix to collide
         self.assertIn("registered key k_rig_a@x", f16_check.suffix_collision(registry, "k/rig=a", "@x"))  # sanitised names compare
+
+    def test_family_folders_live_in_their_own_directory_and_keep_their_leaf_names(self):
+        """Closure attempt 7 (WP EXCL, task 4): `ras-dispersion` under --family apple9 and the registered RAS-6 key `ras-dispersion@apple9`
+        had the same folder (failing first: the old rule gave both `<out>/ras-dispersion@apple9`)."""
+        out = self.tmp / "o"
+        family = f16_check.key_dir(out, "ras-dispersion", "@apple9")
+        self.assertNotEqual(family, f16_check.key_dir(out, "ras-dispersion@apple9"))
+        self.assertEqual(family, out / "family-apple9" / "ras-dispersion@apple9")
+        self.assertEqual(f16_check.key_dir(out, "a/b=c", "@overflow@apple9@validate"), out / "family-apple9" / "a_b_c@overflow@apple9@validate")
+        self.assertEqual(f16_check.key_dir(out, "k", "@overflow@validate"), out / "k@overflow@validate")  # control: no family, no directory
+        self.assertEqual(f16_check.key_dir(out, "k@apple9"), out / "k@apple9")  # a registered @apple9 key keeps its plain folder
+        # a sibling a key module derives next to its folder (folder.parent / (other + suffix)) is the family folder of the other key
+        self.assertEqual(family.parent / ("oit-backdrop" + family.name[len("ras-dispersion"):]), f16_check.key_dir(out, "oit-backdrop", "@apple9"))
 
     def test_the_f16_self_check_pass_lines_are_no_validation_messages_and_their_failures_are(self):
         # battery attempt 4 (2026-12-04): row 22 stopped at the warning oit-planes-1@overflow-opaque's control flag announces
@@ -535,26 +559,53 @@ class Runs(Env):
         self.assertEqual(f16_check.captured_fallback_draws(log, report, True), 0)
         self.assertEqual(f16_check.captured_fallback_draws(log, report, False), 8)  # control: outside the window the log total
 
-    def test_a_late_key_without_pipeline_sync_is_judged_on_the_measured_window(self):
-        """Closure round (attempt 7), box 31a:150 / 31a:154: `particles-pool-late@async-compile` captures frame 7 inside a warm-up of 128 and omits
-        --pipeline-sync, so the start-up total (8 generic-pipeline draws of the first frame, F3 design) condemned it although every frame of the measured
-        window drew none and the engine waits for the final pipelines before a capture frame (src/app/engine.cpp, waitAllFinal)."""
-        window = f16_check.capture_window_measured
-        late = ["x", "--warmup", "128", "--capture-linear-frame", "7"]
-        self.assertTrue(window(late))
-        self.assertFalse(window(late + ["--pipeline-sync"]))  # control: a synchronised key keeps the start-up total
-        self.assertFalse(window(["x", "--warmup", "128"]))    # no capture frame, nothing to judge
-        self.assertTrue(window(["x", "--warmup", "120", "--capture-linear-frame", "120"]))  # the earlier rule still holds
-        report = {"pipelines": {"fallbackDraws": 8, "measured": {"fallbackDraws": 0}}}
+    def test_a_fallback_draw_in_a_captured_frame_inside_the_warm_up_fails(self):
+        """Closure attempt 7 (WP EXCL, task 2), failing first.  `particles-pool-late@async-compile` captures frame 7 inside a warm-up of 128 and
+        omits --pipeline-sync.  The WP STEPS rule judged it on the measured window (frames >= 128), so a fallback draw IN frame 7 passed: the
+        engine waits for the final pipelines only before a --capture frame and a linear capture of signal >= 6, not before an hdr capture.
+        The report's pipelines.lastFallbackFrame (src/pipeline/pipeline_registry.h) judges the captured frames."""
+        late = ["x", "--warmup", "128", "--capture-linear", "e.pfm", "--capture-linear-frame", "7", "--export-reference", "s",
+                "--export-reference-frame", "7"]
         log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
-        spec = {"scene": "particles-pool-late"}
-        folder = self.tmp / "late-window"
-        folder.mkdir()
-        (folder / "engine.log").write_text(log)
-        (folder / "report.json").write_text(json.dumps(report))
-        status = {"passed": True}
-        self.assertEqual(f16_check.capture_problems("k", spec, folder, status, measured_capture=window(late)), [])
-        self.assertEqual(len(f16_check.capture_problems("k", spec, folder, status, measured_capture=window(late + ["--pipeline-sync"]))), 1)
+        injected = {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 7, "measured": {"fallbackDraws": 0}}}
+        self.assertEqual(f16_check.captured_fallback_draws(log, injected, True), 0)  # the WP STEPS rule accepted the injected draw
+        self.assertEqual(f16_check.process_fallback_draws(log, injected, late), 8)  # now it fails
+        first_frame_only = {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 0, "measured": {"fallbackDraws": 0}}}
+        self.assertEqual(f16_check.process_fallback_draws(log, first_frame_only, late), 0)  # the F3 first-frame draws precede the capture
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 6}}, late), 0)
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "measured": {"fallbackDraws": 0}}}, late), 8)  # no frame: start-up total
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 9, "lastFallbackFrame": 0}}, late), 8)  # disagrees with the log
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": None}}, late), 8)
+        self.assertEqual(f16_check.process_fallback_draws("PIPELINES requests 3 | fallbacks 0 (draws 0)\n",
+                                                          {"pipelines": {"fallbackDraws": 0, "lastFallbackFrame": None}}, late), 0)
+        export_first = late[:6] + ["--export-reference", "s", "--export-reference-frame", "5"]  # the earliest captured frame counts
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 6}}, export_first), 8)
+        spec, status = {"scene": "particles-pool-late"}, {"passed": True}
+        for report, problems in ((first_frame_only, 0), (injected, 1)):
+            folder = self.tmp / f"late-{problems}"
+            folder.mkdir()
+            (folder / "engine.log").write_text(log)
+            (folder / "report.json").write_text(json.dumps(report))
+            self.assertEqual(len(f16_check.capture_problems("k", spec, folder, status, command=late)), problems)
+
+    def test_the_judged_start_is_the_first_judged_frame_or_the_warm_up(self):
+        first = f16_check.first_judged_frame
+        self.assertEqual(first(["x", "--capture-linear", "e", "--capture-linear-frame", "10", "--capture-linear-accumulate", "4"]), 7)
+        self.assertEqual(first(["x", "--capture-linear", "e"]), 0)  # the engine's default capture frame
+        self.assertEqual(first(["x", "--capture-linear-sequence", "d", "--capture-linear-frame", "9"]), 0)
+        self.assertEqual(first(["x", "--warmup", "128"]), 0)  # nothing named: every frame
+        particles = ["x", "--warmup", "128", "--debug-particles", "1", "--debug-particles-dump", "d"]
+        self.assertEqual(first(particles, {"particles": {"first_step_frame": 60}}), 60)  # the checks and dumps start at the first step
+        self.assertEqual(first(particles, {"particles": {}}), 0)
+        log = "PIPELINES requests 3 | fallbacks 0 (draws 8)\n"
+        step = lambda last: {"particles": {"first_step_frame": 60}, "pipelines": {"fallbackDraws": 8, "lastFallbackFrame": last}}
+        self.assertEqual(f16_check.process_fallback_draws(log, step(59), particles), 0)
+        self.assertEqual(f16_check.process_fallback_draws(log, step(60), particles), 8)  # a fallback draw in the first checked step
+        # history: a key judged on its measured window before is never judged on fewer frames (warm-up 0, capture frame 7)
+        plain = ["x", "--warmup", "0", "--capture-linear", "e", "--capture-linear-frame", "7"]
+        self.assertEqual(f16_check.process_fallback_draws(log, {"pipelines": {"fallbackDraws": 8, "lastFallbackFrame": 3}}, plain), 8)
+        self.assertTrue(f16_check.capture_window_measured(["x", "--warmup", "120", "--capture-linear-frame", "120"]))
+        self.assertFalse(f16_check.capture_window_measured(["x", "--warmup", "120", "--capture-linear-frame", "119"]))
 
     def test_a_capture_without_a_pipeline_summary_exits_6(self):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(log="nothing\n")), 6)
@@ -748,6 +799,386 @@ class Scripts(Env):
         self.assertEqual(self.main("--run", "--expect", "red", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
                                    backend=self.backend(0, 1)), 0)
         self.assertEqual(self.recorded, [])
+
+
+class Forwarding(Env):
+    """Closure attempt 7 (WP EXCL, task 1): run_script dropped --family / --extra, so a --family apple9 run of a script key was the native
+    run in an `@apple9` folder (row 19 never covered the script keys).  Failing first: the backend received the plain binary."""
+
+    def setUp(self):
+        super().setUp()
+        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
+        self.binary.write_text('#!/bin/sh\nprintf \'%s\\n\' "$@" > "$F16_FORWARD_ARGS"\n')
+        self.binary.chmod(0o755)
+        (self.tmp / "particle_resim_cli").write_text("cli")
+        self.recorded = []
+
+    def backend(self, start_renderer=True, effective="apple9"):
+        def fake(command, log, timeout):
+            self.recorded.append(list(command))
+            folder = pathlib.Path(command[3])
+            folder.mkdir(parents=True, exist_ok=True)
+            if start_renderer:
+                args = folder / "args.txt"
+                subprocess.run([command[2], "--frames", "8"], env=dict(os.environ, F16_FORWARD_ARGS=str(args)), check=True)
+                self.forwarded = args.read_text().splitlines()
+                self.sibling = (pathlib.Path(command[2]).parent / "particle_resim_cli").read_text()
+            (folder / "report.json").write_text(json.dumps({"hardware": {"effective_capabilities": effective}}))
+            (folder / "summary.json").write_text("{}")
+            return 1 if "--control" in command else 0
+        return fake
+
+    def run_key(self, *args, **kwargs):
+        out = self.out()
+        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args,
+                         backend=self.backend(**kwargs))
+        return code, out
+
+    def test_the_tokens(self):
+        self.assertEqual(f16_check.forwarded_tokens(), [])
+        self.assertEqual(f16_check.forwarded_tokens("apple9", ["--no-pipeline-archive"]), ["--no-pipeline-archive", "--force-family", "apple9"])
+
+    def test_a_family_run_gives_the_backend_a_wrapper_that_appends_the_tokens(self):
+        code, out = self.run_key("--family", "apple9", "--extra=--no-pipeline-archive")
+        self.assertEqual(code, 0, self.stderr)
+        self.assertNotEqual(self.recorded[0][2], str(self.binary.resolve()))
+        self.assertEqual(self.forwarded, ["--frames", "8", "--no-pipeline-archive", "--force-family", "apple9"])
+        self.assertEqual(self.sibling, "cli")  # the binary's siblings are reachable next to the wrapper
+        result = json.loads((out / "family-apple9" / "dec-overflow_rig_decal-attached@apple9" / "script-result.json").read_text())
+        self.assertEqual(result["forward"], {"tokens": ["--no-pipeline-archive", "--force-family", "apple9"], "renderer_processes": 2})
+        self.assertFalse(pathlib.Path(self.recorded[0][2]).exists())  # the wrapper directory is removed
+
+    def test_a_family_run_without_a_renderer_process_or_with_a_native_report_is_invalid(self):
+        self.assertEqual(self.run_key("--family", "apple9", start_renderer=False)[0], 6)
+        self.assertEqual(self.run_key("--family", "apple9", effective="apple10")[0], 6)
+
+    def test_control_a_plain_run_gives_the_backend_the_binary(self):
+        self.assertEqual(self.run_key(effective="apple10")[0], 0, self.stderr)
+        self.assertEqual(self.recorded[0][2], str(self.binary.resolve()))
+        self.assertEqual(self.forwarded, ["--frames", "8"])
+
+    def test_a_self_check_key_gets_the_tokens(self):
+        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\nACTIVATES = ['sc']\n")
+        def fake(command, log_path, timeout, expected=0, env=None):
+            self.calls.append(list(command))
+            code = 1 if "--debug-x-corrupt" in command else 0
+            pathlib.Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path(log_path).write_text(f"PARTICLES checks 4 | {'FAIL' if code else 'PASS'}\nEXIT {code}\n")
+            return {"passed": code == expected, "returncode": code, "failures": []}
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--family", "apple9",
+                                   "--extra=--no-pipeline-archive", capture=fake), 0, self.stderr)
+        self.assertEqual(self.calls[0][-3:], ["--no-pipeline-archive", "--force-family", "apple9"])
+        self.assertEqual(self.calls[1][-5:], ["--debug-x-corrupt", "seed", "--no-pipeline-archive", "--force-family", "apple9"])
+
+
+FAKE_RENDERER = """#!/bin/sh
+printf '%s\\n' "$@" > "$F16_FORWARD_ARGS"
+printf 'debug=%s shader=%s\\n' "${MTL_DEBUG_LAYER:-}" "${MTL_SHADER_VALIDATION:-}" > "$F16_FORWARD_ARGS.env"
+[ -n "${F16_FAKE_STDERR:-}" ] && printf '%s\\n' "$F16_FAKE_STDERR" >&2
+exit 0
+"""
+
+
+class ValidateForwarding(Env):
+    """Closure attempt 7 (WP EXCL, decision 2): --validate never reached the script keys (run_script ran the backend with the inherited
+    environment, rows 19/22 did not select them), so no script key ran under the validation layers.  Failing first: before the change
+    the backend got neither VALIDATE_ENV nor --no-pipeline-archive, and a validation message on a renderer's stderr passed."""
+
+    def setUp(self):
+        super().setUp()
+        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
+        self.binary.write_text(FAKE_RENDERER)
+        self.binary.chmod(0o755)
+        self.envs, self.stderr_lines = [], {}
+
+    def backend(self, args=("--frames", "8"), strip=False, stderr=""):
+        def fake(command, log, timeout, env=None):
+            self.envs.append(env)
+            folder = pathlib.Path(command[3])
+            folder.mkdir(parents=True, exist_ok=True)
+            child = dict(os.environ, **(env or {}), F16_FORWARD_ARGS=str(folder / "args.txt"), F16_FAKE_STDERR=stderr)
+            if strip:  # a timing backend: tools/f16_absence.py environment()
+                child = {k: v for k, v in child.items() if k not in ("MTL_DEBUG_LAYER", "MTL_SHADER_VALIDATION")}
+            done = subprocess.run([command[2], *args], env=child, capture_output=True, text=True, check=True)
+            self.stderr_lines[str(folder)] = done.stderr  # the backend still sees the renderer's stderr
+            (folder / "summary.json").write_text("{}")
+            return 1 if "--control" in command else 0
+        return fake
+
+    def run_key(self, *args, **kwargs):
+        out = self.out()
+        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args,
+                         backend=self.backend(**kwargs))
+        return code, out / "dec-overflow_rig_decal-attached@validate"
+
+    def test_the_tokens(self):
+        self.assertEqual(f16_check.forwarded_tokens(validate=True), ["--no-pipeline-archive"])
+        self.assertEqual(f16_check.forwarded_tokens("apple9", ["--x"], True), ["--x", "--no-pipeline-archive", "--force-family", "apple9"])
+
+    def test_a_validate_run_gives_the_backend_the_layers_and_the_wrapper_shader_validation(self):
+        code, folder = self.run_key("--validate")
+        self.assertEqual(code, 0, self.stderr)
+        sync = dict(f16_check.VALIDATE_ENV, **{f16_check.FORWARD_SYNC_ENV: "1"})
+        self.assertEqual(self.envs, [sync] * 2)  # the gate run and the control run
+        # decision D1: a shader-validated non-RT process gets --no-pipeline-archive and --pipeline-sync
+        self.assertEqual((folder / "args.txt").read_text().splitlines(), ["--frames", "8", "--no-pipeline-archive", "--pipeline-sync"])
+        self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=1\n")
+        result = json.loads((folder / "script-result.json").read_text())
+        self.assertEqual(result["validation"]["modes"], {"shader": 1})
+        self.assertEqual(result["validation"]["controls"], {"no-overflow": {"modes": {"shader": 1}, "messages": 0}})
+
+    def test_an_rt_renderer_keeps_shader_validation_with_pipeline_sync(self):
+        # decision D1 (2026-12-06): the API-layer-only rule for `--rt on` is lifted; the RT process gets the same tokens as a non-RT one
+        code, folder = self.run_key("--validate", args=("--rt", "off", "--rt", "on"))
+        self.assertEqual(code, 0, self.stderr)
+        self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=1\n")
+        self.assertEqual((folder / "args.txt").read_text().splitlines(), ["--rt", "off", "--rt", "on", "--no-pipeline-archive", "--pipeline-sync"])
+        self.assertEqual(json.loads((folder / "script-result.json").read_text())["validation"]["modes"], {"shader": 1})
+
+    def test_an_async_readiness_rig_gets_no_pipeline_sync_and_is_judged_on_validation_only(self):
+        self.module("38c", 'KEYS = {"dec-nosync": {"gate": None, "kind": "script", "owner": "38c", "threshold": None, "controls": ["c"], '
+                           '"scene": None, "gated": True, "script": "tools/f16_decal_overflow_check.sh", "rig": "late", "async": True, '
+                           '"async_why": "the rig asserts deferred frames of a run without --pipeline-sync"}}\n'
+                           'ACTIVATES = ["dec-overflow", "dec-nosync"]\n')
+        out = self.out()
+        gate = self.backend(args=("--rt", "on"))
+        def failing(command, log, timeout, env=None):   # the backend's own verdict fails: set aside under --validate
+            gate(command, log, timeout, env)
+            return 1
+        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-nosync", "--validate", backend=failing)
+        self.assertEqual(code, 0, self.stderr)
+        folder = out / "dec-nosync@validate"
+        self.assertEqual(self.envs[0][f16_check.FORWARD_SYNC_ENV], "0")
+        self.assertEqual((folder / "args.txt").read_text().splitlines(), ["--rt", "on", "--no-pipeline-archive"])
+        self.assertEqual((folder / "args.txt.env").read_text(), "debug=1 shader=1\n")
+        self.assertEqual(json.loads((folder / "script-result.json").read_text())["judged"], "validation-only")
+        # control: without --validate the same key is judged by its backend (exit 1 fails it)
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-nosync", backend=failing), 1)
+        # control: a validation message still fails the async key
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-nosync", "--validate",
+                                   backend=self.backend(stderr="Metal Validation Error: x")), 6)
+
+    def test_async_needs_async_why_true_and_a_script_key(self):
+        base = ('"x": {"gate": None, "kind": "script", "owner": "38c", "threshold": None, "controls": [], "scene": None, "gated": True, '
+                '"script": "tools/a.sh", "rig": "r"')
+        for extra in (', "async": True', ', "async_why": "w"', ', "async": "yes", "async_why": "w"', ', "async": True, "async_why": ""',
+                      ', "async": True, "async_why": "a\\nb"'):
+            self.module("38c", f"KEYS = {{{base}{extra}}}}}\n")
+            with self.assertRaises(f16_check.RegistryError, msg=extra):
+                f16_check.load_registry(self.keys)
+        self.module("38c", 'KEYS = {"x": {"gate": None, "kind": "capture", "owner": "38c", "threshold": None, "controls": [], "scene": "s", '
+                           '"gated": True, "async": True, "async_why": "w"}}\n')
+        with self.assertRaises(f16_check.RegistryError):
+            f16_check.load_registry(self.keys)
+        self.module("38c", f'KEYS = {{{base}, "async": True, "async_why": "deferred frames"}}}}\n')
+        self.assertTrue(f16_check.load_registry(self.keys).keys["x"]["async"])
+
+    def test_a_validation_message_on_the_renderer_stderr_fails_the_key(self):
+        code, folder = self.run_key("--validate", stderr="-[MTLDebugRenderCommandEncoder draw]: Metal Validation Error: x")
+        self.assertEqual(code, 6)
+        self.assertIn("Metal Validation Error", (folder / "validate-log.txt").read_text())
+        # the copy does not take the stream from the backend
+        self.assertTrue(any("Metal Validation Error" in text for text in self.stderr_lines.values()), self.stderr_lines)
+
+    def test_a_backend_that_strips_the_layers_is_not_a_validated_run(self):
+        code, folder = self.run_key("--validate", strip=True)
+        self.assertEqual(code, 6)
+        self.assertEqual(json.loads((folder / "script-result.json").read_text())["validation"]["modes"], {"none": 1})
+
+    def test_control_without_validate_the_backend_gets_no_environment(self):
+        out = self.out()
+        code = self.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached",
+                         backend=self.backend(stderr="Metal Validation Error: x"))
+        self.assertEqual(code, 0, self.stderr)
+        self.assertEqual(self.envs, [None, None])
+
+    def test_a_self_check_gate_run_is_judged_and_an_rt_command_keeps_shader_validation(self):
+        self.module("31b", f"KEYS = {{{SELF_CHECK_KEY}}}\nACTIVATES = ['sc']\n")
+        envs = []
+        def fake(command, log_path, timeout, expected=0, env=None):
+            envs.append(env)
+            code = 1 if "--debug-x-corrupt" in command else 0
+            pathlib.Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+            extra = "Metal Validation Error: y\n" if self.dirty and not code else ""
+            pathlib.Path(log_path).write_text(f"{extra}PARTICLES checks 4 | failures {code} | {'FAIL' if code else 'PASS'}\nEXIT {code}\n")
+            return {"passed": code == expected, "returncode": code, "failures": []}
+        self.dirty = True
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--validate", capture=fake), 6)
+        self.dirty = False
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "sc", "--validate",
+                                   "--extra=--rt", "--extra=on", capture=fake), 0, self.stderr)
+        self.assertEqual(envs[0], f16_check.VALIDATE_ENV)
+        self.assertEqual(envs[-1], f16_check.VALIDATE_ENV)   # decision D1: an RT command keeps shader validation
+
+
+# WP EXCL decision 1: the message forms of one process of reactive-pane-denoised@validate on the device (MetalFX 41.1; the run of
+# build/excl-device/dn, closure attempt 7), with the engine's encode markers.
+MFX_PID, MFX_TID = "64598", "87027654"
+MFX_INVALID_LOAD = "\n".join([
+    "=" * 65,
+    "Invalid Metal usage: Invalid load in 'device' or 'constant' address space at offset 12672, executing compute function: "
+    '"Conv3x3Stride1U8" ',
+    "MTLBuffer: <no label>, length:12672,  gpuAddress: 0x12a1010440c600, resident:Read Write",
+    "",
+    'pipeline: "(null)", pipeline UID: "94204E38DF53441728139A4A33D463DDE1B80648DE76C53FDF04993A36EBDAB8"',
+    "",
+    'Error detected in dispatchThreadgroups:threadsPerThreadgroup: in encoder with label "<no label>"',
+    "GPU stack trace:",
+    "The Metal library doesn't contain debug info. Please recompile with -gline-tables-only or -Zi, depending on your compiler, to obtain "
+    "a GPU stack trace for this error",
+    "",
+    "MTLBuffer allocated here: ",
+    "0   MetalFX                             0x000000026a899dd8 -[Conv3x3Stride1 createBuffers] + 836",
+    "1   MetalFX                             0x000000026a899388 -[Conv3x3Stride1 initWithDescriptor:library:] + 188",
+    "2   MetalFX                             0x000000026a831da0 -[UBFNet setupModelWithLibrary:] + 2096",
+    "3   MetalFX                             0x000000026a83089c -[UBFNet initWithDevice:library:descriptor:residencySet:] + 232",
+    "6   phosphor                            0x0000000100f9f700 phosphor::pipe::CompileQueue::workerMain(unsigned int) + 656",
+    "=" * 65])
+
+
+def mfx_nslog(message, tid=MFX_TID):
+    return f"2026-12-07 02:44:58.462 phosphor[{MFX_PID}:{tid}] {message}"
+
+
+MFX_REDUNDANT = mfx_nslog("Compute Command Encoder Set Compute Pipeline State Validation") + "\nRedundant call to setComputePipelineState."
+MFX_PROCESS = "\n".join([
+    mfx_nslog("Metal API Validation Enabled", "87027250"),
+    mfx_nslog("[MetalFX] UBFNet fused-MXU path ACTIVE (Metal4; NHWC-native)", "87027669"),
+    mfx_nslog("[MetalFX] dBFNet fused-MXU path ACTIVE (Metal4; NHWC-native)", "87027669"),
+    f"METALFX-ENCODE begin denoised thread {MFX_TID}", MFX_REDUNDANT, MFX_REDUNDANT, MFX_REDUNDANT, f"METALFX-ENCODE end denoised thread {MFX_TID}",
+    MFX_INVALID_LOAD, "",
+    f"METALFX-ENCODE begin denoised thread {MFX_TID}", MFX_REDUNDANT, f"METALFX-ENCODE end denoised thread {MFX_TID}", MFX_INVALID_LOAD,
+    "EXIT 0"])
+
+
+class MetalfxDefectAllowlist(Env):
+    """WP EXCL decision 1 (orchestrator, 2026-12-07): the MetalFX denoised scaler's framework-defect messages under shader validation
+    are removed for ONE step (--metalfx-defect-allowlist, reactive-pane-denoised only), each form only with its MetalFX identifiers; any
+    other message keeps the key red.  Failing first: without the option the same log fails the key (code 6)."""
+
+    def problems(self, text, version=None):
+        folder = self.tmp / f"v{self.out_counter}"
+        self.out_counter += 1
+        folder.mkdir(parents=True)
+        defect = {}
+        if version is None:   # the device's version (41.1); a host without MetalFX (Linux CI) reads "unknown"
+            version = "41.1"
+        with mock.patch.object(f16_check, "metalfx_framework_version", lambda: version):
+            return f16_check.backend_validation_problems(folder, {"shader": 1}, text, 0, defect), defect
+
+    def test_the_three_forms_with_their_identifiers_are_removed_and_counted(self):
+        problems, defect = self.problems(MFX_PROCESS)
+        self.assertEqual(problems, [])
+        self.assertEqual(defect["counts"], {MFX_PID: {"invalid_load_conv3x3stride1u8": 2, "redundant_set_compute_pipeline_state": 4,
+                                                      "metalfx_info": 2, "encode_brackets": 2}})
+        self.assertRegex(defect["metalfx_version"], r"^(\d+(\.\d+)*|unknown)$")
+
+    def problems_on(self, text, version="41.1"):
+        return self.problems(text, version)
+
+    def test_an_unverified_metalfx_version_keeps_the_step_red(self):
+        # review 4: the allowlist applies only on the versions metalfx_lifetime verifies (40.9, 41.1)
+        for version in ("40.9", "41.1"):
+            self.assertEqual(self.problems_on(MFX_PROCESS, version)[0], [], version)
+        problems, defect = self.problems_on(MFX_PROCESS, "42.0")
+        self.assertIn("unverified MetalFX version 42.0", problems[0])
+        self.assertEqual(len(problems), 2, problems)   # and every MetalFX message stays a message
+        self.assertNotIn("counts", defect)
+
+    def test_the_invalid_load_must_be_the_observed_buffer_and_offset(self):
+        for name, old, new in (("another offset", "at offset 12672, executing", "at offset 4096, executing"),
+                               ("another buffer", "length:12672,", "length:65536,")):
+            problems, _ = self.problems_on(MFX_PROCESS.replace(old, new, 1))
+            self.assertEqual(len(problems), 1, name)
+
+    def test_interleaved_brackets_of_two_threads_are_not_an_error(self):
+        other = "87029999"
+        text = "\n".join([f"METALFX-ENCODE begin denoised thread {MFX_TID}", f"METALFX-ENCODE begin denoised thread {other}",
+                          MFX_REDUNDANT, MFX_REDUNDANT.replace(MFX_TID, other), f"METALFX-ENCODE end denoised thread {MFX_TID}",
+                          MFX_REDUNDANT.replace(MFX_TID, other), f"METALFX-ENCODE end denoised thread {other}", "EXIT 0"])
+        problems, defect = self.problems_on(text)
+        self.assertEqual(problems, [])
+        self.assertEqual(defect["counts"][MFX_PID]["redundant_set_compute_pipeline_state"], 3)
+        self.assertEqual(defect["counts"][MFX_PID]["encode_brackets"], 2)
+        # control: the warning of the first thread after its end is a message
+        problems, _ = self.problems_on(text.replace(
+            f"{MFX_REDUNDANT.replace(MFX_TID, other)}\nMETALFX-ENCODE end denoised thread {other}",
+            f"{MFX_REDUNDANT}\nMETALFX-ENCODE end denoised thread {other}"))
+        self.assertEqual(len(problems), 1)
+
+    def test_a_doctored_log_with_one_extra_non_metalfx_message_fails(self):
+        extra = mfx_nslog("Compute Command Encoder Set Buffer Validation") + "\nbuffer index 3 out of range."
+        problems, _ = self.problems(MFX_PROCESS.replace("EXIT 0", extra + "\nEXIT 0"))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("2 Metal validation or unexpected log message(s)", problems[0])
+
+    def test_a_form_without_its_metalfx_identifiers_stays_a_message(self):
+        cases = {
+            "the warning outside the encode markers": MFX_PROCESS.replace("EXIT 0", MFX_REDUNDANT + "\nEXIT 0"),
+            "the warning on another thread inside the markers": MFX_PROCESS.replace(
+                f"METALFX-ENCODE begin denoised thread {MFX_TID}\n{MFX_REDUNDANT}\nMETALFX",
+                f"METALFX-ENCODE begin denoised thread {MFX_TID}\n{MFX_REDUNDANT.replace(MFX_TID, '1')}\nMETALFX"),
+            "an invalid load in another function": MFX_PROCESS.replace('"Conv3x3Stride1U8" \nMTLBuffer', '"forward_lit" \nMTLBuffer', 1),
+            "an invalid load on a buffer MetalFX did not allocate": MFX_PROCESS.replace(
+                "0   MetalFX                             0x000000026a899dd8 -[Conv3x3Stride1 createBuffers] + 836",
+                "0   phosphor                            0x000000026a899dd8 phosphor::GpuMemory::newBuffer + 836", 1),
+            "an unbalanced encode marker": MFX_PROCESS.replace(f"METALFX-ENCODE end denoised thread {MFX_TID}\n{MFX_INVALID_LOAD}\nEXIT",
+                                                               f"{MFX_INVALID_LOAD}\nEXIT"),
+            "another MetalFX line": MFX_PROCESS.replace("EXIT 0", mfx_nslog("[MetalFX] fallback path ACTIVE") + "\nEXIT 0"),
+        }
+        for name, text in cases.items():
+            problems, _ = self.problems(text)
+            self.assertEqual(len(problems), 1, name)
+
+    def run_key(self, *args, stderr=MFX_PROCESS):
+        out = self.out()
+        envs = []
+        test = self
+
+        def fake(command, log, timeout, env=None):
+            envs.append(env)
+            folder = pathlib.Path(command[3])
+            folder.mkdir(parents=True, exist_ok=True)
+            child = dict(os.environ, **(env or {}), F16_FORWARD_ARGS=str(folder / "args.txt"), F16_FAKE_STDERR=stderr)
+            subprocess.run([command[2], "--frames", "8"], env=child, capture_output=True, text=True, check=True)
+            (folder / "summary.json").write_text("{}")
+            return 1 if "--control" in command else 0
+
+        with mock.patch.object(f16_check, "METALFX_DEFECT_KEYS", ("dec-overflow/rig=decal-attached",)), \
+                mock.patch.object(f16_check, "metalfx_framework_version", lambda: "41.1"):
+            code = test.main("--run", "--expect", "green", "--out", str(out), "--only", "dec-overflow/rig=decal-attached", *args, backend=fake)
+        return code, out / "dec-overflow_rig_decal-attached@validate", envs
+
+    def setUp(self):
+        super().setUp()
+        self.module("38c", 'KEYS = {}\nACTIVATES = ["dec-overflow"]\n')
+        self.binary.write_text(FAKE_RENDERER)
+        self.binary.chmod(0o755)
+
+    def test_the_step_is_green_with_the_option_and_red_without_it(self):
+        code, folder, envs = self.run_key("--validate", "--metalfx-defect-allowlist")
+        self.assertEqual(code, 0, self.stderr)
+        self.assertTrue(envs and all(env.get("PHOSPHOR_METALFX_ENCODE_MARKERS") == "1" for env in envs), envs)
+        result = json.loads((folder / "script-result.json").read_text())
+        self.assertEqual(result["validation"]["metalfx_defect"]["counts"][MFX_PID]["redundant_set_compute_pipeline_state"], 4)
+        self.assertEqual(result["validation"]["controls"]["no-overflow"]["messages"], 0)
+        # failing first: the same log without the option fails the key, and the renderer gets no markers
+        code, _, envs = self.run_key("--validate")
+        self.assertEqual(code, 6)
+        self.assertTrue(all("PHOSPHOR_METALFX_ENCODE_MARKERS" not in env for env in envs))
+        # one extra non-MetalFX message keeps the step red with the option
+        code, _, _ = self.run_key("--validate", "--metalfx-defect-allowlist",
+                                  stderr=MFX_PROCESS.replace("EXIT 0", "-[MTLDebugComputeCommandEncoder x]: Metal Validation Error: y\nEXIT 0"))
+        self.assertEqual(code, 6)
+
+    def test_the_option_is_refused_outside_its_scope(self):
+        self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
+                                   "--validate", "--metalfx-defect-allowlist"), 2)   # not a MetalFX defect key
+        self.assertIn("--metalfx-defect-allowlist needs --validate", self.stderr)
+        with mock.patch.object(f16_check, "METALFX_DEFECT_KEYS", ("dec-overflow/rig=decal-attached",)):
+            self.assertEqual(self.main("--run", "--expect", "green", "--out", str(self.out()), "--only", "dec-overflow/rig=decal-attached",
+                                       "--metalfx-defect-allowlist"), 2)   # without --validate
+        self.assertEqual(f16_check.METALFX_DEFECT_KEYS, ("reactive-pane-denoised",))
 
 
 def kind_module(kind, passes, extra=""):

@@ -117,6 +117,7 @@ class Result(typing.NamedTuple):
     returncode: typing.Optional[int]
     text: str
     report: typing.Optional[dict]
+    command: tuple = ()  # closure attempt 7 (WP EXCL): f16_check.process_fallback_draws judges the captured frames of this command
 
 
 # --- the commands (frozen by brief 33a1, pinned through the launcher by brief 33a's doctest) -----------------------------------------------
@@ -286,7 +287,7 @@ def run_renderer(command, folder, deadline, timeout):
                                         check=False).returncode
         except subprocess.TimeoutExpired:
             returncode = None
-    return Result(returncode, log.read_text(errors="replace"), read_report_file(folder))
+    return Result(returncode, log.read_text(errors="replace"), read_report_file(folder), tuple(command))
 
 
 def process_problems(result):
@@ -301,7 +302,7 @@ def process_problems(result):
         problems.append(f"the last EXIT line ({exit_lines[-1] if exit_lines else 'missing'}) differs from the return code {result.returncode}")
     if result.returncode != 0:
         problems.append(f"return code {result.returncode}, expected 0")
-    draws = f16_check.fallback_draws(result.text)
+    draws = f16_check.process_fallback_draws(result.text, result.report, result.command)  # closure attempt 7 (WP EXCL)
     if draws is None or draws > 0:
         problems.append(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
     if result.report is None:
@@ -445,7 +446,7 @@ def overflow_run_problems(result, frames):  # ticket 33b (brief 33b1)
     exit_lines = [m.group(1) for m in (EXIT_LINE.match(line) for line in result.text.splitlines()) if m]
     if not exit_lines or int(exit_lines[-1]) != result.returncode:
         problems.append(f"the last EXIT line ({exit_lines[-1] if exit_lines else 'missing'}) differs from the return code {result.returncode}")
-    draws = f16_check.fallback_draws(result.text)
+    draws = f16_check.process_fallback_draws(result.text, result.report, result.command)  # closure attempt 7 (WP EXCL)
     if draws is None or draws > 0:
         problems.append(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
     if result.report is None:

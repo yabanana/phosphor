@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <chrono>
 #include <thread>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -19,6 +21,9 @@
 #define PHOSPHOR_HAS_METALFX_DENOISED 1
 #include <MetalFX/MTL4FXTemporalDenoisedScaler.hpp>
 #include <MetalFX/MTLFXTemporalDenoisedScaler.hpp>
+#if defined(__APPLE__)
+#include <pthread.h> // pthread_threadid_np (the encode markers, WP EXCL)
+#endif
 #else
 #define PHOSPHOR_HAS_METALFX_DENOISED 0
 #endif
@@ -34,6 +39,23 @@ bool finiteMatrix(const std::array<float,16>& m) {
 pipe::PipelineDesc packPipeline(const char* name) {
     pipe::PipelineDesc d;d.kind=pipe::PipelineKind::Compute;d.label=name;d.functions={name,"",""};return d;
 }
+#if PHOSPHOR_HAS_METALFX_DENOISED
+// WP EXCL decision 1 (closure attempt 7): PHOSPHOR_METALFX_ENCODE_MARKERS=1 brackets MetalFX's encode call on stderr with the calling
+// thread (NSLog's thread id), so tools/f16_check.py --metalfx-defect-allowlist attributes the API layer's messages logged inside the
+// call to MetalFX's own encoder (the messages carry no encoder label).  pthread_threadid_np is Darwin-only (the Linux syntax check
+// has the MetalFX headers but not it).
+bool encodeMarkers() {
+    static const bool on=[]{const char* v=std::getenv("PHOSPHOR_METALFX_ENCODE_MARKERS");return v&&v[0]=='1'&&v[1]=='\0';}();
+    return on;
+}
+unsigned long long encodeThread() {
+#if defined(__APPLE__)
+    u64 id=0;pthread_threadid_np(nullptr,&id);return static_cast<unsigned long long>(id);
+#else
+    return 0;
+#endif
+}
+#endif
 }
 
 struct MetalfxDenoise::Impl {
@@ -575,7 +597,10 @@ struct MetalfxDenoise::Impl {
         s->setWorldToViewMatrix(worldToView);s->setViewToClipMatrix(viewToClip);
         auto* cmd=static_cast<MTL4::CommandBuffer*>(ctx.commandBuffer());auto* fence=static_cast<MTL::Fence*>(ctx.externalFence());
         if(!cmd||!fence)throw std::logic_error("Denoised effect requires the render graph External boundary");
-        s->setFence(fence);s->encodeToCommandBuffer(cmd);v.used=true;
+        s->setFence(fence);
+        if(encodeMarkers())std::fprintf(stderr,"METALFX-ENCODE begin denoised thread %llu\n",encodeThread());
+        s->encodeToCommandBuffer(cmd);v.used=true;
+        if(encodeMarkers())std::fprintf(stderr,"METALFX-ENCODE end denoised thread %llu\n",encodeThread());
         histories.read(frame.view,frame.index+1);histories.write(frame.view,frame.index+1,frame.viewToClip.data());
         ++stats.encodedFrames;if(reset)++stats.resets;
 #else
