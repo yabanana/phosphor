@@ -1,0 +1,121 @@
+# F16.46 R7 harvest list (closure attempt 7, branch closure/a7-r7, HEAD 0c12eaaa): the pipeline descriptors the R7 hold rigs request
+# and the merged shaders/pipelines.mtl4-json lacks.  For the owner of the archive harvest; this branch changes no archive.
+# Binary: build/release/phosphor sha256 2305352859307fc562ff7aac8ffaaf31dbfc627a4c3dd4cab011e2437fbe051e (M5 Max, 2026-12-10).
+# Archive compared: shaders/pipelines.mtl4-json of the merged tree (phase/f16 865c6659, HARV round 1, last changed in 648ba4d5),
+#   2520 descriptors (compute 1616, mesh_render 181, render 629, tile_render 94), sha256 a0743432040acc1ccaaf7a7b500e65db4e8903f1b8f6ca15c4e2e4d250978e91.
+# Method (build/r7-resume.noindex/tools, not committed): hold_harvest.zsh runs each scenario twice without validation layers, with
+#   --scene procedural --bench 2 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi
+#   --gi-grid 16x8x16 --gi-rays 64 --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720
+#   --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --transparency on --transmission auto|raster --material-toggle-every 30
+#   --frames 200 --warmup 20 --offscreen --debug-meshlets 1 --debug-meshlets-corrupt count (forced overflow; EXIT 1 by design):
+#   once against the archive (the 'Pipeline archive miss' lines) and once with --harvest-pipelines.  hold_union.py / hold_new_desc.py
+#   compare the harvests with the archive by the semantic identity of tools/filter_pipeline_harvest.py (labels ignored).
+# Scenario = route-toggle/hold=K (solo = route-toggle/solo=1, the BLEND-only reference); -raster = --transmission raster.
+#
+# Per scenario: archive run (requests, archive misses, linked pipelines -- compiled by policy, never archived) | harvest absent
+#   solo               requests 205, archive misses 0, linked 18 | 295 descriptors in the harvest, 9 not in the archive
+#   trans              requests 205, archive misses 0, linked 18 | 295 descriptors in the harvest, 9 not in the archive
+#   liquid             requests 206, archive misses 0, linked 18 | 296 descriptors in the harvest, 9 not in the archive
+#   thick              requests 206, archive misses 0, linked 18 | 296 descriptors in the harvest, 9 not in the archive
+#   spawn              requests 205, archive misses 0, linked 18 | 295 descriptors in the harvest, 9 not in the archive
+#   own                requests 205, archive misses 0, linked 18 | 295 descriptors in the harvest, 9 not in the archive
+#   move               requests 205, archive misses 0, linked 18 | 295 descriptors in the harvest, 9 not in the archive
+#   rebuild            requests 205, archive misses 0, linked 18 | 295 descriptors in the harvest, 9 not in the archive
+#   sheen              requests 205, archive misses 23, linked 18 | 295 descriptors in the harvest, 30 not in the archive
+#   tt                 requests 208, archive misses 16, linked 18 | 299 descriptors in the harvest, 23 not in the archive
+#   nb-spawn           requests 201, archive misses 0, linked 16 | 291 descriptors in the harvest, 4 not in the archive
+#   nb-rebuild         requests 201, archive misses 0, linked 16 | 291 descriptors in the harvest, 4 not in the archive
+#   nb-spawn-raster    requests 196, archive misses 0, linked 16 | 286 descriptors in the harvest, 2 not in the archive
+#   nb-rebuild-raster  requests 196, archive misses 0, linked 16 | 286 descriptors in the harvest, 2 not in the archive
+#
+# Reading:
+# - Only hold=sheen and hold=tt miss the archive (23 / 16 lookups): their scenes carry a feature union no archived scene has (SHEEN,
+#   c22=100; the texture-transform marker), so the union-keyed opaque pipelines (visibility resolve/tile, DI kernels, lobe denoisers,
+#   reflection composite, material guides, the overflow fallbacks and their overflow-skip twins) are compiled at load: the 34 rows
+#   'c28 NO' below plus their c28 overflow-skip twins.  restir_di_shade_rt_lobe is linked (never archived).
+#   On a cold Metal compiler cache this took 9.6 s / 7.0 s of compiler time (warm 2.4 s) and delayed the routed hold (applied at frame
+#   346 / 334): see R7.md, O7.  Harvesting these rows into the archive is the fix for that load cost.
+# - Every other scenario misses nothing: each absent descriptor is either a linked Transparency lit rt pair (4 per scenario, c28 9/11,
+#   15 under raster) or an overflow-skip twin / tskip vertex form with no archive miss in the same-args archive run (every non-linked
+#   lookup there hit); adding them would change no lookup of these rigs.
+# - The same harvests against the pre-merge archive of 4bb1bc88 (2830 descriptors) give the same counts in every scenario: HARV round 1
+#   neither added nor dropped any of these rows.  The earlier harvest (pre-merge binary, 8 scenarios, rows not kept) counted 18 absent,
+#   all c28: consistent with solo 9 + the trans group 9 here.
+#
+# union: 75 descriptors not in the archive, 41 specialise constant 28 (c28 NO: sheen 21, tt 13)
+# kind | functions [constant 28] [constant 22 = feature union] | specialises c28 | scenarios
+compute | denoise_atrous_guide4_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | denoise_atrous_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | denoise_atrous_tile1_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | denoise_atrous_tile2_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | denoise_temporal_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | material_lighting_guides [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | material_lighting_guides [no c28] [c22={'data': 96}] | c28 NO | tt
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 96}] | c28 NO | tt
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 96}] | c28 NO | tt
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 96}] | c28 NO | tt
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 96}] | c28 NO | tt
+compute | phx_exact::visibility_lit_resolve [no c28] [c22={'data': 96}] | c28 NO | tt
+compute | phx_exact::visibility_resolve [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | phx_exact::visibility_resolve [no c28] [c22={'data': 96}] | c28 NO | tt
+compute | reflection_composite_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | restir_di_candidates_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | restir_di_shade_rt_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | restir_di_spatial_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+compute | restir_di_temporal_lobe [no c28] [c22={'data': 100}] | c28 NO | sheen
+mesh_render | transparency_lit_rt_fs [c28={'data': 11}] [c22={'data': 100}] | c28 yes | sheen
+mesh_render | transparency_lit_rt_fs [c28={'data': 11}] [c22={'data': 32}] | c28 yes | solo
+mesh_render | transparency_lit_rt_fs [c28={'data': 11}] [c22={'data': 96}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild,nb-spawn,nb-rebuild
+mesh_render | transparency_lit_rt_fs [c28={'data': 11}] [c22={'data': 96}] | c28 yes | tt
+mesh_render | transparency_lit_rt_fs [c28={'data': 15}] [c22={'data': 96}] | c28 yes | nb-spawn-raster,nb-rebuild-raster
+mesh_render | transparency_lit_rt_fs [c28={'data': 9}] [c22={'data': 100}] | c28 yes | sheen
+mesh_render | transparency_lit_rt_fs [c28={'data': 9}] [c22={'data': 32}] | c28 yes | solo
+mesh_render | transparency_lit_rt_fs [c28={'data': 9}] [c22={'data': 96}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild
+mesh_render | transparency_lit_rt_fs [c28={'data': 9}] [c22={'data': 96}] | c28 yes | tt
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 100}] | c28 NO | sheen
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 100}] + forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | sheen
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 100}] + forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 100}] | c28 yes | sheen
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 32}] + forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | solo
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 32}] + forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 32}] | c28 yes | solo
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 96}] | c28 NO | tt
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | tt
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 3}] | c28 yes | nb-spawn,nb-rebuild
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 96}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild
+render | forward_di_receiver_guide_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 96}] | c28 yes | tt
+render | forward_fs [no c28] [c22={'data': 100}] | c28 NO | sheen
+render | forward_fs [no c28] [c22={'data': 511}] | c28 NO | tt
+render | forward_fs [no c28] [c22={'data': 96}] | c28 NO | tt
+render | forward_surface_lit_fs [no c28] [c22={'data': 100}] | c28 NO | sheen
+render | forward_surface_lit_fs [no c28] [c22={'data': 100}] + forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | sheen
+render | forward_surface_lit_fs [no c28] [c22={'data': 100}] + forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 100}] | c28 yes | sheen
+render | forward_surface_lit_fs [no c28] [c22={'data': 32}] + forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | solo
+render | forward_surface_lit_fs [no c28] [c22={'data': 32}] + forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 32}] | c28 yes | solo
+render | forward_surface_lit_fs [no c28] [c22={'data': 96}] | c28 NO | tt
+render | forward_surface_lit_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild
+render | forward_surface_lit_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | tt
+render | forward_surface_lit_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 3}] | c28 yes | nb-spawn,nb-rebuild
+render | forward_surface_lit_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 96}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild
+render | forward_surface_lit_fs [no c28] [c22={'data': 96}] + forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 96}] | c28 yes | tt
+render | forward_surface_tskip_vs [c28={'data': 1}] | c28 yes | tt
+render | forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 100}] | c28 yes | sheen
+render | forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 32}] | c28 yes | solo
+render | forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 96}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild
+render | forward_surface_tskip_vs [c28={'data': 3}] [c22={'data': 96}] | c28 yes | tt
+render | transparency_lit_rt_fs [c28={'data': 11}] [c22={'data': 100}] + transparency_vs [c28={'data': 11}] [c22={'data': 100}] | c28 yes | sheen
+render | transparency_lit_rt_fs [c28={'data': 11}] [c22={'data': 32}] + transparency_vs [c28={'data': 11}] [c22={'data': 32}] | c28 yes | solo
+render | transparency_lit_rt_fs [c28={'data': 11}] [c22={'data': 96}] + transparency_vs [c28={'data': 11}] [c22={'data': 96}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild,nb-spawn,nb-rebuild
+render | transparency_lit_rt_fs [c28={'data': 11}] [c22={'data': 96}] + transparency_vs [c28={'data': 11}] [c22={'data': 96}] | c28 yes | tt
+render | transparency_lit_rt_fs [c28={'data': 15}] [c22={'data': 96}] + transparency_vs [c28={'data': 15}] [c22={'data': 96}] | c28 yes | nb-spawn-raster,nb-rebuild-raster
+render | transparency_lit_rt_fs [c28={'data': 9}] [c22={'data': 100}] + transparency_vs [c28={'data': 9}] [c22={'data': 100}] | c28 yes | sheen
+render | transparency_lit_rt_fs [c28={'data': 9}] [c22={'data': 32}] + transparency_vs [c28={'data': 9}] [c22={'data': 32}] | c28 yes | solo
+render | transparency_lit_rt_fs [c28={'data': 9}] [c22={'data': 96}] + transparency_vs [c28={'data': 9}] [c22={'data': 96}] | c28 yes | trans,liquid,thick,spawn,own,move,rebuild
+render | transparency_lit_rt_fs [c28={'data': 9}] [c22={'data': 96}] + transparency_vs [c28={'data': 9}] [c22={'data': 96}] | c28 yes | tt
+tile_render | visibility_tile [no c28] [c22={'data': 100}] | c28 NO | sheen
+tile_render | visibility_tile [no c28] [c22={'data': 511}] | c28 NO | tt
+tile_render | visibility_tile [no c28] [c22={'data': 96}] | c28 NO | tt
