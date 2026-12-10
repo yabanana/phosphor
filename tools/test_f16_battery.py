@@ -1410,15 +1410,15 @@ class Rows6And23(TmpCase):
         for argv in (apple9, overflow):
             self.assertEqual(argv[argv.index("--warmup") + 1], "0")
 
-    def write_twin(self, report, alloc, trace=(), extra_lines=()):
+    def write_twin(self, report, alloc, trace=(), extra_lines=(), exit_code=0):
         """A 23.2 twin: `<stem>.o7.json` with `alloc` and its `<stem>.o7.log` holding one trace line per (frame, label) of `trace`
-        (src/platform/metal/gpu_memory.cpp's format; frame None = a binary without the frame index) and `extra_lines`."""
+        (src/platform/metal/gpu_memory.cpp's format; frame None = a binary without the frame index), `extra_lines` and the EXIT line."""
         report = Path(report)
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text(json.dumps({"gpu_allocations": alloc}))
         lines = [f"[INFO] [t] gpu_memory.cpp:170: GPU allocation {i}{'' if frame is None else f' (frame {frame})'}: Buffers '{label}' 64 bytes"
                  for i, (frame, label) in enumerate(trace, 1)]
-        Path(f16_o7_shim.twin_log(report)).write_text("\n".join([*lines, *extra_lines, "EXIT 0"]) + "\n")
+        Path(f16_o7_shim.twin_log(report)).write_text("\n".join([*lines, *extra_lines, f"EXIT {exit_code}"]) + "\n")
 
     def test_row_23_1_classes_script_twins_per_report_and_variants_per_folder(self):
         reg, check, keys18 = self.o7_fixture()
@@ -1537,6 +1537,112 @@ class Rows6And23(TmpCase):
             self.assertIn(got[name][0], fb.FAIL_CLASSES, name)
         for name in ("zero", "window", "activation"):
             self.assertNotIn(got[name][0], fb.FAIL_CLASSES, name)
+
+    def test_o7_first_activation_ends_at_its_apply_frame_and_a_cut_schedule_is_never_a_pass(self):
+        """Review 2 of WP EXCL (findings 1 and 2).  With the held-edit deferral (src/testbench/toggle_schedule.h) the gate line's held-frames
+        count the whole run, and a held edit that never applies ends the run in an ACTIVATION RIG TIMEOUT.  Failing first (before the fix):
+        `total-held`, `cut-timeout`, `cut-bound`, `cut-noapply` and `cut-applies0` were O7-ACTIVATION, the window [T1, T1 + total held]
+        covering the rest of the run."""
+        d = self.dir / "cut"
+        toggles = [f"[INFO] [t] engine.cpp:1613: Bench toggle (frame {frame})" for frame in (150, 300, 450, 600)]
+        listed = lambda *pairs: [f"TRANSPARENCY-ACTIVATION frame {f} | allocations {n} | measured 1" for f, n in pairs]   # noqa: E731
+        gate = lambda held, applies: (f"TRANSPARENCY-GATE held-frames {held} | applies {applies} | applied-absent-frames 0 | "   # noqa: E731
+                                      f"uncovered-blend-frames 0 | activation-allocations 2")
+        window = [(0, "A"), (1, "B")]
+        first = window + [(150, "Transparency counters"), (200, "Transient heap")]   # the held edit at 150 applies at 200
+        quiet = (5, first + [(320, "Transient heap")])                                  # an unrelated allocation after the apply
+        timeout_ended = "ACTIVATION RIG TIMEOUT key=activation-toggle held=571 frame=719 (the run ended)"
+        timeout_bound = "ACTIVATION RIG TIMEOUT key=activation-toggle held=900 frame=1049"
+        cases = {
+            # the first activation held 50 frames and applied at 200: window [150, 200]
+            "held-first": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1)], 0),
+            # a later held edit lengthens the gate line's total to 301: the old window [150, 451] swallowed the frame-320 growth
+            "total-held": (*quiet, [*toggles, *listed((150, 1), (200, 1)), gate(301, 2)], 0),
+            # no later held edit: the same unrelated growth is outside [150, 200] either way
+            "late-after-apply": (*quiet, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1)], 0),
+            # the cut schedules: each line of evidence alone, then the run of the review (held to the end of the run)
+            "cut-timeout": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1), timeout_ended], 1),
+            "cut-bound": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1), timeout_bound], 1),
+            "cut-applies0": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(571, 0)], 0),
+            "cut-noapply": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(571, 1)], 0),
+            "cut-review": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(571, 0), timeout_ended], 1),
+            # a gate line without held frames: the edit applied at once (a declared scene), the window is the toggle frame alone
+            "immediate": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(0, 0)], 0),
+        }
+        got, facts = {}, {}
+        for name, (alloc, trace, lines, code) in cases.items():
+            self.write_twin(d / name / "report.o7.json", alloc, trace, lines, exit_code=code)
+            facts[name] = {}
+            got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log", facts=facts[name])
+        self.assertEqual({k: v[0] for k, v in got.items()},
+                         {"held-first": "O7-ACTIVATION", "total-held": "O7-LATE", "late-after-apply": "O7-LATE", "cut-timeout": "O7-CUT",
+                          "cut-bound": "O7-CUT", "cut-applies0": "O7-CUT", "cut-noapply": "O7-CUT", "cut-review": "O7-CUT",
+                          "immediate": "O7-ACTIVATION"})
+        self.assertIn("first activation frames [150, 200]", got["held-first"][1])
+        self.assertEqual((facts["held-first"]["held"], facts["held-first"]["held_total"]), (50, 50))
+        self.assertEqual((facts["total-held"]["held"], facts["total-held"]["held_total"]), (50, 301))   # the first activation's, the total
+        self.assertIn("LATE against the first activation [150, 200]", got["total-held"][1])
+        self.assertIn("outside it: frame 320: Transient heap", got["total-held"][1])
+        self.assertIn("first activation frames [150, 150]", got["immediate"][1])
+        self.assertIn(timeout_ended, got["cut-timeout"][1])
+        self.assertIn(timeout_bound, got["cut-bound"][1])
+        self.assertIn("applies 0: the held edit never applied", got["cut-applies0"][1])
+        self.assertIn("no TRANSPARENCY-ACTIVATION line in frames 151-721", got["cut-noapply"][1])
+        for name in ("total-held", "late-after-apply", "cut-timeout", "cut-bound", "cut-applies0", "cut-noapply", "cut-review"):
+            self.assertIn(got[name][0], fb.FAIL_CLASSES, name)
+        self.assertNotIn("O7-CUT", [got[n][0] for n in ("held-first", "immediate")])
+        # a declared control's pin does not turn a cut into its expected LATE (o7_expected: any other class is CONTROL-BROKEN)
+        controls = {"k": {"c": {"o7_expect": "late", "why": "w", "late": {"label": "Transient heap", "count": 1, "frame": "T1+0"}}}}
+        broken = fb.o7_expected(got["cut-timeout"], "k", "c", controls, facts["cut-timeout"])
+        self.assertEqual(broken[0], "O7-CONTROL-BROKEN")
+
+    def test_o7_exit_mismatch_compares_the_twin_status_with_its_log(self):
+        """Review 2 of WP EXCL, finding 1: b_o7 reads the twin's exit status.  A status its log does not show is not a complete run;
+        a twin that exits non-zero by design (a corruption control) agrees with its own EXIT line."""
+        d = self.dir / "exit"
+        d.mkdir()
+        for name, text in {"zero": "x\nEXIT 0\n", "one": "x\nEXIT 1\n", "none": "x\n"}.items():
+            (d / f"{name}.log").write_text(text)
+        self.assertIsNone(fb.o7_exit_mismatch(0, d / "zero.log"))
+        self.assertIsNone(fb.o7_exit_mismatch(1, d / "one.log"))        # by design
+        self.assertIsNone(fb.o7_exit_mismatch(0, d / "none.log"))
+        self.assertIn("exited 1, its log ends with EXIT 0", fb.o7_exit_mismatch(1, d / "zero.log"))
+        self.assertIn("exited 0, its log ends with EXIT 1", fb.o7_exit_mismatch(0, d / "one.log"))
+        self.assertIn("exited -9 and its log has no EXIT line", fb.o7_exit_mismatch(-9, d / "none.log"))
+        self.assertIsNone(fb.o7_exit_mismatch(0, d / "missing.log"))
+        self.assertIn("no EXIT line", fb.o7_exit_mismatch(124, d / "missing.log"))
+
+    def test_b_o7_judges_a_command_twin_by_its_class_and_its_exit_status(self):
+        """Review 2 of WP EXCL, finding 1 (b_o7 ignored the twin's exit code): a command twin that timed out in its schedule is O7-CUT
+        (not met), one whose status the log does not show is O7-MISSING (not met), a clean one is met."""
+        folder = self.dir / "b7"
+        toggles = [f"[INFO] [t] engine.cpp:1613: Bench toggle (frame {frame})" for frame in (150, 300)]
+        gate = "TRANSPARENCY-GATE held-frames 50 | applies 1 | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations 2"
+        timeout = "ACTIVATION RIG TIMEOUT key=activation-toggle held=571 frame=719 (the run ended)"
+        lines = [*toggles, "TRANSPARENCY-ACTIVATION frame 150 | allocations 1 | measured 1",
+                 "TRANSPARENCY-ACTIVATION frame 200 | allocations 1 | measured 1", gate]
+        trace = [(0, "A"), (1, "B"), (150, "Transparency counters"), (200, "Transient heap")]
+        outcomes = {}
+        for name, (extra, status, logged) in {"clean": ([], 0, 0), "cut": ([timeout], 1, 1), "killed": ([], 1, 0)}.items():
+            job = fb.O7Job(name, "command", f"cmd/{name}", ["/b/phosphor", "--frames", "720", "--report", str(folder / name / "report.o7.json")],
+                           covers=[], cwd=None)
+            self.write_twin(folder / job.folder / "report.o7.json", 4, trace, [*lines, *extra], exit_code=logged)
+            status_of = {job.folder: status}
+            battery = types.SimpleNamespace(
+                check_for=lambda *a: Path("/c"), o7_scope=lambda check: ([], [], []), o7_keys=lambda: [], registry=None,
+                ctx=types.SimpleNamespace(bin="/b/phosphor", b="/b", root=self.dir, out=self.dir, phase=self.dir),
+                manifest=types.SimpleNamespace(o7_binaries={}, o7_controls={}),
+                held=lambda hold, ident, words: words, runner=lambda words, env, cwd, log, timeout, _s=status_of, _j=job: _s[_j.folder])
+            step = types.SimpleNamespace(hold=None, id="23.2", timeout=60)
+            with unittest.mock.patch.object(fb, "o7_jobs", return_value=[job]), unittest.mock.patch.object(fb, "_lock_words", return_value=[]):
+                outcomes[name] = fb.b_o7(battery, step, 0, folder)
+        self.assertTrue(outcomes["clean"][0], outcomes["clean"][1])
+        self.assertIn("exit 0, O7-ACTIVATION: met", outcomes["clean"][1])
+        self.assertFalse(outcomes["cut"][0])
+        self.assertIn("exit 1, O7-CUT: not met", outcomes["cut"][1])
+        self.assertFalse(outcomes["killed"][0])   # exit 1 while the log ends with EXIT 0: not a complete run
+        self.assertIn("exit 1, O7-MISSING: not met", outcomes["killed"][1])
+        self.assertIn("its log ends with EXIT 0", outcomes["killed"][1])
 
     def test_o7_activation_labels_and_the_first_toggle_frame(self):
         """Review 3 (2026-12-07): an activation frame owns only the labels an activation allocates (O7_ACTIVATION_PREFIXES / LABELS: the

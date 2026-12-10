@@ -130,8 +130,8 @@ REGISTRATION_NAMED = ("test_f16_band", "test_f16_archive_metrics", "test_f16_che
 REGISTRATION_CPP = ("tests/test_f16_layouts.cpp", "tests/test_decal_scene.cpp", "tests/test_decal_math.cpp")
 BASE_ALLOCATION_RANGES = {"f15-check report.json": (16, 123), "f13-f14 renderer.json": (61, 426), "apple9-f15 <s>-<fam>.json": (85, 97),
                           "clips (brief 42b)": (77, 82)}  # brief 46a "Code at the base" (review F9)
-FAIL_CLASSES = ("TWIN-HIGHER", "O7-NONZERO", "O7-MISSING", "O7-LATE", "O7-NOTRACE", "O7-CONTROL-BROKEN")  # O7-LATE / O7-NOTRACE: o7_twin_verdict;
-# O7-CONTROL-BROKEN: o7_expected (WP EXCL)
+FAIL_CLASSES = ("TWIN-HIGHER", "O7-NONZERO", "O7-MISSING", "O7-LATE", "O7-NOTRACE", "O7-CUT", "O7-CONTROL-BROKEN")  # O7-LATE / O7-NOTRACE /
+# O7-CUT: o7_twin_verdict; O7-CONTROL-BROKEN: o7_expected (WP EXCL)
 O7_SUFFIXES = ("@apple9", "@validate", "@overflow")
 ROW_TITLES = {0: "preflight", 1: "build and hashes", 2: "unit tests", 3: "Metal host syntax",
               4: "visual_check, 8 benches, API + shader validation, each graph debug flag", 5: "variants",
@@ -2897,8 +2897,10 @@ REPORT_PATTERNS = ("report.json", "renderer.json", "*-native.json", "*-apple9.js
 # subsystem, the BLAS compaction of frame 1), whose allocations are listed with their labels; every later frame allocates nothing.  A rig
 # that changes the structure on purpose (ticket 22's activation rigs: a material toggle makes the scene blend at run time) is judged with
 # ticket 22's activation listing instead (tools/f16_activation_allocations.py runtime): the late allocations must all lie in the FIRST
-# activation, frames [T1, T1 + held-frames] of its TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE lines, and add up to the allocations those
-# lines list there.
+# activation, frames [T1, A] -- T1 the first toggle, A the frame its held edit APPLIES (the first TRANSPARENCY-ACTIVATION line after T1;
+# review 2 of WP EXCL: never T1 + the run's TOTAL held-frames, which a later held edit lengthens) -- and add up to the allocations the
+# TRANSPARENCY-ACTIVATION lines list there.  A twin whose held edit never applied (the engine's ACTIVATION RIG TIMEOUT line, a gate line
+# with held frames and applies 0, no listed apply frame) is O7-CUT: its schedule did not hold and no window can be shown.
 O7_WINDOW = 2
 O7_TRACE = re.compile(r"GPU allocation (\d+)(?: \(frame (\d+)\))?: (.*)$")   # tools/f16_o7_sweep.py TRACE; no frame index: an older binary
 O7_LABEL = re.compile(r"'([^']*)'")
@@ -2940,6 +2942,24 @@ def _o7_counts(items):
     return ", ".join(f"{label} x{n}" if n > 1 else label for label, n in sorted(counts.items()))
 
 
+def o7_first_activation_end(t1, gate, listed):
+    """(A, None) or (None, why): the frame A at which the first activation's held edit applies (review 2 of WP EXCL, findings 1 and 2).
+    The gate line's held-frames count the held frames of the WHOLE run, a later held edit included, so T1 + held-frames is not A.  A is T1
+    when the run held nothing (the edit applies at once, a declared scene's toggle frame); else the engine's first TRANSPARENCY-ACTIVATION
+    line after T1 (the apply frame's graph rebuild lists its allocation), which must lie within T1 + held-frames.  A held edit that never
+    applied -- the gate line says applies 0, or no such line exists -- is (None, why): the schedule was cut."""
+    held = gate["held"] if gate else 0
+    if held == 0:
+        return t1, None
+    if gate["applies"] == 0:
+        return None, f"the gate line has held-frames {held} and applies 0: the held edit never applied"
+    applied = [frame for frame, _ in listed if t1 < frame <= t1 + held]
+    if not applied:
+        return None, (f"no TRANSPARENCY-ACTIVATION line in frames {t1 + 1}-{t1 + held} (T1 {t1}, held-frames {held}): the held edit "
+                      f"applied at no listed frame")
+    return min(applied), None
+
+
 def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
     """(class, detail) of one script-key twin: its report `<stem>.o7.json` and its output `<stem>.o7.log` (tools/f16_o7_shim.py).
     O7-MISSING  no twin report (the twin did not run or crashed);
@@ -2950,16 +2970,22 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
                 (frame F)` lines, where the drawable or render-backing size changed), each a reallocation of a label allocated on an earlier
                 frame or a graph heap (review 2: O7_RESIZE_HEAPS), listed with labels;
     O7-ACTIVATION  allocations after the window (resize reallocations aside), all inside the first activation and matching ticket 22's
-                listed counts (listed): frames [T1, T1 + held-frames], T1 the rig's first toggle frame at or after the window (the
-                engine's `Bench toggle (frame F)` lines, review 3) and held-frames from the TRANSPARENCY-GATE line, every label one an
-                activation allocates (O7_ACTIVATION_PREFIXES / O7_ACTIVATION_LABELS).  Decision 5 (2026-12-07): an activation's graph
-                rebuild is its apply frame, T1 + held-frames (the engine lists it, and a declared scene's toggle frame,
-                src/app/engine_f16_oit.cpp); a transient heap growth on any other frame stays LATE -- the blend-gate-off control applies at
-                T1 with held-frames 0 and its passes enter the graph after its applied-absent frames (its rows.json o7_controls pin);
+                listed counts (listed): frames [T1, A], T1 the rig's first toggle frame at or after the window (the engine's `Bench toggle
+                (frame F)` lines, review 3), A the frame its held edit applies (o7_first_activation_end: T1 when the gate line has no held
+                frame, else the first TRANSPARENCY-ACTIVATION frame after T1 -- review 2 of WP EXCL: the run's TOTAL held-frames also
+                count the later held edits, so T1 + held-frames can reach far past the first activation), every label one an activation
+                allocates (O7_ACTIVATION_PREFIXES / O7_ACTIVATION_LABELS).  Decision 5 (2026-12-07): an activation's graph rebuild is its
+                apply frame (the engine lists it, and a declared scene's toggle frame, src/app/engine_f16_oit.cpp); a transient heap growth
+                on any other frame stays LATE -- the blend-gate-off control applies at T1 with held-frames 0 and its passes enter the graph
+                after its applied-absent frames (its rows.json o7_controls pin);
+    O7-CUT      the twin's schedule did not hold (review 2 of WP EXCL, finding 1): the engine printed `ACTIVATION RIG TIMEOUT` (a held edit
+                waited the bound, or the run ended with a flip still due), or the gate line has held frames and applies 0, or no apply
+                frame is listed after T1: the first activation never completed, so no window can be shown;
     O7-LATE     an allocation after the window outside them (listed: `frame F: label xN`).
-    `facts` (a dict, filled in place) receives what a declared control's pin needs (o7_expected): t1, held, absent (applied-absent-frames),
-    outside (the (frame, label) allocations after the window outside the first activation and the resize reallocations), foreign (labels
-    no activation allocates inside it) and counted (the window's allocations equal the listing's)."""
+    `facts` (a dict, filled in place) receives what a declared control's pin needs (o7_expected): t1, held (the first activation's,
+    A - T1), held_total (the gate line's), absent (applied-absent-frames), outside (the (frame, label) allocations after the window
+    outside the first activation and the resize reallocations), foreign (labels no activation allocates inside it) and counted (the
+    window's allocations equal the listing's)."""
     import f16_activation_gate as activation   # the TRANSPARENCY-ACTIVATION / TRANSPARENCY-GATE line formats (ticket 22)
 
     alloc = _read_allocations(report)
@@ -2971,7 +2997,7 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
         lines = pathlib.Path(log).read_text(errors="replace").splitlines()
     except OSError:
         lines = []
-    trace, activations, gate, resized, toggles = [], [], None, set(), []
+    trace, activations, gate, resized, toggles, timeouts = [], [], None, set(), [], []
     facts = {} if facts is None else facts
     for line in lines:
         match = O7_TRACE.search(line)
@@ -2993,6 +3019,11 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
         match = activation.GATE_LINE.fullmatch(line.strip())
         if match:
             gate = dict(zip(("held", "applies", "absent", "uncovered", "allocations"), map(int, match.groups())))
+            continue
+        if activation.TIMEOUT_LINE.fullmatch(line.strip()):
+            timeouts.append(line.strip())
+    if timeouts:   # review 2 of WP EXCL, finding 1: a cut schedule is never a pass, whatever the allocations look like
+        return "O7-CUT", f"the twin's schedule was cut: {'; '.join(timeouts)}"
     if not trace or any(frame < 0 for frame, _ in trace) or len(trace) < alloc:
         return "O7-NOTRACE", (f"gpu_allocations {alloc}, {len(trace)} traced allocation(s)"
                               + (", no frame index (a binary without the frame trace)" if any(f < 0 for f, _ in trace) else ""))
@@ -3026,14 +3057,16 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
         if t1 is None:
             return "O7-LATE", (f"{head}; LATE: ticket 22 lists an activation but no `Bench toggle (frame F)` line at or after frame {window} "
                                f"places its window (review 3): {listing(rest)}")
-        held = gate["held"] if gate else 0
-        start, end = t1, t1 + held
+        start = t1
+        end, why = o7_first_activation_end(t1, gate, listed)
+        if end is None:
+            return "O7-CUT", f"{head}; the first activation (first toggle at frame {t1}) never completed: {why}"
         inside = [(frame, label) for frame, label in rest if start <= frame <= end]
         outside = [(frame, label) for frame, label in rest if not start <= frame <= end]
         foreign = [(frame, label) for frame, label in inside if not _o7_activation_label(label)]
         counted = sum(n for frame, n in listed if start <= frame <= end)
-        facts.update(t1=t1, held=held, absent=gate["absent"] if gate else None, outside=outside, foreign=foreign,
-                     counted=len(inside) == counted)
+        facts.update(t1=t1, held=end - t1, held_total=gate["held"] if gate else 0, absent=gate["absent"] if gate else None, outside=outside,
+                     foreign=foreign, counted=len(inside) == counted)
         if not outside and not foreign and len(inside) == counted:
             return "O7-ACTIVATION", (f"{head}; first activation frames [{start}, {end}] (the first toggle at frame {t1}, ticket 22 listing): "
                                      f"{listing(rest)}")
@@ -3046,6 +3079,21 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
 
 
 O7_EXPECT = {"late": "O7-LATE"}   # rows.json o7_controls' o7_expect -> the class the control's twin must take
+
+
+def o7_exit_mismatch(code, log):
+    """Review 2 of WP EXCL, finding 1: why a command twin's exit status and its log disagree, None when they agree.  The renderer prints
+    `EXIT <code>` last; a status the log does not show (a kill, a crash after the report was written, a twin cut short by the runner's
+    timeout) is not a complete run, whatever its report says.  A twin that exits non-zero by design (a corruption control: exit 1, a void:
+    exit 3) agrees with its own EXIT line."""
+    try:
+        lines = pathlib.Path(log).read_text(errors="replace").splitlines()
+    except OSError:
+        lines = []
+    logged = next((int(m.group(1)) for m in map(re.compile(r"^EXIT (-?\d+)$").fullmatch, (l.strip() for l in reversed(lines))) if m), None)
+    if logged is None:
+        return None if code == 0 else f"the twin exited {code} and its log has no EXIT line"
+    return None if logged == code else f"the twin exited {code}, its log ends with EXIT {logged}"
 
 
 def o7_control_name(job, relative):
@@ -5140,6 +5188,9 @@ def b_o7(battery, step, k, folder):
             code = battery.runner(battery.held(step.hold, f"{step.id}:{index:03d}", [*_lock_words(battery.ctx), *job.argv]),
                                   dict(f16_o7_shim.TRACE_ENV), job.cwd or str(battery.ctx.root), f16_o7_shim.twin_log(twin), f16_o7_shim.TWIN_TIMEOUT)
             verdict = o7_twin_verdict(twin, f16_o7_shim.twin_log(twin))
+            mismatch = o7_exit_mismatch(code, f16_o7_shim.twin_log(twin))
+            if mismatch and verdict[0] not in FAIL_CLASSES:   # review 2 of WP EXCL, finding 1: the exit status is part of the verdict
+                verdict = "O7-MISSING", f"{mismatch}; {verdict[0]} {verdict[1]}".rstrip()
             met = verdict[0] not in FAIL_CLASSES
             ok = ok and met
             lines.append(f"{job.folder} (command, covers {len(job.covers)} report(s)): exit {code}, {verdict[0]}: {'met' if met else 'not met'}"
