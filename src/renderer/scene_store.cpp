@@ -1737,12 +1737,15 @@ struct SceneStore::Impl {
                 const u32 m = instances_[en.slot].materialIndex;
                 if (m >= materials_.size() || (materials_[m].flags & ROUTE_FORM_BITS) != h.flags) continue;
             } else {
-                const u32 i = h.index;
-                if (i >= materials_.size() || heldBlend_[i] || heldRoute_[i]) continue;
+                u32 i = h.index;
                 if (h.owner != NONE || i >= libRegion_) {
                     if (h.owner == NONE || h.owner >= ent_.size() || ecs_->incarnation(h.owner) != h.incarnation || h.incarnation == 0u) continue;
-                    if (ent_[h.owner].matSlot == NONE || libRegion_ + ent_[h.owner].matSlot != i) continue;
+                    if (ent_[h.owner].matSlot == NONE) continue;
+                    // Second re-review, INFO: the owner's slot NOW -- a run-time rebuild reassigns the own slots (and a library of another
+                    // size moves them), so the index the sync started with may name another slot.
+                    i = libRegion_ + ent_[h.owner].matSlot;
                 }
+                if (i >= materials_.size() || heldBlend_[i] || heldRoute_[i]) continue;
                 if ((materials_[i].flags & ROUTE_FORM_BITS) != h.flags) continue;
             }
             ++heldApplied_;

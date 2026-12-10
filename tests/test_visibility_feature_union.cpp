@@ -3389,3 +3389,32 @@ TEST_CASE("F16 R7 residual review (second re-review, LOW): an id recycled in a r
     CHECK(h.w.store.heldEditCount() == 0u);
     CHECK(h.w.store.blendedInstanceCount() == 2u);
 }
+
+TEST_CASE("F16 R7 residual review (second re-review, INFO): an own-slot apply in a rebuild's sync is counted (the owner's slot now)") {
+    HoldScene h;
+    BlendGateCounters counters;
+    const auto countedSync = [&] {
+        const u32 heldBefore    = h.w.store.heldEditCount();
+        const u64 appliedBefore = h.w.store.heldAppliedCount();
+        syncChecked(h.w);
+        counters.sync(heldBefore, h.w.store.heldEditCount(), appliedBefore, h.w.store.heldAppliedCount());
+    };
+    const EntityID first  = h.w.own(false, 0u); // opaque transmissive own records (not routed)
+    const EntityID second = h.w.own(false, 0u);
+    countedSync();
+    h.w.store.setBlendGate(false);
+    h.w.ecs.getComponent<MaterialComponent>(second).blend = true; // a new BLEND record that routes: held whole on its own slot
+    countedSync();
+    REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+    REQUIRE(h.w.store.heldAppliedCount() == 0u);
+    // The apply's sync rebuilds (a library material added): the library region grows by one, so every own slot index moves (the old
+    // index of the held slot names the first entity's record after the rebuild).
+    h.w.library({"later", false, false, false, 0u});
+    h.w.store.setBlendGate(true);
+    countedSync();
+    (void)first;
+    CHECK(h.w.store.heldEditCount() == 0u);
+    CHECK(h.w.store.rasterTransportInstances() == 1u); // applied: blended, routed
+    CHECK(h.w.store.heldAppliedCount() == 1u);
+    CHECK(counters.applies == 1u);
+}
