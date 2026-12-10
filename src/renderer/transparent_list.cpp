@@ -151,12 +151,15 @@ TransparentListFacts transparentListFacts(bool visibility, bool transparency, co
     f.heldRoutes                      = store.heldRouteMaterialCount() + store.heldPlacementCount(); // F16 R7 residual
     f.pendingRasterVolumeInstances    = store.pendingRasterVolumeInstances();
     f.heldFeatureUnion                = store.heldFeatureUnion();
+    f.releasedUnion                   = store.releasedPipelineUnion(); // R7 residual review 4
     return f;
 }
 
 u32 transparentHeldEdits(const TransparentListFacts& facts) { return facts.heldBlendMaterials + facts.heldRoutes; }
 
-u32 transparentTargetUnion(const TransparentListFacts& facts, u32 pipelineUnion) { return pipelineUnion | facts.heldFeatureUnion; }
+u32 transparentTargetUnion(const TransparentListFacts& facts, u32 pipelineUnion) {
+    return transparentHeldEdits(facts) > 0u ? facts.releasedUnion : pipelineUnion; // R7 residual review 4: exact
+}
 
 bool transparentKernelsWanted(const TransparentListFacts& facts) {
     return facts.visibility && facts.transparency &&

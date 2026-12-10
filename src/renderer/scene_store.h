@@ -202,12 +202,20 @@ public:
     /// heldBlendMaterialCount() counts the material.  Opening the gate applies every held edit in the next sync() (the
     /// material is marked dirty in that sync).  Closing it never touches an applied record.  Materials present at a build
     /// follow the gate state at build.  The setting is kept across clear() and rebuilds; this stores the state only.
-    void setBlendGate(bool open);
+    /// R7 residual review 4: `coveredUnion` is the pipeline feature union whose forms the gate found final (~0u: every union): a newly
+    /// blended delta applies only when the exact union it leaves is that one, and the held set only as a whole (releasedPipelineUnion).
+    void setBlendGate(bool open, u32 coveredUnion = ~0u);
+    /// R7 residual review 4: the exact pipeline feature union once every held delta applies (held records' desired records, held
+    /// placements' own records, the own slots a held placement keeps until it applies): the union both halves are given as covered.
+    /// pipelineFeatureUnion() while nothing is held.  A sync applies the held deltas all at once (when both halves cover this union, the
+    /// depth copy is final for a routed volume and the BLEND gate is open for a newly blended record) or none of them at its end; a
+    /// single held delta is also re-decided at the start of a sync, applied only when the exact union it leaves is covered.
+    [[nodiscard]] u32 releasedPipelineUnion() const;
     /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of the gate, open and covering everything by
     /// default.  `open`: the routed gate value's forms (kernels, lit pair, skip twins, pyramid) and the TRANSPARENCY_BLEND ones are final
     /// for the pipeline feature union `coveredUnion`; `coveredDepthCopy`: the opaque depth copy's pipeline is final.  A routed record is
-    /// covered when the half is open, its pipeline bits (feature bits and texture-transform marker) are in `coveredUnion` and, for a volume
-    /// boundary, `coveredDepthCopy` holds.  Every sync delta that would add a routed form the half does not cover is held:
+    /// covered when the half is open, the exact pipeline union its delta leaves is `coveredUnion` (R7 residual review 4; ~0u covers every
+    /// union; a build compares the record's own bits, the union being partial) and, for a volume boundary, `coveredDepthCopy` holds.  Every sync delta that would add a routed form the half does not cover is held:
     ///   - an edit of a used material that would make it routed, a routed volume boundary, or give a routed record new pipeline bits
     ///     (transmission, a scene thickness or a volume added, a new BLEND bit on a transmissive record): the record keeps its previous
     ///     BLEND, SCENE_THICKNESS and feature bits (a new BLEND bit counts in heldBlendMaterialCount, any other edit in

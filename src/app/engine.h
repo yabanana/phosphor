@@ -150,6 +150,9 @@ private:
     /// F16 ticket 22: the BLEND gate of this frame's sync (renderer/blend_gate.h): closed without the module, open under blend-gate-off,
     /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
     [[nodiscard]] bool f16BlendGateOpen() const;
+    /// F16 R7 residual review 4: the pipeline feature union f16BlendGateOpen found the forms final for (SceneStore::setBlendGate's
+    /// coveredUnion): transparentTargetUnion, ~0u under blend-gate-off or without the module.
+    [[nodiscard]] u32 f16BlendGateUnion() const;
     /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of this sync's gate
     /// (SceneStore::setRoutedBlendGate): open once the routed gate value's and TRANSPARENCY_BLEND's union-independent forms are final and
     /// their lit pairs are final for the target union (pipelineFeatureUnion | heldFeatureUnion, then covered) or else for the current

@@ -338,6 +338,13 @@ bool Engine::f16BlendGateOpen() const {
     return blendGateOpen(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r);
 }
 
+u32 Engine::f16BlendGateUnion() const {
+    // R7 residual review 4: the union f16BlendGateOpen's lit terms are keyed with (the exact union once every held delta applies); every
+    // union (~0u) under the gate-off control and without the module (nothing is waited for).
+    if (!transparency_ || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF) return ~0u;
+    return transparentTargetUnion(transparentListFacts(options_.visibility, options_.transparency, *store_), store_->pipelineFeatureUnion());
+}
+
 Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     // F16 R7 (third closing review, item 4): on a frame whose gate bits are TRANSPARENCY_BLEND (no routed instance applied or held: a
     // BLEND-only load) a new BLEND edit that routes its material takes the list bits to the routed gate value at once; SceneStore holds
@@ -385,7 +392,8 @@ void Engine::beginF16BlendSync() {
     flushF16ActivationFrame(); // the previous frame's whole-frame allocations, its graph compile included, when the lane marked it
     f16GateOpen_   = f16BlendGateOpen();
     f16HeldBefore_ = store_->heldEditCount(); // F16 R7 residual: every held delta (BLEND edits, route edits, placements)
-    store_->setBlendGate(f16GateOpen_);
+    // R7 residual review 4: and the union its forms were found final for.
+    store_->setBlendGate(f16GateOpen_, f16BlendGateUnion());
     const F16RoutedGate routed = f16RoutedBlendGate(); // F16 R7 (third closing review, item 4; residual: what it covers)
     store_->setRoutedBlendGate(routed.open, routed.coveredUnion, routed.coveredDepthCopy);
 }

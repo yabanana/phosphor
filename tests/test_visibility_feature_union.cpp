@@ -1059,8 +1059,8 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
     REQUIRE_FALSE(store.empty());
     CHECK(countOf(store, "constboolnewlyBlend=(in.flags&MATERIAL_FLAG_BLEND)&&!(cur.flags&MATERIAL_FLAG_BLEND);") == 1u);
     // R7 residual review: generalised -- a routed form added and not covered (routeFormAdded needs `in` routed: un-routing never holds).
-    CHECK(countOf(store, "constbooladded=routeFormAdded(cur,in);MaterialHoldh;h.routeHold=materialUses_[idx]>0u&&added&&!routeCovered(in);") == 1u);
-    CHECK(countOf(store, "h.hold=newlyBlend&&(!blendGateOpen_||h.routeHold);") == 1u);
+    CHECK(countOf(store, "constu32after=unionReplacing(cur,in);h.routeHold=materialUses_[idx]>0u&&added&&!routeCovered(in,after);") == 1u);
+    CHECK(countOf(store, "h.hold=newlyBlend&&(!blendCovered(after)||h.routeHold);") == 1u);
     CHECK(countOf(store, "return!routed(cur)||(routedVolume(in)&&!routedVolume(cur))||(pipelineFeatures(in)&~pipelineFeatures(cur))!=0u;") == 1u);
     // The Transparency lit pair of TRANSPARENCY_BLEND is waited for at a routed load; the denoiser's lobe kernels of a run-time guide too.
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
@@ -1561,7 +1561,7 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
     CHECK(countOf(oit, "if(transparentBlendFormsWanted(list))transparency_->prewarmLit(targetUnion,TRANSPARENCY_BLEND);") == 1u); // R7 residual: the target union
     CHECK(countOf(oit, "transparentBlendFormsWanted(") == 2u); // the two request sites above, nothing else
     // blendGateOpen's control operand (the gate and, third closing review item 4, its routed half) and the TRANSPARENCY-GATE line only.
-    CHECK(countOf(oit, "TRANSPARENCY_CORRUPT_BLEND_GATE_OFF") == 3u);
+    CHECK(countOf(oit, "TRANSPARENCY_CORRUPT_BLEND_GATE_OFF") == 4u); // R7 residual review 4: f16BlendGateUnion's ~0u
     CHECK(countOf(oit, "return{blendGateOpen(true,false,r),litTarget?targetUnion:currentUnion,depthCopyFinal};") == 1u); // R7 residual: gate-off returns earlier
     // Third closing review, item 6: no-full-twins skips the visibility owner's TRANSPARENCY_BLEND request and the gate's wait for it.
     // Item 4: the routed half of the gate (f16RoutedBlendGateOpen) mirrors the exemption for the routed gate value's BLEND term.
@@ -2242,7 +2242,7 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
     REQUIRE_FALSE(oit.empty());
     // R7 residual review: generalised -- the target union, the depth copy, what it covers (the residual test below).
-    CHECK(countOf(oit, "store_->setBlendGate(f16GateOpen_);constF16RoutedGaterouted=f16RoutedBlendGate();") == 1u);
+    CHECK(countOf(oit, "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());constF16RoutedGaterouted=f16RoutedBlendGate();") == 1u);
     CHECK(countOf(oit, "store_->setRoutedBlendGate(routed.open,routed.coveredUnion,routed.coveredDepthCopy);}") == 1u);
     CHECK(countOf(oit, "if(gateOff||!transparency_||!mesh_||!store_->transmissionRoutingEnabled())return{gateOff||f16GateOpen_,~0u,true};") == 1u);
     CHECK(countOf(oit, "if(!f16GateOpen_)return{false") == 0u); // R7 residual: independent of the BLEND gate's state
@@ -2318,11 +2318,16 @@ TEST_CASE("F16 R7 residual review: the routed half holds every delta that adds a
         syncChecked(h.w);
         CHECK(h.w.store.heldRouteMaterialCount() == 1u); // re-applied every sync, still held
         CHECK(h.w.store.routeHoldEdits() == 1u);         // one hold, counted once
-        // Open but not covering the union of the record: still held; covering it: applied.
+        // Open but not covering the union of the record: still held; covering a strict superset of the union the apply leaves: still held
+        // (R7 residual review 4: a lit pair is keyed by the exact union); covering that exact union: applied.
         h.w.store.setRoutedBlendGate(true, 0u, true);
         syncChecked(h.w);
         CHECK(h.w.store.heldRouteMaterialCount() == 1u);
-        h.w.store.setRoutedBlendGate(true, TRANS, true);
+        CHECK(h.w.store.releasedPipelineUnion() == (h.w.store.pipelineFeatureUnion() | TRANS));
+        h.w.store.setRoutedBlendGate(true, h.w.store.releasedPipelineUnion() | SHEEN, true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldRouteMaterialCount() == 1u);
+        h.w.store.setRoutedBlendGate(true, h.w.store.releasedPipelineUnion(), true);
         syncChecked(h.w);
         CHECK(h.w.store.heldEditCount() == 0u);
         CHECK(h.slabFeatures() == TRANS);
@@ -2716,6 +2721,97 @@ TEST_CASE("F16 R7 residual review 6: a held route edit is held whole -- the old 
     const MaterialExtGroup want = packMaterialExtensions(h.w.scene.materialDescriptions()[h.volume]);
     const std::vector<GPUMaterialExtRecord> after = group();
     for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) CHECK(bytesEqual(after[k], want[k]));
+}
+
+TEST_CASE("F16 R7 residual review 4: the held deltas apply all at once or none, and only under the exact union they leave") {
+    const auto sheen = [](MaterialDescription& d) {
+        d.sheen.emplace();
+        d.sheen->color = {0.5f, 0.5f, 0.5f};
+    };
+    SUBCASE("a volume delta waiting for the depth copy keeps the SHEEN delta held too") {
+        HoldScene h;
+        h.w.instance(h.glass); // routed
+        syncChecked(h.w);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        h.w.store.setRoutedBlendGate(false);
+        editLibrary(h.w, h.glass, sheen);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { // the used blended slab becomes a routed liquid with a new bit
+            d.transmission = TransmissionBlock{1.0f};
+            d.volume       = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth;
+            d.iridescence  = IridescenceBlock{1.0f};
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldRouteMaterialCount() == 2u);
+        const u32 post = h.w.store.releasedPipelineUnion();
+        CHECK(post == (before | SHEEN | IRID));
+        h.w.store.setRoutedBlendGate(true, post, false); // everything final for `post` but the depth copy
+        syncChecked(h.w);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldRouteMaterialCount() == 2u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before); // nothing applied: SHEEN alone would leave a union nothing found final
+        h.w.store.setRoutedBlendGate(true, post, true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == post);
+        CHECK(h.w.store.liquidInstances() == 1u);
+    }
+    SUBCASE("a newly blended delta the BLEND gate holds keeps the routed delta held too") {
+        HoldScene h;
+        h.w.instance(h.glass);
+        syncChecked(h.w);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        h.w.store.setBlendGate(false);
+        h.w.store.setRoutedBlendGate(false);
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) { // the used opaque transmissive pane: blended (routed) with a new bit
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.iridescence = IridescenceBlock{1.0f};
+        });
+        editLibrary(h.w, h.glass, sheen);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.w.store.heldRouteMaterialCount() == 1u);
+        const u32 post = h.w.store.releasedPipelineUnion();
+        CHECK(post == (before | SHEEN | IRID));
+        h.w.store.setRoutedBlendGate(true, post, true); // the routed half covers the whole set, the BLEND gate is closed
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 2u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        h.w.store.setBlendGate(true, post | ANISO); // open, but for another union: nothing
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 2u);
+        h.w.store.setBlendGate(true, post);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == post);
+        CHECK(h.w.store.rasterTransportInstances() == 2u); // the pane and the glass
+    }
+    SUBCASE("an edit that removes a bit's last carrier while adding another: the exact union, not current | held") {
+        HoldScene h;
+        const u32 coatGlass = h.w.library({"coat-glass", true, true, false, COAT}); // the only COAT carrier
+        h.w.instance(coatGlass);
+        syncChecked(h.w);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        REQUIRE((before & COAT) != 0u);
+        h.w.store.setRoutedBlendGate(false);
+        editLibrary(h.w, coatGlass, [](MaterialDescription& d) {
+            d.clearcoat.reset();
+            d.iridescence = IridescenceBlock{1.0f};
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldRouteMaterialCount() == 1u);
+        const u32 post = (before & ~COAT) | IRID;
+        CHECK(h.w.store.releasedPipelineUnion() == post);
+        CHECK(transparentTargetUnion(transparentListFacts(true, true, h.w.store), before) == post); // what the lanes and both halves use
+        h.w.store.setRoutedBlendGate(true, before | IRID, true); // current | held: not the union the apply leaves
+        syncChecked(h.w);
+        CHECK(h.w.store.heldRouteMaterialCount() == 1u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        h.w.store.setRoutedBlendGate(true, post, true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == post);
+    }
 }
 
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {

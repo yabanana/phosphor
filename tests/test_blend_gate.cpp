@@ -1195,8 +1195,8 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     // (o) the allocation lines.
     const std::string beginBody = bodyAfter(lane, "voidEngine::beginF16BlendSync(){");
     CHECK(startsWith(beginBody, "flushF16ActivationFrame();f16GateOpen_=f16BlendGateOpen();"));
-    CHECK_FALSE(startsWith(damage(damage(beginBody, "flushF16ActivationFrame();", ""), "store_->setBlendGate(f16GateOpen_);",
-                                  "store_->setBlendGate(f16GateOpen_);flushF16ActivationFrame();"),
+    CHECK_FALSE(startsWith(damage(damage(beginBody, "flushF16ActivationFrame();", ""), "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());",
+                                  "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());flushF16ActivationFrame();"),
                            "flushF16ActivationFrame();f16GateOpen_=f16BlendGateOpen();"));
     const std::string flushBody = bodyAfter(lane, "voidEngine::flushF16ActivationFrame(){");
     CHECK(flushHolds(flushBody));
