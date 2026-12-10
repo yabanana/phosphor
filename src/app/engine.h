@@ -360,6 +360,7 @@ private:
     u64  f16FrameAllocations_ = 0;     // F16 ticket 22: GPU allocations (memory + temporal workers) at this frame's beginF16BlendSync
     u64  f16ActivationFrame_ = 0;      // F16 ticket 22: presentedFrames_ of the marked frame
     u32  f16HeldBefore_ = 0;           // F16 ticket 22: SceneStore::heldBlendMaterialCount() before this frame's sync
+    u64  f16AppliedBefore_ = 0;        // F16 R7 residual review 7: SceneStore::heldAppliedCount() before this frame's sync
     bool f16GateOpen_ = false;         // F16 ticket 22: the gate of this frame's sync
     bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last beginF16BlendSync is marked
     bool f16ActivationMeasured_ = false; // F16 ticket 22: measuring() on the marked frame

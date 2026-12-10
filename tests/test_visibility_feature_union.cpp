@@ -15,6 +15,7 @@
 #include "core/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
+#include "renderer/blend_gate.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_extension_pack.h"
@@ -2929,6 +2930,106 @@ TEST_CASE("F16 R7 residual review 2: a run-time rebuild with the BLEND gate clos
     (void)own;
 }
 
+TEST_CASE("F16 R7 residual review 7: an apply is a sync that applied a held delta, whichever half; never a destroy or a revert") {
+    // The engine's counting: BlendGateCounters::sync over SceneStore::heldEditCount / heldAppliedCount around each sync.
+    struct Counted {
+        BlendGateCounters c;
+        void sync(World& w) {
+            const u32 heldBefore    = w.store.heldEditCount();
+            const u64 appliedBefore = w.store.heldAppliedCount();
+            syncChecked(w);
+            c.sync(heldBefore, w.store.heldEditCount(), appliedBefore, w.store.heldAppliedCount());
+        }
+    };
+    SUBCASE("a routed delta released by the routed half while the BLEND gate is closed counts") {
+        HoldScene h;
+        Counted n;
+        h.w.store.setBlendGate(false);
+        h.w.store.setRoutedBlendGate(false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.transmission = TransmissionBlock{1.0f}; }); // route only, no new BLEND
+        n.sync(h.w);
+        CHECK(h.w.store.heldRouteMaterialCount() == 1u);
+        CHECK(n.c.applies == 0u);
+        h.w.store.setRoutedBlendGate(true);
+        n.sync(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldAppliedCount() == 1u);
+        CHECK(n.c.applies == 1u);
+    }
+    SUBCASE("a held placement destroyed is not an apply; one placed is") {
+        HoldScene h;
+        Counted n;
+        h.w.store.setRoutedBlendGate(false);
+        const EntityID spawn = h.w.instance(h.glass);
+        n.sync(h.w);
+        CHECK(h.w.store.heldPlacementCount() == 1u);
+        h.w.ecs.destroyEntity(spawn);
+        n.sync(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldAppliedCount() == 0u);
+        CHECK(n.c.applies == 0u);
+        // Destroyed and its id recycled by another routed instance in the same sync: the new entity is a new delta, held again.
+        const EntityID again = h.w.instance(h.glass);
+        n.sync(h.w);
+        REQUIRE(h.w.store.heldPlacementCount() == 1u);
+        h.w.ecs.destroyEntity(again);
+        const EntityID recycled = h.w.instance(h.slab);
+        CHECK(recycled == again);
+        n.sync(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldAppliedCount() == 0u);
+        CHECK(n.c.applies == 0u);
+        h.w.instance(h.glass);
+        n.sync(h.w);
+        h.w.store.setRoutedBlendGate(true);
+        n.sync(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldAppliedCount() == 1u);
+        CHECK(n.c.applies == 1u);
+    }
+    SUBCASE("a held edit reverted, and a held own slot freed with its entity, are not applies") {
+        HoldScene h;
+        Counted n;
+        h.w.store.setRoutedBlendGate(false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.transmission = TransmissionBlock{1.0f}; });
+        n.sync(h.w);
+        REQUIRE(h.w.store.heldRouteMaterialCount() == 1u);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.transmission.reset(); }); // back to the drawn form
+        n.sync(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldAppliedCount() == 0u);
+        CHECK(n.c.applies == 0u);
+        // An entity drawn with its own routed slot, edited to a new bit (held whole on the slot), then destroyed.
+        h.w.store.setRoutedBlendGate(true);
+        const EntityID own = h.w.own(true, 0u);
+        n.sync(h.w);
+        REQUIRE(h.w.store.heldEditCount() == 0u);
+        h.w.store.setRoutedBlendGate(false);
+        {
+            MaterialComponent& mc = h.w.ecs.getComponent<MaterialComponent>(own);
+            mc.extension = std::make_shared<MaterialDescription>(describe(Row{"own", true, true, false, SHEEN}));
+        }
+        n.sync(h.w);
+        REQUIRE(h.w.store.heldRouteMaterialCount() == 1u);
+        h.w.ecs.destroyEntity(own);
+        n.sync(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldAppliedCount() == 0u);
+        CHECK(n.c.applies == 0u);
+    }
+    SUBCASE("the counters: a drain without an apply is not counted; a gate state is not an operand") {
+        BlendGateCounters c;
+        c.sync(1, 0, 4, 4); // drained by a destroy or a revert
+        CHECK(c.applies == 0u);
+        c.sync(1, 0, 4, 5);
+        CHECK(c.applies == 1u);
+        c.sync(2, 1, 5, 6); // one applied, one still held: the set is not released yet
+        CHECK(c.applies == 1u);
+        c.sync(0, 0, 6, 6);
+        CHECK(c.applies == 1u);
+    }
+}
+
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const char* kind : {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild"}) {
         CAPTURE(kind);
@@ -2983,6 +3084,8 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     REQUIRE_FALSE(engine.empty());
     REQUIRE_FALSE(glass.empty());
     CHECK(countOf(oit, "f16HeldBefore_=store_->heldEditCount();") == 1u);
+    CHECK(countOf(oit, "f16AppliedBefore_=store_->heldAppliedCount();") == 1u); // R7 residual review 7
+    CHECK(countOf(oit, "f16Gate_.sync(f16HeldBefore_,held,f16AppliedBefore_,store_->heldAppliedCount());") == 1u);
     CHECK(countOf(oit, "constu32held=store_->heldEditCount();") == 1u);
     CHECK(countOf(oit, "heldBlendMaterialCount()") == 0u);
     CHECK(countOf(oit, "constu32targetUnion=transparentTargetUnion(list,store_->pipelineFeatureUnion());") == 1u); // R7 residual review 1

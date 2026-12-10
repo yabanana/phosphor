@@ -40,14 +40,16 @@ struct TransparencyReadiness {
 
 /// The run's gate counters (the TRANSPARENCY-GATE line).  The held frames are TransparencyPassState::heldFrames().
 struct BlendGateCounters {
-    u64 applies               = 0; // syncs that applied held edits: gate open, a held edit before the sync, none after it
+    u64 applies               = 0; // syncs that released the held deltas: one held before the sync, none after it, at least one applied
     u64 appliedAbsentFrames   = 0; // frames with an applied blended instance while the Transparency pass is absent (R20)
     u64 uncoveredBlendFrames  = 0; // frames with an applied blended instance while ShadowPasses::coverageSunReady() is false
     u64 activationAllocations = 0; // the sum of the TRANSPARENCY-ACTIVATION lines: whole-frame GPU allocations of the marked frames
 
-    /// After each per-frame sync.
-    void sync(bool gateOpen, u32 heldBefore, u32 heldAfter) {
-        if (gateOpen && heldBefore > 0u && heldAfter == 0u) ++applies;
+    /// After each per-frame sync: the held deltas before and after it (SceneStore::heldEditCount) and the applied ones before and after it
+    /// (SceneStore::heldAppliedCount).  F16 R7 residual review 7: whichever half released them (a routed delta applies while the BLEND
+    /// gate is closed), and never a sync whose held deltas only ended by a destroy or a revert.
+    void sync(u32 heldBefore, u32 heldAfter, u64 appliedBefore, u64 appliedAfter) {
+        if (heldBefore > 0u && heldAfter == 0u && appliedAfter > appliedBefore) ++applies;
     }
     /// Once per frame, after TransparencyPasses::prepareFrame.
     void frame(u32 blendedInstances, bool passPresent, bool coverageSunReady) {

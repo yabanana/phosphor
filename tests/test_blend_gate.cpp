@@ -535,15 +535,15 @@ TEST_CASE("F16 22 G1: the readiness is the conjunction of eight members and the 
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 22 G2: the counters, the gate line and the activation line") {
-    BlendGateCounters c;
-    c.sync(false, 0, 1);
-    c.sync(false, 1, 1);
+    BlendGateCounters c; // F16 R7 residual review 7: held before/after, applied before/after
+    c.sync(0, 1, 0, 0);
+    c.sync(1, 1, 0, 0);
     CHECK(c.applies == 0u);
-    c.sync(true, 1, 0);
+    c.sync(1, 0, 0, 1);
     CHECK(c.applies == 1u);
-    c.sync(true, 0, 0);
+    c.sync(0, 0, 1, 1);
     CHECK(c.applies == 1u);
-    c.sync(true, 2, 1);
+    c.sync(2, 1, 1, 2);
     CHECK(c.applies == 1u);
     c.frame(0, false, false);
     CHECK(c.appliedAbsentFrames == 0u);
@@ -1427,7 +1427,8 @@ bool loadBaseHolds(const std::string& code) {
            countOf(code, "lastBase_=base;") == 2;
 }
 
-const char* const kUnacquiredBody22c = "if(transparency_)f16Gate_.sync(f16GateOpen_,f16HeldBefore_,store_->heldEditCount());"; // F16 R7 residual
+const char* const kUnacquiredBody22c =
+    "if(transparency_)f16Gate_.sync(f16HeldBefore_,store_->heldEditCount(),f16AppliedBefore_,store_->heldAppliedCount());"; // R7 residual review 7
 // F16 closure (OIT5, third review item 1): the unacquired iteration's particle step is undone after 22c's count.
 const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmittedSync();";
 
@@ -1613,20 +1614,23 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     w.sync();
     BlendGateCounters counted; // 22c: every sync is counted
     w.store.setBlendGate(false);
-    u32 heldBefore = w.store.heldBlendMaterialCount();
+    u32 heldBefore = w.store.heldEditCount();
+    u64 appliedBefore = w.store.heldAppliedCount();
     w.edit(pane, MaterialAlphaMode::Blend);
     w.sync();
     CHECK(w.store.heldBlendMaterialCount() == 1u);
-    counted.sync(false, heldBefore, w.store.heldBlendMaterialCount());
+    counted.sync(heldBefore, w.store.heldEditCount(), appliedBefore, w.store.heldAppliedCount());
     w.store.setBlendGate(true);
-    heldBefore = w.store.heldBlendMaterialCount();
+    heldBefore    = w.store.heldEditCount();
+    appliedBefore = w.store.heldAppliedCount();
     w.sync(); // frame B: the drawable is not acquired after this sync
     CHECK(w.store.heldBlendMaterialCount() == 0u);
     CHECK(w.store.blendedInstanceCount() == 1u);
-    counted.sync(true, heldBefore, w.store.heldBlendMaterialCount());
-    heldBefore = w.store.heldBlendMaterialCount();
+    counted.sync(heldBefore, w.store.heldEditCount(), appliedBefore, w.store.heldAppliedCount());
+    heldBefore    = w.store.heldEditCount();
+    appliedBefore = w.store.heldAppliedCount();
     w.sync();
-    counted.sync(true, heldBefore, w.store.heldBlendMaterialCount());
+    counted.sync(heldBefore, w.store.heldEditCount(), appliedBefore, w.store.heldAppliedCount());
     CHECK(counted.applies == 1u);
 }
 

@@ -396,7 +396,8 @@ void Engine::beginF16BlendSync() {
     // F16 ticket 22: right before the per-frame SceneStore::sync (after PipelineCache::beginFrame made this frame's compiles visible).
     flushF16ActivationFrame(); // the previous frame's whole-frame allocations, its graph compile included, when the lane marked it
     f16GateOpen_   = f16BlendGateOpen();
-    f16HeldBefore_ = store_->heldEditCount(); // F16 R7 residual: every held delta (BLEND edits, route edits, placements)
+    f16HeldBefore_    = store_->heldEditCount(); // F16 R7 residual: every held delta (BLEND edits, route edits, placements)
+    f16AppliedBefore_ = store_->heldAppliedCount(); // R7 residual review 7: the applied ones
     // R7 residual review 4: and the union its forms were found final for.
     store_->setBlendGate(f16GateOpen_, f16BlendGateUnion());
     const F16RoutedGate routed = f16RoutedBlendGate(); // F16 R7 (third closing review, item 4; residual: what it covers)
@@ -411,14 +412,14 @@ void Engine::noteF16BlendSync() {
         frameFlags_ |= FrameHeldBlend;
         markF16ActivationFrame();
     }
-    f16Gate_.sync(f16GateOpen_, f16HeldBefore_, held);
+    f16Gate_.sync(f16HeldBefore_, held, f16AppliedBefore_, store_->heldAppliedCount()); // R7 residual review 7
 }
 
 void Engine::noteF16UnacquiredSync() {
     // F16 ticket 22c: Engine::frame returned after this frame's sync without a drawable, so prepareF16Transparency (and
     // noteF16BlendSync) did not run: the apply of that sync is counted here.  The iteration produces no frame (no trace row, its flags
     // dropped, presentedFrames_ unchanged): it is neither a held frame (deferred_draws, FrameHeldBlend) nor marked.
-    if (transparency_) f16Gate_.sync(f16GateOpen_, f16HeldBefore_, store_->heldEditCount());
+    if (transparency_) f16Gate_.sync(f16HeldBefore_, store_->heldEditCount(), f16AppliedBefore_, store_->heldAppliedCount());
     // F16 closure (OIT5, third review item 1): the particle step of this sync never reached the GPU (the emitter table itself is rebuilt
     // and uploaded whole every frame, the decal table and the lights too): it is undone, the iteration is a dt = 0 frame for the pool.
     if (particles_) particles_->dropUnsubmittedSync();

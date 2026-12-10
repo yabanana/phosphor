@@ -242,6 +242,15 @@ struct SceneStore::Impl {
     u32 heldRouteCount_ = 0;
     std::vector<u32> heldEntities_;
     u64 routeHoldEdits_ = 0, routeHoldPlacements_ = 0;
+    // R7 residual review 7: the held deltas a sync starts with (a material: index, own-slot owner and its incarnation, desired
+    // ROUTE_FORM_BITS; a placement: entity, incarnation, held flags) and the count of those found applied at its end (never reset):
+    // a hold ended by a destroy, a freed own slot or a revert (the applied form is not the desired one) is not an apply.
+    struct HeldStart {
+        u32  index = 0, owner = 0, incarnation = 0, flags = 0;
+        bool entity = false;
+    };
+    std::vector<HeldStart> heldStart_;
+    u64 heldApplied_ = 0;
     u32  ttDebugBits_ = 0u; // D10: TT_DEBUG_* bits of the negative control (a setting: survives clear() and rebuilds)
     // F16 (ticket 24): routing settings (kept across clear(), like the gate) and the counts of the APPLIED records.
     bool routingEnabled_ = false, routeAll_ = false;
@@ -1590,8 +1599,65 @@ struct SceneStore::Impl {
         stats_.uploadBytes = bytes;
     }
 
+    // R7 residual review 7: the held set at the start of a sync (before any of its changes).
+    void snapshotHeld() {
+        heldStart_.clear();
+        if (heldCount_ + heldRouteCount_ == 0u && heldEntities_.empty()) return;
+        std::vector<u32> slotOwner;
+        for (u32 i = 0; i < materials_.size() && i < heldBlend_.size(); ++i) {
+            if (!heldBlend_[i] && !heldRoute_[i]) continue;
+            HeldStart h;
+            h.index = i;
+            h.owner = NONE;
+            h.flags = desiredRecord(i).flags & ROUTE_FORM_BITS;
+            if (i >= libRegion_) {
+                if (slotOwner.empty()) {
+                    slotOwner.assign(materials_.size(), NONE);
+                    for (u32 e = 0; e < ent_.size(); ++e)
+                        if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < slotOwner.size()) slotOwner[libRegion_ + ent_[e].matSlot] = e;
+                }
+                h.owner       = slotOwner[i];
+                h.incarnation = h.owner != NONE ? ecs_->incarnation(h.owner) : 0u;
+            }
+            heldStart_.push_back(h);
+        }
+        for (const u32 e : heldEntities_) {
+            HeldStart h;
+            h.index       = e;
+            h.incarnation = ecs_->incarnation(e);
+            h.flags       = ent_[e].heldFlags & ROUTE_FORM_BITS;
+            h.entity      = true;
+            heldStart_.push_back(h);
+        }
+    }
+    // R7 residual review 7: at the end of a sync, every delta of the snapshot that now draws (a placement) or is (a material record) its
+    // desired form counts as applied; a destroyed entity, a freed or reassigned own slot, a revert or a superseding edit does not.
+    void countHeldApplied() {
+        for (const HeldStart& h : heldStart_) {
+            if (h.entity) {
+                const u32 e = h.index;
+                if (e >= ent_.size() || ecs_->incarnation(e) == 0u || ecs_->incarnation(e) != h.incarnation || !mi_->has(e)) continue;
+                const Ent& en = ent_[e];
+                if (en.routeHeld || en.slot == NONE || !(instances_[en.slot].flags & INSTANCE_FLAG_VALID)) continue;
+                const u32 m = instances_[en.slot].materialIndex;
+                if (m >= materials_.size() || (materials_[m].flags & ROUTE_FORM_BITS) != h.flags) continue;
+            } else {
+                const u32 i = h.index;
+                if (i >= materials_.size() || heldBlend_[i] || heldRoute_[i]) continue;
+                if (h.owner != NONE || i >= libRegion_) {
+                    if (h.owner == NONE || h.owner >= ent_.size() || ecs_->incarnation(h.owner) != h.incarnation || h.incarnation == 0u) continue;
+                    if (ent_[h.owner].matSlot == NONE || libRegion_ + ent_[h.owner].matSlot != i) continue;
+                }
+                if ((materials_[i].flags & ROUTE_FORM_BITS) != h.flags) continue;
+            }
+            ++heldApplied_;
+        }
+        heldStart_.clear();
+    }
+
     void sync(ECS& ecs, const GpuScene& scene) {
         ecs_ = &ecs;
+        snapshotHeld(); // R7 residual review 7
         vertexColors_ = scene.hasVertexColors();
         const ECS& c = ecs; // const access: reading must not mark changes
         xf_   = &c.getArray<TransformComponent>();
@@ -1653,6 +1719,7 @@ struct SceneStore::Impl {
             processWork();
         }
         releaseHeld(); // R7 residual review 4: all held deltas at once, or none
+        countHeldApplied(); // R7 residual review 7
         const bool ownFull = fullAll_;
         if (fullRequested_) { // F16 closure (OIT5, third review item 1): the previous sync's deltas never reached the GPU
             fullRequested_ = false;
@@ -2225,6 +2292,7 @@ u32 SceneStore::heldBlendPlacementCount() const { // R7 residual review 2
 }
 u32 SceneStore::heldEditCount() const { return impl_->heldCount_ + impl_->heldRouteCount_ + static_cast<u32>(impl_->heldEntities_.size()); }
 u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
+u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
 u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_; }
 u32 SceneStore::heldFeatureUnion() const {
     const Impl& m = *impl_;

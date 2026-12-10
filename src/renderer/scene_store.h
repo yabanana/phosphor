@@ -302,6 +302,10 @@ public:
     [[nodiscard]] u32 heldEditCount() const;
     /// F16 R7 residual: the routed holds started so far (material edits, placements): the report's counters, never reset.
     [[nodiscard]] u64 routeHoldEdits() const;
+    /// F16 R7 residual review 7: the held deltas (a BLEND or routed material edit, a placement) a sync started with and ended applied --
+    /// the record, or the material the placement draws, carries the desired ROUTE_FORM_BITS -- summed over the run, never reset.  A hold
+    /// ended by a destroy, a freed own slot, a revert or a superseding edit is not an apply (BlendGateCounters::sync).
+    [[nodiscard]] u64 heldAppliedCount() const;
     [[nodiscard]] u64 routeHoldPlacements() const;
     /// F16 R7 residual: the pipeline bits (feature bits, texture-transform marker) of the held desired records and placements: the engine
     /// requests and waits for the routed and BLEND forms of pipelineFeatureUnion() | heldFeatureUnion().
