@@ -4,6 +4,7 @@
   python3 -I rejudge.py judge TOOLS FOLDER... > classes.json     class and facts of every `*.o7.json` under the folders, by tools/f16_battery.py
                                                                   o7_twin_verdict of the TOOLS folder
   python3 -I rejudge.py compare BEFORE.json AFTER.json            the classes side by side; the paths whose class changed are listed
+  python3 -I rejudge.py sequence TOOLS FOLDER...                  the sequence rig's steady spans (T1-T3, A, shortfalls) of saved `activation-sequence*` folders
   python3 -I rejudge.py gate TOOLS ENGINE_LOG                     the matrix rig's judge pieces (switch / gate reasons) on a saved engine.log
 
 A twin's log is the `.o7.log` beside its `.o7.json` (tools/f16_o7_shim.py twin_log).  Stdlib only.
@@ -39,6 +40,20 @@ def compare(before, after):
     return 0
 
 
+def sequence(tools, folders):
+    """The sequence rig's steady-span check (finding 3 of review 2) on saved runs: T1-T3 from `seq/engine.log`, A from `trace.csv`."""
+    sys.path.insert(0, tools)
+    import f16_activation_gate as act
+    for folder in map(pathlib.Path, folders):
+        text = (folder / "seq" / "engine.log").read_text(errors="replace")
+        trace, _ = act.read_trace(folder / "trace.csv")
+        toggles = act.sequence_toggles(text, len(trace))
+        first = act.first_unheld(trace, toggles[0], len(trace)) if toggles else None
+        short = act.steady_shortfalls(toggles, first) if hasattr(act, "steady_shortfalls") and toggles and first is not None else "n/a"
+        print(f"{folder.name}: toggles {toggles} A {first} shortfalls {short}")
+    return 0
+
+
 def gate(tools, log):
     sys.path.insert(0, tools)
     import f16_activation_gate as act
@@ -53,6 +68,8 @@ if __name__ == "__main__":
         sys.exit(judge(sys.argv[2], sys.argv[3:]))
     if len(sys.argv) == 4 and sys.argv[1] == "compare":
         sys.exit(compare(sys.argv[2], sys.argv[3]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "sequence":
+        sys.exit(sequence(sys.argv[2], sys.argv[3:]))
     if len(sys.argv) == 4 and sys.argv[1] == "gate":
         sys.exit(gate(sys.argv[2], sys.argv[3]))
     print(__doc__, file=sys.stderr)
