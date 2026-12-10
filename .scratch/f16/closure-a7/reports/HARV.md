@@ -39,10 +39,8 @@ build/release and build/archive-floor archives were built from the committed scr
   unavailable; c-partial-nodbg 0 misses; c-partial-dbg 4 misses = 4 dropped descriptors; d-stale 2 misses = 2 forward pipelines; a SKIP, no
   CI_ARCHIVE): the scenario misses are what they are designed to report.  Baseline vs reference 3 of 5760000 px, max delta 1 (information).
 
-## CPU checks (final state)
+## CPU checks (final state) and notes
 ctest -R 'pipeline|archive|filter_pipeline' 4/4; phosphor_tests 2036/2036; `material_class_archive.py check` rc 0 (53 of 64 permutations).
-
-## Notes
 - Owner request (SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0): the verify stage had finished before the message; the negative
   stage was stopped between two phosphor runs and rerun with the env, then visual_check and archive_check.  Front app stayed Google
   Chrome during a run.  No pixel result changed.
