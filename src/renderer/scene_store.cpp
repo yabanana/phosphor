@@ -243,8 +243,15 @@ struct SceneStore::Impl {
         bool valid = false, routed = false, volume = false;
         u32  pipelineUnion = 0;
         std::vector<u8> libBlend, entBlend;
+        std::vector<u32> entGen; // second re-review, LOW: the incarnation entBlend[e] belongs to (the drawn instance's generation)
         std::vector<DrawnRecord> libDrawn;
     };
+    // R7 residual review 2 (second re-review, LOW): entity `e` had its own record drawn blended before this rebuild -- the same entity:
+    // an id recycled in the rebuild's sync is a new entity and inherits nothing (its blended record is a new BLEND record).
+    [[nodiscard]] bool entBlendedBefore(u32 e) const {
+        return building_ && buildSnap_.valid && !debugIgnoreDrawn_ && e < buildSnap_.entBlend.size() && buildSnap_.entBlend[e] != 0 &&
+               buildSnap_.entGen[e] != 0u && buildSnap_.entGen[e] == ecs_->incarnation(e);
+    }
     BuildSnapshot buildSnap_;
     bool debugIgnoreDrawn_ = false; // R7 residual review 2's control (setDebugIgnoreDrawn)
     u32 buildEntity_ = NONE;
@@ -586,7 +593,7 @@ struct SceneStore::Impl {
     [[nodiscard]] bool blendedBeforeBuild(u32 idx) const {
         if (!building_ || !buildSnap_.valid || debugIgnoreDrawn_) return false;
         if (idx < libRegion_) return idx < buildSnap_.libBlend.size() && buildSnap_.libBlend[idx] != 0;
-        return buildEntity_ != NONE && buildEntity_ < buildSnap_.entBlend.size() && buildSnap_.entBlend[buildEntity_] != 0;
+        return buildEntity_ != NONE && entBlendedBefore(buildEntity_);
     }
     [[nodiscard]] bool routeCovered(const GPUMaterial& in, u32 unionAfter) const {
         if (!routedGateOpen_ || (routedVolume(in) && !routedDepthCopy_)) return false;
@@ -1260,7 +1267,7 @@ struct SceneStore::Impl {
             if (own && want == NONE) countRecord(after, rec, +1);
             else if (!own && en.matSlot != NONE && prevMat == libRegion_ + en.matSlot) countRecord(after, materials_[prevMat], -1);
             const u32 unionAfter = unionOf(after);
-            const bool wasBlend = building_ && buildSnap_.valid && !debugIgnoreDrawn_ && e < buildSnap_.entBlend.size() && buildSnap_.entBlend[e] != 0; // review 2
+            const bool wasBlend = entBlendedBefore(e); // review 2 (second re-review: the same incarnation)
             const bool newBlend = own && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !wasBlend && !blendCovered(unionAfter);
             // R7 residual review 2: never a placement whose routed form is already drawn under an unchanged union.
             const bool covered = routeCovered(rec, unionAfter) || drawnCovered(rec, unionAfter);
@@ -1370,9 +1377,12 @@ struct SceneStore::Impl {
                     for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) d.tt[k] = ext_[d.record.textureTransformIndex + k];
             }
             buildSnap_.entBlend.assign(ent_.size(), u8{0});
+            buildSnap_.entGen.assign(ent_.size(), 0u);
             for (u32 e = 0; e < ent_.size(); ++e)
-                if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < materials_.size())
+                if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < materials_.size()) {
                     buildSnap_.entBlend[e] = (materials_[libRegion_ + ent_[e].matSlot].flags & MATERIAL_FLAG_BLEND) ? u8{1} : u8{0};
+                    buildSnap_.entGen[e]   = ent_[e].slot != NONE ? instances_[ent_[e].slot].generation : 0u; // 0: not drawn
+                }
         }
         building_ = true; // R7 residual review 4: cleared at the end of the build
         resetState();

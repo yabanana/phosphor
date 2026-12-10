@@ -3360,3 +3360,32 @@ TEST_CASE("F16 R7 residual review (second re-review, LOW): a run-time rebuild ke
         CHECK_FALSE(h.w.store.textureTransformInUse());
     }
 }
+
+TEST_CASE("F16 R7 residual review (second re-review, LOW): an id recycled in a rebuild's sync inherits no blended state") {
+    HoldScene h;
+    const EntityID own = h.w.own(true, 0u); // its own blended transmissive record (routed), drawn
+    syncChecked(h.w);
+    REQUIRE(h.w.store.blendedInstanceCount() == 2u); // the slab and the own entity
+    const u32 live = h.w.store.instanceCount();
+    h.w.store.setBlendGate(false);
+    h.w.store.setRoutedBlendGate(false);
+    h.w.ecs.destroyEntity(own);
+    const EntityID recycled = h.w.own(true, 0u); // a new entity with its own blended record: a new BLEND record
+    REQUIRE(recycled == own);
+    h.w.library({"later", false, false, false, 0u}); // a rebuild in the same sync
+    syncChecked(h.w);
+    CHECK(h.w.store.heldPlacementCount() == 1u);        // held by the closed BLEND gate, never inherited from the destroyed entity
+    CHECK(h.w.store.blendedInstanceCount() == 1u);      // only the slab
+    CHECK(h.w.store.instanceCount() == live - 1u);
+    // The same entity across a rebuild keeps its drawn BLEND bit (residual review 2).
+    h.w.store.setBlendGate(true);
+    h.w.store.setRoutedBlendGate(true);
+    syncChecked(h.w);
+    REQUIRE(h.w.store.heldEditCount() == 0u);
+    REQUIRE(h.w.store.blendedInstanceCount() == 2u);
+    h.w.store.setBlendGate(false);
+    h.w.library({"later-2", false, false, false, 0u});
+    syncChecked(h.w);
+    CHECK(h.w.store.heldEditCount() == 0u);
+    CHECK(h.w.store.blendedInstanceCount() == 2u);
+}
