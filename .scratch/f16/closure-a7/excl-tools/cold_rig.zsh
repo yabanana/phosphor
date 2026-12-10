@@ -20,6 +20,9 @@
 # caller: a fresh OIT_SKEW_MAX in shaders/transparency_lit_csm.metal and a rebuilt phosphor.metallib (the phosphor binary must not be
 # relinked: its sha256 is checked here against build/excl-device/binary-r7.sha256 before the run).
 set -u
+# Owner request (2026-12-10): test windows never come to the foreground.  SDL3 reads both hints from the environment; the binary and its
+# command lines are unchanged.
+export SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0
 (( $# == 3 )) || { echo "usage: cold_rig.zsh REPO rig|twin NAME" >&2; exit 2; }
 REPO=${1:A} MODE=$2 NAME=$3
 HERE=${0:A:h}
