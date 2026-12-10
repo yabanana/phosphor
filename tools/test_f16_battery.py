@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -1632,7 +1633,8 @@ class Rows6And23(TmpCase):
                 check_for=lambda *a: Path("/c"), o7_scope=lambda check: ([], [], []), o7_keys=lambda: [], registry=None,
                 ctx=types.SimpleNamespace(bin="/b/phosphor", b="/b", root=self.dir, out=self.dir, phase=self.dir),
                 manifest=types.SimpleNamespace(o7_binaries={}, o7_controls={}),
-                held=lambda hold, ident, words: words, runner=lambda words, env, cwd, log, timeout, _s=status_of, _j=job: _s[_j.folder])
+                held=lambda hold, ident, words: words, held_wait=fb.Battery.held_wait,
+                runner=lambda words, env, cwd, log, timeout, _s=status_of, _j=job: _s[_j.folder])
             step = types.SimpleNamespace(hold=None, id="23.2", timeout=60)
             with unittest.mock.patch.object(fb, "o7_jobs", return_value=[job]), unittest.mock.patch.object(fb, "_lock_words", return_value=[]):
                 outcomes[name] = fb.b_o7(battery, step, 0, folder)
@@ -2136,7 +2138,8 @@ class GpuHold(TmpCase):
     --weight 2`, so no build (weight 1) overlaps it (module docstring "GPU hold")."""
 
     def heavy(self, holder, private=False):
-        words = ["python3", "-I", f"{REPO}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}"]
+        words = ["python3", "-I", f"{REPO}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
+                 "--timeout", str(fb.GPU_HOLD_WAIT_SECONDS)]   # review 2 of WP EXCL, finding 4: the wait for the hold is bounded
         return words + (["--gpu-lock", str(self.out / fb.PRIVATE_GPU_LOCK)] if private else []) + ["--"]
 
     def run_steps(self, steps, runner):
@@ -2208,6 +2211,80 @@ class GpuHold(TmpCase):
                                                              self.heavy("17.1.control", True) + brief["gates"][0]["control"]["cmd"]])
         self.assertIn(" PASS ", parse_steps(self.out)[0])
 
+    def test_the_wait_for_the_hold_is_bounded_and_a_timed_out_hold_is_busy(self):
+        """Review 2 of WP EXCL, finding 4: heavy_lock polls the GPU file without blocking while it holds both slots, so a blocking
+        gpu_lock.py waiter wins every release and the hold blocked every build until the step's timeout (up to 8 h), ending FAIL.  Every
+        hold passes `--timeout`, the runner's budget grows by the same bound, and heavy_lock's busy exit ends the step BUSY and stops
+        the battery.  Failing first: the words had no --timeout, the timeouts were the steps', and exit 4 was FAIL."""
+        wait = fb.GPU_HOLD_WAIT_SECONDS
+        busy = "heavy_lock: busy (weight 2, holder battery:gpu:4.1)\n"
+        runner = FakeRunner({"vc": (4, busy), "after": (0, "ok\n")})
+        steps = [fb.Step(id="4.1", row=4, name="visual", argv=["{LOCK}", "bash", "tools/visual_check.sh", "vc"], timeout=600),
+                 fb.Step(id="4.2", row=4, name="after", argv=["{LOCK}", "bash", "tools/visual_check.sh", "after"], timeout=600)]
+        battery = self.run_steps(steps, runner)
+        words = runner.calls[0]["argv"][:len(self.heavy("4.1"))]
+        self.assertEqual(words, self.heavy("4.1"))
+        self.assertEqual(words[words.index("--timeout") + 1], str(wait))
+        self.assertEqual(runner.calls[0]["timeout"], 600 + wait)       # the wait is not charged to the command
+        lines = parse_steps(self.out)
+        self.assertIn(" BUSY ", lines[0])
+        self.assertEqual(len(runner.calls), 1)                          # BUSY stops the battery: the next step never ran
+        # negative controls: exit 4 without heavy_lock's line is the tool's own failure (FAIL); the same line on an unheld step is no hold's
+        for name, outcome, hold in (("no-line", (4, "bad\n"), "{LOCK}"), ("unheld", (4, busy), None)):
+            shutil.rmtree(self.out, ignore_errors=True)
+            runner = FakeRunner({"x": outcome})
+            argv = ["{LOCK}", "bash", "tools/visual_check.sh", "x"] if hold else ["echo", "x"]
+            self.run_steps([fb.Step(id="4.1", row=4, name=name, argv=argv, timeout=600)], runner)
+            self.assertIn(" FAIL ", parse_steps(self.out)[0], name)
+            self.assertEqual(runner.calls[0]["timeout"], 600 + (wait if hold else 0), name)
+        self.assertTrue(fb.hold_busy("shared", 4, busy))
+        self.assertFalse(fb.hold_busy("shared", 1, busy))
+        self.assertFalse(fb.hold_busy(None, 4, busy))
+        with unittest.mock.patch.dict(os.environ, {"F16_HEAVY_LOCK_WEIGHT": "2"}):   # under an outer holder nothing waits: the step's budget
+            self.assertEqual(fb.Battery.held_wait("shared", 600), 600)
+        self.assertEqual(fb.Battery.held_wait(None, 600), 600)
+        self.assertIsNone(fb.Battery.held_wait("shared", None))
+
+    def test_a_timed_out_hold_of_a_direct_gate_and_of_a_twin_is_busy(self):
+        busy = "heavy_lock: busy (weight 2, holder battery:gpu:17.1)\n"
+        brief = {"ticket": "43", "gates": [{"id": "G", "cmd": ["python3", "-I", "tools/f15_check.py", "g"], "expect_exit": 0, "expect_regex": "^ok$",
+                                            "control": {"cmd": ["python3", "-I", "tools/f15_check.py", "c"], "expect": "fail", "expect_exit": 1,
+                                                        "expect_regex": "^bad$"}}]}
+        runner = FakeRunner({"g": (4, busy), "c": (1, "bad\n")})
+        s = fb.Step(id="17.1", row=17, name="gate G", kind="gate-direct", args={"ticket": "43", "gate": "G"})
+        battery = fb.Battery(self.ctx(), runner=runner, query=FakeQuery(), read_brief=lambda ticket, branch=None: brief,
+                             clock=lambda: datetime(2026, 12, 2, 10, 0, 0))
+        battery.finalize(s)
+        battery.execute([s])
+        self.assertIn(" BUSY ", parse_steps(self.out)[0])
+        self.assertEqual(len(runner.calls), 1)                          # the control never ran
+        self.assertEqual(runner.calls[0]["timeout"], fb.GATE_DEFAULT_TIMEOUT + fb.GPU_HOLD_WAIT_SECONDS)
+        # 23.2: a twin job whose hold timed out raises HoldBusy (run_builtin: BUSY), where a missing twin would be O7-MISSING (FAIL)
+        folder = self.dir / "busy23"
+        job = fb.O7Job("j", "command", "cmd/j", ["/b/phosphor", "--report", str(folder / "cmd/j/report.o7.json")], covers=[], cwd=None)
+
+        def run(words, env, cwd, log, timeout):
+            Path(log).parent.mkdir(parents=True, exist_ok=True)
+            Path(log).write_text("heavy_lock: busy (weight 2, holder battery:gpu:23.2:001)\n")
+            return 4
+        namespace = types.SimpleNamespace(check_for=lambda *a: Path("/c"), o7_scope=lambda check: ([], [], []), o7_keys=lambda: [], registry=None,
+                                          ctx=types.SimpleNamespace(bin="/b/phosphor", b="/b", root=self.dir, out=self.dir, phase=self.dir),
+                                          manifest=types.SimpleNamespace(o7_binaries={}, o7_controls={}), held=lambda hold, ident, words: words,
+                                          held_wait=fb.Battery.held_wait, runner=run)
+        with unittest.mock.patch.object(fb, "o7_jobs", return_value=[job]), unittest.mock.patch.object(fb, "_lock_words", return_value=[]):
+            with self.assertRaises(fb.HoldBusy):
+                fb.b_o7(namespace, types.SimpleNamespace(hold="shared", id="23.2", timeout=60), 0, folder)
+            self.assertIn(" BUSY ", self.run_builtin_verdict(fb.b_o7, namespace, folder))
+
+    def run_builtin_verdict(self, function, namespace, folder):
+        """run_builtin's verdict line for a builtin that raises HoldBusy (a real Battery around the fake namespace's function)."""
+        battery = self.battery()
+        step = fb.Step(id="23.2", row=23, name="o7", kind="builtin", builtin="o7", hold="shared")
+        with unittest.mock.patch.dict(fb.BUILTINS, {"o7": lambda b, st, k, fo: function(namespace, st, k, fo)}):
+            battery.finalize(step)
+            battery.execute([step])
+        return parse_steps(self.out)[-1]
+
     def test_every_23_2_twin_goes_through_the_hold(self):
         source = (REPO / "tools" / "f16_battery.py").read_text()
         self.assertEqual(source.count("battery.runner(battery.held(step.hold, f\"{step.id}:{index:03d}\", [*_lock_words(battery.ctx), *job.argv])"), 2)
@@ -2235,7 +2312,7 @@ class GpuHold(TmpCase):
             self.assertEqual(battery.held("shared", "4.1", ["a"]), ["a"])
             self.assertEqual(battery.held(None, "0.1", ["a"]), ["a"])
             # review 2 of WP EXCL, finding 5: a `private` step's raw-flock tool takes the shared GPU file the outer holder holds -- refused
-            # (it used to run unwrapped and report busy); negative control: the same step without an outer holder is wrapped (below)
+            # (it used to run unwrapped and report busy); negative control: the same step without an outer holder is wrapped
             with self.assertRaises(fb.UsageError) as refused:
                 battery.held("private", "8.1", ["a"])
             self.assertIn("holds the shared GPU lock file", str(refused.exception))

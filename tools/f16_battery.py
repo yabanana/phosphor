@@ -29,9 +29,14 @@ window allows (attempt 7's O7-LATE of activation-matrix@csm, reproduced with 24 
 flock, it still waits for other GPU processes); `private` (a file in OUT) for the raw-flock tools, which take the shared lock themselves; none for
 CPU steps, the weight-2 wrappers already there, tools/f16_gates.py (it holds the heavy lock per gate; a holder never acquires again) and row 24
 (the timing window runs alone after its quiet check).  The plan lists the held steps in one `# GPU hold` line; the judged argv stays the step's.
+The wait for the hold is bounded (review 2 of WP EXCL, finding 4): heavy_lock polls the GPU file without blocking while it holds both slots,
+so a blocking tools/gpu_lock.py waiter can win every release and the hold would block every build until the step's timeout.  Every hold
+passes `--timeout GPU_HOLD_WAIT_SECONDS` (the runner's budget grows by the same bound: the wait is never charged to the command), and
+heavy_lock's busy exit (4, `heavy_lock: busy (weight 2, holder battery:gpu:...)`) ends the step BUSY (hold_busy), never FAIL.  A blocking
+flock after the slots was not taken: it has no timeout and a tools/gpu_lock.py holder whose command asks for a heavy slot would deadlock it.
 Under an outer weight-2 holder (the battery itself wrapped by heavy_lock) both slots and the shared GPU file are already held: `shared` and
 unheld steps run as they are, a `private` step is REFUSED (UsageError) -- its raw-flock tool takes the shared file itself and would find it
-held by the outer holder (review 2 of WP EXCL, finding 5).
+held by the outer holder.
 
 Row 24 (the D2 band and costs) is a separate invocation: `--row 24` never combines with another row or `--from`.
 Exit codes of `plan` / `run`: 0 every executed step met its expectation (PASS, OPEN-OWNER, MANUAL, SKIPPED), 1 a step failed or the invocation was
@@ -629,6 +634,9 @@ def _heavy_words(ctx, holder):
 
 # F16.46 (WP EXCL review): the weight-2 GPU hold of a correctness job (module docstring "GPU hold").
 GPU_HOLD_EXEMPT_ROWS = (24,)   # the timing window: alone after 24.pre0's quiet check, its tools take their own locks
+GPU_HOLD_WAIT_SECONDS = 1800   # review 2 of WP EXCL, finding 4: the longest a hold waits for the slots and the GPU file (heavy_lock --timeout)
+HEAVY_BUSY_EXIT = 4            # tools/heavy_lock.py EXIT_BUSY
+HEAVY_BUSY = re.compile(r"^heavy_lock: busy \(weight 2, holder battery:gpu:", re.M)
 PRIVATE_GPU_LOCK = "gpu-hold-private.lock"   # the GPU lock file of a `private` hold (OUT/<this>): never the shared one
 # The tools a `zsh -c` string declared `self` may name, by hold (beside the A4 tables, which stay brief 46a's evidence):
 OWN_HEAVY_TOOLS = (GATES_TOOL, "tools/linux_container_check.sh")   # they take tools/heavy_lock.py themselves (its --heavy-lock: weight 1)
@@ -666,8 +674,19 @@ def gpu_hold(argv, declared=None):
     return None   # CPU-only tools and tools/f16_gates.py (it takes the heavy lock per gate)
 
 
+def hold_busy(mode, code, text):
+    """Review 2 of WP EXCL, finding 4: the hold itself timed out (heavy_lock's busy exit and its line in the log): the GPU is busy, the
+    command never started.  False for an unheld step and for any other exit 4 (a tool's own busy rule is is_busy's)."""
+    return mode is not None and code == HEAVY_BUSY_EXIT and HEAVY_BUSY.search(text or "") is not None
+
+
+class HoldBusy(Exception):
+    """A builtin's GPU job could not get its hold within GPU_HOLD_WAIT_SECONDS: the step is BUSY (run_builtin)."""
+
+
 def gpu_hold_words(ctx, holder, mode):
-    words = ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}"]
+    words = ["python3", "-I", f"{ctx.phase}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
+             "--timeout", str(GPU_HOLD_WAIT_SECONDS)]
     if mode == "private":
         words += ["--gpu-lock", str(pathlib.Path(ctx.out) / PRIVATE_GPU_LOCK)]
     return [*words, "--"]
@@ -888,7 +907,7 @@ def _regexes(value):
 
 def judge(step, argv, code, text, owner_answers):
     """PASS | FAIL | BUSY | OPEN-OWNER of one finished command (A3 verdict rules)."""
-    if is_busy(argv, code, text):
+    if is_busy(argv, code, text) or hold_busy(step.hold, code, text):
         return "BUSY"
     ok = code in tuple(step.expect_exit)
     ok = ok and all(re.search(r, text, re.M) for r in _regexes(step.expect_regex))
@@ -2243,7 +2262,7 @@ def judge_red(step, argv, code, text, owner_answers):
     """A patch-run with expect red: PASS when the run does NOT meet its own criterion for the stated reason -- the exit is in red_exit (default:
     f16-run 1, f16_check's unexpected result; command: any exit outside expect_exit, never 2 4 124 126 127, a signal or >= 128) and every
     red_regex matches.  BUSY stays BUSY; a crash, a timeout or a usage error is never a red."""
-    if is_busy(argv, code, text):
+    if is_busy(argv, code, text) or hold_busy(step.hold, code, text):
         return "BUSY"
     a = step.args
     if a.get("red_exit"):
@@ -4104,6 +4123,13 @@ class Battery:
                              "own slot")
         return [*gpu_hold_words(self.ctx, holder, mode), *argv]
 
+    @staticmethod
+    def held_wait(mode, seconds):
+        """The runner's budget of a held command: its own timeout plus the hold's bounded wait (finding 4: the wait is not the command's)."""
+        if mode is None or seconds is None or os.environ.get("F16_HEAVY_LOCK_WEIGHT") == "2":
+            return seconds
+        return seconds + GPU_HOLD_WAIT_SECONDS
+
     def record(self, step, k, code, verdict, name=None):
         self.append_steps(f"{self.now()} row {step.row} step {step.id} r{k} exit {code} {verdict} {name or step.name}")
 
@@ -4206,7 +4232,12 @@ class Battery:
         function = BUILTINS.get(step.builtin)
         if function is None:
             raise UsageError(f"no builtin named {step.builtin!r}")
-        ok, text = function(self, step, k, folder)
+        try:
+            ok, text = function(self, step, k, folder)
+        except HoldBusy as busy:   # finding 4: a GPU job of the builtin could not get its hold: BUSY, never FAIL
+            log.write_text(f"{busy}\n")
+            print(str(busy))
+            return "BUSY", HEAVY_BUSY_EXIT
         log.write_text(text if text.endswith("\n") else text + "\n")
         print(text.rstrip())
         return self.finish_text("PASS" if ok else "FAIL", step), 0 if ok else 1
@@ -4220,7 +4251,7 @@ class Battery:
         if problems:
             log.write_text("\n".join(problems) + "\n")
             return "FAIL", 1
-        code = self.runner(self.held(step.hold, step.id, argv), env, cwd, str(log), step.timeout)   # judged on the step's own argv
+        code = self.runner(self.held(step.hold, step.id, argv), env, cwd, str(log), self.held_wait(step.hold, step.timeout))   # judged on the step's own argv
         text = log.read_text(errors="replace") if log.exists() else ""
         verdict = judge(step, argv, code, text, self.manifest.owner_answers)
         if step.args.get("type") == "patch-run" and step.args.get("expect") == "red":
@@ -4241,11 +4272,16 @@ class Battery:
             raise UsageError(f"{step.id}: ticket {step.args['ticket']} has no gate {step.args['gate']}")
         timeout = gate.get("timeout", GATE_DEFAULT_TIMEOUT)
         cwd = str(self.ctx.root)
-        code = self.runner(self.held(step.hold, step.id, list(gate["cmd"])), {}, cwd, str(log), timeout)
-        control_log = step_log(self.ctx.out, step.id, k, ".control")
-        control_code = self.runner(self.held(step.hold, f"{step.id}.control", list(gate["control"]["cmd"])), {}, cwd, str(control_log), timeout)
+        code = self.runner(self.held(step.hold, step.id, list(gate["cmd"])), {}, cwd, str(log), self.held_wait(step.hold, timeout))
         text = log.read_text(errors="replace") if log.exists() else ""
+        if hold_busy(step.hold, code, text):   # finding 4: the GPU stayed busy for the whole bound, the gate never ran
+            return "BUSY", code
+        control_log = step_log(self.ctx.out, step.id, k, ".control")
+        control_code = self.runner(self.held(step.hold, f"{step.id}.control", list(gate["control"]["cmd"])), {}, cwd, str(control_log),
+                                   self.held_wait(step.hold, timeout))
         control_text = control_log.read_text(errors="replace") if control_log.exists() else ""
+        if hold_busy(step.hold, control_code, control_text):
+            return "BUSY", control_code
         verdict, why = judge_gate(gate, code, text, control_code, control_text)
         if why:
             with open(log, "a") as handle:
@@ -5167,6 +5203,16 @@ def b_no_124(battery, step, k, folder):
     return not hits, "\n".join(hits) if hits else "no line of a file under shaders or src contains 124-byte"
 
 
+def _o7_hold_busy(step, code, log, job, index):
+    """Review 2 of WP EXCL, finding 4: a twin whose weight-2 hold timed out never ran -- the step is BUSY (HoldBusy), not a missing twin."""
+    try:
+        text = pathlib.Path(log).read_text(errors="replace")
+    except OSError:
+        text = ""
+    if hold_busy(step.hold, code, text):
+        raise HoldBusy(f"23.2 job {index} ({job.folder}): the weight-2 GPU hold timed out after {GPU_HOLD_WAIT_SECONDS} s (the GPU stays busy)")
+
+
 @builtin("o7")
 def b_o7(battery, step, k, folder):
     check = battery.check_for(23, True)
@@ -5192,7 +5238,9 @@ def b_o7(battery, step, k, folder):
             sub.mkdir(parents=True, exist_ok=True)
             twin = sub / "report.o7.json"
             code = battery.runner(battery.held(step.hold, f"{step.id}:{index:03d}", [*_lock_words(battery.ctx), *job.argv]),
-                                  dict(f16_o7_shim.TRACE_ENV), job.cwd or str(battery.ctx.root), f16_o7_shim.twin_log(twin), f16_o7_shim.TWIN_TIMEOUT)
+                                  dict(f16_o7_shim.TRACE_ENV), job.cwd or str(battery.ctx.root), f16_o7_shim.twin_log(twin),
+                                  battery.held_wait(step.hold, f16_o7_shim.TWIN_TIMEOUT))
+            _o7_hold_busy(step, code, f16_o7_shim.twin_log(twin), job, index)
             verdict = o7_twin_verdict(twin, f16_o7_shim.twin_log(twin))
             mismatch = o7_exit_mismatch(code, f16_o7_shim.twin_log(twin))
             if mismatch and verdict[0] not in FAIL_CLASSES:   # review 2 of WP EXCL, finding 1: the exit status is part of the verdict
@@ -5206,7 +5254,8 @@ def b_o7(battery, step, k, folder):
         sub.mkdir(parents=True, exist_ok=True)
         log = folder / f"{index:03d}-{sub.name}.log"
         code = battery.runner(battery.held(step.hold, f"{step.id}:{index:03d}", [*_lock_words(battery.ctx), *job.argv]), {}, str(battery.ctx.root),
-                              str(log), step.timeout)
+                              str(log), battery.held_wait(step.hold, step.timeout))
+        _o7_hold_busy(step, code, log, job, index)
         twins = sorted(p for p in sub.rglob("*.o7.json") if p.is_file())
         verdicts = [_o7_twin_expected(p, job, p.relative_to(sub), battery.manifest.o7_controls) for p in twins]
         met = bool(twins) and all(v[0] not in FAIL_CLASSES for v in verdicts)
