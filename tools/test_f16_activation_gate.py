@@ -437,23 +437,63 @@ class Sequence(Env):
         (self.build / "argv.jsonl").unlink()
         still_late = dict(good, trace={"frames": 720, "flags": {str(i): 32 for i in range(239, 500)}, "switches": []})
         code, summary = self.run_rig("sequence", {"runs": {**case, "seq720": still_late}})
-        self.assert_verdict(code, summary, 3)
+        # F16.46 (review 2, finding 3): a run still not evaluable after the rerun FAILS the gate (it was invalid before; a check that
+        # cannot be evaluated is never a pass), and there is no third run
+        self.assert_verdict(code, summary, 1, "the steady spans cannot be evaluated even with the doubled interval")
         self.assertEqual(len([r for r in self.argv_records() if "720" in r]), 1)
 
     def test_f16_46_a_deferred_flip_is_judged_on_the_logged_frames(self):
-        # The first activation held until frame 298 (a slow compile): the OPAQUE flip due at 239 waited and the engine logged it at 300.
-        case = sequence_case(a=299, t2=300)
+        # The first activation held until frame 258 (a slow compile): the OPAQUE flip due at 239 waited and the engine logged it at 270;
+        # [A, T2) = [259, 270) holds 11 frames, [T2, T3) = [270, 359) 89: both can be judged, no rerun.
+        case = sequence_case(a=259, t2=270)
         code, summary = self.run_rig("sequence", {"runs": case})
         self.assert_verdict(code, summary, 0)
-        self.assertEqual(summary["published"]["toggle_frames"], [119, 300, 359])
+        self.assertEqual(summary["published"]["toggle_frames"], [119, 270, 359])
         self.assertEqual(summary["published"]["period_frames"], [119, 239, 359])
-        self.assertEqual(summary["published"]["first_unheld_frame"], 299)
+        self.assertEqual(summary["published"]["first_unheld_frame"], 259)
         self.assertNotIn("rerun", summary["published"])
         # Negative control: the same run judged on the period (the old rule, T2 = 239) is a cut cycle -- rerun, no good rerun: not met.
         shutil.rmtree(self.out, ignore_errors=True)
-        period = sequence_case(a=299, t2=300, toggles=(119, 239, 359))
+        period = sequence_case(a=259, t2=270, toggles=(119, 239, 359))
         code, summary = self.run_rig("sequence", {"runs": period})
         self.assertNotEqual(code, 0)
+
+    def test_f16_46_a_steady_span_too_short_to_evaluate_reruns_with_the_doubled_interval_and_never_passes(self):
+        """Review 2, finding 3.  With the deferral the flip waits for the apply: T2 = A + 1 when the first activation outlasts the period,
+        so [A, T2) is one frame, `a < i < t2` is empty and `first >= T2` can never be true -- the old judge passed such a run on one
+        frame.  Failing first: `one-frame` and `catch-up` were met without a rerun (verdict 0)."""
+        good = {"images": sequence_images(a=244, t1=239, t2=479, t3=719, total=720), "trace": sequence_trace(a=244, t1=239, t2=479, total=720),
+                "report": report_of(deferred_draws=5, deferred_frames_total=0),
+                "log": [gate_line(), activation_line(frame=243), *toggle_log(239, 479, 719)]}
+        # (a) [A, T2) is one frame: A = 299, the flip due at 239 fired at 300
+        one_frame = sequence_case(a=299, t2=300)
+        code, summary = self.run_rig("sequence", {"runs": {**one_frame, "seq720": good}})
+        self.assert_verdict(code, summary, 0)
+        self.assertEqual(summary["published"]["toggle_frames"], [239, 479, 719])   # judged on the doubled interval's run
+        self.assertEqual(summary["published"]["rerun"]["steady_shortfalls_of_first_run"],
+                         ["[A, T2) = [299, 300) holds 1 frame(s), the judge needs 3"])
+        self.assertEqual(summary["published"]["rerun"]["toggles_of_first_run"], [119, 300, 359])
+        # (b) the catch-up: the held edit applied at 357, the overdue flips fired on consecutive updates (T2 = 358, T3 = 359): [T2, T3) = 1
+        shutil.rmtree(self.out, ignore_errors=True)
+        catch_up = sequence_case(a=357, t2=358, t3=359)
+        code, summary = self.run_rig("sequence", {"runs": {**catch_up, "seq720": good}})
+        self.assert_verdict(code, summary, 0)
+        self.assertIn("[T2, T3) = [358, 359) holds 1 frame(s)", " ".join(summary["published"]["rerun"]["steady_shortfalls_of_first_run"]))
+        # (c) still not evaluable after the rerun: the gate FAILS (not invalid, not met), with the shortfall named, and there is no third run
+        shutil.rmtree(self.out, ignore_errors=True)
+        (self.build / "argv.jsonl").unlink()
+        again = dict(good, images=sequence_images(a=478, t1=239, t2=479, t3=719, total=720), trace=sequence_trace(a=478, t1=239, t2=479, total=720))
+        code, summary = self.run_rig("sequence", {"runs": {**one_frame, "seq720": again}})
+        self.assert_verdict(code, summary, 1, "the steady spans cannot be evaluated even with the doubled interval")
+        self.assertIn("[A, T2) = [478, 479) holds 1 frame(s)", summary["reasons"][0])
+        self.assertEqual(summary["published"]["rerun"]["steady_shortfalls_of_second_run"], ["[A, T2) = [478, 479) holds 1 frame(s), the judge needs 3"])
+        self.assertEqual(len([r for r in self.argv_records() if "720" in r]), 1)
+        # (d) the boundary: three frames are judged without a rerun, two are not
+        for a, rerun in ((236, False), (237, True)):
+            shutil.rmtree(self.out, ignore_errors=True)
+            code, summary = self.run_rig("sequence", {"runs": {**sequence_case(a=a, t2=239), "seq720": good}})
+            self.assert_verdict(code, summary, 0)
+            self.assertEqual("rerun" in summary["published"], rerun, a)
 
     def test_f16_46_a_timeout_of_the_first_run_reruns_and_a_timeout_of_the_rerun_fails(self):
         case = sequence_case()

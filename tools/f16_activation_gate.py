@@ -29,7 +29,9 @@ toggle_schedule.h), so a slow first activation -- a cold compile of its pipeline
 take T1, T2, T3 from the engine's `Bench toggle (frame F)` lines (the period's frames are published as `period_frames`); the warm rows
 publish the logged flips as `toggles`.  A flip that waits ActivationToggleWaitBound (900) updates, or one still due when the run ends,
 makes the renderer print `ACTIVATION RIG TIMEOUT key=<scenario> held=<N> frame=<F>` and exit 1: the rig FAILS (verdict 1) with
-`ACTIVATION RIG TIMEOUT key=<rig> held=<N> (...)`; the sequence rows first rerun a cut cycle with the doubled interval.
+`ACTIVATION RIG TIMEOUT key=<rig> held=<N> (...)`; the sequence rows first rerun a cut cycle with the doubled interval -- a timeout, or a
+steady span ([A, T2), [T2, T3)) of fewer than STEADY_MIN frames (a flip that waited fires one update after the apply, so T2 = A + 1 when
+the first activation outlasts the period) -- and FAIL when the rerun is still not evaluable.
 """
 from __future__ import annotations
 
@@ -68,6 +70,7 @@ HALF = ["--resolution", "960x540"]
 TWIN_FRAMES, TWIN_FIRST_JUDGED = 48, 16
 REFERENCE_FRAME = 7
 SEQUENCE_FRAMES = 360
+STEADY_MIN = 3  # F16.46 (WP EXCL review 2): the frames a steady span needs to be judged (steady_shortfalls)
 HELD_FLAG, COMPILE_FLAG = 32, 4  # src/diagnostics/frame_trace.h:34-39 (FrameHeldBlend, FrameGraphCompile)
 STATES = ("opaque", "blend", "absent")
 
@@ -479,6 +482,17 @@ def run_sequence(ctx, scenario, every, frames, extra):
     return trace, read_json(ctx.out / "report.json"), text
 
 
+def steady_shortfalls(toggles, first):
+    """F16.46 (WP EXCL review 2, finding 3): the steady spans the sequence judge reads -- [A, T2) (state blend) and [T2, T3) (state opaque),
+    A the first unheld frame -- that hold fewer than STEADY_MIN frames, as text.  A flip that waits for a held BLEND edit fires on the
+    update after the apply (T2 = A + 1 when the edit outlasts the period) and the overdue flips fire on consecutive updates (T3 = T2 + 1,
+    tests/test_blend_gate.cpp: 150, 471, 472), so such a span is one frame and `a < i < t2` is empty: a check that cannot be evaluated
+    is never a pass.  Frames A and the one before T2 are not interior; STEADY_MIN = 3 leaves at least one interior frame."""
+    t1, t2, t3 = toggles
+    return [f"{label} = [{low}, {high}) holds {high - low} frame(s), the judge needs {STEADY_MIN}"
+            for label, low, high in (("[A, T2)", first, t2), ("[T2, T3)", t2, t3)) if high - low < STEADY_MIN]
+
+
 def first_unheld(trace, start, frames):
     for index in range(start, frames):
         if not trace[index]["flags"] & HELD_FLAG:
@@ -548,10 +562,14 @@ def judge_sequence(ctx, rig, control):
             raise
         cut, toggles, trace = timeout, None, None
     first = first_unheld(trace, toggles[0], frames) if toggles and not declared and not gate_off else None
-    if not declared and not gate_off and (toggles is None or first is None or first >= toggles[1]):
-        # The ticket: "never judged on a cut cycle": one rerun with the doubled interval (a timeout of the rerun fails the gate).
+    short = steady_shortfalls(toggles, first) if toggles and first is not None else []
+    if not declared and not gate_off and (toggles is None or first is None or short):
+        # The ticket: "never judged on a cut cycle": one rerun with the doubled interval (a timeout of the rerun fails the gate).  With the
+        # held-edit deferral a slow first activation no longer overlaps T2 (the flip waits): the cycle is cut when a steady span is left
+        # too short to judge (review 2, finding 3).
         every, frames = 240, 2 * SEQUENCE_FRAMES
         published["rerun"] = {"first_unheld_frame_of_first_run": first, "toggles_of_first_run": list(toggles) if toggles else None,
+                              "steady_shortfalls_of_first_run": short,
                               "timeout_of_first_run": cut.reason(rig, control) if cut else None}
         trace, report, text = run_sequence(ctx, scenario, every, frames, extra)
         toggles = sequence_toggles(text, frames)
@@ -559,8 +577,14 @@ def judge_sequence(ctx, rig, control):
             raise InvalidRun(f"fewer than three `Bench toggle (frame F)` lines in the {frames} frames even with the doubled interval: "
                              f"{toggle_lines(text)}")
         first = first_unheld(trace, toggles[0], frames)
-        if first is None or first >= toggles[1]:
-            raise InvalidRun(f"the first unheld frame {first} is not before the second toggle frame {toggles[1]} even with the doubled interval")
+        if first is None:
+            raise InvalidRun(f"no unheld frame from the first toggle frame {toggles[0]} on, even with the doubled interval")
+        short = steady_shortfalls(toggles, first)
+        if short:   # not evaluable: never a pass (review 2, finding 3), a FAILED gate like a timeout of the rerun
+            published["rerun"]["steady_shortfalls_of_second_run"] = short
+            published.update({"toggle_frames": list(toggles), "first_unheld_frame": first, "period_frames": toggle_frames(every)})
+            return [f"the steady spans cannot be evaluated even with the doubled interval (T1 {toggles[0]}, A {first}, T2 {toggles[1]}, "
+                    f"T3 {toggles[2]}): " + "; ".join(short)]
     if toggles is None:
         raise InvalidRun(f"seq: fewer than three `Bench toggle (frame F)` lines in the {frames} frames: {toggle_lines(text)}")
     t1, t2, t3 = toggles
