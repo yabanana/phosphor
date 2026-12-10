@@ -1449,8 +1449,15 @@ struct SceneStore::Impl {
         if (heldCount_ + heldRouteCount_ == 0u && heldEntities_.empty()) return;
         const u32 post = releasedUnion();
         bool needBlend = heldCount_ > 0u, needDepth = false;
-        const bool needRoute = heldRouteCount_ > 0u || !heldEntities_.empty() || !heldData_.empty();
-        for (const auto& held : heldData_) needDepth = needDepth || routedVolume(held.second.record);
+        // R7 residual review N2: only a held record that is drawn (a used material) asks the routed half -- materialHold never holds an
+        // unused one by the routed rule (routeHold needs uses), and the lanes request no routed form for it (no pending instance): an
+        // unused record waiting here for the routed half would wait forever.  Every route hold (heldRoute_) is held whole (heldData_).
+        bool needRoute = !heldEntities_.empty();
+        for (const auto& held : heldData_) {
+            if (materialUses_[held.first] == 0u) continue;
+            needRoute = true;
+            needDepth = needDepth || routedVolume(held.second.record);
+        }
         for (const u32 e : heldEntities_) {
             const Ent& en = ent_[e];
             needBlend = needBlend || (en.heldOwn && (en.heldFlags & MATERIAL_FLAG_BLEND) != 0u);

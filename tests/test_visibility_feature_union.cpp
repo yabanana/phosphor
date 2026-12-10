@@ -3220,3 +3220,64 @@ TEST_CASE("F16 R7 residual review N1: a used routed liquid edited into blended g
         CHECK(s.w.store.routedToRasterTransport(s.volume));
     }
 }
+
+TEST_CASE("F16 R7 residual review N2: held unused records never wait for the routed half -- the held set is released by the BLEND gate") {
+    // No routed or pending instance: the lanes request no routed form, so the routed half stays closed.  Two unused library materials
+    // edited to blend + transmission with lobe bits new to the union (SHEEN, IRIDESCENCE): each held whole (a routed form added), each
+    // alone leaves a union the BLEND gate does not cover (it covers the union of both), so only the release of the whole set applies them.
+    HoldScene h;
+    const u32 a = h.w.library({"unused-a", false, true, false, 0u});
+    const u32 b = h.w.library({"unused-b", false, true, false, 0u});
+    syncChecked(h.w);
+    REQUIRE(h.w.store.rasterTransportInstances() == 0u);
+    REQUIRE((h.w.store.pipelineFeatureUnion() & (SHEEN | IRID)) == 0u);
+    h.w.store.setBlendGate(false);
+    h.w.store.setRoutedBlendGate(false);
+    editLibrary(h.w, a, [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.sheen.emplace();
+        d.sheen->color = {0.5f, 0.5f, 0.5f};
+    });
+    editLibrary(h.w, b, [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.iridescence = IridescenceBlock{1.0f};
+    });
+    syncChecked(h.w);
+    REQUIRE(h.w.store.heldBlendMaterialCount() == 2u);
+    CHECK(h.w.store.pendingRasterTransportInstances() == 0u); // nothing for the lanes to route
+    const u32 released = h.w.store.releasedPipelineUnion();
+    CHECK((released & (SHEEN | IRID)) == (SHEEN | IRID));
+    h.w.store.setBlendGate(true, released); // the BLEND gate found the forms of the union both leave final; the routed half never opens
+    u32 syncs = 0;
+    for (; syncs < 8u && h.w.store.heldEditCount() > 0u; ++syncs) syncChecked(h.w);
+    CHECK(h.w.store.heldEditCount() == 0u);
+    CHECK(syncs == 1u);
+    CHECK(h.w.store.pipelineFeatureUnion() == released);
+    CHECK((h.w.store.materials()[a].flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK((h.w.store.materials()[b].flags & MATERIAL_FLAG_BLEND) != 0u);
+    // A used record in the set still waits for the routed half (the rule is unchanged for what is drawn).
+    HoldScene u;
+    const u32 c = u.w.library({"used-c", false, true, false, 0u});
+    const u32 d = u.w.library({"used-d", false, true, false, 0u});
+    u.w.instance(c);
+    syncChecked(u.w);
+    u.w.store.setBlendGate(false);
+    u.w.store.setRoutedBlendGate(false);
+    editLibrary(u.w, c, [](MaterialDescription& m) {
+        m.base.alphaMode = MaterialAlphaMode::Blend;
+        m.sheen.emplace();
+        m.sheen->color = {0.5f, 0.5f, 0.5f};
+    });
+    editLibrary(u.w, d, [](MaterialDescription& m) {
+        m.base.alphaMode = MaterialAlphaMode::Blend;
+        m.iridescence = IridescenceBlock{1.0f};
+    });
+    syncChecked(u.w);
+    REQUIRE(u.w.store.heldEditCount() == 2u);
+    u.w.store.setBlendGate(true, u.w.store.releasedPipelineUnion());
+    syncChecked(u.w);
+    CHECK(u.w.store.heldEditCount() == 2u);
+    u.w.store.setRoutedBlendGate(true, u.w.store.releasedPipelineUnion(), true);
+    syncChecked(u.w);
+    CHECK(u.w.store.heldEditCount() == 0u);
+}
