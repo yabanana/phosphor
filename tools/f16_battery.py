@@ -2919,10 +2919,10 @@ REPORT_PATTERNS = ("report.json", "renderer.json", "*-native.json", "*-apple9.js
 # subsystem, the BLAS compaction of frame 1), whose allocations are listed with their labels; every later frame allocates nothing.  A rig
 # that changes the structure on purpose (ticket 22's activation rigs: a material toggle makes the scene blend at run time) is judged with
 # ticket 22's activation listing instead (tools/f16_activation_allocations.py runtime): the late allocations must all lie in the FIRST
-# activation, frames [T1, A] -- T1 the first toggle, A the frame its held edit APPLIES (the first TRANSPARENCY-ACTIVATION line after T1;
-# review 2 of WP EXCL: never T1 + the run's TOTAL held-frames, which a later held edit lengthens) -- and add up to the allocations the
-# TRANSPARENCY-ACTIVATION lines list there.  A twin whose held edit never applied (the engine's ACTIVATION RIG TIMEOUT line, a gate line
-# with held frames and applies 0, no listed apply frame) is O7-CUT: its schedule did not hold and no window can be shown.
+# activation, frames [T1, A] -- T1 the first toggle, A the frame its held edit APPLIES (o7_first_activation_end; review 2 of WP EXCL:
+# the run's TOTAL held-frames also count a later held edit) -- and add up to the allocations the
+# TRANSPARENCY-ACTIVATION lines list there.  A twin whose held edit never applied (the engine's ACTIVATION RIG TIMEOUT line, a first
+# activation still held at the last frame) is O7-CUT: its schedule did not hold and no window can be shown.
 O7_WINDOW = 2
 O7_TRACE = re.compile(r"GPU allocation (\d+)(?: \(frame (\d+)\))?: (.*)$")   # tools/f16_o7_sweep.py TRACE; no frame index: an older binary
 O7_LABEL = re.compile(r"'([^']*)'")
@@ -2964,22 +2964,48 @@ def _o7_counts(items):
     return ", ".join(f"{label} x{n}" if n > 1 else label for label, n in sorted(counts.items()))
 
 
-def o7_first_activation_end(t1, gate, listed):
+def o7_twin_held_frames(report):
+    """The frames the twin's own trace (tools/f16_o7_shim.py twin_trace) flags FrameHeldBlend, sorted; None without that file or rows."""
+    import csv
+    import f16_activation_gate as activation
+    try:
+        with open(f16_o7_shim.twin_trace(report), newline="") as handle:
+            rows = [row for row in csv.DictReader(handle) if row.get("kind") == "frame"]
+        flagged = sorted(int(row["index"]) for row in rows if int(row["flags"]) & activation.HELD_FLAG)
+    except (OSError, ValueError, KeyError):
+        return None
+    return flagged if rows else None
+
+
+def o7_first_activation_end(t1, gate, toggles, held_frames, frames):
     """(A, None) or (None, why): the frame A at which the first activation's held edit applies (review 2 of WP EXCL, findings 1 and 2).
-    The gate line's held-frames count the held frames of the WHOLE run, a later held edit included, so T1 + held-frames is not A.  A is T1
-    when the run held nothing (the edit applies at once, a declared scene's toggle frame); else the engine's first TRANSPARENCY-ACTIVATION
-    line after T1 (the apply frame's graph rebuild lists its allocation), which must lie within T1 + held-frames.  A held edit that never
-    applied -- the gate line says applies 0, or no such line exists -- is (None, why): the schedule was cut."""
+    The gate line's held-frames count the held frames of the WHOLE run, a later held edit included (`applies` counts the edits), so
+    T1 + held-frames is A only when one edit applied.  With the twin's own trace (`held_frames`, the FrameHeldBlend flags) A is the last
+    consecutive held frame from T1 on, plus one -- T1 when nothing is held from T1 on.  Without it: T1 + held-frames, capped at the frame
+    before the next flip when several edits applied (a flip waits for the held edit, so the first one applies before it fires).  A held
+    edit that is still held at the last frame of the run (`frames`) is (None, why): the schedule was cut."""
+    if held_frames is not None:
+        run = [frame for frame in held_frames if frame >= t1]
+        if not run:
+            return t1, None
+        last = run[0]
+        for frame in run[1:]:
+            if frame != last + 1:
+                break
+            last = frame
+        if frames is not None and last >= frames - 1:
+            return None, f"frames {run[0]}-{last} are flagged held to the last frame of the run ({frames} frames): the held edit never applied"
+        return last + 1, None
     held = gate["held"] if gate else 0
     if held == 0:
         return t1, None
-    if gate["applies"] == 0:
-        return None, f"the gate line has held-frames {held} and applies 0: the held edit never applied"
-    applied = [frame for frame, _ in listed if t1 < frame <= t1 + held]
-    if not applied:
-        return None, (f"no TRANSPARENCY-ACTIVATION line in frames {t1 + 1}-{t1 + held} (T1 {t1}, held-frames {held}): the held edit "
-                      f"applied at no listed frame")
-    return min(applied), None
+    end = t1 + held
+    later = [frame for frame in toggles if frame > t1]
+    if gate["applies"] >= 2 and later:
+        end = min(end, later[0] - 1)
+    if frames is not None and end >= frames - 1:
+        return None, f"held-frames {held} from T1 {t1} reach the last frame {frames - 1} of the run ({frames} frames): the held edit never applied"
+    return end, None
 
 
 def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
@@ -2993,16 +3019,16 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
                 frame or a graph heap (review 2: O7_RESIZE_HEAPS), listed with labels;
     O7-ACTIVATION  allocations after the window (resize reallocations aside), all inside the first activation and matching ticket 22's
                 listed counts (listed): frames [T1, A], T1 the rig's first toggle frame at or after the window (the engine's `Bench toggle
-                (frame F)` lines, review 3), A the frame its held edit applies (o7_first_activation_end: T1 when the gate line has no held
-                frame, else the first TRANSPARENCY-ACTIVATION frame after T1 -- review 2 of WP EXCL: the run's TOTAL held-frames also
-                count the later held edits, so T1 + held-frames can reach far past the first activation), every label one an activation
+                (frame F)` lines, review 3), A the frame its held edit applies (o7_first_activation_end: the last held frame of the twin's own
+                trace from T1 on, plus one; without a trace T1 + held-frames, capped before the next flip when several edits applied --
+                review 2 of WP EXCL: the run's TOTAL held-frames also count the later held edits), every label one an activation
                 allocates (O7_ACTIVATION_PREFIXES / O7_ACTIVATION_LABELS).  Decision 5 (2026-12-07): an activation's graph rebuild is its
                 apply frame (the engine lists it, and a declared scene's toggle frame, src/app/engine_f16_oit.cpp); a transient heap growth
                 on any other frame stays LATE -- the blend-gate-off control applies at T1 with held-frames 0 and its passes enter the graph
                 after its applied-absent frames (its rows.json o7_controls pin);
     O7-CUT      the twin's schedule did not hold (review 2 of WP EXCL, finding 1): the engine printed `ACTIVATION RIG TIMEOUT` (a held edit
-                waited the bound, or the run ended with a flip still due), or the gate line has held frames and applies 0, or no apply
-                frame is listed after T1: the first activation never completed, so no window can be shown;
+                waited the bound, or the run ended with a flip still due), or the first activation is still held at the last frame of the
+                run: it never completed, so no window can be shown;
     O7-LATE     an allocation after the window outside them (listed: `frame F: label xN`).
     `facts` (a dict, filled in place) receives what a declared control's pin needs (o7_expected): t1, held (the first activation's,
     A - T1), held_total (the gate line's), absent (applied-absent-frames), outside (the (frame, label) allocations after the window
@@ -3080,7 +3106,8 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
             return "O7-LATE", (f"{head}; LATE: ticket 22 lists an activation but no `Bench toggle (frame F)` line at or after frame {window} "
                                f"places its window (review 3): {listing(rest)}")
         start = t1
-        end, why = o7_first_activation_end(t1, gate, listed)
+        frames = _json(report).get("frames") if isinstance(_json(report), dict) else None
+        end, why = o7_first_activation_end(t1, gate, toggles, o7_twin_held_frames(report), frames if isinstance(frames, int) else None)
         if end is None:
             return "O7-CUT", f"{head}; the first activation (first toggle at frame {t1}) never completed: {why}"
         inside = [(frame, label) for frame, label in rest if start <= frame <= end]

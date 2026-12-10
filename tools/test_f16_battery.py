@@ -1411,12 +1411,16 @@ class Rows6And23(TmpCase):
         for argv in (apple9, overflow):
             self.assertEqual(argv[argv.index("--warmup") + 1], "0")
 
-    def write_twin(self, report, alloc, trace=(), extra_lines=(), exit_code=0):
-        """A 23.2 twin: `<stem>.o7.json` with `alloc` and its `<stem>.o7.log` holding one trace line per (frame, label) of `trace`
-        (src/platform/metal/gpu_memory.cpp's format; frame None = a binary without the frame index), `extra_lines` and the EXIT line."""
+    def write_twin(self, report, alloc, trace=(), extra_lines=(), exit_code=0, frames=None, held=None):
+        """A 23.2 twin: `<stem>.o7.json` with `alloc` (and the run's `frames`) and its `<stem>.o7.log` holding one trace line per (frame, label)
+        of `trace` (src/platform/metal/gpu_memory.cpp's format; frame None = a binary without the frame index), `extra_lines` and the EXIT
+        line; `held` (frame indexes flagged FrameHeldBlend) writes the twin's own frame trace `<stem>.trace.csv` over `frames` frames."""
         report = Path(report)
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(json.dumps({"gpu_allocations": alloc}))
+        report.write_text(json.dumps({"gpu_allocations": alloc, **({"frames": frames} if frames is not None else {})}))
+        if held is not None:
+            rows = ["kind,index,bench,flags,frameMs,cpuMs"] + [f"frame,{i},1,{32 if i in set(held) else 0},1.0,0.5" for i in range(frames)]
+            Path(f16_o7_shim.twin_trace(report)).write_text("\n".join(rows) + "\n")
         lines = [f"[INFO] [t] gpu_memory.cpp:170: GPU allocation {i}{'' if frame is None else f' (frame {frame})'}: Buffers '{label}' 64 bytes"
                  for i, (frame, label) in enumerate(trace, 1)]
         Path(f16_o7_shim.twin_log(report)).write_text("\n".join([*lines, *extra_lines, f"EXIT {exit_code}"]) + "\n")
@@ -1465,6 +1469,12 @@ class Rows6And23(TmpCase):
         self.assertIsNone(f16_o7_shim.twin_argv(["--scene", "procedural"]))   # no report: nothing to class
         self.assertEqual(f16_o7_shim.twin_argv(["--warmup", "90", "--report", "r.json"])[-3:], ["0", "--report", "r.o7.json"])
         self.assertEqual(f16_o7_shim.twin_log("/o/x/report.o7.json"), "/o/x/report.o7.log")
+        # review 2 of WP EXCL: the twin writes its own frame trace beside its report (the original run that follows rewrites its own file;
+        # the held-frame flags place the first activation); a command without --frame-trace gets none
+        self.assertEqual(f16_o7_shim.twin_trace("/o/x/report.o7.json"), "/o/x/report.o7.trace.csv")
+        self.assertEqual(f16_o7_shim.twin_argv(["--frame-trace", "/o/x/trace.csv", "--frames", "8", "--report", "/o/x/report.json"]),
+                         ["--frame-trace", "/o/x/report.o7.trace.csv", "--frames", "8", "--warmup", "0", "--report", "/o/x/report.o7.json"])
+        self.assertNotIn("--frame-trace", f16_o7_shim.twin_argv(["--frames", "8", "--report", "/o/x/report.json"]))
         # WP EXCL: a required output goes beside the twin report, never into the original's folder (whose immutable snapshots the twin
         # would write first: "Volume oracle output directory failed or immutable snapshot already exists", volume_diagnostics.cpp:143)
         fog = f16_o7_shim.twin_argv(["--fog-homogeneous", "--volume-oracle", "/o/v", "--export-fog", "/o/f", "--report", "/o/r.json"])
@@ -1541,9 +1551,10 @@ class Rows6And23(TmpCase):
 
     def test_o7_first_activation_ends_at_its_apply_frame_and_a_cut_schedule_is_never_a_pass(self):
         """Review 2 of WP EXCL (findings 1 and 2).  With the held-edit deferral (src/testbench/toggle_schedule.h) the gate line's held-frames
-        count the whole run, and a held edit that never applies ends the run in an ACTIVATION RIG TIMEOUT.  Failing first (before the fix):
-        `total-held`, `cut-timeout`, `cut-bound`, `cut-noapply` and `cut-applies0` were O7-ACTIVATION, the window [T1, T1 + total held]
-        covering the rest of the run."""
+        count the whole run (`applies` edits), and a held edit that never applies ends the run in an ACTIVATION RIG TIMEOUT.  Failing first
+        (before the fix): `total-held`, `trace-250`, `cut-timeout`, `cut-bound`, `cut-run-end` and `cut-trace` were O7-ACTIVATION, the window
+        [T1, T1 + total held] covering the rest of the run.  The shapes of the device runs stay what they were: atmosphere (one listed
+        frame, held 2), rt (three listed frames), ras-volume-toggle@deferral (held 20, applies 0), the declared scene (no held frame)."""
         d = self.dir / "cut"
         toggles = [f"[INFO] [t] engine.cpp:1613: Bench toggle (frame {frame})" for frame in (150, 300, 450, 600)]
         listed = lambda *pairs: [f"TRANSPARENCY-ACTIVATION frame {f} | allocations {n} | measured 1" for f, n in pairs]   # noqa: E731
@@ -1551,47 +1562,66 @@ class Rows6And23(TmpCase):
                                       f"uncovered-blend-frames 0 | activation-allocations 2")
         window = [(0, "A"), (1, "B")]
         first = window + [(150, "Transparency counters"), (200, "Transient heap")]   # the held edit at 150 applies at 200
-        quiet = (5, first + [(320, "Transient heap")])                                  # an unrelated allocation after the apply
-        timeout_ended = "ACTIVATION RIG TIMEOUT key=activation-toggle held=571 frame=719 (the run ended)"
+        quiet = lambda frame: first + [(frame, "Transient heap")]                     # noqa: E731  an unrelated allocation after the apply
+        timeout_ended = "ACTIVATION RIG TIMEOUT key=activation-toggle held=570 frame=719 (the run ended)"
         timeout_bound = "ACTIVATION RIG TIMEOUT key=activation-toggle held=900 frame=1049"
-        cases = {
-            # the first activation held 50 frames and applied at 200: window [150, 200]
-            "held-first": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1)], 0),
-            # a later held edit lengthens the gate line's total to 301: the old window [150, 451] swallowed the frame-320 growth
-            "total-held": (*quiet, [*toggles, *listed((150, 1), (200, 1)), gate(301, 2)], 0),
-            # no later held edit: the same unrelated growth is outside [150, 200] either way
-            "late-after-apply": (*quiet, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1)], 0),
-            # the cut schedules: each line of evidence alone, then the run of the review (held to the end of the run)
-            "cut-timeout": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1), timeout_ended], 1),
-            "cut-bound": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1), timeout_bound], 1),
-            "cut-applies0": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(571, 0)], 0),
-            "cut-noapply": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(571, 1)], 0),
-            "cut-review": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(571, 0), timeout_ended], 1),
-            # a gate line without held frames: the edit applied at once (a declared scene), the window is the toggle frame alone
-            "immediate": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(0, 0)], 0),
+        held_150_199 = list(range(150, 200))
+        cases = {   # name: (allocations, trace, log lines, exit code, held frames of the twin's own trace or None)
+            "held-first": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1)], 0, None),
+            # a later held edit lengthens the gate line's total to 301 (applies 2): without a trace the window is capped before the next
+            # flip (299), so the frame-320 growth is outside it -- the old window [150, 451] swallowed it
+            "total-held": (5, quiet(320), [*toggles, *listed((150, 1), (200, 1)), gate(301, 2)], 0, None),
+            "late-after-apply": (5, quiet(320), [*toggles, *listed((150, 1), (200, 1)), gate(50, 1)], 0, None),
+            # the cap is only a bound: frame 250 is inside it without a trace (the listing's count still refuses it), and outside the first
+            # activation with the twin's own trace
+            "no-trace-250": (5, quiet(250), [*toggles, *listed((150, 1), (200, 1)), gate(301, 2)], 0, None),
+            "trace-250": (5, quiet(250), [*toggles, *listed((150, 1), (200, 1)), gate(301, 2)], 0, held_150_199 + list(range(450, 700))),
+            "trace-held-first": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(301, 2)], 0, held_150_199 + list(range(450, 700))),
+            # the cut schedules: the engine's own line, then held to the end of the run without it (log only, and with the trace)
+            "cut-timeout": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1), timeout_ended], 1, None),
+            "cut-bound": (4, first, [*toggles, *listed((150, 1), (200, 1)), gate(50, 1), timeout_bound], 1, None),
+            "cut-run-end": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(570, 1)], 0, None),
+            "cut-trace": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(570, 1)], 0, list(range(150, 720))),
+            "cut-review": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(570, 0), timeout_ended], 1, None),
+            # the device shapes that must not change: a gate line without held frames, atmosphere (no apply frame listed), rt (three listed
+            # frames), ras-volume-toggle@deferral (held 20, applies 0: the next flip ended the held edit)
+            "immediate": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(0, 0)], 0, None),
+            "atmosphere": (3, window + [(150, "Transparency counters")], [*toggles, *listed((150, 1)), gate(2, 1)], 0, None),
+            "rt": (5, window + [(150, "Transparency counters"), (151, "Transparency lit dummy colour"), (152, "Transient heap")],
+                   [*toggles, *listed((150, 1), (151, 1), (152, 1)), gate(2, 1)], 0, None),
+            "deferral": (3, window + [(19, "Transparency counters")],
+                         ["[INFO] [t] engine.cpp:1613: Bench toggle (frame 19)", "[INFO] [t] engine.cpp:1613: Bench toggle (frame 39)",
+                          *listed((19, 1)), gate(20, 0)], 0, None),
         }
         got, facts = {}, {}
-        for name, (alloc, trace, lines, code) in cases.items():
-            self.write_twin(d / name / "report.o7.json", alloc, trace, lines, exit_code=code)
+        for name, (alloc, trace, lines, code, held) in cases.items():
+            frames = 120 if name == "deferral" else 720
+            self.write_twin(d / name / "report.o7.json", alloc, trace, lines, exit_code=code, frames=frames, held=held)
             facts[name] = {}
             got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log", facts=facts[name])
         self.assertEqual({k: v[0] for k, v in got.items()},
-                         {"held-first": "O7-ACTIVATION", "total-held": "O7-LATE", "late-after-apply": "O7-LATE", "cut-timeout": "O7-CUT",
-                          "cut-bound": "O7-CUT", "cut-applies0": "O7-CUT", "cut-noapply": "O7-CUT", "cut-review": "O7-CUT",
-                          "immediate": "O7-ACTIVATION"})
+                         {"held-first": "O7-ACTIVATION", "total-held": "O7-LATE", "late-after-apply": "O7-LATE", "no-trace-250": "O7-LATE",
+                          "trace-250": "O7-LATE", "trace-held-first": "O7-ACTIVATION", "cut-timeout": "O7-CUT", "cut-bound": "O7-CUT",
+                          "cut-run-end": "O7-CUT", "cut-trace": "O7-CUT", "cut-review": "O7-CUT", "immediate": "O7-ACTIVATION",
+                          "atmosphere": "O7-ACTIVATION", "rt": "O7-ACTIVATION", "deferral": "O7-ACTIVATION"})
         self.assertIn("first activation frames [150, 200]", got["held-first"][1])
         self.assertEqual((facts["held-first"]["held"], facts["held-first"]["held_total"]), (50, 50))
-        self.assertEqual((facts["total-held"]["held"], facts["total-held"]["held_total"]), (50, 301))   # the first activation's, the total
-        self.assertIn("LATE against the first activation [150, 200]", got["total-held"][1])
+        self.assertIn("LATE against the first activation [150, 299]", got["total-held"][1])      # capped before the next flip (300)
         self.assertIn("outside it: frame 320: Transient heap", got["total-held"][1])
+        self.assertIn("3 allocation(s) inside it, the listing counts 2", got["no-trace-250"][1])   # inside the cap, one more than listed
+        self.assertIn("LATE against the first activation [150, 200]", got["trace-250"][1])        # the trace places the apply at 200
+        self.assertIn("outside it: frame 250: Transient heap", got["trace-250"][1])
+        self.assertEqual((facts["trace-held-first"]["held"], facts["trace-held-first"]["held_total"]), (50, 301))
         self.assertIn("first activation frames [150, 150]", got["immediate"][1])
+        self.assertIn("first activation frames [150, 152]", got["atmosphere"][1])
+        self.assertIn("first activation frames [150, 152]", got["rt"][1])
+        self.assertIn("first activation frames [19, 39]", got["deferral"][1])
         self.assertIn(timeout_ended, got["cut-timeout"][1])
         self.assertIn(timeout_bound, got["cut-bound"][1])
-        self.assertIn("applies 0: the held edit never applied", got["cut-applies0"][1])
-        self.assertIn("no TRANSPARENCY-ACTIVATION line in frames 151-721", got["cut-noapply"][1])
-        for name in ("total-held", "late-after-apply", "cut-timeout", "cut-bound", "cut-applies0", "cut-noapply", "cut-review"):
+        self.assertIn("reach the last frame 719 of the run", got["cut-run-end"][1])
+        self.assertIn("flagged held to the last frame of the run (720 frames)", got["cut-trace"][1])
+        for name in ("total-held", "late-after-apply", "trace-250", "cut-timeout", "cut-bound", "cut-run-end", "cut-trace", "cut-review"):
             self.assertIn(got[name][0], fb.FAIL_CLASSES, name)
-        self.assertNotIn("O7-CUT", [got[n][0] for n in ("held-first", "immediate")])
         # a declared control's pin does not turn a cut into its expected LATE (o7_expected: any other class is CONTROL-BROKEN)
         controls = {"k": {"c": {"o7_expect": "late", "why": "w", "late": {"label": "Transient heap", "count": 1, "frame": "T1+0"}}}}
         broken = fb.o7_expected(got["cut-timeout"], "k", "c", controls, facts["cut-timeout"])

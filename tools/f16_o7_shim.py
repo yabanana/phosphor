@@ -46,6 +46,12 @@ def twin_report(path):
     return str(path.with_name(f"{path.stem}.o7.json"))
 
 
+def twin_trace(report):
+    """The twin's own frame trace beside its report (review 2 of WP EXCL): `a/b/report.o7.json` -> `a/b/report.o7.trace.csv`.  The original
+    command's `--frame-trace` file is rewritten by the original run that follows the twin: 23.1 reads this one."""
+    return str(pathlib.PurePath(report).with_suffix(".trace.csv"))
+
+
 def twin_log(report):
     """The twin's output beside its report: `a/b/report.o7.json` -> `a/b/report.o7.log`."""
     return str(pathlib.PurePath(report).with_suffix(".log"))
@@ -90,6 +96,9 @@ def twin_argv(argv, twin=None):
         for i, token in enumerate(out[:-1]):
             if token == option:
                 out[i + 1] = f"{str(pathlib.PurePath(twin).with_suffix(''))}-{option[2:]}"
+    for i, token in enumerate(out[:-1]):   # review 2 of WP EXCL: the twin writes its own frame trace (its held-frame flags place the first activation)
+        if token == "--frame-trace":
+            out[i + 1] = twin_trace(twin)
     return [*out, *total, "--warmup", str(TWIN_WARMUP), "--report", twin]
 
 
