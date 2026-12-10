@@ -29,6 +29,9 @@ window allows (attempt 7's O7-LATE of activation-matrix@csm, reproduced with 24 
 flock, it still waits for other GPU processes); `private` (a file in OUT) for the raw-flock tools, which take the shared lock themselves; none for
 CPU steps, the weight-2 wrappers already there, tools/f16_gates.py (it holds the heavy lock per gate; a holder never acquires again) and row 24
 (the timing window runs alone after its quiet check).  The plan lists the held steps in one `# GPU hold` line; the judged argv stays the step's.
+Under an outer weight-2 holder (the battery itself wrapped by heavy_lock) both slots and the shared GPU file are already held: `shared` and
+unheld steps run as they are, a `private` step is REFUSED (UsageError) -- its raw-flock tool takes the shared file itself and would find it
+held by the outer holder (review 2 of WP EXCL, finding 5).
 
 Row 24 (the D2 band and costs) is a separate invocation: `--row 24` never combines with another row or `--from`.
 Exit codes of `plan` / `run`: 0 every executed step met its expectation (PASS, OPEN-OWNER, MANUAL, SKIPPED), 1 a step failed or the invocation was
@@ -4092,7 +4095,10 @@ class Battery:
             return list(argv)
         outer = os.environ.get("F16_HEAVY_LOCK_WEIGHT")
         if outer == "2":
-            return list(argv)   # the battery itself runs under a weight-2 holder: both slots are already held
+            if mode == "private":   # review 2 of WP EXCL, finding 5: a raw-flock tool takes the shared file itself; the outer holder holds it
+                raise UsageError(f"the battery runs under a weight-2 heavy_lock holder, which holds the shared GPU lock file: the raw-flock tool of "
+                                 f"{holder} (a `private` hold) would find it held and report busy; run this step without an outer holder")
+            return list(argv)   # the battery itself runs under a weight-2 holder: both slots and the shared GPU file are already held
         if outer:
             raise UsageError(f"the battery runs under a weight-{outer} heavy_lock holder: the weight-2 GPU hold of {holder} would wait for its "
                              "own slot")

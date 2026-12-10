@@ -2233,6 +2233,13 @@ class GpuHold(TmpCase):
         battery = self.battery()
         with unittest.mock.patch.dict(os.environ, {"F16_HEAVY_LOCK_WEIGHT": "2"}):
             self.assertEqual(battery.held("shared", "4.1", ["a"]), ["a"])
+            self.assertEqual(battery.held(None, "0.1", ["a"]), ["a"])
+            # review 2 of WP EXCL, finding 5: a `private` step's raw-flock tool takes the shared GPU file the outer holder holds -- refused
+            # (it used to run unwrapped and report busy); negative control: the same step without an outer holder is wrapped (below)
+            with self.assertRaises(fb.UsageError) as refused:
+                battery.held("private", "8.1", ["a"])
+            self.assertIn("holds the shared GPU lock file", str(refused.exception))
+            self.assertIn("8.1", str(refused.exception))
         with unittest.mock.patch.dict(os.environ, {"F16_HEAVY_LOCK_WEIGHT": "1"}), self.assertRaises(fb.UsageError):
             battery.held("shared", "4.1", ["a"])
         with unittest.mock.patch.dict(os.environ, {}, clear=False):
