@@ -9,6 +9,7 @@ plus the --no-pipeline-archive of the rig's wrapper) passed through tools/f16_o7
 --frames 600 + 120, the report to OUT/report.o7.json.  The class is tools/f16_battery.py o7_twin_verdict, whose `facts` give the first toggle
 frame (t1), the held frames and the applied-absent frames.  Stdlib only.
 
+The environment variable COLD_EXTRA adds options to the twin command (space separated).
 The environment variable COLD_TOOLS replaces REPO/tools (a pristine copy of the tools folder: the judges that were current when the cold
 run was made, while the working tree's judges are being changed).
 """
@@ -36,7 +37,8 @@ def twin_argv(repo, out):
     rig = gate.build("BIN", gate.warm(600, trace), gate.BASE,
                      ["--material-scenario", gate.TOGGLE, "--material-toggle-every", "150", "--report", str(report)],
                      gate.MATRIX_EXTRAS["matrix-csm"][1])
-    twin = shim.twin_argv([*rig[1:], "--no-pipeline-archive"], str(report))
+    extra = os.environ.get("COLD_EXTRA", "").split()   # e.g. "--debug-pipeline-delay 1000": a twin that is cut (finding 1 of review 2)
+    twin = shim.twin_argv([*rig[1:], "--no-pipeline-archive", *extra], str(report))
     assert twin and "--warmup" in twin and twin[twin.index("--warmup") + 1] == "0", twin
     return twin
 
