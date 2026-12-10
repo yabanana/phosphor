@@ -204,7 +204,10 @@ struct SceneStore::Impl {
     // (heldRoute_); heldBits_ holds the desired ROUTE_FORM_BITS of every held record (heldBlend_ or heldRoute_), re-applied each sync.
     // heldEntities_: the held placements (Ent::routeHeld).  routeHoldEdits_ / routeHoldPlacements_: holds started by the routed rule
     // (material edits / placements), for the report; never reset.
-    static constexpr u32 ROUTE_FORM_BITS = MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS | (MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT);
+    // R7 residual review 3: the texture-transform flags too -- routeFormAdded counts the pipeline union's texture-transform marker, so a
+    // held edit must keep the flags that set it (else a transform-only edit holds nothing while the marker moves).
+    static constexpr u32 ROUTE_FORM_BITS = MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_TEXTURE_TRANSFORM |
+                                           MATERIAL_FLAG_LAYER_TRANSFORM | (MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT);
     u32  routedUnion_ = ~0u;
     bool routedDepthCopy_ = true;
     std::vector<u8>  heldRoute_;
@@ -1962,7 +1965,11 @@ u32 SceneStore::heldFeatureUnion() const {
     u32 u = 0;
     if (m.heldCount_ + m.heldRouteCount_ > 0u)
         for (size_t i = 0; i < m.heldBits_.size(); ++i)
-            if (m.heldBlend_[i] || m.heldRoute_[i]) u |= (m.heldBits_[i] >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURES_ALL;
+            if (m.heldBlend_[i] || m.heldRoute_[i]) { // R7 residual review 3: the texture-transform marker of the held flags too
+                GPUMaterial desired{};
+                desired.flags = m.heldBits_[i];
+                u |= Impl::pipelineFeatures(desired);
+            }
     for (const u32 e : m.heldEntities_) u |= m.ent_[e].heldFeatures;
     return u;
 }

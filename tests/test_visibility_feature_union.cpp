@@ -2612,6 +2612,39 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
     }
 }
 
+TEST_CASE("F16 R7 residual review 3: a texture-transform-only edit of a used routed material is held whole, marker included") {
+    HoldScene h;
+    h.w.instance(h.glass); // blended and transmissive: routed
+    syncChecked(h.w);
+    REQUIRE(h.w.store.rasterTransportInstances() == 1u);
+    REQUIRE_FALSE(h.w.store.textureTransformInUse());
+    const u32 before = h.w.store.pipelineFeatureUnion();
+    REQUIRE((before & FEATURE_UNION_TEXTURE_TRANSFORM) == 0u);
+    h.w.store.setRoutedBlendGate(true, before, true); // covers the current union only
+    editLibrary(h.w, h.glass, [](MaterialDescription& d) { // per-slot transforms: the record gains MATERIAL_FLAG_TEXTURE_TRANSFORM
+        d.base.baseColorTexture.index = 0;
+        d.base.baseColorTexture.transform = UvTransform{};
+        d.base.baseColorTexture.transform->scale = {2.0f, 2.0f};
+        d.base.emissiveTexture.index = 0;
+        d.base.emissiveTexture.transform = UvTransform{};
+        d.base.emissiveTexture.transform->rotation = 0.5f;
+    });
+    REQUIRE(analyzeTextureTransforms(h.w.scene.materialDescriptions()[h.glass]).status == TextureTransformStatus::PerSlot);
+    syncChecked(h.w); // verifyAgainstEcs: a route hold always adds a routed form to its applied record
+    CHECK(h.w.store.heldRouteMaterialCount() == 1u);
+    CHECK(h.w.store.pipelineFeatureUnion() == before); // the marker does not move while held
+    CHECK_FALSE(h.w.store.textureTransformInUse());
+    CHECK((h.w.store.materials()[h.glass].flags & MATERIAL_FLAG_TEXTURE_TRANSFORM) == 0u);
+    CHECK(h.w.store.heldFeatureUnion() == (TRANS | FEATURE_UNION_TEXTURE_TRANSFORM));
+    CHECK(transparentTargetUnion(transparentListFacts(true, true, h.w.store), before) == (before | FEATURE_UNION_TEXTURE_TRANSFORM));
+    h.w.store.setRoutedBlendGate(true, before | FEATURE_UNION_TEXTURE_TRANSFORM, true);
+    syncChecked(h.w);
+    CHECK(h.w.store.heldEditCount() == 0u);
+    CHECK(h.w.store.textureTransformInUse());
+    CHECK(h.w.store.pipelineFeatureUnion() == (before | FEATURE_UNION_TEXTURE_TRANSFORM));
+    CHECK(h.w.store.rasterTransportInstances() == 1u);
+}
+
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const char* kind : {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild"}) {
         CAPTURE(kind);
