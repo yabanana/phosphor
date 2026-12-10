@@ -17,6 +17,7 @@
 #include "pipeline/pipeline_key.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
+#include "renderer/material_extension_pack.h"
 #include "renderer/material_description.h"
 #include "renderer/material_support.h"
 #include "renderer/overflow_skip.h"
@@ -30,6 +31,7 @@
 #include "null_texture_manager.h"
 
 #include <array>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -1057,8 +1059,8 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
     REQUIRE_FALSE(store.empty());
     CHECK(countOf(store, "constboolnewlyBlend=(in.flags&MATERIAL_FLAG_BLEND)&&!(cur.flags&MATERIAL_FLAG_BLEND);") == 1u);
     // R7 residual review: generalised -- a routed form added and not covered (routeFormAdded needs `in` routed: un-routing never holds).
-    CHECK(countOf(store, "constbooladded=routeFormAdded(cur,in);constboolrouteHold=materialUses_[idx]>0u&&added&&!routeCovered(in);") == 1u);
-    CHECK(countOf(store, "constboolhold=newlyBlend&&(!blendGateOpen_||routeHold);") == 1u);
+    CHECK(countOf(store, "constbooladded=routeFormAdded(cur,in);MaterialHoldh;h.routeHold=materialUses_[idx]>0u&&added&&!routeCovered(in);") == 1u);
+    CHECK(countOf(store, "h.hold=newlyBlend&&(!blendGateOpen_||h.routeHold);") == 1u);
     CHECK(countOf(store, "return!routed(cur)||(routedVolume(in)&&!routedVolume(cur))||(pipelineFeatures(in)&~pipelineFeatures(cur))!=0u;") == 1u);
     // The Transparency lit pair of TRANSPARENCY_BLEND is waited for at a routed load; the denoiser's lobe kernels of a run-time guide too.
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
@@ -2673,6 +2675,47 @@ TEST_CASE("F16 R7 residual review 5: a held placement keeps the cull class of th
     syncChecked(h.w);
     CHECK(h.w.store.heldEditCount() == 0u);
     CHECK(cullOf(dsGlass) == CullClass::None); // applied: the double-sided glass's class
+}
+
+namespace {
+template <typename T>
+bool bytesEqual(const T& a, const T& b) { return std::memcmp(&a, &b, sizeof(T)) == 0; }
+} // namespace
+
+TEST_CASE("F16 R7 residual review 6: a held route edit is held whole -- the old flags never draw with the new extension data") {
+    HoldScene h;
+    h.w.edit(h.volume, MaterialAlphaMode::Blend); // blended, transmissive, a volume: a routed volume boundary once instanced
+    h.w.instance(h.volume);
+    syncChecked(h.w);
+    REQUIRE(h.w.store.rasterVolumeInstances() == 1u);
+    const GPUMaterial applied = h.w.store.materials()[h.volume];
+    REQUIRE(applied.extensionIndex != MATERIAL_EXTENSION_INVALID);
+    const auto group = [&] {
+        const u32 g = h.w.store.materials()[h.volume].extensionIndex;
+        return std::vector<GPUMaterialExtRecord>(h.w.store.extensions().begin() + g, h.w.store.extensions().begin() + g + MATERIAL_EXT_RECORDS);
+    };
+    const std::vector<GPUMaterialExtRecord> before = group();
+    h.w.store.setRoutedBlendGate(true, h.w.store.pipelineFeatureUnion(), true); // covers the current union only: SHEEN is not
+    editLibrary(h.w, h.volume, [](MaterialDescription& d) { // VOLUME removed, SHEEN added
+        d.volume.reset();
+        d.sheen.emplace();
+        d.sheen->color = {0.5f, 0.5f, 0.5f};
+    });
+    syncChecked(h.w); // verifyAgainstEcs checks the held desired record and content against the description
+    CHECK(h.w.store.heldRouteMaterialCount() == 1u);
+    CHECK(bytesEqual(h.w.store.materials()[h.volume], applied)); // the whole record held
+    const std::vector<GPUMaterialExtRecord> held = group();
+    REQUIRE(held.size() == before.size());
+    for (size_t k = 0; k < held.size(); ++k) CHECK(bytesEqual(held[k], before[k])); // the VOLUME parameters the kept flags read
+    CHECK(h.w.store.rasterVolumeInstances() == 1u);
+    h.w.store.setRoutedBlendGate(true);
+    syncChecked(h.w);
+    CHECK(h.w.store.heldEditCount() == 0u);
+    CHECK(h.w.store.rasterVolumeInstances() == 0u);
+    CHECK((h.w.store.materials()[h.volume].flags & (SHEEN << MATERIAL_FEATURE_SHIFT)) != 0u);
+    const MaterialExtGroup want = packMaterialExtensions(h.w.scene.materialDescriptions()[h.volume]);
+    const std::vector<GPUMaterialExtRecord> after = group();
+    for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) CHECK(bytesEqual(after[k], want[k]));
 }
 
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {

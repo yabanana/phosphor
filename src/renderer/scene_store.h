@@ -217,7 +217,8 @@ public:
     ///     inserted (its children wait with it), a moved one keeps its previous material (heldPlacementCount).
     /// R7 residual review 1: whichever half holds it, a held edit that adds a routed form keeps ALL its previous ROUTE_FORM_BITS (a new
     /// BLEND bit the closed BLEND gate holds included), and an entity's own blended routed record is not placed while the BLEND gate is
-    /// closed: no part of a held edit moves the feature union or the route.
+    /// closed: no part of a held edit moves the feature union or the route.  R7 residual review 6: such an edit is held whole (its record,
+    /// extension group and transform block keep their previous content; the desired ones are written at the apply).
     /// Un-routing edits never add a routed form: never held.  Held deltas are re-decided every sync and pending
     /// (pendingRasterTransportInstances, pendingRasterVolumeInstances, heldFeatureUnion), so the gate bits become routed and the engine's
     /// lanes request the target's pipelines.  Stores the state only, a setting like setBlendGate (an engine load opens it: R7 residual).
