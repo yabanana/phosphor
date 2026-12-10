@@ -215,6 +215,9 @@ public:
     ///   - a placement on a routed record that is not the material the entity is drawn with (a new or newly visible instance, an entity
     ///     created with its own routed material, an instance moved to a routed material, a run-time rebuild): a new instance is not
     ///     inserted (its children wait with it), a moved one keeps its previous material (heldPlacementCount).
+    /// R7 residual review 1: whichever half holds it, a held edit that adds a routed form keeps ALL its previous ROUTE_FORM_BITS (a new
+    /// BLEND bit the closed BLEND gate holds included), and an entity's own blended routed record is not placed while the BLEND gate is
+    /// closed: no part of a held edit moves the feature union or the route.
     /// Un-routing edits never add a routed form: never held.  Held deltas are re-decided every sync and pending
     /// (pendingRasterTransportInstances, pendingRasterVolumeInstances, heldFeatureUnion), so the gate bits become routed and the engine's
     /// lanes request the target's pipelines.  Stores the state only, a setting like setBlendGate (an engine load opens it: R7 residual).

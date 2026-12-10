@@ -1057,7 +1057,7 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
     REQUIRE_FALSE(store.empty());
     CHECK(countOf(store, "constboolnewlyBlend=(in.flags&MATERIAL_FLAG_BLEND)&&!(cur.flags&MATERIAL_FLAG_BLEND);") == 1u);
     // R7 residual review: generalised -- a routed form added and not covered (routeFormAdded needs `in` routed: un-routing never holds).
-    CHECK(countOf(store, "constboolrouteHold=materialUses_[idx]>0u&&routeFormAdded(cur,in)&&!routeCovered(in);") == 1u);
+    CHECK(countOf(store, "constbooladded=routeFormAdded(cur,in);constboolrouteHold=materialUses_[idx]>0u&&added&&!routeCovered(in);") == 1u);
     CHECK(countOf(store, "constboolhold=newlyBlend&&(!blendGateOpen_||routeHold);") == 1u);
     CHECK(countOf(store, "return!routed(cur)||(routedVolume(in)&&!routedVolume(cur))||(pipelineFeatures(in)&~pipelineFeatures(cur))!=0u;") == 1u);
     // The Transparency lit pair of TRANSPARENCY_BLEND is waited for at a routed load; the denoiser's lobe kernels of a run-time guide too.
@@ -2542,6 +2542,76 @@ TEST_CASE("F16 R7 residual review: the routed half holds every delta that adds a
     }
 }
 
+TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a held BLEND edit that adds a routed form applies none of it") {
+    // The review's HIGH: the routed half covers the target (SHEEN included), the BLEND gate is closed.  The edit (or the placement) must
+    // move no ROUTE_FORM_BIT -- neither the feature union nor the route -- until both halves allow its whole form.
+    SUBCASE("a used opaque transmissive library material edited to blend + SHEEN") {
+        HoldScene h;
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        const u32 visBefore = h.w.store.visibilityFeatureUnion();
+        REQUIRE((before & SHEEN) == 0u);
+        h.w.store.setBlendGate(false);
+        h.w.store.setRoutedBlendGate(true, before | SHEEN, true);
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f};
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.w.store.heldEditCount() == 1u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before); // SHEEN not applied while held
+        CHECK(h.w.store.visibilityFeatureUnion() == visBefore);
+        CHECK((h.w.store.materials()[h.pane].flags & (SHEEN << MATERIAL_FEATURE_SHIFT)) == 0u);
+        CHECK((h.w.store.materials()[h.pane].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.rasterTransportInstances() == 0u); // drawn as before (opaque, transmissive), not routed
+        CHECK(h.w.store.heldFeatureUnion() == (TRANS | SHEEN));
+        const TransparentListFacts held = transparentListFacts(true, true, h.w.store);
+        CHECK(transparentTargetUnion(held, h.w.store.pipelineFeatureUnion()) == (before | SHEEN)); // what the lanes and both halves use
+        syncChecked(h.w);
+        CHECK(h.w.store.pipelineFeatureUnion() == before); // still held, still nothing applied
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN));
+        CHECK(h.w.store.rasterTransportInstances() == 1u); // the whole form at once: blended, routed
+        CHECK(h.w.store.visibilityFeatureUnion() == visBefore); // the unused volume record keeps TRANSMISSION | VOLUME there
+    }
+    SUBCASE("an entity created with its own blend + transmission + SHEEN material") {
+        HoldScene h;
+        const u32 live   = h.w.store.instanceCount();
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        h.w.store.setBlendGate(false);
+        h.w.store.setRoutedBlendGate(true, before | SHEEN, true);
+        h.w.own(true, SHEEN);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldPlacementCount() == 1u); // covered by the routed half, held by the BLEND gate
+        CHECK(h.w.store.instanceCount() == live);    // never drawn opaque
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        CHECK(h.w.store.heldBlendInstanceCount() == 1u);
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.instanceCount() == live + 1u);
+        CHECK(h.w.store.rasterTransportInstances() == 1u);
+        CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN));
+    }
+    SUBCASE("a BLEND add that adds no routed form still strips BLEND only (ticket 22)") {
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        syncChecked(h.w);
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat = ClearcoatBlock{0.5f};
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.slabFeatures() == COAT); // not routed: the features apply, BLEND is held
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+    }
+}
+
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const char* kind : {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild"}) {
         CAPTURE(kind);
@@ -2598,10 +2668,11 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(oit, "f16HeldBefore_=store_->heldEditCount();") == 1u);
     CHECK(countOf(oit, "constu32held=store_->heldEditCount();") == 1u);
     CHECK(countOf(oit, "heldBlendMaterialCount()") == 0u);
-    CHECK(countOf(oit, "constu32targetUnion=store_->pipelineFeatureUnion()|list.heldFeatureUnion;") == 1u);
+    CHECK(countOf(oit, "constu32targetUnion=transparentTargetUnion(list,store_->pipelineFeatureUnion());") == 1u); // R7 residual review 1
     // The routed half covers the target union's lit pairs, else the current union's (a rebuild re-places what is drawn), and reports the
     // depth copy for routed volumes (SceneStore::routeCovered).
-    CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=currentUnion|facts.heldFeatureUnion;") == 1u);
+    CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=transparentTargetUnion(facts,currentUnion);") == 1u);
+    CHECK(countOf(oit, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") == 1u); // the BLEND gate's lit terms
     CHECK(countOf(oit, "constbooldepthCopyFinal=depthCopy_&&depthCopy_->pipelinesFinal();") == 1u);
     CHECK(countOf(oit, "transparentHeldEdits(") == 3u); // kernels, lit pair, twins
     CHECK(countOf(oit, "heldBlendMaterials>0u") == 0u);

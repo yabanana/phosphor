@@ -156,6 +156,8 @@ TransparentListFacts transparentListFacts(bool visibility, bool transparency, co
 
 u32 transparentHeldEdits(const TransparentListFacts& facts) { return facts.heldBlendMaterials + facts.heldRoutes; }
 
+u32 transparentTargetUnion(const TransparentListFacts& facts, u32 pipelineUnion) { return pipelineUnion | facts.heldFeatureUnion; }
+
 bool transparentKernelsWanted(const TransparentListFacts& facts) {
     return facts.visibility && facts.transparency &&
            (u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} + u64{facts.heldRoutes} > 0 || facts.rasterTransportInstances > 0);

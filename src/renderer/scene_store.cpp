@@ -484,10 +484,16 @@ struct SceneStore::Impl {
         // new pipeline bits on a routed one) is held too: the record keeps its previous ROUTE_FORM_BITS (BLEND, SCENE_THICKNESS, the
         // feature bits), so its instances keep their previous route and the feature union does not move; a held BLEND add stays in
         // heldBlend_, any other routed hold is heldRoute_.  An un-routing edit never adds a routed form: never held.
+        // R7 residual review 1: whichever half holds it, an edit that adds a routed form keeps ALL its previous ROUTE_FORM_BITS (keepForm):
+        // a newly blended record the BLEND gate holds while the routed half covers it would otherwise apply its other routed-form bits
+        // (TRANSMISSION, a new lobe bit) without BLEND -- an unrouted record in the visibility buffer under a union nothing found final.
+        // So no part of a held edit moves the feature union or the route; a BLEND add that adds no routed form still strips BLEND only.
         const bool newlyBlend = (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND);
-        const bool routeHold  = materialUses_[idx] > 0u && routeFormAdded(cur, in) && !routeCovered(in);
+        const bool added      = routeFormAdded(cur, in);
+        const bool routeHold  = materialUses_[idx] > 0u && added && !routeCovered(in);
         const bool hold       = newlyBlend && (!blendGateOpen_ || routeHold);
         const bool keepRoute  = routeHold && !hold;
+        const bool keepForm   = routeHold || (hold && added);
         if (routeHold && heldBlend_[idx] == 0 && heldRoute_[idx] == 0) ++routeHoldEdits_;
         if (hold != (heldBlend_[idx] != 0)) {
             heldBlend_[idx] = hold ? u8{1} : u8{0};
@@ -499,7 +505,7 @@ struct SceneStore::Impl {
         }
         heldBits_[idx] = hold || keepRoute ? (in.flags & ROUTE_FORM_BITS) : 0u;
         GPUMaterial gm = in;
-        if (routeHold) gm.flags = (in.flags & ~ROUTE_FORM_BITS) | (cur.flags & ROUTE_FORM_BITS);
+        if (keepForm) gm.flags = (in.flags & ~ROUTE_FORM_BITS) | (cur.flags & ROUTE_FORM_BITS);
         else if (hold) gm.flags &= ~MATERIAL_FLAG_BLEND;
         if (sameBytes(cur, gm)) return;
         if ((cur.flags ^ gm.flags) & MATERIAL_FLAG_BLEND) {
@@ -1015,7 +1021,10 @@ struct SceneStore::Impl {
                 want = mi.materialIndex < libRegion_ ? mi.materialIndex : 0u;
                 rec  = materials_[want];
             }
-            hold = routed(rec) && !(prevMat != NONE && prevMat == want) && !routeCovered(rec);
+            // R7 residual review 1: an entity's own routed record that is blended is a new BLEND record (a fresh slot): held while the
+            // BLEND gate is closed too, so it is placed only once both halves allow its whole form (never an unrouted opaque draw).
+            const bool newBlend = mat_->has(e) && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !blendGateOpen_;
+            hold = routed(rec) && !(prevMat != NONE && prevMat == want) && (!routeCovered(rec) || newBlend);
         }
         if (hold && !en.routeHeld) {
             heldEntities_.push_back(e);
@@ -1765,7 +1774,8 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             }
             if (want.flags != ent_[e].heldFlags || pipelineFeatures(want) != ent_[e].heldFeatures)
                 return fmt("held placement %u: desired record differs", e);
-            if (!routed(want) || routeCovered(want)) return fmt("held placement %u: not a routed record the routed half leaves uncovered", e);
+            const bool newBlend = mat.has(e) && (want.flags & MATERIAL_FLAG_BLEND) != 0u && !blendGateOpen_; // R7 residual review 1
+            if (!routed(want) || (routeCovered(want) && !newBlend)) return fmt("held placement %u: not a routed record a half of the gate holds", e);
             const u32 slot = ent_[e].slot;
             if (ent_[e].heldMat == NONE ? slot != NONE : (slot == NONE || instances_[slot].materialIndex != ent_[e].heldMat))
                 return fmt("held placement %u: drawn state differs", e);

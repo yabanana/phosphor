@@ -121,6 +121,11 @@ struct TransparentListFacts {
 /// heldRoutes.  The kernels are wanted while one is held, like a held BLEND edit.
 [[nodiscard]] u32 transparentHeldEdits(const TransparentListFacts& facts);
 
+/// F16 R7 residual review 1: the pipeline feature union once every held delta applies (`pipelineUnion` | heldFeatureUnion) -- the one
+/// union the lanes prewarm the lit pairs for and both halves of the gate wait on (the BLEND gate's lit terms included: a held edit that
+/// adds a routed form applies nothing of it while held, so the current union's pair would be one nothing requests).
+[[nodiscard]] u32 transparentTargetUnion(const TransparentListFacts& facts, u32 pipelineUnion);
+
 /// Enable rule: visibility and transparency are on and at least one valid instance references a material whose BLEND bit is
 /// applied (applied bits only, directive R7) or (ticket 24) a live instance is routed to the raster transport.  The engine ANDs the kernels' readiness (directive R20).
 [[nodiscard]] bool transparentListWanted(const TransparentListFacts& facts);

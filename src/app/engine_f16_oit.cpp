@@ -182,7 +182,7 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
     if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->pipelineFeatureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair; ticket 14b: markers included
     // F16 R7 residual: the target union -- requestLit's once the held deltas apply (pipelineFeatureUnion alone while nothing is held).
-    const u32 targetUnion = store_->pipelineFeatureUnion() | list.heldFeatureUnion;
+    const u32 targetUnion = transparentTargetUnion(list, store_->pipelineFeatureUnion());
     if (transparentHeldEdits(list) > 0u) transparency_->prewarmLit(targetUnion, transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
     if (transparentBlendFormsWanted(list)) transparency_->prewarmLit(targetUnion, TRANSPARENCY_BLEND); // F16 R7 (second closing review, item 1): the BLEND lit pair the gate waits for
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
@@ -312,7 +312,9 @@ bool Engine::f16BlendGateOpen() const {
     if (transparency_ && mesh_) {
         const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
         const u32 bits = transparentGateBits(facts);
-        const u32 featureUnion = store_->pipelineFeatureUnion(); // F16 ticket 14b: the union requestLit and prewarmLit take (markers included)
+        // F16 ticket 14b: the union requestLit and prewarmLit take (markers included).  R7 residual review 1: the target union the lanes
+        // prewarm (a held edit that adds a routed form applies none of it while held, so the current union's pair is never requested).
+        const u32 featureUnion = transparentTargetUnion(facts, store_->pipelineFeatureUnion());
         r.pass              = transparency_->passReady();
         r.lit               = transparency_->litReadyFor(featureUnion, bits);
         r.kernels           = mesh_->transparentKernelsReadyFor(bits);
@@ -355,7 +357,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     const bool depthCopyFinal = depthCopy_ && depthCopy_->pipelinesFinal();
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     const u32  currentUnion    = store_->pipelineFeatureUnion();
-    const u32  targetUnion     = currentUnion | facts.heldFeatureUnion; // requestLit's union once every held delta applies
+    const u32  targetUnion     = transparentTargetUnion(facts, currentUnion); // requestLit's union once every held delta applies
     const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
     const bool noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS;
     const u32  bits            = transparentGateBitSets(facts.routeAll)[1];

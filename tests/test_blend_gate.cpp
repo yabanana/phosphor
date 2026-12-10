@@ -631,10 +631,19 @@ TEST_CASE("F16 22 G3: pending routed instances, the gate bits predict the applie
     second.setBlendGate(false);
     second.sync(w.ecs, w.scene);
     CHECK(second.heldBlendMaterialCount() > 0u);
-    CHECK(second.pendingRasterTransportInstances() == 0u); // glass is routed while held under routeAll
+    // F16 R7 residual review 1: a held BLEND edit that adds a routed form (glass: TRANSMISSION, routed under routeAll) keeps its whole
+    // previous form -- at this first build the stripped base -- so the glass is pending, not routed, while held; the gate bits are the
+    // routed value the apply will draw with.
+    CHECK(second.pendingRasterTransportInstances() == 2u);
+    CHECK(second.rasterTransportInstances() == 0u);
     const TransparentListFacts secondFacts = transparentListFacts(true, true, second);
     CHECK(transparentGateBits(secondFacts) == 7u);
-    CHECK(transparentListBits(secondFacts) == 7u);
+    CHECK(transparentListBits(secondFacts) == 1u);
+    second.setBlendGate(true);
+    second.sync(w.ecs, w.scene);
+    CHECK(second.heldBlendMaterialCount() == 0u);
+    CHECK(second.rasterTransportInstances() == 2u);
+    CHECK(transparentListBits(transparentListFacts(true, true, second)) == 7u);
     // A third store, never configured: routing is disabled.
     SceneStore third;
     third.setBlendGate(false);
