@@ -850,12 +850,23 @@ class Matrix(Env):
                 shutil.rmtree(self.out, ignore_errors=True)
                 code, summary = self.run_rig("matrix-csm", {"runs": {"main": hitch_run(extra_log=lines, exit=1)}})
                 self.assert_verdict(code, summary, 1, f"ACTIVATION RIG TIMEOUT key=matrix-csm {text}")
-        # A deferred flip: the warm row publishes the logged flips (measured indices), the period's stay beside them.
+        # A deferred flip: the warm row publishes the logged flips (measured indices), the period's stay beside them.  The trace's switch
+        # rows are the flips the engine really made (review 2: the earlier fixture kept a switch at 179, the period's second flip, which
+        # the deferral had moved to 266): 29, the apply at 31, the deferred flip at 266, then 329 and 479.
         shutil.rmtree(self.out, ignore_errors=True)
-        code, summary = self.run_rig("matrix-csm", {"runs": {"main": hitch_run(extra_log=toggle_log(149, 386, 449, 599))}})
+        moved = hitch_run(extra_log=toggle_log(149, 386, 449, 599),
+                          trace={"frames": 600, "flags": {}, "switches": [29, 31, 266, 329, 479], "cpu": {"31": 2.5}, "event": {"31": 0.5}})
+        code, summary = self.run_rig("matrix-csm", {"runs": {"main": moved}})
         self.assert_verdict(code, summary, 0)
         self.assertEqual(summary["published"]["toggles"], [29, 266, 329, 479])
         self.assertEqual(summary["published"]["toggles_150"], [29, 179, 329, 479])
+        self.assertEqual([entry["index"] for entry in summary["published"]["apply_frames"]], [31])
+        # Negative control: a switch row that is no logged flip is published as an apply frame (a switch at the period's 179 would be one)
+        shutil.rmtree(self.out, ignore_errors=True)
+        stray = hitch_run(extra_log=toggle_log(149, 386, 449, 599),
+                          trace={"frames": 600, "flags": {}, "switches": [29, 31, 179, 266, 329, 479], "cpu": {"31": 2.5}, "event": {"31": 0.5}})
+        code, summary = self.run_rig("matrix-csm", {"runs": {"main": stray}})
+        self.assert_verdict(code, summary, 0)
         self.assertEqual([entry["index"] for entry in summary["published"]["apply_frames"]], [31, 179])
 
     def test_a_matrix_row_needs_no_fallback_draws_and_the_allocation_sum(self):
