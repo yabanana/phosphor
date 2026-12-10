@@ -229,6 +229,16 @@ struct SceneStore::Impl {
     // R7 residual review 4: releasing_ = the end-of-sync release of the whole held set is re-applying the held records (setMaterial
     // applies them); building_ = build() is placing (the union is partial: a placement is covered by its own bits, see routeCovered).
     bool releasing_ = false, building_ = false;
+    // R7 residual review 2: what a run-time rebuild finds drawn (taken before build() resets the mirror; valid only while it builds): a
+    // routed instance, a routed volume boundary, the pipeline union, and which library materials / entities' own records had BLEND
+    // applied.  buildEntity_: the entity whose own record writeRecords applies during the build.
+    struct BuildSnapshot {
+        bool valid = false, routed = false, volume = false;
+        u32  pipelineUnion = 0;
+        std::vector<u8> libBlend, entBlend;
+    };
+    BuildSnapshot buildSnap_;
+    u32 buildEntity_ = NONE;
     u32 heldRouteCount_ = 0;
     std::vector<u32> heldEntities_;
     u64 routeHoldEdits_ = 0, routeHoldPlacements_ = 0;
@@ -543,6 +553,22 @@ struct SceneStore::Impl {
     [[nodiscard]] bool blendCovered(u32 unionAfter) const {
         return blendGateOpen_ && (blendUnion_ == ~0u || building_ || unionAfter == blendUnion_);
     }
+    // R7 residual review 2: routed record `in`, whose delta leaves the union `unionAfter`, adds no form to what is drawn: a routed instance
+    // is drawn (the list bits are routed already), a routed volume boundary too for a volume, and the union does not move -- whatever the
+    // routed half's state (it may wait for forms this record never uses).  A rebuild compares with what was drawn before it.
+    [[nodiscard]] bool drawnCovered(const GPUMaterial& in, u32 unionAfter) const {
+        if (building_)
+            return buildSnap_.valid && buildSnap_.routed && (!routedVolume(in) || buildSnap_.volume) &&
+                   (pipelineFeatures(in) & ~buildSnap_.pipelineUnion) == 0u;
+        return rtInstances_ > 0u && (!routedVolume(in) || rvInstances_ > 0u) && unionAfter == unionOf(unionCounts());
+    }
+    // R7 residual review 2: a BLEND bit applied before a run-time rebuild is not a new one (the rebuild re-applies every record from a
+    // stripped base): the BLEND gate never re-holds what was drawn blended.
+    [[nodiscard]] bool blendedBeforeBuild(u32 idx) const {
+        if (!building_ || !buildSnap_.valid) return false;
+        if (idx < libRegion_) return idx < buildSnap_.libBlend.size() && buildSnap_.libBlend[idx] != 0;
+        return buildEntity_ != NONE && buildEntity_ < buildSnap_.entBlend.size() && buildSnap_.entBlend[buildEntity_] != 0;
+    }
     [[nodiscard]] bool routeCovered(const GPUMaterial& in, u32 unionAfter) const {
         if (!routedGateOpen_ || (routedVolume(in) && !routedDepthCopy_)) return false;
         if (routedUnion_ == ~0u) return true;
@@ -562,12 +588,12 @@ struct SceneStore::Impl {
     };
     [[nodiscard]] MaterialHold materialHold(u32 idx, const GPUMaterial& in) const {
         const GPUMaterial& cur = materials_[idx];
-        const bool newlyBlend = (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND);
+        const bool newlyBlend = (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND) && !blendedBeforeBuild(idx);
         const bool added      = routeFormAdded(cur, in);
         MaterialHold h;
         if (releasing_) return h; // R7 residual review 4: the release of the whole held set (the set was found covered as one)
         const u32 after = unionReplacing(cur, in);
-        h.routeHold = materialUses_[idx] > 0u && added && !routeCovered(in, after);
+        h.routeHold = materialUses_[idx] > 0u && added && !routeCovered(in, after) && !drawnCovered(in, after);
         h.hold      = newlyBlend && (!blendCovered(after) || h.routeHold);
         h.keepForm  = h.routeHold || (h.hold && added);
         return h;
@@ -1069,9 +1095,11 @@ struct SceneStore::Impl {
         } else if (const MaterialComponent* mc = mat_->tryGet(e)) {
             if (en.matSlot == NONE) en.matSlot = allocMaterial();
             matIdx = libRegion_ + en.matSlot;
-            releasing_ = en.release; // R7 residual review 4: a released placement's own record applies with the whole held set
+            releasing_   = en.release; // R7 residual review 4: a released placement's own record applies with the whole held set
+            buildEntity_ = building_ ? e : NONE; // R7 residual review 2: its BLEND state before a rebuild
             applyMaterial(matIdx, toGPUMaterial(*mc), mc->extension.get()); // (may grow materials_; no Ent reference is invalidated)
-            releasing_ = false;
+            releasing_   = false;
+            buildEntity_ = NONE;
         } else {
             freeMaterial(e);
             matIdx = mi.materialIndex < libRegion_ ? mi.materialIndex : 0u;
@@ -1154,8 +1182,11 @@ struct SceneStore::Impl {
             if (own && want == NONE) countRecord(after, rec, +1);
             else if (!own && en.matSlot != NONE && prevMat == libRegion_ + en.matSlot) countRecord(after, materials_[prevMat], -1);
             const u32 unionAfter = unionOf(after);
-            const bool newBlend = own && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !blendCovered(unionAfter);
-            hold = !release && routed(rec) && !(prevMat != NONE && prevMat == want) && (!routeCovered(rec, unionAfter) || newBlend);
+            const bool wasBlend = building_ && buildSnap_.valid && e < buildSnap_.entBlend.size() && buildSnap_.entBlend[e] != 0; // review 2
+            const bool newBlend = own && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !wasBlend && !blendCovered(unionAfter);
+            // R7 residual review 2: never a placement whose routed form is already drawn under an unchanged union.
+            const bool covered = routeCovered(rec, unionAfter) || drawnCovered(rec, unionAfter);
+            hold = !release && routed(rec) && !(prevMat != NONE && prevMat == want) && (!covered || newBlend);
         }
         if (hold && !en.routeHeld) {
             heldEntities_.push_back(e);
@@ -1242,6 +1273,20 @@ struct SceneStore::Impl {
     }
 
     void build() {
+        // R7 residual review 2: a run-time rebuild re-places what is drawn -- the snapshot of the mirror it replaces.
+        buildSnap_ = BuildSnapshot{};
+        if (built_) {
+            buildSnap_.valid         = true;
+            buildSnap_.routed        = rtInstances_ > 0u;
+            buildSnap_.volume        = rvInstances_ > 0u;
+            buildSnap_.pipelineUnion = unionOf(unionCounts());
+            buildSnap_.libBlend.assign(std::min<size_t>(libRegion_, materials_.size()), u8{0});
+            for (u32 i = 0; i < buildSnap_.libBlend.size(); ++i) buildSnap_.libBlend[i] = (materials_[i].flags & MATERIAL_FLAG_BLEND) ? u8{1} : u8{0};
+            buildSnap_.entBlend.assign(ent_.size(), u8{0});
+            for (u32 e = 0; e < ent_.size(); ++e)
+                if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < materials_.size())
+                    buildSnap_.entBlend[e] = (materials_[libRegion_ + ent_[e].matSlot].flags & MATERIAL_FLAG_BLEND) ? u8{1} : u8{0};
+        }
         building_ = true; // R7 residual review 4: cleared at the end of the build
         resetState();
         const auto& lib = scene_->materials();
@@ -1329,7 +1374,8 @@ struct SceneStore::Impl {
             writeRecords(e);
             syncLists(e);
         }
-        building_ = false;
+        building_  = false;
+        buildSnap_ = BuildSnapshot{};
         built_   = true;
         fullAll_ = true;
         structure_ = true;
@@ -2172,6 +2218,11 @@ u32 SceneStore::heldBlendInstanceCount() const {
 // F16 R7 residual (generalised routed hold).
 u32 SceneStore::heldRouteMaterialCount() const { return impl_->heldRouteCount_; }
 u32 SceneStore::heldPlacementCount() const { return static_cast<u32>(impl_->heldEntities_.size()); }
+u32 SceneStore::heldBlendPlacementCount() const { // R7 residual review 2
+    u32 n = 0;
+    for (const u32 e : impl_->heldEntities_) n += impl_->ent_[e].heldOwn && (impl_->ent_[e].heldFlags & MATERIAL_FLAG_BLEND) != 0u ? 1u : 0u;
+    return n;
+}
 u32 SceneStore::heldEditCount() const { return impl_->heldCount_ + impl_->heldRouteCount_ + static_cast<u32>(impl_->heldEntities_.size()); }
 u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
 u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_; }

@@ -368,20 +368,25 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
     const bool noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS;
     const u32  bits            = transparentGateBitSets(facts.routeAll)[1];
+    // R7 residual review 2: the TRANSPARENCY_BLEND forms only when a BLEND frame is reachable (a scene without a blended material -- a
+    // liquid, --transmission raster -- never requests them, and a rebuild or a spawn must not wait for them).
+    const bool blendForms      = transparentBlendFrameReachable(facts);
     const auto litPairs = [&](u32 featureUnion) {
-        return transparency_->litReadyFor(featureUnion, bits) && transparency_->litReadyFor(featureUnion, TRANSPARENCY_BLEND);
+        return transparency_->litReadyFor(featureUnion, bits) && (!blendForms || transparency_->litReadyFor(featureUnion, TRANSPARENCY_BLEND));
     };
     const bool litTarget = litPairs(targetUnion);
     TransparencyReadiness r;
     r.pass              = transparency_->passReady();
     r.lit               = litTarget || litPairs(currentUnion);
-    r.kernels           = mesh_->transparentKernelsReadyFor(bits) && mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);
+    r.kernels           = mesh_->transparentKernelsReadyFor(bits) && (!blendForms || mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND));
     r.overflowFallback  = overflowControl || !visibility_ ||
-                          (visibility_->transparentOverflowReadyFor(bits) && (noFullTwins || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
+                          (visibility_->transparentOverflowReadyFor(bits) &&
+                           (!blendForms || noFullTwins || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
     r.overflowReceivers = overflowControl || !shadows_ ||
-                          (shadows_->transparentOverflowReadyFor(bits) && shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+                          (shadows_->transparentOverflowReadyFor(bits) && (!blendForms || shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
     r.overflowMaterials = overflowControl || !directLighting_ ||
-                          (directLighting_->transparentOverflowReadyFor(bits) && directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
+                          (directLighting_->transparentOverflowReadyFor(bits) &&
+                           (!blendForms || directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
     r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
     r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
     return {blendGateOpen(true, false, r), litTarget ? targetUnion : currentUnion, depthCopyFinal};

@@ -297,6 +297,8 @@ public:
     /// with heldBlendMaterialCount (THE held count of the engine: held frames, applies, the late rigs).
     [[nodiscard]] u32 heldRouteMaterialCount() const;
     [[nodiscard]] u32 heldPlacementCount() const;
+    /// R7 residual review 2: the held placements whose own record is blended (a blended material that does not exist yet).
+    [[nodiscard]] u32 heldBlendPlacementCount() const;
     [[nodiscard]] u32 heldEditCount() const;
     /// F16 R7 residual: the routed holds started so far (material edits, placements): the report's counters, never reset.
     [[nodiscard]] u64 routeHoldEdits() const;

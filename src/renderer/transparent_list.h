@@ -108,6 +108,7 @@ struct TransparentListFacts {
     // pendingRasterVolumeInstances() and heldFeatureUnion().
     u32 heldRoutes = 0, pendingRasterVolumeInstances = 0, heldFeatureUnion = 0;
     u32 releasedUnion = 0; // R7 residual review 4: SceneStore::releasedPipelineUnion()
+    u32 heldBlendPlacements = 0; // R7 residual review 2: SceneStore::heldBlendPlacementCount()
 };
 
 [[nodiscard]] TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store);
@@ -203,9 +204,14 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 
 /// F16 R7 (second closing review, item 1): dynamic reachability -- the frame requests the TRANSPARENCY_BLEND forms (prewarm, never
 /// waited for) when the gate needs them (transparentGateNeedsBlendForms) and a blended material exists, applied or held
-/// (blendMaterials + heldBlendMaterials; R7 residual: or a held routed delta, whose routed half waits for them too).  A scene whose load
-/// waited for them (transparentBlendReachable) finds them cached.
+/// (transparentBlendFrameReachable: R7 residual review 2 -- a held routed delta without BLEND no longer asks for them, the routed half
+/// waits for them only when a BLEND frame is reachable).  A scene whose load waited for them (transparentBlendReachable) finds them cached.
 [[nodiscard]] bool transparentBlendFormsWanted(const TransparentListFacts& facts);
+
+/// F16 R7 residual review 2: a frame can carry TRANSPARENCY_BLEND -- a blended material exists, applied (library included) or held, or a
+/// held placement brings its own blended record (blendMaterials + heldBlendMaterials + heldBlendPlacements > 0).  The routed half of the
+/// gate waits for the TRANSPARENCY_BLEND forms only then: a scene without one (a liquid, --transmission raster) never draws them.
+[[nodiscard]] bool transparentBlendFrameReachable(const TransparentListFacts& facts);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /

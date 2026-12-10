@@ -152,6 +152,7 @@ TransparentListFacts transparentListFacts(bool visibility, bool transparency, co
     f.pendingRasterVolumeInstances    = store.pendingRasterVolumeInstances();
     f.heldFeatureUnion                = store.heldFeatureUnion();
     f.releasedUnion                   = store.releasedPipelineUnion(); // R7 residual review 4
+    f.heldBlendPlacements             = store.heldBlendPlacementCount(); // R7 residual review 2
     return f;
 }
 
@@ -220,7 +221,11 @@ bool transparentGateNeedsBlendForms(const TransparentListFacts& facts) {
 }
 
 bool transparentBlendFormsWanted(const TransparentListFacts& facts) {
-    return transparentGateNeedsBlendForms(facts) && u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} + u64{facts.heldRoutes} > 0u;
+    return transparentGateNeedsBlendForms(facts) && transparentBlendFrameReachable(facts); // R7 residual review 2
+}
+
+bool transparentBlendFrameReachable(const TransparentListFacts& facts) {
+    return u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} + u64{facts.heldBlendPlacements} > 0u;
 }
 
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {
