@@ -1,0 +1,49 @@
+B compute: phx_exact::visibility_resolve{21=0,22=129,25=1}
+B compute: phx_exact::visibility_resolve{21=0,22=16,25=1}
+B compute: phx_exact::visibility_resolve{21=0,22=17,25=1}
+B compute: phx_exact::visibility_resolve{21=0,22=2,25=1,26=1}
+B compute: phx_exact::visibility_resolve{21=0,22=2,25=1,27=1}
+B compute: phx_exact::visibility_resolve{21=1,22=129,25=1}
+B compute: phx_exact::visibility_resolve{21=1,22=16,25=1}
+B compute: phx_exact::visibility_resolve{21=1,22=17,25=1}
+B compute: phx_exact::visibility_resolve{21=1,22=2,25=1,26=1}
+B compute: phx_exact::visibility_resolve{21=1,22=2,25=1,27=1}
+B compute: phx_exact::visibility_resolve{21=2,22=129,25=1}
+B compute: phx_exact::visibility_resolve{21=2,22=16,25=1}
+B compute: phx_exact::visibility_resolve{21=2,22=17,25=1}
+B compute: phx_exact::visibility_resolve{21=2,22=2,25=1,26=1}
+B compute: phx_exact::visibility_resolve{21=2,22=2,25=1,27=1}
+B compute: phx_exact::visibility_resolve{21=3,22=129,25=1}
+B compute: phx_exact::visibility_resolve{21=3,22=16,25=1}
+B compute: phx_exact::visibility_resolve{21=3,22=17,25=1}
+B compute: phx_exact::visibility_resolve{21=3,22=2,25=1,26=1}
+B compute: phx_exact::visibility_resolve{21=3,22=2,25=1,27=1}
+B compute: phx_exact::visibility_resolve{22=2,25=1,26=1}
+B compute: phx_exact::visibility_resolve{22=2,25=1,27=1}
+B mesh: transparency_lit_fs_vc{22=2,25=1,27=1,28=9} + transparency_mesh_vc{} + transparency_object{}
+B mesh: transparency_lit_fs{22=129,25=1,28=9} + transparency_mesh{} + transparency_object{}
+B mesh: transparency_lit_fs{22=16,25=1,28=9} + transparency_mesh{} + transparency_object{}
+B mesh: transparency_lit_fs{22=17,25=1,28=9} + transparency_mesh{} + transparency_object{}
+B mesh: transparency_lit_fs{22=2,25=1,26=1,28=9} + transparency_mesh{} + transparency_object{}
+B mesh: transparency_lit_fs{22=2,25=1,28=9} + transparency_mesh{} + transparency_object{}
+B render: forward_fs_vc{0=1,1=True,2=0,22=2,25=1,27=1} + forward_vs_vc{}
+B render: forward_fs{0=1,1=True,2=0,22=2,25=1,26=1} + forward_vs{}
+B render: forward_surface_fs_vc{22=2,25=1,27=1} + forward_surface_tskip_vs_vc{25=1,27=1,28=1}
+B render: forward_surface_fs_vc{22=2,25=1,27=1} + forward_surface_vs_vc{}
+B render: forward_surface_fs{22=129,25=1} + forward_surface_tskip_vs{25=1,28=1}
+B render: forward_surface_fs{22=129,25=1} + forward_surface_vs{}
+B render: forward_surface_fs{22=16,25=1} + forward_surface_tskip_vs{25=1,28=1}
+B render: forward_surface_fs{22=16,25=1} + forward_surface_vs{}
+B render: forward_surface_fs{22=17,25=1} + forward_surface_tskip_vs{25=1,28=1}
+B render: forward_surface_fs{22=17,25=1} + forward_surface_vs{}
+B render: forward_surface_fs{22=2,25=1,26=1} + forward_surface_tskip_vs{25=1,28=1}
+B render: forward_surface_fs{22=2,25=1,26=1} + forward_surface_vs{}
+B render: forward_surface_fs{22=2,25=1} + forward_surface_tskip_vs{25=1,28=1}
+B render: transparency_lit_fs_vc{22=2,25=1,27=1,28=9} + transparency_vs_vc{22=1,25=1,27=1,28=9}
+B render: transparency_lit_fs{22=129,25=1,28=9} + transparency_vs{22=1,25=1,28=9}
+B render: transparency_lit_fs{22=16,25=1,28=9} + transparency_vs{22=1,25=1,28=9}
+B render: transparency_lit_fs{22=17,25=1,28=9} + transparency_vs{22=1,25=1,28=9}
+B render: transparency_lit_fs{22=2,25=1,26=1,28=9} + transparency_vs{22=1,25=1,28=9}
+B render: transparency_lit_fs{22=2,25=1,28=9} + transparency_vs{22=1,25=1,28=9}
+B tile: visibility_tile{22=2,25=1,26=1}
+B tile: visibility_tile{22=2,25=1,27=1}
