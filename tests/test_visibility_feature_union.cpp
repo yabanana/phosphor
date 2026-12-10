@@ -3132,3 +3132,91 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(engine, "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);") == 1u);
     CHECK(countOf(glass, "if(store_&&store_->pendingRasterVolumeInstances()>0u)depthCopy_->prewarm(false);") == 1u);
 }
+
+namespace {
+
+// R7 residual review (second re-review): a liquid-only scene (route-toggle/hold=nb-*'s shape) -- a used routed liquid (TRANSMISSION and
+// VOLUME, scene-depth thickness), an unused opaque transmissive volume (TRANSMISSION | VOLUME in the union) and an opaque featureless
+// sphere.  Routing on (auto); no blended material anywhere.
+struct LiquidScene {
+    World w;
+    u32 liquid = 0, volume = 0, sphere = 0;
+    EntityID liquidEntity = INVALID_ENTITY;
+    LiquidScene() {
+        liquid = w.library({"liquid", false, true, false, 0u});
+        editLibrary(w, liquid, [](MaterialDescription& d) {
+            d.volume = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth;
+        });
+        volume = w.library({"volume", false, true, false, 0u});
+        editLibrary(w, volume, [](MaterialDescription& d) { d.volume = VolumeBlock{1.0f}; });
+        sphere = w.library({"sphere", false, false, false, 0u});
+        liquidEntity = w.instance(liquid);
+        w.instance(sphere);
+        w.store.setTransmissionRouting(true, false);
+        syncChecked(w);
+        REQUIRE(w.store.rasterTransportInstances() == 1u);
+        REQUIRE(w.store.liquidInstances() == 1u);
+        REQUIRE(w.store.blendedInstanceCount() == 0u);
+    }
+};
+
+} // namespace
+
+TEST_CASE("F16 R7 residual review N1: a used routed liquid edited into blended glass with the BLEND gate closed keeps its drawn form") {
+    SUBCASE("held whole: still a routed liquid, nothing reaches the visibility buffer, then applied at once") {
+        LiquidScene s;
+        const u32 unionBefore = s.w.store.pipelineFeatureUnion();
+        const u32 visBefore   = s.w.store.visibilityFeatureUnion();
+        const u32 flagsBefore = s.w.store.materials()[s.liquid].flags;
+        s.w.store.setBlendGate(false); // a liquid-only scene: the TRANSPARENCY_BLEND forms are not prewarmed
+        editLibrary(s.w, s.liquid, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.volume->thicknessSource = ThicknessSource::Hint; // blended glass: routed by BLEND, no longer a liquid
+        });
+        for (int round = 0; round < 2; ++round) { // the edit's sync, then the re-apply of the held record
+            CAPTURE(round);
+            syncChecked(s.w);
+            CHECK(s.w.store.heldBlendMaterialCount() == 1u);
+            CHECK(s.w.store.materials()[s.liquid].flags == flagsBefore); // the drawn record as it was: scene thickness, no BLEND
+            CHECK(s.w.store.rasterTransportInstances() == 1u);
+            CHECK(s.w.store.liquidInstances() == 1u);
+            CHECK(s.w.store.rasterVolumeInstances() == 1u);
+            CHECK(s.w.store.pendingRasterTransportInstances() == 0u); // drawn routed already
+            CHECK(s.w.store.blendedInstanceCount() == 0u);
+            CHECK(s.w.store.pipelineFeatureUnion() == unionBefore);
+            CHECK(s.w.store.visibilityFeatureUnion() == visBefore);
+        }
+        s.w.store.setBlendGate(true);
+        syncChecked(s.w);
+        CHECK(s.w.store.heldEditCount() == 0u);
+        CHECK((s.w.store.materials()[s.liquid].flags & MATERIAL_FLAG_BLEND) != 0u);
+        CHECK((s.w.store.materials()[s.liquid].flags & MATERIAL_FLAG_SCENE_THICKNESS) == 0u);
+        CHECK(s.w.store.rasterTransportInstances() == 1u); // routed as blended glass
+        CHECK(s.w.store.liquidInstances() == 0u);
+        CHECK(s.w.store.blendedInstanceCount() == 1u);
+        CHECK(s.w.store.visibilityFeatureUnion() == visBefore);
+    }
+    SUBCASE("a BLEND hold that becomes whole at a re-apply keeps the content the mirror holds (no data handed to setMaterial)") {
+        // Routing off at the edit: blended transmissive is not routed, so the hold strips BLEND only and the content is applied; routing
+        // switched on before the next sync makes the desired record routed, so the re-apply holds it whole -- with the applied content.
+        LiquidScene s;
+        s.w.store.setTransmissionRouting(false, false);
+        syncChecked(s.w);
+        s.w.store.setBlendGate(false);
+        editLibrary(s.w, s.volume, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f};
+        });
+        syncChecked(s.w);
+        REQUIRE(s.w.store.heldBlendMaterialCount() == 1u);
+        s.w.store.setTransmissionRouting(true, false);
+        syncChecked(s.w); // verifyAgainstEcs: held whole with its extension content
+        CHECK(s.w.store.heldBlendMaterialCount() == 1u);
+        s.w.store.setBlendGate(true);
+        syncChecked(s.w);
+        CHECK(s.w.store.heldEditCount() == 0u);
+        CHECK(s.w.store.routedToRasterTransport(s.volume));
+    }
+}

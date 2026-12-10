@@ -606,8 +606,25 @@ struct SceneStore::Impl {
         const u32 after = unionReplacing(cur, in);
         h.routeHold = materialUses_[idx] > 0u && added && !routeCovered(in, after) && !drawnCovered(in, after);
         h.hold      = newlyBlend && (!blendCovered(after) || h.routeHold);
-        h.keepForm  = h.routeHold || (h.hold && added);
+        // R7 residual review N1: a held BLEND add also keeps the whole form when the drawn record is routed.  Stripping BLEND alone can
+        // un-route it (a liquid edited into blended glass loses its scene thickness: TRANSMISSION | VOLUME would reach the visibility
+        // buffer, the routed counts drop), although the edit adds no routed form (routeFormAdded: both routed, the same bits).
+        h.keepForm  = h.routeHold || (h.hold && (added || routed(cur)));
         return h;
+    }
+    // The content the mirror holds for material `idx` (its extension group and transform block): what a hold that becomes whole at a
+    // re-apply keeps (R7 residual review N1: setMaterial without data -- the record was applied with that content, BLEND stripped).
+    [[nodiscard]] HeldData mirrorContent(u32 idx) const {
+        HeldData d;
+        if (matGroup_[idx] != NONE) {
+            d.hasExt = true;
+            for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) d.ext[k] = ext_[matGroup_[idx] + k];
+        }
+        if (matTt_[idx] != NONE) {
+            d.hasTt = true;
+            for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) d.tt[k] = ext_[matTt_[idx] + k];
+        }
+        return d;
     }
 
     // `data`: the extension and transform content of `in` (applyRecord); kept in heldData_ while the edit is held whole.
@@ -644,8 +661,10 @@ struct SceneStore::Impl {
         }
         heldBits_[idx] = hold || keepRoute ? (in.flags & ROUTE_FORM_BITS) : 0u;
         if (keepForm) { // the applied record (and its extension content) stays as it is
-            HeldData& h = heldData_[idx];
+            const auto [it, fresh] = heldData_.try_emplace(idx);
+            HeldData& h = it->second;
             if (data) h = *data;
+            else if (fresh) h = mirrorContent(idx); // R7 residual review N1: the desired content is the applied one
             h.record = in;
             return;
         }
@@ -1826,8 +1845,10 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             if (heldBlend_[idx] && !(exp.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
             if ((exp.flags & ROUTE_FORM_BITS) != heldBits_[idx]) return fmt("material %u: held bits differ from the desired record", idx);
             if (heldRoute_[idx] && !routeFormAdded(materials_[idx], exp)) return fmt("material %u: route hold without a routed form added", idx);
-            // R7 residual review 6: a hold that adds a routed form (a route hold, or a BLEND add that adds one) is held whole.
-            if ((whole != nullptr) != (heldRoute_[idx] || routeFormAdded(materials_[idx], exp))) return fmt("material %u: held whole iff it adds a routed form", idx);
+            // R7 residual review 6: a hold that adds a routed form (a route hold, or a BLEND add that adds one) is held whole; N1: so is a
+            // BLEND hold whose drawn record is routed (materialHold's keepForm).
+            const bool keepsForm = heldRoute_[idx] || routeFormAdded(materials_[idx], exp) || (heldBlend_[idx] && routed(materials_[idx]));
+            if ((whole != nullptr) != keepsForm) return fmt("material %u: held whole iff it adds a routed form or its drawn record is routed", idx);
             if (whole) {
                 if (!sameBytes(whole->record, exp)) return fmt("material %u: held desired record differs", idx);
                 return {};
