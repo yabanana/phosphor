@@ -1416,6 +1416,7 @@ void Engine::switchTestBench(TestBenchType type) {
     store_->setRoutedBlendGate(true); // F16 R7 residual review (LOW): the routed half too, open and covering everything for the build
     store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
     store_->setDebugIgnoreDrawn(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD); // R7 residual review 2's control
+    store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_HELD_UNROUTE); // R7 residual review N1's control
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();
     gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)
@@ -1666,6 +1667,8 @@ bool Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
+        // R7 residual review N1: the routed instances after the previous frame's sync (a held delta never moves the route).
+        activeBench_->observeRoutedInstances(store_ ? store_->rasterTransportInstances() : 0u);
         activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldEditCount() : 0u); // F16 R7 (third closing review, item 1; residual: every held delta)
         activeBench_->update(dt, *ecs_);
         noteF16ToggleTimeout(activeBench_->takeToggleTimeout()); // F16.46: a flip the wait bound released fails the run

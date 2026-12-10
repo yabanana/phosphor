@@ -401,9 +401,9 @@ Parsed parse(std::string_view scenario) {
                 out.routeLateDeclared = true; // F16 R7 (second closing review, item 1): with /late=1 (checked after the loop)
             } else if (field.starts_with("hold=") && route == TransparencyValidation::RouteToggle && out.routeHold.empty()) {
                 // F16 R7 residual review: alone (checked after the loop); the value is one of the kinds, kept as a literal
-                // R7 residual review items 1-3: sheen, tt, nb-spawn, nb-rebuild (header comment).
-                static constexpr std::array<std::string_view, 12> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild",
-                                                                        "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new"};
+                // R7 residual review items 1-3: sheen, tt, nb-spawn, nb-rebuild; N1: nb-glass (header comment).
+                static constexpr std::array<std::string_view, 13> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild",
+                                                                        "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass"};
                 const auto kind = std::find(kHold.begin(), kHold.end(), field.substr(5));
                 if (kind == kHold.end()) return out;
                 out.routeHold = *kind;
@@ -1701,6 +1701,8 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     toggleEvent_ = false;
     observedFrame_ = lateAddFrame_ = 0;
     observedHeld_ = lateHeldObserved_ = 0;
+    observedRouted_ = holdRoutedAtEdit_ = holdRouteChecks_ = 0;
+    holdRouteMoved_ = false;
     lateAwaiting_ = lateFailed_ = false;
     textures.createDefaultTextures(); // idempotent; the materials reference none of them
     const TransparencyScenarioSpec s = spec(scenario_);
@@ -2789,6 +2791,7 @@ void TransparencyValidation::update(float, ECS& ecs) {
         // frame's sync) until it is applied; bounded like late=1.
         ++updates_;
         if (updates_ == toggleEvery_) {
+            holdRoutedAtEdit_ = observedRouted_; // R7 residual review N1: the route before the edit (the previous frame's sync)
             applyRouteHoldEdit(ecs, kind);
             toggleEvent_  = true;
             lateAddFrame_ = observedFrame_;
@@ -2798,6 +2801,15 @@ void TransparencyValidation::update(float, ECS& ecs) {
         if (!lateAwaiting_) return;
         if (observedHeld_ > 0u) {
             ++lateHeldObserved_;
+            // R7 residual review N1: no part of a held delta moves the route (SceneStore::setMaterial's keepForm, the held placements).
+            ++holdRouteChecks_;
+            if (observedRouted_ != holdRoutedAtEdit_ && !holdRouteMoved_) {
+                std::printf("ROUTE-HOLD FAIL %.*s the route moved while held: routed instances %u at frame %llu (%u before the edit)\n",
+                            static_cast<int>(kind.size()), kind.data(), observedRouted_, static_cast<unsigned long long>(observedFrame_),
+                            holdRoutedAtEdit_);
+                std::fflush(stdout);
+                holdRouteMoved_ = true;
+            }
             if (updates_ >= toggleEvery_ + lateBound_ && !lateFailed_) {
                 std::printf("ROUTE-HOLD FAIL %.*s add-frame %llu still held at frame %llu (bound %u frames)\n", static_cast<int>(kind.size()),
                             kind.data(), static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_), lateBound_);
@@ -2810,6 +2822,8 @@ void TransparencyValidation::update(float, ECS& ecs) {
         lateAwaiting_ = false;
         std::printf("ROUTE-HOLD %.*s add-frame %llu applied-frame %llu held-observed %u\n", static_cast<int>(kind.size()), kind.data(),
                     static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_ - 1u), lateHeldObserved_);
+        std::printf("ROUTE-HOLD %.*s routed-at-edit %u held-checks %u moved %u\n", static_cast<int>(kind.size()), kind.data(), holdRoutedAtEdit_,
+                    holdRouteChecks_, holdRouteMoved_ ? 1u : 0u);
         std::fflush(stdout);
         return;
     }
@@ -2930,6 +2944,10 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
         if (!holdScene_ || !holdScene_->setMaterialDescription(holdSlabMaterial_, d)) throw std::logic_error("route-toggle/hold=tt: the slab edit failed");
     } else if (kind == "nb-spawn") {
         sphereEntity(holdSlabMaterial_); // R7 residual review 2: a sphere of the routed liquid already drawn
+    } else if (kind == "nb-glass") {
+        // R7 residual review N1: the drawn liquid becomes blended glass -- Blend, the same transmission and volume, the thickness a hint
+        // (no scene thickness): routed before and after with the same feature bits, so the edit adds no routed form; only BLEND is new.
+        slabEdit(false, RouteSlabThickness, false);
     } else if (kind == "nb-rebuild") {
         // R7 residual review 2: the unused route-hold-volume's double-sided flag flipped -- a run-time SceneStore rebuild that changes no
         // drawn record.

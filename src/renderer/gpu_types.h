@@ -1608,6 +1608,9 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NO_FULL_TWINS = 19;
 /// F16 R7 residual review 2: host only, the control of "nothing drawn routed is re-held": SceneStore ignores what is drawn (no drawn
 /// cover, a rebuild re-holds every BLEND bit) and the routed half waits for the TRANSPARENCY_BLEND forms in every scene (drawn-held).
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_DRAWN_HELD = 20;
+/// F16 R7 residual review N1: host only, the control of "a held BLEND add keeps a routed drawn record whole": SceneStore strips BLEND alone
+/// from such an edit that adds no routed form (the state before the fix: a liquid edited into blended glass is drawn unrouted while held).
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_HELD_UNROUTE = 21;
 // GPUParticleParams::corrupt.
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_NONE = 0;
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_ORDER = 1;

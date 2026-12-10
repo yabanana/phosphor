@@ -254,6 +254,7 @@ struct SceneStore::Impl {
     }
     BuildSnapshot buildSnap_;
     bool debugIgnoreDrawn_ = false; // R7 residual review 2's control (setDebugIgnoreDrawn)
+    bool debugUnrouteHeld_ = false; // R7 residual review N1's control (setDebugUnrouteHeld)
     u32 buildEntity_ = NONE;
     u32 heldRouteCount_ = 0;
     std::vector<u32> heldEntities_;
@@ -624,7 +625,7 @@ struct SceneStore::Impl {
         // R7 residual review N1: a held BLEND add also keeps the whole form when the drawn record is routed.  Stripping BLEND alone can
         // un-route it (a liquid edited into blended glass loses its scene thickness: TRANSMISSION | VOLUME would reach the visibility
         // buffer, the routed counts drop), although the edit adds no routed form (routeFormAdded: both routed, the same bits).
-        h.keepForm  = h.routeHold || (h.hold && (added || routed(cur)));
+        h.keepForm  = h.routeHold || (h.hold && (added || (routed(cur) && !debugUnrouteHeld_)));
         return h;
     }
     // The content the mirror holds for material `idx` (its extension group and transform block): what a hold that becomes whole at a
@@ -2394,6 +2395,7 @@ u32 SceneStore::heldEditCount() const { return impl_->heldCount_ + impl_->heldRo
 u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
 u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
 void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->debugIgnoreDrawn_ = ignore; } // R7 residual review 2's control
+void SceneStore::setDebugUnrouteHeld(bool unroute) { impl_->debugUnrouteHeld_ = unroute; } // R7 residual review N1's control
 u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_; }
 u32 SceneStore::heldFeatureUnion() const {
     const Impl& m = *impl_;

@@ -3057,9 +3057,10 @@ TEST_CASE("F16 R7 residual review 7: an apply is a sync that applied a held delt
 
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const std::string_view kind :
-         {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new"}) {
+         {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass"}) {
         CAPTURE(kind);
         const bool noBlend = kind.starts_with("nb-"); // R7 residual review 2: a routed liquid from the load, nothing blended, nothing held
+        const bool glass   = kind == "nb-glass";      // R7 residual review N1: the nb layout, held by the BLEND gate (no routed form added)
         const std::string rig = "route-toggle/hold=" + std::string(kind);
         REQUIRE(TransparencyValidation::validScenario(rig));
         GpuScene scene;
@@ -3085,12 +3086,16 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         u32 heldSyncs = 0;
         for (u32 update = 1; update <= 8u; ++update) {
             store.setRoutedBlendGate(update < 5u ? false : true); // closed for the edit (update 2) and two more syncs
+            if (glass) store.setBlendGate(update >= 5u);          // nb-glass: the BLEND gate too (the edit adds no routed form)
+            bench.observeRoutedInstances(store.rasterTransportInstances()); // Engine::frame's order
             bench.observeBlendGate(update, store.heldEditCount());
             bench.update(0.0f, ecs);
             sync();
             if (store.heldEditCount() > 0u) ++heldSyncs;
         }
-        CHECK(heldSyncs == (noBlend ? 0u : 3u)); // updates 2, 3, 4; nb-*: the drawn liquid re-placed or spawned at once
+        CHECK(heldSyncs == (noBlend && !glass ? 0u : 3u)); // updates 2, 3, 4; nb-spawn/rebuild: the drawn liquid re-placed or spawned at once
+        CHECK_FALSE(bench.holdRouteMoved()); // R7 residual review N1: no held delta moved the route
+        CHECK(bench.holdRouteChecks() == heldSyncs);
         CHECK(store.heldEditCount() == 0u);
         CHECK(store.rasterTransportInstances() >= 1u);
         CHECK(store.rasterTransportInstances() == (kind == "nb-spawn" ? 2u : store.rasterTransportInstances()));
@@ -3136,6 +3141,10 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(engine.find("store_->setRoutedBlendGate(true);") > engine.find("store_->setBlendGate(options_.visibility&&options_.transparency);"));
     CHECK(engine.find("store_->setRoutedBlendGate(true);") < engine.find("store_->sync(*ecs_,*gpuScene_);", engine.find("store_->setBlendGate(options_.visibility&&options_.transparency);")));
     CHECK(countOf(engine, "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);") == 1u);
+    // R7 residual review N1: the routed instances, right before the held count (the bench reads both before its update).
+    CHECK(countOf(engine, "activeBench_->observeRoutedInstances(store_?store_->rasterTransportInstances():0u);"
+                          "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);") == 1u);
+    CHECK(countOf(engine, "store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_HELD_UNROUTE);") == 1u);
     CHECK(countOf(glass, "if(store_&&store_->pendingRasterVolumeInstances()>0u)depthCopy_->prewarm(false);") == 1u);
 }
 
@@ -3516,5 +3525,53 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's co
         CHECK(in.blendForms);
         Owners held = allBlendMissing();
         CHECK_FALSE(transparencyReady(composeRoutedGate(in, held).readiness));
+    }
+}
+
+TEST_CASE("F16 R7 residual review N1: route-toggle/hold=nb-glass keeps the drawn liquid routed while held; the control (held-unroute) moves the route") {
+    for (const bool control : {false, true}) {
+        CAPTURE(control);
+        GpuScene scene;
+        ECS ecs;
+        SceneStore store;
+        test::NullTextureManager textures;
+        TransparencyValidation bench("route-toggle/hold=nb-glass", OitOrder{}, 2, 40u);
+        bench.setup(ecs, scene, textures);
+        store.setTransmissionRouting(true, false);
+        store.setDebugUnrouteHeld(control);
+        const auto sync = [&] {
+            store.sync(ecs, scene);
+            if (!control) REQUIRE(store.verifyAgainstEcs(ecs, scene).empty());
+            ecs.endFrame();
+        };
+        sync();
+        REQUIRE(store.liquidInstances() == 1u); // the slab: the routed liquid
+        u32 heldSyncs = 0, routedWhileHeld = ~0u;
+        for (u32 update = 1; update <= 8u; ++update) {
+            store.setBlendGate(update >= 5u); // closed for the edit (update 2) and two more syncs
+            store.setRoutedBlendGate(update >= 5u);
+            bench.observeRoutedInstances(store.rasterTransportInstances());
+            bench.observeBlendGate(update, store.heldEditCount());
+            bench.update(0.0f, ecs);
+            sync();
+            if (store.heldEditCount() > 0u) {
+                ++heldSyncs;
+                routedWhileHeld = std::min(routedWhileHeld, store.rasterTransportInstances());
+            }
+        }
+        CHECK(heldSyncs == 3u);
+        CHECK(store.heldEditCount() == 0u);
+        CHECK(store.rasterTransportInstances() == 1u); // applied: the slab routed as blended glass
+        CHECK(store.liquidInstances() == 0u);
+        CHECK(store.blendedInstanceCount() == 1u);
+        if (!control) {
+            CHECK(routedWhileHeld == 1u); // drawn as the liquid until applied
+            CHECK_FALSE(bench.holdRouteMoved());
+        } else {
+            CHECK(routedWhileHeld == 0u); // BLEND stripped alone: the slab drawn unrouted while held
+            CHECK(bench.holdRouteMoved());
+        }
+        CHECK(bench.holdRouteChecks() == 3u);
+        bench.teardown(ecs, scene);
     }
 }

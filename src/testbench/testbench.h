@@ -92,6 +92,9 @@ public:
         (void)frame;
         (void)heldBlendMaterials;
     }
+    /// F16 R7 residual review N1: called right before observeBlendGate with the instances drawn routed after the previous frame's sync
+    /// (SceneStore::rasterTransportInstances): a bench can check that no part of a held delta moves the route.
+    virtual void observeRoutedInstances(u32 routedInstances) { (void)routedInstances; }
     /// F16.46: the updates a flip waited before ActivationToggleWaitBound released it, 0 when none did.  Read after every `update`;
     /// reading clears it.
     virtual u32 takeToggleTimeout() { return 0; }
