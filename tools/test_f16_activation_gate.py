@@ -1197,5 +1197,41 @@ class Allowlist(unittest.TestCase):
         self.assertTrue(any(p.search(toggle_log(149)[0]) for p in patterns))  # the toggle line is an [INFO] line
 
 
+class FirstActivationEnd(unittest.TestCase):
+    """Review 2 of WP EXCL: the one rule of the first activation's end, shared by the O7 twin and the run-time allocation check."""
+
+    def test_the_end_is_the_last_consecutive_held_frame_plus_one_with_a_trace(self):
+        end = act.first_activation_end
+        self.assertEqual(end(149, 301, 2, [299, 449], list(range(149, 200)) + list(range(450, 700)), 720), (200, None))
+        self.assertEqual(end(149, 0, 0, [], [], 720), (149, None))                        # nothing held from T1 on
+        self.assertEqual(end(149, 5, 1, [], [100, 101], 720), (149, None))                # held only before T1
+        self.assertEqual(end(149, 2, 1, [], [149, 150, 152], 720), (151, None))           # a later gap is another edit
+        end_cut = end(149, 571, 0, [], list(range(149, 720)), 720)
+        self.assertIsNone(end_cut[0])
+        self.assertIn("flagged held to the last frame of the run (720 frames)", end_cut[1])
+        self.assertEqual(end(149, 571, 0, [], list(range(149, 719)), None)[0], 719)       # frames unknown: no run-end check
+
+    def test_without_a_trace_it_is_t1_plus_held_capped_before_the_next_flip(self):
+        end = act.first_activation_end
+        self.assertEqual(end(149, 157, 1, [299], None, 720), (306, None))                 # one edit applied: the total is the first's
+        self.assertEqual(end(149, 301, 2, [299, 449], None, 720), (298, None))            # several: the next flip fires after the apply
+        self.assertEqual(end(149, 0, 0, [299], None, 720), (149, None))
+        cut = end(149, 571, 1, [], None, 720)
+        self.assertIsNone(cut[0])
+        self.assertIn("reach the last frame 719 of the run", cut[1])
+        self.assertEqual(end(149, 571, 1, [], None, None), (720, None))
+
+    def test_held_frame_list_reads_the_flags_and_refuses_what_it_cannot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "trace.csv"
+            path.write_text("kind,index,bench,flags,frameMs\nframe,0,1,0,1\nframe,1,1,32,1\nframe,2,1,36,1\nswitch,2,1,0,0\nframe,3,1,4,1\n")
+            self.assertEqual(act.held_frame_list(path), [1, 2])
+            self.assertIsNone(act.held_frame_list(pathlib.Path(tmp) / "missing.csv"))
+            path.write_text("kind,index,bench,flags,frameMs\nswitch,2,1,0,0\n")
+            self.assertIsNone(act.held_frame_list(path))                                  # no frame rows
+            path.write_text("kind,index\nframe,1\n")
+            self.assertIsNone(act.held_frame_list(path))                                  # no flags column
+
+
 if __name__ == "__main__":
     unittest.main()

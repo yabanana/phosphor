@@ -313,6 +313,50 @@ def read_trace(path):
     return frames, switches
 
 
+def held_frame_list(path):
+    """The frame indexes a frame-trace CSV flags FrameHeldBlend, sorted; None when the file is missing, unreadable or has no frame rows."""
+    try:
+        with open(path, newline="") as handle:
+            rows = [row for row in csv.DictReader(handle) if row.get("kind") == "frame"]
+        flagged = sorted(int(row["index"]) for row in rows if int(row["flags"]) & HELD_FLAG)
+    except (OSError, ValueError, KeyError):
+        return None
+    return flagged if rows else None
+
+
+def first_activation_end(t1, held_total, applies, toggles, held_frames, frames):
+    """(A, None) or (None, why): the frame A at which the first activation's held edit applies -- the one rule of the O7 twin
+    (tools/f16_battery.py o7_twin_verdict) and of the run-time allocation check (tools/f16_activation_allocations.py), review 2 of WP EXCL.
+    The gate line's held-frames count the held frames of the WHOLE run, a later held edit included (`applies` counts the edits), so
+    T1 + held-frames is A only when one edit applied.  With the run's own frame trace (`held_frames`: the FrameHeldBlend flags, in the same
+    frame numbering as T1) A is the last consecutive held frame from T1 on, plus one -- T1 when nothing is held from T1 on.  Without it:
+    T1 + held-frames, capped at the frame before the next flip when several edits applied (a flip waits for the held edit, so the first
+    one applies before it fires).  `toggles` are the logged flip frames, `frames` the run's frame count in the same numbering as T1 (None:
+    unknown).  A held edit that is still held at the last frame of the run is (None, why): the schedule was cut."""
+    if held_frames is not None:
+        run = [frame for frame in held_frames if frame >= t1]
+        if not run:
+            return t1, None
+        last = run[0]
+        for frame in run[1:]:
+            if frame != last + 1:
+                break
+            last = frame
+        if frames is not None and last >= frames - 1:
+            return None, f"frames {run[0]}-{last} are flagged held to the last frame of the run ({frames} frames): the held edit never applied"
+        return last + 1, None
+    if held_total == 0:
+        return t1, None
+    end = t1 + held_total
+    later = [frame for frame in toggles if frame > t1]
+    if applies >= 2 and later:
+        end = min(end, later[0] - 1)
+    if frames is not None and end >= frames - 1:
+        return None, (f"held-frames {held_total} from T1 {t1} reach the last frame {frames - 1} of the run ({frames} frames): "
+                      f"the held edit never applied")
+    return end, None
+
+
 def fallback_draws(report):
     return required(report, "pipelines", "measured", "fallbackDraws")
 

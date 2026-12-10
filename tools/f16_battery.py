@@ -2966,46 +2966,16 @@ def _o7_counts(items):
 
 def o7_twin_held_frames(report):
     """The frames the twin's own trace (tools/f16_o7_shim.py twin_trace) flags FrameHeldBlend, sorted; None without that file or rows."""
-    import csv
     import f16_activation_gate as activation
-    try:
-        with open(f16_o7_shim.twin_trace(report), newline="") as handle:
-            rows = [row for row in csv.DictReader(handle) if row.get("kind") == "frame"]
-        flagged = sorted(int(row["index"]) for row in rows if int(row["flags"]) & activation.HELD_FLAG)
-    except (OSError, ValueError, KeyError):
-        return None
-    return flagged if rows else None
+    return activation.held_frame_list(f16_o7_shim.twin_trace(report))
 
 
 def o7_first_activation_end(t1, gate, toggles, held_frames, frames):
-    """(A, None) or (None, why): the frame A at which the first activation's held edit applies (review 2 of WP EXCL, findings 1 and 2).
-    The gate line's held-frames count the held frames of the WHOLE run, a later held edit included (`applies` counts the edits), so
-    T1 + held-frames is A only when one edit applied.  With the twin's own trace (`held_frames`, the FrameHeldBlend flags) A is the last
-    consecutive held frame from T1 on, plus one -- T1 when nothing is held from T1 on.  Without it: T1 + held-frames, capped at the frame
-    before the next flip when several edits applied (a flip waits for the held edit, so the first one applies before it fires).  A held
-    edit that is still held at the last frame of the run (`frames`) is (None, why): the schedule was cut."""
-    if held_frames is not None:
-        run = [frame for frame in held_frames if frame >= t1]
-        if not run:
-            return t1, None
-        last = run[0]
-        for frame in run[1:]:
-            if frame != last + 1:
-                break
-            last = frame
-        if frames is not None and last >= frames - 1:
-            return None, f"frames {run[0]}-{last} are flagged held to the last frame of the run ({frames} frames): the held edit never applied"
-        return last + 1, None
-    held = gate["held"] if gate else 0
-    if held == 0:
-        return t1, None
-    end = t1 + held
-    later = [frame for frame in toggles if frame > t1]
-    if gate["applies"] >= 2 and later:
-        end = min(end, later[0] - 1)
-    if frames is not None and end >= frames - 1:
-        return None, f"held-frames {held} from T1 {t1} reach the last frame {frames - 1} of the run ({frames} frames): the held edit never applied"
-    return end, None
+    """(A, None) or (None, why): the frame A at which the first activation's held edit applies (review 2 of WP EXCL, findings 1 and 2) --
+    tools/f16_activation_gate.py first_activation_end, the rule the run-time allocation check shares; `gate` is the parsed gate line
+    (held, applies) or None."""
+    import f16_activation_gate as activation
+    return activation.first_activation_end(t1, gate["held"] if gate else 0, gate["applies"] if gate else 0, toggles, held_frames, frames)
 
 
 def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
