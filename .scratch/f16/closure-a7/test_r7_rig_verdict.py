@@ -3,7 +3,9 @@
 
 Proves the judge's negative controls: a late rig without a ROUTE-LATE line (the schedule never ran: a bench re-entry) is never GREEN and
 never a met control; a delay rig whose PIPELINE-DELAY line shows nothing delayed is never GREEN and never a met control; a hold rig needs
-its ROUTE-HOLD edit / applied lines and the TRANSPARENCY-ROUTE-HOLD count.
+its ROUTE-HOLD edit / applied lines and the TRANSPARENCY-ROUTE-HOLD count; R7 residual review N1: hold and glass need the route line
+with held checks and no move, glass needs no routed-rule count and a routed liquid at the edit, and the held-unroute control (fail-route)
+is met only by the route-moved FAIL line.
 """
 import io
 import json
@@ -92,7 +94,7 @@ class Judge(unittest.TestCase):
 
     # hold
     HOLD_OK = ["ROUTE-HOLD trans edit at frame 30", "ROUTE-HOLD trans add-frame 30 applied-frame 33 held-observed 3",
-               "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0"]
+               "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0", "ROUTE-HOLD trans routed-at-edit 0 held-checks 3 moved 0"]
 
     def test_hold_pass(self):
         code, out = self.run_judge("hold", "pass", [GATE.format(h=3, a=1)] + self.HOLD_OK + SOLO_TAIL, report(deferred=3), min_held="3")
@@ -100,7 +102,7 @@ class Judge(unittest.TestCase):
         self.assertIn("GREEN", out)
 
     def test_hold_pass_needs_every_line(self):
-        for drop in range(3):
+        for drop in range(4):
             lines = [GATE.format(h=3, a=1)] + [l for i, l in enumerate(self.HOLD_OK) if i != drop] + SOLO_TAIL
             code, out = self.run_judge("hold", "pass", lines, report(deferred=3))
             self.assertEqual(code, 1, (drop, out))
@@ -127,7 +129,7 @@ class Judge(unittest.TestCase):
     # R7 residual review: hyphenated kinds, the split requirement, the drawn kind
     def test_hold_hyphenated_kind(self):
         ok = ["ROUTE-HOLD sheen-new edit at frame 30", "ROUTE-HOLD sheen-new add-frame 30 applied-frame 33 held-observed 3",
-              "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0"]
+              "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0", "ROUTE-HOLD sheen-new routed-at-edit 0 held-checks 3 moved 0"]
         self.assertEqual(self.run_judge("hold", "pass", [GATE.format(h=3, a=1)] + ok + SOLO_TAIL, report(deferred=3))[0], 0)
 
     def test_split_required(self):
@@ -138,6 +140,55 @@ class Judge(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("split state never occurred", out)
         self.assertEqual(self.run_judge("hold", "pass", base, report(deferred=40), split="1")[0], 1)
+
+    # R7 residual review N1: the route line, the glass kind, the held-unroute control
+    def test_hold_route_moved(self):
+        moved = [GATE.format(h=3, a=1), "ROUTE-HOLD trans edit at frame 30",
+                 "ROUTE-HOLD FAIL trans the route moved while held: routed instances 0 at frame 31 (1 before the edit)",
+                 "ROUTE-HOLD trans add-frame 30 applied-frame 33 held-observed 3", "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0",
+                 "ROUTE-HOLD trans routed-at-edit 1 held-checks 3 moved 1"] + SOLO_TAIL
+        code, out = self.run_judge("hold", "pass", moved, report(deferred=3))
+        self.assertEqual(code, 1, out)
+        self.assertIn("the route moved while held", out)
+        unchecked = [GATE.format(h=3, a=1)] + self.HOLD_OK[:3] + ["ROUTE-HOLD trans routed-at-edit 0 held-checks 0 moved 0"] + SOLO_TAIL
+        self.assertEqual(self.run_judge("hold", "pass", unchecked, report(deferred=3))[0], 1)
+
+    GLASS_OK = ["ROUTE-HOLD nb-glass edit at frame 30", "ROUTE-HOLD nb-glass add-frame 30 applied-frame 33 held-observed 3",
+                "ROUTE-HOLD nb-glass routed-at-edit 1 held-checks 3 moved 0"]
+
+    def test_glass_pass(self):
+        code, out = self.run_judge("glass", "pass", [GATE.format(h=3, a=1)] + self.GLASS_OK + SOLO_TAIL, report(deferred=3), min_held="3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("GREEN", out)
+        # a routed-rule count, no liquid drawn routed at the edit, a moved route, a missing line, a skipped draw: never GREEN
+        counted = self.GLASS_OK + ["TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0"]
+        self.assertEqual(self.run_judge("glass", "pass", [GATE.format(h=3, a=1)] + counted + SOLO_TAIL, report(deferred=3))[0], 1)
+        unrouted = self.GLASS_OK[:2] + ["ROUTE-HOLD nb-glass routed-at-edit 0 held-checks 3 moved 0"]
+        self.assertEqual(self.run_judge("glass", "pass", [GATE.format(h=3, a=1)] + unrouted + SOLO_TAIL, report(deferred=3))[0], 1)
+        moved = self.GLASS_OK[:2] + ["ROUTE-HOLD nb-glass routed-at-edit 1 held-checks 3 moved 1"]
+        self.assertEqual(self.run_judge("glass", "pass", [GATE.format(h=3, a=1)] + moved + SOLO_TAIL, report(deferred=3))[0], 1)
+        for drop in range(3):
+            lines = [GATE.format(h=3, a=1)] + [l for i, l in enumerate(self.GLASS_OK) if i != drop] + SOLO_TAIL
+            self.assertEqual(self.run_judge("glass", "pass", lines, report(deferred=3))[0], 1, drop)
+        self.assertEqual(self.run_judge("glass", "pass", [GATE.format(h=3, a=1)] + self.GLASS_OK + SOLO_TAIL, report(deferred=4))[0], 1)
+
+    def test_glass_controls(self):
+        listed = ["Pipeline fallback use 1: transparent candidate list deferred (kernels not final)"]
+        made = ["ROUTE-HOLD nb-glass edit at frame 30", "ROUTE-HOLD nb-glass add-frame 30 applied-frame 29 held-observed 0"]
+        self.assertEqual(self.run_judge("glass", "fail", [GATE.format(h=0, a=0)] + made + listed + SOLO_TAIL, report())[0], 0)
+        self.assertEqual(self.run_judge("glass", "fail", [GATE.format(h=0, a=0)] + made + SOLO_TAIL, report())[0], 1)
+        moved = ["ROUTE-HOLD nb-glass edit at frame 30",
+                 "ROUTE-HOLD FAIL nb-glass the route moved while held: routed instances 0 at frame 31 (1 before the edit)"]
+        code, out = self.run_judge("glass", "fail-route", [GATE.format(h=3, a=1)] + moved + SOLO_TAIL, report(deferred=3))
+        self.assertEqual(code, 0, out)
+        self.assertIn("FAILS-AS-REQUIRED", out)
+        # a bound FAIL or misses are not the route evidence; the delta never made: invalid
+        bound = ["ROUTE-HOLD nb-glass edit at frame 30", "ROUTE-HOLD FAIL nb-glass add-frame 30 still held at frame 220 (bound 189 frames)"]
+        self.assertEqual(self.run_judge("glass", "fail-route", [GATE.format(h=3, a=1)] + bound + listed + SOLO_TAIL, report(deferred=3))[0], 1)
+        self.assertEqual(self.run_judge("glass", "fail-route", [GATE.format(h=3, a=1)] + self.GLASS_OK + SOLO_TAIL, report(deferred=3))[0], 1)
+        code, out = self.run_judge("glass", "fail-route", [GATE.format(h=3, a=1)] + moved[1:] + SOLO_TAIL, report(deferred=3))
+        self.assertEqual(code, 1, out)
+        self.assertIn("INVALID", out)
 
     DRAWN_OK = ["ROUTE-HOLD nb-spawn edit at frame 29", "ROUTE-HOLD nb-spawn add-frame 29 applied-frame 29 held-observed 0"]
 

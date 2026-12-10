@@ -56,7 +56,7 @@ run() { # TAG EXPECT WARMUP MIN_APPLY ARGS...
   env PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 $BIN $COMMON --warmup $warmup "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1
   judge $tag $expect $warmup $min_apply
 }
-for k in trans liquid thick spawn own move rebuild sheen tt nb-spawn nb-rebuild; do
+for k in trans liquid thick spawn own move rebuild sheen tt nb-spawn nb-rebuild nb-glass; do # nb-glass: R7 residual review N1
   run o7-$k met $WARMUP 0 --material-scenario route-toggle/hold=$k
 done
 for k in trans sheen tt; do

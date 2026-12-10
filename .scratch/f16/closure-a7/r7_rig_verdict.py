@@ -37,6 +37,14 @@ KIND hold: route-toggle/hold=K (R7 residual review: one routed delta at update N
   EXPECT fail: the control -- blendonly's failure evidence, and the delta was made (a "ROUTE-HOLD K edit at frame F" line).
   SPLIT 1 (argv 9; R7 residual review 1, --debug-blend-gate-lag): the run must print "BLEND-GATE-LAG frames N | lagged L | split S" with
            S >= 1 (a sync with the BLEND gate closed while the routed half was open and the delta held), else RED.
+  R7 residual review N1 (pass, hold and glass): exactly one "ROUTE-HOLD K routed-at-edit E held-checks H moved 0" line with H >= 1 (the
+           routed instances observed on every held frame equal those before the edit: no part of the held delta moved the route).
+KIND glass: route-toggle/hold=nb-glass (R7 residual review N1: a liquid-only load, the drawn liquid edited into blended glass -- a new BLEND
+           bit that adds no routed form, held whole by the BLEND gate), forced overflow.
+  EXPECT pass: hold's pass checks, except the count: the routed rule never starts this hold (no TRANSPARENCY-ROUTE-HOLD line, or edits +
+               placements == 0); and the route line's E >= 1 (the liquid was drawn routed when edited).
+  EXPECT fail: the control (blend-gate-off) -- as hold's.
+  EXPECT fail-route: the control (held-unroute) -- the delta made and a "ROUTE-HOLD FAIL K the route moved while held" line.
 KIND drawn: route-toggle/hold=nb-spawn|nb-rebuild (R7 residual review 2: a load without any blended material, one delta that adds no
            form to what is drawn routed), forced overflow.
   EXPECT pass: the delta made (one "ROUTE-HOLD K edit at frame F" line) and never held: one "ROUTE-HOLD K add-frame A applied-frame P
@@ -132,24 +140,36 @@ def main(argv):
         if absent or uncovered: red.append(f"applied-absent {absent} uncovered {uncovered}")
         if listed: red.append(f"{listed} list-deferred fallback uses")
         kind = "solo"  # then every solo pass check
-    if kind == "hold":
+    if kind in ("hold", "glass"):
         edits = re.findall(r"^ROUTE-HOLD ([\w-]+) edit at frame (\d+)$", text, re.M)
         lines_ = re.findall(r"^ROUTE-HOLD ([\w-]+) add-frame (\d+) applied-frame (\d+) held-observed (\d+)$", text, re.M)
         hold_fail = [l for l in lines if l.startswith("ROUTE-HOLD FAIL")]
         counted = re.search(r"^TRANSPARENCY-ROUTE-HOLD edits (\d+) \| placements (\d+) \| held-last (\d+)$", text, re.M)
+        route = re.findall(r"^ROUTE-HOLD ([\w-]+) routed-at-edit (\d+) held-checks (\d+) moved (\d+)$", text, re.M)  # R7 residual review N1
+        moved = [l for l in hold_fail if " the route moved while held" in l]
         print(f"  ROUTE-HOLD edits {edits or 'none'} | applied {lines_ or 'none'} | FAIL {hold_fail or 'none'} | counted "
-              f"{counted.groups() if counted else 'none'}")
-        if expect == "fail" and not edits:
+              f"{counted.groups() if counted else 'none'} | route {route or 'none'}")
+        if expect in ("fail", "fail-route") and not edits:
             print(f"R7-RUN {tag} DID-NOT-FAIL: INVALID (no ROUTE-HOLD edit line: the delta was never made)")
             return 1
+        if expect == "fail-route":  # R7 residual review N1's control (held-unroute): the held delta moved the route
+            print(f"R7-RUN {tag} {'FAILS-AS-REQUIRED' if moved else 'DID-NOT-FAIL'}")
+            return 0 if moved else 1
         if expect != "fail":
             if len(edits) != 1: red.append(f"{len(edits)} ROUTE-HOLD edit lines")
-            if hold_fail: red.append("ROUTE-HOLD FAIL (the delta was not applied within the bound)")
+            if hold_fail: red.append("ROUTE-HOLD FAIL (" + ("the route moved while held" if moved else "the delta was not applied within the bound") + ")")
             if len(lines_) != 1: red.append(f"{len(lines_)} ROUTE-HOLD applied lines (missing: the delta was never applied or observed)")
             else:
                 _, a, p, h = lines_[0]
                 if not (int(p) >= int(a) and int(h) >= 1): red.append(f"ROUTE-HOLD add {a} applied {p} held-observed {h}")
-            if not counted or int(counted.group(1)) + int(counted.group(2)) < 1: red.append("the hold is not counted (TRANSPARENCY-ROUTE-HOLD)")
+            if len(route) != 1: red.append(f"{len(route)} ROUTE-HOLD route lines")
+            else:
+                _, e, c, m = route[0]
+                if int(m) != 0 or int(c) < 1: red.append(f"ROUTE-HOLD route: held-checks {c} moved {m}")
+                if kind == "glass" and int(e) < 1: red.append(f"ROUTE-HOLD routed-at-edit {e} (the liquid was not drawn routed)")
+            routed_rule = int(counted.group(1)) + int(counted.group(2)) if counted else 0
+            if kind == "hold" and routed_rule < 1: red.append("the hold is not counted (TRANSPARENCY-ROUTE-HOLD)")
+            if kind == "glass" and routed_rule != 0: red.append(f"the routed rule started {routed_rule} holds (TRANSPARENCY-ROUTE-HOLD)")
         kind = "blendonly"
     if kind == "blendonly":
         listed = sum(n for r, n in reasons.items() if r.startswith("transparent candidate list deferred"))

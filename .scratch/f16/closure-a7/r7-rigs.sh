@@ -46,6 +46,13 @@
 #                                 routed liquid; -raster: --transmission raster, the pane routed too), one delta that adds no form to what
 #                                 is drawn routed (a sphere of the drawn liquid; a rebuild): never held (judge kind drawn); delay 0 / 3; the
 #                                 control (drawn-held: what is drawn ignored, the BLEND forms required) must hold it.
+#   hold-nb-glass (+ -d3, -control)  R7 residual review N1: a liquid-only load (nb-*'s), the drawn liquid edited into blended glass (a new
+#                                 BLEND bit, no routed form added): held whole by the BLEND gate, the slab drawn as the routed liquid until
+#                                 applied (judge kind glass: hold's checks, no routed-rule count, the routed instances unchanged on every
+#                                 held frame); delay 0 / 3; the control blend-gate-off + delay 3 must miss, skip or defer the list.
+#   hold-nb-glass-unroute         R7 residual review N1's control (held-unroute: BLEND stripped alone, the state before the fix): the held
+#                                 delta must move the route ("ROUTE-HOLD FAIL nb-glass the route moved while held").
+#   Every hold rig (R7 residual review N1) also requires the route line: no held frame saw the routed instances move.
 #   Every -d3 rig and every control (delay 3) also requires "PIPELINE-DELAY ... delayed D" with D > 0 (the delay acted).
 # Last line "R7-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation, 1 otherwise, 2 usage.
 set -u
@@ -114,6 +121,12 @@ case $RIG in
   late-control) DELAYED=1 run late NC3 fail env $API $BIN $NT $OVF $D3 --material-scenario route-toggle/late=1 --debug-transparency-corrupt blend-gate-off || ok=0;;
   hold-trans|hold-liquid|hold-thick|hold-spawn|hold-own|hold-move|hold-rebuild|hold-sheen|hold-tt)
     run hold H-${RIG#hold-} pass env $VAL $BIN $HB $OVF --material-scenario route-toggle/hold=${RIG#hold-} || ok=0;;
+  hold-nb-glass) run glass H-nb-glass pass env $VAL $BIN $HB $OVF --material-scenario route-toggle/hold=nb-glass || ok=0;; # R7 residual review N1
+  hold-nb-glass-d3) MIN_HELD=3 DELAYED=1 run glass H3-nb-glass pass env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=nb-glass || ok=0;;
+  hold-nb-glass-control)
+    DELAYED=1 run glass HC3-nb-glass fail env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=nb-glass --debug-transparency-corrupt blend-gate-off || ok=0;;
+  hold-nb-glass-unroute)
+    run glass HU-nb-glass fail-route env $VAL $BIN $HB $OVF --material-scenario route-toggle/hold=nb-glass --debug-transparency-corrupt held-unroute || ok=0;;
   hold-sheen-lag) # R7 residual review 1
     MIN_HELD=3 DELAYED=1 SPLIT=1 run hold HL3-sheen pass env $VAL $BIN $HB $OVF $D3 --debug-blend-gate-lag 40 --material-scenario route-toggle/hold=sheen || ok=0;;
   drawn-*) # R7 residual review 2
@@ -132,7 +145,7 @@ case $RIG in
   *) echo "unknown rig $RIG"; exit 2;;
 esac
 case $RIG in
-  solo-vc|blend-only-control|late-lit-control|late-control|hold-*-control|drawn-*-control) (( ok )) && echo "R7-RIG $RIG FAILS-AS-REQUIRED" || echo "R7-RIG $RIG RED: the control did not fail";;
+  solo-vc|blend-only-control|late-lit-control|late-control|hold-*-control|drawn-*-control|hold-nb-glass-unroute) (( ok )) && echo "R7-RIG $RIG FAILS-AS-REQUIRED" || echo "R7-RIG $RIG RED: the control did not fail";;
   *) (( ok )) && echo "R7-RIG $RIG GREEN" || echo "R7-RIG $RIG RED";;
 esac
 (( ok )) && exit 0 || exit 1
