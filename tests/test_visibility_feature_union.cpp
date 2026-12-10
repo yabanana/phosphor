@@ -1563,12 +1563,13 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
     CHECK(countOf(oit, "transparentBlendFormsWanted(") == 2u); // the two request sites above, nothing else
     // blendGateOpen's control operand (the gate and, third closing review item 4, its routed half) and the TRANSPARENCY-GATE line only.
     CHECK(countOf(oit, "TRANSPARENCY_CORRUPT_BLEND_GATE_OFF") == 4u); // R7 residual review 4: f16BlendGateUnion's ~0u
-    CHECK(countOf(oit, "return{blendGateOpen(true,false,r),litTarget?targetUnion:currentUnion,depthCopyFinal};") == 1u); // R7 residual: gate-off returns earlier
+    CHECK(countOf(oit, "return{blendGateOpen(true,false,c.readiness),c.litTarget?targetUnion:currentUnion,depthCopyFinal};") == 1u); // R7 residual: gate-off returns earlier
     // Third closing review, item 6: no-full-twins skips the visibility owner's TRANSPARENCY_BLEND request and the gate's wait for it.
     // Item 4: the routed half of the gate (f16RoutedBlendGateOpen) mirrors the exemption for the routed gate value's BLEND term.
     CHECK(countOf(oit, "constboolnoFullTwins=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_NO_FULL_TWINS;") == 2u);
-    CHECK(countOf(oit, "noFullTwins") == 4u);
-    CHECK(countOf(oit, "(visibility_->transparentOverflowReadyFor(bits)&&(!blendForms||noFullTwins||visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)))") == 1u);
+    CHECK(countOf(oit, "noFullTwins") == 5u); // second re-review, INFO: the routed half hands it to composeRoutedGate (tested by behaviour)
+    CHECK(countOf(oit, "in.noFullTwins=noFullTwins;") == 1u);
+    CHECK(countOf(oit, "caseRoutedGateTerm::OverflowFallback:return!visibility_||visibility_->transparentOverflowReadyFor(listBits);") == 1u);
     // The DI owner: a load that armed the skip prewarms the full-union receiver its frames serve (the latch) and that receiver's twins,
     // also with a guide at the load (the late rig measured a union-0 fallback, then a missed run-time twin, on its first frames).
     const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
@@ -2250,12 +2251,17 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     CHECK(countOf(oit, "if(gateOff||!transparency_||!mesh_||!store_->transmissionRoutingEnabled())return{gateOff||f16GateOpen_,~0u,true};") == 1u);
     CHECK(countOf(oit, "if(!f16GateOpen_)return{false") == 0u); // R7 residual: independent of the BLEND gate's state
     CHECK(countOf(oit, "constu32bits=transparentGateBitSets(facts.routeAll)[1];") == 1u);
-    CHECK(countOf(oit, "r.kernels=mesh_->transparentKernelsReadyFor(bits)&&(!blendForms||mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND));") == 1u);
+    // Second re-review, INFO: the composition is composeRoutedGate (renderer/blend_gate.h; the behavioural test "the routed half's
+    // composition"); the engine hands it its inputs and the owners' answers.
+    CHECK(countOf(oit, "in.blendForms=blendForms;") == 1u);
+    CHECK(countOf(oit, "constRoutedGateCompositionc=composeRoutedGate(in,[&](RoutedGateTermterm,u32featureUnion,u32listBits){") == 1u);
+    CHECK(countOf(oit, "caseRoutedGateTerm::Lit:returntransparency_->litReadyFor(featureUnion,listBits);") == 1u);
+    CHECK(countOf(oit, "caseRoutedGateTerm::Kernels:returnmesh_->transparentKernelsReadyFor(listBits);") == 1u);
+    CHECK(countOf(oit, "caseRoutedGateTerm::OverflowReceivers:return!shadows_||shadows_->transparentOverflowReadyFor(listBits);") == 1u);
+    CHECK(countOf(oit, "caseRoutedGateTerm::OverflowMaterials:return!directLighting_||directLighting_->transparentOverflowReadyFor(listBits);") == 1u);
     CHECK(countOf(oit, "constboolblendForms=transparentBlendFrameReachable(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_DRAWN_HELD;") ==
           1u); // R7 residual review 2 and its control
-    CHECK(countOf(oit, "returntransparency_->litReadyFor(featureUnion,bits)&&(!blendForms||transparency_->litReadyFor(featureUnion,TRANSPARENCY_BLEND));") == 1u);
-    CHECK(countOf(oit, "constboollitTarget=litPairs(targetUnion);") == 1u);
-    CHECK(countOf(oit, "r.lit=litTarget||litPairs(currentUnion);") == 1u);
+    CHECK(countOf(oit, "in.routedBits=bits;in.targetUnion=targetUnion;in.currentUnion=currentUnion;") == 1u);
 }
 
 namespace {
@@ -3417,4 +3423,98 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): an own-slot apply in
     CHECK(h.w.store.rasterTransportInstances() == 1u); // applied: blended, routed
     CHECK(h.w.store.heldAppliedCount() == 1u);
     CHECK(counters.applies == 1u);
+}
+
+TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's composition -- BLEND forms only when a BLEND frame is reachable") {
+    // A fake set of owners: every query is recorded; `missing` lists the (term, union, bits) that are not final.
+    struct Owners {
+        std::vector<std::tuple<RoutedGateTerm, u32, u32>> queried, missing;
+        bool operator()(RoutedGateTerm term, u32 featureUnion, u32 listBits) {
+            const u32 u = term == RoutedGateTerm::Lit ? featureUnion : 0u;
+            queried.emplace_back(term, u, listBits);
+            return std::find(missing.begin(), missing.end(), std::make_tuple(term, u, listBits)) == missing.end();
+        }
+        bool askedBlend() const {
+            return std::any_of(queried.begin(), queried.end(), [](const auto& q) { return std::get<2>(q) == TRANSPARENCY_BLEND; });
+        }
+    };
+    constexpr u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    constexpr u32 target = TRANS | VOLUME | SHEEN, current = TRANS | VOLUME;
+    RoutedGateInputs in;
+    in.routedBits = routedBits;
+    in.targetUnion = target;
+    in.currentUnion = current;
+    in.pass = in.coverageSun = in.coverageMap = true;
+    const std::array<RoutedGateTerm, 5> terms{RoutedGateTerm::Lit, RoutedGateTerm::Kernels, RoutedGateTerm::OverflowFallback,
+                                              RoutedGateTerm::OverflowReceivers, RoutedGateTerm::OverflowMaterials};
+    const auto allBlendMissing = [&] {
+        Owners o;
+        for (const RoutedGateTerm term : terms) {
+            o.missing.emplace_back(term, term == RoutedGateTerm::Lit ? target : 0u, TRANSPARENCY_BLEND);
+            if (term == RoutedGateTerm::Lit) o.missing.emplace_back(term, current, TRANSPARENCY_BLEND);
+        }
+        return o;
+    };
+    SUBCASE("no reachable BLEND frame: the TRANSPARENCY_BLEND forms are neither asked for nor waited for") {
+        Owners o = allBlendMissing();
+        in.blendForms = false;
+        const RoutedGateComposition c = composeRoutedGate(in, o);
+        CHECK(transparencyReady(c.readiness));
+        CHECK(c.litTarget);
+        CHECK_FALSE(o.askedBlend());
+    }
+    SUBCASE("a reachable BLEND frame: each owner's TRANSPARENCY_BLEND form is waited for") {
+        in.blendForms = true;
+        Owners all = allBlendMissing();
+        CHECK_FALSE(transparencyReady(composeRoutedGate(in, all).readiness));
+        for (const RoutedGateTerm term : terms) {
+            Owners o;
+            o.missing.emplace_back(term, term == RoutedGateTerm::Lit ? target : 0u, TRANSPARENCY_BLEND);
+            if (term == RoutedGateTerm::Lit) o.missing.emplace_back(term, current, TRANSPARENCY_BLEND);
+            const RoutedGateComposition c = composeRoutedGate(in, o);
+            CAPTURE(static_cast<int>(term));
+            CHECK_FALSE(transparencyReady(c.readiness));
+        }
+    }
+    SUBCASE("the lit pairs of the target union, else of the current one; the controls") {
+        in.blendForms = true;
+        Owners o;
+        o.missing.emplace_back(RoutedGateTerm::Lit, target, TRANSPARENCY_BLEND);
+        RoutedGateComposition c = composeRoutedGate(in, o);
+        CHECK_FALSE(c.litTarget);
+        CHECK(c.readiness.lit); // the current union's pairs are final
+        o.missing.emplace_back(RoutedGateTerm::Lit, current, routedBits);
+        c = composeRoutedGate(in, o);
+        CHECK_FALSE(c.readiness.lit);
+        Owners twin;
+        twin.missing.emplace_back(RoutedGateTerm::OverflowFallback, 0u, TRANSPARENCY_BLEND);
+        in.noFullTwins = true; // exempts the visibility owner's TRANSPARENCY_BLEND twin only
+        CHECK(transparencyReady(composeRoutedGate(in, twin).readiness));
+        Owners receivers;
+        receivers.missing.emplace_back(RoutedGateTerm::OverflowReceivers, 0u, TRANSPARENCY_BLEND);
+        CHECK_FALSE(transparencyReady(composeRoutedGate(in, receivers).readiness));
+        in.overflowControl = true; // covers the three owners
+        Owners overflow;
+        for (const RoutedGateTerm term : {RoutedGateTerm::OverflowFallback, RoutedGateTerm::OverflowReceivers, RoutedGateTerm::OverflowMaterials})
+            overflow.missing.emplace_back(term, 0u, routedBits);
+        CHECK(transparencyReady(composeRoutedGate(in, overflow).readiness));
+    }
+    SUBCASE("the engine's blendForms from the store: a liquid-only scene reaches no BLEND frame until a BLEND edit is held") {
+        LiquidScene s;
+        CHECK_FALSE(transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store)));
+        in.blendForms = transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store));
+        Owners o = allBlendMissing();
+        CHECK(transparencyReady(composeRoutedGate(in, o).readiness)); // a spawn or a rebuild there never waits for BLEND forms
+        s.w.store.setBlendGate(false);
+        editLibrary(s.w, s.liquid, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.volume->thicknessSource = ThicknessSource::Hint;
+        });
+        syncChecked(s.w);
+        REQUIRE(s.w.store.heldBlendMaterialCount() == 1u);
+        in.blendForms = transparentBlendFrameReachable(transparentListFacts(true, true, s.w.store));
+        CHECK(in.blendForms);
+        Owners held = allBlendMissing();
+        CHECK_FALSE(transparencyReady(composeRoutedGate(in, held).readiness));
+    }
 }

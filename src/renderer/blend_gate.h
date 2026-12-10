@@ -6,6 +6,7 @@
 // complete, so its first frame binds final pipelines only (directive R20).  Portable: no Metal or Apple header.
 // ---------------------------------------------------------------------------
 #include "core/types.h"
+#include "renderer/gpu_types.h"
 
 #include <cstdio>
 #include <string>
@@ -36,6 +37,43 @@ struct TransparencyReadiness {
 /// open under the control --debug-transparency-corrupt blend-gate-off (ticket 03), otherwise transparencyReady(r).
 [[nodiscard]] inline bool blendGateOpen(bool module, bool gateOffControl, const TransparencyReadiness& r) {
     return module && (gateOffControl || transparencyReady(r));
+}
+
+/// F16 R7 residual review (second re-review, INFO): the readiness of the routed half of the gate (Engine::f16RoutedBlendGate), composed
+/// here so a portable test checks it by behaviour.  The routed gate value's forms (`routedBits`) always count; the TRANSPARENCY_BLEND
+/// forms only when `blendForms` (a BLEND frame is reachable: transparentBlendFrameReachable, R7 residual review 2 -- a liquid-only scene
+/// or --transmission raster never requests them, so a spawn or a rebuild there must not wait for them).  The lit pairs are those of the
+/// target union when final, else those of the current union (litTarget says which); the overflow-opaque control covers the three owners;
+/// the no-full-twins control exempts the visibility owner's TRANSPARENCY_BLEND twin (the one it never requests).
+/// `ready(term, featureUnion, listBits)` answers one owner for one list-bit value (an absent owner answers true; featureUnion is read by
+/// the lit term only).
+enum class RoutedGateTerm : u8 { Lit, Kernels, OverflowFallback, OverflowReceivers, OverflowMaterials };
+struct RoutedGateInputs {
+    u32  routedBits = 0, targetUnion = 0, currentUnion = 0;
+    bool blendForms = false, overflowControl = false, noFullTwins = false;
+    bool pass = false, coverageSun = false, coverageMap = false; // union- and bit-independent members
+};
+struct RoutedGateComposition {
+    TransparencyReadiness readiness;
+    bool litTarget = false; // the target union's lit pairs are final (the half covers the target union, else the current one)
+};
+template <class Ready>
+[[nodiscard]] RoutedGateComposition composeRoutedGate(const RoutedGateInputs& in, Ready&& ready) {
+    const auto withBlend = [&](RoutedGateTerm term, u32 featureUnion, bool exempt) {
+        return ready(term, featureUnion, in.routedBits) && (!in.blendForms || exempt || ready(term, featureUnion, TRANSPARENCY_BLEND));
+    };
+    RoutedGateComposition c;
+    c.litTarget                     = withBlend(RoutedGateTerm::Lit, in.targetUnion, false);
+    TransparencyReadiness& r        = c.readiness;
+    r.pass                          = in.pass;
+    r.lit                           = c.litTarget || withBlend(RoutedGateTerm::Lit, in.currentUnion, false);
+    r.kernels                       = withBlend(RoutedGateTerm::Kernels, 0u, false);
+    r.overflowFallback              = in.overflowControl || withBlend(RoutedGateTerm::OverflowFallback, 0u, in.noFullTwins);
+    r.overflowReceivers             = in.overflowControl || withBlend(RoutedGateTerm::OverflowReceivers, 0u, false);
+    r.overflowMaterials             = in.overflowControl || withBlend(RoutedGateTerm::OverflowMaterials, 0u, false);
+    r.coverageSun                   = in.coverageSun;
+    r.coverageMap                   = in.coverageMap;
+    return c;
 }
 
 /// The run's gate counters (the TRANSPARENCY-GATE line).  The held frames are TransparencyPassState::heldFrames().

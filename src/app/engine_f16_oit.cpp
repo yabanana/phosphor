@@ -391,25 +391,28 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     // R7 residual review 2: the TRANSPARENCY_BLEND forms only when a BLEND frame is reachable (a scene without a blended material -- a
     // liquid, --transmission raster -- never requests them, and a rebuild or a spawn must not wait for them).
     const bool blendForms      = transparentBlendFrameReachable(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD;
-    const auto litPairs = [&](u32 featureUnion) {
-        return transparency_->litReadyFor(featureUnion, bits) && (!blendForms || transparency_->litReadyFor(featureUnion, TRANSPARENCY_BLEND));
-    };
-    const bool litTarget = litPairs(targetUnion);
-    TransparencyReadiness r;
-    r.pass              = transparency_->passReady();
-    r.lit               = litTarget || litPairs(currentUnion);
-    r.kernels           = mesh_->transparentKernelsReadyFor(bits) && (!blendForms || mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND));
-    r.overflowFallback  = overflowControl || !visibility_ ||
-                          (visibility_->transparentOverflowReadyFor(bits) &&
-                           (!blendForms || noFullTwins || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
-    r.overflowReceivers = overflowControl || !shadows_ ||
-                          (shadows_->transparentOverflowReadyFor(bits) && (!blendForms || shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
-    r.overflowMaterials = overflowControl || !directLighting_ ||
-                          (directLighting_->transparentOverflowReadyFor(bits) &&
-                           (!blendForms || directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
-    r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
-    r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
-    return {blendGateOpen(true, false, r), litTarget ? targetUnion : currentUnion, depthCopyFinal};
+    // Second re-review, INFO: the composition is composeRoutedGate (renderer/blend_gate.h, tested by behaviour); the owners answer here.
+    RoutedGateInputs in;
+    in.routedBits      = bits;
+    in.targetUnion     = targetUnion;
+    in.currentUnion    = currentUnion;
+    in.blendForms      = blendForms;
+    in.overflowControl = overflowControl;
+    in.noFullTwins     = noFullTwins;
+    in.pass            = transparency_->passReady();
+    in.coverageSun     = !shadows_ || shadows_->coverageSunPrewarmed();
+    in.coverageMap     = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
+    const RoutedGateComposition c = composeRoutedGate(in, [&](RoutedGateTerm term, u32 featureUnion, u32 listBits) {
+        switch (term) {
+        case RoutedGateTerm::Lit: return transparency_->litReadyFor(featureUnion, listBits);
+        case RoutedGateTerm::Kernels: return mesh_->transparentKernelsReadyFor(listBits);
+        case RoutedGateTerm::OverflowFallback: return !visibility_ || visibility_->transparentOverflowReadyFor(listBits);
+        case RoutedGateTerm::OverflowReceivers: return !shadows_ || shadows_->transparentOverflowReadyFor(listBits);
+        case RoutedGateTerm::OverflowMaterials: return !directLighting_ || directLighting_->transparentOverflowReadyFor(listBits);
+        }
+        return false;
+    });
+    return {blendGateOpen(true, false, c.readiness), c.litTarget ? targetUnion : currentUnion, depthCopyFinal};
 }
 
 void Engine::beginF16BlendSync() {
