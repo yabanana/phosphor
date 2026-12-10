@@ -232,10 +232,18 @@ struct SceneStore::Impl {
     // R7 residual review 2: what a run-time rebuild finds drawn (taken before build() resets the mirror; valid only while it builds): a
     // routed instance, a routed volume boundary, the pipeline union, and which library materials / entities' own records had BLEND
     // applied.  buildEntity_: the entity whose own record writeRecords applies during the build.
+    // R7 residual review (second re-review, LOW): and every library material's drawn record with its extension and transform content
+    // (restoreDrawn: a rebuild that holds a library edit whole keeps that record, not the stripped base).
+    struct DrawnRecord {
+        GPUMaterial           record{};
+        MaterialExtGroup      ext{};
+        TextureTransformBlock tt{};
+    };
     struct BuildSnapshot {
         bool valid = false, routed = false, volume = false;
         u32  pipelineUnion = 0;
         std::vector<u8> libBlend, entBlend;
+        std::vector<DrawnRecord> libDrawn;
     };
     BuildSnapshot buildSnap_;
     bool debugIgnoreDrawn_ = false; // R7 residual review 2's control (setDebugIgnoreDrawn)
@@ -752,13 +760,53 @@ struct SceneStore::Impl {
     // R7 residual review 6: material `idx` to record `gm` with its extension / transform content: written now, or kept in heldData_ while
     // the edit is held whole (setMaterial's keepForm).
     void applyRecord(u32 idx, const GPUMaterial& gm, const HeldData& data) {
-        if (!materialHold(idx, gm).keepForm) {
-            if (data.hasExt)
-                for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, data.ext[k]);
-            if (data.hasTt)
-                for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(matTt_[idx] + k, data.tt[k]);
+        const HeldData* use = &data;
+        HeldData patched;
+        if (restoreDrawn(idx, gm) && matTt_[idx] != NONE && !data.hasTt) { // the drawn record's block stays; the desired record needs none
+            patched       = data;
+            patched.hasTt = true;
+            patched.tt    = TextureTransformBlock{}; // zeroed when the transforms go (applyMaterial's rule)
+            use           = &patched;
         }
-        setMaterial(idx, gm, &data);
+        if (!materialHold(idx, gm).keepForm) {
+            if (use->hasExt)
+                for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, use->ext[k]);
+            if (use->hasTt)
+                for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(matTt_[idx] + k, use->tt[k]);
+        }
+        setMaterial(idx, gm, use);
+    }
+
+    // R7 residual review (second re-review, LOW): a run-time rebuild starts every library record from a stripped base (no features, no
+    // group, no transform block).  When the rebuild holds library material `idx`'s edit `gm` whole (keepForm against that base), the
+    // record drawn before the rebuild is applied first, with its extension and transform content (re-pointed to the material's group and
+    // block): the held material keeps its appearance and the union its bits, as without a rebuild.  The decision is then taken again
+    // against that record (applyRecord).  Only a first build has nothing drawn (G3).  Never for an entity's own slot (a rebuild holds
+    // the placement instead: applyRouteHold).
+    bool restoreDrawn(u32 idx, const GPUMaterial& gm) {
+        if (!building_ || !buildSnap_.valid || idx >= libRegion_ || idx >= buildSnap_.libDrawn.size()) return false;
+        if (!materialHold(idx, gm).keepForm) return false;
+        const DrawnRecord& s = buildSnap_.libDrawn[idx];
+        const bool ext = s.record.extensionIndex != MATERIAL_EXTENSION_INVALID;
+        const bool tt  = (s.record.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) != 0u;
+        if (ext && matGroup_[idx] == NONE) return false; // (a whole hold's desired record is transmissive: applyMaterial gave it a group)
+        GPUMaterial rec = s.record;
+        if (ext) {
+            for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, s.ext[k]);
+            rec.extensionIndex = matGroup_[idx];
+        }
+        if (tt) {
+            if (matTt_[idx] == NONE) matTt_[idx] = allocTtBlock();
+            for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(matTt_[idx] + k, s.tt[k]);
+            rec.textureTransformIndex = matTt_[idx];
+        } else {
+            rec.textureTransformIndex = 0u;
+        }
+        const bool wasReleasing = releasing_;
+        releasing_ = true; // applied as drawn: no hold decision
+        setMaterial(idx, rec);
+        releasing_ = wasReleasing;
+        return true;
     }
 
     /// Library material `i` from the scene (base record + description, if any).
@@ -1312,6 +1360,15 @@ struct SceneStore::Impl {
             buildSnap_.pipelineUnion = unionOf(unionCounts());
             buildSnap_.libBlend.assign(std::min<size_t>(libRegion_, materials_.size()), u8{0});
             for (u32 i = 0; i < buildSnap_.libBlend.size(); ++i) buildSnap_.libBlend[i] = (materials_[i].flags & MATERIAL_FLAG_BLEND) ? u8{1} : u8{0};
+            buildSnap_.libDrawn.resize(buildSnap_.libBlend.size()); // second re-review, LOW: the drawn records and their content
+            for (u32 i = 0; i < buildSnap_.libDrawn.size(); ++i) {
+                DrawnRecord& d = buildSnap_.libDrawn[i];
+                d.record = materials_[i];
+                if (d.record.extensionIndex != MATERIAL_EXTENSION_INVALID)
+                    for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) d.ext[k] = ext_[d.record.extensionIndex + k];
+                if (d.record.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM))
+                    for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) d.tt[k] = ext_[d.record.textureTransformIndex + k];
+            }
             buildSnap_.entBlend.assign(ent_.size(), u8{0});
             for (u32 e = 0; e < ent_.size(); ++e)
                 if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < materials_.size())

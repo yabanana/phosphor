@@ -3281,3 +3281,82 @@ TEST_CASE("F16 R7 residual review N2: held unused records never wait for the rou
     syncChecked(u.w);
     CHECK(u.w.store.heldEditCount() == 0u);
 }
+
+TEST_CASE("F16 R7 residual review (second re-review, LOW): a run-time rebuild keeps the drawn record of a library edit held whole") {
+    const auto content = [](const SceneStore& store, u32 first, u32 count) {
+        const std::span<const GPUMaterialExtRecord> ext = store.extensions();
+        REQUIRE(first + count <= ext.size());
+        return std::vector<GPUMaterialExtRecord>(ext.begin() + first, ext.begin() + first + count);
+    };
+    const auto same = [](const std::vector<GPUMaterialExtRecord>& a, const std::vector<GPUMaterialExtRecord>& b) {
+        return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(GPUMaterialExtRecord)) == 0;
+    };
+    SUBCASE("the extension group: an opaque transmissive pane edited to blend + SHEEN") {
+        HoldScene h;
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f};
+        });
+        syncChecked(h.w);
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        const GPUMaterial drawn = h.w.store.materials()[h.pane];
+        REQUIRE(drawn.extensionIndex != MATERIAL_EXTENSION_INVALID);
+        const auto drawnContent = content(h.w.store, drawn.extensionIndex, MATERIAL_EXT_RECORDS);
+        const u32 unionBefore = h.w.store.pipelineFeatureUnion();
+        h.w.library({"later", false, false, false, 0u}); // a rebuild, the BLEND gate still closed
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        const GPUMaterial after = h.w.store.materials()[h.pane];
+        CHECK(after.flags == drawn.flags); // TRANSMISSION, no SHEEN, no BLEND: as drawn, not the featureless base
+        REQUIRE(after.extensionIndex != MATERIAL_EXTENSION_INVALID);
+        CHECK(same(content(h.w.store, after.extensionIndex, MATERIAL_EXT_RECORDS), drawnContent));
+        CHECK(h.w.store.pipelineFeatureUnion() == unionBefore);
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK((h.w.store.materials()[h.pane].flags & MATERIAL_FLAG_BLEND) != 0u);
+        CHECK((h.w.store.materials()[h.pane].flags & (SHEEN << MATERIAL_FEATURE_SHIFT)) != 0u);
+    }
+    SUBCASE("the transform block: a pane drawn with per-slot transforms edited to blend + SHEEN without them") {
+        HoldScene h;
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) {
+            d.base.baseColorTexture.index = 0;
+            d.base.baseColorTexture.transform = UvTransform{};
+            d.base.baseColorTexture.transform->scale = {2.0f, 2.0f};
+            d.base.emissiveTexture.index = 0;
+            d.base.emissiveTexture.transform = UvTransform{};
+            d.base.emissiveTexture.transform->rotation = 0.5f;
+        });
+        syncChecked(h.w);
+        REQUIRE(h.w.store.textureTransformInUse());
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) {
+            d.base.baseColorTexture = BaseMaterial{}.baseColorTexture;
+            d.base.emissiveTexture = BaseMaterial{}.emissiveTexture;
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f};
+        });
+        syncChecked(h.w);
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        const GPUMaterial drawn = h.w.store.materials()[h.pane];
+        REQUIRE((drawn.flags & MATERIAL_FLAG_TEXTURE_TRANSFORM) != 0u);
+        const auto drawnTt = content(h.w.store, drawn.textureTransformIndex, MATERIAL_TT_RECORDS);
+        const u32 unionBefore = h.w.store.pipelineFeatureUnion();
+        REQUIRE((unionBefore & FEATURE_UNION_TEXTURE_TRANSFORM) != 0u);
+        h.w.library({"later", false, false, false, 0u});
+        syncChecked(h.w); // verifyAgainstEcs: the drawn block kept, the desired record's content zero
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        const GPUMaterial after = h.w.store.materials()[h.pane];
+        CHECK(after.flags == drawn.flags);
+        CHECK(same(content(h.w.store, after.textureTransformIndex, MATERIAL_TT_RECORDS), drawnTt));
+        CHECK(h.w.store.textureTransformInUse());
+        CHECK(h.w.store.pipelineFeatureUnion() == unionBefore);
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK_FALSE(h.w.store.textureTransformInUse());
+    }
+}
