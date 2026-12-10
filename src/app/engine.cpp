@@ -772,6 +772,10 @@ void Engine::run() {
                     static_cast<unsigned long long>(pipelines_->delayedCompletions()), static_cast<unsigned long long>(pipelines_->delayedPending()),
                     static_cast<unsigned long long>(abandoned));
     }
+    // F16 R7 residual review 1 (TEST): the lag's evidence -- the syncs it closed the BLEND gate, and those with the routed half open.
+    if (options_.debugBlendGateLag != 0u)
+        std::printf("BLEND-GATE-LAG frames %u | lagged %llu | split %llu\n", options_.debugBlendGateLag, static_cast<unsigned long long>(f16LagClosed_),
+                    static_cast<unsigned long long>(f16SplitSyncs_));
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
@@ -1410,6 +1414,7 @@ void Engine::switchTestBench(TestBenchType type) {
     store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
     store_->setRoutedBlendGate(true); // F16 R7 residual review (LOW): the routed half too, open and covering everything for the build
     store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
+    store_->setDebugIgnoreDrawn(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD); // R7 residual review 2's control
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();
     gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)

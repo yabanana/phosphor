@@ -38,6 +38,14 @@
 #                                 skipped draw, no list-deferred fallback use, solo pass checks).
 #   hold-K-control                hold-K-d3 + blend-gate-off (the routed half open too: the delta applies at once): must miss, skip or
 #                                 defer the list, with the delta made.
+#   hold-sheen / hold-tt (+ -d3, -control)  R7 residual review items 1 and 3: the same, for hold=sheen (the pane blended with SHEEN: a new
+#                                 BLEND record adding a routed form) and hold=tt (per-slot texture transforms; --debug-gpu-scene 10).
+#   hold-sheen-lag                R7 residual review 1: hold-sheen-d3 with --debug-blend-gate-lag 40 -- the BLEND gate closed for 40 syncs
+#                                 while the routed half decides alone: the delta held whole until both allow it (BLEND-GATE-LAG split >= 1).
+#   drawn-K[-raster][-d3|-control]  R7 residual review 2, K in nb-spawn nb-rebuild: a load without any blended material (the slab a
+#                                 routed liquid; -raster: --transmission raster, the pane routed too), one delta that adds no form to what
+#                                 is drawn routed (a sphere of the drawn liquid; a rebuild): never held (judge kind drawn); delay 0 / 3; the
+#                                 control (drawn-held: what is drawn ignored, the BLEND forms required) must hold it.
 #   Every -d3 rig and every control (delay 3) also requires "PIPELINE-DELAY ... delayed D" with D > 0 (the delay acted).
 # Last line "R7-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation, 1 otherwise, 2 usage.
 set -u
@@ -77,7 +85,7 @@ run() { # KIND TAG EXPECT COMMAND...: a warm pass, then the judged engine run an
   local i
   for (( i = 1; i < $#; ++i )); do [[ ${@[i]} == --capture-linear ]] && rm -f ${@[i+1]}; done
   "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1; local rc=$?
-  python3 -I $HERE/r7_rig_verdict.py $kind $tag $expect $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0}
+  python3 -I $HERE/r7_rig_verdict.py $kind $tag $expect $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0} ${SPLIT:-0}
 }
 identity() { # SUFFIX DELAY-ARGS...: late=1 and late=1/declared=1, both judged, frame 239 compared
   local sfx=$1; shift
@@ -104,8 +112,17 @@ case $RIG in
   late-identity) identity "";;
   late-identity-d3) IDELAY=1 identity 3 $D3;;
   late-control) DELAYED=1 run late NC3 fail env $API $BIN $NT $OVF $D3 --material-scenario route-toggle/late=1 --debug-transparency-corrupt blend-gate-off || ok=0;;
-  hold-trans|hold-liquid|hold-thick|hold-spawn|hold-own|hold-move|hold-rebuild)
+  hold-trans|hold-liquid|hold-thick|hold-spawn|hold-own|hold-move|hold-rebuild|hold-sheen|hold-tt)
     run hold H-${RIG#hold-} pass env $VAL $BIN $HB $OVF --material-scenario route-toggle/hold=${RIG#hold-} || ok=0;;
+  hold-sheen-lag) # R7 residual review 1
+    MIN_HELD=3 DELAYED=1 SPLIT=1 run hold HL3-sheen pass env $VAL $BIN $HB $OVF $D3 --debug-blend-gate-lag 40 --material-scenario route-toggle/hold=sheen || ok=0;;
+  drawn-*) # R7 residual review 2
+    k=${RIG#drawn-} mode=pass extra=()
+    [[ $k == *-control ]] && { k=${k%-control}; mode=fail; extra=($D3 --debug-transparency-corrupt drawn-held); }
+    [[ $k == *-d3 ]] && { k=${k%-d3}; extra=($D3); }
+    tr=auto; [[ $k == *-raster ]] && { k=${k%-raster}; tr=raster; }
+    [[ $k == nb-spawn || $k == nb-rebuild ]] || { echo "unknown rig $RIG"; exit 2; }
+    DELAYED=$(( ${#extra} > 0 ? 1 : 0 )) run drawn D-${RIG#drawn-} $mode env $VAL $BIN $HB $OVF $extra --transmission $tr --material-scenario route-toggle/hold=$k || ok=0;;
   hold-*-d3)
     k=${${RIG#hold-}%-d3}
     MIN_HELD=3 DELAYED=1 run hold H3-$k pass env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=$k || ok=0;;
@@ -115,7 +132,7 @@ case $RIG in
   *) echo "unknown rig $RIG"; exit 2;;
 esac
 case $RIG in
-  solo-vc|blend-only-control|late-lit-control|late-control|hold-*-control) (( ok )) && echo "R7-RIG $RIG FAILS-AS-REQUIRED" || echo "R7-RIG $RIG RED: the control did not fail";;
+  solo-vc|blend-only-control|late-lit-control|late-control|hold-*-control|drawn-*-control) (( ok )) && echo "R7-RIG $RIG FAILS-AS-REQUIRED" || echo "R7-RIG $RIG RED: the control did not fail";;
   *) (( ok )) && echo "R7-RIG $RIG GREEN" || echo "R7-RIG $RIG RED";;
 esac
 (( ok )) && exit 0 || exit 1

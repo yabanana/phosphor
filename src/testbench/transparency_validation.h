@@ -113,6 +113,13 @@ struct TransparencyScenarioSpec {
     // pane's entity material gains a scene-depth volume: routed by its thickness), spawn (a sphere of route-hold-glass created), own (a
     // sphere created with its own blended transmissive material), move (the sphere moved to route-hold-glass), rebuild (trans with the
     // slab material's double-sided flag flipped: a run-time SceneStore rebuild).  No feature union changes in any of them.
+    // R7 residual review: sheen (item 1: the pane's entity material blended with SHEEN, a lobe bit new to the scene: the BLEND gate and
+    // the routed half both hold it), tt (item 3: the slab's material gains transmission and per-slot texture transforms: the texture-
+    // transform marker is new), nb-spawn / nb-rebuild (item 2: a layout without any blended material -- the slab a routed liquid, the
+    // sphere opaque and featureless, no route-hold-glass -- then a sphere of the drawn liquid created, or the unused route-hold-volume's
+    // double-sided flag flipped: a rebuild; neither is held).  sheen and tt add an unused opaque carrier of their bit (route-hold-carrier:
+    // SHEEN, or per-slot transforms), so no union changes; sheen-new is sheen without it (SHEEN new to the union at the apply: the
+    // diagnostic of the union-keyed pipelines the gate does not cover).
     std::string_view routeHold;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
@@ -358,6 +365,8 @@ public:
     static constexpr u32 RouteSphereSlices = 48, RouteSphereStacks = 24;
     static constexpr float RouteSlabThickness = 1.0f, RouteSphereThickness = 0.8f;
     static constexpr float RouteMixedPaneY = 2.3f, RouteMixedAlpha = 0.5f;
+    // R7 residual review: route-toggle/hold=sheen's sheen block, hold=tt's base-colour scale and emissive rotation (per-slot transforms).
+    static constexpr float RouteSheenColour = 0.6f, RouteSheenRoughness = 0.4f, RouteTtScale = 2.0f, RouteTtRotation = 0.5f;
     static constexpr std::string_view RouteToggleTarget = "route-toggle pane entity material";
 
     // F16 ticket 14a: the lit rigs.  lit-grid-*: the 7 x 5 sphere grid of the material bench (radius MaterialValidation::SphereRadius,
@@ -654,6 +663,7 @@ private:
     // the sphere mesh.
     GpuScene* holdScene_ = nullptr;
     u32 holdSlabMaterial_ = ~0u, holdGlassMaterial_ = ~0u, holdSphereMesh_ = ~0u;
+    u32 holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u; // R7 residual review 2 (nb-rebuild) and 3 (tt)
     void applyRouteHoldEdit(ECS& ecs, std::string_view kind);
     bool lateAwaiting_ = false, lateFailed_ = false;
     std::vector<u32> listing_;

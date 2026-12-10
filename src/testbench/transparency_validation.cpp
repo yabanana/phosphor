@@ -401,7 +401,9 @@ Parsed parse(std::string_view scenario) {
                 out.routeLateDeclared = true; // F16 R7 (second closing review, item 1): with /late=1 (checked after the loop)
             } else if (field.starts_with("hold=") && route == TransparencyValidation::RouteToggle && out.routeHold.empty()) {
                 // F16 R7 residual review: alone (checked after the loop); the value is one of the kinds, kept as a literal
-                static constexpr std::array<std::string_view, 7> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild"};
+                // R7 residual review items 1-3: sheen, tt, nb-spawn, nb-rebuild (header comment).
+                static constexpr std::array<std::string_view, 12> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild",
+                                                                        "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new"};
                 const auto kind = std::find(kHold.begin(), kHold.end(), field.substr(5));
                 if (kind == kHold.end()) return out;
                 out.routeHold = *kind;
@@ -838,6 +840,19 @@ MaterialDescription routeDescription(bool doubleSided, bool blend, float alpha, 
     if (transmission) d.transmission = TransmissionBlock{1.0f};
     if (transmission && thickness > 0.0f) d.volume = VolumeBlock{thickness};
     return d;
+}
+
+// R7 residual review: route-toggle/hold=sheen's sheen block and hold=tt's per-slot transforms (base colour scaled, emissive rotated).
+void routeHoldSheen(MaterialDescription& d) {
+    d.sheen.emplace();
+    d.sheen->color     = {TransparencyValidation::RouteSheenColour, TransparencyValidation::RouteSheenColour, TransparencyValidation::RouteSheenColour};
+    d.sheen->roughness = TransparencyValidation::RouteSheenRoughness;
+}
+void routeHoldTextureTransforms(MaterialDescription& d, u32 texture) {
+    d.base.baseColorTexture.index     = texture;
+    d.base.baseColorTexture.transform = UvTransform{{0.0f, 0.0f}, 0.0f, {TransparencyValidation::RouteTtScale, TransparencyValidation::RouteTtScale}};
+    d.base.emissiveTexture.index      = texture;
+    d.base.emissiveTexture.transform  = UvTransform{{0.0f, 0.0f}, TransparencyValidation::RouteTtRotation, {1.0f, 1.0f}};
 }
 
 // The placeholder record first (addMaterial stores a record as given), then the description route, which rebuilds the VALID support
@@ -1869,15 +1884,36 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             // F16 R7 (third review): /solo=1 blends them without transmission (featureless, in the BLEND list, never routed): the pane is
             // the only routed instance, so un-blending it takes the list bits from BLEND | RASTER_TRANSPORT to BLEND.
             const bool holdLayout = !s.routeHold.empty(); // F16 R7 residual: /hold=K
-            const bool slabBlend = s.routeRouted || s.routeSolo || holdLayout, slabTransmission = !s.routeStrip && !s.routeSolo && !holdLayout;
+            // R7 residual review 2: /hold=nb-*: no blended material at all -- the slab a routed liquid, the sphere opaque and featureless.
+            const bool noBlend = s.routeHold.starts_with("nb-");
+            const bool slabBlend = (s.routeRouted || s.routeSolo || holdLayout) && !noBlend;
+            const bool slabTransmission = (!s.routeStrip && !s.routeSolo && !holdLayout) || noBlend;
             slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, slabBlend, 1.0f, slabTransmission, RouteSlabThickness);
-            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, slabBlend, 1.0f, slabTransmission, RouteSphereThickness);
+            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, slabBlend, 1.0f, slabTransmission && !noBlend, RouteSphereThickness);
+            if (noBlend) { // the slab's liquid: scene-depth thickness (routed without BLEND, ticket 28)
+                MaterialDescription liquid = scene.materialDescriptions()[slabMaterial];
+                liquid.volume->thicknessSource = ThicknessSource::SceneDepth;
+                scene.setMaterialDescription(slabMaterial, liquid);
+            }
             if (holdLayout) { // F16 R7 residual: the unused volume material (the union's VOLUME from the load) and route-hold-glass
-                addRouteMaterial(scene, "route-hold-volume", false, false, 1.0f, true, RouteSlabThickness);
-                holdGlassMaterial_ = addRouteMaterial(scene, "route-hold-glass", true, true, RouteMixedAlpha, true, 0.0f);
+                holdVolumeMaterial_ = addRouteMaterial(scene, "route-hold-volume", false, false, 1.0f, true, RouteSlabThickness);
+                if (!noBlend) holdGlassMaterial_ = addRouteMaterial(scene, "route-hold-glass", true, true, RouteMixedAlpha, true, 0.0f);
                 holdSlabMaterial_  = slabMaterial;
                 holdSphereMesh_    = sphere;
                 holdScene_         = &scene;
+                if (s.routeHold == "tt") { // R7 residual review 3: the checker the slab's per-slot transforms sample
+                    const std::vector<u8> plain = litChecker(false);
+                    holdTexture_ = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
+                }
+                // R7 residual review: an unused opaque carrier of the bit the delta adds (route-hold-volume's rule), so the union holds it
+                // from the load: sheen (SHEEN) and tt (the texture-transform marker).  sheen-new has none: its SHEEN is new to the union.
+                if (s.routeHold == "sheen" || s.routeHold == "tt") {
+                    MaterialDescription carrier = routeDescription(false, false, 1.0f, false, 0.0f);
+                    if (s.routeHold == "sheen") routeHoldSheen(carrier);
+                    else routeHoldTextureTransforms(carrier, holdTexture_);
+                    const u32 index = addRouteMaterial(scene, "route-hold-carrier", false, false, 1.0f, false, 0.0f);
+                    scene.setMaterialDescription(index, carrier);
+                }
             }
             if (s.routeLate) { // F16 R7 (second closing review, item 1): liquids (scene-depth thickness, ticket 28): routed without BLEND
                 for (const u32 index : {slabMaterial, sphereMaterial}) {
@@ -2875,6 +2911,29 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
         ecs.addComponent(e, std::move(material));
     } else if (kind == "move") {
         ecs.getComponent<MeshInstanceComponent>(route_[2]).materialIndex = holdGlassMaterial_; // the sphere (mutable access marks the change)
+    } else if (kind == "sheen" || kind == "sheen-new") {
+        // R7 residual review 1: the pane's entity material becomes blended with a lobe bit it lacks (SHEEN): a new BLEND record that adds
+        // a routed form, held whole by whichever half is closed (sheen: the bit is in the union through route-hold-carrier; sheen-new:
+        // new to the union, the diagnostic of a union change at the apply).
+        MaterialComponent& m = ecs.getComponent<MaterialComponent>(route_[0]); // mutable access marks the change
+        MaterialDescription d = routeDescription(true, true, 1.0f, true, 0.0f);
+        routeHoldSheen(d);
+        m.blend     = true;
+        m.extension = std::make_shared<MaterialDescription>(std::move(d));
+    } else if (kind == "tt") {
+        // R7 residual review 3: the slab's library material gains transmission (routed: it is blended) and per-slot texture transforms
+        // (the record's MATERIAL_FLAG_TEXTURE_TRANSFORM; the union's marker comes from route-hold-carrier).
+        MaterialDescription d = routeDescription(false, true, 1.0f, true, 0.0f);
+        routeHoldTextureTransforms(d, holdTexture_);
+        if (!holdScene_ || !holdScene_->setMaterialDescription(holdSlabMaterial_, d)) throw std::logic_error("route-toggle/hold=tt: the slab edit failed");
+    } else if (kind == "nb-spawn") {
+        sphereEntity(holdSlabMaterial_); // R7 residual review 2: a sphere of the routed liquid already drawn
+    } else if (kind == "nb-rebuild") {
+        // R7 residual review 2: the unused route-hold-volume's double-sided flag flipped -- a run-time SceneStore rebuild that changes no
+        // drawn record.
+        MaterialDescription d = holdScene_ ? holdScene_->materialDescriptions()[holdVolumeMaterial_] : MaterialDescription{};
+        d.base.doubleSided = !d.base.doubleSided;
+        if (!holdScene_ || !holdScene_->setMaterialDescription(holdVolumeMaterial_, d)) throw std::logic_error("route-toggle/hold=nb-rebuild: the edit failed");
     } else {
         throw std::logic_error("route-toggle/hold: unknown kind");
     }
@@ -2924,7 +2983,7 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b: the entity is in lit_, destroyed by the loop above
     routeStripped_.reset();       // F16 R7 (second review)
     holdScene_ = nullptr;         // F16 R7 residual
-    holdSlabMaterial_ = holdGlassMaterial_ = holdSphereMesh_ = ~0u;
+    holdSlabMaterial_ = holdGlassMaterial_ = holdSphereMesh_ = holdVolumeMaterial_ = holdTexture_ = ~0u;
     if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     for (EntityID e : spheres_) ecs.destroyEntity(e); // F16 ticket 22

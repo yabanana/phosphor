@@ -288,6 +288,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needCount(out.debugPipelineXpcFail)) return false;
         } else if (arg == "--debug-pipeline-delay") {
             if (!needCount(out.debugPipelineDelay)) return false; // F16 R7 (third closing review, item 2)
+        } else if (arg == "--debug-blend-gate-lag") {
+            if (!needCount(out.debugBlendGateLag)) return false; // F16 R7 residual review 1
         } else if (arg == "--debug-compile-storm") {
             out.debugCompileStorm = true;
         } else if (arg == "--frame-trace") {

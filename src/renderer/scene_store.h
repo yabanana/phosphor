@@ -306,6 +306,9 @@ public:
     /// the record, or the material the placement draws, carries the desired ROUTE_FORM_BITS -- summed over the run, never reset.  A hold
     /// ended by a destroy, a freed own slot, a revert or a superseding edit is not an apply (BlendGateCounters::sync).
     [[nodiscard]] u64 heldAppliedCount() const;
+    /// F16 R7 residual review 2 (TEST, --debug-transparency-corrupt drawn-held): ignore what is drawn -- no drawn cover of a routed delta,
+    /// a run-time rebuild re-holds every BLEND bit.  A setting (kept across clear() and rebuilds); false in every product run.
+    void setDebugIgnoreDrawn(bool ignore);
     [[nodiscard]] u64 routeHoldPlacements() const;
     /// F16 R7 residual: the pipeline bits (feature bits, texture-transform marker) of the held desired records and placements: the engine
     /// requests and waits for the routed and BLEND forms of pipelineFeatureUnion() | heldFeatureUnion().

@@ -33,7 +33,7 @@ SOLO_TAIL = ["GPU-SCENE checks 20 | failures 0 | PASS", "PIPELINES x | overflow-
 
 
 class Judge(unittest.TestCase):
-    def run_judge(self, kind, expect, lines, rep, rc=1, min_held="1", delayed="0"):
+    def run_judge(self, kind, expect, lines, rep, rc=1, min_held="1", delayed="0", split="0"):
         with tempfile.TemporaryDirectory() as d:
             log = os.path.join(d, "r.log")
             js = os.path.join(d, "r.json")
@@ -43,7 +43,7 @@ class Judge(unittest.TestCase):
                 json.dump(rep, f)
             out = io.StringIO()
             with redirect_stdout(out):
-                code = judge.main(["j", kind, "T", expect, str(rc), log, js, min_held, delayed])
+                code = judge.main(["j", kind, "T", expect, str(rc), log, js, min_held, delayed, split])
             return code, out.getvalue()
 
     # late: the schedule's line is required
@@ -121,6 +121,46 @@ class Judge(unittest.TestCase):
         # no evidence: not met; the delta never made: invalid
         self.assertEqual(self.run_judge("hold", "fail", [GATE.format(h=0, a=0)] + made + SOLO_TAIL, report())[0], 1)
         code, out = self.run_judge("hold", "fail", [GATE.format(h=0, a=0)] + listed + SOLO_TAIL, report())
+        self.assertEqual(code, 1, out)
+        self.assertIn("INVALID", out)
+
+    # R7 residual review: hyphenated kinds, the split requirement, the drawn kind
+    def test_hold_hyphenated_kind(self):
+        ok = ["ROUTE-HOLD sheen-new edit at frame 30", "ROUTE-HOLD sheen-new add-frame 30 applied-frame 33 held-observed 3",
+              "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0"]
+        self.assertEqual(self.run_judge("hold", "pass", [GATE.format(h=3, a=1)] + ok + SOLO_TAIL, report(deferred=3))[0], 0)
+
+    def test_split_required(self):
+        base = [GATE.format(h=40, a=1)] + self.HOLD_OK + SOLO_TAIL
+        code, out = self.run_judge("hold", "pass", base + ["BLEND-GATE-LAG frames 40 | lagged 37 | split 37"], report(deferred=40), split="1")
+        self.assertEqual(code, 0, out)
+        code, out = self.run_judge("hold", "pass", base + ["BLEND-GATE-LAG frames 40 | lagged 37 | split 0"], report(deferred=40), split="1")
+        self.assertEqual(code, 1, out)
+        self.assertIn("split state never occurred", out)
+        self.assertEqual(self.run_judge("hold", "pass", base, report(deferred=40), split="1")[0], 1)
+
+    DRAWN_OK = ["ROUTE-HOLD nb-spawn edit at frame 29", "ROUTE-HOLD nb-spawn add-frame 29 applied-frame 29 held-observed 0"]
+
+    def test_drawn_pass(self):
+        code, out = self.run_judge("drawn", "pass", self.DRAWN_OK + SOLO_TAIL, report())
+        self.assertEqual(code, 0, out)
+        self.assertIn("GREEN", out)
+        # a held frame, a held-observed count, a counted hold, a missing line: never GREEN
+        self.assertEqual(self.run_judge("drawn", "pass", [GATE.format(h=2, a=1)] + self.DRAWN_OK + SOLO_TAIL, report(deferred=2))[0], 1)
+        held = ["ROUTE-HOLD nb-spawn edit at frame 29", "ROUTE-HOLD nb-spawn add-frame 29 applied-frame 33 held-observed 4"]
+        self.assertEqual(self.run_judge("drawn", "pass", held + SOLO_TAIL, report())[0], 1)
+        counted = self.DRAWN_OK + ["TRANSPARENCY-ROUTE-HOLD edits 0 | placements 1 | held-last 0"]
+        self.assertEqual(self.run_judge("drawn", "pass", counted + SOLO_TAIL, report())[0], 1)
+        self.assertEqual(self.run_judge("drawn", "pass", self.DRAWN_OK[:1] + SOLO_TAIL, report())[0], 1)
+        self.assertEqual(self.run_judge("drawn", "pass", self.DRAWN_OK + SOLO_TAIL, report(fallback_draws=3))[0], 1)
+
+    def test_drawn_control(self):
+        held = ["ROUTE-HOLD nb-spawn edit at frame 29", "ROUTE-HOLD FAIL nb-spawn add-frame 29 still held at frame 220 (bound 189 frames)"]
+        code, out = self.run_judge("drawn", "fail", [GATE.format(h=190, a=0)] + held + SOLO_TAIL, report(deferred=190))
+        self.assertEqual(code, 0, out)
+        self.assertIn("FAILS-AS-REQUIRED", out)
+        self.assertEqual(self.run_judge("drawn", "fail", self.DRAWN_OK + SOLO_TAIL, report())[0], 1)
+        code, out = self.run_judge("drawn", "fail", [GATE.format(h=5, a=1)] + SOLO_TAIL, report())
         self.assertEqual(code, 1, out)
         self.assertIn("INVALID", out)
 

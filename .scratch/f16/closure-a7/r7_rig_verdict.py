@@ -35,6 +35,16 @@ KIND hold: route-toggle/hold=K (R7 residual review: one routed delta at update N
                list-deferred fallback use, the solo checks), exactly one "ROUTE-HOLD K add-frame A applied-frame P held-observed H" line
                with P >= A and H >= 1, no ROUTE-HOLD FAIL, and a TRANSPARENCY-ROUTE-HOLD line counting the hold (edits + placements >= 1).
   EXPECT fail: the control -- blendonly's failure evidence, and the delta was made (a "ROUTE-HOLD K edit at frame F" line).
+  SPLIT 1 (argv 9; R7 residual review 1, --debug-blend-gate-lag): the run must print "BLEND-GATE-LAG frames N | lagged L | split S" with
+           S >= 1 (a sync with the BLEND gate closed while the routed half was open and the delta held), else RED.
+KIND drawn: route-toggle/hold=nb-spawn|nb-rebuild (R7 residual review 2: a load without any blended material, one delta that adds no
+           form to what is drawn routed), forced overflow.
+  EXPECT pass: the delta made (one "ROUTE-HOLD K edit at frame F" line) and never held: one "ROUTE-HOLD K add-frame A applied-frame P
+               held-observed 0" line with P == A, TRANSPARENCY-GATE held-frames 0 and applies 0 (or no line), no TRANSPARENCY-ROUTE-HOLD
+               count, no ROUTE-HOLD FAIL; no skipped draw, no applied-absent / uncovered frame, no list-deferred fallback use, and every
+               solo pass check.
+  EXPECT fail: the control (drawn-held) -- the delta made and held: held-frames > 0 or a ROUTE-HOLD line with held-observed > 0 or a
+               ROUTE-HOLD FAIL.
 Prints its observations and a last line "R7-RUN <TAG> GREEN | RED: ... | FAILS-AS-REQUIRED | DID-NOT-FAIL"; exit 0 when the run met
 EXPECT, 1 otherwise.
 """
@@ -55,6 +65,7 @@ def main(argv):
     kind, tag, expect, rc, log_path, json_path = argv[1], argv[2], argv[3], int(argv[4]), argv[5], argv[6]
     min_held = int(argv[7]) if len(argv) > 7 else 1
     delayed_required = len(argv) > 8 and argv[8] == "1"
+    split_required = len(argv) > 9 and argv[9] == "1"
     text = open(log_path, errors="replace").read()
     lines = text.splitlines()
     try:
@@ -89,9 +100,41 @@ def main(argv):
                 print(f"R7-RUN {tag} DID-NOT-FAIL: INVALID (the delay did not act: {delay.group(0) if delay else 'no PIPELINE-DELAY line'})")
                 return 1
             red.append("the delay did not act (PIPELINE-DELAY delayed 0 or missing)")
+    if split_required:  # R7 residual review 1: the state "BLEND gate closed, routed half open" occurred
+        lag = re.search(r"^BLEND-GATE-LAG frames (\d+) \| lagged (\d+) \| split (\d+)$", text, re.M)
+        print(f"  BLEND-GATE-LAG {lag.groups() if lag else 'missing'}")
+        if not lag or int(lag.group(3)) == 0: red.append("the split state never occurred (BLEND-GATE-LAG split 0 or missing)")
+    if kind == "drawn":
+        edits = re.findall(r"^ROUTE-HOLD ([\w-]+) edit at frame (\d+)$", text, re.M)
+        lines_ = re.findall(r"^ROUTE-HOLD ([\w-]+) add-frame (\d+) applied-frame (\d+) held-observed (\d+)$", text, re.M)
+        hold_fail = [l for l in lines if l.startswith("ROUTE-HOLD FAIL")]
+        counted = re.search(r"^TRANSPARENCY-ROUTE-HOLD edits (\d+) \| placements (\d+) \| held-last (\d+)$", text, re.M)
+        listed = sum(n for r, n in reasons.items() if r.startswith("transparent candidate list deferred"))
+        print(f"  ROUTE-HOLD edits {edits or 'none'} | applied {lines_ or 'none'} | FAIL {hold_fail or 'none'} | counted "
+              f"{counted.groups() if counted else 'none'} | gate held-frames {held} applies {applies} applied-absent {absent} uncovered "
+              f"{uncovered} | deferred_draws {deferred} -> skipped {skipped} | list-deferred fallback uses {listed}")
+        if not edits:
+            print(f"R7-RUN {tag} {'DID-NOT-FAIL' if expect == 'fail' else 'RED'}: INVALID (no ROUTE-HOLD edit line: the delta was never made)")
+            return 1
+        if expect == "fail":
+            met = held > 0 or bool(hold_fail) or any(int(h) > 0 for _, _, _, h in lines_)
+            print(f"R7-RUN {tag} {'FAILS-AS-REQUIRED' if met else 'DID-NOT-FAIL'}")
+            return 0 if met else 1
+        if len(edits) != 1: red.append(f"{len(edits)} ROUTE-HOLD edit lines")
+        if hold_fail: red.append("ROUTE-HOLD FAIL")
+        if len(lines_) != 1: red.append(f"{len(lines_)} ROUTE-HOLD applied lines")
+        else:
+            _, a, p, h = lines_[0]
+            if not (int(p) == int(a) and int(h) == 0): red.append(f"ROUTE-HOLD add {a} applied {p} held-observed {h} (held)")
+        if held or applies: red.append(f"held-frames {held} applies {applies} (nothing may be held)")
+        if counted and int(counted.group(1)) + int(counted.group(2)) > 0: red.append("a routed hold was counted (TRANSPARENCY-ROUTE-HOLD)")
+        if skipped not in (0, None): red.append(f"skipped draws {skipped}")
+        if absent or uncovered: red.append(f"applied-absent {absent} uncovered {uncovered}")
+        if listed: red.append(f"{listed} list-deferred fallback uses")
+        kind = "solo"  # then every solo pass check
     if kind == "hold":
-        edits = re.findall(r"^ROUTE-HOLD (\w+) edit at frame (\d+)$", text, re.M)
-        lines_ = re.findall(r"^ROUTE-HOLD (\w+) add-frame (\d+) applied-frame (\d+) held-observed (\d+)$", text, re.M)
+        edits = re.findall(r"^ROUTE-HOLD ([\w-]+) edit at frame (\d+)$", text, re.M)
+        lines_ = re.findall(r"^ROUTE-HOLD ([\w-]+) add-frame (\d+) applied-frame (\d+) held-observed (\d+)$", text, re.M)
         hold_fail = [l for l in lines if l.startswith("ROUTE-HOLD FAIL")]
         counted = re.search(r"^TRANSPARENCY-ROUTE-HOLD edits (\d+) \| placements (\d+) \| held-last (\d+)$", text, re.M)
         print(f"  ROUTE-HOLD edits {edits or 'none'} | applied {lines_ or 'none'} | FAIL {hold_fail or 'none'} | counted "

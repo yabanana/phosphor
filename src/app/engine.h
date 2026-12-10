@@ -361,6 +361,10 @@ private:
     u64  f16ActivationFrame_ = 0;      // F16 ticket 22: presentedFrames_ of the marked frame
     u32  f16HeldBefore_ = 0;           // F16 ticket 22: SceneStore::heldBlendMaterialCount() before this frame's sync
     u64  f16AppliedBefore_ = 0;        // F16 R7 residual review 7: SceneStore::heldAppliedCount() before this frame's sync
+    // F16 R7 residual review 1: --debug-blend-gate-lag's syncs into the held episode, the syncs it closed the BLEND gate, and the syncs
+    // (any run) whose BLEND gate was closed while the routed half was open with a held delta (BLEND-GATE-LAG line).
+    u32  f16LagSyncs_ = 0;
+    u64  f16LagClosed_ = 0, f16SplitSyncs_ = 0;
     bool f16GateOpen_ = false;         // F16 ticket 22: the gate of this frame's sync
     bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last beginF16BlendSync is marked
     bool f16ActivationMeasured_ = false; // F16 ticket 22: measuring() on the marked frame

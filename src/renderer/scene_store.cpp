@@ -238,6 +238,7 @@ struct SceneStore::Impl {
         std::vector<u8> libBlend, entBlend;
     };
     BuildSnapshot buildSnap_;
+    bool debugIgnoreDrawn_ = false; // R7 residual review 2's control (setDebugIgnoreDrawn)
     u32 buildEntity_ = NONE;
     u32 heldRouteCount_ = 0;
     std::vector<u32> heldEntities_;
@@ -566,6 +567,7 @@ struct SceneStore::Impl {
     // is drawn (the list bits are routed already), a routed volume boundary too for a volume, and the union does not move -- whatever the
     // routed half's state (it may wait for forms this record never uses).  A rebuild compares with what was drawn before it.
     [[nodiscard]] bool drawnCovered(const GPUMaterial& in, u32 unionAfter) const {
+        if (debugIgnoreDrawn_) return false;
         if (building_)
             return buildSnap_.valid && buildSnap_.routed && (!routedVolume(in) || buildSnap_.volume) &&
                    (pipelineFeatures(in) & ~buildSnap_.pipelineUnion) == 0u;
@@ -574,7 +576,7 @@ struct SceneStore::Impl {
     // R7 residual review 2: a BLEND bit applied before a run-time rebuild is not a new one (the rebuild re-applies every record from a
     // stripped base): the BLEND gate never re-holds what was drawn blended.
     [[nodiscard]] bool blendedBeforeBuild(u32 idx) const {
-        if (!building_ || !buildSnap_.valid) return false;
+        if (!building_ || !buildSnap_.valid || debugIgnoreDrawn_) return false;
         if (idx < libRegion_) return idx < buildSnap_.libBlend.size() && buildSnap_.libBlend[idx] != 0;
         return buildEntity_ != NONE && buildEntity_ < buildSnap_.entBlend.size() && buildSnap_.entBlend[buildEntity_] != 0;
     }
@@ -1191,7 +1193,7 @@ struct SceneStore::Impl {
             if (own && want == NONE) countRecord(after, rec, +1);
             else if (!own && en.matSlot != NONE && prevMat == libRegion_ + en.matSlot) countRecord(after, materials_[prevMat], -1);
             const u32 unionAfter = unionOf(after);
-            const bool wasBlend = building_ && buildSnap_.valid && e < buildSnap_.entBlend.size() && buildSnap_.entBlend[e] != 0; // review 2
+            const bool wasBlend = building_ && buildSnap_.valid && !debugIgnoreDrawn_ && e < buildSnap_.entBlend.size() && buildSnap_.entBlend[e] != 0; // review 2
             const bool newBlend = own && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !wasBlend && !blendCovered(unionAfter);
             // R7 residual review 2: never a placement whose routed form is already drawn under an unchanged union.
             const bool covered = routeCovered(rec, unionAfter) || drawnCovered(rec, unionAfter);
@@ -2293,6 +2295,7 @@ u32 SceneStore::heldBlendPlacementCount() const { // R7 residual review 2
 u32 SceneStore::heldEditCount() const { return impl_->heldCount_ + impl_->heldRouteCount_ + static_cast<u32>(impl_->heldEntities_.size()); }
 u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
 u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
+void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->debugIgnoreDrawn_ = ignore; } // R7 residual review 2's control
 u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_; }
 u32 SceneStore::heldFeatureUnion() const {
     const Impl& m = *impl_;

@@ -1605,6 +1605,9 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_FOOTPRINT_LIT = 17;
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_STACK_RASTER = 18;
 /// F16 R7 (closing review, item 2): host only, the control of the visibility full-union overflow-skip prewarm (no-full-twins).
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NO_FULL_TWINS = 19;
+/// F16 R7 residual review 2: host only, the control of "nothing drawn routed is re-held": SceneStore ignores what is drawn (no drawn
+/// cover, a rebuild re-holds every BLEND bit) and the routed half waits for the TRANSPARENCY_BLEND forms in every scene (drawn-held).
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_DRAWN_HELD = 20;
 // GPUParticleParams::corrupt.
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_NONE = 0;
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_ORDER = 1;

@@ -370,7 +370,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     const u32  bits            = transparentGateBitSets(facts.routeAll)[1];
     // R7 residual review 2: the TRANSPARENCY_BLEND forms only when a BLEND frame is reachable (a scene without a blended material -- a
     // liquid, --transmission raster -- never requests them, and a rebuild or a spawn must not wait for them).
-    const bool blendForms      = transparentBlendFrameReachable(facts);
+    const bool blendForms      = transparentBlendFrameReachable(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD;
     const auto litPairs = [&](u32 featureUnion) {
         return transparency_->litReadyFor(featureUnion, bits) && (!blendForms || transparency_->litReadyFor(featureUnion, TRANSPARENCY_BLEND));
     };
@@ -398,10 +398,19 @@ void Engine::beginF16BlendSync() {
     f16GateOpen_   = f16BlendGateOpen();
     f16HeldBefore_    = store_->heldEditCount(); // F16 R7 residual: every held delta (BLEND edits, route edits, placements)
     f16AppliedBefore_ = store_->heldAppliedCount(); // R7 residual review 7: the applied ones
+    // R7 residual review 1 (TEST, --debug-blend-gate-lag N): the BLEND gate closed for the first N syncs of every held episode.
+    if (options_.debugBlendGateLag != 0u) {
+        f16LagSyncs_ = f16HeldBefore_ > 0u ? f16LagSyncs_ + 1u : 0u;
+        if (f16GateOpen_ && f16HeldBefore_ > 0u && f16LagSyncs_ <= options_.debugBlendGateLag) {
+            f16GateOpen_ = false;
+            ++f16LagClosed_;
+        }
+    }
     // R7 residual review 4: and the union its forms were found final for.
     store_->setBlendGate(f16GateOpen_, f16BlendGateUnion());
     const F16RoutedGate routed = f16RoutedBlendGate(); // F16 R7 (third closing review, item 4; residual: what it covers)
     store_->setRoutedBlendGate(routed.open, routed.coveredUnion, routed.coveredDepthCopy);
+    if (!f16GateOpen_ && routed.open && f16HeldBefore_ > 0u) ++f16SplitSyncs_; // R7 residual review 1: BLEND gate closed, routed half open
 }
 
 void Engine::noteF16BlendSync() {

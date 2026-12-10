@@ -1876,6 +1876,8 @@ TEST_CASE("F16 R7 residual review: expediteAll exempts only the entries that exi
     };
     std::string error;
     CHECK(parse({"--debug-pipeline-delay", "3"}, error));
+    CHECK(parse({"--debug-blend-gate-lag", "40"}, error)); // R7 residual review 1 (TEST)
+    CHECK_FALSE(parse({"--debug-blend-gate-lag"}, error));
     CHECK_FALSE(parse({"--debug-pipeline-delay", "3", "--pipeline-sync"}, error));
     CHECK(error.find("--pipeline-sync") != std::string::npos);
     CHECK(parse({"--pipeline-sync"}, error));
@@ -2244,12 +2246,13 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     REQUIRE_FALSE(oit.empty());
     // R7 residual review: generalised -- the target union, the depth copy, what it covers (the residual test below).
     CHECK(countOf(oit, "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());constF16RoutedGaterouted=f16RoutedBlendGate();") == 1u);
-    CHECK(countOf(oit, "store_->setRoutedBlendGate(routed.open,routed.coveredUnion,routed.coveredDepthCopy);}") == 1u);
+    CHECK(countOf(oit, "store_->setRoutedBlendGate(routed.open,routed.coveredUnion,routed.coveredDepthCopy);") == 1u);
     CHECK(countOf(oit, "if(gateOff||!transparency_||!mesh_||!store_->transmissionRoutingEnabled())return{gateOff||f16GateOpen_,~0u,true};") == 1u);
     CHECK(countOf(oit, "if(!f16GateOpen_)return{false") == 0u); // R7 residual: independent of the BLEND gate's state
     CHECK(countOf(oit, "constu32bits=transparentGateBitSets(facts.routeAll)[1];") == 1u);
     CHECK(countOf(oit, "r.kernels=mesh_->transparentKernelsReadyFor(bits)&&(!blendForms||mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND));") == 1u);
-    CHECK(countOf(oit, "constboolblendForms=transparentBlendFrameReachable(facts);") == 1u); // R7 residual review 2
+    CHECK(countOf(oit, "constboolblendForms=transparentBlendFrameReachable(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_DRAWN_HELD;") ==
+          1u); // R7 residual review 2 and its control
     CHECK(countOf(oit, "returntransparency_->litReadyFor(featureUnion,bits)&&(!blendForms||transparency_->litReadyFor(featureUnion,TRANSPARENCY_BLEND));") == 1u);
     CHECK(countOf(oit, "constboollitTarget=litPairs(targetUnion);") == 1u);
     CHECK(countOf(oit, "r.lit=litTarget||litPairs(currentUnion);") == 1u);
@@ -2872,6 +2875,22 @@ TEST_CASE("F16 R7 residual review 2: a scene without a blended material -- no BL
         CHECK(w.store.instanceCount() == live + 1u);
         CHECK(w.store.rasterTransportInstances() == 2u);
     }
+    SUBCASE("the control (drawn-held): ignoring what is drawn holds the spawn and re-holds the drawn instance in a rebuild") {
+        w.store.setDebugIgnoreDrawn(true);
+        w.store.setRoutedBlendGate(false);
+        w.instance(liquid);
+        syncChecked(w);
+        CHECK(w.store.heldPlacementCount() == 1u);
+        w.library({"later", false, false, false, 0u}); // a rebuild
+        syncChecked(w);
+        CHECK(w.store.heldPlacementCount() == 2u);
+        CHECK(w.store.rasterTransportInstances() == 0u);
+        w.store.setDebugIgnoreDrawn(false);
+        w.store.setRoutedBlendGate(true);
+        syncChecked(w);
+        CHECK(w.store.heldEditCount() == 0u);
+        CHECK(w.store.rasterTransportInstances() == 2u);
+    }
 }
 
 TEST_CASE("F16 R7 residual review 2: --transmission raster -- a spawn and a rebuild place what is drawn; a new bit waits, without BLEND") {
@@ -3031,9 +3050,11 @@ TEST_CASE("F16 R7 residual review 7: an apply is a sync that applied a held delt
 }
 
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
-    for (const char* kind : {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild"}) {
+    for (const std::string_view kind :
+         {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new"}) {
         CAPTURE(kind);
-        const std::string rig = std::string("route-toggle/hold=") + kind;
+        const bool noBlend = kind.starts_with("nb-"); // R7 residual review 2: a routed liquid from the load, nothing blended, nothing held
+        const std::string rig = "route-toggle/hold=" + std::string(kind);
         REQUIRE(TransparencyValidation::validScenario(rig));
         GpuScene scene;
         ECS ecs;
@@ -3049,9 +3070,12 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
             ecs.endFrame();
         };
         sync();
-        CHECK(store.rasterTransportInstances() == 0u);
-        CHECK(transparentListBits(transparentListFacts(true, true, store)) == TRANSPARENCY_BLEND);
+        CHECK(store.rasterTransportInstances() == (noBlend ? 1u : 0u));
+        CHECK(store.blendMaterialCount() == (noBlend ? 0u : store.blendMaterialCount()));
+        CHECK(transparentListBits(transparentListFacts(true, true, store)) == (noBlend ? (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT) : TRANSPARENCY_BLEND));
+        if (noBlend) CHECK_FALSE(transparentBlendFrameReachable(transparentListFacts(true, true, store)));
         const u32 unionAtLoad = store.featureUnion();
+        const u32 pipelineAtLoad = store.pipelineFeatureUnion();
         u32 heldSyncs = 0;
         for (u32 update = 1; update <= 8u; ++update) {
             store.setRoutedBlendGate(update < 5u ? false : true); // closed for the edit (update 2) and two more syncs
@@ -3060,10 +3084,16 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
             sync();
             if (store.heldEditCount() > 0u) ++heldSyncs;
         }
-        CHECK(heldSyncs == 3u); // updates 2, 3, 4
+        CHECK(heldSyncs == (noBlend ? 0u : 3u)); // updates 2, 3, 4; nb-*: the drawn liquid re-placed or spawned at once
         CHECK(store.heldEditCount() == 0u);
         CHECK(store.rasterTransportInstances() >= 1u);
-        CHECK(store.featureUnion() == unionAtLoad); // no feature union change in any kind
+        CHECK(store.rasterTransportInstances() == (kind == "nb-spawn" ? 2u : store.rasterTransportInstances()));
+        // No feature union change (sheen and tt: route-hold-carrier holds the bit from the load), except sheen-new's SHEEN.
+        const u32 added = kind == "sheen-new" ? MATERIAL_FEATURE_SHEEN : 0u;
+        CHECK(store.featureUnion() == (unionAtLoad | added));
+        CHECK(store.pipelineFeatureUnion() == (pipelineAtLoad | added));
+        CHECK((pipelineAtLoad & MATERIAL_FEATURE_SHEEN) == (kind == "sheen" ? MATERIAL_FEATURE_SHEEN : 0u));
+        CHECK((pipelineAtLoad & FEATURE_UNION_TEXTURE_TRANSFORM) == (kind == "tt" ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u));
         bench.teardown(ecs, scene);
     }
     CHECK_FALSE(TransparencyValidation::validScenario("route-toggle/hold=bogus"));
