@@ -189,6 +189,13 @@ class Judge(unittest.TestCase):
         code, out = self.run_judge("glass", "fail-route", [GATE.format(h=3, a=1)] + moved[1:] + SOLO_TAIL, report(deferred=3))
         self.assertEqual(code, 1, out)
         self.assertIn("INVALID", out)
+        # the delay control (hold-nb-glass-control): met only when the delay acted
+        acted = ["PIPELINE-DELAY frames 3 | delayed 11 | pending 0 | abandoned-twins 0"]
+        self.assertEqual(self.run_judge("glass", "fail-route", [GATE.format(h=4, a=1)] + moved + acted + SOLO_TAIL, report(deferred=4), delayed="1")[0], 0)
+        idle = ["PIPELINE-DELAY frames 3 | delayed 0 | pending 0 | abandoned-twins 0"]
+        code, out = self.run_judge("glass", "fail-route", [GATE.format(h=4, a=1)] + moved + idle + SOLO_TAIL, report(deferred=4), delayed="1")
+        self.assertEqual(code, 1, out)
+        self.assertIn("INVALID", out)
 
     DRAWN_OK = ["ROUTE-HOLD nb-spawn edit at frame 29", "ROUTE-HOLD nb-spawn add-frame 29 applied-frame 29 held-observed 0"]
 

@@ -104,7 +104,7 @@ def main(argv):
     if delayed_required:
         print(f"  PIPELINE-DELAY {delay.groups() if delay else 'missing'}")
         if not delay or int(delay.group(2)) == 0:
-            if expect == "fail":
+            if expect in ("fail", "fail-route"):
                 print(f"R7-RUN {tag} DID-NOT-FAIL: INVALID (the delay did not act: {delay.group(0) if delay else 'no PIPELINE-DELAY line'})")
                 return 1
             red.append("the delay did not act (PIPELINE-DELAY delayed 0 or missing)")

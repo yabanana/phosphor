@@ -49,9 +49,13 @@
 #   hold-nb-glass (+ -d3, -control)  R7 residual review N1: a liquid-only load (nb-*'s), the drawn liquid edited into blended glass (a new
 #                                 BLEND bit, no routed form added): held whole by the BLEND gate, the slab drawn as the routed liquid until
 #                                 applied (judge kind glass: hold's checks, no routed-rule count, the routed instances unchanged on every
-#                                 held frame); delay 0 / 3; the control blend-gate-off + delay 3 must miss, skip or defer the list.
-#   hold-nb-glass-unroute         R7 residual review N1's control (held-unroute: BLEND stripped alone, the state before the fix): the held
-#                                 delta must move the route ("ROUTE-HOLD FAIL nb-glass the route moved while held").
+#                                 held frame); delay 0 / 3.
+#   hold-nb-glass-unroute / hold-nb-glass-control  N1's control (held-unroute: BLEND stripped alone, the state before the fix), delay 0 /
+#                                 3: the held delta must move the route ("ROUTE-HOLD FAIL nb-glass the route moved while held").
+#                                 blend-gate-off is no control here: the forms the BLEND gate waits for (TRANSPARENCY_BLEND alone) serve
+#                                 no frame of this rig -- its list bits are BLEND | RASTER_TRANSPORT, final from the load, before and
+#                                 after the apply -- so applying at once misses nothing (measured on de96ac5b: DID-NOT-FAIL, applied at
+#                                 the edit's frame, held-frames 0, PIPELINE-DELAY delayed 11, no miss, skip or list-deferred use).
 #   Every hold rig (R7 residual review N1) also requires the route line: no held frame saw the routed instances move.
 #   Every -d3 rig and every control (delay 3) also requires "PIPELINE-DELAY ... delayed D" with D > 0 (the delay acted).
 # Last line "R7-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation, 1 otherwise, 2 usage.
@@ -124,7 +128,7 @@ case $RIG in
   hold-nb-glass) run glass H-nb-glass pass env $VAL $BIN $HB $OVF --material-scenario route-toggle/hold=nb-glass || ok=0;; # R7 residual review N1
   hold-nb-glass-d3) MIN_HELD=3 DELAYED=1 run glass H3-nb-glass pass env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=nb-glass || ok=0;;
   hold-nb-glass-control)
-    DELAYED=1 run glass HC3-nb-glass fail env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=nb-glass --debug-transparency-corrupt blend-gate-off || ok=0;;
+    DELAYED=1 run glass HC3-nb-glass fail-route env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=nb-glass --debug-transparency-corrupt held-unroute || ok=0;;
   hold-nb-glass-unroute)
     run glass HU-nb-glass fail-route env $VAL $BIN $HB $OVF --material-scenario route-toggle/hold=nb-glass --debug-transparency-corrupt held-unroute || ok=0;;
   hold-sheen-lag) # R7 residual review 1
