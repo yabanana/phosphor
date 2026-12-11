@@ -183,8 +183,11 @@ fi
 # --- 1. self-test ---------------------------------------------------------------
 log="$out_dir/self-test.log"
 status=0
+# F16 closure decision D1: --no-pipeline-archive under shader validation (the app disables the archive then anyway); no
+# --pipeline-sync: --debug-hot-reload is refused under it (PipelineCache::reload), so every shader-validated run of this script
+# compiles asynchronously and judges log lines and the app's own capture self-test, never an image comparison.
 MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog \
-    "$app" --bench 3 --frames 90 --warmup 0 --no-ui --capture "$out_dir/self-test.png" \
+    "$app" --bench 3 --frames 90 --warmup 0 --no-ui --no-pipeline-archive --capture "$out_dir/self-test.png" \
     --debug-hot-reload "$probe" --debug-split-encoding --debug-async-compute --debug-graph-transients \
     >"$log" 2>&1 || status=$?
 n=$(unexpected "$log")

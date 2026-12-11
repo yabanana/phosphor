@@ -21,6 +21,7 @@ Validation Enabled
 ^\[WARN\].*Transparent draw skipped: 
 ^TRANSPARENCY-GATE held-frames 
 ^TRANSPARENCY-ACTIVATION frame 
+^TRANSPARENCY-ROUTE-HOLD edits [0-9]+ \| placements [0-9]+ \| held-last [0-9]+$
 ^\[WARN\].*Transparent order kernel .* threads per threadgroup, needs 
 ^\[WARN\].*overflow skip not served \(skip pipeline not final\)
 ^PARTICLES checks [0-9]+ \| failures 0 \| PASS$
@@ -35,6 +36,7 @@ Validation Enabled
 ^\[WARN\].*: overflow skip not served \(--debug-transparency-corrupt overflow-opaque\); transparent instances are drawn opaque by this pass if the frame overflows$
 ^LOBE-GUIDE check frame [0-9]+ \| pixels [0-9]+ extended [0-9]+ base [0-9]+ unverified [0-9]+ \| PASS$
 ^LOBE-GUIDE check frame [0-9]+ \| scene has no material features: guide not allocated \| PASS$
+^LOBE-GUIDE-ALLOCATION frame [0-9]+ \| cause activation \| allocations [0-9]+-[0-9]+ \| bytes [0-9]+ \| measured [01]$
 ^[0-9-]+ [0-9:.]+ phosphor\[[0-9]+:[0-9]+\] Render Pipeline with Descriptor Validation$
 ^[0-9-]+ [0-9:.]+ phosphor\[[0-9]+:[0-9]+\] Render Pipeline Descriptor for Specialization Validation$
 ^[0-9-]+ [0-9:.]+ phosphor\[[0-9]+:[0-9]+\] Render Pipeline by Specialization with Descriptor Validation$

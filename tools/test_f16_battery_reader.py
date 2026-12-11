@@ -13,6 +13,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime
 from pathlib import Path
 
@@ -437,6 +438,28 @@ class ManifestValidation(Base):
         own =asynchronous | {"argv": ["{LOCK}", "zsh", "-c", "{BIN} --no-pipeline-archive --capture {STEP}/a.png; cmp {STEP}/a.png ref.png"],
                               "lock": "gpu_lock"}
         self.assertProblem(self.mutate(add(own))[0], "02.c", "compares images itself")
+
+    # closure attempt 7 (WP D1): check-manifest also reads the scripts a step runs (tools/test_f16_sv_scripts.py holds the scanner's cases)
+    def test_a_script_that_sets_shader_validation_is_checked(self):
+        def tool(text):
+            def setup(root):
+                (root / "tools").mkdir(exist_ok=True)
+                (root / "tools/sv_tool.py").write_text(text)
+            return setup
+        bad = 'import os, subprocess\nsubprocess.run(["phosphor", "--capture", "a.png"], env=dict(os.environ, MTL_SHADER_VALIDATION="1"))\n'
+        step = command("02.c", ["{LOCK}", "zsh", "-c", "python3 -I tools/sv_tool.py {BIN}"], lock="gpu_lock")
+        self.assertProblem(self.mutate(self.add_02(step), setup=tool(bad))[0], "02.c", "tools/sv_tool.py:2", "not in SV_SCRIPTS")   # negative
+        self.assertEqual(self.mutate(self.add_02(step), setup=tool(bad.replace("MTL_SHADER_VALIDATION", "MTL_DEBUG_LAYER")))[0], [])
+        hot = 'import os, subprocess\nENV = dict(os.environ, MTL_SHADER_VALIDATION="1")\nsubprocess.run(["phosphor", "--no-pipeline-archive"], env=ENV)\n'
+        registry = {"tools/sv_tool.py": {"sites": 1, "async_when": True, "why": "fixture: hot reload"}}
+        declared = dict(step, **{"async": True, "async_why": "fixture: --debug-hot-reload is refused under --pipeline-sync",
+                                 "sv_script": "tools/sv_tool.py:2"})
+        with mock.patch.dict(fb.SV_SCRIPTS, registry):
+            self.assertProblem(self.mutate(self.add_02(step), setup=tool(hot))[0], "02.c", "asynchronous branch", "sv_script")
+            self.assertEqual(self.mutate(self.add_02(declared), setup=tool(hot))[0], [])
+        self.assertProblem(self.mutate(self.add_02(dict(declared, sv_script="tools/sv_tool.py")))[0], "02.c", "sv_script must be")
+        no_async = {k: v for k, v in declared.items() if k not in ("async", "async_why")}
+        self.assertProblem(self.mutate(self.add_02(no_async))[0], "02.c", "sv_script names the script of an async step")
 
     def test_f16_run_sharing_a_key_with_rows_json(self):
         run = entry("01a.r", row=18, phase="post", anchor="Run the exactness capture twice", type="f16-run", only=["k1"], out="row18", expect="green")

@@ -13,9 +13,16 @@ this file imports and reuses (no copy of their code).  Rigs (the app arguments a
   deferral    the rule of directive R20: ras-volume-toggle WITHOUT --pipeline-sync and with --no-pipeline-archive: every frame of a 120-frame
               capture sequence equals, 0 px, the F15-glass state (`/state=opaque`), the raster state (`/state=blend`) or the frame with the
               slab deferred (`/state=absent`: the Transparency pass is present, only the surface draw is skipped, the composite leaves every
-              uncovered pixel untouched), `opaque_depth_deferred_frames_total` and `deferred_draws` above 0, no validation message, no fallback
-              draw outside F15's load transients (decision D8: named by PHOSPHOR_TRACE_FALLBACK_USE, F15_TRANSIENT_SITES below); and the `declared` run (brief 27b R14: a declared routed volume never defers) with both counters 0.
-              Control pipeline-sync adds `--pipeline-sync` to the sequence only: nothing defers, the gate must fail.
+              uncovered pixel untouched), `opaque_depth_deferred_frames_total`, `deferred_draws` and the absent frames above 0, no validation
+              message, no fallback draw outside F15's load transients (decision D8: named by PHOSPHOR_TRACE_FALLBACK_USE, F15_TRANSIENT_SITES
+              below); and the `declared` run (brief 27b R14: a declared routed volume never defers) with both counters 0.
+              F16 R7: the routed hold (SceneStore::routeCovered: a routed volume applies only once the copy's pipeline is final; a held one
+              prewarms it) makes that deferral unreachable in the product, so the sequence `seq` runs with the TEST switch
+              --debug-route-depth-unheld (only the hold's copy term and the held prewarm dropped: the order before R7), which reaches a
+              deferred frame by construction.  The product sequence `held` (same command, no switch) proves the replacement: every frame
+              the F15-glass or the raster state (none absent), `opaque_depth_deferred_frames_total` 0, at least one routed hold
+              (TRANSPARENCY-ROUTE-HOLD edits) and one raster frame, the same fallback rule.
+              Control pipeline-sync adds `--pipeline-sync` to `seq` only: nothing defers, the gate must fail.
 
 Exit status: 0 gate met, 1 gate failed, 2 usage, 3 invalid run (a crash, a signal, a timeout, an exhausted budget, a missing or wrong EXIT line,
 an unreadable output, ANY exception after the argument checks, a failure to write summary.json).  OUTDIR/summary.json is written for 0, 1 and 3:
@@ -66,6 +73,10 @@ REFERENCE_FRAME = 7
 FALLBACK_TRACE = {"PHOSPHOR_TRACE_FALLBACK_USE": "1"}
 FALLBACK_USE = re.compile(r"Pipeline fallback use \d+: (.+)$", re.M)
 F15_TRANSIENT_SITES = ("feature pipelines (material union)", "transmission pipelines (full payload, slot 1)")
+# F16 R7 regression (HARV, 6ced72eb): the TEST switch that drops only the routed hold's depth-copy term and the held prewarm of the copy
+# (src/core/launch_options.h), and the routed holds' exit line (allowlisted: tools/testdata/metal_log_allowlist.txt).
+UNHELD = "--debug-route-depth-unheld"
+ROUTE_HOLD_LINE = re.compile(r"^TRANSPARENCY-ROUTE-HOLD edits (\d+) \| placements \d+ \| held-last \d+$", re.M)
 
 
 def app(scenario=SCENARIO):
@@ -151,22 +162,54 @@ def run_reference(ctx, state):
     return ag.digest(ag.frame_path(folder, REFERENCE_FRAME))
 
 
+def run_sequence(ctx, name, extra):
+    """One 120-frame toggle sequence of APP (no --pipeline-sync, --no-pipeline-archive, the fallback trace) into OUTDIR/<name>, its report
+    in OUTDIR/report.json (`seq`) or OUTDIR/<name>/report.json; returns (folder, report path, log text)."""
+    folder = ctx.out / name
+    folder.mkdir(parents=True, exist_ok=True)
+    ag.clear_frames(folder)
+    report_path = ctx.out / "report.json" if name == "seq" else folder / "report.json"
+    report_path.unlink(missing_ok=True)
+    argv = [ctx.binary, *APP, "--frames", str(SEQUENCE_FRAMES), "--warmup", "0", "--no-ui", "--no-vsync", "--no-pipeline-archive",
+            "--material-toggle-every", TOGGLE_EVERY, *extra, "--capture-sequence", str(folder), "--report", str(report_path)]
+    _, log = ag.run_engine(ctx, name, argv, folder, debug_layer=True, extra_env=FALLBACK_TRACE)
+    ag.require_frames(name, folder, SEQUENCE_FRAMES)
+    return folder, report_path, log
+
+
+def fallback_problems(name, report, log):
+    """Decision D8: every fallback draw of a sequence is named by the trace and is one of F15's load transients."""
+    fallback = ag.fallback_draws(report)
+    sites = [site.strip() for site in FALLBACK_USE.findall(log)]
+    other = sorted({site for site in sites if site not in F15_TRANSIENT_SITES})
+    problems = []
+    if len(sites) != fallback:
+        problems.append(f"{name}: pipelines.measured.fallbackDraws {fallback}, but the fallback trace names {len(sites)} use(s)")
+    if other:
+        problems.append(f"{name}: pipelines.measured.fallbackDraws {fallback}: fallback use outside F15's load transients ({', '.join(other)})")
+    return fallback, {site: sites.count(site) for site in sorted(set(sites))}, problems
+
+
+def route_holds(log):
+    """The routed holds of a run: the `edits` of its TRANSPARENCY-ROUTE-HOLD line (src/app/engine_f16_oit.cpp finishF16Oit; printed only
+    when a routed hold started), 0 without the line."""
+    found = ROUTE_HOLD_LINE.findall(log)
+    return int(found[-1]) if found else 0
+
+
 def judge_deferral(ctx, rig, control):
     published = ctx.state["published"]
     reasons = []
-    folders = [ctx.out / "seq", ctx.out / "declared", *(ctx.out / f"ref-{state}" for state in ag.STATES)]
-    sequence = ctx.out / "seq"
-    sequence.mkdir(parents=True, exist_ok=True)
-    ag.clear_frames(sequence)
-    report_path = ctx.out / "report.json"
-    report_path.unlink(missing_ok=True)
-    argv = [ctx.binary, *APP, "--frames", str(SEQUENCE_FRAMES), "--warmup", "0", "--no-ui", "--no-vsync", "--no-pipeline-archive",
-            "--material-toggle-every", TOGGLE_EVERY]
-    if control == "pipeline-sync":
-        argv.append("--pipeline-sync")  # the control: with the compiles on the render thread nothing is deferred
-    argv += ["--capture-sequence", str(sequence), "--report", str(report_path)]
-    _, sequence_log = ag.run_engine(ctx, "seq", argv, sequence, debug_layer=True, extra_env=FALLBACK_TRACE)
-    ag.require_frames("seq", sequence, SEQUENCE_FRAMES)
+    folders = [ctx.out / "seq", ctx.out / "held", ctx.out / "declared", *(ctx.out / f"ref-{state}" for state in ag.STATES)]
+    # The deferral sequence: R7's routed hold makes R20's routed-volume deferral unreachable in the product (a routed volume applies only
+    # once the copy's pipeline is final, and a held one prewarms it), so the deferral path -- the volume's draw skipped while its copy
+    # compiles, the composite leaving the uncovered pixels untouched -- is exercised through the TEST --debug-route-depth-unheld (the order
+    # before R7).  By construction: nothing requests the copy before the flip that applies the slab (no routed volume at the load, no held
+    # prewarm, no particles), and a request made in a frame is final at the earliest at the next PipelineCache::beginFrame.
+    extra = [UNHELD] + (["--pipeline-sync"] if control == "pipeline-sync" else [])  # the control: compiled on the render thread, nothing defers
+    sequence, report_path, sequence_log = run_sequence(ctx, "seq", extra)
+    # The product sequence (no TEST switch): the routed hold replaces the deferral.
+    held, held_report_path, held_log = run_sequence(ctx, "held", [])
     digests = {state: run_reference(ctx, state) for state in ag.STATES}
     if len(set(digests.values())) != len(ag.STATES):
         raise ag.InvalidRun("the three reference images do not differ pairwise")
@@ -180,17 +223,35 @@ def judge_deferral(ctx, rig, control):
     report = ag.read_json(report_path)
     deferred_total = ag.required(report, "transparency", "opaque_depth_deferred_frames_total")
     deferred_draws = ag.required(report, "transparency", "deferred_draws")
-    fallback = ag.fallback_draws(report)
-    published.update({"opaque_depth_deferred_frames_total": deferred_total, "deferred_draws": deferred_draws, "fallback_draws": fallback})
-    if deferred_total == 0 or deferred_draws == 0:
-        reasons.append(f"the deferral was not exercised: opaque_depth_deferred_frames_total {deferred_total}, deferred_draws {deferred_draws}")
-    sites = [site.strip() for site in FALLBACK_USE.findall(sequence_log)]
-    published["fallback_sites"] = {site: sites.count(site) for site in sorted(set(sites))}
-    other = sorted({site for site in sites if site not in F15_TRANSIENT_SITES})
-    if len(sites) != fallback:
-        reasons.append(f"pipelines.measured.fallbackDraws {fallback}, but the fallback trace names {len(sites)} use(s)")
-    if other:
-        reasons.append(f"pipelines.measured.fallbackDraws {fallback}: fallback use outside F15's load transients ({', '.join(other)})")
+    fallback, sites, problems = fallback_problems("seq", report, sequence_log)
+    published.update({"opaque_depth_deferred_frames_total": deferred_total, "deferred_draws": deferred_draws, "fallback_draws": fallback,
+                      "fallback_sites": sites})
+    if deferred_total == 0 or deferred_draws == 0 or published["classes"]["absent"] == 0:
+        # deferred_draws also counts held frames (a held routed delta is a held frame): the absent frames prove the skipped draw itself
+        reasons.append(f"the deferral was not exercised: opaque_depth_deferred_frames_total {deferred_total}, deferred_draws {deferred_draws}, "
+                       f"absent frames {published['classes']['absent']}")
+    reasons += problems
+    # The product sequence: every frame is the F15-glass or the raster state (never the deferred one), the copy never deferred, and the
+    # routed hold carried the flip (at least one held edit: the copy is first requested by the held prewarm, after the sync that held it).
+    held_classes = [by_digest.get(ag.digest(ag.frame_path(held, index)), "neither") for index in range(SEQUENCE_FRAMES)]
+    held_report = ag.read_json(held_report_path)
+    held_total = ag.required(held_report, "transparency", "opaque_depth_deferred_frames_total")
+    held_fallback, held_sites, held_problems = fallback_problems("held", held_report, held_log)
+    held_edits = route_holds(held_log)
+    published["held"] = {"classes": {kind: held_classes.count(kind) for kind in (*ag.STATES, "neither")},
+                         "opaque_depth_deferred_frames_total": held_total,
+                         "deferred_draws": ag.required(held_report, "transparency", "deferred_draws"), "route_hold_edits": held_edits,
+                         "fallback_draws": held_fallback, "fallback_sites": held_sites,
+                         "unexpected_frames": [index for index, kind in enumerate(held_classes) if kind in ("absent", "neither")][:16]}
+    counts = published["held"]["classes"]
+    if counts["absent"] or counts["neither"]:
+        reasons.append(f"held: {counts['absent']} deferred and {counts['neither']} unmatched frame(s) in the product sequence "
+                       f"(first frame {published['held']['unexpected_frames'][0]}): the routed hold must replace the deferral")
+    if held_total != 0:
+        reasons.append(f"held: opaque_depth_deferred_frames_total {held_total} in the product sequence, expected 0 (the hold waits for the copy)")
+    if held_edits == 0 or counts["blend"] == 0:
+        reasons.append(f"held: the routed hold was not exercised (route-hold edits {held_edits}, raster frames {counts['blend']})")
+    reasons += held_problems
     # The declared run (brief 27b R14, review decision 2): a declared routed volume never defers, so the load prewarm must hold.
     declared = ctx.out / "declared"
     declared.mkdir(parents=True, exist_ok=True)

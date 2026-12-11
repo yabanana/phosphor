@@ -219,6 +219,33 @@ class MetalTest(RunDirCase):
         self.assertEqual(result['unmatched_sample'], [line])
         self.assertFalse(any(p.search(line) for p in C.load_allowlist()))
 
+    def test_r7_informational_lines_pass_and_r7_verdict_lines_do_not(self):
+        # F16 R7 regression (HARV, ras-volume-toggle@deferral RED on 6ced72eb): the R7 lines in the formats src/app/engine_f16_oit.cpp
+        # finishF16Oit and src/app/engine.cpp print.  Informational by design, printed without any debug flag (allowlisted, like
+        # TRANSPARENCY-GATE / TRANSPARENCY-ACTIVATION): the routed holds' counters and a run-time lobe guide activation.
+        informational = ('TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0',
+                         'TRANSPARENCY-ROUTE-HOLD edits 12 | placements 3 | held-last 1',
+                         'LOBE-GUIDE-ALLOCATION frame 41 | cause activation | allocations 812-815 | bytes 33177600 | measured 0',
+                         'LOBE-GUIDE-ALLOCATION frame 200 | cause activation | allocations 9-9 | bytes 1024 | measured 1')
+        for line in informational:
+            self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\n' + line + '\nEXIT 0\n')), line)
+        # Verdict, anomaly or debug-flag lines (R7 rigs and --debug-* only) stay unexpected messages; so does anything riding on an
+        # allowlisted prefix (the patterns are anchored at both ends).
+        flagged = ('TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0 | FAIL',
+                   'TRANSPARENCY-ROUTE-HOLD edits x | placements 0 | held-last 0',
+                   'LOBE-GUIDE-ALLOCATION frame 41 | cause growth | allocations 812-815 | bytes 33177600 | measured 0',
+                   'LOBE-GUIDE-ALLOCATION frame 41 | cause activation | allocations 812-815 | bytes 33177600 | measured 2',
+                   'ROUTE-HOLD FAIL thick add-frame 20 still held at frame 60 (bound 40 frames)',
+                   'ROUTE-HOLD thick add-frame 20 applied-frame 22 held-observed 2',
+                   'ROUTE-LATE FAIL add-frame 20 still held at frame 60 (bound 40 frames)',
+                   'ROUTE-LATE add-frame 20 applied-frame 22 unroute-frame 23 held-observed 2',
+                   'PIPELINE-DELAY frames 3 | delayed 12 | pending 0 | abandoned-twins 0',
+                   'BLEND-GATE-LAG frames 40 | lagged 40 | split 40',
+                   'ACTIVATION RIG TIMEOUT key=activation-toggle held=1 frame=599 (the run ended)')
+        for line in flagged:
+            result = C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\n' + line + '\nEXIT 0\n'))
+            self.assertEqual(result and result['unmatched_sample'], [line], line)
+
     def test_allowlisted_log_is_clean_and_nonzero_exit_is_not(self):
         self.assertIsNone(C.collect_metal(self.dir, self.log('[INFO] x\nBENCH 1\nEXIT 0\n')))
         self.assertEqual(C.collect_metal(self.dir, self.log('[INFO] x\nEXIT 3\n'))['unmatched_count'], 1)

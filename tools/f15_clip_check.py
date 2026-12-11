@@ -329,8 +329,10 @@ def case_table(out, binary, control_seeds=CONTROL_DEFAULT_SEEDS):
                    "--post", "--upscaler", "native", "--resolution", RESOLUTION, "--frames", str(frames), "--warmup", "0",
                    "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--debug-lighting", "1",
                    # Synchronous pipelines for EVERY capture (a cold compiler cache once let a capture draw with fallback variants);
-                   # functional() rejects a capture whose last pipeline summary still reports fallback draws.
-                   "--pipeline-sync",
+                   # functional() rejects a capture whose last pipeline summary still reports fallback draws.  --no-pipeline-archive:
+                   # every case runs under shader validation (run_cases), where Metal rejects archive lookups (the app disables the
+                   # archive then; passed explicitly by F16 closure decision D1, no change of behaviour).
+                   "--pipeline-sync", "--no-pipeline-archive",
                    "--capture-linear-sequence", str(folder / "linear"), "--capture-linear-signal", "hdr",
                    "--report", str(folder / "report.json"), *extra]
         return {"name": name, "kind": "clip", "frames": frames, "command": command, "env": env or {},
@@ -347,8 +349,9 @@ def case_table(out, binary, control_seeds=CONTROL_DEFAULT_SEEDS):
                    "--capture-linear-signal", "hdr", "--report", str(folder / "report.json"),
                    # Bit comparisons: every pipeline is final before the first frame, so the captured frame never
                    # depends on worker compile time (a loaded machine let run 1 capture with fallback pipelines while
-                   # the repeat, with a warm shader cache, did not; 2026-11-13).  The rendering is unchanged.
-                   "--pipeline-sync",
+                   # the repeat, with a warm shader cache, did not; 2026-11-13).  The rendering is unchanged.  --no-pipeline-archive:
+                   # shader validation (run_cases), F16 closure decision D1 (no change of behaviour).
+                   "--pipeline-sync", "--no-pipeline-archive",
                    *(["--adaptive-shading"] if adaptive else [])]
         return {"name": name, "kind": "adapt", "scenario": scenario, "adaptive": adaptive, "command": command,
                 "env": {}, "folder": str(folder)}

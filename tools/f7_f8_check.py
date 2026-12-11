@@ -41,7 +41,11 @@ def main():
         env=os.environ.copy()
         for key in ('MTL_DEBUG_LAYER','MTL_SHADER_VALIDATION','MTL_DEBUG_LAYER_WARNING_MODE'):env.pop(key,None)
         if validation:env.update(MTL_DEBUG_LAYER='1',MTL_SHADER_VALIDATION='1',MTL_DEBUG_LAYER_WARNING_MODE='nslog')
-        result=run_checked([app,*common,*flags],args.out/(name+'.log'),expected=expected,required=required,env=env,timeout=120)
+        # F16 closure decision D1: a shader-validated run passes --no-pipeline-archive (archive lookups are rejected under shader
+        # validation) and --pipeline-sync (its captures, compared exactly below, come from final pipelines, never from a validated
+        # compile still running); the unvalidated runs (clips, held-out views) are unchanged.
+        sv=['--no-pipeline-archive','--pipeline-sync'] if validation else []
+        result=run_checked([app,*common,*flags,*sv],args.out/(name+'.log'),expected=expected,required=required,env=env,timeout=120)
         results.append({'name':name,'passed':result['passed'],'status':name+'.log.status.json'})
         print(('PASS' if result['passed'] else 'FAIL')+': '+name,flush=True)
         if not result['passed']:raise RuntimeError(str(result['failures']))

@@ -2167,6 +2167,15 @@ class GpuHold(TmpCase):
     """F16.46 (WP EXCL review, coordinator decision 2026-12-07): every GPU job of a correctness row runs inside `tools/heavy_lock.py run
     --weight 2`, so no build (weight 1) overlaps it (module docstring "GPU hold")."""
 
+    def setUp(self):
+        super().setUp()
+        # Closure attempt 7 (WP D1, device run of 10.10): these cases test a process that holds no GPU lock yet; the battery runs
+        # f6_check's ctest inside its weight-2 GPU hold, whose F16_HEAVY_LOCK_WEIGHT=2 makes the tools (rightly) skip their own lock.
+        env = unittest.mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+
     def heavy(self, holder, private=False):
         words = ["python3", "-I", f"{REPO}/tools/heavy_lock.py", "run", "--weight", "2", "--holder", f"battery:gpu:{holder}",
                  "--timeout", str(fb.GPU_HOLD_WAIT_SECONDS)]   # review 2 of WP EXCL, finding 4: the wait for the hold is bounded
