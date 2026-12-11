@@ -379,6 +379,15 @@ class Commands(Env):
 
 
 class Runs(Env):
+    def setUp(self):
+        super().setUp()
+        # Closure attempt 7 (WP D1, device run of 10.10): these cases test a process that holds no GPU lock yet; the battery runs
+        # f6_check's ctest inside its weight-2 GPU hold, whose F16_HEAVY_LOCK_WEIGHT=2 makes the tools (rightly) skip their own lock.
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+
     def test_red_state_run_and_evaluate_confirm_red_and_green_exits_1(self):
         out = self.out()
         self.assertEqual(self.main("--run", "--expect", "red", "--out", str(out)), 0, self.stderr + self.stdout)

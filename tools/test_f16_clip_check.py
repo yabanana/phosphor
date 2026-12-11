@@ -131,6 +131,9 @@ class Runner(unittest.TestCase):
                                            "F16_GPU_LOCK_POLL": "0.01"})
         env.start()
         self.addCleanup(env.stop)
+        # Closure attempt 7 (WP D1, device run of 10.10): these cases test a process that holds no GPU lock yet; the battery runs
+        # f6_check's ctest inside its weight-2 GPU hold, whose F16_HEAVY_LOCK_WEIGHT=2 makes the tools (rightly) skip their own lock.
+        os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
         self.counter = 0
 
     def cases(self, out, binary):
