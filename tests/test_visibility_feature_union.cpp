@@ -3575,3 +3575,66 @@ TEST_CASE("F16 R7 residual review N1: route-toggle/hold=nb-glass keeps the drawn
         bench.teardown(ecs, scene);
     }
 }
+
+TEST_CASE("F16 R7 final review 1: a held whole edit never holds the cull class -- a double-sided flip with a pending whole hold") {
+    const auto doubleSided = [](const World& w, u32 index) { return (w.store.materials()[index].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u; };
+    SUBCASE("the held edit itself flips doubleSided (the flip forces a rebuild with the BLEND gate closed)") {
+        HoldScene h;
+        REQUIRE_FALSE(doubleSided(h.w, h.pane));
+        const GPUMaterial drawn = h.w.store.materials()[h.pane];
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) {
+            d.base.alphaMode   = MaterialAlphaMode::Blend;
+            d.base.doubleSided = true;
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f};
+        });
+        syncChecked(h.w); // the buckets of the pane's instance follow the applied record's flag
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(doubleSided(h.w, h.pane));                                                   // the cull class is not held
+        CHECK((h.w.store.materials()[h.pane].flags & ~MATERIAL_FLAG_DOUBLE_SIDED) == drawn.flags); // the rest as drawn
+        syncChecked(h.w); // a later sync with no edit: no second rebuild, still consistent
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w); // the release changes no cull class
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(doubleSided(h.w, h.pane));
+        CHECK((h.w.store.materials()[h.pane].flags & MATERIAL_FLAG_BLEND) != 0u);
+    }
+    SUBCASE("a later edit flips doubleSided while the whole hold is pending") {
+        HoldScene h;
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f};
+        });
+        syncChecked(h.w);
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        REQUIRE_FALSE(doubleSided(h.w, h.pane));
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) { d.base.doubleSided = true; });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(doubleSided(h.w, h.pane));
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(doubleSided(h.w, h.pane));
+    }
+    SUBCASE("an entity's own record held whole with a doubleSided flip (no rebuild): the record carries its component's flag") {
+        HoldScene h;
+        const EntityID own = h.w.own(false, 0u); // opaque transmissive, single-sided
+        syncChecked(h.w);
+        h.w.store.setBlendGate(false);
+        {
+            MaterialComponent& mc = h.w.ecs.getComponent<MaterialComponent>(own);
+            mc.blend       = true;
+            mc.doubleSided = true;
+            mc.extension   = std::make_shared<MaterialDescription>(describe(Row{"own", true, true, false, SHEEN}));
+        }
+        syncChecked(h.w);
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        const u32 slot = h.w.store.instances()[h.w.store.slotOf(own)].materialIndex; // the own slot the instance draws with
+        CHECK(doubleSided(h.w, slot));
+        CHECK((h.w.store.materials()[slot].flags & MATERIAL_FLAG_BLEND) == 0u);
+    }
+}

@@ -256,6 +256,7 @@ struct SceneStore::Impl {
     bool debugIgnoreDrawn_ = false; // R7 residual review 2's control (setDebugIgnoreDrawn)
     bool debugUnrouteHeld_ = false; // R7 residual review N1's control (setDebugUnrouteHeld)
     u32 buildEntity_ = NONE;
+    bool keepOwnSlot_ = false; // R7 final review: reconcile re-places the entity with its MaterialComponent (unplace keeps the own slot)
     u32 heldRouteCount_ = 0;
     std::vector<u32> heldEntities_;
     u64 routeHoldEdits_ = 0, routeHoldPlacements_ = 0;
@@ -682,6 +683,15 @@ struct SceneStore::Impl {
             if (data) h = *data;
             else if (fresh) h = mirrorContent(idx); // R7 residual review N1: the desired content is the applied one
             h.record = in;
+            // R7 final review, item 1: except the cull class -- a hold never holds DOUBLE_SIDED (no route form, no pipeline bit).  An
+            // instance's bucket takes its cull class from the applied record of the material it is drawn with (decide(); review item 5
+            // for a held placement: its previous material), so the applied record always carries the desired flag: a library flip
+            // reaches here only inside the rebuild it forces (decide() runs after the library), an own slot's bucket follows its
+            // MaterialComponent.  The release then changes no cull class.
+            if ((cur.flags ^ in.flags) & MATERIAL_FLAG_DOUBLE_SIDED) {
+                cur.flags ^= MATERIAL_FLAG_DOUBLE_SIDED;
+                markMat(idx);
+            }
             return;
         }
         heldData_.erase(idx);
@@ -1127,7 +1137,11 @@ struct SceneStore::Impl {
             }
         }
         // F16 R7 residual: a held placement drawn with its own material slot (its MaterialComponent removed) keeps it until released.
-        if (const Ent& held = ent_[e]; !(held.routeHeld && held.matSlot != NONE && held.heldMat == libRegion_ + held.matSlot)) freeMaterial(e);
+        // R7 final review (found with item 1): so does an entity re-placed in the same reconcile with its MaterialComponent (a new bucket
+        // key: a double-sided or mirror flip, another mesh) -- a fresh slot would lose the slot's applied record and held state (a whole
+        // hold would keep the fresh slot's empty record).
+        if (const Ent& held = ent_[e]; !(held.routeHeld && held.matSlot != NONE && held.heldMat == libRegion_ + held.matSlot) && !keepOwnSlot_)
+            freeMaterial(e);
         Ent& en = ent_[e];
         if (en.parent != NONE) adjustLive(en.parent, -1);
         --depthCount_[en.d.depth];
@@ -1305,7 +1319,11 @@ struct SceneStore::Impl {
         const u32 oldSlot = ent_[e].slot;
         applyRouteHold(e, nd, oldSlot != NONE && (instances_[oldSlot].flags & INSTANCE_FLAG_VALID) ? instances_[oldSlot].materialIndex : NONE);
 
-        if (ent_[e].slot != NONE && (!nd.want || nd.key != od.key)) unplace(e);
+        if (ent_[e].slot != NONE && (!nd.want || nd.key != od.key)) {
+            keepOwnSlot_ = nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace)
+            unplace(e);
+            keepOwnSlot_ = false;
+        }
         ent_[e].d = nd;
         if (ent_[e].slot == NONE) {
             if (nd.want) place(e);
@@ -1929,6 +1947,8 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             if ((whole != nullptr) != keepsForm) return fmt("material %u: held whole iff it adds a routed form or its drawn record is routed", idx);
             if (whole) {
                 if (!sameBytes(whole->record, exp)) return fmt("material %u: held desired record differs", idx);
+                if ((materials_[idx].flags ^ exp.flags) & MATERIAL_FLAG_DOUBLE_SIDED) // R7 final review, item 1: never the cull class
+                    return fmt("material %u: held record's double-sided flag differs from the desired one", idx);
                 return {};
             }
             exp.flags = (exp.flags & ~ROUTE_FORM_BITS) | (materials_[idx].flags & ROUTE_FORM_BITS);
