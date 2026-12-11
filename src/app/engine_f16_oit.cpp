@@ -381,7 +381,9 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     // covers everything (nothing held).
     const bool gateOff = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF;
     if (gateOff || !transparency_ || !mesh_ || !store_->transmissionRoutingEnabled()) return {gateOff || f16GateOpen_, ~0u, true};
-    const bool depthCopyFinal = depthCopy_ && depthCopy_->pipelinesFinal();
+    // TEST --debug-route-depth-unheld (ras-volume-toggle@deferral): the half does not wait for the copy, so a routed volume applies before
+    // its first frame requests the copy and R20's deferral covers the compile (the order before R7; unreachable in the product).
+    const bool depthCopyFinal = options_.debugRouteDepthUnheld || (depthCopy_ && depthCopy_->pipelinesFinal());
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     const u32  currentUnion    = store_->pipelineFeatureUnion();
     const u32  targetUnion     = transparentTargetUnion(facts, currentUnion); // requestLit's union once every held delta applies

@@ -290,6 +290,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needCount(out.debugPipelineDelay)) return false; // F16 R7 (third closing review, item 2)
         } else if (arg == "--debug-blend-gate-lag") {
             if (!needCount(out.debugBlendGateLag)) return false; // F16 R7 residual review 1
+        } else if (arg == "--debug-route-depth-unheld") {
+            out.debugRouteDepthUnheld = true; // F16 R7 (ras-volume-toggle@deferral: R20's routed-volume deferral, TEST)
         } else if (arg == "--debug-compile-storm") {
             out.debugCompileStorm = true;
         } else if (arg == "--frame-trace") {

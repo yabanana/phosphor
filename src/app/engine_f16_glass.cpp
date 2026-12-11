@@ -34,6 +34,8 @@ void Engine::initF16Glass() {
     if (visibility_) opaquePyramid_ = std::make_unique<OpaquePyramid>(*context_, *pipelines_); // ticket 23: creates and requests nothing too
     if (transparency_ && opaquePyramid_) transparency_->setPyramidSource(opaquePyramid_.get()); // F16 ticket 26: the raster transport's pyramid
     if (transparency_ && depthCopy_) transparency_->setDepthCopySource(depthCopy_.get()); // F16 ticket 27b: the foreground test's copy
+    if (options_.debugRouteDepthUnheld)
+        LOG_INFO("F16 TEST --debug-route-depth-unheld: routed volumes do not wait for the opaque depth copy (R20's deferral covers its compile)");
 }
 
 void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
@@ -53,8 +55,9 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
         opaquePyramid_->setRequested(options_.debugOpaquePyramid || (store_ && store_->rasterTransportInstances() > 0u));
         // F16 ticket 26 (brief 22's "Consequences"): a held routed edit prewarms the two pipelines the BLEND gate waits for (never the pass).
         if (store_ && store_->pendingRasterTransportInstances() > 0u) opaquePyramid_->prewarm(false);
-        // F16 R7 residual: a held delta that adds a routed volume boundary prewarms the copy's pipeline the routed half waits for.
-        if (store_ && store_->pendingRasterVolumeInstances() > 0u) depthCopy_->prewarm(false);
+        // F16 R7 residual: a held delta that adds a routed volume boundary prewarms the copy's pipeline the routed half waits for (not
+        // under the TEST --debug-route-depth-unheld, whose half does not wait for it: the copy's first consumer frame requests it, R20).
+        if (!options_.debugRouteDepthUnheld && store_ && store_->pendingRasterVolumeInstances() > 0u) depthCopy_->prewarm(false);
         opaquePyramid_->prepareFrame(renderWidth, renderHeight, options_.debugOpaquePyramidCorrupt);
     }
 }

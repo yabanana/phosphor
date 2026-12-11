@@ -94,6 +94,15 @@ namespace phosphor {
 //                      episode while the routed half decides alone (the state
 //                      "BLEND gate closed, routed half open"); the run prints
 //                      BLEND-GATE-LAG (0 = off)
+//   --debug-route-depth-unheld  TEST (F16 R7, ras-volume-toggle@deferral):
+//                      the routed hold does not wait for the opaque depth
+//                      copy's pipeline and a held routed volume does not
+//                      prewarm it -- the order before R7: a routed volume
+//                      applies once the routed gate opens, its first frame
+//                      requests the copy and R20's deferral (the volume's
+//                      draw skipped, transparency.deferred_draws) covers the
+//                      compile.  The product never reaches that deferral
+//                      (the hold replaces it); this keeps it testable
 //   --debug-mode N     start in debug view N (0 lit, 1 normals, 2 base colour;
 //                      the F1-F3 keys, for benchmark/capture runs)
 //   --force-variant N  the forward pass always draws with variant N of the
@@ -407,6 +416,7 @@ struct LaunchOptions {
     u32         debugPipelineXpcFail  = 0;    // --debug-pipeline-xpc-fail N (0 = off)
     u32         debugPipelineDelay    = 0;    // --debug-pipeline-delay N (0 = off; F16 R7)
     u32         debugBlendGateLag     = 0;    // --debug-blend-gate-lag N (0 = off; F16 R7 residual review 1)
+    bool        debugRouteDepthUnheld = false; // --debug-route-depth-unheld (F16 R7, TEST: R20's routed-volume deferral)
     bool        debugFlexiblePipelines = false;
     u32         debugMode      = 0;
     std::optional<u32> forceVariant;
