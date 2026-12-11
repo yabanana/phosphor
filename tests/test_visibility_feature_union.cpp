@@ -1879,6 +1879,14 @@ TEST_CASE("F16 R7 residual review: expediteAll exempts only the entries that exi
     CHECK(parse({"--debug-pipeline-delay", "3"}, error));
     CHECK(parse({"--debug-blend-gate-lag", "40"}, error)); // R7 residual review 1 (TEST)
     CHECK_FALSE(parse({"--debug-blend-gate-lag"}, error));
+    {   // F16 R7 (ras-volume-toggle@deferral): a TEST switch, off by default, compatible with --pipeline-sync (the rig's control)
+        const char* argv[] = {"phosphor", "--debug-route-depth-unheld", "--pipeline-sync"};
+        LaunchOptions on, off;
+        CHECK(parseLaunchOptions(3, argv, 8, on, error));
+        CHECK(on.debugRouteDepthUnheld);
+        CHECK(parseLaunchOptions(1, argv, 8, off, error));
+        CHECK_FALSE(off.debugRouteDepthUnheld);
+    }
     CHECK_FALSE(parse({"--debug-pipeline-delay", "3", "--pipeline-sync"}, error));
     CHECK(error.find("--pipeline-sync") != std::string::npos);
     CHECK(parse({"--pipeline-sync"}, error));
@@ -3139,7 +3147,9 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     // depth copy for routed volumes (SceneStore::routeCovered).
     CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=transparentTargetUnion(facts,currentUnion);") == 1u);
     CHECK(countOf(oit, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") == 1u); // the BLEND gate's lit terms
-    CHECK(countOf(oit, "constbooldepthCopyFinal=depthCopy_&&depthCopy_->pipelinesFinal();") == 1u);
+    // ras-volume-toggle@deferral: the TEST --debug-route-depth-unheld drops the copy term (and only it), never in the product.
+    CHECK(countOf(oit, "constbooldepthCopyFinal=options_.debugRouteDepthUnheld||(depthCopy_&&depthCopy_->pipelinesFinal());") == 1u);
+    CHECK(countOf(oit, "debugRouteDepthUnheld") == 1u);
     CHECK(countOf(oit, "transparentHeldEdits(") == 3u); // kernels, lit pair, twins
     CHECK(countOf(oit, "heldBlendMaterials>0u") == 0u);
     CHECK(countOf(engine, "store_->setRoutedBlendGate(true);") == 1u); // the load reopens both halves
@@ -3150,7 +3160,9 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(engine, "activeBench_->observeRoutedInstances(store_?store_->rasterTransportInstances():0u);"
                           "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);") == 1u);
     CHECK(countOf(engine, "store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_HELD_UNROUTE);") == 1u);
-    CHECK(countOf(glass, "if(store_&&store_->pendingRasterVolumeInstances()>0u)depthCopy_->prewarm(false);") == 1u);
+    CHECK(countOf(glass, "if(!options_.debugRouteDepthUnheld&&store_&&store_->pendingRasterVolumeInstances()>0u)depthCopy_->prewarm(false);") == 1u);
+    CHECK(countOf(glass, "options_.debugRouteDepthUnheld") == 2u); // the held prewarm and the start-up notice, nothing else
+    CHECK(countOf(engine, "debugRouteDepthUnheld") == 0u);
 }
 
 namespace {

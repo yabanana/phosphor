@@ -74,9 +74,24 @@ def schedule(frames=120, odd=None):
     return states
 
 
-def deferral_case(images=None, seq_report=None, declared_report=None, seq_log=(), refs=None, seq_exit=0):
+def held_schedule(frames=120, odd=None):
+    """The product sequence (F16 R7's routed hold): the F15-glass state through the held frame(s), then the raster state; never absent."""
+    states = ["opaque" if i < 20 else "blend" for i in range(frames)]
+    for index, image in (odd or {}).items():
+        states[index] = image
+    return states
+
+
+ROUTE_HOLD = "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0"  # src/app/engine_f16_oit.cpp finishF16Oit
+
+
+def deferral_case(images=None, seq_report=None, declared_report=None, seq_log=(), refs=None, seq_exit=0, held_images=None, held_report=None,
+                  held_log=(ROUTE_HOLD,)):
     runs = {"seq": {"images": schedule() if images is None else images, "report": report_of() if seq_report is None else seq_report,
                     "log": ["Validation Enabled", *seq_log], "exit": seq_exit},
+            "held": {"images": held_schedule() if held_images is None else held_images,
+                     "report": report_of(deferred_total=0, deferred_draws=1) if held_report is None else held_report,
+                     "log": ["Validation Enabled", *held_log]},
             "declared": {"report": report_of(deferred_total=0, deferred_draws=0) if declared_report is None else declared_report,
                          "log": ["Validation Enabled"]}}
     for state in STATES:
@@ -232,31 +247,72 @@ class Deferral(Env):
     DECLARED_TAIL = ["--frames", "8", "--warmup", "0", "--no-ui", "--no-vsync", "--no-pipeline-archive"]
 
     def expected_argv(self, pipeline_sync=False):
-        seq = app() + self.SEQUENCE_TAIL + (["--pipeline-sync"] if pipeline_sync else []) + ["--capture-sequence", str(self.out / "seq"),
-                                                                                              "--report", str(self.out / "report.json")]
+        # F16 R7: the deferral sequence carries the TEST switch that drops only the routed hold's depth-copy term (typed from
+        # src/core/launch_options.h); the product sequence `held` is the same command without it.
+        seq = app() + self.SEQUENCE_TAIL + ["--debug-route-depth-unheld"] + (["--pipeline-sync"] if pipeline_sync else []) + \
+            ["--capture-sequence", str(self.out / "seq"), "--report", str(self.out / "report.json")]
+        held = app() + self.SEQUENCE_TAIL + ["--capture-sequence", str(self.out / "held"), "--report", str(self.out / "held" / "report.json")]
         refs = [app(f"ras-volume-toggle/state={state}") + self.REFERENCE_TAIL + ["--capture-sequence", str(self.out / f"ref-{state}")]
                 for state in STATES]
         declared = app("ras-volume-toggle/state=blend") + self.DECLARED_TAIL + ["--report", str(self.out / "declared" / "report.json")]
-        return seq, refs, declared
+        return seq, held, refs, declared
 
     def test_every_frame_one_of_the_three_references_and_both_counters_positive_is_met(self):
         code, summary = self.run_rig("deferral", deferral_case())
         self.assert_verdict(code, summary, 0)
-        seq, refs, declared = self.expected_argv()
+        seq, held, refs, declared = self.expected_argv()
         records = self.argv_records()
-        self.assertEqual(len(records), 5)
-        for argv in (seq, *refs, declared):
+        self.assertEqual(len(records), 6)
+        for argv in (seq, held, *refs, declared):
             self.assertIn(argv, records)
         self.assertNotIn("--pipeline-sync", seq)   # the deferral run is WITHOUT --pipeline-sync, by construction
+        self.assertNotIn("--pipeline-sync", held)
+        self.assertNotIn("--debug-route-depth-unheld", held)   # the product sequence: no TEST switch
         self.assertNotIn("--pipeline-sync", declared)
+        self.assertNotIn("--debug-route-depth-unheld", declared)
         published = summary["published"]
         self.assertEqual(published["classes"], {"opaque": 19, "blend": 98, "absent": 3, "neither": 0})
         self.assertEqual(published["opaque_depth_deferred_frames_total"], 3)
         self.assertEqual(published["deferred_draws"], 3)
+        self.assertEqual(published["held"], {"classes": {"opaque": 20, "blend": 100, "absent": 0, "neither": 0},
+                                             "opaque_depth_deferred_frames_total": 0, "deferred_draws": 1, "route_hold_edits": 1,
+                                             "fallback_draws": 0, "fallback_sites": {}, "unexpected_frames": []})
         self.assertEqual(published["declared"], {"opaque_depth_deferred_frames_total": 0, "deferred_draws": 0})
         self.assertEqual(summary["reasons"], [])
-        self.assertTrue((self.out / "seq" / "engine.log").is_file())
-        self.assertTrue((self.out / "declared" / "engine.log").is_file())
+        for name in ("seq", "held", "declared"):
+            self.assertTrue((self.out / name / "engine.log").is_file())
+
+    def test_counters_without_an_absent_frame_are_not_a_deferral(self):
+        # deferred_draws also counts held frames (a held routed delta): only an absent frame proves the skipped draw
+        code, summary = self.run_rig("deferral", deferral_case(images=held_schedule()))
+        self.assert_verdict(code, summary, 1, "absent frames 0")
+
+    def test_the_product_sequence_must_never_show_the_deferred_state(self):
+        code, summary = self.run_rig("deferral", deferral_case(held_images=held_schedule(odd={20: "absent", 21: "absent"})))
+        self.assert_verdict(code, summary, 1, "held: 2 deferred and 0 unmatched frame(s) in the product sequence (first frame 20)")
+        self.assertEqual(summary["published"]["held"]["unexpected_frames"], [20, 21])
+        code, summary = self.run_rig("deferral", deferral_case(held_images=held_schedule(odd={70: "other"})))
+        self.assert_verdict(code, summary, 1, "held: 0 deferred and 1 unmatched frame(s) in the product sequence (first frame 70)")
+
+    def test_the_product_sequence_must_not_defer_the_copy(self):
+        code, summary = self.run_rig("deferral", deferral_case(held_report=report_of(deferred_total=2, deferred_draws=3)))
+        self.assert_verdict(code, summary, 1, "held: opaque_depth_deferred_frames_total 2")
+
+    def test_the_product_sequence_must_exercise_the_routed_hold(self):
+        for case in (deferral_case(held_log=()), deferral_case(held_log=("TRANSPARENCY-ROUTE-HOLD edits 0 | placements 1 | held-last 0",)),
+                     deferral_case(held_images=["opaque"] * 120)):
+            code, summary = self.run_rig("deferral", case)
+            self.assert_verdict(code, summary, 1, "held: the routed hold was not exercised")
+        code, summary = self.run_rig("deferral", deferral_case(held_log=("TRANSPARENCY-ROUTE-HOLD edits 3 | placements 0 | held-last 0",)))
+        self.assert_verdict(code, summary, 0)
+        self.assertEqual(summary["published"]["held"]["route_hold_edits"], 3)
+
+    def test_the_product_sequence_has_the_same_fallback_and_validation_rules(self):
+        code, summary = self.run_rig("deferral", deferral_case(held_report=report_of(deferred_total=0, deferred_draws=1, fallback=1)))
+        self.assert_verdict(code, summary, 1, "held: pipelines.measured.fallbackDraws 1, but the fallback trace names 0 use(s)")
+        line = "-[MTLDebugComputeCommandEncoder dispatchThreadgroups:] failed assertion `bad buffer'"
+        code, summary = self.run_rig("deferral", deferral_case(held_log=(ROUTE_HOLD, line)))
+        self.assert_verdict(code, summary, 1, "validation, held")
 
     def test_a_fourth_image_in_one_frame_fails_naming_the_frame(self):
         code, summary = self.run_rig("deferral", deferral_case(images=schedule(odd={50: "other"})))
@@ -294,8 +350,9 @@ class Deferral(Env):
         self.assertEqual(summary["published"]["fallback_sites"], {"feature pipelines (material union)": 2,
                                                                   "transmission pipelines (full payload, slot 1)": 1})
         traced = [json.loads(line) for line in (self.build / "env.jsonl").read_text().splitlines()]
-        self.assertEqual([value for argv, value in traced if str(self.out / "seq") in argv], ["1"])   # only the sequence is traced
-        self.assertEqual({value for argv, value in traced if str(self.out / "seq") not in argv}, {None})
+        sequences = (str(self.out / "seq"), str(self.out / "held"))
+        self.assertEqual([value for argv, value in traced if any(s in argv for s in sequences)], ["1", "1"])   # only the sequences are traced
+        self.assertEqual({value for argv, value in traced if not any(s in argv for s in sequences)}, {None})
 
     def test_a_traced_fallback_outside_the_material_union_fails_naming_its_site(self):
         # the RT sun's slot 0 serves the F16 blended casters: not one of F15's load transients
@@ -322,11 +379,12 @@ class Deferral(Env):
         counters_zero = report_of(deferred_total=0, deferred_draws=0)
         code, summary = self.run_rig("deferral", deferral_case(seq_report=counters_zero), control="pipeline-sync")
         self.assert_verdict(code, summary, 1, "not exercised")  # with --pipeline-sync nothing defers: the control fails the gate
-        seq, refs, declared = self.expected_argv(pipeline_sync=True)
+        seq, held, refs, declared = self.expected_argv(pipeline_sync=True)
         records = self.argv_records()
-        for argv in (seq, *refs, declared):
+        for argv in (seq, held, *refs, declared):
             self.assertIn(argv, records)
         self.assertIn("--pipeline-sync", seq)
+        self.assertNotIn("--pipeline-sync", held)       # the product sequence is unchanged
         self.assertNotIn("--pipeline-sync", declared)   # the declared run is unchanged
         self.assertEqual(summary["control"], "pipeline-sync")
         # Control of the control: a run that still defers meets the gate (the runner then reports a non-discriminating fixture).
