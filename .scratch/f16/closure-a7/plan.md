@@ -59,6 +59,10 @@ Base: branch `phase/f16` at b659dfeb (binary of attempt 6 = a2eb6287).
   fails with them). Those columns are diagnostic (archive misses not judged), so they cost a load-time compile only; the remaining
   ~4.3 MB native headroom is kept for round 2 (R7/EXCL edit-path specialisations). No stale descriptor with proof was found to free
   bytes. Premise check (misses not judged in those folders, file:line) and per-group costs: reports/HARV.md.
+  Extended in round 2 (2026-12-11): the hold=sheen (MATERIAL_FEATURES 100, outside the class plan) and hold=tt descriptors stay out
+  too: unjudged (R7 hold rigs run under shader validation with --no-pipeline-archive; the archive-on o7 rigs judge allocations and
+  the apply frame, their 930-frame warm-up covers the cold compile; o7-tt MET without the entries). Final script 2522 descriptors,
+  floor last offset 3,771,770,672 (margin 28.2 MB). `git revert 0530af66` restores hold=tt if ever needed.
 - D5. 6.14a.d12: O7 / fallback criteria are judged on measured frames (load frames of each switch excluded, as O7 defines them),
   with `--pipeline-sync`; the literal 1 -> 3 switch is made reachable.
 
@@ -121,6 +125,15 @@ Attempt 5 (full battery) = 19.0 h, GPU-serial: row 18 5.2 h, row 8 (F15 checks) 
 
 ## Engine-freeze checklist (before attempt 7)
 
+Status 2026-12-11 (phase/f16 0238112a): items 1 and 2 DONE -- R7 (final d3ea08b9 + HARV-regression fix be12efe1), EXCL (26a434b5),
+WP D1 (e3e325d1, shader-validation rule enforced inside scripts), HARV rounds 1+2 (ea5ca6cb) merged; manifest 1644 steps 0 problems,
+plan 1328 steps rc 0, doctests 2098. Item 6b: every listed miss harvested and proven archive-on, except the legacy lighting folders
+(D16 supersedes the G43b note). New items:
+0. After ANY reboot re-run `cmake -S . -B <builddir>` for every build dir before building: the MetalToolchain cryptex mount suffix in
+   build.ninja changes (metal-tt exits 127; 2026-12-10 QLDA3C -> YnzMSl). Check build.ninja's metal-tt equals `xcrun -f metal-tt`.
+0b. Every phosphor launch sets SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0 (owner: test windows never in front).
+0c. Disk for attempt 7: row 9.1 alone needs ~60 GiB of PFM; attempt 6 wrote 128 GB in total; ~104 GB free on 2026-12-11. Plan the
+   space before starting (item 6) -- decide which a6 outputs attempt 7 still reads.
 1. All engine WPs merged after independent review (R7, O7DEC, OIT5, G43, F78, EXCL engine parts, STEPS `--switch-sequence` (reviewed by the orchestrator), PAR5 fixture).
 2. TARGETED harvest on the frozen tree (WP HARV, 2026-12-07): never `tools/harvest_pipelines.sh` (a full re-harvest overwrites the script
    and drops every F15/F16 targeted entry, `.scratch/f16/harvest-2026-12-02/harvest-plan.md`); the F15 template instead: normalise,
