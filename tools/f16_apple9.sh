@@ -74,8 +74,10 @@ for k in combo-all-lobes-sun subsurface-volumetric-sun layers-patch transmission
   sv=1; [[ " ${args[*]} " == *" --rt on "* ]] && sv=0
   for fam in native apple9; do
     extra=(); [[ $fam == apple9 ]] && extra=(--force-family apple9)
-    if [[ $sv == 1 ]]; then envs=(MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1); else envs=(MTL_DEBUG_LAYER=1); fi
-    $LOCK env $envs $B "${args[@]}" "${extra[@]}" --frames 64 --report $O/$k-$fam.json --capture $O/$k-$fam.png > $O/$k-$fam.log 2>&1
+    # F16 closure decision D1: a shader-validated run passes --no-pipeline-archive (the app disables the archive under shader
+    # validation anyway: the letter of the rule, no change of behaviour); --pipeline-sync comes from scenario_args.
+    if [[ $sv == 1 ]]; then envs=(MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1); svargs=(--no-pipeline-archive); else envs=(MTL_DEBUG_LAYER=1); svargs=(); fi
+    $LOCK env $envs $B "${args[@]}" "${extra[@]}" $svargs --frames 64 --report $O/$k-$fam.json --capture $O/$k-$fam.png > $O/$k-$fam.log 2>&1
     rc=$?
     echo "$(date +%H:%M:%S) $k $fam (sv=$sv) exit $rc fallbackDraws $(jq '.pipelines.measured.fallbackDraws' $O/$k-$fam.json) validation $(grep -ci 'validation error\|failed assertion' $O/$k-$fam.log) effective $(jq -r '.hardware.effective_capabilities // empty' $O/$k-$fam.json | head -c 40)" | tee -a $L
   done
