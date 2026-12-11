@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "a273f1b94d332144f50562897eb8259a0076d3e81d53955b6fa695fb692ca19a",
+  "procedure_sha256": "ec421c17942d32e62ef1ec9b81d8be60bd7857f5c967a120cfe58969216c9ccf",
   "gates": {},
   "steps": [
     {
@@ -5246,6 +5246,510 @@
       ],
       "timeout": 300,
       "why": "negative control of (12): late=1 with blend-gate-off (gate-only) and delay 3 misses or skips on the un-routing frame"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-trans",
+      "anchor": "(14) hold-trans:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-trans"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-trans GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission added to the used blended slab material (item a); delay 0"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-trans-d3",
+      "anchor": "(15) hold-trans-d3:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-trans-d3"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-trans-d3 GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission added to the used blended slab material (item a); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-trans-control",
+      "anchor": "(16) hold-trans-control:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-trans-control"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-trans-control FAILS-AS-REQUIRED$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission added to the used blended slab material (item a); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-liquid",
+      "anchor": "(17) hold-liquid:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-liquid"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-liquid GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission and a scene-depth volume added to the used blended slab material: a routed liquid, the opaque depth copy (item a); delay 0"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-liquid-d3",
+      "anchor": "(18) hold-liquid-d3:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-liquid-d3"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-liquid-d3 GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission and a scene-depth volume added to the used blended slab material: a routed liquid, the opaque depth copy (item a); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-liquid-control",
+      "anchor": "(19) hold-liquid-control:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-liquid-control"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-liquid-control FAILS-AS-REQUIRED$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission and a scene-depth volume added to the used blended slab material: a routed liquid, the opaque depth copy (item a); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-thick",
+      "anchor": "(20) hold-thick:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-thick"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-thick GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a scene-depth volume added to the used opaque transmissive pane's entity material: routed by its thickness (item a); delay 0"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-thick-d3",
+      "anchor": "(21) hold-thick-d3:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-thick-d3"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-thick-d3 GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a scene-depth volume added to the used opaque transmissive pane's entity material: routed by its thickness (item a); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-thick-control",
+      "anchor": "(22) hold-thick-control:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-thick-control"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-thick-control FAILS-AS-REQUIRED$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a scene-depth volume added to the used opaque transmissive pane's entity material: routed by its thickness (item a); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-spawn",
+      "anchor": "(23) hold-spawn:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-spawn"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-spawn GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a sphere of the unused routed library material route-hold-glass created (item b; the reviewer's spawn scenario); delay 0"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-spawn-d3",
+      "anchor": "(24) hold-spawn-d3:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-spawn-d3"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-spawn-d3 GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a sphere of the unused routed library material route-hold-glass created (item b; the reviewer's spawn scenario); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-spawn-control",
+      "anchor": "(25) hold-spawn-control:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-spawn-control"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-spawn-control FAILS-AS-REQUIRED$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a sphere of the unused routed library material route-hold-glass created (item b; the reviewer's spawn scenario); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-own",
+      "anchor": "(26) hold-own:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-own"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-own GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a sphere created with its own blended transmissive material in the same sync (item c); delay 0"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-own-d3",
+      "anchor": "(27) hold-own-d3:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-own-d3"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-own-d3 GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a sphere created with its own blended transmissive material in the same sync (item c); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-own-control",
+      "anchor": "(28) hold-own-control:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-own-control"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-own-control FAILS-AS-REQUIRED$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: a sphere created with its own blended transmissive material in the same sync (item c); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-move",
+      "anchor": "(29) hold-move:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-move"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-move GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: the sphere moved to the unused routed library material route-hold-glass (the review's `spare` entry); delay 0"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-move-d3",
+      "anchor": "(30) hold-move-d3:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-move-d3"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-move-d3 GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: the sphere moved to the unused routed library material route-hold-glass (the review's `spare` entry); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-move-control",
+      "anchor": "(31) hold-move-control:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-move-control"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-move-control FAILS-AS-REQUIRED$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: the sphere moved to the unused routed library material route-hold-glass (the review's `spare` entry); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-rebuild",
+      "anchor": "(32) hold-rebuild:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-rebuild"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-rebuild GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission added to the slab material with its double-sided flag flipped: a run-time SceneStore rebuild (the review's rebuild entry); delay 0"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-rebuild-d3",
+      "anchor": "(33) hold-rebuild-d3:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-rebuild-d3"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-rebuild-d3 GREEN$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission added to the slab material with its double-sided flag flipped: a run-time SceneStore rebuild (the review's rebuild entry); with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+    },
+    {
+      "id": "46c.R7-a7r7-hold-rebuild-control",
+      "anchor": "(34) hold-rebuild-control:",
+      "class": "step",
+      "row": 22,
+      "type": "command",
+      "argv": [
+        "{LOCK}",
+        "zsh",
+        "-c",
+        "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-rebuild-control"
+      ],
+      "lock": "gpu_lock",
+      "expect_exit": 0,
+      "expect_regex": [
+        "^R7-RIG hold-rebuild-control FAILS-AS-REQUIRED$"
+      ],
+      "reject_regex": [
+        "^R7-RIG .* RED",
+        "^Traceback"
+      ],
+      "timeout": 300,
+      "why": "R7 residual review, generalised routed hold: transmission added to the slab material with its double-sided flag flipped: a run-time SceneStore rebuild (the review's rebuild entry); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
     },
     {
       "id": "46c.STEPS-01a-lock",
