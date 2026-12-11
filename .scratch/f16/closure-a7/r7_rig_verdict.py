@@ -45,6 +45,11 @@ KIND glass: route-toggle/hold=nb-glass (R7 residual review N1: a liquid-only loa
                placements == 0); and the route line's E >= 1 (the liquid was drawn routed when edited).
   EXPECT fail: the control (blend-gate-off) -- as hold's.
   EXPECT fail-route: the control (held-unroute) -- the delta made and a "ROUTE-HOLD FAIL K the route moved while held" line.
+KIND rebuild: route-toggle/hold=nb-liquid-rebuild (R7 final review 2: the drawn liquid edited into a plain blended material, held whole by
+           N1, then a run-time rebuild while held).
+  EXPECT pass: glass's pass checks plus one "ROUTE-HOLD K rebuild at frame F" line and one "ROUTE-HOLD K rebuild-frame F
+               checks-after-rebuild C" line with the same F and C >= 1 (the hold survived the rebuild and its route was checked after it).
+  EXPECT fail-route: the control (rebuild-unroute) -- as glass's, and the route-moved FAIL line after the rebuild (its frame > F).
 KIND drawn: route-toggle/hold=nb-spawn|nb-rebuild (R7 residual review 2: a load without any blended material, one delta that adds no
            form to what is drawn routed), forced overflow.
   EXPECT pass: the delta made (one "ROUTE-HOLD K edit at frame F" line) and never held: one "ROUTE-HOLD K add-frame A applied-frame P
@@ -140,7 +145,7 @@ def main(argv):
         if absent or uncovered: red.append(f"applied-absent {absent} uncovered {uncovered}")
         if listed: red.append(f"{listed} list-deferred fallback uses")
         kind = "solo"  # then every solo pass check
-    if kind in ("hold", "glass"):
+    if kind in ("hold", "glass", "rebuild"):
         edits = re.findall(r"^ROUTE-HOLD ([\w-]+) edit at frame (\d+)$", text, re.M)
         lines_ = re.findall(r"^ROUTE-HOLD ([\w-]+) add-frame (\d+) applied-frame (\d+) held-observed (\d+)$", text, re.M)
         hold_fail = [l for l in lines if l.startswith("ROUTE-HOLD FAIL")]
@@ -152,7 +157,13 @@ def main(argv):
         if expect in ("fail", "fail-route") and not edits:
             print(f"R7-RUN {tag} DID-NOT-FAIL: INVALID (no ROUTE-HOLD edit line: the delta was never made)")
             return 1
+        rebuilt = re.findall(r"^ROUTE-HOLD ([\w-]+) rebuild at frame (\d+)$", text, re.M)  # R7 final review 2
+        after = re.findall(r"^ROUTE-HOLD ([\w-]+) rebuild-frame (\d+) checks-after-rebuild (\d+)$", text, re.M)
+        if kind == "rebuild": print(f"  rebuild {rebuilt or 'none'} | after {after or 'none'}")
         if expect == "fail-route":  # R7 residual review N1's control (held-unroute): the held delta moved the route
+            if kind == "rebuild":  # final review 2's control (rebuild-unroute): the move comes after the rebuild
+                at = [int(m.group(1)) for l in moved for m in [re.search(r" at frame (\d+) ", l)] if m]
+                moved = moved if len(rebuilt) == 1 and at and at[0] > int(rebuilt[0][1]) else []
             print(f"R7-RUN {tag} {'FAILS-AS-REQUIRED' if moved else 'DID-NOT-FAIL'}")
             return 0 if moved else 1
         if expect != "fail":
@@ -166,10 +177,14 @@ def main(argv):
             else:
                 _, e, c, m = route[0]
                 if int(m) != 0 or int(c) < 1: red.append(f"ROUTE-HOLD route: held-checks {c} moved {m}")
-                if kind == "glass" and int(e) < 1: red.append(f"ROUTE-HOLD routed-at-edit {e} (the liquid was not drawn routed)")
+                if kind in ("glass", "rebuild") and int(e) < 1: red.append(f"ROUTE-HOLD routed-at-edit {e} (the liquid was not drawn routed)")
+            if kind == "rebuild":
+                if len(rebuilt) != 1 or len(after) != 1: red.append(f"{len(rebuilt)} rebuild lines, {len(after)} after-rebuild lines")
+                elif after[0][1] != rebuilt[0][1] or int(after[0][2]) < 1:
+                    red.append(f"rebuild at {rebuilt[0][1]}, after-rebuild line {after[0][1:]} (the hold did not survive the rebuild)")
             routed_rule = int(counted.group(1)) + int(counted.group(2)) if counted else 0
             if kind == "hold" and routed_rule < 1: red.append("the hold is not counted (TRANSPARENCY-ROUTE-HOLD)")
-            if kind == "glass" and routed_rule != 0: red.append(f"the routed rule started {routed_rule} holds (TRANSPARENCY-ROUTE-HOLD)")
+            if kind in ("glass", "rebuild") and routed_rule != 0: red.append(f"the routed rule started {routed_rule} holds (TRANSPARENCY-ROUTE-HOLD)")
         kind = "blendonly"
     if kind == "blendonly":
         listed = sum(n for r, n in reasons.items() if r.startswith("transparent candidate list deferred"))

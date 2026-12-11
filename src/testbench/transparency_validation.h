@@ -126,6 +126,9 @@ struct TransparencyScenarioSpec {
     // holds it whole, so the slab stays drawn as the routed liquid until both halves allow the glass.
     // Every kind: the routed instances observed while the delta is held must equal those observed before the edit (the "ROUTE-HOLD K
     // routed-at-edit E held-checks H moved M" line at the apply; "ROUTE-HOLD FAIL K the route moved while held" at the first difference).
+    // R7 final review 2: nb-liquid-rebuild -- nb-*'s layout, the drawn liquid edited into a plain blended material (no transmission),
+    // held whole by N1, then at the first update that observes it held a run-time rebuild (route-hold-volume's double-sided flip,
+    // "ROUTE-HOLD K rebuild at frame F"; at the apply "ROUTE-HOLD K rebuild-frame F checks-after-rebuild C"): the route must not move.
     std::string_view routeHold;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
@@ -194,6 +197,10 @@ public:
     /// before the edit (a held delta moved the route: "ROUTE-HOLD FAIL K the route moved while held ..."), and the held frames checked.
     [[nodiscard]] bool holdRouteMoved() const { return holdRouteMoved_; }
     [[nodiscard]] u32 holdRouteChecks() const { return holdRouteChecks_; }
+    /// R7 final review 2: route-toggle/hold=nb-liquid-rebuild -- the frame of the run-time rebuild made while the delta was held (0:
+    /// none) and the route checks on held frames after it.
+    [[nodiscard]] u64 holdRebuildFrame() const { return holdRebuildFrame_; }
+    [[nodiscard]] u32 holdChecksAfterRebuild() const { return holdChecksAfterRebuild_; }
     /// True for the ten names, optionally followed by `/order=sorted|front` (oit-quads, oit-absorbers), `/dup=1` (plane rigs),
     /// `/bg=1` (any), `/light=1` (oit-planes-1..4); and for the test environment rig while a ScopedTestEnvironment is alive.
     [[nodiscard]] static bool validScenario(std::string_view scenario);
@@ -675,6 +682,9 @@ private:
     u32 observedHeld_ = 0, lateHeldObserved_ = 0;
     u32 observedRouted_ = 0, holdRoutedAtEdit_ = 0, holdRouteChecks_ = 0; // R7 residual review N1 (observeRoutedInstances)
     bool holdRouteMoved_ = false;
+    u64 holdRebuildFrame_ = 0;       // R7 final review 2 (nb-liquid-rebuild)
+    u32 holdChecksAfterRebuild_ = 0;
+    void flipHoldVolumeSides();
     u32 lateBound_ = LateApplyBound; // R7 residual review: LateApplyBound clamped to the run (constructor)
     // F16 R7 residual: route-toggle/hold=K -- the scene (library edits at run time), the slab's and route-hold-glass's library materials,
     // the sphere mesh.

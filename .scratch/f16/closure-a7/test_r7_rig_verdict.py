@@ -197,6 +197,35 @@ class Judge(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("INVALID", out)
 
+    # R7 final review 2: the rebuild kind
+    REBUILD_OK = ["ROUTE-HOLD nb-liquid-rebuild edit at frame 29", "ROUTE-HOLD nb-liquid-rebuild rebuild at frame 30",
+                  "ROUTE-HOLD nb-liquid-rebuild add-frame 29 applied-frame 41 held-observed 12",
+                  "ROUTE-HOLD nb-liquid-rebuild routed-at-edit 1 held-checks 12 moved 0",
+                  "ROUTE-HOLD nb-liquid-rebuild rebuild-frame 30 checks-after-rebuild 11"]
+
+    def test_rebuild_pass(self):
+        code, out = self.run_judge("rebuild", "pass", [GATE.format(h=12, a=1)] + self.REBUILD_OK + SOLO_TAIL, report(deferred=12), min_held="3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("GREEN", out)
+        for drop in (1, 4):  # no rebuild line, no after-rebuild line
+            lines = [GATE.format(h=12, a=1)] + [l for i, l in enumerate(self.REBUILD_OK) if i != drop] + SOLO_TAIL
+            self.assertEqual(self.run_judge("rebuild", "pass", lines, report(deferred=12))[0], 1, drop)
+        survived0 = self.REBUILD_OK[:4] + ["ROUTE-HOLD nb-liquid-rebuild rebuild-frame 30 checks-after-rebuild 0"]
+        self.assertEqual(self.run_judge("rebuild", "pass", [GATE.format(h=12, a=1)] + survived0 + SOLO_TAIL, report(deferred=12))[0], 1)
+        # the same lines judged as glass would pass: the rebuild requirement is the kind's own
+        self.assertEqual(self.run_judge("glass", "pass", [GATE.format(h=12, a=1)] + survived0 + SOLO_TAIL, report(deferred=12))[0], 0)
+
+    def test_rebuild_control(self):
+        made = ["ROUTE-HOLD nb-liquid-rebuild edit at frame 29", "ROUTE-HOLD nb-liquid-rebuild rebuild at frame 30"]
+        after = ["ROUTE-HOLD FAIL nb-liquid-rebuild the route moved while held: routed instances 0 at frame 31 (1 before the edit)"]
+        code, out = self.run_judge("rebuild", "fail-route", [GATE.format(h=12, a=1)] + made + after + SOLO_TAIL, report(deferred=12))
+        self.assertEqual(code, 0, out)
+        self.assertIn("FAILS-AS-REQUIRED", out)
+        # a move before the rebuild (N1's own control) is not this control's evidence; no rebuild line: not met
+        before = ["ROUTE-HOLD FAIL nb-liquid-rebuild the route moved while held: routed instances 0 at frame 30 (1 before the edit)"]
+        self.assertEqual(self.run_judge("rebuild", "fail-route", [GATE.format(h=12, a=1)] + made + before + SOLO_TAIL, report(deferred=12))[0], 1)
+        self.assertEqual(self.run_judge("rebuild", "fail-route", [GATE.format(h=12, a=1)] + made[:1] + after + SOLO_TAIL, report(deferred=12))[0], 1)
+
     DRAWN_OK = ["ROUTE-HOLD nb-spawn edit at frame 29", "ROUTE-HOLD nb-spawn add-frame 29 applied-frame 29 held-observed 0"]
 
     def test_drawn_pass(self):

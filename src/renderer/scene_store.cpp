@@ -245,6 +245,7 @@ struct SceneStore::Impl {
         std::vector<u8> libBlend, entBlend;
         std::vector<u32> entGen; // second re-review, LOW: the incarnation entBlend[e] belongs to (the drawn instance's generation)
         std::vector<DrawnRecord> libDrawn;
+        std::vector<DrawnRecord> entDrawn; // final review, item 2: each entity's own drawn record (valid with entGen, like entBlend)
     };
     // R7 residual review 2 (second re-review, LOW): entity `e` had its own record drawn blended before this rebuild -- the same entity:
     // an id recycled in the rebuild's sync is a new entity and inherits nothing (its blended record is a new BLEND record).
@@ -255,7 +256,9 @@ struct SceneStore::Impl {
     BuildSnapshot buildSnap_;
     bool debugIgnoreDrawn_ = false; // R7 residual review 2's control (setDebugIgnoreDrawn)
     bool debugUnrouteHeld_ = false; // R7 residual review N1's control (setDebugUnrouteHeld)
+    bool debugRebuildUnroute_ = false; // R7 final review 2's control (setDebugRebuildUnroute)
     u32 buildEntity_ = NONE;
+    bool keepOwnSlot_ = false; // R7 final review: reconcile re-places the entity with its MaterialComponent (unplace keeps the own slot)
     u32 heldRouteCount_ = 0;
     std::vector<u32> heldEntities_;
     u64 routeHoldEdits_ = 0, routeHoldPlacements_ = 0;
@@ -682,6 +685,15 @@ struct SceneStore::Impl {
             if (data) h = *data;
             else if (fresh) h = mirrorContent(idx); // R7 residual review N1: the desired content is the applied one
             h.record = in;
+            // R7 final review, item 1: except the cull class -- a hold never holds DOUBLE_SIDED (no route form, no pipeline bit).  An
+            // instance's bucket takes its cull class from the applied record of the material it is drawn with (decide(); review item 5
+            // for a held placement: its previous material), so the applied record always carries the desired flag: a library flip
+            // reaches here only inside the rebuild it forces (decide() runs after the library), an own slot's bucket follows its
+            // MaterialComponent.  The release then changes no cull class.
+            if ((cur.flags ^ in.flags) & MATERIAL_FLAG_DOUBLE_SIDED) {
+                cur.flags ^= MATERIAL_FLAG_DOUBLE_SIDED;
+                markMat(idx);
+            }
             return;
         }
         heldData_.erase(idx);
@@ -762,6 +774,17 @@ struct SceneStore::Impl {
         gm.flags = (gm.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | ttBits(idx, desc);
         gm.textureTransformIndex = tt ? block : 0u;
         gm.extensionIndex = group == NONE ? MATERIAL_EXTENSION_INVALID : group;
+        // R7 final review, item 2: a rebuild that restores an extended drawn record for a desired record without features keeps the
+        // material's group (as without a rebuild: a group is kept once allocated); the desired record names it with its packed content.
+        if (group == NONE && restoresDrawn(idx, gm)) {
+            if (const DrawnRecord* s = drawnRecord(idx); s && s->record.extensionIndex != MATERIAL_EXTENSION_INVALID) {
+                group          = allocGroup();
+                matGroup_[idx] = group;
+                data.ext       = packMaterialExtensions(desc ? *desc : MaterialDescription{}, layerUnion);
+                data.hasExt    = true;
+                gm.extensionIndex = group;
+            }
+        }
         applyRecord(idx, gm, data);
     }
 
@@ -789,15 +812,44 @@ struct SceneStore::Impl {
     // group, no transform block).  When the rebuild holds library material `idx`'s edit `gm` whole (keepForm against that base), the
     // record drawn before the rebuild is applied first, with its extension and transform content (re-pointed to the material's group and
     // block): the held material keeps its appearance and the union its bits, as without a rebuild.  The decision is then taken again
-    // against that record (applyRecord).  Only a first build has nothing drawn (G3).  Never for an entity's own slot (a rebuild holds
-    // the placement instead: applyRouteHold).
+    // against that record (applyRecord).  Only a first build has nothing drawn (G3).  An entity's own slot (final review, item 2) only
+    // when its placement is placed: a desired routed own record that is not covered holds the placement instead (applyRouteHold).
+    // R7 final review (items 1 and 2): the restore is decided against the record drawn before the rebuild (the decision without a
+    // rebuild): the edit is held whole against the stripped base (keepForm), or held and the drawn record routed (N1's term: the base is
+    // never routed, so keepForm alone loses it -- a routed liquid edited into a plain blended material would apply minus BLEND, unrouted).
+    // Entity own slots too (the same entity: entGen), in their fresh slot.  The held record then takes the DESIRED double-sided flag
+    // (final review, item 1: setMaterial's keepForm rule, a hold never holds the cull class), so the buckets decide() builds from the
+    // applied record stay right at the release.
+    [[nodiscard]] DrawnRecord drawnOf(u32 idx) const {
+        DrawnRecord d;
+        d.record = materials_[idx];
+        if (d.record.extensionIndex != MATERIAL_EXTENSION_INVALID)
+            for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) d.ext[k] = ext_[d.record.extensionIndex + k];
+        if (d.record.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM))
+            for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) d.tt[k] = ext_[d.record.textureTransformIndex + k];
+        return d;
+    }
+    [[nodiscard]] const DrawnRecord* drawnRecord(u32 idx) const {
+        if (!building_ || !buildSnap_.valid) return nullptr;
+        if (idx < libRegion_) return idx < buildSnap_.libDrawn.size() ? &buildSnap_.libDrawn[idx] : nullptr;
+        const u32 e = buildEntity_;
+        if (e == NONE || e >= buildSnap_.entDrawn.size() || e >= ent_.size() || ent_[e].matSlot == NONE || libRegion_ + ent_[e].matSlot != idx)
+            return nullptr;
+        if (buildSnap_.entGen[e] == 0u || buildSnap_.entGen[e] != ecs_->incarnation(e)) return nullptr; // not drawn, or another entity
+        return &buildSnap_.entDrawn[e];
+    }
+    [[nodiscard]] bool restoresDrawn(u32 idx, const GPUMaterial& gm) const {
+        const DrawnRecord* s = drawnRecord(idx);
+        if (s == nullptr) return false;
+        const MaterialHold h = materialHold(idx, gm);
+        return h.keepForm || (h.hold && routed(s->record) && !debugUnrouteHeld_ && !debugRebuildUnroute_);
+    }
     bool restoreDrawn(u32 idx, const GPUMaterial& gm) {
-        if (!building_ || !buildSnap_.valid || idx >= libRegion_ || idx >= buildSnap_.libDrawn.size()) return false;
-        if (!materialHold(idx, gm).keepForm) return false;
-        const DrawnRecord& s = buildSnap_.libDrawn[idx];
+        if (!restoresDrawn(idx, gm)) return false;
+        const DrawnRecord& s = *drawnRecord(idx);
         const bool ext = s.record.extensionIndex != MATERIAL_EXTENSION_INVALID;
         const bool tt  = (s.record.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) != 0u;
-        if (ext && matGroup_[idx] == NONE) return false; // (a whole hold's desired record is transmissive: applyMaterial gave it a group)
+        if (ext && matGroup_[idx] == NONE) return false; // (applyMaterial keeps a group for a restored extended record)
         GPUMaterial rec = s.record;
         if (ext) {
             for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, s.ext[k]);
@@ -1127,7 +1179,11 @@ struct SceneStore::Impl {
             }
         }
         // F16 R7 residual: a held placement drawn with its own material slot (its MaterialComponent removed) keeps it until released.
-        if (const Ent& held = ent_[e]; !(held.routeHeld && held.matSlot != NONE && held.heldMat == libRegion_ + held.matSlot)) freeMaterial(e);
+        // R7 final review (found with item 1): so does an entity re-placed in the same reconcile with its MaterialComponent (a new bucket
+        // key: a double-sided or mirror flip, another mesh) -- a fresh slot would lose the slot's applied record and held state (a whole
+        // hold would keep the fresh slot's empty record).
+        if (const Ent& held = ent_[e]; !(held.routeHeld && held.matSlot != NONE && held.heldMat == libRegion_ + held.matSlot) && !keepOwnSlot_)
+            freeMaterial(e);
         Ent& en = ent_[e];
         if (en.parent != NONE) adjustLive(en.parent, -1);
         --depthCount_[en.d.depth];
@@ -1305,7 +1361,11 @@ struct SceneStore::Impl {
         const u32 oldSlot = ent_[e].slot;
         applyRouteHold(e, nd, oldSlot != NONE && (instances_[oldSlot].flags & INSTANCE_FLAG_VALID) ? instances_[oldSlot].materialIndex : NONE);
 
-        if (ent_[e].slot != NONE && (!nd.want || nd.key != od.key)) unplace(e);
+        if (ent_[e].slot != NONE && (!nd.want || nd.key != od.key)) {
+            keepOwnSlot_ = nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace)
+            unplace(e);
+            keepOwnSlot_ = false;
+        }
         ent_[e].d = nd;
         if (ent_[e].slot == NONE) {
             if (nd.want) place(e);
@@ -1369,20 +1429,15 @@ struct SceneStore::Impl {
             buildSnap_.libBlend.assign(std::min<size_t>(libRegion_, materials_.size()), u8{0});
             for (u32 i = 0; i < buildSnap_.libBlend.size(); ++i) buildSnap_.libBlend[i] = (materials_[i].flags & MATERIAL_FLAG_BLEND) ? u8{1} : u8{0};
             buildSnap_.libDrawn.resize(buildSnap_.libBlend.size()); // second re-review, LOW: the drawn records and their content
-            for (u32 i = 0; i < buildSnap_.libDrawn.size(); ++i) {
-                DrawnRecord& d = buildSnap_.libDrawn[i];
-                d.record = materials_[i];
-                if (d.record.extensionIndex != MATERIAL_EXTENSION_INVALID)
-                    for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) d.ext[k] = ext_[d.record.extensionIndex + k];
-                if (d.record.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM))
-                    for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) d.tt[k] = ext_[d.record.textureTransformIndex + k];
-            }
+            for (u32 i = 0; i < buildSnap_.libDrawn.size(); ++i) buildSnap_.libDrawn[i] = drawnOf(i);
             buildSnap_.entBlend.assign(ent_.size(), u8{0});
             buildSnap_.entGen.assign(ent_.size(), 0u);
             for (u32 e = 0; e < ent_.size(); ++e)
                 if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < materials_.size()) {
                     buildSnap_.entBlend[e] = (materials_[libRegion_ + ent_[e].matSlot].flags & MATERIAL_FLAG_BLEND) ? u8{1} : u8{0};
                     buildSnap_.entGen[e]   = ent_[e].slot != NONE ? instances_[ent_[e].slot].generation : 0u; // 0: not drawn
+                    if (buildSnap_.entDrawn.size() < ent_.size()) buildSnap_.entDrawn.resize(ent_.size());
+                    buildSnap_.entDrawn[e] = drawnOf(libRegion_ + ent_[e].matSlot); // final review, item 2
                 }
         }
         building_ = true; // R7 residual review 4: cleared at the end of the build
@@ -1929,6 +1984,8 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             if ((whole != nullptr) != keepsForm) return fmt("material %u: held whole iff it adds a routed form or its drawn record is routed", idx);
             if (whole) {
                 if (!sameBytes(whole->record, exp)) return fmt("material %u: held desired record differs", idx);
+                if ((materials_[idx].flags ^ exp.flags) & MATERIAL_FLAG_DOUBLE_SIDED) // R7 final review, item 1: never the cull class
+                    return fmt("material %u: held record's double-sided flag differs from the desired one", idx);
                 return {};
             }
             exp.flags = (exp.flags & ~ROUTE_FORM_BITS) | (materials_[idx].flags & ROUTE_FORM_BITS);
@@ -2396,6 +2453,7 @@ u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
 u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
 void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->debugIgnoreDrawn_ = ignore; } // R7 residual review 2's control
 void SceneStore::setDebugUnrouteHeld(bool unroute) { impl_->debugUnrouteHeld_ = unroute; } // R7 residual review N1's control
+void SceneStore::setDebugRebuildUnroute(bool unroute) { impl_->debugRebuildUnroute_ = unroute; } // R7 final review 2's control
 u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_; }
 u32 SceneStore::heldFeatureUnion() const {
     const Impl& m = *impl_;

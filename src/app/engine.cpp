@@ -1417,6 +1417,7 @@ void Engine::switchTestBench(TestBenchType type) {
     store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
     store_->setDebugIgnoreDrawn(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD); // R7 residual review 2's control
     store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_HELD_UNROUTE); // R7 residual review N1's control
+    store_->setDebugRebuildUnroute(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REBUILD_UNROUTE); // R7 final review 2's control
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();
     gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)

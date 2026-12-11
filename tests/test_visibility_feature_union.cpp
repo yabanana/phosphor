@@ -3057,10 +3057,13 @@ TEST_CASE("F16 R7 residual review 7: an apply is a sync that applied a held delt
 
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const std::string_view kind :
-         {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass"}) {
+         {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass",
+          "nb-liquid-rebuild"}) {
         CAPTURE(kind);
         const bool noBlend = kind.starts_with("nb-"); // R7 residual review 2: a routed liquid from the load, nothing blended, nothing held
-        const bool glass   = kind == "nb-glass";      // R7 residual review N1: the nb layout, held by the BLEND gate (no routed form added)
+        // R7 residual review N1 (nb-glass) and final review 2 (nb-liquid-rebuild: then a rebuild while held): the nb layout, held by the
+        // BLEND gate (no routed form added).
+        const bool glass   = kind == "nb-glass" || kind == "nb-liquid-rebuild";
         const std::string rig = "route-toggle/hold=" + std::string(kind);
         REQUIRE(TransparencyValidation::validScenario(rig));
         GpuScene scene;
@@ -3097,8 +3100,10 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         CHECK_FALSE(bench.holdRouteMoved()); // R7 residual review N1: no held delta moved the route
         CHECK(bench.holdRouteChecks() == heldSyncs);
         CHECK(store.heldEditCount() == 0u);
-        CHECK(store.rasterTransportInstances() >= 1u);
+        CHECK(store.rasterTransportInstances() == (kind == "nb-liquid-rebuild" ? 0u : std::max(1u, store.rasterTransportInstances()))); // unrouted once applied
         CHECK(store.rasterTransportInstances() == (kind == "nb-spawn" ? 2u : store.rasterTransportInstances()));
+        CHECK((bench.holdRebuildFrame() != 0u) == (kind == "nb-liquid-rebuild"));
+        if (kind == "nb-liquid-rebuild") CHECK(bench.holdChecksAfterRebuild() == 2u); // the rebuild at update 3, held through updates 4 and 5
         // No feature union change (sheen and tt: route-hold-carrier holds the bit from the load), except sheen-new's SHEEN.
         const u32 added = kind == "sheen-new" ? MATERIAL_FEATURE_SHEEN : 0u;
         CHECK(store.featureUnion() == (unionAtLoad | added));
@@ -3572,6 +3577,199 @@ TEST_CASE("F16 R7 residual review N1: route-toggle/hold=nb-glass keeps the drawn
             CHECK(bench.holdRouteMoved());
         }
         CHECK(bench.holdRouteChecks() == 3u);
+        bench.teardown(ecs, scene);
+    }
+}
+
+TEST_CASE("F16 R7 final review 1: a held whole edit never holds the cull class -- a double-sided flip with a pending whole hold") {
+    const auto doubleSided = [](const World& w, u32 index) { return (w.store.materials()[index].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u; };
+    SUBCASE("the held edit itself flips doubleSided (the flip forces a rebuild with the BLEND gate closed)") {
+        HoldScene h;
+        REQUIRE_FALSE(doubleSided(h.w, h.pane));
+        const GPUMaterial drawn = h.w.store.materials()[h.pane];
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) {
+            d.base.alphaMode   = MaterialAlphaMode::Blend;
+            d.base.doubleSided = true;
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f};
+        });
+        syncChecked(h.w); // the buckets of the pane's instance follow the applied record's flag
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(doubleSided(h.w, h.pane));                                                   // the cull class is not held
+        CHECK((h.w.store.materials()[h.pane].flags & ~MATERIAL_FLAG_DOUBLE_SIDED) == drawn.flags); // the rest as drawn
+        syncChecked(h.w); // a later sync with no edit: no second rebuild, still consistent
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w); // the release changes no cull class
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(doubleSided(h.w, h.pane));
+        CHECK((h.w.store.materials()[h.pane].flags & MATERIAL_FLAG_BLEND) != 0u);
+    }
+    SUBCASE("a later edit flips doubleSided while the whole hold is pending") {
+        HoldScene h;
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f};
+        });
+        syncChecked(h.w);
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        REQUIRE_FALSE(doubleSided(h.w, h.pane));
+        editLibrary(h.w, h.pane, [](MaterialDescription& d) { d.base.doubleSided = true; });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(doubleSided(h.w, h.pane));
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(doubleSided(h.w, h.pane));
+    }
+    SUBCASE("an entity's own record held whole with a doubleSided flip (no rebuild): the record carries its component's flag") {
+        HoldScene h;
+        const EntityID own = h.w.own(false, 0u); // opaque transmissive, single-sided
+        syncChecked(h.w);
+        h.w.store.setBlendGate(false);
+        {
+            MaterialComponent& mc = h.w.ecs.getComponent<MaterialComponent>(own);
+            mc.blend       = true;
+            mc.doubleSided = true;
+            mc.extension   = std::make_shared<MaterialDescription>(describe(Row{"own", true, true, false, SHEEN}));
+        }
+        syncChecked(h.w);
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        const u32 slot = h.w.store.instances()[h.w.store.slotOf(own)].materialIndex; // the own slot the instance draws with
+        CHECK(doubleSided(h.w, slot));
+        CHECK((h.w.store.materials()[slot].flags & MATERIAL_FLAG_BLEND) == 0u);
+    }
+}
+
+TEST_CASE("F16 R7 final review 2: a run-time rebuild keeps N1's whole hold -- a routed record edited into a plain blended one stays routed") {
+    const auto plainBlend = [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.transmission.reset();
+        d.volume.reset();
+    };
+    SUBCASE("a used routed liquid (library), then a library material added while held") {
+        LiquidScene s;
+        const u32 unionBefore = s.w.store.pipelineFeatureUnion();
+        const u32 flagsBefore = s.w.store.materials()[s.liquid].flags;
+        s.w.store.setBlendGate(false);
+        editLibrary(s.w, s.liquid, plainBlend);
+        syncChecked(s.w);
+        REQUIRE(s.w.store.heldBlendMaterialCount() == 1u);
+        REQUIRE(s.w.store.rasterTransportInstances() == 1u); // held whole without a rebuild (N1)
+        s.w.library({"later", false, false, false, 0u});     // a run-time rebuild while held
+        syncChecked(s.w);
+        CHECK(s.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(s.w.store.materials()[s.liquid].flags == flagsBefore); // the drawn liquid, not the edit minus BLEND
+        CHECK(s.w.store.rasterTransportInstances() == 1u);
+        CHECK(s.w.store.liquidInstances() == 1u);
+        CHECK(s.w.store.pipelineFeatureUnion() == unionBefore);
+        s.w.store.setBlendGate(true);
+        syncChecked(s.w);
+        CHECK(s.w.store.heldEditCount() == 0u);
+        CHECK(s.w.store.rasterTransportInstances() == 0u); // applied: plain blended, unrouted
+        CHECK(s.w.store.blendedInstanceCount() == 1u);
+    }
+    SUBCASE("routeAll: a used opaque transmissive record (routed by --transmission raster), then a mesh added while held") {
+        HoldScene h;
+        h.w.store.setTransmissionRouting(true, true);
+        syncChecked(h.w);
+        REQUIRE(h.w.store.rasterTransportInstances() == 1u); // the pane
+        const GPUMaterial drawn = h.w.store.materials()[h.pane];
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.pane, plainBlend);
+        syncChecked(h.w);
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        const MeshData cube = ProceduralMeshes::generateCube(0.5f);
+        h.w.scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices); // a rebuild (geometry version)
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.w.store.materials()[h.pane].flags == drawn.flags);
+        CHECK(h.w.store.rasterTransportInstances() == 1u);
+    }
+    SUBCASE("an entity's own routed liquid, then a library material added while held") {
+        LiquidScene s;
+        const EntityID own = s.w.instance(0);
+        {
+            MaterialComponent mc{};
+            MaterialDescription d = describe(Row{"own", false, true, false, 0u});
+            d.volume = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth;
+            mc.extension = std::make_shared<MaterialDescription>(d);
+            s.w.ecs.addComponent(own, std::move(mc));
+        }
+        syncChecked(s.w);
+        REQUIRE(s.w.store.liquidInstances() == 2u);
+        s.w.store.setBlendGate(false);
+        {
+            MaterialComponent& mc = s.w.ecs.getComponent<MaterialComponent>(own);
+            mc.blend     = true;
+            mc.extension = std::make_shared<MaterialDescription>(describe(Row{"own", true, false, false, 0u}));
+        }
+        syncChecked(s.w);
+        REQUIRE(s.w.store.heldBlendMaterialCount() == 1u);
+        REQUIRE(s.w.store.liquidInstances() == 2u); // held whole (N1)
+        const u32 unionBefore = s.w.store.pipelineFeatureUnion();
+        s.w.library({"later", false, false, false, 0u}); // a run-time rebuild: the own slot is fresh
+        syncChecked(s.w);
+        CHECK(s.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(s.w.store.liquidInstances() == 2u);
+        CHECK(s.w.store.rasterTransportInstances() == 2u);
+        CHECK(s.w.store.pipelineFeatureUnion() == unionBefore);
+        s.w.store.setBlendGate(true);
+        syncChecked(s.w);
+        CHECK(s.w.store.heldEditCount() == 0u);
+        CHECK(s.w.store.liquidInstances() == 1u);
+        CHECK(s.w.store.blendedInstanceCount() == 1u);
+    }
+}
+
+TEST_CASE("F16 R7 final review 2: route-toggle/hold=nb-liquid-rebuild keeps the route through a rebuild while held; the control (rebuild-unroute) moves it") {
+    for (const bool control : {false, true}) {
+        CAPTURE(control);
+        GpuScene scene;
+        ECS ecs;
+        SceneStore store;
+        test::NullTextureManager textures;
+        TransparencyValidation bench("route-toggle/hold=nb-liquid-rebuild", OitOrder{}, 2, 40u);
+        bench.setup(ecs, scene, textures);
+        store.setTransmissionRouting(true, false);
+        store.setDebugRebuildUnroute(control);
+        const auto sync = [&] {
+            store.sync(ecs, scene);
+            REQUIRE(store.verifyAgainstEcs(ecs, scene).empty()); // the control's state is consistent too: only the route moves
+            ecs.endFrame();
+        };
+        sync();
+        REQUIRE(store.liquidInstances() == 1u);
+        u32 heldSyncs = 0, routedWhileHeld = ~0u;
+        for (u32 update = 1; update <= 8u; ++update) {
+            store.setBlendGate(update >= 5u);
+            store.setRoutedBlendGate(update >= 5u);
+            bench.observeRoutedInstances(store.rasterTransportInstances());
+            bench.observeBlendGate(update, store.heldEditCount());
+            bench.update(0.0f, ecs);
+            sync();
+            if (store.heldEditCount() > 0u) {
+                ++heldSyncs;
+                routedWhileHeld = std::min(routedWhileHeld, store.rasterTransportInstances());
+            }
+        }
+        CHECK(heldSyncs == 3u);
+        CHECK(bench.holdRebuildFrame() == 3u);
+        CHECK(bench.holdChecksAfterRebuild() == 2u);
+        CHECK(store.heldEditCount() == 0u);
+        CHECK(store.rasterTransportInstances() == 0u); // applied: plain blended
+        CHECK(store.blendedInstanceCount() == 1u);
+        if (!control) {
+            CHECK(routedWhileHeld == 1u); // the drawn liquid through the rebuild
+            CHECK_FALSE(bench.holdRouteMoved());
+        } else {
+            CHECK(routedWhileHeld == 0u); // the rebuild applied the edit minus BLEND
+            CHECK(bench.holdRouteMoved());
+        }
         bench.teardown(ecs, scene);
     }
 }

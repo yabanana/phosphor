@@ -56,6 +56,12 @@
 #                                 no frame of this rig -- its list bits are BLEND | RASTER_TRANSPORT, final from the load, before and
 #                                 after the apply -- so applying at once misses nothing (measured on de96ac5b: DID-NOT-FAIL, applied at
 #                                 the edit's frame, held-frames 0, PIPELINE-DELAY delayed 11, no miss, skip or list-deferred use).
+#   hold-nb-liquid-rebuild / -d3  R7 final review 2: nb-*'s load, the drawn liquid edited into a plain blended material (held whole by
+#                                 N1), then a run-time rebuild at the first held update: judge kind rebuild (glass's checks, the rebuild
+#                                 line, >= 1 route check after it).  The hold must last past the rebuild: -d3 by the pipeline delay, the
+#                                 delay-0 rig by --debug-blend-gate-lag 10 (the BLEND gate closed for the first 10 syncs of the hold).
+#   hold-nb-liquid-rebuild-control  rebuild-unroute + delay 3 (N1's term dropped in the rebuild's restore only: the state before the
+#                                 fix): the route must move after the rebuild (fail-route, the move's frame after the rebuild's).
 #   Every hold rig (R7 residual review N1) also requires the route line: no held frame saw the routed instances move.
 #   Every -d3 rig and every control (delay 3) also requires "PIPELINE-DELAY ... delayed D" with D > 0 (the delay acted).
 # Last line "R7-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation, 1 otherwise, 2 usage.
@@ -131,6 +137,12 @@ case $RIG in
     DELAYED=1 run glass HC3-nb-glass fail-route env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=nb-glass --debug-transparency-corrupt held-unroute || ok=0;;
   hold-nb-glass-unroute)
     run glass HU-nb-glass fail-route env $VAL $BIN $HB $OVF --material-scenario route-toggle/hold=nb-glass --debug-transparency-corrupt held-unroute || ok=0;;
+  hold-nb-liquid-rebuild) # R7 final review 2
+    MIN_HELD=3 run rebuild H-nb-liquid-rebuild pass env $VAL $BIN $HB $OVF --debug-blend-gate-lag 10 --material-scenario route-toggle/hold=nb-liquid-rebuild || ok=0;;
+  hold-nb-liquid-rebuild-d3)
+    MIN_HELD=3 DELAYED=1 run rebuild H3-nb-liquid-rebuild pass env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=nb-liquid-rebuild || ok=0;;
+  hold-nb-liquid-rebuild-control)
+    DELAYED=1 run rebuild HC3-nb-liquid-rebuild fail-route env $VAL $BIN $HB $OVF $D3 --material-scenario route-toggle/hold=nb-liquid-rebuild --debug-transparency-corrupt rebuild-unroute || ok=0;;
   hold-sheen-lag) # R7 residual review 1
     MIN_HELD=3 DELAYED=1 SPLIT=1 run hold HL3-sheen pass env $VAL $BIN $HB $OVF $D3 --debug-blend-gate-lag 40 --material-scenario route-toggle/hold=sheen || ok=0;;
   drawn-*) # R7 residual review 2
