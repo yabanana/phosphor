@@ -1359,10 +1359,16 @@ struct SceneStore::Impl {
         Decision nd = decide(e);
         const Decision od = ent_[e].d;
         const u32 oldSlot = ent_[e].slot;
-        applyRouteHold(e, nd, oldSlot != NONE && (instances_[oldSlot].flags & INSTANCE_FLAG_VALID) ? instances_[oldSlot].materialIndex : NONE);
+        const bool drawn  = oldSlot != NONE && (instances_[oldSlot].flags & INSTANCE_FLAG_VALID);
+        // R7 final review 2, item 1: an id destroyed and created again in this sync (createEntity recycles ids LIFO) is a fresh entity --
+        // the slot it finds is the previous incarnation's: removed whatever the key, its own material slot freed (with its held state),
+        // and nothing is drawn for it yet (applyRouteHold's prevMat).  Only the same incarnation keeps what it draws.
+        const bool fresh = drawn && instances_[oldSlot].generation != ecs_->incarnation(e);
+        const u32 prevMat = drawn && !fresh ? instances_[oldSlot].materialIndex : NONE;
+        applyRouteHold(e, nd, prevMat);
 
-        if (ent_[e].slot != NONE && (!nd.want || nd.key != od.key)) {
-            keepOwnSlot_ = nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace)
+        if (ent_[e].slot != NONE && (fresh || !nd.want || nd.key != od.key)) {
+            keepOwnSlot_ = !fresh && nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace)
             unplace(e);
             keepOwnSlot_ = false;
         }

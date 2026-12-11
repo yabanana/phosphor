@@ -3773,3 +3773,82 @@ TEST_CASE("F16 R7 final review 2: route-toggle/hold=nb-liquid-rebuild keeps the 
         bench.teardown(ecs, scene);
     }
 }
+
+namespace {
+
+// R7 final review 2 (items 1-2): an entity with its own material component (`blend`, transmissive or not, a liquid) on `mesh`.
+EntityID ownEntity(World& w, u32 mesh, bool blend, bool transmission, bool liquid = false) {
+    const EntityID e = w.instance(0);
+    w.ecs.getComponent<MeshInstanceComponent>(e).meshHandle = mesh;
+    MaterialComponent mc{};
+    mc.blend = blend;
+    if (transmission || liquid) {
+        MaterialDescription d = describe(Row{"own", blend, true, false, 0u});
+        if (liquid) {
+            d.volume = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth;
+        }
+        mc.extension = std::make_shared<MaterialDescription>(std::move(d));
+    }
+    w.ecs.addComponent(e, std::move(mc));
+    return e;
+}
+
+u32 sphereMesh(World& w) {
+    const MeshData s = ProceduralMeshes::generateSphere(1.0f, 8, 6);
+    return w.scene.uploadMesh(s.positions, s.normals, s.tangents, s.uvs, s.indices);
+}
+
+} // namespace
+
+TEST_CASE("F16 R7 final review 2, item 1: an id destroyed and created again in one sync is a fresh entity -- no own slot or hold inherited") {
+    for (const bool otherMesh : {true, false}) {
+        CAPTURE(otherMesh);
+        SUBCASE("a blended own record: the recycled id's new BLEND record waits for the closed gate") {
+            World w;
+            const u32 sphere = sphereMesh(w);
+            w.store.setTransmissionRouting(true, false);
+            const EntityID a = ownEntity(w, w.mesh, true, false);
+            syncChecked(w);
+            REQUIRE(w.store.blendedInstanceCount() == 1u);
+            w.store.setBlendGate(false);
+            w.ecs.destroyEntity(a);
+            const EntityID b = ownEntity(w, otherMesh ? sphere : w.mesh, true, false);
+            REQUIRE(b == a); // LIFO recycling: the same id in the same sync
+            syncChecked(w);
+            CHECK(w.store.heldBlendMaterialCount() == 1u); // a new BLEND record (a fresh entity), not the old one's applied bit
+            CHECK(w.store.blendedInstanceCount() == 0u);
+            CHECK(w.store.instances()[w.store.slotOf(b)].generation == w.ecs.incarnation(b));
+            w.store.setBlendGate(true);
+            syncChecked(w);
+            CHECK(w.store.heldEditCount() == 0u);
+            CHECK(w.store.blendedInstanceCount() == 1u);
+        }
+        SUBCASE("an own liquid held whole by N1: the recycled id is never drawn with the old routed record") {
+            World w;
+            const u32 sphere = sphereMesh(w);
+            w.store.setTransmissionRouting(true, false);
+            const EntityID a = ownEntity(w, w.mesh, false, true, true);
+            syncChecked(w);
+            REQUIRE(w.store.liquidInstances() == 1u);
+            w.store.setBlendGate(false);
+            w.ecs.getComponent<MaterialComponent>(a).blend = true; // N1: the drawn liquid edited into blended glass, held whole
+            syncChecked(w);
+            REQUIRE(w.store.heldBlendMaterialCount() == 1u);
+            REQUIRE(w.store.liquidInstances() == 1u);
+            w.ecs.destroyEntity(a);
+            const EntityID b = ownEntity(w, otherMesh ? sphere : w.mesh, true, false); // plain blended
+            REQUIRE(b == a);
+            syncChecked(w);
+            CHECK(w.store.liquidInstances() == 0u);           // not drawn with the old liquid
+            CHECK(w.store.rasterTransportInstances() == 0u);
+            CHECK(w.store.heldBlendMaterialCount() == 1u);    // its own BLEND record waits
+            CHECK(w.store.blendedInstanceCount() == 0u);
+            w.store.setBlendGate(true);
+            syncChecked(w);
+            CHECK(w.store.heldEditCount() == 0u);
+            CHECK(w.store.blendedInstanceCount() == 1u);
+            CHECK(w.store.liquidInstances() == 0u);
+        }
+    }
+}
