@@ -1,0 +1,1 @@
+c3 column: process stopped between runs after its 4 models (waiting for the GPU lane behind another agent's exclusive batch); logs complete for 4 models

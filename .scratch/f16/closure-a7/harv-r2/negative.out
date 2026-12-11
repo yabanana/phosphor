@@ -1,0 +1,4 @@
+== r2 negative 2026-12-11T01:15:39Z head 6ced72eb bin /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/release/phosphor
+captures: run-captures: 26 archive miss lines
+extra commands: run-cmds: 39 archive miss lines
+negative rc=0

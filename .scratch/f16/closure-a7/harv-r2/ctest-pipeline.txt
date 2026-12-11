@@ -1,0 +1,12 @@
+3/4 Test #22: filter_pipeline_harvest_python ...   Passed    0.06 sec
+    Start 47: f16_archive_metrics_python
+4/4 Test #47: f16_archive_metrics_python .......   Passed    0.53 sec
+
+100% tests passed out of 4
+
+Label Time Summary:
+01a       =   0.53 sec*proc (1 test)
+f16       =   0.53 sec*proc (1 test)
+python    =   0.53 sec*proc (1 test)
+
+Total Test time (real) =  53.66 sec

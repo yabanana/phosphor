@@ -1,0 +1,36 @@
+Round 2: which archive misses does a step judge (code evidence; worktree at 6ced72eb)
+
+RULE (what makes a miss RED)
+- tools/run_checked.py:172: with expected exit 0, the log regex (... |\berror:) matches Metal's "Failed with error:" inside an archive-miss
+  INFO line, so the run is invalid.  Every f16_check key capture goes through run_checked (tools/f16_check.py:434-439 capture()).
+- tools/f16_check.py:426-432: the only allowed archive-miss line is Transparency burst, and only with --debug-oit-burst (BURST_ARCHIVE_MISS).
+- tools/f16_corpus.py:1739-1740: non-diag corpus folders are RED on archive_misses != 0; tools/f16_corpus.py:343 is_diag + 1731-1732
+  return before that check for diag-, a9-diag-, lg-, a9-lg-, st- folders (decision D16, round 1).
+- No judge reads a miss when the archive is not loaded: tools/f16_check.py:420 VALIDATE_ARGS = ["--no-pipeline-archive"] (row 22 and every
+  --validate step), tools/f16_battery/rows.json:5-60 rows 18 (18.1-18.4) and 19 (19.1-19.2) carry --no-pipeline-archive since WP EXCL
+  decision 2; Metal rejects archive lookups under MTL_SHADER_VALIDATION anyway (archive "unavailable", no miss line).
+
+STEPS THAT RUN ARCHIVE ON (the manifest as merged)
+- f16-run key steps without --no-pipeline-archive / --validate: 24b1.c1 (tools/f16_battery/24b1.json:20, marker), 46c.STEPS-04-oit23
+  (46c.json:6773), 46c.STEPS-31a-150-late-async (46c.json:7992): their keys had 0 archive misses in the round-2 discovery.
+- Corpus (gate 43): 46c.G43-43-run-a7 (46c.json:2135, native c0 c1 c1x c2 c3 c4 diag legacy stack legacy-ovf legacy-vc legacy-layers) and
+  46c.G43-43-apple9-a7 (46c.json:2272, a9 diag legacy legacy-vc): judged folders = c0..c4, c1x, a9 (the rest is_diag); run again in round 2
+  on the new archive (disc-after/corpus).
+- R7 steps (46c.R7-a7r7-*, 34 steps, r7-rigs.sh): every hold / blend / late rig runs under VAL (API + shader validation, r7-rigs.sh:85) =
+  no archive; only solo-ao uses ARCH (r7-rigs.sh:87, 115) and has 0 archive misses.  hold-sheen, hold-tt, hold-nb-glass and the drawn-*
+  rigs are not manifest steps (R7 harvest/diagnostic runs only); r7_rig_verdict.py's "misses" are overflow-skip measurements, not archive misses.
+- No manifest step runs the ras-blended-pane key captures with the archive on today (25b.b / 26a1.c2 validate; 26a1.c1 = row 18 and
+  27.g3 / 27b.h3 / 27c.h1 / 28.i3 / 46c.MARK-a7m-* carry --no-pipeline-archive).  The f16_check key rule above does judge them in any
+  archive-on run (the standalone `f16_check --run`, the pre-EXCL rows), so the BLEND lit pair is harvested as judged-by-rule.
+
+CLASSIFICATION OF THE ROUND-2 MISS SET (archive on, build/release at 6ced72eb, pre-round-2 archive)
+- ras-blended-pane@{opaque,opaque-rt,load-raster,load-auto,load-rt-transport,model,overflow,rt}: Transparency lit + Transparency lit indexed
+  (transparency_lit_fs{22=32,25=1,28=9} + transparency_vs): key captures, judged by rule; 2 descriptors (mesh 1, render 1), harvested.
+- hold=tt (r7-tt, 16 miss lines, MATERIAL_FEATURES 96 / 511, in the class plan): R7 harvest run only, unjudged; 16 descriptors, harvested
+  because row 10 allows (floor margin 3.75 MB).
+- hold=sheen (r7-sheen, 23 miss lines, MATERIAL_FEATURES 100): R7 harvest run only, unjudged; 23 pipelines are OUTSIDE
+  material_class_plan.json (ctest f15_material_class_archive would fail): NOT harvestable without a class-plan change.
+- ras-thin-{smooth,rough}@declared-residual-fast (5+5): --debug-material-module fast control flag; oit-partial-render burst keys (4): burst
+  control pair (BURST_ARCHIVE_MISS); neither is harvested by design (exclusions of round 1).
+- transmission-test-rt, cost-glass-pane, ras-blended-pane scene loads (r7-load-timing.sh scenes), the other 13 R7 hold scenarios,
+  the 109 ras-* keys and all 258 key captures of the plan (--captures-all): 0 other miss lines.

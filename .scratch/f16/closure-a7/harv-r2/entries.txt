@@ -1,0 +1,42 @@
+## run000 (2; source /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/captures/ras-blended-pane@load-auto/engine.log +2)
+   misses: Transparency lit indexed|transparency_lit_fs, Transparency lit|transparency_lit_fs
+   mesh: transparency_lit_fs{22=32,25=1,28=9} + transparency_mesh{} + transparency_object{}
+   render: transparency_lit_fs{22=32,25=1,28=9} + transparency_vs{22=32,25=1,28=9}
+## run001 (2; source /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/captures/ras-blended-pane@load-raster/engine.log)
+   misses: Transparency lit indexed|transparency_lit_fs, Transparency lit|transparency_lit_fs
+   mesh: transparency_lit_fs{22=32,25=1,28=9} + transparency_mesh{} + transparency_object{}
+   render: transparency_lit_fs{22=32,25=1,28=9} + transparency_vs{22=32,25=1,28=9}
+## run002 (2; source /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/captures/ras-blended-pane@load-rt-transport/engine.log)
+   misses: Transparency lit indexed|transparency_lit_fs, Transparency lit|transparency_lit_fs
+   mesh: transparency_lit_fs{22=32,25=1,28=9} + transparency_mesh{} + transparency_object{}
+   render: transparency_lit_fs{22=32,25=1,28=9} + transparency_vs{22=32,25=1,28=9}
+## run003 (2; source /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/captures/ras-blended-pane@opaque/engine.log)
+   misses: Transparency lit indexed|transparency_lit_fs, Transparency lit|transparency_lit_fs
+   mesh: transparency_lit_fs{22=32,25=1,28=9} + transparency_mesh{} + transparency_object{}
+   render: transparency_lit_fs{22=32,25=1,28=9} + transparency_vs{22=32,25=1,28=9}
+## run004 (2; source /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/captures/ras-blended-pane@opaque-rt/engine.log)
+   misses: Transparency lit indexed|transparency_lit_fs, Transparency lit|transparency_lit_fs
+   mesh: transparency_lit_fs{22=32,25=1,28=9} + transparency_mesh{} + transparency_object{}
+   render: transparency_lit_fs{22=32,25=1,28=9} + transparency_vs{22=32,25=1,28=9}
+## run005 (2; source /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/captures/ras-blended-pane@rt/engine.log)
+   misses: Transparency lit indexed|transparency_lit_fs, Transparency lit|transparency_lit_fs
+   mesh: transparency_lit_fs{22=32,25=1,28=9} + transparency_mesh{} + transparency_object{}
+   render: transparency_lit_fs{22=32,25=1,28=9} + transparency_vs{22=32,25=1,28=9}
+## run007 (16; source /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-tt/engine.log)
+   misses: Forward v0|forward_fs, Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs, Indexed overflow DI guides|forward_di_receiver_guide_fs, Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs, Visibility indexed overflow fallback|forward_surface_lit_fs, material_lighting_guides|material_lighting_guides, visibility_lit_resolve|phx_exact::visibility_lit_resolve, visibility_tile|visibility_tile
+   compute: phx_exact::visibility_lit_resolve{21=0,22=96,25=1,26=1}
+   compute: phx_exact::visibility_lit_resolve{21=2,22=96,25=1,26=1}
+   compute: phx_exact::visibility_lit_resolve{21=3,22=96,25=1,26=1}
+   compute: phx_exact::visibility_lit_resolve{21=1,22=96,25=1,26=1}
+   compute: material_lighting_guides{22=96,25=1,26=1}
+   compute: phx_exact::visibility_lit_resolve{22=96,25=1,26=1}
+   render: forward_fs{0=1,1=False,2=0,22=96,25=1,26=1} + forward_vs{}
+   render: forward_fs{0=1,1=False,2=0,22=511,25=1,26=1} + forward_vs{}
+   render: forward_surface_lit_fs{22=96,25=1,26=1} + forward_surface_vs{}
+   render: forward_surface_lit_fs{22=96,25=1,26=1} + forward_surface_tskip_vs{25=1,28=1}
+   render: forward_di_receiver_guide_fs{22=96,25=1,26=1} + forward_surface_vs{}
+   render: forward_di_receiver_guide_fs{22=96,25=1,26=1} + forward_surface_tskip_vs{25=1,28=1}
+   render: forward_di_receiver_guide_fs{22=96,25=1,26=1} + forward_surface_tskip_vs{22=96,25=1,26=1,28=3}
+   render: forward_surface_lit_fs{22=96,25=1,26=1} + forward_surface_tskip_vs{22=96,25=1,26=1,28=3}
+   tile: visibility_tile{22=511,25=1,26=1}
+   tile: visibility_tile{22=96,25=1,26=1}

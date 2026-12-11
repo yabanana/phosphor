@@ -32,7 +32,11 @@ for kind in seen:
 # F16 closure a7 (WP HARV): the vertex-colour twins.  transparency_vs_vc (shaders/transparency_lit_vc.metal) and forward_surface_tskip_vs_vc
 # (shaders/forward_overflow_skip.metal) read kTransparency (FC 28) only (candidateTransparent / loadMatrix / surfaceNormal, the per-vertex
 # colour stream); neither reads FC 22, and Metal gave one label to the 22=1 / 22=2 / 22-absent specialisations seen (round 1 harvest).
-UNREAD = {"transparency_vs": {22, 26}, "transparency_vs_vc": {22}, "forward_surface_tskip_vs_vc": {22}}
+# Round 2 (R7's hold=tt harvest): forward_surface_tskip_vs (the non-colour twin, same module) likewise reads kTransparency only --
+# shaders/forward_overflow_skip.inc:68 is the one reader of a function constant in the module's own code, and neither
+# surface_geometry.h nor temporal_motion.h reads FC 22 / 26 -- and the committed script holds it as {25=1, 28=k} (label 4966...) while the
+# tt run set 22=96 / 26=1 as well: one effective specialisation, one label (the verify stage proves the lookup).
+UNREAD = {"transparency_vs": {22, 26}, "transparency_vs_vc": {22}, "forward_surface_tskip_vs_vc": {22}, "forward_surface_tskip_vs": {22, 26}}
 names = {d["label"]: d["name"] for d in before["function_descriptors"]["library_function_descriptors"]}
 replaced, stop = 0, False
 for path in sys.argv[3:]:

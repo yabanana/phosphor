@@ -1,0 +1,11 @@
+--runs-from: 6 runs kept, 2 left out (runs-left-out.txt)
+run000 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run001 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run002 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run003 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run004 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run005 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+replaced 6; stop False
+dedup: 0 pipeline descriptors with an identical earlier twin removed, 0 specialised function descriptors pruned (dedup-removed.txt)
+script {'compute': 1616, 'mesh': 181, 'render': 629, 'tile': 94} -> merged {'compute': 1616, 'mesh': 182, 'render': 630, 'tile': 94} total 2522
+material_class_archive check rc=0: {"archived_permutations": 53, "budget": 64, "duplicate_identities_in_archive": 0, "plan_pipelines": 102}

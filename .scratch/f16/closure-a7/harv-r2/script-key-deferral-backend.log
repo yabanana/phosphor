@@ -1,0 +1,1 @@
+raster toggle rig deferral: gate failed: the deferral was not exercised: opaque_depth_deferred_frames_total 0, deferred_draws 1; validation, seq: 1 Metal validation or unexpected log message(s), first: TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0

@@ -1,0 +1,8 @@
+Row 10 (<= 2876 descriptors, floor fat archive last offset < 3.8e9), round 2, toolchain after the reboot (metal-tt YnzMSl), head 6ced72eb
+script                                         descriptors  native archive (bytes)   floor last offset (bytes)
+committed round 1 (rebuilt on this head)       2520         536,720,208              3,772,775,344
+candidate A: + BLEND lit pair (judged)         2522         536,662,032              not built
+candidate B (committed): + hold=tt (unjudged)  2538         539,952,752              3,796,251,056   (margin 3,748,944 B = ~0.54 MB native)
+B - A native: +3,290,720 B (16 hold=tt descriptors); A - round 1: -58,176 B (noise: the BLEND pair costs ~0, metal-tt noise ~0.6 MB per group)
+floor B slices: total 4,335,413,072 B; floor round-1 head 4,309,413,568 B
+per kind (compute / mesh / render / tile): 1616 / 181 / 629 / 94  ->  1622 / 182 / 638 / 96

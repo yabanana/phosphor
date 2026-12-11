@@ -1,0 +1,17 @@
+baseline vs visual_check reference (cross-mode, information only): 3 of 5760000 pixels differ (tolerance 0), max delta 1, PSNR 115.74 dB
+    (full: 1 fallback draws in the asynchronous run; pixels compared on the synchronous capture)
+full: PASS (requests 18 hits 18 misses 0 unavailable 0 compiler calls 0; compiler calls reported only)
+a-foreign-os: SKIP (set CI_ARCHIVE to the pipeline-archive-macos26 CI artifact)
+    (b-foreign-arch: 1 fallback draws in the asynchronous run; pixels compared on the synchronous capture)
+b-foreign-arch: PASS (requests 18 hits 0 misses 0 unavailable 18 compiler calls 18; archive only for applegpu_g16s, local applegpu_g17s; unavailable vs requests 18/18)
+    (c-partial-nodbg: 1 fallback draws in the asynchronous run; pixels compared on the synchronous capture)
+c-partial-nodbg: PASS (requests 18 hits 18 misses 0 unavailable 0 compiler calls 0; 4 debug descriptors dropped, not requested)
+    (c-partial-dbg: 1 fallback draws in the asynchronous run; pixels compared on the synchronous capture)
+c-partial-dbg: PASS (requests 23 hits 19 misses 4 unavailable 0 compiler calls 4; 4 debug descriptors dropped, requested with --debug-graph-transients)
+    (d-stale: 1 fallback draws in the asynchronous run; pixels compared on the synchronous capture)
+d-stale: PASS (requests 18 hits 16 misses 2 unavailable 0 compiler calls 2; requested forward pipelines 2 missed, others hit (276 forward descriptors in the script))
+    (e-missing: 1 fallback draws in the asynchronous run; pixels compared on the synchronous capture)
+e-missing: PASS (requests 18 hits 0 misses 0 unavailable 18 compiler calls 18; unavailable vs requests 18/18)
+
+archive check: all scenarios pass
+archive_check rc=0 01:24:17

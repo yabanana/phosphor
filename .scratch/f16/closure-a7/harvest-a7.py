@@ -31,6 +31,8 @@ Work folder: build/f16-harvest-a7.noindex/<round>/ (H below).
         H/dedup-removed.txt).  STOP when tools/material_class_archive.py check fails or the count exceeds row 10 (2876).
   ROUND entries
         the harvested (pipeline kind, function, constants) entries per run and source, from H/kept/*.final.json.
+  ROUND run-cmds CMDS.json BIN OUT [--archive FILE]
+        round 2: extra commands that are no f16_check key (JSON [{"name", "argv"}]), one process each, archive ON, logs in OUT/<name>/.
   ROUND verify BIN [--archive FILE] [--tag T] [--only RUN]...
         every plan command with the archive (no harvest), outputs redirected into H/verify-T/out/<run>; counts the archive misses.
 """
@@ -685,13 +687,41 @@ def cmd_run_captures(h, argv):
     return 0
 
 
+def cmd_run_cmds(h, argv):
+    """run-cmds CMDS.json BIN OUT [--archive FILE]: the extra commands of a round (CMDS.json = [{"name": N, "argv": [...]}, ...], argv[0]
+    a placeholder for the binary; commands that are no f16_check key, e.g. the R7 hold scenarios and the scene-load rigs), one process
+    each under tools/gpu_lock.py, archive ON (or FILE), output options redirected into OUT/<name>/, the log in OUT/<name>/engine.log next
+    to command.json (the record the scan reads).  These runs are NOT judged by f16_check's error rule (judged = a key capture or a
+    script key, tools/run_checked.py:172): the scan keeps them apart by their /disc/extra/ path."""
+    cmds = json.loads(pathlib.Path(argv[0]).read_text())
+    binary, out = pathlib.Path(argv[1]).resolve(), pathlib.Path(argv[2]).resolve()
+    archive = argv[argv.index("--archive") + 1] if "--archive" in argv else None
+    total = 0
+    for entry in cmds:
+        folder = out / entry["name"].replace("/", "_").replace("=", "_")
+        if (folder / "engine.log").is_file():
+            print(f"{entry['name']} skip (log exists)")
+            continue
+        folder.mkdir(parents=True, exist_ok=True)
+        command = rewrite(entry["argv"], binary, folder) + (["--pipeline-archive", archive] if archive else [])
+        (folder / "command.json").write_text(json.dumps({"key": entry["name"], "command": command}, indent=1))
+        code = gpu_run(command, folder / "engine.log")
+        text = (folder / "engine.log").read_text(errors="replace")
+        marker = re.findall(r"^EXIT (-?\d+)$", text, re.M)
+        misses = len(ANY_MISS.findall(text))
+        total += misses
+        print(f"{entry['name']} rc={code} EXIT={marker[-1] if marker else 'none'} archive-miss-lines={misses}", flush=True)
+    print(f"run-cmds: {total} archive miss lines")
+    return 0
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__)
         return 2
     h = work(argv[0])
     commands = {"scan": cmd_scan, "harvest": cmd_harvest, "process": cmd_process, "entries": cmd_entries, "verify": cmd_verify,
-                "run-captures": cmd_run_captures}
+                "run-captures": cmd_run_captures, "run-cmds": cmd_run_cmds}
     if argv[1] not in commands:
         print(__doc__)
         return 2

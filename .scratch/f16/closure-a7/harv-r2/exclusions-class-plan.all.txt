@@ -1,0 +1,24 @@
+# pipelines dropped by the class-plan rule (MATERIAL_FEATURES value outside build/release/generated/pipeline/material_class_plan.json permutations)
+run006	compute: phx_exact::visibility_lit_resolve{21=0,22=100,25=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: phx_exact::visibility_lit_resolve{21=3,22=100,25=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: phx_exact::visibility_lit_resolve{21=2,22=100,25=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: phx_exact::visibility_lit_resolve{21=1,22=100,25=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: material_lighting_guides{22=100,25=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: phx_exact::visibility_lit_resolve{22=100,25=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: restir_di_candidates_lobe{22=100}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: restir_di_temporal_lobe{22=100}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: restir_di_spatial_lobe{22=100}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: reflection_composite_lobe{22=100}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: denoise_temporal_lobe{22=100,40=2}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: denoise_atrous_lobe{22=100,40=2}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: denoise_atrous_guide4_lobe{22=100,40=2}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: denoise_atrous_tile1_lobe{22=100,40=2}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	compute: denoise_atrous_tile2_lobe{22=100,40=2}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	render: forward_fs{0=1,1=False,2=0,22=100,25=1} + forward_vs{}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	render: forward_surface_lit_fs{22=100,25=1} + forward_surface_vs{}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	render: forward_surface_lit_fs{22=100,25=1} + forward_surface_tskip_vs{25=1,28=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	render: forward_di_receiver_guide_fs{22=100,25=1} + forward_surface_vs{}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	render: forward_di_receiver_guide_fs{22=100,25=1} + forward_surface_tskip_vs{25=1,28=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	render: forward_di_receiver_guide_fs{22=100,25=1} + forward_surface_tskip_vs{22=100,25=1,28=3}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	render: forward_surface_lit_fs{22=100,25=1} + forward_surface_tskip_vs{22=100,25=1,28=3}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log
+run006	tile: visibility_tile{22=100,25=1}	/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc/extra/r7-sheen/engine.log

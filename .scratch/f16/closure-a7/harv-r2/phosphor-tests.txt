@@ -1,0 +1,6 @@
+/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/tests/test_worker_pool.cpp:99: MESSAGE: distinct threads: 5
+
+===============================================================================
+[doctest] test cases:     2090 |     2090 passed | 0 failed | 1 skipped
+[doctest] assertions: 19333482 | 19333482 passed | 0 failed |
+[doctest] Status: SUCCESS!
