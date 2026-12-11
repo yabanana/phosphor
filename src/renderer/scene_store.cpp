@@ -2496,6 +2496,35 @@ u32 SceneStore::heldBlendPlacementCount() const { // R7 residual review 2
     return n;
 }
 u32 SceneStore::heldEditCount() const { return impl_->heldCount_ + impl_->heldRouteCount_ + static_cast<u32>(impl_->heldEntities_.size()); }
+bool SceneStore::materialHeld(u32 index) const { // R7 final review 2 (TEST)
+    return index < impl_->heldBlend_.size() && (impl_->heldBlend_[index] != 0 || impl_->heldRoute_[index] != 0);
+}
+bool SceneStore::placementHeld(EntityID entity) const { return entity < impl_->ent_.size() && impl_->ent_[entity].routeHeld; }
+std::string SceneStore::verifyPools() const { // R7 final review 2 (TEST): groups and transform blocks owned or free, exactly once
+    const Impl& m = *impl_;
+    std::vector<u8> state(m.extHigh_, 0); // 0 unseen, 1 owned, 2 free
+    const auto mark = [&](u32 group, u32 count, u8 what, const char* who, u32 index) -> std::string {
+        for (u32 g = group; g < group + count; ++g) {
+            if (g >= state.size()) return fmt("pool: %s %u names group %u beyond the high-water mark %u", who, index, g, m.extHigh_);
+            if (state[g] != 0) return fmt("pool: group %u %s twice (%s %u)", g, state[g] == what ? "listed" : "owned and free", who, index);
+            state[g] = what;
+        }
+        return {};
+    };
+    for (u32 i = 0; i < m.matGroup_.size(); ++i)
+        if (m.matGroup_[i] != NONE)
+            if (std::string p = mark(m.matGroup_[i] / MATERIAL_EXT_RECORDS, 1u, 1u, "material group of", i); !p.empty()) return p;
+    for (u32 i = 0; i < m.matTt_.size(); ++i)
+        if (m.matTt_[i] != NONE)
+            if (std::string p = mark(m.matTt_[i] / MATERIAL_EXT_RECORDS, MATERIAL_TT_GROUPS, 1u, "transform block of", i); !p.empty()) return p;
+    for (const u32 g : m.extFree_)
+        if (std::string p = mark(g, 1u, 2u, "free group", g); !p.empty()) return p;
+    for (const u32 g : m.ttFree_)
+        if (std::string p = mark(g, MATERIAL_TT_GROUPS, 2u, "free block", g); !p.empty()) return p;
+    for (u32 g = 0; g < state.size(); ++g)
+        if (state[g] == 0) return fmt("pool: group %u leaked (neither owned nor free)", g);
+    return {};
+}
 u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
 u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
 void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->debugIgnoreDrawn_ = ignore; } // R7 residual review 2's control

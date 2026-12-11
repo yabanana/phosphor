@@ -300,6 +300,13 @@ public:
     /// R7 residual review 2: the held placements whose own record is blended (a blended material that does not exist yet).
     [[nodiscard]] u32 heldBlendPlacementCount() const;
     [[nodiscard]] u32 heldEditCount() const;
+    /// F16 R7 final review 2 (TEST: the randomized hold invariants): material `index`'s edit is held (a BLEND or routed hold); entity
+    /// `entity` is a held placement (not drawn, or drawn with the material it was drawn with).
+    [[nodiscard]] bool materialHeld(u32 index) const;
+    [[nodiscard]] bool placementHeld(EntityID entity) const;
+    /// F16 R7 final review 2 (TEST): the extension pool's balance -- every group and transform block handed out is owned by exactly one
+    /// material or free exactly once (no leak, no double free, no shared group).  Empty when consistent, else the first problem.
+    [[nodiscard]] std::string verifyPools() const;
     /// F16 R7 residual: the routed holds started so far (material edits, placements): the report's counters, never reset.
     [[nodiscard]] u64 routeHoldEdits() const;
     /// F16 R7 residual review 7: the held deltas (a BLEND or routed material edit, a placement) a sync started with and ended applied --
