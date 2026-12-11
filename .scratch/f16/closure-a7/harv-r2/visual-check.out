@@ -7,4 +7,4 @@ bench 6: reference updated
 bench 7: reference updated
 bench 8: reference updated
 visual check: all benches pass
-visual_check --update rc=0 01:20:44
+visual_check --update rc=0 04:16:29

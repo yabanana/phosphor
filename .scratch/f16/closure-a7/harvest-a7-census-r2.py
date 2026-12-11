@@ -61,6 +61,8 @@ def classify(label, function, tree, log, command, d16, classplan, plan_run):
         return f"control-flag {flag}"
     sources = plan_run["sources"] if plan_run else [str(log)]
     if all("/extra/" in s for s in sources):
+        if any("/extra/r7-tt/" in s for s in sources):  # round 2c: hold=tt (MATERIAL_FEATURES 96 / 511, in the class plan) is not harvested either
+            return "unjudged-extra (hold=tt: dropped from the harvest in round 2c, row 10)"
         return "unjudged-extra (class plan: MATERIAL_FEATURES 100)" if function in classplan else "unjudged-extra"
     folders = corpus_folders(log)
     if folders and all(f.startswith(STACK + LEGACY) for f in folders) and function in d16:

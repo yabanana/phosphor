@@ -1,6 +1,6 @@
-# F16 gates: UNEXPECTED_RESULT
+# F16 gates: EXPECTED_RED_CONFIRMED
 
-commit d8ac57eb30337813a70fd649e995958800f7c20a (dirty True); variant None
+commit 0530af66112a7d0ec7aa217b7111431296213b02 (dirty True); variant None
 
 | key | gate | state | pass | expectation met |
 |---|---|---|---|---|
@@ -23,7 +23,7 @@ commit d8ac57eb30337813a70fd649e995958800f7c20a (dirty True); variant None
 | dec-emission-ssr | DEC-7 | active | True | True |
 | dec-texture | DEC-5 | active | True | True |
 | ras-volume-toggle@activation | None | active | True | True |
-| ras-volume-toggle@deferral | None | active | False | False |
+| ras-volume-toggle@deferral | None | active | True | True |
 
 | gate | active | keys |
 |---|---|---|
@@ -67,6 +67,3 @@ commit d8ac57eb30337813a70fd649e995958800f7c20a (dirty True); variant None
 | DEC-8 | True | 1 |
 | DEC-9 | True | 1 |
 | temporal | True | 6 |
-
-partial selection: 33 of 39 gate ids not judged
-UNEXPECTED_RESULT (exit 1)

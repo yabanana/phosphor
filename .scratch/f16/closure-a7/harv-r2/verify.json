@@ -84,9 +84,18 @@
   "rc": 1,
   "exit": "1",
   "pipelines": [
-   "190",
-   "0"
+   "174",
+   "16"
   ],
-  "misses": []
+  "misses": [
+   "Forward v0|forward_fs",
+   "Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs",
+   "Indexed overflow DI guides|forward_di_receiver_guide_fs",
+   "Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs",
+   "Visibility indexed overflow fallback|forward_surface_lit_fs",
+   "material_lighting_guides|material_lighting_guides",
+   "visibility_lit_resolve|phx_exact::visibility_lit_resolve",
+   "visibility_tile|visibility_tile"
+  ]
  }
 }

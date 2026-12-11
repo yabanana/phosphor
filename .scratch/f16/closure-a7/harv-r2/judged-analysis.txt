@@ -1,4 +1,5 @@
-Round 2: which archive misses does a step judge (code evidence; worktree at 6ced72eb)
+Round 2: which archive misses does a step judge (code evidence; written at 6ced72eb, re-read at the merge of phase/f16 53208da3 in round 2c: the file:line
+references below are those of that tree; D1 moved tools/f16_battery.py:183 to :184 and :2148-2153 to :2148-2161)
 
 RULE (what makes a miss RED)
 - tools/run_checked.py:172: with expected exit 0, the log regex (... |\berror:) matches Metal's "Failed with error:" inside an archive-miss
@@ -18,7 +19,7 @@ STEPS THAT RUN ARCHIVE ON (the manifest as merged)
   on the new archive (disc-after/corpus).
 - R7 steps (46c.R7-a7r7-*, 78 at phase/f16 4a4bf83a, r7-rigs.sh): every hold / blend / late rig runs under VAL (API + shader validation,
   r7-rigs.sh:111) and decision D1 refined makes the script refuse a shader-validated launch without --no-pipeline-archive
-  (r7-rigs.sh:84-90, :113-127; tools/f16_battery.py:183 SHADER_VALIDATION_FLAGS, :2148-2153): archive unavailable, no miss line.  The rigs
+  (r7-rigs.sh:84-90, :113-127; tools/f16_battery.py:184 SHADER_VALIDATION_FLAGS, :2148-2161 validate_flag_problems): archive unavailable, no miss line.  The rigs
   without shader validation (solo-ao :169 with ARCH :113; late-identity; late-control with API) load the archive, but r7_rig_verdict.py has
   no archive-miss rule (0 matches) and the rig judges read exit codes, regexes and measured counters only: a miss there is not judged.
   hold-sheen, hold-tt, hold-nb-glass and the drawn-* rigs are R7 harvest/diagnostic runs; hold=sheen / hold=tt run under VAL in the
@@ -30,8 +31,11 @@ STEPS THAT RUN ARCHIVE ON (the manifest as merged)
 CLASSIFICATION OF THE ROUND-2 MISS SET (archive on, build/release at 6ced72eb, pre-round-2 archive)
 - ras-blended-pane@{opaque,opaque-rt,load-raster,load-auto,load-rt-transport,model,overflow,rt}: Transparency lit + Transparency lit indexed
   (transparency_lit_fs{22=32,25=1,28=9} + transparency_vs): key captures, judged by rule; 2 descriptors (mesh 1, render 1), harvested.
-- hold=tt (r7-tt, 16 miss lines, MATERIAL_FEATURES 96 / 511, in the class plan): R7 harvest run only, unjudged; 16 descriptors, harvested
-  because row 10 allows (floor margin 3.75 MB).
+- hold=tt (r7-tt, 16 miss lines, MATERIAL_FEATURES 96 / 511, in the class plan): R7 harvest run only, unjudged; 16 descriptors.  Round 2 harvested
+  them (floor margin 3.75 MB on 6ced72eb, 1.65 MB on 4a4bf83a); round 2c (coordinator) DROPS them: a 1.65 MB floor margin is too fragile
+  (R7's gpu_types.h +3 alone moved it by 2.1 MB).  Judged-only script: 2522 descriptors, floor margin 28.2 MB.  Their misses stay in R7's harvest runs
+  (run007, r7-tt) and are judged by nothing; the archive-ON o7-tt* steps (r7-o7-hold.sh:36-45, :64; warm-up 930 :3-11) judge `gpu_allocations` and the
+  apply frame only (o7.out: MET / MET / FAILS-AS-REQUIRED on the archive without tt).
 - hold=sheen (r7-sheen, 23 miss lines, MATERIAL_FEATURES 100): R7 harvest run only, unjudged; 23 pipelines are OUTSIDE
   material_class_plan.json (ctest f15_material_class_archive would fail): NOT harvestable without a class-plan change.
 - ras-thin-{smooth,rough}@declared-residual-fast (5+5): --debug-material-module fast control flag; oit-partial-render burst keys (4): burst

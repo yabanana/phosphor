@@ -28,7 +28,20 @@ Premise check (code), CONFIRMED, nothing stops: archive misses of exactly these 
   .scratch/f16/closure-a7/r7-rigs.sh:84-90 and :113-127, tools/f16_battery.py:183 + :2148-2153), where Metal rejects archive lookups, so no miss
   line exists; the archive-ON 46c.R7-a7r7-o7-sheen* steps (r7-o7-hold.sh:64) judge only `gpu_allocations` of the measured frames and the apply
   frame (:36-45), their warm-up of 930 covers the cold compile of the out-of-archive union (:5-11); no f16_check key capture and no non-diag
-  corpus folder runs sheen (tools/run_checked.py:172, tools/f16_corpus.py:1739-1740 read misses only there).  Row 10 has ~0.54 MB native left.
+  corpus folder runs sheen (tools/run_checked.py:172, tools/f16_corpus.py:1739-1740 read misses only there).
+- Round 2c (coordinator, 2026-12-11): hold=tt (R7's hold=tt scenario: 16 pipelines, MATERIAL_FEATURES 96 / 511, TRANSPARENCY 26=1; inside the class plan,
+  harvestable) is NOT harvested either, for row 10: with them the floor margin was 1.65 MB (last offset 3,798,347,344 on 4a4bf83a), R7's gpu_types.h +3 alone had
+  moved it by 2.1 MB and any triage fix of attempt 7 could break row 10 (hold=tt: +3.29 MB native measured A vs B on 6ced72eb; dropping it from the rebased 2538 script
+  moved the final tree by -4.68 MB native and -26.6 MB on the floor last offset).  `harv-r2/drop-hold-tt.patch` (own commit
+  0530af66) turns the 2538 script into the judged-only 2522 one (the BLEND pair of ras-blended-pane stays).  UNJUDGED, nothing reads these 16 archive-ON misses:
+  the manifest's hold-tt* steps (46c.R7-a7r7-hold-tt*) run under shader validation with --no-pipeline-archive (decision D1: .scratch/f16/closure-a7/r7-rigs.sh:84-90
+  and :113-127, tools/f16_battery.py:184 SHADER_VALIDATION_FLAGS + :2148-2161), where Metal rejects archive lookups: no miss line; the archive-ON o7-tt* steps
+  (r7-o7-hold.sh:64) judge only `gpu_allocations` of the measured frames, the apply frame and EXIT 0 (:36-45), and their warm-up of 930 (:3-11) covers the cold
+  compile of the out-of-archive union; no f16_check key capture (tools/run_checked.py:172, tools/f16_check.py:426-439) and no non-diag corpus folder
+  (tools/f16_corpus.py:1739-1740) runs tt.  O7 without tt in the archive: the three tt rigs once more, `harv-r2/o7.out`: o7-tt MET (applied frame 31, allocations 0),
+  o7-tt-delay MET (applied 330, 0), o7-tt-control FAILS-AS-REQUIRED (applied 331, allocations 6).  Earlier MET evidence: R7's `r7-o7-hold.sh` (warm-up 930)
+  12/12 MET and the cold-latency rigs (`--debug-pipeline-delay 300`) 3/3 MET with the warm-up-120 controls 3/3 FAIL as required (reports/R7.md:297-298), and the same
+  three rigs with tt archived (`harv-r2/o7-with-tt.out`: MET / MET / FAILS-AS-REQUIRED).  The 16 misses stay in R7's harvest run (plan run007, extra `r7-tt`).
 
 ## Budget (committed script, battery set; row 10)
 Descriptors 2520 (compute 1616, mesh 181, render 629, tile 94) <= 2876 (was 2830).  Native archive 535,963,664 B (was 531,856,112).
@@ -57,50 +70,52 @@ ctest -R 'pipeline|archive|filter_pipeline' 4/4; phosphor_tests 2036/2036; `mate
   `cmake -S . -B <builddir>` under the heavy lock for build/release and build/archive-floor BEFORE round 2's build stage.
 - Open at the time: round 2 (below).
 
-## Round 2 (rebased onto phase/f16 4a4bf83a, linear; evidence `.scratch/f16/closure-a7/harv-r2/`, work folder W2 = `build/f16-harvest-a7.noindex/r2/`)
+## Round 2 (final: judged-only script, 2522 descriptors, merged with phase/f16 53208da3; evidence `.scratch/f16/closure-a7/harv-r2/`, work folder W2 = `build/f16-harvest-a7.noindex/r2/`)
 
-Result: shaders/pipelines.mtl4-json 2520 -> **2538** descriptors (compute 1622, mesh 182, render 638, tile 96) = the BLEND lit pair of ras-blended-pane
-(`transparency_lit_fs{22=32,25=1,28=9}` mesh + render, 2) + R7's hold=tt set (16).  Discovery and harvest ran on 6ced72eb; R7's raws were NOT reused (my
-harvest stage regenerated all 8 plan runs with R7's command lines, `extra-cmds-r2.json`).  `jq -S` fixed point; `material_class_archive.py check` rc 0 (53/64).
-**Row 10 (`budget.txt`) is met with no room left**: on 6ced72eb native 539,952,752 B, floor last offset 3,796,251,056; after the rebase (R7's final
-gpu_types.h +3 recompiles the archive) native 540,746,416 B and **floor last offset 3,798,347,344 < 3.8e9, margin 1.65 MB (~0.24 MB native)**.  hold=tt
-(16 descriptors, +3.29 MB native, UNJUDGED) is the first thing to drop if row 10 breaks: `harv-r2/drop-hold-tt.patch` (patch shaders/pipelines.mtl4-json)
-yields the judged-only script of 2522 (pair only, ~0 B).  Setup: `cmake -S . -B` re-run for build/release and build/archive-floor (metal-tt == xcrun, YnzMSl).
+History: round 2 first delivered 2538 (BLEND pair + R7's hold=tt; d8ac57eb / 50be54d0).  Round 2c (coordinator): row 10's 1.65 MB floor margin was too fragile, so the UNJUDGED hold=tt block
+is dropped (D16 record above).  phase/f16 53208da3 was merged (6ad0b381: R7's ras-volume-toggle@deferral fix, WP D1's script changes), `drop-hold-tt.patch` applied as its own commit (0530af66,
+byte-equal to the judged-only candidate, `jq -S` fixed point), build/release and build/archive-floor rebuilt, everything below re-run on that tree.
+
+Result: shaders/pipelines.mtl4-json 2520 -> **2522** descriptors (compute 1616, mesh 182, render 630, tile 94) = round 1 + the BLEND lit pair of ras-blended-pane (`transparency_lit_fs{22=32,25=1,28=9}`
+mesh + render; judged by the key-capture rule in 8 keys).  Discovery and harvest ran on 6ced72eb; R7's raws were not reused (all 8 plan runs regenerated with R7's command lines, `extra-cmds-r2.json`).
+`material_class_archive.py check` rc 0 (53/64).
+**Row 10 (`budget.txt`)**: native archive 536,065,472 B; floor fat archive last offset **3,771,770,672 < 3.8e9, margin 28,229,328 B (~4.0 MB native)**, floor slices total 4,308,384,272 B
+(2538 script on 4a4bf83a: native 540,746,416, last offset 3,798,347,344, margin 1,652,656 B; `budget-2538.txt`, `floor-B-4a4bf83a-metrics.txt`).  metal-tt in build.ninja == xcrun (YnzMSl);
+the substituted scripts of both builds equal the committed one apart from the library path.
 
 Which misses are JUDGED (code; `judged-analysis.txt` has the table)
-- A miss is RED only where the archive is loaded and a judge reads the log: tools/run_checked.py:172 (its error regex matches "Failed with error:" of the miss
-  line) for every f16_check key capture (tools/f16_check.py:434-439; only the burst line is allowed, :426-432); non-diag corpus folders at tools/f16_corpus.py:1739-1740
-  (is_diag :343 / :1731 skips diag-, a9-diag-, lg-, a9-lg-, st-; c3-base and a9-base-c0, the frozen base binary, are not judged at all, :1281).
+- A miss is RED only where the archive is loaded and a judge reads the log: tools/run_checked.py:172 (its error regex matches "Failed with error:" of the miss line) for every f16_check key
+  capture (tools/f16_check.py:434-439; only the burst line is allowed, :426-432); non-diag corpus folders at tools/f16_corpus.py:1739-1740 (is_diag :343 / :1731 skips diag-, a9-diag-, lg-, a9-lg-,
+  st-; c3-base and a9-base-c0, the frozen base binary, are not judged at all, :1281).
 - Rows 18/19 carry --no-pipeline-archive (tools/f16_battery/rows.json:5-60, EXCL), row 22 and every --validate step VALIDATE_ARGS (tools/f16_check.py:420): no miss line.
-- R7 (78 steps): the hold / drawn rigs, sheen and tt included, run under shader validation with --no-pipeline-archive (decision D1, r7-rigs.sh:84-90, :113-127,
-  tools/f16_battery.py:183, :2148-2153); the archive-ON rigs (solo-ao :169, late-identity, late-control, the 18 r7-o7-hold.sh steps) are judged by exit codes, regexes,
-  `gpu_allocations` and the apply frame only (r7_rig_verdict.py has no archive-miss rule; r7-o7-hold.sh:36-45, :64).  So the 23 + 16 misses of hold=sheen / hold=tt
-  exist only in R7's harvest runs: UNJUDGED.  The BLEND pair is judged by the capture rule (8 keys) but no manifest step runs them archive-ON today; harvested (~0 B).
-- Judged corpus columns (46c.G43-43-run-a7 / -apple9-a7): c0 c1 c1x c2 c3 c4 and a9 = 13 folders, 105 logs, run on the REBASED binary with the real baselines: 0 miss lines.
+- R7 (78 steps): the hold / drawn rigs, sheen and tt included, run under shader validation with --no-pipeline-archive (decision D1: r7-rigs.sh:84-90, :113-127, tools/f16_battery.py:184, :2148-2161);
+  the archive-ON rigs (solo-ao, late-identity, late-control, the 18 r7-o7-hold.sh steps) are judged by exit codes, regexes, `gpu_allocations` and the apply frame only (r7_rig_verdict.py has no
+  archive-miss rule; r7-o7-hold.sh:36-45, :64).  So the 23 + 16 misses of hold=sheen / hold=tt exist only in R7's harvest runs: UNJUDGED, not harvested (D16).
+  The BLEND pair is judged by the capture rule (8 keys) but no manifest step runs those keys archive-ON today; harvested (~0 B).
+- Judged corpus columns (46c.G43-43-run-a7 / -apple9-a7): c0 c1 c1x c2 c3 c4 and a9 = 13 folders, 105 logs, run on the new binary with the real baselines and the row-17 override image: 0 miss lines
+  (`corpus-judged-final.out`; exit codes as in every earlier run: c3 / c1 / c2 rc 3 = single-column runs whose controls are NOT_RUN, c1x / a9 rc 1, c4 / c0 rc 0).  c3-base (9 models, the frozen base
+  binary): 10 miss lines in 7 folders from that binary's own archive (light_cluster_shade_lobe 3, reflection_probe_only_lobe 7), not judged (tools/f16_corpus.py:1281): `c3-base-lines.txt`.
 
-Discovery (archive ON, SDL background env, front app stayed Google Chrome): all 258 capture commands of the full plan (594 keys, 109 ras-*), 20 script keys, 18 extras
-(R7's 15 hold scenarios, transmission-test-rt, cost-glass-pane, ras-blended-pane scene), round-1 corpus columns + c0..c4 + a9.  Pre-round-2 census: pair 16 lines (8 keys),
-tt 16 + sheen 23 (unjudged), controls 5 + 14 + 4; everything else 0 (244 captures, the 3 scene loads, 13 R7 scenarios).  R7's 78 "absent" descriptors are a semantic
-comparison; the archive lookup is function level, so only sheen and tt fail it.
-NOT harvested: hold=sheen (23 pipelines, MATERIAL_FEATURES 100 outside the class plan; D16 record above); diag corpus folders (12 lines, is_diag, D16 functions; no row-10
-room); controls (decals-corrupt 5, material-module fast 14, burst 4); D16 sets unchanged (534 + 101).  canon: forward_surface_tskip_vs joined UNREAD {22, 26} (source proof in the script).
+Discovery (archive ON, SDL background env): all 258 capture commands of the full plan (594 keys, 109 ras-*), 20 script keys, 18 extras (R7's 15 hold scenarios, transmission-test-rt, cost-glass-pane,
+ras-blended-pane scene), round-1 corpus columns + c0..c4 + a9.  Pre-round-2 census (`verify-census-6ced72eb.txt`): pair 16 lines (8 keys), tt 16 + sheen 23 (unjudged), controls 5 + 14 + 4; everything
+else 0 (244 captures, the 3 scene loads, 13 R7 scenarios).  R7's 78 "absent" descriptors are a semantic comparison; the archive lookup is function level, so only sheen and tt fail it.
+NOT harvested: hold=sheen (23 pipelines, MATERIAL_FEATURES 100 outside the class plan) and hold=tt (16, row 10), both D16 records above; diag corpus folders (12 lines, is_diag, D16 functions); controls
+(decals-corrupt 5, material-module fast 14, burst 4); D16 sets unchanged (534 + 101).  canon: forward_surface_tskip_vs joined UNREAD {22, 26} (source proof in the script; needed for the tt block only).
 
-Verification (all on the rebased binary, 4a4bf83a tree + d8ac57eb script; `verify-census.txt` from `harvest-a7-census-r2.py`, `verify-plan.out`, `verify2.out`)
-- 258 captures: 14 miss lines = controls (10 material-module fast, 4 burst); 18 extras: sheen 23 only (tt 0, pair 0); 8 plan runs: 7 at 0 misses, run006 (sheen) 23 by class plan;
-  script keys rc 1 = ras-volume-toggle@deferral only (R7 is fixing it).  Census disc-after: 0 judged FINDINGS (D16 107 = the 19 legacy folders that ran before the round-1
-  corpus columns were stopped, controls 23, c3-base other-tree 10, sheen 23).
-- c3 / c3-base with real inputs: the override image `build/f16-defects/transmissiontest-rtoff/engine.png` is made by battery row 17.pre1/17.pre2 (tools/f16_battery.py:4979-4986: two
-  TransmissionTest RT-off captures, byte-identical, copied; briefs/43.md:111, 46a.md:457); attempt 6 left no copy (build/f16-defects exists in no worktree), so it was made with those
-  exact commands on this binary (`defects-image.zsh`), with the baselines and base binary of the main worktree (`build/f16-baseline`, `build/f16-base/phosphor`): c3 9 models 0 misses;
-  c3-base 9 models, 10 miss lines in 7 folders (light_cluster_shade_lobe 3, reflection_probe_only_lobe 7) from the frozen base binary's own archive (tree .../worktrees/f16-base):
-  not judged (tools/f16_corpus.py:1281) and not harvestable here.
-- O7 rigs with the tt descriptors archived (r7-o7-hold.sh o7-tt / -delay / -control): MET / MET / FAILS-AS-REQUIRED as before (`o7.out`).
-- Negative (pre-round-2 archive, `--pre-archive`, 6ced72eb binary): 26 capture lines in 10 keys + tt 16 + sheen 23; the same runs pass after.  visual_check --update (8 benches) and
-  archive_check (all scenarios pass, 3 of 5760000 px max delta 1) on the rebased binary.  CPU: ctest -R 'pipeline|archive|filter_pipeline' 4/4, phosphor_tests 2098/2098,
-  class check rc 0, `jq -S` fixed point.
-- Not re-run on the rebased binary: round-1 legacy / stack corpus columns (D16, unjudged; they waited >20 min behind other agents' exclusive GPU batches and were stopped between
-  runs after 19 folders) and the diag columns (skipped by decision, unjudged).
-- Disk (coordinator request): the work folder went 81 GB -> 9 GB (r1 split/disc/disc-after/out, the superseded 6ced72eb verification, capture images and snapshot dumps).
+Verification (round 2c, build/release on the merged tree; `verify.out`, `verify-census.txt` by `harvest-a7-census-r2.py`, `verify.json`)
+- 258 captures: 14 miss lines = controls (10 material-module fast, 4 burst); 18 extras: sheen 23 + tt 16 (the unjudged sets, as designed), pair 0; 20 script keys rc 0 (9 control lines: decals-corrupt 5,
+  material-module 4), **ras-volume-toggle@deferral GREEN** (`script-keys-after.log`; it was RED on the earlier tree, `script-key-deferral-backend.log`).  Census disc-after: 0 judged FINDINGS.
+- 8 plan runs: run000-005 (the pair) 0 misses; run006 (sheen) 23 and run007 (tt) 16 = the unjudged sets (run007 had 0 with tt archived).
+- O7 rigs without tt in the archive: MET / MET / FAILS-AS-REQUIRED (`o7.out`; D16 record above).
+- visual_check --update (8 benches pass) and archive_check (all scenarios pass; baseline vs reference 3 of 5760000 px, max delta 1, information): `visual-check.out`, `archive-check.out`.
+- CPU: ctest -R 'pipeline|archive|filter_pipeline' 4/4, phosphor_tests 2098/2098 (1 skipped, corpus), `material_class_archive.py check` rc 0, `jq -S` fixed point.
+- Negative control: not repeated (the pre-round-2 archive on 6ced72eb: 26 capture lines in 10 keys + tt 16 + sheen 23, `negative.out`; round 2c is the inverse for tt: the 16 lines return in run007 / r7-tt).
+- c3 / c3-base inputs: override image `build/f16-defects/transmissiontest-rtoff/engine.png` from battery row 17.pre1/17.pre2 (tools/f16_battery.py:5305-5322, briefs/43.md:111, 46a.md:457), reproduced by
+  `defects-image.zsh` (two byte-identical TransmissionTest RT-off captures), baselines and base binary of the main worktree (`build/f16-baseline`, `build/f16-base/phosphor`).
+- Lock note: tools/f16_corpus.py takes /tmp/phosphor-gpu-verification.lock with its own non-blocking flock (tools/f15_corpus.py:89-99), so inside `heavy_lock.py --weight 2` it saw the GPU
+  busy for 16 min (my own idle processes, no GPU child, stopped; nothing else ran); the batch was restarted with `--gpu-lock <private file>` (`corpus-judged-final.zsh`).
+- Not re-run on the new binary: round-1 legacy / stack corpus columns (D16, unjudged) and the diag columns (skipped by decision, unjudged).
 
 For the coordinator
-- Script key `ras-volume-toggle@deferral` is RED (not an archive effect; R7 is fixing the allowlist and the deferral scenario): `script-key-deferral-backend.log`.
+- Row 10 has room again (28.2 MB floor, ~4.0 MB native): a gpu_types.h / shader edit of the triage no longer threatens it (R7's +3 moved the 2538 floor by 2.1 MB).
+- hold=tt can come back (if it should be judged, or row 10 allows): `git revert 0530af66` restores the 2538 script of that tree (or harvest again from `process-all.log`).  hold=sheen cannot (class plan).

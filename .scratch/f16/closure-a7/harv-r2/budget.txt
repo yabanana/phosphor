@@ -1,12 +1,8 @@
-Row 10 (<= 2876 descriptors, floor fat archive last offset < 3.8e9), round 2, toolchain after the reboot (metal-tt YnzMSl), head 6ced72eb
-script                                         descriptors  native archive (bytes)   floor last offset (bytes)
-committed round 1 (rebuilt on this head)       2520         536,720,208              3,772,775,344
-candidate A: + BLEND lit pair (judged)         2522         536,662,032              not built
-candidate B (committed): + hold=tt (unjudged)  2538         539,952,752              3,796,251,056   (margin 3,748,944 B = ~0.54 MB native)
-B - A native: +3,290,720 B (16 hold=tt descriptors); A - round 1: -58,176 B (noise: the BLEND pair costs ~0, metal-tt noise ~0.6 MB per group)
-floor B slices: total 4,335,413,072 B; floor round-1 head 4,309,413,568 B
-per kind (compute / mesh / render / tile): 1616 / 181 / 629 / 94  ->  1622 / 182 / 638 / 96
-
-REBASED onto phase/f16 4a4bf83a (R7 final: src/renderer/gpu_types.h +3 and scene_store; shaders include gpu_types.h, so the compiled archive changes), script unchanged (candidate B, 2538):
-native archive 540,746,416 B (6ced72eb: 539,952,752; +793,664)   floor last offset 3,798,347,344 (6ced72eb: 3,796,251,056)  < 3.8e9, margin 1,652,656 B (~0.24 MB native)
-floor slices total 4,338,498,608 B.  The margin shrank by 2.1 MB with R7's final merge alone: the next src/shader change may break row 10 for hold=tt (16 descriptors, +3.29 MB native).
+Row 10 (<= 2876 descriptors, floor fat archive last offset < 3.8e9), round 2c: judged-only script (hold=tt dropped), head = merge of phase/f16 53208da3,
+toolchain metal-tt YnzMSl.  Measured on the rebuilt build/release (phosphor + phosphor_tests) and build/archive-floor (phosphor_archive).
+script                                                    descriptors  native archive (bytes)   floor last offset (bytes)
+committed here: round 1 + BLEND lit pair (judged only)     2522        536,065,472              3,771,770,672   (margin 28,229,328 B = ~4.0 MB native)
+per kind (compute / mesh / render / tile)                  1616 / 182 / 630 / 94      (round 1: 1616 / 181 / 629 / 94)
+floor slices: 8, total 4,308,384,272 B (2538 script on 4a4bf83a: 4,338,498,608 B)
+Earlier states (budget-2538.txt, floor-B-4a4bf83a-metrics.txt): 2538 script (with the 16 unjudged hold=tt descriptors) on 4a4bf83a: native 540,746,416,
+floor last offset 3,798,347,344 (margin 1,652,656 B); hold=tt = +3,290,720 B native (A vs B on 6ced72eb); the final 2522 tree vs that 2538 tree: native -4,680,944 B, floor last offset -26,576,672 B.

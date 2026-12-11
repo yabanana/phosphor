@@ -1,6 +1,0 @@
-
-100% tests passed out of 4
-
-Label Time Summary:
-01a       =   0.34 sec*proc (1 test)
-f16       =   0.34 sec*proc (1 test)
