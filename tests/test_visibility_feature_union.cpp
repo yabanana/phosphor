@@ -3929,3 +3929,40 @@ TEST_CASE("F16 R7 final review 2 (randomized invariants, A): a recycled id is de
     CHECK(w.store.blendedInstanceCount() == 1u);
 }
 
+TEST_CASE("F16 R7 final review 2 (randomized invariants, B): a held placement released with its material's own held edit is an apply") {
+    // Minimized from seed 1417: a sphere of a routed liquid waits for the routed half; the liquid is edited into a blended non-transmissive
+    // material (held whole by the BLEND gate, N1); both apply in one sync.  The placement's snapshot compared the record its hold was decided
+    // against (the liquid) with the record it draws (the applied edit): not counted.  Two held deltas ended, two applies.
+    World w;
+    const u32 liquid = w.library({"liquid", false, true, false, 0u});
+    editLibrary(w, liquid, [](MaterialDescription& d) {
+        d.volume = VolumeBlock{1.0f};
+        d.volume->thicknessSource = ThicknessSource::SceneDepth;
+    });
+    const u32 sphere = w.library({"sphere", false, false, false, 0u});
+    w.instance(sphere);
+    w.store.setTransmissionRouting(true, false);
+    syncChecked(w);
+    REQUIRE(w.store.rasterTransportInstances() == 0u); // the liquid is unused: no routed form drawn
+    w.store.setRoutedBlendGate(false);
+    w.instance(liquid);
+    syncChecked(w);
+    REQUIRE(w.store.heldPlacementCount() == 1u);
+    w.store.setBlendGate(false);
+    editLibrary(w, liquid, [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.transmission.reset();
+        d.volume.reset();
+        d.clearcoat = ClearcoatBlock{0.5f};
+    });
+    syncChecked(w);
+    REQUIRE(w.store.heldBlendMaterialCount() == 1u);
+    REQUIRE(w.store.heldEditCount() == 2u);
+    const u64 applied = w.store.heldAppliedCount();
+    w.store.setBlendGate(true);
+    w.store.setRoutedBlendGate(true);
+    syncChecked(w);
+    CHECK(w.store.heldEditCount() == 0u);
+    CHECK(w.store.blendedInstanceCount() == 1u);
+    CHECK(w.store.heldAppliedCount() - applied == 2u);
+}

@@ -118,6 +118,7 @@ struct SceneStore::Impl {
         // with (heldMat: an instance moved to a routed material).  heldFlags / heldFeatures: the desired record's flags and pipeline bits.
         bool routeHeld = false;
         u32  heldMat = NONE, heldFlags = 0, heldFeatures = 0;
+        u32  heldTarget = NONE; // R7 final review 2: the library material a held placement waits to draw (NONE: its own record)
         // R7 residual review 4: the placement brings its own record (a MaterialComponent: heldFlags is that record's), and the end-of-sync
         // release of the whole held set marked it (applyRouteHold applies it).
         bool heldOwn = false, release = false;
@@ -267,6 +268,7 @@ struct SceneStore::Impl {
     // a hold ended by a destroy, a freed own slot or a revert (the applied form is not the desired one) is not an apply.
     struct HeldStart {
         u32  index = 0, owner = 0, incarnation = 0, flags = 0;
+        u32  target = NONE, targetFlags = 0; // a placement: its target library material and that material's desired form
         bool entity = false;
     };
     std::vector<HeldStart> heldStart_;
@@ -1305,8 +1307,8 @@ struct SceneStore::Impl {
         bool hold = false, own = false;
         GPUMaterial rec{};
         const bool release = en.release; // R7 residual review 4: the end-of-sync release of the whole held set (cleared by reconcile)
+        u32 want = NONE;
         if (nd.want && routingEnabled_) {
-            u32 want = NONE;
             if (const MaterialComponent* mc = mat_->tryGet(e)) {
                 rec  = entityRecord(*mc);
                 want = en.matSlot != NONE ? libRegion_ + en.matSlot : NONE;
@@ -1350,6 +1352,7 @@ struct SceneStore::Impl {
         en.heldMat      = hold ? prevMat : NONE;
         en.heldFlags    = hold ? rec.flags : 0u;
         en.heldFeatures = hold ? pipelineFeatures(rec) : 0u;
+        en.heldTarget   = hold && !own ? want : NONE;
         en.heldOwn      = hold && own;
         if (hold && prevMat == NONE) nd.want = false;
     }
@@ -1377,6 +1380,7 @@ struct SceneStore::Impl {
                 old.routeHeld = old.heldOwn = false;
                 old.heldMat   = NONE;
                 old.heldFlags = old.heldFeatures = 0u;
+                old.heldTarget = NONE;
             }
             unplace(e); // its own material slot freed, with the slot's held state (freeMaterial)
         }
@@ -1779,6 +1783,15 @@ struct SceneStore::Impl {
     }
 
     // R7 residual review 7: the held set at the start of a sync (before any of its changes).
+    // R7 final review 2 (randomized invariants): the record a held placement will draw once applied -- its own desired record, or its
+    // library material's DESIRED record (that material's own held edit may apply in the same sync: heldFlags is the record the hold was
+    // decided against, the applied one).  An apply that draws this counts; a superseding edit that changes the target does not.
+    [[nodiscard]] u32 placementTargetFlags(u32 e) const {
+        const Ent& en = ent_[e];
+        const u32 want = en.heldTarget; // the material the hold was decided for (a later move supersedes it: not an apply)
+        if (want == NONE || want >= materials_.size()) return en.heldFlags;
+        return heldBlend_[want] || heldRoute_[want] ? desiredRecord(want).flags : materials_[want].flags;
+    }
     void snapshotHeld() {
         heldStart_.clear();
         if (heldCount_ + heldRouteCount_ == 0u && heldEntities_.empty()) return;
@@ -1805,6 +1818,8 @@ struct SceneStore::Impl {
             h.index       = e;
             h.incarnation = ecs_->incarnation(e);
             h.flags       = ent_[e].heldFlags & ROUTE_FORM_BITS;
+            h.target      = ent_[e].heldTarget;
+            h.targetFlags = placementTargetFlags(e) & ROUTE_FORM_BITS;
             h.entity      = true;
             heldStart_.push_back(h);
         }
@@ -1819,7 +1834,11 @@ struct SceneStore::Impl {
                 const Ent& en = ent_[e];
                 if (en.routeHeld || en.slot == NONE || !(instances_[en.slot].flags & INSTANCE_FLAG_VALID)) continue;
                 const u32 m = instances_[en.slot].materialIndex;
-                if (m >= materials_.size() || (materials_[m].flags & ROUTE_FORM_BITS) != h.flags) continue;
+                if (m >= materials_.size() || (h.target != NONE && m != h.target)) continue; // another material: superseded
+                // The record the hold was decided against, or (R7 final review 2, randomized invariants) the target's desired record when
+                // the target's own held edit applied in the same sync; a superseding edit of the target matches neither.
+                const u32 drawnForm = materials_[m].flags & ROUTE_FORM_BITS;
+                if (drawnForm != h.flags && drawnForm != h.targetFlags) continue;
             } else {
                 u32 i = h.index;
                 if (h.owner != NONE || i >= libRegion_) {
