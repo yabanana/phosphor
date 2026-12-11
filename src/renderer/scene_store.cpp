@@ -113,6 +113,14 @@ struct SceneStore::Impl {
         u32  dpStamp = 0;      // dirty-parent dedupe (frame)
         u32  decStamp = 0;     // full-build decision memo
         bool queued = false;
+        // F16 R7 residual (generalised routed hold): a placement whose material would add a routed form the routed half of the gate does
+        // not cover (routeCovered): not inserted (heldMat NONE: a new or newly visible instance) or kept on the material it is drawn
+        // with (heldMat: an instance moved to a routed material).  heldFlags / heldFeatures: the desired record's flags and pipeline bits.
+        bool routeHeld = false;
+        u32  heldMat = NONE, heldFlags = 0, heldFeatures = 0;
+        // R7 residual review 4: the placement brings its own record (a MaterialComponent: heldFlags is that record's), and the end-of-sync
+        // release of the whole held set marked it (applyRouteHold applies it).
+        bool heldOwn = false, release = false;
     };
 
     // --- Inputs of the current sync ---------------------------------------------
@@ -192,7 +200,74 @@ struct SceneStore::Impl {
     std::vector<u32> materialUses_;
     std::vector<u8>  heldBlend_;
     bool blendGateOpen_ = true;
+    u32  blendUnion_ = ~0u; // R7 residual review 4: setBlendGate's covered union (a setting, like the gate)
     bool routedGateOpen_ = true; // F16 R7 (third closing review, item 4): setRoutedBlendGate, a setting like blendGateOpen_
+    // F16 R7 residual (generalised routed hold): what the routed half covers -- the pipeline feature union whose routed and BLEND forms it
+    // found final, and whether the opaque depth copy is final (settings, like the gate).  heldRoute_ / heldBits_ are parallel to
+    // materials_: a used material whose edit adds a routed form (routeFormAdded) without a new BLEND bit keeps its previous ROUTE_FORM_BITS
+    // (heldRoute_); heldBits_ holds the desired ROUTE_FORM_BITS of every held record (heldBlend_ or heldRoute_), re-applied each sync.
+    // heldEntities_: the held placements (Ent::routeHeld).  routeHoldEdits_ / routeHoldPlacements_: holds started by the routed rule
+    // (material edits / placements), for the report; never reset.
+    // R7 residual review 3: the texture-transform flags too -- routeFormAdded counts the pipeline union's texture-transform marker, so a
+    // held edit must keep the flags that set it (else a transform-only edit holds nothing while the marker moves).
+    static constexpr u32 ROUTE_FORM_BITS = MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_TEXTURE_TRANSFORM |
+                                           MATERIAL_FLAG_LAYER_TRANSFORM | (MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT);
+    u32  routedUnion_ = ~0u;
+    bool routedDepthCopy_ = true;
+    std::vector<u8>  heldRoute_;
+    std::vector<u32> heldBits_;
+    // R7 residual review 6: a held edit that keeps its form (keepForm) is held WHOLE -- its applied record, extension group and transform
+    // block keep their previous content (never the old flags with the new data); heldData_ holds the desired record and the content the
+    // apply writes.  A group or block the desired record needs is allocated at the edit (the activation frame), referenced at the apply.
+    struct HeldData {
+        GPUMaterial           record{};
+        MaterialExtGroup      ext{};
+        TextureTransformBlock tt{};
+        bool hasExt = false, hasTt = false;
+    };
+    std::unordered_map<u32, HeldData> heldData_;
+    // R7 residual review 4: releasing_ = the end-of-sync release of the whole held set is re-applying the held records (setMaterial
+    // applies them); building_ = build() is placing (the union is partial: a placement is covered by its own bits, see routeCovered).
+    bool releasing_ = false, building_ = false;
+    // R7 residual review 2: what a run-time rebuild finds drawn (taken before build() resets the mirror; valid only while it builds): a
+    // routed instance, a routed volume boundary, the pipeline union, and which library materials / entities' own records had BLEND
+    // applied.  buildEntity_: the entity whose own record writeRecords applies during the build.
+    // R7 residual review (second re-review, LOW): and every library material's drawn record with its extension and transform content
+    // (restoreDrawn: a rebuild that holds a library edit whole keeps that record, not the stripped base).
+    struct DrawnRecord {
+        GPUMaterial           record{};
+        MaterialExtGroup      ext{};
+        TextureTransformBlock tt{};
+    };
+    struct BuildSnapshot {
+        bool valid = false, routed = false, volume = false;
+        u32  pipelineUnion = 0;
+        std::vector<u8> libBlend, entBlend;
+        std::vector<u32> entGen; // second re-review, LOW: the incarnation entBlend[e] belongs to (the drawn instance's generation)
+        std::vector<DrawnRecord> libDrawn;
+    };
+    // R7 residual review 2 (second re-review, LOW): entity `e` had its own record drawn blended before this rebuild -- the same entity:
+    // an id recycled in the rebuild's sync is a new entity and inherits nothing (its blended record is a new BLEND record).
+    [[nodiscard]] bool entBlendedBefore(u32 e) const {
+        return building_ && buildSnap_.valid && !debugIgnoreDrawn_ && e < buildSnap_.entBlend.size() && buildSnap_.entBlend[e] != 0 &&
+               buildSnap_.entGen[e] != 0u && buildSnap_.entGen[e] == ecs_->incarnation(e);
+    }
+    BuildSnapshot buildSnap_;
+    bool debugIgnoreDrawn_ = false; // R7 residual review 2's control (setDebugIgnoreDrawn)
+    bool debugUnrouteHeld_ = false; // R7 residual review N1's control (setDebugUnrouteHeld)
+    u32 buildEntity_ = NONE;
+    u32 heldRouteCount_ = 0;
+    std::vector<u32> heldEntities_;
+    u64 routeHoldEdits_ = 0, routeHoldPlacements_ = 0;
+    // R7 residual review 7: the held deltas a sync starts with (a material: index, own-slot owner and its incarnation, desired
+    // ROUTE_FORM_BITS; a placement: entity, incarnation, held flags) and the count of those found applied at its end (never reset):
+    // a hold ended by a destroy, a freed own slot or a revert (the applied form is not the desired one) is not an apply.
+    struct HeldStart {
+        u32  index = 0, owner = 0, incarnation = 0, flags = 0;
+        bool entity = false;
+    };
+    std::vector<HeldStart> heldStart_;
+    u64 heldApplied_ = 0;
     u32  ttDebugBits_ = 0u; // D10: TT_DEBUG_* bits of the negative control (a setting: survives clear() and rebuilds)
     // F16 (ticket 24): routing settings (kept across clear(), like the gate) and the counts of the APPLIED records.
     bool routingEnabled_ = false, routeAll_ = false;
@@ -295,12 +370,16 @@ struct SceneStore::Impl {
         growVector(matTt_, n);
         growVector(materialUses_, n);
         growVector(heldBlend_, n);
+        growVector(heldRoute_, n);
+        growVector(heldBits_, n);
         materials_.resize(n);
         matStamp_.resize(n, 0);
         matGroup_.resize(n, NONE);
         matTt_.resize(n, NONE);
         materialUses_.resize(n, 0u);
         heldBlend_.resize(n, u8{0});
+        heldRoute_.resize(n, u8{0});
+        heldBits_.resize(n, 0u);
         matCap_        = newCap;
         matCapChanged_ = true;
         structure_     = true; // buffer re-sized: the host re-sends it (and rebinds)
@@ -426,20 +505,186 @@ struct SceneStore::Impl {
         if (routedLiquid(materials_[m])) --lqInstances_; // F16 (ticket 28)
     }
 
-    void setMaterial(u32 idx, const GPUMaterial& in) {
+    // F16 R7 residual (generalised routed hold): the pipeline-union bits a record brings (its feature bits and the texture-transform
+    // marker, as pipelineFeatureUnion composes them).
+    [[nodiscard]] static u32 pipelineFeatures(const GPUMaterial& m) {
+        constexpr u32 ttAny = MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM;
+        return materialFeatureBits(m) | ((m.flags & ttAny) != 0u ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u);
+    }
+    // `in` adds a routed form to the record `cur`: routed while `cur` is not, a routed volume boundary (the opaque depth copy) while `cur`
+    // is not one, or routed with pipeline bits `cur` lacks (a lit-pair union the routed half may not have found final).
+    [[nodiscard]] bool routeFormAdded(const GPUMaterial& cur, const GPUMaterial& in) const {
+        if (!routed(in)) return false;
+        return !routed(cur) || (routedVolume(in) && !routedVolume(cur)) || (pipelineFeatures(in) & ~pipelineFeatures(cur)) != 0u;
+    }
+    // R7 residual review 4: the pipeline feature union of the counts (pipelineFeatureUnion's composition) with records replaced -- the
+    // exact union after a delta or after the release of every held delta (lit pairs are keyed by the exact union: a subset is not enough).
+    struct UnionCounts {
+        u32 feature[MATERIAL_FEATURE_COUNT] = {};
+        u32 tt = 0;
+    };
+    [[nodiscard]] UnionCounts unionCounts() const {
+        UnionCounts c;
+        std::memcpy(c.feature, featureCount_, sizeof(c.feature));
+        c.tt = ttCount_;
+        return c;
+    }
+    static void countRecord(UnionCounts& c, const GPUMaterial& m, int delta) {
+        const u32 bits = materialFeatureBits(m);
+        for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+            if (bits & (1u << f)) c.feature[f] = u32(int(c.feature[f]) + delta);
+        if (m.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) c.tt = u32(int(c.tt) + delta);
+    }
+    [[nodiscard]] u32 unionOf(const UnionCounts& c) const {
+        u32 u = 0;
+        for (u32 f = 0; f < MATERIAL_FEATURE_COUNT; ++f)
+            if (c.feature[f] > 0u) u |= 1u << f;
+        return u | (c.tt > 0u ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) | (vertexColors_ ? FEATURE_UNION_VERTEX_COLOR : 0u);
+    }
+    // The union once record `from` is replaced by `to` (a material edit).
+    [[nodiscard]] u32 unionReplacing(const GPUMaterial& from, const GPUMaterial& to) const {
+        UnionCounts c = unionCounts();
+        countRecord(c, from, -1);
+        countRecord(c, to, +1);
+        return unionOf(c);
+    }
+    // The union once every held delta applies (SceneStore::releasedPipelineUnion): the held records' desired records, the held placements'
+    // own records (a fresh slot) and the own slots a held placement keeps only until it applies.
+    [[nodiscard]] u32 releasedUnion() const {
+        UnionCounts c = unionCounts();
+        if (heldCount_ + heldRouteCount_ > 0u)
+            for (u32 i = 0; i < materials_.size(); ++i)
+                if (heldBlend_[i] || heldRoute_[i]) {
+                    countRecord(c, materials_[i], -1);
+                    countRecord(c, desiredRecord(i), +1);
+                }
+        for (const u32 e : heldEntities_) {
+            const Ent& en = ent_[e];
+            if (en.heldOwn) {
+                GPUMaterial own{};
+                own.flags = en.heldFlags;
+                countRecord(c, own, +1);
+            } else if (en.matSlot != NONE && en.heldMat == libRegion_ + en.matSlot) {
+                countRecord(c, materials_[en.heldMat], -1); // the kept own slot is freed at the apply
+            }
+        }
+        return unionOf(c);
+    }
+    // The routed half of the gate covers routed record `in`, whose delta leaves the pipeline union `unionAfter`: open, the depth copy final
+    // for a volume boundary, and `unionAfter` the union the half found final (setRoutedBlendGate; ~0u: every union).  R7 residual review
+    // 4: the exact union, not a superset -- a lit pair is keyed by the exact union.  While building (the union is partial) the record's
+    // own pipeline bits in the covered union.
+    // R7 residual review 4: the BLEND gate covers a newly blended delta that leaves the union `unionAfter`: open, and `unionAfter` the union
+    // whose forms the gate found final (setBlendGate; ~0u: every union; while building, the gate alone).
+    [[nodiscard]] bool blendCovered(u32 unionAfter) const {
+        return blendGateOpen_ && (blendUnion_ == ~0u || building_ || unionAfter == blendUnion_);
+    }
+    // R7 residual review 2: routed record `in`, whose delta leaves the union `unionAfter`, adds no form to what is drawn: a routed instance
+    // is drawn (the list bits are routed already), a routed volume boundary too for a volume, and the union does not move -- whatever the
+    // routed half's state (it may wait for forms this record never uses).  A rebuild compares with what was drawn before it.
+    [[nodiscard]] bool drawnCovered(const GPUMaterial& in, u32 unionAfter) const {
+        if (debugIgnoreDrawn_) return false;
+        if (building_)
+            return buildSnap_.valid && buildSnap_.routed && (!routedVolume(in) || buildSnap_.volume) &&
+                   (pipelineFeatures(in) & ~buildSnap_.pipelineUnion) == 0u;
+        return rtInstances_ > 0u && (!routedVolume(in) || rvInstances_ > 0u) && unionAfter == unionOf(unionCounts());
+    }
+    // R7 residual review 2: a BLEND bit applied before a run-time rebuild is not a new one (the rebuild re-applies every record from a
+    // stripped base): the BLEND gate never re-holds what was drawn blended.
+    [[nodiscard]] bool blendedBeforeBuild(u32 idx) const {
+        if (!building_ || !buildSnap_.valid || debugIgnoreDrawn_) return false;
+        if (idx < libRegion_) return idx < buildSnap_.libBlend.size() && buildSnap_.libBlend[idx] != 0;
+        return buildEntity_ != NONE && entBlendedBefore(buildEntity_);
+    }
+    [[nodiscard]] bool routeCovered(const GPUMaterial& in, u32 unionAfter) const {
+        if (!routedGateOpen_ || (routedVolume(in) && !routedDepthCopy_)) return false;
+        if (routedUnion_ == ~0u) return true;
+        return building_ ? (pipelineFeatures(in) & ~routedUnion_) == 0u : unionAfter == routedUnion_;
+    }
+    // A held record's desired form: the applied record with the held ROUTE_FORM_BITS.
+    [[nodiscard]] GPUMaterial desiredRecord(u32 idx) const {
+        if (const auto it = heldData_.find(idx); it != heldData_.end()) return it->second.record; // R7 residual review 6: held whole
+        GPUMaterial g = materials_[idx];
+        g.flags = (g.flags & ~ROUTE_FORM_BITS) | heldBits_[idx];
+        return g;
+    }
+
+    // The hold decision of an edit of material `idx` to `in` (setMaterial's rule, below).
+    struct MaterialHold {
+        bool hold = false, routeHold = false, keepForm = false;
+    };
+    [[nodiscard]] MaterialHold materialHold(u32 idx, const GPUMaterial& in) const {
+        const GPUMaterial& cur = materials_[idx];
+        const bool newlyBlend = (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND) && !blendedBeforeBuild(idx);
+        const bool added      = routeFormAdded(cur, in);
+        MaterialHold h;
+        if (releasing_) return h; // R7 residual review 4: the release of the whole held set (the set was found covered as one)
+        const u32 after = unionReplacing(cur, in);
+        h.routeHold = materialUses_[idx] > 0u && added && !routeCovered(in, after) && !drawnCovered(in, after);
+        h.hold      = newlyBlend && (!blendCovered(after) || h.routeHold);
+        // R7 residual review N1: a held BLEND add also keeps the whole form when the drawn record is routed.  Stripping BLEND alone can
+        // un-route it (a liquid edited into blended glass loses its scene thickness: TRANSMISSION | VOLUME would reach the visibility
+        // buffer, the routed counts drop), although the edit adds no routed form (routeFormAdded: both routed, the same bits).
+        h.keepForm  = h.routeHold || (h.hold && (added || (routed(cur) && !debugUnrouteHeld_)));
+        return h;
+    }
+    // The content the mirror holds for material `idx` (its extension group and transform block): what a hold that becomes whole at a
+    // re-apply keeps (R7 residual review N1: setMaterial without data -- the record was applied with that content, BLEND stripped).
+    [[nodiscard]] HeldData mirrorContent(u32 idx) const {
+        HeldData d;
+        if (matGroup_[idx] != NONE) {
+            d.hasExt = true;
+            for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) d.ext[k] = ext_[matGroup_[idx] + k];
+        }
+        if (matTt_[idx] != NONE) {
+            d.hasTt = true;
+            for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) d.tt[k] = ext_[matTt_[idx] + k];
+        }
+        return d;
+    }
+
+    // `data`: the extension and transform content of `in` (applyRecord); kept in heldData_ while the edit is held whole.
+    void setMaterial(u32 idx, const GPUMaterial& in, const HeldData* data = nullptr) {
         GPUMaterial& cur = materials_[idx];
         // BLEND gate (directive R7, driven by ticket 22): while it is closed an edit that would newly set bit 4 is held: the record
         // is stored (and uploaded) without the bit and remembered in heldBlend_.  An edit that removes the bit, or any edit of a
         // material that already has it applied, is never held.  The held state is settled BEFORE the no-change return, so an edit
         // back to opaque clears it and a held edit re-applied every sync stays a no-op.
-        // F16 R7 (third closing review, item 4): with the routed half closed, an edit that would also route a used material is held
-        // too (setRoutedBlendGate).
-        const bool newlyBlend = (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND);
-        const bool hold = newlyBlend && (!blendGateOpen_ || (!routedGateOpen_ && materialUses_[idx] > 0u && routed(in)));
+        // F16 R7 (third closing review, item 4; residual review: generalised): an edit of a used material that would add a routed form
+        // the routed half does not cover (transmission, a scene thickness or a volume added, a new BLEND bit on a transmissive record,
+        // new pipeline bits on a routed one) is held too: the record keeps its previous ROUTE_FORM_BITS (BLEND, SCENE_THICKNESS, the
+        // feature bits), so its instances keep their previous route and the feature union does not move; a held BLEND add stays in
+        // heldBlend_, any other routed hold is heldRoute_.  An un-routing edit never adds a routed form: never held.
+        // R7 residual review 1: whichever half holds it, an edit that adds a routed form keeps ALL its previous ROUTE_FORM_BITS (keepForm):
+        // a newly blended record the BLEND gate holds while the routed half covers it would otherwise apply its other routed-form bits
+        // (TRANSMISSION, a new lobe bit) without BLEND -- an unrouted record in the visibility buffer under a union nothing found final.
+        // So no part of a held edit moves the feature union or the route; a BLEND add that adds no routed form still strips BLEND only.
+        // R7 residual review 6: and such an edit is held whole (heldData_): the old record with the new extension data would draw the
+        // old lobes with the new (or default) parameters.
+        const MaterialHold mh = materialHold(idx, in);
+        const bool routeHold  = mh.routeHold;
+        const bool hold       = mh.hold;
+        const bool keepRoute  = routeHold && !hold;
+        const bool keepForm   = mh.keepForm;
+        if (routeHold && heldBlend_[idx] == 0 && heldRoute_[idx] == 0) ++routeHoldEdits_;
         if (hold != (heldBlend_[idx] != 0)) {
             heldBlend_[idx] = hold ? u8{1} : u8{0};
             heldCount_ = hold ? heldCount_ + 1u : heldCount_ - 1u;
         }
+        if (keepRoute != (heldRoute_[idx] != 0)) {
+            heldRoute_[idx] = keepRoute ? u8{1} : u8{0};
+            heldRouteCount_ = keepRoute ? heldRouteCount_ + 1u : heldRouteCount_ - 1u;
+        }
+        heldBits_[idx] = hold || keepRoute ? (in.flags & ROUTE_FORM_BITS) : 0u;
+        if (keepForm) { // the applied record (and its extension content) stays as it is
+            const auto [it, fresh] = heldData_.try_emplace(idx);
+            HeldData& h = it->second;
+            if (data) h = *data;
+            else if (fresh) h = mirrorContent(idx); // R7 residual review N1: the desired content is the applied one
+            h.record = in;
+            return;
+        }
+        heldData_.erase(idx);
         GPUMaterial gm = in;
         if (hold) gm.flags &= ~MATERIAL_FLAG_BLEND;
         if (sameBytes(cur, gm)) return;
@@ -496,9 +741,10 @@ struct SceneStore::Impl {
             group = allocGroup();
             matGroup_[idx] = group;
         }
+        HeldData data; // R7 residual review 6: written by applyRecord unless the edit is held whole
         if (group != NONE) {
-            const MaterialExtGroup recs = packMaterialExtensions(desc ? *desc : MaterialDescription{}, layerUnion);
-            for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(group + k, recs[k]);
+            data.ext    = packMaterialExtensions(desc ? *desc : MaterialDescription{}, layerUnion);
+            data.hasExt = true;
         }
         // F15.1 (ticket 22): the transform block of a PerSlot material (allocated on first need, kept, zeroed when the transforms go).
         const bool tt = desc && ttNeeded(idx, *desc);
@@ -508,15 +754,67 @@ struct SceneStore::Impl {
             matTt_[idx] = block;
         }
         if (block != NONE) {
-            const TextureTransformBlock recs = tt ? packTextureTransforms(*desc, true, ttDebugBits_) : TextureTransformBlock{};
-            for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(block + k, recs[k]);
+            data.tt    = tt ? packTextureTransforms(*desc, true, ttDebugBits_) : TextureTransformBlock{};
+            data.hasTt = true;
         }
         gm.flags = (gm.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
         if (desc && sceneDepthThickness(*desc)) gm.flags |= MATERIAL_FLAG_SCENE_THICKNESS; // F16 (ticket 28): a liquid (VolumeBlock::thicknessSource)
         gm.flags = (gm.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | ttBits(idx, desc);
         gm.textureTransformIndex = tt ? block : 0u;
         gm.extensionIndex = group == NONE ? MATERIAL_EXTENSION_INVALID : group;
-        setMaterial(idx, gm);
+        applyRecord(idx, gm, data);
+    }
+
+    // R7 residual review 6: material `idx` to record `gm` with its extension / transform content: written now, or kept in heldData_ while
+    // the edit is held whole (setMaterial's keepForm).
+    void applyRecord(u32 idx, const GPUMaterial& gm, const HeldData& data) {
+        const HeldData* use = &data;
+        HeldData patched;
+        if (restoreDrawn(idx, gm) && matTt_[idx] != NONE && !data.hasTt) { // the drawn record's block stays; the desired record needs none
+            patched       = data;
+            patched.hasTt = true;
+            patched.tt    = TextureTransformBlock{}; // zeroed when the transforms go (applyMaterial's rule)
+            use           = &patched;
+        }
+        if (!materialHold(idx, gm).keepForm) {
+            if (use->hasExt)
+                for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, use->ext[k]);
+            if (use->hasTt)
+                for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(matTt_[idx] + k, use->tt[k]);
+        }
+        setMaterial(idx, gm, use);
+    }
+
+    // R7 residual review (second re-review, LOW): a run-time rebuild starts every library record from a stripped base (no features, no
+    // group, no transform block).  When the rebuild holds library material `idx`'s edit `gm` whole (keepForm against that base), the
+    // record drawn before the rebuild is applied first, with its extension and transform content (re-pointed to the material's group and
+    // block): the held material keeps its appearance and the union its bits, as without a rebuild.  The decision is then taken again
+    // against that record (applyRecord).  Only a first build has nothing drawn (G3).  Never for an entity's own slot (a rebuild holds
+    // the placement instead: applyRouteHold).
+    bool restoreDrawn(u32 idx, const GPUMaterial& gm) {
+        if (!building_ || !buildSnap_.valid || idx >= libRegion_ || idx >= buildSnap_.libDrawn.size()) return false;
+        if (!materialHold(idx, gm).keepForm) return false;
+        const DrawnRecord& s = buildSnap_.libDrawn[idx];
+        const bool ext = s.record.extensionIndex != MATERIAL_EXTENSION_INVALID;
+        const bool tt  = (s.record.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) != 0u;
+        if (ext && matGroup_[idx] == NONE) return false; // (a whole hold's desired record is transmissive: applyMaterial gave it a group)
+        GPUMaterial rec = s.record;
+        if (ext) {
+            for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, s.ext[k]);
+            rec.extensionIndex = matGroup_[idx];
+        }
+        if (tt) {
+            if (matTt_[idx] == NONE) matTt_[idx] = allocTtBlock();
+            for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(matTt_[idx] + k, s.tt[k]);
+            rec.textureTransformIndex = matTt_[idx];
+        } else {
+            rec.textureTransformIndex = 0u;
+        }
+        const bool wasReleasing = releasing_;
+        releasing_ = true; // applied as drawn: no hold decision
+        setMaterial(idx, rec);
+        releasing_ = wasReleasing;
+        return true;
     }
 
     /// Library material `i` from the scene (base record + description, if any).
@@ -705,7 +1003,9 @@ struct SceneStore::Impl {
         ent_[e].decStamp = buildStamp_;
         const u32 p = ent_[e].parent;
         if (p != NONE && mi_->has(p)) decideRec(p);
-        ent_[e].d = decide(e);
+        Decision d = decide(e);
+        applyRouteHold(e, d, NONE); // F16 R7 residual: a build places nothing the routed half does not cover (a load opens it: Engine)
+        ent_[e].d = d;
     }
 
     // --- buckets ------------------------------------------------------------------------
@@ -826,7 +1126,8 @@ struct SceneStore::Impl {
                 en.motionParentPos = NONE;
             }
         }
-        freeMaterial(e);
+        // F16 R7 residual: a held placement drawn with its own material slot (its MaterialComponent removed) keeps it until released.
+        if (const Ent& held = ent_[e]; !(held.routeHeld && held.matSlot != NONE && held.heldMat == libRegion_ + held.matSlot)) freeMaterial(e);
         Ent& en = ent_[e];
         if (en.parent != NONE) adjustLive(en.parent, -1);
         --depthCount_[en.d.depth];
@@ -875,10 +1176,16 @@ struct SceneStore::Impl {
         const TransformComponent&    xf = xf_->get(e);
 
         u32 matIdx;
-        if (const MaterialComponent* mc = mat_->tryGet(e)) {
+        if (en.heldMat != NONE) {
+            matIdx = en.heldMat; // F16 R7 residual: a held placement keeps the material it is drawn with (nothing allocated, applied or freed)
+        } else if (const MaterialComponent* mc = mat_->tryGet(e)) {
             if (en.matSlot == NONE) en.matSlot = allocMaterial();
             matIdx = libRegion_ + en.matSlot;
+            releasing_   = en.release; // R7 residual review 4: a released placement's own record applies with the whole held set
+            buildEntity_ = building_ ? e : NONE; // R7 residual review 2: its BLEND state before a rebuild
             applyMaterial(matIdx, toGPUMaterial(*mc), mc->extension.get()); // (may grow materials_; no Ent reference is invalidated)
+            releasing_   = false;
+            buildEntity_ = NONE;
         } else {
             freeMaterial(e);
             matIdx = mi.materialIndex < libRegion_ ? mi.materialIndex : 0u;
@@ -918,11 +1225,85 @@ struct SceneStore::Impl {
     }
 
     // --- reconcile one entity with the ECS -------------------------------------------------
+    // F16 R7 residual (generalised routed hold): the record an entity's own material will get (applyMaterial's flags; a placeholder
+    // extension index when it will have a group), without allocating anything.
+    [[nodiscard]] GPUMaterial entityRecord(const MaterialComponent& mc) const {
+        GPUMaterial g = toGPUMaterial(mc);
+        const MaterialDescription* desc = mc.extension.get();
+        const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene_->materialDescriptions()) : 0u;
+        const u32 mask = (desc ? featureMask(*desc) : 0u) | layerUnion;
+        g.flags = (g.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
+        if (desc && sceneDepthThickness(*desc)) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
+        g.flags = (g.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | (desc ? ttFlagBits(false, *desc) : 0u);
+        g.extensionIndex = mask != 0u ? 0u : MATERIAL_EXTENSION_INVALID;
+        return g;
+    }
+
+    // F16 R7 residual (generalised routed hold): a wanted placement whose material is routed and not the material the entity is drawn with
+    // (`prevMat`, NONE when it is not drawn) is held while the routed half does not cover that record: a new or newly visible instance is
+    // not inserted (nd.want false: its children wait with it), an instance moved to the material keeps the one it is drawn with.  Held
+    // placements are reconciled again every sync (sync()).  Not reached for an entity drawn with its own material slot: an edit of that
+    // material is a material edit (setMaterial's rule).
+    void applyRouteHold(u32 e, Decision& nd, u32 prevMat) {
+        Ent& en = ent_[e];
+        bool hold = false, own = false;
+        GPUMaterial rec{};
+        const bool release = en.release; // R7 residual review 4: the end-of-sync release of the whole held set (cleared by reconcile)
+        if (nd.want && routingEnabled_) {
+            u32 want = NONE;
+            if (const MaterialComponent* mc = mat_->tryGet(e)) {
+                rec  = entityRecord(*mc);
+                want = en.matSlot != NONE ? libRegion_ + en.matSlot : NONE;
+                own  = true;
+            } else {
+                const MeshInstanceComponent& mi = mi_->get(e);
+                want = mi.materialIndex < libRegion_ ? mi.materialIndex : 0u;
+                rec  = materials_[want];
+            }
+            // R7 residual review 1: an entity's own routed record that is blended is a new BLEND record (a fresh slot): held while the
+            // BLEND gate is closed too, so it is placed only once both halves allow its whole form (never an unrouted opaque draw).
+            // R7 residual review 4: the union this placement leaves -- its own record added (a fresh slot) or the own slot it is drawn with
+            // freed (moved to a library material).
+            UnionCounts after = unionCounts();
+            if (own && want == NONE) countRecord(after, rec, +1);
+            else if (!own && en.matSlot != NONE && prevMat == libRegion_ + en.matSlot) countRecord(after, materials_[prevMat], -1);
+            const u32 unionAfter = unionOf(after);
+            const bool wasBlend = entBlendedBefore(e); // review 2 (second re-review: the same incarnation)
+            const bool newBlend = own && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !wasBlend && !blendCovered(unionAfter);
+            // R7 residual review 2: never a placement whose routed form is already drawn under an unchanged union.
+            const bool covered = routeCovered(rec, unionAfter) || drawnCovered(rec, unionAfter);
+            hold = !release && routed(rec) && !(prevMat != NONE && prevMat == want) && (!covered || newBlend);
+        }
+        if (hold && !en.routeHeld) {
+            heldEntities_.push_back(e);
+            ++routeHoldPlacements_;
+        } else if (!hold && en.routeHeld) {
+            const auto it = std::find(heldEntities_.begin(), heldEntities_.end(), e);
+            if (it != heldEntities_.end()) {
+                *it = heldEntities_.back();
+                heldEntities_.pop_back();
+            }
+        }
+        // R7 residual review 5: a placement kept on the material it is drawn with takes that material's cull class (decide() took the
+        // desired material's double-sided flag): the old material never draws with the new material's culling.
+        if (hold && prevMat != NONE) {
+            const bool ds = (materials_[prevMat].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u;
+            nd.key = makeKey(ds ? CullClass::None : (nd.neg ? CullClass::BackMirrored : CullClass::Back), static_cast<u32>(nd.key & 0xFFFFFFFFu));
+        }
+        en.routeHeld    = hold;
+        en.heldMat      = hold ? prevMat : NONE;
+        en.heldFlags    = hold ? rec.flags : 0u;
+        en.heldFeatures = hold ? pipelineFeatures(rec) : 0u;
+        en.heldOwn      = hold && own;
+        if (hold && prevMat == NONE) nd.want = false;
+    }
+
     void reconcile(u32 e) {
         syncLink(e);
-        const Decision nd = decide(e);
+        Decision nd = decide(e);
         const Decision od = ent_[e].d;
         const u32 oldSlot = ent_[e].slot;
+        applyRouteHold(e, nd, oldSlot != NONE && (instances_[oldSlot].flags & INSTANCE_FLAG_VALID) ? instances_[oldSlot].materialIndex : NONE);
 
         if (ent_[e].slot != NONE && (!nd.want || nd.key != od.key)) unplace(e);
         ent_[e].d = nd;
@@ -939,6 +1320,7 @@ struct SceneStore::Impl {
         if (kidsAffected && en.firstChild != NONE) enqueueChildren(e);
         if (en.slot != NONE) writeRecords(e);
         syncLists(e);
+        ent_[e].release = false; // R7 residual review 4
     }
 
     // --- full build -------------------------------------------------------------------------
@@ -968,6 +1350,7 @@ struct SceneStore::Impl {
         rvInstances_ = 0; // F16 (ticket 27b)
         lqInstances_ = 0; // F16 (ticket 28)
         materialUses_.clear(); heldBlend_.clear();
+        heldRoute_.clear(); heldBits_.clear(); heldData_.clear(); heldRouteCount_ = 0; heldEntities_.clear(); // F16 R7 residual (the counters are kept)
         std::memset(depthCount_, 0, sizeof(depthCount_));
         // F16 closure (OIT5, fifth review item 5): a pending whole-upload request belongs to the dropped mirror (a clear before a
         // bench switch, or a rebuild, which uploads everything anyway).
@@ -976,6 +1359,33 @@ struct SceneStore::Impl {
     }
 
     void build() {
+        // R7 residual review 2: a run-time rebuild re-places what is drawn -- the snapshot of the mirror it replaces.
+        buildSnap_ = BuildSnapshot{};
+        if (built_) {
+            buildSnap_.valid         = true;
+            buildSnap_.routed        = rtInstances_ > 0u;
+            buildSnap_.volume        = rvInstances_ > 0u;
+            buildSnap_.pipelineUnion = unionOf(unionCounts());
+            buildSnap_.libBlend.assign(std::min<size_t>(libRegion_, materials_.size()), u8{0});
+            for (u32 i = 0; i < buildSnap_.libBlend.size(); ++i) buildSnap_.libBlend[i] = (materials_[i].flags & MATERIAL_FLAG_BLEND) ? u8{1} : u8{0};
+            buildSnap_.libDrawn.resize(buildSnap_.libBlend.size()); // second re-review, LOW: the drawn records and their content
+            for (u32 i = 0; i < buildSnap_.libDrawn.size(); ++i) {
+                DrawnRecord& d = buildSnap_.libDrawn[i];
+                d.record = materials_[i];
+                if (d.record.extensionIndex != MATERIAL_EXTENSION_INVALID)
+                    for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) d.ext[k] = ext_[d.record.extensionIndex + k];
+                if (d.record.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM))
+                    for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) d.tt[k] = ext_[d.record.textureTransformIndex + k];
+            }
+            buildSnap_.entBlend.assign(ent_.size(), u8{0});
+            buildSnap_.entGen.assign(ent_.size(), 0u);
+            for (u32 e = 0; e < ent_.size(); ++e)
+                if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < materials_.size()) {
+                    buildSnap_.entBlend[e] = (materials_[libRegion_ + ent_[e].matSlot].flags & MATERIAL_FLAG_BLEND) ? u8{1} : u8{0};
+                    buildSnap_.entGen[e]   = ent_[e].slot != NONE ? instances_[ent_[e].slot].generation : 0u; // 0: not drawn
+                }
+        }
+        building_ = true; // R7 residual review 4: cleared at the end of the build
         resetState();
         const auto& lib = scene_->materials();
         libRegion_ = std::max<u32>(1u, static_cast<u32>(lib.size()));
@@ -1006,6 +1416,8 @@ struct SceneStore::Impl {
         matTt_.assign(materials_.size(), NONE);
         materialUses_.assign(materials_.size(), 0u);
         heldBlend_.assign(materials_.size(), u8{0});
+        heldRoute_.assign(materials_.size(), u8{0});
+        heldBits_.assign(materials_.size(), 0u);
         if (extended > 0) growExt(extended + extended / 4 + 1);
         // The store owns the feature bits, the extension index and the APPLIED BLEND bit of the library records: applyLibraryMaterial ->
         // setMaterial then counts every blended library material and applies the gate state at build (F16 ticket 06).
@@ -1060,6 +1472,8 @@ struct SceneStore::Impl {
             writeRecords(e);
             syncLists(e);
         }
+        building_  = false;
+        buildSnap_ = BuildSnapshot{};
         built_   = true;
         fullAll_ = true;
         structure_ = true;
@@ -1092,6 +1506,49 @@ struct SceneStore::Impl {
             reconcile(e);
         }
         work_.clear();
+    }
+
+    // R7 residual review 4: after this sync's own deltas, the whole held set is applied at once when both halves cover the exact union it
+    // leaves (releasedUnion: the union the engine found final, compared exactly -- a lit pair is keyed by the exact union), the depth copy
+    // is final for a routed volume in it and the BLEND gate is open for a newly blended record in it; otherwise nothing of it is applied.
+    // Individual held deltas are still re-decided at the start of a sync (each applied only when the exact union it leaves is covered), so
+    // a partial apply never leaves a union nothing found final.
+    void releaseHeld() {
+        if (heldCount_ + heldRouteCount_ == 0u && heldEntities_.empty()) return;
+        const u32 post = releasedUnion();
+        bool needBlend = heldCount_ > 0u, needDepth = false;
+        // R7 residual review N2: only a held record that is drawn (a used material) asks the routed half -- materialHold never holds an
+        // unused one by the routed rule (routeHold needs uses), and the lanes request no routed form for it (no pending instance): an
+        // unused record waiting here for the routed half would wait forever.  Every route hold (heldRoute_) is held whole (heldData_).
+        bool needRoute = !heldEntities_.empty();
+        for (const auto& held : heldData_) {
+            if (materialUses_[held.first] == 0u) continue;
+            needRoute = true;
+            needDepth = needDepth || routedVolume(held.second.record);
+        }
+        for (const u32 e : heldEntities_) {
+            const Ent& en = ent_[e];
+            needBlend = needBlend || (en.heldOwn && (en.heldFlags & MATERIAL_FLAG_BLEND) != 0u);
+            needDepth = needDepth || rasterTransportVolumeBoundary(en.heldFlags);
+        }
+        if (needBlend && !(blendGateOpen_ && (blendUnion_ == ~0u || post == blendUnion_))) return;
+        if (needRoute && !(routedGateOpen_ && (routedUnion_ == ~0u || post == routedUnion_) && (!needDepth || routedDepthCopy_))) return;
+        releasing_ = true;
+        for (u32 i = 0; i < materials_.size(); ++i) {
+            if (!(heldBlend_[i] || heldRoute_[i])) continue;
+            if (const auto it = heldData_.find(i); it != heldData_.end()) {
+                const HeldData d = it->second;
+                applyRecord(i, d.record, d);
+            } else {
+                setMaterial(i, desiredRecord(i));
+            }
+        }
+        releasing_ = false;
+        for (const u32 e : heldEntities_) {
+            ent_[e].release = true;
+            enqueue(e);
+        }
+        processWork();
     }
 
     // --- end of sync ---------------------------------------------------------------------------
@@ -1238,8 +1695,68 @@ struct SceneStore::Impl {
         stats_.uploadBytes = bytes;
     }
 
+    // R7 residual review 7: the held set at the start of a sync (before any of its changes).
+    void snapshotHeld() {
+        heldStart_.clear();
+        if (heldCount_ + heldRouteCount_ == 0u && heldEntities_.empty()) return;
+        std::vector<u32> slotOwner;
+        for (u32 i = 0; i < materials_.size() && i < heldBlend_.size(); ++i) {
+            if (!heldBlend_[i] && !heldRoute_[i]) continue;
+            HeldStart h;
+            h.index = i;
+            h.owner = NONE;
+            h.flags = desiredRecord(i).flags & ROUTE_FORM_BITS;
+            if (i >= libRegion_) {
+                if (slotOwner.empty()) {
+                    slotOwner.assign(materials_.size(), NONE);
+                    for (u32 e = 0; e < ent_.size(); ++e)
+                        if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < slotOwner.size()) slotOwner[libRegion_ + ent_[e].matSlot] = e;
+                }
+                h.owner       = slotOwner[i];
+                h.incarnation = h.owner != NONE ? ecs_->incarnation(h.owner) : 0u;
+            }
+            heldStart_.push_back(h);
+        }
+        for (const u32 e : heldEntities_) {
+            HeldStart h;
+            h.index       = e;
+            h.incarnation = ecs_->incarnation(e);
+            h.flags       = ent_[e].heldFlags & ROUTE_FORM_BITS;
+            h.entity      = true;
+            heldStart_.push_back(h);
+        }
+    }
+    // R7 residual review 7: at the end of a sync, every delta of the snapshot that now draws (a placement) or is (a material record) its
+    // desired form counts as applied; a destroyed entity, a freed or reassigned own slot, a revert or a superseding edit does not.
+    void countHeldApplied() {
+        for (const HeldStart& h : heldStart_) {
+            if (h.entity) {
+                const u32 e = h.index;
+                if (e >= ent_.size() || ecs_->incarnation(e) == 0u || ecs_->incarnation(e) != h.incarnation || !mi_->has(e)) continue;
+                const Ent& en = ent_[e];
+                if (en.routeHeld || en.slot == NONE || !(instances_[en.slot].flags & INSTANCE_FLAG_VALID)) continue;
+                const u32 m = instances_[en.slot].materialIndex;
+                if (m >= materials_.size() || (materials_[m].flags & ROUTE_FORM_BITS) != h.flags) continue;
+            } else {
+                u32 i = h.index;
+                if (h.owner != NONE || i >= libRegion_) {
+                    if (h.owner == NONE || h.owner >= ent_.size() || ecs_->incarnation(h.owner) != h.incarnation || h.incarnation == 0u) continue;
+                    if (ent_[h.owner].matSlot == NONE) continue;
+                    // Second re-review, INFO: the owner's slot NOW -- a run-time rebuild reassigns the own slots (and a library of another
+                    // size moves them), so the index the sync started with may name another slot.
+                    i = libRegion_ + ent_[h.owner].matSlot;
+                }
+                if (i >= materials_.size() || heldBlend_[i] || heldRoute_[i]) continue;
+                if ((materials_[i].flags & ROUTE_FORM_BITS) != h.flags) continue;
+            }
+            ++heldApplied_;
+        }
+        heldStart_.clear();
+    }
+
     void sync(ECS& ecs, const GpuScene& scene) {
         ecs_ = &ecs;
+        snapshotHeld(); // R7 residual review 7
         vertexColors_ = scene.hasVertexColors();
         const ECS& c = ecs; // const access: reading must not mark changes
         xf_   = &c.getArray<TransformComponent>();
@@ -1271,13 +1788,19 @@ struct SceneStore::Impl {
         } else {
             // F16 (ticket 06): the gate opened since the last sync: apply every held BLEND edit now, so the material is marked dirty
             // in THIS sync and the counts move (a rebuild applies everything anyway).  Closing the gate never touches a record.
-            if (blendGateOpen_ && heldCount_ > 0) // a routed hold (routedGateOpen_ closed) stays held in setMaterial
+            // F16 R7 residual: every held record is re-applied with its desired ROUTE_FORM_BITS (setMaterial re-decides: a record the
+            // gate still holds stays as it is) and every held placement is reconciled again (before this sync's own changes).
+            if (heldCount_ + heldRouteCount_ > 0)
                 for (u32 i = 0; i < materials_.size(); ++i)
-                    if (heldBlend_[i]) {
-                        GPUMaterial g = materials_[i];
-                        g.flags |= MATERIAL_FLAG_BLEND;
-                        setMaterial(i, g);
+                    if (heldBlend_[i] || heldRoute_[i]) {
+                        if (const auto it = heldData_.find(i); it != heldData_.end()) {
+                            const HeldData d = it->second; // R7 residual review 6: the whole desired record and its content
+                            applyRecord(i, d.record, d);
+                        } else {
+                            setMaterial(i, desiredRecord(i));
+                        }
                     }
+            for (const u32 e : heldEntities_) enqueue(e);
             // A runtime edit of a library material (GpuScene::setMaterialDescription): re-derive
             // the library records; unchanged ones diff to nothing (O(library), only on an edit).
             if (scene.materialEditVersion() != editVersion_) {
@@ -1294,6 +1817,8 @@ struct SceneStore::Impl {
             gather();
             processWork();
         }
+        releaseHeld(); // R7 residual review 4: all held deltas at once, or none
+        countHeldApplied(); // R7 residual review 7
         const bool ownFull = fullAll_;
         if (fullRequested_) { // F16 closure (OIT5, third review item 1): the previous sync's deltas never reached the GPU
             fullRequested_ = false;
@@ -1339,6 +1864,11 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (desc && sceneDepthThickness(*desc)) exp.flags |= MATERIAL_FLAG_SCENE_THICKNESS; // F16 (ticket 28): as applyMaterial
         // F15.1 (ticket 22): the transform block (allocation history again: validated, then taken from the mirror).
         const bool tt = desc && needsTextureTransformBlock(*desc, idx < layerTargetsExp.size() && layerTargetsExp[idx] != 0);
+        // R7 residual review 6: a record held whole keeps its previous record and content; its desired record and content are in heldData_
+        // (checked against the description here), the mirror only for its references (the group and block it may name are its own).
+        const auto heldWhole = heldData_.find(idx);
+        const HeldData* whole = heldWhole != heldData_.end() ? &heldWhole->second : nullptr;
+        if (whole && !(heldBlend_[idx] || heldRoute_[idx])) return fmt("material %u: held data without a hold", idx);
         {
             const u32 blk = matTt_[idx];
             if (blk != NONE) {
@@ -1350,8 +1880,11 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
                     groupOwned[g + k] = 1;
                 }
                 const TextureTransformBlock want = tt ? packTextureTransforms(*desc, true, ttDebugBits_) : TextureTransformBlock{};
+                if (whole && !whole->hasTt) return fmt("material %u: held whole without its transform content", idx);
+                TextureTransformBlock got{};
+                for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) got[k] = whole ? whole->tt[k] : ext_[blk + k];
                 for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k)
-                    if (!sameBytes(ext_[blk + k], want[k])) return fmt("material %u: transform record %u differs", idx, k);
+                    if (!sameBytes(got[k], want[k])) return fmt("material %u: transform record %u differs", idx, k);
             } else if (tt) {
                 return fmt("material %u: transform needed without a block", idx);
             }
@@ -1359,7 +1892,15 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
                         (desc ? ttFlagBits(idx < layerTargetsExp.size() && layerTargetsExp[idx] != 0, *desc) : 0u);
             exp.textureTransformIndex = tt ? blk : 0u;
         }
-        const u32 got = materials_[idx].extensionIndex;
+        // Held whole: the desired record names the material's group (NONE: none); the mirror names it or none (allocated at the edit).
+        const u32 got = whole ? (matGroup_[idx] == NONE ? MATERIAL_EXTENSION_INVALID : matGroup_[idx]) : materials_[idx].extensionIndex;
+        if (whole) {
+            const u32 applied = materials_[idx].extensionIndex;
+            if (applied != MATERIAL_EXTENSION_INVALID && applied != matGroup_[idx]) return fmt("material %u: held record names a foreign group", idx);
+            const u32 appliedTt = materials_[idx].textureTransformIndex;
+            if (appliedTt != 0u && appliedTt != matTt_[idx]) return fmt("material %u: held record names a foreign transform block", idx);
+            if (got != MATERIAL_EXTENSION_INVALID && !whole->hasExt) return fmt("material %u: held whole without its extension content", idx);
+        }
         if (got == MATERIAL_EXTENSION_INVALID) {
             if (mask != 0) return fmt("material %u: active features without an extension group", idx);
             if (matGroup_[idx] != NONE) return fmt("material %u: group tracked but not in the record", idx);
@@ -1371,13 +1912,29 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             groupOwned[g] = 1;
             const MaterialExtGroup want = packMaterialExtensions(desc ? *desc : MaterialDescription{}, layerUnion);
             for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k)
-                if (!sameBytes(ext_[got + k], want[k])) return fmt("material %u: extension record %u differs", idx, k);
+                if (!sameBytes(whole ? whole->ext[k] : ext_[got + k], want[k])) return fmt("material %u: extension record %u differs", idx, k);
         }
         exp.extensionIndex = got;
         // F16 (ticket 06): a held edit is stored without bit 4; the desired record must carry it.
-        if (heldBlend_[idx]) {
-            if (!(exp.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
-            exp.flags &= ~MATERIAL_FLAG_BLEND;
+        // F16 R7 residual: a held record (heldBlend_ or heldRoute_) carries the desired ROUTE_FORM_BITS in heldBits_ and its previous
+        // ones in the mirror; a route hold's desired record adds a routed form to the applied one.
+        if (heldBlend_[idx] || heldRoute_[idx]) {
+            if (heldBlend_[idx] && heldRoute_[idx]) return fmt("material %u: held twice", idx);
+            if (heldBlend_[idx] && !(exp.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit without a blend record", idx);
+            if ((exp.flags & ROUTE_FORM_BITS) != heldBits_[idx]) return fmt("material %u: held bits differ from the desired record", idx);
+            if (heldRoute_[idx] && !routeFormAdded(materials_[idx], exp)) return fmt("material %u: route hold without a routed form added", idx);
+            // R7 residual review 6: a hold that adds a routed form (a route hold, or a BLEND add that adds one) is held whole; N1: so is a
+            // BLEND hold whose drawn record is routed (materialHold's keepForm).
+            const bool keepsForm = heldRoute_[idx] || routeFormAdded(materials_[idx], exp) || (heldBlend_[idx] && routed(materials_[idx]));
+            if ((whole != nullptr) != keepsForm) return fmt("material %u: held whole iff it adds a routed form or its drawn record is routed", idx);
+            if (whole) {
+                if (!sameBytes(whole->record, exp)) return fmt("material %u: held desired record differs", idx);
+                return {};
+            }
+            exp.flags = (exp.flags & ~ROUTE_FORM_BITS) | (materials_[idx].flags & ROUTE_FORM_BITS);
+            if (heldBlend_[idx] && (exp.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: held blend edit applied", idx);
+        } else if (heldBits_[idx] != 0u) {
+            return fmt("material %u: held bits without a hold", idx);
         }
         if (!sameBytes(materials_[idx], exp)) return fmt("material %u differs", idx);
         return {};
@@ -1430,12 +1987,17 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         bool ds;
         if (const MaterialComponent* mc = mat.tryGet(e)) ds = mc->doubleSided;
         else ds = (expLib[m->materialIndex < libRegion ? m->materialIndex : 0].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
+        // R7 residual review 5: a held placement drawn with its previous material is in that material's cull class.
+        if (e < ent_.size() && ent_[e].routeHeld && ent_[e].heldMat != NONE && ent_[e].heldMat < materials_.size())
+            ds = (materials_[ent_[e].heldMat].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
         y.want = true;
         y.neg = neg;
         y.depth = depth;
         y.motion = !h && mot.has(e);
         y.cls = static_cast<u32>(ds ? CullClass::None : (neg ? CullClass::BackMirrored : CullClass::Back));
         y.mesh = m->meshHandle;
+        // F16 R7 residual: a held placement not drawn yet (checked below) is not in the store; its children wait with it.
+        if (e < ent_.size() && ent_[e].routeHeld && ent_[e].heldMat == NONE) y.want = false;
     };
     for (EntityID e : mi.entities()) expOf(e);
 
@@ -1523,7 +2085,34 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         const MeshInstanceComponent& m = mi.get(e);
         const TransformComponent& t = xf.get(e);
         u32 matIdx;
-        if (const MaterialComponent* mc = mat.tryGet(e)) {
+        if (en.routeHeld && en.heldMat != NONE) { // F16 R7 residual: drawn with the material it had (its desired one is checked below)
+            if (en.heldMat >= materials_.size()) return fmt("entity %u: held material %u beyond the mirror", e, en.heldMat);
+            if (en.matSlot != NONE) {
+                if (en.matSlot >= matCap_ || matUsed[en.matSlot]) return fmt("entity %u: held material slot invalid or shared", e);
+                if (en.heldMat != libRegion + en.matSlot) return fmt("entity %u: kept material slot %u is not the held material", e, en.matSlot);
+                matUsed[en.matSlot] = 1;
+                // The kept slot (its MaterialComponent removed while held) keeps its extension group and transform block until the
+                // placement applies: owned here, as checkMaterial owns those of a live component.
+                // R7 residual review 6: the material's group (a record held whole may not name it yet).
+                if (const u32 got = matGroup_[en.heldMat]; got != NONE) {
+                    const u32 g = got / MATERIAL_EXT_RECORDS;
+                    const u32 named = materials_[en.heldMat].extensionIndex;
+                    if (got % MATERIAL_EXT_RECORDS != 0 || g >= extHigh_ || (named != got && named != MATERIAL_EXTENSION_INVALID) || groupOwned[g])
+                        return fmt("entity %u: kept material's extension group %u invalid or shared", e, g);
+                    groupOwned[g] = 1;
+                }
+                if (const u32 blk = matTt_[en.heldMat]; blk != NONE) {
+                    const u32 g = blk / MATERIAL_EXT_RECORDS;
+                    if (blk % MATERIAL_EXT_RECORDS != 0 || g + MATERIAL_TT_GROUPS > extHigh_)
+                        return fmt("entity %u: kept material's transform block %u invalid", e, blk);
+                    for (u32 k = 0; k < MATERIAL_TT_GROUPS; ++k) {
+                        if (groupOwned[g + k]) return fmt("entity %u: kept material's transform block %u shared", e, blk);
+                        groupOwned[g + k] = 1;
+                    }
+                }
+            }
+            matIdx = en.heldMat;
+        } else if (const MaterialComponent* mc = mat.tryGet(e)) {
             if (en.matSlot == NONE || en.matSlot >= matCap_) return fmt("entity %u: no persistent material", e);
             if (matUsed[en.matSlot]) return fmt("entity %u: material slot shared", e);
             matUsed[en.matSlot] = 1;
@@ -1585,6 +2174,40 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (blendedInstances != blendedInstances_) return "blended instance count differs";
         if (uses != materialUses_) return "material use count differs";
         if (held != heldCount_) return "held blend count differs";
+        // F16 R7 residual (generalised routed hold): the route holds and the held placements.
+        if (heldRoute_.size() != materials_.size() || heldBits_.size() != materials_.size()) return "route hold tables sized wrong";
+        u32 routeHeld = 0;
+        for (u8 h : heldRoute_) routeHeld += h ? 1u : 0u;
+        if (routeHeld != heldRouteCount_) return "held route count differs";
+        u32 heldEnts = 0;
+        for (u32 e = 0; e < ent_.size(); ++e) heldEnts += ent_[e].routeHeld ? 1u : 0u;
+        if (heldEnts != heldEntities_.size()) return "held placement count differs";
+        for (const u32 e : heldEntities_) {
+            if (e >= ent_.size() || !ent_[e].routeHeld) return fmt("held placement %u not marked", e);
+            const MeshInstanceComponent* m = mi.tryGet(e);
+            if (!m || !xf.has(e) || !m->isVisible()) return fmt("held placement %u is not a visible instance", e);
+            GPUMaterial want;
+            if (const MaterialComponent* mc = mat.tryGet(e)) {
+                want = toGPUMaterial(*mc);
+                const MaterialDescription* desc = mc->extension.get();
+                const u32 mask = (desc ? featureMask(*desc) : 0u) | (desc && desc->layers ? layerFeatureUnion(*desc->layers, scene.materialDescriptions()) : 0u);
+                want.flags = (want.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
+                if (desc && sceneDepthThickness(*desc)) want.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
+                want.flags = (want.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | (desc ? ttFlagBits(false, *desc) : 0u);
+                want.extensionIndex = mask != 0u ? 0u : MATERIAL_EXTENSION_INVALID;
+            } else {
+                want = materials_[m->materialIndex < libRegion ? m->materialIndex : 0u];
+            }
+            if (want.flags != ent_[e].heldFlags || pipelineFeatures(want) != ent_[e].heldFeatures)
+                return fmt("held placement %u: desired record differs", e);
+            // R7 residual review 4: coverage is decided against the exact union of the moment (the release of the whole set at the end of
+            // the sync re-checks it); the held record is routed.
+            if (!routed(want)) return fmt("held placement %u: not a routed record", e);
+            if (ent_[e].heldOwn != mat.has(e)) return fmt("held placement %u: own-record flag differs", e);
+            const u32 slot = ent_[e].slot;
+            if (ent_[e].heldMat == NONE ? slot != NONE : (slot == NONE || instances_[slot].materialIndex != ent_[e].heldMat))
+                return fmt("held placement %u: drawn state differs", e);
+        }
         // F16 (ticket 24): the raster-transport counts, by brute force over the valid slots.
         u32 rtInstances = 0, rtMaterials = 0;
         std::vector<u8> rtSeen(materials_.size(), 0);
@@ -1737,8 +2360,16 @@ u32 SceneStore::maxDepth() const {
     return d;
 }
 bool SceneStore::hasEmissive() const { return impl_->emissiveCount_ > 0; }
-void SceneStore::setBlendGate(bool open) { impl_->blendGateOpen_ = open; }
-void SceneStore::setRoutedBlendGate(bool open) { impl_->routedGateOpen_ = open; } // F16 R7 (third closing review, item 4)
+void SceneStore::setBlendGate(bool open, u32 coveredUnion) {
+    impl_->blendGateOpen_ = open;
+    impl_->blendUnion_    = coveredUnion; // R7 residual review 4
+}
+u32 SceneStore::releasedPipelineUnion() const { return impl_->releasedUnion(); } // R7 residual review 4
+void SceneStore::setRoutedBlendGate(bool open, u32 coveredUnion, bool coveredDepthCopy) { // F16 R7 (third closing review, item 4; residual)
+    impl_->routedGateOpen_  = open;
+    impl_->routedUnion_     = coveredUnion;
+    impl_->routedDepthCopy_ = coveredDepthCopy;
+}
 bool SceneStore::transmissionRoutingEnabled() const { return impl_->routingEnabled_; }
 void SceneStore::setTextureTransformDebug(u32 bits) { impl_->ttDebugBits_ = bits; }
 u32 SceneStore::blendMaterialCount() const { return impl_->blendCount_; }
@@ -1748,6 +2379,59 @@ u32 SceneStore::heldBlendInstanceCount() const {
     u32 n = 0;
     for (size_t i = 0; i < impl_->heldBlend_.size(); ++i)
         if (impl_->heldBlend_[i]) n += impl_->materialUses_[i];
+    for (const u32 e : impl_->heldEntities_) // F16 R7 residual: a held placement of a blended record
+        if ((impl_->ent_[e].heldFlags & MATERIAL_FLAG_BLEND) != 0u) ++n;
+    return n;
+}
+// F16 R7 residual (generalised routed hold).
+u32 SceneStore::heldRouteMaterialCount() const { return impl_->heldRouteCount_; }
+u32 SceneStore::heldPlacementCount() const { return static_cast<u32>(impl_->heldEntities_.size()); }
+u32 SceneStore::heldBlendPlacementCount() const { // R7 residual review 2
+    u32 n = 0;
+    for (const u32 e : impl_->heldEntities_) n += impl_->ent_[e].heldOwn && (impl_->ent_[e].heldFlags & MATERIAL_FLAG_BLEND) != 0u ? 1u : 0u;
+    return n;
+}
+u32 SceneStore::heldEditCount() const { return impl_->heldCount_ + impl_->heldRouteCount_ + static_cast<u32>(impl_->heldEntities_.size()); }
+u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
+u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
+void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->debugIgnoreDrawn_ = ignore; } // R7 residual review 2's control
+void SceneStore::setDebugUnrouteHeld(bool unroute) { impl_->debugUnrouteHeld_ = unroute; } // R7 residual review N1's control
+u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_; }
+u32 SceneStore::heldFeatureUnion() const {
+    const Impl& m = *impl_;
+    u32 u = 0;
+    if (m.heldCount_ + m.heldRouteCount_ > 0u)
+        for (size_t i = 0; i < m.heldBits_.size(); ++i)
+            if (m.heldBlend_[i] || m.heldRoute_[i]) { // R7 residual review 3: the texture-transform marker of the held flags too
+                GPUMaterial desired{};
+                desired.flags = m.heldBits_[i];
+                u |= Impl::pipelineFeatures(desired);
+            }
+    for (const u32 e : m.heldEntities_) u |= m.ent_[e].heldFeatures;
+    return u;
+}
+u32 SceneStore::heldRouteInstanceCount() const {
+    const Impl& m = *impl_;
+    u32 n = 0;
+    if (m.heldRouteCount_ > 0u)
+        for (size_t i = 0; i < m.heldRoute_.size(); ++i)
+            if (m.heldRoute_[i] && !m.transparentCandidate(m.materials_[i])) n += m.materialUses_[i];
+    for (const u32 e : m.heldEntities_) // blended ones: heldBlendInstanceCount
+        if ((m.ent_[e].heldFlags & MATERIAL_FLAG_BLEND) == 0u) ++n;
+    return n;
+}
+u32 SceneStore::pendingRasterVolumeInstances() const {
+    const Impl& m = *impl_;
+    if (!m.routingEnabled_) return 0;
+    u32 n = 0;
+    if (m.heldCount_ + m.heldRouteCount_ > 0u)
+        for (size_t i = 0; i < m.heldBits_.size(); ++i)
+            if ((m.heldBlend_[i] || m.heldRoute_[i]) && m.materialUses_[i] > 0u && !m.routedVolume(m.materials_[i]) && m.routedVolume(m.desiredRecord(static_cast<u32>(i))))
+                n += m.materialUses_[i];
+    for (const u32 e : m.heldEntities_) {
+        const Impl::Ent& en = m.ent_[e];
+        if (rasterTransportVolumeBoundary(en.heldFlags) && (en.heldMat == NONE || !m.routedVolume(m.materials_[en.heldMat]))) ++n;
+    }
     return n;
 }
 void SceneStore::requestFullUpload() { impl_->fullRequested_ = true; } // F16 closure (OIT5, third review item 1)
@@ -1768,13 +2452,16 @@ bool SceneStore::routedToRasterTransport(u32 index) const {
 }
 bool SceneStore::transmissionRouteAll() const { return impl_->routingEnabled_ && impl_->routeAll_; }
 u32 SceneStore::pendingRasterTransportInstances() const {
-    if (impl_->heldCount_ == 0u || !impl_->routingEnabled_) return 0;
+    const Impl& m = *impl_;
+    if (m.heldCount_ + m.heldRouteCount_ + m.heldEntities_.size() == 0u || !m.routingEnabled_) return 0;
     u32 n = 0;
-    for (size_t i = 0; i < impl_->heldBlend_.size(); ++i) {
-        if (!impl_->heldBlend_[i] || impl_->materialUses_[i] == 0u) continue;
-        GPUMaterial applied = impl_->materials_[i];
-        applied.flags |= MATERIAL_FLAG_BLEND;
-        if (!impl_->routed(impl_->materials_[i]) && impl_->routed(applied)) n += impl_->materialUses_[i];
+    for (size_t i = 0; i < m.heldBlend_.size(); ++i) { // F16 R7 residual: every held record, with its desired ROUTE_FORM_BITS
+        if (!(m.heldBlend_[i] || m.heldRoute_[i]) || m.materialUses_[i] == 0u) continue;
+        if (!m.routed(m.materials_[i]) && m.routed(m.desiredRecord(static_cast<u32>(i)))) n += m.materialUses_[i];
+    }
+    for (const u32 e : m.heldEntities_) { // a held placement's record is routed: pending unless drawn routed already
+        const Impl::Ent& en = m.ent_[e];
+        if (en.heldMat == NONE || !m.routed(m.materials_[en.heldMat])) ++n;
     }
     return n;
 }

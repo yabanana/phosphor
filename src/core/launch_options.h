@@ -89,6 +89,11 @@ namespace phosphor {
 //                      N frames late; waits (scene loads) are exempt.  Host
 //                      only and deterministic: a compile latency of N frames
 //                      for the BLEND gate rigs (0 = off)
+//   --debug-blend-gate-lag N  TEST (F16 R7 residual review 1): the BLEND gate
+//                      stays closed for the first N syncs of every held
+//                      episode while the routed half decides alone (the state
+//                      "BLEND gate closed, routed half open"); the run prints
+//                      BLEND-GATE-LAG (0 = off)
 //   --debug-mode N     start in debug view N (0 lit, 1 normals, 2 base colour;
 //                      the F1-F3 keys, for benchmark/capture runs)
 //   --force-variant N  the forward pass always draws with variant N of the
@@ -260,7 +265,7 @@ namespace phosphor {
 //   --export-fog DIR   export the fog volume of the run (needs --fog on and --frames)
 //   --debug-transparency-corrupt unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|
 //                      cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset|
-//                      footprint-lit|stack-raster|no-full-twins  negative controls of the transparency checks (visibility path,
+//                      footprint-lit|stack-raster|no-full-twins|drawn-held|held-unroute  negative controls of the transparency checks (visibility path,
 //                      transparency on; each value has its own prerequisite)
 //   --debug-transparency-indexed  draw transparent instances through the every-frame ICB instead of the meshlet draw
 //   --debug-meshlets-corrupt tcount  (existing option, F16 value) transparent list capacity forced to 0
@@ -401,6 +406,7 @@ struct LaunchOptions {
     bool        debugMaterialModuleAll  = false; // --debug-material-module exact-all
     u32         debugPipelineXpcFail  = 0;    // --debug-pipeline-xpc-fail N (0 = off)
     u32         debugPipelineDelay    = 0;    // --debug-pipeline-delay N (0 = off; F16 R7)
+    u32         debugBlendGateLag     = 0;    // --debug-blend-gate-lag N (0 = off; F16 R7 residual review 1)
     bool        debugFlexiblePipelines = false;
     u32         debugMode      = 0;
     std::optional<u32> forceVariant;

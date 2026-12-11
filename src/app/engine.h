@@ -155,9 +155,19 @@ private:
     /// F16 ticket 22: the BLEND gate of this frame's sync (renderer/blend_gate.h): closed without the module, open under blend-gate-off,
     /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
     [[nodiscard]] bool f16BlendGateOpen() const;
-    /// F16 R7 (third closing review, item 4): the routed half of this sync's gate (SceneStore::setRoutedBlendGate): f16BlendGateOpen
-    /// when the gate bits already carry RASTER_TRANSPORT (or routing is off), else that composition over the routed gate value.
-    [[nodiscard]] bool f16RoutedBlendGateOpen() const;
+    /// F16 R7 residual review 4: the pipeline feature union f16BlendGateOpen found the forms final for (SceneStore::setBlendGate's
+    /// coveredUnion): transparentTargetUnion, ~0u under blend-gate-off or without the module.
+    [[nodiscard]] u32 f16BlendGateUnion() const;
+    /// F16 R7 (third closing review, item 4; residual review: generalised): the routed half of this sync's gate
+    /// (SceneStore::setRoutedBlendGate): open once the routed gate value's and TRANSPARENCY_BLEND's union-independent forms are final and
+    /// their lit pairs are final for the target union (pipelineFeatureUnion | heldFeatureUnion, then covered) or else for the current
+    /// union (covered: the routed records already drawn); coveredDepthCopy = the opaque depth copy is final.
+    struct F16RoutedGate {
+        bool open = true;
+        u32  coveredUnion = ~0u;
+        bool coveredDepthCopy = true;
+    };
+    [[nodiscard]] F16RoutedGate f16RoutedBlendGate() const;
     /// F16 ticket 22: right before the per-frame SceneStore::sync: lists the previous frame if marked, sets the gate, remembers the
     /// held count.
     void beginF16BlendSync();
@@ -356,6 +366,11 @@ private:
     u64  f16FrameAllocations_ = 0;     // F16 ticket 22: GPU allocations (memory + temporal workers) at this frame's beginF16BlendSync
     u64  f16ActivationFrame_ = 0;      // F16 ticket 22: presentedFrames_ of the marked frame
     u32  f16HeldBefore_ = 0;           // F16 ticket 22: SceneStore::heldBlendMaterialCount() before this frame's sync
+    u64  f16AppliedBefore_ = 0;        // F16 R7 residual review 7: SceneStore::heldAppliedCount() before this frame's sync
+    // F16 R7 residual review 1: --debug-blend-gate-lag's syncs into the held episode, the syncs it closed the BLEND gate, and the syncs
+    // (any run) whose BLEND gate was closed while the routed half was open with a held delta (BLEND-GATE-LAG line).
+    u32  f16LagSyncs_ = 0;
+    u64  f16LagClosed_ = 0, f16SplitSyncs_ = 0;
     bool f16GateOpen_ = false;         // F16 ticket 22: the gate of this frame's sync
     bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last beginF16BlendSync is marked
     bool f16ActivationMeasured_ = false; // F16 ticket 22: measuring() on the marked frame

@@ -90,10 +90,11 @@ struct TransparencyScenarioSpec {
     // so the pane is the only featured material, and the toggle removes and restores the pane's extension instead of flipping BLEND: the
     // FULL feature union goes TRANS -> 0 -> TRANS (a latched lobe guide with an empty union, then a resize).
     bool routeStrip = false;
-    // F16 R7 (third review, finding 1): /solo=1 (with /blend=1, without /routed=1 or /strip=1): the cells lit and the slab and the sphere
-    // blended WITHOUT transmission (featureless, in the BLEND list, never routed), so the blended pane is the only routed instance and the
-    // only featured material: the first toggle un-blends it, which activates the lobe guide (full union) and takes the list bits from
-    // BLEND | RASTER_TRANSPORT to BLEND in the same frame.
+    // F16 R7 (third review, finding 1): /solo=1 (without /routed=1 or /strip=1): the cells lit and the slab and the sphere blended
+    // WITHOUT transmission (featureless, in the BLEND list, never routed), so the pane is the only routable instance and the only featured
+    // material.  With /blend=1 the pane is blended (routed) from the load: the first toggle un-blends it, which activates the lobe guide
+    // (full union) and takes the list bits from BLEND | RASTER_TRANSPORT to BLEND in the same frame.  Without /blend=1 (third closing
+    // review, item 4) the pane starts opaque: a BLEND-only load whose first toggle routes the pane through a new BLEND edit.
     bool routeSolo = false;
     // F16 R7 (second closing review, item 1): /late=1 (alone, or with /declared=1): the slab and the sphere keep plain route-toggle's
     // library materials as liquids (transmission and a scene-depth volume thickness, ticket 28; NOT blended: routed as liquids) and the
@@ -104,6 +105,28 @@ struct TransparencyScenarioSpec {
     // update N changes nothing, update N + 1 is the same: the reference whose final frame the run-time add must equal.
     bool routeLate = false;
     bool routeLateDeclared = false;
+    // F16 R7 residual review (generalised routed hold): /hold=K (alone): /solo=1's BLEND-only load (the slab and the sphere blended and
+    // featureless, the pane opaque and transmissive) plus two unused library materials -- route-hold-volume (opaque, transmission and a
+    // volume: TRANSMISSION | VOLUME are in the feature union from the load) and route-hold-glass (blended and transmissive: routed once
+    // instanced) -- and one routed delta at update N (= --material-toggle-every) instead of the toggle, observed until applied
+    // ("ROUTE-HOLD K add-frame A applied-frame P held-observed H", or "ROUTE-HOLD FAIL" past the bound): trans (the slab's library
+    // material gains transmission), liquid (transmission and a scene-depth volume: a routed liquid, the opaque depth copy), thick (the
+    // pane's entity material gains a scene-depth volume: routed by its thickness), spawn (a sphere of route-hold-glass created), own (a
+    // sphere created with its own blended transmissive material), move (the sphere moved to route-hold-glass), rebuild (trans with the
+    // slab material's double-sided flag flipped: a run-time SceneStore rebuild).  No feature union changes in any of them.
+    // R7 residual review: sheen (item 1: the pane's entity material blended with SHEEN, a lobe bit new to the scene: the BLEND gate and
+    // the routed half both hold it), tt (item 3: the slab's material gains transmission and per-slot texture transforms: the texture-
+    // transform marker is new), nb-spawn / nb-rebuild (item 2: a layout without any blended material -- the slab a routed liquid, the
+    // sphere opaque and featureless, no route-hold-glass -- then a sphere of the drawn liquid created, or the unused route-hold-volume's
+    // double-sided flag flipped: a rebuild; neither is held).  sheen and tt add an unused opaque carrier of their bit (route-hold-carrier:
+    // SHEEN, or per-slot transforms), so no union changes; sheen-new is sheen without it (SHEEN new to the union at the apply: the
+    // diagnostic of the union-keyed pipelines the gate does not cover).
+    // R7 residual review N1: nb-glass -- nb-*'s layout, the drawn liquid's library material edited into blended glass (Blend, the volume's
+    // thickness a hint: no scene thickness): a new BLEND bit that adds no routed form (both routed, the same feature bits); the BLEND gate
+    // holds it whole, so the slab stays drawn as the routed liquid until both halves allow the glass.
+    // Every kind: the routed instances observed while the delta is held must equal those observed before the edit (the "ROUTE-HOLD K
+    // routed-at-edit E held-checks H moved M" line at the apply; "ROUTE-HOLD FAIL K the route moved while held" at the first difference).
+    std::string_view routeHold;
     std::string_view raster;     // F16 ticket 25b: ras-thin-smooth | ras-thin-rough | ras-blended-pane | ras-budget-pane, empty otherwise
     bool untinted = false;       // F16 ticket 25b: /untinted=1 on ras-thin-smooth (every pane's base colour white)
     bool grazing = false;        // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth (every pane yawed about its own Y axis by RasterGrazingYawDegrees)
@@ -162,7 +185,15 @@ class TransparencyValidation final : public TestBench {
 public:
     /// `toggleEvery` > 0 only for a rig with a toggle target (route-toggle, activation-toggle and activation-toggle/declared=1),
     /// std::invalid_argument otherwise.
-    explicit TransparencyValidation(std::string scenario, OitOrder order = {}, u32 toggleEvery = 0);
+    /// `runUpdates`: the run's update count (--warmup + --frames; 0 = unbounded).  F16 R7 residual review: a route-toggle/late=1 or /hold=
+    /// schedule that cannot fit in it (the add, one held update, the apply and the un-routing update: toggleEvery + 3) is rejected, and the
+    /// apply bound is clamped to the updates left after the add (lateBound()).
+    explicit TransparencyValidation(std::string scenario, OitOrder order = {}, u32 toggleEvery = 0, u32 runUpdates = 0);
+    [[nodiscard]] u32 lateBound() const { return lateBound_; }
+    /// R7 residual review N1: route-toggle/hold=K -- the routed instances observed while the delta was held differed from those observed
+    /// before the edit (a held delta moved the route: "ROUTE-HOLD FAIL K the route moved while held ..."), and the held frames checked.
+    [[nodiscard]] bool holdRouteMoved() const { return holdRouteMoved_; }
+    [[nodiscard]] u32 holdRouteChecks() const { return holdRouteChecks_; }
     /// True for the ten names, optionally followed by `/order=sorted|front` (oit-quads, oit-absorbers), `/dup=1` (plane rigs),
     /// `/bg=1` (any), `/light=1` (oit-planes-1..4); and for the test environment rig while a ScopedTestEnvironment is alive.
     [[nodiscard]] static bool validScenario(std::string_view scenario);
@@ -245,6 +276,7 @@ public:
     void update(float dt, ECS& ecs) override;
     bool takeToggleEvent() override;
     void observeBlendGate(u64 frame, u32 heldBlendMaterials) override; // F16 R7 (third closing review, item 1): route-toggle/late=1
+    void observeRoutedInstances(u32 routedInstances) override { observedRouted_ = routedInstances; } // R7 residual review N1: /hold=K
     // F16.46 (WP EXCL review): activation-toggle's flips wait for a held BLEND edit (ActivationToggleSchedule over observeBlendGate's held
     // count); the other toggle rigs (cull-classes/toggle=1, ras-volume-toggle, route-toggle) keep their fixed schedule.
     u32 takeToggleTimeout() override { return paneSchedule_.takeTimeout(); }
@@ -348,6 +380,8 @@ public:
     static constexpr u32 RouteSphereSlices = 48, RouteSphereStacks = 24;
     static constexpr float RouteSlabThickness = 1.0f, RouteSphereThickness = 0.8f;
     static constexpr float RouteMixedPaneY = 2.3f, RouteMixedAlpha = 0.5f;
+    // R7 residual review: route-toggle/hold=sheen's sheen block, hold=tt's base-colour scale and emissive rotation (per-slot transforms).
+    static constexpr float RouteSheenColour = 0.6f, RouteSheenRoughness = 0.4f, RouteTtScale = 2.0f, RouteTtRotation = 0.5f;
     static constexpr std::string_view RouteToggleTarget = "route-toggle pane entity material";
 
     // F16 ticket 14a: the lit rigs.  lit-grid-*: the 7 x 5 sphere grid of the material bench (radius MaterialValidation::SphereRadius,
@@ -639,6 +673,15 @@ private:
     // the add's frame, the frames the add was observed held, and whether the add is still awaited (late=1 waits for its apply).
     u64 observedFrame_ = 0, lateAddFrame_ = 0;
     u32 observedHeld_ = 0, lateHeldObserved_ = 0;
+    u32 observedRouted_ = 0, holdRoutedAtEdit_ = 0, holdRouteChecks_ = 0; // R7 residual review N1 (observeRoutedInstances)
+    bool holdRouteMoved_ = false;
+    u32 lateBound_ = LateApplyBound; // R7 residual review: LateApplyBound clamped to the run (constructor)
+    // F16 R7 residual: route-toggle/hold=K -- the scene (library edits at run time), the slab's and route-hold-glass's library materials,
+    // the sphere mesh.
+    GpuScene* holdScene_ = nullptr;
+    u32 holdSlabMaterial_ = ~0u, holdGlassMaterial_ = ~0u, holdSphereMesh_ = ~0u;
+    u32 holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u; // R7 residual review 2 (nb-rebuild) and 3 (tt)
+    void applyRouteHoldEdit(ECS& ecs, std::string_view kind);
     bool lateAwaiting_ = false, lateFailed_ = false;
     ActivationToggleSchedule paneSchedule_; // F16.46 (WP EXCL review): activation-toggle's flips (toggleEvery_; inert for the other rigs)
     std::vector<u32> listing_;

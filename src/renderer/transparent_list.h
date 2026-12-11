@@ -104,6 +104,11 @@ struct TransparentListFacts {
     u32 rasterTransportInstances = 0; // F16 ticket 24: SceneStore::rasterTransportInstances()
     bool routeAll = false;            // F16 ticket 24: SceneStore::transmissionRouteAll()
     u32 pendingRasterTransportInstances = 0; // F16 ticket 22: SceneStore::pendingRasterTransportInstances()
+    // F16 R7 residual (generalised routed hold): SceneStore::heldRouteMaterialCount() + heldPlacementCount(),
+    // pendingRasterVolumeInstances() and heldFeatureUnion().
+    u32 heldRoutes = 0, pendingRasterVolumeInstances = 0, heldFeatureUnion = 0;
+    u32 releasedUnion = 0; // R7 residual review 4: SceneStore::releasedPipelineUnion()
+    u32 heldBlendPlacements = 0; // R7 residual review 2: SceneStore::heldBlendPlacementCount()
 };
 
 [[nodiscard]] TransparentListFacts transparentListFacts(bool visibility, bool transparency, const SceneStore& store);
@@ -113,6 +118,17 @@ struct TransparentListFacts {
 /// at run time must find its kernels final) or (ticket 24) has a live raster-transport instance.  The engine ANDs the kernels'
 /// readiness (directive R20).
 [[nodiscard]] bool transparentKernelsWanted(const TransparentListFacts& facts);
+
+/// F16 R7 residual: the held deltas the lanes request for (a held BLEND edit, a held route edit, a held placement): heldBlendMaterials +
+/// heldRoutes.  The kernels are wanted while one is held, like a held BLEND edit.
+[[nodiscard]] u32 transparentHeldEdits(const TransparentListFacts& facts);
+
+/// F16 R7 residual review 1: the pipeline feature union once every held delta applies -- the one union the lanes prewarm the lit pairs for
+/// and both halves of the gate wait on (the BLEND gate's lit terms included: a held edit that adds a routed form applies nothing of it
+/// while held, so the current union's pair would be one nothing requests).  R7 residual review 4: exact -- facts.releasedUnion
+/// (SceneStore::releasedPipelineUnion) while a delta is held, else `pipelineUnion` (an edit removing a bit's last carrier while adding
+/// another leaves a union that is not current | held).
+[[nodiscard]] u32 transparentTargetUnion(const TransparentListFacts& facts, u32 pipelineUnion);
 
 /// Enable rule: visibility and transparency are on and at least one valid instance references a material whose BLEND bit is
 /// applied (applied bits only, directive R7) or (ticket 24) a live instance is routed to the raster transport.  The engine ANDs the kernels' readiness (directive R20).
@@ -188,8 +204,14 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 
 /// F16 R7 (second closing review, item 1): dynamic reachability -- the frame requests the TRANSPARENCY_BLEND forms (prewarm, never
 /// waited for) when the gate needs them (transparentGateNeedsBlendForms) and a blended material exists, applied or held
-/// (blendMaterials + heldBlendMaterials).  A scene whose load waited for them (transparentBlendReachable) finds them cached.
+/// (transparentBlendFrameReachable: R7 residual review 2 -- a held routed delta without BLEND no longer asks for them, the routed half
+/// waits for them only when a BLEND frame is reachable).  A scene whose load waited for them (transparentBlendReachable) finds them cached.
 [[nodiscard]] bool transparentBlendFormsWanted(const TransparentListFacts& facts);
+
+/// F16 R7 residual review 2: a frame can carry TRANSPARENCY_BLEND -- a blended material exists, applied (library included) or held, or a
+/// held placement brings its own blended record (blendMaterials + heldBlendMaterials + heldBlendPlacements > 0).  The routed half of the
+/// gate waits for the TRANSPARENCY_BLEND forms only then: a scene without one (a liquid, --transmission raster) never draws them.
+[[nodiscard]] bool transparentBlendFrameReachable(const TransparentListFacts& facts);
 
 /// Growth rule of the transparent frame set inside MeshRenderer::prepareFrame, right after the base lists' ensureCapacity:
 /// true when the set must be reallocated to follow the base capacities.  `allocated`: the set exists; `setCapacity` /

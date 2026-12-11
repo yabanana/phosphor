@@ -246,10 +246,11 @@ bool OverflowSkipPipelines::readyFor(const OverflowSkipCache& cache, u32 listBit
     if (control_) return true;
     if (lastBase_ == pipe::INVALID_PIPELINE) return false;
     // Third closing review, item 5: a twin that can never become final is abandoned (counted ready, reported once), never waited for.
-    const auto abandon = [&](u64 key, const std::string& label, const char* reason) {
+    // R7 residual review (LOW): the dedupe first; the descriptor (a PipelineDesc copy with heap strings) only for the line it prints.
+    const auto abandon = [&](u64 key, pipe::PipelineHandle labelled, const char* reason) {
         if (std::find(abandoned_.begin(), abandoned_.end(), key) != abandoned_.end()) return;
         abandoned_.push_back(key);
-        std::printf("%s\n", overflowSkipAbandonedLine(pass_, label, listBits, reason).c_str());
+        std::printf("%s\n", overflowSkipAbandonedLine(pass_, cache.descriptor(labelled).label, listBits, reason).c_str());
         std::fflush(stdout);
     };
     const auto finalTwin = [&](pipe::PipelineHandle base) {
@@ -257,12 +258,12 @@ bool OverflowSkipPipelines::readyFor(const OverflowSkipCache& cache, u32 listBit
         const auto known = twins_.find(key);
         if (known == twins_.end()) return false; // not requested yet: the lane requests every value the gate waits for (prewarm)
         if (known->second == pipe::INVALID_PIPELINE) {
-            abandon(key, cache.descriptor(base).label, "no-twin");
+            abandon(key, base, "no-twin");
             return true;
         }
         if (cache.isFinal(known->second)) return true;
         if (cache.failed(known->second)) {
-            abandon(key, cache.descriptor(known->second).label, "failed");
+            abandon(key, known->second, "failed");
             return true;
         }
         return false;

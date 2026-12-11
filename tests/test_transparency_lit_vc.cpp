@@ -276,8 +276,9 @@ bool hostOk(const std::string& litCode, const std::string& lane, const std::stri
         return false;
     if (countOf(lane, "store_->featureUnion()") != 0 || countOf(lane, "transparency_->requestLit(true,store_->pipelineFeatureUnion());") != 1 ||
         countOf(lane, "transparency_->requestLit(false,store_->pipelineFeatureUnion());") != 1 ||
-        countOf(lane, "transparency_->prewarmLit(store_->pipelineFeatureUnion(),transparentGateBits(list));") != 1 ||
-        countOf(lane, "constu32featureUnion=store_->pipelineFeatureUnion();r.pass=transparency_->passReady();"
+        countOf(lane, "transparency_->prewarmLit(targetUnion,transparentGateBits(list));") != 1 || // F16 R7 residual: the target union (held deltas)
+        countOf(lane, "constu32targetUnion=transparentTargetUnion(list,store_->pipelineFeatureUnion());") != 1 || // R7 residual review 1
+        countOf(lane, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());r.pass=transparency_->passReady();"
                       "r.lit=transparency_->litReadyFor(featureUnion,bits);") != 1)
         return false;
     return countOf(rawCache, "if (f.size() > 3 && f.compare(f.size() - 3, 3, \"_vc\") == 0) f.resize(f.size() - 3);") == 1 &&
@@ -524,7 +525,8 @@ TEST_CASE("F16 14b P6: the host hands the pipeline union to the lit pair and to 
     CHECK_FALSE(hostOk(lit, damage(lane, "transparency_->requestLit(false,store_->pipelineFeatureUnion());",
                                    "transparency_->requestLit(false,store_->featureUnion());"),
                        cache));
-    CHECK_FALSE(hostOk(lit, damage(lane, "constu32featureUnion=store_->pipelineFeatureUnion();", "constu32featureUnion=store_->featureUnion();"),
+    CHECK_FALSE(hostOk(lit, damage(lane, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());",
+                                   "constu32featureUnion=transparentTargetUnion(facts,store_->featureUnion());"),
                        cache));
     CHECK_FALSE(hostOk(lit, lane, damage(cache, "f.compare(f.size() - 3, 3, \"_vc\") == 0", "f.compare(f.size() - 3, 3, \"_xx\") == 0")));
 }

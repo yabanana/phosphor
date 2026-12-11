@@ -157,7 +157,9 @@ class VisibilityRenderer {
     /// frames nor an un-routing edit serve a hold (a union-0 twin, no extension lobes).  Nothing for union 0 (the load's base serves).
     void prewarmTransparentOverflowFull(const SceneStore &store);
     /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
-    [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const { return {overflowSkip_.misses(), overflowSkip_.holds(), overflowSkip_.fallbacks()}; }
+    [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const {
+        return {overflowSkip_.misses(), overflowSkip_.holds(), overflowSkip_.fallbacks(), 0u, overflowSkip_.abandoned()};
+    }
     /// F16 R7 (second closing review, item 4): whether this frame's serve held (OverflowSkipPipelines::takeHeld).
     bool takeTransparentOverflowHeld() { return overflowSkip_.takeHeld(); }
 

@@ -823,6 +823,8 @@ TEST_CASE("F16.43: every TRANSPARENCY_PARAM_* flag is a distinct single bit and 
     CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_TT_GRADIENT") == TRANSPARENCY_CORRUPT_TT_GRADIENT);
     CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_FOOTPRINT_LIT") == TRANSPARENCY_CORRUPT_FOOTPRINT_LIT);
     CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_NO_FULL_TWINS") == 19u); // F16 R7, after G43b's 17 and 18
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_DRAWN_HELD") == 20u);   // F16 R7 residual review 2
+    CHECK(valueOf(corrupt, "TRANSPARENCY_CORRUPT_HELD_UNROUTE") == 21u); // F16 R7 residual review N1
     const std::vector<std::string> problems = transparencyConstantProblems(text);
     CHECK_MESSAGE(problems.empty(), joined(problems));
 }
@@ -839,11 +841,15 @@ TEST_CASE("F16.43: the flag and index scan fails on the collisions of the phase/
     CHECK(index[0] == "TRANSPARENCY_CORRUPT_NAIVE_MERGE repeats index 15 of TRANSPARENCY_CORRUPT_TT_GRADIENT");
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 768;").size() == 1u);  // two bits
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = (1u << 11);").size() == 1u); // not a parsed form
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 21;").size() == 1u); // a gap at 20 (19: R7's no-full-twins)
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 23;").size() == 1u); // a gap at 22 (21: R7 residual review N1)
     // The accepted forms: the next free bit (decimal or shift) and the next index.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 1u << 11;").empty());
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_NAIVE_MERGE = 2048;").empty());
-    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 20;").empty());
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 22;").empty());
+    // R7 residual review N1 took 21 (held-unroute): a branch that also adds 21 fails.
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 21;").size() == 1u);
+    // R7 residual review 2 took 20 (drawn-held): a branch that also adds 20 fails.
+    CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 20;").size() == 1u);
     // G43b review item 1 took 18 (stack-raster): an R7-style branch that also adds 18 now fails.
     CHECK(withOne("PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_NAIVE_MERGE = 18;").size() == 1u);
     // R7 took 19 (no-full-twins) after the G43b merge: a third branch adding 19 fails too.

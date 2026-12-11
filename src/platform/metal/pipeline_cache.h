@@ -107,6 +107,9 @@ public:
     void waitAllReady();
     /// Block until every requested entry has its final object (or failed).
     void waitAllFinal();
+    /// F16 R7 residual review (INFO, --debug-pipeline-delay): PipelineRegistry::delayedCompletions / delayedPending (the exit line).
+    [[nodiscard]] u64    delayedCompletions() const { return registry_.delayedCompletions(); }
+    [[nodiscard]] size_t delayedPending() const { return registry_.delayedPending(); }
 
     [[nodiscard]] MTL::RenderPipelineState*  render(pipe::PipelineHandle h) const;
     [[nodiscard]] MTL::ComputePipelineState* compute(pipe::PipelineHandle h) const;

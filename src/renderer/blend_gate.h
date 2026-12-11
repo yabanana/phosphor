@@ -6,6 +6,7 @@
 // complete, so its first frame binds final pipelines only (directive R20).  Portable: no Metal or Apple header.
 // ---------------------------------------------------------------------------
 #include "core/types.h"
+#include "renderer/gpu_types.h"
 
 #include <cstdio>
 #include <string>
@@ -38,16 +39,55 @@ struct TransparencyReadiness {
     return module && (gateOffControl || transparencyReady(r));
 }
 
+/// F16 R7 residual review (second re-review, INFO): the readiness of the routed half of the gate (Engine::f16RoutedBlendGate), composed
+/// here so a portable test checks it by behaviour.  The routed gate value's forms (`routedBits`) always count; the TRANSPARENCY_BLEND
+/// forms only when `blendForms` (a BLEND frame is reachable: transparentBlendFrameReachable, R7 residual review 2 -- a liquid-only scene
+/// or --transmission raster never requests them, so a spawn or a rebuild there must not wait for them).  The lit pairs are those of the
+/// target union when final, else those of the current union (litTarget says which); the overflow-opaque control covers the three owners;
+/// the no-full-twins control exempts the visibility owner's TRANSPARENCY_BLEND twin (the one it never requests).
+/// `ready(term, featureUnion, listBits)` answers one owner for one list-bit value (an absent owner answers true; featureUnion is read by
+/// the lit term only).
+enum class RoutedGateTerm : u8 { Lit, Kernels, OverflowFallback, OverflowReceivers, OverflowMaterials };
+struct RoutedGateInputs {
+    u32  routedBits = 0, targetUnion = 0, currentUnion = 0;
+    bool blendForms = false, overflowControl = false, noFullTwins = false;
+    bool pass = false, coverageSun = false, coverageMap = false; // union- and bit-independent members
+};
+struct RoutedGateComposition {
+    TransparencyReadiness readiness;
+    bool litTarget = false; // the target union's lit pairs are final (the half covers the target union, else the current one)
+};
+template <class Ready>
+[[nodiscard]] RoutedGateComposition composeRoutedGate(const RoutedGateInputs& in, Ready&& ready) {
+    const auto withBlend = [&](RoutedGateTerm term, u32 featureUnion, bool exempt) {
+        return ready(term, featureUnion, in.routedBits) && (!in.blendForms || exempt || ready(term, featureUnion, TRANSPARENCY_BLEND));
+    };
+    RoutedGateComposition c;
+    c.litTarget                     = withBlend(RoutedGateTerm::Lit, in.targetUnion, false);
+    TransparencyReadiness& r        = c.readiness;
+    r.pass                          = in.pass;
+    r.lit                           = c.litTarget || withBlend(RoutedGateTerm::Lit, in.currentUnion, false);
+    r.kernels                       = withBlend(RoutedGateTerm::Kernels, 0u, false);
+    r.overflowFallback              = in.overflowControl || withBlend(RoutedGateTerm::OverflowFallback, 0u, in.noFullTwins);
+    r.overflowReceivers             = in.overflowControl || withBlend(RoutedGateTerm::OverflowReceivers, 0u, false);
+    r.overflowMaterials             = in.overflowControl || withBlend(RoutedGateTerm::OverflowMaterials, 0u, false);
+    r.coverageSun                   = in.coverageSun;
+    r.coverageMap                   = in.coverageMap;
+    return c;
+}
+
 /// The run's gate counters (the TRANSPARENCY-GATE line).  The held frames are TransparencyPassState::heldFrames().
 struct BlendGateCounters {
-    u64 applies               = 0; // syncs that applied held edits: gate open, a held edit before the sync, none after it
+    u64 applies               = 0; // syncs that released the held deltas: one held before the sync, none after it, at least one applied
     u64 appliedAbsentFrames   = 0; // frames with an applied blended instance while the Transparency pass is absent (R20)
     u64 uncoveredBlendFrames  = 0; // frames with an applied blended instance while ShadowPasses::coverageSunReady() is false
     u64 activationAllocations = 0; // the sum of the TRANSPARENCY-ACTIVATION lines: whole-frame GPU allocations of the marked frames
 
-    /// After each per-frame sync.
-    void sync(bool gateOpen, u32 heldBefore, u32 heldAfter) {
-        if (gateOpen && heldBefore > 0u && heldAfter == 0u) ++applies;
+    /// After each per-frame sync: the held deltas before and after it (SceneStore::heldEditCount) and the applied ones before and after it
+    /// (SceneStore::heldAppliedCount).  F16 R7 residual review 7: whichever half released them (a routed delta applies while the BLEND
+    /// gate is closed), and never a sync whose held deltas only ended by a destroy or a revert.
+    void sync(u32 heldBefore, u32 heldAfter, u64 appliedBefore, u64 appliedAfter) {
+        if (heldBefore > 0u && heldAfter == 0u && appliedAfter > appliedBefore) ++applies;
     }
     /// Once per frame, after TransparencyPasses::prepareFrame.
     void frame(u32 blendedInstances, bool passPresent, bool coverageSunReady) {

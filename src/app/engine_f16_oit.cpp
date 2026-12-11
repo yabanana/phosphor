@@ -124,6 +124,12 @@ bool Engine::finishF16Oit() {
         std::printf("%s\n", blendGateLine(f16Gate_, transparency_->heldFrames()).c_str());
         std::fflush(stdout);
     }
+    // F16 R7 residual: the routed holds started over the run (material edits, placements) and those still held at the end.
+    if (transparency_ && store_ && store_->routeHoldEdits() + store_->routeHoldPlacements() > 0u) {
+        std::printf("TRANSPARENCY-ROUTE-HOLD edits %llu | placements %llu | held-last %u\n", static_cast<unsigned long long>(store_->routeHoldEdits()),
+                    static_cast<unsigned long long>(store_->routeHoldPlacements()), store_->heldRouteMaterialCount() + store_->heldPlacementCount());
+        std::fflush(stdout);
+    }
     if (!imageblockProbe_) return true;
     const ImageblockProbePass::Result r = imageblockProbe_->verify();
     const u64 presented = presentedFrames_;
@@ -179,7 +185,7 @@ bool Engine::prepareF16TransparentList() {
         const u64 allocationsBefore = context_->memory().allocationCount(); // F16 ticket 22: did the lane's requests allocate (the frame is listed)
         mesh_->requestTransparentKernels(false);
         mesh_->retargetTransparentKernels(transparentListBits(facts), false); // F16 ticket 24
-        if (facts.heldBlendMaterials > 0u) mesh_->prewarmTransparentKernels(transparentGateBits(facts)); // F16 ticket 22: the kernels of the gate bits of a held edit (never swapped in)
+        if (transparentHeldEdits(facts) > 0u) mesh_->prewarmTransparentKernels(transparentGateBits(facts)); // F16 ticket 22: the kernels of the gate bits of a held edit (never swapped in); R7 residual: any held delta
         if (mesh_->transparentAllocations() != before && measuring()) ++sceneSamples_.structureChanges;
         noteF16ActivationAllocations(allocationsBefore, false); // F16 ticket 22 (08 counted the structure change above)
     }
@@ -195,8 +201,10 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
     transparency_->setListBits(transparentListBits(list)); // F16 ticket 24
     if (transparentKernelsWanted(list)) transparency_->requestAll(false);
     if (transparentKernelsWanted(list)) transparency_->requestLit(false, store_->pipelineFeatureUnion()); // F16 ticket 14a: a union or list-bits change requests its pair; ticket 14b: markers included
-    if (list.heldBlendMaterials > 0u) transparency_->prewarmLit(store_->pipelineFeatureUnion(), transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
-    if (transparentBlendFormsWanted(list)) transparency_->prewarmLit(store_->pipelineFeatureUnion(), TRANSPARENCY_BLEND); // F16 R7 (second closing review, item 1): the BLEND lit pair the gate waits for
+    // F16 R7 residual: the target union -- requestLit's once the held deltas apply (pipelineFeatureUnion alone while nothing is held).
+    const u32 targetUnion = transparentTargetUnion(list, store_->pipelineFeatureUnion());
+    if (transparentHeldEdits(list) > 0u) transparency_->prewarmLit(targetUnion, transparentGateBits(list)); // F16 ticket 22: the lit pair of the gate bits of a held edit; ticket 14b: requestLit's union
+    if (transparentBlendFormsWanted(list)) transparency_->prewarmLit(targetUnion, TRANSPARENCY_BLEND); // F16 R7 (second closing review, item 1): the BLEND lit pair the gate waits for
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageSun(false); // F16 ticket 22: the full-payload RT sun kernel (item 5a), requested once
     if (shadows_ && transparentKernelsWanted(list)) shadows_->prewarmCoverageMap(false); // F16 ticket 22: 18b's transmittance-map pipelines (item 5b), requested once
     if (particles_ && particles_->capacity() != 0u) transparency_->requestParticles(false); // F16 ticket 33b: an active particle module: 09a's three, the particle draw and its counters, requested once
@@ -324,7 +332,9 @@ bool Engine::f16BlendGateOpen() const {
     if (transparency_ && mesh_) {
         const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
         const u32 bits = transparentGateBits(facts);
-        const u32 featureUnion = store_->pipelineFeatureUnion(); // F16 ticket 14b: the union requestLit and prewarmLit take (markers included)
+        // F16 ticket 14b: the union requestLit and prewarmLit take (markers included).  R7 residual review 1: the target union the lanes
+        // prewarm (a held edit that adds a routed form applies none of it while held, so the current union's pair is never requested).
+        const u32 featureUnion = transparentTargetUnion(facts, store_->pipelineFeatureUnion());
         r.pass              = transparency_->passReady();
         r.lit               = transparency_->litReadyFor(featureUnion, bits);
         r.kernels           = mesh_->transparentKernelsReadyFor(bits);
@@ -348,7 +358,14 @@ bool Engine::f16BlendGateOpen() const {
     return blendGateOpen(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r);
 }
 
-bool Engine::f16RoutedBlendGateOpen() const {
+u32 Engine::f16BlendGateUnion() const {
+    // R7 residual review 4: the union f16BlendGateOpen's lit terms are keyed with (the exact union once every held delta applies); every
+    // union (~0u) under the gate-off control and without the module (nothing is waited for).
+    if (!transparency_ || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF) return ~0u;
+    return transparentTargetUnion(transparentListFacts(options_.visibility, options_.transparency, *store_), store_->pipelineFeatureUnion());
+}
+
+Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     // F16 R7 (third closing review, item 4): on a frame whose gate bits are TRANSPARENCY_BLEND (no routed instance applied or held: a
     // BLEND-only load) a new BLEND edit that routes its material takes the list bits to the routed gate value at once; SceneStore holds
     // such an edit while this is closed.  It is the gate's composition over that value (transparentGateBitSets) plus the
@@ -356,53 +373,85 @@ bool Engine::f16RoutedBlendGateOpen() const {
     // owners' skip twins, the coverage passes.  The held edit is pending, so the next gate bits are routed: the lanes request those
     // pipelines (their held-edit prewarms) and f16BlendGateOpen waits for them.  The cheaper of the two options of the review, measured
     // in the R7 report: nothing is prewarmed at the load.
-    if (!f16GateOpen_ || !transparency_ || !mesh_ || !store_->transmissionRoutingEnabled()) return f16GateOpen_;
+    // R7 residual review (generalised): what it covers -- the lit pairs of the target union (once every held delta applies) when final,
+    // else those of the current union (what is drawn now: a run-time rebuild re-places the routed instances already drawn while a held
+    // delta's new pipeline bits compile), and the opaque depth copy for a routed volume boundary (SceneStore::routeCovered).  The other
+    // forms are union-independent; it does not depend on the BLEND gate's own state (a held BLEND edit is still held by that gate).
+    // Under routed gate bits with nothing held the composition is f16BlendGateOpen's (same bits, same union).  The gate-off control
+    // covers everything (nothing held).
+    const bool gateOff = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF;
+    if (gateOff || !transparency_ || !mesh_ || !store_->transmissionRoutingEnabled()) return {gateOff || f16GateOpen_, ~0u, true};
+    const bool depthCopyFinal = depthCopy_ && depthCopy_->pipelinesFinal();
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
-    if (transparentGateNeedsBlendForms(facts)) return f16GateOpen_; // the gate bits are routed already: the same composition
+    const u32  currentUnion    = store_->pipelineFeatureUnion();
+    const u32  targetUnion     = transparentTargetUnion(facts, currentUnion); // requestLit's union once every held delta applies
     const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
     const bool noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS;
     const u32  bits            = transparentGateBitSets(facts.routeAll)[1];
-    const u32  litUnion        = store_->pipelineFeatureUnion(); // requestLit's union, as f16BlendGateOpen
-    TransparencyReadiness r;
-    r.pass              = transparency_->passReady();
-    r.lit               = transparency_->litReadyFor(litUnion, bits) && transparency_->litReadyFor(litUnion, TRANSPARENCY_BLEND);
-    r.kernels           = mesh_->transparentKernelsReadyFor(bits) && mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);
-    r.overflowFallback  = overflowControl || !visibility_ ||
-                          (visibility_->transparentOverflowReadyFor(bits) && (noFullTwins || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND)));
-    r.overflowReceivers = overflowControl || !shadows_ ||
-                          (shadows_->transparentOverflowReadyFor(bits) && shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
-    r.overflowMaterials = overflowControl || !directLighting_ ||
-                          (directLighting_->transparentOverflowReadyFor(bits) && directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
-    r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
-    r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
-    return blendGateOpen(true, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r);
+    // R7 residual review 2: the TRANSPARENCY_BLEND forms only when a BLEND frame is reachable (a scene without a blended material -- a
+    // liquid, --transmission raster -- never requests them, and a rebuild or a spawn must not wait for them).
+    const bool blendForms      = transparentBlendFrameReachable(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD;
+    // Second re-review, INFO: the composition is composeRoutedGate (renderer/blend_gate.h, tested by behaviour); the owners answer here.
+    RoutedGateInputs in;
+    in.routedBits      = bits;
+    in.targetUnion     = targetUnion;
+    in.currentUnion    = currentUnion;
+    in.blendForms      = blendForms;
+    in.overflowControl = overflowControl;
+    in.noFullTwins     = noFullTwins;
+    in.pass            = transparency_->passReady();
+    in.coverageSun     = !shadows_ || shadows_->coverageSunPrewarmed();
+    in.coverageMap     = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
+    const RoutedGateComposition c = composeRoutedGate(in, [&](RoutedGateTerm term, u32 featureUnion, u32 listBits) {
+        switch (term) {
+        case RoutedGateTerm::Lit: return transparency_->litReadyFor(featureUnion, listBits);
+        case RoutedGateTerm::Kernels: return mesh_->transparentKernelsReadyFor(listBits);
+        case RoutedGateTerm::OverflowFallback: return !visibility_ || visibility_->transparentOverflowReadyFor(listBits);
+        case RoutedGateTerm::OverflowReceivers: return !shadows_ || shadows_->transparentOverflowReadyFor(listBits);
+        case RoutedGateTerm::OverflowMaterials: return !directLighting_ || directLighting_->transparentOverflowReadyFor(listBits);
+        }
+        return false;
+    });
+    return {blendGateOpen(true, false, c.readiness), c.litTarget ? targetUnion : currentUnion, depthCopyFinal};
 }
 
 void Engine::beginF16BlendSync() {
     // F16 ticket 22: right before the per-frame SceneStore::sync (after PipelineCache::beginFrame made this frame's compiles visible).
     flushF16ActivationFrame(); // the previous frame's whole-frame allocations, its graph compile included, when the lane marked it
     f16GateOpen_   = f16BlendGateOpen();
-    f16HeldBefore_ = store_->heldBlendMaterialCount();
-    store_->setBlendGate(f16GateOpen_);
-    store_->setRoutedBlendGate(f16RoutedBlendGateOpen()); // F16 R7 (third closing review, item 4)
+    f16HeldBefore_    = store_->heldEditCount(); // F16 R7 residual: every held delta (BLEND edits, route edits, placements)
+    f16AppliedBefore_ = store_->heldAppliedCount(); // R7 residual review 7: the applied ones
+    // R7 residual review 1 (TEST, --debug-blend-gate-lag N): the BLEND gate closed for the first N syncs of every held episode.
+    if (options_.debugBlendGateLag != 0u) {
+        f16LagSyncs_ = f16HeldBefore_ > 0u ? f16LagSyncs_ + 1u : 0u;
+        if (f16GateOpen_ && f16HeldBefore_ > 0u && f16LagSyncs_ <= options_.debugBlendGateLag) {
+            f16GateOpen_ = false;
+            ++f16LagClosed_;
+        }
+    }
+    // R7 residual review 4: and the union its forms were found final for.
+    store_->setBlendGate(f16GateOpen_, f16BlendGateUnion());
+    const F16RoutedGate routed = f16RoutedBlendGate(); // F16 R7 (third closing review, item 4; residual: what it covers)
+    store_->setRoutedBlendGate(routed.open, routed.coveredUnion, routed.coveredDepthCopy);
+    if (!f16GateOpen_ && routed.open && f16HeldBefore_ > 0u) ++f16SplitSyncs_; // R7 residual review 1: BLEND gate closed, routed half open
 }
 
 void Engine::noteF16BlendSync() {
     // F16 ticket 22: a frame whose sync ends with a held edit is a held frame (transparency.deferred_draws, FrameHeldBlend).
-    const u32 held = store_->heldBlendMaterialCount();
+    const u32 held = store_->heldEditCount(); // F16 R7 residual: a held route edit or placement is a held frame too
     transparency_->noteHeldFrame(held > 0u);
     if (held > 0u) {
         frameFlags_ |= FrameHeldBlend;
         markF16ActivationFrame();
     }
-    f16Gate_.sync(f16GateOpen_, f16HeldBefore_, held);
+    f16Gate_.sync(f16HeldBefore_, held, f16AppliedBefore_, store_->heldAppliedCount()); // R7 residual review 7
 }
 
 void Engine::noteF16UnacquiredSync() {
     // F16 ticket 22c: Engine::frame returned after this frame's sync without a drawable, so prepareF16Transparency (and
     // noteF16BlendSync) did not run: the apply of that sync is counted here.  The iteration produces no frame (no trace row, its flags
     // dropped, presentedFrames_ unchanged): it is neither a held frame (deferred_draws, FrameHeldBlend) nor marked.
-    if (transparency_) f16Gate_.sync(f16GateOpen_, f16HeldBefore_, store_->heldBlendMaterialCount());
+    if (transparency_) f16Gate_.sync(f16HeldBefore_, store_->heldEditCount(), f16AppliedBefore_, store_->heldAppliedCount());
     // F16 closure (OIT5, third review item 1): the particle step of this sync never reached the GPU (the emitter table itself is rebuilt
     // and uploaded whole every frame, the decal table and the lights too): it is undone, the iteration is a dt = 0 frame for the pool.
     if (particles_) particles_->dropUnsubmittedSync();
@@ -542,7 +591,7 @@ void Engine::prepareF16OverflowSkip() {
         visibility_->requestTransparentOverflow(false, bits); // a material that becomes blended at run time (22 drives the gate)
         if (shadows_) shadows_->requestTransparentOverflow(false, bits);
         if (directLighting_) directLighting_->requestTransparentOverflow(false, bits);
-        if (facts.heldBlendMaterials > 0u) { // F16 ticket 22: the twins of the gate bits of a held edit (never served here)
+        if (transparentHeldEdits(facts) > 0u) { // F16 ticket 22: the twins of the gate bits of a held edit (never served here); R7 residual: any held delta
             const u32 gate = transparentGateBits(facts);
             visibility_->prewarmTransparentOverflow(gate);
             if (shadows_) shadows_->prewarmTransparentOverflow(gate);

@@ -288,6 +288,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needCount(out.debugPipelineXpcFail)) return false;
         } else if (arg == "--debug-pipeline-delay") {
             if (!needCount(out.debugPipelineDelay)) return false; // F16 R7 (third closing review, item 2)
+        } else if (arg == "--debug-blend-gate-lag") {
+            if (!needCount(out.debugBlendGateLag)) return false; // F16 R7 residual review 1
         } else if (arg == "--debug-compile-storm") {
             out.debugCompileStorm = true;
         } else if (arg == "--frame-trace") {
@@ -1357,6 +1359,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     if (out.offscreen && !out.benchmark()) {
         error = "--offscreen requires --frames";
+        return false;
+    }
+    if (out.debugPipelineDelay != 0 && out.pipelineSync) { // F16 R7 residual review (INFO): a synchronous request is final at its return
+        error = "--debug-pipeline-delay cannot be combined with --pipeline-sync (a synchronous request must be final when it returns)";
         return false;
     }
     if (out.referenceScale > 1 && (out.temporalUpscale || out.dynamicResolution || out.resolutionScript)) {

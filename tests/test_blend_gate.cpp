@@ -535,15 +535,15 @@ TEST_CASE("F16 22 G1: the readiness is the conjunction of eight members and the 
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 22 G2: the counters, the gate line and the activation line") {
-    BlendGateCounters c;
-    c.sync(false, 0, 1);
-    c.sync(false, 1, 1);
+    BlendGateCounters c; // F16 R7 residual review 7: held before/after, applied before/after
+    c.sync(0, 1, 0, 0);
+    c.sync(1, 1, 0, 0);
     CHECK(c.applies == 0u);
-    c.sync(true, 1, 0);
+    c.sync(1, 0, 0, 1);
     CHECK(c.applies == 1u);
-    c.sync(true, 0, 0);
+    c.sync(0, 0, 1, 1);
     CHECK(c.applies == 1u);
-    c.sync(true, 2, 1);
+    c.sync(2, 1, 1, 2);
     CHECK(c.applies == 1u);
     c.frame(0, false, false);
     CHECK(c.appliedAbsentFrames == 0u);
@@ -631,10 +631,19 @@ TEST_CASE("F16 22 G3: pending routed instances, the gate bits predict the applie
     second.setBlendGate(false);
     second.sync(w.ecs, w.scene);
     CHECK(second.heldBlendMaterialCount() > 0u);
-    CHECK(second.pendingRasterTransportInstances() == 0u); // glass is routed while held under routeAll
+    // F16 R7 residual review 1: a held BLEND edit that adds a routed form (glass: TRANSMISSION, routed under routeAll) keeps its whole
+    // previous form -- at this first build the stripped base -- so the glass is pending, not routed, while held; the gate bits are the
+    // routed value the apply will draw with.
+    CHECK(second.pendingRasterTransportInstances() == 2u);
+    CHECK(second.rasterTransportInstances() == 0u);
     const TransparentListFacts secondFacts = transparentListFacts(true, true, second);
     CHECK(transparentGateBits(secondFacts) == 7u);
-    CHECK(transparentListBits(secondFacts) == 7u);
+    CHECK(transparentListBits(secondFacts) == 1u);
+    second.setBlendGate(true);
+    second.sync(w.ecs, w.scene);
+    CHECK(second.heldBlendMaterialCount() == 0u);
+    CHECK(second.rasterTransportInstances() == 2u);
+    CHECK(transparentListBits(transparentListFacts(true, true, second)) == 7u);
     // A third store, never configured: routing is disabled.
     SceneStore third;
     third.setBlendGate(false);
@@ -1094,13 +1103,15 @@ TEST_CASE("F16.46 activation-toggle bench: the OPAQUE flip waits for the held BL
 TEST_CASE("F16.46 activation-toggle host: the hold before the update, the timeout after it, the end-of-run check before the gate line") {
     const std::string engine = codeOf("src/app/engine.cpp");
     const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
-    const std::vector<std::string> update = {"activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldBlendMaterialCount():0u);"
+    // Merge of R7 residual into phase/f16: the observed count is every held delta (SceneStore::heldEditCount: BLEND edits, routed edits,
+    // placements), the engine's one held count.
+    const std::vector<std::string> update = {"activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);"
                                              "activeBench_->update(dt,*ecs_);"
                                              "noteF16ToggleTimeout(activeBench_->takeToggleTimeout());"};
     const std::vector<std::string> finish = {"if(!finishF16ActivationToggle())exitCode_=1;if(!finishF16Oit())exitCode_=1;"};
     CHECK(inOrderOnce(engine, update));
     CHECK(inOrderOnce(engine, finish));
-    CHECK_FALSE(inOrderOnce(damage(engine, "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldBlendMaterialCount():0u);", ""),
+    CHECK_FALSE(inOrderOnce(damage(engine, "activeBench_->observeBlendGate(presentedFrames_,store_?store_->heldEditCount():0u);", ""),
                             update));
     CHECK_FALSE(inOrderOnce(damage(engine, "noteF16ToggleTimeout(activeBench_->takeToggleTimeout());", ""), update));
     CHECK_FALSE(inOrderOnce(damage(engine, "if(!finishF16ActivationToggle())exitCode_=1;", ""), finish));
@@ -1148,7 +1159,7 @@ const std::vector<std::string>& frameOrder() {
         "constu64allocationsBefore=context_->memory().allocationCount();",
         "transparency_->setListBits(transparentListBits(list));",
         "transparency_->requestAll(false);if(transparentKernelsWanted(list))transparency_->requestLit(false,store_->pipelineFeatureUnion());",
-        "if(list.heldBlendMaterials>0u)transparency_->prewarmLit(store_->pipelineFeatureUnion(),transparentGateBits(list));",
+        "if(transparentHeldEdits(list)>0u)transparency_->prewarmLit(targetUnion,transparentGateBits(list));", // F16 R7 residual: any held delta, the target union
         "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageSun(false);",
         "if(shadows_&&transparentKernelsWanted(list))shadows_->prewarmCoverageMap(false);",
         "noteF16ActivationAllocations(allocationsBefore,true);",
@@ -1160,7 +1171,7 @@ const std::vector<std::string>& frameOrder() {
 
 const std::vector<std::string>& kernelPrewarmOrder() {
     static const std::vector<std::string> order = {"mesh_->retargetTransparentKernels(transparentListBits(facts),false);",
-                                                   "if(facts.heldBlendMaterials>0u)mesh_->prewarmTransparentKernels(transparentGateBits(facts));"};
+                                                   "if(transparentHeldEdits(facts)>0u)mesh_->prewarmTransparentKernels(transparentGateBits(facts));"}; // F16 R7 residual
     return order;
 }
 
@@ -1185,7 +1196,7 @@ const std::vector<std::string>& loadOrder() {
 }
 
 constexpr const char* kOverflowBlock =
-    "if(facts.heldBlendMaterials>0u){constu32gate=transparentGateBits(facts);visibility_->prewarmTransparentOverflow(gate);"
+    "if(transparentHeldEdits(facts)>0u){constu32gate=transparentGateBits(facts);visibility_->prewarmTransparentOverflow(gate);" // F16 R7 residual
     "if(shadows_)shadows_->prewarmTransparentOverflow(gate);if(directLighting_)directLighting_->prewarmTransparentOverflow(gate);}";
 
 const std::vector<std::string>& transparencyFrameNeedles() {
@@ -1324,8 +1335,8 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     // (o) the allocation lines.
     const std::string beginBody = bodyAfter(lane, "voidEngine::beginF16BlendSync(){");
     CHECK(startsWith(beginBody, "flushF16ActivationFrame();f16GateOpen_=f16BlendGateOpen();"));
-    CHECK_FALSE(startsWith(damage(damage(beginBody, "flushF16ActivationFrame();", ""), "store_->setBlendGate(f16GateOpen_);",
-                                  "store_->setBlendGate(f16GateOpen_);flushF16ActivationFrame();"),
+    CHECK_FALSE(startsWith(damage(damage(beginBody, "flushF16ActivationFrame();", ""), "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());",
+                                  "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());flushF16ActivationFrame();"),
                            "flushF16ActivationFrame();f16GateOpen_=f16BlendGateOpen();"));
     const std::string flushBody = bodyAfter(lane, "voidEngine::flushF16ActivationFrame(){");
     CHECK(flushHolds(flushBody));
@@ -1556,7 +1567,8 @@ bool loadBaseHolds(const std::string& code) {
            countOf(code, "lastBase_=base;") == 2;
 }
 
-const char* const kUnacquiredBody22c = "if(transparency_)f16Gate_.sync(f16GateOpen_,f16HeldBefore_,store_->heldBlendMaterialCount());";
+const char* const kUnacquiredBody22c =
+    "if(transparency_)f16Gate_.sync(f16HeldBefore_,store_->heldEditCount(),f16AppliedBefore_,store_->heldAppliedCount());"; // R7 residual review 7
 // F16 closure (OIT5, third review item 1): the unacquired iteration's particle step is undone after 22c's count.
 const char* const kUnacquiredParticles = "if(particles_)particles_->dropUnsubmittedSync();";
 
@@ -1742,20 +1754,23 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
     w.sync();
     BlendGateCounters counted; // 22c: every sync is counted
     w.store.setBlendGate(false);
-    u32 heldBefore = w.store.heldBlendMaterialCount();
+    u32 heldBefore = w.store.heldEditCount();
+    u64 appliedBefore = w.store.heldAppliedCount();
     w.edit(pane, MaterialAlphaMode::Blend);
     w.sync();
     CHECK(w.store.heldBlendMaterialCount() == 1u);
-    counted.sync(false, heldBefore, w.store.heldBlendMaterialCount());
+    counted.sync(heldBefore, w.store.heldEditCount(), appliedBefore, w.store.heldAppliedCount());
     w.store.setBlendGate(true);
-    heldBefore = w.store.heldBlendMaterialCount();
+    heldBefore    = w.store.heldEditCount();
+    appliedBefore = w.store.heldAppliedCount();
     w.sync(); // frame B: the drawable is not acquired after this sync
     CHECK(w.store.heldBlendMaterialCount() == 0u);
     CHECK(w.store.blendedInstanceCount() == 1u);
-    counted.sync(true, heldBefore, w.store.heldBlendMaterialCount());
-    heldBefore = w.store.heldBlendMaterialCount();
+    counted.sync(heldBefore, w.store.heldEditCount(), appliedBefore, w.store.heldAppliedCount());
+    heldBefore    = w.store.heldEditCount();
+    appliedBefore = w.store.heldAppliedCount();
     w.sync();
-    counted.sync(true, heldBefore, w.store.heldBlendMaterialCount());
+    counted.sync(heldBefore, w.store.heldEditCount(), appliedBefore, w.store.heldAppliedCount());
     CHECK(counted.applies == 1u);
 }
 

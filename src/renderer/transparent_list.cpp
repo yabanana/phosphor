@@ -148,12 +148,23 @@ TransparentListFacts transparentListFacts(bool visibility, bool transparency, co
     f.rasterTransportInstances = store.rasterTransportInstances();
     f.routeAll                 = store.transmissionRouteAll();
     f.pendingRasterTransportInstances = store.pendingRasterTransportInstances();
+    f.heldRoutes                      = store.heldRouteMaterialCount() + store.heldPlacementCount(); // F16 R7 residual
+    f.pendingRasterVolumeInstances    = store.pendingRasterVolumeInstances();
+    f.heldFeatureUnion                = store.heldFeatureUnion();
+    f.releasedUnion                   = store.releasedPipelineUnion(); // R7 residual review 4
+    f.heldBlendPlacements             = store.heldBlendPlacementCount(); // R7 residual review 2
     return f;
+}
+
+u32 transparentHeldEdits(const TransparentListFacts& facts) { return facts.heldBlendMaterials + facts.heldRoutes; }
+
+u32 transparentTargetUnion(const TransparentListFacts& facts, u32 pipelineUnion) {
+    return transparentHeldEdits(facts) > 0u ? facts.releasedUnion : pipelineUnion; // R7 residual review 4: exact
 }
 
 bool transparentKernelsWanted(const TransparentListFacts& facts) {
     return facts.visibility && facts.transparency &&
-           (u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} > 0 || facts.rasterTransportInstances > 0);
+           (u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} + u64{facts.heldRoutes} > 0 || facts.rasterTransportInstances > 0);
 }
 
 bool transparentListWanted(const TransparentListFacts& facts) {
@@ -178,7 +189,8 @@ TransparentOrderBound transparentOrderBound(const SceneStore& store) {
     TransparentOrderBound b;
     b.slots = store.slotCapacity();
     b.frame = std::min(store.transparentCandidateInstances(), b.slots); // valid slots: never above the slot capacity
-    const u32 held = store.heldBlendMaterialCount() > 0u ? store.heldBlendInstanceCount() : 0u; // O(materials) only with a held edit
+    // O(materials) only with a held delta (F16 R7 residual: route edits and placements too, OIT5's bound covers what they add)
+    const u32 held = store.heldEditCount() > 0u ? store.heldBlendInstanceCount() + store.heldRouteInstanceCount() : 0u;
     b.capacity = static_cast<u32>(std::min<u64>(u64{b.frame} + held, b.slots));
     return b;
 }
@@ -209,7 +221,11 @@ bool transparentGateNeedsBlendForms(const TransparentListFacts& facts) {
 }
 
 bool transparentBlendFormsWanted(const TransparentListFacts& facts) {
-    return transparentGateNeedsBlendForms(facts) && u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} > 0u;
+    return transparentGateNeedsBlendForms(facts) && transparentBlendFrameReachable(facts); // R7 residual review 2
+}
+
+bool transparentBlendFrameReachable(const TransparentListFacts& facts) {
+    return u64{facts.blendMaterials} + u64{facts.heldBlendMaterials} + u64{facts.heldBlendPlacements} > 0u;
 }
 
 bool transparentFramesRegrow(bool allocated, u64 setCapacity, u32 setSlotCap, u64 baseCapacity, u32 baseSlotCap, bool listRuns) {

@@ -53,6 +53,8 @@ void Engine::prepareF16Glass(u32 renderWidth, u32 renderHeight) {
         opaquePyramid_->setRequested(options_.debugOpaquePyramid || (store_ && store_->rasterTransportInstances() > 0u));
         // F16 ticket 26 (brief 22's "Consequences"): a held routed edit prewarms the two pipelines the BLEND gate waits for (never the pass).
         if (store_ && store_->pendingRasterTransportInstances() > 0u) opaquePyramid_->prewarm(false);
+        // F16 R7 residual: a held delta that adds a routed volume boundary prewarms the copy's pipeline the routed half waits for.
+        if (store_ && store_->pendingRasterVolumeInstances() > 0u) depthCopy_->prewarm(false);
         opaquePyramid_->prepareFrame(renderWidth, renderHeight, options_.debugOpaquePyramidCorrupt);
     }
 }

@@ -66,7 +66,7 @@ std::unique_ptr<TestBench> createTestBench(TestBenchType type, const TestBenchPa
             if(TerrainFixture::validScenario(params.materialScenario))return std::make_unique<TerrainFixture>(params.materialScenario, params.terrainTexturesPath);
             if(ChessFixture::validScenario(params.materialScenario))return std::make_unique<ChessFixture>(params.materialScenario, params.scenePath, params.materialOverridesPath);
             if(TransmissionValidation::validScenario(params.materialScenario))return std::make_unique<TransmissionValidation>(params.materialScenario, params.transmissionMotion);
-            if(TransparencyValidation::validScenario(params.materialScenario))return std::make_unique<TransparencyValidation>(params.materialScenario, params.oitOrder, params.materialToggleEvery);
+            if(TransparencyValidation::validScenario(params.materialScenario))return std::make_unique<TransparencyValidation>(params.materialScenario, params.oitOrder, params.materialToggleEvery, params.runUpdates);
             if(ParticleValidation::validScenario(params.materialScenario))return std::make_unique<ParticleValidation>(params.materialScenario);
             if(DecalValidation::validScenario(params.materialScenario))return std::make_unique<DecalValidation>(params.materialScenario, params.materialToggleEvery);
             if(TransmissiveShadowValidation::validScenario(params.materialScenario))return std::make_unique<TransmissiveShadowValidation>(params.materialScenario);
