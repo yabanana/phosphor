@@ -256,6 +256,7 @@ struct SceneStore::Impl {
     BuildSnapshot buildSnap_;
     bool debugIgnoreDrawn_ = false; // R7 residual review 2's control (setDebugIgnoreDrawn)
     bool debugUnrouteHeld_ = false; // R7 residual review N1's control (setDebugUnrouteHeld)
+    bool debugRebuildUnroute_ = false; // R7 final review 2's control (setDebugRebuildUnroute)
     u32 buildEntity_ = NONE;
     bool keepOwnSlot_ = false; // R7 final review: reconcile re-places the entity with its MaterialComponent (unplace keeps the own slot)
     u32 heldRouteCount_ = 0;
@@ -841,7 +842,7 @@ struct SceneStore::Impl {
         const DrawnRecord* s = drawnRecord(idx);
         if (s == nullptr) return false;
         const MaterialHold h = materialHold(idx, gm);
-        return h.keepForm || (h.hold && routed(s->record) && !debugUnrouteHeld_);
+        return h.keepForm || (h.hold && routed(s->record) && !debugUnrouteHeld_ && !debugRebuildUnroute_);
     }
     bool restoreDrawn(u32 idx, const GPUMaterial& gm) {
         if (!restoresDrawn(idx, gm)) return false;
@@ -2452,6 +2453,7 @@ u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
 u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
 void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->debugIgnoreDrawn_ = ignore; } // R7 residual review 2's control
 void SceneStore::setDebugUnrouteHeld(bool unroute) { impl_->debugUnrouteHeld_ = unroute; } // R7 residual review N1's control
+void SceneStore::setDebugRebuildUnroute(bool unroute) { impl_->debugRebuildUnroute_ = unroute; } // R7 final review 2's control
 u64 SceneStore::routeHoldPlacements() const { return impl_->routeHoldPlacements_; }
 u32 SceneStore::heldFeatureUnion() const {
     const Impl& m = *impl_;

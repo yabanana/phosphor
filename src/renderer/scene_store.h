@@ -312,6 +312,9 @@ public:
     /// F16 R7 residual review N1 (TEST, --debug-transparency-corrupt held-unroute): a held BLEND add that adds no routed form strips BLEND
     /// alone even when the drawn record is routed (the state before the fix).  A setting (kept across clear() and rebuilds).
     void setDebugUnrouteHeld(bool unroute);
+    /// F16 R7 final review 2 (TEST, --debug-transparency-corrupt rebuild-unroute): a run-time rebuild restores the drawn record only for
+    /// an edit held whole against the stripped base (N1's routed term lost in a rebuild: the state before the fix).  A setting.
+    void setDebugRebuildUnroute(bool unroute);
     [[nodiscard]] u64 routeHoldPlacements() const;
     /// F16 R7 residual: the pipeline bits (feature bits, texture-transform marker) of the held desired records and placements: the engine
     /// requests and waits for the routed and BLEND forms of pipelineFeatureUnion() | heldFeatureUnion().
