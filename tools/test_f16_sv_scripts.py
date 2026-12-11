@@ -4,8 +4,12 @@
 A shader-validated renderer run carries --no-pipeline-archive, and --pipeline-sync unless its step declares `async: true` with `async_why`
 (and, when the script sets shader validation itself, `sv_script: "<path>:<line>"`).  The scripts here are synthetic, written into a temporary
 repository, and the registries are passed in; every rule has a fixture that breaks it (negative control) next to one that holds it.  The
-real-tree tests only check that each SV_SCRIPTS entry still matches its script's code.  No GPU and no subprocess.
+real-tree tests check that each SV_SCRIPTS entry still matches its script's code, and run tools/f13_f14_check.py on a fake renderer (freeze
+mode, and a run against a held lock file: subprocesses, no GPU).
 """
+import fcntl
+import json
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -213,6 +217,43 @@ class RealTree(unittest.TestCase):
                          ["tools/f16_lag_resets.py", "tools/hot_reload_check.sh"])
         self.assertIn(63, fb.scan_script(REPO, "tools/f16_lag_resets.py").sites)
         self.assertIn(189, fb.scan_script(REPO, "tools/hot_reload_check.sh").sites)
+
+
+class F13Runner(unittest.TestCase):
+    """The two f13_f14_check changes of WP D1: the D1 flags on its shader-validated cases, and a held GPU lock that the battery sees as BUSY."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.binary = self.dir / "phosphor"
+        self.binary.write_text("#!/bin/sh\nexit 0\n")
+        self.binary.chmod(0o755)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def runner(self, *args):
+        return subprocess.run([sys.executable, str(HERE / "f13_f14_check.py"), "--binary", str(self.binary), *args], capture_output=True, text=True,
+                              cwd=REPO, timeout=120)
+
+    def test_shader_validated_cases_carry_both_flags_and_the_api_pair_neither(self):
+        result = self.runner("--out", str(self.dir / "freeze"), "--only", "fog-slicing", "--only", "daynight-r1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cases = {c["name"]: c for c in json.loads((self.dir / "freeze/frozen-manifest.json").read_text())["cases"]}
+        for flag in fb.SHADER_VALIDATION_FLAGS:
+            self.assertIn(flag, cases["fog-slicing"]["command"])
+            self.assertNotIn(flag, cases["daynight-r1"]["command"])                                  # API-only: keeps the archive
+
+    def test_a_held_lock_is_busy_for_the_battery(self):
+        lock = self.dir / "gpu.lock"
+        with open(lock, "a+") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.runner("--out", str(self.dir / "busy"), "--only", "fog-slicing", "--run", "--gpu-lock", str(lock))
+        argv = ["python3", "tools/f13_f14_check.py", "--run"]
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("owns the lock", result.stderr)
+        self.assertTrue(fb.is_busy(argv, result.returncode, result.stdout + result.stderr))
+        self.assertFalse(fb.is_busy(argv, result.returncode, result.stdout))                         # the summary lines alone: not BUSY
 
 
 if __name__ == "__main__":

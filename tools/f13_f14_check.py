@@ -709,6 +709,9 @@ def main(argv=None):
                 (out/case["name"]/"result.json").write_bytes(json_bytes(result))
     except (RuntimeError,OSError,ValueError) as error:
         results.append({"state":"FAILURE","error":str(error),"functional_passed":False})
+        # F16 closure attempt 7 (WP D1): the error reaches the log too, so the battery tells a held GPU lock (its BUSY rule: exit 1 and
+        # "another cooperating Phosphor GPU verification owns the lock") from a failed run; before, only summary.json held it.
+        print(f"F13/F14 run stopped: {error}",file=sys.stderr)
     by_name={r.get("name"):r for r in results}
     # Pair analysis happens AFTER every serial render, so a control later in the
     # frozen matrix is never accidentally missed.
