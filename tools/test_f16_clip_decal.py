@@ -337,6 +337,15 @@ class Environment(Tmp):
 class Runs(Tmp):
     """Item 4 (e): three invocations on one out, resumable by block, no double fold."""
 
+    def setUp(self):
+        super().setUp()
+        # Closure attempt 7 (WP D1, device run of 10.10): these cases test a process that holds no GPU lock yet; the battery runs
+        # f6_check's ctest inside its weight-2 GPU hold, whose F16_HEAVY_LOCK_WEIGHT=2 makes the tools (rightly) skip their own lock.
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("F16_HEAVY_LOCK_WEIGHT", None)
+
     def test_three_invocations_on_one_out(self):
         small, fake, out = small_groups(), FakeCapture(), self.tmp / "out"
         state_path = out / "decal" / "control-state" / "state.json"

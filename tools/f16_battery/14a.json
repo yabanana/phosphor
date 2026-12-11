@@ -255,7 +255,10 @@
       "type": "command",
       "argv": ["{LOCK}", "bash", "tools/hot_reload_check.sh", "{DEBUG}"],
       "expect_exit": 0,
-      "expect_regex": "^hot reload check: all pass$"
+      "expect_regex": "^hot reload check: all pass$",
+      "async": true,
+      "async_why": "decision D1 (closure attempt 7, WP D1): every shader-validated run of the script hot-reloads (--debug-hot-reload), which --pipeline-sync refuses (PipelineCache::reload); it judges log lines and the app's own HOT-RELOAD capture check, no image comparison",
+      "sv_script": "tools/hot_reload_check.sh:189"
     },
     {
       "id": "14a.f1",

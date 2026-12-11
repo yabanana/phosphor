@@ -45,6 +45,7 @@ interrupted, 2 usage error or a refused precondition, 5 internal error (tracebac
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import copy
 import dataclasses
@@ -209,7 +210,8 @@ BRIEF_FENCE = "```json f16-brief"
 TYPE_FIELDS = {  # B2 step types: type -> (required fields, optional fields)
     "f16-run": (("only", "out", "expect"), ("variant", "family", "signal", "extra", "validate", "timeout")),
     "compare-files": (("left", "right"), ()),
-    "command": (("argv", "expect_exit"), ("env", "lock", "expect_regex", "reject_regex", "timeout", "disk_gib", "min_free_gib", "async", "async_why")),
+    "command": (("argv", "expect_exit"), ("env", "lock", "expect_regex", "reject_regex", "timeout", "disk_gib", "min_free_gib", "async", "async_why",
+                                         "sv_script")),
     "log-check": (("out", "keys"), ("suffix", "require", "forbid")),
     "report-check": (("out", "keys", "fields"), ("suffix",)),
     "gate": (("ticket", "gates"), ()),
@@ -1489,6 +1491,13 @@ def _parse_type(etype, raw, fail):
             fail("async_why must be a non-empty single line")
         elif "async" in raw:
             spec.update({"async": True, "async_why": raw["async_why"]})
+        # closure attempt 7 (WP D1): the script line that sets shader validation for an async step whose words do not (sv_script_problems)
+        if "sv_script" in raw and not (_is_str(raw["sv_script"]) and re.fullmatch(r"tools/[\w./-]+\.(?:py|sh):[1-9][0-9]*", raw["sv_script"])):
+            fail("sv_script must be `tools/<script>:<line>` (the line of the script that sets MTL_SHADER_VALIDATION=1)")
+        elif "sv_script" in raw and "async" not in raw:
+            fail("sv_script names the script of an async step (async: true, async_why): a synchronous script needs no declaration")
+        elif "sv_script" in raw:
+            spec["sv_script"] = raw["sv_script"]
         for key in ("expect_regex", "reject_regex"):
             if key in raw and (value := _regex_values(raw, key, fail)) is not None:
                 spec[key] = value
@@ -2017,7 +2026,8 @@ def entry_step(entry):
         return command_step(eid, name, spec["argv"], env=dict(spec.get("env", {})), cwd=cwd, expect_exit=spec["expect_exit"], expect_regex=spec.get("expect_regex"),
                             reject_regex=spec.get("reject_regex"), timeout=spec.get("timeout", DEFAULT_TIMEOUT), disk_gib=spec.get("disk_gib"),
                             min_free_gib=spec.get("min_free_gib"), declared_lock=spec.get("lock"),
-                            args=dict(flags, type="command", **({"async": True} if spec.get("async") else {})), **common)
+                            args=dict(flags, type="command", **({"async": True} if spec.get("async") else {}),
+                                      **({"sv_script": spec["sv_script"]} if spec.get("sv_script") else {})), **common)
     if etype == "gate":
         argv = ["python3", "-I", "{ROOT}/tools/f16_gates.py", "--ticket", spec["ticket"]]
         for gid in spec["gates"]:
@@ -2246,6 +2256,7 @@ def patch_run_steps(step, ctx, commit):
              "base_marker": None if a["base"] == "root" else a["base"]}
     ready = [("patch-tree-ready", {"tree": str(tree), "commit": commit, "patch_sha256": a["patch_sha256"]}, False)]
     if run["type"] == "command":
+        flags.update({key: run[key] for key in ("async", "sv_script") if run.get(key)})   # decision D1 (shader_validation_problems, sv_script_problems)
         item = command_step(step.id, step.name, run["argv"], env=dict(run.get("env", {})), cwd="{ROOT}", expect_exit=run["expect_exit"],
                             expect_regex=run.get("expect_regex"), reject_regex=run.get("reject_regex"), timeout=run.get("timeout", DEFAULT_TIMEOUT),
                             declared_lock=run.get("lock"), disk_gib=run.get("disk_gib"), min_free_gib=run.get("min_free_gib"), args=flags, pre=ready,
@@ -2310,7 +2321,8 @@ def shader_validation_problems(step):
     under MTL_SHADER_VALIDATION=1 (the step's env, an `env NAME=value` word or an assignment inside a zsh -c string) must pass
     --no-pipeline-archive (Metal rejects archive lookups under shader validation) and --pipeline-sync, unless the step declares
     `async: true` (with `async_why`): a run that asserts deferred-frame counts, never images (without --pipeline-sync the images depend
-    on compile timing; check-manifest refuses an image comparison on an async step's outputs)."""
+    on compile timing; check-manifest refuses an image comparison on an async step's outputs).  A step whose shader validation is set
+    inside the script it runs names that script's line in `sv_script` (verified by sv_script_problems, which also checks the script)."""
     words = [*step.argv]
     text = " ".join(words)
     validated = step.env.get("MTL_SHADER_VALIDATION") == "1" or re.search(r"(?:^|[\s;&|(])MTL_SHADER_VALIDATION=1(?:\s|$)", text) is not None
@@ -2320,8 +2332,9 @@ def shader_validation_problems(step):
     def has(flag):
         return flag in words or re.search(rf"(?:^|\s){re.escape(flag)}(?:\s|$|;)", text) is not None
 
-    if asynchronous and not (validated and renderer):
-        return ["async: true on a step that runs no shader-validated renderer (it only lifts decision D1's --pipeline-sync rule)"]
+    if asynchronous and not (validated and renderer) and not step.args.get("sv_script"):
+        return ["async: true on a step that runs no shader-validated renderer (it only lifts decision D1's --pipeline-sync rule; a script that "
+                "sets shader validation itself is named in `sv_script`)"]
     if asynchronous and has("--pipeline-sync"):
         return ["async: true on a run with --pipeline-sync (an async run compiles in the background: drop one of the two)"]
     if not validated or not renderer:
@@ -2331,6 +2344,319 @@ def shader_validation_problems(step):
     return [f"MTL_SHADER_VALIDATION=1 renderer run without {' and '.join(missing)} (decision D1: archive lookups are rejected under shader "
             f"validation; without --pipeline-sync the images depend on compile timing: a run that compares no image declares `async: true` "
             f"with `async_why`)"] if missing else []
+
+
+# --- decision D1 inside the scripts a step runs (closure attempt 7, WP D1) ---------------------------------------------------------------
+# shader_validation_problems reads a step's own words, so a script that sets MTL_SHADER_VALIDATION=1 for the renderer processes it starts was
+# invisible to it (attempt-7 audit: f13_f14_check.py, f7_f8_check.py, f9_check.py, f6_check.sh and f15_reactive_check.py ran shader-validated
+# renderers without --pipeline-sync; visual_check.sh, f16_apple9.sh and f15_clip_check.py without --no-pipeline-archive).  sv_script_problems
+# reads the scripts a step runs -- the tools/ paths in its words, then every tools/ script or sibling module those name in code (shell lines
+# outside comments; Python imports and string constants outside docstrings; the driver itself is never followed), transitively -- and finds
+# the code lines that set shader validation (shell: `MTL_SHADER_VALIDATION=1` outside a comment; Python: a dict entry, keyword argument,
+# subscript assignment or setdefault of "1", an "MTL_SHADER_VALIDATION=1" argv word, or a use of an imported module's validation dict other
+# than a key test).  Not seen: a shell command held in a Python string (`zsh -c "MTL_SHADER_VALIDATION=1 ..."`) and a Python launch without
+# the flags in a script whose code holds them elsewhere (the launch-level test is the shell scripts'; `sites` binds each Python entry to a
+# reviewed count).  Every such script is an SV_SCRIPTS entry, verified against its code:
+#   sites        how many code lines set it (a new or removed site fails until the entry is reviewed);
+#   async_when   True (every shader-validated launch of the script is asynchronous) or a regex over the step's words selecting the script's
+#                asynchronous branch (--no-pipeline-archive, no --pipeline-sync).  A step that selects it declares `async: true`, `async_why`
+#                and `sv_script: "<path>:<line of a site>"`, and the script's code runs no image judge (an async run's images depend on
+#                compile timing).  A step that does not select it must not declare async for that script;
+#   refuse_when  [regex, reason]: a mode of the script the rule forbids (shader validation without --pipeline-sync in a run that compares images);
+#   flags_from   the imported modules whose code builds the script's renderer command (their flags count as the script's).
+# The script's code holds --no-pipeline-archive, and --pipeline-sync unless every launch is asynchronous; in a shell script every renderer launch
+# on a site's logical line, or every call of a wrapper function defined on it ("$@"), carries those flags itself.  A marker step whose cwd is the
+# marker tree runs that tree's copy of a script: the scan reads the phase tree's copy (the steps of the closure manifest run the root's).
+SV_SCRIPTS = {
+    "tools/f13_f14_check.py": {"sites": 1, "why": "every full-validation case gets --no-pipeline-archive --pipeline-sync; daynight-r1 / -r2 run API-only"},
+    "tools/f7_f8_check.py": {"sites": 1, "why": "run(validation=True) appends --no-pipeline-archive --pipeline-sync"},
+    "tools/f9_check.py": {"sites": 1, "why": "the common command carries --no-pipeline-archive --pipeline-sync"},
+    "tools/f6_check.sh": {"sites": 1, "why": "val() wraps the overflow and switch + resize runs, each with both flags"},
+    "tools/f15_reactive_check.py": {"sites": 1, "why": "every case carries --no-pipeline-archive --pipeline-sync"},
+    "tools/visual_check.sh": {"sites": 1, "why": "every bench run carries --pipeline-sync --no-pipeline-archive"},
+    "tools/f16_apple9.sh": {"sites": 1, "why": "the non-RT scenarios run shader-validated with --no-pipeline-archive and scenario_args' --pipeline-sync",
+                            "refuse_when": [r"(?:^|\s)NO_SYNC=1(?:\s|$)", "NO_SYNC=1 drops --pipeline-sync from shader-validated runs whose images the "
+                                                                         "script compares (native vs apple9)"]},
+    "tools/f15_clip_check.py": {"sites": 1, "why": "every clip and adapt case carries --pipeline-sync --no-pipeline-archive"},
+    "tools/f15_chess_validate.py": {"sites": 1, "flags_from": ["tools/f15_chess_check.py"],
+                                    "why": "f15_chess_check.command_flags' --pipeline-sync, validation_command appends --no-pipeline-archive"},
+    "tools/f15_corpus.py": {"sites": 1, "why": "capture_command: --pipeline-sync always, --no-pipeline-archive with validation (the only VALIDATION_ENV runs)"},
+    "tools/f15_unlit_gi_check.py": {"sites": 1, "why": "capture(validation=True): --pipeline-sync and --no-pipeline-archive"},
+    "tools/f16_backend_validation.py": {"sites": 1, "why": "f16_check.VALIDATE_ENV runs, each with FLAGS (--no-pipeline-archive --pipeline-sync)"},
+    "tools/f16_corpus.py": {"sites": 3, "why": "the validate columns pass validation=True to f15_corpus.capture_command (--pipeline-sync, --no-pipeline-archive)"},
+    "tools/f16_check.py": {"sites": 1, "why": "--validate: validation_command adds --pipeline-sync, VALIDATE_ARGS --no-pipeline-archive; a key without "
+                                              "--pipeline-sync declares async / async_why in the key registry (validate_flag_problems)"},
+    "tools/f16_csm_check.py": {"sites": 1, "why": "every run carries --pipeline-sync --no-pipeline-archive"},
+    "tools/f16_forward_path_check.py": {"sites": 1, "why": "every run carries --pipeline-sync --no-pipeline-archive"},
+    "tools/f16_o7_sweep.py": {"sites": 1, "why": "--validate: adapt() adds --no-pipeline-archive and --pipeline-sync"},
+    "tools/f16_lag_resets.py": {"sites": 1, "async_when": r"(?:^|\s)epoch(?:\s|$)",
+                                "why": "COMMON carries --no-pipeline-archive, SYNC every rig but epoch (--debug-hot-reload is refused under --pipeline-sync)"},
+    "tools/hot_reload_check.sh": {"sites": 3, "async_when": True,
+                                  "why": "every shader-validated run hot-reloads (--debug-hot-reload / --shader-dir, refused under --pipeline-sync): "
+                                         "--no-pipeline-archive only"},
+    "tools/f16_battery/patches/run_controls.py": {"sites": 1, "why": "22.15a2.c3's api+shader arm carries --pipeline-sync --no-pipeline-archive"},
+}
+_SV_SHELL_SITE = re.compile(r"(?:^|[\s(;&|])MTL_SHADER_VALIDATION=1(?=[\s);&|]|$)")
+_SV_SCRIPT_TOKEN = re.compile(r"(?<![\w.-])([\w./${}:-]*?)([A-Za-z0-9_][\w.-]*\.(?:py|sh))(?![\w.-])")
+_SV_SHELL_RENDERER = re.compile(r'"\$app"|\$app\b|\$\{app\}|\$\{?B\}?(?=[\s"]|$)|\S*/phosphor(?=[\s"]|$)')
+_SV_IMAGE_JUDGE = re.compile(r"image_diff|pfm_diff|_compare\.py|Image\.open|read_pfm|\bcmp\b[^\n]*\.(?:png|pfm|exr)\b")
+_SV_STEP_SCRIPT = re.compile(r"(?:^|/)(tools/[\w./-]+?\.(?:py|sh))$")
+_SV_SCAN_CACHE = {}
+SV_SCAN_DRIVER = "tools/f16_battery.py"
+
+
+@dataclass
+class _ScriptScan:
+    sites: list            # 1-based lines that set MTL_SHADER_VALIDATION=1 (Python: also a use of an imported module's validation dict)
+    refs: set              # repo-relative paths of the tools/ scripts and modules the code names or imports (what it may run)
+    flags: set             # the D1 flags the code holds (Python: with those of the modules whose validation dict it uses)
+    launches: list         # shell: (line, logical text) of every renderer launch on a site's logical line or through a wrapper defined there
+    image_judge: bool      # the code runs an image judge
+
+
+def _script_ref(repo, script_dir, prefix, name):
+    """The repo-relative path of a script or module a script names, or None (outside tools/ or absent)."""
+    tools = (repo / "tools").resolve()
+    candidates = []
+    if "tools/" in prefix:
+        candidates.append(repo / (prefix[prefix.rfind("tools/"):] + name))
+    candidates += [script_dir / name, tools / name]
+    for path in candidates:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved.is_file() and (resolved == tools or tools in resolved.parents):
+            return str(resolved.relative_to(repo.resolve()))
+    return None
+
+
+def _python_code(text):
+    """(tree, code): the parsed module and its source without docstrings or comments (ast.unparse)."""
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if (isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str)):
+            node.body = node.body[1:] or [ast.Pass()]
+    return tree, ast.unparse(tree)
+
+
+def _one(node):
+    return isinstance(node, ast.Constant) and str(node.value) == "1"
+
+
+def _sv_dict(node):
+    return isinstance(node, ast.Dict) and any(isinstance(k, ast.Constant) and k.value == "MTL_SHADER_VALIDATION" and _one(v)
+                                              for k, v in zip(node.keys, node.values))
+
+
+def _python_module(repo, rel):
+    """(validation dict names bound at module level, D1 flags of its code) of a tools/ module, cached."""
+    key = ("module", str((pathlib.Path(repo) / rel).resolve()))
+    if key not in _SV_SCAN_CACHE:
+        try:
+            tree, code = _python_code((pathlib.Path(repo) / rel).read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError, ValueError):
+            _SV_SCAN_CACHE[key] = (set(), set())
+        else:
+            names = {t.id for node in tree.body if isinstance(node, ast.Assign) and _sv_dict(node.value) for t in node.targets if isinstance(t, ast.Name)}
+            _SV_SCAN_CACHE[key] = (names, {f for f in SHADER_VALIDATION_FLAGS if f in code})
+    return _SV_SCAN_CACHE[key]
+
+
+def _scan_python(repo, path, text):
+    tree, code = _python_code(text)
+    sites, refs, flags = set(), set(), {f for f in SHADER_VALIDATION_FLAGS if f in code}
+    modules, names = {}, {}          # alias -> module rel; from-imported name -> (module rel, name)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if (rel := _script_ref(repo, path.parent, "", alias.name.split(".")[0] + ".py")):
+                    modules[alias.asname or alias.name.split(".")[0]] = rel
+                    refs.add(rel)
+        elif isinstance(node, ast.ImportFrom) and node.module and (rel := _script_ref(repo, path.parent, "", node.module.split(".")[0] + ".py")):
+            refs.add(rel)
+            for alias in node.names:
+                names[alias.asname or alias.name] = (rel, alias.name)
+    # a validation dict read only for its keys (`k not in X`, `for k in X`) removes the layers: not a site
+    reads = {id(c) for node in ast.walk(tree) if isinstance(node, ast.Compare) for c in node.comparators}
+    reads |= {id(node.iter) for node in ast.walk(tree) if isinstance(node, (ast.For, ast.comprehension))}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            sites |= {k.lineno for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant) and k.value == "MTL_SHADER_VALIDATION" and _one(v)}
+        elif isinstance(node, ast.keyword) and node.arg == "MTL_SHADER_VALIDATION" and _one(node.value):
+            sites.add(node.value.lineno)
+        elif isinstance(node, ast.Assign) and _one(node.value):
+            sites |= {t.lineno for t in node.targets if isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Constant)
+                      and t.slice.value == "MTL_SHADER_VALIDATION"}
+        elif (isinstance(node, ast.Call) and len(node.args) == 2 and isinstance(node.args[0], ast.Constant)
+              and node.args[0].value == "MTL_SHADER_VALIDATION" and _one(node.args[1])):
+            sites.add(node.lineno)                          # environ.setdefault("MTL_SHADER_VALIDATION", "1")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if node.value == "MTL_SHADER_VALIDATION=1":
+                sites.add(node.lineno)                      # an `env` argv word (a message only quotes it inside longer text)
+            for prefix, name in _SV_SCRIPT_TOKEN.findall(node.value):
+                if (ref := _script_ref(repo, path.parent, prefix, name)) and ref != str(path.resolve().relative_to(repo.resolve())):
+                    refs.add(ref)
+        used = None
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in modules:
+            used = (modules[node.value.id], node.attr)
+        elif isinstance(node, ast.Name) and node.id in names:
+            used = names[node.id]
+        if used and id(node) not in reads:
+            constants, module_flags = _python_module(repo, used[0])
+            if used[1] in constants:
+                sites.add(node.lineno)
+                flags |= module_flags
+    # the driver names every tool as data (lock tables, row builders): a module that imports it for a constant runs none of them
+    return _ScriptScan(sorted(sites), refs - {SV_SCAN_DRIVER}, flags, [], _SV_IMAGE_JUDGE.search(code) is not None)
+
+
+def _scan_shell(repo, path, text):
+    lines = text.splitlines()
+    code = [not line.lstrip().startswith("#") for line in lines]
+    refs, flags = set(), set()
+    own = str(path.resolve().relative_to(repo.resolve()))
+    for index, line in enumerate(lines):
+        if not code[index]:
+            continue
+        for prefix, name in _SV_SCRIPT_TOKEN.findall(line):
+            if (ref := _script_ref(repo, path.parent, prefix, name)) and ref != own:
+                refs.add(ref)
+        flags |= {f for f in SHADER_VALIDATION_FLAGS if f in line}
+
+    def logical(index):
+        start = end = index
+        while start > 0 and lines[start - 1].rstrip().endswith("\\"):
+            start -= 1
+        while end < len(lines) - 1 and lines[end].rstrip().endswith("\\"):
+            end += 1
+        return start, " ".join(lines[start:end + 1])
+
+    sites, launches = [], []
+    for index, line in enumerate(lines):
+        if not (code[index] and _SV_SHELL_SITE.search(line)):
+            continue
+        sites.append(index + 1)
+        start, whole = logical(index)
+        wrapper = re.match(r"\s*(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)", lines[start]) if '"$@"' in whole else None
+        if wrapper:
+            call = re.compile(rf"(?:^|[;&|{{(]|\bthen|\bdo|\belse)\s*{re.escape(wrapper.group(1))}(?=\s)")
+            seen = set()
+            for other in range(len(lines)):
+                begin, statement = logical(other)
+                if code[other] and begin != start and begin not in seen and call.search(statement):
+                    seen.add(begin)
+                    launches.append((begin + 1, statement))
+        elif _SV_SHELL_RENDERER.search(whole):
+            launches.append((start + 1, whole))
+    judge = any(code[i] and _SV_IMAGE_JUDGE.search(line) for i, line in enumerate(lines))
+    return _ScriptScan(sites, refs, flags, launches, judge)
+
+
+def scan_script(repo, rel):
+    """The _ScriptScan of the repo-relative script `rel` (cached by path, size and mtime)."""
+    path = pathlib.Path(repo) / rel
+    stat = path.stat()
+    key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
+    if key not in _SV_SCAN_CACHE:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        python = rel.endswith(".py") or text.startswith("#!") and "python" in text.splitlines()[0]
+        _SV_SCAN_CACHE[key] = _scan_python(pathlib.Path(repo), path, text) if python else _scan_shell(pathlib.Path(repo), path, text)
+    return _SV_SCAN_CACHE[key]
+
+
+def step_scripts(repo, words):
+    """Every repo-relative tools/ script a step's words run, with what those scripts name in code, transitively."""
+    repo = pathlib.Path(repo)
+    todo = []
+    for word in words:
+        for token in re.split(r"[\s;&|()'\"]+", word):
+            found = _SV_STEP_SCRIPT.search(token)
+            if found and (repo / found.group(1)).is_file():
+                todo.append(found.group(1))
+    seen = set()
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        try:
+            todo += sorted(scan_script(repo, rel).refs - seen)
+        except (OSError, SyntaxError, ValueError):
+            continue
+    return sorted(seen)
+
+
+def sv_registry_problems(repo, rel, entry, scan):
+    """What the code of one SV_SCRIPTS entry contradicts (empty: the entry holds)."""
+    always = entry.get("async_when") is True
+    problems = []
+    if len(scan.sites) != entry["sites"]:
+        problems.append(f"{rel}: {len(scan.sites)} code line(s) set MTL_SHADER_VALIDATION=1 (lines {', '.join(map(str, scan.sites)) or '-'}), "
+                        f"SV_SCRIPTS records {entry['sites']}: review how the new launches carry the D1 flags")
+    needed = ("--no-pipeline-archive",) if always else SHADER_VALIDATION_FLAGS
+    flags = set(scan.flags)
+    for module in entry.get("flags_from", ()):
+        if module not in scan.refs:
+            problems.append(f"{rel}: flags_from {module}, which its code does not import or name")
+        else:
+            flags |= _python_module(repo, module)[1]
+    missing = [flag for flag in needed if flag not in flags]
+    if missing:
+        problems.append(f"{rel}: sets MTL_SHADER_VALIDATION=1 (line {scan.sites[0] if scan.sites else '-'}) and its code holds no {' and no '.join(missing)} "
+                        f"(decision D1)")
+    for line, launch in scan.launches:
+        absent = [flag for flag in needed if not re.search(rf"(?:^|[\s'\"]){re.escape(flag)}(?=[\s'\"\\;]|$)", launch)]
+        if absent:
+            problems.append(f"{rel}:{line}: a shader-validated renderer launch without {' and '.join(absent)} (decision D1)")
+    if entry.get("async_when") and scan.image_judge:
+        problems.append(f"{rel}: has an asynchronous branch (no --pipeline-sync) and runs an image judge (decision D1: an async run's images depend "
+                        f"on compile timing)")
+    return problems
+
+
+def sv_script_problems(step, repo, registry=None):
+    """Decision D1 for the scripts a command step runs (the SV_SCRIPTS rules above, or `registry`); empty when the step and its scripts hold it."""
+    repo, registry = pathlib.Path(repo), SV_SCRIPTS if registry is None else registry
+    words = [*step.argv, *(f"{k}={v}" for k, v in step.env.items())]
+    text = " ".join(words)
+    declared = step.args.get("sv_script")
+    asynchronous = bool(step.args.get("async"))
+    problems, selected, sites = [], [], {}
+    for rel in step_scripts(repo, words):
+        try:
+            scan = scan_script(repo, rel)
+        except (OSError, SyntaxError, ValueError) as error:
+            problems.append(f"{rel}: unreadable for the D1 scan ({error})")
+            continue
+        entry = registry.get(rel)
+        if entry is None:
+            if scan.sites:
+                problems.append(f"{rel}:{scan.sites[0]} sets MTL_SHADER_VALIDATION=1 for the processes it starts and is not in SV_SCRIPTS "
+                                f"(decision D1: register how its launches carry --no-pipeline-archive and --pipeline-sync)")
+            continue
+        sites[rel] = scan.sites
+        problems += sv_registry_problems(repo, rel, entry, scan)
+        if entry.get("refuse_when") and re.search(entry["refuse_when"][0], text):
+            problems.append(f"{rel}: {entry['refuse_when'][1]} (decision D1)")
+        branch = entry.get("async_when")
+        if branch is True or (isinstance(branch, str) and re.search(branch, text)):
+            selected.append(rel)
+    if declared is not None:
+        path, _, line = declared.rpartition(":")
+        if path not in sites:
+            problems.append(f"sv_script {declared}: the step runs no SV_SCRIPTS script {path!r}")
+        elif not line.isdigit() or int(line) not in sites[path]:
+            problems.append(f"sv_script {declared}: line {line} of {path} does not set MTL_SHADER_VALIDATION=1 (sites: "
+                            f"{', '.join(map(str, sites[path])) or '-'})")
+        elif path not in selected:
+            problems.append(f"sv_script {declared}: the step runs {path}'s synchronous launches (--pipeline-sync): drop async / sv_script")
+    for rel in selected:
+        if not (asynchronous and declared is not None and declared.rpartition(":")[0] == rel):
+            problems.append(f"runs the asynchronous branch of {rel} (shader validation at {rel}:{sites[rel][0] if sites[rel] else '-'}, no "
+                            f"--pipeline-sync: {registry[rel]['why']}): declare `async: true`, `async_why` and `sv_script: \"{rel}:<line>\"` (decision D1)")
+    return problems
 
 
 def _entry_keys(entry):
@@ -2393,6 +2719,8 @@ class _ManifestCheck:
                 elif name == "MDEBUG" and not item.args.get("debug"):
                     self.report.problem(f"{where}: {{MDEBUG}} needs `debug: true` on the step")
             for problem in shader_validation_problems(item):   # decision D1 replaces "no MTL_SHADER_VALIDATION with --rt on"
+                self.report.problem(f"{where}: {problem}")
+            for problem in sv_script_problems(item, self.repo):   # decision D1 inside the scripts the step runs (closure attempt 7, WP D1)
                 self.report.problem(f"{where}: {problem}")
             timing = [tool for tool in TIMING_TOOLS if any(tool in word for word in item.argv)]
             if timing and item.row != 24:   # closure round: timing runs last, on a quiet machine (row 24 is its own invocation)
@@ -4048,6 +4376,10 @@ class Battery:
 
     def finalize(self, step):
         if step.kind == "command":
+            # decision D1 on every command step, the built-in rows included (check-manifest sees only the manifest's steps)
+            problems = [*shader_validation_problems(step), *sv_script_problems(step, self.ctx.phase)]
+            if problems:
+                raise PlanError(f"{step.id}: " + "; ".join(problems))
             argv = self.expand(step)
             step.lock = validate_step(dataclasses.replace(step, argv=argv), read_brief=lambda ticket: self.read_brief(ticket))
             step.hold = None if step.row in GPU_HOLD_EXEMPT_ROWS else gpu_hold(argv, step.declared_lock)

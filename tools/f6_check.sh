@@ -104,8 +104,10 @@ for c in none delta plane command touch; do
     else [[ $st == 0 && $line == *FAIL* ]] && ok "gpu-scene negative control $c" || fail "gpu-scene negative control $c: $line"; fi
 
 done
+# F16 closure decision D1: every val() run passes --no-pipeline-archive (archive lookups are rejected under shader validation) and
+# --pipeline-sync (the overflow capture, compared with a --pipeline-sync reference, never draws with a pipeline still compiling).
 for b in 7 8; do
-    val run_app "$out/overflow-b$b.log" 1 "$app" --scene procedural --bench $b --warmup 30 --frames 1 --no-ui --fixed-timestep --inject-input --geometry-path mesh --meshlet-cull two-phase --debug-meshlets 1 --debug-meshlets-corrupt count --capture "$out/overflow-b$b.png" || fail "overflow process bench $b"
+    val run_app "$out/overflow-b$b.log" 1 "$app" --scene procedural --bench $b --warmup 30 --frames 1 --no-ui --fixed-timestep --inject-input --geometry-path mesh --meshlet-cull two-phase --debug-meshlets 1 --debug-meshlets-corrupt count --no-pipeline-archive --pipeline-sync --capture "$out/overflow-b$b.png" || fail "overflow process bench $b"
     msgs=$(grep -Ev "$noise|^MESHLETS|^EXIT 1$" "$out/overflow-b$b.log" | grep -c .)  # the check fails on purpose
     r=$("$diff_tool" "$reference_base/bench$b.png" "$out/overflow-b$b.png")
     [[ $r == "0 of "* && $msgs == 0 ]] && ok "forced overflow bench $b: full frame via the indexed fallback" \
@@ -125,7 +127,7 @@ for w in $frames; do
 done
 
 # 5. switch + resize under validation
-val run_app "$out/switch.log" 0 "$app" --scene procedural --frames 400 --warmup 0 --switch-every 20 --resize-every 45 --instances 100000 --culling-script --geometry-path mesh --meshlet-cull two-phase --debug-meshlets 13 --debug-gpu-scene 17
+val run_app "$out/switch.log" 0 "$app" --scene procedural --frames 400 --warmup 0 --switch-every 20 --resize-every 45 --instances 100000 --culling-script --geometry-path mesh --meshlet-cull two-phase --debug-meshlets 13 --debug-gpu-scene 17 --no-pipeline-archive --pipeline-sync
 st=$?
 msgs=$(grep -Ev "$noise" "$out/switch.log" | grep -c .)
 [[ $st == 0 && $msgs == 0 ]] && ok "switch + resize under validation ($(grep -c 'Render graph compiled' "$out/switch.log") compiles)" \
