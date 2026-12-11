@@ -814,5 +814,1079 @@
   ],
   "timeout": 300,
   "why": "R7 residual review, generalised routed hold: transmission added to the slab material with its double-sided flag flipped: a run-time SceneStore rebuild (the review's rebuild entry); negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+ },
+ {
+  "id": "a7r7.hold-sheen",
+  "anchor": "(35) hold-sheen:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-sheen"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-sheen GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=sheen): the pane blended with SHEEN (extension group held whole), the carrier keeping the union stable; delay 0"
+ },
+ {
+  "id": "a7r7.hold-sheen-d3",
+  "anchor": "(36) hold-sheen-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-sheen-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-sheen-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=sheen): the pane blended with SHEEN (extension group held whole), the carrier keeping the union stable; with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+ },
+ {
+  "id": "a7r7.hold-sheen-control",
+  "anchor": "(37) hold-sheen-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-sheen-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-sheen-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=sheen): the pane blended with SHEEN (extension group held whole), the carrier keeping the union stable; negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+ },
+ {
+  "id": "a7r7.hold-sheen-lag",
+  "anchor": "(38) hold-sheen-lag:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-sheen-lag"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-sheen-lag GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review items 1 and 7: hold-sheen-d3 with --debug-blend-gate-lag 40, the two gate halves split (BLEND-GATE-LAG split >= 1); held whole until both allow it, applies 1"
+ },
+ {
+  "id": "a7r7.hold-tt",
+  "anchor": "(39) hold-tt:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-tt"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-tt GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=tt): the slab's material gains transmission and per-slot texture transforms (record flag, marker and transform block held whole), the carrier keeping the union stable; delay 0"
+ },
+ {
+  "id": "a7r7.hold-tt-d3",
+  "anchor": "(40) hold-tt-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-tt-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-tt-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=tt): the slab's material gains transmission and per-slot texture transforms (record flag, marker and transform block held whole), the carrier keeping the union stable; with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+ },
+ {
+  "id": "a7r7.hold-tt-control",
+  "anchor": "(41) hold-tt-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-tt-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-tt-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review items 1, 3, 4 and 6 (route-toggle/hold=tt): the slab's material gains transmission and per-slot texture transforms (record flag, marker and transform block held whole), the carrier keeping the union stable; negative control: blend-gate-off + delay 3 must defer the list, miss or skip"
+ },
+ {
+  "id": "a7r7.drawn-nb-spawn",
+  "anchor": "(42) drawn-nb-spawn:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-spawn"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-spawn GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission auto): a sphere of the drawn routed liquid created on a load without any blended material, never held; delay 0"
+ },
+ {
+  "id": "a7r7.drawn-nb-spawn-d3",
+  "anchor": "(43) drawn-nb-spawn-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-spawn-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-spawn-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission auto): a sphere of the drawn routed liquid created on a load without any blended material, never held; with --debug-pipeline-delay 3 (the delay acted, still never held)"
+ },
+ {
+  "id": "a7r7.drawn-nb-spawn-control",
+  "anchor": "(44) drawn-nb-spawn-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-spawn-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-spawn-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission auto): a sphere of the drawn routed liquid created on a load without any blended material, never held; negative control: drawn-held (value 20) + delay 3 must hold the delta"
+ },
+ {
+  "id": "a7r7.drawn-nb-spawn-raster",
+  "anchor": "(45) drawn-nb-spawn-raster:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-spawn-raster"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-spawn-raster GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission raster): a sphere of the drawn routed liquid created on a load without any blended material, never held; delay 0"
+ },
+ {
+  "id": "a7r7.drawn-nb-spawn-raster-d3",
+  "anchor": "(46) drawn-nb-spawn-raster-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-spawn-raster-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-spawn-raster-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission raster): a sphere of the drawn routed liquid created on a load without any blended material, never held; with --debug-pipeline-delay 3 (the delay acted, still never held)"
+ },
+ {
+  "id": "a7r7.drawn-nb-spawn-raster-control",
+  "anchor": "(47) drawn-nb-spawn-raster-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-spawn-raster-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-spawn-raster-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-spawn, --transmission raster): a sphere of the drawn routed liquid created on a load without any blended material, never held; negative control: drawn-held (value 20) + delay 3 must hold the delta"
+ },
+ {
+  "id": "a7r7.drawn-nb-rebuild",
+  "anchor": "(48) drawn-nb-rebuild:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-rebuild"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-rebuild GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission auto): a run-time rebuild that changes no drawn record on a load without any blended material, never held; delay 0"
+ },
+ {
+  "id": "a7r7.drawn-nb-rebuild-d3",
+  "anchor": "(49) drawn-nb-rebuild-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-rebuild-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-rebuild-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission auto): a run-time rebuild that changes no drawn record on a load without any blended material, never held; with --debug-pipeline-delay 3 (the delay acted, still never held)"
+ },
+ {
+  "id": "a7r7.drawn-nb-rebuild-control",
+  "anchor": "(50) drawn-nb-rebuild-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-rebuild-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-rebuild-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission auto): a run-time rebuild that changes no drawn record on a load without any blended material, never held; negative control: drawn-held (value 20) + delay 3 must hold the delta"
+ },
+ {
+  "id": "a7r7.drawn-nb-rebuild-raster",
+  "anchor": "(51) drawn-nb-rebuild-raster:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-rebuild-raster"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-rebuild-raster GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission raster): a run-time rebuild that changes no drawn record on a load without any blended material, never held; delay 0"
+ },
+ {
+  "id": "a7r7.drawn-nb-rebuild-raster-d3",
+  "anchor": "(52) drawn-nb-rebuild-raster-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-rebuild-raster-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-rebuild-raster-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission raster): a run-time rebuild that changes no drawn record on a load without any blended material, never held; with --debug-pipeline-delay 3 (the delay acted, still never held)"
+ },
+ {
+  "id": "a7r7.drawn-nb-rebuild-raster-control",
+  "anchor": "(53) drawn-nb-rebuild-raster-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} drawn-nb-rebuild-raster-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG drawn-nb-rebuild-raster-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review 2 (route-toggle/hold=nb-rebuild, --transmission raster): a run-time rebuild that changes no drawn record on a load without any blended material, never held; negative control: drawn-held (value 20) + delay 3 must hold the delta"
+ },
+ {
+  "id": "a7r7.hold-nb-glass",
+  "anchor": "(54) hold-nb-glass:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-nb-glass"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-nb-glass GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; delay 0"
+ },
+ {
+  "id": "a7r7.hold-nb-glass-d3",
+  "anchor": "(55) hold-nb-glass-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-nb-glass-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-nb-glass-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+ },
+ {
+  "id": "a7r7.hold-nb-glass-control",
+  "anchor": "(56) hold-nb-glass-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-nb-glass-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-nb-glass-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; negative control: held-unroute (value 21) + delay 3 must move the route while held"
+ },
+ {
+  "id": "a7r7.hold-nb-glass-unroute",
+  "anchor": "(57) hold-nb-glass-unroute:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-nb-glass-unroute"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-nb-glass-unroute FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review N1 (route-toggle/hold=nb-glass): a drawn routed liquid edited into blended glass, held whole by the BLEND gate, the routed instances unchanged on every held frame; negative control at delay 0: held-unroute (value 21) must move the route while held"
+ },
+ {
+  "id": "a7r7.hold-nb-liquid-rebuild",
+  "anchor": "(58) hold-nb-liquid-rebuild:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-nb-liquid-rebuild"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-nb-liquid-rebuild GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 final review 2 (route-toggle/hold=nb-liquid-rebuild): a drawn routed liquid edited into a plain blended material, held whole by N1, then a run-time SceneStore rebuild while held; the routed instances unchanged before and after the rebuild; delay 0 with --debug-blend-gate-lag 10 (held >= 3)"
+ },
+ {
+  "id": "a7r7.hold-nb-liquid-rebuild-d3",
+  "anchor": "(59) hold-nb-liquid-rebuild-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-nb-liquid-rebuild-d3"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-nb-liquid-rebuild-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 final review 2 (route-toggle/hold=nb-liquid-rebuild): a drawn routed liquid edited into a plain blended material, held whole by N1, then a run-time SceneStore rebuild while held; the routed instances unchanged before and after the rebuild; with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+ },
+ {
+  "id": "a7r7.hold-nb-liquid-rebuild-control",
+  "anchor": "(60) hold-nb-liquid-rebuild-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-rigs.sh {BIN} {STEP} hold-nb-liquid-rebuild-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-RIG hold-nb-liquid-rebuild-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^R7-RIG .* RED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 final review 2 (route-toggle/hold=nb-liquid-rebuild): a drawn routed liquid edited into a plain blended material, held whole by N1, then a run-time SceneStore rebuild while held; the routed instances unchanged before and after the rebuild; negative control: rebuild-unroute (value 22) + delay 3 must move the route after the rebuild"
+ },
+ {
+  "id": "a7r7.o7-trans",
+  "anchor": "(61) O7 case o7-trans:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-trans"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-trans MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=trans applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-liquid",
+  "anchor": "(62) O7 case o7-liquid:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-liquid"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-liquid MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=liquid applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-thick",
+  "anchor": "(63) O7 case o7-thick:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-thick"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-thick MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=thick applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-spawn",
+  "anchor": "(64) O7 case o7-spawn:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-spawn"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-spawn MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=spawn applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-own",
+  "anchor": "(65) O7 case o7-own:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-own"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-own MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=own applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-move",
+  "anchor": "(66) O7 case o7-move:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-move"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-move MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=move applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-rebuild",
+  "anchor": "(67) O7 case o7-rebuild:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-rebuild"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-rebuild MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=rebuild applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-sheen",
+  "anchor": "(68) O7 case o7-sheen:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-sheen"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-sheen MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=sheen applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-tt",
+  "anchor": "(69) O7 case o7-tt:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-tt"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-tt MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=tt applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-nb-spawn",
+  "anchor": "(70) O7 case o7-nb-spawn:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-nb-spawn"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-nb-spawn MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=nb-spawn applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-nb-rebuild",
+  "anchor": "(71) O7 case o7-nb-rebuild:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-nb-rebuild"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-nb-rebuild MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=nb-rebuild applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-nb-glass",
+  "anchor": "(72) O7 case o7-nb-glass:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-nb-glass"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-nb-glass MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7: route-toggle/hold=nb-glass applies inside the 930-frame warm-up and the measured frames allocate nothing (gpu_allocations 0, no measured activation, EXIT 0)"
+ },
+ {
+  "id": "a7r7.o7-trans-delay",
+  "anchor": "(73) O7 case o7-trans-delay:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-trans-delay"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-trans-delay MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7 under cold-compile latency: route-toggle/hold=trans with --debug-pipeline-delay 300 applies at frame >= 329, inside the 930-frame warm-up, and the measured frames allocate nothing"
+ },
+ {
+  "id": "a7r7.o7-trans-control",
+  "anchor": "(74) O7 case o7-trans-control:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-trans-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-trans-control FAILS-AS-REQUIRED \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "negative control of o7-trans-delay: warm-up 120 under --debug-pipeline-delay 300 puts the apply (frame >= 329) in the measured frames: gpu_allocations > 0 and a measured activation line, EXIT 0"
+ },
+ {
+  "id": "a7r7.o7-sheen-delay",
+  "anchor": "(75) O7 case o7-sheen-delay:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-sheen-delay"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-sheen-delay MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7 under cold-compile latency: route-toggle/hold=sheen with --debug-pipeline-delay 300 applies at frame >= 329, inside the 930-frame warm-up, and the measured frames allocate nothing"
+ },
+ {
+  "id": "a7r7.o7-sheen-control",
+  "anchor": "(76) O7 case o7-sheen-control:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-sheen-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-sheen-control FAILS-AS-REQUIRED \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "negative control of o7-sheen-delay: warm-up 120 under --debug-pipeline-delay 300 puts the apply (frame >= 329) in the measured frames: gpu_allocations > 0 and a measured activation line, EXIT 0"
+ },
+ {
+  "id": "a7r7.o7-tt-delay",
+  "anchor": "(77) O7 case o7-tt-delay:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-tt-delay"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-tt-delay MET \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "R7 residual review, rule O7 under cold-compile latency: route-toggle/hold=tt with --debug-pipeline-delay 300 applies at frame >= 329, inside the 930-frame warm-up, and the measured frames allocate nothing"
+ },
+ {
+  "id": "a7r7.o7-tt-control",
+  "anchor": "(78) O7 case o7-tt-control:",
+  "class": "step",
+  "row": 23,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/r7-o7-hold.sh {BIN} {STEP} o7-tt-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^R7-O7 o7-tt-control FAILS-AS-REQUIRED \\|"
+  ],
+  "reject_regex": [
+   "^R7-O7 \\S+ (NOT MET|RED)",
+   "^unknown case",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "negative control of o7-tt-delay: warm-up 120 under --debug-pipeline-delay 300 puts the apply (frame >= 329) in the measured frames: gpu_allocations > 0 and a measured activation line, EXIT 0"
  }
 ]
