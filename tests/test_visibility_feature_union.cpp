@@ -3638,3 +3638,85 @@ TEST_CASE("F16 R7 final review 1: a held whole edit never holds the cull class -
         CHECK((h.w.store.materials()[slot].flags & MATERIAL_FLAG_BLEND) == 0u);
     }
 }
+
+TEST_CASE("F16 R7 final review 2: a run-time rebuild keeps N1's whole hold -- a routed record edited into a plain blended one stays routed") {
+    const auto plainBlend = [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.transmission.reset();
+        d.volume.reset();
+    };
+    SUBCASE("a used routed liquid (library), then a library material added while held") {
+        LiquidScene s;
+        const u32 unionBefore = s.w.store.pipelineFeatureUnion();
+        const u32 flagsBefore = s.w.store.materials()[s.liquid].flags;
+        s.w.store.setBlendGate(false);
+        editLibrary(s.w, s.liquid, plainBlend);
+        syncChecked(s.w);
+        REQUIRE(s.w.store.heldBlendMaterialCount() == 1u);
+        REQUIRE(s.w.store.rasterTransportInstances() == 1u); // held whole without a rebuild (N1)
+        s.w.library({"later", false, false, false, 0u});     // a run-time rebuild while held
+        syncChecked(s.w);
+        CHECK(s.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(s.w.store.materials()[s.liquid].flags == flagsBefore); // the drawn liquid, not the edit minus BLEND
+        CHECK(s.w.store.rasterTransportInstances() == 1u);
+        CHECK(s.w.store.liquidInstances() == 1u);
+        CHECK(s.w.store.pipelineFeatureUnion() == unionBefore);
+        s.w.store.setBlendGate(true);
+        syncChecked(s.w);
+        CHECK(s.w.store.heldEditCount() == 0u);
+        CHECK(s.w.store.rasterTransportInstances() == 0u); // applied: plain blended, unrouted
+        CHECK(s.w.store.blendedInstanceCount() == 1u);
+    }
+    SUBCASE("routeAll: a used opaque transmissive record (routed by --transmission raster), then a mesh added while held") {
+        HoldScene h;
+        h.w.store.setTransmissionRouting(true, true);
+        syncChecked(h.w);
+        REQUIRE(h.w.store.rasterTransportInstances() == 1u); // the pane
+        const GPUMaterial drawn = h.w.store.materials()[h.pane];
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.pane, plainBlend);
+        syncChecked(h.w);
+        REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+        const MeshData cube = ProceduralMeshes::generateCube(0.5f);
+        h.w.scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices); // a rebuild (geometry version)
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.w.store.materials()[h.pane].flags == drawn.flags);
+        CHECK(h.w.store.rasterTransportInstances() == 1u);
+    }
+    SUBCASE("an entity's own routed liquid, then a library material added while held") {
+        LiquidScene s;
+        const EntityID own = s.w.instance(0);
+        {
+            MaterialComponent mc{};
+            MaterialDescription d = describe(Row{"own", false, true, false, 0u});
+            d.volume = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth;
+            mc.extension = std::make_shared<MaterialDescription>(d);
+            s.w.ecs.addComponent(own, std::move(mc));
+        }
+        syncChecked(s.w);
+        REQUIRE(s.w.store.liquidInstances() == 2u);
+        s.w.store.setBlendGate(false);
+        {
+            MaterialComponent& mc = s.w.ecs.getComponent<MaterialComponent>(own);
+            mc.blend     = true;
+            mc.extension = std::make_shared<MaterialDescription>(describe(Row{"own", true, false, false, 0u}));
+        }
+        syncChecked(s.w);
+        REQUIRE(s.w.store.heldBlendMaterialCount() == 1u);
+        REQUIRE(s.w.store.liquidInstances() == 2u); // held whole (N1)
+        const u32 unionBefore = s.w.store.pipelineFeatureUnion();
+        s.w.library({"later", false, false, false, 0u}); // a run-time rebuild: the own slot is fresh
+        syncChecked(s.w);
+        CHECK(s.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(s.w.store.liquidInstances() == 2u);
+        CHECK(s.w.store.rasterTransportInstances() == 2u);
+        CHECK(s.w.store.pipelineFeatureUnion() == unionBefore);
+        s.w.store.setBlendGate(true);
+        syncChecked(s.w);
+        CHECK(s.w.store.heldEditCount() == 0u);
+        CHECK(s.w.store.liquidInstances() == 1u);
+        CHECK(s.w.store.blendedInstanceCount() == 1u);
+    }
+}
