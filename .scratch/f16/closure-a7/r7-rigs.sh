@@ -1,6 +1,14 @@
 #!/bin/zsh
 # R7 (closure attempt 7): the overflow-skip and BLEND-reachability rigs of the R7 report, one rig per call, judged by r7_rig_verdict.py.
-# Inside ONE tools/gpu_lock.py hold (the caller).  Usage: r7-rigs.sh BINARY OUTDIR RIG
+# Inside ONE tools/gpu_lock.py hold (the caller).  Usage: [MTL_SHADER_VALIDATION=1] r7-rigs.sh BINARY OUTDIR RIG [--no-pipeline-archive]
+#
+# Decision D1 refined (2026-12-06; R7 final review 2): every rig run under shader validation passes --no-pipeline-archive (Metal rejects
+# archive lookups under MTL_SHADER_VALIDATION) and keeps its asynchronous compiles (the gate is exercised only by pipelines that become
+# final late: no --pipeline-sync; the steps declare async).  The caller declares it: a shader-validated rig (every rig but solo-ao,
+# late-identity, late-identity-d3 and late-control) is called with MTL_SHADER_VALIDATION=1 in its environment and the 4th argument
+# --no-pipeline-archive; the four others without either.  A mismatch exits 3.  run() refuses (exit 3, "R7-RIG REFUSED") to launch any
+# command that runs under MTL_SHADER_VALIDATION=1 (its words or the inherited environment) without --no-pipeline-archive.
+# R7_RIGS_SELFTEST_DROP_NPA=1 (test_r7_rig_verdict.py only): run() drops --no-pipeline-archive first, to prove the refusal.
 #
 # Controls (every value of --debug-transparency-corrupt the rigs use, and the delay):
 #   no-full-twins      the visibility load does not prewarm the full-union twins it serves and requests no run-time TRANSPARENCY_BLEND
@@ -64,10 +72,22 @@
 #                                 fix): the route must move after the rebuild (fail-route, the move's frame after the rebuild's).
 #   Every hold rig (R7 residual review N1) also requires the route line: no held frame saw the routed instances move.
 #   Every -d3 rig and every control (delay 3) also requires "PIPELINE-DELAY ... delayed D" with D > 0 (the delay acted).
-# Last line "R7-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation, 1 otherwise, 2 usage.
+# Last line "R7-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation, 1 otherwise, 2 usage, 3 refused (D1).
 set -u
-(( $# == 3 )) || { echo "usage: r7-rigs.sh BINARY OUTDIR RIG"; exit 2; }
-BIN=$1 OUT=$2 RIG=$3
+(( $# == 3 || $# == 4 )) || { echo "usage: [MTL_SHADER_VALIDATION=1] r7-rigs.sh BINARY OUTDIR RIG [--no-pipeline-archive]"; exit 2; }
+BIN=$1 OUT=$2 RIG=$3 DECL=${4:-}
+[[ -z $DECL || $DECL == --no-pipeline-archive ]] || { echo "usage: the 4th argument is --no-pipeline-archive (got $DECL)"; exit 2; }
+case $RIG in
+  solo-ao|late-identity|late-identity-d3|late-control) SV=0;;
+  *) SV=1;;
+esac
+if (( SV )); then
+  [[ $DECL == --no-pipeline-archive && ${MTL_SHADER_VALIDATION:-} == 1 ]] || {
+    echo "R7-RIG REFUSED $RIG: a shader-validated rig is called with MTL_SHADER_VALIDATION=1 and --no-pipeline-archive (decision D1)"; exit 3; }
+else
+  [[ -z $DECL && ${MTL_SHADER_VALIDATION:-} != 1 ]] || {
+    echo "R7-RIG REFUSED $RIG: runs without shader validation; called without MTL_SHADER_VALIDATION=1 and --no-pipeline-archive (decision D1)"; exit 3; }
+fi
 HERE=${0:A:h}
 mkdir -p $OUT
 SOLO=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi
@@ -84,15 +104,33 @@ NT=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh -
 BO=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi
     --gi-grid 16x8x16 --gi-rays 64 --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720
     --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --transparency on --transmission auto
-    --material-scenario route-toggle/solo=1 --material-toggle-every 30 --frames 200 --warmup 20 --debug-gpu-scene 10 --offscreen)
+    --no-pipeline-archive --material-scenario route-toggle/solo=1 --material-toggle-every 30 --frames 200 --warmup 20 --debug-gpu-scene 10 --offscreen)
 HB=(${BO[1,-12]} --material-toggle-every 30 --frames 200 --warmup 20 --debug-gpu-scene 10 --offscreen) # BO without its scenario (hold-K)
 OVF=(--debug-meshlets 1 --debug-meshlets-corrupt count)
 D3=(--debug-pipeline-delay 3)
 VAL=(MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog PHOSPHOR_TRACE_FALLBACK_USE=1)
 API=(MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog PHOSPHOR_TRACE_FALLBACK_USE=1)
 ARCH=(-u MTL_DEBUG_LAYER -u MTL_SHADER_VALIDATION PHOSPHOR_TRACE_FALLBACK_USE=1)
+NPA=(--no-pipeline-archive) # decision D1: every shader-validated launch (SOLO's VAL call sites; BO, HB and LIT carry it)
+refuse_unarchived() { # COMMAND...: exit 3 when it runs under MTL_SHADER_VALIDATION=1 without --no-pipeline-archive (decision D1)
+  local w sv=0 npa=0 unset_sv=0
+  [[ ${MTL_SHADER_VALIDATION:-} == 1 ]] && sv=1
+  for w in "$@"; do
+    case $w in
+      MTL_SHADER_VALIDATION=1) sv=1;;
+      MTL_SHADER_VALIDATION=*) sv=0;;
+      --no-pipeline-archive) npa=1;;
+    esac
+  done
+  for (( w = 1; w < $#; ++w )); do [[ ${@[w]} == -u && ${@[w+1]} == MTL_SHADER_VALIDATION ]] && unset_sv=1; done
+  (( unset_sv )) && sv=0
+  (( sv && !npa )) && { echo "R7-RIG REFUSED $RIG: a shader-validated launch without --no-pipeline-archive (decision D1): $*"; exit 3; }
+  return 0
+}
 run() { # KIND TAG EXPECT COMMAND...: a warm pass, then the judged engine run and its judge (MIN_HELD from the environment, default 1)
   local kind=$1 tag=$2 expect=$3; shift 3
+  if [[ ${R7_RIGS_SELFTEST_DROP_NPA:-} == 1 ]]; then set -- ${@:#--no-pipeline-archive}; fi
+  refuse_unarchived "$@"
   # Warm pass (not judged): the identical command first, so the judged run never meets a cold Metal compiler cache.  Measured on
   # 1e367c1a, the first validation runs after a shader change compiled for seconds (solo-vo: 178 compiler calls in 14.6 s, max 3.3 s,
   # against 0.24 s warm): feature-pipeline fallbacks past the warm-up, and the late add held 402 frames (beyond the bench's 400-update
@@ -110,16 +148,26 @@ identity() { # SUFFIX DELAY-ARGS...: late=1 and late=1/declared=1, both judged, 
   DELAYED=${IDELAY:-0} run late NL$sfx pass env $API $BIN $NT $OVF "$@" --material-scenario route-toggle/late=1 --capture-linear $OUT/nl$sfx.pfm --capture-linear-frame 239 || ok=0
   run late ND$sfx ref env $API $BIN $NT $OVF "$@" --material-scenario route-toggle/late=1/declared=1 --capture-linear $OUT/nd$sfx.pfm --capture-linear-frame 239 || ok=0
   # (the reference requests no run-time TRANSPARENCY_BLEND form: DELAYED is required of late=1 only, through IDELAY)
+  # Decision D1 (R7 final review 2): the comparison is deterministic although the compiles are asynchronous (no archive, no
+  # --pipeline-sync) -- frame 239 is drawn after every pipeline it uses is final: the late judge requires no miss, hold or fallback in the
+  # three overflow-skip owners and no skipped draw over every frame (--warmup 0), and here both reports' last fallback use (any pipeline,
+  # pipelines.lastFallbackFrame) precedes frame 239.
+  local last
+  last=$(python3 -I -c 'import json, sys
+f = [json.load(open(a)).get("pipelines", {}).get("lastFallbackFrame") for a in sys.argv[1:]]
+print(" ".join(str(x) for x in f), "ok" if all(isinstance(x, int) and x < 239 for x in f) else "late")' $OUT/NL$sfx.json $OUT/ND$sfx.json 2>/dev/null)
+  echo "frame 239 after the last fallback use: lastFallbackFrame late=1 / declared=1 ${last:-missing}"
+  [[ $last == *" ok" ]] || ok=0
   if [[ -s $OUT/nl$sfx.pfm && -s $OUT/nd$sfx.pfm ]] && cmp -s $OUT/nl$sfx.pfm $OUT/nd$sfx.pfm; then echo "frame 239 HDR: late=1 and late=1/declared=1 byte-identical"
   else echo "frame 239 HDR: late=1 and late=1/declared=1 DIFFER (or a capture is missing)"; ok=0; fi
   rm -f $OUT/nl$sfx.pfm $OUT/nd$sfx.pfm
 }
 ok=1
 case $RIG in
-  solo-vo) run solo VO pass env $VAL $BIN $SOLO $OVF || ok=0;;
-  solo-vn) run solo VN pass env $VAL $BIN $SOLO || ok=0;;
+  solo-vo) run solo VO pass env $VAL $BIN $SOLO $NPA $OVF || ok=0;;
+  solo-vn) run solo VN pass env $VAL $BIN $SOLO $NPA || ok=0;;
   solo-ao) run solo AO pass env $ARCH $BIN $SOLO $OVF || ok=0;;
-  solo-vc) run solo VC fail env $VAL $BIN $SOLO $OVF --debug-transparency-corrupt no-full-twins || ok=0;;
+  solo-vc) run solo VC fail env $VAL $BIN $SOLO $NPA $OVF --debug-transparency-corrupt no-full-twins || ok=0;;
   blend-only) run blendonly BO pass env $VAL $BIN $BO $OVF || ok=0;;
   blend-only-d3) MIN_HELD=3 DELAYED=1 run blendonly BO3 pass env $VAL $BIN $BO $OVF $D3 || ok=0;;
   blend-only-control) DELAYED=1 run blendonly BC3 fail env $VAL $BIN $BO $OVF $D3 --debug-transparency-corrupt blend-gate-off || ok=0;;

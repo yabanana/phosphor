@@ -252,5 +252,92 @@ class Judge(unittest.TestCase):
         self.assertIn("INVALID", out)
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+RIGS_SH = os.path.join(HERE, "r7-rigs.sh")
+NON_SV = {"solo-ao", "late-identity", "late-identity-d3", "late-control"}
+FAKE = """#!/bin/sh
+# A fake renderer: records its shader-validation state and its argv, draws nothing.
+{ printf 'SV=%s ARGS:' "${MTL_SHADER_VALIDATION:-}"; for a in "$@"; do printf ' %s' "$a"; done; echo; } >> "$R7_FAKE_LOG"
+exit 0
+"""
+
+
+def manifest_rigs():
+    """The rig of every r7-rigs.sh step of steps/R7.json, with whether its step declares shader validation."""
+    with open(os.path.join(HERE, "steps", "R7.json")) as f:
+        steps = json.load(f)
+    rigs = []
+    for s in steps:
+        cmd = s["argv"][-1]
+        if "r7-rigs.sh" not in cmd:
+            continue
+        words = cmd.split()
+        i = words.index(".scratch/f16/closure-a7/r7-rigs.sh")
+        rigs.append((words[i + 3], s))
+    return rigs
+
+
+class RigLaunches(unittest.TestCase):
+    """Decision D1 refined (R7 final review 2): every shader-validated launch of r7-rigs.sh carries --no-pipeline-archive, the script
+    refuses one without it (exit 3), and the steps declare it (MTL_SHADER_VALIDATION=1 and the 4th argument) exactly for the SV rigs."""
+
+    def run_rig(self, rig, sv, decl, extra_env=None):
+        d = tempfile.mkdtemp()
+        fake, log = os.path.join(d, "phosphor"), os.path.join(d, "launches.txt")
+        with open(fake, "w") as f:
+            f.write(FAKE)
+        os.chmod(fake, 0o755)
+        env = {k: v for k, v in os.environ.items() if k != "MTL_SHADER_VALIDATION"}
+        env["R7_FAKE_LOG"] = log
+        if sv:
+            env["MTL_SHADER_VALIDATION"] = "1"
+        env.update(extra_env or {})
+        import subprocess
+        argv = ["zsh", RIGS_SH, fake, os.path.join(d, "out"), rig] + (["--no-pipeline-archive"] if decl else [])
+        r = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
+        launches = open(log).read().splitlines() if os.path.exists(log) else []
+        return r.returncode, r.stdout, launches
+
+    def test_manifest_declares_d1(self):
+        rigs = manifest_rigs()
+        self.assertEqual(len(rigs), 60)
+        for rig, step in rigs:
+            cmd = step["argv"][-1]
+            sv = rig not in NON_SV
+            self.assertEqual(cmd.startswith("MTL_SHADER_VALIDATION=1 "), sv, rig)
+            self.assertEqual(cmd.endswith(" --no-pipeline-archive"), sv, rig)
+            self.assertEqual(bool(step.get("async")), sv, rig)
+            self.assertNotIn("--pipeline-sync", cmd, rig)
+
+    def test_every_validated_launch_carries_no_pipeline_archive(self):
+        for rig, _ in manifest_rigs():
+            sv = rig not in NON_SV
+            code, out, launches = self.run_rig(rig, sv, sv)
+            self.assertNotEqual(code, 3, f"{rig}: {out}")
+            self.assertGreaterEqual(len(launches), 2, f"{rig}: {out}")  # a warm pass and the judged run at least
+            for line in launches:
+                validated = line.startswith("SV=1 ")
+                self.assertEqual(validated, sv, f"{rig}: {line[:120]}")
+                if validated:
+                    self.assertIn(" --no-pipeline-archive", line, f"{rig}: {line[:200]}")
+                    self.assertNotIn(" --pipeline-sync", line, rig)
+
+    def test_refuses_a_validated_launch_without_the_flag(self):
+        for rig in ("solo-vo", "hold-trans-d3", "drawn-nb-spawn-control", "late-lit"):
+            code, out, launches = self.run_rig(rig, True, True, {"R7_RIGS_SELFTEST_DROP_NPA": "1"})
+            self.assertEqual(code, 3, f"{rig}: {out}")
+            self.assertIn(f"R7-RIG REFUSED {rig}: a shader-validated launch without --no-pipeline-archive", out)
+            self.assertEqual(launches, [], rig)  # refused before any launch
+
+    def test_declaration_must_match_the_rig(self):
+        cases = [("solo-vo", True, False), ("solo-vo", False, True), ("hold-nb-glass", False, False), ("solo-ao", True, False),
+                 ("solo-ao", False, True), ("late-identity", True, True)]
+        for rig, sv, decl in cases:
+            code, out, launches = self.run_rig(rig, sv, decl)
+            self.assertEqual(code, 3, f"{rig} sv={sv} decl={decl}: {out}")
+            self.assertIn(f"R7-RIG REFUSED {rig}:", out)
+            self.assertEqual(launches, [], rig)
+
+
 if __name__ == "__main__":
     unittest.main()
