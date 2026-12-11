@@ -118,6 +118,7 @@ struct SceneStore::Impl {
         // with (heldMat: an instance moved to a routed material).  heldFlags / heldFeatures: the desired record's flags and pipeline bits.
         bool routeHeld = false;
         u32  heldMat = NONE, heldFlags = 0, heldFeatures = 0;
+        u32  heldTarget = NONE; // R7 final review 2: the library material a held placement waits to draw (NONE: its own record)
         // R7 residual review 4: the placement brings its own record (a MaterialComponent: heldFlags is that record's), and the end-of-sync
         // release of the whole held set marked it (applyRouteHold applies it).
         bool heldOwn = false, release = false;
@@ -267,6 +268,7 @@ struct SceneStore::Impl {
     // a hold ended by a destroy, a freed own slot or a revert (the applied form is not the desired one) is not an apply.
     struct HeldStart {
         u32  index = 0, owner = 0, incarnation = 0, flags = 0;
+        u32  target = NONE, targetFlags = 0; // a placement: its target library material and that material's desired form
         bool entity = false;
     };
     std::vector<HeldStart> heldStart_;
@@ -1305,8 +1307,8 @@ struct SceneStore::Impl {
         bool hold = false, own = false;
         GPUMaterial rec{};
         const bool release = en.release; // R7 residual review 4: the end-of-sync release of the whole held set (cleared by reconcile)
+        u32 want = NONE;
         if (nd.want && routingEnabled_) {
-            u32 want = NONE;
             if (const MaterialComponent* mc = mat_->tryGet(e)) {
                 rec  = entityRecord(*mc);
                 want = en.matSlot != NONE ? libRegion_ + en.matSlot : NONE;
@@ -1350,6 +1352,7 @@ struct SceneStore::Impl {
         en.heldMat      = hold ? prevMat : NONE;
         en.heldFlags    = hold ? rec.flags : 0u;
         en.heldFeatures = hold ? pipelineFeatures(rec) : 0u;
+        en.heldTarget   = hold && !own ? want : NONE;
         en.heldOwn      = hold && own;
         if (hold && prevMat == NONE) nd.want = false;
     }
@@ -1359,10 +1362,38 @@ struct SceneStore::Impl {
         Decision nd = decide(e);
         const Decision od = ent_[e].d;
         const u32 oldSlot = ent_[e].slot;
-        applyRouteHold(e, nd, oldSlot != NONE && (instances_[oldSlot].flags & INSTANCE_FLAG_VALID) ? instances_[oldSlot].materialIndex : NONE);
+        const bool drawn  = oldSlot != NONE && (instances_[oldSlot].flags & INSTANCE_FLAG_VALID);
+        // R7 final review 2, item 1: an id destroyed and created again in this sync (createEntity recycles ids LIFO) is a fresh entity --
+        // the slot it finds is the previous incarnation's: removed whatever the key, its own material slot freed (with its held state),
+        // and nothing is drawn for it yet (applyRouteHold's prevMat).  Only the same incarnation keeps what it draws.
+        const bool fresh = drawn && instances_[oldSlot].generation != ecs_->incarnation(e);
+        if (fresh) {
+            // The previous incarnation leaves first, so the decisions below see the store without it (randomized invariants: deciding
+            // the new placement while the dead one's own record still counted in the union, then freeing it, held the fresh slot's first
+            // record whole on its zeroed placeholder -- a record naming group 0).  Its held placement state goes with it.
+            Ent& old = ent_[e];
+            if (old.routeHeld) {
+                if (const auto it = std::find(heldEntities_.begin(), heldEntities_.end(), e); it != heldEntities_.end()) {
+                    *it = heldEntities_.back();
+                    heldEntities_.pop_back();
+                }
+                old.routeHeld = old.heldOwn = false;
+                old.heldMat   = NONE;
+                old.heldFlags = old.heldFeatures = 0u;
+                old.heldTarget = NONE;
+            }
+            unplace(e); // its own material slot freed, with the slot's held state (freeMaterial)
+        }
+        const u32 prevMat = drawn && !fresh ? instances_[oldSlot].materialIndex : NONE;
+        applyRouteHold(e, nd, prevMat);
 
+        // R7 final review 2, item 2: an entity re-placed in this reconcile (a new bucket key) keeps drawing; its use of the material it is
+        // drawn with is pinned until its new slot holds a use (setInstance), so no use count transiently reaches 0 -- materialHold's
+        // routed rule (uses > 0), drawnCovered and every count then decide the entity's own edit as without the re-place.
+        const u32 pin = nd.want && prevMat != NONE && ent_[e].slot != NONE && nd.key != od.key ? prevMat : NONE;
+        if (pin != NONE) addUse(pin);
         if (ent_[e].slot != NONE && (!nd.want || nd.key != od.key)) {
-            keepOwnSlot_ = nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace)
+            keepOwnSlot_ = nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace; the same incarnation)
             unplace(e);
             keepOwnSlot_ = false;
         }
@@ -1379,6 +1410,7 @@ struct SceneStore::Impl {
         const bool kidsAffected = od.want != nd.want || od.neg != nd.neg || od.depth != nd.depth || oldSlot != en.slot;
         if (kidsAffected && en.firstChild != NONE) enqueueChildren(e);
         if (en.slot != NONE) writeRecords(e);
+        if (pin != NONE) removeUse(pin);
         syncLists(e);
         ent_[e].release = false; // R7 residual review 4
     }
@@ -1751,6 +1783,15 @@ struct SceneStore::Impl {
     }
 
     // R7 residual review 7: the held set at the start of a sync (before any of its changes).
+    // R7 final review 2 (randomized invariants): the record a held placement will draw once applied -- its own desired record, or its
+    // library material's DESIRED record (that material's own held edit may apply in the same sync: heldFlags is the record the hold was
+    // decided against, the applied one).  An apply that draws this counts; a superseding edit that changes the target does not.
+    [[nodiscard]] u32 placementTargetFlags(u32 e) const {
+        const Ent& en = ent_[e];
+        const u32 want = en.heldTarget; // the material the hold was decided for (a later move supersedes it: not an apply)
+        if (want == NONE || want >= materials_.size()) return en.heldFlags;
+        return heldBlend_[want] || heldRoute_[want] ? desiredRecord(want).flags : materials_[want].flags;
+    }
     void snapshotHeld() {
         heldStart_.clear();
         if (heldCount_ + heldRouteCount_ == 0u && heldEntities_.empty()) return;
@@ -1777,6 +1818,8 @@ struct SceneStore::Impl {
             h.index       = e;
             h.incarnation = ecs_->incarnation(e);
             h.flags       = ent_[e].heldFlags & ROUTE_FORM_BITS;
+            h.target      = ent_[e].heldTarget;
+            h.targetFlags = placementTargetFlags(e) & ROUTE_FORM_BITS;
             h.entity      = true;
             heldStart_.push_back(h);
         }
@@ -1791,7 +1834,11 @@ struct SceneStore::Impl {
                 const Ent& en = ent_[e];
                 if (en.routeHeld || en.slot == NONE || !(instances_[en.slot].flags & INSTANCE_FLAG_VALID)) continue;
                 const u32 m = instances_[en.slot].materialIndex;
-                if (m >= materials_.size() || (materials_[m].flags & ROUTE_FORM_BITS) != h.flags) continue;
+                if (m >= materials_.size() || (h.target != NONE && m != h.target)) continue; // another material: superseded
+                // The record the hold was decided against, or (R7 final review 2, randomized invariants) the target's desired record when
+                // the target's own held edit applied in the same sync; a superseding edit of the target matches neither.
+                const u32 drawnForm = materials_[m].flags & ROUTE_FORM_BITS;
+                if (drawnForm != h.flags && drawnForm != h.targetFlags) continue;
             } else {
                 u32 i = h.index;
                 if (h.owner != NONE || i >= libRegion_) {
@@ -2449,6 +2496,35 @@ u32 SceneStore::heldBlendPlacementCount() const { // R7 residual review 2
     return n;
 }
 u32 SceneStore::heldEditCount() const { return impl_->heldCount_ + impl_->heldRouteCount_ + static_cast<u32>(impl_->heldEntities_.size()); }
+bool SceneStore::materialHeld(u32 index) const { // R7 final review 2 (TEST)
+    return index < impl_->heldBlend_.size() && (impl_->heldBlend_[index] != 0 || impl_->heldRoute_[index] != 0);
+}
+bool SceneStore::placementHeld(EntityID entity) const { return entity < impl_->ent_.size() && impl_->ent_[entity].routeHeld; }
+std::string SceneStore::verifyPools() const { // R7 final review 2 (TEST): groups and transform blocks owned or free, exactly once
+    const Impl& m = *impl_;
+    std::vector<u8> state(m.extHigh_, 0); // 0 unseen, 1 owned, 2 free
+    const auto mark = [&](u32 group, u32 count, u8 what, const char* who, u32 index) -> std::string {
+        for (u32 g = group; g < group + count; ++g) {
+            if (g >= state.size()) return fmt("pool: %s %u names group %u beyond the high-water mark %u", who, index, g, m.extHigh_);
+            if (state[g] != 0) return fmt("pool: group %u %s twice (%s %u)", g, state[g] == what ? "listed" : "owned and free", who, index);
+            state[g] = what;
+        }
+        return {};
+    };
+    for (u32 i = 0; i < m.matGroup_.size(); ++i)
+        if (m.matGroup_[i] != NONE)
+            if (std::string p = mark(m.matGroup_[i] / MATERIAL_EXT_RECORDS, 1u, 1u, "material group of", i); !p.empty()) return p;
+    for (u32 i = 0; i < m.matTt_.size(); ++i)
+        if (m.matTt_[i] != NONE)
+            if (std::string p = mark(m.matTt_[i] / MATERIAL_EXT_RECORDS, MATERIAL_TT_GROUPS, 1u, "transform block of", i); !p.empty()) return p;
+    for (const u32 g : m.extFree_)
+        if (std::string p = mark(g, 1u, 2u, "free group", g); !p.empty()) return p;
+    for (const u32 g : m.ttFree_)
+        if (std::string p = mark(g, MATERIAL_TT_GROUPS, 2u, "free block", g); !p.empty()) return p;
+    for (u32 g = 0; g < state.size(); ++g)
+        if (state[g] == 0) return fmt("pool: group %u leaked (neither owned nor free)", g);
+    return {};
+}
 u64 SceneStore::routeHoldEdits() const { return impl_->routeHoldEdits_; }
 u64 SceneStore::heldAppliedCount() const { return impl_->heldApplied_; } // R7 residual review 7
 void SceneStore::setDebugIgnoreDrawn(bool ignore) { impl_->debugIgnoreDrawn_ = ignore; } // R7 residual review 2's control
