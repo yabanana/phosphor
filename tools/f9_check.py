@@ -402,7 +402,11 @@ def main() -> int:
     app = build / "phosphor"
     common = [str(app), "--offscreen", "--no-ui", "--no-vsync", "--fixed-timestep", "--rt", "on",
               "--debug-rt", "1", "--warmup", "16" if args.quick else "60", "--frames", "16" if args.quick else "48",
-              "--resolution", "640x360"]
+              "--resolution", "640x360",
+              # F16 closure decision D1: every case runs under API + shader validation (validation_env below), so it passes
+              # --no-pipeline-archive (archive lookups are rejected under shader validation) and --pipeline-sync (no frame is drawn
+              # with a pipeline whose validated compile is still running).
+              "--no-pipeline-archive", "--pipeline-sync"]
     entries = []
     for case in cases:
         report_path = out / f"{case.name}.json"
