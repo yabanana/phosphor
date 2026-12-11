@@ -1,0 +1,8 @@
+canon run000.final.json 88A133608015117F transparency_vs differing=[22] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(22, '{"data": 32}'), (25, '{"data": 1}'), (28, '{"data": 9}')]
+canon run001.final.json 88A133608015117F transparency_vs differing=[22] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(22, '{"data": 32}'), (25, '{"data": 1}'), (28, '{"data": 9}')]
+canon run002.final.json 88A133608015117F transparency_vs differing=[22] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(22, '{"data": 32}'), (25, '{"data": 1}'), (28, '{"data": 9}')]
+canon run003.final.json 88A133608015117F transparency_vs differing=[22] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(22, '{"data": 32}'), (25, '{"data": 1}'), (28, '{"data": 9}')]
+canon run004.final.json 88A133608015117F transparency_vs differing=[22] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(22, '{"data": 32}'), (25, '{"data": 1}'), (28, '{"data": 9}')]
+canon run005.final.json 88A133608015117F transparency_vs differing=[22] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(22, '{"data": 32}'), (25, '{"data": 1}'), (28, '{"data": 9}')]
+canon run007.final.json 49667214FDE94CFD forward_surface_tskip_vs differing=[22, 26] first=[(25, '{"data": 1}'), (28, '{"data": 3}')] this=[(22, '{"data": 96}'), (25, '{"data": 1}'), (26, '{"data": 1}'), (28, '{"data": 3}')]
+replaced 7; stop False

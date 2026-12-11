@@ -1,0 +1,8 @@
+Row 10 (<= 2876 descriptors, floor fat archive last offset < 3.8e9), round 2c: judged-only script (hold=tt dropped), head = merge of phase/f16 53208da3,
+toolchain metal-tt YnzMSl.  Measured on the rebuilt build/release (phosphor + phosphor_tests) and build/archive-floor (phosphor_archive).
+script                                                    descriptors  native archive (bytes)   floor last offset (bytes)
+committed here: round 1 + BLEND lit pair (judged only)     2522        536,065,472              3,771,770,672   (margin 28,229,328 B = ~4.0 MB native)
+per kind (compute / mesh / render / tile)                  1616 / 182 / 630 / 94      (round 1: 1616 / 181 / 629 / 94)
+floor slices: 8, total 4,308,384,272 B (2538 script on 4a4bf83a: 4,338,498,608 B)
+Earlier states (budget-2538.txt, floor-B-4a4bf83a-metrics.txt): 2538 script (with the 16 unjudged hold=tt descriptors) on 4a4bf83a: native 540,746,416,
+floor last offset 3,798,347,344 (margin 1,652,656 B); hold=tt = +3,290,720 B native (A vs B on 6ced72eb); the final 2522 tree vs that 2538 tree: native -4,680,944 B, floor last offset -26,576,672 B.

@@ -11,6 +11,11 @@
 #   --apple9-columns C,C     f16_corpus --apple9 columns (r1: legacy,legacy-vc; else none)
 #   --scan DIR               an extra folder of existing logs for the scan stage (r1: the attempt-6 output); repeatable
 #   --pre-archive FILE       the pre-harvest archive, for the negative stage (default build/f16-harvest-a7.noindex/pre/...)
+#   --extra-cmds FILE        JSON [{"name": N, "argv": [...]}, ...]: commands that are no f16_check key (round 2: the R7 hold scenarios, the
+#                            scene-load rigs); run archive ON by harvest-a7.py run-cmds into disc/extra/ (UNJUDGED: only key captures and
+#                            script keys are judged, tools/run_checked.py:172) and, in the negative stage, on the pre-harvest archive
+#   --captures-all           the capture runs of discovery cover EVERY key of the f16_check plan (all captures), not only --keys (the
+#                            script keys stay those of --keys); the negative stage keeps the --keys captures
 #   --runs-from REGEX        process only the plan runs with a source log matching REGEX (r1 default: the battery capture keys, the
 #                            script keys and the attempt-6 logs; the corpus-only legacy runs do not fit row 10's byte budget, see
 #                            .scratch/f16/closure-a7/reports/HARV.md); pass '' to process every run
@@ -30,6 +35,8 @@
 #   zsh .scratch/f16/closure-a7/harvest-a7-round.zsh r2 --keys "ras-blended-pane transmission-test-rt cost-glass-pane" \
 #       disc scan harvest process build verify budget
 set -u
+# Owner request (2026-12-10): no test window comes to the foreground (every phosphor launch below inherits these SDL3 hints).
+export SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0
 W=${0:A:h:h:h:h}
 cd $W || exit 2
 ROUND=${1:?round}; shift
@@ -39,6 +46,8 @@ CORPUS=${HARV_CORPUS:-/Users/danielsan/Documents/phosphor/.claude/worktrees/phas
 A6=/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-final-a6
 PRE=$W/build/f16-harvest-a7.noindex/pre/phosphor-archive.pre.metallib
 RUNS_FROM=
+EXTRA_CMDS=
+CAPTURES_ALL=0
 UV=(uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I)
 
 if [[ $ROUND == r1 ]]; then
@@ -69,6 +78,8 @@ while (( $# )); do
       --scan)           SCANS+=(${2:A}); shift 2 ;;
       --pre-archive)    PRE=${2:A}; shift 2 ;;
       --runs-from)      RUNS_FROM=$2; shift 2 ;;
+      --extra-cmds)     EXTRA_CMDS=${2:A}; shift 2 ;;
+      --captures-all)   CAPTURES_ALL=1; shift ;;
       --*)              echo "unknown option $1"; exit 2 ;;
       *)                STAGES+=($1); shift ;;
     esac
@@ -95,9 +106,21 @@ discovery() {  # $1 = output folder, $2 = optional archive FILE (the pre-harvest
     # 1. the key plan (no process runs): every capture command of the keys and of the captures they need
     rm -rf $out/keyplan
     python3 -I tools/f16_check.py --binary $BIN --out $out/keyplan $only > $out/keyplan.txt 2>&1 || { echo "key plan failed"; return 1; }
-    # 2. the capture keys, one process each (f16_check --run stops at the first capture with an error line; a miss line is one)
-    ${PY[@]} run-captures $out/keyplan/plan.json $BIN $out/captures ${archive:+--archive} ${archive:+$archive} > $out/captures.log 2>&1
+    # 2. the capture keys, one process each (f16_check --run stops at the first capture with an error line; a miss line is one);
+    #    --captures-all: the captures of EVERY key (discovery only, never the negative stage)
+    local plan=$out/keyplan/plan.json
+    if (( CAPTURES_ALL )) && [[ -z $archive ]]; then
+        rm -rf $out/keyplan-all
+        python3 -I tools/f16_check.py --binary $BIN --out $out/keyplan-all > $out/keyplan-all.txt 2>&1 || { echo "full key plan failed"; return 1; }
+        plan=$out/keyplan-all/plan.json
+    fi
+    ${PY[@]} run-captures $plan $BIN $out/captures ${archive:+--archive} ${archive:+$archive} > $out/captures.log 2>&1
     echo "captures: $(tail -1 $out/captures.log)"
+    # 2b. the extra commands (no f16_check key: unjudged runs), archive ON or the pre-harvest archive
+    if [[ -n $EXTRA_CMDS ]]; then
+        ${PY[@]} run-cmds $EXTRA_CMDS $BIN $out/extra ${archive:+--archive} ${archive:+$archive} > $out/extra.log 2>&1
+        echo "extra commands: $(tail -1 $out/extra.log)"
+    fi
     [[ -n $archive ]] && return 0
     # 3. the script keys (their backends run every capture and report misses without stopping), through f16_check --run
     script=($(jq -r --argjson keys "$(printf '%s\n' $KEYS | jq -R . | jq -s .)" \
@@ -125,7 +148,9 @@ for stage in $STAGES; do
     case $stage in
       disc)     discovery $H/disc ;;
       scan)     rm -f $H/plan.json $H/exclusions.txt
-                ${PY[@]} scan --tree $W --tree $A6/root --keys-plan $H/disc/keyplan/plan.json $H/disc $SCANS ;;
+                kp=(--keys-plan $H/disc/keyplan/plan.json)
+                [[ -f $H/disc/keyplan-all/plan.json ]] && kp+=(--keys-plan $H/disc/keyplan-all/plan.json)
+                ${PY[@]} scan --tree $W --tree $A6/root $kp $H/disc $SCANS ;;
       harvest)  ${PY[@]} harvest $BIN ;;
       process)  [[ -e $H/pipelines.before.mtl4-json ]] || cp shaders/pipelines.mtl4-json $H/pipelines.before.mtl4-json
                 ${PY[@]} process --merge --dedup --class-plan $BUILD/generated/pipeline/material_class_plan.json \

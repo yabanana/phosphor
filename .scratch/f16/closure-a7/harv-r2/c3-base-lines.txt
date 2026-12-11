@@ -1,0 +1,10 @@
+c3-base                  TransmissionTest                 ok       
+c3-base                  TransmissionRoughnessTest        ok       
+c3-base                  TransmissionThinwallTestGrid     ok       
+c3-base                  AttenuationTest                  ok       
+c3-base                  IORTestGrid                      ok       
+c3-base                  IridescenceSuzanne               ok       
+c3-base                  ABeautifulGame                   ok       
+c3-base                  ToyCar                           ok       
+c3-base                  AnisotropyBarnLamp               ok       
+NOTE C3-IDENTITY TransmissionTest c3-base-vs-c3 9180px

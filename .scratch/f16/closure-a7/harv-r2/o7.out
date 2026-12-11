@@ -1,0 +1,6 @@
+R7-O7 o7-tt MET | allocations 0 | hold tt add-frame 29 applied-frame 31 held-observed 2 | delay off
+o7 o7-tt rc=0
+R7-O7 o7-tt-delay MET | allocations 0 | hold tt add-frame 29 applied-frame 330 held-observed 301 | delay frames 300 | delayed 12
+o7 o7-tt-delay rc=0
+R7-O7 o7-tt-control FAILS-AS-REQUIRED | allocations 6 | hold tt add-frame 29 applied-frame 331 held-observed 302 | delay frames 300 | delayed 15 | gpu_allocations 6; 1 measured activation line(s): TRANSPARENCY-ACTIVATION frame 331 | allocations 6 | measured 1; applied at frame 331, not inside the warm-up of 120
+o7 o7-tt-control rc=0

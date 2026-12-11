@@ -1,0 +1,13 @@
+fat: slices: 8
+fat: slice 1: offset 176 size 544394288
+fat: slice 2: offset 544394464 size 538350864
+fat: slice 3: offset 1082745328 size 537961680
+fat: slice 4: offset 1620707008 size 537923056
+fat: slice 5: offset 2158630064 size 538091616
+fat: slice 6: offset 2696721680 size 538214320
+fat: slice 7: offset 3234936000 size 536834672
+fat: slice 8: offset 3771770672 size 536613600
+fat: last offset: 3771770672 bytes (3.772 GB)
+fat: total: 4308384272 bytes (4.308 GB)
+fat: within budget (last offset below 3800000000)
+4308384272 build/archive-floor/shaders/phosphor-archive.metallib
