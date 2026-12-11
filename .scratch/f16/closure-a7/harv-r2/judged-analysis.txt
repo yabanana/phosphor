@@ -12,13 +12,17 @@ RULE (what makes a miss RED)
 
 STEPS THAT RUN ARCHIVE ON (the manifest as merged)
 - f16-run key steps without --no-pipeline-archive / --validate: 24b1.c1 (tools/f16_battery/24b1.json:20, marker), 46c.STEPS-04-oit23
-  (46c.json:6773), 46c.STEPS-31a-150-late-async (46c.json:7992): their keys had 0 archive misses in the round-2 discovery.
+  (46c.json:7959), 46c.STEPS-31a-150-late-async (46c.json:9178): their keys had 0 archive misses in the round-2 discovery.
 - Corpus (gate 43): 46c.G43-43-run-a7 (46c.json:2135, native c0 c1 c1x c2 c3 c4 diag legacy stack legacy-ovf legacy-vc legacy-layers) and
   46c.G43-43-apple9-a7 (46c.json:2272, a9 diag legacy legacy-vc): judged folders = c0..c4, c1x, a9 (the rest is_diag); run again in round 2
   on the new archive (disc-after/corpus).
-- R7 steps (46c.R7-a7r7-*, 34 steps, r7-rigs.sh): every hold / blend / late rig runs under VAL (API + shader validation, r7-rigs.sh:85) =
-  no archive; only solo-ao uses ARCH (r7-rigs.sh:87, 115) and has 0 archive misses.  hold-sheen, hold-tt, hold-nb-glass and the drawn-*
-  rigs are not manifest steps (R7 harvest/diagnostic runs only); r7_rig_verdict.py's "misses" are overflow-skip measurements, not archive misses.
+- R7 steps (46c.R7-a7r7-*, 78 at phase/f16 4a4bf83a, r7-rigs.sh): every hold / blend / late rig runs under VAL (API + shader validation,
+  r7-rigs.sh:111) and decision D1 refined makes the script refuse a shader-validated launch without --no-pipeline-archive
+  (r7-rigs.sh:84-90, :113-127; tools/f16_battery.py:183 SHADER_VALIDATION_FLAGS, :2148-2153): archive unavailable, no miss line.  The rigs
+  without shader validation (solo-ao :169 with ARCH :113; late-identity; late-control with API) load the archive, but r7_rig_verdict.py has
+  no archive-miss rule (0 matches) and the rig judges read exit codes, regexes and measured counters only: a miss there is not judged.
+  hold-sheen, hold-tt, hold-nb-glass and the drawn-* rigs are R7 harvest/diagnostic runs; hold=sheen / hold=tt run under VAL in the
+  manifest (archive off), so their 23 + 16 archive-ON misses exist only in the harvest runs: UNJUDGED.
 - No manifest step runs the ras-blended-pane key captures with the archive on today (25b.b / 26a1.c2 validate; 26a1.c1 = row 18 and
   27.g3 / 27b.h3 / 27c.h1 / 28.i3 / 46c.MARK-a7m-* carry --no-pipeline-archive).  The f16_check key rule above does judge them in any
   archive-on run (the standalone `f16_check --run`, the pre-EXCL rows), so the BLEND lit pair is harvested as judged-by-rule.

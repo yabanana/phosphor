@@ -1,0 +1,92 @@
+{
+ "run000": {
+  "rc": 0,
+  "exit": "0",
+  "pipelines": [
+   "165",
+   "0"
+  ],
+  "misses": []
+ },
+ "run001": {
+  "rc": 0,
+  "exit": "0",
+  "pipelines": [
+   "165",
+   "0"
+  ],
+  "misses": []
+ },
+ "run002": {
+  "rc": 0,
+  "exit": "0",
+  "pipelines": [
+   "169",
+   "0"
+  ],
+  "misses": []
+ },
+ "run003": {
+  "rc": 0,
+  "exit": "0",
+  "pipelines": [
+   "165",
+   "0"
+  ],
+  "misses": []
+ },
+ "run004": {
+  "rc": 0,
+  "exit": "0",
+  "pipelines": [
+   "169",
+   "0"
+  ],
+  "misses": []
+ },
+ "run005": {
+  "rc": 0,
+  "exit": "0",
+  "pipelines": [
+   "169",
+   "0"
+  ],
+  "misses": []
+ },
+ "run006": {
+  "rc": 1,
+  "exit": "1",
+  "pipelines": [
+   "164",
+   "23"
+  ],
+  "misses": [
+   "Forward v0|forward_fs",
+   "Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs",
+   "Indexed overflow DI guides|forward_di_receiver_guide_fs",
+   "Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs",
+   "Visibility indexed overflow fallback|forward_surface_lit_fs",
+   "denoise_atrous_guide4_lobe|denoise_atrous_guide4_lobe",
+   "denoise_atrous_lobe|denoise_atrous_lobe",
+   "denoise_atrous_tile1_lobe|denoise_atrous_tile1_lobe",
+   "denoise_atrous_tile2_lobe|denoise_atrous_tile2_lobe",
+   "denoise_temporal_lobe|denoise_temporal_lobe",
+   "material_lighting_guides|material_lighting_guides",
+   "reflection_composite_lobe|reflection_composite_lobe",
+   "restir_di_candidates_lobe|restir_di_candidates_lobe",
+   "restir_di_spatial_lobe|restir_di_spatial_lobe",
+   "restir_di_temporal_lobe|restir_di_temporal_lobe",
+   "visibility_lit_resolve|phx_exact::visibility_lit_resolve",
+   "visibility_tile|visibility_tile"
+  ]
+ },
+ "run007": {
+  "rc": 1,
+  "exit": "1",
+  "pipelines": [
+   "190",
+   "0"
+  ],
+  "misses": []
+ }
+}

@@ -1,0 +1,56 @@
+c3                       TransmissionTest                 ok       
+c3                       TransmissionRoughnessTest        ok       
+c3                       TransmissionThinwallTestGrid     ok       
+c3                       AttenuationTest                  ok       
+c3                       IORTestGrid                      ok       
+c3                       IridescenceSuzanne               ok       
+c3                       ABeautifulGame                   ok       
+c3                       ToyCar                           ok       
+c3                       AnisotropyBarnLamp               ok       
+c3-base                  TransmissionTest                 ok       
+c3-base                  TransmissionRoughnessTest        ok       
+c3-base                  TransmissionThinwallTestGrid     ok       
+c3-base                  AttenuationTest                  ok       
+c3-base                  IORTestGrid                      ok       
+c3-base                  IridescenceSuzanne               ok       
+c3-base                  ABeautifulGame                   ok       
+c3-base                  ToyCar                           ok       
+c3-base                  AnisotropyBarnLamp               ok       
+GATE C0-IDENTITY NOT_RUN columns not judged
+GATE C1-UNCHANGED NOT_RUN columns not judged
+GATE C1-BLEND NOT_RUN columns not judged
+GATE C1-REPEAT NOT_RUN columns not judged
+GATE C1-GRAPH-FLAGS NOT_RUN columns not judged
+GATE C1-F16-BASELINE NOT_RUN no --f16-baseline
+GATE C2-C4-TRANSPORT NOT_RUN columns not judged
+GATE C3-IDENTITY PASS 9 models, 8 CSM captures pinned at the at-csm marker (decision D8)
+NOTE C3-IDENTITY TransmissionTest c3-base-vs-c3 9180px
+EXCEPTION C3-IDENTITY TransmissionRoughnessTest csm-pin 49d3bd658232ee94 (decision D8: the CSM tap of F16.46, at-csm marker)
+EXCEPTION C3-IDENTITY TransmissionThinwallTestGrid csm-pin be15580c30538924 (decision D8: the CSM tap of F16.46, at-csm marker)
+EXCEPTION C3-IDENTITY AttenuationTest csm-pin 64aca02120b6da06 (decision D8: the CSM tap of F16.46, at-csm marker)
+EXCEPTION C3-IDENTITY IORTestGrid csm-pin 452ce170fa5adde5 (decision D8: the CSM tap of F16.46, at-csm marker)
+EXCEPTION C3-IDENTITY IridescenceSuzanne csm-pin eae97135159584ef (decision D8: the CSM tap of F16.46, at-csm marker)
+EXCEPTION C3-IDENTITY AnisotropyBarnLamp csm-pin 6bb73766c76e839c (decision D8: the CSM tap of F16.46, at-csm marker)
+EXCEPTION C3-IDENTITY ToyCar csm-pin 1c9d522f0c5f9f69 (decision D8: the CSM tap of F16.46, at-csm marker)
+EXCEPTION C3-IDENTITY ABeautifulGame csm-pin a8e61b3191bbcb45 (decision D8: the CSM tap of F16.46, at-csm marker)
+GATE C1-LEGACY-BLEND NOT_RUN columns not judged
+GATE C1-LEGACY-FOOTPRINT NOT_RUN columns not judged
+GATE C1-LEGACY-TT NOT_RUN columns not judged
+GATE C1-LEGACY-STACK NOT_RUN columns not judged
+GATE C1-LIT-STACK NOT_RUN columns not judged
+GATE C1-LEGACY-OVERFLOW NOT_RUN columns not judged
+GATE C1-LEGACY-VC NOT_RUN columns not judged
+GATE C1-LEGACY-LAYERS NOT_RUN columns not judged
+GATE PATH-CHECKS PASS 9 models
+CONTROL c1-differs NOT_RUN needs ClearCoatTest in column c1 and its baseline
+CONTROL mask-shifted NOT_RUN needs ClearCoatTest in columns c0, c1, c1x
+CONTROL c2-differs-c1 NOT_RUN needs TransmissionTest in columns c1, c2
+CONTROL c4-differs-c3 NOT_RUN needs TransmissionTest in columns c3, c4
+CONTROL attribution-injected NOT_RUN no attributed BLEND model
+CONTROL legacy-footprint-lit NOT_RUN needs ClearCoatTest in column legacy
+CONTROL legacy-tt-footprint-lit NOT_RUN needs ClearCoatTest in column legacy
+CONTROL lit-stack-raster NOT_RUN needs TransmissionTest in column stack
+CONTROL legacy-vc-footprint-lit NOT_RUN needs ClearCoatTest in columns legacy and legacy-vc
+CONTROL legacy-vc-nocolor NOT_RUN needs ClearCoatTest in columns legacy and legacy-vc
+CONTROL legacy-layers-plain NOT_RUN needs ClearCoatTest in columns legacy and legacy-layers
+VERDICT NON_DISCRIMINATING (exit 3)

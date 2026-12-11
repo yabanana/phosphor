@@ -1,0 +1,376 @@
+{
+  "schema_version": 13,
+  "bench": "Scene Viewer (glTF)",
+  "device": "Apple M5 Max",
+  "width": 1024,
+  "height": 768,
+  "vsync": false,
+  "ui": false,
+  "frames": 48,
+  "fps": 119.77,
+  "gpu_allocations": 0,
+  "cpu_heap_blocks_delta": 291,
+  "cpu_heap_bytes_delta": 20016,
+  "frame_ms": {"mean": 8.3491, "min": 7.1189, "p50": 8.0308, "p95": 9.4506, "p99": 9.6067, "max": 9.6067},
+  "cpu_ms": {"mean": 0.4099, "min": 0.2429, "p50": 0.3451, "p95": 0.7712, "p99": 1.4001, "max": 1.4001},
+  "gpu_ms": {"mean": 5.4351, "min": 4.4630, "p50": 5.3812, "p95": 6.1727, "p99": 6.2451, "max": 6.2451},
+  "wait_ms": {"mean": 7.9259, "min": 6.8477, "p50": 7.5612, "p95": 9.0966, "p99": 9.1165, "max": 9.1165},
+  "pipelines": {"requests":131,"archiveHits":131,"archiveMisses":0,"archiveUnavailable":0,"archiveMissRate":0.0000,"compilerCalls":0,"compileMs":0.000,"compileMsMax":0.000,"fallbacksServed":0,"fallbackDraws":0,"lastFallbackFrame":null,"renderThreadCompiles":0,"renderThreadCompileMs":0.000,"failures":0,"swaps":131,"reloads":0,"reloadFailures":0,"compileRetries":0,"measured":{"requests":0,"archiveMisses":0,"compilerCalls":0,"fallbackDraws":0,"renderThreadCompiles":0}},
+  "gpu_timing": false,
+  "gpu_timing_unfused": false,
+  "memory": {"categories": {"Geometry": {"bytes_last": 5587637, "count_last": 7, "bytes_max": 5587637}, "Textures": {"bytes_last": 25630720, "count_last": 15, "bytes_max": 25630720}, "Upload": {"bytes_last": 402653184, "count_last": 2, "bytes_max": 402653184}, "Transient": {"bytes_last": 185630720, "count_last": 1, "bytes_max": 185630720}, "RenderTargets": {"bytes_last": 40765568, "count_last": 7, "bytes_max": 40765568}, "Scene": {"bytes_last": 12252044, "count_last": 73, "bytes_max": 12252044}, "RayTracing": {"bytes_last": 2109424448, "count_last": 106, "bytes_max": 2109424448}, "Other": {"bytes_last": 11261760, "count_last": 18, "bytes_max": 11261760}}},
+  "graph": {"mode": "off", "family": "", "plan": "none", "alias": "greedy", "barriers_policy": "conservative", "passes": 52, "render_passes": 15, "memoryless": 0, "barriers": 78, "dram_bytes": 2800432766, "heap_bytes": 185630720, "heap_unaliased_bytes": 330399744, "max_live_bytes": 185630720},
+  "scene": {"mode": "on", "instances": 22, "slots": 1408, "buckets": 22, "materials": 14, "commands": 25, "structure_changes": 0, "queue_overflow": 0, "upload_bytes": {"mean": 1192.0000, "min": 1192.0000, "p50": 1192.0000, "p95": 1192.0000, "p99": 1192.0000, "max": 1192.0000}, "delta_records": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "visible": {"mean": 22.0000, "min": 22.0000, "p50": 22.0000, "p95": 22.0000, "p99": 22.0000, "max": 22.0000}, "culled_frustum": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "culled_distance": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "culled_size": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "draw_commands": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "cpu_commands": {"mean": 169.0000, "min": 169.0000, "p50": 169.0000, "p95": 169.0000, "p99": 169.0000, "max": 169.0000}, "unacquired_frames": 0, "forced_full_uploads": 0, "full_upload_frames": []},
+  "cpu_phases": {"sim": {"mean": 0.0002, "min": 0.0000, "p50": 0.0001, "p95": 0.0006, "p99": 0.0012, "max": 0.0012}, "scene_sync": {"mean": 0.0033, "min": 0.0009, "p50": 0.0023, "p95": 0.0086, "p99": 0.0212, "max": 0.0212}, "prepare": {"mean": 0.0735, "min": 0.0439, "p50": 0.0696, "p95": 0.1130, "p99": 0.1680, "max": 0.1680}, "ui": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "graph": {"mean": 0.2652, "min": 0.1576, "p50": 0.2232, "p95": 0.4733, "p99": 0.9681, "max": 0.9681}, "submit": {"mean": 0.0299, "min": 0.0139, "p50": 0.0237, "p95": 0.0600, "p99": 0.1406, "max": 0.1406}},
+  "hardware": {"physical_device": "Apple M5 Max", "physical_family": "apple10", "memory_bytes": 137438953472, "effective_capabilities": "apple10", "preset": "", "validation_scope": "development", "unverified_devices": ["physical Apple9 (M3)", "T0 base"]},
+  "meshlets": {"path": "mesh", "cull": "two-phase", "hiz_requested": "auto", "hiz_effective": "compute", "cook": "standard-64v124t", "meshlets": 1397, "candidate_capacity": 134112, "overflow_frames": 0, "history_resets": 0, "checks": 0, "check_failures": 0, "candidates": {"mean": 1397.0000, "min": 1397.0000, "p50": 1397.0000, "p95": 1397.0000, "p99": 1397.0000, "max": 1397.0000}, "drawn_a": {"mean": 1389.0000, "min": 1389.0000, "p50": 1389.0000, "p95": 1389.0000, "p99": 1389.0000, "max": 1389.0000}, "frustum": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "cone": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "history_rejected": {"mean": 8.0000, "min": 8.0000, "p50": 8.0000, "p95": 8.0000, "p99": 8.0000, "max": 8.0000}, "drawn_b": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}, "occluded_b": {"mean": 8.0000, "min": 8.0000, "p50": 8.0000, "p95": 8.0000, "p99": 8.0000, "max": 8.0000}, "primitives": {"mean": 128014.0000, "min": 128014.0000, "p50": 128014.0000, "p95": 128014.0000, "p99": 128014.0000, "max": 128014.0000}, "emitted": {"mean": 128014.0000, "min": 128014.0000, "p50": 128014.0000, "p95": 128014.0000, "p99": 128014.0000, "max": 128014.0000}, "size_culled": {"mean": 0.0000, "min": 0.0000, "p50": 0.0000, "p95": 0.0000, "p99": 0.0000, "max": 0.0000}},
+  "rendering": {"offscreen": false, "path": "visibility", "asset": "/Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf", "material_binning_requested": false, "post": true, "specular_ms": true, "upscaler_effective": "native-spatial", "tonemap": "aces-fit", "input_width_last": 1024, "input_height_last": 768, "views": 1, "frames_in_flight": 3, "gpu_failures": 0, "auto_exposure": false, "exposure_last": 1.000000, "edr": false, "display_headroom_last": 1.000000, "display_potential_headroom": 16.000000, "temporal_frames_total": 0, "native_frames_total": 96, "history_resets_total": 1, "binned_frames_total": 0, "generic_frames_total": 96, "feature_binned_frames_total": 0, "class_bins": 0, "class_overflow": 0, "guide_checks": 0, "shaded_pixels_last": 0, "reused_pixels_last": 0, "device_allocated_bytes_last": 3314417664, "engine_resource_bytes_last": 2793206081, "worker_device_allocated_bytes_last": 0, "worker_physical_footprint_last": 0, "worker_shared_bridge_bytes_last": 0, "parent_physical_footprint_last": 3817932384, "workers_spawned_total": 0, "workers_reaped_at_report": 0, "workers_peak_live": 0, "worker_failures": 0, "gpu_time_scope": "graphics_submission_span", "command_buffer_rebuilds_total": 3, "command_buffer_rebuilds_measured": 0, "mip_bias_last": 0.000000, "guide_failures": 0},
+  "lighting": {"shadows": "csm", "direct": "legacy", "gi": "off", "preset": "full", "experimental": true, "seed": 1, "sun_index": 0, "contact": false, "shadow_cache": false, "candidate_count": 8, "spatial_samples": 4, "gi_visibility_disabled": false, "gi_rays": 64, "checks": 0, "failures": 0, "full_lighting_denoise": "F13_SOURCE_UNVERIFIED", "reflections": "probes", "ao": "off", "denoise_requested": "off", "denoise_effective": "off", "denoise_fallback": "", "denoise_radiometric_domain": "not-requested", "denoise_native_production_qualified": false, "denoise_native_factory_requests": 0, "denoise_native_encoded_frames": 0, "probe_source": "analytic-environment", "atmosphere": false, "fog": false, "clouds": false, "cloud_full_rate": false, "fog_homogeneous": false, "reflection_corrupt": 0, "volume_corrupt": 0, "volume_oracle": ""},
+  "transparency": {"present": true, "requested": true, "effective": true, "reason": "", "transmission_requested": "auto", "transmission_effective": "probes", "pass_present": false, "rows": 0, "tile_width": 0, "tile_height": 0, "blended_instances_last": 0, "held_blend_materials_last": 0, "deferred_frames_total": 0, "covered_pixels_last": 0, "overflow_pixels_last": 0, "overflow_pixels_max": 0, "triangles_last": 0, "capped_triangles": 0, "capped_instances": 0, "capped_frames_total": 0, "unsorted_frames_total": 0, "deferred_draws": 0, "pyramid_levels": 0, "pyramid_width": 0, "pyramid_height": 0, "pyramid_bytes": 0, "pyramid_deferred_frames_total": 0, "opaque_depth_bytes": 0, "opaque_depth_deferred_frames_total": 0, "raster_transport_materials": 0, "raster_transport_instances": 0, "lag_resets": [], "lag_reset_count": 0, "order_shortfall_frames": 0, "order_shortfall_first_frame": null},
+  "particles": {"present": true, "requested": true, "effective": true, "reason": "", "sort": true, "capacity": 65536, "support": "approximated", "approximation": "collision_only_against_camera_visible_depth_thickness_window;collision_resting_contact_tolerance_1mm_put_back_on_surface;collision_against_tangent_plane_per_pixel;no_shadows_cast;not_in_tlas_reflections_or_gi;not_light_sources;no_local_light_di;lighting_isotropic_no_normal;sun_visibility_1_without_rt;additive_particles_add_no_in_scatter;additive_particles_do_not_raise_reactive_mask;no_decals_on_particles;no_motion_vectors;not_drawn_on_legacy_forward_path;full_pool_drops_counted", "alive_last": 0, "spawned_total": 0, "dropped_total": 0, "steps_total": 0, "first_step_frame": 0, "deferred_frames_total": 0, "checks": 0, "check_failures": 0, "sorted": false, "slices": 0, "drawn_last": 0, "collided_total": 0},
+  "decals": {"present": true, "requested": true, "effective": true, "inactive_reason": "", "support": "approximated", "approximation": "opaque_and_alpha_tested_receivers_only;absent_at_secondary_rt_hits;absent_on_legacy_forward_path;feature_lobes_not_modified_by_decals;volumetric_subsurface_walk_ignores_decal_base_color;inactive_with_tile_resolve_or_adaptive_shading;class_pipelines_compile_on_demand_with_material_binning;at_most_64_excess_dropped_counted;free_decals_under_hierarchy_or_motion_rejected_counted;overflow_fragments_plane_from_triangle_derivatives;decal_textures_isotropic_trilinear;emissive_decal_not_a_light;decal_emission_not_attenuated_by_coat;decal_normal_not_applied_to_clearcoat_or_anisotropy_direction;ddgi_irradiance_ignores_decal_normal;no_reactive_rule_for_moving_decals_metalfx_temporal", "count_last": 0, "tiles_touched_last": 0, "dropped_last": 0, "rejected_last": 0, "deferred_frames_total": 0, "unapplied_overflow_frames_total": 0, "checks": 0, "check_failures": 0},
+  "materials": {
+  "asset_unknown_extensions": [
+    "KHR_xmp"
+  ],
+  "base": {
+    "approximated": 0,
+    "implemented": 14,
+    "unsupported": 0
+  },
+  "count": 14,
+  "encodings": {
+    "approximated": 0,
+    "implemented": 0,
+    "unsupported": 0
+  },
+  "features": {
+    "approximated": 12,
+    "implemented": 0,
+    "unsupported": 0
+  },
+  "materials": [
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [],
+      "name": "Cloth Backdrop",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "RedTransTexture",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "YellowTrans",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "BlueTransWithMask",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "GreenMask",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "RedTransTextureRough",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "YellowTransRough",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "BlueTransWithMask",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "GreenMaskRough",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "RedTransTextureMetal",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "YellowTransMetal",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "GreenMaskMetal",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [
+        {
+          "approximation": "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;ao_fog_reconnection_sky_rays_see_glass_opaque;rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map",
+          "feature": "transmission",
+          "label": "ratified",
+          "source": "KHR_materials_transmission",
+          "support": "approximated",
+          "transport": "probes"
+        }
+      ],
+      "name": "BlueTransWithMask",
+      "unknown_extensions": [],
+      "warnings": []
+    },
+    {
+      "base": {
+        "approximation": "",
+        "feature": "base",
+        "label": "ratified",
+        "source": "glTF 2.0 core",
+        "support": "implemented"
+      },
+      "encodings": [],
+      "features": [],
+      "name": "LabelMaterial",
+      "unknown_extensions": [],
+      "warnings": []
+    }
+  ],
+  "schema": "phosphor.materials.v3",
+  "systems": [
+    {
+      "approximation": "collision_only_against_camera_visible_depth_thickness_window;collision_resting_contact_tolerance_1mm_put_back_on_surface;collision_against_tangent_plane_per_pixel;no_shadows_cast;not_in_tlas_reflections_or_gi;not_light_sources;no_local_light_di;lighting_isotropic_no_normal;sun_visibility_1_without_rt;additive_particles_add_no_in_scatter;additive_particles_do_not_raise_reactive_mask;no_decals_on_particles;no_motion_vectors;not_drawn_on_legacy_forward_path;full_pool_drops_counted",
+      "support": "approximated",
+      "system": "particles"
+    },
+    {
+      "approximation": "opaque_and_alpha_tested_receivers_only;absent_at_secondary_rt_hits;absent_on_legacy_forward_path;feature_lobes_not_modified_by_decals;volumetric_subsurface_walk_ignores_decal_base_color;inactive_with_tile_resolve_or_adaptive_shading;class_pipelines_compile_on_demand_with_material_binning;at_most_64_excess_dropped_counted;free_decals_under_hierarchy_or_motion_rejected_counted;overflow_fragments_plane_from_triangle_derivatives;decal_textures_isotropic_trilinear;emissive_decal_not_a_light;decal_emission_not_attenuated_by_coat;decal_normal_not_applied_to_clearcoat_or_anisotropy_direction;ddgi_irradiance_ignores_decal_normal;no_reactive_rule_for_moving_decals_metalfx_temporal",
+      "support": "approximated",
+      "system": "decals"
+    }
+  ],
+  "unknown_extensions": [
+    "KHR_xmp"
+  ]
+},
+  "overflow_skip": {"visibility":{"misses":0,"holds":0,"neutral_holds":0,"fallbacks":0,"measured_misses":0,"measured_holds":0,"measured_neutral_holds":0,"measured_fallbacks":0},"shadows":{"misses":0,"holds":0,"neutral_holds":0,"fallbacks":0,"measured_misses":0,"measured_holds":0,"measured_neutral_holds":0,"measured_fallbacks":0},"direct":{"misses":0,"holds":0,"neutral_holds":0,"fallbacks":0,"measured_misses":0,"measured_holds":0,"measured_neutral_holds":0,"measured_fallbacks":0},"misses":0,"holds":0,"neutral_holds":0,"fallbacks":0,"verdict":null}
+}

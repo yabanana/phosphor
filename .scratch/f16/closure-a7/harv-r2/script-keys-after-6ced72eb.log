@@ -1,0 +1,72 @@
+# F16 gates: UNEXPECTED_RESULT
+
+commit 6ced72eb22111fb96f38ce8daa9661f13fb7bb18 (dirty True); variant None
+
+| key | gate | state | pass | expectation met |
+|---|---|---|---|---|
+| dec-equal-features@unlit | DEC-1 | active | True | True |
+| decal-features-unlit-temporal | DEC-1 | active | True | True |
+| dec-normal | DEC-4 | active | True | True |
+| dec-overflow-normal/rig=decal-normal-plane | DEC-6 | active | True | True |
+| decal-normal-outside | DEC-3 | active | True | True |
+| decal-normal-plane-async | None | active | True | True |
+| decal-normal-plane-half | DEC-4 | active | True | True |
+| decal-normal-plane-mirrored | DEC-4 | active | True | True |
+| decal-normal-plane-rtrefl | None | active | True | True |
+| decal-normal-plane-transients | None | active | True | True |
+| decal-normal-resolve | None | active | True | True |
+| decal-features-binned | None | active | True | True |
+| decal-features-binned@guides | None | active | True | True |
+| decal-exact-all-guides | None | active | True | True |
+| decal-exact-all-guides@material | None | active | True | True |
+| dec-emission-guide | DEC-7 | active | True | True |
+| dec-emission-ssr | DEC-7 | active | True | True |
+| dec-texture | DEC-5 | active | True | True |
+| ras-volume-toggle@activation | None | active | True | True |
+| ras-volume-toggle@deferral | None | active | False | False |
+
+| gate | active | keys |
+|---|---|---|
+| OIT-1 | True | 6 |
+| OIT-2 | True | 1 |
+| OIT-3 | True | 2 |
+| OIT-4 | True | 3 |
+| OIT-5 | True | 4 |
+| OVF-1 | True | 12 |
+| PR-1 | True | 1 |
+| LIT-1 | True | 3 |
+| LIT-2 | True | 2 |
+| LIT-3 | True | 2 |
+| SHD-1 | True | 1 |
+| SHD-2 | True | 2 |
+| SHD-3 | True | 3 |
+| FOG-1 | True | 2 |
+| FOG-2 | True | 1 |
+| RAS-1 | True | 16 |
+| RAS-2 | True | 2 |
+| RAS-3 | True | 1 |
+| RAS-4 | True | 3 |
+| RAS-5 | True | 1 |
+| RAS-6 | True | 4 |
+| PYR-1 | True | 8 |
+| PAR-1 | True | 6 |
+| PAR-2 | True | 1 |
+| PAR-3 | True | 9 |
+| PAR-4 | True | 2 |
+| PAR-4b | True | 2 |
+| PAR-5 | True | 6 |
+| PAR-6 | True | 3 |
+| PAR-7 | True | 3 |
+| DEC-1 | True | 17 |
+| DEC-2 | True | 6 |
+| DEC-3 | True | 13 |
+| DEC-4 | True | 4 |
+| DEC-5 | True | 3 |
+| DEC-6 | True | 4 |
+| DEC-7 | True | 4 |
+| DEC-8 | True | 1 |
+| DEC-9 | True | 1 |
+| temporal | True | 6 |
+
+partial selection: 33 of 39 gate ids not judged
+UNEXPECTED_RESULT (exit 1)

@@ -37,25 +37,13 @@
         captures/ras-blended-pane@rt/engine.log: Transparency lit | transparency_lit_fs
         captures/ras-blended-pane@rt/engine.log: Transparency lit indexed | transparency_lit_fs
 
-== disc-after (round-2 archive: captures, script keys, extras, corpus columns): 636 logs read
-   D16-legacy: 534 miss lines in 84 logs, 12 distinct (label|function)
-          286  visibility_resolve|phx_exact::visibility_resolve
-           54  Visibility indexed overflow fallback|forward_surface_fs
-           46  Transparency lit|transparency_lit_fs
-           46  Transparency lit indexed|transparency_lit_fs
-           28  Visibility indexed overflow fallback (overflow skip)|forward_surface_fs
-           22  visibility_tile|visibility_tile
-           12  Forward v7|forward_fs_vc
-           12  Visibility indexed overflow fallback|forward_surface_fs_vc
-   D16-stack: 101 miss lines in 11 logs, 10 distinct (label|function)
-           30  visibility_lit_resolve|phx_exact::visibility_lit_resolve
-           25  visibility_resolve|phx_exact::visibility_resolve
-           11  Forward v7|forward_fs
-           11  visibility_tile|visibility_tile
-            6  Visibility indexed overflow fallback|forward_surface_lit_fs
-            5  Visibility indexed overflow fallback|forward_surface_fs
-            4  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
-            3  Transparency lit|transparency_lit_fs
+== disc-after (round-2 archive: captures, script keys, extras, corpus columns): 539 logs read
+   D16-legacy: 107 miss lines in 19 logs, 5 distinct (label|function)
+           60  visibility_resolve|phx_exact::visibility_resolve
+           15  Visibility indexed overflow fallback|forward_surface_fs
+           12  Transparency lit|transparency_lit_fs
+           12  Transparency lit indexed|transparency_lit_fs
+            8  Visibility indexed overflow fallback (overflow skip)|forward_surface_fs
    control-flag --debug-decals-corrupt: 5 miss lines in 5 logs, 1 distinct (label|function)
             5  material_lighting_guides|phx_decal::material_lighting_guides
    control-flag --debug-material-module: 14 miss lines in 6 logs, 2 distinct (label|function)
@@ -63,9 +51,9 @@
             4  visibility_lit_resolve|phx_exact_decal::visibility_lit_resolve
    control-pair: 4 miss lines in 4 logs, 1 distinct (label|function)
             4  Transparency burst|transparency_burst_fs
-   unjudged-diag (D16 functions): 12 miss lines in 6 logs, 2 distinct (label|function)
-            6  Transparency lit|transparency_lit_fs
-            6  Transparency lit indexed|transparency_lit_fs
+   other-tree: 10 miss lines in 7 logs, 2 distinct (label|function)
+            7  reflection_probe_only_lobe|reflection_probe_only_lobe
+            3  light_cluster_shade_lobe|light_cluster_shade_lobe
    unjudged-extra (class plan: MATERIAL_FEATURES 100): 23 miss lines in 1 logs, 17 distinct (label|function)
             5  visibility_lit_resolve|phx_exact::visibility_lit_resolve
             2  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
@@ -74,7 +62,7 @@
             1  material_lighting_guides|material_lighting_guides
             1  Indexed overflow DI guides|forward_di_receiver_guide_fs
             1  Forward v0|forward_fs
-            1  visibility_tile|visibility_tile
+            1  denoise_temporal_lobe|denoise_temporal_lobe
 
 == verify-after (the 8 plan runs): 8 logs read
    unjudged-extra (class plan: MATERIAL_FEATURES 100): 23 miss lines in 1 logs, 17 distinct (label|function)

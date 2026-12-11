@@ -1,0 +1,7 @@
+capture a rc=0
+capture b rc=0
+byte-identical
+total 456
+-rw-r--r--@ 1 danielsan  staff  201867 Dec 11 04:08 engine.png
+-rw-r--r--@ 1 danielsan  staff   25923 Dec 11 04:08 report.json
+defects rc=0

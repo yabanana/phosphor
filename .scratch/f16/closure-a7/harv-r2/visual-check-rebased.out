@@ -1,0 +1,10 @@
+bench 1: reference updated
+bench 2: reference updated
+bench 3: reference updated
+bench 4: reference updated
+bench 5: reference updated
+bench 6: reference updated
+bench 7: reference updated
+bench 8: reference updated
+visual check: all benches pass
+visual_check --update rc=0 03:53:25
