@@ -3890,3 +3890,42 @@ TEST_CASE("F16 R7 final review 2, item 2: a re-placed entity keeps its own route
         CHECK(w.store.rasterTransportInstances() == 1u);
     }
 }
+
+TEST_CASE("F16 R7 final review 2 (randomized invariants, A): a recycled id is decided after its previous incarnation left -- no fresh slot held whole on its placeholder") {
+    // Minimized from seed 493 of the randomized hold test: the new incarnation's placement was decided while the dead one's own record
+    // (the only CLEARCOAT) still counted in the union -- covered -- then the dead slot was freed, the union moved, and the fresh slot's
+    // first record (blended, transmissive: routed) was held whole on the zeroed placeholder, which names group 0 ("foreign group").
+    World w;
+    const u32 pane = w.library({"pane", false, true, false, 0u}); // TRANSMISSION in the union, group 0 (unused)
+    (void)pane;
+    w.store.setTransmissionRouting(true, false);
+    const EntityID a = w.instance(0);
+    {
+        MaterialComponent mc{};
+        mc.extension = std::make_shared<MaterialDescription>(describe(Row{"a", false, false, false, COAT}));
+        w.ecs.addComponent(a, std::move(mc));
+    }
+    syncChecked(w);
+    const u32 before = w.store.pipelineFeatureUnion();
+    REQUIRE((before & COAT) != 0u);
+    w.store.setBlendGate(true, before);       // both halves cover exactly the union with the dying entity's COAT
+    w.store.setRoutedBlendGate(true, before);
+    w.ecs.destroyEntity(a);
+    const EntityID b = w.instance(0);
+    REQUIRE(b == a);
+    {
+        MaterialComponent mc{};
+        mc.blend     = true;
+        mc.extension = std::make_shared<MaterialDescription>(describe(Row{"b", true, true, false, 0u}));
+        w.ecs.addComponent(b, std::move(mc));
+    }
+    syncChecked(w); // verify: no record held whole on a placeholder
+    CHECK(w.store.heldPlacementCount() == 1u); // the union without COAT is not covered: the routed placement waits
+    w.store.setBlendGate(true, w.store.releasedPipelineUnion());
+    w.store.setRoutedBlendGate(true, w.store.releasedPipelineUnion());
+    syncChecked(w);
+    CHECK(w.store.heldEditCount() == 0u);
+    CHECK(w.store.rasterTransportInstances() == 1u);
+    CHECK(w.store.blendedInstanceCount() == 1u);
+}
+

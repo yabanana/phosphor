@@ -1364,6 +1364,22 @@ struct SceneStore::Impl {
         // the slot it finds is the previous incarnation's: removed whatever the key, its own material slot freed (with its held state),
         // and nothing is drawn for it yet (applyRouteHold's prevMat).  Only the same incarnation keeps what it draws.
         const bool fresh = drawn && instances_[oldSlot].generation != ecs_->incarnation(e);
+        if (fresh) {
+            // The previous incarnation leaves first, so the decisions below see the store without it (randomized invariants: deciding
+            // the new placement while the dead one's own record still counted in the union, then freeing it, held the fresh slot's first
+            // record whole on its zeroed placeholder -- a record naming group 0).  Its held placement state goes with it.
+            Ent& old = ent_[e];
+            if (old.routeHeld) {
+                if (const auto it = std::find(heldEntities_.begin(), heldEntities_.end(), e); it != heldEntities_.end()) {
+                    *it = heldEntities_.back();
+                    heldEntities_.pop_back();
+                }
+                old.routeHeld = old.heldOwn = false;
+                old.heldMat   = NONE;
+                old.heldFlags = old.heldFeatures = 0u;
+            }
+            unplace(e); // its own material slot freed, with the slot's held state (freeMaterial)
+        }
         const u32 prevMat = drawn && !fresh ? instances_[oldSlot].materialIndex : NONE;
         applyRouteHold(e, nd, prevMat);
 
@@ -1372,8 +1388,8 @@ struct SceneStore::Impl {
         // routed rule (uses > 0), drawnCovered and every count then decide the entity's own edit as without the re-place.
         const u32 pin = nd.want && prevMat != NONE && ent_[e].slot != NONE && nd.key != od.key ? prevMat : NONE;
         if (pin != NONE) addUse(pin);
-        if (ent_[e].slot != NONE && (fresh || !nd.want || nd.key != od.key)) {
-            keepOwnSlot_ = !fresh && nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace)
+        if (ent_[e].slot != NONE && (!nd.want || nd.key != od.key)) {
+            keepOwnSlot_ = nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace; the same incarnation)
             unplace(e);
             keepOwnSlot_ = false;
         }
