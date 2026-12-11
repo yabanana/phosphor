@@ -3852,3 +3852,41 @@ TEST_CASE("F16 R7 final review 2, item 1: an id destroyed and created again in o
         }
     }
 }
+
+TEST_CASE("F16 R7 final review 2, item 2: a re-placed entity keeps its own route hold -- the use never transiently reaches 0") {
+    const auto ownSlot = [](const World& w, EntityID e) { return w.store.instances()[w.store.slotOf(e)].materialIndex; };
+    for (const int change : {0, 1, 2}) { // doubleSided flip, mirror flip, another mesh: a new bucket key
+        CAPTURE(change);
+        World w;
+        const u32 sphere = sphereMesh(w);
+        w.store.setTransmissionRouting(true, false);
+        const EntityID e = ownEntity(w, w.mesh, true, false); // blended, not transmissive: not routed
+        syncChecked(w);
+        REQUIRE(w.store.blendedInstanceCount() == 1u);
+        w.store.setRoutedBlendGate(false); // the routed half closed, the BLEND gate open
+        w.ecs.getComponent<MaterialComponent>(e).extension =
+            std::make_shared<MaterialDescription>(describe(Row{"own", true, true, false, 0u})); // transmission: a routed form added
+        syncChecked(w);
+        REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+        REQUIRE(w.store.rasterTransportInstances() == 0u);
+        if (change == 0) {
+            MaterialComponent& mc = w.ecs.getComponent<MaterialComponent>(e);
+            mc.doubleSided = !mc.doubleSided;
+        } else if (change == 1) {
+            TransformComponent& xf = w.ecs.getComponent<TransformComponent>(e);
+            xf.scale.x = -1.0f;
+            xf.updateMatrix();
+        } else {
+            w.ecs.getComponent<MeshInstanceComponent>(e).meshHandle = sphere;
+        }
+        syncChecked(w);
+        CHECK(w.store.heldRouteMaterialCount() == 1u);    // still held: the routed form is not drawn uncovered
+        CHECK(w.store.rasterTransportInstances() == 0u);
+        CHECK((w.store.materials()[ownSlot(w, e)].flags & MATERIAL_FLAG_BLEND) != 0u);
+        if (change == 0) CHECK((w.store.materials()[ownSlot(w, e)].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u);
+        w.store.setRoutedBlendGate(true);
+        syncChecked(w);
+        CHECK(w.store.heldEditCount() == 0u);
+        CHECK(w.store.rasterTransportInstances() == 1u);
+    }
+}

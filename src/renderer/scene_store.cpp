@@ -1367,6 +1367,11 @@ struct SceneStore::Impl {
         const u32 prevMat = drawn && !fresh ? instances_[oldSlot].materialIndex : NONE;
         applyRouteHold(e, nd, prevMat);
 
+        // R7 final review 2, item 2: an entity re-placed in this reconcile (a new bucket key) keeps drawing; its use of the material it is
+        // drawn with is pinned until its new slot holds a use (setInstance), so no use count transiently reaches 0 -- materialHold's
+        // routed rule (uses > 0), drawnCovered and every count then decide the entity's own edit as without the re-place.
+        const u32 pin = nd.want && prevMat != NONE && ent_[e].slot != NONE && nd.key != od.key ? prevMat : NONE;
+        if (pin != NONE) addUse(pin);
         if (ent_[e].slot != NONE && (fresh || !nd.want || nd.key != od.key)) {
             keepOwnSlot_ = !fresh && nd.want && mat_->has(e); // R7 final review: re-placed now, its own slot kept (unplace)
             unplace(e);
@@ -1385,6 +1390,7 @@ struct SceneStore::Impl {
         const bool kidsAffected = od.want != nd.want || od.neg != nd.neg || od.depth != nd.depth || oldSlot != en.slot;
         if (kidsAffected && en.firstChild != NONE) enqueueChildren(e);
         if (en.slot != NONE) writeRecords(e);
+        if (pin != NONE) removeUse(pin);
         syncLists(e);
         ent_[e].release = false; // R7 residual review 4
     }
