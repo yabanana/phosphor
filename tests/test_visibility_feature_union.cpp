@@ -3593,6 +3593,40 @@ TEST_CASE("F16.46 (WP UNION): the union-keyed owners' term of both halves of the
     CHECK(transparencyReady(c.readiness));
 }
 
+TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halves read the term, the control drops prewarm, wait and serve") {
+    const std::string oit    = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    const std::string serve  = withoutSpaces(readSource("src/platform/metal/feature_pipelines.h"));
+    REQUIRE_FALSE(oit.empty());
+    REQUIRE_FALSE(engine.empty());
+    REQUIRE_FALSE(serve.empty());
+    for (const char* owner : {"if(renderer_)ready=renderer_->unionPipelinesReady(target)&&ready;",
+                              "if(visibility_)ready=visibility_->unionPipelinesReady(*store_,target)&&ready;",
+                              "if(mesh_)ready=mesh_->unionPipelinesReady(target)&&ready;",
+                              "if(directLighting_)ready=directLighting_->unionPipelinesReady(*store_,target)&&ready;",
+                              "if(reflections_)ready=reflections_->unionPipelinesReady(target)&&ready;",
+                              "if(shadows_)ready=shadows_->unionPipelinesReady(*store_,target)&&ready;"}) {
+        CAPTURE(owner);
+        CHECK(countOf(oit, owner) == 1u);
+    }
+    CHECK(countOf(oit, "unionPipelinesReady(") == 6u);
+    // The term: a target equal to the current union covers; otherwise the owners' readiness, the control covering without either.
+    CHECK(countOf(oit, "constboolcover=unionOwnersCover(current,target,!unwaited&&f16UnionOwnersReady(target),unwaited);") == 1u);
+    CHECK(countOf(oit, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,f16UnionCover_);") == 1u);
+    CHECK(countOf(oit, "in.unionCover=f16UnionCover_;") == 1u);
+    CHECK(countOf(oit, "f16UnionCover_=f16UnionCover();") == 1u);
+    // The prewarm after the sync, skipped under the control, before the owners' twin prewarm (the target bases join the later bases).
+    CHECK(countOf(oit, "if(!transparency_||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_UNION_UNWAITED)return;") == 1u);
+    const size_t prewarm = oit.find("prewarmF16UnionOwners();//");
+    REQUIRE(prewarm != std::string::npos);
+    CHECK(prewarm < oit.find("visibility_->prewarmTransparentOverflow(gate);"));
+    CHECK(prewarm > oit.find("voidEngine::prepareF16OverflowSkip(){"));
+    // The control also drops the last final serve (PipelineCache::Options::featureLastFinal), and nothing else reads it.
+    CHECK(countOf(engine, "pipelineOptions.featureLastFinal=options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_UNION_UNWAITED;") == 1u);
+    CHECK(countOf(serve, "state.lastFinalServes=cache.featureLastFinal()&&") == 1u);
+    CHECK(countOf(oit + engine, "TRANSPARENCY_CORRUPT_UNION_UNWAITED") == 5u); // the term, the prewarm, the serve option, the UNION-GATE line (2)
+}
+
 TEST_CASE("F16.46 (WP UNION): the feature serve rules -- a final superset serves a shrunk union, never the union-0 base") {
     // featureMaskServes: lobes and the texture-transform marker may be a superset, the vertex-colour and decal markers must match.
     CHECK(featureMaskServes(TRANS | SHEEN, TRANS));

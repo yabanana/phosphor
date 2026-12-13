@@ -777,6 +777,10 @@ void Engine::run() {
     if (options_.debugBlendGateLag != 0u)
         std::printf("BLEND-GATE-LAG frames %u | lagged %llu | split %llu\n", options_.debugBlendGateLag, static_cast<unsigned long long>(f16LagClosed_),
                     static_cast<unsigned long long>(f16SplitSyncs_));
+    // F16.46 (WP UNION): the owners' term's evidence, on runs whose held deltas moved the pipeline union (or under its control).
+    if (f16UnionMoves_ != 0u || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED)
+        std::printf("UNION-GATE moving-syncs %llu | waited %llu | control %d\n", static_cast<unsigned long long>(f16UnionMoves_),
+                    static_cast<unsigned long long>(f16UnionWaits_), options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED ? 1 : 0);
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;

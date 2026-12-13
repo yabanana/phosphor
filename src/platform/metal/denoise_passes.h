@@ -24,6 +24,9 @@ public:
     /// F16 R7 (third review): requests and waits for the five specular lobe kernels of `featureMask` (0: nothing), the kernels configureLobe
     /// selects once the lobe guide of a scene whose featured materials are all routed at the load appears (a run-time activation).
     void prewarmLobe(u32 featureMask);
+    /// F16.46 (WP UNION): requests (never waits for) the five specular lobe kernels of `featureMask` (0: nothing) and answers whether each
+    /// is ready (renderer/feature_serve.h unionPipelineReady): the target union of a held delta (Engine::f16UnionOwnersReady).
+    bool lobeReady(u32 featureMask);
     /// True when this frame's specular denoiser runs the lobe-contract kernels.
     [[nodiscard]] bool lobeKernelsActive() const;
     std::array<rg::TextureRef,3> addDiffuseSignals(rg::RenderGraph&,std::array<rg::TextureRef,3> raw,

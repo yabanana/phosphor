@@ -73,6 +73,15 @@ public:
         return base;
     }
 
+    /// F16.46 (WP UNION): requests (never serves) the specialised pipeline of (slot, mask) and returns whether it is ready for the union
+    /// gate (unionPipelineReady: final, failed or usable under --debug-flexible-pipelines).  Mask 0 is the caller's base: ready.  The
+    /// owners' prewarm of the target union of a held delta that moves the pipeline union (Engine::f16UnionOwnersReady).
+    template <typename MakeDesc>
+    bool prewarmReady(PipelineCache& cache, u32 slot, u32 mask, MakeDesc&& makeDesc) {
+        if (mask == 0) return true;
+        const pipe::PipelineHandle h = handleFor(cache, slot, mask, makeDesc);
+        return unionPipelineReady(h != pipe::INVALID_PIPELINE, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
+    }
 
     /// F15.2 (ticket 21): requests the specialised pipeline AND the all-lobes reference of `slot`.  serve() asks for the all-lobes pipeline while the
     /// specialised one is not final yet (the first frame of an archive lookup), so the archive must hold it too: a harvest records both.
@@ -150,6 +159,16 @@ public:
         return cheap;
     }
     [[nodiscard]] size_t requests() const { return full_.size(); }
+    /// F16.46 (WP UNION): requests (never serves) the full kernel of `slot` when the target union needs it and returns whether it is
+    /// ready for the union gate (renderer/feature_serve.h unionPipelineReady); not needed: ready (the cheap kernel is exact).
+    template <typename MakeFull>
+    bool prewarmReady(PipelineCache& cache, u32 slot, bool transmissive, MakeFull&& makeFull) {
+        if (!transmissive) return true;
+        auto it = full_.find(slot);
+        if (it == full_.end()) it = full_.emplace(slot, cache.request(makeFull())).first;
+        const pipe::PipelineHandle h = it->second;
+        return unionPipelineReady(h != pipe::INVALID_PIPELINE, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
+    }
 
 private:
     std::unordered_map<u32, pipe::PipelineHandle> full_;

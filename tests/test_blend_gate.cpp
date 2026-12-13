@@ -1150,7 +1150,9 @@ const std::vector<std::string>& readinessAssignments() {
 
 bool gateOpenHolds(const std::string& body) {
     return eachOnce(body, readinessAssignments()) &&
-           endsWith(body, "returnblendGateOpen(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r);");
+           // F16.46 (WP UNION): and the union-keyed owners' term of the union it covers (f16UnionCover_).
+           endsWith(body, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,"
+                          "f16UnionCover_);");
 }
 
 const std::vector<std::string>& frameOrder() {
@@ -1334,10 +1336,13 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
                                    "flushF16ActivationFrame();if(!imageblockProbe_)returntrue;")));
     // (o) the allocation lines.
     const std::string beginBody = bodyAfter(lane, "voidEngine::beginF16BlendSync(){");
-    CHECK(startsWith(beginBody, "flushF16ActivationFrame();f16GateOpen_=f16BlendGateOpen();"));
+    // F16.46 (WP UNION): the owners' term first (both halves read it).
+    CHECK(startsWith(beginBody, "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
     CHECK_FALSE(startsWith(damage(damage(beginBody, "flushF16ActivationFrame();", ""), "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());",
                                   "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());flushF16ActivationFrame();"),
-                           "flushF16ActivationFrame();f16GateOpen_=f16BlendGateOpen();"));
+                           "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
+    CHECK_FALSE(startsWith(damage(beginBody, "f16UnionCover_=f16UnionCover();", ""),
+                           "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
     const std::string flushBody = bodyAfter(lane, "voidEngine::flushF16ActivationFrame(){");
     CHECK(flushHolds(flushBody));
     CHECK_FALSE(flushHolds(damage(flushBody, "+TemporalWorker::totalGpuAllocations()", "")));

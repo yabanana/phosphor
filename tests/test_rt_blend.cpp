@@ -830,7 +830,8 @@ bool sunServingHolds(const std::string& text) {
 }
 
 bool glassWalkHolds(const std::string& text) {
-    return countOf(text, "transmittedShadowCasters(") == 1u &&
+    // F16.46 (WP UNION): prepareFrame's choice and unionPipelinesReady's request of the glass walk for a held delta's target union.
+    return countOf(text, "transmittedShadowCasters(") == 2u &&
            text.find("const bool glass = (store.featureUnion() & MATERIAL_FEATURE_TRANSMISSION) != 0u;") == std::string::npos;
 }
 

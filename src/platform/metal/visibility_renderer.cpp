@@ -945,6 +945,59 @@ void VisibilityRenderer::prewarmTransparentOverflowFull(const SceneStore &store)
         if (bits != TRANSPARENCY_BLEND) overflowSkip_.prewarmTwin(adapter, base, TRANSPARENCY_BLEND); // reachable only (closing review, item 3)
     }
 }
+bool VisibilityRenderer::unionPipelinesReady(const SceneStore &store, u32 target) {
+    // F16.46 (WP UNION): the masks prepareFrame derives, from `target` instead of the applied union: the resolve sites (the legacy classes
+    // whenever they are served, the generic or adaptive dispatch, the tile path) and the overflow fallback.  The union does not say whether
+    // its subsurface is volumetric nor whether the walk runs: every form the target may take is requested and waited for (only the frames
+    // of a run-time union change pay for it).  The feature-class bins are not: while one is not final the frame binds the generic dispatch.
+    const u32 lobes = target & MATERIAL_FEATURES_ALL;
+    const u32 mask = forceAllLobes_ && lobes != 0u ? MATERIAL_FEATURES_ALL : lobes;
+    const u32 shadeMask = mask | (target & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR));
+    const u32 decalShade = shadeMask | (decalsApplied_ ? FEATURE_UNION_DECALS : 0u);
+    const u32 classShade = binning_ && !decalClassNoMarker_ ? decalShade : shadeMask;
+    const u32 fallbackShade = decalOverflowNoMarker_ ? shadeMask : decalShade;
+    const bool featureBins = binning_ && !forceAllLobes_ && mask != 0u;
+    const bool sss = subsurfaceAllowed_ && !tileResolve_ && (mask & MATERIAL_FEATURE_SUBSURFACE) != 0u;
+    const bool walkPossible = sss && walkWanted_ && walkRt_ && sssWalkLite_ != pipe::INVALID_PIPELINE;
+    struct Form { u32 so, sss; };
+    constexpr std::array<Form, 3> forms{{{0u, 0u}, {50u, 1u}, {100u, 2u}}};
+    const char *kernel = lighting_ ? "visibility_lit_resolve" : "visibility_resolve";
+    bool ready = true;
+    for (u32 k = 0; k < (walkPossible ? 3u : (sss ? 2u : 1u)); ++k) {
+        const Form f = forms[k];
+        const auto withSss = [&](pipe::PipelineDesc d) {
+            if (f.sss != 0u) d.constant(kSssConstant, pipe::ConstantType::UInt, f.sss);
+            return d;
+        };
+        if (!featureBins)
+            for (u32 i = 0; i < VISIBILITY_CLASSES; ++i)
+                ready = features_.prewarmReady(pipelines_, 100 + f.so + i, classShade, [&] {
+                            auto d = compute(kernel);
+                            d.constant(21, pipe::ConstantType::UInt, i);
+                            return withSss(d);
+                        }) && ready;
+        ready = features_.prewarmReady(pipelines_, 110 + f.so, decalShade,
+                                       [&] { return withSss(compute(adaptive_ ? "visibility_adaptive" : kernel)); }) && ready;
+        ready = features_.prewarmReady(pipelines_, 112 + f.so, fallbackShade, [&] { return fallbackDesc(f.sss); }) && ready;
+        if (fallbackShade != 0u)
+            overflowSkip_.addLaterBase(features_.request(pipelines_, 112 + f.so, fallbackShade, [&] { return fallbackDesc(f.sss); }));
+    }
+    if (tile_ != pipe::INVALID_PIPELINE)
+        ready = features_.prewarmReady(pipelines_, 111, shadeMask, [&] {
+                    auto d = compute("visibility_tile");
+                    d.kind = pipe::PipelineKind::Tile;
+                    d.output(0, rg::Format::R32Uint);
+                    return d;
+                }) && ready;
+    // The glass walk (full payload) serves a walk frame whose union carries transmitted casters (prepareFrame's sssWalk_ choice).
+    if (walkPossible && transmittedShadowCasters(lobes, transparencyEffective_, store.blendedInstanceCount(),
+                                                 transparencyEffective_ ? store.heldBlendInstanceCount() : 0u)) {
+        if (sssWalkGlass_ == pipe::INVALID_PIPELINE) sssWalkGlass_ = pipelines_.request(lighting::kernel("subsurface_walk_glass", true, false));
+        ready = unionPipelineReady(true, pipelines_.isFinal(sssWalkGlass_), pipelines_.failed(sssWalkGlass_),
+                                   pipelines_.fallbackOnlyUsable(sssWalkGlass_)) && ready;
+    }
+    return ready;
+}
 bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
 void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { overflowSkip_.setListBits(listBits); overflowSkip_.setFrame(skip, control, wanted); }
 bool VisibilityRenderer::transparentOverflowServed() const { return overflowSkip_.served(); }

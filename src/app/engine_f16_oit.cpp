@@ -13,6 +13,7 @@
 #include "platform/metal/metalfx_denoise.h"
 #include "platform/metal/particle_passes.h" // F16 ticket 33b
 #include "platform/metal/pipeline_cache.h"
+#include "platform/metal/reflection_passes.h" // F16.46 (WP UNION): f16UnionOwnersReady
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/shadow_passes.h"
 #include "platform/metal/temporal_worker.h"
@@ -355,7 +356,41 @@ bool Engine::f16BlendGateOpen() const {
             r.overflowMaterials = r.overflowMaterials && (overflowControl || !directLighting_ || directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
         }
     }
-    return blendGateOpen(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r);
+    // F16.46 (WP UNION): and the union-keyed owners of the union it covers (f16UnionCover_, set right before by beginF16BlendSync).
+    return blendGateOpenForUnion(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r, f16UnionCover_);
+}
+
+bool Engine::f16UnionOwnersReady(u32 target) {
+    // Every owner is asked (no short circuit): each request starts its compile on this frame.
+    bool ready = true;
+    if (renderer_) ready = renderer_->unionPipelinesReady(target) && ready;
+    if (visibility_) ready = visibility_->unionPipelinesReady(*store_, target) && ready;
+    if (mesh_) ready = mesh_->unionPipelinesReady(target) && ready;
+    if (directLighting_) ready = directLighting_->unionPipelinesReady(*store_, target) && ready;
+    if (reflections_) ready = reflections_->unionPipelinesReady(target) && ready;
+    if (shadows_) ready = shadows_->unionPipelinesReady(*store_, target) && ready;
+    return ready;
+}
+
+bool Engine::f16UnionCover() {
+    if (!transparency_) return true;
+    const u32 current = store_->pipelineFeatureUnion();
+    const u32 target  = transparentTargetUnion(transparentListFacts(options_.visibility, options_.transparency, *store_), current);
+    if (target == current) return true;
+    ++f16UnionMoves_;
+    const bool unwaited = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED;
+    const bool cover = unionOwnersCover(current, target, !unwaited && f16UnionOwnersReady(target), unwaited);
+    if (!cover) ++f16UnionWaits_;
+    LOG_INFO("UNION-GATE frame %u: target 0x%08x current 0x%08x owners %s", presentedFrames_, target, current,
+             unwaited ? "unwaited" : (cover ? "ready" : "waiting"));
+    return cover;
+}
+
+void Engine::prewarmF16UnionOwners() {
+    if (!transparency_ || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED) return;
+    const u32 current = store_->pipelineFeatureUnion();
+    const u32 target  = transparentTargetUnion(transparentListFacts(options_.visibility, options_.transparency, *store_), current);
+    if (target != current) (void)f16UnionOwnersReady(target);
 }
 
 u32 Engine::f16BlendGateUnion() const {
@@ -404,6 +439,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     in.pass            = transparency_->passReady();
     in.coverageSun     = !shadows_ || shadows_->coverageSunPrewarmed();
     in.coverageMap     = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
+    in.unionCover      = f16UnionCover_; // F16.46 (WP UNION): without it the half covers the current union only
     const RoutedGateComposition c = composeRoutedGate(in, [&](RoutedGateTerm term, u32 featureUnion, u32 listBits) {
         switch (term) {
         case RoutedGateTerm::Lit: return transparency_->litReadyFor(featureUnion, listBits);
@@ -420,6 +456,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
 void Engine::beginF16BlendSync() {
     // F16 ticket 22: right before the per-frame SceneStore::sync (after PipelineCache::beginFrame made this frame's compiles visible).
     flushF16ActivationFrame(); // the previous frame's whole-frame allocations, its graph compile included, when the lane marked it
+    f16UnionCover_ = f16UnionCover(); // F16.46 (WP UNION): both halves below read it
     f16GateOpen_   = f16BlendGateOpen();
     f16HeldBefore_    = store_->heldEditCount(); // F16 R7 residual: every held delta (BLEND edits, route edits, placements)
     f16AppliedBefore_ = store_->heldAppliedCount(); // R7 residual review 7: the applied ones
@@ -585,6 +622,7 @@ OverflowSkipReport Engine::overflowSkipNow() const {
 
 void Engine::prepareF16OverflowSkip() {
     if (!mesh_ || !visibility_) return;
+    prewarmF16UnionOwners(); // F16.46 (WP UNION): before the twin prewarm below (the target bases join the owners' later bases)
     const bool control = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     const u32 bits = transparentListBits(facts); // F16 ticket 24

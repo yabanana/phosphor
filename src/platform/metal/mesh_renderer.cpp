@@ -1,4 +1,5 @@
 #include "platform/metal/mesh_renderer.h"
+#include "renderer/feature_serve.h"
 
 #include <chrono>
 
@@ -243,6 +244,20 @@ void MeshRenderer::loadScene(const SceneStore& store, const GpuScene& scene) {
     structureVersion_ = store.structureVersion();
     ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
     prewarmAlphaVariants(store.vertexColorInUse(), store.textureTransformInUse()); // F16.43 (G43b review item 4)
+}
+
+bool MeshRenderer::unionPipelinesReady(u32 target) {
+    const bool vertexColor = (target & FEATURE_UNION_VERTEX_COLOR) != 0u, textureTransform = (target & FEATURE_UNION_TEXTURE_TRANSFORM) != 0u;
+    if (!options_.visibility || (!vertexColor && !textureTransform)) return true; // the plain alpha pipeline (loaded with the scene)
+    // The handle prepareFrame's alphaServed_ block looks up, requested the way it requests it (a frame-time request).
+    pipe::PipelineHandle& handle = vertexColor ? visibilityAlphaVC_[textureTransform ? 1u : 0u] : visibilityAlphaTT_;
+    if (handle == pipe::INVALID_PIPELINE) {
+        const pipe::PipelineDesc desc = visibilityRasterDesc(2, textureTransform);
+        handle = pipelines_.request(vertexColor ? pipe::forward::withVertexColor(desc) : desc);
+        LOG_INFO("ALPHA-VARIANT %s requested for a held union change (F16.46 WP UNION)",
+                 vertexColor ? (textureTransform ? "vertex-colour+texture-transform" : "vertex-colour") : "texture-transform");
+    }
+    return unionPipelineReady(true, pipelines_.isFinal(handle), pipelines_.failed(handle), pipelines_.fallbackOnlyUsable(handle));
 }
 
 u32 MeshRenderer::prewarmAlphaVariants(bool vertexColor, bool textureTransform) {

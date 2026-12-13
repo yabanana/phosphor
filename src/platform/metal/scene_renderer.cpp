@@ -387,6 +387,14 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     return bytes;
 }
 
+bool SceneRenderer::unionPipelinesReady(u32 target) {
+    // prepareFrame's serve: the same slot and union-0 descriptor (the variant it chose last).
+    const pipe::forward::Variant variant = pipe::forward::variantAt(variantIndex_);
+    return featurePipelines_.prewarmReady(pipelines_, genericOnly_ ? 1000u : variantIndex_, target, [&] {
+        return genericOnly_ ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb) : pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt_);
+    });
+}
+
 void SceneRenderer::addPassesToGraph(rg::RenderGraph& graph, GpuDrivenMode mode,
                                      const std::function<rg::BufferRef(rg::RenderGraph&)>& afterCull) {
     using namespace rg;

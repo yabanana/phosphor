@@ -156,6 +156,10 @@ class VisibilityRenderer {
     /// for that base (each SSS offset the frames can take) and for its skip twins with every reachable gate value, so neither the first
     /// frames nor an un-routing edit serve a hold (a union-0 twin, no extension lobes).  Nothing for union 0 (the load's base serves).
     void prewarmTransparentOverflowFull(const SceneStore &store);
+    /// F16.46 (WP UNION): requests (never serves) the union-keyed pipelines prepareFrame serves for the pipeline union `target` (a held
+    /// delta's, Engine::f16UnionOwnersReady) and answers whether each is ready (renderer/feature_serve.h unionPipelineReady).  The overflow
+    /// fallback's target bases join the skip owner's later bases (their twins: the gate's overflow terms).
+    bool unionPipelinesReady(const SceneStore &store, u32 target);
     /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
     [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const {
         return {overflowSkip_.misses(), overflowSkip_.holds(), overflowSkip_.fallbacks(), 0u, overflowSkip_.abandoned()};
