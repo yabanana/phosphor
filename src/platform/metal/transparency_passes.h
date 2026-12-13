@@ -205,6 +205,9 @@ private:
     };
     /// The pair of (litMask_, listBits_), null before it is requested.
     [[nodiscard]] const LitPipelines* litPipelines() const;
+    /// F16.46 (WP UNION): the pair the frame draws -- litPipelines() once final, else a final cached pair of the same list bits whose union
+    /// covers litMask_ (a union that shrank at run time), else litPipelines().
+    [[nodiscard]] const LitPipelines* servedLitPipelines() const;
     [[nodiscard]] pipe::PipelineHandle litMeshHandle() const;
     [[nodiscard]] pipe::PipelineHandle litIndexedHandle() const;
     /// While present: selects the transparent light list, uploads it and its FrameConstants copy when it differs from the

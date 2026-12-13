@@ -16,10 +16,15 @@
 namespace phosphor {
 
 /// Whether a pipeline specialised for `servedMask` serves a frame whose mask is `mask` with the right shading: its lobes include the
-/// frame's, its texture-transform marker is set when the frame's is, and every other marker (vertex colour, decals) is equal.
-[[nodiscard]] inline bool featureMaskServes(u32 servedMask, u32 mask) {
+/// frame's, its texture-transform marker is set when the frame's is, and every other marker (vertex colour, decals) is equal.  Two
+/// bindings follow the lobes, so they must agree: a lobe-free mask binds no lobe guide (a pipeline with lobes writes it: the visibility
+/// resolve, the DI guide producers and receivers), so its pipeline has no lobe either; and `exactLobes` lists the bits whose resources
+/// the caller sizes from the frame's mask (the specular denoiser's history carries the transmission endpoints only with TRANSMISSION).
+[[nodiscard]] inline bool featureMaskServes(u32 servedMask, u32 mask, u32 exactLobes = 0u) {
     constexpr u32 superset = MATERIAL_FEATURES_ALL | FEATURE_UNION_TEXTURE_TRANSFORM;
     if ((servedMask & ~superset) != (mask & ~superset)) return false;
+    const u32 servedLobes = servedMask & MATERIAL_FEATURES_ALL, lobes = mask & MATERIAL_FEATURES_ALL;
+    if ((servedLobes == 0u) != (lobes == 0u) || (servedLobes & exactLobes) != (lobes & exactLobes)) return false;
     return (servedMask & mask & superset) == (mask & superset);
 }
 

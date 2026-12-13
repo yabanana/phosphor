@@ -3605,6 +3605,14 @@ TEST_CASE("F16.46 (WP UNION): the feature serve rules -- a final superset serves
     CHECK_FALSE(featureMaskServes(TRANS | FEATURE_UNION_DECALS, TRANS));
     CHECK_FALSE(featureMaskServes(TRANS | SHEEN, TRANS | FEATURE_UNION_DECALS));
     CHECK(featureMaskServes(MATERIAL_FEATURES_ALL | FEATURE_UNION_DECALS, SHEEN | FEATURE_UNION_DECALS));
+    // A lobe-free mask binds no lobe guide: only a lobe-free pipeline serves it (texture-transform superset allowed); and back.
+    CHECK_FALSE(featureMaskServes(SHEEN | FEATURE_UNION_TEXTURE_TRANSFORM, FEATURE_UNION_TEXTURE_TRANSFORM));
+    CHECK(featureMaskServes(FEATURE_UNION_TEXTURE_TRANSFORM, 0u));
+    CHECK_FALSE(featureMaskServes(FEATURE_UNION_TEXTURE_TRANSFORM, SHEEN));
+    // exactLobes (the specular denoiser: TRANSMISSION sizes its history) must agree.
+    CHECK_FALSE(featureMaskServes(TRANS | SHEEN, SHEEN, MATERIAL_FEATURE_TRANSMISSION));
+    CHECK(featureMaskServes(TRANS | SHEEN, TRANS, MATERIAL_FEATURE_TRANSMISSION));
+    CHECK(featureMaskServes(TRANS | SHEEN | VOLUME, TRANS | SHEEN, MATERIAL_FEATURE_TRANSMISSION));
     // featureServeChoice: the order of FeaturePipelines::serve.
     FeatureServeState s;
     CHECK(featureServeChoice(s) == FeatureServe::Base);

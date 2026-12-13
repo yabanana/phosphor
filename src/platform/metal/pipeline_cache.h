@@ -80,6 +80,9 @@ public:
         // results N frames late (pipe::PipelineRegistry::setPublishDelay; waits are exempt).  0: off.
         u32         publishDelay   = 0;
         pipe::PipelineRegistry::DelayChosenFn publishDelayChosen = nullptr;
+        // F16.46 (WP UNION): FeaturePipelines::serve binds a slot's last final pipeline for a smaller union while the new one compiles
+        // (renderer/feature_serve.h); false under --debug-transparency-corrupt union-unwaited (the state before WP UNION).
+        bool        featureLastFinal = true;
     };
 
     PipelineCache(MetalContext& context, const Options& options);
@@ -116,6 +119,8 @@ public:
     [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return registry_.isFinal(h); }
     /// True when the entry's compilation failed (no final object will come).  F16 R7 (third closing review, item 5) reads it too; an
     /// out-of-range handle is not failed.
+    /// F16.46 (WP UNION): Options::featureLastFinal.
+    [[nodiscard]] bool featureLastFinal() const { return options_.featureLastFinal; }
     [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return h < registry_.size() && registry_.state(h) == pipe::PipelineState::Failed; }
     /// F16 R7 (third closing review, item 5): what waitFinal() accepts besides a final object -- under fallbackOnly
     /// (--debug-flexible-pipelines: the final object never replaces the fallback) a usable object.

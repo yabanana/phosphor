@@ -5,6 +5,7 @@
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_registry.h"
 #include "platform/metal/pipeline_cache.h"
+#include "renderer/feature_serve.h"
 
 #include <unordered_map>
 
@@ -40,22 +41,38 @@ public:
         const u32 lobes = mask & MATERIAL_FEATURES_ALL;
         const u32 tt = mask & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR); // both markers ride along
         const pipe::PipelineHandle spec = handleFor(cache, slot, mask, makeDesc);
-        if (cache.isFinal(spec)) return spec;
+        FeatureServeState state;
+        state.specFinal = cache.isFinal(spec);
         pipe::PipelineHandle all = pipe::INVALID_PIPELINE;
-        if (lobes != 0 && lobes != MATERIAL_FEATURES_ALL) {
+        if (!state.specFinal && lobes != 0 && lobes != MATERIAL_FEATURES_ALL) {
             all = handleFor(cache, slot, MATERIAL_FEATURES_ALL | tt, makeDesc);
-            if (cache.isFinal(all)) return all;
+            state.allValid = true;
+            state.allFinal = cache.isFinal(all);
         }
+        // F16.46 (WP UNION): the slot's last final pipeline when it serves this mask (renderer/feature_serve.h: a union that shrank at
+        // run time -- a removal, a load, a rebuild -- keeps it, never the union-0 base, while the new specialisation compiles).
+        const auto last = lastFinal_.find(slot);
+        state.lastFinalServes = cache.featureLastFinal() && last != lastFinal_.end() && featureMaskServes(last->second.mask, mask, exactLobes_) &&
+                                cache.isFinal(last->second.handle);
         // Render pipelines get a flexible fallback object while they compile;
         // compute pipelines get nothing (binding a null compute pipeline crashes
         // the driver). Until one of the two has an object, the scene's base
         // pipeline (no extension lobes) serves those frames, counted as a
         // fallback use (transient after a load or a feature toggle).
-        if (cache.available(spec)) return spec;
-        if (all != pipe::INVALID_PIPELINE && cache.available(all)) return all;
+        state.specAvailable = !state.specFinal && cache.available(spec);
+        state.allAvailable  = state.allValid && !state.allFinal && cache.available(all);
+        switch (featureServeChoice(state)) {
+        case FeatureServe::Spec: return remember(slot, mask, spec);
+        case FeatureServe::AllLobes: return remember(slot, MATERIAL_FEATURES_ALL | tt, all);
+        case FeatureServe::LastFinal: return last->second.handle;
+        case FeatureServe::SpecFlexible: return spec;
+        case FeatureServe::AllFlexible: return all;
+        case FeatureServe::Base: break;
+        }
         cache.noteFallbackUse("feature pipelines (material union)");
         return base;
     }
+
 
     /// F15.2 (ticket 21): requests the specialised pipeline AND the all-lobes reference of `slot`.  serve() asks for the all-lobes pipeline while the
     /// specialised one is not final yet (the first frame of an archive lookup), so the archive must hold it too: a harvest records both.
@@ -76,8 +93,25 @@ public:
 
     /// Requests issued so far (tests / logs).
     [[nodiscard]] size_t requests() const { return handles_.size(); }
+    /// F16.46 (WP UNION): the lobe bits whose resources the caller sizes from the frame's mask (featureMaskServes' exactLobes): the slot's
+    /// last final pipeline serves a smaller union only when they are equal.
+    void setExactLobes(u32 lobes) { exactLobes_ = lobes; }
 
 private:
+    u32 exactLobes_ = 0;
+    // F16.46 (WP UNION): the last final pipeline serve() bound per slot, with the mask it is specialised for.
+    struct LastFinal {
+        u32 mask = 0;
+        pipe::PipelineHandle handle = pipe::INVALID_PIPELINE;
+    };
+    pipe::PipelineHandle remember(u32 slot, u32 mask, pipe::PipelineHandle h) {
+        LastFinal& last = lastFinal_[slot];
+        last.mask   = mask;
+        last.handle = h;
+        return h;
+    }
+    std::unordered_map<u32, LastFinal> lastFinal_;
+
     template <typename MakeDesc>
     pipe::PipelineHandle handleFor(PipelineCache& cache, u32 slot, u32 mask, MakeDesc& makeDesc) {
         const u64 key = (u64(slot) << 32) | mask;

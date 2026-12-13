@@ -6,6 +6,7 @@
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/pipeline_cache.h"
+#include "renderer/feature_serve.h"
 #include "renderer/scene_extract.h"
 #include "renderer/transparency_bindings.h"
 
@@ -80,19 +81,35 @@ const TransparencyPasses::LitPipelines* TransparencyPasses::litPipelines() const
     return nullptr;
 }
 
+const TransparencyPasses::LitPipelines* TransparencyPasses::servedLitPipelines() const {
+    // F16.46 (WP UNION): the pair of (litMask_, listBits_) once final; while it compiles, a final pair of the same list bits whose union
+    // covers litMask_ (renderer/feature_serve.h featureMaskServes: a union that shrank at run time -- a removal or a revert no gate holds
+    // -- keeps drawing with the pair it had, never skipping the draw); otherwise the exact pair (litReady: not ready).  Pairs stay cached,
+    // so is their RT tables (RtRenderConsumer keeps them per pipeline).  Not under union-unwaited (PipelineCache::featureLastFinal).
+    const LitPipelines* exact = litPipelines();
+    const auto final = [&](const LitPipelines& pair) {
+        return pipelines_.isFinal(pair.mesh) && pipelines_.render(pair.mesh) != nullptr && pipelines_.isFinal(pair.indexed) &&
+               pipelines_.render(pair.indexed) != nullptr;
+    };
+    if (exact == nullptr || final(*exact) || !pipelines_.featureLastFinal()) return exact;
+    for (const LitPipelines& pair : lit_)
+        if (&pair != exact && pair.bits == listBits_ && featureMaskServes(pair.mask, litMask_) && final(pair)) return &pair;
+    return exact;
+}
+
 pipe::PipelineHandle TransparencyPasses::litMeshHandle() const {
     if (burst_) return burstMesh_; // F16 ticket 12: --debug-oit-burst draws the transparent stream with the burst pipeline
-    const LitPipelines* pair = litPipelines();
+    const LitPipelines* pair = servedLitPipelines();
     return pair != nullptr ? pair->mesh : pipe::INVALID_PIPELINE;
 }
 
 pipe::PipelineHandle TransparencyPasses::litIndexedHandle() const {
-    const LitPipelines* pair = litPipelines();
+    const LitPipelines* pair = servedLitPipelines();
     return pair != nullptr ? pair->indexed : pipe::INVALID_PIPELINE;
 }
 
 bool TransparencyPasses::litReady() const {
-    const LitPipelines* pair = litPipelines();
+    const LitPipelines* pair = servedLitPipelines();
     if (pair == nullptr || !litZeros_ || !litColour_ || !litDepth_) return false;
     // F16 ticket 12 (--debug-oit-burst): the burst pipeline replaces the lit mesh pipeline of the transparent stream; final-only too.
     if (burst_ && !(pipelines_.isFinal(burstMesh_) && pipelines_.render(burstMesh_) != nullptr)) return false;
