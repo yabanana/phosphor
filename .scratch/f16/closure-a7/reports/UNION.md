@@ -48,7 +48,27 @@ Exploratory run under CPU load (24 busy loops, as in EXCL; not a battery step; `
 **Open items**
 - An unheld union GROWTH has no final superset. This is an opaque library edit that adds a lobe at run time; SceneStore holds only BLEND and routed deltas. It still serves the all-lobes reference when that is final, or else the counted union-0 base (`feature_pipelines.h:81-83`). This is outside R7's held-delta scope. Loads wait for their pipelines, and a run-time rebuild re-holds every BLEND bit (`scene_store.h:317`).
 - SceneRenderer serves the forward pipeline on the visibility path, where it is never encoded (`scene_renderer.cpp:373`). That fallback was counted, so it is now waited for.
-- `--debug-pipeline-delay` delays only BLEND-form pipelines (`transparent_list.cpp:14`). The -d3 rigs therefore lengthen the hold through the BLEND terms, not through the union owners.
-- In the battery's warm runs the owners' term never closed the gate (waited 0). The prewarm on the edit's frame makes the target final by the next sync. Closing is shown only under CPU load (above).
-- o7-tt (R7 step 69) depends on the compiler cache. `r7-o7-hold.sh`'s 930-frame warm-up assumes a 900-frame bound, but the testbench fails a hold after `LateApplyBound` = 400 frames (`transparency_validation.cpp:1212`, `:2830`). This is R7's rig and is left unchanged.
+- `--debug-pipeline-delay` delays only BLEND-form pipelines (`transparent_list.cpp:14`). The -d3 rigs therefore lengthen the hold through the BLEND terms, not through the union owners. Closed by follow-up A (below).
+- In the battery's warm runs the owners' term never closed the gate (waited 0). The prewarm on the edit's frame makes the target final by the next sync. Closing is shown only under CPU load (above). Closed by follow-up A: the owner-delay rigs wait 12 syncs.
+- o7-tt (R7 step 69) depends on the compiler cache. `r7-o7-hold.sh`'s 930-frame warm-up assumes a 900-frame bound, but the testbench fails a hold after `LateApplyBound` = 400 frames (`transparency_validation.cpp:1212`, `:2830`). This is R7's rig and is left unchanged. Follow-up B primes the met cases (below).
 - Under CPU load the union rigs judge the load's own fallbacks (warm-up 20). This is a limit of the rig, not a defect of the union handling.
+
+**Follow-ups A and B** (orchestrator, before the merge; 9a7cfb33, 99ae8236, 21ba002d; final binary sha256 fff1c1f4, `build/union.noindex/final-fu`)
+- A1, `--debug-pipeline-delay-scope blend|union` (TEST): `union` makes the delay pick `unionKeyedFormDesc`: a non-zero material-feature (22), texture-transform (26) or vertex-colour (27) constant, never a BLEND form. Default `blend` keeps `transparencyBlendFormDesc`, so the R7 -delay rigs are unchanged. The scope needs `--debug-pipeline-delay N`, which already rejects `--pipeline-sync`. Under `union` the run prints `PIPELINE-DELAY-SCOPE union`. New doctest (chooser, registry delay, parse rules, engine wiring) plus 6 mutations of the chooser and the parser, all caught.
+- A2-A4, rigs U9-U12 (delay 12, SV + async as D1). The judge also needs the scope line, waited >= 12, applied >= edit + 12, owners ready at the apply, and fallback draws > 0 in the controls. Judge tests were written first (6 failures before the judge change), 10/10 after; 5 judge mutations caught.
+
+| rig | verdict | evidence |
+|---|---|---|
+| sheen-new-owner-delay | GREEN | UNION-GATE moving 13, waited 12; owners waiting 30-41, ready 42; applied 42 (held 13); measured fallbackDraws 0 |
+| sheen-new-owner-delay-control | FAILS-AS-REQUIRED | applied 30 unwaited, control 1, fallbackDraws 43, OVERFLOW-SKIP FAIL, last fallback 46 >= 29 |
+| tt-new-owner-delay | GREEN | waited 12, ready at 42, applied 42, measured fallbackDraws 0 |
+| tt-new-owner-delay-control | FAILS-AS-REQUIRED | applied 30, fallbackDraws 137 (feature union, alpha TT, shadow receiver, skip twins), last fallback 46 |
+The union scope also delays the load's run-time union requests. That gives counted current-union fallbacks in frames 0-12 (last 12 < edit 29), all inside the 20-frame warm-up.
+- B, `r7-o7-hold.sh`: every met case first runs once untimed (`R7-O7-PRIME`, same binary and arguments, `<case>.prime.log/.json`, not judged); the header says why. LateApplyBound and the testbench are unchanged. In this batch the cache was warm, so the primes applied at 29-32 (o7-tt at 32) and the -delay primes at 330-331. The three unprimed -control cases ran after their primed -delay case on a warm cache and still FAIL-AS-REQUIRED (allocations 6, applied 330/331).
+- Results:
+  - UNION: 12/12 (the 8 earlier rigs unchanged).
+  - R7: 78/78, 0 RED (all 18 o7 cases, including o7-tt, and the -delay / -d3 rigs).
+  - Identity vs ba7c1ccc: row 7 4/4, arm-b 7/7, f16_check subset 1147/1147 identical; PIPECMP 0 differing; 0 UNION-GATE lines.
+  - Release doctests: 2105 passed, 0 failed, 1 skipped (the env-gated decal sweep; 19,374,453 assertions). ctest `pipeline|archive|filter` 4/4.
+  - `f16_closure_merge.py`: 432 steps from 17 fragments; check-manifest 0 problems. The 46c files were restored and not committed.
+- Open: B cannot be shown on a cold cache without clearing the system Metal cache, which was not done. Priming makes the judged run warm by construction.
