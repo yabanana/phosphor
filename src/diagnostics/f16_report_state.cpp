@@ -39,7 +39,7 @@ void fillF16ReportState(const LaunchOptions& o, const F16SceneFacts& facts, Benc
         t.reason = transparencyReason(o, facts.visibilityPath);
         t.effective = t.reason.empty();
         t.blendedInstancesLast = facts.blendedInstances;     // F16 ticket 06: SceneStore::blendedInstanceCount()
-        t.heldBlendMaterialsLast = facts.heldBlendMaterials; // SceneStore::heldBlendMaterialCount()
+        t.heldBlendMaterialsLast = facts.heldBlendMaterials; // SceneStore::heldBlendMaterialCount() + strippedBlendMaterialCount()
         t.transmissionRequested = transmissionTransportName(o.transmission);
         t.transmissionEffective = transmissionTransportName(effectiveTransmission(o.transmission, facts.rtActive));
     }

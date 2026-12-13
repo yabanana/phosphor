@@ -147,7 +147,9 @@ bool Engine::finishF16Oit() {
 
 void Engine::warnF16OpaqueBlend() {
     // Applied + held: with the BLEND gate closed the instances of a blended material are held, not applied (ticket 06).
-    const std::string text = f16OpaqueBlendWarning(options_, options_.visibility, store_->blendedInstanceCount() + store_->heldBlendInstanceCount());
+    // F16.46 (WP UNION) review round 3 (L1): plus the instances whose BLEND never arrives (stripped without the module, not held).
+    const std::string text = f16OpaqueBlendWarning(options_, options_.visibility,
+                                                   store_->blendedInstanceCount() + store_->heldBlendInstanceCount() + store_->strippedBlendInstanceCount());
     if (!text.empty()) LOG_WARN("%s", text.c_str());
 }
 

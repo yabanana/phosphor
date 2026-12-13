@@ -223,6 +223,14 @@ struct SceneStore::Impl {
     bool routedDepthCopy_ = true;
     std::vector<u8>  heldRoute_;
     std::vector<u32> heldBits_;
+    // F16.46 (WP UNION) review round 3 (L1): setBlendNeverArrives -- the BLEND bit never reaches a record (no Transparency module: the
+    // engine draws no BLEND form for the whole run, ticket 06).  stripBlend_ (parallel to materials_) marks the records whose desired BLEND
+    // bit is stripped, stripCount_ counts them; nothing waits for it, so they are not held (heldBlend_ stays clear) and every other bit
+    // of the record applies at once.  A setting, like the gate: kept across clear().
+    bool blendNever_ = false;
+    std::vector<u8> stripBlend_;
+    u32 stripCount_ = 0;
+    std::vector<u8> editedNow_; // review round 3 (N): sync()'s per-sync scratch of the materials edited in it (kept capacity)
     // R7 residual review 6: a held edit that keeps its form (keepForm) is held WHOLE -- its applied record, extension group and transform
     // block keep their previous content (never the old flags with the new data); heldData_ holds the desired record and the content the
     // apply writes.  A group or block the desired record needs is allocated at the edit (the activation frame), referenced at the apply.
@@ -386,6 +394,7 @@ struct SceneStore::Impl {
         growVector(matTt_, n);
         growVector(materialUses_, n);
         growVector(heldBlend_, n);
+        growVector(stripBlend_, n);
         growVector(heldRoute_, n);
         growVector(heldBits_, n);
         materials_.resize(n);
@@ -394,6 +403,7 @@ struct SceneStore::Impl {
         matTt_.resize(n, NONE);
         materialUses_.resize(n, 0u);
         heldBlend_.resize(n, u8{0});
+        stripBlend_.resize(n, u8{0});
         heldRoute_.resize(n, u8{0});
         heldBits_.resize(n, 0u);
         matCap_        = newCap;
@@ -645,10 +655,11 @@ struct SceneStore::Impl {
         return nullptr;
     }
     // Review round 2 (P2, P1): while building, a delta of a held kind -- a BLEND add (`newlyBlend`) or a routed form added to the drawn
-    // form -- whose pipeline bits DIFFER from that form keeps the form and is held whole, unless both halves cover every union: the union
-    // is partial during the build, so whether the delta moves it (either way: a shrink changes the served masks too -- a lobe-free mask
-    // keeping only marker bits, exact lobes, a served slot) is known only at the end-of-sync release of the whole held set (releaseHeld),
-    // which applies it under a half open for the exact union it leaves.  Equal bits never move the union through the record itself.
+    // form -- that may move the union keeps the form and is held whole, unless both halves cover every union: the union is partial during
+    // the build, so whether the delta moves it (either way: a shrink changes the served masks too -- a lobe-free mask keeping only marker
+    // bits, exact lobes, a served slot) is known only at the end-of-sync release of the whole held set (releaseHeld), which applies it
+    // under a half open for the exact union it leaves.  Review round 3 (V): "may move" is a bit new to the union drawn before the rebuild
+    // or a bit of the drawn form the delta removes (round 2 held any difference); equal bits never move the union through the record.
     // `ownDrawn`: an entity's own record drawn before the rebuild -- also whenever its placement would wait for the delta (applyRouteHold:
     // a routed record the routed half does not cover, or a BLEND add the BLEND gate does not), whatever the bits: such a placement held
     // ("drawn late") freed the drawn own record, whose bits then left the union under closed halves (the randomized invariants, both
@@ -659,7 +670,11 @@ struct SceneStore::Impl {
     [[nodiscard]] bool buildHoldsWhole(const GPUMaterial& drawn, const GPUMaterial& in, bool newlyBlend, bool ownDrawn) const {
         if (!building_ || buildGrowthCovered() || !(newlyBlend || routeFormAdded(drawn, in))) return false;
         if (debugRebuildUnroute_) return growsBuildUnion(in);
-        if (pipelineFeatures(in) != pipelineFeatures(drawn)) return true;
+        // Review round 3 (V): a growth of the union drawn before the rebuild, or a bit the drawn form had and the delta removes -- whether
+        // another record keeps it is known only at the end of the build.  A bit the delta adds that the drawn union has stays in the union
+        // after the build (the record carries it): it cannot move the union, so ticket 22's strip applies (P1: a new index's lobe new to
+        // the union grows it; P2: a lobe removed).
+        if (growsBuildUnion(in) || removedBits(drawn, in)) return true;
         // (while building the covers below decide on the record's own bits: the union argument is not read)
         return ownDrawn && routed(in) && (!(routeCovered(in, 0u) || drawnCovered(in, 0u)) || (newlyBlend && !blendCovered(0u, &in)));
     }
@@ -693,6 +708,17 @@ struct SceneStore::Impl {
         if (!movesUnion(unionAfter)) return routedUnion_ == ~0u || unionAfter == routedUnion_;
         return routedUnion_ == ~0u && (blendCount_ == 0u || blendCoversEvery());
     }
+    // Review round 3 (V): the pipeline bits (features and the texture-transform marker) record `from` has and `to` lacks.
+    [[nodiscard]] static bool removedBits(const GPUMaterial& from, const GPUMaterial& to) {
+        return (pipelineFeatures(from) & ~pipelineFeatures(to)) != 0u;
+    }
+    // Review round 3 (L1): `in` without MATERIAL_FLAG_BLEND when the bit never arrives (`scratch` holds the copy), else `in`.
+    [[nodiscard]] const GPUMaterial& neverBlend(const GPUMaterial& in, GPUMaterial& scratch) const {
+        if (!blendNever_ || (in.flags & MATERIAL_FLAG_BLEND) == 0u) return in;
+        scratch = in;
+        scratch.flags &= ~MATERIAL_FLAG_BLEND;
+        return scratch;
+    }
     // A held record's desired form: the applied record with the held ROUTE_FORM_BITS.
     [[nodiscard]] GPUMaterial desiredRecord(u32 idx) const {
         if (const auto it = heldData_.find(idx); it != heldData_.end()) return it->second.record; // R7 residual review 6: held whole
@@ -705,7 +731,11 @@ struct SceneStore::Impl {
     struct MaterialHold {
         bool hold = false, routeHold = false, keepForm = false;
     };
-    [[nodiscard]] MaterialHold materialHold(u32 idx, const GPUMaterial& in) const {
+    [[nodiscard]] MaterialHold materialHold(u32 idx, const GPUMaterial& desired) const {
+        // Review round 3 (L1): with BLEND never arriving the decision is the one of the record without the bit (setMaterial applies that
+        // record): no BLEND add, so neither the BLEND gate nor any rule keyed by one (the union and bit rules below, the build's) holds it.
+        GPUMaterial stripped;
+        const GPUMaterial& in = neverBlend(desired, stripped);
         const GPUMaterial& cur = materials_[idx];
         const bool newlyBlend = (in.flags & MATERIAL_FLAG_BLEND) && !(cur.flags & MATERIAL_FLAG_BLEND) && !blendedBeforeBuild(idx);
         const bool added      = routeFormAdded(cur, in);
@@ -723,11 +753,12 @@ struct SceneStore::Impl {
         // union-keyed owners (the release applies the whole record once both halves cover the union it leaves).  While building (the
         // union is partial and the applied record is the stripped base) the rule below decides instead; never on a fresh own slot at run
         // time (its applied record is the placeholder: such a placement is held by applyRouteHold instead).
-        // Review round 2 (the second 100k soak): whenever its pipeline bits differ from the applied record, as while building
-        // (buildHoldsWhole), not only when the union moves at the moment of the edit: another record holding the same bits then may leave
-        // later in the sync (an own slot applied by the held re-apply, then freed by its entity's hide), and the stripped bits left the
-        // union under closed halves.
-        if (h.hold && !h.keepForm && !building_ && !freshOwn_ && (after != unionOf(unionCounts()) || pipelineFeatures(in) != pipelineFeatures(cur)))
+        // Review round 2 (the second 100k soak): also when the strip REMOVES a pipeline bit of the applied record, whether or not the union
+        // moves at the moment of the edit: another record holding that bit may leave later in the sync (an own slot applied by the held
+        // re-apply, then freed by its entity's hide, seed 109135), and the bit left the union under closed halves.  Review round 3 (V):
+        // only a removal -- a bit the strip adds that the union already has cannot move it later, the stripped record keeping it (ticket
+        // 22's strip-only rule stays as wide as is safe; removedBits).
+        if (h.hold && !h.keepForm && !building_ && !freshOwn_ && (after != unionOf(unionCounts()) || removedBits(cur, in)))
             h.keepForm = true;
         // F16.46 (WP UNION) review round 1, finding 2: while building, a delta of a held kind (a BLEND add, or a routed form added to the
         // drawn record) keeps the form drawn before (restoreDrawn) and stays held whole, as without a rebuild, unless both halves cover
@@ -754,8 +785,8 @@ struct SceneStore::Impl {
         // direction -- the union-keyed owners count every record, used or not (the randomized invariants, both directions: an unused
         // routed library material edited to other lobes shrank the union under closed halves).  Never a fresh own slot (its applied
         // record is the placeholder; applyRouteHold decides its placement).
-        if (added && materialUses_[idx] == 0u && !h.hold && !building_ && !freshOwn_ &&
-            (after != unionOf(unionCounts()) || pipelineFeatures(in) != pipelineFeatures(cur)) &&
+        // Review round 3 (V): the bit condition is a removal, as for the run-time BLEND rule above (an added bit the union has stays in it).
+        if (added && materialUses_[idx] == 0u && !h.hold && !building_ && !freshOwn_ && (after != unionOf(unionCounts()) || removedBits(cur, in)) &&
             !((blendCount_ == 0u || blendCoversEvery()) && (rtInstances_ == 0u || routedCoversEvery()) && someHalfCovers(after))) {
             h.routeHold = true;
             h.keepForm  = true;
@@ -778,7 +809,16 @@ struct SceneStore::Impl {
     }
 
     // `data`: the extension and transform content of `in` (applyRecord); kept in heldData_ while the edit is held whole.
-    void setMaterial(u32 idx, const GPUMaterial& in, const HeldData* data = nullptr) {
+    void setMaterial(u32 idx, const GPUMaterial& desired, const HeldData* data = nullptr) {
+        // Review round 3 (L1): BLEND never arrives -- the record applies without the bit, which is remembered as stripped (not held: no
+        // gate will open for it), so the rest of the edit applies now (ticket 06's contract: BLEND stripped for the run).
+        const bool strip = blendNever_ && (desired.flags & MATERIAL_FLAG_BLEND) != 0u;
+        if (strip != (stripBlend_[idx] != 0)) {
+            stripBlend_[idx] = strip ? u8{1} : u8{0};
+            stripCount_ = strip ? stripCount_ + 1u : stripCount_ - 1u;
+        }
+        GPUMaterial stripped;
+        const GPUMaterial& in = neverBlend(desired, stripped);
         GPUMaterial& cur = materials_[idx];
         // BLEND gate (directive R7, driven by ticket 22): while it is closed an edit that would newly set bit 4 is held: the record
         // is stored (and uploaded) without the bit and remembered in heldBlend_.  An edit that removes the bit, or any edit of a
@@ -1473,6 +1513,7 @@ struct SceneStore::Impl {
         if (nd.want && (routingEnabled_ || mat_->has(e))) {
             if (const MaterialComponent* mc = mat_->tryGet(e)) {
                 rec  = entityRecord(*mc);
+                if (blendNever_) rec.flags &= ~MATERIAL_FLAG_BLEND; // review round 3 (L1): the record setMaterial applies
                 want = en.matSlot != NONE ? libRegion_ + en.matSlot : NONE;
                 own  = true;
             } else {
@@ -1637,6 +1678,7 @@ struct SceneStore::Impl {
         rvInstances_ = 0; // F16 (ticket 27b)
         lqInstances_ = 0; // F16 (ticket 28)
         materialUses_.clear(); heldBlend_.clear();
+        stripBlend_.clear(); stripCount_ = 0; // review round 3 (L1): blendNever_ is a setting: kept
         heldRoute_.clear(); heldBits_.clear(); heldData_.clear(); heldRouteCount_ = 0; heldEntities_.clear(); // F16 R7 residual (the counters are kept)
         std::memset(depthCount_, 0, sizeof(depthCount_));
         // F16 closure (OIT5, fifth review item 5): a pending whole-upload request belongs to the dropped mirror (a clear before a
@@ -1705,6 +1747,7 @@ struct SceneStore::Impl {
         matTt_.assign(materials_.size(), NONE);
         materialUses_.assign(materials_.size(), 0u);
         heldBlend_.assign(materials_.size(), u8{0});
+        stripBlend_.assign(materials_.size(), u8{0});
         heldRoute_.assign(materials_.size(), u8{0});
         heldBits_.assign(materials_.size(), 0u);
         if (extended > 0) growExt(extended + extended / 4 + 1);
@@ -2124,7 +2167,7 @@ struct SceneStore::Impl {
             // against that record -- an edit of a blended record, never held -- so its new bits moved the union under the BLEND forms
             // nothing found final (the randomized invariants, both directions: a held BLEND add edited to other lobes in the sync the
             // BLEND gate opened for the current union).  The edit is decided against the record drawn at the start of the sync instead.
-            std::vector<u8> editedNow;
+            std::vector<u8>& editedNow = editedNow_; // review round 3 (N): a member scratch (no allocation once grown)
             if (heldCount_ + heldRouteCount_ > 0) {
                 editedNow.assign(materials_.size(), u8{0});
                 if (scene.materialEditVersion() != editVersion_)
@@ -2264,6 +2307,14 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
                 if (!sameBytes(whole ? whole->ext[k] : ext_[got + k], want[k])) return fmt("material %u: extension record %u differs", idx, k);
         }
         exp.extensionIndex = got;
+        // F16.46 (WP UNION) review round 3 (L1): a record whose BLEND never arrives is applied without the bit (stripped, not held).
+        if (stripBlend_[idx]) {
+            if (!blendNever_) return fmt("material %u: BLEND stripped without setBlendNeverArrives", idx);
+            if (!(exp.flags & MATERIAL_FLAG_BLEND)) return fmt("material %u: BLEND stripped from a record without it", idx);
+            exp.flags &= ~MATERIAL_FLAG_BLEND;
+        } else if (blendNever_ && (exp.flags & MATERIAL_FLAG_BLEND)) {
+            return fmt("material %u: a blended record not stripped while BLEND never arrives", idx);
+        }
         // F16 (ticket 06): a held edit is stored without bit 4; the desired record must carry it.
         // F16 R7 residual: a held record (heldBlend_ or heldRoute_) carries the desired ROUTE_FORM_BITS in heldBits_ and its previous
         // ones in the mirror; a route hold's desired record adds a routed form to the applied one.
@@ -2276,7 +2327,8 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             // BLEND hold whose drawn record is routed (materialHold's keepForm).
             const bool keepsForm = heldRoute_[idx] || routeFormAdded(materials_[idx], exp) || (heldBlend_[idx] && routed(materials_[idx]));
             // F16.46 (WP UNION): a BLEND hold whose desired pipeline bits differ from the applied ones may also be held whole (materialHold's
-            // union rule, decided against the union of that moment: whole when the delta moved the union, stripped otherwise).
+            // union rule, decided against the union of that moment: whole when the delta moved the union or removed a pipeline bit -- review
+            // rounds 2 and 3 --, stripped otherwise).
             const bool unionForm = heldBlend_[idx] && pipelineFeatures(exp) != pipelineFeatures(materials_[idx]);
             if (whole != nullptr ? !(keepsForm || unionForm) : keepsForm)
                 return fmt("material %u: held whole iff it adds a routed form, its drawn record is routed or it moves the union", idx);
@@ -2529,6 +2581,15 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         if (blendedInstances != blendedInstances_) return "blended instance count differs";
         if (uses != materialUses_) return "material use count differs";
         if (held != heldCount_) return "held blend count differs";
+        // Review round 3 (L1): the stripped records, and nothing held while BLEND never arrives (no gate will open: a held delta would wait
+        // for the whole run).  Routing is off without the Transparency module, so no routed rule holds either.
+        if (stripBlend_.size() != materials_.size()) return "strip table sized wrong";
+        u32 stripped = 0;
+        for (u8 h : stripBlend_) stripped += h ? 1u : 0u;
+        if (stripped != stripCount_) return "stripped blend count differs";
+        if (blendNever_ && heldCount_ != 0u) return "BLEND never arrives, yet a BLEND add is held";
+        if (blendNever_ && !routingEnabled_ && (heldRouteCount_ != 0u || !heldEntities_.empty() || !heldData_.empty()))
+            return "BLEND never arrives and routing is off, yet a delta is held";
         // F16 R7 residual (generalised routed hold): the route holds and the held placements.
         if (heldRoute_.size() != materials_.size() || heldBits_.size() != materials_.size()) return "route hold tables sized wrong";
         u32 routeHeld = 0;
@@ -2734,6 +2795,20 @@ void SceneStore::setTextureTransformDebug(u32 bits) { impl_->ttDebugBits_ = bits
 u32 SceneStore::blendMaterialCount() const { return impl_->blendCount_; }
 u32 SceneStore::blendedInstanceCount() const { return impl_->blendedInstances_; }
 u32 SceneStore::heldBlendMaterialCount() const { return impl_->heldCount_; }
+void SceneStore::setBlendNeverArrives(bool never) { // F16.46 (WP UNION) review round 3 (L1)
+    if (impl_->blendNever_ == never) return;
+    impl_->blendNever_ = never;
+    if (impl_->built_) clear(); // every record is re-applied under the new setting by the next sync's build
+}
+bool SceneStore::blendNeverArrives() const { return impl_->blendNever_; }
+u32 SceneStore::strippedBlendMaterialCount() const { return impl_->stripCount_; }
+u32 SceneStore::strippedBlendInstanceCount() const {
+    u32 n = 0;
+    if (impl_->stripCount_ > 0u)
+        for (size_t i = 0; i < impl_->stripBlend_.size(); ++i)
+            if (impl_->stripBlend_[i]) n += impl_->materialUses_[i];
+    return n;
+}
 u32 SceneStore::heldBlendInstanceCount() const {
     u32 n = 0;
     for (size_t i = 0; i < impl_->heldBlend_.size(); ++i)

@@ -95,6 +95,9 @@ public:
     /// F16 R7 residual review N1: called right before observeBlendGate with the instances drawn routed after the previous frame's sync
     /// (SceneStore::rasterTransportInstances): a bench can check that no part of a held delta moves the route.
     virtual void observeRoutedInstances(u32 routedInstances) { (void)routedInstances; }
+    /// F16.46 (WP UNION) review round 3 (L1): called with observeRoutedInstances, the pipeline feature union after the previous frame's
+    /// sync (SceneStore::pipelineFeatureUnion): route-toggle/hold=K reports the union at its edit and at its apply.
+    virtual void observePipelineUnion(u32 pipelineUnion) { (void)pipelineUnion; }
     /// F16.46: the updates a flip waited before ActivationToggleWaitBound released it, 0 when none did.  Read after every `update`;
     /// reading clears it.
     virtual u32 takeToggleTimeout() { return 0; }

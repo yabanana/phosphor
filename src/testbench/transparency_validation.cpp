@@ -1704,6 +1704,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     observedFrame_ = lateAddFrame_ = 0;
     observedHeld_ = lateHeldObserved_ = 0;
     observedRouted_ = holdRoutedAtEdit_ = holdRouteChecks_ = 0;
+    observedUnion_ = holdUnionAtEdit_ = 0; // F16.46 review round 3 (L1)
     holdRouteMoved_ = false;
     holdRebuildFrame_ = 0;
     holdChecksAfterRebuild_ = 0;
@@ -2803,6 +2804,7 @@ void TransparencyValidation::update(float, ECS& ecs) {
         ++updates_;
         if (updates_ == toggleEvery_) {
             holdRoutedAtEdit_ = observedRouted_; // R7 residual review N1: the route before the edit (the previous frame's sync)
+            holdUnionAtEdit_  = observedUnion_;  // F16.46 review round 3 (L1): the union before the edit
             applyRouteHoldEdit(ecs, kind);
             toggleEvent_  = true;
             lateAddFrame_ = observedFrame_;
@@ -2846,6 +2848,10 @@ void TransparencyValidation::update(float, ECS& ecs) {
                     static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_ - 1u), lateHeldObserved_);
         std::printf("ROUTE-HOLD %.*s routed-at-edit %u held-checks %u moved %u\n", static_cast<int>(kind.size()), kind.data(), holdRoutedAtEdit_,
                     holdRouteChecks_, holdRouteMoved_ ? 1u : 0u);
+        // F16.46 (WP UNION) review round 3 (L1): the pipeline feature union before the edit and after the sync that applied it (the
+        // --transparency off rig: the non-BLEND part of the edit applies on the edit frame).
+        std::printf("ROUTE-HOLD %.*s union-at-edit 0x%08x union-at-apply 0x%08x\n", static_cast<int>(kind.size()), kind.data(), holdUnionAtEdit_,
+                    observedUnion_);
         if (kind == "nb-liquid-rebuild")
             std::printf("ROUTE-HOLD %.*s rebuild-frame %llu checks-after-rebuild %u\n", static_cast<int>(kind.size()), kind.data(),
                         static_cast<unsigned long long>(holdRebuildFrame_), holdChecksAfterRebuild_);

@@ -290,6 +290,17 @@ public:
     [[nodiscard]] u32 blendedInstanceCount() const;
     /// F16 (ticket 06): materials whose BLEND edit is held back by the closed gate.
     [[nodiscard]] u32 heldBlendMaterialCount() const;
+    /// F16.46 (WP UNION) review round 3 (L1): BLEND never arrives -- the engine has no Transparency module (--transparency off, the legacy
+    /// forward path: ticket 06's whole-run rule, no BLEND form is ever drawn).  Every record then applies without MATERIAL_FLAG_BLEND at
+    /// once, the rest of its edit included, and nothing waits for the bit: no delta is held for it (heldEditCount() stays 0 -- the gate
+    /// states are not read for the bit, no union or bit rule keyed by a BLEND add holds a record or a placement; routing is off without
+    /// the module, so no routed rule holds either; verify checks both).  The stripped records are counted apart
+    /// (strippedBlendMaterialCount, strippedBlendInstanceCount: the report's held_blend_materials_last and the opaque-blend warning add
+    /// them).  A setting kept across clear(); a change after a build clears the store (the next sync builds under it).  Off by default.
+    void setBlendNeverArrives(bool never);
+    [[nodiscard]] bool blendNeverArrives() const;
+    [[nodiscard]] u32 strippedBlendMaterialCount() const;
+    [[nodiscard]] u32 strippedBlendInstanceCount() const;
     /// F16 (ticket 06): valid instance slots that reference a held material (computed on demand).  F16 R7 residual: plus the held
     /// placements of a blended record.
     [[nodiscard]] u32 heldBlendInstanceCount() const;

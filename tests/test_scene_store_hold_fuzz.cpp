@@ -40,6 +40,11 @@
 // PHOSPHOR_HOLD_FUZZ_SPLIT=1: the review round 1 any-move measurement instead (every uncovered move in a sync without a round 1
 // union-moving operation fails its sequence), with each failure's round 2 class (the HOLD-FUZZ-SPLIT line).
 // Negative control: the same invariants catch --debug-transparency-corrupt held-unroute (the state before review N1).
+// F16.46 (WP UNION) review round 3: the reviewer's attribution probes are permanent -- (KEPT) a move of an entity whose kept placement is
+// held is held-kind (applyRouteHold's heldFree), (MIXED) in an unheld sync the bits no unheld operation touched move only under a masked
+// cover (the HOLD-FUZZ mixed line) --, and a second test runs the engine without the Transparency module (routing off, both halves closed
+// for the whole run, setBlendNeverArrives): after every sync nothing is held and every record is the reference's without BLEND
+// (PHOSPHOR_HOLD_FUZZ_NEVER_SEQUENCES; its negative control is the store without the setting).
 //
 // PHOSPHOR_HOLD_FUZZ_SEQUENCES / _SYNCS / _SEED: a longer soak (default 2000 x 60 from seed 1); _ALL=1 prints every failing seed;
 // _TRACE=1 (one seed) adds the records after every sync to the failure report, _TRACE=2 prints the log of sequences that hit the former known-open class.
@@ -152,8 +157,12 @@ struct Fuzz {
     std::vector<u32> unionHistory; // releasedPipelineUnion() before each sync (stale covers: pipelines found final later)
     std::string failure;
     u32 knownOpen = 0; // F16.46 (WP UNION): quiet syncs that hit the former open union-change class (now failures; counted for the line)
+    // F16.46 (WP UNION) review round 3 (L1): the engine without the Transparency module -- routing off, both halves closed for the whole
+    // sequence, the gated store with setBlendNeverArrives.  Nothing may be held for a sync; every record applies at once without BLEND.
+    bool neverBlend = false;
+    u64 neverSyncs = 0, neverStripped = 0; // syncs checked, of them with a stripped (blended in the reference) instance
 
-    explicit Fuzz(u32 s) : rng(s), seed(s) {
+    explicit Fuzz(u32 s, bool never = false) : rng(s), seed(s), neverBlend(never) {
         for (u32 k = 0; k < 2; ++k) addMesh(k);
         for (u32 k = 0; k < 4; ++k) addLibrary();
         g.setTransmissionRouting(true, false);
@@ -162,6 +171,13 @@ struct Fuzz {
         for (u32 k = 0; k < n; ++k) spawn();
         blendOpen  = rng.coin(0.5);
         routedOpen = rng.coin(0.5);
+        if (neverBlend) {
+            g.setBlendNeverArrives(true);
+            g.setTransmissionRouting(false, false);
+            o.setTransmissionRouting(false, false);
+            routingEnabled = false;
+            blendOpen = routedOpen = false;
+        }
     }
 
     void note(const std::string& s) { log += "  sync " + std::to_string(syncIndex) + ": " + s + "\n"; }
@@ -309,6 +325,7 @@ struct Fuzz {
             note("mesh added (rebuild)");
             rebuilt = true;
         } else if (w < 788) { // routing toggle
+            if (neverBlend) return; // review round 3 (L1): routing is off for the run without the module
             routingEnabled = rng.coin(0.8);
             routeAll       = rng.coin(0.3);
             g.setTransmissionRouting(routingEnabled, routeAll);
@@ -447,7 +464,19 @@ struct Fuzz {
                     inc = it->second.incarnation;
                 }
                 const Rec in = desiredOwn(op.target);
-                if (cur.present && in.present && inc != ecs.incarnation(op.target)) // another incarnation: freed, then a new record
+                // F16.46 (WP UNION) review round 3 (F, the reviewer's KEPT probe): the kept own slot of an already held placement, its
+                // entity alive, visible and without an own material: the store holds that free (applyRouteHold's heldFree) -- held-kind,
+                // not unheld, so its union move must be covered.
+                bool keptFree = false;
+                if (cur.present && !in.present && inc == ecs.incarnation(op.target)) {
+                    const auto it = before.find(op.target);
+                    const bool alive = std::find(live.begin(), live.end(), op.target) != live.end();
+                    if (alive && it->second.placementHeld && !ecs.hasComponent<MaterialComponent>(op.target) &&
+                        ecs.getComponent<MeshInstanceComponent>(op.target).isVisible())
+                        keptFree = true;
+                }
+                if (keptFree) c = worst(c, OpClass::HeldKind);
+                else if (cur.present && in.present && inc != ecs.incarnation(op.target)) // another incarnation: freed, then a new record
                     c = worst(c, worst(deltaClass(cur, Rec{}), deltaClass(Rec{}, in)));
                 else
                     c = worst(c, deltaClass(cur, in));
@@ -457,6 +486,44 @@ struct Fuzz {
         }
         return c;
     }
+    // Review round 3 (F, the reviewer's MIXED probe): the union bits the Unheld-class operations of this sync can touch (an over-
+    // approximation of their effect): in a sync that also has held-kind operations, the other bits' moves need a cover.
+    u32 unheldTouched(const std::map<EntityID, EntSnap>& before, const Counts& b, const std::vector<u8>& routedBefore) const {
+        u32 t = 0;
+        auto add = [&](const Rec& cur, const Rec& in) {
+            if (deltaClass(cur, in) != OpClass::Unheld) return;
+            t |= (cur.present ? pipelineBits(cur.flags) : 0u) ^ (in.present ? pipelineBits(in.flags) : 0u);
+        };
+        for (const OpRecord& op : opRecords) {
+            switch (op.kind) {
+            case OpKind::Load: break;
+            case OpKind::Library: {
+                if (op.target >= b.flags.size() || op.target >= o.materials().size()) break;
+                add(Rec{true, routedBefore[op.target] != 0, b.flags[op.target]}, Rec{true, o.routedToRasterTransport(op.target), o.materials()[op.target].flags});
+                break;
+            }
+            case OpKind::LibraryAdded: {
+                if (op.target >= o.materials().size() || op.target >= libRegion()) break;
+                add(Rec{}, Rec{true, o.routedToRasterTransport(op.target), o.materials()[op.target].flags});
+                break;
+            }
+            case OpKind::Entity: {
+                Rec cur;
+                u32 inc = 0;
+                if (const auto it = before.find(op.target); it != before.end() && it->second.placed && it->second.own) {
+                    cur = Rec{true, it->second.routed, it->second.flags};
+                    inc = it->second.incarnation;
+                }
+                const Rec in = desiredOwn(op.target);
+                if (cur.present && in.present && inc != ecs.incarnation(op.target)) { add(cur, Rec{}); add(Rec{}, in); }
+                else add(cur, in);
+                break;
+            }
+            }
+        }
+        return t;
+    }
+    u64 mixedChecked = 0, mixedOutside = 0;
     // Per class: union moves (growth only / shrink only / both).
     struct MoveCounts {
         u64 grow = 0, shrink = 0, both = 0;
@@ -714,7 +781,60 @@ struct Fuzz {
         }
     }
 
+    // Review round 3 (L1): after every sync of a never-blend sequence -- nothing held, every entity drawn as the reference draws it with
+    // BLEND removed (the rest of every edit applied on its sync), every library record likewise, the BLEND instances counted stripped.
+    bool neverHolds() {
+        ++neverSyncs;
+        if (g.heldEditCount() != 0u) return fail("never-blend: " + std::to_string(g.heldEditCount()) + " delta(s) held although BLEND never arrives");
+        if (g.blendedInstanceCount() != 0u) return fail("never-blend: a blended instance drawn");
+        if (g.strippedBlendInstanceCount() != o.blendedInstanceCount()) return fail("never-blend: the stripped instances differ from the reference's blended ones");
+        if (o.blendedInstanceCount() > 0u) ++neverStripped;
+        for (const EntityID e : live) {
+            const u32 gs = g.slotOf(e), os = o.slotOf(e);
+            if ((gs != NO_SLOT) != (os != NO_SLOT)) return fail("never-blend: entity " + std::to_string(e) + " placement differs from the reference");
+            if (gs == NO_SLOT) continue;
+            const GPUInstance& gi = g.instances()[gs];
+            const GPUInstance& oi = o.instances()[os];
+            if (gi.meshIndex != oi.meshIndex || gi.flags != oi.flags) return fail("never-blend: entity " + std::to_string(e) + " instance differs");
+            const u32 gf = g.materials()[gi.materialIndex].flags, of = o.materials()[oi.materialIndex].flags & ~MATERIAL_FLAG_BLEND;
+            if (gf != of) {
+                char b[160];
+                std::snprintf(b, sizeof(b), "never-blend: entity %u draws flags 0x%x, the reference without BLEND 0x%x", e, gf, of);
+                return fail(b);
+            }
+        }
+        for (u32 i = 0; i < libRegion() && i < g.materials().size() && i < o.materials().size(); ++i)
+            if (g.materials()[i].flags != (o.materials()[i].flags & ~MATERIAL_FLAG_BLEND)) {
+                char b[160];
+                std::snprintf(b, sizeof(b), "never-blend: library %u applied 0x%x, the reference without BLEND 0x%x", i, g.materials()[i].flags,
+                              o.materials()[i].flags & ~MATERIAL_FLAG_BLEND);
+                return fail(b);
+            }
+        if (g.pipelineFeatureUnion() != o.pipelineFeatureUnion() || g.rasterTransportInstances() != 0u || o.rasterTransportInstances() != 0u)
+            return fail("never-blend: the union differs from the reference or an instance is routed");
+        return true;
+    }
+    bool runNever(u32 syncs) {
+        o.setBlendGate(true, ~0u);
+        o.setRoutedBlendGate(true, ~0u, true);
+        g.setBlendGate(false, ~0u);
+        g.setRoutedBlendGate(false, ~0u, false);
+        if (!syncBoth() || !neverHolds()) return false;
+        for (u32 s = 0; s < syncs; ++s) {
+            note("gates closed (BLEND never arrives)");
+            routingChanged = cleared = rebuilt = unionOp = false;
+            touchedLibrary.clear();
+            touchedOwn.clear();
+            opRecords.clear();
+            const u32 ops = rng.below(10) < 3 ? 0u : 1u + rng.below(3);
+            for (u32 k = 0; k < ops; ++k) operation();
+            if (!syncBoth() || !neverHolds()) return false;
+        }
+        return true;
+    }
+
     bool run(u32 syncs) {
+        if (neverBlend) return runNever(syncs);
         o.setBlendGate(true, ~0u);
         o.setRoutedBlendGate(true, ~0u, true);
         if (!syncBoth()) return false;
@@ -759,7 +879,25 @@ struct Fuzz {
                 }
             } else if (b.pipelineUnion != after) {
                 if (cls == OpClass::Load) movesLoad.add(b.pipelineUnion, after);
-                else if (cls == OpClass::Unheld) movesUnheld.add(b.pipelineUnion, after);
+                else if (cls == OpClass::Unheld) {
+                    movesUnheld.add(b.pipelineUnion, after);
+                    { // review round 3 (F): the bits no Unheld operation touched move only under a cover of them (masked)
+                        const u32 t = unheldTouched(before, b, routedBefore), m = ~t;
+                        ++mixedChecked;
+                        if (((b.pipelineUnion ^ after) & m) != 0u) {
+                            ++mixedOutside;
+                            const bool bc = blendOpen && (bUnion == ~0u || (bUnion & m) == (after & m));
+                            const bool rc = routedOpen && (rUnion == ~0u || (rUnion & m) == (after & m));
+                            if (!bc && !rc) {
+                                char d[240];
+                                std::snprintf(d, sizeof(d), "mixed sync: bits 0x%x outside the unheld ops' 0x%x moved 0x%x->0x%x uncovered (BLEND %s 0x%x, routed %s 0x%x)",
+                                              (b.pipelineUnion ^ after) & m, t, b.pipelineUnion, after, blendOpen ? "open" : "closed", bUnion,
+                                              routedOpen ? "open" : "closed", rUnion);
+                                return fail(d);
+                            }
+                        }
+                    }
+                }
                 else {
                     movesHeld.add(b.pipelineUnion, after);
                     if (!ownersCover(b.pipelineUnion, after, blendOpen, bUnion, routedOpen, rUnion)) return false;
@@ -784,6 +922,7 @@ TEST_CASE("F16 R7 final review 2: randomized hold invariants of SceneStore (dete
     const u32 first     = envOr("PHOSPHOR_HOLD_FUZZ_SEED", 1u);
     u32 failures = 0, knownOpen = 0;
     std::string firstFailure;
+    u64 mixC = 0, mixO = 0; // review round 3 (F): mixed unheld syncs checked
     u64 held[3] = {}, unheld[3] = {}, load[3] = {}; // review round 2: union moves per class (grow, shrink, both)
     std::map<std::string, u32> splitCounts;          // PHOSPHOR_HOLD_FUZZ_SPLIT: failing sequences per direction and class
     const bool split = envOr("PHOSPHOR_HOLD_FUZZ_SPLIT", 0u) != 0u;
@@ -791,6 +930,7 @@ TEST_CASE("F16 R7 final review 2: randomized hold invariants of SceneStore (dete
         Fuzz f(s);
         const bool ok = f.run(syncs);
         knownOpen += f.knownOpen;
+        mixC += f.mixedChecked; mixO += f.mixedOutside;
         held[0] += f.movesHeld.grow;     held[1] += f.movesHeld.shrink;   held[2] += f.movesHeld.both;
         unheld[0] += f.movesUnheld.grow; unheld[1] += f.movesUnheld.shrink; unheld[2] += f.movesUnheld.both;
         load[0] += f.movesLoad.grow;     load[1] += f.movesLoad.shrink;   load[2] += f.movesLoad.both;
@@ -819,11 +959,48 @@ TEST_CASE("F16 R7 final review 2: randomized hold invariants of SceneStore (dete
     }
     CHECK_MESSAGE(caught > 0u, "the invariants did not catch held-unroute in 500 sequences");
     std::printf("HOLD-FUZZ sequences %u syncs %u seed %u failures %u known-open-union-change %u\n", sequences, syncs, first, failures, knownOpen);
+    std::printf("HOLD-FUZZ mixed unheld syncs with a move %llu, moving bits outside the unheld ops %llu (each covered)\n", (unsigned long long)mixC,
+                (unsigned long long)mixO);
     std::printf("HOLD-FUZZ union moves (grow/shrink/both): held-kind or no operation %llu/%llu/%llu (each covered) unheld (R8, exempt) %llu/%llu/%llu "
                 "routing or load (exempt) %llu/%llu/%llu\n",
                 (unsigned long long)held[0], (unsigned long long)held[1], (unsigned long long)held[2], (unsigned long long)unheld[0],
                 (unsigned long long)unheld[1], (unsigned long long)unheld[2], (unsigned long long)load[0], (unsigned long long)load[1],
                 (unsigned long long)load[2]);
+}
+
+TEST_CASE("F16.46 (WP UNION) review round 3 (L1): randomized never-blend sequences hold nothing (PHOSPHOR_HOLD_FUZZ_NEVER_SEQUENCES for a soak)") {
+    // The engine without the Transparency module (--transparency off, the legacy forward path): routing off, both halves closed for the
+    // whole run, setBlendNeverArrives on.  After every sync nothing is held and each record is the reference's without BLEND.
+    const u32 sequences = envOr("PHOSPHOR_HOLD_FUZZ_NEVER_SEQUENCES", 1000u);
+    const u32 syncs     = envOr("PHOSPHOR_HOLD_FUZZ_SYNCS", 60u);
+    const u32 first     = envOr("PHOSPHOR_HOLD_FUZZ_SEED", 1u);
+    u32 failures = 0;
+    u64 checked = 0, stripped = 0;
+    std::string firstFailure;
+    for (u32 s = first; s < first + sequences; ++s) {
+        Fuzz f(s, true);
+        const bool ok = f.run(syncs);
+        checked += f.neverSyncs;
+        stripped += f.neverStripped;
+        if (!ok) {
+            if (failures++ == 0) firstFailure = f.failure;
+            if (envOr("PHOSPHOR_HOLD_FUZZ_ALL", 0u) != 0u) std::printf("HOLD-FUZZ-NEVER FAIL %s\n", f.failure.substr(0, f.failure.find('\n')).c_str());
+        }
+    }
+    INFO("first failure: " << firstFailure);
+    CHECK(failures == 0u);
+    CHECK(stripped > 0u); // the mode reaches blended records
+    // Negative control: the same checks catch the store as the engine configured it before this round (the setting off: the closed
+    // gate holds every BLEND add for the whole run).
+    u32 caught = 0;
+    for (u32 s = first; s < first + 50u && caught == 0u; ++s) {
+        Fuzz f(s, true);
+        f.g.setBlendNeverArrives(false);
+        if (!f.run(syncs)) ++caught;
+    }
+    CHECK_MESSAGE(caught > 0u, "the never-blend checks did not catch the store without setBlendNeverArrives in 50 sequences");
+    std::printf("HOLD-FUZZ-NEVER sequences %u syncs %u seed %u failures %u syncs-checked %llu with-stripped %llu\n", sequences, syncs, first, failures,
+                (unsigned long long)checked, (unsigned long long)stripped);
 }
 
 TEST_CASE("F16.46 (WP UNION) review 2: the first seed of each store class the both-direction rule exposed keeps every union move covered") {

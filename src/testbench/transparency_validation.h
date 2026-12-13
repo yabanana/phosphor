@@ -289,6 +289,7 @@ public:
     bool takeToggleEvent() override;
     void observeBlendGate(u64 frame, u32 heldBlendMaterials) override; // F16 R7 (third closing review, item 1): route-toggle/late=1
     void observeRoutedInstances(u32 routedInstances) override { observedRouted_ = routedInstances; } // R7 residual review N1: /hold=K
+    void observePipelineUnion(u32 pipelineUnion) override { observedUnion_ = pipelineUnion; } // F16.46 review round 3 (L1): /hold=K
     // F16.46 (WP EXCL review): activation-toggle's flips wait for a held BLEND edit (ActivationToggleSchedule over observeBlendGate's held
     // count); the other toggle rigs (cull-classes/toggle=1, ras-volume-toggle, route-toggle) keep their fixed schedule.
     u32 takeToggleTimeout() override { return paneSchedule_.takeTimeout(); }
@@ -686,6 +687,7 @@ private:
     u64 observedFrame_ = 0, lateAddFrame_ = 0;
     u32 observedHeld_ = 0, lateHeldObserved_ = 0;
     u32 observedRouted_ = 0, holdRoutedAtEdit_ = 0, holdRouteChecks_ = 0; // R7 residual review N1 (observeRoutedInstances)
+    u32 observedUnion_ = 0, holdUnionAtEdit_ = 0; // F16.46 review round 3 (L1): observePipelineUnion, before the edit
     bool holdRouteMoved_ = false;
     u64 holdRebuildFrame_ = 0;       // R7 final review 2 (nb-liquid-rebuild)
     u32 holdChecksAfterRebuild_ = 0;

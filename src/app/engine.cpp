@@ -987,7 +987,7 @@ void Engine::finishBenchmark() {
         facts.visibilityPath = options_.visibility;
         facts.rtActive = rt_ && rt_->active();
         facts.blendedInstances = store_->blendedInstanceCount();
-        facts.heldBlendMaterials = store_->heldBlendMaterialCount();
+        facts.heldBlendMaterials = store_->heldBlendMaterialCount() + store_->strippedBlendMaterialCount(); // review round 3 (L1): stripped too
         fillF16ReportState(options_, facts, report);
         fillF16GlassReport(report);
         fillF16OitReport(report); // F16 ticket 09a
@@ -1428,6 +1428,10 @@ void Engine::switchTestBench(TestBenchType type) {
     store_->setBlendGate(options_.visibility && options_.transparency);
     store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
     store_->setRoutedBlendGate(true); // F16 R7 residual review (LOW): the routed half too, open and covering everything for the build
+    // F16.46 (WP UNION) review round 3 (L1): without the Transparency module (--transparency off, the forward path: transparency_ exists
+    // exactly on the visibility path with --transparency on, initF16Oit; routing is off there too) BLEND never arrives: the store strips
+    // the bit and holds nothing for it, so the rest of every edit applies at once (ticket 06), and the check after each sync says so.
+    store_->setBlendNeverArrives(transparency_ == nullptr);
     store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
     store_->setDebugIgnoreDrawn(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD); // R7 residual review 2's control
     store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_HELD_UNROUTE); // R7 residual review N1's control
@@ -1682,6 +1686,7 @@ bool Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
+        activeBench_->observePipelineUnion(store_ ? store_->pipelineFeatureUnion() : 0u); // F16.46 review round 3 (L1): the hold rigs' union line
         // R7 residual review N1: the routed instances after the previous frame's sync (a held delta never moves the route).
         activeBench_->observeRoutedInstances(store_ ? store_->rasterTransportInstances() : 0u);
         activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldEditCount() : 0u); // F16 R7 (third closing review, item 1; residual: every held delta)
@@ -1715,6 +1720,11 @@ bool Engine::frame(float dt) {
         PH_ZONE("Scene sync");
         beginF16BlendSync(); // F16 ticket 22 (directive R7): the BLEND gate of this sync, from the readiness of the pipelines a held edit needs
         store_->sync(*ecs_, *gpuScene_);
+        // F16.46 (WP UNION) review round 3 (L1): without the Transparency module nothing waits for a gate that never opens.
+        if (!transparency_ && store_->heldEditCount() != 0u) {
+            LOG_ERROR("SceneStore holds %u delta(s) without the Transparency module (BLEND never arrives: nothing may wait)", store_->heldEditCount());
+            exitCode_ = 1;
+        }
         extractLights(*ecs_, lights_);
         syncF16Particles(dt); // F16 ticket 31a: before ecs_->endFrame (the emitter table reads the ECS change lists)
         syncF16Decals(); // F16 ticket 37: the decal table (a const read of the ECS)

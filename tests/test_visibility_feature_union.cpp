@@ -2822,15 +2822,15 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
         CHECK(h.w.store.pipelineFeatureUnion() == before);
     }
-    SUBCASE("F16.46 (WP UNION) review round 2: a BLEND add whose lobes differ is held whole even when the union does not move") {
-        // Ticket 22 stripped BLEND alone here and applied COAT, the union unchanged at the moment of the edit -- through another record's
-        // COAT, which may leave later in the same sync (the second 100k soak: a held own slot applied by the re-apply, then freed by its
-        // entity's hide), so the strip's bits moved the union under closed halves.  The rule is the build's (buildHoldsWhole).
+    SUBCASE("F16.46 (WP UNION) review round 3 (V): a BLEND add that adds a lobe the union has strips BLEND only (ticket 22)") {
+        // Review round 2 held any lobe difference whole.  A lobe the edit ADDS that the union already has stays in the union whatever
+        // leaves it later, the stripped record carrying it (seed 109135's class is a REMOVAL, the subcase below): ticket 22's strip.
         HoldScene h;
         h.w.edit(h.slab, MaterialAlphaMode::Opaque);
         editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; }); // COAT in the union already
         syncChecked(h.w);
         REQUIRE((h.w.store.featureUnion() & COAT) == COAT);
+        REQUIRE(h.slabFeatures() == 0u);
         const u32 before = h.w.store.pipelineFeatureUnion();
         h.w.store.setBlendGate(false);
         editLibrary(h.w, h.slab, [](MaterialDescription& d) {
@@ -2839,13 +2839,47 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         });
         syncChecked(h.w);
         CHECK(h.w.store.heldBlendMaterialCount() == 1u);
-        CHECK(h.slabFeatures() == 0u); // held whole: the drawn record, neither COAT nor BLEND
+        CHECK(h.slabFeatures() == COAT); // the strip: COAT applied, BLEND held
         CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat.reset(); }); // the other COAT leaves: the slab keeps it
+        syncChecked(h.w);
         CHECK(h.w.store.pipelineFeatureUnion() == before);
         h.w.store.setBlendGate(true);
         syncChecked(h.w);
         CHECK(h.w.store.heldEditCount() == 0u);
         CHECK(h.slabFeatures() == COAT);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
+    }
+    SUBCASE("F16.46 (WP UNION) review round 2: a BLEND add that removes a lobe is held whole even when the union does not move") {
+        // Ticket 22 stripped BLEND alone here and removed COAT, the union unchanged at the moment of the edit -- through another record's
+        // COAT, which may leave later in the same sync (the second 100k soak, seed 109135: a held own slot applied by the re-apply, then
+        // freed by its entity's hide), so the strip's removal moved the union under closed halves.  The rule is the build's
+        // (buildHoldsWhole): a removed bit holds the edit whole (review round 3, V: an added bit the union has does not, above).
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.5f}; });
+        syncChecked(h.w);
+        REQUIRE(h.slabFeatures() == COAT);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat.reset();
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.slabFeatures() == COAT); // held whole: the drawn record keeps COAT
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat.reset(); }); // the other COAT leaves: the slab's keeps it
+        syncChecked(h.w);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == 0u);
         CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
     }
     SUBCASE("F16.46 (WP UNION): a BLEND add whose other bits move the union is held whole, the union with it") {
@@ -4598,4 +4632,118 @@ TEST_CASE("F16.46 (WP UNION) review 2, P2: a rebuild keeps held a held BLEND add
     // And if it shrank: the last final pipeline (COAT|TT) does not serve the lobe-free mask, the all-lobes reference is not requested for a
     // lobe-free mask -> FeaturePipelines::serve binds the counted union-0 base (no texture transform) until spec(TT) is final.
     CHECK_FALSE(featureMaskServes(before, FEATURE_UNION_TEXTURE_TRANSFORM));
+}
+
+// =================================================================================================================================
+// F16.46 (WP UNION) review round 3 (L1): without the Transparency module (--transparency off, the legacy forward path) the BLEND gate is
+// closed for the whole run (Engine::loadBench: setBlendGate(visibility && transparency); beginF16BlendSync keeps both halves closed, routing
+// off).  Every rule keyed by a BLEND add then held for ever: the review's probes, the store as the engine configured it before this round.
+// The engine now sets setBlendNeverArrives: BLEND is stripped for the run (ticket 06) and the rest of each edit applies on its sync.
+namespace {
+
+// The engine's store configuration without the module: routing off, both halves closed, BLEND never arriving (when `never`).
+void noModule(HoldScene& h, bool never) {
+    h.w.store.setTransmissionRouting(false, false);
+    h.w.store.setBlendNeverArrives(never);
+    syncChecked(h.w);
+    h.w.store.setBlendGate(false);
+    h.w.store.setRoutedBlendGate(false); // Engine::f16RoutedBlendGate without the module: {f16GateOpen_, ~0u, true}
+}
+
+constexpr int kWholeRun = 20; // syncs standing for "the whole run" (no gate ever opens)
+
+} // namespace
+
+TEST_CASE("F16.46 (WP UNION) review round 3 (L1): BLEND never arrives -- a closed gate for the whole run holds nothing") {
+    SUBCASE("a BLEND add that adds a lobe already in the union applies the lobe on its sync") {
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
+        noModule(h, true);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        REQUIRE((before & COAT) == COAT);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat = ClearcoatBlock{0.5f};
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == COAT);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 2u); // the slab and the unused blended glass
+        CHECK(h.w.store.strippedBlendInstanceCount() == 1u);
+        CHECK(h.w.store.blendedInstanceCount() == 0u);
+        for (int i = 0; i < kWholeRun; ++i) syncChecked(h.w);
+        CHECK(h.slabFeatures() == COAT);
+        CHECK(h.w.store.heldEditCount() == 0u);
+    }
+    SUBCASE("an own blended record that brings a lobe new to the union is drawn on its sync") {
+        HoldScene h;
+        noModule(h, true);
+        const u32 live   = h.w.store.instanceCount();
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        REQUIRE((before & SHEEN) == 0u);
+        h.w.own(true, SHEEN);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldPlacementCount() == 0u);
+        CHECK(h.w.store.instanceCount() == live + 1u);
+        CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN)); // drawn opaque with its lobe at once
+        CHECK(h.w.store.blendedInstanceCount() == 0u);
+        CHECK(h.w.store.strippedBlendInstanceCount() == 2u); // the slab (blended at load) and the own record
+        for (int i = 0; i < kWholeRun; ++i) syncChecked(h.w);
+        CHECK(h.w.store.instanceCount() == live + 1u);
+    }
+    SUBCASE("a BLEND add that removes a lobe another material keeps in the union removes it on its sync") {
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.5f}; });
+        noModule(h, true);
+        REQUIRE(h.slabFeatures() == COAT);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat.reset();
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == 0u);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 2u); // the slab and the unused blended glass
+        for (int i = 0; i < kWholeRun; ++i) syncChecked(h.w);
+        CHECK(h.slabFeatures() == 0u);
+    }
+    SUBCASE("the build: a blended material loads stripped, not held (ticket 06's report counts it)") {
+        HoldScene h; // built with the slab blended
+        REQUIRE(h.w.store.blendedInstanceCount() == 1u);
+        h.w.store.setTransmissionRouting(false, false);
+        h.w.store.setBlendGate(false);
+        h.w.store.setBlendNeverArrives(true); // after a build: the store is cleared, the next sync builds under the setting
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldBlendMaterialCount() == 0u);
+        CHECK(h.w.store.blendedInstanceCount() == 0u);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 2u); // the slab and the unused glass
+        CHECK(h.w.store.strippedBlendInstanceCount() == 1u);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        // Back off (a setting change clears the store): the bit applies under the open gate, nothing stays stripped.
+        h.w.store.setBlendGate(true);
+        h.w.store.setBlendNeverArrives(false);
+        syncChecked(h.w);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 0u);
+        CHECK(h.w.store.blendedInstanceCount() == 1u);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
+    }
+    SUBCASE("control: without the setting the closed gate holds the add for the whole run (the defect the engine closes)") {
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
+        noModule(h, false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat = ClearcoatBlock{0.5f};
+        });
+        for (int i = 0; i < kWholeRun; ++i) syncChecked(h.w);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 0u);
+        CHECK(h.w.store.heldEditCount() == 1u); // still held: no gate opens
+    }
 }
