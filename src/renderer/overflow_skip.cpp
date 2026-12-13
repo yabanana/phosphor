@@ -161,6 +161,12 @@ bool sameButConstants(const pipe::PipelineDesc& a, const pipe::PipelineDesc& b) 
 }
 } // namespace
 
+bool OverflowSkipPipelines::twinReadyFor(OverflowSkipCache& cache, pipe::PipelineHandle base) {
+    if (!skip_ || !armed_ || control_ || base == pipe::INVALID_PIPELINE) return true;
+    const pipe::PipelineHandle twin = twinOf(cache, base);
+    return twin != pipe::INVALID_PIPELINE && cache.isFinal(twin);
+}
+
 pipe::PipelineHandle OverflowSkipPipelines::serve(OverflowSkipCache& cache, pipe::PipelineHandle base, bool baseIntended) {
     lastBase_ = base; // F16 ticket 22: readyFor / prewarm
     served_   = false;

@@ -35,6 +35,13 @@ public:
     /// caller's handle for union 0.
     template <typename MakeDesc>
     pipe::PipelineHandle serve(PipelineCache& cache, u32 slot, pipe::PipelineHandle base, u32 mask, MakeDesc&& makeDesc) {
+        return serve(cache, slot, base, mask, makeDesc, [](pipe::PipelineHandle) { return true; });
+    }
+    /// F16.46 (WP UNION): `accept(h)` -- asked only for a final specialisation or reference while a different last final pipeline
+    /// serves the mask (a union that changed unheld) -- false keeps the frame on the last final pipeline (FeatureServeState::specHeldBack:
+    /// the overflow owners pass their skip twin's readiness, OverflowSkipPipelines::twinReadyFor).
+    template <typename MakeDesc, typename Accept>
+    pipe::PipelineHandle serve(PipelineCache& cache, u32 slot, pipe::PipelineHandle base, u32 mask, MakeDesc&& makeDesc, Accept&& accept) {
         if (mask == 0) return base;
         // F15.1 (ticket 22): FEATURE_UNION_TEXTURE_TRANSFORM rides on the mask (SceneStore::pipelineFeatureUnion): the lobe bits keep
         // their meaning, the marker becomes the TEXTURE_TRANSFORM constant of the specialised and of the all-lobes pipeline.
@@ -54,6 +61,10 @@ public:
         const auto last = lastFinal_.find(slot);
         state.lastFinalServes = cache.featureLastFinal() && last != lastFinal_.end() && featureMaskServes(last->second.mask, mask, exactLobes_) &&
                                 cache.isFinal(last->second.handle);
+        if (state.lastFinalServes) {
+            state.specHeldBack = state.specFinal && spec != last->second.handle && !accept(spec);
+            state.allHeldBack  = state.allValid && state.allFinal && all != last->second.handle && !accept(all);
+        }
         // Render pipelines get a flexible fallback object while they compile;
         // compute pipelines get nothing (binding a null compute pipeline crashes
         // the driver). Until one of the two has an object, the scene's base

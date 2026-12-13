@@ -133,6 +133,11 @@ public:
     /// the lane only requests -- holds the previous base's final twin until the new one is final (counted, attributed drawn or neutral)
     /// instead of missing.
     [[nodiscard]] pipe::PipelineHandle serve(OverflowSkipCache& cache, pipe::PipelineHandle base, bool baseIntended = true);
+    /// F16.46 (WP UNION): whether serve(base) on this frame would encode a final twin or need none: true when the skip does not run on an
+    /// armed owner (not armed, the control, no skip this frame) or the twin of `base` for the frame's list bits is final.  Requests that
+    /// twin as serve would.  The owners' accept test of FeaturePipelines::serve: after a union that changed unheld, a final new base whose
+    /// twin still compiles does not replace the last final base (whose twin serves) -- no hold of a twin with other constants.
+    [[nodiscard]] bool twinReadyFor(OverflowSkipCache& cache, pipe::PipelineHandle base);
     [[nodiscard]] bool ready(const OverflowSkipCache& cache) const;
     [[nodiscard]] bool served() const { return served_; }
     [[nodiscard]] u64 misses() const { return misses_; }

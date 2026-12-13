@@ -626,6 +626,32 @@ TEST_CASE("F16.46 (WP UNION): addLaterBase makes readyFor wait for the target ba
     CHECK(negative.laterBases().empty());
 }
 
+TEST_CASE("F16.46 (WP UNION): twinReadyFor -- the overflow owners' accept test of a new base after a union that changed unheld") {
+    SkipCache cache;
+    const pipe::PipelineHandle base  = cache.addBase(receiverBase(TRANS | SHEEN));
+    const pipe::PipelineHandle shrunk = cache.addBase(receiverBase(TRANS));
+    OverflowSkipPipelines owner("Material lighting receivers");
+    CHECK(owner.twinReadyFor(cache, shrunk)); // not armed: no twin needed
+    owner.request(cache, base, true);           // armed (a load)
+    owner.setListBits(TRANSPARENCY_BLEND);
+    owner.setFrame(false, false, true);
+    CHECK(owner.twinReadyFor(cache, shrunk)); // no skip this frame: the base itself is encoded
+    owner.setFrame(true, false, true);
+    const u32 waits = cache.waits;
+    CHECK(owner.twinReadyFor(cache, base));    // the load's twin is final
+    CHECK_FALSE(owner.twinReadyFor(cache, shrunk)); // requested as serve would, not final yet
+    CHECK(cache.waits == waits);                // never waited for
+    const pipe::PipelineHandle twin = cache.lastRequested;
+    REQUIRE(twin != shrunk);
+    CHECK_FALSE(owner.twinReadyFor(cache, shrunk));
+    CHECK(cache.lastRequested == twin); // one request per (base, list bits)
+    cache.finals.insert(twin);
+    CHECK(owner.twinReadyFor(cache, shrunk));
+    CHECK(owner.twinReadyFor(cache, pipe::INVALID_PIPELINE));
+    owner.setFrame(true, true, true); // the overflow-opaque control encodes the base by design
+    CHECK(owner.twinReadyFor(cache, cache.addBase(receiverBase(TRANS | MATERIAL_FEATURE_VOLUME))));
+}
+
 TEST_CASE("F16 R7 review 2: the lobe guide latch is monotonic within a scene load and reset by the next one") {
     LobeGuideLatch latch;
     CHECK(latch.update(1u, 0u, TRANS) == 0u); // a routed-only load: no guide
@@ -1244,7 +1270,8 @@ TEST_CASE("F16 R7 closing review 1: the visibility load prewarms the full-union 
     CHECK(oit.find(arm) < oit.find(full));
     // The prewarm requests the slot and mask the frame serves (prepareFrame's fallback without DECALS).
     CHECK(countOf(vis, "constpipe::PipelineHandlefallbackBase=subsurface_?fallbackSss_:fallback_;"
-                       "servedFallback_=features_.serve(pipelines_,112+so,fallbackBase,fallbackShade,[&]{returnfallbackDesc(sssOutput());});") == 1u);
+                       "servedFallback_=features_.serve(pipelines_,112+so,fallbackBase,fallbackShade,[&]{returnfallbackDesc(sssOutput());},"
+                       "[&](pipe::PipelineHandleh){returndecalExact||overflowSkip_.twinReadyFor(skipAdapter,h);});") == 1u);
     CHECK(countOf(vis, "constpipe::PipelineHandlebase=features_.request(pipelines_,112+f.so,shadeMask,[&]{returnfallbackDesc(f.sss);});") == 1u);
     CHECK(countOf(vis, "constu32mask=forceAllLobes_&&store.featureUnion()!=0u?MATERIAL_FEATURES_ALL:store.featureUnion();") == 2u);
 }
@@ -3614,6 +3641,10 @@ TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halv
         CHECK(countOf(oit, owner) == 1u);
     }
     CHECK(countOf(oit, "unionPipelinesReady(") == 6u);
+    // The overflow owners keep the last final base while the new base's skip twin compiles (FeaturePipelines::serve's accept test).
+    const std::string di = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
+    CHECK(countOf(di, "[&](pipe::PipelineHandleh){returndecalExact||overflowSkip.twinReadyFor(skipAdapter,h);});") == 1u);
+    CHECK(countOf(di, "constbooldecalExact=decalsApplied&&!overflowNoMarker;") == 1u);
     // The term: a target equal to the current union covers; otherwise the owners' readiness, the control covering without either.
     CHECK(countOf(oit, "constboolcover=unionOwnersCover(current,target,!unwaited&&f16UnionOwnersReady(target),unwaited);") == 1u);
     CHECK(countOf(oit, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,f16UnionCover_);") == 1u);
@@ -3667,6 +3698,20 @@ TEST_CASE("F16.46 (WP UNION): the feature serve rules -- a final superset serves
     CHECK(featureServeChoice(t) == FeatureServe::AllFlexible);
     t.allValid = false; // no all-lobes request (a mask whose lobes are 0 or all): its availability is ignored
     CHECK(featureServeChoice(t) == FeatureServe::Base);
+    // Held back (the overflow owners: the new base's skip twin still compiles on a skip frame): the last final pipeline keeps serving;
+    // without a different last final pipeline the hold-back means nothing (the frame before WP UNION: the specialisation).
+    FeatureServeState h;
+    h.specFinal = h.specHeldBack = true;
+    CHECK(featureServeChoice(h) == FeatureServe::Spec);
+    h.lastFinalServes = true;
+    CHECK(featureServeChoice(h) == FeatureServe::LastFinal);
+    h.specHeldBack = false;
+    CHECK(featureServeChoice(h) == FeatureServe::Spec);
+    FeatureServeState a;
+    a.allValid = a.allFinal = a.allHeldBack = a.lastFinalServes = true;
+    CHECK(featureServeChoice(a) == FeatureServe::LastFinal);
+    a.lastFinalServes = false;
+    CHECK(featureServeChoice(a) == FeatureServe::AllLobes);
     // unionPipelineReady: final, failed (liveness: the gate stops waiting) or usable under --debug-flexible-pipelines; never unrequested.
     CHECK(unionPipelineReady(true, true, false, false));
     CHECK(unionPipelineReady(true, false, true, false));

@@ -311,8 +311,13 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         });
         // F16 ticket 38c: the overflow fallback takes DECALS with the resolve (not under --debug-decals-corrupt no-overflow, test only).
         const u32 fallbackShade = decalOverflowNoMarker_ ? shadeMask : decalShade;
+        // F16.46 (WP UNION): after a union that changed unheld, a final new base whose skip twin still compiles leaves the frame on the
+        // last final base (its twin serves); never with the DECALS marker (ticket 38c's rule below needs the exact pipeline).
+        const bool decalExact = decalsApplied_ && !decalOverflowNoMarker_;
+        OverflowSkipCacheAdapter skipAdapter(pipelines_);
         const pipe::PipelineHandle fallbackBase = subsurface_ ? fallbackSss_ : fallback_;
-        servedFallback_ = features_.serve(pipelines_, 112 + so, fallbackBase, fallbackShade, [&] { return fallbackDesc(sssOutput()); });
+        servedFallback_ = features_.serve(pipelines_, 112 + so, fallbackBase, fallbackShade, [&] { return fallbackDesc(sssOutput()); },
+                                          [&](pipe::PipelineHandle h) { return decalExact || overflowSkip_.twinReadyFor(skipAdapter, h); });
         if (decalsApplied_ && !decalOverflowNoMarker_ &&
             servedFallback_ != features_.request(pipelines_, 112 + so, decalShade, [&] { return fallbackDesc(sssOutput()); }))
             throw std::logic_error("Decals: the DECALS overflow fallback is not final (ticket 38c's readiness rule)");
