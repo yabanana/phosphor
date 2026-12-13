@@ -46,8 +46,8 @@ Exploratory run under CPU load (24 busy loops, as in EXCL; not a battery step; `
 **Commits**: 44e091e4 store, 34c77573 portable terms, ac5e97f2 last-final serve, d0762abb control, 2f8e84d0 owners + gate, ba7f9396 hold kinds + rigs, df21ba62 steps + verdict tests, 9d72bcb4 overflow hold-back, then this report.
 
 **Open items**
-- An unheld union GROWTH has no final superset. This is an opaque library edit that adds a lobe at run time; SceneStore holds only BLEND and routed deltas. It still serves the all-lobes reference when that is final, or else the counted union-0 base (`feature_pipelines.h:81-83`). This is outside R7's held-delta scope. Loads wait for their pipelines, and a run-time rebuild re-holds every BLEND bit (`scene_store.h:317`).
-- SceneRenderer serves the forward pipeline on the visibility path, where it is never encoded (`scene_renderer.cpp:373`). That fallback was counted, so it is now waited for.
+- An unheld union GROWTH has no final superset. This is an opaque library edit that adds a lobe at run time; SceneStore holds only BLEND and routed deltas. It still serves the all-lobes reference when that is final, or else the counted union-0 base (`feature_pipelines.h:81-83`). This is outside R7's held-delta scope (review round 1, R8: pre-existing, still declared). Loads wait for their pipelines. A run-time rebuild re-holds BLEND bits only; that is all `scene_store.h:317` says (it describes the drawn-held control). It did not re-hold the lobe bits of a held union-moving delta: review round 1, finding 2, now fixed (below).
+- SceneRenderer serves the forward pipeline on the visibility path, where it is never encoded (`scene_renderer.cpp:373`). That fallback was counted, so it is now waited for. Closed by review round 1, R5 (below).
 - `--debug-pipeline-delay` delays only BLEND-form pipelines (`transparent_list.cpp:14`). The -d3 rigs therefore lengthen the hold through the BLEND terms, not through the union owners. Closed by follow-up A (below).
 - In the battery's warm runs the owners' term never closed the gate (waited 0). The prewarm on the edit's frame makes the target final by the next sync. Closing is shown only under CPU load (above). Closed by follow-up A: the owner-delay rigs wait 12 syncs.
 - o7-tt (R7 step 69) depends on the compiler cache. `r7-o7-hold.sh`'s 930-frame warm-up assumes a 900-frame bound, but the testbench fails a hold after `LateApplyBound` = 400 frames (`transparency_validation.cpp:1212`, `:2830`). This is R7's rig and is left unchanged. Follow-up B primes the met cases (below).
@@ -72,3 +72,57 @@ The union scope also delays the load's run-time union requests. That gives count
   - Release doctests: 2105 passed, 0 failed, 1 skipped (the env-gated decal sweep; 19,374,453 assertions). ctest `pipeline|archive|filter` 4/4.
   - `f16_closure_merge.py`: 432 steps from 17 fragments; check-manifest 0 problems. The 46c files were restored and not committed.
 - Open: B cannot be shown on a cold cache without clearing the system Metal cache, which was not done. Priming makes the judged run warm by construction.
+
+**Review round 1** (the reviewer's probes and fuzz probe from `a7-union-review`, dcdbeb67; commits 669bdf15, 02eb023c, 047df572, d3cda9a7, 085ed687, then this report)
+- Finding 1: a held route edit whose material lost its last use moved the union with no cover. The counters (blendCount_, rtInstances_) said no drawn form needed a cover, so releaseHeld applied it with both halves closed; so did materialHold's N2 exemption one quiet sync later. Fix (669bdf15): a release that moves the union needs a half open for the union it leaves (`someHalfCovers(post)`: open with `== post` or `~0u`), whatever the counters say. The N2 exemption needs the same.
+- Finding 2: a run-time rebuild applied the lobe bits of a held union-moving BLEND add, because build() stripped BLEND only. The fuzz found the same for a route-held record and for own records. Fix (669bdf15): while building, a delta of a held kind (a BLEND add, or a routed form added to the drawn record) keeps its drawn form and stays held whole when it brings bits the union lacked before the rebuild (`growsBuildUnion`: `pipelineFeatures(in) & ~buildSnap_.pipelineUnion`). The exception is when both halves cover every union. The building covers no longer cover such a delta. An own record drawn before the rebuild is restored instead of having its placement held; one not drawn before is held as a placement. Line 49 is corrected: a rebuild re-holds BLEND bits, not union-moving bits.
+- Failing first, store at da88872f with the new tests:
+  - The 3 reviewer probes, renamed `F16.46 (WP UNION) review 1, bug 1 / bug 1 (N2) / bug 2`, fail: union 102 vs 34 (both loops), 102 vs 34, 98 vs 96.
+  - The added `bug 2 (route form)` doctest fails: union 102 vs 34, held route materials 0 vs 1.
+  - Strict fuzz ablation (2000 x 60):
+
+    | store | fuzz failures | first failure | probes passing |
+    |---|---|---|---|
+    | da88872f | 145 | seed 8, sync 36: 0x7e -> 0x8000007e, both halves closed | 0/3 |
+    | without fix 1 | 8 | seed 261, sync 53 | 1/3 |
+    | without fix 2 | 138 | — | 2/3 |
+    | both fixes | 0 | — | 3/3 + 1/1 |
+
+  - 100k soak (100000 x 60): 0 failures, 0 known-open.
+- T1 (669bdf15): the owner-cover check is permanent, with no env gate.
+  - On every sync whose operations cannot move the union themselves, a union that gains bits needs a half open for it (`== after` or `~0u`).
+  - The generator now destroys a held library material's user or moves it to another material. It rebuilds while held (plain library add, mesh add, double-sided flip). It also covers with the current union (cover mode 4).
+  - Deviation from "every sync that moves the union": pure shrinks are not checked, because the last final superset serves them (ac5e97f2). The any-move form still finds 101 pure-shrink moves on the fixed store. They come from the pre-existing rebuild placement holds of drawn own records ("drawn late") and from held deltas that only remove bits. The any-move form failed 376 times on the da88872f store.
+- T2 (02eb023c): union_rig_verdict.py.
+  - A pass now needs a per-sync `UNION-GATE frame P` line for every sync from the edit + 1 to the applied frame. Each line must be "waiting" or "ready", never "unwaited", and each target must gain bits over its current union.
+  - MOVE must be grow or shrink; anything else is INVALID. The docstring says both are judged on the same union evidence: the shrink rig's unheld shrink is not logged, and its held release grows the union back.
+  - The judge tests were written first: 5 failures before the judge change, 11/11 after. 4 judge mutations were caught. The 12 device logs of the follow-up batch re-judge to the same verdicts, and this round's UNION steps use the new judge.
+- T3 (047df572):
+  - FeaturePipelines and TransmissionPipelines moved to `renderer/feature_pipelines.h`, templated on the cache.
+  - `renderer/union_owner_readiness.h` holds every owner's readiness body, moved unchanged: forward; mesh alpha variants; visibility (every resolve form, overflow fallback, tile, glass walk); direct lighting; reflections plus the denoise lobe kernels; shadows.
+  - `tests/test_union_owner_readiness.cpp` drives each body with a fake cache. With every pipeline final the owner is ready; with any one requested pipeline not final it is not ready. The requested descriptors carry the target's masks, and a target with nothing for the owner asks for nothing.
+  - 12 mutations of the bodies were caught (a pipeline requested but not awaited, a form dropped, a wrong mask).
+  - Metal-only parts, kept as textual checks: each owner's input derivation from its options and state, and its descriptor builders. The body call and the derived inputs are scanned.
+- R5 (085ed687): the visibility path never encodes SceneRenderer's forward pipeline. The Forward pass needs `!mesh_` and the phase-A ICB fallback needs `!options_.visibility`.
+  - The change: `SceneRenderer::setForwardEncoded(!options_.visibility)`. When the pipeline is not encoded, prepareFrame calls `FeaturePipelines::requestServed`. That makes serve()'s requests in the same order, with no serve and no fallback use, and the union-0 handle is bound. unionPipelinesReady asks for nothing.
+  - Consumers of the fallback counter (grep of tools/, steps, rigs, tests):
+    - The consumers that need fallbacks are the union-unwaited controls (U2/U4/U8/U10/U12) and R7's hold controls. R7's are met by a fallback, a miss, a skip or a list-deferred use.
+    - STEPS2.09a-fallback-run also needs one, but it runs on a marker binary.
+    - f16_raster_toggle_check allows only the F15 transients. Every other consumer requires 0.
+  - Device results: all controls still FAIL-AS-REQUIRED (UC-sheen-new fallbackDraws 25 -> 24, UC-tt-new 35 -> 33, UC-shrink 23 -> 22, last fallback still >= the edit).
+  - Non-sync comparison vs ba7c1ccc: the row 7 + arm-b commands without `--pipeline-sync`, last-frame capture, `PHOSPHOR_TRACE_FALLBACK_USE=1` (`build/union.noindex/r5`).
+    - Archive mode, 48 frames, 2 runs per binary: 11/11 images identical and requests equal. fallbackDraws is 148 -> 139, exactly -1 per feature command (the frame-0 forward serve). No other report leaf differs beyond the same-binary noise (timings, heap deltas, compile ms, footprints).
+    - No-archive mode, 600 frames: 11/11 images identical, requests equal, fallbackDraws 148 -> 139. The only other differing leaf is `cpu_phases.ui.p95`, a timing.
+    - In the first batch's run of rt-dn, ba7c1ccc drew 242 fallbacks until frame 223, with 10 vs 7 command-buffer rebuilds and RT bytes_max +1.5 KB. That run was an outlier of ba7c1ccc itself: two re-runs per binary gave 19 vs 18, 7 vs 7 and equal bytes.
+- R6, no change: a cold transient now serves a correct superset (the last final pipeline) where ba7c1ccc served the union-0 base.
+- R7 (d3cda9a7): the union-unwaited comment (gpu_types.h, step text, rig header) no longer says the control restores the state before WP UNION. It disables only the prewarm, the wait and featureLastFinal. SceneStore's half (44e091e4) stays; its evidence is the CPU hold fuzz.
+- R8: unheld union growth is pre-existing and out of scope, still declared (line 49).
+- Verification on the final binary (085ed687, phosphor sha256 2735f00a; `build/union.noindex/final-r1b`):
+  - Release doctests: 2117 passed, 0 failed, 1 skipped (19,376,360 assertions). ctest `pipeline|archive|filter`: 4/4.
+  - UNION: 12/12 (8 GREEN, 4 controls FAILS-AS-REQUIRED).
+  - R7: 78/78, 0 RED.
+  - Identity vs ba7c1ccc (`--pipeline-sync`): row 7 4/4, arm-b 7/7, f16_check subset 1147/1147 identical. PIPECMP 0 differing (misses 0/0, 2/2, 10/10; fallback draws 0). 0 UNION-GATE lines.
+  - R5 comparison as above.
+  - `f16_closure_merge.py`: 432 steps from 17 fragments, check-manifest 0 problems. The 46c files were restored and not committed.
+  - Archive unchanged: `shaders/pipelines.mtl4-json` has no diff vs ba7c1ccc.
+  - The first batch, on the same sources (binary bce5b96e, before a scene_store.cpp swap-and-restore for the failing-first check changed the link), gave the same verdicts.
