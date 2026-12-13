@@ -14,6 +14,7 @@
 #include "renderer/gpu_scene_layout.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 
 #include <algorithm>
 #include <cstring>
@@ -388,11 +389,8 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
 }
 
 bool SceneRenderer::unionPipelinesReady(u32 target) {
-    // prepareFrame's serve: the same slot and union-0 descriptor (the variant it chose last).
-    const pipe::forward::Variant variant = pipe::forward::variantAt(variantIndex_);
-    return featurePipelines_.prewarmReady(pipelines_, genericOnly_ ? 1000u : variantIndex_, target, [&] {
-        return genericOnly_ ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb) : pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt_);
-    });
+    // prepareFrame's serve: the same slot and union-0 descriptor (the variant it chose last).  Review round 1 (T3): the portable body.
+    return union_owners::forwardReady(pipelines_, featurePipelines_, genericOnly_, variantIndex_, salt_, target);
 }
 
 void SceneRenderer::addPassesToGraph(rg::RenderGraph& graph, GpuDrivenMode mode,

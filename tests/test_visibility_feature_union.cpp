@@ -3701,7 +3701,7 @@ TEST_CASE("F16.46 (WP UNION): the union-keyed owners' term of both halves of the
 TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halves read the term, the control drops prewarm, wait and serve") {
     const std::string oit    = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
     const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
-    const std::string serve  = withoutSpaces(readSource("src/platform/metal/feature_pipelines.h"));
+    const std::string serve  = withoutSpaces(readSource("src/renderer/feature_pipelines.h")); // review round 1 (T3): portable
     REQUIRE_FALSE(oit.empty());
     REQUIRE_FALSE(engine.empty());
     REQUIRE_FALSE(serve.empty());

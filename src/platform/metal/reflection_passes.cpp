@@ -15,6 +15,7 @@
 #include "renderer/cull_math.h"
 #include "renderer/transform_reference.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <glm/gtc/type_ptr.hpp>
 #include <array>
 #include <algorithm>
@@ -518,15 +519,10 @@ void ReflectionPasses::setSubsurfaceWalk(bool active){impl_->sssWalk=active;}
 void ReflectionPasses::setSubsurfaceGain(rg::TextureRef gain){impl_->sssGain=gain;}
 rg::TextureRef ReflectionPasses::addToGraph(rg::RenderGraph& g,rg::TextureRef base,rg::TextureRef depth){return impl_->add(g,base,depth);}
 void ReflectionPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
-bool ReflectionPasses::unionPipelinesReady(u32 target){auto& i=*impl_;const u32 mask=target&MATERIAL_FEATURES_ALL;bool ready=true;
-    if(mask&LOBE_GUIDE_RESOLVED_FEATURES){ // prepareFrame's kernelMask (the lobes), its transport and composite
-        if(i.options.reflections==ReflectionMode::Probes)ready=i.features.prewarmReady(i.p,212,mask,[&]{return lighting::kernel("reflection_probe_only_lobe");})&&ready;
-        else if(i.options.reflections!=ReflectionMode::Off&&i.rtReflection)ready=i.features.prewarmReady(i.p,211,mask,[&]{return lighting::kernel("reflection_rt_lobe",true);})&&ready;
-        else if(i.options.reflections!=ReflectionMode::Off)ready=i.features.prewarmReady(i.p,210,mask,[&]{return lighting::kernel("reflection_ssr_lobe");})&&ready;
-        ready=i.features.prewarmReady(i.p,213,mask,[&]{return lighting::kernel("reflection_composite_lobe");})&&ready;
-        // The denoiser's lobe kernels take the guide's union (the full union or none: requested at the target's).
-        if(i.custom)ready=i.denoise.lobeReady(mask)&&ready;}
-    return ready;}
+bool ReflectionPasses::unionPipelinesReady(u32 target){auto& i=*impl_; // review round 1 (T3): the portable body (renderer/union_owner_readiness.h)
+    union_owners::ReflectionUnionInputs in;in.probes=i.options.reflections==ReflectionMode::Probes;in.transport=i.options.reflections!=ReflectionMode::Off;
+    in.rt=static_cast<bool>(i.rtReflection);in.custom=i.custom;
+    return union_owners::reflectionReady(i.p,i.features,in,target,[](const char* name,bool rt){return lighting::kernel(name,rt);},[&](u32 mask){return i.denoise.lobeReady(mask);});}
 u64 ReflectionPasses::version()const{const std::pair<u64,u64> components{impl_->graphVersion,impl_->denoise.version()};if(impl_->publishedComponents!=components){impl_->publishedComponents=components;++impl_->publishedVersion;}return impl_->publishedVersion;}
 bool ReflectionPasses::check(u32 slot)const{const auto& f=impl_->slots.at(slot);const auto* errors=static_cast<const u32*>(f.errors->contents());
     if(impl_->options.debugLighting&&errors[15])std::printf("REFLECTION probe HDR slot %u | raw_above_half %u | raw_max %.9g %.9g %.9g | format %s\n",slot,errors[15],

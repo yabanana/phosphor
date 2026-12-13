@@ -22,6 +22,7 @@
 #include <bit>
 #include <array>
 #include "pipeline/forward_variants.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -713,18 +714,12 @@ void ShadowPasses::requestTransparentOverflow(bool loading,u32 listBits){impl_->
 bool ShadowPasses::transparentOverflowReady()const{return overflowSkipReadyIn(impl_->overflowSkip,impl_->pipelines);}
 void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted,u32 listBits){impl_->overflowSkip.setListBits(listBits);impl_->overflowSkip.setFrame(skip,control,wanted);}
 bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.served();}
-bool ShadowPasses::unionPipelinesReady(const SceneStore& store,u32 target){auto& i=*impl_;bool ready=true;
-    const auto readyOf=[&](pipe::PipelineHandle h){return unionPipelineReady(h!=pipe::INVALID_PIPELINE,i.pipelines.isFinal(h),i.pipelines.failed(h),i.pipelines.fallbackOnlyUsable(h));};
-    const bool tt=(target&FEATURE_UNION_TEXTURE_TRANSFORM)!=0u,vc=(target&FEATURE_UNION_VERTEX_COLOR)!=0u;
-    if(tt||vc){const u32 k=(tt?1u:0u)|(vc?2u:0u); // prepare's receiver variant of the target's markers
-        if(i.receiverVariants[k]==pipe::INVALID_PIPELINE){auto d=i.receiverDesc(tt);if(vc)d=pipe::forward::withVertexColor(d);i.receiverVariants[k]=i.pipelines.request(d);}
-        ready=readyOf(i.receiverVariants[k])&&ready;i.overflowSkip.addLaterBase(i.receiverVariants[k]);}
-    ready=i.transmitPipes.prewarmReady(i.pipelines,1,(target&MATERIAL_FEATURE_TRANSMISSION)!=0u,[&]{return lighting::kernel("shadow_temporal");})&&ready;
-    if(i.sunConsumer){const bool effective=i.options.visibility&&i.options.transparency;
-        // The full sun kernel of a transmissive target: prewarmCoverageSun's request, the very descriptor (and handle) transmitPipes serves.
-        if(transmittedShadowCasters(target&MATERIAL_FEATURES_ALL,effective,store.blendedInstanceCount(),effective?store.heldBlendInstanceCount():0u)){
-            prewarmCoverageSun(false);ready=readyOf(i.sunGlass)&&ready;}}
-    return ready;}
+bool ShadowPasses::unionPipelinesReady(const SceneStore& store,u32 target){auto& i=*impl_; // review round 1 (T3): the portable body
+    union_owners::ShadowUnionInputs in;in.sunConsumer=i.sunConsumer!=nullptr;in.effective=i.options.visibility&&i.options.transparency;
+    in.blendedInstances=store.blendedInstanceCount();in.heldBlendInstances=in.effective?store.heldBlendInstanceCount():0u;
+    // The full sun kernel of a transmissive target: prewarmCoverageSun's request, the very descriptor (and handle) transmitPipes serves.
+    return union_owners::shadowReady(i.pipelines,i.transmitPipes,in,target,i.receiverVariants,i.sunGlass,[&](bool tt){return i.receiverDesc(tt);},
+                                     [](const char* name,bool rt){return lighting::kernel(name,rt);},[&](pipe::PipelineHandle h){i.overflowSkip.addLaterBase(h);});}
 void ShadowPasses::prewarmTransparentOverflow(u32 listBits){OverflowSkipCacheAdapter adapter(impl_->pipelines);impl_->overflowSkip.prewarm(adapter,listBits);}
 bool ShadowPasses::transparentOverflowReadyFor(u32 listBits)const{const OverflowSkipCacheAdapter adapter(impl_->pipelines);return impl_->overflowSkip.readyFor(adapter,listBits);}
 void ShadowPasses::beginTransparentOverflowLoad(bool blendReachable){impl_->overflowSkip.beginLoad(blendReachable);} // F16 R7 closing reviews

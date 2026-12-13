@@ -20,6 +20,7 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/guide_capture.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <glm/gtc/type_ptr.hpp>
 #include <cstdlib>
 #include <stdexcept>
@@ -447,37 +448,17 @@ bool DirectLightingPasses::transparentOverflowReady() const { return overflowSki
 void DirectLightingPasses::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { impl_->overflowSkip.setListBits(listBits); impl_->overflowSkip.setFrame(skip, control, wanted); }
 bool DirectLightingPasses::transparentOverflowServed() const { return impl_->overflowSkip.served(); }
 bool DirectLightingPasses::unionPipelinesReady(const SceneStore& s, u32 target) {
+    // Review round 1 (T3): the portable body (renderer/union_owner_readiness.h), the inputs from the options and the guide latch.
     Impl& i = *impl_;
-    const u32 lobes = target & MATERIAL_FEATURES_ALL, markers = target & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
-    const bool overflowNoMarker = i.options.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW;
-    bool ready = true;
-    // The guide's union is all or nothing (lobeFeatureUnion, the latch): the target's lobes, or none while the guide does not exist now
-    // (the routed materials after the apply decide it; both forms are requested -- the second is the markers alone).
-    std::array<u32, 2> guides{lobes, lobes};
-    if (i.guideUnion(s) == 0u) guides[1] = 0u;
-    for (u32 g = 0; g < (guides[1] != guides[0] ? 2u : 1u); ++g) {
-        const u32 shadeUnion = guides[g] | markers;
-        ready = i.features.prewarmReady(i.p, 200, shadeUnion | (i.decalsApplied ? FEATURE_UNION_DECALS : 0u),
-                                        [&] { return lighting::kernel("material_lighting_guides"); }) && ready;
-        const u32 receiverMask = shadeUnion | (i.decalsApplied && !overflowNoMarker ? FEATURE_UNION_DECALS : 0u);
-        if (receiverMask != 0u) { // the receiver of prepare's receiverMask (requestReceiver: its descriptor), and its skip twins
-            const pipe::PipelineHandle receiver = i.requestReceiver(receiverMask);
-            ready = unionPipelineReady(true, i.p.isFinal(receiver), i.p.failed(receiver), i.p.fallbackOnlyUsable(receiver)) && ready;
-            i.overflowSkip.addLaterBase(receiver);
-        }
-    }
-    // The DI lobe kernels keep the full lobe union (prepare's kernelUnion).
-    if (i.options.directLighting == DirectLightingMode::ReSTIR) {
-        static const char* diNames[] = {"restir_di_candidates_lobe", "restir_di_temporal_lobe", "restir_di_spatial_lobe"};
-        for (u32 k = 0; k < 3; ++k) ready = i.features.prewarmReady(i.p, 202 + k, lobes, [&] { return lighting::kernel(diNames[k]); }) && ready;
-        const char* shadeName = i.rt ? "restir_di_shade_rt_lobe" : "restir_di_shade_lobe";
-        ready = i.features.prewarmReady(i.p, 205, lobes, [&] { return lighting::kernel(shadeName, i.rt != nullptr); }) && ready;
-    } else {
-        ready = i.features.prewarmReady(i.p, 206, lobes, [&] {
-                    return lighting::kernel(i.rt ? "light_cluster_shade_rt_lobe" : "light_cluster_shade_lobe", i.rt != nullptr);
-                }) && ready;
-    }
-    return ready;
+    union_owners::DirectLightingUnionInputs in;
+    in.guideAbsent      = i.guideUnion(s) == 0u;
+    in.decalsApplied    = i.decalsApplied;
+    in.overflowNoMarker = i.options.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW;
+    in.restir           = i.options.directLighting == DirectLightingMode::ReSTIR;
+    in.rt               = i.rt != nullptr;
+    return union_owners::directLightingReady(
+        i.p, i.features, in, target, [](const char* name, bool rt) { return lighting::kernel(name, rt); },
+        [&](u32 receiverMask) { return i.requestReceiver(receiverMask); }, [&](pipe::PipelineHandle receiver) { i.overflowSkip.addLaterBase(receiver); });
 }
 void DirectLightingPasses::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(impl_->p); impl_->overflowSkip.prewarm(adapter, listBits); }
 bool DirectLightingPasses::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(impl_->p); return impl_->overflowSkip.readyFor(adapter, listBits); }

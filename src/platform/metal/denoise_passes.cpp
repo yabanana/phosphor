@@ -5,6 +5,7 @@
 #include "platform/metal/feature_pipelines.h"
 #include "rendergraph/pass_context.h"
 #include "core/log.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <array>
 #include <cstring>
 #include <cstdio>
@@ -315,10 +316,8 @@ void DenoisePasses::invalidateAll(const char* reason){impl_->invalidate(reason);
 rg::TextureRef DenoisePasses::addSignal(rg::RenderGraph& g,u32 s,rg::TextureRef r,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->add(g,s,r,m,b,metadata,false,lobeGuide);}
 void DenoisePasses::configureLobe(u32 featureMask,bool enable){impl_->lobeMask=featureMask;impl_->lobeWanted=enable;}
 void DenoisePasses::prewarmLobe(u32 featureMask){impl_->prewarmLobe(featureMask);}
-bool DenoisePasses::lobeReady(u32 featureMask){if(!featureMask)return true;auto& i=*impl_;bool ready=true;
-    constexpr std::array<std::pair<u32,const char*>,5> lobes{{{214,"denoise_temporal_lobe"},{215,"denoise_atrous_lobe"},{216,"denoise_atrous_guide4_lobe"},{217,"denoise_atrous_tile1_lobe"},{218,"denoise_atrous_tile2_lobe"}}};
-    for(const auto& [slot,name]:lobes)ready=i.features.prewarmReady(i.pipelines,slot,featureMask,[&]{return i.lobeKernelDesc(name);})&&ready;
-    return ready;}
+bool DenoisePasses::lobeReady(u32 featureMask){auto& i=*impl_; // review round 1 (T3): the portable body (renderer/union_owner_readiness.h)
+    return union_owners::denoiseLobeReady(i.pipelines,i.features,featureMask,[&](const char* name){return i.lobeKernelDesc(name);});}
 bool DenoisePasses::lobeKernelsActive()const{return impl_->lobeActive;}
 std::array<rg::TextureRef,3> DenoisePasses::addDiffuseSignals(rg::RenderGraph& g,std::array<rg::TextureRef,3> r,rg::TextureRef m,rg::BufferRef b,bool withDI){return impl_->addDiffuse(g,r,m,b,withDI);}
 void DenoisePasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}u64 DenoisePasses::version()const{return impl_->graphVersion;}

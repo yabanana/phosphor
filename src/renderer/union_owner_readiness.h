@@ -1,0 +1,234 @@
+#pragma once
+
+#include "core/types.h"
+#include "pipeline/forward_variants.h"
+#include "pipeline/pipeline_desc.h"
+#include "pipeline/pipeline_registry.h"
+#include "renderer/feature_pipelines.h"
+#include "renderer/feature_serve.h"
+#include "renderer/gpu_types.h"
+#include "renderer/rt_blend_rules.h"
+#include "renderer/visibility_layout.h"
+
+#include <array>
+#include <utility>
+
+// ---------------------------------------------------------------------------
+// F16.46 (WP UNION) review round 1 (T3): the union-keyed owners' readiness for a target union (Engine::f16UnionOwnersReady asks
+// SceneRenderer, VisibilityRenderer, MeshRenderer, DirectLightingPasses, ReflectionPasses (+ DenoisePasses) and ShadowPasses).
+//
+// Each owner's unionPipelinesReady derives its inputs from its options and state, then runs the body below with its PipelineCache: the
+// pipelines a frame at the target union serves are requested (never served: no fallback use is counted) and the owner is ready only when
+// every one of them is final, failed or usable under --debug-flexible-pipelines (unionPipelineReady).  The bodies are templates on the
+// cache, so tests/test_union_owner_readiness.cpp drives them on the CPU with a fake cache: every pipeline requested for the target is
+// awaited (one not final -> not ready) and the masks are the target's.  The descriptor builders (lighting::kernel, the owners' compute /
+// fallback / receiver / raster descriptors) stay in the Metal owners and come in as callbacks.
+// ---------------------------------------------------------------------------
+namespace phosphor::union_owners {
+
+template <typename Cache>
+[[nodiscard]] bool handleReady(const Cache& cache, pipe::PipelineHandle h, bool valid = true) {
+    return unionPipelineReady(valid, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
+}
+
+/// SceneRenderer: prepareFrame's forward serve, the same slot and union-0 descriptor (the variant it chose last).
+template <typename Cache>
+bool forwardReady(Cache& cache, FeaturePipelines& features, bool genericOnly, u32 variantIndex, u32 salt, u32 target) {
+    const pipe::forward::Variant variant = pipe::forward::variantAt(variantIndex);
+    return features.prewarmReady(cache, genericOnly ? 1000u : variantIndex, target, [&] {
+        return genericOnly ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb) : pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt);
+    });
+}
+
+/// MeshRenderer: the visibility alpha raster variant of the target's markers (vertex colour [texture transform], texture transform), the
+/// handle prepareFrame's alphaServed_ block looks up, requested the way it requests it (a frame-time request).  `rasterDesc(tt)` is
+/// visibilityRasterDesc(2, tt); `onRequest(vertexColor, textureTransform)` runs after a new request (the owner's log line).
+template <typename Cache, typename RasterDesc, typename OnRequest>
+bool meshAlphaReady(Cache& cache, bool visibility, u32 target, std::array<pipe::PipelineHandle, 2>& vertexColorHandles,
+                    pipe::PipelineHandle& textureTransformHandle, RasterDesc&& rasterDesc, OnRequest&& onRequest) {
+    const bool vertexColor = (target & FEATURE_UNION_VERTEX_COLOR) != 0u, textureTransform = (target & FEATURE_UNION_TEXTURE_TRANSFORM) != 0u;
+    if (!visibility || (!vertexColor && !textureTransform)) return true; // the plain alpha pipeline (loaded with the scene)
+    pipe::PipelineHandle& handle = vertexColor ? vertexColorHandles[textureTransform ? 1u : 0u] : textureTransformHandle;
+    if (handle == pipe::INVALID_PIPELINE) {
+        const pipe::PipelineDesc desc = rasterDesc(textureTransform);
+        handle = cache.request(vertexColor ? pipe::forward::withVertexColor(desc) : desc);
+        onRequest(vertexColor, textureTransform);
+    }
+    return handleReady(cache, handle);
+}
+
+/// DenoisePasses::lobeReady: the denoiser's lobe kernels at the guide's union.  `lobeDesc(name)` is the owner's lobeKernelDesc.
+template <typename Cache, typename LobeDesc>
+bool denoiseLobeReady(Cache& cache, FeaturePipelines& features, u32 featureMask, LobeDesc&& lobeDesc) {
+    if (!featureMask) return true;
+    bool ready = true;
+    constexpr std::array<std::pair<u32, const char*>, 5> lobes{{{214, "denoise_temporal_lobe"},
+                                                                 {215, "denoise_atrous_lobe"},
+                                                                 {216, "denoise_atrous_guide4_lobe"},
+                                                                 {217, "denoise_atrous_tile1_lobe"},
+                                                                 {218, "denoise_atrous_tile2_lobe"}}};
+    for (const auto& [slot, name] : lobes) ready = features.prewarmReady(cache, slot, featureMask, [&] { return lobeDesc(name); }) && ready;
+    return ready;
+}
+
+/// ReflectionPasses: prepareFrame's kernelMask (the lobes), its transport and composite, and the denoiser's lobe kernels.
+struct ReflectionUnionInputs {
+    bool probes    = false; // options.reflections == Probes
+    bool transport = false; // options.reflections != Off
+    bool rt        = false; // the RT transport exists
+    bool custom    = false; // the custom denoiser runs (its lobe kernels)
+};
+template <typename Cache, typename Kernel, typename DenoiseReady>
+bool reflectionReady(Cache& cache, FeaturePipelines& features, const ReflectionUnionInputs& in, u32 target, Kernel&& kernel,
+                     DenoiseReady&& denoiseReady) {
+    const u32 mask = target & MATERIAL_FEATURES_ALL;
+    bool ready = true;
+    if (mask & LOBE_GUIDE_RESOLVED_FEATURES) {
+        if (in.probes) ready = features.prewarmReady(cache, 212, mask, [&] { return kernel("reflection_probe_only_lobe", false); }) && ready;
+        else if (in.transport && in.rt) ready = features.prewarmReady(cache, 211, mask, [&] { return kernel("reflection_rt_lobe", true); }) && ready;
+        else if (in.transport) ready = features.prewarmReady(cache, 210, mask, [&] { return kernel("reflection_ssr_lobe", false); }) && ready;
+        ready = features.prewarmReady(cache, 213, mask, [&] { return kernel("reflection_composite_lobe", false); }) && ready;
+        // The denoiser's lobe kernels take the guide's union (the full union or none: requested at the target's).
+        if (in.custom) ready = denoiseReady(mask) && ready;
+    }
+    return ready;
+}
+
+/// DirectLightingPasses: the guide pass and the receiver at both forms of the guide's union, the DI lobe kernels at the target's lobes.
+struct DirectLightingUnionInputs {
+    bool guideAbsent      = false; // guideUnion(store) == 0: the guide does not exist now
+    bool decalsApplied    = false;
+    bool overflowNoMarker = false; // --debug-decals-corrupt no-overflow
+    bool restir           = false; // DirectLightingMode::ReSTIR
+    bool rt               = false;
+};
+template <typename Cache, typename Kernel, typename RequestReceiver, typename AddLaterBase>
+bool directLightingReady(Cache& cache, FeaturePipelines& features, const DirectLightingUnionInputs& in, u32 target, Kernel&& kernel,
+                         RequestReceiver&& requestReceiver, AddLaterBase&& addLaterBase) {
+    const u32 lobes = target & MATERIAL_FEATURES_ALL, markers = target & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
+    bool ready = true;
+    // The guide's union is all or nothing (lobeFeatureUnion, the latch): the target's lobes, or none while the guide does not exist now
+    // (the routed materials after the apply decide it; both forms are requested -- the second is the markers alone).
+    std::array<u32, 2> guides{lobes, lobes};
+    if (in.guideAbsent) guides[1] = 0u;
+    for (u32 g = 0; g < (guides[1] != guides[0] ? 2u : 1u); ++g) {
+        const u32 shadeUnion = guides[g] | markers;
+        ready = features.prewarmReady(cache, 200, shadeUnion | (in.decalsApplied ? FEATURE_UNION_DECALS : 0u),
+                                      [&] { return kernel("material_lighting_guides", false); }) && ready;
+        const u32 receiverMask = shadeUnion | (in.decalsApplied && !in.overflowNoMarker ? FEATURE_UNION_DECALS : 0u);
+        if (receiverMask != 0u) { // the receiver of prepare's receiverMask (requestReceiver: its descriptor), and its skip twins
+            const pipe::PipelineHandle receiver = requestReceiver(receiverMask);
+            ready = handleReady(cache, receiver) && ready;
+            addLaterBase(receiver);
+        }
+    }
+    // The DI lobe kernels keep the full lobe union (prepare's kernelUnion).
+    if (in.restir) {
+        static constexpr const char* diNames[] = {"restir_di_candidates_lobe", "restir_di_temporal_lobe", "restir_di_spatial_lobe"};
+        for (u32 k = 0; k < 3; ++k) ready = features.prewarmReady(cache, 202 + k, lobes, [&] { return kernel(diNames[k], false); }) && ready;
+        const char* shadeName = in.rt ? "restir_di_shade_rt_lobe" : "restir_di_shade_lobe";
+        ready = features.prewarmReady(cache, 205, lobes, [&] { return kernel(shadeName, in.rt); }) && ready;
+    } else {
+        ready = features.prewarmReady(cache, 206, lobes, [&] {
+                    return kernel(in.rt ? "light_cluster_shade_rt_lobe" : "light_cluster_shade_lobe", in.rt);
+                }) && ready;
+    }
+    return ready;
+}
+
+/// VisibilityRenderer: the masks prepareFrame derives, from `target` instead of the applied union: the resolve sites (the legacy classes
+/// whenever they are served, the generic or adaptive dispatch, the tile path) and the overflow fallback.  The union does not say whether
+/// its subsurface is volumetric nor whether the walk runs: every form the target may take is requested and waited for (only the frames
+/// of a run-time union change pay for it).  The feature-class bins are not: while one is not final the frame binds the generic dispatch.
+struct VisibilityUnionInputs {
+    bool forceAllLobes = false, decalsApplied = false, binning = false, decalClassNoMarker = false, decalOverflowNoMarker = false;
+    bool subsurfaceAllowed = false, tileResolve = false, walkWanted = false, walkRt = false, walkLite = false; // walkLite: sssWalkLite_ exists
+    bool lighting = false, adaptive = false, tile = false;                                                      // tile: tile_ exists
+    bool transparencyEffective = false;
+    u32  blendedInstances = 0, heldBlendInstances = 0; // the store's counts (the held one read only when transparency is effective)
+    u16  sssConstant = 0;                              // the reserved SSS_OUTPUT constant
+};
+template <typename Cache, typename Compute, typename FallbackDesc, typename WalkGlassDesc, typename AddLaterBase>
+bool visibilityReady(Cache& cache, FeaturePipelines& features, const VisibilityUnionInputs& in, u32 target, pipe::PipelineHandle& walkGlass,
+                     Compute&& compute, FallbackDesc&& fallbackDesc, WalkGlassDesc&& walkGlassDesc, AddLaterBase&& addLaterBase) {
+    const u32 lobes = target & MATERIAL_FEATURES_ALL;
+    const u32 mask = in.forceAllLobes && lobes != 0u ? MATERIAL_FEATURES_ALL : lobes;
+    const u32 shadeMask = mask | (target & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR));
+    const u32 decalShade = shadeMask | (in.decalsApplied ? FEATURE_UNION_DECALS : 0u);
+    const u32 classShade = in.binning && !in.decalClassNoMarker ? decalShade : shadeMask;
+    const u32 fallbackShade = in.decalOverflowNoMarker ? shadeMask : decalShade;
+    const bool featureBins = in.binning && !in.forceAllLobes && mask != 0u;
+    const bool sss = in.subsurfaceAllowed && !in.tileResolve && (mask & MATERIAL_FEATURE_SUBSURFACE) != 0u;
+    const bool walkPossible = sss && in.walkWanted && in.walkRt && in.walkLite;
+    struct Form { u32 so, sss; };
+    constexpr std::array<Form, 3> forms{{{0u, 0u}, {50u, 1u}, {100u, 2u}}};
+    const char* kernel = in.lighting ? "visibility_lit_resolve" : "visibility_resolve";
+    bool ready = true;
+    for (u32 k = 0; k < (walkPossible ? 3u : (sss ? 2u : 1u)); ++k) {
+        const Form f = forms[k];
+        const auto withSss = [&](pipe::PipelineDesc d) {
+            if (f.sss != 0u) d.constant(in.sssConstant, pipe::ConstantType::UInt, f.sss);
+            return d;
+        };
+        if (!featureBins)
+            for (u32 i = 0; i < VISIBILITY_CLASSES; ++i)
+                ready = features.prewarmReady(cache, 100 + f.so + i, classShade, [&] {
+                            auto d = compute(kernel);
+                            d.constant(21, pipe::ConstantType::UInt, i);
+                            return withSss(d);
+                        }) && ready;
+        ready = features.prewarmReady(cache, 110 + f.so, decalShade,
+                                      [&] { return withSss(compute(in.adaptive ? "visibility_adaptive" : kernel)); }) && ready;
+        ready = features.prewarmReady(cache, 112 + f.so, fallbackShade, [&] { return fallbackDesc(f.sss); }) && ready;
+        if (fallbackShade != 0u) addLaterBase(features.request(cache, 112 + f.so, fallbackShade, [&] { return fallbackDesc(f.sss); }));
+    }
+    if (in.tile)
+        ready = features.prewarmReady(cache, 111, shadeMask, [&] {
+                    auto d = compute("visibility_tile");
+                    d.kind = pipe::PipelineKind::Tile;
+                    d.output(0, rg::Format::R32Uint);
+                    return d;
+                }) && ready;
+    // The glass walk (full payload) serves a walk frame whose union carries transmitted casters (prepareFrame's sssWalk_ choice).
+    if (walkPossible && transmittedShadowCasters(lobes, in.transparencyEffective, in.blendedInstances,
+                                                 in.transparencyEffective ? in.heldBlendInstances : 0u)) {
+        if (walkGlass == pipe::INVALID_PIPELINE) walkGlass = cache.request(walkGlassDesc());
+        ready = handleReady(cache, walkGlass) && ready;
+    }
+    return ready;
+}
+
+/// ShadowPasses: prepare's receiver variant of the target's markers, the transmittance kernel of a transmissive target and the full sun
+/// kernel of a target with transmitted casters (prewarmCoverageSun's request: the very descriptor, and handle, transmitPipes serves).
+struct ShadowUnionInputs {
+    bool sunConsumer = false;
+    bool effective   = false; // visibility && transparency
+    u32  blendedInstances = 0, heldBlendInstances = 0;
+};
+template <typename Cache, typename ReceiverDesc, typename Kernel, typename AddLaterBase>
+bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnionInputs& in, u32 target,
+                 std::array<pipe::PipelineHandle, 4>& receiverVariants, pipe::PipelineHandle& sunGlass, ReceiverDesc&& receiverDesc, Kernel&& kernel,
+                 AddLaterBase&& addLaterBase) {
+    bool ready = true;
+    const auto readyOf = [&](pipe::PipelineHandle h) { return handleReady(cache, h, h != pipe::INVALID_PIPELINE); };
+    const bool tt = (target & FEATURE_UNION_TEXTURE_TRANSFORM) != 0u, vc = (target & FEATURE_UNION_VERTEX_COLOR) != 0u;
+    if (tt || vc) {
+        const u32 k = (tt ? 1u : 0u) | (vc ? 2u : 0u); // prepare's receiver variant of the target's markers
+        if (receiverVariants[k] == pipe::INVALID_PIPELINE) {
+            auto d = receiverDesc(tt);
+            if (vc) d = pipe::forward::withVertexColor(d);
+            receiverVariants[k] = cache.request(d);
+        }
+        ready = readyOf(receiverVariants[k]) && ready;
+        addLaterBase(receiverVariants[k]);
+    }
+    ready = transmit.prewarmReady(cache, 1, (target & MATERIAL_FEATURE_TRANSMISSION) != 0u, [&] { return kernel("shadow_temporal", false); }) && ready;
+    if (in.sunConsumer &&
+        transmittedShadowCasters(target & MATERIAL_FEATURES_ALL, in.effective, in.blendedInstances, in.effective ? in.heldBlendInstances : 0u)) {
+        if (sunGlass == pipe::INVALID_PIPELINE) sunGlass = cache.request(kernel("shadow_sun_rt", true)); // prewarmCoverageSun(false)
+        ready = readyOf(sunGlass) && ready;
+    }
+    return ready;
+}
+
+} // namespace phosphor::union_owners
