@@ -63,6 +63,10 @@ bool OpaquePyramid::pipelinesFinal() const {
     return level0_ != pipe::INVALID_PIPELINE && reduce_ != pipe::INVALID_PIPELINE && pipelines_.isFinal(level0_) && pipelines_.isFinal(reduce_);
 }
 
+bool OpaquePyramid::pipelinesGateReady() const { // F16.46 (WP UNION) review round 3 (LIT): the gate's term (the presence stays final-only)
+    return pipelines_.gateReady(level0_) && pipelines_.gateReady(reduce_);
+}
+
 void OpaquePyramid::prepareFrame(u32 width, u32 height, u32 corrupt) {
     const bool final = pipelinesFinal(); // F16 ticket 26: one rule for the presence and the BLEND gate's pyramid term
     update(requested_, final, width, height);

@@ -336,7 +336,7 @@ bool Engine::f16BlendGateOpen() const {
         // F16 ticket 14b: the union requestLit and prewarmLit take (markers included).  R7 residual review 1: the target union the lanes
         // prewarm (a held edit that adds a routed form applies none of it while held, so the current union's pair is never requested).
         const u32 featureUnion = transparentTargetUnion(facts, store_->pipelineFeatureUnion());
-        r.pass              = transparency_->passReady();
+        r.pass              = transparency_->passGateReady(); // review round 3 (LIT): final, failed or usable (the frame keeps passReady)
         r.lit               = transparency_->litReadyFor(featureUnion, bits);
         r.kernels           = mesh_->transparentKernelsReadyFor(bits);
         r.overflowFallback  = overflowControl || !visibility_ || visibility_->transparentOverflowReadyFor(bits);
@@ -423,7 +423,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     if (gateOff || !transparency_ || !mesh_ || !store_->transmissionRoutingEnabled()) return {gateOff || f16GateOpen_, ~0u, true};
     // TEST --debug-route-depth-unheld (ras-volume-toggle@deferral): the half does not wait for the copy, so a routed volume applies before
     // its first frame requests the copy and R20's deferral covers the compile (the order before R7; unreachable in the product).
-    const bool depthCopyFinal = options_.debugRouteDepthUnheld || (depthCopy_ && depthCopy_->pipelinesFinal());
+    const bool depthCopyFinal = options_.debugRouteDepthUnheld || (depthCopy_ && depthCopy_->pipelinesGateReady()); // review round 3 (LIT)
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     const u32  currentUnion    = store_->pipelineFeatureUnion();
     const u32  targetUnion     = transparentTargetUnion(facts, currentUnion); // requestLit's union once every held delta applies
@@ -441,7 +441,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     in.blendForms      = blendForms;
     in.overflowControl = overflowControl;
     in.noFullTwins     = noFullTwins;
-    in.pass            = transparency_->passReady();
+    in.pass            = transparency_->passGateReady(); // review round 3 (LIT)
     in.coverageSun     = !shadows_ || shadows_->coverageSunPrewarmed();
     in.coverageMap     = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
     in.unionCover      = f16UnionCover_; // F16.46 (WP UNION): without it the half covers the current union only

@@ -103,6 +103,13 @@ bool TransparencyPasses::passReady() const {
     return true;
 }
 
+bool TransparencyPasses::passGateReady() const { // F16.46 (WP UNION) review round 3 (LIT): the gate's pass term
+    if (handles_.size() < TRANSPARENCY_BASE_PIPELINES || !rasterTable_ || !compositeTable_) return false;
+    for (size_t i = 0; i < TRANSPARENCY_BASE_PIPELINES; ++i)
+        if (!pipelines_.gateReady(handles_[i])) return false;
+    return true;
+}
+
 void TransparencyPasses::prepareFrame(TransparencyFrameFacts facts, const TransparencyFrameParams& params) {
     facts.pipelinesFinal = passReady();
     update(facts);

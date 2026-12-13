@@ -382,7 +382,10 @@ struct ShadowPasses::Impl {
             blendedCastersRequested(transparencyEffective,store.blendedInstanceCount(),transparencyEffective?store.heldBlendInstanceCount():0u);
         if(coverageRequested)requestTransmitPipelines();
         fullCasterBounds(store,f);
-        coverageMap=!coverageRequested||(pipelines.isFinal(transmitIndexed)&&pipelines.isFinal(transmitMesh)); // F16 ticket 18b: final pipelines only (directive R20)
+        // F16 ticket 18b: final pipelines only (directive R20).  F16.46 (WP UNION) review round 3 (LIT): or failed, or usable under fallbackOnly
+        // (PipelineCache::gateReady: the gate's term -- the caster passes bind the transmit pipelines whenever they have an object, the
+        // flexible one under --debug-flexible-pipelines; a failed one leaves the glass casters opaque, the pre-ready behaviour).
+        coverageMap=!coverageRequested||(pipelines.gateReady(transmitIndexed)&&pipelines.gateReady(transmitMesh));
         // F16.46 (WP CSM review): the tap rule of the CSM kernel is scene state (a feature caster anywhere selects the F15.1 bias for every receiver, which
         // switches the carry off) and flips at runtime (async transmit pipelines, streaming): a flip restarts the history like a light or caster change.
         const u32 tapRuleFlags=(hasTransmissive?SHADOW_FLAG_TRANSMITTANCE_MAP:0u)|(hasFeatureCasters?SHADOW_FLAG_RECEIVER_PLANE_BIAS:0u)|(!options.debugCsmPlane?SHADOW_FLAG_PLANE_IGNORED:0u);
@@ -729,9 +732,9 @@ OverflowSkipCounters ShadowPasses::transparentOverflowCounters()const{return {im
 bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
 bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;} // F16 ticket 18b
 void ShadowPasses::prewarmCoverageSun(bool loading){if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel("shadow_sun_rt",true),loading);if(loading)impl_->pipelines.waitReady(impl_->sunGlass);} // F16 ticket 22
-bool ShadowPasses::coverageSunPrewarmed()const{return !impl_->sunConsumer||(impl_->sunGlass!=pipe::INVALID_PIPELINE&&impl_->pipelines.isFinal(impl_->sunGlass));} // F16 ticket 22
+bool ShadowPasses::coverageSunPrewarmed()const{return !impl_->sunConsumer||impl_->pipelines.gateReady(impl_->sunGlass);} // F16 ticket 22; review round 3 (LIT): final, failed or usable
 void ShadowPasses::prewarmCoverageMap(bool loading){if(impl_->settings.mode!=ShadowTechnique::Cascaded)return;impl_->requestTransmitPipelines(loading);if(loading){impl_->pipelines.waitReady(impl_->transmitIndexed);impl_->pipelines.waitReady(impl_->transmitMesh);}} // F16 ticket 22
-bool ShadowPasses::coverageMapPrewarmed()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||(impl_->transmitRequested&&impl_->pipelines.isFinal(impl_->transmitIndexed)&&impl_->pipelines.isFinal(impl_->transmitMesh));} // F16 ticket 22
+bool ShadowPasses::coverageMapPrewarmed()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||(impl_->transmitRequested&&impl_->pipelines.gateReady(impl_->transmitIndexed)&&impl_->pipelines.gateReady(impl_->transmitMesh));} // F16 ticket 22; review round 3 (LIT)
 GPUShadowCounters ShadowPasses::counters(u32 slot)const{return *static_cast<const GPUShadowCounters*>(impl_->slots.at(slot).counters->contents());}
 ShadowPasses::CacheState ShadowPasses::cacheState(u32 viewID)const {
     CacheState state{};state.enabled=impl_->settings.staticCache;state.updateBudget=impl_->settings.cacheUpdateBudget;

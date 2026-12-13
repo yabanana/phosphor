@@ -205,14 +205,14 @@ bool TransparencyPasses::litReadyFor(u32 featureUnion, u32 listBits) const {
         pipe::PipelineHandle burst = pipe::INVALID_PIPELINE;
         if (listBits == burstBits_) burst = burstMesh_;
         else if (listBits == burstPrewarmBits_) burst = burstPrewarm_;
-        if (burst == pipe::INVALID_PIPELINE || !pipelines_.isFinal(burst) || pipelines_.render(burst) == nullptr) return false;
+        // F16.46 (WP UNION) review round 3 (LIT): final, failed or usable under fallbackOnly (PipelineCache::gateReady): a failed
+        // compile never holds the gate for the whole run (the frame's drawReady stays final-only, directive R20: a skipped draw).
+        if (!pipelines_.gateReady(burst)) return false;
     }
     const u32 mask = transparencyLitMask(featureUnion); // F16 ticket 14b: requestLit's mask (the gate's pair is the pair the frame draws)
     if (!rasterTransportReadyFor(listBits)) return false; // F16 ticket 26: raster bits wait for the pyramid's two pipelines (brief 22)
     for (const LitPipelines& known : lit_)
-        if (known.mask == mask && known.bits == listBits)
-            return pipelines_.isFinal(known.mesh) && pipelines_.render(known.mesh) != nullptr && pipelines_.isFinal(known.indexed) &&
-                   pipelines_.render(known.indexed) != nullptr;
+        if (known.mask == mask && known.bits == listBits) return pipelines_.gateReady(known.mesh) && pipelines_.gateReady(known.indexed); // review round 3 (LIT)
     return false;
 }
 

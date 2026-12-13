@@ -3428,7 +3428,8 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=transparentTargetUnion(facts,currentUnion);") == 1u);
     CHECK(countOf(oit, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") == 1u); // the BLEND gate's lit terms
     // ras-volume-toggle@deferral: the TEST --debug-route-depth-unheld drops the copy term (and only it), never in the product.
-    CHECK(countOf(oit, "constbooldepthCopyFinal=options_.debugRouteDepthUnheld||(depthCopy_&&depthCopy_->pipelinesFinal());") == 1u);
+    // F16.46 (WP UNION) review round 3 (LIT): the copy term reads gateReady (final, failed or usable), the presence keeps pipelinesFinal.
+    CHECK(countOf(oit, "constbooldepthCopyFinal=options_.debugRouteDepthUnheld||(depthCopy_&&depthCopy_->pipelinesGateReady());") == 1u);
     CHECK(countOf(oit, "debugRouteDepthUnheld") == 1u);
     CHECK(countOf(oit, "transparentHeldEdits(") == 3u); // kernels, lit pair, twins
     CHECK(countOf(oit, "heldBlendMaterials>0u") == 0u);

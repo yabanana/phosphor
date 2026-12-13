@@ -44,6 +44,9 @@ public:
     void prewarm(bool loading);
     /// F16 ticket 27b: the pipeline is requested and final (prepareFrame's readiness).
     [[nodiscard]] bool pipelinesFinal() const;
+    /// F16.46 (WP UNION) review round 3 (LIT): the routed half's depth-copy term -- final, failed or usable under fallbackOnly
+    /// (PipelineCache::gateReady); the presence keeps pipelinesFinal (directive R20).
+    [[nodiscard]] bool pipelinesGateReady() const;
 
     /// Once per frame, before the graph key is built: updates the state (R20 presence, check frame) and uploads the extent.
     void prepareFrame(u32 width, u32 height, bool checkFrame);

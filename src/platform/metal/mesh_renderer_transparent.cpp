@@ -96,14 +96,18 @@ void MeshRenderer::prewarmTransparentKernels(u32 listBits) {
 }
 
 bool MeshRenderer::transparentKernelsReadyFor(u32 listBits) const {
-    if (listBits == tKernelBits_) return transparentKernelsReady();
     // F16 ticket 22c: any set this run requested with these bits (ticket 22 read the prewarm only, so a flip back to the bits a retarget
     // replaced was held one frame).
-    const TransparentKernelSets::Set* set = tKnown_.find(listBits);
+    // F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's term (both halves; the frame keeps transparentKernelsReady): each kernel
+    // final with enough threads per threadgroup, or failed (PipelineCache::gateReady: it never becomes final -- the gate stops waiting and
+    // the frame's list stays unbuilt, a counted skipped draw).  The current bits' set is read like any other (it is remembered too).
+    const TransparentKernelSets::Set current{kTCandCount_, kTCandScan_, kTCandWrite_, kTOrderSort_, kTOrderPrefix_, kTOrderWrite_};
+    const TransparentKernelSets::Set* set = listBits == tKernelBits_ ? &current : tKnown_.find(listBits);
     if (set == nullptr || !tCandTable_) return false;
     for (size_t i = 0; i < set->size(); ++i) {
         const pipe::PipelineHandle h = (*set)[i];
-        if (h == pipe::INVALID_PIPELINE || !pipelines_.isFinal(h)) return false;
+        if (!pipelines_.gateReady(h)) return false;
+        if (pipelines_.failed(h)) continue;
         const MTL::ComputePipelineState* state = pipelines_.compute(h);
         const NS::UInteger need = i < 3 ? NS::UInteger{MESHLET_SCAN_GROUP} : NS::UInteger{TRANSPARENT_ORDER_THREADS};
         if (!state || state->maxTotalThreadsPerThreadgroup() < need) return false;

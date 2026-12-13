@@ -4,6 +4,7 @@
 #include "core/types.h"
 #include "pipeline/compile_queue.h"
 #include "pipeline/pipeline_registry.h"
+#include "renderer/feature_serve.h" // F16.46 (WP UNION) review round 3 (LIT): unionPipelineReady (gateReady)
 
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
@@ -125,6 +126,14 @@ public:
     /// F16 R7 (third closing review, item 5): what waitFinal() accepts besides a final object -- under fallbackOnly
     /// (--debug-flexible-pipelines: the final object never replaces the fallback) a usable object.
     [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle h) const { return options_.fallbackOnly && registry_.get(h) != nullptr; }
+    /// F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's readiness of one pipeline (both halves, every term), the union owners'
+    /// rule (renderer/feature_serve.h unionPipelineReady): final, failed (it never becomes final: the gate stops waiting, and the frame
+    /// serves what it serves for a missing pipeline -- directive R20's passes encode nothing, a counted skipped draw), or usable under
+    /// fallbackOnly (--debug-flexible-pipelines: the final object never replaces the flexible one, which the frame binds; a final-only
+    /// pipeline -- compute, explicit imageblock -- is final there too).  An invalid handle (not requested) is not ready.
+    [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const {
+        return h != pipe::INVALID_PIPELINE && unionPipelineReady(true, isFinal(h), failed(h), fallbackOnlyUsable(h));
+    }
     /// True when the handle has an object to bind now (final or a fallback).
     /// Compute pipelines have no fallback object: until they compile this is false.
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return registry_.get(h) != nullptr; }

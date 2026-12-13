@@ -57,6 +57,7 @@ void OpaqueDepthCopy::prewarm(bool loading) {
 }
 
 bool OpaqueDepthCopy::pipelinesFinal() const { return pipeline_ != pipe::INVALID_PIPELINE && pipelines_.isFinal(pipeline_); }
+bool OpaqueDepthCopy::pipelinesGateReady() const { return pipelines_.gateReady(pipeline_); } // F16.46 review round 3 (LIT)
 
 void OpaqueDepthCopy::prepareFrame(u32 width, u32 height, bool checkFrame) {
     checkEncoded_ = false;

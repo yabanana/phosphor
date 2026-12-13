@@ -65,6 +65,9 @@ public:
 
     /// The three base pipelines are final and have objects, and both tables exist.
     [[nodiscard]] bool passReady() const;
+    /// F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's pass term -- every base pipeline final, failed or usable under fallbackOnly
+    /// (PipelineCache::gateReady): a failed compile never holds the gate; the frame keeps passReady (final only, directive R20).
+    [[nodiscard]] bool passGateReady() const;
 
     /// Once per frame, before the graph key: updates the presence and uploads the parameters while present.
     void prepareFrame(TransparencyFrameFacts facts, const TransparencyFrameParams& params);
