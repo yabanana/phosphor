@@ -1,14 +1,18 @@
 #!/bin/zsh
 # F16.46 (WP UNION): the union-change rigs, one rig per call, judged by union_rig_verdict.py (r7_rig_verdict.py's hold judge plus the
-# union evidence).  Inside ONE tools/gpu_lock.py hold (the caller).  Usage: union-rigs.sh BINARY OUTDIR RIG
+# union evidence).  Inside ONE tools/gpu_lock.py hold (the caller).
+#   Usage: [MTL_SHADER_VALIDATION=1] union-rigs.sh BINARY OUTDIR RIG [--no-pipeline-archive]
 # Every launch: SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0.  r7-rigs.sh's lit hold preset (HB) and forced overflow.
+# Decision D1 (as r7-rigs.sh): a shader-validated rig (sheen-new*, tt-new*) is called with MTL_SHADER_VALIDATION=1 in its environment and
+# the 4th argument --no-pipeline-archive (so its battery step's words show both and declare async); shrink* without either.  A mismatch
+# exits 3 ("UNION-RIG REFUSED"), and run() refuses any launch under shader validation without --no-pipeline-archive.
 #
 #   sheen-new / -d3 / -control   route-toggle/hold=sheen-new: the pane blended with SHEEN, new to the union (a held delta that grows the
 #                                union).  API + shader validation, --no-pipeline-archive, asynchronous compiles (decision D1: the gate is
 #                                exercised only by pipelines that become final late).  -d3: --debug-pipeline-delay 3 (MIN_HELD 3).
 #                                -control: --debug-transparency-corrupt union-unwaited (nothing prewarmed, nothing waited for, no last
 #                                final serve: the state before WP UNION) -- must bind a fallback at or after the edit.
-#   tt-new / -control            route-toggle/hold=tt-new: the slab's library material gains transmission and per-slot texture transforms,
+#   tt-new / -d3 / -control      route-toggle/hold=tt-new: the slab's library material gains transmission and per-slot texture transforms,
 #                                the texture-transform marker new to the union.  As sheen-new.
 #   shrink / -control            route-toggle/hold=shrink: sheen's layout; the edit first removes the unused carrier's SHEEN (an opaque
 #                                library edit, never held: the union shrinks), then sheen's held pane edit, whose release grows it back.
@@ -18,8 +22,20 @@
 # Every judged run follows a warm pass of the identical command (the Metal compiler cache never decides a verdict).
 # Last line "UNION-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation.
 set -u
-(( $# == 3 )) || { echo "usage: union-rigs.sh BINARY OUTDIR RIG"; exit 2; }
-BIN=$1 OUT=$2 RIG=$3
+(( $# == 3 || $# == 4 )) || { echo "usage: [MTL_SHADER_VALIDATION=1] union-rigs.sh BINARY OUTDIR RIG [--no-pipeline-archive]"; exit 2; }
+BIN=$1 OUT=$2 RIG=$3 DECL=${4:-}
+[[ -z $DECL || $DECL == --no-pipeline-archive ]] || { echo "usage: the 4th argument is --no-pipeline-archive (got $DECL)"; exit 2; }
+case $RIG in
+  shrink|shrink-control) SV=0;;
+  *) SV=1;;
+esac
+if (( SV )); then
+  [[ $DECL == --no-pipeline-archive && ${MTL_SHADER_VALIDATION:-} == 1 ]] || {
+    echo "UNION-RIG REFUSED $RIG: a shader-validated rig is called with MTL_SHADER_VALIDATION=1 and --no-pipeline-archive (decision D1)"; exit 3; }
+else
+  [[ -z $DECL && ${MTL_SHADER_VALIDATION:-} != 1 ]] || {
+    echo "UNION-RIG REFUSED $RIG: runs without shader validation; called without MTL_SHADER_VALIDATION=1 and --no-pipeline-archive (decision D1)"; exit 3; }
+fi
 HERE=${0:A:h}
 mkdir -p $OUT
 HB=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi
@@ -33,8 +49,11 @@ NPA=(--no-pipeline-archive)
 CTRL=(--debug-transparency-corrupt union-unwaited)
 run() { # TAG EXPECT MOVE COMMAND...: the warm pass, then the judged run and its judge (MIN_HELD, DELAYED from the environment)
   local tag=$1 expect=$2 move=$3; shift 3
-  local w sv=0 npa=0
+  local w sv=0 npa=0 unset_sv=0
+  [[ ${MTL_SHADER_VALIDATION:-} == 1 ]] && sv=1
   for w in "$@"; do [[ $w == MTL_SHADER_VALIDATION=1 ]] && sv=1; [[ $w == --no-pipeline-archive ]] && npa=1; done
+  for (( w = 1; w < $#; ++w )); do [[ ${@[w]} == -u && ${@[w+1]} == MTL_SHADER_VALIDATION ]] && unset_sv=1; done
+  (( unset_sv )) && sv=0
   (( sv && !npa )) && { echo "UNION-RIG REFUSED $RIG: shader validation without --no-pipeline-archive (decision D1)"; exit 3; }
   "$@" --report $OUT/$tag-warm.json > $OUT/$tag-warm.log 2>&1
   echo "$tag warm pass: rc $?"
@@ -47,6 +66,7 @@ case $RIG in
   sheen-new-d3) MIN_HELD=3 DELAYED=1 run U3-sheen-new pass grow env $VAL $BIN $HB $NPA --debug-pipeline-delay 3 --material-scenario route-toggle/hold=sheen-new || ok=0;;
   sheen-new-control) run UC-sheen-new fail grow env $VAL $BIN $HB $NPA $CTRL --material-scenario route-toggle/hold=sheen-new || ok=0;;
   tt-new) run U-tt-new pass grow env $VAL $BIN $HB $NPA --material-scenario route-toggle/hold=tt-new || ok=0;;
+  tt-new-d3) MIN_HELD=3 DELAYED=1 run U3-tt-new pass grow env $VAL $BIN $HB $NPA --debug-pipeline-delay 3 --material-scenario route-toggle/hold=tt-new || ok=0;;
   tt-new-control) run UC-tt-new fail grow env $VAL $BIN $HB $NPA $CTRL --material-scenario route-toggle/hold=tt-new || ok=0;;
   shrink) run U-shrink pass shrink env $API $BIN $HB --material-scenario route-toggle/hold=shrink || ok=0;;
   shrink-control) run UC-shrink fail shrink env $API $BIN $HB $CTRL --material-scenario route-toggle/hold=shrink || ok=0;;

@@ -1,0 +1,49 @@
+# UNION: union-change rigs of the BLEND gate (closure attempt 7, R7's open union-change gap)
+
+Procedure text of the steps in `UNION.json`.  Every step runs `.scratch/f16/closure-a7/union-rigs.sh BINARY OUTDIR RIG` inside the GPU
+lock the battery holds (`{LOCK}`); the script runs a warm pass and then the judged engine run of the rig, one process after the other, and
+judges the run with `.scratch/f16/closure-a7/union_rig_verdict.py` (stdlib): first `r7_rig_verdict.py`'s hold judge (the delta made, held,
+applied once, no skipped draw, measured fallbackDraws 0, no overflow-skip miss, hold or fallback in the three owners), then the union
+evidence -- the end-of-run line `UNION-GATE moving-syncs M | waited W | control C` (M >= 1: a held delta moved the pipeline feature
+union), the per-sync line `UNION-GATE frame P: target T current U owners ready|waiting|unwaited` with `ready` at the applied frame of the
+`ROUTE-HOLD` line, and no fallback use at or after the edit frame (report `pipelines.lastFallbackFrame`).  Last line
+`UNION-RIG <rig> GREEN`, `UNION-RIG <rig> FAILS-AS-REQUIRED` (a control failed as it must) or `UNION-RIG <rig> RED`; exit 0 only for
+the first two.  Evidence and design: `reports/UNION.md`.
+
+The rig preset is `r7-rigs.sh`'s lit hold preset (procedural bench 2, visibility + mesh, RT shadows, ReSTIR, DDGI, `--transmission auto`,
+toggle every 30 updates, 200 frames, warm-up 20, `--debug-gpu-scene 10`) with forced meshlet overflow (`--debug-meshlets 1
+--debug-meshlets-corrupt count`, the overflow-skip owners in play).  The control `--debug-transparency-corrupt union-unwaited` (value 23)
+restores the state before WP UNION: nothing prewarms the target union's pipelines, the gate does not wait for them and no owner serves its
+last final pipeline (PipelineCache::Options::featureLastFinal false).
+
+Decision D1 (as R7).  The six shader-validated rigs (sheen-new, tt-new and their -d3 / -control) are called as
+`MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} RIG --no-pipeline-archive` and declare `"async": true`
+with a one-line `async_why`: the gate is exercised only by pipelines that become final late, which `--pipeline-sync` would hide; they
+judge counts, frames and owner states, never an image, and no 46c entry compares an image of theirs.  The two shrink rigs run under API
+validation WITH the pipeline archive (the load's pipelines are archive hits, so no all-lobes reference exists and the shrunk frames show
+what a smaller union binds); they run no shader-validated renderer, so they carry neither declaration (check-manifest refuses `async` on
+such a step).  Both run without `--pipeline-sync`, like R7's API rigs.  The script refuses a mismatch (exit 3, `UNION-RIG REFUSED`), and
+its run() refuses any launch under shader validation without `--no-pipeline-archive`.
+
+(U1) union sheen-new: route-toggle/hold=sheen-new, the pane blended with SHEEN and no carrier, so the held delta grows the pipeline union.
+The apply waits for every union-keyed owner of the target union; GREEN with the owners ready at the applied frame and no fallback use at
+or after the edit.
+
+(U2) union sheen-new-d3: (U1) with `--debug-pipeline-delay 3` (held frames >= 3, the delay acted).
+
+(U3) union sheen-new-control: (U1) under union-unwaited.  Must bind a fallback at or after the edit (WP R7 measured 7 fallback draws at
+delay 0, 13 at delay 3, and overflow-skip misses in the visibility and DI owners) and print `UNION-GATE ... control 1`.
+
+(U4) union tt-new: route-toggle/hold=tt-new, tt's slab edit without its carrier: the slab's library material gains transmission and
+per-slot texture transforms, the texture-transform marker new to the union.  As (U1).
+
+(U5) union tt-new-d3: (U4) with `--debug-pipeline-delay 3`.
+
+(U6) union tt-new-control: (U4) under union-unwaited; as (U3).
+
+(U7) union shrink: sheen's layout; the edit first removes the unused carrier's SHEEN (an opaque library edit, never held: the union
+shrinks at once), then sheen's held pane edit, whose release grows the union back.  GREEN: the shrunk frames bind a final superset
+(the feature pipelines' last final pipeline, the transparent lit pair's cached final pair), never the union-0 base and never a skipped
+transparent draw; the held release waits for the grown union's owners.
+
+(U8) union shrink-control: (U7) under union-unwaited; must bind a fallback at or after the edit.
