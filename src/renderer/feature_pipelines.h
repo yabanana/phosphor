@@ -10,7 +10,7 @@
 
 // F16.46 (WP UNION) review round 1 (T3): portable -- every member is a template on the pipeline cache (platform/metal's PipelineCache in
 // the renderer: request, isFinal, available, failed, fallbackOnlyUsable, featureLastFinal, noteFallbackUse), so the readiness the owners'
-// union term asks (prewarmReady) is driven on the CPU with a fake cache (tests/test_feature_pipelines_readiness.cpp).
+// union term asks (prewarmReady) is driven on the CPU with a fake cache (tests/test_union_owner_readiness.cpp).
 namespace phosphor {
 
 // ---------------------------------------------------------------------------

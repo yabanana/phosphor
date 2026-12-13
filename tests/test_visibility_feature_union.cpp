@@ -1967,8 +1967,11 @@ TEST_CASE("F16.46 (WP UNION): --debug-pipeline-delay-scope union selects the fea
     CHECK_FALSE(parse({"--debug-pipeline-delay-scope", "union"}, o, error));
     CHECK(error.find("needs --debug-pipeline-delay") != std::string::npos);
     CHECK(parse({"--debug-pipeline-delay-scope", "blend"}, o, error)); // the default, spelled out
+    error.clear();
     CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "owners"}, o, error));
+    CHECK(error == "--debug-pipeline-delay-scope: expected blend or union, got 'owners'"); // review round 2 (D3): named, not silent
     CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope"}, o, error));
+    CHECK(error == "--debug-pipeline-delay-scope requires a value");
     CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "union", "--pipeline-sync"}, o, error));
     CHECK(error.find("--pipeline-sync") != std::string::npos);
     // The engine: the chooser follows the scope; the scope line only under the union scope (the blend runs print what they printed).

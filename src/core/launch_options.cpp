@@ -290,7 +290,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needCount(out.debugPipelineDelay)) return false; // F16 R7 (third closing review, item 2)
         } else if (arg == "--debug-pipeline-delay-scope") {
             std::string v; // F16.46 (WP UNION, TEST): which pipelines the delay selects
-            if (!needString(v) || (v != "blend" && v != "union")) return false;
+            if (!needString(v)) return false;
+            if (v != "blend" && v != "union") { // review round 2 (D3): named, as every other value option
+                error = "--debug-pipeline-delay-scope: expected blend or union, got '" + v + "'";
+                return false;
+            }
             out.debugPipelineDelayUnion = v == "union";
         } else if (arg == "--debug-blend-gate-lag") {
             if (!needCount(out.debugBlendGateLag)) return false; // F16 R7 residual review 1
