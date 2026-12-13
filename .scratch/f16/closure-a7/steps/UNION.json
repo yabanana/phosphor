@@ -399,5 +399,105 @@
   "async": true,
   "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
   "why": "WP UNION review round 2 (F16.46, D2): trans-new-owner-delay under union-unwaited: must bind measured fallback draws at or after the edit"
+ },
+ {
+  "id": "UNION.never-sheen-new",
+  "anchor": "(U16) union never-sheen-new:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} never-sheen-new"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG never-sheen-new GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION review round 3 (F16.46, L1): --transparency off (no Transparency module, BLEND never arrives): route-toggle/hold=sheen-new applies its non-BLEND part (SHEEN new to the union) on the edit frame, nothing held, the stripped BLEND reported (held_blend_materials_last > 0, blended_instances_last 0)"
+ },
+ {
+  "id": "UNION.never-own",
+  "anchor": "(U17) union never-own:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} never-own"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG never-own GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION review round 3 (F16.46, L1): --transparency off: route-toggle/hold=own (an own blended record) is drawn on the edit frame, nothing held"
+ },
+ {
+  "id": "UNION.never-fwd-sheen-new",
+  "anchor": "(U18) union never-fwd-sheen-new:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} never-fwd-sheen-new"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG never-fwd-sheen-new GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION review round 3 (F16.46, L1): the legacy forward path (no Transparency module): route-toggle/hold=sheen-new applies on the edit frame, nothing held"
+ },
+ {
+  "id": "UNION.flex-csm",
+  "anchor": "(U19) union flex-csm:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} flex-csm"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG flex-csm GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION review round 3 (F16.46, LIT): --shadows csm with --debug-flexible-pipelines: the BLEND gate's terms accept a pipeline usable under fallbackOnly (the CSM transmittance pipelines stay flexible), so route-toggle/hold=sheen's held edit applies (before: held for the whole run on the coverage-map term)"
  }
 ]

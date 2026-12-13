@@ -25,6 +25,15 @@
 #                                API validation only, WITH the pipeline archive (the load's pipelines are archive hits: no all-lobes
 #                                reference was ever requested, so the shrunk frames show what serves a smaller union).  -control:
 #                                union-unwaited (the last final serve off) -- must bind a fallback at or after the edit.
+#   never-sheen-new / never-own / never-fwd-sheen-new
+#                                review round 3 (L1): no Transparency module (--transparency off on HB's path without the forced overflow;
+#                                -fwd: the legacy forward path, no --post), so BLEND never arrives (SceneStore::setBlendNeverArrives):
+#                                route-toggle/hold=sheen-new (SHEEN new to the union) and hold=own (an own blended record) apply their
+#                                non-BLEND part on the edit frame, nothing held (union_never_verdict.py KIND never; ADDED the bits the
+#                                edit brings).  API validation only, WITH the pipeline archive.
+#   flex-csm                     review round 3 (LIT): --shadows csm (no RT) with --debug-flexible-pipelines, route-toggle/hold=sheen: the
+#                                BLEND gate's terms accept a pipeline usable under fallbackOnly (the CSM transmittance pipelines stay
+#                                flexible for the run), so the held edit applies (KIND lit).  API validation only, WITH the archive.
 # Every judged run follows a warm pass of the identical command (the Metal compiler cache never decides a verdict).
 # Last line "UNION-RIG <RIG> GREEN | FAILS-AS-REQUIRED | RED"; exit 0 when the rig met its expectation.
 set -u
@@ -32,7 +41,7 @@ set -u
 BIN=$1 OUT=$2 RIG=$3 DECL=${4:-}
 [[ -z $DECL || $DECL == --no-pipeline-archive ]] || { echo "usage: the 4th argument is --no-pipeline-archive (got $DECL)"; exit 2; }
 case $RIG in
-  shrink|shrink-control) SV=0;;
+  shrink|shrink-control|never-*|flex-csm) SV=0;;
   *) SV=1;;
 esac
 if (( SV )); then
@@ -48,6 +57,17 @@ HB=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh -
     --gi-grid 16x8x16 --gi-rays 64 --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720
     --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --transparency on --transmission auto
     --material-toggle-every 30 --frames 200 --warmup 20 --debug-gpu-scene 10 --offscreen --debug-meshlets 1 --debug-meshlets-corrupt count)
+# Review round 3: HB's path without the forced overflow (exit 0), the legacy forward path, and the CSM path without RT.
+HB0=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting restir --gi ddgi
+     --gi-grid 16x8x16 --gi-rays 64 --reflections off --ao off --lighting-denoise custom --post --upscaler native --resolution 1280x720
+     --fixed-timestep --lighting-seed 1 --no-ui --no-vsync --transmission auto
+     --material-toggle-every 30 --frames 200 --warmup 20 --debug-gpu-scene 10 --offscreen)
+FW=(--scene procedural --bench 2 --render-path forward --geometry-path mesh --rt off --shadows off --lighting legacy --gi off --reflections off --lighting-denoise off --legacy-environment
+    --ao off --resolution 1280x720 --fixed-timestep --no-ui --no-vsync --transmission auto
+    --material-toggle-every 30 --frames 200 --warmup 20 --debug-gpu-scene 10 --offscreen)
+NTC=(--scene procedural --bench 2 --render-path visibility --geometry-path mesh --resolution 1280x720 --rt off --shadows csm --lighting legacy
+     --gi off --reflections off --ao off --lighting-denoise custom --post --upscaler native --transmission auto --transparency on
+     --fixed-timestep --no-ui --no-vsync --offscreen --material-toggle-every 30 --frames 200 --warmup 0)
 BG=(SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0)
 VAL=($BG MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog PHOSPHOR_TRACE_FALLBACK_USE=1)
 API=(-u MTL_SHADER_VALIDATION $BG MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog PHOSPHOR_TRACE_FALLBACK_USE=1)
@@ -68,6 +88,13 @@ run() { # TAG EXPECT MOVE COMMAND...: the warm pass, then the judged run and its
   "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1; local rc=$?
   python3 -I $HERE/union_rig_verdict.py $tag $expect $move $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0} ${OWNER_DELAY:-0} ${TRANSMISSION:-0}
 }
+run_never() { # TAG KIND EXPECT ADDED COMMAND...: the warm pass, then the judged run and union_never_verdict.py (review round 3)
+  local tag=$1 kind=$2 expect=$3 added=$4; shift 4
+  "$@" --report $OUT/$tag-warm.json > $OUT/$tag-warm.log 2>&1
+  echo "$tag warm pass: rc $?"
+  "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1; local rc=$?
+  python3 -I $HERE/union_never_verdict.py $kind $tag $expect $rc $OUT/$tag.log $OUT/$tag.json $added
+}
 ok=1
 case $RIG in
   sheen-new) run U-sheen-new pass grow env $VAL $BIN $HB $NPA --material-scenario route-toggle/hold=sheen-new || ok=0;;
@@ -85,6 +112,10 @@ case $RIG in
   trans-new-owner-delay-control) DELAYED=1 OWNER_DELAY=$OD run UOC-trans-new fail grow env $VAL $BIN $HB $NPA $ODA $CTRL --material-scenario route-toggle/hold=trans-new || ok=0;;
   shrink) run U-shrink pass shrink env $API $BIN $HB --material-scenario route-toggle/hold=shrink || ok=0;;
   shrink-control) run UC-shrink fail shrink env $API $BIN $HB $CTRL --material-scenario route-toggle/hold=shrink || ok=0;;
+  never-sheen-new) run_never U-never-sheen-new never pass 0x4 env $API $BIN $HB0 --transparency off --material-scenario route-toggle/hold=sheen-new || ok=0;;
+  never-own) run_never U-never-own never pass 0x0 env $API $BIN $HB0 --transparency off --material-scenario route-toggle/hold=own || ok=0;;
+  never-fwd-sheen-new) run_never U-never-fwd-sheen-new never pass 0x4 env $API $BIN $FW --material-scenario route-toggle/hold=sheen-new || ok=0;;
+  flex-csm) run_never U-flex-csm lit pass 0x0 env $API $BIN $NTC --debug-flexible-pipelines --material-scenario route-toggle/hold=sheen || ok=0;;
   *) echo "unknown rig $RIG"; exit 2;;
 esac
 case $RIG in

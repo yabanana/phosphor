@@ -76,3 +76,23 @@ the debug delay's `PIPELINE-DELAY held 'shadow_temporal'` / `'shadow_sun_rt'` li
 current union and are final before its edit (its judge prints the count, 0).
 
 (U15) union trans-new-owner-delay-control: (U14) under union-unwaited; as (U10).
+
+(U16) union never-sheen-new: (review round 3, L1) `--transparency off` on (U1)'s path without the forced overflow (API validation, with
+the pipeline archive): no Transparency module, so BLEND never arrives (SceneStore::setBlendNeverArrives: the bit stripped for the run,
+ticket 06) and route-toggle/hold=sheen-new's non-BLEND part applies on the edit frame.  GREEN (union_never_verdict.py KIND never, ADDED
+0x4): one `ROUTE-HOLD sheen-new add-frame A applied-frame A held-observed 0` line, `ROUTE-HOLD sheen-new union-at-edit 0xE
+union-at-apply 0xU` with U = E | SHEEN, no ROUTE-HOLD FAIL, the report's transparency not effective (reason "off"),
+blended_instances_last 0 and held_blend_materials_last > 0 (the stripped BLEND), the opaque-blend warning once, no `SceneStore holds`
+error, no validation line, EXIT 0.  On ba7c1ccc (and on the round-2 binary 0a92459c) the edit stays held for the whole run (ROUTE-HOLD
+FAIL ... still held): RED.
+
+(U17) union never-own: (U16) with route-toggle/hold=own (an own blended record; ADDED 0: its lobes are in the union).
+
+(U18) union never-fwd-sheen-new: (U16) on the legacy forward path (`--render-path forward`, no `--post`, `--lighting-denoise off
+--legacy-environment` as tools/f16_forward_path_check.py): the transparency reason is "forward path".
+
+(U19) union flex-csm: (review round 3, LIT) `--shadows csm` without RT, `--debug-flexible-pipelines`, route-toggle/hold=sheen: the
+BLEND gate's pipeline terms (both halves) read PipelineCache::gateReady -- final, failed or usable under fallbackOnly -- so the CSM
+transmittance pipelines, flexible for the whole run there, no longer hold the coverage-map term closed.  GREEN (KIND lit): one add/apply
+line with P >= A, no ROUTE-HOLD FAIL, the transparency effective, TRANSPARENCY-GATE applies 1, no `Transparent draw skipped`, no
+validation line, EXIT 0.  On ba7c1ccc / 0a92459c the edit stays held (the gate's coverage-map term never true): RED.

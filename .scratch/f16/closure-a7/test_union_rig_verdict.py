@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""F16.46 (WP UNION): CPU tests of union_rig_verdict.py, union-rigs.sh's decision-D1 refusals and the UNION step fragment.
+"""F16.46 (WP UNION): CPU tests of union_rig_verdict.py, union_never_verdict.py (review round 3), union-rigs.sh's decision-D1 refusals and
+the UNION step fragment.
 Stdlib only:  python3 -I .scratch/f16/closure-a7/test_union_rig_verdict.py
 
 The verdict runs against a stub r7_rig_verdict.py (copied beside it in a temporary folder) whose exit code the test chooses, so only the
@@ -195,7 +196,7 @@ class Script(unittest.TestCase):
                 rc, out = self.call(rig, sv, decl)
                 self.assertEqual(rc, 3, (rig, sv, decl, out))
                 self.assertIn(f"UNION-RIG REFUSED {rig}: a shader-validated rig", out)
-        for rig in ("shrink", "shrink-control"):
+        for rig in ("shrink", "shrink-control", "never-sheen-new", "never-own", "never-fwd-sheen-new", "flex-csm"):  # review round 3
             for sv, decl in ((1, None), (1, "--no-pipeline-archive"), (0, "--no-pipeline-archive")):
                 rc, out = self.call(rig, sv, decl)
                 self.assertEqual(rc, 3, (rig, sv, decl, out))
@@ -220,6 +221,93 @@ class Script(unittest.TestCase):
             # Review round 2 (D2): the transmission-dependent waits judged on trans-new-owner-delay alone (both kernels).
             self.assertEqual(rig == "trans-new-owner-delay", "TRANSMISSION=3" in line, line)
         self.assertIn("ODA=(--debug-pipeline-delay $OD --debug-pipeline-delay-scope union)", text)
+        # Review round 3: the never-blend and flexible-gate rigs -- API validation with the archive, no control, judged by union_never_verdict.
+        never = [l for l in text.splitlines() if re.match(r"\s+[\w-]+\) run_never U", l)]
+        self.assertEqual(len(never), 4)
+        for line in never:
+            rig = line.split(")")[0].strip()
+            self.assertIn("$API", line)
+            for word in ("$VAL", "$NPA", "$CTRL", "$ODA"): self.assertNotIn(word, line)
+            self.assertEqual(rig.startswith("never-"), " never pass " in line, line)
+            self.assertEqual(rig == "flex-csm", " lit pass " in line and "--debug-flexible-pipelines" in line, line)
+            self.assertEqual(rig != "never-fwd-sheen-new" and rig.startswith("never-"), "$HB0 --transparency off" in line, line)
+            self.assertEqual(rig == "never-fwd-sheen-new", "$FW " in line, line)
+
+
+def never_text(kind="sheen-new", edit=29, applied=29, held=0, unions=(0x60, 0x64), fail=False, warn=1, skipped=False, gate=None,
+               extra=(), exit_line="EXIT 0"):
+    lines = [f"ROUTE-HOLD {kind} edit at frame {edit}"] if edit is not None else []
+    if fail: lines.append(f"ROUTE-HOLD FAIL {kind} add-frame {edit} still held at frame 218 (bound 189 frames)")
+    elif applied is not None: lines.append(f"ROUTE-HOLD {kind} add-frame {edit} applied-frame {applied} held-observed {held}")
+    if unions is not None: lines.append(f"ROUTE-HOLD {kind} union-at-edit 0x{unions[0]:08x} union-at-apply 0x{unions[1]:08x}")
+    lines += ["[WARN] blended materials rendered opaque: 2 instance(s) (--transparency off)"] * warn
+    if skipped: lines.append("[WARN] Transparent draw skipped: the Transparency pass or its draw is not ready; blended instances are not drawn")
+    if gate is not None: lines.append("TRANSPARENCY-GATE held-frames %d | applies %d | applied-absent-frames 0 | uncovered-blend-frames 0" % gate)
+    lines += list(extra)
+    lines.append(exit_line)
+    return "\n".join(lines) + "\n"
+
+
+class NeverVerdict(unittest.TestCase):
+    """Review round 3: union_never_verdict.py (KIND never: nothing held without the module; KIND lit: the flexible gate applies)."""
+
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def judge(self, kind, expect, text, report, rc=0, added="0x4"):
+        (self.dir / "run.log").write_text(text)
+        (self.dir / "run.json").write_text(json.dumps(report))
+        p = subprocess.run([sys.executable, "-I", str(HERE / "union_never_verdict.py"), kind, "T", expect, str(rc), str(self.dir / "run.log"),
+                            str(self.dir / "run.json"), added], capture_output=True, text=True)
+        return p.returncode, p.stdout.strip().splitlines()[-1]
+
+    OFF = {"transparency": {"effective": False, "reason": "off", "blended_instances_last": 0, "held_blend_materials_last": 4}}
+    LIT = {"transparency": {"effective": True, "reason": "", "blended_instances_last": 3, "held_blend_materials_last": 0}}
+
+    def test_never_pass_and_red_cases(self):
+        self.assertEqual(self.judge("never", "pass", never_text(), self.OFF), (0, "UNION-RUN T GREEN"))
+        fwd = {"transparency": dict(self.OFF["transparency"], reason="forward path")}
+        self.assertEqual(self.judge("never", "pass", never_text(), fwd)[0], 0)
+        self.assertEqual(self.judge("never", "pass", never_text(unions=(0x60, 0x60)), self.OFF, added="0x0")[0], 0)
+        red = [
+            (never_text(applied=30, held=1), self.OFF),                       # held one frame
+            (never_text(fail=True), self.OFF),                                # held for the run (the state before the round)
+            (never_text(unions=(0x60, 0x60)), self.OFF),                      # SHEEN not applied
+            (never_text(unions=(0x60, 0x6c)), self.OFF),                      # another bit too
+            (never_text(unions=None), self.OFF),
+            (never_text(warn=0), self.OFF),
+            (never_text(extra=("[ERROR] SceneStore holds 1 delta(s) without the Transparency module",)), self.OFF),
+            (never_text(extra=("-[MTLDebugRenderCommandEncoder validate]: failed assertion",)), self.OFF),
+            (never_text(exit_line="EXIT 1"), self.OFF),
+            (never_text(), {"transparency": dict(self.OFF["transparency"], blended_instances_last=1)}),
+            (never_text(), {"transparency": dict(self.OFF["transparency"], held_blend_materials_last=0)}),
+            (never_text(), self.LIT),                                         # the module present: not a never rig
+            (never_text(edit=None), self.OFF),
+        ]
+        for text, report in red:
+            rc, last = self.judge("never", "pass", text, report)
+            self.assertEqual(rc, 1, text)
+            self.assertTrue(last.startswith("UNION-RUN T RED: "), last)
+        self.assertEqual(self.judge("never", "pass", never_text(), self.OFF, rc=1)[0], 1)
+
+    def test_lit_pass_and_red_cases(self):
+        ok = never_text(kind="sheen", applied=31, held=2, unions=(0x64, 0x64), warn=0, gate=(2, 1))
+        self.assertEqual(self.judge("lit", "pass", ok, self.LIT, added="0x0"), (0, "UNION-RUN T GREEN"))
+        for text, report in ((never_text(kind="sheen", fail=True, warn=0, gate=(171, 0)), self.LIT),
+                             (never_text(kind="sheen", applied=31, held=2, warn=0, gate=(2, 1), skipped=True), self.LIT),
+                             (never_text(kind="sheen", applied=31, held=2, warn=0, gate=None), self.LIT),
+                             (ok, self.OFF)):
+            self.assertEqual(self.judge("lit", "pass", text, report, added="0x0")[0], 1, text)
+
+    def test_fail_expectation_and_invalid_kind(self):
+        self.assertEqual(self.judge("never", "fail", never_text(fail=True), self.OFF), (0, "UNION-RUN T FAILS-AS-REQUIRED"))
+        self.assertEqual(self.judge("never", "fail", never_text(applied=40, held=11), self.OFF)[0], 0)
+        self.assertEqual(self.judge("never", "fail", never_text(), self.OFF), (1, "UNION-RUN T DID-NOT-FAIL"))
+        self.assertEqual(self.judge("never", "fail", never_text(edit=None, fail=False), self.OFF)[0], 1)
+        self.assertEqual(self.judge("bogus", "pass", never_text(), self.OFF)[0], 1)
 
 
 class Fragment(unittest.TestCase):
@@ -227,11 +315,11 @@ class Fragment(unittest.TestCase):
         steps = json.loads((HERE / "steps" / "UNION.json").read_text())
         text = (HERE / "steps" / "UNION.md").read_text()
         script = (HERE / "union-rigs.sh").read_text()
-        self.assertEqual(len(steps), 15)
+        self.assertEqual(len(steps), 19)
         for s in steps:
             rig = s["id"].split(".", 1)[1]
             cmd = s["argv"][3]
-            sv = not rig.startswith("shrink")
+            sv = not (rig.startswith("shrink") or rig.startswith("never-") or rig == "flex-csm")
             self.assertIn(s["anchor"], text)
             self.assertEqual(s["argv"][:3], ["{LOCK}", "zsh", "-c"])
             self.assertIn(f" {rig}) ", script)
