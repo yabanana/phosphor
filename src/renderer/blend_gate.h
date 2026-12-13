@@ -39,6 +39,23 @@ struct TransparencyReadiness {
     return module && (gateOffControl || transparencyReady(r));
 }
 
+/// F16.46 (WP UNION): whether the union-keyed owners cover the target union of the held deltas (transparentTargetUnion: the pipeline union
+/// once every held delta applies) -- the visibility resolve and overflow fallback, the alpha raster variants, the DI guide producers and
+/// lobe kernels, the shadow receiver variants and transmission kernels, the reflection and denoiser lobe kernels (each owner's
+/// unionPipelinesReady).  True when the target is the current union (nothing moves), when every union-keyed pipeline a frame at the target
+/// binds is final or can never become final (`ownersReady`: a failed compile does not hold forever), or under the negative control
+/// --debug-transparency-corrupt union-unwaited (the owners are neither prewarmed nor waited for: the state before WP UNION).
+[[nodiscard]] inline bool unionOwnersCover(u32 currentUnion, u32 targetUnion, bool ownersReady, bool unwaitedControl) {
+    return unwaitedControl || targetUnion == currentUnion || ownersReady;
+}
+
+/// F16.46 (WP UNION): the BLEND gate with the owners' term.  The gate covers the target union (Engine::f16BlendGateUnion), so it stays
+/// closed while the owners do not cover it: a held delta that leaves that union would apply before its union-keyed pipelines are final.
+/// The gate-off control stays open (nothing is waited for).
+[[nodiscard]] inline bool blendGateOpenForUnion(bool module, bool gateOffControl, const TransparencyReadiness& r, bool unionCover) {
+    return blendGateOpen(module, gateOffControl, r) && (gateOffControl || unionCover);
+}
+
 /// F16 R7 residual review (second re-review, INFO): the readiness of the routed half of the gate (Engine::f16RoutedBlendGate), composed
 /// here so a portable test checks it by behaviour.  The routed gate value's forms (`routedBits`) always count; the TRANSPARENCY_BLEND
 /// forms only when `blendForms` (a BLEND frame is reachable: transparentBlendFrameReachable, R7 residual review 2 -- a liquid-only scene
@@ -52,6 +69,9 @@ struct RoutedGateInputs {
     u32  routedBits = 0, targetUnion = 0, currentUnion = 0;
     bool blendForms = false, overflowControl = false, noFullTwins = false;
     bool pass = false, coverageSun = false, coverageMap = false; // union- and bit-independent members
+    // F16.46 (WP UNION): unionOwnersCover for the target union; false: the half covers the current union only (litTarget false), so a
+    // delta that moves the union waits there.  Defaults to true (the composition before WP UNION).
+    bool unionCover = true;
 };
 struct RoutedGateComposition {
     TransparencyReadiness readiness;
@@ -63,7 +83,7 @@ template <class Ready>
         return ready(term, featureUnion, in.routedBits) && (!in.blendForms || exempt || ready(term, featureUnion, TRANSPARENCY_BLEND));
     };
     RoutedGateComposition c;
-    c.litTarget                     = withBlend(RoutedGateTerm::Lit, in.targetUnion, false);
+    c.litTarget                     = in.unionCover && withBlend(RoutedGateTerm::Lit, in.targetUnion, false); // F16.46 (WP UNION)
     TransparencyReadiness& r        = c.readiness;
     r.pass                          = in.pass;
     r.lit                           = c.litTarget || withBlend(RoutedGateTerm::Lit, in.currentUnion, false);

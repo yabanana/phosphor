@@ -16,6 +16,7 @@
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/blend_gate.h"
+#include "renderer/feature_serve.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_extension_pack.h"
@@ -590,6 +591,39 @@ TEST_CASE("F16 R7 review 1b: an overflow-skip hold never crosses a change of the
         negative.prewarmTwin(control, controlBase, TRANSPARENCY_BLEND);
         CHECK(control.waits == 0u);
     }
+}
+
+TEST_CASE("F16.46 (WP UNION): addLaterBase makes readyFor wait for the target base's twins, requested by prewarm and never waited for") {
+    SkipCache cache;
+    const pipe::PipelineHandle base   = cache.addBase(receiverBase(TRANS));
+    const pipe::PipelineHandle target = cache.addBase(receiverBase(TRANS | SHEEN));
+    OverflowSkipPipelines owner("Material lighting receivers");
+    owner.addLaterBase(target); // not armed: nothing
+    CHECK(owner.laterBases().empty());
+    owner.request(cache, base, true); // a load: armed, the base's twin waited for
+    REQUIRE(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    owner.addLaterBase(target);
+    owner.addLaterBase(target); // once
+    CHECK(owner.laterBases().size() == 1u);
+    CHECK_FALSE(owner.readyFor(cache, TRANSPARENCY_BLEND)); // the target base's twin is not requested yet
+    const u32 waits = cache.waits;
+    owner.prewarm(cache, TRANSPARENCY_BLEND);
+    CHECK(cache.waits == waits); // requested, never waited for (no frame stalls)
+    const pipe::PipelineHandle twin = cache.lastRequested;
+    REQUIRE(twin != target);
+    CHECK_FALSE(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    cache.finals.insert(twin);
+    CHECK(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    owner.addLaterBase(pipe::INVALID_PIPELINE); // ignored
+    CHECK(owner.laterBases().size() == 1u);
+    // The overflow-opaque control encodes the base by design: nothing joins.
+    SkipCache control;
+    const pipe::PipelineHandle controlBase = control.addBase(receiverBase(TRANS));
+    OverflowSkipPipelines negative("Material lighting receivers");
+    negative.request(control, controlBase, false);
+    negative.setFrame(true, true, true);
+    negative.addLaterBase(control.addBase(receiverBase(TRANS | SHEEN)));
+    CHECK(negative.laterBases().empty());
 }
 
 TEST_CASE("F16 R7 review 2: the lobe guide latch is monotonic within a scene load and reset by the next one") {
@@ -3515,6 +3549,84 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): an own-slot apply in
     CHECK(h.w.store.rasterTransportInstances() == 1u); // applied: blended, routed
     CHECK(h.w.store.heldAppliedCount() == 1u);
     CHECK(counters.applies == 1u);
+}
+
+TEST_CASE("F16.46 (WP UNION): the union-keyed owners' term of both halves of the gate") {
+    // unionOwnersCover: nothing moves, the owners are ready for the target, or the negative control (nothing waited for).
+    CHECK(unionOwnersCover(TRANS, TRANS, false, false));
+    CHECK_FALSE(unionOwnersCover(TRANS, TRANS | SHEEN, false, false));
+    CHECK(unionOwnersCover(TRANS, TRANS | SHEEN, true, false));
+    CHECK(unionOwnersCover(TRANS, TRANS | SHEEN, false, true));
+    CHECK_FALSE(unionOwnersCover(TRANS | SHEEN, TRANS, false, false)); // a held delta that shrinks the union waits too
+    // The BLEND gate: closed while the owners do not cover its (target) union; the gate-off control stays open, no module stays closed.
+    TransparencyReadiness r;
+    r.pass = r.lit = r.kernels = r.overflowFallback = r.overflowReceivers = r.overflowMaterials = r.coverageSun = r.coverageMap = true;
+    CHECK(blendGateOpenForUnion(true, false, r, true));
+    CHECK_FALSE(blendGateOpenForUnion(true, false, r, false));
+    CHECK(blendGateOpenForUnion(true, true, r, false));
+    CHECK_FALSE(blendGateOpenForUnion(false, false, r, true));
+    r.lit = false;
+    CHECK_FALSE(blendGateOpenForUnion(true, false, r, true));
+    // The routed half: without the owners' cover it covers the current union only (litTarget false), and then the current union's lit
+    // pairs must be final -- the target's being final is not enough.
+    constexpr u32 target = TRANS | VOLUME | SHEEN, current = TRANS | VOLUME;
+    RoutedGateInputs in;
+    in.routedBits   = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    in.targetUnion  = target;
+    in.currentUnion = current;
+    in.pass = in.coverageSun = in.coverageMap = true;
+    u32 missingLitUnion = ~0u;
+    const auto owners = [&](RoutedGateTerm term, u32 featureUnion, u32) { return !(term == RoutedGateTerm::Lit && featureUnion == missingLitUnion); };
+    RoutedGateComposition c = composeRoutedGate(in, owners);
+    CHECK(c.litTarget); // the default (unionCover true): the composition before WP UNION
+    in.unionCover = false;
+    c = composeRoutedGate(in, owners);
+    CHECK_FALSE(c.litTarget);
+    CHECK(transparencyReady(c.readiness));
+    missingLitUnion = current;
+    c = composeRoutedGate(in, owners);
+    CHECK_FALSE(c.litTarget);
+    CHECK_FALSE(transparencyReady(c.readiness)); // the current union's pair is not final: the half is closed
+    in.unionCover = true;
+    c = composeRoutedGate(in, owners);
+    CHECK(c.litTarget); // the target's pair is final: the half covers the target
+    CHECK(transparencyReady(c.readiness));
+}
+
+TEST_CASE("F16.46 (WP UNION): the feature serve rules -- a final superset serves a shrunk union, never the union-0 base") {
+    // featureMaskServes: lobes and the texture-transform marker may be a superset, the vertex-colour and decal markers must match.
+    CHECK(featureMaskServes(TRANS | SHEEN, TRANS));
+    CHECK(featureMaskServes(TRANS, TRANS));
+    CHECK_FALSE(featureMaskServes(TRANS, TRANS | SHEEN));
+    CHECK(featureMaskServes(TRANS | FEATURE_UNION_TEXTURE_TRANSFORM, TRANS));
+    CHECK_FALSE(featureMaskServes(TRANS, TRANS | FEATURE_UNION_TEXTURE_TRANSFORM));
+    CHECK_FALSE(featureMaskServes(TRANS | FEATURE_UNION_VERTEX_COLOR, TRANS));
+    CHECK_FALSE(featureMaskServes(TRANS, TRANS | FEATURE_UNION_VERTEX_COLOR));
+    CHECK_FALSE(featureMaskServes(TRANS | FEATURE_UNION_DECALS, TRANS));
+    CHECK_FALSE(featureMaskServes(TRANS | SHEEN, TRANS | FEATURE_UNION_DECALS));
+    CHECK(featureMaskServes(MATERIAL_FEATURES_ALL | FEATURE_UNION_DECALS, SHEEN | FEATURE_UNION_DECALS));
+    // featureServeChoice: the order of FeaturePipelines::serve.
+    FeatureServeState s;
+    CHECK(featureServeChoice(s) == FeatureServe::Base);
+    s.specAvailable = true;
+    CHECK(featureServeChoice(s) == FeatureServe::SpecFlexible);
+    s.lastFinalServes = true; // a final superset wins over a flexible (unspecialised) object and over the base
+    CHECK(featureServeChoice(s) == FeatureServe::LastFinal);
+    s.allValid = s.allFinal = true;
+    CHECK(featureServeChoice(s) == FeatureServe::AllLobes);
+    s.specFinal = true;
+    CHECK(featureServeChoice(s) == FeatureServe::Spec);
+    FeatureServeState t;
+    t.allValid = t.allAvailable = true;
+    CHECK(featureServeChoice(t) == FeatureServe::AllFlexible);
+    t.allValid = false; // no all-lobes request (a mask whose lobes are 0 or all): its availability is ignored
+    CHECK(featureServeChoice(t) == FeatureServe::Base);
+    // unionPipelineReady: final, failed (liveness: the gate stops waiting) or usable under --debug-flexible-pipelines; never unrequested.
+    CHECK(unionPipelineReady(true, true, false, false));
+    CHECK(unionPipelineReady(true, false, true, false));
+    CHECK(unionPipelineReady(true, false, false, true));
+    CHECK_FALSE(unionPipelineReady(true, false, false, false));
+    CHECK_FALSE(unionPipelineReady(false, true, true, true));
 }
 
 TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's composition -- BLEND forms only when a BLEND frame is reachable") {
