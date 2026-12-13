@@ -147,6 +147,21 @@ closure/a7-union, then the freeze):
 - Disk: keep a6 root/ (item 7 timing uses the a6 phase binary) and a6 markers/ until the prebuild ends. Before row 9 of attempt 7,
   record sha256 of a6 f16-check/ (68 GB: pfm 29 GB + json dumps 42 GB) and delete it (as a5 -> a6: deleted-raw-data list); a6 rows/
   (35 GB) go once a7 rows 18/20/22 exist.
+- WP UNION status (2026-12-13): writer report dcdbeb67 + follow-ups da88872f (A: `--debug-pipeline-delay-scope union` and the
+  owner-delay rigs U9-U12, which prove on device that the owner term holds the apply, waited 12, 0 fallback, controls fail; B: r7-o7-hold.sh
+  primes every case expected met, R7 step 69 no longer depends on the Metal compiler cache). Independent review round 1 (CPU) on
+  dcdbeb67: 2 bugs with failing doctests (1: a route-held material losing its last use releases a union move uncovered,
+  releaseHeld/N2; 2: a run-time rebuild during a held union-moving BLEND add applies the new lobe bits, keepForm excludes building_),
+  test gaps (the fuzz never reaches them; judge MOVE unused; owner masks only textually tested), SceneRenderer forward waited on the
+  visibility path where it is never encoded (decision: neither served nor waited where not encoded, identity proof), control comment.
+  Sent back to the writer; a second review pass follows on dcdbeb67..<new>. Declared out of scope: a union that grows WITHOUT a held
+  delta (opaque lobe added at run time) serves the all-lobes reference or the counted union-0 base, as on ba7c1ccc (pre-existing, F15
+  feature unions; not a regression).
+- PLANNED gates dry run on c99aad25 (before the UNION merge): 27/30 green. 3 are merge-time expectations superseded by later tickets,
+  not defects: 25B-KEYS-PLANNED expects `pending (ticket 26, gate RAS-1)` (26 activated the key) and its control `unknown key` (26 now
+  lists it); 28A1-KEYS-PLANNED gate green, control expects `unknown key` but 29 activates `ras-liquid-flat-bed/dispersion=20`;
+  42B-CLIP-GROUP-PLANNED expects 23 cases, 41b (1cb9668c) added `decal-attached` (24). Their merge-time verdicts stand; at the freeze
+  re-run all 30 and record these 3 with the equivalent plan line (key active / 24 cases).
 1. All engine WPs merged after independent review (R7, O7DEC, OIT5, G43, F78, EXCL engine parts, STEPS `--switch-sequence` (reviewed by the orchestrator), PAR5 fixture).
 2. TARGETED harvest on the frozen tree (WP HARV, 2026-12-07): never `tools/harvest_pipelines.sh` (a full re-harvest overwrites the script
    and drops every F15/F16 targeted entry, `.scratch/f16/harvest-2026-12-02/harvest-plan.md`); the F15 template instead: normalise,
