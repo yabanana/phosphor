@@ -18,10 +18,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 STUB = "import sys, os\nprint('R7-RUN stub')\nsys.exit(int(os.environ.get('STUB_RC', '0')))\n"
 
 
-def log_text(gate=(1, 0, 0), owners=((30, "ready"),), edit=29, applied=30, scope=False):
+def log_text(gate=(1, 0, 0), owners=((30, "ready"),), edit=29, applied=30, scope=False, unions=(0x44, 0x04)):
     lines = []
     if edit is not None: lines.append(f"ROUTE-HOLD sheen-new edit at frame {edit}")
-    lines += [f"[INFO] UNION-GATE frame {f}: target 0x00000044 current 0x00000004 owners {o}" for f, o in owners]
+    lines += [f"[INFO] UNION-GATE frame {f}: target 0x{unions[0]:08x} current 0x{unions[1]:08x} owners {o}" for f, o in owners]
     if applied is not None: lines.append(f"ROUTE-HOLD sheen-new add-frame {edit} applied-frame {applied} held-observed 1")
     if gate is not None: lines.append("UNION-GATE moving-syncs %d | waited %d | control %d" % gate)
     if scope: lines.append("PIPELINE-DELAY-SCOPE union")
@@ -48,11 +48,11 @@ class Verdict(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir)
 
-    def judge(self, expect, text, last=0, stub_rc=0, owner_delay=None, draws=0):
+    def judge(self, expect, text, last=0, stub_rc=0, owner_delay=None, draws=0, move="grow"):
         (self.dir / "run.log").write_text(text)
         (self.dir / "run.json").write_text(json.dumps({"pipelines": {"lastFallbackFrame": last, "fallbackDraws": draws}}))
         extra = [] if owner_delay is None else [str(owner_delay)]
-        p = subprocess.run([sys.executable, "-I", str(self.dir / "union_rig_verdict.py"), "U-x", expect, "grow", "0",
+        p = subprocess.run([sys.executable, "-I", str(self.dir / "union_rig_verdict.py"), "U-x", expect, move, "0",
                             str(self.dir / "run.log"), str(self.dir / "run.json"), "1", "0", *extra],
                            capture_output=True, text=True, env=dict(os.environ, STUB_RC=str(stub_rc)))
         return p.returncode, p.stdout.strip().splitlines()[-1]
@@ -111,6 +111,28 @@ class Verdict(unittest.TestCase):
             with self.subTest(**{k: v for k, v in kw.items() if k != "text"}):
                 rc, line = self.judge("fail", kw.get("text", ctl()), kw.get("last", 46), owner_delay=OD, draws=kw.get("draws", 43))
                 self.assertEqual((rc, line), (1, "UNION-RUN U-x DID-NOT-FAIL"))
+
+    def test_episode_and_move(self):
+        # Review round 1 (T2): every sync of the episode (edit + 1 .. the applied frame) logs a UNION-GATE line, each "waiting" or "ready"
+        # (never "unwaited" in a pass), and each target gains bits over its current union (the held delta grows it; for MOVE shrink the held
+        # release grows back the union the unheld edit shrank).  MOVE is grow or shrink.
+        three = ((30, "waiting"), (31, "waiting"), (32, "ready"))
+        self.assertEqual(self.judge("pass", log_text(gate=(3, 2, 0), owners=three, applied=32)), (0, "UNION-RUN U-x GREEN"))
+        self.assertEqual(self.judge("pass", log_text(), move="shrink"), (0, "UNION-RUN U-x GREEN"))
+        cases = {
+            "the episode sync 31 owners unwaited": log_text(gate=(3, 2, 0), owners=((30, "waiting"), (31, "unwaited"), (32, "ready")), applied=32),
+            "no UNION-GATE line for the episode sync 31": log_text(gate=(3, 2, 0), owners=((30, "waiting"), (32, "ready")), applied=32),
+            "the target 0x00000004 does not grow the current union 0x00000044": log_text(unions=(0x04, 0x44)),
+            "the target 0x00000044 does not grow the current union 0x00000044": log_text(unions=(0x44, 0x44)),
+        }
+        for reason, text in cases.items():
+            with self.subTest(reason=reason):
+                rc, line = self.judge("pass", text)
+                self.assertEqual(rc, 1)
+                self.assertTrue(line.startswith("UNION-RUN U-x RED: ") and reason in line, line)
+        rc, line = self.judge("pass", log_text(), move="sideways")
+        self.assertEqual(rc, 1)
+        self.assertIn("INVALID (MOVE sideways: grow or shrink)", line)
 
     def test_no_edit_line_is_invalid(self):
         for expect in ("pass", "fail"):

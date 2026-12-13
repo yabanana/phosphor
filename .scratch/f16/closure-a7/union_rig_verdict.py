@@ -5,14 +5,17 @@
 
 First r7_rig_verdict.py's hold judge (kind hold: the delta made, held, applied once, no skipped draw, the solo checks -- measured
 fallbackDraws 0, no overflow-skip miss, hold or fallback in the three owners).  Then the union evidence:
-  MOVE grow   (sheen-new, tt-new): the held delta moves the pipeline union -- "UNION-GATE moving-syncs M | waited W | control C" with
-              M >= 1 (W, the syncs the owners' term closed the gate, is reported: 0 when the target's pipelines were final at the first
-              check after the prewarm of the edit's frame).
-  MOVE shrink (shrink): an unheld edit shrinks the union while the pane edit is held -- the UNION-GATE line with M >= 1.
-  EXPECT pass: the hold judge GREEN, the UNION-GATE line as above with control 0, the apply after the owners were ready (the log's
-               "UNION-GATE frame P: ... owners ready" line for the applied frame P of the ROUTE-HOLD line, every earlier one of the
-               episode "waiting" or "ready"), and no fallback use at or after the edit frame (report pipelines.lastFallbackFrame < the
-               "ROUTE-HOLD K edit at frame F" frame, or no fallback use at all).
+  MOVE grow   (sheen-new, tt-new): the held delta grows the pipeline union.
+  MOVE shrink (shrink): an unheld edit shrinks the union (not logged: its frames are judged by the hold judge -- no skipped draw, measured
+              fallbackDraws 0) while the pane edit is held, whose release grows it back.
+  Both are judged by the same union evidence, MOVE only names the rig's shape (any other value: INVALID): the end-of-run line
+  "UNION-GATE moving-syncs M | waited W | control C" with M >= 1 (W, the syncs the owners' term closed the gate, is reported: 0 when the
+  target's pipelines were final at the first check after the prewarm of the edit's frame), and the per-sync lines "UNION-GATE frame P:
+  target T current U owners ready|waiting|unwaited" of the episode.
+  EXPECT pass: the hold judge GREEN, M >= 1 with control 0; a per-sync line for every sync of the episode (the edit frame + 1 .. the
+               applied frame P of the ROUTE-HOLD line), each "waiting" or "ready" and each target gaining bits over its current union, the
+               one at P "ready" (the apply after the owners were ready); and no fallback use at or after the edit frame (report
+               pipelines.lastFallbackFrame < the "ROUTE-HOLD K edit at frame F" frame, or no fallback use at all).
   EXPECT fail: the control (union-unwaited, control 1): the hold judge's control evidence (a measured fallback draw, miss, skipped draw or
                list-deferred use) AND a fallback use at or after the edit frame; the delta made.
 OWNER_DELAY D > 0 (the owner-delay rigs: --debug-pipeline-delay D --debug-pipeline-delay-scope union, the union-keyed owners' pipelines
@@ -47,7 +50,9 @@ def main(argv):
     draws = pipelines.get("fallbackDraws")
     edit_frame = int(edit.group(1)) if edit else None
     applied = re.search(r"^ROUTE-HOLD [\w-]+ add-frame \d+ applied-frame (\d+) held-observed \d+$", text, re.M)
-    owners = {int(f): o for f, o in re.findall(r"UNION-GATE frame (\d+): target 0x[0-9a-f]+ current 0x[0-9a-f]+ owners (\w+)", text)}
+    syncs = {int(f): (int(t, 16), int(c, 16), o) for f, t, c, o in
+             re.findall(r"UNION-GATE frame (\d+): target 0x([0-9a-f]+) current 0x([0-9a-f]+) owners (\w+)", text)}
+    owners = {f: v[2] for f, v in syncs.items()}
     applied_frame = int(applied.group(1)) if applied else None
     print(f"  owners by frame {owners or 'none'} | applied frame {applied_frame}")
     after = isinstance(last, int) and edit_frame is not None and last >= edit_frame
@@ -55,6 +60,9 @@ def main(argv):
           f" -> fallback at/after the edit {'yes' if after else 'no'}")
     if edit_frame is None:
         print(f"UNION-RUN {tag} {'DID-NOT-FAIL' if expect == 'fail' else 'RED'}: INVALID (no ROUTE-HOLD edit line)")
+        return 1
+    if move not in ("grow", "shrink"):
+        print(f"UNION-RUN {tag} {'DID-NOT-FAIL' if expect == 'fail' else 'RED'}: INVALID (MOVE {move}: grow or shrink)")
         return 1
     scope = re.search(r"^PIPELINE-DELAY-SCOPE union$", text, re.M) is not None
     if owner_delay:
@@ -77,6 +85,14 @@ def main(argv):
         red.append(f"the apply at frame {applied_frame} < the edit {edit_frame} + the delay {owner_delay}")
     if applied_frame is None or owners.get(applied_frame) != "ready":
         red.append(f"the apply (frame {applied_frame}) without the owners ready ({owners.get(applied_frame) if applied_frame is not None else None})")
+    if applied_frame is not None:   # review round 1 (T2): every sync of the episode
+        for f in range(edit_frame + 1, applied_frame + 1):
+            if f not in syncs:
+                red.append(f"no UNION-GATE line for the episode sync {f}")
+                continue
+            target, current, o = syncs[f]
+            if o not in ("waiting", "ready"): red.append(f"the episode sync {f} owners {o}")
+            if (target & ~current) == 0: red.append(f"the target 0x{target:08x} does not grow the current union 0x{current:08x} (sync {f})")
     if after: red.append(f"a fallback use at frame {last} >= the edit frame {edit_frame}")
     print(f"UNION-RUN {tag} {'GREEN' if not red else 'RED: ' + '; '.join(red)}")
     return 0 if not red else 1
