@@ -1614,6 +1614,10 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_HELD_UNROUTE = 21;
 /// F16 R7 final review 2: host only, the control of "a run-time rebuild keeps N1's whole hold": SceneStore's rebuild restores the drawn
 /// record only when the edit is held whole against the stripped base (the state before the fix: N1's routed term lost in a rebuild).
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_REBUILD_UNROUTE = 22;
+/// F16.46 (WP UNION): host only, the control of "a held delta that moves the pipeline feature union applies once the union-keyed owners are
+/// ready for the union it leaves" and of "a union that shrinks keeps its last final pipelines": the gate does not wait for them, nothing
+/// prewarms them and FeaturePipelines binds no last final pipeline (the state before WP UNION: the counted fallbacks of the new union).
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_CORRUPT_UNION_UNWAITED = 23;
 // GPUParticleParams::corrupt.
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_NONE = 0;
 PHOSPHOR_GPU_CONSTANT u32 PARTICLE_CORRUPT_ORDER = 1;
