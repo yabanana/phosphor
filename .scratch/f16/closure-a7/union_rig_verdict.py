@@ -25,7 +25,9 @@ OWNER_DELAY D > 0 (the owner-delay rigs: --debug-pipeline-delay D --debug-pipeli
 TRANSMISSION K > 0 (review round 2, D2: the transmission-dependent waits, a mask of shadow_temporal 1, shadow_sun_rt 2,
   subsurface_walk_glass 4): EXPECT pass also needs the end-of-run line "UNION-GATE transmission-waits N | kernels 0xM" with N >= 1 and
   every bit of K in M, and the per-sync lines' "| transmission-waiting 0xW" to show each bit of K on a sync of the episode before the apply
-  (the owners' term held the apply for those kernels) and W 0 at the applied frame.  0 or absent: reported, not judged.
+  (the owners' term held the apply for those kernels) and W 0 at the applied frame; with OWNER_DELAY D > 0 also the debug delay's
+  "PIPELINE-DELAY held '<kernel>' ..." line for each kernel of K (the union scope delayed it: the waits come from the delay, not from a
+  slow compile).  0 or absent: reported, not judged.
 Last line "UNION-RUN <TAG> GREEN | RED: ... | FAILS-AS-REQUIRED | DID-NOT-FAIL"; exit 0 when the run met EXPECT.
 """
 import json
@@ -60,11 +62,13 @@ def main(argv):
     # Review round 2 (D2): the transmission-dependent kernels the owners found not ready, per sync, and the end-of-run count and union.
     waiting = {int(f): int(w, 16) for f, w in re.findall(r"UNION-GATE frame (\d+): .* owners \w+ \| transmission-waiting 0x([0-9a-f]+)", text)}
     twaits = re.search(r"^UNION-GATE transmission-waits (\d+) \| kernels 0x([0-9a-f]+)$", text, re.M)
+    held_names = set(re.findall(r"PIPELINE-DELAY held '([\w]+)'", text))
+    kernel_names = {1: "shadow_temporal", 2: "shadow_sun_rt", 4: "subsurface_walk_glass"}
     owners = {f: v[2] for f, v in syncs.items()}
     applied_frame = int(applied.group(1)) if applied else None
     print(f"  owners by frame {owners or 'none'} | applied frame {applied_frame}")
     print(f"  transmission-waits {twaits.groups() if twaits else 'missing'} | waiting by frame {({f: hex(w) for f, w in waiting.items() if w}) or 'none'}"
-          f" | required 0x{transmission:x}")
+          f" | required 0x{transmission:x} | delay held {sorted(n for n in held_names if n in kernel_names.values()) or 'none'}")
     after = isinstance(last, int) and edit_frame is not None and last >= edit_frame
     print(f"  UNION-GATE {gate.groups() if gate else 'missing'} | edit frame {edit_frame} | fallbackDraws (run) {draws} lastFallbackFrame {last}"
           f" -> fallback at/after the edit {'yes' if after else 'no'}")
@@ -115,6 +119,9 @@ def main(argv):
             if (seen & transmission) != transmission:
                 red.append(f"no episode sync before the apply waited for the transmission kernels 0x{transmission & ~seen:x}")
             if waiting.get(applied_frame, 0): red.append(f"transmission kernels 0x{waiting[applied_frame]:x} waiting at the apply")
+        if owner_delay:
+            for bit, name in kernel_names.items():
+                if transmission & bit and name not in held_names: red.append(f"the delay never held {name} (no PIPELINE-DELAY held line)")
     if after: red.append(f"a fallback use at frame {last} >= the edit frame {edit_frame}")
     print(f"UNION-RUN {tag} {'GREEN' if not red else 'RED: ' + '; '.join(red)}")
     return 0 if not red else 1

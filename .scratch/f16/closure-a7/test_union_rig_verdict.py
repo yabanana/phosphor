@@ -18,10 +18,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 STUB = "import sys, os\nprint('R7-RUN stub')\nsys.exit(int(os.environ.get('STUB_RC', '0')))\n"
 
 
-def log_text(gate=(1, 0, 0), owners=((30, "ready"),), edit=29, applied=30, scope=False, unions=(0x44, 0x04), waiting=None, twaits=None):
+def log_text(gate=(1, 0, 0), owners=((30, "ready"),), edit=29, applied=30, scope=False, unions=(0x44, 0x04), waiting=None, twaits=None,
+             held=()):
     # waiting: {frame: mask} for the per-sync "| transmission-waiting 0xW" suffix (review round 2, D2; absent: no suffix, the older line);
     # twaits: (N, M) for the end-of-run "UNION-GATE transmission-waits N | kernels 0xM" line.
-    lines = []
+    lines = [f"[INFO] PIPELINE-DELAY held '{n}' until frame drain 44" for n in held]  # held: the debug delay's labels
     if edit is not None: lines.append(f"ROUTE-HOLD sheen-new edit at frame {edit}")
     suffix = lambda f: "" if waiting is None else f" | transmission-waiting 0x{waiting.get(f, 0):x}"
     lines += [f"[INFO] UNION-GATE frame {f}: target 0x{unions[0]:08x} current 0x{unions[1]:08x} owners {o}{suffix(f)}" for f, o in owners]
@@ -39,8 +40,8 @@ OD = 12
 OD_OWNERS = tuple((f, "waiting") for f in range(30, 42)) + ((42, "ready"),)
 
 
-def od_text(gate=(13, 12, 0), owners=OD_OWNERS, applied=42, scope=True, waiting=None, twaits=None):
-    return log_text(gate=gate, owners=owners, applied=applied, scope=scope, waiting=waiting, twaits=twaits)
+def od_text(gate=(13, 12, 0), owners=OD_OWNERS, applied=42, scope=True, waiting=None, twaits=None, held=("shadow_temporal", "shadow_sun_rt")):
+    return log_text(gate=gate, owners=owners, applied=applied, scope=scope, waiting=waiting, twaits=twaits, held=held)
 
 
 # Review round 2 (D2): trans-new-owner-delay -- shadow_temporal (1) waits frames 30-41, shadow_sun_rt (2) frames 31-41 (asked one sync later).
@@ -135,6 +136,9 @@ class Verdict(unittest.TestCase):
             "no episode sync before the apply waited for the transmission kernels 0x2": od_text(waiting={f: 1 for f in range(30, 42)}, twaits=(12, 3)),
             "no episode sync before the apply waited for the transmission kernels 0x3": od_text(waiting={}, twaits=(12, 3)),
             "transmission kernels 0x2 waiting at the apply": od_text(waiting={**TW, 42: 2}, twaits=(13, 3)),
+            # the waits did not come from the delay (a slow compile; the union scope did not select the kernel)
+            "the delay never held shadow_sun_rt (no PIPELINE-DELAY held line)": od_text(waiting=TW, twaits=(12, 3), held=("shadow_temporal",)),
+            "the delay never held shadow_temporal (no PIPELINE-DELAY held line)": od_text(waiting=TW, twaits=(12, 3), held=("visibility_resolve",)),
         }
         for reason, text in cases.items():
             with self.subTest(reason=reason):

@@ -70,7 +70,8 @@ owners' term covers the transmission-dependent kernels (shadow_temporal, shadow_
 (U14) union trans-new-owner-delay: (U13) with the owner delay of (U9); the union scope also delays the awaited pipelines without a feature
 constant (shadow_temporal, shadow_sun_rt, subsurface_walk_glass and the texture-transform raster forms chosen by function).  As (U9), and
 the judge's TRANSMISSION 3: the end-of-run line `UNION-GATE transmission-waits N | kernels 0xM` with N >= 1 and M carrying both
-kernels, each kernel in the per-sync `| transmission-waiting 0xW` mask on an episode sync before the apply, and W 0 at the applied frame.
+kernels, each kernel in the per-sync `| transmission-waiting 0xW` mask on an episode sync before the apply, W 0 at the applied frame, and
+the debug delay's `PIPELINE-DELAY held 'shadow_temporal'` / `'shadow_sun_rt'` lines (the waits come from the delay, not a slow compile).
 (U11) cannot show these waits: tt-new's union holds TRANSMISSION from the load (the pane, route-hold-volume), so both kernels serve the
 current union and are final before its edit (its judge prints the count, 0).
 
