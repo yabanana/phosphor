@@ -410,3 +410,29 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: each owner runs the portable body (its
     const std::string shd = sourceOf("src/platform/metal/shadow_passes.cpp");
     CHECK(occurrences(shd, "in.sunConsumer=i.sunConsumer!=nullptr;in.effective=i.options.visibility&&i.options.transparency;") == 1u);
 }
+
+TEST_CASE("F16.46 (WP UNION) review 2 D1: a caller's exact lobes guard the all-lobes reference, not only the last final pipeline") {
+    // The specular denoiser sizes its history from TRANSMISSION (exactLobes): the all-lobes reference (TRANSMISSION compiled in) never
+    // serves a mask without it, final or flexible -- while the specialisation compiles the caller gets its base (counted as a fallback use).
+    struct CountingCache : FakeCache {
+        u32 uses = 0;
+        void noteFallbackUse(const char* = nullptr) { ++uses; }
+    };
+    const auto desc = [] { return kernelDesc("denoise_temporal_lobe"); };
+    constexpr pipe::PipelineHandle base = 77u;
+    for (const u32 mask : {COAT, COAT | TRANS, SHEEN | TT}) {
+        CAPTURE(mask);
+        for (const u32 exact : {0u, TRANS}) {
+            CAPTURE(exact);
+            CountingCache c;
+            c.missing = 0u; // the specialisation, the first request: compiling; the all-lobes reference final
+            FeaturePipelines f;
+            f.setExactLobes(exact);
+            const pipe::PipelineHandle served = f.serve(c, 214u, base, mask, desc);
+            REQUIRE(c.descs.size() == 2u); // both requested, as before
+            const bool allServes = (exact & MATERIAL_FEATURES_ALL) == (mask & exact);
+            CHECK(served == (allServes ? 1u : base));
+            CHECK(c.uses == (allServes ? 0u : 1u));
+        }
+    }
+}

@@ -56,6 +56,7 @@ public:
         if (!state.specFinal && lobes != 0 && lobes != MATERIAL_FEATURES_ALL) {
             all = handleFor(cache, slot, MATERIAL_FEATURES_ALL | tt, makeDesc);
             state.allValid = true;
+            state.allServes = allLobesServes(lobes, exactLobes_); // review round 2 (D1): requested as before, bound only when it agrees
             state.allFinal = cache.isFinal(all);
         }
         // F16.46 (WP UNION): the slot's last final pipeline when it serves this mask (renderer/feature_serve.h: a union that shrank at
@@ -129,7 +130,8 @@ public:
     /// Requests issued so far (tests / logs).
     [[nodiscard]] size_t requests() const { return handles_.size(); }
     /// F16.46 (WP UNION): the lobe bits whose resources the caller sizes from the frame's mask (featureMaskServes' exactLobes): the slot's
-    /// last final pipeline serves a smaller union only when they are equal.
+    /// last final pipeline serves a smaller union only when they are equal, and (review round 2, D1) the all-lobes reference serves only a
+    /// mask that has every one of them (allLobesServes).
     void setExactLobes(u32 lobes) { exactLobes_ = lobes; }
 
 private:
