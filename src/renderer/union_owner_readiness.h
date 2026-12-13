@@ -31,9 +31,11 @@ template <typename Cache>
     return unionPipelineReady(valid, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
 }
 
-/// SceneRenderer: prepareFrame's forward serve, the same slot and union-0 descriptor (the variant it chose last).
+/// SceneRenderer: prepareFrame's forward serve, the same slot and union-0 descriptor (the variant it chose last).  `encoded` false (the
+/// visibility path, review round 1 R5): the forward pass is never encoded, nothing is served, nothing is asked or waited for.
 template <typename Cache>
-bool forwardReady(Cache& cache, FeaturePipelines& features, bool genericOnly, u32 variantIndex, u32 salt, u32 target) {
+bool forwardReady(Cache& cache, FeaturePipelines& features, bool encoded, bool genericOnly, u32 variantIndex, u32 salt, u32 target) {
+    if (!encoded) return true;
     const pipe::forward::Variant variant = pipe::forward::variantAt(variantIndex);
     return features.prewarmReady(cache, genericOnly ? 1000u : variantIndex, target, [&] {
         return genericOnly ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb) : pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt);

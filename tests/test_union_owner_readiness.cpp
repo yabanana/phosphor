@@ -109,7 +109,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: SceneRenderer awaits the forward pipel
             CAPTURE(target);
             const auto run = [&](FakeCache& c) {
                 FeaturePipelines f;
-                return forwardReady(c, f, genericOnly, 0u, 0u, target);
+                return forwardReady(c, f, true, genericOnly, 0u, 0u, target);
             };
             CHECK(everyRequestAwaited(run) == 1u);
             const pipe::PipelineDesc base = genericOnly ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb)
@@ -120,8 +120,47 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: SceneRenderer awaits the forward pipel
     }
     FakeCache c;
     FeaturePipelines f;
-    CHECK(forwardReady(c, f, true, 0u, 0u, 0u)); // union 0: the base, loaded with the scene
+    CHECK(forwardReady(c, f, true, true, 0u, 0u, 0u)); // union 0: the base, loaded with the scene
     CHECK(c.descs.empty());
+    // R5: on the visibility path the forward pipeline is never encoded: nothing asked, nothing waited for.
+    for (const u32 target : {SHEEN, SHEEN | TT, COAT | TRANS | VC}) CHECK(forwardReady(c, f, false, true, 0u, 0u, target));
+    CHECK(c.descs.empty());
+}
+
+TEST_CASE("F16.46 (WP UNION) review 1 R5: requestServed makes serve()'s requests without serving or counting a fallback use") {
+    // A cache that counts the fallback uses serve() notes; `final` decides which handles are final.
+    struct CountingCache : FakeCache {
+        u32 uses = 0;
+        std::vector<bool> finals;
+        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < finals.size() && finals[h]; }
+        [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
+        void noteFallbackUse(const char* = nullptr) { ++uses; }
+        pipe::PipelineHandle request(const pipe::PipelineDesc& d, bool loading = false) {
+            finals.push_back(finalNext);
+            return FakeCache::request(d, loading);
+        }
+        bool finalNext = false;
+    };
+    const auto desc = [] { return pipe::forward::genericDesc(rg::Format::BGRA8Srgb); };
+    for (const bool specFinal : {false, true}) {
+        for (const u32 mask : {SHEEN, SHEEN | TT, MATERIAL_FEATURES_ALL, TT, SHEEN | COAT | VC}) {
+            CAPTURE(specFinal);
+            CAPTURE(mask);
+            CountingCache served, requested;
+            served.finalNext = requested.finalNext = specFinal;
+            FeaturePipelines a, b;
+            (void)a.serve(served, 1000u, 7u, mask, desc);
+            b.requestServed(requested, 1000u, mask, desc);
+            REQUIRE(served.descs.size() == requested.descs.size()); // the same requests, in the same order
+            for (size_t k = 0; k < served.descs.size(); ++k) CHECK(pipe::pipelineKey(served.descs[k]) == pipe::pipelineKey(requested.descs[k]));
+            CHECK(served.uses == (specFinal ? 0u : 1u)); // serve() binds the base and counts it while nothing is final
+            CHECK(requested.uses == 0u);
+        }
+    }
+    CountingCache none;
+    FeaturePipelines f;
+    f.requestServed(none, 1000u, 0u, desc);
+    CHECK(none.descs.empty());
 }
 
 TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alpha variant of the target's markers") {
@@ -334,7 +373,7 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: ShadowPasses awaits the receiver varia
 TEST_CASE("F16.46 (WP UNION) review 1 T3: each owner runs the portable body (its inputs and descriptor builders stay Metal-only)") {
     struct Site { const char* file; const char* call; };
     for (const Site s : {Site{"src/platform/metal/scene_renderer.cpp",
-                              "returnunion_owners::forwardReady(pipelines_,featurePipelines_,genericOnly_,variantIndex_,salt_,target);"},
+                              "returnunion_owners::forwardReady(pipelines_,featurePipelines_,forwardEncoded_,genericOnly_,variantIndex_,salt_,target);"},
                          Site{"src/platform/metal/mesh_renderer.cpp", "returnunion_owners::meshAlphaReady(pipelines_,options_.visibility,target,"},
                          Site{"src/platform/metal/visibility_renderer.cpp", "returnunion_owners::visibilityReady(pipelines_,features_,in,target,sssWalkGlass_,"},
                          Site{"src/platform/metal/direct_lighting_passes.cpp", "returnunion_owners::directLightingReady(i.p,i.features,in,target,"},
@@ -360,6 +399,14 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: each owner runs the portable body (its
     const std::string refl = sourceOf("src/platform/metal/reflection_passes.cpp");
     CHECK(occurrences(refl, "in.probes=i.options.reflections==ReflectionMode::Probes;in.transport=i.options.reflections!=ReflectionMode::Off;") == 1u);
     CHECK(occurrences(refl, "[&](u32mask){returni.denoise.lobeReady(mask);}") == 1u);
+    // R5: the visibility path does not encode the forward pipeline: prepareFrame requests without serving, the engine says which path.
+    const std::string scene = sourceOf("src/platform/metal/scene_renderer.cpp");
+    CHECK(occurrences(scene, "if(forwardEncoded_){constpipe::PipelineHandleserved=featurePipelines_.serve(") == 1u);
+    CHECK(occurrences(scene, "featurePipelines_.requestServed(pipelines_,genericOnly_?1000u:variantIndex_,pipelineUnion_,forwardDesc);") == 1u);
+    CHECK(occurrences(sourceOf("src/app/engine.cpp"), "renderer_->setForwardEncoded(!options_.visibility);") == 1u);
+    const std::string mesh = sourceOf("src/platform/metal/mesh_renderer.cpp"); // the mesh path's ICB fallback: never on the visibility path
+    CHECK(occurrences(mesh, "if(phase==MESHLET_PHASE_A&&!options_.visibility){constu32fallback=scene_.encodeFallbackClass(enc,c);") == 1u);
+    CHECK(occurrences(sourceOf("src/app/engine.cpp"), "if(!scenario_&&!mesh_)frameGraph_.addPass(\"Forward\",PassType::Raster,") == 1u);
     const std::string shd = sourceOf("src/platform/metal/shadow_passes.cpp");
     CHECK(occurrences(shd, "in.sunConsumer=i.sunConsumer!=nullptr;in.effective=i.options.visibility&&i.options.transparency;") == 1u);
 }

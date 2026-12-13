@@ -188,6 +188,10 @@ public:
     // --- Diagnostics -------------------------------------------------------------
     [[nodiscard]] u32 lastTriangleCount() const { return lastTriangles_; }
     [[nodiscard]] bool usingFallback() const { return usingFallback_; }
+    /// F16.46 (WP UNION) review round 1 (R5): false on the visibility path, whose frames never encode the forward pipeline: prepareFrame
+    /// makes serve()'s requests without serving (no fallback use counted) and unionPipelinesReady asks for nothing.
+    void setForwardEncoded(bool encoded) { forwardEncoded_ = encoded; }
+    [[nodiscard]] bool forwardEncoded() const { return forwardEncoded_; }
     void requestAllVariants();
     [[nodiscard]] static MTL::PixelFormat depthFormat() { return MTL::PixelFormatDepth32Float; }
     [[nodiscard]] const GpuSceneBuffers& buffers() const { return buffers_; }
@@ -220,6 +224,7 @@ private:
     u32                       featureUnion_ = 0, pipelineUnion_ = 0;
     MTL::RenderPipelineState* pipeline_ = nullptr;
     bool                      usingFallback_ = false;
+    bool                      forwardEncoded_ = true; // R5: setForwardEncoded
     MTL::DepthStencilState*   depthState_ = nullptr;
     MTL4::ArgumentTable*      arguments_  = nullptr; // forward + overlays
 

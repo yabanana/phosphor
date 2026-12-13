@@ -96,6 +96,19 @@ public:
         return unionPipelineReady(h != pipe::INVALID_PIPELINE, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
     }
 
+    /// F16.46 (WP UNION) review round 1 (R5): the requests serve() makes for (slot, mask) -- the specialisation, and the all-lobes reference
+    /// while the specialisation is not final -- without serving it: no fallback use is counted, no last final pipeline is remembered.  For
+    /// a caller whose pipeline is not encoded this frame (SceneRenderer's forward on the visibility path) and whose requests stay the ones
+    /// serve() would make (the report's request and archive counters unchanged).
+    template <typename Cache, typename MakeDesc>
+    void requestServed(Cache& cache, u32 slot, u32 mask, MakeDesc&& makeDesc) {
+        if (mask == 0) return;
+        const u32 lobes = mask & MATERIAL_FEATURES_ALL;
+        const u32 tt = mask & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
+        const pipe::PipelineHandle spec = handleFor(cache, slot, mask, makeDesc);
+        if (!cache.isFinal(spec) && lobes != 0 && lobes != MATERIAL_FEATURES_ALL) (void)handleFor(cache, slot, MATERIAL_FEATURES_ALL | tt, makeDesc);
+    }
+
     /// F15.2 (ticket 21): requests the specialised pipeline AND the all-lobes reference of `slot`.  serve() asks for the all-lobes pipeline while the
     /// specialised one is not final yet (the first frame of an archive lookup), so the archive must hold it too: a harvest records both.
     template <typename Cache, typename MakeDesc>

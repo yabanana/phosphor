@@ -312,6 +312,9 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                                                            options_.tileResolve, options_.adaptiveShading,
                                                            opaqueLightingReceivers(options_)); // F16.43 (G43b item 3): the fallback's lighting choice and the alpha tests' share one predicate
     if (visibility_) visibility_->setFeatureDebug(options_.resolveFeaturesAll, options_.debugClassDropLobes, options_.debugClassBudget);
+    // F16.46 (WP UNION) review round 1 (R5): the visibility path never encodes SceneRenderer's forward pipeline (the Forward pass needs
+    // no mesh path, MeshRenderer's phase-A ICB fallback no visibility path): not served, not waited for by the union term.
+    renderer_->setForwardEncoded(!options_.visibility);
     if (options_.post) {
         PostProcessor::Options po;
         po.physicalFloat32=options_.shadows!=ShadowMode::Off || options_.directLighting!=DirectLightingMode::Legacy || options_.gi!=GiMode::Off || options_.atmosphere || options_.fog || options_.clouds || options_.reflections!=ReflectionMode::Off || options_.ao!=AoMode::Off || options_.lightingDenoise!=LightingDenoiseMode::Off || !options_.denoisedFixture.empty();
