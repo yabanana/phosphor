@@ -253,6 +253,7 @@ struct SceneStore::Impl {
         std::vector<u32> entGen; // second re-review, LOW: the incarnation entBlend[e] belongs to (the drawn instance's generation)
         std::vector<DrawnRecord> libDrawn;
         std::vector<DrawnRecord> entDrawn; // final review, item 2: each entity's own drawn record (valid with entGen, like entBlend)
+        std::vector<u8> libHeld, entHeld;  // F16.46 (WP UNION) review round 1: the record had a held delta (an own slot: valid with entGen)
     };
     // R7 residual review 2 (second re-review, LOW): entity `e` had its own record drawn blended before this rebuild -- the same entity:
     // an id recycled in the rebuild's sync is a new entity and inherits nothing (its blended record is a new BLEND record).
@@ -600,9 +601,34 @@ struct SceneStore::Impl {
     [[nodiscard]] bool movesUnion(u32 unionAfter) const { return unionAfter != unionOf(unionCounts()); }
     [[nodiscard]] bool blendCoversEvery() const { return blendGateOpen_ && blendUnion_ == ~0u; }
     [[nodiscard]] bool routedCoversEvery() const { return routedGateOpen_ && routedUnion_ == ~0u; }
-    [[nodiscard]] bool blendCovered(u32 unionAfter) const {
+    // F16.46 (WP UNION) review round 1, finding 1: a half is open for union `u` (or every union).  Both halves carry the union-keyed
+    // owners' term (Engine::f16UnionCover), and those owners draw every frame -- opaque materials too -- so a held delta that moves the
+    // union applies only under such a half, whatever forms are drawn (the counters say which halves must cover it too, not whether one must).
+    [[nodiscard]] bool someHalfCovers(u32 u) const {
+        return (blendGateOpen_ && (blendUnion_ == ~0u || blendUnion_ == u)) || (routedGateOpen_ && (routedUnion_ == ~0u || routedUnion_ == u));
+    }
+    // F16.46 (WP UNION) review round 1, finding 2: while building, record `in` brings pipeline bits the union drawn before the rebuild did
+    // not have.  The union is partial during the build, so such a delta is never covered on its own by a half's exact union (only by
+    // halves covering every union): it is held, with its drawn form kept, and applies with the end-of-sync release of the whole held set
+    // (releaseHeld), whose exact union a half covers -- as without a rebuild.
+    [[nodiscard]] bool growsBuildUnion(const GPUMaterial& in) const {
+        return building_ && buildSnap_.valid && (pipelineFeatures(in) & ~buildSnap_.pipelineUnion) != 0u;
+    }
+    [[nodiscard]] bool buildGrowthCovered() const { return blendCoversEvery() && routedCoversEvery(); }
+    // Entity `e` was drawn with its own record before the rebuild (the same incarnation): writeRecords restores that record.
+    [[nodiscard]] bool ownDrawnBeforeBuild(u32 e) const {
+        return building_ && buildSnap_.valid && e < buildSnap_.entGen.size() && buildSnap_.entGen[e] != 0u && buildSnap_.entGen[e] == ecs_->incarnation(e);
+    }
+    // Material `idx` had a held delta before the rebuild (an own slot: the entity being written, drawn with it before).
+    [[nodiscard]] bool heldBeforeBuild(u32 idx) const {
+        if (!building_ || !buildSnap_.valid) return false;
+        if (idx < libRegion_) return idx < buildSnap_.libHeld.size() && buildSnap_.libHeld[idx] != 0;
+        const u32 e = buildEntity_;
+        return e != NONE && ownDrawnBeforeBuild(e) && e < buildSnap_.entHeld.size() && buildSnap_.entHeld[e] != 0;
+    }
+    [[nodiscard]] bool blendCovered(u32 unionAfter, const GPUMaterial* rec = nullptr) const {
         if (!blendGateOpen_) return false;
-        if (building_) return true;
+        if (building_) return rec == nullptr || blendUnion_ == ~0u || !growsBuildUnion(*rec) || buildGrowthCovered(); // review round 1
         if (!movesUnion(unionAfter)) return blendUnion_ == ~0u || unionAfter == blendUnion_;
         return blendUnion_ == ~0u && (rtInstances_ == 0u || routedCoversEvery());
     }
@@ -625,7 +651,7 @@ struct SceneStore::Impl {
     }
     [[nodiscard]] bool routeCovered(const GPUMaterial& in, u32 unionAfter) const {
         if (!routedGateOpen_ || (routedVolume(in) && !routedDepthCopy_)) return false;
-        if (building_) return routedUnion_ == ~0u || (pipelineFeatures(in) & ~routedUnion_) == 0u;
+        if (building_) return routedUnion_ == ~0u || ((pipelineFeatures(in) & ~routedUnion_) == 0u && (!growsBuildUnion(in) || buildGrowthCovered()));
         // F16.46 (WP UNION): a delta that moves the union on its own only under every-union covers (blendCovered).
         if (!movesUnion(unionAfter)) return routedUnion_ == ~0u || unionAfter == routedUnion_;
         return routedUnion_ == ~0u && (blendCount_ == 0u || blendCoversEvery());
@@ -650,17 +676,31 @@ struct SceneStore::Impl {
         if (releasing_) return h; // R7 residual review 4: the release of the whole held set (the set was found covered as one)
         const u32 after = unionReplacing(cur, in);
         h.routeHold = materialUses_[idx] > 0u && added && !routeCovered(in, after) && !drawnCovered(in, after);
-        h.hold      = newlyBlend && (!blendCovered(after) || h.routeHold);
+        h.hold      = newlyBlend && (!blendCovered(after, &in) || h.routeHold);
         // R7 residual review N1: a held BLEND add also keeps the whole form when the drawn record is routed.  Stripping BLEND alone can
         // un-route it (a liquid edited into blended glass loses its scene thickness: TRANSMISSION | VOLUME would reach the visibility
         // buffer, the routed counts drop), although the edit adds no routed form (routeFormAdded: both routed, the same bits).
         h.keepForm  = h.routeHold || (h.hold && (added || (routed(cur) && !debugUnrouteHeld_)));
         // F16.46 (WP UNION): a held BLEND add whose other bits move the pipeline union (a new lobe or transform bit no other material has)
         // keeps the whole form too: stripping BLEND alone would apply those bits now, moving the union nothing found final under the
-        // union-keyed owners (the release applies the whole record once both halves cover the union it leaves).  Not while building (the
-        // union is partial and the applied record is the stripped base) nor on a fresh own slot (its applied record is the placeholder:
-        // such a placement is held by applyRouteHold instead).
+        // union-keyed owners (the release applies the whole record once both halves cover the union it leaves).  While building (the
+        // union is partial and the applied record is the stripped base) the rule below decides instead; never on a fresh own slot at run
+        // time (its applied record is the placeholder: such a placement is held by applyRouteHold instead).
         if (h.hold && !h.keepForm && !building_ && !freshOwn_ && after != unionOf(unionCounts())) h.keepForm = true;
+        // F16.46 (WP UNION) review round 1, finding 2: while building, against the union drawn before the rebuild (growsBuildUnion).  A
+        // delta of a held kind (a BLEND add, or a routed form added to the drawn record) that brings bits that union lacks keeps the form
+        // drawn before (restoreDrawn) and stays held whole, as without a rebuild, unless both halves cover every union:
+        // stripping BLEND alone applied the new lobe bits with the BLEND gate closed, and a route-held record applied whole moved the
+        // union with both halves closed (its placements held).  A fresh own slot only when its entity's own record was drawn (else
+        // applyRouteHold holds the placement).  A delta that only removes bits applies (the owners serve the last final superset).
+        if (building_ && !h.keepForm && growsBuildUnion(in) && !buildGrowthCovered()) {
+            if (const DrawnRecord* drawn = drawnRecord(idx);
+                drawn != nullptr && (newlyBlend || routeFormAdded(drawn->record, in))) {
+                h.keepForm = true;
+                if (newlyBlend) h.hold = true;
+                else h.routeHold = true;
+            }
+        }
         // F16.46 (WP UNION): a held route edit re-applied unchanged whose hold ended only because its material lost its last use (review
         // N2: an unused record never waits for the routed half) still waits when its apply moves the union under drawn forms whose half
         // does not cover every union: it applies with the whole held set (releaseHeld), whose union those halves cover.  Otherwise the
@@ -668,7 +708,7 @@ struct SceneStore::Impl {
         // KNOWN-OPEN class of the randomized invariants).
         if (heldRoute_[idx] && added && materialUses_[idx] == 0u && !h.hold && !building_ && after != unionOf(unionCounts()) &&
             sameBytes(in, desiredRecord(idx)) &&
-            !((blendCount_ == 0u || blendCoversEvery()) && (rtInstances_ == 0u || routedCoversEvery()))) {
+            !((blendCount_ == 0u || blendCoversEvery()) && (rtInstances_ == 0u || routedCoversEvery()) && someHalfCovers(after))) {
             h.routeHold = true;
             h.keepForm  = true;
         }
@@ -712,7 +752,7 @@ struct SceneStore::Impl {
         const bool hold       = mh.hold;
         const bool keepRoute  = routeHold && !hold;
         const bool keepForm   = mh.keepForm;
-        if (routeHold && heldBlend_[idx] == 0 && heldRoute_[idx] == 0) ++routeHoldEdits_;
+        if (routeHold && heldBlend_[idx] == 0 && heldRoute_[idx] == 0 && !heldBeforeBuild(idx)) ++routeHoldEdits_; // (a rebuild's re-hold: once)
         if (hold != (heldBlend_[idx] != 0)) {
             heldBlend_[idx] = hold ? u8{1} : u8{0};
             heldCount_ = hold ? heldCount_ + 1u : heldCount_ - 1u;
@@ -1372,17 +1412,24 @@ struct SceneStore::Impl {
             else if (!own && en.matSlot != NONE && prevMat == libRegion_ + en.matSlot) countRecord(after, materials_[prevMat], -1);
             const u32 unionAfter = unionOf(after);
             const bool wasBlend = entBlendedBefore(e); // review 2 (second re-review: the same incarnation)
-            const bool newBlend = own && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !wasBlend && !blendCovered(unionAfter);
+            const bool newBlend = own && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !wasBlend && !blendCovered(unionAfter, &rec);
             // R7 residual review 2: never a placement whose routed form is already drawn under an unchanged union.
             const bool covered = routeCovered(rec, unionAfter) || drawnCovered(rec, unionAfter);
             // F16.46 (WP UNION): an own blended record that is not routed and moves the pipeline union (a fresh slot whose record brings a
             // bit no other material has, or the own slot a move frees) is held as a placement too: setMaterial cannot strip BLEND alone
             // from it without moving the union (materialHold's union rule), nor keep the fresh slot's placeholder.  It applies with the
-            // whole held set (releaseHeld: the BLEND half covering the union it leaves).  Not while building (the union is partial).  Once
+            // whole held set (releaseHeld: the BLEND half covering the union it leaves).  While building, the rule below.  Once
             // held it stays held while its BLEND add is not covered, like a routed placement (another delta bringing its bits into the
             // union must not turn the held placement into a stripped record drawn in place of the material it was held on).
-            const bool unionBlend = own && newBlend && !routed(rec) && !building_ && (en.routeHeld || unionAfter != unionOf(unionCounts()));
-            hold = !release && !(prevMat != NONE && prevMat == want) && ((routed(rec) && (!covered || newBlend)) || unionBlend);
+            // Review round 1, finding 2: while building, a record whose bits the union drawn before the rebuild lacks, unless the entity
+            // was drawn with its own record (writeRecords restores it and materialHold holds the edit whole).
+            const bool unionMoves = building_ ? growsBuildUnion(rec) && !ownDrawnBeforeBuild(e) : (en.routeHeld || unionAfter != unionOf(unionCounts()));
+            const bool unionBlend = own && newBlend && !routed(rec) && unionMoves;
+            // Review round 1, finding 2: an own record drawn before the rebuild whose desired record grows the union keeps drawing its drawn
+            // record (writeRecords restores it, materialHold holds the edit whole): its placement is not held.
+            const bool restoresOwn = own && building_ && ownDrawnBeforeBuild(e) && growsBuildUnion(rec) && !buildGrowthCovered() &&
+                                     (routed(rec) || (rec.flags & MATERIAL_FLAG_BLEND) != 0u);
+            hold = !release && !(prevMat != NONE && prevMat == want) && ((routed(rec) && (!covered || newBlend) && !restoresOwn) || unionBlend);
         }
         if (hold && !en.routeHeld) {
             heldEntities_.push_back(e);
@@ -1523,7 +1570,12 @@ struct SceneStore::Impl {
                     buildSnap_.entGen[e]   = ent_[e].slot != NONE ? instances_[ent_[e].slot].generation : 0u; // 0: not drawn
                     if (buildSnap_.entDrawn.size() < ent_.size()) buildSnap_.entDrawn.resize(ent_.size());
                     buildSnap_.entDrawn[e] = drawnOf(libRegion_ + ent_[e].matSlot); // final review, item 2
+                    if (buildSnap_.entHeld.size() < ent_.size()) buildSnap_.entHeld.assign(ent_.size(), u8{0});
+                    const u32 m = libRegion_ + ent_[e].matSlot;
+                    buildSnap_.entHeld[e] = (heldBlend_[m] || heldRoute_[m]) ? u8{1} : u8{0};
                 }
+            buildSnap_.libHeld.assign(buildSnap_.libBlend.size(), u8{0});
+            for (u32 i = 0; i < buildSnap_.libHeld.size(); ++i) buildSnap_.libHeld[i] = (heldBlend_[i] || heldRoute_[i]) ? u8{1} : u8{0};
         }
         building_ = true; // R7 residual review 4: cleared at the end of the build
         resetState();
@@ -1685,6 +1737,7 @@ struct SceneStore::Impl {
         if (post != unionOf(unionCounts())) {
             needBlend = needBlend || blendCount_ > 0u;
             needRoute = needRoute || rtInstances_ > 0u;
+            if (!someHalfCovers(post)) return; // review round 1, finding 1: the union-keyed owners, whatever is drawn
         }
         if (needBlend && !(blendGateOpen_ && (blendUnion_ == ~0u || post == blendUnion_))) return;
         if (needRoute && !(routedGateOpen_ && (routedUnion_ == ~0u || post == routedUnion_) && (!needDepth || routedDepthCopy_))) return;

@@ -20,6 +20,14 @@
 // another delta's apply that the other half is not asked for then moved the union under the drawn forms (the open finding "a held delta
 // that changes the feature union", reports/R7.md), was reported and not failed; it is a failure now.  The line still prints how many
 // failing syncs were of that class (known-open-union-change, 0 when green).
+// F16.46 (WP UNION) review round 1: the owners' cover.  The union-keyed owners draw every frame (opaque materials too) and both halves
+// carry their term in the engine (Engine::f16UnionCover), so a sync whose union gains bits from held deltas alone -- every sync whose
+// operations cannot move the union by themselves (destroys, moves between library materials, mesh and mirror changes, visibility
+// changes and spawns without an own material, a rebuild by a mesh or a plain library material added or a double-sided flip; quiet syncs included)
+// -- does so only under a half that is open for the new union (or every union); a move that only removes bits is served by the owners'
+// last final superset (ownersCover).  The generator reaches the two review findings: the
+// last user of a held material destroyed or moved while held, and a rebuild while a held delta waits; a half may cover the current union
+// (the engine's routed half while the owners are not ready: litTarget false).
 // Negative control: the same invariants catch --debug-transparency-corrupt held-unroute (the state before review N1).
 //
 // PHOSPHOR_HOLD_FUZZ_SEQUENCES / _SYNCS / _SEED: a longer soak (default 2000 x 60 from seed 1); _ALL=1 prints every failing seed;
@@ -152,11 +160,11 @@ struct Fuzz {
                                          : ProceduralMeshes::generateOctahedron(0.5f);
         meshes.push_back(scene->uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices));
     }
-    void addLibrary() {
+    void addLibrary(bool plain = false) { // plain: an opaque featureless material (its rebuild cannot move the union by itself)
         GPUMaterial placeholder{};
         placeholder.extensionIndex = MATERIAL_EXTENSION_INVALID;
         const u32 index = scene->addMaterial(placeholder, MaterialDescription{}, "fuzz", MaterialSupportReport{});
-        const MaterialDescription d = randomDescription(rng, rng.coin(0.2));
+        const MaterialDescription d = plain ? MaterialDescription{} : randomDescription(rng, rng.coin(0.2));
         REQUIRE(scene->setMaterialDescription(index, d));
     }
 
@@ -188,6 +196,7 @@ struct Fuzz {
             REQUIRE(scene->setMaterialDescription(i, d));
             note("library " + std::to_string(i) + " edited");
             touchedLibrary.insert(i);
+            unionOp = true;
         } else if (w < 180) { // library double-sided flip: a run-time rebuild
             const u32 i = rng.below(libSize);
             MaterialDescription d = scene->materialDescriptions()[i];
@@ -209,17 +218,21 @@ struct Fuzz {
             else mc = randomOwn(rng);
             note("own " + std::to_string(e) + " edited (" + std::to_string(k) + ")");
             touchedOwn.insert(e);
+            unionOp = true;
         } else if (w < 420) { // spawn
             if (live.size() >= 10) return;
             const EntityID e = spawn();
             note("spawn " + std::to_string(e));
+            unionOp = unionOp || ecs.hasComponent<MaterialComponent>(e);
         } else if (w < 500) { // destroy, the id recycled in the same sync half the time
             if (live.empty()) return;
             const EntityID e = pick();
+            unionOp = unionOp || ecs.hasComponent<MaterialComponent>(e); // its own slot freed
             ecs.destroyEntity(e);
             live.erase(std::find(live.begin(), live.end(), e));
             if (rng.coin(0.5)) {
                 const EntityID n = spawn();
+                unionOp = unionOp || ecs.hasComponent<MaterialComponent>(n);
                 note("destroy " + std::to_string(e) + ", spawn " + std::to_string(n) + " (same sync)");
             } else {
                 note("destroy " + std::to_string(e));
@@ -227,7 +240,10 @@ struct Fuzz {
         } else if (w < 560) { // to a library material (own component removed)
             if (live.empty()) return;
             const EntityID e = pick();
-            if (ecs.hasComponent<MaterialComponent>(e)) ecs.getArray<MaterialComponent>().remove(e);
+            if (ecs.hasComponent<MaterialComponent>(e)) {
+                ecs.getArray<MaterialComponent>().remove(e);
+                unionOp = true;
+            }
             ecs.getComponent<MeshInstanceComponent>(e).materialIndex = rng.below(libSize);
             note("entity " + std::to_string(e) + " to a library material");
             touchedOwn.insert(e);
@@ -236,6 +252,7 @@ struct Fuzz {
             const EntityID e = pick();
             if (ecs.hasComponent<MaterialComponent>(e)) return;
             ecs.addComponent(e, randomOwn(rng));
+            unionOp = true;
             note("entity " + std::to_string(e) + " to an own material");
             touchedOwn.insert(e);
         } else if (w < 660) { // mesh change
@@ -256,11 +273,14 @@ struct Fuzz {
             MeshInstanceComponent& mi = ecs.getComponent<MeshInstanceComponent>(e);
             mi.setVisible(!mi.isVisible());
             note("entity " + std::to_string(e) + " visibility toggled");
+            unionOp = unionOp || ecs.hasComponent<MaterialComponent>(e); // its own slot freed or allocated
         } else if (w < 775) { // a library material added: a run-time rebuild
             if (libSize >= 8) return;
-            addLibrary();
-            note("library material added (rebuild)");
+            const bool plain = rng.coin(0.5);
+            addLibrary(plain);
+            note(std::string(plain ? "plain " : "") + "library material added (rebuild)");
             rebuilt = true;
+            unionOp = unionOp || !plain;
         } else if (w < 780) { // a mesh added: a run-time rebuild
             if (meshes.size() >= 4) return;
             addMesh(static_cast<u32>(meshes.size()));
@@ -273,16 +293,55 @@ struct Fuzz {
             o.setTransmissionRouting(routingEnabled, routeAll);
             note(std::string("routing ") + (routingEnabled ? "on" : "off") + (routeAll ? " routeAll" : ""));
             routingChanged = true;
+            unionOp = true;
         } else if (w < 793) { // clear (a load)
             g.clear();
             o.clear();
             note("clear");
             cleared = true;
+            unionOp = true;
+        } else if (w < 833) { // F16.46 review round 1, finding 1: a held library material's user destroyed or moved to another one
+            std::vector<EntityID> users;
+            for (const EntityID e : live) {
+                const u32 slot = g.slotOf(e);
+                if (!ecs.hasComponent<MaterialComponent>(e) && slot != NO_SLOT && g.materialHeld(g.instances()[slot].materialIndex)) users.push_back(e);
+            }
+            if (users.empty()) return;
+            const EntityID e = users[rng.below(static_cast<u32>(users.size()))];
+            if (rng.coin(0.5)) {
+                ecs.destroyEntity(e);
+                live.erase(std::find(live.begin(), live.end(), e));
+                note("destroy " + std::to_string(e) + " (a held material's user)");
+            } else {
+                MeshInstanceComponent& mi = ecs.getComponent<MeshInstanceComponent>(e);
+                mi.materialIndex = (mi.materialIndex + 1u + rng.below(libSize - 1u)) % libSize;
+                note("entity " + std::to_string(e) + " (a held material's user) to library material " + std::to_string(mi.materialIndex));
+            }
+        } else if (w < 863) { // F16.46 review round 1, finding 2: a run-time rebuild while a delta is held
+            if (g.heldEditCount() == 0u) return;
+            const u32 k = rng.below(3);
+            if (k == 0 && libSize < 8) {
+                addLibrary(true);
+                note("plain library material added while held (rebuild)");
+            } else if (k == 1 && meshes.size() < 4) {
+                addMesh(static_cast<u32>(meshes.size()));
+                note("mesh added while held (rebuild)");
+            } else {
+                const u32 i = rng.below(libSize);
+                MaterialDescription d = scene->materialDescriptions()[i];
+                d.base.doubleSided = !d.base.doubleSided;
+                REQUIRE(scene->setMaterialDescription(i, d));
+                note("library " + std::to_string(i) + " double-sided flipped while held (rebuild)");
+            }
+            rebuilt = true;
         }
         // else: nothing (an operation-free slot)
     }
 
     bool routingChanged = false, cleared = false, rebuilt = false;
+    // F16.46 review round 1: an operation of this sync may move the union by itself (a material edit, an own record added or freed, a
+    // library material with features added, a routing toggle, clear): the owners' cover is checked only on syncs without one.
+    bool unionOp = false;
     std::set<u32> touchedLibrary;      // library materials edited in this sync
     std::set<EntityID> touchedOwn;     // entities whose own material was edited, added or removed in this sync
 
@@ -291,11 +350,12 @@ struct Fuzz {
         if (mode == 1) return g.releasedPipelineUnion(); // the exact union the release leaves
         if (mode == 2 && !unionHistory.empty())           // stale: found final some syncs ago
             return unionHistory[unionHistory.size() - 1u - rng.below(std::min<u32>(4u, static_cast<u32>(unionHistory.size())))];
+        if (mode == 4) return g.pipelineFeatureUnion(); // F16.46 review round 1: the current union (the routed half, owners not ready)
         return rng.gen() & 0xFFFFu; // wrong
     }
     u32 coverMode() {
-        const u32 k = rng.below(10);
-        return k < 4 ? 0u : (k < 8 ? 1u : (k < 9 ? 2u : 3u));
+        const u32 k = rng.below(20);
+        return k < 7 ? 0u : (k < 14 ? 1u : (k < 17 ? 4u : (k < 19 ? 2u : 3u)));
     }
 
     EntSnap snap(EntityID e) const {
@@ -398,6 +458,18 @@ struct Fuzz {
                             (p.routed ? "routed -> unrouted" : "unrouted -> routed") + ")");
         }
         return true;
+    }
+
+    // F16.46 (WP UNION) review round 1: a union that gains bits from held deltas alone needs a half open for the new union (header).  A
+    // move that only removes bits needs no new pipeline: every union-keyed owner serves its last final superset (FeaturePipelines,
+    // ac5e97f2; the lit pair: TransparencyPasses::servedLitPipelines), so it is not checked here (a rebuild that holds a drawn own
+    // record's placement, or applies a held delta that only removes bits, shrinks the union under closed halves).
+    bool ownersCover(u32 before, u32 after, bool bOpen, u32 bUnion, bool rOpen, u32 rUnion) {
+        if ((after & ~before) == 0u || (bOpen && (bUnion == ~0u || bUnion == after)) || (rOpen && (rUnion == ~0u || rUnion == after))) return true;
+        char d[200];
+        std::snprintf(d, sizeof(d), "held deltas moved the union 0x%x->0x%x with neither half covering it (BLEND %s 0x%x, routed %s 0x%x)", before,
+                      after, bOpen ? "open" : "closed", bUnion, rOpen ? "open" : "closed", rUnion);
+        return fail(d);
     }
 
     // A sync without operations: only applies change what is drawn, each under its gate.
@@ -533,7 +605,7 @@ struct Fuzz {
                 note(std::string("gates BLEND ") + (blendOpen ? "open" : "closed") + " routed " + (routedOpen ? "open" : "closed") +
                      (depth ? "" : " (no depth copy)") + u);
             }
-            routingChanged = cleared = rebuilt = false;
+            routingChanged = cleared = rebuilt = unionOp = false;
             touchedLibrary.clear();
             touchedOwn.clear();
             const u32 ops = rng.below(10) < 3 ? 0u : 1u + rng.below(3);
@@ -543,6 +615,7 @@ struct Fuzz {
             for (u32 k = 0; k < ops; ++k) operation();
             if (!syncBoth()) return false;
             if (!routingChanged && !cleared && !heldRoutes(before)) return false;
+            if (!unionOp && !ownersCover(b.pipelineUnion, g.pipelineFeatureUnion(), blendOpen, bUnion, routedOpen, rUnion)) return false;
             if (ops == 0) {
                 u32 freedHeld = 0;
                 for (const auto& [e, p] : before)

@@ -1123,7 +1123,7 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
     CHECK(countOf(store, "constboolnewlyBlend=(in.flags&MATERIAL_FLAG_BLEND)&&!(cur.flags&MATERIAL_FLAG_BLEND)&&!blendedBeforeBuild(idx);") == 1u);
     // R7 residual review: generalised -- a routed form added and not covered (routeFormAdded needs `in` routed: un-routing never holds).
     CHECK(countOf(store, "constu32after=unionReplacing(cur,in);h.routeHold=materialUses_[idx]>0u&&added&&!routeCovered(in,after)&&!drawnCovered(in,after);") == 1u);
-    CHECK(countOf(store, "h.hold=newlyBlend&&(!blendCovered(after)||h.routeHold);") == 1u);
+    CHECK(countOf(store, "h.hold=newlyBlend&&(!blendCovered(after,&in)||h.routeHold);") == 1u); // F16.46 review round 1: the record (rebuild growth)
     CHECK(countOf(store, "return!routed(cur)||(routedVolume(in)&&!routedVolume(cur))||(pipelineFeatures(in)&~pipelineFeatures(cur))!=0u;") == 1u);
     // The Transparency lit pair of TRANSPARENCY_BLEND is waited for at a routed load; the denoiser's lobe kernels of a run-time guide too.
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
@@ -4320,4 +4320,131 @@ TEST_CASE("F16 R7 final review 2 (randomized invariants, B): a held placement re
     CHECK(w.store.heldEditCount() == 0u);
     CHECK(w.store.blendedInstanceCount() == 1u);
     CHECK(w.store.heldAppliedCount() - applied == 2u);
+}
+
+// ---- F16.46 (WP UNION) review round 1: the reviewer's probes, failing at da88872f -----------------------------------------------------
+TEST_CASE("F16.46 (WP UNION) review 1, bug 1: a held route edit whose material loses its last use does not move the union while no half covers it") {
+    for (const bool routedHalfOpenForCurrent : {false, true}) {
+        CAPTURE(routedHalfOpenForCurrent);
+        World w;
+        const u32 coat = w.library({"coat", false, false, false, COAT}); // opaque clearcoat (the union-keyed owners shade it)
+        const u32 pane = w.library({"pane", false, true, false, 0u});    // opaque transmissive, used once
+        w.instance(coat);
+        const EntityID paneEntity = w.instance(pane);
+        w.store.setTransmissionRouting(true, false);
+        syncChecked(w);
+        REQUIRE(w.store.blendMaterialCount() == 0u);
+        REQUIRE(w.store.rasterTransportInstances() == 0u);
+        const u32 before = w.store.pipelineFeatureUnion();
+        REQUIRE((before & COAT) == COAT);
+        REQUIRE((before & SHEEN) == 0u);
+        // What Engine::beginF16BlendSync sets while the owners are NOT ready for the target union: the BLEND gate closed (its term), the
+        // routed half closed or covering the current union only (litTarget false).
+        w.store.setBlendGate(false, before);
+        if (routedHalfOpenForCurrent) w.store.setRoutedBlendGate(true, before, true);
+        else w.store.setRoutedBlendGate(false, before, true);
+        editLibrary(w, pane, [](MaterialDescription& d) {
+            d.volume = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth; // a liquid: routed
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f}; // a lobe no other material has: the delta moves the union
+        });
+        syncChecked(w);
+        REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+        CHECK(w.store.pipelineFeatureUnion() == before);
+        const u32 target = w.store.releasedPipelineUnion();
+        REQUIRE(target == (before | SHEEN | VOLUME));
+        syncChecked(w); // still held
+        REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+        // The pane's only instance goes away; the owners are still not ready (gates unchanged).
+        w.ecs.destroyEntity(paneEntity);
+        syncChecked(w);
+        INFO("held after the removal: " << w.store.heldEditCount());
+        CHECK(w.store.pipelineFeatureUnion() == before); // the union-keyed owners were never found ready for `target`
+    }
+}
+
+TEST_CASE("F16.46 (WP UNION) review 1, bug 1 (N2): the same held route edit is not released one quiet sync later while another BLEND add waits") {
+    World w;
+    const u32 coat = w.library({"coat", false, false, false, COAT});
+    const u32 pane = w.library({"pane", false, true, false, 0u});
+    const u32 slab = w.library({"slab", false, false, false, 0u}); // unused opaque featureless
+    w.instance(coat);
+    const EntityID paneEntity = w.instance(pane);
+    w.store.setTransmissionRouting(true, false);
+    syncChecked(w);
+    const u32 before = w.store.pipelineFeatureUnion();
+    w.store.setBlendGate(false, before);
+    w.store.setRoutedBlendGate(false, before, true);
+    editLibrary(w, pane, [](MaterialDescription& d) {
+        d.volume = VolumeBlock{1.0f};
+        d.volume->thicknessSource = ThicknessSource::SceneDepth;
+        d.sheen.emplace();
+        d.sheen->color = {0.5f, 0.5f, 0.5f};
+    });
+    editLibrary(w, slab, [](MaterialDescription& d) { d.base.alphaMode = MaterialAlphaMode::Blend; }); // held by the closed BLEND gate
+    syncChecked(w);
+    REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+    REQUIRE(w.store.heldBlendMaterialCount() == 1u);
+    w.ecs.destroyEntity(paneEntity);
+    syncChecked(w); // the release is blocked by the held BLEND add (needBlend, gate closed)
+    const u32 afterRemoval = w.store.pipelineFeatureUnion();
+    syncChecked(w); // a quiet sync: no ECS change at all
+    INFO("after removal 0x" << std::hex << afterRemoval << " held route " << w.store.heldRouteMaterialCount());
+    CHECK(afterRemoval == before);
+    CHECK(w.store.pipelineFeatureUnion() == before); // both halves closed throughout
+}
+
+TEST_CASE("F16.46 (WP UNION) review 1, bug 2: a run-time rebuild while a union-moving BLEND add is held keeps its lobe bits held") {
+    HoldScene h;
+    h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+    syncChecked(h.w);
+    const u32 before = h.w.store.pipelineFeatureUnion();
+    REQUIRE((before & COAT) == 0u);
+    h.w.store.setBlendGate(false, before | COAT); // the owners are not ready for the target: the BLEND gate is closed
+    editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.clearcoat = ClearcoatBlock{0.5f};
+    });
+    syncChecked(h.w);
+    REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+    REQUIRE(h.w.store.pipelineFeatureUnion() == before); // held whole
+    h.w.library({"later", false, false, false, 0u});    // the library grows: SceneStore rebuilds on the next sync
+    syncChecked(h.w);
+    INFO("held BLEND " << h.w.store.heldBlendMaterialCount() << " slab features " << h.slabFeatures());
+    CHECK(h.w.store.pipelineFeatureUnion() == before); // nothing found the owners ready for before | COAT
+}
+
+TEST_CASE("F16.46 (WP UNION) review 1, bug 2 (route form): a rebuild keeps a route-held record that grows the union held until a half covers it") {
+    for (const bool routedOpenForTarget : {false, true}) {
+        CAPTURE(routedOpenForTarget);
+        World w;
+        const u32 coat = w.library({"coat", false, false, false, COAT});
+        const u32 pane = w.library({"pane", false, true, false, 0u});
+        w.instance(coat);
+        w.instance(pane);
+        w.instance(pane);
+        w.store.setTransmissionRouting(true, false);
+        syncChecked(w);
+        const u32 before = w.store.pipelineFeatureUnion();
+        w.store.setBlendGate(false, before);
+        w.store.setRoutedBlendGate(false, before, true); // the owners are not ready for the target: both halves cover the current union
+        editLibrary(w, pane, [](MaterialDescription& d) {
+            d.volume = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth; // a liquid: routed
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f}; // a lobe no other material has
+        });
+        syncChecked(w);
+        REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+        const u32 target = w.store.releasedPipelineUnion();
+        REQUIRE(target != before);
+        if (routedOpenForTarget) w.store.setRoutedBlendGate(true, target, true); // the owners became ready: the routed half covers it
+        w.library({"later", false, false, false, 0u});                              // the library grows: a run-time rebuild
+        syncChecked(w);
+        INFO("held route " << w.store.heldRouteMaterialCount() << " union 0x" << std::hex << w.store.pipelineFeatureUnion());
+        // Before the fix the rebuild applied the held record whole (its placements held): the union moved to `target` under closed halves.
+        CHECK(w.store.pipelineFeatureUnion() == (routedOpenForTarget ? target : before));
+        CHECK(w.store.heldRouteMaterialCount() == (routedOpenForTarget ? 0u : 1u)); // released by the end-of-sync release, in the same sync
+    }
 }
