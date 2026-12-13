@@ -13,8 +13,9 @@ the first two.  Evidence and design: `reports/UNION.md`.
 The rig preset is `r7-rigs.sh`'s lit hold preset (procedural bench 2, visibility + mesh, RT shadows, ReSTIR, DDGI, `--transmission auto`,
 toggle every 30 updates, 200 frames, warm-up 20, `--debug-gpu-scene 10`) with forced meshlet overflow (`--debug-meshlets 1
 --debug-meshlets-corrupt count`, the overflow-skip owners in play).  The control `--debug-transparency-corrupt union-unwaited` (value 23)
-restores the state before WP UNION: nothing prewarms the target union's pipelines, the gate does not wait for them and no owner serves its
-last final pipeline (PipelineCache::Options::featureLastFinal false).
+turns off the engine half of WP UNION: nothing prewarms the target union's pipelines, the gate does not wait for them and no owner serves its
+last final pipeline (PipelineCache::Options::featureLastFinal false).  SceneStore's half (44e091e4) stays active, so the control is not the
+state before WP UNION (review round 1, R7); its evidence is the CPU hold fuzz.
 
 Decision D1 (as R7).  The ten shader-validated rigs (sheen-new, tt-new and their -d3 / -control / -owner-delay /
 -owner-delay-control) are called as

@@ -11,7 +11,7 @@
 #                                union).  API + shader validation, --no-pipeline-archive, asynchronous compiles (decision D1: the gate is
 #                                exercised only by pipelines that become final late).  -d3: --debug-pipeline-delay 3 (MIN_HELD 3).
 #                                -control: --debug-transparency-corrupt union-unwaited (nothing prewarmed, nothing waited for, no last
-#                                final serve: the state before WP UNION) -- must bind a fallback at or after the edit.
+#                                final serve: the engine half off; SceneStore's half stays) -- must bind a fallback at or after the edit.
 #   tt-new / -d3 / -control      route-toggle/hold=tt-new: the slab's library material gains transmission and per-slot texture transforms,
 #                                the texture-transform marker new to the union.  As sheen-new.
 #   shrink / -control            route-toggle/hold=shrink: sheen's layout; the edit first removes the unused carrier's SHEEN (an opaque
