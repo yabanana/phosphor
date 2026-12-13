@@ -3758,11 +3758,11 @@ TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halv
     REQUIRE_FALSE(engine.empty());
     REQUIRE_FALSE(serve.empty());
     for (const char* owner : {"if(renderer_)ready=renderer_->unionPipelinesReady(target)&&ready;",
-                              "if(visibility_)ready=visibility_->unionPipelinesReady(*store_,target)&&ready;",
+                              "if(visibility_)ready=visibility_->unionPipelinesReady(*store_,target,transmissionWaiting)&&ready;", // review round 2 (D2)
                               "if(mesh_)ready=mesh_->unionPipelinesReady(target)&&ready;",
                               "if(directLighting_)ready=directLighting_->unionPipelinesReady(*store_,target)&&ready;",
                               "if(reflections_)ready=reflections_->unionPipelinesReady(target)&&ready;",
-                              "if(shadows_)ready=shadows_->unionPipelinesReady(*store_,target)&&ready;"}) {
+                              "if(shadows_)ready=shadows_->unionPipelinesReady(*store_,target,transmissionWaiting)&&ready;"}) {
         CAPTURE(owner);
         CHECK(countOf(oit, owner) == 1u);
     }
@@ -3772,7 +3772,7 @@ TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halv
     CHECK(countOf(di, "[&](pipe::PipelineHandleh){returndecalExact||overflowSkip.twinReadyFor(skipAdapter,h);});") == 1u);
     CHECK(countOf(di, "constbooldecalExact=decalsApplied&&!overflowNoMarker;") == 1u);
     // The term: a target equal to the current union covers; otherwise the owners' readiness, the control covering without either.
-    CHECK(countOf(oit, "constboolcover=unionOwnersCover(current,target,!unwaited&&f16UnionOwnersReady(target),unwaited);") == 1u);
+    CHECK(countOf(oit, "constboolcover=unionOwnersCover(current,target,!unwaited&&f16UnionOwnersReady(target,&transmission),unwaited);") == 1u);
     CHECK(countOf(oit, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,f16UnionCover_);") == 1u);
     CHECK(countOf(oit, "in.unionCover=f16UnionCover_;") == 1u);
     CHECK(countOf(oit, "f16UnionCover_=f16UnionCover();") == 1u);
