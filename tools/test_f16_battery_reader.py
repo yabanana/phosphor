@@ -573,11 +573,26 @@ class Markers(PlanCase):
         wanted = [f"1.8.m1.1 none git -C {REPO} worktree add --detach {mroot} {COMMIT_M1}",
                   f"1.8.m1.2 none python3 -I {mroot}/tools/f16_user_presets.py --worktree {mroot}",
                   "1.8.m1.3 none cmake --preset f16-reference",
-                  f"1.8.m1.4 heavy2 python3 -I {REPO}/tools/heavy_lock.py run --weight 2 --holder battery:marker-m1 -- cmake --build {mroot}/build/f16-reference -j 8",
+                  f"1.8.m1.4 heavy2 python3 -I {REPO}/tools/heavy_lock.py run --weight 2 --holder battery:marker-m1 -- cmake --build {mroot}/build/f16-reference -j 8 "
+                  "--target phosphor",
                   "1.8.m1.5 builtin marker-links", "1.8.m1.6 builtin marker-hashes"]
         positions = [lines.index(line) for line in wanted]
         self.assertEqual(positions, list(range(positions[0], positions[0] + 6)))
         self.assertIn(f"4.01a.m gpu_lock python3 -I {REPO}/tools/gpu_lock.py {mroot}/build/release/phosphor --scene procedural", lines)
+
+    def test_a_marker_commit_without_the_presets_tool_uses_the_phase_tool(self):
+        # closure attempt 7 (pre-f15-cache: an F15 commit + the F16-B0 CMakePresets.json has no tools/f16_user_presets.py)
+        class NoTool(Query):
+            def __call__(self, argv, cwd, timeout):
+                if argv[3:5] == ["cat-file", "-e"]:
+                    self.calls.append(list(argv))
+                    return 128, ""
+                return super().__call__(argv, cwd, timeout)
+        mroot = f"{self.out}/markers/m1/root"
+        _, lines = self.plan(marker_files(), (1, 4), query=NoTool())
+        self.assertIn(f"1.8.m1.2 none python3 -I {self.out}/root/tools/f16_user_presets.py --worktree {mroot}", lines)   # {ROOT}: the battery tree
+        _, lines = self.plan(marker_files(), (1, 4))
+        self.assertIn(f"1.8.m1.2 none python3 -I {mroot}/tools/f16_user_presets.py --worktree {mroot}", lines)
 
     def test_an_optional_only_marker_is_not_built_with_required(self):
         _, lines = self.plan(marker_files(), (1, 4))

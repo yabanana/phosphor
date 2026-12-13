@@ -78,10 +78,10 @@ def binary_hashes(build):
     return {name: file_sha256(build / name) for name in BINARIES}
 
 
-def build_argv(phase, holder, tree_root):
+def build_argv(phase, holder, tree_root, targets=BUILD_TARGETS):
     """The incremental Release build of a tree's f16-reference folder under the heavy lock's weight 1 (one of its two build slots)."""
     return ["python3", "-I", pathlib.Path(phase) / "tools" / "heavy_lock.py", "run", "--weight", "1", "--holder", holder, "--", "cmake", "--build",
-            pathlib.Path(tree_root) / "build" / "f16-reference", "-j", BUILD_JOBS, "--target", *BUILD_TARGETS]
+            pathlib.Path(tree_root) / "build" / "f16-reference", "-j", BUILD_JOBS, "--target", *targets]
 
 
 def default_run(argv, cwd=None, timeout=None, env=None):

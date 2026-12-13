@@ -384,6 +384,24 @@ class Prebuild(ClosureBattery):
         self.assertIn(f"# 1.8.m1 skipped: marker root at {COMMIT_M1}, binary.sha256 verifies (prebuild)", plan)
         self.assertFalse(any(line.startswith("1.8.m1.") for line in plan))
 
+    def test_a_marker_build_names_its_phosphor_target_and_the_phase_presets_tool_when_the_commit_lacks_one(self):
+        # closure attempt 7: ctl-27-f3 (an old engine with newer tests) cannot compile `all`; pre-f15-cache has no presets tool
+        markers = {"m1": {"commit": COMMIT_M1, "source": "branch f16-battery/m1", "why": "a marker"}}
+        marker_step = entry("01a.m", "marker", row=4, marker="m1", required=True, cwd="marker", type="command", argv=["{LOCK}", "{MBIN}"], expect_exit=0)
+
+        class NoTool(Query):
+            def __call__(self, argv, cwd, timeout):
+                if argv[3:5] == ["cat-file", "-e"]:
+                    return 128, ""
+                return super().__call__(argv, cwd, timeout)
+        battery = self.battery(self.files(marker_step, markers=markers), (1, 4), NoTool())
+        calls = []
+        fb.prebuild(battery, run=lambda argv, cwd=None, timeout=None, env=None: calls.append([str(a) for a in argv]) or (0, ""))
+        presets = next(c for c in calls if c[-3].endswith("f16_user_presets.py"))
+        self.assertEqual(presets[-3], str(self.root / "tools" / "f16_user_presets.py"))
+        build = next(c for c in calls if any(w.endswith("heavy_lock.py") for w in c))
+        self.assertEqual(build[build.index("--target") + 1:], ["phosphor"])
+
     def test_the_cli(self):
         import contextlib
         import io

@@ -203,6 +203,11 @@ MANUAL_DEFAULT_ROW = 26                             # R15: a manual entry withou
 FIRST_ROW, LAST_ROW = 1, 26                         # B2: `row` of a step, a gate entry or a rows.json invocation
 CLIP_PAUSE_ARGS = ["--rest", "120", "--low", "40", "--high", "60"]   # .scratch/f16/briefs/42b.md:801-803 (before EVERY clip --run, review F13)
 MARKER_BUILD_JOBS = "8"                             # B4 1.8: `cmake --build ... -j 8`
+MARKER_BUILD_TARGETS = ("phosphor",)                # closure attempt 7: a marker's steps use its phosphor binary only ({MBIN}, {MDEBUG});
+                                                   # the two hashed metallibs are dependencies of that target.  `all` also compiles the
+                                                   # doctests, which a red-first CONTROL tree (an old engine with newer src/testbench and
+                                                   # tests/: ctl-27-f3, ctl-27b-f3-rig, ctl-29-f3-rig) cannot compile by construction.
+MARKER_PRESETS_TOOL = "tools/f16_user_presets.py"
 PROCEDURE_START = re.compile(r"^## Orchestrator procedure")          # B2 "Procedure text rule"
 PROCEDURE_START_PARAGRAPH = "Orchestrator procedure (not yours)"
 PROCEDURE_END = re.compile(r"^## ")
@@ -4193,6 +4198,14 @@ class Battery:
             raise UsageError(f"marker root {root} exists but is not a worktree at {commit} ({text.strip() or 'git failed'})")
         return commit
 
+    def marker_presets_tool(self, commit, placeholder=True):
+        """The user-presets tool of a marker build: the marker tree's own, or the phase's when the commit predates it (pre-f15-cache: an F15
+        commit plus the F16-B0 CMakePresets.json, whose hidden base presets the phase tool's presets inherit)."""
+        code, _ = self.git("cat-file", "-e", f"{commit}:{MARKER_PRESETS_TOOL}")
+        if placeholder:
+            return f"{{MROOT}}/{MARKER_PRESETS_TOOL}" if code == 0 else f"{{ROOT}}/{MARKER_PRESETS_TOOL}"
+        return None if code == 0 else self.ctx.phase / MARKER_PRESETS_TOOL
+
     def marker_build_items(self):
         if not self.building:
             return [f"# 1.8 not planned: no marker to build (--markers {self.options.markers})"]
@@ -4217,10 +4230,10 @@ class Battery:
             return [f"# {prefix} skipped: marker root at {existing}, binary.sha256 verifies (prebuild)"]
         items = [f"# {prefix}.1 skipped: marker root exists at {existing}" if existing else
                  make(1, "worktree", ["git", "-C", "{PHASE}", "worktree", "add", "--detach", "{MROOT}", spec["commit"]], cwd="{PHASE}")]
-        items += [make(2, "user presets", ["python3", "-I", "{MROOT}/tools/f16_user_presets.py", "--worktree", "{MROOT}"], cwd="{MROOT}"),
+        items += [make(2, "user presets", ["python3", "-I", self.marker_presets_tool(spec["commit"]), "--worktree", "{MROOT}"], cwd="{MROOT}"),
                   make(3, "configure f16-reference", ["cmake", "--preset", "f16-reference"], cwd="{MROOT}"),
-                  make(4, "build", [f"{{HEAVY:marker-{name}}}", "cmake", "--build", "{MROOT}/build/f16-reference", "-j", MARKER_BUILD_JOBS], cwd="{MROOT}",
-                       disk_gib=DISK_BUILD_GIB),
+                  make(4, "build", [f"{{HEAVY:marker-{name}}}", "cmake", "--build", "{MROOT}/build/f16-reference", "-j", MARKER_BUILD_JOBS,
+                                    "--target", *MARKER_BUILD_TARGETS], cwd="{MROOT}", disk_gib=DISK_BUILD_GIB),
                   builtin_of(5, "release link", "marker-links"), builtin_of(6, "binary hashes", "marker-hashes")]
         if spec["debug"]:
             configure = ["{MROOT}" if word == "{ROOT}" else word for word in _configure_argv("{MDEBUG}", "Debug")]
@@ -5939,9 +5952,10 @@ def prebuild_marker(battery, name, commit, reuse_dir, run, lock, log):
         tree.git("worktree", "add", "--detach", root, commit)
     elif battery.marker_root_state(name, commit) != commit:
         raise RuntimeError(f"{root} is not at {commit}")
-    tree.cmd(["python3", "-I", root / "tools" / "f16_user_presets.py", "--worktree", root], cwd=root)
+    tree.cmd(["python3", "-I", battery.marker_presets_tool(commit, placeholder=False) or root / MARKER_PRESETS_TOOL, "--worktree", root], cwd=root)
     tree.cmd(["cmake", "--preset", "f16-reference"], cwd=root, timeout=f16_patch_build.BUILD_TIMEOUT)
-    tree.cmd(f16_patch_build.build_argv(ctx.phase, f"battery:prebuild-{name}", root), cwd=root, timeout=f16_patch_build.BUILD_TIMEOUT)
+    tree.cmd(f16_patch_build.build_argv(ctx.phase, f"battery:prebuild-{name}", root, MARKER_BUILD_TARGETS), cwd=root,
+             timeout=f16_patch_build.BUILD_TIMEOUT)
     f16_patch_build.ensure_links(root, ctx.phase, battery.main_checkout(), (), SPONZA_DIR)
     release = root / "build" / "release"
     paths = [release / "phosphor", release / "shaders" / "phosphor.metallib", release / "shaders" / "phosphor-archive.metallib"]
