@@ -240,7 +240,7 @@ F16.5 (simulated volumetric smoke and fire) is `[CANDIDATO]` / `[EDGE]` (`docs/R
 | 01a | `c89aad69` | `tools/f16_band.py` (D2 band, 5 replicas), quiet gate, GPU and heavy locks, archive metrics, versioned F15 helpers; status partial (timing gates need a valid quiet window, W1-R2) | final binary, window 3: 01a-QUIET green (24.1, control fixed in `bbefadb2`); band met (+0.008 ms against 0.10 ms); known cost N = 386 detected (+0.298 ms, outside the band as required); absolute met (final median of p95 14.963 ms; base 14.951 ms). OPEN: A/A (G1, base vs base2) has no battery step |
 | 01b | `de862d97` (steps `3df4d0b4`) | frozen native and forced-Apple9 identity baselines of 06750122 (`build/f16-base`, `build/f16-baseline/`, MANIFEST 37 709 / 37 709 OK); done 2026-11-23, reproduces the F15 record | row 4 0 px x4 (attempt 6); attempt 5 (carried): row 7 5 / 5 byte-identical, row 8 states equal 01b plus the F16-added `coverage-shadow-panes-sun@rt / @csm` (green, discriminating control), row 9 states equal, row 11 native vs forced Apple9 0 px, row 17 C0-IDENTITY 24 / 24 |
 | 02 | `4688a2ae` | frozen GPU layouts, flags, argument tables, 12-constant budget (13th is a hard error); status partial (D2 band pending, W3-R10) | D2 band of the final tip against 06750122 met; rows 4 and 6 PASS (attempt 6), row 7 5 / 5 (attempt 5, carried). OPEN: row 24 compares final vs base only; the per-tip t02 / t44c band of W3-R10 has no step |
-| 03 | `17c1d326` + `ae785d5d` | options, report schema 13 (`transparency`, `particles`, `decals`, `memory`), support table (79 ids), capture-signal ids 13-20 | 03-REPORT green (21.03); the schema-13 fields are judged by row-18 keys and row-6 jq steps (e.g. 6.22c.d2 `transparency.deferred_draws == 0`); row 4 is image identity only |
+| 03 | `17c1d326` + `ae785d5d` | options, report schema 13 (`transparency`, `particles`, `decals`, `memory`), support table (79 ids at delivery; 78 since the closure retired `indexed_overflow_frames_not_sorted_back_to_front`, OIT5 `9cc079cd`), capture-signal ids 13-20 | 03-REPORT green (21.03); the schema-13 fields are judged by row-18 keys and row-6 jq steps (e.g. 6.22c.d2 `transparency.deferred_draws == 0`); row 4 is image identity only |
 | 04 | `83ac299a` + `117f23fb` | ten OIT rigs, `tools/f16_check.py` (all 39 gates, controls), `f16_clip_check.py`, `f16_activation_check.sh` | 18.1 RED (543 keys; unmet only the four PAR-5 keys), 18.2 RED (unmet only `oit-quads`), 18.3 / 18.4 GREEN, 18.R PASS, 18.C FAIL as expected; 19.1 / 19.2 GREEN; row 20 8 / 8 PASS; 18.05.b exits 3 as designed. The red-mode runs of 04 G13, 05, 10, 33a G5 have no separate step (weak carriers, "Open") |
 | 05 | `9d302494` | independent blending-array reference `tools/f16_reference.py` (exact sorted composite in double, tie masks, controls) | 18.1: 11 `oit-blend` keys and 1 `oit-count` key, all met; 18.05.c1-c6 and 18.05.d1-d8 PASS |
 | 06 | `97b7c473` | blend mode end to end (description, glTF, GPU flag, referenced-instance count, SceneStore BLEND gate, rigs) | 17.06.b1-b8 PASS (attempt 5, carried). Rows 4 / 18: no step reads the presence counts; the 18.1 reports hold the rig values (`blended_instances_last` 1 / 2 / 3 / 4 / 6 / 8 on oit-planes-1..8, 64 oit-quads, 32 oit-absorbers, 4 oit-occluded, 0 oit-backdrop, 5 on the dup control; `held_blend_materials_last` 0), read by hand |
@@ -394,15 +394,15 @@ the default meshlet path the cone test culls Q4, so "Q4 appears under cull-mirro
 behind slots 6-10 (shared by particle and surface draws since 33b) is checked by 27b1 `ras-foreground@emitter`: met on the final binary (roi 41 178 px, p99 0.00256
 against floor 0.0738, control no-foreground-test fails; 18.27b1.c5 / c8 PASS), so the assumption held on the device.
 
-The spec's eleven approximations (`.scratch/f16/spec.md:532-553`; support table `src/renderer/material_support.cpp:167-257`, 79 ids: alphaBlend 28, rasterTransport 17,
-dispersion 3, particles 15, decals 16; doctest `tests/test_f16_support_table.cpp:197-261` maps each approximation to its ids):
+The spec's eleven approximations (`.scratch/f16/spec.md:532-553`; support table `src/renderer/material_support.cpp:164-257`, 78 ids: alphaBlend 27, rasterTransport 17,
+dispersion 3, particles 15, decals 16; doctest `tests/test_f16_support_table.cpp:125-160,263-276` maps each approximation to its ids):
 1. blending array exact to 4 fragments per pixel, beyond that a weakly order-dependent merge, counted (`:534-535`); 2. reduced light set, one unfiltered shadow ray, lite rays
 see glass as opaque (`:536-537`); 3. no aerial perspective, nothing inside or above the cloud layer, MetalFX temporal denoised composited with reactive 1 (`:538-540`);
 4. raster-transport model: one refraction, thickness hint, no transparents in the refraction, scalar transmittance behind (`:541-543`); 5. liquids by one scene-depth
 lookup, exact for a plane-parallel layer (`:544`); 6. particle collision against the visible depth only, no shadows, not in reflections or GI (`:545-546`); 7. decals on
 opaque receivers only, absent at secondary hits (`:547`); 8. blended surfaces invisible to reflection, GI, AO and fog rays, coverage shadows only (`:548-549`);
 9. legacy forward path: blended opaque, no decals, no particles (`:550`); 10. partial render with an imageblock: no loss observed, flush not reproducible, cap 4 M
-triangles per pass (`:551-552`); 11. particle lighting isotropic, decal normals do not bend DDGI (`:553`). Ticket 03 names 79 ids against its stated 77 (W4-R1, declared).
+triangles per pass (`:551-552`); 11. particle lighting isotropic, decal normals do not bend DDGI (`:553`). Ticket 03 named 79 ids against its stated 77 (W4-R1, declared); the closure retired `indexed_overflow_frames_not_sorted_back_to_front` (OIT5 `9cc079cd`: overflow frames are drawn through the transparent order ICB in list order), leaving 78 (doctest `:206`).
 Fallback-only ids absent by rule: `transparent_draws_indexed_every_frame`; `attached_decal_local_transform_change_not_a_history_revision` joins only on decal-clip
 outcome B, and the clip landed on A, so it stays out.
 
@@ -491,7 +491,7 @@ each open box annotated "open at the final battery (attempt 6): <reason>".
 **Not depending on the battery**
 - Ticket status lines and gate boxes (done 2026-12-06): every ticket's status line ends with a "Final battery: attempt 6 ..." clause and verdict (counts
   under "Open and partial"); the older "NOT verified on the device" wording before it is kept as history. Reconciliation conflicts recorded in the boxes:
-  01a's floor-archive bytes (3 484 220 368 in the ticket against 3 481 610 432 in `residues.md:31`), 03's "77 ids" against 79 delivered (W4-R1).
+  01a's floor-archive bytes (3 484 220 368 in the ticket against 3 481 610 432 in `residues.md:31`), 03's "77 ids" against 79 delivered (W4-R1; 78 after the closure retired one id, OIT5 `9cc079cd`).
 - Document edits named by ticket 46 (done 2026-12-06): GLOSSARY.md F16 terms, `docs/RENDERING_F7_F8.md:52`, `docs/opt-log.md` F16 entries (earlier);
   `docs/perf-log.md` F16 entry (6.2, row 26, D2 band, cost table, row 7 attribution); `docs/plans/HARDWARE_VALIDATION.md` F16 row; `docs/RENDERER.md` F16
   options and a pointer to this document (RENDERER.md has no pass table: the options table is the closest place); `CLAUDE.md` F16 state and verify lines;
