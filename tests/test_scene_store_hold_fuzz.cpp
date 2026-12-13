@@ -16,13 +16,14 @@
 // halves open every hold ends within a few syncs, and the store then draws what the reference draws.
 //
 //
-// Reported, not failed: a quiet sync where each new BLEND / routed form was covered against the union it left, and another delta's apply
-// that the other half is not asked for then moved the union under the drawn forms -- the open finding "a held delta that changes the
-// feature union" (reports/R7.md; any run-time union change has that exposure).  The count is printed (known-open-union-change).
+// F16.46 (WP UNION): strict.  Before WP UNION a quiet sync where each new BLEND / routed form was covered against the union it left, and
+// another delta's apply that the other half is not asked for then moved the union under the drawn forms (the open finding "a held delta
+// that changes the feature union", reports/R7.md), was reported and not failed; it is a failure now.  The line still prints how many
+// failing syncs were of that class (known-open-union-change, 0 when green).
 // Negative control: the same invariants catch --debug-transparency-corrupt held-unroute (the state before review N1).
 //
 // PHOSPHOR_HOLD_FUZZ_SEQUENCES / _SYNCS / _SEED: a longer soak (default 2000 x 60 from seed 1); _ALL=1 prints every failing seed;
-// _TRACE=1 (one seed) adds the records after every sync to the failure report, _TRACE=2 prints the log of known-open sequences.
+// _TRACE=1 (one seed) adds the records after every sync to the failure report, _TRACE=2 prints the log of sequences that hit the former known-open class.
 #include <doctest/doctest.h>
 
 #include "renderer/gpu_scene.h"
@@ -115,18 +116,6 @@ struct Counts {
     std::vector<u32> flags; // the applied records' flags
 };
 
-// SceneStore's pipeline-feature union of applied records `flags` with record `index` replaced by `with` (NO_SLOT: none); `extra`: the
-// bits not carried by records (vertex colours).
-u32 unionOfFlags(const std::vector<u32>& flags, u32 index, u32 with, u32 extra) {
-    u32 u = extra;
-    for (u32 i = 0; i < flags.size() || (index != ~0u && i <= index); ++i) {
-        const u32 f = i == index ? with : (i < flags.size() ? flags[i] : 0u);
-        u |= (f >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURES_ALL;
-        if (f & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) u |= FEATURE_UNION_TEXTURE_TRANSFORM;
-    }
-    return u;
-}
-
 struct Fuzz {
     Rng rng;
     std::unique_ptr<GpuScene> scene = std::make_unique<GpuScene>();
@@ -142,7 +131,7 @@ struct Fuzz {
     bool blendOpen = true, routedOpen = true;
     std::vector<u32> unionHistory; // releasedPipelineUnion() before each sync (stale covers: pipelines found final later)
     std::string failure;
-    u32 knownOpen = 0; // quiet syncs that hit the open union-change finding (reported, not failed)
+    u32 knownOpen = 0; // F16.46 (WP UNION): quiet syncs that hit the former open union-change class (now failures; counted for the line)
 
     explicit Fuzz(u32 s) : rng(s), seed(s) {
         for (u32 k = 0; k < 2; ++k) addMesh(k);
@@ -412,7 +401,7 @@ struct Fuzz {
     }
 
     // A sync without operations: only applies change what is drawn, each under its gate.
-    bool quietSync(const Counts& b, const Counts& a, bool bOpen, u32 bUnion, bool rOpen, u32 rUnion, bool depth, u32 freedHeld) {
+    bool quietSync(const Counts& b, const Counts& a, bool bOpen, u32 bUnion, bool rOpen, u32 rUnion, bool depth, u32 freedHeld, u32 predicted) {
         {
             char d[256];
             std::snprintf(d, sizeof(d), "quiet sync: held %u->%u applied +%llu routed %u->%u volume %u->%u blended %u->%u blendMaterials %u->%u union 0x%x->0x%x",
@@ -421,6 +410,13 @@ struct Fuzz {
             note(d);
         }
         if (a.applied < b.applied) return fail("applies counter went down");
+        // F16.46 (WP UNION): the union every half is asked to cover is the one the release leaves: releasedPipelineUnion() before a quiet
+        // sync that ends every hold is the union after it (it mispredicted a kept own slot whose own edit was held too).
+        if (b.held > 0u && a.held == 0u && a.pipelineUnion != predicted) {
+            char d[160];
+            std::snprintf(d, sizeof(d), "releasedPipelineUnion predicted 0x%x, the sync that ended every hold left 0x%x", predicted, a.pipelineUnion);
+            return fail(d);
+        }
         const u64 ended = b.held >= a.held ? b.held - a.held : 0u;
         if (a.held > b.held) return fail("a sync without operations started a hold (" + std::to_string(b.held) + " -> " + std::to_string(a.held) + ")");
         // A held own slot kept by a held placement (its material component removed) is freed when the placement applies: that hold ends
@@ -434,32 +430,24 @@ struct Fuzz {
         // A newly blended material (a new BLEND record: the TRANSPARENCY_BLEND forms of the union it leaves); a new instance of a material
         // whose BLEND bit is applied already adds no form (the BLEND frame was reachable: blendMaterialCount > 0).
         const bool unionMoved = a.pipelineUnion != b.pipelineUnion;
+        // F16.46 (WP UNION): strict.  Before WP UNION this branch reported (did not fail) the open union-change finding of reports/R7.md:
+        // the BLEND gate covered the union each BLEND add left (its own delta on the records the sync started with), then another
+        // delta's apply (released by the routed half, which the BLEND gate was not asked for) moved the union under the blended
+        // instances.  SceneStore now applies a union-moving held delta only with the whole held set, under both halves' cover.
         if (a.blendMaterials > b.blendMaterials && !(bOpen && (bUnion == ~0u || bUnion == a.pipelineUnion))) {
-            // The open union-change finding (reports/R7.md): the BLEND gate covered the union each BLEND add left (its own delta on the
-            // records the sync started with), then another delta's apply (released by the routed half, which the BLEND gate is not asked
-            // for) moved the union under the blended instances.
-            const u32 extra = b.pipelineUnion & FEATURE_UNION_VERTEX_COLOR;
-            bool eachCovered = bOpen && unionMoved && unionOfFlags(b.flags, ~0u, 0u, extra) == b.pipelineUnion;
-            for (u32 i = 0; eachCovered && i < a.flags.size(); ++i)
-                if ((a.flags[i] & MATERIAL_FLAG_BLEND) && !(i < b.flags.size() && (b.flags[i] & MATERIAL_FLAG_BLEND)))
-                    eachCovered = unionOfFlags(b.flags, i, a.flags[i], extra) == bUnion;
-            if (!eachCovered) return fail("a new BLEND bit drawn without the BLEND gate covering the union it leaves");
-            ++knownOpen;
-            note("KNOWN-OPEN union change under drawn BLEND forms");
+            if (unionMoved) ++knownOpen;
+            return fail(std::string("a new BLEND bit drawn without the BLEND gate covering the union it leaves") +
+                        (unionMoved ? " (union moved by another delta: the former KNOWN-OPEN class)" : ""));
         }
         if (a.routed > b.routed) {
             const bool gate = rOpen && (rUnion == ~0u || rUnion == a.pipelineUnion) && (a.volume == 0u || depth || b.volume > 0u);
             const bool drawnForm = b.routed > 0u && b.pipelineUnion == a.pipelineUnion && (a.volume == 0u || b.volume > 0u);
             if (!gate && !drawnForm) {
-                // The open union-change finding: the new routed instance was covered against the union the sync started with -- drawn routed
-                // forms already (drawnCovered) or the routed half covering that union -- and another delta's apply that the routed half is not
-                // asked for (an unused material's record, a BLEND-gated release) then moved the union under the routed instances.
-                const bool coveredBefore = (b.routed > 0u && (a.volume == 0u || b.volume > 0u)) ||
-                                           (rOpen && rUnion == b.pipelineUnion && (a.volume == 0u || depth || b.volume > 0u));
-                if (!(unionMoved && coveredBefore))
-                    return fail("a new routed instance drawn without the routed half covering the union it leaves");
-                ++knownOpen;
-                note("KNOWN-OPEN union change under drawn routed forms");
+                // F16.46 (WP UNION): strict (the former KNOWN-OPEN class: covered against the union the sync started with, then another
+                // delta's apply -- an unused material's record, a BLEND-gated release -- moved the union under the routed instances).
+                if (unionMoved) ++knownOpen;
+                return fail(std::string("a new routed instance drawn without the routed half covering the union it leaves") +
+                            (unionMoved ? " (union moved by another delta: the former KNOWN-OPEN class)" : ""));
             }
         }
         return true;
@@ -559,7 +547,7 @@ struct Fuzz {
                 u32 freedHeld = 0;
                 for (const auto& [e, p] : before)
                     if (p.placed && p.own && p.held && p.placementHeld && !ecs.hasComponent<MaterialComponent>(e) && !g.placementHeld(e)) ++freedHeld;
-                if (!quietSync(b, counts(), blendOpen, bUnion, routedOpen, rUnion, depth, freedHeld)) return false;
+                if (!quietSync(b, counts(), blendOpen, bUnion, routedOpen, rUnion, depth, freedHeld, unionHistory.back())) return false;
             }
         }
         return liveness();

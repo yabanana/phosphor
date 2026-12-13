@@ -2629,10 +2629,13 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         CHECK(h.w.store.rasterTransportInstances() == 1u);
         CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN));
     }
-    SUBCASE("a BLEND add that adds no routed form still strips BLEND only (ticket 22)") {
+    SUBCASE("a BLEND add that adds no routed form and moves no union still strips BLEND only (ticket 22)") {
         HoldScene h;
         h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; }); // COAT in the union already
         syncChecked(h.w);
+        REQUIRE((h.w.store.featureUnion() & COAT) == COAT);
+        const u32 before = h.w.store.pipelineFeatureUnion();
         h.w.store.setBlendGate(false);
         editLibrary(h.w, h.slab, [](MaterialDescription& d) {
             d.base.alphaMode = MaterialAlphaMode::Blend;
@@ -2640,9 +2643,72 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         });
         syncChecked(h.w);
         CHECK(h.w.store.heldBlendMaterialCount() == 1u);
-        CHECK(h.slabFeatures() == COAT); // not routed: the features apply, BLEND is held
+        CHECK(h.slabFeatures() == COAT); // not routed, the union does not move: the features apply, BLEND is held
         CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
     }
+    SUBCASE("F16.46 (WP UNION): a BLEND add whose other bits move the union is held whole, the union with it") {
+        // Before WP UNION the strip-only rule applied COAT at once (the union moved unheld while BLEND waited): the union-keyed owners
+        // then served a union nothing had found final.
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        syncChecked(h.w);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        REQUIRE((before & COAT) == 0u);
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat = ClearcoatBlock{0.5f};
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.slabFeatures() == 0u); // held whole: COAT waits with BLEND
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        CHECK(h.w.store.releasedPipelineUnion() == (before | COAT));
+        // A gate that covers the union the edit leaves releases it whole.
+        h.w.store.setBlendGate(true, before | COAT);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == COAT);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == (before | COAT));
+    }
+}
+
+TEST_CASE("F16.46 (WP UNION): an own blended record that moves the union is held as a placement, released whole with the union") {
+    // Before WP UNION the fresh own slot took the record with BLEND stripped and its SHEEN applied at once: the union moved unheld under
+    // the union-keyed owners (and an exact-union gate that only covered the current union).
+    HoldScene h;
+    const u32 before = h.w.store.pipelineFeatureUnion();
+    REQUIRE((before & SHEEN) == 0u);
+    const u32 live = h.w.store.instanceCount();
+    h.w.store.setBlendGate(true, before); // the owners are ready for the current union only
+    const EntityID e = h.w.instance(h.slab);
+    {
+        MaterialComponent mc{};
+        mc.blend     = true;
+        mc.extension = std::make_shared<MaterialDescription>(describe(Row{"own", true, false, false, SHEEN}));
+        h.w.ecs.addComponent(e, std::move(mc));
+    }
+    syncChecked(h.w);
+    CHECK(h.w.store.heldPlacementCount() == 1u);
+    CHECK(h.w.store.instanceCount() == live); // not drawn (never with the placeholder record)
+    CHECK(h.w.store.pipelineFeatureUnion() == before);
+    CHECK(h.w.store.releasedPipelineUnion() == (before | SHEEN));
+    CHECK(h.w.store.pendingRasterTransportInstances() == 0u); // not a routed placement
+    CHECK(h.w.store.heldBlendInstanceCount() == 1u);
+    syncChecked(h.w); // still covered for the current union only: held
+    CHECK(h.w.store.heldPlacementCount() == 1u);
+    h.w.store.setBlendGate(true, before | SHEEN);
+    syncChecked(h.w);
+    CHECK(h.w.store.heldEditCount() == 0u);
+    CHECK(h.w.store.instanceCount() == live + 1u);
+    CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN));
+    const u32 m = h.w.store.materialIndexOf(e);
+    REQUIRE(m < h.w.store.materials().size());
+    CHECK((h.w.store.materials()[m].flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK((h.w.store.materials()[m].flags & (SHEEN << MATERIAL_FEATURE_SHIFT)) != 0u);
 }
 
 TEST_CASE("F16 R7 residual review 3: a texture-transform-only edit of a used routed material is held whole, marker included") {
