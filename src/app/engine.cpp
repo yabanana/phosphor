@@ -264,7 +264,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelineOptions.fallbackOnly   = options_.debugFlexiblePipelines;
     pipelineOptions.debugXpcFail   = options_.debugPipelineXpcFail;
     pipelineOptions.publishDelay   = options_.debugPipelineDelay; // F16 R7 (third closing review, item 2)
-    pipelineOptions.publishDelayChosen = &transparencyBlendFormDesc;
+    pipelineOptions.publishDelayChosen = options_.debugPipelineDelayUnion ? &unionKeyedFormDesc : &transparencyBlendFormDesc; // F16.46 (WP UNION)
     pipelineOptions.specularMs     = options_.specularMs;
     pipelineOptions.featureLastFinal = options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_UNION_UNWAITED; // F16.46 (WP UNION): its control
     pipe::forward::setExactMaterialModule(!options_.debugMaterialModuleFast);
@@ -772,6 +772,7 @@ void Engine::run() {
         std::printf("PIPELINE-DELAY frames %u | delayed %llu | pending %llu | abandoned-twins %llu\n", options_.debugPipelineDelay,
                     static_cast<unsigned long long>(pipelines_->delayedCompletions()), static_cast<unsigned long long>(pipelines_->delayedPending()),
                     static_cast<unsigned long long>(abandoned));
+        if (options_.debugPipelineDelayUnion) std::printf("PIPELINE-DELAY-SCOPE union\n"); // F16.46 (WP UNION): the union rigs' judge
     }
     // F16 R7 residual review 1 (TEST): the lag's evidence -- the syncs it closed the BLEND gate, and those with the routed half open.
     if (options_.debugBlendGateLag != 0u)

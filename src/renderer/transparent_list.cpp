@@ -17,6 +17,18 @@ bool transparencyBlendFormDesc(const pipe::PipelineDesc& desc) {
     return false;
 }
 
+bool unionKeyedFormDesc(const pipe::PipelineDesc& desc) {
+    if (transparencyBlendFormDesc(desc)) return false;
+    for (u32 i = 0; i < desc.constantCount && i < desc.constants.size(); ++i) {
+        const u16 index = desc.constants[i].index;
+        if ((index == pipe::forward::gen::kMaterialFeaturesConstantIndex || index == pipe::forward::gen::kTextureTransformConstantIndex ||
+             index == pipe::forward::gen::kVertexColorConstantIndex) &&
+            desc.constants[i].bits != 0u)
+            return true;
+    }
+    return false;
+}
+
 pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel, u32 listBits) {
     pipe::PipelineDesc d;
     d.kind      = pipe::PipelineKind::Compute;

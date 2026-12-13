@@ -15,6 +15,8 @@
 #include "core/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
+#include "pipeline/forward_variants.generated.h"
+#include "pipeline/forward_variants.h"
 #include "renderer/blend_gate.h"
 #include "renderer/feature_serve.h"
 #include "renderer/gpu_scene.h"
@@ -1901,7 +1903,79 @@ TEST_CASE("F16 R7 third closing review 2: --debug-pipeline-delay publishes the c
     CHECK(countOf(cache, "voidPipelineCache::waitAllReady(){registry_.expediteAll();") == 1u);
     CHECK(countOf(cache, "registry_.expediteAll();for(;;){if(queue_)queue_->waitIdle();") == 1u); // waitAllFinal
     CHECK(countOf(engine, "pipelineOptions.publishDelay=options_.debugPipelineDelay;") == 1u);
-    CHECK(countOf(engine, "pipelineOptions.publishDelayChosen=&transparencyBlendFormDesc;") == 1u);
+    CHECK(countOf(engine, "pipelineOptions.publishDelayChosen=options_.debugPipelineDelayUnion?&unionKeyedFormDesc:&transparencyBlendFormDesc;") == 1u);
+}
+
+TEST_CASE("F16.46 (WP UNION): --debug-pipeline-delay-scope union selects the feature-union owners' pipelines, never a BLEND form") {
+    // The chooser: a feature-union specialisation (pipe::forward::servedDesc) that is not a BLEND form.
+    const pipe::PipelineDesc base = receiverBase(0u);
+    CHECK_FALSE(unionKeyedFormDesc(base));                                            // union 0: the owners' base
+    CHECK(unionKeyedFormDesc(pipe::forward::servedDesc(base, SHEEN)));                // a lobe
+    CHECK(unionKeyedFormDesc(pipe::forward::servedDesc(base, FEATURE_UNION_TEXTURE_TRANSFORM)));
+    CHECK(unionKeyedFormDesc(pipe::forward::servedDesc(base, FEATURE_UNION_VERTEX_COLOR)));
+    CHECK_FALSE(unionKeyedFormDesc(pipe::forward::servedDesc(base, FEATURE_UNION_DECALS))); // not a pipeline-union bit
+    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(pipe::forward::servedDesc(base, TRANS | SHEEN), TRANSPARENCY_BLEND);
+    REQUIRE(twin.has_value());
+    CHECK(transparencyBlendFormDesc(*twin));
+    CHECK_FALSE(unionKeyedFormDesc(*twin)); // the skip twin of a specialised base: the blend scope's
+    pipe::PipelineDesc lit = pipe::forward::servedDesc(base, SHEEN);
+    lit.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT);
+    CHECK_FALSE(unionKeyedFormDesc(lit)); // a lit pair's shape
+    CHECK_FALSE(unionKeyedFormDesc(transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_COUNT, TRANSPARENCY_BLEND)));
+    CHECK_FALSE(unionKeyedFormDesc(transparentCandidateKernelDesc(KERNEL_TRANSPARENT_ORDER_SORT, TRANSPARENCY_FRAGMENT)));
+    // The registry with the union chooser: the specialisation is delayed, the twin and the base are not.
+    int objects[3] = {};
+    pipe::PipelineRegistry reg(8);
+    reg.setPublishDelay(4u, &unionKeyedFormDesc);
+    const pipe::PipelineDesc spec = pipe::forward::servedDesc(base, TRANS | SHEEN);
+    const pipe::PipelineHandle hs = reg.add(pipe::pipelineKey(spec), spec), ht = reg.add(pipe::pipelineKey(*twin), *twin),
+                               hb = reg.add(pipe::pipelineKey(base), base);
+    for (const auto& [h, i] : {std::pair{hs, 0}, std::pair{ht, 1}, std::pair{hb, 2}}) {
+        pipe::Completion c;
+        c.handle = h;
+        c.object = &objects[i];
+        reg.post(c);
+    }
+    reg.advanceFrame();
+    reg.drain();
+    CHECK(reg.isFinal(ht));
+    CHECK(reg.isFinal(hb));
+    CHECK_FALSE(reg.isFinal(hs));
+    for (int f = 0; f < 3; ++f) {
+        reg.advanceFrame();
+        reg.drain();
+    }
+    CHECK_FALSE(reg.isFinal(hs));
+    reg.advanceFrame();
+    reg.drain();
+    CHECK(reg.isFinal(hs)); // 1 + 4 frame drains
+    // The option: blend by default, union only with a delay, never with --pipeline-sync, nothing else accepted.
+    const auto parse = [](std::vector<const char*> args, LaunchOptions& out, std::string& error) {
+        args.insert(args.begin(), "phosphor");
+        out = LaunchOptions{};
+        return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    };
+    LaunchOptions o;
+    std::string error;
+    REQUIRE(parse({"--debug-pipeline-delay", "12"}, o, error));
+    CHECK_FALSE(o.debugPipelineDelayUnion);
+    REQUIRE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "union"}, o, error));
+    CHECK(o.debugPipelineDelayUnion);
+    CHECK(o.debugPipelineDelay == 12u);
+    REQUIRE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "blend"}, o, error));
+    CHECK_FALSE(o.debugPipelineDelayUnion);
+    CHECK_FALSE(parse({"--debug-pipeline-delay-scope", "union"}, o, error));
+    CHECK(error.find("needs --debug-pipeline-delay") != std::string::npos);
+    CHECK(parse({"--debug-pipeline-delay-scope", "blend"}, o, error)); // the default, spelled out
+    CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "owners"}, o, error));
+    CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope"}, o, error));
+    CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "union", "--pipeline-sync"}, o, error));
+    CHECK(error.find("--pipeline-sync") != std::string::npos);
+    // The engine: the chooser follows the scope; the scope line only under the union scope (the blend runs print what they printed).
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    REQUIRE_FALSE(engine.empty());
+    CHECK(countOf(engine, "pipelineOptions.publishDelayChosen=options_.debugPipelineDelayUnion?&unionKeyedFormDesc:&transparencyBlendFormDesc;") == 1u);
+    CHECK(countOf(engine, "if(options_.debugPipelineDelayUnion)std::printf(\"PIPELINE-DELAY-SCOPEunion\\n\");") == 1u);
 }
 
 TEST_CASE("F16 R7 residual review: expediteAll exempts only the entries that exist; the delay rejects --pipeline-sync and is logged") {
