@@ -4448,3 +4448,62 @@ TEST_CASE("F16.46 (WP UNION) review 1, bug 2 (route form): a rebuild keeps a rou
         CHECK(w.store.heldRouteMaterialCount() == (routedOpenForTarget ? 0u : 1u)); // released by the end-of-sync release, in the same sync
     }
 }
+
+// ---- F16.46 (WP UNION) review round 2: the reviewer's probes, failing at ebf78b01 ---------------------------------------------------------
+TEST_CASE("F16.46 (WP UNION) review 2, P1: a library material added at run time blended with a lobe new to the union is held whole") {
+    for (const bool gateOpenForCurrent : {false, true}) {
+        CAPTURE(gateOpenForCurrent);
+        World w;
+        const u32 coat = w.library({"coat", false, false, false, COAT});
+        w.instance(coat);
+        w.store.setTransmissionRouting(true, false);
+        syncChecked(w);
+        const u32 before = w.store.pipelineFeatureUnion();
+        REQUIRE((before & SHEEN) == 0u);
+        // Engine: nothing held, target == current (f16UnionCover true): both halves open for the current union exactly; or closed (another
+        // held delta's owners not ready).
+        w.store.setBlendGate(gateOpenForCurrent, before);
+        w.store.setRoutedBlendGate(gateOpenForCurrent, before, true);
+        w.library({"newblend", true, false, false, SHEEN}); // the library grows: a rebuild; the new record is blended with SHEEN
+        syncChecked(w);
+        INFO("held BLEND " << w.store.heldBlendMaterialCount() << " union 0x" << std::hex << w.store.pipelineFeatureUnion());
+        CHECK(w.store.heldBlendMaterialCount() == 1u); // its BLEND add is held ...
+        CHECK(w.store.pipelineFeatureUnion() == before); // ... but does its lobe move the union nothing waited for?
+    }
+}
+
+TEST_CASE("F16.46 (WP UNION) review 2, P2: a rebuild keeps held a held BLEND add that removes the last lobe (the union would shrink to a marker mask)") {
+    World w;
+    const u32 coat = w.library({"coat", false, false, false, COAT}); // the only lobe material, used
+    const u32 tt   = w.library({"tt", false, false, false, 0u});     // per-slot texture transforms, used
+    editLibrary(w, tt, [](MaterialDescription& d) {
+        d.base.baseColorTexture.index = 0;
+        d.base.baseColorTexture.transform = UvTransform{};
+        d.base.baseColorTexture.transform->scale = {2.0f, 2.0f};
+        d.base.emissiveTexture.index = 0;
+        d.base.emissiveTexture.transform = UvTransform{};
+        d.base.emissiveTexture.transform->rotation = 0.5f;
+    });
+    w.instance(coat);
+    w.instance(tt);
+    syncChecked(w);
+    const u32 before = w.store.pipelineFeatureUnion();
+    REQUIRE(before == (COAT | FEATURE_UNION_TEXTURE_TRANSFORM));
+    w.store.setBlendGate(false, before);         // the owners are not ready for the shrunk target
+    w.store.setRoutedBlendGate(false, ~0u, true); // routing off: the engine mirrors the BLEND gate
+    editLibrary(w, coat, [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.clearcoat.reset();
+    });
+    syncChecked(w);
+    REQUIRE(w.store.heldBlendMaterialCount() == 1u);
+    REQUIRE(w.store.pipelineFeatureUnion() == before); // held whole (the keepForm union rule)
+    w.library({"later", false, false, false, 0u}); // a run-time rebuild while held
+    syncChecked(w);
+    const u32 after = w.store.pipelineFeatureUnion();
+    INFO("held BLEND " << w.store.heldBlendMaterialCount() << " union 0x" << std::hex << after);
+    CHECK(after == before); // a shrink applied under closed halves?
+    // And if it shrank: the last final pipeline (COAT|TT) does not serve the lobe-free mask, the all-lobes reference is not requested for a
+    // lobe-free mask -> FeaturePipelines::serve binds the counted union-0 base (no texture transform) until spec(TT) is final.
+    CHECK_FALSE(featureMaskServes(before, FEATURE_UNION_TEXTURE_TRANSFORM));
+}

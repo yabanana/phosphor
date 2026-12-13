@@ -28,6 +28,17 @@
 // last final superset (ownersCover).  The generator reaches the two review findings: the
 // last user of a held material destroyed or moved while held, and a rebuild while a held delta waits; a half may cover the current union
 // (the engine's routed half while the owners are not ready: litTarget false).
+// F16.46 (WP UNION) review round 2: both directions, attributed by operation class.  Every operation is classified from the record it
+// changes -- the gated store's applied record before the sync against the reference store's (desired) record after it: a HELD KIND
+// (a BLEND add, a routed form added, a new own or library record that is blended or routed, with pipeline bits) or UNHELD (R8: a
+// record whose pipeline bits change without a held kind -- an opaque or already blended record gaining or losing bits, a routed record
+// losing bits, a new opaque record with bits, an own record freed by a destroy, a hide or a move to a library material), or neither.
+// Routing toggles and clear() (a load) are a third class.  A sync with no unheld or load operation (quiet syncs included) moves the
+// union -- growing, shrinking or both -- only under a half that is open for the new union or every union (ownersCover): a shrink also
+// changes the served masks (a lobe-free mask of marker bits, exact lobes, a served slot), which no last final superset serves.  Union
+// moves in syncs with an unheld or load operation are counted per class (the HOLD-FUZZ line) and are the only exempt ones.
+// PHOSPHOR_HOLD_FUZZ_SPLIT=1: the review round 1 any-move measurement instead (every uncovered move in a sync without a round 1
+// union-moving operation fails its sequence), with each failure's round 2 class (the HOLD-FUZZ-SPLIT line).
 // Negative control: the same invariants catch --debug-transparency-corrupt held-unroute (the state before review N1).
 //
 // PHOSPHOR_HOLD_FUZZ_SEQUENCES / _SYNCS / _SEED: a longer soak (default 2000 x 60 from seed 1); _ALL=1 prints every failing seed;
@@ -37,6 +48,7 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
+#include "renderer/material_extension_pack.h"
 #include "renderer/material_support.h"
 #include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
@@ -197,6 +209,7 @@ struct Fuzz {
             note("library " + std::to_string(i) + " edited");
             touchedLibrary.insert(i);
             unionOp = true;
+            record(OpKind::Library, i);
         } else if (w < 180) { // library double-sided flip: a run-time rebuild
             const u32 i = rng.below(libSize);
             MaterialDescription d = scene->materialDescriptions()[i];
@@ -204,6 +217,7 @@ struct Fuzz {
             REQUIRE(scene->setMaterialDescription(i, d));
             note("library " + std::to_string(i) + " double-sided flipped (rebuild)");
             rebuilt = true;
+            record(OpKind::Library, i);
         } else if (w < 320) { // own material edit
             std::vector<EntityID> owners;
             for (const EntityID e : live)
@@ -219,20 +233,24 @@ struct Fuzz {
             note("own " + std::to_string(e) + " edited (" + std::to_string(k) + ")");
             touchedOwn.insert(e);
             unionOp = true;
+            record(OpKind::Entity, e);
         } else if (w < 420) { // spawn
             if (live.size() >= 10) return;
             const EntityID e = spawn();
             note("spawn " + std::to_string(e));
             unionOp = unionOp || ecs.hasComponent<MaterialComponent>(e);
+            record(OpKind::Entity, e);
         } else if (w < 500) { // destroy, the id recycled in the same sync half the time
             if (live.empty()) return;
             const EntityID e = pick();
             unionOp = unionOp || ecs.hasComponent<MaterialComponent>(e); // its own slot freed
+            record(OpKind::Entity, e);
             ecs.destroyEntity(e);
             live.erase(std::find(live.begin(), live.end(), e));
             if (rng.coin(0.5)) {
                 const EntityID n = spawn();
                 unionOp = unionOp || ecs.hasComponent<MaterialComponent>(n);
+                record(OpKind::Entity, n);
                 note("destroy " + std::to_string(e) + ", spawn " + std::to_string(n) + " (same sync)");
             } else {
                 note("destroy " + std::to_string(e));
@@ -247,6 +265,7 @@ struct Fuzz {
             ecs.getComponent<MeshInstanceComponent>(e).materialIndex = rng.below(libSize);
             note("entity " + std::to_string(e) + " to a library material");
             touchedOwn.insert(e);
+            record(OpKind::Entity, e);
         } else if (w < 600) { // to an own material
             if (live.empty()) return;
             const EntityID e = pick();
@@ -255,6 +274,7 @@ struct Fuzz {
             unionOp = true;
             note("entity " + std::to_string(e) + " to an own material");
             touchedOwn.insert(e);
+            record(OpKind::Entity, e);
         } else if (w < 660) { // mesh change
             if (live.empty()) return;
             const EntityID e = pick();
@@ -274,10 +294,12 @@ struct Fuzz {
             mi.setVisible(!mi.isVisible());
             note("entity " + std::to_string(e) + " visibility toggled");
             unionOp = unionOp || ecs.hasComponent<MaterialComponent>(e); // its own slot freed or allocated
+            record(OpKind::Entity, e);
         } else if (w < 775) { // a library material added: a run-time rebuild
             if (libSize >= 8) return;
             const bool plain = rng.coin(0.5);
             addLibrary(plain);
+            record(OpKind::LibraryAdded, libSize);
             note(std::string(plain ? "plain " : "") + "library material added (rebuild)");
             rebuilt = true;
             unionOp = unionOp || !plain;
@@ -294,12 +316,14 @@ struct Fuzz {
             note(std::string("routing ") + (routingEnabled ? "on" : "off") + (routeAll ? " routeAll" : ""));
             routingChanged = true;
             unionOp = true;
+            record(OpKind::Load, 0u);
         } else if (w < 793) { // clear (a load)
             g.clear();
             o.clear();
             note("clear");
             cleared = true;
             unionOp = true;
+            record(OpKind::Load, 0u);
         } else if (w < 833) { // F16.46 review round 1, finding 1: a held library material's user destroyed or moved to another one
             std::vector<EntityID> users;
             for (const EntityID e : live) {
@@ -308,6 +332,7 @@ struct Fuzz {
             }
             if (users.empty()) return;
             const EntityID e = users[rng.below(static_cast<u32>(users.size()))];
+            record(OpKind::Entity, e);
             if (rng.coin(0.5)) {
                 ecs.destroyEntity(e);
                 live.erase(std::find(live.begin(), live.end(), e));
@@ -322,6 +347,7 @@ struct Fuzz {
             const u32 k = rng.below(3);
             if (k == 0 && libSize < 8) {
                 addLibrary(true);
+                record(OpKind::LibraryAdded, libSize);
                 note("plain library material added while held (rebuild)");
             } else if (k == 1 && meshes.size() < 4) {
                 addMesh(static_cast<u32>(meshes.size()));
@@ -331,6 +357,7 @@ struct Fuzz {
                 MaterialDescription d = scene->materialDescriptions()[i];
                 d.base.doubleSided = !d.base.doubleSided;
                 REQUIRE(scene->setMaterialDescription(i, d));
+                record(OpKind::Library, i);
                 note("library " + std::to_string(i) + " double-sided flipped while held (rebuild)");
             }
             rebuilt = true;
@@ -344,6 +371,106 @@ struct Fuzz {
     bool unionOp = false;
     std::set<u32> touchedLibrary;      // library materials edited in this sync
     std::set<EntityID> touchedOwn;     // entities whose own material was edited, added or removed in this sync
+
+    // F16.46 (WP UNION) review round 2: the operations of this sync and their class (header).  Classification draws no random number:
+    // the sequences are the review round 1 ones (PHOSPHOR_HOLD_FUZZ_SPLIT measures on them).
+    enum class OpKind : u8 { Library, LibraryAdded, Entity, Load };
+    enum class OpClass : u8 { Neutral = 0, HeldKind = 1, Unheld = 2, Load = 3 };
+    struct OpRecord {
+        OpKind kind;
+        u32    target; // a library index or an entity
+    };
+    std::vector<OpRecord> opRecords;
+    void record(OpKind k, u32 target) { opRecords.push_back({k, target}); }
+    struct Rec {
+        bool present = false, routed = false;
+        u32  flags = 0;
+    };
+    static u32 pipelineBits(u32 flags) {
+        GPUMaterial m{};
+        m.flags = flags;
+        constexpr u32 ttAny = MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM;
+        return materialFeatureBits(m) | ((flags & ttAny) != 0u ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u);
+    }
+    // A record `in` replacing `cur` (either may be absent): the class of that delta.
+    static OpClass deltaClass(const Rec& cur, const Rec& in) {
+        if (!cur.present && !in.present) return OpClass::Neutral;
+        if (!in.present) return pipelineBits(cur.flags) != 0u ? OpClass::Unheld : OpClass::Neutral; // a freed record: never held
+        if (!cur.present) { // a new record: held when blended or routed (an own placement, a library material a rebuild adds)
+            if (pipelineBits(in.flags) == 0u) return OpClass::Neutral;
+            return ((in.flags & MATERIAL_FLAG_BLEND) != 0u || in.routed) ? OpClass::HeldKind : OpClass::Unheld;
+        }
+        const u32 cb = pipelineBits(cur.flags), ib = pipelineBits(in.flags);
+        if (cb == ib) return OpClass::Neutral;
+        const bool blendAdd  = (in.flags & MATERIAL_FLAG_BLEND) != 0u && (cur.flags & MATERIAL_FLAG_BLEND) == 0u;
+        const bool routeForm = in.routed && (!cur.routed || (ib & ~cb) != 0u);
+        return (blendAdd || routeForm) ? OpClass::HeldKind : OpClass::Unheld;
+    }
+    static OpClass worst(OpClass a, OpClass b) { return static_cast<u8>(a) >= static_cast<u8>(b) ? a : b; }
+    // The reference store's record of entity `e` after the sync (its desired own record: nothing is held there).
+    Rec desiredOwn(EntityID e) const {
+        Rec r;
+        if (std::find(live.begin(), live.end(), e) == live.end()) return r;
+        const u32 slot = o.slotOf(e);
+        if (slot == NO_SLOT || slot >= o.instances().size() || !(o.instances()[slot].flags & INSTANCE_FLAG_VALID)) return r;
+        const u32 m = o.instances()[slot].materialIndex;
+        if (m < libRegion()) return r;
+        r.present = true;
+        r.flags   = o.materials()[m].flags;
+        r.routed  = o.routedToRasterTransport(m);
+        return r;
+    }
+    // The class of this sync: the worst class of its operations (Neutral: only held deltas -- applies, releases, rebuilds -- move the union).
+    OpClass syncClass(const std::map<EntityID, EntSnap>& before, const Counts& b, const std::vector<u8>& routedBefore) const {
+        OpClass c = OpClass::Neutral;
+        for (const OpRecord& op : opRecords) {
+            switch (op.kind) {
+            case OpKind::Load: c = worst(c, OpClass::Load); break;
+            case OpKind::Library: {
+                if (op.target >= b.flags.size() || op.target >= o.materials().size()) break;
+                const Rec cur{true, routedBefore[op.target] != 0, b.flags[op.target]};
+                const Rec in{true, o.routedToRasterTransport(op.target), o.materials()[op.target].flags};
+                c = worst(c, deltaClass(cur, in));
+                break;
+            }
+            case OpKind::LibraryAdded: {
+                if (op.target >= o.materials().size() || op.target >= libRegion()) break;
+                const Rec in{true, o.routedToRasterTransport(op.target), o.materials()[op.target].flags};
+                c = worst(c, deltaClass(Rec{}, in));
+                break;
+            }
+            case OpKind::Entity: {
+                Rec cur;
+                u32 inc = 0;
+                if (const auto it = before.find(op.target); it != before.end() && it->second.placed && it->second.own) {
+                    cur = Rec{true, it->second.routed, it->second.flags};
+                    inc = it->second.incarnation;
+                }
+                const Rec in = desiredOwn(op.target);
+                if (cur.present && in.present && inc != ecs.incarnation(op.target)) // another incarnation: freed, then a new record
+                    c = worst(c, worst(deltaClass(cur, Rec{}), deltaClass(Rec{}, in)));
+                else
+                    c = worst(c, deltaClass(cur, in));
+                break;
+            }
+            }
+        }
+        return c;
+    }
+    // Per class: union moves (growth only / shrink only / both).
+    struct MoveCounts {
+        u64 grow = 0, shrink = 0, both = 0;
+        void add(u32 before, u32 after) {
+            const bool g = (after & ~before) != 0u, s = (before & ~after) != 0u;
+            if (g && s) ++both;
+            else if (g) ++grow;
+            else if (s) ++shrink;
+        }
+        u64 total() const { return grow + shrink + both; }
+    };
+    MoveCounts movesHeld, movesUnheld, movesLoad;
+    const bool split = envOr("PHOSPHOR_HOLD_FUZZ_SPLIT", 0u) != 0u;
+    std::string splitClass; // PHOSPHOR_HOLD_FUZZ_SPLIT: the failing move's direction and round 2 class
 
     u32 cover(u32 mode) {
         if (mode == 0) return ~0u;
@@ -460,15 +587,18 @@ struct Fuzz {
         return true;
     }
 
-    // F16.46 (WP UNION) review round 1: a union that gains bits from held deltas alone needs a half open for the new union (header).  A
-    // move that only removes bits needs no new pipeline: every union-keyed owner serves its last final superset (FeaturePipelines,
-    // ac5e97f2; the lit pair: TransparencyPasses::servedLitPipelines), so it is not checked here (a rebuild that holds a drawn own
-    // record's placement, or applies a held delta that only removes bits, shrinks the union under closed halves).
+    // F16.46 (WP UNION) review round 1: a union moved by held deltas alone needs a half open for the new union (header).  Review round
+    // 2: in both directions -- a shrink too (a lobe-free mask of marker bits, exact lobes and served slots are not served by a last
+    // final superset).
+    static bool halfCovers(u32 after, bool bOpen, u32 bUnion, bool rOpen, u32 rUnion) {
+        return (bOpen && (bUnion == ~0u || bUnion == after)) || (rOpen && (rUnion == ~0u || rUnion == after));
+    }
     bool ownersCover(u32 before, u32 after, bool bOpen, u32 bUnion, bool rOpen, u32 rUnion) {
-        if ((after & ~before) == 0u || (bOpen && (bUnion == ~0u || bUnion == after)) || (rOpen && (rUnion == ~0u || rUnion == after))) return true;
-        char d[200];
-        std::snprintf(d, sizeof(d), "held deltas moved the union 0x%x->0x%x with neither half covering it (BLEND %s 0x%x, routed %s 0x%x)", before,
-                      after, bOpen ? "open" : "closed", bUnion, rOpen ? "open" : "closed", rUnion);
+        if (before == after || halfCovers(after, bOpen, bUnion, rOpen, rUnion)) return true;
+        const char* dir = (after & ~before) != 0u ? ((before & ~after) != 0u ? "grew and shrank" : "grew") : "shrank";
+        char d[220];
+        std::snprintf(d, sizeof(d), "held deltas moved the union 0x%x->0x%x (%s) with neither half covering it (BLEND %s 0x%x, routed %s 0x%x)", before,
+                      after, dir, bOpen ? "open" : "closed", bUnion, rOpen ? "open" : "closed", rUnion);
         return fail(d);
     }
 
@@ -608,14 +738,33 @@ struct Fuzz {
             routingChanged = cleared = rebuilt = unionOp = false;
             touchedLibrary.clear();
             touchedOwn.clear();
+            opRecords.clear();
             const u32 ops = rng.below(10) < 3 ? 0u : 1u + rng.below(3);
             std::map<EntityID, EntSnap> before;
             for (const EntityID e : live) before[e] = snap(e);
             const Counts b = counts();
+            std::vector<u8> routedBefore(b.flags.size(), u8{0});
+            for (u32 i = 0; i < routedBefore.size(); ++i) routedBefore[i] = g.routedToRasterTransport(i) ? u8{1} : u8{0};
             for (u32 k = 0; k < ops; ++k) operation();
             if (!syncBoth()) return false;
             if (!routingChanged && !cleared && !heldRoutes(before)) return false;
-            if (!unionOp && !ownersCover(b.pipelineUnion, g.pipelineFeatureUnion(), blendOpen, bUnion, routedOpen, rUnion)) return false;
+            const u32 after = g.pipelineFeatureUnion();
+            const OpClass cls = syncClass(before, b, routedBefore);
+            if (split) { // the review round 1 any-move measurement on the round 1 classification, with the round 2 class of the failing sync
+                if (!unionOp && b.pipelineUnion != after && !halfCovers(after, blendOpen, bUnion, routedOpen, rUnion)) {
+                    const bool grows = (after & ~b.pipelineUnion) != 0u, shrinks = (b.pipelineUnion & ~after) != 0u;
+                    splitClass = std::string(grows ? (shrinks ? "both" : "grow") : "shrink") + " " +
+                                 (cls == OpClass::Neutral || cls == OpClass::HeldKind ? "held-kind" : (cls == OpClass::Unheld ? "unheld" : "load"));
+                    return fail("split: uncovered move (" + splitClass + ")");
+                }
+            } else if (b.pipelineUnion != after) {
+                if (cls == OpClass::Load) movesLoad.add(b.pipelineUnion, after);
+                else if (cls == OpClass::Unheld) movesUnheld.add(b.pipelineUnion, after);
+                else {
+                    movesHeld.add(b.pipelineUnion, after);
+                    if (!ownersCover(b.pipelineUnion, after, blendOpen, bUnion, routedOpen, rUnion)) return false;
+                }
+            }
             if (ops == 0) {
                 u32 freedHeld = 0;
                 for (const auto& [e, p] : before)
@@ -635,15 +784,28 @@ TEST_CASE("F16 R7 final review 2: randomized hold invariants of SceneStore (dete
     const u32 first     = envOr("PHOSPHOR_HOLD_FUZZ_SEED", 1u);
     u32 failures = 0, knownOpen = 0;
     std::string firstFailure;
+    u64 held[3] = {}, unheld[3] = {}, load[3] = {}; // review round 2: union moves per class (grow, shrink, both)
+    std::map<std::string, u32> splitCounts;          // PHOSPHOR_HOLD_FUZZ_SPLIT: failing sequences per direction and class
+    const bool split = envOr("PHOSPHOR_HOLD_FUZZ_SPLIT", 0u) != 0u;
     for (u32 s = first; s < first + sequences; ++s) {
         Fuzz f(s);
         const bool ok = f.run(syncs);
         knownOpen += f.knownOpen;
+        held[0] += f.movesHeld.grow;     held[1] += f.movesHeld.shrink;   held[2] += f.movesHeld.both;
+        unheld[0] += f.movesUnheld.grow; unheld[1] += f.movesUnheld.shrink; unheld[2] += f.movesUnheld.both;
+        load[0] += f.movesLoad.grow;     load[1] += f.movesLoad.shrink;   load[2] += f.movesLoad.both;
+        if (!ok && !f.splitClass.empty()) ++splitCounts[f.splitClass];
         if (f.knownOpen > 0u && envOr("PHOSPHOR_HOLD_FUZZ_TRACE", 0u) == 2u) std::printf("HOLD-FUZZ KNOWN-OPEN seed %u\n%s\n", s, f.log.c_str());
         if (!ok) {
             if (failures++ == 0) firstFailure = f.failure;
             if (envOr("PHOSPHOR_HOLD_FUZZ_ALL", 0u) != 0u) std::printf("HOLD-FUZZ FAIL %s\n", f.failure.substr(0, f.failure.find('\n')).c_str());
         }
+    }
+    if (split) { // a measurement, not the invariant: report and stop
+        std::printf("HOLD-FUZZ-SPLIT sequences %u syncs %u seed %u failing %u:", sequences, syncs, first, failures);
+        for (const auto& [k, n] : splitCounts) std::printf(" [%s] %u", k.c_str(), n);
+        std::printf("\n");
+        return;
     }
     INFO("first failure: " << firstFailure);
     CHECK(failures == 0u);
@@ -657,4 +819,35 @@ TEST_CASE("F16 R7 final review 2: randomized hold invariants of SceneStore (dete
     }
     CHECK_MESSAGE(caught > 0u, "the invariants did not catch held-unroute in 500 sequences");
     std::printf("HOLD-FUZZ sequences %u syncs %u seed %u failures %u known-open-union-change %u\n", sequences, syncs, first, failures, knownOpen);
+    std::printf("HOLD-FUZZ union moves (grow/shrink/both): held-kind or no operation %llu/%llu/%llu (each covered) unheld (R8, exempt) %llu/%llu/%llu "
+                "routing or load (exempt) %llu/%llu/%llu\n",
+                (unsigned long long)held[0], (unsigned long long)held[1], (unsigned long long)held[2], (unsigned long long)unheld[0],
+                (unsigned long long)unheld[1], (unsigned long long)unheld[2], (unsigned long long)load[0], (unsigned long long)load[1],
+                (unsigned long long)load[2]);
+}
+
+TEST_CASE("F16.46 (WP UNION) review 2: the first seed of each store class the both-direction rule exposed keeps every union move covered") {
+    // The fixes beyond P1 and P2 (reports/UNION.md, review round 2), each pinned by the first sequence that failed for it; the first five
+    // fail at ebf78b01 (seed 1 at sync 7, 1242 at 25, 538 at 49, 643 at 8, 1005 at 35), the last three pin the kept path's routed-record
+    // condition (their failures came from an intermediate form of that fix).
+    struct Seed {
+        u32 seed;
+        const char* what;
+    };
+    for (const Seed k : {Seed{1u, "a BLEND add on a drawn-late routed own liquid at a rebuild (sync 7); an unused routed library liquid edited to "
+                                  "other lobes (N2, sync 53)"},
+                         Seed{1242u, "a held record re-applied at the sync start, then edited in the same sync (the stale re-apply)"},
+                         Seed{538u, "a kept own slot drawn through a rebuild (the held placement kept on the own record)"},
+                         Seed{643u, "a kept own slot drawn through a rebuild"},
+                         Seed{1005u, "a kept own slot drawn through a rebuild"},
+                         Seed{460u, "the kept path only for a routed record"},
+                         Seed{781u, "the kept path only for a routed record"},
+                         Seed{1681u, "the kept path only for a routed record"}}) {
+        CAPTURE(k.seed);
+        CAPTURE(k.what);
+        Fuzz f(k.seed);
+        const bool ok = f.run(60u);
+        INFO(f.failure.substr(0, f.failure.find('\n')));
+        CHECK(ok);
+    }
 }
