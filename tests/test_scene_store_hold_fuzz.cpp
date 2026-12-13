@@ -828,8 +828,9 @@ TEST_CASE("F16 R7 final review 2: randomized hold invariants of SceneStore (dete
 
 TEST_CASE("F16.46 (WP UNION) review 2: the first seed of each store class the both-direction rule exposed keeps every union move covered") {
     // The fixes beyond P1 and P2 (reports/UNION.md, review round 2), each pinned by the first sequence that failed for it; the first five
-    // fail at ebf78b01 (seed 1 at sync 7, 1242 at 25, 538 at 49, 643 at 8, 1005 at 35), the last three pin the kept path's routed-record
-    // condition (their failures came from an intermediate form of that fix).
+    // fail at ebf78b01 (seed 1 at sync 7, 1242 at 25, 538 at 49, 643 at 8, 1005 at 35), the next three pin the kept path (their failures
+    // came from an intermediate form of that fix), the last six the 100k soaks' classes (35672, 3772 and 51420 fail at c13a98ca, 7589
+    // at the first fix of that class, 109135 in the second soak, seeds from 100001, 152528 in the third, the same seeds).
     struct Seed {
         u32 seed;
         const char* what;
@@ -842,7 +843,23 @@ TEST_CASE("F16.46 (WP UNION) review 2: the first seed of each store class the bo
                          Seed{1005u, "a kept own slot drawn through a rebuild"},
                          Seed{460u, "the kept path only for a routed record"},
                          Seed{781u, "the kept path only for a routed record"},
-                         Seed{1681u, "the kept path only for a routed record"}}) {
+                         Seed{1681u, "the kept path only for a routed record"},
+                         // The 100k soak on the first round-2 store (12 of 100000 sequences, all shrinks): a held placement drawn with its
+                         // own slot whose target stopped being routed freed the slot when re-decided (35672: a library edit; 51420: at a
+                         // rebuild, the kept path), its bits leaving the union under closed halves.
+                         Seed{35672u, "a held placement on its own slot, its target unrouted by a library edit (heldFree)"},
+                         Seed{3772u, "a held placement on its own slot, its target unrouted by a library edit (heldFree)"},
+                         Seed{51420u, "a kept own slot through a rebuild whose target is no longer routed"},
+                         // The 100k soak after those fixes: such a placement, its target's held BLEND add routing it again, landed
+                         // routed with the release asking the BLEND half only (releaseHeld: the record it lands on decides).
+                         Seed{7589u, "a placement held on its own slot that lands routed asks the routed half"},
+                         // A second 100k soak (seeds from 100001): a held BLEND add of an unused library record stripped BLEND alone,
+                         // its lobe leaving the record while an own slot applied earlier in the sync held it, then the entity's hide
+                         // freed that slot (materialHold: a held BLEND add whose pipeline bits differ keeps the form).
+                         Seed{109135u, "a held BLEND add whose lobes differ keeps the form, whatever the union at the edit"},
+                         // The third 100k soak (seeds from 100001 again, after that fix): a route hold carrying a BLEND add the BLEND gate
+                         // had covered alone was released by the routed half only (releaseHeld: a new BLEND bit asks the BLEND half).
+                         Seed{152528u, "a route hold that brings a BLEND bit asks the BLEND half at the release"}}) {
         CAPTURE(k.seed);
         CAPTURE(k.what);
         Fuzz f(k.seed);

@@ -2807,7 +2807,25 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         CHECK(h.w.store.rasterTransportInstances() == 1u);
         CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN));
     }
-    SUBCASE("a BLEND add that adds no routed form and moves no union still strips BLEND only (ticket 22)") {
+    SUBCASE("a BLEND add that adds no routed form and changes no pipeline bit still strips BLEND only (ticket 22)") {
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.5f}; });
+        syncChecked(h.w);
+        REQUIRE(h.slabFeatures() == COAT);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        h.w.store.setBlendGate(false);
+        h.w.edit(h.slab, MaterialAlphaMode::Blend);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.slabFeatures() == COAT); // the same pipeline bits: applied as they were, BLEND held
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+    }
+    SUBCASE("F16.46 (WP UNION) review round 2: a BLEND add whose lobes differ is held whole even when the union does not move") {
+        // Ticket 22 stripped BLEND alone here and applied COAT, the union unchanged at the moment of the edit -- through another record's
+        // COAT, which may leave later in the same sync (the second 100k soak: a held own slot applied by the re-apply, then freed by its
+        // entity's hide), so the strip's bits moved the union under closed halves.  The rule is the build's (buildHoldsWhole).
         HoldScene h;
         h.w.edit(h.slab, MaterialAlphaMode::Opaque);
         editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; }); // COAT in the union already
@@ -2821,9 +2839,14 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         });
         syncChecked(h.w);
         CHECK(h.w.store.heldBlendMaterialCount() == 1u);
-        CHECK(h.slabFeatures() == COAT); // not routed, the union does not move: the features apply, BLEND is held
+        CHECK(h.slabFeatures() == 0u); // held whole: the drawn record, neither COAT nor BLEND
         CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
         CHECK(h.w.store.pipelineFeatureUnion() == before);
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == COAT);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
     }
     SUBCASE("F16.46 (WP UNION): a BLEND add whose other bits move the union is held whole, the union with it") {
         // Before WP UNION the strip-only rule applied COAT at once (the union moved unheld while BLEND waited): the union-keyed owners
