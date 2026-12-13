@@ -134,6 +134,19 @@ plan 1328 steps rc 0, doctests 2098. Item 6b: every listed miss harvested and pr
 0b. Every phosphor launch sets SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0 (owner: test windows never in front).
 0c. Disk for attempt 7: row 9.1 alone needs ~60 GiB of PFM; attempt 6 wrote 128 GB in total; ~104 GB free on 2026-12-11. Plan the
    space before starting (item 6) -- decide which a6 outputs attempt 7 still reads.
+Decisions 2026-12-13 (owner: "a e poi continuiamo per il punto 3": fix the union-change gap in F16 = WP UNION, branch
+closure/a7-union, then the freeze):
+- Item 3 CPU gates: the 465 weight-1 brief gates are merge-time gates (319 diff a writer slot against its base commit, the rest name
+  writer-slot paths such as build/f16-writer or expected counts of that time, e.g. 01a-ARCHIVE 2663 descriptors); their verdicts were
+  recorded at each merge and re-running them on the final tree would only produce false reds. At the freeze run the tree-invariant ones:
+  the *-KEYS-PLANNED / *-PLANNED gates (f16_check plan of their keys, `--repo` = the frozen tree); doctests, ctest, the tool suites,
+  check-manifest and `f16_battery.py plan` cover the rest. The battery plan itself holds only the 10 weight-2 gate steps.
+- Attempt-7 OUT = build/f16-final-a7.noindex. Markers (43 required, fixed historical commits) prebuilt NOW while UNION runs, with
+  ONE heavy_lock slot (wrapper: markers only, workers=1; 17 cloned from a6, 26 built); the root-based patch trees are built after the
+  freeze by the normal `prebuild` (it finds the markers verified).
+- Disk: keep a6 root/ (item 7 timing uses the a6 phase binary) and a6 markers/ until the prebuild ends. Before row 9 of attempt 7,
+  record sha256 of a6 f16-check/ (68 GB: pfm 29 GB + json dumps 42 GB) and delete it (as a5 -> a6: deleted-raw-data list); a6 rows/
+  (35 GB) go once a7 rows 18/20/22 exist.
 1. All engine WPs merged after independent review (R7, O7DEC, OIT5, G43, F78, EXCL engine parts, STEPS `--switch-sequence` (reviewed by the orchestrator), PAR5 fixture).
 2. TARGETED harvest on the frozen tree (WP HARV, 2026-12-07): never `tools/harvest_pipelines.sh` (a full re-harvest overwrites the script
    and drops every F15/F16 targeted entry, `.scratch/f16/harvest-2026-12-02/harvest-plan.md`); the F15 template instead: normalise,
