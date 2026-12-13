@@ -210,5 +210,113 @@
   ],
   "timeout": 300,
   "why": "WP UNION (F16.46, R7's open union-change gap): negative control of shrink: union-unwaited must bind a fallback at or after the edit"
+ },
+ {
+  "id": "UNION.sheen-new-owner-delay",
+  "anchor": "(U9) union sheen-new-owner-delay:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} sheen-new-owner-delay --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG sheen-new-owner-delay GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION follow-up A (F16.46): sheen-new with --debug-pipeline-delay 12 --debug-pipeline-delay-scope union: only the union-keyed owners' pipelines are late, so the owners' term alone holds the apply (waited >= 12, applied >= edit + 12, owners ready at the apply, no fallback use after the edit)"
+ },
+ {
+  "id": "UNION.sheen-new-owner-delay-control",
+  "anchor": "(U10) union sheen-new-owner-delay-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} sheen-new-owner-delay-control --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG sheen-new-owner-delay-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION follow-up A (F16.46): negative control of sheen-new-owner-delay: the same delay under union-unwaited must bind fallback draws at or after the edit"
+ },
+ {
+  "id": "UNION.tt-new-owner-delay",
+  "anchor": "(U11) union tt-new-owner-delay:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} tt-new-owner-delay --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG tt-new-owner-delay GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION follow-up A (F16.46): tt-new with the owner delay of sheen-new-owner-delay (the texture-transform marker's owners held late)"
+ },
+ {
+  "id": "UNION.tt-new-owner-delay-control",
+  "anchor": "(U12) union tt-new-owner-delay-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} tt-new-owner-delay-control --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG tt-new-owner-delay-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION follow-up A (F16.46): negative control of tt-new-owner-delay: union-unwaited with the same delay must bind fallback draws at or after the edit"
  }
 ]

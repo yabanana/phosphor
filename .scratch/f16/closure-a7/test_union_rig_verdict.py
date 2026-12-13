@@ -18,14 +18,25 @@ HERE = pathlib.Path(__file__).resolve().parent
 STUB = "import sys, os\nprint('R7-RUN stub')\nsys.exit(int(os.environ.get('STUB_RC', '0')))\n"
 
 
-def log_text(gate=(1, 0, 0), owners=((30, "ready"),), edit=29, applied=30):
+def log_text(gate=(1, 0, 0), owners=((30, "ready"),), edit=29, applied=30, scope=False):
     lines = []
     if edit is not None: lines.append(f"ROUTE-HOLD sheen-new edit at frame {edit}")
     lines += [f"[INFO] UNION-GATE frame {f}: target 0x00000044 current 0x00000004 owners {o}" for f, o in owners]
     if applied is not None: lines.append(f"ROUTE-HOLD sheen-new add-frame {edit} applied-frame {applied} held-observed 1")
     if gate is not None: lines.append("UNION-GATE moving-syncs %d | waited %d | control %d" % gate)
+    if scope: lines.append("PIPELINE-DELAY-SCOPE union")
     lines.append("EXIT 0")
     return "\n".join(lines) + "\n"
+
+
+# The owner-delay rigs (--debug-pipeline-delay 12 --debug-pipeline-delay-scope union): the owners wait 12 syncs (frames 30-41), the
+# apply follows at 42 with the owners ready; the control applies at 30 (unwaited) and binds fallbacks after the edit.
+OD = 12
+OD_OWNERS = tuple((f, "waiting") for f in range(30, 42)) + ((42, "ready"),)
+
+
+def od_text(gate=(13, 12, 0), owners=OD_OWNERS, applied=42, scope=True):
+    return log_text(gate=gate, owners=owners, applied=applied, scope=scope)
 
 
 class Verdict(unittest.TestCase):
@@ -37,11 +48,12 @@ class Verdict(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir)
 
-    def judge(self, expect, text, last=0, stub_rc=0):
+    def judge(self, expect, text, last=0, stub_rc=0, owner_delay=None, draws=0):
         (self.dir / "run.log").write_text(text)
-        (self.dir / "run.json").write_text(json.dumps({"pipelines": {"lastFallbackFrame": last, "fallbackDraws": 0}}))
+        (self.dir / "run.json").write_text(json.dumps({"pipelines": {"lastFallbackFrame": last, "fallbackDraws": draws}}))
+        extra = [] if owner_delay is None else [str(owner_delay)]
         p = subprocess.run([sys.executable, "-I", str(self.dir / "union_rig_verdict.py"), "U-x", expect, "grow", "0",
-                            str(self.dir / "run.log"), str(self.dir / "run.json"), "1", "0"],
+                            str(self.dir / "run.log"), str(self.dir / "run.json"), "1", "0", *extra],
                            capture_output=True, text=True, env=dict(os.environ, STUB_RC=str(stub_rc)))
         return p.returncode, p.stdout.strip().splitlines()[-1]
 
@@ -73,6 +85,33 @@ class Verdict(unittest.TestCase):
                 rc, line = self.judge("fail", kw.get("text", log_text(gate=(1, 0, 1), owners=unwaited)), kw["last"], kw.get("stub_rc", 0))
                 self.assertEqual((rc, line), (1, "UNION-RUN U-x DID-NOT-FAIL"))
 
+    def test_owner_delay_pass(self):
+        self.assertEqual(self.judge("pass", od_text(), owner_delay=OD), (0, "UNION-RUN U-x GREEN"))
+        self.assertEqual(self.judge("pass", log_text(), owner_delay=0), (0, "UNION-RUN U-x GREEN"))   # 0: the plain rigs
+
+    def test_owner_delay_red_cases(self):
+        cases = {
+            "no PIPELINE-DELAY-SCOPE union line": dict(text=od_text(scope=False)),
+            "the owners' term waited 11 < 12 syncs": dict(text=od_text(gate=(12, 11, 0), owners=OD_OWNERS[1:])),
+            "the apply at frame 40 < the edit 29 + the delay 12": dict(text=od_text(applied=40, owners=OD_OWNERS[:10] + ((40, "ready"),))),
+            "without the owners ready (waiting)": dict(text=od_text(applied=41)),
+            "a fallback use at frame 35 >= the edit frame 29": dict(last=35),
+        }
+        for reason, kw in cases.items():
+            with self.subTest(reason=reason):
+                rc, line = self.judge("pass", kw.get("text", od_text()), kw.get("last", 0), owner_delay=OD)
+                self.assertEqual(rc, 1)
+                self.assertTrue(line.startswith("UNION-RUN U-x RED: ") and reason in line, line)
+
+    def test_owner_delay_control(self):
+        unwaited = ((30, "unwaited"),)
+        ctl = lambda **kw: log_text(gate=(1, 0, 1), owners=unwaited, scope=kw.get("scope", True))
+        self.assertEqual(self.judge("fail", ctl(), last=46, owner_delay=OD, draws=43), (0, "UNION-RUN U-x FAILS-AS-REQUIRED"))
+        for kw in (dict(draws=0), dict(text=ctl(scope=False)), dict(last=0)):
+            with self.subTest(**{k: v for k, v in kw.items() if k != "text"}):
+                rc, line = self.judge("fail", kw.get("text", ctl()), kw.get("last", 46), owner_delay=OD, draws=kw.get("draws", 43))
+                self.assertEqual((rc, line), (1, "UNION-RUN U-x DID-NOT-FAIL"))
+
     def test_no_edit_line_is_invalid(self):
         for expect in ("pass", "fail"):
             rc, line = self.judge(expect, log_text(edit=None, applied=None))
@@ -93,7 +132,8 @@ class Script(unittest.TestCase):
         return p.returncode, p.stdout
 
     def test_refusals(self):
-        for rig in ("sheen-new", "sheen-new-d3", "sheen-new-control", "tt-new", "tt-new-d3", "tt-new-control"):
+        for rig in ("sheen-new", "sheen-new-d3", "sheen-new-control", "tt-new", "tt-new-d3", "tt-new-control", "sheen-new-owner-delay",
+                    "sheen-new-owner-delay-control", "tt-new-owner-delay", "tt-new-owner-delay-control"):
             for sv, decl in ((0, None), (1, None), (0, "--no-pipeline-archive")):
                 rc, out = self.call(rig, sv, decl)
                 self.assertEqual(rc, 3, (rig, sv, decl, out))
@@ -109,12 +149,18 @@ class Script(unittest.TestCase):
     def test_every_launch_line_carries_the_archive_rule(self):
         text = (HERE / "union-rigs.sh").read_text()
         launches = [l for l in text.splitlines() if re.match(r"\s+[\w-]+\) .*run U", l)]
-        self.assertEqual(len(launches), 8)
+        self.assertEqual(len(launches), 12)
         for line in launches:
             sv = "$VAL" in line
+            rig = line.split(")")[0].strip()
             self.assertEqual(sv, "$NPA" in line, line)          # shader validation <=> --no-pipeline-archive
             self.assertEqual(not sv, "$API" in line, line)      # the shrink rigs: API validation with the archive
-            self.assertEqual("control" in line.split(")")[0], "$CTRL" in line, line)
+            self.assertEqual("control" in rig, "$CTRL" in line, line)
+            owner = "owner-delay" in rig                        # the owner-delay rigs: the union scope, the judge told the delay
+            self.assertEqual(owner, "$ODA" in line, line)
+            self.assertEqual(owner, "OWNER_DELAY=$OD" in line, line)
+            self.assertEqual(owner and "control" not in rig, "MIN_HELD=$OD" in line, line)
+        self.assertIn("ODA=(--debug-pipeline-delay $OD --debug-pipeline-delay-scope union)", text)
 
 
 class Fragment(unittest.TestCase):
@@ -122,7 +168,7 @@ class Fragment(unittest.TestCase):
         steps = json.loads((HERE / "steps" / "UNION.json").read_text())
         text = (HERE / "steps" / "UNION.md").read_text()
         script = (HERE / "union-rigs.sh").read_text()
-        self.assertEqual(len(steps), 8)
+        self.assertEqual(len(steps), 12)
         for s in steps:
             rig = s["id"].split(".", 1)[1]
             cmd = s["argv"][3]

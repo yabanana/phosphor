@@ -16,7 +16,8 @@ toggle every 30 updates, 200 frames, warm-up 20, `--debug-gpu-scene 10`) with fo
 restores the state before WP UNION: nothing prewarms the target union's pipelines, the gate does not wait for them and no owner serves its
 last final pipeline (PipelineCache::Options::featureLastFinal false).
 
-Decision D1 (as R7).  The six shader-validated rigs (sheen-new, tt-new and their -d3 / -control) are called as
+Decision D1 (as R7).  The ten shader-validated rigs (sheen-new, tt-new and their -d3 / -control / -owner-delay /
+-owner-delay-control) are called as
 `MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} RIG --no-pipeline-archive` and declare `"async": true`
 with a one-line `async_why`: the gate is exercised only by pipelines that become final late, which `--pipeline-sync` would hide; they
 judge counts, frames and owner states, never an image, and no 46c entry compares an image of theirs.  The two shrink rigs run under API
@@ -47,3 +48,15 @@ shrinks at once), then sheen's held pane edit, whose release grows the union bac
 transparent draw; the held release waits for the grown union's owners.
 
 (U8) union shrink-control: (U7) under union-unwaited; must bind a fallback at or after the edit.
+
+(U9) union sheen-new-owner-delay: (U1) with `--debug-pipeline-delay 12 --debug-pipeline-delay-scope union`: the pipelines keyed by the
+feature union (a material-feature, texture-transform or vertex-colour constant) that are not BLEND forms publish 12 frame drains late,
+the BLEND forms at once, so the owners' term of the gate alone holds the apply.  GREEN also needs `PIPELINE-DELAY-SCOPE union`, the
+owners' term waited W >= 12 syncs (`UNION-GATE ... waited W`), the applied frame >= the edit frame + 12 and the owners ready at it.
+
+(U10) union sheen-new-owner-delay-control: (U9) under union-unwaited; must bind measured fallback draws (report fallbackDraws > 0) at or
+after the edit and print `UNION-GATE ... control 1` and `PIPELINE-DELAY-SCOPE union`.
+
+(U11) union tt-new-owner-delay: (U4) with the owner delay of (U9); as (U9).
+
+(U12) union tt-new-owner-delay-control: (U11) under union-unwaited; as (U10).

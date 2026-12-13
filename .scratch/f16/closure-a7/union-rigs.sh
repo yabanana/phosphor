@@ -47,6 +47,8 @@ VAL=($BG MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 MTL_DEBUG_LAYER_WARNING_MODE=
 API=(-u MTL_SHADER_VALIDATION $BG MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog PHOSPHOR_TRACE_FALLBACK_USE=1)
 NPA=(--no-pipeline-archive)
 CTRL=(--debug-transparency-corrupt union-unwaited)
+OD=12 # the owner-delay rigs: the union-keyed owners' pipelines publish 12 frame drains late (the BLEND forms are not delayed)
+ODA=(--debug-pipeline-delay $OD --debug-pipeline-delay-scope union)
 run() { # TAG EXPECT MOVE COMMAND...: the warm pass, then the judged run and its judge (MIN_HELD, DELAYED from the environment)
   local tag=$1 expect=$2 move=$3; shift 3
   local w sv=0 npa=0 unset_sv=0
@@ -58,7 +60,7 @@ run() { # TAG EXPECT MOVE COMMAND...: the warm pass, then the judged run and its
   "$@" --report $OUT/$tag-warm.json > $OUT/$tag-warm.log 2>&1
   echo "$tag warm pass: rc $?"
   "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1; local rc=$?
-  python3 -I $HERE/union_rig_verdict.py $tag $expect $move $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0}
+  python3 -I $HERE/union_rig_verdict.py $tag $expect $move $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0} ${OWNER_DELAY:-0}
 }
 ok=1
 case $RIG in
@@ -68,6 +70,10 @@ case $RIG in
   tt-new) run U-tt-new pass grow env $VAL $BIN $HB $NPA --material-scenario route-toggle/hold=tt-new || ok=0;;
   tt-new-d3) MIN_HELD=3 DELAYED=1 run U3-tt-new pass grow env $VAL $BIN $HB $NPA --debug-pipeline-delay 3 --material-scenario route-toggle/hold=tt-new || ok=0;;
   tt-new-control) run UC-tt-new fail grow env $VAL $BIN $HB $NPA $CTRL --material-scenario route-toggle/hold=tt-new || ok=0;;
+  sheen-new-owner-delay) MIN_HELD=$OD DELAYED=1 OWNER_DELAY=$OD run UO-sheen-new pass grow env $VAL $BIN $HB $NPA $ODA --material-scenario route-toggle/hold=sheen-new || ok=0;;
+  sheen-new-owner-delay-control) DELAYED=1 OWNER_DELAY=$OD run UOC-sheen-new fail grow env $VAL $BIN $HB $NPA $ODA $CTRL --material-scenario route-toggle/hold=sheen-new || ok=0;;
+  tt-new-owner-delay) MIN_HELD=$OD DELAYED=1 OWNER_DELAY=$OD run UO-tt-new pass grow env $VAL $BIN $HB $NPA $ODA --material-scenario route-toggle/hold=tt-new || ok=0;;
+  tt-new-owner-delay-control) DELAYED=1 OWNER_DELAY=$OD run UOC-tt-new fail grow env $VAL $BIN $HB $NPA $ODA $CTRL --material-scenario route-toggle/hold=tt-new || ok=0;;
   shrink) run U-shrink pass shrink env $API $BIN $HB --material-scenario route-toggle/hold=shrink || ok=0;;
   shrink-control) run UC-shrink fail shrink env $API $BIN $HB $CTRL --material-scenario route-toggle/hold=shrink || ok=0;;
   *) echo "unknown rig $RIG"; exit 2;;

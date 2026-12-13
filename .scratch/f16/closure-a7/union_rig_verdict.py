@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16.46 (WP UNION): the judge of one union rig (.scratch/f16/closure-a7/union-rigs.sh).  Stdlib only, CPU only.
 
-  python3 -I union_rig_verdict.py TAG EXPECT MOVE RC LOG REPORT_JSON MIN_HELD DELAYED
+  python3 -I union_rig_verdict.py TAG EXPECT MOVE RC LOG REPORT_JSON MIN_HELD DELAYED [OWNER_DELAY]
 
 First r7_rig_verdict.py's hold judge (kind hold: the delta made, held, applied once, no skipped draw, the solo checks -- measured
 fallbackDraws 0, no overflow-skip miss, hold or fallback in the three owners).  Then the union evidence:
@@ -15,6 +15,10 @@ fallbackDraws 0, no overflow-skip miss, hold or fallback in the three owners).  
                "ROUTE-HOLD K edit at frame F" frame, or no fallback use at all).
   EXPECT fail: the control (union-unwaited, control 1): the hold judge's control evidence (a measured fallback draw, miss, skipped draw or
                list-deferred use) AND a fallback use at or after the edit frame; the delta made.
+OWNER_DELAY D > 0 (the owner-delay rigs: --debug-pipeline-delay D --debug-pipeline-delay-scope union, the union-keyed owners' pipelines
+  published D frame drains late, the BLEND forms not delayed): the run must print "PIPELINE-DELAY-SCOPE union" (pass and fail alike).
+  EXPECT pass also needs the owners' term to have held the apply for the delay: waited W >= D, and the applied frame >= the edit frame
+  + D.  EXPECT fail also needs measured fallback draws (report pipelines.fallbackDraws > 0).  0 or absent: the plain rigs.
 Last line "UNION-RUN <TAG> GREEN | RED: ... | FAILS-AS-REQUIRED | DID-NOT-FAIL"; exit 0 when the run met EXPECT.
 """
 import json
@@ -26,6 +30,7 @@ import sys
 
 def main(argv):
     tag, expect, move, rc, log, report_path, min_held, delayed = argv[1:9]
+    owner_delay = int(argv[9]) if len(argv) > 9 else 0
     here = pathlib.Path(__file__).resolve().parent
     judge = subprocess.run([sys.executable, "-I", str(here / "r7_rig_verdict.py"), "hold", tag, expect, rc, log, report_path, min_held, delayed],
                            capture_output=True, text=True)
@@ -51,8 +56,12 @@ def main(argv):
     if edit_frame is None:
         print(f"UNION-RUN {tag} {'DID-NOT-FAIL' if expect == 'fail' else 'RED'}: INVALID (no ROUTE-HOLD edit line)")
         return 1
+    scope = re.search(r"^PIPELINE-DELAY-SCOPE union$", text, re.M) is not None
+    if owner_delay:
+        print(f"  owner delay {owner_delay}: PIPELINE-DELAY-SCOPE union {'yes' if scope else 'missing'}")
     if expect == "fail":
         met = judge.returncode == 0 and after and gate is not None and gate.group(3) == "1"
+        if owner_delay: met = met and scope and isinstance(draws, int) and draws > 0
         print(f"UNION-RUN {tag} {'FAILS-AS-REQUIRED' if met else 'DID-NOT-FAIL'}")
         return 0 if met else 1
     red = []
@@ -62,6 +71,10 @@ def main(argv):
         m, w, c = (int(g) for g in gate.groups())
         if m < 1: red.append("the union never moved (moving-syncs 0)")
         if c != 0: red.append("control set")
+        if owner_delay and w < owner_delay: red.append(f"the owners' term waited {w} < {owner_delay} syncs")
+    if owner_delay and not scope: red.append("no PIPELINE-DELAY-SCOPE union line")
+    if owner_delay and applied_frame is not None and applied_frame < edit_frame + owner_delay:
+        red.append(f"the apply at frame {applied_frame} < the edit {edit_frame} + the delay {owner_delay}")
     if applied_frame is None or owners.get(applied_frame) != "ready":
         red.append(f"the apply (frame {applied_frame}) without the owners ready ({owners.get(applied_frame) if applied_frame is not None else None})")
     if after: red.append(f"a fallback use at frame {last} >= the edit frame {edit_frame}")
