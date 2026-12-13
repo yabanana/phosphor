@@ -360,15 +360,15 @@ bool Engine::f16BlendGateOpen() const {
     return blendGateOpenForUnion(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r, f16UnionCover_);
 }
 
-bool Engine::f16UnionOwnersReady(u32 target) {
+bool Engine::f16UnionOwnersReady(u32 target, u32* transmissionWaiting) {
     // Every owner is asked (no short circuit): each request starts its compile on this frame.
     bool ready = true;
     if (renderer_) ready = renderer_->unionPipelinesReady(target) && ready;
-    if (visibility_) ready = visibility_->unionPipelinesReady(*store_, target) && ready;
+    if (visibility_) ready = visibility_->unionPipelinesReady(*store_, target, transmissionWaiting) && ready;
     if (mesh_) ready = mesh_->unionPipelinesReady(target) && ready;
     if (directLighting_) ready = directLighting_->unionPipelinesReady(*store_, target) && ready;
     if (reflections_) ready = reflections_->unionPipelinesReady(target) && ready;
-    if (shadows_) ready = shadows_->unionPipelinesReady(*store_, target) && ready;
+    if (shadows_) ready = shadows_->unionPipelinesReady(*store_, target, transmissionWaiting) && ready;
     return ready;
 }
 
@@ -379,10 +379,15 @@ bool Engine::f16UnionCover() {
     if (target == current) return true;
     ++f16UnionMoves_;
     const bool unwaited = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED;
-    const bool cover = unionOwnersCover(current, target, !unwaited && f16UnionOwnersReady(target), unwaited);
+    u32 transmission = 0; // review round 2 (D2): the transmission-dependent kernels the owners found not ready
+    const bool cover = unionOwnersCover(current, target, !unwaited && f16UnionOwnersReady(target, &transmission), unwaited);
     if (!cover) ++f16UnionWaits_;
-    LOG_INFO("UNION-GATE frame %u: target 0x%08x current 0x%08x owners %s", presentedFrames_, target, current,
-             unwaited ? "unwaited" : (cover ? "ready" : "waiting"));
+    if (transmission != 0u) {
+        ++f16UnionTransmissionWaits_;
+        f16UnionTransmissionMask_ |= transmission;
+    }
+    LOG_INFO("UNION-GATE frame %u: target 0x%08x current 0x%08x owners %s | transmission-waiting 0x%x", presentedFrames_, target, current,
+             unwaited ? "unwaited" : (cover ? "ready" : "waiting"), transmission);
     return cover;
 }
 

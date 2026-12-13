@@ -26,6 +26,12 @@
 // ---------------------------------------------------------------------------
 namespace phosphor::union_owners {
 
+/// Review round 2 (D2): the transmission-dependent pipelines an owner awaited and found not ready (the optional `transmissionWaiting` mask of
+/// shadowReady / visibilityReady; the engine's UNION-GATE line reports their union per sync, so a rig shows that these waits were exercised).
+inline constexpr u32 WAIT_SHADOW_TEMPORAL = 1u; // TransmissionPipelines slot 1: shadow_temporal
+inline constexpr u32 WAIT_SHADOW_SUN_RT   = 2u; // the full sun kernel of transmitted casters: shadow_sun_rt
+inline constexpr u32 WAIT_WALK_GLASS      = 4u; // the glass walk: subsurface_walk_glass
+
 template <typename Cache>
 [[nodiscard]] bool handleReady(const Cache& cache, pipe::PipelineHandle h, bool valid = true) {
     return unionPipelineReady(valid, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
@@ -152,7 +158,8 @@ struct VisibilityUnionInputs {
 };
 template <typename Cache, typename Compute, typename FallbackDesc, typename WalkGlassDesc, typename AddLaterBase>
 bool visibilityReady(Cache& cache, FeaturePipelines& features, const VisibilityUnionInputs& in, u32 target, pipe::PipelineHandle& walkGlass,
-                     Compute&& compute, FallbackDesc&& fallbackDesc, WalkGlassDesc&& walkGlassDesc, AddLaterBase&& addLaterBase) {
+                     Compute&& compute, FallbackDesc&& fallbackDesc, WalkGlassDesc&& walkGlassDesc, AddLaterBase&& addLaterBase,
+                     u32* transmissionWaiting = nullptr) {
     const u32 lobes = target & MATERIAL_FEATURES_ALL;
     const u32 mask = in.forceAllLobes && lobes != 0u ? MATERIAL_FEATURES_ALL : lobes;
     const u32 shadeMask = mask | (target & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR));
@@ -195,7 +202,9 @@ bool visibilityReady(Cache& cache, FeaturePipelines& features, const VisibilityU
     if (walkPossible && transmittedShadowCasters(lobes, in.transparencyEffective, in.blendedInstances,
                                                  in.transparencyEffective ? in.heldBlendInstances : 0u)) {
         if (walkGlass == pipe::INVALID_PIPELINE) walkGlass = cache.request(walkGlassDesc());
-        ready = handleReady(cache, walkGlass) && ready;
+        const bool walkReady = handleReady(cache, walkGlass);
+        if (!walkReady && transmissionWaiting != nullptr) *transmissionWaiting |= WAIT_WALK_GLASS;
+        ready = walkReady && ready;
     }
     return ready;
 }
@@ -210,7 +219,7 @@ struct ShadowUnionInputs {
 template <typename Cache, typename ReceiverDesc, typename Kernel, typename AddLaterBase>
 bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnionInputs& in, u32 target,
                  std::array<pipe::PipelineHandle, 4>& receiverVariants, pipe::PipelineHandle& sunGlass, ReceiverDesc&& receiverDesc, Kernel&& kernel,
-                 AddLaterBase&& addLaterBase) {
+                 AddLaterBase&& addLaterBase, u32* transmissionWaiting = nullptr) {
     bool ready = true;
     const auto readyOf = [&](pipe::PipelineHandle h) { return handleReady(cache, h, h != pipe::INVALID_PIPELINE); };
     const bool tt = (target & FEATURE_UNION_TEXTURE_TRANSFORM) != 0u, vc = (target & FEATURE_UNION_VERTEX_COLOR) != 0u;
@@ -224,11 +233,16 @@ bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnio
         ready = readyOf(receiverVariants[k]) && ready;
         addLaterBase(receiverVariants[k]);
     }
-    ready = transmit.prewarmReady(cache, 1, (target & MATERIAL_FEATURE_TRANSMISSION) != 0u, [&] { return kernel("shadow_temporal", false); }) && ready;
+    const bool temporalReady =
+        transmit.prewarmReady(cache, 1, (target & MATERIAL_FEATURE_TRANSMISSION) != 0u, [&] { return kernel("shadow_temporal", false); });
+    if (!temporalReady && transmissionWaiting != nullptr) *transmissionWaiting |= WAIT_SHADOW_TEMPORAL;
+    ready = temporalReady && ready;
     if (in.sunConsumer &&
         transmittedShadowCasters(target & MATERIAL_FEATURES_ALL, in.effective, in.blendedInstances, in.effective ? in.heldBlendInstances : 0u)) {
         if (sunGlass == pipe::INVALID_PIPELINE) sunGlass = cache.request(kernel("shadow_sun_rt", true)); // prewarmCoverageSun(false)
-        ready = readyOf(sunGlass) && ready;
+        const bool sunReady = readyOf(sunGlass);
+        if (!sunReady && transmissionWaiting != nullptr) *transmissionWaiting |= WAIT_SHADOW_SUN_RT;
+        ready = sunReady && ready;
     }
     return ready;
 }

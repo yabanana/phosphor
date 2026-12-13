@@ -1923,6 +1923,46 @@ TEST_CASE("F16.46 (WP UNION): --debug-pipeline-delay-scope union selects the fea
     CHECK_FALSE(unionKeyedFormDesc(lit)); // a lit pair's shape
     CHECK_FALSE(unionKeyedFormDesc(transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_COUNT, TRANSPARENCY_BLEND)));
     CHECK_FALSE(unionKeyedFormDesc(transparentCandidateKernelDesc(KERNEL_TRANSPARENT_ORDER_SORT, TRANSPARENCY_FRAGMENT)));
+    // Review round 2 (D2): the awaited forms without a feature constant, by function -- the full transmission kernels, the glass walk and
+    // the texture-transform raster forms -- never their cheap or plain twins, never a BLEND form.
+    const auto named = [](const char* fn, bool raster) {
+        pipe::PipelineDesc d;
+        d.kind      = raster ? pipe::PipelineKind::Render : pipe::PipelineKind::Compute;
+        d.functions = raster ? std::array<std::string, 3>{"forward_surface_vs", fn, ""} : std::array<std::string, 3>{fn, "", ""};
+        return d;
+    };
+    for (const char* fn : {"shadow_temporal", "shadow_sun_rt", "subsurface_walk_glass"}) {
+        CAPTURE(fn);
+        CHECK(unionKeyedFormDesc(named(fn, false)));
+    }
+    for (const char* fn : {"visibility_alpha_tt_fs", "visibility_alpha_lit_tt_fs", "forward_shadow_receiver_tt_fs"}) {
+        CAPTURE(fn);
+        CHECK(unionKeyedFormDesc(named(fn, true)));
+        pipe::PipelineDesc blend = named(fn, true);
+        blend.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, TRANSPARENCY_BLEND);
+        REQUIRE(transparencyBlendFormDesc(blend));
+        CHECK_FALSE(unionKeyedFormDesc(blend)); // a BLEND form stays the blend scope's
+    }
+    for (const char* fn : {"shadow_temporal_scalar", "shadow_sun_rt_lite", "subsurface_walk", "shadow_filter"}) {
+        CAPTURE(fn);
+        CHECK_FALSE(unionKeyedFormDesc(named(fn, false)));
+    }
+    for (const char* fn : {"visibility_alpha_fs", "visibility_alpha_lit_fs", "forward_shadow_receiver_fs"}) {
+        CAPTURE(fn);
+        CHECK_FALSE(unionKeyedFormDesc(named(fn, true)));
+    }
+    // Each name is the very literal its owner requests (a renamed function would leave its wait undelayed).
+    const std::string shadows = readSource("src/platform/metal/shadow_passes.cpp"), mesh = readSource("src/platform/metal/mesh_renderer.cpp");
+    const std::string vis = readSource("src/platform/metal/visibility_renderer.cpp"), owners = readSource("src/renderer/union_owner_readiness.h");
+    CHECK(unionOwnerFunctionForms().size() == 6u);
+    for (const std::string_view fn : unionOwnerFunctionForms()) {
+        const std::string quoted = "\"" + std::string(fn) + "\"";
+        CAPTURE(quoted);
+        const bool requested = shadows.find(quoted) != std::string::npos || mesh.find(quoted) != std::string::npos || vis.find(quoted) != std::string::npos;
+        CHECK(requested);
+    }
+    CHECK(owners.find("kernel(\"shadow_temporal\", false)") != std::string::npos);
+    CHECK(owners.find("kernel(\"shadow_sun_rt\", true)") != std::string::npos);
     // The registry with the union chooser: the specialisation is delayed, the twin and the base are not.
     int objects[3] = {};
     pipe::PipelineRegistry reg(8);
@@ -3270,7 +3310,7 @@ TEST_CASE("F16 R7 residual review 7: an apply is a sync that applied a held delt
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const std::string_view kind :
          {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass",
-          "nb-liquid-rebuild", "tt-new", "shrink"}) { // F16.46 (WP UNION): tt-new, shrink
+          "nb-liquid-rebuild", "tt-new", "shrink", "trans-new"}) { // F16.46 (WP UNION): tt-new, shrink; review round 2 (D2): trans-new
         CAPTURE(kind);
         const bool noBlend = kind.starts_with("nb-"); // R7 residual review 2: a routed liquid from the load, nothing blended, nothing held
         // R7 residual review N1 (nb-glass) and final review 2 (nb-liquid-rebuild: then a rebuild while held): the nb layout, held by the
@@ -3294,10 +3334,13 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         sync();
         CHECK(store.rasterTransportInstances() == (noBlend ? 1u : 0u));
         CHECK(store.blendMaterialCount() == (noBlend ? 0u : store.blendMaterialCount()));
-        CHECK(transparentListBits(transparentListFacts(true, true, store)) == (noBlend ? (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT) : TRANSPARENCY_BLEND));
+        // Review round 2 (D2): trans-new loads without a transparent list (nothing blended, nothing routed).
+        const u32 bitsAtLoad = kind == "trans-new" ? 0u : (noBlend ? (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT) : TRANSPARENCY_BLEND);
+        CHECK(transparentListBits(transparentListFacts(true, true, store)) == bitsAtLoad);
         if (noBlend) CHECK_FALSE(transparentBlendFrameReachable(transparentListFacts(true, true, store)));
         const u32 unionAtLoad = store.featureUnion();
         const u32 pipelineAtLoad = store.pipelineFeatureUnion();
+        if (kind == "trans-new") CHECK(store.blendedInstanceCount() == 0u); // review round 2 (D2): no blended caster before the edit
         u32 heldSyncs = 0;
         u32 unionWhileHeld = ~0u; // F16.46 (WP UNION): the pipeline union of the first held sync
         for (u32 update = 1; update <= 8u; ++update) {
@@ -3319,7 +3362,13 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         if (kind == "nb-liquid-rebuild") CHECK(bench.holdChecksAfterRebuild() == 2u); // the rebuild at update 3, held through updates 4 and 5
         // No feature union change (sheen and tt: route-hold-carrier holds the bit from the load), except sheen-new's SHEEN and (WP UNION)
         // tt-new's marker; shrink's union loses SHEEN while the pane edit is held (the carrier's edit is not), then gets it back.
-        const u32 added = kind == "sheen-new" ? MATERIAL_FEATURE_SHEEN : kind == "tt-new" ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u;
+        // Review round 2 (D2): trans-new's TRANSMISSION (no blended or transmissive material before the edit).
+        const u32 added = kind == "sheen-new" ? MATERIAL_FEATURE_SHEEN : kind == "tt-new" ? FEATURE_UNION_TEXTURE_TRANSFORM
+                        : kind == "trans-new" ? MATERIAL_FEATURE_TRANSMISSION : 0u;
+        if (kind == "trans-new") {
+            CHECK((pipelineAtLoad & MATERIAL_FEATURE_TRANSMISSION) == 0u);
+            CHECK(store.blendedInstanceCount() == 1u); // the slab, blended once applied (the pane opaque, the sphere opaque)
+        }
         CHECK(store.featureUnion() == (unionAtLoad | (added & MATERIAL_FEATURES_ALL)));
         CHECK(store.pipelineFeatureUnion() == (pipelineAtLoad | added));
         CHECK((pipelineAtLoad & MATERIAL_FEATURE_SHEEN) == (kind == "sheen" || kind == "shrink" ? MATERIAL_FEATURE_SHEEN : 0u));

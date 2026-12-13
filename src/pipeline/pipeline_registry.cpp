@@ -246,6 +246,9 @@ u32 PipelineRegistry::drain() {
             delayChosen_(entries_[c.handle].desc)) {
             delayed_.push_back(Delayed{c, frame_ + delayFrames_});
             ++delayedTotal_;
+            // F16.46 (WP UNION) review round 2 (D2): which pipelines the debug delay held (the owner-delay rigs list the non-owner ones).
+            LOG_INFO("PIPELINE-DELAY held '%s' until frame drain %llu", entries_[c.handle].desc.label.c_str(),
+                     static_cast<unsigned long long>(frame_ + delayFrames_));
             continue;
         }
         publish(c, changed);

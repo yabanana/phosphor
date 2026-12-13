@@ -26,7 +26,23 @@ bool unionKeyedFormDesc(const pipe::PipelineDesc& desc) {
             desc.constants[i].bits != 0u)
             return true;
     }
+    // Review round 2 (D2): the awaited forms selected by function, without a feature constant (unionOwnerFunctionForms).
+    for (const std::string& f : desc.functions)
+        for (const std::string_view name : unionOwnerFunctionForms())
+            if (!f.empty() && f == name) return true;
     return false;
+}
+
+std::span<const std::string_view> unionOwnerFunctionForms() {
+    static constexpr std::string_view kForms[] = {
+        "shadow_temporal",               // TransmissionPipelines slot 1: a transmissive union's temporal shadow kernel (ShadowPasses)
+        "shadow_sun_rt",                 // TransmissionPipelines slot 0 / sunGlass: the full sun kernel of transmitted casters
+        "subsurface_walk_glass",         // the glass walk of a walk frame with transmitted casters (VisibilityRenderer)
+        "visibility_alpha_tt_fs",        // MeshRenderer's visibility alpha raster of a texture-transform union
+        "visibility_alpha_lit_tt_fs",    // (the lit-receiver form of it)
+        "forward_shadow_receiver_tt_fs", // ShadowPasses' overflow receiver prepass of a texture-transform union
+    };
+    return kForms;
 }
 
 pipe::PipelineDesc transparentCandidateKernelDesc(const char* kernel, u32 listBits) {

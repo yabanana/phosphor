@@ -159,7 +159,7 @@ class VisibilityRenderer {
     /// F16.46 (WP UNION): requests (never serves) the union-keyed pipelines prepareFrame serves for the pipeline union `target` (a held
     /// delta's, Engine::f16UnionOwnersReady) and answers whether each is ready (renderer/feature_serve.h unionPipelineReady).  The overflow
     /// fallback's target bases join the skip owner's later bases (their twins: the gate's overflow terms).
-    bool unionPipelinesReady(const SceneStore &store, u32 target);
+    bool unionPipelinesReady(const SceneStore &store, u32 target, u32 *transmissionWaiting = nullptr); // review round 2 (D2): the mask
     /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
     [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const {
         return {overflowSkip_.misses(), overflowSkip_.holds(), overflowSkip_.fallbacks(), 0u, overflowSkip_.abandoned()};

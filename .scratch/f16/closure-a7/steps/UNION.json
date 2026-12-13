@@ -318,5 +318,86 @@
   "async": true,
   "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
   "why": "WP UNION follow-up A (F16.46): negative control of tt-new-owner-delay: union-unwaited with the same delay must bind fallback draws at or after the edit"
+ },
+ {
+  "id": "UNION.trans-new",
+  "anchor": "(U13) union trans-new:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} trans-new --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG trans-new GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION review round 2 (F16.46, D2): route-toggle/hold=trans-new: nothing blended or transmissive at the load, the slab's library material becomes blended glass with transmission -- TRANSMISSION and the first blended casters new to the union, so the owners' term covers the transmission-dependent kernels"
+ },
+ {
+  "id": "UNION.trans-new-owner-delay",
+  "anchor": "(U14) union trans-new-owner-delay:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} trans-new-owner-delay --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG trans-new-owner-delay GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION review round 2 (F16.46, D2): trans-new with the owner delay of sheen-new-owner-delay, the union scope now delaying shadow_temporal, shadow_sun_rt and subsurface_walk_glass too; the judge also needs both transmission kernels waited for before the apply (UNION-GATE transmission-waiting mask 0x3)"
+ },
+ {
+  "id": "UNION.trans-new-owner-delay-control",
+  "anchor": "(U15) union trans-new-owner-delay-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} trans-new-owner-delay-control --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG trans-new-owner-delay-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION review round 2 (F16.46, D2): trans-new-owner-delay under union-unwaited: must bind measured fallback draws at or after the edit"
  }
 ]

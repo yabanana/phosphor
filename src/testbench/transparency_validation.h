@@ -122,7 +122,10 @@ struct TransparencyScenarioSpec {
     // SHEEN, or per-slot transforms), so no union changes; sheen-new is sheen without it (SHEEN new to the union at the apply: the
     // diagnostic of the union-keyed pipelines the gate does not cover).  F16.46 (WP UNION): the gate now covers them (sheen-new is a rig);
     // tt-new is tt without its carrier (the texture-transform marker new to the union at the apply); shrink is sheen whose edit first
-    // removes the carrier's SHEEN (an opaque library edit, never held: the union shrinks until the held pane edit applies).
+    // removes the carrier's SHEEN (an opaque library edit, never held: the union shrinks until the held pane edit applies).  Review round 2
+    // (D2): trans-new is trans on a layout without any blended or transmissive material (the slab and the sphere opaque and featureless,
+    // the pane without transmission, no route-hold-volume or route-hold-glass): the edit brings TRANSMISSION and the first blended casters
+    // to the union, so the owners' term waits for the transmission-dependent kernels (shadow_temporal, shadow_sun_rt).
     // R7 residual review N1: nb-glass -- nb-*'s layout, the drawn liquid's library material edited into blended glass (Blend, the volume's
     // thickness a hint: no scene thickness): a new BLEND bit that adds no routed form (both routed, the same feature bits); the BLEND gate
     // holds it whole, so the slab stays drawn as the routed liquid until both halves allow the glass.

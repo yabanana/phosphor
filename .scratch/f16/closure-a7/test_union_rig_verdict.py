@@ -18,12 +18,16 @@ HERE = pathlib.Path(__file__).resolve().parent
 STUB = "import sys, os\nprint('R7-RUN stub')\nsys.exit(int(os.environ.get('STUB_RC', '0')))\n"
 
 
-def log_text(gate=(1, 0, 0), owners=((30, "ready"),), edit=29, applied=30, scope=False, unions=(0x44, 0x04)):
+def log_text(gate=(1, 0, 0), owners=((30, "ready"),), edit=29, applied=30, scope=False, unions=(0x44, 0x04), waiting=None, twaits=None):
+    # waiting: {frame: mask} for the per-sync "| transmission-waiting 0xW" suffix (review round 2, D2; absent: no suffix, the older line);
+    # twaits: (N, M) for the end-of-run "UNION-GATE transmission-waits N | kernels 0xM" line.
     lines = []
     if edit is not None: lines.append(f"ROUTE-HOLD sheen-new edit at frame {edit}")
-    lines += [f"[INFO] UNION-GATE frame {f}: target 0x{unions[0]:08x} current 0x{unions[1]:08x} owners {o}" for f, o in owners]
+    suffix = lambda f: "" if waiting is None else f" | transmission-waiting 0x{waiting.get(f, 0):x}"
+    lines += [f"[INFO] UNION-GATE frame {f}: target 0x{unions[0]:08x} current 0x{unions[1]:08x} owners {o}{suffix(f)}" for f, o in owners]
     if applied is not None: lines.append(f"ROUTE-HOLD sheen-new add-frame {edit} applied-frame {applied} held-observed 1")
     if gate is not None: lines.append("UNION-GATE moving-syncs %d | waited %d | control %d" % gate)
+    if twaits is not None: lines.append("UNION-GATE transmission-waits %d | kernels 0x%x" % twaits)
     if scope: lines.append("PIPELINE-DELAY-SCOPE union")
     lines.append("EXIT 0")
     return "\n".join(lines) + "\n"
@@ -35,8 +39,12 @@ OD = 12
 OD_OWNERS = tuple((f, "waiting") for f in range(30, 42)) + ((42, "ready"),)
 
 
-def od_text(gate=(13, 12, 0), owners=OD_OWNERS, applied=42, scope=True):
-    return log_text(gate=gate, owners=owners, applied=applied, scope=scope)
+def od_text(gate=(13, 12, 0), owners=OD_OWNERS, applied=42, scope=True, waiting=None, twaits=None):
+    return log_text(gate=gate, owners=owners, applied=applied, scope=scope, waiting=waiting, twaits=twaits)
+
+
+# Review round 2 (D2): trans-new-owner-delay -- shadow_temporal (1) waits frames 30-41, shadow_sun_rt (2) frames 31-41 (asked one sync later).
+TW = {f: (1 if f == 30 else 3) for f in range(30, 42)}
 
 
 class Verdict(unittest.TestCase):
@@ -48,10 +56,11 @@ class Verdict(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir)
 
-    def judge(self, expect, text, last=0, stub_rc=0, owner_delay=None, draws=0, move="grow"):
+    def judge(self, expect, text, last=0, stub_rc=0, owner_delay=None, draws=0, move="grow", transmission=None):
         (self.dir / "run.log").write_text(text)
         (self.dir / "run.json").write_text(json.dumps({"pipelines": {"lastFallbackFrame": last, "fallbackDraws": draws}}))
         extra = [] if owner_delay is None else [str(owner_delay)]
+        if transmission is not None: extra.append(str(transmission))
         p = subprocess.run([sys.executable, "-I", str(self.dir / "union_rig_verdict.py"), "U-x", expect, move, "0",
                             str(self.dir / "run.log"), str(self.dir / "run.json"), "1", "0", *extra],
                            capture_output=True, text=True, env=dict(os.environ, STUB_RC=str(stub_rc)))
@@ -112,6 +121,27 @@ class Verdict(unittest.TestCase):
                 rc, line = self.judge("fail", kw.get("text", ctl()), kw.get("last", 46), owner_delay=OD, draws=kw.get("draws", 43))
                 self.assertEqual((rc, line), (1, "UNION-RUN U-x DID-NOT-FAIL"))
 
+    def test_transmission_waits(self):
+        # Review round 2 (D2): TRANSMISSION 3 needs both kernels waited for on episode syncs before the apply, none at the apply, and the
+        # end-of-run line with both bits; 0 (or absent) reports only (tt-new-owner-delay: TRANSMISSION is in the union from the load).
+        good = od_text(waiting=TW, twaits=(12, 3))
+        self.assertEqual(self.judge("pass", good, owner_delay=OD, transmission=3), (0, "UNION-RUN U-x GREEN"))
+        self.assertEqual(self.judge("pass", od_text(waiting={}, twaits=(0, 0)), owner_delay=OD, transmission=0), (0, "UNION-RUN U-x GREEN"))
+        self.assertEqual(self.judge("pass", od_text(), owner_delay=OD), (0, "UNION-RUN U-x GREEN"))  # the older lines still parse
+        cases = {
+            "no UNION-GATE transmission-waits line": od_text(waiting=TW),
+            "the transmission-dependent waits 0x3 not exercised (waits 12, kernels 0x1)": od_text(waiting=TW, twaits=(12, 1)),
+            "the transmission-dependent waits 0x3 not exercised (waits 0, kernels 0x3)": od_text(waiting=TW, twaits=(0, 3)),
+            "no episode sync before the apply waited for the transmission kernels 0x2": od_text(waiting={f: 1 for f in range(30, 42)}, twaits=(12, 3)),
+            "no episode sync before the apply waited for the transmission kernels 0x3": od_text(waiting={}, twaits=(12, 3)),
+            "transmission kernels 0x2 waiting at the apply": od_text(waiting={**TW, 42: 2}, twaits=(13, 3)),
+        }
+        for reason, text in cases.items():
+            with self.subTest(reason=reason):
+                rc, line = self.judge("pass", text, owner_delay=OD, transmission=3)
+                self.assertEqual(rc, 1)
+                self.assertTrue(line.startswith("UNION-RUN U-x RED: ") and reason in line, line)
+
     def test_episode_and_move(self):
         # Review round 1 (T2): every sync of the episode (edit + 1 .. the applied frame) logs a UNION-GATE line, each "waiting" or "ready"
         # (never "unwaited" in a pass), and each target gains bits over its current union (the held delta grows it; for MOVE shrink the held
@@ -155,7 +185,8 @@ class Script(unittest.TestCase):
 
     def test_refusals(self):
         for rig in ("sheen-new", "sheen-new-d3", "sheen-new-control", "tt-new", "tt-new-d3", "tt-new-control", "sheen-new-owner-delay",
-                    "sheen-new-owner-delay-control", "tt-new-owner-delay", "tt-new-owner-delay-control"):
+                    "sheen-new-owner-delay-control", "tt-new-owner-delay", "tt-new-owner-delay-control", "trans-new", "trans-new-owner-delay",
+                    "trans-new-owner-delay-control"):
             for sv, decl in ((0, None), (1, None), (0, "--no-pipeline-archive")):
                 rc, out = self.call(rig, sv, decl)
                 self.assertEqual(rc, 3, (rig, sv, decl, out))
@@ -171,7 +202,7 @@ class Script(unittest.TestCase):
     def test_every_launch_line_carries_the_archive_rule(self):
         text = (HERE / "union-rigs.sh").read_text()
         launches = [l for l in text.splitlines() if re.match(r"\s+[\w-]+\) .*run U", l)]
-        self.assertEqual(len(launches), 12)
+        self.assertEqual(len(launches), 15)
         for line in launches:
             sv = "$VAL" in line
             rig = line.split(")")[0].strip()
@@ -182,6 +213,8 @@ class Script(unittest.TestCase):
             self.assertEqual(owner, "$ODA" in line, line)
             self.assertEqual(owner, "OWNER_DELAY=$OD" in line, line)
             self.assertEqual(owner and "control" not in rig, "MIN_HELD=$OD" in line, line)
+            # Review round 2 (D2): the transmission-dependent waits judged on trans-new-owner-delay alone (both kernels).
+            self.assertEqual(rig == "trans-new-owner-delay", "TRANSMISSION=3" in line, line)
         self.assertIn("ODA=(--debug-pipeline-delay $OD --debug-pipeline-delay-scope union)", text)
 
 
@@ -190,7 +223,7 @@ class Fragment(unittest.TestCase):
         steps = json.loads((HERE / "steps" / "UNION.json").read_text())
         text = (HERE / "steps" / "UNION.md").read_text()
         script = (HERE / "union-rigs.sh").read_text()
-        self.assertEqual(len(steps), 12)
+        self.assertEqual(len(steps), 15)
         for s in steps:
             rig = s["id"].split(".", 1)[1]
             cmd = s["argv"][3]

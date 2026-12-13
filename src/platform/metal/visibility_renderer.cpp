@@ -951,7 +951,7 @@ void VisibilityRenderer::prewarmTransparentOverflowFull(const SceneStore &store)
         if (bits != TRANSPARENCY_BLEND) overflowSkip_.prewarmTwin(adapter, base, TRANSPARENCY_BLEND); // reachable only (closing review, item 3)
     }
 }
-bool VisibilityRenderer::unionPipelinesReady(const SceneStore &store, u32 target) {
+bool VisibilityRenderer::unionPipelinesReady(const SceneStore &store, u32 target, u32 *transmissionWaiting) {
     // F16.46 (WP UNION): the masks prepareFrame derives, from `target` instead of the applied union (renderer/union_owner_readiness.h,
     // review round 1 (T3): the portable body; the inputs from the options and state, the descriptors from this renderer).
     union_owners::VisibilityUnionInputs in;
@@ -975,7 +975,7 @@ bool VisibilityRenderer::unionPipelinesReady(const SceneStore &store, u32 target
     return union_owners::visibilityReady(
         pipelines_, features_, in, target, sssWalkGlass_, [&](const char *name) { return compute(name); },
         [&](u32 sss) { return fallbackDesc(sss); }, [] { return lighting::kernel("subsurface_walk_glass", true, false); },
-        [&](pipe::PipelineHandle base) { overflowSkip_.addLaterBase(base); });
+        [&](pipe::PipelineHandle base) { overflowSkip_.addLaterBase(base); }, transmissionWaiting);
 }
 bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
 void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { overflowSkip_.setListBits(listBits); overflowSkip_.setFrame(skip, control, wanted); }

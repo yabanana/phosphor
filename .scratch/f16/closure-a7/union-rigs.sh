@@ -3,7 +3,7 @@
 # union evidence).  Inside ONE tools/gpu_lock.py hold (the caller).
 #   Usage: [MTL_SHADER_VALIDATION=1] union-rigs.sh BINARY OUTDIR RIG [--no-pipeline-archive]
 # Every launch: SDL_MAC_BACKGROUND_APP=1 SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0.  r7-rigs.sh's lit hold preset (HB) and forced overflow.
-# Decision D1 (as r7-rigs.sh): a shader-validated rig (sheen-new*, tt-new*) is called with MTL_SHADER_VALIDATION=1 in its environment and
+# Decision D1 (as r7-rigs.sh): a shader-validated rig (sheen-new*, tt-new*, trans-new*) is called with MTL_SHADER_VALIDATION=1 in its environment and
 # the 4th argument --no-pipeline-archive (so its battery step's words show both and declare async); shrink* without either.  A mismatch
 # exits 3 ("UNION-RIG REFUSED"), and run() refuses any launch under shader validation without --no-pipeline-archive.
 #
@@ -14,6 +14,12 @@
 #                                final serve: the engine half off; SceneStore's half stays) -- must bind a fallback at or after the edit.
 #   tt-new / -d3 / -control      route-toggle/hold=tt-new: the slab's library material gains transmission and per-slot texture transforms,
 #                                the texture-transform marker new to the union.  As sheen-new.
+#   trans-new / -owner-delay / -owner-delay-control
+#                                review round 2 (D2): route-toggle/hold=trans-new: nothing blended or transmissive at the load; the
+#                                slab's library material becomes blended glass with transmission, so TRANSMISSION and the first blended
+#                                casters are new to the union: the owners' term waits for the transmission-dependent kernels
+#                                (shadow_temporal, shadow_sun_rt).  -owner-delay also judges that both were waited for (TRANSMISSION=3:
+#                                the UNION-GATE lines' transmission-waiting mask).  As sheen-new otherwise.
 #   shrink / -control            route-toggle/hold=shrink: sheen's layout; the edit first removes the unused carrier's SHEEN (an opaque
 #                                library edit, never held: the union shrinks), then sheen's held pane edit, whose release grows it back.
 #                                API validation only, WITH the pipeline archive (the load's pipelines are archive hits: no all-lobes
@@ -49,7 +55,7 @@ NPA=(--no-pipeline-archive)
 CTRL=(--debug-transparency-corrupt union-unwaited)
 OD=12 # the owner-delay rigs: the union-keyed owners' pipelines publish 12 frame drains late (the BLEND forms are not delayed)
 ODA=(--debug-pipeline-delay $OD --debug-pipeline-delay-scope union)
-run() { # TAG EXPECT MOVE COMMAND...: the warm pass, then the judged run and its judge (MIN_HELD, DELAYED from the environment)
+run() { # TAG EXPECT MOVE COMMAND...: the warm pass, then the judged run and its judge (MIN_HELD, DELAYED, OWNER_DELAY, TRANSMISSION)
   local tag=$1 expect=$2 move=$3; shift 3
   local w sv=0 npa=0 unset_sv=0
   [[ ${MTL_SHADER_VALIDATION:-} == 1 ]] && sv=1
@@ -60,7 +66,7 @@ run() { # TAG EXPECT MOVE COMMAND...: the warm pass, then the judged run and its
   "$@" --report $OUT/$tag-warm.json > $OUT/$tag-warm.log 2>&1
   echo "$tag warm pass: rc $?"
   "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1; local rc=$?
-  python3 -I $HERE/union_rig_verdict.py $tag $expect $move $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0} ${OWNER_DELAY:-0}
+  python3 -I $HERE/union_rig_verdict.py $tag $expect $move $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0} ${OWNER_DELAY:-0} ${TRANSMISSION:-0}
 }
 ok=1
 case $RIG in
@@ -74,6 +80,9 @@ case $RIG in
   sheen-new-owner-delay-control) DELAYED=1 OWNER_DELAY=$OD run UOC-sheen-new fail grow env $VAL $BIN $HB $NPA $ODA $CTRL --material-scenario route-toggle/hold=sheen-new || ok=0;;
   tt-new-owner-delay) MIN_HELD=$OD DELAYED=1 OWNER_DELAY=$OD run UO-tt-new pass grow env $VAL $BIN $HB $NPA $ODA --material-scenario route-toggle/hold=tt-new || ok=0;;
   tt-new-owner-delay-control) DELAYED=1 OWNER_DELAY=$OD run UOC-tt-new fail grow env $VAL $BIN $HB $NPA $ODA $CTRL --material-scenario route-toggle/hold=tt-new || ok=0;;
+  trans-new) run U-trans-new pass grow env $VAL $BIN $HB $NPA --material-scenario route-toggle/hold=trans-new || ok=0;;
+  trans-new-owner-delay) MIN_HELD=$OD DELAYED=1 OWNER_DELAY=$OD TRANSMISSION=3 run UO-trans-new pass grow env $VAL $BIN $HB $NPA $ODA --material-scenario route-toggle/hold=trans-new || ok=0;;
+  trans-new-owner-delay-control) DELAYED=1 OWNER_DELAY=$OD run UOC-trans-new fail grow env $VAL $BIN $HB $NPA $ODA $CTRL --material-scenario route-toggle/hold=trans-new || ok=0;;
   shrink) run U-shrink pass shrink env $API $BIN $HB --material-scenario route-toggle/hold=shrink || ok=0;;
   shrink-control) run UC-shrink fail shrink env $API $BIN $HB $CTRL --material-scenario route-toggle/hold=shrink || ok=0;;
   *) echo "unknown rig $RIG"; exit 2;;

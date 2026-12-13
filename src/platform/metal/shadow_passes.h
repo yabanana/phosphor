@@ -70,7 +70,7 @@ public:
     /// F16.46 (WP UNION): requests (never serves, never waits for) the union-keyed pipelines prepare serves for the pipeline union `target`
     /// (a held delta's, Engine::f16UnionOwnersReady): the receiver variant of its markers (it joins the skip owner's later bases) and the
     /// full-payload temporal and sun kernels of a transmissive target; whether each is ready (renderer/feature_serve.h unionPipelineReady).
-    bool unionPipelinesReady(const SceneStore& store, u32 target);
+    bool unionPipelinesReady(const SceneStore& store, u32 target, u32* transmissionWaiting = nullptr); // review round 2 (D2): the mask
     /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
     [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
     /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm: whether TRANSPARENCY_BLEND is

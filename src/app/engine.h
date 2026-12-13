@@ -171,8 +171,9 @@ private:
     /// F16.46 (WP UNION): requests (never serves, never waits for) every union-keyed pipeline the owners serve for the pipeline union
     /// `target` -- the forward pipeline, visibility resolve and overflow fallback, the alpha raster twin, DI guide producers and lobe kernels, reflection and
     /// specular denoiser lobe kernels, shadow receiver variant and full-payload kernels; the owners' target bases join their overflow-skip
-    /// later bases -- and returns whether each is ready (final, failed or usable under --debug-flexible-pipelines).
-    bool f16UnionOwnersReady(u32 target);
+    /// later bases -- and returns whether each is ready (final, failed or usable under --debug-flexible-pipelines).  Review round 2 (D2):
+    /// `transmissionWaiting` collects the transmission-dependent kernels found not ready (union_owners::WAIT_*).
+    bool f16UnionOwnersReady(u32 target, u32* transmissionWaiting = nullptr);
     /// F16.46 (WP UNION): the owners' term of both halves of this sync's gate (renderer/blend_gate.h unionOwnersCover): true when the held
     /// deltas leave the pipeline union unchanged, else once f16UnionOwnersReady(target) holds (true under union-unwaited, the control).
     bool f16UnionCover();
@@ -386,6 +387,7 @@ private:
     bool f16UnionCover_ = true;        // F16.46 (WP UNION): the owners' term of this sync's gate (f16UnionCover)
     // F16.46 (WP UNION): syncs whose held deltas moved the pipeline union, and those the owners' term closed the gate (UNION-GATE line).
     u64  f16UnionMoves_ = 0, f16UnionWaits_ = 0;
+    u64  f16UnionTransmissionWaits_ = 0; u32 f16UnionTransmissionMask_ = 0; // review round 2 (D2): syncs with one waiting, their union
     bool f16ActivationPending_ = false;  // F16 ticket 22: the frame since the last beginF16BlendSync is marked
     bool f16ActivationMeasured_ = false; // F16 ticket 22: measuring() on the marked frame
     bool f16Activated_ = false;        // F16 ticket 22: a frame of this run was marked (presence changes are listed from then on)

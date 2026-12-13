@@ -17,8 +17,8 @@ turns off the engine half of WP UNION: nothing prewarms the target union's pipel
 last final pipeline (PipelineCache::Options::featureLastFinal false).  SceneStore's half (44e091e4) stays active, so the control is not the
 state before WP UNION (review round 1, R7); its evidence is the CPU hold fuzz.
 
-Decision D1 (as R7).  The ten shader-validated rigs (sheen-new, tt-new and their -d3 / -control / -owner-delay /
--owner-delay-control) are called as
+Decision D1 (as R7).  The thirteen shader-validated rigs (sheen-new, tt-new and their -d3 / -control / -owner-delay /
+-owner-delay-control; trans-new and its -owner-delay / -owner-delay-control) are called as
 `MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} RIG --no-pipeline-archive` and declare `"async": true`
 with a one-line `async_why`: the gate is exercised only by pipelines that become final late, which `--pipeline-sync` would hide; they
 judge counts, frames and owner states, never an image, and no 46c entry compares an image of theirs.  The two shrink rigs run under API
@@ -61,3 +61,17 @@ after the edit and print `UNION-GATE ... control 1` and `PIPELINE-DELAY-SCOPE un
 (U11) union tt-new-owner-delay: (U4) with the owner delay of (U9); as (U9).
 
 (U12) union tt-new-owner-delay-control: (U11) under union-unwaited; as (U10).
+
+(U13) union trans-new: (review round 2, D2) route-toggle/hold=trans-new, a layout without any blended or transmissive material (the slab
+and the sphere opaque and featureless, the pane without transmission, no route-hold-volume or route-hold-glass); trans's edit makes the
+slab's library material blended glass with transmission, so TRANSMISSION and the first blended casters are new to the union and the
+owners' term covers the transmission-dependent kernels (shadow_temporal, shadow_sun_rt).  As (U1).
+
+(U14) union trans-new-owner-delay: (U13) with the owner delay of (U9); the union scope also delays the awaited pipelines without a feature
+constant (shadow_temporal, shadow_sun_rt, subsurface_walk_glass and the texture-transform raster forms chosen by function).  As (U9), and
+the judge's TRANSMISSION 3: the end-of-run line `UNION-GATE transmission-waits N | kernels 0xM` with N >= 1 and M carrying both
+kernels, each kernel in the per-sync `| transmission-waiting 0xW` mask on an episode sync before the apply, and W 0 at the applied frame.
+(U11) cannot show these waits: tt-new's union holds TRANSMISSION from the load (the pane, route-hold-volume), so both kernels serve the
+current union and are final before its edit (its judge prints the count, 0).
+
+(U15) union trans-new-owner-delay-control: (U14) under union-unwaited; as (U10).

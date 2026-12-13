@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16.46 (WP UNION): the judge of one union rig (.scratch/f16/closure-a7/union-rigs.sh).  Stdlib only, CPU only.
 
-  python3 -I union_rig_verdict.py TAG EXPECT MOVE RC LOG REPORT_JSON MIN_HELD DELAYED [OWNER_DELAY]
+  python3 -I union_rig_verdict.py TAG EXPECT MOVE RC LOG REPORT_JSON MIN_HELD DELAYED [OWNER_DELAY [TRANSMISSION]]
 
 First r7_rig_verdict.py's hold judge (kind hold: the delta made, held, applied once, no skipped draw, the solo checks -- measured
 fallbackDraws 0, no overflow-skip miss, hold or fallback in the three owners).  Then the union evidence:
@@ -22,6 +22,10 @@ OWNER_DELAY D > 0 (the owner-delay rigs: --debug-pipeline-delay D --debug-pipeli
   published D frame drains late, the BLEND forms not delayed): the run must print "PIPELINE-DELAY-SCOPE union" (pass and fail alike).
   EXPECT pass also needs the owners' term to have held the apply for the delay: waited W >= D, and the applied frame >= the edit frame
   + D.  EXPECT fail also needs measured fallback draws (report pipelines.fallbackDraws > 0).  0 or absent: the plain rigs.
+TRANSMISSION K > 0 (review round 2, D2: the transmission-dependent waits, a mask of shadow_temporal 1, shadow_sun_rt 2,
+  subsurface_walk_glass 4): EXPECT pass also needs the end-of-run line "UNION-GATE transmission-waits N | kernels 0xM" with N >= 1 and
+  every bit of K in M, and the per-sync lines' "| transmission-waiting 0xW" to show each bit of K on a sync of the episode before the apply
+  (the owners' term held the apply for those kernels) and W 0 at the applied frame.  0 or absent: reported, not judged.
 Last line "UNION-RUN <TAG> GREEN | RED: ... | FAILS-AS-REQUIRED | DID-NOT-FAIL"; exit 0 when the run met EXPECT.
 """
 import json
@@ -34,6 +38,7 @@ import sys
 def main(argv):
     tag, expect, move, rc, log, report_path, min_held, delayed = argv[1:9]
     owner_delay = int(argv[9]) if len(argv) > 9 else 0
+    transmission = int(argv[10], 0) if len(argv) > 10 else 0
     here = pathlib.Path(__file__).resolve().parent
     judge = subprocess.run([sys.executable, "-I", str(here / "r7_rig_verdict.py"), "hold", tag, expect, rc, log, report_path, min_held, delayed],
                            capture_output=True, text=True)
@@ -50,11 +55,16 @@ def main(argv):
     draws = pipelines.get("fallbackDraws")
     edit_frame = int(edit.group(1)) if edit else None
     applied = re.search(r"^ROUTE-HOLD [\w-]+ add-frame \d+ applied-frame (\d+) held-observed \d+$", text, re.M)
-    syncs = {int(f): (int(t, 16), int(c, 16), o) for f, t, c, o in
-             re.findall(r"UNION-GATE frame (\d+): target 0x([0-9a-f]+) current 0x([0-9a-f]+) owners (\w+)", text)}
+    syncs = {int(f): (int(t, 16), int(c, 16), o) for f, t, c, o, _ in
+             re.findall(r"UNION-GATE frame (\d+): target 0x([0-9a-f]+) current 0x([0-9a-f]+) owners (\w+)( \| transmission-waiting 0x[0-9a-f]+)?", text)}
+    # Review round 2 (D2): the transmission-dependent kernels the owners found not ready, per sync, and the end-of-run count and union.
+    waiting = {int(f): int(w, 16) for f, w in re.findall(r"UNION-GATE frame (\d+): .* owners \w+ \| transmission-waiting 0x([0-9a-f]+)", text)}
+    twaits = re.search(r"^UNION-GATE transmission-waits (\d+) \| kernels 0x([0-9a-f]+)$", text, re.M)
     owners = {f: v[2] for f, v in syncs.items()}
     applied_frame = int(applied.group(1)) if applied else None
     print(f"  owners by frame {owners or 'none'} | applied frame {applied_frame}")
+    print(f"  transmission-waits {twaits.groups() if twaits else 'missing'} | waiting by frame {({f: hex(w) for f, w in waiting.items() if w}) or 'none'}"
+          f" | required 0x{transmission:x}")
     after = isinstance(last, int) and edit_frame is not None and last >= edit_frame
     print(f"  UNION-GATE {gate.groups() if gate else 'missing'} | edit frame {edit_frame} | fallbackDraws (run) {draws} lastFallbackFrame {last}"
           f" -> fallback at/after the edit {'yes' if after else 'no'}")
@@ -93,6 +103,18 @@ def main(argv):
             target, current, o = syncs[f]
             if o not in ("waiting", "ready"): red.append(f"the episode sync {f} owners {o}")
             if (target & ~current) == 0: red.append(f"the target 0x{target:08x} does not grow the current union 0x{current:08x} (sync {f})")
+    if transmission:  # review round 2 (D2)
+        if not twaits: red.append("no UNION-GATE transmission-waits line")
+        else:
+            n, k = int(twaits.group(1)), int(twaits.group(2), 16)
+            if n < 1 or (k & transmission) != transmission:
+                red.append(f"the transmission-dependent waits 0x{transmission:x} not exercised (waits {n}, kernels 0x{k:x})")
+        if applied_frame is not None:
+            seen = 0
+            for f in range(edit_frame + 1, applied_frame): seen |= waiting.get(f, 0)
+            if (seen & transmission) != transmission:
+                red.append(f"no episode sync before the apply waited for the transmission kernels 0x{transmission & ~seen:x}")
+            if waiting.get(applied_frame, 0): red.append(f"transmission kernels 0x{waiting[applied_frame]:x} waiting at the apply")
     if after: red.append(f"a fallback use at frame {last} >= the edit frame {edit_frame}")
     print(f"UNION-RUN {tag} {'GREEN' if not red else 'RED: ' + '; '.join(red)}")
     return 0 if not red else 1
