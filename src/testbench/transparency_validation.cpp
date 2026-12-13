@@ -402,9 +402,10 @@ Parsed parse(std::string_view scenario) {
             } else if (field.starts_with("hold=") && route == TransparencyValidation::RouteToggle && out.routeHold.empty()) {
                 // F16 R7 residual review: alone (checked after the loop); the value is one of the kinds, kept as a literal
                 // R7 residual review items 1-3: sheen, tt, nb-spawn, nb-rebuild; N1: nb-glass; final review 2: nb-liquid-rebuild.
-                static constexpr std::array<std::string_view, 14> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild",
+                // F16.46 (WP UNION): tt-new, shrink.
+                static constexpr std::array<std::string_view, 16> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild",
                                                                         "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass",
-                                                                        "nb-liquid-rebuild"};
+                                                                        "nb-liquid-rebuild", "tt-new", "shrink"};
                 const auto kind = std::find(kHold.begin(), kHold.end(), field.substr(5));
                 if (kind == kHold.end()) return out;
                 out.routeHold = *kind;
@@ -1906,18 +1907,20 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 holdSlabMaterial_  = slabMaterial;
                 holdSphereMesh_    = sphere;
                 holdScene_         = &scene;
-                if (s.routeHold == "tt") { // R7 residual review 3: the checker the slab's per-slot transforms sample
+                if (s.routeHold == "tt" || s.routeHold == "tt-new") { // R7 residual review 3: the checker the slab's per-slot transforms sample
                     const std::vector<u8> plain = litChecker(false);
                     holdTexture_ = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
                 }
                 // R7 residual review: an unused opaque carrier of the bit the delta adds (route-hold-volume's rule), so the union holds it
                 // from the load: sheen (SHEEN) and tt (the texture-transform marker).  sheen-new has none: its SHEEN is new to the union.
-                if (s.routeHold == "sheen" || s.routeHold == "tt") {
+                // F16.46 (WP UNION): tt-new neither (the marker new to the union); shrink has sheen's carrier, which its edit removes.
+                if (s.routeHold == "sheen" || s.routeHold == "tt" || s.routeHold == "shrink") {
                     MaterialDescription carrier = routeDescription(false, false, 1.0f, false, 0.0f);
-                    if (s.routeHold == "sheen") routeHoldSheen(carrier);
+                    if (s.routeHold != "tt") routeHoldSheen(carrier);
                     else routeHoldTextureTransforms(carrier, holdTexture_);
                     const u32 index = addRouteMaterial(scene, "route-hold-carrier", false, false, 1.0f, false, 0.0f);
                     scene.setMaterialDescription(index, carrier);
+                    holdCarrierMaterial_ = index;
                 }
             }
             if (s.routeLate) { // F16 R7 (second closing review, item 1): liquids (scene-depth thickness, ticket 28): routed without BLEND
@@ -2944,7 +2947,14 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
         ecs.addComponent(e, std::move(material));
     } else if (kind == "move") {
         ecs.getComponent<MeshInstanceComponent>(route_[2]).materialIndex = holdGlassMaterial_; // the sphere (mutable access marks the change)
-    } else if (kind == "sheen" || kind == "sheen-new") {
+    } else if (kind == "sheen" || kind == "sheen-new" || kind == "shrink") {
+        // F16.46 (WP UNION): shrink -- first the unused carrier loses its SHEEN (an opaque library edit, never held: the union shrinks at
+        // this sync), then sheen's pane edit, held, whose release brings SHEEN back.  The frames between serve the smaller union.
+        if (kind == "shrink") {
+            if (!holdScene_ || holdCarrierMaterial_ == ~0u ||
+                !holdScene_->setMaterialDescription(holdCarrierMaterial_, routeDescription(false, false, 1.0f, false, 0.0f)))
+                throw std::logic_error("route-toggle/hold=shrink: the carrier edit failed");
+        }
         // R7 residual review 1: the pane's entity material becomes blended with a lobe bit it lacks (SHEEN): a new BLEND record that adds
         // a routed form, held whole by whichever half is closed (sheen: the bit is in the union through route-hold-carrier; sheen-new:
         // new to the union, the diagnostic of a union change at the apply).
@@ -2953,7 +2963,7 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
         routeHoldSheen(d);
         m.blend     = true;
         m.extension = std::make_shared<MaterialDescription>(std::move(d));
-    } else if (kind == "tt") {
+    } else if (kind == "tt" || kind == "tt-new") { // F16.46 (WP UNION): tt-new -- the same edit, the marker new to the union
         // R7 residual review 3: the slab's library material gains transmission (routed: it is blended) and per-slot texture transforms
         // (the record's MATERIAL_FLAG_TEXTURE_TRANSFORM; the union's marker comes from route-hold-carrier).
         MaterialDescription d = routeDescription(false, true, 1.0f, true, 0.0f);
@@ -3029,7 +3039,7 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b: the entity is in lit_, destroyed by the loop above
     routeStripped_.reset();       // F16 R7 (second review)
     holdScene_ = nullptr;         // F16 R7 residual
-    holdSlabMaterial_ = holdGlassMaterial_ = holdSphereMesh_ = holdVolumeMaterial_ = holdTexture_ = ~0u;
+    holdSlabMaterial_ = holdGlassMaterial_ = holdSphereMesh_ = holdVolumeMaterial_ = holdTexture_ = holdCarrierMaterial_ = ~0u;
     if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     for (EntityID e : spheres_) ecs.destroyEntity(e); // F16 ticket 22

@@ -3166,7 +3166,7 @@ TEST_CASE("F16 R7 residual review 7: an apply is a sync that applied a held delt
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const std::string_view kind :
          {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass",
-          "nb-liquid-rebuild"}) {
+          "nb-liquid-rebuild", "tt-new", "shrink"}) { // F16.46 (WP UNION): tt-new, shrink
         CAPTURE(kind);
         const bool noBlend = kind.starts_with("nb-"); // R7 residual review 2: a routed liquid from the load, nothing blended, nothing held
         // R7 residual review N1 (nb-glass) and final review 2 (nb-liquid-rebuild: then a rebuild while held): the nb layout, held by the
@@ -3195,6 +3195,7 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         const u32 unionAtLoad = store.featureUnion();
         const u32 pipelineAtLoad = store.pipelineFeatureUnion();
         u32 heldSyncs = 0;
+        u32 unionWhileHeld = ~0u; // F16.46 (WP UNION): the pipeline union of the first held sync
         for (u32 update = 1; update <= 8u; ++update) {
             store.setRoutedBlendGate(update < 5u ? false : true); // closed for the edit (update 2) and two more syncs
             if (glass) store.setBlendGate(update >= 5u);          // nb-glass: the BLEND gate too (the edit adds no routed form)
@@ -3202,7 +3203,7 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
             bench.observeBlendGate(update, store.heldEditCount());
             bench.update(0.0f, ecs);
             sync();
-            if (store.heldEditCount() > 0u) ++heldSyncs;
+            if (store.heldEditCount() > 0u && heldSyncs++ == 0u) unionWhileHeld = store.pipelineFeatureUnion();
         }
         CHECK(heldSyncs == (noBlend && !glass ? 0u : 3u)); // updates 2, 3, 4; nb-spawn/rebuild: the drawn liquid re-placed or spawned at once
         CHECK_FALSE(bench.holdRouteMoved()); // R7 residual review N1: no held delta moved the route
@@ -3212,12 +3213,15 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         CHECK(store.rasterTransportInstances() == (kind == "nb-spawn" ? 2u : store.rasterTransportInstances()));
         CHECK((bench.holdRebuildFrame() != 0u) == (kind == "nb-liquid-rebuild"));
         if (kind == "nb-liquid-rebuild") CHECK(bench.holdChecksAfterRebuild() == 2u); // the rebuild at update 3, held through updates 4 and 5
-        // No feature union change (sheen and tt: route-hold-carrier holds the bit from the load), except sheen-new's SHEEN.
-        const u32 added = kind == "sheen-new" ? MATERIAL_FEATURE_SHEEN : 0u;
-        CHECK(store.featureUnion() == (unionAtLoad | added));
+        // No feature union change (sheen and tt: route-hold-carrier holds the bit from the load), except sheen-new's SHEEN and (WP UNION)
+        // tt-new's marker; shrink's union loses SHEEN while the pane edit is held (the carrier's edit is not), then gets it back.
+        const u32 added = kind == "sheen-new" ? MATERIAL_FEATURE_SHEEN : kind == "tt-new" ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u;
+        CHECK(store.featureUnion() == (unionAtLoad | (added & MATERIAL_FEATURES_ALL)));
         CHECK(store.pipelineFeatureUnion() == (pipelineAtLoad | added));
-        CHECK((pipelineAtLoad & MATERIAL_FEATURE_SHEEN) == (kind == "sheen" ? MATERIAL_FEATURE_SHEEN : 0u));
+        CHECK((pipelineAtLoad & MATERIAL_FEATURE_SHEEN) == (kind == "sheen" || kind == "shrink" ? MATERIAL_FEATURE_SHEEN : 0u));
         CHECK((pipelineAtLoad & FEATURE_UNION_TEXTURE_TRANSFORM) == (kind == "tt" ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u));
+        if (kind == "shrink") CHECK(unionWhileHeld == (pipelineAtLoad & ~MATERIAL_FEATURE_SHEEN));
+        else if (heldSyncs > 0u) CHECK(unionWhileHeld == pipelineAtLoad); // a held delta never moves the union
         bench.teardown(ecs, scene);
     }
     CHECK_FALSE(TransparencyValidation::validScenario("route-toggle/hold=bogus"));
