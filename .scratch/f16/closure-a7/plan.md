@@ -168,6 +168,14 @@ closure/a7-union, then the freeze):
   `PHOSPHOR_F16_METAL_TOOLCHAIN_DIR=<that dir>` in the environment of `prebuild` and of the attempt-7 run (b699ba21,
   tools/f16_user_presets.py). No component download, no change to Xcode or macOS. Declared: the host C++ compiler is now Xcode 27.3's
   clang for the root and the patch trees, 27.2's for the markers (unavoidable: the old clang is gone).
+- FREEZE (item 3) on 04f19a6d, 2026-12-15: build/release (pinned toolchain) build rc 0; doctests 2127/2127; ctest 193/193 (after
+  04f19a6d: the driver tests no longer inherit an outer heavy_lock holder; 45 other first-run failures were all `xcrun metal` before
+  the 27C47 component was present); Linux container check PASS (de710e12); PLANNED gates 27/30 green, the 3 merge-time ones show the
+  equivalent lines (25B: `ras-thin-rough@model: active (ticket 26, gate RAS-1)`; 28A1: gate green; 42B: `planned 24 cases of 3 clip
+  groups`) and their controls still fail; check-manifest 0; `f16_battery.py plan build/f16-final-a7.noindex` rc 0, 1086 steps.
+  Note: `xcodebuild -downloadComponent metaltoolchain -exportPath` also INSTALLED the 27C47 component (metal 32023.928, toolchain
+  com.apple.dt.toolchain.Metal.32023.925.10): `xcrun metal` works again and the static shader tests use it; every battery binary stays
+  on the pinned 32023.922 copy (PHOSPHOR_F16_METAL_TOOLCHAIN_DIR). Removable with `xcodebuild -deleteComponent metaltoolchain`.
 - PLANNED gates dry run on c99aad25 (before the UNION merge): 27/30 green. 3 are merge-time expectations superseded by later tickets,
   not defects: 25B-KEYS-PLANNED expects `pending (ticket 26, gate RAS-1)` (26 activated the key) and its control `unknown key` (26 now
   lists it); 28A1-KEYS-PLANNED gate green, control expects `unknown key` but 29 activates `ras-liquid-flat-bed/dispersion=20`;
