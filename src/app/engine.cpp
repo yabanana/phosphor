@@ -264,8 +264,9 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelineOptions.fallbackOnly   = options_.debugFlexiblePipelines;
     pipelineOptions.debugXpcFail   = options_.debugPipelineXpcFail;
     pipelineOptions.publishDelay   = options_.debugPipelineDelay; // F16 R7 (third closing review, item 2)
-    pipelineOptions.publishDelayChosen = &transparencyBlendFormDesc;
+    pipelineOptions.publishDelayChosen = options_.debugPipelineDelayUnion ? &unionKeyedFormDesc : &transparencyBlendFormDesc; // F16.46 (WP UNION)
     pipelineOptions.specularMs     = options_.specularMs;
+    pipelineOptions.featureLastFinal = options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_UNION_UNWAITED; // F16.46 (WP UNION): its control
     pipe::forward::setExactMaterialModule(!options_.debugMaterialModuleFast);
     pipe::forward::setExactModuleAllScenes(options_.debugMaterialModuleAll);
     pipelines_     = std::make_unique<PipelineCache>(*context_, pipelineOptions);
@@ -311,6 +312,9 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                                                            options_.tileResolve, options_.adaptiveShading,
                                                            opaqueLightingReceivers(options_)); // F16.43 (G43b item 3): the fallback's lighting choice and the alpha tests' share one predicate
     if (visibility_) visibility_->setFeatureDebug(options_.resolveFeaturesAll, options_.debugClassDropLobes, options_.debugClassBudget);
+    // F16.46 (WP UNION) review round 1 (R5): the visibility path never encodes SceneRenderer's forward pipeline (the Forward pass needs
+    // no mesh path, MeshRenderer's phase-A ICB fallback no visibility path): not served, not waited for by the union term.
+    renderer_->setForwardEncoded(!options_.visibility);
     if (options_.post) {
         PostProcessor::Options po;
         po.physicalFloat32=options_.shadows!=ShadowMode::Off || options_.directLighting!=DirectLightingMode::Legacy || options_.gi!=GiMode::Off || options_.atmosphere || options_.fog || options_.clouds || options_.reflections!=ReflectionMode::Off || options_.ao!=AoMode::Off || options_.lightingDenoise!=LightingDenoiseMode::Off || !options_.denoisedFixture.empty();
@@ -771,11 +775,21 @@ void Engine::run() {
         std::printf("PIPELINE-DELAY frames %u | delayed %llu | pending %llu | abandoned-twins %llu\n", options_.debugPipelineDelay,
                     static_cast<unsigned long long>(pipelines_->delayedCompletions()), static_cast<unsigned long long>(pipelines_->delayedPending()),
                     static_cast<unsigned long long>(abandoned));
+        if (options_.debugPipelineDelayUnion) std::printf("PIPELINE-DELAY-SCOPE union\n"); // F16.46 (WP UNION): the union rigs' judge
     }
     // F16 R7 residual review 1 (TEST): the lag's evidence -- the syncs it closed the BLEND gate, and those with the routed half open.
     if (options_.debugBlendGateLag != 0u)
         std::printf("BLEND-GATE-LAG frames %u | lagged %llu | split %llu\n", options_.debugBlendGateLag, static_cast<unsigned long long>(f16LagClosed_),
                     static_cast<unsigned long long>(f16SplitSyncs_));
+    // F16.46 (WP UNION): the owners' term's evidence, on runs whose held deltas moved the pipeline union (or under its control).
+    if (f16UnionMoves_ != 0u || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED) {
+        std::printf("UNION-GATE moving-syncs %llu | waited %llu | control %d\n", static_cast<unsigned long long>(f16UnionMoves_),
+                    static_cast<unsigned long long>(f16UnionWaits_), options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED ? 1 : 0);
+        // Review round 2 (D2): the syncs on which a transmission-dependent kernel (shadow_temporal 1, shadow_sun_rt 2, subsurface_walk_glass
+        // 4) held the owners' term, and their union.
+        std::printf("UNION-GATE transmission-waits %llu | kernels 0x%x\n", static_cast<unsigned long long>(f16UnionTransmissionWaits_),
+                    f16UnionTransmissionMask_);
+    }
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
@@ -973,7 +987,7 @@ void Engine::finishBenchmark() {
         facts.visibilityPath = options_.visibility;
         facts.rtActive = rt_ && rt_->active();
         facts.blendedInstances = store_->blendedInstanceCount();
-        facts.heldBlendMaterials = store_->heldBlendMaterialCount();
+        facts.heldBlendMaterials = store_->heldBlendMaterialCount() + store_->strippedBlendMaterialCount(); // review round 3 (L1): stripped too
         fillF16ReportState(options_, facts, report);
         fillF16GlassReport(report);
         fillF16OitReport(report); // F16 ticket 09a
@@ -1414,6 +1428,10 @@ void Engine::switchTestBench(TestBenchType type) {
     store_->setBlendGate(options_.visibility && options_.transparency);
     store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
     store_->setRoutedBlendGate(true); // F16 R7 residual review (LOW): the routed half too, open and covering everything for the build
+    // F16.46 (WP UNION) review round 3 (L1): without the Transparency module (--transparency off, the forward path: transparency_ exists
+    // exactly on the visibility path with --transparency on, initF16Oit; routing is off there too) BLEND never arrives: the store strips
+    // the bit and holds nothing for it, so the rest of every edit applies at once (ticket 06), and the check after each sync says so.
+    store_->setBlendNeverArrives(transparency_ == nullptr);
     store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
     store_->setDebugIgnoreDrawn(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD); // R7 residual review 2's control
     store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_HELD_UNROUTE); // R7 residual review N1's control
@@ -1668,6 +1686,7 @@ bool Engine::frame(float dt) {
     {
         PH_ZONE("Simulation");
         activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
+        activeBench_->observePipelineUnion(store_ ? store_->pipelineFeatureUnion() : 0u); // F16.46 review round 3 (L1): the hold rigs' union line
         // R7 residual review N1: the routed instances after the previous frame's sync (a held delta never moves the route).
         activeBench_->observeRoutedInstances(store_ ? store_->rasterTransportInstances() : 0u);
         activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldEditCount() : 0u); // F16 R7 (third closing review, item 1; residual: every held delta)
@@ -1701,6 +1720,17 @@ bool Engine::frame(float dt) {
         PH_ZONE("Scene sync");
         beginF16BlendSync(); // F16 ticket 22 (directive R7): the BLEND gate of this sync, from the readiness of the pipelines a held edit needs
         store_->sync(*ecs_, *gpuScene_);
+        // F16.46 (WP UNION) review round 3 (L1): without the Transparency module nothing waits for a gate that never opens.  Product
+        // code, like the other invariant checks that set exitCode_ (the run fails, it does not stop).  Review round 4 (R4-2): the error
+        // is logged once per episode (from the first frame it holds until a frame holds nothing again), exitCode_ set every frame.
+        if (!transparency_ && store_->heldEditCount() != 0u) {
+            if (!neverArrivesLogged_)
+                LOG_ERROR("SceneStore holds %u delta(s) without the Transparency module (BLEND never arrives: nothing may wait)", store_->heldEditCount());
+            neverArrivesLogged_ = true;
+            exitCode_ = 1;
+        } else {
+            neverArrivesLogged_ = false;
+        }
         extractLights(*ecs_, lights_);
         syncF16Particles(dt); // F16 ticket 31a: before ecs_->endFrame (the emitter table reads the ECS change lists)
         syncF16Decals(); // F16 ticket 37: the decal table (a const read of the ECS)

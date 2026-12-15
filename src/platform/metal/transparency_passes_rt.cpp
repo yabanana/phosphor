@@ -20,7 +20,7 @@ void TransparencyPasses::createSunRayTables() {
     // prepareFrame can encode a draw with it.  The tables follow the pair's own pipelines, never litMeshHandle() (ticket 12's
     // --debug-oit-burst replaces it by an unlinked burst pipeline).
     if (rt_ == nullptr) return;
-    const LitPipelines* pair = litPipelines();
+    const LitPipelines* pair = servedLitPipelines(); // F16.46 (WP UNION): the pair the frame draws (a final superset while its own compiles)
     if (pair == nullptr || pipelines_.render(pair->mesh) == nullptr || pipelines_.render(pair->indexed) == nullptr) return;
     if (!rtMesh_) rtMesh_ = std::make_unique<RtRenderConsumer>(context_, pipelines_, *rt_);
     if (!rtIndexed_) rtIndexed_ = std::make_unique<RtRenderConsumer>(context_, pipelines_, *rt_);
@@ -36,7 +36,7 @@ void TransparencyPasses::prepareSunRay(u32 slot) {
     // PipelineCache::waitAllFinal drains between prepareF16Transparency and bindF16Transparency, engine.cpp): remake them for
     // the pipeline objects this frame encodes (RtRenderConsumer::createTables is a no-op while they are current).
     createSunRayTables();
-    const LitPipelines* pair = litPipelines();
+    const LitPipelines* pair = servedLitPipelines(); // F16.46 (WP UNION)
     if (pair == nullptr || !rtMesh_ || !rtIndexed_)
         throw std::logic_error("RT transparent draw encoded without its pair or its intersection function tables (ticket 15a)");
     rtMesh_->prepare(slot, pair->mesh);

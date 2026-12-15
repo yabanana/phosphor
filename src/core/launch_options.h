@@ -89,6 +89,14 @@ namespace phosphor {
 //                      N frames late; waits (scene loads) are exempt.  Host
 //                      only and deterministic: a compile latency of N frames
 //                      for the BLEND gate rigs (0 = off)
+//   --debug-pipeline-delay-scope blend|union  TEST (F16.46, WP UNION): which
+//                      pipelines --debug-pipeline-delay N delays: blend (the
+//                      default, above) or union -- the union-keyed pipelines
+//                      that are not BLEND forms (a material-feature, texture-
+//                      transform or vertex-colour constant: the feature-union
+//                      owners' pipelines), so a held delta that moves the
+//                      union waits on the owners' term alone.  Needs
+//                      --debug-pipeline-delay N
 //   --debug-blend-gate-lag N  TEST (F16 R7 residual review 1): the BLEND gate
 //                      stays closed for the first N syncs of every held
 //                      episode while the routed half decides alone (the state
@@ -274,7 +282,7 @@ namespace phosphor {
 //   --export-fog DIR   export the fog volume of the run (needs --fog on and --frames)
 //   --debug-transparency-corrupt unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|
 //                      cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset|
-//                      footprint-lit|stack-raster|no-full-twins|drawn-held|held-unroute|rebuild-unroute  negative controls of the transparency checks (visibility path,
+//                      footprint-lit|stack-raster|no-full-twins|drawn-held|held-unroute|rebuild-unroute|union-unwaited  negative controls of the transparency checks (visibility path,
 //                      transparency on; each value has its own prerequisite)
 //   --debug-transparency-indexed  draw transparent instances through the every-frame ICB instead of the meshlet draw
 //   --debug-meshlets-corrupt tcount  (existing option, F16 value) transparent list capacity forced to 0
@@ -415,6 +423,7 @@ struct LaunchOptions {
     bool        debugMaterialModuleAll  = false; // --debug-material-module exact-all
     u32         debugPipelineXpcFail  = 0;    // --debug-pipeline-xpc-fail N (0 = off)
     u32         debugPipelineDelay    = 0;    // --debug-pipeline-delay N (0 = off; F16 R7)
+    bool        debugPipelineDelayUnion = false; // --debug-pipeline-delay-scope union (F16.46 WP UNION, TEST; default blend)
     u32         debugBlendGateLag     = 0;    // --debug-blend-gate-lag N (0 = off; F16 R7 residual review 1)
     bool        debugRouteDepthUnheld = false; // --debug-route-depth-unheld (F16 R7, TEST: R20's routed-volume deferral)
     bool        debugFlexiblePipelines = false;

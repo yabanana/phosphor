@@ -12,6 +12,7 @@
 
 #include <array>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace phosphor {
@@ -33,6 +34,17 @@ inline constexpr const char* KERNEL_TRANSPARENT_ORDER_WRITE  = "transparent_orde
 /// (transparentCandidateKernelDesc) and the lit pair (transparency_pass_rules.h: listBits | TRANSPARENCY_FRAGMENT).  The pass
 /// pipelines whose constant is TRANSPARENCY_FRAGMENT alone and every other pipeline are not delayed.
 [[nodiscard]] bool transparencyBlendFormDesc(const pipe::PipelineDesc& desc);
+/// F16.46 (WP UNION): the pipelines --debug-pipeline-delay N delays under --debug-pipeline-delay-scope union: a descriptor keyed by the
+/// pipeline feature union -- a non-zero material-feature constant (22), the texture-transform (26) or vertex-colour (27) constant set
+/// (pipe::forward::servedDesc) -- that is not a BLEND form (transparencyBlendFormDesc: the skip twins and the lit pair stay with the
+/// blend scope).  So a held delta that moves the union is held by the feature-union owners' term alone (Engine::f16UnionCover).
+/// Review round 2 (D2): and every other pipeline the owners' term waits for (renderer/union_owner_readiness.h) that carries no such
+/// constant, selected by its function (unionOwnerFunctionForms): the transmission-dependent full kernels (shadow_temporal, shadow_sun_rt,
+/// subsurface_walk_glass) and the texture-transform raster forms chosen by fragment function (the visibility alpha and overflow shadow
+/// receiver variants; their vertex-colour forms carry constant 27).  Each name is used only by the form the owner awaits (the cheap
+/// kernels and the plain variants have other functions).
+[[nodiscard]] bool unionKeyedFormDesc(const pipe::PipelineDesc& desc);
+[[nodiscard]] std::span<const std::string_view> unionOwnerFunctionForms();
 
 /// Compute descriptor of one of the three kernels: the shape of mesh_renderer.cpp's kernelDesc plus exactly one function
 /// constant, index 28 (TRANSPARENCY) = `listBits` (TRANSPARENT_LIST_BITS for a frame without a routed instance; ticket 24: the

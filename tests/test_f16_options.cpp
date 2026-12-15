@@ -220,6 +220,7 @@ const std::vector<CorruptName>& transparencyCorrupt() {
         {"drawn-held", 20},    // F16 R7 residual review 2: the control of "nothing drawn routed is re-held"
         {"held-unroute", 21},  // F16 R7 residual review N1: the control of "a held BLEND add keeps a routed drawn record whole"
         {"rebuild-unroute", 22}, // F16 R7 final review 2: the control of "a run-time rebuild keeps N1's whole hold"
+        {"union-unwaited", 23},  // F16.46 (WP UNION): the control of "a union-moving held delta waits for the union-keyed owners"
     };
     return table;
 }
@@ -459,7 +460,7 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
         TRANSPARENCY_CORRUPT_ALWAYS_PRESENT, TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, TRANSPARENCY_CORRUPT_TT_GRADIENT,
         TRANSPARENCY_CORRUPT_LAG_NO_RESET, TRANSPARENCY_CORRUPT_FOOTPRINT_LIT, TRANSPARENCY_CORRUPT_STACK_RASTER,
         TRANSPARENCY_CORRUPT_NO_FULL_TWINS, TRANSPARENCY_CORRUPT_DRAWN_HELD, TRANSPARENCY_CORRUPT_HELD_UNROUTE,
-        TRANSPARENCY_CORRUPT_REBUILD_UNROUTE};
+        TRANSPARENCY_CORRUPT_REBUILD_UNROUTE, TRANSPARENCY_CORRUPT_UNION_UNWAITED};
     REQUIRE(transparencyConstants.size() == transparencyCorrupt().size());
     for (size_t i = 0; i < transparencyCorrupt().size(); ++i) {
         const CorruptName& c = transparencyCorrupt()[i];

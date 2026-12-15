@@ -18,6 +18,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_check.h"
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
@@ -132,6 +133,11 @@ public:
     /// the lane only requests -- holds the previous base's final twin until the new one is final (counted, attributed drawn or neutral)
     /// instead of missing.
     [[nodiscard]] pipe::PipelineHandle serve(OverflowSkipCache& cache, pipe::PipelineHandle base, bool baseIntended = true);
+    /// F16.46 (WP UNION): whether serve(base) on this frame would encode a final twin or need none: true when the skip does not run on an
+    /// armed owner (not armed, the control, no skip this frame) or the twin of `base` for the frame's list bits is final.  Requests that
+    /// twin as serve would.  The owners' accept test of FeaturePipelines::serve: after a union that changed unheld, a final new base whose
+    /// twin still compiles does not replace the last final base (whose twin serves) -- no hold of a twin with other constants.
+    [[nodiscard]] bool twinReadyFor(OverflowSkipCache& cache, pipe::PipelineHandle base);
     [[nodiscard]] bool ready(const OverflowSkipCache& cache) const;
     [[nodiscard]] bool served() const { return served_; }
     [[nodiscard]] u64 misses() const { return misses_; }
@@ -204,6 +210,14 @@ public:
     /// Second closing review, item 1: `base` joins laterBases() (also when the value is skipped as unreachable), so prewarm() requests
     /// and readyFor() requires its twins of the gate's values too (a value the load did not reach is requested at run time).
     void prewarmTwin(OverflowSkipCache& cache, pipe::PipelineHandle base, u32 listBits);
+    /// F16.46 (WP UNION): `base` joins laterBases() without any request or wait: the owner's base for the target union of a held delta
+    /// that moves the pipeline union (the union-keyed owners' prewarm, Engine::f16UnionOwnersReady).  prewarm() then requests its twins
+    /// of the gate's values and readyFor() requires them, so the half that releases the delta waits for them.  Nothing when the owner is
+    /// not armed, under the control or for an invalid base (the frame's skip never runs or encodes the base by design).
+    void addLaterBase(pipe::PipelineHandle base) {
+        if (!armed_ || control_ || base == pipe::INVALID_PIPELINE) return;
+        if (std::find(laterBases_.begin(), laterBases_.end(), base) == laterBases_.end()) laterBases_.push_back(base);
+    }
     /// F16 R7: a scene load.  The next setHoldKey() is adopted by the load prewarm's hold only; a hold an earlier frame recorded under
     /// another key is dropped by it (second review, finding 2).
     void resetHoldKey() { keyed_ = false; }

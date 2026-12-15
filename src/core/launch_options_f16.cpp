@@ -96,7 +96,7 @@ bool parseDirectory(std::string_view arg, F16ArgReader& reader, std::string& tar
 // --debug-transmission-route; the transparency-bench predicate.
 
 // 02's TRANSPARENCY_CORRUPT_* indices in the ticket's order (the parser-index doctest pins every name and number).
-constexpr std::array<NamedValue, 22> kTransparencyCorrupt{{
+constexpr std::array<NamedValue, 23> kTransparencyCorrupt{{
     {"unsorted", TRANSPARENCY_CORRUPT_UNSORTED},
     {"overflow-opaque", TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE},
     {"sun", TRANSPARENCY_CORRUPT_SUN},
@@ -119,6 +119,7 @@ constexpr std::array<NamedValue, 22> kTransparencyCorrupt{{
     {"drawn-held", TRANSPARENCY_CORRUPT_DRAWN_HELD},       // F16 R7 residual review 2: test only (20)
     {"held-unroute", TRANSPARENCY_CORRUPT_HELD_UNROUTE},   // F16 R7 residual review N1: test only (21)
     {"rebuild-unroute", TRANSPARENCY_CORRUPT_REBUILD_UNROUTE}, // F16 R7 final review 2: test only (22)
+    {"union-unwaited", TRANSPARENCY_CORRUPT_UNION_UNWAITED},   // F16.46 (WP UNION): test only (23)
 }};
 
 constexpr std::array<NamedValue, 4> kTransmission{{

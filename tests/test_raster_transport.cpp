@@ -877,7 +877,7 @@ bool hostOk(const HostCode& h) {
            bodyAfter(h.raster, "boolTransparencyPasses::rasterTransportServable()const{") ==
                "return!transparencyNeedsPyramid(listBits_)||(pyramid_!=nullptr&&pyramid_->present());" &&
            bodyAfter(h.raster, "boolTransparencyPasses::rasterTransportReadyFor(u32listBits)const{") ==
-               "return!transparencyNeedsPyramid(listBits)||(pyramid_!=nullptr&&pyramid_->pipelinesFinal());" &&
+               "return!transparencyNeedsPyramid(listBits)||(pyramid_!=nullptr&&pyramid_->pipelinesGateReady());" && // review round 3 (LIT)
            bodyAfter(h.raster, "voidTransparencyPasses::declareRasterTransportRead(TransparencyDrawRefs&reads){") ==
                "reads.pyramid=present()&&pyramid_!=nullptr&&pyramid_->present()?pyramid_->texture():rg::TextureRef{};pyramidRef_=reads.pyramid;" &&
            bodyAfter(h.raster, "voidTransparencyPasses::bindRasterTransport(rg::PassContext&ctx)const{") ==

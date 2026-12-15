@@ -591,14 +591,15 @@ const char* const PREWARM_SELECT =
     "pair.indexed=pipelines_.request(transparencyLitRtIndexedDesc(mask,listBits));}"
     "else{pair.mesh=pipelines_.request(transparencyLitMeshDesc(mask,listBits));"
     "pair.indexed=pipelines_.request(transparencyLitIndexedDesc(mask,listBits));}";
+// F16.46 (WP UNION): the pair the frame draws (servedLitPipelines: a final superset while the exact pair compiles after a union shrink).
 const char* const CREATE_BODY =
-    "if(rt_==nullptr)return;constLitPipelines*pair=litPipelines();"
+    "if(rt_==nullptr)return;constLitPipelines*pair=servedLitPipelines();"
     "if(pair==nullptr||pipelines_.render(pair->mesh)==nullptr||pipelines_.render(pair->indexed)==nullptr)return;"
     "if(!rtMesh_)rtMesh_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"
     "if(!rtIndexed_)rtIndexed_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"
     "rtMesh_->createTables(pair->mesh);rtIndexed_->createTables(pair->indexed);";
 const char* const PREPARE_BODY =
-    "if(rt_==nullptr||!drawEncoded())return;createSunRayTables();constLitPipelines*pair=litPipelines();"
+    "if(rt_==nullptr||!drawEncoded())return;createSunRayTables();constLitPipelines*pair=servedLitPipelines();"
     "if(pair==nullptr||!rtMesh_||!rtIndexed_)throwstd::logic_error();rtMesh_->prepare(slot,pair->mesh);"
     "rtIndexed_->prepare(slot,pair->indexed);";
 const char* const BIND_BODY =

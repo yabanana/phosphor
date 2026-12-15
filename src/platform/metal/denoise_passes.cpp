@@ -5,6 +5,7 @@
 #include "platform/metal/feature_pipelines.h"
 #include "rendergraph/pass_context.h"
 #include "core/log.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <array>
 #include <cstring>
 #include <cstdio>
@@ -60,6 +61,7 @@ struct DenoisePasses::Impl {
     std::array<Signal,Signals> signal{};
     std::array<u64,Signals> revisions{};
     Impl(MetalContext& context,PipelineCache& p,const LaunchOptions& o):c(context),pipelines(p),options(o){
+        features.setExactLobes(MATERIAL_FEATURE_TRANSMISSION); // F16.46 (WP UNION): reserve() sizes the specular history from TRANSMISSION
         if(const char* value=std::getenv("PHOSPHOR_DIAGNOSTIC_DENOISE_HISTORY");value&&std::strcmp(value,"1")==0){
             if(!o.debugLighting)throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DENOISE_HISTORY=1 requires --debug-lighting N");
             diagnosticHistory=true;
@@ -314,6 +316,8 @@ void DenoisePasses::invalidateAll(const char* reason){impl_->invalidate(reason);
 rg::TextureRef DenoisePasses::addSignal(rg::RenderGraph& g,u32 s,rg::TextureRef r,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->add(g,s,r,m,b,metadata,false,lobeGuide);}
 void DenoisePasses::configureLobe(u32 featureMask,bool enable){impl_->lobeMask=featureMask;impl_->lobeWanted=enable;}
 void DenoisePasses::prewarmLobe(u32 featureMask){impl_->prewarmLobe(featureMask);}
+bool DenoisePasses::lobeReady(u32 featureMask){auto& i=*impl_; // review round 1 (T3): the portable body (renderer/union_owner_readiness.h)
+    return union_owners::denoiseLobeReady(i.pipelines,i.features,featureMask,[&](const char* name){return i.lobeKernelDesc(name);});}
 bool DenoisePasses::lobeKernelsActive()const{return impl_->lobeActive;}
 std::array<rg::TextureRef,3> DenoisePasses::addDiffuseSignals(rg::RenderGraph& g,std::array<rg::TextureRef,3> r,rg::TextureRef m,rg::BufferRef b,bool withDI){return impl_->addDiffuse(g,r,m,b,withDI);}
 void DenoisePasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}u64 DenoisePasses::version()const{return impl_->graphVersion;}

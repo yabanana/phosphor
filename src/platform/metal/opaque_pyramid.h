@@ -43,6 +43,9 @@ public:
     void prewarm(bool loading);
     /// F16 ticket 26: both pipelines are requested and final (prepareFrame's readiness; the BLEND gate reads it between two updates).
     [[nodiscard]] bool pipelinesFinal() const;
+    /// F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's pyramid term -- both pipelines final, failed or usable under fallbackOnly
+    /// (PipelineCache::gateReady); the presence keeps pipelinesFinal (directive R20).
+    [[nodiscard]] bool pipelinesGateReady() const;
 
     /// Once per frame, before the graph key is built: updates the state (R20 presence) and uploads the parameter of every level
     /// (`corrupt` is OPAQUE_PYRAMID_CORRUPT_*, --debug-opaque-pyramid-corrupt).  `width` x `height` is the logical render size.

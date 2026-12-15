@@ -14,6 +14,7 @@
 #include "renderer/gpu_scene_layout.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 
 #include <algorithm>
 #include <cstring>
@@ -370,13 +371,21 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     featureUnion_ = store.featureUnion();
     pipelineUnion_ = store.pipelineFeatureUnion();
     // F15.1 (ticket 22): the texture-transform marker rides on the mask handed to serve (featureUnion_ stays the lobe union).
-    const pipe::PipelineHandle served = featurePipelines_.serve(
-        pipelines_, genericOnly_ ? 1000u : variantIndex_, handle, pipelineUnion_, [&] {
-            return genericOnly_ ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb)
-                                : pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt_);
-        });
-    usingFallback_ = genericOnly_ || !pipelines_.isFinal(served);
-    pipeline_ = pipelines_.render(served);
+    const auto forwardDesc = [&] {
+        return genericOnly_ ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb) : pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt_);
+    };
+    if (forwardEncoded_) {
+        const pipe::PipelineHandle served = featurePipelines_.serve(pipelines_, genericOnly_ ? 1000u : variantIndex_, handle, pipelineUnion_, forwardDesc);
+        usingFallback_ = genericOnly_ || !pipelines_.isFinal(served);
+        pipeline_ = pipelines_.render(served);
+    } else {
+        // F16.46 (WP UNION) review round 1 (R5): the visibility path never encodes this pipeline (the engine's Forward pass needs no mesh
+        // path, MeshRenderer's phase-A ICB fallback no visibility path): the requests serve() would make (the report's request and
+        // archive counters unchanged), no serve -- no fallback use counted for a pipeline nothing draws -- and the union-0 handle bound.
+        featurePipelines_.requestServed(pipelines_, genericOnly_ ? 1000u : variantIndex_, pipelineUnion_, forwardDesc);
+        usingFallback_ = false;
+        pipeline_ = pipelines_.render(handle);
+    }
     if (!pipeline_) pipeline_ = pipelines_.render(generic_);
 
     // Triangles of every live instance (off draws all of them; on draws the
@@ -385,6 +394,11 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     const auto gpuBuckets = store.gpuBuckets();
     for (size_t i = 0; i < gpuBuckets.size(); ++i) lastTriangles_ += gpuBuckets[i].indexCount / 3 * store.buckets()[i].count;
     return bytes;
+}
+
+bool SceneRenderer::unionPipelinesReady(u32 target) {
+    // prepareFrame's serve: the same slot and union-0 descriptor (the variant it chose last).  Review round 1 (T3): the portable body.
+    return union_owners::forwardReady(pipelines_, featurePipelines_, forwardEncoded_, genericOnly_, variantIndex_, salt_, target);
 }
 
 void SceneRenderer::addPassesToGraph(rg::RenderGraph& graph, GpuDrivenMode mode,

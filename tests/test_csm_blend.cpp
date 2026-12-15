@@ -522,7 +522,8 @@ bool hostRulesHold(const std::string& cpp, const std::string& header) {
     const std::string blendLine =
         "blended=shadowCoverageActivates(materials[instance.materialIndex].flags,materials[instance.materialIndex].baseColor[3]);";
     const std::string request = "if(coverageRequested)requestTransmitPipelines();";
-    const std::string ready = "coverageMap=!coverageRequested||(pipelines.isFinal(transmitIndexed)&&pipelines.isFinal(transmitMesh));";
+    // F16.46 (WP UNION) review round 3 (LIT): final, failed or usable under fallbackOnly (PipelineCache::gateReady), never a plain fallback.
+    const std::string ready = "coverageMap=!coverageRequested||(pipelines.gateReady(transmitIndexed)&&pipelines.gateReady(transmitMesh));";
     const std::string corruption =
         "params.corruption=shadowCorruption(options.debugLightingCorrupt,settings.mode==ShadowTechnique::Cascaded,options.debugTransparencyCorrupt);";
     const std::string accessor =
@@ -565,7 +566,7 @@ TEST_CASE("F16 18b: the host activation, request, readiness and corruption lines
                                           "bool wantTransmissive=transmissive && settings.mode==ShadowTechnique::Cascaded;"),
                               header));
     // Canary: a fallback counted as ready.
-    CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "pipelines.isFinal(transmitMesh));", "pipelines.available(transmitMesh));"), header));
+    CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "pipelines.gateReady(transmitMesh));", "pipelines.available(transmitMesh));"), header));
     // Canary: an alpha-0 caster activating the map.
     CHECK_FALSE(hostRulesHold(replaceOnce(cpp, "shadowCoverageActivates(materials[instance.materialIndex].flags,materials[instance.materialIndex].baseColor[3]);",
                                           "shadowCasterCoverage(materials[instance.materialIndex].flags);"),

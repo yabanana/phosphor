@@ -15,7 +15,10 @@
 #include "core/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
+#include "pipeline/forward_variants.generated.h"
+#include "pipeline/forward_variants.h"
 #include "renderer/blend_gate.h"
+#include "renderer/feature_serve.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_extension_pack.h"
@@ -592,6 +595,65 @@ TEST_CASE("F16 R7 review 1b: an overflow-skip hold never crosses a change of the
     }
 }
 
+TEST_CASE("F16.46 (WP UNION): addLaterBase makes readyFor wait for the target base's twins, requested by prewarm and never waited for") {
+    SkipCache cache;
+    const pipe::PipelineHandle base   = cache.addBase(receiverBase(TRANS));
+    const pipe::PipelineHandle target = cache.addBase(receiverBase(TRANS | SHEEN));
+    OverflowSkipPipelines owner("Material lighting receivers");
+    owner.addLaterBase(target); // not armed: nothing
+    CHECK(owner.laterBases().empty());
+    owner.request(cache, base, true); // a load: armed, the base's twin waited for
+    REQUIRE(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    owner.addLaterBase(target);
+    owner.addLaterBase(target); // once
+    CHECK(owner.laterBases().size() == 1u);
+    CHECK_FALSE(owner.readyFor(cache, TRANSPARENCY_BLEND)); // the target base's twin is not requested yet
+    const u32 waits = cache.waits;
+    owner.prewarm(cache, TRANSPARENCY_BLEND);
+    CHECK(cache.waits == waits); // requested, never waited for (no frame stalls)
+    const pipe::PipelineHandle twin = cache.lastRequested;
+    REQUIRE(twin != target);
+    CHECK_FALSE(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    cache.finals.insert(twin);
+    CHECK(owner.readyFor(cache, TRANSPARENCY_BLEND));
+    owner.addLaterBase(pipe::INVALID_PIPELINE); // ignored
+    CHECK(owner.laterBases().size() == 1u);
+    // The overflow-opaque control encodes the base by design: nothing joins.
+    SkipCache control;
+    const pipe::PipelineHandle controlBase = control.addBase(receiverBase(TRANS));
+    OverflowSkipPipelines negative("Material lighting receivers");
+    negative.request(control, controlBase, false);
+    negative.setFrame(true, true, true);
+    negative.addLaterBase(control.addBase(receiverBase(TRANS | SHEEN)));
+    CHECK(negative.laterBases().empty());
+}
+
+TEST_CASE("F16.46 (WP UNION): twinReadyFor -- the overflow owners' accept test of a new base after a union that changed unheld") {
+    SkipCache cache;
+    const pipe::PipelineHandle base  = cache.addBase(receiverBase(TRANS | SHEEN));
+    const pipe::PipelineHandle shrunk = cache.addBase(receiverBase(TRANS));
+    OverflowSkipPipelines owner("Material lighting receivers");
+    CHECK(owner.twinReadyFor(cache, shrunk)); // not armed: no twin needed
+    owner.request(cache, base, true);           // armed (a load)
+    owner.setListBits(TRANSPARENCY_BLEND);
+    owner.setFrame(false, false, true);
+    CHECK(owner.twinReadyFor(cache, shrunk)); // no skip this frame: the base itself is encoded
+    owner.setFrame(true, false, true);
+    const u32 waits = cache.waits;
+    CHECK(owner.twinReadyFor(cache, base));    // the load's twin is final
+    CHECK_FALSE(owner.twinReadyFor(cache, shrunk)); // requested as serve would, not final yet
+    CHECK(cache.waits == waits);                // never waited for
+    const pipe::PipelineHandle twin = cache.lastRequested;
+    REQUIRE(twin != shrunk);
+    CHECK_FALSE(owner.twinReadyFor(cache, shrunk));
+    CHECK(cache.lastRequested == twin); // one request per (base, list bits)
+    cache.finals.insert(twin);
+    CHECK(owner.twinReadyFor(cache, shrunk));
+    CHECK(owner.twinReadyFor(cache, pipe::INVALID_PIPELINE));
+    owner.setFrame(true, true, true); // the overflow-opaque control encodes the base by design
+    CHECK(owner.twinReadyFor(cache, cache.addBase(receiverBase(TRANS | MATERIAL_FEATURE_VOLUME))));
+}
+
 TEST_CASE("F16 R7 review 2: the lobe guide latch is monotonic within a scene load and reset by the next one") {
     LobeGuideLatch latch;
     CHECK(latch.update(1u, 0u, TRANS) == 0u); // a routed-only load: no guide
@@ -1061,7 +1123,7 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
     CHECK(countOf(store, "constboolnewlyBlend=(in.flags&MATERIAL_FLAG_BLEND)&&!(cur.flags&MATERIAL_FLAG_BLEND)&&!blendedBeforeBuild(idx);") == 1u);
     // R7 residual review: generalised -- a routed form added and not covered (routeFormAdded needs `in` routed: un-routing never holds).
     CHECK(countOf(store, "constu32after=unionReplacing(cur,in);h.routeHold=materialUses_[idx]>0u&&added&&!routeCovered(in,after)&&!drawnCovered(in,after);") == 1u);
-    CHECK(countOf(store, "h.hold=newlyBlend&&(!blendCovered(after)||h.routeHold);") == 1u);
+    CHECK(countOf(store, "h.hold=newlyBlend&&(!blendCovered(after,&in)||h.routeHold);") == 1u); // F16.46 review round 1: the record (rebuild growth)
     CHECK(countOf(store, "return!routed(cur)||(routedVolume(in)&&!routedVolume(cur))||(pipelineFeatures(in)&~pipelineFeatures(cur))!=0u;") == 1u);
     // The Transparency lit pair of TRANSPARENCY_BLEND is waited for at a routed load; the denoiser's lobe kernels of a run-time guide too.
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
@@ -1210,7 +1272,8 @@ TEST_CASE("F16 R7 closing review 1: the visibility load prewarms the full-union 
     CHECK(oit.find(arm) < oit.find(full));
     // The prewarm requests the slot and mask the frame serves (prepareFrame's fallback without DECALS).
     CHECK(countOf(vis, "constpipe::PipelineHandlefallbackBase=subsurface_?fallbackSss_:fallback_;"
-                       "servedFallback_=features_.serve(pipelines_,112+so,fallbackBase,fallbackShade,[&]{returnfallbackDesc(sssOutput());});") == 1u);
+                       "servedFallback_=features_.serve(pipelines_,112+so,fallbackBase,fallbackShade,[&]{returnfallbackDesc(sssOutput());},"
+                       "[&](pipe::PipelineHandleh){returndecalExact||overflowSkip_.twinReadyFor(skipAdapter,h);});") == 1u);
     CHECK(countOf(vis, "constpipe::PipelineHandlebase=features_.request(pipelines_,112+f.so,shadeMask,[&]{returnfallbackDesc(f.sss);});") == 1u);
     CHECK(countOf(vis, "constu32mask=forceAllLobes_&&store.featureUnion()!=0u?MATERIAL_FEATURES_ALL:store.featureUnion();") == 2u);
 }
@@ -1840,7 +1903,122 @@ TEST_CASE("F16 R7 third closing review 2: --debug-pipeline-delay publishes the c
     CHECK(countOf(cache, "voidPipelineCache::waitAllReady(){registry_.expediteAll();") == 1u);
     CHECK(countOf(cache, "registry_.expediteAll();for(;;){if(queue_)queue_->waitIdle();") == 1u); // waitAllFinal
     CHECK(countOf(engine, "pipelineOptions.publishDelay=options_.debugPipelineDelay;") == 1u);
-    CHECK(countOf(engine, "pipelineOptions.publishDelayChosen=&transparencyBlendFormDesc;") == 1u);
+    CHECK(countOf(engine, "pipelineOptions.publishDelayChosen=options_.debugPipelineDelayUnion?&unionKeyedFormDesc:&transparencyBlendFormDesc;") == 1u);
+}
+
+TEST_CASE("F16.46 (WP UNION): --debug-pipeline-delay-scope union selects the feature-union owners' pipelines, never a BLEND form") {
+    // The chooser: a feature-union specialisation (pipe::forward::servedDesc) that is not a BLEND form.
+    const pipe::PipelineDesc base = receiverBase(0u);
+    CHECK_FALSE(unionKeyedFormDesc(base));                                            // union 0: the owners' base
+    CHECK(unionKeyedFormDesc(pipe::forward::servedDesc(base, SHEEN)));                // a lobe
+    CHECK(unionKeyedFormDesc(pipe::forward::servedDesc(base, FEATURE_UNION_TEXTURE_TRANSFORM)));
+    CHECK(unionKeyedFormDesc(pipe::forward::servedDesc(base, FEATURE_UNION_VERTEX_COLOR)));
+    CHECK_FALSE(unionKeyedFormDesc(pipe::forward::servedDesc(base, FEATURE_UNION_DECALS))); // not a pipeline-union bit
+    const std::optional<pipe::PipelineDesc> twin = overflowSkipDesc(pipe::forward::servedDesc(base, TRANS | SHEEN), TRANSPARENCY_BLEND);
+    REQUIRE(twin.has_value());
+    CHECK(transparencyBlendFormDesc(*twin));
+    CHECK_FALSE(unionKeyedFormDesc(*twin)); // the skip twin of a specialised base: the blend scope's
+    pipe::PipelineDesc lit = pipe::forward::servedDesc(base, SHEEN);
+    lit.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, TRANSPARENCY_BLEND | TRANSPARENCY_FRAGMENT);
+    CHECK_FALSE(unionKeyedFormDesc(lit)); // a lit pair's shape
+    CHECK_FALSE(unionKeyedFormDesc(transparentCandidateKernelDesc(KERNEL_MESHLET_TCAND_COUNT, TRANSPARENCY_BLEND)));
+    CHECK_FALSE(unionKeyedFormDesc(transparentCandidateKernelDesc(KERNEL_TRANSPARENT_ORDER_SORT, TRANSPARENCY_FRAGMENT)));
+    // Review round 2 (D2): the awaited forms without a feature constant, by function -- the full transmission kernels, the glass walk and
+    // the texture-transform raster forms -- never their cheap or plain twins, never a BLEND form.
+    const auto named = [](const char* fn, bool raster) {
+        pipe::PipelineDesc d;
+        d.kind      = raster ? pipe::PipelineKind::Render : pipe::PipelineKind::Compute;
+        d.functions = raster ? std::array<std::string, 3>{"forward_surface_vs", fn, ""} : std::array<std::string, 3>{fn, "", ""};
+        return d;
+    };
+    for (const char* fn : {"shadow_temporal", "shadow_sun_rt", "subsurface_walk_glass"}) {
+        CAPTURE(fn);
+        CHECK(unionKeyedFormDesc(named(fn, false)));
+    }
+    for (const char* fn : {"visibility_alpha_tt_fs", "visibility_alpha_lit_tt_fs", "forward_shadow_receiver_tt_fs"}) {
+        CAPTURE(fn);
+        CHECK(unionKeyedFormDesc(named(fn, true)));
+        pipe::PipelineDesc blend = named(fn, true);
+        blend.constant(pipe::forward::gen::kTransparencyConstantIndex, pipe::ConstantType::UInt, TRANSPARENCY_BLEND);
+        REQUIRE(transparencyBlendFormDesc(blend));
+        CHECK_FALSE(unionKeyedFormDesc(blend)); // a BLEND form stays the blend scope's
+    }
+    for (const char* fn : {"shadow_temporal_scalar", "shadow_sun_rt_lite", "subsurface_walk", "shadow_filter"}) {
+        CAPTURE(fn);
+        CHECK_FALSE(unionKeyedFormDesc(named(fn, false)));
+    }
+    for (const char* fn : {"visibility_alpha_fs", "visibility_alpha_lit_fs", "forward_shadow_receiver_fs"}) {
+        CAPTURE(fn);
+        CHECK_FALSE(unionKeyedFormDesc(named(fn, true)));
+    }
+    // Each name is the very literal its owner requests (a renamed function would leave its wait undelayed).
+    const std::string shadows = readSource("src/platform/metal/shadow_passes.cpp"), mesh = readSource("src/platform/metal/mesh_renderer.cpp");
+    const std::string vis = readSource("src/platform/metal/visibility_renderer.cpp"), owners = readSource("src/renderer/union_owner_readiness.h");
+    CHECK(unionOwnerFunctionForms().size() == 6u);
+    for (const std::string_view fn : unionOwnerFunctionForms()) {
+        const std::string quoted = "\"" + std::string(fn) + "\"";
+        CAPTURE(quoted);
+        const bool requested = shadows.find(quoted) != std::string::npos || mesh.find(quoted) != std::string::npos || vis.find(quoted) != std::string::npos;
+        CHECK(requested);
+    }
+    CHECK(owners.find("kernel(\"shadow_temporal\", false)") != std::string::npos);
+    CHECK(owners.find("kernel(\"shadow_sun_rt\", true)") != std::string::npos);
+    // The registry with the union chooser: the specialisation is delayed, the twin and the base are not.
+    int objects[3] = {};
+    pipe::PipelineRegistry reg(8);
+    reg.setPublishDelay(4u, &unionKeyedFormDesc);
+    const pipe::PipelineDesc spec = pipe::forward::servedDesc(base, TRANS | SHEEN);
+    const pipe::PipelineHandle hs = reg.add(pipe::pipelineKey(spec), spec), ht = reg.add(pipe::pipelineKey(*twin), *twin),
+                               hb = reg.add(pipe::pipelineKey(base), base);
+    for (const auto& [h, i] : {std::pair{hs, 0}, std::pair{ht, 1}, std::pair{hb, 2}}) {
+        pipe::Completion c;
+        c.handle = h;
+        c.object = &objects[i];
+        reg.post(c);
+    }
+    reg.advanceFrame();
+    reg.drain();
+    CHECK(reg.isFinal(ht));
+    CHECK(reg.isFinal(hb));
+    CHECK_FALSE(reg.isFinal(hs));
+    for (int f = 0; f < 3; ++f) {
+        reg.advanceFrame();
+        reg.drain();
+    }
+    CHECK_FALSE(reg.isFinal(hs));
+    reg.advanceFrame();
+    reg.drain();
+    CHECK(reg.isFinal(hs)); // 1 + 4 frame drains
+    // The option: blend by default, union only with a delay, never with --pipeline-sync, nothing else accepted.
+    const auto parse = [](std::vector<const char*> args, LaunchOptions& out, std::string& error) {
+        args.insert(args.begin(), "phosphor");
+        out = LaunchOptions{};
+        return parseLaunchOptions(static_cast<int>(args.size()), args.data(), 8, out, error);
+    };
+    LaunchOptions o;
+    std::string error;
+    REQUIRE(parse({"--debug-pipeline-delay", "12"}, o, error));
+    CHECK_FALSE(o.debugPipelineDelayUnion);
+    REQUIRE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "union"}, o, error));
+    CHECK(o.debugPipelineDelayUnion);
+    CHECK(o.debugPipelineDelay == 12u);
+    REQUIRE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "blend"}, o, error));
+    CHECK_FALSE(o.debugPipelineDelayUnion);
+    CHECK_FALSE(parse({"--debug-pipeline-delay-scope", "union"}, o, error));
+    CHECK(error.find("needs --debug-pipeline-delay") != std::string::npos);
+    CHECK(parse({"--debug-pipeline-delay-scope", "blend"}, o, error)); // the default, spelled out
+    error.clear();
+    CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "owners"}, o, error));
+    CHECK(error == "--debug-pipeline-delay-scope: expected blend or union, got 'owners'"); // review round 2 (D3): named, not silent
+    CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope"}, o, error));
+    CHECK(error == "--debug-pipeline-delay-scope requires a value");
+    CHECK_FALSE(parse({"--debug-pipeline-delay", "12", "--debug-pipeline-delay-scope", "union", "--pipeline-sync"}, o, error));
+    CHECK(error.find("--pipeline-sync") != std::string::npos);
+    // The engine: the chooser follows the scope; the scope line only under the union scope (the blend runs print what they printed).
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    REQUIRE_FALSE(engine.empty());
+    CHECK(countOf(engine, "pipelineOptions.publishDelayChosen=options_.debugPipelineDelayUnion?&unionKeyedFormDesc:&transparencyBlendFormDesc;") == 1u);
+    CHECK(countOf(engine, "if(options_.debugPipelineDelayUnion)std::printf(\"PIPELINE-DELAY-SCOPEunion\\n\");") == 1u);
 }
 
 TEST_CASE("F16 R7 residual review: expediteAll exempts only the entries that exist; the delay rejects --pipeline-sync and is logged") {
@@ -2629,10 +2807,31 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         CHECK(h.w.store.rasterTransportInstances() == 1u);
         CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN));
     }
-    SUBCASE("a BLEND add that adds no routed form still strips BLEND only (ticket 22)") {
+    SUBCASE("a BLEND add that adds no routed form and changes no pipeline bit still strips BLEND only (ticket 22)") {
         HoldScene h;
         h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.5f}; });
         syncChecked(h.w);
+        REQUIRE(h.slabFeatures() == COAT);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        h.w.store.setBlendGate(false);
+        h.w.edit(h.slab, MaterialAlphaMode::Blend);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.slabFeatures() == COAT); // the same pipeline bits: applied as they were, BLEND held
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+    }
+    SUBCASE("F16.46 (WP UNION) review round 3 (V): a BLEND add that adds a lobe the union has strips BLEND only (ticket 22)") {
+        // Review round 2 held any lobe difference whole.  A lobe the edit ADDS that the union already has stays in the union whatever
+        // leaves it later, the stripped record carrying it (seed 109135's class is a REMOVAL, the subcase below): ticket 22's strip.
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; }); // COAT in the union already
+        syncChecked(h.w);
+        REQUIRE((h.w.store.featureUnion() & COAT) == COAT);
+        REQUIRE(h.slabFeatures() == 0u);
+        const u32 before = h.w.store.pipelineFeatureUnion();
         h.w.store.setBlendGate(false);
         editLibrary(h.w, h.slab, [](MaterialDescription& d) {
             d.base.alphaMode = MaterialAlphaMode::Blend;
@@ -2640,9 +2839,111 @@ TEST_CASE("F16 R7 residual review 1: BLEND gate closed, routed half open -- a he
         });
         syncChecked(h.w);
         CHECK(h.w.store.heldBlendMaterialCount() == 1u);
-        CHECK(h.slabFeatures() == COAT); // not routed: the features apply, BLEND is held
+        CHECK(h.slabFeatures() == COAT); // the strip: COAT applied, BLEND held
         CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat.reset(); }); // the other COAT leaves: the slab keeps it
+        syncChecked(h.w);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == COAT);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
     }
+    SUBCASE("F16.46 (WP UNION) review round 2: a BLEND add that removes a lobe is held whole even when the union does not move") {
+        // Ticket 22 stripped BLEND alone here and removed COAT, the union unchanged at the moment of the edit -- through another record's
+        // COAT, which may leave later in the same sync (the second 100k soak, seed 109135: a held own slot applied by the re-apply, then
+        // freed by its entity's hide), so the strip's removal moved the union under closed halves.  The rule is the build's
+        // (buildHoldsWhole): a removed bit holds the edit whole (review round 3, V: an added bit the union has does not, above).
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.5f}; });
+        syncChecked(h.w);
+        REQUIRE(h.slabFeatures() == COAT);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat.reset();
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.slabFeatures() == COAT); // held whole: the drawn record keeps COAT
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat.reset(); }); // the other COAT leaves: the slab's keeps it
+        syncChecked(h.w);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        h.w.store.setBlendGate(true);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == 0u);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
+    }
+    SUBCASE("F16.46 (WP UNION): a BLEND add whose other bits move the union is held whole, the union with it") {
+        // Before WP UNION the strip-only rule applied COAT at once (the union moved unheld while BLEND waited): the union-keyed owners
+        // then served a union nothing had found final.
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        syncChecked(h.w);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        REQUIRE((before & COAT) == 0u);
+        h.w.store.setBlendGate(false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat = ClearcoatBlock{0.5f};
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldBlendMaterialCount() == 1u);
+        CHECK(h.slabFeatures() == 0u); // held whole: COAT waits with BLEND
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == before);
+        CHECK(h.w.store.releasedPipelineUnion() == (before | COAT));
+        // A gate that covers the union the edit leaves releases it whole.
+        h.w.store.setBlendGate(true, before | COAT);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == COAT);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
+        CHECK(h.w.store.pipelineFeatureUnion() == (before | COAT));
+    }
+}
+
+TEST_CASE("F16.46 (WP UNION): an own blended record that moves the union is held as a placement, released whole with the union") {
+    // Before WP UNION the fresh own slot took the record with BLEND stripped and its SHEEN applied at once: the union moved unheld under
+    // the union-keyed owners (and an exact-union gate that only covered the current union).
+    HoldScene h;
+    const u32 before = h.w.store.pipelineFeatureUnion();
+    REQUIRE((before & SHEEN) == 0u);
+    const u32 live = h.w.store.instanceCount();
+    h.w.store.setBlendGate(true, before); // the owners are ready for the current union only
+    const EntityID e = h.w.instance(h.slab);
+    {
+        MaterialComponent mc{};
+        mc.blend     = true;
+        mc.extension = std::make_shared<MaterialDescription>(describe(Row{"own", true, false, false, SHEEN}));
+        h.w.ecs.addComponent(e, std::move(mc));
+    }
+    syncChecked(h.w);
+    CHECK(h.w.store.heldPlacementCount() == 1u);
+    CHECK(h.w.store.instanceCount() == live); // not drawn (never with the placeholder record)
+    CHECK(h.w.store.pipelineFeatureUnion() == before);
+    CHECK(h.w.store.releasedPipelineUnion() == (before | SHEEN));
+    CHECK(h.w.store.pendingRasterTransportInstances() == 0u); // not a routed placement
+    CHECK(h.w.store.heldBlendInstanceCount() == 1u);
+    syncChecked(h.w); // still covered for the current union only: held
+    CHECK(h.w.store.heldPlacementCount() == 1u);
+    h.w.store.setBlendGate(true, before | SHEEN);
+    syncChecked(h.w);
+    CHECK(h.w.store.heldEditCount() == 0u);
+    CHECK(h.w.store.instanceCount() == live + 1u);
+    CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN));
+    const u32 m = h.w.store.materialIndexOf(e);
+    REQUIRE(m < h.w.store.materials().size());
+    CHECK((h.w.store.materials()[m].flags & MATERIAL_FLAG_BLEND) != 0u);
+    CHECK((h.w.store.materials()[m].flags & (SHEEN << MATERIAL_FEATURE_SHIFT)) != 0u);
 }
 
 TEST_CASE("F16 R7 residual review 3: a texture-transform-only edit of a used routed material is held whole, marker included") {
@@ -3066,7 +3367,7 @@ TEST_CASE("F16 R7 residual review 7: an apply is a sync that applied a held delt
 TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held while the half is closed, then applied") {
     for (const std::string_view kind :
          {"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass",
-          "nb-liquid-rebuild"}) {
+          "nb-liquid-rebuild", "tt-new", "shrink", "trans-new"}) { // F16.46 (WP UNION): tt-new, shrink; review round 2 (D2): trans-new
         CAPTURE(kind);
         const bool noBlend = kind.starts_with("nb-"); // R7 residual review 2: a routed liquid from the load, nothing blended, nothing held
         // R7 residual review N1 (nb-glass) and final review 2 (nb-liquid-rebuild: then a rebuild while held): the nb layout, held by the
@@ -3090,11 +3391,15 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         sync();
         CHECK(store.rasterTransportInstances() == (noBlend ? 1u : 0u));
         CHECK(store.blendMaterialCount() == (noBlend ? 0u : store.blendMaterialCount()));
-        CHECK(transparentListBits(transparentListFacts(true, true, store)) == (noBlend ? (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT) : TRANSPARENCY_BLEND));
+        // Review round 2 (D2): trans-new loads without a transparent list (nothing blended, nothing routed).
+        const u32 bitsAtLoad = kind == "trans-new" ? 0u : (noBlend ? (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT) : TRANSPARENCY_BLEND);
+        CHECK(transparentListBits(transparentListFacts(true, true, store)) == bitsAtLoad);
         if (noBlend) CHECK_FALSE(transparentBlendFrameReachable(transparentListFacts(true, true, store)));
         const u32 unionAtLoad = store.featureUnion();
         const u32 pipelineAtLoad = store.pipelineFeatureUnion();
+        if (kind == "trans-new") CHECK(store.blendedInstanceCount() == 0u); // review round 2 (D2): no blended caster before the edit
         u32 heldSyncs = 0;
+        u32 unionWhileHeld = ~0u; // F16.46 (WP UNION): the pipeline union of the first held sync
         for (u32 update = 1; update <= 8u; ++update) {
             store.setRoutedBlendGate(update < 5u ? false : true); // closed for the edit (update 2) and two more syncs
             if (glass) store.setBlendGate(update >= 5u);          // nb-glass: the BLEND gate too (the edit adds no routed form)
@@ -3102,7 +3407,7 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
             bench.observeBlendGate(update, store.heldEditCount());
             bench.update(0.0f, ecs);
             sync();
-            if (store.heldEditCount() > 0u) ++heldSyncs;
+            if (store.heldEditCount() > 0u && heldSyncs++ == 0u) unionWhileHeld = store.pipelineFeatureUnion();
         }
         CHECK(heldSyncs == (noBlend && !glass ? 0u : 3u)); // updates 2, 3, 4; nb-spawn/rebuild: the drawn liquid re-placed or spawned at once
         CHECK_FALSE(bench.holdRouteMoved()); // R7 residual review N1: no held delta moved the route
@@ -3112,12 +3417,21 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
         CHECK(store.rasterTransportInstances() == (kind == "nb-spawn" ? 2u : store.rasterTransportInstances()));
         CHECK((bench.holdRebuildFrame() != 0u) == (kind == "nb-liquid-rebuild"));
         if (kind == "nb-liquid-rebuild") CHECK(bench.holdChecksAfterRebuild() == 2u); // the rebuild at update 3, held through updates 4 and 5
-        // No feature union change (sheen and tt: route-hold-carrier holds the bit from the load), except sheen-new's SHEEN.
-        const u32 added = kind == "sheen-new" ? MATERIAL_FEATURE_SHEEN : 0u;
-        CHECK(store.featureUnion() == (unionAtLoad | added));
+        // No feature union change (sheen and tt: route-hold-carrier holds the bit from the load), except sheen-new's SHEEN and (WP UNION)
+        // tt-new's marker; shrink's union loses SHEEN while the pane edit is held (the carrier's edit is not), then gets it back.
+        // Review round 2 (D2): trans-new's TRANSMISSION (no blended or transmissive material before the edit).
+        const u32 added = kind == "sheen-new" ? MATERIAL_FEATURE_SHEEN : kind == "tt-new" ? FEATURE_UNION_TEXTURE_TRANSFORM
+                        : kind == "trans-new" ? MATERIAL_FEATURE_TRANSMISSION : 0u;
+        if (kind == "trans-new") {
+            CHECK((pipelineAtLoad & MATERIAL_FEATURE_TRANSMISSION) == 0u);
+            CHECK(store.blendedInstanceCount() == 1u); // the slab, blended once applied (the pane opaque, the sphere opaque)
+        }
+        CHECK(store.featureUnion() == (unionAtLoad | (added & MATERIAL_FEATURES_ALL)));
         CHECK(store.pipelineFeatureUnion() == (pipelineAtLoad | added));
-        CHECK((pipelineAtLoad & MATERIAL_FEATURE_SHEEN) == (kind == "sheen" ? MATERIAL_FEATURE_SHEEN : 0u));
+        CHECK((pipelineAtLoad & MATERIAL_FEATURE_SHEEN) == (kind == "sheen" || kind == "shrink" ? MATERIAL_FEATURE_SHEEN : 0u));
         CHECK((pipelineAtLoad & FEATURE_UNION_TEXTURE_TRANSFORM) == (kind == "tt" ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u));
+        if (kind == "shrink") CHECK(unionWhileHeld == (pipelineAtLoad & ~MATERIAL_FEATURE_SHEEN));
+        else if (heldSyncs > 0u) CHECK(unionWhileHeld == pipelineAtLoad); // a held delta never moves the union
         bench.teardown(ecs, scene);
     }
     CHECK_FALSE(TransparencyValidation::validScenario("route-toggle/hold=bogus"));
@@ -3148,7 +3462,8 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=transparentTargetUnion(facts,currentUnion);") == 1u);
     CHECK(countOf(oit, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") == 1u); // the BLEND gate's lit terms
     // ras-volume-toggle@deferral: the TEST --debug-route-depth-unheld drops the copy term (and only it), never in the product.
-    CHECK(countOf(oit, "constbooldepthCopyFinal=options_.debugRouteDepthUnheld||(depthCopy_&&depthCopy_->pipelinesFinal());") == 1u);
+    // F16.46 (WP UNION) review round 3 (LIT): the copy term reads gateReady (final, failed or usable), the presence keeps pipelinesFinal.
+    CHECK(countOf(oit, "constbooldepthCopyFinal=options_.debugRouteDepthUnheld||(depthCopy_&&depthCopy_->pipelinesGateReady());") == 1u);
     CHECK(countOf(oit, "debugRouteDepthUnheld") == 1u);
     CHECK(countOf(oit, "transparentHeldEdits(") == 3u); // kernels, lit pair, twins
     CHECK(countOf(oit, "heldBlendMaterials>0u") == 0u);
@@ -3449,6 +3764,160 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): an own-slot apply in
     CHECK(h.w.store.rasterTransportInstances() == 1u); // applied: blended, routed
     CHECK(h.w.store.heldAppliedCount() == 1u);
     CHECK(counters.applies == 1u);
+}
+
+TEST_CASE("F16.46 (WP UNION): the union-keyed owners' term of both halves of the gate") {
+    // unionOwnersCover: nothing moves, the owners are ready for the target, or the negative control (nothing waited for).
+    CHECK(unionOwnersCover(TRANS, TRANS, false, false));
+    CHECK_FALSE(unionOwnersCover(TRANS, TRANS | SHEEN, false, false));
+    CHECK(unionOwnersCover(TRANS, TRANS | SHEEN, true, false));
+    CHECK(unionOwnersCover(TRANS, TRANS | SHEEN, false, true));
+    CHECK_FALSE(unionOwnersCover(TRANS | SHEEN, TRANS, false, false)); // a held delta that shrinks the union waits too
+    // The BLEND gate: closed while the owners do not cover its (target) union; the gate-off control stays open, no module stays closed.
+    TransparencyReadiness r;
+    r.pass = r.lit = r.kernels = r.overflowFallback = r.overflowReceivers = r.overflowMaterials = r.coverageSun = r.coverageMap = true;
+    CHECK(blendGateOpenForUnion(true, false, r, true));
+    CHECK_FALSE(blendGateOpenForUnion(true, false, r, false));
+    CHECK(blendGateOpenForUnion(true, true, r, false));
+    CHECK_FALSE(blendGateOpenForUnion(false, false, r, true));
+    r.lit = false;
+    CHECK_FALSE(blendGateOpenForUnion(true, false, r, true));
+    // The routed half: without the owners' cover it covers the current union only (litTarget false), and then the current union's lit
+    // pairs must be final -- the target's being final is not enough.
+    constexpr u32 target = TRANS | VOLUME | SHEEN, current = TRANS | VOLUME;
+    RoutedGateInputs in;
+    in.routedBits   = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    in.targetUnion  = target;
+    in.currentUnion = current;
+    in.pass = in.coverageSun = in.coverageMap = true;
+    u32 missingLitUnion = ~0u;
+    const auto owners = [&](RoutedGateTerm term, u32 featureUnion, u32) { return !(term == RoutedGateTerm::Lit && featureUnion == missingLitUnion); };
+    RoutedGateComposition c = composeRoutedGate(in, owners);
+    CHECK(c.litTarget); // the default (unionCover true): the composition before WP UNION
+    in.unionCover = false;
+    c = composeRoutedGate(in, owners);
+    CHECK_FALSE(c.litTarget);
+    CHECK(transparencyReady(c.readiness));
+    missingLitUnion = current;
+    c = composeRoutedGate(in, owners);
+    CHECK_FALSE(c.litTarget);
+    CHECK_FALSE(transparencyReady(c.readiness)); // the current union's pair is not final: the half is closed
+    in.unionCover = true;
+    c = composeRoutedGate(in, owners);
+    CHECK(c.litTarget); // the target's pair is final: the half covers the target
+    CHECK(transparencyReady(c.readiness));
+}
+
+TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halves read the term, the control drops prewarm, wait and serve") {
+    const std::string oit    = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
+    const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
+    const std::string serve  = withoutSpaces(readSource("src/renderer/feature_pipelines.h")); // review round 1 (T3): portable
+    REQUIRE_FALSE(oit.empty());
+    REQUIRE_FALSE(engine.empty());
+    REQUIRE_FALSE(serve.empty());
+    for (const char* owner : {"if(renderer_)ready=renderer_->unionPipelinesReady(target)&&ready;",
+                              "if(visibility_)ready=visibility_->unionPipelinesReady(*store_,target,transmissionWaiting)&&ready;", // review round 2 (D2)
+                              "if(mesh_)ready=mesh_->unionPipelinesReady(target)&&ready;",
+                              "if(directLighting_)ready=directLighting_->unionPipelinesReady(*store_,target)&&ready;",
+                              "if(reflections_)ready=reflections_->unionPipelinesReady(target)&&ready;",
+                              "if(shadows_)ready=shadows_->unionPipelinesReady(*store_,target,transmissionWaiting)&&ready;"}) {
+        CAPTURE(owner);
+        CHECK(countOf(oit, owner) == 1u);
+    }
+    CHECK(countOf(oit, "unionPipelinesReady(") == 6u);
+    // The overflow owners keep the last final base while the new base's skip twin compiles (FeaturePipelines::serve's accept test).
+    const std::string di = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
+    CHECK(countOf(di, "[&](pipe::PipelineHandleh){returndecalExact||overflowSkip.twinReadyFor(skipAdapter,h);});") == 1u);
+    CHECK(countOf(di, "constbooldecalExact=decalsApplied&&!overflowNoMarker;") == 1u);
+    // The term: a target equal to the current union covers; otherwise the owners' readiness, the control covering without either.
+    CHECK(countOf(oit, "constboolcover=unionOwnersCover(current,target,!unwaited&&f16UnionOwnersReady(target,&transmission),unwaited);") == 1u);
+    CHECK(countOf(oit, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,f16UnionCover_);") == 1u);
+    CHECK(countOf(oit, "in.unionCover=f16UnionCover_;") == 1u);
+    CHECK(countOf(oit, "f16UnionCover_=f16UnionCover();") == 1u);
+    // The prewarm after the sync, skipped under the control, before the owners' twin prewarm (the target bases join the later bases).
+    CHECK(countOf(oit, "if(!transparency_||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_UNION_UNWAITED)return;") == 1u);
+    const size_t prewarm = oit.find("prewarmF16UnionOwners();//");
+    REQUIRE(prewarm != std::string::npos);
+    CHECK(prewarm < oit.find("visibility_->prewarmTransparentOverflow(gate);"));
+    CHECK(prewarm > oit.find("voidEngine::prepareF16OverflowSkip(){"));
+    // The control also drops the last final serve (PipelineCache::Options::featureLastFinal), and nothing else reads it.
+    CHECK(countOf(engine, "pipelineOptions.featureLastFinal=options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_UNION_UNWAITED;") == 1u);
+    CHECK(countOf(serve, "state.lastFinalServes=cache.featureLastFinal()&&") == 1u);
+    CHECK(countOf(oit + engine, "TRANSPARENCY_CORRUPT_UNION_UNWAITED") == 5u); // the term, the prewarm, the serve option, the UNION-GATE line (2)
+}
+
+TEST_CASE("F16.46 (WP UNION): the feature serve rules -- a final superset serves a shrunk union, never the union-0 base") {
+    // featureMaskServes: lobes and the texture-transform marker may be a superset, the vertex-colour and decal markers must match.
+    CHECK(featureMaskServes(TRANS | SHEEN, TRANS));
+    CHECK(featureMaskServes(TRANS, TRANS));
+    CHECK_FALSE(featureMaskServes(TRANS, TRANS | SHEEN));
+    CHECK(featureMaskServes(TRANS | FEATURE_UNION_TEXTURE_TRANSFORM, TRANS));
+    CHECK_FALSE(featureMaskServes(TRANS, TRANS | FEATURE_UNION_TEXTURE_TRANSFORM));
+    CHECK_FALSE(featureMaskServes(TRANS | FEATURE_UNION_VERTEX_COLOR, TRANS));
+    CHECK_FALSE(featureMaskServes(TRANS, TRANS | FEATURE_UNION_VERTEX_COLOR));
+    CHECK_FALSE(featureMaskServes(TRANS | FEATURE_UNION_DECALS, TRANS));
+    CHECK_FALSE(featureMaskServes(TRANS | SHEEN, TRANS | FEATURE_UNION_DECALS));
+    CHECK(featureMaskServes(MATERIAL_FEATURES_ALL | FEATURE_UNION_DECALS, SHEEN | FEATURE_UNION_DECALS));
+    // A lobe-free mask binds no lobe guide: only a lobe-free pipeline serves it (texture-transform superset allowed); and back.
+    CHECK_FALSE(featureMaskServes(SHEEN | FEATURE_UNION_TEXTURE_TRANSFORM, FEATURE_UNION_TEXTURE_TRANSFORM));
+    CHECK(featureMaskServes(FEATURE_UNION_TEXTURE_TRANSFORM, 0u));
+    CHECK_FALSE(featureMaskServes(FEATURE_UNION_TEXTURE_TRANSFORM, SHEEN));
+    // exactLobes (the specular denoiser: TRANSMISSION sizes its history) must agree.
+    CHECK_FALSE(featureMaskServes(TRANS | SHEEN, SHEEN, MATERIAL_FEATURE_TRANSMISSION));
+    CHECK(featureMaskServes(TRANS | SHEEN, TRANS, MATERIAL_FEATURE_TRANSMISSION));
+    CHECK(featureMaskServes(TRANS | SHEEN | VOLUME, TRANS | SHEEN, MATERIAL_FEATURE_TRANSMISSION));
+    // featureServeChoice: the order of FeaturePipelines::serve.
+    FeatureServeState s;
+    CHECK(featureServeChoice(s) == FeatureServe::Base);
+    s.specAvailable = true;
+    CHECK(featureServeChoice(s) == FeatureServe::SpecFlexible);
+    s.lastFinalServes = true; // a final superset wins over a flexible (unspecialised) object and over the base
+    CHECK(featureServeChoice(s) == FeatureServe::LastFinal);
+    s.allValid = s.allFinal = true;
+    CHECK(featureServeChoice(s) == FeatureServe::AllLobes);
+    s.specFinal = true;
+    CHECK(featureServeChoice(s) == FeatureServe::Spec);
+    FeatureServeState t;
+    t.allValid = t.allAvailable = true;
+    CHECK(featureServeChoice(t) == FeatureServe::AllFlexible);
+    t.allValid = false; // no all-lobes request (a mask whose lobes are 0 or all): its availability is ignored
+    CHECK(featureServeChoice(t) == FeatureServe::Base);
+    // Held back (the overflow owners: the new base's skip twin still compiles on a skip frame): the last final pipeline keeps serving;
+    // without a different last final pipeline the hold-back means nothing (the frame before WP UNION: the specialisation).
+    FeatureServeState h;
+    h.specFinal = h.specHeldBack = true;
+    CHECK(featureServeChoice(h) == FeatureServe::Spec);
+    h.lastFinalServes = true;
+    CHECK(featureServeChoice(h) == FeatureServe::LastFinal);
+    h.specHeldBack = false;
+    CHECK(featureServeChoice(h) == FeatureServe::Spec);
+    FeatureServeState a;
+    a.allValid = a.allFinal = a.allHeldBack = a.lastFinalServes = true;
+    CHECK(featureServeChoice(a) == FeatureServe::LastFinal);
+    a.lastFinalServes = false;
+    CHECK(featureServeChoice(a) == FeatureServe::AllLobes);
+    // Review round 2 (D1): the caller's exact lobes disagree with the reference (allLobesServes false): never the reference, final or
+    // flexible -- the last final pipeline when it serves, else a flexible specialisation, else the base.
+    FeatureServeState x;
+    x.allValid = x.allFinal = true;
+    x.allServes = false;
+    CHECK(featureServeChoice(x) == FeatureServe::Base);
+    x.allFinal = false;
+    x.allAvailable = true;
+    CHECK(featureServeChoice(x) == FeatureServe::Base);
+    x.specAvailable = true;
+    CHECK(featureServeChoice(x) == FeatureServe::SpecFlexible);
+    x.lastFinalServes = true;
+    CHECK(featureServeChoice(x) == FeatureServe::LastFinal);
+    CHECK(allLobesServes(COAT | SHEEN, 0u));
+    CHECK_FALSE(allLobesServes(COAT, MATERIAL_FEATURE_TRANSMISSION));
+    CHECK(allLobesServes(COAT | TRANS, MATERIAL_FEATURE_TRANSMISSION));
+    // unionPipelineReady: final, failed (liveness: the gate stops waiting) or usable under --debug-flexible-pipelines; never unrequested.
+    CHECK(unionPipelineReady(true, true, false, false));
+    CHECK(unionPipelineReady(true, false, true, false));
+    CHECK(unionPipelineReady(true, false, false, true));
+    CHECK_FALSE(unionPipelineReady(true, false, false, false));
+    CHECK_FALSE(unionPipelineReady(false, true, true, true));
 }
 
 TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's composition -- BLEND forms only when a BLEND frame is reachable") {
@@ -3977,4 +4446,304 @@ TEST_CASE("F16 R7 final review 2 (randomized invariants, B): a held placement re
     CHECK(w.store.heldEditCount() == 0u);
     CHECK(w.store.blendedInstanceCount() == 1u);
     CHECK(w.store.heldAppliedCount() - applied == 2u);
+}
+
+// ---- F16.46 (WP UNION) review round 1: the reviewer's probes, failing at da88872f -----------------------------------------------------
+TEST_CASE("F16.46 (WP UNION) review 1, bug 1: a held route edit whose material loses its last use does not move the union while no half covers it") {
+    for (const bool routedHalfOpenForCurrent : {false, true}) {
+        CAPTURE(routedHalfOpenForCurrent);
+        World w;
+        const u32 coat = w.library({"coat", false, false, false, COAT}); // opaque clearcoat (the union-keyed owners shade it)
+        const u32 pane = w.library({"pane", false, true, false, 0u});    // opaque transmissive, used once
+        w.instance(coat);
+        const EntityID paneEntity = w.instance(pane);
+        w.store.setTransmissionRouting(true, false);
+        syncChecked(w);
+        REQUIRE(w.store.blendMaterialCount() == 0u);
+        REQUIRE(w.store.rasterTransportInstances() == 0u);
+        const u32 before = w.store.pipelineFeatureUnion();
+        REQUIRE((before & COAT) == COAT);
+        REQUIRE((before & SHEEN) == 0u);
+        // What Engine::beginF16BlendSync sets while the owners are NOT ready for the target union: the BLEND gate closed (its term), the
+        // routed half closed or covering the current union only (litTarget false).
+        w.store.setBlendGate(false, before);
+        if (routedHalfOpenForCurrent) w.store.setRoutedBlendGate(true, before, true);
+        else w.store.setRoutedBlendGate(false, before, true);
+        editLibrary(w, pane, [](MaterialDescription& d) {
+            d.volume = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth; // a liquid: routed
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f}; // a lobe no other material has: the delta moves the union
+        });
+        syncChecked(w);
+        REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+        CHECK(w.store.pipelineFeatureUnion() == before);
+        const u32 target = w.store.releasedPipelineUnion();
+        REQUIRE(target == (before | SHEEN | VOLUME));
+        syncChecked(w); // still held
+        REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+        // The pane's only instance goes away; the owners are still not ready (gates unchanged).
+        w.ecs.destroyEntity(paneEntity);
+        syncChecked(w);
+        INFO("held after the removal: " << w.store.heldEditCount());
+        CHECK(w.store.pipelineFeatureUnion() == before); // the union-keyed owners were never found ready for `target`
+    }
+}
+
+TEST_CASE("F16.46 (WP UNION) review 1, bug 1 (N2): the same held route edit is not released one quiet sync later while another BLEND add waits") {
+    World w;
+    const u32 coat = w.library({"coat", false, false, false, COAT});
+    const u32 pane = w.library({"pane", false, true, false, 0u});
+    const u32 slab = w.library({"slab", false, false, false, 0u}); // unused opaque featureless
+    w.instance(coat);
+    const EntityID paneEntity = w.instance(pane);
+    w.store.setTransmissionRouting(true, false);
+    syncChecked(w);
+    const u32 before = w.store.pipelineFeatureUnion();
+    w.store.setBlendGate(false, before);
+    w.store.setRoutedBlendGate(false, before, true);
+    editLibrary(w, pane, [](MaterialDescription& d) {
+        d.volume = VolumeBlock{1.0f};
+        d.volume->thicknessSource = ThicknessSource::SceneDepth;
+        d.sheen.emplace();
+        d.sheen->color = {0.5f, 0.5f, 0.5f};
+    });
+    editLibrary(w, slab, [](MaterialDescription& d) { d.base.alphaMode = MaterialAlphaMode::Blend; }); // held by the closed BLEND gate
+    syncChecked(w);
+    REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+    REQUIRE(w.store.heldBlendMaterialCount() == 1u);
+    w.ecs.destroyEntity(paneEntity);
+    syncChecked(w); // the release is blocked by the held BLEND add (needBlend, gate closed)
+    const u32 afterRemoval = w.store.pipelineFeatureUnion();
+    syncChecked(w); // a quiet sync: no ECS change at all
+    INFO("after removal 0x" << std::hex << afterRemoval << " held route " << w.store.heldRouteMaterialCount());
+    CHECK(afterRemoval == before);
+    CHECK(w.store.pipelineFeatureUnion() == before); // both halves closed throughout
+}
+
+TEST_CASE("F16.46 (WP UNION) review 1, bug 2: a run-time rebuild while a union-moving BLEND add is held keeps its lobe bits held") {
+    HoldScene h;
+    h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+    syncChecked(h.w);
+    const u32 before = h.w.store.pipelineFeatureUnion();
+    REQUIRE((before & COAT) == 0u);
+    h.w.store.setBlendGate(false, before | COAT); // the owners are not ready for the target: the BLEND gate is closed
+    editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.clearcoat = ClearcoatBlock{0.5f};
+    });
+    syncChecked(h.w);
+    REQUIRE(h.w.store.heldBlendMaterialCount() == 1u);
+    REQUIRE(h.w.store.pipelineFeatureUnion() == before); // held whole
+    h.w.library({"later", false, false, false, 0u});    // the library grows: SceneStore rebuilds on the next sync
+    syncChecked(h.w);
+    INFO("held BLEND " << h.w.store.heldBlendMaterialCount() << " slab features " << h.slabFeatures());
+    CHECK(h.w.store.pipelineFeatureUnion() == before); // nothing found the owners ready for before | COAT
+}
+
+TEST_CASE("F16.46 (WP UNION) review 1, bug 2 (route form): a rebuild keeps a route-held record that grows the union held until a half covers it") {
+    for (const bool routedOpenForTarget : {false, true}) {
+        CAPTURE(routedOpenForTarget);
+        World w;
+        const u32 coat = w.library({"coat", false, false, false, COAT});
+        const u32 pane = w.library({"pane", false, true, false, 0u});
+        w.instance(coat);
+        w.instance(pane);
+        w.instance(pane);
+        w.store.setTransmissionRouting(true, false);
+        syncChecked(w);
+        const u32 before = w.store.pipelineFeatureUnion();
+        w.store.setBlendGate(false, before);
+        w.store.setRoutedBlendGate(false, before, true); // the owners are not ready for the target: both halves cover the current union
+        editLibrary(w, pane, [](MaterialDescription& d) {
+            d.volume = VolumeBlock{1.0f};
+            d.volume->thicknessSource = ThicknessSource::SceneDepth; // a liquid: routed
+            d.sheen.emplace();
+            d.sheen->color = {0.5f, 0.5f, 0.5f}; // a lobe no other material has
+        });
+        syncChecked(w);
+        REQUIRE(w.store.heldRouteMaterialCount() == 1u);
+        const u32 target = w.store.releasedPipelineUnion();
+        REQUIRE(target != before);
+        if (routedOpenForTarget) w.store.setRoutedBlendGate(true, target, true); // the owners became ready: the routed half covers it
+        w.library({"later", false, false, false, 0u});                              // the library grows: a run-time rebuild
+        syncChecked(w);
+        INFO("held route " << w.store.heldRouteMaterialCount() << " union 0x" << std::hex << w.store.pipelineFeatureUnion());
+        // Before the fix the rebuild applied the held record whole (its placements held): the union moved to `target` under closed halves.
+        CHECK(w.store.pipelineFeatureUnion() == (routedOpenForTarget ? target : before));
+        CHECK(w.store.heldRouteMaterialCount() == (routedOpenForTarget ? 0u : 1u)); // released by the end-of-sync release, in the same sync
+    }
+}
+
+// ---- F16.46 (WP UNION) review round 2: the reviewer's probes, failing at ebf78b01 ---------------------------------------------------------
+TEST_CASE("F16.46 (WP UNION) review 2, P1: a library material added at run time blended with a lobe new to the union is held whole") {
+    for (const bool gateOpenForCurrent : {false, true}) {
+        CAPTURE(gateOpenForCurrent);
+        World w;
+        const u32 coat = w.library({"coat", false, false, false, COAT});
+        w.instance(coat);
+        w.store.setTransmissionRouting(true, false);
+        syncChecked(w);
+        const u32 before = w.store.pipelineFeatureUnion();
+        REQUIRE((before & SHEEN) == 0u);
+        // Engine: nothing held, target == current (f16UnionCover true): both halves open for the current union exactly; or closed (another
+        // held delta's owners not ready).
+        w.store.setBlendGate(gateOpenForCurrent, before);
+        w.store.setRoutedBlendGate(gateOpenForCurrent, before, true);
+        w.library({"newblend", true, false, false, SHEEN}); // the library grows: a rebuild; the new record is blended with SHEEN
+        syncChecked(w);
+        INFO("held BLEND " << w.store.heldBlendMaterialCount() << " union 0x" << std::hex << w.store.pipelineFeatureUnion());
+        CHECK(w.store.heldBlendMaterialCount() == 1u); // its BLEND add is held ...
+        CHECK(w.store.pipelineFeatureUnion() == before); // ... but does its lobe move the union nothing waited for?
+    }
+}
+
+TEST_CASE("F16.46 (WP UNION) review 2, P2: a rebuild keeps held a held BLEND add that removes the last lobe (the union would shrink to a marker mask)") {
+    World w;
+    const u32 coat = w.library({"coat", false, false, false, COAT}); // the only lobe material, used
+    const u32 tt   = w.library({"tt", false, false, false, 0u});     // per-slot texture transforms, used
+    editLibrary(w, tt, [](MaterialDescription& d) {
+        d.base.baseColorTexture.index = 0;
+        d.base.baseColorTexture.transform = UvTransform{};
+        d.base.baseColorTexture.transform->scale = {2.0f, 2.0f};
+        d.base.emissiveTexture.index = 0;
+        d.base.emissiveTexture.transform = UvTransform{};
+        d.base.emissiveTexture.transform->rotation = 0.5f;
+    });
+    w.instance(coat);
+    w.instance(tt);
+    syncChecked(w);
+    const u32 before = w.store.pipelineFeatureUnion();
+    REQUIRE(before == (COAT | FEATURE_UNION_TEXTURE_TRANSFORM));
+    w.store.setBlendGate(false, before);         // the owners are not ready for the shrunk target
+    w.store.setRoutedBlendGate(false, ~0u, true); // routing off: the engine mirrors the BLEND gate
+    editLibrary(w, coat, [](MaterialDescription& d) {
+        d.base.alphaMode = MaterialAlphaMode::Blend;
+        d.clearcoat.reset();
+    });
+    syncChecked(w);
+    REQUIRE(w.store.heldBlendMaterialCount() == 1u);
+    REQUIRE(w.store.pipelineFeatureUnion() == before); // held whole (the keepForm union rule)
+    w.library({"later", false, false, false, 0u}); // a run-time rebuild while held
+    syncChecked(w);
+    const u32 after = w.store.pipelineFeatureUnion();
+    INFO("held BLEND " << w.store.heldBlendMaterialCount() << " union 0x" << std::hex << after);
+    CHECK(after == before); // a shrink applied under closed halves?
+    // And if it shrank: the last final pipeline (COAT|TT) does not serve the lobe-free mask, the all-lobes reference is not requested for a
+    // lobe-free mask -> FeaturePipelines::serve binds the counted union-0 base (no texture transform) until spec(TT) is final.
+    CHECK_FALSE(featureMaskServes(before, FEATURE_UNION_TEXTURE_TRANSFORM));
+}
+
+// =================================================================================================================================
+// F16.46 (WP UNION) review round 3 (L1): without the Transparency module (--transparency off, the legacy forward path) the BLEND gate is
+// closed for the whole run (Engine::loadBench: setBlendGate(visibility && transparency); beginF16BlendSync keeps both halves closed, routing
+// off).  Every rule keyed by a BLEND add then held for ever: the review's probes, the store as the engine configured it before this round.
+// The engine now sets setBlendNeverArrives: BLEND is stripped for the run (ticket 06) and the rest of each edit applies on its sync.
+namespace {
+
+// The engine's store configuration without the module: routing off, both halves closed, BLEND never arriving (when `never`).
+void noModule(HoldScene& h, bool never) {
+    h.w.store.setTransmissionRouting(false, false);
+    h.w.store.setBlendNeverArrives(never);
+    syncChecked(h.w);
+    h.w.store.setBlendGate(false);
+    h.w.store.setRoutedBlendGate(false); // Engine::f16RoutedBlendGate without the module: {f16GateOpen_, ~0u, true}
+}
+
+constexpr int kWholeRun = 20; // syncs standing for "the whole run" (no gate ever opens)
+
+} // namespace
+
+TEST_CASE("F16.46 (WP UNION) review round 3 (L1): BLEND never arrives -- a closed gate for the whole run holds nothing") {
+    SUBCASE("a BLEND add that adds a lobe already in the union applies the lobe on its sync") {
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
+        noModule(h, true);
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        REQUIRE((before & COAT) == COAT);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat = ClearcoatBlock{0.5f};
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == COAT);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 2u); // the slab and the unused blended glass
+        CHECK(h.w.store.strippedBlendInstanceCount() == 1u);
+        CHECK(h.w.store.blendedInstanceCount() == 0u);
+        for (int i = 0; i < kWholeRun; ++i) syncChecked(h.w);
+        CHECK(h.slabFeatures() == COAT);
+        CHECK(h.w.store.heldEditCount() == 0u);
+    }
+    SUBCASE("an own blended record that brings a lobe new to the union is drawn on its sync") {
+        HoldScene h;
+        noModule(h, true);
+        const u32 live   = h.w.store.instanceCount();
+        const u32 before = h.w.store.pipelineFeatureUnion();
+        REQUIRE((before & SHEEN) == 0u);
+        h.w.own(true, SHEEN);
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldPlacementCount() == 0u);
+        CHECK(h.w.store.instanceCount() == live + 1u);
+        CHECK(h.w.store.pipelineFeatureUnion() == (before | SHEEN)); // drawn opaque with its lobe at once
+        CHECK(h.w.store.blendedInstanceCount() == 0u);
+        CHECK(h.w.store.strippedBlendInstanceCount() == 2u); // the slab (blended at load) and the own record
+        for (int i = 0; i < kWholeRun; ++i) syncChecked(h.w);
+        CHECK(h.w.store.instanceCount() == live + 1u);
+    }
+    SUBCASE("a BLEND add that removes a lobe another material keeps in the union removes it on its sync") {
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.5f}; });
+        noModule(h, true);
+        REQUIRE(h.slabFeatures() == COAT);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat.reset();
+        });
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.slabFeatures() == 0u);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 2u); // the slab and the unused blended glass
+        for (int i = 0; i < kWholeRun; ++i) syncChecked(h.w);
+        CHECK(h.slabFeatures() == 0u);
+    }
+    SUBCASE("the build: a blended material loads stripped, not held (ticket 06's report counts it)") {
+        HoldScene h; // built with the slab blended
+        REQUIRE(h.w.store.blendedInstanceCount() == 1u);
+        h.w.store.setTransmissionRouting(false, false);
+        h.w.store.setBlendGate(false);
+        h.w.store.setBlendNeverArrives(true); // after a build: the store is cleared, the next sync builds under the setting
+        syncChecked(h.w);
+        CHECK(h.w.store.heldEditCount() == 0u);
+        CHECK(h.w.store.heldBlendMaterialCount() == 0u);
+        CHECK(h.w.store.blendedInstanceCount() == 0u);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 2u); // the slab and the unused glass
+        CHECK(h.w.store.strippedBlendInstanceCount() == 1u);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) == 0u);
+        // Back off (a setting change clears the store): the bit applies under the open gate, nothing stays stripped.
+        h.w.store.setBlendGate(true);
+        h.w.store.setBlendNeverArrives(false);
+        syncChecked(h.w);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 0u);
+        CHECK(h.w.store.blendedInstanceCount() == 1u);
+        CHECK((h.w.store.materials()[h.slab].flags & MATERIAL_FLAG_BLEND) != 0u);
+    }
+    SUBCASE("control: without the setting the closed gate holds the add for the whole run (the defect the engine closes)") {
+        HoldScene h;
+        h.w.edit(h.slab, MaterialAlphaMode::Opaque);
+        editLibrary(h.w, h.volume, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{0.25f}; });
+        noModule(h, false);
+        editLibrary(h.w, h.slab, [](MaterialDescription& d) {
+            d.base.alphaMode = MaterialAlphaMode::Blend;
+            d.clearcoat = ClearcoatBlock{0.5f};
+        });
+        for (int i = 0; i < kWholeRun; ++i) syncChecked(h.w);
+        CHECK(h.w.store.strippedBlendMaterialCount() == 0u);
+        CHECK(h.w.store.heldEditCount() == 1u); // still held: no gate opens
+    }
 }

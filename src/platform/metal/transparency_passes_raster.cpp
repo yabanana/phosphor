@@ -19,7 +19,7 @@ bool TransparencyPasses::rasterTransportServable() const {
 }
 
 bool TransparencyPasses::rasterTransportReadyFor(u32 listBits) const {
-    return !transparencyNeedsPyramid(listBits) || (pyramid_ != nullptr && pyramid_->pipelinesFinal());
+    return !transparencyNeedsPyramid(listBits) || (pyramid_ != nullptr && pyramid_->pipelinesGateReady()); // review round 3 (LIT)
 }
 
 void TransparencyPasses::declareRasterTransportRead(TransparencyDrawRefs& reads) {

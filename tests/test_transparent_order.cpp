@@ -1189,8 +1189,11 @@ TEST_CASE("F16 11 P3: MeshRenderer requests, readiness, buffers, encoding and th
 
     const std::string readyBody = bodyAfter(code, "boolMeshRenderer::transparentKernelsReady()const{");
     REQUIRE_FALSE(readyBody.empty());
-    CHECK(inOrderOnce(readyBody, {"for(pipe::PipelineHandleh:{kTOrderSort_,kTOrderPrefix_,kTOrderWrite_}){if(h==pipe::INVALID_PIPELINE||!pipelines_.isFinal(h))returnfalse;",
-                                  "state->maxTotalThreadsPerThreadgroup()<TRANSPARENT_ORDER_THREADS", "returntrue;"}));
+    // F16.46 (WP UNION) review round 4 (R4-4): the six kernels come from transparentKernelSet() (the order kernels are its last three,
+    // transparentKernelThreads gives them TRANSPARENT_ORDER_THREADS; test_blend_gate pins that single source).
+    CHECK(inOrderOnce(readyBody, {"constTransparentKernelSets::Setset=transparentKernelSet();",
+                                  "if(h==pipe::INVALID_PIPELINE||!pipelines_.isFinal(h))returnfalse;",
+                                  "state->maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i)", "returntrue;"}));
 
     const std::string ensureBody = bodyAfter(code, "voidMeshRenderer::ensureTransparentFrames(){");
     REQUIRE_FALSE(ensureBody.empty());
@@ -1207,7 +1210,7 @@ TEST_CASE("F16 11 P3: MeshRenderer requests, readiness, buffers, encoding and th
     const std::vector<std::string> prepareNeedles = {
         "tSlotEnabled_[params.slot]=frame_.transparentList;tOrderPending_[params.slot]=frame_.transparentList&&scene_.kernelsReady()&&ready();",
         "if(params.transparentList&&!frame_.transparentList&&!tOrderThreadsWarned_){",
-        "for(pipe::PipelineHandleh:{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_})allFinal=allFinal&&h!=pipe::INVALID_PIPELINE&&pipelines_.isFinal(h);",
+        "for(pipe::PipelineHandleh:transparentKernelSet())allFinal=allFinal&&h!=pipe::INVALID_PIPELINE&&pipelines_.isFinal(h);",
         "for(size_ti=0;allFinal&&i<orderKernels.size();++i){",
         "if(!state||state->maxTotalThreadsPerThreadgroup()>=TRANSPARENT_ORDER_THREADS)continue;",
         "tOrderThreadsWarned_=true;break;"};

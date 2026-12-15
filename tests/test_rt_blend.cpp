@@ -830,6 +830,8 @@ bool sunServingHolds(const std::string& text) {
 }
 
 bool glassWalkHolds(const std::string& text) {
+    // F16.46 (WP UNION): prepareFrame's choice; unionPipelinesReady's request of the glass walk for a held delta's target union runs the
+    // portable body (renderer/union_owner_readiness.h since review round 1, T3: checked by the caller).
     return countOf(text, "transmittedShadowCasters(") == 1u &&
            text.find("const bool glass = (store.featureUnion() & MATERIAL_FEATURE_TRANSMISSION) != 0u;") == std::string::npos;
 }
@@ -858,6 +860,9 @@ TEST_CASE("F16 18a: the host serving of blended casters sits where the brief put
     const std::string visibility = readSource("src/platform/metal/visibility_renderer.cpp");
     REQUIRE_FALSE(visibility.empty());
     CHECK(glassWalkHolds(visibility));
+    const std::string owners = readSource("src/renderer/union_owner_readiness.h"); // review round 1 (T3): the union body's glass walk
+    CHECK(countOf(owners, "if (walkPossible && transmittedShadowCasters(lobes, in.transparencyEffective, in.blendedInstances,") == 1u);
+    CHECK(countOf(visibility, "in.heldBlendInstances    = transparencyEffective_ ? store.heldBlendInstanceCount() : 0u;") == 1u);
     {
         // Canary: the base line instead of the call.
         const size_t at = visibility.find("const bool glass = transmittedShadowCasters(");

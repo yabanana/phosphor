@@ -402,9 +402,10 @@ Parsed parse(std::string_view scenario) {
             } else if (field.starts_with("hold=") && route == TransparencyValidation::RouteToggle && out.routeHold.empty()) {
                 // F16 R7 residual review: alone (checked after the loop); the value is one of the kinds, kept as a literal
                 // R7 residual review items 1-3: sheen, tt, nb-spawn, nb-rebuild; N1: nb-glass; final review 2: nb-liquid-rebuild.
-                static constexpr std::array<std::string_view, 14> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild",
+                // F16.46 (WP UNION): tt-new, shrink; review round 2 (D2): trans-new.
+                static constexpr std::array<std::string_view, 17> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild",
                                                                         "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass",
-                                                                        "nb-liquid-rebuild"};
+                                                                        "nb-liquid-rebuild", "tt-new", "shrink", "trans-new"};
                 const auto kind = std::find(kHold.begin(), kHold.end(), field.substr(5));
                 if (kind == kHold.end()) return out;
                 out.routeHold = *kind;
@@ -1703,6 +1704,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     observedFrame_ = lateAddFrame_ = 0;
     observedHeld_ = lateHeldObserved_ = 0;
     observedRouted_ = holdRoutedAtEdit_ = holdRouteChecks_ = 0;
+    observedUnion_ = holdUnionAtEdit_ = 0; // F16.46 review round 3 (L1)
     holdRouteMoved_ = false;
     holdRebuildFrame_ = 0;
     holdChecksAfterRebuild_ = 0;
@@ -1891,7 +1893,11 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             const bool holdLayout = !s.routeHold.empty(); // F16 R7 residual: /hold=K
             // R7 residual review 2: /hold=nb-*: no blended material at all -- the slab a routed liquid, the sphere opaque and featureless.
             const bool noBlend = s.routeHold.starts_with("nb-");
-            const bool slabBlend = (s.routeRouted || s.routeSolo || holdLayout) && !noBlend;
+            // F16.46 (WP UNION) review round 2 (D2): /hold=trans-new: nothing blended, nothing transmissive -- the slab and the sphere
+            // opaque and featureless, the pane without transmission, no route-hold-volume or route-hold-glass -- so trans's edit brings
+            // TRANSMISSION and the first blended casters to the union (the transmission-dependent kernels of the owners' term).
+            const bool transNew = s.routeHold == "trans-new";
+            const bool slabBlend = (s.routeRouted || s.routeSolo || holdLayout) && !noBlend && !transNew;
             const bool slabTransmission = (!s.routeStrip && !s.routeSolo && !holdLayout) || noBlend;
             slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, slabBlend, 1.0f, slabTransmission, RouteSlabThickness);
             sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, slabBlend, 1.0f, slabTransmission && !noBlend, RouteSphereThickness);
@@ -1901,23 +1907,25 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
                 scene.setMaterialDescription(slabMaterial, liquid);
             }
             if (holdLayout) { // F16 R7 residual: the unused volume material (the union's VOLUME from the load) and route-hold-glass
-                holdVolumeMaterial_ = addRouteMaterial(scene, "route-hold-volume", false, false, 1.0f, true, RouteSlabThickness);
-                if (!noBlend) holdGlassMaterial_ = addRouteMaterial(scene, "route-hold-glass", true, true, RouteMixedAlpha, true, 0.0f);
+                if (!transNew) holdVolumeMaterial_ = addRouteMaterial(scene, "route-hold-volume", false, false, 1.0f, true, RouteSlabThickness);
+                if (!noBlend && !transNew) holdGlassMaterial_ = addRouteMaterial(scene, "route-hold-glass", true, true, RouteMixedAlpha, true, 0.0f);
                 holdSlabMaterial_  = slabMaterial;
                 holdSphereMesh_    = sphere;
                 holdScene_         = &scene;
-                if (s.routeHold == "tt") { // R7 residual review 3: the checker the slab's per-slot transforms sample
+                if (s.routeHold == "tt" || s.routeHold == "tt-new") { // R7 residual review 3: the checker the slab's per-slot transforms sample
                     const std::vector<u8> plain = litChecker(false);
                     holdTexture_ = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
                 }
                 // R7 residual review: an unused opaque carrier of the bit the delta adds (route-hold-volume's rule), so the union holds it
                 // from the load: sheen (SHEEN) and tt (the texture-transform marker).  sheen-new has none: its SHEEN is new to the union.
-                if (s.routeHold == "sheen" || s.routeHold == "tt") {
+                // F16.46 (WP UNION): tt-new neither (the marker new to the union); shrink has sheen's carrier, which its edit removes.
+                if (s.routeHold == "sheen" || s.routeHold == "tt" || s.routeHold == "shrink") {
                     MaterialDescription carrier = routeDescription(false, false, 1.0f, false, 0.0f);
-                    if (s.routeHold == "sheen") routeHoldSheen(carrier);
+                    if (s.routeHold != "tt") routeHoldSheen(carrier);
                     else routeHoldTextureTransforms(carrier, holdTexture_);
                     const u32 index = addRouteMaterial(scene, "route-hold-carrier", false, false, 1.0f, false, 0.0f);
                     scene.setMaterialDescription(index, carrier);
+                    holdCarrierMaterial_ = index;
                 }
             }
             if (s.routeLate) { // F16 R7 (second closing review, item 1): liquids (scene-depth thickness, ticket 28): routed without BLEND
@@ -1945,7 +1953,8 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             material.doubleSided     = true;
             material.blend           = s.routeBlend || s.routeLateDeclared; // F16 R7: route-toggle/blend=1 (and /late=1/declared=1) starts blended
             // F16 R7 (second closing review, item 1): /late=1: no transmission, so the blended pane is never routed.
-            MaterialDescription paneDescription = routeDescription(true, false, 1.0f, !s.routeLate, 0.0f);
+            // F16.46 (WP UNION) review round 2 (D2): /hold=trans-new neither (the union without TRANSMISSION until the held edit applies).
+            MaterialDescription paneDescription = routeDescription(true, false, 1.0f, !s.routeLate && s.routeHold != "trans-new", 0.0f);
             if (s.routeThin) { // F16 R7: route-toggle/thin=1
                 SubsurfaceBlock thin;
                 thin.mode   = SubsurfaceMode::Thin;
@@ -2795,6 +2804,7 @@ void TransparencyValidation::update(float, ECS& ecs) {
         ++updates_;
         if (updates_ == toggleEvery_) {
             holdRoutedAtEdit_ = observedRouted_; // R7 residual review N1: the route before the edit (the previous frame's sync)
+            holdUnionAtEdit_  = observedUnion_;  // F16.46 review round 3 (L1): the union before the edit
             applyRouteHoldEdit(ecs, kind);
             toggleEvent_  = true;
             lateAddFrame_ = observedFrame_;
@@ -2838,6 +2848,10 @@ void TransparencyValidation::update(float, ECS& ecs) {
                     static_cast<unsigned long long>(lateAddFrame_), static_cast<unsigned long long>(observedFrame_ - 1u), lateHeldObserved_);
         std::printf("ROUTE-HOLD %.*s routed-at-edit %u held-checks %u moved %u\n", static_cast<int>(kind.size()), kind.data(), holdRoutedAtEdit_,
                     holdRouteChecks_, holdRouteMoved_ ? 1u : 0u);
+        // F16.46 (WP UNION) review round 3 (L1): the pipeline feature union before the edit and after the sync that applied it (the
+        // --transparency off rig: the non-BLEND part of the edit applies on the edit frame).
+        std::printf("ROUTE-HOLD %.*s union-at-edit 0x%08x union-at-apply 0x%08x\n", static_cast<int>(kind.size()), kind.data(), holdUnionAtEdit_,
+                    observedUnion_);
         if (kind == "nb-liquid-rebuild")
             std::printf("ROUTE-HOLD %.*s rebuild-frame %llu checks-after-rebuild %u\n", static_cast<int>(kind.size()), kind.data(),
                         static_cast<unsigned long long>(holdRebuildFrame_), holdChecksAfterRebuild_);
@@ -2923,7 +2937,7 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
         route_.push_back(e); // destroyed by teardown
         return e;
     };
-    if (kind == "trans") slabEdit(false, 0.0f, false);
+    if (kind == "trans" || kind == "trans-new") slabEdit(false, 0.0f, false); // review round 2 (D2): trans-new, the same edit
     else if (kind == "liquid") slabEdit(false, RouteSlabThickness, true);
     else if (kind == "rebuild") slabEdit(true, 0.0f, false); // the double-sided flip changes the slab's cull class: a SceneStore rebuild
     else if (kind == "thick") {
@@ -2944,7 +2958,14 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
         ecs.addComponent(e, std::move(material));
     } else if (kind == "move") {
         ecs.getComponent<MeshInstanceComponent>(route_[2]).materialIndex = holdGlassMaterial_; // the sphere (mutable access marks the change)
-    } else if (kind == "sheen" || kind == "sheen-new") {
+    } else if (kind == "sheen" || kind == "sheen-new" || kind == "shrink") {
+        // F16.46 (WP UNION): shrink -- first the unused carrier loses its SHEEN (an opaque library edit, never held: the union shrinks at
+        // this sync), then sheen's pane edit, held, whose release brings SHEEN back.  The frames between serve the smaller union.
+        if (kind == "shrink") {
+            if (!holdScene_ || holdCarrierMaterial_ == ~0u ||
+                !holdScene_->setMaterialDescription(holdCarrierMaterial_, routeDescription(false, false, 1.0f, false, 0.0f)))
+                throw std::logic_error("route-toggle/hold=shrink: the carrier edit failed");
+        }
         // R7 residual review 1: the pane's entity material becomes blended with a lobe bit it lacks (SHEEN): a new BLEND record that adds
         // a routed form, held whole by whichever half is closed (sheen: the bit is in the union through route-hold-carrier; sheen-new:
         // new to the union, the diagnostic of a union change at the apply).
@@ -2953,7 +2974,7 @@ void TransparencyValidation::applyRouteHoldEdit(ECS& ecs, std::string_view kind)
         routeHoldSheen(d);
         m.blend     = true;
         m.extension = std::make_shared<MaterialDescription>(std::move(d));
-    } else if (kind == "tt") {
+    } else if (kind == "tt" || kind == "tt-new") { // F16.46 (WP UNION): tt-new -- the same edit, the marker new to the union
         // R7 residual review 3: the slab's library material gains transmission (routed: it is blended) and per-slot texture transforms
         // (the record's MATERIAL_FLAG_TEXTURE_TRANSFORM; the union's marker comes from route-hold-carrier).
         MaterialDescription d = routeDescription(false, true, 1.0f, true, 0.0f);
@@ -3029,7 +3050,7 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
     toggleSlab_ = INVALID_ENTITY; // F16 ticket 27b: the entity is in lit_, destroyed by the loop above
     routeStripped_.reset();       // F16 R7 (second review)
     holdScene_ = nullptr;         // F16 R7 residual
-    holdSlabMaterial_ = holdGlassMaterial_ = holdSphereMesh_ = holdVolumeMaterial_ = holdTexture_ = ~0u;
+    holdSlabMaterial_ = holdGlassMaterial_ = holdSphereMesh_ = holdVolumeMaterial_ = holdTexture_ = holdCarrierMaterial_ = ~0u;
     if (occluder_ != INVALID_ENTITY) ecs.destroyEntity(occluder_);
     if (light_ != INVALID_ENTITY) ecs.destroyEntity(light_);
     for (EntityID e : spheres_) ecs.destroyEntity(e); // F16 ticket 22

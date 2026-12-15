@@ -17,6 +17,7 @@
 #include "renderer/rt_blend_rules.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
@@ -311,8 +312,13 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         });
         // F16 ticket 38c: the overflow fallback takes DECALS with the resolve (not under --debug-decals-corrupt no-overflow, test only).
         const u32 fallbackShade = decalOverflowNoMarker_ ? shadeMask : decalShade;
+        // F16.46 (WP UNION): after a union that changed unheld, a final new base whose skip twin still compiles leaves the frame on the
+        // last final base (its twin serves); never with the DECALS marker (ticket 38c's rule below needs the exact pipeline).
+        const bool decalExact = decalsApplied_ && !decalOverflowNoMarker_;
+        OverflowSkipCacheAdapter skipAdapter(pipelines_);
         const pipe::PipelineHandle fallbackBase = subsurface_ ? fallbackSss_ : fallback_;
-        servedFallback_ = features_.serve(pipelines_, 112 + so, fallbackBase, fallbackShade, [&] { return fallbackDesc(sssOutput()); });
+        servedFallback_ = features_.serve(pipelines_, 112 + so, fallbackBase, fallbackShade, [&] { return fallbackDesc(sssOutput()); },
+                                          [&](pipe::PipelineHandle h) { return decalExact || overflowSkip_.twinReadyFor(skipAdapter, h); });
         if (decalsApplied_ && !decalOverflowNoMarker_ &&
             servedFallback_ != features_.request(pipelines_, 112 + so, decalShade, [&] { return fallbackDesc(sssOutput()); }))
             throw std::logic_error("Decals: the DECALS overflow fallback is not final (ticket 38c's readiness rule)");
@@ -944,6 +950,32 @@ void VisibilityRenderer::prewarmTransparentOverflowFull(const SceneStore &store)
         overflowSkip_.prewarmTwin(adapter, base, bits); // the load's bits (the first frames)
         if (bits != TRANSPARENCY_BLEND) overflowSkip_.prewarmTwin(adapter, base, TRANSPARENCY_BLEND); // reachable only (closing review, item 3)
     }
+}
+bool VisibilityRenderer::unionPipelinesReady(const SceneStore &store, u32 target, u32 *transmissionWaiting) {
+    // F16.46 (WP UNION): the masks prepareFrame derives, from `target` instead of the applied union (renderer/union_owner_readiness.h,
+    // review round 1 (T3): the portable body; the inputs from the options and state, the descriptors from this renderer).
+    union_owners::VisibilityUnionInputs in;
+    in.forceAllLobes         = forceAllLobes_;
+    in.decalsApplied         = decalsApplied_;
+    in.binning               = binning_;
+    in.decalClassNoMarker    = decalClassNoMarker_;
+    in.decalOverflowNoMarker = decalOverflowNoMarker_;
+    in.subsurfaceAllowed     = subsurfaceAllowed_;
+    in.tileResolve           = tileResolve_;
+    in.walkWanted            = walkWanted_;
+    in.walkRt                = walkRt_ != nullptr;
+    in.walkLite              = sssWalkLite_ != pipe::INVALID_PIPELINE;
+    in.lighting              = lighting_;
+    in.adaptive              = adaptive_;
+    in.tile                  = tile_ != pipe::INVALID_PIPELINE;
+    in.transparencyEffective = transparencyEffective_;
+    in.blendedInstances      = store.blendedInstanceCount();
+    in.heldBlendInstances    = transparencyEffective_ ? store.heldBlendInstanceCount() : 0u;
+    in.sssConstant           = kSssConstant;
+    return union_owners::visibilityReady(
+        pipelines_, features_, in, target, sssWalkGlass_, [&](const char *name) { return compute(name); },
+        [&](u32 sss) { return fallbackDesc(sss); }, [] { return lighting::kernel("subsurface_walk_glass", true, false); },
+        [&](pipe::PipelineHandle base) { overflowSkip_.addLaterBase(base); }, transmissionWaiting);
 }
 bool VisibilityRenderer::transparentOverflowReady() const { return overflowSkipReadyIn(overflowSkip_, pipelines_); }
 void VisibilityRenderer::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { overflowSkip_.setListBits(listBits); overflowSkip_.setFrame(skip, control, wanted); }

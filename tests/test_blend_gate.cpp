@@ -13,6 +13,7 @@
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/blend_gate.h"
+#include "renderer/feature_serve.h" // F16.46 (WP UNION) review round 3 (LIT): unionPipelineReady
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
@@ -1137,7 +1138,7 @@ bool engineHolds(const std::string& code) {
 
 const std::vector<std::string>& readinessAssignments() {
     static const std::vector<std::string> assignments = {
-        "r.pass=transparency_->passReady();",
+        "r.pass=transparency_->passGateReady();", // F16.46 (WP UNION) review round 3 (LIT): final, failed or usable (the frame: passReady)
         "r.lit=transparency_->litReadyFor(featureUnion,bits);",
         "r.kernels=mesh_->transparentKernelsReadyFor(bits);",
         "r.overflowFallback=overflowControl||!visibility_||visibility_->transparentOverflowReadyFor(bits);",
@@ -1150,7 +1151,9 @@ const std::vector<std::string>& readinessAssignments() {
 
 bool gateOpenHolds(const std::string& body) {
     return eachOnce(body, readinessAssignments()) &&
-           endsWith(body, "returnblendGateOpen(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r);");
+           // F16.46 (WP UNION): and the union-keyed owners' term of the union it covers (f16UnionCover_).
+           endsWith(body, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,"
+                          "f16UnionCover_);");
 }
 
 const std::vector<std::string>& frameOrder() {
@@ -1219,13 +1222,13 @@ constexpr const char* kSunPrewarm =
     "if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel(,true),loading);"
     "if(loading)impl_->pipelines.waitReady(impl_->sunGlass);";
 constexpr const char* kSunPrewarmed =
-    "return!impl_->sunConsumer||(impl_->sunGlass!=pipe::INVALID_PIPELINE&&impl_->pipelines.isFinal(impl_->sunGlass));";
+    "return!impl_->sunConsumer||impl_->pipelines.gateReady(impl_->sunGlass);"; // review round 3 (LIT): final, failed or usable
 constexpr const char* kMapPrewarm =
     "if(impl_->settings.mode!=ShadowTechnique::Cascaded)return;impl_->requestTransmitPipelines(loading);"
     "if(loading){impl_->pipelines.waitReady(impl_->transmitIndexed);impl_->pipelines.waitReady(impl_->transmitMesh);}";
 constexpr const char* kMapPrewarmed =
-    "returnimpl_->settings.mode!=ShadowTechnique::Cascaded||(impl_->transmitRequested&&impl_->pipelines.isFinal(impl_->transmitIndexed)&&"
-    "impl_->pipelines.isFinal(impl_->transmitMesh));";
+    "returnimpl_->settings.mode!=ShadowTechnique::Cascaded||(impl_->transmitRequested&&impl_->pipelines.gateReady(impl_->transmitIndexed)&&"
+    "impl_->pipelines.gateReady(impl_->transmitMesh));"; // review round 3 (LIT)
 
 bool shadowSunHolds(const std::string& code, const std::string& raw) {
     return bodyAfter(code, "voidShadowPasses::prewarmCoverageSun(boolloading){") == kSunPrewarm &&
@@ -1247,8 +1250,10 @@ bool shadowMapHolds(const std::string& code) {
 bool litHolds(const std::string& code) {
     const std::string ready   = bodyAfter(code, "boolTransparencyPasses::litReadyFor(u32featureUnion,u32listBits)const{");
     const std::string prewarm = bodyAfter(code, "voidTransparencyPasses::prewarmLit(u32featureUnion,u32listBits){");
-    return inOrderOnce(ready, {"if(burst_){", "if(burst==pipe::INVALID_PIPELINE||!pipelines_.isFinal(burst)||pipelines_.render(burst)==nullptr)returnfalse;",
-                               "for(constLitPipelines&known:lit_)"}) &&
+    // F16.46 (WP UNION) review round 3 (LIT): the burst and the pair read PipelineCache::gateReady (final, failed or usable under fallbackOnly).
+    return inOrderOnce(ready, {"if(burst_){", "if(!pipelines_.gateReady(burst))returnfalse;", "for(constLitPipelines&known:lit_)",
+                               "returnpipelines_.gateReady(known.mesh)&&pipelines_.gateReady(known.indexed);"}) &&
+           countOf(ready, "isFinal") == 0 &&
            countOf(prewarm, "burstPrewarm_=pipelines_.request(transparencyBurstMeshDesc(listBits));") == 1;
 }
 
@@ -1257,12 +1262,19 @@ bool litPrewarmPure(const std::string& code) {
     return !prewarm.empty() && countOf(prewarm, "litMask_=") == 0 && countOf(prewarm, "listBits_=") == 0;
 }
 
+// F16 ticket 22c: the current bits' set and every set this run requested, read alike.  F16.46 (WP UNION) review round 3 (LIT): the current
+// set is the six members (ticket 22's transparentKernelsReady stays the frame's final-only rule), each read by PipelineCache::gateReady.
+// Review round 4 (R4-4): the current set is transparentKernelSet(), the frame's own list (the single-source test below).
+constexpr const char* kKernelsReadyHead =
+    "constTransparentKernelSets::Setcurrent=transparentKernelSet();"
+    "constTransparentKernelSets::Set*set=listBits==tKernelBits_?&current:tKnown_.find(listBits);";
+
 bool meshHolds(const std::string& code) {
     const std::string prewarm = bodyAfter(code, "voidMeshRenderer::prewarmTransparentKernels(u32listBits){");
     const std::string ready   = bodyAfter(code, "boolMeshRenderer::transparentKernelsReadyFor(u32listBits)const{");
     return countOf(prewarm, "pipelines_.request(transparentCandidateKernelDesc(names[i],listBits))") == 1 && !assignsIdentifier(prewarm, "kTCand") &&
            !assignsIdentifier(prewarm, "kTOrder") && !assignsIdentifier(prewarm, "tKernelBits_") &&
-           startsWith(ready, "if(listBits==tKernelBits_)returntransparentKernelsReady();") && countOf(code, "ready()&&scene_.kernelsReady()") == 1;
+           startsWith(ready, kKernelsReadyHead) && countOf(code, "ready()&&scene_.kernelsReady()") == 1;
 }
 
 } // namespace
@@ -1334,10 +1346,13 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
                                    "flushF16ActivationFrame();if(!imageblockProbe_)returntrue;")));
     // (o) the allocation lines.
     const std::string beginBody = bodyAfter(lane, "voidEngine::beginF16BlendSync(){");
-    CHECK(startsWith(beginBody, "flushF16ActivationFrame();f16GateOpen_=f16BlendGateOpen();"));
+    // F16.46 (WP UNION): the owners' term first (both halves read it).
+    CHECK(startsWith(beginBody, "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
     CHECK_FALSE(startsWith(damage(damage(beginBody, "flushF16ActivationFrame();", ""), "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());",
                                   "store_->setBlendGate(f16GateOpen_,f16BlendGateUnion());flushF16ActivationFrame();"),
-                           "flushF16ActivationFrame();f16GateOpen_=f16BlendGateOpen();"));
+                           "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
+    CHECK_FALSE(startsWith(damage(beginBody, "f16UnionCover_=f16UnionCover();", ""),
+                           "flushF16ActivationFrame();f16UnionCover_=f16UnionCover();f16GateOpen_=f16BlendGateOpen();"));
     const std::string flushBody = bodyAfter(lane, "voidEngine::flushF16ActivationFrame(){");
     CHECK(flushHolds(flushBody));
     CHECK_FALSE(flushHolds(damage(flushBody, "+TemporalWorker::totalGpuAllocations()", "")));
@@ -1535,12 +1550,11 @@ bool kernelSetsHold(const std::string& code) {
     const std::string retarget = bodyAfter(code, "voidMeshRenderer::retargetTransparentKernels(u32listBits,boolloading){");
     const std::string prewarm  = bodyAfter(code, "voidMeshRenderer::prewarmTransparentKernels(u32listBits){");
     const std::string ready    = bodyAfter(code, "boolMeshRenderer::transparentKernelsReadyFor(u32listBits)const{");
-    return inOrderOnce(retarget, {"tKnown_.remember(tKernelBits_,{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_});",
+    return inOrderOnce(retarget, {"tKnown_.remember(tKernelBits_,transparentKernelSet());",
                                   "for(constauto&k:kernels)*k.first=pipelines_.request(transparentCandidateKernelDesc(k.second,listBits),loading);",
                                   "tKernelBits_=listBits;"}) &&
            inOrderOnce(prewarm, {"tPrewarmBits_=listBits;", "tKnown_.remember(listBits,tPrewarm_);"}) &&
-           startsWith(ready, "if(listBits==tKernelBits_)returntransparentKernelsReady();constTransparentKernelSets::Set*set=tKnown_.find(listBits);"
-                             "if(set==nullptr||!tCandTable_)returnfalse;") &&
+           startsWith(ready, std::string(kKernelsReadyHead) + "if(set==nullptr||!tCandTable_)returnfalse;") &&
            countOf(ready, "tPrewarm") == 0 && countOf(code, "tKnown_.remember(") == 2;
 }
 
@@ -1777,13 +1791,13 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
 TEST_CASE("F16 22c C4: MeshRenderer remembers every kernel set; the portable header") {
     const std::string code = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
     CHECK(kernelSetsHold(code));
-    const std::string stash = "tKnown_.remember(tKernelBits_,{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_});";
+    const std::string stash = "tKnown_.remember(tKernelBits_,transparentKernelSet());";
     const std::string loop  = "for(constauto&k:kernels)*k.first=pipelines_.request(transparentCandidateKernelDesc(k.second,listBits),loading);";
     std::string stashAfter  = loop;
     stashAfter += stash; // the INCOMING set would be remembered under the old bits
     CHECK_FALSE(kernelSetsHold(damage(damage(code, stash, ""), loop, stashAfter)));
     CHECK_FALSE(kernelSetsHold(damage(code, "tKnown_.remember(listBits,tPrewarm_);", "")));
-    CHECK_FALSE(kernelSetsHold(damage(code, "constTransparentKernelSets::Set*set=tKnown_.find(listBits);if(set==nullptr||!tCandTable_)returnfalse;",
+    CHECK_FALSE(kernelSetsHold(damage(code, std::string(kKernelsReadyHead) + "if(set==nullptr||!tCandTable_)returnfalse;",
                                       "constTransparentKernelSets::Set*set=&tPrewarm_;if(listBits==0u||listBits!=tPrewarmBits_||!tCandTable_)returnfalse;")));
     // The header: the include (raw text) and the member.
     CHECK(countOf(noWs(repoText("src/platform/metal/mesh_renderer.h")), "#include\"renderer/transparent_kernel_sets.h\"") == 1);
@@ -1912,4 +1926,118 @@ TEST_CASE("F16 closure OIT5 eighth review: paced per-frame logs, counts reset on
     // Canary: the reset dropped.
     CHECK_FALSE(inOrderOnce(damage(buffers, "wholeGate_.resetFrameRingCandidates();", ""),
                             {"thresholdUploads_=0;wholeGate_.resetFrameRingCandidates();}"}));
+}
+
+// =================================================================================================================================
+// F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's pipeline terms (both halves) read the owners' readiness -- final, failed (a
+// compile that never becomes final: the gate stops waiting; the frame skips the draw it cannot encode, counted and warned) or usable
+// under fallbackOnly (--debug-flexible-pipelines: the flexible object the frame binds; F3 gives the same image).  The device trace
+// (flex-csm: --shadows csm with --debug-flexible-pipelines) found the gate closed for the whole run on the coverage-map term, the CSM
+// transmittance pipelines flexible and never final there.  The frame's own readiness (passReady, transparentKernelsReady, the
+// pyramid's and the depth copy's presence) stays final-only (directive R20).
+namespace {
+
+struct GateTerm {
+    const char* file;
+    const char* head; // whitespace-free head ending in '{'
+};
+
+const std::vector<GateTerm>& gateTerms() {
+    static const std::vector<GateTerm> terms = {
+        {"src/platform/metal/transparency_passes.cpp", "boolTransparencyPasses::passGateReady()const{"},
+        {"src/platform/metal/transparency_passes_lit.cpp", "boolTransparencyPasses::litReadyFor(u32featureUnion,u32listBits)const{"},
+        {"src/platform/metal/transparency_passes_raster.cpp", "boolTransparencyPasses::rasterTransportReadyFor(u32listBits)const{"},
+        {"src/platform/metal/opaque_pyramid.cpp", "boolOpaquePyramid::pipelinesGateReady()const{"},
+        {"src/platform/metal/opaque_depth_copy.cpp", "boolOpaqueDepthCopy::pipelinesGateReady()const{"},
+        {"src/platform/metal/mesh_renderer_transparent.cpp", "boolMeshRenderer::transparentKernelsReadyFor(u32listBits)const{"},
+        {"src/platform/metal/shadow_passes.cpp", "boolShadowPasses::coverageSunPrewarmed()const{"},
+        {"src/platform/metal/shadow_passes.cpp", "boolShadowPasses::coverageMapPrewarmed()const{"}};
+    return terms;
+}
+
+// A gate term: it reads gateReady (or a term that does) and never isFinal.
+bool gateTermHolds(const std::string& body) {
+    return !body.empty() && countOf(body, "isFinal") == 0 &&
+           (countOf(body, "gateReady(") > 0 || countOf(body, "pipelinesGateReady()") > 0);
+}
+
+// A frame term: final only, never gateReady.
+bool frameTermHolds(const std::string& body) { return !body.empty() && countOf(body, "isFinal(") > 0 && countOf(body, "gateReady") == 0; }
+
+} // namespace
+
+TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline term is final, failed or usable; the frame stays final-only") {
+    // The cache's rule is the owners' (renderer/feature_serve.h unionPipelineReady), its truth table driven here.
+    const std::string cache = codeOf("src/platform/metal/pipeline_cache.h");
+    CHECK(countOf(cache, "[[nodiscard]]boolgateReady(pipe::PipelineHandleh)const{returnh!=pipe::INVALID_PIPELINE&&"
+                         "unionPipelineReady(true,isFinal(h),failed(h),fallbackOnlyUsable(h));}") == 1u);
+    CHECK(unionPipelineReady(true, true, false, false));
+    CHECK(unionPipelineReady(true, false, true, false));
+    CHECK(unionPipelineReady(true, false, false, true));
+    CHECK_FALSE(unionPipelineReady(true, false, false, false)); // compiling: the gate waits
+    CHECK_FALSE(unionPipelineReady(false, true, true, true));   // not requested
+    for (const GateTerm& t : gateTerms()) {
+        CAPTURE(t.head);
+        const std::string code = codeOf(t.file);
+        CHECK(gateTermHolds(bodyAfter(code, t.head)));
+    }
+    // Canary: the lit pair back to final only (0a92459c's rule) fails.
+    const std::string lit = codeOf("src/platform/metal/transparency_passes_lit.cpp");
+    CHECK_FALSE(gateTermHolds(bodyAfter(damage(lit, "returnpipelines_.gateReady(known.mesh)&&pipelines_.gateReady(known.indexed);",
+                                               "returnpipelines_.isFinal(known.mesh)&&pipelines_.isFinal(known.indexed);"),
+                                        "boolTransparencyPasses::litReadyFor(u32featureUnion,u32listBits)const{")));
+    const std::string shadow = codeOf("src/platform/metal/shadow_passes.cpp");
+    CHECK_FALSE(gateTermHolds(bodyAfter(damage(shadow, "impl_->pipelines.gateReady(impl_->transmitMesh)", "impl_->pipelines.isFinal(impl_->transmitMesh)"),
+                                        "boolShadowPasses::coverageMapPrewarmed()const{")));
+    // The cascaded map's per-frame state (coverageMapReady, read only by the gate) reads the same rule.
+    CHECK(countOf(shadow, "coverageMap=!coverageRequested||(pipelines.gateReady(transmitIndexed)&&pipelines.gateReady(transmitMesh));") == 1u);
+    CHECK(countOf(shadow, "coverageMapReady()") == 1u); // its definition; the engine's two gate terms are its only readers
+    const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
+    CHECK(countOf(lane, "shadows_->coverageMapReady()") == 2u);
+    // Both halves' pass term and the routed half's depth-copy term.
+    CHECK(countOf(lane, "r.pass=transparency_->passGateReady();") == 1u);
+    CHECK(countOf(lane, "in.pass=transparency_->passGateReady();") == 1u);
+    CHECK(countOf(lane, "passReady()") == 0u);
+    CHECK(countOf(lane, "depthCopy_->pipelinesGateReady()") == 1u);
+    CHECK(countOf(lane, "pipelinesFinal()") == 0u);
+    // The frame keeps final-only readiness.
+    const std::string passes = codeOf("src/platform/metal/transparency_passes.cpp");
+    CHECK(frameTermHolds(bodyAfter(passes, "boolTransparencyPasses::passReady()const{")));
+    CHECK(countOf(bodyAfter(passes, "voidTransparencyPasses::prepareFrame(TransparencyFrameFactsfacts,constTransparencyFrameParams&params){"),
+                  "facts.pipelinesFinal=passReady();") == 1u);
+    const std::string mesh = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
+    CHECK(frameTermHolds(bodyAfter(mesh, "boolMeshRenderer::transparentKernelsReady()const{")));
+    CHECK(frameTermHolds(bodyAfter(codeOf("src/platform/metal/opaque_pyramid.cpp"), "boolOpaquePyramid::pipelinesFinal()const{")));
+    CHECK(frameTermHolds(bodyAfter(codeOf("src/platform/metal/opaque_depth_copy.cpp"), "boolOpaqueDepthCopy::pipelinesFinal()const{")));
+    CHECK(countOf(lit, "returnpipelines_.isFinal(pair->mesh)") == 1u); // litReady (the frame's lit pair), final only
+    CHECK_FALSE(frameTermHolds(damage(bodyAfter(passes, "boolTransparencyPasses::passReady()const{"), "if(!pipelines_.isFinal(h))returnfalse;",
+                                      "if(!pipelines_.gateReady(h))returnfalse;")));
+}
+
+TEST_CASE("F16.46 (WP UNION) review round 4 (R4-4): one source for the six transparent kernels") {
+    // transparentKernelSet() is the only list of the six handles in the file; the frame's readiness (final only), the BLEND gate's
+    // readiness (gateReady), the set a retarget remembers and the threads warning all read it, with one threads rule.
+    const std::string code = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
+    const auto holds = [](const std::string& c) {
+        const std::string list = "kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_";
+        const std::string set  = bodyAfter(c, "TransparentKernelSets::SetMeshRenderer::transparentKernelSet()const{");
+        const std::string frame = bodyAfter(c, "boolMeshRenderer::transparentKernelsReady()const{");
+        const std::string gate  = bodyAfter(c, "boolMeshRenderer::transparentKernelsReadyFor(u32listBits)const{");
+        const std::string threads = "u32MeshRenderer::transparentKernelThreads(size_ti){returni<3u?u32{MESHLET_SCAN_GROUP}:u32{TRANSPARENT_ORDER_THREADS};}";
+        return countOf(set, "return{" + list + "};") == 1u && countOf(c, list) == 1u && countOf(c, threads) == 1u &&
+               countOf(frame, "constTransparentKernelSets::Setset=transparentKernelSet();") == 1u &&
+               countOf(frame, "maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i)") == 1u && countOf(frame, "kTCand") == 0u &&
+               countOf(frame, "kTOrder") == 0u && countOf(gate, "transparentKernelSet()") == 1u &&
+               countOf(gate, "maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i)") == 1u && countOf(gate, "kTCand") == 0u &&
+               countOf(gate, "kTOrder") == 0u && countOf(c, "tKnown_.remember(tKernelBits_,transparentKernelSet());") == 1u &&
+               countOf(c, "for(pipe::PipelineHandleh:transparentKernelSet())allFinal=") == 1u;
+    };
+    CHECK(holds(code));
+    // Negative controls: a hand-built list back in the frame rule, a reordered set, a second threads rule.
+    CHECK_FALSE(holds(damage(code, "constTransparentKernelSets::Setset=transparentKernelSet();",
+                             "constTransparentKernelSets::Setset{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_};")));
+    CHECK_FALSE(holds(damage(code, "return{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_};",
+                             "return{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderPrefix_,kTOrderSort_,kTOrderWrite_};")));
+    CHECK_FALSE(holds(damage(code, "if(!state||state->maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i))returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels",
+                             "if(!state||state->maxTotalThreadsPerThreadgroup()<MESHLET_SCAN_GROUP)returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels")));
 }

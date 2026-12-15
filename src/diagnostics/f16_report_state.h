@@ -20,7 +20,9 @@ struct F16SceneFacts {
     bool rtActive = false;        // acceleration structures serve the frame (`effectiveTransmission`'s argument, not the --rt option)
     bool emittersPresent = false; // the scene has particle emitters: reserved for the pool counters of ticket 31a, not read by the state
     u32  blendedInstances = 0;    // F16 ticket 06: SceneStore::blendedInstanceCount() (f16FactsFromOptions leaves it 0)
-    u32  heldBlendMaterials = 0;  // F16 ticket 06: SceneStore::heldBlendMaterialCount() (f16FactsFromOptions leaves it 0)
+    // F16 ticket 06: SceneStore::heldBlendMaterialCount() (f16FactsFromOptions leaves it 0); F16.46 (WP UNION) review round 3 (L1): plus
+    // strippedBlendMaterialCount() -- without the Transparency module the BLEND bit is stripped for the run, not held.
+    u32  heldBlendMaterials = 0;
 };
 
 /// The facts an options-only caller (doctests, tools) can derive: the visibility path of the launcher and `--rt on` as RT-active.
@@ -33,7 +35,8 @@ struct F16SceneFacts {
 void fillF16ReportState(const LaunchOptions& options, const F16SceneFacts& facts, BenchReport& report);
 
 /// F16 ticket 06: the engine's once-per-loaded-scene warning that blended materials are drawn opaque.  Returns "" when `instances` is 0
-/// (`SceneStore::blendedInstanceCount() + heldBlendInstanceCount()`: with the gate closed the instances are held, not applied) or when
+/// (`SceneStore::blendedInstanceCount() + heldBlendInstanceCount() + strippedBlendInstanceCount()`: with the gate closed the instances are
+/// held, not applied; without the Transparency module their BLEND bit is stripped, F16.46 review round 3) or when
 /// the transparency object's reason is empty (the blended instances are composited).  Otherwise exactly
 /// `blended materials rendered opaque: <N> instance(s) (<cause>)`, with cause `--transparency off` for reason "off" and
 /// `legacy forward path` for reason "forward path" (the option wins when both hold, as in fillF16ReportState).

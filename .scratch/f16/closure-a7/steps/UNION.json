@@ -1,0 +1,503 @@
+[
+ {
+  "id": "UNION.sheen-new",
+  "anchor": "(U1) union sheen-new:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} sheen-new --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG sheen-new GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION (F16.46, R7's open union-change gap): route-toggle/hold=sheen-new: a held BLEND edit whose SHEEN is new to the pipeline union; the apply waits for every union-keyed owner of the target union (owners ready at the applied frame), no fallback use at or after the edit, no skipped draw; delay 0"
+ },
+ {
+  "id": "UNION.sheen-new-d3",
+  "anchor": "(U2) union sheen-new-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} sheen-new-d3 --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG sheen-new-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION (F16.46, R7's open union-change gap): as sheen-new with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+ },
+ {
+  "id": "UNION.sheen-new-control",
+  "anchor": "(U3) union sheen-new-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} sheen-new-control --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG sheen-new-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION (F16.46, R7's open union-change gap): negative control of sheen-new: --debug-transparency-corrupt union-unwaited (no prewarm, no wait, no last-final serve) must bind a fallback at or after the edit (R7's 7 fallback draws)"
+ },
+ {
+  "id": "UNION.tt-new",
+  "anchor": "(U4) union tt-new:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} tt-new --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG tt-new GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION (F16.46, R7's open union-change gap): route-toggle/hold=tt-new: the slab gains transmission and per-slot texture transforms (texture-transform marker new to the union); as sheen-new"
+ },
+ {
+  "id": "UNION.tt-new-d3",
+  "anchor": "(U5) union tt-new-d3:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} tt-new-d3 --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG tt-new-d3 GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION (F16.46, R7's open union-change gap): as tt-new with --debug-pipeline-delay 3 (held >= 3, the delay acted)"
+ },
+ {
+  "id": "UNION.tt-new-control",
+  "anchor": "(U6) union tt-new-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} tt-new-control --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG tt-new-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION (F16.46, R7's open union-change gap): negative control of tt-new: union-unwaited must bind a fallback at or after the edit"
+ },
+ {
+  "id": "UNION.shrink",
+  "anchor": "(U7) union shrink:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} shrink"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG shrink GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION (F16.46, R7's open union-change gap): route-toggle/hold=shrink: an unheld opaque edit shrinks the union (SHEEN leaves) while sheen's pane edit is held; the shrunk frames bind a final superset (never the union-0 base, never a skipped transparent draw), the held release waits for the grown union's owners"
+ },
+ {
+  "id": "UNION.shrink-control",
+  "anchor": "(U8) union shrink-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} shrink-control"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG shrink-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION (F16.46, R7's open union-change gap): negative control of shrink: union-unwaited must bind a fallback at or after the edit"
+ },
+ {
+  "id": "UNION.sheen-new-owner-delay",
+  "anchor": "(U9) union sheen-new-owner-delay:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} sheen-new-owner-delay --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG sheen-new-owner-delay GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION follow-up A (F16.46): sheen-new with --debug-pipeline-delay 12 --debug-pipeline-delay-scope union: only the union-keyed owners' pipelines are late, so the owners' term alone holds the apply (waited >= 12, applied >= edit + 12, owners ready at the apply, no fallback use after the edit)"
+ },
+ {
+  "id": "UNION.sheen-new-owner-delay-control",
+  "anchor": "(U10) union sheen-new-owner-delay-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} sheen-new-owner-delay-control --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG sheen-new-owner-delay-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION follow-up A (F16.46): negative control of sheen-new-owner-delay: the same delay under union-unwaited must bind fallback draws at or after the edit"
+ },
+ {
+  "id": "UNION.tt-new-owner-delay",
+  "anchor": "(U11) union tt-new-owner-delay:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} tt-new-owner-delay --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG tt-new-owner-delay GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION follow-up A (F16.46): tt-new with the owner delay of sheen-new-owner-delay (the texture-transform marker's owners held late)"
+ },
+ {
+  "id": "UNION.tt-new-owner-delay-control",
+  "anchor": "(U12) union tt-new-owner-delay-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} tt-new-owner-delay-control --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG tt-new-owner-delay-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION follow-up A (F16.46): negative control of tt-new-owner-delay: union-unwaited with the same delay must bind fallback draws at or after the edit"
+ },
+ {
+  "id": "UNION.trans-new",
+  "anchor": "(U13) union trans-new:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} trans-new --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG trans-new GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION review round 2 (F16.46, D2): route-toggle/hold=trans-new: nothing blended or transmissive at the load, the slab's library material becomes blended glass with transmission -- TRANSMISSION and the first blended casters new to the union, so the owners' term covers the transmission-dependent kernels"
+ },
+ {
+  "id": "UNION.trans-new-owner-delay",
+  "anchor": "(U14) union trans-new-owner-delay:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} trans-new-owner-delay --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG trans-new-owner-delay GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION review round 2 (F16.46, D2): trans-new with the owner delay of sheen-new-owner-delay, the union scope now delaying shadow_temporal, shadow_sun_rt and subsurface_walk_glass too; the judge also needs both transmission kernels waited for before the apply (UNION-GATE transmission-waiting mask 0x3)"
+ },
+ {
+  "id": "UNION.trans-new-owner-delay-control",
+  "anchor": "(U15) union trans-new-owner-delay-control:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "MTL_SHADER_VALIDATION=1 zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} trans-new-owner-delay-control --no-pipeline-archive"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG trans-new-owner-delay-control FAILS-AS-REQUIRED$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "async": true,
+  "async_why": "shader-validated rig whose gate is exercised by pipelines that become final late (background compiles: --pipeline-sync would make every target-union pipeline final at its request); it judges held/applied frames, fallback uses and owner readiness, never an image",
+  "why": "WP UNION review round 2 (F16.46, D2): trans-new-owner-delay under union-unwaited: must bind measured fallback draws at or after the edit"
+ },
+ {
+  "id": "UNION.never-sheen-new",
+  "anchor": "(U16) union never-sheen-new:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} never-sheen-new"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG never-sheen-new GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION review round 3 (F16.46, L1): --transparency off (no Transparency module, BLEND never arrives): route-toggle/hold=sheen-new applies its non-BLEND part (SHEEN new to the union) on the edit frame, nothing held, the stripped BLEND reported (held_blend_materials_last > 0, blended_instances_last 0)"
+ },
+ {
+  "id": "UNION.never-own",
+  "anchor": "(U17) union never-own:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} never-own"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG never-own GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION review round 3 (F16.46, L1): --transparency off: route-toggle/hold=own (an own blended record) is drawn on the edit frame, nothing held"
+ },
+ {
+  "id": "UNION.never-fwd-sheen-new",
+  "anchor": "(U18) union never-fwd-sheen-new:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} never-fwd-sheen-new"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG never-fwd-sheen-new GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION review round 3 (F16.46, L1): the legacy forward path (no Transparency module): route-toggle/hold=sheen-new applies on the edit frame, nothing held"
+ },
+ {
+  "id": "UNION.flex-csm",
+  "anchor": "(U19) union flex-csm:",
+  "class": "step",
+  "row": 22,
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "zsh .scratch/f16/closure-a7/union-rigs.sh {BIN} {STEP} flex-csm"
+  ],
+  "lock": "gpu_lock",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^UNION-RIG flex-csm GREEN$"
+  ],
+  "reject_regex": [
+   "^UNION-RIG .* RED",
+   "^UNION-RIG REFUSED",
+   "^Traceback"
+  ],
+  "timeout": 300,
+  "why": "WP UNION review round 3 (F16.46, LIT): --shadows csm with --debug-flexible-pipelines: the BLEND gate's terms accept a pipeline usable under fallbackOnly (the CSM transmittance pipelines stay flexible), so route-toggle/hold=sheen's held edit applies (before: held for the whole run on the coverage-map term)"
+ }
+]

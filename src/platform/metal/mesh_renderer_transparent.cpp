@@ -59,7 +59,7 @@ void MeshRenderer::retargetTransparentKernels(u32 listBits, bool loading) {
                                                                                 {&kTOrderPrefix_, KERNEL_TRANSPARENT_ORDER_PREFIX},
                                                                                 {&kTOrderWrite_, KERNEL_TRANSPARENT_ORDER_WRITE}}};
     // F16 ticket 22c: the set this retarget replaces stays known (the BLEND gate's readiness of a later flip back to its bits).
-    tKnown_.remember(tKernelBits_, {kTCandCount_, kTCandScan_, kTCandWrite_, kTOrderSort_, kTOrderPrefix_, kTOrderWrite_});
+    tKnown_.remember(tKernelBits_, transparentKernelSet());
     for (const auto& k : kernels) *k.first = pipelines_.request(transparentCandidateKernelDesc(k.second, listBits), loading);
     if (loading) {
         for (const auto& k : kernels) pipelines_.waitReady(*k.first);
@@ -67,20 +67,23 @@ void MeshRenderer::retargetTransparentKernels(u32 listBits, bool loading) {
     tKernelBits_ = listBits;
 }
 
+// F16.46 (WP UNION) review round 4 (R4-4): the six list kernels, in TransparentKernelSets order (three candidate kernels, three order
+// kernels) -- the one source of the frame's readiness, the BLEND gate's readiness, the set a retarget remembers and the threads warning.
+TransparentKernelSets::Set MeshRenderer::transparentKernelSet() const {
+    return {kTCandCount_, kTCandScan_, kTCandWrite_, kTOrderSort_, kTOrderPrefix_, kTOrderWrite_};
+}
+
+u32 MeshRenderer::transparentKernelThreads(size_t i) { return i < 3u ? u32{MESHLET_SCAN_GROUP} : u32{TRANSPARENT_ORDER_THREADS}; }
+
 bool MeshRenderer::transparentKernelsReady() const {
-    if (kTCandCount_ == pipe::INVALID_PIPELINE || kTCandScan_ == pipe::INVALID_PIPELINE ||
-        kTCandWrite_ == pipe::INVALID_PIPELINE || !tCandTable_)
-        return false;
-    for (pipe::PipelineHandle h : {kTCandCount_, kTCandScan_, kTCandWrite_}) {
-        if (!pipelines_.isFinal(h)) return false;
-        const MTL::ComputePipelineState* state = pipelines_.compute(h);
-        if (!state || state->maxTotalThreadsPerThreadgroup() < MESHLET_SCAN_GROUP) return false;
-    }
     // F16 ticket 11: the three order kernels join the readiness: the list never runs with a non-final one (R7 / R20).
-    for (pipe::PipelineHandle h : {kTOrderSort_, kTOrderPrefix_, kTOrderWrite_}) {
+    const TransparentKernelSets::Set set = transparentKernelSet();
+    if (!tCandTable_) return false;
+    for (size_t i = 0; i < set.size(); ++i) {
+        const pipe::PipelineHandle h = set[i];
         if (h == pipe::INVALID_PIPELINE || !pipelines_.isFinal(h)) return false;
         const MTL::ComputePipelineState* state = pipelines_.compute(h);
-        if (!state || state->maxTotalThreadsPerThreadgroup() < TRANSPARENT_ORDER_THREADS) return false;
+        if (!state || state->maxTotalThreadsPerThreadgroup() < transparentKernelThreads(i)) return false;
     }
     return true;
 }
@@ -96,17 +99,20 @@ void MeshRenderer::prewarmTransparentKernels(u32 listBits) {
 }
 
 bool MeshRenderer::transparentKernelsReadyFor(u32 listBits) const {
-    if (listBits == tKernelBits_) return transparentKernelsReady();
     // F16 ticket 22c: any set this run requested with these bits (ticket 22 read the prewarm only, so a flip back to the bits a retarget
     // replaced was held one frame).
-    const TransparentKernelSets::Set* set = tKnown_.find(listBits);
+    // F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's term (both halves; the frame keeps transparentKernelsReady): each kernel
+    // final with enough threads per threadgroup, or failed (PipelineCache::gateReady: it never becomes final -- the gate stops waiting and
+    // the frame's list stays unbuilt, a counted skipped draw).  The current bits' set is read like any other (it is remembered too).
+    const TransparentKernelSets::Set current = transparentKernelSet(); // review round 4 (R4-4): the frame's set, one source
+    const TransparentKernelSets::Set* set = listBits == tKernelBits_ ? &current : tKnown_.find(listBits);
     if (set == nullptr || !tCandTable_) return false;
     for (size_t i = 0; i < set->size(); ++i) {
         const pipe::PipelineHandle h = (*set)[i];
-        if (h == pipe::INVALID_PIPELINE || !pipelines_.isFinal(h)) return false;
+        if (!pipelines_.gateReady(h)) return false;
+        if (pipelines_.failed(h)) continue;
         const MTL::ComputePipelineState* state = pipelines_.compute(h);
-        const NS::UInteger need = i < 3 ? NS::UInteger{MESHLET_SCAN_GROUP} : NS::UInteger{TRANSPARENT_ORDER_THREADS};
-        if (!state || state->maxTotalThreadsPerThreadgroup() < need) return false;
+        if (!state || state->maxTotalThreadsPerThreadgroup() < transparentKernelThreads(i)) return false;
     }
     return true;
 }
@@ -282,7 +288,7 @@ void MeshRenderer::prepareTransparentList(const FrameParams& params) {
     // the list off (the blended instances stay in the opaque list, counted as deferred frames above): name it, once.
     if (params.transparentList && !frame_.transparentList && !tOrderThreadsWarned_) {
         bool allFinal = true;
-        for (pipe::PipelineHandle h : {kTCandCount_, kTCandScan_, kTCandWrite_, kTOrderSort_, kTOrderPrefix_, kTOrderWrite_})
+        for (pipe::PipelineHandle h : transparentKernelSet())
             allFinal = allFinal && h != pipe::INVALID_PIPELINE && pipelines_.isFinal(h);
         const std::array<pipe::PipelineHandle, 3> orderKernels{kTOrderSort_, kTOrderPrefix_, kTOrderWrite_};
         const std::array<const char*, 3> orderNames{KERNEL_TRANSPARENT_ORDER_SORT, KERNEL_TRANSPARENT_ORDER_PREFIX,

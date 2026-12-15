@@ -120,7 +120,12 @@ struct TransparencyScenarioSpec {
     // sphere opaque and featureless, no route-hold-glass -- then a sphere of the drawn liquid created, or the unused route-hold-volume's
     // double-sided flag flipped: a rebuild; neither is held).  sheen and tt add an unused opaque carrier of their bit (route-hold-carrier:
     // SHEEN, or per-slot transforms), so no union changes; sheen-new is sheen without it (SHEEN new to the union at the apply: the
-    // diagnostic of the union-keyed pipelines the gate does not cover).
+    // diagnostic of the union-keyed pipelines the gate does not cover).  F16.46 (WP UNION): the gate now covers them (sheen-new is a rig);
+    // tt-new is tt without its carrier (the texture-transform marker new to the union at the apply); shrink is sheen whose edit first
+    // removes the carrier's SHEEN (an opaque library edit, never held: the union shrinks until the held pane edit applies).  Review round 2
+    // (D2): trans-new is trans on a layout without any blended or transmissive material (the slab and the sphere opaque and featureless,
+    // the pane without transmission, no route-hold-volume or route-hold-glass): the edit brings TRANSMISSION and the first blended casters
+    // to the union, so the owners' term waits for the transmission-dependent kernels (shadow_temporal, shadow_sun_rt).
     // R7 residual review N1: nb-glass -- nb-*'s layout, the drawn liquid's library material edited into blended glass (Blend, the volume's
     // thickness a hint: no scene thickness): a new BLEND bit that adds no routed form (both routed, the same feature bits); the BLEND gate
     // holds it whole, so the slab stays drawn as the routed liquid until both halves allow the glass.
@@ -284,6 +289,7 @@ public:
     bool takeToggleEvent() override;
     void observeBlendGate(u64 frame, u32 heldBlendMaterials) override; // F16 R7 (third closing review, item 1): route-toggle/late=1
     void observeRoutedInstances(u32 routedInstances) override { observedRouted_ = routedInstances; } // R7 residual review N1: /hold=K
+    void observePipelineUnion(u32 pipelineUnion) override { observedUnion_ = pipelineUnion; } // F16.46 review round 3 (L1): /hold=K
     // F16.46 (WP EXCL review): activation-toggle's flips wait for a held BLEND edit (ActivationToggleSchedule over observeBlendGate's held
     // count); the other toggle rigs (cull-classes/toggle=1, ras-volume-toggle, route-toggle) keep their fixed schedule.
     u32 takeToggleTimeout() override { return paneSchedule_.takeTimeout(); }
@@ -681,6 +687,7 @@ private:
     u64 observedFrame_ = 0, lateAddFrame_ = 0;
     u32 observedHeld_ = 0, lateHeldObserved_ = 0;
     u32 observedRouted_ = 0, holdRoutedAtEdit_ = 0, holdRouteChecks_ = 0; // R7 residual review N1 (observeRoutedInstances)
+    u32 observedUnion_ = 0, holdUnionAtEdit_ = 0; // F16.46 review round 3 (L1): observePipelineUnion, before the edit
     bool holdRouteMoved_ = false;
     u64 holdRebuildFrame_ = 0;       // R7 final review 2 (nb-liquid-rebuild)
     u32 holdChecksAfterRebuild_ = 0;
@@ -691,6 +698,7 @@ private:
     GpuScene* holdScene_ = nullptr;
     u32 holdSlabMaterial_ = ~0u, holdGlassMaterial_ = ~0u, holdSphereMesh_ = ~0u;
     u32 holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u; // R7 residual review 2 (nb-rebuild) and 3 (tt)
+    u32 holdCarrierMaterial_ = ~0u; // F16.46 (WP UNION): route-hold-carrier (hold=shrink edits it)
     void applyRouteHoldEdit(ECS& ecs, std::string_view kind);
     bool lateAwaiting_ = false, lateFailed_ = false;
     ActivationToggleSchedule paneSchedule_; // F16.46 (WP EXCL review): activation-toggle's flips (toggleEvery_; inert for the other rigs)

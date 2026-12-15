@@ -15,6 +15,10 @@ public:
     ~ReflectionPasses();
     void loadScene(const GpuScene&,const SceneStore&);
     void prepareFrame(const SceneStore&,const ShadowPasses::Frame&,bool useCustom,u64 signalEpoch);
+    /// F16.46 (WP UNION): requests (never serves, never waits for) the lobe transport and composite kernels prepareFrame serves for the
+    /// pipeline union `target` (a held delta's, Engine::f16UnionOwnersReady) and, on the custom denoiser path, the specular denoiser's lobe
+    /// kernels; whether each is ready (renderer/feature_serve.h unionPipelineReady).
+    bool unionPipelinesReady(u32 target);
     // The scene's single declared isotropic environment (GiEnvironment sky):
     // reflection misses, probe-capture misses and the GI-off ambient use it.
     void setEnvironment(std::array<float,3> skyRadiance);

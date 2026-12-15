@@ -20,6 +20,7 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/guide_capture.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <glm/gtc/type_ptr.hpp>
 #include <cstdlib>
 #include <stdexcept>
@@ -227,7 +228,11 @@ struct DirectLightingPasses::Impl {
         if(decalsApplied&&guideServed!=features.request(p,200,shadeUnion|FEATURE_UNION_DECALS,[&]{return lighting::kernel("material_lighting_guides");}))throw std::logic_error("Decals: the DECALS guides kernel is not final (ticket 38b2's readiness rule)");
         const bool overflowNoMarker=options.debugDecalsCorrupt==DECAL_CORRUPT_NO_OVERFLOW; // F16 ticket 38c: test-only control
         const u32 receiverMask=shadeUnion|(decalsApplied&&!overflowNoMarker?FEATURE_UNION_DECALS:0u); // F16 ticket 38c: the receivers take DECALS with the guides kernel
-        receiverServed=features.serve(p,201,receiver,receiverMask,[&]{return receiverDesc(receiverFragment(receiverMask,options.debugLobeGuideNoRog));});
+        // F16.46 (WP UNION): after a union that changed unheld, a final new receiver whose skip twin still compiles leaves the frame on the
+        // last final receiver (its twin serves); never with the DECALS marker (ticket 38c's rule below needs the exact pipeline).
+        {OverflowSkipCacheAdapter skipAdapter(p);const bool decalExact=decalsApplied&&!overflowNoMarker;
+            receiverServed=features.serve(p,201,receiver,receiverMask,[&]{return receiverDesc(receiverFragment(receiverMask,options.debugLobeGuideNoRog));},
+                                          [&](pipe::PipelineHandle h){return decalExact||overflowSkip.twinReadyFor(skipAdapter,h);});}
         if(decalsApplied&&!overflowNoMarker&&receiverServed!=features.request(p,201,receiverMask,[&]{return receiverDesc(receiverFragment(receiverMask,options.debugLobeGuideNoRog));}))throw std::logic_error("Decals: the DECALS receiver is not final (ticket 38c's readiness rule)");
         {static const char* diNames[]={"restir_di_candidates_lobe","restir_di_temporal_lobe","restir_di_spatial_lobe"};
             // Only the active estimator's kernels are requested (RT shade pipelines are compiled, never archived).
@@ -442,6 +447,19 @@ void DirectLightingPasses::requestTransparentOverflow(bool loading, u32 listBits
 bool DirectLightingPasses::transparentOverflowReady() const { return overflowSkipReadyIn(impl_->overflowSkip, impl_->p); }
 void DirectLightingPasses::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { impl_->overflowSkip.setListBits(listBits); impl_->overflowSkip.setFrame(skip, control, wanted); }
 bool DirectLightingPasses::transparentOverflowServed() const { return impl_->overflowSkip.served(); }
+bool DirectLightingPasses::unionPipelinesReady(const SceneStore& s, u32 target) {
+    // Review round 1 (T3): the portable body (renderer/union_owner_readiness.h), the inputs from the options and the guide latch.
+    Impl& i = *impl_;
+    union_owners::DirectLightingUnionInputs in;
+    in.guideAbsent      = i.guideUnion(s) == 0u;
+    in.decalsApplied    = i.decalsApplied;
+    in.overflowNoMarker = i.options.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW;
+    in.restir           = i.options.directLighting == DirectLightingMode::ReSTIR;
+    in.rt               = i.rt != nullptr;
+    return union_owners::directLightingReady(
+        i.p, i.features, in, target, [](const char* name, bool rt) { return lighting::kernel(name, rt); },
+        [&](u32 receiverMask) { return i.requestReceiver(receiverMask); }, [&](pipe::PipelineHandle receiver) { i.overflowSkip.addLaterBase(receiver); });
+}
 void DirectLightingPasses::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(impl_->p); impl_->overflowSkip.prewarm(adapter, listBits); }
 bool DirectLightingPasses::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(impl_->p); return impl_->overflowSkip.readyFor(adapter, listBits); }
 void DirectLightingPasses::beginTransparentOverflowLoad(bool blendReachable) { impl_->overflowSkip.beginLoad(blendReachable); } // F16 R7 closing reviews, item 3

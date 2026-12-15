@@ -64,6 +64,10 @@ public:
     [[nodiscard]] bool transparentOverflowServed() const;
     /// F16 ticket 22: requests (never serves) the skip twin of the last served pipeline with `listBits` (the gate bits of a held edit).
     void prewarmTransparentOverflow(u32 listBits);
+    /// F16.46 (WP UNION): requests (never serves, never waits for) the union-keyed pipelines prepare serves for the pipeline union `target`
+    /// (a held delta's, Engine::f16UnionOwnersReady): the guide producers (both guide forms the target may take), the ReSTIR or cluster lobe
+    /// kernels; the target receiver joins the skip owner's later bases.  Whether each is ready (renderer/feature_serve.h unionPipelineReady).
+    bool unionPipelinesReady(const SceneStore& store, u32 target);
     /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
     [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
     /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm: whether TRANSPARENCY_BLEND is

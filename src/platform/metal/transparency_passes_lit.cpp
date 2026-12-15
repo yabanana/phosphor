@@ -6,6 +6,7 @@
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/pipeline_cache.h"
+#include "renderer/feature_serve.h"
 #include "renderer/scene_extract.h"
 #include "renderer/transparency_bindings.h"
 
@@ -80,19 +81,35 @@ const TransparencyPasses::LitPipelines* TransparencyPasses::litPipelines() const
     return nullptr;
 }
 
+const TransparencyPasses::LitPipelines* TransparencyPasses::servedLitPipelines() const {
+    // F16.46 (WP UNION): the pair of (litMask_, listBits_) once final; while it compiles, a final pair of the same list bits whose union
+    // covers litMask_ (renderer/feature_serve.h featureMaskServes: a union that shrank at run time -- a removal or a revert no gate holds
+    // -- keeps drawing with the pair it had, never skipping the draw); otherwise the exact pair (litReady: not ready).  Pairs stay cached,
+    // so is their RT tables (RtRenderConsumer keeps them per pipeline).  Not under union-unwaited (PipelineCache::featureLastFinal).
+    const LitPipelines* exact = litPipelines();
+    const auto final = [&](const LitPipelines& pair) {
+        return pipelines_.isFinal(pair.mesh) && pipelines_.render(pair.mesh) != nullptr && pipelines_.isFinal(pair.indexed) &&
+               pipelines_.render(pair.indexed) != nullptr;
+    };
+    if (exact == nullptr || final(*exact) || !pipelines_.featureLastFinal()) return exact;
+    for (const LitPipelines& pair : lit_)
+        if (&pair != exact && pair.bits == listBits_ && featureMaskServes(pair.mask, litMask_) && final(pair)) return &pair;
+    return exact;
+}
+
 pipe::PipelineHandle TransparencyPasses::litMeshHandle() const {
     if (burst_) return burstMesh_; // F16 ticket 12: --debug-oit-burst draws the transparent stream with the burst pipeline
-    const LitPipelines* pair = litPipelines();
+    const LitPipelines* pair = servedLitPipelines();
     return pair != nullptr ? pair->mesh : pipe::INVALID_PIPELINE;
 }
 
 pipe::PipelineHandle TransparencyPasses::litIndexedHandle() const {
-    const LitPipelines* pair = litPipelines();
+    const LitPipelines* pair = servedLitPipelines();
     return pair != nullptr ? pair->indexed : pipe::INVALID_PIPELINE;
 }
 
 bool TransparencyPasses::litReady() const {
-    const LitPipelines* pair = litPipelines();
+    const LitPipelines* pair = servedLitPipelines();
     if (pair == nullptr || !litZeros_ || !litColour_ || !litDepth_) return false;
     // F16 ticket 12 (--debug-oit-burst): the burst pipeline replaces the lit mesh pipeline of the transparent stream; final-only too.
     if (burst_ && !(pipelines_.isFinal(burstMesh_) && pipelines_.render(burstMesh_) != nullptr)) return false;
@@ -188,14 +205,14 @@ bool TransparencyPasses::litReadyFor(u32 featureUnion, u32 listBits) const {
         pipe::PipelineHandle burst = pipe::INVALID_PIPELINE;
         if (listBits == burstBits_) burst = burstMesh_;
         else if (listBits == burstPrewarmBits_) burst = burstPrewarm_;
-        if (burst == pipe::INVALID_PIPELINE || !pipelines_.isFinal(burst) || pipelines_.render(burst) == nullptr) return false;
+        // F16.46 (WP UNION) review round 3 (LIT): final, failed or usable under fallbackOnly (PipelineCache::gateReady): a failed
+        // compile never holds the gate for the whole run (the frame's drawReady stays final-only, directive R20: a skipped draw).
+        if (!pipelines_.gateReady(burst)) return false;
     }
     const u32 mask = transparencyLitMask(featureUnion); // F16 ticket 14b: requestLit's mask (the gate's pair is the pair the frame draws)
     if (!rasterTransportReadyFor(listBits)) return false; // F16 ticket 26: raster bits wait for the pyramid's two pipelines (brief 22)
     for (const LitPipelines& known : lit_)
-        if (known.mask == mask && known.bits == listBits)
-            return pipelines_.isFinal(known.mesh) && pipelines_.render(known.mesh) != nullptr && pipelines_.isFinal(known.indexed) &&
-                   pipelines_.render(known.indexed) != nullptr;
+        if (known.mask == mask && known.bits == listBits) return pipelines_.gateReady(known.mesh) && pipelines_.gateReady(known.indexed); // review round 3 (LIT)
     return false;
 }
 

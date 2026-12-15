@@ -65,6 +65,9 @@ public:
 
     /// The three base pipelines are final and have objects, and both tables exist.
     [[nodiscard]] bool passReady() const;
+    /// F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's pass term -- every base pipeline final, failed or usable under fallbackOnly
+    /// (PipelineCache::gateReady): a failed compile never holds the gate; the frame keeps passReady (final only, directive R20).
+    [[nodiscard]] bool passGateReady() const;
 
     /// Once per frame, before the graph key: updates the presence and uploads the parameters while present.
     void prepareFrame(TransparencyFrameFacts facts, const TransparencyFrameParams& params);
@@ -205,6 +208,9 @@ private:
     };
     /// The pair of (litMask_, listBits_), null before it is requested.
     [[nodiscard]] const LitPipelines* litPipelines() const;
+    /// F16.46 (WP UNION): the pair the frame draws -- litPipelines() once final, else a final cached pair of the same list bits whose union
+    /// covers litMask_ (a union that shrank at run time), else litPipelines().
+    [[nodiscard]] const LitPipelines* servedLitPipelines() const;
     [[nodiscard]] pipe::PipelineHandle litMeshHandle() const;
     [[nodiscard]] pipe::PipelineHandle litIndexedHandle() const;
     /// While present: selects the transparent light list, uploads it and its FrameConstants copy when it differs from the
