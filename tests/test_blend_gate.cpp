@@ -1264,8 +1264,9 @@ bool litPrewarmPure(const std::string& code) {
 
 // F16 ticket 22c: the current bits' set and every set this run requested, read alike.  F16.46 (WP UNION) review round 3 (LIT): the current
 // set is the six members (ticket 22's transparentKernelsReady stays the frame's final-only rule), each read by PipelineCache::gateReady.
+// Review round 4 (R4-4): the current set is transparentKernelSet(), the frame's own list (the single-source test below).
 constexpr const char* kKernelsReadyHead =
-    "constTransparentKernelSets::Setcurrent{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_};"
+    "constTransparentKernelSets::Setcurrent=transparentKernelSet();"
     "constTransparentKernelSets::Set*set=listBits==tKernelBits_?&current:tKnown_.find(listBits);";
 
 bool meshHolds(const std::string& code) {
@@ -1549,7 +1550,7 @@ bool kernelSetsHold(const std::string& code) {
     const std::string retarget = bodyAfter(code, "voidMeshRenderer::retargetTransparentKernels(u32listBits,boolloading){");
     const std::string prewarm  = bodyAfter(code, "voidMeshRenderer::prewarmTransparentKernels(u32listBits){");
     const std::string ready    = bodyAfter(code, "boolMeshRenderer::transparentKernelsReadyFor(u32listBits)const{");
-    return inOrderOnce(retarget, {"tKnown_.remember(tKernelBits_,{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_});",
+    return inOrderOnce(retarget, {"tKnown_.remember(tKernelBits_,transparentKernelSet());",
                                   "for(constauto&k:kernels)*k.first=pipelines_.request(transparentCandidateKernelDesc(k.second,listBits),loading);",
                                   "tKernelBits_=listBits;"}) &&
            inOrderOnce(prewarm, {"tPrewarmBits_=listBits;", "tKnown_.remember(listBits,tPrewarm_);"}) &&
@@ -1790,7 +1791,7 @@ TEST_CASE("F16 22c C3: the apply of a sync whose drawable is not acquired is cou
 TEST_CASE("F16 22c C4: MeshRenderer remembers every kernel set; the portable header") {
     const std::string code = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
     CHECK(kernelSetsHold(code));
-    const std::string stash = "tKnown_.remember(tKernelBits_,{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_});";
+    const std::string stash = "tKnown_.remember(tKernelBits_,transparentKernelSet());";
     const std::string loop  = "for(constauto&k:kernels)*k.first=pipelines_.request(transparentCandidateKernelDesc(k.second,listBits),loading);";
     std::string stashAfter  = loop;
     stashAfter += stash; // the INCOMING set would be remembered under the old bits
@@ -2011,4 +2012,32 @@ TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline ter
     CHECK(countOf(lit, "returnpipelines_.isFinal(pair->mesh)") == 1u); // litReady (the frame's lit pair), final only
     CHECK_FALSE(frameTermHolds(damage(bodyAfter(passes, "boolTransparencyPasses::passReady()const{"), "if(!pipelines_.isFinal(h))returnfalse;",
                                       "if(!pipelines_.gateReady(h))returnfalse;")));
+}
+
+TEST_CASE("F16.46 (WP UNION) review round 4 (R4-4): one source for the six transparent kernels") {
+    // transparentKernelSet() is the only list of the six handles in the file; the frame's readiness (final only), the BLEND gate's
+    // readiness (gateReady), the set a retarget remembers and the threads warning all read it, with one threads rule.
+    const std::string code = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
+    const auto holds = [](const std::string& c) {
+        const std::string list = "kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_";
+        const std::string set  = bodyAfter(c, "TransparentKernelSets::SetMeshRenderer::transparentKernelSet()const{");
+        const std::string frame = bodyAfter(c, "boolMeshRenderer::transparentKernelsReady()const{");
+        const std::string gate  = bodyAfter(c, "boolMeshRenderer::transparentKernelsReadyFor(u32listBits)const{");
+        const std::string threads = "u32MeshRenderer::transparentKernelThreads(size_ti){returni<3u?u32{MESHLET_SCAN_GROUP}:u32{TRANSPARENT_ORDER_THREADS};}";
+        return countOf(set, "return{" + list + "};") == 1u && countOf(c, list) == 1u && countOf(c, threads) == 1u &&
+               countOf(frame, "constTransparentKernelSets::Setset=transparentKernelSet();") == 1u &&
+               countOf(frame, "maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i)") == 1u && countOf(frame, "kTCand") == 0u &&
+               countOf(frame, "kTOrder") == 0u && countOf(gate, "transparentKernelSet()") == 1u &&
+               countOf(gate, "maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i)") == 1u && countOf(gate, "kTCand") == 0u &&
+               countOf(gate, "kTOrder") == 0u && countOf(c, "tKnown_.remember(tKernelBits_,transparentKernelSet());") == 1u &&
+               countOf(c, "for(pipe::PipelineHandleh:transparentKernelSet())allFinal=") == 1u;
+    };
+    CHECK(holds(code));
+    // Negative controls: a hand-built list back in the frame rule, a reordered set, a second threads rule.
+    CHECK_FALSE(holds(damage(code, "constTransparentKernelSets::Setset=transparentKernelSet();",
+                             "constTransparentKernelSets::Setset{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_};")));
+    CHECK_FALSE(holds(damage(code, "return{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderSort_,kTOrderPrefix_,kTOrderWrite_};",
+                             "return{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderPrefix_,kTOrderSort_,kTOrderWrite_};")));
+    CHECK_FALSE(holds(damage(code, "if(!state||state->maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i))returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels",
+                             "if(!state||state->maxTotalThreadsPerThreadgroup()<MESHLET_SCAN_GROUP)returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels")));
 }

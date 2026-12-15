@@ -215,6 +215,10 @@ public:
     /// handles when `listBits` is the bits they were requested with (transparentKernelsReady), otherwise the set this run requested with
     /// `listBits` (ticket 22c: a prewarm, or a set a retarget replaced; TransparentKernelSets).
     [[nodiscard]] bool transparentKernelsReadyFor(u32 listBits) const;
+    /// F16.46 (WP UNION) review round 4 (R4-4): the six list kernels in TransparentKernelSets order, the one list both readiness rules,
+    /// the retarget's remembered set and the threads warning read; transparentKernelThreads(i) is kernel i's threads per threadgroup.
+    [[nodiscard]] TransparentKernelSets::Set transparentKernelSet() const;
+    [[nodiscard]] static u32 transparentKernelThreads(size_t i);
     /// This frame runs the transparent kernels (FrameParams::transparentList and transparentKernelsReady()).
     [[nodiscard]] bool transparentListEnabled() const { return frame_.transparentList; }
     /// The frame slot ran the transparent kernels (for the self-check readback).
