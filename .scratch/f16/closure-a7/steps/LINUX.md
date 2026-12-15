@@ -20,7 +20,7 @@ public repositories as in CI). It takes one heavy-lock slot itself (`--heavy-loc
    `decal_math.h`, and the `phosphor_core` header check (compile lines, ninja dependency log, textual include scan, the decal objects in
    `libphosphor_core.a`). Expected last lines: `configure=PASS build=PASS ctest=PASS metal_syntax_check=PASS decal_doctests=PASS
    decal_mutation=PASS core_headers=PASS` and `VERDICT=PASS`.
-2. `grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 30.lx1}/container.log` reads the ticket 36 evidence out of the log of step 1: item 5
+2. `grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 2.30.lx1}/container.log` reads the ticket 36 evidence out of the log of step 1: item 5
    `misses 0`, the item 6 control `misses` greater than 0 on the one-tile-shrunk rectangles, and the two mutated headers (rules 1 and 2
    swapped; rectangle shrunk by one tile) failing exactly `36 item 7` and `36 item 5` while the unmutated copy passes.
 3. `bash tools/linux_container_check.sh --src {ROOT} --log {STEP} --jobs 2 --memory 700m --heavy-lock battery:linux --control` is the negative

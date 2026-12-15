@@ -531,5 +531,21 @@ class PresetsToolchain(unittest.TestCase):
                     self.up.metal_toolchain({self.up.TOOLCHAIN_ENV: value})
 
 
+class StepReferences(unittest.TestCase):
+    """Attempt 7 (2026-12-15): a whole plan refuses a `{STEP of <row>.<id>}` that names no planned step (row 2.46c.LINUX-36-lx2)."""
+
+    def steps(self, ref):
+        return [fb.Step(id="2.46c.LINUX-30-lx1", row=2, name="lx1", argv=["x"]),
+                fb.Step(id="2.46c.LINUX-36-lx2", row=2, name="lx2", argv=["zsh", "-c", f"grep M {ref}/container.log"])]
+
+    def test_a_reference_to_a_planned_step_passes(self):
+        fb.Battery.check_step_references(self.steps("{STEP of 2.46c.LINUX-30-lx1}"))
+
+    def test_a_reference_to_nothing_refuses_the_plan(self):
+        with self.assertRaises(fb.UsageError) as caught:
+            fb.Battery.check_step_references(self.steps("{STEP of 30.lx1}"))
+        self.assertIn("2.46c.LINUX-36-lx2 -> 30.lx1", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

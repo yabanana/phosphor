@@ -2397,7 +2397,8 @@ from test_f16_closure_merge import Ids as ClosureMergeIds, Render as ClosureMerg
 from test_f16_closure_merge import TicketIds as ClosureMergeTicketIds, Supersession as ClosureMergeSupersession  # noqa: E402,F401
 from test_f16_battery_closure import (BinaryRelevant as ClosureBinaryRelevant, PatchTrees as ClosurePatchTrees,  # noqa: E402,F401
                                       PatchRunPlan as ClosurePatchRunPlan, Prebuild as ClosurePrebuild, TreeDelta as ClosureTreeDelta,
-                                      QuietGate as ClosureQuietGate, PresetsToolchain as ClosurePresetsToolchain)
+                                      QuietGate as ClosureQuietGate, PresetsToolchain as ClosurePresetsToolchain,
+                                      StepReferences as ClosureStepReferences)
 
 
 if __name__ == "__main__":

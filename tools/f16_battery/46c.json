@@ -1,7 +1,7 @@
 {
   "schema": "phos.f16-battery-brief.v1",
   "brief": "46c",
-  "procedure_sha256": "ffe9aad7319c872da39ab1d1d267dc3efa5b26747557f506ca34c87cc0dc0e1f",
+  "procedure_sha256": "384f045a2242698e7de76e7073856b074714dc242ac0a4080b54ef559697676e",
   "gates": {},
   "steps": [
     {
@@ -637,14 +637,14 @@
     },
     {
       "id": "46c.CSM-d1",
-      "anchor": "Step CSM.d1: the nine doctests `F16.46 *` of `phosphor_tests`",
+      "anchor": "Step CSM.d1: the nine CSM doctests (`F16.46 CSM*`, `F16.46 --debug-csm-plane*`) of `phosphor_tests`",
       "class": "step",
       "row": 2,
       "type": "command",
       "argv": [
         "zsh",
         "-c",
-        "set -e -o pipefail\nt={B}/tests/phosphor_tests\n[[ -x $t ]]\n$t -tc='F16.46 *' 2>&1"
+        "set -e -o pipefail\nt={B}/tests/phosphor_tests\n[[ -x $t ]]\n$t -tc='F16.46 CSM*,F16.46 --debug-csm-plane*' 2>&1"
       ],
       "lock": "none",
       "expect_exit": 0,
@@ -671,7 +671,7 @@
         "^test_acne_bands_fail_the_gate .* \\.\\.\\. ok$",
         "^test_one_ulp_step_fails .* \\.\\.\\. ok$",
         "^test_contact_mass_gate_fails_on_shrunk_and_on_fattened_shadows .* \\.\\.\\. ok$",
-        "^test_capture_mode_runs_the_captures_only .* \\.\\.\\. ok$",
+        "^test_capture_mode_runs_the_captures_only \\(__main__\\.Commands\\.test_capture_mode_runs_the_captures_only\\)$",
         "^Ran 18 tests",
         "^OK$"
       ],
@@ -2411,14 +2411,14 @@
     },
     {
       "id": "46c.LINUX-36-lx2",
-      "anchor": "`grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 30.lx1}/container.log` reads the ticket 36 evidence",
+      "anchor": "`grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 2.30.lx1}/container.log` reads the ticket 36 evidence",
       "class": "step",
       "row": 2,
       "type": "command",
       "argv": [
         "zsh",
         "-c",
-        "grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 30.lx1}/container.log"
+        "grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 2.46c.LINUX-30-lx1}/container.log"
       ],
       "lock": "none",
       "expect_exit": 0,

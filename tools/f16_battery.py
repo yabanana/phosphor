@@ -4384,8 +4384,25 @@ class Battery:
             self.check_plan_partitions(rows, steps)
         for step in steps:
             self.finalize(step)
+        if not self.options.steps and not explicit:
+            self.check_step_references(steps)
         self.planned = steps
         return plan
+
+    @staticmethod
+    def check_step_references(steps):
+        """Attempt 7 (2026-12-15, row 2.46c.LINUX-36-lx2 failed with "no PASS run of 30.lx1"): on a whole plan every `{STEP of <row>.<id>}`
+        a step's words carry names a planned step; a reference to nothing refuses the plan instead of failing its step at run time."""
+        planned = {step.id for step in steps}
+        bad = []
+        for step in steps:
+            for text in _texts({"argv": list(step.argv), "args": step.args}):
+                for found in STEP_OF_REF.finditer(str(text)):
+                    wanted = f"{found.group(1)}.{found.group(2)}"
+                    if wanted not in planned:
+                        bad.append(f"{step.id} -> {wanted}")
+        if bad:
+            raise UsageError("{STEP of ...} names no planned step: " + ", ".join(sorted(set(bad))))
 
     def finalize(self, step):
         if step.kind == "command":

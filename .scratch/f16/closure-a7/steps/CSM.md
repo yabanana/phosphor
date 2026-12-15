@@ -30,7 +30,7 @@ any other difference stays a failure.  (2) The clamp of `shadow_filter` (WP EXCL
 
 ### CPU: doctests and the judge's own tests (row 2)
 
-Step CSM.d1: the nine doctests `F16.46 *` of `phosphor_tests` (receiver-plane gradient equals the finite difference of the projected depth for
+Step CSM.d1: the nine CSM doctests (`F16.46 CSM*`, `F16.46 --debug-csm-plane*`) of `phosphor_tests` (receiver-plane gradient equals the finite difference of the projected depth for
 every sun and tilt; a lit tilted plane never self-shadows while the F15 constant-depth rule does, in bands; an occluder blocks from the F15 dead band up (wider where the one-sided carry is dropped) and the carry never darkens a
 tap the F15 rule lit; a concave receiver is never darker, tap by tap, than under the F15 rule while the two-sided carry reads false blockers; the cosine clamp; the launch
 option; the F15.1 bias alone leaving shadowed taps under a high sun (the bounded residual) with the carry on top as model; a lookup on an exact texel border;

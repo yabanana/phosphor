@@ -15,11 +15,11 @@
   },
   {
     "id": "36.lx2",
-    "anchor": "`grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 30.lx1}/container.log` reads the ticket 36 evidence",
+    "anchor": "`grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 2.30.lx1}/container.log` reads the ticket 36 evidence",
     "class": "step",
     "row": 2,
     "type": "command",
-    "argv": ["zsh", "-c", "grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 30.lx1}/container.log"],
+    "argv": ["zsh", "-c", "grep -E 'MESSAGE:|^M[12]-|^unmutated' {STEP of 2.30.lx1}/container.log"],
     "lock": "none",
     "expect_exit": 0,
     "expect_regex": ["MESSAGE: tested [0-9]+ points, misses 0, FULL rectangles [0-9]+", "MESSAGE: shrunk rectangles: tested [0-9]+, misses [1-9][0-9]*", "^unmutated: exit 0", "^M1-rules-swapped: exit [1-9][0-9]*; failing test cases: \\[.*36 item 7", "^M2-rectangle-shrunk: exit [1-9][0-9]*; failing test cases: \\[.*36 item 5"],
