@@ -546,6 +546,12 @@ class StepReferences(unittest.TestCase):
             fb.Battery.check_step_references(self.steps("{STEP of 30.lx1}"))
         self.assertIn("2.46c.LINUX-36-lx2 -> 30.lx1", str(caught.exception))
 
+    def test_a_resumed_plan_accepts_a_step_that_already_ran(self):
+        steps = [fb.Step(id="22.46c.CSM-m11", row=22, name="m11", argv=["zsh", "-c", "cmp {STEP of 8.1}/a b"])]
+        with self.assertRaises(fb.UsageError):
+            fb.Battery.check_step_references(steps)
+        fb.Battery.check_step_references(steps, {"8.1"})
+
 
 if __name__ == "__main__":
     unittest.main()

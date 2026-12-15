@@ -4385,15 +4385,17 @@ class Battery:
         for step in steps:
             self.finalize(step)
         if not self.options.steps and not explicit:
-            self.check_step_references(steps)
+            # a resumed plan (--from N) may name steps of earlier rows that already ran in this OUT
+            earlier = {r.id for r in read_steps(self.ctx.out)} if self.options.from_row is not None and (self.ctx.out / "steps.txt").is_file() else set()
+            self.check_step_references(steps, earlier)
         self.planned = steps
         return plan
 
     @staticmethod
-    def check_step_references(steps):
+    def check_step_references(steps, earlier=frozenset()):
         """Attempt 7 (2026-12-15, row 2.46c.LINUX-36-lx2 failed with "no PASS run of 30.lx1"): on a whole plan every `{STEP of <row>.<id>}`
         a step's words carry names a planned step; a reference to nothing refuses the plan instead of failing its step at run time."""
-        planned = {step.id for step in steps}
+        planned = {step.id for step in steps} | set(earlier)
         bad = []
         for step in steps:
             for text in _texts({"argv": list(step.argv), "args": step.args}):
