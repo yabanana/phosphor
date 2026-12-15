@@ -82,6 +82,8 @@ echo "baseline vs visual_check reference (cross-mode, information only): $("$dif
 metallib=$(cd "$(dirname "$metallib")" && pwd)/$(basename "$metallib")
 
 native_arch=$(metal_tool metal-arch 2>/dev/null || true)
+host_os=$(sw_vers -productVersion)
+[[ $host_os =~ ^[0-9]+\.[0-9]+ ]] || { echo "error: cannot read the host macOS version (sw_vers)" >&2; exit 2; }
 
 failures=0
 
@@ -94,7 +96,9 @@ make_archive() {
     local arch=()
     [[ -n "${3:-}" ]] && arch=(-arch "$3")
     # ${arr[@]+...}: empty arrays are "unbound" for bash 3.2 (macOS /bin/bash) under set -u.
-    metal_tool metal-tt "$1" ${arch[@]+"${arch[@]}"} -o "$2" >"$2.log" 2>&1 \
+    # -macos-version-min: the host OS, as PipelineArchive.cmake builds the full archive (run outside xcrun, the pinned
+    # toolchain's metal-tt otherwise defaults to macOS 13.0 and refuses applegpu_g16s; attempt 7 row 6.1 r2).
+    metal_tool metal-tt "$1" -macos-version-min "$host_os" ${arch[@]+"${arch[@]}"} -o "$2" >"$2.log" 2>&1 \
         || { echo "error: metal-tt failed for $1:" >&2; cat "$2.log" >&2; exit 2; }
 }
 
