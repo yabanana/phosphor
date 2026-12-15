@@ -157,6 +157,17 @@ closure/a7-union, then the freeze):
   Sent back to the writer; a second review pass follows on dcdbeb67..<new>. Declared out of scope: a union that grows WITHOUT a held
   delta (opaque lobe added at run time) serves the all-lobes reference or the counted union-0 base, as on ba7c1ccc (pre-existing, F15
   feature unions; not a regression).
+- WP UNION merged 2026-12-15 (44cb4f15, closure/a7-union fb53d191, after four independent review rounds; 46c regenerated de710e12,
+  1663 steps, check-manifest 0). Linux container check on de710e12: VERDICT=PASS (configure, build, ctest, metal_syntax_check,
+  decal doctests + mutation, core headers).
+- TOOLCHAIN (2026-12-15 11:00): Xcode updated itself to 27.3 (27C47) while the Metal Toolchain component stayed 27.2.47
+  (metal 32023.922); `xcrun metal` now fails ("missing Metal Toolchain"). Decision: attempt 7 keeps the toolchain every piece of
+  evidence so far (markers 2026-12-13, WP batches, a6) was compiled with: a read-only copy of the mounted cryptex at
+  build/metal-toolchain-27.2.47.0/Metal.xctoolchain (2.9 GB; the mount may be purged now that Xcode wants 27.3), passed as
+  PHOSPHOR_METAL_TOOLCHAIN_DIR (build/release reconfigured) and, for every tree the battery configures, through
+  `PHOSPHOR_F16_METAL_TOOLCHAIN_DIR=<that dir>` in the environment of `prebuild` and of the attempt-7 run (b699ba21,
+  tools/f16_user_presets.py). No component download, no change to Xcode or macOS. Declared: the host C++ compiler is now Xcode 27.3's
+  clang for the root and the patch trees, 27.2's for the markers (unavoidable: the old clang is gone).
 - PLANNED gates dry run on c99aad25 (before the UNION merge): 27/30 green. 3 are merge-time expectations superseded by later tickets,
   not defects: 25B-KEYS-PLANNED expects `pending (ticket 26, gate RAS-1)` (26 activated the key) and its control `unknown key` (26 now
   lists it); 28A1-KEYS-PLANNED gate green, control expects `unknown key` but 29 activates `ras-liquid-flat-bed/dispersion=20`;
