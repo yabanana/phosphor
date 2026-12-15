@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -178,6 +179,10 @@ def good_files():
 
 class Base(unittest.TestCase):
     def setUp(self):
+        # Attempt 7 freeze (2026-12-15): the driver reads the outer heavy_lock holder from the environment (Battery.held refuses a
+        # weight-1 outer holder); a test run under `heavy_lock.py run` must not inherit it.
+        for key in [k for k in os.environ if k.startswith("F16_HEAVY_LOCK_")]:
+            self.addCleanup(os.environ.__setitem__, key, os.environ.pop(key))
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name).resolve()
         self.out = self.dir / "out"
