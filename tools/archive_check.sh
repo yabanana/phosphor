@@ -53,6 +53,16 @@ out_dir="$build_dir/archive-check"
 warmup=30
 
 command -v jq >/dev/null || { echo "error: jq is required" >&2; exit 2; }
+# The build's own Metal toolchain (CMake PHOSPHOR_METAL_TOOLCHAIN_DIR, F16 closure attempt 7): the archives and the stale
+# metallib must come from the compiler that built $metallib, else every metal-tt key differs and scenario d misses
+# all 18 pipelines (2026-12-15: build pinned to metal 32023.922, xcrun resolving 32023.928 after the Xcode 27.3 update).
+metal_toolchain=$(sed -nE 's/^PHOSPHOR_METAL_TOOLCHAIN_DIR:[A-Z]+=(.+)$/\1/p' "$build_dir/CMakeCache.txt" 2>/dev/null || true)
+metal_tool() {
+    local tool=$1; shift
+    if [[ -n "$metal_toolchain" ]]; then "$metal_toolchain/usr/bin/$tool" "$@"; else xcrun -sdk macosx "$tool" "$@"; fi
+}
+[[ -z "$metal_toolchain" || -x "$metal_toolchain/usr/bin/metal-tt" ]] \
+    || { echo "error: PHOSPHOR_METAL_TOOLCHAIN_DIR=$metal_toolchain (from $build_dir/CMakeCache.txt) has no usr/bin/metal-tt" >&2; exit 2; }
 for f in "$app" "$diff_tool"; do [[ -x "$f" ]] || { echo "error: build $f first" >&2; exit 2; }; done
 for f in "$script_json" "$metallib" "$full_archive" "$ref_dir/bench1.png"; do
     [[ -f "$f" ]] || { echo "error: missing $f (build all targets; tools/visual_check.sh --update for the reference)" >&2; exit 2; }
@@ -71,7 +81,7 @@ echo "baseline vs visual_check reference (cross-mode, information only): $("$dif
 # Absolute paths: metal-tt resolves the library path in the script.
 metallib=$(cd "$(dirname "$metallib")" && pwd)/$(basename "$metallib")
 
-native_arch=$(xcrun metal-arch 2>/dev/null || true)
+native_arch=$(metal_tool metal-arch 2>/dev/null || true)
 
 failures=0
 
@@ -84,7 +94,7 @@ make_archive() {
     local arch=()
     [[ -n "${3:-}" ]] && arch=(-arch "$3")
     # ${arr[@]+...}: empty arrays are "unbound" for bash 3.2 (macOS /bin/bash) under set -u.
-    xcrun -sdk macosx metal-tt "$1" ${arch[@]+"${arch[@]}"} -o "$2" >"$2.log" 2>&1 \
+    metal_tool metal-tt "$1" ${arch[@]+"${arch[@]}"} -o "$2" >"$2.log" 2>&1 \
         || { echo "error: metal-tt failed for $1:" >&2; cat "$2.log" >&2; exit 2; }
 }
 
@@ -262,12 +272,12 @@ else
         [[ $name == material_passes_exact.metal ]] && extra=(-fmetal-math-mode=safe -DPHOSPHOR_EXACT_MODULE=1 -Wno-modules-import-nested-redundant)
         # F16 ticket 38b2: the exact-decal module (defines in the file; it refuses to compile without the flag).
         [[ $name == material_passes_exact_decals.metal ]] && extra=(-fmetal-math-mode=safe)
-        xcrun -sdk macosx metal -std=metal4.0 "-mmacosx-version-min=${target:-26.0}" \
+        metal_tool metal -std=metal4.0 "-mmacosx-version-min=${target:-26.0}" \
             -I "$repo_dir/src" -I "$build_dir/generated" -Wall -fpreserve-invariance ${extra[@]+"${extra[@]}"} -c "$src" -o "${src%.metal}.air" >"$src.log" 2>&1 \
             || { echo "error: compiling $src failed:" >&2; cat "$src.log" >&2; exit 2; }
         airs+=("${src%.metal}.air")
     done
-    xcrun -sdk macosx metallib "${airs[@]}" -o "$stale_dir/stale.metallib"
+    metal_tool metallib "${airs[@]}" -o "$stale_dir/stale.metallib"
     make_script "$script_json" "$out_dir/d.mtl4-json" "$(cd "$stale_dir" && pwd)/stale.metallib"
     make_archive "$out_dir/d.mtl4-json" "$out_dir/d.metallib" "$native_arch"
     expected_stale=$(jq '
