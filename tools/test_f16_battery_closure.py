@@ -497,5 +497,39 @@ class QuietGate(ClosureBattery):
         self.assertIn("heavy_lock is in use", fb.step_log(self.out, "24.pre0", 1).read_text())
 
 
+class PresetsToolchain(unittest.TestCase):
+    """Attempt 7 (Xcode 27.3 update, 2026-12-15): PHOSPHOR_F16_METAL_TOOLCHAIN_DIR pins every configured tree to one Metal toolchain."""
+
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("f16_user_presets", HERE / "f16_user_presets.py")
+        self.up = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.up)
+        self.cache = pathlib.Path("/cache")
+
+    def variables(self, toolchain=None):
+        return self.up.user_presets(self.cache, toolchain)["configurePresets"][0]["cacheVariables"]
+
+    def test_unset_leaves_the_presets_unchanged(self):
+        self.assertIsNone(self.up.metal_toolchain({}))
+        self.assertNotIn("PHOSPHOR_METAL_TOOLCHAIN_DIR", self.variables())
+
+    def test_a_toolchain_directory_reaches_the_deps_preset(self):
+        with tempfile.TemporaryDirectory() as d:
+            tc = pathlib.Path(d) / "Metal.xctoolchain"
+            (tc / "usr/bin").mkdir(parents=True)
+            (tc / "usr/bin/metal").write_text("")
+            (tc / "usr/bin/metal-tt").write_text("")
+            got = self.up.metal_toolchain({self.up.TOOLCHAIN_ENV: str(tc)})
+            self.assertEqual(got, str(tc))
+            self.assertEqual(self.variables(got)["PHOSPHOR_METAL_TOOLCHAIN_DIR"], str(tc))
+
+    def test_an_unusable_value_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            for value in ("relative/Metal.xctoolchain", d):
+                with self.assertRaises(SystemExit):
+                    self.up.metal_toolchain({self.up.TOOLCHAIN_ENV: value})
+
+
 if __name__ == "__main__":
     unittest.main()

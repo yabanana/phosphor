@@ -7,9 +7,14 @@ FetchContent dependency at a read-only local cache, so configuring never downloa
 existing build's `_deps` directory (default: the main checkout's build/release/_deps).
 
   python3 -I tools/f16_user_presets.py [--worktree DIR] [--cache DIR] [--from-deps DIR] [--check]
+
+F16 closure attempt 7 (Xcode 27.3 update, 2026-12-15): when PHOSPHOR_F16_METAL_TOOLCHAIN_DIR names a Metal.xctoolchain directory, the
+`f16-deps` preset also sets PHOSPHOR_METAL_TOOLCHAIN_DIR to it (cmake/App.cmake, cmake/PipelineArchive.cmake), so every tree the battery
+configures compiles its shaders and its pipeline archive with that one Metal toolchain instead of whatever `xcrun` resolves.
 """
 import argparse
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -51,9 +56,25 @@ def ensure_cache(cache: Path, from_deps: Path) -> None:
         print(f'cached {name} from {source}')
 
 
-def user_presets(cache: Path) -> dict:
-    deps = {'name': 'f16-deps', 'hidden': True,
-            'cacheVariables': {f'FETCHCONTENT_SOURCE_DIR_{key}': str(cache / name) for key, name in DEPS.items()}}
+TOOLCHAIN_ENV = 'PHOSPHOR_F16_METAL_TOOLCHAIN_DIR'
+
+
+def metal_toolchain(environ=os.environ) -> str | None:
+    """The Metal.xctoolchain directory named by PHOSPHOR_F16_METAL_TOOLCHAIN_DIR, or None when unset; an unusable value is an error."""
+    value = environ.get(TOOLCHAIN_ENV, '')
+    if not value:
+        return None
+    path = Path(value)
+    if not path.is_absolute() or not (path / 'usr/bin/metal').is_file() or not (path / 'usr/bin/metal-tt').is_file():
+        raise SystemExit(f'f16_user_presets: {TOOLCHAIN_ENV}={value} is not an absolute Metal.xctoolchain (usr/bin/metal, usr/bin/metal-tt)')
+    return str(path)
+
+
+def user_presets(cache: Path, toolchain: str | None = None) -> dict:
+    variables = {f'FETCHCONTENT_SOURCE_DIR_{key}': str(cache / name) for key, name in DEPS.items()}
+    if toolchain:
+        variables['PHOSPHOR_METAL_TOOLCHAIN_DIR'] = toolchain
+    deps = {'name': 'f16-deps', 'hidden': True, 'cacheVariables': variables}
     configure = [deps] + [{'name': name, 'inherits': [base, 'f16-deps']} for name, base in PRESETS]
     build = [{'name': name, 'configurePreset': name, 'jobs': 4} for name, _ in PRESETS]
     return {'version': 6, 'configurePresets': configure, 'buildPresets': build}
@@ -67,7 +88,7 @@ def main() -> int:
     parser.add_argument('--check', action='store_true', help='verify the file and the cache, write nothing')
     args = parser.parse_args()
     worktree = args.worktree.resolve()
-    expected = user_presets(args.cache)
+    expected = user_presets(args.cache, metal_toolchain())
     target = worktree / 'CMakeUserPresets.json'
     if args.check:
         problems = [f'cache missing {args.cache / n}' for n in DEPS.values() if not (args.cache / n).is_dir()]
