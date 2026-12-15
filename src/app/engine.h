@@ -517,6 +517,7 @@ private:
     std::chrono::steady_clock::time_point launch_;
     float eventPumpMs_ = 0.0f;
     bool                        firstFrameLogged_ = false;
+    bool                        neverArrivesLogged_ = false; // F16.46 (WP UNION) review round 4 (R4-2): once per episode
     float                       startupPipelinesMs_ = 0.0f;
     bool                        hotReloadRequested_ = false; // --debug-hot-reload issued
 

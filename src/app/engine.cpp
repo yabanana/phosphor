@@ -1720,10 +1720,16 @@ bool Engine::frame(float dt) {
         PH_ZONE("Scene sync");
         beginF16BlendSync(); // F16 ticket 22 (directive R7): the BLEND gate of this sync, from the readiness of the pipelines a held edit needs
         store_->sync(*ecs_, *gpuScene_);
-        // F16.46 (WP UNION) review round 3 (L1): without the Transparency module nothing waits for a gate that never opens.
+        // F16.46 (WP UNION) review round 3 (L1): without the Transparency module nothing waits for a gate that never opens.  Product
+        // code, like the other invariant checks that set exitCode_ (the run fails, it does not stop).  Review round 4 (R4-2): the error
+        // is logged once per episode (from the first frame it holds until a frame holds nothing again), exitCode_ set every frame.
         if (!transparency_ && store_->heldEditCount() != 0u) {
-            LOG_ERROR("SceneStore holds %u delta(s) without the Transparency module (BLEND never arrives: nothing may wait)", store_->heldEditCount());
+            if (!neverArrivesLogged_)
+                LOG_ERROR("SceneStore holds %u delta(s) without the Transparency module (BLEND never arrives: nothing may wait)", store_->heldEditCount());
+            neverArrivesLogged_ = true;
             exitCode_ = 1;
+        } else {
+            neverArrivesLogged_ = false;
         }
         extractLights(*ecs_, lights_);
         syncF16Particles(dt); // F16 ticket 31a: before ecs_->endFrame (the emitter table reads the ECS change lists)
