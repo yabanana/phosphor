@@ -397,9 +397,23 @@ def supersede(manifest_dir, claims):
     return out
 
 
-def manifest_document(md_path, steps):
+def manifest_document(md_path, steps, accepted=None):
     sha = hashlib.sha256(f16_battery.procedure_text(md_path).encode("utf-8")).hexdigest()
-    return {"schema": f16_battery.SCHEMA_BRIEF, "brief": BRIEF, "procedure_sha256": sha, "gates": {}, "steps": steps}
+    document = {"schema": f16_battery.SCHEMA_BRIEF, "brief": BRIEF, "procedure_sha256": sha, "gates": {}, "steps": steps}
+    if accepted is not None:
+        document["accepted_changes"] = accepted
+    return document
+
+
+def read_accepted(steps_dir):
+    """Attempt 7 (2026-12-15, row 8.2): the brief's `accepted_changes` (row 8) live next to the steps folder in accepted-changes.json."""
+    path = pathlib.Path(steps_dir).parent / "accepted-changes.json"
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise MergeError(f"{path}: {error}")
 
 
 def existing_base(md_path):
@@ -434,6 +448,7 @@ def main(argv=None):
         check_ids(fragments, json_path.parent)
         base = args.base or existing_base(md_path) or head(repo)
         md, steps, notes = render(fragments, base)
+        accepted = read_accepted(steps_dir)
         claims = supersession_claims(fragments)
         edits = supersede(json_path.parent, claims)
     except MergeError as error:
@@ -447,7 +462,7 @@ def main(argv=None):
         if not md_path.is_file() or md_path.read_text(encoding="utf-8") != md:
             stale.append(str(md_path))
         else:
-            document = manifest_document(md_path, steps)
+            document = manifest_document(md_path, steps, accepted)
             text = json.dumps(document, indent=2) + "\n"
             if not json_path.is_file() or json_path.read_text(encoding="utf-8") != text:
                 stale.append(str(json_path))
@@ -456,7 +471,7 @@ def main(argv=None):
         return 1 if stale else 0
     md_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.write_text(md, encoding="utf-8")
-    document = manifest_document(md_path, steps)
+    document = manifest_document(md_path, steps, accepted)
     json_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     for path, text in edits.items():
         path.write_text(text, encoding="utf-8")

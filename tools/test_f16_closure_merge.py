@@ -348,5 +348,29 @@ class RealTree(unittest.TestCase):
         self.assertEqual(code, 0, text)
 
 
+class Accepted(unittest.TestCase):
+    """Attempt 7 (2026-12-15, row 8.2): accepted-changes.json next to the steps folder becomes the brief's accepted_changes."""
+
+    def test_absent_file_gives_no_field_and_present_file_is_copied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            steps = pathlib.Path(tmp) / "steps"
+            steps.mkdir()
+            md = pathlib.Path(tmp) / "46c.md"
+            md.write_text("# 46c\n", encoding="utf-8")
+            self.assertIsNone(cm.read_accepted(steps))
+            self.assertNotIn("accepted_changes", cm.manifest_document(md, [], cm.read_accepted(steps)))
+            accepted = {"row": 8, "scenarios": ["a@csm"], "ticket": "t", "why": "w"}
+            (pathlib.Path(tmp) / "accepted-changes.json").write_text(json.dumps(accepted), encoding="utf-8")
+            self.assertEqual(cm.manifest_document(md, [], cm.read_accepted(steps))["accepted_changes"], accepted)
+
+    def test_unreadable_file_is_a_merge_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            steps = pathlib.Path(tmp) / "steps"
+            steps.mkdir()
+            (pathlib.Path(tmp) / "accepted-changes.json").write_text("{", encoding="utf-8")
+            with self.assertRaises(cm.MergeError):
+                cm.read_accepted(steps)
+
+
 if __name__ == "__main__":
     unittest.main()

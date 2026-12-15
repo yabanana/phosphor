@@ -1,0 +1,10 @@
+{
+  "row": 8,
+  "scenarios": [
+    "transmissive-shadow-pane-sun@csm",
+    "transmissive-shadow-volume-pane@csm",
+    "transmissive-shadow-water-sun@csm"
+  ],
+  "ticket": "46c CSM (decision D11, the receiver-plane tap)",
+  "why": "the receiver-plane tap of the CSM lookup changes the CSM sun on these three F15 keys (about 10% of the pixels, max |d| 3.4e-4 on 2026-12-15); every other F15 key stays byte-identical; attributed by steps 22.46c.CSM-m9..m11"
+}

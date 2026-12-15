@@ -254,5 +254,89 @@
       "^pairs different: 5$"
     ],
     "why": "closure a7 review round 1 (coverage), negative control of CSM.m7: the same rig keys differ between pre-csm and at-csm (the v3 tap changes the CSM sun), so the byte identity of CSM.m7 can fail"
+  },
+  {
+    "id": "CSM.m9",
+    "anchor": "Step CSM.m9: the three transmissive-shadow @csm keys of f15_check on the marker `pre-csm`",
+    "class": "marker",
+    "row": 22,
+    "marker": "pre-csm",
+    "required": true,
+    "cwd": "root",
+    "type": "command",
+    "argv": [
+      "{M}",
+      "tools/f15_check.py",
+      "--run",
+      "--only",
+      "transmissive-shadow-pane-sun@csm",
+      "--only",
+      "transmissive-shadow-volume-pane@csm",
+      "--only",
+      "transmissive-shadow-water-sun@csm",
+      "--expect",
+      "green",
+      "--binary",
+      "{MBIN}",
+      "--out",
+      "{STEP}/f15-check",
+      "--reference-cache",
+      "build/f16-baseline/f15-check"
+    ],
+    "timeout": 1800,
+    "expect_exit": 0,
+    "why": "attempt 7 row 8.2 (2026-12-15): the three transmissive-shadow @csm keys whose engine.pfm differs from the 01b baseline, on the build right before the first CSM change (marker pre-csm = 94292fb2): the source of CSM.m11's first identity"
+  },
+  {
+    "id": "CSM.m10",
+    "anchor": "Step CSM.m10: the three transmissive-shadow @csm keys of f15_check on the marker `at-csm`",
+    "class": "marker",
+    "row": 22,
+    "marker": "at-csm",
+    "required": true,
+    "cwd": "root",
+    "type": "command",
+    "argv": [
+      "{M}",
+      "tools/f15_check.py",
+      "--run",
+      "--only",
+      "transmissive-shadow-pane-sun@csm",
+      "--only",
+      "transmissive-shadow-volume-pane@csm",
+      "--only",
+      "transmissive-shadow-water-sun@csm",
+      "--expect",
+      "green",
+      "--binary",
+      "{MBIN}",
+      "--out",
+      "{STEP}/f15-check",
+      "--reference-cache",
+      "build/f16-baseline/f15-check"
+    ],
+    "timeout": 1800,
+    "expect_exit": 0,
+    "why": "attempt 7 row 8.2: the same three keys on the final CSM engine commit (marker at-csm = d495182c): the source of CSM.m11's second identity and of its negative control"
+  },
+  {
+    "id": "CSM.m11",
+    "anchor": "Step CSM.m11: the attribution of the three accepted row-8 changes to the receiver-plane tap",
+    "class": "step",
+    "row": 22,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "set -e\nn=0\nfor k in transmissive-shadow-pane-sun@csm transmissive-shadow-volume-pane@csm transmissive-shadow-water-sun@csm; do\n  cmp {STEP of 22.CSM.m9}/f15-check/$k/engine.pfm {ROOT}/build/f16-baseline/f15-check/$k/engine.pfm\n  n=$((n + 1))\ndone\nprint -r -- \"pre-csm = 01b baseline: $n\"\nn=0\nfor k in transmissive-shadow-pane-sun@csm transmissive-shadow-volume-pane@csm transmissive-shadow-water-sun@csm; do\n  cmp {STEP of 22.CSM.m10}/f15-check/$k/engine.pfm {STEP of 8.1}/f15-check/$k/engine.pfm\n  n=$((n + 1))\ndone\nprint -r -- \"at-csm = final binary: $n\"\nn=0\nfor k in transmissive-shadow-pane-sun@csm transmissive-shadow-volume-pane@csm transmissive-shadow-water-sun@csm; do\n  if ! cmp -s {STEP of 22.CSM.m9}/f15-check/$k/engine.pfm {STEP of 22.CSM.m10}/f15-check/$k/engine.pfm; then n=$((n + 1)); fi\ndone\nprint -r -- \"pre-csm != at-csm: $n\""
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^pre-csm = 01b baseline: 3$",
+      "^at-csm = final binary: 3$",
+      "^pre-csm != at-csm: 3$"
+    ],
+    "why": "attempt 7 row 8.2: the accepted_changes of brief 46c (row 8) are the receiver-plane tap alone: pre-csm reproduces the 01b baseline byte for byte, at-csm reproduces the final binary's row 8.1 images byte for byte, and the two markers differ on all three keys (the negative control of both identities)"
   }
 ]
