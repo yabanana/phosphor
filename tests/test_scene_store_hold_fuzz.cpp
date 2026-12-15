@@ -1003,6 +1003,16 @@ TEST_CASE("F16.46 (WP UNION) review round 3 (L1): randomized never-blend sequenc
                 (unsigned long long)checked, (unsigned long long)stripped);
 }
 
+TEST_CASE("F16.46 (WP UNION) review round 4 (R4-1): the held re-apply is decided on the sync's final placements (seed 1041277)") {
+    // Fails at f11eb3f6 at sync 75 ("mixed sync: bits 0x40 outside the unheld ops' 0x24 moved 0x7e->0x3e uncovered"): the start-of-sync
+    // re-apply applied an own held record (its VOLUME back in the union), a held library BLEND add removing VOLUME was then found covered
+    // through it, and the same sync's unheld visibility toggle freed the own slot.  The re-apply now runs after the sync's own changes.
+    Fuzz f(1041277u);
+    const bool ok = f.run(120u);
+    INFO(f.failure.substr(0, f.failure.find('\n')));
+    CHECK(ok);
+}
+
 TEST_CASE("F16.46 (WP UNION) review 2: the first seed of each store class the both-direction rule exposed keeps every union move covered") {
     // The fixes beyond P1 and P2 (reports/UNION.md, review round 2), each pinned by the first sequence that failed for it; the first five
     // fail at ebf78b01 (seed 1 at sync 7, 1242 at 25, 538 at 49, 643 at 8, 1005 at 35), the next three pin the kept path (their failures

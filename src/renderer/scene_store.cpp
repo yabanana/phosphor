@@ -231,6 +231,7 @@ struct SceneStore::Impl {
     std::vector<u8> stripBlend_;
     u32 stripCount_ = 0;
     std::vector<u8> editedNow_; // review round 3 (N): sync()'s per-sync scratch of the materials edited in it (kept capacity)
+    std::vector<u32> reapplyOwner_; // review round 4 (R4-1): sync()'s scratch, the owner of each own slot at the start of the sync
     // R7 residual review 6: a held edit that keeps its form (keepForm) is held WHOLE -- its applied record, extension group and transform
     // block keep their previous content (never the old flags with the new data); heldData_ holds the desired record and the content the
     // apply writes.  A group or block the desired record needs is allocated at the edit (the activation frame), referenced at the apply.
@@ -2182,17 +2183,15 @@ struct SceneStore::Impl {
                 for (EntityID e : ch.removed) mark(e);
                 for (EntityID e : ch.changed) mark(e);
             }
-            if (heldCount_ + heldRouteCount_ > 0)
-                for (u32 i = 0; i < materials_.size(); ++i)
-                    if ((heldBlend_[i] || heldRoute_[i]) && editedNow[i] == 0) {
-                        if (const auto it = heldData_.find(i); it != heldData_.end()) {
-                            const HeldData d = it->second; // R7 residual review 6: the whole desired record and its content
-                            applyRecord(i, d.record, d);
-                        } else {
-                            setMaterial(i, desiredRecord(i));
-                        }
-                    }
-            for (const u32 e : heldEntities_) enqueue(e);
+            // Review round 4 (R4-1, fuzz seed 1041277): the owner of every held own record at the start of the sync -- the re-apply below
+            // re-decides only a record whose owner still holds that slot after this sync's own changes.
+            std::vector<u32>& heldOwner = reapplyOwner_;
+            const bool heldAtStart = heldCount_ + heldRouteCount_ > 0;
+            if (heldAtStart) {
+                heldOwner.assign(materials_.size(), NONE);
+                for (u32 e = 0; e < ent_.size(); ++e)
+                    if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < heldOwner.size()) heldOwner[libRegion_ + ent_[e].matSlot] = e;
+            }
             // A runtime edit of a library material (GpuScene::setMaterialDescription): re-derive
             // the library records; unchanged ones diff to nothing (O(library), only on an edit).
             if (scene.materialEditVersion() != editVersion_) {
@@ -2208,6 +2207,31 @@ struct SceneStore::Impl {
             }
             gather();
             processWork();
+            // F16.46 (WP UNION) review round 4 (R4-1, fuzz seed 1041277): the per-delta re-apply of the held deltas comes AFTER this sync's
+            // own changes, so each is decided on the final placements.  Taken first (before gather), an own held record was applied
+            // under a cover of the union of that moment (its VOLUME back in the union), a held library BLEND add removing that bit was
+            // then found covered through it and applied, and the same sync's unheld visibility toggle freed the own slot: the bit left
+            // the union under no cover (BLEND open for the old union, routed closed).  A record whose owner changed its slot (freed,
+            // reassigned) is not re-applied: the slot's delta, if any, was decided by this sync's reconcile.  The held placements are
+            // reconciled after the re-apply (they land on the records it released).  Nothing runs while nothing is held.
+            if (heldAtStart)
+                for (u32 i = 0; i < materials_.size() && i < editedNow.size(); ++i) {
+                    if (!(heldBlend_[i] || heldRoute_[i]) || editedNow[i] != 0) continue;
+                    if (i >= libRegion_) {
+                        const u32 e = heldOwner[i];
+                        if (e == NONE || e >= ent_.size() || libRegion_ + ent_[e].matSlot != i || ent_[e].matSlot == NONE) continue;
+                    }
+                    if (const auto it = heldData_.find(i); it != heldData_.end()) {
+                        const HeldData d = it->second; // R7 residual review 6: the whole desired record and its content
+                        applyRecord(i, d.record, d);
+                    } else {
+                        setMaterial(i, desiredRecord(i));
+                    }
+                }
+            if (!heldEntities_.empty()) {
+                for (const u32 e : heldEntities_) enqueue(e);
+                processWork();
+            }
         }
         releaseHeld(); // R7 residual review 4: all held deltas at once, or none
         countHeldApplied(); // R7 residual review 7
