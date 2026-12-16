@@ -10798,7 +10798,7 @@
       "id": "46c.TINY-22-alloc-ctl-declared",
       "anchor": "the run-time files judged as declared",
       "class": "step",
-      "why": "row 18, box 22:213 negative control 2: the run-time rig's files judged as a declared run (31 allocations, two measured lines, 2 held frames) must exit 1, or the declared judgement cannot fail",
+      "why": "row 18, box 22:213 negative control 2: the run-time rig's files judged as a declared run (a nonzero allocation count -- 31 when written, 37 = 36 + 1 since WP EXCL's binaries and on attempt 7b --, two measured lines, 2 held frames) must exit 1, or the declared judgement cannot fail",
       "row": 18,
       "type": "command",
       "argv": [
@@ -10814,7 +10814,7 @@
         "120"
       ],
       "expect_exit": 1,
-      "expect_regex": "not met: gpu_allocations 31, expected 0"
+      "expect_regex": "not met: gpu_allocations [1-9][0-9]*, expected 0"
     },
     {
       "id": "46c.TINY-22-alloc-ctl-warmup0",
