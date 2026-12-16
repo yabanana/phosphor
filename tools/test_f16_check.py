@@ -723,6 +723,26 @@ class Overflow(Env):
         with mock.patch.object(f16_check.subprocess, "run", side_effect=subprocess.TimeoutExpired(["git"], 60)):
             self.assertTrue(rule(binary))
 
+    def test_the_non_discriminating_controls_are_listed_exactly(self):
+        # Closure attempt 7b (46c CTRL-27b-f1 / CTRL-29-e1): a patched build equals the control it restores; the steps pin this list.
+        entries = [{"key": "b", "gate": "RAS-6", "state": "active", "gated": True, "result": {"pass": False}, "expectation": {"met": False},
+                    "controls": {"single-ior": {"fails_gate": False}, "other": {"fails_gate": True}}},
+                   {"key": "a", "gate": "RAS-1", "state": "active", "gated": True, "result": {"pass": False}, "expectation": {"met": False},
+                    "controls": {"z": {"fails_gate": False}, "y": {}}},
+                   {"key": "c", "gate": None, "state": "support", "gated": False, "result": {"pass": True}, "expectation": {"met": True},
+                    "controls": {"x": {"fails_gate": False}}}]
+        self.assertEqual(f16_check.non_discriminating_controls(entries), ["a:y", "a:z", "b:single-ior"])
+        self.assertEqual(f16_check.verdict(entries, "green", complete=False), ("BLOCKED_NON_DISCRIMINATING_FIXTURE", 3))
+        manifest = {"commit": "c", "dirty": False, "variant": None}
+        text = f16_check.markdown(manifest, entries, "BLOCKED_NON_DISCRIMINATING_FIXTURE", {})
+        self.assertIn("\nnon-discriminating controls: a:y, a:z, b:single-ior\n", text)
+        for e in entries:
+            for c in e["controls"].values():
+                c["fails_gate"] = True
+        self.assertEqual(f16_check.non_discriminating_controls(entries), [])
+        self.assertNotIn("non-discriminating", f16_check.markdown(manifest, entries, "RED", {}))   # control: no line without one
+        self.assertEqual(f16_check.verdict(entries, "green", complete=False), ("RED", 1))
+
     def test_order_shortfall_problems_rule(self):
         rule = f16_check.order_shortfall_problems
         self.assertEqual(rule({"transparency": {"order_shortfall_frames": 0}}), [])

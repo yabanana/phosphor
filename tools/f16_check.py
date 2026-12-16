@@ -1244,12 +1244,20 @@ def expectation(state, mode, result, gated=True):
     return {"asserted": True, "expected_pass": True, "met": bool(result["pass"])}
 
 
+def non_discriminating_controls(entries):
+    """`key:control` of every control of a gated entry that did not fail its gate (the cause of BLOCKED_NON_DISCRIMINATING_FIXTURE),
+    sorted.  On a build patched to restore the defect a control simulates, that control equals the engine by construction: the 46c
+    CTRL-* steps pin the exact list (closure attempt 7b, CTRL-27b-f1 / CTRL-29-e1)."""
+    return sorted(f"{e['key']}:{name}" for e in entries if e.get("gated") for name, c in (e.get("controls") or {}).items()
+                  if not c.get("fails_gate", False))
+
+
 def verdict(entries, mode, gates=None, complete=True):
     """(status, exit code): non-discriminating controls of gated keys first, then the expectations; an unfiltered (`complete`) green
     run additionally needs every gate id and the temporal row of `gates` active."""
     if any(e.get("result", {}).get("evaluator_error") for e in entries):
         return "INVALID_RUN", EXIT_INTERNAL
-    if any(not c.get("fails_gate", False) for e in entries if e["gated"] for c in e.get("controls", {}).values()):
+    if non_discriminating_controls(entries):
         return "BLOCKED_NON_DISCRIMINATING_FIXTURE", EXIT_NON_DISCRIMINATING
     if all(e["expectation"]["met"] for e in entries):
         if mode == "green" and complete and gates is not None and not all(row["active"] for row in gates.values()):
@@ -1341,6 +1349,9 @@ def markdown(manifest, entries, status, gates):
              "| key | gate | state | pass | expectation met |", "|---|---|---|---|---|"]
     for e in entries:
         lines.append(f"| {e['key']} | {e['gate']} | {e['state']} | {e['result']['pass']} | {e['expectation']['met']} |")
+    blind = non_discriminating_controls(entries)
+    if blind:  # closure attempt 7b: the exact list a patched-build step (46c CTRL-*) can pin, see verdict()
+        lines += ["", f"non-discriminating controls: {', '.join(blind)}"]
     lines += ["", "| gate | active | keys |", "|---|---|---|"]
     for gate_id, row in gates.items():
         lines.append(f"| {gate_id} | {row['active']} | {len(row['keys'])} |")
