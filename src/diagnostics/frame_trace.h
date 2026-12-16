@@ -55,6 +55,10 @@ struct FrameRecord {
     float waitMs  = 0.0f;
     float gpuMs   = 0.0f; // filled at the end of the run (commit feedback)
     float eventMs = 0.0f; // measured SDL/AppKit event pump, separate from renderer CPU work
+    // F16.46 attempt 7b (step 6.38c.d1): the frame's render-graph compile (Engine::buildFrameGraph), part of cpuMs.  A structure change
+    // compiles the graph; a run-time activation whose pipelines are not final yet compiles it in a later frame (decal 38c R11: the module
+    // joins the graph once ready), inside the switch's window.  The window check judges the frame without it (analyzeHitches).
+    float graphCompileMs = 0.0f;
 };
 
 struct SwitchRecord {
@@ -105,6 +109,7 @@ struct HitchReport {
     u32   framesOverThreshold = 0; // post-switch window frames above threshold
     float worstPostSwitchCpuMs = 0.0f;
     float worstPostSwitchRatio = 0.0f; // max over window frames of cpuMs / its bench threshold
+    float worstWindowGraphCompileMs = 0.0f; // F16.46: max graph compile of a window frame (reported, not judged)
     float renderThreadCompileMs = 0.0f; // sum over switches
     float worstEventMs = 0.0f;
     u32 platformStallFrames = 0; // post-switch event pump > 16.67 ms, reported separately

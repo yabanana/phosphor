@@ -241,7 +241,7 @@ TEST_CASE("csv has a header, frame rows then switch rows") {
     CHECK(csv.rfind("kind,index,", 0) == 0);
     CHECK(csv.substr(l1 + 1, 8) == "frame,7,");
     CHECK(csv.substr(l2 + 1, 9) == "switch,7,");
-    CHECK(csv.substr(l3 - 3, 3) == ",4,");
+    CHECK(csv.substr(l3 - 4, 4) == ",4,,"); // pipelinesRequested, then the empty eventMs and graphCompileMs
     auto commas = [](const std::string& x) { return std::count(x.begin(), x.end(), ','); };
     CHECK(commas(csv.substr(0, l1)) == commas(csv.substr(l1 + 1, l2 - l1)));
     CHECK(commas(csv.substr(0, l1)) == commas(csv.substr(l2 + 1, l3 - l2)));
@@ -326,4 +326,51 @@ TEST_CASE("pipeline hitches distinguish event-pump stalls without hiding rendere
     }
     slow.addSwitch(s);
     CHECK(analyzeHitches(slow).hitchSwitches == 1);
+}
+
+// F16.46 attempt 7b (step 6.38c.d1): a run-time activation that waits for final pipelines compiles the graph in a later frame of the
+// switch's window.  The window judges that frame without its graph compile, reports the compile apart, and still judges the rest.
+TEST_CASE("F16.46 6.38c.d1: a deferred graph compile inside the window is reported, not judged") {
+    std::vector<FrameRecord> fr = steadyFrames();   // threshold 1.5 ms
+    fr[40].flags = FrameBenchSwitch;
+    fr[42].flags = FrameGraphCompile | FramePipelineSwap;
+    fr[42].cpuMs = 2.2f;           // 1.0 ms of frame work + 1.2 ms of graph compile (the measured 6.38c.d1 shape)
+    fr[42].graphCompileMs = 1.2f;
+    HitchConfig cfg;
+    cfg.window = 5;
+    const HitchReport r = analyzeHitches(build(fr, {sw(40)}), cfg);
+    CHECK(r.hitchSwitches == 0);
+    CHECK(r.framesOverThreshold == 0);
+    CHECK(r.worstPostSwitchCpuMs == doctest::Approx(1.0f));
+    CHECK(r.worstWindowGraphCompileMs == doctest::Approx(1.2f));
+    CHECK(formatHitchReport(r).find(" | window graph compile worst 1.20 ms") != std::string::npos);
+}
+
+TEST_CASE("F16.46 6.38c.d1 negative control: the same frame without a measured compile, or slow besides its compile, is a hitch") {
+    std::vector<FrameRecord> fr = steadyFrames();
+    fr[40].flags = FrameBenchSwitch;
+    fr[42].flags = FrameGraphCompile | FramePipelineSwap;
+    fr[42].cpuMs = 2.2f;           // no graphCompileMs: the whole 2.2 ms is judged
+    HitchConfig cfg;
+    cfg.window = 5;
+    CHECK(analyzeHitches(build(fr, {sw(40)}), cfg).hitchSwitches == 1);
+    fr[42].cpuMs = 3.0f;           // 1.8 ms besides a 1.2 ms compile: still over 1.5 ms
+    fr[42].graphCompileMs = 1.2f;
+    const HitchReport r = analyzeHitches(build(fr, {sw(40)}), cfg);
+    CHECK(r.hitchSwitches == 1);
+    CHECK(r.worstPostSwitchCpuMs == doctest::Approx(1.8f));
+}
+
+TEST_CASE("F16.46 6.38c.d1: the frame csv carries graphCompileMs as its last column") {
+    FrameTrace t;
+    FrameRecord f = frame(3, 2.0f, FrameGraphCompile);
+    f.graphCompileMs = 0.75f;
+    t.addFrame(f);
+    const std::string csv = traceToCsv(t);
+    const size_t l1 = csv.find('\n');
+    const size_t l2 = csv.find('\n', l1 + 1);
+    REQUIRE(l2 != std::string::npos);
+    CHECK(csv.substr(0, l1).size() >= 15);
+    CHECK(csv.substr(l1 - 15, 15) == ",graphCompileMs");
+    CHECK(csv.substr(l2 - 7, 7) == ",0.7500");
 }
