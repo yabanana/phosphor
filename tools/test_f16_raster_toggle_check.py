@@ -60,8 +60,11 @@ def switch_line(n=2, hitches=0):
             "steady p99 1.10 ms, worst ratio 0.90) | event pump worst 0.20 ms, platform stalls 0")
 
 
-def report_of(allocations=0, fallback=0, deferred_total=3, deferred_draws=3, held=0, depth_bytes=1048576):
-    return {"gpu_allocations": allocations, "pipelines": {"measured": {"fallbackDraws": fallback}},
+def report_of(allocations=0, fallback=0, deferred_total=3, deferred_draws=3, held=0, depth_bytes=1048576, last_fallback=None):
+    pipelines = {"measured": {"fallbackDraws": fallback}}
+    if last_fallback is not None:
+        pipelines.update({"fallbackDraws": fallback, "lastFallbackFrame": last_fallback})   # src/pipeline/pipeline_registry.cpp
+    return {"gpu_allocations": allocations, "pipelines": pipelines,
             "transparency": {"opaque_depth_deferred_frames_total": deferred_total, "deferred_draws": deferred_draws,
                              "held_blend_materials_last": held, "opaque_depth_bytes": depth_bytes}}
 
@@ -82,6 +85,7 @@ def held_schedule(frames=120, odd=None):
     return states
 
 
+USE = "[INFO] [t] /r/src/pipeline/pipeline_registry.cpp:143: Pipeline fallback use "   # the trace line, as allowlisted
 ROUTE_HOLD = "TRANSPARENCY-ROUTE-HOLD edits 1 | placements 0 | held-last 0"  # src/app/engine_f16_oit.cpp finishF16Oit
 
 
@@ -271,10 +275,11 @@ class Deferral(Env):
         self.assertNotIn("--pipeline-sync", declared)
         self.assertNotIn("--debug-route-depth-unheld", declared)
         published = summary["published"]
-        self.assertEqual(published["classes"], {"opaque": 19, "blend": 98, "absent": 3, "neither": 0})
+        self.assertEqual(published["classes"], {"opaque": 19, "blend": 98, "absent": 3, "neither": 0, "load-transient": 0})
+        self.assertEqual(published["load_transient_frames"], [])
         self.assertEqual(published["opaque_depth_deferred_frames_total"], 3)
         self.assertEqual(published["deferred_draws"], 3)
-        self.assertEqual(published["held"], {"classes": {"opaque": 20, "blend": 100, "absent": 0, "neither": 0},
+        self.assertEqual(published["held"], {"classes": {"opaque": 20, "blend": 100, "absent": 0, "neither": 0, "load-transient": 0},
                                              "opaque_depth_deferred_frames_total": 0, "deferred_draws": 1, "route_hold_edits": 1,
                                              "fallback_draws": 0, "fallback_sites": {}, "unexpected_frames": []})
         self.assertEqual(published["declared"], {"opaque_depth_deferred_frames_total": 0, "deferred_draws": 0})
@@ -353,6 +358,49 @@ class Deferral(Env):
         sequences = (str(self.out / "seq"), str(self.out / "held"))
         self.assertEqual([value for argv, value in traced if any(s in argv for s in sequences)], ["1", "1"])   # only the sequences are traced
         self.assertEqual({value for argv, value in traced if not any(s in argv for s in sequences)}, {None})
+
+    def test_unmatched_frames_up_to_a_traced_load_transient_before_the_first_flip_are_admitted(self):
+        # decision D18 (attempt 7b, 18.1): the material union's base served through frame 6 shaded the slab in frames 1-6
+        lines = [f"{USE}{n}: feature pipelines (material union)" for n in range(1, 60)]
+        lines.append(f"{USE}60: transmission pipelines (full payload, slot 1)")
+        odd = {index: "other" for index in range(1, 7)}
+        report = report_of(fallback=60, last_fallback=6)
+        code, summary = self.run_rig("deferral", deferral_case(images=schedule(odd=odd), seq_report=report, seq_log=lines,
+                                                               held_images=held_schedule(odd={0: "other"}),
+                                                               held_report=report_of(deferred_total=0, deferred_draws=1, fallback=1, last_fallback=0),
+                                                               held_log=(ROUTE_HOLD, f"{USE}1: feature pipelines (material union)")))
+        self.assert_verdict(code, summary, 0)
+        published = summary["published"]
+        self.assertEqual(published["load_transient_frames"], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(published["classes"], {"opaque": 13, "blend": 98, "absent": 3, "neither": 0, "load-transient": 6})
+        self.assertEqual(published["neither_frames"], [1, 2, 3, 4, 5, 6])   # still decoded, for the record
+        self.assertEqual(published["held"]["classes"]["load-transient"], 1)
+
+    def test_an_unmatched_frame_after_the_last_fallback_still_fails(self):
+        lines = [f"{USE}{n}: feature pipelines (material union)" for n in range(1, 4)]
+        odd = {index: "other" for index in range(1, 8)}   # frame 7 lies after lastFallbackFrame 6
+        code, summary = self.run_rig("deferral", deferral_case(images=schedule(odd=odd), seq_report=report_of(fallback=3, last_fallback=6),
+                                                               seq_log=lines))
+        self.assert_verdict(code, summary, 1, "1 sequence frame(s) equal none of the three references (first frame 7)")
+        self.assertEqual(summary["published"]["load_transient_frames"], [1, 2, 3, 4, 5, 6])
+
+    def test_a_load_transient_is_not_admitted_without_its_conditions(self):
+        lines = [f"{USE}{n}: feature pipelines (material union)" for n in range(1, 4)]
+        odd = {index: "other" for index in range(1, 4)}
+        cases = {"no lastFallbackFrame": (report_of(fallback=3), lines),
+                 "reaches the first flip": (report_of(fallback=3, last_fallback=20), lines),
+                 "a site outside F15's transients": (report_of(fallback=3, last_fallback=3),
+                                                     lines[:2] + [f"{USE}3: transmission pipelines (full payload, slot 0)"]),
+                 "a trace short of the report": (report_of(fallback=3, last_fallback=3), lines[:2]),
+                 "no fallback draw": (report_of(fallback=0, last_fallback=3), [])}
+        for name, (report, log) in cases.items():
+            with self.subTest(name):
+                code, summary = self.run_rig("deferral", deferral_case(images=schedule(odd=odd), seq_report=report, seq_log=log))
+                self.assert_verdict(code, summary, 1, "3 sequence frame(s) equal none of the three references (first frame 1)")
+                self.assertEqual(summary["published"]["load_transient_frames"], [])
+        code, summary = self.run_rig("deferral", deferral_case(held_images=held_schedule(odd={1: "other"}),
+                                                               held_report=report_of(deferred_total=0, deferred_draws=1)))
+        self.assert_verdict(code, summary, 1, "held: 0 deferred and 1 unmatched frame(s) in the product sequence (first frame 1)")
 
     def test_a_traced_fallback_outside_the_material_union_fails_naming_its_site(self):
         # the RT sun's slot 0 serves the F16 blended casters: not one of F15's load transients

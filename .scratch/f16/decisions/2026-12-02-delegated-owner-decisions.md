@@ -196,3 +196,22 @@ overflow fallback, not 14a's shading: 14a stays accepted on its LIT-1 gates; the
 The readiness run (oit-planes-4 --debug-meshlets 1 without --pipeline-sync) failed at frame 1 on the final binary too (archive and
 JIT): the overflow fallback's feature-specialised base became final the frame before its skip twin.  Fixed in the engine
 (OverflowSkipPipelines holds the last final twin of a base that differs only in constants; c064b50a); 09a.d1 / d2 run on {BIN}.
+
+## D18 (2026-12-16): ras-volume-toggle@deferral admits the frames of a traced F15 load transient before the first flip
+
+- Finding (closure attempt 7b, step 18.1, binary fc606f6c): the deferral sequence `seq` drew 60 fallback draws (59 F15.1 material-union,
+  1 glass temporal-shadow slot 1), report `pipelines.lastFallbackFrame` 6, and frames 1-6 equal none of the three references (51146 px vs
+  `/state=opaque` = the whole slab mask, bbox 440,274-839,445); frames 0 and 7-19 are the opaque state.  The product sequence `held` of the
+  same key, run right after on the same binary, drew 17 (all in frame 0) and matched 120/120.  Both runs request the same 15 lit-resolve
+  keys: the difference is only the asynchronous compile time under --no-pipeline-archive.  D8 called these transients image-identical from
+  18 draws in frame 0; that holds only while the transient ends in frame 0.  The base pipeline served for the union (F15.1's counted
+  transient) shades the slab differently: wrong shading by F15 contract, not an F16 regression.  Scout a4b had failed the same way (79
+  draws, 9 frames).
+- Decision: a sequence frame that equals none of the references is admitted as `load-transient` only when every fallback use is a traced
+  F15 load transient (D8 rule clean), the report carries lastFallbackFrame, the frame lies at or before it, and it lies before the first flip
+  (frame 20).  Any unmatched frame after the last fallback, a transient that reaches a flip, an untraced or non-F15 site, or a missing
+  lastFallbackFrame still fails.  Published: `classes["load-transient"]`, `load_transient_frames`.  Applied to `seq` and `held` alike.
+  Tests: 3 new (admitted; frame after the last fallback fails; five unmet conditions fail); negative control: the old rig fails them.
+  Re-judged offline on the 7b evidence: seq admits exactly frames 1-6, held admits none.
+- For the handoff: under --no-pipeline-archive a cold load can show F15.1's base shading on a routed glass for a few frames (the product
+  default loads the archive).

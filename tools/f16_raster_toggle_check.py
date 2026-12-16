@@ -15,7 +15,8 @@ this file imports and reuses (no copy of their code).  Rigs (the app arguments a
               slab deferred (`/state=absent`: the Transparency pass is present, only the surface draw is skipped, the composite leaves every
               uncovered pixel untouched), `opaque_depth_deferred_frames_total`, `deferred_draws` and the absent frames above 0, no validation
               message, no fallback draw outside F15's load transients (decision D8: named by PHOSPHOR_TRACE_FALLBACK_USE, F15_TRANSIENT_SITES
-              below); and the `declared` run (brief 27b R14: a declared routed volume never defers) with both counters 0.
+              below; decision D18: a frame up to the report's pipelines.lastFallbackFrame, when that lies before the first flip, may
+              equal none of the references: it drew with F15's material-union base, load_transient_frames); and the `declared` run (brief 27b R14: a declared routed volume never defers) with both counters 0.
               F16 R7: the routed hold (SceneStore::routeCovered: a routed volume applies only once the copy's pipeline is final; a held one
               prewarms it) makes that deferral unreachable in the product, so the sequence `seq` runs with the TEST switch
               --debug-route-depth-unheld (only the hold's copy term and the held prewarm dropped: the order before R7), which reaches a
@@ -76,6 +77,9 @@ F15_TRANSIENT_SITES = ("feature pipelines (material union)", "transmission pipel
 # F16 R7 regression (HARV, 6ced72eb): the TEST switch that drops only the routed hold's depth-copy term and the held prewarm of the copy
 # (src/core/launch_options.h), and the routed holds' exit line (allowlisted: tools/testdata/metal_log_allowlist.txt).
 UNHELD = "--debug-route-depth-unheld"
+# Decision D18: a sequence frame drawn with one of F15's load transients (load_transient_frames), counted apart from the three states.
+LOAD_TRANSIENT = "load-transient"
+CLASS_KINDS = (*ag.STATES, "neither", LOAD_TRANSIENT)
 ROUTE_HOLD_LINE = re.compile(r"^TRANSPARENCY-ROUTE-HOLD edits (\d+) \| placements \d+ \| held-last \d+$", re.M)
 
 
@@ -190,6 +194,21 @@ def fallback_problems(name, report, log):
     return fallback, {site: sites.count(site) for site in sorted(set(sites))}, problems
 
 
+def load_transient_frames(classes, report, problems):
+    """Decision D18 (closure attempt 7b, 18.1): the frames of a sequence that may equal none of the three references because they drew
+    with one of F15's load transients.  D8 admitted those fallbacks as image-identical from 18 draws all in the first frame; on attempt
+    7b's binary the cold asynchronous compile (--no-pipeline-archive) served the material union's base pipeline through frame 6 (60
+    draws, report pipelines.lastFallbackFrame 6) and frames 1-6 shaded the slab with it (F15.1's counted transient, wrong shading by
+    contract).  Admitted only when every fallback use is a traced F15 load transient (`problems` empty: D8), the report carries
+    lastFallbackFrame and the last fallback lies before the first flip (frame TOGGLE_EVERY): the unmatched frames at or before it.  Any
+    unmatched frame after it, or a transient that reaches a flip, stays a failure."""
+    pipelines = (report or {}).get("pipelines") or {}
+    last = pipelines.get("lastFallbackFrame")
+    if problems or not ag.fallback_draws(report) or type(last) is not int or not 0 <= last < int(TOGGLE_EVERY):
+        return []
+    return [index for index in range(min(last + 1, len(classes))) if classes[index] == "neither"]
+
+
 def route_holds(log):
     """The routed holds of a run: the `edits` of its TRANSPARENCY-ROUTE-HOLD line (src/app/engine_f16_oit.cpp finishF16Oit; printed only
     when a routed hold started), 0 without the line."""
@@ -215,15 +234,18 @@ def judge_deferral(ctx, rig, control):
         raise ag.InvalidRun("the three reference images do not differ pairwise")
     by_digest = {value: state for state, value in digests.items()}
     classes = [by_digest.get(ag.digest(ag.frame_path(sequence, index)), "neither") for index in range(SEQUENCE_FRAMES)]
-    published["classes"] = {kind: classes.count(kind) for kind in (*ag.STATES, "neither")}
-    ag.neither_diagnostics(ctx, classes)
-    neither = [index for index, kind in enumerate(classes) if kind == "neither"]
-    if neither:
-        reasons.append(f"{len(neither)} sequence frame(s) equal none of the three references (first frame {neither[0]})")
     report = ag.read_json(report_path)
     deferred_total = ag.required(report, "transparency", "opaque_depth_deferred_frames_total")
     deferred_draws = ag.required(report, "transparency", "deferred_draws")
     fallback, sites, problems = fallback_problems("seq", report, sequence_log)
+    ag.neither_diagnostics(ctx, classes)
+    for index in load_transient_frames(classes, report, problems):  # decision D18
+        classes[index] = LOAD_TRANSIENT
+    published["classes"] = {kind: classes.count(kind) for kind in CLASS_KINDS}
+    published["load_transient_frames"] = [index for index, kind in enumerate(classes) if kind == LOAD_TRANSIENT]
+    neither = [index for index, kind in enumerate(classes) if kind == "neither"]
+    if neither:
+        reasons.append(f"{len(neither)} sequence frame(s) equal none of the three references (first frame {neither[0]})")
     published.update({"opaque_depth_deferred_frames_total": deferred_total, "deferred_draws": deferred_draws, "fallback_draws": fallback,
                       "fallback_sites": sites})
     if deferred_total == 0 or deferred_draws == 0 or published["classes"]["absent"] == 0:
@@ -237,8 +259,10 @@ def judge_deferral(ctx, rig, control):
     held_report = ag.read_json(held_report_path)
     held_total = ag.required(held_report, "transparency", "opaque_depth_deferred_frames_total")
     held_fallback, held_sites, held_problems = fallback_problems("held", held_report, held_log)
+    for index in load_transient_frames(held_classes, held_report, held_problems):  # decision D18
+        held_classes[index] = LOAD_TRANSIENT
     held_edits = route_holds(held_log)
-    published["held"] = {"classes": {kind: held_classes.count(kind) for kind in (*ag.STATES, "neither")},
+    published["held"] = {"classes": {kind: held_classes.count(kind) for kind in CLASS_KINDS},
                          "opaque_depth_deferred_frames_total": held_total,
                          "deferred_draws": ag.required(held_report, "transparency", "deferred_draws"), "route_hold_edits": held_edits,
                          "fallback_draws": held_fallback, "fallback_sites": held_sites,
