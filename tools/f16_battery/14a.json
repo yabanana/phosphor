@@ -41,14 +41,9 @@
     {
       "id": "14a.c3",
       "anchor": "(0) R18's pre-measurement FIRST",
-      "class": "step",
-      "why": "row 18 pre, 14a.md:2275-2277: LIT-1's metric of the forced-overflow capture against the normal one over the grid rig (tools/f16_lit_compare.py --rig grid, numpy via uv); max above 3 % = FAIL: stop and take the number to the planner; the docs/opt-log.md record is by hand",
-      "row": 18,
-      "phase": "pre",
-      "type": "command",
-      "argv": ["zsh", "-c", "uv run --offline --no-project --python 3.13 --with numpy python -I tools/f16_lit_compare.py {STEP of 18.14a.c2}/engine.pfm {STEP of 18.14a.c1}/engine.pfm --rig grid | jq -e '.max <= 0.03'"],
-      "lock": "none",
-      "expect_exit": 0
+      "class": "superseded",
+      "by": "46c.STEPS-14a-premeasure",
+      "why": "row 18 pre, 14a.md:2275-2277: LIT-1's metric of the forced-overflow capture against the normal one over the grid rig (tools/f16_lit_compare.py --rig grid, numpy via uv); max above 3 % = FAIL: stop and take the number to the planner; the docs/opt-log.md record is by hand || closure merge: superseded by 46c.STEPS-14a-premeasure (closure fragment STEPS, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "14a.d1",

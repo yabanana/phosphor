@@ -817,6 +817,9 @@
   "expect_regex": [
    "^F15 base base-grid-sun overflow vs normal: p99 \\S+ max \\S+$",
    "^final binary base-grid-sun overflow vs normal: p99 \\S+ max \\S+$"
+  ],
+  "supersedes": [
+   "14a.c3"
   ]
  },
  {
