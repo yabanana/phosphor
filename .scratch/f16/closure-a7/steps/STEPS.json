@@ -1403,6 +1403,27 @@
   "argv": [
    "zsh",
    "-c",
+   "python3 -I tools/f15_corpus.py --run --binary {BIN} --out {STEP} --only ClearCoatTest --only DiffuseTransmissionTest --only IridescenceDielectricSpheres --only IridescenceMetallicSpheres --engine-arg=--shadows --engine-arg=csm --engine-arg=--transparency --engine-arg=off --engine-arg=--debug-csm-plane --engine-arg=off"
+  ],
+  "lock": "self",
+  "expect_exit": 0,
+  "expect_regex": [
+   "^ClearCoatTest\\s+rendered\\b",
+   "^DiffuseTransmissionTest\\s+rendered\\b",
+   "^IridescenceDielectricSpheres\\s+rendered\\b",
+   "^IridescenceMetallicSpheres\\s+rendered\\b"
+  ],
+  "why": "18b:72 (b) final binary, --shadows csm and --transparency off, the four blended corpus models with --debug-csm-plane off (the F15 CSM tap rule, decision D11's negative control): the identity isolates --transparency off from the receiver-plane tap, which changes every CSM image by design (attempt 7, 2026-12-15)"
+ },
+ {
+  "id": "STEPS.18b-csm-plane",
+  "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
+  "class": "step",
+  "row": 17,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
    "python3 -I tools/f15_corpus.py --run --binary {BIN} --out {STEP} --only ClearCoatTest --only DiffuseTransmissionTest --only IridescenceDielectricSpheres --only IridescenceMetallicSpheres --engine-arg=--shadows --engine-arg=csm --engine-arg=--transparency --engine-arg=off"
   ],
   "lock": "self",
@@ -1413,7 +1434,7 @@
    "^IridescenceDielectricSpheres\\s+rendered\\b",
    "^IridescenceMetallicSpheres\\s+rendered\\b"
   ],
-  "why": "18b:72 (b) final binary, --shadows csm and --transparency off, the four blended corpus models"
+  "why": "18b:72 (b), attempt 7: the same four captures with the default receiver-plane tap, the source of STEPS.18b-csm-plane-ctl"
  },
  {
   "id": "STEPS.18b-csm-base",
@@ -1458,6 +1479,24 @@
   "why": "18b:72 (b) final --transparency off with csm equals the base binary with csm, 0 px on the four models"
  },
  {
+  "id": "STEPS.18b-csm-plane-ctl",
+  "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
+  "class": "step",
+  "row": 17,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "n=0\nfor m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do\n  cmp -s {STEP of 17.STEPS.18b-csm-off}/captures/$m/engine.png {STEP of 17.STEPS.18b-csm-plane}/captures/$m/engine.png || n=$((n + 1))\ndone\nprint -r -- \"plane on differs from plane off: $n\""
+  ],
+  "expect_exit": 0,
+  "expect_regex": [
+   "^plane on differs from plane off: [1-4]$"
+  ],
+  "why": "18b:72 (b), attempt 7: --debug-csm-plane off changes at least one of the four captures, so STEPS.18b-csm-cmp's identity is not the plane rule's absence on these scenes",
+  "lock": "none"
+ },
+ {
   "id": "STEPS.18b-csm-on",
   "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
   "class": "step",
@@ -1466,12 +1505,12 @@
   "argv": [
    "zsh",
    "-c",
-   "python3 -I tools/f15_corpus.py --run --binary {BIN} --out {STEP} --only ClearCoatTest --engine-arg=--shadows --engine-arg=csm"
+   "python3 -I tools/f15_corpus.py --run --binary {BIN} --out {STEP} --only ClearCoatTest --engine-arg=--shadows --engine-arg=csm --engine-arg=--debug-csm-plane --engine-arg=off"
   ],
   "lock": "self",
   "expect_exit": 0,
   "expect_regex": "^ClearCoatTest\\s+rendered\\b",
-  "why": "18b:72 control capture: ClearCoatTest with --shadows csm and transparency on, final binary"
+  "why": "18b:72 control capture: ClearCoatTest with --shadows csm and transparency on, final binary and --debug-csm-plane off (as STEPS.18b-csm-off)"
  },
  {
   "id": "STEPS.18b-csm-ctl",
