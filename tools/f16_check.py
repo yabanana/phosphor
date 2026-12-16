@@ -691,6 +691,26 @@ def order_shortfall_problems(report, required=False):
     return []
 
 
+# The commit that added `transparency.order_shortfall_frames` to the report (OIT5 second review, src/diagnostics/bench_report.cpp).
+ORDER_SHORTFALL_COMMIT = "41b9ab6fea07ed8a380b5a54e95a154779c68914"
+
+
+def binary_reports_order_shortfall(binary):
+    """Whether the tree that built `binary` can write `transparency.order_shortfall_frames` (closure attempt 7b, 18.13a.a1): False only
+    when the nearest enclosing git checkout of the binary provably does not contain ORDER_SHORTFALL_COMMIT (`git merge-base
+    --is-ancestor` exit 1: a battery marker tree built before OIT5, which has no order ICB to be short of).  Anything else -- the commit
+    is an ancestor, no checkout, an unknown object, a git error -- keeps the key required (strict)."""
+    for folder in pathlib.Path(binary).parents:
+        if (folder / ".git").exists():
+            try:
+                result = subprocess.run(["git", "-C", str(folder), "merge-base", "--is-ancestor", ORDER_SHORTFALL_COMMIT, "HEAD"],
+                                        stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            except (OSError, subprocess.SubprocessError):
+                return True
+            return result.returncode != 1
+    return True
+
+
 def reported_overflow_frames(report):
     """`meshlets.overflow_frames` of a report as a count (0 when absent or not an integer)."""
     count = ((report or {}).get("meshlets") or {}).get("overflow_frames")
@@ -759,11 +779,13 @@ def command_frames(command):
 
 
 def capture_problems(name, spec, folder, status, variant=None, family=None, validate=False, frames=FRAMES, measured_capture=False,
-                     command=()):
+                     command=(), order_shortfall=True):
     """Process-level evidence of one capture: exit, fallback draws, forced overflow, bench-scene presence, effective family.
     `frames`: the `--frames` of the command (the forced-overflow check compares `meshlets.overflow_frames` to it);
     `command` (closure attempt 7, WP EXCL): the capture command, whose judged frames decide the fallback draws (process_fallback_draws);
-    without it `measured_capture` (the capture frame is not before the warm-up), see captured_fallback_draws."""
+    without it `measured_capture` (the capture frame is not before the warm-up), see captured_fallback_draws.
+    `order_shortfall` False (binary_reports_order_shortfall: a binary built before the key existed): the key is not required; a value
+    the report does carry is still judged."""
     folder = pathlib.Path(folder)
     log = folder / "engine.log"
     text = log.read_text(errors="replace") if log.is_file() else ""
@@ -771,10 +793,10 @@ def capture_problems(name, spec, folder, status, variant=None, family=None, vali
     report = read_report(folder)
     # F16 closure (OIT5, third review item 4): the shortfall key is required in every capture whose report shows an overflow frame
     # (the order ICB ran), not only in --variant overflow.
-    required = variant == "overflow" or reported_overflow_frames(report) > 0
+    required = order_shortfall and (variant == "overflow" or reported_overflow_frames(report) > 0)
     if variant == "overflow":
         problems += overflow_problems(status.get("returncode"), text, report, frames=frames)
-        problems += [p for p in order_shortfall_problems(report, required=True) if p not in problems]
+        problems += [p for p in order_shortfall_problems(report, required=required) if p not in problems]
     else:
         problems += order_shortfall_problems(report, required=required)
         if not status.get("passed"):
@@ -826,6 +848,7 @@ def run_captures(registry, names, args, out, binary, suffix):
     tokens = forwarded_tokens(family, args.extra, validate)
     scripts = any(registry.keys[n]["kind"] == "script" for n in jobs)
     forward = ForwardedBinary(binary, tokens, validate) if tokens and scripts else None
+    order_shortfall = binary_reports_order_shortfall(binary)
     try:
         with gpu_lock.hold(blocking=bool(getattr(args, "wait_lock", False))):
             for n in jobs:
@@ -847,7 +870,7 @@ def run_captures(registry, names, args, out, binary, suffix):
                 command = capture_command(binary, spec, folder, variant, args.signal, family, extras)
                 status = capture(command, folder / "engine.log", args.timeout, 1 if variant == "overflow" else 0, env)
                 problems = capture_problems(n, spec, folder, status, variant, family, validate, frames=command_frames(command),
-                                            command=command)
+                                            command=command, order_shortfall=order_shortfall)
                 if problems:
                     raise CaptureFailed(f"{n}: {'; '.join(problems)}")
     finally:

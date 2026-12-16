@@ -692,6 +692,37 @@ class Overflow(Env):
         self.assertEqual(self.main("--run", "--out", str(self.out()), "--only", "oit-backdrop", capture=self.fake_capture(report=no_overflow)),
                          0, self.stderr)
 
+    def test_a_binary_built_before_the_shortfall_key_does_not_need_it(self):
+        # Closure attempt 7b (18.13a.a1): a battery marker tree built before OIT5 (41b9ab6f) cannot write the key; its forced-overflow
+        # captures must not fail for the missing key, while a value it does carry is still judged.
+        with mock.patch.object(f16_check, "binary_reports_order_shortfall", return_value=False):
+            missing = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}}
+            self.assertEqual(self.run_overflow(report=missing), 0, self.stderr)
+            short = {"transparency": {"pass_present": False, "order_shortfall_frames": 3, "order_shortfall_first_frame": 0},
+                     "meshlets": {"overflow_frames": 8}}
+            self.assertEqual(self.run_overflow(report=short), 6)
+        missing = {"transparency": {"pass_present": False}, "meshlets": {"overflow_frames": 8}}
+        self.assertEqual(self.run_overflow(report=missing), 6)   # control: the tree's own binary still needs it
+
+    def test_binary_reports_order_shortfall_is_false_only_on_a_proven_older_checkout(self):
+        rule = f16_check.binary_reports_order_shortfall
+        loose = self.tmp / "loose" / "build" / "release"
+        loose.mkdir(parents=True)
+        self.assertTrue(rule(loose / "phosphor"))   # no checkout: strict
+        tree = self.tmp / "tree"
+        (tree / "build" / "release").mkdir(parents=True)
+        (tree / ".git").write_text("gitdir: /nowhere\n")
+        binary = tree / "build" / "release" / "phosphor"
+        for code, expected in ((0, True), (1, False), (128, True)):
+            with mock.patch.object(f16_check.subprocess, "run", return_value=subprocess.CompletedProcess([], code, b"", b"")) as run:
+                self.assertEqual(rule(binary), expected, code)
+                argv = run.call_args.args[0]
+                self.assertEqual(argv, ["git", "-C", str(tree), "merge-base", "--is-ancestor", f16_check.ORDER_SHORTFALL_COMMIT, "HEAD"])
+        with mock.patch.object(f16_check.subprocess, "run", side_effect=OSError("no git")):
+            self.assertTrue(rule(binary))
+        with mock.patch.object(f16_check.subprocess, "run", side_effect=subprocess.TimeoutExpired(["git"], 60)):
+            self.assertTrue(rule(binary))
+
     def test_order_shortfall_problems_rule(self):
         rule = f16_check.order_shortfall_problems
         self.assertEqual(rule({"transparency": {"order_shortfall_frames": 0}}), [])
