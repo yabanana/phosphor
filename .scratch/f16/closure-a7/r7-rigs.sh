@@ -127,6 +127,14 @@ refuse_unarchived() { # COMMAND...: exit 3 when it runs under MTL_SHADER_VALIDAT
   (( sv && !npa )) && { echo "R7-RIG REFUSED $RIG: a shader-validated launch without --no-pipeline-archive (decision D1): $*"; exit 3; }
   return 0
 }
+record() { # LOG COMMAND...: F16.46 23.1 (attempt 7b): the launch's words beside its log, `<log>.status.json` {"command", "env"} -- the env
+  # assignments before the binary (tools/f16_battery.py o7_env_prelude exports the non-MTL ones to the O7 twin)
+  python3 -I -c 'import json, os, re, sys
+words = sys.argv[2:]
+at = next((i for i, w in enumerate(words) if "/" in w and os.path.basename(w) == "phosphor"), len(words))
+env = dict(w.split("=", 1) for w in words[:at] if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w))
+open(sys.argv[1] + ".status.json", "w").write(json.dumps({"command": words, "env": env}) + "\n")' "$@"
+}
 run() { # KIND TAG EXPECT COMMAND...: a warm pass, then the judged engine run and its judge (MIN_HELD from the environment, default 1)
   local kind=$1 tag=$2 expect=$3; shift 3
   if [[ ${R7_RIGS_SELFTEST_DROP_NPA:-} == 1 ]]; then set -- ${@:#--no-pipeline-archive}; fi
@@ -135,10 +143,12 @@ run() { # KIND TAG EXPECT COMMAND...: a warm pass, then the judged engine run an
   # 1e367c1a, the first validation runs after a shader change compiled for seconds (solo-vo: 178 compiler calls in 14.6 s, max 3.3 s,
   # against 0.24 s warm): feature-pipeline fallbacks past the warm-up, and the late add held 402 frames (beyond the bench's 400-update
   # bound) while its TRANSPARENCY_BLEND forms compiled -- no miss, applied once.  Its captures are deleted before the judged run.
+  record $OUT/$tag-warm.log "$@" --report $OUT/$tag-warm.json
   "$@" --report $OUT/$tag-warm.json > $OUT/$tag-warm.log 2>&1
   echo "$tag warm pass: rc $? | $(grep -oE 'compiler calls [0-9]+ \([0-9.]+ ms, max [0-9.]+ ms\)' $OUT/$tag-warm.log | tail -1)"
   local i
   for (( i = 1; i < $#; ++i )); do [[ ${@[i]} == --capture-linear ]] && rm -f ${@[i+1]}; done
+  record $OUT/$tag.log "$@" --report $OUT/$tag.json
   "$@" --report $OUT/$tag.json > $OUT/$tag.log 2>&1; local rc=$?
   python3 -I $HERE/r7_rig_verdict.py $kind $tag $expect $rc $OUT/$tag.log $OUT/$tag.json ${MIN_HELD:-1} ${DELAYED:-0} ${SPLIT:-0}
 }

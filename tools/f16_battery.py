@@ -49,6 +49,7 @@ import ast
 import contextlib
 import copy
 import dataclasses
+import fnmatch
 import hashlib
 import io
 import json
@@ -3249,6 +3250,41 @@ def without_options(command, options):
 
 
 REPORT_PATTERNS = ("report.json", "renderer.json", "*-native.json", "*-apple9.json")   # the reports 23.1 classes (b_allocations)
+# Attempt 7b, coordinator decision (method 1, no hole): 23.1 also classes every other engine report, whatever its file name (1219 reports with
+# allocations > 0 were outside REPORT_PATTERNS: 18.39.d A-hdr.json, pyr-checker / decal captures, the STEPS flagged.json ...).  An engine
+# report is a JSON object whose first key is "schema_version" and which has a top-level "gpu_allocations" (src/app report writer: both in
+# the first lines); only ENGINE_REPORT_HEAD bytes are read to decide, so a large tool output is never parsed.  O7 twins and status files
+# are tool outputs.
+ENGINE_REPORT_HEAD = 4096
+ENGINE_REPORT_SKIP = (".o7.json", ".status.json")
+_ENGINE_REPORT_FIRST = re.compile(rb'\A\s*\{\s*"schema_version"\s*:\s*\d+\s*,')
+_ENGINE_REPORT_ALLOCATIONS = re.compile(rb'(?:\{|,)\s*"gpu_allocations"\s*:\s*-?\d+\s*[,}]')
+
+
+def is_engine_report(path):
+    """True when `path` is an engine report by content (see ENGINE_REPORT_HEAD)."""
+    path = pathlib.Path(path)
+    if not path.name.endswith(".json") or path.name.endswith(ENGINE_REPORT_SKIP):
+        return False
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(ENGINE_REPORT_HEAD)
+    except OSError:
+        return False
+    return bool(_ENGINE_REPORT_FIRST.match(head) and _ENGINE_REPORT_ALLOCATIONS.search(head))
+
+
+def find_reports(folder):
+    """The reports 23.1 classes under `folder`: REPORT_PATTERNS names and every engine report by content (is_engine_report)."""
+    folder = pathlib.Path(folder)
+    found = set()
+    if folder.is_dir():
+        for path in folder.rglob("*.json"):
+            if path.name.endswith(ENGINE_REPORT_SKIP) or not path.is_file():
+                continue
+            if any(fnmatch.fnmatchcase(path.name, pattern) for pattern in REPORT_PATTERNS) or is_engine_report(path):
+                found.add(path)
+    return found
 
 
 # Rule O7 for the script keys' twins (WP EXCL, closure round; the owner ruling of 2026-12-06 that WP O7DEC applies, tools/f16_o7_sweep.py
@@ -3892,12 +3928,7 @@ class O7Job:
 
 
 def _reports_of(folder):
-    folder = pathlib.Path(folder)
-    found = set()
-    if folder.is_dir():
-        for pattern in REPORT_PATTERNS:
-            found.update(p for p in folder.rglob(pattern) if p.is_file() and not p.name.endswith(".o7.json"))
-    return sorted(found)
+    return sorted(find_reports(folder))
 
 
 def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), reports=(), commands=None, cwds=(), binaries=None, base=None,
@@ -4520,14 +4551,13 @@ class Battery:
         return items if items or quiet else [f"# {row}.{phase}: no manifest steps"]
 
     def o7_scope(self, check):
-        """(reports, roots, commands) of row 23 (WP EXCL): every report 23.1 classes (REPORT_PATTERNS under rows 8-21, build/f16-gate* and
+        """(reports, roots, commands) of row 23 (WP EXCL): every report 23.1 classes (find_reports under rows 8-21, build/f16-gate* and
         {CHECK}), those folders, and the recorded renderer commands (o7_command_index over them and {OUT}/plan.txt)."""
         ctx = self.ctx
         roots = [ctx.out / "rows" / f"{n:02d}" for n in range(8, 22)] + sorted(ctx.root.glob("build/f16-gate*")) + ([check] if check is not None else [])
         reports = set()
         for top in roots:
-            for pattern in REPORT_PATTERNS:
-                reports.update(p for p in top.rglob(pattern) if p.is_file() and not p.name.endswith(".o7.json"))
+            reports |= find_reports(top)   # attempt 7b: by content too (find_reports)
         return sorted(reports), roots, o7_command_index(roots, ctx.out / "plan.txt", cwds=(ctx.root,))
 
     def o7_keys(self):

@@ -10,6 +10,7 @@ is met only by the route-moved FAIL line.
 import io
 import json
 import os
+import pathlib
 import sys
 import tempfile
 import unittest
@@ -321,6 +322,43 @@ class RigLaunches(unittest.TestCase):
                 if validated:
                     self.assertIn(" --no-pipeline-archive", line, f"{rig}: {line[:200]}")
                     self.assertNotIn(" --pipeline-sync", line, rig)
+
+    def test_every_launch_records_its_command(self):
+        """F16.46 23.1 (attempt 7b): 18.46c.R7-a7r7-late-identity / -d3 / solo-ao wrote NL.json, ND-warm.json, AO.json ... (10 engine reports
+        with allocations) with no command record, so 23.2 had no twin for them.  Each launch now writes `<log>.status.json` with its words
+        and the env assignments before the binary; tools/f16_battery.py indexes it."""
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools"))
+        import f16_battery as fb
+        for rig, sv in (("solo-ao", False), ("late-identity", False), ("solo-vo", True)):
+            d = tempfile.mkdtemp()
+            fake = os.path.join(d, "phosphor")
+            with open(fake, "w") as f:
+                f.write(FAKE)
+            os.chmod(fake, 0o755)
+            env = {k: v for k, v in os.environ.items() if k != "MTL_SHADER_VALIDATION"}
+            env["R7_FAKE_LOG"] = os.path.join(d, "launches.txt")
+            if sv:
+                env["MTL_SHADER_VALIDATION"] = "1"
+            import subprocess
+            out = os.path.join(d, "out")
+            subprocess.run(["zsh", RIGS_SH, fake, out, rig] + (["--no-pipeline-archive"] if sv else []), env=env, capture_output=True, text=True,
+                           timeout=120)
+            launches = open(env["R7_FAKE_LOG"]).read().splitlines()
+            statuses = sorted(n for n in os.listdir(out) if n.endswith(".log.status.json"))
+            self.assertEqual(len(statuses), len(launches), rig)
+            for name in statuses:
+                doc = json.load(open(os.path.join(out, name)))
+                at = doc["command"].index(fake)
+                self.assertEqual(doc["command"][doc["command"].index("--report") + 1], os.path.join(out, name[:-len(".log.status.json")] + ".json"))
+                self.assertIn(" ".join(doc["command"][at + 1:]), "\n".join(launches), rig)   # the words the binary received
+                self.assertEqual(doc["env"].get("PHOSPHOR_TRACE_FALLBACK_USE"), "1", rig)
+                self.assertEqual(doc["env"].get("MTL_SHADER_VALIDATION") == "1", sv, rig)
+            # the battery's index finds the judged report's command and exports only the non-MTL env to the twin
+            commands = fb.o7_command_index([out])
+            judged = os.path.join(out, statuses[-1][:-len(".log.status.json")] + ".json")
+            entry = commands[fb.o7_path_key(pathlib.Path(judged))]
+            self.assertEqual(entry[0][0], fake)
+            self.assertEqual(entry[2], ("export PHOSPHOR_TRACE_FALLBACK_USE=1", False))
 
     def test_refuses_a_validated_launch_without_the_flag(self):
         for rig in ("solo-vo", "hold-trans-d3", "drawn-nb-spawn-control", "late-lit"):

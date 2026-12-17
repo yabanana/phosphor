@@ -2179,6 +2179,44 @@ class Rows6And23(TmpCase):
                              ("f15_aniso_lobe_check.py", '"stdout.txt.status.json"'), ("f16_apple9.sh", "$O/$k-$fam.log.status.json")):
             self.assertIn(needle, (Path(fb.__file__).parent / tool).read_text(), tool)
 
+    def test_engine_reports_found_by_content(self):
+        """Attempt 7b, coordinator decision (method 1): 23.1 classes every engine report whatever its name -- 1219 with allocations > 0 were
+        outside REPORT_PATTERNS (18.39.d A-hdr.json, decal / pyr-checker captures, the STEPS flagged.json).  An engine report starts with
+        "schema_version" and has a top-level "gpu_allocations" in its first ENGINE_REPORT_HEAD bytes; twins, status files and other tool
+        outputs are not reports, and a large file is never read past its head."""
+        d = self.dir / "scan"
+        d.mkdir()
+        engine = {"schema_version": 13, "bench": "b", "frames": 8, "gpu_allocations": 3, "passes": []}
+        files = {
+            "sub/A-hdr.json": json.dumps(engine, indent=2),                    # an engine report under another name
+            "flagged.json": json.dumps(engine),                                 # compact form
+            "report.json": json.dumps({"gpu_allocations": 0}),                  # a REPORT_PATTERNS name stays a report
+            "sub/A-hdr.o7.json": json.dumps(engine, indent=2),                  # a twin
+            "sub/A-hdr.log.status.json": json.dumps({"command": ["x"]}),        # a status file
+            "summary.json": json.dumps({"keys": [], "gpu_allocations": 3, "schema_version": 1}),   # a tool output: schema not first
+            "nested.json": json.dumps({"schema_version": 2, "runs": [{"x": 1}]}),                   # no top-level allocations
+            "big.json": json.dumps({"schema_version": 13, "pad": "x" * (fb.ENGINE_REPORT_HEAD + 10), "gpu_allocations": 3}),
+            "notes.txt": json.dumps(engine),
+        }
+        for rel, text in files.items():
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_text(text)
+        found = sorted(str(p.relative_to(d)) for p in fb.find_reports(d))
+        self.assertEqual(found, ["flagged.json", "report.json", "sub/A-hdr.json"])
+        self.assertEqual([fb._reports_of(d)[i].name for i in range(3)], ["flagged.json", "report.json", "A-hdr.json"])
+        reads = []
+        real_open = Path.open
+
+        def counting_open(path, mode="r", *args, **kwargs):
+            handle = real_open(path, mode, *args, **kwargs)
+            if path.name == "big.json":
+                original = handle.read
+                handle.read = lambda size=-1, _o=original: (reads.append(size), _o(size))[1]
+            return handle
+        with unittest.mock.patch.object(Path, "open", counting_open):
+            self.assertFalse(fb.is_engine_report(d / "big.json"))
+        self.assertEqual(reads, [fb.ENGINE_REPORT_HEAD])   # the head only, never a full read or parse
+
     def test_o7_logged_argv_and_plan_backend_runs(self):
         """Attempt 7b: the patch-run judges (run_controls.py) keep no status file but start each renderer log with `$ <argv>` (182 reports
         of 18.46c.CTRL-29-g5 / CTRL-09a-d3 / CTRL-09b1-f3 were O7-MISSING), and plan.txt lines start backend runs directly (OIT5-f / -g's
