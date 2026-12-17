@@ -4551,10 +4551,14 @@ class Battery:
         return items if items or quiet else [f"# {row}.{phase}: no manifest steps"]
 
     def o7_scope(self, check):
-        """(reports, roots, commands) of row 23 (WP EXCL): every report 23.1 classes (find_reports under rows 8-21, build/f16-gate* and
-        {CHECK}), those folders, and the recorded renderer commands (o7_command_index over them and {OUT}/plan.txt)."""
+        """(reports, roots, commands) of row 23 (WP EXCL): every report 23.1 classes (find_reports under rows 1-21 and 25, build/f16-gate* and
+        {CHECK}), those folders, and the recorded renderer commands (o7_command_index over them and {OUT}/plan.txt).  Attempt 7b widened the
+        rows from 8-21 (rows 1, 6, 7 and 25 hold engine reports too).  Left out: rows/22 (its own folders are the API / RT shader-validated
+        re-runs of row-18 keys -- the same renderer commands under the validation layers, whose O7 the row-18 twins judge; its script keys
+        write their @validate folders under {CHECK}, which is in), rows/23 (23.2's own twins), rows/24 (timing) and rows/26 (closure)."""
         ctx = self.ctx
-        roots = [ctx.out / "rows" / f"{n:02d}" for n in range(8, 22)] + sorted(ctx.root.glob("build/f16-gate*")) + ([check] if check is not None else [])
+        rows = [*range(1, 22), 25]
+        roots = [ctx.out / "rows" / f"{n:02d}" for n in rows] + sorted(ctx.root.glob("build/f16-gate*")) + ([check] if check is not None else [])
         reports = set()
         for top in roots:
             reports |= find_reports(top)   # attempt 7b: by content too (find_reports)
