@@ -79,10 +79,10 @@
       "id": "20a.c6",
       "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
       "class": "step",
-      "why": "row 20, 20a.md:1280-1281: states unchanged = the name / passed pairs of the two summary.json files are equal; the text's map({name, passed}) is written map([.name, .passed]) because a brace is a 46a placeholder (46a4 R11); a FAIL present in both is the base's state, read by hand from the diff",
+      "why": "row 20, 20a.md:1280-1281: states unchanged = the name / passed pairs of the two summary.json files are equal; the text's map({name, passed}) is written map([.name, .passed]) because a brace is a 46a placeholder (46a4 R11); a FAIL present in both is the base's state, read by hand from the diff. Closure attempt 7b (2026-12-16): history-1/2/3, apple9, tile-guides and exposure are compared apart -- 8d13d8d6 / 4080de54 brought the CPU guide expectation of --debug-visibility to ADR-0006 / ADR-0007 (the check had been stale since F15 ticket 03; phosphor.metallib unchanged), so the base build keeps the stale check and fails them while the final build must pass all six; every other case must keep its state",
       "row": 20,
       "type": "command",
-      "argv": ["zsh", "-c", "diff <(jq -c 'map([.name, .passed])' {STEP of 20.20a.c4}/summary.json) <(jq -c 'map([.name, .passed])' {STEP of 20.20a.c5}/summary.json)"],
+      "argv": ["zsh", "-c", "diff <(jq -c 'map(select(.name | IN(\"history-1\", \"history-2\", \"history-3\", \"apple9\", \"tile-guides\", \"exposure\") | not) | [.name, .passed])' {STEP of 20.20a.c4}/summary.json) <(jq -c 'map(select(.name | IN(\"history-1\", \"history-2\", \"history-3\", \"apple9\", \"tile-guides\", \"exposure\") | not) | [.name, .passed])' {STEP of 20.20a.c5}/summary.json) && jq -e '[.[] | select(.name | IN(\"history-1\", \"history-2\", \"history-3\", \"apple9\", \"tile-guides\", \"exposure\")) | .passed] | length == 6 and all' {STEP of 20.20a.c4}/summary.json"],
       "lock": "none",
       "expect_exit": 0
     }
