@@ -3113,6 +3113,13 @@ def completeness(registry, documents, exclusions=None, required_controls=None, g
         gated = [e for _, e in entries if e.get("gate") == gate_id and e.get("gated")]
         passing = [e for e in gated if e.get("state") == "active" and (e.get("result") or {}).get("pass")]
         if not passing:
+            # An id whose every live gated key is excluded for row 18 ("one judging entry per key": its own step judges it, e.g.
+            # PAR-5 -> 46c.PAR5-35a-p5k1) has no row-18 entry by construction; that step's own verdict counts in its row (attempt 7b
+            # 18.C named PAR-5 although 18.46c.PAR5-35a-p5k1 passed).
+            own = sorted(n for n, s in registry.keys.items() if n not in registry.retired and s.get("gate") == gate_id and s.get("gated"))
+            if not gated and own and all(n in exclusions for n in own):
+                found.notes.append(f"{gate_id}: every gated key is excluded for row 18 and judged by its own step ({' '.join(own)})")
+                continue
             found.add(gate_id, "no passing gated active entry")
             continue
         for e in gated:

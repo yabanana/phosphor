@@ -750,6 +750,16 @@ class CompletenessTests(TmpCase):
     def test_all_green(self):
         self.assertEqual(self.run_c().names(), [])
 
+    def test_gate_whose_keys_are_all_excluded_is_judged_elsewhere(self):
+        entries = [e for e in self.entries() if e["key"] != "k1"]
+        self.assertIn("G1", self.run_c(entries).names())                                   # no entry, no exclusion: named
+        found = self.run_c(entries, exclusions={"k1": "one judging entry per key: 46c.X judges it"})
+        self.assertNotIn("G1", found.names())
+        self.assertTrue(any(n.startswith("G1: every gated key is excluded") for n in found.notes))
+        reg = synth_registry({"k1": spec("G1", ["c1"]), "k1b": spec("G1", ["c1"]), "k8": spec("DEC-8", ["attach"]), "k3": spec("DEC-3", ["identity"])})
+        partial = self.run_c(entries, reg=reg, exclusions={"k1": "judged elsewhere"})  # one live key of G1 is not excluded: named
+        self.assertIn("G1", partial.names())
+
     def test_gated_pending_key_names_key_and_owner(self):
         entries = self.entries()
         entries[0] = entry("k1", "G1", state="pending", passed=False, controls={"c1": True}, owner="30b", met=False)
