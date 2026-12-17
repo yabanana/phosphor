@@ -79,6 +79,9 @@ for k in combo-all-lobes-sun subsurface-volumetric-sun layers-patch transmission
     if [[ $sv == 1 ]]; then envs=(MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1); svargs=(--no-pipeline-archive); else envs=(MTL_DEBUG_LAYER=1); svargs=(); fi
     $LOCK env $envs $B "${args[@]}" "${extra[@]}" $svargs --frames 64 --report $O/$k-$fam.json --capture $O/$k-$fam.png > $O/$k-$fam.log 2>&1
     rc=$?
+    # F16.46 23.1 (attempt 7b): the renderer command line beside its log (tools/f16_battery.py _o7_status_commands)
+    python3 -I -c 'import json, sys; open(sys.argv[1], "w").write(json.dumps({"command": sys.argv[4:], "returncode": int(sys.argv[2]), "env": dict(e.split("=", 1) for e in sys.argv[3].split())}) + "\n")' \
+      $O/$k-$fam.log.status.json $rc "${(j: :)envs}" $B "${args[@]}" "${extra[@]}" $svargs --frames 64 --report $O/$k-$fam.json --capture $O/$k-$fam.png
     echo "$(date +%H:%M:%S) $k $fam (sv=$sv) exit $rc fallbackDraws $(jq '.pipelines.measured.fallbackDraws' $O/$k-$fam.json) validation $(grep -ci 'validation error\|failed assertion' $O/$k-$fam.log) effective $(jq -r '.hardware.effective_capabilities // empty' $O/$k-$fam.json | head -c 40)" | tee -a $L
   done
   $PYM - $O/$k-native.png $O/$k-apple9.png $SYNC <<'PY' | tee -a $L

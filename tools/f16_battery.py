@@ -3637,6 +3637,25 @@ def renderer_commands(words, binary_name="phosphor"):
     return found
 
 
+# Attempt 7b: a status file may record the environment its tool added ("env": tools/f15_aniso_lobe_check.py's PHOSPHOR_DIAGNOSTIC_DENOISE_*
+# change the run, src/platform/metal/denoise_passes.cpp:65-82); the twin exports it (o7_env_prelude).  The Metal debug layers (MTL_*) are
+# left out: they do not change the engine's GpuMemory accounting, and the validated runs are row 22's.
+O7_TWIN_ENV_SKIP = ("MTL_",)
+
+
+def o7_env_prelude(status):
+    """`export K=V; ...` of a status file's recorded "env" (O7_TWIN_ENV_SKIP left out), or None."""
+    try:
+        env = json.loads(pathlib.Path(status).read_text()).get("env")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(env, dict):
+        return None
+    kept = sorted((k, v) for k, v in env.items() if isinstance(k, str) and isinstance(v, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
+                  and not k.startswith(O7_TWIN_ENV_SKIP))
+    return "; ".join(f"export {k}={shlex.quote(v)}" for k, v in kept) or None
+
+
 def _o7_status_commands(roots):
     """(argv, status path) of every run_checked status file under `roots` that records a command."""
     for top in roots:
@@ -3734,10 +3753,11 @@ def o7_script_prelude(line, binary):
     return "; ".join(statement.strip() for statement in statements)
 
 
-def o7_shell_twin(prelude, argv):
-    """`zsh -c` argv running `argv` after `prelude`: a word naming a shell variable is double-quoted (expanded), the others are quoted."""
+def o7_shell_twin(prelude, argv, expand=True):
+    """`zsh -c` argv running `argv` after `prelude`: with `expand` (a plan line's words) a word naming a shell variable is double-quoted
+    (expanded), the others are quoted; without it (a status file's literal argv) every word is quoted."""
     def word(text):
-        if "$" in text:
+        if expand and "$" in text:
             return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`") + '"'
         return shlex.quote(text)
     return ["zsh", "-c", f"{prelude}; exec " + " ".join(word(w) for w in argv)]
@@ -3747,20 +3767,21 @@ def o7_command_index(roots, plan=None, cwds=()):
     """{o7_path_key(report): (argv, cwd)} of every renderer process that names its report with --report: the renderer commands of each
     run_checked status file under `roots` (cwd: where its relative paths exist, _o7_resolve; None when they are absolute), then of each log
     under `roots` that records its argv on its first line (_o7_logged_commands, attempt 7b), then of each line of `plan` (plan.txt,
-    absolute).  A plan line's command naming a shell variable carries its script prelude as a third item (o7_script_prelude, attempt 7b)."""
+    absolute).  Attempt 7b: a third item (prelude, expand) when the twin runs under zsh -c -- a plan line's command naming a shell variable
+    takes its script prelude (o7_script_prelude, its "$VAR" words expanded), a status file's command its recorded env (o7_env_prelude)."""
     index = {}
 
-    def add(command, status, prelude=None):
+    def add(command, status, prelude=None, expand=True):
         report = f16_o7_shim._value(list(command[1:]), "--report")
         if report and (status is not None or pathlib.PurePath(report).is_absolute()):
             path, cwd = _o7_resolve(report, status, cwds)
             if path is not None:
                 entry = (list(command), None if cwd is None else str(cwd))
-                index.setdefault(o7_path_key(path), entry + ((prelude,) if prelude else ()))
+                index.setdefault(o7_path_key(path), entry + (((prelude, expand),) if prelude else ()))
 
     for argv, status in _o7_status_commands(roots):
         for command in renderer_commands(argv):
-            add(command, status)
+            add(command, status, o7_env_prelude(status), expand=False)
     for argv, log in _o7_logged_commands(roots):
         for command in renderer_commands(argv):
             add(command, log)
@@ -3986,7 +4007,8 @@ def o7_command_jobs(jobs, check, binary, step_dir, reports, commands, binaries=N
         if (_read_allocations(report) or 0) <= 0 or any(f in report.parents for f in script_folders) or str(report) in listed_reports:
             continue
         entry = commands.get(o7_path_key(report)) or (None, None)
-        command, cwd, prelude = entry[0], entry[1], entry[2] if len(entry) > 2 else None
+        command, cwd = entry[0], entry[1]
+        prelude, expand = entry[2] if len(entry) > 2 else (None, True)
         if command and binaries:   # another binary than the HEAD builds: named in rows.json o7_binaries, no twin
             program = o7_program_name(command[0], base or {})
             why = next((w for pattern, w in sorted(binaries.items()) if fnmatch.fnmatchcase(program, pattern)), None)
@@ -3995,14 +4017,14 @@ def o7_command_jobs(jobs, check, binary, step_dir, reports, commands, binaries=N
                 continue
         twin = o7_twin_identity(command) if command else None
         if twin is not None:
-            by_identity.setdefault((cwd, prelude or "", command[0], *twin), []).append(str(report))
+            by_identity.setdefault((cwd, prelude or "", expand, command[0], *twin), []).append(str(report))
     found = []
-    for (cwd, prelude, program, *twin), covered in by_identity.items():
+    for (cwd, prelude, expand, program, *twin), covered in by_identity.items():
         digest = hashlib.sha256("\0".join([cwd or "", program, *twin] + ([prelude] if prelude else [])).encode()).hexdigest()[:12]
         out = pathlib.Path(step_dir) / "cmd" / digest
         twin = [word.replace(O7_TWIN_FOLDER, str(out)) for word in twin]
         argv = [program, *twin, "--report", str(out / "report.o7.json")]
-        found.append(O7Job(digest, "command", f"cmd/{digest}", o7_shell_twin(prelude, argv) if prelude else argv, covers=covered, cwd=cwd))
+        found.append(O7Job(digest, "command", f"cmd/{digest}", o7_shell_twin(prelude, argv, expand) if prelude else argv, covers=covered, cwd=cwd))
     for (program, why), covered in sorted(other.items()):
         found.append(O7Job(program, "listed", "", [], covers=covered, why=why))
     return found

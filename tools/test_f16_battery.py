@@ -2149,6 +2149,36 @@ class Rows6And23(TmpCase):
         plain = [j for j in fb.o7_command_jobs([], None, None, self.dir / "step", [report], {k: v[:2] for k, v in commands.items()}) if j.kind == "command"]
         self.assertEqual(plain[0].argv[:3], ["/b/phosphor", "--scene", "$S"])
 
+    def test_o7_status_env_reaches_the_twin(self):
+        """Attempt 7b: the F15 tools without a status file (f15_permutations, f15_aniso_lobe_check, f15_chess_validate,
+        f15_gi_glass_shadow_check, f16_apple9.sh: 739 O7-MISSING) now write `<log>.status.json`; a recorded "env" (aniso's
+        PHOSPHOR_DIAGNOSTIC_DENOISE_* change the run) is exported to the twin, the Metal debug layers are not, a literal argv is never
+        expanded."""
+        folder = self.dir / "a" / "aniso-flip"
+        folder.mkdir(parents=True)
+        report = folder / "report.json"
+        report.write_text(json.dumps({"gpu_allocations": 4}))
+        status = {"command": ["/b/phosphor", "--debug-lighting", "1", "--tag", "$HOME", "--report", str(report)], "returncode": 0,
+                  "env": {"PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE": "flip", "MTL_SHADER_VALIDATION": "1"}}
+        (folder / "stdout.txt.status.json").write_text(json.dumps(status))
+        self.assertEqual(fb.o7_env_prelude(folder / "stdout.txt.status.json"), "export PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE=flip")
+        commands = fb.o7_command_index([self.dir / "a"])
+        jobs = [j for j in fb.o7_command_jobs([], None, None, self.dir / "step", [report], commands) if j.kind == "command"]
+        self.assertEqual(jobs[0].argv[:2], ["zsh", "-c"])
+        self.assertTrue(jobs[0].argv[2].startswith("export PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE=flip; exec /b/phosphor --debug-lighting 1 --tag '$HOME' "))
+        self.assertNotIn("MTL_", jobs[0].argv[2])
+        # negative control: the same status without env keeps the plain argv twin
+        status.pop("env")
+        (folder / "stdout.txt.status.json").write_text(json.dumps(status))
+        jobs = [j for j in fb.o7_command_jobs([], None, None, self.dir / "step", [report], fb.o7_command_index([self.dir / "a"])) if j.kind == "command"]
+        self.assertEqual(jobs[0].argv[:4], ["/b/phosphor", "--debug-lighting", "1", "--tag"])
+        # the tools write the record beside their log (source check: the battery cannot run them without a GPU)
+        for tool, needle in (("f15_permutations.py", 'log.with_suffix(log.suffix + ".status.json")'),
+                             ("f15_chess_validate.py", 'log.with_suffix(log.suffix + ".status.json")'),
+                             ("f15_gi_glass_shadow_check.py", '"engine.log.status.json"'),
+                             ("f15_aniso_lobe_check.py", '"stdout.txt.status.json"'), ("f16_apple9.sh", "$O/$k-$fam.log.status.json")):
+            self.assertIn(needle, (Path(fb.__file__).parent / tool).read_text(), tool)
+
     def test_o7_logged_argv_and_plan_backend_runs(self):
         """Attempt 7b: the patch-run judges (run_controls.py) keep no status file but start each renderer log with `$ <argv>` (182 reports
         of 18.46c.CTRL-29-g5 / CTRL-09a-d3 / CTRL-09b1-f3 were O7-MISSING), and plan.txt lines start backend runs directly (OIT5-f / -g's

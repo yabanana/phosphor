@@ -66,6 +66,9 @@ def run(plan):
         result = subprocess.run(case["command"], env={**os.environ, **case["env"]}, capture_output=True, text=True, timeout=600, cwd=REPO)
         (case["folder"] / "stdout.txt").write_text(result.stdout)
         (case["folder"] / "stderr.txt").write_text(result.stderr)
+        # F16.46 23.1 (attempt 7b): the renderer command line beside its log (tools/f16_battery.py _o7_status_commands); env: what the case adds (the denoise diagnostics change the run)
+        (case["folder"] / "stdout.txt.status.json").write_text(json.dumps(
+            {"command": [str(w) for w in case["command"]], "returncode": result.returncode, "env": case["env"]}) + "\n")
         archive_misses = result.stderr.count("Failed with error:")
         print(f"{case['name']}: exit {result.returncode}, archive misses {archive_misses}")
         if result.returncode != 0 or archive_misses:
