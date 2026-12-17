@@ -213,7 +213,7 @@ def gpu_hold():
 
 
 def battery_rest(first):
-    return battery_pause.main(["--low", "40", "--high", "60"] + ([] if first else ["--rest", "120"]))
+    return battery_pause.main(["--low", "40", "--high", "60", "--keep-rest"] + ([] if first else ["--rest", "120"]))  # the rest is a cool-down too
 
 
 def battery_state():
