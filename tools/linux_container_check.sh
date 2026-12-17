@@ -92,6 +92,9 @@ text = open(path).read()
 open(path, "w").write(text.replace("CHECK(table.dropped == 6);", "CHECK(table.dropped == 7);", 1))
 PY
     SRC="$TMP/src"
+    # Its own build volume: the broken object is newer than the real source, so a later normal run sharing the volume would not rebuild
+    # it and would test the broken doctest (closure 7c, 2026-12-17: LINUX-30-lx1 rerun after lx3 failed `CHECK( 6 == 7 )`).
+    VOLUME="$VOLUME-control"
 fi
 [ -n "$LOG" ] || LOG="$SRC/build/linux-container-check"
 mkdir -p "$LOG" "$SRC/build/linux" || exit 2     # build/linux is the (git-ignored) mount point of the build volume
