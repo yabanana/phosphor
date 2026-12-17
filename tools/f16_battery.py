@@ -3678,19 +3678,85 @@ def _o7_resolve(path, status, cwds):
     return None, None
 
 
+# Attempt 7b: 18.46c.STEPS-23b-136-* run `zsh -c 'S=$(git worktree list --porcelain | sed -n ...)/assets/sponza/Sponza.gltf; setopt
+# pipefail; {BIN} --scene "$S" ...'`; their twins ran `--scene $S` literally (Failed to load glTF: $S, 4 O7-MISSING).  plan.txt prints the
+# `-c` script verbatim as its line's last word, so a renderer command of a plan line that names a shell variable takes the script's prelude
+# (the text before the binary) when every statement of it is an assignment or a `setopt`, and its twin runs through `zsh -c`.
+O7_PRELUDE_STATEMENT = re.compile(r"\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S.*|setopt\s+[A-Za-z_ ]+)\s*")
+
+
+def _top_level_statements(text):
+    """`text` split on `;` and newlines outside quotes and `$( )` / `( )`; None when its quotes or parentheses do not balance."""
+    out, current, depth, quote, i = [], [], 0, None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < len(text):
+                current.append(text[i:i + 2])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif ch in ";\n" and depth == 0:
+            out.append("".join(current))
+            current = []
+            i += 1
+            continue
+        current.append(ch)
+        i += 1
+    if quote or depth:
+        return None
+    out.append("".join(current))
+    return [statement for statement in out if statement.strip()]
+
+
+def o7_script_prelude(line, binary):
+    """The prelude of the plan line's `-c` script up to the first `binary` word (O7_PRELUDE_STATEMENT statements only, joined with `; `),
+    or None."""
+    at = line.rfind(" -c ")
+    if at < 0:
+        return None
+    script = line[at + 4:]
+    start = script.find(binary)
+    if start <= 0:
+        return None
+    statements = _top_level_statements(script[:start])
+    if not statements or not all(O7_PRELUDE_STATEMENT.fullmatch(statement) for statement in statements):
+        return None
+    return "; ".join(statement.strip() for statement in statements)
+
+
+def o7_shell_twin(prelude, argv):
+    """`zsh -c` argv running `argv` after `prelude`: a word naming a shell variable is double-quoted (expanded), the others are quoted."""
+    def word(text):
+        if "$" in text:
+            return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`") + '"'
+        return shlex.quote(text)
+    return ["zsh", "-c", f"{prelude}; exec " + " ".join(word(w) for w in argv)]
+
+
 def o7_command_index(roots, plan=None, cwds=()):
     """{o7_path_key(report): (argv, cwd)} of every renderer process that names its report with --report: the renderer commands of each
     run_checked status file under `roots` (cwd: where its relative paths exist, _o7_resolve; None when they are absolute), then of each log
     under `roots` that records its argv on its first line (_o7_logged_commands, attempt 7b), then of each line of `plan` (plan.txt,
-    absolute)."""
+    absolute).  A plan line's command naming a shell variable carries its script prelude as a third item (o7_script_prelude, attempt 7b)."""
     index = {}
 
-    def add(command, status):
+    def add(command, status, prelude=None):
         report = f16_o7_shim._value(list(command[1:]), "--report")
         if report and (status is not None or pathlib.PurePath(report).is_absolute()):
             path, cwd = _o7_resolve(report, status, cwds)
             if path is not None:
-                index.setdefault(o7_path_key(path), (list(command), None if cwd is None else str(cwd)))
+                entry = (list(command), None if cwd is None else str(cwd))
+                index.setdefault(o7_path_key(path), entry + ((prelude,) if prelude else ()))
 
     for argv, status in _o7_status_commands(roots):
         for command in renderer_commands(argv):
@@ -3702,7 +3768,8 @@ def o7_command_index(roots, plan=None, cwds=()):
         for line in pathlib.Path(plan).read_text(errors="replace").splitlines():
             if not line.startswith("#"):
                 for command in renderer_commands(_shell_words(line)):
-                    add(command, None)
+                    prelude = o7_script_prelude(line, command[0]) if any("$" in word for word in command) else None
+                    add(command, None, prelude)
     return index
 
 
@@ -3918,7 +3985,8 @@ def o7_command_jobs(jobs, check, binary, step_dir, reports, commands, binaries=N
     for report in sorted(pathlib.Path(r) for r in reports):
         if (_read_allocations(report) or 0) <= 0 or any(f in report.parents for f in script_folders) or str(report) in listed_reports:
             continue
-        command, cwd = commands.get(o7_path_key(report)) or (None, None)
+        entry = commands.get(o7_path_key(report)) or (None, None)
+        command, cwd, prelude = entry[0], entry[1], entry[2] if len(entry) > 2 else None
         if command and binaries:   # another binary than the HEAD builds: named in rows.json o7_binaries, no twin
             program = o7_program_name(command[0], base or {})
             why = next((w for pattern, w in sorted(binaries.items()) if fnmatch.fnmatchcase(program, pattern)), None)
@@ -3927,13 +3995,14 @@ def o7_command_jobs(jobs, check, binary, step_dir, reports, commands, binaries=N
                 continue
         twin = o7_twin_identity(command) if command else None
         if twin is not None:
-            by_identity.setdefault((cwd, command[0], *twin), []).append(str(report))
+            by_identity.setdefault((cwd, prelude or "", command[0], *twin), []).append(str(report))
     found = []
-    for (cwd, program, *twin), covered in by_identity.items():
-        digest = hashlib.sha256("\0".join([cwd or "", program, *twin]).encode()).hexdigest()[:12]
+    for (cwd, prelude, program, *twin), covered in by_identity.items():
+        digest = hashlib.sha256("\0".join([cwd or "", program, *twin] + ([prelude] if prelude else [])).encode()).hexdigest()[:12]
         out = pathlib.Path(step_dir) / "cmd" / digest
         twin = [word.replace(O7_TWIN_FOLDER, str(out)) for word in twin]
-        found.append(O7Job(digest, "command", f"cmd/{digest}", [program, *twin, "--report", str(out / "report.o7.json")], covers=covered, cwd=cwd))
+        argv = [program, *twin, "--report", str(out / "report.o7.json")]
+        found.append(O7Job(digest, "command", f"cmd/{digest}", o7_shell_twin(prelude, argv) if prelude else argv, covers=covered, cwd=cwd))
     for (program, why), covered in sorted(other.items()):
         found.append(O7Job(program, "listed", "", [], covers=covered, why=why))
     return found

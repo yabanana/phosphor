@@ -37,6 +37,10 @@ TWIN_DROP = ("--capture-linear", "--capture-linear-frame", "--capture-linear-sig
              "--capture-sequence", "--capture-every")   # WP EXCL: the PNG sequence of the F15 clip commands (src/app/engine.cpp:491)
 # tools/f16_battery.py O7_REQUIRED_BY: the volume oracle directory that the fog fixtures require (src/core/launch_options.cpp:1373, 1381)
 REQUIRED_BY = {"--volume-oracle": ("--fog-homogeneous", "--fog-height-fixture")}
+# Attempt 7b: renderer outputs a twin keeps (they can change what the run allocates, e.g. the lobe-guide readback) but must not write over
+# the original's: a 23.2 command twin runs after its original, and `--dump-graph {STEP}/final.dot` of 18.46c.STEPS-23b-136-run rewrote the
+# step's graph.  Each goes beside the twin report (src/core/launch_options.cpp: every option below takes an output path).
+TWIN_REDIRECT = ("--dump-graph", "--harvest-pipelines", "--debug-lobe-guide-dump", "--export-class-manifest", "--gpu-capture-dir")
 TWIN_TIMEOUT = 900
 
 
@@ -99,6 +103,8 @@ def twin_argv(argv, twin=None):
     for i, token in enumerate(out[:-1]):   # review 2 of WP EXCL: the twin writes its own frame trace (its held-frame flags place the first activation)
         if token == "--frame-trace":
             out[i + 1] = twin_trace(twin)
+        elif token in TWIN_REDIRECT:
+            out[i + 1] = f"{str(pathlib.PurePath(twin).with_suffix(''))}-{token[2:]}{pathlib.PurePath(out[i + 1]).suffix}"
     return [*out, *total, "--warmup", str(TWIN_WARMUP), "--report", twin]
 
 

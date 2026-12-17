@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -1486,6 +1487,12 @@ class Rows6And23(TmpCase):
         self.assertEqual(f16_o7_shim.twin_argv(["--volume-oracle", "/o/v", "--report", "/o/r.json"]), ["--warmup", "0", "--report", "/o/r.o7.json"])
         clip = f16_o7_shim.twin_argv(["--capture-sequence", "/o/clip", "--capture-every", "2", "--frames", "8", "--report", "/o/r.json"])
         self.assertEqual(clip, ["--frames", "8", "--warmup", "0", "--report", "/o/r.o7.json"])   # the F15 clip PNG sequence is an output
+        # attempt 7b: kept outputs go beside the twin (a 23.2 command twin runs after its original: --dump-graph rewrote the step's final.dot)
+        dot = f16_o7_shim.twin_argv(["--dump-graph", "/o/final.dot", "--debug-lobe-guide-dump", "/o/g.bin", "--gpu-capture-dir", "/o/cap",
+                                     "--report", "/o/r.json"], "/t/report.o7.json")
+        self.assertEqual(dot, ["--dump-graph", "/t/report.o7-dump-graph.dot", "--debug-lobe-guide-dump", "/t/report.o7-debug-lobe-guide-dump.bin",
+                               "--gpu-capture-dir", "/t/report.o7-gpu-capture-dir", "--warmup", "0", "--report", "/t/report.o7.json"])
+        self.assertEqual(set(f16_o7_shim.TWIN_REDIRECT) & set(f16_o7_shim.TWIN_DROP), set())
         calls, local = [], [*argv[:-1], str(self.dir / "x" / "report.json")]
         f16_o7_shim.main("/real/phosphor", list(local), run=lambda cmd, **kw: calls.append(("run", cmd, kw["env"].get("PHOSPHOR_TRACE_GPU_ALLOCATIONS"))),
                          execv=lambda p, a: calls.append(("exec", a)))
@@ -2105,6 +2112,42 @@ class Rows6And23(TmpCase):
         found = fb.allocations(reports, {"out": out, "root": self.dir / "root", "check": check, "baseline": self.dir / "base"}, folders, paths, listed)
         classes = {e["path"]: e["class"] for e in found.data["entries"]}
         self.assertEqual((classes[str(r["e"])], classes[str(r["d"])]), ("O7-LISTED", "O7-MISSING"))
+
+    def test_o7_command_twin_keeps_the_script_prelude(self):
+        """Attempt 7b: 18.46c.STEPS-23b-136-* (`zsh -c 'S=$(git worktree list ...)/assets/sponza/Sponza.gltf; setopt pipefail; {BIN} --scene
+        "$S" ...'`) got twins that ran `--scene $S` literally (Failed to load glTF: $S).  The plan line's script prelude, assignments and
+        setopt only, now precedes the twin under zsh -c; a prelude with any other statement is refused (the twin keeps the plain argv)."""
+        out = self.dir / "o"
+        report = out / "rows/18/s/report.json"
+        report.parent.mkdir(parents=True)
+        report.write_text(json.dumps({"gpu_allocations": 9}))
+        script = ("S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail; "
+                  f"/b/phosphor --scene \"$S\" --frames 8 --warmup 0 --dump-graph {report.parent}/final.dot --report {report} 2>&1 | tee {report.parent}/e.log")
+        self.assertEqual(fb.o7_script_prelude(f"18.46c.S gpu_lock zsh -c {script}", "/b/phosphor"),
+                         "S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail")
+        self.assertIsNone(fb.o7_script_prelude("x zsh -c rm -rf /o; /b/phosphor --scene \"$S\" --report /o/r.json", "/b/phosphor"))
+        self.assertIsNone(fb.o7_script_prelude("x zsh -c S=$(echo 'a; /b/phosphor --report /o/r.json", "/b/phosphor"))   # unbalanced
+        (out / "plan.txt").write_text(f"18.46c.S gpu_lock python3 -I /p/tools/gpu_lock.py zsh -c {script}\n")
+        commands = fb.o7_command_index([out / "rows"], out / "plan.txt")
+        jobs = [j for j in fb.o7_command_jobs([], None, None, self.dir / "step", [report], commands) if j.kind == "command"]
+        self.assertEqual(len(jobs), 1)
+        argv = jobs[0].argv
+        self.assertEqual(argv[:2], ["zsh", "-c"])
+        words = shlex.split(argv[2].split("; exec ", 1)[1])
+        self.assertEqual(words[:3], ["/b/phosphor", "--scene", "$S"])   # shlex drops the double quotes: zsh expands "$S"
+        self.assertIn('--scene "$S"', argv[2])
+        self.assertEqual(words[words.index("--dump-graph") + 1], str(self.dir / "step" / "cmd" / jobs[0].key / "report.o7-dump-graph.dot"))
+        self.assertTrue(argv[2].startswith("S=$(git worktree list --porcelain | sed -n '1s/^worktree //p')/assets/sponza/Sponza.gltf; setopt pipefail; exec "))
+        # the twin really runs the expanded value through zsh (a stand-in binary prints its argv)
+        fake = self.dir / "echo.sh"
+        fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+        fake.chmod(0o755)
+        shown = subprocess.run(fb.o7_shell_twin("S=/a/b.gltf; setopt pipefail", [str(fake), "--scene", "$S", "--x", "it's"]),
+                               capture_output=True, text=True, check=True).stdout.split("\n")
+        self.assertEqual(shown[:4], ["--scene", "/a/b.gltf", "--x", "it's"])
+        # negative control: without the prelude the same command keeps the literal word (the attempt 7b twin)
+        plain = [j for j in fb.o7_command_jobs([], None, None, self.dir / "step", [report], {k: v[:2] for k, v in commands.items()}) if j.kind == "command"]
+        self.assertEqual(plain[0].argv[:3], ["/b/phosphor", "--scene", "$S"])
 
     def test_o7_logged_argv_and_plan_backend_runs(self):
         """Attempt 7b: the patch-run judges (run_controls.py) keep no status file but start each renderer log with `$ <argv>` (182 reports
