@@ -1248,7 +1248,7 @@ def non_discriminating_controls(entries):
     """`key:control` of every control of a gated entry that did not fail its gate (the cause of BLOCKED_NON_DISCRIMINATING_FIXTURE),
     sorted.  On a build patched to restore the defect a control simulates, that control equals the engine by construction: the 46c
     CTRL-* steps pin the exact list (closure attempt 7b, CTRL-27b-f1 / CTRL-29-e1)."""
-    return sorted(f"{e['key']}:{name}" for e in entries if e.get("gated") for name, c in (e.get("controls") or {}).items()
+    return sorted(f"{e.get('key', '?')}:{name}" for e in entries if e.get("gated") for name, c in (e.get("controls") or {}).items()
                   if not c.get("fails_gate", False))
 
 
