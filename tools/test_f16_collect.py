@@ -58,6 +58,11 @@ class AllowlistTest(unittest.TestCase):
         patterns = C.load_allowlist()
         self.assertTrue(any(p.search('[INFO] hello') for p in patterns))
         self.assertTrue(any(p.search('RT checks 3 failures 0 | PASS') for p in patterns))
+        # decal-attached-orphan*: the rejection is the rig's expected outcome (rerun of 22.1 on 7041e71f, 2026-12-17)
+        orphan = ('[WARN] [2026-12-17 05:47:27] /r/src/renderer/decal_scene.cpp:93: decal entity 5 rejected: the attached '
+                  'instance was destroyed or its id recycled (incarnation mismatch)')
+        self.assertTrue(any(p.search(orphan) for p in patterns))
+        self.assertFalse(any(p.search(orphan.replace('decal entity 5 rejected', 'decal entity 5 dropped')) for p in patterns))
         self.assertFalse(any(p.search('GPU feedback failure: x') for p in patterns))
 
 
