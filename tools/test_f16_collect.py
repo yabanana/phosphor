@@ -63,6 +63,10 @@ class AllowlistTest(unittest.TestCase):
                   'instance was destroyed or its id recycled (incarnation mismatch)')
         self.assertTrue(any(p.search(orphan) for p in patterns))
         self.assertFalse(any(p.search(orphan.replace('decal entity 5 rejected', 'decal entity 5 dropped')) for p in patterns))
+        # decal-attached-orphan-reuse: the reusing quad's new mesh opens a bucket (SceneStore::createBucket): structure growth
+        grown = '[WARN] [t] /r/src/platform/metal/gpu_scene_buffers.cpp:339: GPU scene buffers reallocated during the frame loop: full re-upload'
+        self.assertTrue(any(p.search(grown) for p in patterns))
+        self.assertFalse(any(p.search(grown + ' (again)') for p in patterns))
         self.assertFalse(any(p.search('GPU feedback failure: x') for p in patterns))
 
 
