@@ -673,6 +673,7 @@ void Engine::run() {
         }
         const Clock::time_point start = Clock::now();
         frameFlags_ = 0;
+        graphCompileMs_ = 0.0f;
         {
             const pipe::PipelineStats& ps = pipelines_->stats();
             requestsBeforeFrame_    = ps.requests;
@@ -894,6 +895,7 @@ void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
         record.cpuMs   = cpuMs;
         record.eventMs = eventPumpMs_;
         record.waitMs  = waitMs;
+        record.graphCompileMs = graphCompileMs_;
         trace_.addFrame(record);
         if (pendingSwitch_) {
             // The switch frame is done: add what it cost on the pipeline side.
@@ -2179,7 +2181,9 @@ bool Engine::frame(float dt) {
                      static_cast<unsigned long long>(context_->frameIndex()), graphKey_.width, graphKey_.height, key.width, key.height,
                      graphKey_.backingWidth, graphKey_.backingHeight, key.backingWidth, key.backingHeight);
         graphKey_ = key;
+        const Clock::time_point compileStart = Clock::now();
         buildFrameGraph(width, height);
+        graphCompileMs_ += std::chrono::duration<float, std::milli>(Clock::now() - compileStart).count(); // F16.46 (6.38c.d1)
     }
 
     // Captures are deterministic: the captured frame draws with the final

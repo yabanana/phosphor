@@ -509,6 +509,7 @@ private:
     // F3 hitch measurement: per-frame records and bench-switch phases.
     FrameTrace                  trace_;
     u32                         frameFlags_ = 0;        // FrameFlags of the frame being produced
+    float                       graphCompileMs_ = 0.0f; // F16.46 (6.38c.d1): buildFrameGraph time of the frame being produced
     std::optional<SwitchRecord> pendingSwitch_;         // completed after the switch frame
     u32                         requestsBeforeFrame_ = 0;
     double                      requestMsBeforeFrame_ = 0.0;

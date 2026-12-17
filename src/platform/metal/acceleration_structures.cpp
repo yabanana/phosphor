@@ -703,10 +703,13 @@ struct AccelerationStructures::Impl {
         if (signature != lastGraphSignature) { ++graphVersion; lastGraphSignature = signature; }
     }
 
-    void dispatch(MTL4::ComputeCommandEncoder* encoder, pipe::PipelineHandle handle, MTL4::ArgumentTable* table, u32 n) {
+    // `bindPipeline` false: the encoder already has this pipeline (the previous dispatch of the same pass set it); setting it again is
+    // a redundant state change the API validation layer reports ("Redundant call to setComputePipelineState").
+    void dispatch(MTL4::ComputeCommandEncoder* encoder, pipe::PipelineHandle handle, MTL4::ArgumentTable* table, u32 n,
+                  bool bindPipeline = true) {
         auto* pipeline = pipelines.compute(handle);
         if (!pipeline || !n) throw std::logic_error("RT dispatch requires a pipeline and nonempty work");
-        encoder->setComputePipelineState(pipeline);
+        if (bindPipeline) encoder->setComputePipelineState(pipeline);
         encoder->setArgumentTable(table);
         const u32 group = std::min<u32>(64, static_cast<u32>(pipeline->maxTotalThreadsPerThreadgroup()));
         encoder->dispatchThreads(MTL::Size::Make(n, 1, 1), MTL::Size::Make(group, 1, 1));
@@ -879,7 +882,7 @@ struct AccelerationStructures::Impl {
                 auto* e = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
                 auto& current = frames[frame.slot];
                 dispatch(e, clearPipeline, current.tables[ClearPrimary], sizeof(GPURtCounters) / sizeof(u32));
-                dispatch(e, clearPipeline, current.tables[ClearProbe], sizeof(GPURtCounters) / sizeof(u32));
+                dispatch(e, clearPipeline, current.tables[ClearProbe], sizeof(GPURtCounters) / sizeof(u32), false); // same pipeline
                 dispatch(e, generatePrimary, current.tables[GeneratePrimary], rayCount);
             });
         graph.addPass(secondary ? "RT primary setup" : "RT probe primary", PassType::Compute,
