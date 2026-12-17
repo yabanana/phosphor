@@ -1676,6 +1676,39 @@ class Rows6And23(TmpCase):
         self.assertIn("exit 1, O7-MISSING: not met", outcomes["killed"][1])
         self.assertIn("its log ends with EXIT 0", outcomes["killed"][1])
 
+    def test_b_o7_a_control_declared_without_a_renderer_process(self):
+        """Attempt 7b: particles-fog / particles-soft's controls (tools/f16_particle_media_check.py run_control) start no renderer process, so
+        23.2 found 0 twins and called them not met (6 jobs).  rows.json o7_controls `"o7_expect": "none"` declares them: met only with zero
+        twins; negative controls: a twin under the declared control fails (O7-CONTROL-BROKEN), and an undeclared control with 0 twins still
+        fails."""
+        folder = self.dir / "rl"
+        controls = {"particles-fog": {"fog-at-opaque-depth": {"o7_expect": "none", "why": "no renderer process (test)"}}}
+        outcomes = {}
+        for name, (key, control, twin) in {"declared": ("particles-fog", "fog-at-opaque-depth", False),
+                                           "declared-with-twin": ("particles-fog", "fog-at-opaque-depth", True),
+                                           "undeclared": ("particles-soft", "soft-fade-off", False)}.items():
+            out = folder / name / key / f"control-{control}"
+            out.mkdir(parents=True)
+            if twin:
+                self.write_twin(out / "report.o7.json", 2, [(0, "A"), (1, "B")])
+            job = fb.O7Job(key, "script", key, ["zsh", "tools/x.sh", "/s/phosphor", str(out), "fog", "--control", control])
+            battery = types.SimpleNamespace(
+                check_for=lambda *a: Path("/c"), o7_scope=lambda check: ([], [], []), o7_keys=lambda: [], registry=None,
+                ctx=types.SimpleNamespace(bin="/b/phosphor", b="/b", root=self.dir, out=self.dir, phase=self.dir),
+                manifest=types.SimpleNamespace(o7_binaries={}, o7_controls=controls),
+                held=lambda hold, ident, words: words, held_wait=fb.Battery.held_wait, runner=lambda *a: 1)
+            step = types.SimpleNamespace(hold=None, id="23.2", timeout=60)
+            with unittest.mock.patch.object(fb, "o7_jobs", return_value=[job]), unittest.mock.patch.object(fb, "_lock_words", return_value=[]):
+                outcomes[name] = fb.b_o7(battery, step, 0, folder / name)
+        self.assertEqual({k: v[0] for k, v in outcomes.items()}, {"declared": True, "declared-with-twin": False, "undeclared": False})
+        self.assertIn("0 twin report(s), declared without a renderer process (rows.json o7_controls: no renderer process (test)): met",
+                      outcomes["declared"][1])
+        self.assertIn("O7-CONTROL-BROKEN", outcomes["declared-with-twin"][1])
+        self.assertIn("0 twin report(s), []: not met", outcomes["undeclared"][1])
+        rows = json.loads((Path(fb.__file__).parent / "f16_battery" / "rows.json").read_text())["o7_controls"]
+        self.assertEqual({k: {c: v["o7_expect"] for c, v in spec.items()} for k, spec in rows.items() if k.startswith("particles-")},
+                         {"particles-fog": {"fog-at-opaque-depth": "none"}, "particles-soft": {"soft-fade-off": "none"}})
+
     def test_o7_activation_labels_and_the_first_toggle_frame(self):
         """Review 3 (2026-12-07): an activation frame owns only the labels an activation allocates (O7_ACTIVATION_PREFIXES / LABELS: the
         transparent lists, the transparency resources, the Transient heap, the sun RT shadow tables), and the window starts at the rig's
@@ -2072,6 +2105,50 @@ class Rows6And23(TmpCase):
         found = fb.allocations(reports, {"out": out, "root": self.dir / "root", "check": check, "baseline": self.dir / "base"}, folders, paths, listed)
         classes = {e["path"]: e["class"] for e in found.data["entries"]}
         self.assertEqual((classes[str(r["e"])], classes[str(r["d"])]), ("O7-LISTED", "O7-MISSING"))
+
+    def test_o7_logged_argv_and_plan_backend_runs(self):
+        """Attempt 7b: the patch-run judges (run_controls.py) keep no status file but start each renderer log with `$ <argv>` (182 reports
+        of 18.46c.CTRL-29-g5 / CTRL-09a-d3 / CTRL-09b1-f3 were O7-MISSING), and plan.txt lines start backend runs directly (OIT5-f / -g's
+        tools/f16_activation_gate.sh, STEPS2-20a's tools/f16_reactive_check.sh on a patch-run tree).  The logged argv is indexed; a plan
+        backend run of the HEAD binary is re-run through the shim, one of a binary rows.json o7_binaries names is listed."""
+        out = self.dir / "out"
+        phase = self.dir
+        reg = synth_registry({"scr": spec(None, kind="script", scene=None, script="tools/a.sh", rig="r")})
+        head, patched = str(out / "root/build/release/phosphor"), str(phase / "build/f16-patch-cache/x-y/root/build/release/phosphor")
+
+        def report(rel, alloc):
+            path = out / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"gpu_allocations": alloc}))
+            return path
+
+        logged = report("rows/18/18.46c.CTRL-1/r1/arm/check/k/report.json", 30)
+        (logged.parent / "engine.log").write_text(f"$ {head} --scene procedural --frames 8 --warmup 0 --report {logged}\n[INFO] ...\nEXIT 0\n")
+        noise = report("rows/18/18.46c.CTRL-1/r1/arm/check/n/report.json", 31)
+        (noise.parent / "engine.log").write_text(f"[INFO] {head} --report {noise}\n")   # not an argv line: not indexed
+        a = report("rows/18/18.46c.G-a/r1/g/report.json", 12)
+        b = report("rows/18/18.46c.G-b/r1/g/report.json", 13)
+        (out / "plan.txt").write_text(f"18.46c.G-a gpu_lock python3 -I /p/tools/gpu_lock.py zsh -c zsh tools/a.sh {head} {a.parent} r --control c1\n"
+                                      f"18.46c.G-b gpu_lock python3 -I /p/tools/gpu_lock.py zsh tools/a.sh {patched} {b.parent} r\n")
+        roots = [out / "rows" / "18"]
+        commands = fb.o7_command_index(roots, out / "plan.txt", cwds=(out / "root",))
+        self.assertEqual(sorted(commands), [fb.o7_path_key(logged)])
+        self.assertEqual(commands[fb.o7_path_key(logged)][0], [head, "--scene", "procedural", "--frames", "8", "--warmup", "0", "--report", str(logged)])
+        binaries = {"build/f16-patch-cache/*/phosphor": "a patch-run tree (test)"}
+        base = {"out": out, "root": out / "root", "phase": phase}
+        jobs = fb.o7_jobs(reg, None, head, self.dir / "step", [], shim="/s/phosphor", roots=roots, reports=[logged, noise, a, b],
+                          commands=commands, binaries=binaries, base=base, plan=out / "plan.txt")
+        kinds = sorted((j.kind, tuple(Path(c).relative_to(out).as_posix() for c in j.covers)) for j in jobs)
+        self.assertEqual(kinds, [("command", ("rows/18/18.46c.CTRL-1/r1/arm/check/k/report.json",)),
+                                 ("listed", ("rows/18/18.46c.G-b/r1/g/report.json",)),
+                                 ("script", ("rows/18/18.46c.G-a/r1/g",))])
+        rec = next(j for j in jobs if j.kind == "script")
+        self.assertEqual(rec.argv[:3] + rec.argv[4:], ["zsh", "tools/a.sh", "/s/phosphor", "r", "--control", "c1"])
+        self.assertEqual(next(j for j in jobs if j.kind == "listed").why, "a patch-run tree (test)")
+        # without plan.txt the backend runs are unknown and the logged-argv report keeps its twin (the attempt 7b behaviour for G-a / G-b)
+        jobs = fb.o7_jobs(reg, None, head, self.dir / "step", [], shim="/s/phosphor", roots=roots, reports=[logged, noise, a, b],
+                          commands=commands, binaries=binaries, base=base)
+        self.assertEqual(sorted(j.kind for j in jobs), ["command"])
 
     def test_o7_program_names_relative_to_the_phase_worktree_and_the_manifest_patterns(self):
         """Attempt 7b: 8.24.d2 ran `--binary build/f16-base/phosphor` from the battery's cwd, the phase worktree, and the patch-run trees live

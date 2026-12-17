@@ -657,13 +657,15 @@
   },
   "expect": "red",
   "red_exit": [
-   1
+   3
   ],
   "red_regex": [
    "^\\| ras\\-foreground@model \\| RAS-1 \\| active \\| False \\| False \\|$",
-   "^\\| ras\\-offscreen@fallback \\| RAS-5 \\| active \\| False \\| False \\|$"
+   "^\\| ras\\-offscreen@fallback \\| RAS-5 \\| active \\| False \\| False \\|$",
+   "^\\| ras\\-foreground@emitter \\| RAS-1 \\| active \\| False \\| False \\|$",
+   "^non-discriminating controls: ras\\-foreground@emitter:no\\-foreground\\-test, ras\\-foreground@model:no\\-foreground\\-test, ras\\-offscreen@fallback:edge\\-clamp$"
   ],
-  "why": "closes 27b.f1, 27b1.b (same patch): 27b's shader files restored from f16-battery/pre-27b-f3: ras-foreground@model and ras-offscreen@fallback fail RAS-1 / RAS-5 with routing ok. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: ras-foreground@model: unpatched pass=True routing=ok instances=1 mean=0.0008640644042414771 p95=0.0019757565329404088 p99=0.0025643918161331234 max=0.00597825469087582 reason=None | patched pass=False routing=ok instances=1 mean=0.1299328777385504 p95=1.0115767612242144 p99=2.82942534008294 max=2.896539052362947 reason=RAS-1: mean 0.129933 (gate 0.005), p99 2.829425 (gate 0.02); ras-offscreen@fallback: unpatched pass=True routing=ok instances=1 mean=0.0012161730826965665 p95=None p99=0.0019034075736999514 max=0.002",
+  "why": "closes 27b.f1, 27b1.b (same patch): 27b's shader files restored from f16-battery/pre-27b-f3: ras-foreground@model and ras-offscreen@fallback fail RAS-1 / RAS-5 with routing ok. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: ras-foreground@model: unpatched pass=True routing=ok instances=1 mean=0.0008640644042414771 p95=0.0019757565329404088 p99=0.0025643918161331234 max=0.00597825469087582 reason=None | patched pass=False routing=ok instances=1 mean=0.1299328777385504 p95=1.0115767612242144 p99=2.82942534008294 max=2.896539052362947 reason=RAS-1: mean 0.129933 (gate 0.005), p99 2.829425 (gate 0.02); ras-offscreen@fallback: unpatched pass=True routing=ok instances=1 mean=0.0012161730826965665 p95=None p99=0.0019034075736999514 max=0.002 Attempt 7b (2026-12-16): f16_check exits 3, not 1: the patch restores the very defects the controls no-foreground-test and edge-clamp simulate, so those controls equal the patched engine (mean 0.0008 / 0.0005) and verdict() reports BLOCKED_NON_DISCRIMINATING_FIXTURE before the gate; the step pins exit 3, the three failed gate rows and the exact non-discriminating list (any other blind control fails it).",
   "supersedes": [
    "27b.f1",
    "27b1.b"
@@ -760,12 +762,13 @@
   },
   "expect": "red",
   "red_exit": [
-   1
+   3
   ],
   "red_regex": [
-   "^\\| ras\\-dispersion@model \\| RAS-6 \\| active \\| False \\| False \\|$"
+   "^\\| ras\\-dispersion@model \\| RAS-6 \\| active \\| False \\| False \\|$",
+   "^non-discriminating controls: ras\\-dispersion@model:single\\-ior$"
   ],
-  "why": "closes 29.e1, 29a1.b (same patch): 29's sampling files restored from f16-battery/pre-29-f3: ras-dispersion@model fails RAS-6 with routing ok (the engine renders the single-ior image). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: ras-dispersion@model: unpatched pass=True routing=ok instances=2 mean=0.0008197705139154462 p95=0.001757380560104958 p99=0.002165957313088426 max=0.004349077492992191 reason=None; patched pass=False routing=ok instances=2 mean=0.10430939140859571 p95=0.9725403485851027 p99=0.9735745612511364 max=0.9737540500044048 reason=RAS-6: mean 0.104309 (gate 0.005), p99 0.973575 (gate 0.02)",
+  "why": "closes 29.e1, 29a1.b (same patch): 29's sampling files restored from f16-battery/pre-29-f3: ras-dispersion@model fails RAS-6 with routing ok (the engine renders the single-ior image). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: ras-dispersion@model: unpatched pass=True routing=ok instances=2 mean=0.0008197705139154462 p95=0.001757380560104958 p99=0.002165957313088426 max=0.004349077492992191 reason=None; patched pass=False routing=ok instances=2 mean=0.10430939140859571 p95=0.9725403485851027 p99=0.9735745612511364 max=0.9737540500044048 reason=RAS-6: mean 0.104309 (gate 0.005), p99 0.973575 (gate 0.02) Attempt 7b (2026-12-16): f16_check exits 3, not 1: the patched engine renders the single-ior image, so the control single-ior equals it (mean 0.0008) and verdict() reports BLOCKED_NON_DISCRIMINATING_FIXTURE before the gate; the step pins exit 3, the failed RAS-6 row and the exact non-discriminating list.",
   "supersedes": [
    "29.e1",
    "29a1.b"

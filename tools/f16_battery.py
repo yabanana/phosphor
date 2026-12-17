@@ -1360,12 +1360,14 @@ def _read_rows(data, doc):
         else:
             for key, items in controls.items():
                 good = _is_str(key) and isinstance(items, dict) and items and all(
-                    _is_str(control) and isinstance(spec, dict) and set(spec) == {"o7_expect", "late", "why"} and spec["o7_expect"] in O7_EXPECT
-                    and _is_str(spec["why"]) and "\n" not in spec["why"] and _o7_pin_ok(spec["late"]) for control, spec in items.items())
+                    _is_str(control) and isinstance(spec, dict) and spec.get("o7_expect") in O7_EXPECT
+                    and set(spec) == ({"o7_expect", "why"} if spec["o7_expect"] == "none" else {"o7_expect", "late", "why"})
+                    and _is_str(spec["why"]) and "\n" not in spec["why"] and (spec["o7_expect"] == "none" or _o7_pin_ok(spec["late"]))
+                    for control, spec in items.items())
                 if not good:
-                    data.add(name, f"o7_controls[{key!r}]: must map control names to {{\"o7_expect\": one of {sorted(O7_EXPECT)}, \"late\": "
+                    data.add(name, f"o7_controls[{key!r}]: must map control names to {{\"o7_expect\": \"late\", \"late\": "
                                    "{\"label\": a label, \"count\": a positive integer, \"frame\": \"T1+N\" or \"T1+applied-absent-frames\"}, "
-                                   "\"why\": a non-empty single-line reason}")
+                                   "\"why\": a non-empty single-line reason} or {\"o7_expect\": \"none\", \"why\": ...}")
                 else:
                     out["o7_controls"][key] = {control: dict(spec) for control, spec in items.items()}
     return out
@@ -3490,7 +3492,10 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
     return "O7-LATE", f"{head}; LATE: {listing(rest)}"
 
 
-O7_EXPECT = {"late": "O7-LATE"}   # rows.json o7_controls' o7_expect -> the class the control's twin must take
+# rows.json o7_controls' o7_expect -> the class the control's twin must take.  Attempt 7b: "none" -- a backend control that starts NO renderer
+# process (tools/f16_particle_media_check.py run_control: particles-fog / particles-soft re-read the gate run's captures) has no twin;
+# its 23.2 job is met only with zero twins, and a twin under it is O7-CONTROL-BROKEN.
+O7_EXPECT = {"late": "O7-LATE", "none": None}
 
 
 def o7_exit_mismatch(code, log):
@@ -3555,6 +3560,9 @@ def o7_expected(verdict, key, control, controls, facts=None):
     if spec is None:
         return verdict
     klass, detail = verdict
+    if spec["o7_expect"] == "none":   # attempt 7b: the control was declared to start no renderer process, yet a twin exists
+        return "O7-CONTROL-BROKEN", (f"rows.json o7_controls {key} control {control} declares no renderer process ({spec['why']}), "
+                                     f"the twin is {klass}" + (f": {detail}" if detail else ""))
     expected = O7_EXPECT[spec["o7_expect"]]
     pin = spec["late"]
     if klass == expected:
@@ -3564,6 +3572,14 @@ def o7_expected(verdict, key, control, controls, facts=None):
         return "O7-CONTROL-BROKEN", f"rows.json o7_controls {key} control {control}: LATE, not its pin: {mismatch}; {detail}"
     return "O7-CONTROL-BROKEN", (f"rows.json o7_controls {key} control {control} expects {expected}, the twin is {klass}"
                                  + (f": {detail}" if detail else ""))
+
+
+def o7_rendererless_control(job, controls):
+    """The rows.json o7_controls reason of a script control job declared `"o7_expect": "none"` (it starts no renderer process), else None."""
+    if "--control" not in job.argv:
+        return None
+    spec = (controls or {}).get(job.key, {}).get(job.argv[job.argv.index("--control") + 1])
+    return spec["why"] if spec and spec["o7_expect"] == "none" else None
 
 
 def _o7_twin_expected(twin, job, relative, controls):
@@ -3633,6 +3649,24 @@ def _o7_status_commands(roots):
                 yield command, status
 
 
+# Attempt 7b: the patch-run judges (tools/f16_battery/patches/run_controls.py Context.run, ctrl_step.py's 29.g5 / 09a.d3 / 09b1.f3 ...) keep
+# no status file: each renderer log starts with the line `$ <argv joined by spaces>`.  23.1 had 182 reports of those runs O7-MISSING.
+O7_LOGGED_ARGV = "$ "
+
+
+def _o7_logged_commands(roots):
+    """(argv, log path) of every `*.log` under `roots` whose first line records its command (O7_LOGGED_ARGV)."""
+    for top in roots:
+        for log in sorted(pathlib.Path(top).rglob("*.log")):
+            try:
+                with log.open("r", errors="replace") as handle:
+                    first = handle.readline(1 << 16)
+            except OSError:
+                continue
+            if first.startswith(O7_LOGGED_ARGV):
+                yield _shell_words(first[len(O7_LOGGED_ARGV):].strip()), log
+
+
 def _o7_resolve(path, status, cwds):
     """(absolute path, the folder a relative path was taken from or None) of a path named by a recorded command: a relative one (a gate's
     run, whose cwd is the battery root) is taken from the first of `cwds` or of the status file's folders in which it exists."""
@@ -3646,8 +3680,9 @@ def _o7_resolve(path, status, cwds):
 
 def o7_command_index(roots, plan=None, cwds=()):
     """{o7_path_key(report): (argv, cwd)} of every renderer process that names its report with --report: the renderer commands of each
-    run_checked status file under `roots` (cwd: where its relative paths exist, _o7_resolve; None when they are absolute), then of each line
-    of `plan` (plan.txt, absolute)."""
+    run_checked status file under `roots` (cwd: where its relative paths exist, _o7_resolve; None when they are absolute), then of each log
+    under `roots` that records its argv on its first line (_o7_logged_commands, attempt 7b), then of each line of `plan` (plan.txt,
+    absolute)."""
     index = {}
 
     def add(command, status):
@@ -3660,6 +3695,9 @@ def o7_command_index(roots, plan=None, cwds=()):
     for argv, status in _o7_status_commands(roots):
         for command in renderer_commands(argv):
             add(command, status)
+    for argv, log in _o7_logged_commands(roots):
+        for command in renderer_commands(argv):
+            add(command, log)
     if plan is not None and pathlib.Path(plan).is_file():
         for line in pathlib.Path(plan).read_text(errors="replace").splitlines():
             if not line.startswith("#"):
@@ -3672,12 +3710,37 @@ def _option_values(words, option):
     return [words[i + 1] for i, word in enumerate(words[:-1]) if word == option]
 
 
-def o7_recorded_backends(roots, registry, cwds=()):
+def _o7_backend_run(argv, scripts, status, cwds):
+    """(name, script, out folder, rig, rest, program) of the first `zsh|bash <registry script> <.../phosphor> <out> <rig> ...` in `argv`
+    (rest up to a shell operator), None without one or when its out folder does not exist."""
+    for i in range(len(argv) - 4):
+        script = argv[i + 1]
+        known = script if script in scripts else next((s for s in scripts if script.endswith("/" + s)), None)
+        if _base(argv[i]) in ("zsh", "bash") and known and _base(argv[i + 2]) == "phosphor":
+            out = _o7_resolve(argv[i + 3], status, cwds)[0]
+            rest = []
+            for word in argv[i + 5:]:
+                if SHELL_OPERATOR.match(word):
+                    break
+                rest.append(word)
+            return (scripts[known], known, out, argv[i + 4], rest, argv[i + 2]) if out is not None and out.is_dir() else None
+    return None
+
+
+def o7_recorded_backends(roots, registry, cwds=(), plan=None):
     """The backend runs a status file records outside the f16_check outputs (WP EXCL): ([(folder, results-like doc)] of each `f16_check.py
-    --run ... --out O` whose O holds no results.json (an aborted run), [(name, script, out folder, rig, rest)] of each `zsh <registry script>
-    <binary> <out> <rig> ...` (a gate's control run))."""
+    --run ... --out O` whose O holds no results.json (an aborted run), [(name, script, out folder, rig, rest, program)] of each `zsh
+    <registry script> <binary> <out> <rig> ...` (a gate's control run)).  Attempt 7b: also each such backend run that a line of `plan`
+    (plan.txt) starts directly -- 18.46c.OIT5-f / -g (tools/f16_activation_gate.sh order-grow) and STEPS2-20a (tools/f16_reactive_check.sh
+    on a patch-run tree) were O7-MISSING."""
     scripts = {spec["script"]: name for name, spec in registry.keys.items() if spec.get("kind") == "script" and spec.get("script")}
     checks, backends = [], []
+    if plan is not None and pathlib.Path(plan).is_file():
+        for line in pathlib.Path(plan).read_text(errors="replace").splitlines():
+            if not line.startswith("#"):
+                found = _o7_backend_run(_shell_words(line), scripts, None, cwds)
+                if found is not None:
+                    backends.append(found)
     for argv, status in _o7_status_commands(roots):
         at = next((i for i, word in enumerate(argv) if _base(word) == "f16_check.py"), None)
         if at is not None:
@@ -3689,14 +3752,9 @@ def o7_recorded_backends(roots, registry, cwds=()):
                                         "variant": f16_o7_shim._value(args, "--variant"), "signal": f16_o7_shim._value(args, "--signal"),
                                         "keys": _option_values(args, "--only"), "validate": "--validate" in args}))
             continue
-        for i in range(len(argv) - 4):
-            script = argv[i + 1]
-            known = script if script in scripts else next((s for s in scripts if script.endswith("/" + s)), None)
-            if _base(argv[i]) in ("zsh", "bash") and known and _base(argv[i + 2]) == "phosphor":
-                out = _o7_resolve(argv[i + 3], status, cwds)[0]
-                if out is not None and out.is_dir():
-                    backends.append((scripts[known], known, out, argv[i + 4], list(argv[i + 5:])))
-                break
+        found = _o7_backend_run(argv, scripts, status, cwds)
+        if found is not None:
+            backends.append(found)
     return checks, backends
 
 
@@ -3754,7 +3812,8 @@ def _reports_of(folder):
     return sorted(found)
 
 
-def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), reports=(), commands=None, cwds=(), binaries=None, base=None):
+def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), reports=(), commands=None, cwds=(), binaries=None, base=None,
+            plan=None):
     """Row 23.2 (closure round, attempt 7: the selection covers every key of row 18, not only capture_rest): `keys18` = [(key, variant[, signal,
     family[, extra, validate]])] of the invocations that write {CHECK} (Battery.o7_keys: row 18's, and the script keys of rows 19 / 22, whose
     folders are `family-apple9/<key>@apple9` and `<key>@validate`, WP EXCL).  `shim` is a path, or a callable tokens -> path (one shim per
@@ -3767,7 +3826,9 @@ def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), 
     per (key, suffix, forward) shared with {CHECK}'s, and for every backend run a status file under them records (o7_recorded_backends:
     an aborted f16_check run, a gate's control run; relative paths taken from `cwds`); `reports` (every report 23.1 classes) with `commands`
     (o7_command_index) adds one `command` job per distinct twin command line for each non-zero report no other job covers; a command of a
-    binary `binaries` names (rows.json o7_binaries; o7_program_name with `base`) gets a `listed` job instead, which runs nothing."""
+    binary `binaries` names (rows.json o7_binaries; o7_program_name with `base`) gets a `listed` job instead, which runs nothing.  Attempt 7b:
+    `plan` (plan.txt) adds the backend runs its lines start directly (o7_recorded_backends); a recorded backend run of a binary `binaries`
+    names is listed the same way (its reports O7-LISTED), not re-run with the HEAD shim."""
     jobs, seen = [], set()
     scripts = {}   # (key, suffix without family / validate, tokens) -> the gate job (its covers grow)
     for item in keys18:
@@ -3786,7 +3847,7 @@ def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), 
             seen.add(folder)
             tokens = tuple(f16_check.forwarded_tokens(family, tuple(extra or ()), bool(validate)))   # VALIDATE_ARGS, never the layers
             _o7_script_job(jobs, scripts, name, spec, rig, folder, suffix, tokens, shim, step_dir, str(pathlib.Path(check) / folder))
-    checks, backends = o7_recorded_backends(roots, registry, cwds) if roots else ([], [])
+    checks, backends = o7_recorded_backends(roots, registry, cwds, plan) if roots or plan else ([], [])
     for top, doc in [*o7_backend_roots(roots, exclude=(check,)), *checks]:   # WP EXCL: the script keys of every other f16_check output
         family, extra, variant, signal = doc.get("family"), tuple(doc.get("extra") or ()), doc.get("variant"), doc.get("signal")
         for name in doc["keys"]:
@@ -3804,9 +3865,15 @@ def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), 
             label = "roots/" + hashlib.sha256(str(folder).encode()).hexdigest()[:12]
             _o7_script_job(jobs, scripts, name, spec, f16_check.script_rig(name, spec), label, suffix, tokens, shim, step_dir, str(folder))
     covered = [pathlib.Path(f) for job in jobs if job.kind == "script" for f in job.covers]
-    recorded = {}
-    for name, script, out, rig, rest in backends:   # a gate's control run of a backend: the same command through the plain shim
+    recorded, other = {}, {}
+    import fnmatch
+    for name, script, out, rig, rest, program in backends:   # a gate's control run of a backend: the same command through the plain shim
         if any(f == out or f in out.parents for f in covered) or not any((_read_allocations(p) or 0) > 0 for p in _reports_of(out)):
+            continue
+        program_name = o7_program_name(program, base or {})
+        why = next((w for pattern, w in sorted((binaries or {}).items()) if fnmatch.fnmatchcase(program_name, pattern)), None)
+        if why:   # attempt 7b: another binary than the HEAD builds (a patch-run tree): listed, never re-run with the HEAD shim
+            other.setdefault((program_name, why), []).extend(str(r) for r in _reports_of(out))
             continue
         identity = (script, rig, tuple(rest))
         if identity in recorded:
@@ -3816,6 +3883,8 @@ def o7_jobs(registry, check, binary, step_dir, keys18, shim="{SHIM}", roots=(), 
         given = str(shim(()) if callable(shim) else shim)
         recorded[identity] = O7Job(name, "script", label, ["zsh", script, given, str(pathlib.Path(step_dir) / label), rig, *rest], covers=[str(out)])
         jobs.append(recorded[identity])
+    for (program_name, why), covered_reports in sorted(other.items()):
+        jobs.append(O7Job(program_name, "listed", "", [], covers=sorted(set(covered_reports)), why=why))
     jobs += o7_command_jobs(jobs, check, binary, step_dir, reports, commands or {}, binaries, base)
     return jobs
 
@@ -3842,11 +3911,12 @@ def o7_command_jobs(jobs, check, binary, step_dir, reports, commands, binaries=N
     whose command `commands` records (o7_command_index); the others stay uncovered (23.1: O7-MISSING or O7-LISTED).  The twin runs the
     recorded program (`binary` is not used: a recorded command names its own)."""
     script_folders = [pathlib.Path(f) for job in jobs if job.kind == "script" for f in job.covers]
+    listed_reports = {str(r) for job in jobs if job.kind == "listed" for r in job.covers}   # attempt 7b: listed backend runs
     import fnmatch
 
     by_identity, other = {}, {}
     for report in sorted(pathlib.Path(r) for r in reports):
-        if (_read_allocations(report) or 0) <= 0 or any(f in report.parents for f in script_folders):
+        if (_read_allocations(report) or 0) <= 0 or any(f in report.parents for f in script_folders) or str(report) in listed_reports:
             continue
         command, cwd = commands.get(o7_path_key(report)) or (None, None)
         if command and binaries:   # another binary than the HEAD builds: named in rows.json o7_binaries, no twin
@@ -5648,7 +5718,8 @@ def b_o7(battery, step, k, folder):
 
     reports, roots, commands = battery.o7_scope(check)
     jobs = o7_jobs(battery.registry, check, battery.ctx.bin, folder, battery.o7_keys(), shim=shim, roots=roots, reports=reports, commands=commands,
-                   cwds=(battery.ctx.root,), binaries=battery.manifest.o7_binaries, base={"out": battery.ctx.out, "root": battery.ctx.root, "phase": battery.ctx.phase})
+                   cwds=(battery.ctx.root,), binaries=battery.manifest.o7_binaries, base={"out": battery.ctx.out, "root": battery.ctx.root, "phase": battery.ctx.phase},
+                   plan=battery.ctx.out / "plan.txt")
     lines, ok = [f"jobs {len(jobs)}: " + ", ".join(f"{kind} {sum(j.kind == kind for j in jobs)}" for kind in ("script", "command", "listed"))], True
     for index, job in enumerate(jobs, start=1):
         if job.kind == "listed":   # rows.json o7_binaries: no twin, 23.1 lists the reports O7-LISTED with the reason
@@ -5679,8 +5750,14 @@ def b_o7(battery, step, k, folder):
         _o7_hold_busy(step, code, log, job, index)
         twins = sorted(p for p in sub.rglob("*.o7.json") if p.is_file())
         verdicts = [_o7_twin_expected(p, job, p.relative_to(sub), battery.manifest.o7_controls) for p in twins]
-        met = bool(twins) and all(v[0] not in FAIL_CLASSES for v in verdicts)
+        rendererless = o7_rendererless_control(job, battery.manifest.o7_controls)
+        met = (not twins) if rendererless else (bool(twins) and all(v[0] not in FAIL_CLASSES for v in verdicts))
         ok = ok and met
+        if rendererless:
+            lines.append(f"{job.folder} (script {job.argv[-1]}): backend exit {code}, {len(twins)} twin report(s), declared without a renderer "
+                         f"process (rows.json o7_controls: {rendererless}): {'met' if met else 'not met'}")
+            lines += [f"  {p.relative_to(folder)}: {v[0]} {v[1]}" for p, v in zip(twins, verdicts) if v[1]]
+            continue
         lines.append(f"{job.folder} (script{' ' + job.argv[-1] if '--control' in job.argv else ''}): backend exit {code}, {len(twins)} twin report(s), "
                      f"{[v[0] for v in verdicts]}: {'met' if met else 'not met'}")
         lines += [f"  {p.relative_to(folder)}: {v[0]} {v[1]}" for p, v in zip(twins, verdicts) if v[1]]
@@ -5696,7 +5773,7 @@ def b_allocations(battery, step, k, folder):
     rerun = o7_rerun(ctx.out)
     if rerun is not None and check is not None:
         jobs = o7_jobs(battery.registry, check, ctx.bin, rerun, battery.o7_keys(), roots=roots, reports=reports, commands=commands, cwds=(ctx.root,),
-                       binaries=battery.manifest.o7_binaries, base={"out": ctx.out, "root": ctx.root, "phase": ctx.phase})
+                       binaries=battery.manifest.o7_binaries, base={"out": ctx.out, "root": ctx.root, "phase": ctx.phase}, plan=ctx.out / "plan.txt")
         o7, o7_paths = o7_classes(jobs, check, rerun, battery.manifest.o7_controls)
     found = allocations(sorted(reports), {"out": ctx.out, "root": ctx.root, "check": check, "baseline": ctx.root / "build/f16-baseline"}, o7,
                         o7_paths, battery.manifest.o7_listed)
