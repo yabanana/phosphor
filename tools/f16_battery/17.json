@@ -56,47 +56,30 @@
     {
       "id": "17.d1",
       "anchor": "(3) Fog off / blended identity",
-      "class": "marker",
-      "row": 18,
-      "marker": "pre-17",
-      "required": true,
-      "cwd": "root",
-      "type": "f16-run",
-      "only": ["lit-grid", "oit-planes-4", "oit-quads", "oit-backdrop"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--no-pipeline-archive"],
-      "why": "row 18, 17.md:1606-1608: lit-grid, oit-planes-4 and oit-quads on the pre-17 build (marker run on {MBIN}); a difference to the final build stops the battery and is reported (R13). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive."
+      "class": "superseded",
+      "by": "46c.MARK-a7m-17d1",
+      "why": "row 18, 17.md:1606-1608: lit-grid, oit-planes-4 and oit-quads on the pre-17 build (marker run on {MBIN}); a difference to the final build stops the battery and is reported (R13). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive. || closure merge: superseded by 46c.MARK-a7m-17d1 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "17.d2",
       "anchor": "(3) Fog off / blended identity",
-      "class": "step",
-      "why": "row 18, 17.md:1606-1607: lit-grid-alpha1 PFM cmp-identical to the pre-17 capture (R13: stop and report if not)",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "row18", "key": "lit-grid-alpha1", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-17:17.d1", "key": "lit-grid-alpha1", "files": ["engine.pfm"]}
+      "class": "superseded",
+      "by": "46c.MARK-a7m-17d2",
+      "why": "row 18, 17.md:1606-1607: lit-grid-alpha1 PFM cmp-identical to the pre-17 capture (R13: stop and report if not) || closure merge: superseded by 46c.MARK-a7m-17d2 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "17.d3",
       "anchor": "(3) Fog off / blended identity",
-      "class": "step",
-      "why": "row 18, 17.md:1606-1607: oit-planes-4 PFM cmp-identical to the pre-17 capture (R13: stop and report if not)",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-17:17.d1", "key": "oit-planes-4", "files": ["engine.pfm"]}
+      "class": "superseded",
+      "by": "46c.MARK-a7m-17d3",
+      "why": "row 18, 17.md:1606-1607: oit-planes-4 PFM cmp-identical to the pre-17 capture (R13: stop and report if not) || closure merge: superseded by 46c.MARK-a7m-17d3 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "17.d4",
       "anchor": "(3) Fog off / blended identity",
-      "class": "step",
-      "why": "row 18, 17.md:1606-1607: oit-quads PFM cmp-identical to the pre-17 capture (R13: stop and report if not)",
-      "row": 18,
-      "type": "compare-files",
-      "left": {"out": "row18", "key": "oit-quads", "files": ["engine.pfm"]},
-      "right": {"out": "marker:pre-17:17.d1", "key": "oit-quads", "files": ["engine.pfm"]}
+      "class": "superseded",
+      "by": "46c.MARK-a7m-17d4",
+      "why": "row 18, 17.md:1606-1607: oit-quads PFM cmp-identical to the pre-17 capture (R13: stop and report if not) || closure merge: superseded by 46c.MARK-a7m-17d4 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "17.d5",

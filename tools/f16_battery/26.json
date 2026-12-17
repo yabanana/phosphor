@@ -185,17 +185,9 @@
     {
       "id": "26.i2",
       "anchor": "(8) Memory (review F8):",
-      "class": "marker",
-      "row": 18,
-      "marker": "pre-26",
-      "required": true,
-      "cwd": "root",
-      "type": "f16-run",
-      "only": ["ras-thin-rough@load-raster"],
-      "out": "own",
-      "expect": "green",
-      "extra": ["--no-pipeline-archive"],
-      "why": "row 18, 26.md:1210-1213 (46a4 R16): the same key on the pre-26 marker build ({MBIN}, cwd root): its graph.heap_bytes is the other number of the memory comparison, both recorded by hand. Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive."
+      "class": "superseded",
+      "by": "46c.MARK-a7m-26i2",
+      "why": "row 18, 26.md:1210-1213 (46a4 R16): the same key on the pre-26 marker build ({MBIN}, cwd root): its graph.heap_bytes is the other number of the memory comparison, both recorded by hand. Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive. || closure merge: superseded by 46c.MARK-a7m-26i2 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "26.j",

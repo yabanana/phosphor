@@ -1,6 +1,9 @@
 [
  {
   "id": "a7m.16c1",
+  "supersedes": [
+   "16.c1"
+  ],
   "anchor": "16 R13: `lit-grid-alpha1` on `pre-16-f3`",
   "class": "marker",
   "row": 18,
@@ -39,6 +42,9 @@
  },
  {
   "id": "a7m.16c2",
+  "supersedes": [
+   "16.c2"
+  ],
   "anchor": "16 R13: `lit-grid-alpha1` on `pre-16-f3`",
   "class": "step",
   "row": 18,
@@ -56,6 +62,9 @@
  },
  {
   "id": "a7m.17d1",
+  "supersedes": [
+   "17.d1"
+  ],
   "anchor": "17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`",
   "class": "marker",
   "row": 18,
@@ -78,6 +87,9 @@
  },
  {
   "id": "a7m.17d2",
+  "supersedes": [
+   "17.d2"
+  ],
   "anchor": "17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`",
   "class": "step",
   "row": 18,
@@ -100,6 +112,9 @@
  },
  {
   "id": "a7m.17d3",
+  "supersedes": [
+   "17.d3"
+  ],
   "anchor": "17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`",
   "class": "step",
   "row": 18,
@@ -122,6 +137,9 @@
  },
  {
   "id": "a7m.17d4",
+  "supersedes": [
+   "17.d4"
+  ],
   "anchor": "17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`",
   "class": "step",
   "row": 18,
@@ -144,6 +162,9 @@
  },
  {
   "id": "a7m.19c3",
+  "supersedes": [
+   "19.c3"
+  ],
   "anchor": "19 (3): the 09b OIT keys, 13b's OVF-1 rigs and 14a / 14b's LIT-1 keys on `pre-19-f3`",
   "class": "marker",
   "row": 18,
@@ -172,6 +193,9 @@
  },
  {
   "id": "a7m.19c3cmp",
+  "supersedes": [
+   "19.c3-cmp"
+  ],
   "anchor": "19 (3): the 09b OIT keys, 13b's OVF-1 rigs and 14a / 14b's LIT-1 keys on `pre-19-f3`",
   "class": "step",
   "row": 18,
@@ -188,6 +212,9 @@
  },
  {
   "id": "a7m.19c4",
+  "supersedes": [
+   "19.c4"
+  ],
   "anchor": "19 (3): the 09b OIT keys, 13b's OVF-1 rigs and 14a / 14b's LIT-1 keys on `pre-19-f3`",
   "class": "marker",
   "row": 18,
@@ -215,6 +242,9 @@
  },
  {
   "id": "a7m.19c4cmp",
+  "supersedes": [
+   "19.c4-cmp"
+  ],
   "anchor": "19 (3): the 09b OIT keys, 13b's OVF-1 rigs and 14a / 14b's LIT-1 keys on `pre-19-f3`",
   "class": "step",
   "row": 18,
@@ -231,6 +261,9 @@
  },
  {
   "id": "a7m.26i2",
+  "supersedes": [
+   "26.i2"
+  ],
   "anchor": "26 (8) memory: `ras-thin-rough@load-raster` on `pre-26-f3`",
   "class": "marker",
   "row": 18,
@@ -250,6 +283,9 @@
  },
  {
   "id": "a7m.25bred",
+  "supersedes": [
+   "gate:25b:25B-RED"
+  ],
   "anchor": "25b:107: gate 25B-RED on `pre-26-f3`",
   "class": "marker",
   "row": 18,
@@ -265,6 +301,9 @@
  },
  {
   "id": "a7m.26cc3",
+  "supersedes": [
+   "26c.c3"
+  ],
   "anchor": "26c (a): TransmissionTest under `--transmission raster` on `pre-26c-f3`",
   "class": "marker",
   "row": 17,
@@ -348,6 +387,9 @@
  },
  {
   "id": "a7m.27g3",
+  "supersedes": [
+   "27.g3"
+  ],
   "anchor": "27 (4): class (c1) and (b) keys on `pre-27-f3`",
   "class": "marker",
   "row": 18,
@@ -377,6 +419,9 @@
  },
  {
   "id": "a7m.27g4",
+  "supersedes": [
+   "27.g4"
+  ],
   "anchor": "27 (4): class (c1) and (b) keys on `pre-27-f3`",
   "class": "step",
   "row": 18,
@@ -393,6 +438,9 @@
  },
  {
   "id": "a7m.27bh3",
+  "supersedes": [
+   "27b.h3"
+  ],
   "anchor": "27b (4): classes (c1), (c2a) and (b) on `pre-27b-f3`",
   "class": "marker",
   "row": 18,
@@ -425,6 +473,9 @@
  },
  {
   "id": "a7m.27bh4",
+  "supersedes": [
+   "27b.h4"
+  ],
   "anchor": "27b (4): classes (c1), (c2a) and (b) on `pre-27b-f3`",
   "class": "step",
   "row": 18,
@@ -441,6 +492,9 @@
  },
  {
   "id": "a7m.27cg1",
+  "supersedes": [
+   "27c.g1"
+  ],
   "anchor": "27c (3) / (5): 27b1's rigs on `at-27b1-f3-rig`",
   "class": "marker",
   "row": 18,
@@ -462,6 +516,9 @@
  },
  {
   "id": "a7m.27cg2",
+  "supersedes": [
+   "27c.g2"
+  ],
   "anchor": "27c (3) / (5): 27b1's rigs on `at-27b1-f3-rig`",
   "class": "step",
   "row": 18,
@@ -478,6 +535,9 @@
  },
  {
   "id": "a7m.27ch1",
+  "supersedes": [
+   "27c.h1"
+  ],
   "anchor": "27c (4) / (5): the rigs present at c8844988 on `pre-27c-f3`",
   "class": "marker",
   "row": 18,
@@ -502,6 +562,9 @@
  },
  {
   "id": "a7m.27ch2",
+  "supersedes": [
+   "27c.h2"
+  ],
   "anchor": "27c (4) / (5): the rigs present at c8844988 on `pre-27c-f3`",
   "class": "step",
   "row": 18,
@@ -518,6 +581,9 @@
  },
  {
   "id": "a7m.28i3",
+  "supersedes": [
+   "28.i3"
+  ],
   "anchor": "28: the 25b / 27a1 / 27b1 model keys and class (b) on `pre-28-f3-rig`",
   "class": "marker",
   "row": 18,
@@ -552,6 +618,9 @@
  },
  {
   "id": "a7m.28i4",
+  "supersedes": [
+   "28.i4"
+  ],
   "anchor": "28: the 25b / 27a1 / 27b1 model keys and class (b) on `pre-28-f3-rig`",
   "class": "step",
   "row": 18,
@@ -568,6 +637,9 @@
  },
  {
   "id": "a7m.29g3",
+  "supersedes": [
+   "29.g3"
+  ],
   "anchor": "29 (4) class (b) on `pre-29-f3`",
   "class": "marker",
   "row": 18,
@@ -595,6 +667,9 @@
  },
  {
   "id": "a7m.29g4",
+  "supersedes": [
+   "29.g4"
+  ],
   "anchor": "29 (4) class (b) on `pre-29-f3`",
   "class": "step",
   "row": 18,

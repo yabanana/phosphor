@@ -4,11 +4,9 @@
   "procedure_sha256": "ddcc23ffbd2a127bc72c9854d5e999156dee3f45af20bbefe0ac90bf95e57bb9",
   "gates": {
     "25B-RED": {
-      "class": "marker",
-      "why": "row 18: the red gate holds only on a tree without tools/f16_keys/26.py (test ! -e), i.e. the f16-battery/pre-26 build (25b.md:612-615, :669-677)",
-      "row": 18,
-      "marker": "pre-26",
-      "required": true
+      "class": "superseded",
+      "by": "46c.MARK-a7m-25bred",
+      "why": "row 18: the red gate holds only on a tree without tools/f16_keys/26.py (test ! -e), i.e. the f16-battery/pre-26 build (25b.md:612-615, :669-677) || closure merge: superseded by 46c.MARK-a7m-25bred (closure fragment MARK, merged by tools/f16_closure_merge.py)"
     }
   },
   "steps": [

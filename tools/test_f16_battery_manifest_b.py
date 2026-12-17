@@ -38,12 +38,15 @@ GATES = {
     "20A1-PANE": ("20a1", "gate", 18), "20A1-DENOISED": ("20a1", "superseded", None), "20A1-PARTICLES": ("20a1", "gate", 18),
     "20B-LAG-FLAGS": ("20b", "gate", 22), "20B-EXACT-IDENTITY": ("20b", "row", 7), "20B-VISUAL-IDENTITY": ("20b", "row", 4),
     "20B1-CLIP": ("20b1", "superseded", None), "20B1-F7F8": ("20b1", "gate", 20),
-    "25B-RED": ("25b", "marker", 18),
+    "25B-RED": ("25b", "superseded", None),   # closure 7c: MARK's a7m.25bred (F3 twin pre-26-f3) judges it
     "26-VISUAL-IDENTITY": ("26", "row", 4), "26-EXACT-IDENTITY": ("26", "row", 7),
     "26A1-RAS-GREEN": ("26a1", "gate", 18), "26A1-OVERFLOW-M1": ("26a1", "gate", 18)}
 # C3 / C4 M5: the briefs that must hold a REQUIRED marker step on a marker, and the optional ones.
-REQUIRED_MARKERS = (("14a", "pre-14a"), ("24b1", "pre-14a"), ("15a2", "pre-15a2"), ("15b", "pre-15b"), ("16", "pre-16"), ("17", "pre-17"),
-                    ("26", "pre-26"), ("26c", "pre-26c"))
+REQUIRED_MARKERS = (("14a", "pre-14a"), ("24b1", "pre-14a"), ("15a2", "pre-15a2"), ("15b", "pre-15b"))   # pre-17: 46c.STEPS-17-pre17-fog
+# Closure 7c: every plain-marker step of these briefs is superseded by its MARK F3 twin (decision D4): brief -> {entry id: 46c id}
+D4_SUPERSEDED = {"16": {"16.c1": "46c.MARK-a7m-16c1", "16.c2": "46c.MARK-a7m-16c2"}, "26": {"26.i2": "46c.MARK-a7m-26i2"},
+                 "17": {f"17.d{k}": f"46c.MARK-a7m-17d{k}" for k in range(1, 5)},
+                 "26c": {"26c.c3": "46c.MARK-a7m-26cc3"}}
 OPTIONAL_MARKERS = (("18b", "pre-18b"), ("22c", "at-22"))
 DROPPED_MARKERS = ("pre-14b", "pre-15a")
 SUPERSEDED_BY_ROWS = ("14b", "15a", "15b", "17", "26", "26c")
@@ -215,8 +218,7 @@ class RangeCase(unittest.TestCase):
             if row is not None:
                 self.assertEqual(item["row"], row, gate_id)
         red = self.docs["25b"]["gates"]["25B-RED"]
-        self.assertEqual(red["marker"], "pre-26")
-        self.assertIs(red["required"], True)
+        self.assertEqual(red["by"], "46c.MARK-a7m-25bred")
         self.assertEqual(self.docs["20a1"]["gates"]["20A1-DENOISED"]["by"], "46c.STEPS2-20a-gate")
 
     def test_m3_blend_air_is_superseded_by_27b(self):
@@ -261,6 +263,12 @@ class RangeCase(unittest.TestCase):
             found = self.marker_entries(brief, marker)
             self.assertTrue(found, f"{brief} / {marker}")
             self.assertTrue(any(e["required"] is True for e in found), f"{brief} / {marker}")
+
+    def test_m5_d4_marker_uses_are_superseded_by_mark(self):
+        for brief, ids in D4_SUPERSEDED.items():
+            by_id = {e["id"]: e for e in self.docs[brief]["steps"]}
+            for entry_id, by in ids.items():
+                self.assertEqual((by_id[entry_id]["class"], by_id[entry_id]["by"]), ("superseded", by), entry_id)
 
     def test_m5_optional_marker_uses(self):
         for brief, marker in OPTIONAL_MARKERS:

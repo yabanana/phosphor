@@ -46,15 +46,9 @@
     {
       "id": "26c.c3",
       "anchor": "**(a) Defect 1, TransmissionTest under `--transmission raster`.**",
-      "class": "marker",
-      "why": "row 17, 26c.md:961-962: the control, 26c.c1 run on the pre-26c marker build ({MBIN}, cwd root): the pre-26c capture shows glass over the cut-out texels; compared with 26c.c1 by hand (26c.c4)",
-      "row": 17,
-      "marker": "pre-26c",
-      "required": true,
-      "cwd": "root",
-      "type": "command",
-      "argv": ["{LOCK}", "{MBIN}", "--bench", "4", "--scene", "{ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf", "--corpus-rig", "0,0", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "rt", "--ao", "off", "--lighting-denoise", "custom", "--post", "--tonemap", "aces", "--upscaler", "native", "--resolution", "1024x768", "--warmup", "48", "--frames", "48", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transmission", "raster", "--capture", "{STEP}/engine.png", "--report", "{STEP}/report.json"],
-      "expect_exit": 0
+      "class": "superseded",
+      "by": "46c.MARK-a7m-26cc3",
+      "why": "row 17, 26c.md:961-962: the control, 26c.c1 run on the pre-26c marker build ({MBIN}, cwd root): the pre-26c capture shows glass over the cut-out texels; compared with 26c.c1 by hand (26c.c4) || closure merge: superseded by 46c.MARK-a7m-26cc3 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
     },
     {
       "id": "26c.c4",

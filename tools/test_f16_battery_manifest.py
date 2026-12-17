@@ -39,6 +39,10 @@ GATES = {"01a-QUIET": ("row", 24),
          "03-REPORT": ("gate", 21), "03-CAPTURE-GUARD": ("retired", None), "03-VISUAL": ("row", 4), "03-VISUAL-ASYNC": ("row", 4),
          "03-VISUAL-TRANSIENTS": ("row", 4), "03-VISUAL-SPLIT": ("row", 4), "03-EXACT": ("row", 7)}
 
+# Closure attempt 7c (2026-12-17): plain markers whose every step MARK supersedes (decision D4, formal `supersedes` claims) leave
+# markers.json; their F3 twin's `why` records the plain commit and source.
+D4_DROPPED_MARKERS = {"pre-16": "pre-16-f3", "pre-19": "pre-19-f3", "pre-26": "pre-26-f3", "pre-26c": "pre-26c-f3", "pre-27": "pre-27-f3",
+                      "pre-27b": "pre-27b-f3", "pre-27c": "pre-27c-f3", "pre-28": "pre-28-f3-rig", "pre-29": "pre-29-f3", "at-27b1": "at-27b1-f3-rig"}
 # C4: the 19 markers, name -> (commit, source)
 MARKERS = {
     "pre-09b": ("efc35ad8cb9fdb224ac4a081055ad14aa588c55f", "branch f16-battery/pre-09b"),
@@ -287,6 +291,10 @@ class Markers(unittest.TestCase):
         self.assertEqual(doc["schema"], "phos.f16-battery-markers.v1")
         for name, (commit, source) in MARKERS.items():
             with self.subTest(marker=name):
+                if name in D4_DROPPED_MARKERS:  # closure 7c: its steps are superseded by MARK's F3 twins; the twin keeps its provenance
+                    self.assertNotIn(name, doc["markers"])
+                    self.assertIn(f"Plain marker {name} = {commit} ({source};", doc["markers"][D4_DROPPED_MARKERS[name]]["why"])
+                    continue
                 self.assertIn(name, doc["markers"])
                 self.assertEqual(doc["markers"][name]["commit"], commit)
                 self.assertEqual(doc["markers"][name]["source"], source)

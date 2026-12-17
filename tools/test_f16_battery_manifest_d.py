@@ -256,14 +256,15 @@ class ManifestDTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             battery, briefs = copy_trees(tmp)
 
+            # closure 7c: 28.i3 is superseded by MARK (D4), so the unknown-marker control renames a live marker entry (35b.e1)
             def rename_marker(doc):
-                entry = next(e for e in doc["steps"] if e["id"] == "28.i3")
-                self.assertEqual(entry["marker"], "pre-28")
-                entry["marker"] = "pre-28x"
+                entry = next(e for e in doc["steps"] if e["id"] == "35b.e1")
+                self.assertEqual(entry["marker"], "pre-35b")
+                entry["marker"] = "pre-35bx"
 
-            rewrite_json(battery / "28.json", rename_marker)
-            problems, _lines = fb.check_manifest(REPO, manifest_dir=battery, briefs_dir=briefs, only=["28"])
-            self.assertTrue(any("pre-28x" in p for p in problems), problems)
+            rewrite_json(battery / "35b.json", rename_marker)
+            problems, _lines = fb.check_manifest(REPO, manifest_dir=battery, briefs_dir=briefs, only=["35b"])
+            self.assertTrue(any("pre-35bx" in p for p in problems), problems)
         with tempfile.TemporaryDirectory() as tmp:
             battery, briefs = copy_trees(tmp)
             rewrite_json(battery / "27b1.json", lambda doc: doc.update(resolves=["P-none"]))
@@ -272,48 +273,29 @@ class ManifestDTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             battery, briefs = copy_trees(tmp)
 
-            def wrong_source(doc):
-                self.assertEqual(doc["markers"]["at-27b1"]["source"], MARKERS["at-27b1"][1])
-                doc["markers"]["at-27b1"]["source"] = "branch f16-battery/pre-27c"
+            def wrong_source(doc):   # closure 7c: at-27b1 left markers.json (D4); the control uses the live pre-35b
+                self.assertEqual(doc["markers"]["pre-35b"]["source"], "branch f16-battery/pre-35b")
+                doc["markers"]["pre-35b"]["source"] = "branch f16-battery/pre-27c"
 
             rewrite_json(battery / "markers.json", wrong_source)
-            problems, _lines = fb.check_manifest(REPO, manifest_dir=battery, briefs_dir=briefs, only=["27c"])
-            self.assertTrue(any("at-27b1" in p for p in problems), problems)
+            problems, _lines = fb.check_manifest(REPO, manifest_dir=battery, briefs_dir=briefs, only=["35b"])
+            self.assertTrue(any("pre-35b" in p for p in problems), problems)
 
     def test_m5_markers_marker_runs_and_their_pair_steps(self):
+        # Closure attempt 7c (decision D4): the four marker runs and their pair steps are superseded by MARK's F3 twins, whose markers
+        # replace the plain ones in markers.json (the twin's why records the plain commit and source).
         doc = json.loads((MANIFEST / "markers.json").read_text(encoding="utf-8"))
-        names = list(doc["markers"])
+        twins = {"pre-27c": "pre-27c-f3", "pre-28": "pre-28-f3-rig", "pre-29": "pre-29-f3", "at-27b1": "at-27b1-f3-rig"}
         for name, (commit, source) in MARKERS.items():
-            self.assertEqual(doc["markers"][name]["commit"], commit, name)
-            self.assertEqual(doc["markers"][name]["source"], source, name)
-        self.assertGreater(names.index("at-27b1"), names.index(LAST_46A3_MARKER))
-        self.assertTrue(doc["markers"]["at-27b1"]["why"].strip())
+            self.assertNotIn(name, doc["markers"], name)
+            self.assertIn(f"Plain marker {name} = {commit} ({source};", doc["markers"][twins[name]]["why"], name)
         entries = load_entries()
         by_id = {e["id"]: e for e in entries}
-        self.assertEqual(sorted(e["id"] for e in entries if e["class"] == "marker"), sorted(MARKER_RUNS))
+        self.assertEqual([e["id"] for e in entries if e["class"] == "marker"], [])
         for run_id, (marker, only, pair_id) in MARKER_RUNS.items():
-            run, pair = by_id[run_id], by_id[pair_id]
-            self.assertEqual((run["class"], run["type"], run["marker"], run["required"], run["cwd"], run["out"], run["expect"], run["row"]),
-                             ("marker", "f16-run", marker, True, "root", "own", "green", 18), run_id)
-            self.assertEqual(run["only"], only, run_id)
-            self.assertNotIn("variant", run, run_id)
-            self.assertEqual((pair["class"], pair["row"], pair["type"], pair["lock"]), ("step", 18, "command", "none"), pair_id)
-            self.assertEqual(pair["argv"][:2], ["zsh", "-c"], pair_id)
-            self.assertEqual(len(pair["argv"]), 3, pair_id)
-            for needle in ("cd {STEP of 18." + run_id + "}", "f=(**/*.pfm(.N)); (( $#f > 0 ))", "cmp $p {CHECK}/$p"):
-                self.assertIn(needle, pair["argv"][2], pair_id)
-            self.assertEqual(pair["expect_regex"], "^pairs identical: [1-9][0-9]*$", pair_id)
-            same_file = [e["id"] for e in load_file(run_id.split(".")[0])["steps"]]
-            self.assertEqual(same_file.index(pair_id), same_file.index(run_id) + 1, pair_id)
-        registry = f16_check.load_registry()
-        self.assertEqual(pre27c_foreign(entries, registry), [])
-        mutated = copy.deepcopy(entries)
-        next(e for e in mutated if e["id"] == "27c.h1")["only"].append("ras-foreground@model")
-        self.assertEqual(pre27c_foreign(mutated, registry), ["27c.h1"])
-        self.assertEqual(at27b1_foreign(entries, registry), [])
-        mutated = copy.deepcopy(entries)
-        next(e for e in mutated if e["id"] == "27c.g1")["only"].append("ras-liquid-flat-bed")
-        self.assertEqual(at27b1_foreign(mutated, registry), ["27c.g1"])
+            for entry_id in (run_id, pair_id):
+                self.assertEqual((by_id[entry_id]["class"], by_id[entry_id]["by"]),
+                                 ("superseded", "46c.MARK-a7m-" + entry_id.replace(".", "").replace("-", "")), entry_id)
 
     def test_m6_pending_items_fired_ids_and_resolves(self):
         doc = json.loads((MANIFEST / "pending.json").read_text(encoding="utf-8"))

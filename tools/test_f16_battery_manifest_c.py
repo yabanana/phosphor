@@ -60,6 +60,7 @@ GATES = {  # the 20 weight-2 gates: id -> (class, row)
     "45-SMOKE-A": ("row", 24), "45-SMOKE-B": ("row", 24),
     "B0-SL-1": ("gate", 21)}
 OIT_KEYS = ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded"]
+D4_PLAIN_MARKERS = ("pre-19", "pre-27", "pre-27b")   # closure 7c: dropped from markers.json, their runs superseded
 MARKER_RUNS = {  # run id -> (marker, only, variant, pair id)
     # Battery triage 2026-12-03 (attempt 3): an OIT-1 / OIT-4 / OIT-5 key composites over its background capture, which the same run
     # must select (tools/f16_keys/05.py:9-11): oit-backdrop, and oit-occluded/bg=1 for the oit-occluded rig.
@@ -238,6 +239,11 @@ class ManifestCTests(unittest.TestCase):
         by_id = {e["id"]: e for e in entries}
         for run_id, (marker, only, variant, pair_id) in MARKER_RUNS.items():
             run, pair = by_id[run_id], by_id[pair_id]
+            if marker in D4_PLAIN_MARKERS:  # closure 7c (decision D4): run and pair are superseded by MARK's F3 twins
+                for entry in (run, pair):
+                    self.assertEqual((entry["class"], entry["by"]),
+                                     ("superseded", "46c.MARK-a7m-" + entry["id"].replace(".", "").replace("-", "")), entry["id"])
+                continue
             self.assertEqual((run["class"], run["type"], run["marker"], run["required"], run["cwd"], run["out"], run["row"]),
                              ("marker", "f16-run", marker, True, "root", "own", 18), run_id)
             self.assertEqual(run["only"], only, run_id)
