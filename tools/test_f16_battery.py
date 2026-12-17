@@ -1411,13 +1411,13 @@ class Rows6And23(TmpCase):
         for argv in (apple9, overflow):
             self.assertEqual(argv[argv.index("--warmup") + 1], "0")
 
-    def write_twin(self, report, alloc, trace=(), extra_lines=(), exit_code=0, frames=None, held=None):
+    def write_twin(self, report, alloc, trace=(), extra_lines=(), exit_code=0, frames=None, held=None, report_extra=None):
         """A 23.2 twin: `<stem>.o7.json` with `alloc` (and the run's `frames`) and its `<stem>.o7.log` holding one trace line per (frame, label)
         of `trace` (src/platform/metal/gpu_memory.cpp's format; frame None = a binary without the frame index), `extra_lines` and the EXIT
         line; `held` (frame indexes flagged FrameHeldBlend) writes the twin's own frame trace `<stem>.trace.csv` over `frames` frames."""
         report = Path(report)
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(json.dumps({"gpu_allocations": alloc, **({"frames": frames} if frames is not None else {})}))
+        report.write_text(json.dumps({"gpu_allocations": alloc, **({"frames": frames} if frames is not None else {}), **(report_extra or {})}))
         if held is not None:
             rows = ["kind,index,bench,flags,frameMs,cpuMs"] + [f"frame,{i},1,{32 if i in set(held) else 0},1.0,0.5" for i in range(frames)]
             Path(f16_o7_shim.twin_trace(report)).write_text("\n".join(rows) + "\n")
@@ -1747,6 +1747,98 @@ class Rows6And23(TmpCase):
         self.assertIn("LATE: frame 21: Hi-Z history", got["after-resize"][1])
         self.assertNotIn("O7-RESIZE", fb.FAIL_CLASSES)
 
+    def test_o7_temporal_views_widen_the_window_and_the_resize_frames(self):
+        """Attempt 7b: 9.1's lifecycle-views2 / -views4 twins (--temporal-views V --resize-every 90) were O7-LATE: the engine draws one view
+        per frame (src/app/engine.cpp:1812), so view k is first prepared on frame k and rebuilds its Hi-Z / F13 view history on its next
+        turn after a resize.  The window is frames 0..max(2, V)-1 and a resize frame F owns the reallocations of F..F+V-1 (rendering.views)."""
+        d = self.dir / "tv"
+        line = ["[INFO] [t] engine.cpp:2180: Render graph resize (frame 90): drawable 640x360 -> 2560x1440, backing 640x360 -> 2560x1440"]
+        first = [(0, "A"), (1, "Hi-Z current"), (2, "Hi-Z current"), (3, "F13 view signal history")]
+        resized = [(90, "Hi-Z current"), (91, "Hi-Z current"), (92, "placement heap"), (93, "F13 view signal history")]
+        views4 = {"rendering": {"views": 4}}
+        cases = {
+            "views4": (8, first + resized, line, views4),
+            # negative control: the same twin with one view -- frames 2 / 3 are after the window and 91..93 are not the resize frame
+            "views1": (8, first + resized, line, {"rendering": {"views": 1}}),
+            # negative control: a reallocation one frame after the views' turns
+            "after-turns": (9, first + resized + [(94, "Hi-Z current")], line, views4),
+            # negative control: a label first allocated on a view's turn after the resize is not a reallocation
+            "new-label": (9, first + resized + [(91, "Opaque depth copy check readback")], line, views4),
+        }
+        got = {}
+        for name, (alloc, trace, extra, doc) in cases.items():
+            self.write_twin(d / name / "report.o7.json", alloc, trace, extra, report_extra=doc)
+            got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log")
+        self.assertEqual({k: v[0] for k, v in got.items()},
+                         {"views4": "O7-RESIZE", "views1": "O7-LATE", "after-turns": "O7-LATE", "new-label": "O7-LATE"})
+        self.assertIn("first-use window frames 0-3: 4", got["views4"][1])
+        self.assertIn("4 temporal views): frame 90: Hi-Z current; frame 91: Hi-Z current; frame 92: placement heap; frame 93: F13 view signal",
+                      got["views4"][1])
+        self.assertIn("LATE: frame 2: Hi-Z current; frame 3: F13 view signal history; frame 91: Hi-Z current", got["views1"][1])
+        self.assertIn("LATE: frame 94: Hi-Z current", got["after-turns"][1])
+        self.assertIn("LATE: frame 91: Opaque depth copy check readback", got["new-label"][1])
+
+    def test_o7_scene_burst_owns_its_reallocations(self):
+        """Attempt 7b: 10.46c.OIT5-q / -u (bench 8 --scene-burst N --scene-burst-at 9) were O7-LATE: the declared burst grows the scene past
+        its capacity on purpose.  Frame U of the engine's `MillionInstances: burst ... on update U` line owns reallocations and graph heaps,
+        frame U+1 the reallocated `Scene check ...` mirrors (--debug-gpu-scene)."""
+        d = self.dir / "burst"
+        line = ["[INFO] [t] million_instances.cpp:383: MillionInstances: burst of 64 leaf instances on update 9 (--scene-burst, 20064 live)"]
+        first = [(0, "Scene materials"), (0, "Scene check materials"), (1, "Scene instances")]
+        burst = [(9, "Scene materials"), (9, "placement heap"), (9, "Scene instances"), (10, "Scene check materials")]
+        cases = {
+            "burst": (7, first + burst, line),
+            # negative control: no burst line (a burst the run did not declare)
+            "no-line": (7, first + burst, []),
+            # negative control: a reallocation of a scene buffer on frame U+1 (only the check mirrors follow one frame later)
+            "next-frame": (8, first + burst + [(10, "Scene materials")], line),
+            # negative control: a label first allocated on the burst frame
+            "new-label": (8, first + burst + [(9, "Scene motion slots")], line),
+        }
+        got = {}
+        for name, (alloc, trace, extra) in cases.items():
+            self.write_twin(d / name / "report.o7.json", alloc, trace, extra)
+            got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log")
+        self.assertEqual({k: v[0] for k, v in got.items()},
+                         {"burst": "O7-BURST", "no-line": "O7-LATE", "next-frame": "O7-LATE", "new-label": "O7-LATE"})
+        self.assertIn("scene burst at update [9] (--scene-burst, reallocations): frame 9: Scene instances, Scene materials, placement heap; "
+                      "frame 10: Scene check materials", got["burst"][1])
+        self.assertIn("LATE: frame 10: Scene materials", got["next-frame"][1])
+        self.assertIn("LATE: frame 9: Scene motion slots", got["new-label"][1])
+        self.assertNotIn("O7-BURST", fb.FAIL_CLASSES)
+
+    def test_o7_scripted_creation_frame(self):
+        """Attempt 7b: 18.46c.STEPS-31a-154-creation-run (particles-pool-late, no bench toggle) was O7-LATE: the scene creates its emitters at
+        frame 120 (particle_validation.h:201 LateCreationFrame) and the engine lists that frame.  O7-CREATION: every allocation after the
+        window on that frame, particle / transparency labels, as many as the engine's TRANSPARENCY-ACTIVATION line."""
+        d = self.dir / "creation"
+        bench = {"bench": "Particle validation: particles-pool-late"}
+        first = [(0, "A"), (1, "B")]
+        created = [(120, "Particle pool A"), (120, "Particle state"), (120, "Transparency counters")]
+        listed = ["TRANSPARENCY-ACTIVATION frame 120 | allocations 3 | measured 1"]
+        cases = {
+            "created": (5, first + created, listed, bench),
+            # negative control: another scene (no scripted creation frame): the listing has no toggle to place it
+            "other-scene": (5, first + created, listed, {"bench": "Particle validation: particles-pool"}),
+            # negative control: one allocation more than the engine lists
+            "uncounted": (6, first + created + [(120, "Particle scratch")], listed, bench),
+            # negative control: a non-particle label on the creation frame
+            "foreign": (6, first + created + [(120, "Hi-Z current")], ["TRANSPARENCY-ACTIVATION frame 120 | allocations 4 | measured 1"], bench),
+            # negative control: a particle allocation on a later frame
+            "later": (6, first + created + [(121, "Particle scratch")], listed, bench),
+        }
+        got = {}
+        for name, (alloc, trace, extra, doc) in cases.items():
+            self.write_twin(d / name / "report.o7.json", alloc, trace, extra, report_extra=doc)
+            got[name] = fb.o7_twin_verdict(d / name / "report.o7.json", d / name / "report.o7.log")
+        self.assertEqual({k: v[0] for k, v in got.items()},
+                         {"created": "O7-CREATION", "other-scene": "O7-LATE", "uncounted": "O7-LATE", "foreign": "O7-LATE", "later": "O7-LATE"})
+        self.assertIn("scripted creation frame 120 of Particle validation: particles-pool-late (O7_SCRIPTED_CREATION, the engine lists 3)",
+                      got["created"][1])
+        self.assertIn("not a particle / transparency label: frame 120: Hi-Z current", got["foreign"][1])
+        self.assertIn("4 allocation(s) after the window, the listing counts 3 on frame 120", got["uncounted"][1])
+        self.assertNotIn("O7-CREATION", fb.FAIL_CLASSES)
+
     def test_o7_declared_toggle_and_the_gate_window(self):
         """Decision 5 (orchestrator, 2026-12-07): activation-sequence@declared grew the transient heap on its first toggle frame (119) and
         no TRANSPARENCY-ACTIVATION line listed it (a declared scene's lane allocates nothing, so the engine never marked it); the engine
@@ -1980,6 +2072,26 @@ class Rows6And23(TmpCase):
         found = fb.allocations(reports, {"out": out, "root": self.dir / "root", "check": check, "baseline": self.dir / "base"}, folders, paths, listed)
         classes = {e["path"]: e["class"] for e in found.data["entries"]}
         self.assertEqual((classes[str(r["e"])], classes[str(r["d"])]), ("O7-LISTED", "O7-MISSING"))
+
+    def test_o7_program_names_relative_to_the_phase_worktree_and_the_manifest_patterns(self):
+        """Attempt 7b: 8.24.d2 ran `--binary build/f16-base/phosphor` from the battery's cwd, the phase worktree, and the patch-run trees live
+        in {PHASE}/build/f16-patch-cache: their absolute programs matched no rows.json o7_binaries pattern (3 O7-NOTRACE twins of the
+        pre-F16 base binary, 9 twins of patched binaries).  A program is named relative to {ROOT}, then {OUT}, then {PHASE}; the shipped
+        rows.json lists the base and patch-cache builds and still twins the HEAD builds."""
+        import fnmatch
+        phase = Path("/w/phase")
+        base = {"out": phase / "build/out.noindex", "root": phase / "build/out.noindex/root", "phase": phase}
+        names = {k: fb.o7_program_name(str(v), base) for k, v in {
+            "base": phase / "build/f16-base/phosphor", "patch": phase / "build/f16-patch-cache/fc606f6c61c2-83bcfaa0048d/root/build/f16-reference/phosphor",
+            "marker": phase / "build/out.noindex/markers/pre-10/root/build/f16-reference/phosphor",
+            "head": phase / "build/out.noindex/root/build/release/phosphor", "ref": phase / "build/out.noindex/root/build/f16-reference/phosphor",
+            "elsewhere": Path("/x/phosphor")}.items()}
+        self.assertEqual(names, {"base": "build/f16-base/phosphor", "patch": "build/f16-patch-cache/fc606f6c61c2-83bcfaa0048d/root/build/f16-reference/phosphor",
+                                 "marker": "markers/pre-10/root/build/f16-reference/phosphor", "head": "build/release/phosphor",
+                                 "ref": "build/f16-reference/phosphor", "elsewhere": "/x/phosphor"})
+        binaries = json.loads((Path(fb.__file__).parent / "f16_battery" / "rows.json").read_text())["o7_binaries"]
+        listed = {k for k, name in names.items() if any(fnmatch.fnmatchcase(name, pattern) for pattern in binaries)}
+        self.assertEqual(listed, {"base", "patch", "marker"})   # the HEAD builds (release, f16-reference) and an unknown binary keep twins
 
     def test_a_command_of_another_binary_is_listed_by_rows_json_o7_binaries_not_twinned(self):
         """WP EXCL: a marker worktree's pre-ticket build (a negative control that must fail) and an F15 base build are not the HEAD binary:

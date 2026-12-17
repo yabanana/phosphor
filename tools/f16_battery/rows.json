@@ -122,7 +122,8 @@
   },
   "o7_binaries": {
     "markers/*/phosphor": "a marker worktree's build ({OUT}/markers/<marker>/root: the tree at a pre-ticket commit, built for a negative control that must fail): not the HEAD binary under test; rule O7 judges the HEAD builds ({ROOT}/build/release, {ROOT}/build/f16-reference)",
-    "build/f16-base*/phosphor": "an F15 base build (build/f16-base*: the pre-F16 reference of a gate's control, e.g. 20a.c5's build/f16-base-41): not an F16 binary"
+    "build/f16-base*/phosphor": "an F15 base build (build/f16-base*: the pre-F16 reference of a gate's control, e.g. 20a.c5's build/f16-base-41): not an F16 binary",
+    "build/f16-patch-cache/*/phosphor": "a patch-run tree ({PHASE}/build/f16-patch-cache/<root>-<patch>/root, built from the HEAD tree with one tools/f16_battery/patches/*.patch applied: a red negative control, or a gateway the product binary lacks such as 20a-denoised-factory.patch): not the HEAD binary under test; rule O7 judges the HEAD builds ({ROOT}/build/release, {ROOT}/build/f16-reference)"
   },
   "o7_controls": {
     "activation-sequence@cold": {

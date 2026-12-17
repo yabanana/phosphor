@@ -3156,10 +3156,12 @@ def o7_report_name(path, base):
 
 
 def o7_program_name(program, base):
-    """The name of a recorded program in rows.json `o7_binaries`: relative to {ROOT}, else to {OUT} (`markers/<m>/root/build/...`); a
-    relative program (a gate's run, cwd {ROOT}) as written."""
+    """The name of a recorded program in rows.json `o7_binaries`: relative to {ROOT}, else to {OUT} (`markers/<m>/root/build/...`), else to
+    the phase worktree {PHASE} (attempt 7b: `build/f16-base/phosphor` of 8.24.d2 and the patch-run trees `build/f16-patch-cache/...` live
+    there, and a step's relative `--binary` is taken from the battery's cwd, the phase worktree); a relative program (a gate's run, cwd
+    {ROOT}) as written."""
     path = pathlib.PurePath(program)
-    for top in (base.get("root"), base.get("out")):
+    for top in (base.get("root"), base.get("out"), base.get("phase")):
         if path.is_absolute() and top is not None and pathlib.PurePath(top) in path.parents:
             return str(path.relative_to(top))
     return str(path)
@@ -3266,6 +3268,26 @@ O7_RESIZE = re.compile(r"Render graph resize \(frame (\d+)\): ")
 # and the graph's heaps; a label first allocated on a resize frame (a lazy allocation at graph build, the depth-copy readback's class)
 # stays O7-LATE.
 O7_RESIZE_HEAPS = ("Transient heap", "placement heap")
+# Attempt 7b (2026-12-17): under `--temporal-views V` the engine renders one view per frame (src/app/engine.cpp:1812, currentView_ =
+# presentedFrames_ % V), and a view's own resources (its Hi-Z pyramid, its F13 view signal history) are rebuilt when that view is next
+# drawn: 9.1's lifecycle-views2 / -views4 twins (`--resize-every 90`) reallocate them on frames F+1 .. F+V-1 after each resize frame F.
+# A resize therefore owns the reallocations of frames F .. F+V-1 (V the report's rendering.views; cut before the next resize), the same
+# reallocation rule as the resize frame itself.
+# Attempt 7b: a declared scene burst (bench 8 `--scene-burst N --scene-burst-at U`, src/testbench/million_instances.cpp:382 logs
+# `MillionInstances: burst of N leaf instances on update U (--scene-burst, ...)`) grows the scene past its capacity on purpose: frame U
+# owns the reallocations of the scene buffers it outgrows (a label allocated earlier) and the graph heaps, and frame U+1 the
+# `--debug-gpu-scene` readback mirrors (src/platform/metal/gpu_scene_check.cpp readback(): `Scene check ...`, grown to the store's capacity
+# at the first check after the growth).  A label first allocated on those frames stays O7-LATE.
+O7_BURST = re.compile(r"MillionInstances: burst of \d+ leaf instances on update (\d+) \(--scene-burst")
+O7_BURST_CHECK_PREFIX = "Scene check "
+# Attempt 7b: a scene that creates a subsystem at a scripted frame, no bench toggle: particles-pool-late creates its emitters (and the
+# particle pool) at frame 120 (src/testbench/particle_validation.h:201 LateCreationFrame, particle_validation.cpp:647-648); the engine
+# lists that frame (TRANSPARENCY-ACTIVATION, src/app/engine_f16_oit.cpp noteF16ActivationAllocations: the lane's run-time requests
+# allocated).  Keyed by the report's `bench` (the scenario's name): {bench: creation frame}.  O7-CREATION passes only when every
+# allocation after the window lies on that frame, every label is a particle or transparency one (O7_CREATION_PREFIXES) and their number
+# equals the engine's listing for that frame.
+O7_SCRIPTED_CREATION = {"Particle validation: particles-pool-late": 120}
+O7_CREATION_PREFIXES = ("Particle ", "Transparency ")
 # Review 3 (2026-12-07): src/app/engine.cpp logs every bench toggle event with its frame; the first activation's window starts at the
 # rig's first toggle frame at or after the first-use window (tools/f16_activation_allocations.py first_toggle_frame: under the twin's
 # --warmup 0 that is the first toggle of the timeline), never at the first frame that happened to allocate.
@@ -3316,10 +3338,17 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
     O7-MISSING  no twin report (the twin did not run or crashed);
     O7-ZERO     gpu_allocations 0;
     O7-NOTRACE  allocations without a frame-indexed trace, or fewer traced allocations than the report counts (the window cannot be shown);
-    O7-WINDOW   every allocation in frames 0..window-1 (listed with labels);
+    O7-WINDOW   every allocation in frames 0..window-1 (listed with labels); under --temporal-views V (the report's rendering.views)
+                the window is frames 0..max(window, V)-1: the engine draws one view per frame (src/app/engine.cpp:1812), so view k's
+                first prepareFrame is frame k (attempt 7b, 9.1's lifecycle-views4);
     O7-RESIZE   allocations after the window only on resize frames (decision O7-RESIZE: the frames of the engine's `Render graph resize
-                (frame F)` lines, where the drawable or render-backing size changed), each a reallocation of a label allocated on an earlier
-                frame or a graph heap (review 2: O7_RESIZE_HEAPS), listed with labels;
+                (frame F)` lines, where the drawable or render-backing size changed, and under --temporal-views V the next V-1 frames,
+                where each view rebuilds its own resources: attempt 7b), each a reallocation of a label allocated on an earlier frame or a
+                graph heap (review 2: O7_RESIZE_HEAPS), listed with labels;
+    O7-BURST    allocations after the window only on a declared scene burst (O7_BURST: frame U, reallocations and graph heaps; frame U+1,
+                the reallocated `Scene check ...` mirrors), resize reallocations aside, listed with labels;
+    O7-CREATION the scene's scripted creation frame (O7_SCRIPTED_CREATION), no bench toggle: every allocation after the window on that
+                frame, particle or transparency labels, as many as the engine's TRANSPARENCY-ACTIVATION line for it, listed;
     O7-ACTIVATION  allocations after the window (resize reallocations aside), all inside the first activation and matching ticket 22's
                 listed counts (listed): frames [T1, A], T1 the rig's first toggle frame at or after the window (the engine's `Bench toggle
                 (frame F)` lines, review 3), A the frame its held edit applies (o7_first_activation_end: the last held frame of the twin's own
@@ -3378,6 +3407,10 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
     if not trace or any(frame < 0 for frame, _ in trace) or len(trace) < alloc:
         return "O7-NOTRACE", (f"gpu_allocations {alloc}, {len(trace)} traced allocation(s)"
                               + (", no frame index (a binary without the frame trace)" if any(f < 0 for f, _ in trace) else ""))
+    doc = _json(report) if isinstance(_json(report), dict) else {}
+    views = (doc.get("rendering") or {}).get("views") if isinstance(doc.get("rendering"), dict) else None
+    views = views if type(views) is int and views >= 1 else 1
+    window = max(window, views)   # attempt 7b: under --temporal-views V, view k is first drawn (its first prepareFrame) on frame k
     first_use = [label for frame, label in trace if frame < window]
     late = [(frame, label) for frame, label in trace if frame >= window]
     head = f"first-use window frames 0-{window - 1}: {len(first_use)} ({_o7_counts(first_use)})" if first_use else "first-use window: none"
@@ -3391,18 +3424,45 @@ def o7_twin_verdict(report, log, window=O7_WINDOW, facts=None):
     first_frame = {}
     for frame, label in trace:
         first_frame[label] = min(frame, first_frame.get(label, frame))
+    owned = set()   # attempt 7b: a resize frame and, under --temporal-views V, the next V-1 frames (each view rebuilds its resources)
+    for start in sorted(resized):
+        nxt = min((f for f in resized if f > start), default=None)
+        owned.update(f for f in range(start, start + views) if nxt is None or f < nxt)
+
+    def reallocated(frame, label):
+        return label in O7_RESIZE_HEAPS or first_frame[label] < frame
+
     on_resize, rest = [], []
     for frame, label in late:   # review 2: a resize frame owns a reallocation (an earlier frame's label) or a graph heap
-        reallocation = frame in resized and (label in O7_RESIZE_HEAPS or first_frame[label] < frame)
+        reallocation = frame in owned and reallocated(frame, label)
         (on_resize if reallocation else rest).append((frame, label))
     if on_resize:
-        head += f"; resize frames (decision O7-RESIZE, reallocations): {listing(on_resize)}"
+        head += f"; resize frames (decision O7-RESIZE, reallocations{f', {views} temporal views' if views > 1 else ''}): {listing(on_resize)}"
     if not rest:
         return "O7-RESIZE", head
+    bursts = {int(m.group(1)) for m in map(O7_BURST.search, lines) if m}
+    if bursts:   # attempt 7b: a declared scene burst owns its reallocations (frame U) and the scene check mirrors (frame U + 1)
+        on_burst = [(frame, label) for frame, label in rest if reallocated(frame, label) and (
+            frame in bursts or (frame - 1 in bursts and label.startswith(O7_BURST_CHECK_PREFIX)))]
+        if on_burst:
+            head += f"; scene burst at update {sorted(bursts)} (--scene-burst, reallocations): {listing(on_burst)}"
+            rest = [item for item in rest if item not in on_burst]
+            if not rest:
+                return "O7-BURST", head
     new_on_resize = [(frame, label) for frame, label in rest if frame in resized]
     if new_on_resize:
         head += f"; NEW labels on resize frames (no earlier allocation, review 2): {listing(new_on_resize)}"
     listed = [(frame, n) for frame, n in activations if n > 0 and frame >= window]
+    creation = O7_SCRIPTED_CREATION.get(doc.get("bench"))
+    if listed and creation is not None and not any(frame >= window for frame in toggles):
+        foreign = [(frame, label) for frame, label in rest if frame != creation or not label.startswith(O7_CREATION_PREFIXES)]
+        counted = sum(n for frame, n in listed if frame == creation)
+        if not foreign and counted == len(rest):
+            return "O7-CREATION", (f"{head}; scripted creation frame {creation} of {doc.get('bench')} (O7_SCRIPTED_CREATION, the engine lists "
+                                   f"{counted}): {listing(rest)}")
+        return "O7-LATE", (f"{head}; LATE against the scripted creation frame {creation}: "
+                           + (f"outside it or not a particle / transparency label: {listing(foreign)}; " if foreign else "")
+                           + f"{len(rest)} allocation(s) after the window, the listing counts {counted} on frame {creation}: {listing(rest)}")
     if listed:
         t1 = min((frame for frame in toggles if frame >= window), default=None)
         if t1 is None:
@@ -5588,7 +5648,7 @@ def b_o7(battery, step, k, folder):
 
     reports, roots, commands = battery.o7_scope(check)
     jobs = o7_jobs(battery.registry, check, battery.ctx.bin, folder, battery.o7_keys(), shim=shim, roots=roots, reports=reports, commands=commands,
-                   cwds=(battery.ctx.root,), binaries=battery.manifest.o7_binaries, base={"out": battery.ctx.out, "root": battery.ctx.root})
+                   cwds=(battery.ctx.root,), binaries=battery.manifest.o7_binaries, base={"out": battery.ctx.out, "root": battery.ctx.root, "phase": battery.ctx.phase})
     lines, ok = [f"jobs {len(jobs)}: " + ", ".join(f"{kind} {sum(j.kind == kind for j in jobs)}" for kind in ("script", "command", "listed"))], True
     for index, job in enumerate(jobs, start=1):
         if job.kind == "listed":   # rows.json o7_binaries: no twin, 23.1 lists the reports O7-LISTED with the reason
@@ -5636,7 +5696,7 @@ def b_allocations(battery, step, k, folder):
     rerun = o7_rerun(ctx.out)
     if rerun is not None and check is not None:
         jobs = o7_jobs(battery.registry, check, ctx.bin, rerun, battery.o7_keys(), roots=roots, reports=reports, commands=commands, cwds=(ctx.root,),
-                       binaries=battery.manifest.o7_binaries, base={"out": ctx.out, "root": ctx.root})
+                       binaries=battery.manifest.o7_binaries, base={"out": ctx.out, "root": ctx.root, "phase": ctx.phase})
         o7, o7_paths = o7_classes(jobs, check, rerun, battery.manifest.o7_controls)
     found = allocations(sorted(reports), {"out": ctx.out, "root": ctx.root, "check": check, "baseline": ctx.root / "build/f16-baseline"}, o7,
                         o7_paths, battery.manifest.o7_listed)
