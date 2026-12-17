@@ -2113,6 +2113,7 @@ class Rows6And23(TmpCase):
         classes = {e["path"]: e["class"] for e in found.data["entries"]}
         self.assertEqual((classes[str(r["e"])], classes[str(r["d"])]), ("O7-LISTED", "O7-MISSING"))
 
+    @unittest.skipUnless(shutil.which("zsh"), "the twin runs under zsh, like the battery (macOS); the Linux container has none")
     def test_o7_command_twin_keeps_the_script_prelude(self):
         """Attempt 7b: 18.46c.STEPS-23b-136-* (`zsh -c 'S=$(git worktree list ...)/assets/sponza/Sponza.gltf; setopt pipefail; {BIN} --scene
         "$S" ...'`) got twins that ran `--scene $S` literally (Failed to load glTF: $S).  The plan line's script prelude, assignments and
