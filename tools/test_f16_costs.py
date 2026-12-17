@@ -851,6 +851,42 @@ class SummarizeTest(CostsBase):
         self.assertEqual(results["rows"]["4"]["verdict"], "invalid (binary sha256 differs)")
 
 
+class BatteryPauseCharged(unittest.TestCase):
+    """tools/battery_pause.py (9a3c22d5): the command form skips its fixed rest on external power at FULL_PERCENT or more; module callers
+    and --keep-rest (battery_rest below: a timing window's cool-down) keep it.  Kept here, beside the --keep-rest caller, so the change stays
+    under tools/ (a binary-neutral path for the battery root)."""
+
+    @staticmethod
+    def status(percent, external=True):
+        return {"percent": percent, "external": external, "charging": True, "battery_w": 0.0, "load_w": 0.0}
+
+    def sleeps(self, readings, call):
+        from unittest import mock
+        import battery_pause
+        slept = []
+        with mock.patch.object(battery_pause, "read", side_effect=list(readings)), \
+                mock.patch.object(battery_pause.time, "sleep", side_effect=slept.append), mock.patch("sys.stdout", io.StringIO()):
+            record = call(battery_pause)
+        return slept, record
+
+    def test_command_skips_only_when_charged_on_external_power(self):
+        argv = ["--rest", "300", "--low", "40", "--high", "60"]
+        self.assertEqual(self.sleeps([self.status(100)] * 2, lambda bp: bp.main(argv))[0], [])
+        self.assertEqual(self.sleeps([self.status(89)] * 2, lambda bp: bp.main(argv))[0], [300.0])
+        slept, _ = self.sleeps([self.status(95, external=False)] * 2 + [self.status(95)], lambda bp: bp.main(argv))
+        self.assertEqual(slept[0], 300.0)
+        self.assertEqual(self.sleeps([self.status(100)] * 2, lambda bp: bp.main(argv + ["--keep-rest"]))[0], [300.0])
+
+    def test_module_callers_keep_the_rest_and_record_the_skip(self):
+        slept, record = self.sleeps([self.status(100)] * 2, lambda bp: bp.rest(300, 1.0, 40, 60, log=io.StringIO()))
+        self.assertEqual((slept, record["rest_skipped_charged"]), ([300.0], False))
+        slept, record = self.sleeps([self.status(100)] * 2, lambda bp: bp.rest(300, 1.0, 40, 60, log=io.StringIO(), skip_when_charged=True))
+        self.assertEqual((slept, record["rest_skipped_charged"]), ([], True))
+
+    def test_costs_passes_keep_rest(self):
+        self.assertIn('"--keep-rest"', (HERE / "f16_costs.py").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
 

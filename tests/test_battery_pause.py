@@ -52,27 +52,6 @@ class Rest(unittest.TestCase):
         self.assertEqual(record["target_percent"], 90)
         self.assertEqual(record["battery_wait_seconds"], battery_pause.POLL_SECONDS)
 
-    def test_charged_on_external_power_skips_the_fixed_rest(self):
-        record, sleeps = self.run_rest([status(100, charging=False), status(100, charging=False)], work_seconds=300, ratio=1.0, low=40, high=60, skip_when_charged=True)
-        self.assertEqual(sleeps, [])
-        self.assertTrue(record["rest_skipped_charged"])
-        record, sleeps = self.run_rest([status(89), status(89)], work_seconds=300, ratio=1.0, low=40, high=60, skip_when_charged=True)
-        self.assertEqual(sleeps, [300.0])   # below FULL_PERCENT: the rest recharges, it stays
-        record, sleeps = self.run_rest([status(95, external=False), status(95, external=False), status(95)], work_seconds=300, ratio=1.0, low=40, high=60, skip_when_charged=True)
-        self.assertEqual(sleeps[0], 300.0)  # on battery: the rest and the gate stay
-        self.assertFalse(record["rest_skipped_charged"])
-
-    def test_module_callers_and_keep_rest_keep_the_fixed_rest(self):
-        record, sleeps = self.run_rest([status(100), status(100)], work_seconds=300, ratio=1.0, low=40, high=60)
-        self.assertEqual(sleeps, [300.0])
-        for argv, expected in ((["--rest", "120", "--low", "40", "--high", "60"], []),
-                               (["--rest", "120", "--low", "40", "--high", "60", "--keep-rest"], [120.0])):
-            sleeps = []
-            with mock.patch.object(battery_pause, "read", side_effect=[status(100), status(100)]), \
-                    mock.patch.object(battery_pause.time, "sleep", side_effect=sleeps.append), mock.patch("sys.stdout", io.StringIO()):
-                battery_pause.main(argv)
-            self.assertEqual(sleeps, expected)
-
     def test_no_battery_is_a_no_op(self):
         record, sleeps = self.run_rest([None, None], low=50, high=70, gain=20)
         self.assertIsNone(record["target_percent"])
