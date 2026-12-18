@@ -4069,10 +4069,25 @@ def o7_command_jobs(jobs, check, binary, step_dir, reports, commands, binaries=N
     return found
 
 
-def o7_classes(jobs, check, rerun, controls=None):
+def o7_classes(jobs, check, rerun, controls=None, listed=None, base=None):
     """23.1's lookups from a 23.2 run: ({} -- no capture re-run since WP EXCL, the form allocations() still reads --, {absolute report path:
     (class, detail) of its twin, o7_twin_verdict} of the script jobs (each covered key folder's reports, by their path inside it) and of the
-    command jobs)."""
+    command jobs).  7c 23.2: a script report whose backend re-run wrote it again without passing the O7 shim (no twin report, no twin log:
+    the process was not the shimmed HEAD binary, e.g. tools/f16_absence.py's F16_BASE_BINARY run) is O7-LISTED when rows.json `o7_listed`
+    (`listed`, o7_report_name with `base`) names it; a shimmed run keeps its twin verdict whatever its name."""
+    import fnmatch
+
+    def outside_shim(cover, report, out):
+        if not listed or base is None:
+            return None
+        rerun_report = out / report.relative_to(cover)
+        twin = f16_o7_shim.twin_report(rerun_report)
+        if not rerun_report.is_file() or pathlib.Path(twin).exists() or pathlib.Path(f16_o7_shim.twin_log(twin)).exists():
+            return None
+        name = o7_report_name(report, base)
+        reason = next((why for pattern, why in sorted(listed.items()) if fnmatch.fnmatchcase(name, pattern)), None)
+        return ("O7-LISTED", f"rows.json o7_listed (re-run outside the O7 shim): {reason}") if reason else None
+
     folders, paths = {}, {}
     for job in jobs:
         if job.kind == "listed":
@@ -4087,8 +4102,8 @@ def o7_classes(jobs, check, rerun, controls=None):
             out = pathlib.Path(rerun) / job.folder
             for cover in job.covers or [str(pathlib.Path(check) / job.folder)]:
                 for report in _reports_of(cover):
-                    paths[str(report)] = _o7_twin_expected(f16_o7_shim.twin_report(out / report.relative_to(cover)), job,
-                                                           report.relative_to(cover), controls)
+                    paths[str(report)] = outside_shim(cover, report, out) or _o7_twin_expected(
+                        f16_o7_shim.twin_report(out / report.relative_to(cover)), job, report.relative_to(cover), controls)
     return folders, paths
 
 
@@ -5907,7 +5922,8 @@ def b_allocations(battery, step, k, folder):
     if rerun is not None and check is not None:
         jobs = o7_jobs(battery.registry, check, ctx.bin, rerun, battery.o7_keys(), roots=roots, reports=reports, commands=commands, cwds=(ctx.root,),
                        binaries=battery.manifest.o7_binaries, base={"out": ctx.out, "root": ctx.root, "phase": ctx.phase}, plan=ctx.out / "plan.txt")
-        o7, o7_paths = o7_classes(jobs, check, rerun, battery.manifest.o7_controls)
+        o7, o7_paths = o7_classes(jobs, check, rerun, battery.manifest.o7_controls, battery.manifest.o7_listed,
+                                  {"out": ctx.out, "root": ctx.root})
     found = allocations(sorted(reports), {"out": ctx.out, "root": ctx.root, "check": check, "baseline": ctx.root / "build/f16-baseline"}, o7,
                         o7_paths, battery.manifest.o7_listed)
     listing = [f"{e['class']:12s} {e['allocations']!s:>6s} {e['path']}" + (f"  {e['detail']}" if e.get("detail") else "") for e in found.data["entries"]]

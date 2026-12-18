@@ -1436,6 +1436,23 @@ class Rows6And23(TmpCase):
                  for i, (frame, label) in enumerate(trace, 1)]
         Path(f16_o7_shim.twin_log(report)).write_text("\n".join([*lines, *extra_lines, f"EXIT {exit_code}"]) + "\n")
 
+    def test_row_23_1_lists_a_script_report_rerun_outside_the_shim(self):
+        # 7c 23.2: tools/f16_absence.py re-runs its *-base.json with the pre-F16 base binary, not through the O7 shim: no twin, no twin log
+        reg, check, keys18 = self.o7_fixture()
+        rerun = self.dir / "rerun"
+        jobs = fb.o7_jobs(reg, check, "/b/phosphor", rerun, keys18)
+        base, listed = {"out": self.dir}, {"check/scr/sub/*-apple9.json": "a base-binary run"}
+        key = str(check / "scr/sub/A-hdr-apple9.json")
+        self.assertEqual(fb.o7_classes(jobs, check, rerun, None, listed, base)[1][key][0], "O7-MISSING")   # the backend did not write it again
+        again = rerun / "scr/sub/A-hdr-apple9.json"
+        again.parent.mkdir(parents=True)
+        again.write_text(json.dumps({"gpu_allocations": 19}))
+        self.assertEqual(fb.o7_classes(jobs, check, rerun, None, listed, base)[1][key],
+                         ("O7-LISTED", "rows.json o7_listed (re-run outside the O7 shim): a base-binary run"))
+        self.assertEqual(fb.o7_classes(jobs, check, rerun)[1][key][0], "O7-MISSING")                     # not named: still missing
+        Path(f16_o7_shim.twin_log(f16_o7_shim.twin_report(again))).write_text("Fatal: crashed\nEXIT 1\n")   # a shimmed twin that failed
+        self.assertEqual(fb.o7_classes(jobs, check, rerun, None, listed, base)[1][key][0], "O7-MISSING")
+
     def test_row_23_1_classes_script_twins_per_report_and_variants_per_folder(self):
         reg, check, keys18 = self.o7_fixture()
         rerun = self.dir / "rerun"
