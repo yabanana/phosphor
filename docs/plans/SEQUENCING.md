@@ -16,7 +16,7 @@ costo prima della migrazione, senza richiedere un guadagno del 3% sul frame.
 
 | Orizzonte | Lavoro | Cosa deve produrre |
 |---|---|---|
-| Checkpoint corrente | F16 in chiusura sul ramo `phase/f16` (batteria finale, audit dei residui, [handoff F16](../F16_HANDOFF.md)); F15 integrata in main (PR #32, 2026-11-17) | Merge di F16 solo su parola del proprietario; spunte della ROADMAP solo con evidenza sul dispositivo |
+| Checkpoint corrente | F16 integrata in main il 2026-12-18 (chiusura metodo 1, batteria 7c senza difetti del motore; [handoff F16](../F16_HANDOFF.md)), accettazione in attesa del timing (riga 24 e finestre di costo) | Timing in finestra quieta, poi spunte F16.1–F16.4 solo con evidenza sul dispositivo |
 | Prossimo autorizzato | F17: solo pianificazione (proprietario, 2026-12-02) | Spec, decisioni e ticket sul piano [F17](F17.md); codice F17 dopo il merge di F16, perché il post si aggancia al grafo finale di F16 |
 | Storico | F10–F14 baseline integrate in main, PR19, merge84bd80e; residui F13 (decisione 2026-10-08) | Limiti e misure nei rispettivi handoff |
 | Successivo | Altre F, compresi runtime e mondo | Piani dettagliati da riconciliare quando il consumatore esiste |

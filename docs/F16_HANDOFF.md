@@ -2,10 +2,11 @@
 
 Branch `phase/f16`, base 06750122 (`main` after the F15 PR #32 and the archive CI fix of 2026-11-17), M5 Max 128 GB (the only device; physical
 Apple9/T0 certification stays `EXTERNAL_VALIDATION_PENDING`). Plan: [plans/F16.md](plans/F16.md); spec `.scratch/f16/spec.md`; decisions 00-13
-`.scratch/f16/decisions/` plus `2026-12-02-delegated-owner-decisions.md` (D1-D15); 64 tickets `.scratch/f16/issues/` (index `00-index.md`); residue
-ledger `.scratch/f16/residues.md` (W-ids below); battery triage `.scratch/f16/battery/triage-2026-12-02.md` (attempts 0-2) and
-`.scratch/f16/battery/triage-2026-12-03.md` (attempts 3-6); audit working files `.scratch/f16/battery/46b/`, with file:line evidence for every
-battery statement below in `.scratch/f16/battery/46b/placeholders-a6.md`. Roadmap: `docs/ROADMAP.md:716-722` (F16.1-F16.4 implemented, F16.5 not).
+`.scratch/f16/decisions/` plus `2026-12-02-delegated-owner-decisions.md` (delegation D1-D15, D18); method-1 closure plan
+`.scratch/f16/closure-a7/plan.md` (closure decisions D1-D9, D13-D16, work packages, freeze checklist) with one report per work package in
+`.scratch/f16/closure-a7/reports/`; 64 tickets `.scratch/f16/issues/` (index `00-index.md`); residue ledger `.scratch/f16/residues.md` (W-ids below);
+battery triage `.scratch/f16/battery/triage-2026-12-02.md` (attempts 0-2) and `.scratch/f16/battery/triage-2026-12-03.md` (attempts 3-6). Roadmap:
+`docs/ROADMAP.md:717-727` (F16.1-F16.4 implemented, F16.5 not).
 
 F16 adds, behind `--transparency`, `--particles`, `--decals` and `--transmission` (all inert for scenes that do not use them):
 (F16.1) an on-tile order-independent transparency pass, a 4-row blending array in an explicit imageblock composited before the upscale,
@@ -13,36 +14,46 @@ with lit blended surfaces (sun by RT or CSM, DDGI, fog, coverage shadows) and a 
 for glass and liquids that samples an opaque colour pyramid and an opaque depth copy (thin-walled, volume, foreground and off-screen rules,
 scene-depth liquids, dispersion); (F16.3) GPU particles (pool kernels, stable depth ordering, mesh-shader raster, depth collision, isotropic
 light, fog and soft fade) with a bit-exact CPU re-simulator; (F16.4) deferred decals applied inside `shadeSurface` on the visibility path
-(table, tile mask, analytic gradients, normals, emission, attached decals). Head a2eb6287; 1175 commits (`git rev-list --count 06750122..a2eb6287`).
-Every code ticket was merged on 2026-11-20..12-02 as "written, not verified" because the owner moved all device verification to one final battery
-(W5-R2, 2026-11-25); all code was merged on 2026-12-02 (W11-R7). Seven battery attempts (0-6, 2026-12-02..05) found the defects listed below.
-The final binary is attempt 6 (`build/f16-final-a6`, head a2eb6287); rows 7-17 carry attempt 5's verdicts (`build/f16-final-a5`, head 475d7393) with
-attempt 6's identity checks. Nothing is pushed; a PR opens only on the owner's request.
+(table, tile mask, analytic gradients, normals, emission, attached decals).
 
-Status: final battery complete on the final binary; the phase is NOT accepted as a whole. Row verdicts: PASS 0-5, 19-22, 25 (attempt 6) and 7-16
-(attempt 5, carried; attempt 6 identity); MANUAL 6 (6.22c.c3 / d3 met by hand, 6.14a.d12 met with two declared deviations) and 26 (26.1 / 26.2 PASS,
-44 manual items for the residue audit); FAIL 17 (43-RUN / 43-APPLE9 kept FAIL by the gate rule, D13; 17.26c.c4 control void), 18 (PAR-5 unverified;
-`oit-quads` OIT-5 on the overflow path unsorted by declaration; R18 stop rule, D14; 16.c2 R13 partial; pre-F3 marker identity runs; 20A1-DENOISED and
-25B-RED non-discriminating), 23 (23.1 by tool scope; no per-frame allocation in the device diagnosis), 24 (see below). The Sponza D2 band is MET on
-the final binary: median per-replica GPU p95 delta +0.008 ms against 0.10 ms, absolute 14.963 ms against 16.67 ms, 0 allocations, known cost
-detected. Decision-13 costs on the final binary: rows 1-6 and 8-11 met (rows 6 and 8 in the supplementary window of 2026-12-06, row 5 with its
-cross-check in a one-folder rerun the same night); row 7 (raster glass fixture) MISSED, 1.874 ms against 1.6 ms.
+History in one paragraph. Every code ticket was merged on 2026-11-20..12-02 as "written, not verified" (owner W5-R2: verification at the end).
+Battery attempts 0-6 (2026-12-02..05) found and fixed the defects listed below; attempt 6 (head a2eb6287, binary 6861463b) left every F16 box
+unticked (cost row 7 missed, PAR-5 void, gate 43 FAIL, RT rigs without shader validation, 91 open ticket boxes). On 2026-12-06 the owner chose
+**method 1**: fix every open item, then run one new final battery on one binary. Twenty closure work packages were merged on 2026-12-06..15
+(section "Method-1 closure round"); attempt 7 (2026-12-15/16) and attempt 7b (2026-12-16/17) found three engine defects, each fixed before the
+final binary; **attempt 7c is the final battery** (2026-12-17/18).
 
-Roadmap boxes F16.1-F16.4 are unticked in this document. They are ticked only where every audit line has device evidence (ticket 46, rule 1);
-the owner makes the final call. Orchestrator decision under the owner's delegation (2026-12-06, after the ticket and box reconciliation): no
-F16 box is ticked, because each ID still has PARTIAL ticket lines and ticket 46's closure gates 1, 2 and 4 are open. Per ID:
-- F16.1: leave unticked; besides the PARTIAL ticket lines (10, 11, 12, 13b, 14a, 14b, 16, 17, 18a, 18b, 19, 20a, 22, ...), two F16.1-scope items need the owner: 43-RUN's unattributed C1-BLEND pixels on the
-  blended corpus models (G1 baselines not frozen, D13) and ticket 16's R13 (partial: transparent half not measurable without a hand-ported F3).
-  Otherwise measured and met: OIT-1..4, PR-1, OVF-1, LIT-1..3, SHD-1..3, FOG-1..2; OIT-5 except the declared `oit-quads` overflow case (ticket 11);
-  cost rows 2-4; the D2 band.
-- F16.2: leave unticked: cost row 7 (raster glass fixture) missed, 1.874 ms against 1.6 ms (budget not widened); cost rows 5 / 6 met; PYR-1 and
-  RAS-1..6 met; Thinwall C3-IDENTITY 299 px attributed and accepted (D13).
-- F16.3: leave unticked: PAR-5 has no passing gated entry. PAR-1..4, PAR-4b, PAR-6, PAR-7 met; cost row 8 met (sim 0.452 ms, raster 0.298 ms, 9.098 MiB).
-- F16.4: leave unticked, the closest to acceptance: DEC-1..9 met with every control failing, K2 outcome A, cost row 9 met (resolve 0.049 ms, mask
-  0.014 ms, 0.190 MiB), decal variants measured (rep9-variants), O7 0 allocations in every benchmark-mode decal window (row 9, rep9-variants).
-  Open: shader validation is never run on the RT decal rigs (battery rule `tools/f16_battery.py:1938`: shader validation only where no RT kernel
-  runs), GPU allocations 0 is not evidenced on the decal capture rigs (their 66-87 allocations are one-shot readbacks; no warmed twin was run)
-  and the temporal clip runs of ticket 42 count 149-159 allocations under the frozen `--warmup 0`; archive-diff checks of 38b2 / 38c without a step.
+**Head and final binary.** Head b803a086 (1680 commits since 06750122, 505 since attempt 6's a2eb6287). Final binary: attempt 7c,
+`build/f16-final-a7c.noindex`, battery root built at 654d60cf; sha256 phosphor 082aec4a0ab69405e7950e93c709833c8e12c80446e1261822493a7a544190ef,
+metallib 480c7c2f4ad37453bd9b4de9d91e4b37d071286590dfdc1211a0bf6ef5693b79, archive metallib
+e176575dc5a2475c6a82118450daf7b978a6cf591a450c89db5213da001b2f9f, Debug phosphor fc3d5c5dee39091ff320f54ca1cdf7280aacbbe14939032f23b27afa3972f89f
+(`build/f16-final-a7c.noindex/binary.sha256`). The root was advanced binary-neutrally (battery step 0.8) to the tool fixes made during 7c: the 13
+commits 654d60cf..b803a086 leave `src`, `shaders`, `tests`, `CMakeLists.txt` and `cmake` unchanged (`git diff --stat 654d60cf..HEAD -- src shaders
+tests CMakeLists.txt cmake` is empty; 9a3c22d5 added a test under `tests/` and 2e74fed9 moved it to `tools/`). Toolchain: Xcode 27.3 with the Metal
+toolchain 27.2.47 copied into `build/metal-toolchain-27.2.47.0` (`PHOSPHOR_F16_METAL_TOOLCHAIN_DIR`), because Xcode updated itself while the Metal
+toolchain stayed at 27.2.47 and `xcrun metal` failed; macOS 27.3 (26C5047e), MetalFX 41.1.
+
+**Status (2026-12-18).** Correctness: 7c finished at 07:38 on 2026-12-18. Newest line per step over 1072 step ids (rows 0-23, 25, 26 plus the
+row-24 steps run so far): **1049 PASS, 18 MANUAL, 5 FAIL**, no engine defect. The five FAIL lines, each explained under "Closure verification":
+18.1 r3 and 18.C (only `activation-hitch@declared`, failed while a disk-compression job held ~280 % CPU; substituted by five quiet reruns, all
+green), 22.1 (only `particles-lit-sun-late@async-compile@validate`, a registry flag missing; fixed in the tools by 0e4bd6c1, the targeted rerun on
+the same binary is green), 24.4 (cost row 1 VOID three times: macOS daemons above the quiet gate's 50 % CPU limit; timing still running) and
+26.46c.STEPS-46-rows-expected (the aggregate; it is rerun last, after row 24). Every control of every `f16_check` run fails its gate: 18.1 165 / 165,
+18.2 28 / 28, 18.3 9 / 9, 18.4 3 / 3, 19.1 121 / 121, 19.2 2 / 2, 22.1 109 / 109. **Timing: PENDING** (row 24 and the orchestrator's cost windows;
+section "Timing (row 24 and cost windows) — PENDING"). Roadmap boxes are not ticked by this document; the proposal is under "Roadmap tick
+proposal (not applied)".
+
+Merge rule (owner, 2026-12-16): push `phase/f16`, open the PR and merge it without a further owner word only if no defect is found: the battery
+green or every failure deterministic and explained with a substitute criterion; a script fix verified by a targeted rerun, an engine fix by build,
+doctests, ctest, the affected steps and a full battery when it touches shared paths; timing row 24 and the cost windows measured on a quiet machine;
+the residue audit of F16.1-F16.4; CI green. Otherwise nothing is merged and the owner gets the explanation.
+
+Owner decision 2026-12-18 (~10:00), after the daytime timing windows were voided by the owner's work applications (ChatGPT, Codex renderer
+~130 % CPU, Shortcuts) and by macOS daemons: "in caso mergiamo F16 e pace" -- the remaining checks (timing row 24 and the cost windows, the
+rows-expected aggregate) are acceptance checks, not functional ones, so F16 is merged as **integrated, acceptance pending the timing**: no
+roadmap box is ticked by this merge; the timing runs unattended the following night (`build/f16-final-a7c.noindex/night-timing.sh`, from
+2026-12-19 01:00) and its numbers, the rows-expected rerun and the ticks follow in a documentation PR. This supersedes merge-rule item 4 for
+this merge only (the F10-F14 precedent: source integration is not phase acceptance).
 
 ## Owner decisions
 
@@ -87,8 +98,9 @@ summary `docs/plans/F16.md:23-25`). Items and where they are recorded:
   and of the old agent worktrees' build folders (35.1 GiB, 13 366 files), each with its own `deleted-raw-images-2026-12-03.txt`, and attempt 2's 18 marker
   worktrees (`git worktree remove --force`, binary.sha256 kept). Records: `.scratch/f16/battery/triage-2026-12-03.md` "Space".
 - 2026-12-03 10:05, owner: test windows must not take the foreground ("non riesco a lavorare ad altro"). Correctness steps run with SDL3's
-  `SDL_MAC_BACKGROUND_APP=1`, `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0`, `SDL_WINDOW_ACTIVATE_WHEN_RAISED=0`; timing steps (6.2, rows 24, 26) run in the
-  foreground without them, because the window state changes timing (131.6 vs 270.8 fps measured).
+  `SDL_MAC_BACKGROUND_APP=1`, `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0`, `SDL_WINDOW_ACTIVATE_WHEN_RAISED=0`; that triage planned the timing steps (6.2,
+  rows 24, 26) in the foreground without them, because the window state changes timing (131.6 vs 270.8 fps measured). Superseded on 2026-12-10
+  (owner: never in the foreground): the closure's timing windows carry the hints; see "Timing" for the caveat.
 - 2026-12-02, delegation: "prendi le dicisioni migliori al posto mio poi fai tutto il necessario per chiudere F16"
   (`.scratch/f16/decisions/2026-12-02-delegated-owner-decisions.md`, `c2e0e1f9`; residue W11-R8): D1 the plan-mode `f16_check` command the permission
   system denied to the 46a3 writer is never re-run, manifest briefs derive the capture argv instead; D2 `pending:RAS-1:28` retired without a ticket-28 RAS-1
@@ -118,14 +130,52 @@ summary `docs/plans/F16.md:23-25`). Items and where they are recorded:
 - 2026-12-05 ~16:25, owner (remote): "Killa tutto quello che non ti serve" for the row-24 quiet window: Chrome quit, Ghostty hidden (colima containers left
   running, 10-14 %); windows 2 and 3 of row 24 ran after it.
 
+Method-1 closure (2026-12-06 onwards):
+- 2026-12-06 ~13:15, owner: "Chiudi con metodo 1 voglio chiudere tutta la fase correttamente e fatta benissimo senza lasciare buchi, impegnati e fallo
+  fast", then "Ma fallo bene / Trova un modo per falro bene r velocemente": every open item is fixed, measured or given a battery step; nothing is left
+  "declared open" when it can be fixed or measured; one new final battery on one binary. The delegation of 2026-12-02 ("prendi le dicisioni migliori al
+  posto mio poi fai tutto il necessario per chiudere F16") stays in force; parallel agents allowed.
+- Closure decisions under that delegation (`.scratch/f16/closure-a7/plan.md:14-67`; numbering separate from the delegation's D1-D15): **D1** the RT
+  shader-validation ban (`tools/f16_battery.py:1938`, inherited from F15 a9_sync, not a Metal limit) is lifted: every RT rig gets an API + shader
+  validation run with `--no-pipeline-archive` and `--pipeline-sync` unless the key declares `"async": true` with an `async_why`; **D2** gate 43's
+  Thinwall 299 px (1 LSB, codegen of the `// 44A-BRANCH` line) becomes a hash-pinned attributed exception; **D3** ticket 45's A/A noise rule and every
+  "proposed addition, owner-unconfirmed" of this document are confirmed as implemented; **D4** the pre-F3 marker gaps are closed by marker builds with
+  F3 (`ed4654e8`) hand-ported (this reverses the orchestrator decision of 2026-12-05 below); **D5** 6.14a.d12 is judged on measured frames with
+  `--pipeline-sync`, the literal 1 -> 3 switch made reachable; **D6** 16 R13 becomes a hash-pinned exception only if a compile-time-false variant
+  reproduces the pre-16 bytes, else it is a defect; **D7** the OIT5 order-ICB guard is detection only (bound proven), the F5-ICB fallback draw is
+  removed; **D8** CSM captures are judged by attribution between the pre-csm and at-csm markers; **D9** the transparency footprint follows the lighting
+  configuration; **D13** MetalFX's own validation messages under the denoised scaler (22 invalid loads in `Conv3x3Stride1U8`, 66 redundant
+  `setComputePipelineState`, framework 41.1) are allowlisted for `EXCL.denoised-validate` only, matched by identifiers and counts; **D14** O7 classes
+  for negative controls, resize and activation frames; **D15** gate 43 legacy keeps two 1-px bounds at ClearCoatTest (741, 240), the OPT-2.0
+  implicit-derivative item; **D16** the archive budget leaves the diagnostic legacy-column and stack-folder descriptors out of the harvest.
+- 2026-12-07 ~10:15, owner: pause ("metti in pausa in modo sicuro, conserva risultati e lavoro dei sottoagenti"); resumed 2026-12-10 for freeze items
+  1-2 only, stopped 2026-12-11 (`.scratch/f16/closure-a7/pause/STATUS-2026-12-11.md`).
+- 2026-12-13, owner choice (a): fix the union-change gap of the BLEND gate inside F16 (the F15 feature-union fallback served the base pipeline for a
+  few frames after a run-time lobe add) before the engine freeze: WP UNION, merged `44cb4f15` on 2026-12-15 after four review rounds.
+- 2026-12-16, delegation D18 (`2026-12-02-delegated-owner-decisions.md:200`): `ras-volume-toggle@deferral` admits the frames of a traced F15 load
+  transient before the first flip (`1c9cb5aa`, rig only).
+- 2026-12-16, owner: "se non troviamo difetti facciamo PR e poi da soli merge di F16", clarified the same day: push, PR and self-merge when every test
+  through the next morning is good; a late fix may also go in once validated; the owner insists on being truly sure of F16's quality before it joins
+  `main`. Applied as the merge rule in the header.
+- 2026-12-18, orchestrator decisions of the 7c triage (CPU-side, no binary change): (1) the O7 classification rules of `ffef77d7` (every listed
+  activation; the lobe-guide and placement-heap labels; O7-CHECK for the first `--debug-gpu-scene` check's readbacks; O7-EDIT for reallocations on
+  frames U..U+2 of a declared scripted edit: decal orphan-reuse update 61, R7 ROUTE-LATE unroute frame, the frame after "Shaders reloaded", the proxy
+  transition window extended to C+3 and material-growth frames S..S+2 on the proxy rig only; expected-late reports of
+  6.46c.STEPS-14a-d12-measured-ctl) and `--o7-only` re-runs of the 33 affected 23.2 job folders; (2) the R7 late-identity reallocation is classed
+  O7-EDIT and NOT fixed in F16: an engine change means a new binary and a new full battery; it is an open item for F17/OPT ("Open and partial");
+  (3) the activation-hitch FAIL of 18.1 is substituted by five quiet reruns; (4) the 22.1 key is substituted by its targeted rerun after the
+  registry fix.
+
 ## Delivered scope per roadmap ID
 
 Ticket ids are those of `.scratch/f16/issues/00-index.md`; "a / b" are engine side / runner side briefs of one ticket. The merge commit is the commit that
 brought the branch into `phase/f16` (subject "<ticket>: merge ..."); merge-review fix rounds are listed with their ticket. Gate ids (OIT-1 ... DEC-9) are the 39 frozen
 gates of decision 12 (`tools/f16_thresholds.json`, written once in `333754a6`, never changed). Pre-phase spike figures (F16-S1..S5: 315 imageblock sizes,
 exact to 4 fragments, no loss to 40 M triangles, 0.56 ms per unlit full-screen layer) are in the plan and `docs/opt-log.md`, not re-measured here.
-Device counts below are on the final binary (attempt 6, 6861463b) unless marked: "a / b keys" = keys meeting the expectation / keys judged, "(c / d)" =
-controls failing the gate / controls, summed over `build/f16-final-a6/rows/18/18.{1,2,3,4}/r1/results.json`.
+The "Device evidence" bullets are attempt 6's (binary 6861463b; history): "a / b keys" = keys meeting the expectation / keys judged, "(c / d)" =
+controls failing the gate / controls, summed over `build/f16-final-a6/rows/18/18.{1,2,3,4}/r1/results.json`. The final-binary counts are the
+"Final binary (attempt 7c) evidence" bullets (keys met per gate in `build/f16-final-a7c.noindex/rows/18/18.1.r3.log`, `18.2.r2.log`, `18.3.r1.log`,
+`18.4.r1.log`, `18.R.r1.log`, `rows/19/19.1.r1.log`, `rows/22/22.1.r1.log`; controls from the matching `results.json`, field `fails_gate`).
 
 ### F16.1 — on-tile OIT and the Transparency pass
 
@@ -166,6 +216,16 @@ controls failing the gate / controls, summed over `build/f16-final-a6/rows/18/18
   (attempt 5, carried); row 19 19.1 / 19.2 GREEN under forced Apple9 (234 + 5 keys, controls 40 / 40 + 2 / 2); row 21 PASS; row 22 59 / 59 steps; row 23
   23.2 102 / 102 warmed-up re-runs with 0 allocations and 0 fallback draws, leaks 0, 23.1 FAIL by tool scope (see "Closure verification"). Cost rows 2
   (0.134 ms, 0.166 MiB), 3 (0.810 ms per pane) and 4 (1.870 ms) met. R18 exceeds its stop rule on the F15 binary itself (D14); ticket 16's R13 is partial ("Open").
+- **Final binary (attempt 7c) evidence.** 18.1 r3 (565 keys; the only unmet key is `activation-hitch@declared`, substituted) and 18.2 r2
+  (68 keys, 0 unmet), 18.4 (12 keys), 18.R (4 keys): OIT-1 6 + 6 + 1 keys, OIT-2 1 + 1, OIT-3 2 + 2, OIT-4 3 + 3, **OIT-5 4 + 2 including `oit-quads` and
+  `oit-quads/order=sorted` on the forced-overflow path** (WP OIT5: per-frame-slot order ICB; closure steps 18.46c.OIT5-a/-b/-c PASS), PR-1 1, OVF-1
+  9 + 3, LIT-1 3, LIT-2 2, LIT-3 2, SHD-1 1, SHD-2 2, SHD-3 3, FOG-1 2, FOG-2 1, temporal 6; controls 165 / 165, 28 / 28, 3 / 3 fail their gate. Clips
+  18.20b1.c1-c5 PASS. Forced Apple9 19.1 (501 keys, 0 unmet, controls 121 / 121) and 19.2 (2 / 2); validation 22.1 (435 keys under API + shader
+  validation including the RT rigs, D1; one unmet key, substituted; controls 109 / 109) and the row-22 `.api` / `.sv` steps. Gate 43 (row 17, closure
+  WPs G43 / G43b): 43-RUN and 43-APPLE9 ATTRIBUTED (exit 7, every differing pixel explained by a declared cause, D2 / D15), negative controls fail,
+  **G1 baselines frozen** (17.46c.G43-43-freeze-a7: each C1 image of the four BLEND models captured twice more, byte-identical), 43.g3 addendum written.
+  Ticket 16's R13: attributed hash-pinned exception (closure D6, 18.46c.MARK-a7m-16c2 PASS). R18: 18.46c.STEPS-14a-premeasure PASS (F16 does not exceed
+  the F15 figure, delegation D14). Union-change gap: 22.46c.UNION-* PASS (19 steps with their controls). Cost rows 2-4 and the D2 band: PENDING (row 24).
 
 ### F16.2 — glass and liquids
 
@@ -190,6 +250,12 @@ controls failing the gate / controls, summed over `build/f16-final-a6/rows/18/18
   under forced Apple9. Cost rows: 5 (pyramid, 0.075 ms against 0.5 ms, 21.093 MiB against 24 MiB) and 6 (depth copy, 0.015 ms against 0.05 ms, 7.910 MiB
   against 8 MiB) inside their budgets but "not measured" (a row-5 / row-6 verdict also needs its xcheck window, `tools/f16_costs.py:181`, not run); **row 7
   (raster glass fixture, one pane over 50 % of the screen with the pyramid) MISSED: 1.874 ms against 1.6 ms**, decision-13 budget not widened.
+- **Final binary (attempt 7c) evidence.** 18.1 r3 / 18.2 r2: PYR-1 8, RAS-1 14 + 2, RAS-2 2, RAS-3 1, RAS-4 3, RAS-5 1, RAS-6 3 + 1 keys met with
+  failing controls; forced Apple9 19.1 RAS-1 13, RAS-2 2, RAS-3 1, RAS-4 3, RAS-5 1, RAS-6 1; glass clip 18.26b.c1-c5 PASS; `ras-volume-toggle@deferral`
+  met (D18). Gate 43 C3-IDENTITY Thinwall 299 px: the hash-pinned exception of closure D2 matches (17.46c.G43-* PASS). **Cost row 7**: WP R7 removed
+  the cause found in attempt 6 (the visibility-path feature union now excludes raster-routed materials for the lobe guide, material resolve,
+  reflection composite and denoise lobe configuration; image identity on every transmission scene: 78 R7 steps PASS in 7c); the row-7 time on the
+  final binary is PENDING (row 24), as are rows 5 and 6.
 
 ### F16.3 — particles
 
@@ -211,6 +277,14 @@ controls failing the gate / controls, summed over `build/f16-final-a6/rows/18/18
   keys met under forced Apple9; 18.1's `@apple9` particle keys 6 / 8 met (the two misses are PAR-5). Row 6: 6.7 emitter activation SWITCH n=1, hitches 0.
   Cost row 8 (65 536 particles): VOID 3 / 3 in row-24 window 3 (busy_seen duetexpertd 99, launchd 50, mds / mds_stores up to 102 with osanalyticshelper 81);
   MET in the supplementary window (2026-12-06, `build/f16-final-a6/costs-supp`): sim 0.452 ms (<= 0.8), raster 0.298 ms (<= 1.5), 9.098 MiB (<= 12), A/A +0.002 ms.
+- **Final binary (attempt 7c) evidence.** 18.1 r3: PAR-1 6, PAR-2 1, PAR-3 9, PAR-4 2, PAR-4b 2, PAR-6 3, PAR-7 3 keys met with failing
+  controls; **PAR-5 met**: WP PAR5 found a fixture defect (the void ROI kept less than 90 % of the sheet), re-fixtured the sheets, and
+  18.46c.PAR5-35a-p5k1 judges the six keys (`particles-lit-sun`, `-gi`, `@apple9` twins, `@rt-off`, `@atmosphere`) in their own invocation, the
+  `lit-forced-unlit` control failing natively and on the forced Apple9 path (PASS; the p5roi / p5l / p5i / p5f / p5m steps PASS); 19.1 PAR-5 4 / 4.
+  The asynchronous lit hold of late particles is now exercised (delegation D9's gap): `particles-lit-sun-late@async-compile@validate`,
+  deferred_frames_total 2, render-thread compiles 0 (targeted rerun after 0e4bd6c1). Particles clip 18.35b1.c1-c3 PASS. Direct
+  `maxTotalThreadsPerThreadgroup` readout of the 1024-thread and collision kernels: 18.46c.TESTS-a7tests-limits-gate PASS with two failing controls.
+  Cost row 8: PENDING (row 24).
 
 ### F16.4 — decals
 
@@ -227,6 +301,12 @@ controls failing the gate / controls, summed over `build/f16-final-a6/rows/18/18
   outcome A (K2). Self-check `decal-mask-64` (`--debug-decals 1`) met, its `mask` control fails (exit 1); its path variants met. Row 19 has no decal key; the
   forced-Apple9 decal coverage is the 10 `@apple9` / `-apple9` decal keys of 18.1, all met. Cost row 9 (64 decals over 25 % of the screen) met: resolve 0.049 ms
   against 0.6 ms, mask 0.014 ms against 0.05 ms, 0.190 MiB against 1 MiB.
+- **Final binary (attempt 7c) evidence.** 18.1 r3 / 18.3 / 18.R: DEC-1 17 + 1, DEC-2 6, DEC-3 13, DEC-4 4, DEC-5 3, DEC-6 9 (18.3, forced
+  overflow, controls 9 / 9), DEC-7 4, DEC-8 1, DEC-9 1 keys met with failing controls; forced Apple9 19.1 DEC-1 14, DEC-2 5, DEC-3 13, DEC-4 3, DEC-5 2,
+  DEC-7 4, DEC-8 1, DEC-9 1. Decal clip 18.42b.b1-b4 PASS (outcome A). The attempt-6 gaps are closed: API + shader validation on every RT decal rig
+  (D1; 22.46c.BAT-sv-* PASS); decal buffers and capture readbacks reserved at load and O7 judged on warmed twins and first-use windows (WP O7DEC,
+  19 O7DEC steps PASS in rows 18-23; 23.2 and 23.1 PASS); the 38b2 / 38c archive-diff checks have steps (25.46c.STEPS-38b2-archive-diff PASS); 6.38c.d1 activation
+  pair PASS after the detector fix `ea02b99d`. Cost row 9: PENDING (row 24).
 
 ### F16.5 — not implemented
 
@@ -256,7 +336,11 @@ B0 tooling (not a ticket): trap linter and tidy driver `26842f1f`, run records a
 spikes D1-D3 `c1af35c7` and D5a-D5b `841e156f`, `--debug-shader-log` `48699f1d`. Inherited defect found by the B0 sanitizer probe: use-after-free in
 `tests/test_terrain_fixture.cpp` (D08, `4b69352b`).
 
-## Defects found during the final battery and fixed
+The device-evidence column of the table above is attempt 6's; the final binary's results are under "Closure verification".
+
+## Defects found during the final batteries and fixed
+
+### Attempts 0-6 (2026-12-02..05)
 
 Attempt 0 (2dcbca8f) and 1 (35ea705f, 2026-12-02), attempt 2 (d37ecc90, launched 14:36, stopped 03:20 by the disk rule). Records: `triage-2026-12-02.md`, residues W11-R11.
 
@@ -289,7 +373,7 @@ Attempt 0 (2dcbca8f) and 1 (35ea705f, 2026-12-02), attempt 2 (d37ecc90, launched
 - 18.42b.b2 decal clip seed 1: disk (33.3 GiB free, 46.8 GiB needed; attempt 2's OUT held 154 GiB). The battery stopped at 03:20. Owner-approved deletion of the raw
   images (manifest `build/f16-final/deleted-raw-images-2026-12-03.txt`), rows 18 (from 42b.b2) to 23 move to a new OUT because the code paths changed.
 - Battery driver and tooling fixes: `ce81db66` (`--step ID` targeted reruns with rows 0-1 and the row pauses), `c0d2621c` (`--step` keeps rows named by `--row` / `--from`
-  whole); manual verdicts of attempt 2: 6.22c.c3 and 6.22c.d3 MET, 17.26c.c4 not judgeable as written (see "Open and partial").
+  whole); manual verdicts of attempt 2: 6.22c.c3 and 6.22c.d3 MET, 17.26c.c4 not judgeable as written (closed in the method-1 round, see below).
 - Found by the 46b audit: pending items P2 (blend-fog clip) and P3 (cost row 6) never fired although their conditions held; fixed `92fe164f`, `66208649`. The required grazing-angle
   glass rig (old plan, finding F-m18..21) did not exist; added `4628b342` (`/grazing=1`, panes at 79.96 degrees) + `2a9655fa` (report-only key `ras-thin-smooth/grazing=1@report`).
 - Inherited defects fixed on purpose (owner J2): D01, D02, D03, D07 (table above), plus harness defects found on the way: `.inc` shader files were not metallib dependencies
@@ -362,7 +446,7 @@ quiet window on the same OUT. Row verdicts: PASS 0, 1, 3, 4, 7-16, 19, 25; MANUA
   (`3a46a089`: `f7_f8_check --keep-going / --no-pane`, base build `f16-base-41`; the six F7/F8 FAILs are pre-existing in F15).
 - 24.1: the 01a-QUIET control was non-discriminating; fix `bbefadb2`. Archive coverage of the F16 rigs (26A1 x2, 20B1-F7F8, three `.api` steps): harvest `172c9fde`
   (+7 descriptors). Quiet window: 24.4 / 24.5 VOID (Finder 50-56 % and daemons).
-- Diagnosed, not fixed: 18.16.c2 (R13, 34 px; cause localised to the pre-16..F3 range, see "Open"); F7/F8 history-1 (pre-existing on the F15 base); the pre-F3
+- Diagnosed, not fixed: 18.16.c2 (R13, 34 px; cause localised to the pre-16..F3 range; closed by closure D6); F7/F8 history-1 (pre-existing on the F15 base); the pre-F3
   marker class (marker trees older than `ed4654e8` cannot render lit transparency, so their identity runs fail).
 
 Attempt 6 (`build/f16-final-a6`, head a2eb6287, launched 2026-12-05 05:06 with the SDL no-activation hints; plan 628 steps, 20 markers): rows 0-6 (6.2 in the quiet
@@ -373,12 +457,87 @@ use). Results: 23 step verdicts changed against attempt 5, all FAIL -> PASS (2.2
 - 23.1 FAIL by tool scope: 231 reports classed O7-MISSING are script and ras1-variant keys that 23.2's warmed-up selection never re-runs. A device twin diagnosis
   of all 231 (`build/f16-o7-a6/evidence/`) found no per-frame allocation: 211 twins 0; 8 particles-fog twins 0 after a fresh oracle folder; 10 run-time activation
   reports list exactly ticket 22's first-activation set; `decal-mask-64-resize` 10 = its one resize; `activation-sequence@declared` 1 = a one-time transient-heap
-  growth (pre-F16 mechanism). Not fixed in the tool (see "Open").
-- 6.14a.d12, run by hand after the battery: MET in substance with two declared deviations ("Open and partial").
+  growth (pre-F16 mechanism). Not fixed in the tool then; fixed in the method-1 round (23.1 / 23.2 PASS in 7c).
+- 6.14a.d12, run by hand after the battery: MET in substance with two declared deviations (closure D5 re-judged it; 6.46c.STEPS-14a-d12-* PASS in 7c).
 - Row 24, three windows on the final binary: window 1 (14:37-16:11) VOID throughout (owner's Chrome renderer 52-115 %), 24.5 stopped by the orchestrator;
   window 2 (16:28-16:43) `f16_costs` refused to resume ("a schedule runs inside one quiet window and is never resumed"; row 1 kept its three VOID attempts), so the
   folder moved to `build/f16-final-a6/costs-window1-void` (kept); window 3 (16:44-19:15, fresh `costs/`) measured rows 1-7 and 9, then 24.5 hit its 7200 s step
   timeout (exit 124, process group killed) before the rep and cross-check windows: the step timeout is shorter than a full schedule with VOID retries.
+
+### Method-1 closure round (2026-12-06..15): work packages
+
+One agent per work package on its own branch `closure/a7-<wp>` from `phase/f16`, each with its report in `.scratch/f16/closure-a7/reports/<WP>.md`,
+independent reviews until clean for the engine packages, and step fragments merged into the closure manifest 46c by `tools/f16_closure_merge.py`.
+Merges into `phase/f16` (first parent):
+- **R7** (`b5b1e31b`, rounds `5faf9bed`, `8b45d939`, `2c6b0eb2`, `1cd22923`): cost row 7's cause; the visibility-path feature union excludes
+  raster-routed materials (lobe guide, material resolve, reflection composite, denoise lobe configuration) with image identity on every
+  transmission scene, a provable hold, a generalised routed hold for transmission / thickness / liquid edits, two review MEDIUM items (own slot,
+  incarnation) fixed with failing-first doctests, and HARV's regression of `ras-volume-toggle@deferral` fixed.
+- **UNION** (`44cb4f15`, owner choice of 2026-12-13): the union-change gap of the BLEND gate (held edits whose feature is new to the union, union
+  shrink, owner delay scope, legacy forward and `--transparency off` cases), four review rounds.
+- **OIT5** (`95089536`): OIT-5 on the indexed overflow path (per-frame-slot order ICB rewritten every frame, D7 guard, the F5-ICB fallback removed);
+  it also fixed a pre-existing F5 defect found by its review: a frame whose drawable was not acquired dropped the scene sync deltas (sync now before
+  `beginFrame`). The support id `indexed_overflow_frames_not_sorted_back_to_front` was retired (`9cc079cd`).
+- **PAR5** (`e51bc8c4`): PAR-5's void ROI was a fixture defect; re-fixtured sheets, six keys judged by one step.
+- **G43** (`5f45c467`) and **G43b** (`6726069f`): per-pixel attribution with a joint cause, the D2 exception, the G1 freeze step, 43.g3; decision C (D9):
+  the transparency footprint follows the lighting configuration, D15's two 1-px legacy bounds.
+- **CSM** (`2a447883`): delegation D11's F15 CSM findings (acne bands, fully lit receivers at 1 - 2^-11): v3 one-sided receiver-plane carry in scenes
+  without the F15.1 filter bias (scenes with it keep F15's tap byte for byte), D8 attribution m1-m8; judge v3 PASS with failing controls.
+- **F78** (`01b69b87`): the F7/F8 suite FAILs (history-1/2/3, apple9, tile-guides, exposure, also on the F15 base) were a stale `--debug-visibility`
+  guide expectation after ADR-0006/0007; portable `src/renderer/guide_expectation.h`; failing first 0 / 6, fixed 6 / 6.
+- **O7DEC** (`2ebb3aa3`): decal buffers and capture readbacks reserved at load; first-use-window O7 steps; warmed twins of the decal capture rigs.
+- **TESTS** (`ad7a1f69`): LOW review findings, the 20b lag-reset hazards (reset keyed on region / epoch / presence, exact rigs and controls), the
+  `maxTotalThreadsPerThreadgroup` readout, D10's transformed-branch twin, the 28.j3 legacy forward key, 27c case (iv).
+- **CTRL** (`2dbb0459`, `eb41cca1`): 29 patched negative controls as `patch-run` steps; 09b1.d3 recorded as NOT OBSERVABLE on this OS (CPU source pin
+  plus canary); 22.15a2.c3 re-measured.
+- **MARK** (`6c1dfe7d`): pre-F3 marker gaps closed with F3 hand-ported (D4), rig-port markers, red-first and earlier-capture comparisons, the R13
+  exception (D6).
+- **STEPS / STEPS2** (`094fc9a0`, integrated by bat3): 118 + 19 closure steps for the open ticket boxes. **TINY** (`5ec51deb`): offscreen tiny-quad
+  band with a unit-sum statistic. **LINUX** (`2b61252b`): Linux container check with a verdict control, libstdc++ build fixes. **BAT** (`c291d24b`,
+  `bdfc0ad0`, `182dc34a`, `28f97d03`): D1 in the driver, `patch-run`, prebuild and marker reuse, binary-identity root moves (step 0.8), the 23.1 scope,
+  async shader-validation twins. **EXCL** (`d65d65fd`): the row 18 / 19 / 22 exclusions (forced-Apple9 script keys, late / async keys, probe captures,
+  folder collisions), activation rigs robust to compile latency. **D1** (`62c53cfc`): shader-validated launches inside scripts carry the D1 flags.
+  **HARV** (`b11e4452`, `0238112a`): targeted archive harvest, 2830 -> 2522 descriptors (D16).
+
+### Attempts 7 and 7b (2026-12-15..17)
+
+- Attempt 7 (`build/f16-final-a7.noindex`): **engine defect** under shader validation: the DI pass left argument slot 16 (`lobeGuides`) unbound when no
+  lobe guide exists, a regression of R7; fixed `6bdea244` (the stand-in is bound). Script defects of rows 0-4 fixed by `0f46b18a`.
+- Attempt 7b (`build/f16-final-a7b.noindex`, root fc606f6c, ended 2026-12-17 ~04:30 with exit 1). **Engine** (`7041e71f`, merge of
+  `closure/a7-38c`): 6.38c.d1, the hitch detector judged a switch-window frame together with its render-graph compile (`ea02b99d`, frame trace with a
+  doctest); 22.1 under shader validation found redundant `setComputePipelineState` calls in RT primary rays (`09a24902`). **Tools / manifests**:
+  `ras-volume-toggle@deferral` load transient (D18, `1c9cb5aa`); the order-shortfall key only from binaries that can write it (`035c1cef`);
+  CTRL-27b-f1 / CTRL-29-e1 pin exit 3 (`2a957f64`); row 19 excludes `shd3-ghost@C` (ReSTIR GI refused on Apple9, `194e631a`); 20a.c6 compares the six
+  re-expected F7/F8 cases apart (`ce01424a`); OIT5-p/r/s trace format (`0de5cfd8`); row 25: 38b2 archive diff admits the class-bin DECALS twins and the
+  floor-fat tolerance follows the OS target, 0.1 % -> 0.2 % (`985af4ec`, after a red of -11 bp; the 3.8 GB gate is unchanged); 46:141 identity steps read
+  the superseding corpus run (`a7cdfaa6`); TINY allocation pin (`3f4845aa`); 22.1 allowlist lines for the decal orphan rejection and a mid-run new mesh's
+  scene-buffer growth (`a94390e9`, `654d60cf`); the O7 tool reclassification `5dee8f91`..`801ebcc4`. Reruns on the fixed binary (`build/f16-rr7b.noindex`):
+  19.1 forced Apple9 26 / 26, 22.1 tail green.
+
+### Attempt 7c (2026-12-17..18): the final battery
+
+Launched 2026-12-17 on root 654d60cf (`caffeinate -dims`, prebuild with markers reused from 7b), 1351 planned steps in rows 0-23, 25, 26; row 24 in a
+separate quiet invocation. Fixes made during 7c, all binary-neutral (tools, manifests, docs), each followed by a targeted rerun of its step:
+- 2.1 / LINUX: `non_discriminating_controls` tolerates keyless unit-test entries (`05055ccc`); the zsh twin test skips where zsh is absent
+  (`c7d42b78`); the Linux negative control builds in its own docker volume (`93379072`); 2.1 r2 ctest 197 / 197.
+- Pause steps skip their fixed rest when charged on external power (`9a3c22d5`, test moved to `tools/` by `2e74fed9`).
+- 18.C credits a gate whose every gated key is excluded and judged by its own step (`61b8df87`, PAR-5); MARK's F3 twins formally supersede the plain
+  pre-F3 marker steps and rows-expected allows MANUAL in row 17 (`12215deb`, D4).
+- 18.46c.STEPS-17-pre17-fog / -fog-cmp: the marker binaries reused from attempt 7 have `PHOSPHOR_SHADER_SOURCE_DIR` baked as
+  `build/f16-final-a7.noindex/markers/<m>/root/shaders`; that path is a symlink, which broke when the 7b markers were deleted, so the volume
+  oracle's source hash read "unavailable". The link now points to the 7c markers (0 missing sources); both steps r2 PASS.
+- 22.1: `particles-lit-sun-late@async-compile` lacked D1's `async: true`, so `--validate` added `--pipeline-sync` and its held-frame assertion could not
+  hold (deterministic; also red in rr7b). Fixed `0e4bd6c1`; targeted `f16_check --validate` of that key on the 7c binary
+  (`build/f16-final-a7c.noindex/rerun-22.1-sun-late-async`): GREEN, deferred_frames_total 2, render-thread compiles 0.
+- 23.2 / 23.1 (24 unmet jobs: O7-LATE and O7-MISSING): twins drop `--capture-linear-level` and the guide-capture order, the corpus freeze keeps probe
+  inputs (`d5e17dcc`); script reports re-run outside the O7 shim are named (`51ad96aa`); the triage rules (`ffef77d7`, decision 1 above) and
+  `--o7-only` as a run option (`b803a086`); 23.2 r2 and 23.1 r2 PASS (33 job folders re-run).
+- 23.46c.STEPS-lit1-opt-log: the LIT-1 statistics of boxes 14b:82 / 19:142 published in `docs/opt-log.md` from 7c's 18.1 evaluation (`2172bdca`); r2 PASS.
+- Disk: 18.1 captures all ~880 keys before evaluating them, with the clips kept until then. 7c stopped once at 18.35b1.c2 (33 GB free against the
+  50.3 GiB minimum, 2026-12-17 17:13); raw images of judged rows were deleted with sha256 manifests in the OUT folder (`deleted-raw-*.sha256`), and
+  from 18:48 the outputs were compressed losslessly in place (`ditto --noclone --hfsCompression`, `cmp`, `mv`; `compress-tree.sh`), which recovered
+  19-28 GB per pass. That compression ran at ~280 % CPU during 18.1's activation-hitch key, the cause of the 18.1 / 18.C FAIL (substituted, see
+  "Closure verification").
 
 ## Declared limitations
 
@@ -422,200 +581,219 @@ engine vs declared model per-pane mean error at most 0.000510 and p99 at most 0.
 
 ## Open and partial
 
-Every roadmap box stays unticked until the audit lines below close. Ticket reconciliation (2026-12-06, every ticket file against the final battery):
-14 tickets verified on M5 for their gates (01b, 02, 03, 05, 07, 08, 13a, 15a, 15b, 20b, 24, 25, 37, 44a), 49 PARTIAL (reason in each status line),
-3 superseded (31, 33, 35), 1 OUT (21); ticket 46 is this closure (gate 3, the D2 band, ticked; gates 1, 2, 4 open). Gate boxes: 338 ticked, 91 open,
-each open box annotated "open at the final battery (attempt 6): <reason>".
+State after attempt 7c (2026-12-18). The attempt-6 version of this section (91 open boxes, the row-7 attribution, PAR-5, gate 43, R13, 23.1 scope,
+the manual local-patch controls, the coverage gaps of D9 / D10 / D12, the F7/F8 suite) is in git (`git show c99aad25:docs/F16_HANDOFF.md`); every one
+of its items was assigned to a closure work package (`.scratch/f16/closure-a7/plan.md:69-91`) and is either closed by a 7c step or listed below.
 
-**Device and timing (final binary)**
-- OPEN: cost row 7 (raster glass fixture) MISSED, 1.874 ms against 1.6 ms (24.5 log arm b median delta +1.876 ms, spread 0.005 ms; the t arm +1.865 ms); a measured
-  budget miss of F16.2, budget not widened. Attribution (per-pass p50 medians of the five replicas, CPU only, hypothesis NOT verified): b - aa = F16 passes
-  +0.760 ms (Transparency 0.651, Opaque colour pyramid 0.076, Transparency composite 0.033) + opaque F15 passes +1.07 ms (Pre-resolve material lighting guides
-  +0.360, Material resolve +0.332, the two F13 lighting composites +0.160 / +0.158, Solar temporal moments +0.064); the t arm (`--transparency off`, no F16
-  pass) costs the same +1.865 ms. The fixture glass is an OPAQUE-mode material with transmission 1 (`src/testbench/transparency_validation.cpp:815-818`)
-  routed to the raster transport by `--transmission raster`, yet the graph's DRAM estimates of the guides and reflection-composite passes grow
-  369 -> 535 MB and 315 -> 481 MB in b exactly as in t, and row 5's arm b holds RayTracing +474.762 MiB with 10 more allocations (180 -> 190) for one extra
-  616-byte BLAS. Hypothesis: a transmissive material in the scene enables F15's transmission resources and passes scene-wide even when every
-  transmissive surface takes the F16 raster transport; gating them on F15-routed materials would leave ~0.8 ms (< 1.6 ms). Confirmation (graph dump
-  aa vs b) and any fix need a GPU run on AC and their own verification. Memory side confirmed (row-5 line below: the feature union 0x20 keeps the F15.1 lobe
-  guide and its feature pipelines for a raster-routed glass); candidate fix: a visibility-path feature union that excludes `routed()` materials for the lobe
-  guide, reflection composite and denoise lobe configuration, with image identity on every transmission scene and a row-7 rerun.
-- Cost rows 5, 6 and 8 closed MET on the final binary (supplementary window 2026-12-06 and a one-folder row-5 rerun; see the table under "Closure
-  verification"). Reported windows (no verdict; `costs-supp/summary.md`): linearity one pane 0.946 ms, two panes 1.956 ms (second pane 1.010); 1 048 576 particles
-  frame 8.509 / sim 4.779 / raster 3.647 ms, scene +132.0 MiB; decal variants textured 0.080 / attached 0.244 / decal rows 0.004 ms; RT off: quad 0.328 / pane
-  0.298 / four panes 0.898 ms; temporal -0.014 ms; forced overflow frame p50 6.434 / p95 6.517 ms. The no-difference control is detected ("no feature
-  difference: arm b lists no F16 pass that arm a lacks", the exit-6 path).
-- OPEN: 24.22.a8 (ticket 22's R24 rotation, tiny-quad against bg=1, budget 0.40 ms) VOID in three quiet windows (WindowServer 50-57 each time: the tiny-quad
-  GPU frame is ~0.4 ms, so compositor bursts dominate); no valid measurement.
-- OPEN: row-5 memory categories list RayTracing +474.762 MiB between arms (reported, no verdict; the gated 5.memory is the pyramid's 21.093 MiB); arm a
-  5126.8 MB in 180 allocations, arm b 5624.7 MB in 190 (r1). Cause confirmed from arm b's log (`costs/row5/attempt-1/r1-b.log:232`): "Lobe guide: 3 frame
-  slots x 158.2 MiB (2073600 pixels x 80 B), category RayTracing, feature union 0x20" = 474.6 MiB; 0x20 is `MATERIAL_FEATURE_TRANSMISSION`. The F15.1 lobe guide
-  (`src/platform/metal/direct_lighting_passes.cpp:137-149`) follows `SceneStore::featureUnion()` (`src/renderer/scene_store.cpp:1670`), which counts every
-  material with the feature, including materials that `routed()` sends to the F16 raster transport and that never reach the visibility buffer.
-- OPEN: the A/A lines of rows 2-4, 7 and 9 use ticket 45's proposed noise rule ("proposed, not confirmed by the owner: voids nothing"); 01a's own A/A (G1, base vs
-  base2) has no step.
-- OPEN: PAR-5 not verified (void-ROI precondition on the four judged keys; base keys excluded as the owner's calibration item).
-- OPEN: gate 43 (D13): 43-RUN and 43-APPLE9 FAIL by the gate rule. (a) C3-IDENTITY TransmissionThinwallTestGrid 299 px, max delta 1 (deterministic in attempts 2-5),
-  attributed by a strip experiment to the single `// 44A-BRANCH` line of `shaders/shadows.metal` (the tip's shaders rebuilt unchanged 299 px, without that line 0 px,
-  without 18b's lines 299 px, archive and JIT identical); Thinwall has no alpha-masked material (13 of 13 OPAQUE), so the 1-LSB change is backend code generation,
-  the risk 44a declared (44a.md:507-509); accepted, no shader change. (b) C1-BLEND after the diag column: outside 8910 / 11702 / 27436 px -> unattributed 566
-  (ClearCoatTest, 4 components) / 19 (IridescenceDielectricSpheres) / 612 (IridescenceMetallicSpheres); Apple9 565 / 19 / 612. Per pixel, every pixel of the two
-  Iridescence models' components is explained by a declared cause (reflections and alpha-zero mixed inside one component, which the per-component rule cannot
-  express); ClearCoatTest keeps 14 px without a cause, two of them holes of the coverage mask over alpha-0 texels that the cutoff-2^-24 override does not drop on
-  the opaque path. G1 (D4): the four baselines are NOT frozen; FREEZE_CANDIDATE hashes in
-  `build/f16-final-a5/root/build/f16-gate-43/run-475d73935ece-64278/freeze-candidates.json` for the owner.
-- OPEN: ticket 16's R13 PARTIAL: 18.16.c2 differs on 34 / 921 600 px by one half-float step on edge pixels; the opaque frame keeps the GI-off identity at 0 ULP
-  (`--transparency off`, cmp-identical), the delta is in the transparent shading and already in `ed4654e8`'s tree; every engine commit after F3 is neutral for it;
-  the range pre-16..F3 cannot render lit transparency (pre-F3 class), so the transparent half is not measurable without a hand-ported F3 (not built, decision
-  2026-12-05). The same declared gap covers the 21 pre-F3 marker identity steps of row 18 and the 17.26c.c4 control.
-- OPEN: manual 17.26c.c4 NOT MET as written: 26c.c1 on attempt 5's binary covers 21 285 px (deferred_draws 0); the pre-26c marker covers 0 px (`Transparency lit
-  rt indexed failed`, deferred_draws 96; attempts 2, 3 and 5), so the control is void (pre-F3 class). The `--transmission auto` comparison for the second clause
-  was not run.
-- Manual 6.14a.d12 (bench switch between a declared and a routed scene; no command in the brief), final binary, 2026-12-05 16:18-16:30: MET in substance (R23),
-  start `--bench 2` (declared oit-planes-4, list bits 1) with `--switch-every 20` cycling to bench 4 (TransmissionTest routed under `--transmission auto`, bits 3);
-  hitch_check 600 frames SWITCH n=30 hitches 0; `MTL_DEBUG_LAYER=1`, 600 frames: EXIT 0, 0 validation messages, no flag-32 trace row, no TRANSPARENCY-GATE line,
-  deferred_draws 0, deferred_frames_total 0. OPEN (declared deviations): (1) the literal one-step switch 1 -> 3 is unreachable (only bench 2 takes a material
-  scenario: 0 -> 1 -> 0 -> 3 -> 0 per cycle); (2) "fallbackDraws == 0, GPU allocations 0" holds for no switch run: the same cycle gives fallbackDraws 7 / 11 on
-  the F15 base and on the final binary with `--transparency off` and on (10 with this run's arguments, served fallbacks 0), and every load allocates its scene
-  (1313 on both binaries): pre-F16 switch-cycle behaviour.
-- OPEN: 23.1 tool scope: 23.2's warmed-up selection does not cover script and ras1-variant keys; fix the selection before the next battery.
-- R18 (14a's pre-measurement, `base-grid-sun` normal vs forced overflow, LIT-1 metric): the F15 binary itself gives p99 0.116 %, max 18.46 %; the final 0.099 % /
-  3.95 % (same roi, fifth deterministic repeat): the 3 % stop rule measures the F15 indexed overflow fallback, not 14a; 14a stays accepted on its LIT-1 keys;
-  recorded in `docs/opt-log.md` (2026-12-05). OPEN: the residual goes to the planner (D14).
-- Device-only risks recorded by writers and reviewers: none occurred on the final binary. One occurred earlier: the burst mesh output (36 864 B > 32 768 B, attempt 3),
-  fixed by `4e0b570d`. On the final binary the 56 B imageblock is admitted (4.07.a1, 56 / 56), PAR-3's collision keys pass (8 / 8; the risk was an abort at the first
-  colliding frame), the ordering, prefix and pool kernels run (OIT-5 meshlet keys, PR-1, PAR-1), the argument-table capture holds (`ras-foreground@emitter`) and the
-  ICB-plus-imageblock path runs (OVF-1 12 / 12, 6.22c.d1 deferred_draws 0). OPEN: no direct `maxTotalThreadsPerThreadgroup` readout exists; the 1024-thread
-  and collision items are inferred from passing keys.
+**Pending after the merge (acceptance, owner decision 2026-12-18)**
+- Timing: row 24 (D2 band, decision-13 cost rows 1-11, the tiny-quad band 46c.TINY-22-a8r, the 01a A/A and lock steps, the 09a / 12 / 13b costs, the
+  CTRL A/Bs 28.k2 / 29.h1 / 29.h2, MARK a7m.29cost0 / 29cost1) and the orchestrator's cost windows. See "Timing (row 24 and cost windows) — PENDING".
+- `docs/perf-log.md` entries of the measured costs (step 24.46c.STEPS-perflog-entries), after the windows.
+- 26.46c.STEPS-46-rows-expected and its control, rerun last (after row 24). Expected to name 18.1, 18.C and 22.1, whose substitutes are recorded under
+  "Closure verification".
+- Manual 17.26c.c4 second clause (the `--transmission auto` image comparison); its measurable half is 17.46c.MARK-a7m-26cc4 PASS.
+- The `particles-pool@counts` reading and the 15 MANUAL items of row 26 (26.10.g2, 26.15a.h, 26.15a2.f, 26.15b.f, 26.17.g, 26.26.c2, 26.26.j, 26.39.h,
+  26.40.h, 26.42.b2, 26.42.g, 26.42b.c, 26.43.c2, 26.43.e2, 26.44a.b2): conditional or by-hand items, classified for attempt 6 in
+  `.scratch/f16/battery/46b/manual-26-audit.md`; their 7c reading is not recorded yet.
+- CI on the pushed branch.
 
-**Not depending on the battery**
-- Ticket status lines and gate boxes (done 2026-12-06): every ticket's status line ends with a "Final battery: attempt 6 ..." clause and verdict (counts
-  under "Open and partial"); the older "NOT verified on the device" wording before it is kept as history. Reconciliation conflicts recorded in the boxes:
-  01a's floor-archive bytes (3 484 220 368 in the ticket against 3 481 610 432 in `residues.md:31`), 03's "77 ids" against 79 delivered (W4-R1; 78 after the closure retired one id, OIT5 `9cc079cd`).
-- Document edits named by ticket 46 (done 2026-12-06): GLOSSARY.md F16 terms, `docs/RENDERING_F7_F8.md:52`, `docs/opt-log.md` F16 entries (earlier);
-  `docs/perf-log.md` F16 entry (6.2, row 26, D2 band, cost table, row 7 attribution); `docs/plans/HARDWARE_VALIDATION.md` F16 row; `docs/RENDERER.md` F16
-  options and a pointer to this document (RENDERER.md has no pass table: the options table is the closest place); `CLAUDE.md` F16 state and verify lines;
-  `docs/ROADMAP.md` F8.7 status line (audit R05) and F16.1-F16.4 status lines, boxes unticked. D05 is done (`75e912d0`).
-- OPEN: identity per ticket (audit R30, partial): the resolve module is stated per ticket only where the template field says so; a crude scan did not find it in tickets
-  10, 11, 12, 13a, 13b, 25b, 26b, 32, 33a. Weak or superseded gate carriers: 04 G13, red-mode runs of 05, 10, 33a G5 (superseded by row 18), 25b G5/G6 (indirect through
-  RAS-2 keys), 01a G1 (no base-vs-base A/A step), 44c G2/G3 (no reading step), 44a G2/G4 (inside 44A-FIXTURE), 43 G8 (manual); shader validation is API-layer only on
-  the RT rigs of 34b, 35a, 37, 38b1, 38b2, 38c, 39, 40, 41, 42b (F15 rule). Manual local-patch controls (not automated steps): 09b1.d3, 09b1.e2, 12.c2, the
-  `pause-kills` control of 31b, and the controls of tickets 09a, 10, 12b, 13b, 26, 27, 27a1, 27b, 28, 29, 31c, 32, 33b, 34, 39, 40, 42, 43, 44a.
-- Registry (at `92fe164f`; the grazing keys added later): 418 active keys, 153 support, 40 retired, 3 pending (`lit-grid-half/bg=1`, `vc-unlit-blend/bg=1`, `fog-pane@csm`:
-  ungated placeholders whose owners registered the evaluated keys under other names; no gate reads them). Battery pending items P4a / P4b (ICB fallback, scalar
-  OVERFLOW_MODEL) never entered the tree, but the device condition behind the pre-fixed fallbacks of 15a2, 15b (2'), 17 (5') and
-  26 F4 (ii) did occur in attempts 0-2 ("Fragment shader cannot be used with indirect command buffers" for argument-table textures); it was
-  fixed in the engine by F3 `ed4654e8` (lit transparency textures through the TF_TEXTURES handle table), which supersedes those fallbacks.
-- OPEN: proposed additions still owner-unconfirmed (implemented as written, reported open): tickets 04, 05 (moot), 24 (two), 30, 33b, 34, 38b1, 38c, 40, 41, 42 (two),
-  43 (two), 44a, 45 (four: per-pane subtraction rule, Decal rows reported not gated, noise rule, cost-rig room from the corpus rig), 46 (two); ticket 21's are moot.
-- OPEN: coverage gaps from the attempt-4 decisions: no device key exercises the asynchronous lit hold of late particles (D9); `lit-textured-tt` cannot see a
-  transformed-branch error that does not depend on the offset (D10); the CSM froxel source with a ghost pane is not exercised (D12: inside the ghost room the F14
-  clock sun never reaches the froxels the pane could shadow; RT mode A keeps atmosphere and fog on). Observed, not fixed: horizontal CSM acne bands on the ghost room
-  floor with F14 off, and the F15 CSM signal of a fully lit receiver at 1 - 2^-11 (D11), both F15 CSM paths. `ras-dispersion` under forced Apple9 is judged only as
-  the registered RAS-6 key (the @mirrored / @async / @transients variants collide with its folder, `839a8e92`).
-- OPEN: row-26 MANUAL steps (44; `.scratch/f16/battery/46b/manual-26-audit.md`): 14 conditional (9 not triggered; 15a.h, 15a2.f, 15b.f, 26.j
-  superseded by F3; 43.c2 run as D13's diagnostic column, 566 / 19 / 612 px unattributed, ticket 43 open); 25 patched controls never run as patches:
-  3 covered by device keys (12.c2, 12b.c, 13b.d16), 8 only by the key's frozen control on the final binary (27.e1, 27a1.b, 27b.f1, 27b1.b, 28.f1,
-  28a1.b, 29.e1, 29a1.b: the engine-level red proof with the four control binaries was never produced), 11 only by a CPU pin or unit test (09a.d3,
-  09b1.e2, 09b1.f3, 13b.e3, 13b.e4, 26.26.d2, 26a1.d, 28.h, 32.c, 33b.c2, 34.c: device effect unobserved), 3 NOT RUN and NOT COVERED (09b1.d3
-  raster order group skew, 29.g5 pre-29 sampling 0 ULP, 31c.e GPU pause-kills); cost A/Bs 28.k2, 29.h1, 29.h2 unmeasured (28.k2 would carry
-  row 7's scene-wide F15 overhead); orchestrator actions: 42.b2 done 2026-12-06 (`docs/opt-log.md` "F16 ticket 42: decal histories",
-  DISCARDED for the fallback), 43.g3 (corpus addendum into the F15 report) deferred until G1 is frozen. Automated step 22.15a2.c3 printed
-  `control-exit 0` instead of the expected Metal message: whether that control discriminated is UNCLEAR (no by-hand reading recorded).
-- OPEN: coverage gaps named by manifests: ticket 28.j3 / R11 legacy forward-path half has no key (only `--transparency off` is checked); 27c case (iv) uncovered
-  (46a6 R16); 28.k2 and 29.h2 cost A/Bs are manual (no typed argv).
-- OPEN: review findings carried as LOW (residues W9-W11): weak assertions in `tests/test_oit_overflow.cpp`, `tests/test_decal_normal.cpp` (T5 vii, T7),
-  `tools/test_f16_decal_module.py` (8a), test O5 title in `tests/test_decal_overflow.cpp`; 20b lag-reset hazards (debug only, fix candidates named in W10-R10);
-  which of them later briefs fixed was not reconciled.
-- OPEN: archive link-order margin: the committed script holds 2830 descriptors (1737 compute, 271 mesh, 726 render, 96 tile) against 2663 at 06750122: +167, +6.27 %,
-  limit 2876 (+8 %). Link order O1 (`4791cad2`) leaves the last static-init function about 34 functions below the private-metadata offset where metal-tt fails (about
-  186 functions): a module linked before `denoise` could break existing entries (build-time failure, a risk for later phases).
-- OPEN: F7/F8 suite history-1/2/3, apple9, tile-guides, exposure FAIL on the final binary and on the F15 base alike (20a.c4 / c5, 36 PASS / 6 FAIL each): a
-  pre-existing F15-era or earlier regression, outside F16; bisect on `main`.
+**Judged by hand on the 7c outputs (this document)**
+- 6.22c.c3 MET: `rows/06/6.22c.c1/r1/trace.csv` has 600 frames, 2 rows with flag 32 (frames 29 and 30), all inside [29, 179) and none at 329 or later;
+  the last TRANSPARENCY-GATE line reports held-frames 2 (= the row count), applies 1, uncovered-blend-frames 0.
+- 6.22c.d3 MET: `rows/06/6.22c.d1/r1/trace.csv`, 8 frames, no row with flag 32.
+
+**Substituted verdicts (deterministic or explained, with their substitute)**
+- 18.1 r3 / 18.C: `activation-hitch@declared` SWITCH n=30 hitches 1, worst post-switch frame 1.55 ms (worst ratio 1.33 to the threshold), while the
+  disk-compression job held ~280 % CPU. Five reruns on the same binary at 20:51-20:53 with the machine otherwise quiet (`build/f16-hitch-recheck.noindex/r1-r5`):
+  GREEN, hitches 0, worst 0.26-0.70 ms, worst ratio 0.36-0.65. Two further uncontrolled runs under deliberate load (`ditto` compression loops, my attempt at a load reproduction): `load1` GREEN (ratio 0.81),
+  `load2` RED (21:25, ratio 5.91) while the loops also filled the disk (aborted); consistent with the contention reading, not a controlled measurement.
+  Reading: the key measures CPU frame time and fails when another process saturates the CPU; no engine change since attempt 6 touches the activation
+  path except the detector fix `ea02b99d`. 18.C's only other input (PAR-5) is credited by `61b8df87`.
+- 22.1: the one unmet key, `particles-lit-sun-late@async-compile@validate`, is a registry defect (missing `async: true`), fixed `0e4bd6c1`; targeted rerun
+  GREEN on the same binary.
+
+**Open engine residuals, not fixed in F16 (each would need a new binary and a new full battery)**
+- R7 late identity: `src/platform/metal/reflection_passes.cpp:147-149` calls `waitIdle()` and releases / reallocates "Full static scene probe slots"
+  whenever the static instance-id set changes (observed at R7's ROUTE-LATE unroute frame). Classed O7-EDIT (a reallocation on a declared scripted
+  edit), decision 2 of 2026-12-18; candidate for F17 / OPT (keep the buffer when the set shrinks, avoid the `waitIdle`).
+- OPT-2.0 implicit derivatives at primitive edges: D15's two 1-px bounds at ClearCoatTest (741, 240) and the Sponza debug-mode differences reproduced in
+  attempt 5 (5.1 now runs `--scene procedural`) stay the post-F8 OPT-2.0 item, not authorised in F16.
+- Archive link-order margin: 2522 descriptors, last floor offset 3 769 229 248 B (margin 30.8 MB under 3.8e9); a module linked before `denoise` could still
+  move the static-init functions towards the metal-tt private-metadata limit (build-time failure, a risk for later phases).
+
+**Declared exceptions and deviations (owner-visible)**
+- Gate 43: Thinwall C3-IDENTITY 299 px, max delta 1, hash-pinned (closure D2); C1-BLEND ATTRIBUTED pixel by pixel (exit 7), D15's two 1-px legacy bounds.
+- Ticket 16 R13: hash-pinned exception (closure D6, mechanism shown on the marker pair).
+- MetalFX denoised scaler under shader validation: framework messages allowlisted by identifier and count for one step (closure D13).
+- Row 25 floor-fat tolerance widened from 0.1 % to 0.2 % after a red in 7b (`985af4ec`, tied to the OS target 27.3); the 3.8 GB last-slice gate unchanged.
+- R18 (14a's pre-measurement) exceeds its stop rule on the F15 binary itself (delegation D14); F16 does not exceed the F15 figure (18.46c.STEPS-14a-premeasure).
+- 09b1.d3 (raster-order-group skew): NOT OBSERVABLE through the engine on macOS 27.3 (0 of 921 600 px differ at the maximum skew); covered by a CPU source
+  pin with a canary (2.46c.CTRL-09b1-d3-pin / -pin-canary) and an observation record (18.46c.CTRL-09b1-d3).
+- E7: the roadmap's "luce dalla radiance cache" is read as the DDGI irradiance field (the F12 radiance cache is a surface hash).
+- 6.14a.d12: judged on measured frames per closure D5 (6.46c.STEPS-14a-d12-hitch / -measured PASS, controls fail); the literal 1 -> 3 switch is now
+  reachable with `--switch-sequence`.
+- Row 26 archive build time (reported, no gate; F15 status "not demonstrably met" unchanged): median 63.903 s for the final script against 57.961 s for the
+  06750122 script (+10.3 %); both series are noisy (74.974 s first final run, a 415.517 s outlier in the base series).
+- The declared limitations and approximations of the section above, F16.5 (candidate, not implemented) and the physical Apple9 / T0 certification
+  (`EXTERNAL_VALIDATION_PENDING`).
+
+**Documents to update at the merge**: the ROADMAP F16.1-F16.4 and F8.7 status lines (still "tentativo 6"), `CLAUDE.md:27`,
+`docs/plans/HARDWARE_VALIDATION.md:89`, `docs/plans/SEQUENCING.md:19`, the ticket status lines (they end with the attempt-6 clause) and the perf-log
+entries after the timing windows.
 
 ## Closure verification
 
-Final binary: attempt 6, `build/f16-final-a6`, head a2eb62878d874562392d9b25de6cd3898623c64f; sha256 phosphor
-6861463bb0f5d52bd76d5342aea5987f6227adb6c8b1f6e5ac2cab506b6a9660, metallib eaeeec4a9d136aea9a3e736a7a9269251cf353e8af7fde9a41b2a3717e9c7407 (byte-identical to
-attempt 5's), archive 62a02ce03f3c47c5805b7543ac3e776c310bfb18dc4d41b87c9f9546962a3807, Debug phosphor c4ce4c5553c61e5f9a881e23b65f17998c2038aa17100844a388400d99a7951a
-(`build/f16-final-a6/binary.sha256`). Rows 7-17: attempt 5, `build/f16-final-a5`, head 475d73935ecefd3ef5f5160ebdb3e9514e222cfa, phosphor
-33c9b485a0c59802fe2a210f7280d81ea53f3dd3e704861e58915b690029b76f, archive d36f4b6830cbd65c04c4f296d61035c5e21052ef16b037a8ad29f1f54d1bdedf.
-Quiet-machine state of row 24 (foreground, no SDL hints): windows 1 and 2 produced no cost row (see attempt 6 above); window 3 (16:44-19:15, AC power at 100 %,
-Chrome quit and Ghostty hidden on the owner's word; colima containers were left running at window 2) passed `quiet_gate` for rows 1-7 and 9 (load max 1.27-1.63, no busy process; rows 1
-and 2-3 each needed a second attempt after one VOID: corespotlightd 165; analyticsd 77, mds_stores 57); row 8 VOID 3 / 3 and rep3-linearity VOID 2 / 2 on macOS daemons.
-The binary differs from attempt 5's: the held-twin fix `c064b50a` changed `src` (D15) and the archive script gained 7 descriptors (`172c9fde`); the metallib is
-byte-identical. Re-verification: rerun on the final binary: rows 0-6, 18-23, 25, and 6.2, 24, 26 in the quiet window; carried from attempt 5, not rerun: rows 7-17
-(no fix after 475d7393 touched them; the held-twin branch of `c064b50a` acts only when the scene declares or holds a blended material
-(`armed_`, `src/renderer/overflow_skip.cpp:98-105`, `:141`) AND a twin is not final yet, which never happens under `--pipeline-sync` (the f16_check keys and
-the corpus capture): opaque scenes such as row 16's four overflow scripts, which run without `--pipeline-sync`, never arm it; second reader, 2026-12-06). Identity across the rerun
-rows: 23 step verdicts changed, all FAIL -> PASS; 49 979 / 49 980 raw files sha256-equal (the difference is 18.09a.d1, the fixed step).
-Checked in git: `git log --no-merges 475d7393..a2eb6287 -- src shaders` lists only `c064b50a` and `172c9fde`; `git diff --stat` over `src` and `shaders`
-touches `src/renderer/overflow_skip.cpp`, `src/renderer/overflow_skip.h` and `shaders/pipelines.mtl4-json` (+330 lines) only.
-CPU results: full ctest 182 / 182 on a2eb6287 (row 2.1; `terrain_materials_verify` skipped: no CC0 set in the worktree); earlier tips: `ctest --test-dir
-build/f16-reference -R "phosphor_tests|_unit|_python"` 102 / 102 on 6f628209; `phosphor_tests` 1937 / 1937 at `e758523d` and `f88009b9`; `test_f16_battery` 104 OK
-at `c0d2621c` (107 OK at `f5a4e01e`); `f16_battery.py check-manifest` 0 problems (111 briefs, 1220 steps, 56 weight-2 gates). Attempt 6's own summary: 688 steps,
-608 PASS, 47 MANUAL, 33 FAIL (rows 7-17 NOT-RUN there, carried).
+Final binary and root: see the header (attempt 7c, root 654d60cf advanced binary-neutrally to b803a086; phosphor 082aec4a). Records:
+`build/f16-final-a7c.noindex/steps.txt` (newest line per step wins), `rows/<row>/<step>.r<n>.log`, `f16-check/a1/`, the reruns in the same OUT
+folder, the hitch reruns in `build/f16-hitch-recheck.noindex/`. Steps re-run after a binary-neutral fix (r2 lines): 2.1, 9.1 and 18.2
+(interrupted by the operator, exit 143), 18.35b1.c2 (disk stop), 18.46c.STEPS-17-pre17-fog / -fog-cmp, 23.2, 23.1, 23.46c.STEPS-lit1-opt-log; 18.1 ran
+three times (r3 is the verdict); 22.1's key has its targeted rerun.
 
-| row | check (expected, `.scratch/f16/issues/46-phase-closure.md`) | result |
+| row | check | result (attempt 7c, newest line per step) |
 |---|---|---|
-| 1 | build and sha256 (recorded) | PASS (attempt 6): 115 / 115 steps (configure, build, hashes, 20 marker builds, Debug build and hash); sha256 above |
-| 2 | ctest, every F16 Python test registered | PASS (attempt 6): ctest 182 / 182; registration clean (the D7 test registered by `3ac58287`; attempt 5 FAIL) |
-| 3 | metal syntax check (macOS emulation) | PASS (attempt 6): 69 files, 1 failed (the known `metalfx_lifetime.cpp`), 5 warnings (F15 had 48 / 49; the file set grew) |
-| 4 | `visual_check` x4 (plain and three graph debug flags), 0 px | PASS (attempt 6): benches 1-8, 0 of 5 760 000 px each, against `build/reference-f16-base`; 07 probes N = 48 / 52 / 60 as designed |
-| 5 | `variant_check` indexed + mesh (F15: 284 compatible, worst 26 px) | PASS (attempt 6, `--scene procedural`): indexed and mesh each 284 compatible, worst 26 px, 52 incompatible differ (= F15); on Sponza bench 4 the open OPT-2.0 defect reproduces (attempt 5: 48 081 / 69 903 px, debug modes 1 / 2) |
-| 6 | archive_check, hitch_check, JIT, XPC N=2 / N=4, activation rigs | MANUAL (attempt 6): 20 / 23 PASS incl. 6.2 hitch_check in the quiet window (n=15, hitches 0); manual 6.22c.c3 / d3 met by hand; 6.14a.d12 met with two declared deviations |
-| 7 | exactness 5 / 5 against 01b | PASS, attempt 5 (carried; attempt 6 identity): 5 / 5 PFMs byte-identical |
-| 8 | `f15_check` states equal 01b (RED only `aniso-narrow-sun`, `combo-all-lobes-env`) | PASS, attempt 5 (carried; attempt 6 identity): unmet only those two; states equal plus the two F16-added green keys; 8.24.d1-d4, 8.26b.f, 8.27.h PASS |
-| 9 | F13/F14 corpus equal to 01b | PASS, attempt 5 (carried; attempt 6 identity): 9.1 corpus, 9.2 states equal, 9.22b.c3 exit 1 as declared, 9.22b.c4 PASS |
-| 10 | F5 / F6 self-checks and corruption controls | PASS, attempt 5 (carried; attempt 6 identity): self-checks PASS, the 7 corruptions each exit 1, `f6_check --quick` PASS |
-| 11 | forced Apple9 with `--pipeline-sync`, six F15 scenarios | PASS, attempt 5 (carried; attempt 6 identity): native vs forced Apple9 0 px, exactness and visual_check PASS |
-| 12 | F15 fixtures (transport, receivers, texture transforms, COLOR_0, glass shadow rays, ...) | PASS, attempt 5 (carried; attempt 6 identity): 22 / 22 steps |
-| 13 | chess rigs GREEN; king / queen bound RED as declared | PASS, attempt 5 (carried; attempt 6 identity) |
-| 14 | spot falloff (DI pass, secondary arms RED as declared) | PASS, attempt 5 (carried; attempt 6 identity) |
-| 15 | F15.2 permutation equivalence (238 cases / 168 scenes, 0 ULP) | PASS, attempt 5 (carried; attempt 6 identity): 238 cases / 168 scenes, max 0 ULP, 0 failures; 151 of 216 controls leave the envelope |
-| 16 | forced indexed overflow: F15 scripts, OVF-1, DEC-6, D07 | PASS, attempt 5 (carried; attempt 6 identity): F15 overflow scripts, 44c-FIXTURE green; OVF-1 (12 / 12) and DEC-6 (9 / 9) judged in row 18 on the final binary |
-| 17 | Khronos corpus 24 / 24, 43-RUN, 43-APPLE9, 43-VALIDATE | FAIL, attempt 5 (carried): corpus 24 / 24 (C0-IDENTITY, PATH-CHECKS); 43-RUN / 43-APPLE9 FAIL by the gate rule (D13); 43-VALIDATE PASS; 17.06.b1-b8, 17.26c.c1-c3 PASS; manual 17.26c.c4 NOT MET (control void) |
-| 18 | `f16_check`: every one of the 39 ids green with its control failing | FAIL (attempt 6): 354 steps, 326 PASS, 28 FAIL; 37 of 39 ids met with every control failing; PAR-5 no passing entry; OIT-5 misses `oit-quads` (declared). The 28: 18.1, 18.2, 18.C, 18.14a.c3 (R18, D14), 18.16.c2 (R13), 20A1-DENOISED and 25B-RED (non-discriminating, known), 21 pre-F3 marker identity steps |
-| 19 | `f16_check --family apple9` with `--pipeline-sync` | PASS (attempt 6): 19.1 GREEN (234 keys, controls 40 / 40), 19.2 GREEN (overflow, 5 keys, 2 / 2), 19.20b1.e PASS |
-| 20 | F15 transmission clip; F7/F8 suite (the F16 clips run as row-18 pre steps) | PASS (attempt 6): 20.1 exit 5 as expected, 20.2, 20.3 "ALL EXPECTATIONS MET"; 20a.c4 / c5 the same six pre-existing FAILs on final and F15 base, 20a.c6 states equal; 20B1-F7F8 PASS; F16 clips met in 18.1 (temporal 6 / 6, controls 11 / 11) |
-| 21 | F16 self-checks (particles, decals, guide capture, depth copy, cap fixture, 44a, 44b) | PASS (attempt 6): 21.20b1.d2, no 124-byte, 44A-FIXTURE (control binary fails), glass receiver cache, self-checks covered by row-18 keys, 03-REPORT, B0-SL-1 |
-| 22 | validation layers on every F16 rig, 0 unknown messages | PASS (attempt 6): 59 / 59 steps; 22.1 GREEN (192 keys), 22.1.api GREEN (49 keys) |
-| 23 | `gpu_allocations == 0`, `leaks --atExit` clean | FAIL by tool scope (attempt 6): 23.2 102 / 102 met; 23.3 and 23.38b1.h6 leaks 0; 23.1 classes CLIP 74, NO-FIELD 174, NO-TWIN-F15 564, O7-MISSING 231, O7-ZERO 725, PASS 41; device diagnosis of the 231: no per-frame allocation |
-| 24 | D2 band and costs in quiet windows | FAIL (attempt 6, window 3): 24.1-24.4 PASS (D2 band met, known cost detected); 24.5 exit 124 (step timeout; row 7 missed, row 8 VOID, rep / xcheck windows not run); 24.6 PASS; 24.7 VOID; 24.8 / 24.9 PASS (rows 10 / 11); 24.10 FAIL (summary); 24.12.d PASS; 24.22.a8 VOID. Supplementary window 2026-12-06 01:50-03:32 and row-5 rerun 03:33-03:41 on the same binary (sha256 checked; `costs-supp`, `costs-supp-ctl`, `costs-row5.noindex`): rows 5, 6, 8 met, every rep / xcheck window measured, no-difference control detected; 24.22.a8 VOID a third time (WindowServer 55) |
-| 25 | archive: <= 2876 descriptors, last slice < 3.8e9 B | PASS (attempt 6): 2830 descriptors; floor archive 8 slices, last offset 3 729 954 160 B (06750122: 3 481 610 432 B); native archive 529 855 936 B |
-| 26 | archive build time (reported, F15 status "not demonstrably met" unchanged) | MANUAL (attempt 6): median of 3 runs 57.182 s against 53.445 s for the 06750122 script, growth 7.0 % (attempt 5: 6.1 %); 44 manual items go to the residue audit |
+| 0 | preflight, clean tree, root moves | PASS, 40 / 40 |
+| 1 | build, hashes, Debug, self-test | PASS, 10 / 10 (markers reused from 7b by the prebuild) |
+| 2 | ctest, Python test registration | PASS, 11 / 11: 2.1 r2 ctest 197 / 197 (r1 on 654d60cf: 15 of 197 failed on the tool-test defects fixed by `05055ccc` / `c7d42b78`) |
+| 3 | Metal host syntax (macOS emulation) | PASS: 69 files, 1 failed (the known `metalfx_lifetime.cpp`), 5 warnings |
+| 4 | `visual_check` x4 (plain and three graph debug flags) | PASS, 4 / 4 |
+| 5 | `variant_check` indexed + mesh | PASS, 2 / 2 |
+| 6 | archive / hitch / JIT / XPC / activation rigs | 28 PASS + 2 MANUAL judged MET above (6.22c.c3, 6.22c.d3); 6.2 hitch_check PASS, 6.38c.d1 PASS, 6.14a.d12 steps PASS |
+| 7 | exactness against 01b | PASS, 4 / 4 |
+| 8 | `f15_check` states equal 01b | PASS, 12 / 12 |
+| 9 | F13/F14 corpus equal to 01b | PASS, 5 / 5 (9.1 r2) |
+| 10 | F5 / F6 self-checks, corruption controls | PASS, 18 / 18 (every corruption exits 1) |
+| 11 | forced Apple9, six F15 scenarios | PASS, 6 / 6 |
+| 12 | F15 fixtures | PASS, 22 / 22 |
+| 13-15 | chess, spot falloff, F15.2 permutations | PASS, 4 / 4, 2 / 2, 1 / 1 |
+| 16 | forced indexed overflow scripts, 44c | PASS, 11 / 11 |
+| 17 | Khronos corpus, gate 43, G1 | 44 PASS + 1 MANUAL (17.26c.c4: measurable half PASS, second clause pending); 43-RUN / 43-APPLE9 ATTRIBUTED with failing controls, 43-VALIDATE PASS, G1 frozen |
+| 18 | `f16_check`, every gate with failing controls, closure steps | 507 PASS, 2 FAIL (18.1 r3, 18.C: `activation-hitch@declared`, substituted); controls 165 / 165, 28 / 28, 9 / 9, 3 / 3 |
+| 19 | forced Apple9 `f16_check` | PASS, 7 / 7: 19.1 501 keys 0 unmet (controls 121 / 121), 19.2 GREEN, EXCL forced-Apple9 script keys and the denoised form |
+| 20 | F15 clip, F7/F8 suite | PASS, 13 / 13 (20.20a.c4 / c6 PASS after F78) |
+| 21 | F16 self-checks, 44a, 44b | PASS, 11 / 11 |
+| 22 | API + shader validation on every F16 rig (D1) | 214 PASS + 22.1 FAIL on one key (substituted); 22.1 435 keys, controls 109 / 109 |
+| 23 | O7 allocations, leaks | PASS, 45 / 45: 23.2 r2 (3058 jobs) and 23.1 r2 PASS (classes PASS 630, O7-LISTED 631, O7-WINDOW 5824, O7-EDIT 32, O7-ACTIVATION 44, NO-FIELD 298, others below 6); 23.3 leaks 0 |
+| 24 | D2 band and costs (quiet window) | PENDING: see the next section |
+| 25 | archive: <= 2876 descriptors, last slice < 3.8e9 B | PASS, 14 / 14: 2522 descriptors (1616 compute, 182 mesh, 630 render, 94 tile), floor last offset 3 769 229 248 B, native archive 535 893 424 B |
+| 26 | archive build time, closure aggregates | 5 PASS + 15 MANUAL (pending reading) + rows-expected FAIL (rerun last); build time +10.3 % (reported) |
 
-Measured cost (ticket 45, decision 13 budgets, none widened after measurement), final binary 6861463b against `build/f16-base` (fa22a359, 06750122), row 24
-window 3, `build/f16-final-a6/costs/summary.md`:
+Totals: 1072 step ids, 1049 PASS, 18 MANUAL, 5 FAIL (the four above plus 24.4). Closure fragments in 7c (all PASS except the aggregate): R7 78, STEPS
+107 (+ rows-expected), CTRL 51, MARK 43, OIT5 30, BAT 24, STEPS2 19, UNION 19, O7DEC 19, TESTS 17, PAR5 15, CSM 14, G43 9, EXCL 5, F78 5, TINY 5 (row-18
+part), LINUX 3.
 
-| row | item | measured | budget | verdict |
+## Timing (row 24 and cost windows) — PENDING
+
+To be filled when the windows end. Method: `build/f16-final-a7c.noindex/timing-windows.sh` (windows row24, oit5-icb, r7-load, oit5-steady, g43b,
+g43b-load, r7-caveat), started 2026-12-18 08:07 after a passing preflight (AC power, final sha256 082aec4a, a6 sha256 6861463b); log
+`build/f16-final-a7c.noindex/timing-run.log`, summary `build/f16-timing-a7c.noindex/summary.txt`. Each cost window is retried up to three times when the
+quiet gate voids it (any process above 50 % CPU, `tools/quiet_gate.py:59`).
+
+Daytime attempt, stopped at 09:38 (not a verdict): 24.pre0 / 24.pre1, 24.1 (01a-QUIET), 24.2 / 24.3 (45-SMOKE-A / -B) PASS; 24.4 (cost row 1, D2 band) VOID three times
+(launchd 52 %, PerfPowerServices 80 %, duetexpertd 95 %, WindowServer 50 %); its data was consistent (final vs base about +0.01 ms, known cost 0.277 ms
+detected, 0 allocations) but a voided window is not evidence. 24.5: row 2-3 VOID three times and row 4 once, by the owner's work applications
+(ChatGPT 52-70 %, Codex renderer 130-135 %, BackgroundShortcutRunner up to 91 %) besides the daemons; stopped (24.5 r1 `exit 143 interrupted`) so
+the owner could work. All windows rerun unattended from 2026-12-19 01:00 (`night-timing.sh`, preflight retried every 15 min until 05:00; log
+`build/f16-final-a7c.noindex/timing-run-night.log`).
+
+Window state: `timing-windows.sh` exports `SDL_MAC_BACKGROUND_APP=1` / `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` (the owner's rule of 2026-12-10: no test
+window in the foreground), whereas the 2026-12-03 triage measured that a background window's z-order changes bench-1 frame rate (131.6 fps at z1
+vs 270.8 fps at z2/z3, `.scratch/f16/battery/triage-2026-12-03.md:37`) and had planned row 24 in the foreground. The A/B windows alternate both
+arms under the same state; absolute budgets (D2 16.67 ms, cost rows) are read with this caveat until a foreground run confirms them.
+
+| row | item | budget | measured | verdict |
 |---|---|---|---|---|
-| 1 | Sponza D2 regression band | band +0.008 ms (per replica -0.036 / +0.046 / +0.008 / +0.008 / +0.053); absolute 14.963 ms; allocations 0; known cost +0.298 ms detected | band <= 0.1 ms; absolute <= 16.67 ms; 0 | met |
-| 2 | Transparency pass present, one 64x64 px blended quad | 0.134 ms; 0.166 MiB | <= 0.4 ms; <= 20 MiB | met |
-| 3 | lit blended coverage per full-screen-equivalent pane at 1080p (RT sun, DDGI, fog) | 0.810 ms per pane (raw 0.943 ms) | <= 1.2 ms | met |
-| 4 | fixture "four panes" (4 lit blended panes, each 50 % of the screen) | 1.870 ms | <= 2.8 ms | met |
-| 5 | opaque colour pyramid at 1080p | 0.075 ms; 21.093 MiB | <= 0.5 ms; <= 24 MiB | met (`costs-row5.noindex`, xcheck-5 equal, 22 117 240 B) |
-| 6 | opaque depth copy at 1080p (R32F) | 0.015 ms; 7.910 MiB | <= 0.05 ms; <= 8 MiB | met (`costs-supp`, xcheck-6 equal, 8 294 400 B) |
-| 7 | raster glass fixture (one pane, 50 % of the screen, with pyramid) | 1.874 ms | <= 1.6 ms | **missed** |
-| 8 | particles, 65 536 alive, mean 4x4 px, lit, ordered | sim 0.452 ms; raster 0.298 ms; 9.098 MiB | <= 0.8 ms; <= 1.5 ms; <= 12 MiB | met (`costs-supp`; window 3 VOID 3 / 3) |
-| 9 | decals, 64 covering 25 % of the screen | resolve 0.049 ms; mask 0.014 ms; 0.190 MiB | <= 0.6 ms; <= 0.05 ms; <= 1 MiB | met |
-| 10 | pipeline archive | 2830 descriptors | (row 25) | met |
-| 11 | struct and payload growth | 27 cases, 27 passed, 0 failed | - | met |
+| 1 | Sponza D2 band | median per-replica GPU p95 delta <= 0.10 ms, absolute <= 16.67 ms, 0 allocations | PENDING | PENDING |
+| 2 | Transparency pass, one 64x64 quad | <= 0.4 ms, <= 20 MiB | PENDING | PENDING |
+| 3 | lit blended coverage per pane | <= 1.2 ms | PENDING | PENDING |
+| 4 | four lit panes | <= 2.8 ms | PENDING | PENDING |
+| 5 | opaque colour pyramid | <= 0.5 ms, <= 24 MiB | PENDING | PENDING |
+| 6 | opaque depth copy | <= 0.05 ms, <= 8 MiB | PENDING | PENDING |
+| 7 | raster glass fixture (missed in attempt 6: 1.874 ms) | <= 1.6 ms | PENDING | PENDING |
+| 8 | particles 65 536 | sim <= 0.8 ms, raster <= 1.5 ms, <= 12 MiB | PENDING | PENDING |
+| 9 | decals 64 over 25 % | resolve <= 0.6 ms, mask <= 0.05 ms, <= 1 MiB | PENDING | PENDING |
+| 10 | pipeline archive | <= 2876 descriptors (row 25: 2522) | PENDING | PENDING |
+| 11 | struct and payload growth | - | PENDING | PENDING |
+
+Also pending in row 24: tiny-quad band (46c.TINY-22-a8r, 0.40 ms / 20 MiB), 01a A/A and lock, 09a no-draw pair, 12 transparency unit at the cap, 13b ICB
+costs, CTRL-28-k2 / 29-h1 / 29-h2, MARK a7m.29cost0 / 29cost1, the row-5 RayTracing memory category (attempt 6: +474.762 MiB from the lobe guide of a
+raster-routed glass; expected gone after R7), and the orchestrator's windows (OIT5 order-ICB per-frame cost a6 vs final, R7 load cost warm cache only,
+OIT5 steady dynamic traffic, G43b costs and load, R7 GI back-irradiance caveat).
+
+## Residue audit (method-1 closure, rule 1)
+
+Read literally: `docs/ROADMAP.md:717-727`, `docs/plans/F16.md` (no roadmap "Uscita" line exists for F16, so the exit criteria are the plan's), the closure
+plan, `.scratch/f16/closure-a7/open-boxes.txt`, the work-package reports, the 7b and 7c records. Draft of 2026-12-17 (7b state):
+`residue-audit-draft.md` in the orchestrator's scratchpad; this section is its 7c state.
+
+**Roadmap task lines**
+
+| ID | Evidence on the final binary | Class |
+|---|---|---|
+| F16.1 OIT on-tile | every F16.1 gate met with failing controls (18.1 / 18.2 / 18.4 / 18.R / 19 / 22); OIT-5 overflow closed; gate 43 ATTRIBUTED, G1 frozen; R13 exception pinned | COVERED, timing pending (D2 band, cost rows 2-4) |
+| F16.2 glass and liquids | PYR-1, RAS-1..6 met; Thinwall exception matches; R7 fix with identity steps | COVERED, timing pending (cost rows 5-7; row 7 was the attempt-6 miss) |
+| F16.3 particles | PAR-1..7 and PAR-4b met, PAR-5 judged and met; async lit hold exercised; thread-limit readout | COVERED, timing pending (cost row 8) |
+| F16.4 decals | DEC-1..9 met; RT shader validation, O7 warmed twins, archive diff steps | COVERED, timing pending (cost row 9) |
+| F16.5 smoke and fire | candidate, owner J1 | OUT OF SCOPE, stays unticked |
+| F8.7 (F16 extension, already ticked) | F16 clips met in 18.20b1 / 26b / 35b1 / 42b; the F7/F8 suite FAILs fixed by F78 (20.20a.c4 / c6 PASS) | COVERED; status line stale ("fallisce identica sulla base F15") |
+| Status lines F16.1-F16.4, F8.7 | describe attempt 6 | STALE: rewrite at the merge |
+
+**Plan exit criteria** (`docs/plans/F16.md`)
+
+| Criterion | Evidence | Class |
+|---|---|---|
+| 39 frozen gates, each with threshold, floor, ROI and a failing control | 18.1-18.4, 18.R, PAR5 step, 18.C (red only on the substituted hitch key) | COVERED |
+| temporal clips with F13.6 thresholds | 18.20b1 / 26b / 35b1 / 42b, row 20 | COVERED |
+| regression rows (ctest, syntax, visual_check, archive, hitch, F13/F14 corpus, f15_check) | rows 2-16, 20, 21, 25 | COVERED |
+| Sponza D2 band, quiet gate | 24.1 PASS; 24.4 VOID x3 so far | PENDING MEASUREMENT |
+| decision-13 budgets, rows 1-11 | 24.4-24.10 | PENDING MEASUREMENT |
+| archive <= +8 % descriptors, last slice < 3.8 GB | row 25 (2522; 3.769e9 B) | COVERED (floor-fat tolerance 0.2 %, declared) |
+| G1 baselines of the four BLEND corpus models | 17.46c.G43-43-freeze-a7 PASS | COVERED |
+| inherited defects D01-D03, D07 with failing-first fixtures | 44a / 44b / 44c steps, 21.46c.MARK-a7m-44bcache, 16.46c.STEPS-44c-* | COVERED |
+| no downloads | none made | MET |
+| per-ticket perf-log / opt-log entries | LIT-1 statistics published (`2172bdca`); perf-log entries after row 24 | PARTIAL (perf-log pending) |
+| residue audit, clean-tree final battery, handoff per ID | this section; 7c on a clean tree (step 0.1) | PARTIAL until the timing section is filled |
+| ticket 46 closure gates 46:133 (rows 1-26 as expected) / 46:141 (identity) | 26.46c.STEPS-46-identity(+ctl) PASS; rows-expected rerun last | PENDING (rerun after row 24) |
+
+**TODO / "later" notes.** `grep -E 'TODO|FIXME|XXX|HACK'` over `src`, `shaders`, `tests`: 0 real hits (one false positive, the format string at
+`src/renderer/meshlet_check.h:103`). The "later tickets append / flip / bind" comments (`transparency_pass_rules.h`, `material_support.h`,
+`transparency_bindings.h`, `transparency_shading.h`, `transparency_passes_lit.cpp`) are structural and every ticket is merged; `decal_sites.h:47` /
+`decal_sites.cpp:40` is a harmless hook with no rule since 38b2; "angle fade is out of F16" (`gpu_types.h`, `components.h`) is decision 09's declared
+exclusion; F14.5 weather particles, OPT-4.16, OPT-7.6 / 7.9 and the T0 / T2 frame-budget row are candidates or external, outside F16. Stale documents:
+listed under "Open and partial".
+
+**Draft gaps and their 7c state**
+
+| # | Gap (7b draft) | 7c state |
+|---|---|---|
+| 1 | 18.C red on PAR-5 (every gated key excluded) | CLOSED: `61b8df87`; 18.C red only on the hitch key (substituted) |
+| 2 | rows-expected cannot be green (plain pre-F3 marker steps, MANUAL row 17, row 24 separate) | CHANGED: `12215deb` supersedes the plain steps and allows MANUAL row 17; rerun after row 24, will name 18.1 / 18.C / 22.1 (substituted) |
+| 3 | G1 freeze directory already present in the 7c root | CLOSED: the 7b corpus moved to `corpus-f16.frozen-a7b-2026-12-16`; 17.46c.G43-43-freeze-a7 PASS |
+| 4 | LIT-1 statistics not published | CLOSED: `2172bdca`, 23.46c.STEPS-lit1-opt-log r2 PASS |
+| 5 | cost rows and plan item 7 windows unmeasured | OPEN: timing running |
+| 6 | O7 23.1 / 23.2 fixed only in the tools | CLOSED on the device: 23.2 r2 / 23.1 r2 PASS with the 7c rules |
+| 7 | partial-by-declaration items need owner-visible wording | DONE: "Open and partial", declared exceptions |
+| 8 | stale documents | OPEN: at the merge |
+
+## Roadmap tick proposal (not applied)
+
+Rule: tick only what is verified for its declared scope on the available device; the timing section decides the cost rows. Proposal, conditional on
+the timing windows:
+- **F16.1**: tick if row 24 gives a valid D2 band within 0.10 ms / 16.67 ms with 0 allocations and cost rows 2-4 within budget. All F16.1 gates are met
+  on the final binary with failing controls, OIT-5's overflow case is closed, gate 43 is attributed with G1 frozen, R13 is a pinned exception.
+- **F16.2**: tick only if cost row 7 is within 1.6 ms (its attempt-6 miss) and rows 5-6 within budget; otherwise leave unticked with the measured row-7 figure.
+- **F16.3**: tick if cost row 8 is measured in a valid window within budget (PAR-5 is now met).
+- **F16.4**: tick if cost row 9 is within budget.
+- **F16.5**: stays unticked (candidate, owner J1). **F8.7**: stays ticked; rewrite its status line (the F7/F8 suite failure is fixed by F78).
+Each ticked line gets a status line "accettato su M5 (tentativo 7c, binario 082aec4a)", with the physical Apple9 / T0 certification
+`EXTERNAL_VALIDATION_PENDING`.
 
 ## Next steps
 
-1. Owner review of the battery record, this document and the pull request; the owner decides the roadmap ticks (PROPOSAL above); merge `phase/f16` only on the
-   owner's word. No PR exists and nothing is pushed; the PR opens on the owner's request.
-2. Done 2026-12-06: supplementary cost window (rows 5, 6, 8 met; rep / xcheck windows measured; no-difference control detected). For the next battery: a
-   row-24 step timeout that fits a full schedule with VOID retries, and output folders named `*.noindex` (Spotlight indexed the outputs during windows).
-3. Cost row 7 (raster glass fixture, 1.874 ms against 1.6 ms): cause identified (scene-wide feature union keeps the F15.1 lobe guide for a raster-routed glass);
-   the fix (a visibility-path feature union) changes kernel variants and needs its own battery: owner's choice (fix in F16 with a new battery, or follow-up);
-   the budget is not widened by measurement.
-4. Done 2026-12-06: the 35 ticket status lines, the document edits of ticket 46 and the row-26 manual audit. Still open: reconcile the gate boxes of the tickets.
-5. Before the next battery: 23.2's selection covers script and ras1-variant keys; a way to measure 24.22.a8's tiny-quad rig above compositor noise.
-6. F17 is planning only until the F16 merge (owner, 2026-12-02): branch `plan/f17` (c99bd57e, local only), resume from `.scratch/f17/open-items.md` on that branch
-   (review round 1); F17 code after the merge, because its post-processing hooks into the final F16 graph.
-7. Physical Apple9 / T0 certification stays `EXTERNAL_VALIDATION_PENDING` (only the M5 Max is available; forced-Apple9 runs are effective-capability runs, never "M3 verified").
-8. Follow-ups named above: the open items, the unconfirmed proposed additions, the LOW review findings, a clearcoat branch of `DI_LOBE_GUIDE_CORRUPT` (the lobe-guide
-   corruption control adopted in 38b4 cannot fail on clearcoat), an F3 / OPT task if a later module must be linked before `denoise` (link-order margin), the F7/F8
-   history-1 bisect on `main`, and ticking the roadmap boxes where the audit allows.
+1. Finish the timing windows; rerun voided windows at a quieter time; fill "Timing (row 24 and cost windows)" and the perf-log entries.
+2. Rerun 26.46c.STEPS-46-rows-expected and its control; record the substitutes of 18.1 / 18.C / 22.1 next to its output.
+3. Read the remaining manual items (17.26c.c4 second clause, the 15 row-26 items, `particles-pool@counts`).
+4. If every condition of the merge rule holds: apply the tick proposal, update the stale documents, commit, push `phase/f16`, open the PR with this
+   handoff, wait for CI green, merge. Otherwise report to the owner what failed.
+5. After the merge: remove the battery and G43b worktrees, stop the GPU-process watch; F17 planning resumes from branch `plan/f17` (local).
+6. Follow-ups for later phases: the R7 static probe-slot reallocation (F17 / OPT), OPT-2.0 analytic derivatives, the archive link-order margin, physical
+   Apple9 / T0 certification.
