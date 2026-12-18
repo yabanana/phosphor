@@ -65,6 +65,7 @@ while true; do
   break
 done
 echo "corpus exit $rc" >> $P.log
-find $P -name "*.pfm" -delete
+# 7c 23.2: keep the authored probe faces (tools/probe_pfm_author.py): the recorded probe-cooked commands read them, so their O7 twins need them
+find $P -name "*.pfm" ! -path "*/probe-inputs/*" -delete
 tail -4 $P.log
 exit $rc

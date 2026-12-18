@@ -34,7 +34,13 @@ TRACE_ENV = {"PHOSPHOR_TRACE_GPU_ALLOCATIONS": "1"}
 # script backends add: a PNG capture, a capture sequence and the particle dumps.
 TWIN_DROP = ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--capture-linear-accumulate", "--export-reference",
              "--export-reference-frame", "--volume-oracle", "--export-fog", "--capture", "--capture-linear-sequence", "--debug-particles-dump",
-             "--capture-sequence", "--capture-every")   # WP EXCL: the PNG sequence of the F15 clip commands (src/app/engine.cpp:491)
+             "--capture-sequence", "--capture-every",   # WP EXCL: the PNG sequence of the F15 clip commands (src/app/engine.cpp:491)
+             "--capture-linear-level")   # 7c 23.2: the opaque-pyramid level count; refused without --capture-linear-signal
+                                         # (src/core/launch_options_f16.cpp:434-441), so every pyr-checker level twin exited 1
+# 7c 23.2: backend environment that only orders a dropped output.  PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE=pre-pack|post-pack places the guide
+# capture pass (src/renderer/guide_capture.h:30-41, direct_lighting_passes.cpp:377-381) and is fatal without the linear capture the twin
+# drops: guide-capture@overflow's control-pre-pack twins exited 1.  Without the capture the variable changes nothing in the frame.
+TWIN_ENV_DROP = ("PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE",)
 # tools/f16_battery.py O7_REQUIRED_BY: the volume oracle directory that the fog fixtures require (src/core/launch_options.cpp:1373, 1381)
 REQUIRED_BY = {"--volume-oracle": ("--fog-homogeneous", "--fog-height-fixture")}
 # Attempt 7b: renderer outputs a twin keeps (they can change what the run allocates, e.g. the lobe-guide readback) but must not write over
@@ -108,6 +114,11 @@ def twin_argv(argv, twin=None):
     return [*out, *total, "--warmup", str(TWIN_WARMUP), "--report", twin]
 
 
+def twin_env(environ):
+    """The twin's environment: the original's without TWIN_ENV_DROP, plus TRACE_ENV."""
+    return {**{k: v for k, v in environ.items() if k not in TWIN_ENV_DROP}, **TRACE_ENV}
+
+
 def main(real, argv, run=subprocess.run, execv=os.execv, tokens=()):
     argv = [*argv, *tokens]
     twin = twin_argv(argv)
@@ -116,7 +127,7 @@ def main(real, argv, run=subprocess.run, execv=os.execv, tokens=()):
         log.parent.mkdir(parents=True, exist_ok=True)
         with open(log, "wb") as output:
             try:
-                run([real, *twin], stdout=output, stderr=subprocess.STDOUT, timeout=TWIN_TIMEOUT, check=False, env={**os.environ, **TRACE_ENV})
+                run([real, *twin], stdout=output, stderr=subprocess.STDOUT, timeout=TWIN_TIMEOUT, check=False, env=twin_env(os.environ))
             except subprocess.TimeoutExpired:
                 pass   # no twin report: 23.1 classes the original O7-MISSING
     execv(real, [real, *argv])

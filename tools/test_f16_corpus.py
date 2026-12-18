@@ -314,6 +314,25 @@ class Fixture:
 
 # --- static facts -----------------------------------------------------------------------------------------------------------------
 
+class CorpusFreezeTest(unittest.TestCase):
+    """7c 23.2: tools/f16_corpus_freeze.sh's PFM cleanup kept the authored probe faces away from the probe-cooked O7 twins."""
+
+    def test_pfm_cleanup_keeps_probe_inputs(self):
+        import subprocess
+        import tempfile
+        line = next(l for l in (TOOLS / "f16_corpus_freeze.sh").read_text().splitlines() if l.startswith("find $P") and ".pfm" in l)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            face = root / "probe-inputs" / "analytic-gradient" / "px.pfm"
+            capture = root / "f13-f14" / "case" / "linear.pfm"
+            for f in (face, capture):
+                f.parent.mkdir(parents=True)
+                f.write_bytes(b"PF")
+            subprocess.run(["bash", "-c", line], env={"P": str(root), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}, check=True)
+            self.assertTrue(face.is_file())
+            self.assertFalse(capture.exists())   # negative control: every other PFM still goes
+
+
 class StaticFactsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

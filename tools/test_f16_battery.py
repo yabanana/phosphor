@@ -1503,6 +1503,14 @@ class Rows6And23(TmpCase):
         self.assertEqual(dot, ["--dump-graph", "/t/report.o7-dump-graph.dot", "--debug-lobe-guide-dump", "/t/report.o7-debug-lobe-guide-dump.bin",
                                "--gpu-capture-dir", "/t/report.o7-gpu-capture-dir", "--warmup", "0", "--report", "/t/report.o7.json"])
         self.assertEqual(set(f16_o7_shim.TWIN_REDIRECT) & set(f16_o7_shim.TWIN_DROP), set())
+        # 7c 23.2: the opaque-pyramid level count goes with its signal (pyr-checker level twins: 'requires --capture-linear-signal')
+        level = f16_o7_shim.twin_argv(["--capture-linear-signal", "opaque-pyramid", "--capture-linear-level", "3", "--capture-linear", "/o/l3",
+                                       "--frames", "8", "--report", "/o/r.json"])
+        self.assertEqual(level, ["--frames", "8", "--warmup", "0", "--report", "/o/r.o7.json"])
+        self.assertIn("--capture-linear-level", fb.O7_OUTPUT_OPTIONS)
+        # 7c 23.2: the guide-capture order variable is fatal without the dropped capture; every other variable reaches the twin
+        env = f16_o7_shim.twin_env({"PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE": "pre-pack", "PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE": "flip", "PATH": "/b"})
+        self.assertEqual(env, {"PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE": "flip", "PATH": "/b", "PHOSPHOR_TRACE_GPU_ALLOCATIONS": "1"})
         calls, local = [], [*argv[:-1], str(self.dir / "x" / "report.json")]
         f16_o7_shim.main("/real/phosphor", list(local), run=lambda cmd, **kw: calls.append(("run", cmd, kw["env"].get("PHOSPHOR_TRACE_GPU_ALLOCATIONS"))),
                          execv=lambda p, a: calls.append(("exec", a)))
@@ -2178,6 +2186,9 @@ class Rows6And23(TmpCase):
         self.assertEqual(jobs[0].argv[:2], ["zsh", "-c"])
         self.assertTrue(jobs[0].argv[2].startswith("export PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE=flip; exec /b/phosphor --debug-lighting 1 --tag '$HOME' "))
         self.assertNotIn("MTL_", jobs[0].argv[2])
+        status["env"]["PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE"] = "pre-pack"   # 7c 23.2: f16_o7_shim.TWIN_ENV_DROP (orders a dropped capture)
+        (folder / "stdout.txt.status.json").write_text(json.dumps(status))
+        self.assertEqual(fb.o7_env_prelude(folder / "stdout.txt.status.json"), "export PHOSPHOR_DIAGNOSTIC_DENOISE_LOBE=flip")
         # negative control: the same status without env keeps the plain argv twin
         status.pop("env")
         (folder / "stdout.txt.status.json").write_text(json.dumps(status))

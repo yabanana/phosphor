@@ -3238,7 +3238,8 @@ def allocations(reports, base, o7, o7_paths=None, listed=None):
 # lazily created 'Linear HDR RGBA32Float readback' at the capture frame, and the run without these options reports 0.  F15's O7 runs
 # have no capture (tools/f15_chess_check.py:138): the re-run measures the frame loop without them, as there.
 O7_OUTPUT_OPTIONS = ("--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--capture-linear-accumulate",
-                     "--export-reference", "--export-reference-frame", "--volume-oracle", "--export-fog")
+                     "--export-reference", "--export-reference-frame", "--volume-oracle", "--export-fog",
+                     "--capture-linear-level")   # 7c 23.2: refused without --capture-linear-signal (tools/f16_o7_shim.py TWIN_DROP)
 # Battery attempt 5 (2026-12-05): --volume-oracle is an input, not an output, for a homogeneous-fog scene: the app refuses
 # '--fog-homogeneous' without it ('Homogeneous fog requires --fog on and --volume-oracle', src/core/launch_options.cpp:1356), so
 # 23.2's fog-pane@fog / -bg / -black re-runs exited 1 with no report.  Those commands keep it (its folder is the re-run's own).
@@ -3683,7 +3684,7 @@ def renderer_commands(words, binary_name="phosphor"):
 # Attempt 7b: a status file may record the environment its tool added ("env": tools/f15_aniso_lobe_check.py's PHOSPHOR_DIAGNOSTIC_DENOISE_*
 # change the run, src/platform/metal/denoise_passes.cpp:65-82); the twin exports it (o7_env_prelude).  The Metal debug layers (MTL_*) are
 # left out: they do not change the engine's GpuMemory accounting, and the validated runs are row 22's.
-O7_TWIN_ENV_SKIP = ("MTL_",)
+O7_TWIN_ENV_SKIP = ("MTL_", "PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE")   # 7c 23.2: tools/f16_o7_shim.py TWIN_ENV_DROP
 
 
 def o7_env_prelude(status):
