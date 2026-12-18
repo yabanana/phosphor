@@ -31,7 +31,7 @@ KEYS = {
     "particles-lit-sun@atmosphere": {"gate": "PAR-5", "kind": "script", "owner": "35a", "threshold": "par5", "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-atmosphere"},
     "particles-lit-sun@clouds": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-clouds"},
     "particles-lit-sun-late": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-late"},
-    "particles-lit-sun-late@async-compile": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": ["pipeline-sync"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-late-async"},
+    "particles-lit-sun-late@async-compile": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": ["pipeline-sync"], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-late-async", "async": True, "async_why": "rig sun-late-async omits --pipeline-sync: it asserts the held lit frame (deferred_frames_total >= 1) with the lit kernels compiled asynchronously"},
     "particles-lit-sun@async": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-async"},
     "particles-lit-sun@transients": {"gate": None, "kind": "script", "owner": "35a", "threshold": None, "controls": [], "scene": None, "gated": True, "script": "tools/f16_particle_light_check.sh", "rig": "sun-transients"},
 }
