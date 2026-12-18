@@ -2742,3 +2742,17 @@ decal-after-guides; 8 + 8 converged control seeds (self-test passes on every ROI
 Decision: "decal-custom meets every F13.6 check on R_path, R_far and R_wall; the product needs no history key" -> the per-pixel
 decal-revision history fallback (outcome B) is DISCARDED; no code follows.  Recorded late (2026-12-06) by the 46b residue audit
 (row-26 manual step 26.42.b2).
+
+## 2026-12-18 — F16 tickets 14b / 19: published LIT-1 statistics of the lit variants (RECORDED, report-only)
+
+LIT-1 metric of the report-only keys required by 14b:82 and 19:142, from the final battery's row-18 capture (attempt 7c, root
+93379072, binary sha256 082aec4a; step 18.1 r3, 2026-12-17 19:22-19:30; per-key `evaluation.json` under
+`build/f16-final-a7c.noindex/f16-check/a1/`).  Values are the relative linear-luminance differences inside the sphere ROI (mask minus
+edge band); every key is `pass true`, `report_only true`.
+
+- lit-features: p99 0.000904, max 0.002409, mean 0.000358 (roi 163364 px, kept 0.947, floor 0.0236)
+- lit-textured: p99 0.033319, max 0.830463, mean 0.001707 (roi 235356 px, kept 0.947, floor 0.0236)
+- cull-lit/normal-tex=1: p99 0.000931, max 0.000954, mean 0.000377 (roi 103416 px, kept 0.979, floor 0.0372)
+
+lit-textured's p99 (0.0333) lies above its floor (0.0236) and its max is 0.83; the key is report-only by design (14b), so
+the tail is published without a cause claimed here and no optimisation decision follows from it.
