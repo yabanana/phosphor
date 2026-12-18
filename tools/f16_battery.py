@@ -6396,6 +6396,7 @@ def _parser():
         p.add_argument("--step", dest="steps", action="append", default=[])           # battery triage 2026-12-03: targeted rerun
         p.add_argument("--markers", choices=["required", "all"], default="required")  # which markers row 1.8 builds (brief 46a2 B4)
         p.add_argument("--allow-open-prep", action="store_true")                       # an unmet prep check is not fatal (brief 46a2 B4 0.3)
+        p.add_argument("--o7-only", dest="o7_only", action="append", default=[])   # 7c 23.2: re-run only these 23.2 job folders (fnmatch)
     p = sub.add_parser("prebuild")       # closure round (attempt 7): markers and patch trees before the GPU rows
     p.add_argument("out")
     p.add_argument("--repo")
@@ -6406,7 +6407,6 @@ def _parser():
     p.add_argument("--row", dest="rows", type=int, action="append", default=[])
     p.add_argument("--step", dest="steps", action="append", default=[])
     p.add_argument("--allow-open-prep", action="store_true")
-    p.add_argument("--o7-only", dest="o7_only", action="append", default=[])   # 7c 23.2: re-run only these 23.2 job folders (fnmatch)
     p = sub.add_parser("self-test")
     p.add_argument("--out", required=True)
     p.add_argument("--inputs", required=True)

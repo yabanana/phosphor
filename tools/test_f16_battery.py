@@ -2906,5 +2906,17 @@ from test_f16_battery_closure import (BinaryRelevant as ClosureBinaryRelevant, P
                                       StepReferences as ClosureStepReferences)
 
 
+class O7OnlyOption(unittest.TestCase):
+    """7c closure: --o7-only belongs to `run` (and `plan`), where the 23.2 re-run reads it; `prebuild` has no 23.2."""
+    def test_run_and_plan_accept_o7_only(self):
+        for command in ("run", "plan"):
+            args = fb._parser().parse_args([command, "out", "--step", "23.2", "--o7-only", "pyr-checker*", "--o7-only", "cmd/abc"])
+            self.assertEqual(args.o7_only, ["pyr-checker*", "cmd/abc"])
+
+    def test_prebuild_rejects_o7_only(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            fb._parser().parse_args(["prebuild", "out", "--o7-only", "x"])
+
+
 if __name__ == "__main__":
     unittest.main()
