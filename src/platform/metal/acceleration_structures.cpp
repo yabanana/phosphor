@@ -10,6 +10,7 @@
 #include "platform/metal/upload_ring.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/rt_scene.h"
+#include "renderer/rt_blend_rules.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
 
@@ -645,8 +646,8 @@ struct AccelerationStructures::Impl {
         // while backing buffers/AS may retain a larger capacity after shrink.
         f.descriptor->setInstanceCount(slots);
         const GPURtParams params{slots, static_cast<u32>(meshTable.size()), materialCount,
-            diagnostic ? static_cast<u32>(options.debugRtCorrupt) : RT_CORRUPT_NONE,
-            (options.debugTransmittanceDedup ? 0u : RT_TRANSMITTANCE_NO_DEDUP) | (options.debugTransmittanceInject ? RT_TRANSMITTANCE_INJECT_DUPLICATE : 0u),
+            rtCorruption(static_cast<u32>(options.debugRtCorrupt), diagnostic, options.debugTransparencyCorrupt), // F16 ticket 18a: + the SHD-3 control
+            rtTransmittanceFlags(options.debugTransmittanceDedup, options.debugTransmittanceInject, options.debugTransparencyCorrupt), // F16 ticket 18a: + the SHD-1 control
             0u, renderer.vertexColorsAddress()};
         std::memcpy(f.params->contents(), &params, sizeof(params));
         std::memcpy(f.meshTable->contents(), meshTable.data(), meshTable.size() * sizeof(GPURtMesh));
@@ -702,10 +703,13 @@ struct AccelerationStructures::Impl {
         if (signature != lastGraphSignature) { ++graphVersion; lastGraphSignature = signature; }
     }
 
-    void dispatch(MTL4::ComputeCommandEncoder* encoder, pipe::PipelineHandle handle, MTL4::ArgumentTable* table, u32 n) {
+    // `bindPipeline` false: the encoder already has this pipeline (the previous dispatch of the same pass set it); setting it again is
+    // a redundant state change the API validation layer reports ("Redundant call to setComputePipelineState").
+    void dispatch(MTL4::ComputeCommandEncoder* encoder, pipe::PipelineHandle handle, MTL4::ArgumentTable* table, u32 n,
+                  bool bindPipeline = true) {
         auto* pipeline = pipelines.compute(handle);
         if (!pipeline || !n) throw std::logic_error("RT dispatch requires a pipeline and nonempty work");
-        encoder->setComputePipelineState(pipeline);
+        if (bindPipeline) encoder->setComputePipelineState(pipeline);
         encoder->setArgumentTable(table);
         const u32 group = std::min<u32>(64, static_cast<u32>(pipeline->maxTotalThreadsPerThreadgroup()));
         encoder->dispatchThreads(MTL::Size::Make(n, 1, 1), MTL::Size::Make(group, 1, 1));
@@ -878,7 +882,7 @@ struct AccelerationStructures::Impl {
                 auto* e = static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
                 auto& current = frames[frame.slot];
                 dispatch(e, clearPipeline, current.tables[ClearPrimary], sizeof(GPURtCounters) / sizeof(u32));
-                dispatch(e, clearPipeline, current.tables[ClearProbe], sizeof(GPURtCounters) / sizeof(u32));
+                dispatch(e, clearPipeline, current.tables[ClearProbe], sizeof(GPURtCounters) / sizeof(u32), false); // same pipeline
                 dispatch(e, generatePrimary, current.tables[GeneratePrimary], rayCount);
             });
         graph.addPass(secondary ? "RT primary setup" : "RT probe primary", PassType::Compute,
@@ -1042,15 +1046,15 @@ AccelerationStructures::TraceResources AccelerationStructures::traceResources(u3
             impl_->renderer.vertexBuffer(), impl_->indexBuffer, impl_->renderer.buffers().instances(),
             f.meshTable, f.params, extensions ? extensions : impl_->renderer.buffers().materials()};
 }
-void AccelerationStructures::declareTraceReads(rg::PassBuilder& b) const {
+void AccelerationStructures::declareTraceReads(rg::PassBuilder& b, rg::Stages stages) const {
     using namespace rg;
     if (!impl_->enabled || !impl_->tlas.valid()) throw std::logic_error("RT consumer has no graph TLAS");
-    b.read(impl_->tlas, Usage::ShaderRead, StageDispatch);
-    for (auto ref : impl_->blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, StageDispatch);
-    b.read(impl_->renderer.dataRef(), Usage::ShaderRead, StageDispatch);
-    b.read(impl_->vertexRef, Usage::ShaderRead, StageDispatch);
-    b.read(impl_->indexRef, Usage::ShaderRead, StageDispatch);
-    b.read(impl_->meshTableRef, Usage::ShaderRead, StageDispatch);
+    b.read(impl_->tlas, Usage::ShaderRead, stages);
+    for (auto ref : impl_->blasRefs) if (ref.valid()) b.read(ref, Usage::ShaderRead, stages);
+    b.read(impl_->renderer.dataRef(), Usage::ShaderRead, stages);
+    b.read(impl_->vertexRef, Usage::ShaderRead, stages);
+    b.read(impl_->indexRef, Usage::ShaderRead, stages);
+    b.read(impl_->meshTableRef, Usage::ShaderRead, stages);
 }
 
 AccelerationStructures::Readback AccelerationStructures::readback(u32 slot) const {

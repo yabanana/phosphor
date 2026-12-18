@@ -1,11 +1,14 @@
 #include "core/launch_options.h"
+#include "core/launch_options_f16.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
+#include "testbench/transparency_validation.h"
 #include "testbench/transmissive_shadow_validation.h"
 #include "testbench/glass_receiver_validation.h"
 #include "testbench/chess_fixture.h"
+#include "testbench/decal_validation.h"
 #include "testbench/terrain_fixture.h"
 #include "testbench/reflection_validation.h"
 
@@ -199,6 +202,23 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.simulatePressure = true;
         } else if (arg == "--switch-every") {
             if (!needCount(out.switchEvery)) return false;
+        } else if (arg == "--switch-sequence") {
+            // F16 6.14a.d12: the benches --switch-every visits, in order and cyclically (1-based like --bench).
+            const auto value = needValue();
+            if (!value) return false;
+            out.switchSequence.clear();
+            size_t begin = 0;
+            while (begin <= value->size()) {
+                size_t end = value->find(',', begin);
+                if (end == std::string_view::npos) end = value->size();
+                u32 bench = 0;
+                if (!parseU32(value->substr(begin, end - begin), bench) || bench < 1 || bench > static_cast<u32>(benchCount)) {
+                    error = "--switch-sequence: expected a comma list of benches 1.." + std::to_string(benchCount) + ", got '" + std::string(*value) + "'";
+                    return false;
+                }
+                out.switchSequence.push_back(bench - 1);
+                begin = end + 1;
+            }
         } else if (arg == "--resize-every") {
             if (!needCount(out.resizeEvery)) return false;
         } else if (arg == "--capture") {
@@ -225,6 +245,9 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needString(out.pipelineArchivePath)) return false;
         } else if (arg == "--no-pipeline-archive") {
             out.noPipelineArchive = true;
+        } else if (arg == "--debug-shader-log") {
+            out.debugShaderLog    = true;
+            out.noPipelineArchive = true; // archive descriptors come from the default library
         } else if (arg == "--harvest-pipelines") {
             if (!needString(out.harvestPipelinesPath)) return false;
         } else if (arg == "--pipeline-sync") {
@@ -263,6 +286,20 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.debugMaterialModuleAll  = v == "exact-all";
         } else if (arg == "--debug-pipeline-xpc-fail") {
             if (!needCount(out.debugPipelineXpcFail)) return false;
+        } else if (arg == "--debug-pipeline-delay") {
+            if (!needCount(out.debugPipelineDelay)) return false; // F16 R7 (third closing review, item 2)
+        } else if (arg == "--debug-pipeline-delay-scope") {
+            std::string v; // F16.46 (WP UNION, TEST): which pipelines the delay selects
+            if (!needString(v)) return false;
+            if (v != "blend" && v != "union") { // review round 2 (D3): named, as every other value option
+                error = "--debug-pipeline-delay-scope: expected blend or union, got '" + v + "'";
+                return false;
+            }
+            out.debugPipelineDelayUnion = v == "union";
+        } else if (arg == "--debug-blend-gate-lag") {
+            if (!needCount(out.debugBlendGateLag)) return false; // F16 R7 residual review 1
+        } else if (arg == "--debug-route-depth-unheld") {
+            out.debugRouteDepthUnheld = true; // F16 R7 (ras-volume-toggle@deferral: R20's routed-volume deferral, TEST)
         } else if (arg == "--debug-compile-storm") {
             out.debugCompileStorm = true;
         } else if (arg == "--frame-trace") {
@@ -392,6 +429,32 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.dynamicCpuPercent = pct;
         } else if (arg == "--churn") {
             if (!needCount(out.churn)) return false;
+        } else if (arg == "--scene-blend") {
+            if (!needCount(out.sceneBlendEvery)) return false;
+        } else if (arg == "--scene-burst") {
+            if (!needCount(out.sceneBurst)) return false;
+        } else if (arg == "--scene-burst-at") {
+            if (!needCount(out.sceneBurstAt)) return false;
+        } else if (arg == "--scene-burst-count") {
+            if (!needCount(out.sceneBurstCount)) return false;
+            if (out.sceneBurstCount == 0) { error = "--scene-burst-count: expected a count >= 1"; return false; }
+        } else if (arg == "--scene-burst-every") {
+            if (!needCount(out.sceneBurstEvery)) return false;
+        } else if (arg == "--scene-burst-mesh") {
+            if (!needCount(out.sceneBurstMesh)) return false;
+        } else if (arg == "--scene-burst-material") {
+            const auto value = needValue();
+            if (!value) return false;
+            if (*value == "random") out.sceneBurstMaterial = 0;
+            else if (*value == "own") out.sceneBurstMaterial = 1;
+            else if (*value == "none") out.sceneBurstMaterial = 2;
+            else { error = "--scene-burst-material: expected own, none or random"; return false; }
+        } else if (arg == "--scene-burst-motion") {
+            out.sceneBurstMotion = true;
+        } else if (arg == "--scene-static-hierarchy") {
+            out.sceneStaticHierarchy = true;
+        } else if (arg == "--scene-static-touch") {
+            out.sceneStaticTouch = true;
         } else if (arg == "--cull-distance") {
             if (!needFloat(out.cullDistance)) return false;
             if (out.cullDistance < 0.0f) {
@@ -406,6 +469,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             }
         } else if (arg == "--debug-gpu-scene") {
             if (!needCount(out.debugGpuScene)) return false;
+        } else if (arg == "--debug-drop-drawable") {
+            if (!needCount(out.debugDropDrawable)) return false;
         } else if (arg == "--debug-gpu-scene-corrupt") {
             const auto value = needValue();
             if (!value) return false;
@@ -465,8 +530,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (*value == "id") out.debugMeshletsCorrupt = MeshletCorruption::Id;
             else if (*value == "depth") out.debugMeshletsCorrupt = MeshletCorruption::Depth;
             else if (*value == "count") out.debugMeshletsCorrupt = MeshletCorruption::Count;
+            else if (*value == "tcount") out.debugMeshletsCorrupt = MeshletCorruption::TCount; // F16 ticket 03
+            else if (*value == "ocount") out.debugMeshletsCorrupt = MeshletCorruption::OCount; // F16 closure (OIT5, review R1)
             else {
-                error = "--debug-meshlets-corrupt: expected id, depth or count, got '" + std::string(*value) + "'";
+                error = "--debug-meshlets-corrupt: expected id, depth, count, tcount or ocount, got '" + std::string(*value) + "'";
                 return false;
             }
         } else if (arg == "--rt") {
@@ -646,7 +713,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             auto v=needValue();if(!v)return false;if(!ReflectionValidation::validScenario(*v)){error="--reflection-scene: unknown scenario";return false;}out.reflectionScene=*v;
         } else if (arg == "--material-scenario") {
             auto v=needValue();if(!v)return false;
-            if(!MaterialValidation::validScenario(*v)&&!TransmissionValidation::validScenario(*v)&&!TransmissiveShadowValidation::validScenario(*v)&&!GlassReceiverValidation::validScenario(*v)&&!ChessFixture::validScenario(*v)&&!TerrainFixture::validScenario(*v)){error="--material-scenario: unknown scenario";return false;}out.materialScene=*v;
+            if(!MaterialValidation::validScenario(*v)&&!TransmissionValidation::validScenario(*v)&&!isTransparencyBenchScenario(*v)&&!isParticleBenchScenario(*v)&&!isDecalBenchScenario(*v)&&!TransmissiveShadowValidation::validScenario(*v)&&!GlassReceiverValidation::validScenario(*v)&&!ChessFixture::validScenario(*v)&&!TerrainFixture::validScenario(*v)){error="--material-scenario: unknown scenario";return false;}out.materialScene=*v;
         } else if (arg == "--transmission-motion") {
             out.transmissionMotion = true;
         } else if (arg == "--resolve-features") {
@@ -746,7 +813,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if(*v=="indirect-diffuse-filtered")out.captureLinearSignal=8;else if(*v=="ao-filtered")out.captureLinearSignal=9;else if(*v=="specular-filtered")out.captureLinearSignal=10;
             else if(*v=="cloud-transmittance")out.captureLinearSignal=11;
             else if(*v=="reactive")out.captureLinearSignal=12;
-            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered or reactive";return false;}
+            else if(const auto f16Signal=f16CaptureSignalId(*v))out.captureLinearSignal=*f16Signal; // F16 ticket 03: ids 13-20
+            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal";return false;}
         } else if (arg == "--export-reference-frame") {
             if(!needCount(out.exportReferenceFrame))return false;
         } else if (arg == "--capture-linear-frame") {
@@ -799,6 +867,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (*v == "on") out.debugReceiverOwn = true;
             else if (*v == "off") out.debugReceiverOwn = false;
             else { error = "--debug-receiver-own: expected on or off"; return false; }
+        } else if (arg == "--debug-csm-plane") { // F16.46 (WP CSM, D11): off = the F15 CSM tap rule (negative control)
+            auto v = needValue(); if (!v) return false;
+            if (*v == "on") out.debugCsmPlane = true;
+            else if (*v == "off") out.debugCsmPlane = false;
+            else { error = "--debug-csm-plane: expected on or off"; return false; }
         } else if (arg == "--debug-gi-corrupt") {
             auto v=needValue();if(!v)return false;
             if(*v=="cache")out.debugGiCorrupt=1;else if(*v=="probe")out.debugGiCorrupt=2;else if(*v=="pdf")out.debugGiCorrupt=3;
@@ -1270,8 +1343,14 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                 start = comma + 1;
             }
         } else {
-            error = "unknown option " + std::string(arg);
-            return false;
+            // F16 ticket 03: the F16 lane parsers (core/launch_options_f16.cpp).
+            F16ArgReader f16Reader{needValue, needCount};
+            const F16ParseResult f16 = parseF16Option(arg, f16Reader, out, error);
+            if (f16 == F16ParseResult::Failed) return false;
+            if (f16 == F16ParseResult::NotMine) {
+                error = "unknown option " + std::string(arg);
+                return false;
+            }
         }
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
@@ -1290,6 +1369,14 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     if (out.offscreen && !out.benchmark()) {
         error = "--offscreen requires --frames";
+        return false;
+    }
+    if (out.debugPipelineDelay != 0 && out.pipelineSync) { // F16 R7 residual review (INFO): a synchronous request is final at its return
+        error = "--debug-pipeline-delay cannot be combined with --pipeline-sync (a synchronous request must be final when it returns)";
+        return false;
+    }
+    if (out.debugPipelineDelayUnion && out.debugPipelineDelay == 0) { // F16.46 (WP UNION): the scope alone delays nothing
+        error = "--debug-pipeline-delay-scope union needs --debug-pipeline-delay N";
         return false;
     }
     if (out.referenceScale > 1 && (out.temporalUpscale || out.dynamicResolution || out.resolutionScript)) {
@@ -1355,6 +1442,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(out.captureLinearSignal==11&&(!out.clouds||(out.captureLinearSequence.empty()&&out.captureLinear.empty()))){error="Cloud transmittance capture requires --clouds on and a linear capture";return false;}
     if(out.debugReflectionCorrupt&&(!out.debugLighting||!(out.reflections!=ReflectionMode::Off||out.ao!=AoMode::Off||out.lightingDenoise!=LightingDenoiseMode::Off))){error="Reflection control requires F13 and --debug-lighting N";return false;}
     if(out.debugReflectionCorrupt==1&&(out.lightingDenoise!=LightingDenoiseMode::Custom||!(out.reflections!=ReflectionMode::Off||out.ao!=AoMode::Off||out.directLighting!=DirectLightingMode::Legacy||out.gi!=GiMode::Off))){error="Reflection history control requires custom denoise and an active signal";return false;}
+    if(out.debugShaderLog&&(!out.debugHotReloadPath.empty()||!out.shaderDir.empty())){error="--debug-shader-log cannot be combined with shader hot reload (--debug-hot-reload, --shader-dir): the reloader rebuilds the default library";return false;}
     if(out.cloudFullRate&&!out.clouds){error="--cloud-full-rate requires --clouds on";return false;}
     if(out.cloudMarchSteps&&!out.clouds){error="--cloud-march-steps requires --clouds on";return false;}
     if(lighting && out.temporalUpscale){error="Physical Float32 lighting HDR requires native or F13 denoised reconstruction; standard temporal ABI is RGBA16";return false;}
@@ -1382,7 +1470,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(out.corpusRig && (!out.bench||*out.bench!=3||out.scenePath.empty()||out.scenePath=="procedural")){error="--corpus-rig requires --bench 4 and a glTF --scene";return false;}
     if(!out.materialOverridesPath.empty() && (!out.bench||(*out.bench!=3&&!(*out.bench==1&&ChessFixture::validScenario(out.materialScene)))||out.scenePath.empty()||out.scenePath=="procedural")){error="--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene (the overrides name its materials)";return false;}
     if(out.transmissionMotion && (out.materialScene.empty()||!TransmissionValidation::validScenario(out.materialScene))){error="--transmission-motion requires a transmission --material-scenario";return false;}
-    if(out.materialToggleEvery>0 && (out.materialScene.empty()||!MaterialValidation::validScenario(out.materialScene)||!MaterialValidation::spec(out.materialScene).hasSpecularGrid())){error="--material-toggle-every requires a specular grid --material-scenario";return false;}
+    // F16 ticket 04: also accepted for the toggle rigs of the transparency bench (a scenario that declares a toggle target), and (ticket 38c) for the decal-toggle rig of the decal bench.
+    if(out.materialToggleEvery>0 && !transparencyToggleAccepted(out.materialScene,!TransparencyValidation::toggleTarget(out.materialScene).empty()||!DecalValidation::toggleTarget(out.materialScene).empty()) && (out.materialScene.empty()||!MaterialValidation::validScenario(out.materialScene)||!MaterialValidation::spec(out.materialScene).hasSpecularGrid())){error="--material-toggle-every requires a specular grid --material-scenario";return false;}
     if(!out.materialScene.empty() && (!out.bench||*out.bench!=1||!out.lightingScene.empty()||!out.reflectionScene.empty())){error="--material-scenario requires --bench 2 and exclusive scene fixture";return false;}
     // F15.3: the declared environment reaches the image through the reflection transport (--reflections ssr, rt or
     // probes: no captured probe, so the environment weight; F15.1 ticket 08) or, with reflections off, through the
@@ -1390,6 +1479,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     // --reflections off --lighting-denoise off (F15.1 ticket 08: --adaptive-shading compares two plain-resolve renders).
     if(!out.legacyEnvironment && !out.materialScene.empty() && out.reflections==ReflectionMode::Off && out.lightingDenoise==LightingDenoiseMode::Off && MaterialValidation::environmentRadiance(out.materialScene)>0.0f){error="--material-scenario with --reflections off requires --lighting-denoise custom (lit resolve)";return false;}
     if(!out.lightingScene.empty() && (!out.bench || *out.bench!=5)){error="--lighting-scene requires --bench 6";return false;}
+    if(!out.switchSequence.empty() && (out.switchEvery==0 || !out.bench || out.switchSequence.front()!=static_cast<u32>(*out.bench))){error="--switch-sequence requires --switch-every and its first bench equal to --bench";return false;}
     if(!out.captureLinear.empty() && !out.captureLinearSequence.empty()){error="Choose single linear capture or linear sequence";return false;}
     if(out.captureLinearAccumulate>0 && (out.captureLinear.empty() || out.captureLinearFrame+1<out.captureLinearAccumulate)){
         error="--capture-linear-accumulate requires --capture-linear and N <= --capture-linear-frame + 1 (the averaged frames end at the capture frame)";return false;}
@@ -1397,6 +1487,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if((out.giProbeAnchor||out.giSpacing||out.giGrid[0])&&out.gi==GiMode::Off){error="GI volume controls require --gi";return false;}
     if(!out.debugTransmittanceMap && out.shadows!=ShadowMode::CSM){error="--debug-transmittance-map off requires --shadows csm";return false;}
     if(!out.debugReceiverOwn && out.shadows!=ShadowMode::CSM){error="--debug-receiver-own off requires --shadows csm";return false;}
+    if(!out.debugCsmPlane && out.shadows!=ShadowMode::CSM){error="--debug-csm-plane off requires --shadows csm";return false;}
     if((!out.debugTransmittanceDedup || out.debugTransmittanceInject) && !out.rtEnabled){error="--debug-transmittance-dedup off / --debug-transmittance-inject require --rt on";return false;}
     if(out.debugGiNoVisibility && (!out.debugLighting || out.gi==GiMode::Off || out.debugGiCorrupt)) {
         error="--debug-gi-no-visibility requires GI, --debug-lighting N>0 and no GI state corruption";return false;
@@ -1455,6 +1546,18 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         error = "--rt-proxy-manifest requires --rt-proxy manifest";
         return false;
     }
+    if (out.sceneStaticTouch && !out.sceneStaticHierarchy) {
+        error = "--scene-static-touch needs --scene-static-hierarchy";
+        return false;
+    }
+    if (out.sceneBurstMotion && out.sceneBurst == 0) {
+        error = "--scene-burst-motion needs --scene-burst N >= 1";
+        return false;
+    }
+    if (out.sceneBurstCount > 1 && out.sceneBurstEvery == 0) {
+        error = "--scene-burst-count > 1 needs --scene-burst-every E >= 1";
+        return false;
+    }
     if (out.debugRtProxyTransition != RtProxyTransition::None) {
         if (!out.rtProxyManifest || out.debugRt == 0 || out.switchEvery || out.debugRtDeform ||
             out.debugRtCorrupt != RtCorruption::None) {
@@ -1495,6 +1598,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         error = "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh";
         return false;
     }
+    // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (core/launch_options_f16.cpp).
+    if (!validateF16Options(out, error)) return false;
     return true;
 }
 

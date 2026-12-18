@@ -30,6 +30,10 @@ class LinearCapture {
         // PFM of the mean at the end): the converged image of a static scene under a one-sample-per-pixel transport.
         u32 accumulate = 0;
         bool scalar = false;
+        // F16 ticket 23 (--capture-linear-signal opaque-pyramid): the source is a mip chain read at mip `level` by
+        // capture_linear_hdr_level; prepareFrame receives the level-0 extent and the capture is sized at the level.
+        bool levelSource = false;
+        u32 level = 0;
         // Optional source-control witness, evaluated only AFTER completion.
         std::function<std::string(u32)> completedMetadata;
     };
@@ -38,6 +42,13 @@ class LinearCapture {
     LinearCapture(const LinearCapture&) = delete;
     LinearCapture& operator=(const LinearCapture&) = delete;
 
+    // F16 closure (rule O7): sizes the readback buffers of the drained slots the capture will record in (renderer/capture_slot_rules.h: the
+    // slots of the not-yet-written single window, the slots of the sequence's frames) for a linear source of `width` x `height` (the level
+    // extent of a level source) before the first frame, so a capture never allocates inside the measured frames of a `--warmup 0` run (a
+    // sequence took one buffer per slot at frames 0-2, a single capture at the frames before its window).  A slot the capture never uses
+    // keeps no buffer.  No capture configured: nothing.  A later change of the extent still grows at prepareFrame.  Call with the GPU idle
+    // or before the first frame.
+    void reserve(u32 width, u32 height);
     // Call after the slot is reusable and consume(slot) drained its old tag.
     // Dimensions are the active linear source extent, not the output drawable.
     void prepareFrame(u32 slot, u64 index, u32 width, u32 height,const std::string& metadata={});
@@ -50,6 +61,7 @@ class LinearCapture {
     // Include in the graph key. Changes when active toggles or active extent
     // changes. The capture pass is absent on nonmatching frames.
     [[nodiscard]] u64 version() const { return version_; }
+    [[nodiscard]] bool active() const { return active_; } // F16 ticket 23b: this frame captures (set by prepareFrame)
 
   private:
     struct Slot {
@@ -61,6 +73,7 @@ class LinearCapture {
         std::vector<float> rgb;
         std::string metadata;
     };
+    void growSlot(Slot& slot, u64 pixels); // the readback of `slot` holds at least `pixels` RGBA32Float pixels (the slot is drained)
     MetalContext& context_;
     PipelineCache& pipelines_;
     Config config_;

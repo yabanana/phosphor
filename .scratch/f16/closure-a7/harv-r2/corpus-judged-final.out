@@ -1,0 +1,9 @@
+f16_corpus native c3 rc=3 04:37:10
+f16_corpus native c1 rc=3 04:38:43
+f16_corpus native c2 rc=3 04:39:21
+f16_corpus native c4 rc=0 04:39:57
+f16_corpus native c0 rc=0 04:41:29
+f16_corpus native c1x rc=1 04:42:41
+f16_corpus apple9 a9 rc=1 04:43:34
+judged corpus done
+corpus rc=0

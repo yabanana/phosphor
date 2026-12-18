@@ -5,6 +5,7 @@
 #include "renderer/visibility_layout.h"
 #include "renderer/material_class_table.h"
 #include "renderer/temporal_layout.h"
+#include "renderer/overflow_skip.h"
 #include "renderer/exposure.h"
 #include "rendergraph/render_graph.h"
 #include <algorithm>
@@ -61,10 +62,13 @@ class VisibilityRenderer {
     [[nodiscard]] const std::array<u32, ExposureBins> &checkedHistogramLow() const { return checkedHistogramLow_; }
     [[nodiscard]] const std::array<u32, ExposureBins> &checkedHistogramHigh() const { return checkedHistogramHigh_; }
     void addPoseSnapshot(rg::RenderGraph &graph);
-    void resetGraphRefs() { poses_ = {}; composedColor_ = {}; }
+    void resetGraphRefs() { poses_ = {}; composedColor_ = {}; composedReactive_ = {}; }
     // environment: the scene's declared isotropic radiance, used by the F13
     // path (flag 16) for ambient fallbacks. Background: pixels without geometry.
     void prepareLighting(u32 flags, u32 sunIndex, std::array<float, 3> environment = {}, float sunAngularRadius = 0);
+    /// F16 ticket 14a: the lighting record of the last prepareLighting (value-initialised before the first): the words the
+    /// transparent fragments copy (bit 16, the environment, the sun's angular radius).
+    [[nodiscard]] const GPUResolveLightingParams& lightingParams() const { return lightingRecord_; }
     void setBackground(std::array<float, 3> radiance) { background_ = radiance; }
     /// F15.1 (ticket 17): called before prepareFrame.  allowed = the resolve owns the diffuse term (no external diffuse composite); the camera
     /// is the unjittered reverse-Z infinite projection (tan of the half field of view per axis).  The screen-space diffusion of volumetric
@@ -77,6 +81,9 @@ class VisibilityRenderer {
     /// (null = the tier is not available: the screen-space diffusion serves, the reason is the caller's to log); `samples` walks per pixel and frame,
     /// `maxSteps` the hard bound of one walk; `flags` = SSS_WALK_* (gpu_types.h).  Call once after construction (it requests the kernel).
     void setSubsurfaceWalk(AccelerationStructures* rt, u32 samples, u32 maxSteps, u32 flags);
+    /// F16 ticket 18a: --transparency on (this renderer exists on the visibility path only); called once at init.  The RT walk then also
+    /// serves the glass walk to a scene whose instances request MATERIAL_FLAG_BLEND (transmittedShadowCasters).
+    void setTransparencyEffective(bool effective) { transparencyEffective_ = effective; }
     /// After AccelerationStructures::prepareFrame: binds the walk's intersection function table for this frame slot.
     void prepareSubsurfaceWalk(u32 slot);
     [[nodiscard]] bool subsurfaceWalkActive() const { return walk_; }
@@ -93,6 +100,22 @@ class VisibilityRenderer {
     /// Graph-key value of the subsurface path: 0 none, 1 screen-space diffusion, 2 RT walk.
     [[nodiscard]] u32 subsurfaceKey() const { return subsurface_ ? (walk_ ? 2u : 1u) : 0u; }
     void setLightingTextures(rg::TextureRef sun, rg::TextureRef direct, rg::TextureRef gi, rg::TextureRef giBack = {});
+    /// F16 ticket 38b2: requests (never serves) every DECALS twin of the resolve the frame can be served by (renderer/decal_sites.h
+    /// decalResolveTwins) and, per generic twin, the DECALS twin of the overflow fallback at slot 112 + so (ticket 38c), and returns true
+    /// when every one is final.  std::logic_error on the tile and adaptive resolves.
+    [[nodiscard]] bool requestDecalResolve(const SceneStore& store);
+    /// Before prepareFrame: DecalPasses::present() of the frame (the generic resolve is then served with DECALS).
+    void setDecalsApplied(bool applied) { decalsApplied_ = applied; }
+    /// While the graph is built: the written tile masks of "Decal tile mask", invalid when decals are absent ("Material resolve" reads them).
+    void setDecalMasks(rg::BufferRef masks) { decalMasks_ = masks; }
+    /// While the graph is built: "Decal rows (resolved)", invalid without the pass (ticket 41).
+    void setDecalRows(rg::BufferRef rows) { decalRows_ = rows; }
+    /// TEST ONLY, the negative control of the binning comparison: the legacy classes are served without DECALS on a decorated frame; their
+    /// twins are still requested and awaited.
+    void setDecalClassNoMarker(bool on) { decalClassNoMarker_ = on; }
+    /// TEST ONLY (--debug-decals-corrupt no-overflow, ticket 38c): the overflow fallback is served without DECALS on a decorated frame; its
+    /// DECALS twin is still requested and awaited.
+    void setDecalOverflowNoMarker(bool on) { decalOverflowNoMarker_ = on; }
     rg::BufferRef importPoseHistory(rg::RenderGraph& graph);
     [[nodiscard]] MTL::GPUAddress paramsAddress() const { return paramsAddress_; }
     [[nodiscard]] MTL::GPUAddress temporalAddress() const { return temporalAddress_; }
@@ -101,14 +124,48 @@ class VisibilityRenderer {
     // Post-lighting selection must never retarget the already-declared resolve
     // writes. Encode callbacks bind outputs_ after the whole graph is built.
     void replaceColor(rg::TextureRef value) { composedColor_=value; }
+    void replaceReactive(rg::TextureRef value) { composedReactive_ = value; } // F16 ticket 20a: the Transparency composite's "Reactive mask with transparents"
     [[nodiscard]] rg::TextureRef color() const { return composedColor_.valid() ? composedColor_ : outputs_[0]; }
     [[nodiscard]] rg::TextureRef visibility() const { return visibility_; }
     [[nodiscard]] rg::TextureRef normalRoughness() const { return outputs_[1]; }
     [[nodiscard]] rg::TextureRef diffuseAlbedo() const { return outputs_[2]; }
     [[nodiscard]] rg::TextureRef specularAlbedo() const { return outputs_[3]; }
-    [[nodiscard]] rg::TextureRef reactiveMask() const { return outputs_[5]; }
+    [[nodiscard]] rg::TextureRef reactiveMask() const { return composedReactive_.valid() ? composedReactive_ : outputs_[5]; } // F16 ticket 20a
     [[nodiscard]] rg::TextureRef depth() const { return depth_; }
     [[nodiscard]] rg::TextureRef motion() const { return outputs_[4]; }
+    // F16 ticket 13a: the skip twin of the "Visibility overflow fallback" pipeline (transparent instances are not rasterised by this pass).
+    /// Arms the twin request of whatever this pass serves; `loading` also requests and waits for the twin of the base fallback pipeline (scene load).
+    /// `listBits`: the frame's transparentListBits (ticket 24).
+    void requestTransparentOverflow(bool loading, u32 listBits);
+    /// False until the twin of the last served pipeline is final (true under the overflow-opaque control).
+    [[nodiscard]] bool transparentOverflowReady() const;
+    /// Before prepareFrame: the skip runs this frame, the control is active, the scene still declares or holds a blended material (false disarms).
+    /// `listBits`: the frame's transparentListBits (ticket 24).
+    void setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits);
+    /// The last prepareFrame chose the twin.
+    [[nodiscard]] bool transparentOverflowServed() const;
+    /// F16 ticket 22: requests (never serves) the skip twin of the last served pipeline with `listBits` (the gate bits of a held edit).
+    void prewarmTransparentOverflow(u32 listBits);
+    /// F16 ticket 22: the skip twin of the last served pipeline with `listBits` is final (true under the overflow-opaque control).
+    [[nodiscard]] bool transparentOverflowReadyFor(u32 listBits) const;
+    /// F16 R7 (closing review, item 3; second closing review, item 1): a scene load, before its prewarm: whether TRANSPARENCY_BLEND is
+    /// reachable without a held edit, and no later base yet (OverflowSkipPipelines::beginLoad).
+    void beginTransparentOverflowLoad(bool blendReachable) { overflowSkip_.beginLoad(blendReachable); }
+    /// F16 R7 (closing review, item 1): after requestTransparentOverflow(true, ...): every frame of a featured scene serves the
+    /// full-union fallback (slot 112 + SSS offset, the R7 full union), not the union-0 base the load prewarm used.  Requests and waits
+    /// for that base (each SSS offset the frames can take) and for its skip twins with every reachable gate value, so neither the first
+    /// frames nor an un-routing edit serve a hold (a union-0 twin, no extension lobes).  Nothing for union 0 (the load's base serves).
+    void prewarmTransparentOverflowFull(const SceneStore &store);
+    /// F16.46 (WP UNION): requests (never serves) the union-keyed pipelines prepareFrame serves for the pipeline union `target` (a held
+    /// delta's, Engine::f16UnionOwnersReady) and answers whether each is ready (renderer/feature_serve.h unionPipelineReady).  The overflow
+    /// fallback's target bases join the skip owner's later bases (their twins: the gate's overflow terms).
+    bool unionPipelinesReady(const SceneStore &store, u32 target, u32 *transmissionWaiting = nullptr); // review round 2 (D2): the mask
+    /// F16 R7 (closing review, item 1): the owner's misses and holds (OVERFLOW-SKIP line).
+    [[nodiscard]] OverflowSkipCounters transparentOverflowCounters() const {
+        return {overflowSkip_.misses(), overflowSkip_.holds(), overflowSkip_.fallbacks(), 0u, overflowSkip_.abandoned()};
+    }
+    /// F16 R7 (second closing review, item 4): whether this frame's serve held (OverflowSkipPipelines::takeHeld).
+    bool takeTransparentOverflowHeld() { return overflowSkip_.takeHeld(); }
 
   private:
     void bind(rg::PassContext &ctx, MTL4::ArgumentTable *table, bool withSss = false);
@@ -124,9 +181,10 @@ class VisibilityRenderer {
     std::array<pipe::PipelineHandle, VISIBILITY_CLASSES> servedResolve_{};
     pipe::PipelineHandle servedGeneric_ = pipe::INVALID_PIPELINE, servedTile_ = pipe::INVALID_PIPELINE,
                          servedFallback_ = pipe::INVALID_PIPELINE;
+    OverflowSkipPipelines overflowSkip_{OVERFLOW_PASS_FALLBACK}; // F16 ticket 13a
     bool binning_;
     // F15.2: per-class feature bins of a scene with material features (binning == 2 in the params).
-    pipe::PipelineHandle binPipeline(u32 mask, bool overflow);
+    pipe::PipelineHandle binPipeline(u32 mask, bool overflow, bool decals = false);
     bool forceAllLobes_ = false, featureBins_ = false;
     u32 dropLobes_ = 0, classBudget_ = VISIBILITY_FEATURE_CLASSES;
     MaterialClassTable classTable_;
@@ -138,6 +196,7 @@ class VisibilityRenderer {
     bool lighting_ = false;
     MTL::DepthStencilState* lightingFallbackDepth_ = nullptr;
     MTL::GPUAddress lightingAddress_ = 0;
+    GPUResolveLightingParams lightingRecord_{}; // F16 ticket 14a: lightingParams()
     rg::TextureRef sun_, direct_, indirect_, indirectBack_;
     bool tileResolve_ = false;
     bool adaptive_ = false;
@@ -213,7 +272,14 @@ class VisibilityRenderer {
     std::array<pipe::PipelineHandle, VISIBILITY_CLASSES> resolve_{};
     rg::TextureRef visibility_, depth_;
     rg::TextureRef composedColor_;
+    rg::TextureRef composedReactive_; // F16 ticket 20a
     std::array<rg::TextureRef, 6> outputs_{};
     rg::BufferRef bins_;
+    bool decalsApplied_ = false; // F16 ticket 38b1
+    rg::BufferRef decalMasks_;
+    rg::BufferRef decalRows_; // F16 ticket 41
+    bool decalClassNoMarker_ = false; // F16 ticket 38b2 (test only)
+    bool decalOverflowNoMarker_ = false; // F16 ticket 38c (test only)
+    bool transparencyEffective_ = false; // F16 ticket 18a
 };
 } // namespace phosphor

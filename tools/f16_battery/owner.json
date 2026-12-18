@@ -1,0 +1,20 @@
+{
+  "schema": "phos.f16-battery-owner.v1",
+  "items": {
+    "W10-R5": {
+      "question": "Reorder the metallib link (transparency_draw, meshlet_transparent after the material modules) and re-verify the whole archive, or exclude the F16 constant-28 pipelines from the targeted harvest?",
+      "answer": "Option (a), link order O1 (orchestrator on the owner's delegation, 2026-12-02, decision D3 REVISED after the CPU feasibility probe): the four material modules, then transparency_draw, transparency_lit, transparency_lit_vc, transparency_lit_csm, transparency_lit_rt, meshlet_transparent, meshlet_transparent_order, transparency_burst, forward_overflow_skip, then the rest alphabetically (cmake/App.cmake; tools/archive_check.sh d-stale mirrors it). The reorder changes no compiled code (text and GPU metadata sections byte-identical over the 3186 objects; 1073 lookup keys change, consistent because the metallib and the archive come from the same build). The constant-28 pipelines join the targeted harvest prep, like the constant-29 ones. Device checks: battery rows 5 / 6 (archive_check with the new keys and the d-stale case, hitch_check, variant_check) and the 56 B imageblock admission.",
+      "rows": [6, 24, 25]
+    },
+    "RAS-1-28": {
+      "question": "Confirm brief 28a1's retirement of pending:RAS-1:28 (tools/f16_keys/04.py), which has no RAS-1 key planned by brief 28.",
+      "answer": "Retire, without a RAS-1 key of ticket 28 (orchestrator on the owner's delegation, 2026-12-02, decision D2; retired by commit 5f1619d9, brief 28a1 RB10's commit, tools/f16_keys/28.py): ticket 28's frozen gates name RAS-4 only; the RAS-1 model refuses liquids by design; the only RAS-1 control for a smooth liquid (lod-zero) cannot fail at roughness 0; the liquid's own path and absorption are judged by RAS-4 against the exact solution.",
+      "rows": [18]
+    },
+    "G1": {
+      "question": "Approve 43's four owner baselines (the blended corpus models rendered with --transparency on).",
+      "answer": "Approve the freeze of the four corpus baselines ClearCoatTest, DiffuseTransmissionTest, IridescenceDielectricSpheres, IridescenceMetallicSpheres (orchestrator on the owner's delegation, 2026-12-02, decision D4) under two conditions: 43-RUN is PASS, or ATTRIBUTED only through the declared causes (R20's alpha-zero included); the orchestrator inspects the four c1 images before copying them (43's procedure step 4). A FAIL or an unexplained attribution blocks the freeze and is reported.",
+      "rows": [17]
+    }
+  }
+}

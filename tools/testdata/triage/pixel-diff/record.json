@@ -1,0 +1,36 @@
+{
+ "schema": "f16-run-record/1",
+ "command": [
+  "./build/release/phosphor",
+  "--frames",
+  "8"
+ ],
+ "cwd": "/repo",
+ "env_delta": {},
+ "started_utc": "2026-11-19T10:00:00+00:00",
+ "ended_utc": "2026-11-19T10:00:05+00:00",
+ "elapsed_seconds": 5.0,
+ "returncode": 1,
+ "signal": null,
+ "exit_marker": 0,
+ "expected_exit": 0,
+ "timed_out": false,
+ "commit": "0000000000000000000000000000000000000000",
+ "tracked_patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+ "artifacts": {},
+ "binary_sha256": null,
+ "fingerprint": {
+  "macos_version": "27.3",
+  "macos_build": "27A1",
+  "metal_compiler": "Apple metal version 32023.922",
+  "metalfx_version": "40.9",
+  "cpu": "Apple M5 Max"
+ },
+ "lock": null,
+ "quiet_tag": null,
+ "passed": false,
+ "failures": [
+  "process exit 1, expected 0"
+ ],
+ "collected": []
+}

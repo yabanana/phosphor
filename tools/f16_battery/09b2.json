@@ -1,0 +1,14 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "09b2",
+  "procedure_sha256": "9d9eb319a77ac3e8777cb5c5ac4b58a7cdb0cf8771e073b46369837d82797b9a",
+  "gates": {},
+  "steps": [
+    {
+      "id": "09b2.a",
+      "anchor": "No device gate: whether 09b2",
+      "class": "none",
+      "why": ".scratch/f16/briefs/09b2.md:291-292 a CPU-only test brief: no device gate; whether it is recorded verified or written is the orchestrator's call"
+    }
+  ]
+}

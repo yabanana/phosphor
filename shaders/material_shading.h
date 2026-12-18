@@ -4,6 +4,9 @@
 #include "materials/exact_pragma_on.h"
 #include "renderer/lobe_guide_pack.h"
 #include "renderer/layer_blend.h"
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal module only (shaders/material_passes_decals.metal)
+#include "renderer/decal_apply.h"
+#endif
 #include "materials/exact_pragma_off.h"
 #include "pipeline/forward_variants.generated.metal.h"
 using namespace metal;
@@ -49,6 +52,11 @@ struct SurfaceInput {
     // F15 closure (COLOR_0): the interpolated per-vertex colour (white where the primitive has none).  Multiplied into the base colour (and into the
     // emission of an unlit material) only when the pipeline sets the reserved constant VERTEX_COLOR (kVertexColor, undefined => 0).
     float4 vertexColor = float4(1.0f);
+    // F16 (ticket 02, filled and read by 38b1 behind kDecals only): the integer pixel of the render target, the scene-store slot of the instance
+    // (~0u = unknown) and the geometric (face) normal.  Defaults keep every construction site unchanged.
+    uint2 pixel = uint2(0);
+    uint instanceSlot = ~0u;
+    float3 geometricNormal = float3(0.0f);
 };
 struct ShadingResult {
     // F15.1 (ticket 17): the diffuse irradiance of a volumetric-subsurface pixel (premultiplied by weight x colour, see shadeSurface) and its
@@ -69,6 +77,12 @@ struct ShadingResult {
     // zero for base materials and whenever kMaterialFeatures has no resolved feature.  One source for the
     // visibility resolve, the guide kernel and the indexed receivers.
     LobeParams lobes;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the decal history key of the pixel (decal module only; 0 without a keyed row)
+    uint decalKey = 0u;
+#endif
+#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26: the transmitted environment weight of a Transparency-pass fragment (lit modules only)
+    float3 transmittedWeight = float3(0.0f);
+#endif
 };
 
 // --- BRDF --------------------------------------------------------------------
@@ -106,6 +120,12 @@ static half4 sampleSlot(const device TextureHandle *table, uint index, uint slot
     if (texXfHas(xf, slot)) {
         float2 uv2 = uv, dx2 = dx, dy2 = dy;
         texXfUvOn(xf, slot, uv2, dx2, dy2);
+        // Battery decision D10's negative control (--debug-transparency-corrupt tt-gradient; the bit is set by the SceneStore only for it): the
+        // shifted uv with the derivatives that did not go through the matrix.
+        if ((xf.mask & TT_DEBUG_GRADIENT_UNTRANSFORMED) != 0u) {
+            dx2 = dx;
+            dy2 = dy;
+        }
         return half4(table[index].tex.sample(kMaterialSampler, uv2, gradient2d(dx2, dy2)));
     }
     return half4(table[index].tex.sample(kMaterialSampler, uv, gradient2d(dx, dy)));
@@ -710,6 +730,9 @@ static LayerFeatureResult resolveLayerFeatures(GPUMaterialExt3 e3, const device 
     return r;
 }
 
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the parameter hook of shadeSurface (decal module only)
+#include "decal_hook.h"
+#endif
 static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &frame, const device GPUMaterial *materials,
                                   const device GPULight *lights, const device TextureHandle *textures,
                                   bool alphaTest = true, float3 sunVisibility = float3(1.0f), uint shadowLight = ~0u,
@@ -803,6 +826,10 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
                 activeBits &= ~MATERIAL_FEATURE_CLEARCOAT;
         }
     }
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)
+    DecalShade decalShade = decalNoShade(); // F16 ticket 40: the decals' normal gradient and emission sums (zero without such a row)
+    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);
+#endif
 
     // F15.1: KHR_materials_ior + KHR_materials_specular.  Compiled only when the scene's feature
     // union has the bit (kMaterialFeatures, undefined => 0) and run only for materials that carry it.
@@ -991,6 +1018,9 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
             }
         } else coat.normal = N0;
     } else coat.normal = N0;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' volume gradient bends the shading normal after the material's (decal module only)
+    if (kDecals != 0u) N = applyDecalNormal(decalShade, N0, N, (kDecals & DECALS_DEBUG_NORMAL_LERP) != 0u);
+#endif
 
     const float3 camPos = float3(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
     const float3 V = normalize(camPos - in.worldPos);
@@ -1187,7 +1217,14 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     float3 transWeight = float3(0.0f);
     float3 transDirection = -V;
     if (transOn && transFactor > 0.0f) {
+#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 28 (directive N6): a raster-transport liquid's row applies the absorption over the scene path
+        const bool sceneThickness =
+            (kTransparency & TRANSPARENCY_FRAGMENT) != 0u && (kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u &&
+            (m.flags & MATERIAL_FLAG_SCENE_THICKNESS) != 0u;
+        const float3 absorption = volThickness > 0.0f && !sceneThickness ? bsdfVolumeAbsorption(volAttenuationColor, volAttenuationDistance, volThickness) : float3(1.0f);
+#else
         const float3 absorption = volThickness > 0.0f ? bsdfVolumeAbsorption(volAttenuationColor, volAttenuationDistance, volThickness) : float3(1.0f);
+#endif
         transWeight = bsdfTransmissionEnvWeight(transFactor, metallic, envDiffuse, baseColor.rgb, absorption);
         const float3 refracted = refract(-V, N, 1.0f / max(lobeIor, 1.0f));
         if (lobeIor >= 1.0f && volThickness > 0.0f && dot(refracted, refracted) > 0.0f) transDirection = normalize(refracted);
@@ -1276,7 +1313,14 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     if(!externalDiffuse && sheenOn)color += sheenEnvironment * coatAtt * (useGI ? (physicalGI?1.0f:occlusion) : occlusion);
     if(!externalDiffuse && kSpecularMsOn)color += msEnvironment * (useGI ? (physicalGI?1.0f:occlusion) : occlusion);
     if(!omitSpecularAmbient)color += ambientSpecular * occlusion;
+#ifdef PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE // F16 ticket 26 (directive N6, review F11): a raster-transport Transparency-pass fragment hands the transmitted weight to its row
+    if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) {
+        if ((kTransparency & (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) == (TRANSPARENCY_FRAGMENT | TRANSPARENCY_RASTER_TRANSPORT)) out.transmittedWeight = transWeight;
+        else color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;
+    }
+#else
     if (!omitSpecularAmbient && transOn && transFactor > 0.0f && lobeIor >= 1.0f) color += (physicalGI ? environment : hemisphere(transDirection)) * transWeight;
+#endif
 
     // The emission under a coat is attenuated like the material (the DI emitter share stays uncoated: declared).
     // F15.4: a stack adds the blended emission of its layers (the stack's own emissive stays, an additive finish).  The emission is ONE expression
@@ -1304,6 +1348,10 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     out.color = color;
     out.emission = emission;
     if (unlitColor) out.emission = emission * in.vertexColor.rgb;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' emission joins the colour, never the DI emission (decal module only)
+    if (kDecals != 0u) out.color = applyDecalEmission(decalShade, out.color);
+    if ((kDecals & DECALS_DEBUG_EMISSION_GUIDE) != 0u) out.emission = applyDecalEmission(decalShade, out.emission); // test only: E2's control
+#endif
     out.normal = N;
     out.baseColor = baseColor.rgb;
     out.diffuseAlbedo = baseColor.rgb * (1.0f - metallic) * envDiffuse + thinWeight;

@@ -18,6 +18,13 @@ class AtmospherePasses {
         GPUAtmosphereParams atmosphere{};
         GPUFogParams fog{};
         GPUCloudParams clouds{};
+        // F16 ticket 17: this frame's froxel fog for the Transparency pass (with --fog on; invalid / null / 0 otherwise): the integrated
+        // prefix ("Integrated froxel volume", written by "Froxel exponential front-to-back integration") and the filtered injection
+        // fog_apply reads ("Filtered froxel injection", written by "Froxel temporal source"), both ImportPerFrame, the frame slot's two
+        // buffers bound to them and this frame's GPUFogParams upload.
+        rg::BufferRef fogIntegratedRef{},fogCellsRef{};
+        MTL::Buffer *fogIntegrated=nullptr,*fogCells=nullptr;
+        MTL::GPUAddress fogParams=0;
     }; // borrowed, read-only: caller declares graph readback and completion
     AtmospherePasses(MetalContext&,PipelineCache&,SceneRenderer&,DirectLightingPasses*,AccelerationStructures*,
                      GiPasses*,ShadowPasses*,const LaunchOptions&);

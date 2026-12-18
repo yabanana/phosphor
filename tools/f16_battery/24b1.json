@@ -1,0 +1,65 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "24b1",
+  "procedure_sha256": "d7a23f916eeaaf6aa45113fe4b0fadd04e189451687ebc4381a688b370e78cf9",
+  "gates": {},
+  "steps": [
+    {
+      "id": "24b1.a",
+      "anchor": "then the ticket's plan-mode check on the merged tree (CPU)",
+      "class": "merge-time",
+      "why": "the plan-mode check of the merged tree (CPU, f15_check plan.json of head against the base tree), 24b1.md:363-366: historical, 24b1's merge is long done and nobody runs it now (46a4 D1)"
+    },
+    {
+      "id": "24b1.b",
+      "anchor": "RB3 case (b) only (24b1 merged before 14a)",
+      "class": "none",
+      "why": "an orchestrator commit after 14a's merge turns the five RB3 keys to gated False (RB3 case (b)), 24b1.md:367-369: nothing to run"
+    },
+    {
+      "id": "24b1.c1",
+      "anchor": "Final battery (device): the eleven keys",
+      "class": "marker",
+      "why": "row 18, 24b1.md:370-372 (RB3): the eleven keys of tools/f16_keys/24.py:22-32 through the runner on the pre-14a marker build ({MBIN}, cwd root); the five gated False keys are judged there, asserted by 24b1.c2 Battery attempt 4 (2026-12-04): route-background@overflow left this run, see rows.json exclusions[18] (an invalid run would hide the later keys).",
+      "row": 18,
+      "marker": "pre-14a",
+      "required": true,
+      "cwd": "root",
+      "type": "f16-run",
+      "only": ["route-pair", "route-pair@overflow", "route-glass@overflow-drawn", "route-pair@apple9", "route-pair@mirror", "route-glass@async", "route-glass@transients", "route-mixed", "route-glass@rt", "route-support"],
+      "out": "own",
+      "expect": "green"
+    },
+    {
+      "id": "24b1.c2",
+      "anchor": "Final battery (device): the eleven keys",
+      "class": "step",
+      "why": "row 18, 24b1.md:370-372 (RB3, 46a4 R15): the five gated False keys must pass on the pre-14a build; their verdicts live in the runner's results.json of 24b1.c1, not in a key folder's report.json, so the assertion is a jq -e on it",
+      "row": 18,
+      "type": "command",
+      "argv": ["jq", "-e", "[.entries[] | select(.key == \"route-pair\" or .key == \"route-pair@overflow\" or .key == \"route-glass@overflow-drawn\" or .key == \"route-pair@apple9\" or .key == \"route-pair@mirror\") | .result.pass] | length == 5 and all", "{STEP of 18.24b1.c1}/results.json"],
+      "expect_exit": 0
+    },
+    {
+      "id": "24b1.c3",
+      "anchor": "Final battery (device): the eleven keys",
+      "class": "row",
+      "why": "row 18's partition runs the six other keys (they hold on any build with ticket 24) on the final build, 24b1.md:372",
+      "row": 18
+    },
+    {
+      "id": "24b1.d",
+      "anchor": "the ticket's two `tools/f15_check.py` runs",
+      "class": "row",
+      "why": "row 8 runs the ticket's two tools/f15_check.py runs: 24.d1-24.d4, 24b1.md:373",
+      "row": 8
+    },
+    {
+      "id": "24b1.e",
+      "anchor": "the activation run (brief 24 R12)",
+      "class": "row",
+      "why": "row 6 runs the route-toggle activation run: 24.e, 24b1.md:373",
+      "row": 6
+    }
+  ]
+}

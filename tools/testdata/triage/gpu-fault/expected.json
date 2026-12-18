@@ -1,0 +1,5 @@
+{
+ "class": "gpu-fault",
+ "owner": "writer",
+ "signature_contains": "MTLCommandBufferErrorDomain/1"
+}

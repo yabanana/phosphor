@@ -1,0 +1,10 @@
+{
+ "gpu_reset_events": [
+  {
+   "time": "2026-11-19 10:00:04",
+   "process": "kernel",
+   "message": "GPU Restart: IOGPU channel 3"
+  }
+ ],
+ "memory_events": []
+}

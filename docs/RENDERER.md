@@ -106,9 +106,14 @@ validation.
 | `--simulate-pressure` | Inject memory-pressure warning/critical events |
 | `--transient-test` | Aliasing self-test of the transient heap (exit 1 on failure) |
 | `--inject-input` | Push synthetic key/mouse events every frame (benchmarks must ignore them) |
+| `--transparency on\|off` | F16.1 on-tile OIT: blended surfaces in a 4-row imageblock blending array composited before the upscale (on by default; inert for scenes without blended materials) |
+| `--transmission auto\|rt\|probes\|raster` | F16.2 glass transport: `auto` (default) keeps F15 (RT with `--rt on`, probes otherwise) for opaque-mode transmission and uses the raster transport (opaque colour pyramid + depth copy) for BLEND glass and liquids; `rt` / `probes` force the F15 transport; `raster` routes every transmissive material to the raster transport |
+| `--particles on\|off` | F16.3 GPU particles: compute pools, depth ordering, mesh-shader raster, depth collision (on by default; inert without emitters) |
+| `--decals on\|off` | F16.4 deferred decals applied in `shadeSurface` on the visibility path (on by default; inert without decals) |
 
 RT contracts, validation and current scope are documented in
 [`docs/RENDERING_F9.md`](../docs/RENDERING_F9.md).
+F16 contracts, gates, measured costs and open items: [`docs/F16_HANDOFF.md`](../docs/F16_HANDOFF.md).
 
 Baseline numbers live in [`docs/perf-log.md`](../docs/perf-log.md); measure them
 on a Release build without validation:

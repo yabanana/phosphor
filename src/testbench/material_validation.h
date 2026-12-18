@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace phosphor {
@@ -176,6 +177,8 @@ public:
     /// F15.1 (ticket 17/18, walk clip): with `motion` the camera strafes +-1.5 m sideways looking at the scene target (--material-motion), never a camera cut.
     bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override;
     void setMotion(bool motion) { motion_ = motion; }
+    /// F16 ticket 04: the specular-grid toggle raises the engine's toggle event (activation script, hitch analysis).
+    bool takeToggleEvent() override { return std::exchange(toggleEvent_, false); }
 
     [[nodiscard]] std::string_view scenario() const { return scenario_; }
     [[nodiscard]] std::span<const EntityID> spheres() const { return spheres_; } // row-major: row * columns + column
@@ -198,6 +201,7 @@ private:
     std::string scenario_, name_;
     bool motion_ = false;
     u32 toggleEvery_ = 0, updates_ = 0;
+    bool toggleEvent_ = false;
     std::vector<EntityID> spheres_;
     EntityID sun_ = INVALID_ENTITY;
     std::vector<EntityID> pointLights_;

@@ -595,6 +595,10 @@ def main(argv=None):
                 "--frames",str(args.frames),"--warmup","0","--resolution",args.resolution,"--post","--upscaler","native",
                 "--debug-lighting","1","--no-gpu-timing","--report",case["report"]]
         if case.get("capture",True):common+=["--capture-linear-sequence",case["linear"],"--capture-linear-signal",case["signal"]]
+        # F16 closure decision D1: a shader-validated case (every case but the API-only repeat pair) passes --no-pipeline-archive
+        # (Metal rejects archive lookups under shader validation) and --pipeline-sync (every pipeline is final before frame 0, so the
+        # captured sequence never depends on how far a validated compile got); the API-only cases keep the archive.
+        if case.get("validation","full")=="full":common+=["--no-pipeline-archive","--pipeline-sync"]
         case["command"]=common+case["flags"]
     manifest={"schema":1,"state":"NOT_EXECUTED","hard_stop":PHASE_LIMIT,"linear":True,"frozen_before_run":True,
               "created_utc":datetime.now(timezone.utc).isoformat(),"frames":args.frames,"resolution":args.resolution,
@@ -705,6 +709,9 @@ def main(argv=None):
                 (out/case["name"]/"result.json").write_bytes(json_bytes(result))
     except (RuntimeError,OSError,ValueError) as error:
         results.append({"state":"FAILURE","error":str(error),"functional_passed":False})
+        # F16 closure attempt 7 (WP D1): the error reaches the log too, so the battery tells a held GPU lock (its BUSY rule: exit 1 and
+        # "another cooperating Phosphor GPU verification owns the lock") from a failed run; before, only summary.json held it.
+        print(f"F13/F14 run stopped: {error}",file=sys.stderr)
     by_name={r.get("name"):r for r in results}
     # Pair analysis happens AFTER every serial render, so a control later in the
     # frozen matrix is never accidentally missed.

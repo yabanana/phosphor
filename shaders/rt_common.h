@@ -57,6 +57,7 @@ struct RtPayloadLite {
     uint alphaTests;
     uint opaqueAlphaTests;
 };
+static_assert(sizeof(RtPayloadLite) == 16, "RtPayloadLite layout");
 inline void rtSetPayloadDirection(thread RtPayload& payload, float3 d) { payload.direction[0] = d.x; payload.direction[1] = d.y; payload.direction[2] = d.z; }
 inline void rtSetPayloadDirection(thread RtPayloadLite&, float3) {}
 inline float3 rtShadowTransmittance(thread const RtPayloadLite&, float = 0.0f) { return float3(1.0f); }

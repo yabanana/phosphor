@@ -1,0 +1,43 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "20b",
+  "procedure_sha256": "aed05831b2624fa26b4a6705690a9a5d7cf0c5de9f467dec5f4d726f2015c3eb",
+  "gates": {
+    "20B-LAG-FLAGS": {
+      "class": "gate",
+      "why": "row 22: the lag switch with each graph debug flag under API validation with warnings as assertions, shader validation off, requiring the pass Transparency lag copy in each graph dump (20b.md:617-622, :653-661)",
+      "row": 22
+    },
+    "20B-EXACT-IDENTITY": {
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, the same check as the gate (20b.md:662-666)",
+      "row": 7
+    },
+    "20B-VISUAL-IDENTITY": {
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, the same check as the gate (20b.md:667-672)",
+      "row": 4
+    }
+  },
+  "steps": [
+    {
+      "id": "20b.a",
+      "anchor": "1. Fill `94711691a4",
+      "class": "none",
+      "why": "launch work of the orchestrator (base fill after 16's merge), 20b.md:612-613: nothing to run in the battery"
+    },
+    {
+      "id": "20b.b",
+      "anchor": "2. After the merge, ledger: R1",
+      "class": "none",
+      "why": "ledger entries and the launch of brief 20b1 after the merge, 20b.md:614-616: nothing to run"
+    },
+    {
+      "id": "20b.c",
+      "anchor": "3. Device gates below (weight 2)",
+      "class": "row",
+      "why": "row 4 runs visual_check again with EXTRA_ARGS=--debug-async-compute, --debug-graph-transients and --debug-split-encoding (decision 12 Regression); the three gates are in the gates map, 20b.md:617-619",
+      "row": 4
+    }
+  ]
+}

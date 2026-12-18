@@ -1,5 +1,7 @@
 #include "platform/metal/direct_lighting_passes.h"
+#include "core/launch_options_f16.h"
 #include "core/log.h"
+#include "renderer/decal_sites.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
@@ -7,6 +9,7 @@
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/feature_pipelines.h"
+#include "platform/metal/overflow_skip_cache.h"
 #include "renderer/lobe_guide_reference.h"
 #include "renderer/local_light_scene.h"
 #include "renderer/emissive_domain.h"
@@ -15,9 +18,12 @@
 #include "renderer/scene_store.h"
 #include "renderer/reflection_settings.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/guide_capture.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <glm/gtc/type_ptr.hpp>
 #include <cstdlib>
+#include <stdexcept>
 #include <fstream>
 #include <cstdio>
 #include <cstring>
@@ -32,8 +38,59 @@ struct DirectLightingPasses::Impl {
     di::EmissiveDomainTracker emissiveDomain;std::vector<float> emissiveWorlds;
     std::array<pipe::PipelineHandle,Count> kernels{};pipe::PipelineHandle receiver{};
     MTL::DepthStencilState* equalDepth=nullptr;
+    OverflowSkipPipelines overflowSkip{OVERFLOW_PASS_MATERIAL_RECEIVERS}; // F16 ticket 13a
     // F15.1 (ticket 06): lobe guide producers specialised by the scene's feature union (ADR-0003).
     FeaturePipelines features;pipe::PipelineHandle guideServed{},receiverServed{};
+    bool decalsApplied=false;rg::BufferRef decalMasks{}; // F16 ticket 38b1
+    rg::BufferRef decalRows{}; // F16 ticket 41
+    // F16 R7 (cost row 7): the lobe guide and its two producers concern the primary pixels resolved from the visibility buffer, so they take
+    // SceneStore::lobeFeatureUnion: 0 when only materials routed to the raster transport carry features (they never reach that buffer: no
+    // guide, the base producers), else the full union (all or nothing, no new specialisation); the full union too while the specular denoiser
+    // may run (its lobe kernels need the guide).  reflection_passes.cpp makes the same call.  The DI lobe kernels keep the full union (prepare):
+    // without the guide they serve with DI_LOBE_GUIDE_VALID clear, every lobe neutral as the guide's featureless records were.  Shadows keep
+    // the full union (shadow_passes.cpp: routed glass still casts transmitted shadows).
+    // F16 R7 (review finding 2): through the latch, monotonic within a scene load (scene_store.h LobeGuideLatch); prepare() updates it.
+    u32 lobeUnion(const SceneStore& s) const{return s.lobeFeatureUnion(options.reflections!=ReflectionMode::Off,options.lightingDenoise!=LightingDenoiseMode::Off);}
+    u32 guideUnion(const SceneStore& s) const{return guideLatch.peek(lobeUnion(s),s.featureUnion());}
+    LobeGuideLatch guideLatch;u64 loadEpoch=0;bool preparedSinceLoad=false;
+    // F16 R7 (review finding 2; second review, finding 3): first guide allocations after the load's first frame (a run-time activation,
+    // the latch's 0 -> non-zero) and the bytes of the last one (allocatedSize of every frame slot's 'Lobe guide'), read by the engine
+    // (DirectLightingPasses::guideActivations: the LOBE-GUIDE-ALLOCATION line, a counted structure change).  A growth of an existing guide
+    // (a resize) is not an activation: it is a resize reallocation like the DI surfaces'.
+    u64 guideActivationCount=0,guideActivationBytes=0;
+    // F16 R7 (review finding 1a): bound to the forward receivers' guide slot while no guide exists (with a zeroed GPUDIParams: width 0,
+    // flags 0), so a pipeline that writes the guide there (a held twin, kMaterialFeatures != 0) writes row 0 of this buffer, never a
+    // released one.  One record per pixel of the widest render target (16384).
+    static constexpr u64 GuideDummyRecords=16384;MTL::Buffer* guideDummy=nullptr;
+    // F16 R7 (third review): the guide's union once a run-time activation latches it, for a scene whose featured materials are all routed
+    // at the load (no guide then), else 0: the load prewarms what that frame serves (here, ReflectionPasses' denoiser lobe kernels).
+    u32 activationUnion(const SceneStore& s) const{return s.featureUnion()!=0u&&lobeUnion(s)==0u?s.featureUnion():0u;}
+    // The lobes with the markers, the mask prepare() serves the producers with (before DECALS).
+    u32 guideShadeUnion(const SceneStore& s) const{
+        return guideUnion(s)|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
+    }
+    // F16 tickets 38b1 / 38b2: requests (never serves) the guides kernel with DECALS for the markers and lobes of `s` (feature scenes too: the
+    // twin is phx_decal::material_lighting_guides + MATERIAL_FEATURES); the lane asks isFinal on it.  F16 R7: the guide's union, as prepare().
+    pipe::PipelineHandle requestDecalGuides(const SceneStore& s){
+        return features.request(p,200,guideShadeUnion(s)|FEATURE_UNION_DECALS,[&]{return lighting::kernel("material_lighting_guides");});
+    }
+    // F16 ticket 38c: requests (never serves) the DI receiver pipeline with DECALS (slot 201) for the markers and lobes of `s`; the lane
+    // asks isFinal on it (all or nothing with the guides kernel).  F16 R7: the guide's union, as prepare().
+    pipe::PipelineHandle requestDecalReceiver(const SceneStore& s){return requestReceiver(guideShadeUnion(s)|FEATURE_UNION_DECALS);}
+    // F16 R7 (second review, finding 4): the decal lane's load prewarm of a scene with decals (Engine::loadF16Decals, after load()) also
+    // prewarms the DECALS producers with the full union when the guide does not exist at the load (featured materials, all routed): the
+    // activation frame serves them (the lane's requestDecalGuides / requestDecalReceiver with the latched full union), so decals never
+    // vanish on it.  Nothing for a scene without decals (no request, no archive lookup).
+    void prewarmDecalActivation(const SceneStore& s){
+        if(s.featureUnion()==0u||lobeUnion(s)!=0u)return;
+        const u32 decalMask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u)|FEATURE_UNION_DECALS;
+        p.waitReady(features.request(p,200,decalMask,[&]{return lighting::kernel("material_lighting_guides");}));
+        const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
+        // F16 R7 (second closing review, item 6): a run-time load's receiver request may get a flexible object first: wait for final.
+        p.waitFinal(decalReceiver);prewarmOverflowSkipTwins(overflowSkip,p,decalReceiver,s.transmissionRouteAll()); // third review: every gate bit value
+    }
+    // The DI receiver pipeline of `mask` (slot 201), requested, never served (the DECALS lane, R7's load prewarm).
+    pipe::PipelineHandle requestReceiver(u32 mask){return features.request(p,201,mask,[&]{return receiverDesc(receiverFragment(mask,options.debugLobeGuideNoRog));});}
     // F15.1 (ticket 07): the DI kernels that evaluate the BRDF, "<name>_lobe" entry points (restir_common.h) specialised like
     // the producers (slots 202..206); the base
     // kernel serves while neither the specialised nor the all-lobes pipeline is available (base BRDF, as before).
@@ -41,6 +98,20 @@ struct DirectLightingPasses::Impl {
     u32 featureUnion=0;bool guideValid=false;u64 guideCapacity=0;bool sssWalk=false;
     rg::BufferRef lobeGuideRef{},lobeReadbackRef{};
     std::unique_ptr<RtConsumer> restirConsumer,clusterConsumer;
+    // F16 ticket 38a (--capture-linear-signal guide-*): none of these is used unless guideOrder != None.  The tables are not a `Pass`
+    // value (that would allocate one more table per slot in every lighting run); the holder releases them after ~Impl's waitIdle.
+    struct GuideCaptureTables {
+        std::array<MTL4::ArgumentTable*,METAL_FRAMES_IN_FLIGHT> tables{};
+        GuideCaptureTables()=default;
+        GuideCaptureTables(const GuideCaptureTables&)=delete;
+        GuideCaptureTables& operator=(const GuideCaptureTables&)=delete;
+        ~GuideCaptureTables(){for(auto* t:tables)if(t)t->release();}
+    };
+    GuideCaptureOrder guideOrder=GuideCaptureOrder::None;
+    pipe::PipelineHandle guideCapture{};
+    GuideCaptureTables guideTables;
+    MTL::GPUAddress guideParamsAddress=0;
+    rg::TextureRef guideCaptureRef{};
     struct Slot {
         MTL::Buffer *source=nullptr,*lights=nullptr,*emitters=nullptr,*alias=nullptr,*surface=nullptr;
         MTL::Buffer *fresh=nullptr,*temporal=nullptr,*spatial=nullptr,*cells=nullptr,*indices=nullptr,*check=nullptr,*signalErrors=nullptr;
@@ -70,6 +141,7 @@ struct DirectLightingPasses::Impl {
     }
     Impl(MetalContext& context,PipelineCache& pipelines,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* a,ShadowPasses& sh,const LaunchOptions& o)
         :c(context),p(pipelines),scene(s),mesh(m),vis(v),rt(a),shadow(sh),options(o) {
+        guideOrder=guideCaptureOrder(o,std::getenv(kGuideCaptureDiagnostic)); // first: a misuse throws before anything is built (ticket 38a)
         if(a){restirConsumer=std::make_unique<RtConsumer>(c,p,*a);clusterConsumer=std::make_unique<RtConsumer>(c,p,*a);}
         const char* names[]={"light_emissive_update","material_lighting_guides","di_receiver_pack","light_cluster_build",
                              "restir_di_candidates","restir_di_temporal","restir_di_spatial","restir_di_shade_rt"};
@@ -85,10 +157,28 @@ struct DirectLightingPasses::Impl {
         // spectrum, period and cost are NOT accepted until tester evidence.
         di::StbnConfig cfg;cfg.seed=o.lightingSeed;stbn=di::generateStbn(cfg);
         ranks=lighting::buffer(c,stbn.ranks.size()*4,"Generated STBN ranks",true);std::memcpy(ranks->contents(),stbn.ranks.data(),stbn.ranks.size()*4);
+        // Ticket 38a: requested here, before the Engine's waitAllReady, only for a guide capture; the tables are not GpuMemory resources.
+        if(guideOrder!=GuideCaptureOrder::None){guideCapture=p.request(lighting::kernel("di_guide_capture"));for(auto*& t:guideTables.tables)t=lighting::table(c,2,1);}
     }
     pipe::PipelineHandle clusterShade{};
-    ~Impl(){c.waitIdle();for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias,f.surface,f.fresh,f.temporal,f.spatial,f.cells,f.indices,f.check,f.signalErrors,f.motionTrace,f.lobeGuide,f.lobeReadback})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}for(auto& v:views){c.memory().release(v.reservoir,MemoryCategory::RayTracing);c.memory().release(v.surface,MemoryCategory::RayTracing);}c.memory().release(ranks,MemoryCategory::RayTracing);if(equalDepth)equalDepth->release();}
-    void load(const GpuScene& g,const SceneStore& s){lightScene.rebuild(g,s,g.lights());for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
+    ~Impl(){c.waitIdle();if(guideDummy)c.memory().release(guideDummy,MemoryCategory::RayTracing);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias,f.surface,f.fresh,f.temporal,f.spatial,f.cells,f.indices,f.check,f.signalErrors,f.motionTrace,f.lobeGuide,f.lobeReadback})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}for(auto& v:views){c.memory().release(v.reservoir,MemoryCategory::RayTracing);c.memory().release(v.surface,MemoryCategory::RayTracing);}c.memory().release(ranks,MemoryCategory::RayTracing);if(equalDepth)equalDepth->release();}
+    void load(const GpuScene& g,const SceneStore& s){
+        if(!guideDummy)guideDummy=lighting::buffer(c,GuideDummyRecords*sizeof(GPULobeGuide),"Lobe guide stand-in (no guide)"); // F16 R7 (review finding 1a)
+        overflowSkip.resetHoldKey(); // F16 R7 (review finding 1b): the first frame's key is adopted with the load prewarm's hold
+        guideLatch.update(++loadEpoch,lobeUnion(s),s.featureUnion());preparedSinceLoad=false; // F16 R7 (review finding 2): a new latch epoch
+        // F16 R7 (review finding 2): a scene whose featured materials are all routed (no guide at load) prewarms the full-union producers,
+        // so a run-time flip that brings a featured material back to the visibility buffer (0 -> non-zero) serves them final at once.
+        // Second closing review, item 1: a scene with a guide at the load serves the same full-union producers from its first frame (the
+        // latch, LobeGuideLatch); when the load armed the overflow skip they are prewarmed too, so the skip's first frames serve the twin of
+        // the intended receiver (before: the union-0 receiver while it compiled, then a run-time twin, missed until final).
+        if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||overflowSkip.armedAtLoad())){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
+            p.waitReady(features.request(p,200,mask,[&]{return lighting::kernel("material_lighting_guides");}));
+            const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
+            // and its skip twins (armed by the load's overflow prewarm), for every list-bit value the activation frame may carry: un-routing
+            // the last routed instance also takes the bits from BLEND | RASTER_TRANSPORT to BLEND (F16 R7 third review, finding 1).
+            // F16 R7 (second closing review, item 6): final, not a flexible object of the run-time load's request.
+            p.waitFinal(fullReceiver);prewarmOverflowSkipTwins(overflowSkip,p,fullReceiver,s.transmissionRouteAll());}
+        lightScene.rebuild(g,s,g.lights());for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}
         if(pixels>pixelCapacity){for(u32 v=0;v<4;++v)history.invalidate(v,"DI allocation growth");pixelCapacity=pixels;for(auto& f:slots){for(auto* b:{f.surface,f.fresh,f.temporal,f.spatial})c.memory().release(b,MemoryCategory::RayTracing);f.surface=lighting::buffer(c,pixels*sizeof(GPUDISurface),"DI material surfaces");f.fresh=lighting::buffer(c,pixels*sizeof(GPUDIReservoir),"DI candidates");f.temporal=lighting::buffer(c,pixels*sizeof(GPUDIReservoir),"DI temporal");f.spatial=lighting::buffer(c,pixels*sizeof(GPUDIReservoir),"DI spatial");}for(auto& v:views){c.memory().release(v.reservoir,MemoryCategory::RayTracing);c.memory().release(v.surface,MemoryCategory::RayTracing);v.reservoir=lighting::buffer(c,pixels*sizeof(GPUDIReservoir),"DI reservoir per view");v.surface=lighting::buffer(c,pixels*sizeof(GPUDISurface),"DI surfaces per view");}++graphVersion;}
@@ -100,15 +190,20 @@ struct DirectLightingPasses::Impl {
     // per DI surface (same indexing), sized like the surfaces; allocation changes rebuild the graph.
     void reserveGuide(u32 mask,u64 pixels){
         featureUnion=mask;
-        if(!mask){
-            if(guideCapacity){for(auto& f:slots){c.memory().release(f.lobeGuide,MemoryCategory::RayTracing);c.memory().release(f.lobeReadback,MemoryCategory::RayTracing);f.lobeGuide=f.lobeReadback=nullptr;}guideCapacity=0;++graphVersion;
-                LOG_INFO("Lobe guide released (empty feature union)");}
+        // F16 R7 (review finding 2): kept until the scene's epoch changes; second review, finding 1: a kept guide still grows with the
+        // backing even when its union became 0 (it stays bound with the frame's width), scene_store.h lobeGuideAction.
+        const LobeGuideAction action=lobeGuideAction(mask,guideLatch.keepsGuide(),guideCapacity,pixels);
+        if(action==LobeGuideAction::Release){
+            for(auto& f:slots){c.memory().release(f.lobeGuide,MemoryCategory::RayTracing);c.memory().release(f.lobeReadback,MemoryCategory::RayTracing);f.lobeGuide=f.lobeReadback=nullptr;}guideCapacity=0;++graphVersion;
+            LOG_INFO("Lobe guide released (empty feature union)");
             return;
         }
-        if(pixels>guideCapacity){
+        if(action==LobeGuideAction::Allocate||action==LobeGuideAction::Grow){
             for(auto& f:slots){c.memory().release(f.lobeGuide,MemoryCategory::RayTracing);c.memory().release(f.lobeReadback,MemoryCategory::RayTracing);
                 f.lobeGuide=lighting::buffer(c,pixels*sizeof(GPULobeGuide),"Lobe guide");
                 f.lobeReadback=options.debugLobeGuide?lighting::buffer(c,pixels*(sizeof(GPUDISurface)+sizeof(GPULobeGuide)),"Lobe guide readback",true):nullptr;}
+            // F16 R7 (review finding 2; second review, finding 3): only a first allocation after the load's first frame is an activation.
+            if(action==LobeGuideAction::Allocate&&preparedSinceLoad){++guideActivationCount;guideActivationBytes=0;for(auto& f:slots)guideActivationBytes+=f.lobeGuide->allocatedSize();}
             guideCapacity=pixels;++graphVersion;
             // F15 ticket 06 (criterion 3): the guide exists only for a non-empty feature union; quote its memory per category.
             LOG_INFO("Lobe guide: %zu frame slots x %.1f MiB (%llu pixels x %zu B), category RayTracing, feature union 0x%x",slots.size(),
@@ -121,25 +216,44 @@ struct DirectLightingPasses::Impl {
         // F15.1: guide buffer and the producers specialised by the feature union (all-lobes pipelines while they compile;
         // the base pipelines write no guide and the flexible fallback objects of a render pipeline are unspecialised, so
         // the guide is valid for consumers only when both producers are final and none is the base pipeline).
-        reserveGuide(s.featureUnion(),u64(f.backingWidth)*f.backingHeight);
+        // F16 R7: the lobe union (guideUnion above), not featureUnion(): routed materials never write the visibility buffer.
+        reserveGuide(guideLatch.update(loadEpoch,lobeUnion(s),s.featureUnion()),u64(f.backingWidth)*f.backingHeight);preparedSinceLoad=true;
+        // F16 R7 (second review, finding 1): a bound guide (DI_LOBE_GUIDE_BOUND, slots 11/12 with the frame's width) always covers the
+        // frame's backing; a regression throws here instead of letting the receiver pack or a held twin write past its end.
+        if(slot.lobeGuide&&guideCapacity<u64(f.backingWidth)*f.backingHeight)throw std::logic_error("Lobe guide: bound below the frame's backing (F16 R7)");
         // F15.1 (ticket 22): both producers sample material textures: a scene with per-slot texture transforms compiles them in
         // (the marker rides on the mask; featureUnion stays the lobe union that decides the guide).
         const u32 shadeUnion=featureUnion|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
-        guideServed=features.serve(p,200,kernels[Guide],shadeUnion,[&]{return lighting::kernel("material_lighting_guides");});
-        receiverServed=features.serve(p,201,receiver,shadeUnion,[&]{return receiverDesc(options.debugLobeGuideNoRog?"forward_di_receiver_guide_norog_fs":"forward_di_receiver_guide_fs");});
+        guideServed=features.serve(p,200,kernels[Guide],shadeUnion|(decalsApplied?FEATURE_UNION_DECALS:0u),[&]{return lighting::kernel("material_lighting_guides");});
+        if(decalsApplied&&guideServed!=features.request(p,200,shadeUnion|FEATURE_UNION_DECALS,[&]{return lighting::kernel("material_lighting_guides");}))throw std::logic_error("Decals: the DECALS guides kernel is not final (ticket 38b2's readiness rule)");
+        const bool overflowNoMarker=options.debugDecalsCorrupt==DECAL_CORRUPT_NO_OVERFLOW; // F16 ticket 38c: test-only control
+        const u32 receiverMask=shadeUnion|(decalsApplied&&!overflowNoMarker?FEATURE_UNION_DECALS:0u); // F16 ticket 38c: the receivers take DECALS with the guides kernel
+        // F16.46 (WP UNION): after a union that changed unheld, a final new receiver whose skip twin still compiles leaves the frame on the
+        // last final receiver (its twin serves); never with the DECALS marker (ticket 38c's rule below needs the exact pipeline).
+        {OverflowSkipCacheAdapter skipAdapter(p);const bool decalExact=decalsApplied&&!overflowNoMarker;
+            receiverServed=features.serve(p,201,receiver,receiverMask,[&]{return receiverDesc(receiverFragment(receiverMask,options.debugLobeGuideNoRog));},
+                                          [&](pipe::PipelineHandle h){return decalExact||overflowSkip.twinReadyFor(skipAdapter,h);});}
+        if(decalsApplied&&!overflowNoMarker&&receiverServed!=features.request(p,201,receiverMask,[&]{return receiverDesc(receiverFragment(receiverMask,options.debugLobeGuideNoRog));}))throw std::logic_error("Decals: the DECALS receiver is not final (ticket 38c's readiness rule)");
         {static const char* diNames[]={"restir_di_candidates_lobe","restir_di_temporal_lobe","restir_di_spatial_lobe"};
             // Only the active estimator's kernels are requested (RT shade pipelines are compiled, never archived).
             const bool ris=options.directLighting==DirectLightingMode::ReSTIR;
-            for(u32 k:{u32(Candidate),u32(Temporal),u32(Spatial)})diServed[k]=ris?features.serve(p,202+(k-Candidate),kernels[k],featureUnion,[&]{return lighting::kernel(diNames[k-Candidate]);}):kernels[k];
+            // F16 R7: the DI lobe kernels keep the full union, the specialisation they had before R7 (same pipelines), also when the guide
+            // does not exist (guideUnion 0: only routed materials carry features); they then serve with DI_LOBE_GUIDE_VALID clear.
+            const u32 kernelUnion=s.featureUnion();
+            for(u32 k:{u32(Candidate),u32(Temporal),u32(Spatial)})diServed[k]=ris?features.serve(p,202+(k-Candidate),kernels[k],kernelUnion,[&]{return lighting::kernel(diNames[k-Candidate]);}):kernels[k];
             const char* shadeName=rt?"restir_di_shade_rt_lobe":"restir_di_shade_lobe";
-            diServed[Shade]=ris?features.serve(p,205,kernels[Shade],featureUnion,[&]{return lighting::kernel(shadeName,rt!=nullptr);}):kernels[Shade];
-            clusterServed=ris?clusterShade:features.serve(p,206,clusterShade,featureUnion,[&]{return lighting::kernel(rt?"light_cluster_shade_rt_lobe":"light_cluster_shade_lobe",rt!=nullptr);});
+            diServed[Shade]=ris?features.serve(p,205,kernels[Shade],kernelUnion,[&]{return lighting::kernel(shadeName,rt!=nullptr);}):kernels[Shade];
+            clusterServed=ris?clusterShade:features.serve(p,206,clusterShade,kernelUnion,[&]{return lighting::kernel(rt?"light_cluster_shade_rt_lobe":"light_cluster_shade_lobe",rt!=nullptr);});
             // One BSDF per frame: the RIS target (candidates, temporal, spatial) and the shading must agree, so while any
             // ReSTIR kernel still serves its base pipeline (compiling) every ReSTIR pass uses the base kernels.
             const bool restirLobes=diServed[Candidate]!=kernels[Candidate]&&diServed[Temporal]!=kernels[Temporal]&&
                                    diServed[Spatial]!=kernels[Spatial]&&diServed[Shade]!=kernels[Shade];
             if(!restirLobes)for(u32 k:{u32(Candidate),u32(Temporal),u32(Spatial),u32(Shade)})diServed[k]=kernels[k];}
         guideValid=featureUnion!=0&&guideServed!=kernels[Guide]&&receiverServed!=receiver&&p.isFinal(guideServed)&&p.isFinal(receiverServed);
+        overflowSkip.setHoldKey(slot.lobeGuide?1u:0u); // F16 R7 (review finding 1b): a hold never crosses a change of the guide's existence
+        // F16 ticket 13a: the skip twin on a frame whose skip runs (the guide rule above read the module's own choice).  F16 R7 (second
+        // closing review, item 3): FeaturePipelines::serve's union-0 receiver (its fallback for a non-zero mask) is not the intended one.
+        receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed,receiverMask==0u||receiverServed!=receiver);
         slot.readbackWidth=f.width;slot.readbackHeight=f.height;slot.readbackUnion=featureUnion;slot.readbackValid=guideValid;slot.readbackRecorded=false;slot.readbackFrame=f.index;
         const bool empty = n == 0 && !options.debugLighting && !options.debugLightingCorrupt;
         if (empty != emptyLocalLighting) {
@@ -192,13 +306,16 @@ struct DirectLightingPasses::Impl {
             params.emitterSpecularLow=reflection.rtRoughnessLow;params.emitterSpecularHigh=reflection.rtRoughnessHigh;}
         checkParams={f.width,f.height,options.directLighting==DirectLightingMode::ReSTIR?1u:0u,u32(n)};checkAddress=lighting::upload(c,checkParams);
         paramsAddress=lighting::upload(c,params);emitterParams={u32(n),s.slotCapacity(),u32(s.materials().size()),u32(g.vertices().size())};emitterAddress=lighting::upload(c,emitterParams);
+        if(guideOrder!=GuideCaptureOrder::None)guideParamsAddress=lighting::upload(c,std::array<u32,4>{f.width,f.height,guideCaptureField(options.captureLinearSignal),0u}); // ticket 38a
         clusterParams={};std::memcpy(clusterParams.view,f.constants.view,64);clusterParams.nearPlane=f.nearPlane;clusterParams.farPlane=1000;
         auto projection=glm::make_mat4(f.unjitteredVP)*glm::inverse(glm::make_mat4(f.constants.view));clusterParams.tanHalfFovX=1.0f/projection[0][0];clusterParams.tanHalfFovY=1.0f/projection[1][1];
         clusterParams.gridX=preset.clusterX;clusterParams.gridY=preset.clusterY;clusterParams.gridZ=preset.clusterZ;clusterParams.capacity=preset.clusterCapacity;clusterParams.lightCount=n;clusterAddress=lighting::upload(c,clusterParams);
+        // F16 R7 (review finding 1a): every frame; without a guide the stand-in and a zeroed GPUDIParams (the receivers read di.flags).
         if(slot.lobeGuide)scene.setLobeGuideInputs(slot.lobeGuide->gpuAddress(),paramsAddress);
+        else scene.setLobeGuideInputs(guideDummy->gpuAddress(),lighting::upload(c,GPUDIParams{}));
         if(rt){restirConsumer->prepare(f.slot,diServed[Shade]);clusterConsumer->prepare(f.slot,clusterServed);}
     }
-    void bindCommon(MTL4::ArgumentTable* t){auto& f=slots[frame.slot];auto& v=views[frame.view];t->setAddress(paramsAddress,0);t->setAddress(f.surface->gpuAddress(),1);t->setAddress(f.lights->gpuAddress(),2);t->setAddress(f.alias->gpuAddress(),3);t->setAddress(f.fresh->gpuAddress(),4);t->setAddress(v.reservoir->gpuAddress(),5);t->setAddress(v.surface->gpuAddress(),6);t->setAddress(ranks->gpuAddress(),8);t->setAddress(f.emitters->gpuAddress(),12);t->setAddress(scene.buffers().materials()->gpuAddress(),13);t->setAddress(scene.textureTableAddress(),14);t->setAddress(f.signalErrors->gpuAddress(),15);if(f.lobeGuide)t->setAddress(f.lobeGuide->gpuAddress(),16);}
+    void bindCommon(MTL4::ArgumentTable* t){auto& f=slots[frame.slot];auto& v=views[frame.view];t->setAddress(paramsAddress,0);t->setAddress(f.surface->gpuAddress(),1);t->setAddress(f.lights->gpuAddress(),2);t->setAddress(f.alias->gpuAddress(),3);t->setAddress(f.fresh->gpuAddress(),4);t->setAddress(v.reservoir->gpuAddress(),5);t->setAddress(v.surface->gpuAddress(),6);t->setAddress(ranks->gpuAddress(),8);t->setAddress(f.emitters->gpuAddress(),12);t->setAddress(scene.buffers().materials()->gpuAddress(),13);t->setAddress(scene.textureTableAddress(),14);t->setAddress(f.signalErrors->gpuAddress(),15);/* F16.46 attempt 7 (row 17.3): without a guide the lobe kernels still serve (R7) and shader validation requires slot 16 bound; the stand-in is never read (DI_LOBE_GUIDE_VALID clear) */t->setAddress((f.lobeGuide?f.lobeGuide:guideDummy)->gpuAddress(),16);}
     void tex(MTL4::ArgumentTable* t,rg::PassContext& ctx,rg::TextureRef r,u32 b){t->setTexture(static_cast<MTL::Texture*>(ctx.texture(r))->gpuResourceID(),b);}
     void addMotionReadback(rg::RenderGraph& g,u32 stage){
         if(!traceMotion)return;if(stage>=motionTraceRefs.size())throw std::logic_error("Invalid motion diagnostic stage");
@@ -253,12 +370,16 @@ struct DirectLightingPasses::Impl {
         cellRef=g.importBuffer("Local light clusters",{f.cells->length()},ImportPerFrame);indexRef=g.importBuffer("Local cluster indices",{f.indices->length()},ImportPerFrame);
         historyRef=g.importBuffer("DI history reservoirs per view",{view.reservoir->length()},ImportContentsDefined|ImportOutput);previousSurfaceRef=g.importBuffer("DI history surfaces per view",{view.surface->length()},ImportContentsDefined|ImportOutput);poseRef=vis.importPoseHistory(g);
         g.addPass("World emissive lights",PassType::Compute,[&](PassBuilder& b){b.read(sourceRef,Usage::ShaderRead,StageDispatch);b.read(emittersRef,Usage::ShaderRead,StageDispatch);emittersRef=b.write(emittersRef,Usage::ShaderWrite,StageDispatch);b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);if(rt)b.read(rt->geometryBufferRef(),Usage::ShaderRead,StageDispatch);lightsRef=b.write(lightsRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("light_emissive_update");},[this](PassContext& ctx){auto& f=slots[frame.slot];auto* t=f.tables[Emit];t->setAddress(emitterAddress,0);t->setAddress(f.emitters->gpuAddress(),1);t->setAddress(scene.buffers().instances()->gpuAddress(),2);t->setAddress(scene.buffers().materials()->gpuAddress(),3);t->setAddress(f.source->gpuAddress(),4);t->setAddress(f.lights->gpuAddress(),5);t->setAddress(scene.vertexBuffer()->gpuAddress(),6);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,kernels[Emit],t,std::max(1u,params.lightCount));});
-        g.addPass("Pre-resolve material lighting guides",PassType::Compute,[&](PassBuilder& b){b.read(visibilityRef,Usage::ShaderRead,StageDispatch);b.read(shadow.surfaces(),Usage::ShaderRead,StageDispatch);b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);b.read(mesh.frameListsRef(),Usage::ShaderRead,StageDispatch);b.read(poseRef,Usage::ShaderRead,StageDispatch);surfaceRef=b.write(surfaceRef,Usage::ShaderWrite,StageDispatch);if(lobeGuideRef.valid())lobeGuideRef=b.write(lobeGuideRef,Usage::ShaderWrite,StageDispatch);motionRef=b.createTexture("Pre-resolve pixel motion",{Format::RG32Float,receiverDepth.width,receiverDepth.height});motionRef=b.write(motionRef,Usage::ShaderWrite,StageDispatch);fallbackShading=b.createTexture("Indexed DI shading normal roughness",{Format::RGBA16Float,receiverDepth.width,receiverDepth.height});fallbackShading=b.write(fallbackShading,Usage::ShaderWrite,StageDispatch);fallbackAlbedo=b.createTexture("Indexed DI albedo metallic",{Format::RGBA16Float,receiverDepth.width,receiverDepth.height});fallbackAlbedo=b.write(fallbackAlbedo,Usage::ShaderWrite,StageDispatch);fallbackOcclusion=b.createTexture("Indexed material occlusion",{Format::R16Float,receiverDepth.width,receiverDepth.height});fallbackOcclusion=b.write(fallbackOcclusion,Usage::ShaderWrite,StageDispatch);fallbackEmission=b.createTexture("Indexed resolve emission",{Format::R32Uint,receiverDepth.width,receiverDepth.height});fallbackEmission=b.write(fallbackEmission,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("material_lighting_guides");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Guide];t->setAddress(scene.frameConstantsAddress(),0);t->setAddress(scene.vertexBuffer()->gpuAddress(),1);t->setAddress(scene.buffers().instances()->gpuAddress(),2);t->setAddress(scene.buffers().materials()->gpuAddress(),3);t->setAddress(scene.lightsAddress(),4);t->setAddress(scene.textureTableAddress(),5);t->setAddress(mesh.meshletBuffer()->gpuAddress(),6);t->setAddress(mesh.meshletVertexBuffer()->gpuAddress(),7);t->setAddress(mesh.meshletTriangleBuffer()->gpuAddress(),8);t->setAddress(mesh.frame(frame.slot).candidates->gpuAddress(),9);t->setAddress(mesh.frame(frame.slot).bList->gpuAddress(),10);t->setAddress(vis.paramsAddress(),11);t->setAddress(vis.previousPoseAddress(),14);t->setAddress(vis.temporalAddress(),15);t->setAddress(slots[frame.slot].surface->gpuAddress(),16);t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(shadow.surfaces()))->gpuAddress(),17);t->setAddress(paramsAddress,18);if(slots[frame.slot].lobeGuide)t->setAddress(slots[frame.slot].lobeGuide->gpuAddress(),19);tex(t,ctx,visibilityRef,0);tex(t,ctx,motionRef,7);tex(t,ctx,fallbackShading,8);tex(t,ctx,fallbackAlbedo,9);tex(t,ctx,fallbackOcclusion,10);tex(t,ctx,fallbackEmission,11);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,guideServed,t,frame.width,frame.height);});
+        g.addPass("Pre-resolve material lighting guides",PassType::Compute,[&](PassBuilder& b){if(decalMasks.valid())b.read(decalMasks,Usage::ShaderRead,StageDispatch);/* F16 ticket 38b1 */if(decalRows.valid())b.read(decalRows,Usage::ShaderRead,StageDispatch);/* F16 ticket 41 */b.read(visibilityRef,Usage::ShaderRead,StageDispatch);b.read(shadow.surfaces(),Usage::ShaderRead,StageDispatch);b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);b.read(mesh.frameListsRef(),Usage::ShaderRead,StageDispatch);b.read(poseRef,Usage::ShaderRead,StageDispatch);surfaceRef=b.write(surfaceRef,Usage::ShaderWrite,StageDispatch);if(lobeGuideRef.valid())lobeGuideRef=b.write(lobeGuideRef,Usage::ShaderWrite,StageDispatch);motionRef=b.createTexture("Pre-resolve pixel motion",{Format::RG32Float,receiverDepth.width,receiverDepth.height});motionRef=b.write(motionRef,Usage::ShaderWrite,StageDispatch);fallbackShading=b.createTexture("Indexed DI shading normal roughness",{Format::RGBA16Float,receiverDepth.width,receiverDepth.height});fallbackShading=b.write(fallbackShading,Usage::ShaderWrite,StageDispatch);fallbackAlbedo=b.createTexture("Indexed DI albedo metallic",{Format::RGBA16Float,receiverDepth.width,receiverDepth.height});fallbackAlbedo=b.write(fallbackAlbedo,Usage::ShaderWrite,StageDispatch);fallbackOcclusion=b.createTexture("Indexed material occlusion",{Format::R16Float,receiverDepth.width,receiverDepth.height});fallbackOcclusion=b.write(fallbackOcclusion,Usage::ShaderWrite,StageDispatch);fallbackEmission=b.createTexture("Indexed resolve emission",{Format::R32Uint,receiverDepth.width,receiverDepth.height});fallbackEmission=b.write(fallbackEmission,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("material_lighting_guides");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Guide];t->setAddress(scene.frameConstantsAddress(),0);t->setAddress(scene.vertexBuffer()->gpuAddress(),1);t->setAddress(scene.buffers().instances()->gpuAddress(),2);t->setAddress(scene.buffers().materials()->gpuAddress(),3);t->setAddress(scene.lightsAddress(),4);t->setAddress(scene.textureTableAddress(),5);t->setAddress(mesh.meshletBuffer()->gpuAddress(),6);t->setAddress(mesh.meshletVertexBuffer()->gpuAddress(),7);t->setAddress(mesh.meshletTriangleBuffer()->gpuAddress(),8);t->setAddress(mesh.frame(frame.slot).candidates->gpuAddress(),9);t->setAddress(mesh.frame(frame.slot).bList->gpuAddress(),10);t->setAddress(vis.paramsAddress(),11);t->setAddress(vis.previousPoseAddress(),14);t->setAddress(vis.temporalAddress(),15);t->setAddress(slots[frame.slot].surface->gpuAddress(),16);t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(shadow.surfaces()))->gpuAddress(),17);t->setAddress(paramsAddress,18);if(slots[frame.slot].lobeGuide)t->setAddress(slots[frame.slot].lobeGuide->gpuAddress(),19);tex(t,ctx,visibilityRef,0);tex(t,ctx,motionRef,7);tex(t,ctx,fallbackShading,8);tex(t,ctx,fallbackAlbedo,9);tex(t,ctx,fallbackOcclusion,10);tex(t,ctx,fallbackEmission,11);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,guideServed,t,frame.width,frame.height);});
         addMotionReadback(g,0);
-        g.addPass("Indexed overflow material receivers",PassType::Raster,[&](PassBuilder& b){fallbackShading=b.writeColor(fallbackShading,0,LoadIntent::Preserve);fallbackAlbedo=b.writeColor(fallbackAlbedo,1,LoadIntent::Preserve);motionRef=b.writeColor(motionRef,2,LoadIntent::Preserve);fallbackOcclusion=b.writeColor(fallbackOcclusion,3,LoadIntent::Preserve);fallbackEmission=b.writeColor(fallbackEmission,4,LoadIntent::Preserve);b.readDepth(depthRef);scene.declareDrawReads(b);b.read(poseRef,Usage::ShaderRead,StageVertex);if(lobeGuideRef.valid()){b.read(lobeGuideRef,Usage::ShaderRead,StageFragment);lobeGuideRef=b.write(lobeGuideRef,Usage::ShaderWrite,StageFragment);}b.setProfileShaders("forward_surface_vs,forward_di_receiver_fs,forward_di_receiver_guide_fs");},[this](PassContext& ctx){scene.encodeOverlay(static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder()),receiverServed,true,equalDepth);});
+        g.addPass("Indexed overflow material receivers",PassType::Raster,[&](PassBuilder& b){fallbackShading=b.writeColor(fallbackShading,0,LoadIntent::Preserve);fallbackAlbedo=b.writeColor(fallbackAlbedo,1,LoadIntent::Preserve);motionRef=b.writeColor(motionRef,2,LoadIntent::Preserve);fallbackOcclusion=b.writeColor(fallbackOcclusion,3,LoadIntent::Preserve);fallbackEmission=b.writeColor(fallbackEmission,4,LoadIntent::Preserve);b.readDepth(depthRef);scene.declareDrawReads(b);b.read(poseRef,Usage::ShaderRead,StageVertex);if(decalMasks.valid())b.read(decalMasks,Usage::ShaderRead,StageFragment);/* F16 ticket 38c */if(decalRows.valid())b.read(decalRows,Usage::ShaderRead,StageFragment);/* F16 ticket 41 */if(lobeGuideRef.valid()){b.read(lobeGuideRef,Usage::ShaderRead,StageFragment);lobeGuideRef=b.write(lobeGuideRef,Usage::ShaderWrite,StageFragment);}b.setProfileShaders("forward_surface_vs,forward_di_receiver_fs,forward_di_receiver_guide_fs");},[this](PassContext& ctx){scene.encodeOverlay(static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder()),receiverServed,true,equalDepth);});
         addMotionReadback(g,1);
+        // Ticket 38a: the control (PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE=pre-pack) captures the record before the pack (read of v1, ordered before the pack by WAR).
+        guideCaptureRef={};
+        if(guideOrder==GuideCaptureOrder::BeforePack)addGuideCapture(g);
         g.addPass("Indexed DI receiver pack",PassType::Compute,[&](PassBuilder& b){for(auto r:{shadow.worldPosition(),shadow.geometricNormal(),shadow.receiverKeys(),fallbackShading,fallbackAlbedo,fallbackOcclusion,fallbackEmission})b.read(r,Usage::ShaderRead,StageDispatch);b.read(surfaceRef,Usage::ShaderRead,StageDispatch);surfaceRef=b.write(surfaceRef,Usage::ShaderWrite,StageDispatch);if(lobeGuideRef.valid()){b.read(lobeGuideRef,Usage::ShaderRead,StageDispatch);lobeGuideRef=b.write(lobeGuideRef,Usage::ShaderWrite,StageDispatch);}b.setProfileShaders("di_receiver_pack");},[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Pack];t->setAddress(scene.frameConstantsAddress(),0);t->setAddress(paramsAddress,1);t->setAddress(slots[frame.slot].surface->gpuAddress(),2);t->setAddress((slots[frame.slot].lobeGuide?slots[frame.slot].lobeGuide:slots[frame.slot].surface)->gpuAddress(),3); // without a guide the binding is never read (DI_LOBE_GUIDE_BOUND clear); shader validation wants it set
             tex(t,ctx,shadow.worldPosition(),5);tex(t,ctx,shadow.geometricNormal(),6);tex(t,ctx,shadow.receiverKeys(),10);tex(t,ctx,fallbackShading,11);tex(t,ctx,fallbackAlbedo,12);tex(t,ctx,fallbackOcclusion,13);tex(t,ctx,fallbackEmission,14);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,kernels[Pack],t,frame.width,frame.height);});
+        if(guideOrder==GuideCaptureOrder::AfterPack)addGuideCapture(g); // ticket 38a: the record the lighting consumes (v2; nothing writes the surfaces afterwards)
         if(options.debugLobeGuide&&lobeGuideRef.valid()&&f.lobeReadback){
             // --debug-lobe-guide: the frame's DI surfaces then guide records land in the slot's shared readback buffer.
             lobeReadbackRef=g.importBuffer("Lobe guide readback",{f.lobeReadback->length()},ImportPerFrame|ImportOutput);
@@ -294,6 +415,13 @@ struct DirectLightingPasses::Impl {
         }
         if(ris)g.addPass("DI history snapshot",PassType::Blit,[&](PassBuilder& b){b.read(temporalRef,Usage::CopySrc,StageBlit);b.read(surfaceRef,Usage::CopySrc,StageBlit);historyRef=b.write(historyRef,Usage::CopyDst,StageBlit);previousSurfaceRef=b.write(previousSurfaceRef,Usage::CopyDst,StageBlit);},[this](PassContext& ctx){auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());const u64 count=u64(frame.width)*frame.height;auto& f=slots[frame.slot];auto& v=views[frame.view];e->copyFromBuffer(f.temporal,0,v.reservoir,0,count*sizeof(GPUDIReservoir));e->copyFromBuffer(f.surface,0,v.surface,0,count*sizeof(GPUDISurface));history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,frame.constants.viewProjection);});
     }
+    // Ticket 38a: the "Guide capture signal" pass (compute, reads the DI surfaces, writes a transient RGBA32Float texture for the linear capture).
+    void addGuideCapture(rg::RenderGraph& g){
+        guideCaptureRef=addGuideCapturePass(g,surfaceRef,frame.width,frame.height,[this](rg::PassContext& ctx){
+            auto* t=guideTables.tables[frame.slot];
+            t->setAddress(guideParamsAddress,0);t->setAddress(slots[frame.slot].surface->gpuAddress(),1);tex(t,ctx,guideCaptureRef,0);
+            lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,guideCapture,t,frame.width,frame.height);});
+    }
     void bind(MetalGraphExecutor& e){auto& f=slots[frame.slot];if(traceMotion)for(auto ref:motionTraceRefs)if(ref.valid())e.bindBuffer(ref,f.motionTrace);auto& v=views[frame.view];e.bindBuffer(sourceRef,f.source);e.bindBuffer(lightsRef,f.lights);e.bindBuffer(emittersRef,f.emitters);e.bindBuffer(aliasRef,f.alias);e.bindBuffer(surfaceRef,f.surface);e.bindBuffer(freshRef,f.fresh);e.bindBuffer(temporalRef,f.temporal);e.bindBuffer(spatialRef,f.spatial);e.bindBuffer(cellRef,f.cells);e.bindBuffer(indexRef,f.indices);e.bindBuffer(historyRef,v.reservoir);e.bindBuffer(previousSurfaceRef,v.surface);e.bindBuffer(rankRef,ranks);if(lobeGuideRef.valid())e.bindBuffer(lobeGuideRef,f.lobeGuide);if(lobeReadbackRef.valid())e.bindBuffer(lobeReadbackRef,f.lobeReadback);if(options.debugLighting)e.bindBuffer(checkRef,f.check);e.bindBuffer(signalErrorsRef,f.signalErrors);}
 };
 DirectLightingPasses::DirectLightingPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* a,ShadowPasses& sh,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,m,v,a,sh,o)){}
@@ -310,7 +438,41 @@ u32 DirectLightingPasses::lightCount()const{return impl_->params.lightCount;}u32
 bool DirectLightingPasses::emptyLocalLighting() const { return impl_->emptyLocalLighting; }
 rg::BufferRef DirectLightingPasses::lobeGuideRef() const { return impl_->lobeGuideRef; }
 bool DirectLightingPasses::lobeGuideValid() const { return impl_->guideValid; }
+u32 DirectLightingPasses::guideFeatureUnion() const { return impl_->featureUnion; }
+u32 DirectLightingPasses::activationFeatureUnion(const SceneStore& store) const { return impl_->activationUnion(store); }
+u64 DirectLightingPasses::guideActivations() const { return impl_->guideActivationCount; }
+u64 DirectLightingPasses::lastGuideActivationBytes() const { return impl_->guideActivationBytes; }
+// F16 ticket 13a: the skip twin of the indexed overflow material receivers pipeline.
+void DirectLightingPasses::requestTransparentOverflow(bool loading, u32 listBits) { impl_->overflowSkip.setListBits(listBits); requestOverflowSkip(impl_->overflowSkip, impl_->p, impl_->receiver, loading); }
+bool DirectLightingPasses::transparentOverflowReady() const { return overflowSkipReadyIn(impl_->overflowSkip, impl_->p); }
+void DirectLightingPasses::setTransparentOverflowSkip(bool skip, bool control, bool wanted, u32 listBits) { impl_->overflowSkip.setListBits(listBits); impl_->overflowSkip.setFrame(skip, control, wanted); }
+bool DirectLightingPasses::transparentOverflowServed() const { return impl_->overflowSkip.served(); }
+bool DirectLightingPasses::unionPipelinesReady(const SceneStore& s, u32 target) {
+    // Review round 1 (T3): the portable body (renderer/union_owner_readiness.h), the inputs from the options and the guide latch.
+    Impl& i = *impl_;
+    union_owners::DirectLightingUnionInputs in;
+    in.guideAbsent      = i.guideUnion(s) == 0u;
+    in.decalsApplied    = i.decalsApplied;
+    in.overflowNoMarker = i.options.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW;
+    in.restir           = i.options.directLighting == DirectLightingMode::ReSTIR;
+    in.rt               = i.rt != nullptr;
+    return union_owners::directLightingReady(
+        i.p, i.features, in, target, [](const char* name, bool rt) { return lighting::kernel(name, rt); },
+        [&](u32 receiverMask) { return i.requestReceiver(receiverMask); }, [&](pipe::PipelineHandle receiver) { i.overflowSkip.addLaterBase(receiver); });
+}
+void DirectLightingPasses::prewarmTransparentOverflow(u32 listBits) { OverflowSkipCacheAdapter adapter(impl_->p); impl_->overflowSkip.prewarm(adapter, listBits); }
+bool DirectLightingPasses::transparentOverflowReadyFor(u32 listBits) const { const OverflowSkipCacheAdapter adapter(impl_->p); return impl_->overflowSkip.readyFor(adapter, listBits); }
+void DirectLightingPasses::beginTransparentOverflowLoad(bool blendReachable) { impl_->overflowSkip.beginLoad(blendReachable); } // F16 R7 closing reviews, item 3
+bool DirectLightingPasses::takeTransparentOverflowHeld() { return impl_->overflowSkip.takeHeld(); } // F16 R7 second closing review, item 4
+OverflowSkipCounters DirectLightingPasses::transparentOverflowCounters() const { return {impl_->overflowSkip.misses(), impl_->overflowSkip.holds(), impl_->overflowSkip.fallbacks(), 0u, impl_->overflowSkip.abandoned()}; } // F16 R7 closing reviews
+rg::TextureRef DirectLightingPasses::guideCapture() const { return impl_->guideCaptureRef; }
 void DirectLightingPasses::setSubsurfaceWalk(bool active) { impl_->sssWalk = active; }
+pipe::PipelineHandle DirectLightingPasses::requestDecalGuides(const SceneStore& store) { return impl_->requestDecalGuides(store); }
+pipe::PipelineHandle DirectLightingPasses::requestDecalReceiver(const SceneStore& store) { return impl_->requestDecalReceiver(store); }
+void DirectLightingPasses::prewarmDecalActivation(const SceneStore& store) { impl_->prewarmDecalActivation(store); }
+void DirectLightingPasses::setDecalsApplied(bool applied) { impl_->decalsApplied = applied; }
+void DirectLightingPasses::setDecalMasks(rg::BufferRef masks) { impl_->decalMasks = masks; }
+void DirectLightingPasses::setDecalRows(rg::BufferRef rows) { impl_->decalRows = rows; }
 bool DirectLightingPasses::checkLobeGuide(u32 slot, const SceneStore& store) const {
     // F15.1 (ticket 06): called after the frame completed (the engine waits for the GPU first).
     const auto& s = impl_->slots.at(slot);
@@ -345,6 +507,11 @@ bool DirectLightingPasses::checkLobeGuide(u32 slot, const SceneStore& store) con
         std::ofstream file(options.debugLobeGuideDump, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(in.guides.data()), std::streamsize(count * sizeof(GPULobeGuide)));
         if (!file) { say("LOBE-GUIDE dump failed: " + options.debugLobeGuideDump); return false; }
+        // Ticket 38a: FILE.surfaces beside it, the same snapshot's DI surfaces (the independent readback of the guide captures).
+        const std::string surfacesPath = lobeGuideSurfacesPath(options.debugLobeGuideDump);
+        std::ofstream surfaces(surfacesPath, std::ios::binary | std::ios::trunc);
+        surfaces.write(reinterpret_cast<const char*>(in.surfaces.data()), std::streamsize(count * sizeof(GPUDISurface)));
+        if (!surfaces) { say("LOBE-GUIDE dump failed: " + surfacesPath); return false; }
     }
     return r.pass();
 }

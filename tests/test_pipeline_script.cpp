@@ -307,6 +307,46 @@ TEST_CASE("pipelines script: retains F10-F14 lighting, depth-only and physical H
     CHECK(lightingAlpha);
 }
 
+TEST_CASE("pipelines script: covers the F16 transparency, particle and decal pipelines (targeted harvest prep)") {
+    // F16 battery prep (W10-R5 option (a), decision D3 REVISED): the targeted harvest of the constant-28 / constant-29 pipelines and the
+    // unspecialised F16 kernels (filter_pipeline_harvest.py --constant N --function F). Keys written from the merged script.
+    const Script script = loadScript();
+    for (const char* kernel : {"meshlet_tcand_scan",                                                              // 08
+                              "opaque_pyramid_level0", "opaque_pyramid_reduce", "capture_linear_hdr_level",       // 23
+                              "opaque_depth_copy",                                                                // 23b
+                              "particle_update", "particle_compact_scan", "particle_compact_write", "particle_spawn", // 31a
+                              "particle_order_clear", "particle_order_keys", "particle_order_count", "particle_order_scan",
+                              "particle_order_write",                                                             // 32
+                              "particle_draw_args",                                                               // 33b
+                              "particle_update_depth",                                                            // 34
+                              "particle_light",                                                                   // 35a
+                              "decal_rects", "decal_tile_mask",                                                   // 37
+                              "decal_rows_resolve",                                                               // 41
+                              "transparency_composite"}) {                                                        // 09a
+        CAPTURE(kernel);
+        CHECK(script.compute.count(kernel) == 1);
+    }
+    for (const char* kernel : {"meshlet_tcand_count", "meshlet_tcand_write",                                      // 08
+                              "transparent_order_sort", "transparent_order_prefix", "transparent_order_write"}) { // 11
+        for (const char* bits : {",28=1", ",28=3", ",28=7"}) {
+            const auto key = std::string(kernel) + bits;
+            CAPTURE(key);
+            CHECK(script.compute.count(key) == 1);
+        }
+        CHECK(script.compute.count(kernel) == 0); // always specialised on constant 28
+    }
+    CHECK(script.tile.count("transparency_clear_rows") == 1); // 09a
+    bool particleMesh = false, transparencyMesh = false, transparencyMeshVc = false;
+    for (const auto& key : script.mesh) {
+        particleMesh |= key.starts_with("|particle_mesh|particle_fs");                                  // 33b
+        transparencyMesh |= key.starts_with("transparency_object|transparency_mesh|transparency_lit_fs"); // 13a / 14a
+        transparencyMeshVc |= key.starts_with("transparency_object|transparency_mesh_vc|transparency_lit_fs_vc"); // 14b
+    }
+    CHECK(particleMesh);
+    CHECK(transparencyMesh);
+    CHECK(transparencyMeshVc);
+}
+
 TEST_CASE("pipelines script: an unlinked alpha declaration cannot satisfy RT linkage coverage") {
     const std::map<std::string, Function> functions{{"trace", {"rt_trace_rays", {}, false}},
                                                  {"alpha", {"rt_alpha_generic", {}, false}}};

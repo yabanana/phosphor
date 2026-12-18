@@ -1,0 +1,2 @@
+files compared: 1 identical 1 differing 0 missing 0
+  engine.png: identical 1 differing 0 missing 0

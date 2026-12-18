@@ -1,0 +1,247 @@
+diff --git a/shaders/meshlet.metal b/shaders/meshlet.metal
+index 84300a1d..7d781284 100644
+--- a/shaders/meshlet.metal
++++ b/shaders/meshlet.metal
+@@ -28,6 +28,7 @@ using namespace phosphor;
+ #include "vertex_color.h"
+ #include "texture_transform.h" // F15.1 (ticket 22): the *_tt_fs alpha tests
+ #include "layer_resolve.h"
++#include "g43_diag.h" // G43 DIAG
+ 
+ static_assert(MB_PARAMS == 0 && MB_INSTANCES == 1 && MB_MESHES == 2 && MB_MATERIALS == 3 && MB_SCENE_FLAGS == 4 &&
+                   MB_GROUP_SUMS == 5 && MB_RANGES == 6 && MB_ARGS == 7 && MB_COUNTERS == 8 && MB_GATE == 9 &&
+@@ -941,7 +942,8 @@ static float visibilityStackAlpha(const device GPUMaterial *materials, uint mate
+ }
+ fragment uint visibility_alpha_fs(VisibilityFragment in [[stage_in]], const device GPUMaterial *materials [[buffer(3)]],
+                                   const device VisibilityTextureHandle *textures [[buffer(5)]],
+-                                  constant GPUTemporalParams &temporal [[buffer(16)]]) {
++                                  constant GPUTemporalParams &temporal [[buffer(16)]],
++                                  constant FrameConstants &g43Frame [[buffer(0)]]) { // G43 DIAG
+     // Preserve the F7/F8 forward-reference contract. F10 lighting receivers
+     // use the separate explicit-footprint entry point below.
+     const GPUMaterial material = materials[in.vert.materialIndex];
+@@ -951,14 +953,24 @@ fragment uint visibility_alpha_fs(VisibilityFragment in [[stage_in]], const devi
+         (material.baseColorTex == INVALID_TEXTURE_INDEX
+              ? 1.0f
+              : float(half(textures[material.baseColorTex].tex.sample(sampling, in.vert.uv, bias(temporal.mipBias)).a)));
++    const float g43TexAlpha = alpha; // G43 DIAG
+     alpha *= visibilityStackAlpha(materials, in.vert.materialIndex, textures, temporal, in.vert.uv); // F15.4 (ticket 23)
++    { // G43 DIAG
++        const bool hasTex = material.baseColorTex != INVALID_TEXTURE_INDEX;
++        const float lodC = hasTex ? textures[material.baseColorTex].tex.calculate_clamped_lod(sampling, in.vert.uv) : -1.0f;
++        const float lodU = hasTex ? textures[material.baseColorTex].tex.calculate_unclamped_lod(sampling, in.vert.uv) : -1.0f;
++        const G43Probe g43p = hasTex ? g43Probe(g43Frame, textures[material.baseColorTex].tex, in.vert.uv, dfdx(in.vert.uv), dfdy(in.vert.uv)) : G43Probe{};
++        g43DiagRecord(g43Frame, 3u, in.vert.position, in.vert.uv, dfdx(in.vert.uv), dfdy(in.vert.uv), alpha, g43TexAlpha, lodC, lodU,
++                      in.vert.materialIndex, g43p);
++    }
+     if (alpha < material.alphaCutoff)
+         discard_fragment();
+     return in.primitive.id;
+ }
+ fragment uint visibility_alpha_lit_fs(VisibilityFragment in [[stage_in]], const device GPUMaterial *materials [[buffer(3)]],
+                                   const device VisibilityTextureHandle *textures [[buffer(5)]],
+-                                  constant GPUTemporalParams &temporal [[buffer(16)]]) {
++                                  constant GPUTemporalParams &temporal [[buffer(16)]],
++                                  constant FrameConstants &g43Frame [[buffer(0)]]) { // G43 DIAG
+     const GPUMaterial material = materials[in.vert.materialIndex];
+     constexpr sampler sampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+     // Match every indexed receiver/material path: scale the derivative
+@@ -972,7 +984,15 @@ fragment uint visibility_alpha_lit_fs(VisibilityFragment in [[stage_in]], const
+         (material.baseColorTex == INVALID_TEXTURE_INDEX
+              ? 1.0f
+              : float(half(textures[material.baseColorTex].tex.sample(sampling, in.vert.uv, gradient2d(uvDx, uvDy)).a)));
++    const float g43TexAlpha = alpha; // G43 DIAG
+     alpha *= visibilityStackAlpha(materials, in.vert.materialIndex, textures, temporal, in.vert.uv); // F15.4 (ticket 23)
++    { // G43 DIAG
++        const bool hasTex = material.baseColorTex != INVALID_TEXTURE_INDEX;
++        const float lodC = hasTex ? textures[material.baseColorTex].tex.calculate_clamped_lod(sampling, in.vert.uv) : -1.0f;
++        const float lodU = hasTex ? textures[material.baseColorTex].tex.calculate_unclamped_lod(sampling, in.vert.uv) : -1.0f;
++        const G43Probe g43p = hasTex ? g43Probe(g43Frame, textures[material.baseColorTex].tex, in.vert.uv, uvDx, uvDy) : G43Probe{};
++        g43DiagRecord(g43Frame, 1u, in.vert.position, in.vert.uv, uvDx, uvDy, alpha, g43TexAlpha, lodC, lodU, in.vert.materialIndex, g43p);
++    }
+     if (alpha < material.alphaCutoff)
+         discard_fragment();
+     return in.primitive.id;
+diff --git a/shaders/transparency_lit_rt.metal b/shaders/transparency_lit_rt.metal
+index 065fd75f..76b559b1 100644
+--- a/shaders/transparency_lit_rt.metal
++++ b/shaders/transparency_lit_rt.metal
+@@ -16,6 +16,7 @@
+ #include "rt_common.h"
+ #pragma clang diagnostic pop
+ #include "transparency_shading.h"
++#include "g43_diag.h" // G43 DIAG
+ 
+ constant uint OIT_SKEW_MAX = 100000u; // --debug-oit-skew range of ticket 03 (the loop's hard bound), as transparency_draw.metal
+ 
+@@ -79,6 +80,15 @@ fragment OitOut transparency_lit_rt_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVe
+         shadeSurface(surface, frame, materials, lights, textures, false, float3(sunVisibility), p.sunIndex, false, float3(0.0f), gi, giE,
+                      false, (p.flags & TRANSPARENCY_PARAM_PHYSICAL_GI) != 0u, false,
+                      float3(p.environment[0], p.environment[1], p.environment[2]), p.sunAngularRadius);
++    { // G43 DIAG
++        const device GPUMaterial& g43m = materials[in.materialIndex];
++        const bool hasTex = g43m.baseColorTex != INVALID_TEXTURE_INDEX;
++        const float alt = hasTex ? float(half(textures[g43m.baseColorTex].tex.sample(kMaterialSampler, in.uv, gradient2d(uvDx, uvDy)).a)) : -1.0f;
++        const float lodC = hasTex ? textures[g43m.baseColorTex].tex.calculate_clamped_lod(kMaterialSampler, in.uv) : -1.0f;
++        const float lodU = hasTex ? textures[g43m.baseColorTex].tex.calculate_unclamped_lod(kMaterialSampler, in.uv) : -1.0f;
++        const G43Probe g43p = hasTex ? g43Probe(frame, textures[g43m.baseColorTex].tex, in.uv, uvDx, uvDy) : G43Probe{};
++        g43DiagRecord(frame, 2u, in.position, in.uv, uvDx, uvDy, value.alpha, alt, lodC, lodU, in.materialIndex, g43p);
++    }
+     // F16 ticket 26c: the alpha cut-out (transparency_shading.h): 14a's a == 0, or the glTF alpha mode under raster transport
+     if (transparencyCutOut(value.alpha, materials[in.materialIndex].alphaCutoff, materials[in.materialIndex].flags)) discard_fragment();
+     // F16 ticket 17 (FOG-1, decision 05): with --fog on (TRANSPARENCY_PARAM_FOG) the row carries the froxel fog in front of the
+diff --git a/src/app/engine.cpp b/src/app/engine.cpp
+index 0ab22bbf..d0a7b784 100644
+--- a/src/app/engine.cpp
++++ b/src/app/engine.cpp
+@@ -113,6 +113,11 @@ GiEnvironment declaredEnvironment(const AtmospherePasses* atmosphere,const Launc
+ 
+ namespace {
+ 
++// G43 DIAG (closure a7, local and uncommitted): the record buffer of shaders/g43_diag.h, reached through FrameConstants::decalFrame
++// on frames without decals; written to $PHOSPHOR_G43_DIAG at shutdown.
++constexpr size_t kG43DiagBytes = (32u + 4096u * 32u) * sizeof(u32);
++MTL::Buffer* g43DiagBuffer = nullptr;
++
+ std::string shaderPath(const char* file) {
+     const char* base = SDL_GetBasePath();
+     return std::string(base ? base : "") + "shaders/" + file;
+@@ -532,6 +537,14 @@ bool Engine::measuring() const {
+ 
+ Engine::~Engine() {
+     if (context_) context_->waitIdle();
++    if (g43DiagBuffer) { // G43 DIAG
++        if (const char* path = std::getenv("PHOSPHOR_G43_DIAG")) {
++            std::ofstream out(path, std::ios::binary);
++            out.write(static_cast<const char*>(g43DiagBuffer->contents()), static_cast<std::streamsize>(kG43DiagBytes));
++        }
++        context_->memory().release(g43DiagBuffer, MemoryCategory::Other);
++        g43DiagBuffer = nullptr;
++    }
+     rtChecker_.reset();
+     rtVisibility_.reset();
+     atmosphere_.reset();
+@@ -1784,6 +1797,15 @@ bool Engine::frame(float dt) {
+     // before the graph so a recompilation sees the new capacities.
+     const Clock::time_point s3 = Clock::now();
+     prepareF16Decals(constants, frame.slot, renderWidth, renderHeight, temporal.mipBias); // F16 ticket 37: sets constants.decalFrame
++    if (std::getenv("PHOSPHOR_G43_DIAG") && constants.decalFrame == 0) { // G43 DIAG
++        if (!g43DiagBuffer) {
++            g43DiagBuffer = context_->memory().newBuffer(kG43DiagBytes, MTL::ResourceStorageModeShared, MemoryCategory::Other, "G43 diag");
++            std::memset(g43DiagBuffer->contents(), 0, kG43DiagBytes);
++            const float one = 1.0f;
++            std::memcpy(static_cast<u32*>(g43DiagBuffer->contents()) + 1, &one, sizeof(one)); // the opaque unit scale of g43Probe
++        }
++        constants.decalFrame = g43DiagBuffer->gpuAddress();
++    }
+     const u64 sceneBytes = renderer_->prepareFrame(*store_, lights_, constants, textures_->tableAddress(), sceneParams);
+     constants.materialExtensions = renderer_->materialExtensionsAddress(); // F15.1: after the (re)allocation in prepareFrame
+     const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;
+diff --git a/shaders/g43_diag.h b/shaders/g43_diag.h
+new file mode 100644
+index 00000000..2545bac5
+--- /dev/null
++++ b/shaders/g43_diag.h
+@@ -0,0 +1,102 @@
++// G43 DIAG (closure a7, local and uncommitted; the patch is kept in .scratch/f16/closure-a7/g43-diag.patch).
++// Records, at the two ClearCoatTest pixels (729,292) and (732,293), the raster inputs of an alpha decision into the buffer whose GPU address
++// the debug engine puts into FrameConstants::decalFrame (never read without the DECALS constant).  Layout (u32 words): word 0 = record
++// counter (atomic), word 1 = 1.0f (an opaque unit scale written by the CPU), records of 64 words from word 64.  Every lane runs the quad
++// shuffles, derivatives and implicit-LOD samples (uniform control flow); only target lanes write.
++#pragma once
++#include <metal_stdlib>
++#include "renderer/gpu_types.h"
++
++#define G43_DIAG_CAPACITY 2047u
++
++struct G43Probe {
++    float p[8];      // alpha of: 0 grad(dx,dy) as given, 1 grad(dx*one,dy*one), 2 implicit, 3 grad(dfdx(uv),dfdy(uv)), 4 level(0), 5 level(1),
++                     // 6 level(0.0625), 7 grad(dx*one,dy*one) of a second opaque scale path (dfdx(uv)*one)
++    uint width, levels;
++    uint base[3];    // per mip: x | y << 16 of the 4x4 texel block read
++    uint texels[12]; // per mip: 4 words of 4 alpha bytes (row-major 4x4)
++};
++
++static inline G43Probe g43Probe(constant FrameConstants& frame, texture2d<float> tex, float2 uv, float2 dx, float2 dy) {
++    using namespace metal;
++    constexpr sampler s(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8)); // == kMaterialSampler
++    const device uint* base = (const device uint*)(frame.decalFrame);
++    const float one = frame.decalFrame != nullptr ? as_type<float>(base[1]) : 1.0f;
++    const float2 fdx = dfdx(uv), fdy = dfdy(uv);
++    G43Probe r;
++    r.p[0] = tex.sample(s, uv, gradient2d(dx, dy)).a;
++    r.p[1] = tex.sample(s, uv, gradient2d(dx * one, dy * one)).a;
++    r.p[2] = tex.sample(s, uv).a;
++    r.p[3] = tex.sample(s, uv, gradient2d(fdx, fdy)).a;
++    r.p[4] = tex.sample(s, uv, level(0.0f)).a;
++    r.p[5] = tex.sample(s, uv, level(1.0f)).a;
++    r.p[6] = tex.sample(s, uv, level(0.0625f)).a;
++    r.p[7] = tex.sample(s, uv, gradient2d(fdx * one, fdy * one)).a;
++    r.width = tex.get_width();
++    r.levels = tex.get_num_mip_levels();
++    for (uint m = 0; m < 3u; ++m) {
++        const int w = int(max(tex.get_width(m), 1u)), h = int(max(tex.get_height(m), 1u));
++        const int bx = int(floor(uv.x * float(w) - 0.5f)) - 1, by = int(floor(uv.y * float(h) - 0.5f)) - 1;
++        r.base[m] = (uint(bx) & 0xffffu) | (uint(by) << 16);
++        for (int j = 0; j < 4; ++j) {
++            uint word = 0u;
++            for (int i = 0; i < 4; ++i) {
++                const uint x = uint(((bx + i) % w + w) % w), y = uint(((by + j) % h + h) % h);
++                word |= uint(round(saturate(tex.read(uint2(x, y), m).a) * 255.0f)) << (8 * i);
++            }
++            r.texels[m * 4u + uint(j)] = word;
++        }
++    }
++    return r;
++}
++
++static inline void g43DiagRecord(constant FrameConstants& frame, uint tag, float4 position, float2 uv, float2 dx, float2 dy, float alpha,
++                                 float altAlpha, float lodClamped, float lodUnclamped, uint materialIndex, thread const G43Probe& probe) {
++    using namespace metal;
++    const uint helper = uint(simd_is_helper_thread());
++    uint mask = 0u;
++    float2 lanes[4];
++    for (ushort i = 0; i < 4; ++i) {
++        mask |= quad_shuffle(helper, i) << i;
++        lanes[i] = quad_shuffle(uv, i);
++    }
++    const uint2 p = uint2(position.xy);
++    const bool target = (p.x == 729u && p.y == 292u) || (p.x == 732u && p.y == 293u);
++    if (!target || helper != 0u || frame.decalFrame == nullptr) return;
++    device uint* base = (device uint*)(frame.decalFrame);
++    const uint index = atomic_fetch_add_explicit((device atomic_uint*)base, 1u, memory_order_relaxed);
++    if (index >= G43_DIAG_CAPACITY) return;
++    device uint* r = base + 64u + index * 64u;
++    r[0] = tag;
++    r[1] = p.x;
++    r[2] = p.y;
++    r[3] = as_type<uint>(position.z);
++    r[4] = as_type<uint>(position.w);
++    r[5] = as_type<uint>(uv.x);
++    r[6] = as_type<uint>(uv.y);
++    r[7] = as_type<uint>(dx.x);
++    r[8] = as_type<uint>(dx.y);
++    r[9] = as_type<uint>(dy.x);
++    r[10] = as_type<uint>(dy.y);
++    r[11] = as_type<uint>(alpha);
++    r[12] = as_type<uint>(altAlpha);
++    r[13] = as_type<uint>(lodClamped);
++    r[14] = as_type<uint>(lodUnclamped);
++    r[15] = mask;
++    for (uint i = 0; i < 4u; ++i) {
++        r[16u + 2u * i] = as_type<uint>(lanes[i].x);
++        r[17u + 2u * i] = as_type<uint>(lanes[i].y);
++    }
++    r[24] = frame.frameIndex;
++    r[25] = materialIndex;
++    r[26] = as_type<uint>(position.x);
++    r[27] = as_type<uint>(position.y);
++    for (uint i = 0; i < 8u; ++i) r[32u + i] = as_type<uint>(probe.p[i]);
++    r[40] = probe.width;
++    r[41] = probe.levels;
++    for (uint m = 0; m < 3u; ++m) {
++        r[42u + m * 5u] = probe.base[m];
++        for (uint j = 0; j < 4u; ++j) r[43u + m * 5u + j] = probe.texels[m * 4u + j];
++    }
++    r[63] = 0x43434343u;
++}

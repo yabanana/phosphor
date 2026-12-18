@@ -1,0 +1,828 @@
+[
+  {
+    "id": "STEPS.04-toggle",
+    "anchor": "### 04:267 toggle event (GPU, seconds)",
+    "class": "step",
+    "row": 6,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "bash",
+      "tools/f16_activation_check.sh",
+      "{B}",
+      "300",
+      "--scene",
+      "procedural",
+      "--bench",
+      "2",
+      "--material-scenario",
+      "specular-grid-env",
+      "--material-toggle-every",
+      "20",
+      "--render-path",
+      "visibility",
+      "--rt",
+      "on",
+      "--lighting",
+      "clustered",
+      "--reflections",
+      "ssr",
+      "--lighting-denoise",
+      "custom"
+    ],
+    "expect_exit": 0,
+    "expect_regex": [
+      "^SWITCH n=[1-9][0-9]*\\b",
+      "^OK: [1-9][0-9]* switch record"
+    ],
+    "why": "04:267 toggle event: the box's literal specular-grid-env command, SWITCH n > 0 and no hitch"
+  },
+  {
+    "id": "STEPS.04-toggle-ctl",
+    "anchor": "### 04:267 toggle event (GPU, seconds)",
+    "class": "step",
+    "row": 6,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "bash",
+      "tools/f16_activation_check.sh",
+      "{B}",
+      "300",
+      "--scene",
+      "procedural",
+      "--bench",
+      "2",
+      "--material-scenario",
+      "specular-grid-env",
+      "--render-path",
+      "visibility",
+      "--rt",
+      "on",
+      "--lighting",
+      "clustered",
+      "--reflections",
+      "ssr",
+      "--lighting-denoise",
+      "custom"
+    ],
+    "expect_exit": 1,
+    "expect_regex": "FAIL: no switch record",
+    "why": "04:267 negative control: the same run without --material-toggle-every records no switch (exit 1, no switch record)"
+  },
+  {
+    "id": "STEPS.04-refused",
+    "anchor": "### 04:267 toggle event (GPU, seconds)",
+    "class": "step",
+    "row": 6,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "{BIN}",
+      "--bench",
+      "2",
+      "--frames",
+      "1",
+      "--material-toggle-every",
+      "20",
+      "--material-scenario",
+      "oit-planes-4"
+    ],
+    "expect_exit": 1,
+    "expect_regex": "Fatal: Invalid arguments: --material-toggle-every requires a specular grid --material-scenario",
+    "why": "04:267 doctest half on the product binary: --material-toggle-every 20 with oit-planes-4 is refused (no toggle target)"
+  },
+  {
+    "id": "STEPS.04-oit23",
+    "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
+    "class": "step",
+    "row": 18,
+    "type": "f16-run",
+    "only": [
+      "oit-planes-1",
+      "oit-planes-2",
+      "oit-planes-3",
+      "oit-planes-4",
+      "oit-occluded",
+      "oit-absorbers",
+      "oit-absorbers/order=sorted",
+      "oit-absorbers/order=front",
+      "oit-quads",
+      "oit-quads/order=sorted",
+      "oit-backdrop",
+      "oit-planes-6",
+      "oit-planes-8",
+      "oit-quads/order=front",
+      "oit-occluded/bg=1",
+      "oit-planes-4@order-reversed",
+      "oit-planes-4@order-shuffle-1",
+      "oit-planes-4@order-shuffle-2",
+      "oit-planes-4@order-shuffle-3",
+      "oit-planes-4@order-shuffle-4",
+      "oit-planes-4@order-shuffle-5",
+      "oit-planes-4/dup=1",
+      "oit-planes-4@transparency-off"
+    ],
+    "out": "own",
+    "expect": "green",
+    "why": "04:272 the 23 OIT captures through the runner on the final binary: exit 0, every capture valid, 0 fallback draws"
+  },
+  {
+    "id": "STEPS.04-oit23-val",
+    "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
+    "class": "step",
+    "row": 22,
+    "type": "f16-run",
+    "only": [
+      "oit-planes-1",
+      "oit-planes-2",
+      "oit-planes-3",
+      "oit-planes-4",
+      "oit-occluded",
+      "oit-absorbers",
+      "oit-absorbers/order=sorted",
+      "oit-absorbers/order=front",
+      "oit-quads",
+      "oit-quads/order=sorted",
+      "oit-backdrop",
+      "oit-planes-6",
+      "oit-planes-8",
+      "oit-quads/order=front",
+      "oit-occluded/bg=1",
+      "oit-planes-4@order-reversed",
+      "oit-planes-4@order-shuffle-1",
+      "oit-planes-4@order-shuffle-2",
+      "oit-planes-4@order-shuffle-3",
+      "oit-planes-4@order-shuffle-4",
+      "oit-planes-4@order-shuffle-5",
+      "oit-planes-4/dup=1",
+      "oit-planes-4@transparency-off"
+    ],
+    "out": "own",
+    "expect": "green",
+    "validate": true,
+    "why": "04:272 the same 23 captures under API + shader validation: 0 messages"
+  },
+  {
+    "id": "STEPS.04-red",
+    "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
+    "class": "marker",
+    "row": 18,
+    "marker": "pre-09b",
+    "required": true,
+    "cwd": "root",
+    "type": "command",
+    "argv": [
+      "{M}",
+      "tools/f16_check.py",
+      "--run",
+      "--expect",
+      "green",
+      "--binary",
+      "{MBIN}",
+      "--out",
+      "{STEP}",
+      "--extra=--no-pipeline-archive",
+      "--only",
+      "oit-planes-4",
+      "--only",
+      "oit-planes-4@transparency-off",
+      "--only",
+      "oit-backdrop"
+    ],
+    "expect_exit": 1,
+    "expect_regex": "^RED \\(exit 1\\)$",
+    "why": "04:272 negative control on the pre-09b marker: oit-planes-4 and its --transparency off twin captured where the planes are not blended (RED by design)"
+  },
+  {
+    "id": "STEPS.04-red-eq",
+    "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
+    "class": "step",
+    "row": 18,
+    "type": "compare-files",
+    "left": {
+      "out": "marker:pre-09b:STEPS.04-red",
+      "key": "oit-planes-4",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "right": {
+      "out": "marker:pre-09b:STEPS.04-red",
+      "key": "oit-planes-4@transparency-off",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "why": "04:272 negative control: on the pre-09b marker oit-planes-4 equals its --transparency off capture byte for byte"
+  },
+  {
+    "id": "STEPS.04-fin-neq",
+    "anchor": "### 04:272 the 23 OIT captures: green run, validation, red-state control",
+    "class": "step",
+    "row": 18,
+    "type": "command",
+    "argv": [
+      "cmp",
+      "{STEP of 18.STEPS.04-oit23}/oit-planes-4/engine.pfm",
+      "{STEP of 18.STEPS.04-oit23}/oit-planes-4@transparency-off/engine.pfm"
+    ],
+    "expect_exit": 1,
+    "why": "04:272 negative control mirror on the final binary: oit-planes-4 differs from its --transparency off capture (cmp exit 1 = they differ)"
+  },
+  {
+    "id": "STEPS.06-off",
+    "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "python3 -I tools/f15_corpus.py --run --binary {BIN} --out {STEP} --only ClearCoatTest --only DiffuseTransmissionTest --only IridescenceDielectricSpheres --only IridescenceMetallicSpheres --engine-arg=--transparency --engine-arg=off"
+    ],
+    "lock": "self",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^ClearCoatTest\\s+rendered\\b",
+      "^DiffuseTransmissionTest\\s+rendered\\b",
+      "^IridescenceDielectricSpheres\\s+rendered\\b",
+      "^IridescenceMetallicSpheres\\s+rendered\\b"
+    ],
+    "why": "06:143 (also 18a:119, 18b:72 a): the four blended corpus models captured with --transparency off on the final binary"
+  },
+  {
+    "id": "STEPS.06-off-cmp",
+    "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^same ClearCoatTest$",
+      "^same DiffuseTransmissionTest$",
+      "^same IridescenceDielectricSpheres$",
+      "^same IridescenceMetallicSpheres$"
+    ],
+    "why": "06:143 the four --transparency off captures are byte-identical to build/f16-baseline/corpus (0 px)"
+  },
+  {
+    "id": "STEPS.06-off-report",
+    "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do if ! jq -e '.transparency.blended_instances_last == 0 and .transparency.held_blend_materials_last > 0' {STEP of 17.STEPS.06-off}/captures/$m/report.json > /dev/null; then echo BAD $m; exit 1; fi; echo held $m; done"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^held ClearCoatTest$",
+      "^held DiffuseTransmissionTest$",
+      "^held IridescenceDielectricSpheres$",
+      "^held IridescenceMetallicSpheres$"
+    ],
+    "reject_regex": "^BAD ",
+    "why": "06:143 with --transparency off blended_instances_last == 0 and held_blend_materials_last > 0 on the four models"
+  },
+  {
+    "id": "STEPS.06-on",
+    "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "python3 -I tools/f15_corpus.py --run --binary {BIN} --out {STEP} --only ClearCoatTest"
+    ],
+    "lock": "self",
+    "expect_exit": 0,
+    "expect_regex": "^ClearCoatTest\\s+rendered\\b",
+    "why": "06:143 control capture: ClearCoatTest without the --transparency off arguments"
+  },
+  {
+    "id": "STEPS.06-on-ctl",
+    "anchor": "### 06:143 `--transparency off` identity of the four blended corpus models",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "jq -e '.transparency.blended_instances_last > 0' {STEP of 17.STEPS.06-on}/captures/ClearCoatTest/report.json && ! cmp -s {ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png {STEP of 17.STEPS.06-on}/captures/ClearCoatTest/engine.png && echo control sees bit 4"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": "^control sees bit 4$",
+    "why": "06:143 control: with the gate open ClearCoatTest reports blended_instances_last > 0 and its image differs from the baseline"
+  },
+  {
+    "id": "STEPS.06-warn-off",
+    "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "{BIN} --bench 4 --scene {ROOT}/build/khronos-corpus/ClearCoatTest/glTF/ClearCoatTest.gltf --render-path visibility --transparency off --frames 4 --offscreen --no-ui --pipeline-sync --report {STEP}/report.json > {STEP}/run.log 2>&1; code=$?; echo exit $code; echo warnings $(grep -cE '\\[WARN\\].*blended materials rendered opaque: [0-9]+ instance\\(s\\) \\(--transparency off\\)$' {STEP}/run.log); echo any-warnings $(grep -cE 'blended materials rendered opaque' {STEP}/run.log); echo counter $(jq '.transparency.held_blend_materials_last' {STEP}/report.json)"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^exit 0$",
+      "^warnings 1$",
+      "^any-warnings 1$",
+      "^counter [1-9][0-9]*$"
+    ],
+    "why": "06:155 (a) visibility path with --transparency off: the warning appears once (cause --transparency off)"
+  },
+  {
+    "id": "STEPS.06-warn-on",
+    "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "{BIN} --bench 4 --scene {ROOT}/build/khronos-corpus/ClearCoatTest/glTF/ClearCoatTest.gltf --render-path visibility --frames 4 --offscreen --no-ui --pipeline-sync --report {STEP}/report.json > {STEP}/run.log 2>&1; code=$?; echo exit $code; echo warnings $(grep -cE '\\[WARN\\].*blended materials rendered opaque: [0-9]+ instance\\(s\\) \\(--transparency off\\)$' {STEP}/run.log); echo any-warnings $(grep -cE 'blended materials rendered opaque' {STEP}/run.log); echo counter $(jq '.transparency.blended_instances_last' {STEP}/report.json)"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^exit 0$",
+      "^warnings 0$",
+      "^any-warnings 0$",
+      "^counter [1-9][0-9]*$"
+    ],
+    "why": "06:155 (b) visibility path with transparency on: no warning, blended_instances_last > 0"
+  },
+  {
+    "id": "STEPS.06-warn-fwd",
+    "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "{BIN} --bench 4 --scene {ROOT}/build/khronos-corpus/ClearCoatTest/glTF/ClearCoatTest.gltf  --frames 4 --offscreen --no-ui --pipeline-sync --report {STEP}/report.json > {STEP}/run.log 2>&1; code=$?; echo exit $code; echo warnings $(grep -cE '\\[WARN\\].*blended materials rendered opaque: [0-9]+ instance\\(s\\) \\(legacy forward path\\)$' {STEP}/run.log); echo any-warnings $(grep -cE 'blended materials rendered opaque' {STEP}/run.log); echo counter $(jq '.transparency.held_blend_materials_last' {STEP}/report.json)"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^exit 0$",
+      "^warnings 1$",
+      "^any-warnings 1$"
+    ],
+    "why": "06:155 (c) forward path: the warning appears once (cause legacy forward path)"
+  },
+  {
+    "id": "STEPS.06-sponza",
+    "anchor": "### 06:155 the engine warning: three runs of four frames and the Sponza counter",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "{LOCK}",
+      "zsh",
+      "-c",
+      "{BIN} --bench 4 --scene {ROOT}/assets/sponza/Sponza.gltf --render-path visibility --frames 4 --offscreen --no-ui --pipeline-sync --report {STEP}/report.json > {STEP}/run.log 2>&1; code=$?; echo exit $code; echo warnings $(grep -cE '\\[WARN\\].*blended materials rendered opaque: [0-9]+ instance\\(s\\) \\(--transparency off\\)$' {STEP}/run.log); echo any-warnings $(grep -cE 'blended materials rendered opaque' {STEP}/run.log); echo counter $(jq '.transparency.blended_instances_last' {STEP}/report.json)"
+    ],
+    "lock": "gpu_lock",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^exit 0$",
+      "^warnings 0$",
+      "^any-warnings 0$",
+      "^counter 0$"
+    ],
+    "why": "06:155 (d) Sponza on the visibility path with transparency on: blended_instances_last == 0, no warning"
+  },
+  {
+    "id": "STEPS.18a-cmp",
+    "anchor": "### 18a:119 `--transparency off` identity of BLEND scenes, image half (RT rig)",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^same ClearCoatTest$",
+      "^same DiffuseTransmissionTest$",
+      "^same IridescenceDielectricSpheres$",
+      "^same IridescenceMetallicSpheres$"
+    ],
+    "why": "18a:119 the four --transparency off corpus captures are 0 px against build/f16-baseline/corpus"
+  },
+  {
+    "id": "STEPS.18a-ctl",
+    "anchor": "### 18a:119 `--transparency off` identity of BLEND scenes, image half (RT rig)",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "cmp",
+      "{ROOT}/build/f16-baseline/corpus/captures/ClearCoatTest/engine.png",
+      "{STEP of 17.STEPS.06-on}/captures/ClearCoatTest/engine.png"
+    ],
+    "expect_exit": 1,
+    "why": "18a:119 control: ClearCoatTest without the engine arguments differs from the baseline (the comparison sees bit 4)"
+  },
+  {
+    "id": "STEPS.18b-cmp-a",
+    "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {ROOT}/build/f16-baseline/corpus/captures/$m/engine.png {STEP of 17.STEPS.06-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^same ClearCoatTest$",
+      "^same DiffuseTransmissionTest$",
+      "^same IridescenceDielectricSpheres$",
+      "^same IridescenceMetallicSpheres$"
+    ],
+    "why": "18b:72 (a) the four --transparency off corpus captures are 0 px against build/f16-baseline/corpus"
+  },
+  {
+    "id": "STEPS.18b-csm-off",
+    "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "python3 -I tools/f15_corpus.py --run --binary {BIN} --out {STEP} --only ClearCoatTest --only DiffuseTransmissionTest --only IridescenceDielectricSpheres --only IridescenceMetallicSpheres --engine-arg=--shadows --engine-arg=csm --engine-arg=--transparency --engine-arg=off"
+    ],
+    "lock": "self",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^ClearCoatTest\\s+rendered\\b",
+      "^DiffuseTransmissionTest\\s+rendered\\b",
+      "^IridescenceDielectricSpheres\\s+rendered\\b",
+      "^IridescenceMetallicSpheres\\s+rendered\\b"
+    ],
+    "why": "18b:72 (b) final binary, --shadows csm and --transparency off, the four blended corpus models"
+  },
+  {
+    "id": "STEPS.18b-csm-base",
+    "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "python3 -I tools/f15_corpus.py --run --binary {ROOT}/build/f16-base/phosphor --out {STEP} --only ClearCoatTest --only DiffuseTransmissionTest --only IridescenceDielectricSpheres --only IridescenceMetallicSpheres --engine-arg=--shadows --engine-arg=csm"
+    ],
+    "lock": "self",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^ClearCoatTest\\s+rendered\\b",
+      "^DiffuseTransmissionTest\\s+rendered\\b",
+      "^IridescenceDielectricSpheres\\s+rendered\\b",
+      "^IridescenceMetallicSpheres\\s+rendered\\b"
+    ],
+    "why": "18b:72 (b) F15 base binary, --shadows csm only, the four blended corpus models"
+  },
+  {
+    "id": "STEPS.18b-csm-cmp",
+    "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "for m in ClearCoatTest DiffuseTransmissionTest IridescenceDielectricSpheres IridescenceMetallicSpheres; do cmp {STEP of 17.STEPS.18b-csm-base}/captures/$m/engine.png {STEP of 17.STEPS.18b-csm-off}/captures/$m/engine.png || exit 1; echo same $m; done"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^same ClearCoatTest$",
+      "^same DiffuseTransmissionTest$",
+      "^same IridescenceDielectricSpheres$",
+      "^same IridescenceMetallicSpheres$"
+    ],
+    "why": "18b:72 (b) final --transparency off with csm equals the base binary with csm, 0 px on the four models"
+  },
+  {
+    "id": "STEPS.18b-csm-on",
+    "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "python3 -I tools/f15_corpus.py --run --binary {BIN} --out {STEP} --only ClearCoatTest --engine-arg=--shadows --engine-arg=csm"
+    ],
+    "lock": "self",
+    "expect_exit": 0,
+    "expect_regex": "^ClearCoatTest\\s+rendered\\b",
+    "why": "18b:72 control capture: ClearCoatTest with --shadows csm and transparency on, final binary"
+  },
+  {
+    "id": "STEPS.18b-csm-ctl",
+    "anchor": "### 18b:72 `--transparency off` identity of BLEND scenes, image half (CSM casters)",
+    "class": "step",
+    "row": 17,
+    "type": "command",
+    "argv": [
+      "cmp",
+      "{STEP of 17.STEPS.18b-csm-base}/captures/ClearCoatTest/engine.png",
+      "{STEP of 17.STEPS.18b-csm-on}/captures/ClearCoatTest/engine.png"
+    ],
+    "expect_exit": 1,
+    "why": "18b:72 control: ClearCoatTest with csm and transparency on differs from the base binary's csm capture"
+  },
+  {
+    "id": "STEPS.17-pre17-fog",
+    "anchor": "### 17:109 fog kernels after the move",
+    "class": "marker",
+    "row": 18,
+    "marker": "pre-17",
+    "required": true,
+    "cwd": "root",
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "python3 tools/f13_f14_check.py --binary {MBIN} --run --only fog-slicing --only fog-slicing-height --only fog-homogeneous-oracle --out {STEP}"
+    ],
+    "lock": "self",
+    "expect_exit": 0,
+    "expect_regex": "selected evidence complete",
+    "why": "17:109 the three F14 fog cases (fog-slicing, fog-slicing-height, fog-homogeneous-oracle) on the pre-17 marker build"
+  },
+  {
+    "id": "STEPS.17-fin-fog",
+    "anchor": "### 17:109 fog kernels after the move",
+    "class": "step",
+    "row": 18,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "python3 tools/f13_f14_check.py --binary {BIN} --run --only fog-slicing --only fog-slicing-height --only fog-homogeneous-oracle --out {STEP}"
+    ],
+    "lock": "self",
+    "expect_exit": 0,
+    "expect_regex": "selected evidence complete",
+    "why": "17:109 the same three F14 fog cases on the final binary"
+  },
+  {
+    "id": "STEPS.17-fog-cmp",
+    "anchor": "### 17:109 fog kernels after the move",
+    "class": "step",
+    "row": 18,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "for c in fog-slicing fog-slicing-height fog-homogeneous-oracle; do diff -rq {STEP of 18.STEPS.17-pre17-fog}/$c/linear {STEP of 18.STEPS.17-fin-fog}/$c/linear || exit 1; echo pfm-identical $c; done; diff <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.STEPS.17-pre17-fog}/summary.json) <(jq -c '[.results[] | [.name, .state, .functional_passed, .gating_passed]] | sort' {STEP of 18.STEPS.17-fin-fog}/summary.json) && echo states-equal"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^pfm-identical fog-slicing$",
+      "^pfm-identical fog-slicing-height$",
+      "^pfm-identical fog-homogeneous-oracle$",
+      "^states-equal$"
+    ],
+    "why": "17:109 the three fog cases: PFM sequences byte-identical between pre-17 and final, oracle states unchanged"
+  },
+  {
+    "id": "STEPS.09a-temporal",
+    "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
+    "class": "marker",
+    "row": 18,
+    "marker": "pre-09b-fix",
+    "required": true,
+    "cwd": "root",
+    "type": "command",
+    "argv": [
+      "{M}",
+      "tools/f16_check.py",
+      "--run",
+      "--expect",
+      "green",
+      "--binary",
+      "{MBIN}",
+      "--out",
+      "{STEP}",
+      "--extra=--debug-meshlets",
+      "--extra=1",
+      "--extra=--upscaler",
+      "--extra=temporal",
+      "--extra=--no-pipeline-archive",
+      "--only",
+      "oit-planes-4",
+      "--only",
+      "oit-quads",
+      "--only",
+      "oit-planes-4/bg=1",
+      "--only",
+      "oit-quads/bg=1",
+      "--only",
+      "oit-backdrop"
+    ],
+    "expect_exit": 1,
+    "expect_regex": "^RED \\(exit 1\\)$",
+    "why": "09a:121 matrix column temporal on the marker pre-09b-fix: the rigs and their /bg=1 twins with --debug-meshlets 1 (RED by design)"
+  },
+  {
+    "id": "STEPS.09a-temporal-planes",
+    "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
+    "class": "step",
+    "row": 18,
+    "type": "compare-files",
+    "left": {
+      "out": "marker:pre-09b-fix:STEPS.09a-temporal",
+      "key": "oit-planes-4",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "right": {
+      "out": "marker:pre-09b-fix:STEPS.09a-temporal",
+      "key": "oit-planes-4/bg=1",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "why": "09a:121 temporal column: oit-planes-4 equals its /bg=1 twin (0 ULP)"
+  },
+  {
+    "id": "STEPS.09a-temporal-quads",
+    "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
+    "class": "step",
+    "row": 18,
+    "type": "compare-files",
+    "left": {
+      "out": "marker:pre-09b-fix:STEPS.09a-temporal",
+      "key": "oit-quads",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "right": {
+      "out": "marker:pre-09b-fix:STEPS.09a-temporal",
+      "key": "oit-quads/bg=1",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "why": "09a:121 temporal column: oit-quads equals its /bg=1 twin (0 ULP)"
+  },
+  {
+    "id": "STEPS.09a-metalfx",
+    "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
+    "class": "marker",
+    "row": 18,
+    "marker": "pre-09b-fix",
+    "required": true,
+    "cwd": "root",
+    "type": "command",
+    "argv": [
+      "{M}",
+      "tools/f16_check.py",
+      "--run",
+      "--expect",
+      "green",
+      "--binary",
+      "{MBIN}",
+      "--out",
+      "{STEP}",
+      "--extra=--debug-meshlets",
+      "--extra=1",
+      "--extra=--lighting-denoise",
+      "--extra=metalfx",
+      "--extra=--no-pipeline-archive",
+      "--only",
+      "oit-planes-4",
+      "--only",
+      "oit-quads",
+      "--only",
+      "oit-planes-4/bg=1",
+      "--only",
+      "oit-quads/bg=1",
+      "--only",
+      "oit-backdrop"
+    ],
+    "expect_exit": 1,
+    "expect_regex": "^RED \\(exit 1\\)$",
+    "why": "09a:121 matrix column metalfx on the marker pre-09b-fix: the rigs and their /bg=1 twins with --debug-meshlets 1 (RED by design)"
+  },
+  {
+    "id": "STEPS.09a-metalfx-planes",
+    "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
+    "class": "step",
+    "row": 18,
+    "type": "compare-files",
+    "left": {
+      "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
+      "key": "oit-planes-4",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "right": {
+      "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
+      "key": "oit-planes-4/bg=1",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "why": "09a:121 metalfx column: oit-planes-4 equals its /bg=1 twin (0 ULP)"
+  },
+  {
+    "id": "STEPS.09a-metalfx-quads",
+    "anchor": "### 09a:121 `oit-planes-4` and `oit-quads` equal their `/bg=1` captures: the temporal and MetalFX columns",
+    "class": "step",
+    "row": 18,
+    "type": "compare-files",
+    "left": {
+      "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
+      "key": "oit-quads",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "right": {
+      "out": "marker:pre-09b-fix:STEPS.09a-metalfx",
+      "key": "oit-quads/bg=1",
+      "files": [
+        "engine.pfm"
+      ]
+    },
+    "why": "09a:121 metalfx column: oit-quads equals its /bg=1 twin (0 ULP)"
+  },
+  {
+    "id": "STEPS.09a-ready",
+    "anchor": "### 09a:128 requests and readiness: the positive half on the final binary",
+    "class": "step",
+    "row": 18,
+    "type": "report-check",
+    "out": "row18",
+    "keys": [
+      "oit-planes-4"
+    ],
+    "fields": {
+      "transparency.pass_present": true,
+      "transparency.rows": 4,
+      "transparency.deferred_frames_total": 0,
+      "pipelines.fallbackDraws": 0
+    },
+    "why": "09a:128 oit-planes-4 declared at load: pass present, rows 4, deferred_frames_total 0, fallbackDraws 0"
+  },
+  {
+    "id": "STEPS.09a-absence",
+    "anchor": "### 09a:128 requests and readiness: the positive half on the final binary",
+    "class": "step",
+    "row": 18,
+    "type": "command",
+    "argv": [
+      "zsh",
+      "-c",
+      "for k in absence absence@exact absence@f15-sun absence@f15-rt absence@allocation absence@backdrop; do jq -e '.verdict == 0 and (.reasons | length) == 0' {CHECK}/$k/summary.json > /dev/null || exit 1; echo met $k; done"
+    ],
+    "lock": "none",
+    "expect_exit": 0,
+    "expect_regex": [
+      "^met absence$",
+      "^met absence@exact$",
+      "^met absence@f15-sun$",
+      "^met absence@f15-rt$",
+      "^met absence@allocation$",
+      "^met absence@backdrop$"
+    ],
+    "why": "09a:128 the absence keys of row 18 (requests and memory.categories equal the base binary's) hold"
+  }
+]

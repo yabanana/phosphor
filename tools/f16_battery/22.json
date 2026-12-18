@@ -1,0 +1,64 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "22",
+  "procedure_sha256": "6bf65b9daa220979ab1d8124dd644521a479e070d3628f886abf9c41eb5f96d1",
+  "gates": {},
+  "steps": [
+    {
+      "id": "22.a1",
+      "anchor": "Final battery (device, W5-R2):",
+      "class": "row",
+      "why": "row 18's partition runs 22b's keys (absence family, tiny-quad@memory, activation-sequence variants, hitch / matrix / acceptance keys), 22.md:1543-1544",
+      "row": 18
+    },
+    {
+      "id": "22.a2",
+      "anchor": "Final battery (device, W5-R2):",
+      "class": "row",
+      "why": "row 6 runs tools/hitch_check.sh, 22.md:1544",
+      "row": 6
+    },
+    {
+      "id": "22.a3",
+      "anchor": "Final battery (device, W5-R2):",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base (decision 12 regression); the archive_check of the same item is row 5, which 46a runs for every merge (C3 of 46a4 lists no separate entry), 22.md:1544",
+      "row": 4
+    },
+    {
+      "id": "22.a4",
+      "anchor": "Final battery (device, W5-R2):",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh native with the cmp against 01b's baselines build/f16-baseline/exact, 22.md:1545",
+      "row": 7
+    },
+    {
+      "id": "22.a5",
+      "anchor": "Final battery (device, W5-R2):",
+      "class": "row",
+      "why": "row 11 runs tools/f16_exact.sh forced Apple9 with the cmp against 01b's baselines, 22.md:1545",
+      "row": 11
+    },
+    {
+      "id": "22.a6",
+      "anchor": "Final battery (device, W5-R2):",
+      "class": "row",
+      "why": "row 9 runs the F13 / F14 subset (tools/f13_f14_check.py), 22.md:1545",
+      "row": 9
+    },
+    {
+      "id": "22.a7",
+      "anchor": "Final battery (device, W5-R2):",
+      "class": "superseded",
+      "why": "the per-ticket D2 band is replaced by 46a's row 24 (46a4 R3), 22.md:1544",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    },
+    {
+      "id": "22.a8",
+      "anchor": "Final battery (device, W5-R2):",
+      "class": "superseded",
+      "by": "46c.TINY-22-a8r",
+      "why": "row 24, 22.md:1544-1545 (the ticket's R24 rotation with 22b item 6's file, .scratch/f16/briefs/22b.md:358-362): tiny-quad against its bg=1 twin, p50, budget 0.40 ms; tools/f16_band.py locks itself (no {LOCK}); a row-24 post step of the --row 24 invocation || closure merge: superseded by 46c.TINY-22-a8r (closure fragment TINY, merged by tools/f16_closure_merge.py)"
+    }
+  ]
+}

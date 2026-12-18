@@ -15,6 +15,7 @@
 #include "renderer/cull_math.h"
 #include "renderer/transform_reference.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <glm/gtc/type_ptr.hpp>
 #include <array>
 #include <algorithm>
@@ -66,8 +67,9 @@ struct ReflectionPasses::Impl {
     pipe::PipelineHandle inputPoison{},inputCheck{},filteredIndirectExport{};
     // F15.1 (ticket 08): lobe-guide variants of the transport kernel in use and of the composite ("<name>_lobe",
     // reflection_common.h), specialised by the scene's feature union (slots 210..213).  Every reflection pass of a frame
-    // switches together: lobeGuide is true only when the guide is valid and all of them are served by lobe variants.
-    FeaturePipelines features;pipe::PipelineHandle transportServed{},composeServed{};bool lobeGuide=false;
+    // switches together: lobeGuide is true only when the guide is valid and all of them are served by lobe variants.  F16 R7: lobeKernels is
+    // true when the lobe variants serve, with the guide (lobeGuide) or, when only routed materials carry features, without it.
+    FeaturePipelines features;pipe::PipelineHandle transportServed{},composeServed{};bool lobeGuide=false,lobeKernels=false;
     std::unique_ptr<RtConsumer> reflectionConsumer,aoConsumer,captureConsumer;
     MTL::DepthStencilState* captureDepthState=nullptr;
     MTL::Texture *rawCube=nullptr,*filteredCube=nullptr,*rawArray=nullptr,*dummyTexture=nullptr;
@@ -157,7 +159,9 @@ struct ReflectionPasses::Impl {
         if(options.reflectionCaptureProbe&&!rtCapture){
             if(!staticIDs.empty())bounds=reflectionProbeWorldBounds(store.instances(),geometryBounds,probeWorlds,staticIDs);
         }else bounds=reflectionProbeWorldBounds(store.instances(),geometryBounds,probeWorlds);
-        const glm::vec3 low=bounds?bounds->minimum:glm::vec3(-10),high=bounds?bounds->maximum:glm::vec3(10),center=(low+high)*.5f;
+        // F16 battery: a flat scene has no extent on its normal axis; only such an axis is widened (a valid box is kept bit for bit).
+        const ReflectionProbeBounds box=reflectionProbePlacementBox(bounds?*bounds:ReflectionProbeBounds{glm::vec3(-10),glm::vec3(10)});
+        const glm::vec3 low=box.minimum,high=box.maximum,center=(low+high)*.5f;
         // F13.5: the projection box is the geometry box itself; receivers on
         // its faces keep full weight (the fade is outside, see the shader).
         bool changed=!probePlaced;for(u32 i=0;i<3;++i){const float minimum=low[i],maximum=high[i];
@@ -165,7 +169,11 @@ struct ReflectionPasses::Impl {
             probe.boxMin[i]=minimum;probe.boxMax[i]=maximum;probe.capturePosition[i]=center[i];}
         probePlaced=true;probePlacementDirty=false;return changed;
     }
-    void load(const GpuScene& geometrySource,const SceneStore& store){c.waitIdle();releaseProbe();geometryBounds.assign(geometrySource.meshLocalBounds().begin(),geometrySource.meshLocalBounds().end());geometry.assign(geometrySource.meshInfos().begin(),geometrySource.meshInfos().end());buildStatic(store);
+    void load(const GpuScene& geometrySource,const SceneStore& store){c.waitIdle();releaseProbe();
+        // F16 R7 (third review): the custom denoiser selects its specular lobe kernels from the guide's union (configureLobe below); a scene
+        // whose guide appears at run time (featured materials all routed at the load) waits for them here, so that frame never falls back.
+        if(options.lightingDenoise==LightingDenoiseMode::Custom){const u32 activation=direct.activationFeatureUnion(store);
+            if(activation&LOBE_GUIDE_RESOLVED_FEATURES)denoise.prewarmLobe(activation);}geometryBounds.assign(geometrySource.meshLocalBounds().begin(),geometrySource.meshLocalBounds().end());geometry.assign(geometrySource.meshInfos().begin(),geometrySource.meshInfos().end());buildStatic(store);
         rawCube=cube(1,"Raw reflection probe cube array");filteredCube=cube(ProbeMips,"Filtered reflection probe mip array");
         rawArray=c.memory().newTextureView(rawCube,probeFormat,MTL::TextureType2DArray,NS::Range::Make(0,1),NS::Range::Make(0,6),MemoryCategory::RayTracing,"Raw probe array validation view");
         for(u32 face=0;face<6;++face)faceViews[face]=c.memory().newTextureView(rawCube,probeFormat,MTL::TextureType2D,NS::Range::Make(0,1),NS::Range::Make(face,1),MemoryCategory::RayTracing,"Probe capture face view");
@@ -196,6 +204,15 @@ struct ReflectionPasses::Impl {
     void prepare(const SceneStore& store,const ShadowPasses::Frame& f,bool useCustom,u64 signalEpoch){
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=4||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 frame extent or view");
+        // F16 R7 (cost row 7): two masks.  The lobe variants of the transport and of the composite keep the specialisation they had before R7,
+        // the full union (kernelMask: the same pipelines).  The guide follows DirectLightingPasses' decision (lobeMask: SceneStore::lobeFeatureUnion
+        // through the scene's LobeGuideLatch): 0 when only materials routed to the raster transport carry features, and then the lobe variants serve WITHOUT
+        // the guide (REFLECTION_LOBE_GUIDE_VALID / REFLECT_COMPOSE_LOBE_GUIDE_VALID clear: every lobe neutral, as the guide's featureless records
+        // were): the base kernels are not bit-identical to them on featureless pixels (the lobe composite assembles the diffuse factor in its
+        // own order; measured on the cost-row-7 fixture and the Khronos corpus under --transmission raster).  The denoiser's lobe kernels need
+        // the guide: lobeFeatureUnion keeps it whenever they may serve.  reflection_rt_lobe (full payload through glass) serves either way.
+        const u32 kernelMask=store.featureUnion();
+        const u32 lobeMask=direct.guideFeatureUnion(); // F16 R7 (review finding 2): the guide's union of this frame, latched by DirectLightingPasses
         frame=f;if(!rawCube)throw std::logic_error("F13 loadScene must precede prepareFrame");
         if(custom!=useCustom){custom=useCustom;denoise.invalidateAll("F13 denoiser path change");++graphVersion;}reserve();
         const bool recordsChanged=staticStructure!=store.structureVersion()||store.stats().fullInstances||store.stats().fullNodes||store.materialsChanged()||
@@ -235,19 +252,21 @@ struct ReflectionPasses::Impl {
         // Same condition as DirectLightingPasses' DI_REFLECTED_EMITTER_SPECULAR.
         if(reflectionPathsSeeEmitters(options))params.flags|=REFLECTION_DI_EMITTER_BAND;
         if(options.debugProbeNoParallax)params.flags|=REFLECTION_DEBUG_NO_PARALLAX;
-        {const u32 mask=store.featureUnion();const pipe::PipelineHandle baseTransport=options.reflections==ReflectionMode::Probes?probeOnly:rtReflection?reflectionRT:reflectionSSR;
-            transportServed=baseTransport;composeServed=compose;lobeGuide=false;
+        {const u32 mask=kernelMask;const pipe::PipelineHandle baseTransport=options.reflections==ReflectionMode::Probes?probeOnly:rtReflection?reflectionRT:reflectionSSR;
+            const bool guided=(lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)!=0u; // the guide exists (lobeMask is the full union or 0)
+            transportServed=baseTransport;composeServed=compose;lobeGuide=lobeKernels=false;
             if(mask&LOBE_GUIDE_RESOLVED_FEATURES){
                 const bool transport=options.reflections!=ReflectionMode::Off;pipe::PipelineHandle served=baseTransport;
                 if(transport){if(options.reflections==ReflectionMode::Probes)served=features.serve(p,212,probeOnly,mask,[&]{return lighting::kernel("reflection_probe_only_lobe");});
                     else if(rtReflection)served=features.serve(p,211,reflectionRT,mask,[&]{return lighting::kernel("reflection_rt_lobe",true);});
                     else served=features.serve(p,210,reflectionSSR,mask,[&]{return lighting::kernel("reflection_ssr_lobe");});}
                 const auto composeLobe=features.serve(p,213,compose,mask,[&]{return lighting::kernel("reflection_composite_lobe");});
-                if(direct.lobeGuideValid()&&composeLobe!=compose&&(!transport||served!=baseTransport)){transportServed=served;composeServed=composeLobe;lobeGuide=true;}}
+                if((!guided||direct.lobeGuideValid())&&composeLobe!=compose&&(!transport||served!=baseTransport)){transportServed=served;composeServed=composeLobe;lobeKernels=true;lobeGuide=guided;}}
             if(lobeGuide)params.flags|=REFLECTION_LOBE_GUIDE_VALID;
-            if(lobeGuide&&options.debugTransmissionBothBranches)params.flags|=REFLECTION_DEBUG_BOTH_BRANCHES;
+            // F16 R7: the code-path bits below follow the served kernels (lobeKernels), the guide bits the guide (lobeGuide).
+            if(lobeKernels&&options.debugTransmissionBothBranches)params.flags|=REFLECTION_DEBUG_BOTH_BRANCHES;
             // F15 closure round 4 (ADR-0007): under probe reflections the lobe probe kernel lights the multiple-scattering term with the probe radiance (like the sheen); the bit mirrors kProbeSpecularMs of reflection_probes.metal (not in gpu_types.h: no ABI change).
-            if(lobeGuide&&options.specularMs&&options.reflections==ReflectionMode::Probes)params.flags|=(1u<<15);}
+            if(lobeKernels&&options.specularMs&&options.reflections==ReflectionMode::Probes)params.flags|=(1u<<15);}
         paramsAddress=lighting::upload(c,params);probeAddress=lighting::upload(c,probe);
         for(u32 i=0;i<options.reflectionSamples;++i){auto sample=params;sample.seed=options.lightingSeed+i*0x9e3779b9u;sampleAddress[i]=lighting::upload(c,sample);}
         aoParams={};std::memcpy(aoParams.viewProjection,params.viewProjection,64);std::memcpy(aoParams.inverseViewProjection,params.inverseViewProjection,64);
@@ -258,7 +277,7 @@ struct ReflectionPasses::Impl {
         composeParams={f.width,f.height,f.backingWidth,f.backingHeight,0,{0,options.debugReflectionCorrupt,0},{environment[0],environment[1],environment[2]},0};
         if(gi&&options.gi!=GiMode::Off)composeParams.flags|=REFLECT_COMPOSE_GI;if(custom)composeParams.flags|=REFLECT_COMPOSE_CUSTOM;
         if(options.directLighting!=DirectLightingMode::Legacy)composeParams.flags|=REFLECT_COMPOSE_DI;
-        if(lobeGuide)composeParams.flags|=REFLECT_COMPOSE_LOBE_GUIDE_VALID;if(sssWalk&&lobeGuide)composeParams.flags|=REFLECT_COMPOSE_SSS;if(options.reflections!=ReflectionMode::Off)composeParams.flags|=REFLECT_COMPOSE_SPEC;if(options.reflections==ReflectionMode::Probes)composeParams.flags|=REFLECT_COMPOSE_SHEEN_FROM_PROBE;if(options.ao!=AoMode::Off)composeParams.flags|=REFLECT_COMPOSE_AO;if(options.specularMs)composeParams.flags|=REFLECT_COMPOSE_SPECULAR_MS;composeParams.pad[0]=0;composeAddress=lighting::upload(c,composeParams);
+        if(lobeGuide)composeParams.flags|=REFLECT_COMPOSE_LOBE_GUIDE_VALID;if(sssWalk&&lobeKernels)composeParams.flags|=REFLECT_COMPOSE_SSS;if(options.reflections!=ReflectionMode::Off)composeParams.flags|=REFLECT_COMPOSE_SPEC;if(options.reflections==ReflectionMode::Probes)composeParams.flags|=REFLECT_COMPOSE_SHEEN_FROM_PROBE;if(options.ao!=AoMode::Off)composeParams.flags|=REFLECT_COMPOSE_AO;if(options.specularMs)composeParams.flags|=REFLECT_COMPOSE_SPECULAR_MS;composeParams.pad[0]=0;composeAddress=lighting::upload(c,composeParams);
         preComposeParams=composeParams;preComposeParams.flags&=REFLECT_COMPOSE_DI|REFLECT_COMPOSE_GI|REFLECT_COMPOSE_LOBE_GUIDE_VALID|REFLECT_COMPOSE_SSS|REFLECT_COMPOSE_SPECULAR_MS;
         if(preComposeParams.flags&REFLECT_COMPOSE_DI)preComposeParams.flags|=REFLECT_COMPOSE_EXCLUDE_EMISSION;preComposeAddress=lighting::upload(c,preComposeParams);
         GPUProbeGridParams dummy{};dummy.reset=1;giDummyAddress=lighting::upload(c,dummy);GPUProbeTraceExtra extra{};extra.sampledLightCount=direct.lightCount();extra.frameSeed=options.lightingSeed;extra.sunAngularRadius=.00465f;extraDummyAddress=lighting::upload(c,extra);
@@ -291,7 +310,7 @@ struct ReflectionPasses::Impl {
         // alone keeps the temporalAlpha floor.
         auto& camera=lastCamera.at(f.view);const bool sameCamera=cameraKnown.at(f.view)&&std::memcmp(camera.data(),f.unjitteredVP,sizeof(f.unjitteredVP))==0;
         std::memcpy(camera.data(),f.unjitteredVP,sizeof(f.unjitteredVP));cameraKnown.at(f.view)=true;
-        if(custom){denoise.configureLobe((store.featureUnion()&LOBE_GUIDE_RESOLVED_FEATURES)?store.featureUnion():0u,lobeGuide);const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
+        if(custom){denoise.configureLobe((lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide);const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
             denoise.prepareFrame(frame,signalEpoch,revisions,options.directLighting!=DirectLightingMode::Legacy&&!slots[f.slot].skipLocalDenoise,
                                  1u<<DENOISE_SIGNAL_SPECULAR,softChange,sameCamera);}
         // F13.6 start-up boost: the first frames of a specular history (after a
@@ -362,7 +381,7 @@ struct ReflectionPasses::Impl {
         const auto hdrDescriptor=graph.resources().at(residual.resource).texture;
         if(hdrDescriptor.format!=Format::RGBA16Float&&hdrDescriptor.format!=Format::RGBA32Float)throw std::invalid_argument("F13 base must be linear floating HDR");
         const rg::TextureRef giBackRef=gi&&options.gi!=GiMode::Off?gi->irradianceBack():rg::TextureRef{};
-        composeParams.flags&=~REFLECT_COMPOSE_GI_BACK;if(giBackRef.valid()&&lobeGuide)composeParams.flags|=REFLECT_COMPOSE_GI_BACK;
+        composeParams.flags&=~REFLECT_COMPOSE_GI_BACK;if(giBackRef.valid()&&lobeKernels)composeParams.flags|=REFLECT_COMPOSE_GI_BACK;
         outputHalf=false;composeParams.pad[0]=0;composeAddress=lighting::upload(c,composeParams);
         preComposeParams=composeParams;preComposeParams.flags&=REFLECT_COMPOSE_DI|REFLECT_COMPOSE_GI|REFLECT_COMPOSE_LOBE_GUIDE_VALID|REFLECT_COMPOSE_GI_BACK|REFLECT_COMPOSE_SSS|REFLECT_COMPOSE_SPECULAR_MS;
         if(preComposeParams.flags&REFLECT_COMPOSE_DI)preComposeParams.flags|=REFLECT_COMPOSE_EXCLUDE_EMISSION;preComposeAddress=lighting::upload(c,preComposeParams);
@@ -500,6 +519,10 @@ void ReflectionPasses::setSubsurfaceWalk(bool active){impl_->sssWalk=active;}
 void ReflectionPasses::setSubsurfaceGain(rg::TextureRef gain){impl_->sssGain=gain;}
 rg::TextureRef ReflectionPasses::addToGraph(rg::RenderGraph& g,rg::TextureRef base,rg::TextureRef depth){return impl_->add(g,base,depth);}
 void ReflectionPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
+bool ReflectionPasses::unionPipelinesReady(u32 target){auto& i=*impl_; // review round 1 (T3): the portable body (renderer/union_owner_readiness.h)
+    union_owners::ReflectionUnionInputs in;in.probes=i.options.reflections==ReflectionMode::Probes;in.transport=i.options.reflections!=ReflectionMode::Off;
+    in.rt=static_cast<bool>(i.rtReflection);in.custom=i.custom;
+    return union_owners::reflectionReady(i.p,i.features,in,target,[](const char* name,bool rt){return lighting::kernel(name,rt);},[&](u32 mask){return i.denoise.lobeReady(mask);});}
 u64 ReflectionPasses::version()const{const std::pair<u64,u64> components{impl_->graphVersion,impl_->denoise.version()};if(impl_->publishedComponents!=components){impl_->publishedComponents=components;++impl_->publishedVersion;}return impl_->publishedVersion;}
 bool ReflectionPasses::check(u32 slot)const{const auto& f=impl_->slots.at(slot);const auto* errors=static_cast<const u32*>(f.errors->contents());
     if(impl_->options.debugLighting&&errors[15])std::printf("REFLECTION probe HDR slot %u | raw_above_half %u | raw_max %.9g %.9g %.9g | format %s\n",slot,errors[15],

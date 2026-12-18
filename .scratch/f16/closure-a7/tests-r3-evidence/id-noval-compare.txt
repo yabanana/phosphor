@@ -1,0 +1,14 @@
+lit-textured-alpha1/tt-plain=1: image IDENTICAL (sha256 141dea3762748caa); archive-miss pipelines base 0 new 0 (same set)
+lit-textured-alpha1/tt-twin=1: image IDENTICAL (sha256 782e4bbc97e9c689); archive-miss pipelines base 3 new 3 (same set)
+    miss [base+new] Forward v6
+    miss [base+new] Visibility raster
+    miss [base+new] visibility_resolve
+lit-textured-alpha1/xf-candidate=1: image IDENTICAL (sha256 1f7ffcbf75b63bdc); archive-miss pipelines base 3 new 3 (same set)
+    miss [base+new] Forward v6
+    miss [base+new] Visibility raster
+    miss [base+new] visibility_resolve
+lit-textured-alpha1/xf-twin=1: image IDENTICAL (sha256 eaf4b25dca36b49f); archive-miss pipelines base 3 new 3 (same set)
+    miss [base+new] Forward v6
+    miss [base+new] Visibility raster
+    miss [base+new] visibility_resolve
+compared 4 captures, 0 problem(s)

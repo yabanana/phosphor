@@ -1,0 +1,12 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "33a1",
+  "procedure_sha256": "d2cf9caf0f999160bdf6680978fbf851df0068dabc5338f7296a256b9f3dd64d",
+  "gates": {},
+  "steps": [
+    {"id": "33a1.a", "anchor": "Record as residues (if brief", "class": "none", "why": "residue records for the report, no device step (.scratch/f16/briefs/33a1.md:291-295)"},
+    {"id": "33a1.b", "anchor": "add `tools/f16_particle_image_check.sh`", "class": "prep", "check": {"process_set": "zsh tools/f16_particle_image_check.sh"}, "why": "the wrapper is a GPU process of the protected set tools/f16_gpu_process_set.json, met by the glob f16_*_check.sh (.scratch/f16/briefs/33a1.md:296-297)"},
+    {"id": "33a1.c", "anchor": "--run --expect green --only particles-image-sparse --only particles-image-dense", "class": "row", "row": 18, "why": "particles-image-sparse, particles-image-dense and particles-budget@count (controls inside the keys) run in 18.1 (.scratch/f16/briefs/33a1.md:297-299)"},
+    {"id": "33a1.d", "anchor": "before 33b, a direct", "class": "none", "why": "the red state before 33b is wanted only if ever needed on the device: no battery step (.scratch/f16/briefs/33a1.md:299-300)"}
+  ]
+}

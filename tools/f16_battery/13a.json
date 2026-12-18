@@ -1,0 +1,390 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "13a",
+  "procedure_sha256": "710f4995b78f670230a36779213cd869f8a34f6ead352c8c946a11f4d9513cc0",
+  "gates": {},
+  "steps": [
+    {
+      "id": "13a.a1",
+      "anchor": "(1) unlit pairs: `python3 -I tools/f16_check.py --run --expect red --variant overflow",
+      "class": "marker",
+      "row": 18,
+      "marker": "pre-13b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--variant", "overflow", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-planes-4/bg=1", "--only", "oit-quads/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/13a.md:734-737 on the pre-13b build (13b R12, .scratch/f16/briefs/13b.md:789-798: with 13b the planes are drawn): the unlit rigs under --variant overflow, each capture valid (exit 1, meshlets.overflow_frames == 8); the /bg=1 twins now run through their registered keys (tools/f16_keys/13b.py:42-43) instead of direct runs; the text's --expect red described the pre-13b registry. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
+    },
+    {
+      "id": "13a.a2",
+      "anchor": "(1) unlit pairs: `python3 -I tools/f16_check.py --run --expect red --variant overflow",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13a.a1", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "right": {"out": "marker:pre-13b:13a.a1", "key": "oit-planes-4/bg=1", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:737-738 cmp of each pair's engine.pfm = identical (0 ULP): oit-planes-4 against its /bg=1 twin"
+    },
+    {
+      "id": "13a.a3",
+      "anchor": "(1) unlit pairs: `python3 -I tools/f16_check.py --run --expect red --variant overflow",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13a.a1", "key": "oit-quads", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "right": {"out": "marker:pre-13b:13a.a1", "key": "oit-quads/bg=1", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:737-738 cmp of each pair's engine.pfm = identical (0 ULP): oit-quads against its /bg=1 twin"
+    },
+    {
+      "id": "13a.a4",
+      "anchor": "(1) unlit pairs: `python3 -I tools/f16_check.py --run --expect red --variant overflow",
+      "class": "marker",
+      "row": 18,
+      "marker": "pre-13b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--variant", "overflow", "--extra=--debug-transparency-corrupt", "--extra=overflow-opaque", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/13a.md:738-740 control: the rigs run again with --extra=--debug-transparency-corrupt --extra=overflow-opaque (valid capture, planes drawn opaque), on the pre-13b build. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
+    },
+    {
+      "id": "13a.a5",
+      "anchor": "(1) unlit pairs: `python3 -I tools/f16_check.py --run --expect red --variant overflow",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["cmp", "{STEP of 18.13a.a4}/oit-planes-4@overflow/engine.pfm", "{STEP of 18.13a.a1}/oit-planes-4_bg_1@overflow/engine.pfm"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:739-740 control: the overflow-opaque image of oit-planes-4 differs from its /bg=1 twin (exit 1 = they differ); a cmp, because compare-files asserts equality only"
+    },
+    {
+      "id": "13a.a6",
+      "anchor": "(1) unlit pairs: `python3 -I tools/f16_check.py --run --expect red --variant overflow",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["cmp", "{STEP of 18.13a.a4}/oit-quads@overflow/engine.pfm", "{STEP of 18.13a.a1}/oit-quads_bg_1@overflow/engine.pfm"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:739-740 control: the overflow-opaque image of oit-quads differs from its /bg=1 twin (exit 1 = they differ); a cmp, because compare-files asserts equality only"
+    },
+    {
+      "id": "13a.b1",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--capture-linear", "{STEP}/oit-planes-4_light_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "shadow-position", "--export-reference", "{STEP}/oit-planes-4_light_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1/report.json"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:741-745 overflow mode, signal shadow-position, the lit rig: C3a recipe oit-planes-4/light=1 on {BIN}, tokens added --capture-linear-signal shadow-position --debug-meshlets 1 --debug-meshlets-corrupt count; forced overflow exits 1 by design (R17)"
+    },
+    {
+      "id": "13a.b2",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1/bg=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--capture-linear", "{STEP}/oit-planes-4_light_1_bg_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "shadow-position", "--export-reference", "{STEP}/oit-planes-4_light_1_bg_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1_bg_1/report.json"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:741-745 overflow mode, signal shadow-position, the lit /bg=1 twin: C3a recipe oit-planes-4/light=1/bg=1 on {BIN}, same tokens as 13a.b1; exit 1 by design (R17)"
+    },
+    {
+      "id": "13a.b3",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13a.b1", "key": "oit-planes-4/light=1", "files": ["engine.pfm"]},
+      "right": {"out": "step:13a.b2", "key": "oit-planes-4/light=1/bg=1", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:744-745 each blended capture == its /bg=1 twin, 0 ULP (overflow mode, shadow-position); both are registered keys (tools/f16_keys/13b.py:44-45)"
+    },
+    {
+      "id": "13a.b4",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--capture-linear", "{STEP}/oit-planes-4_light_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "direct", "--export-reference", "{STEP}/oit-planes-4_light_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1/report.json"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:741-745 overflow mode, signal direct, the lit rig: C3a recipe oit-planes-4/light=1 on {BIN}, tokens added --capture-linear-signal direct --debug-meshlets 1 --debug-meshlets-corrupt count; exit 1 by design (R17)"
+    },
+    {
+      "id": "13a.b5",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1/bg=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--capture-linear", "{STEP}/oit-planes-4_light_1_bg_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "direct", "--export-reference", "{STEP}/oit-planes-4_light_1_bg_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1_bg_1/report.json"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:741-745 overflow mode, signal direct, the lit /bg=1 twin: C3a recipe oit-planes-4/light=1/bg=1 on {BIN}, same tokens as 13a.b4; exit 1 by design (R17)"
+    },
+    {
+      "id": "13a.b6",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13a.b4", "key": "oit-planes-4/light=1", "files": ["engine.pfm"]},
+      "right": {"out": "step:13a.b5", "key": "oit-planes-4/light=1/bg=1", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:744-745 each blended capture == its /bg=1 twin, 0 ULP (overflow mode, direct)"
+    },
+    {
+      "id": "13a.b7",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--capture-linear", "{STEP}/oit-planes-4_light_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "shadow-position", "--export-reference", "{STEP}/oit-planes-4_light_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1/report.json"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/13a.md:741-745 meshlet mode (R14), signal shadow-position, the lit rig: C3a recipe oit-planes-4/light=1 on {BIN}, tokens added --capture-linear-signal shadow-position --debug-meshlets 1; exit 0"
+    },
+    {
+      "id": "13a.b8",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1/bg=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--capture-linear", "{STEP}/oit-planes-4_light_1_bg_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "shadow-position", "--export-reference", "{STEP}/oit-planes-4_light_1_bg_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1_bg_1/report.json"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/13a.md:741-745 meshlet mode (R14), signal shadow-position, the lit /bg=1 twin: C3a recipe oit-planes-4/light=1/bg=1 on {BIN}, same tokens as 13a.b7; exit 0"
+    },
+    {
+      "id": "13a.b9",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13a.b7", "key": "oit-planes-4/light=1", "files": ["engine.pfm"]},
+      "right": {"out": "step:13a.b8", "key": "oit-planes-4/light=1/bg=1", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:744-745 each blended capture == its /bg=1 twin, 0 ULP (meshlet mode, shadow-position)"
+    },
+    {
+      "id": "13a.b10",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--capture-linear", "{STEP}/oit-planes-4_light_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "direct", "--export-reference", "{STEP}/oit-planes-4_light_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1/report.json"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/13a.md:741-745 meshlet mode (R14), signal direct, the lit rig: C3a recipe oit-planes-4/light=1 on {BIN}, tokens added --capture-linear-signal direct --debug-meshlets 1; exit 0"
+    },
+    {
+      "id": "13a.b11",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1/bg=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--capture-linear", "{STEP}/oit-planes-4_light_1_bg_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "direct", "--export-reference", "{STEP}/oit-planes-4_light_1_bg_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1_bg_1/report.json"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/13a.md:741-745 meshlet mode (R14), signal direct, the lit /bg=1 twin: C3a recipe oit-planes-4/light=1/bg=1 on {BIN}, same tokens as 13a.b10; exit 0"
+    },
+    {
+      "id": "13a.b12",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13a.b10", "key": "oit-planes-4/light=1", "files": ["engine.pfm"]},
+      "right": {"out": "step:13a.b11", "key": "oit-planes-4/light=1/bg=1", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:744-745 each blended capture == its /bg=1 twin, 0 ULP (meshlet mode, direct)"
+    },
+    {
+      "id": "13a.b13",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--debug-transparency-corrupt", "overflow-opaque", "--capture-linear", "{STEP}/oit-planes-4_light_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "shadow-position", "--export-reference", "{STEP}/oit-planes-4_light_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1/report.json"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:745-747 control in overflow mode with --debug-transparency-corrupt overflow-opaque, signal shadow-position: C3a recipe oit-planes-4/light=1 on {BIN}, tokens added --capture-linear-signal shadow-position --debug-meshlets 1 --debug-meshlets-corrupt count --debug-transparency-corrupt overflow-opaque; exit 1 by design (R17)"
+    },
+    {
+      "id": "13a.b14",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["cmp", "{STEP of 18.13a.b13}/oit-planes-4_light_1/engine.pfm", "{STEP of 18.13a.b2}/oit-planes-4_light_1_bg_1/engine.pfm"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:745-747 control: the overflow-opaque shadow-position capture differs from the /bg=1 twin of 13a.b2 (exit 1 = they differ); a cmp, because compare-files asserts equality only"
+    },
+    {
+      "id": "13a.b15",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4/light=1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--debug-transparency-corrupt", "overflow-opaque", "--capture-linear", "{STEP}/oit-planes-4_light_1/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "direct", "--export-reference", "{STEP}/oit-planes-4_light_1/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4_light_1/report.json"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:745-747 control in overflow mode with --debug-transparency-corrupt overflow-opaque, signal direct: C3a recipe oit-planes-4/light=1 on {BIN}, tokens added --capture-linear-signal direct --debug-meshlets 1 --debug-meshlets-corrupt count --debug-transparency-corrupt overflow-opaque; exit 1 by design (R17)"
+    },
+    {
+      "id": "13a.b16",
+      "anchor": "(2) lit check: `oit-planes-4/light=1` and `oit-planes-4/light=1/bg=1`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["cmp", "{STEP of 18.13a.b15}/oit-planes-4_light_1/engine.pfm", "{STEP of 18.13a.b5}/oit-planes-4_light_1_bg_1/engine.pfm"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/13a.md:745-747 control: the overflow-opaque direct capture differs from the /bg=1 twin of 13a.b5 (exit 1 = they differ); a cmp, because compare-files asserts equality only"
+    },
+    {
+      "id": "13a.c1",
+      "anchor": "(3) `fallbackDraws == 0`; API + shader validation 0 messages",
+      "class": "row",
+      "row": 22,
+      "why": ".scratch/f16/briefs/13a.md:748-749 API + shader validation of oit-planes-4 --variant overflow --validate: row 22's 22.1 has no variant, so that run is 13b.e's first entry (13b.e1); row 22 judges the plain capture commands"
+    },
+    {
+      "id": "13a.c2",
+      "anchor": "(3) `fallbackDraws == 0`; API + shader validation 0 messages",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/13a.md:749 --family apple9 --variant overflow on oit-planes-4 == its native capture: row 19's 19.2 variant invocation (oit-planes-4@ovf) and 19.1 capture-rest"
+    },
+    {
+      "id": "13a.c3",
+      "anchor": "(3) `fallbackDraws == 0`; API + shader validation 0 messages",
+      "class": "marker",
+      "row": 18,
+      "marker": "pre-13b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{MBIN}", "--out", "{STEP}", "--family", "apple9", "--variant", "overflow", "--only", "oit-planes-4", "--only", "oit-planes-4/bg=1", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": "^RED \\(exit 1\\)$",
+      "why": ".scratch/f16/briefs/13a.md:749-750 the /bg=1 half of (3) on the pre-13b build (13b R12, .scratch/f16/briefs/13b.md:792-795: with 13b the planes are drawn, so the /bg=1 half no longer holds): --family apple9 --variant overflow on oit-planes-4 and its /bg=1 twin; folders carry @overflow@apple9. Battery attempt 4 (2026-12-04): on the marker tree the run is RED by design (the feature is absent there), so the step is a command expecting exit 1 and the RED verdict line, as 05.b; the evidence is the compare steps that read its folders; exit 6 (an invalid capture) still fails it."
+    },
+    {
+      "id": "13a.c4",
+      "anchor": "(3) `fallbackDraws == 0`; API + shader validation 0 messages",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:13a.c3", "key": "oit-planes-4", "suffix": "@overflow@apple9", "files": ["engine.pfm"]},
+      "right": {"out": "marker:pre-13b:13a.c3", "key": "oit-planes-4/bg=1", "suffix": "@overflow@apple9", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:749-750 the forced-Apple9 overflow capture of oit-planes-4 == its /bg=1 twin (pre-13b build, 13b R12)"
+    },
+    {
+      "id": "13a.c5",
+      "anchor": "(3) `fallbackDraws == 0`; API + shader validation 0 messages",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4", "oit-backdrop"],
+      "variant": "overflow",
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/13a.md:750-751 --extra=--debug-async-compute on oit-planes-4 --variant overflow == the plain overflow capture (0 ULP, 13a.c7); re-run on the final binary (13b R12)"
+    },
+    {
+      "id": "13a.c6",
+      "anchor": "(3) `fallbackDraws == 0`; API + shader validation 0 messages",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4", "oit-backdrop"],
+      "variant": "overflow",
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/13a.md:750-751 --extra=--debug-graph-transients on oit-planes-4 --variant overflow == the plain overflow capture (0 ULP, 13a.c8); re-run on the final binary (13b R12)"
+    },
+    {
+      "id": "13a.c7",
+      "anchor": "(3) `fallbackDraws == 0`; API + shader validation 0 messages",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13a.c5", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:750-751 the async-compute overflow capture equals the plain overflow capture of row 18 (0 ULP)"
+    },
+    {
+      "id": "13a.c8",
+      "anchor": "(3) `fallbackDraws == 0`; API + shader validation 0 messages",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:13a.c6", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "suffix": "@overflow", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/13a.md:750-751 the graph-transients overflow capture equals the plain overflow capture of row 18 (0 ULP)"
+    },
+    {
+      "id": "13a.d",
+      "anchor": "(4) the three F15 overflow scripts:",
+      "class": "row",
+      "row": 16,
+      "why": ".scratch/f16/briefs/13a.md:752-754 the F15 overflow scripts lobe_guide, subsurface and transport with the base numbers: 46a's row 16 (forced indexed overflow)"
+    },
+    {
+      "id": "13a.e1",
+      "anchor": "(5) identity: `visual_check` x4 (plain and the three graph",
+      "class": "row",
+      "row": 4,
+      "why": ".scratch/f16/briefs/13a.md:755 visual_check x4 against build/reference-f16-base: 46a's row 4"
+    },
+    {
+      "id": "13a.e2",
+      "anchor": "(5) identity: `visual_check` x4 (plain and the three graph",
+      "class": "row",
+      "row": 7,
+      "why": ".scratch/f16/briefs/13a.md:756 tools/f16_exact.sh against exact and exact-apple9: 46a's row 7"
+    },
+    {
+      "id": "13a.e3",
+      "anchor": "(5) identity: `visual_check` x4 (plain and the three graph",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/13a.md:759-760 the blended rigs on product runs: registry keys run by row 18's invocations"
+    },
+    {
+      "id": "13a.e4",
+      "anchor": "(5) identity: `visual_check` x4 (plain and the three graph",
+      "class": "row",
+      "row": 10,
+      "why": ".scratch/f16/briefs/13a.md:757-758 tools/f6_check.sh (benches 1, 3, 7 PASS, the negative controls FAIL) and --debug-gpu-scene exact on bench 8: 46a's row 10"
+    },
+    {
+      "id": "13a.e5",
+      "anchor": "(5) identity: `visual_check` x4 (plain and the three graph",
+      "class": "row",
+      "row": 9,
+      "why": ".scratch/f16/briefs/13a.md:758 F13 / F14 subsets unchanged: 46a's row 9 corpus pair"
+    },
+    {
+      "id": "13a.e6",
+      "anchor": "(5) identity: `visual_check` x4 (plain and the three graph",
+      "class": "row",
+      "row": 8,
+      "why": ".scratch/f16/briefs/13a.md:758-759 f15_check states unchanged: 46a's row 8"
+    },
+    {
+      "id": "13a.e7",
+      "anchor": "(5) identity: `visual_check` x4 (plain and the three graph",
+      "class": "row",
+      "row": 17,
+      "why": ".scratch/f16/briefs/13a.md:759-760 the four blended corpus models unchanged on product runs: 46a's row 17, with 06.b's marker steps against the corpus baseline"
+    },
+    {
+      "id": "13a.f",
+      "anchor": "(6) harvest: `--harvest-pipelines RAW` on the `oit-planes-4 --variant overflow` command",
+      "class": "owner",
+      "owner": "W10-R5",
+      "why": ".scratch/f16/briefs/13a.md:761-771 the targeted harvest of the constant-28 twins depends on owner item W10-R5 (answered: option (a), link order O1); a coverage entry, never executed"
+    },
+    {
+      "id": "13a.g",
+      "anchor": "(7) cost: overflow frames only",
+      "class": "superseded",
+      "by": "row 24 (the D2 band of record, ticket 46 \"Cost\")",
+      "why": ".scratch/f16/briefs/13a.md:772 cost on overflow frames and the D2 band: replaced by 46a's row 24 band against 06750122 and 45's costs"
+    }
+  ]
+}

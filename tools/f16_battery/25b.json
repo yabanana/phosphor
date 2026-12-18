@@ -1,0 +1,52 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "25b",
+  "procedure_sha256": "ddcc23ffbd2a127bc72c9854d5e999156dee3f45af20bbefe0ac90bf95e57bb9",
+  "gates": {
+    "25B-RED": {
+      "class": "superseded",
+      "by": "46c.MARK-a7m-25bred",
+      "why": "row 18: the red gate holds only on a tree without tools/f16_keys/26.py (test ! -e), i.e. the f16-battery/pre-26 build (25b.md:612-615, :669-677) || closure merge: superseded by 46c.MARK-a7m-25bred (closure fragment MARK, merged by tools/f16_closure_merge.py)"
+    }
+  },
+  "steps": [
+    {
+      "id": "25b.a",
+      "anchor": "risk (RB21): `--timeout 120` may be short",
+      "class": "none",
+      "why": "battery risk note: a timed-out RT accumulation is rerun with the runner's default timeout and its time recorded (RB21), 25b.md:606-608: nothing to run"
+    },
+    {
+      "id": "25b.b",
+      "anchor": "(1) acceptance:",
+      "class": "step",
+      "why": "row 22, 25b.md:611-612: the twelve @load-* keys (four rigs x raster / auto / rt-transport) plus the active absence key ras-budget-pane/bg=1@absence, own run with --validate and --timeout 120; the planner splits the RT keys into the API-only part Battery attempt 4 (2026-12-04): ras-budget-pane/bg=1@absence left this run, see rows.json exclusions[18] (an invalid run would hide the later keys).",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["ras-thin-smooth@load-raster", "ras-thin-smooth@load-auto", "ras-thin-smooth@load-rt-transport", "ras-thin-rough@load-raster", "ras-thin-rough@load-auto", "ras-thin-rough@load-rt-transport", "ras-blended-pane@load-raster", "ras-blended-pane@load-auto", "ras-blended-pane@load-rt-transport", "ras-budget-pane@load-raster", "ras-budget-pane@load-auto", "ras-budget-pane@load-rt-transport"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "timeout": 120
+    },
+    {
+      "id": "25b.c",
+      "anchor": "(2) red: gate 25B-RED",
+      "class": "none",
+      "why": "the red check is the gates-map entry 25B-RED (marker pre-26), 25b.md:612-615: nothing else to run"
+    },
+    {
+      "id": "25b.d",
+      "anchor": "(3) residual:",
+      "class": "row",
+      "why": "row 18's partition runs ras-thin-smooth@declared-residual and ras-thin-rough@declared-residual (both must pass), 25b.md:616-618",
+      "row": 18
+    },
+    {
+      "id": "25b.e",
+      "anchor": "Ledger: RB10",
+      "class": "none",
+      "why": "ledger entries RB10, RB14, RB16, RB23, RB20, 25b.md:618-619: nothing to run"
+    }
+  ]
+}

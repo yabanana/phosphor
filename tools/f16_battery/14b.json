@@ -1,0 +1,165 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "14b",
+  "procedure_sha256": "10b54e253757645337e1e96e172ed51b4819b1c311fe575a3bfe73e0c2251fdc",
+  "gates": {},
+  "steps": [
+    {
+      "id": "14b.a",
+      "anchor": "At launch: fill `7b86268ebb`",
+      "class": "none",
+      "why": "launch-time sentinel filling by the orchestrator, 14b.md:1220-1222: nothing to run"
+    },
+    {
+      "id": "14b.b",
+      "anchor": "Create the marker `f16-battery/pre-14b`",
+      "class": "none",
+      "why": "marker pre-14b is dropped by the per-merge identity decision (2026-12-02), 14b.md:1227-1228: no step uses it"
+    },
+    {
+      "id": "14b.c",
+      "anchor": "Right after the merge, CPU only, before any device step (W10-R5 method",
+      "class": "merge-time",
+      "why": "CPU-only archive build and metal-tt probes at 14b's merge, 14b.md:1229-1234: not a battery step"
+    },
+    {
+      "id": "14b.d1",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 18's partition runs 14b1's keys (vc-lit-blend with its controls sun and nocolor, vc-unlit-blend, lit-textured-tt, --report-only lit-features / lit-textured), 14b.md:1235-1238",
+      "row": 18
+    },
+    {
+      "id": "14b.d2",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 19's forced-Apple9 partition (--family apple9 --only vc-lit-blend), 14b.md:1236",
+      "row": 19
+    },
+    {
+      "id": "14b.d3",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 22's validation partition (--validate on vc-lit-blend-alpha1 and lit-textured-alpha1: 0 messages), 14b.md:1238-1239",
+      "row": 22
+    },
+    {
+      "id": "14b.d4",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "step",
+      "why": "row 18, 14b.md:1236 (--extra=--rt --extra=on): vc-lit-blend with RT on, an own run without validation (shader validation never runs RT, ticket 46 row 22)",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["vc-lit-blend"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--rt", "on", "--no-pipeline-archive"]
+    },
+    {
+      "id": "14b.d5",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "step",
+      "why": "row 18, 14b.md:1236-1237 (async 0 ULP against the plain vc-lit-blend-alpha1 capture): the async-compute capture, compared with row 18's plain one by 14b.d7",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["vc-lit-blend-alpha1"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
+    },
+    {
+      "id": "14b.d6",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "step",
+      "why": "row 18, 14b.md:1236-1237 (transients 0 ULP against the plain vc-lit-blend-alpha1 capture): the graph-transients capture, compared with row 18's plain one by 14b.d8",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["vc-lit-blend-alpha1"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
+    },
+    {
+      "id": "14b.d7",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "step",
+      "why": "row 18, 14b.md:1236-1237 (cmp of engine.pfm): the async capture equals row 18's plain vc-lit-blend-alpha1 capture byte for byte",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "vc-lit-blend-alpha1", "files": ["engine.pfm"]},
+      "right": {"out": "step:14b.d5", "key": "vc-lit-blend-alpha1", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "14b.d8",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "step",
+      "why": "row 18, 14b.md:1236-1237 (cmp of engine.pfm): the transients capture equals row 18's plain vc-lit-blend-alpha1 capture byte for byte",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "vc-lit-blend-alpha1", "files": ["engine.pfm"]},
+      "right": {"out": "step:14b.d6", "key": "vc-lit-blend-alpha1", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "14b.d9",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, 14b.md:1239",
+      "row": 7
+    },
+    {
+      "id": "14b.d10",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 12 runs tools/f15_vertex_color_check.py run (the F15 COLOR_0 check, unchanged verdict), 14b.md:1239-1240",
+      "row": 12
+    },
+    {
+      "id": "14b.d11",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 14b.md:1240",
+      "row": 4
+    },
+    {
+      "id": "14b.d12",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 2 runs the whole ctest, which includes ctest -R pipelines, 14b.md:1241",
+      "row": 2
+    },
+    {
+      "id": "14b.d13",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 6 runs the hot reload check (shared step 14a.e9) and the archive / hitch checks, 14b.md:1241",
+      "row": 6
+    },
+    {
+      "id": "14b.d14",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "superseded",
+      "why": "the D2 PIPELINES line equal to f16-battery/pre-14b (14b.md:1240-1241) is a per-merge identity pair: marker pre-14b is dropped (orchestrator decision per-merge identity, 2026-12-02)",
+      "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)"
+    },
+    {
+      "id": "14b.d15",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "owner",
+      "why": "targeted archive update AS THE OWNER DECIDES IN W10-R5 (--constant 27 / --constant 26 harvests), 14b.md:1241-1243",
+      "owner": "W10-R5"
+    },
+    {
+      "id": "14b.d16",
+      "anchor": "Final battery (W5-R2; every GPU run under the lock, `--pipeline-sync`, on the 14b-merge build",
+      "class": "row",
+      "why": "row 5 runs variant_check.sh, 14b.md:1243",
+      "row": 5
+    },
+    {
+      "id": "14b.e",
+      "anchor": "Ledger: R4 (two-module object / mesh payload",
+      "class": "none",
+      "why": "ledger rows R4 / R7 / R11-R16 for the residue file, 14b.md:1244-1247: nothing to run"
+    }
+  ]
+}

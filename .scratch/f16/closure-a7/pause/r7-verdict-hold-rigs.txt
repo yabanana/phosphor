@@ -1,0 +1,220 @@
+R7 residual review on 5eb1d0b9+, 2026-12-07 09:56:50
+binaries (start): new 5a6415ca55010d1f head e5792430b33ec713
+disk free 62 GB before hold-trans
+== hold-trans: rc 0, 7 s
+H-trans warm pass: rc 1 | compiler calls 207 (5399.8 ms, max 245.1 ms)
+H-trans: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 44, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  ROUTE-HOLD edits [('trans', '29')] | applied [('trans', '29', '33', '4')] | FAIL none | counted ('1', '0', '0')
+  gate held-frames 4 applies 1 applied-absent 0 uncovered 0 | deferred_draws 4 -> skipped 0 | list-deferred fallback uses 0 (min held 1)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H-trans GREEN
+R7-RIG hold-trans GREEN
+disk free 62 GB before hold-trans-d3
+== hold-trans-d3: rc 0, 7 s
+H3-trans warm pass: rc 1 | compiler calls 207 (3858.0 ms, max 170.3 ms)
+H3-trans: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 22, 'transmission pipelines (full payload, slot 1)': 3} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '11', '0', '0')
+  ROUTE-HOLD edits [('trans', '29')] | applied [('trans', '29', '35', '6')] | FAIL none | counted ('1', '0', '0')
+  gate held-frames 6 applies 1 applied-absent 0 uncovered 0 | deferred_draws 6 -> skipped 0 | list-deferred fallback uses 0 (min held 3)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H3-trans GREEN
+R7-RIG hold-trans-d3 GREEN
+disk free 62 GB before hold-trans-control
+== hold-trans-control: rc 0, 7 s
+HC3-trans warm pass: rc 1 | compiler calls 207 (9578.3 ms, max 327.8 ms)
+HC3-trans: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 4 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 44, 'transmission pipelines (full payload, slot 1)': 5, 'transparent candidate list deferred (kernels not final)': 4} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '11', '0', '0')
+  ROUTE-HOLD edits [('trans', '29')] | applied [('trans', '29', '29', '0')] | FAIL none | counted none
+  gate held-frames 0 applies 0 applied-absent 4 uncovered 0 | deferred_draws 2 -> skipped 2 | list-deferred fallback uses 4 (min held 1)
+R7-RUN HC3-trans FAILS-AS-REQUIRED
+R7-RIG hold-trans-control FAILS-AS-REQUIRED
+disk free 62 GB before hold-liquid
+== hold-liquid: rc 0, 6 s
+H-liquid warm pass: rc 1 | compiler calls 208 (7075.9 ms, max 241.9 ms)
+H-liquid: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 127, 'transmission pipelines (full payload, slot 1)': 14} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  ROUTE-HOLD edits [('liquid', '29')] | applied [('liquid', '29', '35', '6')] | FAIL none | counted ('1', '0', '0')
+  gate held-frames 6 applies 1 applied-absent 0 uncovered 0 | deferred_draws 6 -> skipped 0 | list-deferred fallback uses 0 (min held 1)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H-liquid GREEN
+R7-RIG hold-liquid GREEN
+disk free 62 GB before hold-liquid-d3
+== hold-liquid-d3: rc 1, 7 s
+H3-liquid warm pass: rc 1 | compiler calls 208 (4306.0 ms, max 180.6 ms)
+H3-liquid: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 1 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 67, 'transmission pipelines (full payload, slot 1)': 9} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '15', '0', '0')
+  ROUTE-HOLD edits [('liquid', '29')] | applied [('liquid', '29', '34', '5')] | FAIL none | counted ('1', '0', '0')
+  gate held-frames 5 applies 1 applied-absent 0 uncovered 0 | deferred_draws 5 -> skipped 0 | list-deferred fallback uses 0 (min held 3)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H3-liquid RED: measured fallbackDraws 1
+R7-RIG hold-liquid-d3 RED
+disk free 62 GB before hold-liquid-control
+== hold-liquid-control: rc 0, 7 s
+HC3-liquid warm pass: rc 1 | compiler calls 208 (5391.9 ms, max 230.1 ms)
+HC3-liquid: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 6 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 41, 'transmission pipelines (full payload, slot 1)': 1, 'transparent candidate list deferred (kernels not final)': 4, 'overflow skip twin not final (base encoded)': 2} | OVERFLOW-SKIP FAIL lines ['OVERFLOW-SKIP FAIL owner=visibility misses=1 holds=0 fallbacks=0', 'OVERFLOW-SKIP FAIL owner=shadows misses=1 holds=0 fallbacks=0'] | problems 0 []
+  PIPELINE-DELAY ('3', '13', '0', '0')
+  ROUTE-HOLD edits [('liquid', '29')] | applied [('liquid', '29', '29', '0')] | FAIL none | counted none
+  gate held-frames 0 applies 0 applied-absent 4 uncovered 0 | deferred_draws 5 -> skipped 5 | list-deferred fallback uses 4 (min held 1)
+R7-RUN HC3-liquid FAILS-AS-REQUIRED
+R7-RIG hold-liquid-control FAILS-AS-REQUIRED
+disk free 62 GB before hold-thick
+== hold-thick: rc 0, 6 s
+H-thick warm pass: rc 1 | compiler calls 208 (5923.2 ms, max 210.7 ms)
+H-thick: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 17, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  ROUTE-HOLD edits [('thick', '29')] | applied [('thick', '29', '30', '1')] | FAIL none | counted ('1', '0', '0')
+  gate held-frames 1 applies 1 applied-absent 0 uncovered 0 | deferred_draws 1 -> skipped 0 | list-deferred fallback uses 0 (min held 1)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H-thick GREEN
+R7-RIG hold-thick GREEN
+disk free 61 GB before hold-thick-d3
+== hold-thick-d3: rc 0, 5 s
+H3-thick warm pass: rc 1 | compiler calls 208 (348.5 ms, max 6.7 ms)
+H3-thick: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 17, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '14', '0', '0')
+  ROUTE-HOLD edits [('thick', '29')] | applied [('thick', '29', '33', '4')] | FAIL none | counted ('1', '0', '0')
+  gate held-frames 4 applies 1 applied-absent 0 uncovered 0 | deferred_draws 4 -> skipped 0 | list-deferred fallback uses 0 (min held 3)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H3-thick GREEN
+R7-RIG hold-thick-d3 GREEN
+disk free 61 GB before hold-thick-control
+== hold-thick-control: rc 0, 6 s
+HC3-thick warm pass: rc 1 | compiler calls 208 (679.3 ms, max 14.5 ms)
+HC3-thick: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 7 | gpu_allocations 6
+  fallback reasons {'feature pipelines (material union)': 17, 'transmission pipelines (full payload, slot 1)': 1, 'transparent candidate list deferred (kernels not final)': 7} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '10', '0', '0')
+  ROUTE-HOLD edits [('thick', '29')] | applied [('thick', '29', '29', '0')] | FAIL none | counted none
+  gate held-frames 0 applies 0 applied-absent 7 uncovered 0 | deferred_draws 1 -> skipped 1 | list-deferred fallback uses 7 (min held 1)
+R7-RUN HC3-thick FAILS-AS-REQUIRED
+R7-RIG hold-thick-control FAILS-AS-REQUIRED
+disk free 61 GB before hold-spawn
+== hold-spawn: rc 0, 7 s
+H-spawn warm pass: rc 1 | compiler calls 207 (5675.4 ms, max 286.2 ms)
+H-spawn: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 81
+  fallback reasons {'feature pipelines (material union)': 24, 'transmission pipelines (full payload, slot 1)': 5} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  ROUTE-HOLD edits [('spawn', '29')] | applied [('spawn', '29', '30', '1')] | FAIL none | counted ('0', '1', '0')
+  gate held-frames 1 applies 1 applied-absent 0 uncovered 0 | deferred_draws 1 -> skipped 0 | list-deferred fallback uses 0 (min held 1)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H-spawn GREEN
+R7-RIG hold-spawn GREEN
+disk free 61 GB before hold-spawn-d3
+== hold-spawn-d3: rc 0, 8 s
+H3-spawn warm pass: rc 1 | compiler calls 207 (5836.6 ms, max 235.3 ms)
+H3-spawn: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 81
+  fallback reasons {'feature pipelines (material union)': 24, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '15', '0', '0')
+  ROUTE-HOLD edits [('spawn', '29')] | applied [('spawn', '29', '36', '7')] | FAIL none | counted ('0', '1', '0')
+  gate held-frames 7 applies 1 applied-absent 0 uncovered 0 | deferred_draws 7 -> skipped 0 | list-deferred fallback uses 0 (min held 3)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H3-spawn GREEN
+R7-RIG hold-spawn-d3 GREEN
+disk free 61 GB before hold-spawn-control
+== hold-spawn-control: rc 0, 7 s
+HC3-spawn warm pass: rc 1 | compiler calls 207 (5291.9 ms, max 215.3 ms)
+HC3-spawn: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 8 | gpu_allocations 81
+  fallback reasons {'feature pipelines (material union)': 19, 'transmission pipelines (full payload, slot 1)': 1, 'transparent candidate list deferred (kernels not final)': 8} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '10', '0', '0')
+  ROUTE-HOLD edits [('spawn', '29')] | applied [('spawn', '29', '29', '0')] | FAIL none | counted none
+  gate held-frames 0 applies 0 applied-absent 8 uncovered 0 | deferred_draws 0 -> skipped 0 | list-deferred fallback uses 8 (min held 1)
+R7-RUN HC3-spawn FAILS-AS-REQUIRED
+R7-RIG hold-spawn-control FAILS-AS-REQUIRED
+disk free 61 GB before hold-own
+== hold-own: rc 0, 7 s
+H-own warm pass: rc 1 | compiler calls 207 (2942.2 ms, max 188.4 ms)
+H-own: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 84
+  fallback reasons {'feature pipelines (material union)': 54, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  ROUTE-HOLD edits [('own', '29')] | applied [('own', '29', '32', '3')] | FAIL none | counted ('0', '1', '0')
+  gate held-frames 3 applies 1 applied-absent 0 uncovered 0 | deferred_draws 3 -> skipped 0 | list-deferred fallback uses 0 (min held 1)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H-own GREEN
+R7-RIG hold-own GREEN
+disk free 61 GB before hold-own-d3
+== hold-own-d3: rc 0, 7 s
+H3-own warm pass: rc 1 | compiler calls 207 (3995.8 ms, max 167.6 ms)
+H3-own: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 84
+  fallback reasons {'feature pipelines (material union)': 36, 'transmission pipelines (full payload, slot 1)': 5} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '14', '0', '0')
+  ROUTE-HOLD edits [('own', '29')] | applied [('own', '29', '35', '6')] | FAIL none | counted ('0', '1', '0')
+  gate held-frames 6 applies 1 applied-absent 0 uncovered 0 | deferred_draws 6 -> skipped 0 | list-deferred fallback uses 0 (min held 3)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H3-own GREEN
+R7-RIG hold-own-d3 GREEN
+disk free 61 GB before hold-own-control
+== hold-own-control: rc 0, 7 s
+HC3-own warm pass: rc 1 | compiler calls 207 (3655.9 ms, max 180.6 ms)
+HC3-own: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 4 | gpu_allocations 84
+  fallback reasons {'feature pipelines (material union)': 23, 'transmission pipelines (full payload, slot 1)': 3, 'transparent candidate list deferred (kernels not final)': 4} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '10', '0', '0')
+  ROUTE-HOLD edits [('own', '29')] | applied [('own', '29', '29', '0')] | FAIL none | counted none
+  gate held-frames 0 applies 0 applied-absent 4 uncovered 0 | deferred_draws 0 -> skipped 0 | list-deferred fallback uses 4 (min held 1)
+R7-RUN HC3-own FAILS-AS-REQUIRED
+R7-RIG hold-own-control FAILS-AS-REQUIRED
+disk free 61 GB before hold-move
+== hold-move: rc 0, 7 s
+H-move warm pass: rc 1 | compiler calls 207 (7412.4 ms, max 243.9 ms)
+H-move: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 81
+  fallback reasons {'feature pipelines (material union)': 89, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  ROUTE-HOLD edits [('move', '29')] | applied [('move', '29', '36', '7')] | FAIL none | counted ('0', '1', '0')
+  gate held-frames 7 applies 1 applied-absent 0 uncovered 0 | deferred_draws 7 -> skipped 0 | list-deferred fallback uses 0 (min held 1)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H-move GREEN
+R7-RIG hold-move GREEN
+disk free 61 GB before hold-move-d3
+== hold-move-d3: rc 0, 6 s
+H3-move warm pass: rc 1 | compiler calls 207 (378.3 ms, max 7.8 ms)
+H3-move: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 81
+  fallback reasons {'feature pipelines (material union)': 17, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '13', '0', '0')
+  ROUTE-HOLD edits [('move', '29')] | applied [('move', '29', '33', '4')] | FAIL none | counted ('0', '1', '0')
+  gate held-frames 4 applies 1 applied-absent 0 uncovered 0 | deferred_draws 4 -> skipped 0 | list-deferred fallback uses 0 (min held 3)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H3-move GREEN
+R7-RIG hold-move-d3 GREEN
+disk free 61 GB before hold-move-control
+== hold-move-control: rc 0, 5 s
+HC3-move warm pass: rc 1 | compiler calls 207 (381.6 ms, max 6.1 ms)
+HC3-move: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 4 | gpu_allocations 81
+  fallback reasons {'feature pipelines (material union)': 17, 'transmission pipelines (full payload, slot 1)': 1, 'transparent candidate list deferred (kernels not final)': 4} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '15', '0', '0')
+  ROUTE-HOLD edits [('move', '29')] | applied [('move', '29', '29', '0')] | FAIL none | counted none
+  gate held-frames 0 applies 0 applied-absent 4 uncovered 0 | deferred_draws 0 -> skipped 0 | list-deferred fallback uses 4 (min held 1)
+R7-RUN HC3-move FAILS-AS-REQUIRED
+R7-RIG hold-move-control FAILS-AS-REQUIRED
+disk free 61 GB before hold-rebuild
+== hold-rebuild: rc 0, 7 s
+H-rebuild warm pass: rc 1 | compiler calls 207 (4716.8 ms, max 147.7 ms)
+H-rebuild: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 10
+  fallback reasons {'feature pipelines (material union)': 54, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  ROUTE-HOLD edits [('rebuild', '29')] | applied [('rebuild', '29', '37', '8')] | FAIL none | counted ('0', '1', '0')
+  gate held-frames 8 applies 1 applied-absent 0 uncovered 0 | deferred_draws 8 -> skipped 0 | list-deferred fallback uses 0 (min held 1)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H-rebuild GREEN
+R7-RIG hold-rebuild GREEN
+disk free 61 GB before hold-rebuild-d3
+== hold-rebuild-d3: rc 0, 7 s
+H3-rebuild warm pass: rc 1 | compiler calls 207 (6711.6 ms, max 241.1 ms)
+H3-rebuild: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 0 | gpu_allocations 10
+  fallback reasons {'feature pipelines (material union)': 37, 'transmission pipelines (full payload, slot 1)': 1} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '11', '0', '0')
+  ROUTE-HOLD edits [('rebuild', '29')] | applied [('rebuild', '29', '38', '9')] | FAIL none | counted ('0', '1', '0')
+  gate held-frames 9 applies 1 applied-absent 0 uncovered 0 | deferred_draws 9 -> skipped 0 | list-deferred fallback uses 0 (min held 3)
+  overflow-skip verdict PASS (json PASS) | measured (misses, holds, fallbacks) {'visibility': (0, 0, 0), 'shadows': (0, 0, 0), 'direct': (0, 0, 0)} | neutral {'visibility': 0, 'shadows': 0, 'direct': 0}
+R7-RUN H3-rebuild GREEN
+R7-RIG hold-rebuild-d3 GREEN
+disk free 61 GB before hold-rebuild-control
+== hold-rebuild-control: rc 0, 6 s
+HC3-rebuild warm pass: rc 1 | compiler calls 207 (5786.7 ms, max 225.0 ms)
+HC3-rebuild: rc 1 | EXIT 1 | GPU-SCENE ('22', '0', 'PASS') | overflow frames 200 | fallbackDraws 4 | gpu_allocations 9
+  fallback reasons {'feature pipelines (material union)': 22, 'transmission pipelines (full payload, slot 1)': 1, 'transparent candidate list deferred (kernels not final)': 4} | OVERFLOW-SKIP FAIL lines none | problems 0 []
+  PIPELINE-DELAY ('3', '14', '0', '0')
+  ROUTE-HOLD edits [('rebuild', '29')] | applied [('rebuild', '29', '29', '0')] | FAIL none | counted none
+  gate held-frames 0 applies 0 applied-absent 4 uncovered 0 | deferred_draws 0 -> skipped 0 | list-deferred fallback uses 4 (min held 1)
+R7-RUN HC3-rebuild FAILS-AS-REQUIRED
+R7-RIG hold-rebuild-control FAILS-AS-REQUIRED
+disk free 61 GB before solo-vo

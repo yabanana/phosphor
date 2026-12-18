@@ -1,0 +1,80 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "12b",
+  "procedure_sha256": "efc4efc14977d96627ee386cf257bbcbe8e2e24fba6ceefe28dd60275b5853b8",
+  "gates": {},
+  "steps": [
+    {
+      "id": "12b.a",
+      "anchor": "(1) `R --run --expect green --timeout 120 --out build/f16-check/t12",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/12b.md:891-897 the partial-render keys (at-cap, /bursts=0, /bg=1, /no-far=1, @n0, /over=1@capped, @counts-apple9, @meshlets) are registry keys run by row 18's rows.json invocations"
+    },
+    {
+      "id": "12b.b",
+      "anchor": "(2) The indexed pair, same `--out`: `R --run",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/12b.md:898-900 the indexed pair keys oit-partial-render@ovf and oit-partial-render/over=1@ovf run in row 18's 18.2 variant invocation"
+    },
+    {
+      "id": "12b.c",
+      "anchor": "(3) The slot-8 control (local patch, recorded, never committed)",
+      "class": "superseded",
+      "by": "46c.CTRL-12-c2",
+      "why": ".scratch/f16/briefs/12b.md:901-905 control by local patch in a scratch worktree: the line mesh_->bindTransparentAdmission(indexedTable_); (src/platform/metal/transparency_passes.cpp:230) removed, Release build, --variant overflow on oit-partial-render/over=1; expected its engine.pfm differs from the unpatched one or a validation message (record which) || closure merge: superseded by 46c.CTRL-12-c2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "12b.d1",
+      "anchor": "(4) Graph flags (R11): `R --run --expect green --timeout 120",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-partial-render@cap"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/12b.md:906-908 the at-cap capture with --extra=--debug-async-compute into its own out; engine.pfm equal to the plain one (12b.d3)"
+    },
+    {
+      "id": "12b.d2",
+      "anchor": "(4) Graph flags (R11): `R --run --expect green --timeout 120",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-partial-render@cap"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/12b.md:907-908 the same with --extra=--debug-graph-transients; engine.pfm equal to the plain one (12b.d4)"
+    },
+    {
+      "id": "12b.d3",
+      "anchor": "(4) Graph flags (R11): `R --run --expect green --timeout 120",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:12b.d1", "key": "oit-partial-render@cap", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-partial-render@cap", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/12b.md:908 cmp equal to the at-cap capture of row 18: the async-compute capture"
+    },
+    {
+      "id": "12b.d4",
+      "anchor": "(4) Graph flags (R11): `R --run --expect green --timeout 120",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:12b.d2", "key": "oit-partial-render@cap", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-partial-render@cap", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/12b.md:908 cmp equal to the at-cap capture of row 18: the graph-transients capture"
+    },
+    {
+      "id": "12b.e",
+      "anchor": "(5) Cost and the final battery as brief 12's procedure (3)",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/12b.md:909-910 brief 12's entries (12.d timing run, 12.e identity, archive check) carry the cost and the final battery; row 18 runs the keys"
+    }
+  ]
+}

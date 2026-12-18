@@ -1,0 +1,21 @@
+/Users/danielsan/Documents/phosphor/build/release/_deps/mikktspace-src/mikktspace.c:1667:21: runtime error: shift exponent 32 is too large for 32-bit type 'unsigned int'
+    #0 0x000103034f6c in QuickSortEdges mikktspace.c:1667
+    #1 0x000103035ce8 in QuickSortEdges mikktspace.c:1697
+    #2 0x000103035d18 in QuickSortEdges mikktspace.c:1699
+    #3 0x000103035ce8 in QuickSortEdges mikktspace.c:1697
+    #4 0x000103035d18 in QuickSortEdges mikktspace.c:1699
+    #5 0x000103035ce8 in QuickSortEdges mikktspace.c:1697
+    #6 0x000103035d18 in QuickSortEdges mikktspace.c:1699
+    #7 0x000103035ce8 in QuickSortEdges mikktspace.c:1697
+    #8 0x000103031994 in BuildNeighborsFast mikktspace.c:1517
+    #9 0x00010301daa8 in InitTriInfo mikktspace.c:1056
+    #10 0x00010300cc08 in genTangSpace mikktspace.c:307
+    #11 0x00010300b620 in genTangSpaceDefault mikktspace.c:226
+    #12 0x000102d5b524 in phosphor::completeGeometry(phosphor::GeometryStreams&, bool, bool, bool) mesh_processing.cpp:95
+    #13 0x00010160ba84 in DOCTEST_ANON_FUNC_3() test_mesh_processing.cpp:75
+    #14 0x0001007434dc in doctest::Context::run() doctest.h:6087
+    #15 0x000100750e18 in main doctest.h:6523
+    #16 0x00019a310f8c in start+0x19f8 (dyld:arm64e+0x31f8c)
+
+SUMMARY: UndefinedBehaviorSanitizer: invalid-shift-exponent /Users/danielsan/Documents/phosphor/build/release/_deps/mikktspace-src/mikktspace.c:1667:21 
+small graph

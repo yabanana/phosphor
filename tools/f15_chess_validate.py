@@ -16,6 +16,7 @@ line and no `Redundant call to set...` notice of any kind.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -66,6 +67,9 @@ def main():
         log = folder / "run.log"
         with log.open("w") as f:
             code = subprocess.run(command, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=900).returncode
+        # F16.46 23.1 (attempt 7b): the renderer command line beside its log (tools/f16_battery.py _o7_status_commands)
+        log.with_suffix(log.suffix + ".status.json").write_text(json.dumps(
+            {"command": [str(w) for w in command], "returncode": code, "env": dict(VALIDATION_ENV)}) + "\n")
         text = log.read_text(errors="replace")
         bad = BAD.findall(text)
         redundant = len(REDUNDANT_STATE.findall(text))

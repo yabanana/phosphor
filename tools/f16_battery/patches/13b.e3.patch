@@ -1,0 +1,8 @@
+diff --git a/src/platform/metal/transparency_passes.cpp b/src/platform/metal/transparency_passes.cpp
+index 08a186ac..d00e7f4d 100644
+--- a/src/platform/metal/transparency_passes.cpp
++++ b/src/platform/metal/transparency_passes.cpp
+@@ -292,3 +292,2 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
+     // 16 unbound, so the Transparency arguments go back to the Fragment stage before the resolve's pipeline state.
+-    enc->setArgumentTable(rasterTable_, MTL::RenderStageFragment);
+ }

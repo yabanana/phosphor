@@ -14,6 +14,7 @@
 #include "renderer/gpu_scene_layout.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 
 #include <algorithm>
 #include <cstring>
@@ -233,6 +234,7 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     frameConstantsData.materialExtensions = materialExtensionsAddress();
     frameConstantsData.vertexColors = vertexColorsAddress(); // F15 closure (COLOR_0): 0 without a stream
     const MTL::GPUAddress frameConstants = put(&frameConstantsData, sizeof(frameConstantsData));
+    frameConstantsData_ = frameConstantsData; // F16 ticket 14a: the uploaded record (frameConstantsData())
     GPULight noLight{};
     const MTL::GPUAddress lightsAddress =
         lights.empty() ? put(&noLight, sizeof(noLight)) : put(lights.data(), lights.size_bytes());
@@ -304,7 +306,9 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     for (u32 l = 0; l < SCENE_MAX_LEVELS; ++l) hier[l].level = l;
     hierParams_ = put(hier.data(), sizeof(hier));
     {
-        const std::span<const u32> roots = store.dirtyRoots();
+        // F16 closure (OIT5, sixth review item 2): after a loadAll (this frame's stageFrame or the bench switch's loadScene) every
+        // root with children, not only the dirty ones: the whole upload overwrote the GPU-computed child world matrices.
+        const std::span<const u32> roots = buffers_.takeWholeMirrorPending() ? store.wholeUploadRoots() : store.dirtyRoots();
         GPUQueueHeader h{};
         h.count     = static_cast<u32>(roots.size());
         h.capacity  = h.count;
@@ -367,13 +371,21 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     featureUnion_ = store.featureUnion();
     pipelineUnion_ = store.pipelineFeatureUnion();
     // F15.1 (ticket 22): the texture-transform marker rides on the mask handed to serve (featureUnion_ stays the lobe union).
-    const pipe::PipelineHandle served = featurePipelines_.serve(
-        pipelines_, genericOnly_ ? 1000u : variantIndex_, handle, pipelineUnion_, [&] {
-            return genericOnly_ ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb)
-                                : pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt_);
-        });
-    usingFallback_ = genericOnly_ || !pipelines_.isFinal(served);
-    pipeline_ = pipelines_.render(served);
+    const auto forwardDesc = [&] {
+        return genericOnly_ ? pipe::forward::genericDesc(rg::Format::BGRA8Srgb) : pipe::forward::pipelineDesc(variant, rg::Format::BGRA8Srgb, salt_);
+    };
+    if (forwardEncoded_) {
+        const pipe::PipelineHandle served = featurePipelines_.serve(pipelines_, genericOnly_ ? 1000u : variantIndex_, handle, pipelineUnion_, forwardDesc);
+        usingFallback_ = genericOnly_ || !pipelines_.isFinal(served);
+        pipeline_ = pipelines_.render(served);
+    } else {
+        // F16.46 (WP UNION) review round 1 (R5): the visibility path never encodes this pipeline (the engine's Forward pass needs no mesh
+        // path, MeshRenderer's phase-A ICB fallback no visibility path): the requests serve() would make (the report's request and
+        // archive counters unchanged), no serve -- no fallback use counted for a pipeline nothing draws -- and the union-0 handle bound.
+        featurePipelines_.requestServed(pipelines_, genericOnly_ ? 1000u : variantIndex_, pipelineUnion_, forwardDesc);
+        usingFallback_ = false;
+        pipeline_ = pipelines_.render(handle);
+    }
     if (!pipeline_) pipeline_ = pipelines_.render(generic_);
 
     // Triangles of every live instance (off draws all of them; on draws the
@@ -382,6 +394,11 @@ u64 SceneRenderer::prepareFrame(const SceneStore& store, std::span<const GPULigh
     const auto gpuBuckets = store.gpuBuckets();
     for (size_t i = 0; i < gpuBuckets.size(); ++i) lastTriangles_ += gpuBuckets[i].indexCount / 3 * store.buckets()[i].count;
     return bytes;
+}
+
+bool SceneRenderer::unionPipelinesReady(u32 target) {
+    // prepareFrame's serve: the same slot and union-0 descriptor (the variant it chose last).  Review round 1 (T3): the portable body.
+    return union_owners::forwardReady(pipelines_, featurePipelines_, forwardEncoded_, genericOnly_, variantIndex_, salt_, target);
 }
 
 void SceneRenderer::addPassesToGraph(rg::RenderGraph& graph, GpuDrivenMode mode,
@@ -615,6 +632,19 @@ void SceneRenderer::encodeDrawBuild(MTL4::ComputeCommandEncoder* enc) const {
     enc->setArgumentTable(t);
     enc->dispatchThreads(threads1D(commandCount_), MTL::Size::Make(SCENE_DRAW_GROUP, 1, 1));
     count(0, 3);
+    // F16 ticket 13b (directive S7): the every-frame transparent ICB, while selected: the same kernel a second time into its
+    // own ICB, draw arguments and counters, with the gate forced to the constant-1 word (every visible instance, every
+    // frame); the opaque dispatch above keeps the meshlet gate and the arguments of the host self-check.
+    if (fs.tIcb) {
+        dispatchBarrier(enc);
+        t->setAddress(fs.tContainer->gpuAddress(), SB_DRAW_ICB);
+        t->setAddress(fs.tDrawArgs->gpuAddress(), SB_DRAW_ARGS);
+        t->setAddress(fs.tCounters->gpuAddress(), SB_DRAW_COUNTERS);
+        t->setAddress(drawGateOpen_->gpuAddress(), SB_DRAW_GATE);
+        enc->setArgumentTable(t);
+        enc->dispatchThreads(threads1D(commandCount_), MTL::Size::Make(SCENE_DRAW_GROUP, 1, 1));
+        count(0, 3);
+    }
 }
 
 u32 SceneRenderer::encodeFallbackClass(MTL4::RenderCommandEncoder* enc, u32 cullClass) const {
@@ -630,12 +660,58 @@ u32 SceneRenderer::encodeFallbackClass(MTL4::RenderCommandEncoder* enc, u32 cull
 void SceneRenderer::encode(MTL4::RenderCommandEncoder* enc, u32 chunk, u32 chunks) const {
     PH_ZONE("Forward encode");
     if (usingFallback_ && chunk == 0)
-        pipelines_.noteFallbackUse();
+        pipelines_.noteFallbackUse("forward encode");
     encodeForward(enc, pipeline_, depthState_, chunk, chunks, 1 + std::min(chunk, kMaxChunks - 1));
 }
 
 void SceneRenderer::encodeOverlay(MTL4::RenderCommandEncoder* enc, pipe::PipelineHandle pipeline, bool depthTest, MTL::DepthStencilState* depthOverride) const {
     encodeForward(enc, pipelines_.render(pipeline), depthTest ? (depthOverride ? depthOverride : depthState_) : nullptr, 0, 1, 0);
+}
+
+// --- F16 ticket 13b: the indexed transparent draw's ICB execution ---
+
+void SceneRenderer::encodeIcb(MTL4::RenderCommandEncoder* enc, MTL::RenderPipelineState* pipeline, MTL::DepthStencilState* depth,
+                              MTL4::ArgumentTable* table, MTL::Viewport viewport, bool transparentIcb) const {
+    if (!pipeline || !table || !icbReady(transparentIcb)) return;
+    const GpuSceneBuffers::FrameSet& fs = buffers_.frame(frame_.slot);
+    MTL::IndirectCommandBuffer* icb = transparentIcb ? fs.tIcb : fs.icb;
+    u32 n = 2;
+    enc->setRenderPipelineState(pipeline);
+    if (depth && metal_state::setDepthStencil(enc, depth)) ++n;
+    enc->setArgumentTable(table, MTL::RenderStageVertex | MTL::RenderStageFragment);
+    if (metal_state::setViewport(enc, viewport)) ++n;
+    // Directive R10: no winding and no cull mode (the caller's state, inherited by the commands); one execution per
+    // non-empty class range in class order, never an indirect execution range.
+    const auto ranges = store_->classRanges();
+    for (u32 c = 0; c < SCENE_CULL_CLASSES; ++c) {
+        const SceneStore::ClassRange& r = ranges[c];
+        if (r.commandCount == 0) continue;
+        // F16-EXCEPTION(13b): the Transparency pass is a standalone render pass, never split or resumed in another command buffer; a direct range.
+        // nosemgrep: execute-commands-in-buffer
+        enc->executeCommandsInBuffer(icb, NS::Range::Make(r.firstCommand, r.commandCount));
+        ++n;
+    }
+    count(0, n);
+}
+
+void SceneRenderer::bindIcbInputs(MTL4::ArgumentTable* table) const {
+    if (!table || !store_ || buffers_.empty() || !vertexBuffer_)
+        throw std::logic_error("ICB inputs bound without the scene buffers (ticket 13b)");
+    const GpuSceneBuffers::FrameSet& fs = buffers_.frame(frame_.slot);
+    table->setAddress(frameConstants_, BindFrame);
+    table->setAddress(vertexBuffer_->gpuAddress(), BindVertices);
+    table->setAddress(buffers_.instances()->gpuAddress(), BindInstances);
+    table->setAddress(buffers_.materials()->gpuAddress(), BindMaterials);
+    table->setAddress(textureTable_, BindTextures);
+    table->setAddress(frame_.mode == GpuDrivenMode::On ? fs.visible->gpuAddress() : buffers_.identity()->gpuAddress(),
+                      BindVisible);
+}
+
+bool SceneRenderer::icbReady(bool transparentIcb) const {
+    if (!store_ || buffers_.empty() || !vertexBuffer_ || !indexBuffer_ || frame_.mode != GpuDrivenMode::On || !kernelsReady())
+        return false;
+    const GpuSceneBuffers::FrameSet& fs = buffers_.frame(frame_.slot);
+    return transparentIcb ? fs.tIcb != nullptr : fs.icb != nullptr;
 }
 
 void SceneRenderer::encodeForward(MTL4::RenderCommandEncoder* enc, MTL::RenderPipelineState* pipeline,

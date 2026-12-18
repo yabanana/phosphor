@@ -1,0 +1,65 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "23b",
+  "procedure_sha256": "b5802225fdc3f4cf3c7f7659f430a738f40723fc6a816c9d03360bdef83c8029",
+  "gates": {},
+  "steps": [
+    {
+      "id": "23b.a",
+      "anchor": "backend (`f16_depth_copy_check.sh` / `.py`)",
+      "class": "prep",
+      "why": "23b.md:383-384: the wrapper zsh tools/f16_depth_copy_check.sh must be in the protected tools/f16_gpu_process_set.json; covered at ec00db64, no owner",
+      "check": {"process_set": "zsh tools/f16_depth_copy_check.sh"}
+    },
+    {
+      "id": "23b.b",
+      "anchor": "with one `--only` per key of `tools/f16_keys/23b.py`",
+      "class": "row",
+      "why": "row 18's partition runs one --only per key of tools/f16_keys/23b.py, 23b.md:384-385",
+      "row": 18
+    },
+    {
+      "id": "23b.c1",
+      "anchor": "the presence, absence, `visual_check`, validation,",
+      "class": "row",
+      "why": "row 18's presence / absence / budget keys of the ticket, 23b.md:385-386",
+      "row": 18
+    },
+    {
+      "id": "23b.c2",
+      "anchor": "the presence, absence, `visual_check`, validation,",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 23b.md:385",
+      "row": 4
+    },
+    {
+      "id": "23b.c3",
+      "anchor": "the presence, absence, `visual_check`, validation,",
+      "class": "row",
+      "why": "row 22's --validate partition (API + shader validation), 23b.md:385",
+      "row": 22
+    },
+    {
+      "id": "23b.c4",
+      "anchor": "the presence, absence, `visual_check`, validation,",
+      "class": "row",
+      "why": "row 24 runs the budget commands of the ticket (the D2 band), 23b.md:386",
+      "row": 24
+    },
+    {
+      "id": "23b.c5",
+      "anchor": "the presence, absence, `visual_check`, validation,",
+      "class": "prep",
+      "why": "23b.md:386: the targeted harvest --function opaque_depth_copy must be in shaders/pipelines.mtl4-json; absent at ec00db64; owner W10-R5 kept as it is (46a4 R25): with W10-R5 answered an unmet check is a 0.3 FAIL, met once the targeted harvest lands",
+      "check": {"script_functions": ["opaque_depth_copy"]},
+      "owner": "W10-R5"
+    },
+    {
+      "id": "23b.d",
+      "anchor": "the capture sanity check",
+      "class": "row",
+      "why": "row 18's capture sanity key of the ticket, 23b.md:387",
+      "row": 18
+    }
+  ]
+}

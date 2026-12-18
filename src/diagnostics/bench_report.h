@@ -1,7 +1,9 @@
 #pragma once
 
+#include "core/memory/memory_budget.h"
 #include "core/types.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -117,6 +119,21 @@ struct SceneReport {
     TimingSummary culledSize;
     TimingSummary drawCommands;    // non-empty draws (on: ICB commands written; off: CPU draws)
     TimingSummary cpuCommands;     // commands the CPU encoded for the scene per frame (O8)
+    // F16 closure (OIT5, fourth review item 3; additive keys of schema 13): during the measured frames, the iterations whose
+    // beginFrame found no drawable, and the whole-mirror uploads they forced.  Fifth review item 3: a forced full is not a
+    // structure change by itself -- structureChanges counts every sync's OWN structure (SceneSyncStats::ownStructure), an
+    // unacquired sync's included, so the count does not depend on dropped drawables.
+    u32           unacquiredFrames  = 0;
+    u32           forcedFullUploads = 0;
+    // Sixth review item 5 (replaces fifth review item 2's forced_full_frames): every measured frame whose scene upload took the
+    // whole-mirror staging route, flagged FrameFullUpload (its waitIdle and blocking copy are frame CPU time; the copy's GPU time
+    // is in its own upload command buffers, outside the frame's GPU timing): the frame-trace index and the WholeUploadReason bits
+    // (renderer/scene_upload_route.h), reported as {"frame": i, "reason": "forced" | "realloc" | "forced+realloc" | ...}.
+    struct FullUploadFrame {
+        u32 frame   = 0;
+        u32 reasons = 0;
+    };
+    std::vector<FullUploadFrame> fullUploadFrames;
 };
 
 // F5 (schema 5): CPU ms per frame phase (replaces the F5 spike S1 line).
@@ -216,7 +233,62 @@ struct LightingReport {
     u64 historyResets=0;
     u32 checks=0, failures=0;
 };
-constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 12; // 12: F15 `materials` support report v2 (base / features / encodings; 11 had one mixed list)
+// F16 (schema 13, ticket 03): the `transparency`, `particles` and `decals` objects.  `present` is the JSON emission switch (set by
+// fillF16ReportState for every report the engine writes, on the forward path too); every counter is a last-frame value or a total
+// named as such and stays 0 until the ticket named in `.scratch/f16/issues/03-options-report-support-table.md` fills it.
+struct TransparencyReport {
+    bool        present = false;
+    bool        requested = true;     // --transparency
+    bool        effective = false;
+    bool        passPresent = false;  // the Transparency pass is in the graph this frame (09a, 22)
+    std::string reason;               // "", "forward path" or "off"
+    std::string transmissionRequested = "auto"; // --transmission
+    std::string transmissionEffective = "probes"; // effectiveTransmission()
+    u32         rows = 0, tileWidth = 0, tileHeight = 0; // 09a: 4, 32, 16
+    u64         blendedInstancesLast = 0, heldBlendMaterialsLast = 0, deferredFramesTotal = 0;
+    u64         coveredPixelsLast = 0, overflowPixelsLast = 0, overflowPixelsMax = 0;
+    u64         trianglesLast = 0, cappedTriangles = 0, cappedInstances = 0, cappedFramesTotal = 0, unsortedFramesTotal = 0;
+    u64         deferredDraws = 0; // a total over the run (R7; spec name)
+    u64         pyramidLevels = 0, pyramidWidth = 0, pyramidHeight = 0, pyramidBytes = 0, pyramidDeferredFramesTotal = 0;
+    u64         opaqueDepthBytes = 0, opaqueDepthDeferredFramesTotal = 0;
+    u64         rasterTransportMaterials = 0, rasterTransportInstances = 0;
+    std::vector<u64> lagResetFrames; // F16 closure (20b): --debug-transparency-corrupt lag: the first frames whose composite read the identity or a fresh target (capped by the module)
+    u64              lagResetCount = 0; // F16 closure (20b): the total number of those frames (the list above stops at the module's cap)
+    // F16 closure (OIT5, second review: guard = detection, bound proven): completed frames whose ordered pairs exceeded the transparent
+    // order ICB's commands (0 outside --debug-meshlets-corrupt ocount) and the produced index of the first one (~0 = none: null).
+    u64         orderShortfallFrames = 0, orderShortfallFirstFrame = ~0ull;
+};
+struct ParticlesReport {
+    bool        present = false;
+    bool        requested = true;   // --particles
+    bool        effective = false;
+    std::string reason;             // exactly one of "", "forward path", "off", "transparency off"
+    bool        sort = true;        // --particle-sort
+    u32         capacity = 0;       // --particle-capacity
+    std::string support, approximation; // the support-table entry of the system (renderer/material_support.h)
+    u64         aliveLast = 0, spawnedTotal = 0, droppedTotal = 0, stepsTotal = 0, firstStepFrame = 0, deferredFramesTotal = 0;
+    u64         checks = 0, checkFailures = 0, slices = 0, drawnLast = 0, collidedTotal = 0;
+    bool        sorted = false;
+};
+struct DecalsReport {
+    bool        present = false;
+    bool        requested = true;   // --decals
+    bool        effective = false;
+    std::string inactiveReason;     // exactly one of "", "tile resolve", "adaptive shading", "forward path", "off"
+    std::string support, approximation;
+    u64         countLast = 0, tilesTouchedLast = 0, droppedLast = 0, rejectedLast = 0;
+    u64         deferredFramesTotal = 0, unappliedOverflowFramesTotal = 0, checks = 0, checkFailures = 0;
+};
+// F16 (schema 13): GpuMemory per MemoryCategory at the last measured frame and the maximum over the measured frames.  Present in
+// every report (zeros when nothing was sampled); the JSON keys are f16MemoryCategoryKey() (diagnostics/f16_report_state.h).
+struct MemoryCategoryReport {
+    u64 bytesLast = 0, bytesMax = 0;
+    u32 countLast = 0;
+};
+struct MemoryReport {
+    std::array<MemoryCategoryReport, MEMORY_CATEGORY_COUNT> categories{};
+};
+constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 13; // 13: F16 `transparency`, `particles`, `decals` objects and `memory` (12: F15 `materials` support report v2: base / features / encodings; 11 had one mixed list)
 
 struct BenchReport {
     std::string   bench;
@@ -251,9 +323,14 @@ struct BenchReport {
     RenderingReport rendering;   // F7/F8 (schema 7), actual paths and last-frame content extent
     RtReport rt;                 // F9 (schema 9)
     LightingReport lighting;     // F10-F12 (schema 10)
+    TransparencyReport transparency; // F16 (schema 13), emitted only when `present`
+    ParticlesReport    particles;    // F16 (schema 13), emitted only when `present`
+    DecalsReport       decals;       // F16 (schema 13), emitted only when `present`
+    MemoryReport       memory;       // F16 (schema 13), emitted in every report (before `graph`: see reportToJson)
     std::string denoisedFixtureJson; // actual native fixture evidence, never phase acceptance
     std::string materialsJson;       // F15 (schema 12): support report object (supportToJson), empty = omitted
     std::string subsurfaceJson;      // F15.1 (ticket 17/18): volumetric subsurface technique requested/effective, empty = omitted
+    std::string overflowSkipJson;    // F16 R7 (closing review): per-owner overflow-skip misses and holds (overflowSkipJson), empty = omitted
 };
 
 /// Nearest-rank statistics of `values` (empty input gives all zeros).

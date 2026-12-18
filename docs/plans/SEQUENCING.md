@@ -16,8 +16,9 @@ costo prima della migrazione, senza richiedere un guadagno del 3% sul frame.
 
 | Orizzonte | Lavoro | Cosa deve produrre |
 |---|---|---|
-| Checkpoint corrente | F10–F14 baseline integrate in main, PR19, merge84bd80e | Residui F13 e qualificazione; limiti e misure nel handoff |
-| Prossimo autorizzato | Residui F13, decisione2026-10-08 | Qualità speculare e verifica nativa MetalFX; rimisurare dopo le correzioni. OPT da valutare nel prossimo turno, nessuna attivazione ora |
+| Checkpoint corrente | F16 integrata in main il 2026-12-18 (chiusura metodo 1, batteria 7c senza difetti del motore; [handoff F16](../F16_HANDOFF.md)), accettazione in attesa del timing (riga 24 e finestre di costo) | Timing in finestra quieta, poi spunte F16.1–F16.4 solo con evidenza sul dispositivo |
+| Prossimo autorizzato | F17: solo pianificazione (proprietario, 2026-12-02) | Spec, decisioni e ticket sul piano [F17](F17.md); codice F17 dopo il merge di F16, perché il post si aggancia al grafo finale di F16 |
+| Storico | F10–F14 baseline integrate in main, PR19, merge84bd80e; residui F13 (decisione 2026-10-08) | Limiti e misure nei rispettivi handoff |
 | Successivo | Altre F, compresi runtime e mondo | Piani dettagliati da riconciliare quando il consumatore esiste |
 | Prodotto richiesto | F21/F27/F34, F39–F41 e audio base F26.1 | Riuso, 2D/UI/editor e compatibilità verificata; baseline incrementale, copertura finale obbligatoria |
 | Opportunità | OPT aperte, task `[CANDIDATO]`, fasi `[EDGE]` | Nessuna implementazione automatica: attivazione per un problema concreto e misurato |
@@ -31,6 +32,7 @@ rilascia l'autoriferimento interno dello scaler MetalFX
 richiesti dal proprietario sono stati eseguiti e non adottati nel preset corrente:
 [misure e decisioni](../F7_F8_HANDOFF.md). Non bloccano la baseline F7.
 F9 è ora integrata; il proprietario ha autorizzato F10–F14 e lo stop successivo. La baseline sperimentale e la distinzione fra integrazione del sorgente e criteri ancora aperti sono nel [handoff F10–F14](../F10_F14_HANDOFF.md).
+F16 parte dopo F8, F12 e F15 (`dependencies.json`): F8 per la ricostruzione temporale e la maschera reattiva, F12 per nebbia, atmosfera e nubi sui frammenti trasparenti, F15 per i materiali e la trasmissione che il trasporto raster approssima.
 Nessuna OPT viene attivata automaticamente. La storia
 F8.6 parte da risorse per vista e sincronizzazione conservativa; aliasing
 temporale generale e scheduling eterogeneo non servono a renderla corretta.

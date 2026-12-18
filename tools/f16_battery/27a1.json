@@ -1,0 +1,23 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "27a1",
+  "procedure_sha256": "c47880c8e32538ee639ac07a29b89404f2a54f4ba642f15e6a088ff641cc87d1",
+  "gates": {
+    "27A1-RAS": {"class": "row", "row": 18, "why": "the green half is 18.1's --expect green run of the three keys, a non-discriminating control is exit 3 (tools/f16_check.py:705-709); the control half needs the patched binary: 27a1.b (.scratch/f16/briefs/27a1.md:641-651)"}
+  },
+  "steps": [
+    {"id": "27a1.a", "anchor": "Launch re-typing done at 7b99b2ea", "class": "merge-time", "why": "launch re-typing and ready check at the merge (.scratch/f16/briefs/27a1.md:628)"},
+    {"id": "27a1.b", "anchor": "(1) red proof: the control of gate 27A1-RAS with the CONTROL binary", "class": "superseded", "by": "46c.CTRL-27-e1", "why": "27.e1's patched binary build/f16-battery-pre-27/phosphor and the control of 27A1-RAS with its jq proof on results.json: the battery never patches code (.scratch/f16/briefs/27a1.md:641-650) || closure merge: superseded by 46c.CTRL-27-e1 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "27a1.c1", "anchor": "(2) green: `R --run --expect green --timeout 120 --only ras-volume-slab@model", "class": "row", "row": 18, "why": "ras-volume-slab@model, ras-absorption, /double-sided=1, @rt, @mirrored, @async, @transients and the 26 keys run in 18.1 with --expect green (.scratch/f16/briefs/27a1.md:651-656)"},
+    {"id": "27a1.c2", "anchor": "then `R --run --expect green --variant overflow --only ras-volume-slab@model", "class": "step", "row": 18, "type": "f16-run", "extra": ["--no-pipeline-archive"], "only": ["ras-volume-slab@model", "ras-absorption"], "variant": "overflow", "out": "own", "expect": "green", "why": "own run under --variant overflow: 46a3's 18.2 has no 27a1 key (.scratch/f16/briefs/27a1.md:653)"},
+    {"id": "27a1.c3", "anchor": "`R --run --expect green --family apple9 --only ras-volume-slab@model", "class": "row", "row": 19, "why": "ras-volume-slab@model under the forced Apple9 family is a key of 19.1 (.scratch/f16/briefs/27a1.md:654)"},
+    {"id": "27a1.c4", "anchor": "run `ras-volume-slab@mirrored` early", "class": "none", "why": "records the values of 18.1's ras-volume-slab@mirrored result (RAS-1 values, instances, identity): no extra step (.scratch/f16/briefs/27a1.md:656-659)"},
+    {"id": "27a1.d1", "anchor": "(3) report-only: `R --run --report-only --only ras-volume-slab@fog`", "class": "row", "row": 18, "why": "ras-volume-slab@fog and ras-budget-pane/thickness=0.05@load-raster (report-only) are keys of 18.1 (.scratch/f16/briefs/27a1.md:660)"},
+    {"id": "27a1.d2", "anchor": "then the same with", "class": "row", "row": 22, "why": "the same keys with --validate are non-RT keys of 22.1 capture-rest (.scratch/f16/briefs/27a1.md:660)"},
+    {"id": "27a1.d3", "anchor": "read the `F14 sparse oracle frame N view V: PASS` lines", "class": "step", "row": 18, "type": "log-check", "out": "row18", "keys": ["ras-volume-slab@fog"], "require": ["F14 sparse oracle frame [0-9]+ view [0-9]+: PASS$"], "why": "the F14 sparse oracle PASS lines of the engine.log of the plain fog capture (an oracle FAIL exits 1) (.scratch/f16/briefs/27a1.md:662). Battery attempt 4 (2026-12-04): every log line starts with the '[INFO] [time] path:' prefix, so the line anchor never matched; the pattern is anchored at the line end instead."},
+    {"id": "27a1.d4", "anchor": "read the `F14 sparse oracle frame N view V: PASS` lines", "class": "step", "row": 22, "type": "log-check", "out": "row18", "keys": ["ras-volume-slab@fog"], "suffix": "@validate", "require": ["F14 sparse oracle frame [0-9]+ view [0-9]+: PASS$"], "why": "the same PASS lines in the engine.log of the @validate capture (.scratch/f16/briefs/27a1.md:661-662). Battery attempt 5: the pattern is 27a1.d3's (end-anchored); the start-anchored one could never match, the LOG_INFO line carries its [INFO] [time] file:line prefix"},
+    {"id": "27a1.e", "anchor": "then brief 27's band and published commands", "class": "row", "row": 8, "why": "brief 27's published commands are 27.h (step 8) and its band is 27.i (superseded by row 24) (.scratch/f16/briefs/27a1.md:663)"},
+    {"id": "27a1.f", "anchor": "Ledger: RB2 (own kinds", "class": "none", "why": "ledger items RB2, RB5-RB8 for the report, no device step (.scratch/f16/briefs/27a1.md:663-665)"}
+  ],
+  "resolves": ["P7"]
+}

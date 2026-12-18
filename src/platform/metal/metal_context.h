@@ -52,6 +52,8 @@ public:
     static constexpr u32 MAX_FRAME_SUBMISSIONS     = 16;
     /// Timeline values of one frame: (frame index + 1) * TIMELINE_STRIDE + n.
     static constexpr u64 TIMELINE_STRIDE = 256;
+    /// F16 closure (OIT5, eighth review): "No drawable available" lines logged before only powers of two are (logOccurrence).
+    static constexpr u64 kMissingDrawableLogs = 8;
 
     enum class SubmitQueue : u8 { Graphics, Async };
 
@@ -132,6 +134,13 @@ public:
     /// budget never change (not an emulation of an Apple9 GPU).
     [[nodiscard]] bool                effectiveApple10() const { return apple10_ && !forceApple9_; }
     void                              forceApple9() { forceApple9_ = true; }
+    /// F16-B0 (--debug-shader-log): create one MTL::LogState (level Debug, 1 MiB) whose
+    /// handler prints every MSL log message through LOG_INFO("[shader] ...").  Frame
+    /// command buffers begun through beginFrameCommandBuffer() then carry it.
+    void                              enableShaderLog();
+    /// Begins a frame command buffer; with a shader log state the buffer gets
+    /// MTL4::CommandBufferOptions with it, otherwise exactly beginCommandBuffer(allocator).
+    void beginFrameCommandBuffer(MTL4::CommandBuffer* cmd, const MTL4::CommandAllocator* allocator) const;
     [[nodiscard]] bool                familyForced() const { return forceApple9_; }
     [[nodiscard]] const char*         physicalFamilyName() const { return apple10_ ? "apple10" : (apple9_ ? "apple9" : "apple7"); }
     [[nodiscard]] const char*         effectiveFamilyName() const {
@@ -148,6 +157,8 @@ public:
     [[nodiscard]] const ResidencyManager& residency() const { return *residency_; }
     [[nodiscard]] u64 residencyGeneration() const { return residencyGeneration_; }
     [[nodiscard]] u64 commandBufferRebuilds() const { return commandBufferRebuilds_; }
+    /// beginFrame calls that found no drawable (the engine logs the total at exit; the per-frame warning is paced).
+    [[nodiscard]] u64 missingDrawables() const { return missingDrawables_; }
     /// Only for a completed, reusable stream. Invalidates MetalTools' cached
     /// heap references after resources leave residency; allocators stay pooled.
     void refreshCommandBuffer(MTL4::CommandBuffer *&buffer, u64 &generation);
@@ -244,6 +255,7 @@ private:
     std::array<u64, METAL_FRAMES_IN_FLIGHT> asyncDone_{}; // per slot
     u64                    lastAsyncDone_ = 0;
     MTL::Library*          library_     = nullptr;
+    MTL::LogState*         shaderLogState_ = nullptr; // F16-B0, owned (released in the destructor)
     MTL::SharedEvent*      frameEvent_  = nullptr;
     MTL::SharedEvent*      uploadEvent_ = nullptr;
     MTL4::CommandBuffer*   uploadCommandBuffer_ = nullptr;
@@ -253,6 +265,7 @@ private:
     std::array<MTL4::CommandBuffer*, METAL_FRAMES_IN_FLIGHT> commandBuffers_{};
     std::array<u64, METAL_FRAMES_IN_FLIGHT> commandBufferGenerations_{};
     u64 residencyGeneration_ = 0, uploadCommandGeneration_ = 0, commandBufferRebuilds_ = 0;
+    u64 missingDrawables_ = 0; // eighth review: beginFrame without a drawable
     // Objects released once frame `afterFrame` has completed: the frame being
     // recorded when deferRelease() was called, or -- between frames -- the
     // next one, which is conservative for every frame still in flight.

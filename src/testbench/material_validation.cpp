@@ -1,5 +1,8 @@
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
+#include "testbench/transparency_validation.h"
+#include "testbench/decal_validation.h"
+#include "testbench/particle_validation.h" // F16 ticket 35a
 #include "testbench/chess_fixture.h"
 #include "testbench/terrain_fixture.h"
 #include "renderer/gpu_scene.h"
@@ -875,6 +878,10 @@ const MaterialScenarioSpec& MaterialValidation::spec(std::string_view scenario) 
 float MaterialValidation::environmentRadiance(std::string_view scenario) {
     // F15.3 (ticket 13): the transmission scenarios share the --material-scenario option; their environment is declared there.
     if (TransmissionValidation::validScenario(scenario)) return TransmissionValidation::environmentRadiance(scenario);
+    // F16 ticket 04 (R11): a transparency-bench rig that declares an environment reports it like the transmission rigs.
+    if (TransparencyValidation::validScenario(scenario)) return TransparencyValidation::environmentRadiance(scenario);
+    if (DecalValidation::validScenario(scenario)) return DecalValidation::environmentRadiance(scenario); // F16 ticket 37: cost-decals declares 0.5
+    if (ParticleValidation::validScenario(scenario)) return ParticleValidation::environmentRadiance(scenario); // F16 ticket 35a: particles-lit-gi declares 0.5
     if (ChessFixture::validScenario(scenario)) return ChessFixture::environmentRadiance(scenario);
     if (TerrainFixture::validScenario(scenario)) return TerrainFixture::environmentRadiance(scenario);
     return validScenario(scenario) ? spec(scenario).environment : 0.0f;
@@ -1182,6 +1189,7 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
 void MaterialValidation::update(float, ECS& ecs) {
     if (toggleEvery_ == 0 || spheres_.empty()) return;
     if (++updates_ % toggleEvery_ != 0) return;
+    toggleEvent_ = true; // the engine records this frame as a switch event (F16 ticket 04)
     const u32 event = updates_ / toggleEvery_; // 1, 2, 3 ...
     auto edited = [&](u32 index, auto&& change) {
         auto& m = ecs.getComponent<MaterialComponent>(spheres_[index]); // mutable access marks the change

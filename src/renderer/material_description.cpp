@@ -41,12 +41,15 @@ bool featureActive(const MaterialDescription& d, MaterialFeature f) {
         case MaterialFeature::Anisotropy:   return d.anisotropy && d.anisotropy->strength > 0.0f;
         case MaterialFeature::Iridescence:  return d.iridescence && d.iridescence->factor > 0.0f;
         case MaterialFeature::Transmission: return d.transmission && d.transmission->factor > 0.0f;
-        case MaterialFeature::Volume:       return d.volume && d.volume->thickness > 0.0f;
+        case MaterialFeature::Volume: // F16 ticket 28: a scene-depth volume (a liquid) is active at any thickness hint
+            return d.volume && (d.volume->thickness > 0.0f || d.volume->thicknessSource == ThicknessSource::SceneDepth);
         case MaterialFeature::Subsurface:   return d.subsurface && d.subsurface->weight > 0.0f;
         case MaterialFeature::Layers:       return d.layers && !d.layers->layers.empty();
     }
     return false;
 }
+
+bool sceneDepthThickness(const MaterialDescription& d) { return d.volume && d.volume->thicknessSource == ThicknessSource::SceneDepth; }
 
 void lowerUnlit(MaterialDescription& d) {
     if (!d.base.unlit) return;
@@ -162,6 +165,11 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
     c.eachAtLeast("base.emissive", b.emissive, 0.0f);
     for (float e : b.emissive) c.finite("base.emissive", e);
     c.atLeast("base.alphaCutoff", b.alphaCutoff, 0.0f);
+    // F16 (ticket 06): glTF alphaMode: the cutoff exists for MASK only (Blend and Opaque carry none).
+    if (b.alphaCutoff > 0.0f && b.alphaMode != MaterialAlphaMode::Mask)
+        c.error("base.alphaCutoff " + std::to_string(b.alphaCutoff) + " requires base.alphaMode mask");
+    if (b.alphaMode == MaterialAlphaMode::Mask && !(b.alphaCutoff > 0.0f))
+        c.error("base.alphaMode mask requires base.alphaCutoff > 0");
 
     if (d.specular) {
         const SpecularBlock& s = *d.specular;
@@ -199,6 +207,8 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
         c.finite("volume.thickness", v.thickness);
         c.eachInRange("volume.attenuationColor", v.attenuationColor, 0.0f, 1.0f);
         if (!(v.attenuationDistance > 0.0f)) c.error("volume.attenuationDistance must be > 0 (or +inf)");
+        c.atLeast("volume.dispersion", v.dispersion, 0.0f); // F16 ticket 29: KHR_materials_dispersion, [0, +inf)
+        c.finite("volume.dispersion", v.dispersion);
     }
     if (d.subsurface) {
         const SubsurfaceBlock& s = *d.subsurface;
@@ -229,6 +239,14 @@ std::vector<std::string> validate(const MaterialDescription& d, u32 materialCoun
     if (d.subsurface && d.subsurface->weight > 0.0f && d.subsurface->mode == SubsurfaceMode::Volumetric &&
         !(d.volume && d.volume->thickness > 0.0f))
         c.error("volumetric subsurface requires a volume with thickness > 0");
+    // F16 (ticket 28): a scene-depth thickness (a liquid) needs an active transmission block; it is refused on a layer stack and with a
+    // volumetric subsurface block (the raster transport measures one refracting surface over the opaque scene).
+    if (sceneDepthThickness(d)) {
+        if (!featureActive(d, MaterialFeature::Transmission)) c.error("volume.thicknessSource scene-depth requires transmission");
+        if (d.layers) c.error("volume.thicknessSource scene-depth is refused on a layer stack");
+        if (d.subsurface && d.subsurface->mode == SubsurfaceMode::Volumetric)
+            c.error("volume.thicknessSource scene-depth is refused with a volumetric subsurface block");
+    }
 
     if (d.layers) {
         const LayerStack& stack = *d.layers;

@@ -1,0 +1,4 @@
+fat: slice 8: offset 3796251056 size 539162016
+fat: last offset: 3796251056 bytes (3.796 GB)
+fat: total: 4335413072 bytes (4.335 GB)
+fat: within budget (last offset below 3800000000)

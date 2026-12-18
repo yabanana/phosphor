@@ -1,0 +1,5 @@
+{
+ "class": "build-error",
+ "owner": "writer",
+ "signature_contains": "src/foo.cpp:12"
+}

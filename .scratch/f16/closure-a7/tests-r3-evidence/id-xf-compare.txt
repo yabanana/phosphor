@@ -1,0 +1,3 @@
+files compared: 78 identical 78 differing 0 missing 0
+  lit-textured-alpha1_xf-candidate_1@validate: identical 29 differing 0 missing 0
+  lit-textured-alpha1_xf-twin_1@validate: identical 49 differing 0 missing 0

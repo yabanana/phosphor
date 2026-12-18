@@ -1,0 +1,70 @@
+[soc] Apple M5 Max (Apple10, 40 GPU cores), macOS 27.3 26C5035r, power AC 100%, thermal nominal, IOReport ok, 1 benchmark(s) x 3 run(s)
+[soc] run 1: warm-up 0.56 s
+[soc] F16-S5 proc analytic pixel inputs (world, view depth): fragment vs compute max_abs 0 differing 0 / 8294400
+[soc] F16-S5 proc fog: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc gi: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc ray: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc CPU check: 518400 rays, 0 disagree, 625 ambiguous; shifted soup 18175 disagree
+[soc] F16-S5 proc cost fog  L1: 0.076 ms/layer (min 0.111), 0.04 ns/fragment (min 0.05)
+[soc] F16-S5 proc cost gi   L1: 0.318 ms/layer (min 0.326), 0.15 ns/fragment (min 0.16)
+[soc] F16-S5 proc cost ray  L1: 0.215 ms/layer (min 0.225), 0.10 ns/fragment (min 0.11)
+[soc] F16-S5 proc cost all  L1: 0.564 ms/layer (min 0.619), 0.27 ns/fragment (min 0.30)
+[soc] F16-S5 proc cost fog  L4: 0.056 ms/layer (min 0.072), 0.03 ns/fragment (min 0.03)
+[soc] F16-S5 proc cost gi   L4: 0.318 ms/layer (min 0.334), 0.15 ns/fragment (min 0.16)
+[soc] F16-S5 proc cost ray  L4: 0.204 ms/layer (min 0.213), 0.10 ns/fragment (min 0.10)
+[soc] F16-S5 proc cost all  L4: 0.561 ms/layer (min 0.570), 0.27 ns/fragment (min 0.27)
+[soc] F16-S5 fragment_lookups       ok          neg=pass    1.6 s  67 metrics  P-top -100% | apple10=true; no Apple10-only feature is used, one path; sponza skipped: missing /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/assets/sponza/Sponza.gltf (tools/fetch_sponza.py)
+[soc] run 2: warm-up 0.56 s
+[soc] F16-S5 proc analytic pixel inputs (world, view depth): fragment vs compute max_abs 0 differing 0 / 8294400
+[soc] F16-S5 proc fog: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc gi: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc ray: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc CPU check: 518400 rays, 0 disagree, 625 ambiguous; shifted soup 18175 disagree
+[soc] F16-S5 proc cost fog  L1: 0.054 ms/layer (min 0.062), 0.03 ns/fragment (min 0.03)
+[soc] F16-S5 proc cost gi   L1: 0.320 ms/layer (min 0.294), 0.15 ns/fragment (min 0.14)
+[soc] F16-S5 proc cost ray  L1: 0.219 ms/layer (min 0.192), 0.11 ns/fragment (min 0.09)
+[soc] F16-S5 proc cost all  L1: 0.554 ms/layer (min 0.558), 0.27 ns/fragment (min 0.27)
+[soc] F16-S5 proc cost fog  L4: 0.063 ms/layer (min 0.061), 0.03 ns/fragment (min 0.03)
+[soc] F16-S5 proc cost gi   L4: 0.317 ms/layer (min 0.310), 0.15 ns/fragment (min 0.15)
+[soc] F16-S5 proc cost ray  L4: 0.197 ms/layer (min 0.202), 0.10 ns/fragment (min 0.10)
+[soc] F16-S5 proc cost all  L4: 0.556 ms/layer (min 0.557), 0.27 ns/fragment (min 0.27)
+[soc] F16-S5 fragment_lookups       ok          neg=pass    1.3 s  67 metrics  P-top -100% | apple10=true; no Apple10-only feature is used, one path; sponza skipped: missing /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/assets/sponza/Sponza.gltf (tools/fetch_sponza.py)
+[soc] run 3: warm-up 0.56 s
+[soc] F16-S5 proc analytic pixel inputs (world, view depth): fragment vs compute max_abs 0 differing 0 / 8294400
+[soc] F16-S5 proc fog: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc gi: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc ray: fragment vs compute max_abs 0 max_rel 0 differing 0 / 8294400
+[soc] F16-S5 proc CPU check: 518400 rays, 0 disagree, 625 ambiguous; shifted soup 18175 disagree
+[soc] F16-S5 proc cost fog  L1: 0.080 ms/layer (min 0.064), 0.04 ns/fragment (min 0.03)
+[soc] F16-S5 proc cost gi   L1: 0.324 ms/layer (min 0.314), 0.16 ns/fragment (min 0.15)
+[soc] F16-S5 proc cost ray  L1: 0.222 ms/layer (min 0.188), 0.11 ns/fragment (min 0.09)
+[soc] F16-S5 proc cost all  L1: 0.560 ms/layer (min 0.558), 0.27 ns/fragment (min 0.27)
+[soc] F16-S5 proc cost fog  L4: 0.058 ms/layer (min 0.061), 0.03 ns/fragment (min 0.03)
+[soc] F16-S5 proc cost gi   L4: 0.320 ms/layer (min 0.323), 0.15 ns/fragment (min 0.16)
+[soc] F16-S5 proc cost ray  L4: 0.201 ms/layer (min 0.214), 0.10 ns/fragment (min 0.10)
+[soc] F16-S5 proc cost all  L4: 0.561 ms/layer (min 0.572), 0.27 ns/fragment (min 0.28)
+[soc] F16-S5 fragment_lookups       ok          neg=pass    1.3 s  67 metrics  P-top -100% | apple10=true; no Apple10-only feature is used, one path; sponza skipped: missing /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/assets/sponza/Sponza.gltf (tools/fetch_sponza.py)
+[soc] results: /Users/danielsan/Documents/phosphor/.claude/worktrees/phase-f16/bench/results/f16-spike/quiet-20261119/F16-S5.json
+[soc]    F16-S5 proc.ms.base.L1: CV between runs 3.1%
+[soc]    F16-S5 proc.ms.fog.L1: CV between runs 7.2%
+[soc]    F16-S5 proc.ms.base.L4: CV between runs 3.2%
+[soc]    F16-S5 proc.ms.fog.L4: CV between runs 4.4%
+[soc]    F16-S5 proc.cost.fog.L1.ms_per_layer_median: CV between runs 19.7%
+[soc]    F16-S5 proc.cost.fog.L1.ms_per_layer_min: CV between runs 35.0%
+[soc]    F16-S5 proc.cost.fog.L1.ns_per_fragment_median: CV between runs 19.7%
+[soc]    F16-S5 proc.cost.fog.L1.ns_per_fragment_min: CV between runs 35.0%
+[soc]    F16-S5 proc.cost.gi.L1.ms_per_layer_min: CV between runs 5.2%
+[soc]    F16-S5 proc.cost.gi.L1.ns_per_fragment_min: CV between runs 5.2%
+[soc]    F16-S5 proc.cost.ray.L1.ms_per_layer_min: CV between runs 10.0%
+[soc]    F16-S5 proc.cost.ray.L1.ns_per_fragment_min: CV between runs 10.0%
+[soc]    F16-S5 proc.cost.all.L1.ms_per_layer_min: CV between runs 6.1%
+[soc]    F16-S5 proc.cost.all.L1.ns_per_fragment_min: CV between runs 6.1%
+[soc]    F16-S5 proc.cost.fog.L4.ms_per_layer_median: CV between runs 5.7%
+[soc]    F16-S5 proc.cost.fog.L4.ms_per_layer_min: CV between runs 9.3%
+[soc]    F16-S5 proc.cost.fog.L4.ns_per_fragment_median: CV between runs 5.7%
+[soc]    F16-S5 proc.cost.fog.L4.ns_per_fragment_min: CV between runs 9.3%
+[soc]    F16-S5 proc.cost.gi.L4.ms_per_layer_min: CV between runs 3.6%
+[soc]    F16-S5 proc.cost.gi.L4.ns_per_fragment_min: CV between runs 3.6%
+[soc]    F16-S5 proc.cost.ray.L4.ms_per_layer_min: CV between runs 3.2%
+[soc]    F16-S5 proc.cost.ray.L4.ns_per_fragment_min: CV between runs 3.2%
+[soc]    F16-S5 proc.base.L4_over_L1: CV between runs 2.5%

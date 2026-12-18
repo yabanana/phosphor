@@ -1,0 +1,68 @@
+{
+  "generator": "MetalFramework",
+  "version": {
+    "major": 0,
+    "minor": 1,
+    "sub_minor": 0
+  },
+  "libraries": [
+    {
+      "label": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+      "path": "/private/tmp/claude-501/-Users-danielsan-Documents-phosphor/1597acae-cc91-42e7-b254-a2edb4a749ce/scratchpad/probe-13b-tt/phosphor.metallib"
+    }
+  ],
+  "function_descriptors": {
+    "library_function_descriptors": [
+      {
+        "label": "27C9FE29975A3769A75A569237DD000000000000000000000000000000000000",
+        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+        "name": "transparency_vs"
+      },
+      {
+        "label": "27C9FE29975A3769A75A56912D80469D37DD0000000000000000000000000000",
+        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+        "name": "transparency_unlit_fs"
+      }
+    ],
+    "specialized_function_descriptors": [
+      {
+        "constant_values": [],
+        "function_descriptor": "fnd:27C9FE29975A3769A75A569237DD000000000000000000000000000000000000",
+        "label": "332C9A003D6533283D6593C64EDD000000000000000000000000000000000000"
+      },
+      {
+        "constant_values": [
+          {
+            "id": {
+              "data": 28
+            },
+            "id_type": "FunctionConstantIndex",
+            "value": {
+              "data": 9
+            },
+            "value_type": "ConstantUInt"
+          }
+        ],
+        "function_descriptor": "fnd:27C9FE29975A3769A75A56912D80469D37DD0000000000000000000000000000",
+        "label": "332C9A003D6533283D6593C647531826AEDD0000000000000000000000000000"
+      }
+    ]
+  },
+  "pipeline_descriptors": {
+    "compute_pipeline_descriptors": [],
+    "tile_render_pipeline_descriptors": [],
+    "render_pipeline_descriptors": [
+      {
+        "color_attachments": [
+          {
+            "pixel_format": "RGBA16Float"
+          }
+        ],
+        "vertex_function_descriptor": "fnd:332C9A003D6533283D6593C64EDD000000000000000000000000000000000000",
+        "fragment_function_descriptor": "fnd:332C9A003D6533283D6593C647531826AEDD0000000000000000000000000000",
+        "support_indirect_command_buffers": "Enabled"
+      }
+    ],
+    "mesh_render_pipeline_descriptors": []
+  }
+}

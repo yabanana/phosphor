@@ -151,6 +151,20 @@ static bool shadowTransmitCaster(constant GPUShadowParams& p,const device GPUMat
     const device GPUMaterial& m=materials[materialIndex];
     return shadowCasterTransmissive(m.flags,m.extensionIndex,m.alphaCutoff);
 }
+// F16 ticket 18b (decision 10): a blended caster (MATERIAL_FLAG_BLEND, shadowCasterCoverage) is never in the CSM depth maps, also while the
+// transmittance map is inactive (it then casts no CSM shadow); while the map is active it draws its coverage ln(1 - a) into it
+// (shadowCoverageLn).  The SHD-2 control SHADOW_CORRUPT_BLEND_DEPTH (--debug-transparency-corrupt caster-opaque) restores the F15 rule.
+// Reached only from the lines marked 18B-BRANCH: without them this module compiles to its F15 IR (gate 18B-BASE-AIR).
+static bool shadowCoverageCaster(constant GPUShadowParams& p,const device GPUMaterial* materials,uint materialIndex) {
+    return p.corruption!=SHADOW_CORRUPT_BLEND_DEPTH && materialIndex<p.materialCount && shadowCasterCoverage(materials[materialIndex].flags);
+}
+// F16 ticket 18b: the transmit stages also draw a blended caster of the cascade while the map is active (the validity tests of the depth
+// stages: cascade bit, valid, casting, the draw's mesh; then shadowCoverageCaster).
+static bool shadowCoverageDraw(constant GPUShadowParams& p,const device uint* casterFlags,uint slot,const device GPUInstance& i,
+                               const device GPUMaterial* materials) {
+    return (p.flags&SHADOW_FLAG_TRANSMITTANCE_MAP) && (casterFlags[slot]&(1u<<p.cascadeIndex)) && (i.flags&INSTANCE_FLAG_VALID) &&
+           (i.flags&2u) && i.meshIndex==p.pad && i.meshIndex<p.meshCount && shadowCoverageCaster(p,materials,i.materialIndex);
+}
 vertex ShadowDepthOut shadow_depth_vertex(uint vertexId [[vertex_id]],uint instanceID [[instance_id]],
     constant GPUShadowParams& p [[buffer(1)]],const device GPUInstance* instances [[buffer(3)]],
     const device GPUVertex* vertices [[buffer(6)]],const device uint* casterFlags [[buffer(14)]],
@@ -162,6 +176,7 @@ vertex ShadowDepthOut shadow_depth_vertex(uint vertexId [[vertex_id]],uint insta
     if(!(casterFlags[slot]&(1u<<p.cascadeIndex)) || i.materialIndex>=p.materialCount ||
         !(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&2u) || i.meshIndex!=p.pad ||
         shadowTransmitCaster(p,materials,i.materialIndex)) return invalid;
+    if(shadowCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH
     return shadowDepthVertex(vertices[vertexId],i,p); // host passes mesh vertexOffset as baseVertex
 }
 
@@ -182,6 +197,7 @@ using ShadowDepthMesh=metal::mesh<ShadowDepthOut,void,MESHLET_MESH_GROUP,MESHLET
         valid=(i.flags&INSTANCE_FLAG_VALID) && (i.flags&2u) && i.meshIndex==p.pad &&
               i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && (casterFlags[slot]&(1u<<p.cascadeIndex)) &&
               !shadowTransmitCaster(p,materials,i.materialIndex);
+        valid=valid&&!shadowCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH
         if(valid) {
             const device GPUMeshInfo& mesh=meshes[i.meshIndex];
             valid=meshlet>=mesh.meshletOffset && meshlet-mesh.meshletOffset<mesh.meshletCount;
@@ -232,6 +248,7 @@ vertex ShadowDepthOutVC shadow_depth_vertex_vc(uint vertexId [[vertex_id]],uint 
     if(!(casterFlags[slot]&(1u<<p.cascadeIndex)) || i.materialIndex>=p.materialCount ||
         !(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&2u) || i.meshIndex!=p.pad ||
         shadowTransmitCaster(p,materials,i.materialIndex)) return invalid;
+    if(shadowCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH
     return shadowVC(shadowDepthVertex(vertices[vertexId],i,p),p.vertexColors[vertexId]); // host passes mesh vertexOffset as baseVertex
 }
 [[mesh]] void shadow_depth_mesh_vc(ShadowDepthMeshVC out,uint tid [[thread_index_in_threadgroup]],
@@ -248,6 +265,7 @@ vertex ShadowDepthOutVC shadow_depth_vertex_vc(uint vertexId [[vertex_id]],uint 
         valid=(i.flags&INSTANCE_FLAG_VALID) && (i.flags&2u) && i.meshIndex==p.pad &&
               i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && (casterFlags[slot]&(1u<<p.cascadeIndex)) &&
               !shadowTransmitCaster(p,materials,i.materialIndex);
+        valid=valid&&!shadowCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH
         if(valid) {
             const device GPUMeshInfo& mesh=meshes[i.meshIndex];
             valid=meshlet>=mesh.meshletOffset && meshlet-mesh.meshletOffset<mesh.meshletCount;
@@ -304,6 +322,7 @@ vertex ShadowTransmitOut shadow_transmit_vertex(uint vertexId [[vertex_id]],uint
     ShadowTransmitOut invalid{}; invalid.position=float4(2,2,0,1);
     if(slot>=p.slotCount || p.cascadeIndex>=4) return invalid;
     const device GPUInstance& i=instances[slot];
+    if(shadowCoverageDraw(p,casterFlags,slot,i,materials)) return shadowTransmitVertexOut(vertices[vertexId],i,p); // 18B-BRANCH
     if(!(casterFlags[slot]&(1u<<p.cascadeIndex)) || i.materialIndex>=p.materialCount ||
         !(i.flags&INSTANCE_FLAG_VALID) || !(i.flags&2u) || i.meshIndex!=p.pad ||
         !shadowTransmitCaster(p,materials,i.materialIndex)) return invalid;
@@ -324,6 +343,7 @@ using ShadowTransmitMesh=metal::mesh<ShadowTransmitOut,void,MESHLET_MESH_GROUP,M
         valid=(i.flags&INSTANCE_FLAG_VALID) && (i.flags&2u) && i.meshIndex==p.pad &&
               i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && (casterFlags[slot]&(1u<<p.cascadeIndex)) &&
               shadowTransmitCaster(p,materials,i.materialIndex);
+        valid=valid||shadowCoverageDraw(p,casterFlags,slot,i,materials); // 18B-BRANCH
         if(valid) {
             const device GPUMeshInfo& mesh=meshes[i.meshIndex];
             valid=meshlet>=mesh.meshletOffset && meshlet-mesh.meshletOffset<mesh.meshletCount;
@@ -341,14 +361,43 @@ using ShadowTransmitMesh=metal::mesh<ShadowTransmitOut,void,MESHLET_MESH_GROUP,M
         out.set_index(3u*tid,triangles[base]); out.set_index(3u*tid+1u,triangles[base+1u]); out.set_index(3u*tid+2u,triangles[base+2u]);
     }
 }
+// F16 ticket 18b (decision 10): the transmittance-map entry of a blended caster's fragment: ln(1 - a) in the three channels (grey: no Fresnel,
+// no tint, no medium, both faces alike) and its depth in alpha (the map's maximum keeps the nearest layer).  a = base alpha x base-colour
+// texture alpha (level 0, the slot's transform) x the layer coverage: the alpha arithmetic of shadow_depth_fragment without the cutoff, the
+// raster form of rtCoverageAlpha (shaders/rt_intersections.metal) at level 0 and without COLOR_0 (support id
+// csm_coverage_of_blended_casters_ignores_color0_alpha, ticket 03).  a <= 0 adds nothing (the neutral element of the sum and of the maximum;
+// a NaN too as intended, not guaranteed under fast maths, as rtBlendHit); a >= 1 leaves T = 1e-6 (the floor of the logarithm).
+static float4 shadowCoverageLn(const device GPUMaterial& m,const device GPUMaterial* materials,const device RtTextureHandle* textures,
+                               const device GPUMaterialExtRecord* extensions,ShadowTransmitOut in) {
+    float alpha=m.baseColor[3];
+    if(m.baseColorTex!=INVALID_TEXTURE_INDEX) alpha*=float(half(textures[m.baseColorTex].tex.sample(kRtAlphaSampler,texXfSlotUv(extensions,m.flags,m.textureTransformIndex,TT_SLOT_BASE_COLOR,in.uv),level(0)).a));
+    alpha*=layerCoverage<RtTextureHandle,LayerAlphaLevel0>(m,materials,textures,in.uv,float2(0.0f),float2(0.0f),extensions); // F15.4 (ticket 23)
+    if(!(alpha>0.0f)) return float4(0.0f);
+    return float4(float3(log(max(1.0f-alpha,1e-6f))),in.position.z);
+}
+// F16 ticket 44a (inherited defect D01): the cut-out test of a transmissive AND alpha-masked caster in the transmittance map, true for a
+// texel below the cutoff: such a texel does not exist for the sun (it adds nothing, T = 1), as for the transmittance ray of rt_alpha_generic
+// (F15 ticket 14 closure); a texel at or above the cutoff is a glass surface like any other.  The alpha arithmetic of shadow_depth_fragment
+// (base alpha x base-colour texture alpha at level 0 through the slot's transform x the layer coverage) without COLOR_0: the transmit
+// pipelines have no vertex-colour twin (support id csm_transmittance_map_ignores_color0_alpha, ticket 44b).  Reached only from the line
+// marked 44A-BRANCH, after the derivatives of the fragment (gate 44A-BASE-AIR).
+static bool shadowTransmitCutOut(const device GPUMaterial& m,const device GPUMaterial* materials,const device RtTextureHandle* textures,
+                                 const device GPUMaterialExtRecord* extensions,ShadowTransmitOut in) {
+    float alpha=m.baseColor[3];
+    if(m.baseColorTex!=INVALID_TEXTURE_INDEX) alpha*=float(half(textures[m.baseColorTex].tex.sample(kRtAlphaSampler,texXfSlotUv(extensions,m.flags,m.textureTransformIndex,TT_SLOT_BASE_COLOR,in.uv),level(0)).a));
+    alpha*=layerCoverage<RtTextureHandle,LayerAlphaLevel0>(m,materials,textures,in.uv,float2(0.0f),float2(0.0f),extensions); // F15.4 (ticket 23)
+    return alpha<m.alphaCutoff;
+}
 fragment float4 shadow_transmit_fragment(ShadowTransmitOut in [[stage_in]],bool frontFacing [[front_facing]],
     constant GPUShadowParams& p [[buffer(1)]],const device GPUMaterial* materials [[buffer(16)]],
     const device RtTextureHandle* textures [[buffer(17)]],const device GPUMaterialExtRecord* extensions [[buffer(22)]]) {
     const device GPUMaterial& m=materials[in.material];
+    if(p.corruption!=SHADOW_CORRUPT_BLEND_DEPTH && shadowCasterCoverage(m.flags)) return shadowCoverageLn(m,materials,textures,extensions,in); // 18B-BRANCH
     float3 n=cross(dfdx(in.world),dfdy(in.world));
     const float len2=dot(n,n);
     if(!(len2>1e-30f)) return float4(0); // a degenerate triangle: the neutral element of the sum and of the maximum
     n*=rsqrt(len2);
+    if(m.alphaCutoff>0 && shadowTransmitCutOut(m,materials,textures,extensions,in)) discard_fragment(); // 44A-BRANCH
     const float3 light=normalize(float3(p.lightDirection[0],p.lightDirection[1],p.lightDirection[2]));
     const float cosine=abs(dot(n,light));
     const bool entry=shadowTransmitEntry(frontFacing,in.mirrored!=0u);
@@ -389,6 +438,30 @@ static float shadowMapRead(depth2d<float,access::sample> map0,depth2d<float,acce
         default: return map3.sample(smp,uv);
     }
 }
+// F16.46 (closure attempt 7, WP CSM): one nearest tap with the receiver-plane depth.  `at` (inside [0,1]) falls in one texel; it is read by integer
+// coordinates (a sampler's rounding of a coordinate on a texel border must not decide which texel the plane is carried to) and the receiver's
+// depth is raised to that texel's centre along the receiver's own plane, where the map stored the depth of that plane (shadowPlaneTapVisible,
+// renderer/shadow_math.h; a carry that would lower the depth is dropped).  `stored` returns the texel's depth.  Without `planar` (scenes with the
+// F15.1 filter bias, and --debug-csm-plane off, the negative control) it is the F15 tap: the sampler's nearest texel against the receiver's depth
+// at its own uv.
+static bool shadowPlaneTap(depth2d<float,access::sample> map0,depth2d<float,access::sample> map1,
+                           depth2d<float,access::sample> map2,depth2d<float,access::sample> map3,uint cascade,bool planar,
+                           float2 at,float2 uv,float receiverDepth,float dzdu,float dzdv,float bias,thread float& stored) {
+    if(!planar) {
+        stored=shadowMapRead(map0,map1,map2,map3,at,cascade);
+        return shadowDepthVisible(receiverDepth,stored,bias);
+    }
+    const float size=float(map0.get_width());
+    const float2 texel=clamp(floor(at*size),float2(0),float2(size-1));
+    const float2 centre=(texel+0.5f)/size;
+    switch(cascade) {
+        case 0: stored=map0.read(uint2(texel)); break;
+        case 1: stored=map1.read(uint2(texel)); break;
+        case 2: stored=map2.read(uint2(texel)); break;
+        default: stored=map3.read(uint2(texel)); break;
+    }
+    return shadowPlaneTapVisible(receiverDepth,dzdu,dzdv,centre.x-uv.x,centre.y-uv.y,stored,bias);
+}
 static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShadowParams& p,
                          depth2d<float,access::sample> map0,depth2d<float,access::sample> map1,
                          depth2d<float,access::sample> map2,depth2d<float,access::sample> map3,uint seed) {
@@ -401,6 +474,24 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     if(any(uv<0)||any(uv>1)||clip.z<0||clip.z>1) return 1;
     const float slope=sqrt(max(0.0f,1-dot(normal,light)*dot(normal,light)))/max(abs(dot(normal,light)),0.2f);
     const float bias=(c.biasWorld+c.texelWorld*slope*0.25f)/max(c.depthRange,1e-6f);
+    // F16.46 (closure attempt 7, WP CSM, decision D11): the F15 rule compared the receiver's depth at its own uv with a quarter-texel slope bias: a
+    // tilted receiver that is also a caster (the floor) lies up to 0.7071 texel * slope nearer the sun at the texel centre than at its own uv, so
+    // about half of the nearest taps (the blocker search's too) read the floor as its own blocker and the sun mask banded 0.52..1.0 along the texel
+    // grid.  The tap now raises the receiver's depth to the texel centre along the receiver's plane (a one-sided carry, shadowPlaneTapVisible): exact on a
+    // plane whatever the bias, and, tap by tap, it can only light a tap, never darken one the F15 rule lit (a two-sided carry darkened curved receivers:
+    // ToyCar +0.037 code of mean distance to the RT sun, up to 148 codes).  The pixel is another matter: the PCSS penumbra estimate below changes because
+    // self-blockers no longer count, so a pixel near an occluder's penumbra can read darker than under F15 (the more correct value).  SCOPE (scene
+    // level, shadowPlaneCarryActive): scenes with the F15.1 receiver-plane filter bias (a transmittance map or feature casters, `featured`, below: one
+    // feature caster anywhere selects it for every receiver) keep that bias and the F15 tap unchanged.  Carrying on top of that bias too was measured
+    // (all nine Khronos models change, 32 .. 5426 px, ABeautifulGame +12e-4, Anisotropy +11e-4, ToyCar +4e-4 codes further from the RT sun than F15) and
+    // rejected: the bounded residual is the bias alone leaving ~3 % of the taps of a lit plane shadowed under a high sun at cascade 0.  The rule flips
+    // at runtime, so the host keys the shadow history on shadowTapRuleKey.  SHADOW_FLAG_PLANE_IGNORED (--debug-csm-plane off) restores the F15 tap
+    // everywhere (negative control).
+    const bool featured=(p.flags&(SHADOW_FLAG_TRANSMITTANCE_MAP|SHADOW_FLAG_RECEIVER_PLANE_BIAS))!=0u;
+    const bool planar=shadowPlaneCarryActive(p.flags);
+    const float nLight=dot(normal,light);
+    const float dzdu=planar?shadowCascadePlaneDzDu(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
+    const float dzdv=planar?shadowCascadePlaneDzDv(p.cascades[cascade],normal.x,normal.y,normal.z,nLight):0.0f;
     const float receiverDistance=(1-clip.z)*c.depthRange;
     const float searchWorld=receiverDistance*tan(p.lightDirection[3]);
     const float searchUv=min(searchWorld/(2*c.radius),0.25f);
@@ -410,8 +501,8 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     for(uint s=0;s<searchCount;++s) {
         const float2 at=uv+shadowDisk(s,searchCount,rotation)*searchUv;
         if(any(at<0)||any(at>1)) continue;
-        const float d=shadowMapRead(map0,map1,map2,map3,at,cascade);
-        if(!shadowDepthVisible(clip.z,d,bias)) { blockerDistance+=(1-d)*c.depthRange; blockers+=1; }
+        float d;
+        if(!shadowPlaneTap(map0,map1,map2,map3,cascade,planar,at,uv,clip.z,dzdu,dzdv,bias,d)) { blockerDistance+=(1-d)*c.depthRange; blockers+=1; }
     }
     if(blockers==0) return 1;
     const float penumbra=shadowPenumbraWorld(receiverDistance,blockerDistance/blockers,p.lightDirection[3]);
@@ -419,13 +510,14 @@ static float shadowPcss(float3 point,float3 normal,uint cascade,constant GPUShad
     // F15.1 (ticket 15): with a transmittance map the filter taps use a receiver-plane bias: a tilted receiver that is also a caster (a large floor)
     // has a stored depth that differs from the receiver's by the filter radius times the slope (plus the nearest-texel quantisation), which the
     // fixed slope term (a quarter texel) does not cover: the taps then self-shadow in bands along the texel grid (measured 0.82-0.95 of the lit
-    // floor on the pane fixtures).  Without the map the bias stays as before (every CSM scene without transmissive casters is unchanged).
+    // floor on the pane fixtures).  Without the map the carry above replaces it (F16.46); the stored F15 behaviour of featured scenes is unchanged.
     float filterBias=bias;
-    if(p.flags&(SHADOW_FLAG_TRANSMITTANCE_MAP|SHADOW_FLAG_RECEIVER_PLANE_BIAS)) filterBias=bias+(max(penumbra,c.texelWorld*0.5f)+c.texelWorld*0.25f)*slope/max(c.depthRange,1e-6f);
+    if(featured) filterBias=bias+(max(penumbra,c.texelWorld*0.5f)+c.texelWorld*0.25f)*slope/max(c.depthRange,1e-6f);
     float visible=0;
     for(uint s=0;s<filterCount;++s) {
         const float2 at=uv+shadowDisk(s,filterCount,rotation)*radiusUv;
-        visible+=any(at<0)||any(at>1)?1.0f:float(shadowDepthVisible(clip.z,shadowMapRead(map0,map1,map2,map3,at,cascade),filterBias));
+        float d;
+        visible+=any(at<0)||any(at>1)?1.0f:float(shadowPlaneTap(map0,map1,map2,map3,cascade,planar,at,uv,clip.z,dzdu,dzdv,filterBias,d));
     }
     return visible/float(filterCount);
 }
@@ -513,7 +605,7 @@ static float3 shadowSolarSample(float3 light,float angularRadius,float u,float v
 }
 // F15 ticket 24: one body, two kernels.  `shadow_sun_rt` (RtPayload, rt_alpha_generic) traces the transmittance of the coloured casters;
 // `shadow_sun_rt_lite` (RtPayloadLite, rt_alpha_lite) is for a scene without transmissive materials and traces the same any-hit ray with
-// the 16-byte payload (the 124-byte one alone costs 0.06 ms on Sponza D2, docs/opt-log.md): its transmittance is 1, and the spike counters stay 0.
+// the 16-byte payload (the full RtPayload alone cost 0.06 ms on Sponza D2, docs/opt-log.md): its transmittance is 1, and the spike counters stay 0.
 template<typename Payload>
 static void shadowSunRt(instance_acceleration_structure as,
     constant GPUShadowParams& p,const device GPUShadowSurface* surfaces,
@@ -643,7 +735,7 @@ kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
     if(pixel.x>=p.width || pixel.y>=p.height) return;
     const GPUShadowSurface s=surfaces[pixel.y*p.width+pixel.x];
     const float4 center=input.read(pixel);
-    float3 sum=center.xyz;float weight=1;
+    float3 sum=center.xyz,lo=center.xyz,hi=center.xyz;float weight=1;
     if(s.valid) for(int y=-1;y<=1;++y) for(int x=-1;x<=1;++x) {
         if(x==0&&y==0) continue;
         const int2 n=int2(pixel)+int2(x,y);
@@ -653,9 +745,14 @@ kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
         const float distance=length(shadowPoint(q)-shadowPoint(s));
         const float varianceStrength=saturate(max(center.w,0.0f)*16.0f);
         const float w=exp(-distance/max(p.temporalPositionThreshold*4,1e-5f))*mix(0.125f,0.5f,varianceStrength);
-        sum+=input.read(uint2(n)).xyz*w; weight+=w;
+        const float3 v=input.read(uint2(n)).xyz;
+        sum+=v*w; weight+=w; lo=min(lo,v); hi=max(hi,v);
     }
-    output.write(float4(sum/weight,center.w),pixel);
+    // F16.46 (closure attempt 7, WP EXCL, D11): a weighted mean lies in [min, max] of its samples, but the fast-maths division
+    // may leave that range by an ulp and the RGBA16Float write truncates, so an all-one neighbourhood read 1 - 2^-11.
+    // Only the CSM chain: the RT chain's lit pixels keep the fast-maths result they always had (the corpus C0 / C1 identity gates are byte exact).
+    const float3 mean=sum/weight;
+    output.write(float4((p.flags&SHADOW_FLAG_CSM)?clamp(mean,lo,hi):mean,center.w),pixel);
 }
 
 kernel void shadow_contact(constant GPUShadowParams& p [[buffer(1)]],

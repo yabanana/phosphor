@@ -180,6 +180,13 @@ static void resolveVisibilityPixel(constant FrameConstants &frame, const device 
     surface.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); // ticket 13: the thickness hint in world units
     const float3 eye = float3(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
     surface.frontFacing = dot(cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz), eye - surface.worldPos) > 0;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = pixel;
+        surface.instanceSlot = candidate.slot;
+        surface.geometricNormal = cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz);
+    }
+#endif
     const ShadingResult value = reuse ? cached : shadeSurface(surface, frame, materials, lights, textures, false,
                                                               sunVisibility, sunIndex, replaceLocal, localDirect, useGI, irradiance,omitSpecularAmbient,physicalGI,externalDiffuse,environment,sunAngularRadius,useGIBack,irradianceBack);
     cached = value;
@@ -504,6 +511,13 @@ kernel void material_lighting_guides(
     surface.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); // ticket 13: the thickness hint in world units
     const float3 eye = float3(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
     surface.frontFacing = dot(cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz), eye - surface.worldPos) > 0;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = pixel;
+        surface.instanceSlot = candidate.slot;
+        surface.geometricNormal = cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz);
+    }
+#endif
     const ShadingResult value=shadeSurface(surface,frame,materials,lights,textures,false);
     GPUDISurface guide{};const GPUShadowSurface geometric=geometry[index];
     for(uint c=0;c<3;++c) {
@@ -512,9 +526,39 @@ kernel void material_lighting_guides(
         guide.viewDirection[c]=normalize(eye-surface.worldPos)[c];
     }
     guide.depth=geometric.viewDepth;guide.roughness=value.roughness;guide.metallic=value.metallic;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the guide's material revision carries the decal key (decal module only)
+    guide.materialRevision=decalMaterialRevision(di.historyEpoch,value.decalKey);guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);
+#else
     guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);
+#endif
     guide.pad[1]=packEmission(value.emission.x,value.emission.y,value.emission.z);
     output[index]=guide;
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 39: --debug-decals-corrupt quad-derivatives (DECALS bit 9, test only): 2x2-quad UV differences
+    if ((kDecals & DECALS_DEBUG_QUAD_DERIVATIVES) != 0u && frame.decalFrame != nullptr) {
+        const device GPUDecalFrame& qf = frame.decalFrame[0];
+        const uint2 quadX = uint2(min(pixel.x ^ 1u, p.width - 1u), pixel.y);
+        const uint2 quadY = uint2(pixel.x, min(pixel.y ^ 1u, p.height - 1u));
+        const GPUShadowSurface sx = geometry[quadX.y * p.width + quadX.x];
+        const GPUShadowSurface sy = geometry[quadY.y * p.width + quadY.x];
+        const DecalVec3 qp = {surface.worldPos.x, surface.worldPos.y, surface.worldPos.z};
+        const DecalVec3 qx = {sx.position[0], sx.position[1], sx.position[2]};
+        const DecalVec3 qy = {sy.position[0], sy.position[1], sy.position[2]};
+        const DecalPositionGradients qg = decalQuadGradients(qp, qx, sx.valid, qy, sy.valid);
+        DecalTextureFetch qfetch;
+        qfetch.table = textures;
+        const DecalApplyResult qr = decalApply(qf.decals, qf.count, decalMaskAt(qf.tileMasks, qf.tilesX, qf.tilesY, pixel.x, pixel.y), qp,
+                                               decalFactorSurface(materials[instance.materialIndex]), false, qg, qf.mipScale, qfetch);
+        if (qr.applied != 0u) {
+            guide.albedo[0] = qr.surface.r;
+            guide.albedo[1] = qr.surface.g;
+            guide.albedo[2] = qr.surface.b;
+            guide.roughness = qr.surface.roughness;
+            guide.metallic = qr.surface.metallic;
+            guide.pad[0] = as_type<uint>(qr.surface.occlusion);
+            output[index] = guide;
+        }
+    }
+#endif
     if(kMaterialFeatures!=0u)lobeGuide[index]=lobeGuideRecord(value,di.flags);
     const float3 objectPoint=float3(v0.px,v0.py,v0.pz)*weights.x+float3(v1.px,v1.py,v1.pz)*weights.y+float3(v2.px,v2.py,v2.pz)*weights.z;
     const device GPUInstance& old=previousInstances[candidate.slot];

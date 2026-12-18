@@ -1,0 +1,49 @@
+{
+  "binary": "/Users/danielsan/Documents/phosphor/.claude/worktrees/agent-afd151ba5ec177459/build/new-r2/phosphor",
+  "keys": {
+    "lit-textured-alpha1/xf-candidate=1": {
+      "exit": 0,
+      "exit_marker": 0,
+      "misses": [
+        "Forward v6",
+        "Visibility raster",
+        "visibility_resolve"
+      ],
+      "miss_lines": 6,
+      "pfm_sha256": "1f7ffcbf75b63bdc9bbb008da7cd5e3ee23d93367398d725b9c944f90b61ea3a",
+      "ok": true
+    },
+    "lit-textured-alpha1/xf-twin=1": {
+      "exit": 0,
+      "exit_marker": 0,
+      "misses": [
+        "Forward v6",
+        "Visibility raster",
+        "visibility_resolve"
+      ],
+      "miss_lines": 6,
+      "pfm_sha256": "eaf4b25dca36b49fb408f46b0862b4fb0953b54b5dc6ecd5cfcc5f73804f97fc",
+      "ok": true
+    },
+    "lit-textured-alpha1/tt-twin=1": {
+      "exit": 0,
+      "exit_marker": 0,
+      "misses": [
+        "Forward v6",
+        "Visibility raster",
+        "visibility_resolve"
+      ],
+      "miss_lines": 6,
+      "pfm_sha256": "782e4bbc97e9c6896b9294733504be84062220fa1849033271e87127e4b23353",
+      "ok": true
+    },
+    "lit-textured-alpha1/tt-plain=1": {
+      "exit": 0,
+      "exit_marker": 0,
+      "misses": [],
+      "miss_lines": 0,
+      "pfm_sha256": "141dea3762748caac08fd7f6683e8947569f6ca2d0f2472d60787a011eda1fcf",
+      "ok": true
+    }
+  }
+}

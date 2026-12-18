@@ -1,10 +1,8 @@
 #include "atmosphere_common.h"
 #include "gi_common.h"
 #include "renderer/fog_gi.h"
+#include "fog_lookup.h" // F16 ticket 17: fogSlice, fogIndex, fogRay and fogPrefix (moved verbatim, shared with the Transparency pass)
 
-static float fogSlice(float normalized,constant GPUFogParams& p){return p.nearDistance*pow(p.farDistance/p.nearDistance,saturate(normalized));}
-static uint fogIndex(uint3 c,constant GPUFogParams& p){return (c.z*p.gridY+c.y)*p.gridX+c.x;}
-static float3 fogRay(uint2 cell,constant GPUFogParams& p){return atmoPixelRay(cell,uint2(p.gridX,p.gridY),p.inverseViewProjection,atmoVec(p.cameraPosition));}
 static float3 fogPoint(uint3 cell,constant GPUFogParams& p,thread float3& ray,thread float& viewDepth) {
     ray=fogRay(cell.xy,p);viewDepth=fogSlice((float(cell.z)+0.5f)/float(p.gridZ),p);
     const float viewCos=max(1e-5f,-(atmoMatrix(p.view)*float4(ray,0)).z);
@@ -135,17 +133,6 @@ kernel void fog_integrate(constant GPUFogParams& p [[buffer(0)]],device GPUFogIn
         const float segment=exp(-cell.extinction*ds),factor=volumeIntegralFactor(cell.extinction,ds);
         L+=T*float3(cell.source[0],cell.source[1],cell.source[2])*factor;T*=segment;
         GPUFogIntegrated out{};out.radiance[0]=L.x;out.radiance[1]=L.y;out.radiance[2]=L.z;out.transmittance=T;integrated[fogIndex(uint3(column,z),p)]=out;}
-}
-static GPUFogIntegrated fogPrefix(uint2 column,float viewDepth,constant GPUFogParams& p,
-    const device GPUFogIntegrated* integrated,const device GPUFogCell* cells) {
-    float3 L=0;float T=1;
-    const float3 ray=fogRay(column,p);const float viewCos=max(1e-5f,-(atmoMatrix(p.view)*float4(ray,0)).z);
-    if(viewDepth>p.nearDistance){const uint z=min(uint(log(viewDepth/p.nearDistance)/log(p.farDistance/p.nearDistance)*p.gridZ),p.gridZ-1u);
-        if(z>0){const GPUFogIntegrated previous=integrated[fogIndex(uint3(column,z-1),p)];L=float3(previous.radiance[0],previous.radiance[1],previous.radiance[2]);T=previous.transmittance;}
-        const GPUFogCell cell=cells[fogIndex(uint3(column,z),p)];const float ds=max(0.0f,(viewDepth-fogSlice(float(z)/p.gridZ,p))/viewCos);
-        const float segment=exp(-cell.extinction*ds),factor=volumeIntegralFactor(cell.extinction,ds);
-        L+=T*float3(cell.source[0],cell.source[1],cell.source[2])*factor;T*=segment;}
-    GPUFogIntegrated out{};out.radiance[0]=L.x;out.radiance[1]=L.y;out.radiance[2]=L.z;out.transmittance=T;return out;
 }
 kernel void fog_apply(constant GPUFogParams& p [[buffer(0)]],const device GPUFogIntegrated* integrated [[buffer(1)]],
     const device GPUFogCell* cells [[buffer(2)]],texture2d<float,access::read> scene [[texture(2)]],texture2d<float,access::read> depth [[texture(3)]],

@@ -6,6 +6,8 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 
+#include <cstring>
+
 using namespace phosphor;
 
 namespace {
@@ -274,4 +276,130 @@ TEST_CASE("procedural materials start opaque and opt into alpha test") {
     CHECK(material.alphaCutoff == 0.0f);
     material.alphaCutoff = 0.5f;
     CHECK(material.alphaCutoff == 0.5f);
+}
+
+// --- F16 ticket 14a: the light list of the lit transparent fragments (selectTransparentLights; brief 14a S1-S4) -----------------
+namespace {
+
+// A light record identified by its intensity (the list index it is created at, unless given).
+GPULight lightAt(u32 type, float x, float y, float z, float tag) {
+    GPULight l{};
+    l.type        = type;
+    l.position[0] = x;
+    l.position[1] = y;
+    l.position[2] = z;
+    l.direction[1] = -1.0f;
+    l.intensity   = tag;
+    l.range       = 10.0f;
+    return l;
+}
+
+// The tags (intensities) of a list, in order.
+std::vector<float> tagsOf(const std::vector<GPULight>& lights) {
+    std::vector<float> tags;
+    tags.reserve(lights.size());
+    for (const GPULight& l : lights) tags.push_back(l.intensity);
+    return tags;
+}
+
+// The four lights of LIT-1's lit-grid rig, created in the ticket's order: the sun, two points, the spot; camera (0, 2, 5.5).
+std::vector<GPULight> litGridLights() {
+    return {lightAt(LIGHT_DIRECTIONAL, 0.0f, 0.0f, 0.0f, 0.0f), lightAt(LIGHT_POINT, -2.0f, 2.0f, 3.0f, 1.0f),
+            lightAt(LIGHT_POINT, 2.5f, 3.5f, 2.5f, 2.0f), lightAt(LIGHT_SPOT, 0.0f, 5.0f, 3.0f, 3.0f)};
+}
+
+} // namespace
+
+TEST_CASE("F16 14a S1: at most the limit of local lights and no dropped sun keep the engine's list") {
+    std::vector<GPULight> out = {lightAt(LIGHT_POINT, 9.0f, 9.0f, 9.0f, 99.0f)}; // stale content: must be cleared
+    u32 sunOut = 7;
+    const std::vector<GPULight> grid = litGridLights();
+    CHECK_FALSE(selectTransparentLights(grid, glm::vec3(0.0f, 2.0f, 5.5f), 8, 0xFFFFFFFFu, false, out, sunOut));
+    CHECK(out.empty());
+    CHECK(sunOut == 0xFFFFFFFFu);
+    CHECK_FALSE(selectTransparentLights(grid, glm::vec3(0.0f, 2.0f, 5.5f), 8, 0u, false, out, sunOut));
+    CHECK(sunOut == 0u);
+    // Exactly the limit: one directional light and eight local lights.
+    std::vector<GPULight> eight = {lightAt(LIGHT_DIRECTIONAL, 0.0f, 0.0f, 0.0f, 0.0f)};
+    for (u32 k = 1; k <= 8; ++k) eight.push_back(lightAt(LIGHT_POINT, static_cast<float>(k), 0.0f, 0.0f, static_cast<float>(k)));
+    CHECK_FALSE(selectTransparentLights(eight, glm::vec3(0.0f), 8, 0u, false, out, sunOut));
+    CHECK(out.empty());
+    // Control (code under test): one local light more selects a list of the sun and the eight nearest.
+    eight.push_back(lightAt(LIGHT_POINT, 20.0f, 0.0f, 0.0f, 9.0f));
+    CHECK(selectTransparentLights(eight, glm::vec3(0.0f), 8, 0u, false, out, sunOut));
+    CHECK(tagsOf(out) == std::vector<float>{0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f});
+    CHECK(sunOut == 0u);
+}
+
+TEST_CASE("F16 14a S2: directional lights first in list order, then the nearest local lights by distance") {
+    // Squared distances to the camera at the origin: index 2: 1, 6: 4, 3: 9, 9: 16, 0: 25, 7: 36, 4: 49, 8: 64, 11: 81, 10: 100,
+    // 12: 121, 13: 144; indices 1 and 5 are directional, 5 is the sun.
+    const std::vector<GPULight> lights = {
+        lightAt(LIGHT_POINT, 0.0f, 0.0f, 5.0f, 0.0f),   lightAt(LIGHT_DIRECTIONAL, 0.0f, 0.0f, 0.0f, 1.0f),
+        lightAt(LIGHT_POINT, 1.0f, 0.0f, 0.0f, 2.0f),   lightAt(LIGHT_SPOT, 0.0f, 3.0f, 0.0f, 3.0f),
+        lightAt(LIGHT_POINT, 0.0f, 0.0f, -7.0f, 4.0f),  lightAt(LIGHT_DIRECTIONAL, 0.0f, 0.0f, 0.0f, 5.0f),
+        lightAt(LIGHT_POINT, 2.0f, 0.0f, 0.0f, 6.0f),   lightAt(LIGHT_POINT, 0.0f, 6.0f, 0.0f, 7.0f),
+        lightAt(LIGHT_POINT, 0.0f, 0.0f, 8.0f, 8.0f),   lightAt(LIGHT_POINT, 4.0f, 0.0f, 0.0f, 9.0f),
+        lightAt(LIGHT_SPOT, 0.0f, 10.0f, 0.0f, 10.0f),  lightAt(LIGHT_POINT, 0.0f, 0.0f, -9.0f, 11.0f),
+        lightAt(LIGHT_POINT, 11.0f, 0.0f, 0.0f, 12.0f), lightAt(LIGHT_POINT, 0.0f, 12.0f, 0.0f, 13.0f)};
+    std::vector<GPULight> out;
+    u32 sunOut = 0;
+    REQUIRE(selectTransparentLights(lights, glm::vec3(0.0f), 8, 5u, false, out, sunOut));
+    CHECK(tagsOf(out) == std::vector<float>{1.0f, 5.0f, 2.0f, 6.0f, 3.0f, 9.0f, 0.0f, 7.0f, 4.0f, 8.0f});
+    CHECK(sunOut == 1u);
+    // The records are copied unchanged.
+    CHECK(std::memcmp(&out[2], &lights[2], sizeof(GPULight)) == 0);
+    CHECK(std::memcmp(&out[9], &lights[8], sizeof(GPULight)) == 0);
+    // Control (code under test): a sun that is not in the list gives no index.
+    CHECK(selectTransparentLights(lights, glm::vec3(0.0f), 8, 0xFFFFFFFFu, false, out, sunOut));
+    CHECK(sunOut == 0xFFFFFFFFu);
+}
+
+TEST_CASE("F16 14a S3: equal distances are ordered by list index") {
+    // Camera (1, 1, 1); offsets with squared distances 1, 4, 9, 16, 25, 36, 49, then two at 64 (indices 7 and 8).
+    const glm::vec3 camera(1.0f, 1.0f, 1.0f);
+    std::vector<GPULight> lights = {
+        lightAt(LIGHT_POINT, 2.0f, 1.0f, 1.0f, 0.0f), lightAt(LIGHT_POINT, 1.0f, 3.0f, 1.0f, 1.0f), lightAt(LIGHT_POINT, 1.0f, 1.0f, 4.0f, 2.0f),
+        lightAt(LIGHT_POINT, 5.0f, 1.0f, 1.0f, 3.0f), lightAt(LIGHT_POINT, 1.0f, 6.0f, 1.0f, 4.0f), lightAt(LIGHT_POINT, 1.0f, 1.0f, 7.0f, 5.0f),
+        lightAt(LIGHT_POINT, 8.0f, 1.0f, 1.0f, 6.0f), lightAt(LIGHT_POINT, 9.0f, 1.0f, 1.0f, 7.0f), lightAt(LIGHT_POINT, 1.0f, 9.0f, 1.0f, 8.0f)};
+    std::vector<GPULight> out;
+    u32 sunOut = 0;
+    REQUIRE(selectTransparentLights(lights, camera, 8, 0xFFFFFFFFu, false, out, sunOut));
+    CHECK(tagsOf(out) == std::vector<float>{0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f});
+    CHECK(out[7].position[0] == 9.0f);
+    // Control (code under test, the ticket's): the equal-distance pair with its index order reversed changes the output.
+    std::swap(lights[7], lights[8]);
+    std::vector<GPULight> swapped;
+    REQUIRE(selectTransparentLights(lights, camera, 8, 0xFFFFFFFFu, false, swapped, sunOut));
+    CHECK(tagsOf(swapped) == std::vector<float>{0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f});
+    CHECK(swapped[7].position[1] == 9.0f);
+    CHECK(std::memcmp(&swapped[7], &out[7], sizeof(GPULight)) != 0);
+}
+
+TEST_CASE("F16 14a S4: the sun switch drops the sun record") {
+    // lit-grid: squared distances to (0, 2, 5.5): point 1 = 10.25, spot 3 = 15.25, point 2 = 17.5.
+    const glm::vec3 camera(0.0f, 2.0f, 5.5f);
+    std::vector<GPULight> out;
+    u32 sunOut = 0;
+    // No shadow module (sunIn none): the first directional light is the sun.
+    REQUIRE(selectTransparentLights(litGridLights(), camera, 8, 0xFFFFFFFFu, true, out, sunOut));
+    CHECK(tagsOf(out) == std::vector<float>{1.0f, 3.0f, 2.0f});
+    CHECK(sunOut == 0xFFFFFFFFu);
+    // A shadow module's sun index: dropped, no index.
+    REQUIRE(selectTransparentLights(litGridLights(), camera, 8, 0u, true, out, sunOut));
+    CHECK(tagsOf(out) == std::vector<float>{1.0f, 3.0f, 2.0f});
+    CHECK(sunOut == 0xFFFFFFFFu);
+    // Two directional lights: the record sunIn names is dropped when given, else the first one.
+    std::vector<GPULight> two = litGridLights();
+    two.push_back(lightAt(LIGHT_DIRECTIONAL, 0.0f, 0.0f, 0.0f, 4.0f));
+    REQUIRE(selectTransparentLights(two, camera, 8, 4u, true, out, sunOut));
+    CHECK(tagsOf(out) == std::vector<float>{0.0f, 1.0f, 3.0f, 2.0f});
+    REQUIRE(selectTransparentLights(two, camera, 8, 0xFFFFFFFFu, true, out, sunOut));
+    CHECK(tagsOf(out) == std::vector<float>{4.0f, 1.0f, 3.0f, 2.0f});
+    // Control (code under test): without the switch the engine's list is kept.
+    CHECK_FALSE(selectTransparentLights(two, camera, 8, 4u, false, out, sunOut));
+    CHECK(sunOut == 4u);
+    // Nothing to drop (no directional light, no sun index): the engine's list is kept.
+    const std::vector<GPULight> locals = {lightAt(LIGHT_POINT, 1.0f, 0.0f, 0.0f, 0.0f)};
+    CHECK_FALSE(selectTransparentLights(locals, camera, 8, 0xFFFFFFFFu, true, out, sunOut));
 }

@@ -1,0 +1,216 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "15b",
+  "procedure_sha256": "9d6f65584a3c30ef94634cf5f7e6b595135dc3fd84ec2f3efb007d9a900e05e3",
+  "gates": {},
+  "steps": [
+    {
+      "id": "15b.a",
+      "anchor": "At this brief's commit (before launch)",
+      "class": "none",
+      "why": "ticket note added by the orchestrator before launch, 15b.md:1642-1656: nothing to run"
+    },
+    {
+      "id": "15b.b",
+      "anchor": "At launch: 15a merged at ffbe66ec",
+      "class": "none",
+      "why": "launch-time sentinel filling, ready check and the pre-15b marker creation by the orchestrator, 15b.md:1658-1666: nothing to run"
+    },
+    {
+      "id": "15b.c",
+      "anchor": "Right after the merge, CPU only (W10-R5 method",
+      "class": "merge-time",
+      "why": "CPU-only archive build and metal-tt probes at 15b's merge, 15b.md:1667-1673: not a battery step"
+    },
+    {
+      "id": "15b.d1",
+      "anchor": "(1) LIT-2 and its control",
+      "class": "row",
+      "why": "row 18's partition runs 15b1's keys (--only lit-shadow@csm), 15b.md:1675",
+      "row": 18
+    },
+    {
+      "id": "15b.d2",
+      "anchor": "(1) LIT-2 and its control",
+      "class": "row",
+      "why": "row 19's forced-Apple9 partition (--family apple9 --only lit-shadow@csm), 15b.md:1676",
+      "row": 19
+    },
+    {
+      "id": "15b.d3",
+      "anchor": "(1) LIT-2 and its control",
+      "class": "row",
+      "why": "row 22's validation partition (--validate --only lit-shadow@csm: 0 Metal messages, no fallback draws), 15b.md:1676-1677",
+      "row": 22
+    },
+    {
+      "id": "15b.e1",
+      "anchor": "(2) The ICB texture question",
+      "class": "step",
+      "why": "row 18, 15b.md:1679-1681 (information only, judged by 15b1's metric against the opaque reference): lit-shadow-alpha1@csm with --debug-transparency-indexed",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-shadow-alpha1@csm"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-transparency-indexed", "--no-pipeline-archive"]
+    },
+    {
+      "id": "15b.e2",
+      "anchor": "(2) The ICB texture question",
+      "class": "step",
+      "why": "row 22, 15b.md:1681-1683 (the same run with --validate: 0 Metal messages); a non-RT key, the planner's split keeps it in the --validate part",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["lit-shadow-alpha1@csm"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "extra": ["--debug-transparency-indexed"]
+    },
+    {
+      "id": "15b.f",
+      "anchor": "(2') Pre-fixed fallback (orchestrator; one commit",
+      "class": "manual",
+      "why": "conditional pre-fixed fallback (umbrae absent or the validation layer reports unbound ICB textures), 15b.md:1683-1712; it fires only with pending P4a (ICB fallbacks), none at ec00db64; printed MANUAL in the default row 26"
+    },
+    {
+      "id": "15b.g1",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "row",
+      "why": "row 8 runs f15_check, including the transmissive-shadow-*@csm keys, 15b.md:1713-1715",
+      "row": 8
+    },
+    {
+      "id": "15b.g2",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, 15b.md:1715-1716",
+      "row": 7
+    },
+    {
+      "id": "15b.g3",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 15b.md:1716-1717",
+      "row": 4
+    },
+    {
+      "id": "15b.g4",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "row",
+      "why": "row 18's partition runs the blended lit-grid rigs and the csm keys, 15b.md:1717-1719",
+      "row": 18
+    },
+    {
+      "id": "15b.g5",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "row",
+      "why": "the hot reload check is the shared step 14a.e9 (row 6), 15b.md:1719-1720: no duplicate run",
+      "row": 6
+    },
+    {
+      "id": "15b.g6",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "step",
+      "why": "row 18, 15b.md:1717-1718: lit-shadow-alpha1@csm with --debug-async-compute, compared with row 18's plain capture by 15b.g8",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-shadow-alpha1@csm"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
+    },
+    {
+      "id": "15b.g7",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "step",
+      "why": "row 18, 15b.md:1717-1718: lit-shadow-alpha1@csm with --debug-graph-transients, compared with row 18's plain capture by 15b.g9",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-shadow-alpha1@csm"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
+    },
+    {
+      "id": "15b.g8",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "step",
+      "why": "row 18, 15b.md:1717-1718: the async capture equals row 18's plain lit-shadow-alpha1@csm capture at 0 ULP",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "lit-shadow-alpha1@csm", "files": ["engine.pfm"]},
+      "right": {"out": "step:15b.g6", "key": "lit-shadow-alpha1@csm", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "15b.g9",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "step",
+      "why": "row 18, 15b.md:1717-1718: the transients capture equals row 18's plain lit-shadow-alpha1@csm capture at 0 ULP",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "lit-shadow-alpha1@csm", "files": ["engine.pfm"]},
+      "right": {"out": "step:15b.g7", "key": "lit-shadow-alpha1@csm", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "15b.g10",
+      "anchor": "(3) Identity: `git diff --exit-code <15b base>",
+      "class": "superseded",
+      "why": "the equal-to-pre-15b pair (lit-grid with --shadows off and --rt on --shadows csm at 0 ULP) and the D2 PIPELINES request count of both binaries, 15b.md:1718-1720, are per-merge identity pairs: marker pre-15b is a device acceptance only for the memory number (15b.h2)",
+      "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)"
+    },
+    {
+      "id": "15b.h1",
+      "anchor": "(4) Memory (R8, a decision-13 risk)",
+      "class": "step",
+      "why": "row 18, 15b.md:1721-1723 (R8, report graph.heap_bytes of lit-shadow-alpha1@csm, src/diagnostics/bench_report.cpp:308): the final build's number, read from the key folder's report.json; judged against decision 13's 20 MiB row (46a4 R16)",
+      "row": 18,
+      "type": "f16-run", "extra": ["--no-pipeline-archive"],
+      "only": ["lit-shadow-alpha1@csm"],
+      "out": "own",
+      "expect": "green"
+    },
+    {
+      "id": "15b.h2",
+      "anchor": "(4) Memory (R8, a decision-13 risk)",
+      "class": "marker",
+      "row": 18,
+      "marker": "pre-15b",
+      "required": true,
+      "cwd": "root",
+      "type": "f16-run",
+      "only": ["lit-shadow-alpha1@csm"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--no-pipeline-archive"],
+      "why": "row 18, 15b.md:1721-1722: the same key on the pre-15b build (marker run on {MBIN}); the two graph.heap_bytes numbers are recorded by hand for decision 13's 20 MiB row (46a4 R16). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive."
+    },
+    {
+      "id": "15b.i",
+      "anchor": "(5) A COLOR_0 blended scene of 14b1",
+      "class": "step",
+      "why": "row 22, 15b.md:1726-1727: vc-lit-blend-alpha1 (tools/f16_keys/14b.py) with --shadows csm compiles the _vc CSM pair with 0 validation messages; a non-RT key, the split keeps it in the --validate part",
+      "row": 22,
+      "type": "f16-run",
+      "only": ["vc-lit-blend-alpha1"],
+      "out": "own",
+      "expect": "green",
+      "validate": true,
+      "extra": ["--shadows", "csm"]
+    },
+    {
+      "id": "15b.j",
+      "anchor": "(6) Archive: the targeted harvest AS THE OWNER DECIDES IN W10-R5",
+      "class": "owner",
+      "why": "targeted archive update AS THE OWNER DECIDES IN W10-R5 (the CSM pair is in the constant-28 class), 15b.md:1728-1729",
+      "owner": "W10-R5"
+    },
+    {
+      "id": "15b.k",
+      "anchor": "Ledger: R2 (the ledgered choice",
+      "class": "none",
+      "why": "ledger rows R2, R3, R5, R7, R8, R14, R20 and the re-anchoring note for ticket 16, 15b.md:1730-1736: nothing to run"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "45",
+  "resolves": ["P3"],
+  "procedure_sha256": "08143085a133cdf331eb616a2074f46ed61f2bdd0969741a7a604ba13dfdb208",
+  "gates": {
+    "45-SMOKE-A": {"class": "row", "row": 24, "why": "weight-2 gate 45-SMOKE-A (f16_costs.py run --smoke --only 2,3,4 and its control) is in 46a's row 24 (.scratch/f16/briefs/45.md:942-945, gates block :1005-1013)"},
+    "45-SMOKE-B": {"class": "row", "row": 24, "why": "weight-2 gate 45-SMOKE-B (f16_costs.py run --smoke --only 5,7,8,9 and its control) is in 46a's row 24 (.scratch/f16/briefs/45.md:942-945, gates block :1014-1022)"}
+  },
+  "steps": [
+    {"id": "45.a", "anchor": "Fill `7d2b7b0d6a`", "class": "none", "why": "launch substitution of the sentinels, no battery step (.scratch/f16/briefs/45.md:941)"},
+    {"id": "45.b", "anchor": "The weight-2 gates (smoke", "class": "row", "row": 24, "why": "the two smoke gates run in 46a's row 24 (.scratch/f16/briefs/45.md:942-945)"},
+    {"id": "45.c", "anchor": "(1) row 1: `python3 -I tools/f16_costs.py run --only 1", "class": "row", "row": 24, "why": "the cost measurement (rows 1-11, one window each) is 46a's row 24 steps of f16_costs.py (.scratch/f16/briefs/45.md:946-957)"},
+    {"id": "45.d", "anchor": "Activation of row 6 after 27b's merge", "class": "none", "why": "pending P3 fired (orchestrator commit, 2026-12-02): tools/f16_costs.py PENDING_ROWS = {} after 27b's merge, so row 24's 24.5 'costs all rows' runs row 6 (opaque depth copy, cost-glass-pane/volume=1) with the others and its exit 8 (INCOMPLETE: a pending row) is no longer expected; no separate 'run --only 6' step (24.5 already runs it in the same quiet window) (.scratch/f16/briefs/45.md:958-959)"},
+    {"id": "45.e", "anchor": "Ledger items: R2", "class": "none", "why": "ledger and owner items for the report, no battery step (.scratch/f16/briefs/45.md:960-967)"}
+  ]
+}

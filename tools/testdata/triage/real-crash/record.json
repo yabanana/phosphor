@@ -1,0 +1,39 @@
+{
+ "schema": "f16-run-record/1",
+ "command": [
+  "./tests/phosphor_tests",
+  "-r=junit"
+ ],
+ "cwd": "/Users/user/Documents/phosphor/.claude/worktrees/phase-f16",
+ "env_delta": {
+  "ASAN_OPTIONS": "detect_leaks=0"
+ },
+ "started_utc": "2026-11-20T10:32:10+00:00",
+ "ended_utc": "2026-11-20T10:32:16+00:00",
+ "elapsed_seconds": 6.8104049999965355,
+ "returncode": -6,
+ "signal": 6,
+ "exit_marker": null,
+ "expected_exit": 0,
+ "timed_out": false,
+ "commit": "2daf2733e9738cf2f69a1f04c88dbd81cd355059",
+ "tracked_patch_sha256": "49cc0af516847cbab0fe1ef402e1e431f0e8c0edbf2d5ab00fb49101eae9b836",
+ "artifacts": {},
+ "binary_sha256": null,
+ "fingerprint": {
+  "macos_version": "27.3",
+  "macos_build": "26C5035r",
+  "metal_compiler": "Apple metal version 32023.922 (metalfe-32023.922.4)",
+  "metalfx_version": "40.9",
+  "cpu": "Apple M5 Max"
+ },
+ "lock": null,
+ "quiet_tag": null,
+ "log_path": "log.txt",
+ "log_copy": "log.txt",
+ "passed": false,
+ "failures": [
+  "process exit -6, expected 0"
+ ],
+ "collected": []
+}

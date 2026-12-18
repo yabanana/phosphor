@@ -1,0 +1,7 @@
+descriptors: compute_pipeline_descriptors: 1616
+descriptors: mesh_render_pipeline_descriptors: 182
+descriptors: render_pipeline_descriptors: 630
+descriptors: tile_render_pipeline_descriptors: 94
+descriptors: total: 2522
+archive: 536065472 bytes (536.1 MB)
+536065472 build/release/shaders/phosphor-archive.metallib

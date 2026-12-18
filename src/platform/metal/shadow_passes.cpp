@@ -1,6 +1,7 @@
 #include "platform/metal/shadow_passes.h"
 #include "platform/metal/lighting_dispatch.h"
 #include "platform/metal/feature_pipelines.h"
+#include "platform/metal/overflow_skip_cache.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/scene_renderer.h"
 #include "platform/metal/mesh_renderer.h"
@@ -12,6 +13,7 @@
 #include "renderer/shadow_layout.h"
 #include "renderer/shadow_dispatch.h"
 #include "renderer/shadow_math.h"
+#include "renderer/rt_blend_rules.h"
 #include "renderer/cull_math.h"
 #include "core/log.h"
 #include "renderer/transform_math.h"
@@ -20,6 +22,7 @@
 #include <bit>
 #include <array>
 #include "pipeline/forward_variants.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -44,6 +47,7 @@ struct ShadowPasses::Impl {
     }
     pipe::PipelineHandle receiverTT=pipe::INVALID_PIPELINE, receiverServed=pipe::INVALID_PIPELINE;
     std::array<pipe::PipelineHandle,4> receiverVariants{pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE}; // F15 closure (COLOR_0): [tt | vc << 1]
+    OverflowSkipPipelines overflowSkip{OVERFLOW_PASS_RECEIVER_PREPASS}; // F16 ticket 13a
     // F15 closure (COLOR_0): the casters of a scene with a colour stream use the _vc twins (alpha test x vertex colour alpha), requested on first use.
     std::array<pipe::PipelineDesc,4> casterDescs; std::array<pipe::PipelineHandle,4> casterVC{pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE,pipe::INVALID_PIPELINE}; bool casterColors=false;
     pipe::PipelineHandle indexed, meshDepth, receiver, cacheIndexed, cacheMesh, cacheInitialize, cachePublish, cacheValidate, cacheComposite;
@@ -89,8 +93,8 @@ struct ShadowPasses::Impl {
     std::vector<ShadowBounds> casterBounds,changedBounds;
     u64 staticCasterRevision=1;
     u64 capacity=0, casterCapacity=0, graphVersion=1, casterRevision=1, materialRevision=1, lightRevision=1;
-    struct Signal {u64 scene,casters,materials,light,geometry;bool operator==(const Signal&)const=default;};
-    Signal lastSignal{~u64{0},0,0,0,0};u64 signalEpoch=1;
+    struct Signal {u64 scene,casters,materials,light,geometry;u32 tapRule;bool operator==(const Signal&)const=default;}; // F16.46: tapRule = shadowTapRuleKey of the frame's flags
+    Signal lastSignal{~u64{0},0,0,0,0,0};u64 signalEpoch=1;
     u64 previousLightHash=0;
     u32 cachedPipelineGeneration=0;
     u32 selectedSun=~0u;
@@ -105,7 +109,9 @@ struct ShadowPasses::Impl {
     MTL::Texture* dummyTransmit=nullptr;
     bool hasTransmissive=false, dummyTransmitZeroed=false, hasFeatureCasters=false; // F15.1 (ticket 16): a caster with a material extension record exists
     // F15 ticket 24: kernels[Sun] is the lite RT pipeline; sunServed is what the scene's feature union selects (full while it has transmission).
-    TransmissionPipelines transmitPipes; pipe::PipelineHandle sunServed{},temporalServed{}; bool temporalGlass=false;
+    TransmissionPipelines transmitPipes; pipe::PipelineHandle sunServed{},temporalServed{}; bool temporalGlass=false; bool coverageSun=false; // F16 ticket 18a: the last prepare served the full sun kernel or requested no blended caster
+    bool coverageMap=false; // F16 ticket 18b: the last prepare requested no blended caster on the cascaded path, or both transmittance-map pipelines were final
+    pipe::PipelineHandle sunGlass=pipe::INVALID_PIPELINE; // F16 ticket 22: the prewarmed full-payload sun kernel (prewarmCoverageSun)
     std::array<rg::BufferRef,4> tileRefs{},expectedRefs{};
     rg::BufferRef classificationRef{};
     Impl(MetalContext& context,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,
@@ -151,7 +157,7 @@ struct ShadowPasses::Impl {
         if(!depthState || !receiverDepthState || !compositeDepthState) throw std::runtime_error("CSM depth state allocation failed");
         for(auto& f:slots) { for(auto*& t:f.tables)t=lighting::table(c); f.receiverTable=lighting::table(c);f.counters=lighting::buffer(c,sizeof(GPUShadowCounters),"Shadow counters",true); }
         if(settings.staticCache)for(auto& f:slots)for(u32 i=0;i<4;++i){f.initializeTables[i]=lighting::table(c);f.publishTables[i]=lighting::table(c);f.validateTables[i]=lighting::table(c);f.compositeTables[i]=lighting::table(c);}
-        if(o.shadows==ShadowMode::RT) { if(!rt)throw std::logic_error("Sun RT without AS");sunConsumer=std::make_unique<RtConsumer>(c,p,*rt); }
+        if(o.shadows==ShadowMode::RT) { if(!rt)throw std::logic_error("Sun RT without AS");sunConsumer=std::make_unique<RtConsumer>(c,p,*rt,"Sun shadow per-slot alpha IFT"); }
     }
     ~Impl() {
         c.waitIdle();
@@ -254,6 +260,7 @@ struct ShadowPasses::Impl {
         }
         casterBounds.clear();changedBounds.clear();
         bool transmissive=false,featured=false;const auto materials=store.materials();
+        bool blended=false; // F16 ticket 18b: a casting instance whose material has MATERIAL_FLAG_BLEND applied and a positive base alpha (shadowCoverageActivates: its coverage needs the map)
         for(u32 slot=0;slot<count;++slot) {
             const auto& instance=instances[slot];const bool casts=(instance.flags&INSTANCE_FLAG_VALID) && (instance.flags&2u) && instance.meshIndex<geometry.size();
             if(casts && !featured && instance.materialIndex<materials.size())featured=materials[instance.materialIndex].extensionIndex!=MATERIAL_EXTENSION_INVALID;
@@ -261,6 +268,7 @@ struct ShadowPasses::Impl {
                 const auto& material=materials[instance.materialIndex];
                 transmissive=shadowCasterTransmissive(material.flags,material.extensionIndex,material.alphaCutoff);
             }
+            if(casts && !blended && instance.materialIndex<materials.size())blended=shadowCoverageActivates(materials[instance.materialIndex].flags,materials[instance.materialIndex].baseColor[3]); // F16 ticket 18b
             const bool isStatic=casts && (instance.flags&4u) && !movingSlots[slot] && store.nodes()[slot].depth==0;
             staticClasses[slot]=isStatic?1u:0u;
             ShadowBounds bounds{};
@@ -283,8 +291,9 @@ struct ShadowPasses::Impl {
         // are then absent from the graph (no empty encoders, no cost) and the graph is rebuilt when the answer changes.  F15 closure (ticket 15):
         // also with the static cache: the map is never cached (transmissive casters draw into it every frame) and the cache composes the opaque
         // casters only, so the static depth is invalidated (material revision) when the answer changes.
+        // F16 ticket 18b: also while an applied blended caster of positive base alpha exists (decision 10: coverage 1 - a in the map; a blended caster is never in the depth maps).
         hasFeatureCasters=featured;
-        bool wantTransmissive=transmissive && settings.mode==ShadowTechnique::Cascaded;
+        bool wantTransmissive=(transmissive||blended) && settings.mode==ShadowTechnique::Cascaded; // F16 ticket 18b: or an applied blended caster
         if(wantTransmissive){requestTransmitPipelines();wantTransmissive=transmitReady()&&(pipelines.isFinal(transmitMesh)||pipelines.available(transmitMesh));} // until both are visible the glass casters stay opaque (the flag and the passes follow hasTransmissive)
         if(wantTransmissive!=hasTransmissive){hasTransmissive=wantTransmissive;++graphVersion;++materialRevision;}
         // Update every view's tile revisions against its last projection, so
@@ -303,13 +312,13 @@ struct ShadowPasses::Impl {
     // F15 closure (ticket 15): the two transmittance map pipelines (one RGBA32Float target: RGB sum, alpha maximum), requested once, on the first
     // frame whose scene has a transmissive caster on the cascaded path without the static cache.
     bool transmitRequested=false;
-    void requestTransmitPipelines() {
+    void requestTransmitPipelines(bool loading=false) {
         if(transmitRequested)return;transmitRequested=true;
         pipe::PipelineDesc d=pipe::PipelineDesc{};d.kind=pipe::PipelineKind::Render;d.label="CSM transmittance indexed casters";
         d.functions={"shadow_transmit_vertex","shadow_transmit_fragment",""};
-        d.output(0,rg::Format::RGBA32Float,pipe::ColorOutput::Blend::TransmittanceMap);transmitIndexed=pipelines.request(d);
+        d.output(0,rg::Format::RGBA32Float,pipe::ColorOutput::Blend::TransmittanceMap);transmitIndexed=pipelines.request(d,loading);
         d.kind=pipe::PipelineKind::Mesh;d.label="CSM transmittance mesh casters";
-        d.functions={"","shadow_transmit_mesh","shadow_transmit_fragment"};d.mesh.meshThreads=128;transmitMesh=pipelines.request(d);
+        d.functions={"","shadow_transmit_mesh","shadow_transmit_fragment"};d.mesh.meshThreads=128;transmitMesh=pipelines.request(d,loading);
     }
     bool transmitReady()const{return pipelines.isFinal(transmitIndexed)||pipelines.available(transmitIndexed);}
     void planCache() {
@@ -364,19 +373,38 @@ struct ShadowPasses::Impl {
         for(u32 i=0;i<lights.size();++i)if(lights[i].type==LIGHT_DIRECTIONAL){selectedSun=i;break;}
         if(selectedSun!=~0u)for(u32 b:std::bit_cast<std::array<u32,sizeof(GPULight)/4>>(lights[selectedSun])){hash^=b;hash*=1099511628211ull;}
         if(hash!=previousLightHash){++lightRevision;previousLightHash=hash;}
-        const Signal signal{f.scene,casterRevision,materialRevision,lightRevision,rt?rt->geometryRevision():0};
+        // F16.46 (WP CSM review): the caster scan below sets hasFeatureCasters / hasTransmissive for THIS frame, so it runs before the history key is
+        // formed (the tap rule of a flip frame is then in the key of that same frame).
+        // F16 ticket 18b (ticket 22's readiness set): on the cascaded path the transmittance-map pipelines are requested as soon as instances
+        // request a blended caster (applied or held by the blend gate), so a held BLEND edit is applied only once the map can draw it.
+        const bool transparencyEffective=options.visibility&&options.transparency;
+        const bool coverageRequested=settings.mode==ShadowTechnique::Cascaded&&
+            blendedCastersRequested(transparencyEffective,store.blendedInstanceCount(),transparencyEffective?store.heldBlendInstanceCount():0u);
+        if(coverageRequested)requestTransmitPipelines();
+        fullCasterBounds(store,f);
+        // F16 ticket 18b: final pipelines only (directive R20).  F16.46 (WP UNION) review round 3 (LIT): or failed, or usable under fallbackOnly
+        // (PipelineCache::gateReady: the gate's term -- the caster passes bind the transmit pipelines whenever they have an object, the
+        // flexible one under --debug-flexible-pipelines; a failed one leaves the glass casters opaque, the pre-ready behaviour).
+        coverageMap=!coverageRequested||(pipelines.gateReady(transmitIndexed)&&pipelines.gateReady(transmitMesh));
+        // F16.46 (WP CSM review): the tap rule of the CSM kernel is scene state (a feature caster anywhere selects the F15.1 bias for every receiver, which
+        // switches the carry off) and flips at runtime (async transmit pipelines, streaming): a flip restarts the history like a light or caster change.
+        const u32 tapRuleFlags=(hasTransmissive?SHADOW_FLAG_TRANSMITTANCE_MAP:0u)|(hasFeatureCasters?SHADOW_FLAG_RECEIVER_PLANE_BIAS:0u)|(!options.debugCsmPlane?SHADOW_FLAG_PLANE_IGNORED:0u);
+        const Signal signal{f.scene,casterRevision,materialRevision,lightRevision,rt?rt->geometryRevision():0,shadowTapRuleKey(tapRuleFlags)};
         if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;
         // F15 ticket 24: the temporal kernel and its history record layout follow the feature union (see shadows.metal); a change of layout
         // (a material edit that adds or removes glass) restarts every history, whatever the kernel that serves the transition frame.
-        receiverServed=receiver;
+        receiverServed=receiver;bool receiverIntended=true; // F16 R7 (second closing review, item 3)
         casterColors=store.vertexColorInUse();
         if(casterColors)for(u32 k=0;k<4;++k)if(casterVC[k]==pipe::INVALID_PIPELINE&&(!casterDescs[k].functions[0].empty()||!casterDescs[k].functions[1].empty()))casterVC[k]=pipelines.request(pipe::forward::withVertexColor(casterDescs[k]));
         if(store.textureTransformInUse()||store.vertexColorInUse()){
             // F15 closure (COLOR_0): a scene with a colour stream compiles the vertex colour into the receiver prepass (alpha test, vertex stage emits it).
             const u32 k=(store.textureTransformInUse()?1u:0u)|(store.vertexColorInUse()?2u:0u);
             if(receiverVariants[k]==pipe::INVALID_PIPELINE){auto d=receiverDesc(store.textureTransformInUse());if(store.vertexColorInUse())d=pipe::forward::withVertexColor(d);receiverVariants[k]=pipelines.request(d);}
-            if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else pipelines.noteFallbackUse();
+            if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else{pipelines.noteFallbackUse("shadow receiver variant");receiverIntended=false;}
         }
+        // F16 ticket 13a: the skip twin on a frame whose skip runs.  F16 R7 (second closing review, item 3): with the variant not final the
+        // plain receiver is not the intended pipeline, nor is its twin.
+        receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed,receiverIntended);
         const bool glassScene=(store.featureUnion()&MATERIAL_FEATURE_TRANSMISSION)!=0u;
         temporalServed=transmitPipes.serve(pipelines,1,kernels[Temporal],glassScene,[&]{return lighting::kernel("shadow_temporal");});
         const bool glassServed=temporalServed!=kernels[Temporal];
@@ -391,7 +419,6 @@ struct ShadowPasses::Impl {
         std::memcpy(params.lightDirection,glm::value_ptr(toward),12);params.lightDirection[3]=settings.sunAngularRadius;
         ShadowCamera camera;camera.inverseViewProjection=glm::inverse(glm::make_mat4(f.unjitteredVP));camera.position=glm::make_vec3(f.constants.cameraPosition);
         camera.forward=-glm::vec3(glm::inverse(glm::make_mat4(f.constants.view))[2]);camera.nearPlane=f.nearPlane;
-        fullCasterBounds(store,f);
         const auto cascades=makeShadowCascades(camera,toward,settings,casterBounds);std::copy(cascades.begin(),cascades.end(),params.cascades);
         params.width=f.width;params.height=f.height;params.slotCount=store.slotCapacity();params.meshCount=geometry.size();
         params.candidateCapacity=mesh.capacity();params.materialCount=store.materials().size();params.frameIndex=f.index;
@@ -399,13 +426,14 @@ struct ShadowPasses::Impl {
                      (!decision.reset?SHADOW_FLAG_HISTORY_VALID:0u) | (settings.contact?SHADOW_FLAG_CONTACT:0u) |
                      (selectedSun!=~0u?SHADOW_FLAG_LIGHT_VALID:0u) | (hasTransmissive?SHADOW_FLAG_TRANSMITTANCE_MAP:0u) |
                      (hasTransmissive && !options.debugTransmittanceMap?SHADOW_FLAG_TRANSMITTANCE_IGNORED:0u) |
-                     (hasTransmissive && !options.debugReceiverOwn?SHADOW_FLAG_RECEIVER_OWN_IGNORED:0u) | (hasFeatureCasters?SHADOW_FLAG_RECEIVER_PLANE_BIAS:0u);
+                     (hasTransmissive && !options.debugReceiverOwn?SHADOW_FLAG_RECEIVER_OWN_IGNORED:0u) | (hasFeatureCasters?SHADOW_FLAG_RECEIVER_PLANE_BIAS:0u) |
+                     (!options.debugCsmPlane?SHADOW_FLAG_PLANE_IGNORED:0u); // F16.46 (WP CSM, D11): the F15 tap rule, the negative control
         params.mapResolution=settings.mapResolution;params.pcssSearchSamples=settings.blockerSamples;params.pcssFilterSamples=settings.filterSamples;
         params.historyMaxSamples=settings.historySamples;params.viewID=f.view;params.lightID=selectedSun;params.lightRevision=lightRevision;params.sceneRevision=signalRevision;
         params.temporalNormalThreshold=settings.temporalNormalThreshold;params.temporalPositionThreshold=settings.temporalPositionThreshold;
         params.contactDistance=settings.contactDistance;params.contactThickness=settings.contactThickness;params.contactStrength=settings.contactStrength;params.contactSteps=settings.contactSteps;
         params.depthBiasWorld=settings.depthBiasWorld;params.normalBiasWorld=settings.normalBiasWorld;params.maxTraceDistance=1e6f;
-        params.corruption=options.debugLightingCorrupt<=4?options.debugLightingCorrupt:0;paramsAddress=lighting::upload(c,params);
+        params.corruption=shadowCorruption(options.debugLightingCorrupt,settings.mode==ShadowTechnique::Cascaded,options.debugTransparencyCorrupt);paramsAddress=lighting::upload(c,params); // F16 ticket 18b: + the SHD-2 control
         auto& slot=slots[f.slot];
         if(settings.mode==ShadowTechnique::Cascaded) {
             prepareCasterDraws(slot,store);
@@ -434,7 +462,15 @@ struct ShadowPasses::Impl {
         }
         if(settings.staticCache)planCache();
         if(sunConsumer){
-            sunServed=transmitPipes.serve(pipelines,0,kernels[Sun],(store.featureUnion()&MATERIAL_FEATURE_TRANSMISSION)!=0u,[&]{return lighting::kernel("shadow_sun_rt",true);});
+            // F16 ticket 18a: the full-payload kernel also serves a scene whose instances request MATERIAL_FLAG_BLEND (applied or held by the blend
+            // gate), so the lite kernel, which cannot attenuate, never traces a blended caster once the full kernel is final (22's readiness).
+            const bool effective=options.visibility&&options.transparency;
+            const u32 blended=store.blendedInstanceCount(),held=effective?store.heldBlendInstanceCount():0u;
+            // F16.46 (battery attempt 4, activation-matrix@rt): casters the gate only holds are still opaque this frame, so the lite kernel
+            // serving them is exact, not a fallback use; an applied blended caster or a transmissive feature requires the full kernel.
+            sunServed=transmitPipes.serve(pipelines,0,kernels[Sun],transmittedShadowCasters(store.featureUnion(),effective,blended,held),[&]{return lighting::kernel("shadow_sun_rt",true);},
+                                          transmittedShadowCasters(store.featureUnion(),effective,blended,0u));
+            coverageSun=!blendedCastersRequested(effective,blended,held)||sunServed!=kernels[Sun];
             sunConsumer->prepare(f.slot,sunServed);
         }
     }
@@ -477,14 +513,16 @@ struct ShadowPasses::Impl {
             if(cached){t->setAddress(cls==0?slot.staticParams[cascade]:slot.dynamicParams[cascade],18);t->setAddress(slot.classificationAddress,19);}
             if(range.meshShader) {
                 auto* state=pipelines.render(casterPipeline(cached?cacheMesh:transmit?transmitMesh:meshDepth,cached?3u:transmit?9u:1u));
-                if(!transmit || state!=current){e->setRenderPipelineState(state);current=state;} // the transmit pass skips the redundant per-draw sets
+                // Every caster pass skips the redundant per-draw sets (F16 battery attempt 4: lit-shadow-alpha1@csm under validation reported
+                // 'Redundant call to setRenderPipelineState' for the depth casters, which F15 had fixed for the transmit pass only).
+                if(state!=current){e->setRenderPipelineState(state);current=state;}
                 e->setArgumentTable(t,MTL::RenderStageMesh|MTL::RenderStageFragment);
                 e->drawMeshThreadgroups(MTL::Size::Make(range.meshletCount,range.slotCount,1),
                     MTL::Size::Make(1,1,1),MTL::Size::Make(128,1,1));
             } else {
                 const auto& info=geometry[range.mesh];
                 auto* state=pipelines.render(casterPipeline(cached?cacheIndexed:transmit?transmitIndexed:indexed,cached?2u:transmit?9u:0u));
-                if(!transmit || state!=current){e->setRenderPipelineState(state);current=state;}
+                if(state!=current){e->setRenderPipelineState(state);current=state;}
                 e->setArgumentTable(t,MTL::RenderStageVertex|MTL::RenderStageFragment);
                 // instance_id starts at zero. Shader adds range.firstSlot,
                 // explicitly, so the offset cannot be applied twice.
@@ -674,6 +712,29 @@ rg::TextureRef ShadowPasses::depth()const{return impl_->depthRef;}
 rg::TextureRef ShadowPasses::zeroLighting()const{return impl_->zeroRef;}
 u32 ShadowPasses::sunIndex()const{return impl_->selectedSun;}
 u64 ShadowPasses::version()const{return impl_->graphVersion;}
+// F16 ticket 13a: the skip twin of the indexed overflow receiver prepass pipeline.
+void ShadowPasses::requestTransparentOverflow(bool loading,u32 listBits){impl_->overflowSkip.setListBits(listBits);requestOverflowSkip(impl_->overflowSkip,impl_->pipelines,impl_->receiver,loading);}
+bool ShadowPasses::transparentOverflowReady()const{return overflowSkipReadyIn(impl_->overflowSkip,impl_->pipelines);}
+void ShadowPasses::setTransparentOverflowSkip(bool skip,bool control,bool wanted,u32 listBits){impl_->overflowSkip.setListBits(listBits);impl_->overflowSkip.setFrame(skip,control,wanted);}
+bool ShadowPasses::transparentOverflowServed()const{return impl_->overflowSkip.served();}
+bool ShadowPasses::unionPipelinesReady(const SceneStore& store,u32 target,u32* transmissionWaiting){auto& i=*impl_; // review round 1 (T3): the portable body
+    union_owners::ShadowUnionInputs in;in.sunConsumer=i.sunConsumer!=nullptr;in.effective=i.options.visibility&&i.options.transparency;
+    in.blendedInstances=store.blendedInstanceCount();in.heldBlendInstances=in.effective?store.heldBlendInstanceCount():0u;
+    // The full sun kernel of a transmissive target: prewarmCoverageSun's request, the very descriptor (and handle) transmitPipes serves.
+    return union_owners::shadowReady(i.pipelines,i.transmitPipes,in,target,i.receiverVariants,i.sunGlass,[&](bool tt){return i.receiverDesc(tt);},
+                                     [](const char* name,bool rt){return lighting::kernel(name,rt);},[&](pipe::PipelineHandle h){i.overflowSkip.addLaterBase(h);},
+                                     transmissionWaiting);}
+void ShadowPasses::prewarmTransparentOverflow(u32 listBits){OverflowSkipCacheAdapter adapter(impl_->pipelines);impl_->overflowSkip.prewarm(adapter,listBits);}
+bool ShadowPasses::transparentOverflowReadyFor(u32 listBits)const{const OverflowSkipCacheAdapter adapter(impl_->pipelines);return impl_->overflowSkip.readyFor(adapter,listBits);}
+void ShadowPasses::beginTransparentOverflowLoad(bool blendReachable){impl_->overflowSkip.beginLoad(blendReachable);} // F16 R7 closing reviews
+bool ShadowPasses::takeTransparentOverflowHeld(){return impl_->overflowSkip.takeHeld();} // F16 R7 second closing review, item 4
+OverflowSkipCounters ShadowPasses::transparentOverflowCounters()const{return {impl_->overflowSkip.misses(),impl_->overflowSkip.holds(),impl_->overflowSkip.fallbacks(),0u,impl_->overflowSkip.abandoned()};} // F16 R7 closing reviews
+bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
+bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;} // F16 ticket 18b
+void ShadowPasses::prewarmCoverageSun(bool loading){if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel("shadow_sun_rt",true),loading);if(loading)impl_->pipelines.waitReady(impl_->sunGlass);} // F16 ticket 22
+bool ShadowPasses::coverageSunPrewarmed()const{return !impl_->sunConsumer||impl_->pipelines.gateReady(impl_->sunGlass);} // F16 ticket 22; review round 3 (LIT): final, failed or usable
+void ShadowPasses::prewarmCoverageMap(bool loading){if(impl_->settings.mode!=ShadowTechnique::Cascaded)return;impl_->requestTransmitPipelines(loading);if(loading){impl_->pipelines.waitReady(impl_->transmitIndexed);impl_->pipelines.waitReady(impl_->transmitMesh);}} // F16 ticket 22
+bool ShadowPasses::coverageMapPrewarmed()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||(impl_->transmitRequested&&impl_->pipelines.gateReady(impl_->transmitIndexed)&&impl_->pipelines.gateReady(impl_->transmitMesh));} // F16 ticket 22; review round 3 (LIT)
 GPUShadowCounters ShadowPasses::counters(u32 slot)const{return *static_cast<const GPUShadowCounters*>(impl_->slots.at(slot).counters->contents());}
 ShadowPasses::CacheState ShadowPasses::cacheState(u32 viewID)const {
     CacheState state{};state.enabled=impl_->settings.staticCache;state.updateBudget=impl_->settings.cacheUpdateBudget;

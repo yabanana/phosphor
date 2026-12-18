@@ -1,0 +1,29 @@
+diff --git a/src/platform/metal/gpu_scene_buffers.cpp b/src/platform/metal/gpu_scene_buffers.cpp
+index 7449d383..093fcd83 100644
+--- a/src/platform/metal/gpu_scene_buffers.cpp
++++ b/src/platform/metal/gpu_scene_buffers.cpp
+@@ -299,6 +299,7 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
+     copies_.clear();
+     scatters_ = {};
+     lastWholeUpload_ = WholeUploadNone;
++    static bool oit5NoScatter = false; // OIT5.transition-noscatter control
+     const bool reallocated = reserve(store);
+     const SceneSyncStats& st = store.stats();
+     // Scatters without records keep a harmless destination (count 0).
+@@ -331,6 +332,8 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
+                      static_cast<unsigned long long>(st.uploadBytes + ring.frameBytes), static_cast<unsigned long long>(ring.capacity),
+                      thresholdUploads_);
+         lastWholeUpload_ = route;
++        // OIT5.transition-noscatter control (tools/f16_battery/patches): after a forced full, instance and material records are lost
++        if (route & WholeUploadForced) oit5NoScatter = true;
+         context_.waitIdle();
+         const u64 whole = loadAll(store);
+         defaultScatterDestinations();
+@@ -347,6 +350,7 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
+         Scatter& s = scatters_[index];
+         s.dst   = dst;
+         s.count = static_cast<u32>(records.size());
++        if (oit5NoScatter && index <= 1) s.count = 0; // OIT5.transition-noscatter control: the undo / redo deltas never apply
+         if (s.count == 0) return;
+         const u64 recordBytes = bytesOf(records);
+         const UploadRing::Slice slice = context_.frameUploads().allocate(recordBytes);

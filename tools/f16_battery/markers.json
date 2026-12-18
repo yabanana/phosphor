@@ -1,0 +1,180 @@
+{
+  "schema": "phos.f16-battery-markers.v1",
+  "markers": {
+    "pre-09b": {
+      "commit": "efc35ad8cb9fdb224ac4a081055ad14aa588c55f",
+      "source": "branch f16-battery/pre-09b",
+      "why": "the commit immediately before brief 09b1's merge (part A of 09b merged, 13a's fix included), kept for the pre-09b identity pairs: .scratch/f16/briefs/09b1.md:525-527 (Orchestrator procedure), used by 06.b, 08.b, 09a.a, 09a.b and 09b1.g (09a.d runs on {BIN} since battery attempt 5)"
+    },
+    "pre-13b": {
+      "commit": "7a16504129c0b3e2712605ff839e8a49efedfb6e",
+      "source": "branch f16-battery/pre-13b",
+      "why": "13b's pre-merge build (.scratch/f16/briefs/13b.md:1005-1006, R12); engine-identical to c0fc8c9c, the commit immediately before 13b's merge (only tools/f16_keys/11.py, tests and briefs differ), so it is kept and no step runs its tree's runner (cwd marker is forbidden on it: 11's keys would differ); used by 09b1.g, 13a.a, 13a.c, 13b.b and 13b.d; closure attempt 7: also 11's merge build for box 11:94 (a7m.11at, cwd root)"
+    },
+    "pre-14a": {
+      "commit": "1865e01c65d98c632717c629fcdfa6f27a8b5bad",
+      "source": "branch f16-battery/pre-14a",
+      "why": "14a's instruction for the pre-14a build (24's instruction) and the never-created pre-14a-identity at 84e3c066 of .scratch/f16/briefs/14a.md:2253-2255, which it equals engine-wise (only tools and tests differ); cwd marker is forbidden on it; used by 14a.e and 24b1.c (46a4 / 46a5 files)"
+    },
+    "pre-15a2": {
+      "commit": "94fa00baea5bb8775ebd414c9f8801a09c04a10f",
+      "source": "first-parent 32dd45cfd1c4030b22065b9b029877e9fd67d8b9",
+      "why": "the first parent of 15a2's merge 32dd45cf, the build before the 15a2 change (identity acceptance, Debug build too); used by 15a2.c and 15a2.d (46a4 files)"
+    },
+    "pre-15b": {
+      "commit": "f2b5c5af62f8013504b505d7c30309a13cbc16ff",
+      "source": "first-parent 3a0865e312ec945e27d72b6063e3800c992bbcfe",
+      "why": "the first parent of 15b's merge 3a0865e3, the build before the 15b change; used by 15b.h (46a4 file)"
+    },
+    "pre-17": {
+      "commit": "76265d0ecf39fc8ceac0f9fd77cf13ed47f29645",
+      "source": "first-parent c5a5b6f10447ddafad54f128a1553e2de495e801",
+      "why": "the first parent of 17's merge c5a5b6f1, the build before the 17 change; used by 17.d (46a4 file)"
+    },
+    "pre-18b": {
+      "commit": "0f90b09501fa6ed71cf558a8bdddb3ccb470b73f",
+      "source": "first-parent d0759b2a96c6e8b9492243e2c125561c1dad5372",
+      "why": "the first parent of 18b's merge d0759b2a, the build before the 18b change (18b's optional CSM cost A/B, R3); used by 18b.e (46a4 file)"
+    },
+    "pre-35b": {
+      "commit": "a64bc9b9fef427a04c42dcf17506a359d5c88385",
+      "source": "branch f16-battery/pre-35b",
+      "why": "the commit before 35b's merge fefca4f9 (= fefca4f9^1), 35b's procedure and R12 (identity a device acceptance); used by 35b.e1 and 35b.e2 (46a5 file)"
+    },
+    "pre-39": {
+      "commit": "27e82239439a8e14896fad5db76021df64f1cbf2",
+      "source": "branch f16-battery/pre-39",
+      "why": "the build before 39's merge, identity a device acceptance of 39's procedure; used by 39.d (46a5 file)"
+    },
+    "at-22": {
+      "commit": "1e03a4e1a0bd61e4805eb37a444efd1daa597c22",
+      "source": "commit 1e03a4e1a0bd61e4805eb37a444efd1daa597c22",
+      "why": "22c's control binary ('a 1e03a4e1 binary'), a plain commit and no branch; used by 22c.c and 22c.d (46a4 file)"
+    },
+    "pre-16-f3": {
+      "commit": "18ffab7a35eb9e7a9108e68fdcad1e1fa3002b53",
+      "source": "branch f16-battery/pre-16-f3",
+      "why": "the plain marker pre-16 + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-16 could not create the lit indexed transparency pipelines. Engine delta = F3's minus the texture 7 / 8 lines (26's pyramid and 27b's opaque depth are absent: textures 1..6, the upload check stops at TF_TEX_CASCADE3) and the edits of files absent at this commit. 16's transparency_passes_gi.cpp and 20b's lag are absent too. Used by a7m.16c1 / a7m.16c2. Plain marker pre-16 = e9a796b5078648a982fdd8b9df96d35218af4205 (first-parent edb2499ac40873974caaac8c6ed258311c2224e5; the first parent of 16's merge edb2499a, the build before the 16 change; used by 16.c (46a4 file)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "at-16-f3": {
+      "commit": "9f5938c165be18e78eac8e3cc4313d65d9846b36",
+      "source": "branch f16-battery/at-16-f3",
+      "why": "16's merge build edb2499a + F3 (ed4654e8) hand-ported by cherry-pick (decision D4, closure attempt 7; its F3 delta equals the one carried by pre-26-f3): the second arm of 16 R13 (.scratch/f16/briefs/16.md:1556-1558 procedure (2), the GI-off identity on this build and on pre-16). a7m.16c2 judges R13 on the two fixed marker binaries pre-16-f3 / at-16-f3 (orchestrator decision: row 18 may change in attempt 7), device 2026-12-06: lit-grid-alpha1 sha256 5c7ba98c here, ddea69b1 on pre-16-f3, 34 pixels of 1 fp16 ULP. Used by a7m.16at / 16c2."
+    },
+    "pre-17-f3": {
+      "commit": "e6aa04af8789f49834853660c7ee7a67f9562f59",
+      "source": "branch f16-battery/pre-17-f3",
+      "why": "the plain marker pre-17 + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-17 could not create the lit indexed transparency pipelines. Engine delta = F3's minus the texture-8 lines (27b's opaque depth is absent: the prologue declares textures 1..7, the upload check stops at TF_TEX_PYRAMID) and the edits of files absent at this commit. Used by a7m.17d1-d4."
+    },
+    "pre-19-f3": {
+      "commit": "78aeb606c9516902d7b55613a299fbd75b4505a2",
+      "source": "branch f16-battery/pre-19-f3",
+      "why": "the plain marker pre-19 + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-19 could not create the lit indexed transparency pipelines. Engine delta = F3's minus the texture-8 lines (27b's opaque depth is absent: the prologue declares textures 1..7, the upload check stops at TF_TEX_PYRAMID) and the edits of files absent at this commit. Used by a7m.19c3 / c3cmp / c4 / c4cmp. Plain marker pre-19 = 540a3206dfce6ac7d2d04d2708542681839c64a7 (branch f16-battery/pre-19; the commit before 19's merge a64bc9b9 (= a64bc9b9^1), identity a device acceptance: .scratch/f16/briefs/19.md:1534 and :1541 (Orchestrator procedure 3); used by 19.c3 and 19.c4 (46a5 file)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "pre-26-f3": {
+      "commit": "915d735cbdea4907a218ac4df1ff725fe4fefeaa",
+      "source": "branch f16-battery/pre-26-f3",
+      "why": "the plain marker pre-26 + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-26 could not create the lit indexed transparency pipelines. Engine delta = F3's minus the texture 7 / 8 lines (26's pyramid and 27b's opaque depth are absent: textures 1..6, the upload check stops at TF_TEX_CASCADE3) and the edits of files absent at this commit. Used by a7m.26i2 and the gate step a7m.25bred (cwd marker: the tree has no tools/f16_keys/26.py). Plain marker pre-26 = a24854bad20cb8f217fc422cb7c9014f8b720b64 (first-parent 53531b4d25faf21fd240e9fb3f029d890a0bd29f; the first parent of 26's merge 53531b4d, the build before the 26 change; used by 25B-RED (gates map) and 26.i (46a4 / 46a5 files)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "pre-26c-f3": {
+      "commit": "835475ba792031cb694f3cd5f4b2d1299f292b02",
+      "source": "branch f16-battery/pre-26c-f3",
+      "why": "the plain marker pre-26c + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-26c could not create the lit indexed transparency pipelines. Engine delta = F3's minus the texture-8 lines (27b's opaque depth is absent: the prologue declares textures 1..7, the upload check stops at TF_TEX_PYRAMID) and the edits of files absent at this commit. Used by a7m.26cc3 / a7m.26cc4. Plain marker pre-26c = 35c90369f1c6c0135de49ff210a9664740b5516c (first-parent 3373bc19fb978d2a1c783d35fe6f92b3146d09ff; the first parent of 26c's merge 3373bc19, the build before the 26c change; used by 26c.c (46a4 file)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "pre-27-f3": {
+      "commit": "647ff87598c98d2eb782bf0bd4608a849da3348a",
+      "source": "branch f16-battery/pre-27-f3",
+      "why": "the plain marker pre-27 + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-27 could not create the lit indexed transparency pipelines. Engine delta = F3's minus the texture-8 lines (27b's opaque depth is absent: the prologue declares textures 1..7, the upload check stops at TF_TEX_PYRAMID) and the edits of files absent at this commit. Used by a7m.27g3 / g4. Plain marker pre-27 = 89eb99e5030c1de333ae68e5e5c1aa8c88004430 (branch f16-battery/pre-27; the commit before 27's merge (= b88b0525^1), 27's procedure (4) identity table, a device acceptance; used by 27.g3 and 27.g4 (46a5 file)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "pre-27b-f3": {
+      "commit": "683f04f9ea197e4ea46ca1b09123de3a6d95043c",
+      "source": "branch f16-battery/pre-27b-f3",
+      "why": "the plain marker pre-27b + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-27b could not create the lit indexed transparency pipelines. Engine delta = F3's minus the texture-8 lines (27b's opaque depth is absent: the prologue declares textures 1..7, the upload check stops at TF_TEX_PYRAMID) and the edits of files absent at this commit. Used by a7m.27bh3 / h4. Plain marker pre-27b = 2c94c83c50dd3e8f82ab71e1bd96512f152355f9 (branch f16-battery/pre-27b; the commit immediately before 27b's merge (= 8c218ba2^1): .scratch/f16/briefs/27b.md:1213 'Create f16-battery/pre-27b at the commit immediately before 27b's merge', and the 0-ULP-against-pre-27b device acceptances of its identity table (27b.md:1007-1009); used by 27b's identity acceptances (46a5's 27b.json)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "at-27b1-f3-rig": {
+      "commit": "181234fe25e849cb4502ffd94a7c4ffdd4137d8c",
+      "source": "branch f16-battery/at-27b1-f3-rig",
+      "why": "the plain marker at-27b1 + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on at-27b1 could not create the lit indexed transparency pipelines. Engine delta against the marker = F3's (f3cmp: identical normalised diff of shaders/ and src/). (27c's own lines are absent at aec1051f; only tests differ); closure attempt 7: + the battery attempt-4 rig fix 69d23b36 (src/testbench/transparency_validation.h ForegroundSlabWidth 1.6 -> 2.0, testbench only, no engine file; cherry-pick -x, patch-id equal to 69d23b36's). Why the -rig variant is the comparator: every capture the steps compare is made with the final tools against row 18, whose ras-foreground rig is 2.0 wide; on the base marker the 1.6-wide slab fails ras-foreground's RAS-1 precondition (silhouette 340 is not below 1 % of the 33286-pixel mask; 2.0: 43628) and its images differ from row 18 by construction (device 2026-12-06: every differing pfm of the base-marker runs was a ras-foreground key). The base branch f16-battery/at-27b1-f3 stays unchanged. Used by a7m.27cg1 / 27cg2. Plain marker at-27b1 = aec1051f04879ff3ba8f92313d44ebefc6c81c9d (commit aec1051f04879ff3ba8f92313d44ebefc6c81c9d; 27c's procedure (3) and the 27b1 part of (5) (.scratch/f16/briefs/27c.md:528-531, :534-535): the plain build without 27c that holds 27b1's rigs, 27b1's branch tip (= 686e5d27^2, 9d3ca522 not an ancestor); pre-27c (c8844988) has none of them (brief 46a6 R5)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "pre-27c-f3": {
+      "commit": "5ca80193b26d27ae2b225ae8f77bc38f2808a4ff",
+      "source": "branch f16-battery/pre-27c-f3",
+      "why": "the plain marker pre-27c + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-27c could not create the lit indexed transparency pipelines. Engine delta against the marker = F3's (f3cmp: identical normalised diff of shaders/ and src/). (27c's surfaceDepthTexture_ is absent; only tests differ) Used by a7m.27ch1 / h2. Plain marker pre-27c = c8844988e2847cbe43ea6122b42c3fbf57fa84dd (branch f16-battery/pre-27c; the commit immediately before 27c's merge (= 9d3ca522^1): .scratch/f16/briefs/27c.md:518 'Create f16-battery/pre-27c at the commit immediately before 27c's merge', its identity runs 27c.md:528-535; used by 27c's identity runs (46a6's 27c.json)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "pre-28-f3-rig": {
+      "commit": "2bc108688168e33c3cf498deb2d4615b7cc8addb",
+      "source": "branch f16-battery/pre-28-f3-rig",
+      "why": "the plain marker pre-28 + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-28 could not create the lit indexed transparency pipelines. Engine delta against the marker = F3's (f3cmp: identical normalised diff of shaders/ and src/); closure attempt 7: + the battery attempt-4 rig fix 69d23b36 (src/testbench/transparency_validation.h ForegroundSlabWidth 1.6 -> 2.0, testbench only, no engine file; cherry-pick -x, patch-id equal to 69d23b36's). Why the -rig variant is the comparator: every capture the steps compare is made with the final tools against row 18, whose ras-foreground rig is 2.0 wide; on the base marker the 1.6-wide slab fails ras-foreground's RAS-1 precondition (silhouette 340 is not below 1 % of the 33286-pixel mask; 2.0: 43628) and its images differ from row 18 by construction (device 2026-12-06: every differing pfm of the base-marker runs was a ras-foreground key). The base branch f16-battery/pre-28-f3 stays unchanged. Used by a7m.28i3 / 28i4. Plain marker pre-28 = 35c35b882be657df6f824c9bc071db274802b75f (branch f16-battery/pre-28; the commit immediately before 28's merge (= 6e4fc56a^1): .scratch/f16/briefs/28.md:1177 'Create f16-battery/pre-28 at the commit immediately before 28's merge', its identity table 28.md:977-978; used by 28's identity table and control (46a6's 28.json)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "pre-29-f3": {
+      "commit": "c67b0921e8d98881c486f0ffa25838152b6eac8d",
+      "source": "branch f16-battery/pre-29-f3",
+      "why": "the plain marker pre-29 + F3 (ed4654e8, the TF_TEXTURES handle table of the lit transparency fragments) hand-ported by cherry-pick (decision D4, closure attempt 7): attempt 6's run on pre-29 could not create the lit indexed transparency pipelines. Engine delta against the marker = F3's (f3cmp: identical normalised diff of shaders/ and src/). Used by a7m.29g3 / g4. Plain marker pre-29 = 4384eacc4450a852ed702b411674c44a28cbdf76 (branch f16-battery/pre-29; the commit immediately before 29's merge (= aa9b4f76^1): .scratch/f16/briefs/29.md:1184 'f16-battery/pre-29 at the commit immediately before 29's merge', its identity table 29.md:1008; used by 29's identity table and control (46a6's 29.json)): dropped from this file when the MARK claims superseded its last plain-marker steps (closure attempt 7c, 2026-12-17)."
+    },
+    "ctl-27-f3": {
+      "commit": "ffc25ebffc0127f26eebc0a272ab733126abdabf",
+      "source": "branch f16-battery/ctl-27-f3",
+      "why": "red-first CONTROL of ticket 27 (box 27:116; 27.md:829-850 procedure (2)): 27a1's merge f757cd4a (its rigs) with the whole engine (shaders, src except src/testbench) of pre-27-f3; the replaced delta 89eb99e5..f757cd4a is exactly 27's seven engine files; F3 carried (decision D4). Used by a7m.27red / a7m.27abs."
+    },
+    "ctl-27b-f3-rig": {
+      "commit": "1bd3947feebd80925bff264518762bd241fd423c",
+      "source": "branch f16-battery/ctl-27b-f3-rig",
+      "why": "red-first CONTROL of ticket 27b (box 27b:129; 27b.md:1225-1242 procedure (2)): 27b1's merge 686e5d27 with the whole engine of pre-27b-f3; the replaced delta is 27b's eighteen engine files plus 27c's transparency_passes_particles.cpp (27c merged between 27b and 27b1, recorded); F3 carried; closure attempt 7: + the battery attempt-4 rig fix 69d23b36 (src/testbench/transparency_validation.h ForegroundSlabWidth 1.6 -> 2.0, testbench only, no engine file; cherry-pick -x, patch-id equal to 69d23b36's). Why the -rig variant is the comparator: every capture the steps compare is made with the final tools against row 18, whose ras-foreground rig is 2.0 wide; on the base marker the 1.6-wide slab fails ras-foreground's RAS-1 precondition (silhouette 340 is not below 1 % of the 33286-pixel mask; 2.0: 43628) and its images differ from row 18 by construction (device 2026-12-06: every differing pfm of the base-marker runs was a ras-foreground key). The base branch f16-battery/ctl-27b-f3 stays unchanged. Used by a7m.27bred."
+    },
+    "ctl-29-f3-rig": {
+      "commit": "c9ac3daf5a6443dfa205fe93cdbd199d37632b43",
+      "source": "branch f16-battery/ctl-29-f3-rig",
+      "why": "the CONTROL binary of ticket 29 (manual 29.e1; 29.md:1188-1199) with F3: 29a1's merge 00a25207 + F3 (branch f16-battery/at-29a1-f3, conflict-free cherry-pick) with 29's seven sampling files restored from pre-29-f3; the brief's diff check against pre-29-f3 prints nothing; closure attempt 7: + the battery attempt-4 rig fix 69d23b36 (src/testbench/transparency_validation.h ForegroundSlabWidth 1.6 -> 2.0, testbench only, no engine file; cherry-pick -x, patch-id equal to 69d23b36's). Why the -rig variant is the comparator: every capture the steps compare is made with the final tools against row 18, whose ras-foreground rig is 2.0 wide; on the base marker the 1.6-wide slab fails ras-foreground's RAS-1 precondition (silhouette 340 is not below 1 % of the 33286-pixel mask; 2.0: 43628) and its images differ from row 18 by construction (device 2026-12-06: every differing pfm of the base-marker runs was a ras-foreground key). The base branch f16-battery/ctl-29-f3 stays unchanged. Used by a7m.29ctl / 29ctlcmp (box 29:95), a7m.29red and the timing step a7m.29cost0 (box 29:99)."
+    },
+    "pre-f15-cache": {
+      "commit": "260fcbecf3aa75e606f3c86e24c2bb0433bd2688",
+      "source": "branch f16-battery/pre-f15-cache",
+      "why": "the pre-fix binary of tools/f15_glass_receiver_check.py's cachebefore@csm arm (box 44b:41; 44b.md:235-238): e84f4577, the first parent of 857ef81c (F15 ticket 15: glass casters with --shadow-cache on), + the F16-B0 CMakePresets.json (build plumbing only, dependency pins unchanged), so the marker build's `cmake --preset f16-reference` applies. Used by a7m.44bcache."
+    },
+    "pre-10": {
+      "commit": "779ae062cb4a9273a991e60f5b1d75139082a70e",
+      "source": "first-parent 77b6eb99b0a9e8cf676680289dc6c828126d6fc7",
+      "why": "the first parent of 10's merge (779ae062, 09b / 09b1 / 09c / 09b2 merged: 09b's captures; box 10:81, 10.md:803-809 f16-battery/pre-10). Used by a7m.10pre / a7m.10cmp."
+    },
+    "pre-11": {
+      "commit": "9290a7be54246f5d5b471e9766779a49186a4e2e",
+      "source": "first-parent 7a16504129c0b3e2712605ff839e8a49efedfb6e",
+      "why": "the first parent of 11's merge (9290a7be; box 11:94, 11.md:1266-1272 f16-battery/pre-11). Used by a7m.11pre / a7m.11cmp."
+    },
+    "pre-33b": {
+      "commit": "9bc6ba4d1d59da830373ca15ba58694a8096b25c",
+      "source": "first-parent 9f5ba83d31aeaf609462964736d7781cc9c369e1",
+      "why": "the first parent of 33b's merge (9bc6ba4d: 33a1's rigs and keys, no particle draw; box 33a:113). cwd marker: its own runner holds 33a's keys pending. Used by a7m.33ared."
+    },
+    "pre-35a": {
+      "commit": "0dcadc5c9b517ffe8d458898fa1c9bd86dda3a6d",
+      "source": "first-parent d2832b13ede0b02167b30e45f2623519b57a0ee3",
+      "why": "the first parent of 35a's merge (0dcadc5c: 33b and 33b1 merged; box 35a:146, 35a.md:2079 f16-battery/pre-35a). Used by a7m.35apre / a7m.35acmp."
+    },
+    "at-10": {
+      "commit": "77b6eb99b0a9e8cf676680289dc6c828126d6fc7",
+      "source": "commit 77b6eb99b0a9e8cf676680289dc6c828126d6fc7",
+      "why": "10's merge build (box 10:81: the OIT keys on this build == the same command on pre-10, 10.md:806-809). Used by a7m.10at / a7m.10cmp."
+    },
+    "at-13b": {
+      "commit": "599bcffd9ff8f0d31ded81b7a2a9fe0aed5faac2",
+      "source": "commit 599bcffd9ff8f0d31ded81b7a2a9fe0aed5faac2",
+      "why": "closure a7 (WP STEPS, added at the bat2 merge; MARK owns markers): the 13b engine merge (first parent c0fc8c9c = pre-13b's engine), the build in which the indexed transparent overflow path exists; used by 46c.STEPS-13b-mem-at, -13b-mem-at-switch and -13b-icb-empty (boxes 13b:124 / 13b:131, .scratch/f16/closure-a7/steps/STEPS.md) MARK (2026-12-06): before 14a, so no lit fragment and no F3 question; built at this commit (phosphor sha256 fc7ce6b95d47efd4...), a7s.13b-mem-at's command exit 0 on the device."
+    },
+    "pre-09b-fix": {
+      "commit": "67d649d433da35cc8ed7c02d60e96213c2331f71",
+      "source": "branch f16-battery/pre-09b-fix",
+      "why": "closure a7 (WP STEPS, added at the bat2 merge; MARK owns markers): pre-09b (efc35ad8) + cherry-picks of ee95ed08 (MetalFX 41.1 in the self-reference lifetime table) and 948abeb1 (probe box extent of a flat scene), patch-identical (git range-diff); used by 46c.STEPS-09a-temporal and -09a-metalfx (box 09a:121) MARK (2026-12-06): the delta efc35ad8..67d649d4 equals the two commits' changed lines exactly (80 lines, diff exit 0); built (phosphor sha256 82a34984cacebad5...), a7s.09a-temporal's command RED (exit 1) as designed on the device."
+    },
+    "pre-csm": {
+      "commit": "94292fb2ba3e5c34be56a0109c8108a74b5f4b8f",
+      "source": "commit 94292fb2ba3e5c34be56a0109c8108a74b5f4b8f",
+      "why": "closure a7 (WP CSM, decision D8): the parent of f09062e4, F16.46's first CSM change (phase/f16 94292fb2 at the final rebase: engine-identical to d426a803; 0bd0f45d, the base before the rebase, is 58 commits and 23 engine files behind), the F15 CSM tap and the unclamped shadow_filter; the left side of the attribution pairs of 46c.CSM-m3 (the judge's captures: the non-CSM ones byte-identical to at-csm), of 46c.CSM-m1 (its CSM captures fail the D11 gates) and the reference of 46c.CSM-m7 (the CSM rig of 15b1 on the four ticket markers pre-27-f3, pre-27b-f3, pre-28-f3-rig, pre-29-f3 equals this build's)"
+    },
+    "at-csm": {
+      "commit": "d495182ce57f0f2e8ba4cc0471eb3d5d610f8064",
+      "source": "commit d495182ce57f0f2e8ba4cc0471eb3d5d610f8064",
+      "why": "closure a7 (WP CSM, decision D8): the final v3 CSM tap (one-sided receiver-plane carry in scenes without the F15.1 filter bias, the F15 tap and bias elsewhere, the tap rule keyed in the shadow history, shadow_filter clamp on the CSM chain only); the right side of the attribution pairs of 46c.CSM-m3 and the build whose C3 outputs the pins C3_CSM_PINS of tools/f16_corpus.py name (they equal the F15 captures but for the clamp)"
+    }
+  }
+}

@@ -4,6 +4,7 @@
 #include "core/types.h"
 #include "pipeline/compile_queue.h"
 #include "pipeline/pipeline_registry.h"
+#include "renderer/feature_serve.h" // F16.46 (WP UNION) review round 3 (LIT): unionPipelineReady (gateReady)
 
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
@@ -76,6 +77,13 @@ public:
         bool        fallbackOnly   = false; // debug: never apply final objects
         u32         debugXpcFail   = 0;     // debug: first N compile attempts fail with a synthetic XPC interruption
         bool        specularMs     = false; // --specular-ms: shading pipelines (forward_*, resolve) get SPECULAR_MS = 1 (variants.def)
+        // F16 R7 (third closing review, item 2): --debug-pipeline-delay N -- the entries `publishDelayChosen` selects publish their
+        // results N frames late (pipe::PipelineRegistry::setPublishDelay; waits are exempt).  0: off.
+        u32         publishDelay   = 0;
+        pipe::PipelineRegistry::DelayChosenFn publishDelayChosen = nullptr;
+        // F16.46 (WP UNION): FeaturePipelines::serve binds a slot's last final pipeline for a smaller union while the new one compiles
+        // (renderer/feature_serve.h); false under --debug-transparency-corrupt union-unwaited (the state before WP UNION).
+        bool        featureLastFinal = true;
     };
 
     PipelineCache(MetalContext& context, const Options& options);
@@ -93,24 +101,51 @@ public:
     /// Block until the entry has a usable object (fallback or final).  Startup
     /// and loading only.
     void waitReady(pipe::PipelineHandle handle);
+    /// F16 R7 (second closing review, item 6): block until the entry has its final object (or failed), not merely a flexible fallback
+    /// object; under fallbackOnly (--debug-flexible-pipelines, engine.cpp: the final object never replaces the fallback) until it is
+    /// usable.
+    /// Loading only (load-time prewarms whose purpose is a final pipeline on a later frame).
+    void waitFinal(pipe::PipelineHandle handle);
     /// Block until every requested entry is usable (fallback or final); throws
     /// if one failed without a fallback.  Startup only.
     void waitAllReady();
     /// Block until every requested entry has its final object (or failed).
     void waitAllFinal();
+    /// F16 R7 residual review (INFO, --debug-pipeline-delay): PipelineRegistry::delayedCompletions / delayedPending (the exit line).
+    [[nodiscard]] u64    delayedCompletions() const { return registry_.delayedCompletions(); }
+    [[nodiscard]] size_t delayedPending() const { return registry_.delayedPending(); }
 
     [[nodiscard]] MTL::RenderPipelineState*  render(pipe::PipelineHandle h) const;
     [[nodiscard]] MTL::ComputePipelineState* compute(pipe::PipelineHandle h) const;
     [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return registry_.isFinal(h); }
+    /// True when the entry's compilation failed (no final object will come).  F16 R7 (third closing review, item 5) reads it too; an
+    /// out-of-range handle is not failed.
+    /// F16.46 (WP UNION): Options::featureLastFinal.
+    [[nodiscard]] bool featureLastFinal() const { return options_.featureLastFinal; }
+    [[nodiscard]] bool failed(pipe::PipelineHandle h) const { return h < registry_.size() && registry_.state(h) == pipe::PipelineState::Failed; }
+    /// F16 R7 (third closing review, item 5): what waitFinal() accepts besides a final object -- under fallbackOnly
+    /// (--debug-flexible-pipelines: the final object never replaces the fallback) a usable object.
+    [[nodiscard]] bool fallbackOnlyUsable(pipe::PipelineHandle h) const { return options_.fallbackOnly && registry_.get(h) != nullptr; }
+    /// F16.46 (WP UNION) review round 3 (LIT): the BLEND gate's readiness of one pipeline (both halves, every term), the union owners'
+    /// rule (renderer/feature_serve.h unionPipelineReady): final, failed (it never becomes final: the gate stops waiting, and the frame
+    /// serves what it serves for a missing pipeline -- directive R20's passes encode nothing, a counted skipped draw), or usable under
+    /// fallbackOnly (--debug-flexible-pipelines: the final object never replaces the flexible one, which the frame binds; a final-only
+    /// pipeline -- compute, explicit imageblock -- is final there too).  An invalid handle (not requested) is not ready.
+    [[nodiscard]] bool gateReady(pipe::PipelineHandle h) const {
+        return h != pipe::INVALID_PIPELINE && unionPipelineReady(true, isFinal(h), failed(h), fallbackOnlyUsable(h));
+    }
     /// True when the handle has an object to bind now (final or a fallback).
     /// Compute pipelines have no fallback object: until they compile this is false.
     [[nodiscard]] bool available(pipe::PipelineHandle h) const { return registry_.get(h) != nullptr; }
+    /// F16 ticket 13a: the descriptor `h` was requested with (after the --specular-ms patch); a copy (the registry may grow).
+    [[nodiscard]] pipe::PipelineDesc descriptor(pipe::PipelineHandle h) const { return registry_.desc(h); }
 
     /// Frame start (render thread): apply finished compilations.  Returns the
     /// number of entries whose object changed.
     u32 beginFrame();
     /// Count a draw/dispatch that used a fallback object.
-    void noteFallbackUse() { registry_.noteFallbackUse(); }
+    void noteFallbackUse(const char* site = nullptr) { registry_.noteFallbackUse(site); }
+    void setFrame(u64 frame) { registry_.setFrame(frame); } // PipelineRegistry::setFrame (closure attempt 7, WP EXCL)
     /// Mark the end of startup: from now on compiles the render thread waits
     /// for are reported as render-thread compiles (hitches).
     void startupDone() { startupDone_ = true; }
@@ -158,6 +193,8 @@ public:
     [[nodiscard]] bool reloadPending() const { return registry_.reloadPending(); }
     /// Library of the generation being served.
     [[nodiscard]] MTL::Library* library() const { return library_; }
+    /// --specular-ms: the shading pipelines run with SPECULAR_MS = 1 (CPU references of their outputs need it).
+    [[nodiscard]] bool specularMs() const { return options_.specularMs; }
 
 private:
     struct Job; // resolution of one entry for one generation

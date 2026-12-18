@@ -1,0 +1,22 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "29a1",
+  "procedure_sha256": "ec0d2e553eb960d30dbb3a3ac2d6f81502e2621c1a344824468e98003a03c643",
+  "gates": {
+    "29A1-RAS6": {"class": "row", "row": 18, "why": "green half: 18.1 runs ras-dispersion@model with its by-name captures and the RT / probes identity keys --expect green (exit 3 on a non-discriminating control, tools/f16_check.py:708-709); control half: 29a1.b"}
+  },
+  "steps": [
+    {"id": "29a1.a", "anchor": "Before the launch: confirm RB11", "class": "merge-time", "why": "merge-time: launch re-typing (29a1.md:847-848)"},
+    {"id": "29a1.a2", "anchor": "CPU gates (weight 1, `--only`): 29A1-KEY-MODULES", "class": "merge-time", "why": "weight-1 CPU gates of the merge (29a1.md:848-849)"},
+    {"id": "29a1.b", "anchor": "control: the CONTROL binary of brief 29's", "class": "superseded", "by": "46c.CTRL-29-e1", "why": "CONTROL binary of 29.e1 + 29A1-RAS6's control with its jq (29a1.md:850-851) || closure merge: superseded by 46c.CTRL-29-e1 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "29a1.c1", "anchor": "Final battery: 29A1-RAS6 (green: RAS-6 on `@model`", "class": "row", "why": "18.1 rest: ras-dispersion@model and its captures, ras-dispersion@rt-transport, @probes (29a1.md:849-850)", "row": 18},
+    {"id": "29a1.c2", "anchor": "then `--variant overflow` with `--only ras-dispersion --only", "class": "row", "why": "46a3 rows.json 18.2 runs ras-dispersion, ras-dispersion@opaque, ras-dispersion@overflow under --variant overflow (29a1.md:851-852)", "row": 18},
+    {"id": "29a1.c3", "anchor": "`--family apple9`, `@rt`,", "class": "row", "why": "18.1 rest: ras-dispersion@apple9 carries --force-family apple9 (tools/f16_keys/29.py:77), ras-dispersion@rt (29a1.md:852)", "row": 18},
+    {"id": "29a1.c4", "anchor": "`@mirrored`, `@async`, `@transients`,", "class": "row", "why": "18.1 rest (29a1.md:853)", "row": 18},
+    {"id": "29a1.c5", "anchor": "the dispersion-0 identity arm (key 9 against the control binary: 0 ULP)", "class": "none", "why": "29.g5 (manual: the CONTROL-binary class (c) pair holds ras-dispersion/dispersion=0)"},
+    {"id": "29a1.c6", "anchor": "the reported liquid row", "class": "row", "why": "18.1 rest: ras-liquid-flat-bed/dispersion=20 (report-only, tools/f16_keys/28.py:58)", "row": 18},
+    {"id": "29a1.c7", "anchor": "cost support capture for the band tool", "class": "row", "why": "18.1 rest: ras-budget-pane/thickness=0.05/dispersion=1@load-raster (support); the band is 29.h1 / 29.h2", "row": 18},
+    {"id": "29a1.d", "anchor": "Battery driver (46a6): `ras-dispersion@overflow` is judged only in a `--variant overflow` run", "class": "none", "why": "46a3 rows.json automatic.18 and 18.2 hold it (29a1.md:854-855)"},
+    {"id": "29a1.e", "anchor": "Launch re-typing checklist (DONE 2026-12-02 at c260db2f)", "class": "none", "why": "done: the launch record (29a1.md:856-861)"}
+  ]
+}

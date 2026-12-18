@@ -1,0 +1,90 @@
+diff --git a/shaders/transparency_burst.metal b/shaders/transparency_burst.metal
+--- a/shaders/transparency_burst.metal
++++ b/shaders/transparency_burst.metal
+@@ -161,7 +161,7 @@
+                    in.extra9 + in.extra10 + in.extra11).xyz;
+     // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
+     // index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.z0) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+diff --git a/shaders/transparency_draw.metal b/shaders/transparency_draw.metal
+--- a/shaders/transparency_draw.metal
++++ b/shaders/transparency_draw.metal
+@@ -236,7 +236,7 @@
+     const float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);
+     // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
+     // index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.z0) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+diff --git a/shaders/transparency_lit.metal b/shaders/transparency_lit.metal
+--- a/shaders/transparency_lit.metal
++++ b/shaders/transparency_lit.metal
+@@ -63,7 +63,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.z0) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+diff --git a/shaders/transparency_lit_csm.metal b/shaders/transparency_lit_csm.metal
+--- a/shaders/transparency_lit_csm.metal
++++ b/shaders/transparency_lit_csm.metal
+@@ -79,7 +79,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.z0) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -171,7 +171,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.z0) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+diff --git a/shaders/transparency_lit_rt.metal b/shaders/transparency_lit_rt.metal
+--- a/shaders/transparency_lit_rt.metal
++++ b/shaders/transparency_lit_rt.metal
+@@ -93,7 +93,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.z0) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+@@ -187,7 +187,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.z0) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
+diff --git a/shaders/transparency_lit_vc.metal b/shaders/transparency_lit_vc.metal
+--- a/shaders/transparency_lit_vc.metal
++++ b/shaders/transparency_lit_vc.metal
+@@ -181,7 +181,7 @@
+                                                   rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));
+     // --debug-oit-skew N (decision 02 answer 2; 09b's mesh-path raster-order gate): N dummy iterations before the imageblock
+     // access, on materials of even index.
+-    float skew = in.position.x;
++    float skew = in.position.x + float(as_type<uint>(ib.z0) >> 31u); // F16 closure fixture (09b1.d3): the delay starts after the imageblock read
+     if ((in.materialIndex & 1u) == 0u) {
+         const uint n = min(p.skewIterations, OIT_SKEW_MAX);
+         for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;

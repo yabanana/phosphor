@@ -8,7 +8,9 @@
 #include "renderer/scene_store.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace phosphor {
 
@@ -66,6 +68,18 @@ MeshletCheckResult MeshletChecker::check(const MeshRenderer& mesh, const SceneRe
     in.args       = static_cast<const u32*>(f.args->contents());
     in.counters   = mesh.counters(slot);
     in.gate       = *static_cast<const u32*>(f.gate->contents());
+    // F16 ticket 08: the transparent list of the frame, when this slot ran the transparent kernels.
+    const MeshRenderer::TransparentFrameSet& tf = mesh.transparentFrame(slot);
+    in.transparentList = mesh.transparentSlotEnabled(slot) && tf.candidates && tf.range && tf.args && tf.counters;
+    in.transparencyBits = mesh.transparentSlotBits(slot); // F16 ticket 24
+    if (in.transparentList) {
+        in.transparentCandidates = {static_cast<const GPUMeshletCandidate*>(tf.candidates->contents()),
+                                    static_cast<size_t>(tf.candidates->length() / sizeof(GPUMeshletCandidate))};
+        in.transparentRange      = static_cast<const GPUMeshletDrawRange*>(tf.range->contents());
+        in.transparentArgs       = static_cast<const u32*>(tf.args->contents());
+        in.transparentCounters   = mesh.transparentCounters(slot);
+        in.transparentTriangleBudget = in.params.transparentTriangleBudget; // F16 ticket 12: the frame's budget
+    }
     auto floats = [](const MTL::Buffer* buf) {
         return std::span<const float>(static_cast<const float*>(const_cast<MTL::Buffer*>(buf)->contents()), buf->length() / 4);
     };
@@ -75,7 +89,15 @@ MeshletCheckResult MeshletChecker::check(const MeshRenderer& mesh, const SceneRe
     in.depth   = floats(rb.depth);
     in.width   = mesh.depthWidth();
     in.height  = mesh.depthHeight();
-    return checkMeshletFrame(in);
+    MeshletCheckResult r = checkMeshletFrame(in);
+    // F16 closure (ticket 11): the dump of the GPU transparent list the check just compared (stdout, like the MESHLETS lines,
+    // before the frame's MESHLETS line; nothing on a frame without a written list).
+    const std::string dump = formatTransparentListDump(in);
+    if (!dump.empty()) {
+        std::printf("%s\n", dump.c_str());
+        std::fflush(stdout);
+    }
+    return r;
 }
 
 } // namespace phosphor

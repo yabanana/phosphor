@@ -8,11 +8,14 @@
 // relative to the file; the caller resolves them to bindless indices.
 // Portable; JSON via the nlohmann json.hpp shipped with tinygltf.
 //
-// File layout (version 1):
-//   {"schema": "phosphor-material-description", "version": 1,
+// File layout (version 2; the files this module writes):
+//   {"schema": "phosphor-material-description", "version": 2,
 //    "materials": [{"name": "...", "base": {...}, "clearcoat": {...}, ...}]}
-//   {"schema": "phosphor-material-overrides", "version": 1,
+//   {"schema": "phosphor-material-overrides", "version": 2,
 //    "overrides": [{"name": "...", "clearcoat": {"factor": 1}, "sheen": null}]}
+// Version 2 (F16 ticket 06) adds `base.alphaMode` ("opaque", "mask" or "blend"), written only for "blend".  Version 1 has no such key:
+// it loads unchanged, and a missing `alphaMode` (either version) is derived from the cutoff (`alphaCutoff > 0` = mask, else opaque;
+// a blend material keeps blend).  Both versions are accepted; any other number is refused with the number in the message.
 // Block keys: base, specular, clearcoat, sheen, anisotropy, iridescence,
 // transmission, volume, subsurface, layers.  In overrides only the listed
 // fields change; `null` removes a feature block.  Unknown keys, unknown

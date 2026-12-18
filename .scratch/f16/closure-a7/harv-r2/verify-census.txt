@@ -1,0 +1,104 @@
+
+== disc (pre-round-2 archive, every capture, script keys, extras): 396 logs read
+   FINDING: 16 miss lines in 8 logs, 2 distinct (label|function)
+            8  Transparency lit|transparency_lit_fs
+            8  Transparency lit indexed|transparency_lit_fs
+   control-flag --debug-decals-corrupt: 5 miss lines in 5 logs, 1 distinct (label|function)
+            5  material_lighting_guides|phx_decal::material_lighting_guides
+   control-flag --debug-material-module: 14 miss lines in 6 logs, 2 distinct (label|function)
+           10  visibility_lit_resolve|visibility_lit_resolve
+            4  visibility_lit_resolve|phx_exact_decal::visibility_lit_resolve
+   control-pair: 4 miss lines in 4 logs, 1 distinct (label|function)
+            4  Transparency burst|transparency_burst_fs
+   unjudged-extra (class plan: MATERIAL_FEATURES 100): 23 miss lines in 1 logs, 17 distinct (label|function)
+            5  visibility_lit_resolve|phx_exact::visibility_lit_resolve
+            2  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
+            2  Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs
+            1  Visibility indexed overflow fallback|forward_surface_lit_fs
+            1  material_lighting_guides|material_lighting_guides
+            1  Indexed overflow DI guides|forward_di_receiver_guide_fs
+            1  Forward v0|forward_fs
+            1  visibility_tile|visibility_tile
+   unjudged-extra (hold=tt: dropped from the harvest in round 2c, row 10): 16 miss lines in 1 logs, 8 distinct (label|function)
+            5  visibility_lit_resolve|phx_exact::visibility_lit_resolve
+            2  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
+            2  Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs
+            2  Forward v0|forward_fs
+            2  visibility_tile|visibility_tile
+            1  Visibility indexed overflow fallback|forward_surface_lit_fs
+            1  material_lighting_guides|material_lighting_guides
+            1  Indexed overflow DI guides|forward_di_receiver_guide_fs
+   FINDINGS (16):
+        captures/ras-blended-pane@load-auto/engine.log: Transparency lit | transparency_lit_fs
+        captures/ras-blended-pane@load-auto/engine.log: Transparency lit indexed | transparency_lit_fs
+        captures/ras-blended-pane@load-raster/engine.log: Transparency lit | transparency_lit_fs
+        captures/ras-blended-pane@load-raster/engine.log: Transparency lit indexed | transparency_lit_fs
+        captures/ras-blended-pane@load-rt-transport/engine.log: Transparency lit | transparency_lit_fs
+        captures/ras-blended-pane@load-rt-transport/engine.log: Transparency lit indexed | transparency_lit_fs
+        captures/ras-blended-pane@model/engine.log: Transparency lit | transparency_lit_fs
+        captures/ras-blended-pane@model/engine.log: Transparency lit indexed | transparency_lit_fs
+        captures/ras-blended-pane@opaque-rt/engine.log: Transparency lit | transparency_lit_fs
+        captures/ras-blended-pane@opaque-rt/engine.log: Transparency lit indexed | transparency_lit_fs
+        captures/ras-blended-pane@opaque/engine.log: Transparency lit | transparency_lit_fs
+        captures/ras-blended-pane@opaque/engine.log: Transparency lit indexed | transparency_lit_fs
+        captures/ras-blended-pane@overflow/engine.log: Transparency lit | transparency_lit_fs
+        captures/ras-blended-pane@overflow/engine.log: Transparency lit indexed | transparency_lit_fs
+        captures/ras-blended-pane@rt/engine.log: Transparency lit | transparency_lit_fs
+        captures/ras-blended-pane@rt/engine.log: Transparency lit indexed | transparency_lit_fs
+
+== disc-after (round-2 archive: captures, script keys, extras, corpus columns): 519 logs read
+   control-flag --debug-decals-corrupt: 5 miss lines in 5 logs, 1 distinct (label|function)
+            5  material_lighting_guides|phx_decal::material_lighting_guides
+   control-flag --debug-material-module: 14 miss lines in 6 logs, 2 distinct (label|function)
+           10  visibility_lit_resolve|visibility_lit_resolve
+            4  visibility_lit_resolve|phx_exact_decal::visibility_lit_resolve
+   control-pair: 4 miss lines in 4 logs, 1 distinct (label|function)
+            4  Transparency burst|transparency_burst_fs
+   other-tree: 10 miss lines in 7 logs, 2 distinct (label|function)
+            7  reflection_probe_only_lobe|reflection_probe_only_lobe
+            3  light_cluster_shade_lobe|light_cluster_shade_lobe
+   unjudged-extra (class plan: MATERIAL_FEATURES 100): 23 miss lines in 1 logs, 17 distinct (label|function)
+            5  visibility_lit_resolve|phx_exact::visibility_lit_resolve
+            2  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
+            2  Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs
+            1  Visibility indexed overflow fallback|forward_surface_lit_fs
+            1  material_lighting_guides|material_lighting_guides
+            1  Indexed overflow DI guides|forward_di_receiver_guide_fs
+            1  Forward v0|forward_fs
+            1  restir_di_candidates_lobe|restir_di_candidates_lobe
+   unjudged-extra (hold=tt: dropped from the harvest in round 2c, row 10): 16 miss lines in 1 logs, 8 distinct (label|function)
+            5  visibility_lit_resolve|phx_exact::visibility_lit_resolve
+            2  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
+            2  Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs
+            2  Forward v0|forward_fs
+            2  visibility_tile|visibility_tile
+            1  Visibility indexed overflow fallback|forward_surface_lit_fs
+            1  material_lighting_guides|material_lighting_guides
+            1  Indexed overflow DI guides|forward_di_receiver_guide_fs
+
+== verify-after (the 8 plan runs): 8 logs read
+   unjudged-extra (class plan: MATERIAL_FEATURES 100): 23 miss lines in 1 logs, 17 distinct (label|function)
+            5  visibility_lit_resolve|phx_exact::visibility_lit_resolve
+            2  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
+            2  Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs
+            1  Visibility indexed overflow fallback|forward_surface_lit_fs
+            1  material_lighting_guides|material_lighting_guides
+            1  Indexed overflow DI guides|forward_di_receiver_guide_fs
+            1  Forward v0|forward_fs
+            1  visibility_tile|visibility_tile
+   unjudged-extra (hold=tt: dropped from the harvest in round 2c, row 10): 16 miss lines in 1 logs, 8 distinct (label|function)
+            5  visibility_lit_resolve|phx_exact::visibility_lit_resolve
+            2  Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs
+            2  Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs
+            2  Forward v0|forward_fs
+            2  visibility_tile|visibility_tile
+            1  Visibility indexed overflow fallback|forward_surface_lit_fs
+            1  material_lighting_guides|material_lighting_guides
+            1  Indexed overflow DI guides|forward_di_receiver_guide_fs
+
+== negative control (capture keys on the pre-round-2 archive): 26 miss lines in 10 keys, 3 distinct (label|function)
+           10  visibility_lit_resolve|visibility_lit_resolve
+            8  Transparency lit|transparency_lit_fs
+            8  Transparency lit indexed|transparency_lit_fs
+   keys with misses: ras-blended-pane@load-auto, ras-blended-pane@load-raster, ras-blended-pane@load-rt-transport, ras-blended-pane@model, ras-blended-pane@opaque, ras-blended-pane@opaque-rt, ras-blended-pane@overflow, ras-blended-pane@rt, ras-thin-rough@declared-residual-fast, ras-thin-smooth@declared-residual-fast
+   extra commands with misses: {'r7-sheen': 23, 'r7-tt': 16}

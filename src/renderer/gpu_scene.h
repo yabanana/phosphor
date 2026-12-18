@@ -77,7 +77,8 @@ public:
     /// override removed, binds the documented default registered with
     /// setBaseTextureDefaults, or INVALID_TEXTURE_INDEX = the shader fallback
     /// when none was registered; a slot whose path is not resolved yet keeps
-    /// its current binding) and the double-sided flag (the other flags are
+    /// its current binding) and the double-sided, unlit and blend flags (F16
+    /// ticket 06: the blend bit follows base.alphaMode; the other flags are
     /// kept).  The material's support entry is recomputed from the new
     /// description (its features are then sourced from the description file).
     ///

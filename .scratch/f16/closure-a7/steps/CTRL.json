@@ -1,0 +1,1133 @@
+[
+ {
+  "id": "CTRL.09a-d3",
+  "anchor": "**CTRL.09a-d3**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/09a.d3.patch",
+  "patch_sha256": "5d44892a8a9c9e83ca8ba085486ae7a0883afea31329ce6d9501a7cb1cbb10e7",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 09a.d3 --bin {BIN} --out {STEP}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 09a\\.d3 MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^CTRL-STEP 09a\\.d3 RED: .*deferred_frames_total [1-9]"
+  ],
+  "why": "closes 09a.d3 (manual-26 class B): requestAll(true) -> requestAll(false) in Engine::loadF16TransparentList (the deferral path is real): 09a.d1's report on `oit-planes-4 --debug-meshlets 1` carries transparency.deferred_frames_total > 0, so the 09a.d2 criterion (0) is not met. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: deferred_frames_total base 0 -> patched 1 (deferred_draws 0 -> 0), exits 0/0",
+  "supersedes": [
+   "09a.d3"
+  ]
+ },
+ {
+  "id": "CTRL.09b1-f3",
+  "anchor": "**CTRL.09b1-f3**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/09b1.f3.patch",
+  "patch_sha256": "5d44892a8a9c9e83ca8ba085486ae7a0883afea31329ce6d9501a7cb1cbb10e7",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 09b1.f3 --bin {BIN} --out {STEP}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 09b1\\.f3 MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^CTRL-STEP 09b1\\.f3 RED: .*deferred_(draws|frames_total) [1-9]"
+  ],
+  "why": "closes 09b1.f3 (manual-26 class B): the same patch (09b1.f3.patch is byte-identical to 09a.d3.patch: one build serves both) on 09b1.f1's command (no --debug-meshlets): deferred_draws or deferred_frames_total becomes > 0. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: deferred_draws 0 -> 0, deferred_frames_total 0 -> 2; log lines ['report.json: \"transparency\": {\"present\": true, \"requested\": true, \"effective\": true, \"reason\": \"\", \"transmission_requested\": \"auto\", \"transmission_effective\": \"probes\", \"pass_present\": true, \"rows\": 4, \"tile_width\": 32, \"tile_height\": 16, \"blended_insta', 'report.json: \"particles\": {\"present\": true, \"requested\": true, \"effective\": true, \"reason\": \"\", \"sort\": true, \"capacity\": 65536, \"support\": \"approximated\", \"approximation\": \"collision_only_against_c",
+  "supersedes": [
+   "09b1.f3"
+  ]
+ },
+ {
+  "id": "CTRL.09b1-d3-fixture",
+  "anchor": "**CTRL.09b1-d3-fixture**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/09b1.d3-fixture.patch",
+  "patch_sha256": "64f0d38d2f6fc9802ce1591a59aec8c5c4e264a46b77fc2483e32ba9983ae643",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 09b1.d3-fixture --bin {BIN} --out {STEP} --skew 100000"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 09b1\\.d3\\-fixture MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "green",
+  "why": "closes 09b1.d3 (green arm of the strengthened fixture): the strengthened skew fixture on the CORRECT raster order groups: the delay loop of every fragment shader starts after the imageblock read (the loop seed takes the sign bit of ib.z0), so a fragment holds a stale copy of the rows while it waits; with the groups intact the capture at --debug-oit-skew 100000 equals the plain capture on the mesh route and on the forced-overflow indexed vertex route (09b1.d2's criterion on both routes). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): IDENTICAL: the correct layout with the strengthened fixture (delay after the imageblock read): the capture at --debug-oit-skew 2000 / 20000 / 100000 equals the plain capture on the mesh route (0 of 921600 px) and at 2000 / 100000 on the forced-overflow indexed vertex route (0 of 921600 px); ctrl_step.py exit 0."
+ },
+ {
+  "id": "CTRL.09b1-d3",
+  "anchor": "**CTRL.09b1-d3**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/09b1.d3.patch",
+  "patch_sha256": "1aec7b18b1a8e81cd5bed3b9861993541f2ad3e178442b21663abfe542ac82a6",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 09b1.d3 --bin {BIN} --out {STEP} --skew 100000"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 09b1\\.d3 MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "green",
+  "why": "closes 09b1.d3 (observation record: the control is NOT OBSERVABLE on this OS): OBSERVATION RECORD, not a negative control: oit_layout.h's eight members moved into a nested struct that carries the raster order group and holds ARRAYS (half4 c[4], float z[4]: the shape of the F16-S1 control, struct NestedWords { uint w[2]; }), with the strengthened fixture (the delay after the imageblock read, 09b1.md:543-545): the capture at --debug-oit-skew 100000 (= OIT_SKEW_MAX) still equals the plain capture, on the mesh route and on the forced-overflow indexed vertex route (the vertex pipelines are where the F16-S1 spike measures the failure on this OS: 0.81 of the resolve colours wrong at tile_32x32). The nested layout does not break the engine's Transparency pass here; the step turns red the day it does. Owner decision 2026-12-06: keep this record AND guard the rule independently of OS behaviour by the CPU source pin of oit_layout.h and its MSL mirrors (CTRL.09b1-d3-pin, tests/test_oit_layout_pin.cpp; CTRL.09b1-d3-pin-canary applies this very patch to a clone and must turn the pin red, and supersedes the manual entry 09b1.d3). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): NOT_OBSERVABLE: nested layout (arrays, the S1 shape) + the strengthened fixture (delay after the imageblock read): the captures at --debug-oit-skew 2000 / 20000 / 100000 (= OIT_SKEW_MAX) are byte-identical to the plain capture on the mesh route (0 of 921600 px) and, at 2000 / 100000, on the forced-overflow indexed vertex route (0 of 921600 px); the earlier scalar nested layout and the production fixture (delay before the read) were identical too; the correct layout + fixture is identical (green arm). The F16-S1 spike on the same O"
+ },
+ {
+  "id": "CTRL.09b1-d3-pin",
+  "anchor": "**CTRL.09b1-d3-pin**",
+  "class": "step",
+  "row": 2,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e -o pipefail\nt={B}/tests/phosphor_tests\n[[ -x $t ]]\nall=$($t -sf='*test_oit_layout_pin.cpp' 2>&1 | sed -nE 's/^\\[doctest\\] test cases: +([0-9]+) \\| +([0-9]+) passed \\| +0 failed.*$/\\1 \\2/p')\nread c p <<< \"$all\"\nprint -r -- \"OIT-PIN cases=$c passed=$p\"\n[[ -n $c && $c == $p && $c -eq 4 ]]\nctl=$($t -sf='*test_oit_layout_pin.cpp' -tc='*negative controls*' 2>&1 | sed -nE 's/^\\[doctest\\] test cases: +([0-9]+) \\| +([0-9]+) passed \\| +0 failed.*$/\\1 \\2/p')\nread c p <<< \"$ctl\"\nprint -r -- \"OIT-PIN-CONTROLS cases=$c passed=$p\"\n[[ -n $c && $c == $p && $c -eq 2 ]]"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "why": "09b1.d3, CPU source pin (owner decision 2026-12-06: the F16-S1 failing form is not observable through the engine on this OS, so the rule 'no nested struct and no array in the OIT imageblock layout' is guarded by the sources): tests/test_oit_layout_pin.cpp, 4 doctest cases of phosphor_tests. (A) the MSL branch of src/renderer/oit_layout.h defines exactly one struct, OitBlendingArray, of eight scalar members half4 c0..c3 and float z0..z3 in this order, each `[[raster_order_group(0)]]`, with no array declarator and no member of struct type; (B) no shader under shaders/ declares a second explicit imageblock layout (raster_order_group only as a buffer argument, every `imageblock<T, imageblock_layout_explicit>` and every `[[imageblock_data]]` parameter has the type OitBlendingArray, no `.c[i]` / `.z[i]` access in a file that uses it). The two negative-control cases apply the same predicates to mutated copies of the real texts (half4 c[4] / float z[4] members, a nested struct carrying the group, a struct defined inside the layout struct, a member without the group or in group 1, a dropped or a ninth member, a second layout / another imageblock type / an indexed row in a shader) and to the real tools/f16_battery/patches/09b1.d3.patch applied in memory: each must fail for its own reason (every mutation is REQUIRE-checked to take effect). The step passes when the 4 cases pass and the 2 negative-control cases pass on their own. Measured 2026-12-06: ctest -R ^phosphor_tests$ 21.6 s green, whole doctest run 1949 cases / 19321469 assertions green, the pin file 4 cases / 65 assertions.",
+  "expect_regex": [
+   "^OIT-PIN cases=4 passed=4$",
+   "^OIT-PIN-CONTROLS cases=2 passed=2$"
+  ]
+ },
+ {
+  "id": "CTRL.09b1-d3-pin-canary",
+  "anchor": "**CTRL.09b1-d3-pin-canary**",
+  "class": "step",
+  "row": 2,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "python3 -I tools/heavy_lock.py run --weight 1 --holder build:ctrl2-pin -- bash tools/f16_battery/patches/oit_pin_canary.sh {STEP}/oit-pin"
+  ],
+  "lock": "none",
+  "expect_exit": [
+   0
+  ],
+  "expect_regex": [
+   "^PIN CONTROL \\(unpatched tree\\): exit 0: ",
+   "^PIN PATCHED \\(09b1\\.d3 applied\\): exit 1: ",
+   "^  logged: violations: extra struct OitBlendingInner",
+   "^PIN CANARY MET$"
+  ],
+  "timeout": 1200,
+  "supersedes": [
+   "09b1.d3"
+  ],
+  "why": "closes 09b1.d3 (the CPU control of the nested layout; supersedes the manual entry, the observation record CTRL.09b1-d3 stays): the REAL control patch 09b1.d3.patch (oit_layout.h's eight members moved into a nested struct with arrays, the F16-S1 failing form, plus the 8 shader accesses) is applied to an APFS clone of shaders/ and src/renderer/ and the pin is compiled twice against a doctest main: against the unpatched tree (must be green, 4 cases) and against the clone (PHOSPHOR_SOURCE_DIR points there; must be red, 4 of 4 cases failing). The canary is met when the script exits 0 and prints `PIN CANARY MET`. oit_pin_canary.sh needs no build of the engine and does not touch the worktree. Measured 2026-12-06: control exit 0 (4 cases passed); patched exit 1 (4 cases failed) with `extra struct OitBlendingInner in the MSL layout branch (a nested group struct)` and `imageblock_probe.metal: an indexed row access (.c[i] / .z[i]) in a file that uses OitBlendingArray`; script exit 0."
+ },
+ {
+  "id": "CTRL.09b1-e2",
+  "anchor": "**CTRL.09b1-e2**",
+  "class": "step",
+  "row": 22,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/09b1.e2.patch",
+  "patch_sha256": "95f0e49a0000eec40ac564b8e1046f755e347efb690e453a680dc25ea37a816e",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 09b1.e2 --bin {BIN} --out {STEP}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 09b1\\.e2 MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^CTRL-STEP 09b1\\.e2 RED: .*Redundant call to setDepthStencilState"
+  ],
+  "why": "closes 09b1.e2 (manual-26 class B): R10 applied to the depth state (09a brief, line 622): a repeat of the depth-stencil state at the start of encodeTransparentDraws (enc->setDepthStencilState(depthTest_) right after the tracker's call): the validation layer prints `Redundant call to setDepthStencilState.` and the --validate run exits 6. The brief's literal patch (setCullMode(None)) is NOT observable on this OS (see CTRL.09b1-e2-cull). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: --validate exits 0 -> 6; patched messages ['engine.log: Previous setDepthStencilState was unused.', 'engine.log: Redundant call to setDepthStencilState.', 'engine.log: Previous setDepthStencilState was unused.', 'engine.log: Redundant call to setDepthStencilState.', 'engine.log: Previous setDepthStencilState was unused.']; covered pixels 921600 -> 921600; the brief's literal setCullMode(None) patch: exit 0, messages [], transparent pixels covered 921600 (the draw ran; silent on this OS)",
+  "supersedes": [
+   "09b1.e2"
+  ]
+ },
+ {
+  "id": "CTRL.09b1-e2-cull",
+  "anchor": "**CTRL.09b1-e2-cull**",
+  "class": "step",
+  "row": 22,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/09b1.e2-cull.patch",
+  "patch_sha256": "9739f5ab58707cb978ad766193b8973cc8ef5541b2600da41f4add31667f6773",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 09b1.e2-cull --bin {BIN} --out {STEP}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 09b1\\.e2\\-cull MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "green",
+  "why": "closes 09b1.e2 (the brief's literal patch, observation record): enc->setCullMode(MTL::CullModeNone) at the start of encodeTransparentDraws, exactly as brief 09b1.md:548 words it: the validation layer prints NOTHING on this OS (macOS 27.3, build 26C5047e) although the transparent draw ran (transparency.covered_pixels_last 921600), so the --validate run stays green. An observation record, not a negative control: it turns red the day the layer starts to flag a repeated cull mode. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): NOT_OBSERVABLE: the brief's literal patch (setCullMode(None) at the start of encodeTransparentDraws): --validate exit 0, 0 messages, transparency.covered_pixels_last 921600 (the draw ran); the layer does not flag a repeated cull mode on this OS; ctrl_step.py exit 0 on the patched and on the final binary."
+ },
+ {
+  "id": "CTRL.12-c2",
+  "anchor": "**CTRL.12-c2**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/12.c2.patch",
+  "patch_sha256": "f8432e1a69f3342b6651e6110db9c600d48611b7b5408faca65fb97558e5943b",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 12.c2 --bin {BIN} --out {STEP}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 12\\.c2 MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^CTRL-STEP 12\\.c2 RED: .*exit 1, pass False"
+  ],
+  "why": "closes 12.c2, 12b.c (same patch): mesh_->bindTransparentAdmission(indexedTable_) removed (slot 8 unbound): the forced-overflow pair oit-partial-render/over=1@ovf no longer passes (its capture differs from the meshlet capture); the driver runs the pair the row-18 way (plain run, then --variant overflow into the same --out). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: oit-partial-render/over=1@ovf: pass True -> False, exits 0/1; patched reason: the forced-overflow capture differs from the meshlet capture on 921600 pixels; forced engine.pfm unpatched vs patched: (False, 921600, 921600, 0.71875)",
+  "supersedes": [
+   "12.c2",
+   "12b.c"
+  ]
+ },
+ {
+  "id": "CTRL.13b-d16",
+  "anchor": "**CTRL.13b-d16**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/13b.d16.patch",
+  "patch_sha256": "6fa13b96c1f2e80c7eef159c8bce58f64374584fca57ca5a897671f404f4b79c",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 13b.d16 --bin {BIN} --out {STEP} --base-bin {BASE_BIN}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 13b\\.d16 MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^CTRL-STEP 13b\\.d16 RED: .*equals oit-planes-4/bg=1 True"
+  ],
+  "why": "closes 13b.d16 (manual-26 class B): the second Draw build dispatch bound to drawGate_ (P4's canary): the switched oit-planes-4 capture (--debug-transparency-indexed) equals oit-planes-4/bg=1 and no longer differs from it, so 13b.d5's criterion fails (the reference is the plain meshlet capture of the final binary). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: switched==meshlet: base True, patched False (921600 px differ); switched==bg=1: base False, patched True",
+  "supersedes": [
+   "13b.d16"
+  ]
+ },
+ {
+  "id": "CTRL.13b-e3",
+  "anchor": "**CTRL.13b-e3**",
+  "class": "step",
+  "row": 22,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/13b.e3.patch",
+  "patch_sha256": "581720f22c67bba48298ed97f2fba602bedc3f0bd96e28280ef232918345de45",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 13b.e3 --bin {BIN} --out {STEP}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 13b\\.e3 MET"
+   ],
+   "timeout": 2400
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^CTRL-STEP 13b\\.e3 RED: .*(index 16|never set)"
+  ],
+  "why": "closes 13b.e3 (manual-26 class B): the rasterTable_ rebind removed (the resolve reads an unbound slot 16): 13b.e1's --validate --variant overflow run exits 6 with `Buffer binding at index 16 for counters was never set`. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: 13b.e1 command (--validate --variant overflow): exit 0 -> 6, messages ['engine.log: -[MTL4DebugRenderCommandEncoder drawPrimitives:vertexStart:vertexCount:]:942: failed assertion `Render Command Encoder Draw Primitives Validation', 'engine.log: Fragment Function((null)): Buffer binding at index 16 for counters was never set.', 'metal.json: \"-[MTL4DebugRenderCommandEncoder drawPrimitives:vertexStart:vertexCount:]:942: failed assertion `Render Command Encoder Draw Primitives Validation\",', 'metal.json: \"Fragment Func",
+  "supersedes": [
+   "13b.e3"
+  ]
+ },
+ {
+  "id": "CTRL.13b-e4",
+  "anchor": "**CTRL.13b-e4**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/13b.e4.patch",
+  "patch_sha256": "26c9b59e7cf797336c479f56bbfa292c803bb94eb7cbf5f4555c69719e355e59",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 13b.e4 --bin {BIN} --out {STEP}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 13b\\.e4 MET"
+   ],
+   "timeout": 1800
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^CTRL-STEP 13b\\.e4 RED: .*covered_pixels_last 0 "
+  ],
+  "why": "closes 13b.e4 (manual-26 class B): R16: transparencyIndexedOverflowAllowed without its `control ||` term: the overflow-opaque control frame no longer draws the planes through the indexed overflow draw, so the control report's transparency.covered_pixels_last is 0 instead of 921600 (the whole 1280x720 screen). The brief's image criterion (the control capture differs from the unpatched one) is NOT observable: the control captures of the unpatched, patched and pre-13b builds are byte-identical and OVF-1's control keeps failing its gate in both; the discriminating observable is the covered pixel count. CTRL.13b-e4-pre and CTRL.13b-e4-pre-check show the same field is 0 on the pre-13b side. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: transparency.covered_pixels_last of the control frame: unpatched 921600, patched 0, pre-13b 0; control capture patched==pre-13b True (0 px), patched vs unpatched identical True (0 of 921600 px, max 0); overflow-opaque fails_gate unpatched True -> patched True; step judge: patched covered_pixels_last 0, final 921600; pre-13b marker on the variant key alone: control folder covered_pixels_last 0 (f16_check exit 1, red as staged)",
+  "supersedes": [
+   "13b.e4"
+  ]
+ },
+ {
+  "id": "CTRL.13b-e4-pre",
+  "anchor": "**CTRL.13b-e4-pre**",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-13b",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "python3 -I tools/f16_battery/patches/ctrl_step.py 13b.e4 --bin {MBIN} --out {STEP}"
+  ],
+  "lock": "self",
+  "expect_exit": [
+   1
+  ],
+  "timeout": 1800,
+  "expect_regex": [
+   "^CTRL-STEP 13b\\.e4 RED: .*covered_pixels_last 0 "
+  ],
+  "why": "the pre-13b side of CTRL.13b-e4 (the discrimination of its observable): the same judge on the pre-13b marker build: the overflow-opaque control frame covers 0 pixels (the planes are drawn opaque once, the staged behaviour), exit 1 as the patched build; the final build covers 921600 and the patched build 0, so the field separates the guarded behaviour from its absence. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: transparency.covered_pixels_last of the control frame: unpatched 921600, patched 0, pre-13b 0; control capture patched==pre-13b True (0 px), patched vs unpatched identical True (0 of 921600 px, max 0); overflow-opaque fails_gate unpatched True -> patched True; step judge: patched covered_pixels_last 0, final 921600; pre-13b marker on the variant key alone: control folder covered_pixels_last 0 (f16_check exit 1, red as staged)"
+ },
+ {
+  "id": "CTRL.31c-e",
+  "anchor": "**CTRL.31c-e**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/31c.e.patch",
+  "patch_sha256": "b56a8405b4f2618367c8134517acaeae6f61453f48e321ab248c06a646f363c9",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "particles-pool-pause"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^\\| particles\\-pool\\-pause \\| None \\| active \\| False \\| False \\|$"
+  ],
+  "why": "closes 31c.e (manual-26 class B): E1 destroyed at frame 410 and a step that kills orphans at dt = 0: the pool dumps inside the pause differ from pool-399.bin (frame 410 count gpu 2000 vs cpu 4096). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: particles-pool-pause exits 0 -> 1; reasons [\"backend.log: particle-check rig pause: gate failed: frame 410: FAIL (fields ['count', 'order', 'state']); the summary lines [(630, 20, 'FAIL')], expected exactly one `checks 630 | failures 0 | PASS`; particles.check_failures is 20, expected 0\", 'engine.log: PARTICLES frame 410 step 400 | count FAIL (gpu 2000 cpu 4096) | order FAIL (2000 of 2000, first 0) | drops ok | state FAIL (2000 of 2000, first 0) | sort ok (slices 401, control 2000) | FAIL', 'summary.json: \"reason\":",
+  "supersedes": [
+   "31c.e"
+  ]
+ },
+ {
+  "id": "CTRL.32-c",
+  "anchor": "**CTRL.32-c**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/32.c.patch",
+  "patch_sha256": "07962c8012174c39c620b95ca970607c256e88007a360341e500f81423e1cc74",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "particles-pool-orbit@still"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^\\| particles\\-pool\\-orbit@still \\| None \\| active \\| False \\| False \\|$"
+  ],
+  "why": "closes 32.c (manual-26 class B): particle_order_clear not dispatched (no-clear): the order/histogram check of particles-pool-orbit@still fails. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: particles-pool-orbit@still exits 0 -> 1; reasons ['backend.log: particle-order rig still: gate failed: checks of the frames [9, 19, 29, 39, 49, 59, 69, 79, ...] report FAIL; the sort field is not `sort ok (slices K, control M)` with M > 0 whenever K > 1 on the frames [9, 19, 29, 39, 49, 59, 69, 79, ...]', 'engine.log: [INFO] [2026-12-06 17:29:11] /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-aebebc97675ab25e4/src/platform/metal/pipeline_cache.cpp:508: Pipeline requested: exposure_histogram (key a05ce2",
+  "supersedes": [
+   "32.c"
+  ]
+ },
+ {
+  "id": "CTRL.33b-c2",
+  "anchor": "**CTRL.33b-c2**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/33b.c2.patch",
+  "patch_sha256": "e89c4e20ae34f6499ff92c0460b61e0a28b08ddf7caec011c077ae70a6a1936f",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "particles-cap@surfaces"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^\\| particles\\-cap@surfaces \\| None \\| active \\| False \\| False \\|$"
+  ],
+  "why": "closes 33b.c2 (manual-26 class B), box 33b:155 (no-reservation): both setParticleCapacity statements removed: the surface counts of the cap rig are no longer exact (particles-cap@surfaces fails: capped_triangles 0, capped_instances 0, triangles_last 4194304 instead of 1048577 / 2 / 3145727) while particles.drawn_last still equals the reference count (particles-cap@count stays green, as the brief records). The box names particles-cap@count, but the surface counts are the @surfaces key's. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: particles-cap@surfaces exit 0 -> 1 (gate result True -> False; @count True -> True); report counts unpatched {'capped_triangles': 1048577, 'capped_instances': 2, 'triangles_last': 3145727, 'drawn_last': 65536} -> patched {'capped_triangles': 0, 'capped_instances': 0, 'triangles_last': 4194304, 'drawn_last': 65536}; ['backend.log: particle image rig cap-surfaces: gate failed: transparency.triangles_last is 4194304, expected 3145727; transparency.capped_triangles is 0, expected 1048577; transparency.capped_instances ",
+  "supersedes": [
+   "33b.c2"
+  ]
+ },
+ {
+  "id": "CTRL.34-c-fixture",
+  "anchor": "**CTRL.34-c-fixture**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/34.c-fixture.patch",
+  "patch_sha256": "1f418c99fb1e332b3added7bfe93c6b97605b7bf2d714f1c2323c015267a9113",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "particles-bounce"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "green",
+  "why": "closes 34.c (green arm: the fixture without the rule change): the fixture of the control: the bounce floor alternates between y = 0 and y = -4e-4 m at every step (R15's resting-contact case on the device, inside PARTICLE_REST_TOLERANCE = 1e-3); with the committed rule 4 particles-bounce stays green (lowest point -1.7e-4 m, max position error 0.020 m against the 0.0397 m bound). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: particles-bounce (floor alternating 0 / -4e-4 m) exits 0 -> 1; fixture min_y -0.0001738332211971283 max_error 0.02012283386799921; patched min_y -8.11187400855124; reasons [\"backend.log: particle-collision rig bounce: gate failed: G3: max position error 8.11248 m (step 241, particle 0) exceeds the bound 0.03975 m; G4: an evaluated particle's lowest point is -8.11187 m, below -0.001 m\", 'summary.json: \"reason\": \"G3: max position error 8.11248 m (step 241, particle 0) exceeds the bound 0.03975 m; G4: an evaluated par"
+ },
+ {
+  "id": "CTRL.34-c",
+  "anchor": "**CTRL.34-c**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/34.c.patch",
+  "patch_sha256": "67cd3fff4ac2fdf509b91e4207f3614ba74e8504b28ee01fbdc425499a031e7a",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "particles-bounce"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^\\| particles\\-bounce \\| PAR-3 \\| active \\| False \\| False \\|$"
+  ],
+  "why": "closes 34.c (manual-26 class B): rule 4 with d0 >= 0, no lift, no clamp (the brief's rest-strict), on the same alternating floor: a resting particle is 4e-4 m below the plane when the floor rises, is not collided and falls through (lowest point about -8.1 m): G3 (position error) and G4 (below -0.001 m) fail. On the static floor of the committed rig the patch is NOT observable (particles never leave d0 >= 0: lowest point +1e-4 m), which is why the fixture exists. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: particles-bounce (floor alternating 0 / -4e-4 m) exits 0 -> 1; fixture min_y -0.0001738332211971283 max_error 0.02012283386799921; patched min_y -8.11187400855124; reasons [\"backend.log: particle-collision rig bounce: gate failed: G3: max position error 8.11248 m (step 241, particle 0) exceeds the bound 0.03975 m; G4: an evaluated particle's lowest point is -8.11187 m, below -0.001 m\", 'summary.json: \"reason\": \"G3: max position error 8.11248 m (step 241, particle 0) exceeds the bound 0.03975 m; G4: an evaluated par",
+  "supersedes": [
+   "34.c"
+  ]
+ },
+ {
+  "id": "CTRL.26-d2",
+  "anchor": "**CTRL.26-d2**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/26.d2.patch",
+  "patch_sha256": "c7eca938ef95ee0111f2bc5c98cd2b1d10c16acf9909a8ea956310e4e5930c41",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "route-mixed@m1-roi"
+   ],
+   "out": "own",
+   "expect": "green",
+   "variant": "overflow",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^\\| route\\-mixed@m1\\-roi \\| None \\| active \\| False \\| False \\|$"
+  ],
+  "why": "closes 26.d2, 26a1.d (same patch): R19's two-part edit-on-bit1 patch (the key hands over the transmitted weight without the guards): the M1 comparison route-mixed@m1-roi ends RED (0-ulp rule -> ovf1-lit, 62032 differing pixels). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: route-mixed@m1-roi exit 0 -> 1; unpatched {\"rule\": \"0-ulp\", \"differing_pixels\": 0, \"region_pixels\": 62022, \"mean_abs\": 0.0, \"row_mean_abs\": 0.0}; patched {\"rule\": \"ovf1-lit\", \"differing_pixels\": 62032, \"region_pixels\": 62022, \"mean_abs\": 0.2680192201084288, \"row_mean_abs\": 0.027056592585927824}",
+  "supersedes": [
+   "26.d2",
+   "26a1.d"
+  ]
+ },
+ {
+  "id": "CTRL.27-e1",
+  "anchor": "**CTRL.27-e1**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/27.e1.patch",
+  "patch_sha256": "74051545439e4c880b39046cc38ed7877b5deacc7ef52df50cff2b2c5c5fa09c",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "ras-volume-slab@model",
+    "ras-volume-slab/double-sided=1",
+    "ras-absorption"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^\\| ras\\-volume\\-slab@model \\| RAS-1 \\| active \\| False \\| False \\|$"
+  ],
+  "why": "closes 27.e1, 27a1.b (same patch): 27's shader files restored from f16-battery/pre-27-f3 on the final tree (the briefs' own definition; -f3 = pre-27 with the battery fix F3 applied): ras-volume-slab@model fails RAS-1 with routing ok and 2 routed instances, its controls still fail the gate. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: slab: unpatched pass=True routing=ok instances=2 mean=0.0006003242880794347 p95=0.001105401128527699 p99=0.0015433666038930296 max=0.0038060862634130433 reason=None; patched pass=False routing=ok instances=2 mean=0.08380172512067961 p95=0.49268452083207226 p99=0.973435798673857 max=0.9735890497760026 reason=RAS-1: mean 0.083802 (gate 0.005), p99 0.973436 (gate 0.02), controls {\"lod-zero\": {\"fails_gate\": true, \"mean\": 0.07514481620174603, \"p99\": 0.9836710104982769}, \"no-offset\": {\"fails_gate\": true, \"mean\": 0.031517",
+  "supersedes": [
+   "27.e1",
+   "27a1.b"
+  ]
+ },
+ {
+  "id": "CTRL.27b-f1",
+  "anchor": "**CTRL.27b-f1**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/27b.f1.patch",
+  "patch_sha256": "e770a4f4678aea3cb6d1d0df5dd47da5de5e645f7dc60923e84bf842de27b2ad",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "ras-foreground@model",
+    "ras-offscreen@fallback",
+    "ras-foreground@emitter"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   3
+  ],
+  "red_regex": [
+   "^\\| ras\\-foreground@model \\| RAS-1 \\| active \\| False \\| False \\|$",
+   "^\\| ras\\-offscreen@fallback \\| RAS-5 \\| active \\| False \\| False \\|$",
+   "^\\| ras\\-foreground@emitter \\| RAS-1 \\| active \\| False \\| False \\|$",
+   "^non-discriminating controls: ras\\-foreground@emitter:no\\-foreground\\-test, ras\\-foreground@model:no\\-foreground\\-test, ras\\-offscreen@fallback:edge\\-clamp$"
+  ],
+  "why": "closes 27b.f1, 27b1.b (same patch): 27b's shader files restored from f16-battery/pre-27b-f3: ras-foreground@model and ras-offscreen@fallback fail RAS-1 / RAS-5 with routing ok. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: ras-foreground@model: unpatched pass=True routing=ok instances=1 mean=0.0008640644042414771 p95=0.0019757565329404088 p99=0.0025643918161331234 max=0.00597825469087582 reason=None | patched pass=False routing=ok instances=1 mean=0.1299328777385504 p95=1.0115767612242144 p99=2.82942534008294 max=2.896539052362947 reason=RAS-1: mean 0.129933 (gate 0.005), p99 2.829425 (gate 0.02); ras-offscreen@fallback: unpatched pass=True routing=ok instances=1 mean=0.0012161730826965665 p95=None p99=0.0019034075736999514 max=0.002 Attempt 7b (2026-12-16): f16_check exits 3, not 1: the patch restores the very defects the controls no-foreground-test and edge-clamp simulate, so those controls equal the patched engine (mean 0.0008 / 0.0005) and verdict() reports BLOCKED_NON_DISCRIMINATING_FIXTURE before the gate; the step pins exit 3, the three failed gate rows and the exact non-discriminating list (any other blind control fails it).",
+  "supersedes": [
+   "27b.f1",
+   "27b1.b"
+  ]
+ },
+ {
+  "id": "CTRL.28-f1",
+  "anchor": "**CTRL.28-f1**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/28.f1.patch",
+  "patch_sha256": "65418eefac24c395f57c712f8e76837533fe0c79d5491fec5dcb1b0554e10a58",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "ras-liquid-flat-bed",
+    "ras-liquid-flat-bed/hint=0"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^\\| ras\\-liquid\\-flat\\-bed \\| RAS-4 \\| active \\| False \\| False \\|$",
+   "^\\| ras\\-liquid\\-flat\\-bed/hint=0 \\| RAS-4 \\| active \\| False \\| False \\|$"
+  ],
+  "why": "closes 28.f1, 28a1.b (same patch): 28's shader files restored from f16-battery/pre-28-f3 (hint absorption, thick arm): ras-liquid-flat-bed and /hint=0 fail RAS-4 with routing ok. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: ras-liquid-flat-bed: unpatched pass=True routing=ok instances=1 mean=0.0015565660664866817 p95=0.0037113593494458863 p99=None max=None reason=None | patched pass=False routing=ok instances=1 mean=0.524583503223085 p95=1.4556969829763957 p99=None max=None reason=RAS-4: mean 0.524584 (gate 0.02), p95 1.455697 (gate 0.05); ras-liquid-flat-bed/hint=0: unpatched pass=True routing=ok instances=1 mean=0.0015565660664866817 p95=0.0037113593494458863 p99=None max=None reason=None | patched pass=False routing=ok instances=1 ",
+  "supersedes": [
+   "28.f1",
+   "28a1.b"
+  ]
+ },
+ {
+  "id": "CTRL.28-h",
+  "anchor": "**CTRL.28-h**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/28.h.patch",
+  "patch_sha256": "f1c5666b02a419572e1aec56832745842528f61730aa7a5a1553c25a1475b509",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "ras-liquid-flat-bed/hint=0"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   1
+  ],
+  "red_regex": [
+   "^\\| ras\\-liquid\\-flat\\-bed/hint=0 \\| RAS-4 \\| active \\| False \\| False \\|$"
+  ],
+  "why": "closes 28.h, box 28:141 (m7 discriminator): transparencyVolumeBoundary returns false (27's discard keyed off the volume bit): ras-liquid-flat-bed/hint=0 must FAIL RAS-4. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: ras-liquid-flat-bed/hint=0: unpatched pass=True routing=ok instances=1 mean=0.0015565660664866817 p95=0.0037113593494458863 p99=None max=None reason=None; patched pass=False routing=ok instances=1 mean=0.08899813679599734 p95=0.32708443568964923 p99=None max=None reason=RAS-4: mean 0.088998 (gate 0.02), p95 0.327084 (gate 0.05)",
+  "supersedes": [
+   "28.h"
+  ]
+ },
+ {
+  "id": "CTRL.29-e1",
+  "anchor": "**CTRL.29-e1**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/29.e1.patch",
+  "patch_sha256": "44eb5b65f49551ed620b46ed8420074b05a00af7cc16b143c5beebfb3de04222",
+  "base": "root",
+  "run": {
+   "type": "f16-run",
+   "only": [
+    "ras-dispersion@model",
+    "ras-dispersion",
+    "ras-dispersion@opaque"
+   ],
+   "out": "own",
+   "expect": "green",
+   "extra": [
+    "--no-pipeline-archive"
+   ]
+  },
+  "expect": "red",
+  "red_exit": [
+   3
+  ],
+  "red_regex": [
+   "^\\| ras\\-dispersion@model \\| RAS-6 \\| active \\| False \\| False \\|$",
+   "^non-discriminating controls: ras\\-dispersion@model:single\\-ior$"
+  ],
+  "why": "closes 29.e1, 29a1.b (same patch): 29's sampling files restored from f16-battery/pre-29-f3: ras-dispersion@model fails RAS-6 with routing ok (the engine renders the single-ior image). Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: ras-dispersion@model: unpatched pass=True routing=ok instances=2 mean=0.0008197705139154462 p95=0.001757380560104958 p99=0.002165957313088426 max=0.004349077492992191 reason=None; patched pass=False routing=ok instances=2 mean=0.10430939140859571 p95=0.9725403485851027 p99=0.9735745612511364 max=0.9737540500044048 reason=RAS-6: mean 0.104309 (gate 0.005), p99 0.973575 (gate 0.02) Attempt 7b (2026-12-16): f16_check exits 3, not 1: the patched engine renders the single-ior image, so the control single-ior equals it (mean 0.0008) and verdict() reports BLOCKED_NON_DISCRIMINATING_FIXTURE before the gate; the step pins exit 3, the failed RAS-6 row and the exact non-discriminating list.",
+  "supersedes": [
+   "29.e1",
+   "29a1.b"
+  ]
+ },
+ {
+  "id": "CTRL.29-g5",
+  "anchor": "**CTRL.29-g5**",
+  "class": "step",
+  "row": 18,
+  "type": "patch-run",
+  "patch": "tools/f16_battery/patches/29.e1.patch",
+  "patch_sha256": "44eb5b65f49551ed620b46ed8420074b05a00af7cc16b143c5beebfb3de04222",
+  "base": "root",
+  "run": {
+   "type": "command",
+   "argv": [
+    "zsh",
+    "-c",
+    "python3 -I tools/f16_battery/patches/ctrl_step.py 29.g5 --bin {BIN} --out {STEP} --base-bin {BASE_BIN}"
+   ],
+   "lock": "self",
+   "expect_exit": [
+    0
+   ],
+   "expect_regex": [
+    "^CTRL-STEP 29\\.g5 MET"
+   ],
+   "timeout": 5400
+  },
+  "expect": "green",
+  "why": "closes 29.g5 (class (c) identity): class (c) identity: with dispersion 0 the control binary of 29.e1 (the pre-29 sampling) renders every ras-* capture of the plan (the dispersive keys, whose name carries a non-zero dispersion, are excluded; ras-dispersion/dispersion=0 is in) byte for byte like the final binary (0 ULP); an identity run on a patched build, so expect green. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): IDENTICAL: 87 captures compared 0 ULP, 0 differ, 0 missing: [] []",
+  "supersedes": [
+   "29.g5"
+  ]
+ },
+ {
+  "id": "CTRL.layout-canary-none",
+  "anchor": "**CTRL.layout-canary-none**",
+  "class": "step",
+  "row": 11,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "python3 -I tools/heavy_lock.py run --weight 1 --holder build:ctrl-canary -- bash tools/f16_battery/patches/layout_canary.sh none {STEP}/canary"
+  ],
+  "lock": "none",
+  "expect_exit": [
+   0
+  ],
+  "expect_regex": [
+   "^LAYOUT TESTS GREEN$"
+  ],
+  "timeout": 1200,
+  "why": "closes box 45:145 (the layout canaries of row 11): the unpatched control: the two row-11 test files compile against the clone and the doctest run is green. layout_canary.sh needs no build of the engine and does not touch the worktree; the canary is met when the script exits 0 with this line in its output. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: layout_canary.sh 45.layout-canary-a: the unpatched control is green (27 cases, 485 assertions: test_f16_layouts + test_rt_payload_pins); with an extra u32 in GPUParticle the compile of test_f16_layouts.cpp fails: static assertion failed 'sizeof(phosphor::GPUParticle) == 48' (gpu_types.h:1666): exit 1"
+ },
+ {
+  "id": "CTRL.layout-canary-a",
+  "anchor": "**CTRL.layout-canary-a**",
+  "class": "step",
+  "row": 11,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "python3 -I tools/heavy_lock.py run --weight 1 --holder build:ctrl-canary -- bash tools/f16_battery/patches/layout_canary.sh 45.layout-canary-a {STEP}/canary"
+  ],
+  "lock": "none",
+  "expect_exit": [
+   1
+  ],
+  "expect_regex": [
+   "static assertion failed.*GPUParticle"
+  ],
+  "timeout": 1200,
+  "why": "closes box 45:145 (the layout canaries of row 11): a u32 added to GPUParticle: the static_asserts of gpu_types.h stop the compile of test_f16_layouts.cpp. layout_canary.sh needs no build of the engine and does not touch the worktree; the canary is met when the script exits 1 with this line in its output. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: layout_canary.sh 45.layout-canary-a: the unpatched control is green (27 cases, 485 assertions: test_f16_layouts + test_rt_payload_pins); with an extra u32 in GPUParticle the compile of test_f16_layouts.cpp fails: static assertion failed 'sizeof(phosphor::GPUParticle) == 48' (gpu_types.h:1666): exit 1"
+ },
+ {
+  "id": "CTRL.layout-canary-b",
+  "anchor": "**CTRL.layout-canary-b**",
+  "class": "step",
+  "row": 11,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "python3 -I tools/heavy_lock.py run --weight 1 --holder build:ctrl-canary -- bash tools/f16_battery/patches/layout_canary.sh 45.layout-canary-b {STEP}/canary"
+  ],
+  "lock": "none",
+  "expect_exit": [
+   1
+  ],
+  "expect_regex": [
+   "offsetof\\(GPUDecal, roughness\\)"
+  ],
+  "timeout": 1200,
+  "why": "closes box 45:145 (the layout canaries of row 11): GPUDecal roughness / metallic swapped (same size): the offsetof pins of test_f16_layouts.cpp fail the doctest run. layout_canary.sh needs no build of the engine and does not touch the worktree; the canary is met when the script exits 1 with this line in its output. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): RED_CONFIRMED: layout_canary.sh 45.layout-canary-b: GPUDecal roughness / metallic swapped (same size): compiles, doctest 27 cases, 26 passed 1 failed (483 of 485 assertions): test_f16_layouts.cpp:154 CHECK(offsetof(GPUDecal, roughness) == 84) values 88 == 84, :155 the metallic pin: exit 1"
+ },
+ {
+  "class": "marker",
+  "row": 22,
+  "marker": "pre-15a2",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "zsh",
+   "-c",
+   "{MBIN} --scene procedural --bench 2 --material-scenario lit-shadow-alpha1 --render-path visibility --geometry-path mesh --rt on --shadows rt --lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --transparency on --resolution 1280x720 --frames 8 --warmup 0 --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --no-pipeline-archive --debug-transparency-indexed; print -r -- control-exit $?"
+  ],
+  "lock": "gpu_lock",
+  "env": {
+   "MTL_DEBUG_LAYER": "1",
+   "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"
+  },
+  "expect_exit": 0,
+  "id": "CTRL.15a2-c3",
+  "anchor": "**CTRL.15a2-c3**",
+  "supersedes": [
+   "15a2.c3"
+  ],
+  "expect_regex": [
+   "^control-exit 0$",
+   "^EXIT 0$"
+  ],
+  "reject_regex": "^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ phosphor\\[[0-9:]+\\] (?!Metal (API|GPU) Validation Enabled)",
+  "why": "replaces 15a2.c3 (row 22, UNCLEAR in attempt 6): measured on macOS 27.3 (build 26C5047e, Darwin 27.3.0), Apple M5 Max, Metal 4, 2026-12-06: the pre-15a2 build is CLEAN: the old step printed `control-exit 0` and nothing asserted it. Reproduced by hand: the marker and the final binary both exit 0 with `EXIT 0` and no Metal layer message under the API layer and under API + shader validation, and lit-shadow@rt --debug-transparency-indexed is green on the marker (umbrae metric p99 0.0008, image equal to the final's up to 9 of 921600 pixels, max 0.00049). So defect 1 (RT in the ICB) is NOT OBSERVABLE on this OS and 15a2.c3 is not a discriminating control (brief 15a2.md:608-610: record 'defect 1 not observable on this OS'; the flag stays). The step now asserts exactly that observation (exit 0, `control-exit 0`, `EXIT 0`, no NSLog line besides the two validation banners); it turns red the day the pre-15a2 build starts to show a Metal message, which is the event the old step expected. Device session (2026-12-06, macOS 27.3 build 26C5047e, Apple M5 Max): NOT_OBSERVABLE: final/api: exit 0 EXIT0 True messages []; final/api+shader: exit 0 EXIT0 True messages []; marker/api: exit 0 EXIT0 True messages []; marker/api+shader: exit 0 EXIT0 True messages []; marker vs final capture of lit-shadow@rt (identical, differing px, px, max abs): (False, 9, 921600, 0.00048828125) (the marker's image agrees with the final's); lit-shadow@rt: final pass True (exit 0), marker pass True (exit 0) {\"pass\": true, \"mask_pixels\": 139270, \"band_pixels\": 3184, \"roi_pixels\": 133102, \"kept_fraction\": 0.95571192"
+ },
+ {
+  "id": "CTRL.28-k2",
+  "anchor": "**CTRL.28-k2**",
+  "class": "step",
+  "row": 24,
+  "type": "command",
+  "supersedes": [
+   "28.k2"
+  ],
+  "argv": [
+   "python3",
+   "-I",
+   "tools/f16_band.py",
+   "run",
+   "--out",
+   "{STEP}",
+   "--scene-args",
+   "tools/f16_battery/patches/cost-common-scene-args.txt",
+   "--statistic",
+   "p50",
+   "--timeout",
+   "600",
+   "--rest",
+   "20",
+   "--arm",
+   "aa={BIN},--material-scenario,ras-budget-pane/bg=1,--transmission,raster",
+   "--arm",
+   "a={BIN},--material-scenario,ras-budget-pane/bg=1,--transmission,raster",
+   "--arm",
+   "b={BIN},--material-scenario,ras-budget-pane/liquid=1,--transmission,raster",
+   "--forbid-pass",
+   "aa=Transparency",
+   "--forbid-pass",
+   "aa=Transparency composite",
+   "--forbid-pass",
+   "aa=Opaque colour pyramid",
+   "--forbid-pass",
+   "aa=Opaque depth copy",
+   "--forbid-pass",
+   "aa=Particle step",
+   "--forbid-pass",
+   "aa=Particle order",
+   "--forbid-pass",
+   "aa=Particle lighting",
+   "--forbid-pass",
+   "aa=Decal rows",
+   "--forbid-pass",
+   "aa=Decal tile mask",
+   "--forbid-pass",
+   "a=Transparency",
+   "--forbid-pass",
+   "a=Transparency composite",
+   "--forbid-pass",
+   "a=Opaque colour pyramid",
+   "--forbid-pass",
+   "a=Opaque depth copy",
+   "--forbid-pass",
+   "a=Particle step",
+   "--forbid-pass",
+   "a=Particle order",
+   "--forbid-pass",
+   "a=Particle lighting",
+   "--forbid-pass",
+   "a=Decal rows",
+   "--forbid-pass",
+   "a=Decal tile mask",
+   "--budget-ms",
+   "1.6"
+  ],
+  "expect_exit": [
+   0,
+   1
+  ],
+  "why": "closes 28.k2 (NOT timed by CTRL): the same-binary A/B ras-budget-pane/bg=1 against ras-budget-pane/liquid=1 (decision 13's 1.6 ms, provisional), arms exactly as tools/f16_costs.py builds row 7 (A/A pair aa/a, bg=1 twin, --forbid-pass on the A arms, p50, --budget-ms 1.6, the 1080p COMMON scene of f16_costs.COMMON); exit 0 = within budget, 1 = exceeded (reported: the budget is provisional); the orchestrator reads summary.json (the median delta of b against aa and the aa/a spread)."
+ },
+ {
+  "id": "CTRL.29-h2",
+  "anchor": "**CTRL.29-h2**",
+  "class": "step",
+  "row": 24,
+  "type": "command",
+  "supersedes": [
+   "29.h2"
+  ],
+  "argv": [
+   "python3",
+   "-I",
+   "tools/f16_band.py",
+   "run",
+   "--out",
+   "{STEP}",
+   "--scene-args",
+   "tools/f16_battery/patches/cost-common-scene-args.txt",
+   "--statistic",
+   "p50",
+   "--timeout",
+   "600",
+   "--rest",
+   "20",
+   "--arm",
+   "aa={BIN},--material-scenario,ras-budget-pane/bg=1,--transmission,raster",
+   "--arm",
+   "a={BIN},--material-scenario,ras-budget-pane/bg=1,--transmission,raster",
+   "--arm",
+   "b={BIN},--material-scenario,ras-budget-pane/thickness=0.05/dispersion=1,--transmission,raster",
+   "--forbid-pass",
+   "aa=Transparency",
+   "--forbid-pass",
+   "aa=Transparency composite",
+   "--forbid-pass",
+   "aa=Opaque colour pyramid",
+   "--forbid-pass",
+   "aa=Opaque depth copy",
+   "--forbid-pass",
+   "aa=Particle step",
+   "--forbid-pass",
+   "aa=Particle order",
+   "--forbid-pass",
+   "aa=Particle lighting",
+   "--forbid-pass",
+   "aa=Decal rows",
+   "--forbid-pass",
+   "aa=Decal tile mask",
+   "--forbid-pass",
+   "a=Transparency",
+   "--forbid-pass",
+   "a=Transparency composite",
+   "--forbid-pass",
+   "a=Opaque colour pyramid",
+   "--forbid-pass",
+   "a=Opaque depth copy",
+   "--forbid-pass",
+   "a=Particle step",
+   "--forbid-pass",
+   "a=Particle order",
+   "--forbid-pass",
+   "a=Particle lighting",
+   "--forbid-pass",
+   "a=Decal rows",
+   "--forbid-pass",
+   "a=Decal tile mask"
+  ],
+  "expect_exit": [
+   0,
+   1
+  ],
+  "why": "closes 29.h2 (NOT timed by CTRL): the dispersion-1 delta ras-budget-pane/thickness=0.05/dispersion=1 against its bg=1 twin ras-budget-pane/bg=1 (ticket 29 R24), REPORTED not gated (no --budget-ms: exit 0 / 1 both carry the number); the A/A pair aa/a gives the spread."
+ },
+ {
+  "id": "CTRL.29-h1",
+  "anchor": "**CTRL.29-h1**",
+  "class": "step",
+  "row": 24,
+  "type": "patch-run",
+  "supersedes": [
+   "29.h1"
+  ],
+  "patch": "tools/f16_battery/patches/29.e1.patch",
+  "patch_sha256": "44eb5b65f49551ed620b46ed8420074b05a00af7cc16b143c5beebfb3de04222",
+  "base": "root",
+  "expect": "green",
+  "run": {
+   "type": "command",
+   "argv": [
+    "python3",
+    "-I",
+    "tools/f16_band.py",
+    "run",
+    "--out",
+    "{STEP}",
+    "--scene-args",
+    "tools/f16_battery/patches/cost-common-scene-args.txt",
+    "--statistic",
+    "p50",
+    "--timeout",
+    "600",
+    "--rest",
+    "20",
+    "--arm",
+    "aa={BIN},--material-scenario,ras-budget-pane/thickness=0.05,--transmission,raster",
+    "--arm",
+    "a={BIN},--material-scenario,ras-budget-pane/thickness=0.05,--transmission,raster",
+    "--arm",
+    "b={BASE_BIN},--material-scenario,ras-budget-pane/thickness=0.05,--transmission,raster",
+    "--forbid-pass",
+    "aa=Transparency",
+    "--forbid-pass",
+    "aa=Transparency composite",
+    "--forbid-pass",
+    "aa=Opaque colour pyramid",
+    "--forbid-pass",
+    "aa=Opaque depth copy",
+    "--forbid-pass",
+    "aa=Particle step",
+    "--forbid-pass",
+    "aa=Particle order",
+    "--forbid-pass",
+    "aa=Particle lighting",
+    "--forbid-pass",
+    "aa=Decal rows",
+    "--forbid-pass",
+    "aa=Decal tile mask",
+    "--forbid-pass",
+    "a=Transparency",
+    "--forbid-pass",
+    "a=Transparency composite",
+    "--forbid-pass",
+    "a=Opaque colour pyramid",
+    "--forbid-pass",
+    "a=Opaque depth copy",
+    "--forbid-pass",
+    "a=Particle step",
+    "--forbid-pass",
+    "a=Particle order",
+    "--forbid-pass",
+    "a=Particle lighting",
+    "--forbid-pass",
+    "a=Decal rows",
+    "--forbid-pass",
+    "a=Decal tile mask",
+    "--two-sided",
+    "--band-ms",
+    "0.10"
+   ],
+   "expect_exit": [
+    0,
+    1
+   ]
+  },
+  "why": "closes 29.h1 (NOT timed by CTRL): the ticket's cost acceptance, dispersion 0, A = the CONTROL binary of 29.e1 (the patched build, {BIN} of the patch tree) and B = the final binary ({BASE_BIN}): the GPU p50 delta of b against aa must lie inside the aa/a spread of the rotation (the orchestrator compares the two numbers of summary.json; the 0.10 ms two-sided band is the tool's default, not a decision: the acceptance is the A/A spread)."
+ }
+]

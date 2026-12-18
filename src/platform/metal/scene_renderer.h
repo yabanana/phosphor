@@ -114,6 +114,26 @@ public:
     /// F4.7: the same draws (same bindings, viewport, cull state, ICB) with
     /// another pipeline.  With `depthTest` the reverse-Z depth state is used.
     void encodeOverlay(MTL4::RenderCommandEncoder* encoder, pipe::PipelineHandle pipeline, bool depthTest, MTL::DepthStencilState* depthOverride = nullptr) const;
+    /// F16 ticket 13b (directive N9): the GPU-driven branch of encodeForward with the CALLER's pipeline, table, depth state
+    /// and viewport: sets the pipeline, binds `table` for Vertex | Fragment, sets `depth` (when non-null) and `viewport`
+    /// through the tracked helpers, and executes the three class ranges of the frame's ICB in class order (one
+    /// executeCommandsInBuffer per non-empty range, never an indirect execution range).  It sets NO winding and NO cull
+    /// mode (directive R10: the caller's state).  `transparentIcb`: the every-frame transparent ICB of directive S7 instead
+    /// of the F5 ICB.  Encodes nothing unless icbReady(transparentIcb).
+    void encodeIcb(MTL4::RenderCommandEncoder* encoder, MTL::RenderPipelineState* pipeline, MTL::DepthStencilState* depth,
+                   MTL4::ArgumentTable* table, MTL::Viewport viewport, bool transparentIcb = false) const;
+    /// F16 ticket 13b: the ICB's inherited buffers on `table`, at the forward slots and with the addresses prepareFrame bound
+    /// for the forward pass: frame constants (0), vertices (1), instances (2), materials (3), the texture table (5) and the
+    /// frame's visible list (6).  Lights (4), 7 and 8 are not set.  std::logic_error without the scene buffers.
+    void bindIcbInputs(MTL4::ArgumentTable* table) const;
+    /// F16 ticket 13b: this frame's ICB can be executed: the scene is prepared in gpu-driven mode with its geometry, its
+    /// kernels are final (Draw build rewrote every command this frame) and the ICB (`transparentIcb`: directive S7's)
+    /// exists for the frame's slot.
+    [[nodiscard]] bool icbReady(bool transparentIcb) const;
+    /// F16 ticket 13b (directive S7): allocate (at the next scene build) and dispatch the every-frame transparent ICB.
+    void setTransparentIcb(bool on) { buffers_.setTransparentIcb(on); }
+    /// F16 ticket 15a2: both ICBs support ray tracing from the next scene build (GpuSceneBuffers::setIcbRayTracing).
+    void setIcbRayTracing(bool on) { buffers_.setIcbRayTracing(on); }
 
     // --- F6 mesh path -------------------------------------------------------------
     /// Address of the draw gate word for this frame's Draw build (default: a
@@ -133,6 +153,9 @@ public:
     u32 encodeFallbackClass(MTL4::RenderCommandEncoder* encoder, u32 cullClass) const;
     [[nodiscard]] MTL::GPUAddress frameConstantsAddress() const { return frameConstants_; }
     [[nodiscard]] MTL::GPUAddress lightsAddress() const { return lightsAddress_; }
+    /// F16 ticket 14a: the FrameConstants record uploaded at frameConstantsAddress() this frame (the engine's constants with
+    /// materialExtensions and vertexColors set): the source of the transparent fragments' copy.
+    [[nodiscard]] const FrameConstants& frameConstantsData() const { return frameConstantsData_; }
     [[nodiscard]] MTL::GPUAddress textureTableAddress() const { return textureTable_; }
     /// F15: the DFG table as a buffer (FrameConstants::dfgTable).
     [[nodiscard]] MTL::GPUAddress dfgTableAddress() const { return dfgTable_->gpuAddress(); }
@@ -149,6 +172,11 @@ public:
     [[nodiscard]] bool vertexColorInUse() const { return (pipelineUnion_ & FEATURE_UNION_VERTEX_COLOR) != 0u; }
     [[nodiscard]] MTL::Buffer* meshBuffer() const { return meshBuffer_; }
     [[nodiscard]] u32 forwardVariantIndex() const { return variantIndex_; }
+    /// F16.46 (WP UNION): requests (never serves, never waits for) the forward pipeline prepareFrame serves for the pipeline union
+    /// `target` (the last frame's variant; a held delta's target, Engine::f16UnionOwnersReady) and answers whether it is ready
+    /// (renderer/feature_serve.h unionPipelineReady).  prepareFrame serves it on every path, so its fallback use counts on the visibility
+    /// path too.
+    bool unionPipelinesReady(u32 target);
     /// F15.1: feature union of the frame's scene (SceneStore::featureUnion), for the other renderers.
     [[nodiscard]] u32 featureUnion() const { return featureUnion_; }
     /// F15.1 (ticket 22): featureUnion() with FEATURE_UNION_TEXTURE_TRANSFORM when a live material has per-slot transforms.
@@ -160,6 +188,10 @@ public:
     // --- Diagnostics -------------------------------------------------------------
     [[nodiscard]] u32 lastTriangleCount() const { return lastTriangles_; }
     [[nodiscard]] bool usingFallback() const { return usingFallback_; }
+    /// F16.46 (WP UNION) review round 1 (R5): false on the visibility path, whose frames never encode the forward pipeline: prepareFrame
+    /// makes serve()'s requests without serving (no fallback use counted) and unionPipelinesReady asks for nothing.
+    void setForwardEncoded(bool encoded) { forwardEncoded_ = encoded; }
+    [[nodiscard]] bool forwardEncoded() const { return forwardEncoded_; }
     void requestAllVariants();
     [[nodiscard]] static MTL::PixelFormat depthFormat() { return MTL::PixelFormatDepth32Float; }
     [[nodiscard]] const GpuSceneBuffers& buffers() const { return buffers_; }
@@ -192,6 +224,7 @@ private:
     u32                       featureUnion_ = 0, pipelineUnion_ = 0;
     MTL::RenderPipelineState* pipeline_ = nullptr;
     bool                      usingFallback_ = false;
+    bool                      forwardEncoded_ = true; // R5: setForwardEncoded
     MTL::DepthStencilState*   depthState_ = nullptr;
     MTL4::ArgumentTable*      arguments_  = nullptr; // forward + overlays
 
@@ -227,6 +260,7 @@ private:
     MTL::GPUAddress drawGate_     = 0;
     MTL::GPUAddress frameConstants_ = 0;
     MTL::GPUAddress lightsAddress_  = 0;
+    FrameConstants  frameConstantsData_{}; // F16 ticket 14a: the record uploaded at frameConstants_
     MTL::GPUAddress textureTable_   = 0;
     u32             variantIndex_   = 0;
 

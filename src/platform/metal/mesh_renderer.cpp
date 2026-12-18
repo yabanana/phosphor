@@ -1,4 +1,7 @@
 #include "platform/metal/mesh_renderer.h"
+#include "renderer/feature_serve.h"
+
+#include <chrono>
 
 #include "core/log.h"
 #include "core/profile.h"
@@ -12,9 +15,12 @@
 #include "renderer/meshlet_cull_math.h"
 #include "renderer/meshlet_cull_reference.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/transparent_candidates.h" // F16 ticket 08
+#include "renderer/transparent_cap_math.h" // F16 ticket 12
 #include "renderer/scene_store.h"
 #include "renderer/visibility_math.h"
 #include "rendergraph/pass_context.h"
+#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 
 #include <algorithm>
 #include <cstring>
@@ -145,6 +151,7 @@ MeshRenderer::~MeshRenderer() {
     releaseFrames();
     releaseGeometry();
     for (MTL4::ArgumentTable* t : {candTable_, bTable_, drawTables_[0], drawTables_[1], hizViewTable_}) t->release();
+    if (tCandTable_) tCandTable_->release(); // F16 ticket 08
     context_.memory().release(hizViewParams_, MemoryCategory::Other);
 }
 
@@ -208,6 +215,7 @@ void MeshRenderer::releaseFrames() {
         if (*b) m.release(*b, MemoryCategory::Other);
         *b = nullptr;
     }
+    releaseTransparentFrames(); // F16 ticket 08
     capacity_ = 0;
     slotCap_  = 0;
 }
@@ -236,6 +244,42 @@ void MeshRenderer::loadScene(const SceneStore& store, const GpuScene& scene) {
     width_ = height_ = 0;
     structureVersion_ = store.structureVersion();
     ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
+    prewarmAlphaVariants(store.vertexColorInUse(), store.textureTransformInUse()); // F16.43 (G43b review item 4)
+}
+
+bool MeshRenderer::unionPipelinesReady(u32 target) {
+    // The handle prepareFrame's alphaServed_ block looks up, requested the way it requests it (a frame-time request).  Review round 1
+    // (T3): the portable body.
+    return union_owners::meshAlphaReady(
+        pipelines_, options_.visibility, target, visibilityAlphaVC_, visibilityAlphaTT_,
+        [&](bool textureTransform) { return visibilityRasterDesc(2, textureTransform); },
+        [](bool vertexColor, bool textureTransform) {
+            LOG_INFO("ALPHA-VARIANT %s requested for a held union change (F16.46 WP UNION)",
+                     vertexColor ? (textureTransform ? "vertex-colour+texture-transform" : "vertex-colour") : "texture-transform");
+        });
+}
+
+u32 MeshRenderer::prewarmAlphaVariants(bool vertexColor, bool textureTransform) {
+    if (!options_.visibility || (!vertexColor && !textureTransform)) return 0u;
+    // The handle the frame's selection (prepareFrame, the alphaServed_ block) looks up, created here as a loading request.
+    pipe::PipelineHandle& handle = vertexColor ? visibilityAlphaVC_[textureTransform ? 1u : 0u] : visibilityAlphaTT_;
+    if (handle == pipe::INVALID_PIPELINE) {
+        const pipe::PipelineDesc desc = visibilityRasterDesc(2, textureTransform);
+        handle = pipelines_.request(vertexColor ? pipe::forward::withVertexColor(desc) : desc, true);
+    }
+    // No timeout, like the transparency passes' requestAll(true) and the other loading prewarms: waitReady returns once the entry has
+    // an object or failed.
+    const auto start = std::chrono::steady_clock::now();
+    pipelines_.waitReady(handle);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    const char* twin = vertexColor ? (textureTransform ? "vertex-colour+texture-transform" : "vertex-colour") : "texture-transform";
+    if (pipelines_.failed(handle)) {
+        // G43b review round 2 item 3: an error, so the run collectors fail the run (the frame keeps the plain alpha pipeline).
+        LOG_ERROR("ALPHA-PREWARM %s failed to compile (wait %.3f ms)", twin, ms);
+        return 0u;
+    }
+    LOG_INFO("ALPHA-PREWARM %s final %d wait %.3f ms", twin, pipelines_.isFinal(handle) ? 1 : 0, ms);
+    return 1u;
 }
 
 void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
@@ -290,6 +334,7 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         structureVersion_ = store.structureVersion();
         ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
     }
+    prepareTransparentList(params); // F16 ticket 08
     const u32 allocationWidth = params.allocationWidth ? params.allocationWidth : params.width;
     const u32 allocationHeight = params.allocationHeight ? params.allocationHeight : params.height;
     if (hiz_->resize(allocationWidth, allocationHeight))
@@ -340,6 +385,26 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     // Count corruption: a capacity one short of this frame's need forces the
     // overflow path (the indexed fallback must still draw the whole frame).
     if (params.corrupt == MeshletCorruption::Count) p.candidateCapacity = 0;
+    // F16 ticket 08: tcount empties only the transparent capacity (the new kernels read corruptId 2; the base ones never run with it).
+    if (frame_.transparentList && params.corrupt == MeshletCorruption::TCount) p.corruptId = MESHLET_CORRUPT_TCOUNT;
+    // F16 ticket 11: --debug-transparency-corrupt unsorted keeps the transparent list in slot order (OIT-5's control); only a
+    // frame that runs the list carries the bit, so every other frame's parameters are unchanged.
+    if (frame_.transparentList && params.transparentUnsorted) p.flags |= MESHLET_CULL_TRANSPARENT_UNSORTED;
+    // F16 ticket 12: the per-pass transparent triangle budget (decision 03: the cap minus the particle reservation), written only on a
+    // frame that runs the list, so every other frame's parameters are unchanged (read only behind kTransparency).
+    if (frame_.transparentList) p.transparentTriangleBudget = transparentTriangleBudget(particleCapacity_);
+    // F16 closure (OIT5, review R1): the transparent order ICB's commands of this frame -- the engine's bound of the ordered pairs
+    // (transparentOrderBound) clamped to the slots, at most one under --debug-meshlets-corrupt ocount (the detection must fire), written
+    // only on a frame that runs the list.  Second review item 1(a): only requestTransparentKernels grows the order ICBs (the load, or
+    // the engine's request in the activation accounting of this frame); a frame above them throws instead of allocating unlisted.
+    tOrderCommands_ = frame_.transparentList
+                          ? transparentOrderFrameCommands(tOrderBound_.frame, slotCount_, params.corrupt == MeshletCorruption::OCount)
+                          : 0u;
+    if (tOrderCommands_ > tOrderIcbCap_)
+        throw std::logic_error("Transparent order ICB below the frame's commands (F16 closure, review R1)");
+    p.transparentOrderCommands = tOrderCommands_;
+    // ocount also forces the overflow path (count's capacity 0): the detection control (guard = detection, bound proven).
+    if (params.corrupt == MeshletCorruption::OCount) p.candidateCapacity = 0;
     corruptDepth_ = params.corrupt == MeshletCorruption::Depth;
     {
         const UploadRing::Slice s = context_.frameUploads().allocate(sizeof(p));
@@ -357,18 +422,25 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         // transforms rasterises its cut-outs with the pipeline that compiles them (requested on first use; the plain one serves
         // until it is final, a transient that --pipeline-sync removes).
         alphaServed_ = visibilityAlpha_;
+        // G43b review round 2 item 3: loadScene prewarms the twin of the loaded flags (prewarmAlphaVariants); a material edit that
+        // changes them later (textureTransformInUse follows the live materials) requests the new twin here, in the frame the edit lands,
+        // and the frames until it is final keep the plain pipeline, counted as fallback draws.
         if (scene_.vertexColorInUse()) {
             // F15 closure (COLOR_0): the alpha test multiplies the vertex colour's alpha; the mesh stage emits it.
             const u32 k = scene_.textureTransformInUse() ? 1u : 0u;
-            if (visibilityAlphaVC_[k] == pipe::INVALID_PIPELINE)
+            if (visibilityAlphaVC_[k] == pipe::INVALID_PIPELINE) {
                 visibilityAlphaVC_[k] = pipelines_.request(pipe::forward::withVertexColor(visibilityRasterDesc(2, k == 1u)));
+                LOG_INFO("ALPHA-VARIANT vertex-colour%s requested at frame time (in-use flags changed after load)", k ? "+texture-transform" : "");
+            }
             if (pipelines_.isFinal(visibilityAlphaVC_[k])) alphaServed_ = visibilityAlphaVC_[k];
-            else pipelines_.noteFallbackUse();
+            else pipelines_.noteFallbackUse("mesh visibility alpha (vertex colour)");
         } else if (scene_.textureTransformInUse()) {
-            if (visibilityAlphaTT_ == pipe::INVALID_PIPELINE)
+            if (visibilityAlphaTT_ == pipe::INVALID_PIPELINE) {
                 visibilityAlphaTT_ = pipelines_.request(visibilityRasterDesc(2, true));
+                LOG_INFO("ALPHA-VARIANT texture-transform requested at frame time (in-use flags changed after load)");
+            }
             if (pipelines_.isFinal(visibilityAlphaTT_)) alphaServed_ = visibilityAlphaTT_;
-            else pipelines_.noteFallbackUse();
+            else pipelines_.noteFallbackUse("mesh visibility alpha (texture transform)");
         }
     } else {
         // Pipelines: the forward variant of the frame (SceneRenderer chose it),
@@ -396,7 +468,7 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         if (!pipeline_)
             pipeline_ = pipelines_.render(generic_);
         if (usingFallback_)
-            pipelines_.noteFallbackUse();
+            pipelines_.noteFallbackUse("meshlet forward");
     }
 
     // Draw tables (both phases): forward bindings + meshlet buffers.
@@ -632,6 +704,10 @@ void MeshRenderer::bindFrame(MetalGraphExecutor&, u32) const {}
 void MeshRenderer::encodeCandidates(MTL4::ComputeCommandEncoder* enc) const {
     PH_ZONE("Meshlet candidates encode");
     if (!ready() || !scene_.kernelsReady()) return;
+    if (frame_.transparentList) { // F16 ticket 08: the transparent kernels replace the base three in this pass
+        encodeTransparentCandidates(enc);
+        return;
+    }
     MTL4::ArgumentTable* t = candTable_;
     const FrameSet& f      = frames_[frame_.slot];
     const auto& sf         = scene_.buffers().frame(frame_.slot);

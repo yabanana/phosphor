@@ -1,0 +1,166 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "05",
+  "procedure_sha256": "95b0dc7c485b245453cbcdb1bd311a6d78de2e5669d89368405d8df260d5f26a",
+  "gates": {},
+  "steps": [
+    {
+      "id": "05.a",
+      "anchor": "1. `$UV tools/f16_check.py --run --expect red --out build/f16-check/t05-on",
+      "class": "superseded",
+      "by": "row 18 (the battery's run of the same eleven keys is green: the OIT keys exist and pass at the phase tip, so the pre-11 --expect red state is gone)",
+      "why": ".scratch/f16/briefs/05.md:364-366 ran the eleven OIT captures with --expect red on the pre-11 tree; row 18's rows.json invocations 18.1 / 18.2 run them green on the final binary"
+    },
+    {
+      "id": "05.b",
+      "anchor": "2. `$UV tools/f16_check.py --run --expect red --out build/f16-check/t05-off",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "red", "--binary", "{BIN}", "--out", "{STEP}", "--extra=--transparency", "--extra=off", "--only", "oit-planes-4", "--only", "oit-quads", "--only", "oit-occluded", "--only", "oit-backdrop", "--only", "oit-occluded/bg=1", "--extra=--no-pipeline-archive"],
+      "expect_exit": 3,
+      "expect_regex": "^BLOCKED_NON_DISCRIMINATING_FIXTURE \\(exit 3\\)$",
+      "why": ".scratch/f16/briefs/05.md:367-369: three captures with --extra=--transparency --extra=off, expect red because their OIT evaluation lacks a background there; only the images and snapshots are used by 05.c1-05.c6. Battery triage 2026-12-03 (attempt 3): the three keys are active at the phase tip (09b), so a red run of them cannot be EXPECTED_RED_CONFIRMED: with transparency off they fail and the runner reports UNEXPECTED_RESULT, exit 1 (tools/f16_check.py:695-714); exit 6 (an invalid capture) still fails the step. The backgrounds are selected (tools/f16_keys/05.py:9-11). Battery attempt 4 (2026-12-04): with --transparency off the submission-order controls of the OIT keys cannot fail (nothing transparent is drawn), and the runner reports non-discriminating controls before the expectations (tools/f16_check.py verdict), so the run ends BLOCKED_NON_DISCRIMINATING_FIXTURE, exit 3; the step only produces the images 05.c1-05.c6 read."
+    },
+    {
+      "id": "05.c1",
+      "anchor": "3. For R in `oit-planes-4`, `oit-quads`, `oit-occluded`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-planes-4/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-planes-4", "--controls", "alpha-one", "farthest-wins", "submission-order", "not-premultiplied", "rows-minus-one"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:370-372, R = oit-planes-4 with B = oit-backdrop: the blend reference and its five controls over the row-18 snapshot"
+    },
+    {
+      "id": "05.c2",
+      "anchor": "3. For R in `oit-planes-4`, `oit-quads`, `oit-occluded`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "validity", "{STEP of 18.05.c1}/oit-planes-4", "--opaque", "{STEP of 18.05.b}/oit-planes-4/engine.pfm", "--opaque-snapshot", "{STEP of 18.05.b}/oit-planes-4/snapshot"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:372-374, R = oit-planes-4: validity of the blend reference against the --transparency off capture of 05.b, exit 0"
+    },
+    {
+      "id": "05.c3",
+      "anchor": "3. For R in `oit-planes-4`, `oit-quads`, `oit-occluded`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-quads/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-quads", "--controls", "alpha-one", "farthest-wins", "submission-order", "not-premultiplied", "rows-minus-one"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:370-372, R = oit-quads with B = oit-backdrop: the blend reference and its five controls over the row-18 snapshot"
+    },
+    {
+      "id": "05.c4",
+      "anchor": "3. For R in `oit-planes-4`, `oit-quads`, `oit-occluded`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "validity", "{STEP of 18.05.c3}/oit-quads", "--opaque", "{STEP of 18.05.b}/oit-quads/engine.pfm", "--opaque-snapshot", "{STEP of 18.05.b}/oit-quads/snapshot"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:372-374, R = oit-quads: validity of the blend reference against the --transparency off capture of 05.b, exit 0"
+    },
+    {
+      "id": "05.c5",
+      "anchor": "3. For R in `oit-planes-4`, `oit-quads`, `oit-occluded`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-occluded/snapshot", "--background", "{CHECK}/oit-occluded_bg_1/engine.pfm", "--out", "{STEP}/oit-occluded", "--controls", "alpha-one", "farthest-wins", "submission-order", "not-premultiplied", "rows-minus-one"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:370-372, R = oit-occluded: the text's B is oit-backdrop with the folder oit-occluded_bg_1 for oit-occluded (key oit-occluded/bg=1, key_dir turns / and = into _)"
+    },
+    {
+      "id": "05.c6",
+      "anchor": "3. For R in `oit-planes-4`, `oit-quads`, `oit-occluded`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "validity", "{STEP of 18.05.c5}/oit-occluded", "--opaque", "{STEP of 18.05.b}/oit-occluded/engine.pfm", "--opaque-snapshot", "{STEP of 18.05.b}/oit-occluded/snapshot"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:372-374, R = oit-occluded: validity of the blend reference against the --transparency off capture of 05.b, exit 0"
+    },
+    {
+      "id": "05.d1",
+      "anchor": "4. `blend` on the `t05-on` snapshots",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-planes-1/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-planes-1"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:375-377: blend on the row-18 snapshot of oit-planes-1 over oit-backdrop; summary.json is reported against item 15's numbers (one entry per key: {U} cannot sit inside a zsh -c loop)"
+    },
+    {
+      "id": "05.d2",
+      "anchor": "4. `blend` on the `t05-on` snapshots",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-planes-2/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-planes-2"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:375-377: blend on the row-18 snapshot of oit-planes-2 over oit-backdrop, summary.json reported"
+    },
+    {
+      "id": "05.d3",
+      "anchor": "4. `blend` on the `t05-on` snapshots",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-planes-3/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-planes-3"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:375-377: blend on the row-18 snapshot of oit-planes-3 over oit-backdrop, summary.json reported"
+    },
+    {
+      "id": "05.d4",
+      "anchor": "4. `blend` on the `t05-on` snapshots",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-planes-4/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-planes-4"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:375-377: blend on the row-18 snapshot of oit-planes-4 over oit-backdrop, summary.json reported"
+    },
+    {
+      "id": "05.d5",
+      "anchor": "4. `blend` on the `t05-on` snapshots",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-planes-6/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-planes-6"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:375-377: blend on the row-18 snapshot of oit-planes-6 over oit-backdrop, summary.json reported"
+    },
+    {
+      "id": "05.d6",
+      "anchor": "4. `blend` on the `t05-on` snapshots",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-planes-8/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-planes-8"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:375-377: blend on the row-18 snapshot of oit-planes-8 over oit-backdrop, summary.json reported"
+    },
+    {
+      "id": "05.d7",
+      "anchor": "4. `blend` on the `t05-on` snapshots",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-quads/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-quads"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:375-377: blend on the row-18 snapshot of oit-quads over oit-backdrop, summary.json reported"
+    },
+    {
+      "id": "05.d8",
+      "anchor": "4. `blend` on the `t05-on` snapshots",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-absorbers/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-absorbers"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/05.md:375-377: blend on the row-18 snapshot of oit-absorbers over oit-backdrop, summary.json reported"
+    }
+  ]
+}

@@ -1,0 +1,188 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "15a",
+  "procedure_sha256": "03bb5ba943da557f24aa45b3f1c41ff6bdb0ff46c7334b4fbbc8125851c6e82c",
+  "gates": {},
+  "steps": [
+    {
+      "id": "15a.a",
+      "anchor": "Create `f16-battery/pre-15a` at the commit",
+      "class": "none",
+      "why": "marker pre-15a is dropped by the per-merge identity decision (2026-12-02), 15a.md:2074-2075: no step uses it"
+    },
+    {
+      "id": "15a.b1",
+      "anchor": "(1) LIT-2 and its control through 15a1's keys",
+      "class": "row",
+      "why": "row 18's partition runs 15a1's keys (--only lit-shadow@rt) = the ticket's rerun after 18a, 15a.md:2077-2078",
+      "row": 18
+    },
+    {
+      "id": "15a.b2",
+      "anchor": "(1) LIT-2 and its control through 15a1's keys",
+      "class": "row",
+      "why": "row 19's forced-Apple9 partition (--family apple9 --only lit-shadow@rt), 15a.md:2077",
+      "row": 19
+    },
+    {
+      "id": "15a.c1",
+      "anchor": "(2) The ticket's validation command",
+      "class": "step",
+      "why": "row 22, 15a.md:2079-2085 and the ticket's command .scratch/f16/issues/15a-sun-visibility-ray-on-transparent-fragments.md:132-135; RT run: API layer only (MTL_DEBUG_LAYER, no MTL_SHADER_VALIDATION, ticket 46 row 22)",
+      "row": 22,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "lit-shadow-alpha1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--transparency", "on", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--no-pipeline-archive"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
+      "expect_exit": 0,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "15a.c2",
+      "anchor": "(2) The ticket's validation command",
+      "class": "step",
+      "why": "row 22, 15a.md:2082-2083: the same with --debug-transparency-indexed (the ICB plus the linked RT pipeline); RT run: API layer only, no MTL_SHADER_VALIDATION",
+      "row": 22,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "lit-shadow-alpha1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--transparency", "on", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--no-pipeline-archive", "--debug-transparency-indexed"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
+      "expect_exit": 0,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "15a.c3",
+      "anchor": "(2) The ticket's validation command",
+      "class": "step",
+      "why": "row 22, 15a.md:2083-2085: COLOR_0 blended scene of 14b1 (tools/f16_keys/14b.py:48) with --rt on --shadows rt; argv = C3a recipe (builder f16 capture_command key vc-lit-blend-alpha1 folder {STEP}/vc-lit-blend-alpha1, extras --rt on --shadows rt --no-pipeline-archive, six output options removed, {LOCK} prepended); RT run: API layer only",
+      "row": 22,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "build/f16-assets/14b/vc-lit-blend-alpha1/plane.gltf", "--bench", "4", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--corpus-rig", "0,0", "--lighting-seed", "1", "--specular-ms", "on", "--atmosphere", "off", "--fog", "off", "--clouds", "off", "--no-pipeline-archive"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
+      "expect_exit": 0,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "15a.d1",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, 15a.md:2086",
+      "row": 7
+    },
+    {
+      "id": "15a.d2",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 15a.md:2086-2087",
+      "row": 4
+    },
+    {
+      "id": "15a.d3",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 18's partition runs the blended rigs of 14a1 and 33b's particle rig (particles-image-sparse) with their RT forms, 15a.md:2088-2093",
+      "row": 18
+    },
+    {
+      "id": "15a.d4",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 8 runs f15_check, including transmissive-shadow-pane-sun@rt (declareTraceReads' default stage), 15a.md:2087-2088",
+      "row": 8
+    },
+    {
+      "id": "15a.d5",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 6 runs tools/hitch_check.sh and the hot reload check, 15a.md:2090-2091",
+      "row": 6
+    },
+    {
+      "id": "15a.d6",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "superseded",
+      "why": "the pre-15a pairs (D2 PIPELINES count of both binaries, lit-grid RT off / on at 0 ULP, the particle rig at 0 ULP, 15a.md:2087-2093) are per-merge identity pairs: marker pre-15a is dropped (orchestrator decision 2026-12-02)",
+      "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)"
+    },
+    {
+      "id": "15a.d7",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "step",
+      "why": "row 18, 15a.md:2089-2090: lit-shadow-alpha1@rt with --debug-async-compute, compared with row 18's plain capture by 15a.d9",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-shadow-alpha1@rt"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
+    },
+    {
+      "id": "15a.d8",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "step",
+      "why": "row 18, 15a.md:2089-2090: lit-shadow-alpha1@rt with --debug-graph-transients, compared with row 18's plain capture by 15a.d10",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-shadow-alpha1@rt"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
+    },
+    {
+      "id": "15a.d9",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "step",
+      "why": "row 18, 15a.md:2089-2090: the async capture equals row 18's plain lit-shadow-alpha1@rt capture at 0 ULP",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "lit-shadow-alpha1@rt", "files": ["engine.pfm"]},
+      "right": {"out": "step:15a.d7", "key": "lit-shadow-alpha1@rt", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "15a.d10",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "step",
+      "why": "row 18, 15a.md:2089-2090: the transients capture equals row 18's plain lit-shadow-alpha1@rt capture at 0 ULP",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "lit-shadow-alpha1@rt", "files": ["engine.pfm"]},
+      "right": {"out": "step:15a.d8", "key": "lit-shadow-alpha1@rt", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "15a.d11",
+      "anchor": "(3) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "the hot reload check is the shared step 14a.e9 (row 6), 15a.md:2091-2092: no duplicate run",
+      "row": 6
+    },
+    {
+      "id": "15a.e",
+      "anchor": "(4) The mixed mode `--rt on --shadows csm` on `lit-shadow`",
+      "class": "step",
+      "why": "row 18, 15a.md:2094: the mixed mode measured and reported (docs/opt-log.md), not gated (support id); lit-shadow-alpha1@csm with --rt on",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["lit-shadow-alpha1@csm"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--rt", "on", "--no-pipeline-archive"]
+    },
+    {
+      "id": "15a.f",
+      "anchor": "(5) D2 band (`pipeline_cache.cpp`, `acceleration_structures.cpp` changed)",
+      "class": "superseded",
+      "why": "the per-ticket D2 band is replaced by 46a's row 24 (46a4 R3), 15a.md:2095-2096",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    },
+    {
+      "id": "15a.g",
+      "anchor": "(6) Archive: the targeted harvest must drop",
+      "class": "none",
+      "why": "the RT pair is compiler-by-policy and never archived; W10-R5's metal-tt question does not apply, 15a.md:2097-2098: nothing to run"
+    },
+    {
+      "id": "15a.h",
+      "anchor": "Device fallback (R12 (b))",
+      "class": "manual",
+      "why": "conditional fallback decision (RT mesh pipeline refused): the orchestrator takes it to the owner, 15a.md:2099-2103; it fires only with pending P4a (ICB fallbacks), none at ec00db64; printed MANUAL in the default row 26"
+    }
+  ]
+}

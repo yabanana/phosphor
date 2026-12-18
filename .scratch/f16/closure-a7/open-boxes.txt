@@ -1,0 +1,90 @@
+01a:107: - [ ] A/A: arms `base` and `base2` = the same frozen binary, 5-replica paired rotation: |median of the five per-replica GPU p95 deltas| <=
+01a:126: the unit test is green (ctest 182/182) but the "one live run" is not a battery step
+01a:127: - [ ] Archive metrics equal the record: 2663 descriptors (1664 / 251 / 654 / 94), native archive 495.9 MB (`docs/F15_HANDOFF.md:190`),
+04:267: - [ ] Toggle event (GPU, seconds): `python3 tools/gpu_lock.py tools/f16_activation_check.sh build/release 300 --scene procedural --bench 2
+04:272: - [ ] GPU: `--run --only` on the 23 OIT captures (backdrop, six plane rigs, three quad orders, three absorber orders, occluded and its
+06:143: - [ ] `--transparency off` identity of BLEND scenes (planner decision 1): the four corpus models with blended materials (ClearCoatTest,
+06:155: - [ ] The engine warning appears once with `--transparency off` and once on the forward path for ClearCoatTest, and not on the visibility
+09a:121: - [ ] `oit-planes-4` and `oit-quads` captures == their `/bg=1` captures, 0 ULP (`cmp` of the PFM), plain and with each matrix column above
+09a:128: - [ ] Requests and readiness (R20, m10): `oit-backdrop`, the five `f16_exact.sh` cases and `specular-grid-env` (visibility path, S9)
+09a:136: - [ ] Cost of "Transparency" + "Transparency composite" with no draw at 1920×1080 measured and recorded in `docs/perf-log.md`, compared with
+09b:118: - [ ] Mesh-path raster order (directive R9, OIT review M6; decision 01 item 5 — a contract gate, no decision-12 id): the skewed-cost
+09b:127: - [ ] Render state (R10): API validation 0 messages with the state sequence above (one winding set, one restore, no cull-mode call) —
+10:81: '0 ULP against 09b's captures' not measured literally: OIT-1 12 / 12 and OIT-2 2 / 2 keys met on the final binary and 18.13b.b6-b16 hold the non-overflow captures at 0 ULP against the pre-13b build, but no step compares with 09b's
+11:80: - [ ] OIT-5 overflow error — `e` over overflow pixels, coherent submission (sorted): p99 <= 0.5 % (a sorted stream is exact with one row);
+11:92: - [ ] OIT-2 still varies the submission: the 7 transparent lists of `oit-planes-4` differ (self-check dump) — the planes' keys are
+11:94: '0 ULP on every rig whose order did not change' not measured literally: OIT-1 12 / 12, OIT-2 2 / 2, OIT-3 4 / 4, OIT-4 6 / 6 met on the final binary; no step compares with the pre-11 captures
+12:123: - [ ] Cost: the Transparency unit's GPU time at the cap (`--gpu-timing-serial --no-vsync`, median of 15 measured frames) reported in
+13b:124: - [ ] Every-frame ICB cost and memory: `oit-quads` with the switch, GPU time of the Transparency unit reported next to the meshlet draw
+13b:131: no step or perf-log entry reports the empty-ICB execution cost on `oit-planes-4` (< 0.01 ms); the final-against-base band (+0.008 ms, 24.4) is a whole-frame figure
+14a:154: - [ ] Pre-measurement, before any F16 shading code: LIT-1's metric between the normal and the forced-overflow capture of F15
+14b:82: - [ ] `lit-features` and `lit-textured`: LIT-1 statistics (p99, max, mean of `e`) measured and published in `docs/opt-log.md`, **not
+16:83: 18.16.c2 FAIL: GI-off `lit-grid-alpha1` against the pre-16 capture differs by 34 / 921 600 px (one half-float step; the opaque frame keeps 0 ULP): the pre-16 marker cannot render lit transparency (pre-F3), the transparent half is 
+17:109: - [ ] Fog kernels after the move: `fog-pane-bg` and the F14 cases `fog-slicing`, `fog-slicing-height`, `fog-homogeneous-oracle`
+17:112: 18.17.d2 (pre-17 marker, `lit-grid-alpha1` 0 ULP) FAIL: the pre-F3 marker cannot render lit transparency (declared gap)
+18a:119: - [ ] `--transparency off` identity of BLEND scenes, image half (written in 06, delegated by 06 to the first readers of bit 4,
+18b:72: - [ ] `--transparency off` identity of BLEND scenes, image half (written in 06, delegated by 06 to the first readers of bit 4,
+19:142: - [ ] `cull-lit/normal-tex=1`: LIT-1's statistics (p99, max, mean of `e`) and the L1-vs-L2 perturbed-normal symmetry measured and
+20a:80: - [ ] `reactive-pane-denoised` (the report's MetalFX denoised status must be ready, else the case is void and reported, never a pass):
+21:76: - [ ] `clip-pane-orbit`, per pane ROI: linear RMSE p95 <= 0.06, max <= 0.15, residual flicker mean <= 0.02, ghost fraction <= 0.25,
+21:80: - [ ] `overlay-static`: mean `e` over the pane for P and for S, reported. Route (a) is eligible only if exactly one of the two is
+21:82: - [ ] otherwise, or when the timebox ends: fallback (b) is implemented, passes or fails the clip gate, and the result is recorded;
+21:84: - [ ] `--lighting-denoise metalfx` without the diagnostic flag: `clip-pane-orbit` frame 120 equals the `--lighting-denoise custom`
+21:86: not applicable (ticket OUT of F16, decision B3): no implementation, no measurement
+22:179: - [ ] "Transparency pass present, negligible coverage (one 64×64 px blended quad)" (decision 13): <= 0.40 ms, <= 20 MiB on `tiny-quad`
+22:213: - [ ] `GPU allocations` during measured frames: 0 on `declared=1`; on the run-time case only at the first activation, listed with their
+23:169: - [ ] presence (R20): a run of `pyr-checker` with `--debug-opaque-pyramid` and `--no-pipeline-archive`, WITHOUT `--pipeline-sync`, 60
+23:174: - [ ] absence (directive S9): the visibility-path set of the matrix — Sponza D2 graph dump without a pyramid pass, the F15 and F13/F14
+23:178: - [ ] level capture path (review m3): `pyr-checker@levels` captures every level 0..10 at its own size (1280×720 → 640×360 → … → 1×1;
+23:182: no step runs the `pyr-checker` keys under API + shader validation (`tools/f16_pyramid_check.py` sets no validation environment; 22.1 validates the capture keys only)
+23b:132: - [ ] absence (directive S9): on the visibility-path set of the matrix (Sponza D2, the F15 material scenarios, the F13/F14 fog cases),
+23b:136: - [ ] presence (R20; review m5: the check pass exists only on check frames, graph key `capture` pattern, so a run with check frames
+23b:149: no step runs the depth-copy fixture under API + shader validation (`tools/f16_depth_copy_check.py` sets no validation environment)
+25b:107: - [ ] `tools/f16_check.py --run --only <the keys> --expect red`: every gated key FAILS and every negative control FAILS its gate too
+26b:102: - [ ] the budget of decision 13 "Raster glass fixture (one pane, 50 % of the screen, with pyramid) <= 1.6 ms": GPU p50 of
+26b:106: - [ ] published, not gated: the F15 keys `transmission-thin-volume`, `transmission-thin-rough`, `transmission-roughness-ior`,
+27:116: - [ ] red first: before the shader change, `ras-volume-slab@model` and `ras-absorption` fail (thin-walled sample of 26, no absorption
+27:119: - [ ] published, not gated: `transmission-roughness-ior`, `transmission-attenuation`, `transmission-single-sided` (F15 keys, curved thick
+27b:129: - [ ] red first: before the shader change `ras-foreground@model` fails (the refracted texel on the post is sampled) and
+28:141: - [ ] the m7 discriminator, recorded once (local patch, not committed): with 27's discard keyed on `volumeThickness > 0` instead of the
+29:95: - [ ] dispersion 0: every `ras-*` capture and `ras-dispersion/dispersion=0` 0 ULP against the previous ticket; `tools/f15_check.py`
+29:98: manual 26.29.e1 / 29a1.b COVERED-JUDGE only: the key control `single-ior` fails RAS-6 on the final binary but the pre-29 engine was never run
+29:99: - [ ] cost: 25b's `ras-budget-pane/thickness=0.05` with dispersion 0 against the previous ticket's binary: GPU p50 delta inside the A/A
+30:141: - [ ] ctest green on macOS and in the Linux build; `metal_syntax_check` unaffected (no Metal host code).
+31a:150: - [ ] report `alive_last`, `spawned_total`, `dropped_total` at frame 599 equal the CLI's totals for the same script at the same step index
+31a:154: - [ ] held frames (R13, R20): on `particles-pool-late@async-compile` no frame encodes "Particle step" before `ready()` (graph dump of the
+31b:82: - [ ] pause (`particles-pool-pause`, review M5): PASS on every frame; the dumps of frames 399–429 byte-identical (31 files: the frame
+32:124: - [ ] histogram reset (m12): two consecutive check frames of `particles-pool-orbit` with the camera held still between them
+33a:113: - [ ] `tools/f16_check.py --run --expect red --only particles-image-sparse --only particles-image-dense --only particles-budget@count`:
+33b:155: - [ ] `particles-cap@count`: the surface counts above exactly — negative control `no-reservation` (local patch, recorded, not committed:
+34:148: - [ ] resting contact (N14): on `particles-bounce`, no evaluated particle is ever more than `kRestTolerance` below y = 0 in any dump —
+35a:130: - [ ] PAR-5 lighting — reference: a particle sheet under a known sun and an open DDGI furnace (declared environment as escape radiance,
+35a:146: step 35a.c2 is superseded: no 0 ULP comparison against 33b's captures on the final binary
+35a:147: - [ ] lit dump (`lit-dump`, CPU): every record finite; shadowed particles of the sun fixture have `light == 0` exactly, lit ones `E/(4π)`
+35a:149: - [ ] furnace pre-check (before PAR-5 is read, reported, not a gate): the dump's `GPUParticleParams::environment` equals `L = 0.5` and
+35a:154: - [ ] two runs: captures and lit dumps byte-identical; `fallbackDraws == 0`; 0 validation messages on `particles-lit-sun`;
+35b:164: - [ ] two runs: captures byte-identical; `fallbackDraws == 0`; 0 validation messages on `particles-soft` and `particles-fog`;
+36:100: - [ ] doctests 1-8 pass on Linux (`build/linux`) and macOS — negative control: item 6, expected > 0 misses; and for item 7, the same
+36:103: - [ ] `phosphor_core` stays free of Metal/Apple headers (the Linux build links the two new files).
+38a:107: - [ ] API + shader validation clean on the meshlet run (`MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 --no-pipeline-archive`);
+38b1:243: - [ ] API + shader validation clean on `decal-footprint`; `GPU allocations` 0 in measured frames; report `decals.count_last == 3`,
+38b2:128: - [ ] Archive: the harvest-filter-merge adds the harvested set (directive S4): every added descriptor carries constant 29 = 1 and
+38b2:134: shader validation not run (RT rig, 22.38b2.e API layer only) and GPU allocations 0 not evidenced (capture runs report 90-91 one-shot readback allocations, no warmed twin)
+38c:210: - [ ] Receiver descriptors of scenes without decals unchanged (R27): `tools/f15_texture_transform_check.py` and
+38c:214: - [ ] `tools/f16_activation_check.sh` on `decal-toggle`: 0 hitches — negative control: the same run with `--pipeline-sync` (compiles on
+39:140: shader validation not run (RT rig, 22.39.e1 API layer only) and GPU allocations 0 not evidenced (capture runs report 85-86 one-shot readback allocations, no warmed twin)
+40:152: - [ ] Doctests of `decal_math.h`; `tools/f16_exact.sh` 5 PFM byte-identical; API + shader validation clean; `GPU allocations` 0; DEC-1/2/3
+41:196: - [ ] API + shader validation clean on `decal-attached`; `GPU allocations` 0 in measured frames; earlier decal gates unchanged
+42:132: - [ ] Outcome B only: the gates hold with the fallback; the no-decal identity above; DEC-1/2/3 of 38b1 unchanged; (after 38c)
+42:134: - [ ] Validation layers clean on `decal-custom` (API validation; RT kernels run, so no shader validation, as the F15 clips); `GPU
+43:104: - [ ] C1, 20 models: 0 px, pass absent. C1, four models: pass present, `covered_pixels_last > 0`, every pixel that differs from C0 lies
+43:108: - [ ] Baseline freeze of the four models (G1): each C1 image captured twice and byte-identical, frozen only when every ticket of the
+43:110: - [ ] C3: eight models byte-identical to the base binary, TransmissionTest byte-identical to the 44a image (owner item C1: `auto` keeps
+43:114: - [ ] A9 (a)–(c) above — negative control: (a)'s comparison applied to C1 vs C0 under Apple9 of ClearCoatTest must report differing
+44b:41: - [ ] D02: the new doctest fails before the edit and passes after it — negative control: the doctest run against the unchanged string
+44c:76: - [ ] `roughness-extremes-sun`: reported (difference before and after), not gated (a sun disk of 0.00465 rad may not move the mean
+44c:78: verdicts PASS (16.1-16.4, attempt 5 carried); no before / after mean-difference comparison recorded
+45:138: - [ ] Rows 2–9 (row 3 with rows 2 and 3 in one window, its two `/bg=1` A arms; rows 5 and 6 with the A arm `cost-glass-pane/bg=1`):
+45:145: not run (manual patch control `layout-canary`, row 26); row 11 itself met (27 cases, 27 passed)
+46:133: - [ ] Rows 1–26 as "expected", on one set of hashes — negative control `battery-self-test` (first step of the script): each comparator
+46:141: - [ ] Identity (spec, decision 12 "Regression"): rows 4, 7, 8, 9, 11 and the C0 column of row 17 at 0 px / 0 ULP / state unchanged;

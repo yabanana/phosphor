@@ -457,5 +457,219 @@ class EndToEnd(unittest.TestCase):
         self.assertTrue(usable())
 
 
+COVERAGE_BENCH = "coverage-shadow-panes-sun"
+COVERAGE_KEY = "coverage-shadow-panes-sun@rt"
+CHECKER_T = (0.800048828125, 0.2001953125)  # 1 - float16(0.2 / 0.8): brief 18a1 R14 (float16 of 0.2 = 0.199951171875, of 0.8 = 0.7998046875)
+
+
+def coverage_snapshot(folder):
+    fx.write_snapshot(folder, COVERAGE_BENCH, width=640, height=360, **fx.COVERAGE_CAMERA)
+    scene = json.loads((pathlib.Path(folder) / "scene.json").read_text())
+    return [i for i, inst in enumerate(scene["instances"]) if abs(inst["world"][12] - 3.2) < 1e-4][0]
+
+
+class Coverage(unittest.TestCase):
+    """F16 ticket 18a (brief 18a1): the coverage caster of the shadow reference (F1-F5)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.folder = pathlib.Path(cls.tmp.name)
+        cls.checker = coverage_snapshot(cls.folder / "snapshot")
+        cls.code = quiet_main(["render", str(cls.folder / "snapshot"), "--out", str(cls.folder / "reference"), "--margin", "0.06",
+                               "--no-ground-truth", "--controls", "caster-opaque"])
+        assert cls.code == 0
+        cls.report = json.loads((cls.folder / "reference" / "reference.json").read_text())
+        cls.masks = dict(np.load(cls.folder / "reference" / "masks.npz"))
+        cls.reference = read_pfm(cls.folder / "reference" / "reference.pfm")
+        cls.lit = read_pfm(cls.folder / "reference" / "lit.pfm")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def region(self, k):
+        return self.masks["roi"] & (self.masks["sphere"] == k)
+
+    def test_f1_the_fixture_numbers(self):
+        self.assertEqual(sorted(fx.SCENARIOS), ["transmissive-shadow-curved", "transmissive-shadow-pane-sun", "transmissive-shadow-point",
+                                                "transmissive-shadow-volume-pane", "transmissive-shadow-water-sun"])
+        self.assertEqual(sorted(fx.COVERAGE_SCENARIOS), ["coverage-shadow-opaque-twin", "coverage-shadow-panes-sun"])
+        panes = fx.COVERAGE_SCENARIOS[COVERAGE_BENCH]["casters"]
+        self.assertEqual([c["center"][0] for c in panes], [-3.2, -1.6, 0.0, 1.6, 3.2])
+        self.assertEqual([c["alpha"] for c in panes], [0.25, 0.5, 0.75, 1.0, 1.0])
+        self.assertEqual([c["checker"] for c in panes], [False, False, False, False, True])
+        self.assertEqual([c["scale"] for c in panes], [(1.2, 1.0, 1.2)] * 4 + [(-1.2, 1.0, 1.2)])
+        self.assertTrue(all(c["coverage"] and c["double_sided"] and c["center"][1] == 0.8 for c in panes))
+        twin = fx.COVERAGE_SCENARIOS["coverage-shadow-opaque-twin"]["casters"]
+        self.assertEqual([c["center"][0] for c in twin], [-3.2, -1.6, 0.0, 1.6, 3.2])
+        self.assertTrue(twin[3]["opaque"] and twin[3]["double_sided"] and not twin[3].get("coverage"))
+        self.assertEqual(twin[3]["opaque_base"], (1.0, 1.0, 1.0))
+        self.assertEqual((fx.CHECKER_SIDE, fx.CHECKER_CELL, fx.CHECKER_ALPHA_LOW, fx.CHECKER_ALPHA_HIGH), (64, 8, 51, 204))
+        self.assertEqual(fx.COVERAGE_CAMERA, dict(elevation=35.0, distance=6.0, target=(0.0, 0.4, 0.0)))
+        alpha = read_pfm(self.folder / "snapshot" / "alpha_1.pfm")
+        self.assertEqual(alpha.shape, (64, 64, 3))
+        for (x, y), value in {(0, 0): 51, (8, 0): 204, (0, 8): 204, (8, 8): 51}.items():
+            self.assertTrue((alpha[y, x] == np.float32(value / 255)).all(), (x, y))
+        scene = json.loads((self.folder / "snapshot" / "scene.json").read_text())
+        self.assertEqual([m["flags"] for m in scene["materials"]], [0, 17, 17, 17, 17, 17])
+        self.assertEqual(scene["materials"][5]["textures"][0], 1)
+        self.assertEqual(scene["textures"][0]["id"], 1)
+        twin_folder = self.folder / "twin"
+        fx.write_snapshot(twin_folder, "coverage-shadow-opaque-twin", width=64, height=36, **fx.COVERAGE_CAMERA)
+        twin_scene = json.loads((twin_folder / "scene.json").read_text())
+        self.assertEqual([m["flags"] for m in twin_scene["materials"]], [0, 17, 17, 17, 1, 17])
+        self.assertEqual(twin_scene["materials"][4]["base"], [1.0, 1.0, 1.0, 1])
+
+    def test_f2_declared_transmittance_on_synthetic_hits(self):
+        def caster(alpha, texture=0xFFFFFFFF):
+            return {1: {"instance": 1, "opaque": False, "coverage": True, "alpha": alpha, "texture": texture, "base": [1.0, 1.0, 1.0],
+                        "ior": 1.5, "transmission": 0.0, "has_medium": False, "thin": True}}
+
+        def hits(count=1):
+            instance = np.full((1, 4), -1, dtype=np.int64)
+            instance[0, :count] = 1
+            return instance, np.ones((1, 4)), np.ones((1, 4))
+
+        for alpha, expected in ((0.5, 0.5), (1.0, 0.0), (0.0, 1.0)):
+            self.assertEqual(sr.declared_transmittance(hits(), caster(alpha))[0].tolist(), [expected] * 3, alpha)
+        two = {1: caster(0.25)[1]}
+        self.assertAlmostEqual(float(sr.declared_transmittance(hits(2), two)[0, 0]), 0.5625)  # one caster hit twice: (1 - 0.25)^2
+        both = {1: caster(0.25)[1], 2: dict(caster(0.5)[1], instance=2)}
+        instance = np.array([[1, 2, -1, -1]])
+        self.assertAlmostEqual(float(sr.declared_transmittance((instance, np.ones((1, 4)), np.ones((1, 4))), both)[0, 0]), 0.375)
+        self.assertEqual(sr.declared_transmittance(hits(), caster(0.5), "caster-opaque")[0].tolist(), [0.0] * 3)
+        self.assertEqual(sr.declared_transmittance(hits(), caster(0.5), "tint-ignored")[0].tolist(), [0.5] * 3)
+        with self.assertRaises(ValueError):
+            sr.declared_transmittance(hits(), caster(0.5, texture=1), "spec", {1: np.ones((64, 64, 3), dtype=np.float32)})
+
+    def test_f3_the_render_of_the_panes_scene(self):
+        for k, expected in zip((1, 2, 3, 4), (0.75, 0.5, 0.25, 0.0)):
+            region = self.region(k)
+            self.assertGreater(region.sum(), 1000, k)
+            ratio = float(self.reference[region][:, 0].mean()) / float(self.lit[region][:, 0].mean())
+            self.assertAlmostEqual(ratio, expected, delta=1e-3, msg=f"pane {k}")
+        region = self.region(self.checker)
+        pixels = int(region.sum())
+        print(f"coverage checker region: {pixels} pixels at 640 x 360", flush=True)
+        self.assertGreaterEqual(pixels, 400)
+        ratio = self.reference[region][:, 0] / self.lit[region][:, 0]
+        near = np.minimum(np.abs(ratio - CHECKER_T[0]), np.abs(ratio - CHECKER_T[1]))
+        self.assertTrue((near <= 1e-3).all(), f"{int((near > 1e-3).sum())} checker pixels are not in a cell interior")
+        self.assertGreaterEqual(float(ratio.mean()), 0.45)
+        self.assertLessEqual(float(ratio.mean()), 0.55)
+        print(f"coverage checker mean T {float(ratio.mean()):.4f}", flush=True)
+        self.assertEqual(list(self.report["coverage_ring_excluded"]), [str(self.checker)])
+        self.assertEqual(self.report["coverage_ring_m"], 0.03)
+        self.assertTrue(self.report["interpretations"][-1].startswith("brief 18a1 R16:"))
+        self.assertEqual(self.report["kind"], "declared-model")
+        self.assertTrue((read_pfm(self.folder / "reference" / "model.pfm") == self.reference).all())
+
+    def test_f4_without_no_ground_truth_the_render_is_refused(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = quiet_main(["render", str(self.folder / "snapshot"), "--out", str(self.folder / "refused"), "--margin", "0.06"])
+        self.assertEqual(code, 2)
+        self.assertIn("coverage casters (MATERIAL_FLAG_BLEND) have no Mitsuba model", err.getvalue())
+
+    def test_f5_the_key_end_to_end(self):
+        spec = check.SCENARIOS[COVERAGE_KEY]
+        folder = self.folder / "key"
+        coverage_snapshot(folder / "snapshot")
+        code = quiet_main(["render", str(folder / "snapshot"), "--out", str(folder / "reference"), "--margin",
+                           str(check.SHADOW_ENVELOPE[spec["envelope"]]), *spec.get("reference_args", []), "--controls", *spec["controls"]])
+        self.assertEqual(code, 0)
+        write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "model.pfm"))
+        entry = check.evaluate_shadow_scenario(np, COVERAGE_KEY, folder, "green")
+        objects = {o["instance"]: o for o in entry["result"]["objects"]}
+        self.assertGreaterEqual(objects[self.checker]["pixels"], 400)
+        self.assertTrue(entry["gates_pass"], entry["result"])
+        self.assertTrue(entry["discriminating"], entry["controls"])
+        self.assertTrue(entry["controls"]["caster-opaque"]["fails_gate"])
+        write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "control-caster-opaque.pfm"))
+        self.assertFalse(check.evaluate_shadow_scenario(np, COVERAGE_KEY, folder, "green")["gates_pass"])
+
+
+CSM_KEY = "coverage-shadow-panes-sun@csm"
+
+
+class CsmCoverage(unittest.TestCase):
+    """F16 ticket 18b (brief 18b1): the CSM coverage ring of the shadow reference (G1-G3)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.folder = pathlib.Path(cls.tmp.name)
+        cls.checker = coverage_snapshot(cls.folder / "snapshot")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def render(self, name, ring):
+        out = self.folder / name
+        code = quiet_main(["render", str(self.folder / "snapshot"), "--out", str(out), "--margin", "0.08", "--no-ground-truth",
+                           "--coverage-ring", ring, "--controls", "caster-opaque"])
+        self.assertEqual(code, 0)
+        report = json.loads((out / "reference.json").read_text())
+        masks = dict(np.load(out / "masks.npz"))
+        return out, report, masks
+
+    def test_g1_the_csm_ring_render(self):
+        out, report, masks = self.render("csm", "0.045")
+        reference, lit = read_pfm(out / "reference.pfm"), read_pfm(out / "lit.pfm")
+        for k, expected in zip((1, 2, 3, 4), (0.75, 0.5, 0.25, 0.0)):
+            region = masks["roi"] & (masks["sphere"] == k)
+            self.assertGreater(region.sum(), 1000, k)
+            ratio = float(reference[region][:, 0].mean()) / float(lit[region][:, 0].mean())
+            self.assertAlmostEqual(ratio, expected, delta=1e-3, msg=f"pane {k}")
+        region = masks["roi"] & (masks["sphere"] == self.checker)
+        pixels = int(region.sum())
+        print(f"CSM coverage checker region: {pixels} pixels at 640 x 360", flush=True)
+        self.assertGreaterEqual(pixels, 90)
+        self.assertLess(pixels, 200)
+        ratio = reference[region][:, 0] / lit[region][:, 0]
+        near = np.minimum(np.abs(ratio - CHECKER_T[0]), np.abs(ratio - CHECKER_T[1]))
+        self.assertTrue((near <= 1e-3).all(), f"{int((near > 1e-3).sum())} checker pixels are not in a cell interior")
+        self.assertGreaterEqual(float(ratio.mean()), 0.45)
+        self.assertLessEqual(float(ratio.mean()), 0.55)
+        print(f"CSM coverage checker mean T {float(ratio.mean()):.4f}", flush=True)
+        self.assertEqual(report["coverage_ring_m"], 0.045)
+        self.assertEqual(list(report["coverage_ring_excluded"]), [str(self.checker)])
+        self.assertTrue(report["interpretations"][-1].startswith("brief 18b1 R3:"))
+        # control: the RT ring keeps more checker pixels and its own interpretation
+        _, report_rt, masks_rt = self.render("rt-ring", "0.03")
+        region_rt = masks_rt["roi"] & (masks_rt["sphere"] == self.checker)
+        self.assertGreater(int(region_rt.sum()), 300)
+        self.assertEqual(report_rt["coverage_ring_m"], 0.03)
+        self.assertTrue(report_rt["interpretations"][-1].startswith("brief 18a1 R16:"))
+
+    def test_g2_the_key_end_to_end(self):
+        spec = check.SCENARIOS[CSM_KEY]
+        folder = self.folder / "key"
+        coverage_snapshot(folder / "snapshot")
+        code = quiet_main(["render", str(folder / "snapshot"), "--out", str(folder / "reference"), "--margin",
+                           str(check.SHADOW_ENVELOPE[spec["envelope"]]), *spec.get("reference_args", []), "--controls", *spec["controls"]])
+        self.assertEqual(code, 0)
+        write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "model.pfm"))
+        entry = check.evaluate_shadow_scenario(np, CSM_KEY, folder, "green")
+        self.assertTrue(entry["gates_pass"], entry["result"])
+        self.assertTrue(entry["discriminating"], entry["controls"])
+        self.assertTrue(entry["controls"]["caster-opaque"]["fails_gate"])
+        write_pfm(folder / "engine.pfm", read_pfm(folder / "reference" / "control-caster-opaque.pfm"))
+        self.assertFalse(check.evaluate_shadow_scenario(np, CSM_KEY, folder, "green")["gates_pass"])
+
+    def test_g3_the_key_facts(self):
+        spec = check.SCENARIOS[CSM_KEY]
+        self.assertEqual(spec["kind"], "transmissive-shadow-ratio")
+        self.assertEqual(spec["shadows"], "csm")
+        self.assertEqual(spec["envelope"], "csm")
+        self.assertEqual(spec["denoise"], "off")
+        self.assertNotIn("rt", spec)
+        self.assertEqual(spec["controls"], ["caster-opaque"])
+        self.assertEqual(float(spec["reference_args"][spec["reference_args"].index("--coverage-ring") + 1]), sr.COVERAGE_RING_CSM)
+        self.assertEqual(check.bench_scenario(CSM_KEY), COVERAGE_BENCH)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,13 @@
+diff --git a/shaders/forward_surface.inc b/shaders/forward_surface.inc
+index a52fc92f..5927da1f 100644
+--- a/shaders/forward_surface.inc
++++ b/shaders/forward_surface.inc
+@@ -38,7 +38,7 @@ vertex SFV_OUT SFV_NAME(forward_surface_vs)(uint vertexId [[vertex_id]], uint in
+     const float4 world = model * float4(v.px, v.py, v.pz, 1.0);
+ 
+     SFV_OUT out;
+-    out.position = loadMatrix(frame.viewProjection) * world;
++    out.position = loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0); // G43b experiment (scratch only)
+     out.worldPos = world.xyz;
+     // Inverse-transpose direction, normalized after interpolation in the FS.
+     out.normal = surfaceNormal(model, float3(v.nx, v.ny, v.nz));

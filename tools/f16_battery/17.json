@@ -1,0 +1,202 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "17",
+  "procedure_sha256": "2834f79963eee4df0ab39bd7ae9eed4b318d43f5010240b99799e1f3a4016bf9",
+  "gates": {},
+  "steps": [
+    {
+      "id": "17.a",
+      "anchor": "After the merge: the CPU archive build",
+      "class": "merge-time",
+      "why": "CPU archive build (f16-reference, phosphor_archive) at 17's merge as a regression check, 17.md:1591-1592: not a battery step"
+    },
+    {
+      "id": "17.b1",
+      "anchor": "(1) FOG-1 / FOG-2 and their controls",
+      "class": "row",
+      "why": "row 18's partition runs 17b's keys (fog-pane, fog-pane-400 and the @csm rerun), 17.md:1599-1600",
+      "row": 18
+    },
+    {
+      "id": "17.b2",
+      "anchor": "(1) FOG-1 / FOG-2 and their controls",
+      "class": "row",
+      "why": "row 19's forced-Apple9 partition (the forced-Apple9 pair, 18432 records), 17.md:1599-1602",
+      "row": 19
+    },
+    {
+      "id": "17.b3",
+      "anchor": "(1) FOG-1 / FOG-2 and their controls",
+      "class": "step",
+      "why": "row 18, 17.md:1599-1602 and the ticket's capture .scratch/f16/issues/17-fog-on-transparent-fragments.md:134-140 (it already holds --export-fog) with every output under {STEP}; the log line F16 fog export: frame 127 written to is required",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "fog-pane", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "brute", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous", "--volume-oracle", "{STEP}/oracle.json", "--debug-lighting", "1", "--post", "--upscaler", "native", "--transparency", "on", "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--lighting-seed", "1", "--pipeline-sync", "--export-fog", "{STEP}/fog", "--capture-linear", "{STEP}/engine.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", "hdr", "--report", "{STEP}/report.json"],
+      "expect_exit": 0,
+      "expect_regex": "F16 fog export: frame 127 written to"
+    },
+    {
+      "id": "17.b4",
+      "anchor": "(1) FOG-1 / FOG-2 and their controls",
+      "class": "step",
+      "why": "row 18, 17.md:1600-1602: integrated.bin / cells.bin of 73728 records (64 x 36 x 32: 1179648 / 3538944 bytes) in the export of 17.b3; CPU only",
+      "row": 18,
+      "type": "command",
+      "argv": ["stat", "-f", "%z", "{STEP of 18.17.b3}/fog/integrated.bin", "{STEP of 18.17.b3}/fog/cells.bin"],
+      "expect_exit": 0,
+      "expect_regex": ["^1179648$", "^3538944$"]
+    },
+    {
+      "id": "17.c",
+      "anchor": "(2) Fog kernels after the move",
+      "class": "superseded",
+      "why": "the pre-17 pair of tools/f13_f14_check.py runs (fog-slicing, fog-slicing-height, fog-homogeneous-oracle PFM cmp-identical on this build and on pre-17, 17.md:1603-1605) is a per-merge identity pair: replaced by rows 4 / 7 / 11 and row 9 (orchestrator decision 2026-12-02)",
+      "by": "rows 4 / 7 / 11 and row 9 (orchestrator decision per-merge identity, 2026-12-02)"
+    },
+    {
+      "id": "17.d1",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "superseded",
+      "by": "46c.MARK-a7m-17d1",
+      "why": "row 18, 17.md:1606-1608: lit-grid, oit-planes-4 and oit-quads on the pre-17 build (marker run on {MBIN}); a difference to the final build stops the battery and is reported (R13). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive. || closure merge: superseded by 46c.MARK-a7m-17d1 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "17.d2",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "superseded",
+      "by": "46c.MARK-a7m-17d2",
+      "why": "row 18, 17.md:1606-1607: lit-grid-alpha1 PFM cmp-identical to the pre-17 capture (R13: stop and report if not) || closure merge: superseded by 46c.MARK-a7m-17d2 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "17.d3",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "superseded",
+      "by": "46c.MARK-a7m-17d3",
+      "why": "row 18, 17.md:1606-1607: oit-planes-4 PFM cmp-identical to the pre-17 capture (R13: stop and report if not) || closure merge: superseded by 46c.MARK-a7m-17d3 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "17.d4",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "superseded",
+      "by": "46c.MARK-a7m-17d4",
+      "why": "row 18, 17.md:1606-1607: oit-quads PFM cmp-identical to the pre-17 capture (R13: stop and report if not) || closure merge: superseded by 46c.MARK-a7m-17d4 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "17.d5",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "step",
+      "why": "row 22, 17.md:1607-1609: the b3 capture plus --no-pipeline-archive, 0 validation messages and PIPELINES failures 0; RT run: API layer only, the text's MTL_SHADER_VALIDATION=1 is dropped (ticket 46 row 22)",
+      "row": 22,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "fog-pane", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "brute", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--atmosphere", "on", "--atmo-freeze-clock", "--start-hour", "12", "--fog", "on", "--clouds", "off", "--fog-homogeneous", "--volume-oracle", "{STEP}/oracle.json", "--debug-lighting", "1", "--post", "--upscaler", "native", "--transparency", "on", "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--lighting-seed", "1", "--pipeline-sync", "--export-fog", "{STEP}/fog", "--capture-linear", "{STEP}/engine.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", "hdr", "--report", "{STEP}/report.json", "--no-pipeline-archive"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
+      "expect_exit": 0,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "17.d6",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "step",
+      "why": "row 22, 17.md:1607-1609: lit-grid-alpha1 with --no-pipeline-archive under API and shader validation (no RT); argv = C3a recipe (builder f16 capture_command key lit-grid-alpha1 folder {STEP}/lit-grid-alpha1, extras --no-pipeline-archive, six output options removed, {LOCK} prepended)",
+      "row": 22,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "lit-grid-alpha1", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--lighting-seed", "1", "--specular-ms", "on", "--atmosphere", "off", "--fog", "off", "--clouds", "off", "--no-pipeline-archive"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1"},
+      "expect_exit": 0,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "17.d7",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "step",
+      "why": "row 18, 17.md:1609-1610: fog-pane@fog with --debug-async-compute, compared with row 18's plain capture by 17.d9",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["fog-pane@fog"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"]
+    },
+    {
+      "id": "17.d8",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "step",
+      "why": "row 18, 17.md:1609-1610: fog-pane@fog with --debug-graph-transients, compared with row 18's plain capture by 17.d10",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["fog-pane@fog"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"]
+    },
+    {
+      "id": "17.d9",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "step",
+      "why": "row 18, 17.md:1609-1610: the async capture equals row 18's plain fog-pane@fog capture at 0 ULP",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "fog-pane@fog", "files": ["engine.pfm"]},
+      "right": {"out": "step:17.d7", "key": "fog-pane@fog", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "17.d10",
+      "anchor": "(3) Fog off / blended identity",
+      "class": "step",
+      "why": "row 18, 17.md:1609-1610: the transients capture equals row 18's plain fog-pane@fog capture at 0 ULP",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "fog-pane@fog", "files": ["engine.pfm"]},
+      "right": {"out": "step:17.d8", "key": "fog-pane@fog", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "17.e1",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, 17.md:1611",
+      "row": 7
+    },
+    {
+      "id": "17.e2",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 17.md:1611",
+      "row": 4
+    },
+    {
+      "id": "17.f1",
+      "anchor": "(5) R12: `fog-pane`",
+      "class": "step",
+      "why": "row 18, 17.md:1612-1613: fog-pane (17b's rig and flags) with --debug-transparency-indexed against the meshlet capture of the same rig (13b1's OVF-1 0 ULP rule for the indexed path)",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["fog-pane@fog"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-transparency-indexed", "--no-pipeline-archive"]
+    },
+    {
+      "id": "17.f2",
+      "anchor": "(5) R12: `fog-pane`",
+      "class": "step",
+      "why": "row 18, 17.md:1612-1613: the indexed capture equals row 18's meshlet fog-pane@fog capture, PFM cmp-identical; the result is recorded for ticket 19",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "row18", "key": "fog-pane@fog", "files": ["engine.pfm"]},
+      "right": {"out": "step:17.f1", "key": "fog-pane@fog", "files": ["engine.pfm"]}
+    },
+    {
+      "id": "17.g",
+      "anchor": "(5') PRE-FIXED FALLBACK (orchestrator only",
+      "class": "manual",
+      "why": "conditional pre-fixed fallback (indexed rows unfogged or wrong), 17.md:1614-1623; it fires only with pending P4a / P4b (ICB fallbacks), none at ec00db64; printed MANUAL in the default row 26"
+    },
+    {
+      "id": "17.h",
+      "anchor": "(6) D2 confirmation band at closure",
+      "class": "superseded",
+      "why": "the per-ticket D2 confirmation band is replaced by 46a's row 24 (46a4 R3), 17.md:1624-1625",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    }
+  ]
+}

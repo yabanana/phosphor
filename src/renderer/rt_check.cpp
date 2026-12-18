@@ -108,6 +108,9 @@ AlphaDecision alphaTest(const GPURtRay& ray, const RtReferenceHit& hit,
     const auto& material = materials[hit.material];
     if (!std::isfinite(material.alphaCutoff) || !std::isfinite(material.baseColor[3]))
         throw std::invalid_argument("RT alpha material is nonfinite");
+    // F16 ticket 18a (decision 10): a blended material is invisible to every ray type the readback check traces (--rt-probe primary,
+    // shadow, ao, diffuse); only a transmitted shadow ray, which no probe traces, accumulates its coverage.
+    if ((material.flags & MATERIAL_FLAG_BLEND) != 0u) return AlphaDecision::Reject;
     if (material.alphaCutoff <= 0) return AlphaDecision::Accept;
     // F15.4 (ticket 23): a layer stack's coverage is the blended layer alpha (the extension records the GPU reads are not part of this CPU
     // reference): the decision is not mirrored, never decided from the stack's own record.

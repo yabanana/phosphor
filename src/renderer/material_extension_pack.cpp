@@ -86,6 +86,9 @@ MaterialExtGroup packMaterialExtensions(const MaterialDescription& d, u32 layerF
         r.volumeThicknessTex = vo.thicknessTexture.index;
         copy3(r.attenuationColor, vo.attenuationColor);
         r.attenuationDistance = vo.attenuationDistance;
+        // F16 ticket 29: word 17 (ticket 02's offset 68); a non-finite or non-positive value (a glTF number past the float range, a
+        // description that failed validate()) packs 0, so the shader never sees inf / NaN (0 * inf with ior 1).
+        r.dispersion          = packedDispersion(vo.dispersion); // F16 ticket 29 (brief 29b): the predicate the support report shares
         out[1] = toRecord(r);
     }
     // Record 2: subsurface.
@@ -155,7 +158,7 @@ bool needsTextureTransformBlock(const MaterialDescription& desc, bool layerTarge
     return st == TextureTransformStatus::PerSlot || (layerTarget && st == TextureTransformStatus::Uniform);
 }
 
-TextureTransformBlock packTextureTransforms(const MaterialDescription& desc, bool force) {
+TextureTransformBlock packTextureTransforms(const MaterialDescription& desc, bool force, u32 debugBits) {
     TextureTransformBlock block{};
     if (!needsTextureTransformBlock(desc, force)) return block;
     std::array<GPUTextureTransformRecord, MATERIAL_TT_RECORDS> recs{};
@@ -166,7 +169,7 @@ TextureTransformBlock packTextureTransforms(const MaterialDescription& desc, boo
         recs[s / 3].t[s % 3] = makeGpuTextureTransform(*ref.transform);
         mask |= 1u << s;
     });
-    recs[0].slotMask = mask;
+    recs[0].slotMask = mask != 0u ? (mask | debugBits) : mask; // debugBits: TT_DEBUG_* of a negative control, never set in a product run
     for (u32 i = 0; i < MATERIAL_TT_RECORDS; ++i) std::memcpy(&block[i], &recs[i], sizeof(GPUMaterialExtRecord));
     return block;
 }

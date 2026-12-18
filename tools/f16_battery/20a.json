@@ -1,0 +1,90 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "20a",
+  "procedure_sha256": "4f63ff227105a9060c7f6905c2e935588fe4978c277f33b8c676bed4d8387ba1",
+  "gates": {
+    "20A-EXACT-IDENTITY": {
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, the same check as the gate (20a.md:1336-1340)",
+      "row": 7
+    },
+    "20A-VISUAL-IDENTITY": {
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, the same check as the gate (20a.md:1341-1345)",
+      "row": 4
+    }
+  },
+  "steps": [
+    {
+      "id": "20a.a",
+      "anchor": "1. Binding ready check from `phase/f16` and the CPU gates below.",
+      "class": "none",
+      "why": "launch work of the orchestrator (binding ready check, base fill), 20a.md:1266-1268: nothing to run in the battery"
+    },
+    {
+      "id": "20a.b",
+      "anchor": "2. After the merge, ledger: R2 (bit 256",
+      "class": "none",
+      "why": "ledger entries after the merge, 20a.md:1269-1272: nothing to run"
+    },
+    {
+      "id": "20a.c1",
+      "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
+      "class": "row",
+      "why": "row 18's partition runs 20a1's keys (reactive-pane family, reactive-pane-denoised, particles-image-sparse@temporal) with their controls, 20a.md:1273",
+      "row": 18
+    },
+    {
+      "id": "20a.c2",
+      "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 (plain, --debug-async-compute, --debug-graph-transients, --debug-split-encoding; decision 12 Regression), 20a.md:1274-1275",
+      "row": 4
+    },
+    {
+      "id": "20a.c3",
+      "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
+      "class": "step",
+      "why": "row 12, 20a.md:1275-1276 (the 0.75 rule, 2 min): tools/f15_reactive_check.py --run locks itself, so NO {LOCK} although the brief wrapped it (46a A4, review F4, 46a4 R6)",
+      "row": 12,
+      "type": "command",
+      "argv": ["python3", "-I", "tools/f15_reactive_check.py", "--run", "--binary", "{BIN}", "--out", "{STEP}"],
+      "expect_exit": 0
+    },
+    {
+      "id": "20a.c4",
+      "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
+      "class": "step",
+      "why": "row 20, 20a.md:1277-1279: the F7/F8 quality suite on the final build (scenes without the feature: the temporal path without blended content); the quality-venv interpreter is transparent to the lock class, tools/f7_f8_check.py is caller-locked. Battery attempt 5 (2026-12-05): history-1 FAILs on the base build too (deterministic, also without validation), and the suite stopped at that first FAIL on both builds, so 20a.c6 never ran (it needs a PASS run of this step) and nothing past history-1 was compared. Now --keep-going runs every case, --no-pane leaves out ticket 20b's pane entry (the base binary has no pane-room scenario; gate 20B1-F7F8 measures it), exit 1 is accepted (a FAIL present in both builds is the base's state, judged by 20a.c6), and the run must reach the last case (quality-b4-tile) without a traceback.",
+      "row": 20,
+      "type": "command",
+      "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "{B}", "--quality", "--keep-going", "--no-pane", "--out", "{STEP}"],
+      "expect_exit": [0, 1],
+      "expect_regex": "^(PASS|FAIL): quality-b4-tile$",
+      "reject_regex": ["^Traceback"]
+    },
+    {
+      "id": "20a.c5",
+      "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
+      "class": "step",
+      "why": "row 20, 20a.md:1279-1280: the same suite on the base reference build build/f16-base (the pre-20a reference of the battery), compared with 20a.c4 by 20a.c6. Battery attempt 5 (2026-12-05): history-1 FAILs on the base build too (deterministic, also without validation), and the suite stopped at that first FAIL on both builds, so 20a.c6 never ran (it needs a PASS run of this step) and nothing past history-1 was compared. Now --keep-going runs every case, --no-pane leaves out ticket 20b's pane entry (the base binary has no pane-room scenario; gate 20B1-F7F8 measures it), exit 1 is accepted (a FAIL present in both builds is the base's state, judged by 20a.c6), and the run must reach the last case (quality-b4-tile) without a traceback. The base is build/f16-base-41 (the F15 base plus only ee95ed08's MetalFX 41.1 listing, build/f16-base-41/PROVENANCE.txt): build/f16-base fails every temporal case on macOS 27.3 with METALFX-LIFETIME 'framework 41.1 release off' (16 FAILs against the final build's 6), an environment state, not the base's rendering; device check 2026-12-05: 36 PASS / 6 FAIL, the same 51-entry map as the final build.",
+      "row": 20,
+      "type": "command",
+      "argv": ["{LOCK}", "/Users/danielsan/Documents/phosphor/build/quality-venv/bin/python", "tools/f7_f8_check.py", "--build", "build/f16-base-41", "--quality", "--keep-going", "--no-pane", "--out", "{STEP}"],
+      "expect_exit": [0, 1],
+      "expect_regex": "^(PASS|FAIL): quality-b4-tile$",
+      "reject_regex": ["^Traceback"]
+    },
+    {
+      "id": "20a.c6",
+      "anchor": "3. Device (final battery, W5-R2, under the GPU lock",
+      "class": "step",
+      "why": "row 20, 20a.md:1280-1281: states unchanged = the name / passed pairs of the two summary.json files are equal; the text's map({name, passed}) is written map([.name, .passed]) because a brace is a 46a placeholder (46a4 R11); a FAIL present in both is the base's state, read by hand from the diff. Closure attempt 7b (2026-12-16): history-1/2/3, apple9, tile-guides and exposure are compared apart -- 8d13d8d6 / 4080de54 brought the CPU guide expectation of --debug-visibility to ADR-0006 / ADR-0007 (the check had been stale since F15 ticket 03; phosphor.metallib unchanged), so the base build keeps the stale check and fails them while the final build must pass all six; every other case must keep its state",
+      "row": 20,
+      "type": "command",
+      "argv": ["zsh", "-c", "diff <(jq -c 'map(select(.name | IN(\"history-1\", \"history-2\", \"history-3\", \"apple9\", \"tile-guides\", \"exposure\") | not) | [.name, .passed])' {STEP of 20.20a.c4}/summary.json) <(jq -c 'map(select(.name | IN(\"history-1\", \"history-2\", \"history-3\", \"apple9\", \"tile-guides\", \"exposure\") | not) | [.name, .passed])' {STEP of 20.20a.c5}/summary.json) && jq -e '[.[] | select(.name | IN(\"history-1\", \"history-2\", \"history-3\", \"apple9\", \"tile-guides\", \"exposure\")) | .passed] | length == 6 and all' {STEP of 20.20a.c4}/summary.json"],
+      "lock": "none",
+      "expect_exit": 0
+    }
+  ]
+}

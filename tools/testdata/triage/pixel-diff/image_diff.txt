@@ -1,0 +1,1 @@
+152 of 2073600 pixels differ (tolerance 0), max delta 31, PSNR 54.20 dB

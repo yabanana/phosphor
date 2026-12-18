@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <iterator>
 #include <system_error>
 
 #ifndef PHOSPHOR_SHADER_FLAGS
@@ -56,6 +57,8 @@ bool ShaderReloader::buildLibrary(const std::vector<std::string>& sources, const
         // F15.2 (ticket 21): the exact-maths copy of the resolve kernels is its own module (cmake/App.cmake).
         if (fs::path(source).filename() == "material_passes_exact.metal")
             argv.insert(argv.end(), {"-fmetal-math-mode=safe", "-DPHOSPHOR_EXACT_MODULE=1", "-Wno-modules-import-nested-redundant"});
+        // F16 ticket 38b2: the exact-decal module (defines in the file; it refuses to compile without the flag).
+        if (fs::path(source).filename() == "material_passes_exact_decals.metal") argv.push_back("-fmetal-math-mode=safe");
         argv.insert(argv.end(), {"-c", source, "-o", air});
         const ProcessResult r = runProcess(argv);
         if (r.exitCode != 0) {
@@ -146,9 +149,15 @@ void ShaderReloader::rebuild() {
     });
     if (bundle != sources.end()) {
         const auto first = *bundle;
+        // App.cmake's first REMOVE_ITEM list: material_passes.metal #includes these sources (F7/F8 forward and resolve; F15.1
+        // tickets 07-08 the four lobe modules), which never compile alone (denoise_lobe.metal stops on its #error).  F16 battery
+        // triage 2026-12-02: the lobe modules were missing here since F15.1, so the watcher's reload build always failed.
+        static constexpr const char* bundled[] = {"forward.metal",          "visibility_resolve.metal", "material_passes.metal",
+                                                  "restir_di_lobe.metal",   "light_cluster_lobe.metal", "reflection_lobe.metal",
+                                                  "denoise_lobe.metal"};
         std::erase_if(sources, [](const std::string &source) {
-            const auto name = fs::path(source).filename();
-            return name == "forward.metal" || name == "visibility_resolve.metal" || name == "material_passes.metal";
+            const std::string name = fs::path(source).filename().string();
+            return std::find(std::begin(bundled), std::end(bundled), name) != std::end(bundled);
         });
         sources.insert(sources.begin(), first);
     }

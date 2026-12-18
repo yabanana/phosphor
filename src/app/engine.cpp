@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <json.hpp>
 #include "app/engine.h"
+#include "core/launch_options_f16.h"
 #include "testbench/reflection_validation.h"
 #include "testbench/material_validation.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -9,6 +10,7 @@
 
 #include "core/input.h"
 #include "core/log.h"
+#include "core/log_pacing.h"
 #include "core/timer.h"
 #include "diagnostics/frame_stats.h"
 #include "imgui/imgui_renderer.h"
@@ -16,6 +18,12 @@
 #include "platform/metal/frame_capture.h"
 #include "platform/metal/gpu_capture.h"
 #include "platform/metal/known_cost_pass.h"
+#include "platform/metal/imageblock_probe_pass.h"
+#include "platform/metal/opaque_depth_copy.h"
+#include "platform/metal/particle_passes.h" // F16 ticket 31a
+#include "platform/metal/decal_passes.h" // F16 ticket 37
+#include "platform/metal/opaque_pyramid.h" // F16 ticket 23
+#include "platform/metal/transparency_passes.h" // F16 ticket 09a
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_scene_check.h"
 #include "platform/metal/async_compute_probe.h"
@@ -27,6 +35,7 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/metal_texture_manager.h"
 #include "platform/metal/pipeline_cache.h"
+#include "renderer/transparent_list.h" // F16 R7: transparencyBlendFormDesc (--debug-pipeline-delay)
 #include "platform/metal/scenario_passes.h"
 #include "platform/metal/shader_reloader.h"
 #include "platform/metal/scene_renderer.h"
@@ -54,6 +63,7 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_check.h"
 #include "renderer/scene_store.h"
+#include "renderer/scene_upload_route.h"
 #include "renderer/material_class_export.h"
 #include "renderer/transform_math.h"
 #include "rendergraph/graph_dump.h"
@@ -113,6 +123,9 @@ std::string shaderPath(const char* file) {
 
 std::string shaderLibraryPath() { return shaderPath("phosphor.metallib"); }
 
+// F16-B0: the same shaders compiled with MSL logging (target phosphor_shader_log_shaders).
+std::string shaderLogLibraryPath() { return shaderPath("phosphor-shader-log.metallib"); }
+
 using Clock = std::chrono::steady_clock;
 
 // Live blocks and bytes over every malloc zone (CPU heap flatness, O7).
@@ -157,7 +170,23 @@ std::string formatSceneLine(const SceneReport& s) {
     return buf;
 }
 
+// The Hi-Z limit of the internal render extent, and the extent of a render scale: rounded up so odd output dimensions never exceed the declared
+// 2x reconstruction limit at a 0.5 render scale (frame() and the capture reservation at scene load share both).
+constexpr u32 MAX_RENDER_DIMENSION = 8192;
+u32 scaledRenderExtent(u32 base, float scale) { return std::max(32u, static_cast<u32>(std::ceil(float(base) * scale))); }
+
 } // namespace
+
+float Engine::renderScaleAt(u32 presented) const {
+    float scale = post_ ? options_.renderScale : 1.0f;
+    if (post_ && options_.dynamicResolution) scale = dynamicScale_;
+    if (post_ && options_.resolutionScript) {
+        constexpr float scales[] = {1.0f, 0.75f, 0.5f, 0.875f};
+        scale = scales[(presented / options_.resolutionScript) % 4];
+    }
+    if (options_.referenceScale > 1) scale = float(options_.referenceScale);
+    return scale;
+}
 
 Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     std::string error;
@@ -168,6 +197,14 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     settings_.debugMode = static_cast<int>(options_.debugMode);
     overlayMode_ = options_.overlay;
     settings_.overlay = static_cast<int>(overlayMode_);
+
+    // F16-B0: --debug-shader-log needs the separately built diagnostic library;
+    // fail before any window or Metal context exists (the throw is logged as
+    // LOG_ERROR by main and exits 1).
+    if (options_.debugShaderLog && !std::filesystem::exists(shaderLogLibraryPath())) {
+        throw std::runtime_error("--debug-shader-log: " + shaderLogLibraryPath() +
+                                 " does not exist; build CMake target phosphor_shader_log_shaders first");
+    }
 
     // F4.3: the capture layer exists only if requested before any Metal
     // device is created -- SDL creates one with the window's CAMetalLayer, so
@@ -198,7 +235,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                           static_cast<int>(std::lround(options_.resolutionHeight / density)));
         SDL_SyncWindow(window_);
     }
-    context_ = std::make_unique<MetalContext>(layer, shaderLibraryPath());
+    context_ = std::make_unique<MetalContext>(layer, options_.debugShaderLog ? shaderLogLibraryPath() : shaderLibraryPath());
+    if (options_.debugShaderLog) context_->enableShaderLog();
     // F6: --force-family apple9 restricts the EFFECTIVE capabilities before
     // any pipeline is requested; the physical device is reported unchanged.
     if (options_.forceApple9) context_->forceApple9();
@@ -225,7 +263,10 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelineOptions.interactiveQos = options_.compileQosInteractive;
     pipelineOptions.fallbackOnly   = options_.debugFlexiblePipelines;
     pipelineOptions.debugXpcFail   = options_.debugPipelineXpcFail;
+    pipelineOptions.publishDelay   = options_.debugPipelineDelay; // F16 R7 (third closing review, item 2)
+    pipelineOptions.publishDelayChosen = options_.debugPipelineDelayUnion ? &unionKeyedFormDesc : &transparencyBlendFormDesc; // F16.46 (WP UNION)
     pipelineOptions.specularMs     = options_.specularMs;
+    pipelineOptions.featureLastFinal = options_.debugTransparencyCorrupt != TRANSPARENCY_CORRUPT_UNION_UNWAITED; // F16.46 (WP UNION): its control
     pipe::forward::setExactMaterialModule(!options_.debugMaterialModuleFast);
     pipe::forward::setExactModuleAllScenes(options_.debugMaterialModuleAll);
     pipelines_     = std::make_unique<PipelineCache>(*context_, pipelineOptions);
@@ -251,7 +292,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         }
         MeshRenderer::Options mo;
         mo.visibility = options_.visibility;
-        mo.lightingReceivers = options_.shadows != ShadowMode::Off || options_.directLighting != DirectLightingMode::Legacy || options_.gi != GiMode::Off || options_.reflections!=ReflectionMode::Off || options_.ao!=AoMode::Off || options_.lightingDenoise!=LightingDenoiseMode::Off || options_.atmosphere || options_.fog || options_.clouds;
+        mo.lightingReceivers = opaqueLightingReceivers(options_); // F16.43 decision C: shared with the transparency word
         mo.cull        = options_.meshletCull;
         mo.hiz         = hiz;
         mo.debugView   = options_.debugView == MeshletDebugView::RT ? MeshletDebugView::None : options_.debugView;
@@ -269,8 +310,11 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         visibility_ = std::make_unique<VisibilityRenderer>(*context_, *pipelines_, *renderer_, *mesh_,
                                                            options_.materialBinning, options_.debugVisibility,
                                                            options_.tileResolve, options_.adaptiveShading,
-                                                           options_.shadows != ShadowMode::Off || options_.directLighting != DirectLightingMode::Legacy || options_.gi != GiMode::Off || options_.reflections!=ReflectionMode::Off || options_.ao!=AoMode::Off || options_.lightingDenoise!=LightingDenoiseMode::Off || options_.atmosphere || options_.fog || options_.clouds);
+                                                           opaqueLightingReceivers(options_)); // F16.43 (G43b item 3): the fallback's lighting choice and the alpha tests' share one predicate
     if (visibility_) visibility_->setFeatureDebug(options_.resolveFeaturesAll, options_.debugClassDropLobes, options_.debugClassBudget);
+    // F16.46 (WP UNION) review round 1 (R5): the visibility path never encodes SceneRenderer's forward pipeline (the Forward pass needs
+    // no mesh path, MeshRenderer's phase-A ICB fallback no visibility path): not served, not waited for by the union term.
+    renderer_->setForwardEncoded(!options_.visibility);
     if (options_.post) {
         PostProcessor::Options po;
         po.physicalFloat32=options_.shadows!=ShadowMode::Off || options_.directLighting!=DirectLightingMode::Legacy || options_.gi!=GiMode::Off || options_.atmosphere || options_.fog || options_.clouds || options_.reflections!=ReflectionMode::Off || options_.ao!=AoMode::Off || options_.lightingDenoise!=LightingDenoiseMode::Off || !options_.denoisedFixture.empty();
@@ -392,7 +436,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     if(!options_.exportReference.empty())referenceSnapshot_=std::make_unique<ReferenceSnapshot>(*context_,*renderer_,options_.exportReference,options_.exportReferenceFrame,rt_.get());
     if(!options_.captureLinear.empty()||!options_.captureLinearSequence.empty()) {
         LinearCapture::Config capture;capture.path=options_.captureLinear;capture.sequence=options_.captureLinearSequence;
-        capture.frame=options_.captureLinearFrame;capture.every=options_.captureEvery;capture.accumulate=options_.captureLinearAccumulate;capture.scalar=options_.captureLinearSignal==3||options_.captureLinearSignal==7||options_.captureLinearSignal==9||options_.captureLinearSignal==12;
+        capture.frame=options_.captureLinearFrame;capture.every=options_.captureEvery;capture.accumulate=options_.captureLinearAccumulate;capture.scalar=options_.captureLinearSignal==3||options_.captureLinearSignal==7||options_.captureLinearSignal==9||options_.captureLinearSignal==12||captureSignalIsScalarF16(options_.captureLinearSignal);
+        capture.levelSource=options_.captureLinearSignal==CAPTURE_SIGNAL_OPAQUE_PYRAMID;capture.level=options_.captureLinearLevel; // F16 ticket 23: one mip of the pyramid
         // Denoise history checkpoints exist only where the independent checks
         // are encoded (--debug-lighting, always passed by the F13/F14 runner);
         // product captures carry no history metadata.
@@ -413,7 +458,17 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                     }
                 return signals.dump();
             };
-        linearCapture_=std::make_unique<LinearCapture>(*context_,*pipelines_,std::move(capture));
+        if (const char* f16Signal = f16CaptureSignalName(options_.captureLinearSignal); f16Signal && !f16CaptureSignalHasProducer(options_.captureLinearSignal)) {
+            // F16 ticket 03: ids 13-20 parse; an id without a producer in this build still exits 1 with the signal name before the
+            // first frame and creates no capture (never a black one).  The first user of each id adds it to
+            // `f16CaptureSignalHasProducer` (launch_options_f16.h) and its source to `Engine::f16CaptureSource`; 23b added 15, 38a 16-20, 23 13 and 14.
+            LOG_ERROR("linear capture signal %s has no producer in this frame", f16Signal);
+            exitCode_ = 1;
+            running_ = false;
+            captureGuardFailed_ = true;
+        } else {
+            linearCapture_=std::make_unique<LinearCapture>(*context_,*pipelines_,std::move(capture));
+        }
     }
     ecs_        = std::make_unique<ECS>();
     gpuScene_   = std::make_unique<GpuScene>();
@@ -459,13 +514,18 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     pipelines_->waitAllReady();
     startupPipelinesMs_ = toMs(Clock::now() - pipelinesStart);
     pipelines_->startupDone();
+    initF16Oit(); // F16 ticket 07: after waitAllReady (a refused probe pipeline must not fail the start-up wait)
+    initF16Glass(); // F16 ticket 23b: the opaque depth copy module (creates nothing on the GPU until a consumer bit is set)
+    initF16Particles(); // F16 ticket 31a: after startupDone (the module requests its pipelines at activation, never at start-up)
+    initF16Decals(); // F16 ticket 37: same rule (the two kernels are requested at the first decal row)
     LOG_INFO("Startup pipelines ready in %.1f ms: %s", static_cast<double>(startupPipelinesMs_),
              pipe::formatPipelineStats(pipelines_->stats()).c_str());
 
     // F3.6: shader hot reload in Debug builds -- the source shaders by
     // default in interactive runs, or --shader-dir.
 #ifndef NDEBUG
-    if (!options_.shaderDir.empty() || !options_.benchmark()) {
+    // F16-B0: never with --debug-shader-log (the reloader would swap in a library compiled without logging).
+    if (!options_.debugShaderLog && (!options_.shaderDir.empty() || !options_.benchmark())) {
         reloader_ = std::make_unique<ShaderReloader>(
             context_->device(), options_.shaderDir.empty() ? std::string(PHOSPHOR_SHADER_SOURCE_DIR) : options_.shaderDir);
     }
@@ -496,6 +556,14 @@ bool Engine::measuring() const {
 }
 
 Engine::~Engine() {
+    // F16 closure (OIT5, eighth review): the totals of the paced per-frame lines.
+    if (reacquireFulls_ > 0)
+        LOG_INFO("At exit: %llu whole-mirror uploads after an unacquired iteration (logged: the first %llu, then powers of two)",
+                 static_cast<unsigned long long>(reacquireFulls_), static_cast<unsigned long long>(kReacquireFullLogs));
+    if (context_ && context_->missingDrawables() > 0)
+        LOG_INFO("At exit: %llu frames without a drawable (logged: the first %llu, then powers of two)",
+                 static_cast<unsigned long long>(context_->missingDrawables()),
+                 static_cast<unsigned long long>(MetalContext::kMissingDrawableLogs));
     if (context_) context_->waitIdle();
     rtChecker_.reset();
     rtVisibility_.reset();
@@ -525,6 +593,12 @@ Engine::~Engine() {
     graphDebug_.reset();
     asyncProbe_.reset();
     knownCost_.reset();
+    imageblockProbe_.reset();
+    depthCopy_.reset();
+    opaquePyramid_.reset();
+    particles_.reset(); // F16 ticket 31a
+    decals_.reset(); // F16 ticket 37
+    transparency_.reset(); // F16 ticket 09a: before pipelines_ and context_ are released below
     scenario_.reset();
     overlays_.reset();
     capture_.reset();
@@ -571,6 +645,11 @@ void Engine::run() {
         exitCode_ = r.passed ? 0 : 1;
         return;
     }
+    if (captureGuardFailed_) {
+        // F16 ticket 03: a capture signal without a producer (error logged and exit code 1 set at construction): no frame runs, no GPU
+        // time capture starts and no benchmark report or BENCH line is written.
+        return;
+    }
     LOG_INFO("Entering main loop");
     if (options_.benchmark()) {
         LOG_INFO("Benchmark: %u warm-up + %u measured frames, vsync %s, UI %s", options_.warmup, options_.frames,
@@ -583,7 +662,7 @@ void Engine::run() {
             meshletSamples_.reserve(options_.frames);
             allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
             commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats();
+        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
             heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
         }
     }
@@ -594,6 +673,7 @@ void Engine::run() {
         }
         const Clock::time_point start = Clock::now();
         frameFlags_ = 0;
+        graphCompileMs_ = 0.0f;
         {
             const pipe::PipelineStats& ps = pipelines_->stats();
             requestsBeforeFrame_    = ps.requests;
@@ -642,7 +722,13 @@ void Engine::run() {
         if (presented) ++framesOnBench_;
         if (presented && options_.switchEvery > 0 && framesOnBench_ >= options_.switchEvery && !pendingBench_) {
             // Same path as the 1-7 hotkeys.
-            pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
+            if (!options_.switchSequence.empty()) {
+                // --switch-sequence: the listed benches in order (cyclic), not the next bench (F16 6.14a.d12: 2,4 = list bits 1 <-> 3).
+                switchSequenceIndex_ = (switchSequenceIndex_ + 1) % options_.switchSequence.size();
+                pendingBench_ = static_cast<TestBenchType>(options_.switchSequence[switchSequenceIndex_]);
+            } else {
+                pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
+            }
         }
         if (presented && options_.benchmark()) {
             recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_ - fixtureStartupThisFrame_), toMs(frameWait_));
@@ -672,11 +758,44 @@ void Engine::run() {
     if (options_.benchmark()) {
         finishBenchmark();
     }
-    // stdout, not the log: scripts collect this line (F3.5 miss rate).
-    std::printf("%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str());
+    // stdout, not the log: scripts collect this line (F3.5 miss rate).  F16 R7 (closing review, items 1-2): the per-owner overflow-skip
+    // misses and holds ride on it in a forced-overflow run (with its verdict) or when a skip missed or held (the allowlisted line).
+    const OverflowSkipReport overflowSkip = overflowSkipNow();
+    bool overflowSkipActive = overflowSkip.forcedOverflow;
+    for (const OverflowSkipCounters& c : overflowSkip.total)
+        overflowSkipActive = overflowSkipActive || c.misses != 0u || c.holds != 0u || c.neutralHolds != 0u || c.fallbacks != 0u;
+    std::printf("%s%s\n", pipe::formatPipelineStats(pipelines_->stats()).c_str(),
+                visibility_ && overflowSkipActive ? formatOverflowSkipSuffix(overflowSkip).c_str() : "");
+    // F16 R7 (second closing review, item 5): a FAIL verdict also on its own, non-allowlisted line per failing owner.
+    if (visibility_)
+        for (const std::string& line : overflowSkipFailLines(overflowSkip)) std::printf("%s\n", line.c_str());
+    // F16 R7 residual review (INFO, debug only): the delay's evidence -- completions it held back, those still held, abandoned twins.
+    if (options_.debugPipelineDelay != 0u) {
+        u64 abandoned = 0;
+        for (const OverflowSkipCounters& c : overflowSkip.total) abandoned += c.abandoned;
+        std::printf("PIPELINE-DELAY frames %u | delayed %llu | pending %llu | abandoned-twins %llu\n", options_.debugPipelineDelay,
+                    static_cast<unsigned long long>(pipelines_->delayedCompletions()), static_cast<unsigned long long>(pipelines_->delayedPending()),
+                    static_cast<unsigned long long>(abandoned));
+        if (options_.debugPipelineDelayUnion) std::printf("PIPELINE-DELAY-SCOPE union\n"); // F16.46 (WP UNION): the union rigs' judge
+    }
+    // F16 R7 residual review 1 (TEST): the lag's evidence -- the syncs it closed the BLEND gate, and those with the routed half open.
+    if (options_.debugBlendGateLag != 0u)
+        std::printf("BLEND-GATE-LAG frames %u | lagged %llu | split %llu\n", options_.debugBlendGateLag, static_cast<unsigned long long>(f16LagClosed_),
+                    static_cast<unsigned long long>(f16SplitSyncs_));
+    // F16.46 (WP UNION): the owners' term's evidence, on runs whose held deltas moved the pipeline union (or under its control).
+    if (f16UnionMoves_ != 0u || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED) {
+        std::printf("UNION-GATE moving-syncs %llu | waited %llu | control %d\n", static_cast<unsigned long long>(f16UnionMoves_),
+                    static_cast<unsigned long long>(f16UnionWaits_), options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNION_UNWAITED ? 1 : 0);
+        // Review round 2 (D2): the syncs on which a transmission-dependent kernel (shadow_temporal 1, shadow_sun_rt 2, subsurface_walk_glass
+        // 4) held the owners' term, and their union.
+        std::printf("UNION-GATE transmission-waits %llu | kernels 0x%x\n", static_cast<unsigned long long>(f16UnionTransmissionWaits_),
+                    f16UnionTransmissionMask_);
+    }
     std::fflush(stdout);
     if (graphDebug_ && !graphDebug_->finish()) exitCode_ = 1;
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
+    if (!finishF16ActivationToggle()) exitCode_ = 1; // F16.46 (WP EXCL review): a flip still due at the end cut the rig's schedule
+    if (!finishF16Oit()) exitCode_ = 1;
     if (capture_) {
         if (captured_) {
             if (!options_.capturePath.empty() && !capture_->writePng(options_.capturePath))
@@ -761,10 +880,11 @@ void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
         samples_.reserve(options_.frames);
         sceneSamples_.reserve(options_.frames);
         meshletSamples_.reserve(options_.frames);
-        trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + 2);
+        // Switch records: one per bench switch, one per toggle event of the bench (--material-toggle-every, F16 ticket 04).
+        trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + options_.frames / std::max(options_.materialToggleEvery, 1u) + 2);
         allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
         commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats();
+        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
         heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
     } else if (presentedFrames_ > options_.warmup) {
         FrameRecord record;
@@ -775,6 +895,7 @@ void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
         record.cpuMs   = cpuMs;
         record.eventMs = eventPumpMs_;
         record.waitMs  = waitMs;
+        record.graphCompileMs = graphCompileMs_;
         trace_.addFrame(record);
         if (pendingSwitch_) {
             // The switch frame is done: add what it cost on the pipeline side.
@@ -838,6 +959,7 @@ void Engine::finishBenchmark() {
     report.cpuHeapBytesDelta  = static_cast<i64>(heapBytes) - static_cast<i64>(heapBytesAtStart_);
     summarizeSamples(samples_, report);
     report.pipelinesJson = pipe::pipelineStatsJson(pipelines_->stats(), &pipelineStatsAtStart_);
+    if (visibility_) report.overflowSkipJson = overflowSkipJson(overflowSkipNow()); // F16 R7 (closing review, items 1-2)
     // F15.3: support report of the loaded glTF materials (omitted for procedural scenes).
     for (const auto& materialSupport : gpuScene_->materialSupport()) {
         if (!materialSupport.valid()) continue;
@@ -860,6 +982,22 @@ void Engine::finishBenchmark() {
                          "analytic_lights_next_event_estimated_at_exits;not_composed_with_other_diffuse_lobes;stochastic_converges_over_frames;"
                          "walk_bounded_by_max_steps\"" : "") + "}";
     }
+    {
+        // F16 ticket 03: requested / effective state of the transparency, particle and decal objects (every report, both paths) and
+        // GpuMemory per category over the measured frames.
+        F16SceneFacts facts;
+        facts.visibilityPath = options_.visibility;
+        facts.rtActive = rt_ && rt_->active();
+        facts.blendedInstances = store_->blendedInstanceCount();
+        facts.heldBlendMaterials = store_->heldBlendMaterialCount() + store_->strippedBlendMaterialCount(); // review round 3 (L1): stripped too
+        fillF16ReportState(options_, facts, report);
+        fillF16GlassReport(report);
+        fillF16OitReport(report); // F16 ticket 09a
+        if (mesh_) report.transparency.unsortedFramesTotal = mesh_->transparentUnsortedFrames(); // F16 ticket 11
+        fillF16ParticleReport(report.particles); // F16 ticket 31a: the six run totals (03 keeps effective, reason, capacity)
+        fillF16DecalReport(report.decals); // F16 ticket 37: the seven run totals (03 keeps present, effective, reason)
+        f16Memory_.fill(report.memory);
+    }
     report.gpuTiming        = timestamps_ != nullptr && timestamps_->enabled();
     report.gpuTimingUnfused = options_.gpuTimingUnfused;
     report.graph            = graphReport_;
@@ -877,6 +1015,9 @@ void Engine::finishBenchmark() {
         (void)st;
         sr.structureChanges = ss.structureChanges;
         sr.queueOverflow    = ss.queueOverflow;
+        sr.unacquiredFrames  = ss.unacquiredFrames;
+        sr.forcedFullUploads = ss.forcedFullUploads;
+        sr.fullUploadFrames  = ss.fullUploadFrames;
         sr.uploadBytes    = summarize(ss.uploadBytes);
         sr.deltaRecords   = summarize(ss.deltaRecords);
         sr.visible        = summarize(ss.visible);
@@ -1067,6 +1208,15 @@ void Engine::finishBenchmark() {
     }
     // stdout, not the log: scripts collect this line.
     std::printf("BENCH %s\n", formatReportLine(report).c_str());
+    {
+        // F16 closure (OIT5, fourth review item 1): the upload rings' capacities at exit and their one-off overflow buffers (a
+        // frame-ring overflow grows the ring for good) -- a forced full goes through the staging ring and leaves both unchanged.
+        const UploadRing& frameRing = context_->frameUploads();
+        const UploadRing& stagingRing = context_->staging();
+        LOG_INFO("Upload rings at exit: frame ring %llu bytes (%u overflow buffers), staging ring %llu bytes (%u overflow buffers)",
+                 static_cast<unsigned long long>(frameRing.stats().capacity), frameRing.oneOffBuffers(),
+                 static_cast<unsigned long long>(stagingRing.stats().capacity), stagingRing.oneOffBuffers());
+    }
     if (rt_) {
         const auto& r = report.rt;
         std::printf("RT %u BLAS (%llu bytes, %u compacted) | %u instances/%u slots | TLAS %llu builds %llu refits | "
@@ -1087,6 +1237,7 @@ void Engine::finishBenchmark() {
         std::printf("GPU-SCENE checks %u | failures %u | %s\n", gpuSceneChecks_, gpuSceneFailures_,
                     gpuSceneFailures_ == 0 ? "PASS" : "FAIL");
     }
+    printF16ParticleSummary(); // F16 ticket 31b
     if (report.meshlets.present && mesh_) {
         const MeshletReport& m = report.meshlets;
         std::printf("MESHLET path %s cull %s hiz %s cook %s | meshlets %u capacity %llu | candidates %.0f | A drawn %.0f "
@@ -1239,12 +1390,23 @@ void Engine::switchTestBench(TestBenchType type) {
                              static_cast<float>(std::max<u32>(context_->width(), 1)) / static_cast<float>(std::max<u32>(context_->height(), 1))};
     benchParams.materialOverridesPath = options_.materialOverridesPath;
     benchParams.terrainTexturesPath = options_.terrainTexturesPath;
-    benchParams.materialToggleEvery=options_.materialToggleEvery;benchParams.transmissionMotion=options_.transmissionMotion;benchParams.materialMotion=options_.materialMotion;benchParams.materialScenario=options_.materialScene;benchParams.lightingScenario=options_.lightingScene;benchParams.reflectionScenario=options_.reflectionScene;
+    benchParams.oitOrder = options_.debugOitOrder; // F16 ticket 03 (consumed by the transparency bench of 04)
+    benchParams.materialToggleEvery=options_.materialToggleEvery;benchParams.runUpdates=options_.benchmark()?options_.warmup+options_.frames:0u;benchParams.transmissionMotion=options_.transmissionMotion;benchParams.materialMotion=options_.materialMotion;benchParams.materialScenario=options_.materialScene;benchParams.lightingScenario=options_.lightingScene;benchParams.reflectionScenario=options_.reflectionScene;
     benchParams.instances         = options_.sceneInstances;
     benchParams.localLightCount=options_.localLightCount;benchParams.areaLights=options_.areaLights;benchParams.stationaryLights=options_.stationaryLights;
     benchParams.meshes            = options_.sceneMeshes;
     benchParams.dynamicCpuPercent = options_.dynamicCpuPercent;
     benchParams.churn             = options_.churn;
+    benchParams.blendEvery        = options_.sceneBlendEvery; // F16 closure (OIT5, third review item 1)
+    benchParams.burst             = options_.sceneBurst;      // F16 closure (OIT5, fifth review item 1)
+    benchParams.burstAt           = options_.sceneBurstAt;
+    benchParams.burstCount        = options_.sceneBurstCount;  // F16 closure (OIT5, sixth review): upload-path rigs
+    benchParams.burstEvery        = options_.sceneBurstEvery;
+    benchParams.burstMesh         = options_.sceneBurstMesh;
+    benchParams.burstMaterial     = options_.sceneBurstMaterial;
+    benchParams.burstMotion       = options_.sceneBurstMotion;  // seventh review: a moving spawn per burst
+    benchParams.staticHierarchy   = options_.sceneStaticHierarchy;
+    benchParams.staticTouch       = options_.sceneStaticTouch;
     benchParams.cullingScript     = options_.cullingScript;
     activeBench_ = createTestBench(type, benchParams);
     LOG_INFO("Switching to test bench: %s", activeBench_->getName());
@@ -1256,17 +1418,34 @@ void Engine::switchTestBench(TestBenchType type) {
     renderer_->syncGeometry(*gpuScene_);
     if (mesh_) mesh_->syncGeometry(*gpuScene_);
     // F6.5: a new scene has no history.
-    ++sceneEpoch_;
+    ++sceneEpoch_; // F16 closure (20b): the epoch also resets the lag switch's target (TransparencyFrameParams::sceneEpoch)
     for (u32 view=0;view<HistoryRegistry::MaxViews;++view)
         hizRegistry_.invalidate(view,"bench switch");
     histories_ = {};
     // F5.1: full build of the persistent scene, uploaded through staging.
     store_->clear();
+    // F16 ticket 06 (R7): the BLEND gate is closed for the whole run with --transparency off and on the legacy forward path (bit 4 never
+    // reaches the GPU there); otherwise open for the build (ticket 22: build-time materials are applied and prewarmed, a declared scene never
+    // defers) and set before every later sync from the readiness of what a held edit needs (beginF16BlendSync).
+    store_->setBlendGate(options_.visibility && options_.transparency);
+    store_->setTransmissionRouting(options_.visibility && options_.transparency, options_.transmission == TransmissionTransport::Raster && options_.debugTransmissionRoute); // F16 ticket 24: routing on the visibility path with --transparency on; --transmission raster routes every transmissive material
+    store_->setRoutedBlendGate(true); // F16 R7 residual review (LOW): the routed half too, open and covering everything for the build
+    // F16.46 (WP UNION) review round 3 (L1): without the Transparency module (--transparency off, the forward path: transparency_ exists
+    // exactly on the visibility path with --transparency on, initF16Oit; routing is off there too) BLEND never arrives: the store strips
+    // the bit and holds nothing for it, so the rest of every edit applies at once (ticket 06), and the check after each sync says so.
+    store_->setBlendNeverArrives(transparency_ == nullptr);
+    store_->setTextureTransformDebug(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_TT_GRADIENT ? TT_DEBUG_GRADIENT_UNTRANSFORMED : 0u); // D10's control
+    store_->setDebugIgnoreDrawn(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD); // R7 residual review 2's control
+    store_->setDebugUnrouteHeld(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_HELD_UNROUTE); // R7 residual review N1's control
+    store_->setDebugRebuildUnroute(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REBUILD_UNROUTE); // R7 final review 2's control
     store_->sync(*ecs_, *gpuScene_);
+    warnF16OpaqueBlend();
     gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)
     ecs_->endFrame();
     renderer_->loadScene(*store_);
     if (mesh_) mesh_->loadScene(*store_, *gpuScene_);
+    loadF16TransparentList(); // F16 ticket 08: prewarm the transparent candidate kernels of a scene that declares a blended material
+    loadF16OverflowSkip(); // F16 ticket 13a: prewarm the skip twins of the three opaque overflow passes
     if (rt_) rt_->loadScene(*gpuScene_, *store_, *textures_);
     if (rtProxyTransition_ && !rtProxyTransition_->arm(options_.debugRtProxyTransition, *ecs_, *gpuScene_, *store_, rt_->geometry()))
         throw std::runtime_error(rtProxyTransition_->line());
@@ -1275,6 +1454,17 @@ void Engine::switchTestBench(TestBenchType type) {
     if(gi_)gi_->loadScene(*gpuScene_,*store_);
     if(reflections_)reflections_->loadScene(*gpuScene_,*store_);
     if(referenceSnapshot_)referenceSnapshot_->loadScene(*gpuScene_,*store_,*textures_);
+    loadF16Particles(); // F16 ticket 31a
+    loadF16Decals(); // F16 ticket 37
+    if (linearCapture_) {
+        // F16 closure (rule O7): the readback buffers of the slots the capture records in take the extent of the next frame here, before the
+        // main loop, instead of one slot at a time at frames 0-2 (a sequence) or at the frames before the capture window (a single capture).
+        // The extent is the one frame() computes for it (renderScaleAt); one over the Hi-Z limit is left to frame()'s error, and any other
+        // extent still grows at LinearCapture::prepareFrame.
+        const float scale = renderScaleAt(presentedFrames_);
+        const u32 reserveWidth = scaledRenderExtent(context_->width(), scale), reserveHeight = scaledRenderExtent(context_->height(), scale);
+        if (reserveWidth <= MAX_RENDER_DIMENSION && reserveHeight <= MAX_RENDER_DIMENSION) linearCapture_->reserve(reserveWidth, reserveHeight);
+    }
     if (options_.debugRtDeform && gpuScene_->getMeshCount()) {
         const u32 first = gpuScene_->meshInfos()[0].vertexOffset;
         const u32 end = gpuScene_->getMeshCount() > 1 ? gpuScene_->meshInfos()[1].vertexOffset
@@ -1497,8 +1687,27 @@ bool Engine::frame(float dt) {
     const Clock::time_point s0 = Clock::now();
     {
         PH_ZONE("Simulation");
+        activeBench_->setSimulationStep(f16ParticleStep()); // F16 ticket 31a: the particle step index (ticket 30 rule 6)
+        activeBench_->observePipelineUnion(store_ ? store_->pipelineFeatureUnion() : 0u); // F16.46 review round 3 (L1): the hold rigs' union line
+        // R7 residual review N1: the routed instances after the previous frame's sync (a held delta never moves the route).
+        activeBench_->observeRoutedInstances(store_ ? store_->rasterTransportInstances() : 0u);
+        activeBench_->observeBlendGate(presentedFrames_, store_ ? store_->heldEditCount() : 0u); // F16 R7 (third closing review, item 1; residual: every held delta)
         activeBench_->update(dt, *ecs_);
-        if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_)) {
+        noteF16ToggleTimeout(activeBench_->takeToggleTimeout()); // F16.46: a flip the wait bound released fails the run
+        // F16 ticket 04: a toggle event of the bench is recorded like a switch with fromBench == toBench, so the hitch analysis
+        // applies unchanged (tools/f16_activation_check.sh).  The flag is always consumed; a bench switch of this frame wins.
+        f16ToggleThisFrame_ = activeBench_->takeToggleEvent(); // F16 ticket 22 / rule O7: a toggle's presence change is listed (noteF16TransparencyFrame)
+        if (f16ToggleThisFrame_) // rule O7 (WP EXCL review 3): the first activation's window starts at the rig's first toggle frame
+            LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
+        if (f16ToggleThisFrame_ && measuring() && !pendingSwitch_) {
+            frameFlags_ |= FrameBenchSwitch;
+            SwitchRecord toggle;
+            toggle.frame     = static_cast<u32>(samples_.size()); // the frame about to be produced
+            toggle.fromBench = static_cast<u32>(currentBench_);
+            toggle.toBench   = static_cast<u32>(currentBench_);
+            pendingSwitch_   = toggle;                            // completed after the frame (the load times stay 0)
+        }
+        if (rtProxyTransition_ && !rtProxyTransition_->beforeSync(framesOnBench_, *ecs_, *gpuScene_, *store_)) {
             exitCode_ = 1;
             running_ = false;
         }
@@ -1511,8 +1720,22 @@ bool Engine::frame(float dt) {
     if (checkScene && options_.debugGpuSceneCorrupt == SceneCorruption::Touch) corruptUntrackedTransform(*ecs_);
     {
         PH_ZONE("Scene sync");
+        beginF16BlendSync(); // F16 ticket 22 (directive R7): the BLEND gate of this sync, from the readiness of the pipelines a held edit needs
         store_->sync(*ecs_, *gpuScene_);
+        // F16.46 (WP UNION) review round 3 (L1): without the Transparency module nothing waits for a gate that never opens.  Product
+        // code, like the other invariant checks that set exitCode_ (the run fails, it does not stop).  Review round 4 (R4-2): the error
+        // is logged once per episode (from the first frame it holds until a frame holds nothing again), exitCode_ set every frame.
+        if (!transparency_ && store_->heldEditCount() != 0u) {
+            if (!neverArrivesLogged_)
+                LOG_ERROR("SceneStore holds %u delta(s) without the Transparency module (BLEND never arrives: nothing may wait)", store_->heldEditCount());
+            neverArrivesLogged_ = true;
+            exitCode_ = 1;
+        } else {
+            neverArrivesLogged_ = false;
+        }
         extractLights(*ecs_, lights_);
+        syncF16Particles(dt); // F16 ticket 31a: before ecs_->endFrame (the emitter table reads the ECS change lists)
+        syncF16Decals(); // F16 ticket 37: the decal table (a const read of the ECS)
         if(atmosphere_) {
             const double clock=atmosphereClockSeconds(sceneTime_,presentedFrames_,options_.atmoDayLength,options_.timeJumpEveryN,options_.atmoFreezeClock);
             const auto physical=atmosphere_->prepareLighting(clock,glm::dvec3(camera_->getPosition()));
@@ -1525,9 +1748,10 @@ bool Engine::frame(float dt) {
     // Material reassignment can invalidate an offline proxy's protection.
     // Rebuild before beginning a GPU frame, with affected meshes promoted to
     // full geometry; never keep a simplified MASK/emissive mesh silently.
-    if (rt_ && rt_->geometry().manifestApplied &&
-        (store_->stats().fullMaterials || store_->stats().fullInstances ||
-         !store_->materialDeltas().empty() || !store_->instanceDeltas().empty())) {
+    // F16 closure (OIT5, fourth review item 2): the sync's own instance/material changes -- on a sync without a forced full the
+    // same as full instances/materials or their records; a forced full after an unacquired iteration re-sends content every
+    // earlier sync already rescanned here (this block runs on every sync, acquired or not), so it alone does not rescan.
+    if (rt_ && rt_->geometry().manifestApplied && store_->stats().instancesOrMaterialsChanged) {
         bool reload = false;
         for (u32 mesh : rtProxyProtectedMeshes(gpuScene_->getMeshCount(), store_->instances(), store_->materials()))
             reload |= rt_->geometry().selections[mesh].level != RtProxyLevel::Full;
@@ -1557,14 +1781,33 @@ bool Engine::frame(float dt) {
     // --- Render ------------------------------------------------------------
     MetalContext::Frame frame;
     const Clock::time_point waitStart = Clock::now();
-    const bool acquired = context_->beginFrame(frame);
+    const bool acquired = !debugDropDrawable() && context_->beginFrame(frame);
     frameWait_ = Clock::now() - waitStart;
     if (!acquired) {
+        // F16 closure (OIT5, third review item 1): this iteration's scene sync never reaches the GPU and the next sync clears its
+        // deltas, so the next sync sends the whole mirror (one-off: scene.forced_full_uploads and its bytes, no structure change).
+        // Fourth review item 2: only when the lost sync produced GPU work (a lost forced full does: its full flags), so a static
+        // scene behind a hidden window never forces one (no structure re-send, no history reset).
+        if (store_->stats().hasGpuWork()) store_->requestFullUpload();
+        if (measuring()) { // fourth review item 3: report scene.unacquired_frames
+            ++sceneSamples_.unacquiredFrames;
+            if (store_->stats().ownStructure) ++sceneSamples_.structureChanges; // fifth review item 3: the lost sync's own change
+        }
+        if (rtProxyTransition_) rtProxyTransition_->noteUnacquired(); // fifth review item 4: a promotion whose deltas were lost
+        noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
         pool->release();
         return false;
     }
+    pipelines_->setFrame(frame.index); // the frame of report pipelines.lastFallbackFrame (closure attempt 7, WP EXCL)
     // F5: the slot's previous frame has completed: its scene counters.
     onSceneCounters(frame.slot);
+    if (store_->stats().forcedFull) {
+        // F16 closure (OIT5, eighth review): paced -- alternating drops make this every acquired frame; the total is logged at exit.
+        // The first kReacquireFullLogs are all logged (the battery steps count up to 18 of them, OIT5.l).
+        if (logOccurrence(++reacquireFulls_, kReacquireFullLogs))
+            LOG_INFO("Scene sync: whole scene mirror uploaded on frame %u after an unacquired iteration (%llu bytes; F16 closure, OIT5)",
+                     presentedFrames_, static_cast<unsigned long long>(store_->stats().uploadBytes));
+    }
 
     MTL::Texture *target = frame.target;
     const u32 width = static_cast<u32>(target->width()), height = static_cast<u32>(target->height());
@@ -1574,28 +1817,17 @@ bool Engine::frame(float dt) {
     const glm::mat4 view = camera_->getView() * glm::translate(glm::mat4(1), -offset);
     const glm::mat4 unjittered = camera_->getProjection() * view;
     const glm::vec3 camPos = camera_->getPosition() + offset;
-    float scale = post_ ? options_.renderScale : 1.0f;
-    if (post_ && options_.dynamicResolution) {
-        if (presentedFrames_ > 0 && presentedFrames_ % 30 == 0) {
-            const float gpu = context_->lastGpuMs();
-            if (gpu > options_.drsBudget * 1.1f)
-                dynamicScale_ = std::max(0.5f, dynamicScale_ - 0.0625f);
-            else if (gpu > 0 && gpu < options_.drsBudget * 0.8f)
-                dynamicScale_ = std::min(1.0f, dynamicScale_ + 0.0625f);
-        }
-        scale = dynamicScale_;
+    if (post_ && options_.dynamicResolution && presentedFrames_ > 0 && presentedFrames_ % 30 == 0) {
+        const float gpu = context_->lastGpuMs();
+        if (gpu > options_.drsBudget * 1.1f)
+            dynamicScale_ = std::max(0.5f, dynamicScale_ - 0.0625f);
+        else if (gpu > 0 && gpu < options_.drsBudget * 0.8f)
+            dynamicScale_ = std::min(1.0f, dynamicScale_ + 0.0625f);
     }
-    if (post_ && options_.resolutionScript) {
-        constexpr float scales[] = {1.0f, 0.75f, 0.5f, 0.875f};
-        scale = scales[(presentedFrames_ / options_.resolutionScript) % 4];
-    }
-    if (options_.referenceScale > 1)
-        scale = float(options_.referenceScale);
-    // Round up so odd output dimensions never exceed the declared 2x
-    // reconstruction limit at a 0.5 render scale.
-    const u32 renderWidth = std::max(32u, static_cast<u32>(std::ceil(float(width) * scale)));
-    const u32 renderHeight = std::max(32u, static_cast<u32>(std::ceil(float(height) * scale)));
-    if (renderWidth > 8192 || renderHeight > 8192)
+    const float scale = renderScaleAt(presentedFrames_);
+    const u32 renderWidth = scaledRenderExtent(width, scale);
+    const u32 renderHeight = scaledRenderExtent(height, scale);
+    if (renderWidth > MAX_RENDER_DIMENSION || renderHeight > MAX_RENDER_DIMENSION)
         throw std::runtime_error("Internal render dimensions exceed the 8192-pixel Hi-Z limit");
     float effectiveExposure = settings_.exposure;
     // Approximate clock metering is a display-only multiplier. Histogram auto
@@ -1658,6 +1890,7 @@ bool Engine::frame(float dt) {
     constants.frameIndex = static_cast<u32>(frame.index);
     constants.dfgTable = renderer_->dfgTableAddress(); // F15 (FrameConstants::dfgTable)
     constants.sheenTable = renderer_->sheenTableAddress(); // F15.1 ticket 10 (FrameConstants::sheenTable)
+    setF16ParticleView(constants); // F16 ticket 32: FrameConstants::view and the near plane of the particle order
 
 
     // Capture the last frame of a run (or the first frame when interactive).
@@ -1685,13 +1918,20 @@ bool Engine::frame(float dt) {
     // Bench switch or capacity growth (prepareFrame may reallocate): staged
     // before the graph so a recompilation sees the new capacities.
     const Clock::time_point s3 = Clock::now();
+    prepareF16Decals(constants, frame.slot, renderWidth, renderHeight, temporal.mipBias); // F16 ticket 37: sets constants.decalFrame
     const u64 sceneBytes = renderer_->prepareFrame(*store_, lights_, constants, textures_->tableAddress(), sceneParams);
     constants.materialExtensions = renderer_->materialExtensionsAddress(); // F15.1: after the (re)allocation in prepareFrame
+    // F16 closure (OIT5, sixth review item 5): a scene upload through the whole-mirror staging route (waitIdle + loadAll: a forced
+    // full, a reallocation, a sync past the staging threshold -- item 1) is flagged like a switch frame -- excluded from the hitch
+    // statistics with its window -- and listed in scene.full_upload_frames with its reasons.
+    const u32 wholeUpload = renderer_->buffers().lastWholeUpload();
+    if (wholeUpload != WholeUploadNone) frameFlags_ |= FrameFullUpload;
     const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;
     const bool lobeGuideCheckFrame = directLighting_ && options_.debugLobeGuide > 0 && (presentedFrames_ + 1) % options_.debugLobeGuide == 0;
     if (mesh_) {
         MeshRenderer::FrameParams mp;
         mp.slot   = frame.slot;
+        mp.frameIndex = frame.index; // F16 closure (OIT5, second review): transparency.order_shortfall_first_frame
         mp.width = renderWidth;
         mp.height = renderHeight;
         mp.allocationWidth = renderBackingWidth_;
@@ -1706,8 +1946,11 @@ bool Engine::frame(float dt) {
         std::memcpy(mp.prevViewProj, hizHistory().previousViewProjection.data(), sizeof(mp.prevViewProj));
         mp.historyValid = hizHistory().valid;
         mp.corrupt      = meshletCheckFrame ? options_.debugMeshletsCorrupt : MeshletCorruption::None;
+        mp.transparentList = prepareF16TransparentList(); // F16 ticket 08
+        mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
+        prepareF16OverflowSkip(); // F16 ticket 13a: the three overflow owners prepare later in the frame
         if (mesh_->usingFallbackPipeline()) frameFlags_ |= FrameFallbackDraw;
     }
     if (visibility_) {
@@ -1791,11 +2034,14 @@ bool Engine::frame(float dt) {
             measureFirstFrame_=frame.index;measureLastFrame_=frame.index+options_.frames-1;
             context_->beginGpuTimeCapture(options_.frames);sceneSamples_.reserve(options_.frames);meshletSamples_.reserve(options_.frames);
             allocationsAtStart_=context_->memory().allocationCount()+TemporalWorker::totalGpuAllocations();
-            commandRebuildsAtStart_=context_->commandBufferRebuilds();pipelineStatsAtStart_=pipelines_->stats();heapUsage(heapBlocksAtStart_,heapBytesAtStart_);
+            commandRebuildsAtStart_=context_->commandBufferRebuilds();pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();heapUsage(heapBlocksAtStart_,heapBytesAtStart_);
             fixtureMeasurementStarted_=true;
         }
     }
+    prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
     overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);
+    if (f16ParticleLightingWanted()) prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(), options_)); // F16 ticket 35a: the step constants' lighting words; 35b: evaluated only with a lit emitter
+    prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
     if(linearCapture_&&options_.captureLinearSignal>=6)pipelines_->waitAllFinal();
     if (shadows_) {
         ShadowPasses::Frame sf;sf.slot=frame.slot;sf.index=frame.index;sf.view=currentView_;sf.scene=sceneEpoch_;
@@ -1804,7 +2050,21 @@ bool Engine::frame(float dt) {
         sf.motionSinCos=motionSinCos_;sf.motionSinCosValid=true;
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
         shadows_->prepareFrame(*store_,lights_,sf);
-        if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);directLighting_->prepareFrame(*gpuScene_,*store_,lights_,sf);}
+        if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);
+            const u64 guideActivations=directLighting_->guideActivations(),allocationsBefore=context_->memory().allocationCount();
+            directLighting_->prepareFrame(*gpuScene_,*store_,lights_,sf);
+            // F16 R7 (review finding 2): a lobe guide that appears after the load's first frame (the latch's union going 0 -> non-zero at
+            // run time) is listed with its allocation range (tools/f16_guide_allocations.py), marked as an activation frame and counted
+            // as a structure change when measured.  The DI's graphVersion bump recompiles the graph.  Second review, finding 3: a growth of
+            // an existing guide (a resize) is a resize reallocation, never listed or counted here.
+            if(directLighting_->guideActivations()!=guideActivations){
+                const u64 allocationsAfter=context_->memory().allocationCount();
+                std::printf("LOBE-GUIDE-ALLOCATION frame %llu | cause activation | allocations %llu-%llu | bytes %llu | measured %u\n",static_cast<unsigned long long>(presentedFrames_),
+                            static_cast<unsigned long long>(allocationsBefore+1),
+                            static_cast<unsigned long long>(allocationsAfter),static_cast<unsigned long long>(directLighting_->lastGuideActivationBytes()),measuring()?1u:0u);
+                std::fflush(stdout);
+                noteF16ActivationAllocations(allocationsBefore,true);
+            }}
         // F15 (F13.1 residue found in F15): the GI passes receive the declared environment in EVERY scene (the atmosphere's is set in the scene sync
         // above; a corpus rig, material scenario or specular-environment fixture declares its own constant one).  Escaped probe / candidate rays
         // return it (ownership rule: shaders/gi_common.h giEscapeRadiance); before, GI saw black outside the geometry unless an atmosphere ran.
@@ -1882,6 +2142,8 @@ bool Engine::frame(float dt) {
         overlayMode_      = OverlayMode::None;
         settings_.overlay = static_cast<int>(overlayMode_);
     }
+    prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
+    prepareF16Transparency(renderWidth, renderHeight, temporal.mipBias); // F16 ticket 09a: presence and parameters of the Transparency passes (F16.43: mipBias)
     const GraphKey key{width,
                        height,
                        options_.ui,
@@ -1902,12 +2164,26 @@ bool Engine::frame(float dt) {
                        shadows_?shadows_->version():0,directLighting_?directLighting_->version():0,
                        gi_?gi_->version():0,referenceSnapshot_?referenceSnapshot_->version():0,
                        linearCapture_?linearCapture_->version():0,renderWidth,renderHeight,
-                       reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u};
+                       reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u,
+                       imageblockProbe_ && imageblockProbe_->ready(), depthCopy_ ? depthCopy_->version() : 0,
+                       particles_ ? particles_->version() : 0, decals_ ? decals_->version() : 0,
+                       opaquePyramid_ ? opaquePyramid_->version() : 0,
+                       mesh_ ? mesh_->transparentListVersion() : 0,
+                       transparency_ ? transparency_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), pyramidResources (23), transparentList (08), transparencyResources (09a), in the order of GraphKey
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         frameFlags_ |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
+        // Rule O7, decision O7-RESIZE (closure attempt 7, WP EXCL): the frame index of a drawable or render-backing size change after the
+        // first graph, the frames whose allocations a resize owns (tools/f16_battery.py o7_twin_verdict reads this line).
+        if (graphKey_.width != 0u && (key.width != graphKey_.width || key.height != graphKey_.height ||
+                                      key.backingWidth != graphKey_.backingWidth || key.backingHeight != graphKey_.backingHeight))
+            LOG_INFO("Render graph resize (frame %llu): drawable %ux%u -> %ux%u, backing %ux%u -> %ux%u",
+                     static_cast<unsigned long long>(context_->frameIndex()), graphKey_.width, graphKey_.height, key.width, key.height,
+                     graphKey_.backingWidth, graphKey_.backingHeight, key.backingWidth, key.backingHeight);
         graphKey_ = key;
+        const Clock::time_point compileStart = Clock::now();
         buildFrameGraph(width, height);
+        graphCompileMs_ += std::chrono::duration<float, std::milli>(Clock::now() - compileStart).count(); // F16.46 (6.38c.d1)
     }
 
     // Captures are deterministic: the captured frame draws with the final
@@ -1943,6 +2219,9 @@ bool Engine::frame(float dt) {
     if(gi_)gi_->bindFrame(*graphExecutor_);
     if(graphKey_.reflectionReady)reflections_->bindFrame(*graphExecutor_);
     if(atmosphere_)atmosphere_->bindFrame(*graphExecutor_);
+    bindF16Particles(); // F16 ticket 31a
+    bindF16Decals(); // F16 ticket 37
+    bindF16Transparency(frame.slot); // F16 ticket 10: the frame slot's blending-array counters (zeroed and bound while present)
     if(denoised_)denoised_->bindFrame(*graphExecutor_);
     if(denoisedFixture_)denoisedFixture_->bindFrame(*graphExecutor_);
     if(referenceSnapshot_)referenceSnapshot_->bindFrame(*graphExecutor_);
@@ -1967,6 +2246,7 @@ bool Engine::frame(float dt) {
     slotFrame_[frame.slot]    = frame.index;
     slotReflectionRecorded_[frame.slot]=graphKey_.reflectionReady;
     slotMeasured_[frame.slot] = measuring();
+    encodeF16OverflowSkipHolds(frame.slot); // F16 R7 (second closing review, item 4)
     if (measuring()) {
         const Clock::time_point s8 = Clock::now();
         SceneSamples& ss = sceneSamples_;
@@ -1981,9 +2261,18 @@ bool Engine::frame(float dt) {
         ss.deltaRecords.push_back(static_cast<float>(st.instanceRecords + st.materialRecords + st.nodeRecords +
                                                      st.motionRecords));
         ss.cpuCommands.push_back(static_cast<float>(lastCpuCommands_));
-        if (st.structure) ++ss.structureChanges;
+        // F16 closure (OIT5, fifth review item 3): the sync's OWN structure change -- a forced full's override is none (its count
+        // is scene.forced_full_uploads); an unacquired sync's own change is counted in the unacquired branch.
+        if (st.ownStructure) ++ss.structureChanges;
+        if (st.forcedFull) ++ss.forcedFullUploads; // F16 closure (OIT5, fourth review item 3): scene.forced_full_uploads
+        // Sixth review item 5: scene.full_upload_frames -- the frame trace index of this frame and why it took the staging route.
+        if (wholeUpload != WholeUploadNone && ss.fullUploadFrames.size() < ss.fullUploadFrames.capacity())
+            ss.fullUploadFrames.push_back({static_cast<u32>(samples_.size()), wholeUpload});
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
+    if (!checkF16Particles()) exitCode_ = 1; // F16 ticket 31b: --debug-particles check frames (readback against the CPU twin)
+    if (!checkF16Glass()) exitCode_ = 1; // F16 ticket 23b: --debug-opaque-depth check frames
+    if (!checkF16Decals(frame.slot)) exitCode_ = 1; // F16 ticket 37: --debug-decals check frames
     if (lobeGuideCheckFrame) {
         // F15.1 (ticket 06): the guide and the DI surfaces of this frame against their CPU reconstruction.
         PH_ZONE("Lobe guide check");
@@ -2174,6 +2463,10 @@ void Engine::SceneSamples::reserve(u32 frames) {
     }
     structureChanges = 0;
     queueOverflow    = 0;
+    unacquiredFrames  = 0; // F16 closure (OIT5)
+    forcedFullUploads = 0;
+    fullUploadFrames.clear();
+    fullUploadFrames.reserve(frames); // at most one per measured frame: push_back never allocates while measuring
 }
 
 void Engine::MeshletSamples::reserve(u32 frames) {
@@ -2190,7 +2483,7 @@ bool Engine::checkMeshlets(u32 slot) {
     context_->waitIdle();
     ++meshletChecks_;
     if (!meshletChecker_) meshletChecker_ = std::make_unique<MeshletChecker>(*context_);
-    const MeshletCheckResult r = meshletChecker_->check(*mesh_, *renderer_, *store_, *gpuScene_, slot);
+    const MeshletCheckResult r = checkF16OverflowSkip(meshletChecker_->check(*mesh_, *renderer_, *store_, *gpuScene_, slot)); // F16 ticket 13a
     if (!r.pass) ++meshletFailures_;
     // stdout: scripts and the negative controls read these lines.
     std::printf("MESHLETS frame %u | history %s (generation %llu, last reset: %s) | %s\n", presentedFrames_,
@@ -2228,6 +2521,9 @@ void Engine::onSceneCounters(u32 slot) {
     lastCounters_ = renderer_->counters(slot);
     if (mesh_) {
         lastMeshletCounters_ = mesh_->counters(slot);
+        mesh_->consumeTransparentOrder(slot); // F16 ticket 11: transparency.unsorted_frames_total
+        mesh_->consumeTransparentCap(slot); // F16 ticket 12: transparency.triangles_last, capped_*
+        completeF16OverflowSkipHolds(slot, lastMeshletCounters_.overflow != 0u); // F16 R7 (second closing review, item 4)
         if (slotMeasured_[slot]) {
             const GPUMeshletCounters& c = lastMeshletCounters_;
             MeshletSamples& ms          = meshletSamples_;
@@ -2257,7 +2553,15 @@ void Engine::onSceneCounters(u32 slot) {
         for (const SceneBucket& b : store_->buckets()) offDraws += b.count > 0 ? 1u : 0u;
         ss.drawCommands.push_back(static_cast<float>(on ? lastCounters_.drawCommands : offDraws));
         ss.queueOverflow = std::max(ss.queueOverflow, lastCounters_.queueOverflow);
+        // F16 ticket 03: GpuMemory per category (CPU reads of the eight counters, no GPU access).
+        for (u32 category = 0; category < MEMORY_CATEGORY_COUNT; ++category) {
+            const GpuMemory::CategoryStats& stats = context_->memory().stats(static_cast<MemoryCategory>(category));
+            f16Memory_.sample(static_cast<MemoryCategory>(category), stats.bytes, stats.count);
+        }
     }
+    consumeF16Particles(slot); // F16 ticket 31a: the slot's frame has completed
+    consumeF16Decals(slot); // F16 ticket 37: the slot's counter (tiles_touched_last)
+    consumeF16Transparency(slot); // F16 ticket 10: the slot's covered / overflow pixel counts
     slotFrame_[slot]    = ~0ull;
     slotReflectionRecorded_[slot]=false;
     slotMeasured_[slot] = false;
@@ -2359,9 +2663,16 @@ bool Engine::checkGpuScene(u32 slot) {
     if (!sceneChecker_) sceneChecker_ = std::make_unique<GpuSceneChecker>(*context_);
     // F6: in the mesh path Draw build writes draws only on an overflow frame.
     const bool gateOpen = !mesh_ || *static_cast<const u32*>(mesh_->frame(slot).gate->contents()) != 0u;
-    const SceneCheckResult r = sceneChecker_->check(*renderer_, *store_, *gpuScene_, *ecs_, cullParams_,
-                                                    motionSinCos_.data(), slot, mesh_ ? GpuDrivenMode::On : options_.gpuDriven,
-                                                    gateOpen);
+    SceneCheckResult r = sceneChecker_->check(*renderer_, *store_, *gpuScene_, *ecs_, cullParams_,
+                                              motionSinCos_.data(), slot, mesh_ ? GpuDrivenMode::On : options_.gpuDriven,
+                                              gateOpen);
+    // F16 closure (OIT5, second review: guard = detection, bound proven): the frame's transparent ordered pairs exceeded the order
+    // ICB's commands (the CPU bound verifyAgainstEcs re-counts above) -- a GPU counter error of this frame, never a silent pass.
+    if (const u32 shortfall = mesh_ ? mesh_->transparentOrderShortfall(slot) : 0u; shortfall != 0u) {
+        ++r.counterErrors;
+        if (r.pass) r.first = "transparent order ICB short by " + std::to_string(shortfall) + " ordered pairs (F16 closure, OIT5)";
+        r.pass = false;
+    }
     if (!r.pass) ++gpuSceneFailures_;
     // stdout: scripts and the negative controls read these lines.
     std::printf("GPU-SCENE frame %u | %s\n", presentedFrames_, formatSceneCheck(r).c_str());
@@ -2391,6 +2702,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     // the async pass can overlap it.
     if (asyncProbe_) asyncProbe_->addProducers(frameGraph_);
     if (knownCost_) knownCost_->addToGraph(frameGraph_);
+    addF16OitPasses(width, height); // F16 ticket 07: the imageblock probe (R20: only when both pipelines are final)
 
     // F5: the scene's passes (update, transforms, and with gpu-driven on the
     // instance cull and the ICB build) run before the forward pass.
@@ -2402,6 +2714,8 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     } else if (!scenario_) {
         renderer_->addPassesToGraph(frameGraph_, options_.gpuDriven);
     }
+
+    addF16DecalPasses(); // F16 ticket 37: after "Scene transforms", before the geometry (only while present)
 
     if (rt_ && rt_->active()) rt_->addPassesToGraph(frameGraph_);
 
@@ -2418,6 +2732,9 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
             visibility_->addResolve(frameGraph_, color, shadows_?shadows_->depth():depth);
             if(graphKey_.reflectionReady){reflections_->setSubsurfaceGain(visibility_->subsurfaceGain());visibility_->replaceColor(reflections_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth()));}
             if(atmosphere_)visibility_->replaceColor(atmosphere_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth()));
+            addF16GlassPasses(depth); // F16 ticket 23b: first in the F16 block (the opaque depth copy)
+            addF16ParticlePasses(); // F16 ticket 31a: after the atmosphere (23b's "Opaque depth copy" goes before this line), before the reconstruction
+            addF16TransparencyPasses(); // F16 ticket 09a: after the particle passes, before the reconstruction
             rg::TextureRef reconstructed;
             // prepareFrame selected custom Float32 for unqualified radiometry
             // before this graph. Do not build or bind an apparent native path.
@@ -2438,7 +2755,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
                                                        options_.captureLinearSignal==5?shadows_->geometricNormal():
                                                        options_.captureLinearSignal==6?reflections_->rawSpecular():
                                                        options_.captureLinearSignal==7?reflections_->rawAO():options_.captureLinearSignal==8?reflections_->filteredIndirectDiffuse():options_.captureLinearSignal==9?reflections_->filteredAO():options_.captureLinearSignal==10?reflections_->filteredSpecular():
-                                                       options_.captureLinearSignal==11?atmosphere_->readResources().cloudTransmittance:options_.captureLinearSignal==12?visibility_->reactiveMask():visibility_->color());
+                                                       options_.captureLinearSignal==11?atmosphere_->readResources().cloudTransmittance:options_.captureLinearSignal==12?visibility_->reactiveMask():f16CaptureSource());
             color = post_ ? post_->addToGraph(frameGraph_, *visibility_, drawableRef_, graphKey_.outputFormat,reconstructed)
                           : visibility_->addPresent(frameGraph_, drawableRef_);
             visibility_->addChecks(frameGraph_,post_?post_->exposureInput():visibility_->color());

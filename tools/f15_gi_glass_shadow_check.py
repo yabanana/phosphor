@@ -100,6 +100,8 @@ def run_capture(command, folder, ignore_misses=False):
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "engine.log").open("wb") as log:
         code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=900).returncode
+    # F16.46 23.1 (attempt 7b): the renderer command line beside its log (tools/f16_battery.py _o7_status_commands)
+    (folder / "engine.log.status.json").write_text(json.dumps({"command": [str(w) for w in command], "returncode": code}) + "\n")
     text = (folder / "engine.log").read_text(errors="replace")
     problems = []
     if code != 0 or "EXIT 0" not in text:

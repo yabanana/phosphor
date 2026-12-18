@@ -1,0 +1,21 @@
+diff --git a/shaders/particles.metal b/shaders/particles.metal
+index 9aabe4c4..f41d7d6d 100644
+--- a/shaders/particles.metal
++++ b/shaders/particles.metal
+@@ -59,3 +59,4 @@ kernel void particle_update(constant GPUParticleParams& p [[buffer(0)]], const d
+         } else {
+-            survive = true;
++            const uint slot = particleEmitterSlot(source[tid].emitter);
++            survive         = slot < p.emitterCount && !particleOrphan(source[tid].emitter, emitters[slot]);
+         }
+diff --git a/src/testbench/particle_validation.cpp b/src/testbench/particle_validation.cpp
+index 04adf2ce..0cccfceb 100644
+--- a/src/testbench/particle_validation.cpp
++++ b/src/testbench/particle_validation.cpp
+@@ -505,3 +505,5 @@ void ParticleRigScript::beforeStep(ECS& ecs, u64 n) {
+     if (!spec_.script || !created_ || entities_.size() < 2) return;
+-    if (n == 300 && !destroyedE1_) {
++    static u32 calls = 0;
++    ++calls;
++    if (calls == 411 && !destroyedE1_) {
+         ecs.destroyEntity(entities_[1]);

@@ -40,17 +40,19 @@ Blender OCIO or a complete ACES color-management pipeline.
 | Visibility | R32Uint | `(cluster << 7 | triangle) + 1`; zero is background. Cluster names an instance/meshlet candidate in A or B, not just shared geometry. Last cluster is reserved to prevent overflow. |
 | HDR | RGBA16Float | Linear scene radiance, opaque alpha 1, pre-exposure 1. Reference captures average this radiance before the display curve. |
 | Normal/roughness | RGBA16Float | Signed world-space unit normal in xyz; perceptual roughness in w, clamped to [0.04,1]. |
-| Diffuse albedo | RGBA16Float | Base RGB × (1 − metallic). |
+| Diffuse albedo | RGBA16Float | Base RGB × (1 − metallic) × the environment diffuse weight: since F15 (ADR-0006, `aa58b66b`) 1 − E of the dielectric specular layer (DFG table), with `--specular-ms on` (ADR-0007, default) also minus its multiple-scattering lobe F_ms L(N·V). F15 features change it: the extended dielectric path (KHR specular / ior, clearcoat, anisotropy, iridescence, transmission) recomputes the weight, transmission, clearcoat, sheen and thin subsurface then scale it, and thin subsurface also adds its transmitted weight (`+ thinWeight`). The `--debug-visibility` expectation covers base-model materials only (`renderer/guide_expectation.h`). |
 | Specular albedo | RGBA16Float | Schlick Fresnel from F0 and N·V, including metal base color. |
 | Motion | RG16Float | Current → previous, in input pixels, +X right/+Y down, without raster jitter. Includes camera and object motion. Invalid/new instances produce zero. |
 | Depth | Depth32Float | Reverse Z: zero background/far, one near. |
-| Reactive | R8Unorm | 1 for invalid history/background; 0.75 for alpha-tested materials; 0 for stable opaque surfaces. |
+| Reactive | R8Unorm | 1 invalid history or background; 0.75 alpha-tested or transmissive; under blended coverage raised to max(existing, min(1 − ΠT, 0.9)) with the MetalFX temporal scaler and to 1 with the MetalFX temporal denoised scaler (excluded mode, B3); additive coverage does not raise it; 0 stable opaque. |
 
 The compute baseline stores HDR/guides in device textures; it does not claim
 that all shading remains in tile memory. The indexed overflow fallback writes
 these same signals through raster attachments. Opaque and alpha-tested draws
-are separate in each culling phase. Future translucent rendering (F16) follows
-both phases; alpha blending is not delivered by F7's alpha-test work.
+are separate in each culling phase. F16 draws blended surfaces after both
+phases in the Transparency pass; its composite writes no depth and no motion and
+rewrites the reactive mask only with the MetalFX temporal or temporal denoised
+scaler, never natively.
 
 The material classifier creates bounded lists of 16×16 tiles for four feature
 classes (normal mapping/emission), with a generic resolve available. F15.2

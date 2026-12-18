@@ -1,6 +1,8 @@
 #pragma once
 
+#include "core/oit_order.h"
 #include "core/types.h"
+#include "renderer/gpu_types.h"
 
 #include <optional>
 #include <string>
@@ -21,6 +23,9 @@ namespace phosphor {
 //                      of real time (deterministic captures)
 //   --switch-every N   switch to the next test bench every N frames, through
 //                      the same path as the 1-8 hotkeys (switching tests)
+//   --switch-sequence A,B,..  with --switch-every: visit these benches (1-based, like
+//                      --bench) in order and cyclically instead of the next bench; the first
+//                      must be --bench (F16 6.14a.d12: 2,4 = declared <-> routed scene)
 //   --resize-every N   resize the window every N frames, alternating between
 //                      two sizes (tests the render graph recompilation)
 //   --simulate-pressure  inject a memory-pressure warning at frame 10 and a
@@ -48,6 +53,11 @@ namespace phosphor {
 //                      default shaders/phosphor-archive.metallib next to the
 //                      shader library, if it exists
 //   --no-pipeline-archive    ignore any archive: every pipeline is compiled
+//   --debug-shader-log DEBUG (F16-B0): load shaders/phosphor-shader-log.metallib (build
+//                      target phosphor_shader_log_shaders: the same shaders with MSL
+//                      logging), attach a log state to every frame command buffer and
+//                      print each shader log message as "[shader] ..."; implies
+//                      --no-pipeline-archive
 //   --harvest-pipelines FILE  record every pipeline descriptor the app creates
 //                      (plus the whole variant table) into FILE (.mtl4-json)
 //   --pipeline-sync    compile requested pipelines on the render thread
@@ -72,6 +82,35 @@ namespace phosphor {
 //                      error (XPC_ERROR_CONNECTION_INTERRUPTED), injected
 //                      before the real compile call: N up to 3 is absorbed
 //                      by the bounded retry, a larger N must fail (control)
+//   --debug-pipeline-delay N  TEST (F16 R7): the pipelines whose function
+//                      constant 28 (TRANSPARENT_LIST_BITS) carries
+//                      TRANSPARENCY_BLEND (the overflow-skip twins, the lit
+//                      pair, the transparent kernels) publish their results
+//                      N frames late; waits (scene loads) are exempt.  Host
+//                      only and deterministic: a compile latency of N frames
+//                      for the BLEND gate rigs (0 = off)
+//   --debug-pipeline-delay-scope blend|union  TEST (F16.46, WP UNION): which
+//                      pipelines --debug-pipeline-delay N delays: blend (the
+//                      default, above) or union -- the union-keyed pipelines
+//                      that are not BLEND forms (a material-feature, texture-
+//                      transform or vertex-colour constant: the feature-union
+//                      owners' pipelines), so a held delta that moves the
+//                      union waits on the owners' term alone.  Needs
+//                      --debug-pipeline-delay N
+//   --debug-blend-gate-lag N  TEST (F16 R7 residual review 1): the BLEND gate
+//                      stays closed for the first N syncs of every held
+//                      episode while the routed half decides alone (the state
+//                      "BLEND gate closed, routed half open"); the run prints
+//                      BLEND-GATE-LAG (0 = off)
+//   --debug-route-depth-unheld  TEST (F16 R7, ras-volume-toggle@deferral):
+//                      the routed hold does not wait for the opaque depth
+//                      copy's pipeline and a held routed volume does not
+//                      prewarm it -- the order before R7: a routed volume
+//                      applies once the routed gate opens, its first frame
+//                      requests the copy and R20's deferral (the volume's
+//                      draw skipped, transparency.deferred_draws) covers the
+//                      compile.  The product never reaches that deferral
+//                      (the hold replaces it); this keeps it testable
 //   --debug-mode N     start in debug view N (0 lit, 1 normals, 2 base colour;
 //                      the F1-F3 keys, for benchmark/capture runs)
 //   --force-variant N  the forward pass always draws with variant N of the
@@ -143,6 +182,15 @@ namespace phosphor {
 //   --dynamic-cpu PCT  bench 8: percentage of the instances whose transform
 //                      the CPU changes every frame (0..100, default 1)
 //   --churn N          bench 8: N leaf instances destroyed and N created per frame
+//   --scene-blend N    bench 8: every N-th library material is BLEND (alpha 0.5; 0 = none, the default; F16 closure, OIT5)
+//   --scene-burst N    bench 8: N extra leaf instances created once and kept (0 = none; F16 closure, OIT5 fifth review)
+//   --scene-burst-at F bench 8: the burst happens on bench update F (0-based, one per iteration; default 0)
+//   --scene-burst-count C / --scene-burst-every E  bench 8: C bursts, E updates apart (default 1; E >= 1 when C > 1)
+//   --scene-burst-mesh K  bench 8: burst k's roots all use mesh (K + k) % meshes (default: random meshes)
+//   --scene-burst-material own|none|random  bench 8: burst roots with an own material always / never / ~1 % (default)
+//   --scene-burst-motion      bench 8: burst roots carry a MotionComponent (moving roots: a structure change per burst)
+//   --scene-static-hierarchy  bench 8: the satellites hang off static roots (no motion parent; F16 closure, OIT5 sixth review)
+//   --scene-static-touch      bench 8: with --scene-static-hierarchy, every static parent moves once, on update 0
 //   --cull-distance D  F5.5: instances farther than D from the camera are
 //                      culled (0 = off)
 //   --cull-min-pixels P  F5.5: instances whose projected size is below P
@@ -150,6 +198,8 @@ namespace phosphor {
 //   --debug-gpu-scene N  F5 self-check: every N frames the GPU scene is read
 //                      back and compared exactly with the CPU model (prints a
 //                      GPU-SCENE line, exit code 1 on mismatch; 0 = off)
+//   --debug-drop-drawable N  F16 closure (OIT5, third review): before every N-th produced frame one loop iteration treats
+//                      its beginFrame as unacquired (no drawable: the iteration's syncs never reach the GPU), debug only
 //   --debug-gpu-scene-corrupt KIND  negative control of the check above:
 //                      delta, plane, command or touch (one deliberate
 //                      corruption that the check must report)
@@ -214,6 +264,42 @@ namespace phosphor {
 //   --thin-gi-back on|off  F15.1 (ticket 19): thin-walled subsurface pixels read the DDGI probe
 //                      irradiance at -N for the transmitted GI term (default on; off = the
 //                      pixel's own GI irradiance at N stands for it: the control)
+//   F16 (ticket 03: parsing, refusals and report fields only; the behaviour behind each name is its first user's ticket):
+//   --transparency on|off  the F16 transparency module and the particles of the visibility path (default on; off = F15; decals keep their own --decals state)
+//   --transmission rt|probes|raster|auto  transport of transmissive materials (default auto: rt with RT active, else probes;
+//                      rt needs --rt on, probes is refused with --rt on, raster needs --transparency on, --render-path visibility
+//                      and no --lighting-denoise metalfx)
+//   --particles on|off  emitters (default on; neither simulated nor drawn with --transparency off)
+//   --particle-capacity N  pool size, 1 ... 1048576 (default 65536; refused with --particles off)
+//   --particle-sort on|off  depth ordering of particles (default on; refused with --particles off)
+//   --decals on|off    decal rows and guides (default on; inactive with --tile-resolve or --adaptive-shading, reported)
+//   --oit-debug rows|overflow  OIT debug view (needs --render-path visibility, refused with --transparency off)
+//   --debug-oit-order forward|reversed|shuffle:N  creation order of the transparency bench's blended instances (N = 1 ... 2^32-1
+//                      is the Fisher-Yates seed; needs a --material-scenario of the transparency bench)
+//   --debug-oit-skew N  N dummy iterations in the transparent fragment shader, 1 ... 100000 (visibility path, transparency on)
+//   --debug-oit-burst  replaces the unlit transparent pipeline by the 16-float4-varying burst pipeline (visibility path, transparency on)
+//   --debug-imageblock N  explicit imageblock bytes, 4 ... 128, multiple of 4 (needs --render-path visibility and --frames)
+//   --export-fog DIR   export the fog volume of the run (needs --fog on and --frames)
+//   --debug-transparency-corrupt unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|
+//                      cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset|
+//                      footprint-lit|stack-raster|no-full-twins|drawn-held|held-unroute|rebuild-unroute|union-unwaited  negative controls of the transparency checks (visibility path,
+//                      transparency on; each value has its own prerequisite)
+//   --debug-transparency-indexed  draw transparent instances through the every-frame ICB instead of the meshlet draw
+//   --debug-meshlets-corrupt tcount  (existing option, F16 value) transparent list capacity forced to 0
+//   --debug-meshlets-corrupt ocount  (existing option, F16 closure value) transparent order ICB of one command on a forced-overflow frame
+//   --debug-particles N  particle self-check every N frames (needs --frames and --fixed-timestep, particles and transparency on)
+//   --debug-particles-corrupt order|seed|drop|skip-group|reseed  negative controls of the particle checks
+//   --debug-particles-dump DIR  pool export at every check frame (needs --debug-particles N)
+//   --debug-decals N   decal mask readback self-check every N frames (needs --decals on)
+//   --debug-decals-corrupt mask|after-guides|no-overflow|quad-derivatives|normal-lerp|emission-guide|order|attach|stale
+//   --debug-opaque-pyramid  force the opaque colour pyramid pass (visibility path, transparency on, no --lighting-denoise metalfx)
+//   --debug-opaque-pyramid-corrupt box  2x2 box filter instead of {1,3,3,1}/8
+//   --debug-opaque-depth N  force the opaque depth copy and self-check it every N frames (visibility path, transparency on)
+//   --debug-opaque-depth-corrupt meshlet-depth  the copy reads the depth before the receiver prepass (needs --debug-opaque-depth N)
+//   --capture-linear-level N  mip level of --capture-linear-signal opaque-pyramid
+//   --debug-transmission-route on|off  off forces routeAll false (needs --transmission raster)
+//   --capture-linear-signal also takes opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material,
+//                      guide-emission and resolve-normal (ids 13-20)
 //   --meshlet-object off  spike S2: mesh-only pipeline without object stage
 //                      (needs --meshlet-cull off; a measurement variant)
 //   --history-reset-every N  F6.5: invalidate the Hi-Z history every N
@@ -260,8 +346,15 @@ enum class SceneCorruption : u8 { None, Delta, Plane, Command, Touch, Extension 
 enum class GeometryPath : u8 { Indexed, Mesh };
 enum class MeshletCull : u8 { Off, Frustum, TwoPhase };
 enum class HiZPath : u8 { Auto, Compute, Sampler };
-enum class MeshletCorruption : u8 { None, Id, Depth, Count };
+enum class MeshletCorruption : u8 { None, Id, Depth, Count, TCount, OCount }; // TCount (F16 ticket 03): the transparent list capacity forced to 0
+// OCount (F16 closure, OIT5 review R1): the transparent order ICB executes at most one command on a forced-overflow frame (the detection
+// control, guard = detection: GPUTransparentCounters::orderShortfall > 0 on every frame, no transparent instance drawn, the self-check fails)
 enum class MeshletDebugView : u8 { None, Meshlets, Cull, HiZ, RT };
+
+/// F16 (ticket 03): requested transport of transmissive materials (--transmission) and the OIT debug view (--oit-debug).
+enum class TransmissionTransport : u8 { Auto, Rt, Probes, Raster };
+enum class OitDebug : u8 { Off, Rows, Overflow };
+[[nodiscard]] const char* transmissionTransportName(TransmissionTransport transport);
 [[nodiscard]] const char* geometryPathName(GeometryPath path);
 [[nodiscard]] const char* meshletCullName(MeshletCull cull);
 [[nodiscard]] const char* hizPathName(HiZPath path);
@@ -302,6 +395,7 @@ struct LaunchOptions {
     bool        ui     = true;
     bool        fixedTimestep = false;
     u32         switchEvery   = 0; // 0 = never
+    std::vector<u32> switchSequence; // --switch-sequence: 0-based benches --switch-every visits in order (cyclic); empty = the next bench
     u32         resizeEvery   = 0; // 0 = never
     bool        simulatePressure = false;
     u32         memoryStress  = 0; // cycles; 0 = off
@@ -317,6 +411,7 @@ struct LaunchOptions {
     // F3: pipelines.
     std::string pipelineArchivePath;          // empty: default location
     bool        noPipelineArchive  = false;
+    bool        debugShaderLog     = false; // F16-B0: --debug-shader-log (implies noPipelineArchive)
     std::string harvestPipelinesPath;
     bool        pipelineSync       = false;
     bool        compileQosInteractive = false; // --compile-qos interactive
@@ -327,6 +422,10 @@ struct LaunchOptions {
     bool        debugMaterialModuleFast = false; // --debug-material-module fast
     bool        debugMaterialModuleAll  = false; // --debug-material-module exact-all
     u32         debugPipelineXpcFail  = 0;    // --debug-pipeline-xpc-fail N (0 = off)
+    u32         debugPipelineDelay    = 0;    // --debug-pipeline-delay N (0 = off; F16 R7)
+    bool        debugPipelineDelayUnion = false; // --debug-pipeline-delay-scope union (F16.46 WP UNION, TEST; default blend)
+    u32         debugBlendGateLag     = 0;    // --debug-blend-gate-lag N (0 = off; F16 R7 residual review 1)
+    bool        debugRouteDepthUnheld = false; // --debug-route-depth-unheld (F16 R7, TEST: R20's routed-volume deferral)
     bool        debugFlexiblePipelines = false;
     u32         debugMode      = 0;
     std::optional<u32> forceVariant;
@@ -365,9 +464,20 @@ struct LaunchOptions {
     u32         sceneMeshes      = 0;     // --scene-meshes K (bench 8; 0 = bench default)
     float       dynamicCpuPercent = -1.0f; // --dynamic-cpu PCT (bench 8; < 0 = bench default)
     u32         churn            = 0;     // --churn N spawn + despawn per frame (bench 8)
+    u32         sceneBlendEvery  = 0;     // --scene-blend N: every N-th library material BLEND (bench 8; 0 = none)
+    u32         sceneBurst       = 0;     // --scene-burst N: extra leaf instances created once (bench 8; 0 = none)
+    u32         sceneBurstAt     = 0;     // --scene-burst-at F: the bench update of the burst (bench 8)
+    u32         sceneBurstCount  = 1;     // --scene-burst-count C (bench 8, OIT5 sixth review)
+    u32         sceneBurstEvery  = 0;     // --scene-burst-every E: updates between bursts
+    u32         sceneBurstMesh   = ~0u;   // --scene-burst-mesh K (~0u = random meshes)
+    u32         sceneBurstMaterial = 0;   // --scene-burst-material: 0 random, 1 own, 2 none
+    bool        sceneBurstMotion = false; // --scene-burst-motion (bench 8, OIT5 seventh review)
+    bool        sceneStaticHierarchy = false; // --scene-static-hierarchy
+    bool        sceneStaticTouch = false;     // --scene-static-touch
     float       cullDistance     = 0.0f;  // --cull-distance D (0 = off)
     float       cullMinPixels    = 0.0f;  // --cull-min-pixels P (0 = off)
     u32         debugGpuScene    = 0;     // --debug-gpu-scene N: exact readback check every N frames (0 = off)
+    u32         debugDropDrawable = 0;    // --debug-drop-drawable N: an unacquired iteration before every N-th frame (0 = off)
     SceneCorruption debugGpuSceneCorrupt = SceneCorruption::None; // --debug-gpu-scene-corrupt KIND
     // F6: mesh shaders, meshlet culling, Hi-Z, capabilities.
     GeometryPath geometryPath    = GeometryPath::Indexed;
@@ -499,6 +609,9 @@ struct LaunchOptions {
     // F15 closure (ticket 15): --debug-receiver-own on|off (--shadows csm).  off: a transmissive RECEIVER keeps its own surface in the transmittance
     // map sum (the behaviour before the fix: a pane behind another pane is attenuated by its own Fresnel pass and tint again); the negative control.
     bool debugReceiverOwn=true;
+    // F16.46 (closure attempt 7, WP CSM, D11): --debug-csm-plane on|off (--shadows csm).  off: the CSM taps compare the receiver's depth at its own uv with a
+    // quarter-texel slope bias (the F15 rule: a tilted receiver that is also a caster self-shadows in bands along the texel grid); the negative control.
+    bool debugCsmPlane=true;
     // F15 closure (ticket 13): --debug-glass-tint entry|camera.  camera: the refraction walk tints only the camera-visible surface (the behaviour before the
     // tint rule; the negative control of the tint fixtures); entry (default): once per closed solid at its entering interface and at every thin-walled surface.
     bool debugGlassTintCameraOnly=false;
@@ -513,7 +626,7 @@ struct LaunchOptions {
     bool giProbeAnchor=false;
     float giAnchor[3]{},giSpacing=0;
     u32 giGrid[3]{};
-    u32 exportReferenceFrame=0, captureLinearFrame=0, captureLinearSignal=0; // 0 HDR, 1 indirect diffuse, 2 direct; tester reserves 3 shadow, 4 world position, 5 world normal; 6 specular, 7 AO, 8 filtered indirect diffuse Lo, 9 filtered AO visibility, 10 filtered specular Lo, 11 composed cloud transmittance, 12 MetalFX reactive mask (R8Unorm, F15.1 ticket 13)
+    u32 exportReferenceFrame=0, captureLinearFrame=0, captureLinearSignal=0; // 0 HDR, 1 indirect diffuse, 2 direct; tester reserves 3 shadow, 4 world position, 5 world normal; 6 specular, 7 AO, 8 filtered indirect diffuse Lo, 9 filtered AO visibility, 10 filtered specular Lo, 11 composed cloud transmittance, 12 MetalFX reactive mask (R8Unorm, F15.1 ticket 13); F16 ticket 03 (core/capture_signals.h): 13 opaque, 14 opaque-pyramid, 15 opaque-depth (scalar), 16 guide-albedo, 17 guide-normal, 18 guide-material, 19 guide-emission, 20 resolve-normal
     // F7/F8 renderer, temporal reconstruction, capture and bounded diagnostics.
     std::string scenePath;
     bool visibility = false, materialBinning = false; // measured baseline; specialization stays opt-in
@@ -556,6 +669,37 @@ struct LaunchOptions {
     bool         specularMs = true; // --specular-ms on|off (F15 closure, ADR-0007: default on)
     bool         thinGiBack = true; // --thin-gi-back on|off (F15.1 ticket 19)
 
+    // F16 options (ticket 03) begin
+    // Parsing and refusals only (launch_options_f16.cpp); the behaviour behind each field belongs to its first user's ticket.
+    bool                  transparency = true;                          // --transparency on|off
+    TransmissionTransport transmission = TransmissionTransport::Auto;   // --transmission rt|probes|raster|auto
+    bool                  particles = true;                             // --particles on|off
+    u32                   particleCapacity = PARTICLE_CAPACITY_DEFAULT; // --particle-capacity N, 1 ... PARTICLE_CAPACITY_MAX
+    bool                  particleCapacityGiven = false;                // set by the parser: refused with --particles off
+    bool                  particleSort = true;                          // --particle-sort on|off
+    bool                  particleSortGiven = false;                    // set by the parser: refused with --particles off
+    bool                  decals = true;                                // --decals on|off
+    OitDebug              oitDebug = OitDebug::Off;                     // --oit-debug rows|overflow
+    OitOrder              debugOitOrder;                                // --debug-oit-order forward|reversed|shuffle:N
+    u32                   debugOitSkew = 0;                             // --debug-oit-skew N, 1 ... 100000 (0 = off)
+    bool                  debugOitBurst = false;                        // --debug-oit-burst
+    u32                   debugImageblock = 0;                          // --debug-imageblock N bytes, 4 ... 128, multiple of 4 (0 = off)
+    std::string           exportFog;                                    // --export-fog DIR
+    u32                   debugTransparencyCorrupt = TRANSPARENCY_CORRUPT_NONE; // --debug-transparency-corrupt (02's TRANSPARENCY_CORRUPT_*)
+    bool                  debugTransparencyIndexed = false;             // --debug-transparency-indexed
+    u32                   debugParticles = 0;                           // --debug-particles N frames
+    u32                   debugParticlesCorrupt = PARTICLE_CORRUPT_NONE; // --debug-particles-corrupt (02's PARTICLE_CORRUPT_*)
+    std::string           debugParticlesDump;                           // --debug-particles-dump DIR
+    u32                   debugDecals = 0;                              // --debug-decals N frames
+    u32                   debugDecalsCorrupt = 0;                       // --debug-decals-corrupt (DECAL_CORRUPT_*, launch_options_f16.h)
+    bool                  debugOpaquePyramid = false;                   // --debug-opaque-pyramid
+    u32                   debugOpaquePyramidCorrupt = OPAQUE_PYRAMID_CORRUPT_NONE; // --debug-opaque-pyramid-corrupt box (02)
+    u32                   debugOpaqueDepth = 0;                         // --debug-opaque-depth N frames
+    u32                   debugOpaqueDepthCorrupt = 0;                  // --debug-opaque-depth-corrupt (OPAQUE_DEPTH_CORRUPT_*, launch_options_f16.h)
+    u32                   captureLinearLevel = 0;                       // --capture-linear-level N (with --capture-linear-signal opaque-pyramid)
+    bool                  debugTransmissionRoute = true;                // --debug-transmission-route on|off
+    // F16 options (ticket 03) end
+
     [[nodiscard]] bool benchmark() const { return frames > 0; }
 };
 
@@ -564,12 +708,30 @@ struct LaunchOptions {
 bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                         LaunchOptions& out, std::string& error);
 
+/// F16 (ticket 03, consumed by 24): `--transmission auto` is the RT transport with RT active and the probe transport otherwise;
+/// an explicit request stands.  `rtActive` is whether the acceleration structures serve this frame, not the `--rt` option.
+[[nodiscard]] inline TransmissionTransport effectiveTransmission(TransmissionTransport requested, bool rtActive) {
+    if (requested != TransmissionTransport::Auto) return requested;
+    return rtActive ? TransmissionTransport::Rt : TransmissionTransport::Probes;
+}
+
 /// F13.1: whether a reflection path can see emissive geometry (RT rays or
 /// their SSR fallback, SSR, a captured probe). Then primary DI keeps only the
 /// roughness band of an emitter's specular lobe and reflections own the rest.
 inline bool reflectionPathsSeeEmitters(const LaunchOptions& o) {
     return o.reflections == ReflectionMode::RT || o.reflections == ReflectionMode::SSR ||
            (o.reflections == ReflectionMode::Probes && o.reflectionCaptureProbe);
+}
+
+/// F16.43 decision C (G43b): the lighting configuration whose opaque alpha tests sample with the explicit derivative footprint
+/// (MeshRenderer::Options::lightingReceivers: visibility_alpha_lit_*): any lighting receiver (shadows, non-legacy direct lighting, GI,
+/// reflections, AO, the lighting denoiser, atmosphere, fog or clouds).  Under legacy lighting the opaque alpha test keeps the implicit
+/// LOD with bias(mipBias) (the F7/F8 forward-reference contract).  The transparency word's TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT is
+/// the same predicate.
+[[nodiscard]] inline bool opaqueLightingReceivers(const LaunchOptions& o) {
+    return o.shadows != ShadowMode::Off || o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off ||
+           o.reflections != ReflectionMode::Off || o.ao != AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Off || o.atmosphere ||
+           o.fog || o.clouds;
 }
 
 /// Whether the F13 custom denoiser filters the GI signal (see ddgiDenoise).

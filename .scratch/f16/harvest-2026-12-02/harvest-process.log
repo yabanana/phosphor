@@ -1,0 +1,24 @@
+d1 kept {"compute_pipeline_descriptors":3,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":1,"tile_render_pipeline_descriptors":0} 
+d2 kept {"compute_pipeline_descriptors":4,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":2,"tile_render_pipeline_descriptors":0} dropped-linked {"compute_pipeline_descriptors": 0, "mesh_render_pipeline_descriptors": 0, "render_pipeline_descriptors": 0, "tile_render_pipeline_descriptors": 0}
+d3 kept {"compute_pipeline_descriptors":8,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":2,"tile_render_pipeline_descriptors":0} dropped-linked {"compute_pipeline_descriptors": 0, "mesh_render_pipeline_descriptors": 0, "render_pipeline_descriptors": 0, "tile_render_pipeline_descriptors": 0}
+d4 kept {"compute_pipeline_descriptors":7,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":1,"tile_render_pipeline_descriptors":0} 
+d5 kept {"compute_pipeline_descriptors":4,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":2,"tile_render_pipeline_descriptors":0} dropped-linked {"compute_pipeline_descriptors": 0, "mesh_render_pipeline_descriptors": 0, "render_pipeline_descriptors": 0, "tile_render_pipeline_descriptors": 0}
+d6 kept {"compute_pipeline_descriptors":3,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":1,"tile_render_pipeline_descriptors":0} 
+d7 kept {"compute_pipeline_descriptors":4,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":2,"tile_render_pipeline_descriptors":0} dropped-linked {"compute_pipeline_descriptors": 0, "mesh_render_pipeline_descriptors": 0, "render_pipeline_descriptors": 0, "tile_render_pipeline_descriptors": 0}
+d8 kept {"compute_pipeline_descriptors":5,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":2,"tile_render_pipeline_descriptors":0} dropped-linked {"compute_pipeline_descriptors": 0, "mesh_render_pipeline_descriptors": 0, "render_pipeline_descriptors": 0, "tile_render_pipeline_descriptors": 0}
+h1 kept {"compute_pipeline_descriptors":7,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":4,"tile_render_pipeline_descriptors":1} 
+h10 kept {"compute_pipeline_descriptors":3,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":0,"tile_render_pipeline_descriptors":0} 
+h11a kept {"compute_pipeline_descriptors":12,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":0,"tile_render_pipeline_descriptors":0} 
+h11b kept {"compute_pipeline_descriptors":11,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":0,"tile_render_pipeline_descriptors":0} 
+h2 kept {"compute_pipeline_descriptors":6,"mesh_render_pipeline_descriptors":0,"render_pipeline_descriptors":3,"tile_render_pipeline_descriptors":0} dropped-linked {"compute_pipeline_descriptors": 0, "mesh_render_pipeline_descriptors": 1, "render_pipeline_descriptors": 1, "tile_render_pipeline_descriptors": 0}
+h3 kept {"compute_pipeline_descriptors":6,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":2,"tile_render_pipeline_descriptors":0} 
+h4 kept {"compute_pipeline_descriptors":6,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":3,"tile_render_pipeline_descriptors":0} 
+h5 kept {"compute_pipeline_descriptors":6,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":3,"tile_render_pipeline_descriptors":0} 
+h6 kept {"compute_pipeline_descriptors":6,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":3,"tile_render_pipeline_descriptors":0} 
+h7 kept {"compute_pipeline_descriptors":6,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":5,"tile_render_pipeline_descriptors":0} 
+h8 kept {"compute_pipeline_descriptors":14,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":6,"tile_render_pipeline_descriptors":0} 
+h9a kept {"compute_pipeline_descriptors":13,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":6,"tile_render_pipeline_descriptors":0} 
+h9b kept {"compute_pipeline_descriptors":14,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":6,"tile_render_pipeline_descriptors":0} 
+h9c kept {"compute_pipeline_descriptors":14,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":6,"tile_render_pipeline_descriptors":0} 
+h9d kept {"compute_pipeline_descriptors":14,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":6,"tile_render_pipeline_descriptors":0} 
+h9e kept {"compute_pipeline_descriptors":14,"mesh_render_pipeline_descriptors":1,"render_pipeline_descriptors":6,"tile_render_pipeline_descriptors":0} 

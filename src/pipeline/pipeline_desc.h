@@ -35,7 +35,8 @@ struct FunctionConstant {
     bool operator==(const FunctionConstant&) const = default;
 };
 
-constexpr u32 MAX_FUNCTION_CONSTANTS = 8;
+// F16 (ticket 02): 3 axes + salt + 22, 23, 25, 26, 27, 28, 29 = 11 on an indexed-overflow fragment: 12 leaves one free slot.
+constexpr u32 MAX_FUNCTION_CONSTANTS = 12;
 constexpr u32 MAX_COLOR_ATTACHMENTS  = 8;
 
 /// Colour format of an attachment; `Unspecialized` = flexible pipeline.
@@ -79,8 +80,11 @@ struct PipelineDesc {
     /// F5.3 render pipelines: usable from indirect command buffers (the
     /// scene's draws inherit the pipeline from the render encoder).
     bool indirectCommandBuffers = false;
+    /// F16 (ticket 07): expected explicit imageblock length per sample (0 = the pipeline uses no explicit imageblock).  Part of the key
+    /// only when non-zero; the cache refuses a pipeline whose driver-reported length differs or exceeds 64 B.
+    u32 imageblockSampleLength = 0;
 
-    /// Append a constant (asserts on overflow in debug builds).
+    /// Append a constant; throws std::logic_error naming the function, the index and the limit when MAX_FUNCTION_CONSTANTS are set.
     PipelineDesc& constant(u16 index, ConstantType type, u32 bits);
     /// Set colour attachment `index` (colorCount grows to cover it).
     PipelineDesc& output(u32 index, rg::Format format, ColorOutput::Blend blend = ColorOutput::Blend::Disabled);
@@ -88,6 +92,9 @@ struct PipelineDesc {
     [[nodiscard]] bool isGeneric() const { return constantCount == 0; }
     /// True if any colour output is unspecialized (a flexible pipeline).
     [[nodiscard]] bool isFlexible() const;
+    /// F16 (ticket 07): `requested` unless the descriptor declares an explicit imageblock sample length: such a pipeline is final-only
+    /// (a flexible pipeline leaves the colour format open and the sample length depends on it).
+    [[nodiscard]] bool allowsFlexibleFallback(bool requested) const;
     /// Copy with every colour output unspecialized (the flexible pipeline this
     /// one can be specialised from).
     [[nodiscard]] PipelineDesc flexible() const;

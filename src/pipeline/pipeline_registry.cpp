@@ -1,8 +1,11 @@
 #include "pipeline/pipeline_registry.h"
+#include "core/log.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <utility>
 
 namespace phosphor::pipe {
@@ -33,17 +36,20 @@ std::string formatPipelineStats(const PipelineStats& s) {
 }
 
 std::string pipelineStatsJson(const PipelineStats& s, const PipelineStats* atStart) {
+    // closure attempt 7 (WP EXCL): null when no fallback object was ever used
+    char lastFallback[24] = "null";
+    if (s.fallbackDraws > 0) std::snprintf(lastFallback, sizeof(lastFallback), "%llu", static_cast<unsigned long long>(s.lastFallbackFrame));
     char buf[768];
     std::snprintf(buf, sizeof(buf),
                   "{\"requests\":%u,\"archiveHits\":%u,\"archiveMisses\":%u,\"archiveUnavailable\":%u,"
                   "\"archiveMissRate\":%.4f,\"compilerCalls\":%u,\"compileMs\":%.3f,\"compileMsMax\":%.3f,"
-                  "\"fallbacksServed\":%u,\"fallbackDraws\":%llu,\"renderThreadCompiles\":%u,"
+                  "\"fallbacksServed\":%u,\"fallbackDraws\":%llu,\"lastFallbackFrame\":%s,\"renderThreadCompiles\":%u,"
                   "\"renderThreadCompileMs\":%.3f,\"failures\":%u,\"swaps\":%u,\"reloads\":%u,"
                   "\"reloadFailures\":%u,\"compileRetries\":%u}",
                   s.requests, s.archiveHits, s.archiveMisses, s.archiveUnavailable,
                   static_cast<double>(s.archiveMissRate()), s.compilerCalls, s.compileMs,
                   static_cast<double>(s.compileMsMax), s.fallbacksServed,
-                  static_cast<unsigned long long>(s.fallbackDraws), s.renderThreadCompiles,
+                  static_cast<unsigned long long>(s.fallbackDraws), lastFallback, s.renderThreadCompiles,
                   s.renderThreadCompileMs, s.failures, s.swaps, s.reloads, s.reloadFailures, s.compileRetries);
     std::string json = buf;
     if (atStart) {
@@ -81,6 +87,7 @@ PipelineRegistry::~PipelineRegistry() {
     }
     for (const Completion& c : queue_) release(c.object);
     for (const Completion& c : drained_) release(c.object);
+    for (const Delayed& d : delayed_) release(d.completion.object);
 }
 
 void PipelineRegistry::setReleaser(ReleaseFn release, void* context) {
@@ -123,6 +130,17 @@ void* PipelineRegistry::get(PipelineHandle h) const {
 
 bool PipelineRegistry::isFinal(PipelineHandle h) const {
     return h < entries_.size() && entries_[h].final != nullptr;
+}
+
+void PipelineRegistry::noteFallbackUse(const char* site) {
+    ++stats_.fallbackDraws;
+    stats_.lastFallbackFrame = encodeFrame_;
+    static const bool trace = [] {
+        const char* value = std::getenv("PHOSPHOR_TRACE_FALLBACK_USE");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    if (trace)
+        LOG_INFO("Pipeline fallback use %llu: %s", static_cast<unsigned long long>(stats_.fallbackDraws), site ? site : "(unnamed)");
 }
 
 void PipelineRegistry::recordRenderThreadCompile(float ms) {
@@ -169,46 +187,71 @@ void PipelineRegistry::applyCurrent(Entry& e, const Completion& c, u32& changed)
     }
 }
 
+void PipelineRegistry::publish(const Completion& c, u32& changed) {
+    // Statistics: every completion, whatever happens to its object.
+    stats_.compilerCalls += c.compilerCalls;
+    stats_.compileMs += static_cast<double>(c.compileMs);
+    stats_.compileMsMax = std::max(stats_.compileMsMax, c.compileMs);
+    if (!c.object) ++stats_.failures;
+    if (!c.fallback) {
+        switch (c.archive) {
+            case ArchiveOutcome::Hit:         ++stats_.archiveHits; break;
+            case ArchiveOutcome::Miss:        ++stats_.archiveMisses; break;
+            case ArchiveOutcome::Unavailable: ++stats_.archiveUnavailable; break;
+            case ArchiveOutcome::NotTried:    break;
+        }
+    }
+
+    if (c.handle >= entries_.size()) {
+        release(c.object);
+        return;
+    }
+    Entry& e = entries_[c.handle];
+    if (c.generation == e.generation) {
+        applyCurrent(e, c, changed);
+    } else if (reloadPending() && c.generation == pendingGeneration_ && !c.fallback) {
+        // Staged final object of the pending generation.
+        if (!c.object) {
+            reloadFailed_ = true;
+        } else {
+            if (e.staged != c.object) release(e.staged);
+            e.staged     = c.object;
+            e.stagedDone = true;
+        }
+    } else {
+        release(c.object); // stale generation (or a fallback for a pending one)
+    }
+}
+
 u32 PipelineRegistry::drain() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         std::swap(queue_, drained_); // drained_ is empty here; both keep their capacity
     }
     u32 changed = 0;
-    for (const Completion& c : drained_) {
-        // Statistics: every completion, whatever happens to its object.
-        stats_.compilerCalls += c.compilerCalls;
-        stats_.compileMs += static_cast<double>(c.compileMs);
-        stats_.compileMsMax = std::max(stats_.compileMsMax, c.compileMs);
-        if (!c.object) ++stats_.failures;
-        if (!c.fallback) {
-            switch (c.archive) {
-                case ArchiveOutcome::Hit:         ++stats_.archiveHits; break;
-                case ArchiveOutcome::Miss:        ++stats_.archiveMisses; break;
-                case ArchiveOutcome::Unavailable: ++stats_.archiveUnavailable; break;
-                case ArchiveOutcome::NotTried:    break;
-            }
+    // F16 R7 (third closing review, item 2): the delayed completions due at this frame drain (or whose entry a wait expedited) first,
+    // in arrival order; the rest stay held.  Waits drain without advancing the frame, so they publish only expedited entries early.
+    if (!delayed_.empty()) {
+        size_t kept = 0;
+        for (size_t i = 0; i < delayed_.size(); ++i) {
+            const Delayed d = delayed_[i];
+            const bool expedited = d.completion.handle < entries_.size() && entries_[d.completion.handle].expedited;
+            if (d.due <= frame_ || expedited) publish(d.completion, changed);
+            else delayed_[kept++] = d;
         }
-
-        if (c.handle >= entries_.size()) {
-            release(c.object);
+        delayed_.resize(kept);
+    }
+    for (const Completion& c : drained_) {
+        if (delayFrames_ != 0u && delayChosen_ != nullptr && c.handle < entries_.size() && !entries_[c.handle].expedited &&
+            delayChosen_(entries_[c.handle].desc)) {
+            delayed_.push_back(Delayed{c, frame_ + delayFrames_});
+            ++delayedTotal_;
+            // F16.46 (WP UNION) review round 2 (D2): which pipelines the debug delay held (the owner-delay rigs list the non-owner ones).
+            LOG_INFO("PIPELINE-DELAY held '%s' until frame drain %llu", entries_[c.handle].desc.label.c_str(),
+                     static_cast<unsigned long long>(frame_ + delayFrames_));
             continue;
         }
-        Entry& e = entries_[c.handle];
-        if (c.generation == e.generation) {
-            applyCurrent(e, c, changed);
-        } else if (reloadPending() && c.generation == pendingGeneration_ && !c.fallback) {
-            // Staged final object of the pending generation.
-            if (!c.object) {
-                reloadFailed_ = true;
-            } else {
-                if (e.staged != c.object) release(e.staged);
-                e.staged     = c.object;
-                e.stagedDone = true;
-            }
-        } else {
-            release(c.object); // stale generation (or a fallback for a pending one)
-        }
+        publish(c, changed);
     }
     drained_.clear();
 

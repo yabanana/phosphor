@@ -6,6 +6,7 @@
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/residency_manager.h"
 #include "core/log.h"
+#include "core/log_pacing.h"
 
 #include <chrono>
 #include <cmath>
@@ -130,10 +131,40 @@ MetalContext::~MetalContext() {
     graphicsTimeline_->release();
     asyncTimeline_->release();
     residency_.reset();
+    if (shaderLogState_) shaderLogState_->release();
     library_->release();
     asyncQueue_->release();
     queue_->release();
     device_->release();
+}
+
+void MetalContext::enableShaderLog() {
+    if (shaderLogState_) return;
+    MTL::LogStateDescriptor* descriptor = MTL::LogStateDescriptor::alloc()->init();
+    descriptor->setLevel(MTL::LogLevelDebug);
+    descriptor->setBufferSize(1 << 20);
+    NS::Error* error = nullptr;
+    shaderLogState_  = device_->newLogState(descriptor, &error);
+    descriptor->release();
+    if (!shaderLogState_) {
+        throw std::runtime_error(std::string("newLogState failed: ") +
+                                 (error && error->localizedDescription() ? error->localizedDescription()->utf8String() : "unknown error"));
+    }
+    shaderLogState_->addLogHandler([](NS::String* subsystem, NS::String* category, MTL::LogLevel, NS::String* message) {
+        auto text = [](NS::String* s) { return s && s->utf8String() ? s->utf8String() : ""; };
+        LOG_INFO("[shader] %s/%s: %s", text(subsystem), text(category), text(message));
+    });
+}
+
+void MetalContext::beginFrameCommandBuffer(MTL4::CommandBuffer* cmd, const MTL4::CommandAllocator* allocator) const {
+    if (!shaderLogState_) {
+        cmd->beginCommandBuffer(allocator);
+        return;
+    }
+    MTL4::CommandBufferOptions* options = MTL4::CommandBufferOptions::alloc()->init();
+    options->setLogState(shaderLogState_);
+    cmd->beginCommandBuffer(allocator, options);
+    options->release();
 }
 
 u64 MetalContext::physicalMemoryBytes() const {
@@ -273,8 +304,10 @@ bool MetalContext::beginFrame(Frame& frame) {
     }
     CA::MetalDrawable *drawable = offscreen_ ? nullptr : layer_->nextDrawable();
     if (!offscreen_ && !drawable) {
-        LOG_WARN("No drawable available for frame %llu (window hidden or occluded?)",
-                 static_cast<unsigned long long>(index));
+        // F16 closure (OIT5, eighth review): paced (a hidden window misses every frame); the engine logs the total at exit.
+        if (logOccurrence(++missingDrawables_, kMissingDrawableLogs))
+            LOG_WARN("No drawable available for frame %llu (window hidden or occluded?; %llu such frames)",
+                     static_cast<unsigned long long>(index), static_cast<unsigned long long>(missingDrawables_));
         return false;
     }
     frameUploads_->beginFrame(index);
@@ -282,7 +315,7 @@ bool MetalContext::beginFrame(Frame& frame) {
     refreshCommandBuffer(commandBuffers_[slot], commandBufferGenerations_[slot]);
     allocators_[slot]->reset();
     MTL4::CommandBuffer* cmd = commandBuffers_[slot];
-    cmd->beginCommandBuffer(allocators_[slot]);
+    beginFrameCommandBuffer(cmd, allocators_[slot]);
 
     frame.commandBuffer   = cmd;
     frame.drawable        = drawable;

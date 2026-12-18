@@ -1,0 +1,199 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "26",
+  "procedure_sha256": "e9596ee865d201e1598d1e085c6f563e547c4322f498ec5f8ec0f04ce7eda580",
+  "gates": {
+    "26-VISUAL-IDENTITY": {
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, the same check as the gate (26.md:1195-1196, :1436-1440)",
+      "row": 4
+    },
+    "26-EXACT-IDENTITY": {
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact, the same check as the gate (26.md:1195, :1441-1445)",
+      "row": 7
+    }
+  },
+  "steps": [
+    {
+      "id": "26.a",
+      "anchor": "Before the merge: the CPU archive build",
+      "class": "merge-time",
+      "why": "CPU archive build (f16-reference, phosphor_archive) and the CPU metal-tt probe before the merge, 26.md:1176-1181: not a battery step"
+    },
+    {
+      "id": "26.b1",
+      "anchor": "(1) Validation first:",
+      "class": "step",
+      "why": "row 18 pre, 26.md:1183-1185: ras-thin-rough (mesh, --rt off) under API + shader validation; argv = C3a recipe (builder f16 capture_command key ras-thin-rough@load-raster folder {STEP}/ras-thin-rough@load-raster, extras --no-pipeline-archive (decision D1, closure round), six output options removed, {LOCK} prepended); PIPELINES failures 0",
+      "row": 18,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "ras-thin-rough", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--no-pipeline-archive"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1"},
+      "expect_exit": 0,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "26.b2",
+      "anchor": "(1) Validation first:",
+      "class": "step",
+      "why": "row 18 pre, 26.md:1183-1185 (the ICB draw reads texture 7): the same with --debug-transparency-indexed; argv = C3a recipe (builder f16, extras --debug-transparency-indexed --no-pipeline-archive (decision D1), six output options removed, {LOCK} prepended); PIPELINES failures 0",
+      "row": 18,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "ras-thin-rough", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--debug-transparency-indexed", "--no-pipeline-archive"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1"},
+      "expect_exit": 0,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "26.b3",
+      "anchor": "(1) Validation first:",
+      "class": "step",
+      "why": "row 18 pre, 26.md:1183-1185: the same with the forced overflow (--debug-meshlets 1 --debug-meshlets-corrupt count), which exits 1 by design (tools/f16_check.py:16, :68); argv = C3a recipe (builder f16, variant overflow, extras --no-pipeline-archive (decision D1), six output options removed, {LOCK} prepended); PIPELINES failures 0",
+      "row": 18,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "ras-thin-rough", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "custom", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--specular-ms", "on", "--lighting-seed", "1", "--transmission", "raster", "--no-pipeline-archive", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_SHADER_VALIDATION": "1"},
+      "expect_exit": 1,
+      "expect_regex": "\\| failures 0 \\|"
+    },
+    {
+      "id": "26.c1",
+      "anchor": "(2) RAS-1 / RAS-2 and the variants through 26a1's keys",
+      "class": "row",
+      "why": "row 18's partition runs 26a1's keys (RAS-1 / RAS-2 and the variants, ras-thin-overlap, route-glass@model), 26.md:1188-1189",
+      "row": 18
+    },
+    {
+      "id": "26.c2",
+      "anchor": "(2) RAS-1 / RAS-2 and the variants through 26a1's keys",
+      "class": "manual",
+      "why": "26.md:1189-1192: the timebox fallback (the sampler's fixed-point level of detail alone breaks RAS-1) is conditional and a fix brief: printed for the orchestrator, never run"
+    },
+    {
+      "id": "26.d1",
+      "anchor": "(3) M1: `route-mixed@overflow` vs",
+      "class": "row",
+      "why": "row 18's partition runs route-mixed@overflow against route-glass@overflow on the ROI (26a1's judge, 0 ULP), 26.md:1193-1194",
+      "row": 18
+    },
+    {
+      "id": "26.d2",
+      "anchor": "(3) M1: `route-mixed@overflow` vs",
+      "class": "superseded",
+      "by": "46c.CTRL-26-d2",
+      "why": "26.md:1194-1195: R19's local patch control (the comparison must fail) needs a patched scratch build, the battery runs one binary and never patches code (46a4 R5): printed for the orchestrator || closure merge: superseded by 46c.CTRL-26-d2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "26.e1",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 7 runs tools/f16_exact.sh and the PFM cmp against build/f16-baseline/exact (gate 26-EXACT-IDENTITY), 26.md:1195",
+      "row": 7
+    },
+    {
+      "id": "26.e2",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 (plain, async, transients: gate 26-VISUAL-IDENTITY and the two EXTRA_ARGS forms), 26.md:1195-1196",
+      "row": 4
+    },
+    {
+      "id": "26.e3",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 8 runs tools/f15_check.py --only transmission-rtoff / -factor-tint / -glass-behind-glass with the cmp against the baseline captures, 26.md:1196-1197",
+      "row": 8
+    },
+    {
+      "id": "26.e4",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 18's absence keys: Sponza D2 with --dump-graph has no Transparency or pyramid pass and pyramid_bytes == 0 (directive S9), 26.md:1197-1198",
+      "row": 18
+    },
+    {
+      "id": "26.e5",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 9 runs tools/f13_f14_check.py --only fog-slicing --only fog-homogeneous-oracle, 26.md:1198-1199",
+      "row": 9
+    },
+    {
+      "id": "26.e6",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 5 runs tools/archive_check.sh, 26.md:1201",
+      "row": 5
+    },
+    {
+      "id": "26.e7",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 6 runs tools/hitch_check.sh and tools/variant_check.sh, 26.md:1201",
+      "row": 6
+    },
+    {
+      "id": "26.e8",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "superseded",
+      "why": "the class (b) pairs of this build against f16-battery/pre-26 (14a lit-grid, 14b1 vc-lit-blend-alpha1, 15a1 lit-shadow-alpha1@rt, 15b @csm, 16 lit-grid-alpha1 with a GI mode, a 33b particle rig) are per-merge identity pairs: replaced by rows 4 / 7 / 11 (orchestrator decision 2026-12-02), 26.md:1199-1201",
+      "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)"
+    },
+    {
+      "id": "26.e9",
+      "anchor": "(4) Identity: `tools/f16_exact.sh` PFM `cmp`",
+      "class": "row",
+      "why": "row 6 runs the hot reload check (the four lit modules reload): the shared step 14a.e9, 26.md:1201-1202",
+      "row": 6
+    },
+    {
+      "id": "26.f",
+      "anchor": "(5) Activation:",
+      "class": "row",
+      "why": "row 6 runs the route-toggle activation run: the shared step 24.e (held frames, no fallback-shaded glass, hitches 0), 26.md:1203-1205",
+      "row": 6
+    },
+    {
+      "id": "26.g",
+      "anchor": "(6) D2 band (`shadeSurface` is Sponza's",
+      "class": "superseded",
+      "why": "the per-ticket D2 band is replaced by 46a's row 24 (46a4 R3), 26.md:1206-1207",
+      "by": "row 24 (the D2 band of 46a, orchestrator decision R3)"
+    },
+    {
+      "id": "26.h",
+      "anchor": "(7) Archive: W10-R5's owner decision",
+      "class": "owner",
+      "why": "the archive decision (reorder the link or exclude the constant-28 pipelines) is the owner's W10-R5 and applies to the lit raster pipelines too, 26.md:1208-1209",
+      "owner": "W10-R5"
+    },
+    {
+      "id": "26.i1",
+      "anchor": "(8) Memory (review F8):",
+      "class": "step",
+      "why": "row 18, 26.md:1210-1213 (46a4 R16): ras-thin-rough@load-raster (25b's raster key of that rig at 1280x720) on the final build; its report.json carries graph.heap_bytes, judged by hand against decision 13's rows (<= 20 MiB Transparency pass, <= 24 MiB pyramid at 1080p)",
+      "row": 18,
+      "type": "f16-run", "extra": ["--no-pipeline-archive"],
+      "only": ["ras-thin-rough@load-raster"],
+      "out": "own",
+      "expect": "green"
+    },
+    {
+      "id": "26.i2",
+      "anchor": "(8) Memory (review F8):",
+      "class": "superseded",
+      "by": "46c.MARK-a7m-26i2",
+      "why": "row 18, 26.md:1210-1213 (46a4 R16): the same key on the pre-26 marker build ({MBIN}, cwd root): its graph.heap_bytes is the other number of the memory comparison, both recorded by hand. Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive. || closure merge: superseded by 46c.MARK-a7m-26i2 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "26.j",
+      "anchor": "**Pre-fixed fallback F4 (ii)**",
+      "class": "manual",
+      "why": "26.md:1215-1255: the pre-fixed fallback F4 (ii) is conditional (only if 26.b shows argument-table textures invisible to ICB-executed draws) and applied by the orchestrator as a fix commit, never by the battery; it ties to pending P4a / P4b"
+    }
+  ]
+}

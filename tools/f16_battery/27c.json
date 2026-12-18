@@ -1,0 +1,25 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "27c",
+  "procedure_sha256": "91c7ab0ca620baf44f1408390798abd2fd3c32ce1c1ae8753d0ccf4a400eb4e4",
+  "gates": {},
+  "steps": [
+    {"id": "27c.a", "anchor": "Before the launch: substitute", "class": "merge-time", "why": "merge-time: launch substitution, ready check, weight-1 CPU gates (27c.md:506-516)"},
+    {"id": "27c.b", "anchor": "Before the merge: the CPU archive build", "class": "merge-time", "why": "merge-time: CPU archive build (27c.md:516-518)"},
+    {"id": "27c.c", "anchor": "Create `f16-battery/pre-27c`", "class": "none", "why": "the marker exists (46a3 markers.json pre-27c, c8844988 = 9d3ca522^1)"},
+    {"id": "27c.d", "anchor": "R16 entry is re-scoped", "class": "none", "why": "ledger (27c.md:518-519)"},
+    {"id": "27c.e1", "anchor": "on 27b1's combined rig `ras-foreground/emitter=1`", "class": "row", "why": "22.1 capture-rest --validate holds ras-foreground/emitter=1@opaque and ras-foreground@emitter, mesh, non-RT (27c.md:521-523)", "row": 22},
+    {"id": "27c.e2", "anchor": "mesh, with `--debug-transparency-indexed` and with the forced overflow", "class": "step", "why": "27c.md:522: indexed path under validation", "row": 22, "type": "f16-run", "only": ["ras-foreground@emitter"], "out": "own", "expect": "green", "extra": ["--debug-transparency-indexed"], "validate": true},
+    {"id": "27c.e3", "anchor": "mesh, with `--debug-transparency-indexed` and with the forced overflow", "class": "step", "why": "27c.md:522: forced overflow under validation", "row": 22, "type": "f16-run", "only": ["ras-foreground@emitter"], "out": "own", "expect": "green", "variant": "overflow", "validate": true},
+    {"id": "27c.f", "anchor": "(2) RAS-1 on that rig's slab mask within its thresholds", "class": "row", "why": "18.1 rest: ras-foreground@emitter --expect green, control no-foreground-test (exit 3 when it passes, tools/f16_check.py:708-709; 27c.md:524)", "row": 18},
+    {"id": "27c.g1", "anchor": "(3) The same rig (its `@opaque` and linear captures)", "class": "superseded", "by": "46c.MARK-a7m-27cg1", "why": "required identity (27c.md:528-531, :534-535): (3) the combined rig ras-foreground/emitter=1 (its @opaque capture through needs) and (5) 27b1's two exit rigs, on at-27b1 (aec1051f: 27b1's rigs without 27c), because pre-27c (c8844988) has no 27b1 rig (46a6 R5). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive. || closure merge: superseded by 46c.MARK-a7m-27cg1 (closure fragment MARK, merged by tools/f16_closure_merge.py)"},
+    {"id": "27c.g2", "anchor": "whole image: 0 ULP is the expectation", "class": "superseded", "by": "46c.MARK-a7m-27cg2", "why": "form P on 27c.g1 (27c.md:528-531) || closure merge: superseded by 46c.MARK-a7m-27cg2 (closure fragment MARK, merged by tools/f16_closure_merge.py)"},
+    {"id": "27c.h1", "anchor": "(4) 35b's `particles-soft` (case (ii))", "class": "superseded", "by": "46c.MARK-a7m-27ch1", "why": "required identity on pre-27c (27c.md:532-536): (4) case (ii) and (5) class (c) for the rigs present at c8844988. Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive. || closure merge: superseded by 46c.MARK-a7m-27ch1 (closure fragment MARK, merged by tools/f16_closure_merge.py)"},
+    {"id": "27c.h2", "anchor": "at 0 ULP against `pre-27c`", "class": "superseded", "by": "46c.MARK-a7m-27ch2", "why": "form P on 27c.h1 (27c.md:535) || closure merge: superseded by 46c.MARK-a7m-27ch2 (closure fragment MARK, merged by tools/f16_closure_merge.py)"},
+    {"id": "27c.h3", "anchor": "if 27b1 provides one, a routed-volume rig with a SOFT emitter", "class": "none", "why": "27b1 provides none: its one emitter rig is ras-foreground/emitter=1, a hard 33a emitter (27b1.md RB11): case (iv) uncovered, ledger"},
+    {"id": "27c.i1", "anchor": "(5) Class (c): the routed rigs", "class": "row", "why": "27c.h1 / 27c.h2 run 25b's and 27a1's routed rigs against pre-27c (27c.md:534-536)", "row": 18},
+    {"id": "27c.i2", "anchor": "27b1's `ras-foreground`", "class": "row", "why": "27c.g1 / 27c.g2 run 27b1's two exit rigs against at-27b1: pre-27c has no such rig (27c.md:534-535)", "row": 18},
+    {"id": "27c.i3", "anchor": "classes (a) / (b) are binding-identical and AIR / IR-identical (gates)", "class": "superseded", "why": "the battery's identity rows (27c.md:536)", "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)"},
+    {"id": "27c.j", "anchor": "Which device check of 27b1's combined rig still matters after 27c", "class": "none", "why": "rationale (27c.md:537-541): its rows are 27c.e1-e3, 27c.f, 27c.g1 / g2"}
+  ]
+}

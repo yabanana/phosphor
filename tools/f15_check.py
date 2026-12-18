@@ -875,6 +875,23 @@ SCENARIOS = {
                                       "terms": "sun 25 degrees from the vertical, RT sun shadows, clear and absorbing glass spheres: "
                                                "QUALITATIVE gate (0 < mean transmittance < 1, chroma follows the tint); the numbers against the declared "
                                                "straight-line model are reported, never gated (caustics are excluded)"},
+    # F16 ticket 18a (brief 18a1): SHD-1, the coverage shadow of blended panes (MATERIAL_FLAG_BLEND, decision 10) under RT sun shadows.
+    # Truth: the analytic product of (1 - a) along the straight shadow ray (decision 12), the declared model of tools/f15_shadow_reference.py
+    # (--no-ground-truth).  Bench scene outside TransmissiveShadowValidation::scenarios() (blendedScenarios(), brief 18a R9); `@csm` is 18b's.
+    "coverage-shadow-panes-sun@rt": {"kind": "transmissive-shadow-ratio", "rt": True, "shadows": "rt", "reflections": "off", "denoise": "off",
+                                     "accumulate": SHADOW_ACCUMULATE, "envelope": "rt", "controls": ["caster-opaque"],
+                                     "reference_args": ["--no-ground-truth"],
+                                     "terms": "sun 20 degrees from the vertical, RT sun shadows, legacy lighting, no denoiser: blended panes of "
+                                              "coverage 0.25 / 0.5 / 0.75 / 1 and a mirrored pane with the 0.2 / 0.8 alpha checker over a diffuse "
+                                              "floor; per caster region T = 1 - a against the analytic product (F16 ticket 18a, SHD-1)"},
+    # F16 ticket 18b (brief 18b1): SHD-2, the coverage shadow of blended panes in the CSM transmittance map (decision 10), --shadows csm --rt off.
+    # Truth: the analytic product of (1 - a) (decision 12, --no-ground-truth); the checker pane's region uses the CSM coverage ring (brief 18b1 R3).
+    "coverage-shadow-panes-sun@csm": {"kind": "transmissive-shadow-ratio", "shadows": "csm", "reflections": "off", "denoise": "off",
+                                      "accumulate": SHADOW_ACCUMULATE, "envelope": "csm", "controls": ["caster-opaque"],
+                                      "reference_args": ["--no-ground-truth", "--coverage-ring", "0.045"],
+                                      "terms": "sun 20 degrees from the vertical, CSM sun shadows (--shadows csm, --rt off), legacy lighting, no "
+                                               "denoiser: blended panes of coverage 0.25 / 0.5 / 0.75 / 1 and a mirrored pane with the 0.2 / 0.8 alpha "
+                                               "checker over a diffuse floor; per caster region T = 1 - a through the transmittance map (F16 ticket 18b, SHD-2)"},
     "specular-grid-point@clustered": {"kind": "direct", "lighting": "clustered", "visibility": "rays", "denoise": "off",
                                       "terminator_band": 2,
                                       "controls": ["specular-ignored", "f90-one", "specular-weight-not-on-f0"],
@@ -1386,7 +1403,7 @@ def os_description(info):
     return text.strip()
 
 
-def build_manifest(binary, metallib, scenarios, seed):
+def build_manifest(binary, metallib, scenarios, seed, engine_args=()):
     git = lambda *a: command_text(["git", "-C", str(REPO), *a])  # noqa: E731
     power = command_text(["pmset", "-g", "batt"]) or ""
     tools = {name: sha256_file(REPO / "tools" / name) for name in
@@ -1394,7 +1411,7 @@ def build_manifest(binary, metallib, scenarios, seed):
               "f15_common.py", "f15_layers.py",
               "f12_reference.py",
               "run_checked.py")}
-    return {"schema": 1, "created_utc": datetime.now(timezone.utc).isoformat(),
+    manifest = {"schema": 1, "created_utc": datetime.now(timezone.utc).isoformat(),
             "commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")),
             "binary": str(binary), "binary_sha256": sha256_file(binary) if binary.is_file() else None,
             "metallib_sha256": sha256_file(metallib) if metallib.is_file() else None,
@@ -1404,6 +1421,9 @@ def build_manifest(binary, metallib, scenarios, seed):
             "power": {"pmset_batt": power, "on_ac": "AC Power" in power},
             "frames": FRAMES, "resolution": RESOLUTION, "thresholds": THRESHOLDS,
             "scenarios": {name: SCENARIOS[name] for name in scenarios}}
+    if engine_args:  # F16 ticket 24: recorded only when given, so a run without the option has the same manifest keys
+        manifest["engine_args"] = list(engine_args)
+    return manifest
 
 
 # --- commands -----------------------------------------------------------------
@@ -1424,8 +1444,9 @@ def write_constant_probe(folder, radiance):
     return folder
 
 
-def capture_command(binary, name, folder, seed=1):
+def capture_command(binary, name, folder, seed=1, engine_args=()):
     """The exact single GPU process of one scenario; CPU-side everything else."""
+    # F16 ticket 24: engine_args go right before --report.
     last = str(FRAMES - 1)
     lighting = SCENARIOS[name].get("lighting", "legacy")
     return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", bench_scenario(name),
@@ -1448,7 +1469,7 @@ def capture_command(binary, name, folder, seed=1):
             *(["--terrain-textures", str(terrain_materials_dir() or "build/terrain-materials")] if SCENARIOS[name].get("cc0") else []),
             *(["--legacy-environment"] if SCENARIOS[name].get("legacy_environment") else []),
             *(["--reflection-probe", str(write_constant_probe(folder / "probe", SCENARIOS[name]["probe_constant"]))] if SCENARIOS[name].get("probe_constant") else []),
-            "--report", str(folder / "report.json")]
+            *engine_args, "--report", str(folder / "report.json")]
 
 
 def scenario_controls(name):
@@ -2553,6 +2574,7 @@ def build_parser():
     parser.add_argument("--reference-cache", type=pathlib.Path, default=None,
                         help="an earlier --out whose references are reused when the current tools rendered them (the per-scenario cache checks "
                              "still apply: snapshot digest, controls, samples)")
+    parser.add_argument("--engine-arg", action="append", default=[], metavar="ARG", help="one extra engine argument, appended right before --report of every capture (repeatable; write --engine-arg=--x for a value that starts with --; F16 ticket 24, directive R14)")
     return parser
 
 
@@ -2570,7 +2592,7 @@ def run_captures(parser, args, names, out, binary):
             if busy:
                 raise GpuBusy(f"refusing to start {n}: other GPU jobs are running: {', '.join(busy)}")
             folders[n].mkdir(parents=True, exist_ok=True)
-            status = capture(capture_command(binary, n, folders[n], args.seed), folders[n] / "engine.log", args.timeout)
+            status = capture(capture_command(binary, n, folders[n], args.seed, args.engine_arg), folders[n] / "engine.log", args.timeout)
             if not status["passed"]:
                 raise CaptureFailed(f"{n}: capture failed: {status['failures']}")
             log = folders[n] / "engine.log"
@@ -2597,12 +2619,12 @@ def run(argv=None):
     out = args.out.resolve()
     binary = args.binary.resolve()
     metallib = binary.parent / "shaders" / "phosphor.metallib"
-    manifest = build_manifest(binary, metallib, names, args.seed)
+    manifest = build_manifest(binary, metallib, names, args.seed, args.engine_arg)
 
     if not args.run and not args.evaluate:
         out.mkdir(parents=True, exist_ok=True)
         plan = {"state": "NOT_EXECUTED", **manifest, "commands": {
-            n: {"capture": capture_command(binary, n, out / n, args.seed), "reference": reference_command(n, out / n)}
+            n: {"capture": capture_command(binary, n, out / n, args.seed, args.engine_arg), "reference": reference_command(n, out / n)}
             for n in names}}
         (out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
         for n in names:

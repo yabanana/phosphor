@@ -1,0 +1,21 @@
+[soc] Apple M5 Max (Apple10, 40 GPU cores), macOS 27.3 26C5035r, power AC 80%, thermal nominal, IOReport ok, 1 benchmark(s) x 1 run(s)
+[soc] run 1: warm-up 0.56 s
+[soc] F16-D5b scene: 4608 pixels shadowed, 60928 lit (4608 of them under alpha-0 texels), 0 excluded (hit within 0.02 texel of a cell edge or the quad border)
+[soc] F16-D5b mesh/alpha_test              pipeline created, imageblockSampleLength 56 B, maxTotalThreadsPerThreadgroup 0
+[soc] D5bRESULT mesh/alpha_test              written 65536 of 65536 pixels; compared 65536; mismatches: buffer 0, image 0 (on alpha-0 texels 0, on opaque texels 0, outside the quad 0)
+[soc] D5bPIXEL mesh/alpha_test              pixel (83,77) under an opaque texel: reference shadowed, GPU buffer shadowed, GPU image red 0.000
+[soc] D5bPIXEL mesh/alpha_test              pixel (71,77) under an alpha-0 texel: reference lit, GPU buffer lit, GPU image red 0.500
+[soc] D5bPIXEL mesh/alpha_test              pixel (0,0) outside the quad: reference lit, GPU buffer lit, GPU image red 0.500
+[soc] F16-D5b mesh/accept_all (control)    pipeline created, imageblockSampleLength 56 B, maxTotalThreadsPerThreadgroup 0
+[soc] D5bRESULT mesh/accept_all (control)    written 65536 of 65536 pixels; compared 65536; mismatches: buffer 4608, image 4608 (on alpha-0 texels 4608, on opaque texels 0, outside the quad 0)
+[soc] F16-D5b vertex/alpha_test            pipeline created, imageblockSampleLength 56 B, maxTotalThreadsPerThreadgroup 0
+[soc] D5bRESULT vertex/alpha_test            written 65536 of 65536 pixels; compared 65536; mismatches: buffer 0, image 0 (on alpha-0 texels 0, on opaque texels 0, outside the quad 0)
+[soc] D5bPIXEL vertex/alpha_test            pixel (83,77) under an opaque texel: reference shadowed, GPU buffer shadowed, GPU image red 0.000
+[soc] D5bPIXEL vertex/alpha_test            pixel (71,77) under an alpha-0 texel: reference lit, GPU buffer lit, GPU image red 0.500
+[soc] D5bPIXEL vertex/alpha_test            pixel (0,0) outside the quad: reference lit, GPU buffer lit, GPU image red 0.500
+[soc] F16-D5b vertex/accept_all (control)  pipeline created, imageblockSampleLength 56 B, maxTotalThreadsPerThreadgroup 0
+[soc] D5bRESULT vertex/accept_all (control)  written 65536 of 65536 pixels; compared 65536; mismatches: buffer 4608, image 4608 (on alpha-0 texels 4608, on opaque texels 0, outside the quad 0)
+[soc] F16-D5b control (mesh): the accept-all intersection function mismatches on 4608 alpha-0 texel pixels (buffer mismatches 4608) while the real alpha test has 0 -> control fails as required
+[soc] F16-D5b VERDICT: mesh pipeline with explicit imageblock + linked intersection function: created yes, visibility EXACT; vertex fallback: created yes, visibility EXACT
+[soc] F16-D5b mesh_intersection      ok          neg=pass    0.8 s  21 metrics  P-top 24% | fragment = same function for mesh and vertex pipelines (reads only [[position]]); intersection function linked through fragmentStaticLinkingDescriptor, table from MTL::RenderPipelineState::newIntersectionFunctionTable(.., RenderStageFragment), TLAS and table bound as table slots 1 and 2
+[soc] results: /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-spikes/d5b/d5b.json

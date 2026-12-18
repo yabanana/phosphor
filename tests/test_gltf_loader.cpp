@@ -522,7 +522,7 @@ TEST_CASE("glTF loader: an escaping buffer URI fails the load and names the URI"
     CHECK(scene.getMeshCount() == 1);
 }
 
-TEST_CASE("glTF loader: a required extension whose feature is not rendered refuses the asset, an optional one loads") {
+TEST_CASE("glTF loader: a required extension not understood by this loader (KHR_texture_basisu) refuses the asset, an optional one loads") {
     auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents(
         R"({"extensions":{"KHR_materials_transmission":{"transmissionFactor":0.5}}})"));
     model["extensionsUsed"] = {"KHR_materials_transmission"};
@@ -531,10 +531,11 @@ TEST_CASE("glTF loader: a required extension whose feature is not rendered refus
         CHECK(loadModelJson(model, scene, "phosphor_f15_optional_transmission.gltf"));
     }
     SUBCASE("required") {
-        // Transmission is rendered since F15.1 ticket 13: a required extension that nothing renders (dispersion is F16) is the refused case.
-        model["extensionsUsed"] = {"KHR_materials_dispersion"};
-        model["extensionsRequired"] = {"KHR_materials_dispersion"};
-        const auto path = std::filesystem::temp_directory_path() / "phosphor_f15_required_dispersion.gltf";
+        // Every extension the loader parses is rendered since F16 ticket 29 (dispersion): a required extension it does not understand is
+        // the refused case.
+        model["extensionsUsed"] = {"KHR_texture_basisu"};
+        model["extensionsRequired"] = {"KHR_texture_basisu"};
+        const auto path = std::filesystem::temp_directory_path() / "phosphor_f16_required_basisu.gltf";
         { std::ofstream out(path); out << model; }
         GpuScene scene;
         NullTextureManager textures;
@@ -543,7 +544,7 @@ TEST_CASE("glTF loader: a required extension whose feature is not rendered refus
         GltfLoader loader(scene, textures, ecs);
         CHECK_FALSE(loader.loadFromFile(path.string()));
         std::filesystem::remove(path);
-        CHECK(loader.lastError().find("KHR_materials_dispersion") != std::string::npos);
+        CHECK(loader.lastError().find("KHR_texture_basisu (not understood by this loader)") != std::string::npos);
         CHECK(scene.getMeshCount() == 0);
     }
 }

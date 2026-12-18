@@ -1,0 +1,51 @@
+{
+  "generator": "MetalFramework",
+  "version": {
+    "major": 0,
+    "minor": 1,
+    "sub_minor": 0
+  },
+  "libraries": [
+    {
+      "label": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+      "path": "/private/tmp/claude-501/-Users-danielsan-Documents-phosphor/1597acae-cc91-42e7-b254-a2edb4a749ce/scratchpad/probe-13b-tt/phosphor.metallib"
+    }
+  ],
+  "function_descriptors": {
+    "library_function_descriptors": [
+      {
+        "label": "54F295EE994959A7DB45A7311C01F7227CA1CEE50A37ECF627CC0A163B6407CF",
+        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+        "name": "forward_vs"
+      },
+      {
+        "label": "C3B2824C240A2F5FDACE66CB0969D96DBAF69FEAE88AF84623564FDC9A6CF6E4",
+        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
+        "name": "forward_fs"
+      }
+    ],
+    "specialized_function_descriptors": [
+      {
+        "function_descriptor": "fnd:C3B2824C240A2F5FDACE66CB0969D96DBAF69FEAE88AF84623564FDC9A6CF6E4",
+        "label": "3C65AF9EB1E594F36AB4BCE85AEEC0B78643AEA0AD0EAB175050BF97964322F6"
+      }
+    ]
+  },
+  "pipeline_descriptors": {
+    "compute_pipeline_descriptors": [],
+    "render_pipeline_descriptors": [
+      {
+        "color_attachments": [
+          {
+            "pixel_format": "BGRA8Unorm_sRGB"
+          }
+        ],
+        "fragment_function_descriptor": "fnd:3C65AF9EB1E594F36AB4BCE85AEEC0B78643AEA0AD0EAB175050BF97964322F6",
+        "support_indirect_command_buffers": "Enabled",
+        "vertex_function_descriptor": "fnd:54F295EE994959A7DB45A7311C01F7227CA1CEE50A37ECF627CC0A163B6407CF"
+      }
+    ],
+    "tile_render_pipeline_descriptors": [],
+    "mesh_render_pipeline_descriptors": []
+  }
+}

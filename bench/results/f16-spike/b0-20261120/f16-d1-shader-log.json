@@ -1,0 +1,133 @@
+{
+ "benchmarks": [
+  {
+   "gpu": {
+    "active_share": 0.01575267749991436,
+    "mean_mhz": 338.0,
+    "top_state_share": 0.0,
+    "watts": 0.016489232906395816
+   },
+   "id": "F16-D1",
+   "metrics": [
+    {
+     "higher_is_better": true,
+     "name": "A.messages",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      8.0
+     ],
+     "unit": "messages",
+     "value": 8.0,
+     "within": {
+      "cv": 0.0,
+      "max": 8.0,
+      "mean": 8.0,
+      "median": 8.0,
+      "min": 8.0,
+      "n": 1,
+      "p10": 8.0,
+      "p90": 8.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "B.messages",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "messages",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "C.messages",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "messages",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    }
+   ],
+   "name": "shader_log",
+   "negative_control": {
+    "detail": "without logging library: 0 messages, without a command-buffer log state: 0 messages (both must be 0 and the kernel must have run: 1)",
+    "status": "pass"
+   },
+   "notes": "API: MTL::CompileOptions::setEnableLogging, Device::newLogState, LogState::addLogHandler, MTL4::CommandBufferOptions::setLogState; offline: metal -std=metal4.0 -fmetal-enable-logging (os_log is a no-op without __METAL_ENABLE_LOGGING__)",
+   "seconds": 7.962898791790009,
+   "status": "ok",
+   "title": "MSL os_log reaching a LogState on MTL4 command buffers (library compiled with logging)"
+  }
+ ],
+ "machine": {
+  "battery_percent": 80,
+  "chip": "Apple M5 Max",
+  "cpu_level_names": [
+   "Super",
+   "Performance"
+  ],
+  "cpu_perflevel0_cores": 6,
+  "cpu_perflevel1_cores": 12,
+  "gpu_cores": 40,
+  "gpu_family": "Apple10",
+  "gpu_pstate_mhz": [
+   338.0,
+   486.0,
+   636.0,
+   796.0,
+   888.0,
+   988.0,
+   1084.0,
+   1182.0,
+   1278.0,
+   1374.0,
+   1470.0,
+   1578.0,
+   1620.0
+  ],
+  "memory_bytes": 137438953472,
+  "os": "macOS 27.3",
+  "os_build": "26C5035r",
+  "os_slug": "macos27.3",
+  "power_source": "AC",
+  "sdk": "27.2",
+  "slug": "m5max",
+  "thermal_end": "nominal",
+  "thermal_start": "nominal"
+ },
+ "run": {
+  "args": "--only F16-D1 --runs 1 --out /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-spikes/d1/d1.json",
+  "commit": "75e5ea15",
+  "date": "2026-11-20T12:23:01+0100",
+  "forced_apple9": false,
+  "quick": false,
+  "runs": 1
+ },
+ "schema": "phosphor-soc-results",
+ "schema_version": 1
+}

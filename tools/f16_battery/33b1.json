@@ -1,0 +1,14 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "33b1",
+  "procedure_sha256": "39e97145a6acf65fd8eec634b464934a8b84b31df1520dc51ff847f406ed105b",
+  "gates": {},
+  "steps": [
+    {"id": "33b1.a", "anchor": "Fill `9f5ba83d31`", "class": "none", "why": "launch substitution of the sentinels, no battery step (.scratch/f16/briefs/33b1.md:675-678)"},
+    {"id": "33b1.b1", "anchor": "the ticket's two command blocks through", "class": "row", "row": 18, "why": "the 33a and 33b keys run in 18.1 with the default timeout (.scratch/f16/briefs/33b1.md:679-681)"},
+    {"id": "33b1.b2", "anchor": "record `process_seconds` of every new row", "class": "none", "why": "a record for the report, no battery step (.scratch/f16/briefs/33b1.md:681-682)"},
+    {"id": "33b1.c", "anchor": "the cap rig's `no-reservation` local patch", "class": "row", "row": 18, "why": "the no-reservation local patch is 33b.c2 (manual); the cap rig keys run in 18.1 (.scratch/f16/briefs/33b1.md:682-683)"},
+    {"id": "33b1.d", "anchor": "31c's, 32b's and 34b's keys re-run", "class": "row", "row": 18, "why": "the particle rig keys of 31c, 32b and 34b run in 18.1 after the unstaging (.scratch/f16/briefs/33b1.md:683)"},
+    {"id": "33b1.e", "anchor": "to record (not 33b1's)", "class": "none", "why": "a residue record (33a1's BUDGET_SECONDS), no battery step (.scratch/f16/briefs/33b1.md:684)"}
+  ]
+}

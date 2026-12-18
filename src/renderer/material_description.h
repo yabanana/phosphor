@@ -16,6 +16,7 @@
 #include "renderer/gpu_types.h"
 
 #include <array>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -25,10 +26,16 @@
 
 namespace phosphor {
 
-constexpr u32 MATERIAL_DESCRIPTION_VERSION = 1;
+// Version 2 (F16 ticket 06) adds `base.alphaMode`; version-1 files load unchanged (the mode is derived from the cutoff).
+// F16 ticket 28 adds `volume.thicknessSource` to version 2 (written only for scene-depth; a file without it reads Hint).
+// F16 ticket 29 adds `volume.dispersion` to version 2 (written only when non-zero; a file without it reads 0).
+constexpr u32 MATERIAL_DESCRIPTION_VERSION = 2;
 constexpr u32 MATERIAL_LAYER_MAX = 4;
 
 enum class TextureColorSpace : u8 { Linear, SRGB };
+
+/// glTF alphaMode.  Blend is composited by the Transparency pass (F16); Opaque and Mask are drawn by the opaque passes.
+enum class MaterialAlphaMode : u8 { Opaque, Mask, Blend };
 
 /// Channels of a texture a parameter is read from.  Gb = glTF
 /// metallicRoughness (G roughness, B metallic); Rgb also covers
@@ -83,6 +90,8 @@ struct BaseMaterial {
     float                occlusionStrength = 1.0f;
     std::array<float, 3> emissive{0.0f, 0.0f, 0.0f};
     float                alphaCutoff = 0.0f; // 0 = no alpha test
+    /// glTF alphaMode: `alphaCutoff > 0` exactly when Mask (validate()); Blend is composited by the Transparency pass (F16).
+    MaterialAlphaMode    alphaMode   = MaterialAlphaMode::Opaque;
     bool                 doubleSided = false;
     /// KHR_materials_unlit (F15 closure): the surface displays base colour x base colour texture
     /// and ignores every light and every other feature.  lowerUnlit() maps it onto the engine's
@@ -149,6 +158,12 @@ struct TransmissionBlock {
     MaterialTextureRef texture = textureSlot(TextureColorSpace::Linear, TextureChannel::R);
 };
 
+/// F16 ticket 28 (decision 07 "Liquids"): where the path length of a transmissive volume comes from.  Hint: KHR_materials_volume's
+/// thickness (mesh-local) x the instance scale.  SceneDepth: a liquid -- the raster transport measures the path to the opaque surface
+/// behind the fragment (one lookup of the opaque depth copy); the volume feature is active at any thickness (featureActive).  A Phosphor
+/// description field: no glTF encoding.
+enum class ThicknessSource : u8 { Hint, SceneDepth };
+
 /// KHR_materials_volume; thickness in mesh-local units, attenuation distance
 /// in world units (+inf: no attenuation).
 struct VolumeBlock {
@@ -156,6 +171,8 @@ struct VolumeBlock {
     std::array<float, 3> attenuationColor{1.0f, 1.0f, 1.0f};
     float                attenuationDistance = DESCRIPTION_INFINITY;
     MaterialTextureRef   thicknessTexture    = textureSlot(TextureColorSpace::Linear, TextureChannel::G);
+    ThicknessSource      thicknessSource     = ThicknessSource::Hint; // F16 ticket 28: SceneDepth = a liquid
+    float                dispersion          = 0.0f; // F16 ticket 29: KHR_materials_dispersion (20 / Abbe number; 0 = none)
 };
 
 enum class SubsurfaceMode : u8 { Thin, Volumetric };
@@ -281,6 +298,12 @@ static_assert(MATERIAL_FEATURE_SPECULAR_IOR == (1u << static_cast<u32>(MaterialF
 /// whose weight is zero ("the whole layer is disabled" in the specifications),
 /// or a specular/ior block at its neutral values, does not count.
 [[nodiscard]] bool featureActive(const MaterialDescription& desc, MaterialFeature f);
+/// F16 ticket 28: the description has a volume block whose thickness source is the scene depth (a liquid).
+[[nodiscard]] bool sceneDepthThickness(const MaterialDescription& desc);
+/// F16 ticket 29 (brief 29b, the 29 merge review's finding 2): the dispersion the GPU record packs (word 17 of record 1): `dispersion`
+/// when it is finite and positive, else 0 (a glTF number past the float range, a description that failed validate()).  The support
+/// report lists the dispersion encoding exactly when it is positive, so the report and the packed word agree.
+[[nodiscard]] inline float packedDispersion(float dispersion) { return std::isfinite(dispersion) && dispersion > 0.0f ? dispersion : 0.0f; }
 
 /// One bit per active feature (see MaterialFeature).  Core-only materials
 /// give 0.
@@ -302,7 +325,8 @@ using MaterialDescriptionPtr = std::shared_ptr<const MaterialDescription>;
 
 /// Human-readable problems (empty = valid): ranges per specification and
 /// companion rules (volume needs transmission or a subsurface block, thin or
-/// volumetric; volumetric subsurface needs a volume; layer stack bounds).
+/// volumetric; volumetric subsurface needs a volume; layer stack bounds;
+/// `base.alphaCutoff > 0` exactly when `base.alphaMode` is Mask).
 /// `materialCount` (if known) bounds resolved layer material indices.
 [[nodiscard]] std::vector<std::string> validate(const MaterialDescription& desc,
                                                 u32 materialCount = ~0u);

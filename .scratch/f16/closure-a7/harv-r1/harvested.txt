@@ -1,0 +1,70 @@
+# 23 new pipeline descriptors (shaders/pipelines.mtl4-json vs build/f16-harvest-a7.noindex/r1/pipelines.before.mtl4-json)
+compute: phx_decal::material_lighting_guides{25=1,26=1,29=1}
+    runs run121,run122,run123,run124,run125,run126,run127,run128,run129,run130,run131,run132,run133,run141,run142,run143,run144,run145,run146,run147,run148
+    sources a6:f16-check/a1/dec-normal/G-guide-normal.log; a6:f16-check/a1/dec-normal/W-guide-normal.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-albedo.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-emission.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-material.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-normal.log (+58)
+compute: phx_decal::visibility_lit_resolve{25=1,26=1,29=1}
+    runs run121,run122,run123,run124,run125,run126,run127,run128,run129,run130,run131,run132,run133,run141,run142,run143,run144,run145,run146,run147,run148
+    sources a6:f16-check/a1/dec-normal/G-guide-normal.log; a6:f16-check/a1/dec-normal/W-guide-normal.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-albedo.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-emission.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-material.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-normal.log (+58)
+compute: phx_exact::visibility_resolve{21=0,22=2,25=1}
+    runs run118,run119,run120,run139,run140
+    sources a6:f16-check/a1/dec-equal-features@unlit/A-hdr.log; a6:f16-check/a1/dec-equal-features@unlit/B-hdr.log; a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/A-hdr-off.log; a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/B-hdr.log; a6:f16-check/a1/decal-features-unlit-temporal/A-hdr.log; a6:f16-check/a1/decal-features-unlit-temporal/B-hdr.log (+6)
+compute: phx_exact::visibility_resolve{21=1,22=2,25=1}
+    runs run118,run119,run120,run139,run140
+    sources a6:f16-check/a1/dec-equal-features@unlit/A-hdr.log; a6:f16-check/a1/dec-equal-features@unlit/B-hdr.log; a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/A-hdr-off.log; a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/B-hdr.log; a6:f16-check/a1/decal-features-unlit-temporal/A-hdr.log; a6:f16-check/a1/decal-features-unlit-temporal/B-hdr.log (+6)
+compute: phx_exact::visibility_resolve{21=2,22=2,25=1}
+    runs run118,run119,run120,run139,run140
+    sources a6:f16-check/a1/dec-equal-features@unlit/A-hdr.log; a6:f16-check/a1/dec-equal-features@unlit/B-hdr.log; a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/A-hdr-off.log; a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/B-hdr.log; a6:f16-check/a1/decal-features-unlit-temporal/A-hdr.log; a6:f16-check/a1/decal-features-unlit-temporal/B-hdr.log (+6)
+compute: phx_exact::visibility_resolve{21=3,22=2,25=1}
+    runs run118,run119,run120,run139,run140
+    sources a6:f16-check/a1/dec-equal-features@unlit/A-hdr.log; a6:f16-check/a1/dec-equal-features@unlit/B-hdr.log; a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/A-hdr-off.log; a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/B-hdr.log; a6:f16-check/a1/decal-features-unlit-temporal/A-hdr.log; a6:f16-check/a1/decal-features-unlit-temporal/B-hdr.log (+6)
+compute: phx_exact_decal::visibility_lit_resolve{22=2,24=4098,25=1,29=1}
+    runs run134,run135,run136,run137,run138
+    sources a6:f16-check/a1/decal-features-binned/BN-guide-albedo.log; a6:f16-check/a1/decal-features-binned/BN-hdr.log; a6:f16-check/a1/decal-features-binned@guides/BN-guide-emission.log; a6:f16-check/a1/decal-features-binned@guides/BN-guide-material.log; a6:f16-check/a1/decal-features-binned@guides/BN-guide-normal.log; script decal-features-binned/BN-guide-albedo.log (+4)
+compute: phx_exact_decal::visibility_lit_resolve{24=4096,25=1,29=1}
+    runs run134,run135,run136,run137,run138
+    sources a6:f16-check/a1/decal-features-binned/BN-guide-albedo.log; a6:f16-check/a1/decal-features-binned/BN-hdr.log; a6:f16-check/a1/decal-features-binned@guides/BN-guide-emission.log; a6:f16-check/a1/decal-features-binned@guides/BN-guide-material.log; a6:f16-check/a1/decal-features-binned@guides/BN-guide-normal.log; script decal-features-binned/BN-guide-albedo.log (+4)
+compute: visibility_resolve{21=0,25=1,26=1}
+    runs run004,run005,run006,run007,run008,run009
+    sources a6:rows/23/23.2/r1/lit-textured-alpha1.log; a6:rows/23/23.2/r1/lit-textured-alpha1_tt-twin_1.log; a6:rows/23/23.2/r1/lit-textured-opaque.log; key lit-textured-alpha1; key lit-textured-alpha1_tt-twin_1; key lit-textured-alpha1_xf-candidate_1 (+3)
+compute: visibility_resolve{21=1,25=1,26=1}
+    runs run004,run005,run006,run007,run008,run009
+    sources a6:rows/23/23.2/r1/lit-textured-alpha1.log; a6:rows/23/23.2/r1/lit-textured-alpha1_tt-twin_1.log; a6:rows/23/23.2/r1/lit-textured-opaque.log; key lit-textured-alpha1; key lit-textured-alpha1_tt-twin_1; key lit-textured-alpha1_xf-candidate_1 (+3)
+compute: visibility_resolve{21=2,25=1,26=1}
+    runs run004,run005,run006,run007,run008,run009
+    sources a6:rows/23/23.2/r1/lit-textured-alpha1.log; a6:rows/23/23.2/r1/lit-textured-alpha1_tt-twin_1.log; a6:rows/23/23.2/r1/lit-textured-opaque.log; key lit-textured-alpha1; key lit-textured-alpha1_tt-twin_1; key lit-textured-alpha1_xf-candidate_1 (+3)
+compute: visibility_resolve{21=3,25=1,26=1}
+    runs run004,run005,run006,run007,run008,run009
+    sources a6:rows/23/23.2/r1/lit-textured-alpha1.log; a6:rows/23/23.2/r1/lit-textured-alpha1_tt-twin_1.log; a6:rows/23/23.2/r1/lit-textured-opaque.log; key lit-textured-alpha1; key lit-textured-alpha1_tt-twin_1; key lit-textured-alpha1_xf-candidate_1 (+3)
+mesh: transparency_lit_csm_fs{22=1,25=1,28=9} + transparency_mesh{} + transparency_object{}
+    runs run000,run001
+    sources key fog-pane@csm-fog; key fog-pane@csm-fog@fog-opaque-depth
+mesh: transparency_lit_fs_vc{22=1,25=1,27=1,28=9} + transparency_mesh_vc{} + transparency_object{}
+    runs run010,run011,run012
+    sources a6:rows/23/23.2/r1/vc-unlit-blend@alpha1.log; key vc-unlit-blend@alpha1; key vc-unlit-blend_alpha_0.5; key vc-unlit-blend_alpha_0.5@overflow-opaque
+mesh: visibility_alpha_tt_fs{} + visibility_mesh{} + visibility_object_alpha{}
+    runs run004,run005,run006,run007,run008,run009
+    sources a6:rows/23/23.2/r1/lit-textured-alpha1.log; a6:rows/23/23.2/r1/lit-textured-alpha1_tt-twin_1.log; a6:rows/23/23.2/r1/lit-textured-opaque.log; key lit-textured-alpha1; key lit-textured-alpha1_tt-twin_1; key lit-textured-alpha1_xf-candidate_1 (+3)
+render: forward_fs{0=1,1=False,2=0,25=1,26=1} + forward_vs{}
+    runs run121,run122,run123,run124,run125,run126,run127,run128,run129,run130,run131,run132,run133,run141,run142,run143,run144,run145,run146,run147,run148
+    sources a6:f16-check/a1/dec-normal/G-guide-normal.log; a6:f16-check/a1/dec-normal/W-guide-normal.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-albedo.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-emission.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-material.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-normal.log (+58)
+render: forward_fs{0=7,1=False,2=0,22=1,25=1} + forward_vs{}
+    runs run002,run003
+    sources a6:rows/23/23.2/r1/lit-features-alpha1.log; a6:rows/23/23.2/r1/lit-features-opaque.log; key lit-features-alpha1; key lit-features-opaque
+render: forward_fs{0=7,1=False,2=0,25=1,26=1} + forward_vs{}
+    runs run004,run005,run006,run007,run008,run009
+    sources a6:rows/23/23.2/r1/lit-textured-alpha1.log; a6:rows/23/23.2/r1/lit-textured-alpha1_tt-twin_1.log; a6:rows/23/23.2/r1/lit-textured-opaque.log; key lit-textured-alpha1; key lit-textured-alpha1_tt-twin_1; key lit-textured-alpha1_xf-candidate_1 (+3)
+render: forward_surface_fs{22=2,25=1} + forward_surface_vs{}
+    runs run120
+    sources a6:f16-check/a1/dec-equal-features@unlit/control-decals-off/A-hdr-off.log; script dec-equal-features@unlit/control-decals-off/A-hdr-off.log
+render: phx_decal::forward_di_receiver_guide_fs{25=1,26=1,29=1} + phx_decal::forward_surface_vs{}
+    runs run121,run122,run123,run124,run125,run126,run127,run128,run129,run130,run131,run132,run133,run141,run142,run143,run144,run145,run146,run147,run148
+    sources a6:f16-check/a1/dec-normal/G-guide-normal.log; a6:f16-check/a1/dec-normal/W-guide-normal.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-albedo.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-emission.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-material.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-normal.log (+58)
+render: phx_decal::forward_surface_lit_fs{25=1,26=1,29=1} + phx_decal::forward_surface_vs{}
+    runs run121,run122,run123,run124,run125,run126,run127,run128,run129,run130,run131,run132,run133,run141,run142,run143,run144,run145,run146,run147,run148
+    sources a6:f16-check/a1/dec-normal/G-guide-normal.log; a6:f16-check/a1/dec-normal/W-guide-normal.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-albedo.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-emission.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-material.log; a6:f16-check/a1/dec-overflow-normal_rig_decal-normal-plane/M-guide-normal.log (+58)
+render: transparency_lit_csm_fs{22=1,25=1,28=9} + transparency_vs{22=1,25=1,28=9}
+    runs run000,run001
+    sources key fog-pane@csm-fog; key fog-pane@csm-fog@fog-opaque-depth
+render: transparency_lit_fs_vc{22=1,25=1,27=1,28=9} + transparency_vs_vc{22=1,25=1,27=1,28=9}
+    runs run010,run011,run012
+    sources a6:rows/23/23.2/r1/vc-unlit-blend@alpha1.log; key vc-unlit-blend@alpha1; key vc-unlit-blend_alpha_0.5; key vc-unlit-blend_alpha_0.5@overflow-opaque

@@ -21,6 +21,15 @@ struct ReflectionProbeBounds {glm::vec3 minimum,maximum;};
 [[nodiscard]] std::optional<ReflectionProbeBounds> reflectionProbeWorldBounds(
     std::span<const GPUInstance>,std::span<const MeshLocalBounds>,std::span<const float> worldMatrices,
     std::span<const u32> selection={});
+// F16 battery (attempt 4): a probe box needs a positive extent on every axis
+// (validReflectionProbe), but a flat scene (one plane of quads) has none on its
+// normal axis, and the per-frame capture matrices then threw "invalid probe
+// capture" even with reflections off. An axis whose maximum is not above its
+// minimum is widened by ReflectionProbeMinHalfExtent on each side (one float
+// step if that rounds away); every other axis is returned bit for bit, so a
+// box that was valid before is unchanged.
+inline constexpr float ReflectionProbeMinHalfExtent=.05f;
+[[nodiscard]] ReflectionProbeBounds reflectionProbePlacementBox(ReflectionProbeBounds);
 [[nodiscard]] bool validReflectionProbe(const GPUReflectionProbe&);
 // F13.5: 1 inside the projection box (receivers on its faces included),
 // fading linearly to 0 at blendDistance outside it, where the declared

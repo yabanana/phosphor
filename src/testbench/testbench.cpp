@@ -3,6 +3,9 @@
 #include "testbench/reflection_validation.h"
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
+#include "testbench/transparency_validation.h"
+#include "testbench/particle_validation.h"
+#include "testbench/decal_validation.h"
 #include "testbench/transmissive_shadow_validation.h"
 #include "testbench/glass_receiver_validation.h"
 #include "testbench/chess_fixture.h"
@@ -63,6 +66,9 @@ std::unique_ptr<TestBench> createTestBench(TestBenchType type, const TestBenchPa
             if(TerrainFixture::validScenario(params.materialScenario))return std::make_unique<TerrainFixture>(params.materialScenario, params.terrainTexturesPath);
             if(ChessFixture::validScenario(params.materialScenario))return std::make_unique<ChessFixture>(params.materialScenario, params.scenePath, params.materialOverridesPath);
             if(TransmissionValidation::validScenario(params.materialScenario))return std::make_unique<TransmissionValidation>(params.materialScenario, params.transmissionMotion);
+            if(TransparencyValidation::validScenario(params.materialScenario))return std::make_unique<TransparencyValidation>(params.materialScenario, params.oitOrder, params.materialToggleEvery, params.runUpdates);
+            if(ParticleValidation::validScenario(params.materialScenario))return std::make_unique<ParticleValidation>(params.materialScenario);
+            if(DecalValidation::validScenario(params.materialScenario))return std::make_unique<DecalValidation>(params.materialScenario, params.materialToggleEvery);
             if(TransmissiveShadowValidation::validScenario(params.materialScenario))return std::make_unique<TransmissiveShadowValidation>(params.materialScenario);
             if(GlassReceiverValidation::validScenario(params.materialScenario))return std::make_unique<GlassReceiverValidation>(params.materialScenario);
             if(!params.materialScenario.empty()){auto bench=std::make_unique<MaterialValidation>(params.materialScenario, params.materialToggleEvery);bench->setMotion(params.materialMotion);return bench;}

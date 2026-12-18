@@ -23,6 +23,7 @@ import sys
 import time
 
 POLL_SECONDS = 60
+FULL_PERCENT = 90  # at or above, a gated rest on external power skips its fixed sleep
 
 
 def _signed(value):
@@ -53,10 +54,19 @@ def read():
             "load_w": int(values["SystemLoad"]) / 1000.0 if "SystemLoad" in values else None}
 
 
-def rest(work_seconds=0.0, ratio=0.0, low=None, high=None, gain=None, cap=90, log=sys.stderr):
+def rest(work_seconds=0.0, ratio=0.0, low=None, high=None, gain=None, cap=90, log=sys.stderr, skip_when_charged=False):
     """Sleep ratio*work_seconds, then wait for the battery gate and the recharge break."""
     pause = max(0.0, ratio * work_seconds)
     before = read()
+    # The rest lets the battery recharge (a GPU-bound job can draw more than the adapter gives: -36 W at 79 W load on the
+    # device, 2026-12-17).  With a gate (`low`), on external power and at FULL_PERCENT or more there is little left to store, so
+    # the fixed sleep is skipped (F16 battery 7c: ~1.4 h of pauses).  Only the command form skips (the battery's pause steps);
+    # module callers and `--keep-rest` (tools/f16_costs.py: the rest before a timing window is also a cool-down) keep it.  The gate below still waits whenever the charge falls
+    # under `low` or the adapter is pulled.
+    skipped = bool(skip_when_charged and pause and before and low is not None and before["external"]
+                   and before["percent"] >= max(FULL_PERCENT, low, high if high is not None else low))
+    if skipped:
+        pause = 0.0
     if pause > 0:
         time.sleep(pause)
     status = read()
@@ -73,7 +83,7 @@ def rest(work_seconds=0.0, ratio=0.0, low=None, high=None, gain=None, cap=90, lo
         time.sleep(POLL_SECONDS)
         waited += POLL_SECONDS
         status = read()
-    record = {"rest_seconds": round(pause, 1), "battery_wait_seconds": waited, "target_percent": target,
+    record = {"rest_seconds": round(pause, 1), "rest_skipped_charged": skipped, "battery_wait_seconds": waited, "target_percent": target,
               "battery_before": before, "battery_after": status}
     print(json.dumps(record), file=log, flush=True)
     return record
@@ -87,11 +97,13 @@ def main(argv=None):
     parser.add_argument("--gain", type=int, help="recharge break: wait until the charge rose by this many points")
     parser.add_argument("--cap", type=int, default=90, help="upper bound of the recharge break target")
     parser.add_argument("--status", action="store_true", help="print the battery status and exit")
+    parser.add_argument("--keep-rest", action="store_true",
+                        help=f"sleep --rest even on external power at {FULL_PERCENT}%% or more (a cool-down before a timing window)")
     args = parser.parse_args(argv)
     if args.status:
         print(json.dumps(read()))
         return 0
-    rest(args.rest, 1.0, args.low, args.high, args.gain, args.cap, sys.stdout)
+    rest(args.rest, 1.0, args.low, args.high, args.gain, args.cap, sys.stdout, skip_when_charged=not args.keep_rest)
     return 0
 
 

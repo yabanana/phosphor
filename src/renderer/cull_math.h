@@ -42,13 +42,13 @@
 // and the GPU check accept a flip only inside |margin| < CULL_BAND.
 // ---------------------------------------------------------------------------
 
+#include "renderer/fp_strict.h"
 #include "renderer/gpu_types.h"
 
 #ifdef __METAL_VERSION__
 #define PHOSPHOR_CULL_FN static __attribute__((unused))
 #define PHOSPHOR_DEV device
 #define PHOSPHOR_CONSTANT_AS constant
-#define PHOSPHOR_FP_STRICT _Pragma("METAL fp contract(off)") _Pragma("clang fp reassociate(off)")
 #define PHOSPHOR_SQRT(x) metal::precise::sqrt(x)
 #define PHOSPHOR_MAX(a, b) metal::max((a), (b))
 #define PHOSPHOR_ABS(a) metal::fabs(a)
@@ -59,7 +59,6 @@
 #define PHOSPHOR_CULL_FN inline
 #define PHOSPHOR_DEV
 #define PHOSPHOR_CONSTANT_AS
-#define PHOSPHOR_FP_STRICT _Pragma("clang fp contract(off)")
 #define PHOSPHOR_SQRT(x) std::sqrt(x)
 #define PHOSPHOR_MAX(a, b) std::max((a), (b))
 #define PHOSPHOR_ABS(a) std::fabs(a)

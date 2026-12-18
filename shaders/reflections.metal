@@ -413,7 +413,7 @@ kernel void REFL_KERNEL(reflection_ssr)(constant GPUReflectionParams& p [[buffer
 }
 
 // F15 ticket 24: the base reflection_rt serves a scene without material features (no transmissive material), so it traces with the 16-byte
-// RtPayloadLite and links rt_alpha_lite (shadow rays of the secondary hits: transmittance 1, exact there); the 124-byte payload slowed every
+// RtPayloadLite and links rt_alpha_lite (shadow rays of the secondary hits: transmittance 1, exact there); the full RtPayload slowed every
 // traversal of the pass, multiplied by the back-face continuation (26fe229).  The lobe kernels keep RtPayload (glass needs the transmittance).
 #ifdef PHOSPHOR_REFL_LOBE
 typedef RtPayload ReflectionRtPayload;

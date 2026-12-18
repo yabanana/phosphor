@@ -11,7 +11,7 @@ import f15_corpus as c  # noqa: E402
 import f15_corpus_page as page  # noqa: E402
 
 LOG = """[INFO] [2026-11-14 10:00:00] x.cpp:1: hello
-[WARN] [2026-11-14 10:00:00] /a/src/scene/gltf_loader.cpp:433: glTF BLEND material rendered opaque until F16 transparency is implemented
+[WARN] [2026-11-14 10:00:00] /a/src/scene/gltf_loader.cpp:355: Primitive in mesh 'Label' has no POSITION attribute, skipping
 2026-11-14 11:01:29.137 phosphor[29722:8568902] Render Command Encoder Set Depth Stencil State Validation.
 Redundant call to setDepthStencilState.
 2026-11-14 11:01:29.137 phosphor[29722:8568902] Render Command Encoder Set Viewport Validation
@@ -30,7 +30,7 @@ class LogTest(unittest.TestCase):
         self.assertEqual(scan["validation_failures"], [])
         self.assertEqual(scan["known_notices"]["Redundant call to setViewport."], 1)
         self.assertEqual(len(scan["loader_messages"]), 1)
-        self.assertIn("BLEND", scan["loader_messages"][0])
+        self.assertIn("has no POSITION attribute, skipping", scan["loader_messages"][0])  # F16 ticket 43 (R03)
 
     def test_an_unknown_error_or_validation_failure_is_not_swallowed(self):
         scan = c.scan_log(LOG + "[ERROR] [t] /a/src/platform/metal/x.cpp:9: boom\nfailed assertion `Draw Errors Validation'\n")
@@ -89,7 +89,15 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(audit["material_extensions"], {"KHR_materials_clearcoat": 1})
         self.assertEqual(audit["texture_transform_uses"], 2)
         self.assertEqual(audit["images"], ["png", "jpg"])
+        self.assertEqual(audit["alpha_modes"], ["OPAQUE", "OPAQUE"])  # F16 ticket 43
         self.assertFalse(c.audit_model(self.corpus, "ToyCar")["present"])
+
+    def test_static_audit_returns_the_alpha_mode_of_every_material(self):  # F16 ticket 43
+        folder = self.corpus / "DiffuseTransmissionTest" / "glTF"
+        folder.mkdir(parents=True)
+        (folder / "DiffuseTransmissionTest.gltf").write_text(json.dumps({
+            "asset": {"version": "2.0"}, "materials": [{}, {"alphaMode": "BLEND"}, {"alphaMode": "MASK", "alphaCutoff": 0.3}, {"alphaMode": "OPAQUE"}]}))
+        self.assertEqual(c.audit_model(self.corpus, "DiffuseTransmissionTest")["alpha_modes"], ["OPAQUE", "BLEND", "MASK", "OPAQUE"])
 
     def test_missing_corpus_exits_2(self):
         self.assertEqual(c.main(["--static", "--corpus", str(self.corpus / "absent"), "--out", str(self.corpus / "out")]), 2)
@@ -123,6 +131,78 @@ class PageTest(unittest.TestCase):
     def test_page_refuses_tracked_folders(self):
         with self.assertRaises(SystemExit):
             page.main(["--run", str(c.REPO), "--corpus", str(c.REPO), "--page", str(c.REPO / "docs/page")])
+
+
+# F16 ticket 06 (OIT review m8): the repeatable --engine-arg of the corpus runner, needed by the `--transparency off` identity runs.
+class EngineArgTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = pathlib.Path(self.tmp.name)
+        corpus = self.folder / "corpus" / "ClearCoatTest" / "glTF"
+        corpus.mkdir(parents=True)
+        (corpus / "ClearCoatTest.gltf").write_text("{}")
+        self.corpus = self.folder / "corpus"
+        self.binary = self.folder / "phosphor"
+        self.binary.write_text("not a renderer")
+
+    def argv(self, **kwargs):
+        return c.capture_command(pathlib.Path("/b/phosphor"), self.corpus, "ClearCoatTest", pathlib.Path("/o"), **kwargs)
+
+    def test_without_engine_args_the_argv_is_today_s(self):
+        gltf = str(self.corpus / "ClearCoatTest" / "glTF" / "ClearCoatTest.gltf")
+        today = ["/b/phosphor", "--bench", "4", "--scene", gltf, "--corpus-rig", "0,0",
+                 "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir",
+                 "--gi", "off", "--reflections", "rt", "--ao", "off", "--lighting-denoise", "custom",
+                 "--post", "--tonemap", "aces", "--upscaler", "native", "--resolution", "1024x768",
+                 "--warmup", "48", "--frames", "48", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing",
+                 "--pipeline-sync",
+                 "--capture", "/o/engine.png", "--report", "/o/report.json"]
+        self.assertEqual(self.argv(), today)
+        self.assertEqual(self.argv(engine_args=()), today)
+
+    def test_engine_args_sit_right_before_capture(self):
+        plain = self.argv()
+        command = self.argv(engine_args=["--transparency", "off"])
+        at = command.index("--capture")
+        self.assertEqual(command[at - 2:at], ["--transparency", "off"])
+        self.assertEqual(command[at - 3], "--pipeline-sync")
+        self.assertEqual(command[:at - 2] + command[at:], plain)
+        validation = self.argv(validation=True, engine_args=["--transparency", "off"])
+        self.assertEqual(validation[-1], "--no-pipeline-archive")
+        self.assertGreater(validation.index("--no-pipeline-archive"), validation.index("--report"))
+
+    def test_parser_collects_the_repeatable_option(self):
+        parser = c.build_parser()
+        self.assertEqual(parser.parse_args(["--run"]).engine_arg, [])
+        args = parser.parse_args(["--run", "--engine-arg=--transparency", "--engine-arg=off"])
+        self.assertEqual(args.engine_arg, ["--transparency", "off"])
+
+    def test_the_summary_records_the_engine_args(self):
+        import types
+        out = self.folder / "summary.json"
+        c.write_summary(out, [], types.SimpleNamespace(binary=self.binary, engine_arg=["--transparency", "off"]))
+        self.assertEqual(json.loads(out.read_text())["engine_args"], ["--transparency", "off"])
+        c.write_summary(out, [], types.SimpleNamespace(binary=self.binary, engine_arg=[]))
+        self.assertEqual(json.loads(out.read_text())["engine_args"], [])
+
+    def test_run_models_forwards_the_engine_args_to_run_one(self):
+        import types
+        seen = []
+
+        def fake_run_one(binary, corpus, name, folder, timeout, validation=False, harvest=None, engine_args=()):
+            seen.append((name, list(engine_args)))
+            return {"model": name, "status": "rendered", "reason": None}
+
+        original_run_one, original_ps = c.run_one, c.running_gpu_processes
+        c.run_one, c.running_gpu_processes = fake_run_one, lambda ps_output=None: []
+        self.addCleanup(setattr, c, "run_one", original_run_one)
+        self.addCleanup(setattr, c, "running_gpu_processes", original_ps)
+        args = types.SimpleNamespace(corpus=self.corpus, out=self.folder / "out", binary=self.binary, gpu_lock=self.folder / "gpu.lock",
+                                     wait_busy_minutes=0, timeout=1.0, engine_arg=["--transparency", "off"])
+        records = c.run_models(args, ["ClearCoatTest"], "run")
+        self.assertEqual(seen, [("ClearCoatTest", ["--transparency", "off"])])
+        self.assertEqual(records[0]["status"], "rendered")
 
 
 if __name__ == "__main__":

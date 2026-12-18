@@ -210,6 +210,8 @@ TEST_CASE("F15.3 the bench and the runner (tools/f15_check.py) list the same sce
     for (auto name : TransmissionValidation::scenarios()) bench.insert(std::string(name));
     // F15.3 tickets 14/15: so are the transmissive-shadow scenarios.
     for (auto name : TransmissiveShadowValidation::scenarios()) bench.insert(std::string(name));
+    // F16 ticket 18a: the blended rigs are blendedScenarios(); only coverage-shadow-panes-sun has a reference key (brief 18a1 R5).
+    for (auto name : TransmissiveShadowValidation::blendedScenarios()) if (std::string_view(name) == "coverage-shadow-panes-sun") bench.insert(std::string(name));
     CHECK(runner == bench);
 }
 

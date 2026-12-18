@@ -1,0 +1,3 @@
+epoch-clean exit 0
+epoch-control exit 1
+epoch-patched exit 1

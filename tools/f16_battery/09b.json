@@ -1,0 +1,25 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "09b",
+  "procedure_sha256": "5f77104eee9c6125f4543f3ead50abd35cb09e38d34a2887f7ae792d62c5dfab",
+  "gates": {},
+  "steps": [
+    {
+      "id": "09b.a1",
+      "anchor": "Final battery (W5-R2), on the part-A merge build or any later one",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "row18",
+      "keys": ["oit-planes-4"],
+      "require": ["Pipeline Transparency lit: imageblock sample length declared 56, reported 56"],
+      "why": ".scratch/f16/briefs/09b.md:883-885 a declared scene (oit-planes-4, product run) logs the unlit imageblock line 56 / 56; the row-18 run of the key is the product run on the final binary. Battery attempt 4 (2026-12-04): 14a (54420584) replaced 09b's 'Transparency unlit' mesh pipeline of the transparent stream by 'Transparency lit' (src/renderer/transparency_pass_rules.h), so the final tree logs that name; the stale pattern found nothing."
+    },
+    {
+      "id": "09b.a2",
+      "anchor": "the CPU archive build (`phosphor_archive`",
+      "class": "merge-time",
+      "why": ".scratch/f16/briefs/09b.md:885-886 the CPU archive build (phosphor_archive, metal-tt over the metallib with the new module) is a build step done at the merge; the final battery's rows 1 and 25 rebuild the archive"
+    }
+  ]
+}

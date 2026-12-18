@@ -1,0 +1,22 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "18b1",
+  "procedure_sha256": "f1e6b62a5860b8ec290425bc3e0bfe76197082132e4593dbfb49a47eb3e9cc40",
+  "gates": {},
+  "steps": [
+    {
+      "id": "18b1.a1",
+      "anchor": "(W5-R2, after 18b's merge), through the lock",
+      "class": "row",
+      "why": "row 18's partition runs one --only per key of tools/f16_keys/18b.py, 18b1.md:351-354",
+      "row": 18
+    },
+    {
+      "id": "18b1.a2",
+      "anchor": "(W5-R2, after 18b's merge), through the lock",
+      "class": "row",
+      "why": "row 8 runs the stand-alone tools/f15_check.py coverage-shadow-panes-sun@csm, 18b1.md:353-354",
+      "row": 8
+    }
+  ]
+}

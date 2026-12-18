@@ -10,11 +10,12 @@
 // ENCODINGS handled without a feature of their own (emissive_strength,
 // texture_transform), plus the extensions the loader does not understand.
 // Printed as a `MATERIALS` log line (per-material detail at debug level) and
-// written into the benchmark report JSON (`phosphor.materials.v2`).  Portable.
+// written into the benchmark report JSON (`phosphor.materials.v3`).  Portable.
 
 #include "core/types.h"
 #include "renderer/material_description.h"
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,16 @@ struct MaterialSupportTable {
     FeatureSupportEntry textureTransformPerSlot; // F15.1 (ticket 22): per-slot transforms evaluated on the GPU
     FeatureSupportEntry punctualLights;     // KHR_lights_punctual (asset level, imported by the loader; spot falloff declared)
     FeatureSupportEntry unlit;              // KHR_materials_unlit (lowered onto the emission path, F15 closure)
+    // F16 (ticket 03): declared approximations of the transparency, particle and decal systems, `;`-separated ids.  Named members, not
+    // `MaterialFeature` values (those mirror GPU constants).  Listed per material by 06 (alphaBlend), 24 (rasterTransport), 29 (dispersion).
+    FeatureSupportEntry alphaBlend;
+    FeatureSupportEntry rasterTransport;
+    FeatureSupportEntry dispersion;
+    /// Systems that are not materials: reported in the `"systems"` array of the materials JSON and in the report objects.
+    struct Systems {
+        FeatureSupportEntry particles;
+        FeatureSupportEntry decals;
+    } systems;
 };
 
 /// The table of this build.
@@ -66,6 +77,7 @@ struct FeatureSupport {
     std::string  approximation; // named approximation id (Approximated only)
     std::string  source;        // extension name(s) or "material-description-file"
     InputLabel   label = InputLabel::Ratified;
+    std::string  transport;     // F16 ticket 24: "rt" | "probes" | "raster" for the transmission feature of a run, empty otherwise
 };
 
 struct MaterialSupportReport {
@@ -99,5 +111,13 @@ struct MaterialSupportReport {
 /// JSON object for the benchmark report (`materials` section).
 [[nodiscard]] std::string supportToJson(const std::vector<MaterialSupportReport>& materials,
                                         const std::vector<std::string>& assetUnknownExtensions);
+
+/// F16 ticket 24: a copy of `reports` with the transport of each valid report's "transmission" feature: "raster" when routed[i] != 0
+/// (its approximation becomes table.rasterTransport's ids), else `unrouted` (the F15 transport of the run, "rt" or "probes").  Other
+/// features, invalid reports and indices at or beyond routed.size() are copied unchanged.
+/// F16 ticket 29: the report's "dispersion" encoding (buildSupportReport) gets the same transport.
+[[nodiscard]] std::vector<MaterialSupportReport> withTransmissionTransport(const std::vector<MaterialSupportReport>& reports,
+                                                                           std::span<const u8> routed, const std::string& unrouted,
+                                                                           const MaterialSupportTable& table = currentSupportTable());
 
 } // namespace phosphor

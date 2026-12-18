@@ -15,6 +15,10 @@ import sys
 from run_checked import run_checked
 
 
+class SkipPane(Exception):
+    """--no-pane: raised before ticket 20b's pane entry."""
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build',type=Path,default=Path('build'))
@@ -22,7 +26,14 @@ def main():
     parser.add_argument('--quality',action='store_true')
     parser.add_argument('--quality-only',action='store_true')
     parser.add_argument('--context-quality',action='store_true',help='exposure and per-view DRS clips')
+    # F16 battery attempt 5 (20a.c4 / c5): history-1 fails on the F15 base build too, and its RuntimeError stopped every later case,
+    # so the final-vs-base state comparison (20a.c6) covered nothing past it.  --keep-going records a failed run and goes on (exit 1
+    # at the end as before); --no-pane leaves out ticket 20b's pane entry, which a binary without the pane-room scenario (the F15
+    # base) cannot run and which gate 20B1-F7F8 measures on its own.  Both are additive (gate 20B1-F7F8-ADDITIVE).
+    parser.add_argument('--keep-going',action='store_true',help='record a failed run and go on; summary.json lists every case')
+    parser.add_argument('--no-pane',action='store_true',help="leave out ticket 20b's pane entry (not with --context-quality)")
     args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
+    if args.no_pane and args.context_quality:parser.error('--no-pane stops before the --context-quality cases')
     app=str(args.build/'phosphor')
     common=['--offscreen','--no-ui','--no-vsync','--fixed-timestep','--warmup','0']
     results=[]
@@ -30,10 +41,28 @@ def main():
         env=os.environ.copy()
         for key in ('MTL_DEBUG_LAYER','MTL_SHADER_VALIDATION','MTL_DEBUG_LAYER_WARNING_MODE'):env.pop(key,None)
         if validation:env.update(MTL_DEBUG_LAYER='1',MTL_SHADER_VALIDATION='1',MTL_DEBUG_LAYER_WARNING_MODE='nslog')
-        result=run_checked([app,*common,*flags],args.out/(name+'.log'),expected=expected,required=required,env=env,timeout=120)
+        # F16 closure decision D1: a shader-validated run passes --no-pipeline-archive (archive lookups are rejected under shader
+        # validation) and --pipeline-sync (its captures, compared exactly below, come from final pipelines, never from a validated
+        # compile still running); the unvalidated runs (clips, held-out views) are unchanged.
+        sv=['--no-pipeline-archive','--pipeline-sync'] if validation else []
+        result=run_checked([app,*common,*flags,*sv],args.out/(name+'.log'),expected=expected,required=required,env=env,timeout=120)
         results.append({'name':name,'passed':result['passed'],'status':name+'.log.status.json'})
         print(('PASS' if result['passed'] else 'FAIL')+': '+name,flush=True)
         if not result['passed']:raise RuntimeError(str(result['failures']))
+    if args.keep_going:
+        strict_run=run
+        def run(name, flags, expected=0, required=(), validation=True):
+            try:strict_run(name,flags,expected,required,validation)
+            except RuntimeError:pass  # its result is already in results (passed false) and FAIL is printed
+    # F16 closure (F78): the bench-1 temporal cases whose scene has constant base-model materials must check at least one analytic
+    # guide sample, like history-1/2/3 (a case whose samples are all skipped would otherwise pass without comparing the guides).
+    # adaptive (the analytic comparison is off under adaptive shading) and alpha (every Sponza material is textured) have none by
+    # design.  Additive (gate 20B1-F7F8-ADDITIVE): a wrapper, the case lines stay as they are.
+    ANALYTIC_GUIDE_CASES=('apple9','tile-guides','exposure')
+    unchecked_run=run
+    def run(name, flags, expected=0, required=(), validation=True):
+        if name in ANALYTIC_GUIDE_CASES:required=(*required,'analytic guides [1-9]')
+        unchecked_run(name,flags,expected,required,validation)
     def compare(name,left,right,tolerance=0):
         result=subprocess.run([str(args.build/'image_diff'),str(left),str(right),'--tolerance',str(tolerance)],text=True,capture_output=True)
         (args.out/(name+'.txt')).write_text(result.stdout+result.stderr)
@@ -140,6 +169,38 @@ def main():
                 negative=measure(clips['reference'],clips['temporal'],thresholds,lag=3,spatial_control=clips['control'])
                 (args.out/f'negative-quality-b{bench}.json').write_text(json.dumps(negative,indent=2)+'\n')
                 results.append({'name':f'negative-quality-b{bench}','passed':not negative['passed']})
+            if args.no_pane:raise SkipPane()
+            # F16 ticket 20b: the blended-pane entry -- 20a's pane-room (unlit blended panes over an opaque lit room) with the MetalFX
+            # temporal scaler and ticket 20a's reactive mask; reference / control / temporal as benches 1 and 4 (no adaptive or tile
+            # variant: they exercise opaque resolve variants), the same thresholds, cuts and lag-3 negative.  Ticket 03's reactive-off
+            # and reactive-limit-1 controls are measured and reported beside it (decision 04, owner item B2), never gated.
+            pane=['--bench','2','--scene','procedural','--material-scenario','pane-room','--render-path','visibility',
+                  '--geometry-path','mesh','--transparency','on']
+            clips={}
+            for variant,flags in (
+                ('reference',['--upscaler','native','--reference-scale','4']),
+                ('control',['--upscaler','temporal','--render-scale','.75','--debug-upscaler-reset']),
+                ('temporal',['--upscaler','temporal','--render-scale','.75']),
+                ('reactive-off',['--upscaler','temporal','--render-scale','.75','--debug-transparency-corrupt','reactive-off']),
+                ('reactive-limit-1',['--upscaler','temporal','--render-scale','.75','--debug-transparency-corrupt','reactive-limit-1'])):
+                name=f'clip-pane-{variant}';clips[variant]=args.out/name
+                run(name,[*pane,'--frames','480','--resolution','320x180','--post','--temporal-script','--no-gpu-timing',*flags,
+                    '--capture-sequence',str(clips[variant]),'--report',str(clips[variant]/'report.json')],validation=False)
+            for variant in ('temporal','reactive-off','reactive-limit-1'):
+                name=f'quality-pane-{variant}'
+                result=measure(clips['reference'],clips[variant],thresholds,cuts=(119,239,359),spatial_control=clips['control'])
+                result.update(thresholds=thresholds,reference=str(clips['reference']),candidate=str(clips[variant]),
+                              spatial_control=str(clips['control']))
+                (args.out/(name+'.json')).write_text(json.dumps(result,indent=2)+'\n')
+                contact_sheet(clips['reference'],clips[variant],args.out/(name+'.png'),[60,119,240,280,359,420])
+                entry={'name':name,'passed':result['passed'],'metrics':result['metrics']}
+                if variant!='temporal':entry['report_only']=True
+                results.append(entry)
+                if variant=='temporal':print(('PASS' if result['passed'] else 'FAIL')+': '+name,flush=True)
+                else:print('REPORT ('+('met' if result['passed'] else 'missed')+'): '+name,flush=True)
+            negative=measure(clips['reference'],clips['temporal'],thresholds,lag=3,spatial_control=clips['control'])
+            (args.out/'negative-quality-pane.json').write_text(json.dumps(negative,indent=2)+'\n')
+            results.append({'name':'negative-quality-pane','passed':not negative['passed']})
         if args.context_quality:
             from temporal_check import measure,contact_sheet
             thresholds=json.loads(Path('tools/testdata/temporal_thresholds.json').read_text())
@@ -162,8 +223,9 @@ def main():
                 contact_sheet(clips['reference'],clips['temporal'],args.out/(case+'-quality.png'),[29,30,59,60,119,150])
                 results.append({'name':case+'-quality','passed':result['passed'],'metrics':result['metrics']})
                 print(('PASS' if result['passed'] else 'FAIL')+': '+case+'-quality',flush=True)
+    except SkipPane:pass  # --no-pane: the pane entry and everything after it (no --context-quality) are not run
     finally:
         (args.out/'summary.json').write_text(json.dumps(results,indent=2)+'\n')
-    if not results or not all(r['passed'] for r in results):raise SystemExit(1)
+    if not results or not all(r['passed'] for r in results if not r.get('report_only')):raise SystemExit(1)
 
 if __name__=='__main__':main()

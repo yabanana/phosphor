@@ -61,6 +61,16 @@ MillionInstances::MillionInstances(const TestBenchParams& params) {
     if (params.meshes > 0) meshes_ = std::min(params.meshes, MAX_MESHES);
     if (params.dynamicCpuPercent >= 0.0f) dynamicPercent_ = std::min(params.dynamicCpuPercent, 100.0f);
     churn_ = params.churn;
+    blendEvery_ = params.blendEvery;
+    burst_      = params.burst;
+    burstAt_    = params.burstAt;
+    burstCount_ = std::max(params.burstCount, 1u);
+    burstEvery_ = params.burstEvery;
+    burstMesh_  = params.burstMesh;
+    burstMaterial_   = std::min(params.burstMaterial, 2u);
+    burstMotion_     = params.burstMotion;
+    staticHierarchy_ = params.staticHierarchy;
+    staticTouch_     = params.staticHierarchy && params.staticTouch;
     // The slab keeps the instance density of the 1M default whatever N is.
     extent_ = std::max(20.0f, 300.0f * std::cbrt(static_cast<float>(instances_) / static_cast<float>(DEFAULT_INSTANCES)));
 }
@@ -71,7 +81,7 @@ void MillionInstances::mirrorSome(std::mt19937& rng, TransformComponent& xf) con
 }
 
 EntityID MillionInstances::createInstance(ECS& ecs, std::mt19937& rng, TransformComponent xf,
-                                          const MotionComponent* motion, EntityID parent) {
+                                          const MotionComponent* motion, EntityID parent, u32 mesh, int ownMaterial) {
     std::uniform_real_distribution<float> unit(0.0f, 1.0f);
     const EntityID e = ecs.createEntity();
     xf.updateMatrix();
@@ -79,6 +89,7 @@ EntityID MillionInstances::createInstance(ECS& ecs, std::mt19937& rng, Transform
 
     MeshInstanceComponent inst{};
     inst.meshHandle    = meshBase_ + std::uniform_int_distribution<u32>(0, meshes_ - 1)(rng);
+    if (mesh != ~0u) inst.meshHandle = meshBase_ + mesh % meshes_; // sixth review rig: --scene-burst-mesh
     inst.materialIndex = libraryBase_ + std::uniform_int_distribution<u32>(0, MATERIAL_COUNT - 1)(rng);
     inst.setVisible(true);
     inst.setCastsShadows(false);
@@ -93,8 +104,10 @@ EntityID MillionInstances::createInstance(ECS& ecs, std::mt19937& rng, Transform
         h.parent = parent;
         ecs.addComponent(e, std::move(h));
     }
-    // ~1 %: an entity with its own material (instead of the library).
-    if (std::uniform_int_distribution<u32>(0, 99)(rng) == 0) {
+    // ~1 %: an entity with its own material (instead of the library).  Sixth review rig: --scene-burst-material forces it on
+    // or off after the draw (the RNG sequence is the same either way).
+    const bool drawnOwn = std::uniform_int_distribution<u32>(0, 99)(rng) == 0;
+    if (ownMaterial > 0 || (ownMaterial < 0 && drawnOwn)) {
         MaterialComponent mat{};
         mat.baseColorFactor = glm::vec4(0.1f + 0.9f * unit(rng), 0.1f + 0.9f * unit(rng), 0.1f + 0.9f * unit(rng), 1.0f);
         mat.metallicFactor  = unit(rng);
@@ -120,7 +133,7 @@ glm::quat randomRotation(std::mt19937& rng) {
 
 } // namespace
 
-EntityID MillionInstances::createLeafRoot(ECS& ecs, std::mt19937& rng) {
+EntityID MillionInstances::createLeafRoot(ECS& ecs, std::mt19937& rng, u32 mesh, int ownMaterial) {
     std::uniform_real_distribution<float> posXZ(-extent_, extent_);
     std::uniform_real_distribution<float> posY(-0.3f * extent_, 0.3f * extent_);
     std::uniform_real_distribution<float> scaleDist(0.5f, 1.5f);
@@ -129,7 +142,7 @@ EntityID MillionInstances::createLeafRoot(ECS& ecs, std::mt19937& rng) {
     xf.rotation = randomRotation(rng);
     xf.scale    = glm::vec3(scaleDist(rng));
     mirrorSome(rng, xf);
-    return createInstance(ecs, rng, xf, nullptr, INVALID_ENTITY);
+    return createInstance(ecs, rng, xf, nullptr, INVALID_ENTITY, mesh, ownMaterial);
 }
 
 void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
@@ -167,6 +180,12 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
         gm.emissiveTex          = INVALID_TEXTURE_INDEX;
         gm.alphaCutoff = 0.0f;
         gm.flags                = (i % 20 == 7) ? MATERIAL_FLAG_DOUBLE_SIDED : 0u;
+        // F16 closure (OIT5, third review item 1): --scene-blend N makes every N-th material BLEND (alpha 0.5), so the churn destroys
+        // and creates blended instances.  No random draw: the scene is the same as without the switch except these records.
+        if (blendEvery_ > 0 && i % blendEvery_ == blendEvery_ - 1) {
+            gm.flags |= MATERIAL_FLAG_BLEND;
+            gm.baseColor[3] = 0.5f;
+        }
         const u32 idx = gpuScene.addMaterial(gm);
         if (i == 0) libraryBase_ = idx;
     }
@@ -211,12 +230,16 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
         leaves_.push_back(static_cast<u32>(records_.size()));
         records_.push_back({createLeafRoot(ecs, rng)});
     }
+    // F16 closure (OIT5, sixth review rig): --scene-static-hierarchy hangs the satellites off these static roots instead of
+    // the moving ones (a motion parent recomputes its children every frame; a static root only when it is dirty).
+    const std::vector<u32>& parentPool = staticHierarchy_ ? leaves_ : movingIdx;
+    std::vector<u8> isParent(staticHierarchy_ ? records_.size() : 0, 0);
 
     // Satellites: children of moving roots (70 %) or of earlier satellites
     // (30 %) down to depth MAX_SATELLITE_DEPTH.  TransformComponent = local.
     struct Sat { u32 record; u32 depth; };
     std::vector<Sat> eligible; // satellites that may still take children
-    for (u32 i = 0; i < satellites && !movingIdx.empty(); ++i) {
+    for (u32 i = 0; i < satellites && !parentPool.empty(); ++i) {
         EntityID parent;
         u32 depth;
         if (!eligible.empty() && std::uniform_int_distribution<u32>(0, 99)(rng) < 30) {
@@ -224,8 +247,10 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
             parent = records_[p.record].entity;
             depth  = p.depth + 1;
         } else {
-            parent = records_[movingIdx[std::uniform_int_distribution<size_t>(0, movingIdx.size() - 1)(rng)]].entity;
+            const u32 pick = parentPool[std::uniform_int_distribution<size_t>(0, parentPool.size() - 1)(rng)];
+            parent = records_[pick].entity;
             depth  = 1;
+            if (staticHierarchy_) isParent[pick] = 1;
         }
         TransformComponent xf{};
         const float r = 1.0f + 2.0f * unit(rng);
@@ -237,6 +262,12 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
         const u32 rec = static_cast<u32>(records_.size());
         records_.push_back({createInstance(ecs, rng, xf, nullptr, parent)});
         if (depth < MAX_SATELLITE_DEPTH) eligible.push_back({rec, depth});
+    }
+    staticParents_.clear();
+    if (staticHierarchy_) { // a parent never joins the churn (destroying it would orphan its satellites)
+        for (u32 r : leaves_)
+            if (isParent[r]) staticParents_.push_back(r);
+        leaves_.erase(std::remove_if(leaves_.begin(), leaves_.end(), [&](u32 r) { return isParent[r] != 0; }), leaves_.end());
     }
     // Instances the loops above could not place as satellites (no moving root
     // to hang them on) become leaf roots, so the requested count is exact.
@@ -270,6 +301,7 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
     }
 
     frame_ = 0;
+    burstsDone_ = 0;
     LOG_INFO("MillionInstances: setup complete (%u instances: %u moving roots, %u static leaves, %u satellites)",
              static_cast<u32>(records_.size()), moving, staticRoots,
              static_cast<u32>(records_.size()) - roots);
@@ -296,6 +328,16 @@ void MillionInstances::update(float dt, ECS& ecs) {
         }
     }
 
+    // Sixth review rig: --scene-static-touch moves every static parent once (a translation: the store lists it as a dirty
+    // parent and the GPU recomputes its subtree).
+    if (staticTouch_ && frame_ == 0) {
+        for (u32 r : staticParents_) {
+            TransformComponent& xf = ecs.getComponent<TransformComponent>(records_[r].entity);
+            xf.position.y += 0.5f;
+            xf.updateMatrix();
+        }
+    }
+
     // Churn: destroy and create `churn_` leaf roots (never satellites, never
     // a parent), so the instance count stays constant.
     const u32 churn = std::min<u32>(churn_, static_cast<u32>(leaves_.size()));
@@ -309,6 +351,36 @@ void MillionInstances::update(float dt, ECS& ecs) {
             ecs.destroyEntity(records_[rec].entity);
             records_[rec].entity = createLeafRoot(ecs, rng);
         }
+    }
+    // F16 closure (OIT5, fifth review item 1): a one-off spawn burst past the buckets' slack (bucket relocations, a slot capacity
+    // growth: the GPU scene buffers are reallocated on the next acquired frame).  Its own RNG: the churn draws stay unchanged.
+    // Sixth review rigs: --scene-burst-count bursts --scene-burst-every updates apart (the first one keeps the fifth review's seed),
+    // optionally on one mesh each (--scene-burst-mesh) and with or without own materials (--scene-burst-material).
+    if (burst_ > 0 && burstsDone_ < burstCount_ && frame_ == burstAt_ + u64(burstsDone_) * burstEvery_) {
+        std::mt19937 rng(static_cast<u32>(0xB0B5EEDu ^ burst_) + burstsDone_);
+        const u32 mesh = burstMesh_ == ~0u ? ~0u : (burstMesh_ + burstsDone_) % meshes_;
+        const int own = burstMaterial_ == 1 ? 1 : burstMaterial_ == 2 ? 0 : -1;
+        records_.reserve(records_.size() + burst_);
+        for (u32 i = 0; i < burst_; ++i) {
+            const EntityID e = createLeafRoot(ecs, rng, mesh, own);
+            records_.push_back({e});
+            if (burstMotion_) { // seventh review rig: a moving root (the leaf's draws unchanged, the motion's after them)
+                std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+                TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
+                MotionComponent mo{};
+                mo.centre     = xf.position;
+                mo.radius     = 0.5f + 5.5f * unit(rng);
+                mo.phase      = glm::two_pi<float>() * unit(rng);
+                mo.height     = (unit(rng) - 0.5f) * 6.0f;
+                mo.speedClass = std::uniform_int_distribution<u32>(0, SCENE_MOTION_CLASSES - 1)(rng);
+                xf.position = glm::vec3(0.0f);
+                xf.updateMatrix();
+                ecs.addComponent(e, std::move(mo));
+            }
+        }
+        ++burstsDone_;
+        LOG_INFO("MillionInstances: burst of %u leaf instances on update %llu (--scene-burst, %u live)", burst_,
+                 static_cast<unsigned long long>(frame_), static_cast<u32>(records_.size()));
     }
     ++frame_;
 }

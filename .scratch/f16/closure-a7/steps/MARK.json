@@ -1,0 +1,1209 @@
+[
+ {
+  "id": "a7m.16c1",
+  "supersedes": [
+   "16.c1"
+  ],
+  "anchor": "16 R13: `lit-grid-alpha1` on `pre-16-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-16-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "lit-grid-alpha1"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 16.c1 (16.md:1556-1558, R13, GI off identity): the same key on the F3 hand-port of pre-16. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.16at",
+  "anchor": "16 R13: `lit-grid-alpha1` on `pre-16-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "at-16-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "lit-grid-alpha1"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "16 R13's second arm (16.md:1556-1558 procedure (2): the same key on the 16-merge build): lit-grid-alpha1 on at-16-f3 (16's merge edb2499a + F3), the fixed marker binary a7m.16c2 compares with pre-16-f3. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.16c2",
+  "supersedes": [
+   "16.c2"
+  ],
+  "anchor": "16 R13: `lit-grid-alpha1` on `pre-16-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; uv run --offline --no-project --python 3.13 --with numpy --with pillow python -I -c 'import sys, hashlib, numpy as np\ndef r(p):\n    l = open(p, \"rb\").read().split(b\"\\n\", 3); w, h = map(int, l[1].split()); return np.frombuffer(l[3], \"<f4\").reshape(h, w, 3)\na = r(sys.argv[1]); c = r(sys.argv[2]); d = a != c\nn = int(d.any(axis=2).sum()); k = int(d.sum()); m = float(np.abs(a.astype(np.float64) - c.astype(np.float64)).max())\nu = int((np.abs(a[d].astype(np.float16).view(np.int16).astype(np.int32) - c[d].astype(np.float16).view(np.int16).astype(np.int32)) == 1).sum())\nrr, cc, ch = np.nonzero(d); pl = \";\".join(sorted(\"%d,%d,%d\" % (x, a.shape[0] - 1 - y, z) for y, x, z in zip(rr, cc, ch)))\nhs = [hashlib.sha256(open(q, \"rb\").read()).hexdigest() for q in sys.argv[1:3]]\nprint(\"r13 pre16\", hs[0], \"at16\", hs[1], \"differing_pixels\", n, \"differing_channels\", k, \"max_abs\", m, \"one_half_ulp\", u,\n      \"pixels_sha256\", hashlib.sha256(pl.encode()).hexdigest())\n' {STEP of 18.a7m.16c1}/lit-grid-alpha1/engine.pfm {STEP of 18.a7m.16at}/lit-grid-alpha1/engine.pfm",
+   "r13-signature"
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^r13 pre16 ddea69b13e430a0031bbc60cd78236af629441a27c83f37febf3c3d32431f87e at16 5c7ba98c404d46076773f610bad8cad4a36410fcbfa3c696566c6abf89eba101 differing_pixels 34 differing_channels 34 max_abs 0\\.001953125 one_half_ulp 34 pixels_sha256 25141412ffed499729fde8c7686d7fb86450e4446c6313837cd5e3d41bf0b6fd$",
+  "why": "supersedes 16.c2 as an ATTRIBUTED, HASH-PINNED EXCEPTION (orchestrator decision 4, D2 precedent; 16.md:1346-1351 R13), judged on the two fixed marker binaries only (row 18 may legitimately change in attempt 7: G43b touches the lit transparency entry points): GI-off lit-grid-alpha1 is NOT 0 ULP between pre-16-f3 (a7m.16c1) and at-16-f3 (a7m.16at): 34 pixels, one channel each, every one exactly 1 fp16 ULP (max abs 2^-9 = 0.001953125, max rel 9.6e-4); pinned: both capture hashes, the counts, max abs, the one-ULP count and the sha256 of the pixel list (sorted x,y,channel triples, y from the top, joined by ;), which is MARK-r13-pixels.txt. Attribution (device 2026-12-06): a LOCAL, never-committed variant of at-16-f3 with gi compile-time false and shadeSurface(..., false, float3(0.0f), ...) in the four lit modules (exactly pre-16's arguments; host, bindings and include unchanged) renders sha256 ddea69b1, byte-identical to the pre-16-f3 capture, and its 34-pixel set against at-16-f3 is the same set: fast-maths code generation around the runtime select, not a value change (F3-independent: attempt 6's plain pre-16 capture is byte-identical to pre-16-f3's). Any other signature fails the step (negative controls: at-16-f3 against itself, and an altered pin)."
+ },
+ {
+  "id": "a7m.17d1",
+  "supersedes": [
+   "17.d1"
+  ],
+  "anchor": "17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-17-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "lit-grid",
+   "oit-planes-4",
+   "oit-quads",
+   "oit-backdrop"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 17.d1 (17.md:1606-1608, R13). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.17d2",
+  "supersedes": [
+   "17.d2"
+  ],
+  "anchor": "17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "compare-files",
+  "left": {
+   "out": "row18",
+   "key": "lit-grid-alpha1",
+   "files": [
+    "engine.pfm"
+   ]
+  },
+  "right": {
+   "out": "marker:pre-17-f3:a7m.17d1",
+   "key": "lit-grid-alpha1",
+   "files": [
+    "engine.pfm"
+   ]
+  },
+  "why": "supersedes 17.d2: lit-grid-alpha1 engine.pfm cmp-identical to the pre-17-f3 capture (R13: stop and report if not)"
+ },
+ {
+  "id": "a7m.17d3",
+  "supersedes": [
+   "17.d3"
+  ],
+  "anchor": "17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "compare-files",
+  "left": {
+   "out": "row18",
+   "key": "oit-planes-4",
+   "files": [
+    "engine.pfm"
+   ]
+  },
+  "right": {
+   "out": "marker:pre-17-f3:a7m.17d1",
+   "key": "oit-planes-4",
+   "files": [
+    "engine.pfm"
+   ]
+  },
+  "why": "supersedes 17.d3: oit-planes-4 engine.pfm cmp-identical to the pre-17-f3 capture (R13: stop and report if not)"
+ },
+ {
+  "id": "a7m.17d4",
+  "supersedes": [
+   "17.d4"
+  ],
+  "anchor": "17 (3): `lit-grid`, `oit-planes-4`, `oit-quads`, `oit-backdrop` on `pre-17-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "compare-files",
+  "left": {
+   "out": "row18",
+   "key": "oit-quads",
+   "files": [
+    "engine.pfm"
+   ]
+  },
+  "right": {
+   "out": "marker:pre-17-f3:a7m.17d1",
+   "key": "oit-quads",
+   "files": [
+    "engine.pfm"
+   ]
+  },
+  "why": "supersedes 17.d4: oit-quads engine.pfm cmp-identical to the pre-17-f3 capture (R13: stop and report if not)"
+ },
+ {
+  "id": "a7m.19c3",
+  "supersedes": [
+   "19.c3"
+  ],
+  "anchor": "19 (3): the 09b OIT keys, 13b's OVF-1 rigs and 14a / 14b's LIT-1 keys on `pre-19-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-19-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "oit-planes-1",
+   "oit-planes-2",
+   "oit-planes-3",
+   "oit-planes-4",
+   "oit-occluded",
+   "oit-planes-4@orders",
+   "lit-grid",
+   "vc-lit-blend",
+   "oit-backdrop",
+   "oit-occluded/bg=1"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 19.c3 (19.md:1540, procedure 3). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.19c3cmp",
+  "supersedes": [
+   "19.c3-cmp"
+  ],
+  "anchor": "19 (3): the 09b OIT keys, 13b's OVF-1 rigs and 14a / 14b's LIT-1 keys on `pre-19-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.19c3}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "supersedes 19.c3-cmp: form P, every pfm of 18.a7m.19c3 cmp-identical to its twin in row 18's attempt folder (19.md:1541)"
+ },
+ {
+  "id": "a7m.19c4",
+  "supersedes": [
+   "19.c4"
+  ],
+  "anchor": "19 (3): the 09b OIT keys, 13b's OVF-1 rigs and 14a / 14b's LIT-1 keys on `pre-19-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-19-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "oit-planes-1",
+   "oit-planes-2",
+   "oit-planes-3",
+   "oit-planes-4",
+   "oit-occluded",
+   "oit-quads/order=sorted",
+   "oit-backdrop",
+   "oit-occluded/bg=1"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 19.c4: the six rigs of 13b's ovf-pair keys under --variant overflow on pre-19-f3 (19.md:1540). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4).",
+  "variant": "overflow"
+ },
+ {
+  "id": "a7m.19c4cmp",
+  "supersedes": [
+   "19.c4-cmp"
+  ],
+  "anchor": "19 (3): the 09b OIT keys, 13b's OVF-1 rigs and 14a / 14b's LIT-1 keys on `pre-19-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.19c4}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "supersedes 19.c4-cmp: form P, every pfm of 18.a7m.19c4 against its @overflow twin written by 18.2 in {CHECK} (19.md:1541)"
+ },
+ {
+  "id": "a7m.26i2",
+  "supersedes": [
+   "26.i2"
+  ],
+  "anchor": "26 (8) memory: `ras-thin-rough@load-raster` on `pre-26-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-26-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "ras-thin-rough@load-raster"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 26.i2 (26.md:1210-1213, 46a4 R16): graph.heap_bytes of the pre-26 side of the memory comparison, recorded by hand. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.25bred",
+  "supersedes": [
+   "gate:25b:25B-RED"
+  ],
+  "anchor": "25b:107: gate 25B-RED on `pre-26-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-26-f3",
+  "required": true,
+  "cwd": "marker",
+  "type": "gate",
+  "ticket": "25b",
+  "gates": [
+   "25B-RED"
+  ],
+  "why": "box 25b:107; supersedes the gates-map entry 25B-RED of tools/f16_battery/25b.json (marker pre-26): the red gate of 25b.md:612-615 / :669-677 on the F3 hand-port of pre-26 (no tools/f16_keys/26.py: 25b's keys pending there); attempt 6 failed non-discriminating on the pre-F3 marker (no lit transparency). The gate's own command already passes --extra=--no-pipeline-archive."
+ },
+ {
+  "id": "a7m.26cc3",
+  "supersedes": [
+   "26c.c3"
+  ],
+  "anchor": "26c (a): TransmissionTest under `--transmission raster` on `pre-26c-f3`",
+  "class": "marker",
+  "row": 17,
+  "marker": "pre-26c-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "{LOCK}",
+   "{MBIN}",
+   "--bench",
+   "4",
+   "--scene",
+   "{ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf",
+   "--corpus-rig",
+   "0,0",
+   "--render-path",
+   "visibility",
+   "--geometry-path",
+   "mesh",
+   "--rt",
+   "on",
+   "--shadows",
+   "rt",
+   "--lighting",
+   "restir",
+   "--gi",
+   "off",
+   "--reflections",
+   "rt",
+   "--ao",
+   "off",
+   "--lighting-denoise",
+   "custom",
+   "--post",
+   "--tonemap",
+   "aces",
+   "--upscaler",
+   "native",
+   "--resolution",
+   "1024x768",
+   "--warmup",
+   "48",
+   "--frames",
+   "48",
+   "--fixed-timestep",
+   "--no-ui",
+   "--no-vsync",
+   "--no-gpu-timing",
+   "--pipeline-sync",
+   "--transmission",
+   "raster",
+   "--capture",
+   "{STEP}/engine.png",
+   "--report",
+   "{STEP}/report.json"
+  ],
+  "expect_exit": 0,
+  "why": "supersedes 26c.c3 (26c.md:961-962): the control run of 26c.c1 on the F3 hand-port of pre-26c; attempt 6: 'Transparency lit rt indexed failed' on the pre-F3 marker. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported."
+ },
+ {
+  "id": "a7m.26cc4",
+  "anchor": "26c (a): TransmissionTest under `--transmission raster` on `pre-26c-f3`",
+  "class": "step",
+  "row": 17,
+  "type": "command",
+  "argv": [
+   "jq",
+   "-n",
+   "-e",
+   "--slurpfile",
+   "a",
+   "{STEP of 17.26c.c1}/report.json",
+   "--slurpfile",
+   "b",
+   "{STEP of 17.a7m.26cc3}/report.json",
+   "$a[0].transparency.covered_pixels_last < $b[0].transparency.covered_pixels_last"
+  ],
+  "expect_exit": 0,
+  "why": "the measurable half of manual 26c.c4 (26c.md:957-961): transparency.covered_pixels_last of the 26c run (final binary, 17.26c.c1) is smaller than the pre-26c-f3 run's; the image half (differences only on the six MASK materials) stays the manual comparison 26c.c4"
+ },
+ {
+  "id": "a7m.27g3",
+  "supersedes": [
+   "27.g3"
+  ],
+  "anchor": "27 (4): class (c1) and (b) keys on `pre-27-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-27-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "ras-thin-smooth@model",
+   "ras-thin-rough@model",
+   "ras-blended-pane@model",
+   "lit-grid",
+   "vc-lit-blend-alpha1",
+   "lit-shadow-alpha1@rt",
+   "lit-shadow-opaque@csm",
+   "lit-shadow-opaque-f126@csm",
+   "lit-shadow-opaque-shadow@csm",
+   "lit-shadow-alpha1@csm",
+   "lit-shadow-alpha1@csm@visibility"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 27.g3 (27.md:856-859). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8, review round 1): the gated key lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there.  The ticket's requirement 'the CSM rig at 0 ULP against the plain pre-N binary' (15b1's rig = the five support captures lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm and its @visibility control) is kept: they stay in this run (support keys never void), are left out of the form-P comparison with {CHECK} (the final binary carries the v3 CSM tap, which changes them by design) and are compared byte for byte with the same keys run on the marker pre-csm (the build right before the CSM tap change, which contains this ticket) by 22.CSM.m7, with 22.CSM.m8 as its negative control (the same keys on at-csm differ)."
+ },
+ {
+  "id": "a7m.27g4",
+  "supersedes": [
+   "27.g4"
+  ],
+  "anchor": "27 (4): class (c1) and (b) keys on `pre-27-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.27g3}; n=0; for p in **/*.pfm(.N); do [[ $p == *@csm* ]] && continue; cmp $p {CHECK}/$p; n=$((n + 1)); done; (( n > 0 )); print -r -- \"pairs identical: $n\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "supersedes 27.g4: form P on 18.a7m.27g3 (27.md:859); the CSM rig captures (every path with @csm) are not compared with {CHECK}: the v3 CSM tap changes them, 22.CSM.m7 compares them with a pre-csm run (closure a7, WP CSM, review round 1)"
+ },
+ {
+  "id": "a7m.27bh3",
+  "supersedes": [
+   "27b.h3"
+  ],
+  "anchor": "27b (4): classes (c1), (c2a) and (b) on `pre-27b-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-27b-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "ras-thin-smooth@model",
+   "ras-thin-rough@model",
+   "ras-blended-pane@model",
+   "ras-absorption",
+   "ras-volume-slab@model",
+   "lit-grid",
+   "vc-lit-blend-alpha1",
+   "lit-shadow-alpha1@rt",
+   "particles-soft",
+   "lit-shadow-opaque@csm",
+   "lit-shadow-opaque-f126@csm",
+   "lit-shadow-opaque-shadow@csm",
+   "lit-shadow-alpha1@csm",
+   "lit-shadow-alpha1@csm@visibility"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 27b.h3 (27b.md:1245-1249). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8, review round 1): the gated key lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there.  The ticket's requirement 'the CSM rig at 0 ULP against the plain pre-N binary' (15b1's rig = the five support captures lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm and its @visibility control) is kept: they stay in this run (support keys never void), are left out of the form-P comparison with {CHECK} (the final binary carries the v3 CSM tap, which changes them by design) and are compared byte for byte with the same keys run on the marker pre-csm (the build right before the CSM tap change, which contains this ticket) by 22.CSM.m7, with 22.CSM.m8 as its negative control (the same keys on at-csm differ)."
+ },
+ {
+  "id": "a7m.27bh4",
+  "supersedes": [
+   "27b.h4"
+  ],
+  "anchor": "27b (4): classes (c1), (c2a) and (b) on `pre-27b-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.27bh3}; n=0; for p in **/*.pfm(.N); do [[ $p == *@csm* ]] && continue; cmp $p {CHECK}/$p; n=$((n + 1)); done; (( n > 0 )); print -r -- \"pairs identical: $n\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "supersedes 27b.h4: form P on 18.a7m.27bh3 (27b.md:1249); the CSM rig captures (every path with @csm) are not compared with {CHECK}: the v3 CSM tap changes them, 22.CSM.m7 compares them with a pre-csm run (closure a7, WP CSM, review round 1)"
+ },
+ {
+  "id": "a7m.27cg1",
+  "supersedes": [
+   "27c.g1"
+  ],
+  "anchor": "27c (3) / (5): 27b1's rigs on `at-27b1-f3-rig`",
+  "class": "marker",
+  "row": 18,
+  "marker": "at-27b1-f3-rig",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "ras-foreground@emitter",
+   "ras-foreground@model",
+   "ras-offscreen@model"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 27c.g1 (27c.md:528-531, :534-535): at-27b1 (27b1's rigs without 27c) with F3. decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.27cg2",
+  "supersedes": [
+   "27c.g2"
+  ],
+  "anchor": "27c (3) / (5): 27b1's rigs on `at-27b1-f3-rig`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.27cg1}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "supersedes 27c.g2: form P on 18.a7m.27cg1 (27c.md:528-531)"
+ },
+ {
+  "id": "a7m.27ch1",
+  "supersedes": [
+   "27c.h1"
+  ],
+  "anchor": "27c (4) / (5): the rigs present at c8844988 on `pre-27c-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-27c-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "ras-thin-smooth@model",
+   "ras-thin-rough@model",
+   "ras-blended-pane@model",
+   "ras-absorption",
+   "ras-volume-slab@model",
+   "particles-soft"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 27c.h1 (27c.md:532-536). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.27ch2",
+  "supersedes": [
+   "27c.h2"
+  ],
+  "anchor": "27c (4) / (5): the rigs present at c8844988 on `pre-27c-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.27ch1}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "supersedes 27c.h2: form P on 18.a7m.27ch1 (27c.md:535)"
+ },
+ {
+  "id": "a7m.28i3",
+  "supersedes": [
+   "28.i3"
+  ],
+  "anchor": "28: the 25b / 27a1 / 27b1 model keys and class (b) on `pre-28-f3-rig`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-28-f3-rig",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "ras-thin-smooth@model",
+   "ras-thin-rough@model",
+   "ras-blended-pane@model",
+   "ras-volume-slab@model",
+   "ras-absorption",
+   "ras-foreground@model",
+   "ras-offscreen@model",
+   "lit-grid",
+   "vc-lit-blend-alpha1",
+   "lit-shadow-alpha1@rt",
+   "particles-soft",
+   "lit-shadow-opaque@csm",
+   "lit-shadow-opaque-f126@csm",
+   "lit-shadow-opaque-shadow@csm",
+   "lit-shadow-alpha1@csm",
+   "lit-shadow-alpha1@csm@visibility"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 28.i3 (28.md:1205-1206). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8, review round 1): the gated key lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there.  The ticket's requirement 'the CSM rig at 0 ULP against the plain pre-N binary' (15b1's rig = the five support captures lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm and its @visibility control) is kept: they stay in this run (support keys never void), are left out of the form-P comparison with {CHECK} (the final binary carries the v3 CSM tap, which changes them by design) and are compared byte for byte with the same keys run on the marker pre-csm (the build right before the CSM tap change, which contains this ticket) by 22.CSM.m7, with 22.CSM.m8 as its negative control (the same keys on at-csm differ)."
+ },
+ {
+  "id": "a7m.28i4",
+  "supersedes": [
+   "28.i4"
+  ],
+  "anchor": "28: the 25b / 27a1 / 27b1 model keys and class (b) on `pre-28-f3-rig`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.28i3}; n=0; for p in **/*.pfm(.N); do [[ $p == *@csm* ]] && continue; cmp $p {CHECK}/$p; n=$((n + 1)); done; (( n > 0 )); print -r -- \"pairs identical: $n\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "supersedes 28.i4: form P on 18.a7m.28i3 (28.md:1206); the CSM rig captures (every path with @csm) are not compared with {CHECK}: the v3 CSM tap changes them, 22.CSM.m7 compares them with a pre-csm run (closure a7, WP CSM, review round 1)"
+ },
+ {
+  "id": "a7m.29g3",
+  "supersedes": [
+   "29.g3"
+  ],
+  "anchor": "29 (4) class (b) on `pre-29-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-29-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "lit-grid",
+   "vc-lit-blend-alpha1",
+   "lit-shadow-alpha1@rt",
+   "particles-soft",
+   "lit-shadow-opaque@csm",
+   "lit-shadow-opaque-f126@csm",
+   "lit-shadow-opaque-shadow@csm",
+   "lit-shadow-alpha1@csm",
+   "lit-shadow-alpha1@csm@visibility"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "supersedes 29.g3 (29.md:1206-1207). decision D4: the attempt-6 run on the plain marker could not create the lit indexed transparency pipelines (pre-F3); F3 hand-ported. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4). closure a7 (WP CSM, D8, review round 1): the gated key lit-shadow@csm is not run on this marker: its binary carries the F15 CSM tap, whose fully lit receiver reads 1 - 2^-11 on 16126 pixels (and one pixel 0.99658), and the key's precondition is exactly 1 since the receiver-plane tap (tolerance 0), so the key would be a void run there.  The ticket's requirement 'the CSM rig at 0 ULP against the plain pre-N binary' (15b1's rig = the five support captures lit-shadow-opaque@csm, -opaque-f126@csm, -opaque-shadow@csm, lit-shadow-alpha1@csm and its @visibility control) is kept: they stay in this run (support keys never void), are left out of the form-P comparison with {CHECK} (the final binary carries the v3 CSM tap, which changes them by design) and are compared byte for byte with the same keys run on the marker pre-csm (the build right before the CSM tap change, which contains this ticket) by 22.CSM.m7, with 22.CSM.m8 as its negative control (the same keys on at-csm differ)."
+ },
+ {
+  "id": "a7m.29g4",
+  "supersedes": [
+   "29.g4"
+  ],
+  "anchor": "29 (4) class (b) on `pre-29-f3`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.29g3}; n=0; for p in **/*.pfm(.N); do [[ $p == *@csm* ]] && continue; cmp $p {CHECK}/$p; n=$((n + 1)); done; (( n > 0 )); print -r -- \"pairs identical: $n\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "supersedes 29.g4: form P on 18.a7m.29g3 (29.md:1207); the CSM rig captures (every path with @csm) are not compared with {CHECK}: the v3 CSM tap changes them, 22.CSM.m7 compares them with a pre-csm run (closure a7, WP CSM, review round 1)"
+ },
+ {
+  "id": "a7m.27red",
+  "anchor": "27:116 red first: `ras-volume-slab@model` on `ctl-27-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "ctl-27-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-volume-slab@model --only ras-volume-slab/double-sided=1 --out $d/run; r=$?; jq -e '([.entries[] | select(.key == \"ras-volume-slab@model\") | .result | ((((.reason // \"\") | contains(\"missing\")) | not) and .routing == \"ok\" and .raster_transport_instances == 2 and .pass == false)] + [.entries[] | select(.key == \"ras-volume-slab/double-sided=1\") | .result.differing_pixels > 0]) | length == 2 and all' $d/run/results.json || exit 2; exit $r",
+   "pre-27-control"
+  ],
+  "lock": "self",
+  "expect_exit": 1,
+  "expect_regex": "^RED \\(exit 1\\)$",
+  "why": "box 27:116: 27a1's gate 27A1-RAS control (27a1.md:740-750) on the CONTROL binary of 27.md:829-850 procedure (2) with F3: RED (exit 1) and the jq proof of the cause (no 'missing' reason, routing ok, 2 routed instances, RAS-1 failed; the double-sided twin differs). CTRL.27-e1 is the final-tree control of the same check (RED_CONFIRMED)"
+ },
+ {
+  "id": "a7m.27abs",
+  "anchor": "27:116 red first: `ras-volume-slab@model` on `ctl-27-f3`",
+  "class": "marker",
+  "row": 18,
+  "marker": "ctl-27-f3",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-absorption --out $d/run; r=$?; print -r -- \"ras-absorption on the pre-27 engine: runner exit $r\"; [[ $r == 0 || $r == 1 ]]",
+   "ras-absorption-recorded"
+  ],
+  "lock": "self",
+  "expect_exit": 0,
+  "expect_regex": "^ras-absorption on the pre-27 engine: runner exit [01]$",
+  "why": "box 27:116: ras-absorption on the pre-27 engine, recorded either way (the ticket: absorption needs no code, RAS-3 may already pass); exit 0 or 1 of the runner is a valid record, 6 (invalid capture) is not"
+ },
+ {
+  "id": "a7m.27bred",
+  "anchor": "27b:129 red first: `ras-foreground@model` and `ras-offscreen@fallback` on `ctl-27b-f3-rig`",
+  "class": "marker",
+  "row": 18,
+  "marker": "ctl-27b-f3-rig",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-foreground@model --only ras-offscreen@fallback --only ras-foreground@emitter --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-offscreen@fallback\" or .key == \"ras-foreground@emitter\") | .result | ((((.reason // \"\") | (contains(\"missing\") or contains(\"precondition\"))) | not) and .routing == \"ok\" and .pass == false and (if .evidence == null then true else .evidence.ok end))] | length == 3 and all' $d/run/results.json || exit 2; jq -e '[.entries[] | select(.key == \"ras-foreground@model\" or .key == \"ras-foreground@emitter\") | .controls[\"no-foreground-test\"].fails_gate == false] + [.entries[] | select(.key == \"ras-offscreen@fallback\") | .controls[\"edge-clamp\"].fails_gate == false] | length == 3 and all' $d/run/results.json || exit 2; print -r -- \"pre-27b runner exit $r\"; [[ $r == 3 ]] || exit 2; exit 1",
+   "pre-27b-control"
+  ],
+  "lock": "self",
+  "expect_exit": 1,
+  "expect_regex": "^pre-27b runner exit 3$",
+  "why": "box 27b:129: 27b1's gate 27B1-RAS control (27b1.md:908-920) on the CONTROL binary of 27b.md:1225-1242 procedure (2) with F3: both keys fail with routing ok and no missing / precondition reason, and the controls that model the pre-27b engine do NOT fail the gate (no-foreground-test: mean 0.00083, p99 0.0025; edge-clamp: mean 0.00047, p99 0.0012): the engine renders exactly the sample 27b fixes, so the runner exits 3 (BLOCKED_NON_DISCRIMINATING_FIXTURE) by design. Cross-check: CTRL.27b-f1 (27b's shader files restored on the final tree) measured the same RAS-1 mean 0.129933 / p99 2.829425 on its patched binary. The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig."
+ },
+ {
+  "id": "a7m.29red",
+  "anchor": "29 (2): the red proof on `ctl-29-f3-rig`",
+  "class": "marker",
+  "row": 18,
+  "marker": "ctl-29-f3-rig",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set +e; d={STEP}; mkdir -p $d; uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy --with pillow python -I tools/f16_check.py --run --expect green --timeout 120 --binary {MBIN} --extra=--no-pipeline-archive --only ras-dispersion --only ras-dispersion@opaque --only ras-dispersion@model --out $d/run; r=$?; jq -e '[.entries[] | select(.key == \"ras-dispersion@model\") | ((.result | ((((.reason // \"\") | contains(\"missing\")) | not) and .routing == \"ok\" and .raster_transport_instances == 2 and .pass == false)) and .controls[\"single-ior\"].fails_gate == false)] | length == 1 and all' $d/run/results.json || exit 2; print -r -- \"pre-29 runner exit $r\"; [[ $r == 3 ]] || exit 2; exit 3",
+   "pre-29-control"
+  ],
+  "lock": "self",
+  "expect_exit": 3,
+  "expect_regex": "^pre-29 runner exit 3$",
+  "why": "manual 29.e1's red proof (29.md:1188-1199, 29a1.md:1117-1140 control): ras-dispersion@model fails RAS-6 with routing ok, 2 routed instances and no 'missing' reason on the CONTROL binary with F3, and its control single-ior does NOT fail the gate (the pre-29 engine renders the single-ior image: device 2026-12-06 mean 0.00075, p99 0.0020), so the runner exits 3 (BLOCKED_NON_DISCRIMINATING_FIXTURE) by design (not a MARK box; listed for BAT). CTRL.29-e1 (29's sampling files restored on the final tree, the briefs' own definition) covers the same fixture: its patched binary fails RAS-6 with the same mean 0.104309 / p99 0.973575 (RED_CONFIRMED); its verdict is the one the battery keeps if the two ever disagree. The marker carries the rig fix 69d23b36 only for 29ctl's ras-foreground keys; ras-dispersion is unaffected."
+ },
+ {
+  "id": "a7m.33ared",
+  "anchor": "33a:113: `--expect red` on `pre-33b` with its own runner",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-33b",
+  "required": true,
+  "cwd": "marker",
+  "type": "f16-run",
+  "only": [
+   "particles-image-sparse",
+   "particles-image-dense",
+   "particles-budget@count"
+  ],
+  "out": "own",
+  "expect": "red",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "box 33a:113 (33a.md:777-778): the marker tree's runner (cwd marker: 33a's keys are pending there, ACTIVATES = [] until 33b) asserts that every gated key FAILS on the build before 33b (no particle drawn) and the controls fail too (exit 0 = EXPECTED_RED_CONFIRMED). --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.44bcache",
+  "anchor": "44b:41: `cachebefore@csm` with `--before-binary` from `pre-f15-cache`",
+  "class": "marker",
+  "row": 21,
+  "marker": "pre-f15-cache",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "{U}",
+   "tools/f15_glass_receiver_check.py",
+   "--run",
+   "--only",
+   "cache",
+   "--binary",
+   "{BIN}",
+   "--before-binary",
+   "{MBIN}",
+   "--out",
+   "{STEP}"
+  ],
+  "expect_exit": 0,
+  "expect_regex": "\"cachebefore@csm\": \\{\"ratio\": \\[[^\\]]*\\], \"relative_error\": \\[[^\\]]*\\], \"gate_pass\": false",
+  "why": "box 44b:41 (44b.md:235-238 R10, :366): 21.3's run with its cachebefore@csm arm (:425, the pre-fix binary = e84f4577, 857ef81c's first parent): cache@csm within 5 % on {BIN} and the pre-fix arm fails its gate (the tool's own pass rule; the regex pins gate_pass false)"
+ },
+ {
+  "id": "a7m.10pre",
+  "anchor": "10:81: every OIT key of `tools/f16_keys/04.py` on `pre-10` and on `at-10`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-10",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "{M}",
+   "tools/f16_check.py",
+   "--run",
+   "--expect",
+   "green",
+   "--binary",
+   "{MBIN}",
+   "--out",
+   "{STEP}",
+   "--extra=--no-pipeline-archive",
+   "--only",
+   "oit-planes-1",
+   "--only",
+   "oit-planes-2",
+   "--only",
+   "oit-planes-3",
+   "--only",
+   "oit-planes-4",
+   "--only",
+   "oit-planes-6",
+   "--only",
+   "oit-planes-8",
+   "--only",
+   "oit-occluded",
+   "--only",
+   "oit-quads",
+   "--only",
+   "oit-quads/order=front",
+   "--only",
+   "oit-quads/order=sorted",
+   "--only",
+   "oit-absorbers",
+   "--only",
+   "oit-absorbers/order=front",
+   "--only",
+   "oit-absorbers/order=sorted",
+   "--only",
+   "oit-planes-4@orders",
+   "--only",
+   "oit-planes-4/dup=1",
+   "--only",
+   "oit-backdrop"
+  ],
+  "expect_exit": 1,
+  "expect_regex": "^RED \\(exit 1\\)$",
+  "why": "box 10:81 (10.md:806-809 procedure (1)): the OIT keys of 04.py on the build before 10 (779ae062), the 09b captures. Gated keys whose feature is absent there (OIT-3 / OIT-4 / OIT-5) fail by design, so the step is RED by design (13a.a1's form); exit 6 still fails it."
+ },
+ {
+  "id": "a7m.10at",
+  "anchor": "10:81: every OIT key of `tools/f16_keys/04.py` on `pre-10` and on `at-10`",
+  "class": "marker",
+  "row": 18,
+  "marker": "at-10",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "{M}",
+   "tools/f16_check.py",
+   "--run",
+   "--expect",
+   "green",
+   "--binary",
+   "{MBIN}",
+   "--out",
+   "{STEP}",
+   "--extra=--no-pipeline-archive",
+   "--only",
+   "oit-planes-1",
+   "--only",
+   "oit-planes-2",
+   "--only",
+   "oit-planes-3",
+   "--only",
+   "oit-planes-4",
+   "--only",
+   "oit-planes-6",
+   "--only",
+   "oit-planes-8",
+   "--only",
+   "oit-occluded",
+   "--only",
+   "oit-quads",
+   "--only",
+   "oit-quads/order=front",
+   "--only",
+   "oit-quads/order=sorted",
+   "--only",
+   "oit-absorbers",
+   "--only",
+   "oit-absorbers/order=front",
+   "--only",
+   "oit-absorbers/order=sorted",
+   "--only",
+   "oit-planes-4@orders",
+   "--only",
+   "oit-planes-4/dup=1",
+   "--only",
+   "oit-backdrop"
+  ],
+  "expect_exit": 1,
+  "expect_regex": "^RED \\(exit 1\\)$",
+  "why": "box 10:81: the same keys on 10's merge build 77b6eb99 (RED by design as 10pre: 11's ordering and 10b's rows are absent)"
+ },
+ {
+  "id": "a7m.10cmp",
+  "anchor": "10:81: every OIT key of `tools/f16_keys/04.py` on `pre-10` and on `at-10`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.10at}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {STEP of 18.a7m.10pre}/$p; done; print -r -- \"pairs identical: $#f\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "box 10:81: every pfm of the at-10 run cmp-identical to the pre-10 run's (0 ULP: the mark changes no colour, overflowing pixels included)"
+ },
+ {
+  "id": "a7m.11pre",
+  "anchor": "11:94: the OIT keys whose rig ties everywhere on `pre-11` and on 11's merge",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-11",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "{M}",
+   "tools/f16_check.py",
+   "--run",
+   "--expect",
+   "green",
+   "--binary",
+   "{MBIN}",
+   "--out",
+   "{STEP}",
+   "--extra=--no-pipeline-archive",
+   "--only",
+   "oit-planes-1",
+   "--only",
+   "oit-planes-2",
+   "--only",
+   "oit-planes-3",
+   "--only",
+   "oit-planes-4",
+   "--only",
+   "oit-planes-6",
+   "--only",
+   "oit-planes-8",
+   "--only",
+   "oit-occluded",
+   "--only",
+   "oit-planes-4@orders",
+   "--only",
+   "oit-planes-4/dup=1",
+   "--only",
+   "oit-backdrop"
+  ],
+  "expect_exit": 1,
+  "expect_regex": "^RED \\(exit 1\\)$",
+  "why": "box 11:94 (11.md:1270-1272 procedure (1)): the tie rigs (planes 1-4, 6, 8, occluded, the seven oit-planes-4 orders, /dup=1, oit-backdrop) on the build before 11 (9290a7be)"
+ },
+ {
+  "id": "a7m.11at",
+  "anchor": "11:94: the OIT keys whose rig ties everywhere on `pre-11` and on 11's merge",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-13b",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "{M}",
+   "tools/f16_check.py",
+   "--run",
+   "--expect",
+   "green",
+   "--binary",
+   "{MBIN}",
+   "--out",
+   "{STEP}",
+   "--extra=--no-pipeline-archive",
+   "--only",
+   "oit-planes-1",
+   "--only",
+   "oit-planes-2",
+   "--only",
+   "oit-planes-3",
+   "--only",
+   "oit-planes-4",
+   "--only",
+   "oit-planes-6",
+   "--only",
+   "oit-planes-8",
+   "--only",
+   "oit-occluded",
+   "--only",
+   "oit-planes-4@orders",
+   "--only",
+   "oit-planes-4/dup=1",
+   "--only",
+   "oit-backdrop"
+  ],
+  "expect_exit": 1,
+  "expect_regex": "^RED \\(exit 1\\)$",
+  "why": "box 11:94: the same keys on 11's merge 7a165041, which IS the existing marker pre-13b (its attempt-6 build is reused, sha256 in the report)"
+ },
+ {
+  "id": "a7m.11cmp",
+  "anchor": "11:94: the OIT keys whose rig ties everywhere on `pre-11` and on 11's merge",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.11at}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {STEP of 18.a7m.11pre}/$p; done; print -r -- \"pairs identical: $#f\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "box 11:94: every pfm of the 11-merge run cmp-identical to the pre-11 run's (0 ULP on every rig whose order did not change)"
+ },
+ {
+  "id": "a7m.35apre",
+  "anchor": "35a:146: `particles-image-sparse`, `-dense`, `particles-budget@count` on `pre-35a`",
+  "class": "marker",
+  "row": 18,
+  "marker": "pre-35a",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "particles-image-sparse",
+   "particles-image-dense",
+   "particles-budget@count"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "box 35a:146 (35a.md:2077-2080): the three keys on the build before 35a (0dcadc5c: 33b and 33b1 merged), compared with the final binary's captures (supersedes 35a.c2). --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.35acmp",
+  "anchor": "35a:146: `particles-image-sparse`, `-dense`, `particles-budget@count` on `pre-35a`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.35apre}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "box 35a:146: form P, every pfm of 18.a7m.35apre cmp-identical to row 18's final captures (0 ULP against 33b's captures on the final binary)"
+ },
+ {
+  "id": "a7m.29ctl",
+  "anchor": "29:95: every `ras-*` capture and `ras-dispersion/dispersion=0` on `ctl-29-f3-rig`",
+  "class": "marker",
+  "row": 18,
+  "marker": "ctl-29-f3-rig",
+  "required": true,
+  "cwd": "root",
+  "type": "f16-run",
+  "only": [
+   "ras-thin-smooth@model",
+   "ras-thin-rough@model",
+   "ras-blended-pane@model",
+   "ras-thin-overlap",
+   "ras-volume-slab@model",
+   "ras-volume-slab/double-sided=1",
+   "ras-absorption",
+   "ras-absorption/clear=1",
+   "ras-foreground@model",
+   "ras-foreground@emitter",
+   "ras-offscreen@model",
+   "ras-offscreen@fallback",
+   "ras-liquid-flat-bed",
+   "ras-liquid-flat-bed/hint=0",
+   "ras-dispersion/dispersion=0",
+   "ras-thin-smooth@rt",
+   "ras-blended-pane@rt",
+   "ras-volume-slab@rt",
+   "ras-foreground@rt",
+   "ras-liquid-flat-bed@rt",
+   "ras-thin-smooth@load-raster",
+   "ras-thin-rough@load-raster",
+   "ras-blended-pane@load-raster",
+   "ras-budget-pane@load-raster",
+   "ras-budget-pane/thickness=0.05@load-raster",
+   "ras-budget-pane/liquid=1@load-raster"
+  ],
+  "out": "own",
+  "expect": "green",
+  "extra": [
+   "--no-pipeline-archive"
+  ],
+  "why": "box 29:95 (29.md:1207-1208 class (c); manual 29.g5): the raster-transport keys on the CONTROL binary (29a1's rigs, pre-29 sampling, F3). CTRL.29-g5 runs the same identity on the final-tree control (87 captures IDENTICAL on the device). The marker carries the battery attempt-4 rig fix 69d23b36 (ForegroundSlabWidth 1.6 -> 2.0, testbench only, cherry-picked: patch-id equal): without it ras-foreground fails its RAS-1 precondition (silhouette 340 of a 33286-pixel mask) and cannot equal row 18's 2.0-wide rig. --no-pipeline-archive: a marker tree's archive lacks later pipelines (battery attempt 4)."
+ },
+ {
+  "id": "a7m.29ctlcmp",
+  "anchor": "29:95: every `ras-*` capture and `ras-dispersion/dispersion=0` on `ctl-29-f3-rig`",
+  "class": "step",
+  "row": 18,
+  "type": "command",
+  "argv": [
+   "zsh",
+   "-c",
+   "set -e; cd {STEP of 18.a7m.29ctl}; f=(**/*.pfm(.N)); (( $#f > 0 )); for p in $f; do cmp $p {CHECK}/$p; done; print -r -- \"pairs identical: $#f\""
+  ],
+  "lock": "none",
+  "expect_exit": 0,
+  "expect_regex": "^pairs identical: [1-9][0-9]*$",
+  "why": "box 29:95: form P, every pfm of 18.a7m.29ctl cmp-identical to row 18's final captures (dispersion 0 = 0 ULP against the previous ticket)"
+ },
+ {
+  "id": "a7m.29cost0",
+  "anchor": "29:99 cost: `ras-budget-pane/thickness=0.05` with dispersion 0",
+  "class": "marker",
+  "row": 24,
+  "marker": "ctl-29-f3-rig",
+  "required": true,
+  "cwd": "root",
+  "type": "command",
+  "argv": [
+   "python3",
+   "-I",
+   "tools/f16_band.py",
+   "run",
+   "--out",
+   "{STEP}",
+   "--scene-args",
+   ".scratch/f16/closure-a7/steps/MARK-ras-budget-pane-scene-args.txt",
+   "--arm",
+   "a={MBIN},--material-scenario,ras-budget-pane/thickness=0.05",
+   "--arm",
+   "aa={MBIN},--material-scenario,ras-budget-pane/thickness=0.05",
+   "--arm",
+   "b={BIN},--material-scenario,ras-budget-pane/thickness=0.05",
+   "--statistic",
+   "p50",
+   "--two-sided"
+  ],
+  "expect_exit": [
+   0,
+   1
+  ],
+  "why": "box 29:99 (29.md:1214-1216 (5); manual 29.h1): TIMING, run by the orchestrator on a quiet machine: CONTROL binary (arm a, A/A twin aa) against {BIN} (arm b), p50; the box's verdict is b's median delta inside aa's spread (read from the summary); exit 0 / 1 = a valid window"
+ },
+ {
+  "id": "a7m.29cost1",
+  "anchor": "29:99 cost: `ras-budget-pane/thickness=0.05` with dispersion 0",
+  "class": "step",
+  "row": 24,
+  "type": "command",
+  "argv": [
+   "python3",
+   "-I",
+   "tools/f16_band.py",
+   "run",
+   "--out",
+   "{STEP}",
+   "--scene-args",
+   ".scratch/f16/closure-a7/steps/MARK-ras-budget-pane-scene-args.txt",
+   "--arm",
+   "bg={BIN},--material-scenario,ras-budget-pane/bg=1",
+   "--arm",
+   "d1={BIN},--material-scenario,ras-budget-pane/thickness=0.05/dispersion=1",
+   "--statistic",
+   "p50"
+  ],
+  "expect_exit": [
+   0,
+   1
+  ],
+  "why": "box 29:99 second half (R24; manual 29.h2): TIMING, reported not gated: ras-budget-pane/thickness=0.05/dispersion=1 against ras-budget-pane/bg=1 on {BIN}, p50 delta (two more taps; provisional, 45 re-measures)"
+ }
+]

@@ -65,6 +65,51 @@ TEST_CASE("steady set excludes switch/resize/compile frames and the window after
     CHECK(r.steadyFrames == 30 - 4 - 4 - 1);
 }
 
+TEST_CASE("F16 closure OIT5 fifth/sixth review: a whole-upload frame is excluded like a switch frame, with its window, never a switch's hitch") {
+    // FrameFullUpload: the frame whose scene upload took the whole-mirror staging route (waitIdle + blocking loadAll).
+    CHECK(FrameFullUpload == 64u);
+    CHECK((FrameFullUpload & (FrameBenchSwitch | FrameResize | FrameGraphCompile | FramePipelineSwap | FrameFallbackDraw |
+                              FrameHeldBlend)) == 0u);
+    std::vector<FrameRecord> fr = steadyFrames(30);
+    fr[5].flags = FrameFullUpload; // excludes 5..8 (window 3), like a switch
+    fr[5].cpuMs = 300.0f;
+    fr[6].cpuMs = 300.0f; // the frame after it: inside its window
+    HitchConfig cfg;
+    cfg.window = 3;
+    HitchReport r = analyzeHitches(build(fr), cfg);
+    CHECK(r.steadyFrames == 30 - 4);
+    CHECK(r.steadyCpuP99 == doctest::Approx(1.0f)); // neither its blocking upload nor its window raises the threshold
+    // Sixth review item 5: inside a switch's window it ends that window like the next switch -- the same exclusion as in the
+    // steady set (switch at 10, whole upload at 12, the slow frames 12 and 13 inside the upload's own window).
+    std::vector<FrameRecord> sw2 = steadyFrames(100);
+    sw2[10].flags = FrameBenchSwitch;
+    sw2[12].flags = FrameFullUpload;
+    sw2[12].cpuMs = 300.0f;
+    sw2[13].cpuMs = 300.0f;
+    cfg.window = 5;
+    r = analyzeHitches(build(sw2, {sw(10)}), cfg);
+    CHECK(r.hitchSwitches == 0);
+    CHECK(r.framesOverThreshold == 0);
+    CHECK(r.worstPostSwitchCpuMs == doctest::Approx(1.0f));
+    CHECK(r.steadyFrames == 100 - 8); // the switch excludes 10..15, the upload 12..17: together 10..17
+    // Control: the fifth review's skip of the frame alone would count frame 13 as this switch's hitch.
+    sw2[12].cpuMs = 1.0f;
+    sw2[12].flags = 0;
+    r = analyzeHitches(build(sw2, {sw(10)}), cfg);
+    CHECK(r.hitchSwitches == 1);
+    CHECK(r.framesOverThreshold == 1);
+    // Control: the same frame without the flag is a hitch of the switch and, outside a window, raises the steady p99.
+    sw2[12].cpuMs = 300.0f;
+    sw2[13].cpuMs = 1.0f;
+    r = analyzeHitches(build(sw2, {sw(10)}), cfg);
+    CHECK(r.hitchSwitches == 1);
+    CHECK(r.framesOverThreshold == 1);
+    fr[5].flags = 0;
+    fr[6].cpuMs = 1.0f;
+    cfg.window = 3;
+    CHECK(analyzeHitches(build(fr), cfg).steadyFrames == 30);
+}
+
 TEST_CASE("pipeline swap and fallback draw frames stay steady") {
     std::vector<FrameRecord> fr = steadyFrames(10);
     fr[2].flags = FramePipelineSwap;
@@ -196,7 +241,7 @@ TEST_CASE("csv has a header, frame rows then switch rows") {
     CHECK(csv.rfind("kind,index,", 0) == 0);
     CHECK(csv.substr(l1 + 1, 8) == "frame,7,");
     CHECK(csv.substr(l2 + 1, 9) == "switch,7,");
-    CHECK(csv.substr(l3 - 3, 3) == ",4,");
+    CHECK(csv.substr(l3 - 4, 4) == ",4,,"); // pipelinesRequested, then the empty eventMs and graphCompileMs
     auto commas = [](const std::string& x) { return std::count(x.begin(), x.end(), ','); };
     CHECK(commas(csv.substr(0, l1)) == commas(csv.substr(l1 + 1, l2 - l1)));
     CHECK(commas(csv.substr(0, l1)) == commas(csv.substr(l2 + 1, l3 - l2)));
@@ -281,4 +326,51 @@ TEST_CASE("pipeline hitches distinguish event-pump stalls without hiding rendere
     }
     slow.addSwitch(s);
     CHECK(analyzeHitches(slow).hitchSwitches == 1);
+}
+
+// F16.46 attempt 7b (step 6.38c.d1): a run-time activation that waits for final pipelines compiles the graph in a later frame of the
+// switch's window.  The window judges that frame without its graph compile, reports the compile apart, and still judges the rest.
+TEST_CASE("F16.46 6.38c.d1: a deferred graph compile inside the window is reported, not judged") {
+    std::vector<FrameRecord> fr = steadyFrames();   // threshold 1.5 ms
+    fr[40].flags = FrameBenchSwitch;
+    fr[42].flags = FrameGraphCompile | FramePipelineSwap;
+    fr[42].cpuMs = 2.2f;           // 1.0 ms of frame work + 1.2 ms of graph compile (the measured 6.38c.d1 shape)
+    fr[42].graphCompileMs = 1.2f;
+    HitchConfig cfg;
+    cfg.window = 5;
+    const HitchReport r = analyzeHitches(build(fr, {sw(40)}), cfg);
+    CHECK(r.hitchSwitches == 0);
+    CHECK(r.framesOverThreshold == 0);
+    CHECK(r.worstPostSwitchCpuMs == doctest::Approx(1.0f));
+    CHECK(r.worstWindowGraphCompileMs == doctest::Approx(1.2f));
+    CHECK(formatHitchReport(r).find(" | window graph compile worst 1.20 ms") != std::string::npos);
+}
+
+TEST_CASE("F16.46 6.38c.d1 negative control: the same frame without a measured compile, or slow besides its compile, is a hitch") {
+    std::vector<FrameRecord> fr = steadyFrames();
+    fr[40].flags = FrameBenchSwitch;
+    fr[42].flags = FrameGraphCompile | FramePipelineSwap;
+    fr[42].cpuMs = 2.2f;           // no graphCompileMs: the whole 2.2 ms is judged
+    HitchConfig cfg;
+    cfg.window = 5;
+    CHECK(analyzeHitches(build(fr, {sw(40)}), cfg).hitchSwitches == 1);
+    fr[42].cpuMs = 3.0f;           // 1.8 ms besides a 1.2 ms compile: still over 1.5 ms
+    fr[42].graphCompileMs = 1.2f;
+    const HitchReport r = analyzeHitches(build(fr, {sw(40)}), cfg);
+    CHECK(r.hitchSwitches == 1);
+    CHECK(r.worstPostSwitchCpuMs == doctest::Approx(1.8f));
+}
+
+TEST_CASE("F16.46 6.38c.d1: the frame csv carries graphCompileMs as its last column") {
+    FrameTrace t;
+    FrameRecord f = frame(3, 2.0f, FrameGraphCompile);
+    f.graphCompileMs = 0.75f;
+    t.addFrame(f);
+    const std::string csv = traceToCsv(t);
+    const size_t l1 = csv.find('\n');
+    const size_t l2 = csv.find('\n', l1 + 1);
+    REQUIRE(l2 != std::string::npos);
+    CHECK(csv.substr(0, l1).size() >= 15);
+    CHECK(csv.substr(l1 - 15, 15) == ",graphCompileMs");
+    CHECK(csv.substr(l2 - 7, 7) == ",0.7500");
 }

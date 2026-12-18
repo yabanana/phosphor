@@ -1,0 +1,8 @@
+{
+ "class": "crash",
+ "owner": "writer",
+ "location": [
+  "src/renderer/material_extension_pack.h",
+  55
+ ]
+}

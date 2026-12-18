@@ -1,0 +1,42 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "03",
+  "procedure_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "gates": {
+    "03-REPORT": {
+      "class": "gate",
+      "row": 21,
+      "why": "the report schema 13 gate (BENCH_REPORT_SCHEMA_VERSION = 13, src/diagnostics/bench_report.h:271) runs through tools/f16_gates.py on the final tree, .scratch/f16/briefs/03.md:208-212"
+    },
+    "03-CAPTURE-GUARD": {
+      "class": "retired",
+      "why": "retired by W7-R7: the resolve-normal no-producer guard of .scratch/f16/briefs/03.md:213-217 no longer holds, every capture signal id 13-20 now has a producer"
+    },
+    "03-VISUAL": {
+      "class": "row",
+      "row": 4,
+      "why": "tools/visual_check.sh against the frozen reference-f16-base, .scratch/f16/briefs/03.md:218; 46a's row 4 runs the four visual_check variants"
+    },
+    "03-VISUAL-ASYNC": {
+      "class": "row",
+      "row": 4,
+      "why": "visual_check.sh with EXTRA_ARGS=--debug-async-compute, .scratch/f16/briefs/03.md:219; 46a's row 4 runs it"
+    },
+    "03-VISUAL-TRANSIENTS": {
+      "class": "row",
+      "row": 4,
+      "why": "visual_check.sh with EXTRA_ARGS=--debug-graph-transients, .scratch/f16/briefs/03.md:220; 46a's row 4 runs it"
+    },
+    "03-VISUAL-SPLIT": {
+      "class": "row",
+      "row": 4,
+      "why": "visual_check.sh with EXTRA_ARGS=--debug-split-encoding, .scratch/f16/briefs/03.md:221; 46a's row 4 runs it"
+    },
+    "03-EXACT": {
+      "class": "row",
+      "row": 7,
+      "why": "the exact-pixel identity of the final binary against the frozen base, .scratch/f16/briefs/03.md:222; 46a's row 7 runs the exact comparison"
+    }
+  },
+  "steps": []
+}

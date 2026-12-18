@@ -1,0 +1,15 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "14a1",
+  "procedure_sha256": "2d1286dff7693e69ffd30a68871d1a3e3e3ee90d146e6f4622f907714f6aa7a7",
+  "gates": {},
+  "steps": [
+    {
+      "id": "14a1.a",
+      "anchor": "Final battery: brief 14a's procedure item (0)",
+      "class": "row",
+      "why": "the same runs as 14a.c (pre-measurement) and 14a.d (the lit-grid / lit-limit keys of row 18), 14a1.md:310-312; row 18's partition runs 14a1's keys",
+      "row": 18
+    }
+  ]
+}

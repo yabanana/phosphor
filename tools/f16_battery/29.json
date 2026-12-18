@@ -1,0 +1,41 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "29",
+  "procedure_sha256": "344c092618d20137c0729841f81d18d749b9a98122028db8ef0e31e94099d27f",
+  "gates": {
+    "29-VISUAL-IDENTITY": {"class": "row", "row": 4, "why": "46a 4.1-4.4"},
+    "29-EXACT-IDENTITY": {"class": "row", "row": 7, "why": "46a 7.1-7.2"}
+  },
+  "steps": [
+    {"id": "29.a", "anchor": "Before the launch (after 28's merge; 29 not merged)", "class": "merge-time", "why": "merge-time: launch re-typing, ready check, weight-1 CPU gates (29.md:1172-1181)"},
+    {"id": "29.a2", "anchor": "29-ROUTED-ZERO-IR does the same at constants 11 and 15", "class": "merge-time", "why": "weight-1 CPU gate of the merge: the IR side of class (c); the device side is 29.g5 (29.md:1179)"},
+    {"id": "29.b", "anchor": "Before the merge: the CPU archive build", "class": "merge-time", "why": "merge-time: CPU archive build and the recorded metal-tt probe (29.md:1181-1183)"},
+    {"id": "29.c", "anchor": "`f16-battery/pre-29` at the commit immediately before 29's merge", "class": "none", "why": "the marker exists (46a3 markers.json pre-29, 4384eacc = aa9b4f76^1)"},
+    {"id": "29.d1", "anchor": "on `ras-dispersion` (mesh)", "class": "row", "why": "22.1 capture-rest --validate holds ras-dispersion (support capture, mesh, non-RT; 29.md:1186)", "row": 22},
+    {"id": "29.d2", "anchor": "with `--debug-transparency-indexed` and with", "class": "step", "why": "29.md:1186-1187: indexed path under validation", "row": 22, "type": "f16-run", "only": ["ras-dispersion"], "out": "own", "expect": "green", "extra": ["--debug-transparency-indexed"], "validate": true},
+    {"id": "29.d3", "anchor": "the forced overflow: 0 validation messages, `PIPELINES failures 0`", "class": "step", "why": "29.md:1187: forced overflow under validation", "row": 22, "type": "f16-run", "only": ["ras-dispersion"], "out": "own", "expect": "green", "variant": "overflow", "validate": true},
+    {"id": "29.e1", "anchor": "(2) Red proof with the CONTROL binary (29a1's rig does not exist at `f16-battery/pre-29`)", "class": "superseded", "by": "46c.CTRL-29-e1", "why": "CONTROL binary: 29a1's merge with the seven sampling files restored from pre-29 + 29A1-RAS6's control (29a1.b); 29.md:1188-1199 || closure merge: superseded by 46c.CTRL-29-e1 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "29.e2", "anchor": "The plain pre-29 binary (`git worktree add --detach <W2> f16-battery/pre-29`, built into", "class": "none", "why": "the marker pre-29's build is that binary (29.g3)"},
+    {"id": "29.f", "anchor": "(3) RAS-6 through 29a1's keys", "class": "row", "why": "29a1.c1-c7 (18.1 rest, 46a3 rows.json 18.2; 29.md:1200-1204)", "row": 18},
+    {"id": "29.g1", "anchor": "(4) Identity: class (a) `tools/f16_exact.sh` PFM `cmp` against `build/f16-baseline/exact` (29-EXACT-IDENTITY)", "class": "row", "why": "29-EXACT-IDENTITY: 46a 7.1 / 7.2", "row": 7},
+    {"id": "29.g2", "anchor": "modes (29-VISUAL-IDENTITY)", "class": "row", "why": "46a 4.1-4.4", "row": 4},
+    {"id": "29.g3", "anchor": "class (b) 14a1 `lit-grid`, 14b1 `vc-lit-blend-alpha1`", "class": "superseded", "by": "46c.MARK-a7m-29g3", "why": "required identity (b) on pre-29 (29.md:1206-1207). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive. || closure merge: superseded by 46c.MARK-a7m-29g3 (closure fragment MARK, merged by tools/f16_closure_merge.py)"},
+    {"id": "29.g4", "anchor": "`particles-soft` at 0 ULP against the plain pre-29 binary", "class": "superseded", "by": "46c.MARK-a7m-29g4", "why": "form P on 29.g3 (29.md:1207) || closure merge: superseded by 46c.MARK-a7m-29g4 (closure fragment MARK, merged by tools/f16_closure_merge.py)"},
+    {"id": "29.g5", "anchor": "class (c) every `ras-*` key's capture and `ras-dispersion/dispersion=0`", "class": "superseded", "by": "46c.CTRL-29-g5", "why": "the CONTROL binary of 29.e1 against the 29 binary, 0 ULP (29.md:1207-1208; 29b's residue finding 1) || closure merge: superseded by 46c.CTRL-29-g5 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "29.g6", "anchor": "--expect green --only transmission-rtoff --only transmission-factor-tint --only transmission-glass-behind-glass` (states kept)", "class": "row", "why": "46a 8.1 / 8.2: the whole f15_check, states vs 01b (29.md:1208-1209)", "row": 8},
+    {"id": "29.g7", "anchor": "ticket 24's three captures at 0 ULP", "class": "row", "why": "24.d1-24.d3 (the three captures against the baseline binary, cmp; 29.md:1210)", "row": 8},
+    {"id": "29.g8", "anchor": "the S9 absence set (Sponza D2 with", "class": "row", "why": "key absence (rig structural, tools/f16_absence.py:11)", "row": 18},
+    {"id": "29.g9", "anchor": "`--dump-graph`: no Transparency or pyramid pass", "class": "row", "why": "the key absence (rig structural: no Transparency pass node in the --dump-graph dump, tools/f16_absence.py:54, :273; 29.g8) plus 27.g6 (pyramid_bytes == 0 on 7.1's sponza-d2.json): the pyramid absence is deduced from bytes == 0 (29.md:1210)", "row": 7},
+    {"id": "29.g10", "anchor": "--run --expect green --only transmission-rtoff`;", "class": "row", "why": "46a 8.1 + 8.2 (f15 states vs 01b): 8.1 runs the whole f15_check and expects RED, 8.2 compares the states (tools/f16_battery.py:3437-3441; 29.md:1211)", "row": 8},
+    {"id": "29.g11", "anchor": "`tools/f13_f14_check.py --run --only fog-slicing --only fog-homogeneous-oracle`", "class": "row", "why": "46a 9.1 (29.md:1211)", "row": 9},
+    {"id": "29.g12", "anchor": "`tools/archive_check.sh`, `tools/hitch_check.sh build/release`", "class": "row", "why": "46a 6.1 / 6.2", "row": 6},
+    {"id": "29.g13", "anchor": "`tools/variant_check.sh build/release`", "class": "row", "why": "46a 5.1 / 5.2", "row": 5},
+    {"id": "29.g14", "anchor": "`tools/hot_reload_check.sh` (the", "class": "row", "why": "14a.e9 shared step", "row": 6},
+    {"id": "29.h1", "anchor": "(5) Cost (the ticket's acceptance; decision 13)", "class": "superseded", "by": "46c.CTRL-29-h1", "why": "ticket acceptance against the CONTROL binary of 29.e1 (arm a): GPU p50 delta inside the A/A spread (29.md:1214-1216) || closure merge: superseded by 46c.CTRL-29-h1 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "29.h2", "anchor": "against `ras-budget-pane/bg=1`, R24): delta reported (45 re-measures)", "class": "superseded", "by": "46c.CTRL-29-h2", "why": "the dispersion-1 delta ras-budget-pane/thickness=0.05/dispersion=1 against its /bg=1 twin ras-budget-pane/bg=1 (ticket 29 R24, .scratch/f16/issues/29-dispersion-raster.md:162: 'cost through the band tool with the /bg=1 twin'), reported, not gated (29.md:1216-1217): its band argv is not typed and row 24 has no dispersion item (tools/f16_costs.py:70-80; ticket 45 names none) || closure merge: superseded by 46c.CTRL-29-h2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "29.h3", "anchor": "band once: `--out build/f16-band/t29", "class": "superseded", "why": "the D2 band of record against the plain pre-29 (46a3 R3; 29.md:1217-1218)", "by": "row 24"},
+    {"id": "29.i", "anchor": "(6) Archive: W10-R5's owner decision applies", "class": "owner", "why": "owner item (29.md:1219)", "owner": "W10-R5"},
+    {"id": "29.j", "anchor": "Ledger: R2 (order 28 -> 29)", "class": "none", "why": "ledger (29.md:1220-1223)"},
+    {"id": "29.k", "anchor": "Launch re-typing checklist (orchestrator; DONE 2026-12-02 against 6e4fc56a", "class": "none", "why": "done: the launch record (29.md:1225-1260)"}
+  ]
+}

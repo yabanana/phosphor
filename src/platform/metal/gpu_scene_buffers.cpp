@@ -1,6 +1,7 @@
 #include "platform/metal/gpu_scene_buffers.h"
 
 #include "core/log.h"
+#include "core/log_pacing.h"
 #include "core/profile.h"
 #include "platform/metal/gpu_memory.h"
 #include "renderer/gpu_queue.h"
@@ -55,14 +56,26 @@ void GpuSceneBuffers::releaseAll() {
         }
         m.release(f.icb, MemoryCategory::Scene);
         f.icb = nullptr;
+        for (MTL::Buffer** b : {&f.tContainer, &f.tDrawArgs, &f.tCounters}) { // F16 ticket 13b (directive S7)
+            m.release(*b, MemoryCategory::Scene);
+            *b = nullptr;
+        }
+        m.release(f.tIcb, MemoryCategory::Scene);
+        f.tIcb = nullptr;
     }
     slotCap_ = materialCap_ = extensionCap_ = bucketCap_ = commandCap_ = childCap_ = motionCap_ = queueStride_ = motionParentCap_ = 0;
+    tIcbCap_ = 0; // F16 ticket 13b
+    identitySlots_ = 0; // sixth review item 7: the next loadAll writes the identity and the queue headers of the new buffers
 }
 
 void GpuSceneBuffers::clear() {
     releaseAll();
+    wholeMirrorPending_ = false; // nothing uploaded: the next loadAll() sets it
     ++version_;
-    forceFull_ = true;
+    // Eighth review: a bench switch restarts the paced logs' counts, so the new bench's first candidate and staging are logged
+    // (the threshold window itself continues: loadScene's loadAll notes the load).
+    thresholdUploads_ = 0;
+    wholeGate_.resetFrameRingCandidates();
 }
 
 bool GpuSceneBuffers::reserve(const SceneStore& store) {
@@ -129,6 +142,9 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
         d->setInheritTriangleFillMode(true);
         d->setMaxVertexBufferBindCount(0);
         d->setMaxFragmentBufferBindCount(0);
+        // F16 ticket 15a2: 13b's indexed overflow draw executes 15a's RT indexed pipeline (transparency_lit_rt_fs: a TLAS and an
+        // intersection function table) inside this ICB; only runs with the sun ray set it (Metal's default is NO).
+        if (icbRayTracing_) d->setSupportRayTracing(true);
         for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s) {
             FrameSet& f = frames_[s];
             swap(f.drawArgs, sharedBuffer(u64(commands) * 2 * sizeof(u32), "Scene draw arguments"));
@@ -138,6 +154,37 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
             if (!f.container) f.container = sharedBuffer(sizeof(MTL::ResourceID), "Scene ICB container");
             const MTL::ResourceID id = f.icb->gpuResourceID();
             std::memcpy(f.container->contents(), &id, sizeof(id));
+        }
+        d->release();
+    }
+    // F16 ticket 13b (directive S7): the every-frame transparent ICB set, the Scene ICB's descriptor, only while selected;
+    // it follows the command capacity (allocated at structure time, never in a measured frame: O7).
+    if (transparentIcb_ && tIcbCap_ != commandCap_) {
+        tIcbCap_ = commandCap_;
+        MTL::IndirectCommandBufferDescriptor* d = MTL::IndirectCommandBufferDescriptor::alloc()->init();
+        d->setCommandTypes(MTL::IndirectCommandTypeDrawIndexed);
+        d->setInheritPipelineState(true);
+        d->setInheritBuffers(true);
+        d->setInheritDepthStencilState(true);
+        d->setInheritCullMode(true);
+        d->setInheritFrontFacingWinding(true);
+        d->setInheritDepthBias(true);
+        d->setInheritDepthClipMode(true);
+        d->setInheritTriangleFillMode(true);
+        d->setMaxVertexBufferBindCount(0);
+        d->setMaxFragmentBufferBindCount(0);
+        // F16 ticket 15a2: directive S7's every-frame draw executes the same RT indexed pipeline inside this set.
+        if (icbRayTracing_) d->setSupportRayTracing(true);
+        for (u32 s = 0; s < METAL_FRAMES_IN_FLIGHT; ++s) {
+            FrameSet& f = frames_[s];
+            swap(f.tDrawArgs, sharedBuffer(u64(commandCap_) * 2 * sizeof(u32), "Transparent ICB draw arguments"));
+            if (!f.tCounters) swap(f.tCounters, sharedBuffer(sizeof(GPUSceneCounters), "Transparent ICB counters"));
+            m.release(f.tIcb, MemoryCategory::Scene);
+            f.tIcb = m.newIndirectCommandBuffer(d, commandCap_, MTL::ResourceStorageModePrivate, MemoryCategory::Scene,
+                                                "Transparent ICB");
+            if (!f.tContainer) f.tContainer = sharedBuffer(sizeof(MTL::ResourceID), "Transparent ICB container");
+            const MTL::ResourceID id = f.tIcb->gpuResourceID();
+            std::memcpy(f.tContainer->contents(), &id, sizeof(id));
         }
         d->release();
     }
@@ -158,23 +205,36 @@ bool GpuSceneBuffers::reserve(const SceneStore& store) {
     }
     if (changed) {
         ++version_;
-        forceFull_ = true;
         LOG_INFO("GPU scene buffers: %u slots, %u materials, %u buckets, %u commands, %u children, %u motion slots",
                  slotCap_, materialCap_, bucketCap_, commandCap_, childCap_, motionCap_);
     }
     return changed;
 }
 
-void GpuSceneBuffers::loadAll(const SceneStore& store) {
+u64 GpuSceneBuffers::loadAll(const SceneStore& store) {
     PH_ZONE("Scene load");
     reserve(store);
-    const auto upload = [&](MTL::Buffer* dst, const void* data, u64 size) {
-        if (size == 0) return;
-        const UploadRing::Slice staging = context_.stagingAllocate(size);
-        std::memcpy(staging.cpu, data, size);
-        context_.enqueueUpload([staging, dst, size](MTL4::ComputeCommandEncoder* enc) {
-            enc->copyFromBuffer(staging.buffer, staging.offset, dst, 0, size);
-        });
+    // F16 closure (OIT5, fourth review item 1): chunks no larger than the staging ring, so a buffer larger than the ring never
+    // takes a one-off upload buffer (an allocation, O7): stagingAllocate flushes the queued copies and reuses the ring instead.
+    const u64 chunkMax = context_.staging().stats().capacity;
+    u64 bytes = 0;
+    // fill(cpu, offset, n) writes bytes [offset, offset + n) of the source straight into the staging chunk (no CPU copy of the
+    // whole buffer); dstBase: where the source starts in dst.
+    const auto uploadWith = [&](MTL::Buffer* dst, u64 dstBase, u64 size, const auto& fill) {
+        bytes += size;
+        for (u64 offset = 0; offset < size;) {
+            const u64 n = std::min(size - offset, chunkMax);
+            const UploadRing::Slice staging = context_.stagingAllocate(n);
+            fill(staging.cpu, offset, n);
+            const u64 at = dstBase + offset;
+            context_.enqueueUpload([staging, dst, at, n](MTL4::ComputeCommandEncoder* enc) {
+                enc->copyFromBuffer(staging.buffer, staging.offset, dst, at, n);
+            });
+            offset += n;
+        }
+    };
+    const auto upload = [&](MTL::Buffer* dst, const void* data, u64 size, u64 dstBase = 0) {
+        uploadWith(dst, dstBase, size, [data](u8* cpu, u64 offset, u64 n) { std::memcpy(cpu, static_cast<const u8*>(data) + offset, n); });
     };
     upload(instances_, store.instances().data(), bytesOf(store.instances()));
     upload(materials_, store.materials().data(), bytesOf(store.materials()));
@@ -190,21 +250,29 @@ void GpuSceneBuffers::loadAll(const SceneStore& store) {
         const std::vector<u8>& q = motionParentQueue(store);
         upload(motionParents_, q.data(), q.size());
     }
-    {
-        std::vector<u32> identity(slotCap_);
-        for (u32 i = 0; i < slotCap_; ++i) identity[i] = i;
-        upload(identity_, identity.data(), u64(slotCap_) * sizeof(u32));
-        // Queue headers: capacity set once, counts cleared every frame on the GPU.
-        std::vector<u8> headers(u64(queueStride_) * kQueues, 0);
-        for (u32 q = 0; q < kQueues; ++q) {
-            GPUQueueHeader h{};
-            h.capacity = slotCap_;
-            std::memcpy(headers.data() + u64(q) * queueStride_, &h, sizeof(h));
-        }
-        upload(queues_, headers.data(), headers.size());
+    // F16 closure (OIT5, sixth review item 7): the identity list and the queue headers depend on the slot capacity alone (the GPU
+    // clears each header's counts every frame, the capacity stays), so they are written once per slot-buffer allocation, not on
+    // every loadAll: a forced full or a non-slot reallocation re-sent the identity and all seven queue buffers whole (~60 MB at
+    // 1.9M slots) from two CPU vectors of that size.  The identity is generated straight into the staging chunks; of the queues
+    // only the seven headers are written (no entry is read past its header's count).
+    if (identitySlots_ != slotCap_) {
+        identitySlots_ = slotCap_;
+        uploadWith(identity_, 0, u64(slotCap_) * sizeof(u32), [](u8* cpu, u64 offset, u64 n) {
+            u32* ids = reinterpret_cast<u32*>(cpu);
+            const u32 first = static_cast<u32>(offset / sizeof(u32));
+            for (u64 i = 0; i < n / sizeof(u32); ++i) ids[i] = first + static_cast<u32>(i);
+        });
+        GPUQueueHeader h{};
+        h.capacity = slotCap_;
+        for (u32 q = 0; q < kQueues; ++q) upload(queues_, &h, sizeof(h), u64(q) * queueStride_);
     }
     context_.flushUploads();
-    forceFull_ = false;
+    // Sixth review item 2: the whole instance buffer now holds the CPU placeholders of every child's world matrix (a bench switch,
+    // a reallocation of any buffer -- materials, buckets, commands, CSR, motion -- or a forced full); the next queue 0 lists every
+    // root with children, as after a full instance copy, so the children of static roots are recomputed.
+    wholeMirrorPending_ = true;
+    wholeGate_.noteLoad(stagedSyncs_); // seventh review: a staging-route load restarts the threshold window (switch, forced, realloc)
+    return bytes;
 }
 
 const std::vector<u8>& GpuSceneBuffers::motionParentQueue(const SceneStore& store) {
@@ -232,16 +300,54 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
     PH_ZONE("Scene stage");
     copies_.clear();
     scatters_ = {};
+    lastWholeUpload_ = WholeUploadNone;
     const bool reallocated = reserve(store);
-    if (reallocated) {
-        // A buffer was replaced mid-run (structure growth): send the whole
-        // mirror; identity and queue headers are rebuilt by loadAll's path.
-        // Rare event (churn beyond the slack), outside measured frames.
-        LOG_WARN("GPU scene buffers reallocated during the frame loop: full re-upload");
-        context_.waitIdle();
-        loadAll(store);
-    }
     const SceneSyncStats& st = store.stats();
+    // Scatters without records keep a harmless destination (count 0).
+    const auto defaultScatterDestinations = [&] {
+        for (u32 i = 0; i < kScatters; ++i) {
+            // (no extension buffer: the empty extension scatter points at a harmless destination, count 0)
+            if (!scatters_[i].dst) scatters_[i].dst = i == 0 ? instances_ : i == 1 ? materials_ : i == 2 ? nodes_ : i == 3 ? motions_ : materials_;
+        }
+    };
+    // Sixth review item 1, seventh review rule (WholeUploadGate, renderer/scene_upload_route.h): besides a forced full or a
+    // reallocation, a sync that would stage more than a quarter of the frame ring (full instance / node / motion copies without a
+    // reallocation: a relocation inside the GPU's 1.5x slot slack, a rebuild, a dirty spike -- ~300 MB at 1M through the 128 MiB
+    // ring: overflow buffers, a permanent growth) takes the staging route, but only when no other such sync and no staging-route
+    // load happened in the previous 60 stageFrame syncs; heavy traffic that recurs stays in the frame ring, which grows a bounded
+    // number of times (each growth logged and counted; never a waitIdle per frame).  uploadBytes is exactly what the frame-ring
+    // route below writes (test_scene_store.cpp checks it).
+    const LinearRing::Stats ring = context_.frameUploads().stats();
+    const u32 route = wholeGate_.route(++stagedSyncs_, st.forcedFull, reallocated, st.uploadBytes, ring.frameBytes, ring.capacity);
+    if (route == WholeUploadNone && st.uploadBytes + ring.frameBytes > wholeUploadThresholdBytes(ring.capacity)) {
+        const u32 n = wholeGate_.frameRingCandidates();
+        if (logOccurrence(n, 3))
+            LOG_INFO("GPU scene buffers: %llu bytes to stage, over a quarter of the frame upload ring (%llu bytes), within %llu "
+                     "stageFrame syncs of the last candidate or whole upload: they stay in the frame ring (%u such frames)",
+                     static_cast<unsigned long long>(st.uploadBytes + ring.frameBytes), static_cast<unsigned long long>(ring.capacity),
+                     static_cast<unsigned long long>(kWholeUploadWindowSyncs), n);
+    }
+    if (route != WholeUploadNone) {
+        // The whole mirror, through loadAll's staging path: a buffer was replaced mid-run (structure growth: identity and queue
+        // headers are rebuilt there too), or the forced full after an unacquired iteration (F16 closure, OIT5, fourth review
+        // item 1; ~310 B per slot: ~300 MB at 1M instances).  The frames in flight read these buffers, so wait for them, then
+        // copy blocking (the staging ring is reused chunk by chunk, no allocation).  The copies complete before this frame is
+        // committed, so the frame's "Scene update" has nothing to apply: no scatter, no copy.  Fifth review item 1: this returns
+        // for a reallocation too -- falling through staged the full instance / node / motion buffers (all of them on a forced
+        // full) a second time through the frame ring (<= 128 MiB, every in-flight frame's bytes must fit): a one-off "Upload
+        // overflow" buffer, a permanent ring growth and a hitch.
+        if (reallocated) LOG_WARN("GPU scene buffers reallocated during the frame loop: full re-upload");
+        if (route == WholeUploadThreshold && logOccurrence(++thresholdUploads_, 3))
+            LOG_INFO("GPU scene buffers: %llu bytes to stage exceed a quarter of the frame upload ring (%llu bytes): whole mirror "
+                     "through the staging ring (%u such frames)",
+                     static_cast<unsigned long long>(st.uploadBytes + ring.frameBytes), static_cast<unsigned long long>(ring.capacity),
+                     thresholdUploads_);
+        lastWholeUpload_ = route;
+        context_.waitIdle();
+        const u64 whole = loadAll(store);
+        defaultScatterDestinations();
+        return whole;
+    }
     u64 bytes = 0;
     const auto stage = [&](u32 index, std::span<const GPUDeltaRecord> records, bool full, MTL::Buffer* dst,
                            const void* data, u64 size) {
@@ -266,16 +372,13 @@ u64 GpuSceneBuffers::stageFrame(const SceneStore& store) {
     stage(3, store.motionDeltas(), st.fullMotions, motions_, store.motions().data(), bytesOf(store.motions()));
     if (extensions_)
         stage(4, store.extensionDeltas(), st.fullExtensions, extensions_, store.extensions().data(), bytesOf(store.extensions()));
-    for (u32 i = 0; i < kScatters; ++i) {
-        // (no extension buffer: the empty extension scatter points at a harmless destination, count 0)
-        if (!scatters_[i].dst) scatters_[i].dst = i == 0 ? instances_ : i == 1 ? materials_ : i == 2 ? nodes_ : i == 3 ? motions_ : materials_;
-    }
-    if (st.motionParentsChanged && !reallocated) {
+    defaultScatterDestinations();
+    if (st.motionParentsChanged) {
         const std::vector<u8>& q = motionParentQueue(store);
         stageFull(motionParents_, q.data(), q.size());
         bytes += q.size();
     }
-    if (st.structure && !reallocated) {
+    if (st.structure) {
         stageFull(buckets_, store.gpuBuckets().data(), bytesOf(store.gpuBuckets()));
         stageFull(commandBuckets_, store.commandBuckets().data(), bytesOf(store.commandBuckets()));
         stageFull(childOffsets_, store.childOffsets().data(), bytesOf(store.childOffsets()));

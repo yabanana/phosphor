@@ -1,0 +1,17 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "41b",
+  "procedure_sha256": "6459dbe7e7d210018a016fb0848c5218323b9552883e737c1ae0c0436c5c4653",
+  "gates": {},
+  "steps": [
+    {"id": "41b.a", "anchor": "Fill `0859e8a662`", "class": "none", "why": "launch substitution of the sentinels, no battery step (.scratch/f16/briefs/41b.md:503-505)"},
+    {"id": "41b.b", "anchor": "add the wrapper and the backend to the protected GPU", "class": "prep", "check": {"process_set": "zsh tools/f16_decal_attach_check.sh"}, "why": "the wrapper is a GPU process of the protected set tools/f16_gpu_process_set.json, met by the glob f16_*_check.sh (.scratch/f16/briefs/41b.md:505-506)"},
+    {"id": "41b.c", "anchor": "Update 42b's procedure text", "class": "none", "why": "an edit of 42b's procedure text by the orchestrator, no battery step (.scratch/f16/briefs/41b.md:506-507)"},
+    {"id": "41b.d", "anchor": "Record R3's `DEC8_MIN_MASK_PIXELS = 500`", "class": "none", "why": "records of constants into the residues, no battery step (.scratch/f16/briefs/41b.md:507-509)"},
+    {"id": "41b.e", "anchor": "per key of `tools/f16_keys/41.py`, then `--only dec-overflow/rig=decal-attached", "class": "row", "row": 18, "why": "every key of tools/f16_keys/41.py and the dec-overflow rigs decal-attached and decal-order run in 18.1 after 41's archive update (.scratch/f16/briefs/41b.md:509-511)"},
+    {"id": "41b.f", "anchor": "the clip invocation `--only", "class": "row", "row": 18, "why": "the decal clip group is 42b.b1-b3 (pre-steps of row 18) (.scratch/f16/briefs/41b.md:511-512)"},
+    {"id": "41b.g1", "anchor": "the readiness command, the budget rotation and the D2 band of the ticket", "class": "row", "row": 6, "why": "the readiness command is 41.e in row 6 (.scratch/f16/briefs/41b.md:512)"},
+    {"id": "41b.g2", "anchor": "the readiness command, the budget rotation and the D2 band of the ticket", "class": "row", "row": 24, "why": "the cost-decals budget rotation is measured by 45's decals rows (.scratch/f16/briefs/41b.md:512)"},
+    {"id": "41b.g3", "anchor": "the readiness command, the budget rotation and the D2 band of the ticket", "class": "superseded", "by": "row 24", "why": "the D2 band is measured by 45's rows if wanted (.scratch/f16/briefs/41b.md:512)"}
+  ]
+}

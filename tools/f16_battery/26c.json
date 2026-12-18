@@ -1,0 +1,87 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "26c",
+  "procedure_sha256": "4ed54e25b2d66bf8c78548a7800cc2336901e3b90450f22c5b4f0b19d88bc13a",
+  "gates": {},
+  "steps": [
+    {
+      "id": "26c.a1",
+      "anchor": "1. Binding ready check from `phase/f16` (`--canonical`) and the CPU gates below (all weight 1)",
+      "class": "merge-time",
+      "why": "the CPU gates, the CPU archive build and the creation of f16-battery/pre-26c are merge-time work, 26c.md:918-924: not battery steps"
+    },
+    {
+      "id": "26c.a2",
+      "anchor": "26C-BLEND-AIR compiles the four lit modules to LLVM text",
+      "class": "superseded",
+      "why": "26C-BLEND-AIR is a weight-1 CPU gate of 26c's merge (26c.md:1017), so it has no gates id; retired by 27b's gate 27B-BLEND-IR, red by design after 27b's merge, a re-run pins HEAD to f16-battery/pre-27b (27b.md:1260-1261, 46a4 R8)",
+      "by": "27b's gate 27B-BLEND-IR (.scratch/f16/briefs/27b.md:1208-1210)"
+    },
+    {
+      "id": "26c.b",
+      "anchor": "2. After the merge:",
+      "class": "none",
+      "why": "re-typing of briefs 17 and 26a1 and ledger entries after the merge, 26c.md:925-947: nothing to run"
+    },
+    {
+      "id": "26c.c1",
+      "anchor": "**(a) Defect 1, TransmissionTest under `--transmission raster`.**",
+      "class": "step",
+      "why": "row 17, 26c.md:949-956: tools/f15_corpus.py's capture_command of TransmissionTest (model view 0,0, 1024x768, 48 + 48 frames) plus --transmission raster on the final build; the scene is the corpus path under {ROOT} (46a's form) and OUT/ is {STEP}/",
+      "row": 17,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--bench", "4", "--scene", "{ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf", "--corpus-rig", "0,0", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "rt", "--ao", "off", "--lighting-denoise", "custom", "--post", "--tonemap", "aces", "--upscaler", "native", "--resolution", "1024x768", "--warmup", "48", "--frames", "48", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transmission", "raster", "--capture", "{STEP}/engine.png", "--report", "{STEP}/report.json"],
+      "expect_exit": 0
+    },
+    {
+      "id": "26c.c2",
+      "anchor": "**(a) Defect 1, TransmissionTest under `--transmission raster`.**",
+      "class": "step",
+      "why": "row 17, 26c.md:957-958 (bench_report.cpp:221): transparency.pass_present is true in the run's report; the rig has no registered key, so the field is a jq -e on that step's report.json (46a4 R19)",
+      "row": 17,
+      "type": "command",
+      "argv": ["jq", "-e", ".transparency.pass_present == true", "{STEP of 17.26c.c1}/report.json"],
+      "expect_exit": 0
+    },
+    {
+      "id": "26c.c3",
+      "anchor": "**(a) Defect 1, TransmissionTest under `--transmission raster`.**",
+      "class": "superseded",
+      "by": "46c.MARK-a7m-26cc3",
+      "why": "row 17, 26c.md:961-962: the control, 26c.c1 run on the pre-26c marker build ({MBIN}, cwd root): the pre-26c capture shows glass over the cut-out texels; compared with 26c.c1 by hand (26c.c4) || closure merge: superseded by 46c.MARK-a7m-26cc3 (closure fragment MARK, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "26c.c4",
+      "anchor": "**(a) Defect 1, TransmissionTest under `--transmission raster`.**",
+      "class": "manual",
+      "why": "26c.md:957-961: transparency.covered_pixels_last of the 26c run is smaller than the pre-26c run's, and the two captures differ only on the six MASK materials with cut-out shapes matching --transmission auto: image comparison by hand, no command in the text",
+      "row": 17
+    },
+    {
+      "id": "26c.c5",
+      "anchor": "**(a) Defect 1, TransmissionTest under `--transmission raster`.**",
+      "class": "step",
+      "why": "row 22, 26c.md:962-964: the same command with --no-pipeline-archive under validation; the run is RT, so API layer only (MTL_DEBUG_LAYER, no MTL_SHADER_VALIDATION, ticket 46 row 22; the text's shader validation is omitted); 0 Metal messages, PIPELINES failures 0, EXIT 0",
+      "row": 22,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--bench", "4", "--scene", "{ROOT}/build/khronos-corpus/TransmissionTest/glTF/TransmissionTest.gltf", "--corpus-rig", "0,0", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "rt", "--ao", "off", "--lighting-denoise", "custom", "--post", "--tonemap", "aces", "--upscaler", "native", "--resolution", "1024x768", "--warmup", "48", "--frames", "48", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transmission", "raster", "--capture", "{STEP}/engine.png", "--report", "{STEP}/report.json", "--no-pipeline-archive"],
+      "env": {"MTL_DEBUG_LAYER": "1", "MTL_DEBUG_LAYER_WARNING_MODE": "nslog"},
+      "expect_exit": 0,
+      "expect_regex": ["\\| failures 0 \\|", "^EXIT 0$"]
+    },
+    {
+      "id": "26c.d",
+      "anchor": "**(b) Identity of class (b)**",
+      "class": "superseded",
+      "why": "the class (b) pairs of this build against f16-battery/pre-26c (14a lit-grid-alpha1, 14b1, 15a1, 15b, 16 with and without GI, 09b, 12, 33b) are per-merge identity pairs: replaced by rows 4 / 7 / 11 (orchestrator decision 2026-12-02), 26c.md:966-975",
+      "by": "rows 4 / 7 / 11 (orchestrator decision per-merge identity, 2026-12-02)"
+    },
+    {
+      "id": "26c.e",
+      "anchor": "**(c)** 26a1's RAS keys run as planned",
+      "class": "row",
+      "why": "row 18's partition runs 26a1's RAS keys, no change expected, 26c.md:976-977",
+      "row": 18
+    }
+  ]
+}

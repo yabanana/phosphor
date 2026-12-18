@@ -1,0 +1,8 @@
+build/probe-asan/test.log:SUMMARY: UndefinedBehaviorSanitizer: invalid-shift-exponent /Users/danielsan/Documents/phosphor/build/release/_deps/mikktspace-src/mikktspace.c:1667:21 
+build/probe-asan/test.log:[doctest] test cases:     565 |     564 passed | 1 failed | 423 skipped
+build/probe-asan/test.log:[doctest] assertions: 1185501 | 1185501 passed | 0 failed |
+build/probe-asan/test2.log:SUMMARY: AddressSanitizer: heap-use-after-free material_extension_pack.h:55 in phosphor::materialFeatureBits(phosphor::GPUMaterial const&)
+build/probe-asan/test2.log:[doctest] test cases:     878 |     877 passed | 1 failed | 110 skipped
+build/probe-asan/test2.log:[doctest] assertions: 1615632 | 1615632 passed | 0 failed |
+build/probe-asan/test3.log:[doctest] test cases:     972 |     972 passed | 0 failed | 16 skipped
+build/probe-asan/test3.log:[doctest] assertions: 2353678 | 2353678 passed | 0 failed |

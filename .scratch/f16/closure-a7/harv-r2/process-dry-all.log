@@ -1,0 +1,14 @@
+--runs-from: 8 runs kept, 0 left out (runs-left-out.txt)
+run000 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run001 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run002 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run003 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run004 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run005 kept 2 [transparency_lit_fs=2/2] constants=[22, 25, 28] plain=['transparency_lit_fs']
+run006 kept 0 [denoise_atrous_guide4_lobe=0/1 denoise_atrous_lobe=0/1 denoise_atrous_tile1_lobe=0/1 denoise_atrous_tile2_lobe=0/1 denoise_temporal_lobe=0/1 forward_di_receiver_guide_fs=0/3 forward_fs=0/1 forward_surface_lit_fs=0/3 material_lighting_guides=0/1 phx_exact::visibility_lit_resolve=0/5 reflection_composite_lobe=0/1 restir_di_candidates_lobe=0/1 restir_di_spatial_lobe=0/1 restir_di_temporal_lobe=0/1 visibility_tile=0/1] constants=[0, 1, 2, 21, 22, 23, 25, 40] plain=['denoise_atrous_guide4_lobe', 'denoise_atrous_lobe', 'denoise_atrous_tile1_lobe', 'denoise_atrous_tile2_lobe', 'denoise_temporal_lobe', 'forward_di_receiver_guide_fs', 'forward_fs', 'forward_surface_lit_fs', 'material_lighting_guides', 'phx_exact::visibility_lit_resolve', 'reflection_composite_lobe', 'restir_di_candidates_lobe', 'restir_di_spatial_lobe', 'restir_di_temporal_lobe', 'visibility_tile']  class-plan excluded 23
+run007 kept 16 [forward_di_receiver_guide_fs=3/3 forward_fs=2/2 forward_surface_lit_fs=3/3 material_lighting_guides=1/1 phx_exact::visibility_lit_resolve=5/5 visibility_tile=2/2] constants=[0, 1, 2, 21, 22, 23, 25, 26] plain=['forward_di_receiver_guide_fs', 'forward_fs', 'forward_surface_lit_fs', 'material_lighting_guides', 'phx_exact::visibility_lit_resolve', 'visibility_tile']
+class-plan rule: 23 harvested pipelines excluded (exclusions-class-plan.txt)
+replaced 7; stop False
+dedup: 0 pipeline descriptors with an identical earlier twin removed, 0 specialised function descriptors pruned (dedup-removed.txt)
+script {'compute': 1616, 'mesh': 181, 'render': 629, 'tile': 94} -> merged {'compute': 1622, 'mesh': 182, 'render': 638, 'tile': 96} total 2538
+material_class_archive check rc=0: {"archived_permutations": 53, "budget": 64, "duplicate_identities_in_archive": 0, "plan_pipelines": 102}

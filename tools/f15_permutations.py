@@ -150,6 +150,8 @@ def run(cmd, log, timeout):
             status = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT, timeout=timeout).returncode
         except subprocess.TimeoutExpired:
             status = -9
+    # F16.46 23.1 (attempt 7b): the renderer command line beside its log (tools/f16_battery.py _o7_status_commands)
+    log.with_suffix(log.suffix + ".status.json").write_text(json.dumps({"command": [str(w) for w in cmd], "returncode": status}) + "\n")
     text = log.read_text(errors="replace")
     if status != 0 or "EXIT 0" not in text:
         raise RunFailed(f"{' '.join(cmd[:1])} failed (status {status}); log {log}")

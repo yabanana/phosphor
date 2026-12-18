@@ -51,6 +51,15 @@ std::optional<ReflectionProbeBounds> reflectionProbeWorldBounds(std::span<const 
     if(selection.empty())for(u32 slot=0;slot<instances.size();++slot)add(slot);else for(u32 slot:selection)add(slot);
     return any?std::optional(ReflectionProbeBounds{low,high}):std::nullopt;
 }
+ReflectionProbeBounds reflectionProbePlacementBox(ReflectionProbeBounds box){
+    for(u32 i=0;i<3;++i){
+        if(box.maximum[i]>box.minimum[i])continue;
+        const float low=box.minimum[i]-ReflectionProbeMinHalfExtent,high=box.maximum[i]+ReflectionProbeMinHalfExtent;
+        box.minimum[i]=high>low?low:std::nextafter(box.minimum[i],-std::numeric_limits<float>::infinity());
+        box.maximum[i]=high>low?high:std::nextafter(box.maximum[i],std::numeric_limits<float>::infinity());
+    }
+    return box;
+}
 bool validReflectionProbe(const GPUReflectionProbe& p){return p.enabled&&finite(v3(p.boxMin))&&finite(v3(p.boxMax))&&finite(v3(p.capturePosition))&&
     glm::all(glm::greaterThan(v3(p.boxMax),v3(p.boxMin)))&&glm::all(glm::greaterThanEqual(v3(p.capturePosition),v3(p.boxMin)))&&glm::all(glm::lessThanEqual(v3(p.capturePosition),v3(p.boxMax)))&&
     std::isfinite(p.blendDistance)&&p.blendDistance>0&&std::isfinite(p.mipCount)&&p.mipCount>=1&&p.mipCount<=16&&std::floor(p.mipCount)==p.mipCount;}

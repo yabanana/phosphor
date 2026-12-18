@@ -404,6 +404,9 @@ void MetalGraphExecutor::buildPassDescriptors() {
             desc->setTileWidth(group.tileWidth);
             desc->setTileHeight(group.tileHeight);
         }
+        // F16 (ticket 07): the declared explicit imageblock, from the graph (the descriptors are built before any pipeline resolves);
+        // the pipeline cache compares the driver's value of each pipeline with it.
+        if (group.sampleLength != 0) desc->setImageblockSampleLength(group.sampleLength);
         for (const rg::AttachmentPlan& a : group.attachments) {
             MTL::Texture* texture = resources[a.resource].imported ? nullptr : textures_[a.resource];
             if (a.depth) {
@@ -509,7 +512,7 @@ MTL4::CommandBuffer* MetalGraphExecutor::beginExtraCommandBuffer(MetalContext::F
     context_.refreshCommandBuffer(e.buffers[frame.slot], e.residencyGenerations[frame.slot]);
     e.allocators[frame.slot]->reset();
     MTL4::CommandBuffer* cmd = e.buffers[frame.slot];
-    cmd->beginCommandBuffer(e.allocators[frame.slot]);
+    context_.beginFrameCommandBuffer(cmd, e.allocators[frame.slot]);
     if (segmented_) {
         addBuffer(frame, async, cmd);
     } else {

@@ -18,6 +18,10 @@ Three checks, each with its negative control (a control must FAIL, otherwise the
             shadow of the right half the tint (T = tint: a texel above the cutoff accumulates transmittance, it does not block).  Arm O has
             the same pane OPAQUE (ordinary opaque material): the sun is fully blocked, so T_k = (M_k - O_k) / (lit - O_k) (ambient cancels).
             Controls: `opaque-model` (right half T = 0, what the masked-opaque rule gives) and `ignored-model` (T = 1 everywhere).
+            F16 ticket 44a (inherited defect D01): the same pair with CSM sun shadows (MASKED_ARMS: csm, csm-cache, csm-mirrored, csm-apple9,
+            csm-legacy, each with its O twin), every arm gated with the same bound and controls, CSM against RT (|T_csm - T_rt| / T_rt <= 5 %
+            per channel and ROI), csm-async / csm-transients byte-identical to csm, no fallback draw, the effective Apple9 family of csm-apple9;
+            with --control-binary only the csm pair is captured and its gate must fail.
   thin-backlit  Ticket 16, the back-lit thin receiver: a thin diffuse-transmission quad lit ONLY by a sampled emitter behind it (the corpus sun is on
             the camera side: a sun cannot back-light a receiver the camera sees).  The RT visibility ray of a back-lit thin receiver starts on the light
             side of the surface and must not shadow it: D = capture - capture(emitter off); sum(D, --rt on) / sum(D, --rt off) in [0.95, 1.05].
@@ -61,6 +65,7 @@ class GltfScene:
 
     def __init__(self):
         self.materials, self.primitives, self.extensions, self.images = [], [], set(), []
+        self.node_scale = {}  # F16 ticket 44a: primitive index -> node scale (the mirrored pane of csm-mirrored)
 
     def material(self, name, color=(0.8, 0.8, 0.8), alpha=1.0, metallic=0.0, roughness=1.0, extensions=None, double_sided=False,
                  emissive=None, alpha_mode=None, alpha_cutoff=0.5, texture=None):
@@ -83,13 +88,15 @@ class GltfScene:
         self.materials.append(entry)
         return len(self.materials) - 1
 
-    def quad(self, corners, material, uvs=None):
+    def quad(self, corners, material, uvs=None, scale=None):
         a, b, c = corners[:3]
         u, v = [b[i] - a[i] for i in range(3)], [c[i] - a[i] for i in range(3)]
         n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
         length = math.sqrt(sum(x * x for x in n))
         n = tuple(x / length for x in n)
         self.primitives.append((list(corners), [n] * 4, list(uvs) if uvs else [(0.0, 0.0)] * 4, [0, 1, 2, 0, 2, 3], material))
+        if scale is not None:
+            self.node_scale[len(self.primitives) - 1] = [float(x) for x in scale]
 
     def box(self, lo, hi, material):
         """Closed box, outward counter-clockwise faces."""
@@ -129,7 +136,10 @@ class GltfScene:
                           {"bufferView": idx, "componentType": 5125, "count": len(indices), "type": "SCALAR"}]
             meshes.append({"primitives": [{"attributes": {"POSITION": base, "NORMAL": base + 1, "TEXCOORD_0": base + 2}, "indices": base + 3,
                                            "material": material}]})
-            nodes.append({"mesh": k})
+            node = {"mesh": k}
+            if k in self.node_scale:
+                node["scale"] = self.node_scale[k]  # F16 ticket 44a: only the mirrored pane has one (every other scene writes the same JSON)
+            nodes.append(node)
         document = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
                     "materials": self.materials, "accessors": accessors, "bufferViews": views, "buffers": [{"uri": "scene.bin", "byteLength": len(blob)}]}
         if self.images:
@@ -232,8 +242,9 @@ def set_flag(command, flag, value):
     return command
 
 
-def capture_scene(binary, scene, folder, flags=None, extra=None, accumulate=True):
-    """Corpus rig capture (ReSTIR DI, RT sun shadows by default) of a generated glTF; returns the linear PFM path."""
+def scene_command(binary, scene, folder, flags=None, extra=None, accumulate=True):
+    """The corpus rig capture command (ReSTIR DI, RT sun shadows by default) of a generated glTF: `flags` replace or append option values,
+    `extra` is appended before them (F16 ticket 44a: split out of capture_scene so that the arm commands are unit-tested)."""
     folder = pathlib.Path(folder)
     corpus.MODELS["transport"] = {"tier": "A", "view": (0, 0), "shows": "generated fixture"}
     corpus.gltf_path = lambda corpus_dir, n: scene
@@ -246,6 +257,13 @@ def capture_scene(binary, scene, folder, flags=None, extra=None, accumulate=True
     command += list(extra or [])
     for flag, value in (flags or {}).items():
         set_flag(command, flag, value)
+    return command
+
+
+def capture_scene(binary, scene, folder, flags=None, extra=None, accumulate=True):
+    """Corpus rig capture (ReSTIR DI, RT sun shadows by default) of a generated glTF; returns the linear PFM path."""
+    folder = pathlib.Path(folder)
+    command = scene_command(binary, scene, folder, flags, extra, accumulate)
     code = run_locked(command, folder)
     if code != 0 or not (folder / "engine.pfm").is_file():
         raise corpus.CaptureFailed(f"capture failed with exit {code}: {folder / 'engine.log'}")
@@ -402,8 +420,10 @@ SUN_OVER_Z = (-0.45 / 0.70, 0.55 / 0.70)  # towardSun.xy / towardSun.z of the ri
 MASK_ROIS = {"left": (-0.18, -0.39, 0.18, -0.25), "right": (0.34, -0.39, 0.70, -0.25), "lit": (0.30, 0.25, 0.70, 0.45)}
 
 
-def masked_scene(arm):
-    """arm 'M': masked transmissive pane with the half-transparent texture; arm 'O': the same pane as an ordinary opaque material."""
+def masked_scene(arm, mirrored=False):
+    """arm 'M': masked transmissive pane with the half-transparent texture; arm 'O': the same pane as an ordinary opaque material.
+    `mirrored` (F16 ticket 44a, arm csm-mirrored): the pane node is scaled (-1, 1, 1) and its u flipped, so its world positions and the
+    texel seen at every world point are those of the unmirrored pane (INSTANCE_FLAG_MIRRORED, src/renderer/scene_extract.cpp:158)."""
     s = GltfScene()
     wall = s.material("wall", color=(0.8, 0.8, 0.8))
     texels = [[(255, 255, 255, 0)] * 8 + [(255, 255, 255, 255)] * 8]
@@ -415,7 +435,11 @@ def masked_scene(arm):
         pane = s.material("opaque pane", color=(0.5, 0.5, 0.5), double_sided=True)
     s.quad([(-1.0, -0.6, 0.0), (1.0, -0.6, 0.0), (1.0, 0.6, 0.0), (-1.0, 0.6, 0.0)], wall)
     x0, y0, x1, y1 = PANE
-    s.quad([(x0, y0, PANE_Z), (x1, y0, PANE_Z), (x1, y1, PANE_Z), (x0, y1, PANE_Z)], pane, uvs=[(0, 1), (1, 1), (1, 0), (0, 0)])
+    corners = [(x0, y0, PANE_Z), (x1, y0, PANE_Z), (x1, y1, PANE_Z), (x0, y1, PANE_Z)]
+    if mirrored:
+        s.quad(corners, pane, uvs=[(1, 1), (0, 1), (0, 0), (1, 0)], scale=(-1.0, 1.0, 1.0))
+    else:
+        s.quad(corners, pane, uvs=[(0, 1), (1, 1), (1, 0), (0, 0)])
     return s
 
 
@@ -462,18 +486,108 @@ def gate_masked(result):
     return gates, controls
 
 
+# --- F16 ticket 44a (inherited defect D01): the CSM arms of the masked fixture ----------------------------------------------
+
+MASK_CSM = ["--shadow-map-size", "8192"]   # the map size of the F15 CSM rigs (tools/f15_costs.py:46)
+# arm -> (option values set on the corpus capture command, arguments appended): every arm is captured with the masked pane (M) and with its
+# opaque twin (O).  `rt` is the arm of F15 ticket 14 (run_masked's flags until 44a).  `csm-mirrored` captures masked_scene(twin, True).
+# `csm-legacy` is the --rt off arm (--lighting legacy: RT sun, local visibility and GI require --rt on, src/core/launch_options.cpp:1386;
+# the corpus rig's --lighting-denoise custom --gi off --ao off stay).  No indexed arm: --render-path visibility forces --geometry-path mesh
+# (src/core/launch_options.cpp:1340) and native CSM casters draw with the mesh stages (src/platform/metal/shadow_passes.cpp:174,
+# src/renderer/shadow_dispatch.h:50); csm-apple9 draws them with the indexed stages (shadow_transmit_vertex).
+MASKED_ARMS = {
+    "rt": ({"--shadows": "rt", "--reflections": "off"}, []),
+    "csm": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM),
+    "csm-cache": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM + ["--shadow-cache", "on"]),
+    "csm-mirrored": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM),
+    "csm-apple9": ({"--shadows": "csm", "--reflections": "off"}, MASK_CSM + ["--force-family", "apple9"]),
+    "csm-legacy": ({"--rt": "off", "--lighting": "legacy", "--shadows": "csm", "--reflections": "off"}, MASK_CSM),
+}
+# The csm arm with a frame-graph debug mode, masked pane only: its PFM must be byte-identical to the csm arm's M capture.
+MASKED_IDENTITY_ARMS = {"csm-async": ["--debug-async-compute"], "csm-transients": ["--debug-graph-transients"]}
+# The arms captured with --control-binary (a build without the fix): their CSM gate must fail.
+MASKED_CONTROL_ARMS = ("csm",)
+
+
+def masked_plan(use_control):
+    """(arm, twin, flags, extra, mirrored) of every capture of the masked check, in capture order: each arm of MASKED_ARMS (only
+    MASKED_CONTROL_ARMS with the control binary) with its M then O capture, then the MASKED_IDENTITY_ARMS (M only: the csm arm's
+    arguments plus the mode)."""
+    plan = []
+    for arm in (MASKED_CONTROL_ARMS if use_control else tuple(MASKED_ARMS)):
+        flags, extra = MASKED_ARMS[arm]
+        for twin in ("M", "O"):
+            plan.append((arm, twin, dict(flags), list(extra), arm == "csm-mirrored"))
+    if not use_control:
+        flags, extra = MASKED_ARMS["csm"]
+        for arm, mode in MASKED_IDENTITY_ARMS.items():
+            plan.append((arm, "M", dict(flags), list(extra) + list(mode), False))
+    return plan
+
+
+def gate_masked_arms(measured):
+    """gate_masked per arm (gate and control keys suffixed `@arm`) and, when both are measured, the CSM-versus-RT agreement of the csm arm:
+    |T_csm - T_rt| / T_rt <= BOUND per channel and ROI (the fixture's own bound)."""
+    gates, controls = {}, {}
+    for arm, result in measured.items():
+        arm_gates, arm_controls = gate_masked(result)
+        for name, value in arm_gates.items():
+            gates[f"{name}@{arm}"] = value
+        for name, value in arm_controls.items():
+            controls[f"{name}@{arm}"] = value
+    if "rt" in measured and "csm" in measured:
+        rois = {}
+        for name in ("left", "right"):
+            t_csm, t_rt = measured["csm"]["transmittance"][name], measured["rt"]["transmittance"][name]
+            err = [abs(t_csm[c] - t_rt[c]) / t_rt[c] if t_rt[c] > 0.0 else math.inf for c in range(3)]
+            rois[name] = {"csm": t_csm, "rt": t_rt, "relative_error": err, "pass": max(err) <= BOUND}
+        gates["csm-agrees-with-rt"] = {"rois": rois, "pass": all(r["pass"] for r in rois.values())}
+    return gates, controls
+
+
+def fallback_draws(folder):
+    """The draw count of the last PIPELINES line of the capture log (formatPipelineStats, src/pipeline/pipeline_registry.cpp:21-31; the
+    pattern tools/f15_corpus.py PIPELINES_LINE); None when the log or the line is missing."""
+    log = pathlib.Path(folder) / "engine.log"
+    found = corpus.PIPELINES_LINE.findall(log.read_text(errors="replace")) if log.is_file() else []
+    return int(found[-1][6]) if found else None
+
+
+def effective_capabilities(folder):
+    """hardware.effective_capabilities of the capture's report.json (src/diagnostics/bench_report.cpp:354); None when absent."""
+    path = pathlib.Path(folder) / "report.json"
+    try:
+        return json.loads(path.read_text()).get("hardware", {}).get("effective_capabilities")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def run_masked(args):
+    """Ticket 14 (the rt arm) and F16 ticket 44a (the CSM arms, inherited defect D01): every capture of masked_plan, the transmittance of
+    each arm from its M / O pair (measure_masked), gate_masked_arms, the byte identity of each identity arm with the csm arm's M capture,
+    no fallback draw in any capture (the log's PIPELINES line) and the effective Apple9 family of the csm-apple9 captures (report.json)."""
     out = pathlib.Path(args.out)
     binary = args.control_binary if args.use_control else args.binary
     base = out / ("control" if args.use_control else "fixed")
-    pfm = {}
-    for arm in ("M", "O"):
-        path = masked_scene(arm).write(base / f"scene-{arm}")
-        pfm[arm] = args.evaluate and base / arm / "engine.pfm" or capture_scene(binary, path, base / arm, {"--shadows": "rt", "--reflections": "off"})
-    result = measure_masked(pfm)
-    gates, controls = gate_masked(result)
-    result.update({"gates": gates, "controls": controls})
-    return result
+    plan = masked_plan(args.use_control)
+    pfm, folders = {}, {}
+    for arm, twin, flags, extra, mirrored in plan:
+        folder = base / arm / twin
+        path = masked_scene(twin, mirrored).write(base / arm / f"scene-{twin}")
+        pfm[(arm, twin)] = folder / "engine.pfm" if args.evaluate else capture_scene(binary, path, folder, flags, extra=extra)
+        folders[(arm, twin)] = folder
+    measured = {arm: measure_masked({"M": pfm[(arm, "M")], "O": pfm[(arm, "O")]}) for arm, twin, *_ in plan if twin == "O"}
+    gates, controls = gate_masked_arms(measured)
+    for arm in MASKED_IDENTITY_ARMS:
+        if (arm, "M") in pfm:
+            same = pathlib.Path(pfm[(arm, "M")]).read_bytes() == pathlib.Path(pfm[("csm", "M")]).read_bytes()
+            gates[f"pfm-identical@{arm}"] = {"pass": same}
+    draws = {f"{arm}/{twin}": fallback_draws(folder) for (arm, twin), folder in folders.items()}
+    gates["no-fallback-draws"] = {"draws": draws, "pass": all(d == 0 for d in draws.values())}
+    if ("csm-apple9", "M") in folders:
+        family = {twin: effective_capabilities(folders[("csm-apple9", twin)]) for twin in ("M", "O")}
+        gates["effective-apple9@csm-apple9"] = {"effective": family, "pass": all(f == "apple9" for f in family.values())}
+    return {"arms": measured, "gates": gates, "controls": controls}
 
 
 # --- ticket 16: the back-lit thin receiver --------------------------------------------------------------------------

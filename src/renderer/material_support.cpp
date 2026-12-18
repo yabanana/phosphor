@@ -138,25 +138,120 @@ const MaterialSupportTable& currentSupportTable() {
         // probe/environment along the refracted direction with the volume thickness hint as path length (never SSR); the transmission factor
         // applies at the camera-visible surface only (interior crossings are pure dielectric interfaces); an event beyond the 4th ends in the
         // environment; Schlick Fresnel (the exact one differs by <= 1.2 % mean on the fixtures); direct light through two interfaces is
-        // excluded (caustics); non-shadow GI/probe/secondary RT hits see glass as an opaque base reduction; AO, froxel fog, ReSTIR
+        // excluded (caustics); non-shadow GI/probe/secondary RT hits see glass as an opaque base reduction; AO, RT froxel fog, ReSTIR
         // reconnection and sky visibility rays see glass as opaque (owner exclusion (a), docs/plans/F15.md); a rough thin-walled surface and the
         // thickness/transmission textures are not validated against an independent reference.
         // F15.1 (ticket 14): RT shadow rays (sun, DI visibility ReSTIR and clustered, GI shadow rays, reflection secondary lighting) cross glass
         // on a straight line and multiply an RGB transmittance: (1 - Schlick F) per surface at the ray angle, transmission x (1 - metallic) x
         // baseColor tint once at the entry surface (a thin-walled surface counts once), Beer-Lambert from the signed entry/exit distance sum,
-        // order independent; opaque and alpha-masked casters stop the ray; the shadow is NOT shifted by refraction (a planar slab shifts it by
-        // centimetres) and focuses no light (caustics).  F15.1 (ticket 15): the CSM path draws transmissive casters into a per-cascade transmittance map (one layer per texel,
-        // resolution of the cascade; --shadow-cache on keeps them opaque).  Ticket 20 measured it on 2 cm curved glass: the default 2048 map
-        // loses the shadow (T = 1.03), an 8192 map gives T = 0.47 against 0.39 for RT.
+        // order independent; non-transmissive casters (opaque or alpha-masked) stop the ray; the shadow is NOT shifted by refraction (a planar
+        // slab shifts it by centimetres) and focuses no light (caustics).  F15.1 (ticket 15): the CSM path draws transmissive casters into a
+        // per-cascade transmittance map (one layer per texel, resolution of the cascade), alpha-masked ones too with their cut-out texels
+        // discarded (F16 ticket 44a); the map is drawn every frame also with --shadow-cache on (F15 closure, ticket 44b).  Ticket 20 measured
+        // it on 2 cm curved glass: the default 2048 map loses the shadow (T = 1.03), an 8192 map gives T = 0.47 against 0.39 for RT.
+        // The froxel fog without RT (fogCsm, shaders/fog.metal) reads only the opaque depth maps: glass drawn into the map casts no fog shadow.
         FeatureSupportEntry& transmission = t.features[static_cast<u32>(MaterialFeature::Transmission)];
         transmission.level                = SupportLevel::Approximated;
         transmission.approximation        = "rt_refraction_one_fresnel_chosen_sample;rt_off_probes_environment_along_refracted_ray;factor_at_visible_surface_only;"
                                             "at_most_4_interface_events;schlick_fresnel;caustics_excluded;secondary_gi_and_probe_hits_ignore_transmission;"
                                             "ao_fog_reconnection_sky_rays_see_glass_opaque;"
-                                            "rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;csm_static_cache_keeps_casters_opaque";
+                                            "rt_shadow_rays_attenuate_through_glass_straight_line;csm_shadows_one_transmittance_layer_per_texel;"
+                                            "csm_transmittance_map_ignores_color0_alpha;csm_fog_ignores_glass_in_transmittance_map";
         FeatureSupportEntry& volume = t.features[static_cast<u32>(MaterialFeature::Volume)];
         volume.level                = SupportLevel::Approximated;
         volume.approximation        = "beer_lambert_along_real_inside_segment_with_rt;rt_off_uses_thickness_hint;thickness_texture_ignored_with_rt;no_scattering";
+
+        // F16 (ticket 03): the frozen ids of the transparency, particle and decal systems (78 ids, each in exactly one entry; the ticket
+        // names the ticket that implements or first verifies each).  Ids are appended in the ticket's row order.  The F16 closure (OIT5,
+        // 9cc079cd) retired indexed_overflow_frames_not_sorted_back_to_front: overflow frames are drawn in the transparent list's order.
+        t.alphaBlend.level = SupportLevel::Approximated;
+        t.alphaBlend.approximation =
+            "blending_array_exact_up_to_4_fragments_per_pixel;"
+            "beyond_4_farthest_rows_merged_weakly_order_dependent_counted;"
+            "transparent_geometry_capped_at_4m_triangles_per_pass_excess_not_drawn_counted;"
+            "partial_render_flush_not_reproducible;"
+            "lighting_sun_one_unfiltered_shadow_ray;"
+            "local_lights_unshadowed_at_most_8_nearest;"
+            "no_restir_rt_reflections_probes_or_emissive_triangle_lights;"
+            "lite_shadow_rays_see_glass_opaque;"
+            "rt_sun_ray_on_transparent_fragments_with_csm_opaque_receivers;"
+            "textured_surfaces_use_raster_derivatives;"
+            "transparent_fragments_use_fast_resolve_module;"
+            "no_csm_shadow_from_blended_casters_on_transparent_fragments;"
+            "thin_subsurface_back_lobe_uses_own_front_irradiance;"
+            "no_aerial_perspective;"
+            "excluded_inside_or_above_cloud_layer;"
+            "invisible_to_reflection_gi_ao_fog_rays;"
+            "coverage_shadows_only_by_transmitted_shadow_rays_and_csm_transmittance_map;"
+            "blended_transmissive_casts_coverage_only;"
+            "blended_emissive_mesh_not_a_light;"
+            "csm_coverage_of_blended_casters_ignores_color0_alpha;"
+            "no_decals_on_blended_surfaces;"
+            "no_depth_or_motion_written;"
+            "lit_blended_surfaces_not_under_metalfx_temporal;"
+            "metalfx_temporal_denoised_composited_with_reactive_1;"
+            "runtime_blend_edit_held_until_pipelines_final_counted;"
+            "legacy_forward_path_renders_opaque;"
+            "csm_lookup_on_transparent_fragments_single_cascade_no_blend";
+        t.rasterTransport.level = SupportLevel::Approximated;
+        t.rasterTransport.approximation =
+            "one_refraction_at_entry_exit_from_thickness_hint_times_instance_scale;"
+            "one_pyramid_sample_roughness_lod;"
+            "no_transparents_in_the_refraction;"
+            "scalar_transmittance_for_what_is_behind;"
+            "refraction_samples_fogged_opaque_image_layer_adds_own_in_scatter;"
+            "thin_walled_closed_meshes_refract_on_both_faces;"
+            "composite_clamped_at_zero;"
+            "blend_alpha_is_coverage_on_raster_transport;"
+            "back_faces_of_volume_boundaries_discarded;"
+            "foreground_test_relative_view_depth_margin_0_001;"
+            "offscreen_exit_uses_declared_environment_edge_fade_0_05_inside_screen;"
+            "liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer;"
+            "liquid_depth_lookup_at_own_pixel_not_refracted_texel;"
+            "glass_opaque_to_ao_gi_fog_reflection_rays;"
+            "refused_with_metalfx_temporal_denoised;"
+            "not_validated_under_metalfx_temporal;"
+            "raster_transport_under_fog_measured_not_validated";
+        t.dispersion.level = SupportLevel::Approximated;
+        t.dispersion.approximation =
+            "three_pyramid_taps_per_channel_ior;"
+            "green_channel_decides_path_foreground_and_fade;"
+            "ignored_on_rt_transport_and_probes";
+        t.systems.particles.level = SupportLevel::Approximated;
+        t.systems.particles.approximation =
+            "collision_only_against_camera_visible_depth_thickness_window;"
+            "collision_resting_contact_tolerance_1mm_put_back_on_surface;"
+            "collision_against_tangent_plane_per_pixel;"
+            "no_shadows_cast;"
+            "not_in_tlas_reflections_or_gi;"
+            "not_light_sources;"
+            "no_local_light_di;"
+            "lighting_isotropic_no_normal;"
+            "sun_visibility_1_without_rt;"
+            "additive_particles_add_no_in_scatter;"
+            "additive_particles_do_not_raise_reactive_mask;"
+            "no_decals_on_particles;"
+            "no_motion_vectors;"
+            "not_drawn_on_legacy_forward_path;"
+            "full_pool_drops_counted";
+        t.systems.decals.level = SupportLevel::Approximated;
+        t.systems.decals.approximation =
+            "opaque_and_alpha_tested_receivers_only;"
+            "absent_at_secondary_rt_hits;"
+            "absent_on_legacy_forward_path;"
+            "feature_lobes_not_modified_by_decals;"
+            "volumetric_subsurface_walk_ignores_decal_base_color;"
+            "inactive_with_tile_resolve_or_adaptive_shading;"
+            "class_pipelines_compile_on_demand_with_material_binning;"
+            "at_most_64_excess_dropped_counted;"
+            "free_decals_under_hierarchy_or_motion_rejected_counted;"
+            "overflow_fragments_plane_from_triangle_derivatives;"
+            "decal_textures_isotropic_trilinear;"
+            "emissive_decal_not_a_light;"
+            "decal_emission_not_attenuated_by_coat;"
+            "decal_normal_not_applied_to_clearcoat_or_anisotropy_direction;"
+            "ddgi_irradiance_ignores_decal_normal;"
+            "no_reactive_rule_for_moving_decals_metalfx_temporal";
         return t;
     }();
     return table;
@@ -227,6 +322,12 @@ FeatureSupport entry(const char* feature, const FeatureSupportEntry& e, std::str
     return f;
 }
 
+// F16 ticket 28: the encoding of a scene-depth thickness (a liquid), a Phosphor description field: the two liquid ids of 03's
+// rasterTransport entry (tests/test_raster_transport_liquid.cpp S2 checks them against currentSupportTable()).
+constexpr FeatureSupportEntry kThicknessSource{SupportLevel::Approximated,
+                                               "liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer;"
+                                               "liquid_depth_lookup_at_own_pixel_not_refracted_texel"};
+
 } // namespace
 
 MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const MaterialSourceInfo& info,
@@ -255,6 +356,21 @@ MaterialSupportReport buildSupportReport(const MaterialDescription& desc, const 
                                     InputLabel::Ratified));
     if (desc.base.unlit)
         r.encodings.push_back(entry("unlit", table.unlit, "KHR_materials_unlit", InputLabel::Ratified));
+    // F16 (ticket 06): an encoding, not a feature (features mirror GPU constants); the approximation ids are the table's (ticket 03).
+    if (desc.base.alphaMode == MaterialAlphaMode::Blend)
+        r.encodings.push_back(entry("alpha_blend", table.alphaBlend, "alphaMode BLEND", InputLabel::Ratified));
+    // F16 (ticket 28): the scene-depth thickness source (decision 07 "Liquids") is reported as an encoding labelled Phosphor.
+    if (sceneDepthThickness(desc))
+        r.encodings.push_back(entry("thickness_source", kThicknessSource, "material-description-file", InputLabel::Phosphor));
+    // F16 (ticket 29): KHR_materials_dispersion on an active transmissive volume (the shader reads the word only for TRANSMISSION and
+    // VOLUME) is an encoding (no feature bit of its own) with 03's ids; its transport is attached with the transmission's
+    // (withTransmissionTransport: raster = three pyramid taps; rt / probes = ignored, declared).
+    if (!desc.base.unlit && desc.volume && packedDispersion(desc.volume->dispersion) > 0.0f && featureActive(desc, MaterialFeature::Volume) &&
+        featureActive(desc, MaterialFeature::Transmission)) {
+        const bool gltf = hasExtension(info.extensions, "KHR_materials_dispersion");
+        r.encodings.push_back(entry("dispersion", table.dispersion, gltf ? "KHR_materials_dispersion" : "material-description-file",
+                                    gltf ? InputLabel::Ratified : InputLabel::Phosphor));
+    }
     switch (info.transformStatus) {
         case TextureTransformStatus::None: break;
         case TextureTransformStatus::Uniform:
@@ -354,13 +470,14 @@ std::string supportToJson(const std::vector<MaterialSupportReport>& materials,
         e["approximation"] = f.approximation;
         e["source"]        = f.source;
         e["label"]         = inputLabelName(f.label);
+        if (!f.transport.empty()) e["transport"] = f.transport; // F16 ticket 24: omitted when empty (review m15)
         return e;
     };
     auto countsJson = [](const LevelCounts& c) {
         return Json{{"implemented", c[0]}, {"approximated", c[1]}, {"unsupported", c[2]}};
     };
     Json root;
-    root["schema"] = "phosphor.materials.v2";
+    root["schema"] = "phosphor.materials.v3"; // v3 (F16 ticket 03): root `systems` (particles, decals); per-material keys are the v2 keys
     root["count"]  = materials.size();
     LevelCounts base{}, features{}, encodings{};
     Json list = Json::array();
@@ -394,7 +511,37 @@ std::string supportToJson(const std::vector<MaterialSupportReport>& materials,
     root["unknown_extensions"]       = unknown;
     root["asset_unknown_extensions"] = assetUnknown;
     root["materials"]                = std::move(list);
+    {
+        // F16: particles and decals are not materials; their declared approximations live in a systems section.
+        const MaterialSupportTable& table = currentSupportTable();
+        Json systems = Json::array();
+        const auto addSystem = [&](const char* name, const FeatureSupportEntry& entry) {
+            systems.push_back(Json{{"system", name}, {"support", supportLevelName(entry.level)}, {"approximation", entry.approximation}});
+        };
+        addSystem("particles", table.systems.particles);
+        addSystem("decals", table.systems.decals);
+        root["systems"] = std::move(systems);
+    }
     return root.dump(2);
+}
+
+std::vector<MaterialSupportReport> withTransmissionTransport(const std::vector<MaterialSupportReport>& reports, std::span<const u8> routed,
+                                                             const std::string& unrouted, const MaterialSupportTable& table) {
+    std::vector<MaterialSupportReport> out = reports;
+    const std::string transmission = featureName(MaterialFeature::Transmission);
+    for (size_t i = 0; i < out.size(); ++i) {
+        if (!out[i].valid()) continue;
+        const bool isRouted = i < routed.size() && routed[i] != 0;
+        for (FeatureSupport& f : out[i].features) {
+            if (f.feature != transmission) continue;
+            f.transport = isRouted ? "raster" : unrouted;
+            if (isRouted) f.approximation = table.rasterTransport.approximation;
+        }
+        for (FeatureSupport& e : out[i].encodings) { // F16 ticket 29: the dispersion encoding follows the transmission's transport
+            if (e.feature == "dispersion") e.transport = isRouted ? "raster" : unrouted;
+        }
+    }
+    return out;
 }
 
 } // namespace phosphor

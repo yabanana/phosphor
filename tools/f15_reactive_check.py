@@ -148,6 +148,10 @@ def case_table(out, binary):
                    "--render-path", "visibility", "--geometry-path", "mesh", *(LIT if mode == "lit" else LEGACY),
                    "--post", "--upscaler", "native", "--resolution", f"{WIDTH}x{HEIGHT}", "--frames", str(FRAMES), "--warmup", "0",
                    "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--lighting-seed", "1",
+                   # F16 closure decision D1: every case runs under API + shader validation (run_cases), so it passes
+                   # --no-pipeline-archive (archive lookups are rejected under shader validation) and --pipeline-sync (the frame-5
+                   # capture comes from final pipelines, never from a validated compile still running).
+                   "--no-pipeline-archive", "--pipeline-sync",
                    "--capture-linear", str(folder / "reactive.pfm"), "--capture-linear-frame", str(CAPTURE_FRAME),
                    "--capture-linear-signal", "reactive", "--report", str(folder / "report.json"),
                    *(OVERFLOW if path == "overflow" else []), *extra]

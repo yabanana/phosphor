@@ -48,7 +48,11 @@ bool captureLayerActive() {
 // Framework builds on which the self-reference was reproduced (bench/f8_spike
 // matrix, plain release = live) and the release verified (--release-cycle,
 // leaks, engine lifetime check). Add a version only after rerunning both.
-constexpr const char *VerifiedFrameworkVersions[] = {"40.9"};
+// 41.1 (macOS 27.3 26C5047e, M5 Max, 2026-12-03): the plain matrix keeps 8/8
+// _M4FXTemporalScalingEffectBBR alive (167 133 184 B, leaks 3476), the release
+// cycle leaves 0/8 alive (cycle_released 8, unknown 0; leaks 0 for temporal3
+// and temporal4), as on 40.9.
+constexpr const char *VerifiedFrameworkVersions[] = {"40.9", "41.1"};
 const std::string &loadedFrameworkVersion() {
     static const std::string version = [] {
         std::string v;

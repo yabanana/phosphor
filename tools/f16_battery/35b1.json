@@ -1,0 +1,19 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "35b1",
+  "procedure_sha256": "a87d54554749db2dba76b7feb4ee93776ac7d4f7fd54f4ab3efb61de1a56a619",
+  "gates": {},
+  "steps": [
+    {"id": "35b1.a", "anchor": "At launch substitute", "class": "merge-time", "why": "launch substitution of the sentinels and the merge order of 19b / 27a1 (.scratch/f16/briefs/35b1.md:588-593)"},
+    {"id": "35b1.b", "anchor": "--only <the fifteen 35b keys>", "class": "row", "row": 18, "why": "the fifteen 35b keys of tools/f16_keys/35b.py (both late keys included) run in 18.1, after the clip pre-steps (.scratch/f16/briefs/35b1.md:595-597)"},
+    {"id": "35b1.c1", "anchor": "the clip invocations of RB6", "class": "step", "row": 18, "phase": "pre", "type": "clip", "group": "particles-seeds-0", "subdir": "clip-particles", "timeout": 240, "min_free_gib": 50.291, "continue_exits": [0, 3], "disk_gib": 33.341, "why": "seed block 0 of the particles clip: free >= 54 GB = 50.291 GiB before a seed block, exits 0 or 3 continue, --timeout 240, 35.8 GB kept = 33.341 GiB (.scratch/f16/briefs/35b1.md:597-601)"},
+    {"id": "35b1.c2", "anchor": "the clip invocations of RB6", "class": "step", "row": 18, "phase": "pre", "type": "clip", "group": "particles-seeds-1", "subdir": "clip-particles", "timeout": 240, "min_free_gib": 50.291, "continue_exits": [0, 3], "why": "seed block 1 of the particles clip, same stop rule and exits (.scratch/f16/briefs/35b1.md:598-601)"},
+    {"id": "35b1.c3", "anchor": "the clip invocations of RB6", "class": "step", "row": 18, "phase": "pre", "type": "clip", "group": "particles", "subdir": "clip-particles", "timeout": 240, "min_free_gib": 42.841, "continue_exits": [0, 3], "why": "the particles invocation: free >= 46 GB = 42.841 GiB before it, same exits (.scratch/f16/briefs/35b1.md:598-601)"},
+    {"id": "35b1.d", "anchor": "the control-discrimination", "class": "none", "why": "a record of the control-discrimination numbers before the verdicts, for the report; no battery step (.scratch/f16/briefs/35b1.md:601-603)"},
+    {"id": "35b1.e", "anchor": "PAR-6 / PAR-7 / the clip with their", "class": "row", "row": 18, "why": "PAR-6, PAR-7 and clip-particles-light with their controls are keys of 18.1 (.scratch/f16/briefs/35b1.md:602-603)"},
+    {"id": "35b1.f", "anchor": "the reseed comparison as RB13 states it", "class": "row", "row": 18, "why": "the reseed comparison (pool-119.bin byte-identical, pool-119.json identical except params_words[43]) is the key particles-lit-sun@reseed of 18.1 (.scratch/f16/briefs/35b1.md:603-604)"},
+    {"id": "35b1.g", "anchor": "the identity rows of brief 35b's procedure", "class": "row", "row": 18, "why": "the identity rows of 35b's procedure are 35b.e1-e2 (row 18) and 35b.h1-h4 (rows 7, 8, 9, 4) (.scratch/f16/briefs/35b1.md:604)"},
+    {"id": "35b1.h", "anchor": "Ledger: RB1 (04 rows edited", "class": "none", "why": "ledger items for the report, no device step (.scratch/f16/briefs/35b1.md:604-606)"}
+  ],
+  "resolves": ["P9"]
+}

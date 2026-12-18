@@ -1,0 +1,21 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "28a1",
+  "procedure_sha256": "5d64dd070c400b9425941b4cfd828c76249c61092877d4e59a3d35442014214a",
+  "gates": {
+    "28A1-RAS": {"class": "row", "row": 18, "why": "green half: 18.1 runs both keys --expect green (exit 3 on a non-discriminating control, tools/f16_check.py:708-709); control half: 28a1.b"}
+  },
+  "steps": [
+    {"id": "28a1.a", "anchor": "The launch re-typing is DONE on 6e4fc56a", "class": "merge-time", "why": "merge-time: launch re-typing, ready check and weight-1 gates (28a1.md:647-648)"},
+    {"id": "28a1.a2", "anchor": "Ledger: RB10 (the RAS-1-28 owner item", "class": "owner", "why": "answered (D2): pending:RAS-1:28 retired by 5f1619d9 (tools/f16_keys/28.py:62-64)", "owner": "RAS-1-28"},
+    {"id": "28a1.b", "anchor": "(1) red proof: gate 28A1-RAS's control with brief 28's CONTROL binary", "class": "superseded", "by": "46c.CTRL-28-f1", "why": "CONTROL binary of 28.f1 (858dbfa2 with the seven shader files restored from pre-28, which also reverts 29's changes to six of them; MSL syntax check passes, 46a6 'Code at the base') + 28A1-RAS's control with its jq (28a1.md:653-658) || closure merge: superseded by 46c.CTRL-28-f1 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "28a1.c1", "anchor": "(2) green: `R --run --expect green --timeout 120 --only ras-liquid-flat-bed", "class": "row", "why": "18.1 rest (28a1.md:659-660)", "row": 18},
+    {"id": "28a1.c2", "anchor": "then `--variant overflow` and `--family apple9` runs of the two RAS-4 keys", "class": "step", "why": "own overflow run (28a1.md:661; 46a3 rows.json 18.2 does not hold them)", "row": 18, "type": "f16-run", "extra": ["--no-pipeline-archive"], "only": ["ras-liquid-flat-bed", "ras-liquid-flat-bed/hint=0"], "out": "own", "expect": "green", "variant": "overflow"},
+    {"id": "28a1.c3", "anchor": "then `--variant overflow` and `--family apple9` runs of the two RAS-4 keys", "class": "row", "why": "19.1 capture-rest --family apple9 holds both keys (28a1.md:661)", "row": 19},
+    {"id": "28a1.c4", "anchor": "`@mirrored`'s rule;", "class": "none", "why": "a record of 18.1's ras-liquid-flat-bed@mirrored result (RB5; 28a1.md:661-662)"},
+    {"id": "28a1.d1", "anchor": "(3) report-only: `R --run --report-only --only ras-liquid-flat-bed@fog", "class": "row", "why": "18.1 rest (report-only keys; 28a1.md:663-664)", "row": 18},
+    {"id": "28a1.d2", "anchor": "ras-budget-pane/liquid=1@load-raster` (with `--validate`)", "class": "row", "why": "22.1 capture-rest --validate holds the three keys (28a1.md:664)", "row": 22},
+    {"id": "28a1.d3", "anchor": "then brief 28's m7 discriminator, bands and published commands", "class": "none", "why": "28.h (manual), 28.k1 (superseded by row 24) and 28.k2 (manual); 28 publishes no command (28a1.md:664)"},
+    {"id": "28a1.e", "anchor": "(F4 (ii) not-applicable), RB5", "class": "none", "why": "ledger; RB10's pending:RAS-1:28 is retired (5f1619d9, D2): no row-18 finding on it (28a1.md:665-667)"}
+  ]
+}

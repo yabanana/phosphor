@@ -131,6 +131,28 @@ fragment ForwardSurfaceOutput SFV_NAME(forward_surface_fs)(SFV_OUT in [[stage_in
                                                  const device GPULight *lights [[buffer(4)]],
                                                  const device TextureHandle *textures [[buffer(5)]],
                                                  constant GPUTemporalParams &temporal [[buffer(8)]]) {
+    // F16.43 (G43b review item 3): this fallback serves legacy lighting only (VisibilityRenderer::fallbackDesc takes forward_surface_lit_fs
+    // with a lighting receiver, the predicate opaqueLightingReceivers), whose opaque alpha test on the mesh path is visibility_alpha_*:
+    // the base colour slot through its texture transform (visibility_alpha_tt_fs; uv for a material without one) with the implicit LOD
+    // and bias(mipBias), half-rounded, times the factor, times visibilityStackAlpha's layer-stack factor (LayerAlphaGrad at the
+    // exp2(mipBias)-scaled raw gradients) and, in the _vc twin, COLOR_0's alpha.  The cut uses that alpha (shadeSurface's own test, the
+    // explicit form with LayerRasterSamples, is off), so an overflowed cut-out agrees with the visibility pass and with the transparency
+    // fragments' legacy coverage (shaders/transparency_footprint.h).  First, in uniform control flow: the implicit sample takes the quad's
+    // derivatives.
+    const device GPUMaterial &alphaMaterial = materials[in.materialIndex];
+    float2 alphaUv = in.uv, alphaNoDx = float2(0.0f), alphaNoDy = float2(0.0f); // the implicit derivatives follow the transformed uv
+    texXfUvOn(texXfForOn(frame.materialExtensions, alphaMaterial.flags, alphaMaterial.textureTransformIndex), TT_SLOT_BASE_COLOR, alphaUv,
+              alphaNoDx, alphaNoDy);
+    constexpr sampler alphaSampling(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    float alpha = alphaMaterial.baseColor[3] *
+                  (alphaMaterial.baseColorTex == INVALID_TEXTURE_INDEX
+                       ? 1.0f
+                       : float(half(textures[alphaMaterial.baseColorTex].tex.sample(alphaSampling, alphaUv, bias(temporal.mipBias)).a)));
+    alpha *= layerCoverage<TextureHandle, LayerAlphaGrad>(alphaMaterial, materials, textures, in.uv, dfdx(in.uv) * exp2(temporal.mipBias),
+                                                          dfdy(in.uv) * exp2(temporal.mipBias), temporal.materialExtensions);
+#if SFV_VC
+    alpha *= in.color.a; // visibility_alpha_vc_fs: alpha * COLOR_0.a < cutoff
+#endif
     SurfaceInput surface{in.worldPos,
                          in.normal,
                          in.tangent,
@@ -144,8 +166,15 @@ fragment ForwardSurfaceOutput SFV_NAME(forward_surface_fs)(SFV_OUT in [[stage_in
 #if SFV_VC
     surface.vertexColor = in.color; // F15 closure (COLOR_0)
 #endif
-    const ShadingResult value = shadeSurface(surface, frame, materials, lights, textures);
-    if (value.alpha < materials[in.materialIndex].alphaCutoff)
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = uint2(in.position.xy);
+        surface.instanceSlot = in.instanceSlot;
+        surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));
+    }
+#endif
+    const ShadingResult value = shadeSurface(surface, frame, materials, lights, textures, false); // F16.43 (G43b item 3): the cut below
+    if (alpha < alphaMaterial.alphaCutoff)
         discard_fragment();
     ForwardSurfaceOutput out;
     const uint debugMode = kDebugModeSpecialised ? kDebugMode : frame.debugMode;
@@ -183,11 +212,18 @@ fragment ForwardLitSurfaceOutput SFV_NAME(forward_surface_lit_fs)(SFV_OUT in [[s
 #if SFV_VC
     surface.vertexColor = in.color; // F15 closure (COLOR_0)
 #endif
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = uint2(in.position.xy);
+        surface.instanceSlot = in.instanceSlot;
+        surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));
+    }
+#endif
     const ShadingResult value = shadeSurface(surface, frame, materials, lights, textures, true,
         (lighting.flags & 1u) ? lightingTextures[0].tex.read(uint2(in.position.xy)).xyz : float3(1.0f), lighting.sunIndex,
         (lighting.flags & 2u) != 0, (lighting.flags & 2u) ? lightingTextures[1].tex.read(uint2(in.position.xy)).xyz : float3(0),
         (lighting.flags & 4u) != 0, (lighting.flags & 4u) ? lightingTextures[2].tex.read(uint2(in.position.xy)).xyz : float3(0),(lighting.flags & 8u)!=0,(lighting.flags & 16u)!=0,(lighting.flags & RESOLVE_EXTERNAL_DIFFUSE)!=0,
-        float3(0), 0.0f, (lighting.flags & RESOLVE_GI_BACK) != 0, (lighting.flags & RESOLVE_GI_BACK) ? lightingTextures[3].tex.read(uint2(in.position.xy)).xyz : float3(0));
+        float3(lighting.environment[0], lighting.environment[1], lighting.environment[2]), lighting.sunAngularRadius, (lighting.flags & RESOLVE_GI_BACK) != 0, (lighting.flags & RESOLVE_GI_BACK) ? lightingTextures[3].tex.read(uint2(in.position.xy)).xyz : float3(0));
     if (value.alpha < materials[in.materialIndex].alphaCutoff)
         discard_fragment();
     ForwardLitSurfaceOutput out;
@@ -213,6 +249,13 @@ static ShadingResult diReceiverResolve(SFV_OUT in, bool frontFacing, constant Fr
                          dfdy(in.uv)*exp2(temporal.mipBias),in.materialIndex,in.mirrored,frontFacing,in.volumeScale};
 #if SFV_VC
     surface.vertexColor = in.color; // F15 closure (COLOR_0)
+#endif
+#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38c: the decal inputs of SurfaceInput (decal module only)
+    if (kDecals != 0u) {
+        surface.pixel = uint2(in.position.xy);
+        surface.instanceSlot = in.instanceSlot;
+        surface.geometricNormal = cross(dfdx(in.worldPos), dfdy(in.worldPos));
+    }
 #endif
     const auto value=shadeSurface(surface,frame,materials,lights,textures,true);
     if(value.alpha<materials[in.materialIndex].alphaCutoff)discard_fragment();

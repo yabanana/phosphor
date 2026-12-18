@@ -1,0 +1,218 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "20b1",
+  "resolves": ["P2"],
+  "procedure_sha256": "6c957fdea60d7b73cad6e2460de4b313c8afe2e13f908e7e5fcb322964038a16",
+  "gates": {
+    "20B1-CLIP": {
+      "class": "superseded",
+      "why": "replaced by the clip steps 20b1.c1-20b1.c5 and the keys of 20b1.d1: the gate's plain python3 lacks numpy (exit 5, W11-R1) and it writes outside {CHECK} (46a4 R4, 20b1.md:741-747)",
+      "by": "20b1.c1-20b1.c5 (clip steps into {CHECK}, 46a R6)"
+    },
+    "20B1-F7F8": {
+      "class": "gate",
+      "why": "row 20: the F7/F8 quality-only suite with quality-pane-temporal and negative-quality-pane read from summary.json, then its control (20b1.md:748-753)",
+      "row": 20
+    }
+  },
+  "steps": [
+    {
+      "id": "20b1.a",
+      "anchor": "1. Fill `493a2c4e54",
+      "class": "none",
+      "why": "launch work of the orchestrator (base fill after 20b's merge), 20b1.md:646-647: nothing to run in the battery"
+    },
+    {
+      "id": "20b1.b",
+      "anchor": "2. After the merge, ledger: R2",
+      "class": "none",
+      "why": "ledger entries after the merge, 20b1.md:648-650: nothing to run"
+    },
+    {
+      "id": "20b1.c1",
+      "anchor": "3. Final battery (W5-R2), on a build with 20b and 20b1 merged",
+      "class": "step",
+      "why": "row 18 pre, 20b1.md:651-661 (20b1.md:743 for the loop): seed block 0 of the blend orbit clip into {CHECK}/clip-blend-orbit; first entry of the group: the folder keeps 23.9 GB = 22.259 GiB; stop rule df -g free >= 35 before every invocation (GiB, 20b1.md:657-659); exits 0 or 3 continue, 2, 4, 5, 6 stop (20b1.md:659-660)",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-seeds-0",
+      "subdir": "clip-blend-orbit",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [0, 3],
+      "disk_gib": 22.259
+    },
+    {
+      "id": "20b1.c2",
+      "anchor": "3. Final battery (W5-R2), on a build with 20b and 20b1 merged",
+      "class": "step",
+      "why": "row 18 pre, 20b1.md:659-660: seed block 1 (later block: 23.9 GB peak, back to 18.58 GB after the fold); stop rule df -g free >= 35 first; exits 0 or 3 continue",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-seeds-1",
+      "subdir": "clip-blend-orbit",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [0, 3]
+    },
+    {
+      "id": "20b1.c3",
+      "anchor": "3. Final battery (W5-R2), on a build with 20b and 20b1 merged",
+      "class": "step",
+      "why": "row 18 pre, 20b1.md:659-660: seed block 2; stop rule df -g free >= 35 first; exits 0 or 3 continue",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-seeds-2",
+      "subdir": "clip-blend-orbit",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [0, 3]
+    },
+    {
+      "id": "20b1.c4",
+      "anchor": "3. Final battery (W5-R2), on a build with 20b and 20b1 merged",
+      "class": "step",
+      "why": "row 18 pre, 20b1.md:659-660: seed block 3; stop rule df -g free >= 35 first; exits 0 or 3 continue",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-seeds-3",
+      "subdir": "clip-blend-orbit",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [0, 3]
+    },
+    {
+      "id": "20b1.c5",
+      "anchor": "3. Final battery (W5-R2), on a build with 20b and 20b1 merged",
+      "class": "step",
+      "why": "row 18 pre, 20b1.md:656-657, :743: the blend invocation adds the candidate and lag clips (23.9 GB, kept); continue_exits [0] only: the text names exit 3 for seed blocks only (20b1.md:659-660) and the gate ran blend without the || exit-3 tolerance (46a4 R12); stop rule df -g free >= 35 first",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend",
+      "subdir": "clip-blend-orbit",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [0]
+    },
+    {
+      "id": "20b1.d1",
+      "anchor": "4. Device gates below (weight 2): 20B1-CLIP, 20B1-F7F8.",
+      "class": "row",
+      "why": "row 18's partition evaluates the keys clip-blend-orbit and clip-blend-orbit/lag=1 over the clip folders written by 20b1.c1-20b1.c5 (the last command of the retired gate 20B1-CLIP, 20b1.md:743)",
+      "row": 18
+    },
+    {
+      "id": "20b1.d2",
+      "anchor": "4. Device gates below (weight 2): 20B1-CLIP, 20B1-F7F8.",
+      "class": "step",
+      "why": "row 21 pre, 20b1.md:667-668: benches 1 and 4 of the 20B1-F7F8 summary against 20a.c5's build/f16-base run (state of a FAIL present in both is the base's); row 21 pre because the gates-map step 20.20b1.20B1-F7F8 runs after every row-20 entry of this brief (46a4 R13); braces written as [.name, .passed] (46a4 R11)",
+      "row": 21,
+      "phase": "pre",
+      "type": "command",
+      "argv": ["zsh", "-c", "diff <(jq -c 'map(select(.name | test(\"-b[14]\")) | [.name, .passed])' {ROOT}/build/f16-gates-20b1/f7-f8/summary.json) <(jq -c 'map(select(.name | test(\"-b[14]\")) | [.name, .passed])' {STEP of 20.20a.c5}/summary.json)"],
+      "lock": "none",
+      "expect_exit": 0
+    },
+    {
+      "id": "20b1.e",
+      "anchor": "5. Forced Apple9 (path matrix, reported)",
+      "class": "step",
+      "why": "row 19, 20b1.md:669-672: the text's arguments with --report {STEP}/report.json added for hardware.effective_capabilities, which only the report holds (46a4 R21); exits 0 and prints EXIT 0",
+      "row": 19,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--offscreen", "--no-ui", "--no-vsync", "--fixed-timestep", "--warmup", "0", "--bench", "2", "--scene", "procedural", "--material-scenario", "pane-room", "--render-path", "visibility", "--geometry-path", "mesh", "--transparency", "on", "--frames", "60", "--resolution", "320x180", "--post", "--temporal-script", "--no-gpu-timing", "--upscaler", "temporal", "--render-scale", ".75", "--force-family", "apple9", "--pipeline-sync", "--report", "{STEP}/report.json"],
+      "expect_exit": 0,
+      "expect_regex": "^EXIT 0$"
+    },
+    {
+      "id": "20b1.f1",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog-seeds-0",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0,
+        3
+      ],
+      "disk_gib": 22.259,
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c1 (blend-fog-seeds-0 into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    },
+    {
+      "id": "20b1.f2",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog-seeds-1",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0,
+        3
+      ],
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c2 (blend-fog-seeds-1 into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    },
+    {
+      "id": "20b1.f3",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog-seeds-2",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0,
+        3
+      ],
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c3 (blend-fog-seeds-2 into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    },
+    {
+      "id": "20b1.f4",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog-seeds-3",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0,
+        3
+      ],
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c4 (blend-fog-seeds-3 into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    },
+    {
+      "id": "20b1.f5",
+      "anchor": "6. After 17 merges: the fog group",
+      "class": "step",
+      "row": 18,
+      "phase": "pre",
+      "type": "clip",
+      "group": "blend-fog",
+      "subdir": "clip-blend-fog",
+      "timeout": 120,
+      "min_free_gib": 35,
+      "continue_exits": [
+        0
+      ],
+      "why": "pending P2 fired (orchestrator, 2026-12-02: tools/f16_keys/20b.py activates blend-fog after 17's merge): the fog group exactly as 20b1.c5 (blend-fog into {CHECK}/clip-blend-fog; disk as the blend set), judged by the key blend-fog in row 18's partition (20b1.md:673-677)"
+    }
+  ]
+}

@@ -2606,3 +2606,153 @@ quietgate (java and the Virtualization VM, not ours); the decision does not depe
 0.492 / 0.503, blocks-1..4 1.265 / 1.286, 1.494 / 1.580, 1.608 / 1.683, 2.433 / 2.412 (the only gain, -0.9 %).  Chess: side-light +2.9 %
 (A-A noise 0.8 %), shadow rig +10.3 % (1.9 %), back-light +4.4 % (4.6 %).
 **Decision.** NOT adopted: union stays the default, binning stays opt-in (decision 05).
+
+## 2026-11-19 — F16 spikes S1–S5: on-tile blending array, fragment-stage lookups, partial render (RECORDED, inform decisions 01–03 and 06)
+
+**Trigger:** the F16 plan (`.scratch/f16/decisions/01`, `02`, `03`, `06`) needs
+measured answers before freezing the blending-array format, the tile size, the
+capacity check, the ordering contract and the lighting of transparent
+fragments. Tool: `bench/f16_spike` (`f16_spike --only F16-Sn`), results
+`bench/results/f16-spike/`. Commits f986b68a (S5), d9ed1073 (S2, S3), ec23c220
+(S1, S4). M5 Max 128 GB, macOS 27.x, one GPU process under the shared lock.
+Correctness runs on a shared machine; the timing spikes S3 and S5 were re-run
+on 2026-11-19 behind the quiet gate (load max 1.75 / 2.03, no busy process,
+not disturbed; `bench/results/f16-spike/quiet-20261119/`): every number below
+is from that run, and agrees with the shared-machine run to a few percent.
+
+**S1 — capacity next to real attachments (fragment functions).** 315 cases, every
+pixel verified. `sample = explicit + roundUp8(sum of colour attachment bytes)`;
+it fits iff `sample <= 64` and `tile pixels × sample <= 32768` (0 mismatches,
+hold-out sets included); depth costs nothing. Above the limit no error is
+reported and nothing runs (kernel and both fragments on 0 of 4 194 304
+pixels). A raster order group on a nested struct compiles but does not order
+draws; `T a [[raster_order_group(0)]] [K]` compiles, `T a[K] [[...]]` does not.
+`alias_implicit_imageblock_color` works and changes the capacity.
+
+**S2 — MLAB against a sorted CPU reference (512², 7 submission orders).** Rows
+`half4 + float depth`, K = 4: max abs error 0.0012–0.0022 (half floor 9.8e-4)
+and bit-identical across orders up to 4 fragments per pixel; 0.025 / 0.25 /
+0.37 at 6 / 8 / 16. Half depth is order dependent; 2 rows fail from the third
+fragment. Dense random quads (up to 22 per pixel): 0.28 in random order,
+0.004–0.006 sorted. Skewed fragment cost: bit-identical. Omitted group: compile
+error. Discard leaves the rows unchanged. Depth test with write off rejects
+fragments behind opaque depth; `early_fragment_tests` not required. Control
+(submission-order composite) differs by up to 0.47.
+
+**S3 — cost (1080p, colour loaded and stored), quiet run.** K = 4 at 32×16:
+fixed (clear + resolve) 0.045 ms, 0.066 / 0.086 / 0.130 / 0.218 ms for 1 / 2 /
+4 / 8 full-screen planes (0.022 ms per plane); fixed-function blending at
+32×32: 0.005 ms per plane. Formats whose sample length exceeds the limit drew
+nothing (detected by the sentinel, recorded as not measured).
+
+**S4 — partial render with a 48-byte explicit imageblock.** Every execution up to
+40 M triangles × 16 float4 varyings and 26 M × 28 reproduced the exact image
+(colour-only variant too); no timing knee, so no flush was demonstrated
+(B-12's 23.7 M knee is not reproduced here). 44 M / 48 M × 16 and 28 M × 28
+fail with `MTL4CommandQueueErrorDomain error 1` (hard failure). Do not re-run
+those sizes.
+
+**S5 — lookups in a Metal 4 fragment function (1080p, per full-screen layer, quiet
+run, procedural scene).** One lite shadow ray (engine `rtTrace` +
+`rt_alpha_lite`, linked through `setFragmentStaticLinkingDescriptor`, table
+from the render pipeline for `RenderStageFragment`): 0.20 ms; `giIrradiance`:
+0.32 ms; froxel fog prefix: 0.058 ms; all three 0.56 ms. Fragment results are
+bit-identical to compute (0 of 8 294 400 values differ); 0 of 518 400 rays
+disagree with the exact CPU BVH; Sponza ray cost about 2× (0.50 ms,
+shared-machine run). Hidden surface removal drops overdraw without side
+effects: per-layer costs need a side effect in every fragment.
+
+**Decision:** decisions 01 (eight named members, K = 4, 48 bytes, tile 32×16,
+RGBA16F accumulation, a-priori predicate), 02 (ordering contract), 03 (4 M
+transparent-triangle cap with a fixture), 06 (fragment-stage light set). Nothing
+adopted into the engine by these spikes.
+
+## 2026-11-20 — F16 B0 spikes D1–D3, D5a–D5b: Metal 4 diagnostics and the two open design risks (RECORDED; decide 09b / 33b and the B0 diagnostic ladder)
+
+M5 Max, macOS 27.3, Release `f16_spike` built from the spike branches (no `PHOSPHOR_NO_GPU_RUN`), one GPU process at a time under
+`tools/heavy_lock.py --weight 2`, AC power, the owner's `ds4-agent` not running. Results and anonymised logs:
+`bench/results/f16-spike/b0-20261120/`. Every spike has a negative control that can fail.
+
+- **D1 shader logging — works.** A library compiled with `MTL::CompileOptions::setEnableLogging` and an MTL4 command buffer begun with
+  `CommandBufferOptions::setLogState` delivers every MSL `os_log` message to `LogState::addLogHandler` (8 / 8, content exact). Controls:
+  no log state on the command buffer → 0 messages; library without logging → 0 messages. Levels filter as documented (Debug 5 / 5,
+  Info 4 / 5, Error 2 / 5). No environment variable is needed. MSL: `os_log` objects are `constant`; the offline compiler needs
+  `-fmetal-enable-logging`.
+- **D2 per-pipeline shader validation — does NOT work as a diagnostic switch.** `MTL4::PipelineOptions::setShaderValidation(Enabled)`
+  alone validates nothing (out-of-bounds stores executed, 0 reports on CommitFeedback, LogState and stderr). With the global layer
+  `MTL_SHADER_VALIDATION=1` every pipeline is validated regardless of the per-pipeline `Disabled` (the stores are suppressed), and the
+  error is reported only with `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`, as one stderr line naming the function, the offset and the
+  buffer length ("Invalid store in 'device' or 'constant' address space at offset 256, executing compute function: \"d2_oob\" …
+  length:256"); never on `CommitFeedback::error()` or a LogState. Program-scope constant-array reads in a compute kernel were
+  unaffected (0 / 256 differ). Decision: the B0 switch `--debug-shader-validation PASS` is dropped; ladder step 3 uses the global layer
+  with `MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1` and `--no-pipeline-archive`.
+- **D3 API validation in abort mode — works.** `MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert` turns a misuse (dispatch with
+  4096 threads per threadgroup) into SIGABRT with an `.ips` whose faulting thread shows
+  `-[MTL4DebugComputeCommandEncoder dispatchThreads:threadsPerThreadgroup:]` called from the spike function; `nslog` mode continues and
+  logs; without the misuse the run is clean (control).
+- **D5a MLAB from a mesh pipeline — exact.** A mesh pipeline (no object stage, 32-thread threadgroups, 2D grid) writing F16's 4-row
+  explicit imageblock (sample length 56 B) gives P ≤ 4 errors ≤ 0.0022 against the sorted reference (tolerance 0.005), bit-identical
+  across submission orders and bit-identical to the vertex pipeline (S2's path) for every P and the dense case, one draw per plane or
+  one draw for all planes. Controls discriminate: vs the submission-order reference 0.47 (248 230 px > 0.05); an order probe equals
+  "last submitted wins" exactly and differs from the depth-sorted image on every pixel. A raster-order-group-less explicit imageblock
+  does not compile (as S2). Validation layers: 0 messages.
+- **D5b mesh pipeline with imageblock + linked intersection function — works.** The fragment `StaticLinkingDescriptor` of
+  `MTL4::MeshRenderPipelineDescriptor` links an alpha-test intersection function; one shadow ray per fragment against a two-instance
+  TLAS gives 0 mismatches over 65 536 pixels against a CPU ray-cast reference, the same as the vertex fallback; the accept-all control
+  mismatches on all 4 608 alpha-0 texel pixels. Validation layers: 0 messages.
+
+Consequences: tickets 09b and 33b take the mesh route (their gates still run as written); the conditional "13b-0" split is not needed;
+the B0 diagnostic switch `--debug-shader-log PASS` is built (D1), `--debug-shader-validation` is not (D2).
+
+## 2026-12-05 — F16 ticket 14a R18: the forced-overflow pre-measurement of `base-grid-sun` (RECORDED, stop rule exceeded on F15 itself)
+
+R18 (`.scratch/f16/briefs/14a.md:2031-2033`, procedure item 0): LIT-1's metric (`tools/f16_lit_compare.py --rig grid`, the sphere mask
+minus the band) between the normal and the forced-overflow capture (`--debug-meshlets 1 --debug-meshlets-corrupt count`) of
+`base-grid-sun`; stop rule: max above 3 %, the number goes to the planner. The battery ran it on the final binary (steps 14a.c1 / c2 /
+c3, attempts 2-5, deterministic); the F15 measurement R18 names was run after battery attempt 5 on `build/f16-base` (main 06750122),
+same command, same evaluator, M5 Max:
+
+| binary | roi px (of 248 480) | kept | p99 | max |
+|---|---|---|---|---|
+| F15 base 06750122 | 235 356 | 0.947 | 0.116 % | 18.46 % |
+| F16 final 475d7393 (battery attempt 5, 18.14a.c1 / c2) | 235 356 | 0.947 | 0.099 % | 3.95 % |
+
+- The forced-overflow frame draws every instance through the indexed overflow fallback instead of the meshlet path; on F15 that path
+  already differs from the normal frame by 18.46 % at the worst pixel, so the 3 % stop rule cannot be met by any lit overflow shading:
+  it measures the F15 fallback, not ticket 14a. F16 reduces both numbers (the lit pair of 14a on the fallback).
+- Decision (orchestrator, on the owner's delegation; `.scratch/f16/decisions/2026-12-02-delegated-owner-decisions.md` D14): 14a stays
+  accepted on its own gates (LIT-1 keys of row 18, met in attempt 5); the 3.95 % residual of the overflow fallback against the meshlet
+  path goes to the planner as a candidate (not F16 work). Evidence: scratchpad `r18/` captures (raw PFMs not kept), battery
+  `build/f16-final-a5/rows/18/18.14a.c*`.
+
+## 2026-12-05 — F16 ticket 42: decal histories (DISCARDED for the fallback; outcome A)
+
+Device decision of ticket 42's "Timebox and decision", taken from the final battery (attempt 6, binary a2eb6287, sha256 6861463b;
+steps 18.42b.b1-b3 PASS, 18.42b.b4 "CLIPS_PASS = A met"; key `clip-decal` of `tools/f16_clip_check.py`, owner 42, in
+`build/f16-final-a6/rows/18/18.1/r1/results.json`).  Cases decal-custom, decal-stale, decal-custom-key, decal-stale-key, decal-raw,
+decal-after-guides; 8 + 8 converged control seeds (self-test passes on every ROI); 240 frames; controls `stale-clip` and
+`decal-stale` fail the gate as required.
+
+| ROI | linear RMSE p95 / max | residual flicker mean | support ghost max | error-change ghost | recovery appear / disappear (frames) |
+|---|---|---|---|---|---|
+| R_path | 0.0246 / 0.0264 | 0.0023 | 0.0709 | 0.00014 | 0 / 0 |
+| R_far | 0.0016 / 0.0025 | 0.0011 | 0.0098 | 0.00007 | 0 / 0 |
+| R_wall | 0.0012 / 0.0020 | 0.0010 | 0.0124 | 0.00074 | 0 / 0 |
+
+Decision: "decal-custom meets every F13.6 check on R_path, R_far and R_wall; the product needs no history key" -> the per-pixel
+decal-revision history fallback (outcome B) is DISCARDED; no code follows.  Recorded late (2026-12-06) by the 46b residue audit
+(row-26 manual step 26.42.b2).
+
+## 2026-12-18 — F16 tickets 14b / 19: published LIT-1 statistics of the lit variants (RECORDED, report-only)
+
+LIT-1 metric of the report-only keys required by 14b:82 and 19:142, from the final battery's row-18 capture (attempt 7c, root
+93379072, binary sha256 082aec4a; step 18.1 r3, 2026-12-17 19:22-19:30; per-key `evaluation.json` under
+`build/f16-final-a7c.noindex/f16-check/a1/`).  Values are the relative linear-luminance differences inside the sphere ROI (mask minus
+edge band); every key is `pass true`, `report_only true`.
+
+- lit-features: p99 0.000904, max 0.002409, mean 0.000358 (roi 163364 px, kept 0.947, floor 0.0236)
+- lit-textured: p99 0.033319, max 0.830463, mean 0.001707 (roi 235356 px, kept 0.947, floor 0.0236)
+- cull-lit/normal-tex=1: p99 0.000931, max 0.000954, mean 0.000377 (roi 103416 px, kept 0.979, floor 0.0372)
+
+lit-textured's p99 (0.0333) lies above its floor (0.0236) and its max is 0.83; the key is report-only by design (14b), so
+the tail is published without a cause claimed here and no optimisation decision follows from it.

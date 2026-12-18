@@ -1,0 +1,39 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "27b",
+  "procedure_sha256": "504e5268e483deb8a2de4be2c2b4286d494ed42e5725ec1279441d187f67cca1",
+  "gates": {
+    "27B-VISUAL-IDENTITY": {"class": "row", "row": 4, "why": "visual_check in its three modes is 46a's row 4 (.scratch/f16/briefs/27b.md:1246)"},
+    "27B-EXACT-IDENTITY": {"class": "row", "row": 7, "why": "f16_exact.sh PFM cmp against build/f16-baseline/exact is 46a's row 7 (.scratch/f16/briefs/27b.md:1245)"}
+  },
+  "steps": [
+    {"id": "27b.a", "anchor": "Before the launch: substitute", "class": "merge-time", "why": "launch substitution and re-draft probe (.scratch/f16/briefs/27b.md:1201)"},
+    {"id": "27b.b", "anchor": "26c's 26C-BLEND-AIR is RETIRED by 27b", "class": "merge-time", "why": "the weight-1 gates 26C-BLEND-AIR (retired) and 27B-BLEND-IR run at the merge, no battery entry (.scratch/f16/briefs/27b.md:1208-1210)"},
+    {"id": "27b.c", "anchor": "Before the merge: the CPU archive build", "class": "merge-time", "why": "CPU archive build before the merge (.scratch/f16/briefs/27b.md:1210-1213)"},
+    {"id": "27b.d", "anchor": "Create `f16-battery/pre-27b`", "class": "none", "why": "the marker f16-battery/pre-27b exists in markers.json (2c94c83c = 8c218ba2^1), used by 27b.h3 (.scratch/f16/briefs/27b.md:1213)"},
+    {"id": "27b.e1", "anchor": "(1) Validation first", "class": "none", "why": "ras-foreground and ras-offscreen are 27b1's rigs: 27b1 (brief 46a6) (.scratch/f16/briefs/27b.md:1217)"},
+    {"id": "27b.e2", "anchor": "and on 35b's `particles-soft`", "class": "row", "row": 22, "why": "particles-soft under validation is 35b.f1 (shared), a step of row 22 (.scratch/f16/briefs/27b.md:1218)"},
+    {"id": "27b.e3", "anchor": "R16's snapshot assumption", "class": "none", "why": "the combined routed-volume-plus-emitter run is 27b1's rig: 27b1 (brief 46a6) (.scratch/f16/briefs/27b.md:1220-1223)"},
+    {"id": "27b.f1", "anchor": "(2) Red proof with the CONTROL binary", "class": "superseded", "by": "46c.CTRL-27b-f1", "why": "the patched worktree of aec1051f04879ff3ba8f92313d44ebefc6c81c9d (27b1's tip before 27c) with 27b's eighteen engine files restored from f16-battery/pre-27b (2c94c83c); not 686e5d27 + the eighteen files, which does not compile because 27c's src/platform/metal/transparency_passes_particles.cpp uses 27b's symbols (46a6 review finding 1); the battery never patches code (.scratch/f16/briefs/27b.md:1224-1242) || closure merge: superseded by 46c.CTRL-27b-f1 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "27b.f2", "anchor": "The plain pre-27b binary for the identity runs", "class": "none", "why": "marker pre-27b's 1.8 build is that binary (27b.h3) (.scratch/f16/briefs/27b.md:1237)"},
+    {"id": "27b.g", "anchor": "(3) RAS-1 / RAS-5, the depth cross-check", "class": "none", "why": "27b1's keys: 27b1 (brief 46a6) (.scratch/f16/briefs/27b.md:1243)"},
+    {"id": "27b.h1", "anchor": "(4) Identity: classes (a), (b), (c1), (c2a)", "class": "row", "row": 7, "why": "tools/f16_exact.sh PFM cmp against build/f16-baseline/exact is 46a's 7.1 (.scratch/f16/briefs/27b.md:1245)"},
+    {"id": "27b.h2", "anchor": "`visual_check` three modes (27B-VISUAL-IDENTITY)", "class": "row", "row": 4, "why": "visual_check in its modes is 46a's row 4 (.scratch/f16/briefs/27b.md:1246)"},
+    {"id": "27b.h3", "anchor": "captures `cmp` against the same keys run with the PLAIN pre-27b binary", "class": "superseded", "by": "46c.MARK-a7m-27bh3", "why": "per-merge identity run on f16-battery/pre-27b: classes (c1), (c2a) and (b) of procedure (4) (.scratch/f16/briefs/27b.md:1245-1249). Battery attempt 4 (2026-12-04): the marker tree's pipeline archive lacks later pipelines ('Pipeline archive miss ... Failed with error' trips the error rule, exit 6), hence --no-pipeline-archive. || closure merge: superseded by 46c.MARK-a7m-27bh3 (closure fragment MARK, merged by tools/f16_closure_merge.py)"},
+    {"id": "27b.h4", "anchor": "at 0 ULP against the plain pre-27b binary", "class": "superseded", "by": "46c.MARK-a7m-27bh4", "why": "form P: cmp of every pfm of the pre-27b run 18.27b.h3 with its twin in row 18's attempt folder (.scratch/f16/briefs/27b.md:1249) || closure merge: superseded by 46c.MARK-a7m-27bh4 (closure fragment MARK, merged by tools/f16_closure_merge.py)"},
+    {"id": "27b.h5", "anchor": "the S9 absence set (Sponza D2 with `--dump-graph`", "class": "row", "row": 18, "why": "key absence (rig structural: Sponza D2 with --dump-graph, no Transparency pass, requests equal to the base) is a key of 18.1 (.scratch/f16/briefs/27b.md:1249-1250)"},
+    {"id": "27b.h6", "anchor": "`opaque_depth_bytes == 0`; `tools/f15_check.py", "class": "step", "row": 7, "type": "command", "argv": ["jq", "-e", ".transparency.opaque_depth_bytes == 0 and .transparency.pyramid_bytes == 0", "{STEP of 7.1}/sponza-d2.json"], "expect_exit": 0, "why": "the byte fields on 46a's 7.1 report of Sponza D2 (key absence does not read them; tools/f16_exact.sh:44) (.scratch/f16/briefs/27b.md:1250)"},
+    {"id": "27b.h7", "anchor": "`tools/f15_check.py --run --expect green --only transmission-rtoff`", "class": "row", "row": 8, "why": "f15_check runs in 46a's row 8 (.scratch/f16/briefs/27b.md:1250)"},
+    {"id": "27b.h8", "anchor": "`tools/f13_f14_check.py --run --only fog-slicing --only fog-homogeneous-oracle`", "class": "row", "row": 9, "why": "the F13/F14 corpus runs in 46a's row 9 (.scratch/f16/briefs/27b.md:1251)"},
+    {"id": "27b.h9", "anchor": "thin rigs: `opaque_depth_bytes == 0` in their reports", "class": "step", "row": 18, "type": "report-check", "out": "row18", "keys": ["ras-thin-smooth@model", "ras-thin-rough@model", "ras-blended-pane@model"], "fields": {"transparency.opaque_depth_bytes": 0}, "why": "opaque_depth_bytes == 0 is an equality on the report.json of each thin rig capture of row 18 (.scratch/f16/briefs/27b.md:1251)"},
+    {"id": "27b.h10", "anchor": "`tools/archive_check.sh`, `tools/hitch_check.sh build/release`", "class": "row", "row": 6, "why": "archive_check and hitch_check are 46a's row 6 (.scratch/f16/briefs/27b.md:1252)"},
+    {"id": "27b.h11", "anchor": "`tools/variant_check.sh build/release`", "class": "row", "row": 5, "why": "variant_check is 46a's row 5 (.scratch/f16/briefs/27b.md:1252)"},
+    {"id": "27b.h12", "anchor": "`tools/hot_reload_check.sh` (the", "class": "row", "row": 6, "why": "the hot reload check is 46a4's shared step 14a.e in row 6 (.scratch/f16/briefs/27b.md:1252-1253)"},
+    {"id": "27b.i", "anchor": "(5) Activation, deferral and the load prewarm through 27b1's script keys", "class": "none", "why": "27b1's script keys ras-volume-toggle@activation / @deferral (brief 46a6); P6 fired with 27b's merge and is resolved here (R14) (.scratch/f16/briefs/27b.md:1254-1255)"},
+    {"id": "27b.j1", "anchor": "(6) Bands: D2", "class": "superseded", "by": "row 24", "why": "the D2 band is measured by 45's row 24 (.scratch/f16/briefs/27b.md:1256)"},
+    {"id": "27b.j2", "anchor": "`cost-glass-pane/volume=1` rows re-measured", "class": "row", "row": 24, "why": "45's cost-glass-pane/volume=1 rows are re-measured in row 24 (.scratch/f16/briefs/27b.md:1258)"},
+    {"id": "27b.k", "anchor": "(7) Archive: W10-R5's owner decision", "class": "owner", "owner": "W10-R5", "why": "owner item W10-R5 (metal-tt link order of the lit raster pipelines), answered by decision D3 (.scratch/f16/briefs/27b.md:1259)"},
+    {"id": "27b.l", "anchor": "Ledger: R2 (no 27a1 dependency)", "class": "none", "why": "ledger items for the report, no device step (.scratch/f16/briefs/27b.md:1260-1266)"}
+  ],
+  "resolves": ["P6"]
+}

@@ -19,6 +19,20 @@ bool parse(std::vector<const char*> args, LaunchOptions& out, std::string& error
 
 } // namespace
 
+TEST_CASE("launch options: --switch-sequence") {
+    LaunchOptions o;
+    std::string err;
+    REQUIRE(parse({"--bench", "2", "--frames", "100", "--switch-every", "20", "--switch-sequence", "2,4"}, o, err));
+    REQUIRE(o.switchSequence.size() == 2);
+    CHECK(o.switchSequence[0] == 1);
+    CHECK(o.switchSequence[1] == 3);
+    LaunchOptions bad;
+    CHECK_FALSE(parse({"--bench", "2", "--switch-every", "20", "--switch-sequence", "4,2"}, bad, err)); // must start at --bench
+    CHECK_FALSE(parse({"--bench", "2", "--switch-every", "20", "--switch-sequence", "2,"}, bad, err));  // empty entry
+    CHECK_FALSE(parse({"--bench", "2", "--switch-every", "20", "--switch-sequence", "2,9"}, bad, err)); // beyond the bench count
+    CHECK_FALSE(parse({"--bench", "2", "--switch-sequence", "2,4"}, bad, err));                          // needs --switch-every
+}
+
 TEST_CASE("launch options: defaults are interactive") {
     LaunchOptions o;
     std::string err;
@@ -476,6 +490,73 @@ TEST_CASE("launch options: F5 scene switch errors") {
     CHECK_FALSE(parse({"--debug-gpu-scene", "-1"}, o, err));
     CHECK_FALSE(parse({"--debug-gpu-scene-corrupt", "everything"}, o, err));
     CHECK(err.find("--debug-gpu-scene-corrupt") != std::string::npos);
+}
+
+TEST_CASE("launch options: F16 closure OIT5 --debug-drop-drawable and --scene-blend") {
+    LaunchOptions o;
+    std::string err;
+    CHECK(o.debugDropDrawable == 0u); // off by default: every iteration acquires
+    CHECK(o.sceneBlendEvery == 0u);   // bench 8's library stays opaque
+    REQUIRE(parse({"--bench", "8", "--debug-drop-drawable", "5", "--scene-blend", "16"}, o, err));
+    CHECK(o.debugDropDrawable == 5u);
+    CHECK(o.sceneBlendEvery == 16u);
+    CHECK_FALSE(parse({"--debug-drop-drawable", "-1"}, o, err));
+    CHECK_FALSE(parse({"--debug-drop-drawable"}, o, err));
+    CHECK_FALSE(parse({"--scene-blend", "x"}, o, err));
+}
+
+TEST_CASE("launch options: F16 closure OIT5 fifth review --scene-burst and --scene-burst-at") {
+    LaunchOptions o;
+    std::string err;
+    CHECK(o.sceneBurst == 0u); // no burst by default
+    CHECK(o.sceneBurstAt == 0u);
+    REQUIRE(parse({"--bench", "8", "--scene-burst", "300000", "--scene-burst-at", "39"}, o, err));
+    CHECK(o.sceneBurst == 300000u);
+    CHECK(o.sceneBurstAt == 39u);
+    CHECK_FALSE(parse({"--scene-burst", "-1"}, o, err));
+    CHECK_FALSE(parse({"--scene-burst"}, o, err));
+    CHECK_FALSE(parse({"--scene-burst-at", "x"}, o, err));
+}
+
+TEST_CASE("launch options: F16 closure OIT5 sixth review burst rigs and --scene-static-hierarchy") {
+    LaunchOptions o;
+    std::string err;
+    CHECK(o.sceneBurstCount == 1u); // defaults: the fifth review's single random burst
+    CHECK(o.sceneBurstEvery == 0u);
+    CHECK(o.sceneBurstMesh == ~0u);
+    CHECK(o.sceneBurstMaterial == 0u);
+    CHECK_FALSE(o.sceneStaticHierarchy);
+    REQUIRE(parse({"--bench", "8", "--scene-burst", "9000", "--scene-burst-count", "2", "--scene-burst-every", "10",
+                   "--scene-burst-mesh", "3", "--scene-burst-material", "none", "--scene-static-hierarchy"}, o, err));
+    CHECK(o.sceneBurstCount == 2u);
+    CHECK(o.sceneBurstEvery == 10u);
+    CHECK(o.sceneBurstMesh == 3u);
+    CHECK(o.sceneBurstMaterial == 2u);
+    CHECK(o.sceneStaticHierarchy);
+    REQUIRE(parse({"--scene-burst-material", "own"}, o, err));
+    CHECK(o.sceneBurstMaterial == 1u);
+    REQUIRE(parse({"--scene-burst-material", "random"}, o, err));
+    CHECK(o.sceneBurstMaterial == 0u);
+    CHECK_FALSE(parse({"--scene-burst-material", "some"}, o, err));
+    CHECK_FALSE(parse({"--scene-burst-count", "0"}, o, err));
+    CHECK_FALSE(parse({"--scene-burst-count", "2"}, o, err)); // needs --scene-burst-every
+    CHECK(err.find("--scene-burst-every") != std::string::npos);
+    CHECK_FALSE(parse({"--scene-burst-mesh", "x"}, o, err));
+    LaunchOptions t;
+    CHECK_FALSE(t.sceneStaticTouch);
+    REQUIRE(parse({"--scene-static-hierarchy", "--scene-static-touch"}, t, err));
+    CHECK(t.sceneStaticTouch);
+    LaunchOptions u;
+    CHECK_FALSE(parse({"--scene-static-touch"}, u, err)); // needs --scene-static-hierarchy
+    CHECK(err.find("--scene-static-hierarchy") != std::string::npos);
+    // Seventh review: --scene-burst-motion (needs a burst).
+    LaunchOptions m;
+    CHECK_FALSE(m.sceneBurstMotion);
+    REQUIRE(parse({"--scene-burst", "1", "--scene-burst-motion"}, m, err));
+    CHECK(m.sceneBurstMotion);
+    LaunchOptions n;
+    CHECK_FALSE(parse({"--scene-burst-motion"}, n, err));
+    CHECK(err.find("--scene-burst N") != std::string::npos);
 }
 
 TEST_CASE("bench report: schema v5 scene and cpu_phases objects") {
@@ -1585,6 +1666,20 @@ TEST_CASE("F15 closure ticket 15 --debug-receiver-own is on by default and needs
     CHECK_FALSE(parse({"--render-path","visibility","--shadows","csm","--debug-receiver-own","maybe"},options,error));
 }
 
+TEST_CASE("F16.46 --debug-csm-plane is on by default and needs --shadows csm (the F15 tap rule is the negative control)") {
+    LaunchOptions options; std::string error;
+    CHECK(options.debugCsmPlane);
+    REQUIRE(parse({"--render-path","visibility","--shadows","csm","--debug-csm-plane","off"},options,error));
+    CHECK_FALSE(options.debugCsmPlane);
+    options = LaunchOptions{};
+    REQUIRE(parse({"--render-path","visibility","--shadows","csm","--debug-csm-plane","on"},options,error));
+    CHECK(options.debugCsmPlane);
+    options = LaunchOptions{};
+    CHECK_FALSE(parse({"--debug-csm-plane","off"},options,error));
+    CHECK_FALSE(parse({"--render-path","visibility","--rt","on","--shadows","rt","--debug-csm-plane","off"},options,error));
+    CHECK_FALSE(parse({"--render-path","visibility","--shadows","csm","--debug-csm-plane","maybe"},options,error));
+}
+
 TEST_CASE("F15.1 ticket 15 --shadow-transmittance-divisor accepts 1, 2 and 4 (default 2)") {
     LaunchOptions options; std::string error;
     CHECK(options.shadowTransmittanceDivisor == 2);
@@ -1668,3 +1763,30 @@ TEST_CASE("launch options: --debug-material-module (F15.4 attribution)") {
     REQUIRE(parse({"--debug-material-module", "exact"}, o, err));
     CHECK_FALSE(o.debugMaterialModuleAll);
 }
+
+TEST_CASE("F16-B0 --debug-shader-log parses and implies --no-pipeline-archive") {
+    LaunchOptions o;
+    std::string err;
+    REQUIRE(parse({}, o, err));
+    CHECK_FALSE(o.debugShaderLog);
+    CHECK_FALSE(o.noPipelineArchive);
+    LaunchOptions on;
+    REQUIRE(parse({"--debug-shader-log"}, on, err));
+    CHECK(on.debugShaderLog);
+    CHECK(on.noPipelineArchive);
+}
+
+TEST_CASE("F16-B0 --debug-shader-log refuses shader hot reload") {
+    std::string err;
+    LaunchOptions o;
+    const char* withReload[] = {"phosphor", "--debug-shader-log", "--debug-hot-reload", "/tmp/x"};
+    CHECK_FALSE(parseLaunchOptions(4, withReload, 8, o, err));
+    CHECK(err.find("--debug-shader-log") != std::string::npos);
+    LaunchOptions o2;
+    const char* withDir[] = {"phosphor", "--debug-shader-log", "--shader-dir", "/tmp/x"};
+    CHECK_FALSE(parseLaunchOptions(4, withDir, 8, o2, err));
+    LaunchOptions o3;
+    const char* alone[] = {"phosphor", "--debug-shader-log"};
+    CHECK(parseLaunchOptions(2, alone, 8, o3, err));
+}
+

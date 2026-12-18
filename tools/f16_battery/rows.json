@@ -1,0 +1,154 @@
+{
+  "schema": "phos.f16-battery-rows.v1",
+  "row18": [
+    {
+      "id": "18.1",
+      "extra": ["--no-pipeline-archive"],
+      "only": "rest",
+      "why": "the plain row-18 set: every key of 46a's rest selector (live keys that are neither variant-only nor a rigless script) not taken by another plain invocation; one invocation, so a bad key ends only this run (R7, tools/f16_check.py:541)"
+    },
+    {
+      "id": "18.2",
+      "extra": ["--no-pipeline-archive"],
+      "variant": "overflow",
+      "only": [
+        "oit-partial-render@ovf", "oit-partial-render/over=1@ovf", "oit-planes-1@ovf", "oit-planes-2@ovf", "oit-planes-3@ovf", "oit-planes-4@ovf",
+        "oit-occluded@ovf", "oit-quads/order=sorted@ovf", "cull-classes@ovf", "vc-unlit-blend/alpha=0.5@ovf", "lit-grid-half@ovf",
+        "lit-shadow-half@rt@ovf", "ras-thin-rough@overflow", "ras-blended-pane@overflow", "route-mixed@m1-roi", "ras-dispersion@overflow",
+        "ras-dispersion", "ras-dispersion@opaque",
+        "oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-planes-4@orders", "oit-absorbers",
+        "oit-quads/order=sorted", "oit-planes-4/bg=1", "oit-occluded/bg=1", "oit-quads/bg=1", "oit-backdrop",
+        "oit-quads@count", "oit-quads@overflow-view", "oit-absorbers/order=sorted", "oit-absorbers/order=front", "particles-pool@counts"
+      ],
+      "why": "the --variant overflow invocation: the 16 variant-only keys (ovf-pair tools/f16_keys/13b.py:30-35, 19.py:118 and :120; ovf-lit 19.py:125 and :128, expanded through f16_check.expand for their needs as 19b.md:1022-1025 runs them; pr-ovf-pair 12.py:366-368; m1-roi 26.py:382-384; ras1-variant 26.py:204-206; ras6-dispersion 04.py:100) plus 29a1's --only ras-dispersion / ras-dispersion@opaque / ras-dispersion@overflow (29a1.md:851-852), 13b1 (2)'s list of twelve keys (13b1.md:410-413), oit-quads@count (13b1.md:418), 10b (4)'s OIT-3 / OIT-4 keys (oit-quads@overflow-view 10.py:32, oit-absorbers/order=sorted and /order=front 04.py:50-51, 10b.md:434) and particles-pool@counts (31a item 10, tools/f16_keys/31a.py:7-8) Expected GREEN since the F16 closure fix 9cc079cd (OIT5): oit-quads@count pulls its need oit-quads, which f16_check judges by OIT-5, and the indexed overflow path now draws the transparent instances in the transparent list's order (transparent order ICB), so oit-quads@overflow passes OIT-5 (p99 0.000787, byte-identical to the meshlet capture); attempts 4-6 ran RED by design on the retired declaration indexed_overflow_frames_not_sorted_back_to_front (p99 0.0766). 13b1.c still reads oit-quads@count@overflow/evaluation.json. Every row-18 / 19 invocation passes --no-pipeline-archive: specialisations missing from the archive made the INFO miss line trip run_checked's error rule, and archive vs runtime compilation is byte-identical on the device (attempt 4 triage)."
+    },
+    {
+      "id": "18.3",
+      "extra": ["--no-pipeline-archive"],
+      "only": [
+        "dec-overflow/rig=decal-footprint", "dec-overflow/rig=decal-footprint-half", "dec-overflow/rig=decal-footprint-mirrored",
+        "dec-overflow/rig=decal-equals-material-restir", "dec-overflow-textured/rig=decal-textured", "dec-overflow-normal/rig=decal-normal-plane",
+        "dec-overflow-normal/rig=decal-normal-sphere", "dec-overflow/rig=decal-attached", "dec-overflow/rig=decal-order"
+      ],
+      "why": "the nine derived rig keys the merged procedures name (46a's DEFAULT_DERIVED_RIG_KEYS, tools/f16_check.py derive_rig_key): they exist only by name and are no part of rest; plain, disjoint from 18.1"
+    },
+    {
+      "id": "18.4",
+      "extra": ["--no-pipeline-archive"],
+      "variant": "overflow",
+      "timeout": 900,
+      "only": ["lit-shadow-half@csm@ovf", "gi-room-half@gi@ovf", "fog-pane@fog@ovf"],
+      "why": "brief 19c R8: the lit OVF-1 reruns of ticket 19 R5 (kind ovf-lit, tools/f16_keys/19.py:460-463) in their own --variant overflow invocation into the same {CHECK} (they read 18.1's meshlet captures), so an invalid forced capture (CaptureFailed, tools/f16_check.py:539-541) voids only these three verdicts; --timeout 900 per capture for the 256-frame forced gi-room captures"
+    }
+  ],
+  "row19": [
+    {
+      "id": "19.1",
+      "extra": ["--no-pipeline-archive"],
+      "only": "capture-and-backend-rest",
+      "why": "forced Apple9 (--family apple9, added by the reader) over every capture key of the rest selector, as 46a's default partition (A6a), then (closure attempt 7, WP EXCL decision 2 and (c) item 3) every active script and self-check key of rest that does not force the family itself (f16_battery.backend_rest): f16_check forwards --force-family apple9 and --no-pipeline-archive to their renderer processes through the ForwardedBinary wrapper and refuses a run whose reports are not apple9 (family_problems). The 27 script keys named @apple9 / -apple9 force the family themselves and run in 18.1, so all 270 active script keys with a rig run under Apple9 in attempt 7"
+    },
+    {
+      "id": "19.2",
+      "extra": ["--no-pipeline-archive"],
+      "variant": "overflow",
+      "only": ["oit-planes-4@ovf", "oit-backdrop"],
+      "why": "13b1 (4): --family apple9 with --variant overflow on oit-planes-4@ovf, the indexed pair under forced Apple9 (.scratch/f16/briefs/13b1.md:423). oit-backdrop: the OIT-1 background of the expanded oit-planes-4 is read from this invocation's own folder (oit-backdrop@overflow@apple9, tools/f16_keys/05.py:9-11), as 18.2 selects it; battery attempt 4 (2026-12-04): without it 19.2 is RED on `missing .../oit-backdrop@overflow@apple9/engine.pfm: select oit-backdrop`"
+    }
+  ],
+  "row22": [
+    {
+      "id": "22.1",
+      "only": "capture-and-backend-rest",
+      "validate": true,
+      "why": "API + shader validation over every capture key of the rest selector; the reader splits it by rt_capture into the non-RT part (--validate), the RT part (API layer only) and, decision D1, the RT part under API + shader validation, 46a A6a and ticket 46 row 22. Closure attempt 7 (WP EXCL decision 2): then every active script and self-check key of rest that does not force the family itself and is not a strip-all rig (f16_battery.backend_rest(validate=True), VALIDATION_STRIPPED), in the --validate part: f16_check gives the backend VALIDATE_ENV and a wrapper of the binary that adds --no-pipeline-archive, plus --pipeline-sync to a shader-validated process unless the key is `async` (decision D1), and records each process's validation mode; a run whose processes all ran without the layers, or with a validation message outside the shared allowlist, fails. WP EXCL device sample (M5 Max, binary 309366b7, 2026-12-06/07): 40 of the 44 sampled backend keys GREEN (dec-equal-clustered on its retry: the first run was invalidated by a foreign renderer process; shd1-coverage@rt rerun under D1), the 3 strip-all rigs refused (exit 6, now left out by the selector), reactive-pane-denoised excluded below"
+    }
+  ],
+  "exclusions": {
+    "18": {
+      "reactive-pane-denoised": "one judging entry per key: 46c.STEPS2-20a-gate judges it in its own invocation (closure fragment STEPS2, merged by tools/f16_closure_merge.py) || brief 20a1 gate 20A1-DENOISED runs this key in its own f16_check invocation (20a1.md:698-704) and the brief expects exit 6 with \"void\" when the MetalFX denoised scaler is not ready (20a1.md:642-643; ticket 20a: void is recorded and reported, never a pass). In the rest invocation 18.1 that exit 6 (backend exit 3 = invalid run, tools/f16_check.py:568-570) ended the run at this key and left the following keys uncaptured (battery attempt 4, a3, 2026-12-04): the f16-reference preset builds without PHOSPHOR_METALFX_DENOISED_FACTORY (cmake/App.cmake:519, default OFF), so lighting.denoise_fallback reads 'PipelineCache denoised gateway is not installed; custom fallback'. The gate step records the case; row 18 completeness notes the exclusion.",
+      "particles-lit-gi": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)",
+      "particles-lit-gi@apple9": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)",
+      "particles-lit-sun": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)",
+      "particles-lit-sun@apple9": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)",
+      "particles-lit-sun@atmosphere": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)",
+      "particles-lit-sun@rt-off": "one judging entry per key: 46c.PAR5-35a-p5k1 judges it in its own invocation (closure fragment PAR5, merged by tools/f16_closure_merge.py)"
+    },
+    "19": {
+      "reactive-pane-denoised": "one judging entry per key: 46c.EXCL-denoised-a9 judges it in its own invocation (closure fragment EXCL, merged by tools/f16_closure_merge.py) || the row-18 exclusion's reason under forced Apple9 (WP EXCL (c) item 3, 19.1 now selects the backend keys): the f16-reference preset builds without PHOSPHOR_METALFX_DENOISED_FACTORY (cmake/App.cmake:519), the backend returns invalid (exit 3, f16_check exit 6) and that ends 19.1 at this key. Gate 20A1-DENOISED records the void case (20a1.md:642-643, 698-704).",
+      "shd3-ghost@C": "not runnable under forced Apple9 by engine rule: its rig ghost-C (tools/f16_blend_ray.py:81) requests --gi restir, and ReSTIR GI is refused on the reduced/Apple9 path since F10.2 (src/core/launch_options.cpp:1518, \"ReSTIR GI requires the full T2 preset; select DDGI on the reduced path\"); closure attempt 7b found it when 19.1 first forwarded --family apple9 to the backend keys (exit 6, invalid run); its native form runs in 18.1; the Apple9 blend-ghost arm is blend-ghost-apple9@A (rig ghost-A-apple9, judged in 18.1)"
+    },
+    "22": {
+      "reactive-pane-denoised": "one judging entry per key: 46c.EXCL-denoised-validate judges it in its own invocation (closure fragment EXCL; f16_check --validate on the denoised-factory variant binary, a command patch-run because a patch-run's f16-run refuses validate, so this reason names it by hand) || the row-18 exclusion's reason under --validate (WP EXCL decision 2, 22.1 now selects the backend keys): the f16-reference preset builds without PHOSPHOR_METALFX_DENOISED_FACTORY (cmake/App.cmake:519), the backend returns invalid (exit 3, f16_check exit 6) and that ends 22.1 at this key (WP EXCL device sample v-042, binary 309366b7, 2026-12-07: 'backend exit 3 is an invalid run'). Gate 20A1-DENOISED records the void case (20a1.md:642-643, 698-704)."
+    }
+  },
+  "automatic": {
+    "18": {
+      "dec-overflow": "a script key without a rig: run_script raises RegistryError (tools/f16_check.py:553-554, keys tools/f16_keys/04.py:119-121); its derived rig keys in 18.3 count for it",
+      "dec-overflow-textured": "a script key without a rig: run_script raises RegistryError (tools/f16_check.py:553-554, keys tools/f16_keys/04.py:119-121); its derived rig key in 18.3 counts for it",
+      "dec-overflow-normal": "a script key without a rig: run_script raises RegistryError (tools/f16_check.py:553-554, keys tools/f16_keys/04.py:119-121); its derived rig keys in 18.3 count for it",
+      "oit-partial-render@ovf": "kind pr-ovf-pair returns pass False outside --variant overflow (tools/f16_keys/12.py:366-368); runs in 18.2",
+      "oit-partial-render/over=1@ovf": "kind pr-ovf-pair returns pass False outside --variant overflow (tools/f16_keys/12.py:366-368); runs in 18.2",
+      "oit-planes-1@ovf": "kind ovf-pair returns pass False outside --variant overflow (tools/f16_keys/13b.py:30-35, refusal :97-100); runs in 18.2",
+      "oit-planes-2@ovf": "kind ovf-pair returns pass False outside --variant overflow (tools/f16_keys/13b.py:30-35, refusal :97-100); runs in 18.2",
+      "oit-planes-3@ovf": "kind ovf-pair returns pass False outside --variant overflow (tools/f16_keys/13b.py:30-35, refusal :97-100); runs in 18.2",
+      "oit-planes-4@ovf": "kind ovf-pair returns pass False outside --variant overflow (tools/f16_keys/13b.py:30-35, refusal :97-100); runs in 18.2 and in 19.2",
+      "oit-occluded@ovf": "kind ovf-pair returns pass False outside --variant overflow (tools/f16_keys/13b.py:30-35, refusal :97-100); runs in 18.2",
+      "oit-quads/order=sorted@ovf": "kind ovf-pair returns pass False outside --variant overflow (tools/f16_keys/13b.py:30-35, refusal :97-100); runs in 18.2",
+      "cull-classes@ovf": "kind ovf-pair (brief 19b) returns pass False outside --variant overflow (tools/f16_keys/19.py:118); runs in 18.2",
+      "vc-unlit-blend/alpha=0.5@ovf": "kind ovf-pair (brief 19b) returns pass False outside --variant overflow (tools/f16_keys/19.py:120); runs in 18.2",
+      "lit-grid-half@ovf": "kind ovf-lit (brief 19b) refuses a plain run (tools/f16_keys/19.py:125, refusal :460-463); runs in 18.2, its needs expanded by f16_check.expand",
+      "lit-shadow-half@rt@ovf": "kind ovf-lit (brief 19b) refuses a plain run (tools/f16_keys/19.py:128, refusal :460-463); runs in 18.2, its needs expanded by f16_check.expand",
+      "ras-thin-rough@overflow": "kind ras1-variant, an @overflow name is judged only in a --variant overflow run (tools/f16_keys/26.py:204-206); runs in 18.2",
+      "ras-blended-pane@overflow": "kind ras1-variant, an @overflow name is judged only in a --variant overflow run (tools/f16_keys/26.py:204-206); runs in 18.2",
+      "route-mixed@m1-roi": "kind m1-roi returns pass False outside --variant overflow (tools/f16_keys/26.py:382-384); runs in 18.2",
+      "ras-dispersion@overflow": "kind ras6-dispersion (briefs 29 / 29a1), an @overflow name is judged only in a --variant overflow run (tools/f16_keys/04.py:100, refusal tools/f16_keys/29.py:245-248); runs in 18.2 with its two plain keys",
+      "lit-shadow-half@csm@ovf": "kind ovf-lit returns pass false outside --variant overflow (tools/f16_keys/19.py:460-463); runs in 18.4 (brief 19c R8)",
+      "gi-room-half@gi@ovf": "kind ovf-lit returns pass false outside --variant overflow (tools/f16_keys/19.py:460-463); runs in 18.4 (brief 19c R8)",
+      "fog-pane@fog@ovf": "kind ovf-lit returns pass false outside --variant overflow (tools/f16_keys/19.py:460-463); runs in 18.4 (brief 19c R8)"
+    },
+    "19": {
+      "ras-thin-rough@overflow": "the variant-only key capture_rest's other filters accept (kind ras1-variant, tools/f16_keys/26.py:204-206); row 19.2 runs the variant keys by name",
+      "ras-blended-pane@overflow": "the variant-only key capture_rest's other filters accept (kind ras1-variant, tools/f16_keys/26.py:204-206); row 19.2 runs the variant keys by name"
+    },
+    "22": {
+      "ras-thin-rough@overflow": "the variant-only key capture_rest's other filters accept (kind ras1-variant, tools/f16_keys/26.py:204-206); row 22 judges plain runs only",
+      "ras-blended-pane@overflow": "the variant-only key capture_rest's other filters accept (kind ras1-variant, tools/f16_keys/26.py:204-206); row 22 judges plain runs only"
+    }
+  },
+  "o7_listed": {
+    "f16-check/a*/absence*/*-base.json": "tools/f16_absence.py runs the pre-F16 base binary on the same command as the *-new.json HEAD run (base_binary(): F16_BASE_BINARY, default build/f16-base/phosphor; its log names the f16-base worktree sources), outside the O7 shim: rule O7 judges runs of the F16 binary (o7_binaries build/f16-base*/phosphor); the paired *-new.json run is twinned. Listed only while the re-run has no twin (o7_classes)",
+    "rows/01/1.7/r*/apple9-copy/*": "battery self-test 1.7 control_apple9 (tools/f16_battery.py) links the F15 baseline reports of build/f16-baseline/apple9-f15 here for the apple9_f15 negative control: no renderer run; the F16 runs of the same cases are rows/11/11.1's, twinned",
+    "build/f16-gates-44a/masked-base/*": "gate 44A-FIXTURE's control runs tools/f15_transport_check.py with --binary build/f16-base/phosphor, the pre-F16 base binary (.scratch/f16/briefs/44a.md:790-792): rule O7 judges runs of the F16 binary; that gate's F16 runs (masked/fixed) are judged",
+    "build/f16-gates-44a/masked/control/*": "gate 44A-FIXTURE's --control-binary captures (build/f16-base/phosphor, the pre-F16 base binary; tools/f15_transport_check.py writes them to <out>/control, use_control): rule O7 judges runs of the F16 binary; that gate's F16 runs (masked/fixed) are judged"
+  },
+  "o7_binaries": {
+    "markers/*/phosphor": "a marker worktree's build ({OUT}/markers/<marker>/root: the tree at a pre-ticket commit, built for a negative control that must fail): not the HEAD binary under test; rule O7 judges the HEAD builds ({ROOT}/build/release, {ROOT}/build/f16-reference)",
+    "build/f16-base*/phosphor": "an F15 base build (build/f16-base*: the pre-F16 reference of a gate's control, e.g. 20a.c5's build/f16-base-41): not an F16 binary",
+    "build/f16-patch-cache/*/phosphor": "a patch-run tree ({PHASE}/build/f16-patch-cache/<root>-<patch>/root, built from the HEAD tree with one tools/f16_battery/patches/*.patch applied: a red negative control, or a gateway the product binary lacks such as 20a-denoised-factory.patch): not the HEAD binary under test; rule O7 judges the HEAD builds ({ROOT}/build/release, {ROOT}/build/f16-reference)"
+  },
+  "o7_expected_reports": {
+    "rows/06/6.46c.STEPS-14a-d12-measured-ctl/r*/c/report.json": {
+      "o7_expect": "late",
+      "frames": [16, 32, 48],
+      "why": "46c.json STEPS-14a-d12-measured-ctl: the 14a.d12 negative control of the measured judgement puts the scene loads inside the measured window (--switch-sequence 2,4 --switch-every 16 --frames 56) and must break the predicate on gpu_allocations; its twin must allocate on the three switch frames 16, 32, 48 only, each a reallocation of a label the first load allocated (7c 23.2 decision 5)"
+    }
+  },
+  "o7_controls": {
+    "particles-fog": {
+      "fog-at-opaque-depth": {
+        "o7_expect": "none",
+        "why": "tools/f16_particle_media_check.py run_control (docstring lines 23-24, function at 717): a control invocation starts NO renderer process; it re-reads the gate run's captures from OUTDIR.parent and judges them against the reference rendered with the control, so it has no O7 twin -- the key's gate run (its twins) carries rule O7"
+      }
+    },
+    "particles-soft": {
+      "soft-fade-off": {
+        "o7_expect": "none",
+        "why": "tools/f16_particle_media_check.py run_control (docstring lines 23-24, function at 717): a control invocation starts NO renderer process; it re-reads the gate run's captures from OUTDIR.parent and judges them against the reference rendered with the control, so it has no O7 twin -- the key's gate run (its twins) carries rule O7"
+      }
+    },
+    "activation-sequence@cold": {
+      "gate-off": {"o7_expect": "late", "late": {"label": "Transient heap", "count": 1, "frame": "T1+applied-absent-frames"}, "why": "WP EXCL decision 2 / review 5: --debug-transparency-corrupt blend-gate-off applies the cold BLEND edit at its toggle frame T1 with nothing held (held-frames 0); its passes enter the graph once its pipelines stop being absent (the gate line's applied-absent-frames: 1 in attempt 6 and the first WP EXCL re-run, frame 120 for T1 119; 2 in the review re-run, frame 121), and that frame's transient heap growth lies outside the activation window [T1, T1 + held-frames]: rule O7 must class the twin O7-LATE with exactly that allocation outside the first activation, as the working gate's twin (held-frames 2 or 3) is O7-ACTIVATION"}
+    }
+  }
+}

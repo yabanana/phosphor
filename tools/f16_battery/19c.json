@@ -1,0 +1,15 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "19c",
+  "procedure_sha256": "aed9928ebc232b0f9ab024fc4ce85134f1068964942946f6910cd819f31366fb",
+  "gates": {},
+  "steps": [
+    {"id": "19c.a", "anchor": "1. Launch: substitute", "class": "none", "why": "launch fills and the brief review (writer-protocol §9.1), before the writer starts"},
+    {"id": "19c.b", "anchor": "2. Binding checks at merge", "class": "merge-time", "why": "ready --canonical and the weight-1 gates 19C-KEY-MODULES, 19C-NO-ENGINE-CHANGE, 19C-REGISTRY at the merge (brief 19c has no weight-2 gate)"},
+    {"id": "19c.c", "anchor": "3. Manifest additions in the merge commit", "class": "merge-time", "why": "this file (resolves P11), the rows.json invocation 18.4 and the three automatic 18 entries (brief 19c R8: a separate invocation, a departure from 46a3 C5 / C10), and P11 in pending.json unless 46a6 added it, written in one merge commit (46a3 C10)"},
+    {"id": "19c.d", "anchor": "4. Ledger after the merge", "class": "none", "why": "residue ledger row (writer-protocol §9.3), D6 closed"},
+    {"id": "19c.e", "anchor": "5. Final battery (device, row 18)", "class": "row", "row": 18, "why": "18.1 (rest) captures the three rigs, 17's fog-pane-bg@fog and the five support keys of tools/f16_keys/19c.py; 18.4 (--variant overflow, the same {CHECK}, --timeout 900) runs lit-shadow-half@csm@ovf, gi-room-half@gi@ovf, fog-pane@fog@ovf (kind ovf-lit, tools/f16_keys/19.py:460-463) apart from 18.2 (brief 19c R8)"},
+    {"id": "19c.f", "anchor": "6. Failures: an OVF-1 rerun that fails", "class": "none", "why": "triage rule of ticket 19 R5 (reported against the owning ticket, never a threshold change) and the fresh-folder rerun of 18.4 alone"}
+  ],
+  "resolves": ["P11"]
+}

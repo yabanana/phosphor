@@ -1,0 +1,15 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "32",
+  "procedure_sha256": "f22681499008dda81de0c133054b99fc7a59532b2d9affff25cf2f220cf35ef9",
+  "gates": {},
+  "steps": [
+    {"id": "32.a", "anchor": "Record the E3 deviation", "class": "none", "why": "a residue record (ordering off by default until 33b, R2), no battery step (.scratch/f16/briefs/32.md:628-629)"},
+    {"id": "32.b", "anchor": "In the final battery: 32b's keys", "class": "row", "row": 18, "why": "32b's particles-pool-orbit keys (tools/f16_keys/32.py) run in 18.1 (.scratch/f16/briefs/32.md:630)"},
+    {"id": "32.c", "anchor": "the `no-clear` local patch", "class": "superseded", "by": "46c.CTRL-32-c", "why": "the clear not dispatched, a local patch on particles-pool-orbit@still (the check FAILs): the battery never patches code (.scratch/f16/briefs/32.md:630-631) || closure merge: superseded by 46c.CTRL-32-c (closure fragment CTRL, merged by tools/f16_closure_merge.py)"},
+    {"id": "32.d1", "anchor": "the targeted harvest of the five order kernels", "class": "owner", "owner": "W10-R5", "why": "owner item W10-R5 (metal-tt link order of the constant-28 pipelines), answered by decision D3; the harvest is the orchestrator's PREP commit (.scratch/f16/briefs/32.md:631-632)"},
+    {"id": "32.d2", "anchor": "the targeted harvest of the five order kernels", "class": "prep", "check": {"script_functions": ["particle_order_clear", "particle_order_keys", "particle_order_count", "particle_order_scan", "particle_order_write"]}, "owner": "W10-R5", "why": "the five kernels of shaders/particle_order.metal (constant 28) must be in shaders/pipelines.mtl4-json after the targeted harvest; kept as typed with owner W10-R5 (.scratch/f16/briefs/32.md:631-632)"},
+    {"id": "32.e", "anchor": "with the `pipelines script` assertion; `archive_check`", "class": "row", "row": 6, "why": "archive_check is 46a's row 6 (.scratch/f16/briefs/32.md:632)"},
+    {"id": "32.f", "anchor": "the band rotation of the ticket", "class": "superseded", "by": "row 24", "why": "the band rotation with --particle-sort on is measured by 45's row 24 (.scratch/f16/briefs/32.md:633)"}
+  ]
+}

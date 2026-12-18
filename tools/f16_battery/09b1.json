@@ -1,0 +1,339 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "09b1",
+  "procedure_sha256": "60d4e88eefd16f47a4eb935604c58a6b26e9dfb0dbe52d19e4db55fc21a48a32",
+  "gates": {},
+  "steps": [
+    {
+      "id": "09b1.a",
+      "anchor": "At merge: add `^\\[WARN\\]",
+      "class": "prep",
+      "check": {"allowlist": "^\\[WARN\\].*Transparent draw skipped: "},
+      "why": ".scratch/f16/briefs/09b1.md:528-530 the skipped-draw warning line in tools/testdata/metal_log_allowlist.txt:21 (the line ends with a space after the colon); present"
+    },
+    {
+      "id": "09b1.b1",
+      "anchor": "(1) OIT-1 / OIT-2 (needs 09c)",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/09b1.md:533-535 the eight keys of OIT-1 / OIT-2 are registry keys run by row 18's rows.json invocations on the final binary"
+    },
+    {
+      "id": "09b1.b2",
+      "anchor": "(1) OIT-1 / OIT-2 (needs 09c)",
+      "class": "step",
+      "row": 18,
+      "type": "report-check",
+      "out": "row18",
+      "keys": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded"],
+      "fields": {"transparency.pass_present": true, "transparency.deferred_draws": 0, "transparency.deferred_frames_total": 0},
+      "why": ".scratch/f16/briefs/09b1.md:536-537 each report: pass_present true, deferred_draws 0, deferred_frames_total 0 (the five capturing rigs; oit-planes-4@orders has no report.json, tools/f16_keys/04.py:45)"
+    },
+    {
+      "id": "09b1.b3",
+      "anchor": "(1) OIT-1 / OIT-2 (needs 09c)",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "row18",
+      "keys": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded"],
+      "require": ["Pipeline Transparency lit: imageblock sample length declared 56, reported 56"],
+      "forbid": ["Transparent draw skipped"],
+      "why": ".scratch/f16/briefs/09b1.md:537 the log line Pipeline Transparency unlit: imageblock sample length declared 56, reported 56 and no skipped-draw warning (the warning text is allowlisted by 09b1.a, so the log is checked for it here). Battery attempt 4 (2026-12-04): 14a (54420584) replaced 09b's 'Transparency unlit' mesh pipeline of the transparent stream by 'Transparency lit' (src/renderer/transparency_pass_rules.h), so the final tree logs that name; the stale pattern found nothing."
+    },
+    {
+      "id": "09b1.c1",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "row",
+      "row": 19,
+      "why": ".scratch/f16/briefs/09b1.md:538 --family apple9 on the same keys (== native): row 19's 19.1 capture-rest invocation (the 0-ULP apple9 comparison reads the native folder)"
+    },
+    {
+      "id": "09b1.c2",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4", "oit-backdrop"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--rt", "on", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/09b1.md:538-540 oit-planes-4 with --extra=--rt --extra=on (the background oit-backdrop selected with it); equals the plain capture (09b1.c5)"
+    },
+    {
+      "id": "09b1.c3",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4", "oit-backdrop"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-async-compute", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/09b1.md:539-540 oit-planes-4 with --extra=--debug-async-compute; equals the plain capture (09b1.c6)"
+    },
+    {
+      "id": "09b1.c4",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4", "oit-backdrop"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-graph-transients", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/09b1.md:539-540 oit-planes-4 with --extra=--debug-graph-transients; equals the plain capture (09b1.c7)"
+    },
+    {
+      "id": "09b1.c5",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:09b1.c2", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/09b1.md:539-540 cmp of engine.pfm: the --rt on capture equals the plain row-18 capture"
+    },
+    {
+      "id": "09b1.c6",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:09b1.c3", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/09b1.md:539-540 cmp of engine.pfm: the async-compute capture equals the plain row-18 capture"
+    },
+    {
+      "id": "09b1.c7",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:09b1.c4", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/09b1.md:539-540 cmp of engine.pfm: the graph-transients capture equals the plain row-18 capture"
+    },
+    {
+      "id": "09b1.c8",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{M}", "tools/f16_check.py", "--run", "--expect", "green", "--binary", "{BIN}", "--out", "{STEP}", "--extra=--upscaler", "--extra=temporal", "--extra=--no-pipeline-archive", "--only", "oit-planes-4", "--only", "oit-backdrop"],
+      "expect_exit": 1,
+      "expect_regex": ["^RED \\(exit 1\\)$", "^refused oit-planes-4: reference refused: .*a jittered camera is refused$"],
+      "why": ".scratch/f16/briefs/09b1.md:540 --upscaler temporal captured and reported (no equality asserted). Battery attempt 4 (2026-12-04): the CPU references refuse a jittered camera (tools/f16_reference.py read_snapshot), so under --upscaler temporal the OIT keys have no equality to assert; f16_check now reports a refused reference as the key's failure with its reason (it ended the run as an internal error, exit 5).  The step asserts the valid captures (exit 6 fails it), the RED verdict and the refusal line of every judged key."
+    },
+    {
+      "id": "09b1.c9",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-backdrop", "oit-occluded/bg=1"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-meshlets", "1", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/09b1.md:540-541 --debug-meshlets 1 on the five rigs: valid"
+    },
+    {
+      "id": "09b1.c10",
+      "anchor": "(2) Path matrix: `--family apple9` on the same keys",
+      "class": "step",
+      "row": 18,
+      "type": "log-check",
+      "out": "step:09b1.c9",
+      "keys": ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded"],
+      "require": ["^MESHLETS frame .*\\| transparent [0-9]+ \\|.*\\| PASS$"],
+      "why": ".scratch/f16/briefs/09b1.md:540-541 MESHLETS lines PASS with | transparent N | (line format src/renderer/meshlet_check.cpp:377-385)"
+    },
+    {
+      "id": "09b1.d1",
+      "anchor": "(3) Mesh-path raster order: `oit-planes-4` with",
+      "class": "step",
+      "row": 18,
+      "type": "f16-run",
+      "only": ["oit-planes-4", "oit-backdrop"],
+      "out": "own",
+      "expect": "green",
+      "extra": ["--debug-oit-skew", "2000", "--no-pipeline-archive"],
+      "why": ".scratch/f16/briefs/09b1.md:542-543 oit-planes-4 with --extra=--debug-oit-skew --extra=2000"
+    },
+    {
+      "id": "09b1.d2",
+      "anchor": "(3) Mesh-path raster order: `oit-planes-4` with",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "step:09b1.d1", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "row18", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/09b1.md:542-543 the skewed capture equals the plain capture, 0 ULP (byte equality of engine.pfm)"
+    },
+    {
+      "id": "09b1.d3",
+      "anchor": "(3) Mesh-path raster order: `oit-planes-4` with",
+      "class": "superseded",
+      "by": "46c.CTRL-09b1-d3-pin-canary",
+      "why": ".scratch/f16/briefs/09b1.md:543-545 control by local patch, recorded and reverted: oit_layout.h's eight members moved into a nested struct carrying the raster order group; the skewed capture must then differ from the plain one (F16-S1: 75-100 % of pixels), else strengthen the fixture || closure merge: superseded by 46c.CTRL-09b1-d3-pin-canary (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "09b1.e1",
+      "anchor": "(4) Validation and render state: `--validate`",
+      "class": "row",
+      "row": 22,
+      "why": ".scratch/f16/briefs/09b1.md:546-548 --validate on oit-planes-4 and oit-quads: row 22's 22.1 capture-rest invocation (the --debug-meshlets 1 extra is 09a.c's and 09b1.c9's; row 22 judges the plain capture commands)"
+    },
+    {
+      "id": "09b1.e2",
+      "anchor": "(4) Validation and render state: `--validate`",
+      "class": "superseded",
+      "by": "46c.CTRL-09b1-e2",
+      "why": ".scratch/f16/briefs/09b1.md:548-549 R10 control by local patch: enc->setCullMode(MTL::CullModeNone); at the start of encodeTransparentDraws gives the validation layer's redundant-state message || closure merge: superseded by 46c.CTRL-09b1-e2 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "09b1.e3",
+      "anchor": "(4) Validation and render state: `--validate`",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{U}", "tools/f16_reference.py", "blend", "{CHECK}/oit-quads/snapshot", "--background", "{CHECK}/oit-backdrop/engine.pfm", "--out", "{STEP}/oit-quads"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/09b1.md:549 oit-quads captured and its e reported with tools/f16_reference.py blend (OIT-5 is 10's); reported, no threshold"
+    },
+    {
+      "id": "09b1.f1",
+      "anchor": "(5) Readiness: `oit-planes-4` without",
+      "class": "step",
+      "row": 18,
+      "type": "command",
+      "argv": ["{LOCK}", "{BIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--transparency", "on", "--no-pipeline-archive", "--capture-linear", "{STEP}/oit-planes-4/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/oit-planes-4/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4/report.json"],
+      "expect_exit": 0,
+      "why": ".scratch/f16/briefs/09b1.md:550-552 oit-planes-4 without --pipeline-sync and with --no-pipeline-archive: C3a recipe on {BIN}, tokens added --no-pipeline-archive, option removed --pipeline-sync; report into {STEP}/oit-planes-4/"
+    },
+    {
+      "id": "09b1.f2",
+      "anchor": "(5) Readiness: `oit-planes-4` without",
+      "class": "step",
+      "row": 18,
+      "type": "report-check",
+      "out": "step:09b1.f1",
+      "keys": ["oit-planes-4"],
+      "fields": {"transparency.deferred_draws": 0},
+      "why": ".scratch/f16/briefs/09b1.md:550 readiness: deferred_draws 0 (prewarm) on the run without --pipeline-sync"
+    },
+    {
+      "id": "09b1.f3",
+      "anchor": "(5) Readiness: `oit-planes-4` without",
+      "class": "superseded",
+      "by": "46c.CTRL-09b1-f3",
+      "why": ".scratch/f16/briefs/09b1.md:551-552 control by local patch: requestAll(true) becomes requestAll(false) in loadF16TransparentList, then deferred_draws > 0 or deferred_frames_total > 0, the RB2 warning exactly once, 0 validation messages || closure merge: superseded by 46c.CTRL-09b1-f3 (closure fragment CTRL, merged by tools/f16_closure_merge.py)"
+    },
+    {
+      "id": "09b1.g1",
+      "anchor": "(6) Interim overflow: `oit-planes-4` with",
+      "class": "marker",
+      "row": 18,
+      "marker": "pre-13b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{LOCK}", "{MBIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--debug-transparency-corrupt", "overflow-opaque", "--capture-linear", "{STEP}/oit-planes-4/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/oit-planes-4/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4/report.json"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/09b1.md:553-555 the interim overflow run on the pre-13b build (13b R12, .scratch/f16/briefs/13b.md:790-797: the two pre-builds, not the final one): C3a recipe on {MBIN}, tokens added --debug-meshlets 1 --debug-meshlets-corrupt count --debug-transparency-corrupt overflow-opaque; forced overflow exits 1 by design (R17)"
+    },
+    {
+      "id": "09b1.g2",
+      "anchor": "(6) Interim overflow: `oit-planes-4` with",
+      "class": "marker",
+      "row": 18,
+      "marker": "pre-09b",
+      "required": true,
+      "cwd": "root",
+      "type": "command",
+      "argv": ["{LOCK}", "{MBIN}", "--scene", "procedural", "--bench", "2", "--material-scenario", "oit-planes-4", "--render-path", "visibility", "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720", "--frames", "8", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--debug-transparency-corrupt", "overflow-opaque", "--capture-linear", "{STEP}/oit-planes-4/engine.pfm", "--capture-linear-frame", "7", "--capture-linear-signal", "hdr", "--export-reference", "{STEP}/oit-planes-4/snapshot", "--export-reference-frame", "7", "--report", "{STEP}/oit-planes-4/report.json"],
+      "expect_exit": 1,
+      "why": ".scratch/f16/briefs/09b1.md:553-555 the same direct run on the pre-09b build (build/f16-pre09b of the text): C3a recipe on {MBIN}, same tokens as 09b1.g1; forced overflow exits 1 by design (R17)"
+    },
+    {
+      "id": "09b1.g3",
+      "anchor": "(6) Interim overflow: `oit-planes-4` with",
+      "class": "step",
+      "row": 18,
+      "type": "compare-files",
+      "left": {"out": "marker:pre-13b:09b1.g1", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "right": {"out": "marker:pre-09b:09b1.g2", "key": "oit-planes-4", "files": ["engine.pfm"]},
+      "why": ".scratch/f16/briefs/09b1.md:553-555 the run equals the same run on the pre-09b build (the present pass with an empty draw is an identity); the pair is pre-13b against pre-09b, 13b R12 (.scratch/f16/briefs/13b.md:790-797)"
+    },
+    {
+      "id": "09b1.h1",
+      "anchor": "(7) Identity / absence: `visual_check` x4",
+      "class": "row",
+      "row": 4,
+      "why": ".scratch/f16/briefs/09b1.md:556 visual_check x4 against build/reference-f16-base: 46a's row 4"
+    },
+    {
+      "id": "09b1.h2",
+      "anchor": "(7) Identity / absence: `visual_check` x4",
+      "class": "row",
+      "row": 7,
+      "why": ".scratch/f16/briefs/09b1.md:556-557 tools/f16_exact.sh against build/f16-baseline/exact and exact-apple9: 46a's row 7"
+    },
+    {
+      "id": "09b1.h3",
+      "anchor": "(7) Identity / absence: `visual_check` x4",
+      "class": "row",
+      "row": 18,
+      "why": ".scratch/f16/briefs/09b1.md:558-560 the product run of oit-planes-4 (Transparency in the graph, pass_present true) is a key of row 18's rest invocation"
+    },
+    {
+      "id": "09b1.h4",
+      "anchor": "(7) Identity / absence: `visual_check` x4",
+      "class": "row",
+      "row": 9,
+      "why": ".scratch/f16/briefs/09b1.md:558 F13 / F14 subsets unchanged: 46a's row 9 corpus pair"
+    },
+    {
+      "id": "09b1.h5",
+      "anchor": "(7) Identity / absence: `visual_check` x4",
+      "class": "row",
+      "row": 8,
+      "why": ".scratch/f16/briefs/09b1.md:558 f15_check states unchanged: 46a's row 8"
+    },
+    {
+      "id": "09b1.h6",
+      "anchor": "(7) Identity / absence: `visual_check` x4",
+      "class": "row",
+      "row": 17,
+      "why": ".scratch/f16/briefs/09b1.md:560-561 the four blended corpus models: new images recorded, not compared, rebaseline owner G1 at 43 / 46: 46a's row 17"
+    },
+    {
+      "id": "09b1.i1",
+      "anchor": "(8) Archive: `--harvest-pipelines RAW`",
+      "class": "owner",
+      "owner": "W10-R5",
+      "why": ".scratch/f16/briefs/09b1.md:562-565 the targeted harvest of the constant-28 pipelines depends on owner item W10-R5 (answered: option (a), link order O1); a coverage entry, never executed"
+    },
+    {
+      "id": "09b1.i2",
+      "anchor": "(8) Archive: `--harvest-pipelines RAW`",
+      "class": "row",
+      "row": 5,
+      "why": ".scratch/f16/briefs/09b1.md:564-565 variant_check: 46a's row 5 (variants)"
+    },
+    {
+      "id": "09b1.i3",
+      "anchor": "(8) Archive: `--harvest-pipelines RAW`",
+      "class": "row",
+      "row": 6,
+      "why": ".scratch/f16/briefs/09b1.md:564 archive_check and hitch_check: 46a's row 6"
+    },
+    {
+      "id": "09b1.i4",
+      "anchor": "(8) Archive: `--harvest-pipelines RAW`",
+      "class": "superseded",
+      "by": "row 24 (the D2 band of record, ticket 46 \"Cost\")",
+      "why": ".scratch/f16/briefs/09b1.md:565-567 the Transparency group cost and the D2 band: replaced by 46a's row 24 band against 06750122 and 45's costs"
+    }
+  ]
+}

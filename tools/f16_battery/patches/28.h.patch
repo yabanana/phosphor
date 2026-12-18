@@ -1,0 +1,9 @@
+diff --git a/shaders/transparency_shading.h b/shaders/transparency_shading.h
+index 3dd1135a..7f4a5aa9 100644
+--- a/shaders/transparency_shading.h
++++ b/shaders/transparency_shading.h
+@@ -257,3 +257,3 @@ static __attribute__((unused)) bool transparencyCutOut(float alpha, float alphaC
+ static __attribute__((unused)) bool transparencyVolumeBoundary(uint materialFlags) {
+-    return (kTransparency & TRANSPARENCY_RASTER_TRANSPORT) != 0u && rasterTransportVolumeBoundary(materialFlags);
++    return false;
+ }

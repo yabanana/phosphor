@@ -1,0 +1,3 @@
+[INFO] frame 3
+GPU feedback failure: Error Domain=MTLCommandBufferErrorDomain Code=1 "Caused GPU Timeout Error (00000002:kIOGPUCommandBufferCallbackErrorTimeout)"
+EXIT 1

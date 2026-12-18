@@ -1,6 +1,8 @@
 #include "pipeline/pipeline_desc.h"
 
 #include <cassert>
+#include <stdexcept>
+#include <string>
 
 namespace phosphor::pipe {
 
@@ -10,8 +12,10 @@ bool isUsed(const ColorOutput& o) { return o.unspecialized || o.format != rg::Fo
 } // namespace
 
 PipelineDesc& PipelineDesc::constant(u16 index, ConstantType type, u32 bits) {
-    assert(constantCount < MAX_FUNCTION_CONSTANTS && "too many function constants");
-    if (constantCount >= MAX_FUNCTION_CONSTANTS) return *this;
+    if (constantCount >= MAX_FUNCTION_CONSTANTS) {
+        throw std::logic_error("PipelineDesc::constant: function constant index " + std::to_string(index) + " exceeds the limit of " +
+                               std::to_string(MAX_FUNCTION_CONSTANTS) + " constants per pipeline");
+    }
     constants[constantCount++] = FunctionConstant{index, type, bits};
     return *this;
 }
@@ -33,6 +37,10 @@ bool PipelineDesc::isFlexible() const {
         if (color[i].unspecialized) return true;
     }
     return false;
+}
+
+bool PipelineDesc::allowsFlexibleFallback(bool requested) const {
+    return requested && imageblockSampleLength == 0;
 }
 
 PipelineDesc PipelineDesc::flexible() const {

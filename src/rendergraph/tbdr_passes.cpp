@@ -1,6 +1,10 @@
 #include "rendergraph/tbdr_passes.h"
 
+#include "renderer/oit_layout.h"
+
 #include <algorithm>
+#include <array>
+#include <span>
 #include <string>
 
 namespace phosphor::rg {
@@ -25,6 +29,18 @@ const char* storeActionName(StoreAction action) {
 namespace {
 
 constexpr u32 kNone = ~0u;
+
+// F16 (ticket 07, decision 01 answer 3): the colour formats of an explicit-imageblock pass are the ones F16-S1 / B-15 / S3 measured.
+// The depth attachment costs nothing (S1 set D) and is not part of the table.
+constexpr std::array<Format, 4> kMeasuredImageblockColourFormats = {Format::RGBA8Unorm, Format::R8Unorm, Format::RGBA16Float,
+                                                                    Format::RGBA32Float};
+
+constexpr bool isMeasuredImageblockColourFormat(Format format) {
+    for (const Format f : kMeasuredImageblockColourFormats) {
+        if (f == format) return true;
+    }
+    return false;
+}
 
 // One attachment binding of a pass (deduplicated per resource).
 struct PassAttachment {
@@ -102,6 +118,7 @@ struct GroupState {
     bool open = false;
     u32  width = 0, height = 0, sampleCount = 1;
     u32 tileWidth = 0, tileHeight = 0;
+    u32 imageblockBytes = 0;                  // F16 (ticket 07): explicit bytes declared by a member (never shared)
     std::vector<PassAttachment> attachments;  // union over members
     std::vector<u32> written;                 // resources written by any member (any usage)
     std::vector<u32> writtenNonAttachment;    // ... via ShaderWrite/CopyDst
@@ -113,6 +130,8 @@ struct GroupState {
 
 bool canJoin(const GroupState& g, const PassNode& pass, const PassAttachments& pa) {
     if (g.standalone || pass.standalone) return false; // F15.1 (ticket 15): PassBuilder::setStandalone
+    // F16 (ticket 07): already implied by standalone; asserted again so a future non-standalone use cannot fuse two layouts.
+    if (g.imageblockBytes != 0 || pass.imageblockBytes != 0) return false;
     if (g.tileWidth && pass.tileWidth && (g.tileWidth != pass.tileWidth || g.tileHeight != pass.tileHeight))
         return false;
     if (pa.width != g.width || pa.height != g.height || pa.sampleCount != g.sampleCount) return false;
@@ -152,6 +171,7 @@ bool canJoin(const GroupState& g, const PassNode& pass, const PassAttachments& p
 
 void absorb(GroupState& g, const PassNode& pass, const PassAttachments& pa) {
     if (pass.standalone) g.standalone = true;
+    if (pass.imageblockBytes != 0) g.imageblockBytes = pass.imageblockBytes;
     if (pass.tileWidth) {
         g.tileWidth = pass.tileWidth;
         g.tileHeight = pass.tileHeight;
@@ -177,7 +197,8 @@ void absorb(GroupState& g, const PassNode& pass, const PassAttachments& pa) {
 }
 
 // Load/store plan of a finished group covering positions [first, last].
-RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 first, u32 last, const GroupState& state) {
+RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 first, u32 last, const GroupState& state,
+                       std::string& error) {
     const auto& passes    = graph.passes();
     const auto& resources = graph.resources();
     RenderGroup group;
@@ -271,6 +292,40 @@ RenderGroup buildGroup(const RenderGraph& graph, const CompiledGraph& c, u32 fir
         }
         a.store = store ? StoreAction::Store : StoreAction::DontCare;
     }
+
+    // F16 (ticket 07): the explicit imageblock of the group (always a standalone group of one pass).  The depth attachment is not
+    // passed to the predicate (it costs nothing, F16-S1 set D); the colour formats must be among the measured ones.
+    group.imageblockBytes = state.imageblockBytes;
+    if (state.imageblockBytes != 0) {
+        const std::string& name = passes[c.order[first]].name;
+        std::vector<u32> colourBytes;
+        for (const AttachmentPlan& a : group.attachments) {
+            const Format format = resources[a.resource].texture.format;
+            if (a.depth) {
+                if (format != Format::Depth32Float) {
+                    error = "pass '" + name + "': depth format " + formatName(format) + " not measured for explicit imageblocks";
+                    return group;
+                }
+                continue;
+            }
+            if (!isMeasuredImageblockColourFormat(format)) {
+                error = "pass '" + name + "': colour format " + formatName(format) + " not measured for explicit imageblocks";
+                return group;
+            }
+            colourBytes.push_back(bytesPerPixel(format));
+        }
+        const std::span<const u32> colours(colourBytes);
+        const u32 sample = imageblockSampleBytes(state.imageblockBytes, colours);
+        if (!imageblockFits(group.tileWidth, group.tileHeight, state.imageblockBytes, colours)) {
+            error = "pass '" + name + "': explicit imageblock " + std::to_string(state.imageblockBytes) + " B + colour " +
+                    std::to_string(sample - state.imageblockBytes) + " B (rounded) = " + std::to_string(sample) +
+                    " B per sample at tile " + std::to_string(group.tileWidth) + "x" + std::to_string(group.tileHeight) + " (" +
+                    std::to_string(static_cast<u64>(sample) * group.tileWidth * group.tileHeight) +
+                    " B) exceeds 64 B per sample or 32768 B per tile";
+            return group;
+        }
+        group.sampleLength = sample;
+    }
     return group;
 }
 
@@ -308,7 +363,12 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
     u32 groupFirst = 0;
     const auto closeGroup = [&](u32 lastPosition) {
         if (!state.open) return;
-        compiled.renderGroups.push_back(buildGroup(graph, compiled, groupFirst, lastPosition, state));
+        std::string groupError; // F16 (ticket 07): an explicit imageblock that does not fit or uses an unmeasured colour format
+        compiled.renderGroups.push_back(buildGroup(graph, compiled, groupFirst, lastPosition, state, groupError));
+        if (!groupError.empty()) {
+            compiled.errors.push_back(groupError);
+            compiled.ok = false;
+        }
         state.reset();
     };
     for (u32 pos = 0; pos < count; ++pos) {

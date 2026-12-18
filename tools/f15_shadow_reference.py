@@ -40,7 +40,14 @@ What is compared and how (decision 11 transmission bound on the RECEIVER mask, A
 
 Negative controls (images of defective models; each must exceed the gate on the fixture it is listed for):
   shadow-ignored (T = 1: no shadow; the curved key), transmittance-ignored (opaque casters: today's engine; T = 0 behind any caster), tint-ignored (the declared model with tint white),
-  fresnel-ignored (F = 0), beer-lambert-ignored (no medium), double-counted (the declared transmittance applied twice).
+  fresnel-ignored (F = 0), beer-lambert-ignored (no medium), double-counted (the declared transmittance applied twice),
+  caster-opaque (F16 ticket 18a: every coverage caster has T = 0, the SHD-1 / SHD-2 control's image).
+
+COVERAGE CASTERS (F16 ticket 18a, decision 10): a material with MATERIAL_FLAG_BLEND (flag 16) transmits `1 - a` on the straight shadow ray,
+no Fresnel, no tint, no refraction, grey; `a` = base alpha x the level-0 bilinear base-colour texel alpha, float16, at the hit uv; a >= 1
+blocks, a <= 0 is absent.  The truth of such a scene is the declared model: `--no-ground-truth` only (decision 12: the analytic product
+is the truth).  Inside a textured coverage caster a pixel stays in the caster region only if the coverage at 8 ring points at
+COVERAGE_RING = 0.03 m equals the centre's (brief 18a1 R16).  `--coverage-ring R` sets that radius (brief 18b1: COVERAGE_RING_CSM = 0.045 m for the CSM key coverage-shadow-panes-sun@csm).
 
 Usage:
   uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f15_shadow_reference.py render SNAPSHOT --out DIR --margin M [--controls ...] [--samples N]
@@ -58,7 +65,7 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-from f12_reference import np_module, scene_digest, snapshot, write_pfm  # noqa: E402
+from f12_reference import np_module, read_pfm, scene_digest, snapshot, write_pfm  # noqa: E402
 from f15_common import sha256_file  # noqa: E402
 import f15_transmission_reference as tref  # noqa: E402
 
@@ -74,10 +81,14 @@ MAX_HITS = 10              # surfaces a straight shadow ray may cross (declared 
 SHADOW_EPS = 1e-3          # m, shadow ray origin offset along the floor normal
 LIT_BAND = 0.5            # m, the declared LIT reference region of the ratio gate: floor outside every shadow and envelope, within this distance of the shadows
 RING = 8                   # ring neighbours of the region test
+COVERAGE_RING = 0.03       # m, brief 18a1 R16: the RT declared filtering envelope applied to the transmittance discontinuities of a coverage texture (sun disc + one-pixel shadow_filter reach at 1280x720, rounded up)
+COVERAGE_RING_CSM = 0.045  # m, brief 18b1 R3: the CSM declared filtering envelope of the transmittance map (nearest-texel read + transmit disk + normal-bias shift + one-pixel shadow_filter reach at 1280x720, rounded up to 5 mm)
+BLEND_FLAG = 16            # MATERIAL_FLAG_BLEND, src/renderer/gpu_types.h:74
 FLOOR_MIN_SCALE = 5.0      # the receiver is the instance whose world X and Z scales are both at least this
 GOLDEN_ANGLE = 2.39996322972865332
 
-CONTROLS = ("shadow-ignored", "transmittance-ignored", "tint-ignored", "fresnel-ignored", "beer-lambert-ignored", "double-counted")
+CONTROLS = ("shadow-ignored", "transmittance-ignored", "tint-ignored", "fresnel-ignored", "beer-lambert-ignored", "double-counted",
+            "caster-opaque")
 
 MODEL = {
     "reference": "Mitsuba 3.9.1: rays from each receiver point through the casters (Mitsuba BSDFs and exact Fresnel), sun disk / point-light "
@@ -114,7 +125,13 @@ def caster_table(data, glass, floor):
         material = data["materials"][instance["material"]]
         if any(v > 0 for v in material["emissive"]):
             raise ValueError("emissive objects are outside the transmissive-shadow model")
-        if k in glass:
+        if int(material["flags"]) & BLEND_FLAG:  # blended AND transmissive is coverage only (decision 10, rt_intersections.metal:178-180)
+            out[k] = {"instance": k, "opaque": False, "coverage": True, "label": "coverage", "thin": True,
+                      "base": [float(v) for v in material["base"][:3]], "alpha": float(material["base"][3]),
+                      "texture": int(material["textures"][0]), "roughness": float(material["roughness"]), "ior": 1.5,
+                      "transmission": 0.0, "thickness": 0.0, "attenuation_color": [1.0, 1.0, 1.0], "attenuation_distance": math.inf,
+                      "has_medium": False, "sigma_t": np.zeros(3)}
+        elif k in glass:
             out[k] = {"instance": k, "opaque": False, **glass[k]}
         else:
             out[k] = {"instance": k, "opaque": True, "label": "opaque", "thin": False, "base": [float(v) for v in material["base"][:3]],
@@ -347,12 +364,14 @@ def mitsuba_transmittance(scene, mi, dr, light, position, normal, samples, seed,
 
 # --- the declared straight-line model ---------------------------------------------------------------------------------------------
 
-def straight_hits(scene, mi, dr, index_of, origin, direction, count=MAX_HITS):
-    """Surfaces crossed by straight rays: (instance (n, H) -1 none, absolute distance (n, H), cosine of the ray with the geometric normal)."""
+def straight_hits(scene, mi, dr, index_of, origin, direction, count=MAX_HITS, uvs=False):
+    """Surfaces crossed by straight rays: (instance (n, H) -1 none, absolute distance (n, H), cosine of the ray with the geometric normal);
+    with `uvs` also the surface uv of each valid hit (n, H, 2) as a fourth element."""
     n = len(origin)
     instance = np.full((n, count), -1, dtype=np.int64)
     distance = np.zeros((n, count))
     cosine = np.zeros((n, count))
+    uv = np.zeros((n, count, 2))
     o = origin.copy()
     travelled = np.zeros(n)
     live = np.ones(n, dtype=bool)
@@ -369,15 +388,35 @@ def straight_hits(scene, mi, dr, index_of, origin, direction, count=MAX_HITS):
         instance[valid, h] = ids[valid]
         distance[valid, h] = travelled[valid] + t[valid]
         cosine[valid, h] = np.einsum("ij,ij->i", direction[valid], geometric[valid])
+        if uvs:
+            hit_uv = np.stack([np.asarray(si.uv.x), np.asarray(si.uv.y)], axis=1).astype(np.float64)
+            uv[valid, h] = hit_uv[valid]
         o = np.where(valid[:, None], point + step * direction, o)
         travelled = np.where(valid, travelled + t + step, travelled)
         live = valid
-    return instance, distance, cosine
+    return (instance, distance, cosine, uv) if uvs else (instance, distance, cosine)
 
 
-def declared_transmittance(hits, casters, variant="spec"):
+def coverage_alpha(c, uv, textures):
+    """Coverage `a` of a coverage caster at uv (n, 2): the material alpha times, with a base texture, the level-0 bilinear lookup of channel 0
+    of its alpha image (texel centres, repeat, uv origin top-left) converted to float16 as the shader does (rt_intersections.metal:174,
+    tools/f12_reference.py:200-211)."""
+    if c["texture"] == tref.INVALID:
+        return np.full(len(uv), c["alpha"], dtype=np.float64)
+    image = textures[c["texture"]][:, :, 0]
+    h, w = image.shape
+    x, y = uv[:, 0] * w - 0.5, uv[:, 1] * h - 0.5
+    ix, iy = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    fx, fy = (x - ix).astype(np.float32), (y - iy).astype(np.float32)
+    value = ((image[iy % h, ix % w] * (1 - fx) + image[iy % h, (ix + 1) % w] * fx) * (1 - fy) +
+             (image[(iy + 1) % h, ix % w] * (1 - fx) + image[(iy + 1) % h, (ix + 1) % w] * fx) * fy)
+    return c["alpha"] * value.astype(np.float16).astype(np.float64)
+
+
+def declared_transmittance(hits, casters, variant="spec", textures=None):
     """(T (n, 3)) of the declared straight-line model; `variant` one of CONTROLS (or "spec")."""
-    instance, distance, cosine = hits
+    instance, distance, cosine = hits[:3]
+    hit_uv = hits[3] if len(hits) > 3 else None
     n = len(instance)
     t_total = np.ones((n, 3))
     any_caster = np.zeros(n, dtype=bool)
@@ -386,6 +425,18 @@ def declared_transmittance(hits, casters, variant="spec"):
         present = mine.any(axis=1)
         any_caster |= present
         if variant == "transmittance-ignored":
+            continue
+        if c.get("coverage"):  # T = 1 - a per hit, grey (rt_intersections.metal:193-197); caster-opaque: T = 0
+            if variant == "caster-opaque":
+                t_total[present] = 0.0
+                continue
+            if c["texture"] != tref.INVALID and hit_uv is None:
+                raise ValueError("a textured coverage caster needs the hit uvs (straight_hits(..., uvs=True))")
+            a = np.zeros(instance.shape)
+            for h in range(instance.shape[1]):
+                a[:, h] = coverage_alpha(c, hit_uv[:, h] if hit_uv is not None else np.zeros((n, 2)), textures)
+            factor = np.where(mine, np.where(a >= 1.0, 0.0, np.where(a > 0.0, np.maximum(1.0 - a, 1e-6), 1.0)), 1.0)
+            t_total = t_total * np.where(present[:, None], np.prod(factor, axis=1)[:, None], 1.0)
             continue
         if c["opaque"]:
             t_total[present] = 0.0
@@ -425,7 +476,11 @@ def relative_stats(np_, candidate, reference, roi_ids, floor_value):
 def prepare(args):
     import f15_reference as ref
     root, data = snapshot(args.snapshot)
-    glass = tref.glass_table(data, allow_rough_thin=True)
+    materials = [data["materials"][i["material"]] for i in data["instances"]]
+    blended = any(int(m["flags"]) & BLEND_FLAG for m in materials)
+    transmissive = any(int(m.get("feature_bits", 0)) & tref.FEATURE_TRANSMISSION for m in materials)
+    # a coverage-only scene has no glass entry (glass_table refuses a snapshot without one)
+    glass = {} if blended and not transmissive else tref.glass_table(data, allow_rough_thin=True)
     floor = floor_instance(data)
     casters = caster_table(data, glass, floor)
     light = single_light(data)
@@ -434,8 +489,50 @@ def prepare(args):
     out = pathlib.Path(args.out).resolve() if getattr(args, "out", None) else None
     scene, mi, dr = tref.build_scene(root, data, glass, "", args.threads, out if out else pathlib.Path("."))
     index_of = instance_of_shapes(scene, mi, dr)
+    textures = {t["id"]: read_pfm(root / t["alpha"]) for t in data["textures"]}
     return {"ref": ref, "root": root, "data": data, "glass": glass, "floor": floor, "casters": casters, "light": light, "cast": cast,
-            "scene": scene, "mi": mi, "dr": dr, "index_of": index_of, "width": width, "height": height}
+            "scene": scene, "mi": mi, "dr": dr, "index_of": index_of, "width": width, "height": height, "textures": textures}
+
+
+COVERAGE_MESSAGE = ("coverage casters (MATERIAL_FLAG_BLEND) have no Mitsuba model: render them with --no-ground-truth "
+                    "(decision 12: the analytic product is the truth)")
+
+
+def has_coverage(casters):
+    return any(c.get("coverage") for c in casters.values())
+
+
+def coverage_ring_roi(scene, mi, dr, index_of, light, position, normal, radius, cls, roi, casters, textures):
+    """(roi, excluded) of brief 18a1 R16: inside a TEXTURED coverage caster k a pixel stays in the region only if the coverage (float16
+    level-0 bilinear alpha at the hit uv) at the 8 ring points of world radius `radius` in the floor plane equals the centre's, bit for
+    bit; `excluded` = {k: removed pixels}.  An EXTRA ring: the F15 same-caster ring of shadow_regions is unchanged."""
+    roi = roi.copy()
+    excluded = {}
+    for k, c in sorted(casters.items()):
+        if not (c.get("coverage") and c["texture"] != tref.INVALID):
+            continue
+        pick = np.flatnonzero(roi & (cls == k))
+        excluded[k] = 0
+        if not pick.size:
+            continue
+        d, _ = light_axes(light, position[pick])
+        instance, _, _, uv = straight_hits(scene, mi, dr, index_of, position[pick] + SHADOW_EPS * normal[pick], d, count=1, uvs=True)
+        if not (instance[:, 0] == k).all():
+            raise ValueError(f"coverage ring: a region pixel of instance {k} has another first hit")
+        centre = coverage_alpha(c, uv[:, 0], textures)
+        keep = np.ones(pick.size, dtype=bool)
+        t1, t2 = floor_frame(normal[pick])
+        for j in range(RING):
+            angle = 2.0 * math.pi * j / RING
+            moved = position[pick] + radius * (math.cos(angle) * t1 + math.sin(angle) * t2)
+            direction, _ = light_axes(light, moved)
+            instance, _, _, uv = straight_hits(scene, mi, dr, index_of, moved + SHADOW_EPS * normal[pick], direction, count=1, uvs=True)
+            if not (instance[:, 0] == k).all():
+                raise ValueError(f"coverage ring: a ring point of instance {k} has another first hit")
+            keep &= coverage_alpha(c, uv[:, 0], textures) == centre
+        roi[pick[~keep]] = False
+        excluded[k] = int((~keep).sum())
+    return roi, excluded
 
 
 def unshadowed(context, pick):
@@ -462,6 +559,10 @@ def command_render(args):
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     data, casters, light = context["data"], context["casters"], context["light"]
+    coverage = has_coverage(casters)
+    if coverage and not args.no_ground_truth:
+        raise ValueError(COVERAGE_MESSAGE)
+    textures = context["textures"]
     valid, position, normal, instance, _ = context["cast"]
     width, height = context["width"], context["height"]
     flat_instance = instance.reshape(-1)
@@ -471,6 +572,9 @@ def command_render(args):
     radiance, p, n = unshadowed(context, pick_floor)
     scene, mi, dr, index_of = context["scene"], context["mi"], context["dr"], context["index_of"]
     cls, roi_floor = shadow_regions(scene, mi, dr, index_of, light, p, n, args.margin)
+    ring_excluded = None
+    if any(c.get("coverage") and c["texture"] != tref.INVALID for c in casters.values()):
+        roi_floor, ring_excluded = coverage_ring_roi(scene, mi, dr, index_of, light, p, n, args.coverage_ring, cls, roi_floor, casters, textures)
     roi_pick = np.flatnonzero(roi_floor)
     if not roi_pick.size:
         raise ValueError("no receiver pixel lies inside a shadow region of a caster (margin too wide, or the camera hides the shadows)")
@@ -480,10 +584,10 @@ def command_render(args):
         raise ValueError("no lit reference region next to the shadows")
     direction, _ = light_axes(light, p[roi_pick])
     origin = p[roi_pick] + SHADOW_EPS * n[roi_pick]
-    hits = straight_hits(scene, mi, dr, index_of, origin, direction)
+    hits = straight_hits(scene, mi, dr, index_of, origin, direction, uvs=coverage)
     started = time.monotonic()
     if args.no_ground_truth:
-        truth = declared_transmittance(hits, casters, "spec")
+        truth = declared_transmittance(hits, casters, "spec", textures)
         noise = np.zeros_like(truth)
         kind = "declared-model"
     else:
@@ -527,11 +631,25 @@ def command_render(args):
                   "transmission factor and tint at the entry surface only, interior crossings pure dielectric (ticket 13 orchestrator decision)",
                   "irradiance fraction of the light through the caster along Mitsuba's refracted paths; straight-line up to the lateral shift",
                   "reflected paths that return to the floor die (no secondary bounce of the shadow ray)"]}
-    model = declared_transmittance(hits, casters, "spec")
+    if ring_excluded is not None:  # brief 18a1 R16
+        report["coverage_ring_excluded"] = {str(k): n for k, n in ring_excluded.items()}
+        report["coverage_ring_m"] = args.coverage_ring
+        if args.coverage_ring == COVERAGE_RING:
+            report["interpretations"].append(
+                "brief 18a1 R16: inside a textured coverage caster a pixel stays in the caster region only if the coverage at 8 ring points at "
+                "0.03 m equals the centre's bit for bit (decision 12's per caster region with the RT declared filtering envelope, sun disc + "
+                "shadow mask filter, applied to the transmittance discontinuities of the texture; the 0.06 m caster-edge ring is unchanged)")
+        else:
+            report["interpretations"].append(
+                f"brief 18b1 R3: inside a textured coverage caster a pixel stays in the caster region only if the coverage at 8 ring points "
+                f"at {args.coverage_ring:g} m equals the centre's bit for bit (decision 12's per caster region with the CSM declared filtering "
+                "envelope - nearest transmittance-map texel, transmit filter disk, normal-bias shift and shadow mask filter - applied to the "
+                "transmittance discontinuities of the texture; the caster-edge ring is unchanged)")
+    model = declared_transmittance(hits, casters, "spec", textures)
     write_image("model", radiance[roi_pick] * model)
     report["model"] = {"file": "model.pfm", "vs_truth": relative_stats(np, radiance[roi_pick] * model, shadowed, region_ids, floor_value)}
     for name in args.controls:
-        values = radiance[roi_pick] * declared_transmittance(hits, casters, name)
+        values = radiance[roi_pick] * declared_transmittance(hits, casters, name, textures)
         write_image(f"control-{name}", values)
         report["controls"][name] = {"file": f"control-{name}.pfm"}
         print(json.dumps({"variant": name}), flush=True)
@@ -562,6 +680,8 @@ def command_model_differences(args):
     args.out = None
     context = prepare(args)
     data, casters, light = context["data"], context["casters"], context["light"]
+    if has_coverage(casters):
+        raise ValueError(COVERAGE_MESSAGE)
     valid, position, normal, instance, _ = context["cast"]
     pick_floor = np.flatnonzero(valid.reshape(-1) & (instance.reshape(-1) == context["floor"]))
     radiance, p, n = unshadowed(context, pick_floor)
@@ -595,6 +715,7 @@ def main(argv=None):
     p.add_argument("--margin", type=float, required=True, help="world radius (m) of the ring around each receiver point (the declared filtering envelope)")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--no-ground-truth", action="store_true", help="use the declared straight-line model as the reference (curved casters: caustics are excluded)")
+    p.add_argument("--coverage-ring", type=float, default=COVERAGE_RING, help="world radius (m) of the coverage-equality ring inside a textured coverage caster (brief 18a1 R16: RT 0.03 m, the default; brief 18b1 R3: CSM 0.045 m)")
     p.add_argument("--threads", type=int, default=int(os.environ.get("F15_REFERENCE_THREADS", min(4, os.cpu_count() or 1))))
     p.set_defaults(function=command_render)
     p = sub.add_parser("model-differences", help="the declared straight-line model against the Mitsuba ground truth on the snapshot")

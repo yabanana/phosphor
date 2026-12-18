@@ -1,0 +1,9 @@
+diff --git a/src/platform/metal/transparency_passes.cpp b/src/platform/metal/transparency_passes.cpp
+index 08a186ac..61fd85ff 100644
+--- a/src/platform/metal/transparency_passes.cpp
++++ b/src/platform/metal/transparency_passes.cpp
+@@ -284,3 +284,3 @@ void TransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder* enc) cons
+     bindFogSlots(indexedTable_); // F16 ticket 17: the same three buffers (ICB commands inherit the encoder's buffers)
+-    mesh_->bindTransparentAdmission(indexedTable_); // F16 ticket 12: slot 8, the cap's admission words (transparency_vs)
++    // mesh_->bindTransparentAdmission(indexedTable_); // F16 ticket 12: slot 8, the cap's admission words (transparency_vs)
+     uploadSurfaceTextures(indexedTable_); // F16 battery fix F3: TF_TEXTURES (ICB commands inherit the encoder's buffers)

@@ -10,7 +10,7 @@
     "approximations": [
       "No image-based lighting: the coat-only tiles read near black (coat F0 0.04 x environment 0.5) where the Khronos tiles reflect an HDR environment; the coat highlight is the sun disk only.",
       "The engine support report names clearcoat as approximated: secondary_rt_hits_ignore_coat, di_emitters_uncoated.",
-      "alphaMode BLEND (label planes) is rendered opaque until F16 (loader warning)."
+      "alphaMode BLEND (material 'Partial_Coating', one primitive, lit and textured; the F15 notes called it the label planes) is composited by the F16 Transparency pass, the default (`--transparency on`) on the visibility path, with the declared approximations of the support report's alpha_blend entry: lighting_sun_one_unfiltered_shadow_ray, no_restir_rt_reflections_probes_or_emissive_triangle_lights, transparent_fragments_use_fast_resolve_module, no_depth_or_motion_written, invisible_to_reflection_gi_ao_fog_rays, coverage_shadows_only_by_transmitted_shadow_rays_and_csm_transmittance_map; `--transparency off` renders it opaque as in F15 (ticket 43)."
     ],
     "defects": []
   },
@@ -153,7 +153,8 @@
       "344 materials load (thickness x IOR lattice); the thin-film hue shift is visible on the lower rows where the environment/sun reflect at grazing angles."
     ],
     "approximations": [
-      "The film is evaluated per light sample at V.H and at N.V in the environment (ticket 12); the Sample Renderer uses N.V everywhere. White dielectric spheres under a bright constant environment read mostly white: the colour shows only in the reflection."
+      "The film is evaluated per light sample at V.H and at N.V in the environment (ticket 12); the Sample Renderer uses N.V everywhere. White dielectric spheres under a bright constant environment read mostly white: the colour shows only in the reflection.",
+      "alphaMode BLEND (material 'Guides Material', three primitives, lit and textured) is composited by the F16 Transparency pass, the default (`--transparency on`) on the visibility path, with the declared approximations of the support report's alpha_blend entry: lighting_sun_one_unfiltered_shadow_ray, no_restir_rt_reflections_probes_or_emissive_triangle_lights, transparent_fragments_use_fast_resolve_module, no_depth_or_motion_written, invisible_to_reflection_gi_ao_fog_rays, coverage_shadows_only_by_transmitted_shadow_rays_and_csm_transmittance_map; `--transparency off` renders it opaque as in F15 (ticket 43)."
     ],
     "defects": []
   },
@@ -162,7 +163,8 @@
       "The metal lattice shows the thin-film colour sweep along thickness and base colour, close to the Khronos image in hue order (blue-magenta-gold-green)."
     ],
     "approximations": [
-      "Single-bounce RT reflections (see C22-A1)."
+      "Single-bounce RT reflections (see C22-A1).",
+      "alphaMode BLEND (material 'Guides Material', three primitives, lit and textured) is composited by the F16 Transparency pass, the default (`--transparency on`) on the visibility path, with the declared approximations of the support report's alpha_blend entry: lighting_sun_one_unfiltered_shadow_ray, no_restir_rt_reflections_probes_or_emissive_triangle_lights, transparent_fragments_use_fast_resolve_module, no_depth_or_motion_written, invisible_to_reflection_gi_ao_fog_rays, coverage_shadows_only_by_transmitted_shadow_rays_and_csm_transmittance_map; `--transparency off` renders it opaque as in F15 (ticket 43)."
     ],
     "defects": [
       {
@@ -192,7 +194,7 @@
     ],
     "approximations": [
       "KHR_lights_punctual: the file's directional light (intensity 1) is NOT imported under the declared rig (every model of the corpus is lit by the same 3 W/m2 sun and the 0.5 environment), so the brightness differs from the Khronos image; without the rig the loader does import it (tests/test_gltf_unlit_lights.cpp, tools/f15_unlit_lights_check.py).",
-      "The 'textbehind' material is alphaMode BLEND: the engine renders it opaque until F16 (loader warning)."
+      "The 'textbehind' material is alphaMode BLEND (one primitive, KHR_materials_unlit, base alpha 0.25) and is composited by the F16 Transparency pass, the default (`--transparency on`) on the visibility path: unlit, its base colour is lowered onto emission as in F15 and its alpha 0.25 is its coverage; declared approximations of the support report's alpha_blend entry, among them: no_depth_or_motion_written, invisible_to_reflection_gi_ao_fog_rays, coverage_shadows_only_by_transmitted_shadow_rays_and_csm_transmittance_map; `--transparency off` renders it opaque as in F15 (ticket 43)."
     ],
     "defects": [
       {

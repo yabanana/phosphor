@@ -1,0 +1,72 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "23",
+  "procedure_sha256": "4e7c18996f929007c668253c3a860a5de62e60ed96e73b2c01ba83c907852643",
+  "gates": {},
+  "steps": [
+    {
+      "id": "23.a",
+      "anchor": "add the backend (`tools/f16_pyramid_check.sh` / `.py`",
+      "class": "prep",
+      "why": "23.md:697-698: the wrapper zsh tools/f16_pyramid_check.sh must be in the protected tools/f16_gpu_process_set.json; covered at ec00db64, no owner",
+      "check": {"process_set": "zsh tools/f16_pyramid_check.sh"}
+    },
+    {
+      "id": "23.b",
+      "anchor": "with one `--only` per key of `tools/f16_keys/23.py`",
+      "class": "row",
+      "why": "row 18's partition runs one --only per key of tools/f16_keys/23.py, 23.md:698-700",
+      "row": 18
+    },
+    {
+      "id": "23.c",
+      "anchor": "first the level-0 precondition on `@rt` / `@f14`",
+      "class": "row",
+      "why": "row 18's partition holds the @rt / @f14 level-0 arms: a mismatch there is first checked for cross-process determinism and then stops the ticket (read from the runner's verdicts), 23.md:700-702",
+      "row": 18
+    },
+    {
+      "id": "23.d1",
+      "anchor": "the presence, absence, `visual_check`, validation and budget commands of the ticket",
+      "class": "row",
+      "why": "row 18's presence / absence / budget keys of the ticket, 23.md:702",
+      "row": 18
+    },
+    {
+      "id": "23.d2",
+      "anchor": "the presence, absence, `visual_check`, validation and budget commands of the ticket",
+      "class": "row",
+      "why": "row 4 runs visual_check x4 against build/reference-f16-base, 23.md:702",
+      "row": 4
+    },
+    {
+      "id": "23.d3",
+      "anchor": "the presence, absence, `visual_check`, validation and budget commands of the ticket",
+      "class": "row",
+      "why": "row 22's --validate partition (API + shader validation), 23.md:702",
+      "row": 22
+    },
+    {
+      "id": "23.d4",
+      "anchor": "the presence, absence, `visual_check`, validation and budget commands of the ticket",
+      "class": "row",
+      "why": "row 24 runs the band arms (item 15's band lines), 23.md:702-703",
+      "row": 24
+    },
+    {
+      "id": "23.e1",
+      "anchor": "the archive: harvest on item 15's `F LV(3)` line",
+      "class": "owner",
+      "why": "the archive harvest (--harvest-pipelines on item 15's F LV(3) line, then the filter_pipeline_harvest.py --constant 28 chain) is the owner's decision W10-R5, 23.md:703-705",
+      "owner": "W10-R5"
+    },
+    {
+      "id": "23.e2",
+      "anchor": "the archive: harvest on item 15's `F LV(3)` line",
+      "class": "prep",
+      "why": "23.md:703-705: the three kernels of the harvest chain must be in shaders/pipelines.mtl4-json; all three absent at ec00db64; owner W10-R5 kept as it is (46a4 R25): with W10-R5 answered an unmet check is a 0.3 FAIL, met once the targeted harvest lands",
+      "check": {"script_functions": ["opaque_pyramid_level0", "opaque_pyramid_reduce", "capture_linear_hdr_level"]},
+      "owner": "W10-R5"
+    }
+  ]
+}

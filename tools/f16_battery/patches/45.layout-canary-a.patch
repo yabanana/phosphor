@@ -1,0 +1,8 @@
+diff --git a/src/renderer/gpu_types.h b/src/renderer/gpu_types.h
+index 9a0e854b..cc60fc7b 100644
+--- a/src/renderer/gpu_types.h
++++ b/src/renderer/gpu_types.h
+@@ -1658,2 +1658,3 @@ struct GPUParticle {
+     float velocity[3]; // world, m/s
++    u32   canary;
+     float lifetime;    // s

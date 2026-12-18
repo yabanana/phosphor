@@ -1,0 +1,16 @@
+== r2 verify 2026-12-11T04:04:08Z head 0530af66 bin /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/release/phosphor
+.scratch/f16/closure-a7/harvest-a7-round.zsh:161: no matches found: /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc-after/*.done
+captures: run-captures: 14 archive miss lines
+extra commands: run-cmds: 39 archive miss lines
+f16_check script keys rc=0 (20 keys)
+archive misses (lines) under /Users/danielsan/Documents/phosphor/.claude/worktrees/agent-acbc0d0f5605c4171/build/f16-harvest-a7.noindex/r2/disc-after: 62
+run000 rc=0 EXIT=0 hits 165 misses 0 misses=[]
+run001 rc=0 EXIT=0 hits 165 misses 0 misses=[]
+run002 rc=0 EXIT=0 hits 169 misses 0 misses=[]
+run003 rc=0 EXIT=0 hits 165 misses 0 misses=[]
+run004 rc=0 EXIT=0 hits 169 misses 0 misses=[]
+run005 rc=0 EXIT=0 hits 169 misses 0 misses=[]
+run006 rc=1 EXIT=1 hits 164 misses 23 misses=['Forward v0|forward_fs', 'Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs', 'Indexed overflow DI guides|forward_di_receiver_guide_fs', 'Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs', 'Visibility indexed overflow fallback|forward_surface_lit_fs', 'denoise_atrous_guide4_lobe|denoise_atrous_guide4_lobe', 'denoise_atrous_lobe|denoise_atrous_lobe', 'denoise_atrous_tile1_lobe|denoise_atrous_tile1_lobe', 'denoise_atrous_tile2_lobe|denoise_atrous_tile2_lobe', 'denoise_temporal_lobe|denoise_temporal_lobe', 'material_lighting_guides|material_lighting_guides', 'reflection_composite_lobe|reflection_composite_lobe', 'restir_di_candidates_lobe|restir_di_candidates_lobe', 'restir_di_spatial_lobe|restir_di_spatial_lobe', 'restir_di_temporal_lobe|restir_di_temporal_lobe', 'visibility_lit_resolve|phx_exact::visibility_lit_resolve', 'visibility_tile|visibility_tile']
+run007 rc=1 EXIT=1 hits 174 misses 16 misses=['Forward v0|forward_fs', 'Indexed overflow DI guides (overflow skip)|forward_di_receiver_guide_fs', 'Indexed overflow DI guides|forward_di_receiver_guide_fs', 'Visibility indexed overflow fallback (overflow skip)|forward_surface_lit_fs', 'Visibility indexed overflow fallback|forward_surface_lit_fs', 'material_lighting_guides|material_lighting_guides', 'visibility_lit_resolve|phx_exact::visibility_lit_resolve', 'visibility_tile|visibility_tile']
+verify after: 8 runs, 2 with archive misses
+verify rc=1

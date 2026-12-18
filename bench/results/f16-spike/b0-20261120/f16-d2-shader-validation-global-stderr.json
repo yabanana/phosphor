@@ -1,0 +1,217 @@
+{
+ "benchmarks": [
+  {
+   "gpu": {
+    "active_share": 0.028453349264804736,
+    "mean_mhz": 401.6816986461479,
+    "top_state_share": 0.04967371189247102,
+    "watts": 0.04853791975834158
+   },
+   "id": "F16-D2",
+   "metrics": [
+    {
+     "higher_is_better": true,
+     "name": "A.reported",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "B.reported",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "C.reported",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "bool",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "E.reported",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "bool",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "B2.reported",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      1.0
+     ],
+     "unit": "bool",
+     "value": 1.0,
+     "within": {
+      "cv": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "n": 1,
+      "p10": 1.0,
+      "p90": 1.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "D.mismatches_enabled",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "results",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    },
+    {
+     "higher_is_better": false,
+     "name": "D.mismatches_disabled",
+     "params": {},
+     "run_cv": 0.0,
+     "runs": [
+      0.0
+     ],
+     "unit": "results",
+     "value": 0.0,
+     "within": {
+      "cv": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "n": 1,
+      "p10": 0.0,
+      "p90": 0.0
+     }
+    }
+   ],
+   "name": "shader_validation",
+   "negative_control": {
+    "detail": "enabled+faulty reported: yes; disabled+faulty reported: YES (control failed); correct+enabled reported: no; in-bounds+enabled reported: no",
+    "status": "fail"
+   },
+   "notes": "API: MTL4::PipelineOptions::setShaderValidation via MTL4::ComputePipelineDescriptor::setOptions; reporting channels: CommitFeedback::error, LogState, stderr",
+   "seconds": 1.4217209166288376,
+   "status": "ok",
+   "title": "Per-pipeline shader validation reports a deliberate out-of-bounds store"
+  }
+ ],
+ "machine": {
+  "battery_percent": 80,
+  "chip": "Apple M5 Max",
+  "cpu_level_names": [
+   "Super",
+   "Performance"
+  ],
+  "cpu_perflevel0_cores": 6,
+  "cpu_perflevel1_cores": 12,
+  "gpu_cores": 40,
+  "gpu_family": "Apple10",
+  "gpu_pstate_mhz": [
+   338.0,
+   486.0,
+   636.0,
+   796.0,
+   888.0,
+   988.0,
+   1084.0,
+   1182.0,
+   1278.0,
+   1374.0,
+   1470.0,
+   1578.0,
+   1620.0
+  ],
+  "memory_bytes": 137438953472,
+  "os": "macOS 27.3",
+  "os_build": "26C5035r",
+  "os_slug": "macos27.3",
+  "power_source": "AC",
+  "sdk": "27.2",
+  "slug": "m5max",
+  "thermal_end": "nominal",
+  "thermal_start": "nominal"
+ },
+ "run": {
+  "args": "--only F16-D2 --runs 1 --out /Users/user/Documents/phosphor/.claude/worktrees/phase-f16/build/f16-spikes/d2-sv-stderr/d2.json",
+  "commit": "75e5ea15",
+  "date": "2026-11-20T12:23:52+0100",
+  "forced_apple9": false,
+  "quick": false,
+  "runs": 1
+ },
+ "schema": "phosphor-soc-results",
+ "schema_version": 1
+}

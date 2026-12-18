@@ -1,0 +1,10 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "37b",
+  "procedure_sha256": "007b62895138fdf9a69a1e9a77570eb2e2ce4daef5420c2091d618d51f5aed2e",
+  "gates": {},
+  "steps": [
+    {"id": "37b.a", "anchor": "`tools/f16_decal_mask_check.sh`", "class": "prep", "check": {"process_set": "zsh tools/f16_decal_mask_check.sh"}, "why": "the wrapper is a GPU process of the protected set tools/f16_gpu_process_set.json, met by the glob f16_*_check.sh (.scratch/f16/briefs/37b.md:202)"},
+    {"id": "37b.b", "anchor": "--only decal-mask-64", "class": "row", "row": 18, "why": "the twelve decal-mask keys of tools/f16_keys/37b.py (the mask control inside decal-mask-64) run in 18.1 (.scratch/f16/briefs/37b.md:203-207)"}
+  ]
+}

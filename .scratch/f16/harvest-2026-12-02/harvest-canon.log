@@ -1,0 +1,7 @@
+canon h3.final.json 8833D8669B23D363 transparency_vs differing=[22] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(25, '{"data": 1}'), (28, '{"data": 9}')]
+canon h5.final.json 8833D8669B23D363 transparency_vs differing=[22, 26] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(25, '{"data": 1}'), (26, '{"data": 1}'), (28, '{"data": 9}')]
+canon h6.final.json 8833D8669B23D363 transparency_vs differing=[22] first=[(22, '{"data": 1}'), (25, '{"data": 1}'), (28, '{"data": 9}')] this=[(25, '{"data": 1}'), (28, '{"data": 9}')]
+canon h9a.final.json 7506015D635A9722 transparency_vs differing=[22] first=[(22, '{"data": 97}'), (25, '{"data": 1}'), (28, '{"data": 15}')] this=[(22, '{"data": 33}'), (25, '{"data": 1}'), (28, '{"data": 15}')]
+canon h9c.final.json 7506015D635A9722 transparency_vs differing=[22] first=[(22, '{"data": 97}'), (25, '{"data": 1}'), (28, '{"data": 15}')] this=[(22, '{"data": 96}'), (25, '{"data": 1}'), (28, '{"data": 15}')]
+canon h9e.final.json 7506015D635A9722 transparency_vs differing=[22] first=[(22, '{"data": 97}'), (25, '{"data": 1}'), (28, '{"data": 15}')] this=[(22, '{"data": 96}'), (25, '{"data": 1}'), (28, '{"data": 15}')]
+replaced 6; stop False

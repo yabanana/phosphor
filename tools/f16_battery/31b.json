@@ -1,0 +1,9 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "31b",
+  "procedure_sha256": "258274c7bbebe1cdf9dcff7103bf2232b6d0af9623bdde0255559dabb33a5841",
+  "gates": {},
+  "steps": [
+    {"id": "31b.a", "anchor": "the final battery runs through 31c's keys", "class": "row", "row": 18, "why": "31b's particle check lines run through 31c's runner keys (tools/f16_keys/31b.py) in 18.1 (.scratch/f16/briefs/31b.md:601)"}
+  ]
+}

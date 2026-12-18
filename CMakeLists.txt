@@ -37,6 +37,9 @@ endif()
 option(PHOSPHOR_BUILD_APP     "Build the macOS Metal application" ${PHOSPHOR_APP_DEFAULT})
 option(PHOSPHOR_BUILD_TESTS   "Build unit tests for phosphor_core" ON)
 option(PHOSPHOR_METAL_VALIDATION "Enable Metal API/shader validation hooks in the app" ON)
+# F16-B0 (.scratch/f16/b0-spec.md §3.3, §4.1): build guards of the writer presets.
+option(PHOSPHOR_SANITIZE "ASan + UBSan + libc++ hardening on project targets only (dependencies stay uninstrumented)" OFF)
+option(PHOSPHOR_NO_GPU_RUN "Writer builds: every GPU executable exits 97 before creating a device" OFF)
 
 include(cmake/Dependencies.cmake)
 # F3.3: generated variant tables (C++ and MSL) in ${CMAKE_BINARY_DIR}/generated.
@@ -49,6 +52,7 @@ add_library(phosphor_core STATIC
     src/core/file_watcher.cpp
     src/core/input.cpp
     src/core/launch_options.cpp
+    src/core/launch_options_f16.cpp
     src/core/memory/linear_ring.cpp
     src/core/memory/memory_budget.cpp
     src/core/memory/tlsf_allocator.cpp
@@ -56,6 +60,7 @@ add_library(phosphor_core STATIC
     src/core/timer.cpp
     src/core/worker_pool.cpp
     src/diagnostics/bench_report.cpp
+    src/diagnostics/f16_report_state.cpp
     src/diagnostics/frame_stats.cpp
     src/diagnostics/frame_trace.cpp
     src/diagnostics/overlay_math.cpp
@@ -69,6 +74,12 @@ add_library(phosphor_core STATIC
     src/pipeline/pipeline_key.cpp
     src/pipeline/pipeline_registry.cpp
     src/renderer/cull_reference.cpp
+    src/renderer/emitter_table.cpp
+    src/renderer/particle_resim.cpp
+    src/renderer/particle_collision_rules.cpp
+    src/renderer/particle_step_control.cpp
+    src/renderer/particle_check.cpp
+    src/renderer/particle_order_reference.cpp
     src/renderer/history_registry.cpp
     src/renderer/exposure.cpp
     src/renderer/gpu_scene.cpp
@@ -101,9 +112,15 @@ add_library(phosphor_core STATIC
     src/renderer/cloud_settings.cpp
     src/renderer/meshlet_cull_reference.cpp
     src/renderer/meshlet_check.cpp
+    src/renderer/transparent_list.cpp
+    src/renderer/overflow_skip.cpp
     src/renderer/scene_check.cpp
     src/renderer/material_class_export.cpp
     src/renderer/scene_extract.cpp
+    src/renderer/decal_scene.cpp
+    src/renderer/decal_mask.cpp
+    src/renderer/decal_coverage.cpp
+    src/renderer/decal_sites.cpp
     src/renderer/scene_store.cpp
     src/renderer/transform_reference.cpp
     src/rendergraph/aliasing.cpp
@@ -135,6 +152,9 @@ add_library(phosphor_core STATIC
     src/testbench/lighting_validation.cpp
     src/testbench/material_validation.cpp
     src/testbench/transmission_validation.cpp
+    src/testbench/transparency_validation.cpp
+    src/testbench/particle_validation.cpp
+    src/testbench/decal_validation.cpp
     src/testbench/transmissive_shadow_validation.cpp
     src/testbench/glass_receiver_validation.cpp
     src/testbench/chess_fixture.cpp
@@ -177,6 +197,10 @@ set_source_files_properties(tools/image_diff/image_diff.cpp PROPERTIES COMPILE_O
 add_executable(soc_model tools/soc_model/soc_model.cpp)
 target_link_libraries(soc_model PRIVATE phosphor_core tinygltf) # tinygltf: nlohmann json.hpp
 target_compile_options(soc_model PRIVATE ${PHOSPHOR_WARNINGS})
+# F16.3 (ticket 31a): the CPU reference of the particle step (ParticleResim on a bench scenario's emitter script). Portable.
+add_executable(particle_resim_cli tools/particle_resim_cli/particle_resim_cli.cpp)
+target_link_libraries(particle_resim_cli PRIVATE phosphor_core)
+target_compile_options(particle_resim_cli PRIVATE ${PHOSPHOR_WARNINGS})
 # F15.2 (ticket 21): feature-class manifest exporter of the F15 fixtures (GPU-free). Portable.
 add_executable(class_manifest tools/class_manifest/class_manifest.cpp)
 target_link_libraries(class_manifest PRIVATE phosphor_core tinygltf) # tinygltf: nlohmann json.hpp
@@ -213,3 +237,39 @@ if(PHOSPHOR_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
+
+# --- F16-B0 build guards (.scratch/f16/b0-spec.md §3.3, §4.1) ---------------
+# Applied after every target exists.  Project targets are the compiled targets created by this
+# directory and tests/; imgui, metal_cpp, tinygltf and mikktspace are third-party code built here and stay untouched.
+set(PHOSPHOR_GPU_EXECUTABLES phosphor barrier_spike timestamp_spike agx_link_stress soc_bench
+    f5_spike f6_spike f9_spike f16_spike)
+if(PHOSPHOR_NO_GPU_RUN)
+    foreach(gpu_target IN LISTS PHOSPHOR_GPU_EXECUTABLES)
+        if(TARGET ${gpu_target})
+            target_sources(${gpu_target} PRIVATE ${CMAKE_SOURCE_DIR}/src/app/no_gpu_run_guard.cpp)
+        endif()
+    endforeach()
+endif()
+if(PHOSPHOR_SANITIZE)
+    set(phosphor_project_targets)
+    foreach(project_dir ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/tests)
+        if(EXISTS ${project_dir}/CMakeLists.txt)
+            get_property(dir_targets DIRECTORY ${project_dir} PROPERTY BUILDSYSTEM_TARGETS)
+            list(APPEND phosphor_project_targets ${dir_targets})
+        endif()
+    endforeach()
+    list(REMOVE_ITEM phosphor_project_targets imgui metal_cpp tinygltf mikktspace)
+    foreach(project_target IN LISTS phosphor_project_targets)
+        get_target_property(project_target_type ${project_target} TYPE)
+        if(project_target_type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY|OBJECT_LIBRARY)$")
+            target_compile_options(${project_target} PRIVATE
+                -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined
+                -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG)
+            if(project_target_type STREQUAL "EXECUTABLE" OR project_target_type STREQUAL "SHARED_LIBRARY")
+                target_link_options(${project_target} PRIVATE -fsanitize=address,undefined)
+            endif()
+        endif()
+    endforeach()
+    message(STATUS "PHOSPHOR_SANITIZE: ASan + UBSan + libc++ hardening on: ${phosphor_project_targets}")
+endif()
+

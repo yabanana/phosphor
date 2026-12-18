@@ -1706,3 +1706,43 @@ every measured run.
   the 226 RESOLVE_BIN class pipelines 46.41 / 47.51 / 46.55 and 47.44 / 47.83 / 47.63 s (46.55 / 47.63 s), 420.4 MB.  Per round +23.0 % and
   +19.0 %; pooled median of the six runs 56.97 against 47.48 s, +20.0 %; minima +20.6 %.  Below +25 % in this window (round 4 +27.2 /
   +20.2 %, round 3 +25.7 % median): the owner decision "not demonstrably met" stands.
+
+## 2026-12-05 — F16 final battery attempt 6: quiet window on the final binary (M5 Max)
+
+Final binary `build/f16-final-a6` (head a2eb6287, phosphor sha256 6861463b), base = frozen F15 binary `build/f16-base/phosphor` (06750122).
+AC power, display on, timing steps in the foreground; Chrome quit and Ghostty hidden for the third row-24 window (the first two were VOID on
+the Chrome renderer, WindowServer and tailspind).  Cost table: `build/f16-final-a6/costs/summary.md` (ticket 45, decision 13; 5 replicas,
+arms interleaved, median of per-replica deltas, quiet gate 50 % per process).
+
+- hitch_check (6.2): 15 bench switches, 0 hitches, 21 / 21 archive hits, 0 compiler calls, 0 render-thread compiles; post-switch worst
+  1.25 ms (steady p99 1.31 ms).
+- Archive build time (row 26, `tools/archive_build_time.py`, 3 runs each): final script 60.43 / 57.18 / 55.80 s (median 57.18 s, 529.7 MB)
+  against the 06750122 script 53.45 / 53.72 / 53.33 s (median 53.45 s, 511.6 MB): +7.0 % (attempt 5: +6.1 %; 2830 descriptors, +6.27 %).
+- Sponza D2 band (row 1, cost row 1), GPU p95 per replica: base median 14.951 ms (14.916-14.975), final 14.963 (14.938-14.981); final - base
+  per replica -0.036 / +0.046 / +0.008 / +0.008 / +0.053, median +0.008 ms against 0.10 ms: MET; absolute 14.951 ms base / 14.963 ms final
+  <= 16.67 ms; 0 allocations.  Known-cost control arm +0.298 ms (+0.239..+0.378): outside the band, detected.
+- Decision-13 costs (frame GPU p50 deltas against the `/bg=1` twin of each rig, A/A within 0.011 ms everywhere):
+
+| row | rig | measured | budget | verdict |
+|---|---|---|---|---|
+| 2 | one 64x64 px blended quad | +0.134 ms frame, +0.166 MiB | 0.4 ms, 20 MiB | met |
+| 3 | lit blended pane per full-screen equivalent (RT sun, DDGI, fog) | 0.810 ms per pane (b3 - aa +0.943 ms, rule of ticket 45) | 1.2 ms | met |
+| 4 | four lit panes, 50 % each | +1.869 ms (`--transparency off` twin +0.207) | 2.8 ms | met |
+| 5 | opaque colour pyramid 1080p | 0.075 ms, 21.093 MiB | 0.5 ms, 24 MiB | met (2026-12-06 rerun with xcheck-5) |
+| 6 | opaque depth copy 1080p (R32F) | 0.015 ms, 7.910 MiB | 0.05 ms, 8 MiB | met (2026-12-06, xcheck-6 equal) |
+| 7 | raster glass pane, 50 % of the screen | +1.874 ms (spread 0.005) | 1.6 ms | MISSED |
+| 8 | 65 536 particles | sim 0.452 ms, raster 0.298 ms, 9.098 MiB | 0.8 / 1.5 ms, 12 MiB | met (2026-12-06; VOID 3 / 3 in window 3) |
+| 9 | 64 decals, 25 % of the screen | resolve +0.046 / mask 0.014 ms, 0.190 MiB | 0.6 / 0.05 ms, 1 MiB | met |
+
+- Row 7 attribution (per-pass p50 medians, `costs/row7/attempt-1`): F16 passes +0.760 ms (`Transparency` 0.651, `Opaque colour pyramid`
+  0.076, `Transparency composite` 0.033); opaque F15 passes +1.07 ms (`Pre-resolve material lighting guides` +0.360, `Material resolve`
+  +0.332, the two F13 lighting composites +0.160 / +0.158, `Solar temporal moments` +0.064).  The `--transparency off` arm (F15 transport,
+  no F16 pass) costs +1.865 ms.  Row 5 arm b holds RayTracing +474.8 MiB: "Lobe guide: 3 frame slots x 158.2 MiB ... feature union 0x20"
+  (MATERIAL_FEATURE_TRANSMISSION): `SceneStore::featureUnion()` counts the raster-routed glass, so the F15.1 lobe guide and feature
+  pipelines stay on for every opaque pixel.  Timing side of that cause not verified; fix candidate recorded in `docs/F16_HANDOFF.md`.
+- Supplementary window 2026-12-06 01:50-03:32 and row-5 rerun 03:33-03:41, same binary, AC, lid open (`build/f16-final-a6/costs-supp`,
+  `costs-row5.noindex`; window 3's 24.5 had hit its 7200 s step timeout): rows 5, 6, 8 met as above; reported windows: linearity one pane
+  0.946 / two panes 1.956 ms (second pane 1.010); 1 048 576 particles frame 8.509 / sim 4.779 / raster 3.647 ms (+132.0 MiB scene); decal
+  variants textured 0.080 / attached 0.244 / rows 0.004 ms; RT off quad 0.328 / pane 0.298 / four panes 0.898 ms; temporal -0.014 ms; forced
+  overflow frame p50 6.434 / p95 6.517 ms.  Row 5's first try in the supplementary folder was VOID 3 / 3 on Spotlight (corespotlightd 143,
+  mds_stores 79) and duetexpertd: the `.noindex` output folder of the rerun passed at the first attempt.

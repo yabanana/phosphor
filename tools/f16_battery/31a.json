@@ -1,0 +1,18 @@
+{
+  "schema": "phos.f16-battery-brief.v1",
+  "brief": "31a",
+  "procedure_sha256": "efac6c7eb320f9e00dc669f91e3379cbc970d4e232da13ecf44a4c03e4c17c96",
+  "gates": {},
+  "steps": [
+    {"id": "31a.a", "anchor": "brief review against the base", "class": "merge-time", "why": "brief review and ready check at the merge (.scratch/f16/briefs/31a.md:487)"},
+    {"id": "31a.b1", "anchor": "the ticket's commands with item 10's mapping", "class": "row", "row": 18, "why": "particles-pool@counts, the variants, the rt / async / transients / late keys run in 18.1 (.scratch/f16/briefs/31a.md:488-489)"},
+    {"id": "31a.b2", "anchor": "the ticket's commands with item 10's mapping", "class": "row", "row": 19, "why": "the --family apple9 runs of the pool keys are keys of 19.1 (.scratch/f16/briefs/31a.md:488-489)"},
+    {"id": "31a.c1", "anchor": "the targeted harvest", "class": "owner", "owner": "W10-R5", "why": "owner item W10-R5 (metal-tt link order of the constant-28 pipelines), answered by decision D3; the harvest is the orchestrator's PREP commit (.scratch/f16/briefs/31a.md:489-493)"},
+    {"id": "31a.c2", "anchor": "the targeted harvest", "class": "prep", "check": {"script_functions": ["particle_update", "particle_compact_scan", "particle_compact_write", "particle_spawn"]}, "owner": "W10-R5", "why": "the four kernels of 31a (constant 28) must be in shaders/pipelines.mtl4-json after the targeted harvest; kept as typed with owner W10-R5 (.scratch/f16/briefs/31a.md:489-493)"},
+    {"id": "31a.d1", "anchor": "`archive_check` / `hitch_check`; the absence set;", "class": "row", "row": 6, "why": "archive_check and hitch_check are 46a's row 6 (.scratch/f16/briefs/31a.md:493)"},
+    {"id": "31a.d2", "anchor": "`archive_check` / `hitch_check`; the absence set;", "class": "row", "row": 18, "why": "the absence set is the registry key absence in 18.1 (.scratch/f16/briefs/31a.md:493)"},
+    {"id": "31a.d3", "anchor": "`visual_check` ×3", "class": "row", "row": 4, "why": "visual_check in its modes is 46a's row 4 (.scratch/f16/briefs/31a.md:494)"},
+    {"id": "31a.d4", "anchor": "`--debug-gpu-scene` on bench 8", "class": "row", "row": 10, "why": "the F5 / F6 self-checks including --debug-gpu-scene on bench 8 are 46a's row 10 (.scratch/f16/briefs/31a.md:494)"},
+    {"id": "31a.e", "anchor": "the provisional band rotation", "class": "superseded", "by": "row 24", "why": "the band rotation is measured by 45's row 24 (.scratch/f16/briefs/31a.md:494)"}
+  ]
+}

@@ -1,0 +1,145 @@
+Wave 1 (01a, 25):
+   tests/CMakeLists.txt: 01a, 25
+   tools/f16_check.py: 01a, 25
+   tools/f15_check.py: 01a, 25
+Wave 3 (02, 44c):
+   shaders/visibility_resolve.metal: 02, 44c
+   shaders/forward_surface.inc: 02, 44c
+   shaders/material_shading.h: 02, 44c
+   src/renderer/gpu_types.h: 02, 44c
+   src/platform/metal/scene_renderer.cpp: 02, 44c
+   src/app/engine.cpp: 02, 44c
+Wave 4 (03, 30, 36):
+   src/app/engine.cpp: 03, 30
+   src/scene/components.h: 30, 36
+   tests/CMakeLists.txt: 30, 36
+   src/renderer/scene_extract.cpp: 30, 36
+Wave 5 (04, 07):
+   src/app/engine.cpp: 04, 07
+Wave 6 (05, 06, 23, 23b, 31a, 37, 38a):
+   src/app/engine.cpp: 06, 23, 23b, 31a, 37, 38a
+   src/renderer/gpu_types.h: 05, 23, 37, 38a
+   tools/f16_check.py: 05, 23, 31a, 38a
+   src/platform/metal/visibility_renderer.cpp: 23, 23b, 31a, 37
+   src/app/engine.h: 23, 23b, 31a, 37
+   src/platform/metal/feature_pipelines.h: 23, 23b, 31a, 37
+   src/core/launch_options.cpp: 23, 23b, 37, 38a
+   cmake/App.cmake: 23, 23b, 31a
+   src/platform/metal/pipeline_cache.h: 23, 23b, 31a
+   src/platform/metal/visibility_renderer.h: 23, 23b, 38a
+   tools/filter_pipeline_harvest.py: 23b, 31a, 37
+   tests/CMakeLists.txt: 05, 06
+   src/renderer/offline_reference.cpp: 05, 06
+   src/scene/components.h: 06, 23
+   src/platform/metal/linear_capture.cpp: 23, 23b
+   src/platform/metal/hiz_builder.cpp: 23, 23b
+   shaders/reflection_common.h: 23, 23b
+   shaders/hiz.metal: 23, 23b
+   src/rendergraph/render_graph.cpp: 23, 37
+   src/rendergraph/render_graph.h: 23, 31a
+   src/platform/metal/scene_renderer.cpp: 31a, 37
+   src/platform/metal/direct_lighting_passes.cpp: 37, 38a
+Wave 7 (08, 31b, 38b1):
+   src/app/engine.cpp: 08, 31b, 38b1
+   shaders/visibility_resolve.metal: 08, 38b1
+   shaders/variants.def: 08, 38b1
+   src/core/launch_options.cpp: 31b, 38b1
+Wave 8 (09a, 13a, 32, 34, 38b2, 42):
+   src/platform/metal/visibility_renderer.cpp: 09a, 13a, 38b2
+   src/platform/metal/direct_lighting_passes.cpp: 13a, 38b2, 42
+   src/platform/metal/scene_renderer.cpp: 13a, 32
+   src/platform/metal/particle_passes.cpp: 32, 34
+   shaders/particles.metal: 32, 34
+   src/rendergraph/barrier_plan.h: 32, 34
+   tools/f16_check.py: 34, 42
+   shaders/material_shading.h: 38b2, 42
+Wave 9 (09b, 33a, 38c):
+   shaders/forward_surface.inc: 09b, 38c
+Wave 10 (10, 11, 14a, 18a, 24, 39, 41):
+   src/renderer/gpu_types.h: 11, 14a, 18a, 41
+   shaders/forward_surface.inc: 14a, 24, 39, 41
+   src/core/launch_options.cpp: 18a, 24, 39, 41
+   shaders/visibility_resolve.metal: 14a, 39, 41
+   src/app/engine.cpp: 14a, 24, 41
+   shaders/transparency.metal: 10, 14a
+   src/platform/metal/mesh_renderer.cpp: 11, 24
+   shaders/meshlet.metal: 11, 24
+   src/platform/metal/pipeline_cache.cpp: 14a, 18a
+   tools/filter_pipeline_harvest.py: 14a, 41
+   src/platform/metal/visibility_renderer.cpp: 14a, 18a
+   shaders/material_shading.h: 14a, 39
+   src/platform/metal/feature_pipelines.h: 14a, 41
+   src/platform/metal/scene_renderer.h: 14a, 41
+   src/platform/metal/shadow_passes.cpp: 14a, 18a
+   src/platform/metal/scene_renderer.cpp: 14a, 41
+   tools/f15_check.py: 18a, 24
+   shaders/rt_intersections.metal: 18a, 24
+   shaders/rt_scene.metal: 18a, 24
+   src/renderer/scene_store.h: 24, 41
+   tools/f16_decal_overflow_check.sh: 39, 41
+   tools/f16_reference.py: 39, 41
+   src/renderer/decal_math.h: 39, 41
+   shaders/decal_apply.h: 39, 41
+   tools/f16_band.py: 39, 41
+Wave 11 (13b, 14b, 15a, 16, 17, 18b, 25b, 40):
+   src/platform/metal/pipeline_cache.cpp: 14b, 15a, 18b
+   shaders/material_shading.h: 14b, 16, 40
+   shaders/forward_surface.inc: 15a, 16, 40
+   tools/f16_check.py: 13b, 25b
+   src/pipeline/forward_variants.cpp: 14b, 15a
+   shaders/transparency.metal: 14b, 15a
+   shaders/shadows.metal: 15a, 18b
+   bench/f16_spike/shaders/s5_fragment_lookups.metal: 15a, 17
+   src/renderer/gpu_types.h: 16, 18b
+   src/platform/metal/reflection_passes.cpp: 16, 40
+   src/app/engine.h: 16, 17
+   shaders/ddgi.metal: 16, 40
+   src/app/engine.cpp: 16, 25b
+   shaders/fog.metal: 17, 18b
+Wave 12 (12, 15b, 20a, 22, 26, 44a):
+   src/renderer/gpu_types.h: 12, 15b, 26
+   shaders/transparency.metal: 12, 15b, 26
+   src/core/launch_options.cpp: 20a, 22, 44a
+   src/app/engine.cpp: 20a, 22, 26
+   shaders/shadows.metal: 15b, 44a
+   src/renderer/shadow_math.h: 15b, 44a
+   src/app/engine.h: 15b, 22
+   shaders/visibility_resolve.metal: 20a, 26
+   shaders/forward_surface.inc: 20a, 26
+   src/platform/metal/visibility_renderer.h: 20a, 22
+   src/platform/metal/shadow_passes.cpp: 22, 44a
+   src/platform/metal/pipeline_cache.cpp: 22, 26
+Wave 13 (19, 20b, 27, 33b, 44b):
+   shaders/meshlet.metal: 19, 27, 33b
+   shaders/material_shading.h: 19, 27
+Wave 14 (26b, 27b, 35a):
+   tools/f16_check.py: 26b, 27b
+Wave 15 (28, 29, 35b, 43):
+   src/renderer/lobe_guide_pack.h: 28, 29
+   src/renderer/material_description.h: 28, 29
+   shaders/transparency_shading.h: 28, 29
+   src/renderer/raster_transport_math.h: 28, 29
+   src/renderer/material_description_io.cpp: 28, 29
+   shaders/material_shading.h: 28, 29
+   tools/f16_check.py: 28, 35b
+overlapping files: 110
+hottest files overall: [('src/app/engine.cpp', 29), ('tools/f16_check.py', 22), ('src/core/launch_options.cpp', 22), ('src/renderer/gpu_types.h', 19), ('shaders/material_shading.h', 19), ('src/platform/metal/visibility_renderer.cpp', 15), ('shaders/visibility_resolve.metal', 15), ('shaders/forward_surface.inc', 15), ('tests/CMakeLists.txt', 13), ('src/platform/metal/scene_renderer.cpp', 12), ('src/platform/metal/feature_pipelines.h', 11), ('src/platform/metal/pipeline_cache.cpp', 11)]
+
+as written: 45 sequential steps over 17 waves
+registries split per ticket: 44 sequential steps over 17 waves
+registries + lane files for engine/options: 41 sequential steps over 17 waves
+  wave 1: 01a | 25
+  wave 3: 02 | 44c
+  wave 4: 03,30 | 36
+  wave 6: 23 | 06,23b | 31a,38a | 37 | 05
+  wave 7: 31b,38b1 | 08
+  wave 8: 09a,32,42 | 34,38b2 | 13a
+  wave 9: 33a,38c | 09b
+  wave 10: 10,41 | 14a | 18a,39 | 24 | 11
+  wave 11: 13b,17,25b,40 | 15a | 16 | 14b | 18b
+  wave 12: 15b,22 | 26,44a | 12,20a
+  wave 13: 20b,27,44b | 33b | 19
+  wave 15: 29,35b,43 | 28
+writers=2: no locks 34 steps; locks(registries split, lane files) 36; locks(as written) 44
+writers=3: no locks 25 steps; locks(registries split, lane files) 35; locks(as written) 42
+writers=4: no locks 21 steps; locks(registries split, lane files) 35; locks(as written) 42

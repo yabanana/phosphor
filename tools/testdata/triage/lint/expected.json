@@ -1,0 +1,5 @@
+{
+ "class": "lint",
+ "owner": "writer",
+ "signature_contains": "bugprone-use-after-move"
+}

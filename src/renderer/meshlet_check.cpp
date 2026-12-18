@@ -1,6 +1,8 @@
 #include "renderer/meshlet_check.h"
 
 #include "renderer/meshlet_cull_math.h"
+#include "renderer/transparent_candidates.h"
+#include "renderer/transparent_list.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -72,6 +74,102 @@ bool pyramidConsistent(const HiZPyramid& p, std::string& where) {
     return true;
 }
 
+// F16 ticket 08: the joint gate of a frame that ran the transparent kernels and overflowed (either list over its capacity):
+// gate 1, both counts 0, every range and argument of both lists empty.
+void checkJointGate(const MeshletCheckInput& in, Failures& fail) {
+    fail.add("overflow", "transparent overflow " + std::to_string(in.transparentCounters.overflow) + " candidates " +
+                             std::to_string(in.counters.candidates) + "/" + std::to_string(in.transparentCounters.candidates));
+    const bool haveLists = in.transparentRange != nullptr && in.transparentArgs != nullptr;
+    const bool consistent = haveLists && in.gate == 1u && in.counters.overflow == 1u && in.counters.candidates == 0u &&
+                            in.ranges[0].count == 0u && in.ranges[1].count == 0u && in.ranges[2].count == 0u &&
+                            in.transparentCounters.candidates == 0u && in.transparentRange->count == 0u &&
+                            in.transparentArgs[0] == 0u && in.transparentArgs[TRANSPARENT_ARGS_DIRECT] == 0u;
+    if (!consistent) {
+        std::string numbers = "gate " + std::to_string(in.gate) + " overflow " + std::to_string(in.counters.overflow) +
+                              " candidates " + std::to_string(in.counters.candidates) + "/" +
+                              std::to_string(in.transparentCounters.candidates) + " opaque ranges " +
+                              std::to_string(in.ranges[0].count) + "/" + std::to_string(in.ranges[1].count) + "/" +
+                              std::to_string(in.ranges[2].count);
+        if (haveLists) {
+            numbers += " transparent range " + std::to_string(in.transparentRange->count) + " args " +
+                       std::to_string(in.transparentArgs[0]) + "/" + std::to_string(in.transparentArgs[TRANSPARENT_ARGS_DIRECT]);
+        } else {
+            numbers += " (no transparent readback)";
+        }
+        fail.add("joint gate", numbers);
+    }
+}
+
+// F16 ticket 08: the transparent list of a frame that ran the transparent kernels against the CPU split reference.
+void checkTransparentList(const MeshletCheckInput& in, const MeshletListRef& ref, MeshletCheckResult& r, Failures& fail) {
+    r.transparentList       = true;
+    r.transparentCandidates = ref.total;
+    if (ref.total > in.capacity) fail.add("transparent", "reference total exceeds the capacity");
+    if (in.transparentRange == nullptr || in.transparentArgs == nullptr) {
+        fail.add("transparent", "no range or arguments read back");
+        return;
+    }
+    const GPUMeshletDrawRange& g = *in.transparentRange;
+    if (g.first != 0u || g.count != ref.total || g.cullClass != TRANSPARENT_RANGE_CLASS || g.phase != MESHLET_PHASE_A) {
+        fail.add("transparent", "range GPU {" + std::to_string(g.first) + "," + std::to_string(g.count) + "," +
+                                    std::to_string(g.cullClass) + "," + std::to_string(g.phase) + "} CPU {0," +
+                                    std::to_string(ref.total) + "," + std::to_string(TRANSPARENT_RANGE_CLASS) + "," +
+                                    std::to_string(MESHLET_PHASE_A) + "}");
+    }
+    const u32 expected[TRANSPARENT_ARGS_WORDS] = {candidateObjectGroups(ref.total), 1u, 1u, candidateDirectGridX(ref.total),
+                                                  candidateDirectGridY(ref.total), 1u};
+    bool argsDiffer = false;
+    for (u32 i = 0; i < TRANSPARENT_ARGS_WORDS; ++i) argsDiffer = argsDiffer || in.transparentArgs[i] != expected[i];
+    if (argsDiffer) {
+        std::string gpu, cpu;
+        for (u32 i = 0; i < TRANSPARENT_ARGS_WORDS; ++i) {
+            gpu += (i ? "," : "") + std::to_string(in.transparentArgs[i]);
+            cpu += (i ? "," : "") + std::to_string(expected[i]);
+        }
+        fail.add("transparent", "args GPU {" + gpu + "} CPU {" + cpu + "}");
+    }
+    const u32 entries = std::min<u32>(ref.total, static_cast<u32>(std::min<u64>(in.capacity, in.transparentCandidates.size())));
+    for (u32 i = 0; i < entries; ++i) {
+        if (in.transparentCandidates[i].slot != ref.list[i].slot || in.transparentCandidates[i].meshlet != ref.list[i].meshlet) {
+            fail.add("transparent", "entry " + std::to_string(i) + " GPU {" + std::to_string(in.transparentCandidates[i].slot) +
+                                        "," + std::to_string(in.transparentCandidates[i].meshlet) + "} CPU {" +
+                                        std::to_string(ref.list[i].slot) + "," + std::to_string(ref.list[i].meshlet) + "}");
+            break;
+        }
+    }
+    if (in.transparentCounters.candidates != ref.total) {
+        fail.add("transparent", "counter candidates " + std::to_string(in.transparentCounters.candidates) + " CPU " +
+                                    std::to_string(ref.total));
+    }
+}
+
+// F16 ticket 11: GPUTransparentCounters::unsortedRegions is 1 exactly when the frame's transparent slots exceed the sort limit.
+void checkTransparentOrder(const MeshletCheckInput& in, const TransparentOrderRef& order, Failures& fail) {
+    const u32 expected = order.overLimit ? 1u : 0u;
+    if (in.transparentCounters.unsortedRegions == expected) return;
+    std::string detail = "unsorted regions GPU ";
+    detail += std::to_string(in.transparentCounters.unsortedRegions);
+    detail += " CPU ";
+    detail += std::to_string(expected);
+    detail += " (";
+    detail += std::to_string(order.slots.size());
+    detail += " transparent slots)";
+    fail.add("transparent order", detail);
+}
+
+// F16 closure (OIT5, review R1): the transparent order ICB held every ordered pair of the frame (overflow or not) -- the reference
+// pairs (the kept transparent slots that write meshlets: the slots of the split reference's transparent list) are at most the
+// frame's commands (params.transparentOrderCommands, the CPU bound), and the GPU counted no shortfall (its guard did not fire).
+void checkTransparentOrderCommands(const MeshletCheckInput& in, const MeshletListRef& transparent, Failures& fail) {
+    u32 pairs = 0;
+    for (size_t i = 0; i < transparent.list.size(); ++i)
+        if (i == 0 || transparent.list[i].slot != transparent.list[i - 1].slot) ++pairs;
+    const u32 commands = in.params.transparentOrderCommands;
+    if (pairs <= commands && in.transparentCounters.orderShortfall == 0u) return;
+    fail.add("order icb", "pairs CPU " + std::to_string(pairs) + " commands " + std::to_string(commands) + " GPU shortfall " +
+                              std::to_string(in.transparentCounters.orderShortfall));
+}
+
 } // namespace
 
 HiZPyramid pyramidFromReadback(std::span<const float> data, u32 width0, u32 height0, u32 levels) {
@@ -99,15 +197,38 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
     Failures fail{r};
     const GPUMeshletCullParams& p = in.params;
 
+    // F16 ticket 08: with the list the opaque list is the split one; without it no meshlet of the frame may be transparent.
+    const MeshletSplitRef split = buildSplitCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount,
+                                                                in.transparencyBits);
+    // F16 closure (OIT5, review R1): every frame that ran the list, overflow included (the indexed draw executes the order ICB then).
+    if (in.transparentList) checkTransparentOrderCommands(in, split.transparent, fail);
+
     // ---- overflow ---------------------------------------------------------------------
-    if (in.counters.overflow != 0 || in.gate != 0) {
+    const bool transparentOverflow = in.transparentList && in.transparentCounters.overflow != 0; // F16 ticket 08
+    if (in.counters.overflow != 0 || in.gate != 0 || transparentOverflow) {
         fail.add("overflow", "overflow " + std::to_string(in.counters.overflow) + " gate " + std::to_string(in.gate) +
                                  " (capacity " + std::to_string(p.candidateCapacity) + ")");
+        if (in.transparentList) checkJointGate(in, fail); // F16 ticket 08
         return r; // nothing else is meaningful: the indexed fallback drew the frame
     }
 
     // ---- candidates ---------------------------------------------------------------------
-    const MeshletListRef cand = buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags, in.slotCount);
+    const MeshletListRef cand = in.transparentList ? split.opaque
+                                                   : buildCandidatesReference(in.instances, in.meshes, in.materials, in.sceneFlags,
+                                                                              in.slotCount);
+    // F16 ticket 11: the transparent list in the order the kernels write it -- back to front, ties by slot, or slot order
+    // above TRANSPARENT_SORT_MAX slots and with MESHLET_CULL_TRANSPARENT_UNSORTED (renderer/transparent_order_math.h).
+    const TransparentOrderRef order =
+        in.transparentList ? transparentOrderReference(split.transparent, in.instances, in.meshes, p) : TransparentOrderRef{};
+    // F16 ticket 12: the counted cap draws only the admitted tail of that order (decision 03, renderer/transparent_cap_math.h).
+    const TransparentAdmission admission =
+        in.transparentList ? transparentAdmission(transparentOrderTriangles(order, in.instances, in.meshes), in.transparentTriangleBudget)
+                           : TransparentAdmission{};
+    const MeshletListRef ordered =
+        in.transparentList ? orderTransparentList(admittedTransparentOrder(order, admission.first), in.instances, in.meshes) : MeshletListRef{};
+    if (!in.transparentList && split.transparent.total != 0)
+        fail.add("transparent", std::to_string(split.transparent.total) +
+                                    " blended meshlets in the opaque list (the transparent list did not run)");
     r.candidates = cand.total;
     if (cand.total > in.capacity) fail.add("candidates", "reference total exceeds the capacity");
     for (u32 c = 0; c < 3; ++c) {
@@ -133,6 +254,8 @@ MeshletCheckResult checkMeshletFrame(const MeshletCheckInput& in) {
             break;
         }
     }
+    if (in.transparentList) checkTransparentList(in, ordered, r, fail); // F16 ticket 08; ticket 11: in the written order
+    if (in.transparentList) checkTransparentOrder(in, order, fail); // F16 ticket 11: the sort-limit counter
     if (!r.pass) return r; // decisions are indexed by the candidate list
 
     // ---- phase A decisions -----------------------------------------------------------------
@@ -272,8 +395,33 @@ std::string formatMeshletCheck(const MeshletCheckResult& r) {
     std::snprintf(buf, sizeof buf, "candidates %u | ambiguous A %u B %u | occluded B %u | %s", r.candidates,
                   r.ambiguousA, r.ambiguousB, r.occludedB, r.pass ? "PASS" : "FAIL");
     std::string s = buf;
+    if (r.transparentList) s.insert(s.find(" | "), " | transparent " + std::to_string(r.transparentCandidates)); // F16 ticket 08
     if (!r.pass) s += " | " + r.failures;
     return s;
+}
+
+std::string formatTransparentListDump(const MeshletCheckInput& in, u32 limit) {
+    // F16 closure (ticket 11): only a frame whose list was written (no overflow: the joint gate skips every list write).
+    if (!in.transparentList || in.transparentRange == nullptr || in.gate != 0u || in.counters.overflow != 0u ||
+        in.transparentCounters.overflow != 0u)
+        return {};
+    const u64 entries = std::min<u64>(in.transparentRange->count, in.transparentCandidates.size());
+    std::string tokens;
+    u32 runs = 0;
+    u32 hash = 2166136261u; // FNV-1a (32 bits) over the material indices in list order (order-dependent: two lists of the same
+                            // materials in another order hash differently; independent of the slots creation order gave the instances)
+    for (u64 i = 0; i < entries; ++i) {
+        const u32 slot = in.transparentCandidates[i].slot;
+        if (i != 0 && in.transparentCandidates[i - 1].slot == slot) continue;
+        const u32 material = slot < in.instances.size() ? in.instances[slot].materialIndex : ~0u;
+        for (u32 b = 0; b < 4; ++b) hash = (hash ^ ((material >> (8u * b)) & 0xFFu)) * 16777619u;
+        if (runs < limit) tokens += (runs ? "," : "") + std::to_string(slot) + ":" + std::to_string(material);
+        else if (runs == limit) tokens += ",...";
+        ++runs;
+    }
+    char head[96];
+    std::snprintf(head, sizeof head, "MESHLET transparent list | instances %u | materials fnv1a %08x | ", runs, hash);
+    return head + tokens;
 }
 
 } // namespace phosphor

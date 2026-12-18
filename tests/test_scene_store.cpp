@@ -3,7 +3,10 @@
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
 #include "renderer/scene_extract.h"
+#include "renderer/gpu_queue.h"
 #include "renderer/scene_store.h"
+#include "renderer/scene_upload_route.h"
+#include "core/log_pacing.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "scene/procedural.h"
@@ -158,7 +161,12 @@ struct Sim {
     std::vector<GPUMotion> motion;
     std::vector<GPUDrawBucket> buckets;
     std::vector<u32> cmds, csrOff, csrSlots, motionSlots;
+    std::vector<u32> motionParents; // F16 closure (OIT5): the GPU's copy, re-sent only when stats().motionParentsChanged
     bool dropRecord = false; // negative control: lose one instance record per frame
+    // F16 closure (OIT5, sixth review item 2): GpuSceneBuffers::loadAll this frame -- every buffer written whole whatever the
+    // sync's flags; queue 0 is wholeUploadRoots() (wholeRoots) or, the negative control, dirtyRoots().
+    bool wholeUpload = false;
+    bool wholeRoots  = true;
     bool skipDirty  = false; // negative control: ignore dirtyRoots()
 
     template <typename T>
@@ -197,20 +205,23 @@ struct Sim {
     Result step(const SceneStore& s, const ECS& ecs, const std::vector<EntityID>& all) {
         Result r;
         const SceneSyncStats& st = s.stats();
-        r.bytesOk &= applyBuf(instRaw, s.instances(), st.fullInstances, s.instanceDeltas(), dropRecord);
-        applyBuf(inst, s.instances(), st.fullInstances, s.instanceDeltas(), dropRecord);
-        r.bytesOk &= applyBuf(mat, s.materials(), st.fullMaterials, s.materialDeltas(), false);
-        r.bytesOk &= applyBuf(node, s.nodes(), st.fullNodes, s.nodeDeltas(), false);
-        r.bytesOk &= applyBuf(motion, s.motions(), st.fullMotions, s.motionDeltas(), false);
-        if (st.structure) {
+        const bool whole = wholeUpload;
+        r.bytesOk &= applyBuf(instRaw, s.instances(), whole || st.fullInstances, s.instanceDeltas(), dropRecord);
+        applyBuf(inst, s.instances(), whole || st.fullInstances, s.instanceDeltas(), dropRecord);
+        r.bytesOk &= applyBuf(mat, s.materials(), whole || st.fullMaterials, s.materialDeltas(), false);
+        r.bytesOk &= applyBuf(node, s.nodes(), whole || st.fullNodes, s.nodeDeltas(), false);
+        r.bytesOk &= applyBuf(motion, s.motions(), whole || st.fullMotions, s.motionDeltas(), false);
+        if (whole || st.structure) {
             buckets.assign(s.gpuBuckets().begin(), s.gpuBuckets().end());
             cmds.assign(s.commandBuckets().begin(), s.commandBuckets().end());
             csrOff.assign(s.childOffsets().begin(), s.childOffsets().end());
             csrSlots.assign(s.childSlots().begin(), s.childSlots().end());
             motionSlots.assign(s.motionSlots().begin(), s.motionSlots().end());
         }
+        if (whole || st.motionParentsChanged) motionParents.assign(s.motionParentSlots().begin(), s.motionParentSlots().end());
         r.bytesOk &= same(buckets, s.gpuBuckets()) && same(cmds, s.commandBuckets()) && same(csrOff, s.childOffsets()) &&
-                     same(csrSlots, s.childSlots()) && same(motionSlots, s.motionSlots());
+                     same(csrSlots, s.childSlots()) && same(motionSlots, s.motionSlots()) &&
+                     same(motionParents, s.motionParentSlots());
 
         // GPU: motion, then hierarchy from the dirty roots.
         for (u32 slot : motionSlots) {
@@ -224,15 +235,16 @@ struct Sim {
             std::memcpy(inst[slot].modelMatrix, &w[0][0], sizeof(inst[slot].modelMatrix));
         }
         if (!skipDirty) {
-            std::vector<u32> seen(s.dirtyRoots().begin(), s.dirtyRoots().end());
+            const std::span<const u32> queue0 = whole && wholeRoots ? s.wholeUploadRoots() : s.dirtyRoots();
+            std::vector<u32> seen(queue0.begin(), queue0.end());
             std::sort(seen.begin(), seen.end());
             if (std::adjacent_find(seen.begin(), seen.end()) != seen.end()) r.worldOk = false; // not deduplicated
-            for (u32 root : s.dirtyRoots()) {
+            for (u32 root : queue0) {
                 if (root >= inst.size()) { r.worldOk = false; continue; }
                 visit(root);
             }
-            // The motion roots with children: their own persistent GPU queue.
-            for (u32 root : s.motionParentSlots()) {
+            // The motion roots with children: their own persistent GPU queue (the GPU's copy).
+            for (u32 root : motionParents) {
                 if (root >= inst.size()) { r.worldOk = false; continue; }
                 visit(root);
             }
@@ -252,6 +264,9 @@ struct Sim {
 // ---------------------------------------------------------------------------
 struct ChurnResult {
     u32 bytesBad = 0, worldBad = 0, verifyBad = 0;
+    u32 droppedFrames = 0, forcedFrames = 0, forcedAfterAcquired = 0; // F16 closure (OIT5): unacquired iterations
+    u32 droppedWithWork = 0; // ... whose sync produced GPU work (SceneSyncStats::hasGpuWork: the engine's request rule)
+    u32 stagedMismatch = 0;  // sixth review item 1: frames whose uploadBytes differs from stagedBytes()
     u32 relocations = 0, deltaFrames = 0, fullFrames = 0, csrFrames = 0, dirtyFrames = 0, motionFrames = 0;
     std::string firstVerify;
 };
@@ -372,7 +387,26 @@ struct Churn {
     }
 };
 
-ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty) {
+// `dropEvery` (F16 closure, OIT5 third review item 1): every dropEvery-th frame is an unacquired iteration -- the store syncs, the
+// simulated GPU never sees it; `requestFull` is the engine's fix (SceneStore::requestFullUpload), false = the negative control.
+// The frame-ring bytes GpuSceneBuffers::stageFrame writes for this sync -- its stage lambda (a full buffer or its records), the
+// motion parent queue and the structure buffers -- from the public spans: the sixth review's staging threshold (item 1) compares
+// SceneSyncStats::uploadBytes with the ring, so the two must agree.
+u64 stagedBytes(const SceneStore& s) {
+    const SceneSyncStats& st = s.stats();
+    const auto part = [](bool full, std::span<const GPUDeltaRecord> records, u64 whole) { return full ? whole : records.size_bytes(); };
+    u64 b = part(st.fullInstances, s.instanceDeltas(), s.instances().size_bytes()) +
+            part(st.fullMaterials, s.materialDeltas(), s.materials().size_bytes()) +
+            part(st.fullNodes, s.nodeDeltas(), s.nodes().size_bytes()) + part(st.fullMotions, s.motionDeltas(), s.motions().size_bytes());
+    if (!s.extensions().empty()) b += part(st.fullExtensions, s.extensionDeltas(), s.extensions().size_bytes());
+    if (st.motionParentsChanged) b += gpuQueueBytes(static_cast<u32>(s.motionParentSlots().size()));
+    if (st.structure)
+        b += s.gpuBuckets().size_bytes() + s.commandBuckets().size_bytes() + s.childOffsets().size_bytes() +
+             s.childSlots().size_bytes() + s.motionSlots().size_bytes();
+    return b;
+}
+
+ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty, u32 dropEvery = 0, bool requestFull = true) {
     World w;
     Churn churn(w, seed);
     Sim sim;
@@ -381,6 +415,7 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty) {
     ChurnResult res;
     for (u32 i = 0; i < 300; ++i) churn.spawn();
     u64 lastVersion = 0;
+    bool previousDropped = false;
     for (u32 f = 0; f < frames; ++f) {
         const u32 bias = f < 150 ? 55 : (f < 300 ? 25 : 8);
         const u32 n = 1 + churn.rnd(f % 100 == 99 ? 40 : 6);
@@ -398,6 +433,17 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty) {
         if (!v.empty()) {
             if (res.verifyBad++ == 0) res.firstVerify = "frame " + std::to_string(f) + ": " + v;
         }
+        if (st.uploadBytes != stagedBytes(w.store)) ++res.stagedMismatch;
+        if (st.forcedFull) ++res.forcedFrames;
+        if (st.forcedFull && !previousDropped) ++res.forcedAfterAcquired; // a one-off: only right after an unacquired iteration
+        previousDropped = dropEvery > 0 && f % dropEvery == dropEvery - 1;
+        if (previousDropped) { // the iteration never reaches the GPU
+            if (st.hasGpuWork()) ++res.droppedWithWork;
+            if (requestFull && st.hasGpuWork()) w.store.requestFullUpload(); // the engine's rule (fourth review item 2)
+            ++res.droppedFrames;
+            w.ecs.endFrame();
+            continue;
+        }
         const Sim::Result r = sim.step(w.store, w.ecs, w.all);
         if (!r.bytesOk) ++res.bytesBad;
         if (!r.worldOk) ++res.worldBad;
@@ -411,6 +457,272 @@ ChurnResult runChurn(u32 frames, u32 seed, bool dropRecord, bool skipDirty) {
 // ===========================================================================
 // (a) random churn
 // ===========================================================================
+TEST_CASE("scene store: uploadBytes is exactly the frame-ring bytes of the stage route, the staging threshold's input (F16 closure "
+          "OIT5 sixth review item 1)") {
+    u32 fullFrames = 0;
+    for (u32 seed : {1u, 7u, 23u}) {
+        CAPTURE(seed);
+        const ChurnResult r = runChurn(450, seed, false, false, 9); // drops too: forced fulls with their queue and structure
+        CHECK(r.stagedMismatch == 0u);
+        CHECK(r.forcedFrames > 0u);
+        CHECK(r.relocations > 0u);
+        fullFrames += r.fullFrames;
+    }
+    CHECK(fullFrames > 0u);
+}
+
+TEST_CASE("scene upload route: forced and realloc always; a past-quarter candidate is staged only when first in 60 syncs (F16 "
+          "closure OIT5 sixth review item 1, seventh review)") {
+    constexpr u64 ring = 128ull << 20; // the default frame upload ring
+    constexpr u64 over = (32ull << 20) + 1;
+    CHECK(wholeUploadThresholdBytes(ring) == 32ull << 20);
+    CHECK(kWholeUploadWindowSyncs == 60u);
+    WholeUploadGate g;
+    CHECK(g.route(1, false, false, 0, 0, ring) == WholeUploadNone);
+    CHECK(g.route(2, false, false, 32ull << 20, 0, ring) == WholeUploadNone); // at the threshold: not a candidate
+    CHECK(g.route(3, false, false, over, 0, ring) == WholeUploadThreshold);   // the first candidate: staged
+    CHECK(g.route(4, false, false, over, 0, ring) == WholeUploadNone);        // the next within the window: the frame ring
+    CHECK(g.frameRingCandidates() == 1u);
+    CHECK(g.route(64, false, false, over, 0, ring) == WholeUploadNone);       // 60 syncs after sync 4: inside, and it refreshes
+    CHECK(g.route(125, false, false, over, 0, ring) == WholeUploadThreshold); // 61 after sync 64
+    CHECK(g.route(126, false, false, 1ull << 20, 0, ring) == WholeUploadNone); // small syncs never touch the window
+    CHECK(g.route(186, false, false, over, 0, ring) == WholeUploadThreshold); // 61 after sync 125
+    CHECK(g.frameRingCandidates() == 2u);
+    g.resetFrameRingCandidates(); // eighth review: a bench switch restarts the log count, not the window
+    CHECK(g.frameRingCandidates() == 0u);
+    CHECK(g.route(187, false, false, over, 0, ring) == WholeUploadNone); // still inside sync 186's window
+    CHECK(g.frameRingCandidates() == 1u);
+    WholeUploadGate h; // the frame's earlier ring bytes count
+    CHECK(h.route(1, false, false, 30ull << 20, 3ull << 20, ring) == WholeUploadThreshold);
+    // Forced and realloc: always the staging route (no threshold bit), inside the window too; they open it.
+    WholeUploadGate f;
+    CHECK(f.route(1, true, false, 0, 0, ring) == WholeUploadForced);
+    CHECK(f.route(2, false, false, over, 0, ring) == WholeUploadNone);
+    CHECK(f.route(3, false, true, 0, 0, ring) == WholeUploadRealloc);
+    CHECK(f.route(4, true, true, 1ull << 30, 0, ring) == (WholeUploadForced | WholeUploadRealloc));
+    CHECK(f.route(65, false, false, over, 0, ring) == WholeUploadThreshold); // 61 after the last load
+    // A staging-route load (a bench switch's loadScene at sync count 0) opens it as well.
+    WholeUploadGate l60, l61;
+    l60.noteLoad(0);
+    l61.noteLoad(0);
+    CHECK(l60.route(60, false, false, over, 0, ring) == WholeUploadNone);
+    CHECK(l61.route(61, false, false, over, 0, ring) == WholeUploadThreshold);
+    CHECK(wholeUploadReasonName(WholeUploadThreshold) == "threshold");
+    CHECK(wholeUploadReasonName(WholeUploadForced | WholeUploadRealloc) == "forced+realloc");
+    // Bench 8 (build syncs, every buffer whole; scene_upload_route.h): at 1M (1.25M slots) one full instance copy alone is a
+    // candidate; the 20K whole mirror (6.2 MB) is not; the 100K one (31.0 MB) is not alone, but is with 2.6 MB more in the frame.
+    WholeUploadGate m;
+    CHECK(m.route(1, false, false, 1250008ull * sizeof(GPUInstance), 0, ring) == WholeUploadThreshold);
+    CHECK(m.route(100, false, false, 6219484ull, 0, ring) == WholeUploadNone);
+    CHECK(m.route(101, false, false, 31013216ull, 0, ring) == WholeUploadNone);
+    CHECK(m.route(200, false, false, 31013216ull, 2600000ull, ring) == WholeUploadThreshold);
+}
+
+TEST_CASE("log pacing: the first N occurrences, then powers of two (F16 closure OIT5 eighth review)") {
+    std::vector<u64> logged;
+    for (u64 n = 1; n <= 300; ++n)
+        if (logOccurrence(n, 3)) logged.push_back(n);
+    CHECK(logged == std::vector<u64>{1, 2, 3, 4, 8, 16, 32, 64, 128, 256});
+    u32 lines = 0;
+    for (u64 n = 1; n <= 18; ++n) lines += logOccurrence(n, 32) ? 1u : 0u; // OIT5.l counts 18 reacquire lines
+    CHECK(lines == 18u);
+    CHECK_FALSE(logOccurrence(33, 32));
+    CHECK(logOccurrence(64, 32));
+}
+
+namespace {
+
+// Seventh review: GpuSceneBuffers::stageFrame's route over a recorded run -- one entry per SceneStore sync (its forcedFull and
+// uploadBytes; the frame's other ring bytes 0) and the staging-route loads between them (a bench switch's loadScene: noteLoad at
+// the current sync count).  The gate depends only on these, so a run is recorded once and routed for any ring capacity.
+struct RouteRun {
+    struct Event {
+        bool load = false;
+        bool forced = false;
+        u64  bytes = 0;
+    };
+    std::vector<Event> events;
+    void sync(const SceneSyncStats& st) { events.push_back({false, st.forcedFull, st.uploadBytes}); }
+    void load() { events.push_back({true, false, 0}); }
+    [[nodiscard]] std::vector<u32> routes(u64 ring) const { // the route of every sync, in order
+        WholeUploadGate gate;
+        u64 n = 0;
+        std::vector<u32> out;
+        for (const Event& e : events) {
+            if (e.load) gate.noteLoad(n);
+            else out.push_back(gate.route(++n, e.forced, false, e.bytes, 0, ring));
+        }
+        return out;
+    }
+};
+
+std::vector<u32> routesExpected(size_t n, std::initializer_list<std::pair<size_t, u32>> staged) {
+    std::vector<u32> v(n, WholeUploadNone);
+    for (const auto& [i, r] : staged) v[i] = r;
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("scene upload route: steady promotion plus a structure change every frame -- one staging, then the frame ring (F16 "
+          "closure OIT5 seventh review)") {
+    World w;
+    RouteRun run;
+    std::vector<EntityID> movers;
+    for (u32 i = 0; i < 160; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+    w.frame();
+    run.load(); // the build: loadScene
+    for (u32 f = 0; f < 61; ++f) { // a quiet second
+        w.frame();
+        run.sync(w.store.stats());
+    }
+    u64 ring = 0;
+    for (u32 f = 0; f < 20; ++f) {
+        CAPTURE(f);
+        for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), static_cast<float>(f + 1), 0));
+        const EntityID s = w.add(f % 3, glm::vec3(0, -1.0f - static_cast<float>(f), 0)); // a moving spawn: the motion list changes
+        w.addMotion(s);
+        w.frame();
+        const SceneSyncStats& st = w.store.stats();
+        REQUIRE(st.structure); // the sixth-review classification called every one of these a one-off event
+        REQUIRE(st.fullInstances);
+        if (ring == 0) ring = st.uploadBytes;
+        REQUIRE(st.uploadBytes > wholeUploadThresholdBytes(ring)); // every frame of this traffic is a candidate
+        run.sync(st);
+    }
+    // One staging (the first candidate after the quiet second), then the frame ring: never a waitIdle per frame.
+    CHECK(run.routes(ring) == routesExpected(81, {{61, WholeUploadThreshold}}));
+}
+
+TEST_CASE("scene upload route: a one-off spike after a quiet window is staged, one inside the window is not (F16 closure OIT5 "
+          "seventh review)") {
+    World w;
+    RouteRun run;
+    std::vector<EntityID> movers;
+    for (u32 i = 0; i < 160; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+    w.frame();
+    run.load(); // sync count 0
+    float y = 0.0f;
+    const auto quiet = [&](u32 n) {
+        for (u32 f = 0; f < n; ++f) {
+            w.move(movers[0], glm::vec3(0, y += 1.0f, 0)); // one record
+            w.frame();
+            run.sync(w.store.stats());
+        }
+    };
+    u64 spikeBytes = 0;
+    const auto spike = [&] {
+        y += 1.0f;
+        for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), y, 0));
+        w.frame();
+        REQUIRE(w.store.stats().fullInstances);
+        spikeBytes = std::max(spikeBytes, w.store.stats().uploadBytes);
+        run.sync(w.store.stats());
+    };
+    quiet(61);
+    spike(); // sync 62: 62 syncs after the load
+    quiet(59);
+    spike(); // sync 122: 60 syncs after the last candidate -- inside the window
+    quiet(60);
+    spike(); // sync 183: 61 after -- staged
+    quiet(70);
+    spike(); // sync 254: staged
+    const u64 ring = 2 * spikeBytes; // a quarter = half a spike
+    for (const RouteRun::Event& e : run.events)
+        if (!e.load && e.bytes != spikeBytes) REQUIRE(e.bytes <= wholeUploadThresholdBytes(ring)); // the quiet syncs are no candidates
+    CHECK(run.routes(ring) ==
+          routesExpected(254, {{61, WholeUploadThreshold}, {182, WholeUploadThreshold}, {253, WholeUploadThreshold}}));
+}
+
+TEST_CASE("scene upload route: a small buffer promoted every frame never refreshes the window -- an instance spike is staged (F16 "
+          "closure OIT5 seventh review)") {
+    World w;
+    RouteRun run;
+    std::vector<EntityID> movers, owners;
+    for (u32 i = 0; i < 200; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+    for (u32 i = 0; i < 16; ++i) owners.push_back(w.add(i % 3, glm::vec3(0, 0, static_cast<float>(i)), glm::vec3(1.0f), 0, true));
+    w.frame();
+    run.load();
+    const auto touchMaterials = [&](u32 f) {
+        // 12 of the 16 own materials (the material buffer holds 2 + 64: more than 1/8 dirty), a new value every frame
+        for (u32 i = 0; i < 12; ++i)
+            w.ecs.getComponent<MaterialComponent>(owners[(f + i) % owners.size()]).roughnessFactor =
+                0.2f + 0.001f * static_cast<float>(f) + 0.0001f * static_cast<float>(i);
+    };
+    u64 smallBytes = 0;
+    for (u32 f = 0; f < 70; ++f) {
+        touchMaterials(f);
+        w.frame();
+        REQUIRE(w.store.stats().fullMaterials); // promoted on every sync (the sixth-review window refreshed every frame)
+        REQUIRE_FALSE(w.store.stats().fullInstances);
+        smallBytes = std::max(smallBytes, w.store.stats().uploadBytes);
+        run.sync(w.store.stats());
+    }
+    touchMaterials(70);
+    for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), 50.0f, 0));
+    w.frame();
+    const SceneSyncStats& st = w.store.stats();
+    REQUIRE(st.fullInstances);
+    REQUIRE(st.uploadBytes > 2 * smallBytes);
+    run.sync(st);
+    const u64 ring = 2 * st.uploadBytes; // a quarter = half the spike: the material syncs are no candidates
+    REQUIRE(smallBytes <= wholeUploadThresholdBytes(ring));
+    CHECK(run.routes(ring) == routesExpected(71, {{70, WholeUploadThreshold}})); // the first candidate in 60 syncs
+    // Control: with a ring small enough for the material syncs to be candidates themselves, the spike is not staged.
+    const u64 tiny = 2 * smallBytes;
+    REQUIRE(smallBytes > wholeUploadThresholdBytes(tiny));
+    const std::vector<u32> r = run.routes(tiny);
+    CHECK(r.front() == WholeUploadNone); // inside the load's window
+    CHECK(r.back() == WholeUploadNone);
+}
+
+TEST_CASE("scene upload route: a bench switch then an immediate promotion -- no second staging (F16 closure OIT5 seventh review)") {
+    World w;
+    RouteRun run;
+    std::vector<EntityID> movers;
+    for (u32 i = 0; i < 160; ++i) movers.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+    w.frame();
+    run.load();
+    for (u32 f = 0; f < 70; ++f) {
+        w.frame();
+        run.sync(w.store.stats());
+    }
+    w.store.clear(); // a bench switch: the rebuild sync goes through loadScene -> loadAll (the staging route), not stageFrame
+    w.frame();
+    RouteRun noLoad = run; // control: the same syncs without the switch's load
+    run.load();
+    for (EntityID e : movers) w.move(e, glm::vec3(static_cast<float>(e), 7.0f, 0));
+    w.frame();
+    const SceneSyncStats& st = w.store.stats();
+    REQUIRE(st.fullInstances);
+    run.sync(st);
+    noLoad.sync(st);
+    const u64 ring = st.uploadBytes; // a quarter: the promotion is a candidate
+    CHECK(run.routes(ring) == routesExpected(71, {})); // the frame ring: it may grow right after the load frame (D5 excludes it)
+    CHECK(noLoad.routes(ring) == routesExpected(71, {{70, WholeUploadThreshold}}));
+}
+
+TEST_CASE("scene store: wholeUploadRoots() grows no heap on the first whole-upload frame -- reserved with the slots (F16 closure "
+          "OIT5 seventh review item 5)") {
+    World w;
+    std::vector<EntityID> roots;
+    for (u32 i = 0; i < 64; ++i) {
+        roots.push_back(w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0)));
+        w.child(roots.back(), (i + 1) % 3, glm::vec3(0, 1, 0));
+    }
+    const EntityID mover = w.add(1, glm::vec3(0, 0, 5));
+    w.frame(); // the build
+    w.move(mover, glm::vec3(0, 0, 6));
+    w.frame();
+    REQUIRE_FALSE(w.store.stats().fullInstances); // the list is assembled from every static root with children
+    g_allocs.store(0);
+    g_countAllocs.store(true);
+    const std::span<const u32> whole = w.store.wholeUploadRoots();
+    g_countAllocs.store(false);
+    CHECK(g_allocs.load() == 0);
+    CHECK(whole.size() == 64u);
+}
+
 TEST_CASE("scene store: random churn, deltas applied to a simulated GPU equal the mirror byte for byte") {
     for (u32 seed : {1u, 7u}) {
         const ChurnResult r = runChurn(450, seed, false, false);
@@ -431,6 +743,290 @@ TEST_CASE("scene store: random churn, deltas applied to a simulated GPU equal th
 TEST_CASE("scene store: negative control, a dropped delta record is detected by the byte comparison") {
     const ChurnResult r = runChurn(200, 1, /*dropRecord*/ true, false);
     CHECK(r.bytesBad > 10);
+}
+
+TEST_CASE("scene store: F16 closure OIT5 -- after unacquired iterations the next sync's whole upload restores the GPU mirror") {
+    for (u32 seed : {1u, 7u}) {
+        const ChurnResult r = runChurn(450, seed, false, false, /*dropEvery*/ 7, /*requestFull*/ true);
+        INFO("seed " << seed << " " << r.firstVerify);
+        CHECK(r.verifyBad == 0);
+        CHECK(r.bytesBad == 0);
+        CHECK(r.worldBad == 0);
+        CHECK(r.droppedFrames == 450u / 7u);
+        // Fourth review item 2: a drop whose sync produced no GPU work requests nothing (some churn frames change nothing the GPU
+        // holds) -- and the mirror stays exact (bytesBad 0 above), which is the safety of the rule.
+        CHECK(r.droppedWithWork > r.droppedFrames / 2u);
+        CHECK(r.droppedWithWork < r.droppedFrames);  // the run exercises drops without GPU work
+        CHECK(r.forcedFrames == r.droppedWithWork);  // every drop with GPU work is followed by exactly one forced sync ...
+        CHECK(r.forcedAfterAcquired == 0u);      // ... and none elsewhere (a one-off)
+        CHECK(r.deltaFrames > 100);              // the other frames stay incremental
+    }
+    // Negative control: the same drops without the request leave the simulated GPU behind the mirror.
+    const ChurnResult control = runChurn(200, 1, false, false, 7, /*requestFull*/ false);
+    CHECK(control.forcedFrames == 0u);
+    CHECK(control.bytesBad > 10);
+}
+
+TEST_CASE("scene store: F16 closure OIT5 -- requestFullUpload sends the whole mirror once, counted like a full upload") {
+    World w;
+    for (u32 i = 0; i < 150; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0), glm::vec3(1.0f), i % 2, i % 5 == 0);
+    const EntityID root = w.add(0, glm::vec3(0), glm::vec3(1.0f), 0, true);
+    w.child(root, 1, glm::vec3(1, 1, 1));
+    const EntityID mover = w.add(2);
+    w.addMotion(mover);
+    w.child(mover, 0, glm::vec3(0, 2, 0));
+    w.frame();
+    w.frame();
+    CHECK(w.store.stats().uploadBytes == 0); // static
+    const u64 version = w.store.structureVersion();
+    w.store.requestFullUpload();
+    w.sync();
+    const SceneSyncStats& st = w.store.stats();
+    CHECK(st.forcedFull);
+    CHECK(st.fullInstances);
+    CHECK(st.fullMaterials);
+    CHECK(st.fullNodes);
+    CHECK(st.fullMotions);
+    CHECK(st.structure);            // bucket tables, CSR, motion list re-sent (consumers re-read: structureVersion)
+    CHECK_FALSE(st.ownStructure);   // ... but no structure change of its own (fifth review item 3: not counted)
+    CHECK(st.motionParentsChanged); // the motion-parent queue re-sent
+    CHECK(st.uploadBytes > 0);
+    CHECK(w.store.structureVersion() == version + 1u);
+    CHECK(w.store.dirtyRoots().size() == 1u); // the plain root with a child (the motion root has its own queue)
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    w.sync(); // consumed: the next sync is the static one again
+    CHECK_FALSE(w.store.stats().forcedFull);
+    CHECK_FALSE(w.store.stats().fullInstances);
+    CHECK_FALSE(w.store.stats().structure);
+    CHECK_FALSE(w.store.stats().motionParentsChanged);
+    CHECK(w.store.stats().uploadBytes == 0);
+    w.ecs.endFrame();
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- hasGpuWork is true exactly when the sync wrote something") {
+    SceneSyncStats st;
+    CHECK_FALSE(st.hasGpuWork());
+    st.instances = 5; st.slots = 8; st.buckets = 2; st.materials = 3; st.csrRebuilt = true; st.uploadBytes = 0;
+    CHECK_FALSE(st.hasGpuWork()); // counts and the CSR rebuild flag alone are not GPU work
+    const auto one = [](auto set) { SceneSyncStats x; set(x); return x.hasGpuWork(); };
+    CHECK(one([](SceneSyncStats& x) { x.instanceRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.materialRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.extensionRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.nodeRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.motionRecords = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.dirtyRoots = 1; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullInstances = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullMaterials = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullExtensions = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullNodes = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.fullMotions = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.structure = true; }));
+    CHECK(one([](SceneSyncStats& x) { x.motionParentsChanged = true; }));
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- a static scene behind hidden iterations never forces a full upload") {
+    World w;
+    for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0), glm::vec3(1.0f), i % 2, i % 5 == 0);
+    const EntityID root = w.add(0, glm::vec3(0), glm::vec3(1.0f), 0, true);
+    w.child(root, 1, glm::vec3(1, 1, 1));
+    const EntityID mover = w.add(2);
+    w.addMotion(mover);
+    w.frame();
+    w.frame();
+    const u64 version = w.store.structureVersion();
+    // Ten unacquired iterations in a row, then an acquired one, with the engine's rule.
+    for (u32 i = 0; i < 11; ++i) {
+        w.sync();
+        const SceneSyncStats& st = w.store.stats();
+        CHECK_FALSE(st.forcedFull);
+        CHECK_FALSE(st.structure);
+        CHECK_FALSE(st.hasGpuWork());
+        CHECK_FALSE(st.instancesOrMaterialsChanged); // no RT proxy rescan either
+        if (i < 10 && st.hasGpuWork()) w.store.requestFullUpload();
+        w.ecs.endFrame();
+    }
+    CHECK(w.store.structureVersion() == version); // no structure change: no history reset downstream
+    // Control: the unconditional request (the third-review engine) forces a full and a structure change on the same scene.
+    w.sync();
+    w.ecs.endFrame();
+    w.store.requestFullUpload();
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().structure);
+    CHECK(w.store.structureVersion() == version + 1u);
+    w.ecs.endFrame();
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- consecutive drops keep the request; a forced full alone is no own change") {
+    World w;
+    for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0), glm::vec3(1.0f), i % 2, i % 5 == 0);
+    w.frame();
+    w.frame();
+    // A lost sync with an edit: the rule requests; the next sync (lost too) is a forced full with nothing new -- still GPU work,
+    // so the request is renewed until a sync reaches the GPU; none of the forced syncs is an own instance/material change.
+    w.move(w.all[3], glm::vec3(7, 7, 7));
+    w.sync();
+    CHECK(w.store.stats().instancesOrMaterialsChanged);
+    CHECK(w.store.stats().instanceRecords == 1u);
+    REQUIRE(w.store.stats().hasGpuWork());
+    w.store.requestFullUpload();
+    w.ecs.endFrame();
+    for (u32 i = 0; i < 3; ++i) {
+        w.sync();
+        const SceneSyncStats& st = w.store.stats();
+        CHECK(st.forcedFull);
+        CHECK(st.hasGpuWork());
+        CHECK_FALSE(st.instancesOrMaterialsChanged);
+        w.store.requestFullUpload(); // lost again: the engine renews the request
+        w.ecs.endFrame();
+    }
+    // The acquired forced sync carrying an own edit: both.
+    w.move(w.all[4], glm::vec3(8, 8, 8));
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().instancesOrMaterialsChanged);
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    // Without a forced full the flag equals the RT rescan's old trigger: full instances/materials or their records.
+    w.sync();
+    const SceneSyncStats& st = w.store.stats();
+    CHECK(st.instancesOrMaterialsChanged ==
+          (st.fullInstances || st.fullMaterials || !w.store.instanceDeltas().empty() || !w.store.materialDeltas().empty()));
+    CHECK_FALSE(st.instancesOrMaterialsChanged);
+    w.ecs.endFrame();
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fourth review item 2 -- the own-change flag equals the old rescan trigger over random churn") {
+    World w;
+    Churn churn(w, 3);
+    for (u32 i = 0; i < 200; ++i) churn.spawn();
+    u32 changed = 0;
+    for (u32 f = 0; f < 200; ++f) {
+        const u32 n = churn.rnd(4); // 0..3 ops: some frames change nothing
+        for (u32 k = 0; k < n; ++k) churn.op(25);
+        w.sync();
+        const SceneSyncStats& st = w.store.stats();
+        const bool old = st.fullInstances || st.fullMaterials || !w.store.instanceDeltas().empty() || !w.store.materialDeltas().empty();
+        CHECK(st.instancesOrMaterialsChanged == old);
+        changed += old ? 1u : 0u;
+        w.ecs.endFrame();
+    }
+    CHECK(changed > 50u);
+    CHECK(changed < 200u);
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fifth review item 3 -- ownStructure is the sync's own structure change, never a forced full's") {
+    World w;
+    for (u32 i = 0; i < 40; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0), glm::vec3(1.0f), i % 2, i % 5 == 0);
+    w.frame();
+    CHECK(w.store.stats().ownStructure); // the first sync's build
+    CHECK(w.store.stats().structure);
+    w.frame();
+    CHECK_FALSE(w.store.stats().ownStructure);
+    // A forced full on a static scene: structure re-sent, no own change.
+    w.store.requestFullUpload();
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().structure);
+    CHECK_FALSE(w.store.stats().ownStructure);
+    w.ecs.endFrame();
+    // A sync with its own structure change (the first mirrored instance: a new bucket), forced or not: counted once.
+    w.add(0, glm::vec3(50, 0, 0), glm::vec3(-1.0f, 1.0f, 1.0f));
+    w.store.requestFullUpload();
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK(w.store.stats().ownStructure);
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    w.add(1, glm::vec3(51, 0, 0), glm::vec3(-1.0f, 1.0f, 1.0f));
+    w.sync();
+    CHECK_FALSE(w.store.stats().forcedFull);
+    CHECK(w.store.stats().ownStructure == w.store.stats().structure); // without a forced full: the same flag
+    CHECK(w.store.stats().ownStructure);
+    w.ecs.endFrame();
+}
+
+namespace {
+// The engine's structure count over a random churn (fifth review item 3): every sync's own structure change, a lost (unacquired)
+// sync's included, with the engine's request rule on lost syncs; `old` is the fourth-review count (stats().structure of the
+// acquired syncs only).
+struct StructureCount {
+    std::vector<u8> own; // per sync
+    u32 engine = 0, old = 0, lostOwn = 0, forcedNotOwn = 0, forced = 0;
+};
+
+StructureCount churnStructure(u32 seed, u32 dropEvery) {
+    World w;
+    Churn churn(w, seed);
+    for (u32 i = 0; i < 300; ++i) churn.spawn();
+    StructureCount c;
+    for (u32 f = 0; f < 300; ++f) {
+        const u32 bias = f < 150 ? 55 : 25;
+        const u32 n = 1 + churn.rnd(f % 100 == 99 ? 40 : 6);
+        for (u32 k = 0; k < n; ++k) churn.op(bias);
+        w.sync();
+        const SceneSyncStats& st = w.store.stats();
+        c.own.push_back(st.ownStructure ? 1 : 0);
+        c.engine += st.ownStructure ? 1u : 0u;
+        const bool lost = dropEvery > 0 && f % dropEvery == dropEvery - 1;
+        if (lost) {
+            c.lostOwn += st.ownStructure ? 1u : 0u;
+            if (st.hasGpuWork()) w.store.requestFullUpload();
+        } else {
+            c.old += st.structure ? 1u : 0u;
+        }
+        if (st.forcedFull) ++c.forced;
+        if (st.forcedFull && !st.ownStructure && !lost) ++c.forcedNotOwn;
+        w.ecs.endFrame();
+    }
+    return c;
+}
+} // namespace
+
+TEST_CASE("scene store: F16 closure OIT5 fifth review item 3 -- the engine's structure count does not depend on dropped drawables") {
+    for (u32 seed : {1u, 2u, 3u}) {
+        CAPTURE(seed);
+        const StructureCount plain = churnStructure(seed, 0);
+        const StructureCount drops = churnStructure(seed, 7);
+        CHECK(drops.own == plain.own);         // the same ECS changes: the same own structure changes, sync by sync
+        CHECK(drops.engine == plain.engine);   // so the same count, with or without unacquired iterations
+        CHECK(plain.engine > 10u);
+        CHECK(plain.engine < 300u);
+        CHECK(drops.forced > 10u);             // the run has forced fulls ...
+        CHECK(drops.lostOwn > 0u);             // ... and lost syncs that carried their own structure change
+        CHECK(drops.forcedNotOwn > 0u);
+        // Control: the fourth-review count (acquired syncs' stats().structure) misses the lost syncs' changes and counts every
+        // acquired forced full without an own change.
+        CHECK(drops.old == drops.engine - drops.lostOwn + drops.forcedNotOwn);
+        CHECK(plain.old == plain.engine);      // without drops both rules agree
+    }
+}
+
+TEST_CASE("scene store: F16 closure OIT5 fifth review item 5 -- clear() drops a pending whole-upload request") {
+    World w;
+    for (u32 i = 0; i < 20; ++i) w.add(i % 3, glm::vec3(static_cast<float>(i), 0, 0));
+    w.frame();
+    w.frame();
+    w.store.requestFullUpload();
+    REQUIRE(w.store.fullUploadRequested());
+    w.store.clear(); // a bench switch drops the mirror the request was about
+    CHECK_FALSE(w.store.fullUploadRequested());
+    w.sync();        // the rebuild uploads everything as the build's own full, not as a forced one
+    CHECK_FALSE(w.store.stats().forcedFull);
+    CHECK(w.store.stats().fullInstances);
+    CHECK(w.store.stats().ownStructure);
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    w.sync();
+    CHECK_FALSE(w.store.stats().forcedFull); // and nothing left over for a later sync
+    w.ecs.endFrame();
+    // Control: without the clear the request is consumed by the next sync as a forced full.
+    w.store.requestFullUpload();
+    w.sync();
+    CHECK(w.store.stats().forcedFull);
+    CHECK_FALSE(w.store.fullUploadRequested());
+    w.ecs.endFrame();
 }
 
 TEST_CASE("scene store: negative control, ignoring dirtyRoots() leaves stale child matrices") {
@@ -1095,6 +1691,93 @@ TEST_CASE("scene store: simulated GPU world matrices follow the hierarchy throug
         CHECK(w.verify().empty());
         w.ecs.endFrame();
     }
+}
+
+TEST_CASE("scene store: a whole-mirror upload without a full instance copy recomputes the children of static roots (F16 closure "
+          "OIT5 sixth review item 2)") {
+    for (const bool useWholeRoots : {true, false}) {
+        CAPTURE(useWholeRoots);
+        World w;
+        Sim sim;
+        sim.wholeRoots = useWholeRoots;
+        const EntityID P = w.add(0, glm::vec3(0));                 // static root with a two-level subtree
+        const EntityID K = w.child(P, 0, glm::vec3(1, 0, 0));
+        const EntityID G = w.child(K, 1, glm::vec3(0, 1, 0));
+        const EntityID Q = w.add(2, glm::vec3(4, 0, 0));           // static root, moved on the whole-upload frame (deduplicated)
+        const EntityID QK = w.child(Q, 2, glm::vec3(0, 0, 2));
+        const EntityID M = w.add(1, glm::vec3(0, 3, 0));           // motion root: its own queue, never in queue 0
+        w.addMotion(M);
+        const EntityID MK = w.child(M, 0, glm::vec3(0, 0, 1));
+        const EntityID L = w.add(1, glm::vec3(9, 9, 9));           // leaf root
+        (void)G; (void)QK; (void)MK;
+        for (u32 f = 0; f < 4; ++f) {
+            CAPTURE(f);
+            sim.wholeUpload = f == 2; // e.g. the materials buffer reallocated: loadAll writes every buffer whole
+            if (f == 2) {
+                w.move(Q, glm::vec3(5, 1, 0));
+                w.add(2, glm::vec3(-3, 0, 0), glm::vec3(1.0f), 0, true); // an own material (the kind of edit that grows a buffer)
+            }
+            w.sync();
+            const SceneSyncStats& st = w.store.stats();
+            if (f == 0) { // the build: a full instance copy, dirtyRoots() already lists every static root with children
+                REQUIRE(st.fullInstances);
+                const std::span<const u32> d = w.store.dirtyRoots(), whole = w.store.wholeUploadRoots();
+                CHECK(std::vector<u32>(d.begin(), d.end()) == std::vector<u32>(whole.begin(), whole.end()));
+            }
+            if (f == 2) {
+                REQUIRE_FALSE(st.fullInstances); // the precondition of the defect: dirtyRoots() lists only Q
+                const std::span<const u32> d = w.store.dirtyRoots();
+                CHECK(std::vector<u32>(d.begin(), d.end()) == std::vector<u32>{w.store.slotOf(Q)});
+                const std::span<const u32> whole = w.store.wholeUploadRoots();
+                std::vector<u32> sorted(whole.begin(), whole.end());
+                std::sort(sorted.begin(), sorted.end());
+                std::vector<u32> expected{w.store.slotOf(P), w.store.slotOf(Q)};
+                std::sort(expected.begin(), expected.end());
+                CHECK(sorted == expected); // not M (motion parent), K (a child) or L (no children); Q once
+                CHECK(whole[0] == w.store.slotOf(Q)); // the dirty roots first
+            }
+            const Sim::Result r = sim.step(w.store, w.ecs, w.all);
+            CHECK(r.bytesOk);
+            if (useWholeRoots || f < 2) {
+                CHECK(r.worldOk);
+            } else {
+                CHECK_FALSE(r.worldOk); // negative control: dirtyRoots() leaves K and G at their placeholders, for good (P stays put)
+            }
+            CHECK(w.verify().empty());
+            w.ecs.endFrame();
+        }
+    }
+}
+
+TEST_CASE("scene store: a rebuild re-sends the motion parent queue even when the new set is empty (F16 closure OIT5 sixth review "
+          "item 6)") {
+    World w;
+    Sim sim;
+    const EntityID M = w.add(1, glm::vec3(0, 3, 0));
+    w.addMotion(M);
+    const EntityID C = w.child(M, 0, glm::vec3(0, 0, 1));
+    w.add(2, glm::vec3(5, 0, 0));
+    w.sync();
+    REQUIRE(w.store.motionParentSlots().size() == 1u); // M with its child: the GPU queue holds M's slot
+    CHECK(sim.step(w.store, w.ecs, w.all).bytesOk);
+    w.ecs.endFrame();
+    // The child goes and, in the same sync, a library material is added: a rebuild (resetState empties the store's copy of the
+    // set first), whose new set is empty as well.  The GPU still holds [M]: the queue must be re-sent.
+    w.ecs.destroyEntity(C);
+    GPUMaterial extra{};
+    extra.roughness = 0.9f;
+    w.scene.addMaterial(extra);
+    w.sync();
+    CHECK(w.store.motionParentSlots().empty());
+    CHECK(w.store.stats().motionParentsChanged);
+    const Sim::Result r = sim.step(w.store, w.ecs, w.all);
+    CHECK(r.bytesOk); // the simulated GPU queue is empty too
+    CHECK(sim.motionParents.empty());
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+    // Steady frame afterwards: nothing re-sent.
+    w.sync();
+    CHECK_FALSE(w.store.stats().motionParentsChanged);
 }
 
 // ===========================================================================
