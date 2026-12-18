@@ -127,6 +127,13 @@
     "build/f16-base*/phosphor": "an F15 base build (build/f16-base*: the pre-F16 reference of a gate's control, e.g. 20a.c5's build/f16-base-41): not an F16 binary",
     "build/f16-patch-cache/*/phosphor": "a patch-run tree ({PHASE}/build/f16-patch-cache/<root>-<patch>/root, built from the HEAD tree with one tools/f16_battery/patches/*.patch applied: a red negative control, or a gateway the product binary lacks such as 20a-denoised-factory.patch): not the HEAD binary under test; rule O7 judges the HEAD builds ({ROOT}/build/release, {ROOT}/build/f16-reference)"
   },
+  "o7_expected_reports": {
+    "rows/06/6.46c.STEPS-14a-d12-measured-ctl/r*/c/report.json": {
+      "o7_expect": "late",
+      "frames": [16, 32, 48],
+      "why": "46c.json STEPS-14a-d12-measured-ctl: the 14a.d12 negative control of the measured judgement puts the scene loads inside the measured window (--switch-sequence 2,4 --switch-every 16 --frames 56) and must break the predicate on gpu_allocations; its twin must allocate on the three switch frames 16, 32, 48 only, each a reallocation of a label the first load allocated (7c 23.2 decision 5)"
+    }
+  },
   "o7_controls": {
     "particles-fog": {
       "fog-at-opaque-depth": {

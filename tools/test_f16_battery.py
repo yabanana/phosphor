@@ -2420,6 +2420,172 @@ class Row24Tests(TmpCase):
 
 
 # --- battery triage 2026-12-03: --step (targeted rerun: rows 0-1, the named steps, their row pauses, only the markers they use) ----------
+class O7Rules7c(TmpCase):
+    """7c 23.2 (orchestrator decisions 1-5 and the --o7-only re-run, 2026-12-18): each rule with its negative controls -- a new label, a
+    wrong count, or the same allocation outside the declared frames stays O7-LATE."""
+
+    def twin(self, name, items, bench=None):
+        """A twin whose log keeps `items` in order: (frame, label[, bytes]) allocations (a label starting `placement heap` is written
+        unquoted, as gpu_memory.cpp does) and plain lines; the report counts the allocations."""
+        folder = self.dir / "t7" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        lines, n = [], 0
+        for item in items:
+            if isinstance(item, str):
+                lines.append(item)
+                continue
+            n += 1
+            frame, label, size = (*item, 64) if len(item) == 2 else item
+            text = f"{label} {size} bytes" if label == "placement heap" else f"Buffers '{label}' {size} bytes"
+            lines.append(f"[INFO] [t] gpu_memory.cpp:170: GPU allocation {n} (frame {frame}): {text}")
+        report = folder / "report.o7.json"
+        report.write_text(json.dumps({"gpu_allocations": n, **({"bench": bench} if bench else {})}))
+        Path(f16_o7_shim.twin_log(report)).write_text("\n".join([*lines, "EXIT 0"]) + "\n")
+        return fb.o7_twin_verdict(report, f16_o7_shim.twin_log(report))
+
+    WINDOW = [(0, "A"), (1, "B")]
+    GATE = "TRANSPARENCY-GATE held-frames 0 | applies 1 | applied-absent-frames 0 | uncovered-blend-frames 0 | activation-allocations {}"
+
+    @staticmethod
+    def toggles(*frames):
+        return [f"[INFO] [t] engine.cpp:1613: Bench toggle (frame {f})" for f in frames]
+
+    @staticmethod
+    def listed(*pairs):
+        return [f"TRANSPARENCY-ACTIVATION frame {f} | allocations {n} | measured 1" for f, n in pairs]
+
+    def test_every_listed_activation_with_its_own_toggle(self):
+        first = [(149, "Transparency counters")]
+        grow = [(300, "Meshlet transparent order ICB"), (300, "Meshlet transparent order ICB")]
+        got = {
+            "later": self.twin("later", [*self.WINDOW, *first, *grow, *self.toggles(149, 300), *self.listed((149, 1), (300, 2)), self.GATE.format(3)]),
+            # negatives: the listing counts 3, the frame allocates 2; a label no activation allocates; no toggle of its own on frame 300
+            "count": self.twin("count", [*self.WINDOW, *first, *grow, *self.toggles(149, 300), *self.listed((149, 1), (300, 3)), self.GATE.format(4)]),
+            "foreign": self.twin("foreign", [*self.WINDOW, *first, grow[0], (300, "Hi-Z history"), *self.toggles(149, 300),
+                                             *self.listed((149, 1), (300, 2)), self.GATE.format(3)]),
+            "no-toggle": self.twin("no-toggle", [*self.WINDOW, *first, *grow, *self.toggles(149), *self.listed((149, 1), (300, 2)), self.GATE.format(3)]),
+        }
+        self.assertEqual({k: v[0] for k, v in got.items()}, {"later": "O7-ACTIVATION", "count": "O7-LATE", "foreign": "O7-LATE", "no-toggle": "O7-LATE"})
+        self.assertIn("later listed activations (own toggle, exact count): frame 300: Meshlet transparent order ICB x2", got["later"][1])
+        # decision 5 stays: the blend-gate-off control's T1+1 transient heap (listed, no toggle of its own) is outside the first activation
+        facts = {}
+        report = self.dir / "t7" / "gate-off" / "report.o7.json"
+        self.twin("gate-off", [*self.WINDOW, (119, "Transparency counters"), (120, "Transient heap"), *self.toggles(119, 239),
+                               *self.listed((119, 1), (120, 1)), self.GATE.format(2).replace("applied-absent-frames 0", "applied-absent-frames 1")])
+        verdict = fb.o7_twin_verdict(report, f16_o7_shim.twin_log(report), facts=facts)
+        self.assertEqual(verdict[0], "O7-LATE")
+        self.assertEqual(facts["outside"], [(120, "Transient heap")])
+
+    def test_lobe_guide_and_its_placement_heaps_inside_a_counted_activation(self):
+        guide = [(29, "placement heap"), (29, "Lobe guide")] * 3
+        got = {"counted": self.twin("counted", [*self.WINDOW, *guide, *self.toggles(29), *self.listed((29, 6)), self.GATE.format(6)]),
+               "miscounted": self.twin("miscounted", [*self.WINDOW, *guide, *self.toggles(29), *self.listed((29, 3)), self.GATE.format(3)])}
+        self.assertEqual({k: v[0] for k, v in got.items()}, {"counted": "O7-ACTIVATION", "miscounted": "O7-LATE"})
+        self.assertIn("6 allocation(s) inside it, the listing counts 3", got["miscounted"][1])
+
+    def test_first_gpu_scene_check_readbacks(self):
+        check = lambda f: f"GPU-SCENE frame {f} | slots 610 | instances ok (0)"   # noqa: E731
+        readbacks = [(10, "Scene check instances"), (10, "Scene check visible")]
+        got = {"first": self.twin("first", [*self.WINDOW, *readbacks, check(9), check(19)]),
+               # negatives: a later check allocating again, an unrelated label on the check frame
+               "later": self.twin("later", [*self.WINDOW, *readbacks, check(9), (20, "Scene check instances"), check(19)]),
+               "foreign": self.twin("foreign", [*self.WINDOW, *readbacks, (10, "Hi-Z history"), check(9)])}
+        self.assertEqual({k: v[0] for k, v in got.items()}, {"first": "O7-CHECK", "later": "O7-LATE", "foreign": "O7-LATE"})
+        self.assertIn("LATE: frame 20: Scene check instances", got["later"][1])
+
+    def test_scripted_edits_own_reallocations_only(self):
+        probe = "Full static scene probe slots"
+        unroute = "ROUTE-LATE declared unroute-frame 20"
+        reload = "Shaders reloaded: generation 1, 143 pipelines swapped"
+        decal = "Decal validation: decal-attached-orphan-reuse"
+        rig = "RT-PROXY-TRANSITION emissive mesh 2 applied 1 promoted 1 forced_full 1 | PASS"
+        promote = "RT: material assignment promotes protected meshes to full geometry"
+        rt = [(0, "RT BLAS"), (0, "RT readback"), (0, "Depth (memoryless)", 0), (1, "RT compacted BLAS")]
+        reloaded = [promote, (8, "RT BLAS"), (9, "RT compacted BLAS"), (9, "Depth (memoryless)", 0), (12, "RT readback")]
+        got = {
+            "unroute": self.twin("unroute", [(0, probe), (1, "B"), unroute, (20, probe)]),
+            "unroute-new": self.twin("unroute-new", [(0, probe), (1, "B"), unroute, (20, "New table")]),
+            "unroute-outside": self.twin("unroute-outside", [(0, probe), (1, "B"), unroute, (23, probe)]),
+            "reload": self.twin("reload", [(0, "IFT"), (1, "B"), reload, (7, "IFT"), (9, "IFT")]),
+            "reload-outside": self.twin("reload-outside", [(0, "IFT"), (1, "B"), reload, (7, "IFT"), (10, "IFT")]),
+            "decal": self.twin("decal", [(0, "Scene instances"), (1, "RT TLAS"), (61, "Scene instances"), (63, "RT TLAS")], bench=decal),
+            "decal-outside": self.twin("decal-outside", [(0, "Scene instances"), (1, "RT TLAS"), (61, "Scene instances"), (64, "RT TLAS")], bench=decal),
+            "decal-other-bench": self.twin("decal-other-bench", [(0, "Scene instances"), (1, "B"), (61, "Scene instances")], bench="Decal validation: x"),
+            "proxy": self.twin("proxy", [rig, *rt, (2, "Depth (memoryless)", 0), *reloaded, (9, "Graph memoryless", 0)]),
+            "proxy-new": self.twin("proxy-new", [rig, *rt, *reloaded, (9, "Graph memoryless", 64)]),
+            "proxy-outside": self.twin("proxy-outside", [rig, *rt, *reloaded, (13, "RT readback")]),
+            "promote-without-rig": self.twin("promote-without-rig", [*rt, *reloaded]),
+        }
+        self.assertEqual({k: v[0] for k, v in got.items()},
+                         {"unroute": "O7-EDIT", "unroute-new": "O7-LATE", "unroute-outside": "O7-LATE", "reload": "O7-EDIT",
+                          "reload-outside": "O7-LATE", "decal": "O7-EDIT", "decal-outside": "O7-LATE", "decal-other-bench": "O7-LATE", "proxy": "O7-EDIT",
+                          "proxy-new": "O7-LATE", "proxy-outside": "O7-LATE", "promote-without-rig": "O7-LATE"})
+        self.assertIn("route unroute frame 20 frames 20-22): frame 20: Full static scene probe slots", got["unroute"][1])
+        self.assertIn("proxy-transition RT reload frame 8, compaction 9 frames 8-12", got["proxy"][1])
+        self.assertIn("LATE: frame 9: Graph memoryless", got["proxy-new"][1])
+        self.assertIn("LATE: frame 13: RT readback", got["proxy-outside"][1])
+        for name, verdict in got.items():
+            self.assertEqual(verdict[0] in fb.FAIL_CLASSES, verdict[0] == "O7-LATE", name)
+
+    def test_declared_expected_late_report(self):
+        name = "rows/06/6.46c.X-ctl/r*/c/report.json"
+        specs = {name: {"o7_expect": "late", "frames": [16, 32], "why": "loads inside the measured window"}}
+        covers = [self.dir / "rows/06/6.46c.X-ctl/r1/c/report.json"]
+        base = {"out": self.dir}
+
+        def judged(label, items):
+            facts = {}
+            self.twin(label, items)
+            report = self.dir / "t7" / label / "report.o7.json"
+            return fb.o7_expected_report(fb.o7_twin_verdict(report, f16_o7_shim.twin_log(report), facts=facts), covers, specs, base, facts)
+
+        loads = [(0, "Indices"), (1, "Mesh infos")]
+        got = {"pinned": judged("pinned", [*loads, (16, "Indices"), (32, "Indices"), (32, "Mesh infos")]),
+               # negatives: a missing switch frame, a label the first load never allocated, a twin that stopped failing
+               "frames": judged("frames", [*loads, (16, "Indices")]),
+               "new": judged("new", [*loads, (16, "Indices"), (32, "Other")]),
+               "window": judged("window", loads)}
+        self.assertEqual({k: v[0] for k, v in got.items()}, {"pinned": "O7-EXPECTED-LATE", "frames": "O7-CONTROL-BROKEN",
+                                                             "new": "O7-CONTROL-BROKEN", "window": "O7-CONTROL-BROKEN"})
+        self.assertIn("loads inside the measured window", got["pinned"][1])
+        facts = {}
+        report = self.dir / "t7" / "pinned" / "report.o7.json"
+        plain = fb.o7_twin_verdict(report, f16_o7_shim.twin_log(report), facts=facts)
+        self.assertEqual(fb.o7_expected_report(plain, [self.dir / "rows/06/other/r1/report.json"], specs, base, facts), plain)   # not named
+        # rows.json: the real declaration loads; malformed ones are refused
+        data = fb.ManifestData()
+        self.assertEqual(fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_expected_reports": specs})["o7_expected_reports"], specs)
+        self.assertEqual(data.problems, [])
+        for bad in ({name: {**specs[name], "frames": []}}, {name: {**specs[name], "frames": [32, 16]}}, {name: {**specs[name], "frames": [1]}},
+                    {name: {**specs[name], "o7_expect": "none"}}, {"x/" + name: specs[name]}, {name: {"o7_expect": "late", "frames": [16]}}):
+            data = fb.ManifestData()
+            fb._read_rows(data, {"schema": fb.SUPPORT_SCHEMAS["rows.json"], "o7_expected_reports": bad})
+            self.assertTrue(any("o7_expected_reports" in problem for problem in data.problems), bad)
+        real = fb.load_manifest(Path(fb.__file__).parent / "f16_battery").o7_expected_reports
+        self.assertEqual(real["rows/06/6.46c.STEPS-14a-d12-measured-ctl/r*/c/report.json"]["frames"], [16, 32, 48])
+
+    def test_o7_only_links_the_other_jobs_to_the_previous_run(self):
+        previous, folder = self.dir / "r1", self.dir / "r2"
+        jobs = [fb.O7Job("pyr", "script", "pyr", ["zsh", "x.sh", "/s", str(folder / "pyr"), "r"]),
+                fb.O7Job("pyr", "script", "pyr", ["zsh", "x.sh", "/s", str(folder / "pyr" / "control-c"), "r", "--control", "c"]),
+                fb.O7Job("pyr@apple9", "script", "family-apple9/pyr@apple9", ["zsh", "x.sh", "/s", str(folder / "family-apple9/pyr@apple9"), "r"]),
+                fb.O7Job("decal", "script", "decal", ["zsh", "x.sh", "/s", str(folder / "decal"), "r"]),
+                fb.O7Job("c1", "command", "cmd/aaa", ["/b/phosphor"]), fb.O7Job("c2", "command", "cmd/bbb", ["/b/phosphor"]),
+                fb.O7Job("base", "listed", "", [], why="a base binary")]
+        for sub in ("pyr", "family-apple9/pyr@apple9", "decal", "cmd/aaa", "cmd/bbb"):
+            (previous / sub).mkdir(parents=True)
+        seeded, source = fb.o7_seed_jobs(jobs, ("pyr", "*/pyr@*", "cmd/bbb"), previous, folder)
+        self.assertEqual((seeded, source), ({4, 5}, previous))
+        self.assertEqual(os.readlink(folder / "decal"), str(previous / "decal"))
+        self.assertEqual(os.readlink(folder / "cmd" / "aaa"), str(previous / "cmd" / "aaa"))
+        for sub in ("pyr", "family-apple9/pyr@apple9", "cmd/bbb"):   # re-run: not linked
+            self.assertFalse((folder / sub).exists() or (folder / sub).is_symlink(), sub)
+        with self.assertRaises(fb.UsageError):
+            fb.o7_seed_jobs(jobs, ("pyr-typo",), previous, self.dir / "r3")
+        with self.assertRaises(fb.UsageError):
+            fb.o7_seed_jobs(jobs, ("pyr",), None, self.dir / "r4")
+
+
 class StepFilter(unittest.TestCase):
     def test_selected_rows_follow_the_steps(self):
         self.assertEqual(fb.selected_rows(fb.Options(rows=(1,), steps=("6.14a.e9", "13.2"))), [0, 1, 6, 13])
