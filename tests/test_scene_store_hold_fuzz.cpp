@@ -61,6 +61,7 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <map>

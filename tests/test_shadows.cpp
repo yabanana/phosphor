@@ -4,6 +4,7 @@
 #include "renderer/cull_math.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/visibility_math.h"
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>

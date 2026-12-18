@@ -34,6 +34,7 @@
 
 #include "null_texture_manager.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <fstream>

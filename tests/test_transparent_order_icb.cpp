@@ -13,6 +13,7 @@
 #include "renderer/meshlet_layout.h"
 #include "renderer/transparent_order_math.h"
 
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
