@@ -286,7 +286,6 @@ inline F17ParseResult parseF17Option(std::string_view arg, F17ArgReader& reader,
 }
 
 
-inline bool validateF17Options(const LaunchOptions&, std::string&) { return true; }
 
 /// Capture signal by name: the eight names -> 21...28; the four "post-before-" words -> 256 + effect id (resolved by applyF17Implications).
 inline std::optional<u32> f17CaptureSignalId(std::string_view name) {
@@ -384,6 +383,104 @@ inline void applyF17Implications(LaunchOptions& out) {
     if (anyEffect(out.postSettings) || out.postFixture != PostFixture::None || out.postReference != PostReference::None ||
         out.debugPostView != PostDebugView::None || !out.debugPostCorrupt.empty())
         out.post = true;
+}
+
+/// Every "refused when" row of the F17 options (numbers 1-21 and 23-35; 22 is vacant: a reference with --settled-reference is
+/// refused by the launcher's own rule or by row 12), then the safety net validatePostSettings. Runs last in parseLaunchOptions.
+inline bool validateF17Options(const LaunchOptions& o, std::string& error) {
+    const PostSettings& s = o.postSettings;
+    const bool ref = o.postReference != PostReference::None;
+    const bool script = o.lensFocusScriptFrames != 0;
+    constexpr float kPi = 3.14159265358979323846f;
+    const float fLen = lensFocalLength(o.fovYDegrees * kPi / 180.0f, s.lens.sensorHeight);
+    const bool displayOn = !s.grade.lutPath.empty() || s.lensEffects.chromaticStrength > 0.0f || s.lensEffects.vignetteStrength > 0.0f;
+    const u32 sig = o.captureLinearSignal;
+    const auto refuse = [&](const std::string& text) {
+        error = text;
+        return false;
+    };
+
+    if (!script && !(s.lens.focusDistance > fLen))
+        return refuse("--lens-focus-distance must exceed the focal length of --fov-y and --lens-sensor-height (" + f17_detail::formatNumber(fLen) + " m)");
+    if (script && (!(o.lensFocusScriptStart > fLen) || !(o.lensFocusScriptEnd > fLen)))
+        return refuse("--lens-focus-script: start and end must exceed the focal length of --fov-y and --lens-sensor-height (" + f17_detail::formatNumber(fLen) + " m)");
+    if (script && o.lensFocusGiven) return refuse("--lens-focus-script and --lens-focus-distance exclude each other");
+    if (script && !(o.fixedTimestep && o.benchmark())) return refuse("--lens-focus-script requires --fixed-timestep and --frames");
+    if (s.grade.evMin >= s.grade.evMax) return refuse("--grade-ev-min must be below --grade-ev-max");
+    if (o.fovYGiven && o.corpusRig) return refuse("--fov-y cannot be combined with --corpus-rig (the rig frames its scene with its own field of view)");
+    if (s.bloom.dirtIntensity > 0.0f && s.bloom.dirtPath.empty()) return refuse("--bloom-dirt-intensity above 0 requires --bloom-dirt");
+    if (!s.bloom.dirtPath.empty() && !s.bloom.enabled) return refuse("--bloom-dirt requires --bloom on");
+    if (!o.postScene.empty() && (!o.bench || *o.bench != 1 || !o.materialScene.empty() || !o.lightingScene.empty() || !o.reflectionScene.empty()))
+        return refuse("--post-scene requires --bench 2 and no other scenario fixture");
+    if (!o.postScene.empty() && o.postFixture != PostFixture::None) return refuse("--post-scene and --post-fixture exclude each other");
+    if (o.postFixture != PostFixture::None && ref) return refuse("--post-fixture and --post-reference exclude each other (a fixture has only its numpy reference)");
+    if (ref && o.temporalUpscale) return refuse("--post-reference cannot be combined with --upscaler temporal");
+    if (ref && o.lightingDenoise == LightingDenoiseMode::MetalFX) return refuse("--post-reference cannot be combined with --lighting-denoise metalfx");
+    if (ref && !o.fixedTimestep) return refuse("--post-reference requires --fixed-timestep");
+    if (ref && o.warmup != 0) return refuse("--post-reference requires --warmup 0");
+    if (ref && !o.benchmark()) return refuse("--post-reference requires --frames");
+    if (ref && o.temporalViews != 1) return refuse("--post-reference requires --temporal-views 1");
+    if (ref && (o.dynamicResolution || o.resolutionScript != 0))
+        return refuse("--post-reference cannot be combined with --dynamic-resolution or --resolution-script");
+    if (ref && o.autoExposure) return refuse("--post-reference cannot be combined with --auto-exposure");
+    if (o.postReference == PostReference::Lens && s.dof.enabled) return refuse("--post-reference lens cannot be combined with --dof on");
+    if (o.postReference == PostReference::Shutter && s.motionBlur.enabled) return refuse("--post-reference shutter cannot be combined with --motion-blur on");
+    // Number 22 is vacant (see the ticket).
+    if (ref && o.postReferenceSamples != 0 && o.frames % o.postReferenceSamples != 0)
+        return refuse("--post-reference: --frames must be a multiple of the sample count " + std::to_string(o.postReferenceSamples));
+    if ((o.debugPostView == PostDebugView::Coc || o.debugPostView == PostDebugView::DofNear || o.debugPostView == PostDebugView::DofFar) && !s.dof.enabled)
+        return refuse("--debug-post-view requires --dof on");
+    if ((o.debugPostView == PostDebugView::BlurVector || o.debugPostView == PostDebugView::BlurTiles) && !s.motionBlur.enabled)
+        return refuse("--debug-post-view requires --motion-blur on");
+    if (o.debugPostView == PostDebugView::BloomLevel && (!s.bloom.enabled || o.debugPostViewLevel >= s.bloom.levels))
+        return refuse("--debug-post-view bloom-level:<n> requires --bloom on and n below --bloom-levels");
+    if (sig == f17::capture::kChainInput && !f17ChainRequested(o))
+        return refuse("--capture-linear-signal post-input requires at least one post effect, fixture or reference");
+    if ((sig == f17::capture::kAfterDof || sig == f17::capture::kCoc) && !s.dof.enabled)
+        return refuse("--capture-linear-signal " + std::string(f17CaptureSignalName(sig)) + " requires --dof on");
+    if ((sig == f17::capture::kAfterMotionBlur || sig == f17::capture::kBlurVector || sig == f17::capture::kBlurTileMax) && !s.motionBlur.enabled)
+        return refuse("--capture-linear-signal " + std::string(f17CaptureSignalName(sig)) + " requires --motion-blur on");
+    if (sig == f17::capture::kAfterBloom && !s.bloom.enabled) return refuse("--capture-linear-signal post-bloom requires --bloom on");
+    if (sig == f17::capture::kAfterDisplayOps && !displayOn)
+        return refuse("--capture-linear-signal post-display requires --grade-lut, --chromatic-aberration or --vignette");
+    if ((sig == f17::capture::kCoc || sig == f17::capture::kBlurVector || sig == f17::capture::kBlurTileMax) && o.debugPostView != PostDebugView::None &&
+        o.debugPostView != f17DebugViewOfSignal(sig))
+        return refuse("--capture-linear-signal " + std::string(f17CaptureSignalName(sig)) + " needs the view " +
+                      f17DebugViewName(f17DebugViewOfSignal(sig)) + ", not --debug-post-view " + f17DebugViewName(o.debugPostView));
+    if (sig >= f17::kCaptureBeforeBase) {
+        const u32 effect = sig - f17::kCaptureBeforeBase;
+        const char* option = effect == f17::capture::kAfterDof          ? "--dof"
+                             : effect == f17::capture::kAfterMotionBlur ? "--motion-blur"
+                             : effect == f17::capture::kAfterBloom      ? "--bloom"
+                                                                        : "--grade-lut";
+        return refuse(std::string("--capture-linear-signal post-before-... requires the effect to be on: ") + option);
+    }
+    if (!o.debugPostCorrupt.empty()) {
+        using Needs = f17::corrupt::Needs;
+        if (const f17::corrupt::Corruption* c = f17::corrupt::findCorruption(o.debugPostCorrupt)) {
+            const char* option = nullptr;
+            switch (c->needs) {
+            case Needs::Nothing: break;
+            case Needs::Fixture: if (o.postFixture == PostFixture::None) option = "--post-fixture"; break;
+            case Needs::Bloom: if (!s.bloom.enabled) option = "--bloom"; break;
+            case Needs::Dof: if (!s.dof.enabled) option = "--dof"; break;
+            case Needs::MotionBlur: if (!s.motionBlur.enabled) option = "--motion-blur"; break;
+            case Needs::Chromatic: if (!(s.lensEffects.chromaticStrength > 0.0f)) option = "--chromatic-aberration"; break;
+            case Needs::Vignette: if (!(s.lensEffects.vignetteStrength > 0.0f)) option = "--vignette"; break;
+            case Needs::Grain: if (!(s.lensEffects.grainStrength > 0.0f)) option = "--grain"; break;
+            case Needs::Lut: if (s.grade.lutPath.empty()) option = "--grade-lut"; break;
+            case Needs::Fused: if (!s.fused) option = "--post-chain"; break;
+            }
+            if (option != nullptr)
+                return refuse("--debug-post-corrupt " + o.debugPostCorrupt + " requires " + option);
+        }
+    }
+    if (o.debugDisplayHeadroom != 0.0f && (o.displayOutput == 0 || !o.post))
+        return refuse("--debug-display-headroom requires --output edr or auto");
+
+    PostSettings checked = s;
+    if (script) checked.lens.focusDistance = o.lensFocusScriptStart;
+    return validatePostSettings(checked, o.fovYDegrees * kPi / 180.0f, error);
 }
 
 } // namespace phosphor

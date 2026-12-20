@@ -1608,6 +1608,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (core/launch_options_f16.cpp).
     if (!validateF16Options(out, error)) return false;
+    if (!validateF17Options(out, error)) return false;
     return true;
 }
 
