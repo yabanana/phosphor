@@ -3,6 +3,8 @@
 #include "core/oit_order.h"
 #include "core/types.h"
 #include "renderer/gpu_types.h"
+#include "renderer/f17_names.h"
+#include "renderer/post/post_settings.h"
 
 #include <optional>
 #include <string>
@@ -332,6 +334,42 @@ namespace phosphor {
 //   --rt-probe primary|shadow|ao|diffuse    per-ray traversal measurement
 //                      RT settings require --rt on; synthetic graph scenarios,
 //                      memory-stress and transient-only tests cannot use RT.
+//   F17 (ticket 03a: parsing and refusals only; every effect is off by default and an option that turns one on implies --post):
+//   --post-chain explicit|fused  F17: how the post effects are scheduled (default explicit)
+//   --post-fixture none|impulse|edge|focus-chart|motion-bars|gamut-chart|impulse-sweep  F17: synthetic scene signals replace the scene (default none)
+//   --post-scene <name>  F17: named scene of bench 2: dof-pane, dof-occluders, mb-object, mb-camera, mb-spin, mb-disocclusion, mb-cut, mb-paused, mb-transparent or grade-rig
+//   --post-reference none|lens:<n>|shutter:<n>  F17: accumulation reference of n sub-frames per frame, 2 <= n <= 1024 (default none)
+//   --fov-y <deg>  F17: vertical field of view of the camera, 1 < v < 150 (default 60)
+//   --lens-sensor-height <mm>  F17: sensor height in millimetres, 0 < v <= 100 (default 24)
+//   --lens-f-number <n>  F17: lens aperture number, 0.5 <= v <= 64 (default 2.8)
+//   --lens-focus-distance <m>  F17: focus distance along the view axis in metres, above the focal length (default 3)
+//   --lens-focus-script <start>:<end>:<frames>  F17: focus distance in metres moving linearly over frames steps, then held (needs --fixed-timestep and --frames)
+//   --lens-blades <n>  F17: aperture blades, 0 = circular or 3 <= n <= 16 (default 0)
+//   --lens-blade-rotation <deg>  F17: rotation of the aperture polygon in degrees (default 0)
+//   --bloom on|off  F17: bloom (default off)
+//   --bloom-strength <v>  F17: bloom strength, 0 <= v <= 1 (default 0.04)
+//   --bloom-levels <n>  F17: bloom pyramid levels, 1 <= n <= 8 (default 6)
+//   --bloom-dirt <file>  F17: lens dirt texture of the bloom (needs --bloom on; default none)
+//   --bloom-dirt-intensity <v>  F17: lens dirt intensity, 0 <= v <= 16 (needs --bloom-dirt; default 0)
+//   --dof on|off  F17: depth of field (default off)
+//   --dof-max-radius <px>  F17: largest circle of confusion radius in output pixels, 1 <= v <= 64 (default 32)
+//   --motion-blur on|off  F17: motion blur (default off)
+//   --motion-blur-shutter <v>  F17: shutter as a fraction of the frame time, 0 < v <= 1 (default 0.5)
+//   --motion-blur-max-radius <px>  F17: half-spread R of the motion blur, output pixels (vector clamped to 2R, tile R), default 32
+//   --motion-blur-samples <n>  F17: samples along the blur vector, 4 <= n <= 32 (default 12)
+//   --grade-lut <file>  F17: .cube look table of the grade (default none)
+//   --grade-ev-min <stops>  F17: lowest exposure of the grade in stops about 0.18 (default -12)
+//   --grade-ev-max <stops>  F17: highest exposure of the grade in stops about 0.18 (default 12)
+//   --chromatic-aberration <v>  F17: chromatic aberration strength, 0 <= v <= 1 (default 0)
+//   --vignette <v>  F17: vignette strength, 0 <= v <= 1 (default 0)
+//   --grain <v>  F17: film grain strength, 0 <= v <= 1 (default 0)
+//   --grain-seed <n>  F17: film grain seed (default 0)
+//   --debug-post-view none|coc|dof-near|dof-far|blur-vector|blur-tiles|bloom-level:<n>  F17: show an intermediate of the chain (default none)
+//   --debug-post-corrupt <name>  F17: negative control: one named corruption of a stage that must be on (closed list of f17::corrupt)
+//   --debug-display-headroom <h>  F17: force the display headroom the tone map receives, 1 <= h <= 16 (needs --output edr or auto)
+//   --capture-linear-signal post-input|post-dof|post-motion-blur|post-bloom|post-coc|post-blur-vector|post-blur-tiles|post-display
+//                      F17: ids 21-28 of the linear capture; post-before-dof|post-before-motion-blur|post-before-bloom|post-before-display
+//                      resolve to the signal before that effect in the same run
 //
 // Arguments not starting with "--" are ignored: macOS may add its own
 // (e.g. -NSDocumentRevisionsDebugMode when launched from Xcode).
@@ -699,6 +737,24 @@ struct LaunchOptions {
     u32                   captureLinearLevel = 0;                       // --capture-linear-level N (with --capture-linear-signal opaque-pyramid)
     bool                  debugTransmissionRoute = true;                // --debug-transmission-route on|off
     // F16 options (ticket 03) end
+    // F17 options (ticket 03a) begin
+    // Parsing and refusals only (core/launch_options_f17.h); the behaviour behind each field belongs to its first user's ticket.
+    PostSettings  postSettings;                         // every effect setting, the two file paths included (ticket 04)
+    PostFixture   postFixture = PostFixture::None;      // --post-fixture
+    std::string   postScene;                            // --post-scene <name>, empty = none (bench of ticket 08c)
+    PostReference postReference = PostReference::None;  // --post-reference none|lens:<n>|shutter:<n>
+    u32           postReferenceSamples = 0;             // the <n> of --post-reference (0 with none)
+    float         fovYDegrees = 60.0f;                  // --fov-y (applied to the camera by ticket 07b)
+    bool          fovYGiven = false;
+    bool          lensFocusGiven = false;               // --lens-focus-distance was given
+    u32           lensFocusScriptFrames = 0;            // --lens-focus-script <start>:<end>:<frames>; 0 = no script
+    float         lensFocusScriptStart = 0.0f;          // metres
+    float         lensFocusScriptEnd = 0.0f;            // metres
+    PostDebugView debugPostView = PostDebugView::None;  // --debug-post-view
+    u32           debugPostViewLevel = 0;               // the <n> of bloom-level:<n>
+    std::string   debugPostCorrupt;                     // --debug-post-corrupt <name>, empty = none; always a name of f17::corrupt
+    float         debugDisplayHeadroom = 0.0f;          // --debug-display-headroom <h>; 0 = not forced (applied by ticket 07b)
+    // F17 options (ticket 03a) end
 
     [[nodiscard]] bool benchmark() const { return frames > 0; }
 };
