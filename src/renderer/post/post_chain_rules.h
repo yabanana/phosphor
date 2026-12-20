@@ -142,7 +142,22 @@ inline u32 postCaptureSlot(const PostChainPlan& plan, u32 stage) {
 struct PostPreExposureRefs { rg::TextureRef color, unitExposure; };
 inline PostPreExposureRefs addPostPreExposurePass(rg::RenderGraph& graph, const PostChainPlan& plan, rg::TextureRef source,
                                                   rg::TextureRef exposure, rg::ExecuteFn execute) {
-    return PostPreExposureRefs{};
+    PostPreExposureRefs refs;
+    if (!plan.preExposurePass) return refs;
+    graph.addPass(
+        std::string(f17::pass::kPreExposure), rg::PassType::Compute,
+        [&](rg::PassBuilder& b) {
+            b.read(source, rg::Usage::ShaderRead, rg::StageDispatch);
+            b.read(exposure, rg::Usage::ShaderRead, rg::StageDispatch);
+            refs.color = b.createTexture("Post pre-exposed HDR", {plan.colorFormat, plan.colorWidth, plan.colorHeight});
+            refs.color = b.write(refs.color, rg::Usage::ShaderWrite, rg::StageDispatch);
+            // "Post unit exposure" holds 1.0: Display tone map multiplies by it when the chain ran (D18 as amended).
+            refs.unitExposure = b.createTexture("Post unit exposure", {rg::Format::R16Float, 1, 1});
+            refs.unitExposure = b.write(refs.unitExposure, rg::Usage::ShaderWrite, rg::StageDispatch);
+            b.setProfileShaders("post_pre_exposure");
+        },
+        std::move(execute));
+    return refs;
 }
 
 struct PostFrameFacts {
