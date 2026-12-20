@@ -53,11 +53,11 @@
   {
    "id": "f17_31_msl_shutter",
    "level": "L0",
-   "mutant": "declare shutterSampleOffset outside namespace phosphor: the Metal compiler stops with an error that names u32"
+   "mutant": "declare shutterSampleOffset outside namespace phosphor: the Metal compiler stops with an error that names u32 (the host build also stops: src/core/types.h declares u32 inside namespace phosphor)"
   }
  ],
  "gates": [],
- "state": "reviewed",
+ "state": "frozen",
  "anchors": [
   {
    "file": "tests/f16/23.cmake",
@@ -105,9 +105,9 @@ the frame time measured from the frame time itself, with the shutter interval ce
     the sample positions here goes back to both tickets.
   - `POST_FN float shutterStratumWidth(u32 count, float shutterFraction)` returns `shutterFraction / float(count)`; it returns
     `0.0f` when `count == 0`.
-- Reference values, computed by `python3 -c "print([0.5*((i+0.5)/4-0.5) for i in range(4)])"` →
+- Reference values, computed by `python3 -I -c "print([0.5*((i+0.5)/4-0.5) for i in range(4)])"` →
   `[-0.1875, -0.0625, 0.0625, 0.1875]` (count 4, shutter 0.5), and by
-  `python3 -c "print(0.5*(0.5/64-0.5), 0.5*(63.5/64-0.5), 0.5/64)"` → `-0.24609375 0.24609375 0.0078125` (count 64, shutter 0.5:
+  `python3 -I -c "print(0.5*(0.5/64-0.5), 0.5*(63.5/64-0.5), 0.5/64)"` → `-0.24609375 0.24609375 0.0078125` (count 64, shutter 0.5:
   first offset, last offset, stratum width). All of these are exact binary fractions, so the tests compare them with `==`.
   For count 5 and shutter 0.5 the middle offset (index 2) is exactly 0.
 
@@ -117,7 +117,8 @@ the frame time measured from the frame time itself, with the shutter interval ce
   `return 1.0f;` (a constant that no case accepts). Write `tests/f17/test_shutter_sampling.cpp` with the four doctest cases of
   the JSON block and `tests/f17/31.cmake` with the single line `f17_add_doctest(31 test_shutter_sampling.cpp)` (helper of
   ticket 02: it adds the source to `phosphor_tests` and registers ctest `f17_31_doctest`). Case contents:
-  1. symmetric: for every (count, shutter) in {1, 4, 5, 64} × {0.5f, 1.0f} and every `index`, check
+  1. symmetric: for every (count, shutter) in {1, 4, 5, 64} × {0.5f, 1.0f} and every `index` in `0 … count - 1` (loop variables
+     `u32`; count is never 0 here, so `count - 1 - index` does not wrap), check
      `shutterSampleOffset(index, count, s) == -shutterSampleOffset(count - 1 - index, count, s)`; check
      `shutterSampleOffset(2, 5, 0.5f) == 0.0f`.
   2. span: check the four literals of count 4 above with `==`; for count in {4, 64} and shutter 0.5 check
