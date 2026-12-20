@@ -289,47 +289,94 @@ def load_cube(path):
 
 
 def aces(x):
-    return numpy.zeros(numpy.shape(x))
+    x = numpy.maximum(_float(x), 0)
+    return numpy.clip(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0, 1)
 
 
 def tone_map(x, headroom):
-    return numpy.zeros(numpy.shape(x))
+    x = _float(x)
+    m = aces(x)
+    if headroom > 1:
+        h = numpy.maximum(x - 1, 0)
+        m = m + (headroom - 1) * h / (h + headroom)
+    return numpy.clip(m, 0, headroom)
 
 
 def srgb8(d):
-    return numpy.zeros(numpy.shape(d), dtype=numpy.int64)
+    d = numpy.clip(numpy.asarray(d, dtype=numpy.float64), 0.0, 1.0)
+    e = numpy.where(d <= 0.0031308, 12.92 * d, 1.055 * d ** (1.0 / 2.4) - 0.055)
+    return numpy.floor(255.0 * e + 0.5).astype(numpy.int64)
 
 
 def srgb_decode(code):
-    return numpy.zeros(numpy.shape(code))
+    c = numpy.asarray(code, dtype=numpy.float64) / 255.0
+    return numpy.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def _checked(a, b, mask):
+    """Both arrays and the mask broadcast to the shape of the arrays; refuses anything that would measure nothing."""
+    a, b = numpy.asarray(a), numpy.asarray(b)
+    if a.shape != b.shape:
+        raise ValueError(f"shape mismatch {a.shape} != {b.shape}")
+    if a.size == 0:
+        raise ValueError("empty arrays")
+    if mask is None:
+        return a, b, numpy.ones(a.shape, dtype=bool)
+    mask = numpy.asarray(mask)
+    if mask.dtype != bool:
+        raise ValueError("a mask is a boolean array")
+    if mask.shape == a.shape[:-1] and mask.shape != a.shape:
+        mask = numpy.broadcast_to(mask[..., None], a.shape)
+    if mask.shape != a.shape:
+        raise ValueError(f"mask shape {mask.shape} does not fit {a.shape}")
+    if not mask.any():
+        raise ValueError("empty mask")
+    return a, b, mask
 
 
 def rel(a, b, mask=None):
-    return 0.0
+    a, b, mask = _checked(a, b, mask)
+    a, b = a.astype(numpy.float64), b.astype(numpy.float64)
+    return float(numpy.max((numpy.abs(a - b) / numpy.maximum(numpy.abs(b), E0))[mask]))
 
 
 def amp(a, b):
-    return 0.0
+    a, b, _ = _checked(a, b, None)
+    a, b = a.astype(numpy.float64), b.astype(numpy.float64)
+    span = float(b.max() - b.min())
+    if span == 0.0:
+        raise ValueError("b is constant")
+    return float(numpy.max(numpy.abs(a - b)) / span)
 
 
 def codes(a, b, mask=None):
-    return 0
+    a, b, mask = _checked(a, b, mask)
+    return int(numpy.max(numpy.abs(a.astype(numpy.int64) - b.astype(numpy.int64))[mask]))
 
 
 def count(a, b):
-    return 0
+    a, b, _ = _checked(a, b, None)
+    return int(numpy.count_nonzero(numpy.any(a != b, axis=-1)))
 
 
 def record(gate, command, value, control_value, floor, integer=False):
-    return {k: 0 for k in ("gate", "command", "value", "control_value", "noise", "threshold")}
+    cast = int if integer else float
+    value, control_value, floor = cast(value), cast(control_value), cast(floor)
+    noise = max(value, floor)
+    threshold = math.sqrt(noise * control_value)
+    return {"gate": gate, "command": command, "value": value, "control_value": control_value, "noise": noise,
+            "threshold": int(math.floor(threshold)) if integer else threshold}
 
 
 def count_record(gate, command, value, control_value):
-    return {k: 0 for k in ("gate", "command", "value", "control_value", "noise", "threshold")}
+    return {"gate": gate, "command": command, "value": int(value), "control_value": int(control_value), "noise": 0,
+            "threshold": 0}
 
 
 def margin_ok(rec):
-    return False
+    if rec["noise"] == 0:
+        return bool(rec["value"] == 0 and rec["control_value"] > 0)
+    return bool(rec["control_value"] >= 9 * rec["noise"])
 
 
 def main(argv=None):
