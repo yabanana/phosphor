@@ -304,20 +304,46 @@ def planned_bytes(spec):
 
 # ---------------------------------------------------------------- readers
 
+PFM_HEADER = re.compile(rb"PF\n([1-9][0-9]*) ([1-9][0-9]*)\n-1\.0\n")
+
+
 def read_pfm(path):
-    return (0, 0, array.array("f"))
+    """(width, height, array.array('f')) of a linear capture: top row first, three values per pixel; ValueError otherwise."""
+    data = Path(path).read_bytes()
+    header = PFM_HEADER.match(data)
+    if header is None:
+        raise ValueError("%s: not a little-endian PFM header" % path)
+    width, height = int(header.group(1)), int(header.group(2))
+    payload = data[header.end():]
+    if len(payload) != width * height * 12:
+        raise ValueError("%s: %d payload bytes, expected %d" % (path, len(payload), width * height * 12))
+    flat = array.array("f")
+    flat.frombytes(payload)
+    if sys.byteorder == "big":
+        flat.byteswap()
+    pixels = array.array("f")
+    for row in range(height - 1, -1, -1):
+        pixels.extend(flat[row * width * 3:(row + 1) * width * 3])
+    return width, height, pixels
 
 
 def differing_pixels(a, b):
-    return 0
+    """The number of pixels with at least one float32 of different bits; ValueError when the sizes differ."""
+    if a[:2] != b[:2]:
+        raise ValueError("sizes differ: %dx%d and %dx%d" % (a[0], a[1], b[0], b[1]))
+    left, right = a[2].tobytes(), b[2].tobytes()
+    return sum(1 for i in range(a[0] * a[1]) if left[i * 12:(i + 1) * 12] != right[i * 12:(i + 1) * 12])
 
 
 def read_report(path):
-    return {}
+    report = json.loads(Path(path).read_text())
+    if not isinstance(report, dict):
+        raise ValueError("%s: the report is not a JSON object" % path)
+    return report
 
 
 def sequence_files(folder):
-    return []
+    return sorted(Path(folder, "sequence").glob("frame-*.pfm"), key=lambda item: item.name)
 
 
 # ---------------------------------------------------------------- modes
