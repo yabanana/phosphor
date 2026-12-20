@@ -39,18 +39,27 @@ POST_FN float postFixtureSweepWeight(u32 x, u32 y, u32 width, u32 height) {
 }
 
 POST_FN post_f3 postFixtureColor(u32 fixture, u32 x, u32 y, u32 width, u32 height, u32 flags) {
-    (void)fixture; (void)x; (void)y; (void)width; (void)height; (void)flags;
+    if ((flags & POST_FIXTURE_FLAG_SHIFT) != 0u) x = x + 1u;
+    if (fixture == POST_FIXTURE_IMPULSE) {
+        if (x == width / 2u && y == height / 2u) return postFixtureRgb(1024.0f, 512.0f, 256.0f);
+        return postFixtureRgb(0.0f, 0.0f, 0.0f);
+    }
+    if (fixture == POST_FIXTURE_EDGE) {
+        const float v = x < (3u * width) / 4u ? 0.25f : 4.0f;
+        return postFixtureRgb(v, v, v);
+    }
     return postFixtureRgb(0.0f, 0.0f, 0.0f);
 }
 
 POST_FN float postFixtureDistance(u32 fixture, u32 x, u32 y, u32 width, u32 height) {
-    (void)fixture; (void)x; (void)y; (void)width; (void)height;
+    (void)x; (void)y; (void)width; (void)height;
+    if (fixture == POST_FIXTURE_IMPULSE || fixture == POST_FIXTURE_EDGE) return 6.0f;
     return 0.0f;
 }
 
 POST_FN float postFixtureDepth(u32 fixture, u32 x, u32 y, u32 width, u32 height, float nearPlane) {
-    (void)fixture; (void)x; (void)y; (void)width; (void)height; (void)nearPlane;
-    return 0.0f;
+    const float d = postFixtureDistance(fixture, x, y, width, height);
+    return d > 0.0f ? nearPlane / d : 0.0f;
 }
 
 POST_FN post_f2 postFixtureMotion(u32 fixture, u32 x, u32 y, u32 width, u32 height) {
