@@ -26,16 +26,28 @@ sys.path.insert(0, str(HERE))
 import f16_brief  # noqa: E402
 
 
-def wrapped(cmd, weight, holder, record_dir, expect_exit, timeout, tools):
-    """The command line that runs CMD under the heavy lock and the run recorder."""
-    return [sys.executable, '-I', str(tools / 'heavy_lock.py'), 'run', '--weight', str(weight), '--holder', holder, '--',
-            sys.executable, '-I', str(tools / 'run_checked.py'), '--record', str(record_dir), '--log', str(record_dir / 'log.txt'),
-            '--expect-exit', str(expect_exit), '--timeout', str(timeout), '--no-exit-marker', '--', *cmd]
+GPU_LOCK_PREFIX = ['python3', '-I', 'tools/gpu_lock.py']
 
 
-def run_one(cmd, weight, holder, record_dir, expect_exit, timeout, tools, runner):
+def wrapped(cmd, weight, holder, record_dir, expect_exit, timeout, tools, phase='f16'):
+    """The command line that runs CMD under the heavy lock and the run recorder.
+
+    For a phase other than f16 a GPU command of weight 1 (the `tools/gpu_lock.py` prefix of ticket 00a, or a runner with
+    `--wait-lock`) takes the shared GPU lock BEFORE run_checked starts its clock, so a lock wait is not charged to the gate's
+    time limit; the command then runs without its prefix and the lock code inside it takes the private file at once."""
+    heavy = [sys.executable, '-I', str(tools / 'heavy_lock.py'), 'run', '--weight', str(weight), '--holder', holder, '--']
+    checked = [sys.executable, '-I', str(tools / 'run_checked.py'), '--record', str(record_dir), '--log', str(record_dir / 'log.txt'),
+               '--expect-exit', str(expect_exit), '--timeout', str(timeout), '--no-exit-marker', '--']
+    prefixed = list(cmd[:3]) == GPU_LOCK_PREFIX
+    if phase != 'f16' and weight == 1 and (prefixed or '--wait-lock' in cmd):
+        lock = [sys.executable, '-I', str(tools / 'gpu_lock.py'), 'env', f'F16_GPU_LOCK_FILE={record_dir}/gpu.lock']
+        return heavy + lock + checked + (list(cmd[3:]) if prefixed else list(cmd))
+    return heavy + checked + list(cmd)
+
+
+def run_one(cmd, weight, holder, record_dir, expect_exit, timeout, tools, runner, phase='f16'):
     record_dir.mkdir(parents=True, exist_ok=True)
-    proc = runner(wrapped(cmd, weight, holder, record_dir, expect_exit, timeout, tools))
+    proc = runner(wrapped(cmd, weight, holder, record_dir, expect_exit, timeout, tools, phase=phase))
     log = (record_dir / 'log.txt').read_text(errors='replace') if (record_dir / 'log.txt').exists() else ''
     record = {}
     if (record_dir / 'record.json').exists():
@@ -55,16 +67,20 @@ def triage(record_dir, tools, runner, gate_result=None):
     return json.loads(path.read_text()) if path.exists() else {'class': 'unclassified', 'note': proc.stdout[-500:]}
 
 
-def evaluate(gate, out, tools, runner):
+def evaluate(gate, out, tools, runner, phase='f16'):
     gid = gate['id']
     weight = gate.get('weight', 2)
     timeout = gate.get('timeout', 600)
     result = {'id': gid}
-    code, log, record = run_one(gate['cmd'], weight, f'gate:{gid}', out / gid / 'gate', gate['expect_exit'], timeout, tools, runner)
+    if phase != 'f16':
+        (out / gid / 'out').mkdir(parents=True, exist_ok=True)  # the {OUT} folder of a manifest row (ticket 00a)
+    code, log, record = run_one(gate['cmd'], weight, f'gate:{gid}', out / gid / 'gate', gate['expect_exit'], timeout, tools, runner,
+                                phase=phase)
     regex_ok = 'expect_regex' not in gate or re.search(gate['expect_regex'], log, re.M) is not None
     gate_ok = record.get('passed', code == 0) and regex_ok
     control = gate['control']
-    ccode, clog, crecord = run_one(control['cmd'], weight, f'control:{gid}', out / gid / 'control', 0, timeout, tools, runner)
+    ccode, clog, crecord = run_one(control['cmd'], weight, f'control:{gid}', out / gid / 'control', 0, timeout, tools, runner,
+                                   phase=phase)
     # A control must fail for its stated reason: its expected exit code and/or a matching line (f16_brief requires one),
     # so a crash or a missing binary never counts as a discriminating control (review B0).
     control_failed = ccode != 0 or not crecord.get('passed', True)
@@ -84,7 +100,7 @@ def evaluate(gate, out, tools, runner):
     return result
 
 
-def run_gates(brief, out, only, tools, runner=None, cwd=None):
+def run_gates(brief, out, only, tools, runner=None, cwd=None, phase='f16'):
     # Gate commands are relative to the ticket's worktree (--repo), never to wherever this script is started from
     # (review B0: from the phase worktree a relative build/... binary silently meant the base build).
     runner = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, cwd=cwd))
@@ -93,7 +109,17 @@ def run_gates(brief, out, only, tools, runner=None, cwd=None):
     missing = sorted(set(only or ()) - {g['id'] for g in gates})
     if missing:
         raise SystemExit(f'f16_gates: unknown gate ids {missing}')
-    results = [evaluate(g, out, tools, runner) for g in gates]
+    head = None
+    if phase != 'f16':
+        proc = subprocess.run(['git', '-C', cwd or '.', 'rev-parse', 'HEAD'], capture_output=True, text=True)
+        head = proc.stdout.strip() if proc.returncode == 0 else None
+    results = []
+    for g in gates:
+        results.append(evaluate(g, out, tools, runner, phase=phase))
+        if phase != 'f16':
+            # One result per gate: gates.json holds the gates of this call only, so the phase status reads these files.
+            (out / g['id'] / 'result.json').write_text(json.dumps(
+                {'ticket': brief['ticket'], 'id': g['id'], 'status': results[-1]['status'], 'head': head}, indent=2) + '\n')
     summary = {'ticket': brief['ticket'], 'results': results, 'green': all(r['status'] == 'green' for r in results)}
     out.mkdir(parents=True, exist_ok=True)
     (out / 'gates.json').write_text(json.dumps(summary, indent=2) + '\n')
@@ -151,6 +177,7 @@ def main():
     parser.add_argument('--only', action='append')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--repo', default='.')
+    parser.add_argument('--phase', default='f16', help='phase name: the brief is read from phase/NAME, results go to build/NAME-gates')
     parser.add_argument('--dry-run', action='store_true', help='print the wrapped commands, run nothing')
     args = parser.parse_args()
     if args.self_test:
@@ -158,17 +185,17 @@ def main():
         return 0
     if not args.ticket:
         parser.error('--ticket is required')
-    brief = f16_brief.read_from_phase(args.ticket, args.repo)
-    out = args.out or Path(args.repo) / 'build' / 'f16-gates' / args.ticket
+    brief = f16_brief.read_from_phase(args.ticket, args.repo, 'phase/' + args.phase, args.phase)
+    out = args.out or Path(args.repo) / 'build' / f'{args.phase}-gates' / args.ticket
     if args.dry_run:
         for gate in brief['gates']:
             if args.only and gate['id'] not in args.only:
                 continue
             for name, spec, expect in (('gate', gate, gate['expect_exit']), ('control', gate['control'], 0)):
                 print(' '.join(wrapped(spec['cmd'], gate.get('weight', 2), f'{name}:{gate["id"]}', out / gate['id'] / name,
-                                       expect, gate.get('timeout', 600), HERE)))
+                                       expect, gate.get('timeout', 600), HERE, phase=args.phase)))
         return 0
-    summary = run_gates(brief, out, args.only, HERE, cwd=str(Path(args.repo).resolve()))
+    summary = run_gates(brief, out, args.only, HERE, cwd=str(Path(args.repo).resolve()), phase=args.phase)
     for r in summary['results']:
         print(f'{r["id"]}: {r["status"]}' + (f' ({r["triage"]["class"]})' if 'triage' in r else ''))
     return 0 if summary['green'] else 1
