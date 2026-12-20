@@ -175,7 +175,59 @@ struct PostFrameFacts {
 struct PostChainBlocks { GPUPostChainParams chain; GPULensParams lens; GPUBloomParams bloom;
                          GPUMotionBlurParams motionBlur; GPUDisplayOpsParams displayOps; };
 inline PostChainBlocks fillPostChainBlocks(const PostChainRequest& r, const PostChainExtent& e, const PostFrameFacts& f) {
-    return PostChainBlocks{};
+    PostChainBlocks out{};
+    GPUPostChainParams& c = out.chain;
+    c.outputWidth = e.outputWidth;
+    c.outputHeight = e.outputHeight;
+    c.renderWidth = e.renderWidth;
+    c.renderHeight = e.renderHeight;
+    c.renderToOutputX = float(e.renderWidth) / float(e.outputWidth);
+    c.renderToOutputY = float(e.renderHeight) / float(e.outputHeight);
+    c.exposure = f.exposure;
+    c.deltaTime = f.deltaTime;
+    c.historyValid = f.historyValid ? 1u : 0u;
+    c.frameIndex = u32(f.frameIndex);
+    c.nearPlane = f.nearPlane;
+    // The chain input is pre-exposed whenever the chain runs, also when the CPU does not know the multiplier (exposure 0).
+    c.flags = POST_CHAIN_FLAG_PRE_EXPOSED | (r.identityOffset ? POST_CHAIN_FLAG_IDENTITY_OFFSET : 0u);
+    // The depth and motion of a fixture are analytic and not jittered, whatever the reconstruction of the run does.
+    const bool fixture = r.fixture != PostFixture::None;
+    c.jitterX = fixture ? 0.0f : f.jitterX;
+    c.jitterY = fixture ? 0.0f : f.jitterY;
+
+    // The focus distance is the one of THIS frame (a focus script moves it), never r.settings.lens.focusDistance.
+    LensSettings L = r.settings.lens;
+    L.focusDistance = f.focusDistance;
+    out.lens.focalLength = lensFocalLength(f.fovYRadians, L.sensorHeight);
+    out.lens.fNumber = L.fNumber;
+    out.lens.focusDistance = L.focusDistance;
+    out.lens.sensorHeight = L.sensorHeight;
+    out.lens.cocScalePx = lensCocScalePx(L, f.fovYRadians, float(e.outputHeight)); // every stage works at output size (D01)
+    out.lens.maxCocRadiusPx = r.settings.dof.maxRadiusPx;
+    out.lens.bladeCount = L.bladeCount;
+    out.lens.bladeRotation = L.bladeRotation;
+
+    out.bloom.strength = r.settings.bloom.strength;
+    out.bloom.dirtIntensity = r.settings.bloom.dirtIntensity;
+    out.bloom.levels = r.settings.bloom.levels;
+    out.bloom.pad = 0;
+
+    const MotionBlurSettings& m = r.settings.motionBlur;
+    out.motionBlur.shutterFraction = m.shutterFraction;
+    out.motionBlur.maxRadiusPx = m.maxRadiusPx;
+    out.motionBlur.samples = m.samples;
+    // D09 amended: maxRadiusPx is the half-spread R and the tile size equals R, in output pixels.
+    out.motionBlur.tileSize = std::min(std::max(u32(std::ceil(m.maxRadiusPx)), 1u), 64u);
+
+    out.displayOps.lutEvMin = r.settings.grade.evMin;
+    out.displayOps.lutEvMax = r.settings.grade.evMax;
+    out.displayOps.lutEnabled = r.settings.grade.lutPath.empty() ? 0u : 1u;
+    out.displayOps.pad = 0;
+    out.displayOps.chromaticStrength = r.settings.lensEffects.chromaticStrength;
+    out.displayOps.vignetteStrength = r.settings.lensEffects.vignetteStrength;
+    out.displayOps.tanHalfFovY = std::tan(f.fovYRadians / 2);
+    out.displayOps.aspect = float(e.outputWidth) / float(e.outputHeight);
+    return out;
 }
 
 } // namespace phosphor
