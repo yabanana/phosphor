@@ -106,7 +106,7 @@
   }
  ],
  "gates": [],
- "state": "cold-read"
+ "state": "frozen"
 }
 ```
 
