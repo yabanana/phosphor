@@ -212,3 +212,72 @@ list(SORT F16_TEST_REGISTRATIONS)
 foreach(f16_registration IN LISTS F16_TEST_REGISTRATIONS)
     include(${f16_registration})
 endforeach()
+
+# F17 (ticket 02): one registration file per ticket in tests/f17/, included in name order; the helpers below are the default way to
+# register tests so that the ctest names the generated briefs expect cannot drift.
+find_program(PHOSPHOR_XCRUN xcrun)
+
+# f17_add_doctest(<id> [<source>...]): sources are bare names relative to tests/f17/; ctest f17_<id>_doctest runs the cases "F17 <id>:*".
+# The FAIL_REGULAR_EXPRESSION is the zero-case guard: doctest exits 0 when its filter matches nothing.
+function(f17_add_doctest id)
+    if(ARGN)
+        set(f17_sources "")
+        foreach(f17_source IN LISTS ARGN)
+            list(APPEND f17_sources ${CMAKE_SOURCE_DIR}/tests/f17/${f17_source})
+        endforeach()
+        target_sources(phosphor_tests PRIVATE ${f17_sources})
+    endif()
+    add_test(NAME f17_${id}_doctest COMMAND phosphor_tests "-tc=F17 ${id}:*")
+    set_tests_properties(f17_${id}_doctest PROPERTIES LABELS "f17;${id}" TIMEOUT 300
+        FAIL_REGULAR_EXPRESSION "test cases: +0 \\|")
+endfunction()
+
+# f17_add_python(<id> <stdlib|numpy> <script> [<stem>]): script is relative to the repository root; the stem names every Python file
+# of a ticket after its first (ctest f17_<id>_python_<stem>).
+function(f17_add_python id kind script)
+    if(ARGC GREATER 3)
+        set(f17_name f17_${id}_python_${ARGV3})
+    else()
+        set(f17_name f17_${id}_python)
+    endif()
+    if(kind STREQUAL "stdlib")
+        if(PYTHON3_EXECUTABLE)
+            add_test(NAME ${f17_name} COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/${script})
+            set_tests_properties(${f17_name} PROPERTIES LABELS "f17;${id};python" TIMEOUT 300)
+        else()
+            message(STATUS "${f17_name} skipped: no python3")
+        endif()
+    elseif(kind STREQUAL "numpy")
+        if(UV_EXECUTABLE AND F15_PYTHON_PROBE_RESULT EQUAL 0)
+            add_test(NAME ${f17_name}
+                COMMAND ${UV_EXECUTABLE} run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I ${CMAKE_SOURCE_DIR}/${script})
+            set_tests_properties(${f17_name} PROPERTIES LABELS "f17;${id};python" TIMEOUT 300)
+        else()
+            message(STATUS "${f17_name} skipped: no numpy interpreter")
+        endif()
+    else()
+        message(FATAL_ERROR "f17_add_python: unknown kind '${kind}' (stdlib or numpy)")
+    endif()
+endfunction()
+
+# f17_add_msl(<id> <stem> <file>): MSL syntax probe (rule R7), compiled by the Metal compiler alone, never part of the metallib.
+function(f17_add_msl id stem file)
+    if(APPLE AND PHOSPHOR_XCRUN)
+        add_test(NAME f17_${id}_msl_${stem}
+            COMMAND ${PHOSPHOR_XCRUN} metal -std=metal4.0 -fsyntax-only -Wall -Werror
+                    -I ${CMAKE_SOURCE_DIR}/src -I ${CMAKE_SOURCE_DIR}/shaders
+                    ${CMAKE_SOURCE_DIR}/${file})
+        set_tests_properties(f17_${id}_msl_${stem} PROPERTIES LABELS "f17;${id};msl" TIMEOUT 300)
+    else()
+        message(STATUS "f17_${id}_msl_${stem} skipped: no Metal compiler")
+    endif()
+endfunction()
+
+file(GLOB F17_TEST_REGISTRATIONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/f17/*.cmake)
+list(SORT F17_TEST_REGISTRATIONS)
+foreach(f17_registration IN LISTS F17_TEST_REGISTRATIONS)
+    include(${f17_registration})
+endforeach()
+set(F17_REGISTRATION_COUNT 0)
+set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/f17/test_f17_registration.cpp PROPERTIES
+    COMPILE_DEFINITIONS PHOSPHOR_F17_REGISTRATIONS=${F17_REGISTRATION_COUNT})
