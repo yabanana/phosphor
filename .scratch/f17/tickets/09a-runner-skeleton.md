@@ -128,7 +128,7 @@
   {
    "id": "test_09a_plan_starts_no_process",
    "level": "L1",
-   "mutant": "call the capture function in plan mode: with a binary path that does not exist the command exits 6 instead of 0"
+   "mutant": "call the capture function for each planned run in plan mode: run_checked creates <tmp>/out/k/log.txt before the missing binary fails to start, so the folder <tmp>/out exists instead of not existing (whatever exit the mutated mode returns)"
   },
   {
    "id": "test_09a_outputs_go_to_one_folder_per_run",
@@ -171,6 +171,11 @@
    "mutant": "do not count the frame files after the run: a fake application that writes 3 of 4 frames leaves the key green instead of capture-failed"
   },
   {
+   "id": "test_09a_needs_cycle_is_refused",
+   "level": "L1",
+   "mutant": "drop the cycle check of validate_registry: the selection never places a or b, so plan exits 0 without their KEY lines (or a selection loop that waits for a placeable key never ends and fails at the ctest TIMEOUT 300) instead of exit 2 with the stderr line 'key a: needs cycle'"
+  },
+  {
    "id": "test_09a_needed_key_is_captured_first",
    "level": "L1",
    "mutant": "ignore the field needs when selecting: --only b plans and runs b alone and b's evaluator finds no folder of a"
@@ -183,7 +188,12 @@
   {
    "id": "test_09a_process_control_is_judged_by_its_exit",
    "level": "L1",
-   "mutant": "run a control that declares expect_exit 1 with expected exit 0: the fake application's exit 1 makes the key capture-failed instead of green"
+   "mutant": "run a control that declares expect_exit 1 with expected exit 0: run_checked fails the fake application's exit 1, the control is recorded with fails_gate false, and the run exits 3 with the line 'non-discriminating k' instead of exit 0 with 'green k'"
+  },
+  {
+   "id": "test_09a_evaluator_named_device_control_is_error",
+   "level": "L1",
+   "mutant": "let the evaluator's control c overwrite the device record of c: c is recorded with fails_gate true and the run exits 0 with 'green k' instead of 5 with 'error k' (letting the device record win instead gives exit 3 with 'non-discriminating k', which fails the test too)"
   },
   {
    "id": "test_09a_evaluator_exception_is_exit_5",
@@ -193,7 +203,7 @@
   {
    "id": "test_09a_gpu_busy_starts_nothing",
    "level": "L1",
-   "mutant": "ignore GpuBusy and continue: the fake application writes its marker file and the run exits 0 instead of exiting 4 with no marker file"
+   "mutant": "catch the GpuBusy of gpu_lock.hold and continue: the guard before the first process refuses instead, so the first stderr line starts with 'refusing to start k: ' instead of 'GPU busy: ' (with that guard removed too, the fake application writes <tmp>/fakeapp.marker and the run exits 0 instead of 4)"
   },
   {
    "id": "test_09a_stale_out_folder_is_moved_aside",
@@ -204,6 +214,11 @@
    "id": "test_09a_control_mode_reads_the_result",
    "level": "L1",
    "mutant": "exit 1 from control mode whatever the record says: a control recorded with fails_gate false exits 1 instead of 0"
+  },
+  {
+   "id": "test_09a_evaluate_judges_the_status_files",
+   "level": "L1",
+   "mutant": "judge the folders in evaluate without reading the status files (or start the runs again, which rewrites them): after the main run's status is set to passed false, evaluate exits 0 with key k green instead of 6 with k capture-failed"
   },
   {
    "id": "test_09a_pfm_reader_puts_the_top_row_first",
@@ -218,7 +233,7 @@
   {
    "id": "test_09a_key_module_may_import_a_sibling_tool",
    "level": "L1",
-   "mutant": "load the key modules without tools/ on sys.path: the fixture module whose first line is 'import f17_registry' fails to load and the child plan exits non-zero without its KEY line instead of exit 0 with it"
+   "mutant": "remove the insertion of tools/ into sys.path: the child plan exits non-zero with a ModuleNotFoundError (of the runner's own import of run_checked, or, when the runner imports its siblings another way, of the fixture module's first line 'import f17_registry') and without its KEY line instead of exit 0 with it"
   },
   {
    "id": "test_09a_archive_miss_is_counted_and_does_not_fail_the_capture",
@@ -228,11 +243,11 @@
   {
    "id": "test_09a_real_key_modules_are_well_formed",
    "level": "L1",
-   "mutant": "ignore --keys-dir and load tools/f17_keys (or validate only the first module of the folder in sorted order): with the copies of tools/f17_keys/*.py and the fixture module zz.py in --keys-dir, plan exits 0 without the line 'key x: missing field gate' instead of exit 2 with it"
+   "mutant": "ignore --keys-dir and load tools/f17_keys (or validate only the first module of the folder in sorted order): with the copies of tools/f17_keys/*.py and the fixture module zz.py in --keys-dir, plan exits 0 without the line 'key zz-no-gate: missing field gate' instead of exit 2 with it"
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -249,7 +264,7 @@ A key has the fields of the first anchor; the runner calls `evaluator(context, n
 `context` holding `out`, `binary` and `variant`, and the evaluator returns a dict with `"pass"` (bool), optionally `"reason"`
 and `"controls"` (`{name: {"fails_gate": bool, ...}}`). The evaluator at the seventh anchor reads the captures of sibling key
 folders and imports numpy inside the function. Exit codes (third anchor): 0 expected state, 1 unexpected result, 2 usage or
-registry error, 3 a negative control does not fail its gate, 4 GPU busy, 5 internal error, 6 a capture failed. All captures
+registry error, 3 a negative control does not fail its gate, 4 GPU busy, 5 internal error, 6 a capture failed; `tools/f17_check.py` defines them with the names and the line of the third anchor. All captures
 run first, inside ONE `gpu_lock.hold(...)` (fourth anchor), which blocks only when `--wait-lock` is given ("non-blocking
 attempts never won the lock against blocking gpu_lock.py waiters", the F16 help text); before EVERY process the runner also
 reads the process list and refuses to start beside another GPU job (fifth anchor). Every process starts through
@@ -306,7 +321,7 @@ A field whose type cell does not say `optional` is required: a missing one is re
 rule of its row and has no reason of its own in the table is refused with `bad field <f>` (for example `sequence_frames`
 without output `sequence` or below 1, an unknown `outputs` entry, a process control without `argv` or whose `expect_exit`
 is missing or 0, a `timeout` that is not an int above 0). A control whose tokens (`C`, or `C["argv"]`) do not start with an
-element that starts with `--` is refused with `control <c>: value before any option` (where F16's `option_groups` raises).
+element that starts with `--` (an empty list included) is refused with `control <c>: value before any option` (where F16's `option_groups` raises).
 The two `needs` reasons come from `validate_registry(keys)`, which every mode calls after `validate_spec` passed on every
 loaded key: it looks each needed name up among ALL loaded keys, whatever their variant, and raises
 `RegistryError("key <name>: needs unknown key <n>")`, or `RegistryError("key <name>: needs cycle")` for the first key in
@@ -353,7 +368,8 @@ stop early) the runner counts the files `F/sequence/frame-*.pfm`; another count 
 reason `sequence wrote <m> files, key declares <n>`.
 
 **Bytes (open item M11).** `planned_bytes(spec) -> int` = `runs · frames · width · height · 12`, with `width`, `height` from
-`--resolution WxH`, `frames` = 1 for `linear`, `sequence_frames` for `sequence`, 0 for a key with neither, and `runs` = 1 +
+`--resolution WxH`, `frames` = 1 for `linear`, `sequence_frames` for `sequence`, 0 for a key with neither (such a key returns 0 without reading `--resolution`, which
+it need not hold), and `runs` = 1 +
 the number of device controls. It is an upper bound of the payload (a render-size signal under `--render-scale` below 1 is
 smaller; PNG and report files are not counted). The rule, the file names and the sequence count do not depend on
 `--capture-linear-signal`: a `linear` or `sequence` output of any signal (`hdr`, `post-dof`, `post-coc`, ...) is one
@@ -379,7 +395,9 @@ the folders `context["out"] / <name>` of the keys its spec lists in `needs`, and
 `{"pass": bool}` with optional `"reason"`, `"metrics"` (JSON values) and `"controls"` (`{name: {"fails_gate": bool}}`,
 controls it computed on the CPU). The runner calls it once on the main folder and once on every capture-control folder. A
 capture control `C` is recorded as `{"fails_gate": not result["pass"], "source": "device"}`; a process control as
-`{"fails_gate": <run_checked passed with expected = expect_exit and required = [expect_regex]>, "source": "process"}`; an
+`{"fails_gate": <run_checked passed with expected = expect_exit and required = [expect_regex] (empty without
+`expect_regex`)>, "source": "process"}`, so a process control whose exit differs from `expect_exit` is recorded with
+`fails_gate` false (the key is then `non-discriminating`, never `capture-failed`); an
 evaluator control as `{"fails_gate": ..., "source": "evaluator"}`. The runner records every control the evaluator returns
 for the main folder, whatever `cpu_controls` says, keeps the fields it returns and sets `source`; `cpu_controls` serves only the rule
 `no negative control`. An evaluator control named like a device control of the key makes the key `error` (reason
@@ -406,12 +424,13 @@ that turns a miss into a failure: whether the archive serves a row is judged by 
 evaluators read the hit and miss counts of the report.
 
 **State of a key, in this order:** `capture-failed` (the main run or a capture control did not pass `run_checked` with
-expected exit 0, or a sequence count is wrong, or a key it needs is `capture-failed`), `error` (the evaluator raised, or
+expected exit 0, or a sequence count is wrong, or a key it needs is `capture-failed`), `error` (the evaluator raised on the main folder or on any capture-control folder, or
 returned a device control's name), `non-discriminating` (no control recorded at all, or a control with `fails_gate`
 false), `red` (`pass` false), `green`. A failed process never stops `run`: every planned process runs once, and only
 `GpuBusy` (exit 4) ends it early. A `capture-failed` key is not evaluated: its `result` is `{"pass": false, "reason":
 <from the first failed run in run order (main run, then its capture controls in `controls` order): its run_checked
-failures joined by "; ", or its sequence reason; else "needed key <n> capture-failed" (first in name order); or in `evaluate`
+failures joined by "; " (in `evaluate`, the `failures` of its status file; `status passed false` when that list is
+empty or absent), or its sequence reason; else "needed key <n> capture-failed" (first in name order); or in `evaluate`
 "missing folder <path>" / "missing status <path>">}` and its `controls` is `{}`. An `error` key has `result` =
 `{"pass": false, "reason": "evaluator raised <exception type name>: <message>"}` (no traceback), or the reason
 `"evaluator returned device control <c>"`, or `"evaluator returned no pass"` when the value is not a dict whose `pass` is a bool.
@@ -433,7 +452,8 @@ failures joined by "; ", or its sequence reason; else "needed key <n> capture-fa
 (the rule of `run` below) before the mode runs. A `<JSON list>` is `json.dumps(list)` with its default arguments; a
 test compares `json.loads` of the text after the prefix. With `--argv-json
   FILE` it writes the input of the launch-argument checker of ticket 09c: `{"entries": [{"id": "<key>" or
-  "<key>#<control>", "argv": [...]}]}`, `argv` being the command without the binary.
+  "<key>#<control>", "argv": [...]}]}`, `argv` being the command without the binary, one entry per printed `RUN` and
+  `CONTROL` line in the printed order (so with `--owner` the keys that `needs` adds are absent from the file too).
 - `run [--keys-dir DIR] --binary PATH --out DIR [--only KEY]... [--variant NAME] [--timeout SECONDS] [--wait-lock]`:
   after the registry load and checks, the selection (`unknown key`) and the thresholds file (an exit 2 of any of them
   moves nothing), in this order: a `--binary` that is not a file is exit 2 with `binary <path> is not a file` (nothing moved, nothing run);
@@ -447,7 +467,9 @@ test compares `json.loads` of the text after the prefix. With `--argv-json
   `--argv-json` form (`<key>` or `<key>#<control>`; no `results.json` either). Each process runs through `run_checked(command,
   log, expected=..., required=..., timeout=..., env=..., allowed_error_lines=...)` with the working directory at the repository root (`run_checked`
   runs `git rev-parse HEAD` there and has no working-directory parameter: `main` first makes `--out`, `--keys-dir`,
-  `--argv-json` and `--binary` absolute against the caller's working directory, except the literal `{APP}`, and `run`
+  `--argv-json` and `--binary` absolute against the caller's working directory with `os.path.abspath` (never
+  `Path.resolve`: symbolic links are not followed, so a test's `<tmp>` from `tempfile.mkdtemp()`, which is already
+  absolute, stays exactly as the test wrote it in every printed and recorded path), except the literal `{APP}`, and `run`
   then calls `os.chdir(REPO)` before the first process), with `timeout` = `--timeout SECONDS` when given (it replaces the
   timeout of every process of every key), else the key's field `timeout`, else 300, and with `env` = the caller's environment plus `SDL_MAC_BACKGROUND_APP=1` and
   `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` (owner rule of 2026-12-10: a test window never takes the front). The capture function
@@ -457,13 +479,16 @@ test compares `json.loads` of the text after the prefix. With `--argv-json
   its name order (the selection with its needs), and a last line `GREEN` or `RED (exit <n>)`.
 - `evaluate [--keys-dir DIR] --out DIR [--only KEY]... [--variant NAME]`: the evaluation part of `run` on the folders an earlier `run` left
   (no process, no lock); it rewrites `results.json` with the evaluated keys only (the selection with its needs, as a `run`
-  with the same selection). A missing key folder is `capture-failed`. Each run is judged from the status file that
+  with the same selection), prints the same `<state> <name>` lines and last line as `run`, and returns the exit code of
+  `run`'s rule below. A missing key folder is `capture-failed`. Each run is judged from the status file that
   `run_checked` wrote beside its log, `F/log.txt.status.json` (key `passed`; `run` reads the same dict as the return value):
   a main run or capture control whose file is missing or holds `passed` false makes the key `capture-failed`, and a process
   control's `fails_gate` is its `passed` (false when its status file is missing); the sequence count and `archive_misses` are taken again from the folder. `binary`
   and `binary_sha256` are copied from the `results.json` it replaces (null when there is none, when it is not JSON or when it lacks the field), and
   `context["binary"]` is `Path(binary)`, or None.
-- `control [--keys-dir DIR] --out DIR --key KEY --control NAME`: reads `DIR/results.json` and exits 1 when that control is recorded with
+- `control [--keys-dir DIR] --out DIR --key KEY --control NAME`: after the registry load and checks that every mode
+  does (a registry error is exit 2 with its line before the file is read; `--keys-dir` names that folder as in the other
+  modes), reads `DIR/results.json` and exits 1 when that control is recorded with
   `fails_gate` true (printing `CONTROL FAILS <key> <name>`), 0 when it is recorded with `fails_gate` false (printing
   `CONTROL PASSES <key> <name>`), 2 with `no results file <path>` when the file is absent or not JSON, and 2 with
   `no record of control <name> of key <key>` when the key or the control is not in the file. After a `run` that ended with exit 4 or 6 the file is absent or holds no record of the
@@ -475,7 +500,7 @@ test compares `json.loads` of the text after the prefix. With `--argv-json
 - Selection: without `--variant`, the keys whose name holds no `@`; with `--variant NAME`, the keys whose name ends in
   `@NAME`; `--only` restricts either set, and a name outside that set (for example `--only k@apple9` without
   `--variant apple9`) is exit 2 with `unknown key <name>`. The keys named by `needs` of a selected key are
-  added. Run order: built by taking again and again, among the selected keys whose needs are all placed, the smallest name
+  added whatever their variant (as `validate_registry` looks them up). Run order: built by taking again and again, among the selected keys whose needs are all placed, the smallest name
   (keys `a` that needs `c`, and `b`: `b`, `c`, `a`); the device controls of a key run right after its
   main run, in the order of its `controls` (the order `plan` prints: `RUN`, then each `CONTROL`; ticket 53 relies on it).
 - Exit code of `run` and `evaluate`: 2 usage or registry error; 4 GPU busy; otherwise the first that applies of 6 (any key
@@ -517,9 +542,13 @@ later key modules. This ticket registers no key: a key needs a gate, and the run
 **Unit tests never touch the device.** They set `F16_GPU_LOCK_FILE` to a file in a temporary folder and
 `F16_GPU_LOCK_PS_FILE` (eleventh anchor) to a file they write: empty for a free GPU, one line `999999 1 phosphor` for a busy
 one. The "application" is an executable Python script the test writes into the temporary folder (`<tmp>/fakeapp`, first
-line `#!` followed by `sys.executable`, mode `0o755`): it creates a marker file,
-writes the 36-byte fixture to the path after `--capture-linear`, writes `frame-000000.pfm` … into the folder after
-`--capture-linear-sequence` (creating that folder; as many files as its own option `--fake-frames` says; every other
+line `#!` followed by `sys.executable`, mode `0o755`): it first appends one line, `json.dumps(sys.argv[1:])`, to its
+marker file `fakeapp.marker` beside itself (`os.path.join(os.path.dirname(os.path.abspath(__file__)), "fakeapp.marker")`,
+that is `<tmp>/fakeapp.marker`, created by the first run), then
+writes the 36-byte fixture to the path in the element right after the element equal to `--capture-linear` (an exact token
+match, never a prefix: `--capture-linear-frame`, `--capture-linear-accumulate` and `--capture-linear-sequence` are other
+options; its own options are matched exactly too), writes `frame-000000.pfm` … into the folder in the element right after
+the element equal to `--capture-linear-sequence` (creating that folder; as many files as its own option `--fake-frames` says, default 0; every other
 option, `--report` and `--capture` included, is ignored), prints `EXIT <n>` and exits `n`, where
 `n` is the value after its own option `--fake-exit` (default 0). With its own option `--fake-miss` it first prints one
 line in the real form, `[INFO] [2026-12-13 10:00:00] src/platform/metal/pipeline_cache.cpp:595: Pipeline archive miss:
@@ -534,8 +563,41 @@ and asserts exit 0 and the `KEY` line of its fixture key in the child's stdout: 
 and `sys.modules` already hold `tools/` and `f17_registry`, so the mutant would pass. `tools/f17_check.py` (the stub
 too) ends with `if __name__ == "__main__": sys.exit(main(sys.argv[1:]))`. `test_09a_gpu_busy_starts_nothing` writes the busy process list before it calls `main` and passes no
 `--wait-lock`: `gpu_lock.hold(blocking=False)` raises `GpuBusy` from its own process check, so the test covers that first
-guard (the guard before each process is not tested here); it asserts exit 4, no marker file and no `results.json` (the
-stale move of an existing out folder comes before the lock and stays). Every test that calls `main` with fixture keys passes `--keys-dir <tmp>/keys`, a folder it writes; no test
+guard (the guard before each process reads the same busy list; its refusal is not tested here, but its line tells the two
+apart); with one fixture key `k` it asserts exit 4, a first stderr line that starts with `GPU busy: `, no stderr line that
+starts with `refusing to start`, no `<tmp>/fakeapp.marker` and no `results.json` (the
+stale move of an existing out folder comes before the lock and stays). `test_09a_plan_starts_no_process` runs
+`plan --keys-dir <tmp>/keys --binary <tmp>/missing --out <tmp>/out` on one fixture key `k` (one capture control) and
+asserts exit 0, the line `KEY k gate <its gate>`, a `RUN` line whose list starts with the absolute `<tmp>/missing`, and no
+folder `<tmp>/out` (`run_checked` creates the parent of its log before it starts the process, `tools/run_checked.py` line
+`log.parent.mkdir(parents=True, exist_ok=True)`, so any capture call leaves that folder).
+`test_09a_process_control_is_judged_by_its_exit` registers the key `k` of `test_09a_process_control_keeps_the_key_argv`
+(below) and runs `run --keys-dir <tmp>/keys --binary <tmp>/fakeapp --out <tmp>/out`: the main run exits 0, the control run
+gets `--fake-exit 1` and exits 1 as declared; it asserts exit 0, the line `green k`, and in `results.json` the record
+`{"fails_gate": true, "source": "process"}` of `bad-exit`. `test_09a_evaluate_judges_the_status_files` registers one key
+`k` (owner `zz`, gate `ZZ-1`, `argv` `["--resolution", "64x32", "--frames", "1", "--warmup", "0",
+"--capture-linear-frame", "0"]`, outputs `["linear"]`, one capture control `{"c": ["--fake-exit", "0"]}`, an `evaluate`
+that returns `{"pass": not folder.name.startswith("control-")}`); it runs `run --keys-dir <tmp>/keys --binary
+<tmp>/fakeapp --out <tmp>/out` (exit 0), asserts that `<tmp>/out/k/log.txt.status.json` exists, rewrites that file with
+`passed` set to false (`json.loads`, then `json.dumps`), runs `evaluate --keys-dir <tmp>/keys --out <tmp>/out` and asserts
+exit 6, state `capture-failed` for `k` in the new `results.json`, and its `binary` equal to the `binary` of the
+`results.json` it replaced (its key is the standard fixture below).
+**Standard fixture key.** A test that does not spell out its fixture registers keys of this form, in the module
+`<tmp>/keys/zz.py`, named `k` unless the test names them: owner `zz`, gate `ZZ-1`, `argv` `["--resolution", "64x32",
+"--frames", "1", "--warmup", "0", "--capture-linear-frame", "0"]`, outputs `["linear"]`, one capture control
+`{"c": ["--fake-exit", "0"]}` and an `evaluate` that returns `{"pass": not folder.name.startswith("control-")}`. With
+nothing changed, `run` makes such a key `green` (exit 0): its main folder passes and its control fails the gate.
+`test_09a_sequence_with_a_missing_frame_is_capture_failed` changes it to outputs `["sequence"]`, `sequence_frames` 4 and
+`argv` `["--resolution", "64x32", "--frames", "4", "--warmup", "0", "--fake-frames", "3"]` (four indices below 4 at
+`--capture-every` 1); it asserts exit 6, `capture-failed k` and the reason `sequence wrote 3 files, key declares 4`.
+`test_09a_archive_miss_is_counted_and_does_not_fail_the_capture` appends `--fake-miss` to the `argv` and asserts exit 0,
+`green k` and `archive_misses` 1; it then runs a second keys folder `<tmp>/keys2` whose key has `--fake-error` in place of
+`--fake-miss`, with `--out <tmp>/out2`, and asserts exit 6 and `capture-failed k`. `test_09a_evaluator_named_device_control_is_error`
+gives the key an `evaluate` that returns `{"pass": True, "controls": {"c": {"fails_gate": True}}}` on the main folder and
+`{"pass": True}` on the control folder; it asserts exit 5, `error k` and the result reason `evaluator returned device
+control c`. `test_09a_needs_cycle_is_refused` registers two such keys, `a` with `needs` `["b"]` and `b` with `needs`
+`["a"]`, runs `plan --keys-dir <tmp>/keys` and asserts exit 2 and the stderr line `key a: needs cycle`.
+Every test that calls `main` with fixture keys passes `--keys-dir <tmp>/keys`, a folder it writes; no test
 writes into `tools/f17_keys/` (a test stopped half-way would leave a module there that makes every later `plan` exit 2). `test_09a_process_control_keeps_the_key_argv` needs no process: it registers one fixture key `k` (owner `zz`,
 gate `ZZ-1`) with `argv` `["--resolution", "64x32", "--frames", "3", "--warmup", "0", "--capture-linear-frame", "0"]`,
 outputs `["linear"]`, an `evaluate` that returns `{"pass": True}` and the single control `{"bad-exit": {"argv": ["--fake-exit", "1"], "expect_exit": 1}}`, runs
@@ -551,15 +613,16 @@ outputs of the control folder last). Under the other reading the list would be `
   `apply_control`, `planned_bytes`, `read_pfm`, `differing_pixels`, `read_report`, `sequence_files`, `main(argv) -> int`);
   `validate_spec` and `validate_registry` accept everything, `apply_control` returns `argv` unchanged, `planned_bytes` returns 0, the readers
   return `(0, 0, array.array('f'))`, 0, `{}` and `[]`, and `main` prints nothing and returns 0. Write
-  `tools/test_f17_check.py` with the twenty-one tests of the JSON block; every test asserts at least one printed line, file or
+  `tools/test_f17_check.py` with the twenty-four tests of the JSON block; every test asserts at least one printed line, file or
   non-zero exit that the stub cannot produce. Fixture key modules are written into a temporary folder `<tmp>/keys` that the
   test passes with `--keys-dir`. `test_09a_real_key_modules_are_well_formed` copies `tools/f17_keys/*.py` into its
-  `<tmp>/keys` with one fixture module `zz.py` whose key `x` lacks the field `gate` and is valid otherwise (one capture control), runs `main(["plan", "--keys-dir",
-  <tmp>/keys])` (exit 2 and the line `key x: missing field gate`), loads `tools/f17_keys` with `f17_registry.load` (read only) and calls
-  `validate_spec` on each of its keys (no error; loading `<tmp>/keys` would also return `x`) and asserts no count. The script runs every test, prints one line `FAIL <name>: <reason>` per failing
+  `<tmp>/keys` with one fixture module `zz.py` whose key `zz-no-gate` (a name no key ticket uses) lacks the field `gate` and is valid otherwise (one capture control), runs `main(["plan", "--keys-dir",
+  <tmp>/keys])` (exit 2 and the line `key zz-no-gate: missing field gate`), loads `tools/f17_keys` with `f17_registry.load` (read only) and calls
+  `validate_spec` on each of its keys (no error; loading `<tmp>/keys` would also return `zz-no-gate`) and asserts no count. The script runs every test inside `try`/`except Exception`, so a test that raises (for example on a mode not written
+  yet) is reported as failing and the next test runs; it prints one line `FAIL <name>: <reason>` per failing
   test and a last line `OK` (exit 0) or `FAILED <n>` (exit 1). Write `tools/f17_keys/09a.py`. Register the test in
   `tests/f17/09a.cmake` with `f17_add_python(09a stdlib tools/test_f17_check.py)` (ctest `f17_09a_python`).
-- **Red:** `{PY} tools/test_f17_check.py` ends with `FAILED 21`.
+- **Red:** `{PY} tools/test_f17_check.py` ends with `FAILED 24`.
 - **Green:** after steps 2 to 5 it prints `OK`.
 - **Stop if:** `f17_registry.load` does not return the callables of a key dict unchanged (the registry of ticket 02 then
   cannot carry an evaluator); or a test passes against the stub (it asserts nothing the code must produce: rewrite the test,
@@ -572,33 +635,34 @@ outputs of the control folder last). Under the other reading the list would be `
   `process_control_keeps_the_key_argv`, `folder_placeholder_follows_the_run`, `key_without_control_is_refused`,
   `apple9_key_needs_force_family`,
   `sequence_bytes_are_declared`, `plan_owner_selects_and_sums_its_keys`, `key_module_may_import_a_sibling_tool` and
-  `real_key_modules_are_well_formed` pass (`FAILED 10`); `{PY} tools/f17_check.py plan` exits 0 and ends with
+  `real_key_modules_are_well_formed` and `needs_cycle_is_refused` pass (`FAILED 12`); `{PY} tools/f17_check.py plan` exits 0 and ends with
   `TOTAL BYTES 0` while no key is registered.
 - **Stop if:** a key module already in `tools/f17_keys/` is refused by `validate_spec` or `validate_registry` (report the key
   and the reason; do not loosen the rule).
 
 ### Step 3 — Readers
 - **Do:** Write `read_pfm`, `differing_pixels`, `read_report` and `sequence_files`.
-- **Green:** `test_09a_pfm_reader_puts_the_top_row_first` passes (`FAILED 9`).
+- **Green:** `test_09a_pfm_reader_puts_the_top_row_first` passes (`FAILED 11`).
 - **Stop if:** the header written at the twelfth anchor differs from the one in Contracts.
 
 ### Step 4 — Run mode and the result file
 - **Do:** Write `run` as in Contracts: the stale-folder rule, the numpy check, the lock, the process guard, the captures
   with the allowed miss line and its count, the sequence count, then the evaluation and `results.json`.
 - **Green:** the tests `sequence_with_a_missing_frame_is_capture_failed`, `needed_key_is_captured_first`,
-  `control_that_passes_is_exit_3`, `process_control_is_judged_by_its_exit`, `evaluator_exception_is_exit_5`,
+  `control_that_passes_is_exit_3`, `process_control_is_judged_by_its_exit`, `evaluator_named_device_control_is_error`,
+  `evaluator_exception_is_exit_5`,
   `gpu_busy_starts_nothing`, `stale_out_folder_is_moved_aside` and
-  `archive_miss_is_counted_and_does_not_fail_the_capture` pass (`FAILED 1`).
+  `archive_miss_is_counted_and_does_not_fail_the_capture` pass (`FAILED 2`).
 - **Stop if:** `run_checked` fails every run of the fake application for a reason that is not in the test (print the
   `failures` list of its status: the fake must then print what `run_checked` requires, the runner is not changed to hide it).
 
 ### Step 5 — Evaluate and control modes
 - **Do:** Write `evaluate` and `control`.
-- **Green:** `{PY} tools/test_f17_check.py` prints `OK`.
+- **Green:** `control_mode_reads_the_result` and `evaluate_judges_the_status_files` pass: `{PY} tools/test_f17_check.py` prints `OK`.
 - **Stop if:** `evaluate` needs a field that `run` did not store in the key folders (store nothing new: report it).
 
 ## Done when
-ctest `f17_09a_python` passes (`{PY} tools/test_f17_check.py` → `OK`, 21 tests); `{PY} tools/f17_check.py plan` → exit 0
+ctest `f17_09a_python` passes (`ctest --test-dir build/f16-writer -R "^f17_09a_python$"` after `tools/f16_build.sh f16-writer`, whose configure step picks up `tests/f17/09a.cmake` through the `CONFIGURE_DEPENDS` glob of ticket 02; conventions, "Commands in tickets"; `{PY} tools/test_f17_check.py` → `OK`, 24 tests); `{PY} tools/f17_check.py plan` → exit 0
 (writer, L1). No device run belongs to this ticket. The smoke of ticket 09b never starts this runner (its L2 commands are
 `{APP}` argv only); the first `run` on the device is the first gate whose command is `tools/f17_check.py run … --wait-lock`:
 the keys of ticket 09f, run by the device steps of ticket 07b (CHN-2, CHN-3) and ticket 08b (CHN-10).
@@ -607,14 +671,29 @@ the keys of ticket 09f, run by the device steps of ticket 07b (CHN-2, CHN-3) and
 Any key and any evaluator (chain keys: ticket 09f; effect keys: the runner ticket of each effect). The launch-argument
 checker (ticket 09c). The smoke at merge (ticket 09b). The generated threshold file (ticket 00b). Runs under the validation
 layers (the regression rows of ticket 94 own them).
+Untested by design: these rules are written as in Contracts but no test of this ticket covers them, because a wrong
+implementation fails loudly or is exercised elsewhere: the numpy check (without it a numpy evaluator raises under `{PY}`:
+`error`, exit 5; the numpy keys of tickets 15, 27, 37 and 48 start the runner with `{NPY}`); `binary <path> is not a
+file` (without it every run is `capture-failed`, exit 6, `cannot start <binary>`); `bad thresholds file` and the entry
+without `value` (the file is ticket 00b's; a broken file otherwise raises, exit 5); the `STALE moved to` line (the move
+itself is tested); `--timeout`, the window environment and the working directory of the processes; `needs unknown key`
+(the same `validate_registry` path as the tested cycle); an empty control token list (if accepted it repeats the main run
+and the key is `non-discriminating`, exit 3); the `sys.modules` alias; the `<key>#<control>` ids of `--argv-json`, read
+by the checker of ticket 09c.
 
 ## Cold-read answer key
 - Files touched: the four files of `owns`.
-- First red test: all twenty-one fail by value against the stub (`FAILED 21`); the first in file order is
+- First red test: all twenty-four fail by value against the stub (`FAILED 24`); the first in file order is
   `test_09a_plan_starts_no_process`, which finds no `KEY` line in the output of the stub.
-- Command that proves the ticket is written: `{PY} tools/test_f17_check.py` printing `OK`; ctest `f17_09a_python`.
+- Command that proves the ticket is written: `{PY} tools/test_f17_check.py` printing `OK`; ctest `f17_09a_python` (`ctest --test-dir build/f16-writer -R "^f17_09a_python$"`). Step counts: `FAILED 24`, `12`, `11`, `2`, then `OK`.
 - Lock: `gpu_lock.hold` once around the captures, blocking only with `--wait-lock`; never `heavy_lock.py`.
 - `tools/` is put on `sys.path` before the key modules load; `plan --owner <id>` prints and sums the keys of one ticket.
 - An archive-miss line does not fail a capture; it is counted in `archive_misses`. Any other line with `error:` does.
+- A process control whose exit differs from `expect_exit` is recorded with `fails_gate` false: the key is
+  `non-discriminating` (exit 3), never `capture-failed`. The busy-GPU test tells the lock's refusal (`GPU busy: `) from the
+  per-process guard's (`refusing to start`). The fake application's marker is `<tmp>/fakeapp.marker`; `--fake-frames`
+  defaults to 0. Paths are made absolute with `os.path.abspath`; `control` loads the registry like every mode.
+- Unspecified fixtures are the standard fixture key (one capture control that fails its gate), so the sequence and archive
+  mutants give `green`; the fake matches `--capture-linear` exactly, never as a prefix.
 - Stops: a registry that drops callables; a test green against the stub; an existing key module refused; a capture header
   that differs; `run_checked` refusing the fake application; `evaluate` needing unsaved data.

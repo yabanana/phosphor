@@ -1,0 +1,11 @@
+{
+ "id": "09a",
+ "reader": "orchestrator check after the round cap (method.md section 6; cold-read r5 found 1 blocking, fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the json plan-ticket lists 24 tests and the body names 24 distinct test_09a_* functions",
+  "Green of step 2 names 12 tests (24 -> FAILED 12), step 3 one (-> 11), step 4 nine (-> 2), step 5 two (-> OK): the stated counts follow",
+  "the r5 blocking item (sequence and archive-miss fixtures without a failing control) is closed by the Standard fixture key: capture control c, evaluator pass = not folder.name.startswith('control-')"
+ ],
+ "verdict": "pass"
+}

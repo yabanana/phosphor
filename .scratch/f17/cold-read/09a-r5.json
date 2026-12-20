@@ -1,0 +1,299 @@
+{
+ "id": "09a",
+ "reader": "cold-read r5",
+ "q1_files": [
+  "tools/f17_check.py",
+  "tools/test_f17_check.py",
+  "tools/f17_keys/09a.py",
+  "tests/f17/09a.cmake"
+ ],
+ "q2_first_red_test": "Step 1: the stub of tools/f17_check.py (every public name, main prints nothing and returns 0) plus tools/test_f17_check.py with the 22 tests. First test I would write and run is test_09a_plan_starts_no_process: it runs plan --keys-dir <tmp>/keys --binary <tmp>/missing --out <tmp>/out on a fixture key k and asserts exit 0, the line 'KEY k gate <gate>' and a RUN line starting with <tmp>/missing; the stub prints nothing so the KEY-line assertion fails (the 'no <tmp>/out folder' assertion alone would pass against the stub). All 22 fail on the stub: {PY} tools/test_f17_check.py ends with FAILED 22.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub and tests",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "22 lines 'FAIL <name>: <reason>' and last line 'FAILED 22' (exit 1)"
+  },
+  {
+   "step": "Step 2 — Key format, selection, commands and plan mode",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "'FAILED 11' (the 11 plan/validation tests pass)"
+  },
+  {
+   "step": "Step 2 — Key format, selection, commands and plan mode",
+   "command": "python3 -I tools/f17_check.py plan",
+   "prints": "exit 0, last line 'TOTAL BYTES 0' (no key registered)"
+  },
+  {
+   "step": "Step 3 — Readers",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "'FAILED 10'"
+  },
+  {
+   "step": "Step 4 — Run mode and the result file",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "'FAILED 2'"
+  },
+  {
+   "step": "Step 5 — Evaluate and control modes",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "'OK' (exit 0)"
+  },
+  {
+   "step": "Done when",
+   "command": "tools/f16_build.sh f16-writer, then ctest --test-dir build/f16-writer -R \"^f17_09a_python$\"",
+   "prints": "the ctest passes (build step prints the path of its log; not stated what ctest prints beyond pass)"
+  },
+  {
+   "step": "Done when",
+   "command": "python3 -I tools/f17_check.py plan",
+   "prints": "exit 0"
+  }
+ ],
+ "q4_missing_symbols": [
+  "names of the exit-code constants for the F17 runner: the ticket says the F16 codes are 'kept with the same meaning' but gives no F17 names (I would copy EXIT_OK ... EXIT_CAPTURE_FAILED = range(7); no test depends on the names)"
+ ],
+ "q4b_from_blockers": [
+  "f17_registry.load(folder) -> dict and the helper f17_add_python(<id> stdlib <script>) of ticket 02 (both already exist in the tree; f17_add_python gives ctest name f17_09a_python without a stem)"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "writes the 36-byte fixture to the path after `--capture-linear`",
+   "reading_a": "the fake application matches the token --capture-linear exactly and takes the next argv element",
+   "reading_b": "it matches by prefix; then --capture-linear-frame (always in a linear key's argv, value '0') would be taken too and the fixture written to a file named 0 in the cwd (the repository root)"
+  },
+  {
+   "quote": "test_09a_sequence_with_a_missing_frame_is_capture_failed: ... leaves the key green instead of capture-failed; and test_09a_archive_miss_...: green with archive_misses 1",
+   "reading_a": "the fixture keys of these two tests carry a capture control and an evaluate that fails on control folders (as the ticket spells out only for the evaluate and process-control tests); only then is the mutant's state 'green'",
+   "reading_b": "the fixture is unspecified, so with an evaluator whose control folder passes the mutant state is 'non-discriminating' (exit 3) and the stated 'green' is wrong. The ticket does not give the fixture evaluator of these two tests"
+  },
+  {
+   "quote": "test_09a_plan_starts_no_process mutant: ... (and the exit is 6 instead of 0 when the mode returns the capture state)",
+   "reading_a": "the mutated plan mode returns the exit of the capture states, so 6 (cannot start the missing binary)",
+   "reading_b": "the mutated plan keeps returning 0 and only creates the folder; the parenthesis is unclear. The test asserting 'no folder <tmp>/out' fails in either case, so it still discriminates"
+  },
+  {
+   "quote": "a `capture-failed` key ... its run_checked failures joined by \"; \"",
+   "reading_a": "in test_09a_evaluate_judges_the_status_files the status file is rewritten with passed false but its failures list stays [], so the reason is the empty string ''",
+   "reading_b": "an empty reason falls back to a text such as 'missing status' or 'run failed'. Undefined; the test asserts only the state, so nothing fails either way"
+  },
+  {
+   "quote": "A control whose tokens (`C`, or `C[\"argv\"]`) do not start with an element that starts with `--` is refused with `control <c>: value before any option`",
+   "reading_a": "an empty token list is refused with this reason (it has no element starting with --)",
+   "reading_b": "an empty list is valid (nothing precedes any option) and the control then equals the main run. No test and no reason text for it"
+  },
+  {
+   "quote": "The keys named by `needs` of a selected key are added.",
+   "reading_a": "with --variant apple9 a key 'x@apple9' that needs 'x' pulls in the base key 'x' although the variant rule excludes names without '@apple9'",
+   "reading_b": "the added keys must also satisfy the variant rule, so the need is unresolved. The validate_registry text says needs look up ALL loaded keys whatever the variant, which supports reading_a, but the selection paragraph does not say it"
+  },
+  {
+   "quote": "`error` (the evaluator raised, or returned a device control's name)",
+   "reading_a": "an exception raised by the evaluator on a capture-control folder also makes the key 'error' (exit 5)",
+   "reading_b": "only an exception on the main folder is 'error'; a control folder's exception counts as a control that fails_gate false or true. 'The runner calls it once on the main folder and once on every capture-control folder' does not say"
+  },
+  {
+   "quote": "mutant of test_09a_gpu_busy_starts_nothing: catch the GpuBusy of gpu_lock.hold and continue",
+   "reading_a": "the check holds: the first stderr line becomes 'refusing to start k: other GPU jobs are running: 999999:phosphor' (F16_GPU_LOCK_PS_FILE is a non-empty path, read by _ps_text), exit stays 4, marker not written",
+   "reading_b": "to 'continue' after a failed context manager the mutant must run the body without the lock; as the sentence stands it is not a one-line mutant. Doubt only on how literally a writer can apply it; the observable result is the stated one"
+  },
+  {
+   "quote": "Prescribed behaviours with no test among the 22 (numpy check 'needs numpy: start the runner with {NPY}', 'binary <path> is not a file', 'bad thresholds file', the STALE line, --timeout and env/cwd of processes, 'evaluator returned device control', needs unknown/cycle, sys.modules.setdefault alias, BYTES/argv-json id 'k#c')",
+   "reading_a": "implement them exactly as written without a test: a wrong or missing implementation makes no test fail",
+   "reading_b": "add tests for them; but the ticket fixes 22 tests and the red/green counts (FAILED 22/11/10/2) so extra tests would change the stated counts"
+  },
+  {
+   "quote": "Step 2 Green: ... pass (`FAILED 11`) ... Step 4 ... (`FAILED 2`)",
+   "reading_a": "the count holds only if the test script catches an exception or a nonzero main of an unimplemented mode (run, evaluate, control) and reports it as FAIL; counts check out arithmetically (22-11=11, 11-1=10, 10-8=2, 2-2=0, and the lists of the steps contain 11, 1, 8, 2 distinct tests that sum to 22)",
+   "reading_b": "if the step-2 main raises on modes it does not know, the script could crash instead of printing FAILED 11; the ticket does not say how main treats a mode not yet written"
+  }
+ ],
+ "q6_not_doing": [
+  "no key and no evaluator (ticket 09f and the effect tickets); tools/f17_keys/09a.py holds only KEYS = {} and the docstring",
+  "no launch-argument checker (09c), no smoke (09b), no f17_thresholds.json (00b)",
+  "no device run, no build of the application, no wrapping in heavy_lock.py or gpu_lock.py",
+  "no change to tools/f16_check.py, run_checked.py, gpu_lock.py, f17_registry.py",
+  "no key that writes into tools/f17_keys/ from a test",
+  "no deletion of the stale out folder (only a rename)",
+  "no threshold field in keys; no pending state for keys"
+ ],
+ "q7_stops": [
+  "f17_registry.load does not return a key dict's callables unchanged",
+  "a test passes against the stub",
+  "a key module already in tools/f17_keys/ is refused by validate_spec or validate_registry",
+  "the header at src/renderer/offline_reference.cpp differs from 'PF\\n<w> <h>\\n-1.0\\n'",
+  "run_checked fails every run of the fake application for a reason not in the test (print its failures list)",
+  "evaluate needs a field that run did not store in the key folders"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key; the count is now 24 (two tests added for q5[8]).",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; counts now 24/12/11/2/OK (python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK).",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; counts now 24/12/11/2/OK (python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK).",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; counts now 24/12/11/2/OK (python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK).",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; counts now 24/12/11/2/OK (python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK).",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; counts now 24/12/11/2/OK (python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK).",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; counts now 24/12/11/2/OK (python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK).",
+   "fix": null
+  },
+  {
+   "item": "q3[6]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; counts now 24/12/11/2/OK (python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK).",
+   "fix": null
+  },
+  {
+   "item": "q3[7]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key at reading time; counts now 24/12/11/2/OK (python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK).",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the F17 exit constants had no names; no test depends on them.",
+   "fix": "'tools/f17_check.py defines them with the names and the line of the third anchor'."
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "defined in ticket 02, a blocked_by ticket, and present in the tree (tests/CMakeLists.txt function(f17_add_python id kind script)).",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "a prefix match would also take --capture-linear-sequence and --capture-linear-frame; the writer would see the broken sequence folder at the first green run.",
+   "fix": "the fake takes the element right after the element equal to --capture-linear (exact token match, never a prefix; its own options exact too)."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the sequence and archive-miss fixtures were unspecified; with a control that does not fail its gate a correct runner gives non-discriminating (exit 3), so the stated 'green' could not be asserted.",
+   "fix": "new 'Standard fixture key' (one capture control c, evaluate returns pass = not folder.name.startswith('control-')), green with nothing changed; the sequence test (sequence_frames 4, --fake-frames 3: exit 6, reason 'sequence wrote 3 files, key declares 4') and the archive test (--fake-miss: exit 0, green, archive_misses 1; --fake-error in <tmp>/keys2: exit 6) spelled out on it."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the parenthesis about exit 6 was unclear; the no-folder assertion discriminates either way.",
+   "fix": "'(whatever exit the mutated mode returns)'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "a status file rewritten with an empty failures list left the reason undefined; the test asserts only the state.",
+   "fix": "in evaluate the reason is the status file's failures joined by '; ', or 'status passed false' when that list is empty or absent."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "an empty control token list was ambiguous.",
+   "fix": "'(an empty list included) is refused with control <c>: value before any option'."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the selection paragraph did not say that needed keys are added across variants.",
+   "fix": "'added whatever their variant (as validate_registry looks them up)'."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "an exception on a capture-control folder was not assigned a state.",
+   "fix": "'error (the evaluator raised on the main folder or on any capture-control folder, ...'."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "the observable result is stated and the reader confirms it (first stderr line 'refusing to start k: ', exit 4, no marker); how to write the mutant is the writer's choice.",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "about ten specified rules had no test.",
+   "fix": "two tests added where a silent fault would mislead a later gate: test_09a_evaluator_named_device_control_is_error (an evaluator control overwriting a device record could turn a non-discriminating key green) and test_09a_needs_cycle_is_refused (a cycle would silently drop keys from the run). The others listed in Out of scope as 'untested by design' with why, and the ticket that exercises them (numpy: 15, 27, 37, 48; thresholds: 00b; argv-json ids: 09c). python3 -I count over the JSON tests and the Green lists of steps 2-5 prints 24 12 1 9 2, so FAILED 24 / 12 / 11 / 2 / OK."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the count of an intermediate step needs the script to survive a test that raises on an unwritten mode.",
+   "fix": "the script runs every test inside try/except Exception and reports a raising test as failing."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "consistent with Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "all six stops of the key found.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 9 minor fixed"
+}
