@@ -1,0 +1,252 @@
+{
+ "id": "04",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/renderer/post/post_settings.h",
+  "src/renderer/post/post_chain_layout.h",
+  "tests/f17/test_post_settings.cpp",
+  "tests/f17/04.cmake",
+  "tests/f17/msl/04_post_chain_layout.metal"
+ ],
+ "q2_first_red_test": "Step 1: tests/f17/test_post_settings.cpp with the 5 cases 'F17 04: focal length from the field of view', 'F17 04: circle of confusion is zero at the focus distance and signed around it', 'F17 04: validation refuses each out-of-range field', 'F17 04: defaults mean no effect', 'F17 04: a look-table path is the grade switch', registered by tests/f17/04.cmake (f17_add_doctest(04 test_post_settings.cpp)). Against the stubs (lens functions return 0, validate returns false, anyEffect false) each case has a check that fails (0 != 0.02078461, validate(PostSettings{}) false, anyEffect true expected). Expected red: 'test cases: 5 | 0 passed | 5 failed'.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stubs and tests (red)",
+   "command": "{TESTS} -tc=\"F17 04:*\" (after building phosphor_tests; build command not given in the ticket)",
+   "prints": "test cases: 5 | 0 passed | 5 failed"
+  },
+  {
+   "step": "Step 2 — Settings and lens functions",
+   "command": "{TESTS} -tc=\"F17 04:*\"",
+   "prints": "test cases: 5 | 5 passed | 0 failed"
+  },
+  {
+   "step": "Step 3 — GPU parameter blocks",
+   "command": "{TESTS} -tc=\"F17 04:*\"; ctest -R f17_04_msl_layout (the ticket names the ctest but not the ctest command line, nor the build dir); {SYNTAX}",
+   "prints": "test cases: 6 | 6 passed | 0 failed; ctest f17_04_msl_layout passes; {SYNTAX} exits 0"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_04_doctest, ctest f17_04_msl_layout, {SYNTAX} (no full ctest command line given)",
+   "prints": "both pass, SYNTAX exit 0"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Include path / spelling for the new headers in the test: assumed `#include \"renderer/post/post_settings.h\"` (src is on phosphor_core's PUBLIC include path); directory src/renderer/post/ does not exist yet (fine, I create it) but the ticket never states the include form.",
+  "How the doctest test file gets std::nanf / <limits> / offsetof (<cstddef>): not stated; I would include them myself.",
+  "The exact build command for phosphor_tests (the red step says 'builds' but gives no command and no build directory; {TESTS} is only the binary).",
+  "The ctest invocation / build dir for f17_04_msl_layout and f17_04_doctest (names given, command not).",
+  "Whether the two new headers need `#pragma once` and which style the std::string-holding struct members use (default member initialisers vs constructor): not stated; I assume `#pragma once` and in-class default member initialisers so that PostSettings{} yields the defaults."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "mutant: remove the pad field of GPUBloomParams: its size becomes 12 instead of 16 (the static assert and the case both fail)",
+   "reading_a": "The size case fails at run time with 12 != 16.",
+   "reading_b": "PHOSPHOR_STATIC_ASSERT in the header is a compile-time static_assert in C++, so with the mutant phosphor_tests (and the whole build, every ticket's tests) does not compile at all; the doctest case cannot run and fail. The red output is a compiler error 'GPUBloomParams' (static assertion), not a doctest failure line. As a mutant of a doctest case it is not distinguishable; to make the case itself fail the static assert would have to be removed too."
+  },
+  {
+   "quote": "declare the blocks outside namespace phosphor: the Metal compiler stops with an error that names u32",
+   "reading_a": "Only f17_04_msl_layout fails (MSL: unknown type name 'u32').",
+   "reading_b": "In C++ u32 is also declared only inside namespace phosphor (src/core/types.h), so the same mutant also breaks the C++ compile of phosphor_tests (error 'unknown type name u32' from the host compiler) — the L0 test is not the only one that fails and the build of all doctests dies first. Unless test code writes `using namespace phosphor` the names would not resolve either."
+  },
+  {
+   "quote": "accept fNumber <= 0: the case with fNumber = 0 returns true instead of false with a message holding 'lens.fNumber'",
+   "reading_a": "Mutant removes the lower bound of fNumber: the fNumber = 0 sub-case gets true and the CHECK(!ok) fails.",
+   "reading_b": "'returns true ... with a message holding' is self-contradictory: on true the error string is untouched (empty), so the red run prints no 'lens.fNumber' text; only the CHECK(false-expected) line prints. Also, if the sub-cases are in one TEST_CASE with CHECKs, the subcase after it still runs; if they use REQUIRE the rest is skipped. The ticket does not say CHECK vs REQUIRE vs SUBCASE."
+  },
+  {
+   "quote": "Each case holds at least one check the stubs fail ... test cases: 5 | 0 passed | 5 failed",
+   "reading_a": "Each doctest TEST_CASE (with SUBCASEs for the table rows) counts as one case: 5 cases.",
+   "reading_b": "doctest counts a TEST_CASE with SUBCASEs once, but a case that uses SUBCASE and fails in one subcase is still 1 failed case; fine. But if I write one TEST_CASE per row of item 3 I would have more than 5 cases and the printed counts differ. The ticket never says item 3 is a single TEST_CASE with SUBCASEs."
+  },
+  {
+   "quote": "The tests compare in float with a relative tolerance of 1e-5 and an absolute tolerance of 1e-6 for the zero.",
+   "reading_a": "doctest::Approx(x).epsilon(1e-5) for all, and Approx(0).margin(1e-6) for the zero.",
+   "reading_b": "A hand-written |a-b| <= 1e-5*|b| + 1e-6 for all values. The mutant values (0.00692820 vs 0.02078461; 2.330431 vs 0) differ by far more, so both work, but which one is used is not fixed."
+  },
+  {
+   "quote": "`lens.focusDistance` is compared with `lensFocalLength(fovYRadians, lens.sensorHeight)`",
+   "reading_a": "Valid iff focusDistance > focalLength (strictly), as the table says 'greater than the focal length'; checked after sensorHeight is already valid.",
+   "reading_b": "The ticket does not say what happens when fovYRadians is NaN, <= 0 or >= pi (focal length inf/negative/NaN) or whether fov is itself validated; error text for that case is undefined (would report lens.focusDistance out of range? or a new 'fovY' message?)."
+  },
+  {
+   "quote": "a NaN in any `float` field is out of range",
+   "reading_a": "Applies to every float field in table order, including bladeRotation (any finite): NaN and +/-inf both rejected there.",
+   "reading_b": "Infinity of bloom.strength etc. is already outside the range; but infinity for lens.focusDistance (greater than f) would pass the range rule. Whether inf focusDistance is valid is not stated (the CoC formula then yields 0*inf)."
+  },
+  {
+   "quote": "`SYNTAX` exits 0 (it shows only that the host code still type-checks: it never compiles MSL)",
+   "reading_a": "The syntax check does cover the two new headers (compiled via the stubs).",
+   "reading_b": "The syntax check only walks src/platform/metal, src/app and src/imgui; unless those include the new headers it says nothing about them. Nothing includes them in this ticket, so the Done condition {SYNTAX} proves nothing about this ticket's files."
+  },
+  {
+   "quote": "Includes `renderer/gpu_types.h`; `namespace phosphor { … }` in BOTH languages",
+   "reading_a": "One namespace block in the shared header, wrapping the blocks, after the include.",
+   "reading_b": "In MSL gpu_types.h itself opens namespace phosphor for u32; ambiguous whether the blocks may sit in a second `namespace phosphor {` block (the ticket's own anchor file does exactly this, so reading_a/second is fine). Also the probe uses `using namespace metal;` before `using namespace phosphor;`: u32 may clash? (uint vs u32 alias is fine)."
+  },
+  {
+   "quote": "five `CHECK(sizeof(...) == N)` with 56, 32, 16, 16, 32",
+   "reading_a": "This is the 6th TEST_CASE 'F17 04: parameter blocks have their documented sizes and offsets'.",
+   "reading_b": "The name of the sixth case is only in the JSON; Step 3 says 'Add the sixth case of the JSON block' — the JSON block lists the size test as sixth by position, but the first five JSON tests are not in the same order as the numbered list of Step 1 for case 4/5 naming; I match by the JSON names."
+  }
+ ],
+ "q6_not_doing": [
+  "Parsing options / refusing combinations (ticket 03a); dirtIntensity>0 with empty dirtPath is valid in this header",
+  "fillPostChainBlocks, upload of blocks (06, 07a); the POST_CHAIN_FLAG_* constants (06)",
+  "Opening/checking lutPath or dirtPath files; no lutEnabled / lutSize fields",
+  "Grain fields in any block; editing src/renderer/post_layout.h or GPUPostParams (46)",
+  "Effect-only blocks (GPUDofParams, GPUDofSample, GPUBloomLevelParams, GPUMotionBlurFrame, GPUFusedDisplayParams)",
+  "No edits to tests/CMakeLists.txt or to the 02 helpers; no addition of the probe to the shader library; no device run"
+ ],
+ "q7_stops": [
+  "A default of the section A table is outside its own valid range (Step 1)",
+  "validatePostSettings needs a parameter section A does not list (Step 2)",
+  "A block cannot reach its documented size with the listed fields: report the computed size (Step 3)",
+  "The Metal compiler rejects the header: report the diagnostic (Step 3)",
+  "f17_add_doctest / f17_add_msl missing or not matching the signature (02 not merged as claimed)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The five files match the key (the five files of owns).",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "First red case and 'test cases: 5 | 0 passed | 5 failed' match the key.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": true,
+   "severity": "minor",
+   "why": "The commands matched the key, but the ticket gave no build command and no ctest command line, and listed {SYNTAX}, which does not cover the new headers.",
+   "fix": "Red/Green lines now start with the writer build `tools/f16_build.sh f16-writer`; Step 3 Green, Done when and the key quote `ctest --test-dir build/f16-writer -R \"^f17_04_doctest$\"` and `-R \"^f17_04_msl_layout$\"` (conventions.md 'Commands in tickets'); {SYNTAX} removed (see q5[7])."
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The include form of the new headers was not stated.",
+   "fix": "Step 1 names `\"renderer/post/post_settings.h\"` (src is a PUBLIC include directory of phosphor_core, CMakeLists.txt target_include_directories; phosphor_tests links phosphor_core, tests/CMakeLists.txt); Step 3 adds `\"renderer/post/post_chain_layout.h\"`."
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "std::nanf, <limits> and offsetof are standard library, not symbols the ticket must define.",
+   "fix": "Clarified anyway: Step 1 lists <cmath>, <limits>, <string>; Step 3 adds <cstddef>."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Build command missing (the resolved form exists in conventions.md, but it is not a placeholder).",
+   "fix": "`tools/f16_build.sh f16-writer` added to the Red and Green lines of Steps 1-3 and to Done when."
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "ctest invocation missing.",
+   "fix": "`ctest --test-dir build/f16-writer -R \"^<name>$\"` written out for both ctests in Step 3 Green, Done when and the key."
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "#pragma once and how PostSettings{} holds the defaults were not stated; the tests rely on PostSettings{} and LensSettings{} carrying the defaults.",
+   "fix": "Step 1: both headers start with `#pragma once`; every default is an in-class default member initialiser."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The named mutant (remove the pad of GPUBloomParams) is caught by the C++ static_assert at compile time; the doctest case never runs, so the case does not catch its mutant as stated.",
+   "fix": "JSON mutant of the layout case replaced: chromaticStrength, vignetteStrength declared before lutEnabled, pad keeps size 32 (assert passes) and moves offsetof(GPUDisplayOpsParams, chromaticStrength) to 8 instead of 16 (`python3 -I -c \"import struct; print(struct.calcsize('<2f2f2I2f'), struct.calcsize('<2f'))\"` -> `32 8`). Step 3 states that removing the pad is a compile error `static assertion failed` naming GPUBloomParams."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The L0 ctest does fail as stated (Metal error naming u32), but the statement hid that the C++ build of phosphor_tests fails too: src/core/types.h declares u32 only inside namespace phosphor.",
+   "fix": "JSON mutant now states both failures: the Metal compiler run of f17_04_msl_layout and the host build of phosphor_tests stop with an error naming u32."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'returns true ... with a message holding lens.fNumber' was self-contradictory: on true the error is untouched. The case still catches the mutant.",
+   "fix": "Mutant now: the fNumber = 0 sub-case gets true instead of false and error stays empty instead of 'lens.fNumber out of range'; Step 1 item 3 says every sub-case starts from PostSettings{} and an empty error, and every check is a CHECK."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'with the first five cases' and 'one sub-case per row' already excluded one TEST_CASE per row, but the count and CHECK vs REQUIRE were not pinned.",
+   "fix": "Step 1: exactly five TEST_CASEs in JSON order, one per numbered item, item 3's rows are SUBCASEs, CHECK only; key repeats the structure."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Approx and a hand-written relative check both separate the mutants, but give different test code; doctest Approx with default scale is absolute for small values, not the stated relative 1e-5.",
+   "fix": "Section A pins `CHECK(std::fabs(v - ref) <= 1e-5f * std::fabs(ref))` and `CHECK(std::fabs(v) <= 1e-6f)` for the zero, with a float32 model command printing `3.260489648634944e-07 2.7780910727415176e-07` (both inside the tolerances)."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Behaviour for a NaN, non-positive or >= pi fovYRadians was undefined: a writer had to invent a check and a message, or stop.",
+   "fix": "Section A: validatePostSettings first refuses fovYRadians not finite, <= 0 or >= 3.14159265358979323846f with `fovYRadians out of range`; Step 1 item 3 adds sub-cases fovYRadians = NaN and 0.0f. Ticket 03a passes only --fov-y in (1, 150) degrees, so it needs no change."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "An infinite focusDistance passed the literal 'greater than the focal length' rule while lensCocPx then computes depth * inf; the NaN sentence did not settle it.",
+   "fix": "Section A: focusDistance is in range when finite and greater than f (an f of +inf for a tiny fov is out of range too); Step 1 item 3 adds the sub-case lens.focusDistance = infinity -> 'lens.focusDistance out of range'."
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "{SYNTAX} compiles only src/platform/metal/*.cpp, src/app/*.cpp, src/imgui/*.cpp and src/main.cpp (tools/syntax_check_macos.sh loop); nothing there includes the new headers, so the claim proved nothing.",
+   "fix": "{SYNTAX} removed from Step 3 Green and Done when, with the reason; the C++ compile is proven by the phosphor_tests build."
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: section B says 'the form of the second anchor's file', and src/renderer/post_layout.h opens its own `namespace phosphor {` after gpu_types.h; `using namespace metal;` then `using namespace phosphor;` is the order the ticket fixes.",
+   "fix": null
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: Step 3 says 'Add the sixth case of the JSON block', and the JSON names and order match items 1-5 of Step 1.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the ticket's Out of scope; the key lists no not-doing items to miss.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found the three stops of the key, all in a Stop if line, plus two more the ticket states.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 3 blocking, 10 minor fixed"
+}

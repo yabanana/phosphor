@@ -1,0 +1,262 @@
+{
+ "id": "04",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "src/renderer/post/post_settings.h",
+  "src/renderer/post/post_chain_layout.h",
+  "tests/f17/test_post_settings.cpp",
+  "tests/f17/04.cmake",
+  "tests/f17/msl/04_post_chain_layout.metal"
+ ],
+ "q2_first_red_test": "Step 1: the five TEST_CASEs of tests/f17/test_post_settings.cpp (names 1-5 of the JSON block) against stubs (lens functions return 0, validatePostSettings returns false without touching error, anyEffect returns false). All five fail by value: focal length 0 != 0.02078461; coc scale 0 != 2.330431; validate(PostSettings{}) false but expected true, and error empty; anyEffect true expected after bloom/dof/motionBlur/grain; anyEffect(lutPath='look.cube') expected true. Expected report: test cases: 5 | 0 passed | 5 failed. The sixth case (sizes/offsets) is added in Step 3 together with the header and has no red run.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Red",
+   "command": "tools/f16_build.sh f16-writer ; build/f16-writer/tests/phosphor_tests -tc=\"F17 04:*\"",
+   "prints": "build exits 0; [doctest] test cases: 5 | 0 passed | 5 failed"
+  },
+  {
+   "step": "Step 2 - Green",
+   "command": "tools/f16_build.sh f16-writer ; build/f16-writer/tests/phosphor_tests -tc=\"F17 04:*\"",
+   "prints": "test cases: 5 | 5 passed | 0 failed"
+  },
+  {
+   "step": "Step 3 - Green",
+   "command": "tools/f16_build.sh f16-writer ; build/f16-writer/tests/phosphor_tests -tc=\"F17 04:*\" ; ctest --test-dir build/f16-writer -R \"^f17_04_msl_layout$\"",
+   "prints": "test cases: 6 | 6 passed | 0 failed; ctest f17_04_msl_layout passed"
+  },
+  {
+   "step": "Done when",
+   "command": "tools/f16_build.sh f16-writer ; ctest --test-dir build/f16-writer -R \"^f17_04_doctest$\" ; ctest --test-dir build/f16-writer -R \"^f17_04_msl_layout$\"",
+   "prints": "both pass (6 cases, 0 failed; header compiled as MSL)"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "Step 1 'Red': the writer build ... exits 0, then ... reports test cases: 5 | 0 passed | 5 failed",
+   "reading_a": "Step 1 sets up the f16-writer preset so the build works; the ticket does not say who runs `tools/f16_user_presets.py` first (conventions says 'once'), so on a fresh worktree the build may fail for a reason unrelated to the stubs.",
+   "reading_b": "Presets already exist in the worktree and the build just works."
+  },
+  {
+   "quote": "the first five names of the JSON block in this order ... one per numbered item",
+   "reading_a": "TEST_CASE names are the exact strings of the JSON `id` (including the 'F17 04: ' prefix) and the -tc filter 'F17 04:*' matches them.",
+   "reading_b": "A shortened name would also match; no, the prefix is required. (Low risk, but nothing says the names must be copied character for character.)"
+  },
+  {
+   "quote": "CHECK(std::fabs(v) <= 1e-6f) for the zero",
+   "reading_a": "The implementation must evaluate `cocScalePx * (1 - depth*focusDistance/nearPlane)` in float with exactly this operation order; the float model gives 2.78e-7.",
+   "reading_b": "Any algebraically equal float form (e.g. precomputed depth*focus) is accepted. A different order could give a residual > 1e-6 (k is 2.33, 1 ulp of 1.0 is 1.2e-7 so up to ~2.8e-7 per ulp; 3-4 ulp would fail). The ticket does not state the operation order as binding for float."
+  },
+  {
+   "quote": "the first five names of the JSON block ... `PostSettings{}` and `fovYRadians` = NaN, then 0.0f (sub-cases)",
+   "reading_a": "In case 3 the fovY-out-of-range sub-cases are two SUBCASEs of the same TEST_CASE (it says 'then two sub-cases').",
+   "reading_b": "The checks could be plain CHECKs in the TEST_CASE body outside a SUBCASE; either gives the same case count but a different doctest sub-case re-entry structure (a CHECK outside SUBCASEs runs on every re-entry)."
+  },
+  {
+   "quote": "mutant (F17 04: validation refuses each out-of-range field): drop the lower bound of fNumber ... the sub-case with fNumber = 0 gets true",
+   "reading_a": "The mutant is real only if the rest of validatePostSettings keeps checking in table order and the default PostSettings are otherwise valid: then true is returned and error stays empty. That holds; but the doctest output of that failure is one CHECK(valid == false) plus one CHECK(error == ...) failing, not literally 'gets true' text; the ticket's description is of values, not of the doctest lines.",
+   "reading_b": "The red message names both CHECKs. Fine, but the sub-case message is not printed with the sub-case name unless the writer writes CAPTURE/INFO; the ticket does not require one, so the failing line would not say 'fNumber = 0' by itself."
+  },
+  {
+   "quote": "mutant (F17 04: a look-table path is the grade switch): drop the lutPath term from anyEffect",
+   "reading_a": "Fails the case-5 CHECK (lutPath alone -> true). But the test case NAMED 'a look-table path is the grade switch' is item 5 whereas 'defaults mean no effect' is item 4; item 4 does not catch this mutant, item 5 does: consistent.",
+   "reading_b": "If a reader merges items 4 and 5 into one case the mutant is still caught; no doubt remains here (listed only because the ticket speaks of 'five cases' while the mutant list has seven)."
+  },
+  {
+   "quote": "mutant (F17 04: circle of confusion ...): return cocScalePx without the factor ... value at the focus distance is 2.330431 px instead of 0",
+   "reading_a": "Applies to `lensCocPx` (the factor (1 - depth*focusDistance/nearPlane) exists only there); the value at focus is 2.330431 and at 1.5 m also 2.330431 instead of -2.330431. The red run prints several failing CHECKs, not only the focus one.",
+   "reading_b": "The mutant means lensCocScalePx dropping its (targetHeightPx/sensorHeight) factor: the sentence names 'cocScalePx', which is the parameter of lensCocPx, so reading_a is the sensible one, but the wording 'return cocScalePx' is slightly ambiguous between a return value of lensCocScalePx and of lensCocPx."
+  },
+  {
+   "quote": "mutant (f17_04_msl_layout): declare the blocks outside namespace phosphor ... the host build of phosphor_tests stops with an error that names u32 too",
+   "reading_a": "Both compilers print 'unknown type name u32' (true for clang on host: core/types.h defines u32 only inside namespace phosphor, verified). The host build error appears when building phosphor_tests, not when running the ctest f17_04_msl_layout; so the mutant does not make the NAMED test (the ctest) fail alone: the whole build fails first, and the ctest is never reached on a host build, though on the MSL command it would.",
+   "reading_b": "The mutant is judged on the Metal compiler run only. The ticket states both consequences; it does not say which of them the 'red run' of this ctest is."
+  },
+  {
+   "quote": "the mutant of the sizes case: in GPUDisplayOpsParams declare chromaticStrength, vignetteStrength before lutEnabled, pad ... offset becomes 8",
+   "reading_a": "Fields in that order: lutEvMin, lutEvMax, chromaticStrength, vignetteStrength, lutEnabled, pad, tanHalfFovY, aspect: chromaticStrength offset 8, size 32. Verified by python: fails only the offsetof CHECK (== 16). Correct.",
+   "reading_b": "The mutant could also place the pair before lutEvMin (offset 0). Not what is said; no issue. Note: this mutant has no 'red run' in a step, the ticket gives no command to see it fail; it is a mutation that only the final case catches."
+  },
+  {
+   "quote": "`dirtIntensity > 0` with an empty `dirtPath` is valid here",
+   "reading_a": "validatePostSettings returns true for it; no test of the ticket checks this, so an implementer who adds the check passes all tests (an untested rule).",
+   "reading_b": "The implementer adds the check anyway as a safeguard; it would contradict section A."
+  },
+  {
+   "quote": "validatePostSettings ... lens.focusDistance is in range when it is finite and greater than f ... (an `f` that is +inf because fovYRadians is tiny, is out of range)",
+   "reading_a": "Return false with 'lens.focusDistance out of range' when f is inf. sensorHeight/(2*tan(tiny)) overflows to inf in float only for denormal-scale tan; the check `focusDistance > f` already gives false for f=+inf, so no special code is needed.",
+   "reading_b": "Add an explicit isfinite(f) test. Same result; stated as if it were a separate rule."
+  },
+  {
+   "quote": "ticket 03a ... `--fov-y` in (1, 150) degrees, so it never sees the fovYRadians message",
+   "reading_a": "The fovY check in validate is untestable through 03a and only exercised by the two sub-cases of this ticket's test; keep it.",
+   "reading_b": "It is dead code and may be omitted; but the test requires it, so keep it."
+  },
+  {
+   "quote": "(Step 3) A wrong SIZE never reaches this case: the size assert stops the build ... compile error `static assertion failed` that names `GPUBloomParams`",
+   "reading_a": "The static_assert message string is \"GPUBloomParams\" (from the PHOSPHOR_STATIC_ASSERT(sizeof(<block>)==N, \"<block>\") form), so the diagnostic text contains the block name: matches.",
+   "reading_b": "The ticket gives the form `PHOSPHOR_STATIC_ASSERT(sizeof(<block>) == <bytes>, \"<block>\")` but clang prints the assertion expression and message; either way the name appears. However removing `pad` from GPUBloomParams gives size 12 on the host and the assert fails: true. In MSL the macro is empty so the MSL ctest would NOT catch it (the ticket's wording about the MSL ctest 'one field of each block read' does not prove sizes)."
+  },
+  {
+   "quote": "ctest f17_04_msl_layout 'is the form that the helper f17_add_msl wraps'",
+   "reading_a": "On a machine without xcrun the helper registers nothing (message STATUS 'skipped') and `ctest -R ^f17_04_msl_layout$` finds no tests; ctest then exits with 'No tests were found' and an error status (0 tests run) -> the Done-when command fails or is vacuous.",
+   "reading_b": "The writer machine is always a Mac with xcrun, so the test exists. The ticket does not say what to do if it is missing (Stop-if only covers a compiler rejection)."
+  }
+ ],
+ "q6_not_doing": [
+  "no parsing of command-line options or refusing option combinations (ticket 03a)",
+  "no fillPostChainBlocks and no upload of the blocks (tickets 06, 07a)",
+  "no POST_CHAIN_FLAG_* constants (ticket 06)",
+  "no edit of src/renderer/post_layout.h or GPUPostParams (ticket 46)",
+  "no opening or checking of lutPath/dirtPath files",
+  "no effect-only blocks (GPUDofParams, GPUBloomLevelParams, GPUMotionBlurFrame, ...) and no grain field",
+  "no edit of CMakeLists.txt or tests/CMakeLists.txt; no shader added to the metallib",
+  "no run of {SYNTAX}, no GPU or application run"
+ ],
+ "q7_stops": [
+  "a default of the table is outside its own valid range",
+  "validatePostSettings needs a parameter that section A does not list",
+  "a block cannot reach its documented size with the listed fields (report the computed size)",
+  "the Metal compiler rejects post_chain_layout.h (report the diagnostic)",
+  "step 1 red run does not print 5 | 0 passed | 5 failed (a case passes against the stubs, or the build fails)",
+  "a float32 result misses the 1e-5 relative / 1e-6 absolute tolerance with the formulas as written"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The five files match the key.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "First red and 'test cases: 5 | 0 passed | 5 failed' match the key.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "The commands match the key (build, then the ctests of f17_04_doctest with 6 cases and f17_04_msl_layout).",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Who writes the presets before the first writer build was not said (conventions.md says once per worktree).",
+   "fix": "Step 1 Red: if CMakeUserPresets.json is absent, the writer first runs `python3 -I tools/f16_user_presets.py --worktree <worktree>` once."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Exact copying of the case names was implied by the -tc filter, not stated.",
+   "fix": "Step 1: names copied character for character, the `F17 04: ` prefix included."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The 1e-6 zero bound was proven only for the operation order of the float model; a rearranged float form could exceed it.",
+   "fix": "Section A: the lens functions evaluate in float exactly as written, left to right, with `depth * focusDistance` computed first; the bound is stated to hold for that order (the model replays it)."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether the fovYRadians rows and the default check were SUBCASEs or plain CHECKs was not pinned; same case count, different re-entry structure.",
+   "fix": "Step 1: the rows of item 3, its default check and its two fovYRadians rows included, are SUBCASEs."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: the mutant is described by values (true instead of false, empty error); the doctest output wording does not change code or result, and a doctest SUBCASE always carries a name that its failure report prints.",
+   "fix": null
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: the reader confirms item 5 catches the mutant and item 4 does not; the seven mutants are 5 + layout + L0.",
+   "fix": null
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'return cocScalePx without the factor' did not name the function.",
+   "fix": "JSON mutant: 'make lensCocPx return its cocScalePx argument without the factor ...', with the 1.5 m value 2.330431 instead of -2.330431 too."
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Both failures were stated, but not which comes first: the host build of phosphor_tests fails before any ctest.",
+   "fix": "JSON mutant: the first red is the writer build (host compile names u32); the ctest run on its own fails with the Metal error naming u32."
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The layout mutant had no command that shows it red.",
+   "fix": "Step 3: apply the mutant, `tools/f16_build.sh f16-writer`, then `{TESTS} -tc=\"F17 04: parameter blocks*\"` reports `test cases: 1 | 0 passed | 1 failed`; revert."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'dirtIntensity > 0 with an empty dirtPath is valid here' had no test, so an implementation that refuses it passed.",
+   "fix": "Step 1 item 3: a SUBCASE with `bloom.dirtIntensity = 1` and the default empty dirtPath expects true (fails against the stub, and against an implementation that adds the 03a refusal)."
+  },
+  {
+   "item": "q5[10]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: both readings give the same code result (focusDistance > +inf is false).",
+   "fix": null
+  },
+  {
+   "item": "q5[11]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: the two fovYRadians SUBCASEs require the check, so it cannot be omitted.",
+   "fix": null
+  },
+  {
+   "item": "q5[12]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: the reader confirms the diagnostic names the block; the ticket claims sizes for the C++ assert only and 'one field of each block read' for the MSL probe.",
+   "fix": null
+  },
+  {
+   "item": "q5[13]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Without xcrun f17_add_msl registers nothing (ticket 02, if(APPLE AND PHOSPHOR_XCRUN)); ctest then prints 'No tests were found' and in normal mode does not fail, so the check would be vacuous.",
+   "fix": "Step 3 Green and Done when: a pass prints `100% tests passed, 0 tests failed out of 1`; `No tests were found` is not a pass. Step 3 Stop if: ctest prints `No tests were found` for f17_04_msl_layout (no xcrun): report it."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Out of scope and the Step 3 note on {SYNTAX}.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found the three stops of the key, each in a Stop if line, plus extra ones the ticket states.",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}

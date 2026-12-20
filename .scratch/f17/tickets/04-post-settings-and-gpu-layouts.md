@@ -53,12 +53,12 @@
   {
    "id": "F17 04: circle of confusion is zero at the focus distance and signed around it",
    "level": "L1",
-   "mutant": "return cocScalePx without the factor (1 - depth * focusDistance / nearPlane): the value at the focus distance is 2.330431 px instead of 0"
+   "mutant": "make lensCocPx return its cocScalePx argument without the factor (1 - depth * focusDistance / nearPlane): the value at the focus distance is 2.330431 px instead of 0 (and at 1.5 m 2.330431 instead of -2.330431)"
   },
   {
    "id": "F17 04: validation refuses each out-of-range field",
    "level": "L1",
-   "mutant": "accept fNumber <= 0: the case with fNumber = 0 returns true instead of false with a message holding 'lens.fNumber'"
+   "mutant": "drop the lower bound of fNumber (accept fNumber <= 0): the sub-case with fNumber = 0 gets true instead of false, and error stays empty instead of 'lens.fNumber out of range'"
   },
   {
    "id": "F17 04: defaults mean no effect",
@@ -73,16 +73,16 @@
   {
    "id": "F17 04: parameter blocks have their documented sizes and offsets",
    "level": "L1",
-   "mutant": "remove the pad field of GPUBloomParams: its size becomes 12 instead of 16 (the static assert and the case both fail)"
+   "mutant": "in GPUDisplayOpsParams declare chromaticStrength, vignetteStrength before lutEnabled, pad: the size stays 32 (the static assert still passes) and offsetof(GPUDisplayOpsParams, chromaticStrength) becomes 8 instead of 16"
   },
   {
    "id": "f17_04_msl_layout",
    "level": "L0",
-   "mutant": "declare the blocks outside namespace phosphor: the Metal compiler stops with an error that names u32"
+   "mutant": "declare the blocks outside namespace phosphor: the first red is the writer build, whose host compile of phosphor_tests stops with an error that names u32 (core/types.h declares the C++ u32 only inside namespace phosphor); this ctest, run on its own, fails because the Metal compiler stops with an error that names u32 (the MSL u32 of gpu_types.h exists only inside namespace phosphor)"
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -137,10 +137,14 @@ Functions, all `inline`:
 - `float lensCocPx(float cocScalePx, float depth, float focusDistance, float nearPlane)` =
   `cocScalePx * (1 - depth * focusDistance / nearPlane)`: signed diameter in pixels, negative in front of the focus plane,
   positive behind it. `depth` is the reverse-Z depth value (0 at infinity; view distance `z = nearPlane / depth` metres).
-- `bool validatePostSettings(const PostSettings &settings, float fovYRadians, std::string &error)`: checks the fields in the
+- `bool validatePostSettings(const PostSettings &settings, float fovYRadians, std::string &error)`: first checks its
+  parameter `fovYRadians`: not finite, `<= 0` or `>= 3.14159265358979323846f` (π) returns false with `error` =
+  `fovYRadians out of range`. Then it checks the fields in the
   order of the table and returns false at the first one outside its range, with `error` = `<member>.<field>` followed by
-  ` out of range` (for example `lens.fNumber out of range`); `lens.focusDistance` is compared with
-  `lensFocalLength(fovYRadians, lens.sensorHeight)`; a NaN in any `float` field is out of range. The row `evMin`, `evMax`
+  ` out of range` (for example `lens.fNumber out of range`); `lens.focusDistance` is in range when it is finite and greater
+  than `f = lensFocalLength(fovYRadians, lens.sensorHeight)` (an infinite `focusDistance`, or an `f` that is `+inf` because
+  `fovYRadians` is tiny, is out of range); a NaN in any `float` field is out of range. Ticket 03a calls this function only
+  with `fovYRadians` from `--fov-y` in (1, 150) degrees, so it never sees the `fovYRadians` message. The row `evMin`, `evMax`
   is two checks in this order: `evMin` not finite, or `evMax` finite and `evMin >= evMax`, reports
   `grade.evMin out of range`; `evMax` not finite reports `grade.evMax out of range`. Returns true and leaves `error`
   untouched when every field is valid.
@@ -154,8 +158,14 @@ Reference values for the tests, in double precision, computed by
 → `0.020784609690826534 2.3304314167552147 [-2.3304314167552147, 0.0, 1.1652157083776074] 0.006928203230275511`:
 focal length for 60 degrees 0.020784609690826534 m; `cocScalePx` for a 1080 px target with the default lens
 2.3304314167552147; with `nearPlane` 0.05 the circle of confusion is −2.3304314167552147 px at 1.5 m, 0 at 3 m and
-1.1652157083776074 px at 6 m (`depth = nearPlane / distance`); the last number is the first mutant's focal length. The tests
-compare in `float` with a relative tolerance of 1e-5 and an absolute tolerance of 1e-6 for the zero.
+1.1652157083776074 px at 6 m (`depth = nearPlane / distance`); the last number is the first mutant's focal length. The three lens functions
+evaluate each formula in `float` exactly as written, left to right (`lensCocPx` is
+`cocScalePx * (1.0f - depth * focusDistance / nearPlane)`, with `depth * focusDistance` computed first): the zero bound below
+holds for this order (the model replays it), not for a rearranged one. The tests compare in `float`, written out by hand (not `doctest::Approx`, whose default scale makes it absolute for small values):
+`CHECK(std::fabs(v - ref) <= 1e-5f * std::fabs(ref))` for every non-zero reference and `CHECK(std::fabs(v) <= 1e-6f)` for the
+zero. A float32 model of the formulas (each operation rounded to float32 through `struct`) stays inside both:
+`python3 -I -c "import struct, math; F=lambda x: struct.unpack('f',struct.pack('f',x))[0]; fov=F(1.0471976); h=F(0.024); t=F(math.tan(F(fov/F(2.0)))); f=F(h/F(F(2.0)*t)); A=F(f/F(2.8)); s=F(3.0); k=F(F(F(A*f)/F(s-f))*F(F(1080.0)/h)); n=F(0.05); cs=[F(k*F(F(1.0)-F(F(F(d)*s)/n))) for d in (F(n/F(1.5)),F(n/F(3.0)),F(n/F(6.0)))]; ref=[0.020784609690826534,2.3304314167552147,-2.3304314167552147,1.1652157083776074]; print(max(abs(a-b)/abs(b) for a,b in zip([f,k,cs[0],cs[2]],ref)), abs(cs[1]))"`
+→ `3.260489648634944e-07 2.7780910727415176e-07` (largest relative error, then the absolute value at the focus distance).
 
 ### B. `src/renderer/post/post_chain_layout.h` (compiled as C++ and as MSL)
 Includes `renderer/gpu_types.h`; `namespace phosphor { … }` in BOTH languages (the namespace rule of ticket 05, the form of
@@ -216,40 +226,61 @@ file only as a model (second anchor) and stays valid before and after ticket 46.
 ### Step 1 — Stubs and tests (red)
 - **Do:** Create `post_settings.h` with every struct, member name and default of section A and with the five functions
   defined as stubs: the three lens functions return 0, `validatePostSettings` returns false without touching `error`,
-  `anyEffect` returns false. Write `tests/f17/test_post_settings.cpp` with the first five cases of the JSON block and
+  `anyEffect` returns false. Both new headers start with `#pragma once`; every default of the table is an in-class default
+  member initialiser, so `PostSettings{}` (and `LensSettings{}`) holds the defaults. Write `tests/f17/test_post_settings.cpp`
+  with exactly five `TEST_CASE`s, the first five names of the JSON block copied character for character (the `F17 04: `
+  prefix included) in this order, one per numbered item below (the rows
+  of item 3, its default check and its two `fovYRadians` rows included, are `SUBCASE`s of its one `TEST_CASE`, so the file has five test cases, not one per row); every check is a `CHECK`
+  (no `REQUIRE`), so a failing row does not hide the next. The file includes `<doctest/doctest.h>`, `<cmath>`, `<limits>`
+  (`std::numeric_limits<float>::quiet_NaN()` and `infinity()`), `<string>` and `"renderer/post/post_settings.h"` (the path
+  is relative to `src`, which `phosphor_core` exports as a PUBLIC include directory and `phosphor_tests` links). Write
   `tests/f17/04.cmake` holding the one line `f17_add_doctest(04 test_post_settings.cpp)` (helper of ticket 02; it registers
   ctest `f17_04_doctest`). Each case holds at least one check the stubs fail:
   1. focal length for `fovYRadians = 1.0471976f`, sensor 0.024 → 0.02078461;
   2. `lensCocScalePx(LensSettings{}, 1.0471976f, 1080.0f)` → 2.330431; `lensCocPx` of that scale with `nearPlane` 0.05 and
      `focusDistance` 3 at depths `0.05f / 1.5f`, `0.05f / 3.0f`, `0.05f / 6.0f` → −2.330431, 0, 1.165216;
   3. `validatePostSettings(PostSettings{}, 1.0471976f, error)` is true; then one sub-case per row of the table with a range,
-     each changing ONE field to a value outside it and expecting false and `error` equal to the `<member>.<field> out of range`
-     text (`lens.sensorHeight = 0`, `lens.fNumber = 0`, `lens.focusDistance = 0.01f`, `lens.bladeCount = 2`,
+     each starting from `PostSettings{}` and an empty `error`, changing ONE field to a value outside it and expecting false and
+     `error` equal to the `<member>.<field> out of range`
+     text (`lens.sensorHeight = 0`, `lens.fNumber = 0`, `lens.focusDistance = 0.01f`, `lens.focusDistance = infinity`,
+     `lens.bladeCount = 2`,
      `lens.bladeRotation = NaN`, `bloom.strength = 1.5f`, `bloom.levels = 9`, `bloom.dirtIntensity = -1`,
      `dof.maxRadiusPx = 0.5f`, `motionBlur.shutterFraction = 0`, `motionBlur.maxRadiusPx = 65`, `motionBlur.samples = 3`,
      `grade.evMin = 12` with `evMax = 12` (message `grade.evMin out of range`), `grade.evMax = NaN` with the default
      `evMin` (message `grade.evMax out of range`), `grade.evMin = NaN` (message `grade.evMin out of range`),
      `lensEffects.chromaticStrength = 2`,
-     `lensEffects.vignetteStrength = -0.1f`, `lensEffects.grainStrength = 1.5f`);
+     `lensEffects.vignetteStrength = -0.1f`, `lensEffects.grainStrength = 1.5f`); then two sub-cases with `PostSettings{}`
+     and `fovYRadians` = NaN, then `fovYRadians = 0.0f`, each expecting false and `error` equal to `fovYRadians out of range`;
+     then one sub-case with `bloom.dirtIntensity = 1` and the default empty `bloom.dirtPath`, expecting true (that refusal
+     belongs to ticket 03a, not to this function);
   4. `anyEffect(PostSettings{})` is false, and true after each of `bloom.enabled = true`, `dof.enabled = true`,
      `motionBlur.enabled = true`, `lensEffects.grainStrength = 0.5f` (one at a time);
   5. `PostSettings{}` has empty `bloom.dirtPath` and `grade.lutPath`; with `grade.lutPath = "look.cube"` alone `anyEffect` is
      true; with `bloom.dirtPath = "dirt.png"` alone it is false (dirt needs bloom).
-- **Red:** `{TESTS} -tc="F17 04:*"` builds and reports `test cases: 5 | 0 passed | 5 failed`.
+- **Red:** if `CMakeUserPresets.json` is absent from the worktree, the writer first runs
+  `python3 -I tools/f16_user_presets.py --worktree <worktree>` once (conventions.md "Commands in tickets"); then the writer
+  build `tools/f16_build.sh f16-writer` (its configure step globs `tests/f17/04.cmake`) exits 0, then `{TESTS} -tc="F17 04:*"` reports `test cases: 5 | 0 passed | 5 failed`.
 - **Green:** the red run above, recorded before any function body is written.
 - **Stop if:** a default of the table is outside its own valid range.
 
 ### Step 2 — Settings and lens functions
 - **Do:** Replace the five stubs by the formulas of section A.
-- **Green:** `{TESTS} -tc="F17 04:*"` reports `test cases: 5 | 5 passed | 0 failed`.
+- **Green:** after `tools/f16_build.sh f16-writer`, `{TESTS} -tc="F17 04:*"` reports `test cases: 5 | 5 passed | 0 failed`.
 - **Stop if:** `validatePostSettings` needs a parameter section A does not list.
 
 ### Step 3 — GPU parameter blocks
 - **Do:** Write `post_chain_layout.h` with the five blocks of section B in table order, each followed by its size assert, and
   one comment per field carrying the unit of the meaning table. Add the sixth case of the JSON block: five
   `CHECK(sizeof(...) == N)` with 56, 32, 16, 16, 32, and `CHECK(offsetof(GPUPostChainParams, jitterX) == 48)`,
-  `CHECK(offsetof(GPUDisplayOpsParams, chromaticStrength) == 16)`. A size is a compile-time fact, so this step has no red run
-  of its own: the case is added together with the header.
+  `CHECK(offsetof(GPUDisplayOpsParams, chromaticStrength) == 16)`; the test file adds `#include <cstddef>` (`offsetof`) and
+  `#include "renderer/post/post_chain_layout.h"`. A size is a compile-time fact, so this step has no red run
+  of its own: the case is added together with the header. A wrong SIZE never reaches this case: the size assert stops the
+  build of `phosphor_tests` first (for example, removing the `pad` of `GPUBloomParams` gives a compile error `static assertion
+  failed` that names `GPUBloomParams`). The case itself catches what the asserts cannot: a field order that keeps the size,
+  as in the mutant of the JSON block (offset of `chromaticStrength` 8 instead of 16, computed by
+  `python3 -I -c "import struct; print(struct.calcsize('<2f2f2I2f'), struct.calcsize('<2f'))"` → `32 8`). To see it fail,
+  apply the mutant, run `tools/f16_build.sh f16-writer`, then `{TESTS} -tc="F17 04: parameter blocks*"`: it reports
+  `test cases: 1 | 0 passed | 1 failed`; revert the mutant afterwards.
   Write the MSL probe `tests/f17/msl/04_post_chain_layout.metal` (rule R9: a shared header is first compiled as MSL in the
   ticket that owns it): the lines `#include <metal_stdlib>`, `#include "renderer/post/post_chain_layout.h"`,
   `using namespace metal;`, `using namespace phosphor;` in this order, and one kernel
@@ -265,17 +296,21 @@ file only as a model (second anchor) and stays valid before and after ticket 46.
   Register it in `tests/f17/04.cmake` as ctest `f17_04_msl_layout` with the helper of ticket 02 (rule R7):
   `f17_add_msl(04 layout tests/f17/msl/04_post_chain_layout.metal)`; the helper wraps the command, the flags and the guard
   of the last anchor. The file is never part of the shader library.
-- **Green:** `{TESTS} -tc="F17 04:*"` reports `test cases: 6 | 6 passed | 0 failed`; ctest `f17_04_msl_layout` passes (a
-  compiler run with warnings as errors: no GPU); `{SYNTAX}` exits 0 (it shows only that the host code still type-checks:
-  it never compiles MSL).
+- **Green:** after `tools/f16_build.sh f16-writer`, `{TESTS} -tc="F17 04:*"` reports `test cases: 6 | 6 passed | 0 failed`;
+  `ctest --test-dir build/f16-writer -R "^f17_04_msl_layout$"` passes (a Metal compiler run with warnings as errors: no
+  GPU); "passes" means ctest prints `100% tests passed, 0 tests failed out of 1`. `{SYNTAX}` is not a check of this ticket: it compiles only `src/platform/metal/*.cpp`, `src/app/*.cpp`,
+  `src/imgui/*.cpp` and `src/main.cpp` (`tools/syntax_check_macos.sh`), and none of them includes the two new headers here;
+  their C++ compile is proven by the `phosphor_tests` build, whose test file includes both.
 - **Stop if:** a block cannot reach its documented size with the listed fields (the table is wrong: report the computed
-  size); or the Metal compiler rejects the header (report the diagnostic; the form must stay the one of the second
+  size); or ctest prints `No tests were found` for `f17_04_msl_layout` (the configure found no `xcrun`, so `f17_add_msl`
+  registered nothing, as ticket 02 states: report it, the probe is not proven); or the Metal compiler rejects the header (report the diagnostic; the form must stay the one of the second
   anchor's file: `namespace phosphor {` in both languages).
 
 ## Done when
-ctest `f17_04_doctest` passes (it runs `{TESTS} -tc="F17 04:*"`, 6 cases, 0 failed), ctest `f17_04_msl_layout` passes (the
-header compiled as MSL, one field of each block read) and `{SYNTAX}` exits 0. Writer, levels L0 and L1. Nothing in this
-ticket runs on the device.
+After `tools/f16_build.sh f16-writer` exits 0: `ctest --test-dir build/f16-writer -R "^f17_04_doctest$"` passes (it runs
+`{TESTS} -tc="F17 04:*"`, 6 cases, 0 failed) and `ctest --test-dir build/f16-writer -R "^f17_04_msl_layout$"` passes (the
+header compiled as MSL, one field of each block read); each prints `100% tests passed, 0 tests failed out of 1`, and
+`No tests were found` is not a pass (Step 3, Stop if). Writer, levels L0 and L1. Nothing in this ticket runs on the device.
 
 ## Out of scope
 Parsing the settings from the command line and refusing option combinations (ticket 03a). Filling the blocks (ticket 06) and
@@ -289,5 +324,7 @@ effect).
   0.02078461); the red run reports 5 failed of 5.
 - What switches the look table on: a non-empty `grade.lutPath`; there is no `lutEnabled` and no `lutSize`.
 - Size of `GPUPostChainParams`: 56 bytes, with `jitterX` at offset 48.
-- Command that proves the ticket is written: ctest `f17_04_doctest` passing with 6 cases, then ctest `f17_04_msl_layout`.
+- Command that proves the ticket is written: after `tools/f16_build.sh f16-writer`, `ctest --test-dir build/f16-writer -R
+  "^f17_04_doctest$"` passing with 6 cases (five `TEST_CASE`s of Step 1, item 3 as `SUBCASE`s, plus the layout case), then
+  `ctest --test-dir build/f16-writer -R "^f17_04_msl_layout$"`; `{SYNTAX}` is not part of it.
 - Stops: a default outside its range; `validatePostSettings` needing another parameter; a block that cannot reach its size.
