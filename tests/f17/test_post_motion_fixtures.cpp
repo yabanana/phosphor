@@ -40,7 +40,7 @@ double zAngle(const glm::mat4 &m) { return std::atan2(double(m[0][1]), double(m[
 
 } // namespace
 
-TEST_CASE("F17 35: scene names round trip") {
+TEST_CASE("F17 35: fixture names round-trip") {
     const char *names[6] = {"mb-object", "mb-camera", "mb-spin", "mb-disocclusion", "mb-cut", "mb-paused"};
     for (u32 i = 0; i < 6; ++i) {
         const auto parsed = fixtureFromName(names[i]);
@@ -52,7 +52,7 @@ TEST_CASE("F17 35: scene names round trip") {
     CHECK_FALSE(fixtureFromName("").has_value());
 }
 
-TEST_CASE("F17 35: the object and its marker") {
+TEST_CASE("F17 35: object fixture image speed") {
     REQUIRE(moverCount(Fixture::Object) == 2);
     REQUIRE(staticBoxes(Fixture::Object).size() == 18);
     const Box object = moverBox(Fixture::Object, 0);
@@ -78,7 +78,7 @@ TEST_CASE("F17 35: the object and its marker") {
     }
 }
 
-TEST_CASE("F17 35: the camera path and its static rows") {
+TEST_CASE("F17 35: camera fixture parallax") {
     REQUIRE(staticBoxes(Fixture::Camera).size() == 23);
     const std::vector<Box> boxes = staticBoxes(Fixture::Camera);
     const CameraPose p0 = cameraPose(Fixture::Camera, 0.0, 0);
@@ -102,7 +102,7 @@ TEST_CASE("F17 35: the camera path and its static rows") {
     CHECK(imageSpeed(dxBack, farZ) == Within(-7.79422863405995, 1e-3));
 }
 
-TEST_CASE("F17 35: the spinning bar") {
+TEST_CASE("F17 35: spin rate and the stated arc error") {
     REQUIRE(moverCount(Fixture::Spin) == 1);
     const double step = zAngle(moverTransform(Fixture::Spin, 0, 0.1 + kStep)) - zAngle(moverTransform(Fixture::Spin, 0, 0.1));
     CHECK(step == Within(0.20943951023931956, 1e-6));
@@ -121,7 +121,7 @@ TEST_CASE("F17 35: the spinning bar") {
     CHECK(spinEndError(rho, theta, s) == Within(1.0667084546134127, 1e-9));
 }
 
-TEST_CASE("F17 35: the disocclusion movers and the pole") {
+TEST_CASE("F17 35: disocclusion pole is static and nearer than the movers") {
     REQUIRE(staticBoxes(Fixture::Disocclusion).size() == 19);
     const Box pole = staticBoxes(Fixture::Disocclusion)[18];
     CHECK(near3(pole.centre, glm::vec3(0.0f, 1.5f, 1.0f), 1e-6f));
@@ -139,7 +139,7 @@ TEST_CASE("F17 35: the disocclusion movers and the pole") {
     }
 }
 
-TEST_CASE("F17 35: the cut flag falls on the frame after the cut time") {
+TEST_CASE("F17 35: cut flag on exactly one frame") {
     glm::vec3 previousDirection(0.0f);
     glm::vec3 cutDirection(0.0f);
     std::vector<u32> cutFrames;
@@ -171,7 +171,7 @@ TEST_CASE("F17 35: paused camera moves with the update count") {
     CHECK(imageSpeed(dx, z) == Within(4.156921938165307, 1e-3));
 }
 
-TEST_CASE("F17 35: constants, light and cameras") {
+TEST_CASE("F17 35: every scene fixes its camera, light and size") {
     CHECK(kWidth == 1280);
     CHECK(kHeight == 720);
     CHECK(kFovYDegrees == 60.0f);
