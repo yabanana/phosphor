@@ -429,3 +429,9 @@ own stub (the file is in its `owns` and `shares`) and touches no other bench fil
   a stub like a test that fails by value.
 - `{NPY}` is the interpreter line of conventions "Commands in tickets"; a script that needs numpy and no mitsuba may also run
   with `uv run --offline --no-project --with numpy python -I`, and its ctest uses `{NPY}`.
+
+### R14 — Doctest counts (2026-12-20, from the execution cold reads of 03b, 21, 41)
+
+- A ticket that states a doctest summary such as `test cases: 9 | 0 passed | 9 failed` states three numbers, not a literal
+  line: doctest right-aligns each count to the width of the widest one and appends `| <k> skipped`, where `<k>` counts every
+  case outside the `-tc` filter. A writer, a reader and a Stop if compare the numbers and ignore spacing and the skipped field.
