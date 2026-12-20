@@ -241,5 +241,67 @@
   "22: may cite the fifteen keys of the literals JSON in its Stop if (optional, not edited).",
   "29: no change."
  ],
- "verdict": "fail: 3 blocking, 6 minor fixed"
+ "verdict": "fail: 3 blocking, 6 minor fixed",
+ "dof1_resolution": {
+  "date": "2026-12-20",
+  "finding": "step-5 rehearsal on branch f17/20 exited 1 with 'MARGIN DOF-1 radius': value 0.051518772814751035, control 0.46128072455475166 (dof-radius-half), noise 0.00011473802040118386; control/value 8.953643484743024 < 9",
+  "verdict": "explained: the excess is the exact second moment of the stage's own filters at the far point, not noise, not a model bug, not a ROI problem; metric amended",
+  "derivation": {
+   "setting": "far point = pixel (240, 270), value 256, black cell at 6 m, uniform radius R = 12.693859122611588: far weight 1, every cover 1, equal tap weights, so kernel 5 is linear there and second moments about (240.5, 270.5) add; g = log2(R/7) = 0.8587039095155516 (levels 0 and 1)",
+   "A_sample_table": "R^2 * (mean |s|^2 of the 49 rows - 1/2) = R^2 * (0.4997917534360682 - 0.5) = -0.03355561420758034",
+   "B_texel_displacement": "level-0 texel (120, 135) centred at output (241, 271), level-1 texel (60, 67) centred at (242, 270); squared offsets 0.5 and 2.5; (1-g)*0.5 + g*2.5 = 2.217407819031103 (for one point the 2x2/4x4 boxes are offsets, not w^2/12)",
+   "C_bilinear_taps": "tent of half-width 2^l half px sampled on the half-pixel gather grid at the 49 tap phases 0.5*R*s, both axes, x4 to output px^2, mixed (1-g, g): 4.811985819529199 (phase-averaged 2*4/6 and 2*16/6 would give 4.768)",
+   "D_upsample": "bilinear half->output at phases 0.25/0.75: 0.75 px^2 per axis = 1.5 exactly",
+   "S": 8.495838024352722,
+   "expected_rms": 9.437312527235042,
+   "command": "python3 -I -c (quoted in ticket 20, section 'Amendment 2026-12-20 (DOF-1 radius)') -> 0.8587039095155516 -0.03355561420758034 2.217407819031103 4.811985819529199 8.495838024352722 9.437312527235042",
+   "orchestrator_rough_estimate": "sum of phase-averaged box/tent variances ~8.45 px^2: right terms, but boxes act as fixed offsets for a single point and the tap tents are sampled at 49 fixed phases"
+  },
+  "numeric_confirmation": {
+   "method": "scratch copy of tools/f17_reference_dof.py, f12_reference.py, f17_fixtures.py from branch f17/20 (code unchanged on the branch); algorithm() on the 480x540 top-left cell of the chart (same alignment), monkeypatched for ablations; excess = rms_radius(out)^2 - R^2/2",
+   "crop_equals_full_chart": "exact storage: crop 8.495829085692591, full chart 8.495829085692591; half crop value 0.051518772814751035 and mutant 0.46128072455475166 equal the step-5 record",
+   "chart_radius": "radius at (240, 270) = 12.693858460575244 (fixture depth is float32; relative -5.2e-08)",
+   "exact_model_excess": 8.495829085692591,
+   "derivation_at_chart_radius": 8.495829085692606,
+   "ablations_model_vs_formula": {
+    "lod forced 0 (no level 1)": [
+     3.1964336621188494,
+     "formula at R6 3.19644201359192 (diff = the float32 radius)"
+    ],
+    "lod forced 1": [
+     9.367822692959123,
+     "formula at R6 9.367831187481343"
+    ],
+    "no upsample (moment of far_blur)": [
+     6.995829085692591,
+     "S - 1.5 exactly"
+    ],
+    "nearest tap in place of bilinear": [
+     7.806561134941916,
+     "same sum with a box kernel: 7.806561435911576"
+    ]
+   },
+   "half_storage_excess": 8.515268717570237,
+   "half_q8_excess": 8.488118469525531,
+   "half_q8_old_metric": 0.05135852116200601,
+   "mutant_half_rms_squared": 23.38203910751049
+  },
+  "amendment": {
+   "ticket_20": "Contracts: constant FAR_POINT_FILTER_M2 = 8.495838024352722 (regions list) and row DOF-1 radius = abs(rms_radius(c.out, (240.5, 270.5), ROI_FAR_POINT) / sqrt(12.693859122611588 ** 2 / 2 + FAR_POINT_FILTER_M2) - 1); section '### Amendment 2026-12-20 (DOF-1 radius)' before Done when",
+   "ticket_27": "evaluate_chart_disc restated the metric: changed to the same expected radius with ref.FAR_POINT_FILTER_M2",
+   "ticket_29": "gate DOF-1 metric text restated the metric: changed the same way; its control note 'about 0.5' still holds (0.488)",
+   "code": "not edited on f17/20; the writer adds the constant, changes metrics('radius') in rehearse, reruns step 5"
+  },
+  "expected_new_row": {
+   "value": 0.00010907819407024455,
+   "control": 0.4876191924479861,
+   "noise": 0.0001090280123245968,
+   "threshold": 0.007293052920843051,
+   "control_over_max_value_noise": 4470.363637795172,
+   "margin_r15_control_over_noise": 4472.421188384619,
+   "margin_ok": true,
+   "note": "value is now at the storage noise (float16 radius 12.6953125 vs R6); M(v) = 5.0e-08 from the float32 fixture depth"
+  },
+  "unresolved": "S is tied to RINGS=3, the far point, R6 and sections A/C/E; any change makes it stale (the rerun shows it). Device captures (ticket 29) compare against the same S, so a sampler that is not bilinear on the half grid would read as a radius error."
+ }
 }

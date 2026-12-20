@@ -61,7 +61,7 @@
   {
    "id": "DOF-1",
    "level": "L3",
-   "metric": "focus chart at 1920x1080 with the fixture lens, capture post-dof. Row radius: abs(rms radius of the far point at 6 m / (12.693859122611588 / sqrt(2)) - 1). Row twin: relative L1 between the capture and the numpy algorithm model of ticket 20 on the chart. Key dof-chart-coc first checks the capture of post-coc against the model radius within 0.03125 px",
+   "metric": "focus chart at 1920x1080 with the fixture lens, capture post-dof. Row radius: abs(rms radius of the far point at 6 m / sqrt(12.693859122611588^2 / 2 + FAR_POINT_FILTER_M2) - 1), FAR_POINT_FILTER_M2 the stage-filter second moment of tools/f17_reference_dof.py (ticket 20, amendment 2026-12-20 DOF-1 radius). Row twin: relative L1 between the capture and the numpy algorithm model of ticket 20 on the chart. Key dof-chart-coc first checks the capture of post-coc against the model radius within 0.03125 px",
    "threshold": "open: field threshold (rows radius and twin) of .scratch/f17/rehearsal/DOF-1.json, written by {NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal (ticket 20, step 5)",
    "control": "--debug-post-corrupt dof-radius-half: both gathers use half the radius, the radius row reports about 0.5 and the control run must fail the evaluator (key dof-chart-coc has its own control coc-sign)",
    "argv": ["{NPY}", "tools/f17_check.py", "run", "--binary", "{APP}", "--out", "build/f17-check/DOF-1", "--only", "dof-chart-coc", "--only", "dof-chart", "--wait-lock"],

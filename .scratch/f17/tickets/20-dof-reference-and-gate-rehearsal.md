@@ -343,6 +343,10 @@ borders the in-focus grey cell (1, 1) at x = 480). Module constants; apart from 
 away from the cell borders and from the image border, more than twice the largest radius of the chart, 25.39 px
 (`ROI_ENERGY`, a sum and not a local measure, is the stated exception below):
 - `ROI_FAR_POINT = (200, 230, 281, 311)`: 40 px on each side of the far point; its centre is (240.5, 270.5).
+- `FAR_POINT_FILTER_M2 = 8.495838024352722` (px², amendment of 2026-12-20): the second moment that the stage adds to the
+  disc of radius 12.693859122611588 at the far point, so the expected rms radius of row DOF-1 `radius` is
+  `sqrt(12.693859122611588 ** 2 / 2 + FAR_POINT_FILTER_M2)` = 9.437312527235042 and not `12.693859122611588 / sqrt(2)`;
+  derivation and command in section "Amendment 2026-12-20 (DOF-1 radius)".
 - `ROI_FAR_LEAK = (962, 64, 1024, 476)`: the far green cell from 2 px to 64 px right of its border with the red cell.
 - `ROI_NEAR_STRIPES = (456, 604, 480, 1016)`: the last three stripe periods of the near cell before its border.
 - `ROI_ENERGY = (0, 0, 1920, 476)`: the whole top row of cells (the far cells (0, 0), (2, 0), (3, 0) and the in-focus red
@@ -372,7 +376,7 @@ item F9 and is not assumed).
 
 | Gate, row | Metric `M` of a result `c` | Mutant |
 |---|---|---|
-| DOF-1 `radius` | `abs(rms_radius(c.out, (240.5, 270.5), ROI_FAR_POINT) / (12.693859122611588 / sqrt(2)) − 1)` | `dof-radius-half` |
+| DOF-1 `radius` | `abs(rms_radius(c.out, (240.5, 270.5), ROI_FAR_POINT) / sqrt(12.693859122611588 ** 2 / 2 + FAR_POINT_FILTER_M2) − 1)`: the far point against the disc plus the second moment of the stage's own filters (amended 2026-12-20, section "Amendment 2026-12-20 (DOF-1 radius)") | `dof-radius-half` |
 | DOF-1 `twin` | `relative_l1(c.out, v.out)` over the whole chart (the row with which a device capture is compared with this model) | `dof-radius-half` |
 | DOF-4 `far` | `leak(c.out, ROI_FAR_LEAK, 0, 2.0)`: the red of the in-focus cell inside the far cell | `dof-far-bleed` |
 | DOF-4 `near` | `stripe_contrast(c.out, ROI_NEAR_STRIPES, 8)`: the sharp stripes showing through the blurred near cell | `dof-near-bleed` |
@@ -868,6 +872,58 @@ Literals (each by the quoted command):
   point is not the brightest pixel of `ROI_FAR_POINT`, cell (1, 0) is not (2, 0, 0), the stripes of cell (0, 1) do not have
   a period of 8: name the difference); or one `algorithm` call on the chart takes more than five minutes, or the whole
   `rehearse` run passes its 600 s limit (report the times: the model is then not vectorised).
+
+### Amendment 2026-12-20 (DOF-1 radius)
+**Finding.** The step-5 run on the written branch `f17/20` exited 1 with `MARGIN DOF-1 radius`: its record
+`.scratch/f17/rehearsal/DOF-1.json` holds, row `radius`, value 0.051518772814751035, control 0.46128072455475166, noise
+0.00011473802040118386, and control / value is below the 9 of `margin_ok`
+(`python3 -I -c "print(0.46128072455475166/0.051518772814751035)"` → `8.953643484743024`). The model is correct (it
+reproduces every literal of section F); the reference of the row was wrong: `12.693859122611588 / sqrt(2)` is the rms
+radius of the ideal disc, and the algorithm of the appendix adds the second moment of its own filters to it, a systematic
+excess that no implementation can remove (with exact storage the row reads value − noise of the record, 0.05140403479434985). Triage: key `dof1_resolution` of `.scratch/f17/cold-read/20-r2.json`.
+
+**Derivation of `FAR_POINT_FILTER_M2` (S).** The far point is one pixel (240, 270) of value 256 in a black cell whose
+radius is uniform, R = 12.693859122611588, so far weight 1, every tap's `cover` 1 and its weight `area / ρ²` the same:
+kernel 5 is a linear filter there and second moments about the centre (240.5, 270.5) add. With
+`g = dofSampleLod(R, 3) = log2(R / 7)` (section A; levels 0 and 1, fraction g), in output pixels²:
+- (a) Sample table: the 49 rows of section C have mean `x² + y²` 0.4997917534360682, not the 1/2 of the disc:
+  `A = R² · (mean − 1/2)` = −0.03355561420758034.
+- (b) Texel displacement: the prefilter puts the point into the level-0 texel (120, 135), whose centre is the output point
+  (241, 271), and `dofReduce` into the level-1 texel (60, 67), centre (242, 270); about (240.5, 270.5) the squared offsets
+  are 0.5 and 2.5, so `B = (1 − g) · 0.5 + g · 2.5` = 2.217407819031103. For one point the 2 × 2 and 4 × 4 boxes are
+  these offsets, not the phase-averaged variances `w² / 12`.
+- (c) Bilinear taps: the read of level l is, as a function of the tap position, a tent of half-width `2^l` half pixels,
+  sampled on the half-pixel grid of the gather; for each of the 49 offsets `0.5 · R · s` the sampled second moment of
+  that tent about its centre, both axes, times 4 (half to output pixels), averaged over the taps and mixed by
+  `(1 − g, g)`: C = 4.811985819529199 (the phase-averaged `2 · 2² / 6` and `2 · 4² / 6` give 4.768: the 49 phases are
+  fixed, so the exact sum is used).
+- (d) Upsample: the composite reads the half-resolution blur bilinearly at the output centres, weights 0.75 and 0.25 at
+  offsets ±0.5 and ±1.5 px, 0.75 px² per axis: D = 1.5 exactly. The first moment is kept by every stage (the ring
+  offsets sum to zero, a bilinear read reproduces linear functions), so no cross term enters.
+
+`S = A + B + C + D`, computed by summing the stages directly:
+`python3 -I -c "import math; R=12.693859122611588; g=math.log2(R/7); T=[(0.0,0.0)]+[(math.sqrt(k*k+.25)/3.5*math.cos(a), math.sqrt(k*k+.25)/3.5*math.sin(a)) for k in (1,2,3) for a in [2*math.pi*(j+(k%2==0)/2)/(8*k) for j in range(8*k)]]; m=lambda o,c,w,p: (lambda H: sum(max(0.0,1-abs(h+.5-o-c)/w)*(2*h+1-p)**2 for h in H)/sum(max(0.0,1-abs(h+.5-o-c)/w) for h in H))(range(int(c+o)-9,int(c+o)+10)); M=sum((1-g)*(m(R*x/2,120.5,1,240.5)+m(R*y/2,135.5,1,270.5))+g*(m(R*x/2,121,2,240.5)+m(R*y/2,135,2,270.5)) for x,y in T)/len(T)+1.5; A=R*R*(sum(x*x+y*y for x,y in T)/len(T)-0.5); B=(1-g)*0.5+g*2.5; S=M-R*R/2; print(repr(g), repr(A), repr(B), repr(S-A-B-1.5), repr(S), repr(math.sqrt(R*R/2+S)))"`
+→ `0.8587039095155516 -0.03355561420758034 2.217407819031103 4.811985819529199 8.495838024352722 9.437312527235042`
+(g, A, B, C, S, the expected rms radius). Check of the triage: the model of branch `f17/20` with exact storage gives an
+excess `rms² − R² / 2` of 8.495829085692591 on the chart; the same sum at the chart's own radius 12.693858460575244
+(the float32 depth of the fixture) gives 8.495829085692606. The derivation explains the excess to the difference of those two numbers
+(the triage key also lists one ablation per stage, each matching its term).
+
+**Change.** Module constant `FAR_POINT_FILTER_M2 = 8.495838024352722` (Contracts, regions of the chart); the metric of
+row DOF-1 `radius` becomes `abs(rms_radius(c.out, (240.5, 270.5), ROI_FAR_POINT) / sqrt(12.693859122611588 ** 2 / 2 +
+FAR_POINT_FILTER_M2) − 1)` (the table of Contracts). Nothing else changes: the mutant, the `twin` row, the
+`disc_error` line (information, against the ideal radius) and `margin_ok`. S is a property of the algorithm at this
+radius and rings = 3: a change of section A, C or E, of the far point or of `RINGS` makes it stale, and the step-5 rerun
+then shows it as a value well above its noise.
+
+**Expected record (from the first run's record and the triage's q8 value, not typed into any threshold).** With
+`M(h)`, `M(v) = M(h) − noise` and `M(m)` of the record above and `M(hq)` = 0.05135852116200601 of the triage, the amended
+row gives
+`python3 -I -c "import math; R=12.693859122611588; S=8.495838024352722; E0=R/math.sqrt(2); E=math.sqrt(R*R/2+S); v0,c0,n0,q0=0.051518772814751035,0.46128072455475166,0.00011473802040118386,0.05135852116200601; M=lambda r: abs(r*E0/E-1); h,v,q,m=M(1+v0),M(1+v0-n0),M(1+q0),M(1-c0); n=max(abs(h-v),abs(q-v),2**-24); print(repr(h), repr(m), repr(n), repr(math.sqrt(max(h,n)*m)), repr(m/max(h,n)), repr(m/n))"`
+→ `0.00010907819407024455 0.4876191924479861 0.0001090280123245968 0.007293052920843051 4470.363637795172 4472.421188384619`
+(value, control, noise, threshold, control / max(value, noise), the R15 margin control / noise): `margin_ok` true
+(4470.363637795172 ≥ 9). The writer applies the change on `f17/20` and reruns step 5; the record that
+run writes is the record, and a `MARGIN DOF-1 radius` after this amendment is a stop.
 
 ## Done when
 ctest `f17_20_python` passes (`{NPY} tools/test_f17_reference_dof.py` → `OK`, 11 tests);

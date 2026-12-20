@@ -238,8 +238,10 @@ order.
   the left and the stripes of period 2 and 8 fail it.
 - `evaluate_chart_coc`: 0.03125 px is two steps of the encoding of signal 25 at the maximum radius 32 (ticket 22:
   `python3 -c "print(2*32*2.0**-11)"`). With `coc-sign` the far point differs by 25.39 px.
-- `evaluate_chart_disc`: passes when `abs(rms_radius(capture, (240.5, 270.5), ROI_FAR_POINT) / (12.693859122611588 /
-  sqrt(2)) − 1) ≤ T["radius"]` and `relative_l1(capture, model["out"]) ≤ T["twin"]`.
+- `evaluate_chart_disc`: passes when `abs(rms_radius(capture, (240.5, 270.5), ROI_FAR_POINT) / sqrt(12.693859122611588
+  ** 2 / 2 + ref.FAR_POINT_FILTER_M2) − 1) ≤ T["radius"]` and `relative_l1(capture, model["out"]) ≤ T["twin"]` (the row
+  `radius` of DOF-1 as amended in ticket 20 on 2026-12-20, section "Amendment 2026-12-20 (DOF-1 radius)": the expected rms
+  radius includes the second moment of the stage's own filters, the module constant `FAR_POINT_FILTER_M2`).
 - `evaluate_chart_halo`: passes when `leak(capture, ROI_FAR_LEAK, 0, 2.0) ≤ T["far"]` and `stripe_contrast(capture,
   ROI_NEAR_STRIPES, 8) ≤ T["near"]`; `metrics` holds both rows, so each control is seen to break its own row.
 - `evaluate_chart_energy`: passes when `abs(energy_ratio(capture, input, ref.ROI_ENERGY) − 1) ≤ T` (T a number), with
