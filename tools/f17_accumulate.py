@@ -70,27 +70,60 @@ def mean_of(paths):
 
 
 def luminance(image):
-    return image[..., 0]
+    return 0.2126 * image[..., 0] + 0.7152 * image[..., 1] + 0.0722 * image[..., 2]
 
 
 def moments(image, background=0.0):
-    return {"sum": 0.0, "cx": 0.0, "cy": 0.0, "cxx": 0.0, "cyy": 0.0, "cxy": 0.0, "m2": 0.0, "m4": 0.0, "flatness": 0.0}
+    import numpy as np
+    weight = np.maximum(luminance(image) - background, 0.0)
+    total = float(weight.sum())
+    if total == 0.0:
+        raise ValueError("no marker in the window")
+    height, width = weight.shape
+    px = np.arange(width, dtype=np.float64)[None, :] + 0.5
+    py = np.arange(height, dtype=np.float64)[:, None] + 0.5
+    cx = float((weight * px).sum() / total)
+    cy = float((weight * py).sum() / total)
+    dx = px - cx
+    dy = py - cy
+    cxx = float((weight * dx * dx).sum() / total)
+    cyy = float((weight * dy * dy).sum() / total)
+    cxy = float((weight * dx * dy).sum() / total)
+    r2 = dx * dx + dy * dy
+    m2 = float((weight * r2).sum() / total)
+    m4 = float((weight * r2 * r2).sum() / total)
+    return {"sum": total, "cx": cx, "cy": cy, "cxx": cxx, "cyy": cyy, "cxy": cxy, "m2": m2, "m4": m4,
+            "flatness": m4 / (m2 * m2)}
 
 
 def predicted_coc_px(fov_y_deg, sensor_height_m, f_number, focus_distance_m, distance_m, target_height_px):
-    return 0.0
+    """Signed circle-of-confusion diameter in pixels (D06); negative in front of the focus plane."""
+    f = sensor_height_m / (2.0 * math.tan(math.radians(fov_y_deg) / 2.0))
+    aperture = f / f_number
+    s = focus_distance_m
+    z = distance_m
+    c = aperture * f * (z - s) / (z * (s - f))
+    return c * target_height_px / sensor_height_m
 
 
 def predicted_blur_px(motion_px, render_size_px, output_size_px, shutter_fraction):
-    return (0.0, 0.0, 0.0)
+    """(vx, vy, length) of the blur segment in output pixels (D10)."""
+    vx = motion_px[0] * (output_size_px[0] / render_size_px[0]) * shutter_fraction
+    vy = motion_px[1] * (output_size_px[1] / render_size_px[1]) * shutter_fraction
+    return (vx, vy, math.sqrt(vx * vx + vy * vy))
 
 
 def measure_disc(image, background=0.0, point_variance_px2=0.0):
-    return {"diameter_px": 0.0, "flatness": 0.0, "centre": [0.0, 0.0]}
+    m = moments(image, background)
+    diameter = 4.0 * math.sqrt(max((m["cxx"] + m["cyy"]) / 2.0 - point_variance_px2, 0.0))
+    return {"diameter_px": float(diameter), "flatness": float(m["flatness"]), "centre": [float(m["cx"]), float(m["cy"])]}
 
 
 def measure_segment(image, background=0.0):
-    return {"length_px": 0.0, "angle_deg": 0.0, "centre": [0.0, 0.0]}
+    m = moments(image, background)
+    gap = 2.0 * math.sqrt(((m["cxx"] - m["cyy"]) / 2.0) ** 2 + m["cxy"] ** 2)
+    angle = math.degrees(0.5 * math.atan2(2.0 * m["cxy"], m["cxx"] - m["cyy"]))
+    return {"length_px": float(math.sqrt(12.0 * gap)), "angle_deg": float(angle), "centre": [float(m["cx"]), float(m["cy"])]}
 
 
 def segment_bias(subframes):
