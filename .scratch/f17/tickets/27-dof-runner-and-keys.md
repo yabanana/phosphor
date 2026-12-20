@@ -186,7 +186,7 @@ strips (2 m) 0, −4.264, −7.652, −10.408, −12.694, −14.621, −16.267, 
 | `dof-chart-coc` | DOF-1 | `CHART`, signal `post-coc` | — | `evaluate_chart_coc`: largest `abs(decode_coc(capture, 32) − radius of the model)` ≤ 0.03125 px | `coc-sign` |
 | `dof-chart` | DOF-1 | `CHART`, signal `post-dof` | — | `evaluate_chart_disc`: rows `radius` and `twin` of ticket 20; `disc_error` in `metrics` | `dof-radius-half` |
 | `dof-chart-halo` | DOF-4 | as `dof-chart` | — | `evaluate_chart_halo`: rows `far` (`leak`) and `near` (`stripe_contrast`) | `dof-far-bleed`, `dof-near-bleed` |
-| `dof-chart-energy` | DOF-5 | as `dof-chart` | `dof-chart-input` | `evaluate_chart_energy`: `abs(energy_ratio(capture, input capture) − 1)` | `dof-unnormalised` |
+| `dof-chart-energy` | DOF-5 | as `dof-chart` | `dof-chart-input` | `evaluate_chart_energy`: `abs(energy_ratio(capture, input capture, ROI_ENERGY) − 1)`, the top row of cells | `dof-unnormalised` |
 | `dof-occluders-ref` | DOF-2 | `SCENE(dof-occluders) FOCUS REF(1)` | — | `evaluate_reference_disc`, row `disc_px` | evaluator control `half-diameter` |
 | `dof-occluders` | DOF-2 | `SCENE(dof-occluders) STILL`, signal `post-dof` | `dof-occluders-ref` | `evaluate_regions`: the largest `relative_l1` over the five regions of `SCENES["dof-occluders"]` against the reference, row `regions` | `coc-sign` |
 | `dof-pull-ref-<k>`, k = 0 … 8 | DOF-3 | `SCENE(dof-occluders) PULL REF(k)` | — | `evaluate_reference_disc` at the focus distance of step k, row `disc_px` | evaluator control `half-diameter` |
@@ -242,7 +242,11 @@ order.
   sqrt(2)) − 1) ≤ T["radius"]` and `relative_l1(capture, model["out"]) ≤ T["twin"]`.
 - `evaluate_chart_halo`: passes when `leak(capture, ROI_FAR_LEAK, 0, 2.0) ≤ T["far"]` and `stripe_contrast(capture,
   ROI_NEAR_STRIPES, 8) ≤ T["near"]`; `metrics` holds both rows, so each control is seen to break its own row.
-- `evaluate_chart_energy`: passes when `abs(energy_ratio(capture, input) − 1) ≤ T` (T a number).
+- `evaluate_chart_energy`: passes when `abs(energy_ratio(capture, input, ref.ROI_ENERGY) − 1) ≤ T` (T a number), with
+  `input` the capture of the folder of `dof-chart-input`. `ROI_ENERGY` of ticket 20, not the whole image: the near
+  cells of the chart are composited over their neighbours (an occlusion that conserves no energy), so only the top row
+  of cells, down to 64 px above the near row, is a region where a correct stage conserves energy (ticket 20, the
+  paragraph under its table of gates).
 - `evaluate_reference_disc` (D15: the accumulated image is checked against the disc that D06 predicts, by code that shares
   nothing with the engine): `N` and the group `F = frames / N − 1` are read from `spec["argv"]`; the focus distance `s` is 3
   with `FOCUS`, `2 + 0.25·F` with `PULL`; `predicted = predicted_coc_px(20, 0.024, 1.4, s, 5.99, 1080)` (ticket 09d; 25.345
@@ -606,7 +610,10 @@ have radius 0 and the panel 12.843 (table above).
   with `fixture` and writes, with `write_pfm` of ticket 09d, the capture folders of the five chart keys from
   `ref.algorithm(…, storage="half")` (and the encoded radius for `dof-chart-coc`), once without a mutant and once with
   the control mutant of each key; each threshold in its `context` is the geometric mean of the metric of the two images,
-  computed by the test: every evaluator passes on the first folder and fails on the second.
+  computed by the test: every evaluator passes on the first folder and fails on the second. The same test also writes,
+  for `dof-chart-energy`, a third folder whose capture is the unmutated image with every row from `ref.ROI_ENERGY[3]`
+  down multiplied by 2: `evaluate_chart_energy` passes on it (the rows below the region are not summed; an evaluator
+  that sums the whole image fails it).
   **Time budget (review finding 27 M3).** The test runs the full-resolution model exactly six times: the unmutated
   half-storage image (one run, shared by the folders of `dof-chart`, `dof-chart-halo` and `dof-chart-energy`), the four
   mutated images (`dof-radius-half`, `dof-far-bleed`, `dof-near-bleed`, `dof-unnormalised`), and the exact model of

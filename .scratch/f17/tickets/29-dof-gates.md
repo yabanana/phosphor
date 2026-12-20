@@ -117,7 +117,7 @@
   {
    "id": "DOF-5",
    "level": "L3",
-   "metric": "focus chart: abs(sum of the capture post-dof / sum of the capture post-input - 1) over the whole image; key dof-chart-input first checks the capture of post-input against the chart of tools/f17_fixtures.py",
+   "metric": "focus chart: abs(sum of the capture post-dof / sum of the capture post-input - 1) over ROI_ENERGY of tools/f17_reference_dof.py (ticket 20), the top row of cells down to 64 px above the near row: the near cells are composited over their neighbours, an occlusion that conserves no energy, so the whole image is not a region where a correct stage conserves it; key dof-chart-input first checks the capture of post-input against the chart of tools/f17_fixtures.py",
    "threshold": "open: field threshold of .scratch/f17/rehearsal/DOF-5.json, written by {NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal (ticket 20, step 5)",
    "control": "--debug-post-corrupt dof-unnormalised: the far gather divides by 1.1 times its weight sum, the far layer loses one eleventh of its radiance and the control run must fail the evaluator (key dof-chart-input has its own control fixture-shift)",
    "argv": ["{NPY}", "tools/f17_check.py", "run", "--binary", "{APP}", "--out", "build/f17-check/DOF-5", "--only", "dof-chart-input", "--only", "dof-chart-energy", "--wait-lock"],

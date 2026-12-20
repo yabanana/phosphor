@@ -268,7 +268,7 @@ decomposition as the header so that the kernel literals can be replayed:
   area-sampled uniform disc of the same energy: `A(x, y)` = the fraction of the 16 × 16 sub-sample points
   `(x + (i + 0.5) / 16, y + (j + 0.5) / 16)`, i, j = 0 … 15, of pixel (x, y) whose distance to `centre` is ≤ `|radius|`,
   and `D = A · Σ_roi I / Σ_roi A` (so `Σ D = Σ I`).
-- `energy_ratio(a, b)`: `Σ a / Σ b`.
+- `energy_ratio(a, b, roi=None)`: `Σ_roi a / Σ_roi b` over the three channels (the whole image when `roi` is None).
 - `leak(image, roi, channel, level)`: `max over the roi of image[…, channel] / level`.
 - `stripe_contrast(image, roi, period)`: with `c(x)` the mean over the rows of the roi of the luminance column profile
   (luminance = the mean of the channels), `(max c − min c) / (max c + min c)` over whole periods.
@@ -291,7 +291,9 @@ Literals of the metric test (built by the test, no fixture):
   `python3 -I -c "N=33; c=16.5; R=5.0; S=16; I=[[1.0 if (x+.5-c)**2+(y+.5-c)**2<=R*R else 0.0 for x in range(N)] for y in range(N)]; A=[[sum(1 for j in range(S) for i in range(S) if (x+(i+.5)/S-c)**2+(y+(j+.5)/S-c)**2<=R*R)/S/S for x in range(N)] for y in range(N)]; sI=sum(map(sum,I)); sA=sum(map(sum,A)); D=[[a*sI/sA for a in row] for row in A]; print(sI, sA, sum(abs(I[y][x]-D[y][x]) for y in range(N) for x in range(N))/sum(map(sum,D)))"`
   → `81.0 78.546875 0.14749979739038815` (no sub-sample point is at distance exactly 5: its offsets are odd
   multiples of 1/32).
-- `energy_ratio(2·b, b)` → 2 for `b` = ones. `leak`: an image that is 0.5 in channel 0 at one pixel of the roi and 0
+- `energy_ratio(2·b, b)` → 2 for `b` = ones; with `a` a 4 × 4 image of ones that is 5 at pixel (3, 3) and `b` = ones,
+  `energy_ratio(a, b, (0, 0, 2, 2))` → 1 and `energy_ratio(a, b)` → 1.25 (`python3 -c "print((15+5)/16)"` → `1.25`; the
+  mutant that ignores the roi gives 1.25 for both). `leak`: an image that is 0.5 in channel 0 at one pixel of the roi and 0
   elsewhere, level 2 → 0.25. `relative_l1(b + 0.25, b)` with `b` = ones → 0.25.
 - `stripe_contrast`: a 16 × 8 image (width 16) that is `grey(2)` where `(x // 4) & 1 == 0`, else `grey(0.125)`, period 8 →
   0.882353 (`python3 -c "print((2-0.125)/(2+0.125))"` → `0.8823529411764706`).
@@ -320,12 +322,24 @@ placeholder form of tickets 10, 30 and 40).
 **Regions of the focus chart at 1920 × 1080** (ticket 08d: cells of 480 × 540; the far point is pixel (240, 270); cell
 (1, 0) is in focus and red, cell (2, 0) is at 6 m and green; cell (0, 1) is at 1.5 m with vertical stripes of period 8 and
 borders the in-focus grey cell (1, 1) at x = 480). Module constants; apart from the one border each region measures, every region is 64 px or more
-away from the cell borders and from the image border, more than twice the largest radius of the chart, 25.39 px:
+away from the cell borders and from the image border, more than twice the largest radius of the chart, 25.39 px
+(`ROI_ENERGY`, a sum and not a local measure, is the stated exception below):
 - `ROI_FAR_POINT = (200, 230, 281, 311)`: 40 px on each side of the far point; its centre is (240.5, 270.5).
 - `ROI_FAR_LEAK = (962, 64, 1024, 476)`: the far green cell from 2 px to 64 px right of its border with the red cell.
 - `ROI_NEAR_STRIPES = (456, 604, 480, 1016)`: the last three stripe periods of the near cell before its border.
+- `ROI_ENERGY = (0, 0, 1920, 476)`: the whole top row of cells (the far cells (0, 0), (2, 0), (3, 0) and the in-focus red
+  cell (1, 0)) down to 64 px above the near row (y = 540), the region of gate DOF-5. Why this region and not the whole
+  image: the near cells (0, 1) at 1.5 m and (2, 1) at 2 m are composited OVER their neighbours by design (the near
+  alpha of kernel 7 replaces the colour behind it, an occlusion), which conserves no energy, neither in the stage nor
+  in the thin-lens image; a correct stage conserves energy only where the normalised far gather and the in-focus pass
+  act. Inside the region every cell border (x = 480, 960, 1440) lies wholly within it, so energy that moves across one
+  stays in the sum, and the image border is kept on three sides because the far gather is normalised (a correct stage
+  loses nothing there); its edge y = 476 keeps the 64 px of the other regions from the near row and lies above the
+  near reach: the tile of y = 540 starts at y = 512 and `dofNearRadius` with `dofTileReach(MAX_RADIUS)` = 1 adds the
+  tile row above it, from y = 480 (section B, items 3 and 4).
   (`python3 -c "print(240-40, 270-40, 240+41, 270+41, 960+2, 960+64, 540-64, 480-24, 540+64, 1080-64)"` →
-  `200 230 281 311 962 1024 476 456 604 1016`.)
+  `200 230 281 311 962 1024 476 456 604 1016`; `python3 -c "print(0, 0, 1920, 540-64, (540//32)*32, (540//32)*32-32)"` →
+  `0 0 1920 476 512 480`.)
 
 **Rehearsal (method rule M2).** `rehearse --out DIR` builds `fx = fixture("focus-chart", 1920, 1080)` (ticket 08d),
 `scene = fx["color"]`, `radius = radius_from_depth(fx["depth"], …)` with `LENS`, and three kinds of result: `v` = the model
@@ -342,16 +356,19 @@ item F9 and is not assumed).
 | DOF-1 `twin` | `relative_l1(c.out, v.out)` over the whole chart (the row with which a device capture is compared with this model) | `dof-radius-half` |
 | DOF-4 `far` | `leak(c.out, ROI_FAR_LEAK, 0, 2.0)`: the red of the in-focus cell inside the far cell | `dof-far-bleed` |
 | DOF-4 `near` | `stripe_contrast(c.out, ROI_NEAR_STRIPES, 8)`: the sharp stripes showing through the blurred near cell | `dof-near-bleed` |
-| DOF-5 | `abs(energy_ratio(c.out, scene) − 1)` over the image | `dof-unnormalised` |
+| DOF-5 | `abs(energy_ratio(c.out, scene, ROI_ENERGY) − 1)`: the energy of the top row of cells, where the stage must conserve it | `dof-unnormalised` |
 
 `disc_error(h.out, (240.5, 270.5), 12.693859122611588, ROI_FAR_POINT)` of the far point is printed on its own line after
-the two DOF-1 rows, without a threshold. Open risk of DOF-5 (cold read 20-r1): the metric over the whole image also counts
-the energy the two near cells legitimately spill over their neighbours; a reduced full-resolution numpy model of kernels
-5 to 7 on the chart (no half resolution, no mip chain; its lines are the key `dof5_model` of
-`.scratch/f17/cold-read/20-r1.json`, run as `uv run --offline --no-project --with numpy python -I <that script> tools`)
-printed `value 0.004392994323611177 control 0.017281623554907033 control/value 3.9339052777789627 margin_ok False`, so
-step 5 is expected to print `MARGIN DOF-5`; the region of DOF-5 is shared with ticket 27 (`evaluate_chart_energy`) and
-ticket 29 and is not changed here. For the `twin` row `M(v)` is 0, so its
+the two DOF-1 rows, without a threshold. Why DOF-5 sums `ROI_ENERGY` and not the image (cold read 20-r1, resolution
+`dof5_resolution` of `.scratch/f17/cold-read/20-r1.json`): a reduced full-resolution numpy model of kernels 5 to 7 on the
+chart (no half resolution, no mip chain; its lines are the key `dof5_model` of that file, run as
+`uv run --offline --no-project --with numpy python -I <that script> tools`) printed, over the whole image,
+`value 0.004392994323611177 control 0.017281623554907033 control/value 3.9339052777789627 margin_ok False`, and over
+`ROI_ENERGY` (its line `top-row y<476`) `value 0.00013455452623012398 control 0.0588376187720121 margin_ok True`, a
+ratio of 437.2771427353112 (`python3 -I -c "print(0.0588376187720121/0.00013455452623012398)"`): the whole-image error
+is the near cells composited over their neighbours (an occlusion, not a loss of the far gather), which the mutant
+`dof-unnormalised` does not touch. The same region is used by ticket 27 (`evaluate_chart_energy`) and ticket 29 (gate
+DOF-5). For the `twin` row `M(v)` is 0, so its
 `noise` is the larger of the storage noise `M(h)` (its `value`) and the storage-plus-sampler noise `M(hq)`.
 
 DOF-7 is the one metric that is not a deviation (the two lookups differ by 23 % in one dimension, ticket 25). The
@@ -695,7 +712,7 @@ Literals (each by the quoted command):
 ## Steps
 ### Step 1 — Stub module and the eleven tests (red)
 - **Do:** Write `tools/f17_reference_dof.py` with the constants (`LENS`, `LENS_ARGV`, `MAX_RADIUS`, `RINGS`, `NEAR_PLANE`,
-  `MUTANTS`, the three regions) and every function of Contracts as a stub that returns a value of the right type and
+  `MUTANTS`, the four regions) and every function of Contracts as a stub that returns a value of the right type and
   shape: a scalar function returns `0.0`; `aperture` returns `(0.0, 0.0)`; `lookup_widths` returns `(0.0, 0.0)`;
   `jitter_sequence` and `layers_from_fixture` return `[]`; `sample_table` returns zeros of shape (1, 4); `gather_far` and
   `gather_near` return `numpy.zeros(numpy.broadcast(hx, hy).shape + (4,))`; `pinhole` and `ideal` return zeros of the
@@ -763,9 +780,10 @@ Literals (each by the quoted command):
 - **Green:** exit 0; the eight lines of Contracts (six row lines: two of DOF-1, two of DOF-4, DOF-5, DOF-7; the two
   information lines `DOF-1 disc_error` and `DOF-7 flicker_width`); no `MARGIN` line.
 - **Stop if:** the command prints `MARGIN <gate> <row>` or `MARGIN <gate>` (that row cannot separate its control from a
-  correct result: report the record, change neither the rule nor the model — DOF-5 is expected, by the reduced model
-  quoted under the table of Contracts, and DOF-7 is the other likely one, its two values differ by 23 % in one
-  dimension); or `tools/f17_fixtures.py` has no `focus-chart`, or its chart differs from the regions of Contracts (the far
+  correct result: report the record, change neither the rule nor the model — DOF-7 is the likely one, its two values
+  differ by 23 % in one dimension; DOF-5 over `ROI_ENERGY` passed `margin_ok` in the reduced model quoted under the
+  table of Contracts, so a `MARGIN DOF-5` means the half resolution or the mip chain loses energy there, a finding to
+  report); or `tools/f17_fixtures.py` has no `focus-chart`, or its chart differs from the regions of Contracts (the far
   point is not the brightest pixel of `ROI_FAR_POINT`, cell (1, 0) is not (2, 0, 0), the stripes of cell (0, 1) do not have
   a period of 8: name the difference); or one `algorithm` call on the chart takes more than five minutes (report the time:
   the model is then not vectorised).
@@ -796,4 +814,5 @@ Copying the thresholds into the gates (ticket 29 when it is frozen, with ticket 
 - Runner: the stricter runner of the R13 amendment (only `AssertionError` is FAIL, any other exception is a `BROKEN`
   line and a stop); the stub `record` returns the six keys.
 - Stops: numpy missing; a `BROKEN` line or a traceback in the red run; the rms bound or the edge value; a literal of the appendix not
-  reproduced; a mutant that leaks; a `MARGIN` line (DOF-5 expected); a chart that differs; a model that is not vectorised.
+  reproduced; a mutant that leaks; a `MARGIN` line (DOF-7 the likely one; DOF-5 sums `ROI_ENERGY`, the top row of cells,
+  because the near cells are composited over their neighbours); a chart that differs; a model that is not vectorised.
