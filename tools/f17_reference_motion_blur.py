@@ -261,23 +261,99 @@ def box_filter(color, vector):
 
 def stage(color, motion, depth, shutter, max_radius, samples, frame, near, current=None, previous=None, gate=1.0,
           storage='exact', mutant=None):
+    """Item 7: the whole stage; returns vector, depth, tile_max, neighbour_max, out and the tile side."""
+    import math
+
     import numpy
-    color = numpy.asarray(color, dtype=numpy.float64)
-    h, w = color.shape[:2]
-    return {"vector": numpy.zeros((h, w, 2)), "depth": numpy.zeros((h, w)), "tile_max": numpy.zeros((h, w, 2)),
-            "neighbour_max": numpy.zeros((h, w, 2)), "out": numpy.array(color, copy=True), "tile": 1}
+    _check_mutant(mutant)
+    if storage not in ('exact', 'half'):
+        raise ValueError(f"unknown storage {storage!r}")
+
+    def store(a):
+        return a.astype(numpy.float16).astype(numpy.float64) if storage == 'half' else a
+
+    color = store(numpy.asarray(color, dtype=numpy.float64))
+    motion = numpy.asarray(motion, dtype=numpy.float64)
+    depth = numpy.asarray(depth, dtype=numpy.float64)
+    oh, ow = color.shape[:2]
+    rh, rw = motion.shape[:2]
+    rx, ry = rw / ow, rh / oh
+    tile = min(max(math.ceil(max_radius), 1), MAX_TILE)
+    py, px = numpy.mgrid[0:oh, 0:ow]
+    rpx, rpy = (px + 0.5) * rx, (py + 0.5) * ry
+    cx = numpy.clip(numpy.floor(rpx).astype(numpy.int64), 0, rw - 1)
+    cy = numpy.clip(numpy.floor(rpy).astype(numpy.int64), 0, rh - 1)
+    d = depth[cy, cx]
+    m = motion[cy, cx]
+    if current is not None and previous is not None:
+        sky = sky_motion(numpy.stack((rpx, rpy), axis=-1), (rw, rh), current, previous, mutant)
+        m = numpy.where((d == 0)[..., None], sky, m)
+    vector = store(blur_vector(m, (rx, ry), shutter, max_radius, gate, mutant))
+    depth_out = store(d)
+    tiles = store(tile_max(vector, tile))
+    neighbours = store(neighbour_max(tiles))
+    out = store(gather(color, vector, depth_out, neighbours, tile, samples, frame, near, mutant))
+    return {"vector": vector, "depth": depth_out, "tile_max": tiles, "neighbour_max": neighbours, "out": out,
+            "tile": tile}
+
+
+def _inside(rect, x, y):
+    return (x >= rect[0]) & (x < rect[2]) & (y >= rect[1]) & (y < rect[3])
 
 
 def render(scene, tau):
+    """Item 9: colour, depth and motion of the layered scene at the time offset tau (frames)."""
     import numpy
-    w, h = scene["size"]
-    return {"color": numpy.zeros((h, w, 3)), "depth": numpy.zeros((h, w)), "motion": numpy.zeros((h, w, 2))}
+    width, height = scene["size"]
+    background = numpy.asarray(scene["background"], dtype=numpy.float64)
+    margin = (background.shape[1] - width) // 2
+    py, px = numpy.mgrid[0:height, 0:width]
+    xc, yc = px + 0.5, py + 0.5
+    obj = scene.get("object")
+    on_object = _inside(obj["rect"], xc - obj["velocity"][0] * tau, yc - obj["velocity"][1] * tau) if obj else \
+        numpy.zeros((height, width), dtype=bool)
+    bvx, bvy = scene["background_velocity"]
+    col = numpy.floor(xc - bvx * tau).astype(numpy.int64) + margin
+    row = numpy.floor(yc - bvy * tau).astype(numpy.int64)
+    used = ~on_object
+    if used.any():
+        bad = used & ((col < 0) | (col >= background.shape[1]) | (row < 0) | (row >= background.shape[0]))
+        if bad.any():
+            raise IndexError(f"background index outside the array at pixel {tuple(int(v[0]) for v in numpy.nonzero(bad))[::-1]}")
+    ci, ri = numpy.clip(col, 0, background.shape[1] - 1), numpy.clip(row, 0, background.shape[0] - 1)
+    color = background[ri, ci]
+    depth = numpy.full((height, width), float(scene["background_depth"]))
+    vel = numpy.zeros((height, width, 2))
+    vel[..., 0], vel[..., 1] = bvx, bvy
+    far = scene.get("far")
+    if far is not None:
+        mask = numpy.asarray(scene["background_mask"], dtype=bool)
+        if used.any() and (col[used].max() >= mask.shape[1] or row[used].max() >= mask.shape[0]):
+            raise IndexError("background_mask index outside the array")
+        gap = ~mask[ri, ci] & used
+        color = numpy.where(gap[..., None], numpy.asarray(far["color"], dtype=numpy.float64), color)
+        depth = numpy.where(gap, float(far["depth"]), depth)
+        vel = numpy.where(gap[..., None], 0.0, vel)
+    if obj is not None:
+        color = numpy.where(on_object[..., None], numpy.asarray(obj["color"], dtype=numpy.float64), color)
+        depth = numpy.where(on_object, float(obj["depth"]), depth)
+        vel = numpy.where(on_object[..., None], numpy.asarray(obj["velocity"], dtype=numpy.float64), vel)
+    pane = scene.get("pane")
+    if pane is not None:
+        covered = _inside(pane["rect"], xc - pane["velocity"][0] * tau, yc - pane["velocity"][1] * tau)
+        alpha = float(pane["alpha"])
+        mixed = alpha * numpy.asarray(pane["color"], dtype=numpy.float64) + (1 - alpha) * color
+        color = numpy.where(covered[..., None], mixed, color)
+    return {"color": color, "depth": depth, "motion": -vel}
 
 
 def accumulate(scene, n, shutter):
+    """Item 9: the mean of n sub-frames at the stratum centres of a shutter interval centred on the frame time."""
     import numpy
-    w, h = scene["size"]
-    return numpy.zeros((h, w, 3))
+    total = 0.0
+    for i in range(n):
+        total = total + render(scene, shutter * ((i + 0.5) / n - 0.5))["color"]
+    return numpy.asarray(total) / n
 
 
 def twin_literals():

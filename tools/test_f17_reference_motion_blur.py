@@ -280,6 +280,94 @@ def test_30_mutants_change_only_their_target():
         raise AssertionError("an unknown mutant name must raise ValueError")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Layered scenes.
+
+def step_scene(width, margin, edge, velocity):
+    columns = numpy.arange(width + 2 * margin)
+    row = numpy.where(columns - margin >= edge, 1.0, 0.0)
+    return {"size": (width, 1), "background": numpy.repeat(row.reshape(1, -1, 1), 3, axis=-1), "background_depth": 0.5,
+            "background_velocity": velocity}
+
+
+def gap_scene(width, margin, lo, hi, velocity, pane=None):
+    columns = numpy.arange(width + 2 * margin)
+    scene = {"size": (width, 1), "background": numpy.ones((1, width + 2 * margin, 3)), "background_depth": 0.5,
+             "background_velocity": velocity, "background_mask": ((columns - margin >= lo) & (columns - margin <= hi))[None, :],
+             "far": {"color": (0.25, 0.25, 0.25), "depth": 0.125}}
+    if pane is not None:
+        scene["pane"] = pane
+    return scene
+
+
+def pixel_of(layers, x, y=0):
+    return (numpy.asarray(layers["color"])[y, x].tolist(), float(numpy.asarray(layers["depth"])[y, x]),
+            numpy.asarray(layers["motion"])[y, x].tolist())
+
+
+def test_30_accumulation_of_a_moving_step_equals_the_box():
+    scene = step_scene(16, 8, 8, (16, 0))
+    acc = numpy.asarray(mb.accumulate(scene, 64, 0.5))
+    assert acc.shape == (1, 16, 3), f"accumulate shape {acc.shape}"
+    assert close(acc[0, 6, 0], 0.3125) and close(acc[0, 8, 0], 0.5625), f"{acc[0, 6, 0]} {acc[0, 8, 0]}"
+    # object scene: a moving square over a static black background
+    obj = {"size": (64, 8), "background": numpy.zeros((8, 64, 3)), "background_depth": 0.25, "background_velocity": (0, 0),
+           "object": {"rect": (24, 2, 40, 6), "color": (1, 1, 1), "depth": 0.5, "velocity": (16, 0)}}
+    layers = mb.render(obj, 0)
+    color, motion, depth = layers["color"], layers["motion"], layers["depth"]
+    assert numpy.asarray(color).shape == (8, 64, 3), f"render color shape {numpy.asarray(color).shape}"
+    assert pixel_of(layers, 30, 3) == ([1.0, 1.0, 1.0], 0.5, [-16.0, 0.0]), f"{pixel_of(layers, 30, 3)}"
+    assert pixel_of(layers, 10, 3) == ([0.0, 0.0, 0.0], 0.25, [0.0, 0.0]), f"{pixel_of(layers, 10, 3)}"
+    truth = numpy.asarray(mb.accumulate(obj, 64, 0.5))
+    assert truth.shape == (8, 64, 3), f"accumulate shape {truth.shape}"
+    for frame in range(4):
+        res = mb.stage(color, motion, depth, 0.5, 32, 12, frame, 1.0)
+        assert set(res) == {"vector", "depth", "tile_max", "neighbour_max", "out", "tile"}, f"keys {sorted(res)}"
+        assert res["tile"] == 32, f"tile {res['tile']}"
+        out = numpy.asarray(res["out"])
+        assert out.shape == (8, 64, 3), f"out shape {out.shape}"
+        assert numpy.asarray(res["vector"]).shape == (8, 64, 2), "vector shape"
+        assert numpy.asarray(res["tile_max"]).shape == (1, 2, 2), f"tile_max shape {numpy.asarray(res['tile_max']).shape}"
+        worst = float(numpy.abs(out - truth).max())
+        assert worst <= 2 / 12, f"frame {frame}: largest difference to the accumulation {worst}"
+    try:
+        mb.stage(color, motion, depth, 0.5, 32, 12, 0, 1.0, mutant='blur-nonsense')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("stage must raise ValueError for an unknown mutant")
+
+
+def test_30_far_layer_shows_through_the_gaps():
+    scene = gap_scene(16, 8, 4, 7, (4, 0))
+    first = mb.render(scene, 0)
+    assert numpy.asarray(first["color"]).shape == (1, 16, 3), f"shape {numpy.asarray(first['color']).shape}"
+    assert pixel_of(first, 5) == ([1.0] * 3, 0.5, [-4.0, 0.0]), f"pixel 5 {pixel_of(first, 5)}"
+    assert pixel_of(first, 9) == ([0.25] * 3, 0.125, [0.0, 0.0]), f"pixel 9 {pixel_of(first, 9)}"
+    later = mb.render(scene, 1)
+    assert pixel_of(later, 9)[0] == [1.0] * 3 and pixel_of(later, 5)[0] == [0.25] * 3, "tau 1"
+    pane = {"rect": (8, 0, 12, 1), "color": (0, 0, 0), "alpha": 0.25, "velocity": (2, 0)}
+    paned = gap_scene(16, 8, 4, 7, (4, 0), pane)
+    p0 = mb.render(paned, 0)
+    assert pixel_of(p0, 9) == ([0.1875] * 3, 0.125, [0.0, 0.0]), f"pane over the far layer {pixel_of(p0, 9)}"
+    p2 = mb.render(paned, 2)
+    assert pixel_of(p2, 13) == ([0.75] * 3, 0.5, [-4.0, 0.0]), f"pane over the background {pixel_of(p2, 13)}"
+    assert pixel_of(p2, 9)[0] == [0.25] * 3, f"pane has left pixel 9: {pixel_of(p2, 9)}"
+    try:
+        mb.render(scene, 4)
+    except IndexError:
+        pass
+    else:
+        raise AssertionError("an index outside the background array must raise IndexError")
+    wide = gap_scene(32, 16, 12, 19, (8, 0))
+    layers = mb.render(wide, 0)
+    res = mb.stage(layers["color"], layers["motion"], layers["depth"], 0.5, 32, 4, 0, 1.0)
+    out = numpy.asarray(res["out"])
+    assert out.shape == (1, 32, 3), f"out shape {out.shape}"
+    assert close(out[0, 20, 0], 0.4375) or close(out[0, 20, 0], 0.625), f"pixel 20 {out[0, 20, 0]}"
+    assert out[0, 24, 0] == 0.25, f"pixel 24 {out[0, 24, 0]!r}"
+
+
 def run():
     failed = 0
     for name, fn in list(globals().items()):
