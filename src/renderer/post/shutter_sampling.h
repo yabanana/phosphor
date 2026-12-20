@@ -5,17 +5,18 @@
 
 namespace phosphor {
 
+// Centre of stratum `index` when [-shutterFraction / 2, +shutterFraction / 2] is cut into `count` equal strata, as a
+// fraction of the frame time from the frame time.  The integer numerator changes sign exactly when index -> count - 1 - index.
 POST_FN float shutterSampleOffset(u32 index, u32 count, float shutterFraction) {
-    (void)index;
-    (void)count;
-    (void)shutterFraction;
-    return 1.0f;
+    if (count == 0u)
+        return 0.0f;
+    return shutterFraction * float(int(2u * index + 1u) - int(count)) / float(2u * count);
 }
 
 POST_FN float shutterStratumWidth(u32 count, float shutterFraction) {
-    (void)count;
-    (void)shutterFraction;
-    return 1.0f;
+    if (count == 0u)
+        return 0.0f;
+    return shutterFraction / float(count);
 }
 
 } // namespace phosphor
