@@ -77,10 +77,12 @@ const std::vector<std::string>& memoryCategoryKeys() {
 } // namespace
 
 TEST_CASE("F16 03 report: schema 13 objects carry exactly the keys of the report table when present") {
-    CHECK(BENCH_REPORT_SCHEMA_VERSION == 13);
+    // F17 ticket 03b: schema 14 since F17
+    CHECK(BENCH_REPORT_SCHEMA_VERSION == 14);
     BenchReport report = reportFor({"--render-path", "visibility"});
     const Json doc = Json::parse(reportToJson(report));
-    CHECK(doc.at("schema_version") == 13);
+    // F17 ticket 03b: schema 14 since F17
+    CHECK(doc.at("schema_version") == 14);
     const std::vector<std::pair<std::string, const std::vector<std::string>*>> objects = {
         {"transparency", &transparencyKeys()}, {"particles", &particlesKeys()}, {"decals", &decalsKeys()}};
     for (const auto& [name, expected] : objects) {

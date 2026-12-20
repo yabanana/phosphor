@@ -316,7 +316,7 @@ struct PostReport {
     std::string debugView = "none";       // the word of --debug-post-view; "bloom-level:<n>" with its level
     std::string debugCorrupt;             // the name of --debug-post-corrupt, empty = none
 };
-constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 13; // 13: F16 `transparency`, `particles`, `decals` objects and `memory` (12: F15 `materials` support report v2: base / features / encodings; 11 had one mixed list)
+constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 14; // 14: F17 `post` object (13: F16 `transparency`, `particles`, `decals` objects and `memory` (12: F15 `materials` support report v2: base / features / encodings; 11 had one mixed list)
 
 struct BenchReport {
     std::string   bench;
