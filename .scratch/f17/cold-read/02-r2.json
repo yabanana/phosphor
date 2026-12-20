@@ -1,0 +1,242 @@
+{
+ "id": "02",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "tests/CMakeLists.txt",
+  "cmake/App.cmake",
+  "tests/f17/02.cmake",
+  "tests/f17/test_f17_registration.cpp",
+  "tests/f17/msl/02_probe.metal",
+  "tools/f17_registry.py",
+  "tools/f17_keys/02.py",
+  "tools/test_f17_registry.py"
+ ],
+ "q2_first_red_test": "Stubs first (F17 block with set(F17_REGISTRATION_COUNT 0), f17_registry stub load->{} / count->0, KEYS={}), then the doctest case 'F17 02: the registration glob counts its files' (CHECK(PHOSPHOR_F17_REGISTRATIONS >= 1)) fails 0>=1, and tools/test_f17_registry.py with its 3 functions ends 'FAILED 3' (no ValueError, count 0 != 2, KeyError 'k1' on the empty dict).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Red",
+   "command": "{TESTS} -tc=\"F17 02:*\"",
+   "prints": "[doctest] test cases: 1 | 0 passed | 1 failed (0 >= 1)"
+  },
+  {
+   "step": "Step 1 - Red",
+   "command": "{PY} tools/test_f17_registry.py",
+   "prints": "three FAIL <name>: <reason> lines then FAILED 3 (exit 1); exact reasons for the 3 tests not stated"
+  },
+  {
+   "step": "Step 1 - stop checks",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_02_zero_case_line$\" and -R \"^f17_02_msl_probe$\" ; ctest -N -R \"^f17_02_msl_probe$\"",
+   "prints": "passed / passed / lists 1 test (0 tests = stop)"
+  },
+  {
+   "step": "Step 1 - build",
+   "command": "tools/f16_build.sh f16-writer (implied by 'writer build succeeds'; not stated as a command in Step 1)",
+   "prints": "exit 0 and a log path"
+  },
+  {
+   "step": "Step 2 - Green",
+   "command": "{TESTS} -tc=\"F17 02:*\"; ctest --test-dir build/f16-writer -R \"^f17_02_doctest$\"",
+   "prints": "1 passed; ctest passes"
+  },
+  {
+   "step": "Step 3 - Green",
+   "command": "tools/f16_build.sh f16-writer ; {SYNTAX}",
+   "prints": "exit 0; log contains '-- Configuring done' and no 'CMake Error'; syntax check exit 0"
+  },
+  {
+   "step": "Step 4 - Green",
+   "command": "{PY} tools/test_f17_registry.py ; ctest --test-dir build/f16-writer -R \"^f17_02_python$\"",
+   "prints": "OK; ctest passes"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_02_\"",
+   "prints": "4 tests passed (doctest, zero_case_line, python, msl_probe)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "tests/f17/ directory, tests/f17/msl/, tools/f17_keys/ do not exist yet (created by this ticket; ok) - but no __init__.py rule for tools/f17_keys is stated (not needed for spec_from_file_location, only noting)",
+  "build/f16-writer, the f16-writer preset and {SYNTAX} script tools/syntax_check_macos.sh: not checked/created here; Step 3 'Green' presumes a writer build dir already configured with presets (python3 -I tools/f16_user_presets.py) - ticket does not say whether the red build in Step 1 needs that first",
+  "Exact text of the 'one-line # F17 (ticket 02): ...' comment is left to the writer (harmless)",
+  "Behaviour of load for a KEYS that is not a dict, or for a folder with no *.py, is unspecified (only 'no KEYS dict' for missing)"
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "kernel void f17_02_probe(texture2d<float, access::write> target, uint2 id [[thread_position_in_grid]]) { target.write(float4(0.0f), id); }",
+   "reading_a": "compiles with -fsyntax-only -Wall -Werror as written",
+   "reading_b": "Metal requires an argument-binding attribute ([[texture(0)]]) on every kernel texture parameter; every shader in shaders/ has one (e.g. ao.metal). The probe may fail f17_02_msl_probe with a diagnostic, and the ticket forbids editing the probe (Stop if) - a stop condition that may fire by construction. Also 'target' is used as a parameter name (fine in MSL)"
+  },
+  {
+   "quote": "f17_02_msl_probe mutant: swap the stem and the file argument ... the test name is built from the file path (f17_02_msl_tests/f17/msl/02_probe.metal)",
+   "reading_a": "add_test accepts the name with slashes, so ctest -N lists no f17_02_msl_probe and the 'ready script lists every test' check fails",
+   "reading_b": "CMake may reject a test NAME containing '/' (or accept it); then the red is a configure error (CMake Error), not 'ctest -N lists no such name'. Also the test is L0, not in any red list, so what actually fails the mutant is only 'ctest -N -R ^f17_02_msl_probe$ lists 0' in Step 1 stop-if; the Done-when run -R ^f17_02_ would silently run 3 tests, not fail"
+  },
+  {
+   "quote": "Red: ... {TESTS} -tc=\"F17 02:*\" reports 1 case, 1 failed (`0 >= 1`)",
+   "reading_a": "the doctest summary line reads 'test cases: 1 | 0 passed | 1 failed | 0 skipped'; '0 >= 1' is the CHECK text in the output",
+   "reading_b": "doctest prints the expression as 'PHOSPHOR_F17_REGISTRATIONS >= 1' with 'with expansion: 0 >= 1'; a macro expanding to a literal 0 in the source prints '0 >= 1' only in the expansion line - the cited text may not appear verbatim"
+  },
+  {
+   "quote": "mutant: pass the literal 0 as PHOSPHOR_F17_REGISTRATIONS instead of the list length",
+   "reading_a": "the same as the Step 1 stub (set(F17_REGISTRATION_COUNT 0)); so the red run of Step 1 and this mutant are the same state - the mutant is trivially killed",
+   "reading_b": "mutant meant as a 'wrong constant 0' inside Step 2's list(LENGTH ..) line; but then it duplicates the stub and does not prove the property is applied to the source (a mutant that defines it on the wrong source, e.g. 'no property at all' -> compile error, is not covered)"
+  },
+  {
+   "quote": "`test_02_count_is_derived` mutant: return a literal count (return 2) ... counting modules gives 3",
+   "reading_a": "with count_a, count_b, count_c: modules=3, keys=4, literal 2 -> all fail the second assertion",
+   "reading_b": "ok as stated; but a mutant 'return 4' passes the second assertion and fails the first (2) so is killed too - fine. Doubt only that the stub's count()==0 never reaches the second assertion in red"
+  },
+  {
+   "quote": "each ... in a fresh tempfile.TemporaryDirectory() ... a module cached under f17_keys_<stem> cannot leak",
+   "reading_a": "load registers modules in sys.modules under f17_keys_<stem>; distinct stems per test avoid reuse; the second count(folder) call re-imports count_a/count_b (same names) so must re-exec them (not reuse sys.modules entries) - ok either way for counts",
+   "reading_b": "if load reuses a cached sys.modules entry, count_c is new so still 4; but if the writer stores the spec in sys.modules and the second load reuses it, 'callables' test's CALLS list persists across load calls (not tested). Unspecified whether load must re-execute modules each call"
+  },
+  {
+   "quote": "`<file a>` is the module loaded first in name order",
+   "reading_a": "sorted by file name string: dup_a.py < dup_b.py; for names like '02.py' vs '03a.py' plain sorted() on names",
+   "reading_b": "sorted on Path objects or on stems ('02' vs '02.py' differ only by suffix, same order here); 'name order' with a mixed-case or digit/letter ids is not defined beyond default sorted()"
+  },
+  {
+   "quote": "FAIL_REGULAR_EXPRESSION \"test cases: +0 \\\\|\"",
+   "reading_a": "matches only the zero-case summary 'test cases: 0 | 0 passed' (doctest pads with spaces when other counts are wider)",
+   "reading_b": "doctest pads numbers to a common width; with 0 cases total the width is 1 so exactly 'test cases: 0 |'; but a run with e.g. 10 cases and 0 shown elsewhere is not matched - ok. Doubt: tests/test_main.cpp might be given options that change the summary; not verified without a run (I could not run)"
+  },
+  {
+   "quote": "the definition is set on the one source that reads it ... The property applies because the block and the target phosphor_tests are in the same directory scope",
+   "reading_a": "set_source_files_properties(<abs path> PROPERTIES COMPILE_DEFINITIONS ...) applies to the file added by target_sources in an included file from tests/f17/02.cmake (include does not open a scope)",
+   "reading_b": "the path form must match: helper adds ${CMAKE_SOURCE_DIR}/tests/f17/test_f17_registration.cpp, property uses the same string - ok; the property is evaluated at generate time but the stub-order text says the definition line is in the block before the includes; CMake source property lookup is per directory scope of the target's own directory, fine; only risk is the Xcode/Ninja rebuild note, not tested"
+  }
+ ],
+ "q6_not_doing": [
+  "I will not add any src/platform/metal/post_f17_*.cpp file or edit the add_executable(phosphor ...) list",
+  "I will not use target_compile_definitions(phosphor_tests ...) for the count",
+  "I will not edit the probe text or the flags if f17_02_msl_probe fails (stop and report)",
+  "I will not touch tools/f16_ticket_ready.py, tickets 00a/00b files, F16 registrations, or add a glob for portable sources / phosphor_core",
+  "I will not assert a total number of keys anywhere; I will not read the real tools/f17_keys/ in the test",
+  "I will not define key spec fields (ticket 09a) or use unittest"
+ ],
+ "q7_stops": [
+  "F16 glob block is not the last block of tests/CMakeLists.txt",
+  "f17_02_zero_case_line fails (report doctest summary line)",
+  "f17_02_msl_probe fails (report compiler diagnostic) or is not registered (ctest -N lists 0)",
+  "the count definition does not reach the test source (case does not compile)",
+  "target_link_libraries(phosphor PRIVATE ...) anchor missing or add_executable(phosphor not in cmake/App.cmake, or configure fails on the new lines (CMake Error)",
+  "a key module importing a sibling tool cannot load because tools/ is not on sys.path"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "the eight files of owns",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "doctest case fails by value; script ends FAILED 3",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "commands stated per step",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "severity": null,
+   "why": "tools/f17_keys/*.py are loaded by path, not imported as a package; no __init__.py is needed",
+   "fix": null
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "build/f16-writer and {SYNTAX} are defined in conventions.md 'Commands in tickets'",
+   "fix": null
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "comment text free; harmless",
+   "fix": "none needed before writing: the writer's choice cannot change a test result"
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "non-dict KEYS behaviour unspecified; no test depends on it",
+   "fix": "none needed before writing: the writer's choice cannot change a test result"
+  },
+  {
+   "item": "q5[0]",
+   "defect": false,
+   "severity": null,
+   "why": "verified 2026-12-20: the probe text compiles with `xcrun metal -std=metal4.0 -c` (rc 0); MSL assigns the texture index when the attribute is omitted",
+   "fix": null
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "severity": null,
+   "why": "verified 2026-12-20 with a throwaway CMake 3 project: a test NAME with slashes is accepted and listed, so the mutant registers f17_02_msl_tests/f17/msl/02_probe.metal and no test named f17_02_msl_probe, exactly as the ticket says",
+   "fix": null
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "severity": null,
+   "why": "one reading only: the case count line of doctest",
+   "fix": null
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the literal-0 mutant equals the Step 1 stub: it is the red state, kept as the wiring mutant",
+   "fix": "none needed before writing: the writer's choice cannot change a test result"
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "both readings fail the test, as the mutant text says",
+   "fix": null
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "fresh temporary directory per test; cache naming does not change the results",
+   "fix": null
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "name order = sorted file names; the fixtures are named a/b/c",
+   "fix": "none needed before writing: the writer's choice cannot change a test result"
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "regex copied from the F16 helper the ticket anchors",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "same reading as the anchored F16 block",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}
