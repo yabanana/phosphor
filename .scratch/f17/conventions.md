@@ -439,3 +439,12 @@ own stub (the file is in its `owns` and `shares`) and touches no other bench fil
   `AssertionError` is a FAIL, any other exception is BROKEN (line `BROKEN <name>: <ExceptionName>: <message>`, counted in the
   last line as `FAILED <n>` plus a stop of the step). When a ticket states that rule it wins over the default above, and its
   stub returns well-shaped values so that the red run fails by assertion, never by an exception.
+
+### R15 — Runner wording and rehearsal records (2026-12-20, cold reads 47b-r1, 40b-r1)
+
+- A ticket whose test runner says "any other exception is not caught" uses the R13 amendment runner: an AssertionError
+  prints `FAIL <name>: <reason>`; any other exception prints `BROKEN <name>: <type>: <message>` and ends the run with exit
+  code 2, so the step's Stop-if on a traceback or BROKEN line applies. The test script inserts its own folder in
+  `sys.path` as R13 requires, even when the ticket states the insert only for the module. Stubs return well-shaped values.
+- A reference module that writes gate records writes each as `json.dumps(record, indent=1, sort_keys=True) + "\n"` and
+  prints the margin `control / noise`, or `inf` when the noise is 0, as merged `tools/f17_reference_grade.py` does.
