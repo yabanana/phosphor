@@ -6,30 +6,36 @@ GREY = 0.18
 
 
 def bounds(ev_min, ev_max):
-    return (0.0, 0.0)
+    return (float(GREY * 2.0 ** ev_min), float(GREY * 2.0 ** ev_max))
 
 
 def classes(s21, ev_min, ev_max):
     s = numpy.asarray(s21, dtype=numpy.float64)
+    lo, hi = bounds(ev_min, ev_max)
     return {
-        "negative": numpy.zeros(s.shape, dtype=bool),
-        "below": numpy.zeros(s.shape, dtype=bool),
-        "above": numpy.zeros(s.shape, dtype=bool),
-        "inside": numpy.zeros(s.shape[:2], dtype=bool),
+        "negative": s < -2.0 * lo,
+        "below": (s >= 0.0) & (s < lo),
+        "above": s > hi,
+        "inside": numpy.all((s >= lo) & (s <= hi), axis=-1),
     }
 
 
 def outside(s21, ev_min, ev_max):
     s = numpy.asarray(s21, dtype=numpy.float64)
-    return numpy.zeros(s.shape, dtype=bool)
+    lo, hi = bounds(ev_min, ev_max)
+    return (s < lo) | (s > hi)
 
 
 def chart_valid(s21, ev_min, ev_max, minimum=64):
-    return (False, {"negative": 0, "below": 0, "above": 0, "inside": 0})
+    c = classes(s21, ev_min, ev_max)
+    counts = {k: int(v.sum()) for k, v in c.items()}
+    return (all(n >= minimum for n in counts.values()), counts)
 
 
 def range_policy(s21, ev_min, ev_max):
-    return numpy.zeros_like(numpy.asarray(s21, dtype=numpy.float64))
+    s = numpy.asarray(s21, dtype=numpy.float64)
+    lo, hi = bounds(ev_min, ev_max)
+    return numpy.clip(s, lo, hi)
 
 
 def coherence(s28_sdr, s28_edr, png_sdr, png_edr):
