@@ -164,7 +164,7 @@ def test_40_cube_text_round_trip_and_refusals():
         refuses(lambda: load("\n".join(bad) + "\n"), "cube: line 6: a table line expects three finite numbers")
         refuses(lambda: load("e5 1 2\n" + text), "cube: line 1: unknown keyword e5")
         refuses(lambda: load("LUT_1D_SIZE 4\n"), "cube: line 1: LUT_1D_SIZE is not supported (3D tables only)")
-        refuses(lambda: load(want[1] + "\n" + text), "cube: line 5: duplicate LUT_3D_SIZE")
+        refuses(lambda: load(want[1] + "\n" + text), "cube: line 3: duplicate LUT_3D_SIZE")
         refuses(lambda: load(text + "TITLE x\n"), "cube: line 13: keyword after the table data")
         refuses(lambda: load(text.replace("LUT_3D_SIZE 2", "LUT_3D_SIZE 66")), "LUT_3D_SIZE expects one integer in [2, 65]")
         refuses(lambda: load(text.replace("DOMAIN_MAX 1 1 1", "DOMAIN_MAX 2 2 2")), "cube: domain must be 0..1")
