@@ -285,9 +285,8 @@ inline F17ParseResult parseF17Option(std::string_view arg, F17ArgReader& reader,
     return F17ParseResult::NotMine;
 }
 
-inline void applyF17Implications(LaunchOptions&) {}
+
 inline bool validateF17Options(const LaunchOptions&, std::string&) { return true; }
-inline bool f17ChainRequested(const LaunchOptions&) { return false; }
 
 /// Capture signal by name: the eight names -> 21...28; the four "post-before-" words -> 256 + effect id (resolved by applyF17Implications).
 inline std::optional<u32> f17CaptureSignalId(std::string_view name) {
@@ -366,6 +365,25 @@ inline float f17FocusDistanceAtFrame(const LaunchOptions& o, u64 frame) {
     if (k == 0) return o.postSettings.lens.focusDistance;
     const u64 i = frame < static_cast<u64>(k - 1) ? frame : static_cast<u64>(k - 1);
     return o.lensFocusScriptStart + (o.lensFocusScriptEnd - o.lensFocusScriptStart) * (static_cast<float>(i) / static_cast<float>(k - 1));
+}
+
+/// True when at least one effect, fixture, reference or the identity control puts the chain in the graph (grain alone has no pass).
+inline bool f17ChainRequested(const LaunchOptions& o) {
+    const PostSettings& s = o.postSettings;
+    return s.dof.enabled || s.motionBlur.enabled || s.bloom.enabled || !s.grade.lutPath.empty() || s.lensEffects.chromaticStrength > 0.0f ||
+           s.lensEffects.vignetteStrength > 0.0f || o.postFixture != PostFixture::None || o.postReference != PostReference::None ||
+           o.debugPostCorrupt == f17::corrupt::kIdentityOffset;
+}
+
+/// Resolves a post-before-... pseudo id, then turns --post on for every option that turns something on. It never clears out.post.
+inline void applyF17Implications(LaunchOptions& out) {
+    if (out.captureLinearSignal >= f17::kCaptureBeforeBase) {
+        const u32 r = f17CaptureSignalBefore(out.captureLinearSignal - f17::kCaptureBeforeBase, out.postSettings);
+        if (r != 0) out.captureLinearSignal = r; // else the pseudo id stays and row 33 refuses it
+    }
+    if (anyEffect(out.postSettings) || out.postFixture != PostFixture::None || out.postReference != PostReference::None ||
+        out.debugPostView != PostDebugView::None || !out.debugPostCorrupt.empty())
+        out.post = true;
 }
 
 } // namespace phosphor
