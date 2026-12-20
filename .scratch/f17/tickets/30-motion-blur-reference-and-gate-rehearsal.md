@@ -97,7 +97,7 @@
   {
    "id": "test_30_rehearsal_inputs_come_from_the_shared_mirror",
    "level": "L1",
-   "mutant": "take the blur vector from the fixture motion without the shutter fraction: rehearsal_inputs(64, 32) returns the vector (23.9999810, 7.9999937) instead of (11.9999810, 3.9999937)"
+   "mutant": "take the blur vector from the fixture motion without the shutter fraction: rehearsal_inputs(64, 32) returns the vector (23.9999810, 7.9999937) instead of (11.9999810, 3.9999937); or move `import numpy` (or `import f17_fixtures`) to module level: the import under `sys.modules['numpy'] = None` exits 1 with ModuleNotFoundError"
   },
   {
    "id": "test_30_rehearsal_record_has_the_six_fields",
@@ -121,7 +121,8 @@ The model is independent of the engine code: it includes no file under `src/` or
 those arrays unchanged). `numpy`
 and `f17_fixtures` are imported inside the functions that use them, never at module level: `import
 f17_reference_motion_blur` succeeds in an interpreter without numpy (the key module of ticket 37 is loaded by
-`{PY} tools/f17_check.py plan`, which has none). `python3 -I` puts no script folder on `sys.path`: both files insert
+`{PY} tools/f17_check.py plan`, which has none; the last assertion of
+`test_30_rehearsal_inputs_come_from_the_shared_mirror` checks it, "Fixture mirror" below). `python3 -I` puts no script folder on `sys.path`: both files insert
 the absolute folder of the file, `pathlib.Path(__file__).resolve().parent` (that is `tools/`), at the front of `sys.path`
 at module level before any import of a sibling module (the pattern of `tools/test_f16_band.py`), so the test can import
 `f17_reference_motion_blur` and the module can import `f17_fixtures` when it runs as a script. The test finds the
@@ -168,7 +169,10 @@ choice of D09; [R122] slide 62 fixes the form, research M17), `MAX_SAMPLES = 32`
    is the tile array (shape (ceil(H / tile), ceil(W / tile), 2)); for output pixel (px, py) with
    `vn = neighbour[py // tile, px // tile]`: if `hypot(vn) / 2 ≤ MIN_HALF_SPREAD + EPSILON` the result is `color[py, px]`
    unchanged ([R123] Listing 1); else with `n = min(max(samples, 1), MAX_SAMPLES)`, `j = jitter(px, py, frame)` (or
-   `jitter_override` for every pixel when it is not `None`: a keyword of the tests only), for
+   `jitter_override` for every pixel when it is not `None`: a keyword of the tests only; the lower bound 1, not the 4 of
+   `validatePostSettings` in `src/renderer/post/post_settings.h`, is the loop guard of the twin, ticket 32 item 10
+   `n = samples < 1u ? 1u : …`, kept identical; the validator rejects 1 to 3 before any stage runs and no case here
+   passes fewer than 4), for
    i = 0 … n − 1: `o = vn · ((((i + j) / n) · 2 − 1) / 2)`; `q = (floor(px + 0.5 + o.x), floor(py + 0.5 + o.y))`; a `q`
    outside the image has weight 0; `w = sample_weight(depth[p], depth[q], |vector[p]| / 2, |vector[q]| / 2, |o|, near)`;
    `out = color[p] + (1 / n) · Σ w · (color[q] − color[p])` ([R122] slide 64 written out).
@@ -203,8 +207,11 @@ choice of D09; [R122] slide 62 fixes the form, research M17), `MAX_SAMPLES = 32`
    whole arrays (item 7's `vector[p] = blur_vector(...)` is one call on the array of all pixels): the module holds no
    second, array-only copy of a formula, so the literal tests of the single cases test the code the stage runs.
 9. Layered scene (two-dimensional ground truth). `scene` is a dict: `size` (W, H); `background` (an array (H, W + 2M, 3) with
-   margin `M`, pixel (x, y) of the image at time 0 being column x + M), `background_depth`, `background_velocity` (ux, uy) in
-   pixels per frame; optional `object` = `{rect: (x0, y0, x1, y1), color: (r, g, b), depth, velocity}` with
+   margin `M`, pixel (x, y) of the image at time 0 being column x + M; `M` is no key of the dict: `render` derives it as
+   `(background.shape[1] − W) // 2`, and a test's "margin `M`" only sizes the arrays it builds), `background_depth`,
+   `background_velocity` (ux, uy) in
+   pixels per frame; every colour of the dict (`object`, `pane`, `far`) is a triple `(r, g, b)`;
+   optional `object` = `{rect: (x0, y0, x1, y1), color: (r, g, b), depth, velocity}` with
    `depth > background_depth`. `render(scene, tau)` at time offset `tau` in frames: pixel centre X is on the object when
    `X − velocity·tau` is inside `rect` (half-open); then colour, depth and velocity are the object's; otherwise the colour is
    the background array at `floor(X − background_velocity·tau)` (+ the margin), with the background depth and velocity.
@@ -279,7 +286,8 @@ metres, and the rehearsals of ticket 37 use `near = 1` with depths `1 / z` (the 
   (−2.5371109125800473, −17.815332461652492); function and brute force agree to 5e-14 pixel in the four cases.
 - one-dimensional scenes, 16 pixels wide and 1 high, 4 samples, jitter forced to 0.5 (the test passes `jitter_override=0.5`,
   a keyword of `gather` used by tests only), neighbour maximum (8, 0) everywhere, `near = 1` (the tests call `gather`
-  directly, frame 0, with `tile = 1` and `neighbour` an array of shape (1, 16, 2), one entry per pixel):
+  directly, frame 0, with `tile = 1` and `neighbour` an array of shape (1, 16, 2), one entry per pixel; `color` has shape
+  (1, 16, 3) with three equal channels, `vector` (1, 16, 2), `depth` (1, 16); the results are read on channel 0):
   U: colour 1 for x ≥ 8 else 0, vector (8, 0), depth 0.5 everywhere → pixel 6 = 0.25, pixel 8 = 0.5.
   A: object on 6 ≤ x < 10 (colour 1, vector (8, 0), depth 0.5) over a static background (colour 0, depth 0.25) → pixel 4 =
   0.25, pixel 7 = 0.5, pixel 0 = 0 exactly.
@@ -419,22 +427,46 @@ blur vector is (11.99998102636404, 3.99999367545468), length 12.649090640705142 
 `l / (l + EPSILON)`), a half-spread of 6.32 between the floor 0.5 and `R` = 32: the fixture exercises the filter.
 `test_30_rehearsal_inputs_come_from_the_shared_mirror` checks, on `rehearsal_inputs(64, 32)`, first that `vector` is
 within 1e-9 of (11.99998102636404, 3.99999367545468), then the shapes (32, 64, 3), (32, 64, 2), (32, 64), then that
-the three arrays are the very arrays `f17_fixtures.fixture("motion-bars", 64, 32)` returns (`numpy.array_equal`).
+the three arrays are the very arrays `f17_fixtures.fixture("motion-bars", 64, 32)` returns (`numpy.array_equal`), and
+last that the module imports without numpy: `subprocess.run([sys.executable, "-I", "-c", "import sys;
+sys.modules['numpy'] = None; sys.path.insert(0, sys.argv[1]); import f17_reference_motion_blur", tools_dir],
+capture_output=True, text=True)` with `tools_dir = str(pathlib.Path(__file__).resolve().parent)` has `returncode == 0`
+(asserted, with `stderr` as the message). The `None` entry makes any `import numpy` raise `ModuleNotFoundError`
+(checked: `uv run --offline --no-project --with numpy python -I -c "import sys; sys.modules['numpy'] = None; import numpy"`
+exits 1 with `ModuleNotFoundError: import of numpy halted; None in sys.modules`); `tools/f17_fixtures.py` imports numpy
+at module level, so a module-level `import f17_fixtures` fails the check too.
 
 Command line: `stage` is a library function only; subcommands `literals --out FILE` and `rehearse --out DIR [--size WxH]`,
 parsed with `argparse` in `main()` under `if __name__ == "__main__":`.
 
-**Test script and stubs.** `tools/test_f17_reference_motion_blur.py` runs every function named `test_30_*`, prints one line
-`FAIL <name>: <reason>` per failing test (an exception inside a test is a failure with the exception text as reason) and a
-last line `OK` (exit 0) or `FAILED <n>` (exit 1) — the form of `tools/test_f17_check.py` (ticket 09a). Step 1 creates the
-module with every public name of this section as a stub, so that each later red run executes and fails by value:
-`hash24` returns 1; `jitter` 2.0; `blur_vector` and `sky_motion` `(-1.0, -1.0)`; `tile_max` and `neighbour_max` their first
-argument unchanged; `depth_weights` `(-1.0, -1.0)`; `spread` and `sample_weight` `-1.0`; `gather` and `box_filter` a copy of `color`; `stage` a
-dict with `out` = a copy of `color`, `tile` 1 and zero arrays of the stated shapes for the other keys; `render` a dict of zero
-arrays; `accumulate` a zero array (H, W, 3); `twin_literals` `{}`; `literals_text` the empty string; `rehearsal_inputs`
-`(None, None, None, (0.0, 0.0))`; `rehearse` writes nothing and returns `{}`. A typed literal of a test compares with `==`
+**Interpreter.** `{NPY}` stands for the command the helper `f17_add_python(<id> numpy <script>)` of
+`tests/CMakeLists.txt` (ticket 02) registers, `${UV_EXECUTABLE}` being `uv`:
+`uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I` (grep
+`--with mitsuba` in `tests/CMakeLists.txt`); ctest `f17_30_python` always runs that line. Both scripts of this ticket
+need numpy and no mitsuba, so a manual red or green run, and the manual `literals` and `rehearse` commands, may use
+`uv run --offline --no-project --with numpy python -I` instead (conventions R13, last bullet); the `command` field of the
+record keeps the five characters `{NPY}`, never the resolved line.
+
+**Test script and stubs (conventions R13 with its amendment of 2026-12-20, the stricter runner of the reference tickets,
+which wins over the default of R13, as in tickets 20 and 40).** `tools/test_f17_reference_motion_blur.py` is a plain
+script that calls every function named `test_30_*` in file order; an `AssertionError` prints `FAIL <name>: <message>`,
+any other exception prints `BROKEN <name>: <ExceptionName>: <message>` (a broken test, not a red: a stop of the step,
+in every step). The last line is `OK` (exit 0) or `FAILED <n>` (exit 1), `n` counting the FAIL and BROKEN lines. Every
+test asserts on a type, shape, key set, count or file existence first, then on the numbers, so that it fails by assertion
+against the stubs (an array compared before its shape is asserted can raise `ValueError` from broadcasting, which is
+BROKEN). Step 1 creates the module with every public name of this section as a stub, so that each later red run executes
+and fails by assertion: `hash24` returns 1; `jitter` 2.0; `blur_vector` and `sky_motion` `(-1.0, -1.0)`; `tile_max` and
+`neighbour_max` their first argument unchanged; `depth_weights` `(-1.0, -1.0)`; `spread` and `sample_weight` `-1.0`;
+`gather` and `box_filter` a copy of `color`; `stage` a dict with `out` = a copy of `color`, `tile` 1 and float64 zero
+arrays for the other keys, with (H, W) the output size of `color`: `vector` (H, W, 2), `depth` (H, W), `tile_max` and
+`neighbour_max` (H, W, 2) (the grid `ceil(H / tile) × ceil(W / tile)` at `tile` 1); `render` a dict of float64 zero
+arrays with `(W, H) = scene['size']`: `color` (H, W, 3), `depth` (H, W), `motion` (H, W, 2); `accumulate` a zero array
+(H, W, 3) with `(W, H) = scene['size']`; `twin_literals` `{}`; `literals_text` the empty string; `rehearsal_inputs`
+`(None, None, None, (0.0, 0.0))`; `rehearse` writes nothing and returns `{}` (the record test asserts the file exists
+first, Step 5). A typed literal of a test compares with `==`
 when the text marks it exact (`exactly`, `==`) and within an absolute 1e-12 otherwise, unless the test states its own
-tolerance (1/12, 1e-6 pixel, …).
+tolerance (1/12, 1e-6 pixel, …). Every image of the tests has three equal channels (shape (H, W, 3)); a test compares
+channel 0 (`[y, x, 0]`), and a colour the text gives as one number `c` is `(c, c, c)`.
 
 ## Steps
 ### Step 1 — Stub module, registration, and the tests of vector, hash, sky and tiles (red by value)
@@ -448,12 +480,16 @@ tolerance (1/12, 1e-6 pixel, …).
   (640, 360) within 1e-9; the translation case at (640, 360) within 1e-9 pixel of (0, 0) — a translation gives exactly 0
   only at the image centre in float64, about 4e-14 elsewhere; the behind-the-camera case at (640, 360) exactly (0, 0), the `pw ≤ 1e-6`
   branch). The tile test uses the 8 × 2 image of vectors that
-  are zero except (−6, 0) at pixel (0, 0) and (3, 4) at pixel (5, 1), tile 2: tile maxima `(−6,0), (0,0), (3,4), (0,0)`,
-  neighbour maxima `(−6,0), (−6,0), (3,4), (3,4)`. Run the red, then write functions 1 to 4 without their `mutant`
+  are zero except (−6, 0) at pixel (0, 0) and (3, 4) at pixel (5, 1), tile 2: it asserts first that both results have the
+  shape (1, 4, 2) (the stub returns its (2, 8, 2) input: an assertion, not a broadcasting `ValueError`), then tile maxima
+  `(−6,0), (0,0), (3,4), (0,0)`, neighbour maxima `(−6,0), (−6,0), (3,4), (3,4)`. Run the red, then write functions 1 to 4 without their `mutant`
   branches (the keyword is accepted and ignored; step 2 adds the branches after their test).
-- **Red:** `{NPY} tools/test_f17_reference_motion_blur.py` runs and ends with `FAILED 4`.
+- **Red:** `{NPY} tools/test_f17_reference_motion_blur.py` runs, prints four `FAIL` lines and no `BROKEN` line, and ends
+  with `FAILED 4`.
 - **Green:** it prints the last line `OK` (the file then holds the 4 functions `test_30_*`; the script prints no count).
 - **Stop if:** `{NPY}` cannot import numpy (the offline numpy interpreter of the conventions is not available to the writer);
+  a red run of any step prints a `BROKEN` line or a traceback (a test raised against a stub: fix the test's shape or
+  existence assertion, never the count);
   `tests/CMakeLists.txt` has no `f17_add_python` (ticket 02 is not in the base); the yaw case returns (−16.33, 0) (the
   view matrix of the test was built with the other yaw sign, or a term of `sky_motion` is flipped: find which against the
   typed formulas and report; do not change `sky_motion` to make the test pass — `kCurrent` of the export and the twin of
@@ -484,8 +520,9 @@ tolerance (1/12, 1e-6 pixel, …).
   five names and `depth_weights` with any other of the five names equal their unmutated values. Run the red, then implement
   functions 5, 6, 8 and the five mutants `blur-scale`, `blur-sign`, `blur-stale` (forces the gate to 1), `blur-depth`,
   `blur-sky`, with the `ValueError` for any other name.
-- **Red:** before the functions are written the script ends with `FAILED 4` (the four new tests; the stub `box_filter`
-  returns 1.0 at pixel 34).
+- **Red:** before the functions are written the script prints four `FAIL` lines, no `BROKEN` line, and ends with
+  `FAILED 4` (the four new tests; the stub `box_filter` returns 1.0 at pixel 34; the step-1 `blur_vector` ignores
+  `'blur-scale'`).
 - **Green:** the last line `OK` (8 functions `test_30_*`).
 - **Stop if:** case A pixel 0 is not exactly 0 or case B pixel 7 is not exactly 0.2 (a weight is non-zero where the table
   says no pixel is gathered: report the four sample weights).
@@ -517,8 +554,8 @@ tolerance (1/12, 1e-6 pixel, …).
   accepts either (a standard-library model of items 2 to 7 gave 0.625 for the jitter 0.5196574 of pixel 20 at frame 0);
   pixel 24, farther than the half-spread, keeps 0.25 exactly).
   Run the red, then implement functions 7 and 9.
-- **Red:** `FAILED 2` (the stub `accumulate` returns 0 at pixel 6 where 0.3125 is expected; the stub `render` returns
-  zero arrays where the colour 1 is expected).
+- **Red:** two `FAIL` lines, no `BROKEN` line, `FAILED 2` (the stub `accumulate` returns 0 at pixel 6 where 0.3125 is
+  expected; the stub `render` returns zero arrays of the right shapes where the colour 1 is expected).
 - **Green:** the last line `OK` (10 functions `test_30_*`).
 - **Stop if:** the object scene exceeds 2/12 at a pixel (the gather table and the ground truth disagree: report the pixel,
   both values and the weights; do not widen the bound).
@@ -530,7 +567,7 @@ tolerance (1/12, 1e-6 pixel, …).
   text with the committed file `tests/f17/motion_blur_literals.h` byte for byte, a missing file counting as different).
   Run the red, implement `literals --out FILE`, run `{NPY} tools/f17_reference_motion_blur.py literals --out
   tests/f17/motion_blur_literals.h` and commit the file.
-- **Red:** `FAILED 1` (the stub text is empty).
+- **Red:** one `FAIL` line, no `BROKEN` line, `FAILED 1` (the stub text is empty).
 - **Green:** the last line `OK` (11 functions `test_30_*`); the command exits 0 and prints nothing.
 - **Stop if:** fewer than half of the pixels are stable, a sky pixel has a zero vector, or the command exits with
   `ambiguous maximum` (the scene `twin` of Contracts does not exercise the twin: report the counts, do not tune the scene
@@ -538,13 +575,15 @@ tolerance (1/12, 1e-6 pixel, …).
 
 ### Step 5 — Rehearse MBL-1
 - **Do:** Add `test_30_rehearsal_inputs_come_from_the_shared_mirror` and `test_30_rehearsal_record_has_the_six_fields` (it
-  calls the function `rehearse(folder, 128, 64)` with `folder` a new `tempfile.TemporaryDirectory()`, reads
-  `folder/MBL-1.json` and checks that the record has exactly the six keys of the table, that `threshold` equals
+  calls the function `rehearse(folder, 128, 64)` with `folder` the path of a new `tempfile.TemporaryDirectory()`, asserts
+  first that `folder/MBL-1.json` is a file (`pathlib.Path(...).is_file()`; the stub writes none, so the red fails by this
+  assertion and never by `FileNotFoundError`), reads it and checks that the record has exactly the six keys of the table, that `threshold` equals
   `value + math.sqrt(noise * (control_value - value))` computed from the record's numbers within
   `math.isclose(…, rel_tol=1e-12)`, and that `value < threshold < control_value`; it does not require the margin 9 at this size). Run the
   red, implement `rehearsal_inputs` and `rehearse`, then run
   `{NPY} tools/f17_reference_motion_blur.py rehearse --out .scratch/f17/rehearsal`. Commit the record unchanged.
-- **Red:** `FAILED 2` (the stub inputs hold the vector (0, 0) and the stub `rehearse` writes no record).
+- **Red:** two `FAIL` lines, no `BROKEN` line, `FAILED 2` (the stub inputs hold the vector (0, 0); the stub `rehearse`
+  writes no record, which the existence assertion reports).
 - **Green:** the command exits 0 and prints `MBL-1 box_error value … noise … control blur-scale … margin … threshold …`
   with a margin of at least 9; the test file prints the last line `OK` (13 functions `test_30_*`: 4 + 4 + 2 + 1 + 2,
   `python3 -c "print(4+4+2+1+2)"` → `13`); after the writer build `tools/f16_build.sh f16-writer` (its configure step globs
@@ -584,7 +623,11 @@ reconstruction and the velocity-direction weights of the sources (research MF1, 
   below 0.5 px are raised (D09 as amended 2026-12-17).
 - Why `near` is a required argument: the depth weights compare view distances `near / d` in metres; the unit tests pass
   `near = 1`, as do the rehearsals of ticket 37; the export and the MBL-1 rehearsal of this ticket 0.05.
-- Stops: numpy or the helper `f17_add_python` missing; the yaw case of the sky test with the other sign; an exact gather
+- Runner: the stricter runner of the R13 amendment (only `AssertionError` is FAIL, any other exception is `BROKEN` and a
+  stop); every red count is a count of FAIL lines with no BROKEN line.
+- `{NPY}`: the helper's line `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I`;
+  manual runs may drop `--python 3.13 --with mitsuba==3.9.1`.
+- Stops: numpy or the helper `f17_add_python` missing; a `BROKEN` line or a traceback in a red run; the yaw case of the sky test with the other sign; an exact gather
   case not exact; the object scene beyond 2/12; an
   unstable or sky-less export scene; a rehearsal margin below 9 (record written and printed, not committed); the
   1280x720 rehearsal slower than 600 s; a `fixture` function of another shape or another `motion-bars` motion.
