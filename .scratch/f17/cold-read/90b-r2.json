@@ -1,0 +1,550 @@
+{
+ "id": "90b",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "tools/f17_tip_check.py",
+  "tools/test_f17_tip_check.py",
+  "tools/f17_keys/90b.py",
+  "tools/testdata/f17_leak_probe.c",
+  "tests/f17/90b.cmake"
+ ],
+ "q2_first_red_test": "All 22 tests are written at once against the stub (step 1: stub tools/f17_tip_check.py with empty constants, effect_of returning None, evaluators returning {pass: True}, compare_f13 returning (0,0,0,0), main printing nothing and exiting 0; tools/f17_keys/90b.py with KEYS = {}). The first one I write is test_90b_every_f17_pass_name_belongs_to_one_effect_or_to_the_chain: it types the 33 names of ticket 03a and asserts that effect_of maps none of them to None and the sixteen 'Post bloom down/up n' names to 'bloom'. Against the stub effect_of returns None for every name, so the first assertion fails by value. The whole file ends with FAILED 22.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub and tests",
+   "command": "python3 -I tools/test_f17_tip_check.py",
+   "prints": "one line 'FAIL <name>: <reason>' per failing test and the last line 'FAILED 22' (exit 1); the ticket states no other done command for this step"
+  },
+  {
+   "step": "Step 2 — Names, labels, evaluators",
+   "command": "python3 -I tools/test_f17_tip_check.py",
+   "prints": "last line 'FAILED 15' (22 - 7: the first four tests of the JSON block plus resize_needs_two_more_compilations, f16_report_conditions_hold_on_schema_14 and still_run_needs_a_compilation_and_its_chain_control pass)"
+  },
+  {
+   "step": "Step 3 — leg, leaks, family, options, keys",
+   "command": "python3 -I tools/test_f17_tip_check.py",
+   "prints": "'OK' (22 tests), exit 0"
+  },
+  {
+   "step": "Step 4 — The parser accepts the keys (plan)",
+   "command": "python3 -I tools/f17_check.py plan --only chain-alone-bloom --only chain-alone-dof --only chain-alone-motion-blur --only chain-alone-chromatic --only chain-alone-vignette --only chain-alone-grade --only chain-alone-grain --only tip-resize --only tip-report-visibility --only tip-report-forward --argv-json build/f17-args/90b.json",
+   "prints": "eleven 'KEY <name> gate <gate>' lines (tip-resize pulls in tip-resize-still), each with its RUN and BYTES lines and one CONTROL line for the seven chain-alone keys and for tip-resize, then 'TOTAL BYTES <sum>'; exit 0; writes build/f17-args/90b.json"
+  },
+  {
+   "step": "Step 4 — The parser accepts the keys ({ARGS})",
+   "command": "build/f16-writer/tests/launch_args_check build/f17-args/90b.json",
+   "prints": "'ACCEPT <id>' for every run and control, then 'launch args: <n> entries, 0 refused', exit 0; the ticket gives no n (I count 19: 11 runs + 8 controls)"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_90b_python$\"",
+   "prints": "f17_90b_python passed (command form from conventions.md; the ticket names only the ctest, and the plan of step 4 accepted with 0 refused)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "evaluate_alone / evaluate_still / evaluate_resize: the reason (and whether to return pass false or let it raise) when report.json has no post object or lacks post.passes, post.pre_exposed or post.<stage>.present; only evaluate_f16_report names a 'post object present' reason",
+  "evaluate_f16_report: the exact reason text for the failed sum of memory.categories.*.bytes_max and for the sorted-keys condition; '<field> <value>' leaves the field name open (memory.categories? memory.categories.bytes_max?)",
+  "the stream (stdout or stderr) of every line this tool prints (LEG ..., STALE moved to, LEAKS ..., FAMILY ..., CONTROL FAILS, control not detected, the DIFFERENT/ONLY-* lines it reprints); ticket 09a states the streams of its runner, this ticket does not; nor whether run_child output is echoed or only kept",
+  "the texts of the exit 2 lines other than 'TERRAIN_MATERIALS_DIR is not set' and 'LEG <name>: baseline <path> missing': unknown leg NAME, leg --control with no new folder under DIR, f13 control with no case holding a finite linear_rmse_max, family with no report.json, options with an argument or without --all",
+  "leaks: the reason strings after 'capture failed: ' (no summary line / no EXIT 0) and the file that receives the output of the --control run (DIR/leaks.txt is named only for the real run)",
+  "apple9 leg: the rule or line when DIR/apple9/steps.txt does not exist after a child that exited 0 (the four rules assume the file)",
+  "timeout of the eleven keys (field not stated; ticket 09a default 300 s) for runs of 120 frames with --pipeline-sync and the whole effect set; and no timeout is given for run_child, whose children (f15 with 8 h) are far longer",
+  "the number of entries {ARGS} must report on build/f17-args/90b.json ('launch args: <n> entries, 0 refused'); I count 19 but the ticket never states it",
+  "the command that refreshes the writer build for the new tests/f17/90b.cmake (the glob is CONFIGURE_DEPENDS, so a reconfigure) before 'ctest -R f17_90b_python'; step 1 gives only the {PY} command",
+  "the content of test 21 (keys_validate_and_options_print_the_effect_set): the steps describe only test 22 in detail; 'Eleven keys' and 'Test 21 runs it' are the only hints for what 'keys validate' asserts (validate_spec on each key? validate_registry? the argv of each key?)"
+ ],
+ "q4b_from_blockers": [
+  "f17_add_python(<id> <stdlib|numpy> <script> [<stem>]) and the folder tests/f17 with its glob — ticket 02 (neither exists in the tree)",
+  "tools/f17_keys/ and the KEYS dict format of a key module — ticket 02 (registry) and ticket 09a (key format table, validate_spec, validate_registry, RegistryError)",
+  "tools/f17_check.py: read_report(path) -> dict, mode plan with --only and --argv-json, the {FOLDER} replacement, the evaluator signature evaluate(context, name, spec, folder) with context['out'] and the result dict {pass, reason, metrics, controls}, needs, cpu_controls — ticket 09a",
+  "tools/f17_baseline.py diff LEFT RIGHT --suffix S, its lines DIFFERENT / ONLY-LEFT / ONLY-RIGHT and 'diff: <n> compared, <d> different, <l> only left, <r> only right', exit 0 only when n > 0 and d, l, r are 0 — ticket 01",
+  "the 33 pass names (src/renderer/f17_names.h does not exist yet) and the options --bloom, --dof, --motion-blur, --chromatic-aberration, --vignette, --grade-lut, --grain, --bloom-dirt, --bloom-dirt-intensity, --dump-graph use — ticket 03a",
+  "report keys schema_version 14, post.passes, post.pre_exposed, post.bloom.present, post.dof.present, post.motion_blur.present, post.display.present, post.display.grain — ticket 03b",
+  "tools/testdata/f17_dirt128.png — ticket 15",
+  "tools/testdata/f17_identity33.cube — ticket 47b",
+  "launch_args_check at build/f16-writer/tests/launch_args_check and its lines 'ACCEPT <id>' and 'launch args: <n> entries, <r> refused' — ticket 09c",
+  "the layout of build/f17-baseline that the legs read (f13-corpus, apple9/steps.txt, f15-check, f16-check/manifest.json, f16-check-apple9) and the A/A rule — ticket 01"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`post.display.present` is the flag of the three display effects, is checked (it must be false) for bloom, dof and motion-blur only, and is never required to be true.",
+   "reading_a": "'three display effects' = chromatic, vignette, grade; grain has no pass, so for the grain key post.display.present is also left unchecked (only bloom, dof, motion_blur flags must be false)",
+   "reading_b": "grain is a fourth, pass-less display effect that is checked like the others, or since it is not listed among 'bloom, dof and motion-blur only' its display flag must still be false because no display pass exists"
+  },
+  {
+   "quote": "for `grain`: `P` must be empty, `post.passes` 0, `post.pre_exposed` false and `post.display.grain` within 1e-4 of 0.5 (`grain <v>` otherwise)",
+   "reading_a": "'grain <v>' is the reason only for the grain value; a non-empty P gives 'foreign pass <label>' for every label (even 'Post pre-exposure', which maps to chain), and pre_exposed true / passes != 0 have reasons of their own that the ticket does not name",
+   "reading_b": "'grain <v>' is the single reason for all four grain conditions, v being whichever value broke"
+  },
+  {
+   "quote": "With `P` = `post_labels`: fails with `foreign pass <label>` when ...; `no pass of <effect>` when ...; `pre-exposure missing` when ...; `post.passes <v>, dump <n>` when ...",
+   "reading_a": "the checks run in the order listed and the first failing one is the reason (as evaluate_f16_report says explicitly)",
+   "reading_b": "no order is fixed (only evaluate_f16_report says 'The first failing condition is the reason'), so any failing condition may be reported when two fail, e.g. a control dump with a foreign pass and a post.passes that disagrees with the dump"
+  },
+  {
+   "quote": "`graph compiled <n> times, still run <m>` unless `n >= m + 2` (120 frames, a resize every 50: two resizes",
+   "reading_a": "each of the two resizes (frames 50 and 100) recompiles the graph once, so n = m + 2 on a working run",
+   "reading_b": "the first toggle sets the window to 1280x720, the size of --resolution 1280x720 in BASE, so on a device whose drawable then does not change only one recompile happens (n = m + 1) and the key would be red for a reason that is not F17; the ticket does not say which holds"
+  },
+  {
+   "quote": "the first four of the JSON block and the two named `resize_needs_two_more_compilations`, `f16_report_conditions_hold_on_schema_14` and `still_run_needs_a_compilation_and_its_chain_control`; ... `FAILED 15`",
+   "reading_a": "three tests are named (4 + 3 = 7 pass, 22 - 7 = 15), 'two' is a slip",
+   "reading_b": "two named tests plus four = 6 pass and FAILED would be 16; the number 15 given by the ticket then contradicts the text"
+  },
+  {
+   "quote": "Every relative path of this ticket is relative to `REPO`.",
+   "reading_a": "--binary, --out and --baseline are joined to REPO for every filesystem operation of the tool and for the child argv (child cwd is REPO)",
+   "reading_b": "as in ticket 09a, the tool first makes --out, --binary and --baseline absolute against the caller's working directory; the argv recorded for the child and the printed '<path>' of 'baseline <path> missing' then differ between a relative and an absolute form"
+  },
+  {
+   "quote": "The leg takes the GPU lock itself, once, around its capture child",
+   "reading_a": "baseline check, stale rename and mkdir of DIR come first (Run section) and only then hold(blocking) is entered around the child, so GPU busy (exit 4) can leave DIR renamed and recreated",
+   "reading_b": "the lock is taken before touching DIR, so a busy lock (exit 4) leaves DIR and the baseline checks untouched"
+  },
+  {
+   "quote": "exits 6 at the first rule broken — `no done line` ..., `exit <rc> in a run` (the first line that matches ` exit ([1-9][0-9]*)` ...), `validation <v> in a run` (the first line that matches ` validation ([1-9][0-9]*)` ...)",
+   "reading_a": "the four rules are applied in the listed order over the whole file (a file with a validation 1 on line 3 and an exit 1 on line 5 gives 'exit 1 in a run')",
+   "reading_b": "the file is read line by line and the first line that breaks the exit or the validation rule decides (the same file gives 'validation 1 in a run')"
+  },
+  {
+   "quote": "Then, for every leg, the last line `LEG <name>: IDENTICAL (<n> files)` and exit 0 when `n` > 0 and `d`, `l`, `r` are 0, else `LEG <name>: <d> different, <l> missing, <r> extra` and exit 1.",
+   "reading_a": "when the diff child exits 2 or prints no 'diff:' line the leg cannot read n, d, l, r and ends as a failed capture (exit 6)",
+   "reading_b": "the missing counts are taken as zero (or the child's exit decides) and the leg ends with the generic '<d> different, <l> missing, <r> extra' line and exit 1; the ticket states neither"
+  },
+  {
+   "quote": "two values of different JSON types",
+   "reading_a": "the Python types of json.load decide: int 0 versus float 0.0 and bool True versus int 1 are different types, so the path ends there although Python's == calls them equal",
+   "reading_b": "the JSON types decide: int and float are both 'number' and compared with ==, only bool versus number, string versus number, etc. part (and 'a finite float' of the f13 control then also admits an integer-valued metric)"
+  },
+  {
+   "quote": "the first file with the leg's suffix in sorted order of the new folder is copied to `DIR/control/<its path relative to the new folder>`",
+   "reading_a": "sorted by the relative POSIX path string",
+   "reading_b": "sorted as pathlib objects / rglob order (by path parts), which differs from the string order when a file 'a.pfm' and a folder 'a/' coexist, so a different file is flipped"
+  },
+  {
+   "quote": "it applies the folder rule of `leg` to `DIR` first (both forms of `leaks`: a non-empty `DIR` is renamed to `DIR.stale-<k>` with the `STALE` line, then `DIR` is created)",
+   "reading_a": "also --control renames a non-empty DIR, so a control run after a real leaks run with the same --out moves leaks.txt of that run aside",
+   "reading_b": "--control reads/writes only DIR/leak_probe and never renames (as the leg control, 'DIR is read, never renamed'); 'both forms' means leaks without and with --wait-lock"
+  },
+  {
+   "quote": "Exit 0 when `n` is 0 and the output holds the line `EXIT 0`; exit 1 when `n` > 0 ...; exit 6 with `capture failed: <reason>` when there is no summary line or no `EXIT 0`.",
+   "reading_a": "n > 0 gives exit 1 whatever the rest of the output holds (a summary line is enough)",
+   "reading_b": "a missing 'EXIT 0' is checked first, so n > 0 without 'EXIT 0' (a crashed run) is exit 6"
+  },
+  {
+   "quote": "`family: <n> reports, <m> mismatched`; exit 1 when `m` > 0",
+   "reading_a": "m counts keys with at least one problem (a key printing both FAMILY MISMATCH and NOT FORCED counts once)",
+   "reading_b": "m counts the printed MISMATCH and NOT FORCED lines (the same key counts twice)"
+  },
+  {
+   "quote": "`{PY} tools/f17_tip_check.py leg NAME --binary PATH --out DIR [--baseline build] [--wait-lock] [--control]` ... Control (`--control`, after a run of the same leg, no GPU process, no lock",
+   "reading_a": "--binary stays a required option even with --control (argparse required, exit 2 without it) although the control never starts the binary",
+   "reading_b": "--binary is optional with --control, since the control reads only DIR and the baseline"
+  }
+ ],
+ "q6_not_doing": [
+  "I do not run any leg, key, leaks or family command on the device and never start {APP}, the application or any GPU process (no gate of this ticket runs on the device: tickets 90 and 94 do)",
+  "I do not edit tools/f17_check.py, tools/f17_baseline.py, tools/f17_registry.py, tools/gpu_lock.py, tools/f16_check.py, tools/f15_check.py, the F16 scripts or the F13/F14 checker (other owners; the legs call them unchanged)",
+  "I do not edit CMakeLists.txt, tests/CMakeLists.txt or cmake/App.cmake: registration is only tests/f17/90b.cmake with f17_add_python(90b stdlib tools/test_f17_tip_check.py)",
+  "I do not write gate objects, thresholds or threshold numbers: the gates CHN-4, CHN-5, CHN-8f, CHN-8g stay in tickets 90 and 94 and the keys carry no threshold field",
+  "I do not create or rerun the baselines or the A/A rerun (ticket 01 and ticket 90), and I do not compare pixels of the f13 corpus (the .pfm captures are deleted by the script; only result.json and volume-oracle frame files are compared)",
+  "I do not use --debug-post-corrupt for any control (it implies --post and would change the captures the baseline took without it); the controls are a bit flip, one ulp, a second effect, an evaluator control or the leak probe",
+  "I do not delete anything: a non-empty DIR is only renamed to DIR.stale-<k>",
+  "I do not wrap the commands in tools/gpu_lock.py or tools/heavy_lock.py (the leg holds gpu_lock.hold itself) and I do not use heavy_lock weight 2 beyond exporting F16_HEAVY_LOCK_WEIGHT=2 to the capture child",
+  "I do not touch the F16 gate 03-REPORT or any F16 battery file (ticket 94 runs it with the number replaced); I only evaluate its conditions on schema 14",
+  "I do not write docs/perf-log.md, docs/opt-log.md, .scratch/f17/handoff files, a report file or a rehearsal record (rule R10, R5b)",
+  "I do not add keys for the identity of the visual check or the exactness cases (command identity of ticket 09f, gate CHN-1), nor start existing scripts directly for rows ticket 94 owns",
+  "I do not add a forced-Apple9 form to the f15 leg (the F15 runner has no family option) and I do not use the F13/F14 corpus as --corpus of the apple9 leg (build/khronos-corpus only)"
+ ],
+ "q7_stops": [
+  "step 1: any test of the file passes against the stub (a test that asserts nothing the code must produce: rewrite it, do not lower the count)",
+  "step 2: a name of the 33 of ticket 03a maps to None in effect_of (a pass was added there: report the name, do not guess its effect), or the typed list does not have 33 names",
+  "step 3: validate_spec of ticket 09a refuses a field of one of my eleven keys, or tools/f17_baseline.py diff has another interface than ticket 01 states (quote its usage line)",
+  "step 4: {ARGS} prints REFUSED for any entry (quote the line; for example a rule of ticket 03a that excludes --grain without another effect is a finding for that ticket), or the plan lists other than eleven keys",
+  "f17_add_python, tools/f17_check.py, tools/f17_baseline.py or the folder tests/f17 does not exist in the tree when I start (blockers 02, 09a, 01 not merged) so the red/green runs cannot be done",
+  "an anchor of the ticket no longer matches its file (the shape=box label line of graph_dump.cpp, the 'Render graph compiled' LOG_INFO, the F16_HEAVY_LOCK_WEIGHT line of f16_corpus_freeze.sh, the --reference-cache / --gpu-lock options of f15_check.py, the key_dir rule of f16_check.py); all matched when I read them",
+  "a mutant of the JSON block cannot be told from the correct code by my test (the test would pass with the mutant applied)",
+  "a ticket-owned file other than the five of owns would have to change (for example gpu_lock.hold has a signature other than hold(blocking, poll=None) or its GpuBusy is gone)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "the five files equal the key's 'the five files of owns'",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "same first test as the key, failing by value (effect_of returns None); the file ends with FAILED 22 as the key says",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "why": "matches the key: `FAILED 22`",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "why": "matches Step 2: `FAILED 15` with the seven tests the reader lists (the wording 'the two named' is q5[4])",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "why": "matches the key: `OK`, 22 tests",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "why": "matches the key ('then the plan') and the plan contract of ticket 09a",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "why": "matches the key ('`ACCEPT` ... `0 refused`'); the missing n is q4[7], fixed there",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": false,
+   "why": "the ctest form of conventions.md 'Commands in tickets', as the reader used it",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "why": "the outcome of a report without `post` or without a field the evaluators read was defined nowhere (reason or exception)",
+   "fix": "new paragraph 'Reasons of every evaluator of this ticket': 'each returns the first failing check in the order its text lists them; a report that lacks an object or a field the check reads ... fails with `report lacks <dotted path>` at that check, never with an exception'"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "why": "`<field> <value>` left the field and the two aggregate conditions of evaluate_f16_report open",
+   "fix": "evaluate_f16_report: '`memory bytes_max sum <s>` for the sum, `memory.categories keys <JSON list of the sorted keys>` for the key list, and `<field> <value>` for the others: `<field>` the dotted path, `<value>` its `json.dumps` text, for example `transparency.effective false` or `particles.reason \"x\"`'"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "why": "the output stream and whether child output is echoed were defined nowhere",
+   "fix": "'Module, entry point, children': 'Every line the tool prints goes to standard output; the output of a child is kept, not echoed, except the lines this ticket says are printed (the `DIFFERENT`, `ONLY-LEFT`, `ONLY-RIGHT` lines of the `diff` child, which is parsed for its last line `diff: …` and does not reprint it, and the lines of `DIR/f13-corpus.log` quoted under \"Run\")'"
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "why": "the texts of four exit-2 cases were defined nowhere",
+   "fix": "control: 'no new folder -> `LEG <name>: no capture in <path>` and exit 2', 'no such case -> `LEG f13: no case with a finite linear_rmse_max` and exit 2'; family: 'exit 2 with `family: no report.json under <DIR …>`'; new paragraph 'Usage errors': argparse reports a bad command line (unknown command or NAME, missing option, `options` without `--all`) with its own message, and lists the other exit-2 lines"
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "why": "the two `capture failed:` reasons of leaks and the output file of `leaks --control` were defined nowhere",
+   "fix": "leaks: '`capture failed: no summary line`', '`capture failed: no EXIT 0`'; control: 'writing the output of both children to `DIR/leaks.txt` ... no summary (a compile that failed included) -> `capture failed: no summary line` and exit 6'"
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "why": "the apple9 rules assumed steps.txt exists",
+   "fix": "Run: first apple9 rule '`no steps.txt` (the file does not exist)'"
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "why": "the key timeout is defined by ticket 09a (default 300 s per process, not a defect part); a time limit of run_child was defined nowhere",
+   "fix": "'Module, entry point, children': '`run_child` sets no time limit of its own: the `timeout` of the gate that runs the command bounds it (the keys of the table keep the default `timeout` of ticket 09a, 300 s per process)'"
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "why": "the entry count of {ARGS} on build/f17-args/90b.json was defined nowhere (second reader to ask)",
+   "fix": "Step 4 Green: 'the last line `launch args: 19 entries, 0 refused` (eleven runs, seven `second-effect` controls and the `still` control: `python3 -I -c \"print(11 + 7 + 1)\"` -> `19`)'"
+  },
+  {
+   "item": "q4[8]",
+   "defect": false,
+   "why": "defined where the reader may read: conventions.md 'Commands in tickets' ('A writer builds only with `tools/f16_build.sh f16-writer`') and ticket 02 (blocked_by: 'a `CONFIGURE_DEPENDS` glob of `f16/*.cmake`' for the F17 block too), so the build reruns the configure step when tests/f17/90b.cmake appears",
+   "fix": null
+  },
+  {
+   "item": "q4[9]",
+   "defect": true,
+   "why": "what the 'keys validate' half of test 21 asserts was defined nowhere",
+   "fix": "new paragraph 'Test 21': 'it loads `tools/f17_keys/90b.py` (with `tools/` on `sys.path`), asserts that the names of `KEYS` are the eleven of the key table, calls `f17_check.validate_spec(name, spec)` on each (no `RegistryError`), then runs `main([\"options\", \"--all\"])` and asserts exit 0 and one printed line equal to `\" \".join(ALL_ON)`, 18 tokens. Against the stub `KEYS` is empty and nothing is printed.'"
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[3]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[4]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[5]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[6]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[7]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[8]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q4b[9]",
+   "defect": false,
+   "why": "defined in the text of a blocked_by ticket (02, 09a, 01, 03a, 03b, 15, 47b, 09c), as the reader says: not a defect",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": false,
+   "why": "excluded by the text: '`post.display.present` ... is checked (it must be false) for bloom, dof and motion-blur only, and is never required to be true' - grain is not in that list, so its display flag is not checked (reading a)",
+   "fix": null
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "why": "one reason for the four grain conditions or one each: different reason text; also a `Post pre-exposure` label maps to chain and would not be a 'foreign pass'",
+   "fix": "evaluate_alone: 'for `grain` (no prefix, so the first three checks do not apply): `grain run has pass <label>` for the first label of `P` in sorted order (`P` must be empty; a `Post pre-exposure` label counts too), `post.passes <v>, dump <n>` as above, `post.pre_exposed true` when it is true, `grain <v>` when `post.display.grain` is not within 1e-4 of 0.5'"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "why": "no order was fixed for evaluate_alone: a control dump failing two checks gives different reasons",
+   "fix": "paragraph 'Reasons of every evaluator of this ticket': 'each returns the first failing check in the order its text lists them'"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "reading b is right on a display of pixel density 1: `--resolution 1280x720` sizes the window to 1280 x 720 points, the first toggle size (engine.cpp: `SDL_SetWindowSize(window_, resizeToggle_ ? 1280 : 1600, ...)`, `resizeToggle_` starts false), so the first resize sends no event and n = m + 1: the key would be red for a reason that is not F17",
+   "fix": "`LONG` = `BASE` with `--frames 120` and `--resolution 1920x1080` in place of `--resolution 1280x720`, with the reason and `python3 -I -c \"print([(1920//d, 1080//d) for d in (1, 2)], [(1280//d, 720//d) for d in (1, 2)])\"` -> `[(1920, 1080), (960, 540)] [(1280, 720), (640, 360)]`; two anchors in src/app/engine.cpp (the toggle sizes, the density rule). The rule n >= m + 2, the test name and the CHN-8f threshold of ticket 94 ('at least two more compilations') stay"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "why": "slip: 'the two named' before three names",
+   "fix": "Step 2: 'the first four of the JSON block and the three named'"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "why": "REPO-relative or caller-relative paths: different recorded argv and printed paths",
+   "fix": "'Module, entry point, children': 'a relative `--binary`, `--out`, `--baseline` or `--runs` value is joined to `REPO` (`REPO / p`; an absolute path stays as given) before any use, and that path is what every child argv and every printed line holds'"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "why": "lock before or after the folder rule: different state of DIR after exit 4",
+   "fix": "Run: 'Then the lock is taken (\"Lock of a leg\"; a busy lock without `--wait-lock` therefore leaves `DIR` untouched ...), and inside it the rest of this paragraph runs.' (order: baseline check, lock, folder rule, child)"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "why": "rule order over the whole file or line by line: different reason when two rules break",
+   "fix": "Run: 'the rules taken in this order and each applied to the whole file'"
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "why": "a failed diff child had no outcome",
+   "fix": "Comparison: 'A `diff` child that exits with neither 0 nor 1, or prints no `diff:` line, gives no counts: `LEG <name>: comparison failed (exit <n>)` and exit 5 (the internal-error code of ticket 09a)'"
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "why": "Python types or JSON types: 0 against 0.0 parts or not",
+   "fix": "Comparison: 'two values of different JSON types (the classes null, boolean, number, string, list, object: `int` and `float` are both number and compare with `==`, a boolean is never a number)'"
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "why": "string or path-part order: a different file can be flipped",
+   "fix": "Control: 'the first file with the leg's suffix in the order of its path relative to the new folder, sorted as POSIX strings'"
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "why": "'both forms' was ambiguous (with and without --control, or with and without --wait-lock)",
+   "fix": "leaks: 'both forms of `leaks`, without and with `--control` ...; the gate rows of ticket 94 give the two forms two folders'"
+  },
+  {
+   "item": "q5[12]",
+   "defect": true,
+   "why": "n > 0 without `EXIT 0`: exit 1 or exit 6",
+   "fix": "leaks: 'The checks, in this order: no summary line -> `capture failed: no summary line` and exit 6; `n` > 0 -> exit 1, whatever else the output holds ...; no line `EXIT 0` -> `capture failed: no EXIT 0` and exit 6; else exit 0'"
+  },
+  {
+   "item": "q5[13]",
+   "defect": true,
+   "why": "m per key or per line: different count",
+   "fix": "family: '`<m>` the number of keys with at least one such line (a key that prints both counts once)'"
+  },
+  {
+   "item": "q5[14]",
+   "defect": false,
+   "why": "excluded by the text: the synopsis `leg NAME --binary PATH --out DIR [--baseline build] [--wait-lock] [--control]` brackets the optional options and not `--binary`, and ticket 90's control_argv of CHN-4b passes `--binary {APP}` with `--control` (reading a)",
+   "fix": null
+  },
+  {
+   "item": "q6[0]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[1]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[2]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[3]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[4]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[5]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[6]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[7]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[8]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[9]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[10]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q6[11]",
+   "defect": false,
+   "why": "consistent with Out of scope, Contracts and the key",
+   "fix": null
+  },
+  {
+   "item": "q7[0]",
+   "defect": false,
+   "why": "key stop 'a test green against the stub' (Step 1); every stop of the key was found",
+   "fix": null
+  },
+  {
+   "item": "q7[1]",
+   "defect": false,
+   "why": "key stop 'a pass name without an effect' (Step 2); every stop of the key was found",
+   "fix": null
+  },
+  {
+   "item": "q7[2]",
+   "defect": false,
+   "why": "key stops 'a refused key' and 'a changed diff interface' (Step 3); every stop of the key was found",
+   "fix": null
+  },
+  {
+   "item": "q7[3]",
+   "defect": false,
+   "why": "key stop 'a refused ... argv' (Step 4); every stop of the key was found",
+   "fix": null
+  },
+  {
+   "item": "q7[4]",
+   "defect": false,
+   "why": "an extra stop of the reader, consistent with blocked_by; every stop of the key was found",
+   "fix": null
+  },
+  {
+   "item": "q7[5]",
+   "defect": false,
+   "why": "an extra stop of the reader, consistent with the anchors (lint --anchors: 0 problems); every stop of the key was found",
+   "fix": null
+  },
+  {
+   "item": "q7[6]",
+   "defect": false,
+   "why": "an extra stop of the reader, consistent with the mutant rule of the tests; every stop of the key was found",
+   "fix": null
+  },
+  {
+   "item": "q7[7]",
+   "defect": false,
+   "why": "an extra stop of the reader, consistent with ownership; every stop of the key was found",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 22 defects fixed"
+}

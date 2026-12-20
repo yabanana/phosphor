@@ -1,0 +1,230 @@
+{
+ "id": "08a",
+ "reader": "cold-read r3",
+ "q1_files": [
+  "src/renderer/post/post_fixtures.h",
+  "shaders/post_fixture.metal",
+  "tests/f17/test_post_fixtures.cpp",
+  "tests/f17/08a_fixture_points.json",
+  "tests/f17/08a.cmake"
+ ],
+ "q2_first_red_test": "Step 1 writes all fourteen doctest cases at once against stubs (postFixtureColor returns grey(0), distance/depth 0.0f, motion (0,0), sweep weight 0.0f). The first case, 'F17 08a: impulse is one pixel at the centre' (1920x1080, flags 0), fails by value: the stub image has 0 pixels with a non-zero component instead of 1, and pixel (960, 540) is (0,0,0) instead of (1024, 512, 256). Case 9 (ids 0 and 7 are black, at infinity and still) passes on the stubs by design and is the only green one; case 11 reads an empty text for the missing shader (all counts 0 instead of 1), cases 12 and 13 find 0 lit pixels instead of 120, case 14 fails at its first non-zero literal (impulse (960, 540) colour 1024).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Tests and stubs (red)",
+   "command": "writer build (conventions.md: tools/f16_build.sh f16-writer; the ticket itself states no build command), then {TESTS} -tc=\"F17 08a:*\" = build/f16-writer/tests/phosphor_tests -tc=\"F17 08a:*\"",
+   "prints": "[doctest] test cases: 14 | 1 passed | 13 failed (the ticket writes single spaces; doctest pads the numbers, 'test cases:  14 |  1 passed | 13 failed | 0 skipped'); the Green of this step is 'the red run above', no separate command"
+  },
+  {
+   "step": "Step 2 — Impulse, edge, the shift flag, unknown ids",
+   "command": "{TESTS} -tc=\"F17 08a:*\"; stop-check: {TESTS} -tc=\"F17 08a: impulse is one pixel at the centre\" -d",
+   "prints": "test cases: 14 | 4 passed | 10 failed (cases 1, 2, 8, 9); the -d run must show case 1 within 2 s"
+  },
+  {
+   "step": "Step 3 — Focus-chart",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 7 passed | 7 failed (cases 3, 4, 10 added)"
+  },
+  {
+   "step": "Step 4 — Motion-bars and gamut-chart",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 10 passed | 4 failed (cases 5, 6, 7 added; 11, 12, 13, 14 still red)"
+  },
+  {
+   "step": "Step 5 — The sweep",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 13 passed | 1 failed (only case 11, the sites case, is red)"
+  },
+  {
+   "step": "Step 6 — The kernel",
+   "command": "{TESTS} -tc=\"F17 08a:*\"; ctest --test-dir build/f16-writer -R \"^f17_08a_msl_fixture$\"; the writer build (tools/f16_build.sh f16-writer, from conventions.md; the ticket says only 'the writer build still succeeds')",
+   "prints": "test cases: 14 | 14 passed; ctest: 1 test passed (f17_08a_msl_fixture); the writer build prints the path of its log and no success line is stated in the ticket"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_08a_doctest$\"; whole {TESTS} (no filter); ctest --test-dir build/f16-writer -R \"^f17_08a_msl_fixture$\"; writer build",
+   "prints": "f17_08a_doctest passes (14 passed); the whole {TESTS} run reports 0 failed (no number of cases stated); f17_08a_msl_fixture passes; the build succeeds. No printed text is stated for the whole-suite run or for the build."
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [
+  "POST_FN (ticket 05: static inline __attribute__((unused)) in MSL, inline in C++)",
+  "post_f2 with public members x, y and post_f3 with public members x, y, z, assignable (ticket 05; src/renderer/post/post_prelude.h does not exist yet)",
+  "src/renderer/post/post_prelude.h (ticket 05) and src/renderer/post/post_common_math.h (ticket 05), included by the kernel file",
+  "GPUPostChainParams with the u32 fields outputWidth, outputHeight, renderWidth, renderHeight and the float field nearPlane (ticket 04), and the file src/renderer/post/post_chain_layout.h",
+  "f17_add_doctest(<id> <source>...) and f17_add_msl(<id> <stem> <file>) CMake helpers, and the F17 glob of tests/f17/*.cmake that includes 08a.cmake (ticket 02); the folder tests/f17 does not exist in the tree yet"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "A value is written in its shortest exact decimal form; the three inexact gamut values have 9 significant digits.",
+   "reading_a": "three values (one per gamut point) carry 9 significant digits",
+   "reading_b": "five numbers carry 9 digits (0.180000007, 46.0800018, 0.00140625006, -0.000351562514, -0.000175781257 across the three gamut points; section D says 'the three inexact points'). No effect because the file text is given verbatim, but the count word does not match the content."
+  },
+  {
+   "quote": "reports `test cases: 14 | 1 passed | 13 failed`",
+   "reading_a": "the doctest line is matched as the literal text with single spaces",
+   "reading_b": "doctest pads the counts ('test cases:  14 |  1 passed | 13 failed | 0 skipped'), so the literal text is matched whitespace-insensitively (conventions only say 'reports 0 failed and at least the number of cases')"
+  },
+  {
+   "quote": "Exact values compare with `==`; gamut values with a relative tolerance of 1e-6, relative to the literal",
+   "reading_a": "a gamut component whose literal is 0 (e.g. (46.08, 0, 0)) is compared with the relative form, which means exactly 0 (1e-6 * 0)",
+   "reading_b": "the zeros are 'exact values' compared with ==; same outcome, but the case text never says which rule a zero of a gamut pixel follows (section C states the zero rule only for the points file)"
+  },
+  {
+   "quote": "the test collects the lit pixels (`REQUIRE` 120)",
+   "reading_a": "lit = any component non-zero, as case 12 defines it",
+   "reading_b": "lit = red channel greater than 0 (the fixture is (1024 w, 512 w, 256 w)); case 13 does not define 'lit'; same set for this fixture"
+  },
+  {
+   "quote": "the writer build (conventions.md, \"Commands in tickets\") still succeeds",
+   "reading_a": "run tools/f16_build.sh f16-writer (the only writer build command conventions.md names) and read its exit status",
+   "reading_b": "run cmake --build build/f16-writer directly; the ticket gives no printed line to compare against, so 'succeeds' is the exit status of whichever form"
+  },
+  {
+   "quote": "tests/f17/08a.cmake (one line: `f17_add_doctest(08a test_post_fixtures.cpp)`",
+   "reading_a": "the file holds exactly one line at the end of the ticket as well",
+   "reading_b": "one line in step 1; step 6 adds the second line f17_add_msl(08a fixture shaders/post_fixture.metal), so the final file has two lines (the 'one line' is the step-1 state)"
+  }
+ ],
+ "q6_not_doing": [
+  "No render pass, textures or pipeline for the kernel, no host code (ticket 08b)",
+  "No --post-fixture option and no PostFixture enumerators (ticket 03a); I do not assert the ids against them",
+  "No tools/f17_fixtures.py (ticket 08d); I do not share code with it and do not recompute the points file by script",
+  "No bloom windows around the sweep impulses (tickets 10 and 15)",
+  "No edit of CMakeLists.txt, tests/CMakeLists.txt, cmake/App.cmake, src/renderer/gpu_types.h or any file of tickets 02, 04, 05",
+  "No run of {APP}, no GPU process, no other test target than the writer build; no shortening of the 1920x1080 impulse image",
+  "No program-scope array in the header (rows are chosen with if)",
+  "No bare static_assert (PHOSPHOR_STATIC_ASSERT only); no second copy of a function per language",
+  "No MESSAGE or INFO count in the doctest cases (R12: no later ticket quotes a count of this ticket)",
+  "No edit of the points file to fit the code if case 14 disagrees with a passing case",
+  "No comment in shaders/post_fixture.metal that repeats one of the counted strings (the counts are on raw text, comments included)",
+  "No edit of tests/f17/test_post_stage_stub_sites.cpp, no roadmap tick, no commit beyond the ticket's own"
+ ],
+ "q7_stops": [
+  "post_f3 of the prelude has no assignable members x, y, z, or post_f2 none x, y (ticket 05 differs from its contract)",
+  "A second case besides case 9 passes against the stubs in step 1 (the case asserts nothing a stub fails)",
+  "The step 1 red run does not report 14 cases with 1 passed and 13 failed",
+  "Case 1 takes more than 2 s in the -d run of step 2 (report the time; do not shrink the image)",
+  "A literal of case 3, 4 or 10 disagrees with the cell table of section A (the ticket contradicts itself: report the pixel)",
+  "Case 7 passes only when one of its four bounds is moved",
+  "Case 14 fails on a point while the case of that fixture (1 to 13) passes (file and section A disagree: report the point, do not edit the file)",
+  "The Metal compiler rejects post_fixtures.h or the kernel (print the line, fix the header for both languages, rerun the fourteen cases)",
+  "A step's green count differs from the one the ticket states (4, 7, 10, 13, 14 passed after steps 2 to 6)",
+  "ctest f17_08a_doctest or f17_08a_msl_fixture is not registered or reports zero cases (helpers of ticket 02 missing)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The five files of owns, as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Case 1, red by value (0 lit pixels), with 14 | 1 | 13: as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "Every command and count matches the key (14 passed). The padding of doctest's line is settled by conventions.md 'Commands in tickets': 'it is green when the line `[doctest] test cases:` reports 0 failed and at least the number of cases the ticket lists'. The build command is resolved there as well.",
+   "fix": null
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "POST_FN: ticket 05 (blocked_by).",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "post_f2/post_f3 members: ticket 05. Step 1 Stop if covers a different prelude.",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "severity": null,
+   "why": "post_prelude.h and post_common_math.h: ticket 05.",
+   "fix": null
+  },
+  {
+   "item": "q4b[3]",
+   "defect": false,
+   "severity": null,
+   "why": "GPUPostChainParams and post_chain_layout.h: ticket 04 (blocked_by).",
+   "fix": null
+  },
+  {
+   "item": "q4b[4]",
+   "defect": false,
+   "severity": null,
+   "why": "f17_add_doctest, f17_add_msl and the glob: ticket 02 (blocked_by).",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Section C said 'the three inexact gamut values' while the file holds five inexact components over three points. The file text is given verbatim, so only the count word was wrong.",
+   "fix": "Section C: 'the five inexact components of the three gamut points (the last command of section D) have 9 significant digits'."
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by conventions.md 'Commands in tickets': green when the line `[doctest] test cases:` 'reports 0 failed and at least the number of cases'. The numbers are compared, not the spacing.",
+   "fix": null
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Both readings compare a literal 0 exactly. The stated form `|value − literal| ≤ 1e-6 · |literal|` is 0 for a literal 0, and section C says 'A reader compares a value whose literal is 0 with exactly 0'.",
+   "fix": null
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Case 13 did not define 'lit'. For this fixture both predicates give the same set, so only the code differs.",
+   "fix": "Case 13: 'the test collects the lit pixels (a non-zero component, as case 12; `REQUIRE` 120)'."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by conventions.md 'Commands in tickets': 'A writer builds only with `tools/f16_build.sh f16-writer`'.",
+   "fix": null
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by Step 6 Do: 'Add the probe `f17_08a_msl_fixture` to `tests/f17/08a.cmake`'. The file holds one line after Step 1 and two at the end.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Out of scope and the key.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "Every stop of the key is present (prelude members, a second green case, slow loop, table/literal contradiction, moved bound, file point, MSL rejection).",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}
