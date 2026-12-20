@@ -92,7 +92,7 @@
   {
    "id": "F17 35: disocclusion pole is static and nearer than the movers",
    "level": "L1",
-   "mutant": "animate the pole with the movers: its transform at t = 0.25 differs from its transform at t = 0"
+   "mutant": "make the pole a mover so that it animates with the movers: moverCount(Disocclusion) is 10 instead of 9 and staticBoxes(Disocclusion).size() is 18 instead of 19"
   },
   {
    "id": "F17 35: cut flag on exactly one frame",
@@ -265,66 +265,98 @@ default camera; `getName` returns `fixtureName(f)`.
 Stub values (step 1 creates every declaration with a stub body, so that the red run builds): `fixtureName` returns `""`;
 `fixtureFromName` returns `std::nullopt`; `staticBoxes` an empty vector; `moverCount` 0; `moverBox` a zero `Box`;
 `boxModel` and `moverTransform` the identity; `cameraPose` `{(0, 0, 0), (0, 0, 0), false}`; `spinEndError` `-1.0`; `sceneLight` a zero
-`Light`. The bench class is added in step 3 (a class has no value to fail by; its check is `{SYNTAX}` and ticket 35b).
+`Light`. The bench class is added in step 3 (a class has no value to fail by; its check is the build of `phosphor_tests`,
+whose test file includes the header, and ticket 35b). `{SYNTAX}` does not compile this header: it type-checks only
+`src/platform/metal/*.cpp`, `src/app/*.cpp`, `src/imgui/*.cpp` and `src/main.cpp` (`cmake/MetalSyntaxCheck.cmake`, the
+glob `PHOSPHOR_METAL_HOST_SOURCES`; `tools/syntax_check_macos.sh`, its `for f in` loop), and ticket 35 touches none of them,
+so ticket 35 does not run it.
 
 ## Steps
 ### Step 1 — Stub header and tests (red by value)
 - **Do:** Create `src/testbench/post_motion_fixtures.h` with the declarations of Contracts up to `spinEndError` and the stub
   bodies of "Stub values". Write `tests/f17/35.cmake` with `f17_add_doctest(35 test_post_motion_fixtures.cpp)` (ctest
   `f17_35_doctest`) and `tests/f17/test_post_motion_fixtures.cpp` with the nine cases of the JSON block. The name case
-  requires `fixtureFromName(n).has_value()` for the six names before it compares. Image speeds are computed in the test
-  from two poses one `kStep` apart and the pinhole formula `F · Δx / z` (the test types `F` from the command above), and
-  compared with the literals of the table within 1e-3 pixel. The object case also requires `moverCount(Object) == 2`,
+  requires `fixtureFromName(n).has_value()` for the six names before it compares. Every case that indexes
+  `staticBoxes(f)` first `REQUIRE`s its size (the sizes of the command above), and the object case `REQUIRE`s
+  `moverCount(Object) == 2` before it reads mover 1: against the stub's empty vector the case then ends at a failed
+  `REQUIRE` instead of indexing out of range. Image speeds (object, camera and disocclusion cases; the spin case checks
+  its angle instead) are computed in the test from the poses at t = 0 and t = `kStep` with the pinhole formula
+  `F · Δx / z`, the test typing only `F` (from the command above), never a distance: Δx is the change of x of the
+  translation column of `moverTransform(f, i, t)` for a mover, or of `cameraPose(f, t, 0).position` for the camera case;
+  z = `cameraPose(f, 0, 0).position.z` minus the box's centre z, read from `staticBoxes(f)[k].centre.z` for a static box
+  or from the z of the translation column of `moverTransform(f, i, 0)` for a mover. The speeds are compared with the
+  literals of the table within 1e-3 pixel. So the camera mutant (near row at z = −4) gives the pickets' distance and
+  speed, and a pole at the movers' z gives their distance
+  (`python3 -I -c "import math;F=360/math.tan(math.radians(30));print(F*0.1/(4-(-4)), F*0.1/(4-1), 4-1, 4-(-1))"` →
+  `7.79422863405995 20.78460969082653 3 5`). The object case also requires
   the marker's half extent (0.02, 0.02, 0.002), and that the translation columns of `moverTransform(Object, 1, t)` and of
-  `moverTransform(Object, 0, t)` differ by (0, 1.35, 0) at t = 0 and at t = 4/60 (the marker rides on the object). The
-  camera case also checks the period: `cameraPose(Camera, 0.75, 0).position.x == 0.0f` and
+  `moverTransform(Object, 0, t)` differ by (0, 1.35, 0) within 1e-6 per component at t = 0 and at t = 4/60 (the marker
+  rides on the object; float rounding of 2.85 − 1.5:
+  `python3 -I -c "import struct;f=lambda x:struct.unpack('f',struct.pack('f',x))[0];print(abs(f(f(2.85)-f(1.5))-f(1.35)))"`
+  → `1.1920928955078125e-07`). The camera case uses entry 18 (the first box of the near row) and entry 0 (picket 0) of
+  `staticBoxes(Camera)` and also checks the period: `cameraPose(Camera, 0.75, 0).position.x == 0.0f` and
   `cameraPose(Camera, 1.25, 0).position.x == 0.0f` (`python3 -c "print(4.5-6*0.75, -1.5+6*0.25)"` → `0.0 0.0`), the x of
-  t = 0.5 is 1.5, and the image speeds between t = 0.6 and t = 0.6 + `kStep` are those of t = 0 with the opposite sign.
+  t = 0.5 is 1.5, and the image speeds of entries 18 and 0 between t = 0.6 and t = 0.6 + `kStep` are those of t = 0 with
+  the opposite sign.
   The spin case checks that the rotation angle grows by
   0.20943951023931956 radians per `kStep` (`python3 -c "import math;print(math.radians(12))"`) and compares `spinEndError`
   with a value the test computes by rotating the point (ρ, 0) by `s·Θ/2` and subtracting the position
-  `(ρ, 0) − (s/2)·(R(−Θ)(ρ, 0) − (ρ, 0))`, and with the literal 1.0667084546134127, within 1e-9. The disocclusion case
-  requires one static box with centre (0, 1.5, 1) (the pole) before it compares transforms. The cut case steps a
-  double by the float `1.0f / 60.0f` for 30 frames as the engine does and expects `cut` on frame 12 alone (0-based; computed
+  `(ρ, 0) − (s/2)·(R(−Θ)(ρ, 0) − (ρ, 0))`, and with the literal 1.0667084546134127, within 1e-9. The disocclusion case `REQUIRE`s
+  `staticBoxes(Disocclusion).size() == 19`, then checks that entry 18 is the pole (centre (0, 1.5, 1), half extent
+  (0.1, 1.5, 0.1)), that `moverCount(Disocclusion) == 9`, that each mover's image speed is the table's 20.7846, and that
+  the pole's distance (3 m) is less than every mover's (5 m), both read as above. The pole has no transform function:
+  it is static because it is a static box, so animating it means making it a mover, the named mutant. The cut case steps a
+  double `t` by the float `1.0f / 60.0f` for 30 frames as the engine does; frame k (0-based) asks
+  `cameraPose(Cut, t + dt, k)`, the time after the step (third anchor, `sceneTime_ + dt`), before adding `dt` to `t`; it
+  expects `cut` on frame 12 alone (asked at `t`, before the step, the flag would fall on frame 13: the command below with
+  `t` in place of `tt` in its `if` condition prints `[13]`; computed
   by `python3 -c "import struct;dt=struct.unpack('f',struct.pack('f',1/60))[0];t=0.0;c=[]` / `for k in range(30):` /
   ` tt=t+dt;c+=[k] if tt>=12.5/60 and tt-1/60<12.5/60 else [];t+=dt` / `print(c)"` → `[12]`), and that the view directions
   of frames 11 and 12 have a dot product below 0.9063. The last case checks `kWidth == 1280`, `kHeight == 720`,
   `kFovYDegrees == 60.0f`, `sceneLight().intensity == 3.0f`, a light direction of length 1 within 1e-6 with a negative y,
   and, for each of the six fixtures at t = 0, a camera whose position differs from its target. The ninth case
-  (`box model matrix and the static box lists`): `boxModel(staticBoxes(Object)[0]) · (0.5, 0.5, 0.5, 1)` is
+  (`box model matrix and the static box lists`) first `REQUIRE`s `staticBoxes(f).size()` to be 18, 23, 18, 19, 18, 23 for
+  `Object`, `Camera`, `Spin`, `Disocclusion`, `Cut`, `Paused`; then `boxModel(staticBoxes(Object)[0]) · (0.5, 0.5, 0.5, 1)` is
   (−7.75, 3, −3.75) and `· (−0.5, −0.5, −0.5, 1)` is (−8.25, 0, −4.25) (centre ± half extent of picket 0;
   `python3 -c "print(-8+0.25, 1.5+1.5, -4+0.25, -8-0.25, 1.5-1.5, -4-0.25)"` → `-7.75 3.0 -3.75 -8.25 0.0 -4.25`);
   `moverTransform(Object, 0, 0) · (0.5, 0.5, 0.5, 1)` is (−2.5, 2, 0.5); `moverTransform(Spin, 0, 0) · (0.5, 0.5, 0.5, 1)`
-  is (1, 1.6, 0.05); `staticBoxes(f).size()` is 18, 23, 18, 19, 18, 23 for `Object`, `Camera`, `Spin`, `Disocclusion`,
-  `Cut`, `Paused`; for every fixture entries 0, 1 and 16 are the pickets at (−8, 1.5, −4), (−7, 1.5, −4), (8, 1.5, −4) with
+  is (1, 1.6, 0.05); for every fixture entries 0, 1 and 16 are the pickets at (−8, 1.5, −4), (−7, 1.5, −4), (8, 1.5, −4) with
   the colours (0.9, 0.9, 0.9), (0.1, 0.1, 0.1), (0.9, 0.9, 0.9), entry 17 is the ground (half extent (20, 0.05, 20));
   entry 18 of `Disocclusion` is the pole.
-- **Red:** `{TESTS} -tc="F17 35:*"` builds and reports `test cases: 9 | 0 passed | 9 failed`.
-- **Green:** after step 2, `{TESTS} -tc="F17 35:*"` reports `test cases: 9 | 9 passed`.
+- **Red:** `{TESTS} -tc="F17 35:*"` builds and its `[doctest] test cases:` line reports the three numbers 9 cases,
+  0 passed, 9 failed (rule R14: spacing and the skipped field are ignored). Each case fails by value at its first check:
+  names `has_value()`; object `moverCount(Object) == 2`; camera size 23; spin the angle step (identity: 0) and
+  `spinEndError` (−1); disocclusion size 19; cut no flag on frame 12; paused equal poses for counts 5 and 6; scene
+  light intensity 0 and position equal to target; box model size 18.
+- **Green:** after step 2, `{TESTS} -tc="F17 35:*"` reports 9 cases, 9 passed (R14).
 - **Stop if:** `tests/CMakeLists.txt` has no `f17_add_doctest` (ticket 02 is not in the base); the red run reports a case as
-  passed (name it: its checks do not constrain the stubs).
+  passed (name it: its checks do not constrain the stubs); the red run ends without the `[doctest] test cases:` line (a
+  crash: a case indexes `staticBoxes` before its size `REQUIRE`).
 
 ### Step 2 — The description functions
 - **Do:** Replace the stub bodies exactly as in Contracts (the table and the paragraphs after it are the specification
   of `staticBoxes`, `moverCount`, `moverBox`, `boxModel`, `moverTransform`, `cameraPose`).
-- **Green:** `{TESTS} -tc="F17 35:*"` → `test cases: 9 | 9 passed`; ctest `f17_35_doctest` passes.
+- **Green:** `{TESTS} -tc="F17 35:*"` → 9 cases, 9 passed (R14); ctest `f17_35_doctest` passes.
 - **Stop if:** a speed differs from its literal by more than 1e-3 pixel with the positions of the table (the table is wrong:
   report the value, do not move a box).
 
 ### Step 3 — The bench class
-- **Do:** Add `PostMotionFixtureBench` as in Contracts, following the entity creation of the last anchor's file (mesh upload
-  through `GpuScene::uploadMesh`, one `TransformComponent`, `MeshInstanceComponent` and `MaterialComponent` per box, the
-  directional light entity).
+- **Do:** Add `PostMotionFixtureBench` as in Contracts, following the entity creation of `src/testbench/torus_demo.cpp`
+  (the seventh anchor's file; mesh upload through `GpuScene::uploadMesh`, one `TransformComponent`,
+  `MeshInstanceComponent` and `MaterialComponent` per box, the directional light entity). Leave
+  `MeshInstanceComponent::materialIndex` at its default `~0u` (`src/scene/components.h`): an entity with a
+  `MaterialComponent` gets its own material slot and the index is not read (`src/renderer/scene_store.cpp`,
+  `} else if (const MaterialComponent* mc = mat_->tryGet(e)) {`).
 - **Green:** `{TESTS} -tc="F17 35:*"` still reports 9 passed (the test file includes the header, so the class compiles in
-  `phosphor_tests`); `{SYNTAX}` passes.
+  `phosphor_tests`, the only build that compiles this header in ticket 35).
 - **Stop if:** `TestBench` has a pure virtual function other than `setup`, `update`, `teardown`, `getName` and
   `getDefaultCamera`, or `scriptedCamera` has another signature than the first anchor (the interface changed since
   2026-12-13).
 
 ## Done when
-ctest `f17_35_doctest` passes (`{TESTS} -tc="F17 35:*"` → `test cases: 9 | 9 passed`) and `{SYNTAX}` → exit 0 (writer, L0
-and L1). The scenes are selected by name through ticket 35b and first rendered on the device there (L2) and by the gates of
-ticket 38 (L3).
+ctest `f17_35_doctest` passes (`{TESTS} -tc="F17 35:*"` → 9 cases, 9 passed, rule R14) (writer, L0 and L1; no
+`{SYNTAX}`: it compiles no file of this ticket, see "Stub values"). The scenes are selected by name through ticket 35b and first
+rendered on the device there (L2) and by the gates of ticket 38 (L3).
 
 ## Out of scope
 Plugging the scenes into `--post-scene` (ticket 35b, on the host of ticket 08c). The transparent scene (ticket 36). The
@@ -334,15 +366,15 @@ two kinds of motion).
 
 ## Cold-read answer key
 - Files touched: the three files of `owns`.
-- First red test: `F17 35: fixture names round-trip`; the red run builds and reports `test cases: 9 | 0 passed | 9 failed`
-  (stubs).
-- Command that proves the ticket is written: `{TESTS} -tc="F17 35:*"` reporting 9 passed (ctest `f17_35_doctest`), then
-  `{SYNTAX}`.
+- First red test: `F17 35: fixture names round-trip`; the red run builds and reports 9 cases, 0 passed, 9 failed (R14;
+  stubs; every case `REQUIRE`s a size before it indexes `staticBoxes`).
+- Command that proves the ticket is written: `{TESTS} -tc="F17 35:*"` reporting 9 passed (ctest `f17_35_doctest`); no
+  `{SYNTAX}` (it compiles no file of this ticket).
 - Scale of a box: twice its half extent (`boxModel`), because `generateCube(0.5f)` has side 1.
 - Why `mb-camera` is periodic: so that a run of any length keeps the scene in view (the cost key of ticket 37).
 - What the marker of `mb-object` is for: the analytic check of the accumulation reference (a segment of 15.588 pixels).
 - Which scenes separate object from camera motion: static camera in `mb-object`, `mb-spin`, `mb-disocclusion`; static
   objects in `mb-camera`, `mb-cut`, `mb-paused`.
 - Why the paused clip needs `--upscaler temporal`: the parser accepts `--settled-reference` only with it (M9).
-- Stops: the helper `f17_add_doctest` missing; a case passing against the stubs; a speed off its literal; a new pure
-  virtual or another `scriptedCamera` signature in `TestBench`.
+- Stops: the helper `f17_add_doctest` missing; a case passing against the stubs; a red run without the summary line (a
+  crash); a speed off its literal; a new pure virtual or another `scriptedCamera` signature in `TestBench`.

@@ -1,0 +1,240 @@
+{
+ "id": "35",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/testbench/post_motion_fixtures.h",
+  "tests/f17/test_post_motion_fixtures.cpp",
+  "tests/f17/35.cmake"
+ ],
+ "q2_first_red_test": "Step 1: write all nine doctest cases 'F17 35: ...' against the stub header. The first one I write is 'F17 35: fixture names round-trip': the stub fixtureFromName returns std::nullopt, so the REQUIRE(fixtureFromName(n).has_value()) for the six names fails by value (and the stub fixtureName returns \"\" which also differs from 'mb-object' etc.). Expected red run: test cases 9 | 0 passed | 9 failed.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub header and tests (red by value)",
+   "command": "{TESTS} -tc=\"F17 35:*\"",
+   "prints": "[doctest] test cases: 9 | 0 passed | 9 failed (R14: numbers only, spacing and skipped field ignored). Build command is not stated in the ticket: I assume tools/f16_build.sh f16-writer from conventions."
+  },
+  {
+   "step": "Step 2 — The description functions",
+   "command": "{TESTS} -tc=\"F17 35:*\"; ctest --test-dir build/f16-writer -R \"^f17_35_doctest$\"",
+   "prints": "test cases: 9 | 9 passed; ctest f17_35_doctest passed"
+  },
+  {
+   "step": "Step 3 — The bench class",
+   "command": "{TESTS} -tc=\"F17 35:*\"; {SYNTAX}",
+   "prints": "test cases: 9 | 9 passed; syntax check exit 0 (bash tools/syntax_check_macos.sh build/f16-writer)"
+  },
+  {
+   "step": "Done when",
+   "command": "{TESTS} -tc=\"F17 35:*\" and {SYNTAX}",
+   "prints": "9 passed, exit 0. Python numeric checks in the ticket are for the author; no {PY} command is a done command."
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "animate the pole with the movers: its transform at t = 0.25 differs from its transform at t = 0",
+   "reading_a": "the pole is a static box, so there is no transform function for it in the declared API (only moverTransform(f,i,t) exists and the pole is not a mover); the test can only check staticBoxes(Disocclusion)[18] is the same at every call and that moverCount(Disocclusion)==9, which does not observe 'animation' of the pole",
+   "reading_b": "the test should also construct the bench and compare the pole entity's TransformComponent after update calls at t=0 and t=0.25; but the ticket says the bench class is not tested (no ECS in the doctest)"
+  },
+  {
+   "quote": "The disocclusion case requires one static box with centre (0, 1.5, 1) (the pole) before it compares transforms.",
+   "reading_a": "the case checks only the pole box, the 9 movers' image speed 20.7846 and 'pole nearer than movers' (z=1 vs z=-1), pole half extent and colour",
+   "reading_b": "it also checks the pole width 41.57 pixels and the front-face speeds; the ticket never lists which assertions the 'pole is static and nearer than the movers' case contains"
+  },
+  {
+   "quote": "put the near row at z = -4 with the pickets: the near image speed is 7.794 pixels per frame instead of 20.785",
+   "reading_a": "the test reads the near-row distance from staticBoxes(Camera)[18].centre.z (camera z 4 minus centre z), so the mutant is caught",
+   "reading_b": "the test hardcodes z = 3 m in F*dx/z (the ticket says 'the test types F'), then the mutant (which changes only the box centre) passes: the source of z is not stated"
+  },
+  {
+   "quote": "Image speeds are computed in the test from two poses one `kStep` apart and the pinhole formula `F · Δx / z`",
+   "reading_a": "which t and which z for each fixture are not stated (t = 0? z = centre plane 4, 3, 8, 5 as in the table, not the front-face 3.5, 2.85 ...)",
+   "reading_b": "z is the front-face distance (35.63 ...): but the table literals compared within 1e-3 are the centre-plane ones, so reading_a; the spin case uses a chord, not F*dx/z, and the formula for it is not given for the test"
+  },
+  {
+   "quote": "`{TESTS} -tc=\"F17 35:*\"` builds and reports `test cases: 9 | 0 passed | 9 failed`",
+   "reading_a": "each case fails by a failed CHECK on the stub values",
+   "reading_b": "cases that index staticBoxes(f)[0], [16], [17] or [18] or moverBox before checking the size run into undefined behaviour on the stub's empty vector (crash of phosphor_tests, no summary line), so the red count 9 failed only holds if every case REQUIREs the size first; the ticket orders the size after the corner checks in case nine"
+  },
+  {
+   "quote": "one `TransformComponent`, `MeshInstanceComponent` and `MaterialComponent` per box ... following the entity creation of the last anchor's file",
+   "reading_a": "materialIndex = running counter in creation order (torus_demo uses literal 0 and 1 for the entities' material array positions)",
+   "reading_b": "materialIndex comes from another rule (cornell_box uses matIdx variables): the ticket never states how materialIndex is assigned for 18-27 boxes; also 'the last anchor's file' is src/scene/procedural.h, not torus_demo.cpp (the torus_demo anchor is the second to last), so the cited pattern file is ambiguous"
+  },
+  {
+   "quote": "`{SYNTAX}` passes",
+   "reading_a": "the syntax check covers src/testbench/post_motion_fixtures.h and so checks the bench class on Linux/macOS stubs",
+   "reading_b": "per conventions the syntax check only globs src/platform/metal, src/app, src/imgui; the header under src/testbench is compiled only by phosphor_tests (which the Green line says), so {SYNTAX} proves nothing about the class and the ticket's 'its check is {SYNTAX}' is vacuous"
+  },
+  {
+   "quote": "the translation columns of `moverTransform(Object, 1, t)` and of `moverTransform(Object, 0, t)` differ by (0, 1.35, 0)",
+   "reading_a": "exact equality of floats",
+   "reading_b": "within a tolerance (none stated for this check; 1e-3 is stated only for the pixel speeds, 1e-9 for spinEndError, 1e-6 for the light direction)"
+  },
+  {
+   "quote": "steps a double by the float `1.0f / 60.0f` for 30 frames as the engine does and expects `cut` on frame 12 alone",
+   "reading_a": "pose asked at the already-stepped time tt = t + dt (engine asks sceneTime_ + dt), so frame k asks (k+1)*dt",
+   "reading_b": "pose asked at t before the step (frame 12 would ask 12*dt = 0.2 < kCutTime and cut would be on frame 13); the python snippet uses tt for k and the bench's own time is also after the step, but the C++ test wording does not say which"
+  },
+  {
+   "quote": "the image speeds between t = 0.6 and t = 0.6 + `kStep` are those of t = 0 with the opposite sign",
+   "reading_a": "compares F*Δx/z of Camera near row only (3 m), exact sign flip within 1e-3",
+   "reading_b": "also the pickets (8 m); not stated which. Also x(0.6) = 4.5 - 3.6 = 0.9 and x(0.6+1/60) = 0.8: valid, no turn inside"
+  }
+ ],
+ "q6_not_doing": [
+  "no edit of CMakeLists.txt or tests/CMakeLists.txt (ticket 02 owns f17_add_doctest)",
+  "no src/testbench/post_scenes/*.h and no --post-scene wiring (ticket 35b / 08c)",
+  "no transparent scene (36), no accumulation reference (09e), no metrics/keys/thresholds (37, 38)",
+  "no new mesh or texture: only ProceduralMeshes::generateCube(0.5f) scaled",
+  "no change to testbench.h, engine.cpp, the TestBenchType enum or createTestBench",
+  "no device run (no {APP}), no GPU process",
+  "no camera-only motion mode, no random numbers, no lens",
+  "no edit of tests/f17/test_post_fixtures.cpp or other tickets' files"
+ ],
+ "q7_stops": [
+  "tests/CMakeLists.txt lacks f17_add_doctest (it exists in this tree, so this does not fire)",
+  "a red run reports any case as passed (name it)",
+  "a speed differs from its table literal by more than 1e-3 pixel with the table's positions (report, do not move a box)",
+  "TestBench has a pure virtual other than setup, update, teardown, getName, getDefaultCamera, or scriptedCamera has another signature than the anchor",
+  "the red run crashes (UB on indexing an empty stub vector) instead of printing the summary: the red count cannot be reached as stated",
+  "an anchor string is not found at the named file"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The three files equal the key's 'the three files of owns'.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "First red test 'F17 35: fixture names round-trip' and the counts 9/0/9 match the key (R14 numbers).",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key; the build command is resolved by conventions 'Commands in tickets' (tools/f16_build.sh f16-writer), not a ticket defect.",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key (9 passed, ctest f17_35_doctest).",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Matched the key as written; the key's {SYNTAX} was itself vacuous and is removed by the q5[6] fix.",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Matched the key as written; done command updated with the q5[6] fix.",
+   "fix": null
+  },
+  {
+   "item": "q4",
+   "defect": false,
+   "severity": null,
+   "why": "No missing symbol reported.",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The mutant 'animate the pole' could not be observed: the pole is a static box and the API has no transform function for it, so no assertion of the case could fail.",
+   "fix": "JSON mutant replaced: 'make the pole a mover so that it animates with the movers: moverCount(Disocclusion) is 10 instead of 9 and staticBoxes(Disocclusion).size() is 18 instead of 19'; Step 1 says the pole is static because it is a static box."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The disocclusion case did not list its assertions ('before it compares transforms').",
+   "fix": "Step 1 now lists: REQUIRE size 19, entry 18 centre (0, 1.5, 1) and half extent (0.1, 1.5, 0.1), moverCount 9, each mover speed 20.7846 within 1e-3, pole distance less than every mover's, both read from the functions."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The source of z in F*dx/z was not stated; a test that typed z = 3 passes the 'near row at z = -4' mutant.",
+   "fix": "Step 1: z = cameraPose(f, 0, 0).position.z minus staticBoxes(f)[k].centre.z (static) or the translation z of moverTransform(f, i, 0) (mover); the test types only F, never a distance; camera case uses entries 18 and 0; mutant value quoted with python3 -I -> 7.79422863405995."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Which t the speed poses use was not stated; the spin case was implied to use F*dx/z.",
+   "fix": "Step 1: poses at t = 0 and t = kStep (camera also 0.6 and 0.6 + kStep); the spin case checks its angle, not a speed."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Cases indexed staticBoxes(f)[...] before checking the size; against the empty stub vector the red run could crash (no summary line) instead of reporting 9 failed.",
+   "fix": "Step 1: every case that indexes staticBoxes REQUIREs its size first (ninth case reordered), the object case REQUIREs moverCount(Object) == 2 first; Red restated under R14 with each case's first failing check; Stop if and key gain 'red run without the summary line (a crash)'."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "materialIndex per box was not stated, and 'the last anchor's file' named src/scene/procedural.h instead of torus_demo.cpp.",
+   "fix": "Step 3 names src/testbench/torus_demo.cpp (seventh anchor) and leaves materialIndex at its default ~0u (src/scene/components.h): an entity with a MaterialComponent gets its own slot (src/renderer/scene_store.cpp, 'else if (const MaterialComponent* mc = mat_->tryGet(e))')."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "{SYNTAX} globs only src/platform/metal/*.cpp, src/app/*.cpp, src/imgui/*.cpp and src/main.cpp (cmake/MetalSyntaxCheck.cmake PHOSPHOR_METAL_HOST_SOURCES; tools/syntax_check_macos.sh 'for f in' loop); ticket 35 touches none, so it checked nothing.",
+   "fix": "{SYNTAX} removed from Step 3 Green, Done when and the key; 'Stub values' states why; the class is compiled by phosphor_tests (the test includes the header). 35 does not need {SYNTAX}."
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "No tolerance for the marker offset (0, 1.35, 0); exact float equality fails (2.85f - 1.5f != 1.35f).",
+   "fix": "Step 1: within 1e-6 per component, with python3 -I float model -> 1.1920928955078125e-07."
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether the cut case asks the pose at t or at t + dt was not stated in the C++ wording (the python snippet and the third anchor imply t + dt).",
+   "fix": "Step 1: frame k asks cameraPose(Cut, t + dt, k) before adding dt; asking at t would put the flag on frame 13 (python3 -I check prints [12] [13])."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Which rows the t = 0.6 sign-flip check compares was not stated.",
+   "fix": "Step 1: entries 18 (near row) and 0 (picket 0) of staticBoxes(Camera)."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key's out-of-scope list.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found all four stops of the key; the extra crash stop is now in Step 1 Stop if and the key (q5[4] fix).",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 3 blocking, 7 minor fixed"
+}
