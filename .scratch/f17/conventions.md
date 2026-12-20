@@ -415,3 +415,16 @@ own stub (the file is in its `owns` and `shares`) and touches no other bench fil
   variable (`tools/f15_check.py`) gets a private `--gpu-lock` file. The command is `tools/f17_tip_check.py leg` (ticket 90b).
 - Timing tickets (amends R11). Ticket 93 holds CST-1, CST-2, CST-4 and CST-5; CST-4 reports the budget rows under forced
   Apple9 and is not judged. The allocation row formerly CST-3 is `CHN-8j` of ticket 94.
+
+### R13 — Python test scripts (2026-12-20, from the execution cold reads of 02, 00a, 09d, 08d)
+
+- Every Python test script of a ticket (`tools/test_*.py`) is a plain script, no `unittest`. Before importing a sibling
+  module it inserts its own folder: `sys.path.insert(0, str(Path(__file__).resolve().parent))`, because `python3 -I`
+  (the form every ctest uses) sets `safe_path` and does not add the script's folder
+  (`python3 -I -c "import sys; print(sys.flags.safe_path)"` prints `True`).
+- It calls the functions named `test_<id>_*` in file order, each inside `try: … except Exception as e:`; an exception counts
+  as a failing test with the reason `<ExceptionName>: <message>`. It prints `FAIL <name>: <reason>` per failing test and a
+  last line `OK` (exit 0) or `FAILED <n>` (exit 1). A ticket's stated red count therefore counts a test that raises against
+  a stub like a test that fails by value.
+- `{NPY}` is the interpreter line of conventions "Commands in tickets"; a script that needs numpy and no mitsuba may also run
+  with `uv run --offline --no-project --with numpy python -I`, and its ctest uses `{NPY}`.
