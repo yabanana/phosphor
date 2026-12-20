@@ -1,0 +1,276 @@
+{
+ "id": "05",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/renderer/post/post_prelude.h",
+  "src/renderer/post/post_common_math.h",
+  "shaders/post_common.metal",
+  "tests/f17/test_post_common_math.cpp",
+  "tests/f17/05.cmake"
+ ],
+ "q2_first_red_test": "tests/f17/test_post_common_math.cpp with the four TEST_CASEs named 'F17 05: ...', written against stub bodies (luminance 0, preExpose identity, outputToRender identity, isNaN false): each fails by value (0 != 1.0, (1e6) != 100, (0,0) != (0.25,0.25), NaN not recognised). The header files and the stubs must exist first so that it builds; red = built and failing, not a compile error.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — red",
+   "command": "{TESTS} -tc=\"F17 05:*\"  (build with tools/f16_build.sh f16-writer first; tests/f17/05.cmake must be re-globbed)",
+   "prints": "[doctest] test cases: 4 | 0 passed | 4 failed"
+  },
+  {
+   "step": "Step 2 — green",
+   "command": "{TESTS} -tc=\"F17 05:*\"",
+   "prints": "test cases: 4 | 4 passed | 0 failed"
+  },
+  {
+   "step": "Step 3 — MSL probe",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_05_msl_post_common$\"",
+   "prints": "100% tests passed (1 test); ctest line 'Passed'"
+  },
+  {
+   "step": "Step 3 — host syntax",
+   "command": "{SYNTAX}",
+   "prints": "exit 0 (no text stated)"
+  },
+  {
+   "step": "Step 3 — shader library build",
+   "command": "not stated (ticket says 'the writer build still builds its shader library'; I would run tools/f16_build.sh f16-writer)",
+   "prints": "not stated"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_05_doctest$\" and -R \"^f17_05_msl_post_common$\"",
+   "prints": "both Passed"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Comparison tolerance for the doctest cases (doctest::Approx epsilon / absolute margin): ticket says 'tolerances stated in each ticket' but 05 states none; e.g. 1e6f*1e-4f vs 100 and the luminance of (1,1,1) need one.",
+  "Whether the C++ vector structs need constructors / a splat constructor / operator== or are plain aggregates: the test must build post_f3{...}; MSL probe uses float3(1.0f) which is MSL only. Not stated.",
+  "Which side of the scalar operators exist (vec op scalar only, or also scalar op vec) and whether unary minus is wanted: 'component-wise operators +, -, * between two values and with a scalar' is ambiguous; only vec+scalar and vec*vec are needed by the four functions.",
+  "Name/path of the helper-include path for tests: assumed `#include \"renderer/post/post_common_math.h\"` via the src include path; not stated."
+ ],
+ "q4b_from_blockers": [
+  "f17_add_doctest(<id> <source>), f17_add_msl(<id> <stem> <file>) — ticket 02 (both already present in tests/CMakeLists.txt in this tree, so no q4b actually)"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`shaders/post_common.metal` starts with the five lines above (it has no header of its own)",
+   "reading_a": "the five code lines (2 includes... actually 3 includes/using lines: metal_stdlib, prelude, common_math, using metal, using phosphor = 5) without the '// (the file's own F17 headers go here...)' comment line",
+   "reading_b": "the block as printed, 6 lines including that comment line (and the block shows 5 code lines plus a comment, so 'five lines' vs six)"
+  },
+  {
+   "quote": "Red: `{TESTS} -tc=\"F17 05:*\"` builds and reports `test cases: 4 | 0 passed | 4 failed`.",
+   "reading_a": "doctest prints '[doctest] test cases: 4 | 0 passed | 4 failed | 0 skipped' (trailing fields exist), so the ticket's string is a prefix, fine",
+   "reading_b": "a literal full-line match would fail on the trailing '| 0 skipped |'; also the stubs have unused parameters: harmless only because the test target is built without -Werror (PHOSPHOR_WARNINGS has -Wno-unused-parameter and is applied to phosphor_core, not obviously to phosphor_tests)"
+  },
+  {
+   "quote": "mutant: change the green weight from 0.7152 to 0.7512 (test 'luminance weights sum to one')",
+   "reading_a": "test checks only postLuminance(1,1,1)==1 -> catches this mutant (1.036)",
+   "reading_b": "the same test does not catch swapped weights (red<->green, red<->blue) or any compensating change, since the sum stays 1; the name says 'sum to one' but the ticket does not say whether to also test a non-grey colour (e.g. (1,0,0)=0.2126). Mutant listed is killed, weaker mutants survive"
+  },
+  {
+   "quote": "mutant: multiply only x and y in postPreExpose: for radiance (1e6,1e6,1e6) and exposure 1e-4 the z channel stays 1e6 instead of 100",
+   "reading_a": "killed if the test CHECKs all three channels; true",
+   "reading_b": "killed only if the test checks z; the ticket lists the expected value '(100, 100, 100)' so probably yes, but 1e6f*1e-4f is 100.00000x in float: needs the tolerance of q4"
+  },
+  {
+   "quote": "mutant: omit the + 0.5 pixel-centre offset: output pixel 0 at scale 0.5 maps to 0 instead of 0.25",
+   "reading_a": "killed (0 != 0.25)",
+   "reading_b": "a mutant that applies 0.5 AFTER scaling ((p*s)+0.5 = 0.5) or swaps the scale for a division (0.5/0.5=1) is also killed, but a mutant that ignores the scale for pixel (0,0) only ((p+0.5)*1 = 0.5) is killed too; however with the single input pixel 0 a mutant (p+0.5*s) = same value 0.25 survives (it is wrong for pixel 1): the test never uses a non-zero pixel or an anisotropic scale (x/y swap survives with scale (0.5,0.5))"
+  },
+  {
+   "quote": "mutant: compare the masked bits with >= 0x7f800000 instead of >: postIsNaN(+infinity) returns true",
+   "reading_a": "killed because the test includes +infinity in the 'false' list",
+   "reading_b": "nothing; but a mutant that drops the sign mask (compare raw bits) is killed only by the -NaN case, which the ticket does list, OK"
+  },
+  {
+   "quote": "mutant: write the two u32 constants outside namespace phosphor: the Metal compiler stops with an error that names u32",
+   "reading_a": "error 'unknown type name u32' appears, test f17_05_msl_post_common fails: true, since gpu_types.h defines u32 only inside namespace phosphor under __METAL_VERSION__",
+   "reading_b": "the host C++ doctest does NOT fail for this mutant (core/types.h defines u32 in phosphor, but the constants outside namespace would also fail there with the same error if u32 is not visible — so the host build breaks too, not only the L0 probe); also the probe only runs on macOS with xcrun, elsewhere it is skipped and the mutant survives; the ticket does not say the red run of this probe (no stub phase for Step 3)"
+  },
+  {
+   "quote": "`POST_CLAMP(x, lo, hi)` ... `POST_FLOOR`, `POST_LOG2`, `POST_EXP2`, `POST_SQRT`, `POST_MAX`, `POST_MIN` seven macros",
+   "reading_a": "define all seven although the four functions use none (untested, no test case, no mutant)",
+   "reading_b": "define only those used; the ticket says exactly seven with exact spellings so reading_a, but no test or probe line exercises them, so a typo in any of the seven passes both ctests"
+  },
+  {
+   "quote": "`(outputPixel + 0.5) * renderToOutput` and `0.2126 * c.x + ...`",
+   "reading_a": "literals written unsuffixed as in the ticket: in C++ they are double (computation in double, then narrowed), in MSL float",
+   "reading_b": "write 0.5f / 0.2126f for both languages. The ticket says 'tolerances' so either passes, but -Wall -Werror on the MSL side with an unsuffixed literal is not shown to be warning-free"
+  },
+  {
+   "quote": "the Metal library is built with fast math ... a comparison v != v may be folded to false",
+   "reading_a": "the C++ test build is also compiled without fast math so std::numeric_limits<float>::quiet_NaN() works in the test",
+   "reading_b": "if the test target ever got -ffast-math the quiet_NaN literal itself could be folded; not stated, I found no -ffast-math flag in the build files"
+  },
+  {
+   "quote": "Red ... 'Green: the red run above, recorded before any function body is written.'",
+   "reading_a": "Step 1 Green is the same red run (a run that shows 4 failed) – 'green' of Step 1 is the red run",
+   "reading_b": "Step 1 has a Green criterion that is the opposite of green; unclear whether I must record the output in a file (where?) or just in the report"
+  }
+ ],
+ "q6_not_doing": [
+  "No use of the probe kernel in any pipeline, pass or PipelineCache request.",
+  "No effect maths beyond the four functions; no edit of cull_math.h, fp_strict.h, gpu_types.h, post.metal.",
+  "No second copy of a function per language; no using-directive above an include.",
+  "No registration of the MSL probe by a hand-written add_test (use f17_add_msl).",
+  "No edit of tests/CMakeLists.txt (the glob picks 05.cmake).",
+  "No bit-equality tests."
+ ],
+ "q7_stops": [
+  "The C++ vector structs need more than the listed operators to express the four functions.",
+  "A doctest case can pass only by comparing the function with itself.",
+  "The Metal compiler rejects u32, post_f3, a POST_* macro or as_type<uint> as spelled (report message and line).",
+  "Red run does not report 4 failed (e.g. compile error, or fewer than 4 cases).",
+  "f17_add_doctest/f17_add_msl missing or tests/f17/ glob not picking 05.cmake.",
+  "{SYNTAX} exits non-zero."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the five files of owns",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the luminance case fails by value against the stub; red is built and failing",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": true,
+   "severity": "minor",
+   "why": "the shader-library build of Step 3 had no command; the red/green doctest lines and the ctest names match the key",
+   "fix": "Step 1 Red and Step 3 Green now name tools/f16_build.sh f16-writer (conventions.md 'Commands in tickets'); Step 3 Green also reruns {TESTS} -tc=\"F17 05:*\""
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "no tolerance was stated for any doctest comparison; a writer must stop and ask or pick one (exact equality on the luminance cases is not guaranteed in float32)",
+   "fix": "Step 1 'Comparison': CHECK(std::fabs(double(got) - want) <= tol) with kLumTol = 9.5367431640625e-07, kPreTol = 0.000244140625, kOutTol = 9.5367431640625e-07, kMacroTol = 7.62939453125e-06 (8 float32 ULPs of each case's largest expected value), quoted python3 -I command with its printed float32 errors and mutant values"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the C++ vector structs had no construction rule, so the test could not be written without a choice that tickets 22, 32 and 42 depend on",
+   "fix": "Contracts: three plain aggregates struct post_f2 { float x, y; } etc. with no user-declared constructor, built with braces in member order (post_f3{1.0f, 0.0f, 0.0f}) or by member assignment; float3(1.0f) is MSL only"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'with a scalar' left the side and the extra operators open; the four functions compile under either reading, but tickets 22 and 32 rely on the exact list",
+   "fix": "Contracts: closed list per T: T op T for + - *, T op float for + - *, float * T; no unary minus, division, compound assignment, operator== or scalar on the left of + and -"
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the test's include form was not stated (the reader guessed it correctly)",
+   "fix": "Step 1: #include <doctest/doctest.h>, #include \"renderer/post/post_common_math.h\" (src is on the test include path, as tests/test_aniso_table.cpp shows), <cmath>, <limits>, using namespace phosphor;"
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "f17_add_doctest and f17_add_msl are defined by blocked_by ticket 02 and present in tests/CMakeLists.txt",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'five lines' against a block of five code lines plus one comment line; either reading compiles the same",
+   "fix": "Contracts: 'starts with the five code lines of the block above, in that order, without the comment line'"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the red line is a prefix (doctest v2.5.3 appends ' |' and a skipped count); unused stub parameters are harmless because phosphor_tests uses PHOSPHOR_WARNINGS with -Wno-unused-parameter (tests/CMakeLists.txt line 112, CMakeLists.txt line 48)",
+   "fix": "Step 1 Red: the line 'begins [doctest] test cases: 5 | 0 passed | 5 failed |'; the stub paragraph cites -Wno-unused-parameter"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "only the grey input (1,1,1) was tested: swapped weights or any compensating change keep the sum at 1 and pass",
+   "fix": "case renamed 'F17 05: luminance weighs each channel by its Rec. 709 weight', inputs {1,1,1}, {1,0,0}, {0,1,0}, {0,0,1} -> 1.0, 0.2126, 0.7152, 0.0722; mutant text names the (0,1,0) value 0.7512 and the red/blue swap"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "same root as q4[0] (no tolerance for 1e6f*1e-4f); the uniform radiance also let post_f3{r.x*e, r.x*e, r.x*e} pass",
+   "fix": "kPreTol from q4[0]; radiance (1e6, 2e6, 4e6) -> (100, 200, 400), mutant text updated"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "pixel 0 with the isotropic scale (0.5, 0.5) lets p + 0.5*s and swapped scale components pass (both give (0.25, 0.25))",
+   "fix": "case 3 adds output pixel (3, 1) at scale (0.5, 0.25) -> (1.75, 0.375); quoted command shows (3.25, 1.125) and (0.875, 0.75) for the two wrong formulas; renderToOutput defined as render size / output size per axis"
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "the listed false inputs include -infinity, which catches a mask-less comparison (bits 0xff800000 > 0x7f800000); the reader's claim that -NaN catches it is wrong (0xffc00000 is a NaN either way), but the ticket's test is correct",
+   "fix": "mutant text now names the -infinity case, with the bit patterns quoted from python3 -I"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the probe mutant claimed only the Metal compiler stops; the host build stops too because src/core/types.h declares u32 only inside namespace phosphor",
+   "fix": "mutant text says both stop and adds an MSL-only mutant (delete typedef float3 post_f3; of the MSL branch: probe fails, doctests green); Step 3 says the probe has no red run of its own"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "none of the seven POST_ float macros was used by a test or the probe, so a wrong spelling in either column passed both ctests",
+   "fix": "new case 'F17 05: the seven POST_ float macros compute their standard functions' (8 checks, kMacroTol) with macro stubs in Step 1 (each expands to its first argument) replaced in Step 2; the probe kernel uses all seven (out[1]); limit stated: the probe does not check the metal:: qualification"
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "unsuffixed literals make the C++ arithmetic double and leave the MSL spelling open",
+   "fix": "Contracts: the four functions use f-suffixed literals (0.2126f, 0.7152f, 0.0722f, 0.5f) in both languages"
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "both readings give the same code: no -ffast-math exists in CMakeLists.txt, cmake/*.cmake or tests/CMakeLists.txt (grep)",
+   "fix": "case 4 now states that the C++ test build has no fast-math option"
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 1's 'Green' was the red run itself, with no place to record it",
+   "fix": "Step 1 Green: 'none of its own: this step ends at the red run above; quote its [doctest] test cases: line in the step's report (no file)'"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "consistent with Out of scope and the Steps",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "includes the key's stops (self-comparison, operators beyond the list, a spelling the compiler rejects)",
+   "fix": "Step 1 Stop if also names a red count other than 5 failed or a failed build; answer key stops updated"
+  }
+ ],
+ "verdict": "fail: 5 blocking, 9 minor fixed"
+}
