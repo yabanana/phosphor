@@ -27,6 +27,12 @@ bool near3(const glm::vec3 &a, const glm::vec3 &b, float tol) {
 }
 
 // Pinhole image speed in pixels per frame of a point that moves by dx metres at distance z.
+// Absolute-tolerance comparison: `x == Within(v, tol)`.
+struct Within {
+    double value, tolerance;
+    friend bool operator==(double a, const Within &w) { return std::abs(a - w.value) <= w.tolerance; }
+};
+
 double imageSpeed(double dx, double z) { return kFocal * dx / z; }
 
 // Rotation angle about +Z of a model matrix whose first column is scale.x * (cos, sin, 0).
@@ -68,7 +74,7 @@ TEST_CASE("F17 35: the object and its marker") {
     for (u32 i = 0; i < 2; ++i) {
         const glm::vec3 a = translationOf(moverTransform(Fixture::Object, i, 0.0));
         const glm::vec3 b = translationOf(moverTransform(Fixture::Object, i, kStep));
-        CHECK(imageSpeed(double(b.x) - double(a.x), camZ - double(a.z)) == doctest::Approx(31.1769145362398).epsilon(0).scale(1e-3));
+        CHECK(imageSpeed(double(b.x) - double(a.x), camZ - double(a.z)) == Within(31.1769145362398, 1e-3));
     }
 }
 
@@ -80,8 +86,8 @@ TEST_CASE("F17 35: the camera path and its static rows") {
     const double dx = double(p1.position.x) - double(p0.position.x);
     const double nearZ = double(p0.position.z) - double(boxes[18].centre.z);
     const double farZ = double(p0.position.z) - double(boxes[0].centre.z);
-    CHECK(imageSpeed(dx, nearZ) == doctest::Approx(20.78460969082653).epsilon(0).scale(1e-3));
-    CHECK(imageSpeed(dx, farZ) == doctest::Approx(7.79422863405995).epsilon(0).scale(1e-3));
+    CHECK(imageSpeed(dx, nearZ) == Within(20.78460969082653, 1e-3));
+    CHECK(imageSpeed(dx, farZ) == Within(7.79422863405995, 1e-3));
     CHECK(moverCount(Fixture::Camera) == 0);
     CHECK_FALSE(p0.cut);
     CHECK(near3(p0.target, p0.position + glm::vec3(0.0f, 0.0f, -1.0f), 1e-6f));
@@ -92,15 +98,15 @@ TEST_CASE("F17 35: the camera path and its static rows") {
     CHECK(cameraPose(Fixture::Camera, 4.0 / 60.0, 0).position.x == doctest::Approx(-1.1f));
     const double dxBack = double(cameraPose(Fixture::Camera, 0.6 + kStep, 0).position.x) -
                           double(cameraPose(Fixture::Camera, 0.6, 0).position.x);
-    CHECK(imageSpeed(dxBack, nearZ) == doctest::Approx(-20.78460969082653).epsilon(0).scale(1e-3));
-    CHECK(imageSpeed(dxBack, farZ) == doctest::Approx(-7.79422863405995).epsilon(0).scale(1e-3));
+    CHECK(imageSpeed(dxBack, nearZ) == Within(-20.78460969082653, 1e-3));
+    CHECK(imageSpeed(dxBack, farZ) == Within(-7.79422863405995, 1e-3));
 }
 
 TEST_CASE("F17 35: the spinning bar") {
     REQUIRE(moverCount(Fixture::Spin) == 1);
     const double step = zAngle(moverTransform(Fixture::Spin, 0, 0.1 + kStep)) - zAngle(moverTransform(Fixture::Spin, 0, 0.1));
-    CHECK(step == doctest::Approx(0.20943951023931956).epsilon(0).scale(1e-6));
-    CHECK(zAngle(moverTransform(Fixture::Spin, 0, 0.0)) == doctest::Approx(0.0).epsilon(0).scale(1e-6));
+    CHECK(step == Within(0.20943951023931956, 1e-6));
+    CHECK(zAngle(moverTransform(Fixture::Spin, 0, 0.0)) == Within(0.0, 1e-6));
 
     const double rho = kFocal / 4.0;
     const double theta = 12.0 * 3.14159265358979323846 / 180.0;
@@ -111,8 +117,8 @@ TEST_CASE("F17 35: the spinning bar") {
     const double filterX = rho - (s / 2.0) * (rho * std::cos(theta) - rho);
     const double filterY = -(s / 2.0) * (-rho * std::sin(theta));
     const double expected = std::hypot(filterX - trueX, filterY - trueY);
-    CHECK(spinEndError(rho, theta, s) == doctest::Approx(expected).epsilon(0).scale(1e-9));
-    CHECK(spinEndError(rho, theta, s) == doctest::Approx(1.0667084546134127).epsilon(0).scale(1e-9));
+    CHECK(spinEndError(rho, theta, s) == Within(expected, 1e-9));
+    CHECK(spinEndError(rho, theta, s) == Within(1.0667084546134127, 1e-9));
 }
 
 TEST_CASE("F17 35: the disocclusion movers and the pole") {
@@ -127,7 +133,7 @@ TEST_CASE("F17 35: the disocclusion movers and the pole") {
         const glm::vec3 a = translationOf(moverTransform(Fixture::Disocclusion, i, 0.0));
         const glm::vec3 b = translationOf(moverTransform(Fixture::Disocclusion, i, kStep));
         const double z = camZ - double(a.z);
-        CHECK(imageSpeed(double(b.x) - double(a.x), z) == doctest::Approx(20.78460969082653).epsilon(0).scale(1e-3));
+        CHECK(imageSpeed(double(b.x) - double(a.x), z) == Within(20.78460969082653, 1e-3));
         CHECK(poleZ < z);
         CHECK(near3(moverBox(Fixture::Disocclusion, i).centre, glm::vec3(-6.0f + float(i), 1.5f, -1.0f), 1e-6f));
     }
@@ -156,13 +162,13 @@ TEST_CASE("F17 35: paused camera moves with the update count") {
     CHECK(cameraPose(Fixture::Paused, 0.1, 5).position != cameraPose(Fixture::Paused, 0.1, 6).position);
     CHECK(cameraPose(Fixture::Paused, 0.1, 5).position == cameraPose(Fixture::Paused, 0.7, 5).position);
     const CameraPose first = cameraPose(Fixture::Paused, 0.0, 0);
-    CHECK(first.position.x == doctest::Approx(-1.5f).epsilon(0).scale(1e-6));
+    CHECK(first.position.x == Within(-1.5f, 1e-6));
     CHECK(near3(first.target, first.position + glm::vec3(0.0f, 0.0f, -1.0f), 1e-6f));
     CHECK_FALSE(first.cut);
     REQUIRE(staticBoxes(Fixture::Paused).size() == 23);
     const double dx = double(cameraPose(Fixture::Paused, 0.1, 6).position.x) - double(cameraPose(Fixture::Paused, 0.1, 5).position.x);
     const double z = double(first.position.z) - double(staticBoxes(Fixture::Paused)[18].centre.z);
-    CHECK(imageSpeed(dx, z) == doctest::Approx(4.156921938165307).epsilon(0).scale(1e-3));
+    CHECK(imageSpeed(dx, z) == Within(4.156921938165307, 1e-3));
 }
 
 TEST_CASE("F17 35: constants, light and cameras") {
@@ -171,7 +177,7 @@ TEST_CASE("F17 35: constants, light and cameras") {
     CHECK(kFovYDegrees == 60.0f);
     const Light light = sceneLight();
     CHECK(light.intensity == 3.0f);
-    CHECK(glm::length(light.direction) == doctest::Approx(1.0f).epsilon(0).scale(1e-6));
+    CHECK(glm::length(light.direction) == Within(1.0f, 1e-6));
     CHECK(light.direction.y < 0.0f);
     for (Fixture f : kAll) {
         const CameraPose pose = cameraPose(f, 0.0, 0);
