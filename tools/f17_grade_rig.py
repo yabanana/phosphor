@@ -39,4 +39,22 @@ def range_policy(s21, ev_min, ev_max):
 
 
 def coherence(s28_sdr, s28_edr, png_sdr, png_edr):
-    return {"c1_count": 0, "c2_members": 0, "c2_codes": 0, "c3_members": 0, "c3_darker": 0, "codes": 0, "valid": False}
+    a = numpy.asarray(s28_sdr, dtype=numpy.float64)
+    b = numpy.asarray(s28_edr, dtype=numpy.float64)
+    p_sdr = numpy.asarray(png_sdr, dtype=numpy.int64)
+    p_edr = numpy.asarray(png_edr, dtype=numpy.int64)
+    low = a <= 1.0
+    high = a > 1.0
+    c2_members = int(low.sum())
+    c3_members = int(high.sum())
+    c2_codes = int(numpy.abs(p_edr - p_sdr)[low].max()) if c2_members else 0
+    c3_darker = int((p_sdr - p_edr).max())
+    return {
+        "c1_count": int(numpy.any(a != b, axis=-1).sum()),
+        "c2_members": c2_members,
+        "c2_codes": c2_codes,
+        "c3_members": c3_members,
+        "c3_darker": c3_darker,
+        "codes": max(c2_codes, c3_darker, 0),
+        "valid": bool(c2_members >= 64 and c3_members >= 64),
+    }
