@@ -288,6 +288,34 @@ struct MemoryCategoryReport {
 struct MemoryReport {
     std::array<MemoryCategoryReport, MEMORY_CATEGORY_COUNT> categories{};
 };
+// F17 (schema 14, ticket 03b): the `post` object.  `present` is the JSON emission switch (set by fillF17ReportState); the fields marked
+// "runtime" stay at their defaults until ticket 07b fills them from the frame graph.
+struct PostReport {
+    bool        present = false;          // emitted only when set
+    std::string chain = "explicit";       // "explicit" | "fused"
+    std::string fixture = "none";         // requested --post-fixture word
+    std::string scene;                    // the name of --post-scene, empty = none
+    bool        fixturePresent = false;   // runtime: the pass "Post fixture" exists
+    std::string reference = "none";       // "none" | "lens" | "shutter"
+    u32         referenceSamples = 0;
+    u32         passes = 0;               // runtime: passes DECLARED in the frame graph whose name starts with "Post " (culled ones included; ticket 07b)
+    bool        preExposed = false;       // runtime: the chain ran on pre-exposed radiance in the last compiled graph
+    bool        bloomRequested = false, bloomPresent = false;
+    float       bloomStrength = 0.04f;  u32 bloomLevels = 6;  float bloomDirtIntensity = 0;
+    std::string bloomDirt;                // the path of --bloom-dirt as given, empty = none
+    bool        dofRequested = false, dofPresent = false;
+    float       dofMaxRadiusPx = 32;
+    bool        motionBlurRequested = false, motionBlurPresent = false;
+    float       motionBlurShutter = 0.5f, motionBlurMaxRadiusPx = 32;  u32 motionBlurSamples = 12;
+    bool        displayPresent = false;
+    std::string gradeLut;                 // the path of --grade-lut as given, empty = no look table
+    float       evMin = -12, evMax = 12;
+    float       chromaticAberration = 0, vignette = 0, grain = 0;  u32 grainSeed = 0;
+    float       fovYDegrees = 60, sensorHeightMm = 24, fNumber = 2.8f, focusDistanceM = 3;
+    u32         blades = 0;  float bladeRotationDegrees = 0;
+    std::string debugView = "none";       // the word of --debug-post-view; "bloom-level:<n>" with its level
+    std::string debugCorrupt;             // the name of --debug-post-corrupt, empty = none
+};
 constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 13; // 13: F16 `transparency`, `particles`, `decals` objects and `memory` (12: F15 `materials` support report v2: base / features / encodings; 11 had one mixed list)
 
 struct BenchReport {
@@ -327,6 +355,7 @@ struct BenchReport {
     ParticlesReport    particles;    // F16 (schema 13), emitted only when `present`
     DecalsReport       decals;       // F16 (schema 13), emitted only when `present`
     MemoryReport       memory;       // F16 (schema 13), emitted in every report (before `graph`: see reportToJson)
+    PostReport         post;         // F17 (schema 14), emitted only when `present`
     std::string denoisedFixtureJson; // actual native fixture evidence, never phase acceptance
     std::string materialsJson;       // F15 (schema 12): support report object (supportToJson), empty = omitted
     std::string subsurfaceJson;      // F15.1 (ticket 17/18): volumetric subsurface technique requested/effective, empty = omitted
