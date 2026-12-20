@@ -1,0 +1,480 @@
+{
+ "id": "01",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/f17_baseline.py",
+  "tools/test_f17_baseline.py",
+  "tests/f17/01.cmake"
+ ],
+ "q2_first_red_test": "Step 1: write the stub tools/f17_baseline.py (write/verify/diff accept their options, print nothing, write nothing, exit 0), then tools/test_f17_baseline.py with the 8 tests, and run `python3 -I tools/test_f17_baseline.py`. It must end `FAILED 8`: no MANIFEST.json is written (manifest_lists, empty_file digest, deterministic), verify/diff print no MISMATCH/EXTRA/DIFFERENT line and exit 0 (flipped_bit, missing_and_extra, flip_bit_control, diff), and the manifest-inside-a-listed-folder test finds no 'baseline: N files verified, 0 mismatched, 0 missing, 0 extra' line. First test I would write is test_01_manifest_lists_every_file_sorted (fixture r/a.png + r/b/x.pfm; stub writes no file so reading it fails). Commit the red, then replace the stub.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - red",
+   "command": "python3 -I tools/test_f17_baseline.py (against the stub)",
+   "prints": "8 lines FAIL <name>: <reason>, last line FAILED 8, exit 1"
+  },
+  {
+   "step": "Step 1 - green",
+   "command": "python3 -I tools/test_f17_baseline.py; also ctest f17_01_python (the ticket gives no ctest argv, no -R/--test-dir, no build dir: the ctest command line is not stated)",
+   "prints": "OK, exit 0 (8 tests)"
+  },
+  {
+   "step": "Step 2 - freeze binaries",
+   "command": "in <W>: [python3,-I,tools/f16_user_presets.py,--worktree,<W>]; [env,F16_BUILD_ALLOW_ANY_PRESET=1,bash,tools/f16_build.sh,f16-reference]; 4x [cmake,-E,copy,<W>/build/f16-reference/<file>,build/f17-base/<file>]; [python3,-I,tools/gpu_lock.py,build/f17-base/phosphor,--frames,1,--no-ui,--offscreen]",
+   "prints": "last output line EXIT 0, exit 0. Not stated: what the first two commands print or their green, their timeouts, where their logs go, whether <W> build cwd is <W> or the phase worktree, whether the SDL_* env vars (said exported for steps 2-5) are passed inside the argv or by the orchestrator's shell"
+  },
+  {
+   "step": "Step 3.1 native visual_check",
+   "command": "[python3,-I,tools/gpu_lock.py,env,BENCH8_ARGS=--instances 100000,bash,tools/visual_check.sh,build/f17-base,build/reference-f17-base,--update] then [cmake,-E,copy_directory,build/f17-base/visual-check,build/f17-baseline/visual-check-native]",
+   "prints": "Green line not stated for the --update run (the 'visual check: all benches pass' line is stated only for step 5); exit 0 implied. Timeout not stated"
+  },
+  {
+   "step": "Step 3.2 exact",
+   "command": "[python3,-I,tools/gpu_lock.py,zsh,tools/f16_exact.sh,build/f17-base,build/f17-baseline/exact]",
+   "prints": "one line '<case> ok ...' for each of the five cases, exit 0 (script: 0 ok, 1 failed, 2 usage, 3 another phosphor running)"
+  },
+  {
+   "step": "Step 3.3 F13/F14 corpus",
+   "command": "[zsh,tools/f16_corpus_freeze.sh,build/f17-base/phosphor,build/f17-baseline/f13-corpus] directly, no gpu_lock",
+   "prints": "tail -4 of build/f17-baseline/f13-corpus.log, exit 0. Timeout not stated ('takes hours'); no --clips/--clips-ms args stated although the usage line has them (defaults not given); 'when no other GPU job is queued' is not an observable check"
+  },
+  {
+   "step": "Step 3.4 f15_check",
+   "command": "[uv,run,--offline,--no-project,--python,3.13,--with,mitsuba==3.9.1,--with,numpy,python,-I,tools/f15_check.py,--run,--expect,green,--binary,build/f17-base/phosphor,--out,build/f17-baseline/f15-check]",
+   "prints": "exit 1 with line 'RED (exit 1)' as in F16 row 8.1, timeout 28800 s; red keys equal to row 8.2 of the F16 battery record (the record is not given as a path). TERRAIN_MATERIALS_DIR is not in this argv and has no value"
+  },
+  {
+   "step": "Step 3.5 f16_check native",
+   "command": "[uv,run,...,python,-I,tools/f16_check.py,--run,--expect,green,--wait-lock,--binary,build/f17-base/phosphor,--out,build/f17-baseline/f16-check, --only <key>...]",
+   "prints": "exit 0; the --only list is 'open:' (from `python3 -I tools/f16_battery.py plan <any folder> --row 18`), not stated; timeout not stated"
+  },
+  {
+   "step": "Step 4.1 apple9 visual_check",
+   "command": "[python3,-I,tools/gpu_lock.py,env,BENCH8_ARGS=--instances 100000,EXTRA_ARGS=--force-family apple9 --pipeline-sync,bash,tools/visual_check.sh,build/f17-base,build/reference-f17-base-apple9,--update] then copy_directory to build/f17-baseline/visual-check-apple9",
+   "prints": "exit 0"
+  },
+  {
+   "step": "Step 4.2 apple9 exact",
+   "command": "[python3,-I,tools/gpu_lock.py,env,EXTRA=--force-family apple9 --pipeline-sync,zsh,tools/f16_exact.sh,build/f17-base,build/f17-baseline/exact-apple9]",
+   "prints": "five '<case> ok' lines; each exact-apple9/<case>.log has 'GPU family: physical ..., effective ...' with Apple9 effective; same case log in exact/ names another family"
+  },
+  {
+   "step": "Step 4.3 f16_apple9",
+   "command": "[zsh,tools/f16_apple9.sh,build/f17-base/phosphor,build/f17-baseline/apple9,--corpus,build/khronos-corpus]",
+   "prints": "exit 0 proves nothing; green from steps.txt: last line ends ' done'; [rg,-c,' exit [1-9]',...] and [rg,-c,' validation [1-9]',...] exit 1 with no output; [rg,-c,'^[0-9:]+ corpus .* apple9 exit 0 ',...] prints 24 (open: count of names in tools/f15_corpus.py)"
+  },
+  {
+   "step": "Step 4.4 f16_check apple9",
+   "command": "[uv,run,...,python,-I,tools/f16_check.py,--run,--expect,green,--wait-lock,--family,apple9,--binary,build/f17-base/phosphor,--out,build/f17-baseline/f16-check-apple9, --only <key>...] with the list of step 19.1 (--row 19)",
+   "prints": "exit 0; key list open, not stated"
+  },
+  {
+   "step": "Step 5 A/A",
+   "command": "rerun 3.1 and 4.1 without --update; 3.2/4.2 with out folders build/f17-baseline-aa/exact and build/f17-baseline-aa/exact-apple9; [python3,-I,tools/f17_baseline.py,diff,build/f17-baseline/exact,build/f17-baseline-aa/exact,--suffix,.pfm] and the same for exact-apple9",
+   "prints": "'visual check: all benches pass' twice; 'diff: <n> compared, 0 different, 0 only left, 0 only right' (n open), exit 0 twice. Not stated: the SDL_* env for the rerun is the same, and that the rerun's visual_check.sh output folder build/f17-base/visual-check is overwritten (fine)"
+  },
+  {
+   "step": "Step 6 manifest",
+   "command": "[python3,-I,tools/f17_baseline.py,write,--base,build,--manifest,build/f17-baseline/MANIFEST.json,--commit,<sha>,f17-base/phosphor,f17-base/image_diff,f17-base/shaders/phosphor.metallib,f17-base/shaders/phosphor-archive.metallib,reference-f17-base,reference-f17-base-apple9,f17-baseline]; the 2 CHN-0 argvs; [shasum,-a,256,-c,MANIFEST.sha256] with cwd build/f17-baseline",
+   "prints": "'baseline: <n> files listed'; 'baseline: <n> files verified, 0 mismatched, 0 missing, 0 extra' exit 0; control prints 'MISMATCH <path>' exit 1; shasum prints 'MANIFEST.json: OK'. <sha> is not given as a value"
+  }
+ ],
+ "q4_missing_symbols": [
+  "The F16 merge commit sha: ticket says open:'printed by git log' but gives no ref/command. Local `main` is at c8ca3509 (PR #31) and does NOT contain 9d7b1f53 (PR #33, F16 merge; only phase/f17 branches contain it), so 'git log on main' returns the wrong commit",
+  "Value of TERRAIN_MATERIALS_DIR: the ticket says it must be exported for f15_check but gives no path; tools/f16_battery.py hard-codes a path inside another worktree (f15-plan-c38b51), and the ticket's step 3.4 argv has no `env TERRAIN_MATERIALS_DIR=...` as row 8.1 has",
+  "The --only key lists for steps 3.5 (row 18, step 18.1) and 4.4 (row 19, step 19.1): 'open:' placeholders resolved only on the device; the exact argv of those two commands is therefore not stated",
+  "Step 3.4: the 'row 8.2 record of red keys of the F16 merge commit' — no file path of that record is given, so 'any other red key is a finding' cannot be checked",
+  "Timeouts of 3.1, 3.2, 3.3, 3.5, 4.1-4.4 and of the two f16_build commands are not stated (only 3.4: 28800 s and CHN-0: 600 s)",
+  "Log/output path of the f16_build.sh and f16_user_presets.py commands and what they print (no green condition for step 2 beyond the final EXIT 0)",
+  "The names of the five exact cases and the exact words of the 'GPU family: physical ..., effective ...' line for Apple9 vs native (explicitly deferred to the device)",
+  "Count n of files, of compared PFMs and of corpus models: all 'open:' (acceptable for a gate, but the done-line regexes cannot be pre-checked)",
+  "The mechanism that runs ctest f17_01_python: build directory, configure command and ctest argv (-R f17_01_python, --test-dir) are not stated",
+  "How `cmake -E copy` creates build/f17-base/shaders/ (missing parent directory) before the copy of shaders/phosphor.metallib is not stated; whether a mkdir argv precedes it is unknown",
+  "How the orchestrator exports SDL_MAC_BACKGROUND_APP=1 and SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0 for the argv lists (inside `env` or in the shell) is not stated; the argvs shown do not contain them"
+ ],
+ "q4b_from_blockers": [
+  "f17_add_python(<id> stdlib <script>) and ctest name f17_<id>_python: defined in ticket 02 and already present in tests/CMakeLists.txt; signature matches the ticket (resolved, listed for completeness)"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "Command 4 ends as it does in row 8.1 of the F16 final battery (second anchor: expected exit 1 with the line `RED (exit 1)`)  ... it is run with `--expect green`",
+   "reading_a": "the command is required to exit 1 with RED (exit 1) and that is the green of the step",
+   "reading_b": "--expect green means the run must be green and exit 1/RED is a failure to report; the ticket's own Green list says 'Green: 1, 2, 3 and 5 exit 0' and handles 4 separately, so a plain exit 0 might also be acceptable"
+  },
+  {
+   "quote": "the first listed file whose name ends in `.pfm` (the first file when there is none)",
+   "reading_a": "first in the sorted-by-path order of the manifest 'files' array",
+   "reading_b": "first in the order of the listed PATH arguments / directory walk; also unspecified: an empty .pfm or an empty file (no last byte) with --flip-bit"
+  },
+  {
+   "quote": "prints `MISMATCH <path>` and exits 1, or prints `control not detected` and exits 0",
+   "reading_a": "in --flip-bit mode nothing else is printed (the gate regex ^MISMATCH matches the first line)",
+   "reading_b": "the summary line 'baseline: 1 files verified, 1 mismatched...' is also printed after MISMATCH; the ticket does not say; also whether the control checks the whole manifest for MISSING/EXTRA"
+  },
+  {
+   "quote": "`EXTRA <path>` (a file inside a listed folder that the manifest does not list; the manifest file itself and the `MANIFEST.sha256` beside it are never EXTRA, wherever they lie",
+   "reading_a": "exempt only the files named by --manifest and MANIFEST.sha256 in the manifest's own directory",
+   "reading_b": "exempt any file called MANIFEST.json/MANIFEST.sha256 anywhere under a listed folder (a stray copy in another sub-folder would then be hidden)"
+  },
+  {
+   "quote": "`write` ... each `PATH` is a file or a folder relative to `DIR`",
+   "reading_a": "a PATH that does not exist is a usage error, exit 2",
+   "reading_b": "it is listed as nothing and the manifest is written; also symlinks, empty folders and a path given with './' or a trailing '/' are not specified (the 'paths' field stores PATH verbatim or normalised?)"
+  },
+  {
+   "quote": "Exits 2 without writing when `FILE` exists.",
+   "reading_a": "only MANIFEST.json existing blocks the write",
+   "reading_b": "an existing MANIFEST.sha256 alone also blocks it; and if the first write succeeds but the second (MANIFEST.sha256) fails the tool is left half-written"
+  },
+  {
+   "quote": "`diff LEFT RIGHT --suffix .pfm` ... exit 0 only when n > 0 and d, l and r are 0",
+   "reading_a": "n counts files of LEFT with the suffix that exist on both sides",
+   "reading_b": "n counts all LEFT files with the suffix (then ONLY-LEFT also counts in n); --suffix is mandatory or defaults to every file is not said; a missing LEFT folder is exit 2 or exit 1?"
+  },
+  {
+   "quote": "the script runs every test, prints one line `FAIL <name>: <reason>` per failing test and a last line `OK` (exit 0) or `FAILED <n>`",
+   "reading_a": "plain script with its own runner (no unittest), tests discovered by the test_01_ prefix",
+   "reading_b": "unittest-style with the names as test ids; the test ids are test_01_..., prefix style implies functions but the mechanism is not specified"
+  },
+  {
+   "quote": "Start it when no other GPU job is queued",
+   "reading_a": "check by `ps`/pgrep for phosphor and the lock file before starting",
+   "reading_b": "check the orchestrator's own queue only; the observable check is not defined (busy handling afterwards is defined)"
+  },
+  {
+   "quote": "the sha256 of `MANIFEST.json` are recorded in the report of this ticket",
+   "reading_a": "the report is a file in the repo (path not given)",
+   "reading_b": "it is a chat/PR handoff; no file path for 'the report of this ticket' is stated, though steps 4 and 5 also record numbers there"
+  },
+  {
+   "quote": "CHN-0 ... timeout 600 with verify hashing tens of GiB (63 GB linear captures are deleted, but f15-check keeps 15.4 GiB plus references and corpus outputs)",
+   "reading_a": "600 s is enough at SSD speed",
+   "reading_b": "hashing 16+ GiB plus 37 709 files may exceed 600 s, and the gate would time out rather than fail; no measurement of F16 verify time is cited"
+  },
+  {
+   "quote": "the 'first anchor' header durations; 'the F16 record of the same steps is 37 709 files' vs the manifest that lists 'f17-baseline' recursively including visual-check-* copies and f13-corpus",
+   "reading_a": "all of f17-baseline including logs and the cache of 590 Mitsuba references is listed",
+   "reading_b": "only the stable captures are meant; logs that the tools keep appending to (steps.txt, f13-corpus.log) are frozen as they are at step 6"
+  }
+ ],
+ "q6_not_doing": [
+  "No code for F17 options or any new capture (Out of scope: nothing exists at this commit)",
+  "Not run steps 2-6 (orchestrator, device); the writer does only step 1",
+  "Not wrap tools/f16_corpus_freeze.sh, f16_apple9.sh, f16_check.py, f15_check.py in tools/gpu_lock.py, and not use heavy_lock.py run --weight 2",
+  "Not follow the stale header of f16_corpus_freeze.sh",
+  "Not rebuild or replace the four frozen files after step 2; not delete or move the f13-corpus outputs",
+  "Not store time or absolute paths in the manifest; not list MANIFEST.json/MANIFEST.sha256",
+  "Not write to the baseline in --flip-bit mode",
+  "Not edit tests/CMakeLists.txt (registration goes through tests/f17/01.cmake only)",
+  "Not compare later commits with the baselines (tickets 90/90b); not touch the pipeline script/archive or timing baselines"
+ ],
+ "q7_stops": [
+  "A test passes against the stub (step 1)",
+  "A test can pass only by reading a file of the real build/ folder (step 1)",
+  "Step 2: the copy of build/f17-base/phosphor does not start because it needs a file other than the four",
+  "Step 3: a command reports another GPU process or a busy lock while a battery runs; an output folder already exists",
+  "Step 3: build/f17-baseline/f13-corpus.log holds 'source tree changed between corpus cases'",
+  "Step 3.4: a red key other than those of row 8.2 of the F16 battery record",
+  "Step 4: the effective family of a forced run is not Apple9, or the physical family is reported as Apple9",
+  "Step 5: a capture differs from itself (diff exit 1)",
+  "Step 6: verify --flip-bit exits 0 ('control not detected')",
+  "Free disk under build/ below 75 GiB; AC power off or display off (preconditions)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: the three files of owns.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: test_01_manifest_lists_every_file_sorted first, red by value, FAILED 8.",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key (FAILED 8, exit 1).",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "The ctest argv gap is triaged under q4[8].",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Step 2 says 'In <W>' for presets and build; its outputs, limits and environment are triaged under q4[4], q4[5], q4[10].",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The green of the --update runs 3.1/4.1 was not stated; tools/visual_check.sh prints 'bench <n>: reference updated' per bench and 'visual check: all benches pass' (lines 63-82).",
+   "fix": "Step 3 Green: 'with --update, every bench <n>: ... line of 1 reads bench <n>: reference updated and its last line is visual check: all benches pass'; Step 4 Green repeats it for 4.1."
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the script (one '<case> ok' line per case); the case names are triaged under q4[6].",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The --clips/--clips-ms defaults of command 3.3 were left implicit (header of tools/f16_corpus_freeze.sh lines 13-15); the timeout and the 'queued' check are triaged under q4[4] and q5[8].",
+   "fix": "Preconditions: 'command 3.3 leaves --clips and --clips-ms at those defaults: <main checkout>/build/f13-reference-clips-20261110 and <main checkout>/build/f15-reference-clips-ms'."
+  },
+  {
+   "item": "q3[6]",
+   "defect": false,
+   "severity": null,
+   "why": "Triaged under q5[0] (expect green vs RED), q4[1] (TERRAIN_MATERIALS_DIR) and q4[3] (row 8.2 record).",
+   "fix": null
+  },
+  {
+   "item": "q3[7]",
+   "defect": false,
+   "severity": null,
+   "why": "Triaged under q4[2] and q4[4].",
+   "fix": null
+  },
+  {
+   "item": "q3[8]",
+   "defect": false,
+   "severity": null,
+   "why": "Same green as q3[3], fixed there.",
+   "fix": null
+  },
+  {
+   "item": "q3[9]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the ticket; the family words are triaged under q4[6].",
+   "fix": null
+  },
+  {
+   "item": "q3[10]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the ticket; 24 is open: with its source (allowed by M1).",
+   "fix": null
+  },
+  {
+   "item": "q3[11]",
+   "defect": false,
+   "severity": null,
+   "why": "Triaged under q4[2] and q4[4].",
+   "fix": null
+  },
+  {
+   "item": "q3[12]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 5 did not say that the reruns use the same environment and limits and that build/f17-base/visual-check is overwritten and not copied.",
+   "fix": "Step 5 Do: 'with the same environment and limits (each run replaces build/f17-base/visual-check, which is not frozen; nothing is copied this time)'."
+  },
+  {
+   "item": "q3[13]",
+   "defect": false,
+   "severity": null,
+   "why": "<sha> is triaged under q4[0].",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The sha was open:'printed by git log on main'; local main is c8ca3509 and lacks the F16 merge, so a writer following the text gets the wrong commit. git rev-parse 9d7b1f53^{commit} -> 9d7b1f5379542b050a30fe293b6f82710169de92; git merge-base --is-ancestor <sha> origin/main exits 0.",
+   "fix": "Steps preamble, new paragraph 'The F16 merge commit': the full sha with its rev-parse and merge-base commands, local main never used, <W> = <main checkout>/.claude/worktrees/f17-base-9d7b1f53 (main checkout from git worktree list --porcelain); Step 2 creates it with ['git','worktree','add','--detach','<W>','9d7b1f53...'] or reuses it after git -C <W> rev-parse HEAD; the tools run from the phase worktree are identical at <sha> and HEAD (git diff --stat printed nothing, rerun before step 3)."
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "No value for TERRAIN_MATERIALS_DIR; the F16 battery's value is an absolute path in another worktree and the repo is public. tools/f15_check.py terrain_materials_dir() reads the variable, else REPO/build/terrain-materials, and skips the cc0 keys when absent (changing the red set); its capture() passes no cwd.",
+   "fix": "Command 3.4 argv starts ['env','TERRAIN_MATERIALS_DIR=build/terrain-materials', ...]; precondition: ['python3','-I','tools/fetch_terrain_materials.py','verify','build/terrain-materials'] prints 'terrain materials: OK' (fetch when absent); Stop if stderr has 'skipping <n> cc0 keys'."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The --only lists stay open: by rule M1 (the F16 battery computes them from its registry and manifest at run time; tools/f17_keys/02.py and 09a.py both define KEYS = {} and hold none), but '<any folder>', the cwd, the line format and the copy rule were unstated.",
+   "fix": "3.5/4.4: open:the --only pairs of the plan line starting '18.1 ' / '19.1 ' printed by ['python3','-I','tools/f16_battery.py','plan','build/f17-baseline/battery-plan','--row','18'|'19'] (writes nothing, line format '<id> <lock> <argv>'), copied in order and recorded; full argv of both commands written out; Stop if the plan exits non-zero or lacks the line."
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "'the red keys row 8.2 of the F16 battery record lists' named no file; the 01b table is deleted, so a writer cannot check 'any other red key is a finding'. Row 8.2 (f15_states) takes the red set as scenarios with expectation_met false and compares it with EXPECTED_RED_F15.",
+   "fix": "Step 3 Green: red set = scenarios of build/f17-baseline/f15-check/results.json with expectation_met false; declared set = EXPECTED_RED_F15 of tools/f16_battery.py (rg prints ('aniso-narrow-sun', 'combo-all-lobes-env'), docs/F15_HANDOFF.md:302); no other state compared."
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Timeouts missing for most device commands (R10: safety bounds, M1 does not apply).",
+   "fix": "Preamble states the rule; each command carries '(limit <s> s)': build 7200 (DEFAULT_TIMEOUT), visual_check/exact 7200 (battery rows 4, 7, 11), corpus 14400 (TIMEOUT_9_1), f15 28800, f16_check 28800 (TIMEOUT_ROW18), apple9 14400 (CHN-4c), short commands 600."
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Outputs of f16_user_presets.py and f16_build.sh were unstated.",
+   "fix": "Step 2: presets print 'wrote <W>/CMakeUserPresets.json'; f16_build.sh prints 'f16_build: log <W>/build/f16-build-logs/f16-reference-<utc>.log' and exits 0, or 'f16_build: FAILED (exit <rc>)'; Stop if the build fails."
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Case names and family words are in the source: ${(ok)CASE} of tools/f16_exact.sh, physicalFamilyName/effectiveFamilyName of metal_context.h, the format of engine.cpp:243.",
+   "fix": "Step 3 Green lists cornell-clustered-ssr, cornell-restir, grid-sky, manylights-restir, sponza-d2; Step 4 Green gives rg -c 'GPU family: physical apple10, effective apple9 \\(--force-family apple9' (1 per case) and the control 'effective apple10$'; Stop if: effective not apple9 or physical not apple10."
+  },
+  {
+   "item": "q4[7]",
+   "defect": false,
+   "severity": null,
+   "why": "open: values with the command that prints them are allowed by rule M1.",
+   "fix": null
+  },
+  {
+   "item": "q4[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "conventions.md 'Commands in tickets' resolves it, but Done when quoted no argv (requested by the coordinator).",
+   "fix": "Done when and answer key: ['ctest','--test-dir','build/f16-writer','-R','^f17_01_python$']."
+  },
+  {
+   "item": "q4[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether build/f17-base/shaders exists before the copy was not stated.",
+   "fix": "Step 2: ['cmake','-E','make_directory','build/f17-base/shaders'] before the four copies."
+  },
+  {
+   "item": "q4[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "How the SDL variables reach the argvs was unstated.",
+   "fix": "Preamble: they are in the environment of the process that starts every command; no argv repeats them; every tool passes its environment to its children (f16_check capture, run_checked, f13_f14_check and f15_corpus build env from os.environ)."
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in ticket 02 (blocked_by) and present in tests/CMakeLists.txt.",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "'--expect green' with an expected exit 1 reads as a contradiction; a writer could accept exit 0. In tools/f15_check.py --expect green is the mode; the F16 merge commit is RED in it by design (two declared reds).",
+   "fix": "Step 3 Green: 'Command 4 is run in mode --expect green, and in that mode the F16 merge commit is RED by design: its green for this ticket is exit 1 with the last output line RED (exit 1) ... and a red set equal to the declared one'; Stop if it exits 0 (GREEN) or with a status other than 1 and 4."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Order (manifest array vs walk) and an empty .pfm (no last byte) were undefined: one reading crashes or reports 'control not detected'.",
+   "fix": "Contracts verify --flip-bit: first entry of the sorted files array with bytes > 0 and path ending .pfm, else the first with bytes > 0; Step 1: the flip-bit test fixture holds an empty r/a.pfm and a non-empty r/b.pfm and expects the single line MISMATCH r/b.pfm (stub, named mutant and an empty-file picker all fail it); gate control text updated."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Extra output in --flip-bit mode was unspecified; the gate regex works either way.",
+   "fix": "Contracts: 'prints exactly one line ... checks no other entry, scans no folder for MISSING or EXTRA and prints no summary line in this mode; a picked file absent on disk prints MISSING <path> (exit 1)'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the text: 'the manifest file itself and the MANIFEST.sha256 beside it are never EXTRA' names two paths, the --manifest file and the file beside it.",
+   "fix": null
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "A missing PATH and the stored form of 'paths' were unspecified; a silent skip would freeze an incomplete baseline.",
+   "fix": "Contracts write: os.walk without following folder links, empty folders add nothing, a PATH absent under DIR is exit 2 with nothing written, 'paths' stores posixpath.normpath(PATH) in the order given."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether an existing MANIFEST.sha256 blocks write was open.",
+   "fix": "Contracts: 'Exits 2 without writing when FILE or the MANIFEST.sha256 beside it exists.'"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "n of diff, a mandatory --suffix and a missing folder were unspecified.",
+   "fix": "Contracts diff: --suffix required; n counts files present on both sides (n = matching + d); ONLY-RIGHT defined; LEFT or RIGHT not a folder is exit 2."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "The output contract decides the test result whatever the mechanism: 'prints one line FAIL <name>: <reason> per failing test and a last line OK (exit 0) or FAILED <n> (exit 1)'.",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'when no other GPU job is queued' had no observable meaning.",
+   "fix": "Command 3.3: '\"No other GPU job is queued\" means: the orchestrator starts no other GPU command until this one ends; a foreign holder of the lock is handled by the busy rule'."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'the report of this ticket' named no file.",
+   "fix": "Preamble: 'The report of this ticket is the file .scratch/f17/handoff/F17.0.md (rule R5b)'."
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The 600 s of CHN-0 cited no measurement.",
+   "fix": "Step 6: estimate quoted: stdlib sha256 3.1028148734140863 GiB/s (python3 -I one-liner, 2026-12-20); 75/3.10 -> 24.17 s of hashing for the 75 GiB upper bound; 600 s holds down to 0.125 GiB/s; the first verify duration is recorded (R10: may be lowered to 3x). No split needed."
+  },
+  {
+   "item": "q5[11]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the text: 'build/f17-baseline/ holds every other capture and the manifest' and step 6 lists the folder f17-baseline whole; the runs have ended at step 6.",
+   "fix": "None required; step 6 now also says 'Everything under build/f17-baseline/ at this moment is listed, logs included'."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with Out of scope and the key.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "Every stop of the key was found; the key now also lists the new stops (worktree at another commit, build failure, f15 red set, missing plan line, physical family not apple10).",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 5 blocking, 17 minor fixed"
+}

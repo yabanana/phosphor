@@ -1,0 +1,11 @@
+{
+ "id": "01",
+ "reader": "orchestrator check in place of round 2 (r1: 5 blocking, 17 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the five remaining open: markers are runtime records, not thresholds; the --only lists of commands 3.5 and 4.4 come from `python3 -I tools/f16_battery.py plan <dir> --row 18 --row 19 --allow-open-prep` at phase/f17 00cc8c23: line 18.1 carries 565 --only pairs, line 19.1 carries 501",
+  "the gate threshold no longer carries open: (the verified-file count is recorded, not judged)",
+  "the F16 merge commit is named by its full sha 9d7b1f5379542b050a30fe293b6f82710169de92 on origin/main; local main (c8ca3509) is never used"
+ ],
+ "verdict": "pass"
+}

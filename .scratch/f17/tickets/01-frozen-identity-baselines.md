@@ -153,7 +153,7 @@
    "id": "CHN-0",
    "level": "L3",
    "metric": "tools/f17_baseline.py verify over the frozen binaries, the two reference folders and the capture folder: the numbers of MISMATCH, MISSING and EXTRA lines. The row re-checks the manifest only; the A/A rerun (0 differing captures) is established once by step 5 before the manifest is written and recorded in the report of this ticket, not re-run by this row",
-   "threshold": "0 mismatched, 0 missing, 0 extra; the number of files verified is open:the count that tools/f17_baseline.py write prints on the device",
+   "threshold": "0 mismatched, 0 missing, 0 extra (the number of files verified, printed by tools/f17_baseline.py write on the device, is recorded, not judged)",
    "control": "verify --flip-bit: bit 0 of the last byte of the first non-empty .pfm entry of the manifest's files array (sorted by path) is inverted in memory and that entry alone is checked; it must print the single line MISMATCH <path> and exit 1 (exit 0 with 'control not detected' means the manifest check cannot fail)",
    "argv": ["{PY}", "tools/f17_baseline.py", "verify", "--base", "build", "--manifest", "build/f17-baseline/MANIFEST.json"],
    "expect_exit": 0,
@@ -164,7 +164,7 @@
    "timeout": 600
   }
  ],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -281,7 +281,7 @@ that of every engine process it starts (its `capture` passes no `cwd`). The F16 
 `TERRAIN_MATERIALS_DIR` constant of `tools/f16_battery.py`) names another worktree and is not used. The two variables
 `SDL_MAC_BACKGROUND_APP=1` and `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` are in the environment of the process that starts every
 command of steps 2 to 5 (owner rule of 2026-12-10: a test window never takes the front); no argv repeats them, and every
-tool here passes its environment on to its children. The approved copy of the Khronos glTF sample models at `build/khronos-corpus` of the phase worktree (the default corpus
+tool here passes its environment on to its children. Further preconditions: the approved copy of the Khronos glTF sample models at `build/khronos-corpus` of the phase worktree (the default corpus
 folder of `tools/f15_corpus.py`, the one the F16 battery names in `KHRONOS_CORPUS_DIR`; command 4.3 reads its 24 models);
 no merge, checkout or edit in the phase worktree while command 3.3 runs (`tools/f13_f14_check.py` hashes the `.cpp`, `.h`,
 `.hpp`, `.metal` and `.py` files under `src`, `shaders` and `tools` of its source root between cases and stops with
@@ -292,7 +292,7 @@ cases × 300 frames × 640 × 360 × 12 bytes), and the `f15-check` folder of co
 covers both in the order of step 3, where the transient is deleted before command 3.4 writes (review 01-r4, m1); the F16 record of the same steps is 37 709 files).
 
 Durations of the F16 run of the same steps are in the header of the first anchor (for example `f15_check` 6 h 21 min
-without a reference cache); the durations of this run are `open:measured by the orchestrator while running it`.
+without a reference cache); the durations of this run are recorded by the orchestrator while running it.
 
 ### Step 1 — Manifest tool: stub, tests, then the tool (CPU, writer)
 - **Do:** Write `tools/f17_baseline.py` as a stub whose three commands accept their options, print nothing, write nothing
@@ -336,66 +336,98 @@ without a reference cache); the durations of this run are `open:measured by the 
 ### Step 3 — Native captures (orchestrator, one GPU process at a time)
 - **Do:** Run, in this order:
   1. `["python3", "-I", "tools/gpu_lock.py", "env", "BENCH8_ARGS=--instances 100000", "bash", "tools/visual_check.sh",
-     "build/f17-base", "build/reference-f17-base", "--update"]`, then the copy of `build/f17-base/visual-check` to
-     `build/f17-baseline/visual-check-native` (Contracts, "Folders")
+     "build/f17-base", "build/reference-f17-base", "--update"]` (limit 7200 s, battery row 4), then the copy of
+     `build/f17-base/visual-check` to `build/f17-baseline/visual-check-native` (Contracts, "Folders"; limit 600 s)
   2. `["python3", "-I", "tools/gpu_lock.py", "zsh", "tools/f16_exact.sh", "build/f17-base", "build/f17-baseline/exact"]`
-  3. `["zsh", "tools/f16_corpus_freeze.sh", "build/f17-base/phosphor", "build/f17-baseline/f13-corpus"]` — started
+     (limit 7200 s, battery step 7.1)
+  3. `["zsh", "tools/f16_corpus_freeze.sh", "build/f17-base/phosphor", "build/f17-baseline/f13-corpus"]` (limit 14400 s,
+     `TIMEOUT_9_1`; the F16 runs took 2 h 43 min each, header of the first anchor) — started
      directly, NOT through `tools/gpu_lock.py`: its checker takes the shared lock file itself, without waiting (Contracts,
-     "Locks"). Start it when no other GPU job is queued
-  4. `["uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy",
-     "python", "-I", "tools/f15_check.py", "--run", "--expect", "green", "--binary", "build/f17-base/phosphor", "--out",
-     "build/f17-baseline/f15-check"]` (it takes the GPU lock itself). No reference cache: the F16 record
+     "Locks"). "No other GPU job is queued" means: the orchestrator starts no other GPU command until this one ends; a
+     foreign holder of the lock is handled by the busy rule of Contracts, "Locks" (the run ends at once, the folder is
+     renamed, the command is started again)
+  4. `["env", "TERRAIN_MATERIALS_DIR=build/terrain-materials", "uv", "run", "--offline", "--no-project", "--python", "3.13",
+     "--with", "mitsuba==3.9.1", "--with", "numpy", "python", "-I", "tools/f15_check.py", "--run", "--expect", "green",
+     "--binary", "build/f17-base/phosphor", "--out", "build/f17-baseline/f15-check"]` (limit 28800 s, below; it takes the
+     GPU lock itself; its exit 4 is `GPU busy`, handled like the busy rule of command 3). No reference cache: the F16 record
      `build/f16-baseline` was deleted on 2026-12-18 to free disk, so the checker renders its 590 Mitsuba references again
      (6 h 21 min without a cache in the F16 record, header of the first anchor; `tools/f15_check.py` prints `reference cache
      not used` and goes on when a cache is missing). `build/f17-baseline/f15-check` is the reference cache of every later
      f15 run (ticket 90b, leg `f15`; review 01-r4, M1)
-  5. the same interpreter with `"tools/f16_check.py", "--run", "--expect", "green", "--wait-lock", "--binary",
-     "build/f17-base/phosphor", "--out", "build/f17-baseline/f16-check"` followed by one `"--only", "<key>"` pair per key
-     of the selection of step 18.1 of the F16 final battery (it takes the GPU lock itself). The selection is
-     `open:the --only list that python3 -I tools/f16_battery.py plan <any folder> --row 18 prints for step 18.1` (the
-     plan mode writes nothing; third anchor: the battery never runs the runner without a selection, and a key folder that
-     is not empty is a usage error of the runner, so each output folder is new).
-- **Green:** 1, 2, 3 and 5 exit 0; the output of 2 has one line `<case> ok` for each of its five cases. Command 4 ends as it
-  does in row 8.1 of the F16 final battery (second anchor: expected exit 1 with the line `RED (exit 1)`), with a time limit of 8 h (28800 s, the
-  timeout of CHN-4d in ticket 90: the 6 h of row 8.1 assumed a reference cache, and the uncached F16 run took 6 h 21 min): its
-  red keys are the ones row 8.2 of the F16 battery record lists for the F16 merge commit; any other red key is a finding,
-  reported before continuing.
+  5. `["uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy",
+     "python", "-I", "tools/f16_check.py", "--run", "--expect", "green", "--wait-lock", "--binary",
+     "build/f17-base/phosphor", "--out", "build/f17-baseline/f16-check"]` followed by one `"--only", "<key>"` pair per key
+     of the selection of step 18.1 of the F16 final battery (limit 28800 s, `TIMEOUT_ROW18`; it takes the GPU lock itself).
+     The selection is not a list of this ticket: `Battery.partition` of `tools/f16_battery.py` computes it from the F16 key
+     registry and the battery manifest folder `tools/f16_battery/` (its partition and exclusions; without them
+     `default_partition`: `rest(registry)` plus `DEFAULT_DERIVED_RIG_KEYS`), and the F17 key modules `tools/f17_keys/*.py` hold no key
+     of it (both merged modules, `02.py` and `09a.py`, define `KEYS = {}`). It is the `"--only"` pairs of the plan line
+     that starts with "18.1 " (565 pairs on 2026-12-20 at phase/f17 00cc8c23), printed by `["python3", "-I", "tools/f16_battery.py", "plan",
+     "build/f17-baseline/battery-plan", "--row", "18"]` (limit 600 s; the plan mode writes nothing and creates no folder,
+     docstring of the battery; it prints one line per step, `<id> <lock> <argv>`, and a last line `planned: ...`). The
+     orchestrator copies the pairs of that line in its order into the argv and records the plan line in the report (third
+     anchor: the battery never runs the runner without a selection, and a key folder that is not empty is a usage error of
+     the runner, so each output folder is new).
+- **Green:** 1, 2, 3 and 5 exit 0; with `--update`, every `bench <n>: ...` line of 1 reads `bench <n>: reference updated`
+  and its last line is `visual check: all benches pass` (`tools/visual_check.sh`); the output of 2 has one line `<case> ok ...` for each of its five cases, in this order
+  (`${(ok)CASE}` of `tools/f16_exact.sh`): `cornell-clustered-ssr`, `cornell-restir`, `grid-sky`, `manylights-restir`,
+  `sponza-d2`. Command 4 is run in mode `--expect green`, and in that mode the F16 merge commit is RED by design: its green
+  for this ticket is exit 1 with the last output line `RED (exit 1)` (the expectation of row 8.1 of the F16 final battery,
+  second anchor), a stderr without the line `skipping <n> cc0 keys` (the terrain sets were found), and a red set equal to
+  the declared one. The red set is the names of the `scenarios` entries of `build/f17-baseline/f15-check/results.json`
+  whose `expectation_met` is `false` (the rule of `f15_states` in `tools/f16_battery.py`, row 8.2); the declared set is
+  `EXPECTED_RED_F15` of `tools/f16_battery.py` (`["rg", "-n", "^EXPECTED_RED_F15", "tools/f16_battery.py"]` prints one
+  line holding `EXPECTED_RED_F15 = ("aniso-narrow-sun", "combo-all-lobes-env")`, from `docs/F15_HANDOFF.md:302`), the set row 8 of the F16 battery accepted
+  for the F16 merge commit (header of the first anchor: "row 8 `f15_check` states equal to 01b"). The 01b table itself
+  (`build/f16-baseline/f15-check`) was deleted, so no state other than the red set is compared. Command 4's time limit is 8 h (28800 s, the
+  timeout of CHN-4d in ticket 90: the 6 h of row 8.1 assumed a reference cache, and the uncached F16 run took 6 h 21 min).
 - **Stop if:** a command reports another GPU process or a busy lock while a battery runs (nothing is retried then; outside
   a battery the busy rule of command 3 in Contracts applies), or an output folder already exists; or
   `build/f17-baseline/f13-corpus.log` holds `source tree changed between corpus cases` (the worktree moved during the
-  run: the corpus is void, report it).
+  run: the corpus is void, report it); or command 4 exits 0 (`GREEN`), exits with a status other than 1 and 4, prints
+  `skipping <n> cc0 keys`, or its red set differs from `EXPECTED_RED_F15` (report the names; nothing is accepted locally);
+  or the plan command of 3.5 exits non-zero or prints no line starting with `18.1 `.
 
 ### Step 4 — Forced-Apple9 captures (orchestrator)
 - **Do:** Run, in this order:
   1. `["python3", "-I", "tools/gpu_lock.py", "env", "BENCH8_ARGS=--instances 100000",
      "EXTRA_ARGS=--force-family apple9 --pipeline-sync", "bash", "tools/visual_check.sh", "build/f17-base",
-     "build/reference-f17-base-apple9", "--update"]`, then the copy of `build/f17-base/visual-check` to
-     `build/f17-baseline/visual-check-apple9`
+     "build/reference-f17-base-apple9", "--update"]` (limit 7200 s, battery step 11.3), then the copy of
+     `build/f17-base/visual-check` to `build/f17-baseline/visual-check-apple9` (limit 600 s)
   2. `["python3", "-I", "tools/gpu_lock.py", "env", "EXTRA=--force-family apple9 --pipeline-sync", "zsh",
-     "tools/f16_exact.sh", "build/f17-base", "build/f17-baseline/exact-apple9"]`
+     "tools/f16_exact.sh", "build/f17-base", "build/f17-baseline/exact-apple9"]` (limit 7200 s, battery step 11.2)
   3. `["zsh", "tools/f16_apple9.sh", "build/f17-base/phosphor", "build/f17-baseline/apple9", "--corpus",
-     "build/khronos-corpus"]` (it takes the GPU lock for each process itself). `--corpus` is the folder of the glTF
+     "build/khronos-corpus"]` (limit 14400 s: the bound of gate CHN-4c of ticket 90 for the same command, twice the
+     battery's 7200 s for the run without `--corpus`; it takes the GPU lock for each process itself). `--corpus` is the folder of the glTF
      models: the script hands it to `f15_corpus.capture_command(binary, corpus, name, folder)`. It is not the output of
      the F13/F14 corpus run of command 3.3
-  4. the interpreter of step 3.4 with `"tools/f16_check.py", "--run", "--expect", "green", "--wait-lock", "--family",
-     "apple9", "--binary", "build/f17-base/phosphor", "--out", "build/f17-baseline/f16-check-apple9"` and the `--only`
-     list of step 19.1 of the same battery plan (`--row 19`: captures only, third anchor). The runner writes these key
+  4. `["uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy",
+     "python", "-I", "tools/f16_check.py", "--run", "--expect", "green", "--wait-lock", "--family", "apple9", "--binary",
+     "build/f17-base/phosphor", "--out", "build/f17-baseline/f16-check-apple9"]` followed by the `"--only", "<key>"` pairs
+     of step 19.1 (limit 28800 s, `TIMEOUT_ROW18`, which the battery gives every partition step of rows 18 and 19):
+     the `"--only"` pairs of the plan line that starts with "19.1 " (501 pairs on 2026-12-20 at phase/f17 00cc8c23), printed by `["python3", "-I",
+     "tools/f16_battery.py", "plan", "build/f17-baseline/battery-plan", "--row", "19"]` (limit 600 s; the same partition rule,
+     whose default for 19.1 is `capture_rest`, captures only, third anchor; copied and recorded as in command 3.5). The runner writes these key
      folders under `build/f17-baseline/f16-check-apple9/family-apple9/`.
-- **Green:** all four exit 0. For command 3 the exit status proves nothing (the script ends with `exit 0` whatever its
+- **Green:** all four exit 0; command 1 prints the lines of command 3.1 (`reference updated` per bench, last line
+  `visual check: all benches pass`); command 2 prints one `<case> ok ...` line for each of the five cases of step 3. For command 3 the exit status proves nothing (the script ends with `exit 0` whatever its
   runs did: anchor "the Apple9 script exits 0"); its green is read from `build/f17-baseline/apple9/steps.txt`, which holds
   one line per run of the form `<time> <scenario> <native|apple9> (sv=<0|1>) exit <rc> fallbackDraws <n> validation <n>
   effective <text>` and, for the corpus, `<time> corpus <model> apple9 exit <rc> fallbackDraws <n> validation <n>`:
   the last line ends with ` done`; `["rg", "-c", " exit [1-9]", "build/f17-baseline/apple9/steps.txt"]` and
   `["rg", "-c", " validation [1-9]", "build/f17-baseline/apple9/steps.txt"]` both find nothing (status 1);
   `["rg", "-c", "^[0-9:]+ corpus .* apple9 exit 0 ", "build/f17-baseline/apple9/steps.txt"]` prints the number of models
-  (`open:the count of names tools/f15_corpus.py lists, 24 in the F16 record`). The lines `... native vs apple9 ...: <n> px
+  (the count of names tools/f15_corpus.py lists, 24 in the F16 record; a different count is copied into the report and explained). The lines `... native vs apple9 ...: <n> px
   differ, max delta <d>` and every non-zero `fallbackDraws` are copied into the report; they are findings to read, not a
-  pass condition of a baseline. Each `build/f17-baseline/exact-apple9/<case>.log` holds the line of the last anchor
-  (`GPU family: physical …, effective …`) naming Apple9 as the effective family. Negative control: the log of the same case
-  in `build/f17-baseline/exact/` names another effective family; if it does not, the forced run was not forced.
-- **Stop if:** the effective family of a forced run is not Apple9, or the physical family is reported as Apple9 (the machine
-  is then not the M5 this baseline is declared for). The exact words the log uses for the two families are read from the
-  first log of step 3.2 and recorded in the report (they are not quoted here: not verified on the device).
+  pass condition of a baseline. The family line is the last anchor; its words come from `physicalFamilyName` and
+  `effectiveFamilyName` of `src/platform/metal/metal_context.h` (`"apple10"`, `"apple9"` or `"apple7"`) and, when forced,
+  the suffix ` (--force-family apple9: Apple10 specialisations off, not an Apple9 emulation)`. For each of the five cases,
+  `["rg", "-c", "GPU family: physical apple10, effective apple9 \\(--force-family apple9", "build/f17-baseline/exact-apple9/<case>.log"]`
+  prints `1` (limit 600 s). Negative control: `["rg", "-c", "GPU family: physical apple10, effective apple10$",
+  "build/f17-baseline/exact/<case>.log"]` prints `1` for the same case; if it does not, the forced run was not forced or the
+  machine is not Apple10. The two lines as logged are copied into the report.
+- **Stop if:** the effective family of a forced run is not `apple9`, or the physical family is not `apple10` (the M5 this
+  baseline is declared for is Apple10); or a plan command of 4.4 exits non-zero or prints no line starting with `19.1 `.
 
 - **Record (closure request 5b):** the wall-clock duration of command 3 (the forced-Apple9 run with `--corpus
   build/khronos-corpus`), in seconds, written into the report of this ticket: from the time of the line `<time> sync=…`
@@ -406,10 +438,11 @@ without a reference cache); the durations of this run are `open:measured by the 
   (`python3 -I -c "print(14400/3)"` → `4800.0`) is reported instead and the bound is left as it is.
 
 ### Step 5 — A/A rerun: the baseline reproduces itself (orchestrator)
-- **Do:** Run commands 3.1 and 4.1 again without `"--update"`. Run 3.2 and 4.2 again with the output folders
-  `build/f17-baseline-aa/exact` and `build/f17-baseline-aa/exact-apple9`, then
+- **Do:** Run commands 3.1 and 4.1 again without `"--update"`, with the same environment and limits (each run replaces
+  `build/f17-base/visual-check`, which is not frozen; nothing is copied this time). Run 3.2 and 4.2 again with the output
+  folders `build/f17-baseline-aa/exact` and `build/f17-baseline-aa/exact-apple9` (limits as in steps 3 and 4), then
   `["python3", "-I", "tools/f17_baseline.py", "diff", "build/f17-baseline/exact", "build/f17-baseline-aa/exact",
-  "--suffix", ".pfm"]` and the same for `exact-apple9`.
+  "--suffix", ".pfm"]` and the same for `exact-apple9` (limit 600 s each).
 - **Green:** both `visual_check.sh` runs print `visual check: all benches pass` (the anchor in `tools/visual_check.sh`); both `diff` runs exit 0
   with `0 different`. The two `diff` lines are recorded in the report of this ticket: they are the only evidence of the A/A
   rerun, because gate CHN-0 re-checks the manifest and does not repeat this step.
@@ -420,15 +453,25 @@ without a reference cache); the durations of this run are `open:measured by the 
 - **Do:** `["python3", "-I", "tools/f17_baseline.py", "write", "--base", "build", "--manifest",
   "build/f17-baseline/MANIFEST.json", "--commit", "<sha>", "f17-base/phosphor", "f17-base/image_diff",
   "f17-base/shaders/phosphor.metallib", "f17-base/shaders/phosphor-archive.metallib", "reference-f17-base",
-  "reference-f17-base-apple9", "f17-baseline"]`; then the two commands of gate CHN-0; then
-  `["shasum", "-a", "256", "-c", "MANIFEST.sha256"]` with `build/f17-baseline` as the working directory.
+  "reference-f17-base-apple9", "f17-baseline"]` (limit 600 s); then the two commands of gate CHN-0; then
+  `["shasum", "-a", "256", "-c", "MANIFEST.sha256"]` with `build/f17-baseline` as the working directory (limit 600 s).
+  Everything under `build/f17-baseline/` at this moment is listed, logs included (the runs have ended; a renamed
+  `f13-corpus.busy-<k>` folder too); after this step nothing writes under the listed paths.
+  The 600 s of `write` and of gate CHN-0 (one sha256 pass over the listed files each) is an estimate, not a measurement of
+  this baseline: the listed bytes are at most the 75 GiB the preconditions reserve; stdlib sha256 on this machine hashes
+  `python3 -I -c "import hashlib,time; b=bytes(range(256))*(1<<22); t=time.perf_counter(); hashlib.sha256(b).hexdigest(); print(1/(time.perf_counter()-t))"`
+  → `3.1028148734140863` GiB/s (1 GiB in memory, 2026-12-20), so `python3 -I -c "print(75/3.1028148734140863, 75/600)"` →
+  `24.171600001864135 0.125`: about 24 s of hashing, and 600 s holds as long as files are read at 0.125 GiB/s or more. The
+  orchestrator records the duration of the first `verify` in the report; rule R10 then allows three times it.
 - **Green:** gate CHN-0: `verify` prints `baseline: <n> files verified, 0 mismatched, 0 missing, 0 extra` and exits 0;
   `verify --flip-bit` prints a `MISMATCH` line and exits 1; `shasum` prints `MANIFEST.json: OK`. The number `<n>` and the
   sha256 of `MANIFEST.json` are recorded in the report of this ticket.
 - **Stop if:** `verify --flip-bit` exits 0.
 
 ## Done when
-ctest `f17_01_python` passes (`{PY} tools/test_f17_baseline.py` → `OK`, 8 tests; writer, L1). Then, orchestrator only, on
+ctest `f17_01_python` passes: `["ctest", "--test-dir", "build/f16-writer", "-R", "^f17_01_python$"]` (the form of
+`conventions.md`, "Commands in tickets"; the writer build is configured and built with `tools/f16_build.sh f16-writer`)
+reports it passed, and `{PY} tools/test_f17_baseline.py` prints `OK` (8 tests; writer, L1). Then, orchestrator only, on
 the device: steps 2 to 5 green; gate
 CHN-0 green with its control failing (step 6). The folder `build/f17-baseline-aa/` and the worktree `<W>` are kept until the
 phase is closed.
@@ -441,12 +484,23 @@ archive (ticket 92). Timing baselines (ticket 93). Any new capture of an F17 opt
 - Files touched by the writer (step 1): the three files of `owns`. Steps 2 to 6 write only under `build/`.
 - First red test: `test_01_manifest_lists_every_file_sorted`, failing by value against the stub (no manifest file); the
   script ends with `FAILED 8`.
-- Command that proves the writer part: `{PY} tools/test_f17_baseline.py` printing `OK` (ctest `f17_01_python`).
+- Command that proves the writer part: `{PY} tools/test_f17_baseline.py` printing `OK` (ctest `f17_01_python`, run as
+  `ctest --test-dir build/f16-writer -R "^f17_01_python$"`).
+- The F16 merge commit is `9d7b1f5379542b050a30fe293b6f82710169de92` (on `origin/main`; local `main` is stale), built in the
+  worktree `<main checkout>/.claude/worktrees/f17-base-9d7b1f53` that step 2 creates.
+- `--flip-bit` picks the first entry of the sorted `files` array that is a non-empty `.pfm` (else the first non-empty file)
+  and prints exactly one line.
+- Command 3.4 passes `TERRAIN_MATERIALS_DIR=build/terrain-materials`; its expected result is exit 1 with `RED (exit 1)` and
+  the red set `EXPECTED_RED_F15` of `tools/f16_battery.py`.
+- The `--only` lists of 3.5 and 4.4 come from the plan lines `18.1` and `19.1` of `tools/f16_battery.py plan ... --row 18`
+  / `--row 19`, not from `tools/f17_keys/` (empty).
 - Locks: `tools/visual_check.sh` and `tools/f16_exact.sh` through `tools/gpu_lock.py`; `tools/f16_apple9.sh`,
   `tools/f16_check.py` (`--wait-lock`), `tools/f15_check.py` and `tools/f16_corpus_freeze.sh` directly; nothing under
   `heavy_lock.py --weight 2`.
 - `verify` never reports the manifest file or `MANIFEST.sha256` as `EXTRA`.
 - `--corpus` of the Apple9 script is the model folder `build/khronos-corpus`; its green is read from `steps.txt`.
-- Stops: a test that reads the real `build/`; a copy that needs a fifth file; a busy lock during a battery; a source
-  tree that changed during the corpus; a forced run that is not Apple9; a capture that differs from itself;
-  `verify --flip-bit` exiting 0.
+- Stops: a test that reads the real `build/`; `<W>` at another commit or a failed build; a copy that needs a fifth file; a
+  busy lock during a battery; a source tree that changed during the corpus; command 3.4 GREEN, with another exit than 1 or
+  4, skipping cc0 keys, or with a red set other than `EXPECTED_RED_F15`; a plan command without its `18.1` / `19.1` line; a
+  forced run whose effective family is not `apple9` or whose physical family is not `apple10`; a capture that differs from
+  itself; `verify --flip-bit` exiting 0.
