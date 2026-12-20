@@ -101,7 +101,8 @@ const std::vector<RefuseCase>& refuseTable() {
 } // namespace
 
 TEST_CASE("F16 03: the report schema is 13") {
-    CHECK(BENCH_REPORT_SCHEMA_VERSION == 13);
+    // F17 ticket 03b: schema 14 since F17
+    CHECK(BENCH_REPORT_SCHEMA_VERSION == 14);
 }
 
 TEST_CASE("F16 03: every option of the ticket table is accepted with its prerequisites") {

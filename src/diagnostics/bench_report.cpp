@@ -266,6 +266,31 @@ static std::string decalsToJson(const DecalsReport& d) {
         ", \"checks\": " + jsonNum(d.checks) + ", \"check_failures\": " + jsonNum(d.checkFailures) + "}";
 }
 
+static std::string postToJson(const PostReport& p) {
+    if (!p.present) return {};
+    auto num = [](float v) { return std::to_string(v); };
+    return ",\n  \"post\": {\"present\": true, \"chain\": " + jsonStr(p.chain) + ", \"fixture\": " + jsonStr(p.fixture) +
+        ", \"fixture_present\": " + jsonBool(p.fixturePresent) + ", \"scene\": " + jsonStr(p.scene) +
+        ", \"reference\": " + jsonStr(p.reference) + ", \"reference_samples\": " + jsonNum(p.referenceSamples) +
+        ", \"passes\": " + jsonNum(p.passes) + ", \"pre_exposed\": " + jsonBool(p.preExposed) +
+        ", \"bloom\": {\"requested\": " + jsonBool(p.bloomRequested) + ", \"present\": " + jsonBool(p.bloomPresent) +
+        ", \"strength\": " + num(p.bloomStrength) + ", \"levels\": " + jsonNum(p.bloomLevels) +
+        ", \"dirt\": " + jsonStr(p.bloomDirt) + ", \"dirt_intensity\": " + num(p.bloomDirtIntensity) + "}" +
+        ", \"dof\": {\"requested\": " + jsonBool(p.dofRequested) + ", \"present\": " + jsonBool(p.dofPresent) +
+        ", \"max_radius_px\": " + num(p.dofMaxRadiusPx) + "}" +
+        ", \"motion_blur\": {\"requested\": " + jsonBool(p.motionBlurRequested) + ", \"present\": " + jsonBool(p.motionBlurPresent) +
+        ", \"shutter\": " + num(p.motionBlurShutter) + ", \"max_radius_px\": " + num(p.motionBlurMaxRadiusPx) +
+        ", \"samples\": " + jsonNum(p.motionBlurSamples) + "}" +
+        ", \"display\": {\"present\": " + jsonBool(p.displayPresent) + ", \"grade_lut\": " + jsonStr(p.gradeLut) +
+        ", \"ev_min\": " + num(p.evMin) + ", \"ev_max\": " + num(p.evMax) +
+        ", \"chromatic_aberration\": " + num(p.chromaticAberration) + ", \"vignette\": " + num(p.vignette) +
+        ", \"grain\": " + num(p.grain) + ", \"grain_seed\": " + jsonNum(p.grainSeed) + "}" +
+        ", \"lens\": {\"fov_y_degrees\": " + num(p.fovYDegrees) + ", \"sensor_height_mm\": " + num(p.sensorHeightMm) +
+        ", \"f_number\": " + num(p.fNumber) + ", \"focus_distance_m\": " + num(p.focusDistanceM) +
+        ", \"blades\": " + jsonNum(p.blades) + ", \"blade_rotation_degrees\": " + num(p.bladeRotationDegrees) + "}" +
+        ", \"debug_view\": " + jsonStr(p.debugView) + ", \"debug_corrupt\": " + jsonStr(p.debugCorrupt) + "}";
+}
+
 static std::string memoryToJson(const MemoryReport& m) {
     std::string out = ",\n  \"memory\": {\"categories\": {";
     for (u32 i = 0; i < MEMORY_CATEGORY_COUNT; ++i) {
@@ -437,7 +462,7 @@ std::string reportToJson(const BenchReport& r) {
            memoryToJson(r.memory) +
            graph + scene + phases + hardware + meshlets + rendering + rtToJson(r.rt) +
            (r.lighting.present ? lightingToJson(r.lighting) : std::string()) +
-           transparencyToJson(r.transparency) + particlesToJson(r.particles) + decalsToJson(r.decals) +
+           transparencyToJson(r.transparency) + particlesToJson(r.particles) + decalsToJson(r.decals) + postToJson(r.post) +
            (r.denoisedFixtureJson.empty()?std::string():",\n  \"denoised_fixture\": "+r.denoisedFixtureJson) +
            (r.materialsJson.empty() ? std::string() : ",\n  \"materials\": " + r.materialsJson) +
            (r.subsurfaceJson.empty() ? std::string() : ",\n  \"subsurface\": " + r.subsurfaceJson) +
