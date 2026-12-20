@@ -52,20 +52,70 @@ struct PostChainPlan {
     bool operator==(const PostChainPlan&) const = default;
 };
 
-inline PostChainRequest postChainRequestFromOptions(const LaunchOptions& o) { return PostChainRequest{}; }
+inline PostChainRequest postChainRequestFromOptions(const LaunchOptions& o) {
+    return PostChainRequest{o.postSettings, o.postFixture, o.postReference, o.debugPostCorrupt == f17::corrupt::kIdentityOffset};
+}
 
-inline bool postStageRequested(const PostSettings& s, u32 stage) { return false; }
+// Grain is in no stage: it has no pass (it acts inside the existing display tone map).
+inline bool postStageRequested(const PostSettings& s, u32 stage) {
+    switch (stage) {
+    case POST_STAGE_DOF: return s.dof.enabled;
+    case POST_STAGE_MOTION_BLUR: return s.motionBlur.enabled;
+    case POST_STAGE_BLOOM: return s.bloom.enabled;
+    case POST_STAGE_DISPLAY_OPS:
+        return !s.grade.lutPath.empty() || s.lensEffects.chromaticStrength > 0 || s.lensEffects.vignetteStrength > 0;
+    default: return false;
+    }
+}
 
-inline bool postChainRequested(const PostChainRequest& r) { return false; }
+inline bool postChainRequested(const PostChainRequest& r) {
+    for (u32 stage = 0; stage < POST_STAGE_COUNT; ++stage)
+        if (postStageRequested(r.settings, stage)) return true;
+    return r.fixture != PostFixture::None || r.reference != PostReference::None || r.identityOffset;
+}
 
 inline PostChainPlan planPostChain(const PostChainRequest& r, const PostChainReady& ready, const PostChainExtent& e,
                                    PostReconstruction reconstruction) {
-    return PostChainPlan{};
+    if (!postChainRequested(r)) return PostChainPlan{};
+    PostChainPlan p;
+    p.fixturePass = r.fixture != PostFixture::None && ready.fixture;
+    p.preExposurePass = !p.fixturePass && ready.preExposure;
+    if (!p.fixturePass && !p.preExposurePass) return PostChainPlan{}; // the first pass cannot run yet, so no stage may run
+    p.active = true;
+    for (u32 stage = 0; stage < POST_STAGE_COUNT; ++stage)
+        if (postStageRequested(r.settings, stage) && ready.stage[stage]) p.stages[p.stageCount++] = stage;
+    p.fused = r.settings.fused;
+    bool display = false;
+    for (u32 k = 0; k < p.stageCount; ++k) display = display || p.stages[k] == POST_STAGE_DISPLAY_OPS;
+    p.fusedDisplay = p.fused && display;
+    p.colorFormat = rg::Format::RGBA16Float;
+    p.colorWidth = e.outputWidth;
+    p.colorHeight = e.outputHeight;
+    p.guideWidth = e.renderWidth;
+    p.guideHeight = e.renderHeight;
+    p.reconstruction = reconstruction;
+    return p;
 }
 
-inline u32 postDisplayPassCount(const PostSettings& s, bool fused) { return 0; }
+// Passes the display-operator stage adds: explicit = one per active operator (chromatic aberration, vignette, grade); fused = one.
+inline u32 postDisplayPassCount(const PostSettings& s, bool fused) {
+    const u32 n = (s.lensEffects.chromaticStrength > 0 ? 1u : 0u) + (s.lensEffects.vignetteStrength > 0 ? 1u : 0u) +
+                  (!s.grade.lutPath.empty() ? 1u : 0u);
+    return fused ? (n > 0 ? 1u : 0u) : n;
+}
 
-constexpr u32 postDebugViewStage(PostDebugView v) { return POST_STAGE_COUNT; }
+constexpr u32 postDebugViewStage(PostDebugView v) {
+    switch (v) {
+    case PostDebugView::Coc:
+    case PostDebugView::DofNear:
+    case PostDebugView::DofFar: return POST_STAGE_DOF;
+    case PostDebugView::BlurVector:
+    case PostDebugView::BlurTiles: return POST_STAGE_MOTION_BLUR;
+    case PostDebugView::BloomLevel: return POST_STAGE_BLOOM;
+    case PostDebugView::None: break;
+    }
+    return POST_STAGE_COUNT;
+}
 
 enum class PostCaptureKind : u8 { None, ChainInput, AfterStage, StageOwned };
 struct PostCapturePoint { PostCaptureKind kind = PostCaptureKind::None; u32 stage = 0; };
