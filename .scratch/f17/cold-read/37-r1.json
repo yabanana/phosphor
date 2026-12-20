@@ -1,0 +1,434 @@
+{
+ "id": "37",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/f17_motion_blur_check.py",
+  "tools/test_f17_motion_blur_check.py",
+  "tools/f17_keys/37.py",
+  "tests/f17/37.cmake"
+ ],
+ "q2_first_red_test": "Step 1, before any real code: I create the stub module (every public name returns the stub value of 'Test script and stubs'), tools/f17_keys/37.py with KEYS = {}, tests/f17/37.cmake with f17_add_python(37 numpy tools/test_f17_motion_blur_check.py), then write the first five tests together. The first is test_37_error_ratio_of_a_half_blurred_step: a 16x1 step (1 for x >= 8) as unblurred, ticket 30's box_filter with length 8 as reference and length 4 as blurred; the expected error_ratio is 0.5 (sums 1.0 and 2.0). It fails by value because the stub error_ratio returns -1.0. The other four (masks 2x4 case, differing 0.0 vs -0.0, band reach 2 = 24 pixels, sky_vector_error 4 degrees) fail against the stub values too, so `{NPY} tools/test_f17_motion_blur_check.py` ends `FAILED 5`. It needs the real box_filter/blur_vector/sky_motion of ticket 30 (not in this worktree, see q4).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "five lines `FAIL test_37_...: <reason>` and last line `FAILED 5`, exit 1"
+  },
+  {
+   "step": "Step 1 - green",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "last line `OK` (the ticket says `OK (5 tests)`, but the script spec prints only `OK`), exit 0"
+  },
+  {
+   "step": "Step 2 - red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "`FAILED 5` (the five new evaluator tests; the five of step 1 stay green)"
+  },
+  {
+   "step": "Step 2 - green",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "`OK` (10 tests)"
+  },
+  {
+   "step": "Step 3 - red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "`FAILED 4`"
+  },
+  {
+   "step": "Step 3 - green",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "`OK` (14 tests); the unmutated marker capture must measure length_px within 1e-3 of 15.600480761822697"
+  },
+  {
+   "step": "Step 4 - red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "`FAILED 3` (KEYS is empty)"
+  },
+  {
+   "step": "Step 4 - green (tests)",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "`OK` (17 tests)"
+  },
+  {
+   "step": "Step 4 - green (plan without variant)",
+   "command": "{PY} tools/f17_check.py plan --owner 37 --argv-json <temporary file>",
+   "prints": "KEY/RUN/CONTROL/BYTES lines; last line `TOTAL BYTES 519782400` (the temporary file path is not named by the ticket)"
+  },
+  {
+   "step": "Step 4 - green (argument checker, no variant)",
+   "command": "{ARGS} <that temporary file>",
+   "prints": "`ACCEPT <id>` for every entry (keys and key#control ids), last line `launch args: <n> entries, 0 refused`, exit 0; n is not stated"
+  },
+  {
+   "step": "Step 4 - green (plan with variant)",
+   "command": "{PY} tools/f17_check.py plan --owner 37 --variant apple9 --argv-json <second temporary file>",
+   "prints": "last line `TOTAL BYTES 420249600`"
+  },
+  {
+   "step": "Step 4 - green (argument checker, variant)",
+   "command": "{ARGS} <second temporary file>",
+   "prints": "every entry ACCEPT, `0 refused`, exit 0"
+  },
+  {
+   "step": "Step 5 - red",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "`FAILED 2`"
+  },
+  {
+   "step": "Step 5 - green",
+   "command": "{NPY} tools/test_f17_motion_blur_check.py",
+   "prints": "`OK` (19 tests)"
+  },
+  {
+   "step": "Step 5 - ctest",
+   "command": "NOT STATED: only 'ctest f17_37_python passes'; I would run `ctest --test-dir <writer build> -R f17_37_python` (the writer build folder is not named in this ticket; a cmake re-configure is needed so the CONFIGURE_DEPENDS glob picks up tests/f17/37.cmake)",
+   "prints": "f17_37_python passed"
+  },
+  {
+   "step": "Done when",
+   "command": "{PY} tools/f17_check.py plan --owner 37, then {ARGS} on its --argv-json file (and the --variant apple9 form)",
+   "prints": "lists the keys of this module, ends `TOTAL BYTES 519782400`; ARGS accepts all argv lists"
+  }
+ ],
+ "q4_missing_symbols": [
+  "In this plan worktree none of the files the ticket builds on exist: tools/f17_check.py (read_pfm, read_report, validate_spec, planned_bytes, plan mode), tools/f17_registry.py, tools/f17_reference_motion_blur.py (box_filter, blur_vector, sky_motion, stage, render, accumulate), tools/f17_fixtures.py (fixture), tools/f17_accumulate.py (predicted_blur_px, validate_segment, write_pfm), tools/f17_keys/, tests/f17/; and tests/CMakeLists.txt has no f17_add_python (grep f17 finds nothing). I relied on the contracts of tickets 09a, 02, 30, 08d, 09d, 09c; in this tree Step 1's own Stop-if (no f17_add_python) would fire.",
+  "The Python entry point of the rehearsal: only the CLI `rehearse --out DIR [--gate ID]` is given. The Step 5 test needs 'a 64 x 8 object scene', but there is no size/scene parameter, no function signature (rehearse(out, gate=None, size=...)?), and the scenes are defined as 1280 x 64 strips (a 156 x 32 rectangle does not fit 64 x 8). Also not stated: which gates run when --gate is absent, and what `command` holds in the record when rehearse is called from a test through main([...]).",
+  "How the rehearsal measures MBL-8 on the 1280 x 64 strip: pane_deviation(blurred, unblurred, reference) has no mask parameter and pane_band(width, height) is scaled by height/720, so it cannot be the 'band of the rehearsal scene' (columns 556..579 and 716..739 of every row). No parameter or second function is named.",
+  "Geometry the rehearsal scenes leave open: x/y position of the object rectangle (156x32), of the camera rectangle (62x48), of the diagonal rectangle (64x64) and of the disocclusion pole (42x64), the x offset of the 62-px bars every 125 px, the phase of the 78-px stripes (bright first?), the margin M of the background array, the sign of the camera-scene velocities, the colour of the grey stripes (0.9/0.1 as grey?), and the image size used for MBL-7 (the model's 'vector array for a 2 degree yaw') and for MBL-5/MBL-6 ('on camera': 1280 x 64?).",
+  "The rasterisation rule for the test capture of test_37_reference_segment_is_measured_on_the_marker_window ('a 6 x 6 block ... whose centre moves along x over 15.5884572681199 pixels'): how a 6x6 block is drawn at a fractional centre. The pinned numbers 15.600480761822697 (within 1e-3), 56.567 and 30.990 come from a drafting twin whose rule is not given, and the centre (column 297, row 150) is not said to be a pixel edge or a pixel centre.",
+  "A PFM writer for the tests: tickets 09a/37 give only readers (read_pfm top row first); f17_accumulate.write_pfm of ticket 09d would do but is not named in this ticket; the file layout (bottom row first) has to be taken from 09a/09d. Also not stated: how tools/test_f17_motion_blur_check.py and tools/f17_motion_blur_check.py find the sibling modules (f17_check, f17_reference_motion_blur, f17_fixtures, f17_accumulate) under `python -I`, where the script folder is not on sys.path (ticket 09a only says the runner inserts tools/ for key modules).",
+  "A column-major 4x4 multiply for `projection * yaw_view(...)` (previous/current matrices of sky_field): no function is named, the formula M[c*4+r] = sum_k P[k*4+r]*V[c*4+k] exists only in ticket 30's sky-test text; and the `near` argument of projection() when sky_field calls it (sky_field has no near parameter; the sky direction does not depend on it, I would use NEAR_PLANE = 0.05).",
+  "Printed line formats of `rehearse`: `<gate> <metric> value ... noise ... control <name> ... margin ... threshold ...` leaves `<metric>` (per gate: error_ratio, nonzero_vectors, differing, sky_vector_error, pane_deviation?) and the number format undefined; the `margin` print for MBL-5/6/7 (no reference, r = 0) and the line `<gate> reference 64 against 256: |r| = ...` for gates that have no reference are not specified.",
+  "Which pixel/vector the evaluator controls alter: `pixel-changed` ('one pixel'), `vector-injected` ('one vector set to (1, 0)'); and the metrics key names beyond occluder_outside_hull, length_px and cost_ms (the tests quote only these).",
+  "The `<temporary file>` location for plan --argv-json and the folder of the writer build for ctest are not named."
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`masks` three all-false masks (stub paragraph) against item 2: `{sky, nonzero, moving, static, occluder}`",
+   "reading_a": "the stub returns the dict with the five keys, all false, so the masks test fails by value",
+   "reading_b": "literally three masks (which three?), so the masks test fails by KeyError, not by value"
+  },
+  {
+   "quote": "a 64 x 36 vector array built by the model for a yaw step of 4 degrees (depth 0 everywhere, shutter 0.5, radius 32) has sky_vector_error below 1e-9",
+   "reading_a": "built with this module's own sky_field((64, 36), 0, 4, 60, 0.5, 32): circular, and the 'same yaw' mutant (1.09 px at the centre) could not show because the capture would share the mutation",
+   "reading_b": "built independently in the test from ticket 30's sky_motion/blur_vector (or stage) with matrices the test types itself, so sky_field/sky_vector_error are what is tested"
+  },
+  {
+   "quote": "the evaluator passes with `length_px` 15.600 (within 1e-3 of 15.600480761822697) ... a 6 x 6 block of value 1.0 whose centre moves along x",
+   "reading_a": "pixel-centre coverage of the half-open square [c-3, c+3) (always 6 whole columns, rows 147..152)",
+   "reading_b": "area-weighted coverage with fractional edge pixels (or the position rounded to whole pixels); each rule gives different second moments, so 1e-3 against the drafting twin cannot be met without the rule"
+  },
+  {
+   "quote": "Green: within 1e-3 of 15.600480761822697 (step 3 test) / Stop if: the unmutated test capture measures a length further than 0.05 pixel from 15.600",
+   "reading_a": "a length between 1e-3 and 0.05 away is a test failure I fix by adjusting my block rasteriser until it matches the twin; only more than 0.05 is a stop",
+   "reading_b": "0.05 is the real tolerance of the disagreement test, so 1e-3 in the test may be loosened to it"
+  },
+  {
+   "quote": "MBL-8: `pane_deviation` on `transparent` with the band of the rehearsal scene",
+   "reading_a": "pane_deviation gets an optional mask parameter that the rehearsal passes (columns 556..579, 716..739 of the 64 rows)",
+   "reading_b": "pane_deviation keeps its three-argument signature and always builds pane_band(width, height) from the array; the rehearsal computes abs(error_ratio(..., its own mask) - PANE_RATIO) itself, and the strip is not covered by pane_deviation"
+  },
+  {
+   "quote": "`test_37_rehearsal_record_has_the_six_fields` (a 64 x 8 object scene in a temporary folder) / 1280 x 64 strips, a 156 x 32 rectangle",
+   "reading_a": "a size argument scales the whole scene (rectangle, stripe period, velocities) proportionally",
+   "reading_b": "the scene stays as defined and only the canvas shrinks (rectangle clipped, 15.6 px per frame in 64 px); also whether the test runs gate MBL-2 (which also needs the camera scene) or a function that runs the object scene alone"
+  },
+  {
+   "quote": "`noise` | max(max_k |h_k - value|, |r|, |s - value|, 2^-24) ... `r` = the metric change when the reference is accumulate(scene, 64, 0.5) instead",
+   "reading_a": "r = mean over the frames of the metric with 64 sub-frames minus the mean with 256 (a scalar, like value and s)",
+   "reading_b": "r = the largest per-frame change over frames 0..15 (parallel to max_k |h_k - value|)"
+  },
+  {
+   "quote": "MBL-7: sky_vector_error of the model's vector array for a 2 degree yaw with half storage (`value`)",
+   "reading_a": "value is the half-storage error exactly as written (so |h_k - value| is 0 and noise is |r|, |s - value| or the 2^-24 floor)",
+   "reading_b": "the general rule applies: value = mean of the exact-storage v_k (about 0), h_k = half storage supplies the noise; thresholds differ by orders of magnitude"
+  },
+  {
+   "quote": "Step 2 Do: implement `evaluate_bars`, `evaluate_scaled_vector`, `evaluate_ratio`, `evaluate_zeroed`, `evaluate_vector_zero`, `evaluate_moving`, `evaluate_sky`, `evaluate_capture`, `evaluate_cost`, `evaluate_cost_rises`, `evaluate_reference` (five tests, Green `OK` (10 tests))",
+   "reading_a": "evaluate_bars, evaluate_sky, evaluate_capture, evaluate_cost_rises and evaluate_reference (and their evaluator controls nan-injected, all-zero, equal-reports, no-accumulation-line) are implemented with no named test of their own; the counts 10/19 stay",
+   "reading_b": "I add tests for them, which changes the fixed counts `OK (10 tests)` and `19 tests: 5+5+4+3+2`"
+  },
+  {
+   "quote": "error_ratio ... `ValueError('no error to remove')` when the denominator is 0",
+   "reading_a": "evaluate_ratio, evaluate_disocclusion and evaluate_pane catch it and return pass false with the reason 'no error to remove'",
+   "reading_b": "it propagates out of the evaluator and the runner records the key as state `error`"
+  },
+  {
+   "quote": "`FRAME = 3`, `SUBFRAMES = 64` (Keys of tools/f17_keys/37.py) ... the log line of `evaluate_reference` ... is built from the same constants",
+   "reading_a": "the constants live in tools/f17_motion_blur_check.py and 37.py imports them (the tests read them there)",
+   "reading_b": "they live in 37.py and the check module duplicates them (importing them from 37.py would be circular)"
+  },
+  {
+   "quote": "Green: it prints `OK` (5 tests)",
+   "reading_a": "the script prints only the literal last line `OK`; the number of tests is checked by counting test_37_* functions",
+   "reading_b": "the script prints the count as well, e.g. `OK (5 tests)`"
+  },
+  {
+   "quote": "Every key has `owner` \"37\", `outputs` `[\"linear\"]`, `numpy` true",
+   "reading_a": "all 30 keys carry numpy true, including the two report-only cost keys (whose rows set outputs [\"report\"]); only outputs is overridden",
+   "reading_b": "report-only cost keys need no numpy and are written without it"
+  }
+ ],
+ "q6_not_doing": [
+  "I will not run the full rehearsal (`rehearse` on the real 1280x64 scenes), run any device gate MBL-1..MBL-9, freeze thresholds or write .scratch/f17/rehearsal records: ticket 38/38b own them; I only run the small 64x8 test.",
+  "I will not edit any file of another ticket (tools/f17_check.py, f17_registry.py, f17_reference_motion_blur.py, f17_fixtures.py, f17_accumulate.py, tests/CMakeLists.txt, CMakeLists.txt): if a needed function is missing I stop and report.",
+  "I will not put a threshold in a key or in an evaluator, and no evaluator reads a rehearsal record or tools/f17_thresholds.json itself; thresholds come only from context['thresholds'].",
+  "I will not average sub-frames, read a sequence or use the output kind `sequence` or --capture-linear-sequence: a reference is one accumulated capture written by the engine.",
+  "I will not re-implement the motion-bars fixture or the model (box_filter, blur_vector, sky_motion): they are imported lazily from tickets 08d and 30; no numpy/f17_* import at module level.",
+  "I will not write gate commands, a `run`/`control` command of my own, wrap anything in a lock tool, or run {APP}, builds of the application, GPU processes or the @apple9 runs (ticket 91).",
+  "I will not give the three MBL-9 keys an @apple9 twin, and not add a blur-sign control to the horizontal-motion keys.",
+  "I will not analytically check the other four references (only mb-object has a point-like marker), and not widen SEGMENT_TOLERANCE_PX, the 0.05 PANE_RATIO distance or any margin-below-9 rule.",
+  "I will not add the 'candidate control' for MBL-4 that would catch an over-blurred static pixel, and not add a total or a key count to the keys test (per-key byte values only).",
+  "I will not write docs/perf-log.md or docs/opt-log.md (ticket 96) nor the cost table .scratch/f17/rehearsal/MBL-9.md."
+ ],
+ "q7_stops": [
+  "tests/CMakeLists.txt has no `f17_add_python` (true in this worktree) - Step 1.",
+  "tools/f17_reference_motion_blur.py lacks box_filter, blur_vector or sky_motion - Step 1.",
+  "tools/f17_check.py offers no read_pfm returning (width, height, values) top row first, no read_report, or the context of ticket 09a has no `thresholds` key - Step 2.",
+  "tools/f17_accumulate.py has no validate_segment(image, predicted_px, tolerance_px, background, subframes) or no predicted_blur_px - Step 3.",
+  "The unmutated marker test capture measures a length further than 0.05 px from 15.600 (report both numbers, the twin's and measure_segment's; do not widen the tolerance) - Step 3.",
+  "{ARGS} refuses an entry of either argv-json file (report the option and the message; do not guess a replacement), or validate_spec refuses the field needs, numpy or timeout - Step 4.",
+  "`plan --owner 37` does not end with TOTAL BYTES 519782400 (or 420249600 with --variant apple9), or planned_bytes differs from 22118400/33177600/11059200/99532800/0 for the named keys - Step 4.",
+  "The layered scene of ticket 30 has no `pane` option or no `far` / `background_mask` option - Step 5.",
+  "A rehearsal exit condition fires in my small test run: `<gate>: margin below 9`, `<gate>: 64 sub-frames are not enough`, `MBL-4: occluder left its hull`, `MBL-4: blur-depth keeps the occluder in its hull`, `MBL-4: the far layer is unchanged ...`, `MBL-5: blur-stale leaves the vectors at zero`, `MBL-8: the band ratio is not the declared approximation` (report; do not widen a threshold).",
+  "Any red that does not fail by value (a stub that raises, an ImportError, a count different from FAILED 5/5/4/3/2), or an intermittent failure (reproduce and explain first).",
+  "The writer environment cannot run {NPY} (no numpy) or cannot start ctest f17_37_python after re-configure."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "The four files match the answer key (the four files of owns).",
+   "fix": ""
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "test_37_error_ratio_of_a_half_blurred_step against the stub, FAILED 5: matches the key.",
+   "fix": ""
+  },
+  {
+   "item": "q3 Step 1 green",
+   "defect": true,
+   "why": "The ticket wrote 'OK (5 tests)' while the script prints only the last line OK; a writer could add a count to the line.",
+   "fix": "Every green line and Done when now read 'last line `OK` (n functions `test_37_*`)' (5, 10, 14, 17, 19), as in ticket 30."
+  },
+  {
+   "item": "q3 Step 4 plan/ARGS",
+   "defect": true,
+   "why": "The --argv-json file was '<temporary file>' and the ARGS entry count was not stated.",
+   "fix": "Step 4 names build/f17-args/37.json and build/f17-args/37-apple9.json (the folder ticket 09a's plan creates for key tickets) and pins 'launch args: 42 entries, 0 refused' and 'launch args: 38 entries, 0 refused' (python3 -I -c \"r=(8*2+3+1)+7+4+2+5;print(r, r+2+1+1)\" -> 38 42: the 38 runs plus motion-blur-cost, its control motion-blur-off, -samples, -coverage)."
+  },
+  {
+   "item": "q3 Step 5 ctest",
+   "defect": false,
+   "why": "Resolved by the conventions section 'Commands in tickets': ctest --test-dir build/f16-writer -R \"^f17_37_python$\", builds with tools/f16_build.sh f16-writer (which configures).",
+   "fix": ""
+  },
+  {
+   "item": "q3 Done when",
+   "defect": false,
+   "why": "Same defect as q3 Step 4 (counted there); Done when now quotes the same two files, both TOTAL BYTES lines and both ARGS lines.",
+   "fix": ""
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "why": "The files belong to blocked_by tickets 09a, 02, 30, 08d, 09d, 09c; their absence in the plan worktree is expected.",
+   "fix": ""
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "why": "No Python entry point of the rehearsal: no signature, no way to run a 64x8 scene, gates run without --gate unstated, record command from a test unstated.",
+   "fix": "New paragraph: rehearse(out_dir, gate=None, scenes=None) -> (records, stops); gates MBL-2 ... MBL-8 in order (only gate when given); scenes (test keyword) replaces rehearsal_scenes() and restricts each gate's scene list; main prints stops and returns 1 after every record is written. Step 5 calls rehearse(tmp, gate='MBL-2', scenes={'object': s}) with the 64x8 scene spelled out (uniform background 0.1, rect (16, 2, 32, 6), velocity (8, 0), depths 1/4 and 1/8). A stdlib model of the stage (mbmodel.py in the scratchpad, ticket 30's items) gave value 0.16666666666671967, control 0.5019669377652387, noise 0.0036309155469128607, threshold 0.20155859936205356, margin 92.3: value < threshold < control; value + noise = 0.1703 (the mutant) differs. A striped 8-px background gave value 2.46 > control (footprint mixing), so the test scene has no stripes."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "why": "pane_deviation had no mask and pane_band scales with height, so it cannot measure the 64-row strip.",
+   "fix": "pane_deviation(blurred, unblurred, reference, mask=None); the rehearsal passes the strip band numpy.repeat(pane_band(1280, 720)[250:251], 64, axis=0) (columns 556 ... 579 and 716 ... 739)."
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "why": "Positions, margins, velocity signs, stripe phase, pole colour and mover direction of the rehearsal scenes were open: different code and different records.",
+   "fix": "New 'Placement' paragraph: M = 8 (python3 -c \"print(20.854123435611903*0.25)\" -> 5.213530858902976), stripes x % 78 < 39 bright, object rect (219, 16, 375, 48) moving right, camera rect (609, 8, 671, 56) with negative velocities (camera moves right), diagonal rect (96, 96, 160, 160), pole rect (619, 0, 661, 64) colour (0.1, 0.6, 0.2) of ticket 35, movers to the right, bar mask (c - M) % 125 < 62, transparent face mask by pixel centre in [a_i, b_i) for i = 0 ... 16, pane rect and negative velocities; rehearsal_scenes() returns them. MBL-5 and MBL-7 sizes were already explicit (sky_field((1280, 720), ...))."
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "why": "The rasterisation of the 6x6 test block was not stated; area coverage gives 15.651 instead of 15.600.",
+   "fix": "Step 3 pins pixel-centre coverage of [cx - 3, cx + 3) x [147, 153), pixel value 0.03 + 0.97 * covering/64, and quotes the stdlib command whose output 15.600480761822693 56.5670030965804 30.989917715282818 15.58655426411255 reproduces the twin's numbers (area coverage gave 15.651047848336855, scratch seg_rule.py)."
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "why": "How the two scripts find sibling modules under python -I was not stated (write_pfm is defined by blocked_by ticket 09d, not a defect by itself).",
+   "fix": "Contracts: both scripts insert Path(__file__).resolve().parent into sys.path (pattern of tools/test_f16_band.py); the tests write PFMs with f17_accumulate.write_pfm."
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "why": "No named column-major multiply and no near argument for the projection inside sky_field.",
+   "fix": "Item 8 adds mat_mul(a, b) with M[c*4+r] = sum_k a[k*4+r]*b[c*4+k] (stub: 16 zeros) and P = projection(fov_y_deg, W / H, NEAR_PLANE)."
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "why": "Printed line formats of rehearse (metric name per gate, number format, reference line for gates without a reference) were open.",
+   "fix": "Line format '<gate> <scene> <metric> value <v> noise <n> control <name> <c> margin <m> threshold <t>' with repr numbers and per-gate metric names; the reference line only for MBL-2, MBL-3, MBL-4, MBL-8; MBL-5, MBL-6, MBL-7 have r = 0."
+  },
+  {
+   "item": "q4[8]",
+   "defect": true,
+   "why": "Which pixel the evaluator controls change and the metrics key names were not stated.",
+   "fix": "Evaluator preamble: an evaluator control that changes one value changes pixel (0, 0). New list of metrics keys per evaluator after the table; the segment check exposes length_px, angle_deg, predicted_px, expected_px, error_px (the four ticket 38 reads), evaluate_cost exposes cost_ms, gpu_allocations, units_ms (the unit times ticket 38b copies), evaluate_coverage coverage."
+  },
+  {
+   "item": "q4[9]",
+   "defect": false,
+   "why": "The temporary file is the q3 Step 4 defect (counted there); the ctest build folder is resolved by the conventions.",
+   "fix": ""
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "why": "'masks three all-false masks' against five keys: KeyError instead of a failure by value.",
+   "fix": "Stub: masks returns the dict of its five keys, each all false; stubs added for outside_hull, moving_vectors (0), mat_mul (16 zeros), rehearsal_scenes ({}), rehearse (({}, [])); constants keep their values."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "why": "The 4-degree capture 'built by the model' could be built with sky_field itself, which holds the mutant: the mutant would pass.",
+   "fix": "Step 1: the test builds the array itself with ticket 30's blur_vector(sky_motion(...)) from mat_mul(projection(60, 64/36, 0.05), yaw_view(0 / 4)), not through sky_field."
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "why": "Same defect as q4[4] (counted there).",
+   "fix": ""
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "Two tolerances (1e-3 in the test, 0.05 in the stop) left the case between them open.",
+   "fix": "Stop if: with the capture built by the pinned rule, a length further than 1e-3 from 15.600480761822697 is the stop (report both numbers); a capture built by another rule is a fault of the test."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "why": "Same defect as q4[2] (counted there).",
+   "fix": ""
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "why": "Same defect as q4[1] (counted there): the test scene is spelled out and passed through scenes; no scaling.",
+   "fix": ""
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "why": "r could be a mean difference or a per-frame maximum.",
+   "fix": "r = (mean over the frames of the exact-storage metric against accumulate(scene, 64, 0.5)) - value, one number."
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "why": "MBL-7 value could be the half-storage error as written or the mean of exact v_k; thresholds differ by orders of magnitude.",
+   "fix": "MBL-7 value = sky_vector_error of sky_field((1280, 720), 0, 2, 60, 0.5, 32) rounded to float16, h = s = value, r = 0, noise the floor 2^-24."
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "why": "Excluded by the fixed counts: Step 2 'Green: last line OK (10 functions test_37_*)' and Done when '19 functions test_37_*: 5 + 5 + 4 + 3 + 2' leave no room for extra tests.",
+   "fix": ""
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "why": "Whether ValueError('no error to remove') propagates (state error) or becomes a reason was open; ticket 38 step 4 expects the reason.",
+   "fix": "Evaluator preamble: evaluate_ratio, evaluate_pane and evaluate_disocclusion catch it and return pass false with the reason 'no error to remove'."
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "why": "FRAME and SUBFRAMES could live in 37.py or in the check module (37.py imports the check module).",
+   "fix": "Contracts: the constants are defined in tools/f17_motion_blur_check.py (values in the stub); tools/f17_keys/37.py imports FRAME and SUBFRAMES from it."
+  },
+  {
+   "item": "q5[11]",
+   "defect": false,
+   "why": "Same defect as q3 Step 1 (counted there).",
+   "fix": ""
+  },
+  {
+   "item": "q5[12]",
+   "defect": false,
+   "why": "Excluded by Contracts: 'Every key has `numpy: True`, so the runner is started with `{NPY}`'; the rows override outputs only.",
+   "fix": ""
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "why": "The reader's list matches Out of scope and the key.",
+   "fix": ""
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "why": "The reader found every stop of the key; the Step 3 stop now reads 1e-3 (q5[3]).",
+   "fix": ""
+  },
+  {
+   "item": "request: record command",
+   "defect": false,
+   "why": "Coordinator request, folded into q4[1] (counted there): command = '{NPY} tools/f17_motion_blur_check.py rehearse --out <DIR>' plus ' --gate <ID>' when given, whoever calls rehearse (the placeholder form of tickets 10, 20, 30, 40).",
+   "fix": ""
+  },
+  {
+   "item": "request: record before the exit",
+   "defect": true,
+   "why": "The order of writing the record and exiting 1 on a stop line was not stated.",
+   "fix": "Every record is written and every line printed before main exits 1 (ticket 30's rule); a record of a run that exits 1 is not committed (ticket 38 step 1)."
+  },
+  {
+   "item": "request: metrics keys",
+   "defect": false,
+   "why": "Coordinator request, folded into q4[8] (counted there).",
+   "fix": ""
+  },
+  {
+   "item": "request: wall time (03a/09a fixer)",
+   "defect": true,
+   "why": "The open bound of the 900 s reference timeout expected a wall time in results.json, which ticket 09a does not write.",
+   "fix": "Taken from log.txt.status.json: the open item now reads elapsed_seconds of build/f17-check/MBL-2/motion-blur-object-reference/log.txt.status.json (run_checked writes it; tools/run_checked.py line 178); a timeout is exit 6 and the bound returns to this ticket. Ticket 38 step 4 reads that field and step 5 records it. The coverage value is now said to be in result.metrics, not 'printed'."
+  },
+  {
+   "item": "own: MBL-7 control_value",
+   "defect": true,
+   "why": "The text said control_value = the vector length at the image centre, but sky_vector_error of the all-zero blur-sky capture is the largest distance over the sky (the Step 1 text itself says the corners are larger).",
+   "fix": "control_value = the largest vector length of the field (m_k of an all-zero capture)."
+  },
+  {
+   "item": "own: input storage of h_k and m_k",
+   "defect": true,
+   "why": "With half storage the stage rounds its colour on entry; comparing with the exact input would make MBL-6's h_k count every non-half colour (0.9, 0.1) as differing.",
+   "fix": "In h_k and m_k the unblurred input of the metric is the stage's colour rounded to float16; elsewhere exact; the reference float64; s uses exact storage."
+  },
+  {
+   "item": "own: ticket 30 near sentence (shared contract)",
+   "defect": true,
+   "why": "Ticket 30 said the rehearsals of ticket 37 use near = 0.05 with depths 0.05/z, ticket 37 uses near = 1 with depths 1/z.",
+   "fix": "Ticket 30 (my ticket) now says the export uses near = 0.05 and the rehearsals of ticket 37 use near = 1 with depths 1/z."
+  },
+  {
+   "item": "own: ticket 38 handoff (R5b)",
+   "defect": true,
+   "why": "Ticket 38 step 5 wrote .scratch/f17/rehearsal/MBL-results.md, while conventions R5b now names the epic handoff that ticket 96 reads.",
+   "fix": "Ticket 38: step 5 writes .scratch/f17/handoff/F17.3.md (created when missing; 38b adds MBL-9), with the wall time; MBL-results.md left owns (now 7 files), Done when and the key updated; 38-r1.json triage items 0 and 4 carry a note."
+  }
+ ],
+ "verdict": "fail: 23 defects fixed"
+}

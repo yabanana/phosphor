@@ -1,0 +1,492 @@
+{
+ "id": "32",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "src/renderer/post/motion_blur_math.h",
+  "tests/f17/test_motion_blur_math.cpp",
+  "tests/f17/msl/32_motion_blur_math.metal",
+  "tests/f17/32.cmake"
+ ],
+ "q2_first_red_test": "Step 1 writes the first five doctest cases together, the first being 'F17 32: jitter hash matches the reference integers' (the six hash integers [0, 7164471, 12886244, 11169684, 1085969, 11578495] with ==, and motionBlurJitter(1,0,0) == 7164471.0f/16777216.0f), then 'blur vector scales and applies the shutter', 'blur vector clamps to twice the radius and raises short half-spreads', 'gate is zero without valid history or frame time' and 'view value of each mode'. They fail by value before any formula exists because step 1 creates every declaration of motion_blur_math.h with the stub bodies (-1.0f, post_f2(-1,-1), post_f4(-1,-1,-1,-1), 0xFFFFFFFFu), and no expected value equals a stub value: the hash of (0,0,0) is 0 not 0xFFFFFFFF, the gate of (0,0) is 0 not -1, the vector of motion (12,-5) is (11.9999815,-4.9999923) not (-1,-1), the NONE view is (0,0,0,1) not (-1,-1,-1,-1). Expected red line: test cases: 5 | 0 passed | 5 failed (the build itself must succeed).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub header, registration and the first five cases (red by value): build",
+   "command": "not stated in the ticket; conventions.md only says a writer builds with tools/f16_build.sh f16-writer (after python3 -I tools/f16_user_presets.py --worktree <worktree>)",
+   "prints": "a successful build of build/f16-writer; not stated by the ticket"
+  },
+  {
+   "step": "Step 1 — red",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"   ({TESTS} resolved by conventions.md)",
+   "prints": "test cases: 5 | 0 passed | 5 failed"
+  },
+  {
+   "step": "Step 1 — green",
+   "command": "same command, run after step 2 (the ticket gives no command of its own for step 1's green)",
+   "prints": "test cases: 5 | 5 passed"
+  },
+  {
+   "step": "Step 2 — Items 1, 2, 3, 11 and 12 without the corruption branches",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "test cases: 5 | 5 passed"
+  },
+  {
+   "step": "Step 3 — Sky motion and tile helpers: red (before functions 4 and 5 are replaced)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "test cases: 7 | 5 passed | 2 failed"
+  },
+  {
+   "step": "Step 3 — green",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "test cases: 7 | 7 passed"
+  },
+  {
+   "step": "Step 4 — Weights, offsets, the gather and the twin: red (before functions 6 to 10 are replaced)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "test cases: 13 | 7 passed | 6 failed"
+  },
+  {
+   "step": "Step 4 — green",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "test cases: 13 | 13 passed"
+  },
+  {
+   "step": "Step 5 — Corruption branches: red (before the corrupt branches exist)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "test cases: 14 | 13 passed | 1 failed (the _SCALE check prints (11.9999815, -4.9999923) where (5.9999815, -2.4999923) is expected)"
+  },
+  {
+   "step": "Step 5 — green",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 32:*\"",
+   "prints": "test cases: 14 | 14 passed"
+  },
+  {
+   "step": "Step 6 — The MSL side compiles the same source",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_32_msl_math$\"  (the form conventions.md gives for a ctest name; the step itself names only 'ctest f17_32_msl_math passes', no command and no printed line)",
+   "prints": "the ctest passes (1 test, 0 failed); the ticket states no exact text. The underlying compile is xcrun metal -std=metal4.0 -fsyntax-only -Wall -Werror with -I src -I shaders, run by the helper f17_add_msl"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_32_(doctest|msl_math)$\"  (ticket states only the two ctest names)",
+   "prints": "f17_32_doctest passes (runs {TESTS} -tc=\"F17 32:*\" -> test cases: 14 | 14 passed) and f17_32_msl_math passes"
+  }
+ ],
+ "q4_missing_symbols": [
+  "unary minus and division by a scalar for post_f3 (item 4 writes `dir = dir / n` and `dir = -dir`): the prelude contract of ticket 05 lists only +, - and * (between two values and with a scalar), no operator/ and no unary -, and item 4 never says whether a, b and dir are post_f3 or loose floats ('cross written out by components' only covers the cross product)",
+  "the exact C++ element types of the three std::vector members of the test Source of step 4 (colour, vector, depth) and how the twin fills them: the ticket says 'three std::vectors' but not their element types",
+  "the order/name mapping of the closed corruption list of ticket 03a is cited as the source ('ticket 03a list') but is not readable; I take NONE=0, SCALE=1, SIGN=2, STALE=3, DEPTH=4, SKY=5 from the table's '0u ... 5u' and from item 12"
+ ],
+ "q4b_from_blockers": [
+  "POST_FN (ticket 05: static inline __attribute__((unused)) in MSL, inline in C++)",
+  "post_f2, post_f4 (and post_f3) with public x, y, z, w members and + - * operators (ticket 05; aggregate construction by post_f2{x, y} is a stop condition of step 1)",
+  "POST_SQRT, POST_CLAMP, POST_MIN, POST_MAX, POST_FLOOR, float-only macros (ticket 05)",
+  "renderer/post/post_prelude.h and renderer/post/post_common_math.h, the two includes of the MSL probe, and the first-lines form of an F17 .metal file (ticket 05)",
+  "f17_add_doctest(<id> <source>...) giving ctest f17_32_doctest (ticket 02)",
+  "f17_add_msl(<id> <stem> <file>) giving ctest f17_32_msl_math, and the F17 glob that picks up tests/f17/32.cmake (ticket 02)",
+  "tests/f17/motion_blur_literals.h in namespace phosphor::f17_motion_blur_literals with kOutputWidth, kOutputHeight, kRenderWidth, kRenderHeight, kTilesX, kTilesY, kTileSize, kSamples, kFrames[2], kShutter, kMaxRadius, kNearPlane, kCurrent[16], kPrevious[16], kColor[128], kMotion[64], kDepth[32], kVector[256], kTileMax[64], kNeighbourMax[64], kBlur[2][128], kStable[128], kTolerance, and the index layout (ticket 30)"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`dir = dir / n` ... if `w < 0` then `dir = -dir` and `w = -w` (item 4)",
+   "reading_a": "write the division and the negation component by component on three floats (x/n, y/n, z/n and -x, -y, -z): no operator is needed",
+   "reading_b": "dir is a post_f3 and the prelude provides / and unary -, or I add the two operators to the prelude, or I multiply by 1/n (a different rounding): the ticket does not say which, and post_prelude.h is owned by ticket 05"
+  },
+  {
+   "quote": "the gather (item 10) for the two frame indices of the header with `motionBlurJitter` and `kNearPlane` ... compares with `kTileMax` and `kNeighbourMax` at every element and with `kVector` and `kBlur` at the pixels whose `kStable` is 1 (step 4)",
+   "reading_a": "each output pixel (px, py) passes to the gather the neighbour maximum of its own tile, tile index motionBlurTileIndex(px, kTileSize) and motionBlurTileIndex(py, kTileSize), taken from the neighbour maxima the test itself folded with item 5",
+   "reading_b": "the gather takes the literal kNeighbourMax of the header for that tile (so the gather is isolated from the fold). The ticket does not say which of the two feeds the gather, nor that the Source's per-pixel depth is the depth of the render pixel under the output pixel centre and its vector the computed blur vector"
+  },
+  {
+   "quote": "every function is `POST_FN` (Contracts, header paragraph) ... 12. C++ only: `inline u32 motionBlurCorruptionId(std::string_view name)`",
+   "reading_a": "item 12 is also declared with POST_FN, inside #ifndef __METAL_VERSION__",
+   "reading_b": "item 12 is spelled `inline` as written, an exception to 'every function is POST_FN' (the two are the same token in C++)"
+  },
+  {
+   "quote": "Float comparisons in the tests use an absolute tolerance of 1e-5 unless stated; integers and the cases marked exact use `==`",
+   "reading_a": "no function gets PHOSPHOR_FP_STRICT: the ticket and ticket 05 ('never by bit equality, unless a ticket says 0 ULP and marks the function PHOSPHOR_FP_STRICT') name no strict function, and every exact case (zero vectors, weights exactly 0, early return) is exact by arithmetic, not by rounding",
+   "reading_b": "project CLAUDE.md says shared C++/MSL maths that must match the CPU bit for bit uses fp contract(off), so the sky motion or the gather should be marked PHOSPHOR_FP_STRICT to make the 'exact' checks (case A pixel 0, case B pixel 7 = 0.2f, the early return) independent of FMA contraction"
+  },
+  {
+   "quote": "the cases marked exact use `==` (step 4); 'case A pixel 0 is not exactly 0 or case B pixel 7 is not exactly 0.2f'",
+   "reading_a": "exact means only the checks the table and the Stop-if text mark 'exactly' (A pixel 0, B pixel 7, the early-return pixels, the zero vectors, the yaw-30 (0, 0))",
+   "reading_b": "also the other table values that happen to be exact binary fractions (0.25, 0.5, 0.6 is not) are compared with ==; the table marks only two of them with the word exactly, the rest are 'pixel -> expected' with the 1e-5 tolerance"
+  },
+  {
+   "quote": "`motionBlurSkyMotion` ... `if n <= 0` return (0, 0) ... `if w <= 1e-6f` return (0, 0)",
+   "reading_a": "`n <= 0` is the float comparison n <= 0.0f (the sqrt of a dot product), `1e-6f` is a literal typed in the function",
+   "reading_b": "the thresholds are named constants like the others (the table of Constants lists none for them), so a reader may add MOTION_BLUR_* constants; the ticket says the header holds exactly the functions listed but is silent on extra constants"
+  },
+  {
+   "quote": "writes the sum of their results' first components (a `u32` result converted with `float(...)`) to `out[0]` (step 6)",
+   "reading_a": "first component means .x for post_f2 and post_f4 results and the value itself for float results, and the sum is any order",
+   "reading_b": "motionBlurGather returns post_f4 so .x, but motionBlurDepthWeights returns post_f2 whose 'first component' is the background weight; both give the same text, but the ticket does not say whether every call needs a distinct input so the compiler cannot fold it"
+  }
+ ],
+ "q6_not_doing": [
+  "edit tests/CMakeLists.txt, cmake/App.cmake or add a test helper (ticket 02 owns the F17 glob, f17_add_doctest and f17_add_msl; this ticket only writes tests/f17/32.cmake)",
+  "edit or create src/renderer/post/post_prelude.h or post_common_math.h to add missing operators (ticket 05 owns them): if post_f3 lacks / or unary -, I write the components out in my own header instead",
+  "write or edit tests/f17/motion_blur_literals.h or tools/f17_reference_motion_blur.py (ticket 30); I change neither file to make the twin match",
+  "add a function for len(v), for the tile maximum or for the neighbour maximum folds: the header holds exactly the listed functions, the folds are loops in the test (and, later, in the kernels of ticket 34)",
+  "compute or clamp the tile side (motionBlurTileSize, ticket 33), use MOTION_BLUR_MAX_TILE in any function, build the per-frame block (motionBlurFrameBlock, ticket 33) or upload it (ticket 34)",
+  "write kernels, passes, pipelines, host code, the pass `Post debug view` or any GPU work; run {APP}; run any GPU process",
+  "register the corruption names in the launcher or the runner (tickets 03a and 37); I only write motionBlurCorruptionId",
+  "add a camera-only motion mode, the mirrored background reconstruction of [R122] slide 69, the velocity-direction weights of [R124], or a relative soft depth / `closer` pair / min(..., 1) clamp of the first draft",
+  "zero a half-spread below 0.5 px (the first draft's rule) or clamp the vector to R instead of 2R",
+  "add a tolerance to an exact check that fails, flip a sign in motionBlurSkyMotion to make the yaw case pass, fork a function per language, or widen kTolerance",
+  "add the corrupt branches before their test exists (step 5 order), or give any branch effect when corrupt == 0",
+  "tick ROADMAP tasks, write docs/perf-log.md or docs/opt-log.md, or change decisions D09, D10 or D13"
+ ],
+ "q7_stops": [
+  "step 1: post_prelude.h lacks POST_FN, post_f2, post_f4, POST_SQRT, POST_CLAMP, POST_MIN, POST_MAX or POST_FLOOR (ticket 05 changed): report the missing name",
+  "step 1: tests/CMakeLists.txt has no f17_add_doctest (ticket 02 not in the base); step 6 likewise if f17_add_msl is missing",
+  "step 1: the C++ post_f2 of the prelude cannot be built by post_f2{x, y} (not an aggregate with members x, y)",
+  "step 1 red: the build fails, or the run does not report test cases: 5 | 0 passed | 5 failed",
+  "step 2: an exact (==) check fails with the formula of Contracts: report the printed value, add no tolerance",
+  "step 2: the motion (0.6, 0) case returns (0, 0) (the floor written as a zero rule)",
+  "step 3: the yaw case returns (-16.33, 0): the sign convention of the test matrices differs from the engine's; report it, do not flip a sign in the function",
+  "step 3 red/green: the counts differ from test cases: 7 | 5 passed | 2 failed and 7 | 7 passed",
+  "step 4: tests/f17/motion_blur_literals.h does not exist (ticket 30 not in the base)",
+  "step 4: case A pixel 0 is not exactly 0 or case B pixel 7 is not exactly 0.2f: report the weights of the four samples",
+  "step 4: a twin value differs by more than kTolerance while every hand-computed case passes: report the pixel and both values, change neither file",
+  "step 5: a case of steps 1 to 4 changes its result after the branches are added (a branch acts with corrupt == 0)",
+  "step 6: the Metal compiler rejects a construct of the header that the C++ compiler needs, or rejects the conversion of temporal.currentViewProjection to constant float *: report the diagnostic, do not fork a function per language"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "The four files of owns, as the key states.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "'F17 32: jitter hash matches the reference integers', red by value with '5 | 0 passed | 5 failed', as the key.",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "why": "Matches; the build and ctest command lines are resolved by conventions.md 'Commands in tickets'.",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[6]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[7]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[8]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[9]",
+   "defect": false,
+   "why": "Matches the ticket and the key (reds 5 | 0, 7 | 5, 13 | 7, 14 | 13; greens 5, 7, 13, 14 passed).",
+   "fix": null
+  },
+  {
+   "item": "q3[10]",
+   "defect": false,
+   "why": "Matches; the build and ctest command lines are resolved by conventions.md 'Commands in tickets'.",
+   "fix": null
+  },
+  {
+   "item": "q3[11]",
+   "defect": false,
+   "why": "Matches; the build and ctest command lines are resolved by conventions.md 'Commands in tickets'.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "why": "Item 4 wrote 'dir = dir / n' and 'dir = -dir' without saying whether a, b, dir are post_f3; ticket 05 gives post_f3 no division and no unary minus.",
+   "fix": "Item 4: 'a, b and dir below are three floats each (ax, ay, az, …), not post_f3: the prelude of ticket 05 gives post_f3 no division and no unary minus, so every vector operation of this item is written per component'; the cross product, 'dx = dx / n; dy = dy / n; dz = dz / n; (a division, not a multiplication by 1 / n)', 'dx = -dx; dy = -dy; dz = -dz;' and n = POST_SQRT(dx * dx + dy * dy + dz * dz) are written out; the later dot products use dx, dy, dz. Ticket 05 is unchanged."
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "why": "'three std::vectors' gave no element types: different code.",
+   "fix": "Step 4: 'three std::vectors indexed y · width + x (std::vector<post_f4> color, std::vector<post_f2> vector, std::vector<float> depth)'."
+  },
+  {
+   "item": "q4[2]",
+   "defect": false,
+   "why": "Defined in this ticket: the constants table lists the six names in order with 0u … 5u, and item 12 maps the five names to 1 … 5 (the reader derived exactly that); 03a freezes the names, not these values.",
+   "fix": "Clarity: the table value is now '0u, 1u, 2u, 3u, 4u, 5u in this order'."
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (05, 02 or 30).",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (05, 02 or 30).",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (05, 02 or 30).",
+   "fix": null
+  },
+  {
+   "item": "q4b[3]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (05, 02 or 30).",
+   "fix": null
+  },
+  {
+   "item": "q4b[4]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (05, 02 or 30).",
+   "fix": null
+  },
+  {
+   "item": "q4b[5]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (05, 02 or 30).",
+   "fix": null
+  },
+  {
+   "item": "q4b[6]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (05, 02 or 30).",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "why": "Same defect as q4[0].",
+   "fix": "Same fix as q4[0]."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "why": "The twin left open whether the gather takes the test's own neighbour maxima or the literal kNeighbourMax, and what the Source holds per output pixel.",
+   "fix": "Step 4: 'in the order of the model of ticket 30 (item 7: tile maxima, then neighbour maxima, then the gather): its Source holds for output pixel p the colour of kColor, the blur vector computed above and the depth of p's render pixel, and the gather of p takes the neighbour maximum of p's tile (motionBlurTileIndex(x, kTileSize), motionBlurTileIndex(y, kTileSize)) from the test's own fold, not the literal kNeighbourMax, which the case compares separately' (ticket 30 item 7: 'Then tile_max, neighbour_max, gather')."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "why": "'every function is POST_FN' against item 12's 'inline': two spellings.",
+   "fix": "Header paragraph: 'every function of items 1 to 11 is POST_FN (item 12, C++ only, is spelled inline as written: POST_FN is inline in C++)'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "Marking functions PHOSPHOR_FP_STRICT (ticket 05's rule for bit equality) or not: different code.",
+   "fix": "After the tolerance sentence: 'No function of this header is PHOSPHOR_FP_STRICT and none needs fp contract(off): every case marked exact is exact by construction whatever the contraction (an early return, a weight that is exactly 0 so that c.color comes back unchanged, a zero vector, a branch that returns (0, 0)); no C++ result is compared bit for bit with an MSL one'."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "why": "Reading b is excluded by 'the cases marked exact use ==': only values the text marks 'exact'/'exactly' use ==.",
+   "fix": null
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "why": "Typed thresholds or new named constants (the ticket says every constant names its source): different code.",
+   "fix": "Item 4: 'The thresholds 0.0f and 1e-6f are typed in the function as written (1e-6f is the anchor's, shaders/temporal_motion.h): the header declares no constant beyond the table above'; 'if n <= 0.0f', 'if w < 0.0f'."
+  },
+  {
+   "item": "q5[6]",
+   "defect": false,
+   "why": "Both readings give the same probe code; folding is irrelevant to a -fsyntax-only compile.",
+   "fix": "Clarity, step 6: 'first components (.x of a vector result, a float result itself, a u32 result converted with float(…)) ...; the inputs are free (the probe is compiled with -fsyntax-only: nothing is folded or run)'."
+  },
+  {
+   "item": "q6[0]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[1]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[2]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[3]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[4]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[5]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[6]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[7]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[8]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[9]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[10]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[11]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q7[0]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[1]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[2]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[3]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[4]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[5]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[6]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[7]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[8]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[9]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[10]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[11]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  },
+  {
+   "item": "q7[12]",
+   "defect": false,
+   "why": "A stop of the key or the stated red/green counts; every key stop is present.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 7 defects fixed"
+}

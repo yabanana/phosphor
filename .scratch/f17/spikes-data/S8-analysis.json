@@ -1,0 +1,626 @@
+{
+ "temporal-1": {
+  "R": 6.8362,
+  "known": null,
+  "mixed": [],
+  "alloc": 0,
+  "units": [
+   [
+    "Histogram clear",
+    0.0
+   ],
+   [
+    "Luminance histogram",
+    0.0483
+   ],
+   [
+    "Exposure",
+    0.0036
+   ],
+   [
+    "Temporal reconstruction",
+    6.7153
+   ],
+   [
+    "Display tone map",
+    0.069
+   ]
+  ],
+  "size": {
+   "width": 3840,
+   "height": 2160,
+   "rendering": {
+    "offscreen": true,
+    "path": "visibility",
+    "asset": "procedural",
+    "material_binning_requested": false,
+    "post": true,
+    "specular_ms": true,
+    "upscaler_effective": "metalfx-temporal",
+    "tonemap": "aces-fit",
+    "input_width_last": 2560,
+    "input_height_last": 1440,
+    "views": 1,
+    "frames_in_flight": 3,
+    "gpu_failures": 0,
+    "auto_exposure": false,
+    "exposure_last": 1.0,
+    "edr": false,
+    "display_headroom_last": 1.0,
+    "display_potential_headroom": 16.0,
+    "temporal_frames_total": 640,
+    "native_frames_total": 0,
+    "history_resets_total": 1,
+    "binned_frames_total": 0,
+    "generic_frames_total": 640,
+    "feature_binned_frames_total": 0,
+    "class_bins": 0,
+    "class_overflow": 0,
+    "guide_checks": 0,
+    "shaded_pixels_last": 0,
+    "reused_pixels_last": 0,
+    "device_allocated_bytes_last": 2108096512,
+    "engine_resource_bytes_last": 1239925832,
+    "worker_device_allocated_bytes_last": 0,
+    "worker_physical_footprint_last": 0,
+    "worker_shared_bridge_bytes_last": 0,
+    "parent_physical_footprint_last": 2573321944,
+    "workers_spawned_total": 0,
+    "workers_reaped_at_report": 0,
+    "workers_peak_live": 0,
+    "worker_failures": 0,
+    "gpu_time_scope": "graphics_submission_span",
+    "command_buffer_rebuilds_total": 0,
+    "command_buffer_rebuilds_measured": 0,
+    "mip_bias_last": -0.584962,
+    "guide_failures": 0
+   }
+  }
+ },
+ "temporal-2": {
+  "R": 6.7529,
+  "known": null,
+  "mixed": [],
+  "alloc": 0,
+  "units": [
+   [
+    "Histogram clear",
+    0.0
+   ],
+   [
+    "Luminance histogram",
+    0.0483
+   ],
+   [
+    "Exposure",
+    0.0037
+   ],
+   [
+    "Temporal reconstruction",
+    6.6317
+   ],
+   [
+    "Display tone map",
+    0.0692
+   ]
+  ],
+  "size": {
+   "width": 3840,
+   "height": 2160,
+   "rendering": {
+    "offscreen": true,
+    "path": "visibility",
+    "asset": "procedural",
+    "material_binning_requested": false,
+    "post": true,
+    "specular_ms": true,
+    "upscaler_effective": "metalfx-temporal",
+    "tonemap": "aces-fit",
+    "input_width_last": 2560,
+    "input_height_last": 1440,
+    "views": 1,
+    "frames_in_flight": 3,
+    "gpu_failures": 0,
+    "auto_exposure": false,
+    "exposure_last": 1.0,
+    "edr": false,
+    "display_headroom_last": 1.0,
+    "display_potential_headroom": 16.0,
+    "temporal_frames_total": 640,
+    "native_frames_total": 0,
+    "history_resets_total": 1,
+    "binned_frames_total": 0,
+    "generic_frames_total": 640,
+    "feature_binned_frames_total": 0,
+    "class_bins": 0,
+    "class_overflow": 0,
+    "guide_checks": 0,
+    "shaded_pixels_last": 0,
+    "reused_pixels_last": 0,
+    "device_allocated_bytes_last": 2108096512,
+    "engine_resource_bytes_last": 1239925832,
+    "worker_device_allocated_bytes_last": 0,
+    "worker_physical_footprint_last": 0,
+    "worker_shared_bridge_bytes_last": 0,
+    "parent_physical_footprint_last": 2573043488,
+    "workers_spawned_total": 0,
+    "workers_reaped_at_report": 0,
+    "workers_peak_live": 0,
+    "worker_failures": 0,
+    "gpu_time_scope": "graphics_submission_span",
+    "command_buffer_rebuilds_total": 0,
+    "command_buffer_rebuilds_measured": 0,
+    "mip_bias_last": -0.584962,
+    "guide_failures": 0
+   }
+  }
+ },
+ "temporal-3": {
+  "R": 6.7027,
+  "known": null,
+  "mixed": [],
+  "alloc": 0,
+  "units": [
+   [
+    "Histogram clear",
+    0.0
+   ],
+   [
+    "Luminance histogram",
+    0.0483
+   ],
+   [
+    "Exposure",
+    0.0036
+   ],
+   [
+    "Temporal reconstruction",
+    6.5819
+   ],
+   [
+    "Display tone map",
+    0.0689
+   ]
+  ],
+  "size": {
+   "width": 3840,
+   "height": 2160,
+   "rendering": {
+    "offscreen": true,
+    "path": "visibility",
+    "asset": "procedural",
+    "material_binning_requested": false,
+    "post": true,
+    "specular_ms": true,
+    "upscaler_effective": "metalfx-temporal",
+    "tonemap": "aces-fit",
+    "input_width_last": 2560,
+    "input_height_last": 1440,
+    "views": 1,
+    "frames_in_flight": 3,
+    "gpu_failures": 0,
+    "auto_exposure": false,
+    "exposure_last": 1.0,
+    "edr": false,
+    "display_headroom_last": 1.0,
+    "display_potential_headroom": 16.0,
+    "temporal_frames_total": 640,
+    "native_frames_total": 0,
+    "history_resets_total": 1,
+    "binned_frames_total": 0,
+    "generic_frames_total": 640,
+    "feature_binned_frames_total": 0,
+    "class_bins": 0,
+    "class_overflow": 0,
+    "guide_checks": 0,
+    "shaded_pixels_last": 0,
+    "reused_pixels_last": 0,
+    "device_allocated_bytes_last": 2108096512,
+    "engine_resource_bytes_last": 1239925832,
+    "worker_device_allocated_bytes_last": 0,
+    "worker_physical_footprint_last": 0,
+    "worker_shared_bridge_bytes_last": 0,
+    "parent_physical_footprint_last": 2572912368,
+    "workers_spawned_total": 0,
+    "workers_reaped_at_report": 0,
+    "workers_peak_live": 0,
+    "worker_failures": 0,
+    "gpu_time_scope": "graphics_submission_span",
+    "command_buffer_rebuilds_total": 0,
+    "command_buffer_rebuilds_measured": 0,
+    "mip_bias_last": -0.584962,
+    "guide_failures": 0
+   }
+  }
+ },
+ "denoised-1": {
+  "R": 0.35,
+  "known": null,
+  "mixed": [],
+  "alloc": 0,
+  "units": [
+   [
+    "Histogram clear",
+    0.0022
+   ],
+   [
+    "Luminance histogram",
+    0.0499
+   ],
+   [
+    "Exposure",
+    0.0032
+   ],
+   [
+    "Temporal reconstruction",
+    0.1555
+   ],
+   [
+    "Display tone map",
+    0.1392
+   ]
+  ],
+  "size": {
+   "width": 3840,
+   "height": 2160,
+   "rendering": {
+    "offscreen": true,
+    "path": "visibility",
+    "asset": "procedural",
+    "material_binning_requested": false,
+    "post": true,
+    "specular_ms": true,
+    "upscaler_effective": "native-spatial",
+    "tonemap": "aces-fit",
+    "input_width_last": 2560,
+    "input_height_last": 1440,
+    "views": 1,
+    "frames_in_flight": 3,
+    "gpu_failures": 0,
+    "auto_exposure": false,
+    "exposure_last": 0.123594,
+    "edr": false,
+    "display_headroom_last": 1.0,
+    "display_potential_headroom": 16.0,
+    "temporal_frames_total": 0,
+    "native_frames_total": 640,
+    "history_resets_total": 1,
+    "binned_frames_total": 0,
+    "generic_frames_total": 640,
+    "feature_binned_frames_total": 0,
+    "class_bins": 0,
+    "class_overflow": 0,
+    "guide_checks": 0,
+    "shaded_pixels_last": 0,
+    "reused_pixels_last": 0,
+    "device_allocated_bytes_last": 29095493632,
+    "engine_resource_bytes_last": 23119226060,
+    "worker_device_allocated_bytes_last": 0,
+    "worker_physical_footprint_last": 0,
+    "worker_shared_bridge_bytes_last": 0,
+    "parent_physical_footprint_last": 30211851800,
+    "workers_spawned_total": 0,
+    "workers_reaped_at_report": 0,
+    "workers_peak_live": 0,
+    "worker_failures": 0,
+    "gpu_time_scope": "graphics_submission_span",
+    "command_buffer_rebuilds_total": 640,
+    "command_buffer_rebuilds_measured": 256,
+    "mip_bias_last": -0.584962,
+    "guide_failures": 0
+   }
+  }
+ },
+ "denoised-2": {
+  "R": 0.3477,
+  "known": null,
+  "mixed": [],
+  "alloc": 0,
+  "units": [
+   [
+    "Histogram clear",
+    0.0022
+   ],
+   [
+    "Luminance histogram",
+    0.051
+   ],
+   [
+    "Exposure",
+    0.0032
+   ],
+   [
+    "Temporal reconstruction",
+    0.1523
+   ],
+   [
+    "Display tone map",
+    0.139
+   ]
+  ],
+  "size": {
+   "width": 3840,
+   "height": 2160,
+   "rendering": {
+    "offscreen": true,
+    "path": "visibility",
+    "asset": "procedural",
+    "material_binning_requested": false,
+    "post": true,
+    "specular_ms": true,
+    "upscaler_effective": "native-spatial",
+    "tonemap": "aces-fit",
+    "input_width_last": 2560,
+    "input_height_last": 1440,
+    "views": 1,
+    "frames_in_flight": 3,
+    "gpu_failures": 0,
+    "auto_exposure": false,
+    "exposure_last": 0.123594,
+    "edr": false,
+    "display_headroom_last": 1.0,
+    "display_potential_headroom": 16.0,
+    "temporal_frames_total": 0,
+    "native_frames_total": 640,
+    "history_resets_total": 1,
+    "binned_frames_total": 0,
+    "generic_frames_total": 640,
+    "feature_binned_frames_total": 0,
+    "class_bins": 0,
+    "class_overflow": 0,
+    "guide_checks": 0,
+    "shaded_pixels_last": 0,
+    "reused_pixels_last": 0,
+    "device_allocated_bytes_last": 29095493632,
+    "engine_resource_bytes_last": 23119226060,
+    "worker_device_allocated_bytes_last": 0,
+    "worker_physical_footprint_last": 0,
+    "worker_shared_bridge_bytes_last": 0,
+    "parent_physical_footprint_last": 30212720200,
+    "workers_spawned_total": 0,
+    "workers_reaped_at_report": 0,
+    "workers_peak_live": 0,
+    "worker_failures": 0,
+    "gpu_time_scope": "graphics_submission_span",
+    "command_buffer_rebuilds_total": 640,
+    "command_buffer_rebuilds_measured": 256,
+    "mip_bias_last": -0.584962,
+    "guide_failures": 0
+   }
+  }
+ },
+ "denoised-3": {
+  "R": 0.35000000000000003,
+  "known": null,
+  "mixed": [],
+  "alloc": 0,
+  "units": [
+   [
+    "Histogram clear",
+    0.0021
+   ],
+   [
+    "Luminance histogram",
+    0.0489
+   ],
+   [
+    "Exposure",
+    0.0031
+   ],
+   [
+    "Temporal reconstruction",
+    0.1574
+   ],
+   [
+    "Display tone map",
+    0.1385
+   ]
+  ],
+  "size": {
+   "width": 3840,
+   "height": 2160,
+   "rendering": {
+    "offscreen": true,
+    "path": "visibility",
+    "asset": "procedural",
+    "material_binning_requested": false,
+    "post": true,
+    "specular_ms": true,
+    "upscaler_effective": "native-spatial",
+    "tonemap": "aces-fit",
+    "input_width_last": 2560,
+    "input_height_last": 1440,
+    "views": 1,
+    "frames_in_flight": 3,
+    "gpu_failures": 0,
+    "auto_exposure": false,
+    "exposure_last": 0.123594,
+    "edr": false,
+    "display_headroom_last": 1.0,
+    "display_potential_headroom": 16.0,
+    "temporal_frames_total": 0,
+    "native_frames_total": 640,
+    "history_resets_total": 1,
+    "binned_frames_total": 0,
+    "generic_frames_total": 640,
+    "feature_binned_frames_total": 0,
+    "class_bins": 0,
+    "class_overflow": 0,
+    "guide_checks": 0,
+    "shaded_pixels_last": 0,
+    "reused_pixels_last": 0,
+    "device_allocated_bytes_last": 29095493632,
+    "engine_resource_bytes_last": 23119226060,
+    "worker_device_allocated_bytes_last": 0,
+    "worker_physical_footprint_last": 0,
+    "worker_shared_bridge_bytes_last": 0,
+    "parent_physical_footprint_last": 30212179480,
+    "workers_spawned_total": 0,
+    "workers_reaped_at_report": 0,
+    "workers_peak_live": 0,
+    "worker_failures": 0,
+    "gpu_time_scope": "graphics_submission_span",
+    "command_buffer_rebuilds_total": 640,
+    "command_buffer_rebuilds_measured": 256,
+    "mip_bias_last": -0.584962,
+    "guide_failures": 0
+   }
+  }
+ },
+ "control-4000": {
+  "R": 3.5507000000000004,
+  "known": 2.7843,
+  "mixed": [],
+  "alloc": 0,
+  "units": [
+   [
+    "Histogram clear",
+    0.0
+   ],
+   [
+    "Luminance histogram",
+    0.0483
+   ],
+   [
+    "Exposure",
+    0.0035
+   ],
+   [
+    "Temporal reconstruction",
+    3.4298
+   ],
+   [
+    "Display tone map",
+    0.0691
+   ]
+  ],
+  "size": {
+   "width": 3840,
+   "height": 2160,
+   "rendering": {
+    "offscreen": true,
+    "path": "visibility",
+    "asset": "procedural",
+    "material_binning_requested": false,
+    "post": true,
+    "specular_ms": true,
+    "upscaler_effective": "metalfx-temporal",
+    "tonemap": "aces-fit",
+    "input_width_last": 2560,
+    "input_height_last": 1440,
+    "views": 1,
+    "frames_in_flight": 3,
+    "gpu_failures": 0,
+    "auto_exposure": false,
+    "exposure_last": 1.0,
+    "edr": false,
+    "display_headroom_last": 1.0,
+    "display_potential_headroom": 16.0,
+    "temporal_frames_total": 640,
+    "native_frames_total": 0,
+    "history_resets_total": 1,
+    "binned_frames_total": 0,
+    "generic_frames_total": 640,
+    "feature_binned_frames_total": 0,
+    "class_bins": 0,
+    "class_overflow": 0,
+    "guide_checks": 0,
+    "shaded_pixels_last": 0,
+    "reused_pixels_last": 0,
+    "device_allocated_bytes_last": 2108096512,
+    "engine_resource_bytes_last": 1239925832,
+    "worker_device_allocated_bytes_last": 0,
+    "worker_physical_footprint_last": 0,
+    "worker_shared_bridge_bytes_last": 0,
+    "parent_physical_footprint_last": 2573190920,
+    "workers_spawned_total": 0,
+    "workers_reaped_at_report": 0,
+    "workers_peak_live": 0,
+    "worker_failures": 0,
+    "gpu_time_scope": "graphics_submission_span",
+    "command_buffer_rebuilds_total": 0,
+    "command_buffer_rebuilds_measured": 0,
+    "mip_bias_last": -0.584962,
+    "guide_failures": 0
+   }
+  }
+ },
+ "control-8000": {
+  "R": 2.2505,
+  "known": 5.5577,
+  "mixed": [],
+  "alloc": 0,
+  "units": [
+   [
+    "Histogram clear",
+    0.0
+   ],
+   [
+    "Luminance histogram",
+    0.047
+   ],
+   [
+    "Exposure",
+    0.0035
+   ],
+   [
+    "Temporal reconstruction",
+    2.1307
+   ],
+   [
+    "Display tone map",
+    0.0693
+   ]
+  ],
+  "size": {
+   "width": 3840,
+   "height": 2160,
+   "rendering": {
+    "offscreen": true,
+    "path": "visibility",
+    "asset": "procedural",
+    "material_binning_requested": false,
+    "post": true,
+    "specular_ms": true,
+    "upscaler_effective": "metalfx-temporal",
+    "tonemap": "aces-fit",
+    "input_width_last": 2560,
+    "input_height_last": 1440,
+    "views": 1,
+    "frames_in_flight": 3,
+    "gpu_failures": 0,
+    "auto_exposure": false,
+    "exposure_last": 1.0,
+    "edr": false,
+    "display_headroom_last": 1.0,
+    "display_potential_headroom": 16.0,
+    "temporal_frames_total": 640,
+    "native_frames_total": 0,
+    "history_resets_total": 1,
+    "binned_frames_total": 0,
+    "generic_frames_total": 640,
+    "feature_binned_frames_total": 0,
+    "class_bins": 0,
+    "class_overflow": 0,
+    "guide_checks": 0,
+    "shaded_pixels_last": 0,
+    "reused_pixels_last": 0,
+    "device_allocated_bytes_last": 2108096512,
+    "engine_resource_bytes_last": 1239925832,
+    "worker_device_allocated_bytes_last": 0,
+    "worker_physical_footprint_last": 0,
+    "worker_shared_bridge_bytes_last": 0,
+    "parent_physical_footprint_last": 2573928224,
+    "workers_spawned_total": 0,
+    "workers_reaped_at_report": 0,
+    "workers_peak_live": 0,
+    "worker_failures": 0,
+    "gpu_time_scope": "graphics_submission_span",
+    "command_buffer_rebuilds_total": 0,
+    "command_buffer_rebuilds_measured": 0,
+    "mip_bias_last": -0.584962,
+    "guide_failures": 0
+   }
+  }
+ }
+}

@@ -1,0 +1,425 @@
+{
+ "id": "09a",
+ "reader": "cold-read r3",
+ "q1_files": [
+  "tools/f17_check.py",
+  "tools/test_f17_check.py",
+  "tools/f17_keys/09a.py",
+  "tests/f17/09a.cmake"
+ ],
+ "q2_first_red_test": "Step 1 writes all 21 tests at once against the stub; the first I write is test_09a_plan_starts_no_process (the ticket names no first test; this is the head of its list). It writes one fixture key module k (owner zz, gate ZZ-1, argv with --resolution/--frames/--warmup/--capture-linear-frame, outputs [linear], one capture control, an evaluate returning {pass: True}) into <tmp>/keys, runs main(['plan','--keys-dir',<tmp>/keys,'--binary',<tmp>/does-not-exist,'--out',<tmp>/out]) with stdout and stderr captured, and asserts exit 0, the lines 'KEY k gate ZZ-1', 'RUN [...]', one 'CONTROL <c> [...]', 'BYTES k <n>' and the last line 'TOTAL BYTES <n>', and that no <out> folder exists. It fails on the stub because the stub's main prints nothing (no KEY/RUN/TOTAL BYTES line); after the code exists it still guards the mutant (a capture function called in plan mode exits 6 on the missing binary). Expected red for the whole file: '{PY} tools/test_f17_check.py' ends with 'FAILED 21'.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub and tests (Red)",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "one 'FAIL <name>: <reason>' line per test and the last line 'FAILED 21', exit 1 (stub: main returns 0 and prints nothing, readers return empty values)"
+  },
+  {
+   "step": "Step 2 — Key format, selection, commands and plan mode (Green: 11 tests)",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "last line 'FAILED 10' (plan_starts_no_process, outputs_go_to_one_folder_per_run, control_tokens_replace_an_option, process_control_keeps_the_key_argv, folder_placeholder_follows_the_run, key_without_control_is_refused, apple9_key_needs_force_family, sequence_bytes_are_declared, plan_owner_selects_and_sums_its_keys, key_module_may_import_a_sibling_tool, real_key_modules_are_well_formed now pass)"
+  },
+  {
+   "step": "Step 2 — Key format, selection, commands and plan mode (real plan)",
+   "command": "python3 -I tools/f17_check.py plan",
+   "prints": "exit 0 and a last line 'TOTAL BYTES 0' while no key is registered in tools/f17_keys/"
+  },
+  {
+   "step": "Step 3 — Readers",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "last line 'FAILED 9' (test_09a_pfm_reader_puts_the_top_row_first passes)"
+  },
+  {
+   "step": "Step 4 — Run mode and the result file",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "last line 'FAILED 1' (sequence_with_a_missing_frame_is_capture_failed, needed_key_is_captured_first, control_that_passes_is_exit_3, process_control_is_judged_by_its_exit, evaluator_exception_is_exit_5, gpu_busy_starts_nothing, stale_out_folder_is_moved_aside, archive_miss_is_counted_and_does_not_fail_the_capture pass; the one left is control_mode_reads_the_result)"
+  },
+  {
+   "step": "Step 5 — Evaluate and control modes (Green)",
+   "command": "python3 -I tools/test_f17_check.py",
+   "prints": "last line 'OK', exit 0 (21 tests)"
+  },
+  {
+   "step": "Done when — ctest",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_09a_python$\"",
+   "prints": "1 test, passed. The ticket gives no command that reconfigures the writer build so that tests/f17/09a.cmake is picked up (the convention names tools/f16_build.sh f16-writer; the ticket does not say to run it), so I cannot state the full sequence"
+  },
+  {
+   "step": "Done when — plan on the real registry",
+   "command": "python3 -I tools/f17_check.py plan",
+   "prints": "exit 0 (writer, L1); no device run belongs to this ticket"
+  },
+  {
+   "step": "Step 1 — cmake registration (no done command stated)",
+   "command": "(none stated)",
+   "prints": "The ticket states no command that proves tests/f17/09a.cmake registers f17_09a_python other than the Done-when ctest line above"
+  }
+ ],
+ "q4_missing_symbols": [
+  "How tools/test_f17_check.py imports f17_check (and f17_registry) when run as 'python3 -I tools/test_f17_check.py': under -I the folder of the script is not on sys.path and the ticket gives the sys.path rule only for the runner, not for the test (the F16 comment at the sixteenth anchor says its test is a subprocess, but nothing says so for F17). In-process import or subprocess for the tests is not stated.",
+  "A way to point the runner at a thresholds file: the ticket fixes the path tools/f17_thresholds.json and gives 'bad thresholds file <path>' (exit 2) but no option and no constant name, so that case cannot be tested without writing into tools/. No test of the 21 covers thresholds, the 'context[\"thresholds\"]' dict or the 'threshold' result field. I would invent THRESHOLDS_PATH = REPO / 'tools' / 'f17_thresholds.json'.",
+  "The base class of RegistryError (F16's is RuntimeError; the ticket names the class and its message form only) and whether the ValueError of f17_registry.load and of read_pfm/option_groups-like checks share it.",
+  "Where the fake application lives and what it is called: the ticket says an executable Python script written into the temporary folder, with its shebang unspecified (I would use sys.executable). Its name matters only because run_checked hashes a file named 'phosphor' (the ticket does not say to avoid that name).",
+  "What the fake application does with --report and --capture (png) when a key requests those outputs: only --capture-linear and --capture-linear-sequence behaviour is stated; and whether the fake creates the folder after --capture-linear-sequence (run_checked creates only the log's folder).",
+  "The name rule of a key (characters allowed in <name>, which become a folder name OUT/<name>): validate_spec checks control names ([a-z0-9-]+) but no key name.",
+  "The text of the 'unknown field <f>' reason when a spec holds two unknown fields (which one is named), and which key is reported first when several keys of the folder are broken (validate_spec order over keys is not stated; only validate_registry names 'first key in name order').",
+  "What 'context[\"repo\"]' holds (Path of the repository root, I assume) and whether 'context[\"out\"]' is the absolute --out; the contract lists the keys but not the repo value.",
+  "The result fields archive_misses and written_bytes of a key whose folder or log does not exist (capture-failed from 'missing folder'): 0 or null is not stated."
+ ],
+ "q4b_from_blockers": [
+  "f17_registry.load(folder) -> dict (ticket 02: imports every <folder>/*.py in name order, module name f17_keys_<stem>, each defining KEYS; ValueError('<file>: no KEYS dict'), ValueError('key <name>: defined by <file a> and <file b>'); returns the SAME spec objects)",
+  "f17_registry.count(folder) (ticket 02; I would not use it, no test asserts a total)",
+  "the CMake helper f17_add_python(<id> <stdlib|numpy> <script> [<stem>]) (ticket 02, tests/CMakeLists.txt) used in tests/f17/09a.cmake as f17_add_python(09a stdlib tools/test_f17_check.py), ctest name f17_09a_python",
+  "the glob of tests/f17/*.cmake in tests/CMakeLists.txt and the directory tests/f17/ (ticket 02; neither exists in the tree today)",
+  "the folder tools/f17_keys/ and tools/f17_keys/02.py (ticket 02; the folder does not exist in the tree today, and the real_key_modules test and the 'plan' Done-when command both read it)",
+  "tools/f17_thresholds.json (ticket 00b generates it; its format {\"gates\": {\"<id>\": {\"value\": ...}}} is in this ticket, absent file = {} so the runner does not need it to exist)"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`GpuBusy` → exit 4 before any process, with the line `GPU busy: <message>` ...; before each process `gpu_lock.running_gpu_processes()` not empty → exit 4 with `refusing to start <run>: other GPU jobs are running: ...` ... Every line that comes with exit 2 or 4 (..., `GPU busy: …`, `refusing to start …`) goes to stderr, exactly as written, with no prefix.",
+   "reading_a": "As in F16 (fifth anchor): the per-process guard raises GpuBusy('refusing to start ...') and main prints 'GPU busy: refusing to start <run>: ...' (the line carries the prefix of the first form).",
+   "reading_b": "The two lines are different and 'no prefix' is literal: the guard prints exactly 'refusing to start <run>: other GPU jobs are running: ...' without 'GPU busy: ' in front."
+  },
+  {
+   "quote": "`test_09a_key_module_may_import_a_sibling_tool` ... mutant: load the key modules without tools/ on sys.path: the fixture module whose first line is 'import f17_registry' fails to load",
+   "reading_a": "The test calls main(['plan', ...]) in process: but the test module (and f17_check itself, which loads f17_registry) already has f17_registry in sys.modules and tools/ on sys.path to import f17_check, so the mutant would NOT fail; the test must therefore remove tools/ from sys.path and evict f17_registry from sys.modules around the call.",
+   "reading_b": "The test runs the script in a subprocess ('python3 -I tools/f17_check.py plan --keys-dir <tmp>/keys') where tools/ is not on sys.path unless the runner inserts it (the F16 test is a subprocess, comment at the sixteenth anchor)."
+  },
+  {
+   "quote": "`validate_spec` runs on every module of that folder exactly as on the default one ... `validate_registry(keys)`, which every mode calls after `validate_spec` passed on every loaded key ... `control [--keys-dir DIR] --out DIR --key KEY --control NAME`: reads `DIR/results.json`",
+   "reading_a": "control mode too loads the registry from --keys-dir, validates every key and exits 2 on a registry error before it reads results.json ('every mode').",
+   "reading_b": "control only reads results.json; --keys-dir is accepted and unused (a broken key module cannot make a control row exit 2 in a gate whose control_expect_exit is 1)."
+  },
+  {
+   "quote": "in this order: a `--binary` that is not a file is exit 2 ... when `DIR` exists and is not empty it is renamed to `DIR.stale-<k>` ... Before any process: a selected key with `numpy` true while `import numpy` fails is exit 2",
+   "reading_a": "The registry load/validation, 'unknown key' selection errors and the thresholds-file error come first (they are exit 2 'in every mode') and nothing is moved when they fail; the listed order starts after them.",
+   "reading_b": "The list is complete and starts with the binary check: a registry error or 'unknown key' after the stale move leaves the old out folder already renamed. The position of 'bad thresholds file <path>' relative to the stale move is also not said."
+  },
+  {
+   "quote": "the default of `--out` is `build/f17-check` ... `main` first makes `--out`, `--keys-dir`, `--argv-json` and `--binary` absolute against the caller's working directory, except the literal `{APP}`",
+   "reading_a": "The default is REPO/build/f17-check (absolute, as F16's default) and the absolutising applies in every mode, so plan prints absolute paths in RUN/CONTROL lines.",
+   "reading_b": "The default is the relative string build/f17-check made absolute against the caller's working directory, and the sentence about absolute paths sits inside the run bullet, so plan prints the --out text as given (relative for the default)."
+  },
+  {
+   "quote": "`outputs(F)` appends, for each entry of `outputs`: `linear` → `--capture-linear`, `F/engine.pfm` ... `F` ... the folder of that run (`OUT/K` or `OUT/K/control-C`)",
+   "reading_a": "The folder is the raw key name: a key 'k@apple9' writes OUT/k@apple9 (F16's family folder and its [/:=] sanitising are not carried over).",
+   "reading_b": "The folder is derived as in F16's key_dir (sanitised name, '@apple9' variants one level down in a family folder), which the ticket cites for other things but does not say to copy."
+  },
+  {
+   "quote": "`runs` = 1 + the number of device controls ... An evaluator control named like a device control of the key ... `source`: \"device\" (capture control) ... \"process\" (process control)",
+   "reading_a": "'device control' means every entry of controls (capture lists and process dicts alike: both start a process and both print a CONTROL line), so planned_bytes counts both.",
+   "reading_b": "'device control' means the capture controls whose source is 'device'; a process control (source 'process') adds no run to planned_bytes, although it writes its outputs into its own folder, and a process-control name could escape the 'named like a device control' error."
+  },
+  {
+   "quote": "its `result` is `{\"pass\": false, \"reason\": <the run_checked failures joined by \"; \", or the sequence reason, or \"needed key <n> capture-failed\", ...>}`",
+   "reading_a": "When several causes hold (main run failed, a capture control failed, a sequence count is wrong, a needed key failed), the first applicable cause in the order the list names them gives the whole reason, and a control's failures are joined without naming the control.",
+   "reading_b": "The reasons of every failed run and check are collected (each labelled with its run: 'k#control-c: process exit 1...'), or only the main run's reasons are used while a failed control run contributes only the state."
+  },
+  {
+   "quote": "a process control as `{\"fails_gate\": <run_checked passed with expected = expect_exit and required = [expect_regex]>, \"source\": \"process\"}` ... The capture function turns an `OSError` raised while starting the process into a failed run ... so the run is `capture-failed` (exit 6)",
+   "reading_a": "A process control whose process cannot start (OSError) or whose status file is missing in evaluate makes the KEY capture-failed (a run that did not happen), like a main run.",
+   "reading_b": "A process control that does not pass run_checked is simply fails_gate false, so the key is non-discriminating (exit 3); capture-failed is for the main run and capture controls only, as the evaluate sentence says ('a main run or capture control whose file is missing')."
+  },
+  {
+   "quote": "`apply_control(argv, tokens)` ... a group whose option already occurs in `argv` REPLACES the values of its first occurrence, any other group is appended ... `argv` ... None of `--capture-linear`, `--capture-linear-sequence`, `--capture`, `--report`",
+   "reading_a": "Control tokens that name one of the four runner-added options are refused by validate_spec (same 'argv holds <option>: the runner adds it' family), because 'no command of the runner ever holds an option twice'.",
+   "reading_b": "Only argv is checked for those options; a control token '--report x' passes validate_spec, is appended and then the runner's own '--report' makes the built command hold the option twice (not covered by any rule or test)."
+  },
+  {
+   "quote": "`sequence_files(folder) -> list` returns the paths `folder/sequence/frame-*.pfm` sorted by name",
+   "reading_a": "A list of pathlib.Path objects sorted by file name.",
+   "reading_b": "A list of str paths sorted by name; nothing says which, and an evaluator that joins or reads them is affected."
+  },
+  {
+   "quote": "`plan` ... prints ... `RUN <JSON list>`, one `CONTROL <control> <JSON list>` ... the line starting with `CONTROL bad-exit ` holds exactly the JSON list `[\"{APP}\", \"--resolution\", \"64x32\", ...]`",
+   "reading_a": "json.dumps(list) with its default separators ', ' (the spacing of the example), compared as text.",
+   "reading_b": "Any JSON encoding of the list, compared after json.loads; compact separators or ensure_ascii=False would then also pass, but not the text comparison the word 'exactly' suggests."
+  },
+  {
+   "quote": "Done when ctest `f17_09a_python` passes (`{PY} tools/test_f17_check.py` → `OK`, 21 tests)",
+   "reading_a": "I run the ctest through the writer build, which needs the build tree reconfigured with the new tests/f17/09a.cmake (tools/f16_build.sh f16-writer, a build the ticket does not name for a Python-only ticket).",
+   "reading_b": "Running {PY} tools/test_f17_check.py → OK is the verification and the ctest is only registered (orchestrator runs it); the conventions also say each ticket registers f17_<id>_doctest, which this ticket does not (no doctest case)."
+  },
+  {
+   "quote": "A key whose name ends in `@apple9` ... `--variant NAME`, the keys whose name ends in `@NAME` ... The keys named by `needs` of a selected key are added",
+   "reading_a": "A needed key is added whatever its variant (a 'k@apple9' key that needs 'k' adds the non-variant 'k'), and its folder is OUT/k.",
+   "reading_b": "The needed key is added only when it also belongs to the selected variant set, or its '@NAME' counterpart is meant; the registry check looks needs up 'among ALL loaded keys, whatever their variant' and that suggests a cross-variant need is legal but its run folder is not said."
+  },
+  {
+   "quote": "`evaluate` ... `binary` and `binary_sha256` are copied from the `results.json` it replaces ... `context[\"binary\"]` is `Path(binary)`, or None.",
+   "reading_a": "If the old results.json is not JSON or lacks the field, both are null and the evaluators run with binary None.",
+   "reading_b": "A results.json that is not valid JSON is a usage error exit 2 (as in control mode), not a null."
+  }
+ ],
+ "q6_not_doing": [
+  "I will not register any key: tools/f17_keys/09a.py holds KEYS = {} and the key-format docstring only; no evaluator, no chain key (ticket 09f), no effect key.",
+  "I will not edit tools/f16_check.py, tools/f16_keys/*, tools/run_checked.py, tools/gpu_lock.py or any source under src/: they are anchors to read only.",
+  "I will not edit tests/CMakeLists.txt, cmake/App.cmake or CMakeLists.txt (ticket 02 owns the glob and helpers); tests/f17/09a.cmake gets the one f17_add_python line and no doctest registration (no f17_09a_doctest).",
+  "I will not carry over F16 features the ticket drops: KINDS, ACTIVATES, pending state, kind/scene/gated/threshold fields, --report-only, --family, --signal, --extra, --validate, --expect, plan.json, manifest.json, summary.md, the per-capture folder 'family-apple9', the one-line burst allowance (every archive-miss line is allowed instead and counted).",
+  "I will not add a threshold field to a key, interpret a threshold value, or write a threshold into the runner.",
+  "I will not wrap f17_check.py in gpu_lock.py or heavy_lock.py, and I will not run {APP} or any GPU process; the unit tests use F16_GPU_LOCK_FILE and F16_GPU_LOCK_PS_FILE and a fake Python application.",
+  "I will not add an option that turns an archive miss into a failure (ticket 92b's archive keys judge hits and misses).",
+  "I will not delete anything: a stale out folder is renamed to <out>.stale-<k>.",
+  "I will not write into tools/f17_keys/ from a test (fixture key modules live in <tmp>/keys, passed with --keys-dir) and I will not lower or reword a test that passes against the stub.",
+  "I will not write the launch-argument checker (ticket 09c), the smoke at merge (ticket 09b), the generated threshold file (ticket 00b), runs under the validation layers (ticket 94) or anything for the F16 closure.",
+  "I will not retry a failed process and will not stop 'run' after a failed capture (every planned process runs once; only GpuBusy ends it).",
+  "I will not import numpy at module level in tools/f17_check.py (readers are stdlib only) and will not test the 'needs numpy: start the runner with {NPY}' message with the real interpreter line (the text {NPY} is literal)."
+ ],
+ "q7_stops": [
+  "Step 1: f17_registry.load does not return the callables of a key dict unchanged (the registry of ticket 02 cannot carry an evaluator): stop and report.",
+  "Step 1: any test passes against the stub (it asserts nothing the code must produce): rewrite the test, never lower the count of 21.",
+  "Step 2: a key module already in tools/f17_keys/ is refused by validate_spec or validate_registry: report the key and the reason; do not loosen the rule.",
+  "Step 3: the header written at src/renderer/offline_reference.cpp (the twelfth anchor, out<<\"PF\\n\"<<w<<' '<<h<<\"\\n-1.0\\n\") differs from the one in Contracts (PF, '<w> <h>', -1.0).",
+  "Step 4: run_checked fails every run of the fake application for a reason that is not in the test: print the failures list of its status, make the fake print what run_checked requires, never change the runner to hide it.",
+  "Step 5: evaluate needs a field that run did not store in the key folders: store nothing new, report it.",
+  "Any step: a test that touches a real GPU lock file, the real process list or a GPU process, or a sequence of the red/green counts (FAILED 21/10/9/1/OK) that differs from the ticket's numbers: stop and report the actual line before continuing (an intermittent result is never a pass)."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The four files of owns.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "test_09a_plan_starts_no_process, failing by value; FAILED 21, as the key.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "FAILED 21/10/9/1/OK and the plan line match the steps; the writer build and ctest form are resolved values of conventions.md.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "How the test file imports f17_check under -I was not stated (the runner's sys.path rule was stated for the runner only).",
+   "fix": "Contracts, unit tests: 'The test file inserts the absolute path of `tools/` at the front of `sys.path`, imports `f17_check` and calls `main` in process, except test_09a_key_module_may_import_a_sibling_tool ...'; runner: 'At import time, before its own imports of `run_checked`, `gpu_lock` and `f17_registry` (so before any `load`, in every mode), the runner inserts ...'."
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "The path is defined (tools/f17_thresholds.json) and no option is used; a missing test of the file is coverage, not an undefined symbol. The path is now REPO-based with q5[4].",
+   "fix": null
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The base class of RegistryError was defined nowhere (no test result depends on it).",
+   "fix": "Key format: '`RegistryError(\"key <name>: <reason>\")` (`class RegistryError(Exception)`, neither a `ValueError` nor a `RuntimeError`)'."
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Name, interpreter line and mode of the fake application were not stated.",
+   "fix": "'an executable Python script the test writes into the temporary folder (`<tmp>/fakeapp`, first line `#!` followed by `sys.executable`, mode `0o755`)'."
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether the fake creates the sequence folder and what it does with --report/--capture were open (no test uses those outputs).",
+   "fix": "'(creating that folder; as many files as its own option `--fake-frames` says; every other option, `--report` and `--capture` included, is ignored)'."
+  },
+  {
+   "item": "q4[5]",
+   "defect": false,
+   "severity": null,
+   "why": "No key-name rule is used by the ticket: the folder is OUT/K with K the dict key ('For key K and output root OUT, the main run is [binary, *argv, *outputs(OUT/K)]').",
+   "fix": null
+  },
+  {
+   "item": "q4[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Which key and which unknown field are reported first was open (the tests have one broken key each).",
+   "fix": "validate_spec order: '... `no negative control`. Every mode checks the loaded keys in name order and reports the first key that fails; of several unknown fields the first in the spec's own order is named.'"
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The value of context['repo'] and whether context['out'] is absolute were not stated.",
+   "fix": "Evaluator contract: '(`out` the absolute `--out`, `repo` = `REPO`, the repository root)'."
+  },
+  {
+   "item": "q4[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "archive_misses and written_bytes of a key without folder or log were not stated.",
+   "fix": "'`archive_misses` (0 when that log does not exist)'; '`written_bytes` ... (0 when the folder does not exist; ...)'."
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (02 or 00b), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (02 or 00b), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (02 or 00b), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (02 or 00b), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (02 or 00b), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q4b[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in the text of a blocked_by ticket (02 or 00b), as the reader states.",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the text: 'Every line that comes with exit 2 or 4 (..., `GPU busy: …`, `refusing to start …`) goes to stderr, exactly as written, with no prefix.' The two lines are distinct.",
+   "fix": null
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "In process the test's sys.path and sys.modules already hold tools/ and f17_registry (the test imported f17_check), so the mutant 'load the key modules without tools/ on sys.path' passes the test as written: a wrong implementation passes.",
+   "fix": "test_09a_key_module_may_import_a_sibling_tool runs the script as a child: 'subprocess.run([sys.executable, \"-I\", \"tools/f17_check.py\", \"plan\", \"--keys-dir\", <tmp>/keys], cwd=REPO, capture_output=True, text=True)' and asserts exit 0 and the KEY line in the child's stdout; f17_check.py (stub too) ends with the __main__ line; the mutant text now says 'the child plan exits non-zero without its KEY line'. Count unchanged (21)."
+  },
+  {
+   "item": "q5[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the text: '`validate_registry(keys)`, which every mode calls' and RegistryError 'which every mode turns into exit 2': control mode loads and validates the registry too.",
+   "fix": null
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The place of registry, selection and thresholds errors relative to the stale move was open (no test result differs).",
+   "fix": "run: 'after the registry load and checks, the selection (`unknown key`) and the thresholds file (an exit 2 of any of them moves nothing), in this order: ...'."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Whether the default --out is REPO-based and whether paths are made absolute in every mode was open (plan output only).",
+   "fix": "plan: 'the default of `--out` is `REPO / \"build/f17-check\"`, and in every mode `main` makes the path options absolute (the rule of `run` below) before the mode runs'; thresholds read from `REPO / \"tools/f17_thresholds.json\"`."
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the text: 'For key K and output root OUT, the main run is [binary, *argv, *outputs(OUT/K)]': the raw name; F16's key_dir is not cited for folders, and ticket 93b reads DIR/r<k>/<key>/control-dof-off.",
+   "fix": null
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'device control' was not defined; the test of plan already requires a CONTROL line for a process control, and no quoted byte sum has a process control with linear or sequence output (only 09f's, outputs none).",
+   "fix": "Key format: 'A *device control* is every entry of `controls`, capture or process: each starts one process, and `runs`, the `CONTROL` lines, the run order and the evaluator-control name check count both kinds.'"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Which reason a capture-failed key carries when several runs fail was open.",
+   "fix": "'<from the first failed run in run order (main run, then its capture controls in `controls` order): its run_checked failures joined by \"; \", or its sequence reason; else \"needed key <n> capture-failed\" (first in name order); ...>'."
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Excluded for OSError by the state rule (capture-failed names 'the main run or a capture control' only), but a missing status file of a process control in evaluate was open.",
+   "fix": "evaluate: 'a process control's `fails_gate` is its `passed` (false when its status file is missing)'."
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Control tokens naming a runner-added option were not refused, so a built command could hold an option twice (no key does; no test).",
+   "fix": "'control tokens that name one of the four options the runner adds are refused with `control <c> holds <option>: the runner adds it`', placed in the validate_spec order after the two 'holds … twice' reasons."
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Path or str elements of sequence_files were open.",
+   "fix": "'`sequence_files(folder) -> list` returns the `pathlib.Path` objects `folder/sequence/frame-*.pfm` sorted by name.'"
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Text or parsed comparison of the JSON list was open (compact separators would pass one and fail the other).",
+   "fix": "plan: 'A `<JSON list>` is `json.dumps(list)` with its default arguments; a test compares `json.loads` of the text after the prefix'; the test 'holds, parsed with `json.loads`, exactly the list'."
+  },
+  {
+   "item": "q5[12]",
+   "defect": false,
+   "severity": null,
+   "why": "Resolved by conventions.md 'Commands in tickets' (build with tools/f16_build.sh f16-writer, ctest form); a Python-only ticket registers f17_<id>_python only (ticket 02).",
+   "fix": null
+  },
+  {
+   "item": "q5[13]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the text: 'The keys named by `needs` of a selected key are added' (no variant filter) and validate_registry looks needs up 'among ALL loaded keys, whatever their variant'; the folder is OUT/<name>.",
+   "fix": null
+  },
+  {
+   "item": "q5[14]",
+   "defect": true,
+   "severity": "minor",
+   "why": "binary/binary_sha256 when the replaced results.json is not JSON or lacks the field was open.",
+   "fix": "evaluate: '(null when there is none, when it is not JSON or when it lacks the field)'."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with the key and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The six stops of the key were found in their steps.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 16 minor fixed"
+}

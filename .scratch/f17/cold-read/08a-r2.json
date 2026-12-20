@@ -1,0 +1,328 @@
+{
+ "id": "08a",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "src/renderer/post/post_fixtures.h",
+  "shaders/post_fixture.metal",
+  "tests/f17/test_post_fixtures.cpp",
+  "tests/f17/08a_fixture_points.json",
+  "tests/f17/08a.cmake"
+ ],
+ "q2_first_red_test": "All fourteen doctest cases are written in step 1; I write case 1 first, 'F17 08a: impulse is one pixel at the centre' (impulse 1920x1080, flags 0: count of pixels with a non-zero component is 1, pixel (960, 540) is (1024, 512, 256), channel sums 1024/512/256). It fails by value against the stub because postFixtureColor returns grey(0): the count is 0 instead of 1, and (960, 540) is (0, 0, 0). The ticket's red run is `test cases: 14 | 1 passed | 13 failed`; the one case that passes on the stubs is case 9 (ids 0 and 7 are black, at infinity, still), cases 8, 11, 12, 13 and 14 fail on zeros or on a missing shader file read as empty text.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Tests and stubs (red)",
+   "command": "build first with `tools/f16_build.sh f16-writer` (this command is in conventions.md, not in the step, which says only 'builds'), then `build/f16-writer/tests/phosphor_tests -tc=\"F17 08a:*\"`",
+   "prints": "[doctest] test cases: 14 | 1 passed | 13 failed (red by value; only case 9 passes)"
+  },
+  {
+   "step": "Step 2 — Impulse, edge, the shift flag, unknown ids",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 08a:*\" (after the writer build). The stop condition 'case 1 needs more than 2 s' has no stated way to measure it; I would use doctest's duration option -d, which the ticket does not name.",
+   "prints": "test cases: 14 | 4 passed | 10 failed (cases 1, 2, 8, 9)"
+  },
+  {
+   "step": "Step 3 — Focus-chart",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 7 passed | 7 failed (cases 3, 4, 10 added)"
+  },
+  {
+   "step": "Step 4 — Motion-bars and gamut-chart",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 10 passed | 4 failed (cases 5, 6, 7 added; 11, 12, 13, 14 fail)"
+  },
+  {
+   "step": "Step 5 — The sweep",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 08a:*\"",
+   "prints": "test cases: 14 | 13 passed | 1 failed (cases 12, 13, 14 added; only the sites case 11 fails)"
+  },
+  {
+   "step": "Step 6 — The kernel",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 08a:*\"; then `ctest --test-dir build/f16-writer -R \"^f17_08a_msl_fixture$\"` (form from conventions.md; the step names the ctest but gives no command line); then the writer build `tools/f16_build.sh f16-writer` (it prints the path of its log)",
+   "prints": "test cases: 14 | 14 passed; ctest f17_08a_msl_fixture passes (header and kernel compiled as MSL with -fsyntax-only -Wall -Werror); the writer build succeeds, with shaders/post_fixture.metal compiled into the shader library"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_08a_doctest$\"; build/f16-writer/tests/phosphor_tests (no -tc filter, the whole binary); ctest --test-dir build/f16-writer -R \"^f17_08a_msl_fixture$\"; tools/f16_build.sh f16-writer",
+   "prints": "f17_08a_doctest passes (14 passed); the whole run reports 0 failed (no number of cases is stated); f17_08a_msl_fixture passes; the writer build succeeds. No device command: the kernel first runs in ticket 08b."
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [
+  "POST_FN, post_f2 (members x, y), post_f3 (members x, y, z), assignable in C++ and in MSL — ticket 05",
+  "the include lines renderer/post/post_prelude.h and renderer/post/post_common_math.h, and the first lines of an F17 .metal file (two using-directives after the includes) — ticket 05",
+  "GPUPostChainParams with the fields outputWidth, outputHeight, renderWidth, renderHeight (u32) and nearPlane (float), and the header renderer/post/post_chain_layout.h — ticket 04",
+  "f17_add_doctest(<id> <source>...) (registers ctest f17_08a_doctest, sources relative to tests/f17/) and f17_add_msl(<id> <stem> <file>) (registers ctest f17_08a_msl_fixture), and the glob that includes tests/f17/*.cmake — ticket 02"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "Write `postFixtureColor` for `IMPULSE` and `EDGE` with the flag, `postFixtureDistance` and `postFixtureDepth` for these two ids.",
+   "reading_a": "Write the distance branches of IMPULSE and EDGE only (6 m), and postFixtureDepth as the one general formula nearPlane / distance (0 when the distance is 0); the focus-chart distances wait for step 3, so cases 4 and 10 stay red and the green is 4 passed / 10 failed.",
+   "reading_b": "Write the distance of every id at once, since the depth formula is general; cases 4 and 10 test only distances and depths, so they pass in step 2 and the printed count is 6 passed / 8 failed, not the 4 / 10 the step states."
+  },
+  {
+   "quote": "counts are non-overlapping occurrences, as `countOf` of the same anchor file: `kernel void post_fixture(` 1, `postFixtureColor(` 1, `postFixtureDepth(` 1, `postFixtureMotion(` 1",
+   "reading_a": "The anchor's countOf counts raw text, comments included, so the shader's comments must not contain any of the counted strings (for example a header comment naming `postFixtureColor(`).",
+   "reading_b": "The counts are of code only (comments stripped, like the stripNonCode of the same anchor file), so comments are free."
+  },
+  {
+   "quote": "components below -0.0225 -> at least 64 (case 7); the four bounds are the ones the grading reference (ticket 40) checks",
+   "reading_a": "Compare the float component with the double literal -0.0225: row 7, column 6 (-0.0225000009) is counted, as in the quoted python command, which gives 136800.",
+   "reading_b": "Compare with the float literal -0.0225f (0.0225000009): that column is not counted and the class count drops; the case still passes with 'at least 64', but the number differs from the quoted one."
+  },
+  {
+   "quote": "a literal 0 exactly, any other within a relative tolerance of 1e-6",
+   "reading_a": "Relative to the literal: |value - literal| <= 1e-6 * |literal|; 'literal 0' is read from the JSON number.",
+   "reading_b": "Relative to the computed value (|value - literal| <= 1e-6 * |value|); for the 33 points of the file the two agree, but the ticket does not say which."
+  },
+  {
+   "quote": "`x` is first replaced by `x + 1`, and every formula of the row uses the replaced value ... With `POST_FIXTURE_FLAG_SHIFT` the whole sweep moves one pixel to the left like every other fixture.",
+   "reading_a": "Only the colour moves: postFixtureDistance, postFixtureDepth and postFixtureMotion have no flags parameter, and the kernel passes params.flags only to postFixtureColor, so a shifted frame has an unshifted depth.",
+   "reading_b": "The whole fixture moves, depth included; this would need a flags parameter on the distance and depth functions, which the signatures of section A and the kernel body forbid."
+  },
+  {
+   "quote": "A count a later ticket's green quotes is printed with `MESSAGE(...)` (conventions R12) versus 'the tests assert \"at least 64\", not the counts'",
+   "reading_a": "This ticket prints no count: the tests assert only the bounds and the literals of the cases.",
+   "reading_b": "The lit-pixel count of the sweep (120) and the four gamut class counts are printed with MESSAGE so that a later green can quote them; the ticket does not say whether any later ticket does."
+  }
+ ],
+ "q6_not_doing": [
+  "I do not edit tests/CMakeLists.txt or write an add_test by hand for the doctest or the MSL probe: both go through the helpers of ticket 02 (f17_add_doctest, f17_add_msl)",
+  "I do not edit post_prelude.h, post_common_math.h, post_chain_layout.h, shaders/post_common.metal or gpu_types.h (tickets 05, 04): a missing member of post_f2 or post_f3 is a stop, not a local patch",
+  "I do not write the fixture pass, its textures or pipeline, the host that dispatches the kernel, or the GPUPostFixtureParams upload (ticket 08b); I do not assert that the ids equal the PostFixture enumerators (ticket 08b), and I do not add the --post-fixture option or its seven words (ticket 03a)",
+  "I do not write tools/f17_fixtures.py or any Python (ticket 08d); I do not compute the expected values of the points file or of any case by calling the functions under test, and I do not edit the points file to make a case pass",
+  "I do not run the application, a GPU process, or any gate (the kernel first runs on the device in ticket 08b), and I do not run scripts under tools/ other than the writer build",
+  "I do not write the bloom windows around the impulses (tickets 10, 15), nor the grading reference thresholds of the gamut chart (ticket 40); the test asserts 'at least 64', not the counts",
+  "I do not use a program-scope array in the header (rows selected with if), do not loop over the 64 impulses (the sweep is per pixel), do not shrink the 1920x1080 image of case 1, and do not fork the code per language (one header for C++ and MSL)",
+  "I do not multiply the fixture colour by the scene exposure (it is pre-exposed radiance with exposure 1), and I do not tick anything in docs/ROADMAP.md"
+ ],
+ "q7_stops": [
+  "post_prelude.h is absent, or its C++ post_f3 has no assignable members x, y, z or post_f2 no x, y (ticket 05 differs from its contract); likewise post_chain_layout.h lacks GPUPostChainParams or its fields, or the helpers f17_add_doctest / f17_add_msl do not exist (a blocked_by ticket is not merged)",
+  "the step-1 red run does not print `test cases: 14 | 1 passed | 13 failed`, in particular a second case passes against the stubs (report which case asserts nothing a stub fails)",
+  "a step's green line differs from the stated counts (4 / 10, 7 / 7, 10 / 4, 13 / 1, 14 / 0) after I have written only that step's branches",
+  "step 2: case 1 (loop over 2073600 pixels) takes more than 2 s in the writer build; I report the time and do not shrink the image",
+  "step 3: a literal of case 3, 4 or 10 disagrees with the cell table of section A (the ticket contradicts itself); I report the pixel",
+  "step 4: case 7 passes only when one of its bounds is moved",
+  "step 5: case 14 fails on a point while the case of that fixture (1 to 13) passes (the points file and section A disagree); I report the point and do not edit the file",
+  "step 6: the Metal compiler rejects post_fixtures.h or the kernel, or f17_08a_msl_fixture fails, or the writer build breaks on shaders/post_fixture.metal; I print the line and message and fix the header for both languages",
+  "any other test of the whole phosphor_tests run fails, or the writer build fails, in a way I cannot tie to my own files"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "The five files of owns, as the key states.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "Case 1, red by value (0 lit pixels instead of 1), red line '14 | 1 passed | 13 failed', as the key states.",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "why": "Matches the ticket; the build command is resolved by conventions.md 'Commands in tickets'.",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "why": "The green line matches; the duration of the 2 s stop was unstated but the reader's choice (doctest -d) is the only measurement doctest offers per case.",
+   "fix": "Step 2 stop: 'as printed by {TESTS} -tc=\"F17 08a: impulse is one pixel at the centre\" -d (doctest's -d prints the duration of each case)' (doctest v2.5.3 of tests/CMakeLists.txt parses 'duration'/'d')."
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "why": "Matches the stated green line.",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "why": "Matches the stated green line.",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "why": "Matches the stated green line.",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": false,
+   "why": "Matches the ticket; the ctest and build commands are resolved by conventions.md.",
+   "fix": null
+  },
+  {
+   "item": "q3[6]",
+   "defect": false,
+   "why": "Matches the Done when and the key ('the whole {TESTS} → 0 failed' states no count).",
+   "fix": null
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (ticket 05, Contracts).",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (ticket 05, the first lines of an F17 .metal file).",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (ticket 04, layout table).",
+   "fix": null
+  },
+  {
+   "item": "q4b[3]",
+   "defect": false,
+   "why": "Defined in the text of a blocked_by ticket (ticket 02 helpers).",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": false,
+   "why": "Reading b is excluded by 'postFixtureDistance and postFixtureDepth for these two ids' (Step 2) and Step 3 'Write the focus-chart branches of the colour and the distance', and the stated '4 passed | 10 failed'.",
+   "fix": null
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "why": "countOf on the raw text or after the anchor file's stripNonCode were both plausible; stripping removes the preprocessor line, so the '#include \"renderer/post/post_fixtures.h\"' count would be 0 with correct code.",
+   "fix": "Case 11: 'counts are non-overlapping occurrences in the raw text, comments included and nothing stripped (the #include line is one of the counts), as countOf of the same anchor file'."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "why": "Double or float bounds give different code and different class counts (a double -0.0225 counts the components equal to the float -0.0225000009, a float bound does not), although both pass 'at least 64'.",
+   "fix": "Case 7: 'The four bounds are the double literals -0.0225, 0.01125, 2.88 (no f suffix: the float component is promoted), as in the command of section D'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "Relative to the literal or to the value: different code; ticket 08d already uses abs(value - literal) <= 1e-6 * abs(literal) on the same file.",
+   "fix": "Section C: 'relative to the literal: |value - literal| <= 1e-6 * |literal| (the form ticket 08d uses)'; Step 1 preamble (gamut values) and case 14 say the same."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "why": "Reading b is excluded by the signatures of section A (no flags on distance, depth, motion) and the kernel body, as the reader notes.",
+   "fix": "Clarity: the sweep sentence now ends 'like every other fixture (its colour: distance, depth and motion take no flags and do not move)'."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "why": "Conventions R12 (MESSAGE for counts a later green quotes) left it open whether this ticket prints its counts: different code.",
+   "fix": "Step 1: 'The cases print no count with MESSAGE: conventions R12 applies to a count a later ticket's green quotes, and no ticket quotes a count of this one' (grep of the tickets: none quotes a MESSAGE of 08a)."
+  },
+  {
+   "item": "q6[0]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[1]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[2]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[3]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[4]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[5]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[6]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q6[7]",
+   "defect": false,
+   "why": "Consistent with owns, Contracts and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q7[0]",
+   "defect": false,
+   "why": "Key stop 'prelude vector without members' (plus blockers absent, inferred).",
+   "fix": null
+  },
+  {
+   "item": "q7[1]",
+   "defect": false,
+   "why": "Key stop 'a second case green on the stubs'.",
+   "fix": null
+  },
+  {
+   "item": "q7[2]",
+   "defect": false,
+   "why": "Extra: the stated green lines per step.",
+   "fix": null
+  },
+  {
+   "item": "q7[3]",
+   "defect": false,
+   "why": "Key stop 'a slow loop'.",
+   "fix": null
+  },
+  {
+   "item": "q7[4]",
+   "defect": false,
+   "why": "Key stop 'a contradiction between the table and a literal'.",
+   "fix": null
+  },
+  {
+   "item": "q7[5]",
+   "defect": false,
+   "why": "Key stop 'a bound that must move'.",
+   "fix": null
+  },
+  {
+   "item": "q7[6]",
+   "defect": false,
+   "why": "Key stop 'a point of the file that disagrees with section A'.",
+   "fix": null
+  },
+  {
+   "item": "q7[7]",
+   "defect": false,
+   "why": "Key stop 'MSL rejection of the header'.",
+   "fix": null
+  },
+  {
+   "item": "q7[8]",
+   "defect": false,
+   "why": "Extra prudence; consistent with 'the whole {TESTS} → 0 failed'.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 4 defects fixed"
+}

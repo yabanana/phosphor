@@ -1,0 +1,27 @@
+{
+ "phase": {
+  "id": "F17",
+  "title": "F17 — Cinematic post-processing",
+  "summary": "Roadmap phase F17 of the Phosphor renderer (native Metal 4, Apple silicon): energy-based bloom with lens dirt, depth of field with a physical bokeh, object and camera motion blur, colour grading with a 3D LUT plus film grain, chromatic aberration and vignette, and the fusion of compatible passes into one kernel. Exit criterion of the roadmap: the whole post chain within 2 ms on T0 including MetalFX (T0 is not available: measured on the M5 Max, physical T0 certification stays pending). Planning only until F16 is merged: no F17 product code is written before that.",
+  "roadmap_tasks": ["F17.1", "F17.2", "F17.3", "F17.4", "F17.5"]
+ },
+ "decisions_file": "decisions.md",
+ "epics": [
+  {"id": "F17.P", "title": "Planning (part A)",
+   "summary": "Everything that must exist before a writer agent receives a ticket: the code map, the audit of inherited limits, primary-source research, the decision register, the spec, the review and cold-read rounds, the owner batch and the device spikes."},
+  {"id": "F17.0", "title": "Foundations",
+   "summary": "Harness, registries without shared lines, frozen baselines, layouts and options, the post validation bench, the accumulation reference (ground truth for depth of field and motion blur) and the identity scaffold of the post chain. Every later ticket builds on these contracts."},
+  {"id": "F17.1", "title": "Bloom",
+   "summary": "Roadmap F17.1: energy-based bloom (no threshold, normalised kernels, energy-conserving composite) and a separate lens-dirt term."},
+  {"id": "F17.2", "title": "Depth of field",
+   "summary": "Roadmap F17.2: signed circle of confusion from a thin-lens camera, near and far layers, bounded gather with a physical aperture shape, checked against a lens-sampled accumulation reference."},
+  {"id": "F17.3", "title": "Motion blur",
+   "summary": "Roadmap F17.3: object and camera motion blur from the velocity target with a declared shutter, depth-aware reconstruction, no trail from stale history, checked against a time-sampled accumulation reference."},
+  {"id": "F17.4", "title": "Colour grading and lens effects",
+   "summary": "Roadmap F17.4: colour grading through a 3D LUT with a defined input space and range, seeded film grain, chromatic aberration and vignette, coherent between SDR and EDR output."},
+  {"id": "F17.5", "title": "Fused passes",
+   "summary": "Roadmap F17.5 (rule O1): fuse compatible pure operators into one kernel only where an end-to-end measurement against the explicit chain shows a benefit, with the equivalence tolerance fixed before measuring."},
+  {"id": "F17.9", "title": "Corpus, costs, battery, closure",
+   "summary": "Absence and identity with post off, the forced-Apple9 matrix, the pipeline inventory and archive, costs and the 2 ms budget, the generated battery manifest, the residue audit and the handoff."}
+ ]
+}

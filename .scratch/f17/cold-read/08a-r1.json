@@ -1,0 +1,401 @@
+{
+ "id": "08a",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tests/f17/08a.cmake",
+  "tests/f17/08a_fixture_points.json",
+  "tests/f17/test_post_fixtures.cpp",
+  "src/renderer/post/post_fixtures.h",
+  "shaders/post_fixture.metal"
+ ],
+ "q2_first_red_test": "All fourteen L1 cases are written together in Step 1 (tests/f17/test_post_fixtures.cpp, registered by tests/f17/08a.cmake) against a post_fixtures.h whose five functions are zero stubs. The first case I read and run is 'F17 08a: impulse is one pixel at the centre' (case 1): the loop over the 1920x1080 image counts 0 pixels with a non-zero component, not 1, and pixel (960, 540) is grey(0), not (1024, 512, 256), because postFixtureColor is a stub that returns grey(0). The expected red line is 'test cases: 14 | 1 passed | 13 failed'; only case 9 (ids 0 and 7 are black, at infinity, still) passes on the stubs. Cases 12, 13 and 14 fail by value (0 lit pixels, 0 points equal). Case 11 (sites) fails only because shaders/post_fixture.metal does not exist yet (REQUIRE on the open file), not by value.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Tests and stubs (red)",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "[doctest] test cases: 14 | 1 passed | 13 failed (stated). Build of the writer build first: command not stated in this ticket."
+  },
+  {
+   "step": "Step 2 — Impulse, edge, the shift flag, unknown ids",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "Green is only 'cases 1, 2, 8 and 9 pass'. The totals line is not stated; derived by me: 14 | 4 passed | 10 failed. Case 1 must take at most 2 s (stated as a stop condition)."
+  },
+  {
+   "step": "Step 3 — Focus-chart",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "Green is only 'cases 3, 4 and 10 pass'. Totals line not stated; derived by me: 14 | 7 passed | 7 failed."
+  },
+  {
+   "step": "Step 4 — Motion-bars and gamut-chart",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "10 passed and 4 failed (stated; the four failures are cases 11, 12, 13, 14)."
+  },
+  {
+   "step": "Step 5 — The sweep",
+   "command": "{TESTS} -tc=\"F17 08a:*\"",
+   "prints": "13 passed and 1 failed (stated; the failure is the sites case, 11)."
+  },
+  {
+   "step": "Step 6 — The kernel",
+   "command": "{TESTS} -tc=\"F17 08a:*\"; ctest f17_08a_msl_fixture (the ctest invocation is not written in this ticket; I take ctest --test-dir <writer build> -R \"^f17_08a_\" from ticket 02)",
+   "prints": "'test cases: 14 | 14 passed' (stated); ctest f17_08a_msl_fixture passes (stated); the sentence 'the writer build still builds its shader library' has no command and no printed line (not stated)."
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_08a_doctest; {TESTS} (no filter); ctest f17_08a_msl_fixture; the shader-library build of the writer build",
+   "prints": "14 passed for the filter; '0 failed' for the whole {TESTS} (stated); the two ctests pass; the shader library build has no command and no expected output stated."
+  }
+ ],
+ "q4_missing_symbols": [
+  "src/renderer/post/post_prelude.h (POST_FN, post_f2, post_f3), shaders/post_common.metal, src/renderer/post/post_common_math.h: ticket 05, not in the tree I can read (src/renderer/post/ does not exist yet). I rely on the contract text of ticket 05 only.",
+  "src/renderer/post/post_chain_layout.h with GPUPostChainParams (outputWidth, outputHeight, renderWidth, renderHeight, nearPlane): ticket 04, not in the tree. The five field names I checked only in the table of ticket 04.",
+  "The helpers f17_add_doctest(<id> <source>...) and f17_add_msl(<id> <stem> <file>) and the whole directory tests/f17/: ticket 02, not in tests/CMakeLists.txt yet. Only the text of ticket 02 defines them.",
+  "How to construct a post_f2 with the value (24, 8) so that the same source compiles as C++ and as MSL. The ticket gives postFixtureRgb for post_f3 only; ticket 05 says the C++ vector types are structs with public members x, y, z, w and operators, and mentions no constructor, no aggregate-initialisation rule and no make helper. I would assign .x and .y on a local, but no named helper exists for post_f2.",
+  "`grey(v)` is a notation (= postFixtureRgb(v, v, v)), not a symbol of any header. The test needs a local helper for it; the header does not say whether postFixture* may use a private one.",
+  "Behaviour of postFixtureColor for FOCUS_CHART and GAMUT_CHART when POST_FIXTURE_FLAG_SHIFT makes x equal to width (the last pixel column): c = (x*4)/width is 4 (no cell row in the table) and c = (x*16)/width is 16 (1u << 16 is outside the stated 'c = 0 ... 15' range). The ticket defines no value for these.",
+  "The command that builds the writer build and its shader library, and the path that {TESTS} resolves to: they are named in Done when / conventions only by placeholder or by sentence ('the shader library builds (writer, L0 and L1)'), with no argv.",
+  "The exact ctest argv for Done when ('ctest f17_08a_doctest passes', 'ctest f17_08a_msl_fixture'): not written in this ticket (ticket 02 gives ctest --test-dir <writer build> -R \"^f17_02_\" for itself)."
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "depths with `nearPlane = 0.05f` at the same pixels: 0.0083333, 0.0166667, 0.0083333, 0, 0.0333333, 0.0166667, 0.025, 0.0166667 (tolerance 1e-7)  [also case 10: 'is 0.0083333 (tolerance 1e-7)']",
+   "reading_a": "absolute tolerance 1e-7: |0.00833333377 - 0.0083333| = 3.4e-8 passes; every listed depth passes",
+   "reading_b": "relative tolerance 1e-7 (the other tolerance of the ticket, 1e-6, is relative): the 7-digit literal 0.0083333 is 4e-6 off in relative terms, so every non-zero depth fails and the test could never pass with correct code"
+  },
+  {
+   "quote": "Write the fourteen cases of the JSON block, numbered below in the order they are described (the JSON block lists the three new ones before the sites case).",
+   "reading_a": "case N of the numbered list is the N-th name of the JSON block; then case 11 would be the impulse-sweep case and case 14 the sites case, which contradicts the list ('11. sites', '12. impulse-sweep')",
+   "reading_b": "the numbers follow the step list and I derive the name of each by content (case 11 = 'the kernel calls the three shared functions...', 12 = 'impulse-sweep holds 64 impulses...', 13 = 'at least 87 columns or 88 rows apart', 14 = 'the exported sample points equal the functions'); this is what I would do, but the ticket states no table of number to doctest name"
+  },
+  {
+   "quote": "its `static_assert(sizeof(GPUPostFixtureParams) == 16)` under C++  /  struct GPUPostFixtureParams { ... };   // 16 bytes; static_assert in C++",
+   "reading_a": "write a raw static_assert inside #ifndef __METAL_VERSION__",
+   "reading_b": "use the PHOSPHOR_STATIC_ASSERT(cond, msg) macro of gpu_types.h (empty under MSL, static_assert under C++), as every other layout does; the two have different text and the ticket does not choose"
+  },
+  {
+   "quote": "5. motion-bars 1920x1080: ... motion at (0, 0), (959, 539) and (1919, 1079) is (24, 8); distance 6 at the same three pixels.   (test id: 'motion-bars colour, constant motion and depth')",
+   "reading_a": "the case asserts colour, motion and distance only, as the text lists",
+   "reading_b": "the test id says 'depth', so the case should also assert postFixtureDepth(..., 0.05f) = 0.00833333377 at the three pixels; the ticket gives no literal or tolerance for it"
+  },
+  {
+   "quote": "`postFixtureColor`: when `flags & POST_FIXTURE_FLAG_SHIFT` is not zero, `x` is first replaced by `x + 1`.",
+   "reading_a": "the replaced x is used in every formula of the row, including the cell selection c = (x*4)/width and the gamut column c = (x*16)/width, so the pattern and the cell grid both move one pixel to the left",
+   "reading_b": "only the pattern inside a cell shifts and the cell boundaries stay put; with reading a the last column asks for a cell or a column that the tables do not define"
+  },
+  {
+   "quote": "Red: `{TESTS} -tc=\"F17 08a:*\"` builds and reports `test cases: 14 | 1 passed | 13 failed` (red by value: only case 9 passes on the stubs ...)",
+   "reading_a": "13 failed includes the sites case failing because shaders/post_fixture.metal does not exist (REQUIRE(in.good())), which is red by a missing file, not by value; I accept it",
+   "reading_b": "to keep every red case red by value I should create a placeholder shaders/post_fixture.metal in Step 1; but Step 6 says 'Write shaders/post_fixture.metal' and Step 1 lists no such file"
+  },
+  {
+   "quote": "the whole `{TESTS}` → 0 failed  /  Done when: ... the shader library builds (writer, L0 and L1)",
+   "reading_a": "the whole test binary of the writer build, including tests of other tickets, must report 0 failed; a failure outside 08a is not mine but still blocks 'done'",
+   "reading_b": "0 failed refers to the cases of this ticket and the rest is the orchestrator's concern; 'the shader library builds' is either the whole application target (every shaders/*.metal) or a metallib-only target; no command names which"
+  }
+ ],
+ "q6_not_doing": [
+  "I do not write tools/f17_fixtures.py or any numpy mirror (ticket 08d), and I do not make 08d's test pass or read its file.",
+  "I do not write the pass 'Post fixture', its textures, its pipeline request or its host file (ticket 08b), and I do not add the kernel to PipelineCache, to shaders/pipelines.mtl4-json, to variants.def or to any graph.",
+  "I do not add or parse the option --post-fixture, the PostFixture enumerators, or the corruption name fixture-shift in f17_names.h (ticket 03a); POST_FIXTURE_FLAG_SHIFT is only a flag bit of GPUPostFixtureParams.",
+  "I do not edit post_prelude.h, post_common_math.h, post_chain_layout.h, shaders/post_common.metal, tests/CMakeLists.txt, cmake/App.cmake, CMakeLists.txt, gpu_types.h or any file outside the five owned ones; if a header of 04 or 05 does not fit, I stop and report.",
+  "I do not edit tests/f17/08a_fixture_points.json to make a point pass (ticket 08d reads the same file); I do not compute points in the test, I read them.",
+  "I do not shrink the 1920x1080 image of case 1 if it is slow, and I do not fork the code per language (no second copy of a function, no #ifdef around logic).",
+  "I do not use a program-scope array (shader validation corrupts constant-array reads); rows are selected with if.",
+  "I do not multiply the fixture colour by a scene exposure: the colour is pre-exposed radiance with exposure 1.",
+  "I do not loop over the 64 impulses in postFixtureSweepWeight, and I do not apply the shift flag to distance, depth or motion.",
+  "I do not run the application, the kernel on a device, {APP}, a GPU process, or a script under tools/; I do not tick ROADMAP tasks, write docs/perf-log.md or docs/opt-log.md, or add the windows of the bloom runner around the sweep impulses (tickets 10 and 15).",
+  "I do not edit tests/f17/test_post_stage_stub_sites.cpp or any test of another ticket.",
+  "I do not add lens, dirt, bloom, DoF or motion-blur maths to the header: it holds the six fixtures only."
+ ],
+ "q7_stops": [
+  "Before starting: src/renderer/post/post_prelude.h, src/renderer/post/post_chain_layout.h, the helpers f17_add_doctest/f17_add_msl or the directory tests/f17 are absent from my base (tickets 05, 04, 02 not merged): I report and do not write replacements. (Inferred from blocked_by; the ticket has no explicit stop line for it.)",
+  "Step 1: post_f3 of the prelude has no assignable members x, y, z (ticket 05 differs from its contract).",
+  "Step 1: a second case passes against the stubs (the red line is not '14 | 1 passed | 13 failed'): a case that asserts nothing a stub fails; I report it.",
+  "Step 2: case 1 needs more than 2 s: I report the time and do not shrink the image.",
+  "Step 3: a literal of case 3, 4 or 10 disagrees with the cell table of section A (the ticket contradicts itself): I report the pixel.",
+  "Step 4: case 7 passes only when a bound is moved.",
+  "Step 5: case 14 fails on a point while the case of that fixture (1 ... 13) passes: the file and section A disagree; I report the point and do not edit the file.",
+  "Step 6: the Metal compiler rejects post_fixtures.h (or the kernel) in ctest f17_08a_msl_fixture: I print the line, fix the header for both languages and rerun the fourteen cases, never fork the code.",
+  "Any step: a tolerance or a literal of the ticket makes a correct implementation fail (for example the 1e-7 depth tolerance if it turns out to be relative): I stop and report instead of loosening it.",
+  "Done when: the whole {TESTS} reports a failure that is not one of my fourteen cases: I report it with the case name."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "why": "The five files of owns, as the key states.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "why": "Case 1 'impulse is one pixel at the centre', red by value with 'test cases: 14 | 1 passed | 13 failed', as the key states. The remark that case 11 is red by a missing file is triaged as q5[5].",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "why": "The red line is stated; the writer build command is resolved by conventions.md 'Commands in tickets' (resolved values added 2026-12-18: tools/f16_build.sh f16-writer).",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "why": "The reader's derived '14 | 4 passed | 10 failed' equals what the ticket implies; no mismatch with the key.",
+   "fix": "Step 2 Green now quotes it: 'cases 1, 2, 8 and 9 pass: {TESTS} -tc=\"F17 08a:*\" reports test cases: 14 | 4 passed | 10 failed'."
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "why": "The reader's derived '14 | 7 passed | 7 failed' equals what the ticket implies; no mismatch with the key.",
+   "fix": "Step 3 Green now quotes 'test cases: 14 | 7 passed | 7 failed'."
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "why": "Stated (10 passed, 4 failed).",
+   "fix": "Step 4 Green written as the doctest line 'test cases: 14 | 10 passed | 4 failed (the sites case 11, the sweep cases 12 and 13 and the points case 14)'; its Do now reads 'the motion-bars and gamut-chart branches of the colour and the distance' (case 5 asserts distance 6)."
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "why": "Stated (13 passed, 1 failed).",
+   "fix": "Step 5 Green written as 'test cases: 14 | 13 passed | 1 failed (the sites case 11)'."
+  },
+  {
+   "item": "q3[5]",
+   "defect": false,
+   "why": "The ctest invocation is resolved by conventions.md 'Commands in tickets' (ctest --test-dir build/f16-writer -R \"^<name>$\"); the shader-library build is the writer build, which compiles every shaders/*.metal (rule R9).",
+   "fix": "Step 6 Green: 'the writer build (conventions.md, \"Commands in tickets\") still succeeds: on macOS it compiles every shaders/*.metal, this file included, into the shader library (rule R9)'."
+  },
+  {
+   "item": "q3[6]",
+   "defect": false,
+   "why": "Same as q3[5]: ctest and build commands resolved by conventions.md; rule R9 says what the build compiles.",
+   "fix": "Done when: 'the writer build succeeds (it compiles every shaders/*.metal into the shader library, rule R9)'."
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "why": "Defined in the text of blocked_by ticket 05, Contracts: post_prelude.h (POST_FN, post_f2, post_f3), post_common_math.h and the first lines of shaders/post_common.metal.",
+   "fix": null
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "why": "Defined in the text of blocked_by ticket 04, layout table row GPUPostChainParams (56 bytes, fields outputWidth, outputHeight, renderWidth, renderHeight, nearPlane).",
+   "fix": null
+  },
+  {
+   "item": "q4[2]",
+   "defect": false,
+   "why": "Defined in the text of blocked_by ticket 02 (f17_add_doctest, f17_add_msl, tests/f17/); conventions.md R11 also names f17_add_msl(<id> <stem> <file>).",
+   "fix": null
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "why": "postFixtureMotion returns a post_f2, but no form valid in both languages built one (ticket 05 gives the C++ struct no constructor).",
+   "fix": "Section A declares 'post_f2 postFixtureXy(float x, float y); // assigns the two members (valid in both languages)'; Step 1 writes it complete and the motion stub returns 'postFixtureXy(0.0f, 0.0f)'; postFixtureMotion = 'postFixtureXy(24.0f, 8.0f)' for MOTION_BARS, else 'postFixtureXy(0.0f, 0.0f)'; the Step 1 stop also names post_f2 without members x, y."
+  },
+  {
+   "item": "q4[4]",
+   "defect": false,
+   "why": "Defined by the ticket as notation: '`grey(v)` means `postFixtureRgb(v, v, v)`' (section A); no function of that name is declared, the test may write a local helper.",
+   "fix": null
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "why": "With the shift flag at x = width - 1 the replaced x equals width: focus-chart cell column 4 and gamut column 16 are defined nowhere.",
+   "fix": "Section A: 'At the last column the replaced value equals width, past the last cell: there the focus-chart cell column and the gamut-chart column are clamped, if (c > 3u) c = 3u; and if (c > 15u) c = 15u;'. Case 3 adds '(1919, 0) with the flag is grey(1)' (python3 -I ... -> '4 3 0 1'), case 6 adds '(1279, 0) with the flag is grey(46.08); without the clamp 92.16' (python3 -I ... -> '16 15 46.0800018 92.1600037'). Both fail on the stubs, and the case mutants are unchanged."
+  },
+  {
+   "item": "q4[6]",
+   "defect": false,
+   "why": "Placeholder resolved by conventions.md 'Commands in tickets' (resolved values added after the reader ran).",
+   "fix": null
+  },
+  {
+   "item": "q4[7]",
+   "defect": false,
+   "why": "Resolved by conventions.md 'Commands in tickets': ctest --test-dir build/f16-writer -R \"^<name>$\".",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "why": "'(tolerance 1e-7)' did not say absolute; read as relative, the seven-digit literals are up to 4.05e-6 off and correct code fails.",
+   "fix": "Step 1: 'depths with an absolute tolerance of 1e-7'; case 4: 'absolute tolerance 1e-7: |depth - literal| <= 1e-7', with python3 -I -c \"...\" -> '3.507180213607741e-08 4.052153852832297e-06' (largest absolute and relative difference); case 10: '(absolute tolerance 1e-7, as case 4)'."
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "why": "Reading a is excluded by the sentence itself: '(the JSON block lists the three new ones before the sites case)'.",
+   "fix": "Clarification: the sites entry of the JSON tests moved to the 11th place, and Step 1 now says 'case n is named by the n-th id of tests (the fifteenth entry, f17_08a_msl_fixture, is the L0 probe of step 6)'. Case numbers are unchanged (tickets 08b, 29 and 38 cite 'case 11 of ticket 08a')."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "why": "Raw static_assert under an #ifndef and the PHOSPHOR_STATIC_ASSERT macro are both plausible and give different code.",
+   "fix": "Section A: 'PHOSPHOR_STATIC_ASSERT(sizeof(GPUPostFixtureParams) == 16, \"GPUPostFixtureParams layout\");' (gpu_types.h macro, empty in MSL); Step 1: 'its PHOSPHOR_STATIC_ASSERT line exactly as in section A (not a bare static_assert)'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "why": "The case id said 'depth' while the case asserts the distance only.",
+   "fix": "Test id renamed to 'F17 08a: motion-bars colour, constant motion and distance' (grep: no other ticket uses the id)."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "why": "Reading b is excluded by 'x is first replaced by x + 1' and 'With POST_FIXTURE_FLAG_SHIFT the whole sweep moves one pixel to the left like every other fixture'; the undefined last column is q4[5].",
+   "fix": "Section A now also says 'every formula of the row uses the replaced value (the focus-chart cells and the gamut-chart columns move with the pattern)'."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "why": "Case 11 read the missing shader through the anchor's REQUIRE(in.good()): red by a missing file, or a placeholder shader the steps do not list.",
+   "fix": "Case 11: 'read by a local helper that builds the path as at the third anchor but returns an empty text when the file cannot be opened (the anchor's REQUIRE(in.good()) is not copied ...); counts are non-overlapping occurrences, as countOf of the same anchor file'; the Red sentence adds 'case 11 counts 0 in the empty text of the missing shader'. Counts unchanged (14 | 1 | 13)."
+  },
+  {
+   "item": "q5[6]",
+   "defect": false,
+   "why": "Reading b is excluded by 'the whole `{TESTS}` → 0 failed'; which build compiles the shaders is rule R9 (every macOS build compiles every shaders/*.metal).",
+   "fix": "Done when names the writer build (see q3[6])."
+  },
+  {
+   "item": "q6[0]",
+   "defect": false,
+   "why": "Out of scope: the Python mirror is ticket 08d.",
+   "fix": null
+  },
+  {
+   "item": "q6[1]",
+   "defect": false,
+   "why": "Out of scope: the pass, textures and pipeline are ticket 08b.",
+   "fix": null
+  },
+  {
+   "item": "q6[2]",
+   "defect": false,
+   "why": "Out of scope: the option and its words are ticket 03a.",
+   "fix": null
+  },
+  {
+   "item": "q6[3]",
+   "defect": false,
+   "why": "Consistent with owns and the blocked_by contracts.",
+   "fix": null
+  },
+  {
+   "item": "q6[4]",
+   "defect": false,
+   "why": "Consistent with section C and the Step 5 stop.",
+   "fix": null
+  },
+  {
+   "item": "q6[5]",
+   "defect": false,
+   "why": "Consistent with the Step 2 stop and the single-source rule.",
+   "fix": null
+  },
+  {
+   "item": "q6[6]",
+   "defect": false,
+   "why": "Stated in section A.",
+   "fix": null
+  },
+  {
+   "item": "q6[7]",
+   "defect": false,
+   "why": "Stated in Contracts (pre-exposed radiance with exposure 1).",
+   "fix": null
+  },
+  {
+   "item": "q6[8]",
+   "defect": false,
+   "why": "Stated by the sweep function and the shift paragraph (colour only).",
+   "fix": null
+  },
+  {
+   "item": "q6[9]",
+   "defect": false,
+   "why": "Consistent with Levels and the Done when.",
+   "fix": null
+  },
+  {
+   "item": "q6[10]",
+   "defect": false,
+   "why": "Consistent with owns.",
+   "fix": null
+  },
+  {
+   "item": "q6[11]",
+   "defect": false,
+   "why": "Consistent with Objective and Out of scope.",
+   "fix": null
+  },
+  {
+   "item": "q7[0]",
+   "defect": false,
+   "why": "Inferred from blocked_by; not a stop of the key; not a defect.",
+   "fix": null
+  },
+  {
+   "item": "q7[1]",
+   "defect": false,
+   "why": "Key stop 'prelude vector without members' (Step 1).",
+   "fix": null
+  },
+  {
+   "item": "q7[2]",
+   "defect": false,
+   "why": "Key stop 'a second case green on the stubs' (Step 1).",
+   "fix": null
+  },
+  {
+   "item": "q7[3]",
+   "defect": false,
+   "why": "Key stop 'a slow loop' (Step 2).",
+   "fix": null
+  },
+  {
+   "item": "q7[4]",
+   "defect": false,
+   "why": "Key stop 'a contradiction between the table and a literal' (Step 3).",
+   "fix": null
+  },
+  {
+   "item": "q7[5]",
+   "defect": false,
+   "why": "Key stop 'a bound that must move' (Step 4).",
+   "fix": null
+  },
+  {
+   "item": "q7[6]",
+   "defect": false,
+   "why": "Key stop 'a point of the file that disagrees with section A' (Step 5).",
+   "fix": null
+  },
+  {
+   "item": "q7[7]",
+   "defect": false,
+   "why": "Key stop 'MSL rejection of the header' (Step 6).",
+   "fix": null
+  },
+  {
+   "item": "q7[8]",
+   "defect": false,
+   "why": "Extra prudence of the reader; the tolerance is now stated as absolute (q5[0]).",
+   "fix": null
+  },
+  {
+   "item": "q7[9]",
+   "defect": false,
+   "why": "Extra prudence of the reader; consistent with 'the whole {TESTS} → 0 failed'.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 6 defects fixed"
+}

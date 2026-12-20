@@ -1,0 +1,413 @@
+{
+ "id": "38",
+ "reader": "cold-read r3",
+ "q1_files": [
+  ".scratch/f17/rehearsal/MBL-2.json",
+  ".scratch/f17/rehearsal/MBL-3.json",
+  ".scratch/f17/rehearsal/MBL-4.json",
+  ".scratch/f17/rehearsal/MBL-5.json",
+  ".scratch/f17/rehearsal/MBL-6.json",
+  ".scratch/f17/rehearsal/MBL-7.json",
+  ".scratch/f17/rehearsal/MBL-8.json",
+  ".scratch/f17/tickets/38-motion-blur-gates.md",
+  "tools/f17_thresholds.json",
+  ".scratch/f17/handoff/F17.3.md",
+  "build/f17-check/mbl-plan.json",
+  "build/f17-check/MBL-probe-a",
+  "build/f17-check/MBL-probe-b",
+  "build/f17-check/MBL-1",
+  "build/f17-check/MBL-2",
+  "build/f17-check/MBL-3",
+  "build/f17-check/MBL-4",
+  "build/f17-check/MBL-5",
+  "build/f17-check/MBL-6",
+  "build/f17-check/MBL-7",
+  "build/f17-check/MBL-8"
+ ],
+ "q2_first_red_test": "The ticket writes no test (tests is empty, kind gate, no code) and states no red run. The nearest thing I would run first is the Step 1 Green check, the one-liner that prints the gates among MBL-1..MBL-8 whose threshold text still holds 'open:' or that have no value (MBL-5 and MBL-6 excluded). Before my work it fails: it prints [MBL-1, MBL-2, MBL-3, MBL-4, MBL-7, MBL-8] instead of [] (or raises FileNotFoundError if tools/f17_thresholds.json does not exist yet). A second red state: after I edit the gate objects of the ticket and before I regenerate the file, 'phase_status.py check-thresholds' exits 1 with 'stale threshold: <id>' lines (ticket 00b). Neither is declared by the ticket as its red run.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Rehearse on the CPU and freeze the thresholds (a: rehearse)",
+   "command": "{NPY} tools/f17_motion_blur_check.py rehearse --out .scratch/f17/rehearsal",
+   "prints": "exit 0; per gate MBL-2..MBL-8 the line '<gate> <scene> <metric> value <v> noise <n> control <name> <c> margin <m> threshold <t>' (repr floats), '<gate> <scene> reference 64 against 256: |r| = <repr>' for MBL-2, 3, 4, 8, the extra lines of MBL-3, MBL-4, MBL-8, and no stop line; seven records MBL-2.json..MBL-8.json written (ticket 37 text)"
+  },
+  {
+   "step": "Step 1 — (b: print the eight records)",
+   "command": "{PY} -c <the one-liner of Step 1 that loads .scratch/f17/rehearsal/MBL-1..8.json and prints id, value, control_value, noise, (control_value-value)/noise>",
+   "prints": "eight lines; margin >= 9 for MBL-1, 2, 3, 4, 7, 8; value 0.0 with control_value > 0 for MBL-5 and MBL-6 (judged by eye, no exit code or regex stated)"
+  },
+  {
+   "step": "Step 1 — (c: regenerate the threshold file after editing the six gate objects)",
+   "command": "{PY} tools/phase_status.py thresholds --phase f17 --out tools/f17_thresholds.json",
+   "prints": "not stated by this ticket (ticket 00b: writes the JSON file, exit 0)"
+  },
+  {
+   "step": "Step 1 — (d: list gates with open: or without a value)",
+   "command": "{PY} -c <the one-liner of Step 1 Green that loads tools/f17_thresholds.json and prints the offending gates>",
+   "prints": "[]"
+  },
+  {
+   "step": "Step 1 — (e: freshness of the file)",
+   "command": "{PY} tools/phase_status.py check-thresholds --phase f17 tools/f17_thresholds.json",
+   "prints": "exit 0 (on failure: 'stale threshold: <id>' lines); the printed text on success is not stated here"
+  },
+  {
+   "step": "Step 2 — Plan and arguments without the device (a: plan)",
+   "command": "{PY} tools/f17_check.py plan --argv-json build/f17-check/mbl-plan.json --only motion-blur-bars --only motion-blur-bars-scaled --only motion-blur-object --only motion-blur-camera --only motion-blur-spin --only motion-blur-disocclusion --only motion-blur-transparent --only motion-blur-cut --only motion-blur-cut-vector --only motion-blur-cut-before --only motion-blur-cut-after --only motion-blur-paused --only motion-blur-sky",
+   "prints": "KEY / RUN / CONTROL / BYTES lines for 27 keys and a last line 'TOTAL BYTES 420249600'; the RUN lines of the five -reference keys hold the accumulate 64 and frame 255 options"
+  },
+  {
+   "step": "Step 2 — (b: launch arguments)",
+   "command": "{ARGS} build/f17-check/mbl-plan.json",
+   "prints": "38 lines 'ACCEPT <key>' or 'ACCEPT <key>#<control>' and the last line 'launch args: 38 entries, 0 refused'"
+  },
+  {
+   "step": "Step 3 — Determinism probe (a), once for each K in motion-blur-disocclusion-input, motion-blur-cut-input, motion-blur-paused-input",
+   "command": "{NPY} tools/f17_check.py run --binary {APP} --out build/f17-check/MBL-probe-a --only K --wait-lock ; the same with --out build/f17-check/MBL-probe-b ; then {NPY} tools/f17_motion_blur_check.py same build/f17-check/MBL-probe-a/K/engine.pfm build/f17-check/MBL-probe-b/K/engine.pfm",
+   "prints": "'DIFFERING 0' and exit 0 for each of the three K (the last line of the two runs is not stated by the ticket)"
+  },
+  {
+   "step": "Step 3 — (b) tier A, gate MBL-1",
+   "command": "{NPY} tools/f17_check.py run --binary {APP} --out build/f17-check/MBL-1 --only motion-blur-bars --only motion-blur-bars-scaled --wait-lock ; then {PY} tools/f17_check.py control --out build/f17-check/MBL-1 --key motion-blur-bars --control blur-scale",
+   "prints": "run: last line GREEN, exit 0; control: 'CONTROL FAILS motion-blur-bars blur-scale', exit 1"
+  },
+  {
+   "step": "Step 4 — MBL-2 first (it validates the reference), then read results.json and log.txt.status.json",
+   "command": "{NPY} tools/f17_check.py run --binary {APP} --out build/f17-check/MBL-2 --only motion-blur-object --only motion-blur-camera --wait-lock ; {PY} tools/f17_check.py control --out build/f17-check/MBL-2 --key motion-blur-object --control blur-scale ; then open build/f17-check/MBL-2/results.json and build/f17-check/MBL-2/motion-blur-object-reference/log.txt.status.json (no command stated for reading them)",
+   "prints": "GREEN; 'CONTROL FAILS motion-blur-object blur-scale'; motion-blur-object-reference green with abs(error_px) <= 0.5, control double-length recorded as failing, log line 'Linear HDR capture accumulated 64 frames ending at frame 255', elapsed_seconds noted"
+  },
+  {
+   "step": "Step 4 — MBL-3 (only if the reference is green)",
+   "command": "run with --only motion-blur-spin into build/f17-check/MBL-3, then control --key motion-blur-spin --control blur-sign",
+   "prints": "GREEN; 'CONTROL FAILS motion-blur-spin blur-sign' (exit 1)"
+  },
+  {
+   "step": "Step 4 — MBL-4 (only if the reference is green and the disocclusion probe printed DIFFERING 0)",
+   "command": "run with --only motion-blur-disocclusion into build/f17-check/MBL-4, then control --key motion-blur-disocclusion --control blur-depth",
+   "prints": "GREEN; 'CONTROL FAILS motion-blur-disocclusion blur-depth' (exit 1)"
+  },
+  {
+   "step": "Step 4 — MBL-5 (only if the cut probe printed DIFFERING 0; no reference needed)",
+   "command": "run with the four --only keys motion-blur-cut, -cut-vector, -cut-before, -cut-after into build/f17-check/MBL-5, then control --key motion-blur-cut-vector --control blur-stale",
+   "prints": "GREEN; 'CONTROL FAILS motion-blur-cut-vector blur-stale' (exit 1)"
+  },
+  {
+   "step": "Step 4 — MBL-6 (only if the paused probe printed DIFFERING 0)",
+   "command": "run with --only motion-blur-paused into build/f17-check/MBL-6, then control --key motion-blur-paused --control blur-stale",
+   "prints": "GREEN; 'CONTROL FAILS motion-blur-paused blur-stale' (exit 1)"
+  },
+  {
+   "step": "Step 4 — MBL-7",
+   "command": "run with --only motion-blur-sky into build/f17-check/MBL-7, then control --key motion-blur-sky --control blur-sky",
+   "prints": "GREEN; 'CONTROL FAILS motion-blur-sky blur-sky' (exit 1)"
+  },
+  {
+   "step": "Step 4 — MBL-8 (only if the reference is green)",
+   "command": "run with --only motion-blur-transparent into build/f17-check/MBL-8, then control --key motion-blur-transparent --control blur-scale",
+   "prints": "GREEN; 'CONTROL FAILS motion-blur-transparent blur-scale' (exit 1)"
+  },
+  {
+   "step": "Step 5 — Record",
+   "command": "NOT STATED: the Green is a reading of the handoff table (every acceptance word has a row, rows MBL-1..MBL-8 have values, threshold text without 'open:', control line that exited 1); no command, grep or checker is given, and no commit command or message",
+   "prints": "n/a"
+  }
+ ],
+ "q4_missing_symbols": [
+  "{NPY}: conventions give only 'the offline uv run ... --with numpy python -I line'; the elided part and the resolved argv are in no file I may read",
+  "{APP}: the path of 'the application binary of the reference build'; the resolved values of conventions list only {TESTS}, {ARGS} and {SYNTAX}",
+  "tools/f17_check.py with the modes plan, run, control and the options --argv-json, --only, --binary, --out, --wait-lock: defined by ticket 09a, which is not in this ticket's blocked_by (only through 37); not in the tree",
+  "needs gpu-window, f16-merge and owner: no readable file says what observable condition tells me each one holds, or where the owner mark for D08 and D16 is recorded (00b mentions gpu-window only inside the manifest sentence)",
+  "a stated way for the orchestrator to build or obtain {ARGS} = build/f16-writer/tests/launch_args_check before Step 2; conventions say a writer builds with tools/f16_build.sh f16-writer, the ticket gives no build step, and no build/ folder exists in the worktree",
+  "commit rules for the orchestrator's commits: branch, subject format and trailer, and the split of Step 1 into two commits (records first, then ticket file plus thresholds); Step 5 and the Done when say 'committed' with no command",
+  "the position of the new gate field threshold_value in each gate object, and whether freezing the ticket also changes '\"state\": \"draft\"'",
+  "an invocation for the by-hand analyses the Stop-if cases ask for: count non-zero vectors of a signal-26 capture, crop the -input capture to columns 540..760 rows 250..469, list pixels outside their hull, distance range of occluder and movers in the -vector capture; ticket 37's command line has only 'same' and 'rehearse' (the functions image, masks, outside_hull, nonzero_vectors exist but no call is given)",
+  "the -vector capture 'for that scene' of the non-discriminating blur-scale case: only disocclusion, paused and cut have a -vector key, so for object, camera, spin and transparent there is no key to run and the argv must be hand-built"
+ ],
+ "q4b_from_blockers": [
+  "tools/phase_status.py subcommands 'thresholds --phase f17 --out FILE' and 'check-thresholds --phase f17 FILE', and the file tools/f17_thresholds.json with gates.<id>.{ticket,threshold,value} — ticket 00b",
+  "tools/f17_motion_blur_check.py commands 'rehearse --out DIR [--gate ID]' and 'same A.pfm B.pfm', their output lines (DIFFERING n, the per-gate lines, the stop lines such as 'MBL-n: margin below 9') and exit codes — ticket 37",
+  "the 27 runner keys of tools/f17_keys/37.py (motion-blur-bars ... -reference), their controls and needs, with the evaluators and the metric names in result.metrics (box_error, pixels_off, error_ratio, occluder_outside_hull, band_ratio, pane_deviation, differing, nonzero_vectors, moving_vectors, sky_vector_error, length_px, expected_px, error_px, angle_deg) — ticket 37",
+  ".scratch/f17/rehearsal/MBL-1.json (six-field record, threshold field) and tools/f17_reference_motion_blur.py rehearse — ticket 30",
+  "launch_args_check output lines 'ACCEPT <id>', 'REFUSED <id>: <error>' and 'launch args: <n> entries, <r> refused' — ticket 09c",
+  "the corruption names blur-scale, blur-sign, blur-stale, blur-depth, blur-sky (motionBlurCorruptionId; ticket 32 through 34, named per key in 37)",
+  "the sentence for the support table with the measured band ratio — ticket 36"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "the `RUN` lines of the five `-reference` keys hold `--capture-linear-accumulate 64` and `--capture-linear-frame 255`",
+   "reading_a": "a literal substring with a space between option and value must appear in the printed RUN line",
+   "reading_b": "ticket 09a prints 'RUN <JSON list>', so the option and its value are adjacent list items (\"--capture-linear-accumulate\", \"64\"); the check is on the tokens, and a literal grep with a space would fail on a correct plan"
+  },
+  {
+   "quote": "frame 12 is not the cut frame on the device: report the three counts; the frame index of a capture does not start at 0 as ticket 37 states",
+   "reading_a": "the frame index does not start at 0, and ticket 37 says so",
+   "reading_b": "ticket 37 states that the index DOES start at 0 (0-based capture frames); the parenthesis then means 'if the index does not start at 0, contrary to ticket 37'; the two tickets read as contradictory and I cannot tell which frame to blame"
+  },
+  {
+   "quote": "the sentence of ticket 36 for the support table with the measured band ratio (\"measured at the edge of a transparent surface over an opaque one: declared 0.614, measured <ratio>; declared, not measured, over the sky and for particles\")",
+   "reading_a": "write that shorter quoted text, with <ratio> filled in",
+   "reading_b": "write ticket 36's own sentence ('Motion blur: transparent surfaces and particles are blurred with the motion of the opaque surface behind them (decision D08); ... declared 0.614, measured <band ratio of ticket 38>; declared and not measured where the sky is behind the edge, and for particles') with the number filled in; the two texts differ, and the number of digits of <ratio> is not stated"
+  },
+  {
+   "quote": "declared shutter time (MBL-1: `box_error` of `motion-blur-bars`, `pixels_off` of `motion-blur-bars-scaled`, and the shutter reference: `length_px`, `expected_px`, `error_px`, `angle_deg` of `motion-blur-object-reference` and the wall time of step 4)",
+   "reading_a": "one row, gate cell MBL-1, threshold cell the MBL-1 text, control cell the MBL-1 line 'CONTROL FAILS motion-blur-bars blur-scale', with the reference numbers (measured in the MBL-2 run) added to the measured cell",
+   "reading_b": "the reference numbers come from the MBL-2 run, so the gate cell should name MBL-2 as well and the control cell should hold the double-length evaluator control, for which no control command prints a line; the row cannot be filled from one gate's data"
+  },
+  {
+   "quote": "Re-read roadmap task F17.3 and the F17.3 section of `docs/plans/F17.md` literally (...) one table ... with one row per acceptance word",
+   "reading_a": "the nine rows listed in Step 5 are the acceptance words (the title's 'box filter' being the declared shutter time row)",
+   "reading_b": "a literal reading of docs/plans/F17.md ('Velocity dilatata con rejection depth e shutter time dichiarato; camera cut disabilita blur') has an implementation word, dilated velocity with depth rejection, that has no row and no gate here (the tile passes are out of scope); I would add a row marked open, or fold it into MBL-4, and the ticket does not say which"
+  },
+  {
+   "quote": "the unmutated run of a ratio gate is above its threshold while its control is above the threshold by a factor of 3 or more",
+   "reading_a": "control error_ratio >= 3 x threshold",
+   "reading_b": "(control - threshold) >= 3 x (value - threshold); the ticket does not say which, so I would report in both cases"
+  },
+  {
+   "quote": "`motion-blur-spin` is `non-discriminating` with `blur-sign` only (the rehearsal on the scene `diagonal` promised a failure: report the two ratios; the gate stays red, the control is not dropped)",
+   "reading_a": "the two ratios are the device error_ratio of the main run and of the blur-sign control capture (results.json holds only fails_gate for controls, so I would have to recompute the control's ratio by hand)",
+   "reading_b": "the two ratios are the device ratio and the rehearsal's value/control_value of the diagonal scene in MBL-3.json"
+  },
+  {
+   "quote": "control: --debug-post-corrupt blur-scale on each of the two keys (MBL-2) while control_argv names only motion-blur-object",
+   "reading_a": "only the object key's control command is run and its line goes into the table; the camera's control is proved by the run's GREEN (a control that passes makes the run exit 3)",
+   "reading_b": "Step 5 asks for 'a control command that exited 1' for the row, so I would also run 'control --key motion-blur-camera --control blur-scale', a command the gate does not list (the same doubt for the second key of MBL-1)"
+  },
+  {
+   "quote": "rerun the key's printed `RUN` command by hand with the environment of the smoke tool (API validation, ticket 09b)",
+   "reading_a": "prepend {APP}, set MTL_DEBUG_LAYER=1 and MTL_DEBUG_LAYER_WARNING_MODE=nslog, leave MTL_SHADER_VALIDATION unset, plus the runner's two SDL variables, and run it under the GPU lock",
+   "reading_b": "use tools/f17_smoke.py (09b), which smokes L2 gates of a merged ticket only; whether a by-hand run needs the lock is not stated (R11 forbids wrapping gate commands, this one is not a gate command)"
+  },
+  {
+   "quote": "run `{NPY} tools/f17_check.py run --binary {APP} --out build/f17-check/MBL-probe-a --only K --wait-lock`, the same with `MBL-probe-b`",
+   "reading_a": "the three keys reuse the folders MBL-probe-a and MBL-probe-b one after the other; each run moves the previous non-empty folder to MBL-probe-a.stale-<k> (ticket 09a), so 'same' must run before the next K, and stale folders are left behind",
+   "reading_b": "one folder pair per K; the ticket names only two folders"
+  },
+  {
+   "quote": "`pixels_off` of `motion-blur-bars-scaled` ... the threshold cell is the gate object's `threshold` text",
+   "reading_a": "pixels_off has no threshold of its own: the evaluator passes only when it is 0, and the cell shows the MBL-1 text about box_error",
+   "reading_b": "the cell for that metric should state its bound (0 pixels beyond one float16 step), which the gate object does not hold"
+  }
+ ],
+ "q6_not_doing": [
+  "editing a rehearsal record, tools/f17_thresholds.json or a threshold by hand, or widening a tolerance or moving a threshold to make a gate pass",
+  "re-running rehearse for MBL-1 or writing MBL-1.json (ticket 30 owns it); I only read it",
+  "editing tools/f17_motion_blur_check.py, tools/f17_keys/37.py, the 900 s key timeout or any scene, kernel or C++ file; a failing gate goes back to the ticket that owns the code",
+  "replacing a 'same' count above 0 by a tolerance, or running the gate whose probe differs",
+  "running the cost gate MBL-9 and its keys (ticket 38b), the @apple9 variants (ticket 91, CHN-6), or any --variant run",
+  "ticking docs/ROADMAP.md, writing docs/F17_HANDOFF.md, the support table, docs/perf-log.md or docs/opt-log.md (ticket 96 only); the ticket-36 sentence goes only into the handoff file",
+  "wrapping a gate command in a lock tool, using heavy_lock or quiet-window, or running two GPU processes at once",
+  "committing anything under build/ or deleting the .stale-<k> folders",
+  "adding a camera-only motion mode, or a sequence output",
+  "running MBL-3, MBL-4 or MBL-8 when motion-blur-object-reference is red, or MBL-4/5/6 when their probe differs"
+ ],
+ "q7_stops": [
+  "Step 1: rehearse exits 1 with 'margin below 9', '64 sub-frames are not enough', 'MBL-4: occluder left its hull', 'MBL-4: blur-depth keeps the occluder in its hull', 'MBL-4: the far layer is unchanged, ...', 'MBL-5: blur-stale leaves the vectors at zero' or 'MBL-8: the band ratio is not the declared approximation' (report the line and numbers; nothing frozen; do not commit the records)",
+  "Step 1: .scratch/f17/rehearsal/MBL-1.json is missing",
+  "Step 1: the print command shows a margin below 9, or an MBL-5/MBL-6 record whose value is not 0 or whose control_value is not above 0",
+  "Step 2: an argv is refused by {ARGS} (report the launcher message)",
+  "Step 2: TOTAL BYTES is not 420249600 (report both numbers)",
+  "Step 3: a 'same' command prints a count above 0 (report count and key; do not run that key's gate: disocclusion-input -> MBL-4, cut-input -> MBL-5, paused-input -> MBL-6)",
+  "Step 3: the MBL-1 run exits 3 (a key is non-discriminating) or exits 6 (capture failed: read log.txt)",
+  "Step 3: a blur that looks transposed between depth and motion, or scaled by the render/output ratio, while the doctest twin is green (check the fixture bindings of case 6 of 08b and case 11 of 08a, report before touching the kernel)",
+  "Step 4: motion-blur-object-reference is red on the segment (error_px beyond 0.5, angle beyond 2 degrees, or 'no marker in the window'): MBL-2 not validated, MBL-3, MBL-4 and MBL-8 not started",
+  "Step 4: a gate on mb-camera, mb-spin or mb-disocclusion is red or its capture fails (first rerun the RUN command by hand under API validation and report any validation line)",
+  "Step 4: motion-blur-disocclusion red with 'no occluder in view' or with a count (a) above 0 on the unmutated run",
+  "Step 4: motion-blur-cut-vector non-discriminating",
+  "Step 4: motion-blur-transparent red with a band ratio near 1, near 0, 'no error to remove', or between 0.6142 and 0.8071",
+  "Step 4: a ratio key non-discriminating with blur-scale",
+  "Step 4: an unmutated ratio gate above its threshold while its control is 3x or more above it",
+  "Step 4: motion-blur-spin non-discriminating with blur-sign only",
+  "Step 4: motion-blur-paused non-discriminating",
+  "Step 4: motion-blur-cut or -cut-vector red with non-zero vectors, or a neighbour key red with no vector longer than 1 + 2^-10",
+  "Step 4: motion-blur-sky red with an error near 21.77 pixels at the centre",
+  "Step 4: a reference key red for its log line (no 'accumulated 64 frames ending at frame 255')",
+  "Step 5: a gate's control command did not exit 1 (its row stays open)",
+  "not stated by the ticket, my own: a run that exits 2, 4 or 5 (usage error, GPU busy, evaluator error) or a Step 1 check that does not print [] or where check-thresholds exits non-zero"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The seven records, the ticket file, the threshold file and the handoff match the key. The build/f17-check folders are the runner outputs the key names as not committed.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "The key says none (gate ticket); the reader says the ticket declares no red run.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "Every command of the key is listed. Step 5 has no command in the key either; its Green is a reading of the handoff table.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "severity": null,
+   "why": "{NPY} is defined in the placeholder table of conventions and resolved by ticket 00a, like every placeholder.",
+   "fix": null
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "{APP} is defined in the placeholder table of conventions ('the application binary of the reference build, orchestrator only'); ticket 00a resolves it.",
+   "fix": null
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The steps call tools/f17_check.py of ticket 09a, but 09a was missing from blocked_by (its definition was readable only through 37's restatement).",
+   "fix": "blocked_by gains 09a, with the modes plan, run and control, results.json, the .stale rule and log.txt.status.json as the reason."
+  },
+  {
+   "item": "q4[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Plan metadata read by the planning tool, defined in TEMPLATE.md and tools/phase_plan.py (NEEDS, label 'Needs a GPU run on the device'). No step of the ticket uses it.",
+   "fix": null
+  },
+  {
+   "item": "q4[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Conventions 'Commands in tickets' resolves {ARGS} = build/f16-writer/tests/launch_args_check, built by tools/f16_build.sh f16-writer.",
+   "fix": null
+  },
+  {
+   "item": "q4[5]",
+   "defect": false,
+   "severity": null,
+   "why": "Branch, subject and trailer of the orchestrator's commits are used by no step and change no result.",
+   "fix": null
+  },
+  {
+   "item": "q4[6]",
+   "defect": false,
+   "severity": null,
+   "why": "The position of a field in a JSON object has no meaning, and no step changes the state field.",
+   "fix": null
+  },
+  {
+   "item": "q4[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The by-hand diagnostics of the Step 4 stop cases had no stated means; results.json holds only fails_gate for a capture control.",
+   "fix": "Stop preamble: computed with ticket 37's image, masks, nonzero_vectors, outside_hull and error_ratio from {NPY} -c on <key>/engine.pfm and <key>/control-<name>/engine.pfm."
+  },
+  {
+   "item": "q4[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Only disocclusion, paused and cut have a -vector key, so 'run the -vector signal for that scene' had no key for the other scenes.",
+   "fix": "Rerun the key's printed RUN command by hand with post-blur-vector in place of its signal word, and report nonzero_vectors."
+  },
+  {
+   "item": "q4b",
+   "defect": false,
+   "severity": null,
+   "why": "Every item comes from a ticket in blocked_by (00b, 37, 30, 09c, 34, 36; 09a now listed).",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Ticket 09a prints 'RUN <JSON list>', so a literal check of '--capture-linear-accumulate 64' with a space fails a correct plan.",
+   "fix": "Step 2 Green: the RUN JSON list holds the adjacent items \"--capture-linear-accumulate\", \"64\" and \"--capture-linear-frame\", \"255\". The key is updated."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'does not start at 0 as ticket 37 states' read as if 37 claimed a non-zero start.",
+   "fix": "'if so, the device's capture frame index does not start at 0, contrary to the 0-based frames of ticket 37'."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The shortened quote differed from ticket 36's sentence, and the digits of the ratio were not stated.",
+   "fix": "Step 5: ticket 36's 'Sentence for the support table' verbatim, with <band ratio of ticket 38> replaced by band_ratio written with three decimals."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The shutter row mixed MBL-1 data with the reference numbers of the MBL-2 run and an evaluator control.",
+   "fix": "Two rows. Box filter (MBL-1; threshold cell adds 'pixels_off 0, exact'). Shutter reference (gate cell 'MBL-2, key motion-blur-object-reference'; threshold '|error_px| <= 0.5, |angle_deg| <= 2'; control 'double-length recorded with fails_gate true'). Green says what each needs."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The plan's implementation word 'dilated velocity with depth rejection' had no row.",
+   "fix": "Row 'dilated velocity with depth rejection': no gate of its own, gate cell 'MBL-2, MBL-4', measured value 'see those rows'. The key is updated."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'control above the threshold by a factor of 3' had two arithmetic readings. Either way the case only triggers a report.",
+   "fix": "The control's ratio (computed by hand) is at least 3 x the threshold."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'the two ratios' of the spin case could be device or rehearsal numbers.",
+   "fix": "Report the device error_ratio of the main run and of the blur-sign control capture (computed by hand, preamble)."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by Step 5 Green: 'a control command that exited 1 (the gate's control_argv; the run's GREEN already proves that every other capture control of its keys failed …)'.",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'the environment of the smoke tool' named 09b, which is not a blocker, without its variables.",
+   "fix": "The variables are named (MTL_SHADER_VALIDATION and its REPORT_TO_STDERR unset, MTL_DEBUG_LAYER=1, MTL_DEBUG_LAYER_WARNING_MODE=nslog, the two SDL variables). {APP} goes in front, and the run happens while no other GPU process runs."
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "Excluded by the text: 'For each K of …: run …, the same with MBL-probe-b, then … same …' runs the three commands per K; the reader's reading_a is the stated one.",
+   "fix": null
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "pixels_off has no threshold in the MBL-1 text.",
+   "fix": "Its threshold cell adds 'pixels_off 0, exact'."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Out of scope and the key.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "Every stop of the key is listed; the reader's own extra (exits 2, 4, 5) agrees with the runner's codes.",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 1 blocking, 11 minor fixed"
+}
