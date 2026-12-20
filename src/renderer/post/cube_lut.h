@@ -163,12 +163,40 @@ inline bool parseCubeLut(std::string_view text, CubeLut &out, std::string &error
     out = std::move(lut);
     return true;
 }
+// IEEE 754 binary16 word of `value`, rounded to nearest, ties to even; magnitudes of 65520 or more (and infinities and NaN)
+// saturate to the largest finite half with the sign.
 inline u16 cubeLutHalf(float value) {
-    (void)value;
-    return 0;
+    const u32 bits = std::bit_cast<u32>(value);
+    const u32 sign = (bits >> 16) & 0x8000u;
+    const u32 mag = bits & 0x7fffffffu;
+    if (mag >= 0x477ff000u) return u16(sign | 0x7bffu);
+    if (mag < 0x33000001u) return u16(sign);
+    const int e = int(mag >> 23) - 127;
+    const u32 m = (mag & 0x7fffffu) | 0x800000u;
+    u32 shift, h;
+    if (e >= -14) {
+        shift = 13;
+        h = (u32(e + 15) << 10) + ((m >> 13) & 0x3ffu);
+    } else {
+        shift = u32(13 + (-14 - e));
+        h = m >> shift;
+    }
+    const u32 rem = m & ((1u << shift) - 1u);
+    const u32 halfway = 1u << (shift - 1u);
+    if (rem > halfway || (rem == halfway && (h & 1u))) h += 1;
+    return u16(sign | h);
 }
+
+// 4 * N^3 words, entry k as (r, g, b, 1.0): the memory order of an N x N x N 3D texture (x red, y green, z blue).
 inline void cubeLutPackRgba16f(const CubeLut &lut, std::vector<u16> &out) {
-    (void)lut; (void)out;
+    const size_t entries = size_t(lut.size) * lut.size * lut.size;
+    out.resize(4 * entries);
+    for (size_t k = 0; k < entries; ++k) {
+        out[4 * k] = cubeLutHalf(lut.rgb[3 * k]);
+        out[4 * k + 1] = cubeLutHalf(lut.rgb[3 * k + 1]);
+        out[4 * k + 2] = cubeLutHalf(lut.rgb[3 * k + 2]);
+        out[4 * k + 3] = 0x3c00;
+    }
 }
 
 } // namespace phosphor
