@@ -15,6 +15,12 @@ EPSILON = 1e-5
 DEPTH_SCALE = 1.0
 MAX_SAMPLES = 32
 MAX_TILE = 64
+MUTANTS = ('blur-scale', 'blur-sign', 'blur-stale', 'blur-sky', 'blur-depth')
+
+
+def _check_mutant(mutant):
+    if mutant is not None and mutant not in MUTANTS:
+        raise ValueError(f"unknown mutant {mutant!r}")
 
 
 def hash24(px, py, frame):
@@ -46,11 +52,18 @@ def jitter(px, py, frame):
 def blur_vector(motion, render_to_output, shutter, max_radius, gate=1.0, mutant=None):
     """Item 2: the blur vector in output pixels of motion samples (a pair, or an array with the pair last)."""
     import numpy
+    _check_mutant(mutant)
+    if mutant == 'blur-stale':
+        gate = 1.0
     m = numpy.asarray(motion, dtype=numpy.float64)
     ux = m[..., 0] / render_to_output[0]
     uy = m[..., 1] / render_to_output[1]
     vx = ux * shutter * gate
     vy = uy * shutter * gate
+    if mutant == 'blur-scale':
+        vx, vy = vx * 0.5, vy * 0.5
+    if mutant == 'blur-sign':
+        vy = -vy
     qx = vx / 2
     qy = vy / 2
     length = numpy.hypot(qx, qy)
@@ -63,6 +76,7 @@ def blur_vector(motion, render_to_output, shutter, max_radius, gate=1.0, mutant=
 def sky_motion(render_position, render_size, current, previous, mutant=None):
     """Item 3: the motion of a sky pixel, the previous-frame position of the point at infinity."""
     import numpy
+    _check_mutant(mutant)
     pos = numpy.asarray(render_position, dtype=numpy.float64)
     big_x, big_y = pos[..., 0], pos[..., 1]
     width, height = render_size
@@ -89,6 +103,8 @@ def sky_motion(render_position, render_size, current, previous, mutant=None):
         py = (p[1] * dx + p[5] * dy + p[9] * dz) / pw
     mx = numpy.where(ok, (px - nx) * width / 2, 0.0)
     my = numpy.where(ok, (py - ny) * (-height / 2), 0.0)
+    if mutant == 'blur-sky':
+        mx, my = numpy.zeros_like(mx), numpy.zeros_like(my)
     return numpy.stack((mx, my), axis=-1)
 
 
@@ -140,25 +156,107 @@ def neighbour_max(tiles):
 
 
 def depth_weights(d_centre, d_sample, near, mutant=None):
-    return (-1.0, -1.0)
+    """Item 5: (background, foreground) weights of a sample against the centre pixel ([R122] slide 62)."""
+    import numpy
+    _check_mutant(mutant)
+    dc = numpy.asarray(d_centre, dtype=numpy.float64)
+    ds = numpy.asarray(d_sample, dtype=numpy.float64)
+    with numpy.errstate(divide='ignore', invalid='ignore'):
+        dz = near / ds - near / dc
+    bg = numpy.clip(0.5 + DEPTH_SCALE * dz, 0.0, 1.0)
+    fg = numpy.clip(0.5 - DEPTH_SCALE * dz, 0.0, 1.0)
+    sky_sample = ds <= 0
+    sky_centre = dc <= 0
+    bg = numpy.where(sky_sample & sky_centre, 0.5, numpy.where(sky_sample, 1.0, numpy.where(sky_centre, 0.0, bg)))
+    fg = numpy.where(sky_sample & sky_centre, 0.5, numpy.where(sky_sample, 0.0, numpy.where(sky_centre, 1.0, fg)))
+    if mutant == 'blur-depth':
+        bg, fg = fg, bg
+    return numpy.stack((bg, fg), axis=-1)
 
 
 def spread(offset, half_spread):
-    return -1.0
+    """clamp(half_spread - offset + 1, 0, 1) ([R122] slide 62, scale 1)."""
+    import numpy
+    return numpy.clip(numpy.asarray(half_spread, dtype=numpy.float64) - numpy.asarray(offset, dtype=numpy.float64) + 1.0,
+                      0.0, 1.0)
 
 
 def sample_weight(d_centre, d_sample, h_centre, h_sample, offset, near, mutant=None):
-    return -1.0
+    """Item 5: the weight of one sample ([R122] slide 63)."""
+    w = depth_weights(d_centre, d_sample, near, mutant)
+    return w[..., 0] * spread(offset, h_centre) + w[..., 1] * spread(offset, h_sample)
 
 
 def gather(color, vector, depth, neighbour, tile, samples, frame, near, mutant=None, jitter_override=None):
+    """Item 6: the gather of every output pixel ([R122] slide 64 written out, [R123] Listing 1)."""
     import numpy
-    return numpy.array(color, copy=True)
+    _check_mutant(mutant)
+    color = numpy.asarray(color, dtype=numpy.float64)
+    vector = numpy.asarray(vector, dtype=numpy.float64)
+    depth = numpy.asarray(depth, dtype=numpy.float64)
+    neighbour = numpy.asarray(neighbour, dtype=numpy.float64)
+    h, w = color.shape[:2]
+    py, px = numpy.mgrid[0:h, 0:w]
+    vn = neighbour[py // tile, px // tile]
+    active = numpy.hypot(vn[..., 0], vn[..., 1]) / 2 > MIN_HALF_SPREAD + EPSILON
+    n = min(max(int(samples), 1), MAX_SAMPLES)
+    if jitter_override is not None:
+        j = numpy.full((h, w), float(jitter_override))
+    else:
+        j = jitter(px, py, frame)
+    half = numpy.hypot(vector[..., 0], vector[..., 1]) / 2
+    acc = numpy.zeros_like(color)
+    for i in range(n):
+        k = (((i + j) / n) * 2 - 1) / 2
+        ox, oy = vn[..., 0] * k, vn[..., 1] * k
+        qx = numpy.floor(px + 0.5 + ox).astype(numpy.int64)
+        qy = numpy.floor(py + 0.5 + oy).astype(numpy.int64)
+        inside = (qx >= 0) & (qx < w) & (qy >= 0) & (qy < h)
+        cx, cy = numpy.clip(qx, 0, w - 1), numpy.clip(qy, 0, h - 1)
+        weight = sample_weight(depth, depth[cy, cx], half, half[cy, cx], numpy.hypot(ox, oy), near, mutant)
+        weight = numpy.where(inside, weight, 0.0)
+        acc = acc + weight[..., None] * (color[cy, cx] - color)
+    return numpy.where(active[..., None], color + acc / n, color)
+
+
+def _shifted(color, dx, dy):
+    """color[y + dy, x + dx], or color[y, x] where that falls outside the image (the weight-0 rule of item 6)."""
+    import numpy
+    h, w = color.shape[:2]
+    ys = numpy.arange(h)[:, None] + dy
+    xs = numpy.arange(w)[None, :] + dx
+    inside = (ys >= 0) & (ys < h) & (xs >= 0) & (xs < w)
+    picked = color[numpy.clip(ys, 0, h - 1), numpy.clip(xs, 0, w - 1)]
+    return numpy.where(inside[..., None], picked, color)
 
 
 def box_filter(color, vector):
+    """Item 8: the exact box filter of the constant vector (vx, vy), length L > 0, of every pixel."""
     import numpy
-    return numpy.array(color, copy=True)
+    color = numpy.asarray(color, dtype=numpy.float64)
+    vx, vy = float(vector[0]), float(vector[1])
+    if numpy.hypot(vx, vy) == 0:
+        return numpy.array(color, copy=True)
+    # Position along the segment: X + u * (vx, vy), u in [-1/2, 1/2].  Every pixel centre has the fractional part 0.5,
+    # so the integer lines are crossed at the same u for every pixel: u = (n + 0.5) / v.
+    cuts = {-0.5, 0.5}
+    for v in (vx, vy):
+        if v != 0:
+            bound = int(numpy.ceil(abs(v))) + 1
+            for n in range(-bound, bound + 1):
+                u = (n + 0.5) / v
+                if -0.5 < u < 0.5:
+                    cuts.add(u)
+    cuts = sorted(cuts)
+    out = numpy.zeros_like(color)
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        if b <= a:
+            continue
+        mid = 0.5 * (a + b)
+        dx = int(numpy.floor(0.5 + mid * vx))
+        dy = int(numpy.floor(0.5 + mid * vy))
+        out = out + (b - a) * _shifted(color, dx, dy)
+    return out
 
 
 def stage(color, motion, depth, shutter, max_radius, samples, frame, near, current=None, previous=None, gate=1.0,
