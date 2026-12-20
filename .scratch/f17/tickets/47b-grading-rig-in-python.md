@@ -100,7 +100,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -117,7 +117,12 @@ All images are numpy arrays of shape (height, width, 3), `image[y, x]`, origin t
 signal `post-input`, `S28` of signal `post-display`: pre-exposed scene-referred radiance, no unit, 0.18 = middle grey, read
 as float32 from an RGBA16Float image (D18). `P` is a PNG capture: 8-bit sRGB codes 0 … 255.
 
-**`tools/f17_grade_rig.py`** (numpy at module level; the evaluators of ticket 48 import the module inside their function):
+**`tools/f17_grade_rig.py`** (numpy at module level; the evaluators of ticket 48 import the module inside their function).
+It imports numpy only, no sibling module, so it has no `sys.path` line. `bounds` returns two Python floats; `classes`,
+`outside`, `chart_valid` and `range_policy` first convert their image with `numpy.asarray(s21, dtype=numpy.float64)`, so the
+bounds compare exactly and `range_policy` returns float64 of the input shape. A float32 comparison would move the
+boundary pixels: `python3 -I -c "import struct; f=lambda v:struct.unpack('f',struct.pack('f',v))[0]; print(f(0.01125)==0.01125, f(2.88)>2.88, 0.18*2**-4==0.01125, 0.18*2**4==2.88)"`
+→ `False True True True` (float32 2.88 is above `hi`; in float64 the literals equal `lo` and `hi`).
 - `GREY = 0.18`. `bounds(ev_min, ev_max) -> (lo, hi)` with `lo = GREY · 2^ev_min`, `hi = GREY · 2^ev_max` (radiance;
   `ev_min`, `ev_max` in stops about `GREY`). Every gate of ticket 48 runs with stops inside [−21, 18], where the exponent
   clamp of ticket 42 (`POST_GRADE_EXP_MIN`, `POST_GRADE_EXP_MAX`, D11 as amended 2026-12-17) changes nothing, so `bounds`
@@ -133,7 +138,9 @@ as float32 from an RGBA16Float image (D18). `P` is a PNG capture: 8-bit sRGB cod
 - `range_policy(s21, ev_min, ev_max) = clip(s21, lo, hi)`, per component: **the policy of D11 for values the shaper cannot
   represent** — a component below the floor, negative ones included, leaves the grade as the floor `lo`; a component above
   the ceiling leaves it as `hi`; through an identity table a component inside `[lo, hi]` is unchanged.
-- `coherence(s28_sdr, s28_edr, png_sdr, png_edr) -> dict` (the PNG arrays as integers) with
+- `coherence(s28_sdr, s28_edr, png_sdr, png_edr) -> dict` (the PNG arrays as integers) with exactly the seven keys
+  `c1_count`, `c2_members`, `c2_codes`, `c3_members`, `c3_darker`, `codes` (Python ints) and `valid` (bool); `low` below is
+  a local mask, not a key:
   - `c1_count` = number of pixels in which any component of `s28_sdr` and `s28_edr` differs (pixels);
   - `low` = the components with `s28_sdr ≤ 1`, `c2_members` = their number, `c2_codes` = `max over low of |png_edr −
     png_sdr|` (0 when `low` is empty) (8-bit codes);
@@ -186,26 +193,36 @@ resolution note).
   With the measure C2 taken over every component the value 1.5 contributes `255 − 241 = 14` codes; with C3 computed as
   `png_edr − png_sdr` the same component gives 14.
 
-**Test script.** `tools/test_f17_grade_rig.py` runs every function named `test_47b_*`, prints `FAIL <name>: <reason>` for
-each `AssertionError`, and ends with `OK` (exit 0) or `FAILED <n>` (exit 1), the convention of ticket 02. Any other
-exception is not caught. Every test asserts on the type or shape of what the module returned first (for the table test:
-that the three files exist), then on the numbers.
+**Test script.** `tools/test_f17_grade_rig.py` uses the stricter runner of the R13 amendment (`conventions.md`, the
+runner of merged tickets 20, 30 and 40, `tools/test_f17_reference_grade.py` `main`). Before its imports of
+`f17_grade_rig`, `f17_fixtures` and `f17_reference_grade` it runs `sys.path.insert(0, str(Path(__file__).resolve().parent))`
+(rule R13: `python3 -I` adds no script folder). It calls every function named `test_47b_*` in file order, each inside
+`try`: an `AssertionError` prints `FAIL <name>: <reason>`, any other exception prints `BROKEN <name>: <ExceptionName>:
+<message>`; the last line is `OK` (exit 0) or `FAILED <n>` (exit 1), `n` counting the FAIL and the BROKEN lines. A BROKEN
+line in any run stops the step (a test or a stub is wrong; it is never a red). Every test asserts on the type or shape of
+what the module returned first, then on the numbers. The table test resolves the committed files as
+`Path(__file__).resolve().parent / "testdata" / <name>` (ctest runs the script from the build folder, not from the
+repository root) and asserts `is_file()` on each before reading it, so a missing file is a FAIL, not a BROKEN.
 
 ## Steps
 ### Step 1 — Stubs and tests
 - **Do:** Write `tools/f17_grade_rig.py` with every function of Contracts as a stub that never raises: `bounds` returns
   `(0.0, 0.0)`; `classes` returns the four keys with all-false arrays of the documented shapes; `outside` an all-false
   array; `chart_valid` returns `(False, {four zero counts})`; `range_policy` returns `numpy.zeros_like(s21)`; `coherence`
-  returns the seven keys with `0` and `valid` false. Write `tools/test_f17_grade_rig.py` with the nine tests:
-  `test_47b_bounds_literals`; `test_47b_classes_of_a_typed_image`;
+  returns the seven keys of Contracts, the six counts `0` and `valid` `False` (every stub returns these well-shaped values,
+  so each red test fails by assertion). Write `tools/test_f17_grade_rig.py` with the nine tests:
+  `test_47b_bounds_literals`; `test_47b_classes_of_a_typed_image` (the four pixels of the literal as
+  `numpy.array([[...]], dtype=numpy.float64)`, shape (1, 4, 3): the class counts of the literal and 5 true entries of
+  `outside`);
   `test_47b_gamut_chart_is_valid_and_its_absolute_value_is_not` (image = `half(fixture('gamut-chart', 1280,
   720)["color"])` at (−4, 4): valid, the four counts of Contracts; `abs` of the same image: not valid,
-  `counts['negative'] == 0`); `test_47b_range_policy_clips_both_sides` (`range_policy` of the components −1, 0.005, 0.18,
-  100 at (−4, 4) is 0.01125, 0.01125, 0.18, 2.88); the four coherence tests, whose image `S` is 16×16 pixels with the three
+  `counts['negative'] == 0`); `test_47b_range_policy_clips_both_sides` (input float64 of shape (1, 4, 3), pixel x holding
+  the x-th of −1, 0.005, 0.18, 100 in its three components; at (−4, 4) the result has shape (1, 4, 3), dtype float64, and
+  each channel equals 0.01125, 0.01125, 0.18, 2.88 exactly); the four coherence tests, whose image `S` is 16×16 pixels with the three
   components, by row, 0, 0.18, 0.5, 1, 1.5, 4 repeated (576 components at most 1 and 192 above:
   `python3 -c "r=[0,0.18,0.5,1,1.5,4]; v=[r[y%6] for y in range(16)]; print(sum(x<=1 for x in v)*48, sum(x>1 for x in v)*48)"`
-  → `576 192`), `png_sdr = srgb8(tone_map(S, 1))` and `png_edr = srgb8(clip(tone_map(S, 2), 0, 1))` with the functions of
-  ticket 40: `is_zero_on_the_display_model` (`valid`, `c1_count == 0`, `c2_codes == 0`, `c3_darker ≤ 0`, `codes == 0`,
+  → `576 192`), `png_sdr = srgb8(tone_map(S, 1))` and `png_edr = srgb8(numpy.clip(tone_map(S, 2), 0, 1))` with the functions of
+  ticket 40 (`S` float64): `is_zero_on_the_display_model` (`valid`, `c1_count == 0`, `c2_codes == 0`, `c3_darker ≤ 0`, `codes == 0`,
   `c2_members == 576`, `c3_members == 192`); `counts_differing_scene_referred_pixels` (one float of `s28_edr` changed →
   `c1_count == 1`; the mutant that compares the PNGs counts `64`:
   `python3 -I -c "r=[0,0.18,0.5,1,1.5,4]; sdr={0:0,0.18:141,0.5:206,1:232,1.5:241,4:252}; edr={0:0,0.18:141,0.5:206,1:232,1.5:255,4:255}; rows=[y for y in range(16) if sdr[r[y%6]]!=edr[r[y%6]]]; print(rows, len(rows)*16)"`
@@ -215,32 +232,36 @@ that the three files exist), then on the numbers.
   exists, equals byte for byte the file `write_cube` of ticket 40 writes into a temporary folder for `identity_lut(33)`
   with title `identity 33`, `look_lut(33)` with title `look 33`, `look_lut(17)` with title `look 17`, and has 35941, 35941
   and 4917 lines). Write `tests/f17/47b.cmake` with the one line `f17_add_python(47b numpy tools/test_f17_grade_rig.py)`.
-- **Red:** `{NPY} tools/test_f17_grade_rig.py` prints nine `FAIL` lines and ends with `FAILED 9` (the first:
+- **Red:** `{NPY} tools/test_f17_grade_rig.py` prints nine `FAIL` lines, no `BROKEN` line, and ends with `FAILED 9` (the first:
   `FAIL test_47b_bounds_literals:` with 0.0 where 0.01125 is expected; the last: the file
   `tools/testdata/f17_identity33.cube` does not exist).
 - **Green:** after step 4.
-- **Stop if:** the run ends with a traceback instead of `FAILED 9`; or `tools/f17_fixtures.py` or
+- **Stop if:** the run prints a `BROKEN` line or ends with a traceback instead of `FAILED 9`; or `tools/f17_fixtures.py` or
   `tools/f17_reference_grade.py` cannot be imported (tickets 08d or 40 are not in the base).
 
 ### Step 2 — Classes and range policy
 - **Do:** Replace the stubs of `bounds`, `classes`, `outside`, `chart_valid`, `range_policy`.
-- **Green:** the run ends with `FAILED 5` (the four coherence tests and the table test remain).
-- **Stop if:** the four counts of the chart differ from Contracts (the fixture of ticket 08d or the chart of ticket 08a
+- **Green:** the run ends with `FAILED 5`, no `BROKEN` line (the four coherence tests and the table test remain).
+- **Stop if:** a `BROKEN` line; or the four counts of the chart differ from Contracts (the fixture of ticket 08d or the chart of ticket 08a
   changed: report the counts, change neither).
 
 ### Step 3 — Coherence
 - **Do:** Replace the stub of `coherence`.
-- **Green:** the run ends with `FAILED 1` (the table test remains).
-- **Stop if:** the display model of ticket 40 gives other codes than the literal list of Contracts for the six values.
+- **Green:** the run ends with `FAILED 1`, no `BROKEN` line (the table test remains).
+- **Stop if:** a `BROKEN` line; or the display model of ticket 40 gives other codes than the literal list of Contracts for the six values.
 
 ### Step 4 — The three tables
 - **Do:** Run the three `write-cube` commands of Contracts and commit the files.
-- **Green:** the run prints `OK` (9 tests); ctest `f17_47b_python` passes.
-- **Stop if:** two runs of `write-cube --kind look` give different bytes (the writer is not deterministic: report the first
+- **Green:** the run prints `OK` (9 tests), no `BROKEN` line; ctest `f17_47b_python` passes
+  (`ctest --test-dir build/f16-writer -R "^f17_47b_python$"`, the form of `conventions.md` "Commands in tickets"; the glob
+  of `tests/CMakeLists.txt` over `tests/f17/*.cmake` has `CONFIGURE_DEPENDS`, so build that folder first and the new file
+  is registered).
+- **Stop if:** a `BROKEN` line; or two runs of `write-cube --kind look` give different bytes (the writer is not deterministic: report the first
   differing line).
 
 ## Done when
-`{NPY} tools/test_f17_grade_rig.py` → `OK`, 9 tests; ctest `f17_47b_python` passes; the three tables are committed (writer,
+`{NPY} tools/test_f17_grade_rig.py` → `OK`, 9 tests; ctest `f17_47b_python` passes
+(`ctest --test-dir build/f16-writer -R "^f17_47b_python$"`); the three tables are committed (writer,
 L1). Nothing in this ticket runs on the device.
 
 ## Out of scope
@@ -252,12 +273,14 @@ rehearsal records (tickets 40, 40b). The evaluators that read captures and repor
 ## Cold-read answer key
 - Files touched: the six files of `owns`.
 - First red test: `test_47b_bounds_literals`; it runs and fails by value because the stub of `bounds` returns (0.0, 0.0)
-  (the red run ends with `FAILED 9`).
+  (the red run prints nine `FAIL` lines, no `BROKEN` line, and ends with `FAILED 9`).
+- Runner: the stricter runner of the R13 amendment (only `AssertionError` is FAIL, any other exception is `BROKEN` and a
+  stop); `sys.path.insert(0, str(Path(__file__).resolve().parent))` in the test script, none in the module (numpy only).
 - Command that proves the ticket is written: `{NPY} tools/test_f17_grade_rig.py` printing `OK` (9 tests); the ctest is
   `f17_47b_python`.
 - What "coherent" measures: C1 the number of pixels in which the two `post-display` captures differ; C2 the largest code
   difference over components at most 1; C3 the largest amount by which the SDR code exceeds the EDR code; with at least 64
   components on each side of 1.
 - What the range policy predicts: `clip(S21, lo, hi)` per component.
-- Stops: a traceback in the red run; a module of tickets 08d or 40 missing; the chart counts differ; the display-model
+- Stops: a `BROKEN` line or a traceback in any run; a module of tickets 08d or 40 missing; the chart counts differ; the display-model
   codes differ; `write-cube` is not deterministic.
