@@ -58,7 +58,7 @@
   {
    "id": "F17 21: a point on the focus plane projects to the same pixel for every sample",
    "level": "L1",
-   "mutant": "omit the shear term (the multiple of the view z row): sample 63 moves the point by 23.28 px horizontally (25.387718 * 0.916976) instead of 0"
+   "mutant": "omit the shear term (the multiple of the view z row): sample 63 moves the point by (-23.279923, +9.876538) px, i.e. -25.387718 * p with p = (0.916976, -0.389028) (left and down on the image), instead of (0, 0)"
   },
   {
    "id": "F17 21: a point off the focus plane shifts by its circle-of-confusion radius times the sample",
@@ -82,7 +82,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -101,7 +101,49 @@ view distance `z` moves on the image by exactly `(signed circle of confusion of 
   them in linear HDR. This header is the only definition of the samples and of the per-sample matrix.
 - The file `src/renderer/post/lens_sampling.h` is C++ only (no function of it is needed by a shader: the samples are applied
   to the camera on the CPU). It is portable (`phosphor_core`: no Metal or Apple header), header-only, in `namespace phosphor`,
-  every function `inline`. It includes `renderer/post/post_prelude.h` (for `post_f2`) and `<cmath>`.
+  every function `inline`. It includes `renderer/post/post_prelude.h` (for `post_f2`) and `<cmath>`. Functions are marked
+  plain `inline` (not `POST_FN`) and call plain `std::sqrt`, `std::floor`, `std::cos`, `std::sin` on `float` arguments:
+  ticket 05's rule "A standard-library FUNCTION is always reached through a `POST_*` macro or spelled `metal::<name>` in a
+  shared header, never bare" applies to headers compiled by both languages, and this one is not (the prelude also has no
+  `POST_COS`/`POST_SIN`). `std::` is the qualification, so no call is bare.
+- Precision: every computation of items 2 to 6 is in `float` (no `double` intermediate), with `pi` written as the `float`
+  literal `3.14159265358979323846f`, the angle as `2.0f * pi * u2` (circle) and `bladeRotation + 2.0f * pi * float(k) /
+  float(bladeCount)` (vertex `k`), evaluated left to right. A stdlib float32 model of exactly these operations (each result
+  rounded to `float` by `struct`) over every sample literal of this ticket, run on 2026-12-20:
+  `python3 -I -c "
+  import math, struct
+  F=lambda v: struct.unpack('f', struct.pack('f', v))[0]
+  PI=F(math.pi); TWO_PI=F(2*PI)
+  def us(i,n): return F(F(i+0.5)/n), F(((i*2654435769)%2**32>>8))/F(16777216.0)
+  def a(i,n,N,rot):
+      u1,u2=us(i,n); r=F(math.sqrt(u1))
+      if N==0:
+          g=F(TWO_PI*u2); return F(r*F(math.cos(g))), F(r*F(math.sin(g)))
+      x=F(u2*N); k=math.floor(x); t=F(x-k)
+      V=lambda j:(lambda g:(F(math.cos(g)),F(math.sin(g))))(F(rot+F(F(TWO_PI*j)/N)))
+      return tuple(F(r*F(F(F(1-t)*V(k)[c])+F(t*V(k+1)[c]))) for c in (0,1))
+  def d(i,n,N,rot):
+      u=math.sqrt((i+.5)/n); w=((i*2654435769)%2**32>>8)/2**24
+      if N==0: return (u*math.cos(2*math.pi*w), u*math.sin(2*math.pi*w))
+      x=w*N; k=math.floor(x); t=x-k; V=lambda j:(math.cos(rot+2*math.pi*j/N), math.sin(rot+2*math.pi*j/N))
+      return tuple(u*((1-t)*V(k)[c]+t*V(k+1)[c]) for c in (0,1))
+  R=F(0.17453292); e=0; e2=0
+  for N,rot in ((0,0.0),(6,0.0),(5,R)):
+      for i in (0,1,7,63):
+          p=a(i,64,N,rot); q=d(i,64,N,math.radians(10) if N==5 else 0.0)
+          e=max(e,max(abs(p[c]-round(q[c],6)) for c in (0,1))); e2=max(e2,max(abs(p[c]-q[c]) for c in (0,1)))
+  h=max(p[0]*math.cos(math.pi/6+k*math.pi/3)+p[1]*math.sin(math.pi/6+k*math.pi/3) for p in [a(i,256,6,0.0) for i in range(256)] for k in range(6))
+  print('%.3g %.3g %.9f %.9f %d' % (e, e2, h, math.cos(math.pi/6)+1e-5, sum(1 for i in range(64) if math.hypot(*a(i,64,0,0.0))<0.5)))"`
+  → `5.96e-07 2.05e-07 0.865179240 0.866035404 16`: the float result differs from the six-decimal literals by at most
+  5.96e-07 and from the double formula by at most 2.05e-07, inside the 2e-6 tolerance; the largest hexagon edge product
+  over the 256 samples of case 3 (0.865179240) stays below its bound (0.866035404); 16 of 64 circular samples are shorter
+  than 0.5 (case 2). A `float` libm call may differ from this model by 1 ulp of a result below 1 in magnitude, far less than
+  the margin left to 2e-6.
+- Domain of `bladeCount`: 0 or 3…16, the rule of ticket 04's validation in `src/renderer/post/post_settings.h`
+  (`if (l.bladeCount != 0 && (l.bladeCount < 3 || l.bladeCount > 16)) return fail("lens.bladeCount");`), so a caller
+  (ticket 09e) only passes validated values. `lensApertureSample` does not guard other values: every non-zero value takes
+  the polygon formula of item 3 unchanged (1 and 2 give a degenerate segment; nothing divides by zero, since 0 is the
+  circle). No case calls it with 1, 2 or more than 16.
 - Conventions: image coordinates x right, **y down**; view space x right, **y up**, the camera looks along −z; matrices are
   16 floats in column-major order, element (row `r`, column `c`) at index `c * 4 + r` (the layout of `&glmMatrix[0][0]`).
 
@@ -174,12 +216,23 @@ Test fixture and literals (all computed, never typed):
 - Matrix of sample 63 over the identity view (the non-trivial part of the focus-plane case), by
   `python3 -c "import math; h=0.024; f=h/(2*math.tan(math.radians(10))); rho=f/(2*1.4)*3/(3-f); u=63.5/64; a=2*math.pi*((63*2654435769)%2**32>>8)/2**24; p=(math.sqrt(u)*math.cos(a), math.sqrt(u)*math.sin(a)); print(-rho*p[0], rho*p[1], -rho*p[0]/3)"`
   → `-0.022804880316426513 -0.00967500073921939 -0.007601626772142171`: `out[12]` = −0.022805, `out[13]` = −0.009675,
-  `out[8]` = −0.007602 (tolerance 1e-6; index `c * 4 + r`).
+  `out[8]` = −0.007602 (tolerance 1e-6; index `c * 4 + r`). The shear mutant of case 4 (the JSON block), by
+  `python3 -I -c "
+  import math
+  h=0.024; f=h/(2*math.tan(math.radians(10))); rho=f/(2*1.4)*3/(3-f); g=1/math.tan(math.radians(10))
+  a=2*math.pi*((63*2654435769)%2**32>>8)/2**24; p=(math.sqrt(63.5/64)*math.cos(a), math.sqrt(63.5/64)*math.sin(a)); o=(rho*p[0],-rho*p[1])
+  P=lambda v:((g*9/16*v[0]/-v[2]*0.5+0.5)*1920,(0.5-g*v[1]/-v[2]*0.5)*1080)
+  w=(0.4,-0.3,-3.0); b=P(w); m=P((w[0]-o[0],w[1]-o[1],w[2])); print(m[0]-b[0], m[1]-b[1], -25.387718245223176*p[0], -25.387718245223176*p[1])"`
+  → `-23.279922564679282 9.876538043482128 -23.27992256467934 9.876538043482109`: without the shear term the point
+  (0.4, −0.3, −3) moves by (−23.279923, +9.876538) px (left and down), which is `−25.387718 · p`.
 - Tolerances: samples 2e-6 absolute; pixel positions 5e-3 px (single-precision projection at coordinates near 1000 px).
 
 Projection used by the tests (rebuilt in the test, not taken from the engine): `P[0][0] = g / aspect`, `P[1][1] = g`,
 `P[2][3] = −1`, `P[3][2] = nearPlane`, every other element 0, with `g = 1 / tan(fovY / 2)`, `aspect = 1920 / 1080`,
-`nearPlane = 0.05` (the anchor shows the engine's own construction). Pixel of a clip position: `x = (clip.x / clip.w · 0.5 +
+`nearPlane = 0.05` (the anchor shows the engine's own construction), in `float`, `fovY = 20.0f * pi / 180.0f`. The test
+file includes `<doctest/doctest.h>`, `<cmath>`, `renderer/post/lens_sampling.h` and `renderer/post/post_settings.h`
+(ticket 04, in the tree): the focal length of every case is `f = lensFocalLength(fovY, 0.024f)` and the radius
+`lensEffectiveApertureRadius(f, 1.4f, 3.0f)`; the literal `f` above is not typed in the test. Pixel of a clip position: `x = (clip.x / clip.w · 0.5 +
 0.5) · 1920`, `y = (0.5 − clip.y / clip.w · 0.5) · 1080`. The view matrix of cases 4, 5 and 6 is the identity.
 
 Case 7 uses a view that is neither symmetric nor free of translation, because with the identity `view[c*4+r]` equals
@@ -210,7 +263,13 @@ p = (0.916976, −0.389028); the shift with the view read by rows (−13.133756,
      literals of Contracts (so the case cannot pass with a matrix that does nothing), and the point (0.4, −0.3, −3)
      projected through `P · lensViewMatrix(...)` lands within 5e-3 px of its pinhole pixel for each of the 64 samples;
   5. shift: the point (0.5, 0.2, −6) lands at its pinhole pixel plus `12.693859 · p` (both components) for samples 0, 1, 7
-     and 63;
+     and 63. In cases 5, 6 and 7 the EXPECTED shift uses `p` typed as the circular literal of Contracts for that index
+     (sample 0 (0.088388, 0.000000), 1 (−0.112886, −0.103413), 7 (−0.157781, 0.303797), 63 (0.916976, −0.389028)) and
+     the radius 12.693859122611588 typed from the fixture command; never a call of `lensApertureSample`. Only the ACTUAL
+     position calls the header: `lensApertureSample(i, 64, 0, 0.0f)` → `lensOriginOffset` → `lensViewMatrix` → `P ·
+     viewLens`. The pinhole pixel is the projection through `P · view` (no header call). (With an expected `p` taken from
+     the stub, `p` = (0, 0), the expected shift is 0, the stub matrix copies the view, and the case passes against the
+     stubs.);
   6. sign: for sample 7 the vertical shift of that point is +3.856 px (`12.693859 × 0.303797`, tolerance 5e-3);
   7. rotated and translated view (the view, the world point and the literals of Contracts): `out[0]`, `out[1]`, `out[8]`,
      `out[12]`, `out[13]` of sample 63 equal their literals within 1e-6, and the world point lands at its pinhole pixel
@@ -218,21 +277,29 @@ p = (0.916976, −0.389028); the shift with the view read by rows (−13.133756,
   8. rotated pentagon: `lensApertureSample(i, 64, 5, 0.17453292f)` for i = 0, 1, 7, 63 equals the four pentagon
      literals of Contracts (tolerance 2e-6), and sample 0 has a positive y component (the assertion that names the
      direction: a writer who turns the polygon the other way sees `y = -0.015348` here).
-- **Red:** the writer build succeeds and `{TESTS} -tc="F17 21:*"` reports `test cases: 8 | 0 passed | 8 failed` (case 7 against the stub: `lensViewMatrix` copies the view, so `out[0]` is 0
-  where −0.007602 is expected; case 8: the stub returns (0, 0) where (0.087046, 0.015348) is expected).
-- **Green:** after step 3, `{TESTS} -tc="F17 21:*"` reports `test cases: 8 | 8 passed | 0 failed`.
+- **Red:** the writer build succeeds and `{TESTS} -tc="F17 21:*"` reports the counts 8 test cases, 0 passed, 8 failed on its
+  `[doctest] test cases:` line (here and in every step the numbers are compared, not the spacing: doctest pads each count
+  to a common width and appends `| <n> skipped`, n being the cases outside the filter, which is why ticket 02 matches
+  `test cases: +0 \|`). Why each case fails against the stubs: cases 1 and 3, the stub gives (0, 0) where (0.088388, 0) is
+  expected; case 2, all 64 stub samples have length 0, so the count is 64, not 16; case 4, `out[12]` is 0 (the identity
+  copied) where −0.022805 is expected; case 5, the actual pixel is the pinhole pixel (stub matrix) and the expected one is
+  shifted by `12.693859 · p` with the literal `p` of sample 0, i.e. by 12.693859 × 0.088388 px horizontally; case 6, the
+  vertical shift is 0 where +3.856 is expected; case 7, `lensViewMatrix` copies the view, so `out[0]` is 0 where −0.007602
+  is expected; case 8, the stub returns (0, 0) where (0.087046, 0.015348) is expected.
+- **Green:** after step 3, `{TESTS} -tc="F17 21:*"` reports the counts 8 test cases, 8 passed, 0 failed.
 - **Stop if:** a case passes against the stubs (it asserts nothing the code must compute: rewrite the case, do not lower
-  the count).
+  the count; for cases 5 to 7 check first that the expected shift uses the typed literal `p`, not `lensApertureSample`).
 
 ### Step 2 — The samples
 - **Do:** Replace the stubs of items 2 and 3.
-- **Green:** `{TESTS} -tc="F17 21:*"` reports `test cases: 8 | 4 passed | 4 failed` (the first three cases and case 8).
+- **Green:** `{TESTS} -tc="F17 21:*"` reports the counts 8 test cases, 4 passed, 4 failed (the first three cases and case 8
+  pass; cases 4 to 7 still fail on the stub matrix, case 5 because its expected shift uses the literal `p`).
 - **Stop if:** a literal of this ticket differs from the implementation by more than 2e-6 while the formula is implemented as
   written (the ticket's literal is wrong: report both values).
 
 ### Step 3 — The thin-lens matrix
 - **Do:** Replace the stubs of items 4, 5 and 6.
-- **Green:** `{TESTS} -tc="F17 21:*"` reports `test cases: 8 | 8 passed | 0 failed`.
+- **Green:** `{TESTS} -tc="F17 21:*"` reports the counts 8 test cases, 8 passed, 0 failed.
 - **Stop if:** the shift case can be made green only by changing the expected radius 12.693859 (then this header disagrees
   with decision D06: report the measured shift).
 
@@ -248,7 +315,10 @@ samples (ticket 22: a different pattern, for a different purpose). The numpy cop
 ## Cold-read answer key
 - Files touched: `src/renderer/post/lens_sampling.h`, `tests/f17/test_lens_sampling.cpp`, `tests/f17/21.cmake`.
 - First red test: `F17 21: sample literals of the circular aperture`; the build succeeds and the stub returns (0, 0) where
-  (0.088388, 0) is expected. Red count: 8 failed.
+  (0.088388, 0) is expected. Red count: 8 failed (counts, spacing padded by doctest); it holds because cases 5 to 7
+  compare against the typed literal `p`, not against `lensApertureSample`.
+- Precision and includes: `float` throughout with plain `std::` calls; the test includes `post_settings.h` for
+  `lensFocalLength`; `bladeCount` outside 0 and 3…16 is neither guarded nor tested.
 - Command that proves the ticket is written: `{TESTS} -tc="F17 21:*"` reporting 8 passed.
 - Stops: a case green against the stubs; a literal that the written formula does not reproduce; a shift that differs from
   12.693859 px per unit sample.

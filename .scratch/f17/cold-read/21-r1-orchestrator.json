@@ -1,0 +1,10 @@
+{
+ "id": "21",
+ "reader": "orchestrator check in place of round 2 (r1: 1 blocking, 6 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "cases 5-7 compare against the typed circle literal and the radius quoted from the fixture command, never a call of lensApertureSample, so the zero stub fails them and the red count 8 holds",
+  "the bladeCount rule 0 or 3..16 matches validatePostSettings in src/renderer/post/post_settings.h"
+ ],
+ "verdict": "pass"
+}
