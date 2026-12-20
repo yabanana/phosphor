@@ -1,5 +1,6 @@
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
+#include "core/launch_options_f17.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
 #include "testbench/material_validation.h"
@@ -814,7 +815,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if(*v=="cloud-transmittance")out.captureLinearSignal=11;
             else if(*v=="reactive")out.captureLinearSignal=12;
             else if(const auto f16Signal=f16CaptureSignalId(*v))out.captureLinearSignal=*f16Signal; // F16 ticket 03: ids 13-20
-            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal";return false;}
+            else if(const auto f17Signal=f17CaptureSignalId(*v))out.captureLinearSignal=*f17Signal; // F17 ticket 03a: ids 21-28 and the post-before words
+            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission, resolve-normal, post-input, post-dof, post-motion-blur, post-bloom, post-coc, post-blur-vector, post-blur-tiles, post-display, post-before-dof, post-before-motion-blur, post-before-bloom or post-before-display";return false;}
         } else if (arg == "--export-reference-frame") {
             if(!needCount(out.exportReferenceFrame))return false;
         } else if (arg == "--capture-linear-frame") {
@@ -1348,6 +1350,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             const F16ParseResult f16 = parseF16Option(arg, f16Reader, out, error);
             if (f16 == F16ParseResult::Failed) return false;
             if (f16 == F16ParseResult::NotMine) {
+                // F17 ticket 03a: the F17 parser (core/launch_options_f17.h).
+                F17ArgReader f17Reader{needValue, needCount, needFloat};
+                const F17ParseResult f17 = parseF17Option(arg, f17Reader, out, error);
+                if (f17 == F17ParseResult::Failed) return false;
+                if (f17 == F17ParseResult::Parsed) continue;
                 error = "unknown option " + std::string(arg);
                 return false;
             }
@@ -1390,6 +1397,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             "Settled reference requires fixed timestep, temporal upscaling, one view, zero warmup and fixed resolution";
         return false;
     }
+    applyF17Implications(out); // F17 ticket 03a
     if(out.lightingDenoise==LightingDenoiseMode::MetalFX || out.atmosphere || out.fog || out.clouds || !out.denoisedFixture.empty())out.post=true;
     if (out.post)
         out.visibility = true;
@@ -1600,6 +1608,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (core/launch_options_f16.cpp).
     if (!validateF16Options(out, error)) return false;
+    if (!validateF17Options(out, error)) return false;
     return true;
 }
 
