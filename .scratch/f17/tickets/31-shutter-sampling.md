@@ -57,7 +57,7 @@
   }
  ],
  "gates": [],
- "state": "frozen",
+ "state": "merged",
  "anchors": [
   {
    "file": "tests/f16/23.cmake",
