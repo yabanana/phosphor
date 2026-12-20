@@ -2,6 +2,7 @@
 // each frame, encodes the pre-exposure pass, calls the stages in order and answers the capture sources.
 #include "platform/metal/post_f17_chain.h"
 #include "platform/metal/gpu_memory.h"
+#include "platform/metal/metal_context.h"
 #include "platform/metal/upload_ring.h"
 #include "rendergraph/pass_context.h"
 
