@@ -64,7 +64,7 @@
   {
    "id": "test_09d_mean_refuses_frames_of_different_size",
    "level": "L1",
-   "mutant": "remove the size check: a 2x1 and a 1x2 frame broadcast to a 2x2 mean instead of raising ValueError"
+   "mutant": "remove the size check: with the frames a.pfm (2x2) then b.pfm (2x1, width x height) the 2x1 frame broadcasts into the 2x2 sum, in place (acc += img) or not (acc = acc + img), and a 2x2 mean is returned instead of raising the ValueError whose str is exactly 'frame b.pfm is 2x1, expected 2x2'; a mean that stacks the frames with numpy and has no check raises numpy's own ValueError, whose text differs, and fails too"
   },
   {
    "id": "test_09d_pfm_top_row_first",
@@ -104,11 +104,11 @@
   {
    "id": "test_09d_subframe_bias_is_the_discrete_variance",
    "level": "L1",
-   "mutant": "return 1.0 from segment_bias: validate_segment with subframes 4 compares the 4-point fixture with 12.0 px instead of 11.618950038622252 px and fails it at the tolerance 1e-6"
+   "mutant": "return 1.0 from segment_bias: validate_segment with subframes 4 compares the 4-point fixture with 12.0 px instead of 11.618950038622252 px and fails it at the tolerance 1e-6 (and segment_bias(1) is 1.0 instead of 0.0); or drop the check n >= 1: segment_bias(0) raises ZeroDivisionError instead of the ValueError whose str is exactly 'subframes must be >= 1, got 0'"
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -153,7 +153,11 @@ row 0 at the top; pixel (column `x`, row `y`) has its centre at (`x + 0.5`, `y +
 - `read_pfm(path)` → image. `ValueError` for another magic, a scale other than `-1.0`, a payload whose size is not
   `width * height * 12`, or a value that is not finite. `write_pfm(path, image)` writes the same format as float32.
 - `mean_of(paths)` → image: the frames are read in the given order, converted to float64, summed in float64 in that order
-  and divided by their number. `ValueError` for an empty list or for frames of different width or height.
+  and divided by their number (one division of the float64 sum by the count). `ValueError` for an empty list, and for a
+  frame whose width or height differs from the first frame's: the check runs on each frame after it is read and before it
+  is added, and the message is exactly `frame <base name> is <w>x<h>, expected <w0>x<h0>` (width × height, base name =
+  `os.path.basename(path)`, `w0`/`h0` of the first frame). The check is explicit because numpy does not always raise: a
+  2×1 frame (shape (1, 2, 3)) broadcasts into a 2×2 sum (shape (2, 2, 3)) in place or not.
 - `luminance(image)` → (H, W): `Y = 0.2126 R + 0.7152 G + 0.0722 B`.
 - `moments(image, background=0.0)` → dict. Weight of a pixel `w = max(Y − background, 0)`; `ValueError` when the sum of the
   weights is 0 (checked explicitly before any division: numpy's `0/0` returns NaN with a warning and raises nothing). Ticket
@@ -161,7 +165,8 @@ row 0 at the top; pixel (column `x`, row `y`) has its centre at (`x + 0.5`, `y +
   `moments` of a 4×4 image of zeros (background 0.0) raises `ValueError` (round-2 finding 09d m1). With `S = Σ w`, `px = x + 0.5`, `py = y + 0.5`: `cx = Σ w·px / S`, `cy = Σ w·py / S`,
   `cxx = Σ w·(px − cx)² / S`, `cyy = Σ w·(py − cy)² / S`, `cxy = Σ w·(px − cx)·(py − cy) / S`,
   `m2 = Σ w·r² / S` and `m4 = Σ w·r⁴ / S` with `r² = (px − cx)² + (py − cy)²`, `flatness = m4 / m2²`. All in pixels,
-  pixels² or pixels⁴; `flatness` has no unit.
+  pixels² or pixels⁴; `flatness` has no unit. The dict has exactly the nine keys `"sum"` (= `S`), `"cx"`, `"cy"`, `"cxx"`,
+  `"cyy"`, `"cxy"`, `"m2"`, `"m4"`, `"flatness"`, each a Python `float`; `measure_disc` and `measure_segment` read them.
 - `predicted_coc_px(fov_y_deg, sensor_height_m, f_number, focus_distance_m, distance_m, target_height_px)` → signed diameter
   in pixels (D06): `f = h / (2 · tan(fovY / 2))`, `A = f / N`, `c = A · f · (z − s) / (z · (s − f))`, `c_px = c · H / h`, with
   `h` the sensor height (m), `fovY` the vertical field of view (converted from degrees), `N` the f-number, `s` the focus
@@ -174,7 +179,9 @@ row 0 at the top; pixel (column `x`, row `y`) has its centre at (`x + 0.5`, `y +
 - `measure_disc(image, background=0.0, point_variance_px2=0.0)` → `{"diameter_px", "flatness", "centre"}` with
   `diameter_px = 4 · sqrt(max((cxx + cyy) / 2 − point_variance_px2, 0))`. Reason: a uniform disc of diameter `D` has the
   variance `D² / 16` along every axis; a point with a footprint of per-axis variance `v` adds `v`. `point_variance_px2` is
-  `(cxx + cyy) / 2` of the capture of the same point in focus.
+  `(cxx + cyy) / 2` of the capture of the same point in focus. `"centre"` is the list `[cx, cy]` of two Python floats
+  (pixels, pixel-centre convention above); the same holds for `"centre"` of `measure_segment`. Every number in these dicts
+  is a Python `float` (`float(...)` of the numpy value), so the dicts go to `json.dumps` unchanged.
 - `measure_segment(image, background=0.0)` → `{"length_px", "angle_deg", "centre"}` with
   `length_px = sqrt(12 · 2 · sqrt(((cxx − cyy) / 2)² + cxy²))` and `angle_deg = degrees(0.5 · atan2(2 · cxy, cxx − cyy))`.
   Reason: a uniform segment of length `L` has the variance `L² / 12` along its axis and 0 across it; the difference of the
@@ -183,7 +190,10 @@ row 0 at the top; pixel (column `x`, row `y`) has its centre at (`x + 0.5`, `y +
   of `measure_disc` plus `"predicted_px"`, `"error_px"` and `"pass"`: true only when
   `abs(diameter_px − abs(predicted_px)) <= tolerance_px` and `abs(flatness − 4/3) <= flatness_tolerance`. A uniform disc
   has `flatness` 4/3; a Gaussian spot has 2. The two tolerances have no default: the caller passes them.
-- `segment_bias(subframes)` → `sqrt(1 − 1/n²)` for `n = subframes` ≥ 1.
+- `segment_bias(subframes)` → `sqrt(1 − 1/n²)` for `n = subframes` ≥ 1; `ValueError` with the message exactly
+  `subframes must be >= 1, got <n>` when `n < 1` (checked before the division). `n = 1` gives 0.0 (one sub-frame is a
+  point: `expected_px` is 0), `n = 4` gives the factor of the bias fixture:
+  `python3 -I -c "import math; print(math.sqrt(1-1/1**2), 4*math.sqrt(1-1/4**2))"` prints `0.0 3.872983346207417`.
 - `validate_segment(image, predicted_px, tolerance_px, background=0.0, subframes=None)` → the dict of `measure_segment` plus
   `"predicted_px"`, `"expected_px"`, `"error_px"` and `"pass"`. `expected_px = predicted_px` when `subframes` is `None`,
   otherwise `predicted_px · segment_bias(subframes)`; `pass` is true only when `abs(length_px − expected_px) <= tolerance_px`.
@@ -206,19 +216,29 @@ and of 64 points 1 px apart, each next to `L · sqrt(1 − 1/n²)`).
 probe of `tests/CMakeLists.txt` proves: `uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy
 python -I`):
 - `{NPY} tools/f17_accumulate.py mean --out OUT.pfm (--sequence DIR | FILE...)`: writes `OUT.pfm` and `OUT.json`
-  (`{"schema": "phos.f17-accumulate.v1", "frames", "width", "height", "inputs"}`, `inputs` being the file names in the order
-  used; a sequence is read in name order) and prints `mean of <n> frames <width>x<height>`. `OUT.pfm` must not exist.
+  (`{"schema": "phos.f17-accumulate.v1", "frames", "width", "height", "inputs"}`, `inputs` being the base names of the
+  files in the order used; `--sequence DIR` reads every file of `DIR` whose name ends with `.pfm`, sorted by name, and
+  ignores the other files) and prints `mean of <n> frames <width>x<height>`. `OUT.pfm` must not exist: if it does, the
+  command writes nothing and exits 2.
 - `{NPY} tools/f17_accumulate.py disc --image FILE --fov-y DEG --sensor-height M --f-number N --focus-distance M
   --distance M --tolerance-px T --flatness-tolerance F [--background B] [--point-variance V]`: the target height is the
   height of the image; prints the result dict as JSON.
 - `{NPY} tools/f17_accumulate.py segment --image FILE --motion MX MY --render W H --output W H --shutter S --tolerance-px T
   [--background B] [--subframes N]`: prints the result dict as JSON.
-- Exit 0 when `pass` is true (or the mean was written), 1 when `pass` is false, 2 for a usage error or an unreadable file.
+- Exit 0 when `pass` is true (or the mean was written), 1 when `pass` is false, 2 for a usage error (argparse's own exit
+  2), an existing `OUT.pfm`, or any `ValueError` raised by a function of the module (unreadable file, frames of different
+  size, an empty sequence, `no marker`: the weight sum 0 in `moments`, `subframes < 1`); for those `main` prints
+  `error: <str of the exception>` on stderr and prints no JSON. Only a measured image can fail a validation (exit 1).
+  The callers of tickets 27 and 37 import the functions and do not use these exit codes.
 
 **Reference values of the tests.** Never computed by the function under test: they are the literals below.
 - Float64 mean (one line): the command
   `python3 -c "import struct; f=lambda x: struct.unpack('<f', struct.pack('<f', x))[0]; print((f(1e8)+f(1.0)+f(-1e8))/3, f(f(f(1e8)+f(1.0))+f(-1e8))/3)"`
-  prints `0.3333333333333333 0.0` (the float64 sum, then the float32 sum of the mutant).
+  prints `0.3333333333333333 0.0` (the float64 sum, then the float32 sum of the mutant). The test compares the mean with
+  `math.isclose(value, 0.3333333333333333, rel_tol=1e-9)`, like every float comparison of the ten tests, so dividing the
+  sum by 3 or multiplying it by 1/3 both pass and the mutant's 0.0 fails:
+  `python3 -I -c "import math; print(math.isclose(0.0, 0.3333333333333333, rel_tol=1e-9), (1e8+1.0-1e8)/3, (1e8+1.0-1e8)*(1/3))"`
+  prints `False 0.3333333333333333 0.3333333333333333`.
 - D06 (one line): the command
   `python3 -c "import math; h=0.024; f=h/(2*math.tan(math.radians(30))); A=f/2.8; s=3.0; c=lambda z: A*f*(z-s)/(z*(s-f))*1080/h; w=lambda z: A*f*(z-s)/(z*s)*1080/h; print(f, c(6.0), c(1.5), w(6.0))"`
   prints `0.020784609690826534 1.1652157083776074 -2.3304314167552147 1.157142857142858`: field of view 60°, sensor 0.024 m,
@@ -232,7 +252,11 @@ python -I`):
   `gauss 48.0 48.0 23.999999999999094 1.9999999999976905` and
   `segment 85.0 21.25 42.5 35.70714214271425 27.65863337187866 26.56505117707799`.
 - Footprint: `python3 -c "import math; c=35.642857142857146; v=c-9.0; print(v, 4*math.sqrt(c-v))"` prints
-  `26.642857142857146 12.0`.
+  `26.642857142857146 12.0`. `test_09d_point_footprint_variance_is_subtracted` calls
+  `measure_disc(disc, point_variance_px2=26.642857142857146)` with that literal (typed in the test, not computed from
+  `moments`) and expects `diameter_px` 12.0; the mutant that ignores it gives the plain disc value:
+  `python3 -I -c "import math; c=35.642857142857146; v=c-9.0; print(v, 4*math.sqrt(max(c-v,0)), 4*math.sqrt(c))"` prints
+  `26.642857142857146 12.0 23.880655650247846`.
 
 ```python
 import math
@@ -273,7 +297,13 @@ print('segment', cxx, cyy, cxy, math.sqrt(12 * gap), math.sqrt(12 * abs(cxx - cy
   subframes=4)` passes with `expected_px` 11.618950038622252 and `validate_segment(image, 12.0, 1e-6)` fails (error
   0.38104996137774805 px: `python3 -c "import math; print(12-3*math.sqrt(15))"`). And 96×8, weight 1 at the 64 pixels
   (column `10 + i`, row 4): `measure_segment` gives 63.99218702310463 and `segment_bias(64) * 64` the same within 1e-9.
-- Values are compared with `math.isclose(value, expected, rel_tol=1e-9)`: far above the summation error of the largest
+  The same test then asserts `segment_bias(1) == 0.0` and that `segment_bias(0)` raises `ValueError` whose `str` is exactly
+  `subframes must be >= 1, got 0` (values in Contracts, `segment_bias`).
+- size (test `mean_refuses_frames_of_different_size`): `a.pfm` is 2×2 (60 bytes) and `b.pfm` is 2×1, width × height
+  (36 bytes), every value 1.0: `python3 -I -c "print(len(b'PF\n2 2\n-1.0\n')+2*2*12, len(b'PF\n2 1\n-1.0\n')+2*1*12)"`
+  prints `60 36`. The test calls `mean_of([a, b])` in that order and passes only when it raises `ValueError` whose `str`
+  is exactly `frame b.pfm is 2x1, expected 2x2`; no exception, or another text, fails it.
+- Values (and each of the two elements of `centre`) are compared with `math.isclose(value, expected, rel_tol=1e-9)`: far above the summation error of the largest
   fixture, bounded by `python3 -c "print(96*96*2**-53)"` = `1.0231815394945443e-12`.
 - In `test_09d_gaussian_is_not_a_disc` the predicted diameter is 24.0, `tolerance_px` is `2 * (24.0 - 23.880655650247846)`
   (twice the discretisation error of the disc fixture) and `flatness_tolerance` is `(2.0 - 4.0 / 3.0) / 2` (half the
@@ -283,17 +313,25 @@ print('segment', cxx, cyy, cxy, math.sqrt(12 * gap), math.sqrt(12 * abs(cxx - cy
 ### Step 1 — Stub and tests
 - **Do:** Write `tools/f17_accumulate.py` as a stub with every function of Contracts: `read_pfm` and `mean_of` return a
   1×1 image of zeros, `write_pfm` writes nothing, `luminance` returns its input's first channel, `moments`, `measure_disc`
-  and `measure_segment` return their dicts with every number 0.0, `predicted_coc_px` returns 0.0, `predicted_blur_px`
+  and `measure_segment` return their dicts (the keys of Contracts) with every number 0.0 and `centre` `[0.0, 0.0]`, `predicted_coc_px` returns 0.0, `predicted_blur_px`
   returns `(0.0, 0.0, 0.0)`, `segment_bias` returns 1.0, the two validators return `{"pass": True}`, and `main` returns 0.
   Write `tools/test_f17_accumulate.py` with the ten tests of the JSON block, the fixtures and the literals of Contracts.
-  Capture files are written into a temporary folder by the test, byte by byte with `struct`, not with `write_pfm`. The
-  script runs every test, prints one line `FAIL <name>: <reason>` per failing test and a last line `OK` (exit 0) or
-  `FAILED <n>` (exit 1). Register it in `tests/f17/09d.cmake` with
+  Capture files are written into a temporary folder by the test, byte by byte with `struct`, not with `write_pfm`.
+  `tools/test_f17_accumulate.py` is a plain script, no `unittest`: it inserts its own folder into `sys.path`
+  (`sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))`) before `import f17_accumulate` (`python3 -I` does not
+  add the script's folder: `python3 -I -c "import sys; print(sys.flags.safe_path)"` prints `True`), defines the ten
+  functions named exactly as the ids of the JSON `tests`, and its `main()` calls them in the order of the JSON block, each
+  inside `try/except Exception` (an `AssertionError`, a `KeyError` on a stub's dict, a `ValueError` all count as one
+  failure), each in a fresh `tempfile.TemporaryDirectory()`. The script prints one line `FAIL <name>: <reason>` per
+  failing test (the reason is the assertion message or `<ExceptionType>: <text>`), in call order, and a last line `OK`
+  (exit 0) or `FAILED <n>` (exit 1). Register it in `tests/f17/09d.cmake` with
   `f17_add_python(09d numpy tools/test_f17_accumulate.py)` (ctest `f17_09d_python`; the helper of ticket 02 applies the guard
   of the last anchor and the interpreter line of `{NPY}`).
 - **Red:** `{NPY} tools/test_f17_accumulate.py` ends with `FAILED 10`: seven tests compare a literal of Contracts with a
   zero of the stub, `mean_refuses_frames_of_different_size` sees no `ValueError`, and `gaussian_is_not_a_disc` and
-  `subframe_bias` see a validator that passes the image it must fail.
+  `subframe_bias` see a validator that passes the image it must fail (the stub's `{"pass": True}` has no `expected_px`:
+  reading it is a `KeyError`, counted as a failure by the `try/except Exception`). The first `FAIL` line is
+  `test_09d_mean_is_accumulated_in_float64`.
 - **Green:** after steps 2 to 4 it prints `OK`.
 - **Stop if:** `uv` cannot provide numpy offline on the machine (the probe of `tests/CMakeLists.txt` then skips the test:
   report it, do not rewrite the tool without numpy); or a test passes against the stub.
@@ -334,7 +372,8 @@ accumulated image (the gate tickets). The clamp of the maximum radius of D06.
 ## Cold-read answer key
 - Files touched: the three files of `owns`.
 - First red test: `test_09d_mean_is_accumulated_in_float64`, which fails by value against the stub (0.0 instead of
-  0.3333333333333333); the script ends with `FAILED 10`.
+  0.3333333333333333); the script calls the tests in the JSON order, counts every exception as a failure and ends with
+  `FAILED 10`.
 - Command that proves the ticket is written: `{NPY} tools/test_f17_accumulate.py` printing `OK` (ctest `f17_09d_python`).
 - A reference is one engine-accumulated capture; this tool validates it and never replaces the engine's mean.
 - Stops: no offline numpy; a capture header that differs; a fixture value that differs from its literal; a Gaussian that
