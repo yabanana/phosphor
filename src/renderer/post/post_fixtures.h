@@ -76,6 +76,25 @@ POST_FN post_f3 postFixtureColor(u32 fixture, u32 x, u32 y, u32 width, u32 heigh
         const float v = (((x / 2u + y / 2u) & 1u) == 0u) ? 1.0f : 0.25f;
         return postFixtureRgb(v, v, v);
     }
+    if (fixture == POST_FIXTURE_MOTION_BARS) {
+        const u32 t = y < height / 2u ? x / 16u : y / 16u;
+        const float v = ((t & 3u) == 0u) ? 4.0f : 0.125f;
+        return postFixtureRgb(v, v, v);
+    }
+    if (fixture == POST_FIXTURE_GAMUT_CHART) {
+        u32 c = (x * 16u) / width;
+        if (c > 15u) c = 15u;
+        const u32 r = (y * 8u) / height;
+        const float v = 0.18f * float(1u << c) / 128.0f;
+        if (r == 0u) return postFixtureRgb(v * 1.0f, v * 1.0f, v * 1.0f);
+        if (r == 1u) return postFixtureRgb(v * 1.0f, v * 0.0f, v * 0.0f);
+        if (r == 2u) return postFixtureRgb(v * 0.0f, v * 1.0f, v * 0.0f);
+        if (r == 3u) return postFixtureRgb(v * 0.0f, v * 0.0f, v * 1.0f);
+        if (r == 4u) return postFixtureRgb(v * 0.0f, v * 1.0f, v * 1.0f);
+        if (r == 5u) return postFixtureRgb(v * 1.0f, v * 0.0f, v * 1.0f);
+        if (r == 6u) return postFixtureRgb(v * 1.0f, v * 0.5f, v * 0.25f);
+        return postFixtureRgb(v * 1.0f, v * -0.25f, v * -0.125f);
+    }
     return postFixtureRgb(0.0f, 0.0f, 0.0f);
 }
 
@@ -94,7 +113,9 @@ POST_FN float postFixtureDistance(u32 fixture, u32 x, u32 y, u32 width, u32 heig
         if (c == 2u) return 2.0f;
         return 3.0f;
     }
-    if (fixture == POST_FIXTURE_IMPULSE || fixture == POST_FIXTURE_EDGE) return 6.0f;
+    if (fixture == POST_FIXTURE_IMPULSE || fixture == POST_FIXTURE_EDGE || fixture == POST_FIXTURE_MOTION_BARS ||
+        fixture == POST_FIXTURE_GAMUT_CHART)
+        return 6.0f;
     return 0.0f;
 }
 
@@ -104,7 +125,8 @@ POST_FN float postFixtureDepth(u32 fixture, u32 x, u32 y, u32 width, u32 height,
 }
 
 POST_FN post_f2 postFixtureMotion(u32 fixture, u32 x, u32 y, u32 width, u32 height) {
-    (void)fixture; (void)x; (void)y; (void)width; (void)height;
+    (void)x; (void)y; (void)width; (void)height;
+    if (fixture == POST_FIXTURE_MOTION_BARS) return postFixtureXy(24.0f, 8.0f);
     return postFixtureXy(0.0f, 0.0f);
 }
 
