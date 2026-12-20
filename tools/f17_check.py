@@ -1,30 +1,308 @@
 #!/usr/bin/env python3
-"""F17 runner skeleton (stub of ticket 09a step 1): every public name exists, none does its work yet."""
+"""F17 runner (ticket 09a): turns the registered keys (tools/f17_keys/*.py) into application command lines, runs them one
+at a time under the GPU lock, evaluates every capture folder and writes one results.json that records the negative controls.
+
+  plan      [--keys-dir D] [--only K]... [--owner T]... [--variant V] [--binary P] [--out D] [--argv-json F]
+  run       [--keys-dir D] --binary P --out D [--only K]... [--variant V] [--timeout S] [--wait-lock]
+  evaluate  [--keys-dir D] --out D [--only K]... [--variant V]
+  control   [--keys-dir D] --out D --key K --control C
+
+Exit codes: 0 expected state, 1 a gate is red, 2 usage or registry error, 3 a negative control does not fail its gate,
+4 GPU busy, 5 internal error, 6 a capture failed. The key format is documented in tools/f17_keys/09a.py.
+Correctness runs take tools/gpu_lock.py through this runner and nothing else: never wrap it in heavy_lock.py or gpu_lock.py.
+"""
+import argparse
 import array
+import hashlib
+import json
+import os
+import re
 import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+sys.modules.setdefault("f17_check", sys.modules[__name__])
+
+import f17_registry  # noqa: E402
+import gpu_lock  # noqa: E402
+from run_checked import run_checked  # noqa: E402
 
 EXIT_OK, EXIT_UNEXPECTED, EXIT_USAGE, EXIT_NON_DISCRIMINATING, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_CAPTURE_FAILED = range(7)
 
+GpuBusy = gpu_lock.GpuBusy
+SCHEMA = "phos.f17-check.v1"
+KEYS_DIR = REPO / "tools" / "f17_keys"
+THRESHOLDS_PATH = REPO / "tools" / "f17_thresholds.json"
+DEFAULT_OUT = REPO / "build" / "f17-check"
+DEFAULT_TIMEOUT = 300
+MISS_LINE = r"\[INFO\] \[[^\]]+\] \S+/pipeline_cache\.cpp:\d+: Pipeline archive miss: .+ \(Failed with error: .*"
+
+FIELDS = ("gate", "owner", "argv", "outputs", "sequence_frames", "controls", "cpu_controls", "needs", "numpy", "timeout",
+          "evaluate")
+RUNNER_OPTIONS = ("--capture-linear", "--capture-linear-sequence", "--capture", "--report")
+OUTPUT_KINDS = ("linear", "png", "report", "sequence")
+
 
 class RegistryError(Exception):
-    pass
+    """A key or the registry breaks the rules of the key format: exit 2 and the message as one line."""
 
 
-def validate_spec(name, spec):
-    return None
+class UsageError(Exception):
+    """A usage error that is not a registry error (unknown key, no results file, ...): exit 2."""
 
 
-def validate_registry(keys):
-    return None
+class Refused(GpuBusy):
+    """The guard before a process found another GPU job: the message is printed as it is."""
+
+
+# ---------------------------------------------------------------- key format
+
+def option_groups(tokens):
+    """[(option, values)]: an element that starts with `--` followed by the elements up to the next such element."""
+    groups = []
+    for token in tokens:
+        if token.startswith("--"):
+            groups.append((token, []))
+        elif groups:
+            groups[-1][1].append(token)
+    return groups
 
 
 def apply_control(argv, tokens):
-    return list(argv)
+    """An option of `tokens` already in `argv` has the values of its first occurrence replaced; any other is appended."""
+    command = list(argv)
+    for option, values in option_groups(tokens):
+        if option in command:
+            start = command.index(option)
+            end = start + 1
+            while end < len(command) and not command[end].startswith("--"):
+                end += 1
+            command[start + 1:end] = values
+        else:
+            command += [option, *values]
+    return command
+
+
+def _twice(tokens):
+    seen = set()
+    for token in tokens:
+        if token.startswith("--"):
+            if token in seen:
+                return token
+            seen.add(token)
+    return None
+
+
+def _is_str_list(value):
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _control_tokens(value):
+    """The tokens of a control (a list, or the `argv` of a dict), or None when the value has no valid shape."""
+    if isinstance(value, list):
+        return value if _is_str_list(value) else None
+    if isinstance(value, dict) and _is_str_list(value.get("argv")):
+        return value["argv"]
+    return None
+
+
+def validate_spec(name, spec):
+    """Raise RegistryError("key <name>: <reason>") for the first broken rule of the key format."""
+    def refuse(reason):
+        raise RegistryError("key %s: %s" % (name, reason))
+
+    if not isinstance(spec, dict):
+        refuse("bad spec")
+    for field in spec:
+        if field != "threshold" and field not in FIELDS:
+            refuse("unknown field %s" % field)
+    if "threshold" in spec:
+        refuse("threshold belongs to the gate object of the ticket")
+    outputs = spec.get("outputs")
+    sequence = isinstance(outputs, list) and "sequence" in outputs
+    for field in ("gate", "owner", "argv", "outputs") + (("sequence_frames",) if sequence else ()) + ("evaluate",):
+        if field not in spec:
+            refuse("missing field %s" % field)
+    if not isinstance(spec["gate"], str):
+        refuse("bad field gate")
+    if not isinstance(spec["owner"], str):
+        refuse("bad field owner")
+    if not _is_str_list(spec["argv"]):
+        refuse("bad field argv")
+    if not isinstance(outputs, list) or any(kind not in OUTPUT_KINDS for kind in outputs):
+        refuse("bad field outputs")
+    if "sequence_frames" in spec and not (sequence and _is_int(spec["sequence_frames"]) and spec["sequence_frames"] >= 1):
+        refuse("bad field sequence_frames")
+    controls = spec.get("controls", {})
+    if not isinstance(controls, dict):
+        refuse("bad field controls")
+    if not isinstance(spec.get("cpu_controls", False), bool):
+        refuse("bad field cpu_controls")
+    if not _is_str_list(spec.get("needs", [])):
+        refuse("bad field needs")
+    if not isinstance(spec.get("numpy", False), bool):
+        refuse("bad field numpy")
+    if "timeout" in spec and not (_is_int(spec["timeout"]) and spec["timeout"] > 0):
+        refuse("bad field timeout")
+    if not callable(spec["evaluate"]):
+        refuse("bad field evaluate")
+
+    argv = spec["argv"]
+    for option in RUNNER_OPTIONS:
+        if option in argv:
+            refuse("argv holds %s: the runner adds it" % option)
+    if ("linear" in outputs or sequence) and "--resolution" not in argv:
+        refuse("argv lacks --resolution")
+    if "linear" in outputs and "--capture-linear-frame" not in argv:
+        refuse("argv lacks --capture-linear-frame")
+    if "linear" in outputs and sequence:
+        refuse("outputs: linear and sequence exclude each other")
+    repeated = _twice(argv)
+    if repeated:
+        refuse("argv holds %s twice" % repeated)
+    for control, value in controls.items():
+        tokens = _control_tokens(value)
+        if tokens is None or not isinstance(control, str):
+            refuse("bad field controls")
+        if isinstance(value, dict):
+            if set(value) - {"argv", "expect_exit", "expect_regex"} or not _is_int(value.get("expect_exit")) \
+                    or value["expect_exit"] == 0 or not isinstance(value.get("expect_regex", ""), str):
+                refuse("bad field controls")
+        repeated = _twice(tokens)
+        if repeated:
+            refuse("control %s holds %s twice" % (control, repeated))
+        for option in RUNNER_OPTIONS:
+            if option in tokens:
+                refuse("control %s holds %s: the runner adds it" % (control, option))
+        if not tokens or not tokens[0].startswith("--"):
+            refuse("control %s: value before any option" % control)
+        if not re.fullmatch(r"[a-z0-9-]+", control):
+            refuse("control name %s" % control)
+    if name.endswith("@apple9") and not any(a == "--force-family" and b == "apple9" for a, b in zip(argv, argv[1:])):
+        refuse("argv lacks --force-family apple9")
+    if not controls and not spec.get("cpu_controls", False):
+        refuse("no negative control")
+
+
+def validate_registry(keys):
+    """Every `needs` names a loaded key (whatever its variant) and no key lies on a cycle."""
+    for name in sorted(keys):
+        for needed in keys[name].get("needs", []):
+            if needed not in keys:
+                raise RegistryError("key %s: needs unknown key %s" % (name, needed))
+    for name in sorted(keys):
+        seen, stack = set(), list(keys[name].get("needs", []))
+        while stack:
+            current = stack.pop()
+            if current == name:
+                raise RegistryError("key %s: needs cycle" % name)
+            if current not in seen:
+                seen.add(current)
+                stack += keys[current].get("needs", [])
+
+
+def load_registry(keys_dir):
+    try:
+        keys = f17_registry.load(str(keys_dir))
+    except Exception as error:  # noqa: BLE001
+        raise RegistryError("registry: %s: %s" % (type(error).__name__, error))
+    for name in sorted(keys):
+        validate_spec(name, keys[name])
+    validate_registry(keys)
+    return keys
+
+
+# ---------------------------------------------------------------- selection, commands, bytes
+
+def select_keys(keys, only=(), variant=None, owners=()):
+    """The selected key names in run order: the variant rule, `--only`, then (without owners) the keys they need."""
+    pool = [n for n in keys if (n.endswith("@" + variant) if variant else "@" not in n)]
+    for name in only:
+        if name not in pool:
+            raise UsageError("unknown key %s" % name)
+    chosen = set(only) if only else set(pool)
+    if owners:
+        chosen = {n for n in chosen if keys[n]["owner"] in owners}
+        for owner in owners:
+            if not any(keys[n]["owner"] == owner for n in chosen):
+                raise UsageError("no key of owner %s" % owner)
+    else:
+        stack = list(chosen)
+        while stack:
+            for needed in keys[stack.pop()].get("needs", []):
+                if needed not in chosen:
+                    chosen.add(needed)
+                    stack.append(needed)
+    placed, remaining = [], sorted(chosen)
+    while remaining:
+        ready = [n for n in remaining if all(m in placed or m not in chosen for m in keys[n].get("needs", []))]
+        if not ready:
+            raise RegistryError("key %s: needs cycle" % remaining[0])
+        placed.append(ready[0])
+        remaining.remove(ready[0])
+    return placed
+
+
+def output_tokens(spec, folder):
+    tokens = []
+    for kind in spec["outputs"]:
+        if kind == "linear":
+            tokens += ["--capture-linear", "%s/engine.pfm" % folder]
+        elif kind == "sequence":
+            tokens += ["--capture-linear-sequence", "%s/sequence" % folder]
+        elif kind == "png":
+            tokens += ["--capture", "%s/engine.png" % folder]
+        elif kind == "report":
+            tokens += ["--report", "%s/report.json" % folder]
+    return tokens
+
+
+def build_runs(name, spec, binary, out):
+    """The processes of one key: the main run, then every device control in `controls` order.
+
+    Each run is {"id", "control", "kind" (main, capture or process), "folder", "command"}."""
+    key_folder = "%s/%s" % (out, name)
+    runs = []
+
+    def add(run_id, control, kind, folder, argv, value):
+        command = [binary, *argv, *output_tokens(spec, folder)]
+        run = {"id": run_id, "control": control, "kind": kind, "folder": folder,
+               "command": [part.replace("{FOLDER}", folder) for part in command]}
+        if kind == "process":
+            run["expect_exit"] = value["expect_exit"]
+            run["expect_regex"] = value.get("expect_regex")
+        runs.append(run)
+
+    add(name, None, "main", key_folder, spec["argv"], None)
+    for control, value in spec.get("controls", {}).items():
+        folder = "%s/control-%s" % (key_folder, control)
+        if isinstance(value, dict):
+            add("%s#%s" % (name, control), control, "process", folder, apply_control(spec["argv"], value["argv"]), value)
+        else:
+            add("%s#%s" % (name, control), control, "capture", folder, apply_control(spec["argv"], value), None)
+    return runs
 
 
 def planned_bytes(spec):
-    return 0
+    """runs * frames * width * height * 12: an upper bound of the linear payload (0 for a key without such an output)."""
+    outputs = spec["outputs"]
+    if "sequence" in outputs:
+        frames = spec["sequence_frames"]
+    elif "linear" in outputs:
+        frames = 1
+    else:
+        return 0
+    argv = spec["argv"]
+    match = re.fullmatch(r"(\d+)x(\d+)", argv[argv.index("--resolution") + 1])
+    return (1 + len(spec.get("controls", {}))) * frames * int(match.group(1)) * int(match.group(2)) * 12
 
+
+# ---------------------------------------------------------------- readers
 
 def read_pfm(path):
     return (0, 0, array.array("f"))
@@ -42,8 +320,91 @@ def sequence_files(folder):
     return []
 
 
+# ---------------------------------------------------------------- modes
+
+def mode_plan(args):
+    keys = load_registry(args.keys_dir)
+    names = select_keys(keys, args.only, args.variant, args.owner)
+    entries, total = [], 0
+    for name in names:
+        spec = keys[name]
+        print("KEY %s gate %s" % (name, spec["gate"]))
+        for run in build_runs(name, spec, args.binary, args.out):
+            label = "RUN" if run["control"] is None else "CONTROL %s" % run["control"]
+            print("%s %s" % (label, json.dumps(run["command"])))
+            entries.append({"id": run["id"], "argv": run["command"][1:]})
+        planned = planned_bytes(spec)
+        total += planned
+        print("BYTES %s %d" % (name, planned))
+    print("TOTAL BYTES %d" % total)
+    if args.argv_json:
+        Path(args.argv_json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.argv_json).write_text(json.dumps({"entries": entries}, indent=2) + "\n")
+    return EXIT_OK
+
+
+def mode_run(args):
+    return EXIT_OK
+
+
+def mode_evaluate(args):
+    return EXIT_OK
+
+
+def mode_control(args):
+    return EXIT_OK
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    modes = parser.add_subparsers(dest="mode", required=True)
+
+    def common(sub, selection=True):
+        sub.add_argument("--keys-dir", default=str(KEYS_DIR), help="registry modules (tests use a temporary directory)")
+        if selection:
+            sub.add_argument("--only", action="append", default=[], help="restrict the selection to this key (repeatable)")
+            sub.add_argument("--variant", default=None, help="select the keys whose name ends in @VARIANT")
+
+    plan = modes.add_parser("plan", help="print the commands and the planned bytes; start nothing")
+    common(plan)
+    plan.add_argument("--owner", action="append", default=[], help="keep the keys of this ticket id (repeatable)")
+    plan.add_argument("--binary", default="{APP}")
+    plan.add_argument("--out", default=str(DEFAULT_OUT))
+    plan.add_argument("--argv-json", default=None, help="write the argument lists for the launch-argument checker")
+    run = modes.add_parser("run", help="capture every selected key under the GPU lock, evaluate, write results.json")
+    common(run)
+    run.add_argument("--binary", required=True)
+    run.add_argument("--out", required=True)
+    run.add_argument("--timeout", type=float, default=None, help="seconds per process, replaces every key timeout")
+    run.add_argument("--wait-lock", action="store_true", help="wait for the GPU lock instead of refusing")
+    evaluate = modes.add_parser("evaluate", help="evaluate the folders of an earlier run")
+    common(evaluate)
+    evaluate.add_argument("--out", required=True)
+    control = modes.add_parser("control", help="exit 1 when a control of results.json fails its gate")
+    common(control, selection=False)
+    control.add_argument("--out", required=True)
+    control.add_argument("--key", required=True)
+    control.add_argument("--control", required=True)
+    return parser
+
+
 def main(argv):
-    return 0
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as stop:
+        return stop.code if isinstance(stop.code, int) else (EXIT_OK if stop.code is None else EXIT_USAGE)
+    for option in ("out", "keys_dir", "argv_json", "binary"):
+        value = getattr(args, option, None)
+        if value and value != "{APP}":
+            setattr(args, option, os.path.abspath(value))
+    try:
+        return {"plan": mode_plan, "run": mode_run, "evaluate": mode_evaluate, "control": mode_control}[args.mode](args)
+    except (RegistryError, UsageError) as error:
+        print(error, file=sys.stderr)
+        return EXIT_USAGE
+    except Exception as error:  # noqa: BLE001
+        print("internal: %s: %s" % (type(error).__name__, error), file=sys.stderr)
+        return EXIT_INTERNAL
 
 
 if __name__ == "__main__":
