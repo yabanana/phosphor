@@ -1,0 +1,332 @@
+{
+ "id": "40",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/f17_reference_grade.py",
+  "tools/test_f17_reference_grade.py",
+  "tests/f17/40.cmake",
+  ".scratch/f17/rehearsal/GRD-1.json",
+  ".scratch/f17/rehearsal/GRD-2.json",
+  ".scratch/f17/rehearsal/GRD-3.json",
+  ".scratch/f17/rehearsal/GRD-4.json",
+  ".scratch/f17/rehearsal/GRD-5.json"
+ ],
+ "q2_first_red_test": "Step 1: write the stub module (constants + every function as stub), the 11-test script and tests/f17/40.cmake, then run test_40_shape_and_unshape_literals first: shape(0.18) on the stub returns 0.0 where 0.5 is expected, so the assertion fails (FAIL line, run ends FAILED 11). Fails before real code because every stub returns zeros/0/False/dict of 0.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stubs and tests",
+   "command": "{NPY} tools/test_f17_reference_grade.py",
+   "prints": "eleven FAIL lines, last line FAILED 11 (first: FAIL test_40_shape_and_unshape_literals: ...)"
+  },
+  {
+   "step": "Step 2 — Shaper, table and cube files",
+   "command": "{NPY} tools/test_f17_reference_grade.py (command implied, not restated in the step)",
+   "prints": "FAILED 3 (display_model, metrics, record remain)"
+  },
+  {
+   "step": "Step 3 — Display model, metrics, records",
+   "command": "{NPY} tools/test_f17_reference_grade.py (implied)",
+   "prints": "OK (11 tests)"
+  },
+  {
+   "step": "Step 4 — Command line",
+   "command": "{NPY} tools/f17_reference_grade.py literals ; {NPY} tools/f17_reference_grade.py write-cube --kind identity --size 2 --out {OUT}/identity2.cube ; ctest f17_40_python (no command stated; by conventions: ctest --test-dir build/f16-writer -R \"^f17_40_python$\", after a reconfigure so 40.cmake is globbed)",
+   "prints": "one JSON object with the ten keys, exit 0; the twelve cube lines; ctest passes"
+  },
+  {
+   "step": "Step 5 — Rehearse the five gates",
+   "command": "{NPY} tools/f17_reference_grade.py rehearse --out .scratch/f17/rehearsal",
+   "prints": "exit 0, five gate lines '<gate> value .. control .. noise .. threshold .. margin ..', plus the GRD-2 trilinear line (and CLASS lines?), no MARGIN/CLASS failure line; five JSON records written, then committed unchanged"
+  }
+ ],
+ "q4_missing_symbols": [
+  "{OUT} for a writer's manual run of step 4: conventions says the runner creates it, but a writer running the step by hand has no defined value (which folder? must it exist?).",
+  "Ticket 40's ctest name f17_40_python is registered only after cmake re-glob of tests/f17/*.cmake; no command is stated that reconfigures the build/f16-writer folder before `ctest -R ^f17_40_python$` (tests/CMakeLists.txt f17_add_python itself matches the ticket's call and name; note it runs `uv ... --python 3.13 --with mitsuba==3.9.1 --with numpy python -I`, not exactly the bare {NPY} line that the ticket's commands use)."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "Every Python test script of a ticket ... inserts its own folder (R13) / Test script: runs every function named test_40_*, prints FAIL <name>: <reason> for each AssertionError ... Any other exception is not caught",
+   "reading_a": "follow R13 literally: sys.path.insert(0, Path(__file__).resolve().parent) at the top of tools/test_f17_reference_grade.py (python -I sets safe_path; needed to import f17_reference_grade)",
+   "reading_b": "the ticket's own Test script paragraph does not mention the insertion, and 'not caught' contradicts R13 (try/except Exception) and the R13 amendment (BROKEN line); I would add the insertion and a BROKEN-style runner, but the ticket should say so explicitly"
+  },
+  {
+   "quote": "imports `fixture` from `tools/f17_fixtures.py` (ticket 08d) / `apply` ... reads and writes with the two anchors of `tools/f12_reference.py`",
+   "reading_a": "f17_reference_grade.py itself must insert its own folder on sys.path before `import f17_fixtures` / `import f12_reference`, because {NPY} is `python -I` (no script folder on path)",
+   "reading_b": "imports resolve by themselves — they would not under -I; the ticket gives no sys.path rule for the module (R13 covers only test scripts); tickets 40b and 48 import this module as well"
+  },
+  {
+   "quote": "a scalar function returns 0.0; a function of an array returns numpy.zeros_like of its first array argument as float64 (srgb8 as an integer array)",
+   "reading_a": "tetra_weights, lut_cell, lut_sample, rel/amp/codes/count follow this rule literally (tetra_weights -> zeros_like(f) shape (3,); lut_cell -> zeros_like(position); rel -> 0.0)",
+   "reading_b": "tuple-returning functions (tetra_weights returns (offset1, offset2, weights), lut_cell returns (i0, f)) get a well-shaped tuple stub of zeros so the test can unpack them; as written, unpacking/indexing tetra_weights' stub is not well-shaped, which risks a raise instead of an assertion failure (R13 amendment: stub must be well-shaped). Which functions count as 'scalar' (rel takes arrays, returns a scalar) is also open"
+  },
+  {
+   "quote": "prints FAIL <name>: <reason> for each AssertionError, and ends with OK or FAILED <n>; Any other exception is not caught",
+   "reading_a": "an uncaught exception stops the whole script with a traceback (Step 1 Stop-if names that case)",
+   "reading_b": "R13 amendment (stricter runner): other exceptions print BROKEN <name>: <Exc>: <msg>, are counted in FAILED <n> and stop the step; the ticket says 'not caught', which is neither of R13's two forms"
+  },
+  {
+   "quote": "identity grade, exact storage, of −1, 0, 0.18, 1000 at (−12, 12) ... and of 0.005, 0.18, 4 at (−4, 4)",
+   "reading_a": "table size 33 (the only identity size the literals name), storage='exact'",
+   "reading_b": "any N; and 'exact' is not a defined value of grade(storage=...) in the signature (only 'half' appears; the CLI says exact|half): I take 'exact' = use lut without half(), and no half() on the output. Also unclear whether this goes through lut_sample at all (float64 tails below 1e-12 claimed)"
+  },
+  {
+   "quote": "identity table of size 33 sampled at (0.6030804661805171, 0.25, 0.9): the same three values ... with lut-shift (0.6063017307486583, 0.2421875, 0.9125)",
+   "reading_a": "lut_sample(identity_lut(33), u, mutant) in double, no half storage",
+   "reading_b": "through grade() with storage='half' (the identity table half-rounded, the 0.6030804661805171 value would then differ by ~1e-4, not 1e-12). Which test (shape/unshape, lut_sample, or lut_shift test) holds the lut_position / lut_coord literals (0,8,16,32 and 0.0151...) is not stated either; the 11 test names do not cover lut_position/lut_coord explicitly"
+  },
+  {
+   "quote": "the 2-per-axis identity written by write_cube ... is exactly the eleven lines ... followed by the twelfth line `1 1 1`",
+   "reading_a": "twelve lines (4 header + 8 table), as Step 4 says 'twelve lines'",
+   "reading_b": "'eleven lines' read literally; also unstated: trailing newline after the last line, '\\n' vs CRLF, and '-0' for a negative-zero half value (%.9g prints '-0')"
+  },
+  {
+   "quote": "write_cube ... each number the half-rounded value printed with '%.9g' / load_cube ... any finite number",
+   "reading_a": "write_cube refuses nothing: a table value above 65504 becomes inf after half() and is written as 'inf'",
+   "reading_b": "ticket 41 (frozen) refuses inf/nan and any token with characters outside 0123456789+-.eE and beyond float32 (1e39) as not a number, so write_cube should raise ValueError on non-finite half values and load_cube should apply the float32-finite rule (python float('1e39') is accepted, strtof refuses). Ticket 40 states neither. Otherwise 40's output satisfies 41: tokens split by one space, '%.9g' uses only digits/+-./e (e.g. 4.39453125e-05), TITLE rest ignored, N^3 lines red fastest, size 2..65 accepted (41 engine sizes 17/33/65 are a separate policy check); load_cube here says 'LUT_3D_SIZE 2…65' but not the one-to-three-digit rule, BOM, duplicate keywords, DOMAIN inversion"
+  },
+  {
+   "quote": "`load_cube` ... exactly N³ lines of three finite numbers ... raises ValueError with `cube: expected <K> table lines, found <M>` ... `cube: missing LUT_3D_SIZE`",
+   "reading_a": "only these two refusals are required, other malformed files may raise any ValueError message",
+   "reading_b": "every refusal of 41's grammar (unknown keyword, LUT_1D_SIZE, inverted domain, duplicate keyword, bad size) must also raise ValueError, since 'independent parser of the same grammar'; the test name says 'refusals' (plural) but only two messages are given"
+  },
+  {
+   "quote": "`literals` ... `identity33`, each a list of [inputs, value] pairs for exactly the inputs of the literal list above",
+   "reading_a": "identity33 holds both the plain and the lut-shift sample (6 values), shape holds only the 9 calls at (-12,12)",
+   "reading_b": "identity33 holds only the plain one, shape also the (-4,4) call; the JSON layout of 'inputs' (dict, list, tuple), of numpy values (float() conversion) and of the tetra offsets are not specified, and ticket 42 'compares its own keyed literals with it'"
+  },
+  {
+   "quote": "prints `<gate> value <v> control <m> noise <f> threshold <T> margin <m / f>`",
+   "reading_a": "m = control_value, f = noise (the same letters name two different things in the line; margin = control/noise)",
+   "reading_b": "m = margin numerator otherwise; number format of the printed values (repr vs %g) is unstated"
+  },
+  {
+   "quote": "Green: the command exits 0 and prints five lines, one per gate, and no MARGIN or CLASS failure line / Validity ... reported by name (`CLASS <name> <count>`)",
+   "reading_a": "the four CLASS lines are always printed (counts) and 'CLASS failure line' means the exit-1 case; plus the informative GRD-2 trilinear line, so the output is more than five lines",
+   "reading_b": "CLASS lines are printed only on failure, and the GRD-2 trilinear line is outside 'five lines'"
+  },
+  {
+   "quote": "c3 = max over every component of (P_sdr − P_edr(H))",
+   "reading_a": "signed difference (EDR never darker: c3 ≤ 0 for a correct device, so max(c2,c3) = c2)",
+   "reading_b": "absolute difference; the control would then differ and margin_ok may change"
+  },
+  {
+   "quote": "GRD-1 inside = the pixels whose three components of X lie in [floor_of(-12), ceil_of(12)]; rel(..., inside)",
+   "reading_a": "pixel mask of shape (H, W) passed to rel, selecting all three channels of those pixels",
+   "reading_b": "component mask; with the gamut chart (zero components in rows 1-5, 7) only rows 0 and 6 are inside, which I computed from the fixture: fine, but the ticket never says which rows are expected to qualify"
+  },
+  {
+   "quote": "half() ... astype(float16)",
+   "reading_a": "values above 65504 give inf with a numpy RuntimeWarning (no error)",
+   "reading_b": "half of a look-table or image value that overflows should raise; unstated for grade(), e.g. X max is 46.09 so rehearsal never hits it"
+  },
+  {
+   "quote": "Stop if: a mutant changes a result when mutant=None",
+   "reading_a": "compare grade(X, lut) with and without the keyword in a scratch run (a scratch script outside the repo)",
+   "reading_b": "the 'scratch run' needs a test image X not defined at step 2 (the fixture is introduced only in step 5)"
+  },
+  {
+   "quote": "ev_min/ev_max of shape, grade, unshape",
+   "reading_a": "ev_min < ev_max is assumed",
+   "reading_b": "merged post_settings.h validates only finite evMin < evMax (no EXP_MIN/EXP_MAX range, defaults -12/12); the module does not state what shape does for ev_min >= ev_max (division by zero) or for non-finite values"
+  }
+ ],
+ "q6_not_doing": [
+  "No lens operators, no operator chain, no LNS rehearsal (ticket 40b); no C++/MSL (42, 43); no .cube C++ parser (41); no committed tables or rig (47b); no runner (48); no gate objects/threshold copying (49); no GRD-6.",
+  "No fixture re-implementation (use tools/f17_fixtures.fixture); no PFM reader/writer re-implementation (use f12_reference); no edits to docs/perf-log.md or opt-log.md.",
+  "No value typed into the records by hand; no change of rule, fixture or table when MARGIN appears; no GPU, no build beyond ctest of f17_40_python (writer level L1).",
+  "No include of anything under src/ or shaders/."
+ ],
+ "q7_stops": [
+  "{NPY} cannot import numpy.",
+  "Step 1 run ends with a traceback instead of FAILED 11 (a test raises on a stub).",
+  "f17_add_python unknown to CMake.",
+  "A mutant changes a result when mutant=None.",
+  "srgb8 of the four literal inputs is one code off the list.",
+  "tools/f12_reference.py lacks read_pfm/write_pfm.",
+  "A MARGIN <gate> line appears in step 5.",
+  "A gamut-chart class has fewer than 64 members, or counts differ from 136800 1245600 482400 100800.",
+  "tools/f17_fixtures.py has no fixture() returning a dict with 'color' of shape (720,1280,3)."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "the eight files match the key",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "first red test and its reason match the key",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": true,
+   "severity": "minor",
+   "why": "steps 2 and 3 did not restate the command of their green; the step-5 output (CLASS and trilinear lines) is item q5[11]",
+   "fix": "steps 2 and 3 green now name `{NPY} tools/test_f17_reference_grade.py` and 'no BROKEN line'"
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "severity": null,
+   "why": "{OUT} is a placeholder resolved by conventions 'Commands in tickets' (the output folder of the step, created by the runner)",
+   "fix": null
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "conventions 'Commands in tickets' states how a ticket's ctest names run (ctest --test-dir build/f16-writer -R) after tools/f16_build.sh f16-writer, which configures; the uv line of f17_add_python is ticket 02's helper",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the Test script paragraph omitted R13's sys.path insertion; under python -I the import of f17_reference_grade fails",
+   "fix": "Test script: 'Before import f17_reference_grade it runs sys.path.insert(0, str(Path(__file__).resolve().parent))'"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the module imports f17_fixtures and f12_reference and runs under python -I: without inserting its own folder rehearse and apply fail",
+   "fix": "new paragraph 'Imports.': module-level sys.path.insert(0, str(Path(__file__).resolve().parent)) before import f12_reference / f17_fixtures; 40b already inserts its folder (its step 1), 48 runs under 09a's runner which puts tools/ on the path: neither needs a line"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "stub rule 'zeros_like of the first array argument' gives tetra_weights and lut_cell stubs that cannot be unpacked, so the red would raise instead of failing by assertion (R13 amendment)",
+   "fix": "step 1 lists every stub: tetra_weights -> ((0, 0, 0), (0, 0, 0), (0.0, 0.0, 0.0, 0.0)); lut_cell -> (int64 zeros, float64 zeros) of numpy.shape(position); scalars, element-wise functions, lut_sample, grade named one by one"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "'any other exception is not caught' is neither R13's default nor its amendment",
+   "fix": "Test script adopts the R13 amendment explicitly: AssertionError -> FAIL, other exception -> BROKEN <name>: <ExceptionName>: <message>, counted in FAILED <n>, a BROKEN line stops every step; red/green/stops/key updated"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "storage='exact' was undefined in the grade contract and the identity table size of the literals was unstated",
+   "fix": "grade: storage is 'half' (T = half(clip(lut, -65504, 65504)), result through half) or 'exact' (T = lut, no half), anything else ValueError; identity grade literal = grade(Y, identity_lut(33), ..., storage='exact'), precision double, grey pixels (x, x, x); re-checked in a numpy model: the seven values are reproduced exactly"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the text said 'sampled' (which excludes grade) but not the function, and no test was named for the position/coordinate literals",
+   "fix": "identity33 bullet: lut_sample(identity_lut(33), u[, mutant='lut-shift']) in float64 without half; a paragraph maps every literal bullet to its test"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'eleven lines ... followed by the twelfth' read whole gives twelve, but the line ending and -0 were unstated",
+   "fix": "'exactly the twelve lines (four header lines and 8 table lines), each ended by \\n'; write_cube: one space between numbers, LF after every line, -0 for a negative zero (accepted by 41)"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "write_cube could write inf (half overflow), which ticket 41 refuses; load_cube used Python float finiteness and str.split, not 41's float32-finite rule and space/tab split",
+   "fix": "write_cube raises ValueError before opening the file for a bad shape or a value not finite as a half float (command quoted: 65504 65504 inf True False -0); load_cube: re.split('[ \\t]+'), charset 0123456789+-.eE, float() then numpy.float32 finite"
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "only two of 41's ten refusals were stated, while the test is about refusals and load_cube is 'the same grammar'",
+   "fix": "load_cube is a transcription of 41 rules 0-6 in their check order and raises the ten messages of 41's table, listed verbatim; plus 'cube: domain must be 0..1' (45's policy) and no engine-size check; the test checks a wrong count, a missing size, 1e39 on line 6, a tab-separated table and the write_cube overflow refusal"
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the JSON layout of literals (inputs form, which shape calls, identity33 content) was unstated; only ticket 42's manual comparison reads it",
+   "fix": "Command line: json.dumps(indent=1, sort_keys=True); inputs = argument list in signature order; per-key pair lists given (exponent_clamp 5 with function names, shape 10, unshape 5, positions 4+4+4, tetra 6, blend 6, table_lookup 1, identity33 2 with mutant null/lut-shift; 47 pairs, command quoted)"
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the letters m and f named two things in the gate line and the number format was unstated",
+   "fix": "'<gate> value <value> control <control_value> noise <noise> threshold <threshold> margin <control_value / noise>', numbers as repr(float(x))"
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "step 5 green said five lines while Contracts also prints CLASS lines and the GRD-2 trilinear line: a correct implementation contradicts the green",
+   "fix": "rehearse prints, in order, four CLASS lines (named negative, below-floor, above-ceiling, inside; always printed), five gate lines, the GRD-2 trilinear line, then MARGIN lines: 10 lines on success (command quoted); step 5 green, Done when 2 and the key updated"
+  },
+  {
+   "item": "q5[12]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "signed and absolute c3 give different values: the absolute form reads the EDR highlight lift (17 and 19 codes) as an error",
+   "fix": "c3 is the signed max of (P_sdr - P_edr(H)) on int64 codes; sign note with the quoted uv command printing [(1, -17, 17, 1), (1, -19, 19, 1)]; srgb8 returns int64"
+  },
+  {
+   "item": "q5[13]",
+   "defect": false,
+   "severity": null,
+   "why": "the ticket says 'inside = the pixels whose three components of X lie in ...', and the metrics accept a pixel mask (H, W): the component reading is excluded; the counts are pinned by ticket 47b",
+   "fix": null
+  },
+  {
+   "item": "q5[14]",
+   "defect": true,
+   "severity": "minor",
+   "why": "half of a loaded table value beyond the half range gave inf, while 41's cubeLutHalf saturates to +-65504; the rehearsal tables never reach it",
+   "fix": "storage='half': T = half(clip(lut, -65504, 65504)); write_cube refuses non-finite half values"
+  },
+  {
+   "item": "q5[15]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the step-2 stop compared grade(X, lut) before X exists (step 5)",
+   "fix": "compare grade(Y, look_lut(33)) with and without mutant=None, Y = numpy.array([[[-1.0, 0.0, 0.18], [1.0, 4.0, 1000.0]]])"
+  },
+  {
+   "item": "q5[16]",
+   "defect": true,
+   "severity": "minor",
+   "why": "behaviour for ev_min >= ev_max or non-finite values was unstated",
+   "fix": "'ev_min < ev_max, both finite, is a precondition of shape, unshape and grade: they raise ValueError otherwise (the stubs do not check)'"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "matches Out of scope",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "the reader found every stop of the key; the BROKEN stop is new and added to the key",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 9 blocking, 8 minor fixed",
+ "affected_tickets": {
+  "edited": [],
+  "checked_no_change": {
+   "40b": "already inserts its folder before import f17_reference_grade (step 1)",
+   "48": "evaluators run under 09a's runner, which puts tools/ on sys.path; its load_cube use reads files written by write_cube",
+   "41": "frozen; load_cube mirrors it, no change",
+   "42": "compares literals by key; the layout is now stated",
+   "47b": "write_cube byte comparison unaffected"
+  }
+ }
+}
