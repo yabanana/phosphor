@@ -369,8 +369,197 @@ def mode_plan(args):
     return EXIT_OK
 
 
+def read_thresholds():
+    """{gate id: machine value} from tools/f17_thresholds.json ({} when the file is absent)."""
+    if not THRESHOLDS_PATH.exists():
+        return {}
+    try:
+        gates = json.loads(THRESHOLDS_PATH.read_text())["gates"]
+        if not isinstance(gates, dict):
+            raise ValueError("gates is not an object")
+    except (ValueError, KeyError, TypeError, OSError):
+        raise UsageError("bad thresholds file %s" % THRESHOLDS_PATH)
+    return {gate: entry["value"] for gate, entry in gates.items() if isinstance(entry, dict) and "value" in entry}
+
+
+def move_stale(out):
+    """An out folder that is not empty is renamed to <out>.stale-<k> (the smallest k >= 1 not in use); nothing is deleted."""
+    out = Path(out)
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        k = 1
+        while Path("%s.stale-%d" % (out, k)).exists():
+            k += 1
+        target = Path("%s.stale-%d" % (out, k))
+        out.rename(target)
+        print("STALE moved to %s" % target)
+
+
+def capture(run, timeout, env):
+    """One process through run_checked; an OSError at start is a failed run, never a crash."""
+    process = run["kind"] == "process"
+    regex = run.get("expect_regex")
+    try:
+        return run_checked(run["command"], Path(run["folder"]) / "log.txt", expected=run["expect_exit"] if process else 0,
+                           required=[regex] if process and regex else [], timeout=timeout, env=env,
+                           allowed_error_lines=(MISS_LINE,))
+    except OSError as error:
+        return {"passed": False, "failures": ["cannot start %s: %s" % (run["command"][0], error)]}
+
+
+def outcome(spec, run, status, missing=None):
+    """(passed, reason) of one run from its run_checked status; the sequence count is taken again from the folder."""
+    if missing:
+        return False, missing
+    passed = bool(status.get("passed"))
+    reason = None
+    if not passed:
+        reason = "; ".join(str(item) for item in status.get("failures") or []) or "status passed false"
+    if run["kind"] != "process" and "sequence" in spec["outputs"]:
+        count = len(sequence_files(run["folder"]))
+        if count != spec["sequence_frames"]:
+            if passed:
+                reason = "sequence wrote %d files, key declares %d" % (count, spec["sequence_frames"])
+            passed = False
+    return passed, reason
+
+
+def stored_status(run):
+    """(status dict or None, reason when there is none): the file run_checked wrote beside the log of the run."""
+    folder = Path(run["folder"])
+    if not folder.is_dir():
+        return None, "missing folder %s" % folder
+    path = folder / "log.txt.status.json"
+    try:
+        status = json.loads(path.read_text())
+        if isinstance(status, dict):
+            return status, None
+    except (OSError, ValueError):
+        pass
+    return None, "missing status %s" % path
+
+
+def folder_bytes(folder):
+    folder = Path(folder)
+    return sum(item.stat().st_size for item in folder.rglob("*") if item.is_file()) if folder.is_dir() else 0
+
+
+def archive_misses(log):
+    log = Path(log)
+    if not log.is_file():
+        return 0
+    return sum(1 for line in log.read_text(errors="replace").splitlines() if re.fullmatch(MISS_LINE, line))
+
+
+def call_evaluator(context, name, spec, folder):
+    """(result, None) or (None, reason): the evaluator never starts a process; an exception makes the key `error`."""
+    try:
+        result = spec["evaluate"](context, name, spec, Path(folder))
+    except Exception as error:  # noqa: BLE001
+        return None, "evaluator raised %s: %s" % (type(error).__name__, error)
+    if not isinstance(result, dict) or not isinstance(result.get("pass"), bool):
+        return None, "evaluator returned no pass"
+    return result, None
+
+
+def judge_key(context, name, spec, runs, outcomes, states):
+    """(state, result, controls) of one key; `outcomes` maps a run id to (passed, reason)."""
+    failed = next((outcomes[run["id"]][1] for run in runs if run["kind"] != "process" and not outcomes[run["id"]][0]), None)
+    if failed is None:
+        failed = next(("needed key %s capture-failed" % needed for needed in sorted(spec.get("needs", []))
+                       if states.get(needed) == "capture-failed"), None)
+    if failed is not None:
+        return "capture-failed", {"pass": False, "reason": failed}, {}
+
+    def error(reason):
+        return "error", {"pass": False, "reason": reason}, {}
+
+    result, reason = call_evaluator(context, name, spec, runs[0]["folder"])
+    if reason:
+        return error(reason)
+    controls = {}
+    for run in runs[1:]:
+        if run["kind"] == "process":
+            controls[run["control"]] = {"fails_gate": outcomes[run["id"]][0], "source": "process"}
+            continue
+        judged, reason = call_evaluator(context, name, spec, run["folder"])
+        if reason:
+            return error(reason)
+        controls[run["control"]] = {"fails_gate": not judged["pass"], "source": "device"}
+    for control, record in (result.get("controls") or {}).items():
+        if control in controls:
+            return error("evaluator returned device control %s" % control)
+        controls[control] = {**record, "source": "evaluator"}
+    if not controls or any(not record.get("fails_gate") for record in controls.values()):
+        return "non-discriminating", result, controls
+    return ("green" if result["pass"] else "red"), result, controls
+
+
+def finish(args, keys, names, runs_by_key, outcomes, binary, thresholds):
+    """Evaluate every selected key, write results.json, print the state lines; returns the exit code."""
+    out = Path(args.out)
+    context = {"out": out, "binary": Path(binary) if binary else None, "repo": REPO, "variant": args.variant,
+               "thresholds": thresholds}
+    states, records = {}, []
+    for name in names:
+        spec, runs = keys[name], runs_by_key[name]
+        state, result, controls = judge_key(context, name, spec, runs, outcomes[name], states)
+        states[name] = state
+        records.append({"key": name, "gate": spec["gate"], "owner": spec["owner"], "state": state,
+                        "threshold": thresholds.get(spec["gate"]), "argv": runs[0]["command"][1:], "result": result,
+                        "controls": controls, "planned_bytes": planned_bytes(spec),
+                        "written_bytes": folder_bytes(runs[0]["folder"]),
+                        "archive_misses": archive_misses(Path(runs[0]["folder"]) / "log.txt")})
+    records.sort(key=lambda record: record["key"])
+    seen = {record["state"] for record in records}
+    code = next((exit_code for state, exit_code in (("capture-failed", EXIT_CAPTURE_FAILED), ("error", EXIT_INTERNAL),
+                                                    ("non-discriminating", EXIT_NON_DISCRIMINATING),
+                                                    ("red", EXIT_UNEXPECTED)) if state in seen), EXIT_OK)
+    sha = hashlib.sha256(Path(binary).read_bytes()).hexdigest() if binary and Path(binary).is_file() else None
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(json.dumps({"schema": SCHEMA, "binary": binary, "binary_sha256": sha, "keys": records,
+                                                  "exit": code}, indent=2, default=str) + "\n")
+    for record in records:
+        print("%s %s" % (record["state"], record["key"]))
+    print("GREEN" if code == EXIT_OK else "RED (exit %d)" % code)
+    return code
+
+
 def mode_run(args):
-    return EXIT_OK
+    keys = load_registry(args.keys_dir)
+    names = select_keys(keys, args.only, args.variant)
+    thresholds = read_thresholds()
+    if not os.path.isfile(args.binary):
+        raise UsageError("binary %s is not a file" % args.binary)
+    out = Path(args.out)
+    move_stale(out)
+    for name in names:
+        if keys[name].get("numpy"):
+            try:
+                import numpy  # noqa: F401
+            except ImportError:
+                raise UsageError("key %s: needs numpy: start the runner with {NPY}" % name)
+    runs_by_key = {name: build_runs(name, keys[name], args.binary, str(out)) for name in names}
+    env = dict(os.environ, SDL_MAC_BACKGROUND_APP="1", SDL_WINDOW_ACTIVATE_WHEN_SHOWN="0")
+    os.chdir(REPO)
+    outcomes = {name: {} for name in names}
+    try:
+        with gpu_lock.hold(blocking=bool(args.wait_lock)):
+            for name in names:
+                spec = keys[name]
+                timeout = args.timeout if args.timeout is not None else spec.get("timeout", DEFAULT_TIMEOUT)
+                for run in runs_by_key[name]:
+                    busy = gpu_lock.running_gpu_processes()
+                    if busy:
+                        raise Refused("refusing to start %s: other GPU jobs are running: %s" % (run["id"], ", ".join(busy)))
+                    status = capture(run, timeout, env)
+                    outcomes[name][run["id"]] = outcome(spec, run, status)
+    except Refused as error:
+        print(error, file=sys.stderr)
+        return EXIT_GPU_BUSY
+    except GpuBusy as error:
+        print("GPU busy: %s" % error, file=sys.stderr)
+        return EXIT_GPU_BUSY
+    return finish(args, keys, names, runs_by_key, outcomes, args.binary, thresholds)
 
 
 def mode_evaluate(args):
