@@ -114,7 +114,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -127,7 +127,8 @@ Decision D14 (status `owner`, default implemented: schema 13 → 14 with one `po
 Rule R1: the settings carry the two file paths and no `lutEnabled` / `lutSize`; the report follows them.
 
 ### A. Schema number and its pins
-`src/diagnostics/bench_report.h`: `BENCH_REPORT_SCHEMA_VERSION` becomes 14 (anchor). The tests that hold the literal 13 were
+`src/diagnostics/bench_report.h`: `BENCH_REPORT_SCHEMA_VERSION` becomes 14 (anchor), and its trailing comment gains a new
+head: `// 14: F17 \`post\` object (13: F16 …` followed by the rest of today's comment unchanged. The tests that hold the literal 13 were
 found with `rg -n "schema_version|BENCH_REPORT_SCHEMA_VERSION" tests` on the tree of 2026-12-02: five assertions in three files
 (the five anchors of this ticket whose `why` starts with "pin"; open item E8: `map.md` says "four tests", which is wrong). In each, the literal `13` becomes `14` and nothing else
 changes; the names of the three test cases keep their wording (`"F16 03: the report schema is 13"` and the two others), because
@@ -197,18 +198,29 @@ through `std::to_string(v)` (six decimals; the tests parse the JSON and compare 
 byte-identical to today's except for the schema number.
 
 ### D. `fillF17ReportState` (`src/diagnostics/f17_report_state.h`, header-only, `inline`, `namespace phosphor`)
+The header starts `#pragma once` and includes exactly, in this order: `"core/launch_options.h"`, `"core/launch_options_f17.h"`,
+`"core/types.h"`, `"diagnostics/bench_report.h"`, `<string>` (model: `src/diagnostics/f16_report_state.h`). The include of
+`core/launch_options_f17.h` is required: today only `src/core/launch_options.cpp` and two F17 tests include it, and the four
+name/focus functions below are defined there (header-only, all `inline`, portable).
 `void fillF17ReportState(const LaunchOptions& o, PostReport& out)` sets `present = true` and the requested state:
 `chain` = "fused" when `o.postSettings.fused`, else "explicit"; `fixture` = `f17FixtureName(o.postFixture)`; `scene` = `o.postScene`; `reference` =
-`f17ReferenceName(o.postReference)`; `referenceSamples` = `o.postReferenceSamples`; `bloomRequested`, `bloomStrength`,
-`bloomLevels`, `bloomDirt` (= `dirtPath`), `bloomDirtIntensity` from `o.postSettings.bloom`; `dofRequested`, `dofMaxRadiusPx` from `o.postSettings.dof`;
-`motionBlurRequested`, `motionBlurShutter`, `motionBlurMaxRadiusPx`, `motionBlurSamples` from `o.postSettings.motionBlur`;
-`gradeLut`, `evMin`, `evMax` from `o.postSettings.grade` (`lutPath`, `evMin`, `evMax`; the size of the table is read from
+`f17ReferenceName(o.postReference)`; `referenceSamples` = `o.postReferenceSamples`. The members of `PostSettings`
+(`src/renderer/post/post_settings.h`, ticket 04, merged), written `field ← member`:
+`bloomRequested` ← `bloom.enabled`, `bloomStrength` ← `bloom.strength`, `bloomLevels` ← `bloom.levels`, `bloomDirt` ←
+`bloom.dirtPath`, `bloomDirtIntensity` ← `bloom.dirtIntensity`; `dofRequested` ← `dof.enabled`, `dofMaxRadiusPx` ←
+`dof.maxRadiusPx`; `motionBlurRequested` ← `motionBlur.enabled`, `motionBlurShutter` ← `motionBlur.shutterFraction`,
+`motionBlurMaxRadiusPx` ← `motionBlur.maxRadiusPx`, `motionBlurSamples` ← `motionBlur.samples`;
+`gradeLut` ← `grade.lutPath`, `evMin` ← `grade.evMin`, `evMax` ← `grade.evMax` (the size of the table is read from
 the file by the display-operator stage and is not in the report);
-`chromaticAberration`, `vignette`, `grain`, `grainSeed` from `o.postSettings.lensEffects`; `fovYDegrees` = `o.fovYDegrees`;
-`sensorHeightMm` = `lens.sensorHeight * 1000`; `fNumber`; `focusDistanceM` = `lens.focusDistance` (with
+`chromaticAberration` ← `lensEffects.chromaticStrength`, `vignette` ← `lensEffects.vignetteStrength`, `grain` ←
+`lensEffects.grainStrength`, `grainSeed` ← `lensEffects.grainSeed` (every member above and every `lens.` member below is read through `o.postSettings.`);
+`fovYDegrees` = `o.fovYDegrees`;
+`sensorHeightMm` = `lens.sensorHeight * 1000`; `fNumber` ← `lens.fNumber`; `focusDistanceM` = `lens.focusDistance` (with
 `--lens-focus-script` the start distance: `f17FocusDistanceAtFrame(o, 0)`); `blades` =
 `lens.bladeCount`; `bladeRotationDegrees` = `lens.bladeRotation * 180 / 3.14159265358979323846f`; `debugView` =
-`f17DebugViewName(o.debugPostView)`, with `":" + std::to_string(o.debugPostViewLevel)` appended when the view is `BloomLevel`;
+`f17DebugViewName(o.debugPostView)`, with `":" + std::to_string(o.debugPostViewLevel)` appended when the view is `BloomLevel`
+(`PostDebugView::BloomLevel`, name `"bloom-level"`; the function returns `const char*`, so write
+`std::string(f17DebugViewName(o.debugPostView)) + ":" + std::to_string(o.debugPostViewLevel)`);
 `debugCorrupt` = `o.debugPostCorrupt`. It leaves the six runtime fields untouched. The engine call is added by ticket 07b: until
 then a report of the application has no `post` object.
 
@@ -235,16 +247,25 @@ then a report of the application has no `post` object.
      --lens-blades 6 --lens-blade-rotation 30 --lens-sensor-height 36 --debug-post-view bloom-level:2`: `chain` "fused",
      `fixture` "edge", `bloom` = true, false, 0.1, 4, "", 0; `dof` = true, false, 16; `motion_blur` = true, false, 0.25, 32,
      8; `display` = false, "look.cube", −12, 12, 0.25, 0.5, 0.125, 7; `lens` = 45, 36, 4, 5, 6, 30; `debug_view` "bloom-level:2".
-  5. A default `BenchReport` (no fill): the document has no key `post` and is valid JSON; after the fill it has the key; after
-     setting `report.post.present = false` again it has none.
-  6. After the fill, set `passes = 3`, `preExposed = true`, `fixturePresent = true`, `bloomPresent = true`,
+  5. A default `BenchReport` (no fill): the document has no key `post` and is valid JSON; after the fill (options of the empty
+     argv) it has the key; after setting `report.post.present = false` again it has none.
+  6. After the fill with the options of the empty argv, set `passes = 3`, `preExposed = true`, `fixturePresent = true`, `bloomPresent = true`,
      `dofPresent = true`, `motionBlurPresent = true`, `displayPresent = true`: the document shows 3 and the six `true` values in
      their keys (`pre_exposed`, `fixture_present`, `bloom.present`, `dof.present`, `motion_blur.present`, `display.present`).
-  A second argv in case 4: `--bench 2 --post-scene dof-pane --post --bloom on --bloom-dirt dirt.png --lens-focus-script
+  Case 4 holds three argvs, each parsed on its own into its own `LaunchOptions` and its own `BenchReport` (the second and third
+  do not extend the first: `--post-scene` with the first argv's `--post-fixture edge` is refused). The second:
+  `--bench 2 --post-scene dof-pane --post --bloom on --bloom-dirt dirt.png --lens-focus-script
   2:6:5 --fixed-timestep --frames 8` → `scene` "dof-pane", `bloom.dirt` "dirt.png", `lens.focus_distance_m` 2.
+  The third: `--post-reference lens:4 --fixed-timestep --warmup 0 --frames 8` → `reference` "lens", `reference_samples` 4
+  (the merged 03a case "reference lens" in `tests/f17/test_f17_options.cpp` parses this exact argv and checks
+  `PostReference::Lens` and 4). It is the only argv with a non-default reference: it fails when `reference` is always
+  "none" ("none" instead of "lens") or `referenceSamples` is not copied or comes from `passes` (0 instead of 4).
 - **Red:** `{TESTS} -tc="F17 03b:*"` builds and reports `test cases: 6 | 0 passed | 6 failed` (red by value: the schema
   number is still 13; a report never holds the key `post`, because nothing emits it and the stub fill does not set
-  `present`, so cases 2 to 6 fail at their first `REQUIRE` on that key).
+  `present`, so cases 2 to 6 fail at their first `REQUIRE` on that key). Here and in every step the numbers of doctest's
+  summary line are compared, not its spacing: doctest pads each count to a width set by the larger of the case and assertion
+  counts (`build/_deps/doctest-src/doctest/doctest.h`, `std::setw(totwidth)` / `passwidth` / `failwidth` in the summary) and
+  appends `| <k> skipped`, where `<k>` is the number of cases outside the filter.
 - **Green:** the red run above, recorded before step 2; after step 3, `{TESTS} -tc="F17 03b:*"` reports
   `test cases: 6 | 6 passed`.
 - **Stop if:** an argv of case 4 is refused by `parseLaunchOptions` (report the message; ticket 03a owns the table); or a
@@ -252,9 +273,17 @@ then a report of the application has no `post` object.
 
 ### Step 2 — Schema 14 and the five pins
 - **Do:** Change the constant (anchor) and the five assertions of section A, each with its comment line.
-- **Red:** with the constant at 14 and the pins untouched, `{TESTS} -tc="F16 03*"` and `{TESTS} -tc="F15 bench report*"` report
-  failed assertions on `== 13`.
-- **Green:** `{TESTS} -tc="F16 03*"` and `{TESTS} -tc="F15 bench report*"` report 0 failed.
+- **Red:** with the constant at 14 and the pins untouched, `{TESTS} -tc="F16 03*"` reports `test cases: 34 | 32 passed |
+  2 failed` (the cases `"F16 03: the report schema is 13"`, 1 failed assertion, and `"F16 03 report: schema 13 objects carry
+  exactly the keys …"`, 2 failed assertions; the filter also matches the other 32 cases of `tests/test_f16_options.cpp`,
+  `tests/test_f16_report.cpp` and `tests/test_f16_support_table.cpp`, which stay green) and `{TESTS} -tc="F15 bench report*"`
+  reports `test cases: 1 | 0 passed | 1 failed` (2 failed assertions, lines `== 13`). The case counts come from
+  `python3 -I -c "import re,pathlib; fs=[p for p in pathlib.Path('tests').rglob('*') if p.suffix in ('.cpp','.h','.hpp')]; print(*[len([m for p in fs for m in re.findall(r'TEST_CASE\(\s*\"(' + k + r'[^\"]*)\"', p.read_text(errors='ignore'), re.I)]) for k in ('f16 03', 'f15 bench report')])"`
+  → `34 1` (run 2026-12-20; case-insensitive, as doctest's `-tc` filter is by default); the failed ones from
+  `rg -n "== 13\)" tests` → the five pins plus `CAPTURE_SIGNAL_OPAQUE == 13` and `TF_PARTICLE_DRAW_RANGE == 13`, which
+  are not schema numbers.
+- **Green:** `{TESTS} -tc="F16 03*"` reports `test cases: 34 | 34 passed | 0 failed` and `{TESTS} -tc="F15 bench report*"`
+  reports `test cases: 1 | 1 passed | 0 failed`.
 - **Stop if:** after the five edits another existing case still fails on the schema number: a sixth pin exists that the search
   of section A did not find (report its file and line; do not edit a file outside `owns`).
 
@@ -262,7 +291,8 @@ then a report of the application has no `post` object.
 - **Do:** Write `postToJson` and its call (section C) and the body of `fillF17ReportState` (section D).
 - **Green:** `{TESTS} -tc="F17 03b:*"` → 6 passed; the whole `{TESTS}` run → 0 failed; `{SYNTAX}` → exit 0.
 - **Stop if:** a case of `tests/test_launch_options.cpp` that compares report text fails (the report without `post` is no longer
-  byte-identical to the previous one apart from the number).
+  byte-identical to the previous one apart from the number); or the whole `{TESTS}` run has a failing case outside the
+  three filters of this ticket (report its name and message; do not edit a file outside `owns`).
 
 ## Done when
 ctest `f17_03b_doctest` passes (`{TESTS} -tc="F17 03b:*"` → 6 passed) and the whole `{TESTS}` → 0 failed (writer, L1);
