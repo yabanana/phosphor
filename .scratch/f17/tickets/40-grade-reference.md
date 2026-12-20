@@ -59,7 +59,7 @@
   {
    "id": "test_40_identity_grade_follows_the_range_policy",
    "level": "L1",
-   "mutant": "remove the clamp of the input to [lo, hi] in shape: the graded value of -1 is nan instead of 4.39453125e-05"
+   "mutant": "replace the clamp of the input to [lo, hi] in shape by abs(x) (negative inputs mirrored): the graded value of -1 is 0.9999999999999993 instead of 4.39453125e-05"
   },
   {
    "id": "test_40_exponent_clamp_bounds_the_half_range",
@@ -108,7 +108,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -183,9 +183,15 @@ precision if the switch of ticket 42 is ever set to 1`).
 half-rounded value printed with `'%.9g'` (a half value printed with nine significant digits is read back exactly by a
 single-precision parser), the three numbers separated by one space, every line (the last one too) ended by `\n` (LF); a
 negative zero prints `-0`, which ticket 41 reads as a number. Before it opens the file `write_cube` raises `ValueError`
-(and writes nothing) for a table that is not of shape (N, N, N, 3) with 2 ≤ N ≤ 65 (`cube: table shape must be (N, N, N, 3)
-with N in [2, 65]`) and for a table holding a value whose half rounding is not finite (`cube: value not finite as a half
-float`): a magnitude of 65520 or more, or nan, which `half` turns into ±inf or nan, tokens that ticket 41 refuses as not a
+(and writes nothing) for a table that is not of shape (N, N, N, 3) with 2 ≤ N ≤ 65 and for a table holding a value whose
+half rounding is not finite, with these two messages (one line each, copied as they are):
+
+```text
+cube: table shape must be (N, N, N, 3) with N in [2, 65]
+cube: value not finite as a half float
+```
+
+The second covers a magnitude of 65520 or more, or nan, which `half` turns into ±inf or nan, tokens that ticket 41 refuses as not a
 number (`uv run --offline --no-project --with numpy python -I -c "import numpy as np; print('%.9g %.9g %.9g' % (np.float16(65504.0), np.float16(65519.0), np.float16(65520.0)), bool(np.isfinite(np.float32(float('3.4e38')))), bool(np.isfinite(np.float32(float('1e39')))), '%.9g' % np.float16(-0.0))"`
 → `65504 65504 inf True False -0`, the overflow warning on stderr).
 `load_cube(path)` is an independent Python transcription of the grammar of ticket 41 (`parseCubeLut`, its rules 0–6 in
@@ -197,13 +203,35 @@ the characters `0123456789+-.eE` for which `float(token)` does not raise and `nu
 "finite as a 32-bit float" rule of 41: `3.4e38` is a number, `1e39` is not); the stored value is that float32 as float64
 (for the tokens `write_cube` prints, half values with nine significant digits, both roundings are exact). The size token is
 one to three ASCII digits (`re.fullmatch('[0-9]{1,3}', token)`) with a value in 2…65; `cube: missing LUT_3D_SIZE` and the
-inverted-domain check are made before the first table line, or at the end when there is none. It raises `ValueError` with
-the message of ticket 41's table, same text, for each of its ten conditions: `cube: line <n>: unknown keyword <token>`,
-`cube: line <n>: LUT_1D_SIZE is not supported (3D tables only)`, `cube: line <n>: LUT_3D_SIZE expects one integer in [2,
-65]`, `cube: line <n>: duplicate <KEYWORD>`, `cube: line <n>: <KEYWORD> expects three finite numbers`, `cube: DOMAIN_MIN
-must be below DOMAIN_MAX in every component`, `cube: missing LUT_3D_SIZE`, `cube: line <n>: a table line expects three
-finite numbers`, `cube: line <n>: keyword after the table data`, `cube: expected <K> table lines, found <M>` (`<n>` is the
-1-based physical line). Table values are not bounded by the domain (D11 as amended 2026-12-17 (3)). After a successful
+inverted-domain check are made before the first table line, or at the end when there is none.
+Line classes and keyword rules (the merged `parseCubeLut` of `src/renderer/post/cube_lut.h`, its `numeric` flag; never
+`float()` of the token): a kept line is a **table line** when the first character of its first token is a digit `0`–`9`,
+`+`, `-` or `.`, and a **keyword line** otherwise (so, in the header, `e5 1 2` is the unknown keyword `e5`, not a table
+line). A keyword line is checked in this order: a table line was already met → keyword after
+the table data; first token `LUT_1D_SIZE` → not supported; first token none of `TITLE`, `LUT_3D_SIZE`, `DOMAIN_MIN`,
+`DOMAIN_MAX` (byte for byte, case-sensitive) → unknown keyword; the keyword seen before → duplicate; then its arguments.
+`TITLE`: the rest of the line is not validated (any tokens, none included, are accepted and ignored). `LUT_3D_SIZE`: the
+line has exactly two tokens, the second being the size token above; extra tokens, a missing token or a bad token all give
+the `LUT_3D_SIZE` message. `DOMAIN_MIN`, `DOMAIN_MAX`: exactly three more tokens, each a number. A table line: exactly three
+tokens, each a number. Table lines beyond N³ are counted, not stored, and make the final count message.
+It raises `ValueError` with the message of ticket 41's table, same text, for each of its ten conditions; the messages, one
+per line as `cube_lut.h` builds them (`<n>` is the 1-based physical line, `<token>` the first token, `<KEYWORD>` the
+keyword, `<K>` N³, `<M>` the table lines found):
+
+```text
+cube: line <n>: unknown keyword <token>
+cube: line <n>: LUT_1D_SIZE is not supported (3D tables only)
+cube: line <n>: LUT_3D_SIZE expects one integer in [2, 65]
+cube: line <n>: duplicate <KEYWORD>
+cube: line <n>: <KEYWORD> expects three finite numbers
+cube: DOMAIN_MIN must be below DOMAIN_MAX in every component
+cube: missing LUT_3D_SIZE
+cube: line <n>: a table line expects three finite numbers
+cube: line <n>: keyword after the table data
+cube: expected <K> table lines, found <M>
+```
+
+Table values are not bounded by the domain (D11 as amended 2026-12-17 (3)). After a successful
 parse it also refuses a domain other than `0 0 0` … `1 1 1` with `cube: domain must be 0..1` (the policy of ticket 45; the
 model has no domain mapping); it does not apply the engine-size check `cubeLutEngineSize` (sizes 2…65 load, so the
 2-per-axis round trip works). It returns the float64 array of shape (N, N, N, 3) indexed `lut[b, g, r]`.
@@ -259,7 +287,11 @@ cube file and its refusals; then the look table, `half`, the display model, the 
   case T1 is taken and the sample is `(1 − f) · i0 / 32 + f · (i0 + 1) / 32`, the shaped input itself), of −1, 0, 0.18, 1000 at (−12, 12) = `4.39453125e-05, 4.39453125e-05, 0.18, 737.28` and of
   0.005, 0.18, 4 at (−4, 4) = `0.01125, 0.18, 2.88`
   (`python3 -c "import math; G=0.18; g=lambda x,a,b:G*2**(a+((math.log2(min(max(x,G*2**a),G*2**b)/G)-a)/(b-a))*(b-a)); print([g(x,-12.0,12.0) for x in (-1.0,0.0,0.18,1000.0)], [g(x,-4.0,4.0) for x in (0.005,0.18,4.0)])"`
-  prints these values with float64 tails below 1e-12 relative).
+  prints these values with float64 tails below 1e-12 relative). The mutant mirrors negatives instead of clamping them
+  (`abs(x)` in place of the clamp, a deterministic value, never nan): the graded value of −1 becomes that of +1, and an
+  implementation that ignores `ev_min`, `ev_max` and shapes at (−12, 12) gives 0.005 and 4 at (−4, 4) instead of 0.01125
+  and 2.88 (`python3 -I -c "import math; G=0.18; g=lambda x,a,b:G*2**(a+((math.log2(min(max(x,G*2**a),G*2**b)/G)-a)/(b-a))*(b-a)); print(g(abs(-1.0),-12.0,12.0), g(0.005,-12.0,12.0), g(4.0,-12.0,12.0))"`
+  → `0.9999999999999993 0.005000000000000001 3.9999999999999973`).
 - positions for size 33 and u = 0, 0.25, 0.5, 1: `0.0, 8.0, 16.0, 32.0`; coordinates `0.015151515151515152,
   0.25757575757575757, 0.5, 0.9848484848484849`; with `lut-shift` `0.0, 7.75, 16.0, 32.0`
   (`python3 -c "print([(u*32, (u*32+0.5)/33, min(max(u*33-0.5,0.0),32.0)) for u in (0.0,0.25,0.5,1.0)])"`).
@@ -291,9 +323,14 @@ cube file and its refusals; then the look table, `half`, the display model, the 
   `1 0 1`, `0 1 1`, `1 1 1`; `load_cube` of that file equals `identity_lut(2)` exactly (shape (2, 2, 2, 3)), and so does
   `load_cube` of the same text with every space of the table lines replaced by a tab. Refusals, each a `ValueError` whose
   message contains the quoted text: that text without its last line → `cube: expected 8 table lines, found 7`; without its
-  `LUT_3D_SIZE` line → `cube: missing LUT_3D_SIZE`; with line 6 `1 0 0` replaced by `1e39 0 0` → `cube: line 6: a table line
-  expects three finite numbers` (a parser that checks finiteness in float64 accepts it); `write_cube` of `identity_lut(2)`
-  with the red component of entry (1, 1, 1) set to 70000.0 → `cube: value not finite as a half float`, and no file is written.
+  `LUT_3D_SIZE` line → `cube: missing LUT_3D_SIZE`; with line 6 `1 0 0` replaced by `1e39 0 0` → the message on the
+  first line of the block below (a parser that checks finiteness in float64 accepts it); `write_cube` of `identity_lut(2)`
+  with the red component of entry (1, 1, 1) set to 70000.0 → the message on its second line, and no file is written.
+
+  ```text
+  cube: line 6: a table line expects three finite numbers
+  cube: value not finite as a half float
+  ```
 - `half` of 0.1, 0.7, 0.01125, 2.88, 737.28 = `0.0999755859375, 0.7001953125, 0.01125335693359375, 2.880859375, 737.5`;
   truncation mutant of 0.7 `0.69970703125`
   (`python3 -c "import struct; h=lambda v:struct.unpack('<e',struct.pack('<e',v))[0]; print(repr(h(0.1)), repr(h(0.7)), repr(h(0.01125)), repr(h(2.88)), repr(h(737.28)), struct.unpack('<e',struct.pack('<H',0x3999))[0])"`).
@@ -360,7 +397,16 @@ margin <control_value / noise>`, each number printed as `repr(float(x))` (for a 
 `DIR/<gate>.json` (`json.dumps(rec, indent=1, sort_keys=True)` and a final newline) for every gate whose `margin_ok` is true,
 and exits 1 with one line `MARGIN <gate>` per gate whose `margin_ok` is false (no record is written for it). Its standard
 output, in order: the four `CLASS` lines, the five gate lines GRD-1 … GRD-5, the `GRD-2 trilinear` line, then the `MARGIN`
-lines if any; a run that passes prints exactly `python3 -c "print(4+5+1)"` → `10` lines and exits 0. `command` in every record is the literal string `{NPY} tools/f17_reference_grade.py rehearse --out .scratch/f17/rehearsal`.
+lines if any; a run that passes prints exactly `python3 -c "print(4+5+1)"` → `10` lines and exits 0. `command` in every record is the literal string `{NPY} tools/f17_reference_grade.py rehearse --out .scratch/f17/rehearsal`,
+with the placeholder `{NPY}` written as these five characters, braces included, never the resolved interpreter line (the
+placeholder form of tickets 20 and 30).
+
+GRD-4 rehearses no device difference: its `value` is 0 by construction (intended; the grade runs before the tone curve, so
+the SDR and EDR legs of the model are one computation). What the rehearsal establishes is that the count metric sees the
+named corruption, `control_value > 0` (the `count_record` branch of `margin_ok`), and the threshold is 0 pixels by
+definition. What the gate tests is the device: ticket 48 (`evaluate_edr_linear`) counts the pixels in which the graded
+linear capture of the EDR run differs from that of the SDR run, which is non-zero only when the device makes the grade
+depend on the output mode.
 Every number of the five records is `open:` until step 5 runs that command; no value is typed in any ticket before.
 
 **Command line.** `literals` prints one JSON object whose keys are `exponent_clamp`, `shape`, `unshape`, `lut_position`,
@@ -378,7 +424,10 @@ only; `identity33`, two pairs `[u_r, u_g, u_b, mutant]` with `mutant` `null` the
 (`python3 -c "print(5+10+5+4+4+4+6+6+1+2)"` → `47` pairs). Ticket 42 compares its own keyed literals with it. `write-cube --kind identity|look --size N --out FILE`
 calls `write_cube` with `identity_lut(N)` or `look_lut(N)` and the title `identity <N>` or `look <N>` (tickets 45 and 47b
 commit files it writes). `apply IN.pfm OUT.pfm --lut FILE [--ev-min A] [--ev-max B] [--mutant NAME] [--storage exact|half]`
-grades one image (reads and writes with the two anchors of `tools/f12_reference.py`). `rehearse --out DIR`.
+grades one image (reads and writes with the two anchors of `tools/f12_reference.py`): the input is cast to float64, the
+call is `grade(image, load_cube(FILE), A, B, storage, NAME)` with `precision='double'`, the defaults are the defaults of
+`grade` (`-12.0`, `12.0`, `half`, no mutant), `NAME` is one of `lut-shift`, `axis-swap`, `trilinear`, `grade-abs`, and the
+result is written with `write_pfm`. No step of this ticket tests `apply` (its consumers do). `rehearse --out DIR`.
 
 **Test script.** `tools/test_f17_reference_grade.py` is a plain script (conventions R13) and states the stricter runner of
 the R13 amendment, which wins here over the default of R13. Before `import f17_reference_grade` it runs
@@ -392,11 +441,21 @@ fails by assertion only.
 ## Steps
 ### Step 1 — Stubs and tests
 - **Do:** Write `tools/f17_reference_grade.py` with the constants and every function of Contracts as a stub that returns a
-  well-shaped value of the documented kind and never raises (R13 amendment): `floor_of`, `ceil_of`, `rel` and `amp` return
+  well-shaped value of the documented kind and never raises (R13 amendment). Every stub has the full signature of
+  Contracts and ignores the arguments it does not need (a shorter signature makes a test that passes `ev_min`, `storage` or
+  `mutant` raise `TypeError`, a BROKEN line): `floor_of(ev_min)`, `ceil_of(ev_max)`,
+  `shape(x, ev_min=-12.0, ev_max=12.0, mutant=None)`, `unshape(v, ev_min, ev_max)`, `identity_lut(n)`, `look_lut(n)`,
+  `lut_position(u, n, mutant=None)`, `lut_coord(position, n)`, `lut_cell(position, n)`, `tetra_weights(f)`,
+  `lut_sample(lut, u, mutant=None)`,
+  `grade(image, lut, ev_min=-12.0, ev_max=12.0, storage='half', mutant=None, precision='double')`, `half(a)`,
+  `write_cube(path, lut, title)`, `load_cube(path)`, `aces(x)`, `tone_map(x, headroom)`, `srgb8(d)`, `srgb_decode(code)`,
+  `rel(a, b, mask=None)`, `amp(a, b)`, `codes(a, b, mask=None)`, `count(a, b)`,
+  `record(gate, command, value, control_value, floor, integer=False)`, `count_record(gate, command, value, control_value)`,
+  `margin_ok(rec)`, `main(argv=None)` (`None` reads `sys.argv[1:]`). Stub values: `floor_of`, `ceil_of`, `rel` and `amp` return
   `0.0`, `codes` and `count` return `0`; the element-wise functions `shape`, `unshape`, `lut_position`, `lut_coord`, `half`,
   `aces`, `tone_map`, `srgb_decode` return `numpy.zeros(numpy.shape(x))` of their first argument `x` (float64; `srgb8` the
-  same with `dtype=numpy.int64`); `lut_sample(lut, u)` returns `numpy.zeros(numpy.shape(u))` and `grade(image, lut)`
-  `numpy.zeros(numpy.shape(image))`; `lut_cell(position, n)` returns `(numpy.zeros(numpy.shape(position),
+  same with `dtype=numpy.int64`); `lut_sample` returns `numpy.zeros(numpy.shape(u))` and `grade`
+  `numpy.zeros(numpy.shape(image))`, whatever the other arguments; `lut_cell(position, n)` returns `(numpy.zeros(numpy.shape(position),
   dtype=numpy.int64), numpy.zeros(numpy.shape(position)))`; `tetra_weights(f)` returns `((0, 0, 0), (0, 0, 0), (0.0, 0.0,
   0.0, 0.0))`; `identity_lut(n)` and `look_lut(n)` return `numpy.zeros((n, n, n, 3))`; `load_cube` returns
   `numpy.zeros((2, 2, 2, 3))`; `write_cube` writes an empty file; `record` and `count_record` return a dict with the six keys
@@ -406,7 +465,13 @@ fails by assertion only.
   sampling test checks `tetra_weights` at the six orders, `lut_sample` at the six orders and at (0.25, 0.5, 0.75), and that
   `mutant='trilinear'` gives the trilinear value there (so the mutant is a different code path).
 - **Red:** `{NPY} tools/test_f17_reference_grade.py` prints eleven `FAIL` lines, no `BROKEN` line, and ends with `FAILED 11` (the first:
-  `FAIL test_40_shape_and_unshape_literals:` with 0.0 where 0.5 is expected).
+  `FAIL test_40_shape_and_unshape_literals:` with 0.0 where 0.5 is expected). Each test calls the functions with the
+  arguments of the literals it checks (`unshape(v, -12.0, 12.0)`, `grade(Y, identity_lut(33), ev_min, ev_max,
+  storage='exact')`, `lut_sample(T, u, mutant='trilinear')`, `lut_position(u, 33, 'lut-shift')`), all accepted by the
+  stub signatures above, and each of the eleven fails on a value its stub returns: a zero where a non-zero literal is
+  expected (`shape`, `grade`, `floor_of`, offsets of `tetra_weights`, `lut_position`, `look_lut`, `half`, `aces`, `rel`,
+  the `noise` of `record`), an empty cube file where twelve lines are expected, or no `ValueError` where a refusal is
+  expected (each refusal is asserted with `try`/`except ValueError`, never a test framework).
 - **Green:** after step 4.
 - **Stop if:** `{NPY}` cannot import numpy; or the run prints a `BROKEN` line or ends with a traceback instead of `FAILED 11`
   (a test raises on a stub: make the stub well-shaped and the test assert on the type or shape first); or `f17_add_python` is unknown to CMake (ticket 02 is not merged).
@@ -417,9 +482,13 @@ fails by assertion only.
   `load_cube`.
 - **Green:** `{NPY} tools/test_f17_reference_grade.py` ends with `FAILED 3`, no `BROKEN` line (`test_40_display_model_literals`, `test_40_metrics_on_typed_arrays` and
   `test_40_record_fields_and_threshold_rule` remain).
-- **Stop if:** a `BROKEN` line; or a mutant changes a result when `mutant=None` (compare `grade(Y, look_lut(33))` with and
-  without `mutant=None` in a scratch run, `Y = numpy.array([[[-1.0, 0.0, 0.18], [1.0, 4.0, 1000.0]]])`: any difference is a
-  leak of the mutant into the default path).
+- **Stop if:** a `BROKEN` line; or a named mutant is not wired: in a scratch run with
+  `Y = numpy.array([[[-1.0, 0.0, 0.18], [1.0, 4.0, 1000.0]]])`, `grade(Y, look_lut(33), mutant=m)` equals
+  `grade(Y, look_lut(33))` in every component for one of `m` = `'lut-shift'`, `'axis-swap'`, `'grade-abs'` (report `m`).
+  Each must differ: `grade-abs` mirrors the −1, `axis-swap` reads the first pixel, shaped to (0, 0, 0.5), at entry
+  (r, g, b) = (16, 0, 0) of the asymmetric look instead of (0, 0, 16), and `lut-shift` moves the positions of the shaped 1 and
+  4. (`trilinear` is checked by the sampling test; a mutant leaking into the default path is caught by the literal tests,
+  which call the default path.)
 
 ### Step 3 — Display model, metrics, records
 - **Do:** Replace the stubs of `aces`, `tone_map`, `srgb8`, `srgb_decode`, `rel`, `amp`, `codes`, `count`, `record`,
@@ -432,7 +501,8 @@ fails by assertion only.
 - **Do:** Implement `literals`, `write-cube` and `apply` as in Contracts.
 - **Green:** `{NPY} tools/f17_reference_grade.py literals` prints one JSON object with the ten keys of Contracts (including `exponent_clamp` and `tetra`) and exits 0;
   `{NPY} tools/f17_reference_grade.py write-cube --kind identity --size 2 --out {OUT}/identity2.cube` writes the twelve lines
-  of Contracts; ctest `f17_40_python` passes.
+  of Contracts; ctest `f17_40_python` passes (`ctest --test-dir build/f16-writer -R "^f17_40_python$"`, the form of
+  `conventions.md` "Commands in tickets"; the brief prints it resolved).
 - **Stop if:** `tools/f12_reference.py` has no `read_pfm` or `write_pfm` (the anchors do not resolve).
 
 ### Step 5 — Rehearse the five gates
@@ -447,7 +517,8 @@ fails by assertion only.
   `color` of shape (720, 1280, 3) for `gamut-chart` (ticket 08d differs from conventions rule R6: report, re-implement nothing).
 
 ## Done when
-1. `{NPY} tools/test_f17_reference_grade.py` → `OK`, 11 tests; ctest `f17_40_python` passes (writer, L1).
+1. `{NPY} tools/test_f17_reference_grade.py` → `OK`, 11 tests; ctest `f17_40_python` passes
+   (`ctest --test-dir build/f16-writer -R "^f17_40_python$"`) (writer, L1).
 2. `{NPY} tools/f17_reference_grade.py rehearse --out .scratch/f17/rehearsal` → exit 0, five records `GRD-1.json` …
    `GRD-5.json`, the ten lines of Contracts (four `CLASS`, five gate lines, the `GRD-2 trilinear` line), no `MARGIN` line
    (writer, L1).
@@ -464,7 +535,9 @@ precision of the hardware filter (spike S1). Any tone curve other than the ACES 
 - Files touched: the eight files of `owns` (three written by hand, five written by `rehearse`).
 - First red test: `test_40_shape_and_unshape_literals`; it runs and fails by value because the stub of `shape` returns 0.0
   where 0.5 is expected (the red run prints eleven `FAIL` lines, no `BROKEN` line, and ends with `FAILED 11`; the runner is
-  the stricter one of the R13 amendment and every stub is well-shaped).
+  the stricter one of the R13 amendment and every stub is well-shaped and has the full signature of Contracts).
+- GRD-4: `value` is 0 by construction (one computation in the model); the rehearsal shows the count sees `lut-shift`,
+  the device gate of ticket 48 compares the SDR and EDR graded captures.
 - Command that proves the ticket is written: `{NPY} tools/test_f17_reference_grade.py` printing `OK`, then the `rehearse`
   command exiting 0 with ten lines (four `CLASS`, five gate lines, the `GRD-2 trilinear` line) and no `MARGIN` line; the
   ctest is `f17_40_python`.
@@ -473,5 +546,6 @@ precision of the hardware filter (spike S1). Any tone curve other than the ACES 
 - Which interpolation the model computes: tetrahedral (six tetrahedra chosen by the order of the fractions, four corners),
   as the engine; `mutant='trilinear'` is the hardware candidate with exact weights, used only as a mutant and for the
   informative GRD-2 line.
-- Stops: numpy missing; a `BROKEN` line or a traceback in any run; a mutant leaks into the default path; a code off by one; a `MARGIN`
+- Stops: numpy missing; a `BROKEN` line or a traceback in any run (a stub with a shorter signature than Contracts gives one);
+  a named mutant (`lut-shift`, `axis-swap`, `grade-abs`) not wired; a code off by one; a `MARGIN`
   line; a fixture class too small; `tools/f17_fixtures.py` missing or different.
