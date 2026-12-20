@@ -101,7 +101,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -169,7 +169,8 @@ Grammar accepted by `parseCubeLut` (anything else is refused):
    token beyond the largest float, such as `1e39`, makes `std::strtof` return `HUGE_VALF` and is not a number, while
    `3.4e38` is a number. `errno` is not consulted: a token that underflows to zero or to a subnormal float is a number with
    the value `std::strtof` returned. The value stored is that `float`.
-4. Header lines come before the first table line. The first token decides:
+4. Header lines come before the first table line. The first token decides; keywords are compared byte for byte, so the
+   comparison is case-sensitive (`title` and `Lut_3d_size` are unknown keywords, file `kLower`):
    - `TITLE`: the rest of the line is ignored. At most once.
    - `LUT_3D_SIZE`: exactly one more token, made of one to three ASCII digits and nothing else (`2.0`, `+2`, `2e0` and `0x2`
      are the bad size line; `02` is 2), whose value N satisfies `CUBE_LUT_MIN_SIZE <= N <= CUBE_LUT_MAX_SIZE`. At most once.
@@ -240,11 +241,15 @@ return sign | h
 ```
 
 Expected words, computed by
-`python3 -I -c "import struct; print([hex(struct.unpack('<H',struct.pack('<e',v))[0]) for v in (0.0,1.0,0.5,0.03125,0.1,0.7,2.0,65504.0,-0.25,1e-8,2.0**-24)])"`,
-which printed `['0x0', '0x3c00', '0x3800', '0x2800', '0x2e66', '0x399a', '0x4000', '0x7bff', '0xb400', '0x0', '0x1']`.
+`python3 -I -c "import struct; print([hex(struct.unpack('<H',struct.pack('<e',v))[0]) for v in (0.0,1.0,0.5,0.03125,0.1,0.7,2.0,65504.0,-0.25,1e-8,2.0**-24,1.0+2.0**-11,1.0+3*2.0**-11)])"`,
+which printed `['0x0', '0x3c00', '0x3800', '0x2800', '0x2e66', '0x399a', '0x4000', '0x7bff', '0xb400', '0x0', '0x1', '0x3c00', '0x3c02']`.
+The last two are exact ties (each lies halfway between two halves; `python3 -I -c "print(repr(1.0+2.0**-11), repr(1.0+3*2.0**-11))"`
+printed `1.00048828125 1.00146484375`, the C++ literals `1.00048828125f` and `1.00146484375f`, both exact floats): ties to
+even gives `0x3c00` and `0x3c02`, "round half up" gives `0x3c01` for the first, and dropping the `(h & 1)` test gives
+`0x3c01` for the second (emulation controls below).
 The saturation words come from a stdlib port of the reference algorithm above, which is part of the emulation file below
-(its function `half`; the same file checks that the port reproduces the eleven words): it printed `reference == struct e
-for the eleven True` and `reference words 1e6 -65520 inf nan ['0x7bff', '0xfbff', '0x7bff', '0x7bff']`, so
+(its function `half`; the same file checks that the port reproduces the thirteen words): it printed `reference == struct e
+for the thirteen True` and `reference words 1e6 -65520 inf nan ['0x7bff', '0xfbff', '0x7bff', '0x7bff']`, so
 `cubeLutHalf(1.0e6f)` is `0x7bff`, `cubeLutHalf(-65520.0f)` is `0xfbff`, `cubeLutHalf` of
 `std::numeric_limits<float>::infinity()` is `0x7bff` and of `std::numeric_limits<float>::quiet_NaN()` (sign bit clear) is
 `0x7bff`.
@@ -287,7 +292,22 @@ Derived files are never typed as literals. Each is built in the test by one help
 each line i emits nothing when i is in the removal set, else the replacement of line i when there is one, else line i;
 then it emits the inserted line of i when there is one ("inserted after line i"); after line 14 it emits the appended
 line when there is one; it joins every emitted line with a following `\n`. Its arguments are ordinary (not raw) string
-literals, so `"\r\r"` and `"\"look\" 1"` can be written. `kCrlf` and `kBom` are made by a replace-all of `\n` and by a
+literals, so `"\r\r"`, `"\t"` and `"\"look\" 1"` can be written. Its C++ shape (the tests call only this form):
+
+```
+using LineEdits = std::vector<std::pair<int, std::string>>;   // (line number of kIdentity2, text without '\n')
+static std::string edit(const LineEdits &replace = {}, const LineEdits &insertAfter = {},
+                        const std::vector<int> &remove = {}, const char *append = nullptr);
+```
+
+Behaviour, the same as the emulation's `edit(repl, ins, drop, app)`: for i = 1…14 in order, emit nothing if i is in
+`remove`, else the text of the `replace` pair whose first element is i, else line i of `kIdentity2`; then emit the text
+of the `insertAfter` pair whose first element is i, if any; after line 14 emit `append` when it is not null; return the
+emitted lines each followed by `\n`. A line number appears at most once per list. Calls as written in the tests:
+`edit({{8, "1.5 0 0"}, {13, "0 1 -0.25"}})`, `edit({}, {{3, "LUT_3D_INPUT_RANGE 0.0 1.0"}})`, `edit({}, {}, {14})`,
+`edit({}, {}, {}, "1 1 1")`, `edit({}, {}, {3}, "LUT_3D_SIZE 2")`; `kHeaderOnly` passes the removal list
+`{7, 8, 9, 10, 11, 12, 13, 14}` (the table lines of `kIdentity2`). The test keeps the returned `std::string` in a local
+and passes it to `parseCubeLut` (a `std::string_view` of a temporary must not outlive the call). `kCrlf` and `kBom` are made by a replace-all of `\n` and by a
 prefix, `kEmpty` is the empty `std::string_view`. The files and their edits (all line numbers are those of `kIdentity2`):
 - `kSeven`: the last line `1 1 1` removed → `cube: expected 8 table lines, found 7`.
 - `kNine`: one more line `1 1 1` appended → `cube: expected 8 table lines, found 9`.
@@ -306,8 +326,8 @@ prefix, `kEmpty` is the empty `std::string_view`. The files and their edits (all
 - `kQuote`: the line `"look" 1` inserted after line 3 → `cube: line 4: unknown keyword "look"`.
 - `kHex`: line 8 replaced by `0x1p-1 0 0` → `cube: line 8: a table line expects three finite numbers` (the first token
   starts with a digit, so it is a table line; `x` and `p` are not characters of a number).
-- `kMixed`: two insertions, a line `# comment` after line 8 and an empty line after line 10 (the line `1 1 0`) → parses,
-  and its table equals the table of `kIdentity2`.
+- `kMixed`: two insertions, a line `  # comment` (two leading spaces before the `#`, rule 1 removes them) after line 8
+  and an empty line after line 10 (the line `1 1 0`) → parses, and its table equals the table of `kIdentity2`.
 - `kDupTitle`: the line `TITLE "again"` inserted after line 2 → `cube: line 3: duplicate TITLE`.
 - `kDupSize`: the line `LUT_3D_SIZE 2` inserted after line 3 → `cube: line 4: duplicate LUT_3D_SIZE`.
 - `kDomainTwo`: line 4 replaced by `DOMAIN_MIN 0.0 0.0` → `cube: line 4: DOMAIN_MIN expects three finite numbers`.
@@ -328,12 +348,24 @@ prefix, `kEmpty` is the empty `std::string_view`. The files and their edits (all
 - `kHeaderOnly`: lines 7 to 14 removed → `cube: expected 8 table lines, found 0`.
 - `kInvertedHeader`: lines 7 to 14 removed and line 4 replaced by `DOMAIN_MIN 1.0 0.0 0.0` →
   `cube: DOMAIN_MIN must be below DOMAIN_MAX in every component` (found by rule 6 at the end of the text).
+- `kSize65`: line 3 replaced by `LUT_3D_SIZE 65` → `cube: expected 274625 table lines, found 8` (65 is a valid size;
+  the file is refused by the count of rule 6, not by the size line).
+- `kSizePlus`: line 3 replaced by `LUT_3D_SIZE +2` → `cube: line 3: LUT_3D_SIZE expects one integer in [2, 65]`.
+- `kSize02`: line 3 replaced by `LUT_3D_SIZE 02` → parses, `size == 2`, and its table equals the table of `kIdentity2`.
+- `kLower`: line 2 replaced by `title "identity 2"` → `cube: line 2: unknown keyword title`.
+- `kDupMin`: the line `DOMAIN_MIN 0.0` inserted after line 5 → `cube: line 6: duplicate DOMAIN_MIN` (the duplicate check
+  comes before the arguments, rule 4, so the single number is never examined).
+- `kDupMax`: the line `DOMAIN_MAX 1.0 1.0 1.0` inserted after line 5 → `cube: line 6: duplicate DOMAIN_MAX`.
+- `kTabs`: line 3 replaced by `LUT_3D_SIZE\t2` and line 8 by `\t1\t0  0 \t` (C++ escapes: one tab between the keyword
+  and its value; a leading tab, a tab and two spaces as separators, and a trailing space and tab) → parses, and its table
+  equals the table of `kIdentity2`.
 
 **Every expected result above was derived by emulating rules 0–6 literally**, not by reading the grammar (review round 1
 found that an earlier ordering of the checks made `kInverted` report a table-value error instead of the domain message).
-The emulation, run again on 2026-12-20 after the cold-read fix (finiteness tested on the 32-bit float through
-`struct.pack('<f')`, which raises `OverflowError` where `std::strtof` returns `HUGE_VALF`, and tokens split at spaces and
-tabs only, as rule 3 says) as `python3 -I <file>` with exactly this text in the file (standard library only; it is evidence for the planner, not a file of the ticket):
+The emulation, run again on 2026-12-20 after the cold-read fixes of rounds 1 and 2 (finiteness tested on the 32-bit float:
+a Python `float` that is already infinite, such as `1e400`, is refused by `math.isfinite` before packing, and
+`struct.pack('<f')` raises `OverflowError` where `std::strtof` returns `HUGE_VALF`; tokens split at spaces and tabs only,
+as rule 3 says) as `python3 -I <file>` with exactly this text in the file (standard library only; it is evidence for the planner, not a file of the ticket):
 
 ```python
 import math, re, struct
@@ -342,6 +374,7 @@ def num(t):
     if not t or any(c not in '0123456789+-.eE' for c in t): return None
     try: v = float(t)
     except ValueError: return None
+    if not math.isfinite(v): return None
     try: return struct.unpack('<f', struct.pack('<f', v))[0]
     except OverflowError: return None
 def parse(text):
@@ -395,7 +428,7 @@ F = {
  'kSize66': edit({3: 'LUT_3D_SIZE 66'}), 'kSizeFloat': edit({3: 'LUT_3D_SIZE 2.0'}),
  'kInverted': edit({4: 'DOMAIN_MIN 1.0 0.0 0.0'}), 'kWide': edit({4: 'DOMAIN_MIN -1 -1 -1', 5: 'DOMAIN_MAX 2 2 2'}),
  'kBom': '\xef\xbb\xbf' + ID, 'kQuote': edit(ins={3: '"look" 1'}), 'kHex': edit({8: '0x1p-1 0 0'}),
- 'kMixed': edit(ins={8: '# comment', 10: ''}),
+ 'kMixed': edit(ins={8: '  # comment', 10: ''}),
  'kDupTitle': edit(ins={2: 'TITLE "again"'}), 'kDupSize': edit(ins={3: 'LUT_3D_SIZE 2'}),
  'kDomainTwo': edit({4: 'DOMAIN_MIN 0.0 0.0'}), 'kDomainFour': edit({5: 'DOMAIN_MAX 1.0 1.0 1.0 1.0'}),
  'kDomainWord': edit({4: 'DOMAIN_MIN 0.0 0.0 zero'}), 'kDomainHuge': edit({5: 'DOMAIN_MAX 1.0 1.0 1e39'}),
@@ -403,11 +436,14 @@ F = {
  'kFloatMax': edit({8: '3.4e38 0 0'}),
  'kLateTitle': edit(app='TITLE "late"'), 'kSizeLate': edit(drop={3}, app='LUT_3D_SIZE 2'),
  'kEmpty': '', 'kHeaderOnly': edit(drop=TABLE), 'kInvertedHeader': edit({4: 'DOMAIN_MIN 1.0 0.0 0.0'}, drop=TABLE),
+ 'kSize65': edit({3: 'LUT_3D_SIZE 65'}), 'kSizePlus': edit({3: 'LUT_3D_SIZE +2'}), 'kSize02': edit({3: 'LUT_3D_SIZE 02'}),
+ 'kLower': edit({2: 'title "identity 2"'}), 'kDupMin': edit(ins={5: 'DOMAIN_MIN 0.0'}),
+ 'kDupMax': edit(ins={5: 'DOMAIN_MAX 1.0 1.0 1.0'}), 'kTabs': edit({3: 'LUT_3D_SIZE\t2', 8: '\t1\t0  0 \t'}),
 }
 for name, text in F.items():
     r = parse(text)
     print(name, '->', r if isinstance(r, str) else 'ok size %d min %s max %s rows %d same-table %s row1 %s row6 %s' % (r[1], r[2], r[3], len(r[4]), r[4] == parse(ID)[4], r[4][1], r[4][6]))
-print('kMixed old-construction equal', F['kMixed'] == ID.replace('1 0 0\n', '1 0 0\n# comment\n').replace('1 1 0\n', '1 1 0\n\n'))
+print('kMixed old-construction equal', F['kMixed'] == ID.replace('1 0 0\n', '1 0 0\n  # comment\n').replace('1 1 0\n', '1 1 0\n\n'))
 print('lines kIdentity2', ID.count('\n'), 'line of 1 0 0', ID.split('\n').index('1 0 0') + 1, 'float32 3.4e38 ==', num('3.4e38'))
 def half(v):
     bits = struct.unpack('<I', struct.pack('<f', v))[0]; sign = (bits >> 16) & 0x8000; mag = bits & 0x7fffffff
@@ -419,9 +455,10 @@ def half(v):
     rem = m & ((1 << shift) - 1); halfway = 1 << (shift - 1)
     if rem > halfway or (rem == halfway and (h & 1)): h += 1
     return sign | h
-V = (0.0, 1.0, 0.5, 0.03125, 0.1, 0.7, 2.0, 65504.0, -0.25, 1e-8, 2.0 ** -24)
-print('reference == struct e for the eleven', all(half(v) == struct.unpack('<H', struct.pack('<e', v))[0] for v in V))
+V = (0.0, 1.0, 0.5, 0.03125, 0.1, 0.7, 2.0, 65504.0, -0.25, 1e-8, 2.0 ** -24, 1.0 + 2.0 ** -11, 1.0 + 3 * 2.0 ** -11)
+print('reference == struct e for the thirteen', all(half(v) == struct.unpack('<H', struct.pack('<e', v))[0] for v in V))
 print('reference words 1e6 -65520 inf nan', [hex(half(v)) for v in (1.0e6, -65520.0, math.inf, math.nan)])
+print('ties 1+2^-11 1+3*2^-11', [repr(v) for v in V[-2:]], [hex(half(v)) for v in V[-2:]])
 ```
 
 It printed:
@@ -459,15 +496,38 @@ kSizeLate -> cube: missing LUT_3D_SIZE
 kEmpty -> cube: missing LUT_3D_SIZE
 kHeaderOnly -> cube: expected 8 table lines, found 0
 kInvertedHeader -> cube: DOMAIN_MIN must be below DOMAIN_MAX in every component
+kSize65 -> cube: expected 274625 table lines, found 8
+kSizePlus -> cube: line 3: LUT_3D_SIZE expects one integer in [2, 65]
+kSize02 -> ok size 2 min [0.0, 0.0, 0.0] max [1.0, 1.0, 1.0] rows 8 same-table True row1 [1.0, 0.0, 0.0] row6 [0.0, 1.0, 1.0]
+kLower -> cube: line 2: unknown keyword title
+kDupMin -> cube: line 6: duplicate DOMAIN_MIN
+kDupMax -> cube: line 6: duplicate DOMAIN_MAX
+kTabs -> ok size 2 min [0.0, 0.0, 0.0] max [1.0, 1.0, 1.0] rows 8 same-table True row1 [1.0, 0.0, 0.0] row6 [0.0, 1.0, 1.0]
 kMixed old-construction equal True
 lines kIdentity2 14 line of 1 0 0 8 float32 3.4e38 == 3.3999999521443642e+38
-reference == struct e for the eleven True
+reference == struct e for the thirteen True
 reference words 1e6 -65520 inf nan ['0x7bff', '0xfbff', '0x7bff', '0x7bff']
+ties 1+2^-11 1+3*2^-11 ['1.00048828125', '1.00146484375'] ['0x3c00', '0x3c02']
 ```
 
 Control: the same file with the former `num` (finiteness of the Python `float`, a double) and the former `line.split()`
 (any whitespace) prints `ok` for `kDomainHuge`, `kHuge` and `kTwoCr`, so those three files tell the contract from the
-two readings the cold read found.
+two readings the cold read found. The `math.isfinite` line of `num` (cold read 2) changed no printed line: the output
+before and after it was identical, and with it `num('1e400')` is `None` and a table line `1e400 0 0` gives
+`cube: line 8: a table line expects three finite numbers` (without it, `inf` and `ok`).
+
+Controls of cold read 2: the same file with one change at a time printed, for the files that change:
+- tokens split at spaces only (`re.split(' +', line)`): `kTabs -> cube: line 3: unknown keyword LUT_3D_SIZE<TAB>2` (a
+  tab byte inside the token);
+- no trimming in rule 1 (empty tokens dropped instead): `kMixed -> cube: line 9: keyword after the table data`;
+- keywords compared case-insensitively (`k = tok[0].upper()`): `kLower -> ok`;
+- the size bound `N < 65`: `kSize65 -> cube: line 3: LUT_3D_SIZE expects one integer in [2, 65]`;
+- the size read like `strtol` (a leading `+` allowed): `kSizePlus -> ok`;
+- duplicates tracked for `TITLE` and `LUT_3D_SIZE` only: `kDupMin -> cube: line 6: DOMAIN_MIN expects three finite
+  numbers` and `kDupMax -> ok`;
+- the arguments checked before the duplicate: `kDupMin -> cube: line 6: DOMAIN_MIN expects three finite numbers`;
+- `half` rounding half up (`if rem >= halfway`): `reference == struct e for the thirteen False`, ties `['0x3c01', '0x3c02']`;
+- `half` without the `(h & 1)` test (`if rem > halfway`): `False`, ties `['0x3c00', '0x3c01']`.
 
 Ticket 40's `load_cube` is a second, independent Python parser of the same grammar; it need not accept a byte-order mark
 (the files it reads are written by `write_cube`).
@@ -487,18 +547,20 @@ Ticket 40's `load_cube` is a second, independent Python parser of the same gramm
   without a message does not pass). The case "table values outside the domain are accepted unchanged" parses `kOutside`
   and checks that the parse returns `true`, `error` is empty, `rgb[3] == 1.5f` (entry (1, 0, 0), red) and `rgb[20] ==
   -0.25f` (entry (0, 1, 1), blue: `3 * cubeLutIndex(2, 0, 1, 1) + 2` = `3 * 6 + 2`). The CRLF case also parses `kWide`,
-  `kBom` and `kMixed`. The case "LUT_1D_SIZE, unknown
+  `kBom`, `kMixed` and `kSize02` (`kSize02` also `size == 2`); "its table equals the table of `kIdentity2`" means
+  `rgb` equals a literal array of the 24 floats of lines 7 to 14 of `kIdentity2`, never the result of another parse. The case "LUT_1D_SIZE, unknown
   keywords, bad sizes and inverted domains are refused" checks `kOneD`, `kUnknown`, `kQuote`, `kSizeOne`, `kSize66`,
-  `kSizeFloat`, `kInverted` and `kHex`, each with the exact message of Contracts. "Contains the message" means a sub-string
+  `kSizeFloat`, `kInverted`, `kHex`, `kSizePlus`, `kSize65` and `kLower`, each with the exact message of Contracts. "Contains the message" means a sub-string
   test of the whole text of its row, `cube: line <n>: ` included, with `<n>` the literal line number of the file's bullet
-  (Contracts: "the tests compare sub-strings"). The half case checks the eleven computed words of Contracts and the four
+  (Contracts: "the tests compare sub-strings"). The half case checks the thirteen computed words of Contracts (the two ties included) and the four
   saturation words (`1.0e6f`, `-65520.0f`, infinity, quiet NaN); the packing case packs `kIdentity2` and checks `out.size() == 32`, words 0…3 ==
   `{0, 0, 0, 0x3c00}`, words 4…7 == `{0x3c00, 0, 0, 0x3c00}`, words 28…31 == `{0x3c00, 0x3c00, 0x3c00, 0x3c00}`; the
   engine-size case checks the nine values of Contracts. The six later cases:
-  - "duplicate keywords are refused": `kDupTitle` and `kDupSize`, each `false` with its message.
+  - "duplicate keywords are refused": `kDupTitle`, `kDupSize`, `kDupMin` and `kDupMax`, each `false` with its message.
   - "bad DOMAIN lines are refused": `kDomainTwo`, `kDomainFour`, `kDomainWord`, `kDomainHuge`, each `false` with its message.
   - "table numbers are finite 32-bit floats separated by spaces and tabs only": `kHuge`, `kTwoCr`, `kTwoNumbers`, each
-    `false` with its message; `kFloatMax` returns `true`, `error` empty, `rgb[3] == 3.4e38f`.
+    `false` with its message; `kFloatMax` returns `true`, `error` empty, `rgb[3] == 3.4e38f`; `kTabs` returns `true`,
+    `error` empty, and its table equals the table of `kIdentity2`.
   - "a keyword after the table and a table line before the size are refused": `kLateTitle` and `kSizeLate`, each `false`
     with its message.
   - "an empty text and a header without table lines are refused": `kEmpty`, `kHeaderOnly`, `kInvertedHeader`, each `false`
@@ -508,6 +570,12 @@ Ticket 40's `load_cube` is a second, independent Python parser of the same gramm
     on `kSeven` (refused at the end, after seven table lines were read): returns `false`, `error ==` (exact equality)
     `cube: expected 8 table lines, found 7`, `out.size == 0`, `out.rgb.empty()`, `out.domainMin[0] == 0.0f`. Second call
     on `kIdentity2`: returns `true`, `error.empty()`, `out.size == 2`, `out.rgb.size() == 24`, `out.domainMin[0] == 0.0f`.
+  Mutants the files of cold read 2 kill (Contracts, "Controls of cold read 2"), besides the one mutant per case of the JSON
+  block: tokens split at spaces only (`kTabs`, tabs case); no trimming in rule 1 (`kMixed`, CRLF case); keywords compared
+  case-insensitively (`kLower`), the size bound `N < 65` (`kSize65`) and a size read like `strtol` (`kSizePlus`), all in
+  the bad-sizes case; a leading zero refused (`kSize02`, CRLF case); duplicates tracked for `TITLE` and `LUT_3D_SIZE`
+  only, or arguments checked before the duplicate (`kDupMin`, `kDupMax`, duplicates case); rounding half up, or ties
+  never rounded up (the two tie words, half case).
 - **Red:** the writer build succeeds and `{TESTS} -tc="F17 41:*"` reports the three numbers 15 cases, 0 passed, 15 failed
   (`test cases: 15 | 0 passed | 15 failed`; rule R14 of `conventions.md`: compare the numbers, ignore the padding and the
   `skipped` field). Every case holds at least one check the stubs fail: the accepting cases get `false`, the refusing

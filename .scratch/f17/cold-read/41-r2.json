@@ -1,0 +1,249 @@
+{
+ "id": "41",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "src/renderer/post/cube_lut.h",
+  "tests/f17/test_cube_lut.cpp",
+  "tests/f17/41.cmake"
+ ],
+ "q2_first_red_test": "Stubs first, then the 15 test cases of the JSON block; first case 'F17 41: a two-per-axis identity parses with the red index fastest' (kIdentity2): the stub parseCubeLut returns false, so the parse==true check fails (and size 0, rgb empty). All 15 fail against the stubs (accepting cases get false, refusing cases get empty error, half(1.0)=0, pack size 0, engineSize(17) false, reset case keeps 'stale' and size 5).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stubs and tests",
+   "command": "{TESTS} -tc=\"F17 41:*\"",
+   "prints": "test cases: 15 | 0 passed | 15 failed (R14: numbers only)"
+  },
+  {
+   "step": "Step 2 — The parser",
+   "command": "{TESTS} -tc=\"F17 41:*\"",
+   "prints": "test cases: 15 | 13 passed | 2 failed (half and packing)"
+  },
+  {
+   "step": "Step 3 — Half conversion and packing",
+   "command": "{TESTS} -tc=\"F17 41:*\"",
+   "prints": "test cases: 15 | 15 passed | 0 failed"
+  },
+  {
+   "step": "Done when 2",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_41_doctest$\"",
+   "prints": "1 test passed (build via tools/f16_build.sh f16-writer; no command stated for the build itself beyond that in conventions)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Signature of the file-local 'edit' helper of the test (parameter types for replacements/insertions/removal set/appended line): described in prose only; Python twin has (repl, ins, drop, app) but the C++ container types are unspecified. Writer's choice, no cross-ticket effect.",
+  "build/f16-writer/tests/phosphor_tests does not exist in this worktree yet (build not run, as instructed); not a ticket defect."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "a token (a) made only of the characters 0123456789+-.eE ... (b) that std::strtof consumes entirely ... (c) whose float result is finite",
+   "reading_a": "as written: 1e400 -> strtof gives HUGE_VALF -> not a number",
+   "reading_b": "the shipped Python emulation (num) returns inf for '1e400' (float() yields inf and struct.pack('<f', inf) does not raise OverflowError, only finite overflow does), so the emulation would accept 1e400 where C++ refuses. I verified: num('1e400') = inf, and a table line '1e400 0 0' parses 'ok' with row inf. The contract is right, the emulation (claimed 'reference reading') has a hole: needs math.isinf check after pack/unpack. No file uses 1e400 so printed outputs are unaffected."
+  },
+  {
+   "quote": "Its arguments are ordinary (not raw) string literals ... it splits kIdentity2 into its 14 lines ... removal set ... replacement ... inserted",
+   "reading_a": "one helper with std::map/initializer-list arguments like Python edit(repl, ins, drop, app)",
+   "reading_b": "several small helpers or a struct of edits; kMixed needs two insertions, kInvertedHeader a replacement plus a range removal. Equivalent output; only the shape is open."
+  },
+  {
+   "quote": "Keywords: TITLE, LUT_3D_SIZE, DOMAIN_MIN, DOMAIN_MAX (rule 4)",
+   "reading_a": "case-sensitive (a lowercase 'title' is an unknown keyword, as the Python emulation does)",
+   "reading_b": "case-insensitive; the ticket never states case sensitivity and no test covers it"
+  },
+  {
+   "quote": "Python emulation title of case 'table numbers ... separated by spaces and tabs only'",
+   "reading_a": "a tab separator is accepted",
+   "reading_b": "no test case uses a TAB at all (header or table), so a mutant splitting only at ' ' passes every test; I verified the emulation accepts tabs. Rule 3 is untested for tabs."
+  },
+  {
+   "quote": "LUT_3D_SIZE: one to three ASCII digits ... (02 is 2)",
+   "reading_a": "'02' and '+2' are covered",
+   "reading_b": "only 1, 66 and 2.0 are tested: a mutant using strtol (accepting '+2', ' 2') or '<65' instead of '<=65' (size 65 is never parsed, a 274625-line file) passes all cases; '02' untested"
+  },
+  {
+   "quote": "half rounding: round to nearest, ties to even",
+   "reading_a": "covered by the eleven words",
+   "reading_b": "no value in the list is an exact tie nor a rounded subnormal other than 2^-24 (exact) and 1e-8 (->0); a mutant 'round half up' or one that drops the (h&1) test is not caught; 65519.0f/65520 boundary tested only at -65520"
+  },
+  {
+   "quote": "Duplicate: 'At most once each' for DOMAIN_MIN/DOMAIN_MAX",
+   "reading_a": "duplicate DOMAIN_MAX refused with 'duplicate DOMAIN_MAX'",
+   "reading_b": "only TITLE and LUT_3D_SIZE duplicates are tested; the order 'duplicate before arguments' (a duplicate with bad arguments) and 'unknown before duplicate' are untested; an extra dup of DOMAIN_* would pass a mutant that tracks only two keywords"
+  },
+  {
+   "quote": "Leading and trailing spaces and tabs are removed ... a comment line may have leading spaces",
+   "reading_a": "'  # c' is skipped, 'TITLE x  ' trimmed",
+   "reading_b": "no literal file has leading/trailing blanks, so removing the trim step passes all cases (kMixed has only '# comment' at column 0 and an empty line)"
+  },
+  {
+   "quote": "Table lines: 'a token ... inf, nan are not numbers'",
+   "reading_a": "'0 inf 0' is a bad table line",
+   "reading_b": "no file tests it ('inf' as the first token is an unknown keyword; kHex covers only the hex-float path), a mutant dropping the charset check (a) passes except for kHex which strtof alone also reads, so kHex still catches it; inf/nan in non-first position stay uncovered"
+  }
+ ],
+ "q6_not_doing": [
+  "Not reading files from disk, no 3D texture, no throwing on non-engine sizes or non-unit domains (ticket 45).",
+  "Not implementing the shaper/lookup (42) nor the Python parser (40).",
+  "Not supporting LUT_1D_SIZE, LUT_3D_INPUT_RANGE or vendor keywords.",
+  "Not editing tests/CMakeLists.txt (globs tests/f17/*.cmake) nor shaders.",
+  "Not using std::strtod/double, std::isspace, errno.",
+  "Not ticking ROADMAP."
+ ],
+ "q7_stops": [
+  "f17_add_doctest unknown to CMake (it exists in tests/CMakeLists.txt line ~222 in this tree, so ticket 02 is merged).",
+  "Step 1 red run reports fewer than 15 failed (numbers, R14): report the case that passes against the stubs.",
+  "Step 2: a literal file and its message cannot both hold under the grammar: report file, my message and the emulation line.",
+  "Step 3: a half word cannot be reproduced by round-to-nearest-even: report value and both words.",
+  "Step 2 green not 13 passed / 2 failed."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key's three files",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: first red case and 15 failed of 15 (R14 numbers)",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "matches step 1 Red and the key (15, 0, 15 per R14)",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "matches step 2 Green (15, 13, 2)",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "matches step 3 Green and the key (15, 15, 0)",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Done when 2 and conventions.md 'Commands in tickets' (the writer builds with tools/f16_build.sh f16-writer)",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the edit helper was specified by behaviour only; any container shape gives the same texts, so no wrong code or wrong test follows, but the shape was left to the writer",
+   "fix": "Contracts 'Derived files' now gives the C++ shape: using LineEdits = std::vector<std::pair<int, std::string>>; static std::string edit(const LineEdits &replace = {}, const LineEdits &insertAfter = {}, const std::vector<int> &remove = {}, const char *append = nullptr); with its behaviour (twin of the emulation's edit), example calls and the kHeaderOnly removal list"
+  },
+  {
+   "item": "q4[1]",
+   "defect": false,
+   "severity": null,
+   "why": "the writer build does not exist before the writer builds it; the path is the conventions.md resolution of {TESTS}",
+   "fix": null
+  },
+  {
+   "item": "q4b",
+   "defect": false,
+   "severity": null,
+   "why": "nothing reported",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the emulation accepted num('1e400') = inf (float() is already inf, struct.pack('<f', inf) does not raise) where the contract refuses it; the text excludes the emulation's reading ('(c) whose float result is finite (std::isfinite on the float that std::strtof returned)') and no file uses such a token, so no printed result and no test depended on it",
+   "fix": "num() now has 'if not math.isfinite(v): return None' before packing; the whole emulation re-run with python3 -I printed the same 36 lines as before the change (diff empty) and num('1e400') is None; the ticket says so after the Control paragraph"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "same defect as q4[0] (shape of the edit helper)",
+   "fix": "the fix of q4[0]"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "keyword case-sensitivity was stated nowhere: a careful writer could compare case-insensitively (different code) and no file told the two readings apart",
+   "fix": "rule 4 now says 'keywords are compared byte for byte, so the comparison is case-sensitive (title and Lut_3d_size are unknown keywords, file kLower)'; new derived file kLower (line 2 replaced by 'title \"identity 2\"') -> 'cube: line 2: unknown keyword title', checked in the bad-sizes case; control: k = tok[0].upper() gives kLower -> ok"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "rule 3 requires tabs as separators but no file had a tab: the mutant 'split at spaces (0x20) only' passed all 15 cases",
+   "fix": "new derived file kTabs (line 3 replaced by 'LUT_3D_SIZE\\t2', line 8 by '\\t1\\t0  0 \\t') parses with the identity table, checked in the case 'table numbers are finite 32-bit floats separated by spaces and tabs only'; mutant re.split(' +', line) gives 'cube: line 3: unknown keyword LUT_3D_SIZE<TAB>2'"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the size boundaries were stated but untested: the mutants N < 65 and a strtol-like read (accepting +2) passed every case",
+   "fix": "new derived files kSize65 (LUT_3D_SIZE 65 -> 'cube: expected 274625 table lines, found 8', the count printed by the emulation), kSizePlus (LUT_3D_SIZE +2 -> 'cube: line 3: LUT_3D_SIZE expects one integer in [2, 65]') in the bad-sizes case, and kSize02 (LUT_3D_SIZE 02 -> parses, size 2) in the CRLF case; controls: N < 65 gives kSize65 the size message, the strtol-like read gives kSizePlus -> ok"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "ties to even was stated but no listed value was an exact tie: 'round half up' and 'drop the (h & 1) test' passed the half case",
+   "fix": "two exact ties added to the computed list, 1.0+2.0**-11 and 1.0+3*2.0**-11 (C++ 1.00048828125f, 1.00146484375f, printed by python3 -I repr), words 0x3c00 and 0x3c02 from struct 'e'; the half case checks thirteen words; controls: half-up gives 0x3c01 for the first, no (h & 1) gives 0x3c01 for the second"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "duplicate DOMAIN_MIN / DOMAIN_MAX and the order 'duplicate before arguments' were untested: a parser tracking duplicates for TITLE and LUT_3D_SIZE only passed. The order 'LUT_1D_SIZE / unknown before duplicate' is not observable (such a keyword is refused at its first occurrence), so it stays untested on purpose",
+   "fix": "new derived files kDupMin (insert 'DOMAIN_MIN 0.0' after line 5 -> 'cube: line 6: duplicate DOMAIN_MIN', the bad arguments are never examined) and kDupMax (insert 'DOMAIN_MAX 1.0 1.0 1.0' after line 5 -> 'cube: line 6: duplicate DOMAIN_MAX') in the duplicates case; controls: two-keyword tracking gives kDupMin the argument message and kDupMax ok; arguments-before-duplicate gives kDupMin the argument message"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the trim of rule 1 was untested: no file had leading or trailing blanks, so dropping the trim passed",
+   "fix": "kMixed's inserted comment is now '  # comment' (two leading spaces) and kTabs has a leading tab and a trailing space and tab on line 8; control: no trim (empty tokens dropped) gives kMixed -> 'cube: line 9: keyword after the table data'"
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "the text excludes a defect: inf and nan are refused by check (a) ('so the hexadecimal floats, inf and nan that std::strtof would read are not numbers') and, if (a) were dropped, still by check (c) (not finite); the only mutant that changes a result, dropping (a), is killed by kHex. Untested on purpose in a non-first position because no plausible mutant accepts them",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "matches Out of scope and Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "the key's four stops are found; the reader's fifth (step 2 counts) is the step's Green, not a new stop",
+   "fix": null
+  },
+  {
+   "item": "recount",
+   "defect": false,
+   "severity": null,
+   "why": "case count stays 15; R14 recount: step 1 red 15 cases, 0 passed, 15 failed (each case still holds a check the stubs fail; the new checks are added to cases that already failed); step 2 15, 13, 2 (the new parser files pass with the parser; the half case still fails on its stub); step 3 15, 15, 0",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 6 blocking, 3 minor fixed"
+}
