@@ -443,10 +443,13 @@ def mirror(root, phase, config, tickets, apply, repo):
                 json.dump(mapping, handle, indent=1, sort_keys=True)
                 handle.write('\n')
 
-    def upsert(key, title, body, labels):
-        digest = hashlib.sha256((title + '\0' + body + '\0' + ','.join(sorted(labels))).encode()).hexdigest()
+    def upsert(key, title, body, labels, closed=False):
+        state = 'closed' if closed else 'open'
+        digest = hashlib.sha256((title + '\0' + body + '\0' + ','.join(sorted(labels)) + '\0' + state).encode()).hexdigest()
         entry = mapping.get(key)
-        payload = {'title': title, 'body': body, 'labels': sorted(labels)}
+        payload = {'title': title, 'body': body, 'labels': sorted(labels), 'state': state}
+        if closed:
+            payload['state_reason'] = 'completed'  # merged into the phase branch: written, not verified on the device
         if milestone:
             payload['milestone'] = milestone
         if entry is None:
@@ -513,7 +516,8 @@ def mirror(root, phase, config, tickets, apply, repo):
             ticket = tickets[tid]
             meta = ticket['meta']
             labels = ['plan:ticket', f'kind:{meta["kind"]}', f'state:{meta["state"]}'] + [f'needs:{n}' for n in meta['needs']]
-            upsert(tid, f'{prefix} · {tid} · {meta["title"]}', render_issue(phase, ticket, tickets, mapping), labels)
+            upsert(tid, f'{prefix} · {tid} · {meta["title"]}', render_issue(phase, ticket, tickets, mapping), labels,
+                   closed=meta['state'] == 'merged')
     for tid in sorted(tickets):
         link('parent', tid, '_epic:' + tickets[tid]['meta']['epic'])
     for tid in sorted(tickets):
