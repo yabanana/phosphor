@@ -104,9 +104,9 @@
    "mutant": "drop the assignment of frame.temporalParams: the count of 'frameBlocks_.temporalParams = ' in post_f17_chain.cpp is 1 instead of 2 (the assignment of 0 for an inactive plan remains)"
   },
   {
-   "id": "F17 07a: Metal syntax check of the chain host",
+   "id": "SYNTAX 07a: the {SYNTAX} command of steps 3 and 4 over post_f17_chain.cpp (a command, not a doctest case)",
    "level": "L0",
-   "mutant": "call makePostBloomStage(context_, pipelines_) without the settings: the check stops with 'no matching function for call to makePostBloomStage'"
+   "mutant": "call makePostBloomStage(context_, pipelines_) without the settings: {SYNTAX} stops with an error line matching the regex no matching function for call to '?makePostBloomStage'? (clang's wording for a call to the single three-parameter declaration with two arguments, checked with clang++ -fsyntax-only on a reduction); the same mutant also fails doctest case 3 of section C (count of 'makePostBloomStage(context_, pipelines_, ' 0 instead of 1)"
   },
   {
    "id": "f17_07a_msl_chain",
@@ -115,7 +115,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -140,7 +140,10 @@ not requested.
   o.debugPostView != PostDebugView::None, o.debugPostCorrupt}` (ticket 06, ticket 03a).
 - Constructor: requests the pre-exposure pipeline with the description of the anchor `pipe::PipelineDesc kernel(const char
   *name) {` for the name `"post_pre_exposure"` (`d.kind = pipe::PipelineKind::Compute; d.label = name; d.functions = {name, "",
-  ""};` then `pipelines_.request(d)`); creates one argument table with the calls of the first anchor
+  ""};` then `pipelines_.request(d)`). That helper `kernel` is local to `post_processor.cpp` (an anonymous namespace), so
+  the writer retypes it with these three field lines in an anonymous namespace of `post_f17_chain.cpp` and calls it once,
+  `preExposure_ = pipelines_.request(kernel("post_pre_exposure"));`: the literal `"post_pre_exposure"` then occurs once in
+  the file, as case 2 of section C counts (never a second time in a label, a variable or a comment). It then creates one argument table with the calls of the first anchor
   (`MTL4::ArgumentTableDescriptor::alloc()->init()`, `setMaxBufferBindCount(1)`, `setMaxTextureBindCount(4)`,
   `setLabel(NS::String::string("F17 chain arguments", NS::UTF8StringEncoding))`, `context_.device()->newArgumentTable(d,
   &error)`, `d->release()`, a `std::runtime_error("F17 chain: argument table creation failed")` when the result is null);
@@ -163,6 +166,13 @@ not requested.
      `frameBlocks_.temporalParams = frame.temporalParams;`. When the plan is inactive nothing is allocated,
      `frameBlocks_ = {}` and `frameBlocks_.temporalParams = 0;`.
 - `addToGraph(graph, reconstructed, depth, motion, exposure)`:
+  The `exposure` ref is valid whenever the chain is called: `PostProcessor::addToGraph` imports it unconditionally
+  (`exposure_ = g.importTexture("Exposure", {Format::R16Float, 1, 1}, ImportOutput);`) and its `"Exposure"` pass writes it
+  every frame, auto-exposure on or off; ticket 07b passes that ref. The host does not test it and has no branch for an
+  invalid one: on the pre-exposure path `addPostPreExposurePass` reads it, `RenderGraph::addRead` records the setup error
+  `read of an invalid resource handle`, and the engine's compile of that graph throws
+  `std::runtime_error("Failed to compile the frame graph")` (`src/app/engine.cpp`); on the fixture path no pass of this file
+  reads it (the fixture stage receives it in `io.exposure`; step 3 then replaces `io.exposure` by `fx.unitExposure`).
   1. `const size_t before = graph.passes().size();` every `slots_` entry, `preExposed_` and `unitExposure_` become invalid.
      When `!plan_.active`: `passCount_ = 0`, return `{}`.
   2. Fill one `PostStageIO io`: `depth`, `motion`, `exposure` as given; the four sizes from the plan (`colorWidth`,
@@ -236,9 +246,21 @@ The value in the exposure texture is the complete multiplier the display pass ap
 2026-12-13). The kernel holds no arithmetic of its own and no numeric constant other than the `0`, `1.0f` above; the clamp
 and the NaN rule of decision D18 are inside `postChainPreExposed` (ticket 06).
 
+Pipeline script: this ticket does not touch `shaders/pipelines.mtl4-json` and runs no harvest. The `pipelines script`
+cases of `tests/test_pipeline_script.cpp` check fixed lists of pipeline names, none of them `post_pre_exposure`, so they
+stay green; the writer build has no pipeline archive, and nothing requests the pipeline before ticket 07b constructs the
+chain. The archive entry for `post_pre_exposure` is the row `chain` of ticket 92b (`tools/f17_pipeline_rows.json`),
+added by the targeted update `tools/f17_pipeline_harvest.py add` that the device smoke of ticket 09b starts after the
+green smoke at the merge of ticket 07b: a GPU step of the orchestrator, under the GPU lock. Never
+`tools/harvest_pipelines.sh`: it replaces the whole script with what one run requested.
+
 ### C. Source-sites test (`tests/f17/test_post_chain_sites.cpp`)
 Reads files as the other F17 sites tests do (`std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative`) and counts non-overlapping occurrences
-of literal strings. Every case first `REQUIRE`s that the file was read (its text is not empty).
+of literal strings. Every case first `REQUIRE`s that the file was read (its text is not empty). The test file holds exactly
+these three doctest cases; the fourth entry of the JSON `tests`, `SYNTAX 07a: …`, is the `{SYNTAX}` command of steps 3 and
+4, and the fifth, `f17_07a_msl_chain`, is a ctest: neither is a doctest case, and `{TESTS} -tc="F17 07a:*"` matches 3 cases.
+The counts include comments: no comment of `shaders/post_chain.metal` or `post_f17_chain.cpp` holds a counted literal
+(for example `65504`, `clamp(`, `"Post `, `frameBlocks_.temporalParams = `).
 1. kernel — in `shaders/post_chain.metal`: `#include "renderer/post/post_chain_math.h"` 1, `kernel void post_pre_exposure(` 1,
    `postChainPreExposed(` 1; `65504` 0, `255` 0, `clamp(` 0, `isnan(` 0.
 2. host — in `src/platform/metal/post_f17_chain.cpp`: `addPostPreExposurePass(` 1, `planPostChain(` 1,
@@ -262,7 +284,10 @@ of literal strings. Every case first `REQUIRE`s that the file was read (its text
   `f17_07a_msl_chain` in the form ticket 05 states, with the helper of ticket 02:
   `f17_add_msl(07a chain shaders/post_chain.metal)`.
 - **Green:** `{TESTS} -tc="F17 07a: the pre-exposure kernel*"` reports 1 passed; ctest `f17_07a_msl_chain` passes (the
-  kernel compiled with `-fsyntax-only -Wall -Werror`: no GPU); the writer build still builds its shader library.
+  kernel compiled with `-fsyntax-only -Wall -Werror`: no GPU); the writer build still builds its shader library:
+  `tools/f16_build.sh f16-writer --target phosphor_shaders` exits 0 (`phosphor_shaders` is the shader-library target,
+  `add_custom_target(phosphor_shaders` in `cmake/App.cmake`, whose glob `shaders/*.metal` picks up the new file;
+  `tools/f16_build.sh` passes the extra arguments to `cmake --build --preset f16-writer`).
 - **Stop if:** the Metal compiler rejects a call of `postChainPreExposed` or of `postIsNaN` (a header of ticket 05 or 06 does
   not compile as MSL: report the compiler line; do not copy the arithmetic into the kernel).
 
@@ -277,14 +302,18 @@ of literal strings. Every case first `REQUIRE`s that the file was read (its text
 ### Step 4 — Graph declaration, encoding, capture sources
 - **Do:** Write `addToGraph`, `encodePreExposure` and `captureSource` as in section A.
 - **Green:** `{SYNTAX}` exits 0; `{TESTS} -tc="F17 07a:*"` reports `test cases: 3 | 3 passed | 0 failed`; the application of
-  the writer build links (the five factories are defined once each by the stubs of ticket 07 and called once each here).
+  the writer build links: `tools/f16_build.sh f16-writer --target phosphor` exits 0 (`phosphor` is the application target,
+  `add_executable(phosphor` in `cmake/App.cmake`, which also builds `phosphor_shaders` through
+  `add_dependencies(phosphor phosphor_shaders phosphor_probe_shaders)`; the five factories are defined once each by the
+  stubs of ticket 07 and called once each here).
 - **Stop if:** the link reports a missing `makePost…Stage` symbol (a stub file is not built: ticket 02's glob
   `src/platform/metal/post_f17_*.cpp` is missing; report it, do not edit a build file).
 
 ## Done when
 ctest `f17_07a_doctest` passes (it runs `{TESTS} -tc="F17 07a:*"`: 3 cases, 0 failed); ctest `f17_07a_msl_chain` passes (the
 kernel compiled as MSL with warnings as errors); `{SYNTAX}` exits 0; the application of the writer build links and its
-shader library builds. Writer, levels L0 and L1. No device run belongs to this ticket: nothing
+shader library builds (`tools/f16_build.sh f16-writer --target phosphor` exits 0; it builds `phosphor_shaders` first).
+No pipeline harvest belongs to this ticket (section B, "Pipeline script"). Writer, levels L0 and L1. No device run belongs to this ticket: nothing
 constructs `PostChain` before ticket 07b, whose smoke runs are the first execution of this code on the device (D19).
 
 ## Out of scope
@@ -300,6 +329,12 @@ the unit exposure in `Display tone map`, the graph key, the capture wiring, the 
 - What the chain returns as colour with `--debug-post-view coc`: the view texture of the depth-of-field stage's
   `Post debug view` pass, when that stage is present; the capture slots keep the chain colours.
 - What `captureSource(23)` returns while the motion-blur pipelines are not final: an invalid ref (no slot).
-- Command that proves the ticket is written: ctest `f17_07a_doctest` passing with 3 cases, and `{SYNTAX}` exiting 0.
+- Command that proves the ticket is written: ctest `f17_07a_doctest` passing with 3 cases, `{SYNTAX}` exiting 0, and
+  `tools/f16_build.sh f16-writer --target phosphor` exiting 0 (the application links, the shader library builds).
+- What happens with an invalid exposure ref: the host does not test it; the graph records `read of an invalid resource
+  handle` and the engine's graph compile throws. It does not occur: `PostProcessor` imports and writes `"Exposure"` every
+  frame.
+- Does the new kernel need a harvest in this ticket: no; its archive entry is row `chain` of ticket 92b, updated by the
+  orchestrator's device smoke at the merge of ticket 07b.
 - Stops: MSL rejection of a shared header; API signature differs; a member missing from ticket 07's header; a stub file not
   built.
