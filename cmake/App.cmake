@@ -307,6 +307,12 @@ add_executable(phosphor
     src/platform/metal/upload_ring.cpp
 )
 target_link_libraries(phosphor PRIVATE phosphor_core imgui metal_cpp "-framework AppKit")
+
+# F17 (ticket 02): F17 Metal host sources (src/platform/metal/post_f17_*.cpp) join the target by glob, so tickets add no list entries.
+file(GLOB PHOSPHOR_F17_METAL_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/platform/metal/post_f17_*.cpp)
+if(PHOSPHOR_F17_METAL_SOURCES)
+    target_sources(phosphor PRIVATE ${PHOSPHOR_F17_METAL_SOURCES})
+endif()
 set_source_files_properties(src/platform/metal/display_output.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 if(PHOSPHOR_TRACY)
     # Global operator new/delete replacement: part of the executable (not of
