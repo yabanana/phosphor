@@ -10,11 +10,6 @@ import pathlib
 import sys
 
 
-def _zero_image():
-    import numpy as np
-    return np.zeros((1, 1, 3), dtype=np.float64)
-
-
 def read_pfm(path):
     """float64 (H, W, 3), row 0 at the top (the file stores the bottom row first)."""
     import re
@@ -127,15 +122,48 @@ def measure_segment(image, background=0.0):
 
 
 def segment_bias(subframes):
-    return 1.0
+    """sqrt(1 - 1/n^2): the measured length of n equally spaced sub-frames over the path length."""
+    if subframes < 1:
+        raise ValueError(f"subframes must be >= 1, got {subframes}")
+    return math.sqrt(1.0 - 1.0 / (subframes * subframes))
 
 
 def validate_disc(image, predicted_px, tolerance_px, flatness_tolerance, background=0.0, point_variance_px2=0.0):
-    return {"pass": True}
+    result = measure_disc(image, background, point_variance_px2)
+    error = abs(result["diameter_px"] - abs(predicted_px))
+    result["predicted_px"] = float(predicted_px)
+    result["error_px"] = float(error)
+    result["pass"] = bool(error <= tolerance_px and abs(result["flatness"] - 4.0 / 3.0) <= flatness_tolerance)
+    return result
 
 
 def validate_segment(image, predicted_px, tolerance_px, background=0.0, subframes=None):
-    return {"pass": True}
+    result = measure_segment(image, background)
+    expected = predicted_px if subframes is None else predicted_px * segment_bias(subframes)
+    error = abs(result["length_px"] - expected)
+    result["predicted_px"] = float(predicted_px)
+    result["expected_px"] = float(expected)
+    result["error_px"] = float(error)
+    result["pass"] = bool(error <= tolerance_px)
+    return result
+
+
+def _cmd_disc(args):
+    image = read_pfm(args.image)
+    predicted = predicted_coc_px(args.fov_y, args.sensor_height, args.f_number, args.focus_distance, args.distance,
+                                 image.shape[0])
+    result = validate_disc(image, predicted, args.tolerance_px, args.flatness_tolerance, args.background,
+                           args.point_variance)
+    print(json.dumps(result))
+    return 0 if result["pass"] else 1
+
+
+def _cmd_segment(args):
+    image = read_pfm(args.image)
+    _, _, length = predicted_blur_px(args.motion, args.render, args.output, args.shutter)
+    result = validate_segment(image, length, args.tolerance_px, args.background, args.subframes)
+    print(json.dumps(result))
+    return 0 if result["pass"] else 1
 
 
 def _cmd_mean(args):
@@ -168,9 +196,30 @@ def main(argv=None):
     mean.add_argument("--out", required=True)
     mean.add_argument("--sequence")
     mean.add_argument("files", nargs="*")
+    disc = sub.add_parser("disc")
+    disc.add_argument("--image", required=True)
+    disc.add_argument("--fov-y", type=float, required=True)
+    disc.add_argument("--sensor-height", type=float, required=True)
+    disc.add_argument("--f-number", type=float, required=True)
+    disc.add_argument("--focus-distance", type=float, required=True)
+    disc.add_argument("--distance", type=float, required=True)
+    disc.add_argument("--tolerance-px", type=float, required=True)
+    disc.add_argument("--flatness-tolerance", type=float, required=True)
+    disc.add_argument("--background", type=float, default=0.0)
+    disc.add_argument("--point-variance", type=float, default=0.0)
+    segment = sub.add_parser("segment")
+    segment.add_argument("--image", required=True)
+    segment.add_argument("--motion", type=float, nargs=2, required=True)
+    segment.add_argument("--render", type=float, nargs=2, required=True)
+    segment.add_argument("--output", type=float, nargs=2, required=True)
+    segment.add_argument("--shutter", type=float, required=True)
+    segment.add_argument("--tolerance-px", type=float, required=True)
+    segment.add_argument("--background", type=float, default=0.0)
+    segment.add_argument("--subframes", type=int)
     args = parser.parse_args(argv)
+    handler = {"mean": _cmd_mean, "disc": _cmd_disc, "segment": _cmd_segment}[args.command]
     try:
-        return _cmd_mean(args)
+        return handler(args)
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
