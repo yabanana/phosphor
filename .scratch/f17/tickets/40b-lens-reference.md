@@ -82,7 +82,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -99,15 +99,31 @@ coordinate conventions are those of ticket 40: `image[y, x]`, pixel centre at (x
 float64 reference arithmetic.
 
 **Chromatic aberration (D12).** `CA_MAX_SCALE = 0.01`, the constant `POST_CA_MAX_SCALE` of ticket 43: a declared look
-parameter (decision D12 as amended 2026-12-17; research `colour-pipeline.md` C33 finds no source for a value). `ca_scale(channel, strength, mutant=None)`: `k = CA_MAX_SCALE · strength`, negated
+parameter (decision D12 as amended 2026-12-17; research `colour-pipeline.md` C33 finds no source for a value). `ca_scale(channel, strength, mutant=None)`, `channel` an int, 0 red, 1 green, 2 blue (the index of the last image axis, as
+`postChromaticScale` of ticket 43): `k = CA_MAX_SCALE · strength`, negated
 with `mutant='ca-swap'`; red `1 + k`, green `1`, blue `1 − k`. `ca_coord(p, size, scale) = size / 2 + (p − size / 2) · scale`
-(pixels). `bilinear(plane, x, y, weights='exact')` at a continuous pixel coordinate: `fx = x − 0.5`, `x0 = floor(fx)`,
+(pixels), elementwise on one axis per call: `p` a pixel-centre coordinate and `size` the image extent on the same axis
+(`ca_coord(x + 0.5, W, s)` and `ca_coord(y + 0.5, H, s)`). `bilinear(plane, x, y, weights='exact')`, `plane` a 2D array
+`[y, x]`, at a continuous pixel coordinate: `fx = x − 0.5`, `x0 = floor(fx)`,
 `a = fx − x0` (the same for y with `b`); texel indices clamped to the image (clamp-to-edge); value
-`(1−a)(1−b) T00 + a(1−b) T10 + (1−a) b T01 + a b T11`. With `weights='q8'` `a` and `b` are rounded to multiples of 1/256.
-`chromatic_aberration(image, strength, mutant=None, weights='exact', precision='double')`: red and blue of output pixel p are
-`bilinear` of the input's red and blue at `ca_coord(p, size, ca_scale(…))`; green is copied.
+`(1−a)(1−b) T00 + a(1−b) T10 + (1−a) b T01 + a b T11`. With `weights='q8'` `a` and `b` are rounded to multiples of 1/256
+with `numpy.round(a · 256) / 256` (round half to even, the rule of ticket 20 for the same weight model) and the partners stay
+`1 − a`, `1 − b`; a rounded `a = 1` is harmless because the neighbour index is clamped.
+`chromatic_aberration(image, strength, mutant=None, weights='exact', precision='double')`: red and blue of output pixel
+(x, y) are `bilinear` of the input's red and blue at (`ca_coord(x + 0.5, W, ca_scale(c, …))`, `ca_coord(y + 0.5, H,
+ca_scale(c, …))`) with `c` 0 for red and 2 for blue; green is copied.
 
-**Vignette (D12).** `vignette_cos4(p, size, tan_half_fov_y, aspect, mutant=None)`: `nx = (2 p_x / W − 1) · aspect ·
+**Argument and result types.** `ca_scale`, `ca_coord`, `bilinear` (in `x`, `y`), `vignette_cos4` (in `p`), `hash32`,
+`grain_hash`, `grain_value` and `grain_amplitude` are elementwise: called with Python scalars they return a Python scalar
+(`float`; `int` for `hash32` and `grain_hash`, converted with `int(…)`, because `numpy.uint32` is not an `int`), called with
+numpy arrays (`numpy.uint32` for the hashes, float arrays otherwise) they return an array of the broadcast shape (float64, or
+float32 when the float inputs are float32; `numpy.uint32` for the hashes). The tests call them with Python scalars and assert
+`isinstance(r, float)` (`isinstance(r, int)` for the two hashes) before the value. `chromatic_aberration`, `vignette`,
+`grain` and `display_ops` return a float64 array of the input's shape.
+
+**Vignette (D12).** `vignette_cos4(p, size, tan_half_fov_y, aspect, mutant=None)`, `p = (p_x, p_y)` a pixel-centre
+coordinate pair (two floats or two float arrays) and `size = (W, H)` a pair, as the `post_f2` arguments of
+`postVignetteCos4` (ticket 43): `nx = (2 p_x / W − 1) · aspect ·
 tan_half_fov_y`, `ny = (2 p_y / H − 1) · tan_half_fov_y`, `c2 = 1 / (1 + nx² + ny²)`; `c2²`, or `c2` with
 `mutant='vignette-cos2'`. `vignette(image, strength, tan_half_fov_y, mutant=None, precision='double')` multiplies every
 channel by `1 − strength · (1 − cos4)` with `aspect = W / H`. `tan_half_fov_y` is `tan(fovY / 2)` of the vertical field of
@@ -123,10 +139,18 @@ of ticket 43 (decision D12 as amended 2026-12-17: the response default of [R134]
 43 item 8 states why the luminance is clamped).
 `grain(display, strength, seed, frame, headroom=1.0, mutant=None)`: per pixel (px, py) = (x, y) integer indices,
 `a = grain_amplitude(0.2126 R + 0.7152 G + 0.0722 B, strength)`, every channel `clip(c + grain_value(…) · a, 0, headroom)`
-(vectorised with `numpy.uint32` arithmetic for the hash).
+(vectorised with `numpy.uint32` arithmetic for the hash). `grain` computes in float64, has no `precision` argument and no
+`half` storage, and is not an operator of `display_ops`: it acts on the display-linear image after the tone curve (D02:
+"tone curve → … → grain → output encode"), so its callers apply `tone_map` first, as the rehearsal does.
 
 **Device model.** "dev" = `precision='single'`, `weights='q8'`, output through `half`; "ref" = `precision='double'`,
-`weights='exact'`, output through `half`. The 1/256 weight step is an assumption about the hardware bilinear filter of the
+`weights='exact'`, output through `half`. `precision='single'` follows `grade` of ticket 40 (`dt = numpy.float32`):
+`chromatic_aberration` casts the image to float32 and computes the coordinates, the floors, the weights (with their q8
+rounding) and the blend in float32; `vignette` casts the image to float32 and computes `nx`, `ny`, `c2`, the cos⁴, the factor
+and the product in float32; both return the result cast to float64. `precision='double'` does all of it in float64. Neither
+function applies `half`: the caller does, `display_ops` when `storage='half'`, and `rehearse` on both legs of LNS-1 and
+LNS-2 (`half(chromatic_aberration(XE, 0.5, precision='single', weights='q8'))` against `half(chromatic_aberration(XE,
+0.5))`; the same for `vignette` without `weights`). The 1/256 weight step is an assumption about the hardware bilinear filter of the
 chromatic-aberration kernel, not a measured fact (`open:device gate LNS-1 of ticket 49b measures the distance to the reference;
 no spike of ticket P09 covers the 2D filter`).
 
@@ -185,34 +209,53 @@ metric (the evaluator searches the frame index, because no report field states w
 
 `rehearse` prints one line per gate, `<gate> value <v> control <m> noise <f> threshold <T> margin <m / f>`, writes
 `DIR/<gate>.json` for every gate whose `margin_ok` (ticket 40) is true, and exits 1 with one line `MARGIN <gate>` per gate
-whose `margin_ok` is false. `command` in every record is the literal string
-`{NPY} tools/f17_reference_lens.py rehearse --out .scratch/f17/rehearsal`. Every number of the five records is `open:` until
-step 4 runs that command.
+whose `margin_ok` is false. Conventions rule R15 fixes the format, as merged `tools/f17_reference_grade.py` `rehearse` does:
+every number of the line is printed as `repr(float(x))` (its `_num`), the margin is `control / noise`, or `inf` when the
+noise is 0 (LNS-4 and LNS-5: `count_record` sets noise 0, so never divide), and each record is written as
+`json.dumps(record, indent=1, sort_keys=True) + "\n"` after `DIR` is created with `mkdir(parents=True, exist_ok=True)`.
+`codes` in `d(G, seed)` runs over all pixels (no mask). `command` in every record is the literal string
+`{NPY} tools/f17_reference_lens.py rehearse --out .scratch/f17/rehearsal`. This ticket quotes no number of the five records
+(rule M1: the committed records written by step 4 are the source of those numbers); no other file carries an `open:` marker
+for them.
 
 **Command line.** `literals` prints one JSON object whose keys are `ca_scale`, `ca_coord`, `vignette_cos4`,
 `vignette_factor`, `hash32`, `grain_hash`, `grain_value`, `grain_amplitude`, `grain_apply`, each a list of `[inputs, value]`
 pairs for exactly the inputs of the literal list above (ticket 43 compares its own literals with it; `grain_apply` = `grain`
 on one pixel with a typed grain value: the three cases of the amplitude bullet). `apply IN.pfm OUT.pfm [--ca S] [--vignette S]
-[--fov-y DEG] [--lut FILE] [--ev-min A] [--ev-max B] [--mutant NAME] [--storage exact|half]` runs `display_ops` on one image.
+[--fov-y DEG] [--lut FILE] [--ev-min A] [--ev-max B] [--mutant NAME] [--storage exact|half]` runs `display_ops` on one image,
+read and written with `read_pfm` / `write_pfm` of `tools/f12_reference.py`: `DEG` is the full vertical field of view in
+degrees and `tan_half_fov_y = tan(radians(DEG) / 2)`; `--lut` is read with `load_cube` of ticket 40; an omitted option takes
+the `display_ops` default (`--fov-y` default 60, the `tan(30°)` of the signature; no table; storage `half`; no mutant).
 `rehearse --out DIR`.
 
-**Test script.** `tools/test_f17_reference_lens.py` runs every function named `test_40b_*`, prints `FAIL <name>: <reason>`
-for each `AssertionError`, and ends with `OK` (exit 0) or `FAILED <n>` (exit 1), the convention of ticket 02. Any other
-exception is not caught. Every test asserts on the type or shape of what the module returned first, then on the numbers.
+**Test script.** `tools/test_f17_reference_lens.py` is a plain script (conventions R13) with the stricter runner of the R13
+amendment, as conventions rule R15 reads "any other exception is not caught" (it wins over the R13 default). Before
+`import f17_reference_lens` it runs `sys.path.insert(0, str(Path(__file__).resolve().parent))` itself (R13, R15; the
+module's own insert does not help the test under `python -I`). It calls every function named `test_40b_*` in file order,
+each inside `try`: an `AssertionError` prints `FAIL <name>: <reason>`, any other exception prints `BROKEN <name>:
+<ExceptionName>: <message>`; the last line is `OK` (exit 0) or `FAILED <n>` with `n` counting the FAIL and the BROKEN lines
+(exit 1 when there are only FAIL lines, exit 2 when there is a BROKEN line, R15). A BROKEN line in any run stops the step:
+a test or a stub is wrong, it is never a red. Every test asserts on the type or shape of what the module returned first,
+then on the numbers.
 
 ## Steps
 ### Step 1 — Stubs and tests
 - **Do:** Write `tools/f17_reference_lens.py` with the two constants and every function of Contracts as a stub that never
   raises: a scalar function returns `0.0` (`hash32` and `grain_hash` return `0`); a function of an image returns
-  `numpy.zeros_like(image)` as float64; `display_ops` returns `numpy.zeros_like(image)` (a new object); `main` returns 2. The
+  `numpy.zeros_like(image, dtype=numpy.float64)`; `display_ops` returns `numpy.zeros_like(image, dtype=numpy.float64)` (a new
+  object); `main` returns 2. These are well-shaped for the tests' calls (Python scalars in, so `bilinear` and `vignette_cos4`
+  are scalar functions there; "Argument and result types"), so every red test fails by assertion. Every stub has the full
+  signature of Contracts (a missing keyword such as `mutant` would raise `TypeError`, a BROKEN line). The
   module finds its sibling with `sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))` before
-  `import f17_reference_grade`. Write `tools/test_f17_reference_lens.py` with the six tests of the JSON block and
+  `import f17_reference_grade`. Write `tools/test_f17_reference_lens.py` (with its own `sys.path` insert, "Test script") with
+  the six tests of the JSON block and
   `tests/f17/40b.cmake` with the one line `f17_add_python(40b numpy tools/test_f17_reference_lens.py)`.
-- **Red:** `{NPY} tools/test_f17_reference_lens.py` prints six `FAIL` lines and ends with `FAILED 6` (the first:
-  `FAIL test_40b_chromatic_aberration_on_a_ramp:` with 0.0 where 478.1025 is expected).
+- **Red:** `{NPY} tools/test_f17_reference_lens.py` prints six `FAIL` lines, no `BROKEN` line, and ends with `FAILED 6`,
+  exit 1 (the first: `FAIL test_40b_chromatic_aberration_on_a_ramp:` with 0.0 where 478.1025 is expected).
 - **Green:** after step 3.
-- **Stop if:** the run ends with a traceback instead of `FAILED 6`; or `tools/f17_reference_grade.py` does not export one of
-  the names listed in Contracts (ticket 40 is not merged or differs: name the missing one).
+- **Stop if:** the run prints a `BROKEN` line, exits 2 or ends with a traceback instead of `FAILED 6`; or
+  `tools/f17_reference_grade.py` does not export one of the names listed in Contracts (ticket 40 is not merged or differs:
+  name the missing one).
 
 ### Step 2 — Chromatic aberration and vignette
 - **Do:** Replace the stubs of `ca_scale`, `ca_coord`, `bilinear`, `chromatic_aberration`, `vignette_cos4`, `vignette`.
@@ -257,5 +300,7 @@ coloured or temporally filtered grain, a vignette shape other than cos⁴: not i
   command exiting 0 without a `MARGIN` line; the ctest is `f17_40b_python`.
 - Which frame index the grain model uses: 7, the last frame of an 8-frame run with `--warmup 0` (ticket 48 states the source
   reading and records what the device hashed).
-- Stops: a traceback in the red run; a name missing from ticket 40's module; the texel-centre convention misread; a hash
-  word differs; a mutant leaks; a `MARGIN` line.
+- Runner: the R13 amendment runner (conventions R15): `FAIL` per `AssertionError`, `BROKEN` per other exception (exit 2,
+  a stop); the test script inserts its own folder in `sys.path`.
+- Stops: a `BROKEN` line, an exit 2 or a traceback in any run (the red must be `FAILED 6` by assertion); a name missing from
+  ticket 40's module; the texel-centre convention misread; a hash word differs; a mutant leaks; a `MARGIN` line.

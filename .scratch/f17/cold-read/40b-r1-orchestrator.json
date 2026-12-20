@@ -1,0 +1,10 @@
+{
+ "id": "40b",
+ "reader": "orchestrator check in place of round 2 (r1: 8 blocking, 7 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the ticket states the R13-amendment runner by R15 (BROKEN exits 2, which R15 allows), the test script's sys.path insert, the inf margin and the record bytes of R15",
+  "the open types (channel, p, size, bilinear on arrays, precision single, half applied by the caller, uint32 hashes) are stated; the fixer traced FAILED 6 by assertion with well-shaped stubs"
+ ],
+ "verdict": "pass"
+}
