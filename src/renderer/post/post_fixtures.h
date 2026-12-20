@@ -34,7 +34,17 @@ POST_FN post_f2 postFixtureXy(float x, float y) {
 }
 
 POST_FN float postFixtureSweepWeight(u32 x, u32 y, u32 width, u32 height) {
-    (void)x; (void)y; (void)width; (void)height;
+    const int dx = int(x) - (int(width / 2u) - POST_SWEEP_HALF);
+    const int dy = int(y) - (int(height / 2u) - POST_SWEEP_HALF);
+    if (dy < 0 || dy % POST_SWEEP_PITCH != 0) return 0.0f;
+    const int r = dy / POST_SWEEP_PITCH; // row of the grid = whole pixels of the shift
+    const int e = dx - r;
+    if (r > 7 || e < 0) return 0.0f;
+    const int c = e / POST_SWEEP_PITCH; // column of the grid = eighths of a pixel of the shift
+    const int rem = e % POST_SWEEP_PITCH;
+    if (c > 7) return 0.0f;
+    if (rem == 0) return float(8 - c) / 8.0f; // the left pixel of the bilinear pair
+    if (rem == 1) return float(c) / 8.0f;     // the right pixel; 0 for column 0
     return 0.0f;
 }
 
@@ -76,6 +86,10 @@ POST_FN post_f3 postFixtureColor(u32 fixture, u32 x, u32 y, u32 width, u32 heigh
         const float v = (((x / 2u + y / 2u) & 1u) == 0u) ? 1.0f : 0.25f;
         return postFixtureRgb(v, v, v);
     }
+    if (fixture == POST_FIXTURE_IMPULSE_SWEEP) {
+        const float w = postFixtureSweepWeight(x, y, width, height);
+        return postFixtureRgb(1024.0f * w, 512.0f * w, 256.0f * w);
+    }
     if (fixture == POST_FIXTURE_MOTION_BARS) {
         const u32 t = y < height / 2u ? x / 16u : y / 16u;
         const float v = ((t & 3u) == 0u) ? 4.0f : 0.125f;
@@ -114,7 +128,8 @@ POST_FN float postFixtureDistance(u32 fixture, u32 x, u32 y, u32 width, u32 heig
         return 3.0f;
     }
     if (fixture == POST_FIXTURE_IMPULSE || fixture == POST_FIXTURE_EDGE || fixture == POST_FIXTURE_MOTION_BARS ||
-        fixture == POST_FIXTURE_GAMUT_CHART)
+        fixture == POST_FIXTURE_GAMUT_CHART ||
+        fixture == POST_FIXTURE_IMPULSE_SWEEP)
         return 6.0f;
     return 0.0f;
 }
