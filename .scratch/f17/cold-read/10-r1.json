@@ -1,0 +1,288 @@
+{
+ "id": "10",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/f17_reference_bloom.py",
+  "tools/test_f17_reference_bloom.py",
+  "tests/f17/10.cmake",
+  ".scratch/f17/rehearsal/BLM-1.json",
+  ".scratch/f17/rehearsal/BLM-2.json",
+  ".scratch/f17/rehearsal/BLM-3.json",
+  ".scratch/f17/rehearsal/BLM-7.json",
+  ".scratch/f17/rehearsal/BLM-8.json"
+ ],
+ "q2_first_red_test": "Step 1: stubs in tools/f17_reference_bloom.py (every exported name, well-shaped) and the twelve test_10_* functions in tools/test_f17_reference_bloom.py (plain script, sys.path.insert of its own folder per R13). Each test asserts shape/count/literal first (e.g. len(WEIGHTS)==13 and sum==1; down of the 8x8 impulse has shape (4,4,3); energy(S)==3.0 before any ratio; set(record(...))==six keys) so the stub fails by AssertionError, never by IndexError/KeyError/ZeroDivisionError. All twelve fail against the stubs (TAPS=(), WEIGHTS=(), sizes 0, down/tent_image return their input, chain returns scene, record returns {}), so the run prints twelve FAIL lines and 'FAILED 12'.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — red",
+   "command": "{NPY} tools/test_f17_reference_bloom.py",
+   "prints": "twelve 'FAIL <name>: <reason>' lines, last line 'FAILED 12', exit 1"
+  },
+  {
+   "step": "Step 2 — tables, sizes, one down and one up step",
+   "command": "{NPY} tools/test_f17_reference_bloom.py",
+   "prints": "last line 'FAILED 8'; tap_weights_sum_to_one, level_sizes_use_the_ceil_rule, down_step_equals_the_texel_kernel, up_step_equals_the_tent_table no longer FAIL"
+  },
+  {
+   "step": "Step 3 — chain, storage, identities",
+   "command": "{NPY} tools/test_f17_reference_bloom.py",
+   "prints": "last line 'FAILED 5' (weights_mutant, impulse_windows, pixel_deviation, record, peak_record remain)"
+  },
+  {
+   "step": "Step 4 — mutants, helpers, command line",
+   "command": "{NPY} tools/test_f17_reference_bloom.py",
+   "prints": "'OK' (12 tests), exit 0"
+  },
+  {
+   "step": "Step 4 — literals",
+   "command": "{NPY} tools/f17_reference_bloom.py literals",
+   "prints": "one JSON object, exit 0 (keys not specified in the ticket)"
+  },
+  {
+   "step": "Step 5 — rehearse",
+   "command": "{NPY} tools/f17_reference_bloom.py rehearse --out .scratch/f17/rehearsal",
+   "prints": "exit 0, five lines '<gate> value <v> control <m> noise <f> threshold <T> margin <m / f>' (BLM-8 line ends ' phase <V_peak>'), no line starting MARGIN; writes BLM-1/2/3/7/8.json"
+  },
+  {
+   "step": "Step 6 — ctest",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_10_python$\" (after configure)",
+   "prints": "test passes, or configure log line 'f17_10_python skipped: ...' (then step-4 run is the evidence). The ticket states no explicit ctest/configure command line; I take it from conventions 'Commands in tickets'."
+  }
+ ],
+ "q4_missing_symbols": [
+  "write_pfm (tools/f12_reference.py): the `chain IN.pfm OUT.pfm` subcommand must write a PFM but the ticket names only read_pfm (anchor); write_pfm exists in the file, its use and top-row orientation are not stated",
+  "keys and structure of the JSON printed by `literals`: the ticket says 'the closed-form cases above evaluated by the model' and that ticket 11 compares against them, but gives no key names",
+  "how f17_reference_bloom.py makes `f17_fixtures` and `f12_reference` importable when run as `python -I tools/f17_reference_bloom.py` (safe_path: script folder is not on sys.path); R13 gives the sys.path.insert only for test scripts, the merged modules (e.g. f17_reference_motion_blur.py) insert it themselves, the ticket does not say so for this module",
+  "the command and configure line of step 6 ('Configure the writer build') is not given; conventions give only the ctest form and tools/f16_build.sh",
+  "exact test inputs of test_10_impulse_windows_split_a_frame beyond the 64x32 case and of test_10_footprint_radius assertions for L=1,2 (R(1)=6, R(2)=18 are listed; fine) — the 3-level mutant text assumes the test measures with the model on 512x64 and checks all of 1,2,3, not stated which levels the test asserts"
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "Any other exception is not caught: a test that raises is a broken test, not a red. ... `FAIL <name>` for each AssertionError, and ends with OK or FAILED <n>",
+   "reading_a": "follow R13 default: try/except Exception, an exception is a FAIL with '<ExceptionName>: <message>'",
+   "reading_b": "follow the R13 amendment stricter runner: AssertionError -> FAIL, other exception -> 'BROKEN <name>: ...' line counted in FAILED <n> plus a stop; or really let the exception propagate as a traceback. The ticket neither cites the amendment nor states the BROKEN line, and R13's default and the ticket text disagree"
+  },
+  {
+   "quote": "Write tools/test_f17_reference_bloom.py ... (expected values are the literals of Contracts; the tests build their own arrays and import nothing from f17_fixtures)",
+   "reading_a": "the test script needs no sys.path.insert because it imports only the module next to it",
+   "reading_b": "R13 requires sys.path.insert(0, str(Path(__file__).resolve().parent)) before importing the sibling module under python -I; the ticket does not state it"
+  },
+  {
+   "quote": "`record` and `peak_record` return `{}` ... `tap`, `energy`, `peak`, `variation`, `pixel_deviation` return 0.0 ... `chain` returns {\"down\": [], \"up\": [], ...}",
+   "reading_a": "these stubs are well-shaped enough: every test asserts on keys/shape first",
+   "reading_b": "they are not: record(...)['threshold'] is KeyError, chain(...)['down'][n] IndexError, energy(out)/energy(S) with energy 0.0 ZeroDivisionError, and the interior test 'abs(energy(out)-energy(S)) <= 1e-12*energy(S)' is 0 <= 0 and PASSES on the stubs unless energy(S)==3.0 is asserted first (red would then be 11 or the run broken). Under the R13 amendment stubs must be well-shaped; the ticket does not list which first-assertion each test makes"
+  },
+  {
+   "quote": "Every test asserts on a value the module returned (a shape or a count first, then the numbers) and never divides by one.",
+   "reading_a": "'never divides by one' = never divides by a module-returned value that may be zero (stub 0.0)",
+   "reading_b": "it means never divides by the number 1 / a typo; test_10_weights_mutant_gives_the_closed_form needs energy(out)/energy(S) and the 'ratio' is exactly a division by a stub value"
+  },
+  {
+   "quote": "8x8 image that is 1 at texel (0, 0), one level, strength 1, exact storage: energy(out) = 8045/32768 = 0.245513916015625",
+   "reading_a": "one channel set to 1 (energy over the 3 channels = 0.2455...; I reproduced 0.245513916015625 and the clamp mutant 1.342559814453125 only with a single lit channel)",
+   "reading_b": "all three channels (1,1,1) as the interior test does: energy 0.7365417480... and the clamp mutant 4.0277; the shape (h,w,3) makes this ambiguous"
+  },
+  {
+   "quote": "`v` = the metric of the reference with half storage measured against the reference with exact storage ... `m` = the metric of the named mutant with half storage",
+   "reading_a": "v = metric(half ref) alone for BLM-1/BLM-3 (their metrics are already deviations: abs(r-1), variation(e)); only BLM-2/BLM-7 compare with ref exact",
+   "reading_b": "v = |metric(half ref) - metric(exact ref)| for every gate. For BLM-1 and BLM-3 the two readings differ (exact ref gives ~0 for both, so only slightly)"
+  },
+  {
+   "quote": "BLM-1 ... `abs(r(c) − 1)` ... Mutant `weights`; BLM-2 `abs(r(c) − r(ref))` ... `border-clamp`",
+   "reading_a": "the mutant chain is run with storage 'half' like the reference ('m = the metric of the named mutant with half storage')",
+   "reading_b": "BLM-2's ref is exact and r(ref) has no half; whether c for the mutant runs half or exact only matters at the 1e-4 level but the table lists no storage"
+  },
+  {
+   "quote": "`literals` (prints as JSON the closed-form cases above evaluated by the model: ticket 11 compares its own literals with them)",
+   "reading_a": "print only the numeric literals listed under 'Closed forms' (down 4x4 table, up table, corner energy, windows, deviation, record)",
+   "reading_b": "also print footprint radii, weights-mutant ratios, level sizes; keys and which cases are unspecified"
+  },
+  {
+   "quote": "no value is typed in any ticket before ... Commit the five records unchanged",
+   "reading_a": "commit the .scratch/f17/rehearsal/BLM-*.json files as written by the command (the five new files)",
+   "reading_b": "the ticket never says whether the record commit is a separate commit or whether the 'rows' key of BLM-8 may carry extra keys; I commit them with the step"
+  },
+  {
+   "quote": "`footprint_radius(levels)` ... the largest horizontal distance in pixels between the impulse and a non-zero pixel of `bloom`",
+   "reading_a": "non-zero in float64 exact storage means any value > 0 (I reproduced 6, 18, 42)",
+   "reading_b": "a tolerance could be meant; none is given (exact zero propagation of the zero-padded model makes > 0 safe)"
+  }
+ ],
+ "q6_not_doing": [
+  "no fixtures in this module (tools/f17_fixtures.py is read-only)",
+  "no change to tools/f12_reference.py (read_pfm is imported, not re-implemented)",
+  "no C++/MSL shared kernel (ticket 11), no runner keys or device metrics (ticket 15), no copying of thresholds into gates (ticket 16), no BLM-4/5/6 records",
+  "no lens dirt (ticket 14), no firefly weighting (ticket 17)",
+  "no clamping, no pad-with-edge in the default path (zero border is the declared departure); no device run, no GPU process",
+  "no typing of any rehearsal number into a ticket, no change to the MARGIN rule on a MARGIN stop"
+ ],
+ "q7_stops": [
+  "{NPY} cannot import numpy",
+  "step 1 run ends with a traceback or with a count other than FAILED 12",
+  "step 2 model reproduces the 6x6 table only with a tap offset or weight different from Contracts",
+  "step 3 interior energy differs from scene energy by more than 1e-12 relative with exact storage",
+  "step 4 a mutant changes a result when mutant=None",
+  "step 5 rehearse prints MARGIN <gate> (report the printed numbers, do not change the rule)",
+  "impulse_windows raises on a fixture, or returns a count other than 64 for the sweep (1280x720, radius 42), or tools/f17_fixtures.py has no impulse-sweep",
+  "step 6 neither the f17_10_python test nor the 'f17_10_python skipped:' line appears (glob of ticket 02 does not include tests/f17/10.cmake; the glob at tests/CMakeLists.txt:276 does)"
+ ],
+ "verification_notes": "Reran with an independent numpy model (scratchpad, not in repo): quoted python3 -c commands (sizes, 13 weights, 6x6 kernel, k_n, R(L), weights ratios, up table, 8045/32768, 0.0625/0.11538, record and peak literals, 5.01e-15) all match. Also reproduced: down mutant tap3=(-1,1) gives 0.03125 (analytic), up-shift mutant gives 49/256 at (1,2), corner clamp 1.342559814453125 (single lit channel), sum-mix ratio 3.0, weights 1.2136666666666667 (ticket prints ...667), footprint 6/18/42 and 18 for two levels, 64 windows with extent (290,10,999,711) at 1280x720 radius 42, V_peak ref 0.03929, box 0.14098, phase 2.00205. Not rerun: 1920x1080 six-level rehearse metrics, BLM-1/2/7 values, the ctest, level-count mutants beyond arithmetic. Red-count problems: see q5 entry 3.",
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "the eight files match the key (the files of owns)",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "all twelve red at step 1, first printed test_10_tap_weights_sum_to_one failing on the empty WEIGHTS: matches the key; the stub shapes the reader assumed are item q5[2]",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": false,
+   "severity": null,
+   "why": "commands and prints match the steps; the missing literals keys are item q4[1]; the step-6 command is item q4[3]",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the chain subcommand writes a PFM but only read_pfm was named; write_pfm is in tools/f12_reference.py line 80 (not in tools/f17_fixtures.py: grep 'def write_pfm' finds it in f12_reference.py, f11, f16 tools, f17_accumulate.py)",
+   "fix": "second anchor tools/f12_reference.py 'def write_pfm('; Functions: the chain subcommand reads with load_capture and writes chain(...)['out'] with f12_reference.write_pfm(OUT.pfm, image), top row first"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "ticket 11 step 1 stops when a literal differs from the literals output; without a key list a writer printing every closed form would print level_count(1920, 1080, 12) = 10 (python3 -I -c \"f=lambda s,n: -(-s//2**(n+1)); lc=lambda W,H,r: max([L for L in range(1,r+1) if min(f(W,L-1),f(H,L-1))>=2] or [0]); print(lc(1920,1080,6), lc(64,64,8), lc(2,2,6), lc(1920,1080,12))\" prints 6 5 0 10) against ticket 11's capped 8",
+   "fix": "Command line: literals prints json.dumps(obj, indent=1, sort_keys=True) with exactly eleven keys (taps, weights, level_size, level_count without a request above 8, down_impulse_x128, down_mutant_2_2, down_border_clamp_0_0, up_impulse_x256, corner_energy, footprint_radius, weights_mutant_ratio); step 4 green names them"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "python -I does not add the script folder, so the module's imports of f12_reference and f17_fixtures fail when run as a script; the ImportError is immediate and no wrong result can pass",
+   "fix": "Contracts: the module inserts its own folder with sys.path.insert(0, str(Path(__file__).resolve().parent)) before import numpy, f12_reference, f17_fixtures, as merged tools/f17_reference_grade.py lines 13-18"
+  },
+  {
+   "item": "q4[3]",
+   "defect": false,
+   "severity": null,
+   "why": "resolved by conventions.md 'Commands in tickets': a writer builds only with tools/f16_build.sh f16-writer after tools/f16_user_presets.py, and runs ctest --test-dir build/f16-writer -R \"^f17_10_python$\"",
+   "fix": null
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Closed forms already said 'the test measures L = 1, 2, 3 with the model', but which assertion comes first and the ValueError cases were not stated",
+   "fix": "Test script, item 8: [footprint_radius(L) for L in (1, 2, 3)] == [6, 18, 42] first, then the ValueError with its message for levels 0 and 4"
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "'not caught' read as the R13 default or as the amendment gives different red output and exit codes; R15 now fixes the reading",
+   "fix": "Test script: the R13 amendment runner as R15 states it (FAIL for AssertionError; BROKEN <name>: <ExceptionName>: <message> otherwise; FAILED <n> counts both; exit 2 when a BROKEN line was printed, else 1); step 1 Red and Stop if name BROKEN and exit 2"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "R13 states the insert for every test script (and R15 even when a ticket names it only for the module), but the ticket did not repeat it",
+   "fix": "Test script: sys.path.insert(0, str(Path(__file__).resolve().parent)) before import f17_reference_bloom"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "with record/peak_record returning {} the tests raise KeyError, energy 0.0 makes the weights ratio raise ZeroDivisionError, and the interior identity reads 0 <= 0 and passes on the stubs: FAILED 12 could not hold under the amendment runner",
+   "fix": "step 1 lists each stub's returned value and shape (record and peak_record well-shaped dicts with 0.0 values and the two rows, tap zeros of shape(x)+(3,), load_capture zeros((1,1,3))); Test script lists the first assertion of each of the twelve tests (energy(S) == 3.0 before the interior identity and the weights ratio, energy(S) == 1.0 in the corner case, key sets before values); step 3 ignores mutant until step 4; recount: step 1 FAILED 12, step 2 FAILED 8, step 3 FAILED 5, step 4 OK"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'never divides by one' is a wording slip; the division it guards against is the q5[2] defect",
+   "fix": "'never divides by a value the module returned before it has asserted that value'"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "8045/32768 and the clamp mutant 1.342559814453125 hold only with one lit channel; with (1, 1, 1) a correct model gives 0.736541748046875 and 4.027679443359375, so a writer lighting three channels writes a test a correct implementation fails",
+   "fix": "Closed forms: channel layout bullet ((1, 1, 1) for down, up, interior and weights cases; (1, 0, 0) for the corner case), corner bullet states energy(S) = 1 and quotes the stdlib model command printing 'one lit channel [0.245513916015625, 1.342559814453125] three lit channels [0.736541748046875, 4.027679443359375]'; JSON mutant of the corner test names the input"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "both readings are plausible; on ref the BLM-1 and BLM-3 metrics are 0 up to float64 rounding (impulses a footprint from the border), so the records differ only at that level and no gate outcome changes",
+   "fix": "Rehearsal: v = the metric on chain(S, L, s, 'half') alone; for BLM-1 and BLM-3 not its difference from ref, because ticket 15's evaluate_energy and evaluate_flicker compare that same metric of the capture with T"
+  },
+  {
+   "item": "q5[6]",
+   "defect": false,
+   "severity": null,
+   "why": "the ticket excludes reading b: '`m` = the metric of the named mutant with half storage'",
+   "fix": null
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "same defect as q4[1] (keys and scope of literals)",
+   "fix": "as q4[1]"
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "step 5 says 'Commit the five records unchanged' and peak_record fixes the keys of BLM-8 and of its rows; nothing else may be added",
+   "fix": null
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "the ticket says 'a non-zero pixel of `bloom`' with 'exact storage'; zero padding keeps every pixel outside the support exactly 0, so no tolerance is meant",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "matches the ticket's Out of scope and Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "every stop of the key was found; the step-1 stop now also names a BROKEN line and exit 2 (fix of q5[0])",
+   "fix": null
+  },
+  {
+   "item": "fixer[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the JSON mutant of test_10_weights_mutant_gives_the_closed_form typed 1.2136666666666667, while the quoted command prints 1.213666666666667 (python3 -I -c \"print([sum(1.1**n for n in range(1,L+1))/L for L in range(1,7)])\")",
+   "fix": "mutant text now says 1.213666666666667; the weights test names its scene (the interior 256x256 scene, exact storage)"
+  },
+  {
+   "item": "fixer[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "R15 record and margin format: records written with json.dumps(record, indent=1, sort_keys=True) + newline, margin control / noise (inf at noise 0); the BLM-8 line printed control_value / value as margin",
+   "fix": "Rehearsal: R15 write and margin format, numbers as repr(float(x)); BLM-8 keeps margin control_value / noise and appends ' ratio <control_value / value> phase <V_peak phase>'"
+  }
+ ],
+ "verdict": "fail: 5 blocking, 8 minor fixed"
+}
