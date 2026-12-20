@@ -1,0 +1,8 @@
+{"entries": [
+  {"id": "unknown", "argv": ["--no-such-option"]},
+  {"id": "silent", "argv": ["--debug-material-module", "bogus"]},
+  {"id": "no-value", "argv": ["--frames"]},
+  {"id": "bench-zero", "argv": ["--bench", "0"]},
+  {"id": "capture-without-frames", "argv": ["--capture-linear", "x.pfm"]},
+  {"id": "still-checked", "argv": ["--no-ui"]}
+]}
