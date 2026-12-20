@@ -194,7 +194,208 @@ def cmd_record_ready(args):
     return 0
 
 
-COMMANDS = {'status': cmd_status, 'record-ready': cmd_record_ready}
+# --------------------------------------------------------------------------------------------------------- pending registry
+
+def pattern_matches(repo, spec):
+    """True when the file of SPEC exists and its regex matches with re.M (the F16 `file` trigger form)."""
+    target = Path(repo) / spec['file']
+    return target.is_file() and re.search(spec['regex'], target.read_text(errors='replace'), re.M) is not None
+
+
+def pending_entries(repo, phase, states):
+    """[(owner ticket, entry id, state)] of every pending file, files in name order, entries in file order."""
+    folder = Path(repo) / '.scratch' / phase / 'pending'
+    entries = []
+    for path in sorted(folder.glob('*.json')) if folder.is_dir() else []:
+        doc = read_object(path, 'pending registry')
+        for entry in doc.get('pending', []):
+            trigger = entry['trigger']
+            if 'merged' in trigger:
+                fired = trigger['merged'] in states and rank(states[trigger['merged']][0]) >= rank('merged')
+            else:
+                fired = pattern_matches(repo, trigger)
+            if not fired:
+                state = 'waiting'
+            else:
+                state = 'done' if pattern_matches(repo, entry['resolved']) else 'due'
+            entries.append((path.stem, entry['id'], state))
+    return entries
+
+
+# ------------------------------------------------------------------------------------------------------------------ manifest
+
+def depths(tickets):
+    """Dependency depth of every ticket: 0 without a blocker that has a ticket file, else 1 + the largest depth of those."""
+    by_id = {t['id']: t for t in tickets}
+    memo = {}
+
+    def depth(tid, stack):
+        if tid in memo:
+            return memo[tid]
+        if tid in stack:
+            raise CycleError(f'dependency cycle through {tid}')
+        blockers = [b['id'] for b in by_id[tid].get('blocked_by', []) if b['id'] in by_id]
+        memo[tid] = 1 + max(depth(b, stack + [tid]) for b in blockers) if blockers else 0
+        return memo[tid]
+    return {tid: depth(tid, []) for tid in sorted(by_id)}
+
+
+def compute_manifest(phase, tickets, skip_refused=False):
+    """(document, refused ticket ids). A refusal raises Refused('<id>: <message>') unless SKIP_REFUSED collects it."""
+    depth = depths(tickets)
+    refused = {}
+    items = []
+    uncovered = []
+    for ticket in tickets:
+        tid = ticket['id']
+        try:
+            block = phase_brief.brief_block(ticket, '0' * 40, BUILDS, phase)
+        except phase_brief.Refused as error:
+            if not skip_refused:
+                raise phase_brief.Refused(f'{tid}: {error}') from None
+            refused[tid] = str(error)
+            continue
+        entries = {g['id']: g for g in block['gates']}
+        quiet = 'quiet-window' in ticket.get('needs', [])
+        needs = [n for n in ticket.get('needs', []) if n in ('gpu-window', 'quiet-window')]
+        for position, gate in enumerate(ticket.get('gates', [])):
+            key = (1 if quiet else 0, depth[tid], tid, position)
+            if gate['id'] in entries:
+                items.append((key, ticket, gate, entries[gate['id']], needs))
+            elif gate.get('level') in ('L2', 'L3'):
+                uncovered.append((key, {'ticket': tid, 'gate': gate['id'], 'reason': 'no argv'}))
+    items.sort(key=lambda item: item[0])
+    rows = []
+    for n, (_, ticket, gate, entry, needs) in enumerate(items):
+        row = {'row': n, 'ticket': ticket['id'], 'gate': gate['id'], 'level': gate.get('level'), 'weight': entry['weight'],
+               'needs': needs, 'cmd': entry['cmd'], 'expect_exit': entry['expect_exit']}
+        if 'expect_regex' in entry:
+            row['expect_regex'] = entry['expect_regex']
+        row['control'] = entry['control']
+        if 'timeout' in entry:
+            row['timeout'] = entry['timeout']
+        row['run'] = ['python3', '-I', 'tools/f16_gates.py', '--phase', phase, '--ticket', ticket['id'], '--only', gate['id']]
+        rows.append(row)
+    uncovered.sort(key=lambda item: item[0])
+    document = {'schema': MANIFEST_SCHEMA, 'phase': phase, 'rows': rows, 'uncovered': [u[1] for u in uncovered]}
+    return document, refused
+
+
+def dump(document):
+    return json.dumps(document, indent=1) + '\n'
+
+
+def cmd_manifest(args):
+    tickets = load_tickets(args.repo, args.phase)
+    document, _ = compute_manifest(args.phase, tickets)
+    Path(args.out).write_text(dump(document), encoding='utf-8')
+    return 0
+
+
+ROW_KEYS = ('ticket', 'level', 'weight', 'needs', 'cmd', 'expect_exit', 'expect_regex', 'control', 'timeout', 'run')
+BRIEF_KEYS = ('cmd', 'expect_exit', 'expect_regex', 'control', 'weight', 'timeout')
+ABSENT = object()
+
+
+def application_argv(cmd):
+    """The elements after the application binary of CMD (after the optional gpu_lock prefix), or None for any other command."""
+    rest = cmd[len(phase_brief.LOCK_PREFIX):] if cmd[:len(phase_brief.LOCK_PREFIX)] == phase_brief.LOCK_PREFIX else cmd
+    if rest and rest[0] in (f'{BUILDS["reference"]}/phosphor', f'{BUILDS["debug"]}/phosphor'):
+        return rest[1:]
+    return None
+
+
+def argv_entries(rows):
+    entries = []
+    for row in rows:
+        for name, cmd in ((row['gate'], row['cmd']), (row['gate'] + '#control', row['control']['cmd'])):
+            argv = application_argv(cmd)
+            if argv is not None:
+                entries.append({'id': name, 'argv': argv})
+    return entries
+
+
+def cmd_check_manifest(args):
+    tickets = load_tickets(args.repo, args.phase)
+    document = read_object(args.file, 'manifest')
+    fresh, refused = compute_manifest(args.phase, tickets, skip_refused=True)
+    if args.argv_json:
+        Path(args.argv_json).write_text(json.dumps({'entries': argv_entries(fresh['rows'])}, indent=1) + '\n', encoding='utf-8')
+    file_rows = [r for r in document.get('rows', []) if isinstance(r, dict)]
+    by_gate = {r.get('gate'): r for r in file_rows}
+    fresh_by_gate = {r['gate']: r for r in fresh['rows']}
+    lines = []
+    for item in fresh['uncovered']:
+        lines.append(f'uncovered: {item["gate"]} (ticket {item["ticket"]}): no argv')
+    for row in fresh['rows']:
+        if row['gate'] not in by_gate:
+            lines.append(f'uncovered: {row["gate"]} (ticket {row["ticket"]}): no row')
+    for row in file_rows:
+        if row.get('ticket') in refused:
+            continue
+        expected = fresh_by_gate.get(row.get('gate'))
+        if expected is None or any(row.get(k, ABSENT) != expected.get(k, ABSENT) for k in ROW_KEYS):
+            lines.append(f'stale row: {row.get("gate")}')
+    briefs = {}
+    for row in file_rows:
+        tid = row.get('ticket')
+        if tid in refused:
+            continue
+        if tid not in briefs:
+            try:
+                briefs[tid] = f16_brief.read_from_phase(tid, args.repo, f'phase/{args.phase}', args.phase)
+            except f16_brief.BriefError as error:
+                briefs[tid] = None if str(error).startswith('cannot read') else {'gates': []}
+        if briefs[tid] is None:
+            continue
+        entry = next((g for g in briefs[tid]['gates'] if g['id'] == row.get('gate')), None)
+        if entry is None or any(entry.get(k, ABSENT) != row.get(k, ABSENT) for k in BRIEF_KEYS):
+            lines.append(f'stale brief: {row.get("gate")}')
+    states = all_states(args.repo, args.phase, tickets)
+    for _, entry_id, state in pending_entries(args.repo, args.phase, states):
+        if state != 'done':
+            lines.append(f'pending: {entry_id} is {state}')
+    for tid in sorted(refused):
+        lines.append(f'refused: {tid}: {refused[tid]}')
+    for line in lines:
+        print(line)
+    return 1 if lines else 0
+
+
+# ------------------------------------------------------------------------------------------------------------------ thresholds
+
+def threshold_document(phase, tickets):
+    gates = {}
+    for ticket in tickets:
+        for gate in ticket.get('gates', []):
+            gates[gate['id']] = {'ticket': ticket['id'], 'threshold': gate.get('threshold'), 'value': gate.get('threshold_value')}
+    return {'schema': THRESHOLD_SCHEMA, 'phase': phase, 'gates': {gid: gates[gid] for gid in sorted(gates)}}
+
+
+def cmd_thresholds(args):
+    document = threshold_document(args.phase, load_tickets(args.repo, args.phase))
+    Path(args.out).write_text(dump(document), encoding='utf-8')
+    return 0
+
+
+def cmd_check_thresholds(args):
+    fresh = threshold_document(args.phase, load_tickets(args.repo, args.phase))['gates']
+    recorded = read_object(args.file, 'thresholds').get('gates', {})
+    lines = []
+    for gid, entry in fresh.items():
+        if gid not in recorded:
+            lines.append(f'missing threshold: {gid}')
+        elif recorded[gid] != entry:
+            lines.append(f'stale threshold: {gid}')
+    for gid in sorted(set(recorded) - set(fresh)):
+        lines.append(f'unknown gate: {gid}')
+    for line in lines:
+        print(line)
+    return 1 if lines else 0
+
+
+COMMANDS = {'status': cmd_status, 'record-ready': cmd_record_ready, 'manifest': cmd_manifest,
+            'check-manifest': cmd_check_manifest, 'thresholds': cmd_thresholds, 'check-thresholds': cmd_check_thresholds}
 
 
 def build_parser():
