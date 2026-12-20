@@ -1,14 +1,21 @@
 """F17 ticket 40: numpy model of the shaper and the look table, the display model, the gate metrics and the CPU rehearsal of
 the grading gates GRD-1 to GRD-5. Independent of src/ and shaders/."""
 
+import argparse
+import itertools
+import json
 import math
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy  # noqa: E402
+
+import f12_reference  # noqa: E402
+import f17_fixtures  # noqa: E402
 
 GREY = 0.18
 EXP_MIN = -21.0
@@ -379,8 +386,177 @@ def margin_ok(rec):
     return bool(rec["control_value"] >= 9 * rec["noise"])
 
 
+def _literal_table():
+    """The 2-per-axis table of the literals: entry (r, g, b) = (0.1 r + 0.2 g + 0.4 b, r g, b (1 - r))."""
+    lut = numpy.zeros((2, 2, 2, 3))
+    for b in range(2):
+        for g in range(2):
+            for r in range(2):
+                lut[b, g, r] = (0.1 * r + 0.2 * g + 0.4 * b, float(r * g), b * (1.0 - r))
+    return lut
+
+
+def literals():
+    table = _literal_table()
+    xs = (0.18, 0.36, 0.045, 1.0, 4.0, 100.0, 0.0, -1.0, 1000.0)
+    us = (0.0, 0.25, 0.5, 1.0)
+    positions = [float(lut_position(numpy.float64(u), 33)) for u in us]
+    perms = list(itertools.permutations((0.2, 0.5, 0.9)))
+    point = (0.6030804661805171, 0.25, 0.9)
+
+    def sh(x, a, b):
+        return float(shape(numpy.float64(x), a, b))
+
+    def tetra(f):
+        o1, o2, w = tetra_weights(f)
+        return [list(o1), list(o2), [float(v) for v in w]]
+
+    return {
+        "exponent_clamp": [
+            [["floor_of", -30.0], floor_of(-30.0)],
+            [["unshape", -0.5, -12.0, 12.0], float(unshape(numpy.float64(-0.5), -12.0, 12.0))],
+            [["ceil_of", 30.0], ceil_of(30.0)],
+            [["unshape", 1.5, -12.0, 12.0], float(unshape(numpy.float64(1.5), -12.0, 12.0))],
+            [["shape", 1e-12, -30.0, 12.0], sh(1e-12, -30.0, 12.0)],
+        ],
+        "shape": [[[x, -12.0, 12.0], sh(x, -12.0, 12.0)] for x in xs] + [[[0.36, -4.0, 4.0], sh(0.36, -4.0, 4.0)]],
+        "unshape": [[[v, -12.0, 12.0], float(unshape(numpy.float64(v), -12.0, 12.0))] for v in (0.0, 0.25, 0.5, 0.75, 1.0)],
+        "lut_position": [[[u, 33], p] for u, p in zip(us, positions)],
+        "lut_coord": [[[p, 33], float(lut_coord(numpy.float64(p), 33))] for p in positions],
+        "lut_shift_position": [[[u, 33, "lut-shift"], float(lut_position(numpy.float64(u), 33, "lut-shift"))] for u in us],
+        "tetra": [[list(p), tetra(p)] for p in perms],
+        "blend": [[list(p), lut_sample(table, numpy.array(p)).tolist()] for p in perms],
+        "table_lookup": [[[0.25, 0.5, 0.75], lut_sample(table, numpy.array([0.25, 0.5, 0.75])).tolist()]],
+        "identity33": [
+            [[*point, None], lut_sample(identity_lut(33), numpy.array(point)).tolist()],
+            [[*point, "lut-shift"], lut_sample(identity_lut(33), numpy.array(point), "lut-shift").tolist()],
+        ],
+    }
+
+
+COMMAND = "{NPY} tools/f17_reference_grade.py rehearse --out .scratch/f17/rehearsal"
+FLOOR_4 = 0.01125
+CEIL_4 = 2.88
+
+
+def _num(x):
+    return repr(float(x))
+
+
+def rehearse(out_dir, write=print):
+    X = half(f17_fixtures.fixture("gamut-chart", 1280, 720)["color"].astype(numpy.float64))
+    classes = (
+        ("negative", int(numpy.count_nonzero(X < -2 * FLOOR_4))),
+        ("below-floor", int(numpy.count_nonzero((X >= 0.0) & (X < FLOOR_4)))),
+        ("above-ceiling", int(numpy.count_nonzero(X > CEIL_4))),
+        ("inside", int(numpy.count_nonzero(numpy.all((X >= FLOOR_4) & (X <= CEIL_4), axis=-1)))),
+    )
+    for name, n in classes:
+        write(f"CLASS {name} {n}")
+    if any(n < 64 for _, n in classes):
+        return 1
+
+    def dev(lut, lo=-12.0, hi=12.0, mutant=None):
+        return grade(X, lut, lo, hi, "half", mutant, "single")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for n in (17, 33):
+            write_cube(Path(tmp) / f"look{n}.cube", look_lut(n), f"look {n}")
+        l33 = load_cube(Path(tmp) / "look33.cube")
+        l17 = load_cube(Path(tmp) / "look17.cube")
+
+    records = []
+    # GRD-1: identity table over the pixels inside the range of the shaper.
+    in_range = numpy.all((X >= floor_of(-12.0)) & (X <= ceil_of(12.0)), axis=-1)
+    v1 = max(rel(dev(identity_lut(n)), X, in_range) for n in (17, 33, 65))
+    c1 = min(rel(dev(identity_lut(n), mutant="lut-shift"), X, in_range) for n in (17, 33, 65))
+    records.append(record("GRD-1", COMMAND, v1, c1, Q))
+    # GRD-2: look table against the double-precision reference.
+    ref2 = grade(X, l33)
+    d2 = dev(l33)
+    v2 = rel(d2, ref2)
+    c2 = min(rel(dev(l33, mutant="lut-shift"), ref2), rel(dev(l33, mutant="axis-swap"), ref2))
+    rec2 = record("GRD-2", COMMAND, v2, c2, Q)
+    records.append(rec2)
+    tri = rel(dev(l33, mutant="trilinear"), ref2)
+    # GRD-3: pixels outside the range of a -4 ... 4 shaper clamp to its ends.
+    outside = (X < FLOOR_4) | (X > CEIL_4)
+    ident33 = identity_lut(33)
+    want3 = numpy.clip(X, FLOOR_4, CEIL_4)
+    v3 = rel(dev(ident33, -4.0, 4.0), want3, outside)
+    c3 = rel(dev(ident33, -4.0, 4.0, "grade-abs"), want3, outside)
+    records.append(record("GRD-3", COMMAND, v3, c3, Q))
+    # GRD-4: the grade runs before the tone curve, so the SDR and the EDR leg are one computation.
+    s_a = dev(l17)
+    s_b = dev(l17)
+    records.append(count_record("GRD-4", COMMAND, count(s_a, s_b), count(s_a, dev(l17, mutant="lut-shift"))))
+    # GRD-5: the display model of the SDR and of the EDR legs.
+    p_sdr = srgb8(tone_map(s_a, 1))
+    low = s_a <= 1
+
+    def edr_metric(leg, headroom):
+        p_edr = srgb8(numpy.clip(half(tone_map(leg, headroom)), 0, 1))
+        return max(codes(p_edr, p_sdr, low), int(numpy.max(p_sdr - p_edr)))
+
+    shifted = dev(l17, mutant="lut-shift")
+    v5 = max(edr_metric(s_a, h) for h in (2, 8))
+    c5 = min(edr_metric(shifted, h) for h in (2, 8))
+    records.append(record("GRD-5", COMMAND, v5, c5, 1, integer=True))
+
+    status = 0
+    bad = []
+    for rec in records:
+        margin = rec["control_value"] / rec["noise"] if rec["noise"] else float("inf")
+        write(f"{rec['gate']} value {_num(rec['value'])} control {_num(rec['control_value'])} noise {_num(rec['noise'])} "
+              f"threshold {_num(rec['threshold'])} margin {_num(margin)}")
+        if not margin_ok(rec):
+            bad.append(rec["gate"])
+    write(f"GRD-2 trilinear {_num(tri)} threshold {_num(rec2['threshold'])} separated {'yes' if tri > rec2['threshold'] else 'no'}")
+    for gate in bad:
+        write(f"MARGIN {gate}")
+        status = 1
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for rec in records:
+        if margin_ok(rec):
+            (out / f"{rec['gate']}.json").write_text(json.dumps(rec, indent=1, sort_keys=True) + "\n")
+    return status
+
+
 def main(argv=None):
-    return 2
+    parser = argparse.ArgumentParser(prog="f17_reference_grade.py")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("literals")
+    wc = sub.add_parser("write-cube")
+    wc.add_argument("--kind", choices=("identity", "look"), required=True)
+    wc.add_argument("--size", type=int, required=True)
+    wc.add_argument("--out", required=True)
+    ap = sub.add_parser("apply")
+    ap.add_argument("input")
+    ap.add_argument("output")
+    ap.add_argument("--lut", required=True)
+    ap.add_argument("--ev-min", type=float, default=-12.0)
+    ap.add_argument("--ev-max", type=float, default=12.0)
+    ap.add_argument("--mutant", choices=("lut-shift", "axis-swap", "trilinear", "grade-abs"), default=None)
+    ap.add_argument("--storage", choices=("exact", "half"), default="half")
+    rh = sub.add_parser("rehearse")
+    rh.add_argument("--out", required=True)
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    if args.cmd == "literals":
+        print(json.dumps(literals(), indent=1, sort_keys=True))
+        return 0
+    if args.cmd == "write-cube":
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        make = identity_lut if args.kind == "identity" else look_lut
+        write_cube(out, make(args.size), f"{args.kind} {args.size}")
+        return 0
+    if args.cmd == "apply":
+        image = f12_reference.read_pfm(args.input).astype(numpy.float64)
+        result = grade(image, load_cube(args.lut), args.ev_min, args.ev_max, args.storage, args.mutant)
+        f12_reference.write_pfm(args.output, result)
+        return 0
+    return rehearse(args.out)
 
 
 if __name__ == "__main__":
