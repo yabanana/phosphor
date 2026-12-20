@@ -1,9 +1,11 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <string>
 
+#include "renderer/post/post_chain_layout.h"
 #include "renderer/post/post_settings.h"
 
 using namespace phosphor;
@@ -87,4 +89,14 @@ TEST_CASE("F17 04: a look-table path is the grade switch") {
     CHECK(PostSettings{}.grade.lutPath.empty());
     { PostSettings s; s.grade.lutPath = "look.cube"; CHECK(anyEffect(s)); }
     { PostSettings s; s.bloom.dirtPath = "dirt.png"; CHECK(!anyEffect(s)); }
+}
+
+TEST_CASE("F17 04: parameter blocks have their documented sizes and offsets") {
+    CHECK(sizeof(GPUPostChainParams) == 56);
+    CHECK(sizeof(GPULensParams) == 32);
+    CHECK(sizeof(GPUBloomParams) == 16);
+    CHECK(sizeof(GPUMotionBlurParams) == 16);
+    CHECK(sizeof(GPUDisplayOpsParams) == 32);
+    CHECK(offsetof(GPUPostChainParams, jitterX) == 48);
+    CHECK(offsetof(GPUDisplayOpsParams, chromaticStrength) == 16);
 }
