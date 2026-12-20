@@ -116,7 +116,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -171,13 +171,24 @@ const char *fixtureName(Fixture f);                         // mb-object, mb-cam
 std::optional<Fixture> fixtureFromName(std::string_view name);
 std::vector<Box> staticBoxes(Fixture f);
 u32 moverCount(Fixture f);
-Box moverBox(Fixture f, u32 index);                         // the mover at t = 0, before its transform
+Box moverBox(Fixture f, u32 index);                         // the mover at t = 0: centre = position(0), halfExtent and colour of the table
 glm::mat4 boxModel(const Box &box);                         // translate(centre) * scale(2 * halfExtent): unit cube -> box
 glm::mat4 moverTransform(Fixture f, u32 index, double t);   // full model matrix at scene time t (seconds), scale included
 CameraPose cameraPose(Fixture f, double t, u64 updates);    // `updates` = update calls completed before the camera is asked; only Paused reads it
 double spinEndError(double radiusPx, double anglePerFrame, double shutter);
 class PostMotionFixtureBench;                               // a TestBench built from the functions above
 ```
+Every function of the block, `sceneLight` included, is defined `inline` in the header (header-only: the test and the six
+`mb-*.h` of ticket 35b include it, so a non-inline definition would be defined twice). `moverBox(f, i).centre` is the
+translation of the mover at t = 0, the translation column of `moverTransform(f, i, 0)` (cold read 35-r2: not the
+origin): (−3, 1.5, 0) and (−3, 2.85, 0) for `mb-object`, (0, 1.5, 0) for `mb-spin`, (−6 + i, 1.5, −1) for
+`mb-disocclusion`. `moverTransform` builds its translation from the path of the table (absolute, `position(t)`), never as
+`centre` plus an offset; it reads only the half extent of `moverBox`. No ticket other than 35 reads `moverBox`
+(`rg -l 'moverBox' .scratch/f17/tickets` lists only this ticket).
+Includes of the header: `testbench/testbench.h`, `core/types.h`, `scene/components.h`, `scene/ecs.h`,
+`scene/procedural.h`, `scene/texture_manager.h`, `renderer/gpu_scene.h` (the includes of `src/testbench/torus_demo.h`
+and `torus_demo.cpp`, all in `phosphor_core`), `<glm/glm.hpp>`, `<glm/gtc/matrix_transform.hpp>`,
+`<glm/gtc/quaternion.hpp>`, `<cmath>`, `<optional>`, `<string_view>`, `<vector>`.
 Every box is the mesh `ProceduralMeshes::generateCube(0.5f)`, a cube of side 1 (last anchor: "side length = 2 *
 halfExtent"), with the model matrix `boxModel(box)` = `translate(box.centre) · scale(2.0f · box.halfExtent)`: the scale
 of a box is TWICE its half extent (review finding 35-r1 M1; with `scale = halfExtent` every object would be half its
@@ -228,6 +239,23 @@ from −1.5 m to +1.5 m in half a second and back, at 6 m/s in both halves, for 
 turn included (the two poses around a turn are symmetric about it), and the jump test of the engine (4 m, 25°) never
 fires. `cut` is always false.
 
+**The movers of `mb-object` and `mb-disocclusion` are NOT periodic** (cold read 35-r2): their paths are the unbounded
+lines of the table, valid for the runs that capture them. Those runs (tickets 35b, 37, 38) capture these two scenes only
+at ordinary frame 3 (t = 4/60) or in its accumulation reference (group 3: ticket 09e puts sub-frame i at
+`kStep · (4 + o(i))` with `|o(i)| < 0.25` at shutter 0.5, so t lies in [3.75/60, 4.25/60]; the smoke MBL-S6 of 35b is
+group 3 with 4 sub-frames), and the longest of their runs is the `--frames 20` of `BASE` in ticket 35b (last frame 19,
+t = 20/60; the reference runs present 256 frames but their scene time stops at group 3); the
+420-frame cost key runs `mb-camera` only. Columns at 1280 × 720 (`c = 640 + F·x/z`, front faces: object 3.5 m, marker
+4 m, movers 4.95 m, pole 2.9 m):
+`python3 -I -c "import math;F=360/math.tan(math.radians(30));c=lambda x,z:640+F*x/z;ts=(3.75/60,4/60,4.25/60,20/60);print([(round(c(-3.5+12*t,3.5),1),round(c(-2.5+12*t,3.5),1),round(c(-3+12*t,4),1)) for t in ts]);print([[i for i in range(9) if c(-6+i+10*t+0.25,4.95)>0 and c(-6+i+10*t-0.25,4.95)<1280] for t in ts]);print([[i for i in range(9) if c(-6+i+10*t-0.25,4.95)<c(0.1,2.9) and c(-6+i+10*t+0.25,4.95)>c(-0.1,2.9)] for t in ts]);print(min(k for k in range(200) if c(-3.5+12*(k+1)/60,3.5)>=1280), min(k for k in range(200) if all(c(-6+i+10*(k+1)/60-0.25,4.95)>=1280 for i in range(9))))"`
+→ `[(150.1, 328.2, 289.3), (159.0, 337.1, 297.1), (167.9, 346.0, 304.8), (729.1, 907.2, 795.9)]`,
+`[[1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5, 6, 7, 8], [0, 1, 2, 3, 4, 5, 6, 7, 8], [0, 1, 2, 3, 4, 5, 6, 7]]`,
+`[[5], [5], [5], [3]]`, `35 67`: at every capture time and on the last frame of every run the object (left and right
+edge of its front face) and the marker are inside the 1280 columns, at least eight of the nine disocclusion movers are in
+view (mover 0 enters at the end of the shutter of frame 3), and one mover (5 at frame 3) passes behind the pole, which
+is what the `blur-depth` control of ticket 37 needs. The object leaves the view at frame 35 and the last disocclusion
+mover at frame 67: a ticket that captures these scenes after frame 34 must first make their paths periodic here.
+
 **The marker of `mb-object`** (review finding 37-r1 M3, decision D15: "a point in constant motion is a segment of the
 length D10 predicts"). Mover 1 is a small white plate that moves with the object, 1.35 m above the camera height, in front
 of the sky: its footprint is a square of 6.24 pixels at row 149.6, 93 rows above the top of the pickets' centre plane
@@ -259,8 +287,18 @@ position, rotation and scale are set from the same translation and angle the fun
 `scriptedCamera(t, position, target, cut)` returns `cameraPose(f, t, updates)` and `true`, where `updates` is the number
 of `update` calls completed before the camera is asked — the engine asks the camera before the bench update of the same
 frame (`src/app/engine.cpp`, third anchor), so on presented frame `k` the count is `k`, the frame index, and the paused
-camera is at `−1.5 + 0.02·k`; `getDefaultCamera` returns the
-default camera; `getName` returns `fixtureName(f)`.
+camera is at `−1.5 + 0.02·k`; `getDefaultCamera` returns `CameraSetup{position (0, 1.5, 4), target (0, 1.5, 0),
+distance 4 (the length of position − target), orbit false}`; `getName` returns `fixtureName(f)`.
+Instance flags and lifetime (cold read 35-r2, the pattern of `src/testbench/torus_demo.cpp`): every box entity gets
+`setVisible(true)`; `setStatic(true)` for the static boxes of `staticBoxes(f)` and `setStatic(false)` for the movers;
+`setCastsShadows(true)` for every box except the ground, which gets `setCastsShadows(false)` (the torus casts, its ground
+plane does not). `isStatic()` is read by no file of `src/` outside `src/scene/components.h`, so the static flag changes
+no image; the shadow flag matters only when a run enables shadows, and the reference of ticket 09e renders with the same
+flags. A mover entity is created with `position = moverBox(f, i).centre`, the identity rotation and
+`scale = 2.0f · moverBox(f, i).halfExtent` (its transform at t = 0) and is then written only by `update`. The bench
+stores every created entity id in `entities_` and the mover ids in `movers_` (index i = mover i); `teardown(ecs,
+gpuScene)` destroys every entity of `entities_` with `ecs.destroyEntity`, clears both lists and resets the time to 0 and
+the update count to 0, like `TorusDemo::teardown` (`gpuScene` unused).
 
 Stub values (step 1 creates every declaration with a stub body, so that the red run builds): `fixtureName` returns `""`;
 `fixtureFromName` returns `std::nullopt`; `staticBoxes` an empty vector; `moverCount` 0; `moverBox` a zero `Box`;
@@ -293,7 +331,8 @@ so ticket 35 does not run it.
   `moverTransform(Object, 0, t)` differ by (0, 1.35, 0) within 1e-6 per component at t = 0 and at t = 4/60 (the marker
   rides on the object; float rounding of 2.85 − 1.5:
   `python3 -I -c "import struct;f=lambda x:struct.unpack('f',struct.pack('f',x))[0];print(abs(f(f(2.85)-f(1.5))-f(1.35)))"`
-  → `1.1920928955078125e-07`). The camera case uses entry 18 (the first box of the near row) and entry 0 (picket 0) of
+  → `1.1920928955078125e-07`), and that `moverBox(Object, i).centre` equals the translation column of
+  `moverTransform(Object, i, 0)` within 1e-6 per component for i = 0 and 1 (Contracts: the centre is position(0)). The camera case uses entry 18 (the first box of the near row) and entry 0 (picket 0) of
   `staticBoxes(Camera)` and also checks the period: `cameraPose(Camera, 0.75, 0).position.x == 0.0f` and
   `cameraPose(Camera, 1.25, 0).position.x == 0.0f` (`python3 -c "print(4.5-6*0.75, -1.5+6*0.25)"` → `0.0 0.0`), the x of
   t = 0.5 is 1.5, and the image speeds of entries 18 and 0 between t = 0.6 and t = 0.6 + `kStep` are those of t = 0 with
@@ -312,7 +351,20 @@ so ticket 35 does not run it.
   `t` in place of `tt` in its `if` condition prints `[13]`; computed
   by `python3 -c "import struct;dt=struct.unpack('f',struct.pack('f',1/60))[0];t=0.0;c=[]` / `for k in range(30):` /
   ` tt=t+dt;c+=[k] if tt>=12.5/60 and tt-1/60<12.5/60 else [];t+=dt` / `print(c)"` → `[12]`), and that the view directions
-  of frames 11 and 12 have a dot product below 0.9063. The last case checks `kWidth == 1280`, `kHeight == 720`,
+  of frames 11 and 12 have a dot product below 0.9063. The paused case (`paused camera moves with the update count`,
+  cold read 35-r2), in this order: (1) `CHECK` that `cameraPose(Paused, 0.1, 5).position` differs from
+  `cameraPose(Paused, 0.1, 6).position` (the stub returns two equal zero poses, the named mutant two equal poses: this is
+  its first failing check); (2) `CHECK` that `cameraPose(Paused, 0.1, 5).position` equals `cameraPose(Paused, 0.7, 5).position`
+  (`t` is not read); (3) `CHECK` that `cameraPose(Paused, 0, 0)` has position x = −1.5 within 1e-6, a target equal to
+  position + (0, 0, −1) within 1e-6 per component, and `cut == false`; (4) `REQUIRE(staticBoxes(Paused).size() == 23)`
+  (it ends the case against the stub, before any index); (5) the image speed of entry 18 (the first box of the near row)
+  between counts 5 and 6 at the same t, `F · Δx / z` with Δx = the x of `cameraPose(Paused, 0.1, 6).position` minus that of
+  count 5 and z = `cameraPose(Paused, 0, 0).position.z − staticBoxes(Paused)[18].centre.z`, equals the table's
+  4.156921938165307 within 1e-3 pixel (float rounding of the step 0.02:
+  `python3 -I -c "import struct,math;f=lambda x:struct.unpack('f',struct.pack('f',x))[0];F=360/math.tan(math.radians(30));d=f(f(-1.5)+f(f(0.02)*6))-f(f(-1.5)+f(f(0.02)*5));print(d, F*d/3, abs(F*d/3-F*0.02/3))"`
+  → `0.019999980926513672 4.156917973815619 3.964349687635149e-06`). A paused camera stepping 0.1 per count (the
+  `mb-camera` speed) gives 20.7846 and a near row at the pickets' z gives 1.5588 (`python3 -I -c "import math;F=360/math.tan(math.radians(30));print(F*0.1/3, F*0.02/8)"`
+  → `20.78460969082653 1.55884572681199`): both fail (5). The last case checks `kWidth == 1280`, `kHeight == 720`,
   `kFovYDegrees == 60.0f`, `sceneLight().intensity == 3.0f`, a light direction of length 1 within 1e-6 with a negative y,
   and, for each of the six fixtures at t = 0, a camera whose position differs from its target. The ninth case
   (`box model matrix and the static box lists`) first `REQUIRE`s `staticBoxes(f).size()` to be 18, 23, 18, 19, 18, 23 for
@@ -326,7 +378,7 @@ so ticket 35 does not run it.
 - **Red:** `{TESTS} -tc="F17 35:*"` builds and its `[doctest] test cases:` line reports the three numbers 9 cases,
   0 passed, 9 failed (rule R14: spacing and the skipped field are ignored). Each case fails by value at its first check:
   names `has_value()`; object `moverCount(Object) == 2`; camera size 23; spin the angle step (identity: 0) and
-  `spinEndError` (−1); disocclusion size 19; cut no flag on frame 12; paused equal poses for counts 5 and 6; scene
+  `spinEndError` (−1); disocclusion size 19; cut no flag on frame 12; paused equal poses for counts 5 and 6 (its size-23 `REQUIRE` then ends the case); scene
   light intensity 0 and position equal to target; box model size 18.
 - **Green:** after step 2, `{TESTS} -tc="F17 35:*"` reports 9 cases, 9 passed (R14).
 - **Stop if:** `tests/CMakeLists.txt` has no `f17_add_doctest` (ticket 02 is not in the base); the red run reports a case as
@@ -343,7 +395,8 @@ so ticket 35 does not run it.
 ### Step 3 — The bench class
 - **Do:** Add `PostMotionFixtureBench` as in Contracts, following the entity creation of `src/testbench/torus_demo.cpp`
   (the seventh anchor's file; mesh upload through `GpuScene::uploadMesh`, one `TransformComponent`,
-  `MeshInstanceComponent` and `MaterialComponent` per box, the directional light entity). Leave
+  `MeshInstanceComponent` and `MaterialComponent` per box, the directional light entity; the flags, the mover creation and
+  `teardown` of Contracts, "Instance flags and lifetime"). Leave
   `MeshInstanceComponent::materialIndex` at its default `~0u` (`src/scene/components.h`): an entity with a
   `MaterialComponent` gets its own material slot and the index is not read (`src/renderer/scene_store.cpp`,
   `} else if (const MaterialComponent* mc = mat_->tryGet(e)) {`).
@@ -372,6 +425,11 @@ two kinds of motion).
   `{SYNTAX}` (it compiles no file of this ticket).
 - Scale of a box: twice its half extent (`boxModel`), because `generateCube(0.5f)` has side 1.
 - Why `mb-camera` is periodic: so that a run of any length keeps the scene in view (the cost key of ticket 37).
+- Why the movers of `mb-object` and `mb-disocclusion` need not be: every run that captures them stops by frame 19 and
+  captures frame 3; the object leaves the view at frame 35 (the quoted computation).
+- `moverBox(f, i).centre`: the translation at t = 0, the translation column of `moverTransform(f, i, 0)`.
+- Paused case: unequal poses for counts 5 and 6, equal for t 0.1 and 0.7, the pose at count 0, `REQUIRE` size 23, the
+  speed 4.1569 of entry 18 between counts 5 and 6.
 - What the marker of `mb-object` is for: the analytic check of the accumulation reference (a segment of 15.588 pixels).
 - Which scenes separate object from camera motion: static camera in `mb-object`, `mb-spin`, `mb-disocclusion`; static
   objects in `mb-camera`, `mb-cut`, `mb-paused`.

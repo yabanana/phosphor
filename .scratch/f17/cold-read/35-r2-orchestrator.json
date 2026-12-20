@@ -1,0 +1,10 @@
+{
+ "id": "35",
+ "reader": "orchestrator check after the round cap (r2: 1 blocking, 6 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the paused case now lists five assertions, the first of which fails against the stub, so the red count 9/0/9 holds under R14",
+  "the in-frame computation quoted in the ticket shows that every MBL capture of mb-object and mb-disocclusion (frame 3 or group 3 of the reference, the longest run ending at frame 19) sees the object, the marker and at least 8 of 9 movers; the object leaves at frame 35"
+ ],
+ "verdict": "pass"
+}
