@@ -14,7 +14,14 @@ PHOSPHOR_GPU_CONSTANT float POST_IDENTITY_OFFSET = 1.0f / 255.0f;
 
 // Radiance x exposure, clamped to the finite half range; a NaN channel is written as 0.
 POST_FN post_f3 postChainPreExposed(post_f3 radiance, float exposure, u32 flags) {
-    return radiance;
+    post_f3 v = postPreExpose(radiance, exposure);
+    if ((flags & POST_CHAIN_FLAG_IDENTITY_OFFSET) != 0u)
+        v = v + POST_IDENTITY_OFFSET;
+    // The NaN test comes first: a clamp of a NaN is undefined under fast math (metal::clamp). In C++ it is redundant.
+    v.x = postIsNaN(v.x) ? 0.0f : POST_CLAMP(v.x, 0.0f, POST_HALF_MAX);
+    v.y = postIsNaN(v.y) ? 0.0f : POST_CLAMP(v.y, 0.0f, POST_HALF_MAX);
+    v.z = postIsNaN(v.z) ? 0.0f : POST_CLAMP(v.z, 0.0f, POST_HALF_MAX);
+    return v;
 }
 
 } // namespace phosphor
