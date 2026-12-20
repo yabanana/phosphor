@@ -1,0 +1,455 @@
+{
+ "id": "00a",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/phase_brief.py",
+  "tools/test_phase_brief.py",
+  "tests/f17/00a.cmake",
+  ".scratch/f17/writer-rules.md",
+  "tools/f16_brief.py",
+  "tools/f16_ticket_ready.py",
+  "tools/f16_writer_audit.py"
+ ],
+ "q2_first_red_test": "Step 2: tools/phase_brief.py stub (load_ticket->{}, resolve_argv unchanged, resolve_anchor->(0,''), brief_block->{}, render->'') plus tools/test_phase_brief.py with the 14 tests and tests/f17/00a.cmake (f17_add_python(00a stdlib tools/test_phase_brief.py)). Run '{PY} tools/test_phase_brief.py' -> 'FAILED 14' (12 by value against the stub, phase_default because read_from_phase has no phase kwarg, protected because f16_ticket_ready has no protected()). Step 1 (writer-rules.md) is written before it and has no test.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — One copy of the writer rules",
+   "command": "rg -c \"^- \" .scratch/f17/writer-rules.md ; rg -n \"f16\" .scratch/f17/writer-rules.md",
+   "prints": "count = bullets under the 3 anchors (6+5+6 by my count of the F16 files = 17) + 3 = 20 (the expected number is not stated, I computed it); the f16 grep lists only f16-writer, f16-writer-asan and tools/f16_* names"
+  },
+  {
+   "step": "Step 2 — Stub and tests",
+   "command": "{PY} tools/test_phase_brief.py  (= python3 -I tools/test_phase_brief.py)",
+   "prints": "14 lines 'FAIL <name>: <reason>' then 'FAILED 14' (exit 1)"
+  },
+  {
+   "step": "Step 3 — Brief parser",
+   "command": "python3 -I tools/f16_brief.py --self-test",
+   "prints": "exit 0, a line starting 'f16_brief: valid brief accepted;'; plus test_00a_phase_default_keeps_f16_paths passes (no command stated to run it alone)"
+  },
+  {
+   "step": "Step 4 — Ready script and audit",
+   "command": "python3 -I tools/f16_ticket_ready.py --self-test ; python3 -I tools/test_f16_writer_audit.py ; rg -n \"f16/|f16-ready|phase/f16|scratch/f16\" tools/f16_ticket_ready.py",
+   "prints": "exit 0 with a line starting 'f16_ticket_ready: valid change green;'; audit test exit 0; rg lists only phase-reading lines (vague, see q5)"
+  },
+  {
+   "step": "Step 5 — The generator",
+   "command": "python3 -I tools/test_phase_brief.py",
+   "prints": "OK (exit 0)"
+  },
+  {
+   "step": "Step 6 — Render one real brief",
+   "command": "python3 -I tools/phase_brief.py render --phase f17 --ticket 02 --base <tip of the phase branch> --out <scratch file> ; python3 -I tools/f16_brief.py validate <that file>",
+   "prints": "second command exit 0 and 'f16_brief: brief 02 valid (0 gates)'"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest f17_00a_python (not given as a command; 'ctest --test-dir build/f16-writer -R \"^f17_00a_python$\"' from conventions); python3 -I tools/test_phase_brief.py; f16_brief.py --self-test; f16_ticket_ready.py --self-test; f16_gates.py --self-test; test_f16_writer_audit.py; test_f16_closure_merge.py; test_f16_battery_reader.py; step 6",
+   "prints": "OK / exit 0 each; 14 tests"
+  }
+ ],
+ "q4_missing_symbols": [
+  "phase for brief_block: the signature brief_block(ticket, base, builds) has no phase argument, yet {OUT} = build/<phase>-gates/<id>/<gate>/out and the ctest names need the phase; the ticket JSON has no 'phase' field. Where does brief_block get the phase (inside 'builds'? derived from the ticket id?)",
+  "the type and keys of 'builds' (dict? tuple? keys writer/reference/debug?) and of 'out' in resolve_argv(argv, builds, out) are not defined anywhere",
+  "where load_ticket/render find the ticket file: the filename is <id>-<slug>.md, no lookup rule (glob tickets/<id>-*.md? from the working tree or from git show <base>?) and no 'unknown ticket' rule other than exit 2",
+  "default of --repo, --writer-build/--reference-build/--debug-build are stated, but the default of --out (stdout? .scratch/<phase>/briefs/<id>.md?) is not",
+  "the exact excerpt format of '## Anchors' and '## Commands' sections (line layout, fence, 'file:line — why') is not given; only the order is",
+  "the exact text of the title/ticket-sha line and of the 'gate <id>: no argv (not runnable from the brief)' line destination (stdout or stderr) and whether it changes the exit code",
+  "the text of the 3 F17 bullets for writer-rules.md is only described, not given (wording free)",
+  "tests/f17/00a.cmake is not described beyond the single f17_add_python line (does it need anything else? f17_add_doctest is not used, fine)",
+  "fixture for test_00a_phase_default_keeps_f16_paths: which git branch/folders the fixture repo holds for the f17 call (read_from_phase takes branch='phase/f16' by default; with phase='f17' is the branch passed explicitly?) and how the test shows the f16 default",
+  "how brief_block turns an L1/L2/L3 gate 'level' plus 'needs' into weight: field name of 'needs' in the ticket JSON is assumed top-level 'needs' list"
+ ],
+ "q4b_from_blockers": [
+  "f17_add_python(<id> stdlib|numpy <script> [<stem>]) — ticket 02 (already in tests/CMakeLists.txt, so actually found in the tree)",
+  "f17_add_msl, f17_add_doctest helpers (ticket 02) — found in tree, no entry needed",
+  "tools/f16_gates.py phase parameter and {OUT} creation — ticket 00b (named only, not used here)"
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`## Ticket` (the ticket body after the `plan-ticket` block, verbatim)",
+   "reading_a": "everything after the block, including the '## Cold-read answer key' section that every ticket file ends with, so the answer key lands in the writer's brief",
+   "reading_b": "body stops before the answer-key heading (but no rule says to cut it); load_ticket 'body' is thus ambiguous and a test would not catch the leak"
+  },
+  {
+   "quote": "`render(repo, phase, ticket_id, base, builds)` / 'a temporary git repository (git init, one commit) holding a fixture ticket'",
+   "reading_a": "the ticket is read from the working tree, only anchors/rules are read with git show <base>",
+   "reading_b": "the ticket too is read with git show <base>:.scratch/<phase>/tickets/…, so the sha256 'of the ticket file' is the committed one; the two differ for uncommitted tickets"
+  },
+  {
+   "quote": "twelve tests fail ... an empty block, five times — the four of round 1 and the red list",
+   "reading_a": "'the four of round 1' = validates, tests_map, application_gate, weight_two",
+   "reading_b": "another four; 'round 1' is not defined for a writer, so the five tests cannot be matched with certainty (my count 1+3+5+1+2 = 12 works only for reading_a)"
+  },
+  {
+   "quote": "mutant of test_00a_brief_is_deterministic_and_references_rules: 'write the generation time into the header: two renders ... differ'",
+   "reading_a": "two renders in the same second give identical text with a time written at second resolution, so the test passes with the mutant (flaky detection) unless it sleeps >1 s or patches the clock",
+   "reading_b": "test must itself force different times (sleep/monkeypatch); the ticket does not say; also 'references rules' (the Standing rules line + no rules text copy) has no stated assertion in the mutant"
+  },
+  {
+   "quote": "test_00a_phase_default_keeps_f16_paths mutant: 'the f17 call returns the base sha of the f16 fixture brief'",
+   "reading_a": "fixture repo has the same branch with both .scratch/f16/briefs/X.md and .scratch/f17/briefs/X.md with different bases, and the test calls read_from_phase(..., phase='f17')",
+   "reading_b": "two branches phase/f16 and phase/f17; the ticket never says; and the default (phase omitted) assertion is not described. Also f16_brief.TICKET widening has no named test beyond test_00a_block_validates"
+  },
+  {
+   "quote": "Red: ... `test_00a_protected_list_spares_rehearsal_records` fails because ... (the test catches the AttributeError and reports `no protected(phase)`)",
+   "reading_a": "the red run prints 'FAIL test_00a_protected_list_spares_rehearsal_records: no protected(phase)'",
+   "reading_b": "the mutant ('keep rehearsal in the protected expression') cannot be applied to the current code: PROTECTED has no 'rehearsal' entry and no protected() exists; the test also has to assert the OTHER new patterns match, otherwise the mutant 'protected(f17) returns PROTECTED only' passes"
+  },
+  {
+   "quote": "For a phase other than f16 the item hygiene accepts a commit body with a line that starts with 'Co-Authored-By: Claude ' and ends with the same angle-bracket address",
+   "reading_a": "regex ^Co-Authored-By: Claude .+ <noreply@anthropic.com>$ on a line, other phases only",
+   "reading_b": "startswith/endswith on the line; no test of the 14 and no Done-when item exercises --phase f17 for hygiene, branch name <NAME>/<id>, report path, build/<NAME>-ready, red_record phase, --phase-ref resolution, --canonical forwarding or the audit snapshot 'phase'. Only the f16 default self-tests run, so these edits are unproven (a mutant that ignores --phase in f16_ticket_ready.py survives all 14 tests and the self-tests)"
+  },
+  {
+   "quote": "`rg -n \"f16/|f16-ready|phase/f16|scratch/f16\" tools/f16_ticket_ready.py` lists, outside the docstring, ... only lines that now read the phase",
+   "reading_a": "every remaining line is a line that interpolates the phase",
+   "reading_b": "the PROTECTED list lines, the self-test and the help strings are allowed to stay, the default 'phase/f16' for the f16 phase-ref stays in code — 'now read the phase' is not checkable mechanically"
+  },
+  {
+   "quote": "A resolved argv ... whose first element is the application binary is prefixed with the three elements python3, -I, tools/gpu_lock.py",
+   "reading_a": "prefix then the original argv directly (gpu_lock.py CMD ARGS... has no '--' separator, per its docstring)",
+   "reading_b": "with a '--' separator; the ticket does not show an example; my reading from tools/gpu_lock.py docstring is reading_a. Also 'cmd starts with python3 -I tools/gpu_lock.py' is the only assertion in the mutant, the tail is not pinned"
+  },
+  {
+   "quote": "`weight` = 2 only for a gate of level `L2` or `L3` whose ticket lists `quiet-window` in `needs`",
+   "reading_a": "weight 2 and then NO gpu_lock prefix even though first element is {APP}",
+   "reading_b": "gate level is a field of the gate object ('level'), needs a ticket-level field; for a gate with weight 2 and an {APP} argv the control argv has the same rule? (control not explicitly said to follow the same prefix rule; presumably yes)"
+  },
+  {
+   "quote": "`{SYNTAX}` by the three elements `bash`, `tools/syntax_check_macos.sh`, `<writer build>`",
+   "reading_a": "{SYNTAX} alone is an element replaced by 3 elements, {TESTS}/{ARGS}/{APP} by 1 element each",
+   "reading_b": "conventions.md says {SYNTAX} = 'bash tools/syntax_check_macos.sh build/f16-writer' consistent; but {NPY} 'twelve elements' — I count uv,run,--offline,--no-project,--python,3.13,--with,mitsuba==3.9.1,--with,numpy,python,-I = 12, ok; conventions row for {NPY} says only 'uv run … --with numpy python -I' (no mitsuba), minor inconsistency"
+  },
+  {
+   "quote": "Step 1 Green: `rg -c \"^- \"` prints a count equal to the number of bullets under the three anchors plus 3",
+   "reading_a": "count top-level '- ' lines of the source sections (17) + 3 = 20; but continuation lines and nested text must be merged, and the F16 §3.2 bullets that mention GPU/gh are all copied",
+   "reading_b": "the Commands section may also need a heading sentence or extra bullets; 'section ## Commands' of the rules file is also the name of a section in the brief — fine. Also the copied §4 text refers to 'section 6' and '(b0-spec §3)' and §3.2 to '§3.3', '§4.1' which will dangle in the new file; nothing says to rewrite them"
+  },
+  {
+   "quote": "Mutant of test_00a_red_leaves_out_the_msl_probe_ctests / test_00a_tests_map: tests built 'in this order and without duplicates'",
+   "reading_a": "mutant 'use the whole test list as red.tests' fails the test only if the fixture ticket 34 lists f17_34_msl_blur AND f17_34_doctest; fixture content is the writer's to invent",
+   "reading_b": "a ticket of F17 that has only python/doctest tests and zero cpu names exercises the gpu branch; no test is named for the 'kind gpu' fallback or for duplicate removal or for ordering, so mutants on those survive"
+  },
+  {
+   "quote": "Red run: 'FAILED 14' ... 'exit 0 instead of 1, three times'",
+   "reading_a": "the red prints per-test reason text exactly like these; the FAIL line reason formats are free",
+   "reading_b": "For the stub, 'writes an empty file and exits 0': test_00a_broken_anchor asserts 'without a file' — the stub writes a file, so it fails; but if the test passes --out into a path the stub creates anyway, both file-exists and exit-0 reasons apply; message text not fixed"
+  },
+  {
+   "quote": "Step 6: `--base <tip of the phase branch>`",
+   "reading_a": "the tip of phase/f17 (branch name not stated; the worktree dir is phase-f17)",
+   "reading_b": "HEAD of this worktree; and that ticket 02 (merged) gives '0 gates' rests on the ticket 02 JSON, which I confirmed has gates [] — ok. But ticket 02's anchors are checked at the base, and the ticket file hash includes its answer key"
+  }
+ ],
+ "q6_not_doing": [
+  "no change to tools/f16_gates.py, tools/phase_plan.py, TEMPLATE.md, CMakePresets.json (anchor only), f16_build.sh, presets, WRITER_METALLIB (ticket 00b / out of scope)",
+  "no edit of any F16 document (.scratch/f16/*) or rename of F16 tools/presets",
+  "no gate-runner lock logic or {OUT} folder creation (00b)",
+  "no computed status / manifest / pending registry (00b), no device smoke (09b)",
+  "no replacement of the literal 'f16' in tempfile.mkdtemp(prefix='f16-ready-')",
+  "no brief for Pnn planning tickets",
+  "no copying of the rules text into the brief",
+  "no wave other than 0",
+  "no commits to protected paths via the ready script: orchestrator applies the three F16 tool edits"
+ ],
+ "q7_stops": [
+  "a copied rules bullet names a file/tool absent from the tree (Step 1)",
+  "a test needs the real ticket folder or the network, or passes against the stub (Step 2)",
+  "an existing f16_brief self-test case relies on a ticket id with a letter after c being refused (Step 3)",
+  "another place of f16_ticket_ready.py/f16_writer_audit.py builds a path or branch from literal f16 and is not in the Contracts list (Step 4; I already see tools/f16_writer_audit.py:263 'build/f16-build-logs' — a path, not a branch, plausibly out of list, and f16_ticket_ready.py:579 uses phase_ref only)",
+  "a real ticket's block cannot satisfy f16_brief.validate without an unmapped key (Step 5)",
+  "an anchor of ticket 02 is reported broken (Step 6)",
+  "any of the existing self-tests / importers (f16_gates, closure_merge, battery_reader, writer_audit) fails after the pattern change"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The seven files match the key ('the seven files of owns').",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: Step 2 red, first failing test test_00a_anchor_resolves_to_line (line 0 instead of 3). The count changes with this fix: FAILED 18.",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 1 Green stated the bullet count only as a rule (method M1: no computed value).",
+   "fix": "Step 1 Green now says `prints 20` and quotes the python3 -I command that prints `6 5 6 20`."
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the ticket; the count is now FAILED 18 after the four added tests.",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "No command ran test_00a_phase_default_keeps_f16_paths alone.",
+   "fix": "The test script runs only the tests named as arguments; Step 3 Green: `{PY} tools/test_phase_brief.py test_00a_phase_default_keeps_f16_paths` prints `OK`."
+  },
+  {
+   "item": "q3[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'only lines that now read the phase' could not be checked mechanically.",
+   "fix": "Step 4 Green lists the allowed line kinds (docstring before the first import, PROTECTED, help strings, def self_test, the mkdtemp line) and runs the four phase tests by name."
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Matches Step 5.",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'<tip of the phase branch>' was not named.",
+   "fix": "Step 6 uses `--base phase/f17` (git branch --show-current of the worktree prints phase/f17; render resolves it with git rev-parse)."
+  },
+  {
+   "item": "q3[6]",
+   "defect": false,
+   "severity": null,
+   "why": "The ctest command form is resolved by conventions.md 'Commands in tickets' (`ctest --test-dir build/f16-writer -R \"^<name>$\"`); the count is now 18 tests.",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "brief_block had no phase, yet the ctest names, the `F17 ` prefix and <out> need it.",
+   "fix": "Signature is now `brief_block(ticket, base, builds, phase) -> dict`, with each argument defined."
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The type of `builds` and `out` was undefined; 00b and 09b call these functions.",
+   "fix": "`builds` is a dict with exactly the keys writer/reference/debug (folder strings, used verbatim); `out` is a string used verbatim as <out>."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "There was no rule for finding the ticket file, and working tree vs base was not chosen.",
+   "fix": "New paragraph 'The ticket file': render reads the working tree, one match of `.scratch/<phase>/tickets/<id>-*.md`, else exit 2 `unknown ticket <id>`; anchors and rules are read at the base."
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The default of --out was not stated.",
+   "fix": "The brief file paragraph now says: default `--out` is `<repo>/.scratch/<phase>/briefs/<id>.md`."
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The layout of the Anchors and Commands sections was not given.",
+   "fix": "Defined: `<file>:<line> — <why>` plus a plain fence whose lines are `<n>: <text>`; Commands has one line per placeholder in a fixed order, `<placeholder> = <elements joined by a space>`."
+  },
+  {
+   "item": "q4[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The Ticket header line and the stream of the no-argv line were not given.",
+   "fix": "Header line `Ticket: .scratch/<phase>/tickets/<file name> sha256 <hex> base <40 hex>`; the no-argv line goes to standard error and leaves the exit code unchanged."
+  },
+  {
+   "item": "q4[6]",
+   "defect": false,
+   "severity": null,
+   "why": "The three F17 command forms are given literally in Contracts ('{TESTS} -tc=\"F17 <id>:*\"', '{ARGS} <file>', '{SYNTAX}'). The bullet wording is deliberately free, and Step 1 Green counts the lines.",
+   "fix": null
+  },
+  {
+   "item": "q4[7]",
+   "defect": false,
+   "severity": null,
+   "why": "Step 2 states the whole registration: `f17_add_python(00a stdlib tools/test_phase_brief.py)`. No other test kind exists.",
+   "fix": null
+  },
+  {
+   "item": "q4[8]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The phase-default fixture was unspecified, the default assertion was undescribed, and the stated mutant value depended on the fixture layout.",
+   "fix": "Step 2 'Phase of the parser' gives the fixture (branch phase/f16 with the f16 brief (base a*40) and the zz brief (b*40); branch phase/zz with c*40) and three assertions; the JSON mutant now names the zz call and the value a*40 instead of b*40."
+  },
+  {
+   "item": "q4[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The field names behind `weight` were assumed, not stated.",
+   "fix": "Contracts: weight reads the gate's own `level` and the ticket's top-level `needs` list."
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "f17_add_python is in tests/CMakeLists.txt (ticket 02, merged).",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Found in the tree (ticket 02); 00a does not use them.",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Defined in ticket 00b, Contracts, 'Minimal change to `tools/f16_gates.py`' (new option `--phase NAME`, default f16). 00a only names it as out of scope.",
+   "fix": "Out of scope now points to that 00b section."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The answer key leaked: `## Ticket` copied everything after the block, the `## Cold-read answer key` section included, and no test caught it.",
+   "fix": "load_ticket's body stops before the first line equal to `## Cold-read answer key`. New test test_00a_answer_key_stays_out_of_the_brief, with fixture line '- KEY-LINE-00a'; it also requires `## Ticket` and the Out-of-scope text, so the stub and a cut at the first heading fail it."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Same defect as q4[2]: reading the ticket from the working tree or from the base gives different code and a different sha256.",
+   "fix": "Fixed together with q4[2]: the working tree, with an explicit statement."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'the four of round 1' was undefined for a writer.",
+   "fix": "The Step 2 Red now names every one of the 18 tests with its failure reason."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The determinism mutant relied on clock ticks: two renders in the same second pass with a time in the header. An empty stub render (\"\"==\"\") also passed.",
+   "fix": "The mutant now writes `time.strftime('%Y-%m-%d %H:%M:%S')`. The test renders in two clones at different absolute folders, 1.1 s apart, and asserts byte identity, the Standing-rules line with the hashlib sha256 of the fixture rules file, and neither the rules marker line nor either absolute folder."
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Same defect as q4[8].",
+   "fix": "Fixed with q4[8]."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The protected mutant could not be applied: PROTECTED (tools/f16_ticket_ready.py:44) has no 'rehearsal' entry and no protected() exists. The test did not require the new patterns to match, so 'return PROTECTED only' survived.",
+   "fix": "The mutant now adds rehearsal to the first new pattern. Step 2 'Protected list' asserts protected('f16') == PROTECTED, seven planning paths matched, and the report and rehearsal paths unmatched."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "--phase in f16_ticket_ready.py and in the audit was untested: a mutant that ignores it survived all tests and self-tests.",
+   "fix": "Three new tests: test_00a_ready_run_reads_the_phase (branch, report path, hygiene, output folder, red_record, protected), test_00a_ready_command_line_reads_the_phase_branch (--phase-ref default, brief call, --canonical forwarding) and test_00a_audit_snapshot_keeps_the_phase. Their fixture has phase/zz and no phase/f16. run_ready/Ready gain a phase keyword. Hygiene is pinned to startswith/endswith on body.splitlines(). The argparse abbreviation trap is documented."
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Same as q3[3].",
+   "fix": "Fixed with q3[3]."
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "The ticket excludes reading_b: 'is prefixed with the three elements `python3`, `-I`, `tools/gpu_lock.py`' (a fourth element `--` is not one of them). tools/gpu_lock.py docstring: 'python3 -I tools/gpu_lock.py CMD ARGS...'.",
+   "fix": null
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "The ticket covers the control: 'A resolved `argv` or `control_argv` whose first element is the application binary ... unless `weight` is 2'. Field names fixed under q4[9].",
+   "fix": null
+  },
+  {
+   "item": "q5[10]",
+   "defect": false,
+   "severity": null,
+   "why": "00a lists the twelve {NPY} elements literally, matching tests/CMakeLists.txt:155. The shorter wording ('uv run … --with numpy python -I') in the conventions.md table is an ellipsis, not a ticket defect.",
+   "fix": null
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The handling of continuation lines and of dangling F16 section references was unstated.",
+   "fix": "Rules-file paragraph: a bullet is copied with its continuation lines; an F16 section reference points to the section of this file, or names the F16 file and section."
+  },
+  {
+   "item": "q5[12]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The gpu fallback, order and duplicates were not asserted. The named mutants were caught.",
+   "fix": "Step 2 fixtures: ticket 12 asserts the exact ordered list; ticket 35 (only an msl probe) asserts the gpu red."
+  },
+  {
+   "item": "q5[13]",
+   "defect": false,
+   "severity": null,
+   "why": "Reason texts are free. The stub fails test_00a_broken_anchor_refuses_the_brief by exit code either way.",
+   "fix": null
+  },
+  {
+   "item": "q5[14]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Same as q3[5].",
+   "fix": "Fixed with q3[5]."
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with Out of scope and the key; nothing the key requires is listed as not-done.",
+   "fix": null
+  },
+  {
+   "item": "q7[0..2,4..6]",
+   "defect": false,
+   "severity": null,
+   "why": "These match the key's stops.",
+   "fix": null
+  },
+  {
+   "item": "q7[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The reader saw that tools/f16_writer_audit.py:263 builds `build/f16-build-logs` from a literal f16 outside the Contracts list. A faithful writer would hit Step 4's Stop if.",
+   "fix": "Contracts: check_builds keeps build/f16-build-logs (tools/f16_build.sh:17 writes there and stays); f16_gpu_process_set.json is a tool file name. In the ready script, CANONICAL_TOOLS' f16.clang-tidy and the F16_READY_* variables are listed as kept."
+  }
+ ],
+ "verdict": "fail: 11 blocking, 13 minor fixed",
+ "fixer_notes": {
+  "other_tickets": [
+   "00b: its manifest call to phase_brief.brief_block must pass the phase as 4th argument and a builds dict {writer, reference, debug} (00b text names no call form; no edit made)",
+   "09b: resolve_argv's builds is now defined as a dict with keys writer/reference/debug (09b text does not define it; consistent, no edit made)"
+  ],
+  "distinct_blocking": "q5[1] duplicates q4[2] and q5[4] duplicates q4[8]: 9 distinct blocking defects; q5[7] duplicates q3[3] and q5[14] duplicates q3[5]: 11 distinct minor"
+ }
+}
