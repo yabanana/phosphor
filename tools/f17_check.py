@@ -494,7 +494,7 @@ def judge_key(context, name, spec, runs, outcomes, states):
     return ("green" if result["pass"] else "red"), result, controls
 
 
-def finish(args, keys, names, runs_by_key, outcomes, binary, thresholds):
+def finish(args, keys, names, runs_by_key, outcomes, binary, sha, thresholds):
     """Evaluate every selected key, write results.json, print the state lines; returns the exit code."""
     out = Path(args.out)
     context = {"out": out, "binary": Path(binary) if binary else None, "repo": REPO, "variant": args.variant,
@@ -514,7 +514,6 @@ def finish(args, keys, names, runs_by_key, outcomes, binary, thresholds):
     code = next((exit_code for state, exit_code in (("capture-failed", EXIT_CAPTURE_FAILED), ("error", EXIT_INTERNAL),
                                                     ("non-discriminating", EXIT_NON_DISCRIMINATING),
                                                     ("red", EXIT_UNEXPECTED)) if state in seen), EXIT_OK)
-    sha = hashlib.sha256(Path(binary).read_bytes()).hexdigest() if binary and Path(binary).is_file() else None
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps({"schema": SCHEMA, "binary": binary, "binary_sha256": sha, "keys": records,
                                                   "exit": code}, indent=2, default=str) + "\n")
@@ -559,14 +558,49 @@ def mode_run(args):
     except GpuBusy as error:
         print("GPU busy: %s" % error, file=sys.stderr)
         return EXIT_GPU_BUSY
-    return finish(args, keys, names, runs_by_key, outcomes, args.binary, thresholds)
+    sha = hashlib.sha256(Path(args.binary).read_bytes()).hexdigest()
+    return finish(args, keys, names, runs_by_key, outcomes, args.binary, sha, thresholds)
+
+
+def read_results(path):
+    """The JSON object of a results file, or None when the file is absent, not JSON or not an object."""
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def mode_evaluate(args):
-    return EXIT_OK
+    keys = load_registry(args.keys_dir)
+    names = select_keys(keys, args.only, args.variant)
+    thresholds = read_thresholds()
+    old = read_results(Path(args.out) / "results.json") or {}
+    binary = old.get("binary") if isinstance(old.get("binary"), str) else None
+    sha = old.get("binary_sha256") if isinstance(old.get("binary_sha256"), str) else None
+    runs_by_key = {name: build_runs(name, keys[name], binary or "{APP}", args.out) for name in names}
+    outcomes = {name: {} for name in names}
+    for name in names:
+        for run in runs_by_key[name]:
+            status, missing = stored_status(run)
+            outcomes[name][run["id"]] = outcome(keys[name], run, status, missing)
+    return finish(args, keys, names, runs_by_key, outcomes, binary, sha, thresholds)
 
 
 def mode_control(args):
+    load_registry(args.keys_dir)
+    path = Path(args.out) / "results.json"
+    data = read_results(path)
+    if data is None:
+        raise UsageError("no results file %s" % path)
+    record = next((item for item in data.get("keys", []) if isinstance(item, dict) and item.get("key") == args.key), None)
+    controls = record.get("controls") if record else None
+    if not isinstance(controls, dict) or not isinstance(controls.get(args.control), dict):
+        raise UsageError("no record of control %s of key %s" % (args.control, args.key))
+    if controls[args.control].get("fails_gate"):
+        print("CONTROL FAILS %s %s" % (args.key, args.control))
+        return EXIT_UNEXPECTED
+    print("CONTROL PASSES %s %s" % (args.key, args.control))
     return EXIT_OK
 
 
