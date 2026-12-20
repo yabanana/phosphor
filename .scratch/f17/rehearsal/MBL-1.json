@@ -1,0 +1,8 @@
+{
+ "gate": "MBL-1",
+ "command": "{NPY} tools/f17_reference_motion_blur.py rehearse --out .scratch/f17/rehearsal",
+ "value": 0.03931762829694686,
+ "control_value": 0.11833607285268276,
+ "noise": 1.6076759916813788e-05,
+ "threshold": 0.04044473102612581
+}
