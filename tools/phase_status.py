@@ -394,8 +394,31 @@ def cmd_check_thresholds(args):
     return 1 if lines else 0
 
 
+def cmd_pending(args):
+    tickets = load_tickets(args.repo, args.phase)
+    entries = pending_entries(args.repo, args.phase, all_states(args.repo, args.phase, tickets))
+    for owner, entry_id, state in entries:
+        print(f'{state} {entry_id} owner {owner}')
+    return 1 if any(state == 'due' for _, _, state in entries) else 0
+
+
+def cmd_complete(args):
+    tickets = load_tickets(args.repo, args.phase)
+    states = all_states(args.repo, args.phase, tickets)
+    open_items = []
+    for tid, (state, _, _) in states.items():
+        if rank(state) < rank('merged'):
+            open_items.append(f'{tid} {state}')
+    for owner, entry_id, state in pending_entries(args.repo, args.phase, states):
+        if state != 'done':
+            open_items.append(f'pending {entry_id} is {state} (owner {owner})')
+    for item in open_items:
+        print(item)
+    return 1 if open_items else 0
+
+
 COMMANDS = {'status': cmd_status, 'record-ready': cmd_record_ready, 'manifest': cmd_manifest,
-            'check-manifest': cmd_check_manifest, 'thresholds': cmd_thresholds, 'check-thresholds': cmd_check_thresholds}
+            'check-manifest': cmd_check_manifest, 'pending': cmd_pending, 'complete': cmd_complete, 'thresholds': cmd_thresholds, 'check-thresholds': cmd_check_thresholds}
 
 
 def build_parser():
