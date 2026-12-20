@@ -1,0 +1,245 @@
+{
+ "id": "20",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "tools/f17_reference_dof.py",
+  "tools/test_f17_reference_dof.py",
+  "tests/f17/20.cmake",
+  ".scratch/f17/rehearsal/DOF-1.json",
+  ".scratch/f17/rehearsal/DOF-4.json",
+  ".scratch/f17/rehearsal/DOF-5.json",
+  ".scratch/f17/rehearsal/DOF-7.json"
+ ],
+ "q2_first_red_test": "Step 1: write the stub module (constants, sys.path line, sibling imports of read_pfm/write_pfm/fixture, every function returning a well-shaped zero) and tools/test_f17_reference_dof.py with the eleven test_20_* functions (R13 amendment runner: AssertionError = FAIL, other exception = BROKEN). First test in file order: test_20_coc_radius_at_the_fixture_depths: radius_px(coc_scale_px(**LENS, height=1080), 6.0, 3.0, 32) must be 12.693859122611588, -12.693859 at 2 m, -25.387718 at 1.5 m, +25.387718 at inf, and the scale 50.77543649044635; the stub returns 0.0, so it fails by assertion. The whole run must print eleven FAIL lines, no BROKEN, and 'FAILED 11'.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - stub module and eleven tests (red)",
+   "command": "{NPY} tools/test_f17_reference_dof.py",
+   "prints": "eleven 'FAIL test_20_...: <reason>' lines, no BROKEN line, last line 'FAILED 11' (exit 1)"
+  },
+  {
+   "step": "Step 2 - lens, aperture, layers, ideal",
+   "command": "{NPY} tools/test_f17_reference_dof.py",
+   "prints": "tests 1-5 pass, last line 'FAILED 6'"
+  },
+  {
+   "step": "Step 3 - algorithm model",
+   "command": "{NPY} tools/test_f17_reference_dof.py",
+   "prints": "last line 'FAILED 3' (mutants, metrics, record tests remain)"
+  },
+  {
+   "step": "Step 4 - mutants, metrics, records, CLI",
+   "command": "{NPY} tools/test_f17_reference_dof.py ; {NPY} tools/f17_reference_dof.py literals ; {NPY} tools/f17_reference_dof.py noise ; {NPY} tools/f17_reference_dof.py ideal --fixture focus-chart --size 192x108 --n 4 {OUT}/ideal.pfm ; {NPY} tools/f17_reference_dof.py algorithm --fixture focus-chart --size 192x108 {OUT}/algorithm.pfm",
+   "prints": "test script 'OK' (11 tests); literals: one JSON object, exit 0; noise: three lines (n = 64, 256, 1024; line format not stated); ideal/algorithm exit 0 and write a PFM that load_capture reads back with shape (108, 192, 3) (that read-back has no stated command)"
+  },
+  {
+   "step": "Step 5 - rehearse DOF-1, DOF-4, DOF-5, DOF-7",
+   "command": "{NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal",
+   "prints": "exit 0, eight lines in the order DOF-1 radius, DOF-1 twin, DOF-1 disc_error <e>, DOF-4 far, DOF-4 near, DOF-5, DOF-7, DOF-7 flicker_width <w>; no MARGIN line; the four JSON records written; numbers all 'open:' until the run"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest -R f17_20_python (resolved by {TESTS}; not spelled in the ticket) ; the Step 5 command",
+   "prints": "f17_20_python passes (OK, 11 tests); rehearse exit 0, four records, no MARGIN"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Default field of view (60 deg) and height (1080) behind the literal 2.3304314167552147 of test 1: the ticket says 'ticket 04' but states neither; post_settings.h has f/2.8, sensor 0.024, focus 3 but no fov default (it is --fov-y default 60 in src/core/launch_options.h:747 and kFov60 in tests/f17/test_post_settings.cpp). The test writer has to find them outside the named files.",
+  "The directory .scratch/f17/rehearsal/ does not exist in the worktree and the ticket does not say that `rehearse --out DIR` creates it (mkdir parents).",
+  "Format of the three `noise` lines (column names, number layout) and of the JSON of `literals` (keys, which of the section F/G literals) are not stated; ticket 22 is said to compare with it, but Step 4 only requires 'one JSON object'."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "`ideal(layers, lens, height, n, max_radius=MAX_RADIUS, blades=0, rotation=0.0)` ... a 64 x 64 image ... rms within 0.03 of 8.975914 ... a 128 x 64 image, n = 1024, read at pixel (70, 32)",
+   "reading_a": "`height` is the image height (the CLI calls `ideal(..., LENS, H, N)` with the image height): then coc_scale_px(height=64) gives a scale of 50.775*64/1080 and R = 0.75 px, so the literals 8.975914 and 0.1892200087779462 (which need R = 12.693859) cannot hold.",
+   "reading_b": "`height` is the lens reference height, 1080, independent of the array size (tests pass 1080 with a 64 x 64 image); but then the CLI and `algorithm`'s radius array (built with the image height) use the same word for a different thing. The ticket does not say which."
+  },
+  {
+   "quote": "DOF-7: a 256 x 256 output image ... `radius_from_depth` ... misclassified_width ... edge length L = pairs of radius_native differing by more than 8 px",
+   "reading_a": "scale = coc_scale_px(height=256): radii +-3.0 px, the two sides differ by 6 px < 8, so L = 0 and misclassified_width divides by zero (and the threshold 1 px is a third of the step).",
+   "reading_b": "scale = coc_scale_px(height=1080) (radii +-12.69, step 25.4 > 8): works, but the ticket never states which scale or max_radius the DOF-7 scene passes to radius_from_depth."
+  },
+  {
+   "quote": "The module imports ... `fixture` from tools/f17_fixtures.py ... `v` = the model with exact storage ... a full 1920 x 1080 `algorithm` call, seven of them (v, h, hq, four mutants)",
+   "reading_a": "rehearse runs 7 algorithm calls at 960x544 half-resolution with 49 taps x 4 trilinear reads in Python-looped numpy; the Stop if allows up to five minutes per call, so rehearse may take ~35 minutes: acceptable.",
+   "reading_b": "the ticket's own 'keep it vectorised' intent suggests seconds; no budget for the whole `rehearse` is stated, only per call, so the writer cannot tell when to stop optimising. (Not rerun: no code exists.)"
+  },
+  {
+   "quote": "a reduced full-resolution numpy model of kernels 5 to 7 ... its lines are the key `dof5_model` of that file (`.scratch/f17/cold-read/20-r1.json`), run as `uv run ... python -I <that script> tools`",
+   "reading_a": "the justification of ROI_ENERGY (value 0.00013455452623012398, control 0.0588376187720121, ratio 437.277) is a reproducible command: but its script lives only in a cold-read scratch file, 'tools' is an argument whose meaning is not stated, and a writer told not to read other cold-read files cannot rerun it. I rechecked only the ratio (437.2771427353112) and the ROI arithmetic, not the two values.",
+   "reading_b": "the numbers are accepted on trust and Step 5 is the real test (its Stop if says MARGIN DOF-5 'is a finding'). Then the sentence 'DOF-5 over ROI_ENERGY passed margin_ok in the reduced model' is evidence only for the full-resolution model, not for the half-resolution/mip model that rehearse runs."
+  },
+  {
+   "quote": "analytic accessors ... `far_layer(x, y, lod)`, `near_layer`, `radii`, `sample(m)` ... far colour (0.2, 0.4, 0.8) with radius 12 where `x >= 99.5`",
+   "reading_a": "far_layer = (f*c, f) with f = clamp(r - 1, 0, 1) = 1 and radii = (f*r, 0, 0, 0) = 12 inside the region, zero elsewhere (a field independent of lod).",
+   "reading_b": "far_layer already normalised, or radii.x = r without the premultiplied f; the ticket gives no recipe for the analytic accessors (the same C.w, ρ = q.x / C.w arithmetic works for either only when f = 1)."
+  },
+  {
+   "quote": "Mutants ... `MUTANTS` is that tuple; any other name raises ValueError. ... test_20_mutants_change_only_their_target: on the uniform far field, `dof-unnormalised` ... 0.909091",
+   "reading_a": "only dof-unnormalised is tested; coc-sign, dof-radius-quantise, dof-depth-jitter and the three others are first exercised by rehearse (Step 5) or not at all (coc-sign and dof-radius-quantise are in no gate row of the table): a wrongly implemented one passes the 11 tests.",
+   "reading_b": "the section-F corruption literals (COC_SIGN -12.693859, RADIUS_QUANTISE 12 / -24, RADIUS_HALF lod drop 1.858704 -> 0.858704, FAR_BLEED farLayer.w 0.75) are meant to be tested too, but no test of the JSON block lists them and Step 3/4 text names only the kernel and table literals."
+  },
+  {
+   "quote": "test_20_ideal_point_is_a_uniform_disc ... within 0.03 of 8.975914 / Stop if: the rms radius is outside the bound 0.0278",
+   "reading_a": "the test tolerance is 0.03 and the Stop if is 0.0278 (the second-moment bound): a value between them passes the test but triggers the stop.",
+   "reading_b": "0.0278 is the bound on sqrt(R^2/2+0.5) - R/sqrt(2) of the second moment while the test compares the rms itself; the two numbers measure the same thing and the writer must choose one."
+  },
+  {
+   "quote": "Step 1: `jitter_sequence` and `layers_from_fixture` return `[]` ... red 7: `sample_table(3).shape` is (1, 4)",
+   "reading_a": "each test asserts the shape/count first, in the order the Red paragraph lists, so no stub is indexed beyond its size.",
+   "reading_b": "test 7 builds accessors whose sample(m) takes row m of the (1, 4) stub table; if the writer calls the gather before asserting the table shape, row 1..48 raises IndexError (BROKEN, not FAIL). The ticket lists the intended first assertion but does not order the statements inside the test."
+  },
+  {
+   "quote": "ROI_NEAR_STRIPES = (456, 604, 480, 1016): the last three stripe periods ... before its border; DOF-4 near stripe_contrast",
+   "reading_a": "a correct stage gives a constant colour there (near blur colour is normalised by its alpha, mean of the stripes 1.0625, alpha 1 from the nearWeight) so the contrast is ~0 and dof-near-bleed (alpha = nb.w < 1 within 25 px of x = 480) shows the stripes: sound.",
+   "reading_b": "the region sits on the border with the grey in-focus cell, and the correct output is not constant if the half-resolution near alpha is below 1 there, adding a gradient that stripe_contrast (no detrending) counts as contrast: the ticket does not argue the correct value is small, only Step 5 will show. (Not rerun.)"
+  }
+ ],
+ "q6_not_doing": [
+  "No C++, no MSL, no change to src/ or shaders/ (ticket 22/25 own the kernel and the lookup); the module copies the formulas of the Appendix, never reads a C++ header.",
+  "No re-implementation of fixtures or of read_pfm/write_pfm: import them (rule R4).",
+  "No rehearsal of DOF-2, DOF-3, DOF-6, DOF-9 and no runner, no `evaluate_chart_energy` (ticket 27); no thresholds typed in any ticket before step 5.",
+  "No change to the rule margin_ok, to the model or to ROI_ENERGY to make a MARGIN line go away; I report it.",
+  "No choice of the sample count n from the `noise` table (ticket 27 chooses it); no ctest/cmake edits besides tests/f17/20.cmake; no commit of numbers other than the four records unchanged.",
+  "No unittest; no use of tools/f17_fixtures.py inside the tests."
+ ],
+ "q7_stops": [
+  "{NPY} cannot import numpy.",
+  "The step-1 run prints a BROKEN line or a traceback, or any count other than FAILED 11; later steps print a count other than FAILED 6 / FAILED 3 / OK.",
+  "rms radius outside the bound 0.0278 of 8.975914, or the edge value differs from 0.189220 by more than 1e-6.",
+  "A literal of section F is not reproduced by the model written from sections A to E (report both values, change neither).",
+  "A mutant changes a result when mutant=None.",
+  "rehearse prints MARGIN <gate> [<row>] (report the record; DOF-7 likely, DOF-5 would be a finding on half resolution / the mip chain).",
+  "tools/f17_fixtures.py has no focus-chart or the chart differs from the regions (far point not brightest in ROI_FAR_POINT, cell (1,0) not (2,0,0), stripes of cell (0,1) not period 8).",
+  "One `algorithm` call on the chart takes more than five minutes (report the time)."
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: the seven files of owns.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: the whole script against the stubs, FAILED 11, first test test_20_coc_radius_at_the_fixture_depths.",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": true,
+   "severity": "minor",
+   "why": "Commands match the key, but the noise line format was not stated and the load_capture read-back of step 4 had no command (the ctest name resolves through conventions \"Commands in tickets\": not a defect).",
+   "fix": "Contracts \"Ideal image\": noise prints exactly three lines `noise n <n> max_abs <e>` (repr); Step 4 Green: the fifteen literals keys, the noise line form, and the read-back command `{NPY} -c \"import sys; sys.path.insert(0, 'tools'); import f17_reference_dof as m; print(m.load_capture('{OUT}/ideal.pfm').shape, m.load_capture('{OUT}/algorithm.pfm').shape)\"` -> `(108, 192, 3) (108, 192, 3)`."
+  },
+  {
+   "item": "q4[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect by the q4 rule: ticket 04 is in blocked_by and states the default lens (fov 60, sensor 0.024, f/2.8, focus 3, 1080 px target) with its one-liner (ticket 04, the lens literal 2.3304314167552147). Clarified anyway at the owner's request.",
+   "fix": "Contracts \"Lens\": the default lens fov_y_deg=60, sensor_h=0.024, f_number=2.8, focus=3.0 at height=1080 and test 1 also asserts coc_scale_px(...) = 2.3304314167552147 within 1e-12, by `python3 -I -c \"import math; h=0.024; f=h/(2*math.tan(math.radians(30))); print(repr((f/2.8)*f/(3.0-f)*1080/h))\"` -> `2.3304314167552147`."
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The folder .scratch/f17/rehearsal/ does not exist and nothing said rehearse creates it.",
+   "fix": "Contracts \"Rehearsal\": rehearse --out DIR first runs Path(DIR).mkdir(parents=True, exist_ok=True); Step 5 Do: \"the command creates the folder\"."
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The output formats of noise and literals were not stated; ticket 22 compares with literals.",
+   "fix": "noise: three lines `noise n <n> max_abs <e>`; literals: one JSON object (json.dumps indent=1), fifteen keys in a fixed order (radius ... lookup_widths), each a flat float64 list in the order the bullet types its values."
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "ideal(layers, lens, height, n) used one word for the lens scale and the image size: with the 64-line scale the 64 x 64 and 128 x 64 literals (R = 12.693859) cannot hold.",
+   "fix": "Signature ideal(layers, lens, n, scale_height=1080, ...): image size from the layer arrays, radius from coc_scale_px(**lens, height=scale_height); the point and edge tests call ideal(layers, LENS, 1024) with the default (64-line scale would give 0.7522286887473534 px, quoted command); the CLI passes scale_height=H."
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "The DOF-7 scene never named its lens scale; at 256 lines the radii are +-3.0089 px, the step 6.0178 < 8, L = 0 and misclassified_width divides by zero.",
+   "fix": "DOF-7 paragraph: radius_from_depth(depth, coc_scale_px(**LENS, height=1080), LENS[\"focus\"], NEAR_PLANE, MAX_RADIUS, 256, 256, jitter=j, mutant=...), native radius likewise, radii +-12.693859122611588 (quoted command and output for both scales); misclassified_width and flicker_width `assert L > 0, \"radius_native has no depth edge\"`."
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Only a per-call stop existed; no bound for the whole rehearse.",
+   "fix": "Contracts \"Run time of rehearse\" (rule R10 safety bound): the reduced model took real 25.75 s (2026-12-20, load average near 20); 7 calls 180.25 s, three times 540.75 s (`python3 -I -c \"t=25.75; print(7*t, 3*7*t)\"`); bound 600 s in Step 5 Do and Stop if, and in the answer key."
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The dof5_model script lived only in cold-read r1, which a writer does not read; tools was an unexplained argument.",
+   "fix": "New \"## Appendix - Reduced DOF-5 model\" with the script verbatim (checked byte-identical) and its four printed lines, rerun on 2026-12-20 with the same output; the argument is the folder holding f17_fixtures.py; stated that step 5 replaces it and that it is evidence for the region only."
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: every literal case using analytic accessors has radius 12 or 2, so f = dofFarWeight = 1 and both readings give the same values; rehearse uses texture accessors. Clarified anyway.",
+   "fix": "Contracts \"Algorithm model\": analytic accessors return what kernel 1 writes for a uniform block: far_layer (f*c, f), near_layer (n*c, n), radii (f*max(r,0), n*max(-r,0), 0, 0), independent of lod."
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "Only dof-unnormalised had a literal test; coc-sign and dof-radius-quantise are in no rehearsal row, so a wrong implementation passed every check.",
+   "fix": "Step 4: test_20_mutants_change_only_their_target also asserts coc-sign (-12.693859), dof-radius-quantise (12, -24), dof-radius-half (lod 1.858704 -> 0.858704), dof-far-bleed (farLayer.w 0.75 vs 0.5), dof-depth-jitter (texel 7 vs 6) through public functions; Contracts \"Mutant coverage\": dof-near-bleed only through the DOF-4 near margin line, the five rehearsal mutants also through the margin lines. Still eleven tests; the first numeric assertion (0.909091) unchanged, so the stub and the named mutant still fail it."
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The test tolerance 0.03 had no command and disagreed with the stop bound 0.0278.",
+   "fix": "Step 2 test and Stop if both use R/sqrt(2) - 1e-9 <= rms <= R/sqrt(2) + 0.027809237800187958 (the quoted bound of Contracts)."
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: the ticket excludes reading b: \"Every test asserts on a type, shape, key set or count first, then on the numbers, so that it fails by assertion against the stubs of step 1\" (Contracts, Test script), and red 7 names sample_table(3).shape as the first assertion.",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "Not a defect: both readings give the same code and the same test; the size of the correct stripe contrast is what step 5 measures, and margin_ok with its MARGIN stop decides whether the row separates.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Consistent with the ticket and the key.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "Every stop of the key is listed.",
+   "fix": null
+  }
+ ],
+ "siblings": [
+  "27: ref.ideal(point layers, ..., n) works with the new signature if \"...\" is the lens and the crops keep the default scale_height=1080; recommend 27 spells ref.ideal(layers, lens, n) with that default (not edited).",
+  "27: evaluate_coc_temporal inherits the new `assert L > 0` of misclassified_width/flicker_width (a decoded capture with no edge raises AssertionError); no edit needed, note for its writer.",
+  "22: may cite the fifteen keys of the literals JSON in its Stop if (optional, not edited).",
+  "29: no change."
+ ],
+ "verdict": "fail: 3 blocking, 6 minor fixed"
+}

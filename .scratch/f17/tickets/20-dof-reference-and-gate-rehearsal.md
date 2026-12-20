@@ -109,7 +109,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -145,6 +145,11 @@ radius. Fixture lens `LENS = dict(fov_y_deg=20, sensor_h=0.024, f_number=1.4, fo
 `python3 -c "import math; h=0.024; f=h/(2*math.tan(math.radians(10))); A=f/1.4; s=3.0; S=A*f/(s-f)*1080/h; print(repr(S), repr(S/2*(1-s/6)), repr(S/2*(1-s/2)), repr(S/2*(1-s/1.5)), repr(S/2))"`
 → scale 50.77543649044635; radius 12.693859122611588 at 6 m, −12.693859122611588 at 2 m, −25.387718245223176 at 1.5 m,
 25.387718245223176 at infinity. Why not the default lens: its scale is 2.3304314167552147 (ticket 04), a blur of one pixel.
+That default lens is `fov_y_deg=60, sensor_h=0.024, f_number=2.8, focus=3.0` at `height=1080` (ticket 04, its lens
+literal; the 60° field of view is the `--fov-y` default), and test 1 also asserts
+`coc_scale_px(fov_y_deg=60, sensor_h=0.024, f_number=2.8, focus=3.0, height=1080)` = 2.3304314167552147 within 1e-12
+(`python3 -I -c "import math; h=0.024; f=h/(2*math.tan(math.radians(30))); print(repr((f/2.8)*f/(3.0-f)*1080/h))"`
+→ `2.3304314167552147`).
 The option words of this lens are `--fov-y 20 --lens-sensor-height 24 --lens-f-number 1.4 --lens-focus-distance 3`
 (ticket 03a; the sensor height is given in millimetres); the module exports them as the list `LENS_ARGV`.
 
@@ -172,7 +177,13 @@ float64; distance 0 means infinity): one layer per distinct positive distance, i
 infinity.
 
 **Ideal image (decision D15, the model of the accumulation reference).**
-`ideal(layers, lens, height, n, max_radius=MAX_RADIUS, blades=0, rotation=0.0)`: for each sample `p = aperture(i, n, …)`
+`ideal(layers, lens, n, scale_height=1080, max_radius=MAX_RADIUS, blades=0, rotation=0.0)`. **The lens scale is not
+the image size** (cold read 20-r2): the image size is the shape of the layers' arrays, and the radius of a layer at
+distance `d` is `radius_px(coc_scale_px(**lens, height=scale_height), d, lens["focus"], max_radius)`. The default
+`scale_height` is the height of the chart the fixture lens is stated for (1920 × 1080 above), so a small test image is a
+crop of the 1080-line lens and its radii are those of the chart (12.693859122611588 at 6 m); the command line passes
+`scale_height=H`, the output height, as `algorithm` does through `coc_scale_px(height=H, …)` (section B: `cocScalePx`
+is for the output height). For each sample `p = aperture(i, n, …)`
 every layer is translated by `radius · p` pixels (its coverage and its coverage × colour, bilinear; outside the image zero,
 except the last layer, which repeats its edge), the translated layers are composited front to back, and the n images are
 averaged. A point at radius r therefore moves by `r · p`, exactly as the camera of ticket 21 moves it. Closed forms the
@@ -183,15 +194,18 @@ tests use:
   → 8.975913865025372, bound 0.027809237800187958, mutant 17.951827730050745);
 - an opaque near half plane of radius R over a uniform background covers, at distance `u · R` outside its edge, the
   fraction `0.5 − (u·sqrt(1 − u²) + asin u) / π`. The test case: a 128 × 64 image, a white layer at 2 m covering the pixels
-  `x < 64` over a black last layer, n = 1024, read at pixel (70, 32), whose centre is 6.5 px outside the edge. The value of
+  `x < 64` over a black last layer, `ideal(layers, LENS, 1024)` (n = 1024, the default `scale_height` 1080, so
+  R = 12.693859122611588 and not the radius of a 64-line lens), read at pixel (70, 32), whose centre is 6.5 px outside the edge. The value of
   the 1024-sample pattern there (the bilinear translation of a step is `clamp(shift − 6, 0, 1)`) and the closed form, by
   `python3 -I -c "import math; R=12.693859122611588; n=1024; c=sum(min(1.0,max(0.0,-R*math.sqrt((i+.5)/n)*math.cos(2*math.pi*((i*2654435769%2**32>>8)/2**24))-6.0)) for i in range(n))/n; u=6.5/R; print(c, 0.5-(u*math.sqrt(1-u*u)+math.asin(u))/math.pi)"`
   → `0.1892200087779462 0.1888798543348243`. The test compares the image value with 0.189220 within 1e-6 (the pattern is
   deterministic) and with the closed form within 0.002.
 - **Open item F11 — how far the n-sample pattern is from the closed form is never typed.** The subcommand `noise` prints,
   for n = 64, 256 and 1024, the largest `|pattern − closed form|` of that edge profile over the pixels −14 … +13 from the
-  edge:
-  **open:`{NPY} tools/f17_reference_dof.py noise`**. The table is information for the reader of a record (how far an
+  edge (the test case above: R = 12.693859122611588, the pattern value computed as in the quoted one-liner):
+  **open:`{NPY} tools/f17_reference_dof.py noise`**. Output: exactly three lines, n ascending, each
+  `noise n <n> max_abs <e>` with `<n>` an integer and `<e>` printed with `repr` (for example the shape
+  `noise n 64 max_abs <e>`); nothing else on stdout, exit 0. The table is information for the reader of a record (how far an
   n-sample reference can be from the exact image at an edge); it does not choose the sample count. Ticket 27 chooses n
   by its own rule: the first of 64 and 256 for which every row of its records passes `margin_ok`
   (`rehearse-scenes`). The drafting values that an earlier version of this ticket typed came
@@ -203,7 +217,10 @@ decomposition as the header so that the kernel literals can be replayed:
 - `sample_table(rings, blades=0, rotation=0.0)` → array (M, 4) of `(x, y, t, area)` (section C of the appendix).
 - `gather_far(layers, hx, hy, rings, mutant=None)` and `gather_near(layers, hx, hy, tile_radius, rings, mutant=None)`
   (section E of the appendix, kernels 5 and 6) take an accessor object with the methods `far_layer(x, y, lod)`, `near_layer(x, y, lod)`,
-  `radii(x, y, lod)` and `sample(m)`; the tests pass analytic accessors, `algorithm` passes texture accessors (trilinear,
+  `radii(x, y, lod)` and `sample(m)`; the tests pass analytic accessors (each region of colour `c` and radius `r` returns,
+  at any `lod`, what the prefilter of section E, kernel 1, writes for a uniform block of that region: `far_layer` =
+  `(f·c, f)`, `near_layer` = `(n·c, n)`, `radii` = `(f·max(r, 0), n·max(−r, 0), 0, 0)` with `f = dofFarWeight(r)`,
+  `n = dofNearWeight(r)`; outside every region zero), `algorithm` passes texture accessors (trilinear,
   zero border, over the box mip chain on the padded size, defined below). Shapes: `hx` and `hy` are integer numpy
   arrays of one shape (Python ints are accepted as 0-d), `tile_radius` an array of that shape or a scalar, `rings` an
   int; the three layer methods receive float64 arrays `x`, `y`, `lod` of that shape and return float64 arrays of that
@@ -277,9 +294,10 @@ decomposition as the header so that the kernel literals can be replayed:
   `max_k |D_k − E_k| / mean_roi(reference_k)`.
 - `misclassified_width(radius_frames, radius_native, threshold_px=1.0)`: the mean over the frames of the number of pixels
   with `|radius − radius_native| > threshold_px`, divided by the edge length L = the number of horizontally or vertically
-  adjacent pixel pairs of `radius_native` that differ by more than 8 px.
+  adjacent pixel pairs of `radius_native` that differ by more than 8 px. Guard: `assert L > 0, "radius_native has no
+  depth edge"` before the division (cold read 20-r2: a scene whose radii differ by 8 px or less has no edge to measure).
 - `flicker_width(radius_frames, radius_native)`: the number of pixels whose radius differs by more than 8 px between at
-  least two frames, divided by the same L.
+  least two frames, divided by the same L (the same guard).
 
 Literals of the metric test (built by the test, no fixture):
 - `rms_radius`: a 33 × 33 zero image with 1 at the pixels (13, 12), (19, 12), (13, 20), (19, 20), centre (16.5, 16.5), the
@@ -341,7 +359,9 @@ away from the cell borders and from the image border, more than twice the larges
   `200 230 281 311 962 1024 476 456 604 1016`; `python3 -c "print(0, 0, 1920, 540-64, (540//32)*32, (540//32)*32-32)"` →
   `0 0 1920 476 512 480`.)
 
-**Rehearsal (method rule M2).** `rehearse --out DIR` builds `fx = fixture("focus-chart", 1920, 1080)` (ticket 08d),
+**Rehearsal (method rule M2).** `rehearse --out DIR` first creates `DIR` with its parents
+(`Path(DIR).mkdir(parents=True, exist_ok=True)`; `.scratch/f17/rehearsal/` does not exist before the first run), then
+builds `fx = fixture("focus-chart", 1920, 1080)` (ticket 08d),
 `scene = fx["color"]`, `radius = radius_from_depth(fx["depth"], …)` with `LENS`, and three kinds of result: `v` = the model
 with exact storage, `h` = with half storage (a correct RGBA16Float implementation), `m` = the named mutant with half
 storage, and `hq` = half storage with `weights='q8'` (a correct implementation on a sampler with 8-bit weights). For a
@@ -361,11 +381,15 @@ item F9 and is not assumed).
 `disc_error(h.out, (240.5, 270.5), 12.693859122611588, ROI_FAR_POINT)` of the far point is printed on its own line after
 the two DOF-1 rows, without a threshold. Why DOF-5 sums `ROI_ENERGY` and not the image (cold read 20-r1, resolution
 `dof5_resolution` of `.scratch/f17/cold-read/20-r1.json`): a reduced full-resolution numpy model of kernels 5 to 7 on the
-chart (no half resolution, no mip chain; its lines are the key `dof5_model` of that file, run as
-`uv run --offline --no-project --with numpy python -I <that script> tools`) printed, over the whole image,
+chart (no half resolution, no mip chain; the script is the appendix "Reduced DOF-5 model" at the end of this ticket,
+whose first argument is the folder that holds `f17_fixtures.py`; saved as `{OUT}/dof5_model.py` it runs as
+`{NPY} {OUT}/dof5_model.py tools` from the worktree root) printed, over the whole image,
 `value 0.004392994323611177 control 0.017281623554907033 control/value 3.9339052777789627 margin_ok False`, and over
 `ROI_ENERGY` (its line `top-row y<476`) `value 0.00013455452623012398 control 0.0588376187720121 margin_ok True`, a
-ratio of 437.2771427353112 (`python3 -I -c "print(0.0588376187720121/0.00013455452623012398)"`): the whole-image error
+ratio of 437.2771427353112 (`python3 -I -c "print(0.0588376187720121/0.00013455452623012398)"`; rerun on 2026-12-20
+with `uv run --offline --no-project --with numpy python -I`, the same four lines). That model is evidence for the region
+only, not for the half-resolution mip-chain model `algorithm`: step 5's rehearsal replaces it, and the writer does not
+need to rerun it. The whole-image error
 is the near cells composited over their neighbours (an occlusion, not a loss of the far gather), which the mutant
 `dof-unnormalised` does not touch. The same region is used by ticket 27 (`evaluate_chart_energy`) and ticket 29 (gate
 DOF-5). For the `twin` row `M(v)` is 0, so its
@@ -380,8 +404,15 @@ rehearsed on a synthetic scene built here: a 256 × 256 output image whose dista
 `(x + 0.5 − 128) + (y + 0.5 − 128) / 16 + offset < 0` and 6 m elsewhere (a depth edge of slope 1 : 16, which crosses every
 sub-pixel phase), render scale 0.75 (a 192 × 192 depth image), the 16 jitters of `jitter_sequence()`: the depth texel
 (tx, ty) of a frame with jitter j holds the distance at the output position `((tx + 0.5 − j.x) / 0.75, (ty + 0.5 − j.y) /
-0.75)`. `W(offset, mutant)` = `misclassified_width` of the 16 radius images of `radius_from_depth` against the radius
-computed per output pixel. Record: `value = W(0, None)`, `control_value = W(0, "dof-depth-jitter")`,
+0.75)`. **Lens of this scene (cold read 20-r2):** the 1080-line scale of the chart, not one of 256 lines: every radius
+is `radius_from_depth(depth, coc_scale_px(**LENS, height=1080), LENS["focus"], NEAR_PLANE, MAX_RADIUS, 256, 256,
+jitter=j, mutant=…)` with `depth = NEAR_PLANE / distance`, and the native radius of an output pixel is the same
+`dofCocRadius` of the depth at its centre, so the two sides are −12.693859122611588 and +12.693859122611588 px, a
+step of 25.387718245223176 px > 8 and L > 0; with the 256-line scale they would be ±3.0089147549894135 px, a step of
+6.017829509978827 px, L = 0 and the guard of `misclassified_width` fails
+(`python3 -I -c "S=50.77543649044635; f=lambda s,z: 0.5*s*(1-3.0/z); s256=S*256/1080; print(f(S,2), f(S,6), f(S,6)-f(S,2), f(s256,2), f(s256,6), f(s256,6)-f(s256,2))"`
+→ `-12.693859122611588 12.693859122611588 25.387718245223176 -3.0089147549894135 3.0089147549894135 6.017829509978827`).
+`W(offset, mutant)` = `misclassified_width` of the 16 radius images of `radius_from_depth` against that native radius. Record: `value = W(0, None)`, `control_value = W(0, "dof-depth-jitter")`,
 `noise = max(|W(1/3, None) − W(0, None)|, |W(2/3, None) − W(0, None)|, 2^−24)`, written with `bound=True`. `flicker_width` of the same frames is printed without a threshold (declared
 limit A2 of ticket 25).
 
@@ -394,10 +425,27 @@ printed with `repr`. The command exits 1 with the line `MARGIN <gate> <row>` (`M
 and the mutant at least three times T; DOF-7: both gaps to the threshold at least three times the noise). Every number of the four records is `open:` until step 5 runs the command; no value
 is typed in any ticket before.
 
+**Mutant coverage (cold read 20-r2).** `test_20_mutants_change_only_their_target` checks six of the seven mutants
+against the corruption literals of sections F and G (`dof-unnormalised`, `coc-sign`, `dof-radius-quantise`,
+`dof-radius-half`, `dof-far-bleed`, `dof-depth-jitter`; step 4 lists the calls). `dof-near-bleed` has no literal
+reachable through a public function (kernel 7 is not exported), so it is checked only by the margin line of row
+DOF-4 `near` in step 5; the five mutants of the rehearsal table and of DOF-7 are checked a second time there: a mutant
+that changes nothing gives `control_value` ≈ `value`, `margin_ok` false and a `MARGIN` line, a stop.
+
+**Run time of `rehearse` (rule R10: a safety bound, not a measured threshold).** It makes seven full-chart `algorithm`
+calls (`v`, `h`, `hq` and the mutants `dof-radius-half`, `dof-far-bleed`, `dof-near-bleed`, `dof-unnormalised`; DOF-7
+calls only `radius_from_depth`). One call of the reduced model of the appendix, which does the same per-sample work
+(49 taps of full-resolution bilinear reads instead of 49 taps of half-resolution trilinear reads of two textures),
+took 25.75 s on 2026-12-20 on the M5 Max at a load average near 20 (`/usr/bin/time -p uv run --offline --no-project
+--with numpy python -I <the appendix script> tools` → `real 25.75`); seven are 180.25 s and three times that is
+540.75 s (`python3 -I -c "t=25.75; print(7*t, 3*7*t)"` → `180.25 540.75`). The bound of the step-5 command is
+therefore 600 s (the R10 default, the next round value above): a run that has not finished by then is a stop.
+
 Command line (`argparse`; a usage error exits 2; no other ticket starts `ideal` or `algorithm`, ticket 27 imports the
 functions):
 - `ideal --fixture NAME [--size WxH] --n N [--blades B] [--rotation-deg D] OUT.pfm`: `fx = fixture(NAME, W, H)` (default
-  size 1920x1080), `ideal(layers_from_fixture(fx), LENS, H, N, blades=B, rotation=math.radians(D))`, written with
+  size 1920x1080), `ideal(layers_from_fixture(fx), LENS, N, scale_height=H, blades=B, rotation=math.radians(D))`
+  (the lens scaled to the output height, as `algorithm` below), written with
   `write_pfm` of `tools/f12_reference.py`. It reads no PFM: a capture carries no distance, so the layers come from the
   fixture.
 - `algorithm --fixture NAME [--size WxH] [--rings K] [--blades B] [--rotation-deg D] [--storage half|exact]
@@ -406,7 +454,13 @@ functions):
   `algorithm(fx["color"], radius, …)["out"]` written with `write_pfm`. Defaults: `RINGS`, 0 blades, rotation 0,
   `half`, `exact`, no mutant.
 - `literals` (prints as JSON the literals of sections F and G of the appendix evaluated by this model: ticket 22 compares
-  its own literals with them), `noise`, `rehearse --out DIR`.
+  its own literals with them). Output: one JSON object (`json.dumps(obj, indent=1)`), nothing else on stdout, exit 0;
+  one key per bullet of section F and of the literal bullets of section G, in this order: `radius`, `weights`,
+  `sizes`, `ring_radii`, `table`, `prefilter`, `tiles`, `far_gather`, `near_gather`, `offset_signs`, `composite`,
+  `debug_view`, `corruptions`, `depth_texel`, `lookup_widths`; each value is a flat list of numbers, the values that
+  bullet types in the order it types them (vectors flattened component by component, mutant values included where the
+  bullet types them), computed by this model in float64 and not rounded.
+- `noise` (output format under "Ideal image"), `rehearse --out DIR`.
 
 **Test script (conventions R13 with its amendment of 2026-12-20, the stricter runner of the reference tickets, which wins
 over the default of R13).** `tools/test_f17_reference_dof.py` is a plain script; before importing `f17_reference_dof` it
@@ -736,13 +790,20 @@ Literals (each by the quoted command):
 - **Do:** Implement the lens functions, `aperture`, `layers_from_fixture`, `pinhole`, `depth_of`, `ideal`. The layer test
   builds a dict by hand: `distance = [[6, 3], [0, 1.5]]`, `color` = four distinct greys → four layers at 1.5, 3, 6, `inf`;
   each of the first three covers exactly one pixel; the last covers four and has the grey of pixel (0, 1) there and zero
-  elsewhere. The point test: 64 × 64, a unit impulse at pixel (32, 32) on a layer at 6 m over a black last layer, n = 1024:
-  `rms_radius` is not implemented yet, so the test computes the second moment itself, within 0.03 of 8.975914. Before
+  elsewhere. The point test: 64 × 64, a unit impulse at pixel (32, 32) on a layer at 6 m over a black last layer,
+  `ideal(layers, LENS, 1024)` (n = 1024 and the default `scale_height` 1080 of Contracts: the 64-pixel image is a crop of
+  the 1080-line lens, R = 12.693859122611588; `scale_height=64` would give 0.7522286887473534 px by
+  `python3 -I -c "S=50.77543649044635; print(0.5*S*64/1080*(1-3.0/6))"`):
+  `rms_radius` is not implemented yet, so the test computes the second moment about the impulse centre (32.5, 32.5)
+  itself and asserts `R / sqrt(2) − 1e-9 ≤ rms ≤ R / sqrt(2) + 0.027809237800187958`, the closed form and its bilinear
+  bound of Contracts (8.975913865025372 and 0.027809237800187958 by the command quoted there; the bilinear translation
+  keeps each point's mean and only adds a non-negative second moment, so the lower end is exact). Before
   the moment it asserts the shape (64, 64, 3) and that the total of the channel mean is 1 within 1e-9 (the translated
   impulse stays inside the image and the last layer is black, so `ideal` keeps its energy; against the zero stub this
   fails by assertion, not by a division by zero).
 - **Green:** the run ends with `FAILED 6` (tests 1 to 5 of the JSON block pass).
-- **Stop if:** the rms radius is outside the bound 0.0278 with the pattern implemented as written, or the edge value
+- **Stop if:** the rms radius is outside `[R / sqrt(2) − 1e-9, R / sqrt(2) + 0.027809237800187958]` (the test's own bound)
+  with the pattern implemented as written, or the edge value
   differs from 0.189220 by more than 1e-6 (the closed form or the pattern of this ticket is wrong: report the value).
 
 ### Step 3 — Algorithm model
@@ -764,19 +825,39 @@ Literals (each by the quoted command):
 ### Step 4 — Mutants, metrics, records, command line
 - **Do:** Implement the seven mutants, the metrics, `record`, `load_capture` and the subcommands `ideal`, `algorithm`,
   `literals`, `noise`. `test_20_mutants_change_only_their_target`: on the uniform far field, `energy_ratio` of
-  `dof-unnormalised` over the interior is 0.909091 (1 / 1.1) within 1e-6, `mutant=None` after a mutant call still returns
-  the input, and an unknown mutant name raises `ValueError`.
+  `dof-unnormalised` over the interior is 0.909091 (1 / 1.1) within 1e-6 (the first numeric assertion, unchanged),
+  `mutant=None` after a mutant call still returns the input, and an unknown mutant name raises `ValueError`. Then the
+  corruption literals of sections F and G (cold read 20-r2; each also asserted without the mutant, with `S =
+  coc_scale_px(**LENS, height=1080)` and `rd(z, m)` = `radius_from_depth(numpy.full((1, 1), NEAR_PLANE / z), S,
+  LENS["focus"], NEAR_PLANE, MAX_RADIUS, 1, 1, mutant=m)[0, 0]`, a 1 × 1 depth read at texel 0):
+  - `coc-sign`: `rd(6.0, "coc-sign")` = −12.693859 and `rd(6.0, None)` = 12.693859, within 2e-5;
+  - `dof-radius-quantise`: `rd(6.0, …)` = 12 and `rd(1.5, …)` = −24, within 2e-5 (`rd(1.5, None)` = −25.387718);
+  - `dof-radius-half`: `gather_far` at `hx = hy = 8` over the analytic uniform far field of colour (0.2, 0.4, 0.8) and
+    radius 25.387718245223176, whose accessor records the last `lod` its `far_layer` receives: 1.858704 without the
+    mutant, 0.858704 with it, within 1e-5;
+  - `dof-far-bleed`: `algorithm(scene, radius, storage="exact", mutant=…)["far_layer"][0, 0, 3]` on the 2 × 2 prefilter
+    block of section F (`radius = [[3, 3], [0, −3]]`, rows top first; `scene[0, 0] = scene[0, 1] = (1, 0, 0)`,
+    `scene[1, 0] = (0, 1, 0)`, `scene[1, 1] = (0, 0, 1)`): 0.75 with the mutant, 0.5 without, within 1e-12;
+  - `dof-depth-jitter`: `depth_texel(numpy.array([10]), 2 / 3, −0.25, 64, mutant=…)` = `[7]` with the mutant, `[6]`
+    without (section G, first literal: `6 7` by
+    `python3 -I -c "import math; print(math.floor((10+.5)*(2/3)+(-0.25)), math.floor((10+.5)*(2/3)))"`).
+  `dof-near-bleed` is left to the margin line of DOF-4 `near` (Contracts, "Mutant coverage"). The test count stays
+  eleven.
 - **Green:** `{NPY} tools/test_f17_reference_dof.py` prints `OK` (11 tests); `{NPY} tools/f17_reference_dof.py literals`
-  prints one JSON object and exits 0; `{NPY} tools/f17_reference_dof.py noise` prints three lines, one per n;
+  prints one JSON object with the fifteen keys of Contracts, in their order, and exits 0;
+  `{NPY} tools/f17_reference_dof.py noise` prints three lines `noise n <n> max_abs <e>`, n = 64, 256, 1024;
   `{NPY} tools/f17_reference_dof.py ideal --fixture focus-chart --size 192x108 --n 4 {OUT}/ideal.pfm` and
   `{NPY} tools/f17_reference_dof.py algorithm --fixture focus-chart --size 192x108 {OUT}/algorithm.pfm` each exit 0
-  and write a PFM that `load_capture` reads back with shape (108, 192, 3).
+  and write a PFM that `load_capture` reads back with shape (108, 192, 3):
+  `{NPY} -c "import sys; sys.path.insert(0, 'tools'); import f17_reference_dof as m; print(m.load_capture('{OUT}/ideal.pfm').shape, m.load_capture('{OUT}/algorithm.pfm').shape)"`
+  from the worktree root prints `(108, 192, 3) (108, 192, 3)`.
 - **Stop if:** a mutant changes a result when `mutant=None`.
 
 ### Step 5 — Rehearse DOF-1, DOF-4, DOF-5, DOF-7
 - **Do:** Implement `rehearse` as in Contracts, run
-  `{NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal` and commit the four records unchanged, with the
-  printed lines and the three lines of `noise` in the completion note.
+  `{NPY} tools/f17_reference_dof.py rehearse --out .scratch/f17/rehearsal` with a time limit of 600 s (Contracts, "Run
+  time of `rehearse`"; the command creates the folder) and commit the four records unchanged, with the printed lines, the
+  run time and the three lines of `noise` in the completion note.
 - **Green:** exit 0; the eight lines of Contracts (six row lines: two of DOF-1, two of DOF-4, DOF-5, DOF-7; the two
   information lines `DOF-1 disc_error` and `DOF-7 flicker_width`); no `MARGIN` line.
 - **Stop if:** the command prints `MARGIN <gate> <row>` or `MARGIN <gate>` (that row cannot separate its control from a
@@ -785,8 +866,8 @@ Literals (each by the quoted command):
   table of Contracts, so a `MARGIN DOF-5` means the half resolution or the mip chain loses energy there, a finding to
   report); or `tools/f17_fixtures.py` has no `focus-chart`, or its chart differs from the regions of Contracts (the far
   point is not the brightest pixel of `ROI_FAR_POINT`, cell (1, 0) is not (2, 0, 0), the stripes of cell (0, 1) do not have
-  a period of 8: name the difference); or one `algorithm` call on the chart takes more than five minutes (report the time:
-  the model is then not vectorised).
+  a period of 8: name the difference); or one `algorithm` call on the chart takes more than five minutes, or the whole
+  `rehearse` run passes its 600 s limit (report the times: the model is then not vectorised).
 
 ## Done when
 ctest `f17_20_python` passes (`{NPY} tools/test_f17_reference_dof.py` → `OK`, 11 tests);
@@ -815,4 +896,97 @@ Copying the thresholds into the gates (ticket 29 when it is frozen, with ticket 
   line and a stop); the stub `record` returns the six keys.
 - Stops: numpy missing; a `BROKEN` line or a traceback in the red run; the rms bound or the edge value; a literal of the appendix not
   reproduced; a mutant that leaks; a `MARGIN` line (DOF-7 the likely one; DOF-5 sums `ROI_ENERGY`, the top row of cells,
-  because the near cells are composited over their neighbours); a chart that differs; a model that is not vectorised.
+  because the near cells are composited over their neighbours); a chart that differs; a model that is not vectorised
+  (one call over five minutes or `rehearse` over 600 s).
+- Lens scale: `ideal` takes `scale_height` (default 1080), distinct from the image size; the small test images and the
+  DOF-7 scene use the 1080-line scale (radii ±12.693859), the command line the output height.
+- Mutants: six are tested by literals in `test_20_mutants_change_only_their_target`; `dof-near-bleed` only by the
+  DOF-4 `near` margin line.
+
+## Appendix — Reduced DOF-5 model
+The script of cold read 20-r1 (key `dof5_model` of `.scratch/f17/cold-read/20-r1.json`), copied here verbatim so that
+the evidence under the table of Contracts can be rerun without that file. It is evidence, not a deliverable: no file
+of `owns` contains it, and step 5's rehearsal of the half-resolution mip-chain model replaces it. Saved as
+`{OUT}/dof5_model.py`, it runs from the worktree root as `{NPY} {OUT}/dof5_model.py tools` (its one argument is the
+folder that holds `f17_fixtures.py`); on 2026-12-20 it printed, in 25.75 s:
+```
+value 0.004392994323611177 control 0.017281623554907033 control/value 3.9339052777789627 margin_ok False
+far-region energy share 0.2390124552492549
+top-row y<476 value 0.00013455452623012398 control 0.0588376187720121 margin_ok True
+far cells only value 2.220446049250313e-16 control 0.09090909090909094 margin_ok True
+```
+```python
+# Reduced full-resolution model of kernels 5-7 (no half resolution, no mip chain) on the focus chart:
+# estimates DOF-5 value (correct) and control (dof-unnormalised). Cold read 20-r1.
+import sys, math
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import numpy as np
+from f17_fixtures import fixture
+W, H = 1920, 1080
+fx = fixture("focus-chart", W, H)
+c = fx["color"].astype(np.float64); d = fx["distance"].astype(np.float64)
+h = 0.024; f = h/(2*math.tan(math.radians(10))); S = (f/1.4)*f/(3.0-f)*H/h
+inv = np.where(d > 0, 1.0/np.where(d > 0, d, 1.0), 0.0)
+r = np.clip(0.5*S*(1-3.0*inv), -32, 32)
+K = 3
+T = [(0.0, 0.0, 0.0, 1.0)]
+for k in range(1, K+1):
+    t = math.sqrt(k*k+.25)/(K+.5)
+    for j in range(8*k):
+        th = 2*math.pi*(j+(0.5 if k % 2 == 0 else 0.0))/(8*k); T.append((t*math.cos(th), t*math.sin(th), t, 1.0))
+fw = np.clip(r-1, 0, 1); nw = np.clip(-r-1, 0, 1)
+FAR = np.concatenate([c*fw[..., None], fw[..., None], (fw*np.maximum(r, 0))[..., None]], -1)
+NEAR = np.concatenate([c*nw[..., None], nw[..., None], (nw*np.maximum(-r, 0))[..., None]], -1)
+ys, xs = np.indices((H, W)).astype(np.float64)
+def bil(A, x, y):
+    u = x-0.5; v = y-0.5; i0 = np.floor(u).astype(int); j0 = np.floor(v).astype(int); a = u-i0; b = v-j0
+    out = np.zeros(x.shape+(A.shape[-1],))
+    for di, dj, wt in ((0, 0, (1-a)*(1-b)), (1, 0, a*(1-b)), (0, 1, (1-a)*b), (1, 1, a*b)):
+        ii = i0+di; jj = j0+dj; ok = (ii >= 0) & (ii < W) & (jj >= 0) & (jj < H)
+        out += np.where(ok[..., None], A[np.clip(jj, 0, H-1), np.clip(ii, 0, W-1)], 0.0)*wt[..., None]
+    return out
+cx = xs+0.5; cy = ys+0.5
+R = np.where(fw > 1e-6, FAR[..., 4]/np.maximum(fw, 1e-30), 0.0)
+fs = np.zeros((H, W, 4))
+for sx, sy, st, sa in T:
+    C = bil(FAR, cx-R*sx, cy-R*sy)
+    rho = np.where(C[..., 3] > 1e-6, C[..., 4]/np.maximum(C[..., 3], 1e-30), 0.0)
+    cov = np.clip(rho-R*st+1, 0, 1); w = sa*cov/np.maximum(rho, 1)**2
+    fs += C[..., :4]*w[..., None]
+valid = (fw > 1e-6) & (fs[..., 3] > 0)
+far = np.where(valid[..., None], fs[..., :3]/np.where(fs[..., 3:4] > 0, fs[..., 3:4], 1), 0.0)
+neg = np.where(-r > 1, -r, 0.0)
+TS = 32; tw, th_ = (W+TS-1)//TS, (H+TS-1)//TS
+tiles = np.zeros((th_, tw))
+for ty in range(th_):
+    for tx in range(tw):
+        tiles[ty, tx] = neg[ty*TS:(ty+1)*TS, tx*TS:(tx+1)*TS].max()
+pad = np.pad(tiles, 1)
+dil = np.max([pad[1+j:1+j+th_, 1+i:1+i+tw] for j in (-1, 0, 1) for i in (-1, 0, 1)], axis=0)
+RN = dil[(ys//TS).astype(int), (xs//TS).astype(int)]
+ns = np.zeros((H, W, 4)); area = 0.0
+for sx, sy, st, sa in T:
+    C = bil(NEAR, cx+RN*sx, cy+RN*sy)
+    rho = np.where(C[..., 3] > 1e-6, C[..., 4]/np.maximum(C[..., 3], 1e-30), 0.0)
+    cov = np.clip(rho-RN*st+1, 0, 1); w = sa*cov*RN**2/np.maximum(rho, 1)**2
+    ns += C[..., :4]*w[..., None]; area += sa
+on = RN > 1
+araw = ns[..., 3]/area
+nb_a = np.where(on, np.minimum(araw, 1), 0.0)
+nb_c = np.where(on[..., None], ns[..., :3]/(area*np.maximum(araw, 1))[..., None], 0.0)
+def composite(farc):
+    F = np.where(valid, fw, 0.0)
+    base = c*(1-F[..., None]) + farc*F[..., None]
+    al = np.where(nb_a > 1e-6, np.maximum(nb_a, nw), 0.0)
+    nc = np.where(nb_a[..., None] > 1e-6, nb_c/np.where(nb_a > 1e-6, nb_a, 1)[..., None], 0.0)
+    return base*(1-al[..., None]) + nc*al[..., None]
+out = composite(far); mut = composite(far/1.1)
+v = abs(out.sum()/c.sum()-1); m = abs(mut.sum()/c.sum()-1)
+print("value", v, "control", m, "control/value", m/v, "margin_ok", m >= 9*v)
+print("far-region energy share", (c*(fw[..., None] > 0)).sum()/c.sum())
+for name, (x0, y0, x1, y1) in (("top-row y<476", (0, 0, 1920, 476)), ("far cells only", (0, 0, 480, 476))):
+    sl = (slice(y0, y1), slice(x0, x1))
+    v2 = abs(out[sl].sum()/c[sl].sum()-1); m2 = abs(mut[sl].sum()/c[sl].sum()-1)
+    print(name, "value", v2, "control", m2, "margin_ok", m2 >= 9*v2)
+```
