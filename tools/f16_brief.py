@@ -21,8 +21,8 @@ A brief is `.scratch/f16/briefs/<id>.md`: free text for the writer plus exactly 
 
 Reading from the phase branch (`--from-phase ID`) is how the binding checks read a brief: never from a writer's slot.
 
-  python3 -I tools/f16_brief.py validate FILE|--from-phase ID [--repo DIR]
-  python3 -I tools/f16_brief.py get KEY FILE|--from-phase ID [--repo DIR]   # prints the JSON value of KEY
+  python3 -I tools/f16_brief.py validate FILE|--from-phase ID [--repo DIR] [--phase NAME]
+  python3 -I tools/f16_brief.py get KEY FILE|--from-phase ID [--repo DIR] [--phase NAME] # prints the JSON value of KEY
   python3 -I tools/f16_brief.py --self-test
 """
 import argparse
@@ -32,7 +32,7 @@ import subprocess
 import sys
 
 FENCE = re.compile(r'^```json f16-brief[ \t]*\n(.*?)^```[ \t]*$', re.S | re.M)
-TICKET = re.compile(r'^(B0|\d\d[a-c]?\d?)$')
+TICKET = re.compile(r'^(B0|\d\d[a-z]?\d?)$')
 SHA = re.compile(r'^[0-9a-f]{40}$')
 LINES = re.compile(r'^\d+(-\d+)?$')
 KNOWN = {'ticket', 'wave', 'base', 'allow', 'allow_section', 'allow_test_change', 'deferred_to_merge', 'base_red', 'red',
@@ -156,8 +156,8 @@ def parse_text(text):
     return validate(brief)
 
 
-def read_from_phase(ticket, repo='.', branch='phase/f16'):
-    path = f'{branch}:.scratch/f16/briefs/{ticket}.md'
+def read_from_phase(ticket, repo='.', branch='phase/f16', phase='f16'):
+    path = f'{branch}:.scratch/{phase}/briefs/{ticket}.md'
     result = subprocess.run(['git', '-C', repo, 'show', path], capture_output=True, text=True)
     if result.returncode != 0:
         raise BriefError(f'cannot read {path}: {result.stderr.strip()}')
@@ -212,6 +212,7 @@ def main():
     parser.add_argument('rest', nargs='*')
     parser.add_argument('--from-phase', metavar='ID')
     parser.add_argument('--repo', default='.')
+    parser.add_argument('--phase', default='f16', metavar='NAME', help='with --from-phase: read phase/NAME:.scratch/NAME/briefs/ID.md')
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -220,7 +221,7 @@ def main():
         key = args.rest[0] if args.action == 'get' and args.rest else None
         files = args.rest[1:] if args.action == 'get' else args.rest
         if args.from_phase:
-            brief = read_from_phase(args.from_phase, args.repo)
+            brief = read_from_phase(args.from_phase, args.repo, f'phase/{args.phase}', args.phase)
         elif len(files) == 1:
             brief = parse_text(open(files[0], encoding='utf-8').read())
         else:
