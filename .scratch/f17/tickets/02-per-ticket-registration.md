@@ -84,7 +84,7 @@
   }
  ],
  "gates": [],
- "state": "frozen"
+ "state": "merged"
 }
 ```
 

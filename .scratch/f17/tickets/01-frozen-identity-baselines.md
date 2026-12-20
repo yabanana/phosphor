@@ -154,7 +154,7 @@
    "level": "L3",
    "metric": "tools/f17_baseline.py verify over the frozen binaries, the two reference folders and the capture folder: the numbers of MISMATCH, MISSING and EXTRA lines. The row re-checks the manifest only; the A/A rerun (0 differing captures) is established once by step 5 before the manifest is written and recorded in the report of this ticket, not re-run by this row",
    "threshold": "0 mismatched, 0 missing, 0 extra; the number of files verified is open:the count that tools/f17_baseline.py write prints on the device",
-   "control": "verify --flip-bit: bit 0 of the last byte of the first listed .pfm file is inverted in memory and that entry is checked; it must print MISMATCH and exit 1 (exit 0 with 'control not detected' means the manifest check cannot fail)",
+   "control": "verify --flip-bit: bit 0 of the last byte of the first non-empty .pfm entry of the manifest's files array (sorted by path) is inverted in memory and that entry alone is checked; it must print the single line MISMATCH <path> and exit 1 (exit 0 with 'control not detected' means the manifest check cannot fail)",
    "argv": ["{PY}", "tools/f17_baseline.py", "verify", "--base", "build", "--manifest", "build/f17-baseline/MANIFEST.json"],
    "expect_exit": 0,
    "expect_regex": "^baseline: [0-9]+ files verified, 0 mismatched, 0 missing, 0 extra$",
@@ -179,22 +179,31 @@ the orchestrator on the device, one GPU process at a time. The ticket owns three
 
 **The manifest tool** `tools/f17_baseline.py` (standard library only; exit 2 for a usage error):
   - `write --base DIR --manifest FILE --commit SHA PATH...`: each `PATH` is a file or a folder relative to `DIR`; a folder is
-    listed recursively. Writes `FILE` as `{"schema": "phos.f17-baseline.v1", "commit", "paths": [...], "files": [{"path",
+    listed recursively (`os.walk`, links to folders not followed; an empty folder adds no entry). A `PATH` that does not
+    exist under `DIR` is a usage error (exit 2, nothing written). `paths` stores each `PATH` after `posixpath.normpath`, in
+    the order given. Writes `FILE` as `{"schema": "phos.f17-baseline.v1", "commit", "paths": [...], "files": [{"path",
     "bytes", "sha256"}]}` with `files` sorted by `path` (POSIX separators, relative to `DIR`), never listing `FILE` itself or
     `MANIFEST.sha256`; then writes `MANIFEST.sha256` next to it with the one line `<sha256 of FILE>  MANIFEST.json` (two
     spaces: the format `shasum -a 256 -c` reads). No time and no absolute path is stored. Prints
-    `baseline: <n> files listed`. Exits 2 without writing when `FILE` exists.
+    `baseline: <n> files listed`. Exits 2 without writing when `FILE` or the `MANIFEST.sha256` beside it exists.
   - `verify --base DIR --manifest FILE [--flip-bit]`: prints `MISMATCH <path>` (bytes or sha256 differ), `MISSING <path>`,
     `EXTRA <path>` (a file inside a listed folder that the manifest does not list; the manifest file itself and the
     `MANIFEST.sha256` beside it are never `EXTRA`, wherever they lie: `write` does not list them and step 6 writes them
     into the listed folder `f17-baseline`), then
     `baseline: <n> files verified, <m> mismatched, <x> missing, <e> extra`; exit 0 only when m, x and e are 0. With
-    `--flip-bit` it reads the first listed file whose name ends in `.pfm` (the first file when there is none), inverts bit 0
-    of its last byte in memory, checks that one entry against the modified bytes, prints `MISMATCH <path>` and exits 1, or
-    prints `control not detected` and exits 0. It never writes to the baseline.
-  - `diff LEFT RIGHT --suffix .pfm`: compares by sha256 every file of `LEFT` with that suffix against the same relative path
-    in `RIGHT`; prints `DIFFERENT <path>`, `ONLY-LEFT <path>`, `ONLY-RIGHT <path>` and
-    `diff: <n> compared, <d> different, <l> only left, <r> only right`; exit 0 only when n > 0 and d, l and r are 0.
+    `--flip-bit` it picks one entry of the manifest's `files` array, in that array's order (sorted by `path`): the first
+    entry whose `bytes` is greater than 0 and whose path ends in `.pfm`, else the first entry whose `bytes` is greater than
+    0 (an empty file has no last byte and is never picked). It reads that file, inverts bit 0 of its last byte in memory,
+    checks that one entry (bytes and sha256) against the modified bytes and prints exactly one line: `MISMATCH <path>`
+    (exit 1), or `control not detected` (exit 0) when the modified bytes still match or no entry has `bytes` greater than
+    0. It checks no other entry, scans no folder for `MISSING` or `EXTRA` and prints no summary line in this mode; a picked
+    file absent on disk prints `MISSING <path>` (exit 1, and the gate's `^MISMATCH ` control regex then fails). It never
+    writes to the baseline.
+  - `diff LEFT RIGHT --suffix .pfm` (`--suffix` required): compares by sha256 every file of `LEFT` with that suffix against
+    the same relative path in `RIGHT`; prints `DIFFERENT <path>`, `ONLY-LEFT <path>`, `ONLY-RIGHT <path>` (files of
+    `RIGHT` with the suffix that `LEFT` lacks) and `diff: <n> compared, <d> different, <l> only left, <r> only right`, where
+    n counts the files present on both sides (so n = matching + d); exit 0 only when n > 0 and d, l and r are 0. A `LEFT`
+    or `RIGHT` that is not a folder is a usage error (exit 2).
   - Exit 2 for a usage error.
 
 **Folders.** `build/f17-base/` holds the four frozen binary files and, beside them, the folder
@@ -238,14 +247,41 @@ its disk term. No step of this ticket deletes, moves or rewrites those files aft
 
 ## Steps
 
-Every command is an argv list run from the root of the phase worktree. `<W>` is a detached worktree of the F16 merge commit
-on `main` (`git worktree add --detach <W> <sha>`; the sha is `open:the merge commit of F16 on main, printed by git log`).
+Every command is an argv list run from the root of the phase worktree unless it says "in `<W>`"; each is followed by its
+time limit `(limit <s> s)`, a safety bound (rule R10: not a measured threshold), taken from the F16 battery step that runs
+the same command (`tools/f16_battery.py`: `DEFAULT_TIMEOUT = 7200` for a step without its own, `TIMEOUT_9_1 = 14400`,
+`TIMEOUT_ROW18 = 28800`) or 600 s for a short command (the L2 default of rule R10).
+
+**The F16 merge commit.** It is `9d7b1f5379542b050a30fe293b6f82710169de92` (PR #33), resolved with
+`["git", "rev-parse", "9d7b1f53^{commit}"]`; it is on `origin/main` (`["git", "merge-base", "--is-ancestor",
+"9d7b1f5379542b050a30fe293b6f82710169de92", "origin/main"]` exits 0). The local branch `main` is stale (it does not contain
+this commit, 2026-12-20) and is never used. `<sha>` below means this full sha. `<W>` is the dedicated detached worktree
+`<main checkout>/.claude/worktrees/f17-base-9d7b1f53`, where `<main checkout>` is the path of the first `worktree` line of
+`["git", "worktree", "list", "--porcelain"]` (the rule `tools/f16_exact.sh` uses to find Sponza); step 2 creates it. The
+tools this ticket runs from the phase worktree are byte-identical at `<sha>` and at the phase tip of 2026-12-20
+(`["git", "diff", "--stat", "<sha>", "HEAD", "--", "tools/f16_check.py", "tools/f16_battery.py", "tools/f15_check.py",
+"tools/visual_check.sh", "tools/f16_exact.sh", "tools/f16_apple9.sh", "tools/f16_corpus_freeze.sh", "tools/f13_f14_check.py",
+"tools/gpu_lock.py", "tools/f16_keys", "tools/f16_battery"]` printed nothing); the orchestrator reruns that command before
+step 3 and, if it prints a file, runs that tool from `<W>` instead and records it.
+
 Folders written: `build/f17-base/` (the frozen binaries), `build/reference-f17-base/` and
 `build/reference-f17-base-apple9/` (references of `tools/visual_check.sh`), `build/f17-baseline/` (every other capture, the
-manifest). Preconditions the orchestrator checks first: AC power and the display on; the Sponza scene in the main checkout
-(`tools/f16_exact.sh` reads it there); the reference clips `tools/f16_corpus_freeze.sh` names in its header; the environment variable `TERRAIN_MATERIALS_DIR` that `tools/f15_check.py`
-needs; the two variables `SDL_MAC_BACKGROUND_APP=1` and `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` exported for every command of
-steps 2 to 5 (owner rule of 2026-12-10: a test window never takes the front); the approved copy of the Khronos glTF sample models at `build/khronos-corpus` of the phase worktree (the default corpus
+manifest). "The report of this ticket" is the file `.scratch/f17/handoff/F17.0.md` (rule R5b: the gate tickets of an epic
+write their measured numbers there). Preconditions the orchestrator checks first: AC power and the display on; the Sponza scene in the main checkout
+(`tools/f16_exact.sh` reads it there); the reference clips `tools/f16_corpus_freeze.sh` names in its header (command 3.3
+leaves `--clips` and `--clips-ms` at those defaults: `<main checkout>/build/f13-reference-clips-20261110` and
+`<main checkout>/build/f15-reference-clips-ms`); the CC0 terrain sets at `build/terrain-materials` of the phase worktree,
+checked with `["python3", "-I", "tools/fetch_terrain_materials.py", "verify", "build/terrain-materials"]` (limit 600 s),
+which prints `terrain materials: OK` and exits 0 (when the folder is absent, `["python3", "-I",
+"tools/fetch_terrain_materials.py", "fetch", "build/terrain-materials"]`, limit 600 s, downloads the four owner-approved sets
+of its header first). `tools/f15_check.py` resolves the sets from the environment variable `TERRAIN_MATERIALS_DIR`, else
+from `build/terrain-materials` of its own tree (`terrain_materials_dir`); command 3.4 passes
+`TERRAIN_MATERIALS_DIR=build/terrain-materials`, relative to the phase worktree root, which is its working directory and
+that of every engine process it starts (its `capture` passes no `cwd`). The F16 battery's absolute value (row 8.1,
+`TERRAIN_MATERIALS_DIR` constant of `tools/f16_battery.py`) names another worktree and is not used. The two variables
+`SDL_MAC_BACKGROUND_APP=1` and `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` are in the environment of the process that starts every
+command of steps 2 to 5 (owner rule of 2026-12-10: a test window never takes the front); no argv repeats them, and every
+tool here passes its environment on to its children. The approved copy of the Khronos glTF sample models at `build/khronos-corpus` of the phase worktree (the default corpus
 folder of `tools/f15_corpus.py`, the one the F16 battery names in `KHRONOS_CORPUS_DIR`; command 4.3 reads its 24 models);
 no merge, checkout or edit in the phase worktree while command 3.3 runs (`tools/f13_f14_check.py` hashes the `.cpp`, `.h`,
 `.hpp`, `.metal` and `.py` files under `src`, `shaders` and `tools` of its source root between cases and stops with
@@ -263,8 +299,10 @@ without a reference cache); the durations of this run are `open:measured by the 
   and exit 0. Write `tools/test_f17_baseline.py` with the eight tests of the JSON block (fixtures are files the test creates
   in a temporary folder; the script runs every test, prints one line `FAIL <name>: <reason>` per failing test and a last
   line `OK` (exit 0) or `FAILED <n>` (exit 1)) and register it in `tests/f17/01.cmake` with
-  `f17_add_python(01 stdlib tools/test_f17_baseline.py)` (ctest `f17_01_python`, helper of ticket 02). Commit the red, then
-  replace the stub by the tool of Contracts.
+  `f17_add_python(01 stdlib tools/test_f17_baseline.py)` (ctest `f17_01_python`, helper of ticket 02). The fixture of
+  `test_01_flip_bit_control_fails_on_an_intact_baseline` holds an empty `r/a.pfm` and a non-empty `r/b.pfm`, and the test
+  expects the single output line `MISMATCH r/b.pfm` with exit 1 (an implementation that picks the empty file fails it too).
+  Commit the red, then replace the stub by the tool of Contracts.
 - **Red:** against the stub `{PY} tools/test_f17_baseline.py` ends with `FAILED 8`: no manifest file is written (three
   tests), `verify` and `diff` exit 0 without a `MISMATCH`, `EXTRA` or `DIFFERENT` line (four tests), and `verify` prints
   no line `baseline: <n> files verified, 0 mismatched, 0 missing, 0 extra` for the manifest inside a listed folder (one
@@ -274,19 +312,26 @@ without a reference cache); the durations of this run are `open:measured by the 
 - **Stop if:** a test can pass only by reading a file of the real `build/` folder; or a test passes against the stub.
 
 ### Step 2 — Freeze the binaries (orchestrator)
-- **Do:** In `<W>`: `["python3", "-I", "tools/f16_user_presets.py", "--worktree", "<W>"]`, then
-  `["env", "F16_BUILD_ALLOW_ANY_PRESET=1", "bash", "tools/f16_build.sh", "f16-reference"]` (it takes one heavy-lock slot,
-  configures and builds `<W>/build/f16-reference`). Copy four files into `build/f17-base/` with
-  `["cmake", "-E", "copy", "<W>/build/f16-reference/<file>", "build/f17-base/<file>"]` for `<file>` = `phosphor`,
+- **Do:** Create `<W>`: `["git", "worktree", "add", "--detach", "<W>", "9d7b1f5379542b050a30fe293b6f82710169de92"]`
+  (limit 600 s); when `<W>` already exists, `["git", "-C", "<W>", "rev-parse", "HEAD"]` (limit 600 s) must print that sha
+  and the worktree is reused. In `<W>`: `["python3", "-I", "tools/f16_user_presets.py", "--worktree", "<W>"]` (limit
+  600 s; prints `wrote <W>/CMakeUserPresets.json`), then
+  `["env", "F16_BUILD_ALLOW_ANY_PRESET=1", "bash", "tools/f16_build.sh", "f16-reference"]` (limit 7200 s, the battery's
+  `DEFAULT_TIMEOUT` of its build step 1.4; it takes one heavy-lock slot, configures `<W>/build/f16-reference` when it has
+  no `CMakeCache.txt`, builds it, prints `f16_build: log <W>/build/f16-build-logs/f16-reference-<utc>.log` and exits 0; on a
+  failure it prints `f16_build: FAILED (exit <rc>)` and the last 40 log lines). Then, from the phase worktree root,
+  `["cmake", "-E", "make_directory", "build/f17-base/shaders"]` (limit 600 s) and four copies into `build/f17-base/` with
+  `["cmake", "-E", "copy", "<W>/build/f16-reference/<file>", "build/f17-base/<file>"]` (limit 600 s each) for `<file>` = `phosphor`,
   `image_diff`, `shaders/phosphor.metallib`, `shaders/phosphor-archive.metallib` (the binary, the metallib and the archive
   are the three files the F16 baseline froze, first anchor; that a copy starts with these alone is not yet verified: the
   next command verifies it). Start the copy once:
-  `["python3", "-I", "tools/gpu_lock.py", "build/f17-base/phosphor", "--frames", "1", "--no-ui", "--offscreen"]`.
+  `["python3", "-I", "tools/gpu_lock.py", "build/f17-base/phosphor", "--frames", "1", "--no-ui", "--offscreen"]` (limit
+  600 s).
 - **Green:** the last command exits 0 and its last output line is `EXIT 0`. From this step on nothing rebuilds or replaces
   one of the four files of `build/f17-base/`; the sub-folder `build/f17-base/visual-check/` is written by every run of
   `tools/visual_check.sh` and is not part of the frozen set (Contracts, "Folders").
-- **Stop if:** the copy does not start because it needs a file other than the four (report the file; the list is then
-  incomplete).
+- **Stop if:** `<W>` exists at another commit; the build fails; the copy does not start because it needs a file other than
+  the four (report the file; the list is then incomplete).
 
 ### Step 3 — Native captures (orchestrator, one GPU process at a time)
 - **Do:** Run, in this order:

@@ -44,7 +44,7 @@ PRIVATE = re.compile(r'/Users/|/home/[a-z]|/private/tmp/|[\w.+-]+@[\w-]+\.(com|o
 KINDS = ('planning', 'decision', 'spike', 'harness', 'contract', 'reference', 'kernel', 'integration', 'runner', 'fixture',
          'gate', 'closure')
 CODE_KINDS = ('harness', 'contract', 'reference', 'kernel', 'integration', 'runner', 'fixture')
-STATES = ('draft', 'reviewed', 'cold-read', 'frozen')
+STATES = ('draft', 'reviewed', 'cold-read', 'frozen', 'merged')  # merged: on the phase branch, written, not verified
 NEEDS = ('f16-merge', 'gpu-window', 'quiet-window', 'owner', 'spike')
 LEVELS = ('L0', 'L1', 'L2', 'L3')
 KEYS = {'id', 'title', 'epic', 'kind', 'roadmap', 'blocked_by', 'needs', 'decisions', 'owns', 'shares', 'tests', 'gates',
@@ -151,7 +151,7 @@ def lint_ticket(name, meta, body, problems):
                 bad(f'gate {gate.get("id")}: {key} must be a non-empty list of non-empty strings')
             elif any(a in SHELL_TOKENS or '`' in a or '$(' in a for a in argv) or argv[0] in ('rm', 'sudo', 'sh', 'bash', 'zsh'):
                 bad(f'gate {gate.get("id")}: {key} uses a shell feature or a forbidden program (an argv list runs without a shell)')
-        if meta['state'] == 'frozen':
+        if meta['state'] in ('frozen', 'merged'):
             if str(gate.get('threshold', '')).startswith('open:'):
                 bad(f'gate {gate.get("id")}: a frozen ticket cannot carry an open threshold')
             if gate.get('level') in ('L2', 'L3') and 'argv' not in gate:
@@ -284,9 +284,9 @@ def lint_evidence(root, phase, tickets, problems):
 
     for tid, ticket in tickets.items():
         state = ticket['meta'].get('state')
-        if state in ('reviewed', 'cold-read', 'frozen') and not files('reviews', tid, '.md'):
+        if state in ('reviewed', 'cold-read', 'frozen', 'merged') and not files('reviews', tid, '.md'):
             problems.append(f'{ticket["file"]}: state {state} without a review file reviews/{tid}-*.md')
-        if state in ('cold-read', 'frozen'):
+        if state in ('cold-read', 'frozen', 'merged'):
             passed = False
             for path in files('cold-read', tid, '.json'):
                 with open(path, encoding='utf-8') as handle:
@@ -297,6 +297,8 @@ def lint_evidence(root, phase, tickets, problems):
 
 def lint_anchors(root, tickets, problems):
     for ticket in tickets.values():
+        if ticket['meta'].get('state') == 'merged':  # its own merge rewrote the anchored lines
+            continue
         for anchor in ticket['meta'].get('anchors', []):
             if not isinstance(anchor, dict) or 'file' not in anchor or 'find' not in anchor:
                 continue
@@ -364,6 +366,7 @@ LABELS = {
     'state:reviewed': ('bfdadc', 'Ticket passed an adversarial review round'),
     'state:cold-read': ('bfd4f2', 'Ticket passed the cold-read test of a writer-class agent'),
     'state:frozen': ('0e8a16', 'Ticket frozen: gates and thresholds no longer change'),
+    'state:merged': ('5319e7', 'Ticket merged into the phase branch: written, not verified on the device'),
     'needs:f16-merge': ('d93f0b', 'Cannot be frozen or started before F16 is merged'),
     'needs:gpu-window': ('fbca04', 'Needs a GPU run on the device'),
     'needs:quiet-window': ('fbca04', 'Needs a timing run on a quiet machine'),

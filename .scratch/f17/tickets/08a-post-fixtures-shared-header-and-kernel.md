@@ -112,7 +112,7 @@
   {
    "id": "F17 08a: the kernel calls the three shared functions once each, on their sizes and bind indices",
    "level": "L1",
-   "mutant": "write params.nearPlane / 6.0f in the kernel instead of calling postFixtureDepth: the count of 'postFixtureDepth(' is 0 instead of 1; or lay depth out on the output size (chain.outputWidth, chain.outputHeight in the postFixtureDepth call): the count of the render-size depth call is 0 instead of 1; or swap the bind indices of depth and motion: the count of 'texture2d<float, access::write> depth [[texture(1)]]' is 0 instead of 1"
+   "mutant": "write chain.nearPlane / 6.0f in the kernel instead of calling postFixtureDepth (nearPlane is a member of GPUPostChainParams, post_chain_layout.h; GPUPostFixtureParams has none): the count of 'postFixtureDepth(' is 0 instead of 1; or lay depth out on the output size (chain.outputWidth, chain.outputHeight in the postFixtureDepth call): the count of the render-size depth call is 0 instead of 1; or swap the bind indices of depth and motion: the count of 'texture2d<float, access::write> depth [[texture(1)]]' is 0 instead of 1"
   },
   {
    "id": "F17 08a: impulse-sweep holds 64 impulses with bilinear weights and exact energy",
@@ -122,7 +122,7 @@
   {
    "id": "F17 08a: the impulses of the sweep are at least 87 columns or 88 rows apart",
    "level": "L1",
-   "mutant": "use a pitch of 44 px: two lit pixels of different impulses are 43 columns apart instead of at least 87"
+   "mutant": "set POST_SWEEP_PITCH = 44 with POST_SWEEP_HALF unchanged: the REQUIRE 120 and the x and y ranges still pass, and the pair check fails: two lit pixels of different impulses in one row are 43 columns apart instead of at least 87"
   },
   {
    "id": "F17 08a: the exported sample points equal the functions",
@@ -136,7 +136,7 @@
   }
  ],
  "gates": [],
- "state": "cold-read"
+ "state": "frozen"
 }
 ```
 
@@ -363,8 +363,8 @@ the literal: `|value − literal| ≤ 1e-6 · |literal|` (the form ticket 08d us
 
 ## Steps
 ### Step 1 — Tests and stubs (red)
-- **Do:** Write `tests/f17/08a.cmake` (one line: `f17_add_doctest(08a test_post_fixtures.cpp)`, the helper of ticket 02; it
-  registers the ctest `f17_08a_doctest`). Write `tests/f17/08a_fixture_points.json` exactly as in section C. Write
+- **Do:** Write `tests/f17/08a.cmake` with its first line `f17_add_doctest(08a test_post_fixtures.cpp)` (the helper of
+  ticket 02; it registers the ctest `f17_08a_doctest`); step 6 adds its second and last line, the MSL probe. Write `tests/f17/08a_fixture_points.json` exactly as in section C. Write
   `post_fixtures.h` with the constants, the struct, its `PHOSPHOR_STATIC_ASSERT` line exactly as in section A (the macro of
   `gpu_types.h`, empty in MSL; not a bare `static_assert`), `postFixtureRgb` and `postFixtureXy` (complete), and the five
   other functions as stubs returning zero (`0.0f`, `grey(0)`, `0.0f`, `0.0f`, `postFixtureXy(0.0f, 0.0f)`). Write the
@@ -436,7 +436,10 @@ the literal: `|value − literal| ≤ 1e-6 · |literal|` (the form ticket 08d us
       `postFixtureColor(params.fixture, gid.x, gid.y, chain.outputWidth, chain.outputHeight, params.flags)`,
       `postFixtureDepth(params.fixture, gid.x, gid.y, chain.renderWidth, chain.renderHeight, chain.nearPlane)`,
       `postFixtureMotion(params.fixture, gid.x, gid.y, chain.renderWidth, chain.renderHeight)` and
-      `if (gid.x < chain.renderWidth && gid.y < chain.renderHeight)`. No other check of ticket 08a or 08b observes a
+      `if (gid.x < chain.renderWidth && gid.y < chain.renderHeight)`. Because the count is raw, the shader holds no comment
+      other than the four trailing comments of the parameters in section B (`RGBA16Float, output size`, `R32Float, render
+      size`, `RG16Float, render size`, `R16Float, 1 x 1`, none of which contains a counted string): no header comment, and no
+      comment that names a counted string, is written (step 6). No other check of ticket 08a or 08b observes a
       swapped depth/motion binding or a depth laid out on the output size (CHN-10 judges the colour at render size = output
       size), so these counts are the only guard before the DoF and motion-blur gates (tickets 29 and 38) read the fixture
       depth and motion (round-2 finding 08b m1).
@@ -454,6 +457,12 @@ the literal: `|value − literal| ≤ 1e-6 · |literal|` (the form ticket 08d us
   13. impulse-sweep 1280×720: the test collects the lit pixels (a non-zero component, as case 12; `REQUIRE` 120) and checks every pair: either the two have
       the same `y` and their `x` differ by exactly 1 (the two pixels of one impulse), or their `x` differ by at least 87, or
       their `y` differ by at least 88. It also checks that every lit pixel has `x` in [332, 956] and `y` in [52, 668].
+      The assertions run in this order: `REQUIRE` 120, the pairs, the ranges. Under the mutant (`POST_SWEEP_PITCH = 44`,
+      `POST_SWEEP_HALF` unchanged) the count stays 120 and the ranges hold, so the pair check is the first assertion that
+      fails; in row-major order its first failing pair is (332, 52) and (376, 52), 44 columns apart, and the closest pair of
+      different impulses in one row is 43 columns apart —
+      `python3 -I -c "W,H,P,HF=1280,720,44,308; w=lambda x,y:(lambda dx,dy:0.0 if dy<0 or dy%P or dy//P>7 or dx-dy//P<0 or (dx-dy//P)//P>7 else ((8-(dx-dy//P)//P)/8 if (dx-dy//P)%P==0 else ((dx-dy//P)//P/8 if (dx-dy//P)%P==1 else 0.0)))(x-(W//2-HF),y-(H//2-HF)); L=[(x,y) for y in range(H) for x in range(W) if w(x,y)>0]; B=[(a,b) for i,a in enumerate(L) for b in L[i+1:] if not ((a[1]==b[1] and abs(a[0]-b[0])==1) or abs(a[0]-b[0])>=87 or abs(a[1]-b[1])>=88)]; print(len(L), min(x for x,y in L), max(x for x,y in L), min(y for x,y in L), max(y for x,y in L), B[0], min(abs(a[0]-b[0]) for a,b in B if a[1]==b[1]))"`
+      → `120 332 648 52 360 ((332, 52), (376, 52)) 43`.
   14. points — the file `tests/f17/08a_fixture_points.json` is read through `PHOSPHOR_SOURCE_DIR` and parsed with
       `nlohmann::json` (fourth anchor); `REQUIRE` 33 points and at least one for each of the six names. A local table of the
       test maps the name to the id (`impulse` 1 … `impulse-sweep` 6). For every point: the three components of
@@ -497,19 +506,24 @@ the literal: `|value − literal| ≤ 1e-6 · |literal|` (the form ticket 08d us
 
 ### Step 6 — The kernel
 - **Do:** Write `shaders/post_fixture.metal` as in section B, copying the kernel signature and body literally (single spaces
-  inside each parameter; the alignment before the `//` comments is free): case 11 counts its lines. Add the probe
-  `f17_08a_msl_fixture` to `tests/f17/08a.cmake`.
-- **Green:** `{TESTS} -tc="F17 08a:*"` reports `test cases: 14 | 14 passed`; ctest `f17_08a_msl_fixture` passes — the MSL
+  inside each parameter; the alignment before the `//` comments is free): case 11 counts its lines. Write no comment other
+  than the four trailing parameter comments of section B (case 11 counts raw text: a header comment naming
+  `postFixtureColor(` would make that count 2). Add the second line `f17_add_msl(08a fixture shaders/post_fixture.metal)` to
+  `tests/f17/08a.cmake` (it registers the ctest `f17_08a_msl_fixture`).
+- **Green:** the writer build `tools/f16_build.sh f16-writer` exits 0 (conventions.md, "Commands in tickets"); then
+  `{TESTS} -tc="F17 08a:*"` reports `test cases: 14 | 14 passed`; `ctest --test-dir build/f16-writer -R
+  "^f17_08a_msl_fixture$"` passes — the MSL
   probe of this ticket (rule R9), registered in `tests/f17/08a.cmake` in the form ticket 05 states, with the helper of ticket
-  02: `f17_add_msl(08a fixture shaders/post_fixture.metal)`: the header and the kernel compiled with `-fsyntax-only -Wall -Werror`, no GPU; the
-  writer build (conventions.md, "Commands in tickets") still succeeds: on macOS it compiles every `shaders/*.metal`, this
-  file included, into the shader library (rule R9).
+  02: `f17_add_msl(08a fixture shaders/post_fixture.metal)`: the header and the kernel compiled with `-fsyntax-only -Wall -Werror`, no GPU.
+  The writer build's exit 0 also proves the shader library: on macOS it compiles every `shaders/*.metal`, this file
+  included (rule R9).
 - **Stop if:** the Metal compiler rejects `post_fixtures.h` (print the line: a construct of the header is not valid MSL; fix
   the header for both languages and rerun the fourteen cases, never fork the code).
 
 ## Done when
-ctest `f17_08a_doctest` passes (`{TESTS} -tc="F17 08a:*"` → 14 passed), the whole `{TESTS}` → 0 failed, ctest
-`f17_08a_msl_fixture` passes (header and kernel compiled as MSL with warnings as errors) and the writer build succeeds (it
+After `tools/f16_build.sh f16-writer` exits 0: `ctest --test-dir build/f16-writer -R "^f17_08a_doctest$"` passes
+(`{TESTS} -tc="F17 08a:*"` → 14 passed), the whole `{TESTS}` → 0 failed, `ctest --test-dir build/f16-writer -R
+"^f17_08a_msl_fixture$"` passes (header and kernel compiled as MSL with warnings as errors) and the writer build succeeds (it
 compiles every `shaders/*.metal` into the shader library, rule R9) (writer, L0 and L1). The kernel first runs on the device in ticket 08b (gate CHN-10, all six fixtures).
 
 ## Out of scope
