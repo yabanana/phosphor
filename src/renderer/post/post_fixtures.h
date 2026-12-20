@@ -48,11 +48,52 @@ POST_FN post_f3 postFixtureColor(u32 fixture, u32 x, u32 y, u32 width, u32 heigh
         const float v = x < (3u * width) / 4u ? 0.25f : 4.0f;
         return postFixtureRgb(v, v, v);
     }
+    if (fixture == POST_FIXTURE_FOCUS_CHART) {
+        u32 c = (x * 4u) / width;
+        if (c > 3u) c = 3u;
+        const u32 r = (y * 2u) / height;
+        const u32 x0 = (c * width + 3u) / 4u;
+        const u32 y0 = (r * height + 1u) / 2u;
+        if (r == 0u) {
+            if (c == 0u) {
+                if (x == x0 + width / 8u && y == y0 + height / 4u) return postFixtureRgb(256.0f, 256.0f, 256.0f);
+                return postFixtureRgb(0.0f, 0.0f, 0.0f);
+            }
+            if (c == 1u) return postFixtureRgb(2.0f, 0.0f, 0.0f);
+            if (c == 2u) return postFixtureRgb(0.0f, 2.0f, 0.0f);
+            const float v = (((x / 16u + y / 16u) & 1u) == 0u) ? 1.0f : 0.125f;
+            return postFixtureRgb(v, v, v);
+        }
+        if (c == 0u) {
+            const float v = (((x / 4u) & 1u) == 0u) ? 2.0f : 0.125f;
+            return postFixtureRgb(v, v, v);
+        }
+        if (c == 1u) return postFixtureRgb(0.5f, 0.5f, 0.5f);
+        if (c == 2u) {
+            const float v = (((x / 8u + y / 8u) & 1u) == 0u) ? 2.0f : 0.125f;
+            return postFixtureRgb(v, v, v);
+        }
+        const float v = (((x / 2u + y / 2u) & 1u) == 0u) ? 1.0f : 0.25f;
+        return postFixtureRgb(v, v, v);
+    }
     return postFixtureRgb(0.0f, 0.0f, 0.0f);
 }
 
 POST_FN float postFixtureDistance(u32 fixture, u32 x, u32 y, u32 width, u32 height) {
-    (void)x; (void)y; (void)width; (void)height;
+    if (fixture == POST_FIXTURE_FOCUS_CHART) {
+        const u32 c = (x * 4u) / width;
+        const u32 r = (y * 2u) / height;
+        if (r == 0u) {
+            if (c == 0u) return 6.0f;
+            if (c == 1u) return 3.0f;
+            if (c == 2u) return 6.0f;
+            return 0.0f;
+        }
+        if (c == 0u) return 1.5f;
+        if (c == 1u) return 3.0f;
+        if (c == 2u) return 2.0f;
+        return 3.0f;
+    }
     if (fixture == POST_FIXTURE_IMPULSE || fixture == POST_FIXTURE_EDGE) return 6.0f;
     return 0.0f;
 }
