@@ -1,0 +1,8 @@
+{
+ "command": "{NPY} tools/f17_reference_grade.py rehearse --out .scratch/f17/rehearsal",
+ "control_value": 871200,
+ "gate": "GRD-4",
+ "noise": 0,
+ "threshold": 0,
+ "value": 0
+}
