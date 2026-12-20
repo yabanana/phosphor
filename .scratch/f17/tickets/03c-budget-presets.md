@@ -72,7 +72,7 @@
   {
    "id": "test_03c_three_rows_and_each_call_returns_a_copy",
    "level": "L1",
-   "mutant": "return the module's own list from preset(): after a caller appends --frames to the result, the next preset('native') has 2 more elements"
+   "mutant": "return the module's own tuple PRESETS[name] from preset(): the test's append('--frames') on the result raises, and the script prints FAIL test_03c_three_rows_and_each_call_returns_a_copy: AttributeError: 'tuple' object has no attribute 'append' (a failing test under conventions R13); a second wrong implementation, one module-level list per name returned as is, fails it too: the next preset('native') has 1 more element, its last element '--frames'"
   },
   {
    "id": "test_03c_render_extent_follows_the_engine_in_float32",
@@ -106,7 +106,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -176,11 +176,32 @@ native path run. Equally unverified until that run: that `--render-scale 0.66666
 `--lighting-denoise metalfx` renders at 2560 × 1440 (the report's render size must say so; the gate ticket 50b stops
 otherwise).
 
+**What the parser source says about row (b) before step 3** (read 2026-12-20; review 03c cold-read r1). `grep -c
+"LightingDenoiseMode::MetalFX" src/core/launch_options.cpp` → `4`: the value parse of `--lighting-denoise metalfx`, the
+implication that sets `--post`, the rule that refuses it with the temporal scaler (fifth anchor; the row says
+`--upscaler native`, which sets no `temporalUpscale`) and the rule of `--metalfx-native-diagnostic`, an option the row does
+not hold. The other rules that name `lightingDenoise` refuse it only together with options no row holds (an SDK fixture,
+`--debug-reflection-corrupt`, `--legacy-environment`, `--lighting-denoise-energy`, a linear-capture signal, a
+`--material-scenario`). `--rt on` is required, not refused: the rules that name `rtEnabled` refuse only `--rt off`
+together with RT shadows, a non-legacy `--lighting`, GI, RT reflections/AO or transmittance controls; `grep -n "renderScale"
+src/core/launch_options.cpp` finds only the range check of the sixth anchor and the `ao-temporal-wall` fixture rule, which
+needs `--reflection-scene`. This reading is a static check; the proof is step 3, where `{ARGS}` runs the real
+`parseLaunchOptions` on the three rows with `PARSE_TAIL`.
+
 **Module interface.** `PRESETS` (name → tuple), `ROWS = {"a": "temporal", "b": "denoised", "native": "native"}`,
 `preset(name) -> list` (a new list each call; `KeyError` text `unknown preset <name>`), `render_extent` as above,
-`option_value(argv, option) -> str or None` (the element after the first occurrence), `render_size(argv) -> (w, h)`
-(`render_extent` of the `--resolution` and `--render-scale` of the list; scale 1 when the option is absent),
-`lighting_options(argv) -> list` (the options of the list that switch physical lighting on, in the terms of the parser
+`option_value(argv, option) -> str or None` (the element after the first occurrence; `None` when the option is absent or
+is the last element of the list, the rule of `_option_values` in `tools/f16_battery.py`, which pairs only the words before
+the last: `[words[i + 1] for i, word in enumerate(words[:-1]) if word == option]`, first element or `None`; the function
+does not know which options take a value, so for a flag followed by another option it returns that option:
+`option_value(["--post", "--resolution", "3840x2160"], "--post")` is `"--resolution"`; no caller asks for the value of a
+flag; `python3 -I -c "v=lambda w,o: ([w[i+1] for i,x in enumerate(w[:-1]) if x==o] or [None])[0]; print(v(['--post','--resolution','3840x2160'],'--post'), v(['--scene','procedural','--post'],'--post'), v(['--bench','2'],'--resolution'))"`
+→ `--resolution None None`), `render_size(argv) -> (w, h)` (`render_extent` of the `--resolution` and `--render-scale` of the list; the
+`--resolution` value `WxH` is split at `x` into two integers; scale text `"1"` when `--render-scale` is absent; when
+`--resolution` is absent, or is the last element, it raises `ValueError("no --resolution in argv")`, because the engine
+then sizes the frame from the drawable, which the list does not determine; every row holds `--resolution`),
+`lighting_options(argv) -> list` (option names only, not their values, in order of first occurrence in the list, each
+once; the options of the list that switch physical lighting on, in the terms of the parser
 rule of the fourth anchor: `--shadows` other than `off`, `--lighting` other than `legacy`, `--gi` other than `off`,
 `--reflections` other than `off`, `--ao` other than `off`, `--lighting-denoise` other than `off`, and `--atmosphere`,
 `--fog`, `--clouds` with the value `on`), `forbidden_options(argv) -> list` (every element of the list that starts with
@@ -189,8 +210,13 @@ start with `--` and is a value). Command line: `{PY} tools/f17_presets.py list` 
 native, temporal, denoised; `{PY} tools/f17_presets.py argv-json --out FILE` writes the input of the launch-argument
 checker, `{"entries": [{"id": "preset-<name>", "argv": <row> + PARSE_TAIL}]}` with
 `PARSE_TAIL = ["--frames", "4", "--warmup", "0", "--fixed-timestep", "--no-ui", "--no-vsync", "--offscreen"]` (a benchmark
-tail, so that the rules the parser applies only to benchmark runs are exercised; it is not part of a row). Exit 2 for a
-usage error. Standard library only; the tool starts no process.
+tail, so that the rules the parser applies only to benchmark runs are exercised; it is not part of a row). `argv-json`
+creates the missing parent folders of FILE (`Path(FILE).parent.mkdir(parents=True, exist_ok=True)`: `build/f17-args/`
+does not exist in a fresh tree), writes the file, prints nothing and exits 0. The entry point is `main(argv) -> int`, with
+`argv` the arguments without the program name, and the script ends with `if __name__ == "__main__":
+sys.exit(main(sys.argv[1:]))` (the form of `tools/f17_baseline.py`); the tests call `main` directly. Exit 2 for a usage
+error (an argv other than `["list"]` or `["argv-json", "--out", FILE]`): one line `usage error: <text>` on stderr, text
+free and untested. Standard library only; the tool starts no process.
 
 **How the consumers use it** (the key modules `tools/f17_keys/50.py` — `fused-baseline-<row>` —, `tools/f17_keys/53.py` —
 `fused-cost-<row>` — and `tools/f17_keys/93b.py` — `budget-<row>`, `budget-memory-off`, and `render_size(spec["argv"])` —
@@ -202,15 +228,43 @@ finding 03c m1).
 ### Step 1 — Stub and tests
 - **Do:** Write `tools/f17_presets.py` as a stub: `PRESETS` maps the three names to empty tuples, `ROWS` as in Contracts,
   `preset` returns `list(PRESETS[name])` (an empty list), `render_extent` returns `(0, 0)`, `option_value` returns `None`, `render_size` returns `(0, 0)`,
-  `lighting_options` and `forbidden_options` return `[]`, and the command line writes `{"entries": []}` and prints
-  nothing. Write `tools/test_f17_presets.py` with the seven tests of the JSON block; each asserts a literal of Contracts
-  (sizes, option values, entry ids) and, for the predicate functions, also one hand-written argv that must be reported
-  (`["--shadows", "rt"]` → `["--shadows"]`; `["--frames", "300"]` → `["--frames"]`; `["--grain", "0.5", "--bench", "2"]`
-  → `["--grain"]`: an option of ticket 03a that no list of this ticket names). The script runs every test, prints one
-  line `FAIL <name>: <reason>` per failing test and a last line `OK` (exit 0) or `FAILED <n>` (exit 1). Register it in
-  `tests/f17/03c.cmake` with `f17_add_python(03c stdlib tools/test_f17_presets.py)` (ctest `f17_03c_python`).
-- **Red:** `{PY} tools/test_f17_presets.py` ends with `FAILED 7`: the rows are empty (no `--upscaler`, no size), the
-  extent is (0, 0), the two predicates report nothing for the hand-written argv, and the file has no entry.
+  `lighting_options` and `forbidden_options` return `[]`, and `main` (Contracts) creates the parent folder of FILE,
+  writes `{"entries": []}`, prints nothing and returns 0. Write `tools/test_f17_presets.py`, a plain script under
+  conventions R13 (`sys.path.insert(0, str(Path(__file__).resolve().parent))`, then `import f17_presets`), with the seven
+  tests of the JSON block; each asserts a literal of Contracts (sizes, option values, entry ids) and, for the predicate
+  functions, also one hand-written argv that must be reported (`["--shadows", "rt"]` → `["--shadows"]`;
+  `["--frames", "300"]` → `["--frames"]`; `["--grain", "0.5", "--bench", "2"]` → `["--grain"]`: an option of ticket 03a
+  that no list of this ticket names). The test file types its own copies of the tuples `SCENE`, `UNLIT` and `SIZE` of
+  Contracts and reads no module constant but `PRESETS`, so the stub needs none. The assertions, in this order inside each
+  test:
+  - `test_03c_three_rows_and_each_call_returns_a_copy`: the keys of `PRESETS` are the three names; `"--upscaler"` is an
+    element of `preset(name)` for each name; then `p = preset("native")`, `p.append("--frames")`, and
+    `preset("native") == list(PRESETS["native"])` (no other assertion before the `append`, so that the tuple mutant
+    raises there).
+  - `test_03c_render_extent_follows_the_engine_in_float32`: `render_extent(3840, 2160, "0.6666666") == (2560, 1440)` and
+    `render_extent(3840, 2160, "0.6666667") == (2560, 1440)` (the command of Sizes prints both).
+  - `test_03c_every_row_renders_1440p_into_4k`: for each name, `option_value(row, "--resolution") == "3840x2160"` and
+    `render_size(row) == (2560, 1440)`.
+  - `test_03c_temporal_row_has_no_physical_lighting`: `lighting_options(preset("temporal")) == []`; the hand-written
+    `["--shadows", "rt"]`; then `preset("temporal") == list(SCENE + UNLIT + ("--upscaler", "temporal") + SIZE)`, so that
+    the test fails against empty rows by the row itself, not only by the hand-written argv.
+  - `test_03c_denoised_row_never_asks_for_the_temporal_scaler`: `option_value(preset("denoised"), "--upscaler") ==
+    "native"`.
+  - `test_03c_rows_hold_no_measurement_effect_or_output_option`: `forbidden_options(row) == []` for each name; the two
+    hand-written argv lists; then each row starts with `SCENE` and ends with `SIZE` (`row[:len(SCENE)] == list(SCENE)`,
+    `row[-len(SIZE):] == list(SIZE)`), for the same reason.
+  - `test_03c_no_option_twice_and_argv_json_lists_three_entries`: in each row the elements that start with `--` are all
+    different (computed inline, no module function); then, inside a fresh `tempfile.TemporaryDirectory()` `d`,
+    `main(["argv-json", "--out", str(Path(d) / "sub" / "03c.json")]) == 0` (the folder `sub` does not exist yet) and the
+    `id` values of the file's `entries` are `["preset-native", "preset-temporal", "preset-denoised"]`.
+
+  The script runs every test, prints one line `FAIL <name>: <reason>` per failing test and a last line `OK` (exit 0) or
+  `FAILED <n>` (exit 1). Register it in `tests/f17/03c.cmake` with
+  `f17_add_python(03c stdlib tools/test_f17_presets.py)` (ctest `f17_03c_python`).
+- **Red:** `{PY} tools/test_f17_presets.py` ends with `FAILED 7`, every test by value (no exception): the rows have no
+  `--upscaler` (first test), the extent is (0, 0) (second), `option_value` gives `None` (third and fifth), the
+  hand-written argv lists are not reported (fourth and sixth, which also fail by their row assertion once the predicates
+  exist), and the file has no entry (seventh).
 - **Green:** after step 2.
 - **Stop if:** a test passes against the stub.
 
@@ -221,14 +275,21 @@ finding 03c m1).
   `UNLIT` copy (the F16 presets changed: report the difference, do not follow it silently).
 
 ### Step 3 — The parser accepts the rows
-- **Do:** Run `{PY} tools/f17_presets.py argv-json --out build/f17-args/03c.json`, then `{ARGS} build/f17-args/03c.json`.
+- **Do:** Build the checker: `tools/f16_build.sh f16-writer --target launch_args_check` (the target `launch_args_check`
+  that ticket 09c registers in `tests/f17/09c.cmake`; its binary `build/f16-writer/tests/launch_args_check` is `{ARGS}`,
+  `conventions.md` "Commands in tickets"; run `python3 -I tools/f16_user_presets.py --worktree <the writer's worktree>`
+  once before the first build). The same build re-runs the CMake glob of ticket 02, so it also registers
+  `tests/f17/03c.cmake`. Then run `{PY} tools/f17_presets.py argv-json --out build/f17-args/03c.json` (it creates
+  `build/f17-args/`, prints nothing), then `{ARGS} build/f17-args/03c.json`.
 - **Green:** the checker prints `ACCEPT preset-native`, `ACCEPT preset-temporal`, `ACCEPT preset-denoised`, no `NOTE` line
   and `launch args: 3 entries, 0 refused`.
 - **Stop if:** an entry is refused (print the checker's line: a rule between options excludes the row as written; the row
-  is corrected in this ticket's text first, never in a consumer).
+  is corrected in this ticket's text first, never in a consumer); the build does not produce
+  `build/f16-writer/tests/launch_args_check`; the checker prints a `NOTE` line.
 
 ## Done when
-ctest `f17_03c_python` passes (`{PY} tools/test_f17_presets.py` → `OK`, 7 tests); the checker run of step 3 accepts the
+ctest `f17_03c_python` passes (`ctest --test-dir build/f16-writer -R "^f17_03c_python$"` after the build of step 3;
+`{PY} tools/test_f17_presets.py` → `OK`, 7 tests); the checker run of step 3 accepts the
 three rows. Writer, L1; nothing runs on the device. What each row really renders is confirmed by the first measured run of
 gate FUS-0 (ticket 50b; the open point above).
 
@@ -246,4 +307,5 @@ that forces the native MetalFX denoised path.
   `{ARGS} build/f17-args/03c.json` with 0 refused.
 - Render size of every row: 2560 × 1440 into 3840 × 2160, from `--render-scale 0.6666666`.
 - Which row is which: `temporal` is row (a), `denoised` row (b), `native` the reference row.
-- Stops: a test green against the stub; changed F16 presets; a row the parser refuses.
+- Stops: a test green against the stub; changed F16 presets; a row the parser refuses, a `NOTE` line, or no checker
+  binary after `tools/f16_build.sh f16-writer --target launch_args_check`.

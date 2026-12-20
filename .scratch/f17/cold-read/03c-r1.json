@@ -1,0 +1,294 @@
+{
+ "id": "03c",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/f17_presets.py",
+  "tools/test_f17_presets.py",
+  "tests/f17/03c.cmake"
+ ],
+ "q2_first_red_test": "tools/test_f17_presets.py with the seven test_03c_* functions (R13 plain script, sys.path.insert of its own folder, FAIL/OK/FAILED n) against the stub of tools/f17_presets.py: rows are empty tuples, render_extent/render_size return (0, 0), predicates return [] / None, argv-json writes {\"entries\": []}. Each test asserts a literal (sizes, option values, entry ids) and the predicate tests also a hand-written argv, so all 7 fail by value: expected 'FAILED 7'. Note test_03c_temporal_row_has_no_physical_lighting and test_03c_rows_hold_no_measurement_effect_or_output_option would pass on the empty rows alone; they fail only through the hand-written argv.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub and tests (red)",
+   "command": "python3 -I tools/test_f17_presets.py",
+   "prints": "7 lines FAIL test_03c_...: <reason>, last line FAILED 7, exit 1"
+  },
+  {
+   "step": "Step 2 — rows and functions (green)",
+   "command": "python3 -I tools/test_f17_presets.py",
+   "prints": "OK"
+  },
+  {
+   "step": "Step 2 — list",
+   "command": "python3 -I tools/f17_presets.py list",
+   "prints": "three lines '<name> <JSON list>' in order native, temporal, denoised"
+  },
+  {
+   "step": "Step 3 — write checker input",
+   "command": "python3 -I tools/f17_presets.py argv-json --out build/f17-args/03c.json",
+   "prints": "not stated (nothing? a path?); whether the build/f17-args folder is created by the tool is not stated"
+  },
+  {
+   "step": "Step 3 — parser check",
+   "command": "build/f16-writer/tests/launch_args_check build/f17-args/03c.json",
+   "prints": "ACCEPT preset-native / ACCEPT preset-temporal / ACCEPT preset-denoised / launch args: 3 entries, 0 refused, exit 0 (no NOTE line)"
+  },
+  {
+   "step": "Done when — ctest",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_03c_python$\"",
+   "prints": "1 test passed (command not written in the ticket; taken from conventions; a re-run of cmake is needed for the new tests/f17/03c.cmake to be globbed, not stated)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "tools/launch_args_check/launch_args_check.cpp and tests/f17/09c.cmake exist and match the ticket text ({\"entries\":[{\"id\",\"argv\"}]}, ACCEPT/NOTE/summary lines, exit 0/1/2); no mismatch found. build/f16-writer/tests/launch_args_check is not built in this tree (no binary): step 3 cannot be run before a writer build; ticket does not say who builds it.",
+  "Mutant of test_03c_three_rows_and_each_call_returns_a_copy: 'after a caller appends --frames to the result, the next preset(native) has 2 more elements' — appending the single string '--frames' adds 1 element, not 2; and PRESETS values are tuples (Contracts), so a mutant that returns the module's own object returns a tuple and .append raises AttributeError (fails, but not with a count of 2). The test body is not specified enough to give 2 (append ['--frames','300']? extend?)."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "the next preset('native') has 2 more elements",
+   "reading_a": "the test appends '--frames' and '300' (two elements) to the returned list",
+   "reading_b": "the test appends one element and the mutant message is simply wrong (1 more)"
+  },
+  {
+   "quote": "`lighting_options(argv) -> list` (the options of the list that switch physical lighting on ...)",
+   "reading_a": "returns option names, e.g. ['--shadows','--lighting','--gi','--fog'], in order of the argv, each once",
+   "reading_b": "returns option/value pairs or in the fixed order of the ticket's enumeration (--shadows, --lighting, --gi, --reflections, --ao, --lighting-denoise, --atmosphere, --fog, --clouds); the test compares lists, so order matters"
+  },
+  {
+   "quote": "`render_size(argv) -> (w, h)` ... scale 1 when the option is absent",
+   "reading_a": "--resolution absent too → raises / returns None",
+   "reading_b": "--resolution absent → (32,32)-style from a default or KeyError; behaviour with a missing --resolution is not stated"
+  },
+  {
+   "quote": "`option_value(argv, option) -> str or None` (the element after the first occurrence)",
+   "reading_a": "option last in the list (no following element) → None",
+   "reading_b": "option last → IndexError; also for a flag followed by another option (e.g. --post --upscaler) it returns '--upscaler'"
+  },
+  {
+   "quote": "`{PY} tools/f17_presets.py argv-json --out FILE` writes ...; Exit 2 for a usage error",
+   "reading_a": "creates missing parent folders (build/f17-args/ does not exist in a fresh tree)",
+   "reading_b": "does not; step 3 then needs a separate mkdir, but no command may use shell features or create things beyond the argv"
+  },
+  {
+   "quote": "Exit 2 for a usage error",
+   "reading_a": "also for `list --out x` or an unknown subcommand or a missing --out value; message text free",
+   "reading_b": "message text / stream (stderr) is tested; no text is given"
+  },
+  {
+   "quote": "the stub ... the command line writes {\"entries\": []} and prints nothing",
+   "reading_a": "the stub's `list` prints nothing and argv-json writes the empty file",
+   "reading_b": "the test for argv-json runs the script by subprocess (ticket says 'the tool starts no process' — that is about the tool, not the test) or calls a main(argv) function; the function name/entry point is not defined"
+  },
+  {
+   "quote": "No option occurs twice in a row.",
+   "reading_a": "counted over tokens starting with '--' (values such as '--post' never repeat)",
+   "reading_b": "the predicate is a separate function not in the Module interface; the test computes it inline; no function name given for duplicates"
+  },
+  {
+   "quote": "PARSE_TAIL = [\"--frames\", \"4\", \"--warmup\", \"0\", ...]",
+   "reading_a": "the checker entry argv is row + PARSE_TAIL where rows are tuples converted to lists",
+   "reading_b": "the 'argv' of each entry also includes the program name — checker text says no, ticket does not repeat it"
+  },
+  {
+   "quote": "`PRESETS` (name → tuple) ... `preset(name) -> list`",
+   "reading_a": "the tuple holds SCENE + variable part + SIZE concatenated at import (SCENE/UNLIT/LIT/SIZE are module constants)",
+   "reading_b": "the constants SCENE/UNLIT/LIT/SIZE/PARSE_TAIL/OUTPUT_SIZE/RENDER_SIZE/RENDER_SCALE/ROW_OPTIONS names are given in prose, but whether OUTPUT_SIZE etc. are tuples of ints and ROW_OPTIONS a frozenset/set is not stated; tests may import them"
+  },
+  {
+   "quote": "render_extent(3840, 2160, '0.6666667') is (2561, 1441)",
+   "reading_a": "the mutant is 'double precision with the text scale' — verified: ceil(3840*0.6666667)=2561 and 2160 → 1441, so the mutant fails the test",
+   "reading_b": "the correct float32 result for 0.6666667 is (2560, 1440), so the test must assert render_extent(3840,2160,'0.6666667') == (2560,1440) explicitly; the ticket only states it for the mutant side (it does state sizes for '0.6666666')"
+  },
+  {
+   "quote": "Row (b) ... `--lighting-denoise metalfx` ... `--upscaler native`",
+   "reading_a": "the parser accepts it (rules at launch_options.cpp 1456/1461 do not refuse metalfx+native+--rt on+--render-scale)",
+   "reading_b": "a rule I did not find (benchmark with metalfx needs a fixture, or the engine refuses later from device capabilities) could refuse it; cannot be checked without the built checker; Step 3's Stop-if covers it"
+  }
+ ],
+ "q6_not_doing": [
+  "no measurement options (--frames, --warmup, --no-vsync, --gpu-timing-serial, ...) in any row; PARSE_TAIL is only in argv-json",
+  "no change to tools/f16_costs.py, src/core/launch_options.cpp, CMakeLists.txt or tests/CMakeLists.txt; no new option or diagnostic flag for the native MetalFX denoise path",
+  "no keys, evaluators or budget judgement (tickets 50, 53, 93b, 93); no --force-family apple9 variant; no T0 preset",
+  "no decision on D16/D17 or on the F13 fallback (open point of row b); no run of the application or any GPU process",
+  "no unittest; no process started by f17_presets.py"
+ ],
+ "q7_stops": [
+  "a test passes against the stub (Step 1) — note that two tests could pass on empty rows; the hand-written argv must make them fail",
+  "the lighting options of the F16 COMMON/TEMPORAL presets in tools/f16_costs.py no longer match LIT/UNLIT (Step 2)",
+  "launch_args_check refuses an entry, prints a NOTE line, or the summary is not 'launch args: 3 entries, 0 refused' (Step 3)",
+  "the red run prints something other than FAILED 7",
+  "the checker binary is not built, or tests/f17/03c.cmake is not picked up by the glob of ticket 02 (ctest f17_03c_python not listed)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the three files of owns",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": true,
+   "severity": "minor",
+   "why": "the red count FAILED 7 is sound (modelled with python3 -I: stub prints seven FAIL lines, all AssertionError, then FAILED 7), but test_03c_temporal_row_has_no_physical_lighting and test_03c_rows_hold_no_measurement_effect_or_output_option failed against empty rows only through their hand-written argv",
+   "fix": "Step 1 now lists the assertions of every test in order; the two tests end with a row assertion (temporal row == SCENE+UNLIT+('--upscaler','temporal')+SIZE; every row starts with SCENE and ends with SIZE), so they also fail against empty rows once the predicates exist (model: real functions + empty rows -> both FAIL); red stays FAILED 7, every test by value"
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key (red FAILED 7)",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key (OK)",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Contracts (three lines native, temporal, denoised)",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "what argv-json prints and whether it creates build/f17-args/ was not stated; with no folder creation Step 3 fails in a fresh tree and no command may mkdir (same defect as q5[4])",
+   "fix": "Contracts: argv-json creates the missing parent folders (Path(FILE).parent.mkdir(parents=True, exist_ok=True)), writes the file, prints nothing, exits 0; Step 3 repeats it"
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key ({ARGS} with 0 refused); the build of the binary is q4[0]",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ctest command was only in conventions; the registration of tests/f17/03c.cmake needs a build that re-runs the glob",
+   "fix": "Done when quotes ctest --test-dir build/f16-writer -R \"^f17_03c_python$\" after the build of step 3; Step 3 says that build re-runs the CONFIGURE_DEPENDS glob of ticket 02"
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "{ARGS} and the writer build are resolved in conventions 'Commands in tickets' (added after the reader ran), but the ticket did not say to build the binary before Step 3",
+   "fix": "Step 3 Do: tools/f16_build.sh f16-writer --target launch_args_check (target registered by 09c in tests/f17/09c.cmake; binary build/f16-writer/tests/launch_args_check = {ARGS}; f16_user_presets.py once first); Stop if: no binary after the build"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the mutant said 'the module's own list ... 2 more elements', but PRESETS holds tuples and appending '--frames' adds 1: the named mutant cannot behave as stated, so the writer cannot confirm it and must stop",
+   "fix": "JSON mutant restated: returning PRESETS[name] makes the test's append raise, printed as FAIL ...: AttributeError: 'tuple' object has no attribute 'append' (R13); second wrong implementation (one cached list per name) gives 1 more element, last '--frames'; Step 1 puts no assertion before the append. Checked with a python3 -I model: both mutants fail the test with exactly these reasons"
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "same defect as q4[1] (2 vs 1 element)",
+   "fix": "see q4[1]"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "pairs vs names is excluded by the hand-written case ['--shadows','rt'] -> ['--shadows'], but the order was unstated (no test result differs)",
+   "fix": "Contracts: option names only, in order of first occurrence, each once"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "render_size without --resolution was undefined; no test or consumer passes such a list",
+   "fix": "Contracts: raises ValueError('no --resolution in argv') when --resolution is absent or last; WxH split at x into two ints; scale text '1' without --render-scale"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "option_value on a trailing option and on a flag followed by an option was undefined; no test exercises it",
+   "fix": "Contracts: rule of _option_values in tools/f16_battery.py (pairs only the words before the last), first value or None; a flag followed by an option returns that option; quoted python3 -I command -> '--resolution None None'"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "same defect as q3[3]: with reading b Step 3 cannot run",
+   "fix": "see q3[3]"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the usage-error text and stream were not given",
+   "fix": "Contracts: one line 'usage error: <text>' on stderr, exit 2, text free and untested; usage error = any argv other than ['list'] or ['argv-json','--out',FILE]"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "the entry point the argv-json test calls was not defined (subprocess vs a function), so the test and the stub could not be written without asking",
+   "fix": "Contracts: main(argv) -> int, argv without the program name, sys.exit(main(sys.argv[1:])) as tools/f17_baseline.py; test 7 calls main(['argv-json','--out',<tempdir>/sub/03c.json]); stub main creates the folder and writes {\"entries\": []}"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the duplicate check had no named home",
+   "fix": "Step 1: computed inline in test 7, no module function"
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "excluded by Contracts: entry \"argv\": <row> + PARSE_TAIL, and rows start with --scene; 09c's input has no program name",
+   "fix": null
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "minor",
+   "why": "types of OUTPUT_SIZE/ROW_OPTIONS etc. unstated; a test importing them would raise against the stub",
+   "fix": "Step 1: the test file types its own copies of SCENE, UNLIT, SIZE and reads no module constant but PRESETS"
+  },
+  {
+   "item": "q5[10]",
+   "defect": false,
+   "severity": null,
+   "why": "the JSON mutant states the correct value (2560, 1440) for '0.6666667'; both readings give the same test",
+   "fix": null
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ticket did not show the parser had been read for row (b)",
+   "fix": "Contracts paragraph 'What the parser source says about row (b) before step 3': grep -c LightingDenoiseMode::MetalFX src/core/launch_options.cpp -> 4 (parse, implied --post, temporal refusal, --metalfx-native-diagnostic); other lightingDenoise rules need options no row holds; rtEnabled rules refuse only --rt off; renderScale only range + ao-temporal-wall; proof stays Step 3"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "matches Out of scope",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": true,
+   "severity": "minor",
+   "why": "the reader's stops 'NOTE line' and 'no checker binary' were only in Green or not stated",
+   "fix": "Step 3 Stop if adds: no binary after the build, a NOTE line; answer key Stops updated"
+  }
+ ],
+ "verdict": "fail: 3 blocking, 11 minor fixed"
+}
