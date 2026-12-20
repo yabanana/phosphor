@@ -435,3 +435,7 @@ own stub (the file is in its `owns` and `shares`) and touches no other bench fil
 - A ticket that states a doctest summary such as `test cases: 9 | 0 passed | 9 failed` states three numbers, not a literal
   line: doctest right-aligns each count to the width of the widest one and appends `| <k> skipped`, where `<k>` counts every
   case outside the `-tc` filter. A writer, a reader and a Stop if compare the numbers and ignore spacing and the skipped field.
+- R13 amendment (2026-12-20, cold read 20-r1). A ticket may state the stricter runner of the reference tickets: only an
+  `AssertionError` is a FAIL, any other exception is BROKEN (line `BROKEN <name>: <ExceptionName>: <message>`, counted in the
+  last line as `FAILED <n>` plus a stop of the step). When a ticket states that rule it wins over the default above, and its
+  stub returns well-shaped values so that the red run fails by assertion, never by an exception.
