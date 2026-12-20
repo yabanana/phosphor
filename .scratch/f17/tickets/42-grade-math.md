@@ -124,11 +124,11 @@
   {
    "id": "f17_42_msl_grade_math",
    "level": "L0",
-   "mutant": "move postGradeCorruptMask out of the C++-only guard: the Metal compiler stops at the undeclared identifier std"
+   "mutant": "move postGradeCorruptMask out of the C++-only guard: the Metal compiler run exits nonzero and ctest reports the test failed, with an error that names grade_math.h (std::string_view is not MSL; the exact diagnostic text is not verified and is not part of the check)"
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -155,7 +155,7 @@ reads), and the two deliberate errors that the device gates use as negative cont
 - File `src/renderer/post/grade_math.h`: header-only; includes `renderer/gpu_types.h` (for `u32` and
   `PHOSPHOR_GPU_CONSTANT`, see the anchor) and `renderer/post/post_prelude.h`; everything is inside `namespace phosphor`.
   Functions are `POST_FN`. It uses `POST_MAX(a, b)`, `POST_MIN(a, b)`, `POST_FLOOR(x)`, `POST_LOG2(x)`, `POST_EXP2(x)` and
-  never `POST_CLAMP` (ticket 05 does not state its argument order). A vector result is built by declaring a local and
+  never `POST_CLAMP`: the merged prelude defines it as `POST_CLAMP(x, lo, hi)` in both languages (`grep -n "define POST_CLAMP" src/renderer/post/post_prelude.h` prints the MSL and the C++ definition), but this header spells its clamps with `POST_MIN` and `POST_MAX` because the text case of the test counts the spelling `POST_MIN(POST_MAX(x, lo), hi)`. A vector result is built by declaring a local and
   assigning its members (`post_f3 r; r.x = …; r.y = …; r.z = …; return r;`), because ticket 05 names no constructor spelling
   that both compilers accept. The part marked "C++ only" is inside `#ifndef __METAL_VERSION__` and may include
   `<string_view>`.
@@ -172,9 +172,17 @@ reads), and the two deliberate errors that the device gates use as negative cont
   `tests/test_decal_sites.cpp`, path `src/renderer/post/grade_math.h` under `PHOSPHOR_SOURCE_DIR`) and requires: the text
   `POST_LOG2(` occurs exactly once in the file; the text `POST_LOG2(xc / POST_GRADE_GREY)` occurs exactly once; the text
   `float xc = POST_MIN(POST_MAX(x, lo), hi);` occurs exactly once and before the `POST_LOG2(`. Comments of the header
-  therefore never contain `POST_LOG2(`.
+  therefore never contain `POST_LOG2(`. Each count is a plain substring count over the whole file text, comments
+  included (`std::string::find` in a loop), so no comment of the header repeats any of the three texts.
 - Rule R9: this ticket is the first to compile the header as MSL. It owns the probe `tests/f17/msl/42_grade_math.metal`,
-  registered as ctest `f17_42_msl_grade_math`; the probe includes the header BEFORE `using namespace metal;`, which is the
+  registered as ctest `f17_42_msl_grade_math` by the helper `f17_add_msl` of ticket 02 (`tests/CMakeLists.txt`): `xcrun metal
+  -std=metal4.0 -fsyntax-only -Wall -Werror`, the mechanism of the merged probes `tests/f17/msl/06_post_chain_math.metal`
+  (`tests/f17/06.cmake`) and `tests/f17/msl/31_shutter_sampling.metal` (`tests/f17/31.cmake`). The helper registers the
+  test only when `APPLE AND PHOSPHOR_XCRUN`; otherwise ctest prints `No tests were found`, which is a failure of this
+  ticket, never a pass. `{SYNTAX}` (`tools/syntax_check_macos.sh`) is not a check of this ticket: it compiles only
+  `src/platform/metal/*.cpp`, `src/app/*.cpp`, `src/imgui/*.cpp` and `src/main.cpp`, and none of them includes
+  `grade_math.h`; the header's C++ compile is proven by the `phosphor_tests` build (its test file includes it) and its MSL
+  compile by the probe. The probe includes the header BEFORE `using namespace metal;`, which is the
   position the shaders of tickets 45 and 52 use (ticket 05: a shared header is compiled before the `using` line, which
   is why the prelude macros are spelled `metal::…`).
 
@@ -358,7 +366,17 @@ ticket P09 for the hardware trilinear candidate`.
 ### Step 1 — Literals against the reference, stubs and tests
 - **Do:** Run `{NPY} tools/f17_reference_grade.py literals` and compare every reference value of Contracts that has a key in
   its JSON output with the value under that key: `exponent_clamp`, `shape`, `unshape`, `lut_position`, `lut_coord`,
-  `lut_shift_position`, `tetra`, `blend`, `table_lookup`, `identity33` (ticket 40, "Command line"). The values without a
+  `lut_shift_position`, `tetra`, `blend`, `table_lookup`, `identity33` (ticket 40, "Command line"). The comparison is one
+  command run from the worktree root: it imports the merged module, calls its `literals()` and compares, key by key, every
+  number of the value part of each entry (offsets, weights and components flattened in order; `None` and strings skipped)
+  with the Contracts literal, "12 significant digits" meaning a relative difference of at most 1e-12 (for an expected 0,
+  an absolute value of at most 1e-12):
+  `{NPY} -c "import math, sys; sys.path.insert(0, 'tools'); import f17_reference_grade as m; d = m.literals(); F = lambda v: [x for y in v for x in F(y)] if isinstance(v, (list, tuple)) else ([] if v is None or isinstance(v, str) else [float(v)]); W = (0.09999999999999998, 0.4, 0.3, 0.2); E = {'exponent_clamp': [8.58306884765625e-08, 8.58306884765625e-08, 47185.92, 47185.92, 0.21428571428571427], 'shape': [0.5, 0.5416666666666666, 0.4166666666666667, 0.6030804661805171, 0.6864137995138505, 0.8799078074211307, 0.0, 0.0, 1.0, 0.625], 'unshape': [4.39453125e-05, 0.0028125, 0.18, 11.52, 737.28], 'lut_position': [0.0, 8.0, 16.0, 32.0], 'lut_coord': [0.015151515151515152, 0.25757575757575757, 0.5, 0.9848484848484849], 'lut_shift_position': [0.0, 7.75, 16.0, 32.0], 'tetra': [x for o in ((0, 0, 1, 0, 1, 1), (0, 1, 0, 0, 1, 1), (0, 0, 1, 1, 0, 1), (0, 1, 0, 1, 1, 0), (1, 0, 0, 1, 0, 1), (1, 0, 0, 1, 1, 0)) for x in o + W], 'blend': [0.4800000000000001, 0.2, 0.7, 0.4, 0.2, 0.3, 0.45000000000000007, 0.2, 0.4, 0.31000000000000005, 0.5, 0.0, 0.33, 0.2, 0.0, 0.27, 0.5, 0.0], 'table_lookup': [0.42500000000000004, 0.25, 0.5], 'identity33': [0.6030804661805171, 0.25, 0.9, 0.6063017307486583, 0.2421875, 0.9125]}; R = {k: F([r[1] for r in d[k]]) for k in E}; bad = [(k, 'count', len(R[k]), len(E[k])) for k in E if len(R[k]) != len(E[k])] + [(k, i, a, e) for k in E for i, (a, e) in enumerate(zip(R[k], E[k])) if not (abs(a - e) <= 1e-12 * abs(e) if e else abs(a) <= 1e-12)]; [print('MISMATCH', *b) for b in bad]; print('literals:', sum(len(E[k]) for k in E), 'compared,', len(bad), 'mismatched'); sys.exit(1 if bad else 0)"`.
+  It prints one line `MISMATCH <key> <index> <reference> <ticket>` per difference (or per key whose count differs), then
+  `literals: <n> compared, <m> mismatched`, and exits 1 when `<m>` is not 0 (a missing key raises `KeyError`, also a
+  nonzero exit). Run on 2026-12-20 against a standard-library stand-in that returns the Contracts literals in the structure
+  of `literals()`, it printed `literals: 119 compared, 0 mismatched` with exit 0; with the first literal perturbed by a
+  relative 1e-11 it printed `MISMATCH exponent_clamp 0 8.58306884774208e-08 8.58306884765625e-08` and exited 1. The values without a
   key are not compared: the cells of `postLutCell` (derived from `lut_position` by floor and fraction), the three tie points
   of `postLutTetra`, the coordinate mutant and the mutant values of the JSON block. Then write `src/renderer/post/grade_math.h` with the switch, the five
   constants, the struct `PostLutTetra` and every function of Contracts as a stub: a `float` function returns `0.0f`, a
@@ -372,16 +390,19 @@ ticket P09 for the hardware trilinear candidate`.
   against a function that returns 0. The `postLutTetra` case checks the two offsets and the four weights for all six
   orders of (0.2, 0.5, 0.9) and for the three ties (Contracts): f = (0.5, 0.5, 0.2) (offsets (1, 0, 0), (1, 1, 0),
   weights (0.5, 0, 0.3, 0.2)), f = (0.9, 0.5, 0.5) (offsets (1, 0, 0), (1, 1, 0), weights (0.09999999999999998, 0.4, 0,
-  0.5)) and f = (0.5, 0.2, 0.5) (offsets (1, 0, 0), (1, 0, 1), weights (0.5, 0, 0.3, 0.2)); the `postLutBlend4` case passes the corners that the
-  offsets of each order select and checks the six results.
-- **Red:** the writer build succeeds and `{TESTS} -tc="F17 42:*"` reports `test cases: 14 | 0 passed | 14 failed` (the first
+  0.5)) and f = (0.5, 0.2, 0.5) (offsets (1, 0, 0), (1, 0, 1), weights (0.5, 0, 0.3, 0.2)); the `postLutBlend4` case passes, for each of the six
+  orders, the corners `c(0, 0, 0)`, `c(offset1)`, `c(offset2)`, `c(1, 1, 1)` of the eight-corner table of Contracts, with
+  the offsets of that order and the weights typed as literals from the `postLutTetra` bullet of Contracts; it does not call
+  `postLutTetra` (so it tests function 9 alone), and checks the six results.
+- **Red:** after `tools/f16_build.sh f16-writer` exits 0 (the writer build of conventions "Commands in tickets"),
+  `{TESTS} -tc="F17 42:*"` reports `test cases: 14 | 0 passed | 14 failed` (the first
   case reports `postGradeShape(0.18f, -12, 12)` == 0 where 0.5 is expected; the text case counts 0 occurrences of
   `POST_LOG2(` in the stub header where 1 is expected; the `postLutTetra` case gets offset1 (0, 0, 0) where (0, 0, 1) is
   expected).
-- **Green:** every keyed literal agrees with the reference output to 12 significant digits; the cases turn green in steps
-  2 and 3.
-- **Stop if:** a keyed literal of Contracts differs from the reference output beyond 12 significant digits (one of the two
-  is wrong: report both values and the key, write no code); or the red run reports fewer than 14 failed cases (a case
+- **Green:** the comparison command of Do prints `0 mismatched` and exits 0; the cases turn green in steps 2 and 3.
+- **Stop if:** the comparison command prints a `MISMATCH` line or exits nonzero (a keyed literal of Contracts differs from
+  the reference output beyond 12 significant digits, or a key is missing; one of the two is wrong: report the line, write
+  no code); or the red run reports fewer than 14 failed cases (a case
   passes against the stubs: report its name).
 
 ### Step 2 — Shaper, inverse and positions
@@ -418,24 +439,32 @@ ticket P09 for the hardware trilinear candidate`.
   `postGradeUnshape3(rgb, in.z, in.w)`, `postLutPosition(in.x, size, corrupt)`,
   `postLutPosition(in.x, size, POST_CORRUPT_LUT_SHIFT)`, `postLutCoord(in.x, size)`, `postLutCell(in.x, size)`,
   `PostLutTetra t = postLutTetra(rgb);`, `postLutBlend4(rgb, rgb + t.offset1, rgb + t.offset2, rgb, t.weight)`, and writes
-  the sum of the first components of the results, plus `POST_GRADE_GREY + POST_GRADE_EXP_MIN + POST_GRADE_EXP_MAX`, to
+  the sum of the first components of the results (the `.x` member of each `post_f2` or `post_f3` result, a scalar result as
+  it is), in the order of the calls above, plus `POST_GRADE_GREY + POST_GRADE_EXP_MIN + POST_GRADE_EXP_MAX`, to
   `out[0]`; a second statement under `#if POST_GRADE_HARDWARE_TRILINEAR == 0` writes
   `out[1] = 0.0f;` and its `#else` writes `out[1] = 1.0f;` (the switch is a preprocessor value in MSL too). Append to
   `tests/f17/42.cmake` the registration of ctest `f17_42_msl_grade_math` with the helper of ticket 02 (rule R7):
   `f17_add_msl(42 grade_math tests/f17/msl/42_grade_math.metal)`; the helper wraps the `find_program`, the guard
   `if(APPLE AND PHOSPHOR_XCRUN)`, the command and the flags of the anchor in `tests/f16/23.cmake`.
-- **Green:** `{SYNTAX}` passes and ctest `f17_42_msl_grade_math` passes (a compiler run with `-fsyntax-only`: no GPU, no
-  device; the writer runs it, since the macOS build already needs the Metal compiler for the shader library).
-- **Stop if:** `{SYNTAX}` reports an error in `grade_math.h`; or the Metal compiler rejects a construct of the header that
-  the C++ compiler needs (report the diagnostic with its line; do not fork a function per language, and do not move the
+- **Green:** after `tools/f16_build.sh f16-writer` exits 0, `ctest --test-dir build/f16-writer -R "^f17_42_msl_grade_math$"`
+  passes (a Metal compiler run with `-fsyntax-only -Wall -Werror`: no GPU, no device; the writer runs it, since the macOS
+  build already needs the Metal compiler for the shader library); "passes" means ctest prints `100% tests passed, 0 tests
+  failed out of 1`. `{SYNTAX}` is not run for this ticket (Contracts, rule R9 paragraph).
+- **Stop if:** ctest prints `No tests were found` for `f17_42_msl_grade_math` (the configure found no `xcrun`, so
+  `f17_add_msl` registered nothing, as ticket 02 states: report it, the probe is not proven); or the Metal compiler rejects a construct of the header that
+  the C++ compiler needs (rerun the ctest with `-V` and report the diagnostic with its line; do not fork a function per language, and do not move the
   include after `using namespace metal;` to make it pass: tickets 45 and 52 include it before); or a `POST_*` macro of
   ticket 05 does not compile in this position (the prelude is wrong: report it to the owner of ticket 05).
 
 ## Done when
-1. `{TESTS} -tc="F17 42:*"` → exit 0, `test cases: 14 | 14 passed | 0 failed` (writer, L1).
-2. ctest `f17_42_doctest` passes (writer, L1; the name the generated brief lists).
-3. `{SYNTAX}` → exit 0 (writer, L0).
-4. ctest `f17_42_msl_grade_math` passes (writer, L0: the header compiled as MSL with warnings as errors).
+After `tools/f16_build.sh f16-writer` exits 0:
+1. `{TESTS} -tc="F17 42:*"` → exit 0, `test cases: 14 | 14 passed | 0 failed` (writer, L1; three numbers, rule R14).
+2. `ctest --test-dir build/f16-writer -R "^f17_42_doctest$"` passes (writer, L1; the name the generated brief lists).
+3. `ctest --test-dir build/f16-writer -R "^f17_42_msl_grade_math$"` passes (writer, L0: the header compiled as MSL with
+   warnings as errors).
+
+Each ctest "passes" when it prints `100% tests passed, 0 tests failed out of 1`; `No tests were found` is not a pass
+(Step 4, Stop if). `{SYNTAX}` is not a check of this ticket (Contracts, rule R9 paragraph).
 
 Nothing in this ticket runs on the device.
 
@@ -452,9 +481,12 @@ the rehearsal of the grading gates (ticket 40). Any tone curve.
 - First red test: `F17 42: shaper maps middle grey to one half and one stop to one twenty-fourth`; it builds and fails by
   value because the stub of `postGradeShape` returns 0 where 0.5 is expected (the red run reports 14 failed cases of 14).
 - Command that proves the ticket is written: `{TESTS} -tc="F17 42:*"` reporting `test cases: 14 | 14 passed | 0 failed`,
-  then `{SYNTAX}` and ctest `f17_42_msl_grade_math`; the doctest ctest is `f17_42_doctest`.
+  then `ctest --test-dir build/f16-writer -R "^f17_42_doctest$"` and `ctest --test-dir build/f16-writer -R
+  "^f17_42_msl_grade_math$"`, each printing `100% tests passed, 0 tests failed out of 1` (`No tests were found` is a
+  failure); `{SYNTAX}` is not a check of this ticket (it compiles no file that includes `grade_math.h`). The step-1
+  literal comparison is the stated `{NPY} -c` command, which must print `0 mismatched` and exit 0.
 - Which lookup the engine computes: tetrahedral, four texel reads (`postLutTetra`, `postLutBlend4`), D11 as amended
   2026-12-17; the hardware trilinear form compiles only when the switch is 1.
-- Stops: a keyed literal differs from the reference output; a case passes against the stubs; a prelude macro is missing; the
-  identity lookup is off by more than 1e-5; a tie selects the later branch; `{SYNTAX}` or the Metal compiler rejects the
-  header.
+- Stops: the literal comparison prints a `MISMATCH` line or exits nonzero; a case passes against the stubs; a prelude macro
+  is missing; the identity lookup is off by more than 1e-5; a tie selects the later branch; ctest prints `No tests were
+  found` for the probe; the Metal compiler rejects the header.

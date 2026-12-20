@@ -1,0 +1,10 @@
+{
+ "id": "42",
+ "reader": "orchestrator check in place of round 2 (r1: 2 blocking, 8 minor fixed)",
+ "date": "2026-12-20",
+ "checks": [
+  "the MSL check of grade_math.h is an f17_add_msl probe as in merged tickets 06 and 31; no {SYNTAX} step is left",
+  "ctest lines are exact and 'No tests were found' is a Stop-if, worded as in ticket 04"
+ ],
+ "verdict": "pass"
+}

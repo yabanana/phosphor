@@ -1,0 +1,269 @@
+{
+ "id": "42",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "src/renderer/post/grade_math.h",
+  "tests/f17/test_grade_math.cpp",
+  "tests/f17/42.cmake",
+  "tests/f17/msl/42_grade_math.metal"
+ ],
+ "q2_first_red_test": "Step 1: header stubs (every function returns 0 / zero-filled locals, postGradeCorruptMask returns 0u) plus the 14 doctest cases 'F17 42: ...' with literals from Contracts. The first case checks postGradeShape(0.18f,-12,12)==0.5 and fails against the stub value 0. All 14 fail by value (text case counts 0 occurrences of 'POST_LOG2(' instead of 1; the tetra case gets offset1 (0,0,0) instead of (0,0,1)). Stubs return well-shaped values, nothing throws, so the run reports 14 failed (R14: three numbers, spacing and skipped ignored).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - literals against the reference",
+   "command": "{NPY} tools/f17_reference_grade.py literals",
+   "prints": "JSON with keys exponent_clamp, shape, unshape, lut_position, lut_coord, lut_shift_position, tetra, blend, table_lookup, identity33 (rerun by me: values agree with the Contracts). No comparison command is stated: how to compare 12 significant digits is not given."
+  },
+  {
+   "step": "Step 1 - red",
+   "command": "{TESTS} -tc=\"F17 42:*\"",
+   "prints": "test cases: 14 | 0 passed | 14 failed"
+  },
+  {
+   "step": "Step 2 - green",
+   "command": "{TESTS} -tc=\"F17 42:*\"",
+   "prints": "test cases: 14 | 9 passed | 5 failed"
+  },
+  {
+   "step": "Step 3 - green",
+   "command": "{TESTS} -tc=\"F17 42:*\"",
+   "prints": "test cases: 14 | 14 passed | 0 failed"
+  },
+  {
+   "step": "Step 4 - syntax",
+   "command": "{SYNTAX}",
+   "prints": "no expected output text stated (script ends with 'syntax check: N files, F failed (K known), W warnings'); see q5, it does not compile this header"
+  },
+  {
+   "step": "Step 4 / Done 4 - MSL ctest",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_42_msl_grade_math$\" (from conventions; the ticket gives no command line)",
+   "prints": "passes (not stated); if APPLE AND PHOSPHOR_XCRUN is false the test is not registered and ctest finds no test"
+  },
+  {
+   "step": "Done 2 - doctest ctest",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_42_doctest$\" (from conventions; ticket gives no command line)",
+   "prints": "passes (not stated)"
+  }
+ ],
+ "q4_missing_symbols": [
+  "The ticket says ticket 05 'does not state' POST_CLAMP's argument order and so forbids it, but the merged src/renderer/post/post_prelude.h defines POST_CLAMP(x, lo, hi) in both languages (stale statement, not blocking).",
+  "No command or output format is given for ctest f17_42_doctest / f17_42_msl_grade_math (Done when 2 and 4); I use the conventions line.",
+  "The ticket never says which build step creates the build (tools/f16_build.sh f16-writer) before the Step 1 red run; conventions say it, the ticket only says 'the writer build succeeds'."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "`{SYNTAX}` passes (Step 4 green; Done when 3; Stop if '`{SYNTAX}` reports an error in `grade_math.h`')",
+   "reading_a": "{SYNTAX} (tools/syntax_check_macos.sh) type-checks grade_math.h, so a failure points at the header",
+   "reading_b": "the merged script only compiles src/platform/metal, src/app, src/imgui and src/main.cpp; nothing there includes grade_math.h, so it cannot report an error in the header and Done 3 proves nothing about this ticket (I would run it anyway and report it as vacuous)"
+  },
+  {
+   "quote": "ctest `f17_42_msl_grade_math` passes",
+   "reading_a": "the test exists and passes",
+   "reading_b": "f17_add_msl registers nothing when not (APPLE AND PHOSPHOR_XCRUN); then ctest -R finds no test; the ticket does not say to treat 'no tests found' as a failure"
+  },
+  {
+   "quote": "Run `{NPY} tools/f17_reference_grade.py literals` and compare every reference value ... agrees to 12 significant digits",
+   "reading_a": "eyeball the JSON against the Contracts text",
+   "reading_b": "write a throwaway script; ticket gives none and forbids writing files beyond the owned ones"
+  },
+  {
+   "quote": "the `postLutBlend4` case passes the corners that the offsets of each order select and checks the six results",
+   "reading_a": "the test hard-codes, per order, the corners from the stated offsets (independent of postLutTetra)",
+   "reading_b": "the test calls postLutTetra to pick the corners (couples the case to function 8; still red in step 2 either way)"
+  },
+  {
+   "quote": "remove the clamp of the input ... this case counts 0 occurrences of 'float xc = POST_MIN(POST_MAX(x, lo), hi);'",
+   "reading_a": "plain substring count on the whole file text",
+   "reading_b": "count ignores comments; the header must not repeat the line in a comment (the ticket only forbids 'POST_LOG2(' in comments)"
+  },
+  {
+   "quote": "move postGradeCorruptMask out of the C++-only guard: the Metal compiler stops at the undeclared identifier std (mutant of f17_42_msl_grade_math)",
+   "reading_a": "metal has no 'std' namespace, so it fails as stated",
+   "reading_b": "metal_stdlib may declare some std names, or fail first on string_view/'inline u32' with another error; the exact diagnostic is unverified (I did not run the Metal compiler); any compile error still kills the mutant"
+  },
+  {
+   "quote": "writes the sum of the first components of the results, plus POST_GRADE_GREY + POST_GRADE_EXP_MIN + POST_GRADE_EXP_MAX, to out[0]",
+   "reading_a": "sum of .x of every vector/pair result and the scalar results",
+   "reading_b": "-Wall -Werror unused-value rules might need every result used; the exact expression (order, which members) is mine to choose"
+  },
+  {
+   "quote": "weights ... compared with == where the expected value is 0 ... (weights 0 of the three ties are exact)",
+   "reading_a": "also use == for the zero channels of blend results (e.g. 0.0 blue in T4/T5/T1) because they are exact 0 sums",
+   "reading_b": "Approx(0) with epsilon 1e-5 is a zero-width band so effectively == anyway; the list of 'expected 0' values for == does not name the blend zeros (0.0, 0.0 results)"
+  }
+ ],
+ "q6_not_doing": [
+  "no trilinear/hardware lookup branch beyond the macro and probe #if; POST_GRADE_HARDWARE_TRILINEAR stays 0",
+  "no .cube parsing (ticket 41), no kernel post_grade, no 3D texture (ticket 45)",
+  "no change to bits 0..2 of the corruption mask (ticket 43), no edit of f17_names.h or the parser",
+  "no use of POST_CLAMP, no std:: outside the C++-only guard, no per-language forked functions",
+  "no move of the include after 'using namespace metal;'",
+  "no edit of tools/f17_reference_grade.py or ticket 02's helpers"
+ ],
+ "q7_stops": [
+  "a keyed literal of Contracts differs from the `literals` output beyond 12 significant digits (report both and the key, write no code)",
+  "the red run reports fewer than 14 failed, or any case passes against the stubs",
+  "after step 2 the counts are not 9 passed | 5 failed",
+  "the identity lookup differs from its input by more than 1e-5 relative; or a tie picks a branch other than the earlier one",
+  "a POST_ macro of the prelude is missing or post_f2/post_f3 members cannot be assigned one by one",
+  "{SYNTAX} reports an error in grade_math.h, or the Metal compiler rejects a header construct the C++ compiler needs"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key's four files",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: first case, stubs return 0 where 0.5 is expected, 14 failed of 14",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "no tool stated for the 12-significant-digit comparison; duplicate of q5[2], counted there",
+   "fix": "see q5[2]"
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Step 1 Red",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Step 2 Green",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "matches Step 3 Green and Done 1",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "{SYNTAX} compiles no file that includes grade_math.h; duplicate of q5[0], counted there",
+   "fix": "see q5[0]"
+  },
+  {
+   "item": "q3[5]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "no command line for the MSL ctest and no rule for 'No tests were found'; duplicate of q5[1], counted there",
+   "fix": "see q5[1]"
+  },
+  {
+   "item": "q3[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Done 2 gave the ctest name without its command line or its pass text (the conventions line resolves it); duplicate of q4[1], counted there",
+   "fix": "Done when now states `ctest --test-dir build/f16-writer -R \"^f17_42_doctest$\"` and that it passes when it prints `100% tests passed, 0 tests failed out of 1`"
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "stale: merged src/renderer/post/post_prelude.h defines POST_CLAMP(x, lo, hi) in both languages (lines 18 and 30)",
+   "fix": "Contracts: 'the merged prelude defines it as `POST_CLAMP(x, lo, hi)` in both languages (`grep -n \"define POST_CLAMP\" src/renderer/post/post_prelude.h` ...), but this header spells its clamps with `POST_MIN` and `POST_MAX` because the text case of the test counts the spelling `POST_MIN(POST_MAX(x, lo), hi)`'"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "ctest command lines absent from the ticket (conventions 'Commands in tickets' gives them)",
+   "fix": "Step 4 Green, Done when and the answer key quote both `ctest --test-dir build/f16-writer -R \"^<name>$\"` lines"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the build command was only implied ('the writer build succeeds')",
+   "fix": "Step 1 Red, Step 4 Green and Done when start 'after `tools/f16_build.sh f16-writer` exits 0'"
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "tools/syntax_check_macos.sh loops over src/platform/metal/*.cpp, src/app/*.cpp, src/imgui/*.cpp and src/main.cpp; none includes grade_math.h (grep of src and tests finds no includer yet), so Done 3, the Step 4 green and its stop were vacuous",
+   "fix": "Contracts R9 paragraph names the f17_add_msl probe mechanism of merged tickets 06 and 31 (xcrun metal -std=metal4.0 -fsyntax-only -Wall -Werror) and states that {SYNTAX} is not a check of this ticket (C++ compile proven by the phosphor_tests build, MSL by the probe); {SYNTAX} removed from Step 4 Green, Stop if, Done when (old Done 3 dropped) and the answer key"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "f17_add_msl (tests/CMakeLists.txt) registers nothing unless APPLE AND PHOSPHOR_XCRUN, so 'ctest passes' could be read as satisfied by 'No tests were found'",
+   "fix": "wording of merged ticket 04: Step 4 Stop if 'ctest prints `No tests were found` for `f17_42_msl_grade_math` (the configure found no `xcrun`, so `f17_add_msl` registered nothing, as ticket 02 states: report it, the probe is not proven)'; Done when: '`No tests were found` is not a pass'; pass text `100% tests passed, 0 tests failed out of 1`"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the comparison method was unstated; eyeballing gives the same result on agreeing values, so not blocking",
+   "fix": "Step 1 Do states one `{NPY} -c` command that imports tools/f17_reference_grade.py, calls literals() and compares every value with relative tolerance 1e-12 (absolute 1e-12 for an expected 0), printing MISMATCH lines and `literals: <n> compared, <m> mismatched`; checked against a stdlib stand-in: `literals: 119 compared, 0 mismatched` exit 0, and a 1e-11 relative perturbation gave one MISMATCH line and exit 1. Green and Stop if now refer to its output"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "both readings give the same step counts, but reading b couples the blend case to postLutTetra",
+   "fix": "Step 1: the case passes c(0,0,0), c(offset1), c(offset2), c(1,1,1) with offsets and weights typed as literals from the postLutTetra bullet; 'it does not call postLutTetra (so it tests function 9 alone)'"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ticket forbade only 'POST_LOG2(' in comments; the counting method was implicit",
+   "fix": "Contracts: 'Each count is a plain substring count over the whole file text, comments included (`std::string::find` in a loop), so no comment of the header repeats any of the three texts.'"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the stated diagnostic of the MSL mutant is not verified",
+   "fix": "JSON mutant: 'the Metal compiler run exits nonzero and ctest reports the test failed, with an error that names grade_math.h (... the exact diagnostic text is not verified and is not part of the check)'"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the probe is -fsyntax-only so any order compiles, but the two readings give different code",
+   "fix": "Step 4: 'the `.x` member of each `post_f2` or `post_f3` result, a scalar result as it is), in the order of the calls above'"
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "the ticket excludes reading b: 'and with `==` where the expected value is 0, 1, 7.75, 8, 16 or 32' covers every expected 0, the blend zeros included (each is a sum of 0 * w terms, exact in float)",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "consistent with Out of scope and Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "the reader found every stop of the key; the key's {SYNTAX} stop is replaced by the 'No tests were found' stop (q5[0], q5[1])",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 2 blocking, 8 minor fixed"
+}
