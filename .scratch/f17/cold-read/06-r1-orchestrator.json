@@ -1,0 +1,10 @@
+{
+ "id": "06",
+ "reader": "orchestrator check in place of round 2 (the r1 blocking item was a mutant that could not fail)",
+ "date": "2026-12-20",
+ "checks": [
+  "a C++20 program built with clang++ -O2 prints 0 for std::fmin(std::fmax(NaN, 0.f), 1.f), the POST_CLAMP form of post_prelude.h: removing the postIsNaN branch cannot change the C++ result, as the ticket now states",
+  "the replacement mutant 'write a NaN channel through' (postIsNaN(c) ? c : POST_CLAMP(...)) leaves NaN, which fails the pinned check value.x == 0.0f"
+ ],
+ "verdict": "pass"
+}

@@ -142,7 +142,7 @@
   {
    "id": "F17 06: a NaN channel is written as 0",
    "level": "L1",
-   "mutant": "remove the postIsNaN test: a NaN channel stays NaN (the check value == 0 fails) while the other two channels are unchanged"
+   "mutant": "write a NaN channel through (postIsNaN(c) ? c : POST_CLAMP(c, 0.0f, POST_HALF_MAX)): the NaN channel stays NaN (the check value.x == 0.0f fails) while the other two channels are (1, 2); removing the postIsNaN test is NOT caught on the CPU (section A, step 3)"
   },
   {
    "id": "F17 06: the identity-offset control adds 1/255 to every channel",
@@ -156,7 +156,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -188,6 +188,19 @@ namespace, and the header is compiled before the using-directives of the `.metal
   2. when `flags & POST_CHAIN_FLAG_IDENTITY_OFFSET` is not zero, `POST_IDENTITY_OFFSET` is added to each of `v.x`, `v.y`, `v.z`;
   3. each channel `c` becomes `postIsNaN(c) ? 0.0f : POST_CLAMP(c, 0.0f, POST_HALF_MAX)` (the NaN test comes first: a clamp
      of a NaN is undefined under fast math).
+  In C++ the NaN test is redundant: `POST_CLAMP` is `std::fmin(std::fmax(x, lo), hi)` (`post_prelude.h`) and IEEE `fmax`
+  returns the non-NaN operand, so a NaN channel already becomes 0 without it, whatever produced the NaN. Model of the C++ path with IEEE `fmax`/`fmin` (Python has no `math.fmax`), for the NaN case
+  (NaN, 4, 8) × 0.25 with the step as written, without the NaN test, with a NaN written through and with a NaN written as
+  `POST_HALF_MAX`, then every channel of radiance {NaN, −NaN, ±infinity, 0, 1} × exposure {0, 0.25, NaN, +infinity} ×
+  offset {0, 1/255} without the NaN test against the step as written:
+  `python3 -I -c "n=float('nan'); i=float('inf'); mx=lambda a,b: b if a!=a else a if b!=b else max(a,b); mn=lambda a,b: b if a!=a else a if b!=b else min(a,b); cl=lambda c: mn(mx(c,0.0),65504.0); ref=lambda c: 0.0 if c!=c else cl(c); wr=lambda c: c if c!=c else cl(c); hm=lambda c: 65504.0 if c!=c else cl(c); print([[f(x*0.25) for x in (n,4.0,8.0)] for f in (ref,cl,wr,hm)], all(cl(r*e+o)==ref(r*e+o) for r in (n,-n,i,-i,0.0,1.0) for e in (0.0,0.25,n,i) for o in (0.0,1/255)))"`
+  → `[[0.0, 1.0, 2.0], [0.0, 1.0, 2.0], [nan, 1.0, 2.0], [65504.0, 1.0, 2.0]] True`.
+  The test STAYS for MSL, where it is the only defined NaN handling: `metal::clamp(float, float, float)` is
+  `return __metal_clamp(x, minval, maxval, __METAL_FAST_MATH__);` in every math mode (Metal toolchain header
+  `include/metal/metal_common`), the header defines no NaN result for that builtin, and the shader library is built with
+  fast math (ticket 05, `postIsNaN`). The CPU case therefore pins the defined result (0 in that channel, the others
+  unchanged) and is killed by a NaN written through or written as `POST_HALF_MAX`; the removal of the test itself is
+  checked by reading the code, not by an L1 case.
   The upper clamp keeps a value above the half range (and +infinity) from becoming infinity in an RGBA16Float target; the
   lower clamp removes negative radiance (and −infinity); a NaN becomes 0 so that no filter of the chain spreads it.
 - **MSL probe of this header** (rule R9: a shared header is first compiled as MSL in the ticket that owns it; the first
@@ -212,7 +225,9 @@ namespace, and the header is compiled before the using-directives of the `.metal
 
 ### B. `src/renderer/post/post_chain_rules.h` (C++ only, header-only, `inline`, `namespace phosphor`)
 Includes `core/launch_options.h`, `core/launch_options_f17.h`, `renderer/f17_names.h`, `renderer/post/post_settings.h`,
-`renderer/post/post_chain_layout.h`, `renderer/post/post_chain_math.h`, `rendergraph/render_graph.h`. No Metal header.
+`renderer/post/post_chain_layout.h`, `renderer/post/post_chain_math.h`, `rendergraph/render_graph.h`, then the standard
+headers it uses itself, `<algorithm>` (`std::min`, `std::max`), `<array>`, `<cmath>` (`std::ceil`, `std::tan`), `<string>`
+and `<utility>` (`std::move`), each named even when another header already brings it. No Metal header.
 
 ```
 inline constexpr u32 POST_STAGE_DOF = 0, POST_STAGE_MOTION_BLUR = 1, POST_STAGE_BLOOM = 2, POST_STAGE_DISPLAY_OPS = 3;
@@ -345,7 +360,7 @@ Functions:
   ```
   | block | field ← value |
   |---|---|
-  | `chain` | `outputWidth`, `outputHeight`, `renderWidth`, `renderHeight` ← `e`; `renderToOutputX` ← `float(e.renderWidth) / float(e.outputWidth)`; `renderToOutputY` ← `float(e.renderHeight) / float(e.outputHeight)`; `exposure` ← `f.exposure`; `deltaTime` ← `f.deltaTime` (seconds); `historyValid` ← 1 or 0; `frameIndex` ← `u32(f.frameIndex)`; `nearPlane` ← `f.nearPlane` (metres); `flags` ← `POST_CHAIN_FLAG_PRE_EXPOSED`, or-ed with `POST_CHAIN_FLAG_IDENTITY_OFFSET` when `r.identityOffset`; `jitterX`, `jitterY` ← `f.jitterX`, `f.jitterY`, and both 0 when `r.fixture != PostFixture::None` (the depth and motion of a fixture are analytic and not jittered, whatever the reconstruction of the run does: request of the depth-of-field lane) |
+  | `chain` | `outputWidth`, `outputHeight`, `renderWidth`, `renderHeight` ← `e`; `renderToOutputX` ← `float(e.renderWidth) / float(e.outputWidth)`; `renderToOutputY` ← `float(e.renderHeight) / float(e.outputHeight)`; `exposure` ← `f.exposure`; `deltaTime` ← `f.deltaTime` (seconds); `historyValid` ← 1 or 0; `frameIndex` ← `u32(f.frameIndex)`; `nearPlane` ← `f.nearPlane` (metres); `flags` ← `POST_CHAIN_FLAG_PRE_EXPOSED` always, also when `f.exposure` is 0 (the bit says the chain input is pre-exposed, which holds whenever the chain runs, D18; `exposure` 0 only means the CPU does not know the multiplier, which the GPU reads from the `Exposure` texture), or-ed with `POST_CHAIN_FLAG_IDENTITY_OFFSET` when `r.identityOffset`; `jitterX`, `jitterY` ← `f.jitterX`, `f.jitterY`, and both 0 when `r.fixture != PostFixture::None` (the depth and motion of a fixture are analytic and not jittered, whatever the reconstruction of the run does: request of the depth-of-field lane) |
   | `lens` | with `L` = a copy of `r.settings.lens` whose `focusDistance` is `f.focusDistance`: `focalLength` ← `lensFocalLength(f.fovYRadians, L.sensorHeight)`; `fNumber`, `focusDistance`, `sensorHeight` ← `L`; `cocScalePx` ← `lensCocScalePx(L, f.fovYRadians, float(e.outputHeight))`; `maxCocRadiusPx` ← `r.settings.dof.maxRadiusPx`; `bladeCount`, `bladeRotation` ← `L` |
   | `bloom` | `strength`, `dirtIntensity`, `levels` ← `r.settings.bloom`; `pad` ← 0 |
   | `motionBlur` | `shutterFraction`, `maxRadiusPx`, `samples` ← `r.settings.motionBlur`; `tileSize` ← `std::min(std::max(u32(std::ceil(maxRadiusPx)), 1u), 64u)` (D09 amended 2026-12-17: `maxRadiusPx` is the half-spread `R`, the blur vector is clamped to `2R`, and the tile size equals `R`, [R122], [R123]; output pixels; ticket 33 compares this value with its own `motionBlurTileSize`) |
@@ -377,7 +392,9 @@ Functions:
   `tests/f17/test_post_chain_math.cpp` (the last four cases of the JSON block; tolerance 1e-7 unless a value is exact):
   - (in range) (2, 4, 8) × 0.5 with flags `POST_CHAIN_FLAG_PRE_EXPOSED` → (1, 2, 4);
   - (clamp) (1000000, 100, −1) × 0.25 → (65504, 25, 0); (+infinity, −infinity, 4) × 0.25 → (65504, 0, 1);
-  - (NaN) (NaN, 4, 8) × 0.25 → (0, 1, 2), checked with `value.x == 0.0f`;
+  - (NaN) (NaN, 4, 8) × 0.25 → (0, 1, 2), checked with `value.x == 0.0f` (the NaN is
+    `std::numeric_limits<float>::quiet_NaN()`, header `<limits>`); this pins the defined result, not the presence of the
+    `postIsNaN` test, which the C++ clamp makes redundant (section A, step 3);
   - (offset) (0.5, 0.5, 0.5) × 0.125 → 0.0625 per channel without the offset flag and 0.06642157 per channel with it.
   `tests/f17/test_post_chain_rules.cpp` (the first thirteen cases):
   1. Default request, all ready → `plan == PostChainPlan{}`. Request with only `lensEffects.grainStrength = 0.5f` → the same.
@@ -401,7 +418,8 @@ Functions:
      equal. Bloom alone with `fused = true` → `fused && !fusedDisplay`.
   9. (debug view) `postDebugViewStage` of `Coc`, `DofNear`, `DofFar` is 0; of `BlurVector`, `BlurTiles` is 1; of
      `BloomLevel` is 2; of `None` is `POST_STAGE_COUNT`.
-  10. (capture) the eight rows of the table; `postCapturePoint(20).kind == PostCaptureKind::None`, the same for 29; with the
+  10. (capture) the eight signals 21 … 28 of the table, one check of `kind` and one of `stage` each (26 and 27 are two
+      signals of one row: both `{StageOwned, POST_STAGE_MOTION_BLUR}`); for the row `any other`, `postCapturePoint(20).kind == PostCaptureKind::None`, the same for 29; with the
       plan of "bloom and DoF only" (stages {0, 2}): `postCaptureSlot(plan, POST_STAGE_DOF) == 1`,
       `postCaptureSlot(plan, POST_STAGE_BLOOM) == 2`, `postCaptureSlot(plan, POST_STAGE_MOTION_BLUR) == POST_NO_SLOT`,
       `postCaptureSlot(plan, POST_STAGE_DISPLAY_OPS) == POST_NO_SLOT`; with a plan without stages every stage gives
@@ -428,14 +446,19 @@ Functions:
       0.05, `flags == POST_CHAIN_FLAG_PRE_EXPOSED`, `jitterX == 0.25f`, `jitterY == -0.375f`; `lens.focalLength` 0.02078461,
       `lens.cocScalePx` 4.660863, `lens.maxCocRadiusPx` 32, `lens.fNumber` 2.8, `lens.focusDistance` 3, `lens.sensorHeight`
       0.024, `lens.bladeCount` 0; `bloom` = 0.04, 0, 6, 0; `motionBlur` = 0.5, 32, 12, `tileSize` 32;
-      `displayOps.lutEvMin` −12, `lutEvMax` 12, `lutEnabled` 0, `pad` 0, `tanHalfFovY` 0.5773503, `aspect` 1.7777778. Floats
-      compare with a relative tolerance of 1e-5. Then one change at a time: `identityOffset = true` → `chain.flags ==
+      `displayOps.lutEvMin` −12, `lutEvMax` 12, `lutEnabled` 0, `pad` 0, `tanHalfFovY` 0.5773503, `aspect` 1.7777778. Float
+      fields compare with `doctest::Approx(expected).epsilon(1e-5)`: doctest's default scale 1 makes it
+      `|a − b| < 1e-5 · (1 + max(|a|, |b|))`, so an expected 0 (`bloom.dirtIntensity`) has the absolute floor 1e-5;
+      `u32` fields, and `jitterX`, `jitterY`, compare with `==`. Then one change at a time: facts `exposure = 0.0f` →
+      `chain.exposure == 0.0f` and `chain.flags == POST_CHAIN_FLAG_PRE_EXPOSED`; `identityOffset = true` → `chain.flags ==
       (POST_CHAIN_FLAG_PRE_EXPOSED | POST_CHAIN_FLAG_IDENTITY_OFFSET)`; `motionBlur.maxRadiusPx = 20.5f` → `tileSize == 21`;
       `historyValid = false` → `chain.historyValid == 0`; `grade.lutPath = "look.cube"` → `displayOps.lutEnabled == 1`;
       facts `focusDistance = 6.0f` (settings unchanged) → `lens.focusDistance == 6` and `lens.cocScalePx` 2.322331;
       request `fixture = PostFixture::FocusChart` (facts unchanged, jitter 0.25 and −0.375) → `chain.jitterX == 0.0f` and
       `chain.jitterY == 0.0f`.
-  13. (agreement) For each argv of this list, parse with the real `parseLaunchOptions` (bench count 8) and check
+  13. (agreement) For each argv of this list, prepend the program name `"phosphor"` (`parseLaunchOptions` skips
+      `argv[0]`; the same form as `parseArgs` in `tests/f17/test_f17_options.cpp`), parse with the real
+      `parseLaunchOptions` (bench count 8), check that it returns true, and check
       `postChainRequested(postChainRequestFromOptions(o)) == f17ChainRequested(o)` and that both equal the literal: `{}` →
       false; `{--grain, 0.5}` → false; `{--dof, on}`, `{--motion-blur, on}`, `{--bloom, on}`, `{--grade-lut, look.cube}`,
       `{--chromatic-aberration, 0.5}`, `{--vignette, 0.5}`, `{--post-fixture, impulse}`,
@@ -454,7 +477,8 @@ Functions:
   `tests/f17/msl/06_post_chain_math.metal` and add its `f17_add_msl` line to `tests/f17/06.cmake` as section A states.
 - **Green:** `{TESTS} -tc="F17 06:*"` reports `test cases: 17 | 5 passed | 12 failed` (the four maths cases now pass);
   ctest `f17_06_msl_math` passes (a compiler run with `-fsyntax-only -Wall -Werror`: no GPU).
-- **Stop if:** the NaN case passes only with `v != v` (the bit test of ticket 05 is wrong: report it there); or the Metal
+- **Stop if:** the NaN case fails because a finite channel (4 or 8) comes out as 0, i.e. `postIsNaN` of ticket 05 is true
+  for a finite value (report it there; do not replace it by `v != v`); or the Metal
   compiler rejects `post_chain_layout.h` (ticket 04, whose own probe `f17_04_msl_layout` should have shown it: report the
   message and the line; correct nothing in that file) or rejects `post_chain_math.h` for a spelling the prelude of ticket
   05 fixes (report it there).
@@ -505,6 +529,8 @@ maths header).
   adds one pass instead of up to three. Nothing else.
 - What `postCaptureSlot` returns for a stage that is not in the plan: `POST_NO_SLOT`; the capture has no source.
 - What a NaN in the scene radiance becomes: 0, in that channel only.
+- Whether an L1 case catches the removal of the `postIsNaN` test: no; in C++ `std::fmax` already turns a NaN into 0, the
+  test is kept for MSL (fast-math `metal::clamp`), and the NaN case is killed by a NaN written through.
 - Command that proves the ticket is written: ctest `f17_06_doctest` passing with 17 cases.
 - Stops: prelude without `POST_CLAMP` or `postIsNaN`; a block field missing; disagreement with the launcher's predicate; graph
   API differs; a quoted value and its formula disagree.
