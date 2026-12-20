@@ -115,7 +115,7 @@ def cmd_snapshot(args):
     # binding ready scope check catches a write into the other slot's files).
     if args.other_slot:
         paths["other-slot"] = args.other_slot
-    snap = {"version": 1, "ticket": args.ticket, "slot": os.path.abspath(args.slot), "started_utc": utc_now(),
+    snap = {"version": 1, "ticket": args.ticket, "phase": args.phase, "slot": os.path.abspath(args.slot), "started_utc": utc_now(),
             "paths": {k: os.path.abspath(v) for k, v in paths.items()},
             "trees": {k: tree_state(os.path.abspath(v)) for k, v in paths.items()},
             "remote": remote_state([os.path.abspath(args.slot)] + [os.path.abspath(v) for v in paths.values()])}
@@ -203,7 +203,7 @@ def check(snap, brief_base, watch_log, lock_log, ips_dir, set_path):
 
     try:
         branch = git(slot, "branch", "--show-current").stdout.decode().strip()
-        want = "f16/%s" % snap["ticket"]
+        want = "%s/%s" % (snap.get("phase", "f16"), snap["ticket"])
         if branch != want:
             fail("slot-branch", "slot %s is on %r, expected %r" % (slot, branch, want))
         r = git(slot, "merge-base", "--is-ancestor", brief_base, "HEAD", check=False)
@@ -305,6 +305,7 @@ def main(argv=None):
     s = sub.add_parser("snapshot")
     for opt in ("slot", "ticket", "phase-worktree", "main-checkout", "out"):
         s.add_argument("--" + opt, required=True)
+    s.add_argument("--phase", default="f16", help="the phase name: the slot branch is <phase>/<ticket>")
     s.add_argument("--other-slot", help="the other writer slot, when no writer runs in it (omit while two writers run)")
     c = sub.add_parser("check")
     c.add_argument("--snapshot", required=True)
