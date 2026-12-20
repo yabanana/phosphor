@@ -113,12 +113,12 @@
   {
    "id": "F17 03a: fixture, reference, debug-view and scene words map to their values",
    "level": "L1",
-   "mutant": "insert ImpulseSweep as value 2 in PostFixture: static_cast<u32>(PostFixture::Edge) is 3 instead of 2 and f17FixtureName(PostFixture::Edge) is \"impulse-sweep\""
+   "mutant": "swap the values of Edge and FocusChart in PostFixture (Edge = 3, FocusChart = 2; ImpulseSweep stays 6, so the static_assert of kFixtureNames still holds and the mutant builds): static_cast<u32>(PostFixture::Edge) == 2 fails with 3"
   },
   {
    "id": "F17 03a: corruption names are the closed list and an unknown name is refused by name",
    "level": "L1",
-   "mutant": "accept every well-formed name in parseF17Option: {--bloom, on, --debug-post-corrupt, bloom-phaze} parses instead of failing with a message that holds bloom-phaze"
+   "mutant": "accept every well-formed name in parseF17Option: {--bloom, on, --debug-post-corrupt, bloom-phaze} parses (row 34 skips a name that findCorruption does not know) instead of failing with a message that holds bloom-phaze"
   },
   {
    "id": "F17 03a: the focus script is linear in frames and holds its end",
@@ -133,7 +133,7 @@
   {
    "id": "F17 03a: every range of the table is refused with the option name",
    "level": "L1",
-   "mutant": "accept --lens-blades 2: the row {--lens-blades, 2} parses instead of failing"
+   "mutant": "accept --lens-blades 2 in parseF17Option: the safety net validatePostSettings still refuses the argv, with \"lens.bladeCount out of range\", so parse stays false and the row {--lens-blades, 2} fails on the check that the message contains --lens-blades"
   },
   {
    "id": "F17 03a: an option that turns something on implies post and the visibility path",
@@ -162,7 +162,7 @@
   }
  ],
  "gates": [],
- "state": "cold-read"
+ "state": "frozen"
 }
 ```
 
@@ -215,7 +215,9 @@ Includes `core/types.h`, `<array>`, `<string_view>`. Follows the form of the fir
   `static_assert` that the names are unique and non-empty (same helper form as `f16_names.h`). The count 33 was computed by
   `python3 -I -c "n=['Post fixture','Post pre-exposure','Post CoC','Post DoF prefilter','Post DoF near tiles','Post DoF gather','Post DoF composite','Post blur vector','Post blur tile max','Post blur neighbour max','Post motion blur']+['Post bloom down %d'%i for i in range(8)]+['Post bloom up %d'%i for i in range(8)]+['Post bloom composite','Post chromatic aberration','Post vignette','Post grade','Post fused display','Post debug view']; print(len(n), len(set(n)), all(x.startswith('Post ') for x in n))"`
   → `33 33 True`. No other ticket adds a name to this table. `Post debug view` is ONE name used by whichever stage owns the
-  requested view (at most one view per run), so it occurs at most once in a graph.
+  requested view (at most one view per run), so it occurs at most once in a graph. The list "Pass names" of `conventions.md` has the other 32 names only; its rule R3
+(a later section, which wins) and tickets 06, 07, 12, 23, 33 and 34 use `f17::pass::kDebugView` = `Post debug view`, so the table
+has 33 entries (the list of `conventions.md` is to be completed by the planner; this ticket does not wait for it).
 - Capture signals (`--capture-linear-signal`), in `namespace phosphor::f17`:
   `struct CaptureSignal { u32 id; std::string_view name; };` and `inline constexpr std::array<CaptureSignal, 8> kCaptureSignals`:
 
@@ -340,7 +342,7 @@ the message above. `parseU32` cannot be called from the header: it is in an anon
 | `--post-scene` | a word of `f17::kPostScenes` | `postScene` | the ten words; any other fails with `--post-scene: unknown scene '<value>'` |
 | `--post-reference` | `none`, `lens:<n>`, `shutter:<n>` | `postReference`, `postReferenceSamples` = n (0 for `none`) | exactly `none` (`none:4` fails), or `lens:` or `shutter:` followed by n, a count piece with 2 ≤ n ≤ 1024 (`lens` and `lens:` fail) |
 | `--fov-y` | number, degrees | `fovYDegrees`; sets `fovYGiven` | 1 < v < 150 |
-| `--lens-sensor-height` | number, millimetres | `postSettings.lens.sensorHeight` = v / 1000 (metres) | 0 < v ≤ 100 |
+| `--lens-sensor-height` | number, millimetres | `postSettings.lens.sensorHeight` = `v / 1000.0f` (metres; a float division) | 0 < v ≤ 100 |
 | `--lens-f-number` | number | `postSettings.lens.fNumber` | 0.5 ≤ v ≤ 64 |
 | `--lens-focus-distance` | number, metres | `postSettings.lens.focusDistance`; sets `lensFocusGiven` | v > 0 (and section E, row 1) |
 | `--lens-focus-script` | `<start>:<end>:<frames>`: two number pieces in metres and a count piece, separated by exactly two `:` | `lensFocusScriptStart`, `lensFocusScriptEnd`, `lensFocusScriptFrames` | start > 0, end > 0, 2 ≤ frames ≤ 100000 (and section E, rows 2–4) |
@@ -371,7 +373,15 @@ the message above. `parseU32` cannot be called from the header: it is in an anon
 The table has 32 options (`python3 -I -c "print(1+1+1+1+1+2+2+2+5+2+4+3+4+3)"` → `32`: chain, fixture, scene, reference,
 field of view, sensor and f-number, the two focus options, the two blade options, five bloom options, two depth-of-field
 options, four motion-blur options, three grade options, four lens-effect options, three debug options). The ranges are those of
-ticket 04's table converted to the option's unit. Conversions checked by
+ticket 04's table converted to the option's unit. Because `validatePostSettings` (ticket 04) runs last as a safety net and
+refuses with `<field> out of range` (`fail("lens.bladeCount")` and the sixteen other `fail` calls of
+`src/renderer/post/post_settings.h`), a parser that skips a range check of `--lens-sensor-height`, `--lens-f-number`,
+`--lens-blades`, `--bloom-strength`, `--bloom-levels`, `--bloom-dirt-intensity`, `--dof-max-radius`,
+`--motion-blur-shutter`, `--motion-blur-max-radius`, `--motion-blur-samples`, `--chromatic-aberration`, `--vignette` or
+`--grain` still fails the argv, but with a message without the option name: for those rows the test's check that the
+message contains the option is what refuses that parser, so a refused row of these options must also avoid every row of
+section E that names the option. `--lens-focus-distance` with v ≤ 0 is also refused by row 1, whose message names it: its
+parser range is observably redundant and the test does not separate the two. Conversions checked by
 `python3 -I -c "import math; h=0.024; print(h/(2*math.tan(math.radians(60)/2)), math.radians(90), 24/1000)"` →
 `0.020784609690826534 1.5707963267948966 0.024` (focal length in metres at the defaults; 90 degrees in radians; 24 mm in
 metres). There is no option for a camera-only motion mode (D10 as amended) and none for the look-table size (D11).
@@ -479,7 +489,7 @@ Notation: `ref` = `postReference != None`; `n` = `postReferenceSamples`; `fLen` 
 | 31 | `captureLinearSignal == 28` and not `displayOn` (section D) | `--capture-linear-signal`, `--grade-lut`, `--chromatic-aberration`, `--vignette` |
 | 32 | `captureLinearSignal` is 25, 26 or 27, `debugPostView != None` and `debugPostView != f17DebugViewOfSignal(captureLinearSignal)` | `--capture-linear-signal`, `--debug-post-view` |
 | 33 | `captureLinearSignal >= 256` (a `post-before-…` word whose effect is off) | `--capture-linear-signal` and the ONE option of that effect (pseudo id − 256): `--dof` for 22, `--motion-blur` for 23, `--bloom` for 24, `--grade-lut` for 28 |
-| 34 | `debugPostCorrupt` not empty and the `needs` of its row of section A does not hold | `--debug-post-corrupt`, the name, and the option of the `needs` column (`--post-fixture`, `--bloom`, `--dof`, `--motion-blur`, `--chromatic-aberration`, `--vignette`, `--grain`, `--grade-lut`, `--post-chain`) |
+| 34 | `debugPostCorrupt` not empty, `f17::corrupt::findCorruption(debugPostCorrupt)` is not `nullptr`, and the `needs` of that row does not hold (a name the table does not know is refused only by the parser; row 34 skips it and never dereferences `nullptr`) | `--debug-post-corrupt`, the name, and the option of the `needs` column (`--post-fixture`, `--bloom`, `--dof`, `--motion-blur`, `--chromatic-aberration`, `--vignette`, `--grain`, `--grade-lut`, `--post-chain`) |
 | 35 | `debugDisplayHeadroom != 0` and (`displayOutput == 0` or not `post`) | `--debug-display-headroom`, `--output` |
 
 Why row 11 (open item F8): a tier-A fixture replaces the scene signals and is compared with its numpy reference only (D15); an
@@ -532,7 +542,8 @@ safety net and has no test row of its own here.
   and in the error string of the following `else` replace the last 18 characters before its closing quote,
   ` or resolve-normal` WITH its leading space, by `, resolve-normal, post-input, post-dof,
   post-motion-blur, post-bloom, post-coc, post-blur-vector, post-blur-tiles, post-display, post-before-dof,
-  post-before-motion-blur, post-before-bloom or post-before-display`, so that the message reads `…, guide-emission,
+  post-before-motion-blur, post-before-bloom or post-before-display` (one line of text: each line break inside these
+  backticks is wrapping of this document and stands for ONE space; no newline goes into the C++ literal), so that the message reads `…, guide-emission,
   resolve-normal, post-input, …, post-before-bloom or post-before-display` (`python3 -I -c "print(len(' or resolve-normal'))"`
   → `18`). A pseudo id (≥ 256) written here is replaced by hook 3;
   no statement between the argument loop and hook 3 compares `captureLinearSignal` (checked on 2026-12-13:
@@ -572,7 +583,11 @@ its line is
   4. Write `tests/f17/03a.cmake` with the one line `f17_add_doctest(03a test_f17_names.cpp test_f17_options.cpp)` (helper of
      ticket 02; it registers ctest `f17_03a_doctest`).
   5. Write `tests/f17/test_f17_names.cpp` with the first six cases of the JSON block; it has its own copy, in an anonymous
-     namespace, of the parse helper of item 6 (the corruption and focus-script cases parse an argv). Both test files start with
+     namespace, of the parse helper of item 6 (the corruption and focus-script cases parse an argv). Both test files include `core/launch_options_f17.h` (it brings `core/launch_options.h`,
+     `renderer/f17_names.h` and `renderer/post/post_settings.h`), `<doctest/doctest.h>`, `<cmath>`, `<string>`, `<string_view>` and
+     `<vector>`; `test_f17_names.cpp` also includes `renderer/f16_names.h` (the comparison with `f16::kPassNames`) and
+     `test_f17_options.cpp` also `<fstream>` and `<sstream>` (the help case reads a file), as `tests/test_f16_options.cpp`.
+     Both test files start with
      `using namespace phosphor;` and call the functions of section A with their namespace (`f17::captureSignalIsF17`,
      `f17::postSceneKnown`, `f17::corrupt::findCorruption`); the functions of section D are in `phosphor` itself:
      - (pass names) every element of `f17::kPassNames` starts with "Post ", the elements are pairwise different, none equals
@@ -612,7 +627,10 @@ its line is
      - accepted and stored (check the field after each row): `{--post-chain, fused}` → `fused`; `{--post-chain, explicit}`;
        `{--post-fixture, focus-chart}` → `FocusChart`; `{--post-fixture, impulse-sweep}` → `ImpulseSweep`;
        `{--bench, 2, --post-scene, dof-pane}` → `postScene == "dof-pane"`; `{--fov-y, 45}` → 45 and `fovYGiven`;
-       `{--fov-y, 1.5}`; `{--fov-y, 149}`; `{--lens-sensor-height, 36}` → 0.036 (tolerance 1e-7); `{--lens-f-number, 0.5}`;
+       `{--fov-y, 1.5}`; `{--fov-y, 149}`; `{--lens-sensor-height, 36}` → 0.036 (tolerance 1e-7); `{--lens-sensor-height, 100}` →
+       `postSettings.lens.sensorHeight == 0.1f` exactly (`100.0f / 1000.0f` rounds to `0.1f`, which the safety net accepts:
+       `python3 -I -c "import struct; f=lambda x: struct.unpack('f',struct.pack('f',x))[0]; print(f(f(100.0)/f(1000.0))==f(0.1), f(f(100.5)/f(1000.0))>f(0.1))"`
+       → `True True`); `{--lens-f-number, 0.5}`;
        `{--lens-f-number, 64}`; `{--lens-focus-distance, 10}` → 10 and `lensFocusGiven`;
        `{--lens-focus-script, 2:6:5, --fixed-timestep, --frames, 8}` → 2, 6, 5; `{--lens-blades, 0}`; `{--lens-blades, 3}`;
        `{--lens-blades, 16}`; `{--lens-blade-rotation, 90}` → 1.5707964 (tolerance 1e-6); `{--bloom, on}`;
@@ -638,7 +656,9 @@ its line is
        `{--bloom-strength, 1.5}`; `{--bloom-levels, 0}`; `{--bloom-levels, 9}`; `{--bloom-dirt}`; `{--bloom, on, --bloom-dirt, --dof}` (a path value never
        starts with `--`; a parser that took `--dof` as the path would store it, and no row of section E refuses that, so
        only the path rule of section C refuses this argv);
-       `{--bloom-dirt-intensity, 16.5}`; `{--dof, maybe}`; `{--dof-max-radius, 0.5}`; `{--dof-max-radius, 65}`;
+       `{--bloom, on, --bloom-dirt, dirt.png, --bloom-dirt-intensity, 16.5}` (bloom and path given, so rows 7 and 8 of
+       section E, whose messages name `--bloom-dirt-intensity` or `--bloom-dirt`, cannot refuse it in place of the parser);
+       `{--dof, maybe}`; `{--dof-max-radius, 0.5}`; `{--dof-max-radius, 65}`;
        `{--motion-blur, maybe}`; `{--motion-blur-shutter, 0}`; `{--motion-blur-shutter, 1.5}`;
        `{--motion-blur-max-radius, 65}`; `{--motion-blur-samples, 3}`; `{--motion-blur-samples, 33}`; `{--grade-lut}`;
        `{--grade-lut, --dof}`;
@@ -711,7 +731,8 @@ its line is
        separates them on their line: none occurs in the block before this ticket and none is a substring of another
        (`python3 -I -c "t=open('src/core/launch_options.h').read(); h=t[t.find('// LaunchOptions -- command-line switches of the app.'):t.find('// (e.g. -NSDocumentRevisionsDebugMode when launched from Xcode).')]; w='post-input post-dof post-motion-blur post-bloom post-coc post-blur-vector post-blur-tiles post-display post-before-dof post-before-motion-blur post-before-bloom post-before-display'.split(); print([x for x in w if x in h], [(x,y) for x in w for y in w if x!=y and x in y])"`
        → `[] []`, run on 2026-12-18).
-- **Red:** the build succeeds and `{TESTS} -tc="F17 03a:*"` reports `test cases: 13 | 2 passed | 11 failed` (here and in
+- **Red:** the build `tools/f16_build.sh f16-writer` (`conventions.md`, "Commands in tickets"; every later step builds the
+  same way before running `{TESTS}`) exits 0 and `{TESTS} -tc="F17 03a:*"` reports `test cases: 13 | 2 passed | 11 failed` (here and in
   every step the numbers of doctest's summary line are compared: doctest pads the counts to one width and appends
   `| 0 skipped`, which is why ticket 02 matches `test cases: +0 \|`). The two that
   pass are `pass names …` (the table is data) and `defaults mean no effect` (a stub changes nothing); each of the other
@@ -756,7 +777,7 @@ its line is
   (report the argv and the message that came first).
 
 ## Done when
-ctest `f17_03a_doctest` passes (it runs `{TESTS} -tc="F17 03a:*"`: 13 cases, 0 failed); the whole `{TESTS}` reports 0 failed;
+After `tools/f16_build.sh f16-writer` exits 0: `ctest --test-dir build/f16-writer -R "^f17_03a_doctest$"` passes (it runs `{TESTS} -tc="F17 03a:*"`: 13 cases, 0 failed); the whole `{TESTS}` reports 0 failed;
 `{SYNTAX}` exits 0. Writer, levels L0 and L1. Nothing runs on the device.
 
 ## Out of scope

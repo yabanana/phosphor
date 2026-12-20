@@ -1,0 +1,221 @@
+{
+ "id": "03a",
+ "reader": "cold-read r4",
+ "q1_files": [
+  "src/renderer/f17_names.h",
+  "src/core/launch_options_f17.h",
+  "src/core/launch_options.h",
+  "src/core/launch_options.cpp",
+  "tests/f17/test_f17_names.cpp",
+  "tests/f17/test_f17_options.cpp",
+  "tests/f17/03a.cmake"
+ ],
+ "q2_first_red_test": "Step 1: write f17_names.h complete, the LaunchOptions field block, a stub launch_options_f17.h (parseF17Option -> NotMine, validate -> true, lookups -> nullopt/nullptr/0/\"\"), 03a.cmake and the 13 doctest cases (6 in test_f17_names.cpp, 7 in test_f17_options.cpp). The first test I write is 'F17 03a: capture signals 21-28 by name and id': it fails by value because the stub f17CaptureSignalId returns nullopt (REQUIRE on f17CaptureSignalName != nullptr first, so no null dereference). Expected red: 13 cases, 2 passed (pass names, defaults), 11 failed. I checked the count against the stub semantics: every other case holds a check that a NotMine/0/\"\" stub fails, and every refused row also fails because its message would be 'unknown option ...'.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - stubs and tests (red)",
+   "command": "{TESTS} -tc=\"F17 03a:*\"  (the build command is NOT stated in the ticket; conventions.md gives tools/f16_build.sh f16-writer and the placeholders)",
+   "prints": "[doctest] test cases: 13 | 2 passed | 11 failed | 0 skipped"
+  },
+  {
+   "step": "Step 2 - lookup functions",
+   "command": "{TESTS} -tc=\"F17 03a:*\"",
+   "prints": "test cases: 13 | 5 passed | 8 failed"
+  },
+  {
+   "step": "Step 3 - parser and hooks 1-2",
+   "command": "{TESTS} -tc=\"F17 03a:*\" ; {TESTS} -tc=\"F16 03*\"",
+   "prints": "13 | 9 passed | 4 failed ; F16 03*: 0 failed"
+  },
+  {
+   "step": "Step 4 - implications and help",
+   "command": "{TESTS} -tc=\"F17 03a:*\"",
+   "prints": "test cases: 13 | 11 passed | 2 failed"
+  },
+  {
+   "step": "Step 5 - refusals",
+   "command": "{TESTS} -tc=\"F17 03a:*\" ; {TESTS} (whole) ; {SYNTAX}",
+   "prints": "13 | 13 passed | 0 failed ; whole run 0 failed ; syntax exit 0"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_03a_doctest$\"",
+   "prints": "passed (13 cases, 0 failed)"
+  }
+ ],
+ "q4_missing_symbols": [],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "insert ImpulseSweep as value 2 in PostFixture: static_cast<u32>(PostFixture::Edge) is 3 instead of 2 and f17FixtureName(PostFixture::Edge) is \"impulse-sweep\"",
+   "reading_a": "the mutant compiles and the 'words' case fails on the value check (Edge == 2)",
+   "reading_b": "the mutant does not compile: the stated static_assert kFixtureNames.size() == ImpulseSweep + 1 becomes 3 != 7 (it is a compile error, not a failed test); and f17FixtureName(Edge) would be kFixtureNames[3] = \"focus-chart\", not \"impulse-sweep\" (the ticket's stated consequence is wrong)"
+  },
+  {
+   "quote": "accept --lens-blades 2: the row {--lens-blades, 2} parses instead of failing",
+   "reading_a": "the argv parses",
+   "reading_b": "the final safety-net call validatePostSettings (merged ticket 04, 'lens.bladeCount out of range') still refuses it, so parse stays false and the mutant is killed only by the message check ('--lens-blades' missing from 'lens.bladeCount out of range'), not by parse==true; same masking for every range that duplicates ticket 04's range (blades, f-number, strengths, levels...)"
+  },
+  {
+   "quote": "accept every well-formed name in parseF17Option: {--bloom, on, --debug-post-corrupt, bloom-phaze} parses instead of failing",
+   "reading_a": "it parses and stores the name",
+   "reading_b": "validateF17Options row 34 calls findCorruption on an unknown name and gets nullptr: the ticket does not say what row 34 does with a null row (skip, or dereference) so the mutant may crash instead of parse"
+  },
+  {
+   "quote": "post-input, post-dof,\n  post-motion-blur, ... (hook 1 replacement text, wrapped over lines)",
+   "reading_a": "the error string literal contains the text on one line separated by single spaces",
+   "reading_b": "the line breaks and indentation of the ticket are part of the literal"
+  },
+  {
+   "quote": "`Post debug view` is ONE name ... No other ticket adds a name to this table.",
+   "reading_a": "kPassNames has 33 entries including 'Post debug view' (as the python line computes)",
+   "reading_b": "conventions.md 'Pass names' lists 32 names without 'Post debug view' and says nothing of it; I follow the ticket (33) but the two documents disagree"
+  },
+  {
+   "quote": "`--lens-sensor-height` ... `postSettings.lens.sensorHeight` = v / 1000 ... 0 < v <= 100",
+   "reading_a": "v = 100 is accepted: 100.0f/1000.0f equals 0.1f, which passes validatePostSettings (sensorHeight > 0.1f refused)",
+   "reading_b": "float rounding or a v * 0.001f implementation gives a value above 0.1f and the safety net refuses a boundary value the table accepts; no accepted-row test covers 100"
+  },
+  {
+   "quote": "Both test files start with `using namespace phosphor;` ... the functions of section D are in `phosphor` itself",
+   "reading_a": "each test file includes core/launch_options_f17.h and renderer/f17_names.h (and f16_names.h for the f16 comparison)",
+   "reading_b": "the include list of the two test files is never stated; I infer it"
+  },
+  {
+   "quote": "the test checks only that the option name is in the message (and the value for the two `unknown` rows)",
+   "reading_a": "for the other rows only the option name is required, not the '<option>: expected <range>, got' wording",
+   "reading_b": "the full message format of section C is also asserted; the same sentence earlier says the failing message 'is' that format, so a writer may add exact-text checks"
+  },
+  {
+   "quote": "`{--post-reference, lens:4, --fixed-timestep, --warmup, 0, --frames, 8}` (row 15: the default warm-up is 120)",
+   "reading_a": "each combination argv hits only its own row first",
+   "reading_b": "rows 14-16 argv (R without one element) also pass rows 12-13 and row 23 (frames 0 % 4 == 0 for row 16) only because of evaluation order; ordering of the 34 rows is load-bearing and stated only as 'in this order'"
+  }
+ ],
+ "q6_not_doing": [
+  "no .cpp file and no root CMakeLists.txt change (rule R6)",
+  "no application of --fov-y, the focus script, the capture sources or the report (tickets 07b, 03b)",
+  "no row 22 in validateF17Options; no row for --post-reference with --settled-reference",
+  "no opening of --grade-lut / --bloom-dirt files",
+  "no new pass added to a graph, no pipeline requested, no shader edit",
+  "no change to ticket 04's post_settings.h names (report instead)",
+  "no weakening of an accepted row when a launcher rule refuses it"
+ ],
+ "q7_stops": [
+  "a name of f17_names.h equals one of f16::kPassNames (uniqueness static_assert fails with correct data)",
+  "the stub header does not compile because PostSettings lacks a member used in sections B-D",
+  "a word table has another length than its enum (static_assert fails)",
+  "an accepted row is refused by a launcher rule that is not in this ticket",
+  "an anchor no longer occurs exactly once (phase_plan.py lint --anchors names it)",
+  "a section E row is unreachable because an earlier launcher rule refuses its argv with another message",
+  "the red run count differs from 13 | 2 passed | 11 failed, or F16 03* reports failures after Step 3"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "the seven files equal the key (the seven files of owns)",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "same first red test and count (11 failed of 13) as the key",
+   "fix": null
+  },
+  {
+   "item": "q3",
+   "defect": true,
+   "severity": "minor",
+   "why": "counts match every step, but the build command was not stated; conventions.md 'Commands in tickets' and ticket 04 use tools/f16_build.sh f16-writer",
+   "fix": "Step 1 Red now builds with `tools/f16_build.sh f16-writer` (every later step the same way); Done when starts 'After `tools/f16_build.sh f16-writer` exits 0: `ctest --test-dir build/f16-writer -R \"^f17_03a_doctest$\"` passes'"
+  },
+  {
+   "item": "q4",
+   "defect": false,
+   "severity": null,
+   "why": "no entry",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "inserting ImpulseSweep as value 2 makes static_assert(kFixtureNames.size() == ImpulseSweep + 1) false (python model: 7 == 3 False), a compile error, not a failed test; and f17FixtureName(Edge) would be kFixtureNames[3] = focus-chart, not impulse-sweep",
+   "fix": "mutant replaced: 'swap the values of Edge and FocusChart in PostFixture (Edge = 3, FocusChart = 2; ImpulseSweep stays 6, so the static_assert of kFixtureNames still holds and the mutant builds): static_cast<u32>(PostFixture::Edge) == 2 fails with 3' (python model: assert True, Edge 3)"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the named mutant is still killed, but only by the option-name check: validatePostSettings refuses with 'lens.bladeCount out of range' (post_settings.h fail calls, 17 by grep -c); stated effect 'parses' was wrong. Also found: the refused row {--bloom-dirt-intensity, 16.5} was masked by section E row 7, whose message names --bloom-dirt-intensity, so a parser without that range passed",
+   "fix": "mutant 8 restated (parse stays false, the message lacks --lens-blades); section C now lists the 13 options whose range the safety net repeats and says the option-name check refuses such a parser and refused rows must avoid section E rows naming the option; refused row changed to {--bloom, on, --bloom-dirt, dirt.png, --bloom-dirt-intensity, 16.5}; --lens-focus-distance v<=0 noted as observably redundant with row 1"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "row 34 had no stated behaviour for a name findCorruption does not know: dereference crashes, and a refusal with the parser's message would let mutant 5 survive",
+   "fix": "row 34 now reads 'debugPostCorrupt not empty, f17::corrupt::findCorruption(debugPostCorrupt) is not nullptr, and the needs of that row does not hold (a name the table does not know is refused only by the parser; row 34 skips it and never dereferences nullptr)'; mutant 5 text says row 34 skips it, so the argv parses (killed by parse == true)"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "wrapped replacement text of hook 1; a raw newline cannot go into a C++ literal, so only the spacing was ambiguous",
+   "fix": "added: '(one line of text: each line break inside these backticks is wrapping of this document and stands for ONE space; no newline goes into the C++ literal)'"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ticket is right: rule R3 of conventions.md (later section, wins) and tickets 06, 07, 12, 23, 33, 34 use f17::pass::kDebugView = 'Post debug view'; the 'Pass names' list of conventions.md (line 125ff) has only the other 32 and is stale",
+   "fix": "ticket now says the conventions list has the other 32, R3 and those tickets use Post debug view, so the table has 33; conventions.md 'Pass names' must add `Post debug view` (orchestrator)"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "v / 1000 did not say float division; both 100.0f/1000.0f and 100.0f*0.001f round to 0.1f (python struct model), so no wrong result, but no row covered 100",
+   "fix": "stored value now `v / 1000.0f` (a float division); accepted row {--lens-sensor-height, 100} -> sensorHeight == 0.1f exactly, with the quoted python3 -I struct command -> 'True True'"
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "include lists of the two test files were not stated",
+   "fix": "Step 1 item 5 lists them: core/launch_options_f17.h, <doctest/doctest.h>, <cmath>, <string>, <string_view>, <vector>; plus renderer/f16_names.h in test_f17_names.cpp and <fstream>, <sstream> in test_f17_options.cpp"
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "excluded by the ticket: 'The tests check only that the option name is in the message (and the value for the two `unknown` rows).' Exact-text checks would also pass with a correct implementation, since section C defines the whole text",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": false,
+   "severity": null,
+   "why": "the order is stated in the heading of section E ('run last, in this order'); checked: rows 14-16 argv pass rows 1-13 (defaults temporalUpscale false, lightingDenoise Off, warmup 120 in launch_options.h) and no existing rule of launch_options.cpp ties --warmup or --fixed-timestep to --frames",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "consistent with Out of scope and the key",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "the four stops of the key are all in the reader's list",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 2 blocking, 6 minor fixed"
+}

@@ -127,7 +127,7 @@ Every effect option implies `--post`. With every effect off, `--post-fixture non
 `Post fixture`, `Post pre-exposure`, `Post CoC`, `Post DoF prefilter`, `Post DoF near tiles`, `Post DoF gather`,
 `Post DoF composite`, `Post blur vector`, `Post blur tile max`, `Post blur neighbour max`, `Post motion blur`,
 `Post bloom down <n>` and `Post bloom up <n>` for n = 0…7, `Post bloom composite`, `Post chromatic aberration`, `Post vignette`,
-`Post grade`, `Post fused display`. Grain has no pass: it acts after the tone curve, inside the existing `Display tone map`.
+`Post grade`, `Post fused display`, `Post debug view` (33 names; rule R3 and tickets 06, 07, 12, 23, 33, 34 use the last one). Grain has no pass: it acts after the tone curve, inside the existing `Display tone map`.
 
 ### Capture signals (`--capture-linear-signal`, ids reserved by ticket 03a after the F16 ids 13–20)
 
