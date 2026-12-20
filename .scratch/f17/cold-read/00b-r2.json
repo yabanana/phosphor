@@ -1,0 +1,393 @@
+{
+ "id": "00b",
+ "reader": "cold-read r2",
+ "q1_files": [
+  "tools/phase_status.py",
+  "tools/test_phase_status.py",
+  "tests/f17/00b.cmake",
+  "tools/f16_gates.py",
+  "tools/f17_thresholds.json"
+ ],
+ "q2_first_red_test": "Step 1: tools/test_phase_status.py (15 test_00b_* functions, R13 runner) plus the stub tools/phase_status.py. Fails against the stub: no state/problem/stale/uncovered line is printed, --out files hold {}, complete/check-manifest/check-thresholds exit 0 where 1 is expected, and f16_gates.run_gates/wrapped have no phase keyword (TypeError). First one I would write: test_00b_state_needs_every_lower_evidence (fixture git repo, phase/zz, green gate result.json files, no merge commit; expects '12 planned' plus 'problem: gate results without a merge commit').",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stub and tests",
+   "command": "python3 -I tools/test_phase_status.py",
+   "prints": "15 FAIL lines then FAILED 15"
+  },
+  {
+   "step": "Step 2 — Phase parameter in the gate runner",
+   "command": "python3 -I tools/f16_gates.py --self-test; python3 -I tools/f16_gates.py --phase f16 --ticket 01a --dry-run; python3 -I tools/test_phase_status.py",
+   "prints": "exit 0 and a line starting 'f16_gates: '; two lines per gate containing 'heavy_lock.py run --weight' identical to the run without --phase; FAILED 14 (the dry-run needs a brief for 01a on phase/f16, which this tree may not hold: not stated)"
+  },
+  {
+   "step": "Step 3 — States",
+   "command": "python3 -I tools/test_phase_status.py",
+   "prints": "FAILED 9"
+  },
+  {
+   "step": "Step 4 — Manifest",
+   "command": "python3 -I tools/test_phase_status.py",
+   "prints": "FAILED 1"
+  },
+  {
+   "step": "Step 5 — Pending registry",
+   "command": "python3 -I tools/test_phase_status.py",
+   "prints": "OK"
+  },
+  {
+   "step": "Step 6 — Run on the real tickets",
+   "command": "python3 -I tools/phase_status.py manifest --phase f17 --out <scratch file>; python3 -I tools/phase_status.py status --phase f17; python3 -I tools/phase_status.py thresholds --phase f17 --out tools/f17_thresholds.json; python3 -I tools/phase_status.py check-thresholds --phase f17 tools/f17_thresholds.json",
+   "prints": "all exit 0; status one '<id> <state>' line per non-planning/decision/spike ticket; manifest uncovered = L2/L3 gates without argv"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest -R f17_00b_python (no ctest command written in the ticket; the build dir is not stated); python3 -I tools/test_phase_status.py; python3 -I tools/f16_gates.py --self-test",
+   "prints": "OK (15 tests); exit 0"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Step 6 and the 'real tickets' run: phase_status.py status would read build/f17-smoke/<T>/smoke.json (ticket 09b, not a blocker of 00b and not in the tree): its fields passed/commit are only named in 00b's text; no definition of the format to read. (also affects 'smoked' when 09b is not merged)",
+  "Step 2 green: `f16_gates.py --phase f16 --ticket 01a --dry-run` needs phase/f16:.scratch/f16/briefs/01a.md; there is no phase/f16 branch check in the ticket, a worktree on phase/f17 may not have that ref (read_from_phase uses branch 'phase/f16')",
+  "Step 6 / Done when: the ctest build directory and the cmake configure command that give `f17_00b_python` are not stated (conventions placeholder {TESTS} is a binary, not a ctest invocation)",
+  "tools/f16_gates.py dry-run branch of main(): the ticket says main passes args.phase to run_gates but names no change for the --dry-run loop (it calls wrapped(...) without phase and builds out/<gid>/<name>); no symbol is missing but its phase behaviour is undefined",
+  "Fixture gate fields `metric`, `threshold` text and `level` of runner gate CHN-2 control are not given for the thresholds tests (the ticket gives only threshold_value for BLM-9 0.5 and FUS-0 null): the 'threshold' text each fixture gate carries is not stated"
+ ],
+ "q4b_from_blockers": [
+  "phase_brief.load_ticket, resolve_argv, brief_block, Refused: all exist in the tree and match the ticket (brief_block(ticket, base, builds, phase), weight = 2 if quiet and level in (L2, L3) else 1, LOCK_PREFIX only when weight==1 and argv[0] is {APP}/{APP_DEBUG}). Nothing missing.",
+  "f16_brief.read_from_phase(ticket, repo, branch, phase) exists with the stated signature. Nothing missing.",
+  "f17_add_python(00b stdlib tools/test_phase_status.py) exists in tests/CMakeLists.txt (ticket 02) and matches; tests/f17/*.cmake is globbed. Nothing missing."
+ ],
+ "q5_interpreted": [
+  {
+   "quote": "`test_00b_gate_without_a_number_gives_null_and_passes` (mutant: check-thresholds exits 1 with 'missing threshold: FUS-0' instead of 0)",
+   "reading_a": "the test asserts only that check-thresholds exits 0 for a null value; then it PASSES against the stub (the stub exits 0) and Step 1 'Stop if a test passes against the stub' / red count 15 breaks",
+   "reading_b": "the test also runs `thresholds --out` and asserts entry FUS-0 with value null in the file (the Red paragraph says 'the threshold file holds no entry FUS-0'), so it fails by value on the stub; the test body is not stated"
+  },
+  {
+   "quote": "Order: rows of tickets without `quiet-window` first, then the others; inside each group by the ticket's dependency depth ... then ticket id",
+   "reading_a": "ticket 13 (quiet, blocked_by 12) has depth 1 so it would follow 22 (depth 0) even with no quiet grouping: the fixture only kills 'sort by id only', not 'drop the quiet-window grouping, keep depth'; I implement the group rule as written",
+   "reading_b": "the fixture is meant to be discriminating for the grouping; then 13 needs depth 0 (blocked_by []) which contradicts the fixture list; mutant coverage of the grouping is weaker than the test name claims"
+  },
+  {
+   "quote": "a gate of level `L2` ... a ticket without a level-L2 gate skips this state (smoked)",
+   "reading_a": "any gate of level L2 in the ticket, with or without argv",
+   "reading_b": "only an L2 gate that has a row (argv); a ticket whose only L2 gate has no argv is already 'uncovered' and cannot be verified, but is smoked required?"
+  },
+  {
+   "quote": "Exit 2 on a usage error or an unreadable ticket (`phase_brief.load_ticket` raises); exit 1 on a `phase_brief.Refused`",
+   "reading_a": "catch ValueError and OSError/JSONDecodeError around load_ticket only and Refused separately around brief_block",
+   "reading_b": "one `except ValueError`: Refused is a ValueError subclass, so a refusal would exit 2 instead of 1; the ticket does not warn about the order of the handlers or say what a missing ticket FILE (OSError) maps to"
+  },
+  {
+   "quote": "`stale row: <gate>` (a row whose `cmd` differs from the recomputed one ...)",
+   "reading_a": "only `cmd` is compared with the recomputed row; a changed control, weight, expect_exit or timeout in the file gives no 'stale row' (only 'stale brief' for launched tickets)",
+   "reading_b": "any field of the row differing is 'stale row'"
+  },
+  {
+   "quote": "`uncovered` lists every gate of level `L2` or `L3` without `argv`; check-manifest `uncovered: <gate> (ticket <id>): no argv`",
+   "reading_a": "gates of level L0/L1 without argv never appear anywhere",
+   "reading_b": "they appear as uncovered too (the 'verified' row says a gate without argv has no row and no result so its ticket cannot be verified: that is for every level)"
+  },
+  {
+   "quote": "`check-manifest FILE` ... exits 1 with one line per problem ... `pending: <id> is <waiting|due>`",
+   "reading_a": "a waiting pending entry is a problem line and exit 1 for check-manifest",
+   "reading_b": "only due; but the text lists waiting. Also not stated: exit code for an unreadable or non-JSON FILE, and whether a non-launched ticket's `waiting` counts"
+  },
+  {
+   "quote": "`status`: ticket kinds `planning`, `decision`, `spike` are not listed; every other kind is. / `manifest` reads every ticket",
+   "reading_a": "manifest also skips planning/decision/spike tickets",
+   "reading_b": "manifest writes rows for every ticket that has gates, whatever the kind; not stated"
+  },
+  {
+   "quote": "`blocked_by` dependency depth (the longest chain of `blocked_by`)",
+   "reading_a": "a blocked_by id with no ticket file (planning/decision ticket, or missing) counts as depth 0 / is ignored",
+   "reading_b": "it is an error (exit 2) or counts +1; not stated, nor how a cycle is handled"
+  },
+  {
+   "quote": "`--dry-run` ... `{PY} tools/f16_gates.py --phase f16 --ticket 01a --dry-run` prints the same lines",
+   "reading_a": "for a phase other than f16 the dry-run lines use the new GPU-lock wrapper and phase",
+   "reading_b": "dry-run keeps calling wrapped() without phase (main passes args.phase only to run_gates), so a dry run of an F17 row prints a different command line from the real one"
+  },
+  {
+   "quote": "For a phase other than `f16` the runner creates the folder `<out>/<gate id>/out` before it starts the gate",
+   "reading_a": "in run_gates/evaluate, once per gate, also in dry-run",
+   "reading_b": "only when actually running; and which function does it (evaluate or run_gates) and whether `out` is made absolute relative to cwd/--repo when --out is custom is not stated (the {OUT} in cmd is repo-relative `build/<phase>-gates/<T>/<G>/out`)"
+  },
+  {
+   "quote": "`phase_status.py record-ready --ticket T --from FILE` copies a `ready.json` ... after checking that its `ticket` is `T`",
+   "reading_a": "exit 1 on mismatch with a message; no stated message/exit code",
+   "reading_b": "exit 2 (usage); not stated, no test names it"
+  },
+  {
+   "quote": "ready record head equals the second parent of one of them / 'a ticket without any gate is `verified` as soon as the states before hold'",
+   "reading_a": "a ticket with no gate and no L2 skips straight to verified once merged",
+   "reading_b": "also needs the smoke state when it has an L2 gate without argv"
+  },
+  {
+   "quote": "problem texts: `gate results without a merge commit`, `ready record head differs from the merged head` (`for example`)",
+   "reading_a": "these two are the only problem texts tested; any other problem text is mine to choose",
+   "reading_b": "the exhaustive set of evidence-above-state cases (smoke without merge, ready without brief, result.json without ready) needs text I must invent"
+  },
+  {
+   "quote": "fake runner ... `exits 0` for gate, `1` for control; `test_00b_two_rows...` then 'reads the state'",
+   "reading_a": "state read through the subprocess `status` after writing the ready record and merge commit into the fixture repo",
+   "reading_b": "ticket 12 also needs a brief on phase/zz ('launched') for 'written'/'merged'; whether the fixture commits the brief for this test is not said (the Fixture brief paragraph says 'a test that needs a ticket launched')"
+  }
+ ],
+ "q6_not_doing": [
+  "no edit of tools/f16_battery.py, tools/f16_battery/pending.json or any .scratch/f16 file",
+  "no reuse of the F16 battery lock policy (weight 2 around correctness rows)",
+  "no run of a manifest row, no triage of results (ticket 95)",
+  "no smoke.json writer and no launch-argument checker (09b, 09c); no planning-state changes (phase_plan.py)",
+  "no build, no GPU process, no lock taken by phase_status.py",
+  "no widening of the merge-subject expression if a real subject does not match (stop and report)",
+  "no hand edit of tools/f17_thresholds.json (generated only)",
+  "no edit of tools/phase_brief.py or tools/f16_brief.py",
+  "no change to the f16 command lines of f16_gates.py (default phase f16 stays byte for byte)"
+ ],
+ "q7_stops": [
+  "a test needs the real tickets of .scratch/f17/tickets/ to pass",
+  "a test passes against the stub (candidate: test_00b_gate_without_a_number_gives_null_and_passes if it checks only the exit code)",
+  "the f16_gates self-test builds its fixture brief through a path the new phase parameter changes",
+  "a merge commit of a ticket on phase/f17 does not match ^<T>: merge( .*)? \\(written, not verified\\)$ (run git log --first-parent --merges --format=%s phase/f17 and report)",
+  "phase_brief.brief_block returns a gate whose cmd still contains a placeholder",
+  "an F16 trigger form other than {file,regex} and {merged} is needed by a fixture",
+  "a real ticket file is refused by phase_brief.load_ticket in step 6 (report file and message)",
+  "red count differs from FAILED 15 (e.g. an import error from a missing sys.path insert)"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "the five files match `owns` and the key",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "same first red test and red count as the key (FAILED 15)",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "FAILED 15 matches; the risk the reader saw for the null test is triaged at q5[0]",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the dry-run input on phase/f16 was not named; `git show phase/f16:.scratch/f16/briefs/01a.md` succeeds (three gates; `git rev-parse --verify phase/f16` gives 471bff99) and FAILED 14 is right",
+   "fix": "Step 2 Green names the brief path and the date it was read; Step 2 Stop if: `git rev-parse --verify phase/f16` fails"
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "FAILED 9 matches (15 - 1 - 5)",
+   "fix": null
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "FAILED 1 matches (9 - 6 manifest - 2 threshold)",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "OK matches",
+   "fix": null
+  },
+  {
+   "item": "q3[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ctest command and build folder were left to conventions 'Commands in tickets', which the ticket did not cite",
+   "fix": "Done when: `ctest --test-dir build/f16-writer -R \"^f17_00b_python$\"`, the writer build configured with `tools/f16_build.sh f16-writer`"
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the ticket named the fields `passed` and `commit` but not the record's schema, the types or what an absent or broken file means; 09b (not a blocker) defines `phos.phase-smoke.v1` with both keys",
+   "fix": "smoked row: reads only `passed` (boolean) and `commit` (40-hex string) of the 09b schema; absent file = state not held, no problem; malformed = not held plus problem `unreadable smoke record`"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "same as q3[1]",
+   "fix": "same as q3[1]"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "same as q3[5]",
+   "fix": "same as q3[5]"
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "00b owns tools/f16_gates.py, but the --dry-run loop of `main` calls `wrapped(...)` without phase: a dry run of an F17 row would print a line other than the one the run executes",
+   "fix": "Contracts: the dry-run loop calls `wrapped(..., phase=args.phase)` and creates no folder; Step 2 Green: `grep -n \"phase=args.phase\" tools/f16_gates.py` shows the run_gates call and the dry-run wrapped call (no test, since a dry run of another phase needs a brief on a real phase branch)"
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the `threshold` text of the fixture gates was not given",
+   "fix": "Fixture tickets: no gate carries `threshold` text, so every threshold entry has `threshold` null"
+  },
+  {
+   "item": "q4b[0]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the tree (blocker 00a)",
+   "fix": null
+  },
+  {
+   "item": "q4b[1]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the tree (blocker 00a)",
+   "fix": null
+  },
+  {
+   "item": "q4b[2]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the tree (blocker 02)",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "a test that checks only the exit of check-thresholds passes against the stub (exit 0), so Step 1 stops and FAILED 15 breaks",
+   "fix": "Step 1: the test runs `thresholds --out F`, asserts that `gates` holds key `FUS-0` with `value` null (stub: `{}`, fails by value), then expects check-thresholds exit 0; JSON mutant adds the wrong implementation that omits a null entry. Recount: still 13 by value + 2 TypeError = FAILED 15"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "with 13 blocked_by 12 the depth alone puts 13 last: `python3 -I` model of the old fixture gives the same order for the rule, for 'no grouping' and for 'no depth' (BLM-9, BLM-10, DOF-1, CHN-2, FUS-0), so a wrong implementation without the grouping passes",
+   "fix": "fixture: 12 blocked_by [22] (depth 1), 13 blocked_by [] (depth 0); expected order DOF-1, CHN-2, BLM-9, BLM-10, FUS-0; the model quoted in Step 1 prints a different order for id only, no grouping and no depth"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "'level-L2 gate' left open whether an L2 gate without argv counts",
+   "fix": "smoked row: any gate of level L2, with or without argv"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "`class Refused(ValueError):` (tools/phase_brief.py) and no test covered the handler order, so one `except ValueError` turns exit 1 into exit 2 unseen",
+   "fix": "Command line: `except phase_brief.Refused` (exit 1) before `except (OSError, ValueError)` (exit 2, missing file or bad block); test_00b_manifest_has_one_row_per_gate_with_argv gains a second part (control_argv removed from DOF-1: exit 1, no file) whose named mutant is the swapped order (exit 2)"
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the literal text compares `cmd` only, which leaves a stale weight, needs or level of a row undetected for a ticket not launched yet",
+   "fix": "stale row: any key except `row` differs from the recomputed row of the same gate (absent equals absent); row numbers are not compared"
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "the text says 'every gate of level L2 or L3 without argv'; every L0/L1 gate of the real tickets (92 CHN-7a/7b, 94 CHN-8a/8b/8c, 95 CHN-9) has argv",
+   "fix": null
+  },
+  {
+   "item": "q5[6]",
+   "defect": true,
+   "severity": "minor",
+   "why": "a waiting entry is a problem line by the text ('<waiting|due>', 'a done entry gives no line'); the exit for an unreadable FILE was not stated",
+   "fix": "check-manifest and check-thresholds: an unreadable or non-object FILE exits 2 with `unreadable manifest|thresholds: <FILE>: <reason>`"
+  },
+  {
+   "item": "q5[7]",
+   "defect": true,
+   "severity": "minor",
+   "why": "manifest did not say whether ticket kinds are filtered",
+   "fix": "manifest reads every ticket file whatever its kind; a ticket without gates gives no row"
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "depth of a missing blocker and a cycle were undefined",
+   "fix": "depth 0 without a named ticket file, else 1 + max; unknown ids ignored as in phase_plan.levels; a cycle exits 2 with `dependency cycle through <id>`"
+  },
+  {
+   "item": "q5[9]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "same as q4[3]",
+   "fix": "same as q4[3]"
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "which function creates `<out>/<gate id>/out` and whether the dry run does were open",
+   "fix": "`evaluate` creates it with mkdir(parents, exist_ok) under the resolved out, phase other than f16 only; the dry run creates nothing"
+  },
+  {
+   "item": "q5[11]",
+   "defect": true,
+   "severity": "minor",
+   "why": "record-ready mismatch had no exit code",
+   "fix": "exit 1 with `ready record is for ticket <x>, not <T>`, nothing copied; unreadable FILE exits 2"
+  },
+  {
+   "item": "q5[12]",
+   "defect": false,
+   "severity": null,
+   "why": "'a ticket without any gate is verified as soon as the states before hold': without a gate there is no L2 gate, so smoked is skipped",
+   "fix": null
+  },
+  {
+   "item": "q5[13]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the problem texts were examples only",
+   "fix": "closed list in order: ready record without a brief, merge commit without a ready record, ready record head differs from the merged head, gate results without a merge commit, unreadable smoke record"
+  },
+  {
+   "item": "q5[14]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the setup that gives ticket 12 its lower states before the runner calls was not written",
+   "fix": "Step 1: commit the brief, merge a side commit with subject `12: merge (written, not verified)`, record-ready with head = second parent, then the two runner calls and `status` -> `12 verified`"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "matches Out of scope and Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "the key's stops are found; the reader's extra stop (a test passing against the stub) is now in the key",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 5 blocking, 15 minor fixed"
+}

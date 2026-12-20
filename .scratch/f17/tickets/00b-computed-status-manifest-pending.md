@@ -116,7 +116,7 @@
   {
    "id": "test_00b_manifest_has_one_row_per_gate_with_argv",
    "level": "L1",
-   "mutant": "skip gates of level L2: the fixture with one L2 and one L3 gate yields 1 row instead of 2"
+   "mutant": "skip gates of level L2: the fixture with one L2 and one L3 gate yields 1 row instead of 2; second part, handlers in the wrong order (`except ValueError` before `except phase_brief.Refused`, and Refused subclasses ValueError): with control_argv removed from DOF-1, manifest exits 2 instead of 1"
   },
   {
    "id": "test_00b_gate_without_argv_is_uncovered",
@@ -141,7 +141,7 @@
   {
    "id": "test_00b_timing_rows_come_last",
    "level": "L1",
-   "mutant": "sort rows by ticket id only: the row of the quiet-window ticket 13 precedes the row of ticket 22 instead of following it"
+   "mutant": "sort rows by ticket id only: the gate order is BLM-9, BLM-10, FUS-0, DOF-1, CHN-2 instead of DOF-1, CHN-2, BLM-9, BLM-10, FUS-0 (dropping the quiet-window grouping gives FUS-0 first; dropping the depth gives BLM-9 first)"
   },
   {
    "id": "test_00b_pending_states",
@@ -156,11 +156,11 @@
   {
    "id": "test_00b_gate_without_a_number_gives_null_and_passes",
    "level": "L1",
-   "mutant": "report a null value as missing: for the fixture gate FUS-0 with threshold_value null check-thresholds exits 1 with 'missing threshold: FUS-0' instead of 0"
+   "mutant": "report a null value as missing: for the fixture gate FUS-0 with threshold_value null check-thresholds exits 1 with 'missing threshold: FUS-0' instead of 0; an implementation that omits a null entry from the threshold file fails the first assertion (no key FUS-0 in gates)"
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -207,9 +207,12 @@ fails the item `scope`. The orchestrator applies this ticket on the phase branch
 
 **Minimal change to `tools/f16_gates.py`.** New option `--phase NAME` (default `f16`): the brief is read with
 `f16_brief.read_from_phase(args.ticket, args.repo, 'phase/' + NAME, NAME)` (first anchor) and the default result folder is
-`build/<NAME>-gates/<ticket>` (second anchor). For a phase other than `f16` the runner creates the folder
-`<out>/<gate id>/out` before it starts the gate: it is what `{OUT}` of ticket 00a resolved to, so a manifest row never
-passes `--out`. Two more changes, both only for a phase other than `f16` (for `f16` every command line stays byte for
+`build/<NAME>-gates/<ticket>` (second anchor). For a phase other than `f16`, `evaluate` creates the folder
+`<out>/<gate id>/out` (`mkdir(parents=True, exist_ok=True)`, `out` being the folder `run_gates` already resolved) before it
+starts the gate: with the default `out` it is what `{OUT}` of ticket 00a resolved to (`build/<P>-gates/<T>/<G>/out` under
+`--repo`, the working directory of the gate), so a manifest row never passes `--out`. The `--dry-run` loop of `main` calls
+`wrapped(..., phase=args.phase)` (keyword, like the `run_gates` call), so a dry-run line of any phase is the line the run
+would execute; it creates no folder. Two more changes, both only for a phase other than `f16` (for `f16` every command line stays byte for
 byte what it is today; the weight still comes from the brief):
 
 1. **Per-gate result.** After a gate is judged the runner writes `<out>/<gate id>/result.json`:
@@ -250,21 +253,26 @@ byte what it is today; the weight still comes from the brief):
 | `launched` | `git show phase/<P>:.scratch/<P>/briefs/<T>.md` succeeds |
 | `written` | a ready record for `T` exists in the ready store with `green` true |
 | `merged` | `git log --first-parent --merges --format=%H%x09%P%x09%s phase/<P>` holds at least one commit whose subject matches the subject rule above for `T`; the ready record's `head` equals the second parent of one of them |
-| `smoked` | `build/<P>-smoke/<T>/smoke.json` (ticket 09b) has `passed` true and `commit` equal to the newest merge commit of `T` or one of its descendants on the phase branch (newest = the first matching line of the `git log` command of the row above, which lists newest first; descendant = `git merge-base --is-ancestor <newest merge> <commit>` and `git merge-base --is-ancestor <commit> phase/<P>` both exit 0); a ticket without a level-L2 gate skips this state |
+| `smoked` | `build/<P>-smoke/<T>/smoke.json` (schema `phos.phase-smoke.v1`, written by ticket 09b, which is not a blocker: this tool reads only its keys `passed`, a boolean, and `commit`, a 40-hex string, and checks no other key) has `passed` true and `commit` equal to the newest merge commit of `T` or one of its descendants on the phase branch (newest = the first matching line of the `git log` command of the row above, which lists newest first; descendant = `git merge-base --is-ancestor <newest merge> <commit>` and `git merge-base --is-ancestor <commit> phase/<P>` both exit 0); an absent file means the state does not hold, with no problem; a file that is not a JSON object with those two keys of those types means the same plus the problem `unreadable smoke record`; a ticket without any gate of level `L2` (with or without `argv`) skips this state |
 | `verified` | for every gate of `T` the file `build/<P>-gates/<T>/<gate id>/result.json` (under `--repo`, as every relative path of this table) exists and has `status` `green`; `gates.json` is not read. A gate without `argv` has no row and no result, so its ticket cannot be `verified` (it is in `uncovered`); a ticket without any gate is `verified` as soon as the states before hold |
 
 The ready store is `build/<P>-status/ready/<T>.json` in the phase worktree. `phase_status.py record-ready --ticket T --from
 FILE` copies a `ready.json` there after checking that its `ticket` is `T`; the orchestrator runs it at merge, because the slot's
-file is overwritten by the next ticket. Evidence of a higher state without a lower one never raises the state; it is listed
-in `problems` of that ticket (for example `gate results without a merge commit`,
-`ready record head differs from the merged head`). The `head` of a `result.json` is printed by
+file is overwritten by the next ticket. `record-ready` exits 2 when `FILE` cannot be read or is not a JSON object, and exits 1
+with `ready record is for ticket <x>, not <T>` on stderr when its `ticket` differs (nothing is copied). Evidence of a higher
+state without a lower one never raises the state; it is listed in `problems` of that ticket, closed list, in this order, each
+at most once: `ready record without a brief` (a ready record, not `launched`), `merge commit without a ready record` (a
+matching merge commit, no ready record), `ready record head differs from the merged head` (both exist, the head is no second
+parent of a matching merge), `gate results without a merge commit` (a `result.json` of the ticket, not `merged`),
+`unreadable smoke record` (smoked row). The `head` of a `result.json` is printed by
 `status --json` for the reader and is not judged (ticket 95 decides which commit its battery accepts). Tickets of kind `planning`, `decision` and `spike` are not listed; every other kind is.
 Output of `status`, on stdout, tickets in id order (Python string order): one line `<id> <state>`, followed by one line
 `<id> problem: <text>` per problem of that ticket. `status --json` prints instead one JSON list of
 `{"ticket", "state", "problems": [<text>, ...], "heads": {"<gate id>": <head of its result.json>}}`, one object per listed
 ticket in the same order (`heads` holds only the gates that have a `result.json`).
 
-**Manifest.** `manifest` reads every ticket through `phase_brief.load_ticket` and writes one row per gate that carries the
+**Manifest.** `manifest` reads every ticket file of `.scratch/<P>/tickets/` through `phase_brief.load_ticket`, whatever
+its `kind` (a ticket without gates gives no row), and writes one row per gate that carries the
 machine fields defined by ticket 00a (`argv`, `control_argv`, the expectations, `timeout`). A row is
 `{"row": n, "ticket", "gate", "level", "weight", "needs", "cmd", "expect_exit", "expect_regex", "control", "timeout", "run"}`
 where `cmd`, `control`, `weight`, `expect_exit`, `expect_regex` and `timeout` come from the gate entry of
@@ -281,7 +289,9 @@ conventions rule R7); an application command arrives already prefixed with `tool
 when the `brief_block` entry holds them (absent keys are omitted, never `null`); every other key is always present, in
 the order listed. `row` numbers the rows from 0 in their order. `run` is the argv that executes the row: `["python3", "-I", "tools/f16_gates.py", "--phase", P,
 "--ticket", T, "--only", GATE]`. Order: rows of tickets without `quiet-window` first, then the others; inside each group by
-the ticket's dependency depth (the longest chain of `blocked_by`), then ticket id (Python string order: `'08' < '08a' <
+the ticket's dependency depth (0 for a ticket whose `blocked_by` names no ticket file of the folder, else 1 + the
+largest depth of those it names; an id without a ticket file is ignored, as in `levels` of `tools/phase_plan.py`; a cycle
+exits 2 with `dependency cycle through <id>` on stderr), then ticket id (Python string order: `'08' < '08a' <
 '09'`), then the position of the gate in the ticket. When `brief_block` raises `phase_brief.Refused` (a gate with `argv`
 and no control, an unknown placeholder), `manifest` writes no file, prints `refused: <ticket id>: <message>` on stderr and
 exits 1, the exit code 00a gives a refusal; the note `gate <id>: no argv (not runnable from the brief)` that `brief_block`
@@ -291,9 +301,13 @@ byte-identical for the same tickets. `uncovered` lists every gate of level `L2` 
 
 `check-manifest FILE` recomputes the manifest from the tickets and exits 1 with one line per problem:
 `uncovered: <gate> (ticket <id>): no argv`, `uncovered: <gate> (ticket <id>): no row`, `stale row: <gate>` (a row whose
-`cmd` differs from the recomputed one, or a row whose gate has no recomputed row), `stale brief: <gate>`,
+gate has no recomputed row, or whose value differs from the recomputed row of the same gate for any key except `row`:
+`ticket`, `level`, `weight`, `needs`, `cmd`, `expect_exit`, `expect_regex`, `control`, `timeout`, `run`; an absent key
+equals an absent one; `row` numbers shift when a gate is added and are not compared), `stale brief: <gate>`,
 `pending: <id> is <waiting|due>` (a `done` entry gives no line), `refused: <ticket id>: <message>` (a `Refused` of
-`brief_block`; that ticket's gates give no other line). Problem lines go to stdout. **What runs is the brief,
+`brief_block`; that ticket's gates give no other line). Problem lines go to stdout; no problem line means exit 0. A
+`FILE` that cannot be read or is not a JSON object exits 2 with `unreadable manifest: <FILE>: <reason>` on stderr; the same
+rule, with `unreadable thresholds`, holds for `check-thresholds FILE`. **What runs is the brief,
 not the row:** `tools/f16_gates.py` executes the gates of the brief on the phase branch (`f16_brief.read_from_phase`), so a
 ticket changed after its brief was generated gives a clean manifest and an old command on the device. For every row whose
 ticket is at least `launched`, `check-manifest` therefore reads the brief with `f16_brief.read_from_phase(T, repo,
@@ -335,8 +349,11 @@ no entry.
 ticket: `<id> <state>` and its problems; `--json` prints the list), `record-ready`, `manifest --out FILE`, `check-manifest
 FILE [--argv-json OUT]`, `pending` (one line per entry: `<state> <id> owner <ticket>`; exit 1 when any entry is `due`),
 `complete` (exit 0 only when every listed ticket is at least `merged` and every pending entry is `done`), `thresholds --out
-FILE`, `check-thresholds FILE`. Exit 2 on a usage error or an unreadable ticket (`phase_brief.load_ticket` raises);
-exit 1 on a `phase_brief.Refused` (see Manifest). The tool starts no build and no GPU process and takes no lock. Before it
+FILE`, `check-thresholds FILE`. Exit 2 on a usage error or an unreadable ticket (`phase_brief.load_ticket` raises
+`OSError` for a missing file, `ValueError` or its subclass `json.JSONDecodeError` for a bad block); exit 1 on a
+`phase_brief.Refused` (see Manifest). `Refused` subclasses `ValueError` (`tools/phase_brief.py`: `class
+Refused(ValueError):`), so `except phase_brief.Refused` (exit 1) comes before `except (OSError, ValueError)` (exit 2); in the
+other order a refusal exits 2 (the mutant of `test_00b_manifest_has_one_row_per_gate_with_argv`). The tool starts no build and no GPU process and takes no lock. Before it
 imports `phase_brief` and `f16_brief` it inserts its own folder, `sys.path.insert(0, str(Path(__file__).resolve().parent))`,
 because `python3 -I` does not add it (conventions rule R13).
 
@@ -349,17 +366,38 @@ because `python3 -I` does not add it (conventions rule R13).
   `git merge --no-ff -m "<subject>"`, and result files written by the test.
   **Fixture tickets.** A file `.scratch/zz/tickets/<id>-fixture.md` holds one `json plan-ticket` block that
   `phase_brief.load_ticket` reads, with `kind` `code`, `owns` [], `tests` [], `anchors` []. Every gate has `expect_exit` 0,
-  a `control_argv` (its `argv` plus `--fixture-control`) and `control_expect_exit` 1; an application gate has `argv`
+  a `control_argv` (its `argv` plus `--fixture-control`) and `control_expect_exit` 1, and no `threshold` text (so every
+  entry of the threshold file has `threshold` null); an application gate has `argv`
   `["{APP}", "--frames", "1"]`, the runner gate `CHN-2` has `["{PY}", "tools/f17_check.py", "run", "CHN-2", "--binary",
   "{APP}", "--out", "{OUT}", "--wait-lock"]`.
-  - `12`: `needs` [], `blocked_by` []; application gates `BLM-9` (`threshold_value` 0.5) and `BLM-10`, both level `L3`.
+  - `12`: `needs` [], `blocked_by` [{"id": "22", "why": "fixture"}] (depth 1); application gates `BLM-9` (`threshold_value` 0.5) and `BLM-10`, both level `L3`.
     Ticket 12 has no level-L2 gate, so it skips `smoked` and no test writes a `smoke.json` for it.
-  - `13`: `needs` ["quiet-window"], `blocked_by` [{"id": "12", "why": "fixture"}]; application gate `FUS-0`, level `L3`, `threshold_value` null.
+  - `13`: `needs` ["quiet-window"], `blocked_by` [] (depth 0); application gate `FUS-0`, level `L3`, `threshold_value` null.
   - `22`: `needs` [], `blocked_by` []; application gate `DOF-1`, level `L2`, and runner gate `CHN-2`, level `L3`.
   A test changes only what its mutant names: `test_00b_manifest_has_one_row_per_gate_with_argv` keeps BLM-9 alone in 12
   and DOF-1 alone in 22 (2 rows); `test_00b_gate_without_argv_is_uncovered` removes `argv`, `control_argv` and
   `control_expect_exit` from BLM-9; `test_00b_argv_json_holds_application_commands_only` uses ticket 22 alone (entries
   `DOF-1` and `DOF-1#control`, nothing for CHN-2).
+  `test_00b_manifest_has_one_row_per_gate_with_argv` then removes `control_argv` from DOF-1 and runs `manifest --out` to a
+  path that does not exist: it expects exit 1 and no file at that path (`brief_block` raises `Refused('gate DOF-1: argv
+  without control_argv')`).
+  `test_00b_timing_rows_come_last` uses the three tickets unchanged and expects the gate order of the rows
+  `DOF-1, CHN-2, BLM-9, BLM-10, FUS-0`: the order is discriminating for the id order, the quiet-window grouping and the
+  depth, as this model of the rule and of the three wrong orders shows (the first field of a ticket is 1 when it is
+  quiet): `python3 -I -c "T={'12':(0,['22'],['BLM-9','BLM-10']),'13':(1,[],['FUS-0']),'22':(0,[],['DOF-1','CHN-2'])};
+  d=lambda t:1+max(d(b) for b in T[t][1]) if T[t][1] else 0; r=lambda k:[g for t in sorted(T,key=k) for g in T[t][2]];
+  print('rule',r(lambda t:(T[t][0],d(t),t)));print('id only',r(lambda t:t));print('no grouping',r(lambda t:(d(t),t)));
+  print('no depth',r(lambda t:(T[t][0],t)))"` (one line; written here on several) prints
+  `rule ['DOF-1', 'CHN-2', 'BLM-9', 'BLM-10', 'FUS-0']`, `id only ['BLM-9', 'BLM-10', 'FUS-0', 'DOF-1', 'CHN-2']`,
+  `no grouping ['FUS-0', 'DOF-1', 'CHN-2', 'BLM-9', 'BLM-10']`, `no depth ['BLM-9', 'BLM-10', 'DOF-1', 'CHN-2', 'FUS-0']`.
+  `test_00b_gate_without_a_number_gives_null_and_passes` runs `thresholds --out F`, loads `F` and asserts that
+  `gates` holds the key `FUS-0` with `value` null (against the stub `F` is `{}`, so it fails by value), then runs
+  `check-thresholds F` and expects exit 0.
+  `test_00b_two_rows_of_one_ticket_reach_verified` builds every lower state of ticket 12 first: it commits the fixture
+  brief of 12 on `phase/zz`, makes a commit on a side branch and merges it into `phase/zz` with the subject
+  `12: merge (written, not verified)`, runs `record-ready --ticket 12 --from` a `ready.json` with `ticket` `12`, `green` true and
+  `head` that side commit (the merge's second parent), then calls the gate runner as below and runs `status`, expecting
+  the line `12 verified`.
   **Fixture brief.** A test that needs a ticket `launched` commits on `phase/zz` the file `.scratch/zz/briefs/<id>.md`
   with the text `# Brief <id>`, an empty line, then a fence ```` ```json f16-brief ```` holding
   `json.dumps(phase_brief.brief_block(ticket, base, BUILDS, 'zz'), indent=1)` and its closing fence, where `base` is
@@ -405,10 +443,14 @@ because `python3 -I` does not add it (conventions rule R13).
 ### Step 2 — Phase parameter in the gate runner
 - **Do:** Change `tools/f16_gates.py` as in Contracts.
 - **Green:** `{PY} tools/f16_gates.py --self-test` exits 0 and prints a line starting with `f16_gates: `;
-  `{PY} tools/f16_gates.py --phase f16 --ticket 01a --dry-run` prints the same lines as without `--phase` (two lines per
-  gate, each holding `heavy_lock.py run --weight`); `test_00b_gpu_lock_wait_is_outside_the_time_limit` passes
+  `{PY} tools/f16_gates.py --phase f16 --ticket 01a --dry-run` (run from the worktree root; it reads
+  `phase/f16:.scratch/f16/briefs/01a.md`, which `git show phase/f16:.scratch/f16/briefs/01a.md` printed on 2026-12-20)
+  prints the same lines as without `--phase` (two lines per gate, each holding `heavy_lock.py run --weight`);
+  `grep -n "phase=args.phase" tools/f16_gates.py` shows the `run_gates` call and the `wrapped` call of the dry-run loop
+  (no test runs a dry run of another phase: it needs a brief on a phase branch of the real repository); `test_00b_gpu_lock_wait_is_outside_the_time_limit` passes
   (`FAILED 14`).
-- **Stop if:** the self-test builds its fixture brief through a path that the new parameter changes.
+- **Stop if:** the self-test builds its fixture brief through a path that the new parameter changes; or
+  `git rev-parse --verify phase/f16` fails in the worktree (report it: the dry-run check has no input).
 
 ### Step 3 — States
 - **Do:** Write `status` and `record-ready` of `tools/phase_status.py` as in Contracts.
@@ -436,7 +478,9 @@ because `python3 -I` does not add it (conventions rule R13).
 - **Stop if:** a ticket file is refused by `phase_brief.load_ticket` (report the file and the message).
 
 ## Done when
-ctest `f17_00b_python` passes (`{PY} tools/test_phase_status.py` → `OK`, 15 tests); `{PY} tools/f16_gates.py --self-test` →
+ctest `f17_00b_python` passes (`ctest --test-dir build/f16-writer -R "^f17_00b_python$"`, conventions "Commands in
+tickets": the writer build folder configured with `tools/f16_build.sh f16-writer`; the script itself,
+`{PY} tools/test_phase_status.py` → `OK`, 15 tests); `{PY} tools/f16_gates.py --self-test` →
 exit 0; the commands of step 6 exit 0. All are L0/L1 and need no device.
 
 ## Out of scope
@@ -455,7 +499,11 @@ record (ticket 09b). Any change to `tools/f16_battery.py`. The planning states `
   `F16_GPU_LOCK_FILE` for the child, then `run_checked.py` with the time limit, then the command.
 - Manifest rows: `brief_block(ticket, '0' * 40, BUILDS, P)` with `BUILDS` = the `phase_brief.py render` defaults
   (`build/f16-writer`, `build/f16-reference`, `build/f17-debug`); weight 2 only for an L2/L3 gate of a `quiet-window`
-  ticket; a `Refused` exits 1.
+  ticket; a `Refused` exits 1 (`except phase_brief.Refused` before `except (OSError, ValueError)`, since Refused is a
+  ValueError); rows ordered non-quiet first, then depth, then id (fixture order DOF-1, CHN-2, BLM-9, BLM-10, FUS-0).
+- `--dry-run` passes `phase=args.phase` to `wrapped`; `stale row` compares every key but `row`; an unreadable `FILE` of
+  `check-manifest`/`check-thresholds` exits 2; `smoked` reads only `passed` and `commit` of the 09b record.
 - Command that proves the ticket is written: `{PY} tools/test_phase_status.py` printing `OK` (ctest `f17_00b_python`).
-- Stops: a test that needs the real tickets; a self-test path changed by the phase parameter; merge subjects that differ from
+- Stops: a test that needs the real tickets; a test that passes against the stub; a self-test path changed by the phase
+  parameter or no `phase/f16` ref; merge subjects that differ from
   the protocol; a `cmd` with an unresolved placeholder; a third trigger form; a ticket file refused by the loader.
