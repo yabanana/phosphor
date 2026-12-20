@@ -66,3 +66,14 @@ reduction of ticket 34), and each has a stated default in its ticket. So:
   reconstruction as the measured cause; row (b) (`denoised`, native upscale) leaves 1.65 ms. OPT candidate for
   `docs/opt-log.md` (ticket 96): the stall inside `Temporal reconstruction` at 4K output (what it waits for; whether a
   render scale or scaler choice removes it) — to diagnose before CST-1 runs, not a reason to lower the 2.0 ms line.
+- Follow-up timebox (2026-12-20, same build, one run per row, `--frames 128 --warmup 256`, the machine NOT quiet: browser
+  and another app at 15–40 % CPU; runner `.scratch/f17/spikes-data/stall/run.py`, reports beside it). `gpu_ms` of
+  `Temporal reconstruction`: 3840 × 2160 output from 2560 × 1440 input, serial timing 6.5447; the same without
+  `--gpu-timing-serial` 7.4437; 3840 × 2160 from 1920 × 1080 input 6.7449; 1920 × 1080 output from 1280 × 720 input 1.3537.
+  Reading: the unit scales with the output pixels (6.5447 / 1.3537 = 4.83 for 4× the pixels) and not with the input pixels,
+  so it is mostly work of the 4K output, not a fixed wait. In S8 the small units (`Luminance histogram` 0.048, `Display
+  tone map` 0.069) did not change with the added known cost, so a clock rise does not explain the shorter unit; the likelier
+  reading is that the scaler's own encoders overlap the independent known-cost pass and the unit keeps only its exclusive
+  part. Not settled (one unquiet window, no trace); what it changes: removing the cost in our code is unlikely, CST-1 row
+  (a) stays expected partial as D16 item 4 already says, and the OPT candidate becomes the scaler configuration at 4K
+  output (render scale, spatial scaler, output size), measured with a Metal System Trace in a quiet window.
