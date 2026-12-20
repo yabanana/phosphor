@@ -1,0 +1,334 @@
+{
+ "id": "02",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tests/CMakeLists.txt",
+  "cmake/App.cmake",
+  "tests/f17/02.cmake",
+  "tests/f17/test_f17_registration.cpp",
+  "tests/f17/msl/02_probe.metal",
+  "tools/f17_registry.py",
+  "tools/f17_keys/02.py",
+  "tools/test_f17_registry.py"
+ ],
+ "q2_first_red_test": "Doctest case 'F17 02: the registration glob counts its files' (CHECK(PHOSPHOR_F17_REGISTRATIONS >= 1)) in tests/f17/test_f17_registration.cpp: with the stub set(F17_REGISTRATION_COUNT 0) the definition is 0, so 0 >= 1 fails. Python side: tools/test_f17_registry.py three tests fail against the stub load()->{} / count->0 (FAILED 3).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Stubs and tests (red)",
+   "command": "tools/f16_build.sh f16-writer ; build/f16-writer/tests/phosphor_tests -tc=\"F17 02:*\" ; python3 -I tools/test_f17_registry.py ; ctest --test-dir build/f16-writer -R \"^f17_02_(zero_case_line|msl_probe)$\"",
+   "prints": "build ok; 1 case, 1 failed (0 >= 1); last line FAILED 3; the two ctests pass"
+  },
+  {
+   "step": "Step 2 — The count",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 02:*\" ; ctest --test-dir build/f16-writer -R \"^f17_02_doctest$\"",
+   "prints": "1 passed; ctest passes"
+  },
+  {
+   "step": "Step 3 — Metal sources by glob",
+   "command": "configure the writer build (tools/f16_build.sh f16-writer, command not stated exactly) ; bash tools/syntax_check_macos.sh build/f16-writer",
+   "prints": "configure succeeds with zero matches; syntax check exit 0 (no printed text stated)"
+  },
+  {
+   "step": "Step 4 — Key registry",
+   "command": "python3 -I tools/test_f17_registry.py ; ctest --test-dir build/f16-writer -R \"^f17_02_python$\"",
+   "prints": "last line OK; ctest passes"
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_02_\" ; bash tools/syntax_check_macos.sh build/f16-writer",
+   "prints": "4 tests pass; syntax exit 0"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Name of the application target in cmake/App.cmake is not stated in the ticket (I see add_executable(phosphor ...) at line 238, but where exactly to append the glob, e.g. after the source list close at line 308, is not said; Step 3 'Stop if' says 'application target is not defined' without naming it)",
+  "Exact test commands in step 'Green' of Step 3 for the configure ('configuring the writer build succeeds') are not given as a command; no cmake configure argv is stated",
+  "Whether the F16 block is still 'the last block' in tests/CMakeLists.txt and the include order of tests/f17/*.cmake vs the python helper variables PYTHON3_EXECUTABLE (defined at line 164 inside the file) are fine, but the file tools/test_f17_registry.py content/fixture format of the 'three Python tests' is not specified beyond names in the tests list (what fixture module text, what asserts for test_02_callables_survive_the_load)",
+  "Exact text of the F17 block's sort variable naming: F17_TEST_REGISTRATIONS is used in the count definition but the glob variable name is never stated in the 'Do' of Step 1 (only inferred from Count definition)",
+  "Contents of the docstring 'that states the module format' in tools/f17_keys/02.py: the KEYS spec fields (what a spec dict contains) are not defined in this ticket (ticket 09a)",
+  "How the test doctest main for phosphor_tests handles -tc with a space/colon filter 'F17 02 no such case*' and what the exact summary line looks like ('test cases: 0 |' spacing) is not shown; only the regexp is given",
+  "Heavy-lock/build command for the red build of Step 1: ticket says 'the writer build succeeds' but the executor is the orchestrator and the exact build argv is only in conventions"
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "The F17 block is appended directly after it, at the end of `tests/CMakeLists.txt`, in this order: the three helper functions, the glob, the sort, the `include` loop, the count definition.",
+   "reading_a": "helpers defined before the glob/include, so the included 02.cmake can call them",
+   "reading_b": "the helpers are also placed after the F16 block but the F16 comment header/blank lines are kept; ambiguity on whether the helper functions come before or after a comment block, and whether the NUMPY probe variables are defined earlier (they are, line 143) - fine, but the order is ambiguous w.r.t. 'directly after'"
+  },
+  {
+   "quote": "(sources are paths relative to `tests/f17/`, prefixed with `${CMAKE_SOURCE_DIR}/tests/f17/`)",
+   "reading_a": "the helper prefixes each source itself, so 02.cmake passes test_f17_registration.cpp",
+   "reading_b": "the caller prefixes; 02.cmake's call shows the relative name so a) is meant, but the stated 'prefixed with' sentence does not say who prefixes"
+  },
+  {
+   "quote": "With no source argument the helper only registers the ctest",
+   "reading_a": "target_sources is skipped entirely",
+   "reading_b": "target_sources called with an empty list (a CMake error for no items)"
+  },
+  {
+   "quote": "`f17_add_python(<id> <stem|numpy> <script> [<stem>])` ... the fourth argument is given for every Python file of a ticket after its first and is the `<stem>` of its file name `tools/test_<stem>.py`",
+   "reading_a": "name f17_<id>_python_<stem> where <stem> is the part after test_ (registry for test_f17_registry.py)",
+   "reading_b": "<stem> includes the 'test_' prefix or the full basename; also the first file may omit it, yet 02.cmake passes none (fine) - 'second Python file' when two exist is the only trigger"
+  },
+  {
+   "quote": "a ticket lists doctest case names and Python function names",
+   "reading_a": "the three Python tests are functions test_02_duplicate_key_is_refused, test_02_count_is_derived, test_02_callables_survive_the_load named with the 'test_02_' prefix",
+   "reading_b": "the file is called test_f17_registry.py, so prefix 'test_02_' vs 'test_f17_' naming is inconsistent; whether test function names must match exactly is unclear"
+  },
+  {
+   "quote": "the script runs every test, prints one line `FAIL <name>: <reason>` per failing test and a last line `OK` (exit 0) or `FAILED <n>` (exit 1)",
+   "reading_a": "plain script with its own runner (no unittest)",
+   "reading_b": "unittest with a custom result printer; the ticket does not say which"
+  },
+  {
+   "quote": "`add_test(NAME f17_02_zero_case_line COMMAND phosphor_tests \"-tc=F17 02 no such case*\")` with `PASS_REGULAR_EXPRESSION \"test cases: +0 \\\\|\"`",
+   "reading_a": "the test passes only when output matches (exit code ignored)",
+   "reading_b": "also requires exit 0; CMake ignores exit code with PASS_REGULAR_EXPRESSION, but the Stop-if says 'fails' meaning the regexp not matching"
+  },
+  {
+   "quote": "Replace the stub line by `list(LENGTH F17_TEST_REGISTRATIONS F17_REGISTRATION_COUNT)`.",
+   "reading_a": "the list is the sorted glob of tests/f17/*.cmake (2 or more in future, 1 now)",
+   "reading_b": "the number includes only .cmake files, but tests/f17/ also holds msl/ subfolder; fine. What the count is today (1: 02.cmake) is not stated"
+  },
+  {
+   "quote": "one `file(GLOB … CONFIGURE_DEPENDS …)` of that pattern is appended to the same target",
+   "reading_a": "a file(GLOB) plus target_sources(phosphor PRIVATE ${list}) after the add_executable block",
+   "reading_b": "glob inserted into the source list inside add_executable(...) call; variable name and placement not given"
+  },
+  {
+   "quote": "the probe text above was not compiled when this ticket was written",
+   "reading_a": "write the probe exactly as given and report any diagnostic",
+   "reading_b": "fix minor issues (e.g. unused parameter warnings with -Wall -Werror) myself; the Stop-if says report"
+  },
+  {
+   "quote": "Red: ... The ctests `f17_02_zero_case_line` and `f17_02_msl_probe` pass already",
+   "reading_a": "they must pass in the red run (also needs the built phosphor_tests for the first)",
+   "reading_b": "on a non-Apple or no-xcrun machine msl_probe is not registered at all, so 'pass' cannot be checked; unstated what to do"
+  }
+ ],
+ "q6_not_doing": [
+  "no source file post_f17_*.cpp (Step 3)",
+  "no total key count assertion in any test",
+  "no target-wide target_compile_definitions for PHOSPHOR_F17_REGISTRATIONS",
+  "no glob for portable sources / no touching phosphor_core source list",
+  "no pass names, options, report fields (tickets 03a/03b); no harness scripts (00a/00b); no key format/evaluators (09a)",
+  "no edits to tools/f16_ticket_ready.py or any generated brief/ready record",
+  "no deep copy of specs in load; no sys.path modification in f17_registry",
+  "no real key content in tools/f17_keys/02.py",
+  "no commit, no GPU process"
+ ],
+ "q7_stops": [
+  "F16 glob block is not the last block of tests/CMakeLists.txt at the first anchor",
+  "f17_02_zero_case_line fails (report doctest's summary line)",
+  "f17_02_msl_probe fails (report compiler diagnostic)",
+  "the PHOSPHOR_F17_REGISTRATIONS definition does not reach the test source (case does not compile)",
+  "the application target is not defined in cmake/App.cmake, or an empty glob makes configure fail",
+  "importing a key module by path needs it on sys.path"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the eight files of owns",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the doctest case fails by value (0 >= 1); the Python script ends with FAILED 3",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "Step 1 commands are the conventions placeholders resolved ({TESTS}, {PY}, tools/f16_build.sh f16-writer)",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Step 2 command and output stated",
+   "fix": null
+  },
+  {
+   "item": "q3[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 3 Green gave no command for 'configuring the writer build' (same defect as q4[1])",
+   "fix": "Step 3 Green: `tools/f16_build.sh f16-writer` exits 0 (cmake --build re-runs the configure step because cmake/App.cmake changed; the log contains `-- Configuring done` and no `CMake Error`), and `{SYNTAX}` exits 0"
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Step 4 commands stated",
+   "fix": null
+  },
+  {
+   "item": "q3[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Done when command and count (4 tests) stated; see q5[10] for the no-xcrun case",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "target name phosphor, placement and variable name of the App.cmake glob were not stated; both placements build the same target, so no wrong code, but a writer had to choose",
+   "fix": "new anchor `target_link_libraries(phosphor PRIVATE phosphor_core imgui metal_cpp \"-framework AppKit\")` (cmake/App.cmake, occurs once); Step 3 Do gives the four lines verbatim below it: `file(GLOB PHOSPHOR_F17_METAL_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/platform/metal/post_f17_*.cpp)`, `if(PHOSPHOR_F17_METAL_SOURCES)`, `target_sources(phosphor PRIVATE ${PHOSPHOR_F17_METAL_SOURCES})`, `endif()`; Stop if names `add_executable(phosphor`"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the configure of Step 3 had no command; conventions 'Commands in tickets' names tools/f16_build.sh f16-writer as the only writer build, but not that it re-configures",
+   "fix": "see q3[2]"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "fixtures and assertions of the three Python tests were not given: the three test properties (stub fails, mutant fails, another wrong implementation fails) depended on what the writer invented",
+   "fix": "Step 1 Do now gives per test the fixture files (dup_a/dup_b, count_a/count_b then count_c with two keys, call_a with CALLS and evaluate), the exact assertions (ValueError text `key dup: defined by dup_a.py and dup_b.py`; counts 2 then 4, computed with `python3 -I -c \"print(len({'k1','k2'}), len({'k1','k2','k3','k4'}))\"` -> `2 4`; `spec[\"evaluate\"](7) == 1` then `spec[\"calls\"] == [7]`); the mutants of test_02_count_is_derived and test_02_callables_survive_the_load were rewritten to match"
+  },
+  {
+   "item": "q4[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the glob variable F17_TEST_REGISTRATIONS appeared only in the count definition; a writer naming the glob otherwise would break Step 2",
+   "fix": "Contracts block order now spells `file(GLOB F17_TEST_REGISTRATIONS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/f17/*.cmake)`, `list(SORT F17_TEST_REGISTRATIONS)` and the foreach/include loop, with `find_program(PHOSPHOR_XCRUN xcrun)` first"
+  },
+  {
+   "item": "q4[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the spec fields belong to ticket 09a (Out of scope), but the docstring 'that states the module format' had no text",
+   "fix": "docstring given verbatim: KEYS: dict[str, dict], loaded by tools/f17_registry.py, spec fields defined by ticket 09a"
+  },
+  {
+   "item": "q4[5]",
+   "defect": false,
+   "severity": null,
+   "why": "deliberately not stated: the ticket makes f17_02_zero_case_line prove the regexp against doctest's real line and stops otherwise ('or `f17_02_zero_case_line` fails (... report the summary line doctest prints and stop, the expression has to follow it)'); doctest.h prints `test cases: ` then std::setw padding, which ` +0 \\|` admits",
+   "fix": null
+  },
+  {
+   "item": "q4[6]",
+   "defect": false,
+   "severity": null,
+   "why": "placeholder resolved by conventions.md 'Commands in tickets' (tools/f16_build.sh f16-writer, added 2026-12-18)",
+   "fix": null
+  },
+  {
+   "item": "q5[0]",
+   "defect": false,
+   "severity": null,
+   "why": "the text fixes the order: 'in this order: the three helper functions, the glob, the sort, the include loop, the count definition'; comment placement does not change code (now also pinned with find_program and the variable names)",
+   "fix": null
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "severity": null,
+   "why": "excluded by the literal call `f17_add_doctest(02 test_f17_registration.cpp)` of Step 1 (a bare name); wording sharpened anyway while editing the same sentence",
+   "fix": null
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "reading b (target_sources with an empty list) is plausible code that the ticket did not rule out",
+   "fix": "'With no source argument the helper does not call target_sources at all (no call with an empty list: guard it with if(ARGN))'"
+  },
+  {
+   "item": "q5[3]",
+   "defect": false,
+   "severity": null,
+   "why": "excluded by 'the `<stem>` of its file name `tools/test_<stem>.py`' (the pattern strips test_ and .py), which is also how ticket 00a derives the name; no ticket passes a fourth argument today",
+   "fix": null
+  },
+  {
+   "item": "q5[4]",
+   "defect": true,
+   "severity": "minor",
+   "why": "a writer could rename the functions after the file (test_f17_...), so the JSON test ids would no longer name real functions",
+   "fix": "'defines the three functions named exactly as the three Python ids of the JSON `tests` (the prefix `test_02_` is the ticket id; the file name does not change it)'"
+  },
+  {
+   "item": "q5[5]",
+   "defect": true,
+   "severity": "minor",
+   "why": "plain script or unittest with a custom printer give the same output but different code",
+   "fix": "'tools/test_f17_registry.py is a plain script, no unittest ... its main() calls them in that order, each inside try/except Exception'"
+  },
+  {
+   "item": "q5[6]",
+   "defect": false,
+   "severity": null,
+   "why": "no different code: with PASS_REGULAR_EXPRESSION CTest ignores the exit code by definition, and the Stop if says 'fails' for the regexp not matching",
+   "fix": null
+  },
+  {
+   "item": "q5[7]",
+   "defect": false,
+   "severity": null,
+   "why": "the case asserts `>= 1` on purpose and Contracts says 'No test anywhere asserts the total number of keys'; the count today does not enter any check",
+   "fix": null
+  },
+  {
+   "item": "q5[8]",
+   "defect": true,
+   "severity": "minor",
+   "why": "same as q4[0]",
+   "fix": "see q4[0]"
+  },
+  {
+   "item": "q5[9]",
+   "defect": false,
+   "severity": null,
+   "why": "excluded by the Stop if 'or `f17_02_msl_probe` fails (report the compiler's diagnostic ...)'; now also 'do not edit the probe or the flags to make it pass'",
+   "fix": null
+  },
+  {
+   "item": "q5[10]",
+   "defect": true,
+   "severity": "minor",
+   "why": "without xcrun the probe is not registered and Done when's '4 tests' cannot hold; the ticket did not say what that means",
+   "fix": "Step 1 Stop if: 'or `f17_02_msl_probe` is not registered (`ctest --test-dir <writer build> -N -R \"^f17_02_msl_probe$\"` lists 0 tests ...)'; Done when: on a machine without xcrun the command runs 3 tests and that is not this ticket's Done when"
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "consistent with Out of scope and Contracts",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": true,
+   "severity": "minor",
+   "why": "the reader found the msl-probe stop of Step 1, but the key's Stops omitted it (key defect)",
+   "fix": "answer key Stops now list 'the MSL probe fails or is not registered (no xcrun)' and name the App.cmake anchors"
+  },
+  {
+   "item": "extra[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "found by the fixer: `python3 -I` sets sys.flags.safe_path (`python3 -I -c \"import sys; print(sys.flags.safe_path)\"` prints True), so `import f17_registry` from tools/test_f17_registry.py fails with ModuleNotFoundError; the red would crash instead of printing FAILED 3, and a correct registry would still fail",
+   "fix": "'it inserts its own folder into sys.path before import f17_registry' (the pattern of tools/test_f16_check.py line 24)"
+  },
+  {
+   "item": "extra[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "found by the fixer: the mutant of test_02_callables_survive_the_load said the json deep copy 'loses' the function; json.dumps raises TypeError instead (checked with python3 -I), and 'the identity check' named no assertion",
+   "fix": "mutant rewritten: json raises TypeError; copy.deepcopy keeps the function but copies the calls list, so spec['calls'] stays [] instead of [7] (checked with python3 -I: `deepcopy 1 [] True`)"
+  }
+ ],
+ "verdict": "fail: 2 blocking, 12 minor fixed"
+}
