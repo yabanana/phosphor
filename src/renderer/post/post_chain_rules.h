@@ -119,8 +119,25 @@ constexpr u32 postDebugViewStage(PostDebugView v) {
 
 enum class PostCaptureKind : u8 { None, ChainInput, AfterStage, StageOwned };
 struct PostCapturePoint { PostCaptureKind kind = PostCaptureKind::None; u32 stage = 0; };
-constexpr PostCapturePoint postCapturePoint(u32 signal) { return PostCapturePoint{PostCaptureKind::None, 0}; }
-inline u32 postCaptureSlot(const PostChainPlan& plan, u32 stage) { return 0; }
+constexpr PostCapturePoint postCapturePoint(u32 signal) {
+    switch (signal) {
+    case f17::capture::kChainInput: return {PostCaptureKind::ChainInput, 0};
+    case f17::capture::kAfterDof: return {PostCaptureKind::AfterStage, POST_STAGE_DOF};
+    case f17::capture::kAfterMotionBlur: return {PostCaptureKind::AfterStage, POST_STAGE_MOTION_BLUR};
+    case f17::capture::kAfterBloom: return {PostCaptureKind::AfterStage, POST_STAGE_BLOOM};
+    case f17::capture::kAfterDisplayOps: return {PostCaptureKind::AfterStage, POST_STAGE_DISPLAY_OPS};
+    case f17::capture::kCoc: return {PostCaptureKind::StageOwned, POST_STAGE_DOF};
+    case f17::capture::kBlurVector:
+    case f17::capture::kBlurTileMax: return {PostCaptureKind::StageOwned, POST_STAGE_MOTION_BLUR};
+    default: return {PostCaptureKind::None, 0};
+    }
+}
+// Slot 0 is the chain input; slot k (k >= 1) is the output of the k-th present stage.
+inline u32 postCaptureSlot(const PostChainPlan& plan, u32 stage) {
+    for (u32 k = 0; k < plan.stageCount; ++k)
+        if (plan.stages[k] == stage) return k + 1;
+    return POST_NO_SLOT;
+}
 
 struct PostPreExposureRefs { rg::TextureRef color, unitExposure; };
 inline PostPreExposureRefs addPostPreExposurePass(rg::RenderGraph& graph, const PostChainPlan& plan, rg::TextureRef source,
