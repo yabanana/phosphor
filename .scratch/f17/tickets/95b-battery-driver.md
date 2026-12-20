@@ -25,7 +25,8 @@
  ],
  "needs": [],
  "decisions": [
-  "D20"
+  "D20",
+  "D21"
  ],
  "lane": "closure",
  "owns": [
@@ -67,14 +68,14 @@
    "mutant": "plan the default variant only: the disk line reads 'captures 100 bytes' instead of 'captures 350 bytes' for the fake plans 100, 200 and 50 of the variants '', apple9 and temporal of the fixture keys folder"
   },
   {
-   "id": "test_95b_check_counts_the_transient_f13_captures",
+   "id": "test_95b_check_counts_a_row_without_timeout_at_600_seconds",
    "level": "L1",
-   "mutant": "sum only the sizes of the baseline manifest: a fake frozen manifest with two capturing cases of 300 frames at 640x360 adds 0 instead of 'f13 transient 1658880000 bytes'"
+   "mutant": "take a missing timeout key as 0 (ticket 00b omits timeout from a row whose gate has none): over the shared fixture (timeouts 600 and 1200, the third row without the key) the time line reads 'time: 3600 s of timeouts over 3 rows (1 rows without a timeout counted at 600 s)' instead of 'time: 4800 s of timeouts over 3 rows (1 rows without a timeout counted at 600 s)'"
   },
   {
    "id": "test_95b_run_keeps_the_manifest_order_and_stops_at_the_first_red_row",
    "level": "L1",
-   "mutant": "continue after a red row: with the test's own three rows (none needing the quiet window) and the second, CHN-5, ending red, the argv of the third row (CHN-4b) is recorded and the last line is 'BATTERY RED 1 of 3 rows' instead of no third argv and 'BATTERY STOPPED at CHN-5: red'"
+   "mutant": "continue after a red row: with the test's own three rows (none needing the quiet window) and the second, CHN-5, ending red, the argv of the third row (CHN-4c) is recorded and the last line is 'BATTERY RED 1 of 3 rows' instead of no third argv and 'BATTERY STOPPED at CHN-5: red'"
   },
   {
    "id": "test_95b_run_separates_quiet_window_rows",
@@ -114,7 +115,7 @@
   {
    "id": "test_95b_check_counts_a_failed_pending_and_a_disk_shortfall",
    "level": "L1",
-   "mutant": "two typed runs over the shared fixture (fake plans 350 bytes; baseline manifest files 1000 bytes at f17-baseline/exact/a.pfm and 5000 bytes at f17-base/phosphor, outside the listed prefixes; fake frozen manifest 1658880000 bytes), so the need is 1658881350; the test overrides only the exit of the fake pending and the free space: (a) the fake pending exits 1 and the injected free space is 1658881350: the last line must be 'battery check: 3 rows, 1 problems' with no 'disk: need' line; (b) pending exits 0 and the free space is 1658881349: the line 'disk: need 1658881350, free 1658881349' and 'battery check: 3 rows, 1 problems'. Mutants: ignore the exits of step 6: (a) ends '0 problems' with exit 0 instead of 1; never compare with the free space: (b) ends '0 problems' with exit 0; compare with >= instead of >: (a) prints 'disk: need 1658881350, free 1658881350' and '2 problems'; sum every entry of files (or test the prefix f17-base without its slash): (a) prints 'corpus reruns 6000 bytes', 'disk: need 1658886350, free 1658881350' and '2 problems', (b) 'disk: need 1658886350, free 1658881349' (review 95b-r3 m1; minor-pass check M4, m4)"
+   "mutant": "two typed runs over the shared fixture (fake plans 350 bytes; baseline manifest files 1000 bytes at f17-baseline/exact/a.pfm and 5000 bytes at f17-base/phosphor, outside the listed prefixes), so the need is 1350; the test overrides only the exit of the fake pending and the free space: (a) the fake pending exits 1 and the injected free space is 1350: the last line must be 'battery check: 3 rows, 1 problems' with no 'disk: need' line; (b) pending exits 0 and the free space is 1349: the line 'disk: need 1350, free 1349' and 'battery check: 3 rows, 1 problems'. Mutants: ignore the exits of step 6: (a) ends '0 problems' with exit 0 instead of 1; never compare with the free space: (b) ends '0 problems' with exit 0; compare with >= instead of >: (a) prints 'disk: need 1350, free 1350' and '2 problems'; sum every entry of files (or test the prefix f17-base without its slash): (a) prints 'corpus reruns 6000 bytes', 'disk: need 6350, free 1350' and '2 problems', (b) 'disk: need 6350, free 1349' (review 95b-r3 m1; minor-pass check M4, m4; the f13 transient term removed by decision D21)"
   }
  ],
  "gates": [],
@@ -136,9 +137,12 @@ never a manifest row.
 
 **What exists (ticket 00b).** `{PY} tools/phase_status.py manifest --phase f17 --out FILE` writes `{"schema":
 "phos.phase-manifest.v1", "phase", "rows": [...], "uncovered": [...]}`; a row is `{"row", "ticket", "gate", "level",
-"weight", "needs", "cmd", "expect_exit", "expect_regex", "control", "timeout", "run"}`; `run` is `["python3", "-I",
+"weight", "needs", "cmd", "expect_exit", "expect_regex", "control", "timeout", "run"}`, where `expect_regex` and `timeout`
+appear only when the gate holds them (absent keys are omitted, never `null`) and every other key is always present, in
+that order; `row` numbers the rows from 0 in their order; `run` is `["python3", "-I",
 "tools/f16_gates.py", "--phase", "f17", "--ticket", T, "--only", GATE]`; rows of tickets without `quiet-window` come
-first. `check-manifest FILE [--argv-json OUT]` exits 1 with `uncovered: …`, `stale row: …`, `pending: …` lines. The gate
+first. `check-manifest FILE [--argv-json OUT]` exits 1 with one line per problem: `uncovered: …`, `stale row: …`,
+`stale brief: …`, `pending: …` and `refused: …` lines (ticket 00b, "Manifest"). The gate
 runner writes, per gate, `build/f17-gates/<T>/<gate>/result.json` = `{"ticket", "id", "status", "head"}` with `status`
 one of `green`, `red`, `non-discriminating` and `head` = `git rev-parse HEAD`; a later call for the same gate replaces
 it. `build/f17-gates/<T>/gates.json` holds the gates of the last call only and is not read here (review finding 95b/M1:
@@ -169,21 +173,18 @@ W` itself (second anchor): weight 2 for a ticket that needs `quiet-window`, else
   6. `[…, phase_status.py, pending, --phase, f17]` and `[…, check-thresholds, --phase, f17, tools/f17_thresholds.json]`; a
      non-zero exit is a problem each.
   7. Time: `time: <s> s of timeouts over <n> rows (<m> rows without a timeout counted at 600 s)`, the sum over the rows
-     of `timeout` (first anchor) times 2 (the gate and its control each get the timeout).
-  8. Disk, three terms and the free space: `<a>` the sum of step 4, `<b>` the
+     of `timeout` (first anchor) times 2 (the gate and its control each get the timeout); a row without the key `timeout`
+     (ticket 00b omits it) counts 600 s and is one of the `<m>`.
+  8. Disk, two terms and the free space: `<a>` the sum of step 4, `<b>` the
      sum of the `bytes` of the entries of the list `files` of `<base>/f17-baseline/MANIFEST.json` (ticket 01's schema
      `{"schema": "phos.f17-baseline.v1", "commit", "paths", "files": [{"path", "bytes", "sha256"}]}`) whose `path` starts
      with one of
-     `f17-baseline/f13-corpus/`, `f17-baseline/apple9/`, `f17-baseline/f15-check/`, `f17-baseline/f16-check/`,
-     `f17-baseline/f16-check-apple9/`, `f17-baseline/exact/`, `f17-baseline/exact-apple9/` (the folders gates CHN-1 and
-     CHN-4a to CHN-4f capture again; a missing manifest file is the line `disk: no baseline manifest` and a problem),
-     `<f>` = `free_bytes(<base>)`. A third term `<c>`: the F13/F14 leg of gate CHN-4b writes linear captures that its
-     script deletes at the end, so the baseline lists none of them (ticket 90b): for every case of
-     `<base>/f17-baseline/f13-corpus/frozen-manifest.json` whose `command` holds `--capture-linear-sequence`, the value of
-     `--frames` × the two numbers of `--resolution` × 12 bytes (three float channels), read from that command; 63037440000
-     bytes for the F16 corpus (ticket 90b); a missing file is the line `disk: no f13 frozen manifest` and a problem. The
-     line reads `disk: captures <a> bytes, corpus reruns <b> bytes, f13 transient <c> bytes, free <f> bytes`, and
-     `a + b + c > f` is the problem line `disk: need <a+b+c>, free <f>`. Then one line
+     `f17-baseline/apple9/`, `f17-baseline/f15-check/`, `f17-baseline/f16-check/`,
+     `f17-baseline/f16-check-apple9/`, `f17-baseline/exact/`, `f17-baseline/exact-apple9/` (the folders gates CHN-1,
+     CHN-4a and CHN-4c to CHN-4f capture again; a missing manifest file is the line `disk: no baseline manifest` and a
+     problem), `<f>` = `free_bytes(<base>)`. The line reads `disk: captures <a> bytes, corpus reruns <b> bytes, free <f>
+     bytes`, and `a + b > f` is the problem line `disk: need <a+b>, free <f>`. No term for the F13/F14 corpus: decision
+     D21 removed its leg (gate CHN-4b) and ticket 01 freezes no `f13-corpus` folder. Then one line
      `stale: <n> folders, <bytes> bytes` for the folders under `<base>` whose name holds `.stale-` (the runner moves a
      non-empty output folder aside and deletes nothing: they are listed so that the orchestrator can decide).
   Last line `battery check: <rows> rows, <p> problems` (`<rows>` = the rows of `DIR/manifest.json` after step 2); exit 0
@@ -209,7 +210,7 @@ W` itself (second anchor): weight 2 for a ticket that needs `quiet-window`, else
   "rows": [{"row", "ticket", "gate", "status", "reason", "exit", "seconds", "commit"}]}`. A row that is not `green`
   stops the run unless `--keep-going`. Last line `BATTERY GREEN <n> rows`,
   `BATTERY RED <k> of <n> rows` (exit 1) or, when it stopped early, `BATTERY STOPPED at <gate>: <status>` (exit 1).
-  `--from ROW` starts at that row number; `--only` restricts to the named gates.
+  `--from ROW` starts at the row whose `row` field is `ROW` (counted from 0, ticket 00b); `--only` restricts to the named gates.
 - `status --out DIR`: the table of `battery.json` (row, ticket, gate, status, seconds), no process.
 - Exit 2 for a usage error or an unreadable manifest.
 
@@ -223,9 +224,11 @@ holder never acquires again.
 ### Step 1 — Stub and tests
 - **Do:** Write `tools/f17_battery.py` as a stub: the three commands accept their options, start no child, write nothing,
   print nothing and exit 0. Write `tools/test_f17_battery.py` with the thirteen tests of the JSON block. Each builds a
-  temporary folder with a typed manifest of three rows (tickets `07b`, `90`, `93`; gates `CHN-1`, `CHN-5`, `CST-1`; the
-  third with `"needs": ["quiet-window"]`; test 5 replaces it with its own three rows without `needs`, tickets `07b`, `90`,
-  `90`, gates `CHN-1`, `CHN-5`, `CHN-4b`, the second ending red, because the shared rows never run the third after the
+  temporary folder with a typed manifest of three rows in the row format of ticket 00b (`row` 0, 1, 2; tickets `07b`,
+  `90`, `93`; gates `CHN-1`, `CHN-5`, `CST-1`; `timeout` 600 and 1200 on the first two, and the third with
+  `"needs": ["quiet-window"]` and neither `expect_regex` nor `timeout`, the keys ticket 00b omits when the gate has none;
+  test 5 replaces it with its own three rows without `needs`, tickets `07b`, `90`,
+  `90`, gates `CHN-1`, `CHN-5`, `CHN-4c`, the second ending red, because the shared rows never run the third after the
   second in one pass: review 95b-r3, M1), a fake child runner that records every argv, writes under `<tmp>/gates`, answers `git rev-parse HEAD` with
   a typed commit, returns typed exits and writes typed `result.json` files (and, for the stale-file test, a typed
   `gates.json`). The five `check` tests (tests 1 to 4 and 13) share one fixture (minor-pass check M4): every call passes
@@ -235,21 +238,21 @@ holder never acquires again.
   `--variant temporal` with `TOTAL BYTES 50` (`python3 -I -c "print(100+200+50)"` → `350`);
   `<tmp>/build/f17-baseline/MANIFEST.json` is `{"schema": "phos.f17-baseline.v1", "commit": "<typed>", "paths": [],
   "files": [{"path": "f17-base/phosphor", "bytes": 5000, "sha256": "<64 zeros>"}, {"path": "f17-baseline/exact/a.pfm",
-  "bytes": 1000, "sha256": "<64 zeros>"}]}` (only the second entry lies under a prefix of step 8);
-  `<tmp>/build/f17-baseline/f13-corpus/frozen-manifest.json` holds two cases whose commands hold
-  `--capture-linear-sequence`, `--frames 300` and `--resolution 640x360` and one case with the same `--frames` and
-  `--resolution` without it (`python3 -I -c "print(2*300*640*360*12)"` → `1658880000`). The fake `manifest` writes the
+  "bytes": 1000, "sha256": "<64 zeros>"}]}` (only the second entry lies under a prefix of step 8). The fake `manifest` writes the
   typed rows to its `--out` file; the fake `check-manifest` reads the manifest file it is given and, when no row has gate
   `CHN-1`, prints `uncovered: CHN-1 (ticket 07b): no row` and exits 1, else exits 0; the fake checker, `pending` and
   `check-thresholds` exit 0. Test 2 changes only the checker (exit 1 on `DIR/argv.json`, 0 on the three keys files);
   test 13 changes only the exit of the fake `pending` and the free space. Expected over this fixture: test 1
   (`--drop-gate CHN-1`) exit 1 with `battery check: 2 rows, 1 problems`; test 2 exit 1 with `battery check: 3 rows, 1
-  problems`; tests 3 and 4 exit 0 with `disk: captures 350 bytes, corpus reruns 1000 bytes, f13 transient 1658880000 bytes,
-  free 1000000000000 bytes`, no `disk: need` line and `battery check: 3 rows, 0 problems`; test 13 as its JSON entry
-  (`python3 -I -c "a=100+200+50; b=1000; o=5000; c=2*300*640*360*12; f=10**12; print(a, b, c, a+b+c, a+b+c-1, a+b+o+c, f, a+b+c>f)"`
-  → `350 1000 1658880000 1658881350 1658881349 1658886350 1000000000000 False`; the problem counts of tests 1 to 4 and 13
-  and of their mutants were replayed on a stdlib model of steps 1 to 8 on 2026-12-18; without the baseline manifest a
-  correct `check` ends test 2 with `3 rows, 2 problems`). Last line `OK` or `FAILED <n>`. Register with
+  problems`; tests 3 and 4 exit 0 with `disk: captures 350 bytes, corpus reruns 1000 bytes, free 1000000000000 bytes`, no
+  `disk: need` line and `battery check: 3 rows, 0 problems`, and test 4 with the line `time: 4800 s of timeouts over 3
+  rows (1 rows without a timeout counted at 600 s)` (`python3 -I -c "print((600+1200+600)*2, (600+1200+0)*2)"` → `4800
+  3600`, the second the mutant's); test 13 as its JSON entry
+  (`python3 -I -c "a=100+200+50; b=1000; o=5000; f=10**12; print(a, b, a+b, a+b-1, a+b+o, f, a+b>f)"`
+  → `350 1000 1350 1349 6350 1000000000000 False`; the problem counts of tests 1 to 3 and 13 and of their mutants were
+  replayed on a stdlib model of steps 1 to 8 on 2026-12-18 with a third disk term; decision D21 removed that term,
+  which changes the disk numbers and, since each case keeps its relation between need and free, no problem count; without the baseline manifest a correct `check` ends test 2 with `3 rows, 2
+  problems`). Last line `OK` or `FAILED <n>`. Register with
   `f17_add_python(95b stdlib tools/test_f17_battery.py)` in `tests/f17/95b.cmake` (ctest `f17_95b_python`).
 - **Red:** `{PY} tools/test_f17_battery.py` ends with `FAILED 13`: the stub starts no child, prints no line and exits 0
   where 1 is expected, and writes no `battery.json`.

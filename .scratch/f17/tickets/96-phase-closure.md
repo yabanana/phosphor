@@ -34,7 +34,8 @@
   "D08",
   "D14",
   "D16",
-  "D19"
+  "D19",
+  "D21"
  ],
  "lane": "closure",
  "owns": [
@@ -142,7 +143,9 @@ the hand-off says what was done, what was measured and what stays open.
   next steps — plus an eighth, the process metrics: the definitions of `.scratch/f17/metrics.md` (planning ticket P10)
   applied to the triage record `.scratch/f17/battery.md`, against the F16 baseline that file names. The open section
   holds at least: T0 and M3 `EXTERNAL_VALIDATION_PENDING`; every approximation of step 1; every non-discriminating or
-  intermittent row; every request of the lane notes under `.scratch/f17/reviews/round1/` that was not answered. The same
+  intermittent row; every request of the lane notes under `.scratch/f17/reviews/round1/` that was not answered; the gap of decision D21
+  (the F13/F14 lighting corpus with its fixed oracle is not compared at the tip: gate CHN-4b removed, the reference clips
+  deleted on 2026-12-18), with what still covers identity with the chain off. The same
   text goes into the pull request description.
 - **Green:** eight headings; every statement of "verified" names a gate id of the battery record; nothing of step 1 is
   missing from the open section.

@@ -12,7 +12,7 @@
   }
  ],
  "needs": ["gpu-window"],
- "decisions": [],
+ "decisions": ["D21"],
  "lane": "foundation",
  "owns": [
   "tools/f17_baseline.py",
@@ -224,7 +224,7 @@ this ticket is a correctness run: it takes the GPU lock file of `tools/gpu_lock.
 | `tools/f16_apple9.sh` | `tools/gpu_lock.py` around each process, itself | directly |
 | `tools/f16_check.py` | `gpu_lock.hold` itself; it waits only with `--wait-lock` (fourth anchor) | directly, with `--wait-lock` |
 | `tools/f15_check.py` | a non-blocking lock itself; a busy lock is its exit 4 | directly, when no other GPU job is queued |
-| `tools/f16_corpus_freeze.sh` | none itself, but the checker it starts (`tools/f13_f14_check.py`) takes a NON-blocking flock on the shared file (anchors "corpus lock 1" and "corpus lock 2") | directly (anchor "corpus lock 3"), when no other GPU job is queued |
+| `tools/f16_corpus_freeze.sh` (not run since 2026-12-20, D21) | none itself, but the checker it starts (`tools/f13_f14_check.py`) takes a NON-blocking flock on the shared file (anchors "corpus lock 1" and "corpus lock 2") | directly (anchor "corpus lock 3"), when no other GPU job is queued |
 
 A tool of the last four rows that is wrapped in `tools/gpu_lock.py` waits for, or fails on, the lock file its own wrapper
 holds. For the corpus script this is certain, not a risk: the wrapper holds the flock, the checker's non-blocking attempt
@@ -239,7 +239,8 @@ output folder and its log to `f13-corpus.busy-<k>` (the script refuses an output
 and starts the command again when the GPU is free. The only build of this ticket (step 2) goes through
 `tools/f16_build.sh`, which takes one heavy slot (weight 1) itself.
 
-**Files ticket 90b and ticket 95b read (closure request 5a, 2026-12-18).** The F13/F14 baseline folder keeps no linear capture (the
+**Files ticket 90b and ticket 95b read (closure request 5a, 2026-12-18; void since 2026-12-20, D21: command 3.3 is not run, no
+`f13-corpus` folder exists and neither ticket reads one).** The F13/F14 baseline folder keeps no linear capture (the
 corpus script deletes every `.pfm` except the twelve authored probe faces under `probe-inputs/`, PR #33, which no ticket
 compares). Ticket 90b compares each `result.json` minus `lighting.volume_oracle` and `cross_check.twin`, the
 `volume-oracle/frame-*-view-*.json` files minus `provenance`, and reads `frozen-manifest.json`, which ticket 95b also reads for
@@ -268,9 +269,9 @@ Folders written: `build/f17-base/` (the frozen binaries), `build/reference-f17-b
 `build/reference-f17-base-apple9/` (references of `tools/visual_check.sh`), `build/f17-baseline/` (every other capture, the
 manifest). "The report of this ticket" is the file `.scratch/f17/handoff/F17.0.md` (rule R5b: the gate tickets of an epic
 write their measured numbers there). Preconditions the orchestrator checks first: AC power and the display on; the Sponza scene in the main checkout
-(`tools/f16_exact.sh` reads it there); the reference clips `tools/f16_corpus_freeze.sh` names in its header (command 3.3
-leaves `--clips` and `--clips-ms` at those defaults: `<main checkout>/build/f13-reference-clips-20261110` and
-`<main checkout>/build/f15-reference-clips-ms`); the CC0 terrain sets at `build/terrain-materials` of the phase worktree,
+(`tools/f16_exact.sh` reads it there); [amended 2026-12-20, D21: the reference clips `tools/f16_corpus_freeze.sh` names in
+its header, `<main checkout>/build/f13-reference-clips-20261110` and `<main checkout>/build/f15-reference-clips-ms`, were
+deleted on 2026-12-18 and are no longer a precondition: command 3.3 is not run]; the CC0 terrain sets at `build/terrain-materials` of the phase worktree,
 checked with `["python3", "-I", "tools/fetch_terrain_materials.py", "verify", "build/terrain-materials"]` (limit 600 s),
 which prints `terrain materials: OK` and exits 0 (when the folder is absent, `["python3", "-I",
 "tools/fetch_terrain_materials.py", "fetch", "build/terrain-materials"]`, limit 600 s, downloads the four owner-approved sets
@@ -283,13 +284,12 @@ that of every engine process it starts (its `capture` passes no `cwd`). The F16 
 command of steps 2 to 5 (owner rule of 2026-12-10: a test window never takes the front); no argv repeats them, and every
 tool here passes its environment on to its children. Further preconditions: the approved copy of the Khronos glTF sample models at `build/khronos-corpus` of the phase worktree (the default corpus
 folder of `tools/f15_corpus.py`, the one the F16 battery names in `KHRONOS_CORPUS_DIR`; command 4.3 reads its 24 models);
-no merge, checkout or edit in the phase worktree while command 3.3 runs (`tools/f13_f14_check.py` hashes the `.cpp`, `.h`,
-`.hpp`, `.metal` and `.py` files under `src`, `shaders` and `tools` of its source root between cases and stops with
-`source tree changed between corpus cases`; the run takes hours); at least 75 GiB free under `build/`: command 3.3 writes up to 63037440000 bytes of linear
-captures before its script deletes them (58.7 GiB; ticket 90b derives the number from the frozen plan: 76 capturing
-cases × 300 frames × 640 × 360 × 12 bytes), and the `f15-check` folder of command 3.4 keeps 15.4 GiB, rounded up to 16 by
-`DISK_F15_CHECK_GIB` in `tools/f16_battery.py` (`python3 -I -c "print(63037440000/2**30 + 16)"` → `74.70819091796875`, so 75 GiB
-covers both in the order of step 3, where the transient is deleted before command 3.4 writes (review 01-r4, m1); the F16 record of the same steps is 37 709 files).
+[amended 2026-12-20, D21: the rule "no merge, checkout or edit in the phase worktree while command 3.3 runs" and the
+75 GiB of the frozen text fall with command 3.3]; at least 16 GiB free under `build/`: the `f15-check` folder of command
+3.4 keeps 15.4 GiB, rounded up by `DISK_F15_CHECK_GIB` in `tools/f16_battery.py`
+(`python3 -I -c "import re; print(re.search(r'^DISK_F15_CHECK_GIB = ([0-9]+)', open('tools/f16_battery.py').read(), re.M).group(1))"`
+→ `16`); the transient linear captures of command 3.3 are no longer counted, and the other folders of steps 3 to 5 were
+not counted by the frozen arithmetic either (the F16 record of the same steps is 37 709 files, the F13/F14 corpus among them).
 
 Durations of the F16 run of the same steps are in the header of the first anchor (for example `f15_check` 6 h 21 min
 without a reference cache); the durations of this run are recorded by the orchestrator while running it.
@@ -340,7 +340,9 @@ without a reference cache); the durations of this run are recorded by the orches
      `build/f17-base/visual-check` to `build/f17-baseline/visual-check-native` (Contracts, "Folders"; limit 600 s)
   2. `["python3", "-I", "tools/gpu_lock.py", "zsh", "tools/f16_exact.sh", "build/f17-base", "build/f17-baseline/exact"]`
      (limit 7200 s, battery step 7.1)
-  3. `["zsh", "tools/f16_corpus_freeze.sh", "build/f17-base/phosphor", "build/f17-baseline/f13-corpus"]` (limit 14400 s,
+  3. **Not run (note of 2026-12-20, decision D21: its reference clips were deleted on 2026-12-18; Amendment below).** The
+     frozen text of the command follows for the record:
+     `["zsh", "tools/f16_corpus_freeze.sh", "build/f17-base/phosphor", "build/f17-baseline/f13-corpus"]` (limit 14400 s,
      `TIMEOUT_9_1`; the F16 runs took 2 h 43 min each, header of the first anchor) — started
      directly, NOT through `tools/gpu_lock.py`: its checker takes the shared lock file itself, without waiting (Contracts,
      "Locks"). "No other GPU job is queued" means: the orchestrator starts no other GPU command until this one ends; a
@@ -368,7 +370,7 @@ without a reference cache); the durations of this run are recorded by the orches
      orchestrator copies the pairs of that line in its order into the argv and records the plan line in the report (third
      anchor: the battery never runs the runner without a selection, and a key folder that is not empty is a usage error of
      the runner, so each output folder is new).
-- **Green:** 1, 2, 3 and 5 exit 0; with `--update`, every `bench <n>: ...` line of 1 reads `bench <n>: reference updated`
+- **Green:** 1, 2 and 5 exit 0 (3 is not run, D21; the frozen text read "1, 2, 3 and 5"); with `--update`, every `bench <n>: ...` line of 1 reads `bench <n>: reference updated`
   and its last line is `visual check: all benches pass` (`tools/visual_check.sh`); the output of 2 has one line `<case> ok ...` for each of its five cases, in this order
   (`${(ok)CASE}` of `tools/f16_exact.sh`): `cornell-clustered-ssr`, `cornell-restir`, `grid-sky`, `manylights-restir`,
   `sponza-d2`. Command 4 is run in mode `--expect green`, and in that mode the F16 merge commit is RED by design: its green
@@ -383,8 +385,8 @@ without a reference cache); the durations of this run are recorded by the orches
   timeout of CHN-4d in ticket 90: the 6 h of row 8.1 assumed a reference cache, and the uncached F16 run took 6 h 21 min).
 - **Stop if:** a command reports another GPU process or a busy lock while a battery runs (nothing is retried then; outside
   a battery the busy rule of command 3 in Contracts applies), or an output folder already exists; or
-  `build/f17-baseline/f13-corpus.log` holds `source tree changed between corpus cases` (the worktree moved during the
-  run: the corpus is void, report it); or command 4 exits 0 (`GREEN`), exits with a status other than 1 and 4, prints
+  [void since 2026-12-20, D21: command 3 is not run] `build/f17-baseline/f13-corpus.log` holds `source tree changed between
+  corpus cases`; or command 4 exits 0 (`GREEN`), exits with a status other than 1 and 4, prints
   `skipping <n> cc0 keys`, or its red set differs from `EXPECTED_RED_F15` (report the names; nothing is accepted locally);
   or the plan command of 3.5 exits non-zero or prints no line starting with `18.1 `.
 
@@ -400,7 +402,7 @@ without a reference cache); the durations of this run are recorded by the orches
      "build/khronos-corpus"]` (limit 14400 s: the bound of gate CHN-4c of ticket 90 for the same command, twice the
      battery's 7200 s for the run without `--corpus`; it takes the GPU lock for each process itself). `--corpus` is the folder of the glTF
      models: the script hands it to `f15_corpus.capture_command(binary, corpus, name, folder)`. It is not the output of
-     the F13/F14 corpus run of command 3.3
+     the F13/F14 corpus run of command 3.3 (which is not run, D21)
   4. `["uv", "run", "--offline", "--no-project", "--python", "3.13", "--with", "mitsuba==3.9.1", "--with", "numpy",
      "python", "-I", "tools/f16_check.py", "--run", "--expect", "green", "--wait-lock", "--family", "apple9", "--binary",
      "build/f17-base/phosphor", "--out", "build/f17-baseline/f16-check-apple9"]` followed by the `"--only", "<key>"` pairs
@@ -455,10 +457,11 @@ without a reference cache); the durations of this run are recorded by the orches
   "f17-base/shaders/phosphor.metallib", "f17-base/shaders/phosphor-archive.metallib", "reference-f17-base",
   "reference-f17-base-apple9", "f17-baseline"]` (limit 600 s); then the two commands of gate CHN-0; then
   `["shasum", "-a", "256", "-c", "MANIFEST.sha256"]` with `build/f17-baseline` as the working directory (limit 600 s).
-  Everything under `build/f17-baseline/` at this moment is listed, logs included (the runs have ended; a renamed
-  `f13-corpus.busy-<k>` folder too); after this step nothing writes under the listed paths.
+  Everything under `build/f17-baseline/` at this moment is listed, logs included (the runs have ended; since D21 no
+  `f13-corpus` folder, log or `f13-corpus.busy-<k>` folder exists to list); after this step nothing writes under the listed paths.
   The 600 s of `write` and of gate CHN-0 (one sha256 pass over the listed files each) is an estimate, not a measurement of
-  this baseline: the listed bytes are at most the 75 GiB the preconditions reserve; stdlib sha256 on this machine hashes
+  this baseline: the listed bytes are at most the 75 GiB the frozen preconditions reserved (an upper bound kept as written:
+  D21 removed the `f13-corpus` folder from the listed paths and lowered the reserve); stdlib sha256 on this machine hashes
   `python3 -I -c "import hashlib,time; b=bytes(range(256))*(1<<22); t=time.perf_counter(); hashlib.sha256(b).hexdigest(); print(1/(time.perf_counter()-t))"`
   → `3.1028148734140863` GiB/s (1 GiB in memory, 2026-12-20), so `python3 -I -c "print(75/3.1028148734140863, 75/600)"` →
   `24.171600001864135 0.125`: about 24 s of hashing, and 600 s holds as long as files are read at 0.125 GiB/s or more. The
@@ -467,6 +470,27 @@ without a reference cache); the durations of this run are recorded by the orches
   `verify --flip-bit` prints a `MISMATCH` line and exits 1; `shasum` prints `MANIFEST.json: OK`. The number `<n>` and the
   sha256 of `MANIFEST.json` are recorded in the report of this ticket.
 - **Stop if:** `verify --flip-bit` exits 0.
+
+### Amendment 2026-12-20 (D21)
+The owner chose option B of decision D21 on 2026-12-20. The reference clips that command 3.3 reads by default,
+`<main checkout>/build/f13-reference-clips-20261110` and `<main checkout>/build/f15-reference-clips-ms`, were deleted in the
+disk cleanup of 2026-12-18 at the owner's request (`["rg", "-n", "reference-clips",
+"<main checkout>/.claude/cleanup-2026-12-18.txt"]` prints one line per folder). The steps above are frozen and stay as
+written, with dated notes where they change; this section states the effect once:
+- Command 3.3 is not run. `build/f17-baseline/` holds no `f13-corpus` folder, no `f13-corpus.log` and no
+  `f13-corpus.busy-<k>` folder; the busy rule of Contracts, "Locks", still applies to command 3.4 (exit 4).
+- Step 3 is green when commands 1, 2 and 5 exit 0 and command 4 meets its RED expectation; the stop line on
+  `source tree changed between corpus cases` cannot fire. The precondition "no merge, checkout or edit while command 3.3
+  runs" falls with it.
+- Preconditions: the reference clips are not required. Disk: at least 16 GiB free under `build/`, the `f15-check` term
+  alone (`python3 -I -c "import re; print(re.search(r'^DISK_F15_CHECK_GIB = ([0-9]+)', open('tools/f16_battery.py').read(), re.M).group(1))"`
+  → `16`), in place of the 75 GiB that also covered the transient linear captures of command 3.3.
+- Step 6 lists the same paths; `f17-baseline` simply holds no F13/F14 folder. Gate CHN-0 is unchanged.
+- The section "Files ticket 90b and ticket 95b read" is void: ticket 90b has no leg `f13` and ticket 95b no `f13 transient`
+  term (both amended under D21); gate CHN-4b of ticket 90 is removed and recorded as an open gap.
+- The anchors on `tools/f16_corpus_freeze.sh` and `tools/f13_f14_check.py` stay: they document the frozen text and the
+  reason the command is not run; the tool list of the `git diff --stat` check before step 3 may keep the two files.
+- The ticket keeps the state `frozen`.
 
 ## Done when
 ctest `f17_01_python` passes: `["ctest", "--test-dir", "build/f16-writer", "-R", "^f17_01_python$"]` (the form of
@@ -495,12 +519,12 @@ archive (ticket 92). Timing baselines (ticket 93). Any new capture of an F17 opt
 - The `--only` lists of 3.5 and 4.4 come from the plan lines `18.1` and `19.1` of `tools/f16_battery.py plan ... --row 18`
   / `--row 19`, not from `tools/f17_keys/` (empty).
 - Locks: `tools/visual_check.sh` and `tools/f16_exact.sh` through `tools/gpu_lock.py`; `tools/f16_apple9.sh`,
-  `tools/f16_check.py` (`--wait-lock`), `tools/f15_check.py` and `tools/f16_corpus_freeze.sh` directly; nothing under
+  `tools/f16_check.py` (`--wait-lock`) and `tools/f15_check.py` directly (`tools/f16_corpus_freeze.sh`, command 3.3, is not run: D21); nothing under
   `heavy_lock.py --weight 2`.
 - `verify` never reports the manifest file or `MANIFEST.sha256` as `EXTRA`.
 - `--corpus` of the Apple9 script is the model folder `build/khronos-corpus`; its green is read from `steps.txt`.
 - Stops: a test that reads the real `build/`; `<W>` at another commit or a failed build; a copy that needs a fifth file; a
-  busy lock during a battery; a source tree that changed during the corpus; command 3.4 GREEN, with another exit than 1 or
+  busy lock during a battery; command 3.4 GREEN, with another exit than 1 or
   4, skipping cc0 keys, or with a red set other than `EXPECTED_RED_F15`; a plan command without its `18.1` / `19.1` line; a
   forced run whose effective family is not `apple9` or whose physical family is not `apple10`; a capture that differs from
   itself; `verify --flip-bit` exiting 0.

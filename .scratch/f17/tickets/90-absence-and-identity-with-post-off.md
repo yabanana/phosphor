@@ -22,7 +22,7 @@
   },
   {
    "id": "90b",
-   "why": "the legs of CHN-4b to CHN-4f and the keys chain-alone-<effect> of CHN-5 are its commands and keys"
+   "why": "the legs of CHN-4c to CHN-4f and the keys chain-alone-<effect> of CHN-5 are its commands and keys"
   },
   {
    "id": "16",
@@ -59,16 +59,12 @@
  ],
  "needs": ["gpu-window"],
  "decisions": [
-  "D14"
+  "D14",
+  "D21"
  ],
  "lane": "closure",
  "owns": [],
  "anchors": [
-  {
-   "file": "tools/f16_battery.py",
-   "find": "TIMEOUT_9_1 = 14400             # 4 h: the F13/F14 corpus took 2 h 45 (docs/F15_HANDOFF.md:278-280)",
-   "why": "the measured duration of the F13/F14 corpus: the timeout of leg f13"
-  },
   {
    "file": "tools/f16_battery.py",
    "find": "command_step(\"11.1\", \"forced Apple9, six F15 scenarios\", [\"zsh\", \"tools/f16_apple9.sh\", \"{BIN}\", \"{STEP}\"]",
@@ -118,41 +114,6 @@
    "control_expect_exit": 1,
    "control_expect_regex": "CONTROL FAILS sponza-d2",
    "timeout": 7200
-  },
-  {
-   "id": "CHN-4b",
-   "level": "L3",
-   "metric": "the F13/F14 corpus (tools/f16_corpus_freeze.sh, started directly by the leg under the lock the leg holds), captured again with the tip binary and every F17 option at its default: the result.json of every case (per-frame and per-region metrics of the captures against the frozen references, coverage, cross-check, repeatability, numerical checks, states and errors; the two path fields lighting.volume_oracle and cross_check.twin removed) and every volume-oracle frame file (its provenance object removed) that differ from the baseline of ticket 01, plus files present on one side only; the script deletes its .pfm captures, so no pixel outside these metrics is compared (command leg f13 of tools/f17_tip_check.py, ticket 90b)",
-   "threshold": "0 different, 0 missing, 0 extra (the command exits 0 with the line LEG f13: IDENTICAL)",
-   "threshold_value": 0,
-   "control": "the command leg f13 --control: in a copy of the first case's result.json one metric (linear_rmse_max of the first region) is moved by one ulp with math.nextafter and the same comparison must report it (a comparator control on the data of the leg; a corruption option cannot be used because it implies --post, which changes the captures the baseline took without it)",
-   "argv": [
-    "{PY}",
-    "tools/f17_tip_check.py",
-    "leg",
-    "f13",
-    "--binary",
-    "{APP}",
-    "--out",
-    "{OUT}",
-    "--wait-lock"
-   ],
-   "expect_exit": 0,
-   "expect_regex": "^LEG f13: IDENTICAL",
-   "control_argv": [
-    "{PY}",
-    "tools/f17_tip_check.py",
-    "leg",
-    "f13",
-    "--binary",
-    "{APP}",
-    "--out",
-    "{OUT}",
-    "--control"
-   ],
-   "control_expect_exit": 1,
-   "control_expect_regex": "^CONTROL FAILS f13 ",
-   "timeout": 14400
   },
   {
    "id": "CHN-4c",
@@ -356,15 +317,15 @@ its default no capture of any earlier phase changes, and each effect switched on
   the owner changes a default, the baselines of ticket 01 and this ticket are reopened.
 - **The binary.** `{APP}` is the reference build of the tip of `phase/f17` after the commit of ticket 92 (the pipeline
   script regenerated, the archive rebuilt). Nothing is merged between that build and the last gate of this ticket.
-- **Seven gates, one command each** (review finding 90/M1). CHN-4a is gate CHN-1 of ticket 07b run again: that gate
+- **Six gates, one command each** (review finding 90/M1). CHN-4a is gate CHN-1 of ticket 07b run again: that gate
   first ran when only the chain host existed; here the same command runs after the display kernel changed (ticket 46,
-  grain) and after the fused pass exists (ticket 52). CHN-4b to CHN-4f are the corpora of the earlier phases, one leg each
+  grain) and after the fused pass exists (ticket 52). CHN-4c to CHN-4f are the corpora of the earlier phases, one leg each
   (ticket 90b). CHN-5 is the one-effect check.
-- **What each leg compares** (review findings 90/B1, 90b/B1, 90b/B2): `f13` — the `result.json` of every case and every
-  volume-oracle frame file, without the two path fields and the build provenance (the corpus script deletes its `.pfm`
-  captures and keeps only the authored probe inputs, `tools/f16_corpus_freeze.sh` line `find $P -name "*.pfm" ! -path
-  "*/probe-inputs/*" -delete` (PR #33), so the metrics the checker computed from the
-  captures against the frozen references are what is compared, not pixels outside them); `apple9` — the 36 `.png` captures
+- **CHN-4b is removed (decision D21, owner, 2026-12-20).** It compared the F13/F14 corpus; the reference clips its script
+  reads were deleted on 2026-12-18, so ticket 01 froze no F13/F14 baseline and ticket 90b has no leg `f13`. The F13/F14
+  lighting corpus with its fixed oracle is an open gap of the phase, listed in the record of step 5 and in the hand-off
+  (ticket 96); identity with the chain off stays covered by CHN-4a and CHN-4c to CHN-4f. The id is not reused.
+- **What each leg compares** (review findings 90/B1, 90b/B1, 90b/B2): `apple9` — the 36 `.png` captures
   of `tools/f16_apple9.sh` with `--corpus build/khronos-corpus`, after `steps.txt` shows every run green; `f15`, `f16`,
   `f16-apple9` — the `engine.pfm` captures.
 - **Locks** (review finding 90/M1). Every leg argv holds `--wait-lock`: the gate runner of ticket 00b waits for the shared
@@ -403,15 +364,13 @@ its default no capture of any earlier phase changes, and each effect switched on
 - A different capture is reported with its case, family and file kind; the three F2 debug flags are not part of this
   gate (ticket 94 runs them with the effects on).
 
-### Step 3 — CHN-4b to CHN-4f: the corpora
-- **Do:** the same command with `--only CHN-4b`, then `CHN-4c`, `CHN-4e`, `CHN-4f`, and `CHN-4d` last (the f15 leg is the
-  long one: ticket 01 records 6 h 21 min and 15.4 GiB for it; it needs `TERRAIN_MATERIALS_DIR` in the environment). The f13
-  leg needs up to 63037440000 bytes free while it runs (its `.pfm` captures exist until the script deletes them; ticket
-  90b computes the number).
+### Step 3 — CHN-4c to CHN-4f: the corpora
+- **Do:** the same command with `--only CHN-4c`, then `CHN-4e`, `CHN-4f`, and `CHN-4d` last (the f15 leg is the
+  long one: ticket 01 records 6 h 21 min and 15.4 GiB for it; it needs `TERRAIN_MATERIALS_DIR` in the environment).
+  CHN-4b is not run (decision D21).
 - **Green:** every leg prints `LEG <name>: IDENTICAL (<n> files)` and its control `CONTROL FAILS <name> <path>`.
-- `LEG <name>: capture failed …` (exit 6) is not a comparison: the line names the exit, the `steps.txt` rule (apple9) or the
-  checker's reason (f13, e.g. `source tree changed between corpus cases`: the worktree moved during the run, the corpus is
-  void and is run again on a quiet tree); `LEG <name>: GPU busy` cannot occur under the gate runner.
+- `LEG <name>: capture failed …` (exit 6) is not a comparison: the line names the exit or the `steps.txt` rule (apple9);
+  `LEG <name>: GPU busy` cannot occur under the gate runner.
 - **When a leg is red:** before any conclusion run the same leg with the baseline binary:
   `{PY} tools/f17_tip_check.py leg <name> --binary build/f17-base/phosphor --out build/f17-aa/<name> --wait-lock`. When that run is
   also different, the captures listed by both runs are not bit-reproducible: they are reported as "not an identity
@@ -429,10 +388,11 @@ its default no capture of any earlier phase changes, and each effect switched on
 ### Step 5 — Record
 - **Do:** Hand to ticket 96 one table: gate, command, result, control result, number of captures compared, duration,
   and — per leg — the captures excluded by the rule of step 3, if any.
-- **Green:** the table has seven rows; anything excluded or not run is listed with its reason.
+- **Green:** the table has six gate rows and one row `CHN-4b | not run | decision D21: the F13/F14 reference clips were
+  deleted, no baseline; open gap`; anything else excluded or not run is listed with its reason.
 
 ## Done when
-The seven gates are green with their controls failing as declared, or a red gate is reported with the captures or the pass
+The six gates are green with their controls failing as declared, or a red gate is reported with the captures or the pass
 that made it red; captures excluded by the A/A rule are listed by name. Nothing is ticked in the roadmap by this ticket.
 
 ## Out of scope

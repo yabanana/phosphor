@@ -409,7 +409,8 @@ own stub (the file is in its `owns` and `shares`) and touches no other bench fil
   `INFO(...)` (shown only on failure); greens quote the printed line ending in `MESSAGE: <text>`.
 - Locks (amends R11). `tools/archive_check.sh` takes no lock either and joins the list of F16 shell tools started under
   `python3 -I tools/gpu_lock.py`. An F17 tool that holds `gpu_lock.hold` and starts an F16 script that locks by itself or
-  through its checker (`tools/f16_corpus_freeze.sh`, `tools/f16_apple9.sh`, `tools/f16_check.py`) gives that child
+  through its checker (`tools/f16_apple9.sh`, `tools/f16_check.py`; `tools/f16_corpus_freeze.sh` too, though since D21 no F17
+  tool starts it) gives that child
   `F16_HEAVY_LOCK_WEIGHT=2`, the shared hold of the F16 battery (`tools/gpu_lock.py` then takes no flock, and
   `tools/f16_corpus_freeze.sh` gives its checker a private lock file inside its output folder). A child that reads neither
   variable (`tools/f15_check.py`) gets a private `--gpu-lock` file. The command is `tools/f17_tip_check.py leg` (ticket 90b).

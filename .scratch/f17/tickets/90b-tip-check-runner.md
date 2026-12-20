@@ -40,7 +40,7 @@
   }
  ],
  "needs": [],
- "decisions": [],
+ "decisions": ["D21"],
  "lane": "closure",
  "owns": [
   "tools/f17_tip_check.py",
@@ -74,26 +74,6 @@
    "file": "src/app/engine.cpp",
    "find": "std::lround(options_.resolutionWidth / density)",
    "why": "--resolution sizes the window in points as the pixel size divided by the pixel density: at density 1 a 1280x720 run already has the first toggle size"
-  },
-  {
-   "file": "tools/f16_corpus_freeze.sh",
-   "find": "# usage: f16_corpus_freeze.sh BINARY OUTDIR [--clips DIR] [--clips-ms DIR]",
-   "why": "the script that captures the F13/F14 corpus: the leg f13 starts it unchanged, directly"
-  },
-  {
-   "file": "tools/f16_corpus_freeze.sh",
-   "find": "[[ ${F16_HEAVY_LOCK_WEIGHT:-} == 2 ]] && GPULOCK=(--gpu-lock $P/gpu.lock)",
-   "why": "with F16_HEAVY_LOCK_WEIGHT=2 in its environment the script hands its checker a private lock file inside the new output folder: the leg sets the variable for its child because it holds the GPU lock itself"
-  },
-  {
-   "file": "tools/f16_corpus_freeze.sh",
-   "find": "find $P -name \"*.pfm\" ! -path \"*/probe-inputs/*\" -delete",
-   "why": "the script deletes every linear capture at its end and keeps only the authored probe faces under probe-inputs/ (inputs written at freeze by tools/probe_pfm_author.py, not captures; PR #33): the f13 leg cannot compare pixels, compares the result.json metrics and the volume-oracle values the checker computed from them, and does not take probe-inputs/ for a case"
-  },
-  {
-   "file": "tools/f13_f14_check.py",
-   "find": "raise RuntimeError(\"source tree changed between corpus cases\")",
-   "why": "the checker stops (exit 1, the reason in the log beside the output folder) when the worktree moves during the run: the leg reports the log line"
   },
   {
    "file": "tools/f16_apple9.sh",
@@ -180,7 +160,7 @@
   {
    "id": "test_90b_leg_holds_the_lock_once_and_marks_its_children",
    "level": "L1",
-   "mutant": "start the capture child with the caller's environment unchanged: the recorded environment of the f13 child has no F16_HEAVY_LOCK_WEIGHT=2 (tools/f16_corpus_freeze.sh would let its checker flock the file the leg holds) instead of the variable with the value 2"
+   "mutant": "start the capture child with the caller's environment unchanged: the recorded environment of the f16 child has no F16_HEAVY_LOCK_WEIGHT=2 (tools/f16_check.py would then flock the file the leg holds) instead of the variable with the value 2"
   },
   {
    "id": "test_90b_f15_leg_passes_a_private_lock_file",
@@ -191,26 +171,6 @@
    "id": "test_90b_f16_leg_passes_one_only_pair_per_key",
    "level": "L1",
    "mutant": "write the selection as one option: the recorded argv holds '--only', 'k1', 'k2/n=2' instead of '--only', 'k1', '--only', 'k2/n=2'; take the key names from the folder names: the recorded argv holds '--only', 'k2_n_2' (the folder tools/f16_check.py writes for the key k2/n=2) instead of '--only', 'k2/n=2'"
-  },
-  {
-   "id": "test_90b_f13_leg_compares_result_metrics_and_oracle_values",
-   "level": "L1",
-   "mutant": "compare only state, functional_passed and the error count (the fields of F16 row 9.2): a new result.json whose linear_rmse_max moved by one ulp gives 'LEG f13: IDENTICAL' instead of 'DIFFERENT ao-case/result.json independent_metrics.regions.primary-signal.metrics.linear_rmse_max'"
-  },
-  {
-   "id": "test_90b_f13_leg_ignores_only_the_build_identity_fields",
-   "level": "L1",
-   "mutant": "compare every field: a baseline and a new case that differ only in lighting.volume_oracle and in the provenance object of one oracle frame give 2 different instead of IDENTICAL"
-  },
-  {
-   "id": "test_90b_f13_control_moves_one_metric_by_one_ulp",
-   "level": "L1",
-   "mutant": "copy the result.json unchanged into the control folder: the comparison reports 0 different and the command prints 'control not detected' instead of 'CONTROL FAILS f13 ao-case/result.json'"
-  },
-  {
-   "id": "test_90b_f13_leg_skips_the_probe_inputs_folder",
-   "level": "L1",
-   "mutant": "take every directory directly under the leg folder for a case: with the new folder also holding probe-inputs/analytic-gradient/px.pfm and probe-author.json (no result.json) the comparison prints 'ONLY-RIGHT probe-inputs/result.json' and 'f13: 2 compared, 0 different, 0 only left, 1 only right' instead of 'f13: 2 compared, 0 different, 0 only left, 0 only right'; take the cases from one folder or from the intersection: a second call whose baseline also holds zz-case/result.json, absent from the new folder, and whose new folder also holds yy-case/result.json, absent from the baseline, misses 'ONLY-LEFT zz-case/result.json' or 'ONLY-RIGHT yy-case/result.json' instead of printing both and 'f13: 2 compared, 0 different, 1 only left, 1 only right'"
   },
   {
    "id": "test_90b_apple9_leg_reads_steps_txt_not_the_exit",
@@ -275,8 +235,12 @@ conditions on schema 14).
 CHN-4 named four corpora without a command; `--resize-every 50` never fires in `tools/visual_check.sh` (third anchor); the
 F16 gate `03-REPORT` hard-codes schema 13 in a shell line. This ticket owns the keys, the evaluators and the commands; the
 gate objects stay in tickets 90 and 94. Round 2 (findings 90b/B1, 90b/B2, 90b/M1, 90b/M2, 90b/m1, 90b/m2): the f13 leg
-compares what its script keeps (the captures are deleted), the forced-Apple9 leg is `apple9` with the model corpus and its
+compared what its script keeps (the captures are deleted), the forced-Apple9 leg is `apple9` with the model corpus and its
 `steps.txt`, every leg takes the lock once and marks its child, and the report keys come from ticket 03b.
+Decision D21 (owner, 2026-12-20) removed the leg `f13`, its comparator `compare_f13`, its control and its four tests: the
+reference clips of `tools/f16_corpus_freeze.sh` were deleted on 2026-12-18, so ticket 01 freezes no F13/F14 baseline and
+gate CHN-4b of ticket 90 is gone. The F13/F14 corpus is an open gap of the phase; if D21 is reopened, the leg comes back
+from the history of this file.
 
 **Module, entry point, children** (cold read 90b-r1). `tools/f17_tip_check.py` and `tools/test_f17_tip_check.py` insert the
 absolute path of `tools/` (`pathlib.Path(__file__).resolve().parent`) at the front of `sys.path` before they import
@@ -288,19 +252,18 @@ standard error merged into standard output, and returns `(returncode, output)`) 
 with a fake `runner` and a fake `hold`. Every child of every command goes through `runner(argv, env)`: the capture child of
 a leg, the `diff` child, `leaks`, and the `xcrun clang` and `leaks` of `leaks --control`. `env` is the caller's environment
 plus `SDL_MAC_BACKGROUND_APP=1` and `SDL_WINDOW_ACTIVATE_WHEN_SHOWN=0` for every child (owner rule of 2026-12-10, as in the
-runner of ticket 09a); the capture child of each of the five legs also gets `F16_HEAVY_LOCK_WEIGHT=2` ("Lock of a leg").
+runner of ticket 09a); the capture child of each of the four legs also gets `F16_HEAVY_LOCK_WEIGHT=2` ("Lock of a leg").
 Every relative path of this ticket is relative to `REPO`: a relative `--binary`, `--out`, `--baseline` or `--runs` value is
 joined to `REPO` (`REPO / p`; an absolute path stays as given) before any use, and that path is what every child argv and
 every printed line holds (cold read 90b-r2, q5[5]). The relative literals typed in the tables and commands
-(`tools/f16_corpus_freeze.sh`, `tools/f15_check.py`, `tools/f16_check.py`, `tools/f16_apple9.sh`, `build/khronos-corpus`,
+(`tools/f15_check.py`, `tools/f16_check.py`, `tools/f16_apple9.sh`, `build/khronos-corpus`,
 `tools/f17_baseline.py`, `tools/testdata/f17_leak_probe.c`) stay as typed in the child argv: the child runs in `REPO`
 (cold read 90b-r3, q5[1]). `run_child` sets no time limit of its own: the `timeout` of the gate
 that runs the command bounds it (the keys of the table keep the default `timeout` of ticket 09a, 300 s per process). Every
 line the tool prints goes to standard output; the output of a child is kept in memory and parsed, never written to a file by the tool except `DIR/leaks.txt` of
-`leaks` (`DIR/f13-corpus.log` is written by `tools/f16_corpus_freeze.sh` itself, `> $P.log`; cold read 90b-r3, q5[0]),
-and not echoed, except the lines this ticket says
+`leaks`, and not echoed, except the lines this ticket says
 are printed (the `DIFFERENT`, `ONLY-LEFT`, `ONLY-RIGHT` lines of the `diff` child, which is parsed for its last line
-`diff: …` and does not reprint it, and the lines of `DIR/f13-corpus.log` quoted under "Run").
+`diff: …` and does not reprint it).
 
 **Constants of `tools/f17_tip_check.py`** (standard library; imported by the key module):
 - `BASE` = the argv of smoke CHN-S1 of ticket 07b without the binary: `["--scene","procedural","--bench","2",
@@ -404,7 +367,6 @@ mitsuba==3.9.1 --with numpy python -I`). `<F>` = `<baseline>/f17-baseline`.
 
 | NAME | capture command (expected exit) | compared | how |
 |---|---|---|---|
-| `f13` | `["zsh","tools/f16_corpus_freeze.sh",PATH,DIR/f13-corpus]` (0; the command ticket 01 ran for the baseline, step 3.3) | `DIR/f13-corpus` against `<F>/f13-corpus` | `compare_f13` (below) |
 | `apple9` | `["zsh","tools/f16_apple9.sh",PATH,DIR/apple9,"--corpus","build/khronos-corpus"]` (0, and `steps.txt` green, below) | `DIR/apple9` against `<F>/apple9` | `diff … --suffix .png` |
 | `f15` | `[<I>,"tools/f15_check.py","--run","--expect","green","--binary",PATH,"--out",DIR/f15-check,"--reference-cache",<F>/f15-check,"--gpu-lock",DIR/f15-check.gpu.lock]` (1, with the line `RED (exit 1)`: the declared state of the baseline, ticket 01) | `DIR/f15-check` against `<F>/f15-check` | `diff … --suffix .pfm` |
 | `f16` | `[<I>,"tools/f16_check.py","--run","--expect","green","--wait-lock","--binary",PATH,"--out",DIR/f16-check]` followed by one `"--only",<k>` pair per key (0) | `DIR/f16-check` against `<F>/f16-check` | `diff … --suffix .pfm` |
@@ -423,7 +385,7 @@ line is `capture failed (exit 1)`. The `f15` leg requires the environment variab
 it; cold read 90b-r3, q5[6]) and has no forced-Apple9 form (the F15
 runner has no family option). The `apple9` leg is the forced-Apple9 corpus of the F15 scenarios and the glTF models
 (review finding 90b/B2: its `--corpus` is the model folder `build/khronos-corpus`, as in ticket 01 step 4.3, never the
-output of the F13/F14 run); the F13/F14 corpus has no forced-Apple9 run in any baseline.
+output of the F13/F14 run); no leg runs the F13/F14 corpus (decision D21).
 
 **Lock of a leg** (review findings 90b/B1, 90b/M1, 90/M1). The leg takes the GPU lock itself, once, around its capture
 child: `hold(blocking=<--wait-lock given>)` (the rule of ticket 00a for an F17 tool that starts GPU processes from a gate).
@@ -431,25 +393,21 @@ Under the gate runner of ticket 00b the gate argv holds `--wait-lock`, so the ru
 time limit and hands the leg a private `F16_GPU_LOCK_FILE`; run by hand (the A/A rerun of ticket 90) the leg takes the
 shared file. Without `--wait-lock` a busy lock is `LEG <name>: GPU busy (<reason>)` and exit 4 (`<reason>` the text of the
 `gpu_lock.GpuBusy` that `hold` raises, `str(exc)`; cold read 90b-r3, q5[14]). The capture child of every
-leg (all five; `f15` reads the variable nowhere, and gets it all the same) gets the caller's environment plus the two SDL
+leg (all four; `f15` reads the variable nowhere, and gets it all the same) gets the caller's environment plus the two SDL
 variables ("Module, entry point, children") and `F16_HEAVY_LOCK_WEIGHT=2`, the variable `tools/heavy_lock.py run --weight 2` exports to a child
 whose ancestor holds the GPU lock file — the same use as the `shared` hold of the F16 battery (`tools/f16_battery.py`,
 "tools/gpu_lock.py sees F16_HEAVY_LOCK_WEIGHT=2 and takes no flock"). What each child does with it, read in its source:
 `tools/f16_apple9.sh` starts each process through `tools/gpu_lock.py`, and `tools/f16_check.py` calls `gpu_lock.hold`;
 both then take no flock and still wait for GPU processes outside their own process tree (anchor "Exception: with
-F16_HEAVY_LOCK_WEIGHT=2"); `tools/f16_corpus_freeze.sh` hands its checker the private file `$P/gpu.lock` inside the new
-output folder (anchor `GPULOCK=(--gpu-lock $P/gpu.lock)`); `tools/f15_check.py` reads neither variable, so the leg passes
+F16_HEAVY_LOCK_WEIGHT=2"); `tools/f15_check.py` reads neither variable, so the leg passes
 it `--gpu-lock DIR/f15-check.gpu.lock` (a private file beside its output folder, which must start empty). No child then
 tries a second flock on a file an ancestor holds. What remains: `tools/f15_check.py` refuses to start a capture while any
 GPU process outside its own pid runs (exit 4 → `capture failed (exit 4)`); a cooperating tool cannot start one while the
-leg holds the lock, a tool that ignores the lock can. Without the variable the wrapped corpus run fails at once — the
-checker's non-blocking flock finds the held file and the run ends with status 1 and `F13/F14 run stopped: another
-cooperating Phosphor GPU verification owns the lock` (the script's retry loop waits only on status 4, which the checker never
-returns: ticket 01, "Locks") — and the per-process `tools/gpu_lock.py` of the Apple9 script would wait for ever on the
-private file its ancestor holds.
+leg holds the lock, a tool that ignores the lock can. Without the variable the per-process `tools/gpu_lock.py` of the
+Apple9 script would wait for ever on the private file its ancestor holds.
 
 **Run.** First (after the `TERRAIN_MATERIALS_DIR` check of `f15`) the baseline, before anything is renamed or created: a missing baseline folder (`<F>/<folder>` of the
-table, for example `<F>/f13-corpus`) or a missing file the leg reads there (`manifest.json` of the two F16 legs,
+table, for example `<F>/apple9`) or a missing file the leg reads there (`manifest.json` of the two F16 legs,
 `steps.txt` of `apple9`) is the line `LEG <name>: baseline <path> missing` and exit 2. Then the lock is taken ("Lock of a
 leg"; a busy lock without `--wait-lock` therefore leaves `DIR` untouched, cold read 90b-r2, q5[6]), and inside it the rest
 of this paragraph runs. A `DIR` that exists and is not empty is renamed to `DIR.stale-<k>` (the smallest `k` ≥ 1 not in use, the rule of the runner of ticket 09a, reimplemented
@@ -458,9 +416,7 @@ gate row can be run again. Then, whether or not it renamed one, the leg creates 
 its `--gpu-lock` file `DIR/f15-check.gpu.lock` before it creates any folder (last anchor), and a missing parent ends it
 with exit 5 (review 90b-r3, M1; the other children create their folders themselves).
 A capture child that does not end with its expected exit → `LEG <name>: capture failed (exit <n>)` and exit 6, and no
-comparison is started; for `f13` the line is followed by the lines of `DIR/f13-corpus.log` that start with `F13/F14 run
-stopped:` or `corpus exit` (the checker's reason, e.g. `source tree changed between corpus cases` when the worktree moved:
-the corpus is void). For `apple9` the exit says nothing (the script exits 0 whatever its runs did): the leg reads
+comparison is started. For `apple9` the exit says nothing (the script exits 0 whatever its runs did): the leg reads
 `DIR/apple9/steps.txt` as ticket 01 step 4 does and prints `LEG apple9: capture failed (steps.txt: <rule>)` and exits 6 at
 the first rule broken, the rules taken in this order and each applied to the whole file (cold read 90b-r2, q5[7]) —
 `no steps.txt` (the file does not exist), `no done line` (the last line does not end with ` done`), `exit <rc> in a run` (the first line
@@ -469,75 +425,29 @@ that matches ` validation ([1-9][0-9]*)`, `<v>` the whole number), `corpus count
 <m>` (the count of lines matching `^[0-9:]+ corpus .* apple9 exit 0 ` differs from the count of lines matching
 `^[0-9:]+ corpus ` in `<F>/apple9/steps.txt`; 24 models in the F16 record, never typed).
 
-**Comparison.** `f15`, `f16`, `f16-apple9`, `apple9`: `["python3","-I","tools/f17_baseline.py","diff",<baseline
+**Comparison.** Every leg: `["python3","-I","tools/f17_baseline.py","diff",<baseline
 folder>,<new folder>,"--suffix",<suffix of the table>]` (ticket 01); its lines `DIFFERENT`, `ONLY-LEFT`, `ONLY-RIGHT` are
 printed. The `apple9` leg compares the PNG files byte for byte (6 scenarios × 2 families + 24 corpus captures = 36 files,
 `python3 -I -c "print(6*2+24)"`). F16 row 11.1 compared the scenario captures this way; the 24 corpus captures (ray
 tracing on) were never compared byte for byte by a battery, so whether they are stable from run to run is decided by the
-A/A rule of ticket 90, not assumed. `f13`: `compare_f13(baseline, new, cases=None) -> (n, d, l, r)`,
-in-process (review finding 90b/B1): it prints its own `DIFFERENT`, `ONLY-LEFT`, `ONLY-RIGHT` lines and its last line
-(below) and returns the four counts in that order (files compared, different, only left, only right); `cases`, a list of
-case names, restricts it to those cases (the control below), `None` takes every case. The script deletes every linear capture at its end (anchor `find $P -name "*.pfm" !
--path "*/probe-inputs/*" -delete`; the F16 record `build/f16-baseline/f13-f14` of the phase-f16 worktree held 0 `.pfm`
-among its 16108 files before PR #33, and that record has since been removed to free disk), so pixels cannot be compared;
-what the checker computed from the captures is compared instead. Since PR #33 the script keeps the twelve authored probe
-faces (`probe-inputs/analytic-gradient/` and `probe-inputs/analytic-gradient-rows-flipped/`, six faces each, with their
-`probe-author.json`): `tools/probe_pfm_author.py` writes them at freeze from fixed constants, they are inputs and not
-captures, and the cooked cases reach the comparison through their `cross_check` in `result.json`. They are not compared:
-- every case folder (a directory directly under the leg folder, `DIR/f13-corpus` or `<F>/f13-corpus`, that holds a
-  `result.json` on at least one side; `probe-inputs/` holds none and is not a case): a case on one side only is
-  `ONLY-LEFT <case>/result.json` or `ONLY-RIGHT <case>/result.json`; for a case on both sides both files are parsed, the
-  closed list `F13_BUILD_FIELDS = ("lighting.volume_oracle", "cross_check.twin")` is removed from both (the only string
-  fields of the 89 F16 result files that hold a path, absolute, so they differ between two output folders: computed with a
-  stdlib walk over every string value containing `/`), and the rest compared with `==`: `DIFFERENT <case>/result.json <key
-  path>` with the first differing key in sorted depth-first order (list items by index). `<key path>` joins the keys and
-  list indices with `.` (`independent_metrics.regions.primary-signal.metrics.linear_rmse_max`, `errors.0.message`); the
-  walk stops at the first place where the two sides part: a key present on one side only (the path ends at that key), two
-  values of different JSON types (the classes null, boolean, number, string, list, object: `int` and `float` are both
-  number and compare with `==`, a boolean is never a number; cold read 90b-r2, q5[9]), two lists of different length (the path ends at the first index present on one side
-  only), or two unequal scalars. Two NaN values (the checker writes JSON with Python's default `allow_nan`) count as equal.
-  The compared fields are the
-  per-frame and per-region metrics against the frozen references (`independent_metrics`, `control_metrics`), `coverage`,
-  `cross_check`, `repeatability`, `numerical`, `lighting`, the states and the errors;
-- every `<case>/volume-oracle/frame-*-view-*.json` (15600 files in the F16 record): the same, with the top-level key
-  `provenance` removed (it holds the binary, metallib and source hashes, which differ by construction between the base
-  and the tip). `volume-oracle/provenance.json` holds only such hashes and is not compared. Inside a case present on both
-  sides, a frame file on one side only is `ONLY-LEFT <case>/volume-oracle/<file>` or `ONLY-RIGHT <case>/volume-oracle/<file>`
-  and counts in `l` or `r`; the frame files of a case present on one side only are neither listed nor counted (its
-  `ONLY-…` line of `result.json` stands for the case);
-- last line of the comparison `f13: <n> compared, <d> different, <l> only left, <r> only right`, `<n>` the files compared.
-Then, for every leg, the last line `LEG <name>: IDENTICAL (<n> files)` and exit 0 when `n` > 0 and `d`, `l`, `r` are 0,
+A/A rule of ticket 90, not assumed. Then, for every leg, the last line `LEG <name>: IDENTICAL (<n> files)` and exit 0 when `n` > 0 and `d`, `l`, `r` are 0,
 else `LEG <name>: <d> different, <l> missing, <r> extra` and exit 1. A `diff` child that exits with neither 0 nor 1, or
 prints no `diff:` line, gives no counts: `LEG <name>: comparison failed (exit <n>)` and exit 5 (the internal-error code
-of ticket 09a; cold read 90b-r2, q5[8]). A comparator of the states only (the F16 row 9.2
-fields) or one that drops the float metrics is the wrong implementation the f13 tests catch.
-Disk: the f13 capture writes up to 63037440000 bytes of `.pfm` before the script deletes them, while the baseline keeps
-only the probe faces (589992 bytes: `python3 -I -c "print(12*(14+64*64*12))"`, a 14-byte header and 64×64 texels of
-three floats per face, `SIDE = 64` in `tools/probe_pfm_author.py`): 76 cases of the frozen plan capture a linear sequence (`python3 -I -c "import json; m =
-json.load(open('build/f16-baseline/f13-f14/frozen-manifest.json')); print(sum('--capture-linear-sequence' in c['command']
-for c in m['cases']))"` → `76`, in the F16 record of the phase-f16 worktree, since removed; ticket 95b reads the same count at launch from
-`<base>/f17-baseline/f13-corpus/frozen-manifest.json`; every case runs `--frames 300` at
-`--resolution 640x360`), three float channels each (`python3 -I -c "print(76*300*640*360*12)"` → `63037440000`, 58.7 GiB).
-The pre-flight of ticket 95b adds this number (its contracts).
+of ticket 09a; cold read 90b-r2, q5[8]).
 
-**Control** (`--control`, after a run of the same leg, no GPU process, no lock; `DIR` is read, never renamed; no new folder, or for `f15`, `f16`, `f16-apple9` and `apple9` a new folder with no file of the leg's suffix,
+**Control** (`--control`, after a run of the same leg, no GPU process, no lock; `DIR` is read, never renamed; no new folder, or a new folder with no file of the leg's suffix,
 → `LEG <name>: no capture in <path>` and exit 2; cold read 90b-r3, q5[7]). The control reads the new capture of the leg (the folder of the table
 under `DIR`, for example `DIR/f15-check`), never the baseline. A `DIR/control` that exists and is not empty is first
 renamed to `DIR/control.stale-<k>` with the `STALE` line (the folder rule of `leg`, applied to that subfolder; nothing
-is deleted). `f15`, `f16`, `f16-apple9`, `apple9`: the first file with
+is deleted). The first file with
 the leg's suffix in the order of its path relative to the new folder, sorted as POSIX strings (cold read 90b-r2, q5[10]),
 is copied to `DIR/control/<its path relative to the new folder>` (`DIR/f15-check/a/b.pfm` →
 `DIR/control/a/b.pfm`, so that it pairs with `<F>/f15-check/a/b.pfm`) with bit 0 of its last byte inverted, then
 `["python3","-I","tools/f17_baseline.py","diff",DIR/control,<baseline folder>,"--suffix",<suffix>]` must print `DIFFERENT
-<path>` (in the control the lines of the `diff` child are not printed, only the verdict line below; `compare_f13` prints
-its own lines as everywhere; cold read 90b-r3, q5[8]). `f13`: the first case in sorted order of `DIR/f13-corpus` whose `independent_metrics.regions` holds a region with a
-finite float `metrics.linear_rmse_max` (in the F16 record `ao-cavity-gtao`, region `primary-signal`) is copied to
-`DIR/control/<case>/result.json` with that value of its first such region (sorted) replaced by `math.nextafter(v,
-math.inf)`; `compare_f13(<F>/f13-corpus, DIR/control, cases=[<case>])` must print `DIFFERENT <case>/result.json …` (its
-`ONLY-LEFT` lines of the case's frame files, which the control does not copy, are expected); no such case → `LEG f13: no
-case with a finite linear_rmse_max` and exit 2.
-Detected (a `DIFFERENT` line, `d` ≥ 1 for `f13`): `CONTROL FAILS <name> <path>` and exit 1; otherwise `control not
-detected` and exit 0. This shows on the data of the leg that the comparison sees one bit (one ulp of one metric for f13);
+<path>` (in the control the lines of the `diff` child are not printed, only the verdict line below;
+cold read 90b-r3, q5[8]).
+Detected (a `DIFFERENT` line): `CONTROL FAILS <name> <path>` and exit 1; otherwise `control not
+detected` and exit 0. This shows on the data of the leg that the comparison sees one bit;
 it is a comparator control (rule R3 allows a control on the CPU), because `--debug-post-corrupt` implies `--post` and would
 change captures the baseline took without it (review finding 90/B1).
 
@@ -577,16 +487,16 @@ order of the `DIR`s, the folders of one `DIR` sorted by name; cold read 90b-r3, 
 (ticket 93): the runner of ticket 09a only checks that an `@apple9` key holds the option, not what the run reports.
 
 **Command `options`** — `{PY} tools/f17_tip_check.py options --all` (no process, no lock): prints `ALL_ON` as one line
-(above) and exits 0. `--all` is its only form: any other argument, or none, is a usage error (exit 2). Test 21 runs it.
+(above) and exits 0. `--all` is its only form: any other argument, or none, is a usage error (exit 2). Test 17 runs it.
 
 **Usage errors** (exit 2): a bad command line (unknown command or leg `NAME`, a missing required option, `options` without
 `--all`) is reported by `argparse` with its own message on standard error, and `main` catches the `SystemExit` of `argparse` and
 returns its code, 2 (the rule of the `main` of ticket 09a: a test calls `main(["options"])` and compares the returned
 value; cold read 90b-r3, q5[13]); the other exit-2 lines are the ones named
 above (`TERRAIN_MATERIALS_DIR is not set`, `LEG <name>: baseline <path> missing`, `LEG <name>: no capture in <path>`,
-`LEG f13: no case with a finite linear_rmse_max`, `family: no report.json under <DIR …>`).
+`family: no report.json under <DIR …>`).
 
-**Test 21** (`keys_validate_and_options_print_the_effect_set`; cold read 90b-r2, q4[9]): it loads `tools/f17_keys/90b.py`
+**Test 17** (`keys_validate_and_options_print_the_effect_set`; cold read 90b-r2, q4[9]): it loads `tools/f17_keys/90b.py`
 (with `tools/` on `sys.path`), asserts that the names of `KEYS` are the eleven of the key table, calls
 `f17_check.validate_spec(name, spec)` on each (no `RegistryError`), then runs `main(["options", "--all"])` and asserts exit
 0 and one printed line equal to `" ".join(ALL_ON)`, 18 tokens. Against the stub `KEYS` is empty and nothing is printed.
@@ -594,17 +504,16 @@ above (`TERRAIN_MATERIALS_DIR is not set`, `LEG <name>: baseline <path> missing`
 **Limit stated for the caller.** Ticket 01 reran only the visual check and the exactness cases against themselves. A
 corpus that is not bit-reproducible from run to run makes its leg red for a reason that is not F17: the A/A form is this
 same command with `--binary build/f17-base/phosphor --out build/f17-aa/<name> --wait-lock` (the baseline binary against
-its own captures), which ticket 90 runs before it reads a red leg. For `f13` the A/A rerun also shows whether the float
-metrics of the checker are bit-stable between two runs of one binary (`repeatability` is checked inside one run only).
+its own captures), which ticket 90 runs before it reads a red leg.
 
 ## Steps
 ### Step 1 — Stub and tests
 - **Do:** Write `tools/f17_tip_check.py` as a stub: the constants empty (`BASE = []`, `ALONE = {}`, `DIRT = []`, `ALL_ON = []`,
   `PREFIXES = {}`), `effect_of` returns `None`, `pass_labels` returns `[]`, the four evaluators (`evaluate_alone`,
-  `evaluate_still`, `evaluate_resize`, `evaluate_f16_report`) return `{"pass": True}`, `compare_f13` returns `(0, 0, 0, 0)`,
+  `evaluate_still`, `evaluate_resize`, `evaluate_f16_report`) return `{"pass": True}`,
   `main(argv, runner=None, hold=None)` exists and the commands `leg`, `leaks`, `family` and `options` accept their options,
   take no lock, start no child, print nothing and exit 0. Write `tools/f17_keys/90b.py` with `KEYS = {}`. Write
-  `tools/test_f17_tip_check.py` with the twenty-two tests of the JSON block (the last, added by the cold-read fixer, types
+  `tools/test_f17_tip_check.py` with the eighteen tests of the JSON block (the last, added by the cold-read fixer, types
   a still folder `tip-resize-still` with a `log.txt` of one line `[INFO] Render graph compiled: 12 passes (0 culled), 3
   encoders` and a `report.json` with `post.passes` 14, and asserts pass true and `controls["no-chain"]["fails_gate"]` true;
   then the same folder with a `log.txt` without that line, which must fail with `graph compiled 0 times`, and with
@@ -615,17 +524,13 @@ metrics of the checker are bit-stable between two runs of one binary (`repeatabi
   answer) it answers as the `diff` of ticket 01 does (cold read 90b-r3, q5[9]): it compares by bytes every file with the suffix under the two folders it is
   given, prints the `DIFFERENT`, `ONLY-LEFT`, `ONLY-RIGHT` lines and the `diff:` line, and returns exit 0 or 1, so the
   control test catches an unchanged copy through `control not detected` (it also asserts that bit 0 of the last byte of
-  the copy differs from the source); the lock is a fake `hold` that records its calls; the f13
-  fixtures are two small folders typed by the test (case `ao-case` with `result.json` holding
-  `independent_metrics.regions.primary-signal.metrics.linear_rmse_max` 0.0524, a `lighting.volume_oracle` path and one
-  `volume-oracle/frame-000000-view-0.json` with a `provenance` object; the probe-inputs test adds to the new folder only
-  `probe-inputs/analytic-gradient/px.pfm`, a 1×1 PFM, and `probe-author.json`), the apple9 fixture a typed `steps.txt` in the
+  the copy differs from the source); the lock is a fake `hold` that records its calls; the apple9 fixture a typed `steps.txt` in the
   format of ticket 01 step 4, the f16 fixture a baseline `f16-check/manifest.json` holding `"keys": ["k1", "k2/n=2"]`
   beside the key folders `k1` and `k2_n_2`, the f15 fixture (a baseline `f15-check` folder, `TERRAIN_MATERIALS_DIR` set in `os.environ`) two calls (a child exit 1 with the output line `RED (exit 1)`,
   then a child exit 1 whose output is `Traceback (most recent call last):` without that line: `LEG f15: capture failed
   (exit 1)` and exit 6, no `diff` call; review cold-read-fix-check m8). Last line `OK` or `FAILED <n>`. Register with `f17_add_python(90b stdlib
   tools/test_f17_tip_check.py)` in `tests/f17/90b.cmake` (ctest `f17_90b_python`).
-- **Red:** `{PY} tools/test_f17_tip_check.py` ends with `FAILED 22`: `effect_of` maps nothing, the stub evaluators pass
+- **Red:** `{PY} tools/test_f17_tip_check.py` ends with `FAILED 18`: `effect_of` maps nothing, the stub evaluators pass
   every typed dump and report, the commands record no argv, no environment and no lock call, print no line and exit 0
   where 1 or 6 is expected, the registry has no key.
 - **Green:** after step 3.
@@ -635,13 +540,13 @@ metrics of the checker are bit-stable between two runs of one binary (`repeatabi
 - **Do:** Write the constants, `effect_of`, `pass_labels` and the four evaluators.
 - **Green:** the tests of the names and of the evaluators pass: the first four of the JSON block and the three named
   `resize_needs_two_more_compilations`, `f16_report_conditions_hold_on_schema_14` and
-  `still_run_needs_a_compilation_and_its_chain_control`; `{PY} tools/test_f17_tip_check.py` ends with `FAILED 15`
-  (`python3 -I -c "print(22 - 7)"` → `15`).
+  `still_run_needs_a_compilation_and_its_chain_control`; `{PY} tools/test_f17_tip_check.py` ends with `FAILED 11`
+  (`python3 -I -c "print(18 - 7)"` → `11`).
 - **Stop if:** a name of ticket 03a maps to `None` (a pass was added there: report the name, do not guess its effect).
 
 ### Step 3 — `leg`, `leaks`, `family`, `options`, keys
-- **Do:** Write `compare_f13`, the four commands (`leg`, `leaks`, `family`, `options`), the probe file and the key module.
-- **Green:** `{PY} tools/test_f17_tip_check.py` prints `OK` (22 tests).
+- **Do:** Write the four commands (`leg`, `leaks`, `family`, `options`), the probe file and the key module.
+- **Green:** `{PY} tools/test_f17_tip_check.py` prints `OK` (18 tests).
 - **Stop if:** `validate_spec` of ticket 09a refuses a key field; or `tools/f17_baseline.py diff` has another interface
   than the one ticket 01 states (quote its usage line).
 
@@ -657,7 +562,7 @@ metrics of the checker are bit-stable between two runs of one binary (`repeatabi
   another effect is a finding for that ticket, not something to work around here).
 
 ## Done when
-ctest `f17_90b_python` passes (`{PY} tools/test_f17_tip_check.py` → `OK`, 22 tests) and the plan of step 4 is accepted
+ctest `f17_90b_python` passes (`{PY} tools/test_f17_tip_check.py` → `OK`, 18 tests) and the plan of step 4 is accepted
 with 0 refused (writer, L1). Nothing runs on the device in this ticket.
 
 ## Out of scope
@@ -668,14 +573,12 @@ existing script directly (ticket 94 writes their argv).
 ## Cold-read answer key
 - Files touched: the five files of `owns`.
 - First red test: `test_90b_every_f17_pass_name_belongs_to_one_effect_or_to_the_chain`, failing by value against the stub
-  (`effect_of("Post CoC")` is `None`); the script ends with `FAILED 22`.
+  (`effect_of("Post CoC")` is `None`); the script ends with `FAILED 18`.
 - Command that proves the ticket is written: `{PY} tools/test_f17_tip_check.py` printing `OK`, then the plan and `{ARGS}`.
 - How CHN-5 knows the passes of a run: from the labels of the Graphviz dump, not from the report.
-- Why the control of a leg is a flipped bit (one ulp of one metric for f13) and not a corruption option: the corruption
+- Why the control of a leg is a flipped bit and not a corruption option: the corruption
   implies `--post`, which changes captures taken without it.
-- What the f13 leg compares: the `result.json` of every case without the two path fields and every volume-oracle frame
-  file without `provenance`; the script deletes the linear `.pfm` captures, so no pixel is compared, and keeps only the
-  authored probe faces under `probe-inputs/`, which is not a case.
+- Why there is no f13 leg: decision D21 removed it (the F13/F14 reference clips were deleted; no baseline; CHN-4b gone).
 - Which lock a leg takes: `gpu_lock.hold` once (blocking with `--wait-lock`); its child runs with
   `F16_HEAVY_LOCK_WEIGHT=2`, and the f15 child gets a private `--gpu-lock` file.
 - Stops: a test green against the stub; a pass name without an effect; a refused key or argv; a changed `diff` interface.

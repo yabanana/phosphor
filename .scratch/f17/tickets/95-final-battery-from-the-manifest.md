@@ -26,7 +26,7 @@
   },
   {
    "id": "90",
-   "why": "gates CHN-4a to CHN-4f and CHN-5 have rows only when the ticket is merged"
+   "why": "gates CHN-4a, CHN-4c to CHN-4f and CHN-5 have rows only when the ticket is merged (CHN-4b was removed by decision D21)"
   },
   {
    "id": "91",
@@ -163,8 +163,8 @@ preflight proved that the manifest covers every gate; the result of each row and
   (run and control), 600 s for a row without one. Folders the preflight cannot know are listed by hand in step 2 with
   their `du` sizes: `build/f17-gates/94/CHN-8r/out/ref` (ticket 94; at the first battery it does not exist yet, and eight
   references of the eight procedural benches at the size of the F16 references are counted instead, `du -sk` of
-  `build/reference-f17-base`), `build/f17-archive-floor` (ticket 92), `build/f17-debug`, `build/f16-writer-asan`. The
-  preflight also counts the linear captures the F13/F14 leg writes and deletes (ticket 95b, third disk term).
+  `build/reference-f17-base`), `build/f17-archive-floor` (ticket 92), `build/f17-debug`, `build/f16-writer-asan`. No
+  F13/F14 term: decision D21 removed that leg and its transient linear captures (ticket 95b).
 - **Reruns** (review finding 95/M4): a row is rerun with the same command; the runner and the tools of this lane move a
   non-empty output folder to `.stale-<k>` and the preflight counts those folders. Rows of other lanes that still write to
   a fixed folder behave the same way through the runner; nothing is deleted by this ticket.

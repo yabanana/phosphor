@@ -251,3 +251,31 @@ selected by `--post-scene` (conventions, rule R5), and every reference is one ac
 (`--capture-linear-accumulate`), never a set of sub-frames on disk. A 1920×1080 linear capture is 1920 · 1080 · 12 = 24883200
 bytes, so a reference key costs about 25 MB whatever its sub-frame count; the battery's disk need is summed from the tickets
 before it starts (ticket 95). Alternative: sub-frames on disk averaged by a tool (gigabytes per key; rejected).
+
+## D21 — The F13/F14 corpus leaves the F17 identity baseline and gates
+Status: owner, answered 2026-12-20 (option B). Fact: `tools/f16_corpus_freeze.sh` reads by default the reference clips
+`<main checkout>/build/f13-reference-clips-20261110` (`--clips`) and `<main checkout>/build/f15-reference-clips-ms`
+(`--clips-ms`), header of the script. Both were deleted in the disk cleanup of 2026-12-18 at the owner's request:
+`["rg", "-n", "reference-clips", "<main checkout>/.claude/cleanup-2026-12-18.txt"]` prints one line for each of the two
+folders, and neither exists under `<main checkout>/build/` on 2026-12-20. Without them command 3.3 of ticket 01 cannot
+run, so there is no F13/F14 baseline to compare a tip with.
+Options: A, regenerate the clips (many hours of renders, and the result is a set of new references, not the frozen ones the
+F13/F14 closure was judged against) — rejected; B, drop the corpus from F17 and record the gap — chosen.
+Decided 2026-12-20 (owner, option B):
+1. Ticket 01 does not run command 3.3: `build/f17-baseline/` holds no `f13-corpus` folder and no `f13-corpus.log`; the
+   precondition on the clips and the disk term of the transient linear captures go with it (amendment of ticket 01).
+2. Gate CHN-4b of ticket 90 is removed, with the leg `f13` of `tools/f17_tip_check.py` (ticket 90b) and the `f13 transient`
+   disk term of `tools/f17_battery.py check` (ticket 95b). The id CHN-4b is not reused.
+3. The gap is open, not waived: ticket 90 lists CHN-4b as "not run, D21" in its record and ticket 96 carries it into the
+   open section of the hand-off.
+Cost of the gap. Identity with the chain off stays covered by `tools/visual_check.sh` (the eight benches) and the five
+`tools/f16_exact.sh` cases, native and forced Apple9 (CHN-1, CHN-4a), the forced-Apple9 run of the six F15 scenarios and the
+glTF models (CHN-4c), `tools/f15_check.py` (CHN-4d) and the `tools/f16_check.py` partitions native and forced Apple9
+(CHN-4e, CHN-4f). No longer covered: the F13/F14 lighting corpus with its fixed oracle — the per-region metrics of the
+lit captures against the frozen F13/F14 and MS-aware clips, the volume oracle, the cross-check and the repeatability the
+checker computes. A change of the lighting path with every F17 option off is then caught only as far as those other
+captures exercise it. The risk is bounded by D01 and D14 (every F17 effect runs after reconstruction and is off by
+default), not removed.
+Reopening: when an F17 ticket changes code that runs before reconstruction (lighting, denoising, the scene HDR), option A
+is reopened before that ticket is merged: the clips are regenerated as new references, the corpus is frozen on the F16
+merge commit and on the tip with the same clips, and CHN-4b comes back with ticket 90b's leg; that is a dated line here.
