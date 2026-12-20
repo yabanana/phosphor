@@ -4,8 +4,11 @@ Every function named test_30_* runs in file order.  An AssertionError prints FAI
 broken test: a stop, not a red).  The last line is OK (exit 0) or FAILED <n> (exit 1).
 """
 
+import json
 import math
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -406,6 +409,44 @@ def test_30_exported_literals_are_current():
     mb._check_unambiguous(three, 4, numpy.asarray(mb.tile_max(three, 4)))
     committed = LITERALS_FILE.read_bytes() if LITERALS_FILE.is_file() else None
     assert committed == text.encode("utf-8"), "tests/f17/motion_blur_literals.h differs from the regenerated text"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Rehearsal of MBL-1.
+
+def test_30_rehearsal_inputs_come_from_the_shared_mirror():
+    import f17_fixtures
+    color, motion, depth, vector = mb.rehearsal_inputs(64, 32)
+    vec = numpy.asarray(vector, dtype=numpy.float64)
+    assert vec.shape == (2,), f"vector shape {vec.shape}"
+    assert abs(vec[0] - 11.99998102636404) <= 1e-9 and abs(vec[1] - 3.99999367545468) <= 1e-9, f"vector {vec.tolist()}"
+    shapes = [numpy.shape(a) for a in (color, motion, depth)]
+    assert shapes == [(32, 64, 3), (32, 64, 2), (32, 64)], f"shapes {shapes}"
+    fx = f17_fixtures.fixture("motion-bars", 64, 32)
+    for name, got in (("color", color), ("motion", motion), ("depth", depth)):
+        assert numpy.array_equal(got, fx[name]), f"{name} is not the array of f17_fixtures"
+    tools_dir = str(Path(__file__).resolve().parent)
+    probe = subprocess.run([sys.executable, "-I", "-c",
+                            "import sys; sys.modules['numpy'] = None; sys.path.insert(0, sys.argv[1]); "
+                            "import f17_reference_motion_blur", tools_dir], capture_output=True, text=True)
+    assert probe.returncode == 0, probe.stderr
+
+
+def test_30_rehearsal_record_has_the_six_fields():
+    with tempfile.TemporaryDirectory() as folder:
+        record = mb.rehearse(folder, 128, 64)
+        path = Path(folder) / "MBL-1.json"
+        assert path.is_file(), "rehearse wrote no MBL-1.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert isinstance(record, dict) and record == data, "the returned record differs from the file"
+        assert set(data) == {"gate", "command", "value", "control_value", "noise", "threshold"}, f"keys {sorted(data)}"
+        assert data["gate"] == "MBL-1", f"gate {data['gate']}"
+        want = ("{NPY} tools/f17_reference_motion_blur.py rehearse --out " + folder + " --size 128x64")
+        assert data["command"] == want, f"command {data['command']!r}"
+        threshold = data["value"] + math.sqrt(data["noise"] * (data["control_value"] - data["value"]))
+        assert math.isclose(data["threshold"], threshold, rel_tol=1e-12), f"threshold {data['threshold']} != {threshold}"
+        assert data["value"] < data["threshold"] < data["control_value"], \
+            f"value {data['value']} threshold {data['threshold']} control {data['control_value']}"
 
 
 def run():

@@ -560,12 +560,60 @@ def literals_text():
     return "\n".join(lines) + "\n"
 
 
+REHEARSAL_SHUTTER = 0.5
+REHEARSAL_RADIUS = 32
+REHEARSAL_SAMPLES = 12
+REHEARSAL_NEAR = 0.05
+REHEARSAL_FRAMES = 16
+
+
 def rehearsal_inputs(width, height):
-    return (None, None, None, (0.0, 0.0))
+    """The arrays of the motion-bars fixture (ticket 08d) and the blur vector its constant motion gives."""
+    import f17_fixtures
+    fx = f17_fixtures.fixture("motion-bars", width, height)
+    color, motion, depth = fx["color"], fx["motion"], fx["depth"]
+    vector = blur_vector(motion[0, 0], (1, 1), REHEARSAL_SHUTTER, REHEARSAL_RADIUS)
+    return color, motion, depth, vector
 
 
 def rehearse(out_dir, width=1280, height=720):
-    return {}
+    """Rehearsal of gate MBL-1: writes out_dir/MBL-1.json, prints its two lines and returns the record."""
+    import json
+    import math
+
+    import numpy
+    out_dir = pathlib.Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    color, motion, depth, vector = rehearsal_inputs(width, height)
+    exact = box_filter(color, vector)
+
+    def box_error(frame, storage, mutant=None):
+        res = stage(color, motion, depth, REHEARSAL_SHUTTER, REHEARSAL_RADIUS, REHEARSAL_SAMPLES, frame, REHEARSAL_NEAR,
+                    storage=storage, mutant=mutant)
+        return float(numpy.abs(res["out"] - exact).mean())
+
+    frames = range(REHEARSAL_FRAMES)
+    v = [box_error(k, 'exact') for k in frames]
+    h = [box_error(k, 'half') for k in frames]
+    m = [box_error(k, 'half', 'blur-scale') for k in frames]
+    sign = min(box_error(k, 'half', 'blur-sign') for k in frames)
+    value = sum(v) / len(v)
+    control = min(m)
+    noise = max(max(abs(x - value) for x in h), 2.0 ** -24)
+    threshold = value + math.sqrt(noise * (control - value))
+    command = "{NPY} tools/f17_reference_motion_blur.py rehearse --out " + str(out_dir)
+    if (width, height) != (1280, 720):
+        command += f" --size {width}x{height}"
+    record = {"gate": "MBL-1", "command": command, "value": value, "control_value": control, "noise": noise,
+              "threshold": threshold}
+    margin = (control - value) / noise
+    print(f"MBL-1 box_error value {value!r} noise {noise!r} control blur-scale {control!r} margin {margin!r} "
+          f"threshold {threshold!r}")
+    print(f"MBL-1 mutant blur-sign box_error {sign!r}")
+    with open(out_dir / "MBL-1.json", "w", encoding="utf-8", newline="\n") as f:
+        json.dump(record, f, indent=1)
+        f.write("\n")
+    return record
 
 
 def main(argv=None):
@@ -587,6 +635,14 @@ def main(argv=None):
         with open(args.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         return 0
+    try:
+        width, height = (int(v) for v in args.size.split("x"))
+    except ValueError:
+        parser.error("--size must be WxH")
+    record = rehearse(args.out, width, height)
+    if (record["control_value"] - record["value"]) / record["noise"] < 9:
+        print("MBL-1: margin below 9")
+        return 1
     return 0
 
 
