@@ -1,0 +1,184 @@
+{
+ "id": "07",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tests/f17/07.cmake",
+  "tests/f17/test_post_stage_stub_sites.cpp",
+  "src/platform/metal/post_f17_chain.h",
+  "src/platform/metal/post_f17_dof.cpp",
+  "src/platform/metal/post_f17_motion_blur.cpp",
+  "src/platform/metal/post_f17_bloom.cpp",
+  "src/platform/metal/post_f17_display_ops.cpp",
+  "src/platform/metal/post_f17_fixture.cpp"
+ ],
+ "q2_first_red_test": "Both doctest cases of tests/f17/test_post_stage_stub_sites.cpp ('F17 07: the interface header declares the stage contract of rule R1' and 'F17 07: each stub file defines its own factory once and is never present') with tests/f17/07.cmake. Each starts with a REQUIRE that every file read is non-empty; none of the eight files exists yet, so both stop at that REQUIRE: 'test cases: 2 | 0 passed | 2 failed'. The test needs a local readSource helper that returns an empty string for a missing file; the helper of test_decal_sites.cpp has REQUIRE(in.good()), which also fails but with a different message.",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 — Sites test (red)",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 07:*\"  (after tools/f16_build.sh f16-writer)",
+   "prints": "[doctest] test cases: 2 | 0 passed | 2 failed"
+  },
+  {
+   "step": "Step 2 — The interface header",
+   "command": "build/f16-writer/tests/phosphor_tests -tc=\"F17 07: the interface header*\"; then -tc=\"F17 06:*\"",
+   "prints": "1 passed; then 17 passed (the repository has 17 F17 06 cases, which matches)"
+  },
+  {
+   "step": "Step 3 — The five stubs",
+   "command": "phosphor_tests -tc=\"F17 07:*\"; rg -c \"stub stage, never present\" src/platform/metal; bash tools/syntax_check_macos.sh build/f16-writer; link of the writer application",
+   "prints": "test cases: 2 | 2 passed | 0 failed and '...test_post_stage_stub_sites.cpp:<line>: MESSAGE: stub files: 5'; five files with count 1; syntax check exit 0. The command that links the application is NOT stated (tools/f16_build.sh f16-writer, I assume; the target name is not given)."
+  },
+  {
+   "step": "Done when",
+   "command": "ctest --test-dir build/f16-writer -R \"^f17_07_doctest$\" (-V for the MESSAGE line)",
+   "prints": "f17_07_doctest passed"
+  }
+ ],
+ "q4_missing_symbols": [
+  "Step 3 'the application of the writer build links': no command or target is stated (only the prose).",
+  "The exact text of the 'one line per contract, each ending with the ticket that relies on it' comment block: the ticket does not say which ticket ends each of the eleven lines (contracts 1, 2, 5, 7, 8, 9, 11 name tickets in passing, 3, 4, 6, 10 do not)."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "with the eleven contracts of section B as a comment block above `class PostStage` (one line per contract, each ending with the ticket that relies on it)",
+   "reading_a": "A short one-line summary of each contract, ending with a ticket number I choose from the text of the contract.",
+   "reading_b": "The contract text of section B copied literally, one (long) line each; but the text holds strings the source-sites test counts (for example 'rg::FrameGraph' is absent, but 'class PostStage {', 'u64 temporalParams = 0;', 'bool debugViewOnScreen = false;' must not appear in the comment). The ticket does not warn that the comment must avoid the counted strings."
+  },
+  {
+   "quote": "Contract 10: 'A stage need not change version() for the view pass; its version() must not depend on state that addToGraph sets'",
+   "reading_a": "A rule for the stage tickets only; nothing for this ticket (the stubs return 0).",
+   "reading_b": "Also a rule the header comment (item 10) must carry. Not testable here."
+  },
+  {
+   "quote": "F17 07: Metal syntax check of the interface and the five stubs (level L0, mutant: declare PostStage::addToGraph with rg::FrameGraph &)",
+   "reading_a": "A doctest case with that name; but section D only lists two cases and Done when says '2 cases'.",
+   "reading_b": "A name for the {SYNTAX} command of Step 3, not a doctest. I take reading_b. Also the mutant would already fail the first doctest case ('rg::FrameGraph' count 0 becomes 1), so the L0 mutant is not the only test that sees it."
+  },
+  {
+   "quote": "one `final` class deriving from `PostStage` ... with the three parameters of section A unnamed (except `settings` in the two factories named below)",
+   "reading_a": "The two factories (bloom, display ops) name only the third parameter `settings`; the other two stay unnamed.",
+   "reading_b": "Same, but with the class constructor or helper taking the settings. I take reading_a. The class names are not given (I choose e.g. PostBloomStub)."
+  },
+  {
+   "quote": "`return false;` 1 in a stub that still holds the stub comment",
+   "reading_a": "present() is the only place with 'return false;'; the throw statement in the two stubs has none.",
+   "reading_b": "A writer who writes captureSource or addToGraph with a different early return could add a second; fine here. For the mutant 'return true' in post_f17_dof.cpp the count is 0 and the test fails; std::fmax/fmin semantics are not involved in this ticket."
+  }
+ ],
+ "q6_not_doing": [
+  "No PostChain.cpp, pre-exposure kernel or pre-exposure test (ticket 07a)",
+  "No construction of the chain, graph key, capture wiring or report (ticket 07b)",
+  "No fixture pass or effect pass, no view encoding; no edit of any build file (the post_f17_*.cpp glob of ticket 02 and the f17/*.cmake glob already pick the files up)",
+  "No registry of corruption names (ticket 03a); no edit of ticket 06/04/03a headers; no edit of test_post_stage_stub_sites.cpp after this ticket"
+ ],
+ "q7_stops": [
+  "The red run of Step 1 passes (the test does not read from PHOSPHOR_SOURCE_DIR)",
+  "post_chain_rules.h lacks one of PostChainRequest, PostChainExtent, PostFrameFacts, PostChainPlan, PostReconstruction (all five exist in the tree, so this does not trigger)",
+  "{SYNTAX} reports an error inside post_f17_chain.h caused by a missing Metal type (MTL::GPUAddress, MTL4::ArgumentTable): report the type, do not replace it",
+  "The link reports a duplicate makePost...Stage symbol",
+  "'F17 06:*' no longer reports 17 passed",
+  "'MESSAGE: stub files:' prints a number other than 5 or 'rg -c' lists a count other than 1 for a stub"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "The eight files listed are the eight files of owns, as the key says.",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key: the interface-header case is the first red, REQUIRE on empty text, 2 failed of 2.",
+   "fix": null
+  },
+  {
+   "item": "q2 (note: readSource helper)",
+   "defect": true,
+   "severity": "minor",
+   "why": "Copying the anchor helper (REQUIRE(in.good()) inside) still gives 2 failed, only the failing assertion differs from the red text 'the text read is empty'.",
+   "fix": "Section D: 'The local readSource of this test returns the empty string for a file that cannot be opened (no REQUIRE(in.good()) inside it, unlike the helper of the anchor), so the REQUIRE that fails in the red run is the case's own.'"
+  },
+  {
+   "item": "q3[0..1]",
+   "defect": false,
+   "severity": null,
+   "why": "Step 1 and Step 2 commands and prints match the ticket; 'F17 06:*' = 17 cases (grep -c 'TEST_CASE(\"F17 06:' tests/f17/*.cpp: test_post_chain_math.cpp 4, test_post_chain_rules.cpp 13).",
+   "fix": null
+  },
+  {
+   "item": "q3[2] / q4[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "Step 3 and Done when named a link check without its command. Not blocking: the build the writer already runs, tools/f16_build.sh f16-writer, builds the default target set, which includes the application target phosphor (add_executable(phosphor in cmake/App.cmake, no EXCLUDE_FROM_ALL; target_sources(phosphor PRIVATE ${PHOSPHOR_F17_METAL_SOURCES})), so the reader's assumption gives the right result.",
+   "fix": "Step 3 green, Done when and the answer key now say: `tools/f16_build.sh f16-writer --target phosphor` exits 0 (phosphor = add_executable(phosphor in cmake/App.cmake; the script passes extra arguments to cmake --build --preset f16-writer)."
+  },
+  {
+   "item": "q3[3]",
+   "defect": false,
+   "severity": null,
+   "why": "ctest f17_07_doctest is the Done-when command of the key.",
+   "fix": null
+  },
+  {
+   "item": "q4[1] / q5[0]",
+   "defect": true,
+   "severity": "minor",
+   "why": "The ticket did not say which ticket ends lines 3, 4, 6, 10 and did not warn that the block must avoid the literals case 1 counts. Comment text only, so no wrong code; a correct writer copying section B text would not trip a count (section B holds none of the case-1 literals), but a summary such as 'u64 temporalParams = 0;' would.",
+   "fix": "Step 2 gives the eleven lines literally, each ending with its tickets: B1 (tickets 07b, 13, 45), B2 (ticket 07a), B3 (tickets 24, 34), B4 (ticket 25), B5 (ticket 34), B6 (ticket 24), B7 (ticket 07a), B8 (tickets 13, 24, 34, 45), B9 (tickets 45, 52), B10 (tickets 13, 24, 34), B11 (ticket 08b); and states that the block holds none of the literals case 1 counts (`class PostStage {`, `u64 temporalParams = 0;`, `bool debugViewOnScreen = false;`, `rg::FrameGraph`, the two virtual declarations, the fixtureOut member, the five factory declarations), checked with python3 -I str.count over the eleven lines: total 0."
+  },
+  {
+   "item": "q5[1]",
+   "defect": false,
+   "severity": null,
+   "why": "Both readings give the same code and tests (stubs return 0; comment content is not tested); the literal comment lines of step 2 now fix the comment text.",
+   "fix": null
+  },
+  {
+   "item": "q5[2] / q3 listing",
+   "defect": true,
+   "severity": "minor",
+   "why": "The third JSON tests entry was named like a doctest case ('F17 07: Metal syntax check ...'). The ticket excludes reading_a ('2 cases, 0 failed' in Done when; section D lists two cases), so the reader took the right reading; the case count 2 was already correct.",
+   "fix": "JSON id renamed to 'SYNTAX 07: the {SYNTAX} command of step 3 over the interface and the five stubs (a command, not a doctest case)' (phase_brief test_names derives the doctest ctest from ids starting with 'F17 ', which the two doctest cases still give); section D: 'The test file holds exactly these two doctest cases; the third entry of the JSON tests, SYNTAX 07: ..., is the {SYNTAX} command of step 3, not a doctest case, and {TESTS} -tc=\"F17 07:*\" matches 2 cases.'"
+  },
+  {
+   "item": "q5[2] (mutant)",
+   "defect": true,
+   "severity": "minor",
+   "why": "The rg::FrameGraph mutant also fails doctest case 1 (rg::FrameGraph 0 -> 1, the addToGraph declaration 1 -> 0); the mutant still turns the L0 check red, only the stated place was incomplete.",
+   "fix": "Mutant text: '{SYNTAX} stops with an error that names FrameGraph ...; the same mutant also fails doctest case 1 of section D (count of rg::FrameGraph 1 instead of 0, and of the declaration virtual rg::TextureRef addToGraph(rg::RenderGraph &graph, const PostStageIO &io) = 0; 0 instead of 1)'."
+  },
+  {
+   "item": "q5[3]",
+   "defect": false,
+   "severity": null,
+   "why": "Section C excludes reading_b: 'Their factory names its third parameter `settings`, ... and starts with one statement'; the class name is free and no test reads it.",
+   "fix": null
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "Section C pins the stub bodies: 'present returning false (written return false;), version returning 0, addToGraph returning io.color, captureSource returning rg::TextureRef{}', and the factory statement is a throw, so return false; occurs once.",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "Matches the key's out-of-scope (07a, 07b, fixture pass, effect passes, 03a registry); the extra items are stated in the ticket.",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "The reader found the three stops of the key (missing type of ticket 06, Metal type missing from syntax stubs, duplicate factory symbol) plus the step-1 and green-check stops.",
+   "fix": null
+  }
+ ],
+ "verdict": "pass"
+}

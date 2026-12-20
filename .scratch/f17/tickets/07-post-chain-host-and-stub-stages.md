@@ -75,13 +75,13 @@
    "mutant": "return true from present() in post_f17_dof.cpp: the count of 'return false;' in that file is 0 instead of 1"
   },
   {
-   "id": "F17 07: Metal syntax check of the interface and the five stubs",
+   "id": "SYNTAX 07: the {SYNTAX} command of step 3 over the interface and the five stubs (a command, not a doctest case)",
    "level": "L0",
-   "mutant": "declare PostStage::addToGraph with rg::FrameGraph &: the check stops with an error that names FrameGraph, a type that does not exist"
+   "mutant": "declare PostStage::addToGraph with rg::FrameGraph &: {SYNTAX} stops with an error that names FrameGraph, a type that does not exist; the same mutant also fails doctest case 1 of section D (count of rg::FrameGraph 1 instead of 0, and of the declaration virtual rg::TextureRef addToGraph(rg::RenderGraph &graph, const PostStageIO &io) = 0; 0 instead of 1)"
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -299,7 +299,11 @@ definition, with the return type and the three parameter types of section A; par
 
 ### D. Source-sites test (`tests/f17/test_post_stage_stub_sites.cpp`)
 Reads files as at the last anchor (`std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative`) and counts non-overlapping occurrences
-of literal strings. Both cases first `REQUIRE` that every file was read (its text is not empty).
+of literal strings. Both cases first `REQUIRE` that every file was read (its text is not empty). The local `readSource` of
+this test returns the empty string for a file that cannot be opened (no `REQUIRE(in.good())` inside it, unlike the helper of
+the anchor), so the `REQUIRE` that fails in the red run is the case's own. The test file holds exactly these two doctest cases;
+the third entry of the JSON `tests`, `SYNTAX 07: …`, is the `{SYNTAX}` command of step 3, not a doctest case, and
+`{TESTS} -tc="F17 07:*"` matches 2 cases.
 1. header — in `src/platform/metal/post_f17_chain.h`: `class PostStage {` 1;
    `virtual rg::TextureRef addToGraph(rg::RenderGraph &graph, const PostStageIO &io) = 0;` 1;
    `virtual rg::TextureRef captureSource(u32 signal) const = 0;` 1; `u64 temporalParams = 0;` 2 (the frame blocks and
@@ -337,7 +341,25 @@ of literal strings. Both cases first `REQUIRE` that every file was read (its tex
 
 ### Step 2 — The interface header
 - **Do:** Write `src/platform/metal/post_f17_chain.h` exactly as in section A, with the eleven contracts of section B as a
-  comment block above `class PostStage` (one line per contract, each ending with the ticket that relies on it).
+  comment block above `class PostStage` (one line per contract, each ending with the ticket that relies on it). The block
+  is exactly these eleven lines, in this order, directly above the class:
+  ```
+  // B1 construction: once per requested stage before frame 1; an unreadable file throws with its path (tickets 07b, 13, 45)
+  // B2 presence: addToGraph only after present() was true; output has the format and size of io.color (ticket 07a)
+  // B3 guides: depth and motion are texture2d<float, access::read>, read at integer render pixels (tickets 24, 34)
+  // B4 jitter: GPUPostChainParams::jitterX, jitterY, render pixels, +right +down; the raster moves by it (ticket 25)
+  // B5 temporal block: io.blocks->temporalParams is the GPUTemporalParams address, 0 = history invalid (ticket 34)
+  // B6 blocks: dereference io.blocks only in the execution callback; focus distance from GPULensParams (ticket 24)
+  // B7 exposure: io.exposure is information; divide by it for scene radiance, never multiply (ticket 07a)
+  // B8 corruption: map only the names of the stage's own kernel ticket, ignore every other name (tickets 13, 24, 34, 45)
+  // B9 fused chain: io.fused matters to the display-operator stage only (tickets 45, 52)
+  // B10 debug view: the owner adds a last pass f17::pass::kDebugView, RGBA16Float, output size, alpha 1 (tickets 13, 24, 34)
+  // B11 fixture stage: fills *io.fixtureOut with depth, motion and a 1x1 texture holding 1.0 (ticket 08b)
+  ```
+  The block contains none of the literals that case 1 of section D counts (`class PostStage {`, `u64 temporalParams = 0;`,
+  `bool debugViewOnScreen = false;`, `rg::FrameGraph`, the two `virtual` declarations, `PostFixtureOutputs *fixtureOut =
+  nullptr;`, the five factory declarations): a comment that held one would change its count. Checked over the eleven lines
+  above with `python3 -I` counting each of those literals with `str.count`: total 0.
 - **Green:** `{TESTS} -tc="F17 07: the interface header*"` reports 1 passed; `{TESTS} -tc="F17 06:*"` still reports 17 passed
   (the header of ticket 06 was not changed).
 - **Stop if:** `post_chain_rules.h` lacks one of `PostChainRequest`, `PostChainExtent`, `PostFrameFacts`, `PostChainPlan`,
@@ -349,8 +371,10 @@ of literal strings. Both cases first `REQUIRE` that every file was read (its tex
   `MESSAGE: stub files: 5` (all five stubs checked in full), and
   `rg -c "stub stage, never present" src/platform/metal` lists the five stub files with the count 1 each (no stub check was
   skipped); `{SYNTAX}` exits 0 (it type-checks every
-  `src/platform/metal/*.cpp`, these five included); the application of the writer build links (no one calls the factories
-  yet, each is defined once).
+  `src/platform/metal/*.cpp`, these five included); the application of the writer build links:
+  `tools/f16_build.sh f16-writer --target phosphor` exits 0 (`phosphor` is the application target, `add_executable(phosphor`
+  in `cmake/App.cmake`, which also adds the `post_f17_*.cpp` glob of ticket 02 to it; `tools/f16_build.sh` passes the extra
+  arguments to `cmake --build --preset f16-writer`). No one calls the factories yet, each is defined once.
 - **Stop if:** `{SYNTAX}` reports an error inside `post_f17_chain.h` that is caused by a type of `<Metal/Metal.hpp>` missing
   from the stubs of the syntax check (`MTL::GPUAddress`, `MTL4::ArgumentTable`): report the type; do not replace it by
   another type. Or the link reports a duplicate `makePost…Stage` symbol (a stub is built twice: the glob of ticket 02 and
@@ -360,7 +384,7 @@ of literal strings. Both cases first `REQUIRE` that every file was read (its tex
 ctest `f17_07_doctest` passes (it runs `{TESTS} -tc="F17 07:*"`: 2 cases, 0 failed); `{TESTS} -tc="F17 07:*"` run directly
 (or `ctest -V -R f17_07_doctest`; plain ctest shows no output for a passing test) prints a line ending in
 `MESSAGE: stub files: 5`; `{SYNTAX}` exits 0; the application of
-the writer build links. Writer, levels L0 and L1. No device run belongs to this ticket: nothing constructs a stage before
+the writer build links (`tools/f16_build.sh f16-writer --target phosphor` exits 0). Writer, levels L0 and L1. No device run belongs to this ticket: nothing constructs a stage before
 ticket 07b.
 
 ## Out of scope
@@ -381,5 +405,6 @@ tickets 13, 24, 34, 45). The registry of corruption names (ticket 03a).
   exactly once (named parameters and an indirect include of the chain header both pass); tickets 08b, 13, 24, 34 and 45 rerun `{TESTS} -tc="F17 07:*"` after replacing their stub.
 - How a replacing ticket sees its effect: the line ending in `MESSAGE: stub files: <n>` (printed by `MESSAGE`, so it appears
   in a passing run) shows one file fewer: 5 at this ticket, then 4, 3, 2, 1, 0.
-- Command that proves the ticket is written: ctest `f17_07_doctest` passing with 2 cases, and `{SYNTAX}` exiting 0.
+- Command that proves the ticket is written: ctest `f17_07_doctest` passing with 2 cases, `{SYNTAX}` exiting 0, and
+  `tools/f16_build.sh f16-writer --target phosphor` exiting 0 (the application links).
 - Stops: missing type of ticket 06; a Metal type missing from the syntax-check stubs; duplicate factory symbol.
