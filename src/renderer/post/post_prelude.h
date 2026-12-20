@@ -13,25 +13,25 @@
 
 #ifdef __METAL_VERSION__
 #define POST_FN static inline __attribute__((unused))
-#define POST_MAX(a, b) (a)
-#define POST_MIN(a, b) (a)
-#define POST_CLAMP(x, lo, hi) (x)
-#define POST_FLOOR(x) (x)
-#define POST_LOG2(x) (x)
-#define POST_EXP2(x) (x)
-#define POST_SQRT(x) (x)
+#define POST_MAX(a, b) metal::max((a), (b))
+#define POST_MIN(a, b) metal::min((a), (b))
+#define POST_CLAMP(x, lo, hi) metal::clamp((x), (lo), (hi))
+#define POST_FLOOR(x) metal::floor(x)
+#define POST_LOG2(x) metal::log2(x)
+#define POST_EXP2(x) metal::exp2(x)
+#define POST_SQRT(x) metal::sqrt(x)
 #define POST_FLOAT_BITS(x) as_type<uint>(x)
 #else
 #include <bit>
 #include <cmath>
 #define POST_FN inline
-#define POST_MAX(a, b) (a)
-#define POST_MIN(a, b) (a)
-#define POST_CLAMP(x, lo, hi) (x)
-#define POST_FLOOR(x) (x)
-#define POST_LOG2(x) (x)
-#define POST_EXP2(x) (x)
-#define POST_SQRT(x) (x)
+#define POST_MAX(a, b) std::fmax((a), (b))
+#define POST_MIN(a, b) std::fmin((a), (b))
+#define POST_CLAMP(x, lo, hi) std::fmin(std::fmax((x), (lo)), (hi))
+#define POST_FLOOR(x) std::floor(x)
+#define POST_LOG2(x) std::log2(x)
+#define POST_EXP2(x) std::exp2(x)
+#define POST_SQRT(x) std::sqrt(x)
 #define POST_FLOAT_BITS(x) std::bit_cast<u32>(x)
 #endif
 
