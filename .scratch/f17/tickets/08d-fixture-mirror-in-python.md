@@ -78,7 +78,7 @@
   }
  ],
  "gates": [],
- "state": "reviewed"
+ "state": "frozen"
 }
 ```
 
@@ -98,7 +98,10 @@ by data: the same literal points are asserted by the doctest of ticket 08a and b
 ("impulse", "edge", "focus-chart", "motion-bars", "gamut-chart", "impulse-sweep")`. The dict holds numpy `float32` arrays,
 top row first (row index = y, column index = x): `color` (H, W, 3), `depth` (H, W), `motion` (H, W, 2), and additionally
 `distance` (H, W), the camera distance in metres with 0 for infinity. `depth = NEAR_PLANE / distance` where `distance > 0`,
-else 0, computed in float32, with the module constant `NEAR_PLANE = 0.05` (metres; the near plane the fixtures of ticket
+else 0, computed as a float32 division, `numpy.float32(NEAR_PLANE) / distance` with `distance` already a float32 array (the
+order of the literal `f(f(0.05)/f(6.0))` below; for the table distances a float64 division cast to float32 gives the same
+values: `uv run --offline --no-project --with numpy python -I -c "import numpy as np; print([bool(np.float32(0.05)/np.float32(d) == np.float32(0.05/d)) for d in (6.0, 3.0, 2.0, 1.5)])"`
+→ `[True, True, True, True]`), with the module constant `NEAR_PLANE = 0.05` (metres; the near plane the fixtures of ticket
 08a state their depth literals for). All arrays of one call have the size given. The engine evaluates the colour on the
 OUTPUT size and distance, depth and motion on the RENDER size: a caller whose two sizes differ calls `fixture` twice and
 takes `color` from the output-size call and the other arrays from the render-size call. `ValueError` for `"none"`, for an
@@ -176,8 +179,13 @@ gamut values with 9 significant digits: ticket 08a, section C). `test_08d_export
 exactly 0, any other must satisfy `abs(value − literal) <= 1e-6 · abs(literal)`. It fails when the file has fewer than one
 point per name of `FIXTURES`. It asserts no total count.
 
-**Test script.** `tools/test_f17_fixtures.py` runs every test, prints one line `FAIL <name>: <reason>` per failing test and
-a last line `OK` (exit 0) or `FAILED <n>` (exit 1).
+**Test script.** `tools/test_f17_fixtures.py` follows conventions rule R13 literally: a plain script that inserts its own
+folder with `sys.path.insert(0, str(Path(__file__).resolve().parent))` before `import f17_fixtures` (`python -I` does not
+add it), calls the nine `test_08d_*` functions in file order, each inside `try: … except Exception as e:` (an exception
+counts as a failing test with the reason `<ExceptionName>: <message>`), prints one line `FAIL <name>: <reason>` per failing
+test and a last line `OK` (exit 0) or `FAILED <n>` (exit 1). `{NPY}` is the interpreter line of conventions "Commands in
+tickets"; this script needs numpy and no mitsuba, so rule R13 also allows `uv run --offline --no-project --with numpy python
+-I tools/test_f17_fixtures.py` by hand, and its ctest uses `{NPY}` through `f17_add_python(08d numpy ...)`.
 
 ## Steps
 ### Step 1 — Stub and tests
@@ -187,8 +195,12 @@ a last line `OK` (exit 0) or `FAILED <n>` (exit 1).
   `(width, height, 2)` of dtype `float64` (wrong on purpose: the shape test then fails by value). Write
   `tools/test_f17_fixtures.py` with the nine tests of the JSON block and the literals of Contracts. Register it in
   `tests/f17/08d.cmake` with `f17_add_python(08d numpy tools/test_f17_fixtures.py)` (ctest `f17_08d_python`).
-- **Red:** `{NPY} tools/test_f17_fixtures.py` ends with `FAILED 9`: the shapes are transposed, every colour and motion
-  literal meets a zero, no `ValueError` is raised, and every exported point with a non-zero literal differs.
+- **Red:** `{NPY} tools/test_f17_fixtures.py` ends with `FAILED 9` (rule R13: a test that raises counts as failing): the
+  shapes are transposed, every colour and motion literal meets a zero, no `ValueError` is raised, and the exported-points
+  test either differs at a point with a non-zero literal or raises `IndexError` at a point whose `x` is not below its
+  height (the stub's arrays are (W, H, …)); the edge, focus-chart and gamut-chart tests may likewise raise `IndexError`
+  before comparing a value. Each of the nine fails either way (`python3 -I -c "import json; p=json.load(open('tests/f17/08a_fixture_points.json'))['points']; print(len(p), sum(1 for q in p if q['x']>=q['height'] or q['y']>=q['width']))"`
+  → `33 13`: points of the file, and those out of range for the stub).
 - **Green:** after steps 2 and 3.
 - **Stop if:** a row of section A of ticket 08a differs from the tables of Contracts, or ticket 08a defines `impulse-sweep`
   otherwise than above (report the two definitions; the ticket text is corrected first); or the file
@@ -197,10 +209,15 @@ a last line `OK` (exit 0) or `FAILED <n>` (exit 1).
 ### Step 2 — The five fixtures of round 0
 - **Do:** Write `impulse`, `edge`, `focus-chart`, `motion-bars` and `gamut-chart` with numpy index arrays
   (`numpy.arange` broadcast over rows and columns; no Python loop over pixels), the `distance`, `depth` and `motion`
-  arrays, and the refusals.
+  arrays, and the refusals. `impulse-sweep` keeps a black body in this step: float32 zero arrays of the Contracts shapes
+  for `color`, `depth` and `motion`, `distance` filled with 6 (it is not refused: the refusals are `"none"`, unknown names
+  and sizes below 1).
 - **Green:** every test passes except the sweep test and the exported-points test (`FAILED 2`: the file of ticket 08a,
   section C, holds seven `impulse-sweep` points, and the first, (332, 52) of 1280 × 720 with literal (1024, 512, 256), fails
-  while the sweep returns black; the stop of step 1 covers a file that differs from section C); `fixture("gamut-chart", 1920, 1080)` returns in less than one second.
+  while the sweep returns black; the stop of step 1 covers a file that differs from section C). The time of
+  `fixture("gamut-chart", 1920, 1080)` is a manual check by the writer, not an assertion of the test file (a timer flakes on
+  a loaded machine): from the worktree root, `{NPY} -c "import sys, time; sys.path.insert(0, 'tools'); import f17_fixtures; t = time.perf_counter(); f17_fixtures.fixture('gamut-chart', 1920, 1080); print(time.perf_counter() - t < 1.0)"`
+  prints `True`.
 - **Stop if:** a literal of Contracts disagrees with the value the table gives by hand for the same pixel (the ticket
   contradicts itself: report the pixel, do not pick one).
 
@@ -228,7 +245,8 @@ fixture (the reference tickets).
 ## Cold-read answer key
 - Files touched: the three files of `owns`.
 - First red test: `test_08d_arrays_are_float32_top_row_first`, failing by value against the stub (shape (8, 4, 3) and dtype
-  float64 instead of (4, 8, 3) and float32); the script ends with `FAILED 9`.
+  float64 instead of (4, 8, 3) and float32); the script ends with `FAILED 9`, a test that raises `IndexError` against the
+  stub counting as failing (rule R13).
 - Command that proves the ticket is written: `{NPY} tools/test_f17_fixtures.py` printing `OK` (ctest `f17_08d_python`).
 - Which size for which array: all arrays have the size passed; the caller passes the output size for `color` and the render
   size for `distance`, `depth`, `motion`.

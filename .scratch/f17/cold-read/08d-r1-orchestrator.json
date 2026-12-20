@@ -1,0 +1,10 @@
+{
+ "id": "08d",
+ "reader": "orchestrator check in place of round 2 (r1 blocking items were the sys.path insert and an exception-raising stub, both covered by conventions R13)",
+ "date": "2026-12-20",
+ "checks": [
+  "the ticket cites conventions R13 and quotes the line sys.path.insert(0, str(Path(__file__).resolve().parent))",
+  "under R13 an exception counts as a failing test, so the stated red count FAILED 9 holds with the stub that raises IndexError (fixer's numpy 2.5.5 check quoted in the ticket)"
+ ],
+ "verdict": "pass"
+}

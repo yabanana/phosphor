@@ -1,0 +1,195 @@
+{
+ "id": "08d",
+ "reader": "cold-read r1",
+ "q1_files": [
+  "tools/f17_fixtures.py",
+  "tools/test_f17_fixtures.py",
+  "tests/f17/08d.cmake"
+ ],
+ "q2_first_red_test": "Step 1: the stub tools/f17_fixtures.py (zero float64 arrays of shape (width,height,3) for any name) plus the nine tests; expected `{NPY} tools/test_f17_fixtures.py` -> FAILED 9: shapes transposed, colour/motion literals meet zeros, no ValueError, exported points with non-zero literals differ. I write test_08d_arrays_are_float32_top_row_first first (edge 8x4 must give colour shape (4,8,3) float32).",
+ "q3_done_commands": [
+  {
+   "step": "Step 1 - Stub and tests",
+   "command": "{NPY} tools/test_f17_fixtures.py",
+   "prints": "FAIL <name>: <reason> x9, last line FAILED 9"
+  },
+  {
+   "step": "Step 2 - five fixtures",
+   "command": "{NPY} tools/test_f17_fixtures.py (no literal command stated for the <1 s timing of gamut-chart 1920x1080)",
+   "prints": "FAILED 2 (sweep test and exported-points test)"
+  },
+  {
+   "step": "Step 3 - sweep / Done when",
+   "command": "{NPY} tools/test_f17_fixtures.py ; ctest -R f17_08d_python (name implied by f17_add_python(08d numpy ...), command not literally given)",
+   "prints": "OK, exit 0"
+  }
+ ],
+ "q4_missing_symbols": [
+  "How tools/test_f17_fixtures.py finds tools/f17_fixtures.py under `python -I` (script dir is not on sys.path): the ticket never says to sys.path.insert(0, Path(__file__).resolve().parent) as tools/test_f17_accumulate.py does. A writer without that habit gets ModuleNotFoundError.",
+  "Test-runner shape of tools/test_f17_fixtures.py (catch exceptions per test, tests list, FAIL/OK/FAILED n printing): no sibling named; I would copy test_f17_accumulate.py main() but the ticket does not cite it.",
+  "The 1920x1080 red-state stub: shape (width,height,3) makes the exported-points test raise IndexError (x up to 1439 > 1080) instead of failing by value; the ticket does not say per-test exceptions count as FAIL."
+ ],
+ "q4b_from_blockers": [],
+ "q5_interpreted": [
+  {
+   "quote": "ctest `f17_08d_python` ... `{NPY} tools/test_f17_fixtures.py`",
+   "reading_a": "{NPY} is the offline uv line with --python 3.13 --with mitsuba==3.9.1 --with numpy (what f17_add_python builds); I run exactly that",
+   "reading_b": "{NPY} is any interpreter with numpy (the plain `uv run --offline --no-project --with numpy python -I`), which may differ in python/numpy version"
+  },
+  {
+   "quote": "fixture(\"gamut-chart\", 1920, 1080) returns in less than one second",
+   "reading_a": "a test assertion with a timer, which can flake on a loaded machine and is not among the nine named tests",
+   "reading_b": "a manual check by me, not part of the test file"
+  },
+  {
+   "quote": "the first, (332, 52) of 1280 x 720 with literal (1024, 512, 256), fails while the sweep returns black; ... FAILED 2",
+   "reading_a": "after step 2 the sweep stub returns black (zeros) for impulse-sweep, so both sweep test and exported test fail",
+   "reading_b": "step 2 leaves impulse-sweep raising ValueError (unknown), then the failures are the same count but for another reason; the ticket does not say which stub body impulse-sweep has in step 2"
+  },
+  {
+   "quote": "`depth = NEAR_PLANE / distance` where `distance > 0`, else 0, computed in float32",
+   "reading_a": "np.float32(0.05)/distance with distance float32 array (0.00833333376...)",
+   "reading_b": "float64 division then cast to float32 (can differ by 1 ulp); the test literal 0.008333333767950535 is the float32 division, so only A is right, but this is not said explicitly"
+  },
+  {
+   "quote": "ValueError for \"none\" ... and for a width or height below 1",
+   "reading_a": "also non-int (float, numpy int) sizes accepted/refused unspecified",
+   "reading_b": "only <1 refused; types unchecked"
+  },
+  {
+   "quote": "an exported sweep/other point: any other must satisfy abs(value - literal) <= 1e-6 * abs(literal)",
+   "reading_a": "compare each colour channel separately against its literal",
+   "reading_b": "compare whole triple with one tolerance; same outcome, unstated"
+  }
+ ],
+ "q6_not_doing": [
+  "touch src/renderer/post/post_fixtures.h, shaders/post_fixture.metal or tests/f17/08a_fixture_points.json",
+  "parse the C++ header from Python",
+  "add a fixture-shift variant or --post-scene scenes",
+  "add metrics on fixtures",
+  "edit tests/CMakeLists.txt (helper belongs to ticket 02)",
+  "run a build, GPU or the app"
+ ],
+ "q7_stops": [
+  "a row of section A of ticket 08a (or the merged header) differs from the Contracts tables, or impulse-sweep is defined otherwise (checked now: it matches)",
+  "tests/f17/08a_fixture_points.json missing or its sweep points differ from the mirror",
+  "a literal of Contracts disagrees with the hand value of the table for the same pixel",
+  "the exported file has fewer than one point per FIXTURES name",
+  "numpy interpreter ({NPY}) not available"
+ ],
+ "triage": [
+  {
+   "item": "q1",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: the three files of owns",
+   "fix": null
+  },
+  {
+   "item": "q2",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: test_08d_arrays_are_float32_top_row_first first, FAILED 9",
+   "fix": null
+  },
+  {
+   "item": "q3[0]",
+   "defect": false,
+   "severity": null,
+   "why": "matches the key: {NPY} tools/test_f17_fixtures.py ending FAILED 9",
+   "fix": null
+  },
+  {
+   "item": "q3[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the <1 s gamut-chart time had no command and no stated status (same defect as q5[1])",
+   "fix": "Step 2 Green: the time is a manual writer check, not a test assertion, with the literal {NPY} -c ... command printing True"
+  },
+  {
+   "item": "q3[2]",
+   "defect": false,
+   "severity": null,
+   "why": "Done when names the ctest literally: 'ctest `f17_08d_python` passes'; conventions 'Commands in tickets' gives the ctest command line",
+   "fix": null
+  },
+  {
+   "item": "q4[0]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "python -I sets safe_path, so without sys.path.insert the import of f17_fixtures fails with ModuleNotFoundError and no test runs",
+   "fix": "Contracts 'Test script' cites rule R13 and quotes sys.path.insert(0, str(Path(__file__).resolve().parent)) before import f17_fixtures"
+  },
+  {
+   "item": "q4[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the output format was stated, but not the per-test try/except structure of the runner",
+   "fix": "Contracts 'Test script' cites R13: nine test_08d_* functions in file order, each in try/except Exception, reason '<ExceptionName>: <message>'"
+  },
+  {
+   "item": "q4[2]",
+   "defect": true,
+   "severity": "blocking",
+   "why": "with the transposed stub the exported-points test (and edge, focus-chart, gamut-chart) can raise IndexError; without R13 the script dies with a traceback and the stated FAILED 9 is not reached",
+   "fix": "Step 1 Red cites R13 (a raising test counts as failing) and names the IndexError case; answer key updated. Checked: under R13 all nine fail against the stub (numpy 2.5.5: zeros((1920,1080,3))[270,1680] raises IndexError; 13 of the 33 exported points are out of range for the stub, command quoted), so FAILED 9 holds"
+  },
+  {
+   "item": "q5[0]",
+   "defect": false,
+   "severity": null,
+   "why": "both interpreters give the same result for pure numpy float32 arithmetic; conventions 'Commands in tickets' and R13 resolve {NPY} (R13 allows the plain numpy uv line by hand, the ctest uses {NPY})",
+   "fix": "pointer added anyway in Contracts 'Test script': {NPY} = conventions 'Commands in tickets', R13 alternative line"
+  },
+  {
+   "item": "q5[1]",
+   "defect": true,
+   "severity": "minor",
+   "why": "timed assertion vs manual check give different test code; either reading yields a correct mirror",
+   "fix": "Step 2 Green: a manual check, not an assertion (a timer flakes on a loaded machine), with its literal command"
+  },
+  {
+   "item": "q5[2]",
+   "defect": true,
+   "severity": "minor",
+   "why": "black stub vs ValueError for impulse-sweep in step 2: same FAILED 2 under R13, different reasons",
+   "fix": "Step 2 Do: impulse-sweep keeps a black body (float32 zeros of the Contracts shapes, distance 6), not refused"
+  },
+  {
+   "item": "q5[3]",
+   "defect": true,
+   "severity": "minor",
+   "why": "the division order was only implied by the literal; numerically both orders agree for the table distances 6, 3, 2, 1.5 (command quoted), so no test result differs",
+   "fix": "Contracts Interface: 'computed as a float32 division, numpy.float32(NEAR_PLANE) / distance with distance already a float32 array', with the equality command and its output [True, True, True, True]"
+  },
+  {
+   "item": "q5[4]",
+   "defect": false,
+   "severity": null,
+   "why": "the refusal list is closed: 'ValueError for \"none\", for an unknown name (...) and for a width or height below 1'; types are not part of it and no test passes a non-int size",
+   "fix": null
+  },
+  {
+   "item": "q5[5]",
+   "defect": false,
+   "severity": null,
+   "why": "'a value whose literal is 0 must be exactly 0' only makes sense per channel (literals like (2, 0, 0)); both readings give the same outcome",
+   "fix": null
+  },
+  {
+   "item": "q6",
+   "defect": false,
+   "severity": null,
+   "why": "consistent with Out of scope; the key lists no not-doing items",
+   "fix": null
+  },
+  {
+   "item": "q7",
+   "defect": false,
+   "severity": null,
+   "why": "the reader found all five stops of the key (the extra numpy-unavailable stop is harmless)",
+   "fix": null
+  }
+ ],
+ "verdict": "fail: 2 blocking, 5 minor fixed"
+}
