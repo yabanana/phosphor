@@ -1,0 +1,32 @@
+# Come scriviamo codice in Phosphor
+
+**Scegli il minimo software che preserva le garanzie richieste.** Includi il lavoro dei chiamanti, del backend, degli shader e delle prove. Una soluzione è più semplice quando chi la usa deve conoscere meno dettagli e chi la modifica può verificarla in isolamento.
+
+## Scrivi la chiamata e l’effetto
+
+Prima del corpo mostra come una scena, il renderer o uno strumento invoca l’operazione. Indica l’esito osservabile, il caso che lo cambia e cosa resta valido se fallisce a metà. Se l’API già lo permette, usala. Verifica quale vincolo ha motivato il codice vicino e se vale ancora.
+
+Leggi la chiamata da sola. Il nome distingue una richiesta di compilazione da una pipeline pronta? Due indici scambiati compilano? Il costo di una scansione, un’allocazione, un trasferimento o un’attesa è visibile? Un parametro ignorato può ingannare anche se costa zero.
+
+## Scegli i dati prima dell’algoritmo
+
+Cerca due storie che sembrano uguali alla rappresentazione proposta. Un ID riutilizzato può indicare un oggetto nuovo. Due camere possono usare lo stesso slot. Una risorsa inviata può essere ancora in uso. Conserva quanto basta per distinguere gli esiti e rendi difficili gli stati vietati.
+
+Per ogni copia chiedi chi la aggiorna, quando è valida e quanto costa ricalcolarla. Uno snapshot immutabile per vista o per fase del frame può essere indispensabile. Prendere i dati prima di `SceneStore::sync` e riutilizzarli dopo richiede una prova che la sincronizzazione non li abbia cambiati. Evita invece più scansioni degli stessi dati immutati.
+
+## Metti la decisione dove esistono i fatti
+
+Un solo proprietario per la regola e le sue invalidazioni. Tieni il calcolo portabile quando può rispondere senza dispositivo. Lascia al backend le operazioni Metal. Il chiamante indica l’intento e riceve uno stato utile. Se deve ripetere una sequenza fragile per scegliere, preparare e usare la stessa risorsa, cerca un’operazione che garantisca quella sequenza.
+
+Prova a cancellare il nuovo livello. Quale decisione tornerebbe ai chiamanti? Se scompare soltanto un inoltro, semplifica. Mantieni indipendenti regole che cambiano per ragioni diverse e riferimenti di verifica che devono poter contraddire l’implementazione. Copiare l’algoritmo del prodotto nel suo oracolo nasconde gli stessi difetti.
+
+## Fai leggere in ordine
+
+- Dai nomi di dominio a stati, unità e passaggi. Separa sulla pagina guardia, effetti e aggiornamenti. Usa parentesi graffe quando più effetti vicini rendono ambiguo il ramo. Evita catene di assegnazioni, ternari annidati e modifiche estranee di formattazione.
+- Tieni vicini i passaggi che si spiegano insieme. Estrai una funzione quando il nome basta a capirne la promessa. Passare lo stesso contenitore di stato attraverso dieci funzioni brevi può aumentare il costo di lettura.
+- Spiega una convenzione sorprendente, il motivo di un limite o un controesempio. Metti cronologia delle review e tentativi nel ticket. Mantieni gli ID e i marcatori richiesti da strumenti e brief. Correggi i commenti superati insieme alla regola.
+- Prima di aggiungere un’opzione, un tipo pubblico o una variante, identifica un chiamante concreto, il valore di default e il punto di validazione. Considera costo di compilazione, combinazioni, report e fallback.
+
+## Al primo verde
+
+Prova a togliere il passaggio più costoso ancora presente. Confronta la stessa modifica vista dal chiamante e ripeti la prova che potrebbe smentirla. Fermati quando il taglio successivo perde una garanzia, sposta il costo o rende il percorso più difficile da seguire. Un vantaggio prestazionale richiede [misure confrontabili](runbooks/misure.md#prestazioni).

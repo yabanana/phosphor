@@ -1,5 +1,13 @@
 # Phosphor — notes for AI coding sessions
 
+@AGENTS.md
+
+Use the shared instructions above for the current task. The dated entries below
+record decisions at their respective revisions. Check the assigned branch,
+phase plan and current brief before acting on them. A past assignment or
+approval applies only to its original scope. Keep the hardware, architecture,
+verification and handoff requirements below when applying the shared workflow.
+
 Native **Metal 4** renderer for Apple silicon (C++20 + metal-cpp, MSL shaders).
 Design rationale: `reports/Engine AAA nativo per Apple Silicon.md`.
 Implementation plan (phases F0–F41, tasks, exit criteria, optimisation rules
@@ -116,6 +124,12 @@ measurements or introduce another routine owner-approval gate before coding.
 
 ## Build / verify
 
+Check [role, locks and evidence](runbooks/collaudo.md) before using any command
+below. These are command examples for the appropriate role. Use the assigned
+phase wrapper when present. CPU-only writers follow their brief even when a
+generic example includes a renderer invocation. For historical measurements
+check the handoff and the binary revision before drawing conclusions.
+
 - macOS (real target): `cmake -S . -B build -G Ninja && cmake --build build && ./build/phosphor`
 - Linux / cloud sessions (no Mac, no GPU):
   ```bash
@@ -214,7 +228,11 @@ measurements or introduce another routine owner-approval gate before coding.
   bench 8); spikes `f6_spike --only F6-S3|F6-S4` (`bench/f6_spike`), cook
   `meshlet_cook`.  The app prints `EXIT <code>` last: a shell status that
   differs means a signal.
-- F16 (macOS): `--transparency on|off` (on-tile OIT, 4-row imageblock), `--transmission auto|rt|probes|raster` (raster transport for BLEND glass and liquids; `raster` routes every transmissive material), `--particles on|off`, `--decals on|off`; all inert without the matching content.  Gates: `tools/f16_check.py` (registry keys with negative controls), clips `tools/f16_clip_check.py`, costs `tools/f16_costs.py` (decision 13, quiet gate, a schedule is never resumed: use a fresh folder), D2 band `tools/f16_band.py`, full battery `tools/f16_battery.py` (refuses when code paths changed since its head.txt; docs/.scratch never block).  Measured trap: `SceneStore::featureUnion()` counts raster-routed materials, so a routed glass keeps the F15.1 lobe guide (3 x 158 MiB at 1080p) and feature pipelines on for every opaque pixel (cost row 7).
+- F16 (macOS): `--transparency on|off` (on-tile OIT, 4-row imageblock), `--transmission auto|rt|probes|raster` (raster transport for BLEND glass and liquids; `raster` routes every transmissive material), `--particles on|off`, `--decals on|off`; all inert without the matching content.  Gates: `tools/f16_check.py` (registry keys with negative controls), clips `tools/f16_clip_check.py`, costs `tools/f16_costs.py` (decision 13, quiet gate, a schedule is never resumed: use a fresh folder), D2 band `tools/f16_band.py`, full battery `tools/f16_battery.py` (refuses when code paths changed since its head.txt; docs/.scratch never block).
+  In attempt 6, routed glass kept the lobe guide and feature pipelines active
+  for opaque pixels. R7 changed selection for the visibility path. For cost
+  row 7 check the measured binary and timing window in
+  [the F16 handoff](docs/F16_HANDOFF.md#f162--glass-and-liquids).
 - Before calling a Metal API, check its exact signature in the fetched
   metal-cpp headers (`build/linux/_deps/metal_cpp-src/Metal/MTL4*.hpp`); Metal 4
   names differ from Metal 3 (e.g. no `setVertexBytes`, draws take GPU addresses,
