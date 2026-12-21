@@ -31,6 +31,8 @@ Quando il lavoro è indipendente e il risparmio è concreto, assegna un solo aut
 
 ## Review indipendente
 
+Consegna anche l’esito di [`quality review`](qualita.md), con base e testa esatte. Verifica gli errori nuovi, le omissioni del parser e i casi suggeriti. La review include il diff completo anche quando il rapporto indica zero variazioni. Per un ritocco meccanico senza impatto sull’eseguibile bastano le verifiche pertinenti.
+
 Per contratti condivisi, cambi di stato temporale, sincronizzazione, layout CPU/GPU, lifetime, cambi trasversali, chiusura di fase o dubbi sostanziali, fai esaminare il risultato finale da un revisore indipendente. Se attraversa componenti, assegna in parallelo i due giudizi a revisori distinti quando disponibili. Per un ritocco meccanico locale controlla diff, riferimenti e assenza di effetti osservabili.
 
 - **Comportamento.** Dai requisito, base, candidata e chiamante. Il revisore propone il caso minimo che fallirebbe, l’atteso indipendente, il punto decisivo e la prova. Lascia aperta la diagnosi.

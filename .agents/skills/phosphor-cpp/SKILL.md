@@ -9,6 +9,8 @@ Applica lo [stile del progetto](../../../engineering-style.md). Parti da una ver
 
 ## Confini e firme
 
+Usa [la CLI](../../../runbooks/qualita.md) sul percorso concreto. `architecture` mostra quali header propagano una modifica. `dead-code` suggerisce candidati da verificare, comprese scritture che possono avere un lettore in MSL. Per overload, macro e ownership conferma con `run query`, `run tidy` o `run analyzer` sulla vera unità di compilazione.
+
 - Cerca il proprietario dei dati nei target CMake. Mantieni `phosphor_core` compilabile su Linux, inclusi grafo, scene, regole e test. Esponi il minimo necessario al client. Un backend concreto può adattare una decisione portabile senza introdurre un’altra gerarchia di renderer.
 - Prova a scambiare `view` e `slot`, dimensione interna e di output, indice e generazione. Se la chiamata resta plausibile e sbagliata, usa un tipo esistente, un valore aggregato coerente o nomi distinti. Evita sequenze di booleani. Rappresenta alternative esclusive con un unico stato valido.
 - Con un risultato binario usa un predicato. Per assenza legittima valuta `std::optional`. Se il chiamante deve distinguere rifiuto, esaurimento, lavoro differito o fallimento, mantieni quella distinzione nel risultato. Conserva dettagli e contesto fino a CLI e report.

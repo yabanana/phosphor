@@ -9,6 +9,8 @@ Per una richiesta generale costruisci una mappa corta dei percorsi più costosi 
 
 ## Prima della modifica
 
+Segui il [percorso breve della CLI](../../../runbooks/qualita.md#percorso-breve). Per la prima scelta incrocia `hotspots`, `architecture`, `duplication` e `dead-code`. Identifica cosa paga realmente il chiamante. Per uno spostamento cerca la vecchia e la nuova firma nel JSON di `diff`. Un calo apparente dovuto a codice non riconosciuto lascia il confronto aperto.
+
 1. Identifica un comportamento e il chiamante che lo osserva, la base esatta e una regressione plausibile. Segui anche reload, diagnostica, fallback, configurazioni storiche supportate e consumer del report se coinvolti.
 2. Cerca stati duplicati, eccezioni che i client devono ricordare, fasi temporali confuse e lavoro ripetuto. Decidi quale costo vuoi eliminare. Registra la [base](../../../runbooks/misure.md) includendo file di partenza, destinazione e chiamanti.
 3. Fissa le [garanzie di parità](../phosphor-equivalence/SKILL.md). Usa prove già affidabili o caratterizza l’originale. Se una prova dipende dalla grafia del sorgente, individua il rischio che protegge e metti prima in sicurezza il comportamento. Mantieni i vincoli statici necessari e i gate protetti della fase.

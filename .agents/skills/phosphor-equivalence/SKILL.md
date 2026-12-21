@@ -21,6 +21,8 @@ Cerca due situazioni ammesse che la rappresentazione ridotta confonde. Quale inf
 
 ## Scegli la prova minima sufficiente
 
+Per [prove registrate e mutazioni isolate](../../../runbooks/qualita.md#confronti-e-controlli-negativi) usa `quality equivalence` e `quality mutation`. Esplicita i campi promessi oltre ai controlli standard. Per invarianti portabili riusa `quality run properties`. Verifica che il caso selezionato eserciti davvero l’errore che vuoi distinguere.
+
 - Per un dominio piccolo enumera combinazioni ammesse e rifiutate, incluso il confine. Per un dominio grande genera sequenze da stati indipendenti, conserva seed e riduci il caso. Confronta una regola incrementale con una ricostruzione semplice dai dati iniziali.
 - Per una proprietà universale dimostra che l’invariante vale all’inizio e dopo ogni transizione ammessa. Per la parità considera entrambi i versi e gli esiti futuri possibili. Per hazard o aliasing indica ordine, durata e motivazione di ogni dipendenza eliminata.
 - Per dati discreti e ABI richiedi l’identità prevista dal contratto. Confronta solo byte definiti. Per floating point scegli prima precisione, tolleranza e casi non finiti. Per segnali stocastici fissa semi, rumore del riferimento e criteri di [collaudo](../../../runbooks/collaudo.md). Un confronto A/B può condividere lo stesso errore. Verifica un atteso indipendente.

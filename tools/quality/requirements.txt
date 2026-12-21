@@ -1,0 +1,4 @@
+tree-sitter==0.25.2
+tree-sitter-cpp==0.23.4
+lizard==1.26.2
+pillow==12.3.0

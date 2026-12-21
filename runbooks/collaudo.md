@@ -17,6 +17,8 @@ Scrivi un atteso indipendente. Includi casi di regressione che falliscano per la
 
 ## CPU e build
 
+Per questi controlli usa le [ricette della CLI](qualita.md#strumenti-nativi) quando disponibili. `run` mostra un piano. Aggiungi `--execute` solo per il livello di prova consentito. Verifica risultati e log anche se il processo ha restituito zero. Per due raccolte esistenti usa [il confronto offline](qualita.md#confronti-e-controlli-negativi).
+
 Fuori dagli slot regolati da un brief, scegli una directory separata e verifica i target del ramo. Esempio per la parte portabile con dipendenze disponibili o accesso autorizzato. Se il ramo usa il lock condiviso, invoca la build tramite il comando con peso 1 indicato sotto.
 
 ```sh

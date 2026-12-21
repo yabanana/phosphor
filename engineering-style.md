@@ -29,4 +29,6 @@ Prova a cancellare il nuovo livello. Quale decisione tornerebbe ai chiamanti? Se
 
 ## Al primo verde
 
+Usa [il confronto della CLI](runbooks/qualita.md#percorso-breve). Scegli una funzione modificata e il chiamante principale. Rileggili senza i commenti dei ticket. Riesci a dire quale stato osservano, quali effetti producono e in quale ordine? Se un parametro sembra superfluo controlla anche le varianti, i riferimenti e il costo imposto ai test. Un allarme statico è un indizio da verificare.
+
 Prova a togliere il passaggio più costoso ancora presente. Confronta la stessa modifica vista dal chiamante e ripeti la prova che potrebbe smentirla. Fermati quando il taglio successivo perde una garanzia, sposta il costo o rende il percorso più difficile da seguire. Un vantaggio prestazionale richiede [misure confrontabili](runbooks/misure.md#prestazioni).

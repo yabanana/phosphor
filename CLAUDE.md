@@ -2,6 +2,9 @@
 
 @AGENTS.md
 
+Use [the quality CLI](runbooks/qualita.md) for baseline, change review and
+recorded comparisons. Native tool plans require an explicit execution step.
+
 Use the shared instructions above for the current task. The dated entries below
 record decisions at their respective revisions. Check the assigned branch,
 phase plan and current brief before acting on them. A past assignment or

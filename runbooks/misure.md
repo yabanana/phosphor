@@ -17,21 +17,11 @@ Usa lo stesso insieme di file sulle revisioni, includendo sorgente, destinazione
 
 ## Strumenti sul checkout
 
-Esempio per un coordinatore con strumenti disponibili, dalla radice di ciascuna revisione. Imposta `BASE_SHA` alla base concordata, `BUILD_DIR` alla build corrispondente con `compile_commands.json` e `EVIDENCE_DIR` a una directory nuova dedicata alla revisione. Sostituisci i file d’esempio con quelli reali. Rispetta le restrizioni del brief. I controlli statici non richiedono l’avvio dell’app.
+Usa la [CLI unica](qualita.md) nel worktree autorizzato. Parti da `./phosphor quality inspect --head HEAD`, poi confronta con `./phosphor quality diff --base <sha>` e sul risultato finale con `./phosphor quality review --base <sha>`. Il profilo sintattico riguarda tutte le funzioni del perimetro. I controlli nativi sugli header richiedono le unità che li includono.
 
-```sh
-git diff --numstat "$BASE_SHA" -- src shaders tests tools
-git ls-files --others --exclude-standard
-lizard --version
-lizard -l cpp --csv src/app/engine.cpp src/renderer/scene_store.cpp > "$EVIDENCE_DIR/cyclo.csv"
-clang-tidy --version
-clang-tidy -p "$BUILD_DIR" --config='{Checks: "-*,readability-function-cognitive-complexity,readability-function-size", CheckOptions: {readability-function-cognitive-complexity.Threshold: "0", readability-function-cognitive-complexity.DescribeBasicIncrements: "false", readability-function-size.StatementThreshold: "0"}}' src/app/engine.cpp src/renderer/scene_store.cpp > "$EVIDENCE_DIR/clang.log" 2>&1
-```
+Registra profilo, versioni, opzioni e perimetro. Verifica che il parser raggiunga anche la fine dei file, ad esempio `SceneStore::Impl::sync` e `verify`. Un recupero sintattico richiede un controllo locale sul simbolo decisivo. Per le misure native confronta lo stesso compilatore e le stesse opzioni su entrambe le versioni. Non scambiare le stime della CLI con i valori di Clang, Lizard o NCSS. Per NPath riporta solo una misura con semantica dichiarata. In alternativa descrivi le combinazioni effettivamente raggiungibili.
 
-- Registra versioni, opzioni, commit, flag, elenco dei sorgenti e risultato dei comandi. Per metodi in header configura `--header-filter` sul progetto e analizza le unità che li includono. Deduplica per file, posizione e firma. Confronta funzioni accoppiabili, segnala overload ambigui e metodi senza corrispondenza. Le funzioni con cognitiva zero non producono una segnalazione con soglia zero.
-- Verifica sul sorgente che l’analizzatore abbia raggiunto anche il fondo dei file e i simboli decisivi. Per esempio verifica `SceneStore::Impl::sync` e `verify`. Un parser che li omette rende il confronto incompleto. Distingui gli statement di Clang da NCSS. Per NPath riporta solo una misura disponibile con semantica dichiarata. In alternativa descrivi le combinazioni effettivamente raggiungibili.
-- Per duplicazioni, se disponibile, `pmd cpd -l cpp --minimum-tokens 100 --file-list "$EVIDENCE_DIR/files.txt" --format xml --report-file "$EVIDENCE_DIR/cpd.xml"` su una lista di `.cpp` e `.h` del perimetro, un percorso per riga. Escludi tabelle generate, dipendenze e build. Distingui gruppi interni e tra file, poi verifica quali decisioni sono veramente duplicate. Per gli shader controlla a parte include, varianti e moduli.
-- Quando presenti e consentiti, `tools/f16_tidy_diff.sh --base "$BASE_SHA" --build-dir "$BUILD_DIR"` e `tools/f16_trap_lint.sh --base "$BASE_SHA"` controllano le righe aggiunte. Il primo usa il profilo del ramo. Controlla warning, errori dello strumento, esclusioni e deroghe. Questi comandi confrontano il checkout con la base specificata.
+Usa `run tidy` per l’intera funzione, `run tidy-diff` per il gate sulle righe aggiunte e `run cpd` per duplicazione esatta. Verifica separatamente copie della stessa decisione con grafie diverse. Per ogni aumento motivato indica la garanzia che sarebbe persa con la soluzione più corta.
 
 ## Prestazioni
 

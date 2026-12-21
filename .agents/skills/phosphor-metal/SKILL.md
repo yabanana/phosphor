@@ -19,4 +19,6 @@ Leggi **Architecture rules** in [CLAUDE.md](../../../CLAUDE.md) e il contratto d
 
 ## Prova decisiva
 
+Esegui [`./phosphor quality shaders`](../../../runbooks/qualita.md) se il ruolo lo consente. Verifica quali layout, binding, moduli, funzioni e varianti sono stati riconosciuti. Per un pass nuovo aggiungi una prova del contratto dal primo consumatore. Se cambia la grafia dello shader, ricontrolla la copertura con una mutazione nota. Il coordinatore sceglie fra `run graph`, `run validation`, `run variants` e `run capture` secondo il rischio.
+
 Segui [collaudo](../../../runbooks/collaudo.md) e il ruolo assegnato. Per un effetto opzionale prova spento, assente, primo uso e uso stabile. Verifica la risorsa o il segnale prima della composizione, poi l’immagine finale e la sequenza. Mostra quale controllo negativo discrimina l’errore. Dichiara le prove che richiedono il dispositivo. Una misura di costo segue [il protocollo prestazionale](../../../runbooks/misure.md#prestazioni).
