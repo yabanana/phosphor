@@ -61,6 +61,41 @@ class QualityCLI(unittest.TestCase):
         self.assertEqual(self.cli("diff", "--base", "missing", expected=2)["status"], "incomplete")
         self.assertEqual(self.cli("run", "tidy", "--execute", expected=2)["status"], "incomplete")
 
+    def test_source_proof_requires_definitions_from_requested_revision(self):
+        self.assertEqual(self.cli("prove", "--case", "ranges", expected=2)["status"], "incomplete")
+        self.write("src/core/types.h", "namespace phosphor { using u32 = uint32_t; }")
+        self.write("src/rendergraph/render_graph.h", """
+            struct Lifetime {
+                u32 first;
+                u32 last;
+                bool used() const { return first <= last; }
+                bool overlaps(const Lifetime& o) const {
+                    return used() && o.used() && first < o.last && o.first <= last;
+                }
+            };""")
+        report = self.cli("prove", "--case", "lifetime", expected=1)
+        self.assertIn("counterexample", report["obligations"][0])
+        self.cli("prove", "--case", "lifetime", "--head", "HEAD", expected=2)
+        automatic = self.cli("review", expected=1)
+        self.assertIn("formal.fail", [entry["rule"] for entry in automatic["findings"]])
+        self.cli("review", "--formal", expected=1)
+
+    def test_history_minimality_and_shared_bit_control(self):
+        report = self.cli("states")
+        self.assertEqual(report["metrics"]["minimum_bits"], 2)
+        self.assertEqual(len(report["model"]["witnesses"]), 6)
+        bad = CLI.parent / "models/shared-history.json"
+        result = self.cli("states", "--candidate", str(bad), expected=1)
+        self.assertEqual(result["comparison"]["counterexample"]["inputs"], ["frame-A", "frame-B"])
+
+    def test_float_contract_and_malformed_json(self):
+        path = CLI.parent / "models/half-scale.json"
+        result = self.cli("prove", "--contract", str(path), "--smt2")
+        self.assertIn("smt2", result["obligations"][0])
+        self.write("invalid.json", '{"states": {}, "states": null}')
+        self.cli("states", "--candidate", "invalid.json", expected=2)
+        self.cli("prove", "--contract", str(path), "--head", "HEAD", expected=2)
+
     def test_cycles_and_test_that_pins_text(self):
         self.write("src/core/b.h", '#include "core/c.h"\n')
         self.write("src/core/c.h", '#include "core/b.h"\n')

@@ -1,5 +1,7 @@
 # Dal requisito alla prova
 
+Definisci prima l’osservatore. Quali risultati, errori, ordini o limiti può distinguere adesso o dopo altri comandi? Una rappresentazione candidata deve conservare esattamente queste differenze. Per uno stato o una proprietà critica segui [contratti e stato minimo](dimostrazioni.md).
+
 1. **Definisci il risultato.** Parti dalla scena, dal comando o dal consumatore. Quale capacità manca? Mostra l’uso attuale e il primo esempio che richiede una decisione nuova. In sola analisi consegna diagnosi, alternative, costo e prova proposta.
 2. **Verifica le fonti.** Usa la [mappa delle fonti](memoria.md). Controlla task padre, prerequisiti, dipendenze, decisioni successive e vincoli del ramo. Una richiesta esterna può fornire un caso d’uso. Per introdurre concetti condivisi verifica standard pubblici, glossario e ADR. Tieni privati fixture, percorsi e nomi dei consumatori.
 3. **Segui il percorso effettivo.** Dal valore di default o dalla CLI passa per configurazione, scena, decisione CPU, pipeline servita, binding e risultato. Distingui variante richiesta, disponibile ed eseguita. Verifica il punto in cui fallback, assenza di contenuto o famiglia effettiva cambiano la scelta.

@@ -1,0 +1,23 @@
+{
+  "initial": "empty",
+  "inputs": ["frame-A", "frame-B", "clear-A", "clear-B"],
+  "require_minimal": true,
+  "states": {
+    "empty": {
+      "frame-A": ["A", "reset"], "frame-B": ["B", "reset"],
+      "clear-A": ["empty", "ok"], "clear-B": ["empty", "ok"]
+    },
+    "A": {
+      "frame-A": ["A", "reuse"], "frame-B": ["AB", "reset"],
+      "clear-A": ["empty", "ok"], "clear-B": ["A", "ok"]
+    },
+    "B": {
+      "frame-A": ["AB", "reset"], "frame-B": ["B", "reuse"],
+      "clear-A": ["B", "ok"], "clear-B": ["empty", "ok"]
+    },
+    "AB": {
+      "frame-A": ["AB", "reuse"], "frame-B": ["AB", "reuse"],
+      "clear-A": ["B", "ok"], "clear-B": ["A", "ok"]
+    }
+  }
+}

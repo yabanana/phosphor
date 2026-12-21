@@ -7,6 +7,7 @@ Parti dal rischio e dai livelli consentiti dal mandato. Usa i gate previsti per 
 | Modifica | Prova pertinente |
 |---|---|
 | Istruzioni e skill | Controlla collegamenti, nomi, discovery su entrambi i client e una richiesta realistica con il caso contrario |
+| Invariante, riduzione dello stato o riscrittura numerica | [`quality prove` e `quality states`](dimostrazioni.md) dove applicabili. Riproduci il controesempio sul confine osservabile. Confronta modello e implementazione anche per errori e fallback |
 | Regola portabile, CLI, report | doctest o test del tool dal chiamante, estremi e rifiuti, effetti osservabili anche al secondo tentativo. Per un file verifica contenuto, destinazione non scrivibile ed esito del processo |
 | ECS, grafo, lifetime | Confronta stato atteso e mirror, modello di dipendenze e uso successivo. Verifica anche sequenze, slot riutilizzati, overflow, ASan/UBSan dove supportati |
 | Host Metal, shader o layout | Controllo host, build reale di app e metallib, validazione pertinente, readback e confronto del segnale. Prova anche varianti, fallback, assenza della funzione e percorso di attivazione |

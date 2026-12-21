@@ -17,6 +17,8 @@ Controlla i file nuovi e quelli ignorati necessari al lavoro. In un checkout con
 
 ## Scegli la soluzione
 
+Prima di scrivere logica critica esplicita [contratto, stato sufficiente e prova](dimostrazioni.md). Se cambia un invariante collega anche la prova al diff. Il caso che lo viola deve fallire per il motivo previsto. Per una trasformazione algebrica conserva tipo, intervallo, arrotondamento e condizioni che rendono la riscrittura valida.
+
 1. Scrivi l’esempio d’uso e il caso che smentirebbe la soluzione più ovvia. Risali da quel chiamante alle decisioni effettive, comprese opzioni, varianti e codice generato. Verifica CMake, registrazione dei test e header inclusi. Cerca con `rg` o `git grep` in percorsi mirati.
 2. Applica [lo stile](../engineering-style.md) e le skill [C++](../.agents/skills/phosphor-cpp/SKILL.md) e [Metal](../.agents/skills/phosphor-metal/SKILL.md) secondo il percorso. Per stato, API, algoritmi o costi rilevanti confronta il cambiamento minimo con un’alternativa che elimini una decisione o un passaggio. Per scegliere bastano chiamate, dati, effetti e una prova. Implementa solo la variante scelta.
 3. Prima di modificare registra la [misura pertinente](misure.md). Per una nuova funzione o correzione verifica prima il fallimento atteso al confine osservabile. In un [refactoring](../.agents/skills/refactor-phosphor/SKILL.md) parti dal comportamento corrente coperto. Se un gate è protetto dalla fase mantieni il suo protocollo.
@@ -37,5 +39,7 @@ Per contratti condivisi, cambi di stato temporale, sincronizzazione, layout CPU/
 
 - **Comportamento.** Dai requisito, base, candidata e chiamante. Il revisore propone il caso minimo che fallirebbe, l’atteso indipendente, il punto decisivo e la prova. Lascia aperta la diagnosi.
 - **Progetto.** Il revisore cambia mentalmente una regola. Quali moduli deve aprire, quali dati deve sincronizzare, quale lavoro paga il client? Chiedi un’alternativa e il caso in cui perderebbe una garanzia.
+
+Per una prova formale il primo revisore cerca un ingresso reale escluso dalle ipotesi o un modello rimasto indietro rispetto al sorgente. Il secondo prova a fondere due stati e chiede la sequenza che li distingue. Includi il risultato nella review esistente.
 
 Riconferma o confuta ogni rilievo con fonte ed effetto. Riesamina le correzioni e le interazioni se cambia la base o il diff. Indica separatamente i due giudizi, i revisori, il perimetro e le lacune. Se l’indipendenza richiesta manca, segnala la review pendente e prosegui le verifiche possibili. Per skill di review esterne conserva anche le regole specifiche del progetto.

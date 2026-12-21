@@ -1,6 +1,6 @@
 ---
 name: phosphor-equivalence
-description: Dimostra o contesta parità e garanzie critiche in Phosphor per API C++, stati ECS, grafi, shader e immagini. Usala con refactoring, algoritmi o regressioni temporali. Salta i ritocchi puramente meccanici.
+description: Dimostra correttezza, minimalità dello stato e parità in Phosphor. Usa invarianti, Z3, macchine di Mealy e test generativi per API C++, stati ECS, grafi, shader e segnali temporali.
 ---
 
 # Verificare una garanzia
@@ -20,6 +20,10 @@ Cerca due situazioni ammesse che la rappresentazione ridotta confonde. Quale inf
 | Concorrenza | Completamento in ritardo dopo resize, annullamento o reload. Identifica l’ultima lettura, la generazione che può pubblicare e il momento sicuro di riuso |
 
 ## Scegli la prova minima sufficiente
+
+Segui [contratti e stato minimo](../../../runbooks/dimostrazioni.md). Per una proprietà universale scrivi la negazione e cerca un testimone con `./phosphor quality prove`. Verifica dominio non vuoto, esito di confutazione e sensibilità a un mutante plausibile. Rendi visibili le ipotesi che il chiamante deve garantire. Una divergenza in un modello va ricondotta al percorso reale.
+
+Per una macchina finita usa `./phosphor quality states --model <modello> --candidate <riduzione>`. Per trasferire la conclusione al prodotto verifica entrambi i versi. Ogni comportamento ammesso deve essere rappresentato e ogni prefisso e suffisso usato per il limite inferiore deve essere realizzabile dal chiamante. Per una proiezione specifica quali osservazioni hai escluso.
 
 Per [prove registrate e mutazioni isolate](../../../runbooks/qualita.md#confronti-e-controlli-negativi) usa `quality equivalence` e `quality mutation`. Esplicita i campi promessi oltre ai controlli standard. Per invarianti portabili riusa `quality run properties`. Verifica che il caso selezionato eserciti davvero l’errore che vuoi distinguere.
 

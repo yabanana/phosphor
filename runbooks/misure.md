@@ -8,6 +8,7 @@ Per un intervento sostanziale fotografa la base, la prima versione che supera la
 
 | Domanda | Misura da conservare |
 |---|---|
+| Quale memoria è indispensabile? | A osservatore e dominio fissi confronta stati dichiarati, raggiungibili e distinguibili, bit logici minimi dimostrati, copie fisiche e loro motivo. Per ipotesi parziali riporta il limite dimostrato e un testimone |
 | Quanta logica cambia? | Picchi per funzione di ciclomatica e cognitiva, somma delle decisioni `Σ(CC − 1)` e della cognitiva sui file, istruzioni e annidamento. Distingui aggiunte e rimozioni. Leggi anche inizializzatori e macro |
 | Quanto deve sapere il chiamante? | Scelte ripetute, stati non validi, campi sincronizzati, argomenti scambiabili, tipi e API pubbliche, collaboratori distinti, moduli da cambiare per una sola regola |
 | Quale lavoro si evita? | Per frame, vista e scena conta attraversamenti, record, byte, allocazioni, copie, richieste pipeline, encoder, dispatch, barriere, attese e readback. Indica costo tipico e peggiore |

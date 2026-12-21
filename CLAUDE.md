@@ -2,6 +2,10 @@
 
 @AGENTS.md
 
+For a critical change, state the observable contract, justify the smallest
+sufficient state and check the invariant against a counterexample. Use
+[proofs and state minimization](runbooks/dimostrazioni.md) for precise scope.
+
 Use [the quality CLI](runbooks/qualita.md) for baseline, change review and
 recorded comparisons. Native tool plans require an explicit execution step.
 

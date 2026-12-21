@@ -18,6 +18,8 @@ Segui il [percorso breve della CLI](../../../runbooks/qualita.md#percorso-breve)
 
 ## Una decisione alla volta
 
+Scrivi la relazione tra stato iniziale e candidato. Per ogni comando dimostra che gli effetti coincidono e che i successori conservano la relazione. Per una macchina finita usa [`quality states`](../../../runbooks/dimostrazioni.md#macchine-a-stati) e confronta le classi distinguibili. Per algoritmi e dati condivisi controlla la [prova simbolica](../../../runbooks/dimostrazioni.md#contratti-z3) su entrambe le versioni e verifica che le ipotesi coincidano.
+
 - Per un metodo che coordina un frame, separa decisione portabile ed effetti solo se questo rende indipendente la verifica. Conserva ordine di caricamento, sincronizzazione, acquisizione, encoding, pubblicazione e recupero. Evita un nuovo contenitore che esponga tutto lo stato del motore.
 - Per una scansione ripetuta considera prima di eliminare un dato senza lettori. Poi riusa il valore nello stesso intervallo di validità. Valuta una cache persistente soltanto dopo aver contato invalidazioni, memoria e aggiornamenti richiesti.
 - Per API inutili cerca anche chiamanti indiretti, esempi, varianti generate e contratti pubblici. Rimuovi insieme argomento e costo che impone ai chiamanti. Preserva le compatibilità richieste.

@@ -25,7 +25,7 @@ def selected(path):
     if path.startswith(EXCLUDED):
         return False
     return (path.endswith(EXTENSIONS) or path.endswith("CMakeLists.txt")
-            or path in EXTRA or path.startswith("shaders/") and path.endswith(".json"))
+            or path in EXTRA or path.startswith(("shaders/", "tools/quality/models/")) and path.endswith(".json"))
 
 
 def working_files():

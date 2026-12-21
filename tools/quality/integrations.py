@@ -1,5 +1,6 @@
 """Explicit native tool adapters. Planning never starts a build, shader compiler or GPU process."""
 import json
+from importlib.metadata import PackageNotFoundError, version
 import os
 from pathlib import Path
 import re
@@ -49,6 +50,11 @@ def doctor():
                  "quiet_gate.py", "run_checked.py", "air_ops.py"):
         path = Path("tools") / name
         paths[name] = str(path) if path.is_file() else None
+    for package in ("z3-solver", "hypothesis"):
+        try:
+            paths[package] = version(package)
+        except PackageNotFoundError:
+            paths[package] = None
     return dict(status="pass", scope="inventory only", tools=paths, recipes=RECIPES,
                 metrics={"available": sum(bool(p) for p in paths.values()), "unavailable": list(paths.values()).count(None)})
 
@@ -339,7 +345,8 @@ def run(args):
         log = out / f"step-{index + 1}.log"
         env = os.environ.copy()
         if args.tool == "self-test":
-            env.update(PYTHONPATH=str(HERE), PYTHONDONTWRITEBYTECODE="1")
+            env.update(PYTHONPATH=str(HERE), PYTHONDONTWRITEBYTECODE="1",
+                       HYPOTHESIS_STORAGE_DIRECTORY=str(out / "hypothesis"))
         with log.open("wb") as stream:
             process = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, env=env)
         output = log.read_text(errors="replace")

@@ -9,6 +9,8 @@ Leggi **Architecture rules** in [CLAUDE.md](../../../CLAUDE.md) e il contratto d
 
 ## Un pass alla volta
 
+Prima di ridurre uno stato separa l’informazione osservabile dalla replica fisica necessaria finché la GPU usa la risorsa. Per la validità dello storico applica il [modello a due viste](../../../runbooks/dimostrazioni.md#macchine-a-stati) e poi dimostra quale texture si legge. Per semplificare una formula specifica il modello numerico e ripeti la prova numerica sul dispositivo autorizzato.
+
 1. **Contratto.** Indica chi abilita il pass, quali input lo rendono inutile, formati, unità, estensione attiva e allocata, campioni, precisione e spazio colore. Verifica pixel ai bordi e dimensioni dispari. Distingui profondità reverse-Z, coordinate di vista, motion corrente → precedente in pixel e jitter. Tieni esplicite pre-esposizione e conversioni HDR.
 2. **ABI.** Mantieni una sola dichiarazione condivisa dei dati GPU nel layout di competenza, partendo da `src/renderer/gpu_types.h`. Verifica dimensione, allineamento, offset, stride, slot degli argomenti, spazi di indirizzamento e valori dei flag su entrambi i lati. Per layout fissi usa scalari espliciti e asserzioni. Un `float3` MSL richiede attenzione all’allineamento. Conserva ordine delle operazioni e controllo di contrazione nei percorsi con parità bit a bit.
 3. **Proprietà.** Usa `GpuMemory`, `frameUploads()`, staging di caricamento e `TransientHeap` secondo la durata. Verifica etichette, budget, residency prima del commit e rilascio dopo l’ultimo utilizzo. Alterna slot in volo, resize e sostituzione di risorse. Verifica cosa succede se un pass viene saltato.

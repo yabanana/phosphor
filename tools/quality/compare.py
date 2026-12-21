@@ -83,6 +83,9 @@ def review(result):
         ("archive", ("shaders/", "cmake/", "src/pipeline/")),
         ("reload", ("shaders/", "cmake/", "src/core/file_watcher", "src/platform/metal/shader_reloader")),
         ("self-test", ("phosphor", "tools/quality/")),
+        ("states", ("src/renderer/history_registry", "tools/quality/automata.py",
+                    "tools/quality/models/history.json", "tools/quality/models/shared-history.json")),
+        ("prove --contract tools/quality/models/half-scale.json", ("tools/quality/models/half-scale.json",)),
     ):
         affected = [p for p in paths if p.startswith(prefixes)]
         if affected:

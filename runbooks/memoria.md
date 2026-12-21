@@ -29,7 +29,7 @@ Al cambio di fase o di responsabile, prima della compattazione e alla chiusura d
 
 - **Obiettivo e ambito.** Ingresso, garanzie, esclusioni, ruolo, ramo e revisione.
 - **Decisione.** Dato decisivo, alternativa scartata, motivo e limite di validità.
-- **Prova.** Comando o riferimento, caso e controcaso, versione del binario, risultato e limiti. Per una misura indica i valori iniziali e finali.
+- **Prova.** Comando o riferimento, caso e controcaso, versione del binario, risultato e limiti. Per una misura indica i valori iniziali e finali. Per una dimostrazione conserva assunzioni, revisione, impronta di modello o formula, strumento e testimone. Ripeti la verifica se cambia una premessa.
 - **Ripresa.** Residuo aperto, prossimo passo verificabile ed eventuale autorizzazione mancante. Per una fase rimanda alla [consegna completa](rilascio.md).
 
 Dopo un errore sfuggito o una semplificazione riuscita cerca lo stesso presupposto in un percorso vicino. Prima di generalizzare cerca anche il caso in cui il consiglio sarebbe sbagliato. Conserva una regola solo se una sessione nuova sa trovarla e usarla sul caso giusto. Correggi o ritira il consiglio superato alla fonte, preservando la storia delle prove.

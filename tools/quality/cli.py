@@ -8,6 +8,7 @@ import sys
 import architecture
 import compare
 import duplicates
+import formal
 import snapshot
 
 STATIC = {
@@ -46,6 +47,8 @@ def parser():
         sub.add_argument("--head", default="WORKTREE", help="Git ref or WORKTREE (default)")
         if name in ("diff", "review"):
             sub.add_argument("--base", default="HEAD", help="Git ref (default HEAD)")
+        if name == "review":
+            sub.add_argument("--formal", action="store_true", help="also require the built-in Z3 obligations on the candidate")
         if name in ("inspect", "duplication", "review", "diff"):
             sub.add_argument("--min-tokens", type=positive, default=100)
         if name in ("hotspots", "inspect"):
@@ -54,6 +57,8 @@ def parser():
     import equivalence
     import mutation
     command("doctor", "check tool discovery and available project drivers")
+    formal.add_arguments(command("prove", "refute source-linked and model contracts with Z3"),
+                         command("states", "minimize or compare finite deterministic state machines"), positive)
     integrations.add_arguments(command("run", "plan a native check, or run it with --execute"))
     equivalence.add_arguments(command("equivalence", "compare recorded reports, images or sequences offline"))
     mutation.add_arguments(command("mutation", "try one isolated, deterministic CPU mutation"))
@@ -114,12 +119,17 @@ def scan(args):
                 result["reason"] = f"New parser recovery in {len(lost)} files: " + ", ".join(sorted(lost)[:args.limit])
     if args.command == "review":
         compare.review(result)
+        formal.attach_review(result, files, args.formal)
     return result
 
 
 def dispatch(args):
     if args.command in STATIC:
         return scan(args)
+    if args.command == "prove":
+        return formal.prove(args)
+    if args.command == "states":
+        return formal.states(args)
     if args.command == "equivalence":
         import equivalence
         return equivalence.run(args)
@@ -196,6 +206,7 @@ def display(result, limit):
         if "metrics" not in result:
             return
     show_measurements(result, limit)
+    formal.display(result)
     for name, path in result.get("tools", {}).items():
         print(f"  {name}: {path or 'unavailable'}")
     for step in result.get("steps", []):
@@ -226,7 +237,7 @@ def main():
             args.output.parent.mkdir(exist_ok=True, parents=True)
             with args.output.open("x", encoding="utf-8") as file:
                 file.write(payload + "\n")
-    except (OSError, ValueError, ImportError) as error:
+    except (OSError, ValueError, ImportError, RecursionError) as error:
         result = dict(schema=1, command=args.command, status="incomplete", reason=str(error))
         payload = json.dumps(result)
     if args.json:

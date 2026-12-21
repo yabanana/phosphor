@@ -1,6 +1,15 @@
 # Come scriviamo codice in Phosphor
 
-**Scegli il minimo software che preserva le garanzie richieste.** Includi il lavoro dei chiamanti, del backend, degli shader e delle prove. Una soluzione è più semplice quando chi la usa deve conoscere meno dettagli e chi la modifica può verificarla in isolamento.
+**Scrivi la soluzione più semplice di cui sai dimostrare la correttezza.** Scegli il minimo stato sufficiente al contratto. Includi il lavoro dei chiamanti, del backend, degli shader e delle prove. Preferisci il codice che un collega può leggere in ordine e verificare in isolamento.
+
+## Prima la proprietà
+
+1. Definisci dominio, precondizioni, esiti ed effetti visibili, compresi rifiuto e tentativo successivo. Scrivi l’invariante in una frase precisa o una formula.
+2. Prova prima una funzione pura dei dati già disponibili. Per ogni dato persistente cerca due storie raggiungibili che, senza quel dato, porterebbero alla stessa rappresentazione pur richiedendo esiti diversi. Considera anche gli eventi futuri.
+3. Dimostra la sufficienza della soluzione e contesta la necessità di ogni distinzione. Per dichiarare un minimo assoluto nel dominio scelto abbina alla costruzione un limite inferiore. Se manca, dichiara quale semplificazione hai verificato.
+4. Scegli la [prova più piccola che discrimina](runbooks/dimostrazioni.md). Per una guardia ovvia può bastare un argomento locale e il caso limite. Per un ciclo dimostra anche il progresso. Per semplificare una formula rispetta la semantica dei tipi reali.
+
+Una cache, una ridondanza per tollerare un guasto o una copia in volo richiedono una ragione concreta. Spiega durata, invalidazione e costo evitato. Tieni distinto lo stato logico dai byte imposti dall’ABI e dal parallelismo. A parità di garanzie preferisci meno obblighi per i chiamanti e meno stato da sincronizzare. Poi riduci rami, dipendenze e codice.
 
 ## Scrivi la chiamata e l’effetto
 

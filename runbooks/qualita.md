@@ -11,7 +11,7 @@ Con `uv` le dipendenze fissate in [requirements.txt](../tools/quality/requiremen
 ./phosphor quality inspect --head HEAD --output .cache/quality/base.json
 ./phosphor quality hotspots --sort cognitive --limit 8
 ./phosphor quality diff --base HEAD --output .cache/quality/primo-verde.json
-./phosphor quality review --base HEAD --output .cache/quality/finale.json
+./phosphor quality review --base HEAD --formal --output .cache/quality/finale.json
 ```
 
 Prima del primo intervento fissa lo SHA della base con `git rev-parse HEAD`. Negli esempi `HEAD` va bene finché non avanza. Dopo un commit passa lo SHA originale a `--base`. Per una PR confronta la base concordata e la testa esatta con `--base <sha> --head <sha>`. Se il checkout di partenza è già modificato isola prima la modifica o conserva anche `inspect --head WORKTREE`. Un confronto di HEAD con se stesso è solo un controllo del metodo.
@@ -27,6 +27,8 @@ Prima del primo intervento fissa lo SHA della base con `git rev-parse HEAD`. Neg
 
 | Comando dopo `./phosphor quality` | Cosa verificare |
 |---|---|
+| `prove` | [Contratti Z3](dimostrazioni.md), ipotesi ammissibili, ricerca di un controesempio e controllo negativo. `review` esegue le prove legate ai sorgenti modificati, `review --formal` tutte le prove Z3 integrate |
+| `states` | [Minimo osservabile](dimostrazioni.md) per una macchina finita, stati vietati, tracce discriminanti e confronto con una candidata |
 | `hotspots --sort fan_out` | Funzioni che coordinano molti chiamanti a valle. Disponibili anche `cyclomatic`, `cognitive`, `nesting`, `statements`, `parameters`, `fan_in` e `collaborators` |
 | `architecture` | Cicli di include, dipendenze dal backend Apple nelle aree portabili, coppie di metodi che condividono campi e tipi accoppiati. Ricontrolla include condizionali e dispatch |
 | `duplication --min-tokens 100` | Finestre di istruzioni con rinomina coerente degli identificatori. Verifica che le regole cambino insieme. Per duplicati letterali usa anche `run cpd` |

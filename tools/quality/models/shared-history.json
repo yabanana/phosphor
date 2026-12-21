@@ -1,0 +1,14 @@
+{
+  "initial": "empty",
+  "inputs": ["frame-A", "frame-B", "clear-A", "clear-B"],
+  "states": {
+    "empty": {
+      "frame-A": ["valid", "reset"], "frame-B": ["valid", "reset"],
+      "clear-A": ["empty", "ok"], "clear-B": ["empty", "ok"]
+    },
+    "valid": {
+      "frame-A": ["valid", "reuse"], "frame-B": ["valid", "reuse"],
+      "clear-A": ["empty", "ok"], "clear-B": ["empty", "ok"]
+    }
+  }
+}
