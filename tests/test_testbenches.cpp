@@ -10,7 +10,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <utility>
@@ -79,6 +82,39 @@ TEST_CASE("rf.48.benches_have_no_refusals") {
         CHECK(store.instanceCount() > 0);
         CHECK(store.refusals() == 0);
 
+        bench->teardown(ecs, scene);
+    }
+}
+
+// PHOSPHOR_SCENARIO_DUMP=<dir> writes <dir>/updated.<bench>: every matrix of the eight benches after 1, 2 and 3 updates.
+TEST_CASE("rf.90a.updated_matrices") {
+    const char* directory = std::getenv("PHOSPHOR_SCENARIO_DUMP");
+    if (!directory) return;
+    std::filesystem::create_directories(directory);
+    for (int i = 0; i < testBenchCount(); ++i) {
+        const auto type = static_cast<TestBenchType>(i);
+        CAPTURE(testBenchName(type));
+        ECS ecs;
+        GpuScene scene;
+        NullTextureManager textures;
+        TestBenchParams params;
+        params.instances = 2000;
+        params.churn = 10; // bench 8: recreated instances take the same path as the first ones
+        auto bench = createTestBench(type, params);
+        bench->setup(ecs, scene, textures);
+        std::ofstream out(std::filesystem::path(directory) / ("updated." + std::to_string(i)), std::ios::binary);
+        for (int update = 1; update <= 3; ++update) {
+            bench->update(1.0f / 60.0f, ecs);
+            const auto& transforms = std::as_const(ecs).getArray<TransformComponent>();
+            for (u32 k = 0; k < transforms.size(); ++k) {
+                out << update << ' ' << transforms.entities()[k] << std::hexfloat;
+                for (int column = 0; column < 4; ++column)
+                    for (int row = 0; row < 4; ++row) out << ' ' << transforms.data()[k].worldMatrix[column][row];
+                out << std::defaultfloat << '\n';
+            }
+        }
+        out.close();
+        CHECK(out.good());
         bench->teardown(ecs, scene);
     }
 }
