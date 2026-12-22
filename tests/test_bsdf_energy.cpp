@@ -18,6 +18,10 @@ using namespace phosphor;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function" // the headers define more functions than the tests call
 #include "materials/light_lobes.h"
+#define PHOSPHOR_DI_LOBE
+#define DI_FN(name) name##_lobe
+static constexpr uint kMaterialFeatures = ~0u;
+#include "materials/di_lobe.h"
 #pragma clang diagnostic pop
 
 namespace {
@@ -50,13 +54,43 @@ template <class F> Sides integrate(F f) {
 }
 
 // The function shadeSurface picks for one delta light on a thin-walled material: t = transmission, w = thin subsurface weight.
-Sides resolve(float t, float w) {
-    const BsdfDielectricSpec spec = bsdfSpecularParams(1.5f, 1.0f, kWhite);
+Sides resolve(float t, float w, float ior = 1.5f) {
+    const BsdfDielectricSpec spec = bsdfSpecularParams(ior, 1.0f, kWhite);
     const BsdfThin thin{w, kWhite};
     return integrate([&](float3 L) {
         if (t > 0 && L.z < 0) return bsdfThinGlassTransmitted(spec, t, 0, kWhite, kN, kV, L, bsdfAlpha(kRoughness));
+        if (w > 0 && ior != 1.5f)
+            return thinLayerLight(kN, kV, L, kWhite, 0, kRoughness, spec, thin, false, BsdfAniso{}, bsdfIridNone(), false, SheenParams{}, nullptr);
         if (w > 0) return evaluateLightThin(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, thin);
         return evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, bsdfIridNone(), 1 - t);
+    });
+}
+
+// The same light and material through ReSTIR DI.
+Sides di(float t, float w, float ior = 1.5f) {
+    GPUDISurface surface{};
+    surface.valid = 1;
+    surface.shadingNormal[2] = 1;
+    surface.viewDirection[0] = kV.x;
+    surface.viewDirection[2] = kV.z;
+    surface.roughness = kRoughness;
+    surface.albedo[0] = surface.albedo[1] = surface.albedo[2] = 1;
+    DILobe lobe{};
+    lobe.extended = true;
+    lobe.ior = ior;
+    lobe.specularFactor = 1;
+    lobe.specularColor = kWhite;
+    lobe.thin = w > 0;
+    lobe.thinParams = {w, kWhite};
+    lobe.trans = lobe.transThin = t > 0;
+    lobe.transFactor = t;
+    DISample light{};
+    light.radiance = kWhite;
+    light.geometry = 1;
+    light.delta = light.valid = true;
+    return integrate([&](float3 L) {
+        light.wi = L;
+        return diBRDFLobe_lobe(surface, light, 1.0f, lobe);
     });
 }
 
@@ -79,4 +113,22 @@ TEST_CASE("RF 06 energy table: reflected plus transmitted energy of the resolve 
         CAPTURE(row.w);
         CHECK(std::abs(resolve(row.t, row.w).total() - row.total) <= 0.001);
     }
+}
+
+TEST_CASE("RF 06 di equals resolve: ReSTIR DI and the resolve on the same light and material") {
+    // D: DI also scales the thin material's front diffuse by 1 - t; pinned until ticket 28.
+    for (float t : {0.0f, 0.5f, 1.0f})
+        for (float w : {0.0f, 0.5f, 1.0f}) {
+            CAPTURE(t);
+            CAPTURE(w);
+            const Sides a = di(t, w), b = resolve(t, w);
+            const double front = t > 0 && w == 0.5f ? (t == 1 ? 0.0398 : 0.2794) : b.front; // D
+            CHECK(std::abs(a.front - front) <= 0.001);
+            CHECK(std::abs(a.back - b.back) <= 0.001);
+        }
+    // D: DI transmits without the dielectric of an extended material, reflecting plus transmitting more than 1 (ticket 28).
+    const Sides a = di(0, 1, 2.4f), b = resolve(0, 1, 2.4f);
+    CHECK(std::abs(a.front - b.front) <= 0.001);
+    CHECK(std::abs(a.back - 0.8516) <= 0.001);
+    CHECK(std::abs(b.back - 0.7367) <= 0.001);
 }
