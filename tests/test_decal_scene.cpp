@@ -238,7 +238,7 @@ TEST_CASE("36 item 3: rejected decals are counted and never written") {
     // attachedTo set.
     const EntityID attached = createTransformed(ecs, glm::vec3(4.0f), glm::quat(1, 0, 0, 0), glm::vec3(1.0f));
     DecalComponent att = makeComponent(0, 4);
-    att.attachedTo = parent;
+    att.attachedTo = ecs.ref(parent);
     ecs.addComponent(attached, DecalComponent(att));
 
     DecalTable table;

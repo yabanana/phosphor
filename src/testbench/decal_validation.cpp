@@ -662,7 +662,7 @@ void DecalValidation::createDecals(ECS& ecs) {
             component.ormTexIndex = ormTexture_;
         }
         if (spec_.decalNormalMap) component.normalTexIndex = normalTexture_; // F16 ticket 40
-        if (attachTarget_ != INVALID_ENTITY) attachDecal(component, ecs, attachTarget_); // F16 ticket 41
+        if (attachTarget_ != INVALID_ENTITY) component.attachedTo = ecs.ref(attachTarget_);
         ecs.addComponent(e, DecalComponent(component));
         decals_.push_back(e);
     }

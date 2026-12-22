@@ -24,7 +24,6 @@ namespace {
 
 constexpr u32 NONE         = ~0u;
 constexpr u32 MIN_BUCKET   = 64;       // slots of the smallest bucket region
-constexpr u32 MAX_ENTITY_ID = 1u << 26; // sanity bound for hierarchy parents (the id indexes a vector)
 
 [[nodiscard]] u64 makeKey(CullClass c, u32 mesh) { return (u64(static_cast<u32>(c)) << 32) | mesh; }
 [[nodiscard]] bool negDet(const glm::mat4& m) { return glm::determinant(glm::mat3(m)) < 0.0f; }
@@ -1110,8 +1109,7 @@ struct SceneStore::Impl {
 
     void syncLink(u32 e) {
         const HierarchyComponent* h = hier_->tryGet(e);
-        u32 wp = h && ecs_->alive(h->parent) ? h->parent.id() : NONE;
-        if (wp != NONE && (wp == e || wp >= MAX_ENTITY_ID)) wp = NONE;
+        const u32 wp = h && h->parent.id() != e && ecs_->alive(h->parent) ? h->parent.id() : NONE;
         if (wp == ent_[e].parent) return;
         if (wp != NONE) ensureEnt(wp);
         if (ent_[e].parent != NONE) {
@@ -1780,10 +1778,6 @@ struct SceneStore::Impl {
             for (EntityID e : arr.entities()) { maxId = std::max(maxId, e); any = true; }
         };
         scan(*mi_); scan(*xf_); scan(*mat_); scan(*hier_); scan(*mot_);
-        for (EntityID e : hier_->entities()) {
-            const u32 p = hier_->get(e).parent.id();
-            if (p != NONE && p < MAX_ENTITY_ID) maxId = std::max(maxId, p);
-        }
         if (any) ensureEnt(maxId);
 
         for (EntityID e : hier_->entities()) syncLink(e);
@@ -2394,12 +2388,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     // Expected decisions (independent recursion over the ECS).
     struct Exp { bool want = false, neg = false, motion = false; u32 depth = 0, cls = 0, mesh = 0, parent = NONE; u8 st = 0; };
     u32 maxId = 0;
-    for (EntityID e : mi.entities()) {
-        maxId = std::max(maxId, e);
-        if (const HierarchyComponent* h = hier.tryGet(e); h && ecs.alive(h->parent) && h->parent.id() < MAX_ENTITY_ID) {
-            maxId = std::max(maxId, h->parent.id());
-        }
-    }
+    for (EntityID e : mi.entities()) maxId = std::max(maxId, e);
     std::vector<Exp> ex(mi.size() ? size_t(maxId) + 1 : 0);
     std::function<void(EntityID)> expOf = [&](EntityID e) {
         Exp& x = ex[e];
@@ -2413,7 +2402,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         const HierarchyComponent* h = hier.tryGet(e);
         if (h) {
             const u32 p = h->parent.id();
-            if (!ecs.alive(h->parent) || p == e || p >= MAX_ENTITY_ID || p >= ex.size() || !mi.has(p)) return;
+            if (!ecs.alive(h->parent) || p == e || !mi.has(p)) return;
             expOf(p);
             if (!ex[p].want) return;
             depth = ex[p].depth + 1;
