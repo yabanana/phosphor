@@ -1,7 +1,7 @@
 // The F16 rules between command-line options, one section per lane between the paired `// F16 section: <lane> begin|end` lines
 // (the format `tools/f16_ticket_ready.py` reads for `allow_section`).  The options themselves are rows of launch_options.cpp.
 
-#include "core/launch_options_f16.h"
+#include "options/launch_options_f16.h"
 #include "testbench/scenario_catalogue.h"
 
 #include <array>
@@ -144,9 +144,9 @@ bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget)
 // ---- F16 section: particles begin ------------------------------------------------------------------------------------------
 // --particles, --particle-capacity, --particle-sort, --debug-particles, --debug-particles-corrupt, --debug-particles-dump.
 
-static bool validateParticlesLane(const LaunchOptions& o, std::string& error) {
-    if (o.particleCapacityGiven && !o.particles) return refuse(error, "--particle-capacity is refused with --particles off");
-    if (o.particleSortGiven && !o.particles) return refuse(error, "--particle-sort is refused with --particles off");
+static bool validateParticlesLane(const LaunchOptions& o, const GivenParticleOptions& given, std::string& error) {
+    if (given.capacity && !o.particles) return refuse(error, "--particle-capacity is refused with --particles off");
+    if (given.sort && !o.particles) return refuse(error, "--particle-sort is refused with --particles off");
     if (o.debugParticles != 0) {
         // With --transparency off no particles exist (glass review m10): the self-check has nothing to check.
         if (!o.particles) return refuse(error, "--debug-particles is refused with --particles off");
@@ -252,13 +252,10 @@ static bool validateExportLane(const LaunchOptions& o, std::string& error) {
 }
 // ---- F16 section: export end -----------------------------------------------------------------------------------------------
 
-bool validateF16Options(const LaunchOptions& o, std::string& error) {
-    using Validator = bool (*)(const LaunchOptions&, std::string&);
-    constexpr std::array<Validator, 5> lanes{validateTransparencyLane, validateParticlesLane, validateDecalsLane, validateCaptureLane,
-                                             validateExportLane};
-    for (const Validator lane : lanes)
-        if (!lane(o, error)) return false;
-    return true;
+bool validateF16Options(const LaunchOptions& o, const GivenParticleOptions& given, std::string& error) {
+    // The order of the lanes decides which of several refusals is reported.
+    return validateTransparencyLane(o, error) && validateParticlesLane(o, given, error) && validateDecalsLane(o, error) &&
+           validateCaptureLane(o, error) && validateExportLane(o, error);
 }
 
 } // namespace phosphor

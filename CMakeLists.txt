@@ -51,8 +51,8 @@ set(PHOSPHOR_WARNINGS -Wall -Wextra -Wpedantic -Werror=format -Wno-unused-parame
 add_library(phosphor_core STATIC
     src/core/file_watcher.cpp
     src/core/input.cpp
-    src/core/launch_options.cpp
-    src/core/launch_options_f16.cpp
+    src/options/launch_options.cpp
+    src/options/launch_options_f16.cpp
     src/core/memory/linear_ring.cpp
     src/core/memory/memory_budget.cpp
     src/core/memory/tlsf_allocator.cpp

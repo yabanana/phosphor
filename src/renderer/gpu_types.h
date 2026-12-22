@@ -1695,7 +1695,7 @@ PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_LAG_RESET = 512;
 /// F16.43 decision C (G43b): the opaque alpha test of this frame samples with the explicit footprint (lighting receivers: MeshRenderer's
 /// visibility_alpha_lit_*, gradient2d(dfdx(uv) * exp2(mipBias), ...)); clear = legacy lighting (visibility_alpha_*, the implicit LOD
 /// with bias(mipBias): the F7/F8 forward-reference contract).  The transparency surface fragments sample their coverage alpha the same
-/// way (shaders/transparency_footprint.h); set from opaqueLightingReceivers (core/launch_options.h) or the footprint-lit control.
+/// way (shaders/transparency_footprint.h); set from opaqueLightingReceivers (options/launch_options.h) or the footprint-lit control.
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT = 1024;
 
 /// One particle (ticket 30).  Dead when age >= lifetime.

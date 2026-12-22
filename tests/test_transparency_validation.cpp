@@ -2,7 +2,7 @@
 // (.scratch/f16/issues/04-validation-bench-and-runner.md, "Fixtures"); the coverage numbers marked "computed for this ticket" are
 // recomputed here from the plane equations in double precision, by code that is independent of the bench's own generator.
 #include <doctest/doctest.h>
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/raster_transport_math.h"
@@ -2967,7 +2967,7 @@ TEST_CASE("F16 17b R3: the launcher accepts the frozen capture options and refus
 }
 
 // --- F16 27b: the exit rigs, the toggle rig and the emitter variant of ticket 27b (numbers typed from the brief and the ticket) ---------------
-#include "core/launch_options_f16.h"
+#include "options/launch_options_f16.h"
 
 namespace {
 // B4's `APP` (tools/f16_raster_toggle_check.py), token for token: the ticket's activation command without its frame and report options.

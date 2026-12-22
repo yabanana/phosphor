@@ -1,8 +1,8 @@
 // F16 ticket 23b: the portable rules of the opaque depth copy (presence accounting, check frames, graph shape, comparison, output
 // lines), the capture-signal producer predicate and the launcher's acceptance of the eight rig command lines.  Every number is typed
 // from the ticket, never produced by the code under test.  Portable doctests, no GPU.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/f16_names.h"
 #include "renderer/opaque_depth_copy_rules.h"
 #include "rendergraph/render_graph.h"

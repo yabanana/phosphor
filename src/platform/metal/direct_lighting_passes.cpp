@@ -1,5 +1,4 @@
 #include "platform/metal/direct_lighting_passes.h"
-#include "core/launch_options_f16.h"
 #include "core/log.h"
 #include "renderer/decal_sites.h"
 #include "platform/metal/lighting_dispatch.h"

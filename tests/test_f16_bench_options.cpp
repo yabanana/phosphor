@@ -1,9 +1,9 @@
 // F16 ticket 04: the launcher accepts the transparency bench.  The capture command of the ticket is typed here as a literal and
 // fed to parseLaunchOptions for every OIT rig (wave-5 pre-mortem item 1: the runner's own copy is asserted by
 // tools/test_f16_check.py against the same literal).  Portable doctests, no GPU.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "core/oit_order.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 
 #include <doctest/doctest.h>
 

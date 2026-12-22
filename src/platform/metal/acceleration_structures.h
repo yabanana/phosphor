@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_types.h"
 #include "renderer/rt_proxy.h"
 #include "rendergraph/render_graph.h"

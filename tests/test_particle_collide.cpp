@@ -3,7 +3,7 @@
 // or from brief 34, never produced by the code under test.  Portable doctests, no GPU.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/emitter_table.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/particle_collide.h"

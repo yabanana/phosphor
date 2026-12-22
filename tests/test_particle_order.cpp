@@ -4,7 +4,7 @@
 
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
 #include "renderer/particle_check.h"

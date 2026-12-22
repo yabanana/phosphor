@@ -1,7 +1,7 @@
 #include "platform/metal/particle_passes.h"
 
-#include "core/launch_options.h"
 #include "core/log.h"
+#include "options/launch_options.h"
 #include "platform/metal/acceleration_structures.h" // F16 ticket 35a
 #include "platform/metal/gi_passes.h"               // F16 ticket 35a
 #include "platform/metal/gpu_memory.h"

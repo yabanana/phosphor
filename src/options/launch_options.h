@@ -315,9 +315,7 @@ struct LaunchOptions {
     TransmissionTransport transmission = TransmissionTransport::Auto;   // --transmission rt|probes|raster|auto
     bool                  particles = true;                             // --particles on|off
     u32                   particleCapacity = PARTICLE_CAPACITY_DEFAULT; // --particle-capacity N, 1 ... PARTICLE_CAPACITY_MAX
-    bool                  particleCapacityGiven = false;                // set by the parser: refused with --particles off
     bool                  particleSort = true;                          // --particle-sort on|off
-    bool                  particleSortGiven = false;                    // set by the parser: refused with --particles off
     bool                  decals = true;                                // --decals on|off
     OitDebug              oitDebug = OitDebug::Off;                     // --oit-debug rows|overflow
     OitOrder              debugOitOrder;                                // --debug-oit-order forward|reversed|shuffle:N
@@ -331,7 +329,7 @@ struct LaunchOptions {
     u32                   debugParticlesCorrupt = PARTICLE_CORRUPT_NONE; // --debug-particles-corrupt (02's PARTICLE_CORRUPT_*)
     std::string           debugParticlesDump;                           // --debug-particles-dump DIR
     u32                   debugDecals = 0;                              // --debug-decals N frames
-    u32                   debugDecalsCorrupt = 0;                       // --debug-decals-corrupt (DECAL_CORRUPT_*, launch_options_f16.h)
+    u32                   debugDecalsCorrupt = 0;                       // --debug-decals-corrupt (DECAL_CORRUPT_*, renderer/render_modes.h)
     bool                  debugOpaquePyramid = false;                   // --debug-opaque-pyramid
     u32                   debugOpaquePyramidCorrupt = OPAQUE_PYRAMID_CORRUPT_NONE; // --debug-opaque-pyramid-corrupt box (02)
     u32                   debugOpaqueDepth = 0;                         // --debug-opaque-depth N frames

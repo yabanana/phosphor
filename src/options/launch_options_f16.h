@@ -3,8 +3,8 @@
 // Portable (phosphor_core).
 
 #include "core/capture_signals.h"
-#include "core/launch_options.h"
 #include "core/types.h"
+#include "options/launch_options.h"
 
 #include <optional>
 #include <string>
@@ -16,10 +16,15 @@ namespace phosphor {
 inline constexpr u32 OPAQUE_DEPTH_CORRUPT_NONE          = 0;
 inline constexpr u32 OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH = 1;
 
+/// The particle options written on the command line, whatever their value: `--particles off` refuses them.
+struct GivenParticleOptions {
+    bool capacity = false, sort = false;
+};
+
 /// Every "refused when" row of the ticket's option table and every capture-signal refusal, on the fully parsed options.  Runs last in
 /// `parseLaunchOptions`, so the launcher's implications (`--upscaler`, `--fog`, `--lighting-denoise metalfx` force the visibility
 /// path) are already applied.  Each message names both options.
-[[nodiscard]] bool validateF16Options(const LaunchOptions& o, std::string& error);
+[[nodiscard]] bool validateF16Options(const LaunchOptions& o, const GivenParticleOptions& given, std::string& error);
 
 /// Capture-signal ids 13-20 by name (`opaque`, `opaque-pyramid`, `opaque-depth`, `guide-albedo`, `guide-normal`, `guide-material`,
 /// `guide-emission`, `resolve-normal`) and back; the name of an id outside 13-20 is nullptr.

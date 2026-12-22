@@ -1,8 +1,8 @@
 // F16 ticket 18b (engine side): the CSM rules of blended casters.  Portable doctests (no GPU): the portable rules of renderer/shadow_math.h,
 // the four bench rigs through the real store, the launcher forms the runner side relies on and the source scans of the shader and host
 // edits.  Every literal is typed from the ticket or the brief, never produced by the code under test.
-#include "core/launch_options.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_types.h"
 #include "renderer/rt_blend_rules.h"
 #include "renderer/shadow_math.h"

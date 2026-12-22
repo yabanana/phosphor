@@ -1,7 +1,6 @@
 // F16 decal lane: the Engine members of the decal tile mask (ticket 37 first: the "Decal tile mask" pass and its `--debug-decals` check;
 // 38b1 / 38c / 41 extend it).
 #include "app/engine.h"
-#include "core/launch_options_f16.h"
 #include "core/log.h"
 #include "diagnostics/bench_report.h"
 #include "pipeline/forward_variants.h"

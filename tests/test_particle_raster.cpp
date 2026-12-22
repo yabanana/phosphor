@@ -6,7 +6,7 @@
 // contract or the brief (.scratch/f16/briefs/33b.md); none is produced by the code under test.  No GPU, no shader compile.
 #include <doctest/doctest.h>
 
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "pipeline/pipeline_desc.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"

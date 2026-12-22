@@ -2,8 +2,8 @@
 // copy; 23 adds the colour pyramid, 27b / 28 / 34 / 35b add their consumer bits).
 #include "app/engine.h"
 #include "core/log.h"
-#include "core/launch_options_f16.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options_f16.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/linear_capture.h"
