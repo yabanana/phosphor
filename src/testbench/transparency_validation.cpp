@@ -1262,15 +1262,14 @@ std::vector<u8> TransparencyValidation::cullNormalTexels() {
     return rgba;
 }
 
-// What a family builds into, and the unit quad most of its instances share.
+// What a family builds into.
 struct TransparencyValidation::RigScene {
     ECS& ecs;
     GpuScene& scene;
     TextureManager& textures;
-    u32 mesh;
 
-    // A visible, static, shadow-casting instance of the unit quad.
-    EntityID instance(glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) const {
+    // A visible, static, shadow-casting instance.
+    EntityID instance(u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) const {
         const EntityID e = ecs.createEntity();
         TransformComponent transform;
         transform.position = position;
@@ -1310,7 +1309,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     const MeshData quad = unitQuad();
     mesh_ = scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
 
-    const RigScene rig{ecs, scene, textures, mesh_};
+    const RigScene rig{ecs, scene, textures};
 
     if (s.paneRoom) return setupPaneRoom(rig);
     if (!s.fog.empty()) return setupFog(rig);
@@ -1337,12 +1336,14 @@ void TransparencyValidation::setupPlanes(const RigScene& rig) {
     const float x0 = -0.5f * CellSize * float(CheckerColumns), y0 = CameraY - 0.5f * CellSize * float(CheckerRows);
     for (int row = 0; row < CheckerRows; ++row)
         for (int column = 0; column < CheckerColumns; ++column)
-            backdrop_.push_back(rig.instance({x0 + (float(column) + 0.5f) * CellSize, y0 + (float(row) + 0.5f) * CellSize, BackdropZ}, glm::quat(1, 0, 0, 0),
-                                         {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? materialA : materialB));
+            backdrop_.push_back(rig.instance(mesh_,
+                {x0 + (float(column) + 0.5f) * CellSize, y0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f},
+                (row + column) % 2 == 0 ? materialA : materialB));
 
     auto placeQuad = [&](const TransparencyQuad& q, u32 material) {
         const WorldRect r = quadWorldRect(q);
-        return rig.instance(r.centre, glm::quat(1, 0, 0, 0), {r.size.x, r.size.y, 1.0f}, material);
+        return rig.instance(mesh_, r.centre, glm::quat(1, 0, 0, 0), {r.size.x, r.size.y, 1.0f}, material);
     };
     if (s.occluder) {
         const TransparencyQuad q = occluderQuad();
@@ -1363,20 +1364,8 @@ void TransparencyValidation::setupPlanes(const RigScene& rig) {
             const u32 material    = addLibraryMaterial(scene, "oit-partial-burst", q.colour, q.alpha, false, true);
             const WorldRect r     = quadWorldRect(q);
             for (u32 k = 0; k < s.partialBursts; ++k) {
-                const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = r.centre;
-                transform.scale    = {r.size.x, r.size.y, 1.0f};
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-                MeshInstanceComponent mi;
-                mi.meshHandle    = gridMesh;
-                mi.materialIndex = material;
-                mi.setVisible(true);
-                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-                mi.setStatic(true);
-                ecs.addComponent(e, MeshInstanceComponent(mi));
-                blended_.push_back(e);
+                blended_.push_back(rig.instance(gridMesh, r.centre, glm::quat(1, 0, 0, 0), {r.size.x, r.size.y, 1.0f},
+                                                material));
             }
         }
         if (s.partialNear) {
@@ -1423,7 +1412,8 @@ void TransparencyValidation::setupPlanes(const RigScene& rig) {
         if (s.quads == 0) {
             const TransparencyPlane& p = table[index];
             const float edge = 2.0f * s.planeHalfExtent;
-            blended_.push_back(rig.instance({0.0f, CameraY, 0.0f}, planeRotation(p), {edge, edge, 1.0f}, planeMaterial[index]));
+            blended_.push_back(rig.instance(mesh_, {0.0f, CameraY, 0.0f}, planeRotation(p), {edge, edge, 1.0f},
+                                            planeMaterial[index]));
         } else {
             blended_.push_back(placeQuad(quads[index], quadMaterial[index]));
         }
@@ -1462,21 +1452,27 @@ void TransparencyValidation::setupPaneRoom(const RigScene& rig) {
     backdrop_.reserve(static_cast<size_t>(PaneRoomChecks) * PaneRoomChecks + 1u);
     for (u32 row = 0; row < PaneRoomChecks; ++row)
         for (u32 column = 0; column < PaneRoomChecks; ++column)
-            backdrop_.push_back(rig.instance({origin + (float(column) + 0.5f) * PaneRoomCheck, 0.0f, origin + (float(row) + 0.5f) * PaneRoomCheck}, up,
-                                         {PaneRoomCheck, PaneRoomCheck, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
+            backdrop_.push_back(rig.instance(mesh_,
+                {origin + (float(column) + 0.5f) * PaneRoomCheck, 0.0f, origin + (float(row) + 0.5f) * PaneRoomCheck},
+                up, {PaneRoomCheck, PaneRoomCheck, 1.0f},
+                (column + row) % 2 == 0 ? dark : bright));
     if (s.clipGlass) {
         // F16 ticket 26b: clip-glass-orbit's back wall is ClipGlassWallColumns x ClipGlassWallRows checks of ClipGlassWallCell m (the
         // floor's two materials, row by row from the lower left), then pane G of raster glass at pane A's placement (lit_).
         backdrop_.reserve(backdrop_.size() + static_cast<size_t>(ClipGlassWallColumns) * ClipGlassWallRows);
         for (u32 row = 0; row < ClipGlassWallRows; ++row)
             for (u32 column = 0; column < ClipGlassWallColumns; ++column)
-                backdrop_.push_back(rig.instance({-0.5f * PaneRoomWallWidth + (float(column) + 0.5f) * ClipGlassWallCell,
-                                              (float(row) + 0.5f) * ClipGlassWallCell, PaneRoomWallZ},
-                                             identity, {ClipGlassWallCell, ClipGlassWallCell, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
+                backdrop_.push_back(rig.instance(mesh_,
+                    {-0.5f * PaneRoomWallWidth + (float(column) + 0.5f) * ClipGlassWallCell,
+                    (float(row) + 0.5f) * ClipGlassWallCell, PaneRoomWallZ},
+                    identity, {ClipGlassWallCell, ClipGlassWallCell, 1.0f},
+                    (column + row) % 2 == 0 ? dark : bright));
         const u32 checker = textures.loadTextureFromMemory(clipChecker().data(), ClipCheckerWidth, ClipCheckerHeight, 4, false);
-        lit_.push_back(rig.instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, addClipGlassMaterial(scene, checker)));
+        lit_.push_back(rig.instance(mesh_, {PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f},
+                                    addClipGlassMaterial(scene, checker)));
     } else {
-        backdrop_.push_back(rig.instance({0.0f, 0.5f * PaneRoomWallHeight, PaneRoomWallZ}, identity, {PaneRoomWallWidth, PaneRoomWallHeight, 1.0f}, wall));
+        backdrop_.push_back(rig.instance(mesh_, {0.0f, 0.5f * PaneRoomWallHeight, PaneRoomWallZ}, identity,
+                                         {PaneRoomWallWidth, PaneRoomWallHeight, 1.0f}, wall));
     }
     if (!s.bg && !s.clipGlass) {
         // F16 ticket 20b: clip-blend-orbit lights both panes (A through the ClipChecker texture); pane-room keeps 20a's unlit panes.
@@ -1486,9 +1482,11 @@ void TransparencyValidation::setupPaneRoom(const RigScene& rig) {
                                       : addPaneMaterial(scene, "pane-room-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false);
         const u32 paneB = s.clipOrbit ? addClipPaneMaterial(scene, "clip-blend-orbit-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true, INVALID_TEXTURE_INDEX)
                                       : addPaneMaterial(scene, "pane-room-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true);
-        blended_.push_back(rig.instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, paneA));
-        blended_.push_back(rig.instance({PaneBX, PaneBY, PaneBZ}, glm::angleAxis(glm::radians(PaneBYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)),
-                                    {PaneBSide, PaneBSide, 1.0f}, paneB));
+        blended_.push_back(rig.instance(mesh_, {PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f},
+                                        paneA));
+        blended_.push_back(rig.instance(mesh_, {PaneBX, PaneBY, PaneBZ},
+                                        glm::angleAxis(glm::radians(PaneBYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                        {PaneBSide, PaneBSide, 1.0f}, paneB));
     }
     const EntityID sun = ecs.createEntity();
     TransformComponent sunTransform;
@@ -1528,25 +1526,29 @@ void TransparencyValidation::setupFog(const RigScene& rig) {
     const glm::vec3 paneColour(FogPaneR, FogPaneG, FogPaneB);
     const bool farRig = s.fog == kFogPane[3];
     const u32 ground = addLitMaterial(scene, "fog-pane-ground", glm::vec3(FogGroundBase), 1.0f, 0.0f, 1.0f, false);
-    backdrop_.push_back(rig.instance({0.0f, 0.0f, 0.0f}, up, {FogGroundSide, FogGroundSide, 1.0f}, ground));
+    backdrop_.push_back(rig.instance(mesh_, {0.0f, 0.0f, 0.0f}, up, {FogGroundSide, FogGroundSide, 1.0f}, ground));
     if (!farRig) {
         const u32 wall = addLitMaterial(scene, "fog-pane-wall", glm::vec3(FogWallBase), 1.0f, 0.0f, 1.0f, false);
-        backdrop_.push_back(rig.instance({0.0f, 0.5f * FogWallHeight, FogWallZ}, identity, {FogWallWidth, FogWallHeight, 1.0f}, wall));
+        backdrop_.push_back(rig.instance(mesh_, {0.0f, 0.5f * FogWallHeight, FogWallZ}, identity,
+                                         {FogWallWidth, FogWallHeight, 1.0f}, wall));
     }
     const u32 parked = addLibraryMaterial(scene, "fog-pane-parked", glm::vec3(0.5f), 1.0f, false, false);
-    backdrop_.push_back(rig.instance({0.0f, FogCameraY, FogParkedZ}, identity, {1.0f, 1.0f, 1.0f}, parked));
+    backdrop_.push_back(rig.instance(mesh_, {0.0f, FogCameraY, FogParkedZ}, identity, {1.0f, 1.0f, 1.0f}, parked));
     if (s.fog == kFogPane[0] || s.fog == kFogPane[2]) {
         const bool blend = s.fog == kFogPane[0];
         const u32 pane = blend ? addPaneMaterial(scene, "fog-pane-pane", paneColour, FogPaneAlpha, false)
                                : addLibraryMaterial(scene, "fog-pane-black", glm::vec3(0.0f), 1.0f, false, false);
         std::vector<EntityID>& list = blend ? blended_ : backdrop_;
-        list.push_back(rig.instance({FogPaneAX, FogPaneAY, FogPaneAZ}, identity, {FogPaneAWidth, FogPaneAHeight, 1.0f}, pane));
-        list.push_back(rig.instance({FogPaneBX, FogPaneBY, FogPaneBZ}, identity, {FogPaneBWidth, FogPaneBHeight, 1.0f}, pane));
+        list.push_back(rig.instance(mesh_, {FogPaneAX, FogPaneAY, FogPaneAZ}, identity,
+                                    {FogPaneAWidth, FogPaneAHeight, 1.0f}, pane));
+        list.push_back(rig.instance(mesh_, {FogPaneBX, FogPaneBY, FogPaneBZ}, identity,
+                                    {FogPaneBWidth, FogPaneBHeight, 1.0f}, pane));
     } else if (farRig) {
         const u32 pane = s.fogOpaque ? addLibraryMaterial(scene, "fog-pane-far-opaque", paneColour, 1.0f, false, false)
                                      : addPaneMaterial(scene, "fog-pane-far", paneColour, FogPaneAlpha, false);
         std::vector<EntityID>& list = s.fogOpaque ? backdrop_ : blended_;
-        list.push_back(rig.instance({0.0f, FogPane400Y, FogPane400Z}, identity, {FogPane400Width, FogPane400Height, 1.0f}, pane));
+        list.push_back(rig.instance(mesh_, {0.0f, FogPane400Y, FogPane400Z}, identity,
+                                    {FogPane400Width, FogPane400Height, 1.0f}, pane));
     }
 }
 
@@ -1557,8 +1559,10 @@ void TransparencyValidation::setupPyramid(const RigScene& rig) {
     const u32 dim    = addLibraryMaterial(scene, "pyr-checker-dim", glm::vec3(PyramidDim), 1.0f, false, false);
     for (int row = 0; row < PyramidRows; ++row)
         for (int column = 0; column < PyramidColumns; ++column)
-            backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
-                                         glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+            backdrop_.push_back(rig.instance(mesh_,
+                {PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f},
+                (row + column) % 2 == 0 ? bright : dim));
 }
 
 void TransparencyValidation::setupRoute(const RigScene& rig) {
@@ -1577,31 +1581,14 @@ void TransparencyValidation::setupRoute(const RigScene& rig) {
     const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, litCells, false);
     for (int row = 0; row < PyramidRows; ++row)
         for (int column = 0; column < PyramidColumns; ++column)
-            backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
-                                         glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+            backdrop_.push_back(rig.instance(mesh_,
+                {PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f},
+                (row + column) % 2 == 0 ? bright : dim));
     const MeshData slabMesh   = ProceduralMeshes::generateCube(0.5f);
     const MeshData sphereMesh = ProceduralMeshes::generateSphere(RouteSphereRadius, RouteSphereSlices, RouteSphereStacks);
     const u32 slab   = scene.uploadMesh(slabMesh.positions, slabMesh.normals, slabMesh.tangents, slabMesh.uvs, slabMesh.indices);
     const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
-
-    auto routeInstance = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-        const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-        MeshInstanceComponent mi;
-        mi.meshHandle = mesh;
-        mi.materialIndex = material;
-        mi.setVisible(true);
-        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-        mi.setStatic(true);
-        ecs.addComponent(e, MeshInstanceComponent(mi));
-        route_.push_back(e);
-        return e;
-    };
 
     const bool twin = s.route == RouteTwinBlend;
     u32 paneMaterial = 0, slabMaterial = 0, sphereMaterial = 0;
@@ -1661,13 +1648,18 @@ void TransparencyValidation::setupRoute(const RigScene& rig) {
             }
         }
     }
-    const EntityID pane = routeInstance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, paneMaterial);
-    routeInstance(slab, {0.0f, RouteY, 0.0f}, glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),
-                  {s.mirror ? -1.0f : 1.0f, 1.0f, RouteSlabDepth}, slabMaterial);
-    routeInstance(sphere, {RouteSphereX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, sphereMaterial);
+    const EntityID pane = rig.instance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f},
+                                       paneMaterial);
+    route_.push_back(pane);
+    route_.push_back(rig.instance(slab, {0.0f, RouteY, 0.0f},
+                                  glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),
+                                  {s.mirror ? -1.0f : 1.0f, 1.0f, RouteSlabDepth}, slabMaterial));
+    route_.push_back(rig.instance(sphere, {RouteSphereX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f},
+                                  sphereMaterial));
     if (s.route == RouteMixed) {
         const u32 mixedMaterial = addRouteMaterial(scene, "route-mixed-pane", true, true, RouteMixedAlpha, true, 0.0f);
-        routeInstance(mesh_, {0.0f, RouteMixedPaneY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, mixedMaterial);
+        route_.push_back(rig.instance(mesh_, {0.0f, RouteMixedPaneY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f},
+                                      mixedMaterial));
     }
     if (s.route == RouteToggle) {
         // The pane's material is the entity's own (opaque to start; update() flips `blend`): the description of route-glass-pane.
@@ -1706,8 +1698,10 @@ void TransparencyValidation::setupRaster(const RigScene& rig) {
     backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
     for (int row = 0; row < PyramidRows; ++row)
         for (int column = 0; column < PyramidColumns; ++column)
-            backdrop_.push_back(rig.instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, glm::quat(1, 0, 0, 0),
-                                         {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+            backdrop_.push_back(rig.instance(mesh_,
+                {x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ},
+                glm::quat(1, 0, 0, 0), {cell, cell, 1.0f},
+                (row + column) % 2 == 0 ? bright : dim));
     if (!s.bg) {
         const std::span<const RasterPane> panes = s.rasterBack ? std::span<const RasterPane>{} : rasterPanes(s.raster); // F16 ticket 26 (brief 26a1): /back=1 keeps only the copy
         for (size_t k = 0; k < panes.size(); ++k) {
@@ -1718,13 +1712,14 @@ void TransparencyValidation::setupRaster(const RigScene& rig) {
             const glm::quat rotation = s.grazing ? glm::angleAxis(glm::radians(pane.x > 0.0f ? RasterGrazingYawDegrees : -RasterGrazingYawDegrees),
                                                                    glm::vec3(0.0f, 1.0f, 0.0f))
                                                  : glm::quat(1, 0, 0, 0);
-            lit_.push_back(rig.instance({pane.x, pane.y, 0.0f}, rotation,
-                                    {k == 0 && s.mirror ? -pane.width : pane.width, pane.height, 1.0f}, material));
+            lit_.push_back(rig.instance(mesh_, {pane.x, pane.y, 0.0f}, rotation,
+                                        {k == 0 && s.mirror ? -pane.width : pane.width, pane.height, 1.0f}, material));
         }
         if (s.raster == RasterThinOverlap) { // F16 ticket 26 (brief 26a1): the copy of ras-p1 behind it
             const u32 copyMaterial = addRasterGlass(scene, kRasterOverlapCopy, false);
-            lit_.push_back(rig.instance({kRasterOverlapCopy.x, kRasterOverlapCopy.y, RasterOverlapZ}, glm::quat(1, 0, 0, 0),
-                                    {kRasterOverlapCopy.width, kRasterOverlapCopy.height, 1.0f}, copyMaterial));
+            lit_.push_back(rig.instance(mesh_, {kRasterOverlapCopy.x, kRasterOverlapCopy.y, RasterOverlapZ},
+                                        glm::quat(1, 0, 0, 0),
+                                        {kRasterOverlapCopy.width, kRasterOverlapCopy.height, 1.0f}, copyMaterial));
         }
         if (s.budgetLiquid) { // F16 ticket 28: ras-budget-pane/liquid=1: the budget glass carries a liquid volume block (thickness 0, scene depth)
             const std::optional<u32> glass = scene.findMaterial("ras-budget-glass");
@@ -1746,7 +1741,6 @@ void TransparencyValidation::setupRaster(const RigScene& rig) {
 }
 
 void TransparencyValidation::setupRasterVolume(const RigScene& rig) {
-    ECS& ecs = rig.ecs;
     GpuScene& scene = rig.scene;
     const TransparencyScenarioSpec& s = spec_;
     // F16 ticket 27: the volume rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once; the slabs are its instances (static,
@@ -1755,23 +1749,6 @@ void TransparencyValidation::setupRasterVolume(const RigScene& rig) {
     // emissive quad (backdrop_), then the six slabs row by row (k = 3 r + c).
     const MeshData cubeMesh = ProceduralMeshes::generateCube(VolumeCubeHalfExtent);
     const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-    auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-        const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-        MeshInstanceComponent mi;
-        mi.meshHandle = cube;
-        mi.materialIndex = material;
-        mi.setVisible(true);
-        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-        mi.setStatic(true);
-        ecs.addComponent(e, MeshInstanceComponent(mi));
-        return e;
-    };
     const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     if (s.rasterVolume == RasterVolumeSlab) {
@@ -1780,39 +1757,51 @@ void TransparencyValidation::setupRasterVolume(const RigScene& rig) {
         backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
         for (int row = 0; row < PyramidRows; ++row)
             for (int column = 0; column < PyramidColumns; ++column)
-                backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
-                                             identity, {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+                backdrop_.push_back(rig.instance(mesh_,
+                    {PyramidX0 + (float(column) + 0.5f) * CellSize,
+                     PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                    identity, {CellSize, CellSize, 1.0f},
+                    (row + column) % 2 == 0 ? bright : dim));
         const u32 slab0 = addVolumeGlass(scene, "ras-slab-0", VolumeSlabIor0, 0.0f, s.volumeDoubleSided, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
         const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
-        lit_.push_back(cubeInstance({-VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw0), up),
+        lit_.push_back(rig.instance(cube, {-VolumeSlabX, VolumeSlabY, 0.0f},
+                                    glm::angleAxis(glm::radians(VolumeSlabYaw0), up),
                                     {s.mirror ? -1.0f : 1.0f, 1.0f, VolumeSlabDepth}, slab0));
-        lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up),
-                                    {1.0f, 1.0f, VolumeSlabDepth}, slab1));
+        lit_.push_back(rig.instance(cube, {VolumeSlabX, VolumeSlabY, 0.0f},
+                                    glm::angleAxis(glm::radians(VolumeSlabYaw1), up), {1.0f, 1.0f, VolumeSlabDepth},
+                                    slab1));
     } else if (s.rasterVolume == RasterDispersion) { // F16 ticket 29: ras-volume-slab's narrow checker, then the two dispersive slabs
         const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
         const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
         backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
         for (int row = 0; row < PyramidRows; ++row)
             for (int column = 0; column < PyramidColumns; ++column)
-                backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
-                                             identity, {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+                backdrop_.push_back(rig.instance(mesh_,
+                    {PyramidX0 + (float(column) + 0.5f) * CellSize,
+                     PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                    identity, {CellSize, CellSize, 1.0f},
+                    (row + column) % 2 == 0 ? bright : dim));
         const u32 slab0 = addDispersionGlass(scene, "ras-dispersion-0", s.dispersion0);
         const u32 slab1 = addDispersionGlass(scene, "ras-dispersion-1", s.dispersion1);
         const glm::quat yaw = glm::angleAxis(glm::radians(DispersionYaw), up);
-        lit_.push_back(cubeInstance({-DispersionSlabX, DispersionSlabY, 0.0f}, yaw,
-                                    {s.mirror ? -DispersionScaleX : DispersionScaleX, DispersionScaleY, DispersionDepth}, slab0));
-        lit_.push_back(cubeInstance({DispersionSlabX, DispersionSlabY, 0.0f}, yaw, {DispersionScaleX, DispersionScaleY, DispersionDepth}, slab1));
+        lit_.push_back(rig.instance(cube, {-DispersionSlabX, DispersionSlabY, 0.0f}, yaw,
+            {s.mirror ? -DispersionScaleX : DispersionScaleX, DispersionScaleY, DispersionDepth},
+            slab0));
+        lit_.push_back(rig.instance(cube, {DispersionSlabX, DispersionSlabY, 0.0f}, yaw,
+                                    {DispersionScaleX, DispersionScaleY, DispersionDepth}, slab1));
     } else {
         const u32 backdropMaterial = addRasterChecker(scene, "ras-absorption-backdrop", AbsorptionRadiance);
-        backdrop_.push_back(rig.instance({0.0f, CameraY, BackdropZ}, identity, {AbsorptionBackdropWidth, AbsorptionBackdropHeight, 1.0f}, backdropMaterial));
+        backdrop_.push_back(rig.instance(mesh_, {0.0f, CameraY, BackdropZ}, identity,
+                                         {AbsorptionBackdropWidth, AbsorptionBackdropHeight, 1.0f}, backdropMaterial));
         for (size_t row = 0; row < 2; ++row)
             for (size_t column = 0; column < 3; ++column) {
                 std::string name("ras-abs-");
                 name += std::to_string(3 * row + column);
                 const u32 material = addVolumeGlass(scene, name, AbsorptionIor, 0.0f, false, kAbsorptionColour[row],
                                                     s.absorptionClear ? DESCRIPTION_INFINITY : kAbsorptionDistance[column]);
-                lit_.push_back(cubeInstance({(static_cast<float>(column) - 1.0f) * AbsorptionX, row == 0 ? AbsorptionY0 : AbsorptionY1, 0.0f}, identity,
-                                            {AbsorptionSide, AbsorptionSide, AbsorptionDepth}, material));
+                lit_.push_back(rig.instance(cube,
+                    {(static_cast<float>(column) - 1.0f) * AbsorptionX, row == 0 ? AbsorptionY0 : AbsorptionY1, 0.0f},
+                    identity, {AbsorptionSide, AbsorptionSide, AbsorptionDepth}, material));
             }
     }
 }
@@ -1828,23 +1817,6 @@ void TransparencyValidation::setupRasterExit(const RigScene& rig) {
     // ras-volume-toggle: ras-volume-slab's content, slab 0 carrying an entity material (24's route-toggle pattern) unless /state=absent.
     const MeshData cubeMesh = ProceduralMeshes::generateCube(VolumeCubeHalfExtent);
     const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-    auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-        const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-        MeshInstanceComponent mi;
-        mi.meshHandle = cube;
-        mi.materialIndex = material;
-        mi.setVisible(true);
-        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-        mi.setStatic(true);
-        ecs.addComponent(e, MeshInstanceComponent(mi));
-        return e;
-    };
     const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     const bool  wide = s.rasterExit == RasterOffscreen;
@@ -1856,15 +1828,17 @@ void TransparencyValidation::setupRasterExit(const RigScene& rig) {
     backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns) + 1u);
     for (int row = 0; row < PyramidRows; ++row)
         for (int column = 0; column < PyramidColumns; ++column)
-            backdrop_.push_back(rig.instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, identity,
-                                         {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+            backdrop_.push_back(rig.instance(mesh_,
+                {x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ},
+                identity, {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
     if (s.rasterExit == RasterForeground) {
-        backdrop_.push_back(cubeInstance({PostX, CameraY, PostZ}, identity, {PostWidth, PostHeight, PostDepth},
+        backdrop_.push_back(rig.instance(cube, {PostX, CameraY, PostZ}, identity, {PostWidth, PostHeight, PostDepth},
                                          addRasterChecker(scene, "ras-post", PostRadiance)));
         const u32 slab = addVolumeGlass(scene, "ras-fg-slab", ForegroundIor, ForegroundRoughness, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
                                         ForegroundThickness);
-        lit_.push_back(cubeInstance({0.0f, CameraY, 0.0f}, glm::angleAxis(glm::radians(ForegroundSlabYaw), up),
-                                    {s.mirror ? -ForegroundSlabWidth : ForegroundSlabWidth, ForegroundSlabHeight, ForegroundSlabDepth}, slab));
+        lit_.push_back(rig.instance(cube, {0.0f, CameraY, 0.0f}, glm::angleAxis(glm::radians(ForegroundSlabYaw), up),
+            {s.mirror ? -ForegroundSlabWidth : ForegroundSlabWidth, ForegroundSlabHeight, ForegroundSlabDepth},
+            slab));
         if (s.rasterEmitter) {
             // F16 ticket 27b (brief 27b R16's device check): one 33a unlit hard emitter -- particles-image-sparse's first (alpha, unlit,
             // softDistance 0, colour (4, 0.5, 0.5), opacity 0.6, lifetime 60 s, no motion, seed 21) -- at (ForegroundEmitterX, CameraY, 0),
@@ -1889,12 +1863,15 @@ void TransparencyValidation::setupRasterExit(const RigScene& rig) {
     } else if (wide) {
         const u32 slab = addVolumeGlass(scene, "ras-off-slab", OffscreenIor, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
                                         OffscreenThickness);
-        lit_.push_back(cubeInstance({OffscreenSlabX, CameraY, OffscreenSlabZ}, glm::angleAxis(glm::radians(OffscreenSlabYaw), up),
+        lit_.push_back(rig.instance(cube, {OffscreenSlabX, CameraY, OffscreenSlabZ},
+                                    glm::angleAxis(glm::radians(OffscreenSlabYaw), up),
                                     {OffscreenSlabWidth, OffscreenSlabHeight, OffscreenSlabDepth}, slab));
     } else {
         if (s.toggleState != "absent") {
             addVolumeGlass(scene, "ras-slab-0", VolumeSlabIor0, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
-            toggleSlab_ = cubeInstance({-VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw0), up), {1.0f, 1.0f, VolumeSlabDepth}, 0u);
+            toggleSlab_ = rig.instance(cube, {-VolumeSlabX, VolumeSlabY, 0.0f},
+                                       glm::angleAxis(glm::radians(VolumeSlabYaw0), up), {1.0f, 1.0f, VolumeSlabDepth},
+                                       0u);
             MaterialComponent material;
             material.baseColorFactor = glm::vec4(1.0f);
             material.metallicFactor  = 0.0f;
@@ -1907,13 +1884,13 @@ void TransparencyValidation::setupRasterExit(const RigScene& rig) {
             lit_.push_back(toggleSlab_);
         }
         const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
-        lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up), {1.0f, 1.0f, VolumeSlabDepth},
+        lit_.push_back(rig.instance(cube, {VolumeSlabX, VolumeSlabY, 0.0f},
+                                    glm::angleAxis(glm::radians(VolumeSlabYaw1), up), {1.0f, 1.0f, VolumeSlabDepth},
                                     slab1));
     }
 }
 
 void TransparencyValidation::setupRasterLiquid(const RigScene& rig) {
-    ECS& ecs = rig.ecs;
     GpuScene& scene = rig.scene;
     TextureManager& textures = rig.textures;
     const TransparencyScenarioSpec& s = spec_;
@@ -1925,34 +1902,20 @@ void TransparencyValidation::setupRasterLiquid(const RigScene& rig) {
     // top face y = 0 over the same footprint, a thickness hint of 0 and a double-sided material (RB13).
     const MeshData planeMesh = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
     const u32 plane = scene.uploadMesh(planeMesh.positions, planeMesh.normals, planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
-    auto liquidInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material) {
-        const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-        MeshInstanceComponent mi;
-        mi.meshHandle = mesh;
-        mi.materialIndex = material;
-        mi.setVisible(true);
-        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-        mi.setStatic(true);
-        ecs.addComponent(e, MeshInstanceComponent(mi));
-        return e;
-    };
     const u32 bedMaterial = addLiquidBed(scene, textures);
-    backdrop_.push_back(liquidInstance(plane, {0.0f, LiquidBedY, LiquidBedZ}, {LiquidBedSide, 1.0f, LiquidBedSide}, bedMaterial));
+    backdrop_.push_back(rig.instance(plane, {0.0f, LiquidBedY, LiquidBedZ}, glm::quat(1, 0, 0, 0),
+                                     {LiquidBedSide, 1.0f, LiquidBedSide}, bedMaterial));
     if (s.liquidHintZero) {
         const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
         const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
         const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water-0", 0.0f, true);
-        lit_.push_back(liquidInstance(cube, {0.0f, LiquidBoxY, LiquidWaterZ}, {LiquidWaterWidth, LiquidBoxHeight, LiquidWaterDepth}, waterMaterial));
+        lit_.push_back(rig.instance(cube, {0.0f, LiquidBoxY, LiquidWaterZ}, glm::quat(1, 0, 0, 0),
+                                    {LiquidWaterWidth, LiquidBoxHeight, LiquidWaterDepth}, waterMaterial));
     } else {
         const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water", LiquidHint, false);
-        lit_.push_back(liquidInstance(plane, {0.0f, 0.0f, LiquidWaterZ}, {s.mirror ? -LiquidWaterWidth : LiquidWaterWidth, 1.0f, LiquidWaterDepth},
-                                      waterMaterial));
+        lit_.push_back(rig.instance(plane, {0.0f, 0.0f, LiquidWaterZ}, glm::quat(1, 0, 0, 0),
+                                    {s.mirror ? -LiquidWaterWidth : LiquidWaterWidth, 1.0f, LiquidWaterDepth},
+                                    waterMaterial));
     }
     if (s.liquidDispersion > 0.0f) { // F16 ticket 29: ras-liquid-flat-bed/dispersion=20: the water's volume block disperses
         const std::optional<u32> water = scene.findMaterial(s.liquidHintZero ? "ras-liquid-water-0" : "ras-liquid-water");
@@ -1971,23 +1934,6 @@ void TransparencyValidation::setupLit(const RigScene& rig) {
     TextureManager& textures = rig.textures;
     const TransparencyScenarioSpec& s = spec_;
     // F16 ticket 14a: the lit rigs.  Instances first (no light takes a SceneStore slot), then the lights, in the brief's order.
-    auto litInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
-        const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-        transform.scale = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-        MeshInstanceComponent mi;
-        mi.meshHandle = mesh;
-        mi.materialIndex = material;
-        mi.setVisible(true);
-        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-        mi.setStatic(true);
-        ecs.addComponent(e, MeshInstanceComponent(mi));
-        into.push_back(e);
-    };
     auto litLight = [&](LightType type, glm::vec3 position, glm::quat rotation, glm::vec3 colour, float intensity, float range, float inner,
                         float outer) {
         const EntityID e = ecs.createEntity();
@@ -2009,23 +1955,6 @@ void TransparencyValidation::setupLit(const RigScene& rig) {
     const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
     if (s.lit == TransparencyScenarioSpec::Lit::Shadow) {
         // F16 ticket 15a: floor, pane (blended unless lit-shadow-opaque; none with /bg=1), a bar, a plate and a sphere (opaque casters), the sun.
-        auto litPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle = mesh;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            into.push_back(e);
-        };
         const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
         const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
         const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
@@ -2034,41 +1963,27 @@ void TransparencyValidation::setupLit(const RigScene& rig) {
         const u32 floorMaterial = addLitMaterial(scene, "lit-shadow-floor", glm::vec3(LitShadowFloorAlbedo), 1.0f, 0.0f, 1.0f, false);
         const u32 paneMaterial = addLitMaterial(scene, "lit-shadow-pane", glm::vec3(LitShadowPaneAlbedo), s.litAlpha, 0.0f, LitShadowPaneRoughness, s.litBlend);
         const u32 casterMaterial = addLitMaterial(scene, "lit-shadow-caster", glm::vec3(LitShadowCasterAlbedo), 1.0f, 0.0f, 1.0f, false);
-        litPlaced(mesh_, {0.0f, 0.0f, 0.0f}, up, {LitShadowFloorSide, LitShadowFloorSide, 1.0f}, floorMaterial, lit_);
+        lit_.push_back(rig.instance(mesh_, {0.0f, 0.0f, 0.0f}, up, {LitShadowFloorSide, LitShadowFloorSide, 1.0f},
+                                    floorMaterial));
         if (!s.bg)
-            litPlaced(mesh_, {0.0f, LitShadowPaneY, 0.0f}, up, {LitShadowPaneSide, LitShadowPaneSide, 1.0f}, paneMaterial, s.litBlend ? blended_ : lit_);
-        litPlaced(cube, {-0.6f, 0.85f, 0.0f}, identity, {0.2f, 0.2f, 3.0f}, casterMaterial, lit_);
-        litPlaced(cube, {-1.4f, 0.76f, 0.8f}, identity, {1.0f, 0.02f, 1.0f}, casterMaterial, lit_);
-        litPlaced(sphere, {1.2f, 1.1f, 0.3f}, identity, glm::vec3(1.0f), casterMaterial, lit_);
+            (s.litBlend ? blended_ : lit_).push_back(rig.instance(mesh_, {0.0f, LitShadowPaneY, 0.0f}, up,
+                {LitShadowPaneSide, LitShadowPaneSide, 1.0f}, paneMaterial));
+        lit_.push_back(rig.instance(cube, {-0.6f, 0.85f, 0.0f}, identity, {0.2f, 0.2f, 3.0f}, casterMaterial));
+        lit_.push_back(rig.instance(cube, {-1.4f, 0.76f, 0.8f}, identity, {1.0f, 0.02f, 1.0f}, casterMaterial));
+        lit_.push_back(rig.instance(sphere, {1.2f, 1.1f, 0.3f}, identity, glm::vec3(1.0f), casterMaterial));
         litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(0.35f, 0.85f, 0.4f))), glm::vec3(1.0f),
                  LitShadowSunIntensity, 10.0f, 0.0f, 0.7854f);
         return;
     }
     if (s.lit == TransparencyScenarioSpec::Lit::GiRoom) {
         // F16 ticket 16: ticket 18a's room (five opaque walls), three patches (blended unless gi-room-opaque; none with /bg=1), the sun.
-        auto roomPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle = mesh;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            into.push_back(e);
-        };
         const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
         const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
         const std::vector<ShadowCaster> walls = TransmissiveShadowValidation::roomCasters();
         std::array<u32, 5> wallMaterials{};
         for (size_t i = 0; i < kGiRoomWalls.size(); ++i) wallMaterials[i] = addLitMaterial(scene, kGiRoomWalls[i], walls[i].opaqueBase, 1.0f, 0.0f, 1.0f, false);
-        for (size_t i = 0; i < kGiRoomWalls.size(); ++i) roomPlaced(cube, walls[i].glass.center, identity, walls[i].glass.scale, wallMaterials[i], lit_);
+        for (size_t i = 0; i < kGiRoomWalls.size(); ++i) lit_.push_back(rig.instance(cube, walls[i].glass.center,
+            identity, walls[i].glass.scale, wallMaterials[i]));
         const u32 patchMaterial = addLitMaterial(scene, "gi-room-patch", glm::vec3(GiRoomPatchAlbedo), s.litAlpha, 0.0f, 1.0f, s.litBlend);
         if (!s.bg) {
             // The quad's +Z normal goes to n, its edges along (cos phi, sin phi, 0) and +Z.
@@ -2079,8 +1994,8 @@ void TransparencyValidation::setupLit(const RigScene& rig) {
                 const glm::vec3 n = normals[i];
                 const glm::quat rotation = glm::angleAxis(std::atan2(n.x, -n.y), glm::vec3(0.0f, 0.0f, 1.0f)) *
                                            glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-                roomPlaced(mesh_, {xs[i], GiRoomPatchY, 0.0f}, rotation, {GiRoomPatchSide, GiRoomPatchSide, 1.0f}, patchMaterial,
-                           s.litBlend ? blended_ : lit_);
+                (s.litBlend ? blended_ : lit_).push_back(rig.instance(mesh_, {xs[i], GiRoomPatchY, 0.0f}, rotation,
+                    {GiRoomPatchSide, GiRoomPatchSide, 1.0f}, patchMaterial));
             }
         }
         litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f))), glm::vec3(1.0f),
@@ -2133,11 +2048,13 @@ void TransparencyValidation::setupLit(const RigScene& rig) {
                     else
                         material = addLitMaterial(scene, name, glm::vec3(0.8f, 0.35f, 0.15f), s.litAlpha, kLitMetallic[row],
                                                   kLitRoughness[column], s.litBlend);
-                    litInstance(sphere, {-3.0f + float(column), float(row), 0.0f}, glm::vec3(1.0f), material, s.litBlend ? blended_ : lit_);
+                    (s.litBlend ? blended_ : lit_).push_back(rig.instance(sphere,
+                        {-3.0f + float(column), float(row), 0.0f}, glm::quat(1, 0, 0, 0), glm::vec3(1.0f), material));
                 }
         }
         const u32 backPlane = addLitMaterial(scene, "lit-back-plane", glm::vec3(LitBackPlaneAlbedo), 1.0f, 0.0f, 1.0f, false);
-        litInstance(mesh_, {0.0f, LitGridCameraY, LitBackPlaneZ}, {LitBackPlaneWidth, LitBackPlaneHeight, 1.0f}, backPlane, lit_);
+        lit_.push_back(rig.instance(mesh_, {0.0f, LitGridCameraY, LitBackPlaneZ}, glm::quat(1, 0, 0, 0),
+                                    {LitBackPlaneWidth, LitBackPlaneHeight, 1.0f}, backPlane));
         litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(-0.8f, 0.35f, -0.3f))), glm::vec3(1.0f), 3.0f, 10.0f,
                  0.0f, 0.7854f);
         litLight(LightType::Point, {-2.0f, 2.0f, 3.0f}, identity, {1.0f, 0.8f, 0.6f}, 20.0f, 12.0f, 0.0f, 0.7854f);
@@ -2146,7 +2063,8 @@ void TransparencyValidation::setupLit(const RigScene& rig) {
                  glm::radians(30.0f));
     } else {
         const u32 pane = addLitMaterial(scene, "lit-pane", glm::vec3(LitPaneAlbedo), 1.0f, 0.0f, LitPaneRoughness, true);
-        litInstance(mesh_, {0.0f, LitPaneY, 0.0f}, {LitPaneSide, LitPaneSide, 1.0f}, pane, blended_);
+        blended_.push_back(rig.instance(mesh_, {0.0f, LitPaneY, 0.0f}, glm::quat(1, 0, 0, 0),
+                                        {LitPaneSide, LitPaneSide, 1.0f}, pane));
         for (u32 k = 0; k < s.litLights; ++k)
             litLight(LightType::Point, {(k % 2 == 1 ? -1.0f : 1.0f) * 0.3f * float(k + 1), LitPaneY, 1.0f}, identity,
                      {kLitHue[k][0], kLitHue[k][1], kLitHue[k][2]}, LitLimitIntensity, LitLimitRange, 0.0f, 0.7854f);
@@ -2166,19 +2084,22 @@ void TransparencyValidation::setupCost(const RigScene& rig) {
     const float midZ  = 0.5f * (BackdropZ + CostFloorNearZ);
     const float wallY = 0.5f * CostWallHeight;
     backdrop_.reserve(4);
-    backdrop_.push_back(rig.instance({0.0f, 0.0f, midZ}, up, {2.0f * CostRoomHalfWidth, depth, 1.0f}, room));
-    backdrop_.push_back(rig.instance({0.0f, wallY, BackdropZ}, identity, {2.0f * CostRoomHalfWidth, CostWallHeight, 1.0f}, room));
-    backdrop_.push_back(rig.instance({-CostRoomHalfWidth, wallY, midZ}, glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
-                                 {depth, CostWallHeight, 1.0f}, room));
-    backdrop_.push_back(rig.instance({CostRoomHalfWidth, wallY, midZ}, glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
-                                 {depth, CostWallHeight, 1.0f}, room));
+    backdrop_.push_back(rig.instance(mesh_, {0.0f, 0.0f, midZ}, up, {2.0f * CostRoomHalfWidth, depth, 1.0f}, room));
+    backdrop_.push_back(rig.instance(mesh_, {0.0f, wallY, BackdropZ}, identity,
+                                     {2.0f * CostRoomHalfWidth, CostWallHeight, 1.0f}, room));
+    backdrop_.push_back(rig.instance(mesh_, {-CostRoomHalfWidth, wallY, midZ},
+                                     glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                     {depth, CostWallHeight, 1.0f}, room));
+    backdrop_.push_back(rig.instance(mesh_, {CostRoomHalfWidth, wallY, midZ},
+                                     glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                     {depth, CostWallHeight, 1.0f}, room));
     if (!s.bg) {
         const std::span<const CostRect> rects = costPaneRects(s.cost);
         if (!rects.empty()) {
             const u32 pane = addLitMaterial(scene, "cost-pane", glm::vec3(CostPaneAlbedo), CostPaneAlpha, 0.0f, CostPaneRoughness, true);
             for (const CostRect& rect : rects) {
                 const WorldRect r = costQuadRect(rect.x0, rect.y0, rect.x1, rect.y1, rect.distance);
-                blended_.push_back(rig.instance(r.centre, identity, {r.size.x, r.size.y, 1.0f}, pane));
+                blended_.push_back(rig.instance(mesh_, r.centre, identity, {r.size.x, r.size.y, 1.0f}, pane));
             }
         }
         if (s.cost == CostGlassPane) {
@@ -2187,21 +2108,8 @@ void TransparencyValidation::setupCost(const RigScene& rig) {
             MeshData glass = unitQuad();
             for (glm::vec3& p : glass.positions) p = glm::vec3(p.x * r.size.x, p.y * r.size.y, 0.0f);
             const u32 glassMesh = scene.uploadMesh(glass.positions, glass.normals, glass.tangents, glass.uvs, glass.indices);
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = r.centre;
-            transform.rotation = identity;
-            transform.scale    = glm::vec3(1.0f);
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle    = glassMesh;
-            mi.materialIndex = addCostGlass(scene, s.costVolume);
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            lit_.push_back(e);
+            lit_.push_back(rig.instance(glassMesh, r.centre, identity, glm::vec3(1.0f),
+                                        addCostGlass(scene, s.costVolume)));
         }
         if (s.cost == CostParticles) {
             for (const ParticleRigEmitter& emitter : costEmitters(s.costBigPool)) {
@@ -2241,21 +2149,9 @@ void TransparencyValidation::setupActivation(const RigScene& rig) {
     spheres_.reserve(static_cast<size_t>(ActivationColumns) * ActivationRows);
     for (u32 row = 0; row < ActivationRows; ++row)
         for (u32 column = 0; column < ActivationColumns; ++column) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = {ActivationGridX0 + float(column) * ActivationSpacing, ActivationGridY0 + float(row) * ActivationSpacing, ActivationSphereZ};
-            transform.rotation = identity;
-            transform.scale    = glm::vec3(1.0f);
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle    = sphere;
-            mi.materialIndex = sphereMaterial;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            spheres_.push_back(e);
+            const glm::vec3 position{ActivationGridX0 + float(column) * ActivationSpacing,
+                                     ActivationGridY0 + float(row) * ActivationSpacing, ActivationSphereZ};
+            spheres_.push_back(rig.instance(sphere, position, identity, glm::vec3(1.0f), sphereMaterial));
         }
     if (s.activationGrow) { // F16 closure (OIT5, second review 1(e)): the small opaque spheres, each with its entity material
         growMesh_ = sphere;
@@ -2266,7 +2162,8 @@ void TransparencyValidation::setupActivation(const RigScene& rig) {
         addLitMaterial(scene, "activation-declared", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, 0.0f,
                        ActivationPaneRoughness, true); // never referenced
     if (s.activation == ActivationToggle && s.state != "absent") {
-        pane_ = rig.instance({0.0f, ActivationCameraY, 0.0f}, identity, {ActivationPaneWidth, ActivationPaneHeight, 1.0f}, 0);
+        pane_ = rig.instance(mesh_, {0.0f, ActivationCameraY, 0.0f}, identity,
+                             {ActivationPaneWidth, ActivationPaneHeight, 1.0f}, 0);
         MaterialComponent material;
         material.baseColorFactor = glm::vec4(ActivationPaneR, ActivationPaneG, ActivationPaneB, ActivationPaneAlpha);
         material.metallicFactor  = 0.0f;
@@ -2278,7 +2175,8 @@ void TransparencyValidation::setupActivation(const RigScene& rig) {
     }
     if (s.activation == TinyQuad && !s.bg) {
         const u32 quadMaterial = addLibraryMaterial(scene, "tiny-quad", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, false, true);
-        quad_ = rig.instance({0.0f, ActivationCameraY, 0.0f}, identity, {TinyQuadSize, TinyQuadSize, 1.0f}, quadMaterial);
+        quad_ = rig.instance(mesh_, {0.0f, ActivationCameraY, 0.0f}, identity, {TinyQuadSize, TinyQuadSize, 1.0f},
+                             quadMaterial);
     }
     sun_ = ecs.createEntity();
     TransformComponent sunTransform;
@@ -2299,23 +2197,6 @@ void TransparencyValidation::setupCull(const RigScene& rig) {
     const TransparencyScenarioSpec& s = spec_;
     // F16 ticket 19: the cull rigs.  The floor and the wall first, then (not with /bg=1) the primitives in the ticket's order and, for
     // cull-lit-*, the sun and the point light (a light entity takes no SceneStore slot).
-    auto place = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
-        const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.position = position;
-        transform.rotation = rotation;
-        transform.scale    = scale;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-        MeshInstanceComponent mi;
-        mi.meshHandle    = mesh;
-        mi.materialIndex = material;
-        mi.setVisible(true);
-        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-        mi.setStatic(true);
-        ecs.addComponent(e, MeshInstanceComponent(mi));
-        into.push_back(e);
-    };
     auto light = [&](LightType type, glm::vec3 position, glm::quat rotation, float intensity, float range) {
         const EntityID e = ecs.createEntity();
         TransformComponent transform;
@@ -2335,15 +2216,18 @@ void TransparencyValidation::setupCull(const RigScene& rig) {
     const glm::quat up   = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
     const glm::quat away = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));    // the unit quad facing -Z
     auto placeQuad = [&](const CullQuad& q, u32 material) {
-        place(mesh_, q.centre, q.facesCamera ? identity : away, {q.mirrored ? -q.side : q.side, q.side, 1.0f}, material, cullPrimitives_);
+        cullPrimitives_.push_back(rig.instance(mesh_, q.centre, q.facesCamera ? identity : away,
+                                               {q.mirrored ? -q.side : q.side, q.side, 1.0f}, material));
     };
     const bool lit = s.cull == TransparencyScenarioSpec::Cull::Lit;
     const u32 floorMaterial = lit ? addLitMaterial(scene, "cull-floor", glm::vec3(CullFloorColour), 1.0f, 0.0f, 1.0f, false)
                                   : addLibraryMaterial(scene, "cull-floor", glm::vec3(CullFloorColour), 1.0f, false, false);
     const u32 wallMaterial  = lit ? addLitMaterial(scene, "cull-wall", glm::vec3(CullWallColour), 1.0f, 0.0f, 1.0f, false)
                                   : addLibraryMaterial(scene, "cull-wall", glm::vec3(CullWallColour), 1.0f, false, false);
-    place(mesh_, {0.0f, 0.0f, 0.0f}, up, {CullFloorSide, CullFloorSide, 1.0f}, floorMaterial, cullScenery_);
-    place(mesh_, {0.0f, 0.5f * CullWallHeight, CullWallZ}, identity, {CullWallWidth, CullWallHeight, 1.0f}, wallMaterial, cullScenery_);
+    cullScenery_.push_back(rig.instance(mesh_, {0.0f, 0.0f, 0.0f}, up, {CullFloorSide, CullFloorSide, 1.0f},
+                                        floorMaterial));
+    cullScenery_.push_back(rig.instance(mesh_, {0.0f, 0.5f * CullWallHeight, CullWallZ}, identity,
+                                        {CullWallWidth, CullWallHeight, 1.0f}, wallMaterial));
     if (s.bg) return;
     if (s.cull == TransparencyScenarioSpec::Cull::Classes) {
         const std::array<CullQuad, 8> quads = cullClassQuads();
@@ -2356,8 +2240,8 @@ void TransparencyValidation::setupCull(const RigScene& rig) {
             if (k == 6) { // the cube between Q6 and Q7
                 const glm::quat tilt = glm::angleAxis(glm::radians(CullCubeYaw), glm::vec3(0.0f, 1.0f, 0.0f)) *
                                        glm::angleAxis(glm::radians(CullCubePitch), glm::vec3(1.0f, 0.0f, 0.0f));
-                place(cube, {0.0f, CullCubeY, 0.0f}, tilt, glm::vec3(1.0f),
-                      addPaneMaterial(scene, "cull-cube", glm::vec3(CullCubeColour), CullAlpha, true), cullPrimitives_);
+                const u32 glass = addPaneMaterial(scene, "cull-cube", glm::vec3(CullCubeColour), CullAlpha, true);
+                cullPrimitives_.push_back(rig.instance(cube, {0.0f, CullCubeY, 0.0f}, tilt, glm::vec3(1.0f), glass));
             }
             std::string name = "cull-q";
             name += std::to_string(k + 1);
@@ -2381,9 +2265,12 @@ void TransparencyValidation::setupCull(const RigScene& rig) {
                                        : INVALID_TEXTURE_INDEX;
     const u32 single   = addCullLitMaterial(scene, "cull-lit-single", false, s.cullLitBlend, normal);
     const u32 twoSided = addCullLitMaterial(scene, "cull-lit-double", true, s.cullLitBlend, normal);
-    place(mesh_, {-2.0f, CullQuadY, 0.0f}, identity, {CullLitSide, CullLitSide, 1.0f}, single, cullPrimitives_);
-    place(mesh_, {0.0f, CullQuadY, 0.0f}, identity, {-CullLitSide, CullLitSide, 1.0f}, single, cullPrimitives_);
-    place(mesh_, {2.0f, CullQuadY, 0.0f}, away, {CullLitSide, CullLitSide, 1.0f}, twoSided, cullPrimitives_);
+    cullPrimitives_.push_back(rig.instance(mesh_, {-2.0f, CullQuadY, 0.0f}, identity, {CullLitSide, CullLitSide, 1.0f},
+                                           single));
+    cullPrimitives_.push_back(rig.instance(mesh_, {0.0f, CullQuadY, 0.0f}, identity, {-CullLitSide, CullLitSide, 1.0f},
+                                           single));
+    cullPrimitives_.push_back(rig.instance(mesh_, {2.0f, CullQuadY, 0.0f}, away, {CullLitSide, CullLitSide, 1.0f},
+                                           twoSided));
     light(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::vec3(CullLitSunX, CullLitSunY, CullLitSunZ)), CullLitSunIrradiance, 10.0f);
     light(LightType::Point, {CullLitPointX, CullLitPointY, CullLitPointZ}, identity, CullLitPointIntensity, CullLitPointRange);
 }
