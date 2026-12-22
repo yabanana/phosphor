@@ -132,23 +132,15 @@ if(Python3_Interpreter_FOUND)
     # F15.2 (ticket 21): the targeted archive update (synthetic corpora) and the committed archive against the generated plan.
     add_test(NAME f15_material_class_archive COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_material_class_archive.py)
     add_test(NAME f15_permutations_runner COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_f15_permutations.py)
+    add_test(NAME reference_test_gate COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_reference_test_gate.py)
     set_tests_properties(f15_material_class_archive PROPERTIES
         ENVIRONMENT "PHOSPHOR_CLASS_PLAN=${CMAKE_BINARY_DIR}/generated/pipeline/material_class_plan.json")
 endif()
 
-# F15.3: the Appendix B reference and its runner need numpy and Mitsuba, which
-# only exist in the local uv cache (offline).  The tests are registered only when
-# a configure-time probe can import both with exactly the command the tests use;
-# otherwise a skip message says so (a missing cache is not a test failure).
-find_program(UV_EXECUTABLE uv)
-set(F15_PYTHON_PROBE_RESULT 1)
-if(UV_EXECUTABLE)
-    execute_process(
-        COMMAND ${UV_EXECUTABLE} run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I -c "import mitsuba, numpy"
-        RESULT_VARIABLE F15_PYTHON_PROBE_RESULT
-        OUTPUT_QUIET ERROR_QUIET
-        TIMEOUT 180)
-endif()
+# F15.3: the Appendix B reference and its runner need numpy and Mitsuba.  The tests are
+# registered only when a configure-time probe can import both with exactly the command
+# the tests use; otherwise a skip message says so.
+include(${CMAKE_SOURCE_DIR}/cmake/ReferenceTests.cmake)
 if(UV_EXECUTABLE AND F15_PYTHON_PROBE_RESULT EQUAL 0)
     foreach(f15_test f15_reference f15_check aniso_table f15_transmission_reference f15_shadow_reference filter_pipeline_harvest sheen_table ms_table f15_ms f15_subsurface_profile f15_subsurface_lut f15_walk_clip_check f15_chess_check f15_emissive_bound_check f15_glass_receiver_check f15_layers)
         add_test(NAME ${f15_test}_python
