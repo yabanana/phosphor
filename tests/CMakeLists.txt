@@ -49,6 +49,7 @@ add_executable(phosphor_tests
     test_pipeline_script.cpp
     test_procedural.cpp
     test_render_graph.cpp
+    test_graph_hazards.cpp
     test_rt_proxy.cpp
     test_rt_proxy_transition.cpp
     test_rt_scene.cpp
