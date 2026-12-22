@@ -276,7 +276,7 @@ TEST_CASE("rf.90.trs_matrix_matches_update") {
     }
 }
 
-TEST_CASE("rf.90.light_follows_the_matrix") {
+TEST_CASE("rf.90b.light_from_the_matrix_alone") {
     ECS ecs;
     const EntityID e = ecs.createEntity();
     ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = {4.0f, 5.0f, 6.0f}}.matrix()});
