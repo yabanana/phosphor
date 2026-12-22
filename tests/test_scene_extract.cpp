@@ -315,6 +315,22 @@ TEST_CASE("rf.90.zero_scale_light_is_finite") {
     CHECK(direction == glm::vec3(0.0f, -1.0f, 0.0f));
 }
 
+TEST_CASE("rf.90.unsupported_lights_are_counted") {
+    ECS ecs;
+    const auto addLight = [&](const glm::mat4& local) {
+        const EntityID e = ecs.createEntity();
+        ecs.addComponent(e, TransformComponent{.worldMatrix = local});
+        ecs.addComponent(e, LightComponent{});
+        return e;
+    };
+    const EntityID valid = addLight(glm::mat4{1.0f});
+    ecs.addComponent(addLight(glm::mat4{1.0f}), HierarchyComponent{ecs.ref(valid)});
+    ecs.addComponent(addLight(glm::mat4{1.0f}), MotionComponent{});
+    addLight(Trs{.scale = glm::vec3(0.0f)}.matrix());
+
+    CHECK(unsupportedLights(ecs) == 3);
+}
+
 TEST_CASE("procedural materials start opaque and opt into alpha test") {
     MaterialComponent material;
     CHECK(material.alphaCutoff == 0.0f);

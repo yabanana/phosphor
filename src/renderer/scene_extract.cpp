@@ -86,6 +86,18 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
     }
 }
 
+u32 unsupportedLights(const ECS& ecs) {
+    const auto& transforms  = ecs.getArray<TransformComponent>();
+    const auto& hierarchies = ecs.getArray<HierarchyComponent>();
+    const auto& motions     = ecs.getArray<MotionComponent>();
+    u32 count = 0;
+    for (const EntityID entity : ecs.getArray<LightComponent>().entities()) {
+        const TransformComponent* xform = transforms.tryGet(entity);
+        if (hierarchies.has(entity) || motions.has(entity) || (xform && !lightDirection(xform->worldMatrix))) ++count;
+    }
+    return count;
+}
+
 bool selectTransparentLights(std::span<const GPULight> lights, glm::vec3 camera, u32 limit, u32 sunIn, bool dropSun,
                              std::vector<GPULight>& out, u32& sunOut) {
     out.clear();
