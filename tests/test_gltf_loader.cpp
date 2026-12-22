@@ -666,7 +666,9 @@ TEST_CASE("rf.11.uv_normalised") {
         quad.attributes()["TEXCOORD_0"] = quad.add<u16>({0, 65535, 65535, 65535, 65535, 0, 0, 0}, 5123, "VEC2", 4);
     }
     SUBCASE("unsigned byte") {
-        quad.attributes()["TEXCOORD_0"] = quad.add<u8>({0, 255, 255, 255, 255, 0, 0, 0}, 5121, "VEC2", 4);
+        quad.attributes()["TEXCOORD_0"] = quad.add<u8>({0,   255, 7, 7, 255, 255, 7, 7,
+                                                        255, 0,   7, 7, 0,   0,   7, 7}, 5121, "VEC2", 4);
+        quad.model["bufferViews"].back()["byteStride"] = 4;
     }
     quad.model["accessors"].back()["normalized"] = true;
     GpuScene scene;
@@ -723,6 +725,17 @@ TEST_CASE("rf.11.unreadable_stream") {
     }
     SUBCASE("past the end of the buffer") { position["count"] = 1000; }
     SUBCASE("a count whose size in bytes wraps") { position["count"] = (u64{1} << 62) + 1; }
+    SUBCASE("one element past the end of the buffer") {
+        quad.attributes()["POSITION"] = quad.add<float>({-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0}, 5126, "VEC3", 5);
+    }
+    SUBCASE("a start past the end of the buffer") { position["byteOffset"] = quad.bytes.size() + 4; }
+    SUBCASE("an accessor index past the last") { quad.attributes()["POSITION"] = 99; }
+    SUBCASE("a negative accessor index") { quad.attributes()["POSITION"] = -1; }
+    SUBCASE("a buffer view over a missing buffer") { quad.model["bufferViews"][0]["buffer"] = 7; }
+    SUBCASE("an optional stream shorter than POSITION is ignored") {
+        quad.model["accessors"][1]["count"] = 3; // TEXCOORD_0
+        meshes = 1;
+    }
     SUBCASE("not float") { position["componentType"] = 5123; }
     SUBCASE("an unreadable optional stream is only ignored") {
         quad.model["accessors"][1]["componentType"] = 5123; // TEXCOORD_0, integers that are not marked normalised

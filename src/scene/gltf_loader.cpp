@@ -121,23 +121,6 @@ static std::vector<Vec> readFloats(const tinygltf::Model& model, int accessorIdx
     return out;
 }
 
-/// An optional vertex stream: empty when the attribute is absent and, with a warning, when it cannot be used.
-template <typename Vec>
-static std::vector<Vec> readOptional(const tinygltf::Model& model, const tinygltf::Mesh& mesh,
-                                     const tinygltf::Primitive& primitive, const std::string& name, u32 vertexCount,
-                                     Integers integers, int minComponents = Vec::length()) {
-    const auto attribute = primitive.attributes.find(name);
-    if (attribute == primitive.attributes.end()) return {};
-    std::string problem;
-    auto values = readFloats<Vec>(model, attribute->second, integers, problem, minComponents);
-    if (problem.empty() && values.size() != vertexCount) problem = "vertex count differs from POSITION";
-    if (!problem.empty()) {
-        LOG_WARN("Mesh '%s': %s ignored (%s)", mesh.name.c_str(), name.c_str(), problem.c_str());
-        return {};
-    }
-    return values;
-}
-
 /// The indices of a primitive, all below `vertexCount`.  Empty, with the reason, otherwise.
 static std::vector<u32> readIndices(const tinygltf::Model& model, int accessorIdx, u32 vertexCount,
                                     std::string& problem) {
@@ -429,7 +412,6 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
     // Read the primitive into local streams (indices local to it), fill
     // what glTF allows to omit, then append to the mesh.
     GeometryStreams geom;
-    bool hasNormals = false, hasTangents = false, hasUVs = false;
 
     // Positions (required)
     {
@@ -465,18 +447,31 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
     }
     if (geom.indices.empty()) return INVALID_MESH_HANDLE;
 
+    // Fills an optional vertex stream.  False, with `out` untouched, when the attribute is absent or unusable.
+    const auto readOptional = [&]<typename Vec>(const std::string& name, std::vector<Vec>& out, Integers integers,
+                                                int minComponents = Vec::length()) {
+        const auto attribute = prim.attributes.find(name);
+        if (attribute == prim.attributes.end()) return false;
+        std::string problem;
+        auto values = readFloats<Vec>(model, attribute->second, integers, problem, minComponents);
+        if (problem.empty() && values.size() != vertexCount) problem = "vertex count differs from POSITION";
+        if (!problem.empty()) {
+            LOG_WARN("Mesh '%s': %s ignored (%s)", mesh.name.c_str(), name.c_str(), problem.c_str());
+            return false;
+        }
+        out = std::move(values);
+        return true;
+    };
+
     // Normals (optional: flat normals are generated, as the spec requires)
-    geom.normals = readOptional<glm::vec3>(model, mesh, prim, "NORMAL", vertexCount, Integers::Refused);
-    hasNormals = !geom.normals.empty();
+    const bool hasNormals = readOptional("NORMAL", geom.normals, Integers::Refused);
     // Tangents (optional: MikkTSpace, as the spec recommends)
-    geom.tangents = readOptional<glm::vec4>(model, mesh, prim, "TANGENT", vertexCount, Integers::Refused);
-    hasTangents = !geom.tangents.empty();
+    const bool hasTangents = readOptional("TANGENT", geom.tangents, Integers::Refused);
     // UVs (optional)
-    geom.uvs = readOptional<glm::vec2>(model, mesh, prim, "TEXCOORD_0", vertexCount, Integers::Normalised);
-    hasUVs = !geom.uvs.empty();
+    bool hasUVs = readOptional("TEXCOORD_0", geom.uvs, Integers::Normalised);
     if (!hasUVs) geom.uvs.assign(vertexCount, glm::vec2{0.0f});
     // COLOR_0, VEC3 or VEC4: base colour = factor x texture x COLOR_0.  Higher sets are ignored, like extra UV sets.
-    geom.colors = readOptional<glm::vec4>(model, mesh, prim, "COLOR_0", vertexCount, Integers::Normalised, 3);
+    readOptional("COLOR_0", geom.colors, Integers::Normalised, 3);
 
     // KHR_texture_transform and texCoord (F15.1 ticket 22).  The engine has ONE UV stream per mesh (UV0), so the UV set that every
     // texture of the primitive's material samples (glTF texCoord, usually 0) is copied into UV0 when it is another one; a material
@@ -487,11 +482,7 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
         const auto analysis = analyzeTextureTransforms(parsedMaterial(model, prim.material).description);
         if (analysis.status != TextureTransformStatus::Unsupported && analysis.uvSet != 0) {
             const std::string name = "TEXCOORD_" + std::to_string(analysis.uvSet);
-            auto set = readOptional<glm::vec2>(model, mesh, prim, name, vertexCount, Integers::Normalised);
-            if (!set.empty()) {
-                geom.uvs = std::move(set);
-                hasUVs   = true;
-            }
+            if (readOptional(name, geom.uvs, Integers::Normalised)) hasUVs = true;
         }
         if (hasUVs && analysis.status == TextureTransformStatus::Uniform) {
             bakeUvTransform(analysis.transform, geom.uvs);
