@@ -81,6 +81,8 @@ public:
     /// reconstruction; prints the LOBE-GUIDE line; false = FAIL.
     /// With --debug-lobe-guide-dump FILE also FILE.surfaces: the frame's DI surfaces (F16 ticket 38a).
     [[nodiscard]] bool checkLobeGuide(u32 slot, const SceneStore& store) const;
+    /// Check frames that reached a verdict; a skipped one does not count.
+    [[nodiscard]] u64 lobeGuideChecks() const;
     /// F16 ticket 38a: the "Guide capture signal" texture (RGBA32Float, render extent) of --capture-linear-signal guide-* (ids 16-19);
     /// invalid when no guide capture is configured.
     [[nodiscard]] rg::TextureRef guideCapture() const;

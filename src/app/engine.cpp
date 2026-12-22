@@ -1275,7 +1275,8 @@ void Engine::finishBenchmark() {
     requireSelfCheck("rt", options_.debugRt > 0, rtChecks_);
     requireSelfCheck("lighting", options_.debugLighting > 0, lightingChecks_);
     requireSelfCheck("visibility", options_.debugVisibility, visibility_ ? visibility_->checkCount() : 0);
-    requireSelfCheck("lobe-guide", options_.debugLobeGuide > 0, lobeGuideChecks_);
+    requireSelfCheck("lobe-guide", options_.debugLobeGuide > 0,
+                     directLighting_ ? directLighting_->lobeGuideChecks() : 0);
     requireSelfCheck("particles", options_.debugParticles > 0, particles_ ? particles_->checks() : 0);
     requireSelfCheck("decals", options_.debugDecals > 0, decals_ ? decals_->totals().checks : 0);
     if (!trace_.switches().empty() || !options_.frameTracePath.empty()) {
@@ -2302,7 +2303,6 @@ bool Engine::frame(float dt) {
         // F15.1 (ticket 06): the guide and the DI surfaces of this frame against their CPU reconstruction.
         PH_ZONE("Lobe guide check");
         context_->waitIdle();
-        ++lobeGuideChecks_;
         if (!directLighting_->checkLobeGuide(frame.slot, *store_)) exitCode_ = 1;
     }
     if (rtCheckFrame && !checkRayTracing(frame.slot)) exitCode_ = 1;

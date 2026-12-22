@@ -356,7 +356,6 @@ private:
     std::unique_ptr<ReferenceSnapshot> referenceSnapshot_;
     std::unique_ptr<LinearCapture> linearCapture_;
     u32 lightingChecks_=0,lightingFailures_=0;
-    u32 lobeGuideChecks_ = 0;
     std::unique_ptr<PostProcessor> post_;
     u64 sceneEpoch_ = 0;
     float dynamicScale_ = 1.0f;
