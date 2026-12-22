@@ -10,6 +10,7 @@ add_executable(phosphor_tests
     test_aliasing.cpp
     test_barrier_plan.cpp
     test_bench_report.cpp
+    test_bsdf_energy.cpp
     test_compile_queue.cpp
     test_corpus_rig.cpp
     test_chess_fixture.cpp
@@ -102,6 +103,10 @@ add_executable(phosphor_tests
     test_worker_pool.cpp
 )
 target_link_libraries(phosphor_tests PRIVATE phosphor_core doctest::doctest)
+# test_bsdf_energy.cpp runs shader headers on the CPU against a scalar metal_stdlib that no other source may see.
+set_source_files_properties(test_bsdf_energy.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/msl;${CMAKE_SOURCE_DIR}/shaders"
+    COMPILE_OPTIONS -ffp-contract=off)
 # test_pipeline_script.cpp reads the committed shaders/pipelines.mtl4-json.
 target_compile_definitions(phosphor_tests PRIVATE PHOSPHOR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # F15.2: test_material_classes.cpp runs the generator and compares with the build's generated table.
