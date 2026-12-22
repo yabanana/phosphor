@@ -746,9 +746,8 @@ kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
         const float3 v=input.read(uint2(n)).xyz;
         sum+=v*w; weight+=w; lo=min(lo,v); hi=max(hi,v);
     }
-    // F16.46 (closure attempt 7, WP EXCL, D11): a weighted mean lies in [min, max] of its samples, but the fast-maths division
-    // may leave that range by an ulp and the RGBA16Float write truncates, so an all-one neighbourhood read 1 - 2^-11.
-    // Only the CSM chain: the RT chain's lit pixels keep the fast-maths result they always had (the corpus C0 / C1 identity gates are byte exact).
+    // A weighted mean lies in [min, max] of its samples, but the fast-maths division may leave that range by an ulp and the
+    // RGBA16Float write truncates, so an all-one neighbourhood can read 1 - 2^-11.
     const float3 mean=sum/weight;
     output.write(float4((p.flags&SHADOW_FLAG_CSM)?clamp(mean,lo,hi):mean,center.w),pixel);
 }

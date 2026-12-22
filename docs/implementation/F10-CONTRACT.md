@@ -99,11 +99,14 @@ seed includes pixel, frame, view and light ID; F11's defined stochastic source
 can replace this stream only with corresponding quality evidence.
 
 The temporal pass reprojects the CURRENT world point using the PREVIOUS
-jittered VP, then validates slot/generation, view, light ID/revision, combined
+UNJITTERED VP (the jittered one moves the nearest previous pixel by the jitter
+difference, and the accumulated mean drifts by several pixels), then validates slot/generation, view, light ID/revision, combined
 caster/material scene revision, normal and distance from the current surface
 plane: the stored point must lie within 2 cm of it. Lateral distance does not
 count, because the stored point lies anywhere inside the previous pixel, whose
-footprint grows with view distance. It stores visibility and second moment with
+footprint grows with view distance. The history read is the nearest previous
+pixel: without jitter, a camera motion below one pixel per frame is not
+followed and a shadow edge can trail by several pixels. It stores visibility and second moment with
 bounded sample count. The 3×3 spatial filter weighs its neighbours by the same
 plane distance, reads temporal output and does not write its result into temporal
 history. This avoids recursively expanding blur. Camera cuts, resize, light
