@@ -47,6 +47,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_check as fc  # noqa: E402
 import f15_export_manifests as ext  # noqa: E402
+import pfm  # noqa: E402
 
 MANIFEST_DIR = REPO / "shaders/material_classes"
 LOCK = pathlib.Path("/tmp/phosphor-gpu-verification.lock")
@@ -158,16 +159,6 @@ def run(cmd, log, timeout):
     return text
 
 
-def read_pfm(path):
-    data = pathlib.Path(path).read_bytes()
-    header = data.split(b"\n", 3)
-    if header[0] not in (b"PF", b"Pf"):
-        raise ValueError(f"{path}: not a PFM")
-    width, height = map(int, header[1].split())
-    channels = 3 if header[0] == b"PF" else 1
-    return width, height, channels, data[sum(len(h) + 1 for h in header[:3]):]
-
-
 def ordered(value):
     """Float bit pattern as a monotonic integer (units in the last place are differences of these)."""
     return value if value >= 0 else -(value & 0x7FFFFFFF)
@@ -177,26 +168,24 @@ def compare_pfm(a, b):
     """Bitwise differing pixels, total pixels, max ULP and max relative difference of two PFM captures (a size mismatch: everything)."""
     import array
     import struct
-    wa, ha, ca, da = read_pfm(a)
-    wb, hb, cb, db = read_pfm(b)
-    if (wa, ha, ca) != (wb, hb, cb):
+    wa, ha, va = pfm.read(a)
+    wb, hb, vb = pfm.read(b)
+    if (wa, ha) != (wb, hb):
         return {"pixels": wa * ha, "bitwise": wa * ha, "max_ulp": 1 << 30, "max_rel": float("inf")}
-    if da == db:
+    if va.tobytes() == vb.tobytes():
         return {"pixels": wa * ha, "bitwise": 0, "max_ulp": 0, "max_rel": 0.0}
-    fa, fb = array.array("I"), array.array("I")
-    fa.frombytes(da)
-    fb.frombytes(db)
+    fa, fb = array.array("I", va.tobytes()), array.array("I", vb.tobytes())
     bitwise, max_ulp, max_rel = 0, 0, 0.0
-    for i in range(0, len(fa), ca):
-        if fa[i:i + ca] == fb[i:i + ca]:
+    for i in range(0, len(fa), 3):
+        if fa[i:i + 3] == fb[i:i + 3]:
             continue
         bitwise += 1
-        for k in range(ca):
+        for k in range(3):
             if fa[i + k] == fb[i + k]:
                 continue
             ua, ub = struct.unpack("<i", struct.pack("<I", fa[i + k]))[0], struct.unpack("<i", struct.pack("<I", fb[i + k]))[0]
             max_ulp = max(max_ulp, abs(ordered(ua) - ordered(ub)))
-            x, y = struct.unpack("<f", struct.pack("<I", fa[i + k]))[0], struct.unpack("<f", struct.pack("<I", fb[i + k]))[0]
+            x, y = va[i + k], vb[i + k]
             max_rel = max(max_rel, abs(x - y) / max(abs(x), abs(y), 1e-30))
     return {"pixels": wa * ha, "bitwise": bitwise, "max_ulp": max_ulp, "max_rel": max_rel}
 
