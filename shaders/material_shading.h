@@ -180,9 +180,79 @@ struct LayerRasterOnSamples {
 };
 #include "layer_resolve.h"
 
-// One block owner's blendable feature values: a layer's material at uv * uvScale or the stack's own record at uv.  The expressions are
-// those of the single-material path of shadeSurface, so a weight vector e_j reproduces layer j bit for bit.  `present` says which blocks the
-// owner really carries (the thin subsurface only in its thin mode).
+// The texture decode of each lobe block, for a single material and for every owner of a block of a stack.
+struct SpecularInputs {
+    float weight;
+    float3 color;
+};
+static SpecularInputs specularOf(GPUMaterialExt0 e0, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const float weight = e0.specularFactor * float(sampleSlot(textures, e0.specularTex, TT_SLOT_SPECULAR, xf, uv, half4(1.0h), dx, dy).a);
+    const float3 color = float3(e0.specularColor[0], e0.specularColor[1], e0.specularColor[2]) *
+                         float3(sampleSlot(textures, e0.specularColorTex, TT_SLOT_SPECULAR_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+    return {weight, color};
+}
+// Factor and roughness; the normal needs the caller's tangent frame (coatNormalTexel).
+static CoatParams coatOf(GPUMaterialExt0 e0, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const float factor =
+        saturate(e0.clearcoatFactor * float(sampleSlot(textures, e0.clearcoatFactorTex, TT_SLOT_COAT, xf, uv, half4(1.0h), dx, dy).r));
+    const float roughness =
+        clamp(e0.clearcoatRoughness *
+                  float(sampleSlot(textures, e0.clearcoatRoughnessTex, TT_SLOT_COAT_ROUGHNESS, xf, uv, half4(1.0h), dx, dy).g),
+              0.04f, 1.0f);
+    return {factor, roughness, float3(0.0f)};
+}
+// The tangent-space coat normal, before the slot's transform.
+static float3 coatNormalTexel(GPUMaterialExt0 e0, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const half4 texel =
+        sampleSlot(textures, e0.clearcoatNormalTex, TT_SLOT_COAT_NORMAL, xf, uv, half4(0.5h, 0.5h, 1.0h, 1.0h), dx, dy);
+    float3 cn = float3(texel.xyz) * 2.0 - 1.0;
+    cn.xy *= e0.clearcoatNormalScale;
+    return cn;
+}
+static SheenParams sheenOf(GPUMaterialExt0 e0, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const float3 color = float3(e0.sheenColor[0], e0.sheenColor[1], e0.sheenColor[2]) *
+                         float3(sampleSlot(textures, e0.sheenColorTex, TT_SLOT_SHEEN_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+    const float roughness = bsdfSheenRoughness(
+        e0.sheenRoughness * float(sampleSlot(textures, e0.sheenRoughnessTex, TT_SLOT_SHEEN_ROUGHNESS, xf, uv, half4(1.0h), dx, dy).a));
+    return {color, roughness};
+}
+// xy: the unit lobe direction in the tangent frame (texture direction rotated by anisotropyRotation), before the slot's transform; z: strength.
+static float3 anisotropyOf(GPUMaterialExt1 e1, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    const float4 at = float4(sampleSlot(textures, e1.anisotropyTex, TT_SLOT_ANISOTROPY, xf, uv, half4(1.0h, 0.5h, 1.0h, 1.0h), dx, dy));
+    float2 d = at.xy * 2.0f - 1.0f;
+    const float dl = length(d);
+    d = dl > 1e-6f ? d / dl : float2(1.0f, 0.0f);
+    const float cs = cos(e1.anisotropyRotation), sn = sin(e1.anisotropyRotation);
+    return float3(cs * d.x - sn * d.y, sn * d.x + cs * d.y, saturate(e1.anisotropyStrength * at.z));
+}
+// Thickness = mix(min, max, texture.g) (the maximum without a texture: min (1 - t) + max t is exact at t = 1); thickness 0, which
+// the specification leaves open, disables the film (strength 0 = the base model).
+static BsdfIrid iridescenceOf(GPUMaterialExt1 e1, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    BsdfIrid irid = bsdfIridNone();
+    const float t = float(
+        sampleSlot(textures, e1.iridescenceThicknessTex, TT_SLOT_IRIDESCENCE_THICKNESS, xf, uv, half4(1.0h), dx, dy).g);
+    irid.thickness = e1.iridescenceThicknessMin * (1.0f - t) + e1.iridescenceThicknessMax * t;
+    irid.ior = e1.iridescenceIor;
+    irid.strength =
+        irid.thickness > 0.0f
+            ? saturate(e1.iridescenceFactor *
+                       float(sampleSlot(textures, e1.iridescenceFactorTex, TT_SLOT_IRIDESCENCE, xf, uv, half4(1.0h), dx, dy).r))
+            : 0.0f;
+    return irid;
+}
+// weight = saturate(w x texture.a), colour = color x texture.rgb (both modes).
+static BsdfThin subsurfaceOf(GPUMaterialExt2 e2, const device TextureHandle *textures, float2 uv, float2 dx, float2 dy, TexXf xf) {
+    BsdfThin thin = bsdfThinNone();
+    thin.weight =
+        saturate(e2.weight * float(sampleSlot(textures, e2.weightTex, TT_SLOT_SUBSURFACE_WEIGHT, xf, uv, half4(1.0h), dx, dy).a));
+    thin.color = float3(e2.color[0], e2.color[1], e2.color[2]) *
+                 float3(sampleSlot(textures, e2.colorTex, TT_SLOT_SUBSURFACE_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+    return thin;
+}
+
+// One block owner's blendable feature values: a layer's material at uv * uvScale or the stack's own record at uv, decoded like the
+// single material's, so a weight vector e_j reproduces layer j bit for bit.  `present` says which blocks the owner really carries (the
+// thin subsurface only in its thin mode).
 constant uint kLayerBlendable = MATERIAL_FEATURE_SPECULAR_IOR | MATERIAL_FEATURE_CLEARCOAT | MATERIAL_FEATURE_SHEEN | MATERIAL_FEATURE_ANISOTROPY |
                                 MATERIAL_FEATURE_IRIDESCENCE | MATERIAL_FEATURE_SUBSURFACE;
 struct LayerFeatureSet {
@@ -231,57 +301,51 @@ static LayerFeatureSet layerFeaturesOf(uint bits, const device GPUMaterialExtRec
     if ((bits & (MATERIAL_FEATURE_SPECULAR_IOR | MATERIAL_FEATURE_CLEARCOAT | MATERIAL_FEATURE_SHEEN)) != 0u) {
         const GPUMaterialExt0 e0 = *reinterpret_cast<const device GPUMaterialExt0 *>(ext);
         if ((bits & MATERIAL_FEATURE_SPECULAR_IOR) != 0u) {
-            o.specWeight = e0.specularFactor * float(sampleSlot(textures, e0.specularTex, TT_SLOT_SPECULAR, xf, uv, half4(1.0h), dx, dy).a);
-            o.specColor = float3(e0.specularColor[0], e0.specularColor[1], e0.specularColor[2]) *
-                          float3(sampleSlot(textures, e0.specularColorTex, TT_SLOT_SPECULAR_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+            const SpecularInputs s = specularOf(e0, textures, uv, dx, dy, xf);
+            o.specWeight = s.weight;
+            o.specColor = s.color;
             o.ior = e0.ior;
             o.present |= MATERIAL_FEATURE_SPECULAR_IOR;
         }
         if ((bits & MATERIAL_FEATURE_CLEARCOAT) != 0u) {
-            o.coat = saturate(e0.clearcoatFactor * float(sampleSlot(textures, e0.clearcoatFactorTex, TT_SLOT_COAT, xf, uv, half4(1.0h), dx, dy).r));
-            o.coatRoughness = clamp(e0.clearcoatRoughness * float(sampleSlot(textures, e0.clearcoatRoughnessTex, TT_SLOT_COAT_ROUGHNESS, xf, uv, half4(1.0h), dx, dy).g), 0.04f, 1.0f);
+            const CoatParams coat = coatOf(e0, textures, uv, dx, dy, xf);
+            o.coat = coat.factor;
+            o.coatRoughness = coat.roughness;
             if (e0.clearcoatNormalTex != INVALID_TEXTURE_INDEX) {
-                float3 cn = float3(sampleSlot(textures, e0.clearcoatNormalTex, TT_SLOT_COAT_NORMAL, xf, uv, half4(0.5h, 0.5h, 1.0h, 1.0h), dx, dy).xyz) * 2.0 - 1.0;
-                cn.xy *= e0.clearcoatNormalScale;
-                o.coatTn = texXfRotate(xf, TT_SLOT_COAT_NORMAL, cn);
+                o.coatTn = texXfRotate(xf, TT_SLOT_COAT_NORMAL, coatNormalTexel(e0, textures, uv, dx, dy, xf));
                 o.coatHasNormal = true;
             }
             o.present |= MATERIAL_FEATURE_CLEARCOAT;
         }
         if ((bits & MATERIAL_FEATURE_SHEEN) != 0u) {
-            o.sheenColor = float3(e0.sheenColor[0], e0.sheenColor[1], e0.sheenColor[2]) * float3(sampleSlot(textures, e0.sheenColorTex, TT_SLOT_SHEEN_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
-            o.sheenRoughness = bsdfSheenRoughness(e0.sheenRoughness * float(sampleSlot(textures, e0.sheenRoughnessTex, TT_SLOT_SHEEN_ROUGHNESS, xf, uv, half4(1.0h), dx, dy).a));
+            const SheenParams sheen = sheenOf(e0, textures, uv, dx, dy, xf);
+            o.sheenColor = sheen.color;
+            o.sheenRoughness = sheen.roughness;
             o.present |= MATERIAL_FEATURE_SHEEN;
         }
     }
     if ((bits & (MATERIAL_FEATURE_ANISOTROPY | MATERIAL_FEATURE_IRIDESCENCE)) != 0u) {
         const GPUMaterialExt1 e1 = *reinterpret_cast<const device GPUMaterialExt1 *>(ext + 1u);
         if ((bits & MATERIAL_FEATURE_ANISOTROPY) != 0u) {
-            const float4 at = float4(sampleSlot(textures, e1.anisotropyTex, TT_SLOT_ANISOTROPY, xf, uv, half4(1.0h, 0.5h, 1.0h, 1.0h), dx, dy));
-            float2 d = at.xy * 2.0f - 1.0f;
-            const float dl = length(d);
-            d = dl > 1e-6f ? d / dl : float2(1.0f, 0.0f);
-            const float cs = cos(e1.anisotropyRotation), sn = sin(e1.anisotropyRotation);
-            o.anisoDir = float2(cs * d.x - sn * d.y, sn * d.x + cs * d.y);
-            o.anisoDir = texXfRotate(xf, TT_SLOT_ANISOTROPY, float3(o.anisoDir, 0.0f)).xy;
-            o.anisoStrength = saturate(e1.anisotropyStrength * at.z);
+            const float3 an = anisotropyOf(e1, textures, uv, dx, dy, xf);
+            o.anisoDir = texXfRotate(xf, TT_SLOT_ANISOTROPY, float3(an.xy, 0.0f)).xy;
+            o.anisoStrength = an.z;
             o.present |= MATERIAL_FEATURE_ANISOTROPY;
         }
         if ((bits & MATERIAL_FEATURE_IRIDESCENCE) != 0u) {
-            const float t = float(sampleSlot(textures, e1.iridescenceThicknessTex, TT_SLOT_IRIDESCENCE_THICKNESS, xf, uv, half4(1.0h), dx, dy).g);
-            o.iridThickness = e1.iridescenceThicknessMin * (1.0f - t) + e1.iridescenceThicknessMax * t;
-            o.iridIor = e1.iridescenceIor;
-            o.iridStrength = o.iridThickness > 0.0f
-                                 ? saturate(e1.iridescenceFactor * float(sampleSlot(textures, e1.iridescenceFactorTex, TT_SLOT_IRIDESCENCE, xf, uv, half4(1.0h), dx, dy).r))
-                                 : 0.0f;
+            const BsdfIrid irid = iridescenceOf(e1, textures, uv, dx, dy, xf);
+            o.iridThickness = irid.thickness;
+            o.iridIor = irid.ior;
+            o.iridStrength = irid.strength;
             o.present |= MATERIAL_FEATURE_IRIDESCENCE;
         }
     }
     if ((bits & MATERIAL_FEATURE_SUBSURFACE) != 0u) {
         const GPUMaterialExt2 e2 = *reinterpret_cast<const device GPUMaterialExt2 *>(ext + 2u);
         if (e2.mode == 0u) { // the volumetric mode is a screen-space diffusion pass: not blendable
-            o.thinWeight = saturate(e2.weight * float(sampleSlot(textures, e2.weightTex, TT_SLOT_SUBSURFACE_WEIGHT, xf, uv, half4(1.0h), dx, dy).a));
-            o.thinColor = float3(e2.color[0], e2.color[1], e2.color[2]) * float3(sampleSlot(textures, e2.colorTex, TT_SLOT_SUBSURFACE_COLOR, xf, uv, half4(1.0h), dx, dy).rgb);
+            const BsdfThin thin = subsurfaceOf(e2, textures, uv, dx, dy, xf);
+            o.thinWeight = thin.weight;
+            o.thinColor = thin.color;
             o.present |= MATERIAL_FEATURE_SUBSURFACE;
         }
     }
@@ -509,7 +573,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         // The stack's own coat finish (no layer carries a coat): a coat factor of 0 at this pixel switches the coat off, exactly.
         if ((activeBits & MATERIAL_FEATURE_CLEARCOAT) != 0u && (lfr.decided & MATERIAL_FEATURE_CLEARCOAT) == 0u) {
             const GPUMaterialExt0 own0 = *reinterpret_cast<const device GPUMaterialExt0*>(frame.materialExtensions + m.extensionIndex);
-            if (!(saturate(own0.clearcoatFactor * float(sampleSlot(textures, own0.clearcoatFactorTex, TT_SLOT_COAT, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).r)) > 0.0f))
+            if (!(coatOf(own0, textures, in.uv, in.uvDx, in.uvDy, xf).factor > 0.0f))
                 activeBits &= ~MATERIAL_FEATURE_CLEARCOAT;
         }
     }
@@ -566,21 +630,12 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         }
     }
     const float diffuseT = 1.0f - transFactor; // the diffuse base weight of the transmissive mix
-    // Thickness = mix(min, max, texture.g) (the maximum without a texture: min (1 - t) + max t is exact at t = 1); thickness 0 disables the
-    // film (strength 0 = the base model, the orchestrator's interpretation of the unspecified d = 0).
     BsdfIrid irid = bsdfIridNone();
-    if (iridOn) {
-        const float t = float(sampleSlot(textures, e1.iridescenceThicknessTex, TT_SLOT_IRIDESCENCE_THICKNESS, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).g);
-        irid.thickness = e1.iridescenceThicknessMin * (1.0f - t) + e1.iridescenceThicknessMax * t;
-        irid.ior = e1.iridescenceIor;
-        irid.strength = irid.thickness > 0.0f
-                            ? saturate(e1.iridescenceFactor * float(sampleSlot(textures, e1.iridescenceFactorTex, TT_SLOT_IRIDESCENCE, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).r))
-                            : 0.0f;
-    }
+    if (iridOn) irid = iridescenceOf(e1, textures, in.uv, in.uvDx, in.uvDy, xf);
     // F15.1 (ticket 16/17): subsurface (record 2), same gating.  Mode 0 = thin; mode 1 = volumetric: its weight, colour and profile
     // parameters reach the lobe guide (the thin consumers ignore the volumetric flag) and, when the resolve writes the diffuse-irradiance
     // target (kSssWrite, resolve lighting only), the diffuse term of the pixel is replaced by its screen-space diffusion
-    // (subsurface.metal).  weight = saturate(w x texture.a), colour = color x texture.rgb.
+    // (subsurface.metal).
     BsdfThin thin = bsdfThinNone();
     const bool thinOn = (kMaterialFeatures & MATERIAL_FEATURE_SUBSURFACE) != 0u &&
                         (activeBits & MATERIAL_FEATURE_SUBSURFACE) != 0u;
@@ -589,33 +644,21 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     if (thinOn) {
         e2 = *reinterpret_cast<const device GPUMaterialExt2*>(frame.materialExtensions + m.extensionIndex + 2u);
         if (e2.mode == 0u || e2.mode == 1u) {
-            thin.weight = saturate(e2.weight * float(sampleSlot(textures, e2.weightTex, TT_SLOT_SUBSURFACE_WEIGHT, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).a));
-            thin.color = float3(e2.color[0], e2.color[1], e2.color[2]) *
-                         float3(sampleSlot(textures, e2.colorTex, TT_SLOT_SUBSURFACE_COLOR, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).rgb);
+            thin = subsurfaceOf(e2, textures, in.uv, in.uvDx, in.uvDy, xf);
             thinResolved = e2.mode == 0u;
             volResolved = e2.mode == 1u;
         }
     }
     CoatParams coat{0.0f, 0.04f, float3(0.0f)};
-    if (coatOn) {
-        coat.factor = saturate(e0.clearcoatFactor * float(sampleSlot(textures, e0.clearcoatFactorTex, TT_SLOT_COAT, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).r));
-        coat.roughness = clamp(e0.clearcoatRoughness * float(sampleSlot(textures, e0.clearcoatRoughnessTex, TT_SLOT_COAT_ROUGHNESS, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).g), 0.04f, 1.0f);
-    }
+    if (coatOn) coat = coatOf(e0, textures, in.uv, in.uvDx, in.uvDy, xf);
     SheenParams sheen{float3(0.0f), 0.07f};
-    if (sheenOn) {
-        sheen.color = float3(e0.sheenColor[0], e0.sheenColor[1], e0.sheenColor[2]) *
-                      float3(sampleSlot(textures, e0.sheenColorTex, TT_SLOT_SHEEN_COLOR, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).rgb);
-        sheen.roughness = bsdfSheenRoughness(e0.sheenRoughness * float(sampleSlot(textures, e0.sheenRoughnessTex, TT_SLOT_SHEEN_ROUGHNESS, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).a));
-    }
+    if (sheenOn) sheen = sheenOf(e0, textures, in.uv, in.uvDx, in.uvDy, xf);
     if (specExt) {
-        const float specularWeight =
-            e0.specularFactor * float(sampleSlot(textures, e0.specularTex, TT_SLOT_SPECULAR, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).a);
-        const float3 specularColor = float3(e0.specularColor[0], e0.specularColor[1], e0.specularColor[2]) *
-                                     float3(sampleSlot(textures, e0.specularColorTex, TT_SLOT_SPECULAR_COLOR, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).rgb);
-        spec = bsdfSpecularParams(e0.ior, specularWeight, specularColor);
+        const SpecularInputs s = specularOf(e0, textures, in.uv, in.uvDx, in.uvDy, xf);
+        spec = bsdfSpecularParams(e0.ior, s.weight, s.color);
         lobeIor = e0.ior;
-        lobeSpecularWeight = specularWeight;
-        lobeSpecularColor = specularColor;
+        lobeSpecularWeight = s.weight;
+        lobeSpecularColor = s.color;
     }
     // F15.4: the blended feature parameters of a stack replace the record's for the features some layer carries (the stack's own block is
     // the finish the layers without it inherit, resolveLayerFeatures).
@@ -665,19 +708,15 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
             anisoDir = Tn * lfr.f.anisoDir.x + B * lfr.f.anisoDir.y;
             anisoStrength = lfr.f.anisoStrength;
         } else if (anisoOn) {
-            const float4 at = float4(sampleSlot(textures, e1.anisotropyTex, TT_SLOT_ANISOTROPY, xf, in.uv, half4(1.0h, 0.5h, 1.0h, 1.0h), in.uvDx, in.uvDy));
-            float2 d = at.xy * 2.0f - 1.0f;
-            const float dl = length(d);
-            d = dl > 1e-6f ? d / dl : float2(1.0f, 0.0f);
-            const float cs = cos(e1.anisotropyRotation), sn = sin(e1.anisotropyRotation);
+            const float3 an = anisotropyOf(e1, textures, in.uv, in.uvDx, in.uvDy, xf);
             if (texXfHas(xf, TT_SLOT_ANISOTROPY)) { // the frame of the anisotropy slot follows its KHR_texture_transform
                 float3 Ta = Tn, Ba = B;
                 texXfFrame(xf, TT_SLOT_ANISOTROPY, Ta, Ba);
-                anisoDir = Ta * (cs * d.x - sn * d.y) + Ba * (sn * d.x + cs * d.y);
+                anisoDir = Ta * an.x + Ba * an.y;
             } else {
-                anisoDir = Tn * (cs * d.x - sn * d.y) + B * (sn * d.x + cs * d.y);
+                anisoDir = Tn * an.x + B * an.y;
             }
-            anisoStrength = saturate(e1.anisotropyStrength * at.z);
+            anisoStrength = an.z;
         }
         float3 tn = float3(nTex.xyz) * 2.0 - 1.0;
         tn.xy *= m.normalScale;
@@ -693,10 +732,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         const bool coatBlended = layersOn && (lfr.decided & MATERIAL_FEATURE_CLEARCOAT) != 0u;
         if (coatOn && (coatBlended ? lfr.f.coatHasNormal : e0.clearcoatNormalTex != INVALID_TEXTURE_INDEX)) {
             float3 cn = lfr.f.coatTn;
-            if (!coatBlended) {
-                cn = float3(sampleSlot(textures, e0.clearcoatNormalTex, TT_SLOT_COAT_NORMAL, xf, in.uv, half4(0.5h, 0.5h, 1.0h, 1.0h), in.uvDx, in.uvDy).xyz) * 2.0 - 1.0;
-                cn.xy *= e0.clearcoatNormalScale;
-            }
+            if (!coatBlended) cn = coatNormalTexel(e0, textures, in.uv, in.uvDx, in.uvDy, xf);
             if (!coatBlended && texXfHas(xf, TT_SLOT_COAT_NORMAL)) {
                 float3 Tc = Tn, Bc = B;
                 texXfFrame(xf, TT_SLOT_COAT_NORMAL, Tc, Bc);
