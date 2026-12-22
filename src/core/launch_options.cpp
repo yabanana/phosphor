@@ -139,8 +139,8 @@ constexpr Words<bool, 2> kKeepDrop{{{"keep", true}, {"drop", false}}};
 constexpr Words<ReflectionMode, 4> kReflectionModes{{{"off", ReflectionMode::Off}, {"ssr", ReflectionMode::SSR},
     {"rt", ReflectionMode::RT}, {"probes", ReflectionMode::Probes}}};
 constexpr Words<AoMode, 3> kAoModes{{{"off", AoMode::Off}, {"gtao", AoMode::GTAO}, {"rtao", AoMode::RTAO}}};
-constexpr Words<LightingDenoiseMode, 3> kDenoiseModes{{{"off", LightingDenoiseMode::Off},
-    {"custom", LightingDenoiseMode::Custom}, {"metalfx", LightingDenoiseMode::MetalFX}}};
+constexpr Words<LightingDenoiseMode, 2> kDenoiseModes{{{"off", LightingDenoiseMode::Off},
+    {"custom", LightingDenoiseMode::Custom}}};
 constexpr Words<ShadowMode, 3> kShadowModes{{{"off", ShadowMode::Off}, {"csm", ShadowMode::CSM}, {"rt", ShadowMode::RT}}};
 constexpr Words<DirectLightingMode, 4> kLightingModes{{{"legacy", DirectLightingMode::Legacy},
     {"brute", DirectLightingMode::BruteForce}, {"clustered", DirectLightingMode::Clustered},
@@ -367,10 +367,6 @@ bool materialScenarioExists(std::string_view name) {
            isTransparencyBenchScenario(name) || isParticleBenchScenario(name) || isDecalBenchScenario(name) ||
            TransmissiveShadowValidation::validScenario(name) || GlassReceiverValidation::validScenario(name) ||
            ChessFixture::validScenario(name) || TerrainFixture::validScenario(name);
-}
-
-bool denoisedFixtureExists(std::string_view name) {
-    return name == "constant" || name == "impulse" || name == "channels" || name == "lifecycle" || name == "wide-hdr";
 }
 
 Read storeOitOrder(LaunchOptions& out, std::string_view value, int, std::string& refusal) {
@@ -652,7 +648,7 @@ constexpr Option kOptions[] = {
      listed<&LaunchOptions::reflections, kReflectionModes>, "--reflections: expected "},
     {"--ao", "off|gtao|rtao", "ambient occlusion: off (default), screen space or ray traced",
      listed<&LaunchOptions::ao, kAoModes>, "--ao: expected "},
-    {"--lighting-denoise", "off|custom|metalfx", "lighting denoiser: off (default), custom or MetalFX",
+    {"--lighting-denoise", "off|custom", "lighting denoiser: off (default) or custom",
      listed<&LaunchOptions::lightingDenoise, kDenoiseModes>, "--lighting-denoise: expected "},
     {"--lighting-denoise-energy", "on|off", "energy-preserving a-trous filter of the custom denoiser (default off)",
      listed<&LaunchOptions::lightingDenoiseEnergy, kOnOff>, "--lighting-denoise-energy: expected "},
@@ -714,25 +710,10 @@ constexpr Option kOptions[] = {
     {"--lighting-scene", "NAME", "analytic lighting scenario (needs --bench 6)",
      known<&LaunchOptions::lightingScene, [](std::string_view name) { return LightingValidation::validScenario(name); }>,
      "--lighting-scene: unknown analytic scenario"},
-    {"--denoised-fixture", "NAME", "run a MetalFX denoiser SDK fixture: constant, impulse, channels, lifecycle or wide-hdr",
-     known<&LaunchOptions::denoisedFixture, denoisedFixtureExists>,
-     "--denoised-fixture: expected constant, impulse, channels, lifecycle or wide-hdr"},
-    {"--denoised-fixture-output", "DIR", "output directory of the SDK fixture", path<&LaunchOptions::denoisedFixtureOutput>,
-     "--denoised-fixture-output: expected output directory", Reply::Always},
-    {"--denoised-fixture-prewarm-ms", "MS", "time limit for the fixture's prewarm (default 120000)",
-     count<&LaunchOptions::denoisedFixturePrewarmMs, 1, 120000>, "--denoised-fixture-prewarm-ms: expected 1..120000",
-     Reply::Always},
-    {"--denoised-fixture-pre-exposed", "", "the fixture's input is pre-exposed", flag<&LaunchOptions::denoisedFixturePreExposed>},
     {"--legacy-environment", "", "a material scenario uses the two-colour hemisphere environment instead of its declared one",
      flag<&LaunchOptions::legacyEnvironment>},
     {"--debug-probe-no-parallax", "", "negative control: direction-only probe lookup",
      flag<&LaunchOptions::debugProbeNoParallax>},
-    {"--metalfx-native-diagnostic", "", "run the MetalFX denoiser on product inputs in the diagnostic radiometric domain",
-     flag<&LaunchOptions::metalfxNativeDiagnostic>},
-    {"--denoised-fixture-auto-exposure", "", "the wide-hdr fixture uses automatic exposure",
-     flag<&LaunchOptions::denoisedFixtureAutoExposure>},
-    {"--denoised-fixture-manual-exposure-control", "", "the wide-hdr fixture runs the manual exposure control",
-     flag<&LaunchOptions::denoisedFixtureManualExposureControl>},
     {"--fog-homogeneous", "", "homogeneous fog fixture of the volume oracle", flag<&LaunchOptions::fogHomogeneous>},
     {"--fog-height-fixture", "K", "analytic height fog fixture with falloff K per metre",
      real<&LaunchOptions::fogFixtureFalloff, [](float v) { return v > 0 && v <= 1; }>,
@@ -1073,7 +1054,7 @@ std::string launchOptionsHelp() {
 bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                         LaunchOptions& out, std::string& error) {
     out = LaunchOptions{};
-    bool rtSettingsSpecified = false, fixturePrewarmSpecified = false;
+    bool rtSettingsSpecified = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (!arg.starts_with("--")) continue;
@@ -1095,7 +1076,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             return false;
         }
         rtSettingsSpecified |= std::ranges::find(kRtSettings, arg) != kRtSettings.end();
-        fixturePrewarmSpecified |= arg == "--denoised-fixture-prewarm-ms";
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
         !out.debugVisibility) {
@@ -1138,7 +1118,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             "Settled reference requires fixed timestep, temporal upscaling, one view, zero warmup and fixed resolution";
         return false;
     }
-    if(out.lightingDenoise==LightingDenoiseMode::MetalFX || out.atmosphere || out.fog || out.clouds || !out.denoisedFixture.empty())out.post=true;
+    if(out.atmosphere || out.fog || out.clouds)out.post=true;
     // Applied after the loop, so that no earlier or later option can undo them.
     if (out.post || out.tileResolve || out.adaptiveShading || out.debugVisibility)
         out.visibility = true;
@@ -1171,10 +1151,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if (lighting && (!out.visibility || out.tileResolve || out.adaptiveShading || out.graphScenario || out.memoryStress || out.transientTest)) {
         error = "F10-F12 lighting requires --render-path visibility with generic/binned resolve and a scene"; return false;
     }
-    if(!out.denoisedFixture.empty()&&(out.denoisedFixtureOutput.empty()||!out.benchmark()||out.temporalUpscale||out.atmosphere||out.fog||out.clouds||out.lightingDenoise!=LightingDenoiseMode::Off||out.reflections!=ReflectionMode::Off||out.ao!=AoMode::Off||!out.captureLinear.empty()||!out.captureLinearSequence.empty())){error="SDK fixture requires --frames and --denoised-fixture-output, with native post and exclusive fixture inputs";return false;}
-    if(out.denoisedFixture.empty()&&(!out.denoisedFixtureOutput.empty()||out.denoisedFixturePreExposed||out.denoisedFixtureAutoExposure||out.denoisedFixtureManualExposureControl||fixturePrewarmSpecified)){error="SDK fixture controls require --denoised-fixture";return false;}
-    if(out.denoisedFixtureAutoExposure&&(out.denoisedFixture!="wide-hdr"||!out.denoisedFixturePreExposed)){error="Automatic SDK exposure experiment requires wide-hdr fixture and explicit pre-exposed policy";return false;}
-    if(out.denoisedFixtureManualExposureControl&&(out.denoisedFixture!="wide-hdr"||!out.denoisedFixturePreExposed||out.denoisedFixtureAutoExposure)){error="Manual SDK exposure control requires wide-hdr fixture, explicit pre-exposed policy and automatic exposure off";return false;}
     if((!out.volumeOracle.empty()||out.debugVolumeCorrupt) && (!(out.atmosphere||out.fog||out.clouds)||!out.debugLighting)){error="Volume oracle/corruption requires F14 and --debug-lighting N";return false;}
     if(out.fogHomogeneous&&(!out.fog||out.volumeOracle.empty())){error="Homogeneous fog requires --fog on and --volume-oracle";return false;}
     if(out.debugVolumeCorrupt==2&&(!out.fog&&(!out.clouds||out.cloudFullRate))){error="Volume history control requires fog or reconstructed clouds";return false;}
@@ -1195,14 +1171,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(out.debugShaderLog&&(!out.debugHotReloadPath.empty()||!out.shaderDir.empty())){error="--debug-shader-log cannot be combined with shader hot reload (--debug-hot-reload, --shader-dir): the reloader rebuilds the default library";return false;}
     if(out.cloudFullRate&&!out.clouds){error="--cloud-full-rate requires --clouds on";return false;}
     if(out.cloudMarchSteps&&!out.clouds){error="--cloud-march-steps requires --clouds on";return false;}
-    if(lighting && out.temporalUpscale){error="Physical Float32 lighting HDR requires native or F13 denoised reconstruction; standard temporal ABI is RGBA16";return false;}
+    if(lighting && out.temporalUpscale){error="Physical Float32 lighting HDR requires native reconstruction; standard temporal ABI is RGBA16";return false;}
     if(out.planetCameraHeight>=0&&!out.atmosphere&&!out.fog&&!out.clouds){error="Planetary camera control requires F14";return false;}
     if((out.atmoScatteringScale!=1||out.atmoOzoneScale!=1||out.atmoMieG>-2||out.atmoGroundAlbedo>=0)&&!out.atmosphere){
         error="Atmosphere parameter controls require --atmosphere on";return false;}
     if((out.reflections==ReflectionMode::RT || out.ao==AoMode::RTAO) && !out.rtEnabled){error="RT reflections/AO/probe capture require --rt on";return false;}
-    if(out.lightingDenoise==LightingDenoiseMode::MetalFX && out.temporalUpscale){error="Denoised and standard temporal reconstruction are separate paths";return false;}
-    if(out.metalfxNativeDiagnostic&&(out.lightingDenoise!=LightingDenoiseMode::MetalFX||!out.denoisedFixture.empty()||!out.benchmark())){
-        error="--metalfx-native-diagnostic requires --lighting-denoise metalfx, a benchmark run and no SDK fixture";return false;}
     if((!out.reflectionProbePath.empty() || out.reflectionCaptureProbe) && out.reflections==ReflectionMode::Off){error="Probe controls require --reflections";return false;}
     if(out.legacyEnvironment&&(out.materialScene.empty()||out.reflections!=ReflectionMode::Off||out.lightingDenoise!=LightingDenoiseMode::Off||out.ao!=AoMode::Off)){error="--legacy-environment requires --material-scenario, --reflections off, --ao off and --lighting-denoise off (a reflection composite would own the declared environment)";return false;}
     if(out.debugProbeNoParallax&&(out.reflectionProbePath.empty()&&!out.reflectionCaptureProbe)){error="--debug-probe-no-parallax requires a captured or cooked probe";return false;}

@@ -85,7 +85,6 @@ const std::vector<AcceptCase>& acceptTable() {
 const std::vector<RefuseCase>& refuseTable() {
     static const std::vector<RefuseCase> table = {
         {"raster-without-transparency", {"--transmission", "raster", "--transparency", "off"}, {"--transmission", "--transparency"}},
-        {"raster-with-metalfx", {"--transmission", "raster", "--lighting-denoise", "metalfx"}, {"--transmission", "--lighting-denoise"}},
         {"probes-with-rt", {"--transmission", "probes", "--rt", "on"}, {"--transmission", "--rt"}},
         {"particles-check-without-transparency",
          {"--debug-particles", "8", "--transparency", "off", "--frames", "8", "--fixed-timestep"},
@@ -530,8 +529,6 @@ const std::vector<RefuseRow>& refusals() {
         {"transmission raster with transparency off", {"--transmission", "raster", "--transparency", "off", "--render-path", "visibility"},
          {"--transmission", "--transparency"}},
         {"transmission raster without visibility", {"--transmission", "raster"}, {"--transmission", "--render-path"}},
-        {"transmission raster with metalfx denoise", {"--transmission", "raster", "--lighting-denoise", "metalfx", "--render-path", "visibility"},
-         {"--transmission", "--lighting-denoise"}},
         {"particle-capacity with particles off", {"--particles", "off", "--particle-capacity", "16"}, {"--particle-capacity", "--particles"}},
         {"particle-sort off with particles off", {"--particles", "off", "--particle-sort", "off"}, {"--particle-sort", "--particles"}},
         {"particle-sort on with particles off", {"--particles", "off", "--particle-sort", "on"}, {"--particle-sort", "--particles"}},
@@ -567,8 +564,8 @@ const std::vector<RefuseRow>& refusals() {
          {"--debug-transparency-corrupt", "--shadows"}},
         {"debug-transparency-corrupt tlas-opaque without rt", {"--debug-transparency-corrupt", "tlas-opaque", "--render-path", "visibility"},
          {"--debug-transparency-corrupt", "--rt"}},
-        {"debug-transparency-corrupt reactive-off without temporal or metalfx",
-         {"--debug-transparency-corrupt", "reactive-off", "--render-path", "visibility", "--lighting-denoise", "off"},
+        {"debug-transparency-corrupt reactive-off without temporal",
+         {"--debug-transparency-corrupt", "reactive-off", "--render-path", "visibility"},
          {"--debug-transparency-corrupt", "--upscaler"}},
         {"debug-transparency-corrupt reactive-limit-1 without temporal",
          {"--debug-transparency-corrupt", "reactive-limit-1", "--render-path", "visibility"}, {"--debug-transparency-corrupt", "--upscaler"}},
@@ -604,8 +601,6 @@ const std::vector<RefuseRow>& refusals() {
         {"debug-opaque-pyramid with transparency off", {"--debug-opaque-pyramid", "--render-path", "visibility", "--transparency", "off"},
          {"--debug-opaque-pyramid", "--transparency"}},
         {"debug-opaque-pyramid without visibility", {"--debug-opaque-pyramid"}, {"--debug-opaque-pyramid", "--render-path"}},
-        {"debug-opaque-pyramid with metalfx denoise", {"--debug-opaque-pyramid", "--lighting-denoise", "metalfx", "--render-path", "visibility"},
-         {"--debug-opaque-pyramid", "--lighting-denoise"}},
         {"debug-opaque-pyramid-corrupt with transparency off", {"--debug-opaque-pyramid-corrupt", "box", "--transparency", "off"},
          {"--debug-opaque-pyramid-corrupt", "--transparency"}},
         {"debug-opaque-depth without visibility", {"--debug-opaque-depth", "4"}, {"--debug-opaque-depth", "--render-path"}},
@@ -704,21 +699,13 @@ TEST_CASE("F16 03: id 20 (resolve-normal) is accepted on the unlit visibility pa
     CHECK_FALSE(parseArgs({"--capture-linear-signal", "resolve-normal", "--capture-linear", "c.pfm", "--frames", "4"}, o, error)); // no visibility
 }
 
-TEST_CASE("F16 03: reactive-off parses with a denoised gate (OIT review M2) and is refused otherwise") {
+TEST_CASE("F16 03: reactive-off parses with the temporal upscaler") {
     LaunchOptions o;
     std::string error;
-    const bool denoised = parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "native", "--lighting-denoise", "metalfx",
-                                     "--render-path", "visibility"}, o, error);
-    CAPTURE(error);
-    CHECK(denoised);
-    CHECK(o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF);
     const bool temporal = parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "temporal", "--render-path", "visibility"}, o, error);
     CAPTURE(error);
     CHECK(temporal);
-    // The negative control: no temporal upscaler and no denoised reconstruction.
-    CHECK_FALSE(parseArgs({"--debug-transparency-corrupt", "reactive-off", "--upscaler", "native", "--lighting-denoise", "off", "--render-path", "visibility"}, o, error));
-    CHECK(error.find("--debug-transparency-corrupt") != std::string::npos);
-    CHECK(error.find("--upscaler") != std::string::npos);
+    CHECK(o.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF);
 }
 
 TEST_CASE("F16 03: --decals on parses with --tile-resolve and --adaptive-shading (directive N3)") {
