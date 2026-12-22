@@ -2,6 +2,7 @@
 
 #include "renderer/cull_math.h"
 #include "renderer/cull_reference.h"
+#include "renderer/meshlet_cull_math.h"
 #include "scene/camera.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -299,7 +300,14 @@ Adversarial adversarial(Placement placement, double distance, double jitter) {
         const float cooked = std::nextafter(float(glm::length(glm::dvec3(vertex) - glm::dvec3(meshCentre))), 1e9f);
         const float sphere[4] = {meshCentre.x, meshCentre.y, meshCentre.z, cooked};
         const GPUWorldSphere w = cullWorldSphere(glm::value_ptr(m), sphere);
-        if (cullSphere(p, w.x, w.y, w.z, w.r) == CULL_REASON_VISIBLE) continue;
+        GPUMeshletBounds bounds{};
+        std::memcpy(bounds.center, sphere, sizeof(bounds.center));
+        bounds.radius = cooked;
+        GPUMeshletCullParams meshletParams{};
+        std::memcpy(meshletParams.planes, p.planes, sizeof(meshletParams.planes));
+        if (cullSphere(p, w.x, w.y, w.z, w.r) == CULL_REASON_VISIBLE &&
+            !meshletFrustumCulled(meshletParams, meshletWorldSphere(glm::value_ptr(m), bounds)))
+            continue;
         ++out.rejected;
         const glm::vec4 v(vertex, 1.0f);
         out.visibleRejected += inViewport(vp * (m * v)) || inViewport((vp * m) * v);

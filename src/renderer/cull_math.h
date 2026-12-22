@@ -121,11 +121,10 @@ PHOSPHOR_CULL_FN float cullScaleBound(const PHOSPHOR_DEV float* m) {
     return PHOSPHOR_SQRT(PHOSPHOR_MAX(PHOSPHOR_MAX(b0, b1), b2)) * (1.0f + 1.0f / 65536.0f);
 }
 
-/// World sphere of `sphere` (centre xyz + radius, mesh space) under the
+/// World sphere of the mesh-space sphere (cx, cy, cz, radius) under the
 /// column-major model matrix `m` (16 floats).
-PHOSPHOR_CULL_FN GPUWorldSphere cullWorldSphere(const PHOSPHOR_DEV float* m, const PHOSPHOR_DEV float* sphere) {
+PHOSPHOR_CULL_FN GPUWorldSphere cullWorldSphere(const PHOSPHOR_DEV float* m, float cx, float cy, float cz, float radius) {
     PHOSPHOR_FP_STRICT
-    const float cx = sphere[0], cy = sphere[1], cz = sphere[2];
     GPUWorldSphere w;
     w.x = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
     w.y = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
@@ -133,8 +132,13 @@ PHOSPHOR_CULL_FN GPUWorldSphere cullWorldSphere(const PHOSPHOR_DEV float* m, con
     const float terms = PHOSPHOR_ABS(m[0] * cx) + PHOSPHOR_ABS(m[4] * cy) + PHOSPHOR_ABS(m[8] * cz) + PHOSPHOR_ABS(m[12]) +
                         PHOSPHOR_ABS(m[1] * cx) + PHOSPHOR_ABS(m[5] * cy) + PHOSPHOR_ABS(m[9] * cz) + PHOSPHOR_ABS(m[13]) +
                         PHOSPHOR_ABS(m[2] * cx) + PHOSPHOR_ABS(m[6] * cy) + PHOSPHOR_ABS(m[10] * cz) + PHOSPHOR_ABS(m[14]);
-    w.r = sphere[3] * cullScaleBound(m) + CULL_ROUNDING * terms;
+    w.r = radius * cullScaleBound(m) + CULL_ROUNDING * terms;
     return w;
+}
+
+/// The same for `sphere` = centre xyz + radius.
+PHOSPHOR_CULL_FN GPUWorldSphere cullWorldSphere(const PHOSPHOR_DEV float* m, const PHOSPHOR_DEV float* sphere) {
+    return cullWorldSphere(m, sphere[0], sphere[1], sphere[2], sphere[3]);
 }
 
 /// 0 visible, else CULL_REASON_* (see the header comment).  The sphere is in
