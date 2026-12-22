@@ -1338,7 +1338,6 @@ std::vector<std::string> passesProblems(const std::string& source) {
 std::vector<std::string> lanePassesProblems(const std::string& source) {
     const std::string code = stripComments(source);
     std::vector<std::string> problems;
-    if (countOf(code, "checkRows(slot, *store_, motionSinCos_.data())") != 1) problems.emplace_back("checkRows");
     if (countOf(code, "setDecalRows(rows)") != 2) problems.emplace_back("setDecalRows");
     return problems;
 }
@@ -1411,6 +1410,7 @@ TEST_CASE("F16 41 T15c: decal_passes.cpp activates the rows pass, joins readines
 TEST_CASE("F16 41 T15d: the lane calls the rows check and gives both readers the rows") {
     const std::string source = readSource("src/app/engine_f16_decals.cpp");
     CHECK(lanePassesProblems(source).empty());
+    CHECK(countOf(stripComments(readSource("src/app/self_checks.cpp")), "checkRows(frame.slot, *modules_.store, motionSinCos)") == 1);
     CHECK_FALSE(lanePassesProblems(replacedOnce(source, "    if (directLighting_) directLighting_->setDecalRows(rows);\n", "")).empty());
 }
 

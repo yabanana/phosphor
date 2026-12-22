@@ -16,7 +16,6 @@
 #include "renderer/scene_store.h"
 #include "rendergraph/render_graph.h"
 
-#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -67,21 +66,6 @@ void Engine::addF16GlassPasses(rg::TextureRef meshletDepth) {
     // Ticket 23: the opaque colour pyramid of the colour at this point of the frame (the capture signal opaque reads the same version).
     opaqueColour_ = visibility_->color();
     if (opaquePyramid_) opaquePyramid_->addToGraph(frameGraph_, opaqueColour_);
-}
-
-bool Engine::checkF16Glass() {
-    if (!depthCopy_ || !opaqueDepthCheckFrame(presentedFrames_, options_.debugOpaqueDepth)) return true;
-    if (!depthCopy_->checkEncoded()) {
-        // The copy was absent (pipeline not final yet): not a check, never a pass.
-        std::printf("%s\n", formatOpaqueDepthAbsent(presentedFrames_).c_str());
-        std::fflush(stdout);
-        return true;
-    }
-    context_->waitIdle();
-    const u64 mismatches = depthCopy_->compareCheck();
-    std::printf("%s\n", formatOpaqueDepthCheck(presentedFrames_, depthCopy_->width(), depthCopy_->height(), mismatches).c_str());
-    std::fflush(stdout);
-    return mismatches == 0;
 }
 
 void Engine::fillF16GlassReport(BenchReport& report) const {

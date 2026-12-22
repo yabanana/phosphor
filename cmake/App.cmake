@@ -222,6 +222,7 @@ add_executable(phosphor
     src/main.cpp
     src/app/engine.cpp
     src/app/capture_set.cpp
+    src/app/self_checks.cpp
     src/app/engine_f16_oit.cpp
     src/app/engine_f16_glass.cpp
     src/app/engine_f16_particles.cpp
