@@ -89,7 +89,7 @@ TEST_CASE("F14 wind translates density and history with the same metre-per-secon
     CHECK_FALSE(cloudHistoryCompatible(params,history,{10,0,0},100));
 }
 
-TEST_CASE("F14 cloud centroid correction preserves homogeneous front air and attenuates cloud radiance") {
+TEST_CASE("rf.88.cloud_over_air") {
     // Independent analytical transport through front air, a thin cloud layer,
     // then back air and an opaque scene. Coefficients are m^-1; all distances
     // are metres and RGB values remain linear before exposure.
@@ -99,8 +99,13 @@ TEST_CASE("F14 cloud centroid correction preserves homogeneous front air and att
     const glm::dvec3 La=airSource/sigmaAir*(1-Ta),Lb=airSource/sigmaAir*(1-Tb),Lc=cloudSource/sigmaCloud*(1-Tc);
     const glm::dvec3 sceneAtmosphere=La+Ta*(Lb+Tb*scene);
     const glm::dvec3 expected=La+Ta*(Lc+Tc*(Lb+Tb*scene));
-    const glm::dvec3 corrected=Tc*sceneAtmosphere+Ta*Lc+La*(1-Tc);
-    for(u32 c=0;c<3;++c)CHECK(corrected[c]==doctest::Approx(expected[c]).epsilon(1e-12));
+    const glm::vec3 frontT(static_cast<float>(Ta));
+    const glm::vec3 composite=cloudOverAir(glm::vec3(sceneAtmosphere),float(Tc),frontT,glm::vec3(Lc),glm::vec3(La));
+    // All terms are non-negative: rounding the inputs and the float operations stays within 4 epsilon relative.
+    for(u32 c=0;c<3;++c)
+        CHECK(std::abs(composite[c]-expected[c])<=4*std::numeric_limits<float>::epsilon()*expected[c]);
+    // Transparent, dark front air is the composite without atmosphere.
+    CHECK(cloudOverAir(10.0f,0.5f,1.0f,2.0f,0.0f)==7.0f);
     const glm::dvec3 wrong=Lc+Tc*sceneAtmosphere;
     CHECK(glm::length(wrong-expected)>0.01); // old all-air-behind-cloud formula must fail
 }

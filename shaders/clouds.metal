@@ -131,7 +131,7 @@ kernel void clouds_apply(constant GPUCloudParams& p [[buffer(0)]],constant GPUAt
     if(weights>1e-6f)value/=weights;else value=float4(0,0,0,1); // valid transparent fallback at disocclusion/thin depth edges
     const float Tcloud=saturate(value.w);const float3 sceneAtmosphere=scene.read(pixel).rgb;
     if(p.flags&CLOUD_EXPORT_TRANSMITTANCE)exportedTransmittance.write(float4(Tcloud,Tcloud,Tcloud,1),pixel);
-    float3 color=Tcloud*sceneAtmosphere+value.rgb;
+    float3 color=cloudOverAir(sceneAtmosphere,Tcloud,float3(1),value.rgb,float3(0));
     if((p.flags&CLOUD_SCENE_HAS_ATMOSPHERE)&&opacityWeights>1e-6f){
         centroid=min(opaque,centroid/opacityWeights);
         const float3 camera=atmoVec(p.cameraPosition),ray=atmoPixelRay(pixel,uint2(p.outputWidth,p.outputHeight),p.inverseViewProjection,camera);
@@ -139,7 +139,7 @@ kernel void clouds_apply(constant GPUCloudParams& p [[buffer(0)]],constant GPUAt
         // Coherent thin-layer approximation at the cloud scattering centroid:
         // air in FRONT must not be attenuated by the cloud; cloud radiance
         // crosses that front air. This is not a full mixed-medium integration.
-        color=Tcloud*sceneAtmosphere+front.transmittance*value.rgb+front.radiance*(1-Tcloud);
+        color=cloudOverAir(sceneAtmosphere,Tcloud,front.transmittance,value.rgb,front.radiance);
     }
     if(!all(isfinite(color)))volumeCount(counters,0,1);
     output.write(float4(color,1),pixel);
