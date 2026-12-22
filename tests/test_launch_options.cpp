@@ -1054,6 +1054,63 @@ TEST_CASE("F7 F8 options select explicit rendering contracts and bounded quality
     CHECK_FALSE(parse({"--render-path", "visibility", "--gpu-driven", "off"}, o, error));
 }
 
+TEST_CASE("rf.43.path: an explicit forward, indexed or binned choice is refused when another option overrides it") {
+    LaunchOptions o;
+    std::string error;
+    struct Case {
+        std::vector<const char*> choice, other;
+        const char*              named;
+    };
+    const Case cases[] = {
+        {{"--render-path", "forward"}, {"--post"}, "--post"},
+        {{"--render-path", "forward"}, {"--tonemap", "agx"}, "--tonemap"},
+        {{"--render-path", "forward"}, {"--tile-resolve"}, "--tile-resolve"},
+        {{"--render-path", "forward"}, {"--adaptive-shading"}, "--adaptive-shading"},
+        {{"--render-path", "forward"}, {"--debug-visibility"}, "--debug-visibility"},
+        {{"--render-path", "forward"}, {"--atmosphere", "on"}, "--atmosphere"},
+        {{"--render-path", "forward"}, {"--fog", "on"}, "--fog"},
+        {{"--render-path", "forward"}, {"--clouds", "on"}, "--clouds"},
+        {{"--render-path", "forward"}, {"--lighting-denoise", "metalfx"}, "--lighting-denoise metalfx"},
+        {{"--render-path", "forward"}, {"--denoised-fixture", "wide-hdr"}, "--denoised-fixture"},
+        {{"--geometry-path", "indexed"}, {"--render-path", "visibility"}, "--render-path visibility"},
+        {{"--geometry-path", "indexed"}, {"--post"}, "--post"},
+        {{"--geometry-path", "indexed"}, {"--tile-resolve"}, "--tile-resolve"},
+        {{"--material-binning", "on"}, {"--tile-resolve"}, "--tile-resolve"},
+        {{"--material-binning", "on"}, {"--adaptive-shading"}, "--adaptive-shading"},
+    };
+    for (const Case& c : cases) {
+        for (const bool choiceFirst : {true, false}) {
+            std::vector<const char*> args = choiceFirst ? c.choice : c.other;
+            const auto&              rest = choiceFirst ? c.other : c.choice;
+            args.insert(args.end(), rest.begin(), rest.end());
+            CAPTURE(c.choice[0]);
+            CAPTURE(c.other[0]);
+            CAPTURE(choiceFirst);
+            CHECK_FALSE(parse(args, o, error));
+            CHECK(error.find(std::string(c.choice[0]) + " " + c.choice[1] + " cannot be combined with ") == 0);
+            CHECK(error.find(std::string("cannot be combined with ") + c.named + ":") != std::string::npos);
+            if (std::string_view(c.choice[0]) == "--geometry-path")
+                CHECK(error.find("the visibility path needs --geometry-path mesh") != std::string::npos);
+        }
+    }
+}
+
+TEST_CASE("rf.43.not_explicit: implications still apply to choices that were not made or were replaced") {
+    LaunchOptions o;
+    std::string error;
+    REQUIRE(parse({"--post"}, o, error));
+    CHECK(o.visibility);
+    CHECK(o.geometryPath == GeometryPath::Mesh);
+    REQUIRE(parse({"--render-path", "forward", "--render-path", "visibility", "--post"}, o, error));
+    REQUIRE(parse({"--geometry-path", "indexed", "--geometry-path", "mesh", "--post"}, o, error));
+    REQUIRE(parse({"--material-binning", "on", "--material-binning", "off", "--tile-resolve"}, o, error));
+    CHECK_FALSE(o.materialBinning);
+    REQUIRE(parse({"--render-path", "forward", "--geometry-path", "mesh"}, o, error));
+    CHECK_FALSE(o.visibility);
+    CHECK(o.geometryPath == GeometryPath::Mesh);
+    REQUIRE(parse({"--render-path", "forward", "--geometry-path", "indexed"}, o, error));
+}
+
 TEST_CASE("MetalFX runs in process by default; isolated workers stay opt-in") {
     LaunchOptions o;
     std::string error;
@@ -1501,6 +1558,8 @@ TEST_CASE("F13.3 native diagnostic flag needs the native denoiser in a benchmark
     REQUIRE(parse(with({"--lighting-denoise","metalfx","--metalfx-native-diagnostic"}),o,error));CHECK(o.metalfxNativeDiagnostic);
     o={};CHECK_FALSE(parse(with({"--lighting-denoise","custom","--metalfx-native-diagnostic"}),o,error));
     o={};REQUIRE(parse(with({"--lighting-denoise","metalfx"}),o,error));CHECK_FALSE(o.metalfxNativeDiagnostic);
+    o={};CHECK_FALSE(parse({"--lighting-denoise","metalfx","--upscaler","temporal"},o,error));
+    CHECK(error.find("standard temporal ABI is RGBA16")!=std::string::npos);
 }
 
 TEST_CASE("F13.5 no-parallax negative needs an actual probe") {
@@ -1830,27 +1889,6 @@ TEST_CASE("launch options: --debug-material-module (F15.4 attribution)") {
     CHECK(o.debugMaterialModuleFast);
     REQUIRE(parse({"--debug-material-module", "exact"}, o, err));
     CHECK_FALSE(o.debugMaterialModuleAll);
-}
-
-TEST_CASE("rf.15.path: a request that implies the visibility path beats an opposite value in either order") {
-    using Args = std::vector<const char*>;
-    std::string err;
-    for (const char* request : {"--tile-resolve", "--adaptive-shading", "--debug-visibility"})
-        for (const Args& args : {Args{request, "--render-path", "forward"}, Args{"--render-path", "forward", request}}) {
-            CAPTURE(request);
-            CAPTURE(args[0]);
-            LaunchOptions o;
-            REQUIRE(parse(args, o, err));
-            CHECK(o.visibility);
-        }
-    for (const char* request : {"--tile-resolve", "--adaptive-shading"})
-        for (const Args& args : {Args{request, "--material-binning", "on"}, Args{"--material-binning", "on", request}}) {
-            CAPTURE(request);
-            CAPTURE(args[0]);
-            LaunchOptions o;
-            REQUIRE(parse(args, o, err));
-            CHECK_FALSE(o.materialBinning);
-        }
 }
 
 TEST_CASE("rf.15.text: a wrong --debug-material-module value is refused by name") {

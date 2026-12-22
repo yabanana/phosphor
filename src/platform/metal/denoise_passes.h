@@ -11,7 +11,7 @@ class DenoisePasses {
 public:
     DenoisePasses(MetalContext&,PipelineCache&,const LaunchOptions&);
     ~DenoisePasses();
-    void prepareFrame(const ShadowPasses::Frame&,u64 signalEpoch,const std::array<u64,4>& currentRevisions,
+    void prepareFrame(const ShadowPasses::Frame&,u64 geometryEpoch,const std::array<u64,4>& currentRevisions,
                       bool useDirectLighting,
                       u32 softSignals=0,bool softChange=false,bool stationary=false);
     void invalidateAll(const char* reason);

@@ -118,3 +118,19 @@ TEST_CASE("soc results: merging runs") {
     CHECK(b01->status == Status::Partial);       // worst status
     CHECK(b01->negativeDetail.find("1.2x") != std::string::npos);
 }
+
+TEST_CASE("rf.55.merge_union") {
+    const Results first = oneRun(10.0, 500, Control::Pass, Status::Ok);
+    Results second = oneRun(11.0, 540, Control::Pass, Status::Ok);
+    Benchmark late;
+    late.id = "B-02";
+    late.seconds = 3;
+    second.benchmarks.push_back(late);
+    const Results m = mergeRuns({first, second});
+    REQUIRE(m.benchmarks.size() == 3);
+    const Benchmark& b = m.benchmarks.back();
+    CHECK(b.id == "B-02");
+    CHECK(b.status == Status::Failed);
+    CHECK(b.notes == "missing in run 1");
+    CHECK(b.seconds == 3);
+}

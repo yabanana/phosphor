@@ -293,9 +293,6 @@ bool GltfLoader::loadFromFile(const std::string& path) {
         return false;
     }
 
-    // Flush uploaded mesh data to the GPU
-    gpuScene_.flushMeshData();
-
     LOG_INFO("%s", formatSupportSummary(gpuScene_.materialSupport(), gpuScene_.assetUnknownExtensions()).c_str());
     for (const auto& report : gpuScene_.materialSupport())
         if (report.valid()) LOG_DEBUG("%s", formatSupportDetail(report).c_str());
@@ -337,7 +334,6 @@ void GltfLoader::processNode(const tinygltf::Model& model,
             createdEntities_.push_back(entity);
             TransformComponent transform{};
             transform.worldMatrix = worldTransform;
-            transform.position = glm::vec3(worldTransform[3]);
             // The exact affine matrix is authoritative; do not decompose a
             // reflected/sheared transform into a lossy rotation and scale.
             ecs_.addComponent(entity, std::move(transform));
@@ -386,7 +382,6 @@ void GltfLoader::processNode(const tinygltf::Model& model,
                 createdEntities_.push_back(entity);
                 TransformComponent transform{};
                 transform.worldMatrix = worldTransform;
-                transform.position = glm::vec3(worldTransform[3]);
                 ecs_.addComponent(entity, std::move(transform));
                 ecs_.addComponent(entity, LightComponent(converted.light));
                 ++importedLights_;

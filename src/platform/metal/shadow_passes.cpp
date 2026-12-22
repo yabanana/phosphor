@@ -20,7 +20,6 @@
 #include "renderer/transform_math.h"
 #include "rendergraph/pass_context.h"
 #include <glm/gtc/type_ptr.hpp>
-#include <bit>
 #include <array>
 #include "pipeline/forward_variants.h"
 #include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
@@ -97,7 +96,7 @@ struct ShadowPasses::Impl {
     u64 capacity=0, casterCapacity=0, graphVersion=1, casterRevision=1, materialRevision=1, lightRevision=1;
     struct Signal {u64 scene,casters,materials,light,geometry;u32 tapRule;bool operator==(const Signal&)const=default;}; // F16.46: tapRule = shadowTapRuleKey of the frame's flags
     Signal lastSignal{~u64{0},0,0,0,0,0};u64 signalEpoch=1;
-    u64 previousLightHash=0;
+    std::optional<std::array<u32,3>> previousSunKey;
     u32 cachedPipelineGeneration=0;
     u32 selectedSun=~0u;
     rg::BufferRef surfaceRef{},flagsRef{},counterRef{},previousRef{},nextRef{},poseRef{};
@@ -368,10 +367,8 @@ struct ShadowPasses::Impl {
         if(cachedPipelineGeneration!=pipelines.generation()) {
             cachedPipelineGeneration=pipelines.generation();++materialRevision; // alpha shader hot reload also invalidates static depth
         }
-        selectedSun=~0u;u64 hash=1469598103934665603ull;
-        for(u32 i=0;i<lights.size();++i)if(lights[i].type==LIGHT_DIRECTIONAL){selectedSun=i;break;}
-        if(selectedSun!=~0u)for(u32 b:std::bit_cast<std::array<u32,sizeof(GPULight)/4>>(lights[selectedSun])){hash^=b;hash*=1099511628211ull;}
-        if(hash!=previousLightHash){++lightRevision;previousLightHash=hash;}
+        selectedSun=shadowSunIndex(lights);
+        if(const auto sunKey=shadowSunKey(lights);sunKey!=previousSunKey){++lightRevision;previousSunKey=sunKey;}
         // F16.46 (WP CSM review): the caster scan below sets hasFeatureCasters / hasTransmissive for THIS frame, so it runs before the history key is
         // formed (the tap rule of a flip frame is then in the key of that same frame).
         // F16 ticket 18b (ticket 22's readiness set): on the cascaded path the transmittance-map pipelines are requested as soon as instances
@@ -631,23 +628,25 @@ struct ShadowPasses::Impl {
             else {receiverOwnRef=dummyTransmitRef;b.read(dummyTransmitRef,Usage::ShaderRead,StageDispatch);}
             b.setProfileShaders("shadow_surface_guides");
         },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Guide];common(t,ctx);texture(t,ctx,visibilityRef,ST_VISIBILITY);texture(t,ctx,depthRef,ST_DEPTH);texture(t,ctx,pointRef,ST_WORLD_POSITION);texture(t,ctx,normalRef,ST_GEOMETRIC_NORMAL);texture(t,ctx,receiverOwnRef,ST_RECEIVER_OWN);extensionsBind(t);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Guide],t,frame.width,frame.height);});
-        g.addPass("Indexed overflow receiver prepass",PassType::Raster,[&](PassBuilder& b){
-            pointRef=b.writeColor(pointRef,0,LoadIntent::Preserve);normalRef=b.writeColor(normalRef,1,LoadIntent::Preserve);keyRef=b.writeColor(keyRef,2,LoadIntent::Preserve);
-            depthRef=b.writeDepth(depthRef,LoadIntent::Preserve);scene.declareDrawReads(b);b.read(poseRef,Usage::ShaderRead,StageVertex);b.setProfileShaders("forward_surface_vs,forward_shadow_receiver_fs");
-        },[this](PassContext& ctx){scene.encodeOverlay(static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder()),receiverServed,true,receiverDepthState);});
-        g.addPass("Indexed receiver pack",PassType::Compute,[&](PassBuilder& b){
-            for(auto r:{pointRef,normalRef,keyRef,depthRef})b.read(r,Usage::ShaderRead,StageDispatch);b.read(surfaceRef,Usage::ShaderRead,StageDispatch);surfaceRef=b.write(surfaceRef,Usage::ShaderWrite,StageDispatch);
-            // scene.dataRef also versions vertex updates; preserve untouched
-            // V-buffer pixels while publishing canonical indexed guides.
-            b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);
-            pointRef=b.write(pointRef,Usage::ShaderWrite,StageDispatch);normalRef=b.write(normalRef,Usage::ShaderWrite,StageDispatch);
-            if(hasTransmissive)receiverOwnRef=b.write(receiverOwnRef,Usage::ShaderWrite,StageDispatch);
-            b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);
-            b.setProfileShaders("shadow_receiver_pack");
-        },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Pack];common(t,ctx);
-            // Entry-local buffer18: original mesh-local index stream. Slots
-            //3/5/6/15 are instances/meshes/vertices/counters from common().
-            t->setAddress(scene.indexBuffer()->gpuAddress(),18);texture(t,ctx,pointRef,5);texture(t,ctx,normalRef,6);texture(t,ctx,keyRef,10);texture(t,ctx,depthRef,0);texture(t,ctx,receiverOwnRef,ST_RECEIVER_OWN);extensionsBind(t);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Pack],t,frame.width,frame.height);});
+        if(mesh.overflowPossible()){
+            g.addPass("Indexed overflow receiver prepass",PassType::Raster,[&](PassBuilder& b){
+                pointRef=b.writeColor(pointRef,0,LoadIntent::Preserve);normalRef=b.writeColor(normalRef,1,LoadIntent::Preserve);keyRef=b.writeColor(keyRef,2,LoadIntent::Preserve);
+                depthRef=b.writeDepth(depthRef,LoadIntent::Preserve);scene.declareDrawReads(b);b.read(poseRef,Usage::ShaderRead,StageVertex);b.setProfileShaders("forward_surface_vs,forward_shadow_receiver_fs");
+            },[this](PassContext& ctx){scene.encodeOverlay(static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder()),receiverServed,true,receiverDepthState);});
+            g.addPass("Indexed receiver pack",PassType::Compute,[&](PassBuilder& b){
+                for(auto r:{pointRef,normalRef,keyRef,depthRef})b.read(r,Usage::ShaderRead,StageDispatch);b.read(surfaceRef,Usage::ShaderRead,StageDispatch);surfaceRef=b.write(surfaceRef,Usage::ShaderWrite,StageDispatch);
+                // scene.dataRef also versions vertex updates; preserve untouched
+                // V-buffer pixels while publishing canonical indexed guides.
+                b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);
+                pointRef=b.write(pointRef,Usage::ShaderWrite,StageDispatch);normalRef=b.write(normalRef,Usage::ShaderWrite,StageDispatch);
+                if(hasTransmissive)receiverOwnRef=b.write(receiverOwnRef,Usage::ShaderWrite,StageDispatch);
+                b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);
+                b.setProfileShaders("shadow_receiver_pack");
+            },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Pack];common(t,ctx);
+                // Entry-local buffer18: original mesh-local index stream. Slots
+                //3/5/6/15 are instances/meshes/vertices/counters from common().
+                t->setAddress(scene.indexBuffer()->gpuAddress(),18);texture(t,ctx,pointRef,5);texture(t,ctx,normalRef,6);texture(t,ctx,keyRef,10);texture(t,ctx,depthRef,0);texture(t,ctx,receiverOwnRef,ST_RECEIVER_OWN);extensionsBind(t);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Pack],t,frame.width,frame.height);});
+        }
         g.addPass("CSM caster selection",PassType::Compute,[&](PassBuilder& b){
             b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);flagsRef=b.write(flagsRef,Usage::ShaderWrite,StageDispatch);
             b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_caster_flags");
@@ -685,7 +684,7 @@ struct ShadowPasses::Impl {
             texture(t,ctx,raw,3);texture(t,ctx,temporalOutput,4);
             lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalServed,t,
                                frame.width,frame.height);
-            history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,frame.unjitteredVP);
+            history.write(frame.view,frame.unjitteredVP);
         });
         auto temporalMask=temporalOutput;
         g.addPass("Solar spatial filter",PassType::Compute,[&](PassBuilder& b){b.read(surfaceRef,Usage::ShaderRead,StageDispatch);b.read(temporalMask,Usage::ShaderRead,StageDispatch);b.read(nextRef,Usage::ShaderRead,StageDispatch);filterOutput=b.createTexture("Sun filtered visibility",{Format::RGBA16Float,frame.width,frame.height});filterOutput=b.write(filterOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_filter");

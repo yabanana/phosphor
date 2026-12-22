@@ -51,7 +51,6 @@ public:
     void requestRebuild(u32 mesh);
     void plan(const RtWorkBudget& budget, std::vector<RtWork>& out) const;
     [[nodiscard]] std::vector<RtWork> plan(const RtWorkBudget& budget = {}) const;
-    [[nodiscard]] bool hasWork() const;
 
     void markBuilt(u32 mesh, u64 resourceID, u64 bytes, u64 frame);
     void markRefitted(u32 mesh, u64 frame);
@@ -84,7 +83,7 @@ private:
         bool valid = false;
         u32 capacity = 0;
         u64 frame = 0, lastBuild = 0, tableGeneration = 0;
-        std::vector<u64> versions, resources;
+        std::vector<u64> resources;
     };
     void retire(u32 mesh, u64 frame);
     void validateDestination(u64 resourceID, u64 bytes) const;

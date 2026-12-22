@@ -229,3 +229,71 @@ TEST_CASE("terrain fixture: a CC0 file that does not decode is an error") {
     CHECK_THROWS_WITH(fixture.setup(ecs, scene, textures), doctest::Contains(terrain::cc0Path(dir.string(), 0, "Color").c_str()));
     std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("RF 28a fixture: rotate=on turns the direction slot of the coat and aniso blocks, the same in the stack and its twin") {
+    // The transform block of the one material that carries the slot: layer 1 of the stack, or the twin.
+    const auto turned = [](const std::string& scene, u32 slot) {
+        const Built built(scene);
+        std::vector<GPUTextureTransform> found;
+        for (const GPUMaterial& m : built.store.materials()) {
+            if (!(m.flags & MATERIAL_FLAG_TEXTURE_TRANSFORM)) continue;
+            std::array<GPUTextureTransformRecord, MATERIAL_TT_RECORDS> block;
+            std::memcpy(block.data(), &built.store.extensions()[m.textureTransformIndex], sizeof(block));
+            if (block[0].slotMask & (1u << slot)) found.push_back(block[slot / 3].t[slot % 3]);
+        }
+        return found;
+    };
+    const struct {
+        const char* block;
+        u32 slot;
+    } blocks[] = {{"coat", TT_SLOT_COAT_NORMAL}, {"aniso", TT_SLOT_ANISOTROPY}};
+    for (const auto& b : blocks) {
+        const std::string scene = std::string("terrain/block=") + b.block;
+        for (const char* view : {"/weights=0,1,0,0", "/single=1"}) {
+            const std::string rotated = scene + "/rotate=on" + view;
+            CAPTURE(rotated);
+            const std::vector<GPUTextureTransform> t = turned(rotated, b.slot);
+            REQUIRE(t.size() == 1);
+            CHECK(t[0].m[0] == doctest::Approx(0.0f));
+            CHECK(t[0].m[1] == doctest::Approx(-1.0f));
+            CHECK(t[0].m[2] == doctest::Approx(1.0f));
+            CHECK(t[0].m[3] == doctest::Approx(0.0f));
+            CHECK(turned(scene + view, b.slot).empty());
+        }
+    }
+    // The equality gates see the base normal only if the stack's own normal slot, which a stack never reads, has a transform of its own
+    // while the normal map of layer 1 has none.
+    for (const char* block : {"coat", "aniso", "all"}) {
+        const std::string scene = std::string("terrain/block=") + block + "/rotate=on";
+        CAPTURE(scene);
+        CHECK(turned(scene + "/weights=0,1,0,0", TT_SLOT_NORMAL).size() == 1);
+        CHECK(turned(scene + "/single=1", TT_SLOT_NORMAL).empty());
+        const Built twin(scene + "/single=1");
+        u32 mapped = 0;
+        for (const GPUMaterial& m : twin.store.materials())
+            if ((m.flags & MATERIAL_FLAG_TEXTURE_TRANSFORM) && m.normalTex != INVALID_TEXTURE_INDEX) ++mapped;
+        CHECK(mapped == 1);
+    }
+    for (const char* block : {"sheen", "irid", "spec", "thin", "emissive"})
+        CHECK_MESSAGE(!TerrainFixture::validScenario(std::string("terrain/block=") + block + "/rotate=on/single=1"), block);
+    CHECK(!TerrainFixture::validScenario("terrain/rotate=on"));
+    CHECK(!TerrainFixture::validScenario("terrain/block=coat/rotate=off/single=1"));
+}
+
+TEST_CASE("RF 28a fixture: coat=moved and coat=full read the stack's coat map through one transform") {
+    for (const char* scene : {"terrain/coat=moved", "terrain/coat=full"}) {
+        CAPTURE(scene);
+        const Built built(scene);
+        u32 stacks = 0;
+        for (const GPUMaterial& m : built.store.materials()) {
+            if (!(materialFeatureBits(m) & MATERIAL_FEATURE_LAYERS)) continue;
+            ++stacks;
+            CHECK(materialFeatureBits(m) == (MATERIAL_FEATURE_LAYERS | MATERIAL_FEATURE_CLEARCOAT));
+            REQUIRE((m.flags & MATERIAL_FLAG_TEXTURE_TRANSFORM) != 0u);
+            GPUTextureTransformRecord first{};
+            std::memcpy(&first, &built.store.extensions()[m.textureTransformIndex], sizeof(first));
+            CHECK((first.slotMask & (1u << TT_SLOT_COAT)) != 0u);
+        }
+        CHECK(stacks == 1);
+    }
+}

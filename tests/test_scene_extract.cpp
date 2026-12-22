@@ -271,6 +271,66 @@ TEST_CASE("forward pass work counts draws, indices and unique vertices per insta
     CHECK(w.lights == 5);
 }
 
+TEST_CASE("rf.90.trs_matrix_matches_update") {
+    const Trs trs{{1.0f, -2.0f, 3.0f}, glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 3.0f))), {2.0f, 3.0f, 0.5f}};
+    const glm::mat4 expected = glm::translate(glm::mat4{1.0f}, trs.position) * glm::mat4_cast(trs.rotation)
+                             * glm::scale(glm::mat4{1.0f}, trs.scale);
+    TransformComponent xf{trs.position, trs.rotation, trs.scale};
+    xf.updateMatrix();
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            CAPTURE(column);
+            CAPTURE(row);
+            CHECK(trs.matrix()[column][row] == expected[column][row]);
+            CHECK(xf.worldMatrix[column][row] == expected[column][row]);
+        }
+    }
+}
+
+TEST_CASE("rf.90.light_follows_the_matrix") {
+    ECS ecs;
+    const EntityID e = ecs.createEntity();
+    TransformComponent xf{};
+    xf.position    = {1.0f, 2.0f, 3.0f};
+    xf.worldMatrix = Trs{.position = {4.0f, 5.0f, 6.0f}}.matrix();
+    ecs.addComponent(e, std::move(xf));
+    ecs.addComponent(e, LightComponent{.type = LightType::Point});
+
+    std::vector<GPULight> lights;
+    extractLights(ecs, lights);
+    REQUIRE(lights.size() == 1);
+    CHECK(glm::vec3(lights[0].position[0], lights[0].position[1], lights[0].position[2]) == glm::vec3(4.0f, 5.0f, 6.0f));
+}
+
+TEST_CASE("rf.90.zero_scale_light_is_finite") {
+    ECS ecs;
+    const EntityID e = ecs.createEntity();
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.scale = glm::vec3(0.0f)}.matrix()});
+    ecs.addComponent(e, LightComponent{.type = LightType::Spot});
+
+    std::vector<GPULight> lights;
+    extractLights(ecs, lights);
+    REQUIRE(lights.size() == 1);
+    const glm::vec3 direction(lights[0].direction[0], lights[0].direction[1], lights[0].direction[2]);
+    CHECK(direction == glm::vec3(0.0f, -1.0f, 0.0f));
+}
+
+TEST_CASE("rf.90.unsupported_lights_are_counted") {
+    ECS ecs;
+    const auto addLight = [&](const glm::mat4& local) {
+        const EntityID e = ecs.createEntity();
+        ecs.addComponent(e, TransformComponent{.worldMatrix = local});
+        ecs.addComponent(e, LightComponent{});
+        return e;
+    };
+    const EntityID valid = addLight(glm::mat4{1.0f});
+    ecs.addComponent(addLight(glm::mat4{1.0f}), HierarchyComponent{ecs.ref(valid)});
+    ecs.addComponent(addLight(glm::mat4{1.0f}), MotionComponent{});
+    addLight(Trs{.scale = glm::vec3(0.0f)}.matrix());
+
+    CHECK(unsupportedLights(ecs) == 3);
+}
+
 TEST_CASE("procedural materials start opaque and opt into alpha test") {
     MaterialComponent material;
     CHECK(material.alphaCutoff == 0.0f);

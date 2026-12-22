@@ -59,6 +59,7 @@ add_executable(phosphor_tests
     test_rt_reference.cpp
     test_rt_check.cpp
     test_self_check.cpp
+    test_scenario_contracts.cpp
     test_shadows.cpp
     test_shadow_dispatch.cpp
     test_light_sampling.cpp
@@ -135,9 +136,7 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME f13_reference_clip COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_f13_reference_clip.py)
     add_test(NAME f13_f14_roles COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_f13_f14_roles.py)
     add_test(NAME battery_pause COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_battery_pause.py)
-    add_test(NAME f13_metalfx_fixture_runner COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_metalfx_fixture_runner.py)
     add_test(NAME f13_wide_emissive_check COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_wide_emissive_check.py)
-    add_test(NAME f13_native_radiometry_policy COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_native_radiometry_policy.py)
     add_test(NAME f14_volume_snapshot_check COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_volume_snapshot_check.py)
     add_test(NAME f13_probe_pfm_author COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_probe_pfm_author.py)
     add_test(NAME f13_physical_ao_temporal_control COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_f13_ao_temporal_check.py)

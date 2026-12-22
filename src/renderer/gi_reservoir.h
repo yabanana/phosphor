@@ -82,7 +82,7 @@ inline void giAddCandidate(GPUGiReservoir& reservoir, GPUGiReservoir candidate,
 // Fresh-only RIS is the reference path. Visibility is re-traced for every shift;
 // a blocked shift contributes zero but STILL contributes M_source to normalizer.
 inline bool giMerge(GPUGiReservoir& dst, const GPUGiReservoir& src, float receiverTarget,
-                    bool validShift, float uniformRandom, u32 maxHistoryM=32) {
+                    bool validShift, float uniformRandom, u32 maxHistoryM=GI_HISTORY_M_CAP) {
     if (!(src.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) || !src.M || !maxHistoryM) return false;
     if(!std::isfinite(src.W)||!std::isfinite(src.weightSum)||!std::isfinite(src.target)||
         src.W<0||src.weightSum<0||src.target<0)return false;
@@ -91,10 +91,6 @@ inline bool giMerge(GPUGiReservoir& dst, const GPUGiReservoir& src, float receiv
     if (total<dst.M) return false;
     dst.M=total;
     dst.flags|=GI_PROPOSAL_VALID;
-    // The reused mass expires independently of stochastic endpoint selection.
-    // Counted zero/blocked proposals carry the same history-chain age.
-    const u32 mergedAge=std::min(32u,std::max(dst.age,std::min(src.age,31u)+1u));
-    dst.age=mergedAge;
     if(!(src.flags&GI_SAMPLE_VALID) || !(src.W>0)) {
         return false; // A valid zero proposal still contributes M above.
     }
@@ -102,13 +98,13 @@ inline bool giMerge(GPUGiReservoir& dst, const GPUGiReservoir& src, float receiv
     const float weight=receiverTarget*src.W*float(M), sum=dst.weightSum+weight;
     if (!(std::isfinite(weight)&&weight>0&&std::isfinite(sum))) return false;
     const bool selected=std::clamp(uniformRandom,0.f,0.99999994f)*sum<weight;
-    if (selected) { dst=src; dst.M=total; dst.target=receiverTarget; dst.age=mergedAge; }
+    if (selected) { dst=src; dst.M=total; dst.target=receiverTarget; }
     dst.weightSum=sum;
     return selected;
 }
 inline bool giHistoryCompatible(const GPUGiReservoir& r, const GPUProbeGridParams& p,
                                 const GiReceiver& receiver, float positionTolerance, float normalCos=0.95f) {
-    return (r.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) && r.M && r.age<32 && r.geometryRevision==p.geometryRevision &&
+    return (r.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) && r.M && r.geometryRevision==p.geometryRevision &&
         r.lightRevision==p.lightRevision && r.materialRevision==p.materialRevision &&
         r.viewRevision==p.viewRevision && giFinite(receiver.position)&&giFinite(receiver.normal)&&
         glm::length(giVector(r.sourcePosition)-receiver.position)<=positionTolerance &&

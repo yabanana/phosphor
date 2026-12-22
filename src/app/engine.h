@@ -263,6 +263,8 @@ private:
     // F16 section: decals end
     /// Simulate and render one frame; false if nothing was presented.
     bool frame(float dt);
+    /// One iteration of the main loop; false when the run is over.
+    bool step();
     /// Describe the frame as a render graph and compile it; only when the
     /// graph key changes (resize, UI or capture toggled).
     void buildFrameGraph(u32 width, u32 height);

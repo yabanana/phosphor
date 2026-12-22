@@ -33,6 +33,11 @@ static void texXfUv(TexXf x, uint slot, thread float2 &uv, thread float2 &dx, th
     if (kTextureTransform != 0u) texXfUvOn(x, slot, uv, dx, dy);
 }
 
+// Unchanged when the feature is compiled out.
+static float3 texXfRotate(TexXf x, uint slot, float3 tn) {
+    return kTextureTransform != 0u ? texXfRotateOn(x, slot, tn) : tn;
+}
+
 // The tangent frame of a normal-like slot.  T = dP/du, B = -dP/dv (glTF: bitangent towards decreasing V); with uv' = M uv the
 // directions of increasing u' and decreasing v' are T' = inv00 T - inv10 B and B' = -inv01 T + inv11 B (renormalised: a scale
 // or shear changes their length, not the texel directions).  A singular matrix keeps the frame.

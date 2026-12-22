@@ -16,6 +16,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
 #include "support/decal_cases.h"
 
@@ -354,7 +355,7 @@ TEST_CASE("F16 38b1: the decal bench lists the 66 names (38b1's 22 in order) and
         const std::string name(kExpectedNames[i]);
         CAPTURE(name);
         CHECK(DecalValidation::validScenario(name));
-        CHECK(isDecalBenchScenario(name));
+        CHECK(materialScenario(name).family == ScenarioFamily::Decal);
         CHECK_NOTHROW((void)DecalValidation(name));
         CHECK(DecalValidation::environmentRadiance(name) == 0.0f);
     }

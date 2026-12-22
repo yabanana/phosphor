@@ -18,7 +18,7 @@ namespace phosphor {
 struct DenoisePasses::Impl {
     static constexpr u32 Signals=4,Views=4,MaxAtrous=5;
     MetalContext& c;PipelineCache& pipelines;LaunchOptions options;DenoiseSettings settings;
-    ShadowPasses::Frame frame{};u64 epoch=0,graphVersion=1;
+    ShadowPasses::Frame frame{};u64 geometryEpoch=0,graphVersion=1;
     bool diagnosticHistory=false,diagnosticEndpoints=false,diagnosticReference=false,diagnosticGuide4Reference=false,diagnosticGeneric=false;
     struct Kernels {pipe::PipelineHandle temporal{},atrous{},guide4{},checker{},norm{},energy{};std::array<pipe::PipelineHandle,2> tiled{};};
     std::array<Kernels,Signals> kernels{};
@@ -144,7 +144,7 @@ struct DenoisePasses::Impl {
         // Soft signals keep history across continuous scene changes: only their
         // own hard revision resets them; the change is then judged per pixel.
         const bool soft=(softSignals>>sig)&1u;
-        const Content content{frame.scene,soft?0:epoch,revisions[sig]};if(!h.contentKnown||h.content!=content){h.content=content;h.contentKnown=true;++h.contentEpoch;}
+        const Content content{frame.scene,soft?0:geometryEpoch,revisions[sig]};if(!h.contentKnown||h.content!=content){h.content=content;h.contentKnown=true;++h.contentEpoch;}
         const auto decision=registries[sig].begin(frame.view,{frame.width,frame.height,frame.backingWidth,frame.backingHeight},h.contentEpoch,frame.cut,frame.reset);
         s.params=denoiseParameters(settings,frame.width,frame.height,sig,frame.view,u32(decision.generation),u32(h.contentEpoch),decision.reset);
         {auto& age=ages[frame.view][sig];if(age.frame!=frame.index||decision.reset){age.frames=decision.reset?1u:age.frames+1u;age.frame=frame.index;}}
@@ -159,8 +159,8 @@ struct DenoisePasses::Impl {
         for(u32 i=0;i<settings.atrousIterations;++i){auto p=s.params;p.atrousStep=1u<<i;s.atrousAddress[i]=lighting::upload(c,p);}
         slots[frame.slot][sig].expected=frame.width*frame.height;
     }
-    void prepare(const ShadowPasses::Frame& f,u64 signalEpoch,const std::array<u64,Signals>& currentRevisions,
-                 bool useDirectLighting,u32 soft,bool change,bool still){frame=f;epoch=signalEpoch;revisions=currentRevisions;softSignals=soft;softChange=change;stationary=still&&!change;
+    void prepare(const ShadowPasses::Frame& f,u64 currentGeometryEpoch,const std::array<u64,Signals>& currentRevisions,
+                 bool useDirectLighting,u32 soft,bool change,bool still){frame=f;geometryEpoch=currentGeometryEpoch;revisions=currentRevisions;softSignals=soft;softChange=change;stationary=still&&!change;
         resolveLobe();
         if(!f.width||!f.height||f.width>f.backingWidth||f.height>f.backingHeight||f.slot>=METAL_FRAMES_IN_FLIGHT||f.view>=Views||
             u64(f.backingWidth)*f.backingHeight>std::numeric_limits<u32>::max())throw std::invalid_argument("Invalid F13 denoise frame extent or view");
@@ -216,9 +216,7 @@ struct DenoisePasses::Impl {
             for(const auto& [side,index]:{std::array<u32,2>{s.readSide,10},std::array<u32,2>{s.writeSide,11}}){const auto base=h.pair[side]->gpuAddress();t->setAddress(specularSignal&&h.endpoint?base+denoiseHistoryEndpointOffset(h.capacity):base,index);}
             texture(t,ctx,s.raw,0);texture(t,ctx,s.motion,1);texture(t,ctx,s.temporalOutput,2);texture(t,ctx,s.moments,3);
             lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalKernel(sig),t,frame.width*frame.height);
-            // Encoding is not GPU completion. Persistent imports/order preserve
-            // retirement; registry records the submission identity only.
-            registries[sig].read(frame.view,frame.index+1);registries[sig].write(frame.view,frame.index+1,frame.unjitteredVP);h.lastWritten=s.writeSide;
+            registries[sig].write(frame.view,frame.unjitteredVP);h.lastWritten=s.writeSide;
         });
         s.filtered=s.temporalOutput;
         // Specular may run fewer strides: the reflection-lobe bound leaves the
@@ -314,8 +312,8 @@ struct DenoisePasses::Impl {
 };
 DenoisePasses::DenoisePasses(MetalContext& c,PipelineCache& p,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,o)){}
 DenoisePasses::~DenoisePasses()=default;
-void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,u64 epoch,const std::array<u64,4>& revisions,
-                                bool useDirectLighting,u32 softSignals,bool softChange,bool stationary){impl_->prepare(f,epoch,revisions,useDirectLighting,softSignals,softChange,stationary);}
+void DenoisePasses::prepareFrame(const ShadowPasses::Frame& f,u64 geometryEpoch,const std::array<u64,4>& revisions,
+                                bool useDirectLighting,u32 softSignals,bool softChange,bool stationary){impl_->prepare(f,geometryEpoch,revisions,useDirectLighting,softSignals,softChange,stationary);}
 void DenoisePasses::invalidateAll(const char* reason){impl_->invalidate(reason);}
 rg::TextureRef DenoisePasses::addSignal(rg::RenderGraph& g,u32 s,rg::TextureRef r,rg::TextureRef m,rg::BufferRef b,rg::BufferRef metadata,rg::BufferRef lobeGuide){return impl_->add(g,s,r,m,b,metadata,false,lobeGuide);}
 void DenoisePasses::configureLobe(u32 featureMask,bool enable){impl_->lobeMask=featureMask;impl_->lobeWanted=enable;}

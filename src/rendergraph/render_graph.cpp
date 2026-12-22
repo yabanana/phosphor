@@ -98,6 +98,20 @@ bool isAttachment(Usage usage) {
 
 // --- Setup ------------------------------------------------------------------
 
+namespace {
+
+Stages legalStages(PassType type) {
+    switch (type) {
+    case PassType::Raster:   return StageRaster;
+    case PassType::Compute:
+    case PassType::Blit:     return StageDispatch | StageBlit | StageAccelerationStructure;
+    case PassType::External: return StageExternal;
+    }
+    return StageNone;
+}
+
+} // namespace
+
 TextureRef PassBuilder::createTexture(const std::string& name, const TextureDesc& desc) {
     if (desc.format == Format::Unknown || desc.width == 0 || desc.height == 0) {
         graph_.error("texture '" + name + "': format and size are required");
@@ -281,6 +295,15 @@ u32 RenderGraph::addPass(const std::string& name, PassType type, Queue queue, co
         error("external passes require the graphics queue");
     PassBuilder builder(*this, index);
     if (setup) setup(builder);
+    const Stages legal = legalStages(type);
+    for (const auto* accesses : {&node.reads, &node.writes}) {
+        for (const Access& a : *accesses) {
+            if (a.stages == StageNone || (a.stages & ~legal)) {
+                error("pass '" + name + "': '" + resources_[a.resource].name + "' declared at stages " +
+                      stagesName(a.stages) + "; this pass type needs " + stagesName(legal));
+            }
+        }
+    }
     return index;
 }
 

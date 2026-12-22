@@ -9,17 +9,25 @@
 
 namespace phosphor {
 
+struct Trs {
+    glm::vec3 position{0.0f};
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f}; // identity
+    glm::vec3 scale{1.0f};
+
+    [[nodiscard]] glm::mat4 matrix() const {
+        return glm::translate(glm::mat4{1.0f}, position)
+             * glm::mat4_cast(rotation)
+             * glm::scale(glm::mat4{1.0f}, scale);
+    }
+};
+
 struct TransformComponent {
     glm::vec3 position{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f}; // identity
     glm::vec3 scale{1.0f};
-    glm::mat4 worldMatrix{1.0f}; // cached, computed from above
+    glm::mat4 worldMatrix{1.0f}; // the transform the engine reads; local to the parent when there is one
 
-    void updateMatrix() {
-        worldMatrix = glm::translate(glm::mat4{1.0f}, position)
-                    * glm::mat4_cast(rotation)
-                    * glm::scale(glm::mat4{1.0f}, scale);
-    }
+    void updateMatrix() { worldMatrix = Trs{position, rotation, scale}.matrix(); }
 };
 
 // F5.2: the entity's TransformComponent is LOCAL to `parent` (its
@@ -146,13 +154,6 @@ struct DecalComponent {
     u32       channels    = 1u;        // DECAL_CHANNEL_BASE_COLOR
     i32       sortOrder   = 0;
     EntityRef attachedTo;
-};
-
-struct CameraComponent {
-    float fovY      = glm::radians(60.0f);
-    float nearPlane = 0.1f;
-    float farPlane  = 1000.0f;
-    bool  isActive  = false;
 };
 
 } // namespace phosphor

@@ -345,10 +345,10 @@ TEST_CASE("F16 closure OIT5: MeshRenderer sizes, binds and executes the transpar
     // The frame's commands: the engine's bound through transparentOrderFrameCommands, written into the parameters (prepareFrame).
     const std::string prepare = codeOf("src/platform/metal/mesh_renderer.cpp");
     CHECK(inOrderOnce(prepare, {"tOrderCommands_=frame_.transparentList?transparentOrderFrameCommands(tOrderBound_.frame,slotCount_,"
-                                "params.corrupt==MeshletCorruption::OCount):0u;",
+                                "corrupt==MeshletCorruption::OCount):0u;",
                                 "if(tOrderCommands_>tOrderIcbCap_)throwstd::logic_error();",
                                 "p.transparentOrderCommands=tOrderCommands_;",
-                                "if(params.corrupt==MeshletCorruption::OCount)p.candidateCapacity=0;"}));
+                                "if(corrupt==MeshletCorruption::OCount)p.candidateCapacity=0;"}));
     CHECK(countOf(prepare, "ensureTransparentOrderIcbs") == 0u); // second review item 1(a): prepareFrame never allocates them
 }
 

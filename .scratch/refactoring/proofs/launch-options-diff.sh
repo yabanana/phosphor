@@ -13,8 +13,10 @@ trap 'rm -rf "$work"' EXIT
 grep -vE 'o\.(post[A-Z]|fovY|lensFocus|debugPost(View|Corrupt)|debugDisplayHeadroom)' "$here/L02-parser-order.dump.inc" >"$work/members.inc"
 
 build() { # tree program
+    catalogue=$1/src/testbench/scenario_catalogue.cpp
+    [ -f "$catalogue" ] || catalogue=
     c++ -std=c++20 -I"$1/src" -I"$glm" -I"$work" -Wl,-dead_strip "$here/launch-options-state.cpp" \
-        "$1"/src/core/launch_options*.cpp "$1"/src/testbench/*_validation.cpp "$1"/src/testbench/*_fixture.cpp -o "$2" || exit 2
+        "$1"/src/core/launch_options*.cpp "$1"/src/testbench/*_validation.cpp "$1"/src/testbench/*_fixture.cpp ${catalogue:+"$catalogue"} -o "$2" || exit 2
 }
 
 if [ $# -eq 1 ]; then

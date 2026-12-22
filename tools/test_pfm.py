@@ -9,7 +9,6 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import f15_costs  # noqa: E402
 import f15_unlit_lights_check  # noqa: E402
-import metalfx_denoise_fixture_check  # noqa: E402
 import pfm  # noqa: E402
 import temporal_light_metrics  # noqa: E402
 
@@ -71,9 +70,6 @@ class Tools(unittest.TestCase):
             path = pathlib.Path(folder) / "a.pfm"
             path.write_bytes(CANONICAL)
             self.assertEqual(f15_unlit_lights_check.patch(pfm.read(path), 0, 0, radius=0), [(4.0, 5.0, 6.0)])
-
-    def test_the_metalfx_analyzer_identity_covers_the_parser(self):
-        self.assertIn("pfm.py", metalfx_denoise_fixture_check.analyzer_identity()["files_sha256"])
 
 
 if __name__ == "__main__":

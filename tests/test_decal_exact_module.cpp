@@ -16,6 +16,7 @@
 #include "renderer/visibility_layout.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
 #include "support/decal_cases.h"
 #include "support/source_text.h"
@@ -545,7 +546,7 @@ TEST_CASE("F16 38b2: the decal bench lists the four feature rigs after the 22") 
         const std::string name(names[i]);
         CAPTURE(name);
         CHECK(DecalValidation::validScenario(name));
-        CHECK(isDecalBenchScenario(name));
+        CHECK(materialScenario(name).family == ScenarioFamily::Decal);
         CHECK_NOTHROW((void)DecalValidation(name));
         CHECK(DecalValidation::environmentRadiance(name) == 0.0f);
     }

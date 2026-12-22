@@ -12,6 +12,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/particle_validation.h"
 #include "testbench/transparency_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "null_texture_manager.h"
 #include <algorithm>
 #include <array>
@@ -150,7 +151,7 @@ TEST_CASE("F16 45 C1: the cost rigs are bench scenes outside every other list") 
         CHECK(s.costVolume == form.volume);
         CHECK(s.costBigPool == form.bigPool);
         CHECK(TransparencyValidation::environmentRadiance(form.scenario) == form.environment);
-        CHECK(MaterialValidation::environmentRadiance(form.scenario) == form.environment);
+        CHECK(materialScenario(form.scenario).environment == form.environment);
         CHECK_FALSE(DecalValidation::validScenario(form.scenario));
         CHECK_FALSE(ParticleValidation::validScenario(form.scenario));
     }

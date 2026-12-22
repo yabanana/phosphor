@@ -224,7 +224,6 @@ struct LightingReport {
     bool atmosphere=false,fog=false,clouds=false,cloudFullRate=false,fogHomogeneous=false;
     u32 reflectionCorrupt=0,volumeCorrupt=0;std::string volumeOracle;
     u32 seed=1, sunIndex=~0u, candidates=0, spatialSamples=0, giRays=0;
-    u64 historyResets=0;
     u32 checks=0, failures=0;
 };
 // F16 (schema 13, ticket 03): the `transparency`, `particles` and `decals` objects.  `present` is the JSON emission switch (set by
@@ -282,6 +281,7 @@ struct MemoryCategoryReport {
 struct MemoryReport {
     std::array<MemoryCategoryReport, MEMORY_CATEGORY_COUNT> categories{};
 };
+// A float written as null was computed and is not finite.
 constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 13; // 13: F16 `transparency`, `particles`, `decals` objects and `memory` (12: F15 `materials` support report v2: base / features / encodings; 11 had one mixed list)
 
 struct BenchReport {

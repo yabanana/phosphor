@@ -5,7 +5,8 @@ real device, which Metal 4 barrier stage pairs are accepted, which ones are
 actually needed, and what the cost is.  It is not engine code: it creates
 resources directly with `MTL::Device` and compiles its MSL at run time.
 
-Measured on: 2026-09-29, Apple M5 Max (40 GPU cores, Metal 4), macOS 27.2
+Measured on: 2026-09-29, Apple M5 Max (40 GPU cores, Metal 4), macOS 27.2;
+`frame_*` rows: 2026-12-22, same machine, macOS 27.3
 (build 26B5091g), Debug build, one process per case/variant.
 
 ## Usage
@@ -184,6 +185,22 @@ them.  Only the racy `none` counts differ (`blit_to_fragment none`,
 | legality | compute_e_dispatch_fragment | crash (rc=134): `-[MTL4DebugCommandEncoder barrierAfterEncoderStages:beforeEncoderStages:visibilityOptions:]:213: failed assertion `Command Encoder Barrier Validation / beforeEncoderStages must be a valid combination of MTLStages for the current encoder type (MTLStageDispatch \| MTLStageBlit \| MTLStageAccelerationStructure).` | - | 0/1 | 0.015 |
 | legality | compute_e_fragment_dispatch | crash (rc=134): `-[MTL4DebugCommandEncoder barrierAfterEncoderStages:beforeEncoderStages:visibilityOptions:]:213: failed assertion `Command Encoder Barrier Validation / afterEncoderStages must be a valid combination of MTLStages for the current encoder type (MTLStageDispatch \| MTLStageBlit \| MTLStageAccelerationStructure).` | - | 0/1 | 0.012 |
 | legality | compute_e_dispatch_vertex | crash (rc=134): `-[MTL4DebugCommandEncoder barrierAfterEncoderStages:beforeEncoderStages:visibilityOptions:]:213: failed assertion `Command Encoder Barrier Validation / beforeEncoderStages must be a valid combination of MTLStages for the current encoder type (MTLStageDispatch \| MTLStageBlit \| MTLStageAccelerationStructure).` | - | 0/1 | 0.012 |
+| frame_to_compute | none | none | 17/20 | 20/20 | 184.598 |
+| frame_to_compute | q_all_all_both | none | 0/20 | 0/20 | 179.445 |
+| frame_to_compute | none_commit | none | 18/20 | 19/20 | 177.455 |
+| frame_to_compute | q_all_all_both_commit | none | 0/20 | 0/20 | 183.842 |
+| frame_to_vertex | none | none | 20/20 | 20/20 | 184.496 |
+| frame_to_vertex | q_all_all_both | none | 0/20 | 0/20 | 184.814 |
+| frame_to_vertex | none_commit | none | 20/20 | 20/20 | 187.534 |
+| frame_to_vertex | q_all_all_both_commit | none | 0/20 | 0/20 | 184.015 |
+| frame_to_fragment | none | none | 20/20 | 20/20 | 175.664 |
+| frame_to_fragment | q_all_all_both | none | 0/20 | 0/20 | 181.435 |
+| frame_to_fragment | none_commit | none | 20/20 | 20/20 | 183.215 |
+| frame_to_fragment | q_all_all_both_commit | none | 0/20 | 0/20 | 198.010 |
+| frame_to_mesh | none | none | 13/20 | 17/20 | 193.191 |
+| frame_to_mesh | q_all_all_both | none | 0/20 | 0/20 | 184.707 |
+| frame_to_mesh | none_commit | none | 17/20 | 18/20 | 190.817 |
+| frame_to_mesh | q_all_all_both_commit | none | 0/20 | 0/20 | 188.284 |
 | cost_queue | none | none | 7/7 | 6/7 | 7.920 |
 | cost_queue | q_dispatch_dispatch | none | 0/7 | 0/7 | 13.854 |
 | cost_encoder | none | none | 7/7 | 7/7 | 0.435 |
