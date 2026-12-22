@@ -90,8 +90,7 @@ float3 resolveAt(const Material& m, float3 L, float sunRadius = 0.0f) {
     s.coat = {m.coat, kCoatRoughness, kNc};
     if (s.thinOn || (s.thinWalledGlass && L.z < 0)) return thinSurfaceLight(s, kN, kV, L, sunRadius, SheenTable);
     float3 front = evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, s.spec, s.irid, 1 - m.t);
-    if (s.sheenOn) front = sheenLayerLight(front, kN, kV, L, s.sheen, SheenTable);
-    return front * coatAttenuation(s.coat, kV) + coatLobeLight(kV, L, s.coat);
+    return layerLight(front, kN, kV, L, s.sheenOn, s.sheen, s.coatOn, s.coat, 0.0f, SheenTable);
 }
 
 // The same light and material through ReSTIR DI.

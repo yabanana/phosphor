@@ -179,7 +179,7 @@ struct CoatParams {
 inline float coatAttenuation(CoatParams coat, float3 V) {
     return bsdfAboveBase(coat.factor, coat.normal, V, 1.0f);
 }
-// The coat lobe alone for one light, irradiance-normalised: c F_c D Vis max(Nc.L, 0) (the same expression as evaluateLightCoat).
+// The coat lobe alone for one light, irradiance-normalised: c F_c D Vis max(Nc.L, 0).
 static float coatLobeLight(float3 V, float3 L, CoatParams coat) {
     const float ncl = saturate(dot(coat.normal, L));
     if (!(ncl > 0.0f)) return 0.0f;
@@ -191,15 +191,8 @@ static float coatLobeLight(float3 V, float3 L, CoatParams coat) {
 
 static float3 evaluateLightCoat(float3 N, float3 V, float3 L, float3 radiance, float3 albedo, float metallic, float roughness,
                                 BsdfDielectricSpec spec, CoatParams coat, BsdfIrid irid = bsdfIridNone(), float diffuseScale = 1.0f) {
-    float3 result = evaluateLightSpec(N, V, L, radiance, albedo, metallic, roughness, spec, irid, diffuseScale) * coatAttenuation(coat, V);
-    const float ncl = saturate(dot(coat.normal, L));
-    if (ncl > 0.0f) {
-        const float3 H = normalize(V + L);
-        const float ncv = max(dot(coat.normal, V), 1e-4f);
-        const float fc = bsdfCoatFresnel(abs(dot(coat.normal, V)));
-        result += (coat.factor * fc * bsdfCoatSpecular(ncl, ncv, saturate(dot(coat.normal, H)), bsdfAlpha(coat.roughness)) * ncl) * radiance;
-    }
-    return result;
+    return evaluateLightSpec(N, V, L, radiance, albedo, metallic, roughness, spec, irid, diffuseScale) * coatAttenuation(coat, V) +
+           coatLobeLight(V, L, coat) * radiance;
 }
 // Irradiance-normalised coat term of the sun disk: the disk rule with the coat's own alpha and reflection axis (about Nc).
 struct SunCoat {
@@ -240,6 +233,17 @@ static float3 sheenLayerLight(float3 value, float3 N, float3 V, float3 L, SheenP
     const float NdotV = max(dot(N, V), 1e-4f), NdotH = saturate(dot(N, H));
     const float scale = bsdfSheenScaleLight(sheen.color, sheen.roughness, NdotV, NdotL, table);
     return value * scale + bsdfSheenLobe(sheen.color, sheen.roughness, NdotL, NdotV, NdotH) * NdotL;
+}
+// The coat over everything under it, for one light; a sunRadius above 0 is the sun disk of that angular radius.
+static float3 coatLayerLight(float3 value, float3 V, float3 L, CoatParams coat, float sunRadius) {
+    return value * coatAttenuation(coat, V) + (sunRadius > 0.0f ? sunDiskCoat(V, L, sunRadius, coat) : coatLobeLight(V, L, coat));
+}
+// The layers above a material for one light: the sheen over the material, the coat over both.
+static float3 layerLight(float3 value, float3 N, float3 V, float3 L, bool sheenOn, SheenParams sheen, bool coatOn, CoatParams coat,
+                         float sunRadius, const constant float* sheenTable) {
+    if (sheenOn) value = sheenLayerLight(value, N, V, L, sheen, sheenTable);
+    if (coatOn) value = coatLayerLight(value, V, L, coat, sunRadius);
+    return value;
 }
 // F15.3 (ticket 16 closure): a thin material that also carries ior/specular, iridescence, anisotropy or sheen.  The layered value of those
 // lobes with the diffuse base scaled by 1 - w (the diffuseScale of evaluateLightSpec / evaluateLightAniso) and the transmitted lobe under the same
@@ -314,6 +318,6 @@ static float3 thinSurfaceLight(ThinSurface s, float3 N, float3 V, float3 L, floa
         sum += sunDisk ? sunDiskThinGlass(N, V, L, s.albedo, s.metallic, s.transmission, s.roughness, sunRadius, s.spec)
                        : bsdfThinGlassTransmitted(s.spec, s.transmission, s.metallic, s.albedo, N, V, L, bsdfAlpha(s.roughness));
     if (s.sheenOn && back) sum *= bsdfSheenScaleBack(s.sheen.color, s.sheen.roughness, max(dot(N, V), 1e-4f), sheenTable);
-    if (s.coatOn) sum = sum * coatAttenuation(s.coat, V) + (sunDisk ? sunDiskCoat(V, L, sunRadius, s.coat) : coatLobeLight(V, L, s.coat));
+    if (s.coatOn) sum = coatLayerLight(sum, V, L, s.coat, sunRadius);
     return sum;
 }

@@ -814,34 +814,25 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f) {
             // Diffuse at the disk centre (exact to O(r^2)), specular over the disk.
             const float NdotL = saturate(dot(N, L));
+            float3 sunSum;
             if (useSpec) {
                 const float sunVH = saturate(dot(V, normalize(V + L)));
                 const float3 Fd = bsdfSpecFresnel(spec, sunVH);
                 const float3 diffuse = NdotL > 0.0f ? bsdfSpecDiffuseIrid(spec, irid, Fd, metallic, baseColor.rgb, sunVH) * NdotL * diffuseT : float3(0.0);
-                float3 sunSum = diffuse + (anisoActive ? sunDiskSpecularAniso(N, V, L, baseColor.rgb, metallic, sunAngularRadius, spec, aniso, irid)
-                                                       : sunDiskSpecularSpec(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, irid));
-                if (sheenOn) sunSum = sheenLayerLight(sunSum, N, V, L, sheen, frame.sheenTable);
-                if (coatOn) sunSum = sunSum * coatAttenuation(coat, V) + sunDiskCoat(V, L, sunAngularRadius, coat);
-                color += sunSum * lightColor * attenuation * visibility;
+                sunSum = diffuse + (anisoActive ? sunDiskSpecularAniso(N, V, L, baseColor.rgb, metallic, sunAngularRadius, spec, aniso, irid)
+                                                : sunDiskSpecularSpec(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, irid));
             } else {
                 const float3 Fd = bsdfDielectricFresnel(saturate(dot(V, normalize(V + L))));
                 const float3 diffuse = NdotL > 0.0f ? bsdfBaseDiffuse(Fd, metallic, baseColor.rgb) * NdotL : float3(0.0);
-                float3 sunSum = diffuse + sunDiskSpecular(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius);
-                if (sheenOn) sunSum = sheenLayerLight(sunSum, N, V, L, sheen, frame.sheenTable);
-                color += sunSum * lightColor * attenuation * visibility;
+                sunSum = diffuse + sunDiskSpecular(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius);
             }
-        } else if (sheenOn) {
-            // The material under the sheen (ior/specular when present), the sheen layer, then the coat above (decision 06).
-            float3 value = anisoActive ? evaluateLightAniso(N, V, L, float3(1.0f), baseColor.rgb, metallic, spec, aniso, irid, diffuseT)
-                         : useSpec ? evaluateLightSpec(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, irid, diffuseT)
-                                   : evaluateLight(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness);
-            value = sheenLayerLight(value, N, V, L, sheen, frame.sheenTable);
-            if (coatOn) value = value * coatAttenuation(coat, V) + coatLobeLight(V, L, coat);
-            color += value * lightColor * attenuation * visibility;
-        } else if (anisoActive && coatOn) {
-            const float3 value = evaluateLightAniso(N, V, L, float3(1.0f), baseColor.rgb, metallic, spec, aniso, irid, diffuseT) * coatAttenuation(coat, V) +
-                                 coatLobeLight(V, L, coat);
-            color += value * lightColor * attenuation * visibility;
+            color += layerLight(sunSum, N, V, L, sheenOn, sheen, coatOn, coat, sunAngularRadius, frame.sheenTable) * lightColor * attenuation * visibility;
+        } else if (sheenOn || (anisoActive && coatOn)) {
+            // The material under the layers (ior/specular when present), irradiance-normalised.
+            const float3 value = anisoActive ? evaluateLightAniso(N, V, L, float3(1.0f), baseColor.rgb, metallic, spec, aniso, irid, diffuseT)
+                                 : useSpec ? evaluateLightSpec(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, irid, diffuseT)
+                                           : evaluateLight(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness);
+            color += layerLight(value, N, V, L, sheenOn, sheen, coatOn, coat, 0.0f, frame.sheenTable) * lightColor * attenuation * visibility;
         } else if (anisoActive)
             color += evaluateLightAniso(N, V, L, lightColor * attenuation, baseColor.rgb, metallic, spec, aniso, irid, diffuseT) * visibility;
         else if (coatOn)
