@@ -1501,6 +1501,8 @@ TEST_CASE("F13.3 native diagnostic flag needs the native denoiser in a benchmark
     REQUIRE(parse(with({"--lighting-denoise","metalfx","--metalfx-native-diagnostic"}),o,error));CHECK(o.metalfxNativeDiagnostic);
     o={};CHECK_FALSE(parse(with({"--lighting-denoise","custom","--metalfx-native-diagnostic"}),o,error));
     o={};REQUIRE(parse(with({"--lighting-denoise","metalfx"}),o,error));CHECK_FALSE(o.metalfxNativeDiagnostic);
+    o={};CHECK_FALSE(parse({"--lighting-denoise","metalfx","--upscaler","temporal"},o,error));
+    CHECK(error.find("standard temporal ABI is RGBA16")!=std::string::npos);
 }
 
 TEST_CASE("F13.5 no-parallax negative needs an actual probe") {

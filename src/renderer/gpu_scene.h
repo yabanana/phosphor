@@ -19,7 +19,7 @@ using MeshHandle = u32;
 constexpr MeshHandle INVALID_MESH_HANDLE = ~0u;
 
 // ---------------------------------------------------------------------------
-// GpuScene -- API-agnostic scene geometry and per-frame scene data.
+// GpuScene -- API-agnostic scene geometry, material library and area lights.
 //
 // Test benches and the glTF loader append meshes here.  The graphics backend
 // (see src/platform/metal) copies the geometry into GPU buffers once per scene
@@ -103,7 +103,7 @@ public:
     void addAssetUnknownExtensions(const std::vector<std::string>& names);
     [[nodiscard]] const std::vector<std::string>& assetUnknownExtensions() const { return assetUnknownExtensions_; }
 
-    /// Drop all geometry and per-frame data (used when switching benches).
+    /// Drop all geometry, materials and lights (used when switching benches).
     void clear();
 
     /// F6.1: cook options of the meshlets of meshes uploaded from now on
