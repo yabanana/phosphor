@@ -119,8 +119,8 @@ TEST_CASE("rf.54.sites") {
 
 namespace {
 
-constexpr u32 kShadingDecalBlocks = 6; // material_shading.h: 38b1's three, 42's ShadingResult member, 40's normal and emission blocks
-constexpr u32 kResolveDecalBlocks = 4; // visibility_resolve.metal: 38b1's two sites, 42's guide line, 39's quad-derivative control
+constexpr u32 kShadingDecalBlocks = 5; // material_shading.h: 38b1's three, 40's normal and emission blocks
+constexpr u32 kResolveDecalBlocks = 3; // visibility_resolve.metal: 38b1's two sites, 39's quad-derivative control
 
 std::string readSource(const std::string& relative) {
     std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
@@ -339,7 +339,7 @@ constexpr std::string_view kBlockHookInclude =
 constexpr std::string_view kBlockHookCall =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
     "    DecalShade decalShade = decalNoShade(); // F16 ticket 40: the decals' normal gradient and emission sums (zero without such a row)\n"
-    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);\n"
     "#endif";
 constexpr std::string_view kBlockSite =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal inputs of SurfaceInput (decal module only)\n"
@@ -348,18 +348,6 @@ constexpr std::string_view kBlockSite =
     "        surface.instanceSlot = candidate.slot;\n"
     "        surface.geometricNormal = cross(w1.xyz - w0.xyz, w2.xyz - w0.xyz);\n"
     "    }\n"
-    "#endif";
-constexpr std::string_view kBlockShadingKey =
-    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the decal history key of the pixel (decal module only; 0 without a keyed row)\n"
-    "    uint decalKey = 0u;\n"
-    "#endif";
-constexpr std::string_view kBlockGuideRevision =
-    "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the guide's material revision carries the decal key (decal module only)\n"
-    "    guide.materialRevision=decalMaterialRevision(di.historyEpoch,value.decalKey);guide.instanceSlot=candidate.slot;"
-    "guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);\n"
-    "#else\n"
-    "    guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;"
-    "guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);\n"
     "#endif";
 constexpr std::string_view kBlockQuadControl =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 39: --debug-decals-corrupt quad-derivatives (DECALS bit 9, test only): 2x2-quad UV differences\n"
@@ -376,7 +364,7 @@ constexpr std::string_view kBlockQuadControl =
     "        DecalTextureFetch qfetch;\n"
     "        qfetch.table = textures;\n"
     "        const DecalApplyResult qr = decalApply(qf.decals, qf.count, decalMaskAt(qf.tileMasks, qf.tilesX, qf.tilesY, pixel.x, pixel.y), qp,\n"
-    "                                               decalFactorSurface(materials[instance.materialIndex]), false, qg, qf.mipScale, qfetch);\n"
+    "                                               decalFactorSurface(materials[instance.materialIndex]), qg, qf.mipScale, qfetch);\n"
     "        if (qr.applied != 0u) {\n"
     "            guide.albedo[0] = qr.surface.r;\n"
     "            guide.albedo[1] = qr.surface.g;\n"
@@ -536,7 +524,7 @@ TEST_CASE("F16 38b1: no build file or tool defines PHOSPHOR_DECAL_MODULE (the de
 
 TEST_CASE("F16 38b1: the scanners flag their canaries") {
     // (a): a block without its #endif; a kDecals line outside every block.
-    const std::string good = cat({"x\n", kBlockInclude, "\nv\n", kBlockShadingKey, "\ny\n", kBlockHookInclude, "\nz\n", kBlockHookCall, "\nw\n", kBlockNormalStep, "\nq\n",
+    const std::string good = cat({"x\n", kBlockInclude, "\ny\n", kBlockHookInclude, "\nz\n", kBlockHookCall, "\nw\n", kBlockNormalStep, "\nq\n",
                                   kBlockEmission, "\nr\n"});
     CHECK(shadingProblems(good).empty());
     const std::string unterminated = cat({"x\n#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: the decal module only (shaders/material_passes_decals.metal)\n",
@@ -547,7 +535,7 @@ TEST_CASE("F16 38b1: the scanners flag their canaries") {
     CHECK_FALSE(shadingProblems(oneBlockMissing).empty());
     CHECK_FALSE(shadingProblems(cat({good, "#include \"decal_hook.h\"\n"})).empty());
     // (b): the two sites; a decal input assigned outside the blocks.
-    const std::string sites = cat({"a\n", kBlockSite, "\nb\n", kBlockSite, "\nc\n", kBlockGuideRevision, "\nd\n", kBlockQuadControl, "\ne\n"});
+    const std::string sites = cat({"a\n", kBlockSite, "\nb\n", kBlockSite, "\nd\n", kBlockQuadControl, "\ne\n"});
     CHECK(resolveProblems(sites).empty());
     CHECK_FALSE(resolveProblems(cat({sites, "    surface.pixel = pixel;\n"})).empty());
     const std::string oneSite = cat({"a\n", kBlockSite, "\nb\n"});

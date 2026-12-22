@@ -453,9 +453,9 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
     g.dPdx = {0.01f, 0.0f, 0.0f};
     g.dPdy = {0.0f, 0.02f, 0.0f};
     g.grazing = 0u;
-    const auto run = [&](const GPUDecal& row, float baseAlpha, bool keyed, std::vector<RecordedCall>& calls) {
+    const auto run = [&](const GPUDecal& row, float baseAlpha, std::vector<RecordedCall>& calls) {
         const RecordingFetch fetch{&calls, baseAlpha};
-        return decalApply(&row, 1u, one, point, typedSurface(), keyed, g, 0.5f, fetch);
+        return decalApply(&row, 1u, one, point, typedSurface(), g, 0.5f, fetch);
     };
     const auto sameCall = [](const RecordedCall& c) {
         return near(c.uv.u, 0.75f, 1.0e-7f) && near(c.uv.v, 0.375f, 1.0e-7f) && near(c.dx.u, 0.0025f, 1.0e-7f) && near(c.dx.v, 0.0f, 1.0e-7f) &&
@@ -465,12 +465,11 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         GPUDecal row = boxRow(kNormal);
         row.normalTex = 11u;
         std::vector<RecordedCall> calls;
-        const DecalApplyResult r = run(row, 1.0f, true, calls);
+        const DecalApplyResult r = run(row, 1.0f, calls);
         REQUIRE(calls.size() == 1u);
         CHECK(calls[0].index == 11u);
         CHECK(sameCall(calls[0]));
         CHECK(r.applied == 0u);
-        CHECK(r.key == 0u);
         CHECK(sameSurfaceBits(r.surface, typedSurface()));
         const DecalVec3 expected = decalNormalGradient(decode(tnTexel()), row);
         CHECK(nearVec(r.shade.gradient, expected.x, expected.y, expected.z, 1.0e-7f));
@@ -479,14 +478,13 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         GPUDecal row = boxRow(kEmission);
         row.emissiveTex = 13u;
         std::vector<RecordedCall> calls;
-        const DecalApplyResult r = run(row, 1.0f, true, calls);
+        const DecalApplyResult r = run(row, 1.0f, calls);
         REQUIRE(calls.size() == 1u);
         CHECK(calls[0].index == 13u);
         CHECK(r.shade.emission.x == 1.0f);
         CHECK(r.shade.emission.y == 0.25f);
         CHECK(r.shade.emission.z == 0.5f);
         CHECK(r.applied == 0u);
-        CHECK(r.key == 0u);
     }
     {
         GPUDecal row = boxRow(kFour | kNormal | kEmission);
@@ -495,7 +493,7 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         row.normalTex = 11u;
         row.emissiveTex = 13u;
         std::vector<RecordedCall> calls;
-        const DecalApplyResult r = run(row, 0.5f, true, calls);
+        const DecalApplyResult r = run(row, 0.5f, calls);
         REQUIRE(calls.size() == 4u);
         CHECK(calls[0].index == 7u);
         CHECK(calls[1].index == 9u);
@@ -503,11 +501,10 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         CHECK(calls[3].index == 13u);
         for (const RecordedCall& c : calls) CHECK(sameCall(c));
         CHECK(r.applied == 1u);
-        CHECK(r.key == decalKeyCombine(0u, decalRowKey(row, 0u)));
     }
     {
         std::vector<RecordedCall> calls;
-        const DecalApplyResult r = run(boxRow(kNormal), 1.0f, false, calls);
+        const DecalApplyResult r = run(boxRow(kNormal), 1.0f, calls);
         CHECK(calls.empty());
         CHECK(r.shade.gradient.x == 0.0f);
         CHECK(r.shade.gradient.y == 0.0f);
@@ -515,7 +512,7 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         CHECK(r.shade.axis.x == 0.0f);
         CHECK(r.shade.axis.y == 0.0f);
         CHECK(r.shade.axis.z == 1.0f);
-        const DecalApplyResult e = run(boxRow(kEmission), 1.0f, false, calls);
+        const DecalApplyResult e = run(boxRow(kEmission), 1.0f, calls);
         CHECK(calls.empty());
         CHECK(e.shade.emission.x == 2.0f);
         CHECK(e.shade.emission.y == 1.0f);
@@ -527,7 +524,7 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         row.normalTex = 11u;
         row.emissiveTex = 13u;
         std::vector<RecordedCall> calls;
-        (void)run(row, 1.0f, false, calls);
+        (void)run(row, 1.0f, calls);
         REQUIRE(calls.size() == 1u);
         CHECK(calls[0].index == 7u);
     }
@@ -537,7 +534,7 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         row.normalTex = 11u;
         row.emissiveTex = 13u;
         std::vector<RecordedCall> calls;
-        const DecalApplyResult r = run(row, 0.0f, true, calls);
+        const DecalApplyResult r = run(row, 0.0f, calls);
         REQUIRE(calls.size() == 3u);
         CHECK(calls[0].index == 7u);
         CHECK(calls[1].index == 11u);
@@ -551,14 +548,12 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         CHECK(r.shade.emission.x == 0.0f);
         CHECK(r.shade.emission.y == 0.0f);
         CHECK(r.shade.emission.z == 0.0f);
-        CHECK(r.key == 0u);
     }
 
     // 10 000 random cases: no texture anywhere, so the constant path is the loop and the gradient is zero.
     std::mt19937 rng = seededRng(44);
     std::uniform_real_distribution<float> unit(0.0f, 1.0f), coordinate(-1.0f, 1.0f);
     std::uniform_int_distribution<u32> word(0u, 0xFFFFFFFFu), count(0u, 70u);
-    std::uniform_int_distribution<int> coin(0, 1);
     std::size_t calls = 0;
     const CountingFetch counting{&calls};
     u32 differing = 0, gradientNonZero = 0, normalRowsVisited = 0, emissionRowsVisited = 0;
@@ -577,14 +572,13 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
         s.roughness = unit(rng);
         s.metallic = unit(rng);
         s.occlusion = unit(rng);
-        const bool keyed = coin(rng) == 1;
         DecalPositionGradients gr{};
         gr.dPdx = {coordinate(rng), coordinate(rng), coordinate(rng)};
         gr.dPdy = {coordinate(rng), coordinate(rng), coordinate(rng)};
         gr.grazing = word(rng) & 1u;
-        const DecalApplyResult looped = decalApply(rows.data(), n, mask, p, s, keyed, gr, unit(rng) * 4.0f, counting);
-        const DecalApplyResult constant = decalApplyConstant(rows.data(), n, mask, p, s, keyed);
-        if (!sameSurfaceBits(looped.surface, constant.surface) || looped.applied != constant.applied || looped.key != constant.key) ++differing;
+        const DecalApplyResult looped = decalApply(rows.data(), n, mask, p, s, gr, unit(rng) * 4.0f, counting);
+        const DecalApplyResult constant = decalApplyConstant(rows.data(), n, mask, p, s);
+        if (!sameSurfaceBits(looped.surface, constant.surface) || looped.applied != constant.applied) ++differing;
         if (looped.shade.gradient.x != 0.0f || looped.shade.gradient.y != 0.0f || looped.shade.gradient.z != 0.0f) ++gradientNonZero;
         if (!sameVecBits(looped.shade.emission, constant.shade.emission)) ++emissionDiffering;
         std::array<double, 3> expectedEmission{0.0, 0.0, 0.0};
@@ -1144,7 +1138,7 @@ size_t blocksEqual(const DecalBlocks& scan, std::string_view text) {
 constexpr std::string_view kCallBlock =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 38b1: constant decals change the base parameters (decal module only)\n"
     "    DecalShade decalShade = decalNoShade(); // F16 ticket 40: the decals' normal gradient and emission sums (zero without such a row)\n"
-    "    if (kDecals != 0u && in.instanceSlot != ~0u) out.decalKey = applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);\n"
+    "    if (kDecals != 0u && in.instanceSlot != ~0u) applyDecalParameters(in, frame, textures, baseColor, roughness, metallic, occlusion, decalShade);\n"
     "#endif";
 constexpr std::string_view kNormalBlock =
     "#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' volume gradient bends the shading normal after the material's (decal module only)\n"
@@ -1211,7 +1205,7 @@ std::vector<std::string> hookShadeProblems(const std::string& text) {
     size_t copies = 0;
     for (const std::string& line : code) copies += line == "shade = r.shade;" ? 1u : 0u;
     if (copies != 1u) found.emplace_back("shade = r.shade; not exactly once");
-    if (!(lineIndex(code, "shade = r.shade;") < lineIndex(code, "if (r.applied == 0u) return 0u;"))) found.emplace_back("shade is copied after the applied test");
+    if (!(lineIndex(code, "shade = r.shade;") < lineIndex(code, "if (r.applied == 0u) return;"))) found.emplace_back("shade is copied after the applied test");
     std::string joined;
     for (const std::string& line : code) {
         joined += line;
@@ -1242,9 +1236,8 @@ std::vector<std::string> loopShadeProblems(const std::string& text) {
     for (const std::string& line : body) applyTests += line == "if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue;" ? 1u : 0u;
     const size_t apply = lineIndex(body, "if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue;");
     const size_t applied = lineIndex(body, "++out.applied;");
-    const size_t key = lineContaining(body, "out.key = decalKeyCombine(");
     if (applyTests != 1u) found.emplace_back("the apply-channel test is not there exactly once");
-    if (!(visit < apply && apply < applied && applied < key)) found.emplace_back("the order visit test, apply test, ++applied, key line");
+    if (!(visit < apply && apply < applied)) found.emplace_back("the order visit test, apply test, ++applied");
     return found;
 }
 
@@ -1270,23 +1263,23 @@ TEST_CASE("F16 40 T8: the shading blocks, the hook and the loop carry ticket 40'
     const size_t copyAt = late.find(copyLine);
     REQUIRE(copyAt != std::string::npos);
     late.erase(copyAt, copyLine.size());
-    const size_t appliedAt = late.find("    if (r.applied == 0u) return 0u;\n");
+    const size_t appliedAt = late.find("    if (r.applied == 0u) return;\n");
     REQUIRE(appliedAt != std::string::npos);
-    late.insert(appliedAt + std::string("    if (r.applied == 0u) return 0u;\n").size(), copyLine);
+    late.insert(appliedAt + std::string("    if (r.applied == 0u) return;\n").size(), copyLine);
     CHECK_FALSE(hookShadeProblems(late).empty());
 
     const std::string apply = readSource("src/renderer/decal_apply.h");
     CHECK(loopShadeProblems(apply).empty());
-    std::string keyFirst = apply;
-    const std::string_view applyTest = "            if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue; // F16 ticket 40: a normal / emission-only row neither counts nor keys\n";
-    const size_t testAt = keyFirst.find(applyTest);
+    std::string appliedFirst = apply;
+    const std::string_view applyTest = "            if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue; // F16 ticket 40: a normal / emission-only row does not count\n";
+    const size_t testAt = appliedFirst.find(applyTest);
     REQUIRE(testAt != std::string::npos);
-    keyFirst.erase(testAt, applyTest.size());
-    const std::string_view keyLine = "            if (keyed && decalRowWeight(row, base) > 0.0f) out.key = decalKeyCombine(out.key, decalRowKey(row, i));\n";
-    const size_t keyAt = keyFirst.find(keyLine);
-    REQUIRE(keyAt != std::string::npos);
-    keyFirst.insert(keyAt + keyLine.size(), applyTest);
-    CHECK_FALSE(loopShadeProblems(keyFirst).empty());
+    appliedFirst.erase(testAt, applyTest.size());
+    const std::string_view appliedLine = "            ++out.applied;\n";
+    const size_t appliedLineAt = appliedFirst.find(appliedLine);
+    REQUIRE(appliedLineAt != std::string::npos);
+    appliedFirst.insert(appliedLineAt + appliedLine.size(), applyTest);
+    CHECK_FALSE(loopShadeProblems(appliedFirst).empty());
     std::string applyOnly = apply;
     const std::string_view visitTest = "if ((row.flags & DECAL_VISIT_CHANNELS) == 0u) continue;";
     const size_t visitAt = applyOnly.find(visitTest);

@@ -526,11 +526,7 @@ kernel void material_lighting_guides(
         guide.viewDirection[c]=normalize(eye-surface.worldPos)[c];
     }
     guide.depth=geometric.viewDepth;guide.roughness=value.roughness;guide.metallic=value.metallic;
-#ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 42: the guide's material revision carries the decal key (decal module only)
-    guide.materialRevision=decalMaterialRevision(di.historyEpoch,value.decalKey);guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);
-#else
     guide.materialRevision=di.historyEpoch;guide.instanceSlot=candidate.slot;guide.instanceGeneration=instance.generation;guide.valid=1;guide.pad[0]=as_type<uint>(value.occlusion);
-#endif
     guide.pad[1]=packEmission(value.emission.x,value.emission.y,value.emission.z);
     output[index]=guide;
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 39: --debug-decals-corrupt quad-derivatives (DECALS bit 9, test only): 2x2-quad UV differences
@@ -547,7 +543,7 @@ kernel void material_lighting_guides(
         DecalTextureFetch qfetch;
         qfetch.table = textures;
         const DecalApplyResult qr = decalApply(qf.decals, qf.count, decalMaskAt(qf.tileMasks, qf.tilesX, qf.tilesY, pixel.x, pixel.y), qp,
-                                               decalFactorSurface(materials[instance.materialIndex]), false, qg, qf.mipScale, qfetch);
+                                               decalFactorSurface(materials[instance.materialIndex]), qg, qf.mipScale, qfetch);
         if (qr.applied != 0u) {
             guide.albedo[0] = qr.surface.r;
             guide.albedo[1] = qr.surface.g;

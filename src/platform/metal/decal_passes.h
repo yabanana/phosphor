@@ -51,7 +51,6 @@ public:
         u32  debugDecals = 0;      // --debug-decals N (0 = no snapshot)
         bool corruptMask = false;  // --debug-decals-corrupt mask
         bool stale = false;        // F16 ticket 42: --debug-decals-corrupt stale (frame n uploads the table of frame n-1)
-        bool historyKey = false;   // F16 ticket 42: PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 (GPUDecalFrame::flags bit 1)
         bool creationOrder = false; // F16 ticket 41: --debug-decals-corrupt order
         bool noSlotTest = false;    // F16 ticket 41: --debug-decals-corrupt attach (DECAL_FRAME_FLAG_SLOT_TEST never set)
     };

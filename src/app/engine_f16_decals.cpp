@@ -12,7 +12,6 @@
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/visibility_renderer.h"
 #include "renderer/decal_mask.h"
-#include "renderer/decal_probe.h"
 #include "renderer/decal_sites.h"
 #include "renderer/scene_store.h"
 #include "scene/camera.h"
@@ -53,13 +52,11 @@ void Engine::initF16Decals() {
     // Only on the visibility path without a graph scenario, with `--decals on` and neither option that owns the shading of the
     // surface (03's report reasons "forward path", "off", "tile resolve", "adaptive shading"); nothing is allocated or requested here.
     const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), options_); // F16 ticket 38b2: test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line)
-    const bool historyKey = decalHistoryKeyDiagnostic(std::getenv(kDecalHistoryKeyDiagnostic), options_); // F16 ticket 42: outcome B under test; a misuse throws before anything is built
     if (!visibility_ || scenario_ || !options_.decals || options_.tileResolve || options_.adaptiveShading) return;
     DecalPasses::Config config;
     config.debugDecals = options_.debugDecals;
     config.corruptMask = options_.debugDecalsCorrupt == DECAL_CORRUPT_MASK;
     config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE; // F16 ticket 42
-    config.historyKey = historyKey; // F16 ticket 42
     config.creationOrder = options_.debugDecalsCorrupt == DECAL_CORRUPT_ORDER; // F16 ticket 41
     config.noSlotTest = options_.debugDecalsCorrupt == DECAL_CORRUPT_ATTACH;   // F16 ticket 41
     decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);
@@ -67,7 +64,6 @@ void Engine::initF16Decals() {
     const bool overflowNoMarker = options_.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW; // F16 ticket 38c: test-only control (the raster overflow sites without DECALS)
     visibility_->setDecalOverflowNoMarker(overflowNoMarker);
     if (overflowNoMarker) LOG_INFO("Decals: the overflow fallback and the DI receivers are served without DECALS (--debug-decals-corrupt no-overflow, ticket 38c)");
-    if (historyKey) LOG_INFO("Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1)");
     if (config.creationOrder) LOG_INFO("Decals: the decal table is left in component creation order (--debug-decals-corrupt order, ticket 41)");
     if (config.noSlotTest) LOG_INFO("Decals: the attachment slot test is skipped (--debug-decals-corrupt attach, ticket 41)");
     const bool quadDerivatives = options_.debugDecalsCorrupt == DECAL_CORRUPT_QUAD_DERIVATIVES; // F16 ticket 39: test-only control

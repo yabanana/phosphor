@@ -202,7 +202,6 @@ void DecalPasses::prepareFrame(u32 slot, const FrameConstants& constants, float 
     in.height       = renderHeight;
     in.mipBias      = mipBias;
     in.corruptMask  = config_.corruptMask;
-    in.historyKey   = config_.historyKey; // F16 ticket 42
     in.slotTest     = state_.rowsPresent() && !config_.noSlotTest; // F16 ticket 41: the uploaded rows have an attached row
     std::copy(std::begin(constants.viewProjection), std::end(constants.viewProjection), in.viewProjection.begin());
     frameAddress_ = lighting::upload(context_, decalFrameBlock(in));

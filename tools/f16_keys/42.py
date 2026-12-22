@@ -4,17 +4,14 @@ The key judges the captures of the invocations `tools/f16_clip_check.py --run --
 and the final `--only decal`, all with `--out <f16_check out>/clip-decal` (brief 42b R7): `f16_check --run` starts no process for it.  The seed
 count N is read from the capture (`control-state/state.json`, written by the clip tool's fold), never from the environment.
 
-Arm A is the product (`decal-custom`: the custom denoiser with the decal pass before the guides, no history key); arm B is the fallback of
-brief 42 behind PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 (`decal-custom-key`).  Controls: 04's `stale-clip` (the converged control delayed one
-frame), the engine's stale decal `decal-stale` (`--debug-decals-corrupt stale`), and, when A is missed and the B arm was captured,
-`decal-stale-key`; each must exceed the error-change ghost bound of the F13.6 metrics, otherwise the run is a non-discriminating fixture
-(f16_check exit 3).  The key gates the product arm only: it passes exactly when `decal-custom` meets every F13.6 check on R_path, R_far and
-R_wall (outcome A); the outcomes B, neither and b-not-captured are reported and read by the orchestrator (brief 42 "Timebox and decision").
+The candidate is the product (`decal-custom`: the custom denoiser with the decal pass before the guides).  Controls: 04's `stale-clip` (the
+converged control delayed one frame) and the engine's stale decal `decal-stale` (`--debug-decals-corrupt stale`); each must exceed the
+error-change ghost bound of the F13.6 metrics, otherwise the run is a non-discriminating fixture (f16_check exit 3).  The key passes exactly
+when `decal-custom` meets every F13.6 check on R_path, R_far and R_wall (outcome A).
 
 `gpu_allocations` (R4): no expected count.  Under `--warmup 0` every frame-0 lazy allocation counts, so the values are recorded per case and
 validity encodes only what the code fixes: every lit report holds an integer, all the seeds report one value, and the cases of
-`SHARED_ALLOCATION_CASES` report one value (the stale switch and the history key allocate nothing: src/renderer/decal_probe.h:25-36,
-src/platform/metal/decal_passes.cpp:157).  No other pair is compared.
+`SHARED_ALLOCATION_CASES` report one value (the stale switch allocates nothing: src/renderer/decal_probe.h).  No other pair is compared.
 
 The key is NATIVE-ONLY (R5): under `--family apple9`, `--variant`, `--signal` or `--validate` f16_check hands the evaluator a
 `clip-decal@...` folder that no clip run fills and has no not-applicable result form, so the evaluator judges the suffix-free folder of the
@@ -40,23 +37,18 @@ ACTIVATES = ["clip-decal", "pending:temporal:42"]
 
 SEED_PREFIX = "decal-control-"
 SEED_NAME = re.compile(r"decal-control-(0|[1-9][0-9]*)")
-# The stale switch and the history key allocate nothing (decal_probe.h:25-36, decal_passes.cpp:157): these four report one value.
-SHARED_ALLOCATION_CASES = ("decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key")
-HISTORY_KEY_LINE = "Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1)"  # engine_f16_decals.cpp:59
-KEYED_CASES = ("decal-custom-key", "decal-stale-key")
+# The stale switch allocates nothing (decal_probe.h): these two report one value.
+SHARED_ALLOCATION_CASES = ("decal-custom", "decal-stale")
 INFORMATION_CASES = ("decal-raw", "decal-after-guides")
 UNLIT_CASE = "decal-clip-unlit-temporal"
 ATTACHED_CASE = "decal-attached"  # ticket 41 (brief 41b): information (another scene), never compared
-CASE_NAMES = ("decal-custom", "decal-stale", "decal-custom-key", "decal-stale-key", "decal-raw", "decal-after-guides", UNLIT_CASE,
+CASE_NAMES = ("decal-custom", "decal-stale", "decal-raw", "decal-after-guides", UNLIT_CASE,
               ATTACHED_CASE)  # ticket 41 (brief 41b): ATTACHED_CASE appended last
 OUTCOMES = {
     "stop-control": "STOP: the converged control is not converged; raise F16_CLIP_DECAL_SEEDS (32, then 64) in a new out.",
     "stop-stale": "STOP: a stale-decal control (stale-clip or decal-stale) does not exceed the ghost bound; the fixture cannot discriminate.",
-    "A": "A: decal-custom meets every F13.6 check on R_path, R_far and R_wall; the product needs no history key.",
-    "stop-stale-key": "STOP: decal-stale-key does not exceed the ghost bound; the B arm cannot be judged.",
-    "B": "B: decal-custom misses, decal-custom-key meets every check and decal-stale-key exceeds the bound; adopt the history key.",
-    "neither": "NEITHER: decal-custom and decal-custom-key both miss; partial, to the owner (K2).",
-    "b-not-captured": "decal-custom misses and the B arm was not captured; capture decal-custom-key and decal-stale-key.",
+    "A": "A: decal-custom meets every F13.6 check on R_path, R_far and R_wall.",
+    "miss": "decal-custom fails an F13.6 check; to the owner.",
 }
 
 
@@ -77,8 +69,8 @@ def _read_report(case_dir):
     return data if isinstance(data, dict) else None
 
 
-def case_problems(case_dir, keyed, lit):
-    """Validity problems of one case folder (empty = valid): log, history-key line, fallback draws, report, decals object, allocations."""
+def case_problems(case_dir, lit):
+    """Validity problems of one case folder (empty = valid): log, fallback draws, report, decals object, allocations."""
     f16_clip_check = _f16_clip_check()
     case_dir = pathlib.Path(case_dir)
     problems = []
@@ -87,9 +79,6 @@ def case_problems(case_dir, keyed, lit):
         problems.append("no log.txt")
     else:
         text = log.read_text(errors="replace")
-        lines = sum(1 for line in text.splitlines() if HISTORY_KEY_LINE in line)
-        if lines != (1 if keyed else 0):
-            problems.append(f"{lines} history-key log lines in the {'B' if keyed else 'A'} arm, expected {1 if keyed else 0}")
         draws = f16_clip_check.fallback_draws(text)
         if draws is None or draws > 0:
             problems.append(f"fallback draws {draws} (the capture must have none)")
@@ -142,29 +131,24 @@ def _validity(group, group_dir, f16_clip_check):
         names = []
     valid_reports = {}  # case name -> gpu_allocations, only for folders without problems
 
-    def check(name, keyed, lit):
-        found = case_problems(group_dir / name, keyed, lit)
+    def check(name, lit):
+        found = case_problems(group_dir / name, lit)
         problems.extend(f"{name}: {p}" for p in found)
         if not found and lit:
             valid_reports[name] = _read_report(group_dir / name)["gpu_allocations"]
 
     for name in names:
-        check(name, False, True)
+        check(name, True)
     for name in ("decal-custom", "decal-stale"):
         if not list((group_dir / name / "linear").glob("frame-*.pfm")):
             problems.append(f"{name}: not captured (no frame-*.pfm in {group_dir / name / 'linear'})")
         else:
-            check(name, False, True)
+            check(name, True)
     for name in INFORMATION_CASES:
         if _captured(group_dir / name):
-            check(name, False, True)
-    keyed = [name for name in KEYED_CASES if _captured(group_dir / name)]
-    for name in keyed:
-        check(name, True, True)
-    if len(keyed) == 1:
-        problems.append("keyed cases: the B arm needs both decal-custom-key and decal-stale-key")
+            check(name, True)
     if _captured(group_dir / UNLIT_CASE):
-        found = case_problems(group_dir / UNLIT_CASE, False, False)
+        found = case_problems(group_dir / UNLIT_CASE, False)
         problems.extend(f"{UNLIT_CASE}: {p}" for p in found)
         frames = len(list((group_dir / UNLIT_CASE / "linear").glob("frame-*.pfm")))
         if frames != group.frames:
@@ -196,7 +180,7 @@ def _gated(folder, group):
     state = f16_clip_check.control_state(group_dir)
     seeds = {"A": state["A"], "B": state["B"], "names": state["seeds"], "gpu_allocations": seeds_allocations}
     entry = f16_clip_check.evaluate_group(group, folder)
-    ctx = {"group": group, "group_dir": group_dir, "control": control, "entry": entry, "seeds": seeds, "keyed": {}}
+    ctx = {"group": group, "group_dir": group_dir, "control": control, "entry": entry, "seeds": seeds}
     if entry["control_self_test"]["converged"] is False:
         not_judged = {"fails_gate": False, "reason": "not judged: the control is not converged"}
         ctx["outcome"] = "stop-control"
@@ -213,17 +197,8 @@ def _gated(folder, group):
     a_met = candidate["passed"]
     if not stale_clip_fails or not decal_stale_fails:
         outcome = "stop-stale"
-    elif a_met:
-        outcome = "A"
-    elif all(_captured(group_dir / name) for name in KEYED_CASES):
-        custom_key = f16_clip_check.evaluate(control, group_dir / "decal-custom-key" / "linear", config)
-        stale_key = f16_clip_check.evaluate(control, group_dir / "decal-stale-key" / "linear", config)
-        stale_key_fails = not stale_key["rois"]["R_path"]["checks"]["ghost_support"]
-        controls["decal-stale-key"] = {"fails_gate": stale_key_fails, "R_path": stale_key["rois"]["R_path"]}
-        ctx["keyed"] = {"decal-custom-key": custom_key, "decal-stale-key": stale_key}
-        outcome = "stop-stale-key" if not stale_key_fails else "B" if custom_key["passed"] else "neither"
     else:
-        outcome = "b-not-captured"
+        outcome = "A" if a_met else "miss"
     ctx.update(config=config, stale=stale, candidate=candidate, a_met=a_met, outcome=outcome, controls=controls)
     return ctx
 
@@ -235,7 +210,7 @@ def _error(error):
 def _table(ctx):
     """Step 8: the information table; every computation in its own try, never changing the verdict."""
     group_dir, control, config = ctx["group_dir"], ctx["control"], ctx["config"]
-    reused = {"decal-custom": ctx["candidate"], "decal-stale": ctx["stale"], **ctx["keyed"]}
+    reused = {"decal-custom": ctx["candidate"], "decal-stale": ctx["stale"]}
     rows = {}
     for name in CASE_NAMES:
         case_dir = group_dir / name

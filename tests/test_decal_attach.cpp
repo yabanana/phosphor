@@ -345,10 +345,10 @@ TEST_CASE("F16 41 T3: decalSlotMask removes the attached rows of other slots and
         for (u32 i = 0; i < DECAL_MAX; ++i)
             if ((copy[i].flags & DECAL_FLAG_ATTACHED) != 0u && copy[i].instanceSlot != slot) copy[i].flags &= ~63u;
         const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
-        const DecalApplyResult a = decalApplyConstant(r.data(), count, filtered, p, grey, true);
-        const DecalApplyResult b = decalApplyConstant(copy.data(), count, mask, p, grey, true);
+        const DecalApplyResult a = decalApplyConstant(r.data(), count, filtered, p, grey);
+        const DecalApplyResult b = decalApplyConstant(copy.data(), count, mask, p, grey);
         applied += a.applied;
-        if (std::memcmp(&a.surface, &b.surface, sizeof(DecalSurface)) != 0 || a.applied != b.applied || a.key != b.key) ++applyMismatch;
+        if (std::memcmp(&a.surface, &b.surface, sizeof(DecalSurface)) != 0 || a.applied != b.applied) ++applyMismatch;
     }
     CHECK(maskMismatch == 0u);
     CHECK(applyMismatch == 0u);
@@ -608,14 +608,9 @@ TEST_CASE("F16 41 T12: decalFrameBlock sets bit 2 for the slot test and keeps th
     CHECK(decalFrameBlock(in).flags == 4u);
     in.corruptMask = true;
     CHECK(decalFrameBlock(in).flags == 5u);
-    in.corruptMask = false;
-    in.historyKey = true;
-    CHECK(decalFrameBlock(in).flags == 6u);
-    in.corruptMask = true;
-    CHECK(decalFrameBlock(in).flags == 7u);
     CHECK(decalFrameBlock(in).decals == 0x1234000u);
     in.slotTest = false;
-    CHECK(decalFrameBlock(in).flags == 3u);
+    CHECK(decalFrameBlock(in).flags == 1u);
     CHECK(decalFrameBlock(in).decals == 0x1234000u);
 }
 
@@ -711,7 +706,7 @@ struct Rgb {
 // The colour decalApplyConstant gives the grey surface at `p` over the three rows of `table`, all three mask bits set.
 Rgb colourAt(const DecalTable& table, DecalVec3 p) {
     const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
-    const DecalApplyResult r = decalApplyConstant(table.rows.data(), 3, DecalMaskPair{0b111u, 0u}, p, grey, false);
+    const DecalApplyResult r = decalApplyConstant(table.rows.data(), 3, DecalMaskPair{0b111u, 0u}, p, grey);
     return {r.surface.r, r.surface.g, r.surface.b};
 }
 

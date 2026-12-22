@@ -92,7 +92,7 @@ kernel void decal_texture_syntax(const device GPUDecal* rows [[buffer(0)]], cons
     ProbeFetch fetch;
     fetch.table = table;
     const DecalMaskPair mask = decalMaskAt(masks, 4u, 4u, gid.x, gid.y);
-    const DecalApplyResult textured = decalApply(rows, 8u, mask, p, s, true, g, frame[0].mipScale, fetch);
+    const DecalApplyResult textured = decalApply(rows, 8u, mask, p, s, g, frame[0].mipScale, fetch);
     out[33] = textured.surface.r;
     out[34] = textured.surface.g;
     out[35] = textured.surface.b;
@@ -100,7 +100,6 @@ kernel void decal_texture_syntax(const device GPUDecal* rows [[buffer(0)]], cons
     out[37] = textured.surface.metallic;
     out[38] = textured.surface.occlusion;
     out[39] = float(textured.applied);
-    out[40] = float(textured.key);
 
     const DecalApplyResult constantPath = decalApplyConstant(rows, 8u, mask, p, s);
     out[41] = constantPath.surface.r;
@@ -110,7 +109,6 @@ kernel void decal_texture_syntax(const device GPUDecal* rows [[buffer(0)]], cons
     out[45] = constantPath.surface.metallic;
     out[46] = constantPath.surface.occlusion;
     out[47] = float(constantPath.applied);
-    out[48] = float(constantPath.key);
 #ifdef PHOSPHOR_39_IR_CONTROL
     out[49] = in[0] * in[1] + in[2]; // F16 ticket 39: the IR control (T12): fast-math arithmetic outside PHOSPHOR_FP_STRICT
 #endif
