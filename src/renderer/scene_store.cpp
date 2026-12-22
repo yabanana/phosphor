@@ -1230,22 +1230,19 @@ struct SceneStore::Impl {
         return g;
     }
 
-    // F16 R7 residual (generalised routed hold): a wanted placement whose material is routed and not the material the entity is drawn with
-    // (`prevMat`, NONE when it is not drawn) is held while the routed half does not cover that record: a new or newly visible instance is
-    // not inserted (nd.want false: its children wait with it), an instance moved to the material keeps the one it is drawn with.  Held
-    // placements are reconciled again every sync (sync()).  Not reached for an entity drawn with its own material slot: an edit of that
-    // material is a material edit (setMaterial's rule).
+    // A wanted placement with a record the gate does not cover yet (hold::placement) is held: a new or newly visible instance is not
+    // inserted (nd.want false: its children wait with it), a moved one keeps the material it is drawn with.  Held placements are
+    // reconciled again every sync.  An entity drawn with its own material slot never comes here: that is a material edit.
     void applyRouteHold(u32 e, Decision& nd, u32 prevMat) {
         Ent& en = ent_[e];
-        bool hold = false, own = false, kept = false;
+        hold::PlacementHold decision;
         GPUMaterial rec{};
-        const bool release = en.release; // R7 residual review 4: the end-of-sync release of the whole held set (cleared by reconcile)
+        bool own = false;
         u32 want = NONE;
-        // F16.46 (WP UNION): an own record is decided without routing too (its union rule below).
-        if (nd.want && (gates_.routing || mat_->has(e))) {
+        // The release of the whole held set places everything.  An own record is decided without routing too: it can move the union.
+        if (nd.want && !en.release && (gates_.routing || mat_->has(e))) {
             if (const MaterialComponent* mc = mat_->tryGet(e)) {
-                rec  = entityRecord(*mc, scene_->materialDescriptions());
-                rec  = gates_.arriving(rec); // the record setMaterial applies
+                rec  = gates_.arriving(entityRecord(*mc, scene_->materialDescriptions()));
                 want = en.matSlot != NONE ? libRegion_ + en.matSlot : NONE;
                 own  = true;
             } else {
@@ -1253,52 +1250,16 @@ struct SceneStore::Impl {
                 want = mi.materialIndex < libRegion_ ? mi.materialIndex : 0u;
                 rec  = materials_[want];
             }
-            // R7 residual review 1: an entity's own routed record that is blended is a new BLEND record (a fresh slot): held while the
-            // BLEND gate is closed too, so it is placed only once both halves allow its whole form (never an unrouted opaque draw).
-            // R7 residual review 4: the union this placement leaves -- its own record added (a fresh slot) or the own slot it is drawn with
-            // freed (moved to a library material).
-            hold::FeatureCounts after = features_;
-            if (own && want == NONE) after.count(rec, +1);
-            else if (!own && en.matSlot != NONE && prevMat == libRegion_ + en.matSlot) after.count(materials_[prevMat], -1);
-            const u32 unionAfter = after.unionBits();
-            const hold::Drawn          now = drawn();
-            const hold::detail::Context ctx{gates_, now, rebuild_};
-            const bool wasBlend = entBlendedBefore(e); // review 2 (second re-review: the same incarnation)
-            const bool newBlend = own && (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !wasBlend && !ctx.blendCovered(unionAfter, rec);
-            // R7 residual review 2: never a placement whose routed form is already drawn under an unchanged union.
-            const bool covered = ctx.routeCovered(rec, unionAfter) || ctx.drawnCovered(rec, unionAfter);
-            // F16.46 (WP UNION): an own blended record that is not routed and moves the pipeline union (a fresh slot whose record brings a
-            // bit no other material has, or the own slot a move frees) is held as a placement too: setMaterial cannot strip BLEND alone
-            // from it without moving the union (materialHold's union rule), nor keep the fresh slot's placeholder.  It applies with the
-            // whole held set (releaseHeld: the BLEND half covering the union it leaves).  While building, the rule below.  Once
-            // held it stays held while its BLEND add is not covered, like a routed placement (another delta bringing its bits into the
-            // union must not turn the held placement into a stripped record drawn in place of the material it was held on).
-            // Review round 1, finding 2: while building, a record whose bits the union drawn before the rebuild lacks, unless the entity
-            // was drawn with its own record (writeRecords restores it and materialHold holds the edit whole).
-            const bool unionMoves = rebuild_.active ? ctx.growsDrawnUnion(rec) && !ownDrawnBeforeBuild(e) : (en.routeHeld || unionAfter != features_.unionBits());
-            const bool unionBlend = own && newBlend && !gates_.routed(rec) && unionMoves;
-            // Review round 1, finding 2: an own record drawn before the rebuild whose desired record grows the union keeps drawing its drawn
-            // record (writeRecords restores it, materialHold holds the edit whole): its placement is not held.  Review round 2: whenever
-            // materialHold holds that edit whole (buildHoldsWhole: its pipeline bits differ from the drawn record, a shrink too).
-            const bool restoresOwn = own && ownDrawnBeforeBuild(e) && e < buildSnap_.entDrawn.size() &&
-                                     ctx.holdsWhole(buildSnap_.entDrawn[e].record, rec, (rec.flags & MATERIAL_FLAG_BLEND) != 0u && !wasBlend, true);
-            // Review round 2 (the 100k soak): a held placement drawn with its own slot whose target stopped being routed (a library edit)
-            // still frees that slot when it applies; when the slot's bits then leave the union it stays held, and applies with the whole
-            // held set under a half covering the union it leaves (releaseHeld) -- re-deciding it here freed the slot under closed halves.
-            const bool heldFree = !own && !rebuild_.active && en.routeHeld && en.matSlot != NONE && prevMat == libRegion_ + en.matSlot &&
-                                  unionAfter != features_.unionBits();
-            hold = !release && !(prevMat != NONE && prevMat == want) &&
-                   ((gates_.routed(rec) && (!covered || newBlend) && !restoresOwn) || unionBlend || heldFree);
-            // Review round 2: a held placement drawn with its kept own slot before the rebuild, still waiting for a routed library record,
-            // stays held on that slot (restored by writeRecords), unless both halves cover every union.  Re-deciding it here placed it on
-            // its library material once the rebuild found the routed form drawn (drawnCovered, the union partial) -- or held it drawn
-            // late -- and either freed the kept own record, whose bits then left the union under closed halves (the randomized
-            // invariants, both directions).  Its release frees the slot under a half open for the union that leaves (releaseHeld,
-            // releasedUnion), as without a rebuild.  A target no longer routed keeps it too (the 100k soak: freeing the kept slot at the
-            // rebuild moved the union under closed halves); the next sync's reconcile releases it when freeing the slot moves nothing
-            // (heldFree), else the whole held set does.
-            if (!release && !own && rebuild_.active && keptBeforeBuild(e) && !ctx.growthCovered()) hold = kept = true;
+            const bool freesOwn = !own && en.matSlot != NONE && prevMat == libRegion_ + en.matSlot;
+            decision = hold::placement(gates_, drawn(), rebuild_,
+                                       {.record = rec, .ownRecord = own, .freshSlot = own && want == NONE,
+                                        .freed = freesOwn ? &materials_[prevMat] : nullptr,
+                                        .unchanged = prevMat != NONE && prevMat == want, .held = en.routeHeld,
+                                        .drawnBlended = entBlendedBefore(e),
+                                        .drawnOwn = ownDrawnBeforeBuild(e) ? &buildSnap_.entDrawn[e].record : nullptr,
+                                        .keptBefore = keptBeforeBuild(e)});
         }
+        const bool hold = decision.hold, kept = decision.kept;
         if (hold && !en.routeHeld) {
             heldEntities_.push_back(e);
             ++routeHoldPlacements_;

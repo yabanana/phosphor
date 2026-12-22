@@ -76,3 +76,33 @@ TEST_CASE("rf.79.material_rule") {
         CHECK(h.keepForm == r.keepForm);
     }
 }
+
+TEST_CASE("rf.79.placement_rule") {
+    struct Row {
+        const char* name;
+        Gates gates;
+        Drawn drawn;
+        u32  flags;
+        bool own, unchanged;
+        bool hold;
+    };
+    Drawn drawsLiquid           = library({LIQUID});
+    drawsLiquid.routedInstances = drawsLiquid.volumeInstances = 1;
+
+    const Row rows[] = {
+        {"an opaque library material is placed", CLOSED, library({0}), 0, false, false, false},
+        {"a routed material waits for the routed half", CLOSED, library({LIQUID}), LIQUID, false, false, true},
+        {"a routed material already drawn is placed", CLOSED, drawsLiquid, LIQUID, false, false, false},
+        {"an entity keeps what it draws", CLOSED, library({LIQUID}), LIQUID, false, true, false},
+        {"an own blended record that moves the union waits", CLOSED, library({0}), BLEND | COAT, true, false, true},
+        {"an own blended record under open gates is placed", OPEN, library({0}), BLEND | COAT, true, false, false},
+    };
+    for (const Row& r : rows) {
+        INFO(std::string(r.name));
+        const GPUMaterial   m = record(r.flags);
+        const PlacementHold h =
+            placement(r.gates, r.drawn, {}, {.record = m, .ownRecord = r.own, .freshSlot = r.own, .unchanged = r.unchanged});
+        CHECK(h.hold == r.hold);
+        CHECK_FALSE(h.kept);
+    }
+}

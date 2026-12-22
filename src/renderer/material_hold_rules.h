@@ -208,4 +208,53 @@ struct MaterialHold {
     return h;
 }
 
+// --- A placement -------------------------------------------------------------------------------------------------------------------
+
+/// An entity about to be drawn with `record`.
+struct Placement {
+    const GPUMaterial& record;
+    bool ownRecord = false;     // from its MaterialComponent
+    bool freshSlot = false;     // its own record takes a new slot: the union gains it
+    const GPUMaterial* freed = nullptr; // the own record the move to a library material frees
+    bool unchanged = false;     // already drawn with this material
+    bool held = false;          // held by an earlier decision
+    bool drawnBlended = false;  // its own record had BLEND applied before the rebuild
+    const GPUMaterial* drawnOwn = nullptr; // its own record drawn before the rebuild
+    bool keptBefore = false;    // held on its kept own record before the rebuild
+};
+
+/// hold: do not draw it with `record` yet.  kept: during a rebuild, stay on the own record kept from before.
+struct PlacementHold {
+    bool hold = false;
+    bool kept = false;
+};
+
+[[nodiscard]] inline PlacementHold placement(const Gates& gates, const Drawn& drawn, const Rebuild& rebuild, const Placement& p) {
+    const detail::Context c{gates, drawn, rebuild};
+    // A kept record is left only under halves that cover every union: freeing it could move the union under closed ones.
+    if (rebuild.active && !p.ownRecord && p.keptBefore && !c.growthCovered()) return {true, true};
+    if (p.unchanged) return {};
+
+    FeatureCounts counts = drawn.features;
+    if (p.freshSlot) counts.count(p.record, +1);
+    if (p.freed != nullptr) counts.count(*p.freed, -1);
+    const u32 after = counts.unionBits();
+    const u32 now   = drawn.features.unionBits();
+
+    // An own blended record is a new BLEND record: it is placed only once both halves allow its whole form.
+    const bool blendAdd = p.ownRecord && (p.record.flags & MATERIAL_FLAG_BLEND) != 0u && !p.drawnBlended;
+    const bool newBlend = blendAdd && !c.blendCovered(after, p.record);
+    if (gates.routed(p.record)) {
+        const bool covered     = c.routeCovered(p.record, after) || c.drawnCovered(p.record, after);
+        const bool restoresOwn = p.ownRecord && p.drawnOwn != nullptr && c.holdsWhole(*p.drawnOwn, p.record, blendAdd, true);
+        if ((!covered || newBlend) && !restoresOwn) return {true, false};
+    }
+    // Not routed, but BLEND cannot be stripped from it without moving the union: the placement waits.  Once held it stays held, or
+    // another delta bringing its bits would turn it into a stripped record drawn in place of the material it was held on.
+    const bool unionMoves = rebuild.active ? c.growsDrawnUnion(p.record) && p.drawnOwn == nullptr : p.held || after != now;
+    if (newBlend && !gates.routed(p.record) && unionMoves) return {true, false};
+    // A held move off an own record frees it when it applies: it stays held while that moves the union.
+    return {!rebuild.active && p.held && p.freed != nullptr && after != now, false};
+}
+
 } // namespace phosphor::hold
