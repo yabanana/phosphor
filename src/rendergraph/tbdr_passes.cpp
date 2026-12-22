@@ -158,6 +158,8 @@ bool canJoin(const GroupState& g, const PassNode& pass, const PassAttachments& p
     }
     for (const Access& w : pass.writes) {
         if (contains(g.readNonAttachment, w.resource)) return false;
+        // Writes of one resource stay ordered in a render pass only when both are attachment writes.
+        if (contains(isAttachment(w.usage) ? g.writtenNonAttachment : g.written, w.resource)) return false;
         // A Clear in the middle of a render pass cannot be honoured: clears
         // are load actions of the whole group.
         if (isAttachment(w.usage) && w.load == LoadIntent::Clear) {

@@ -278,7 +278,7 @@ TEST_CASE("rf.05.witnesses") {
         CHECK(contains(lines, "0:draw previous@vertex -> 1:write next@dispatch"));
     }
 
-    SUBCASE("W3 two transients share bytes inside one render group") {
+    SUBCASE("no hazard: W3 two transients used inside one render group do not share bytes") {
         RenderGraph g;
         TextureRef  a, k, other;
         addPass(g, "clearA", PassType::Raster, [&](PassBuilder& b) {
@@ -298,11 +298,10 @@ TEST_CASE("rf.05.witnesses") {
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
         REQUIRE(c.groupOfPosition[1] == c.groupOfPosition[2]);
-        CHECK(contains(hazardLines(threeFrames(g, c)),
-                       "0:sampleA A@fragment -> 0:clearB B@fragment, same group, aliased"));
+        CHECK(hazardLines(threeFrames(g, c)).empty());
     }
 
-    SUBCASE("W4 two shader writes of one buffer fused in one render group") {
+    SUBCASE("no hazard: W4 two shader writes of one buffer do not fuse into one render group") {
         RenderGraph g;
         BufferRef   s = g.importBuffer("S", {256}, kPerFrame);
         for (const u32 slot : {0u, 1u}) {
@@ -313,7 +312,8 @@ TEST_CASE("rf.05.witnesses") {
         }
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
-        CHECK(contains(hazardLines(threeFrames(g, c)), "0:first S@fragment -> 0:second S@fragment, same group"));
+        CHECK(c.groupOfPosition[0] != c.groupOfPosition[1]);
+        CHECK(hazardLines(threeFrames(g, c)).empty());
     }
 
     SUBCASE("W5 the heap outlives a graph change") {
@@ -384,6 +384,31 @@ TEST_CASE("rf.05.witnesses") {
         REQUIRE(c.ok);
         CHECK(hazardLines(threeFrames(g, c), swaps).empty());
     }
+}
+
+// Tile memory orders attachments only: two stages that read one texture in a render group are both waited for.
+TEST_CASE("rf.40.minimal_group") {
+    RenderGraph g;
+    TextureRef  t, k;
+    addPass(g, "write", PassType::Compute, [&](PassBuilder& b) {
+        t = b.write(b.createTexture("T", kTexture), Usage::ShaderWrite, StageDispatch);
+    });
+    for (const Stage stage : {StageFragment, StageVertex}) {
+        addPass(g, stage == StageFragment ? "fragment" : "vertex", PassType::Raster, [&](PassBuilder& b) {
+            b.read(t, Usage::ShaderRead, stage);
+            if (!k.valid()) k = b.createTexture("K", kTexture);
+            k = b.writeColor(k, 0, stage == StageFragment ? LoadIntent::Clear : LoadIntent::Preserve);
+        });
+    }
+    addPass(g, "reuse", PassType::Compute, [&](PassBuilder& b) {
+        b.write(b.createTexture("U", kTexture), Usage::ShaderWrite, StageDispatch);
+    });
+    static const Sizer sizer;
+    const CompiledGraph c = compile(g, {.sizer = &sizer, .barrierPolicy = BarrierPolicy::Minimal});
+    REQUIRE(c.ok);
+    REQUIRE(c.groupOfPosition[1] == c.groupOfPosition[2]);
+    REQUIRE(std::ranges::count(c.aliasing.placements, u64{0}, &Placement::offset) >= 2); // U reuses the bytes of T
+    CHECK(hazardLines(threeFrames(g, c)).empty());
 }
 
 // The lighting history pairs (DI swaps reservoirs and surfaces, GI reservoirs only): the passes write `next` and read
