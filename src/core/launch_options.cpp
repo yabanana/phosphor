@@ -262,11 +262,9 @@ Read storeScenarioWork(LaunchOptions& out, std::string_view value, int, std::str
 }
 
 Read storeCaptureOver(LaunchOptions& out, std::string_view value, int, std::string&) {
-    const std::string text(value);
-    char*             end = nullptr;
-    const float       ms  = std::strtof(text.c_str(), &end);
-    if (text.empty() || end != text.c_str() + text.size() || !(ms > 0.0f)) return Read::Rejected;
-    out.gpuCaptureOverMs = ms;
+    const auto ms = readFloat(value);
+    if (!ms || !(*ms > 0.0f)) return Read::Rejected;
+    out.gpuCaptureOverMs = *ms;
     out.gpuCapture       = true;
     return Read::Ok;
 }

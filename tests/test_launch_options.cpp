@@ -33,6 +33,10 @@ TEST_CASE("rf.76.reader: a number is the whole text") {
         CAPTURE(bad);
         CHECK_FALSE(readFloat(bad).has_value());
     }
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--gpu-capture-over", "inf"}, o, err));
+    CHECK(err == "--gpu-capture-over: expected a positive number of ms, got 'inf'");
 }
 
 TEST_CASE("rf.76.help: every option is described and listed") {
