@@ -146,16 +146,18 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
             g.spawnFirst = static_cast<u32>(std::min<u64>(total, ~0u));
             continue;
         }
-        s.emitTimeBefore = s.emitTime; // F16 closure (OIT5): what rewindStep restores
-        s.emittedBefore  = s.emitted;
+        s.phaseBefore   = s.phase;
+        s.emittedBefore = s.emitted;
         const ParticleEmitterComponent& c = array.get(s.entity);
         const TransformComponent* t       = transforms.tryGet(s.entity);
         fill(g, c, t ? &t->worldMatrix : nullptr);
         u64 count = 0;
-        if (step) {
-            s.emitTime += static_cast<double>(dt);
-            const double target = std::floor(static_cast<double>(c.rate) * s.emitTime);
-            if (target > static_cast<double>(s.emitted)) count = std::min<u64>(static_cast<u64>(target) - s.emitted, ~0u);
+        const double births = static_cast<double>(c.rate) * static_cast<double>(dt);
+        if (step && births > 0.0) { // false for a zero, negative or NaN rate
+            s.phase = std::min(s.phase + births, 4294967295.0); // spawnCount is a u32; also bounds an infinite rate
+            const double whole = std::floor(s.phase);
+            s.phase -= whole;
+            count = static_cast<u64>(whole);
         }
         g.spawnCount      = static_cast<u32>(count);
         g.firstBirthIndex = static_cast<u32>(s.emitted);
@@ -171,8 +173,8 @@ void EmitterTable::rewindStep() {
     for (u32 slot = 0; slot < slots_.size(); ++slot) {
         SlotState& s = slots_[slot];
         if (s.used) {
-            s.emitTime = s.emitTimeBefore;
-            s.emitted  = s.emittedBefore;
+            s.phase   = s.phaseBefore;
+            s.emitted = s.emittedBefore;
         }
         emitters_[slot].spawnCount = 0;
     }

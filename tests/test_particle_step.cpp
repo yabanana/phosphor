@@ -304,7 +304,7 @@ TEST_CASE("F31a step control: no emitter, nothing is activated, held or stepped"
     CHECK(ParticleStepControl::wantsActivation(ecs));
 }
 
-TEST_CASE("F31a step control: held frames are counted and keep the emit clocks and the step index; the flip bumps the version once") {
+TEST_CASE("F31a step control: held frames are counted and keep the spawn phases and the step index; the flip bumps the version once") {
     ECS ecs;
     addPlain(ecs, plainSpec());
     ParticleStepControl control(3);
@@ -319,7 +319,7 @@ TEST_CASE("F31a step control: held frames are counted and keep the emit clocks a
     }
     CHECK(control.totals().deferredFramesTotal == 7u);
     CHECK(control.totals().stepsTotal == 0u);
-    CHECK(control.table().emitTime(0) == 0.0);
+    CHECK(control.table().emitPhase(0) == 0.0);
     CHECK(control.table().emitted(0) == 0u);
     CHECK(control.version() == 1u);
 
@@ -331,7 +331,8 @@ TEST_CASE("F31a step control: held frames are counted and keep the emit clocks a
     CHECK(control.stepIndex() == 1u);
     CHECK(control.totals().stepsTotal == 1u);
     CHECK(control.totals().firstStepFrame == 7u);
-    CHECK(control.table().emitTime(0) == static_cast<double>(kDt));
+    CHECK(control.table().emitPhase(0) >= 0.0);
+    CHECK(control.table().emitPhase(0) < 1.0);
     control.recordSlot(7 % 3);
     CHECK(control.sync(ecs, true, true, kDt, 8));
     ecs.endFrame();
@@ -427,7 +428,7 @@ TEST_CASE("F16 closure OIT5: an unsubmitted sync is undone -- the next sync is n
     CHECK(control.stepIndex() == 3u);
     CHECK(control.stepDt() == 0.0f);
     CHECK(control.table().totalSpawn() == 0u);
-    CHECK(control.table().emitTime(0) == reference.table().emitTime(0));
+    CHECK(control.table().emitPhase(0) == reference.table().emitPhase(0));
     CHECK(control.table().emitted(0) == reference.table().emitted(0));
     // The next produced frame: not a lost step, the same table, step index and totals as the run that never had the iteration.
     CHECK(control.sync(ecs, true, true, kDt, 3));
@@ -859,7 +860,7 @@ TEST_CASE("F31a R13: the late rig with 7 held frames ends byte-identical to the 
     const ParticleRigRun run = runParticleRig("particles-pool-late", r.stepIndex);
     CHECK(samePool(r, run));
 
-    // Control `step-on-held`: the pipelines are final from frame 120 but the stand-in skips frames 120-126 (as if the emit clocks
+    // Control `step-on-held`: the pipelines are final from frame 120 but the stand-in skips frames 120-126 (as if the spawn phases
     // advanced during held frames): at the same step index the pools differ.
     const EngineOrderResult wrong = runEngineOrder("particles-pool-late", 600, 120, [](u32 f) { return f >= 120 && f <= 126; });
     CHECK(wrong.totals.deferredFramesTotal == 0u);

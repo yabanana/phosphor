@@ -11,7 +11,7 @@
 //   consume(slot, counterWords)                         when the slot's previous frame has completed
 //
 // Step clock.  stepIndex() counts the steps executed so far (a step has dt > 0 and a present pass); a held frame (a scene with an
-// emitter whose pipelines are not all final) syncs the table with dt = 0: the emit clocks, the step index and the pool do not move
+// emitter whose pipelines are not all final) syncs the table with dt = 0: the spawn phases, the step index and the pool do not move
 // and the frame is counted in deferredFramesTotal.  The source pool does not flip in sync: it flips in recordSlot, which the module
 // calls for every encoded frame (dt = 0 frames included, they encode the same pass).
 //
