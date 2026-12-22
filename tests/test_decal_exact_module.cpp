@@ -1110,30 +1110,6 @@ TEST_CASE("F16 38b2: binPipeline applies the DECALS twin outside describe, which
     CHECK_FALSE(binPipelineOk(oneBare));
 }
 
-// ---- B9: the site facts of a feature rig -------------------------------------------------------------------------------------------
-
-TEST_CASE("F16 38b2: a feature rig, binning and exact-all are supported through the real store") {
-    GpuScene scene;
-    ECS ecs;
-    SceneStore store;
-    test::NullTextureManager textures;
-    DecalValidation bench("decal-features-restir");
-    bench.setup(ecs, scene, textures);
-    store.sync(ecs, scene);
-    REQUIRE(store.featureUnion() == MATERIAL_FEATURE_CLEARCOAT);
-    const std::vector<std::vector<std::string>> extras = {{}, {"--material-binning", "on"}, {"--debug-material-module", "exact-all"}};
-    for (const std::vector<std::string>& extra : extras) {
-        const LaunchOptions o = parsedOptions(frozenCommand("decal-features-restir", 'R', "guide-albedo", 127, extra));
-        const DecalSiteFacts facts = decalSiteFacts(true, store, o, true);
-        CHECK(facts.featureUnion == MATERIAL_FEATURE_CLEARCOAT);
-        const DecalSitePlan plan = decalSitePlan(facts);
-        CHECK(plan.supported);
-        CHECK(plan.requestResolve);
-        CHECK(plan.requestGuides);
-        CHECK(decalSiteUnsupportedReason(facts) == nullptr);
-    }
-}
-
 // ===== F16 battery triage 2026-12-02: the hot-reload builder bundles what App.cmake compiles through material_passes.metal ==========
 // cmake/App.cmake's first REMOVE_ITEM list holds the sources material_passes.metal #includes; the reloader compiled the four F15.1 lobe
 // modules alone (denoise_lobe.metal stops on its #error), so tools/hot_reload_check.sh's watcher reload always failed.

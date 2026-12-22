@@ -94,9 +94,8 @@ public:
 
     /// Every pipeline of the readiness list is final (a null compute pipeline must never be bound).
     [[nodiscard]] bool ready() const;
-    /// F16 ticket 38b1, before prepareFrame: the DECALS site handles of the frame are final (`ready`), presence = rows, ready() and this.
-    /// `unsupported` (non-null) names why the frame's scene cannot be decorated; it is logged once per run.
-    void setSitesReady(bool ready, const char* unsupported);
+    /// Before prepareFrame: the DECALS site handles of the frame are final (`ready`), presence = rows, ready() and this.
+    void setSitesReady(bool ready);
     /// The frame's decal table has a row.
     [[nodiscard]] bool hasRows() const { return !table_.rows.empty(); }
     [[nodiscard]] bool present() const { return state_.present(); }
@@ -159,7 +158,7 @@ private:
     DecalPassState state_;
     bool           active_ = false;
     bool           buffersAllocated_ = false; // F16 closure: rects_, counters_ and masks_ exist (a reservation at scene load, or the activation)
-    bool           sitesReady_ = false, unsupportedWarned_ = false; // F16 ticket 38b1
+    bool           sitesReady_ = false;
 
     std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> tables_{};
     std::array<MTL::Buffer*, METAL_FRAMES_IN_FLIGHT>         rects_{}, counters_{}, masks_{}, readback_{};

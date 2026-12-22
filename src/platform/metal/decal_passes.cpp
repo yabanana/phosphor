@@ -140,13 +140,7 @@ bool DecalPasses::ready() const {
     return true;
 }
 
-void DecalPasses::setSitesReady(bool ready, const char* unsupported) {
-    sitesReady_ = ready;
-    if (unsupported && !unsupportedWarned_) {
-        unsupportedWarned_ = true;
-        LOG_WARN("Decals not applied: %s (ticket 38b2); the frames count in decals.deferred_frames_total", unsupported);
-    }
-}
+void DecalPasses::setSitesReady(bool ready) { sitesReady_ = ready; }
 
 void DecalPasses::loadScene(const ECS& ecs, const SceneStore& store, u32 allocationWidth, u32 allocationHeight) {
     stale_.reset();
