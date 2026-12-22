@@ -140,24 +140,19 @@ bounds for light-space depth. Actual per-pixel guide matrices remain jittered.
 the selected CLI technique and owns all GPU allocations/pipelines/pass access.
 
 `shadowDirtyTiles(cascade,bounds)` returns an 8×8 u64 dirty mask. Union OLD and
-NEW caster bounds. Material changes invalidate every affected caster region;
-light changes invalidate its entries. The caller expands dirty bounds by the
-maximum PCSS filter footprint, in addition to the function's one-texel guard.
-Each key is `(view,light,cascade,tile)`; each revision is
-`(light,caster,material,projection)`. Projection revision includes the actual
-snapped cascade transform and bias/preset changes, not just camera ID.
+NEW caster bounds; the caller expands them by the filter footprint, in addition
+to the function's one-texel guard.
 
-`ShadowStaticCache` allocates its fixed vector once. `beginFrame(frame,completed,
-budget)` resets update quota; `request(key,revision)` returns Cached/Update/
-DynamicFallback and `requiredCompletion`. For Update, render fresh static
-region depth then `publish(entry,revision,submission)` once its write is
-submitted; graph ordering still enforces requiredCompletion. For Cached,
-declare its previous writer dependency before reading. `read(entry,submission)`
-records the latest reader. Miss/stale/budget starvation uses a current dynamic
-CSM region, never stale cached content. Pending entries and in-flight readers
-cannot be evicted. Obsolete revision publications and unordered overwrites
-throw. This is cache admission/lifetime policy; the host owns static/dynamic
-depth composition and region-render commands.
+`ShadowPasses` owns the static cache: four cascades of 8×8 tiles per view. A
+tile is read only when the `ShadowCacheRevision` it last published equals the
+desired one; otherwise it uses current dynamic depth, never stale texels. At
+most `cacheUpdateBudget` such tiles are refreshed per frame, round robin. The
+desired revision holds:
+
+- `light`: the selected directional light record changed;
+- `caster`: the old or new bounds of a changed static caster touch the tile;
+- `material`: materials, transmissive presence or a pipeline generation changed;
+- `projection`: the cascade's GPU record changed.
 
 ## Source-only review and verification still required
 

@@ -413,42 +413,6 @@ TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the his
     CHECK(temporalMean(0.3f,1.0f,1)==doctest::Approx(1));
     CHECK(temporalMean(0.1f,0.0f,16)==doctest::Approx(0.09375f));
 }
-TEST_CASE("F10 cache never reuses stale light caster material or projection revision") {
-    ShadowStaticCache cache(1); const ShadowCacheKey key{0,1,0,0};
-    ShadowCacheRevision revision{1,2,3,4};
-    cache.beginFrame(1,0,1);
-    auto decision=cache.request(key,revision); REQUIRE(decision.action==ShadowCacheAction::Update);
-    cache.publish(decision.entry,revision,1); cache.read(decision.entry,1);
-    cache.beginFrame(2,1,0);
-    CHECK(cache.request(key,revision).action==ShadowCacheAction::Cached);
-    SUBCASE("light") { ++revision.light; }
-    SUBCASE("caster") { ++revision.caster; }
-    SUBCASE("material alpha") { ++revision.material; }
-    SUBCASE("projection moved") { ++revision.projection; }
-    CHECK(cache.request(key,revision).action==ShadowCacheAction::DynamicFallback);
-}
-TEST_CASE("F10 cache update budget and in-flight ownership are bounded") {
-    ShadowStaticCache cache(1); ShadowCacheRevision r{1,1,1,1};
-    cache.beginFrame(1,0,1);
-    const auto a=cache.request({0,1,0,0},r);
-    REQUIRE(a.action==ShadowCacheAction::Update);
-    CHECK(cache.request({0,1,0,1},r).action==ShadowCacheAction::DynamicFallback);
-    cache.publish(a.entry,r,3); cache.read(a.entry,5);
-    cache.beginFrame(2,4,1);
-    CHECK(cache.request({0,1,0,1},r).action==ShadowCacheAction::DynamicFallback);
-    auto changed=r; ++changed.caster;
-    const auto update=cache.request({0,1,0,0},changed);
-    REQUIRE(update.action==ShadowCacheAction::Update);
-    CHECK(update.requiredCompletion==5);
-    CHECK_THROWS(cache.publish(update.entry,r,6)); // stale publication
-    CHECK_THROWS(cache.publish(update.entry,changed,4)); // overwrites an active reader
-    cache.publish(update.entry,changed,6);
-    CHECK_THROWS(cache.clear());
-    cache.beginFrame(3,6,1);
-    CHECK_NOTHROW(cache.clear());
-    const auto fresh=cache.request({0,1,0,1},r);
-    CHECK(fresh.action==ShadowCacheAction::Update);
-}
 TEST_CASE("F10 tile dirty mask preserves unchanged regions and unions moved-caster regions") {
     GPUShadowCascade c{}; c.radius=1; c.texelWorld=0.01f;
     c.viewProjection[0]=1; c.viewProjection[5]=1; c.viewProjection[10]=1; c.viewProjection[15]=1;

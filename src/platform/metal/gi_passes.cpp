@@ -5,7 +5,6 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "renderer/lighting_buffers.h"
 #include "renderer/probe_grid.h"
-#include "renderer/radiance_cache.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_store.h"
 #include "renderer/cull_math.h"
