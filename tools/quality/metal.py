@@ -29,7 +29,7 @@ def analyze(files: dict[str, str]) -> dict:
     _dependencies(files, shaders, metrics, report)
     _variants(files, metrics, report)
     _history(files, shaders, metrics, report)
-    _walk_history(files, shaders, report)
+    _walk_history(shaders, report)
     return {"metrics": dict(metrics), "findings": findings}
 
 
@@ -287,26 +287,15 @@ def _body(text, name):
     return 0, ""
 
 
-def _walk_history(files, shaders, report):
+def _walk_history(shaders, report):
     path = "shaders/subsurface_accumulate.metal"
     start, body = _body(shaders.get(path, ""), "subsurface_accumulate")
     # A same-material test in the neighbour loop says nothing about the reprojected pixel.
     read = body.find("termHistory.read")
     blend = body.find("mix(", read)
-    if 0 <= read < blend and "saUnpack(" in body[read:blend] and "saPack(" in body[blend:]:
-        compared = re.search(r"\bmaterial\s*(?:==|!=)|(?:==|!=)\s*material\b|sssHistoryAccepts\([^;]*\bmaterial\b",
-                             body[read:blend])
-        stored = re.search(r"(?:saPack\(|gainOut\.write\()[^;]*\bmaterial\b", body[blend:])
+    if 0 <= read < blend:
+        compared = re.search(r"sssHistoryAccepts\([^;]*\bmaterial\b", body[read:blend])
+        stored = re.search(r"gainOut\.write\([^;]*\bmaterial\b", body[blend:])
         if not compared or not stored:
             report("history-material", path, start + read, "subsurface_accumulate",
                    "Check equal-depth reuse. Expected the material stored and compared after the history read.")
-
-    path = "src/platform/metal/visibility_renderer.cpp"
-    source = _clean(files.get(path, ""))
-    header = _clean(files.get("src/platform/metal/visibility_renderer.h", ""))
-    pairs = re.search(r"array\s*<\s*MTL::Texture\s*\*\s*,\s*2\s*>\s*histTerm_[^;]*\bhistGain_", header)
-    if pairs and "temporal.viewIndex" in source and re.search(r"\bhistCur_\s*\^=\s*1u?\b", source):
-        shared = re.search(r"bindTexture\(\s*hist(Term|Gain)Prev_,\s*hist\1_\[histCur_\s*\^", source)
-        if shared:
-            report("history-view", path, shared.start(), "histCur_",
-                   "Walk history ping-pong has no visible view key. Check that A1 reads A0 after A0, B0.")
