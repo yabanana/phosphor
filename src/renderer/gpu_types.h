@@ -1153,15 +1153,15 @@ struct GPUProbeRay {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUProbeRay) == 32, "GPUProbeRay layout");
 
-// Full key comparison after hashing; RADIANCE along directionBin, not irradiance.
+// Full key comparison after hashing; outgoing RADIANCE of a Lambertian surface, not irradiance.
 // Single-writer resolve pass owns each table lane (no races/partially published RGB).
 struct GPURadianceCacheEntry {
     u32 cellX, cellY, cellZ, normalBin;
-    u32 directionBin, generation, lastFrame, samples;
+    u32 generation, lastFrame, samples;
     float radiance[3]; u32 state;
     u32 geometryRevision, lightRevision, materialRevision, pad;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 64, "GPURadianceCacheEntry layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 60, "GPURadianceCacheEntry layout");
 
 // F12 diffuse reconnection reservoir uses SECONDARY AREA measure. Fresnel/specular
 // paths are excluded explicitly. sourceProposalArea records the selected path's

@@ -21,10 +21,9 @@ kernel void radiance_cache_update(constant GPUProbeGridParams& p [[buffer(0)]],
             sample.geometryRevision!=p.geometryRevision || sample.lightRevision!=p.lightRevision ||
             sample.materialRevision!=p.materialRevision) continue;
         float3 point(sample.position[0],sample.position[1],sample.position[2]),normal(sample.normal[0],sample.normal[1],sample.normal[2]);
-        float3 source(sample.sourcePosition[0],sample.sourcePosition[1],sample.sourcePosition[2]);
         float3 L(sample.radiance[0],sample.radiance[1],sample.radiance[2]);
         GPURadianceCacheEntry key;
-        if(!all(isfinite(L)) || any(L<0.0f) || !giCacheKey(point,normal,source-point,p,key)) continue;
+        if(!all(isfinite(L)) || any(L<0.0f) || !giCacheKey(point,normal,p,key)) continue;
         uint start=giCacheHash(key)%p.cacheCapacity,victim=start,stale=~0u,oldest=0u,match=~0u;
         for(uint step=0;step<min(p.cacheProbeLimit,p.cacheCapacity);++step) {
             uint lane=(start+step)%p.cacheCapacity;

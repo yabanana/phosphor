@@ -45,7 +45,7 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
         L=backface?float3(0.0f):giSecondaryRadiance(point,normal,material,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
         if(!backface) {
             for(uint i=0;i<3u;++i) {candidate.position[i]=point[i];candidate.normal[i]=normal[i];
-                candidate.radiance[i]=L[i];candidate.sourcePosition[i]=origin[i];candidate.sourceNormal[i]=direction[i];}
+                candidate.radiance[i]=L[i];}
             candidate.proposalSolidAngle=1.0f/(4.0f*M_PI_F);
             candidate.proposalArea=candidate.proposalSolidAngle*max(0.0f,dot(normal,-direction))/max(hit.t*hit.t,1e-12f);
             candidate.flags=GI_SAMPLE_VALID;candidate.slot=hit.slot;candidate.instanceGeneration=hit.generation;

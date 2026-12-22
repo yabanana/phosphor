@@ -27,12 +27,10 @@ inline uint giCheckHashWord(uint x) {
 }
 inline uint giCheckKeyHash(GPURadianceCacheEntry k) {
     return giCheckHashWord(k.cellX)^giCheckHashWord(k.cellY+0x9e3779b9u)^
-        giCheckHashWord(k.cellZ+0x85ebca6bu)^giCheckHashWord(k.normalBin+0xc2b2ae35u)^
-        giCheckHashWord(k.directionBin+0x27d4eb2fu);
+        giCheckHashWord(k.cellZ+0x85ebca6bu)^giCheckHashWord(k.normalBin+0xc2b2ae35u);
 }
 inline bool giCheckSameKey(GPURadianceCacheEntry a,GPURadianceCacheEntry b) {
-    return a.cellX==b.cellX && a.cellY==b.cellY && a.cellZ==b.cellZ &&
-        a.normalBin==b.normalBin && a.directionBin==b.directionBin;
+    return a.cellX==b.cellX && a.cellY==b.cellY && a.cellZ==b.cellZ && a.normalBin==b.normalBin;
 }
 inline bool giCheckCurrentEpoch(GPURadianceCacheEntry e,constant GPUProbeGridParams& p) {
     // This is an independent expectation, not a call to giCacheLookup/Current.
@@ -159,7 +157,7 @@ kernel void gi_check_state(constant GPUProbeGridParams& p [[buffer(0)]],
         bool bad=e.state>1u;
         if(e.state==1u) {
             float3 L(e.radiance[0],e.radiance[1],e.radiance[2]);
-            bad=bad || e.normalBin>=256u || e.directionBin>=256u || e.samples==0u || e.samples>64u ||
+            bad=bad || e.normalBin>=256u || e.samples==0u || e.samples>64u ||
                 !all(isfinite(L)) || any(L<0.0f);
             // Every inserted key must reside within its own bounded probe window,
             // even when old/expired. Arbitrary key tampering cannot pass by merely

@@ -109,7 +109,7 @@ kernel void gi_candidates(instance_acceleration_structure as [[buffer(0)]],
             giMaterial(hit,p,instances,meshes,vertices,indices,materials,textures,material);
         if(valid && (rtMaterialFrontFacing(hit,instances,p.slotCount) || material.doubleSided)) {
             if(dot(ny,-wi)<0.0f) ny=-ny;
-            bool cached=(p.mode!=GI_MODE_DDGI) && giCacheLookup(y,ny,point.xyz-y,p,cache,L);
+            bool cached=(p.mode!=GI_MODE_DDGI) && giCacheLookup(y,ny,p,cache,L);
             if(!cached) L=giSecondaryRadiance(y,ny,material,as,ift,instances,p,lights,materials,textures,sampled,emissive,extra,seed,states,irradiance,moments);
             L=max(L-material.emissive,0.0f); // first-segment Le belongs to direct F11
         } else L=0.0f;
