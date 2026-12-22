@@ -4,7 +4,7 @@ Written from `7997f12713f07895bdf27d7ab27f7947f3da7bd7`. No build, MSL
 compilation, test, GPU execution or measurement has been performed by this
 writer. Integration and verification belong to the tester.
 
-`GPUShadowCascade` is 112 bytes, `GPUShadowParams` 872, `GPUShadowSurface` 48,
+`GPUShadowCascade` is 112 bytes, `GPUShadowParams` 864, `GPUShadowSurface` 48,
 `GPUShadowHistory` 64 (`GPUShadowHistoryScalar`, its prefix, 48),
 `GPUShadowCounters` 32. Scalar layouts are shared in
 `gpu_types.h`; `shadow_layout.h` gives exact buffer/texture slots.
@@ -103,24 +103,25 @@ can replace this stream only with corresponding quality evidence.
 The temporal pass reprojects the CURRENT world point with the PREVIOUS
 unjittered VP under the CURRENT jitter, so a still camera reads its own pixel
 (a history stored under the jittered VP drifts by several pixels). It blends
-bilinearly those of the four nearest previous pixels that pass
-slot/generation, normal and distance from the current surface plane: the stored
-point must lie within 2 cm of it. View, light and scene are not tested per
-pixel: a history buffer belongs to one view, and every change of them resets
-that view's history (`rf.63.epoch_implies_tags` in `tests/test_shadows.cpp`).
-Lateral distance does not count, because the stored point lies anywhere inside a
-previous pixel, whose footprint grows with view distance. The pass stores visibility and second moment with bounded sample
-count; the count is the bilinear sum over the accepted pixels, so a rejected
-pixel lowers it and a newly revealed point restarts from the raw value. Because
-every frame resamples the history bilinearly, fractional camera motion widens a
-shadow edge, to a sigma of about 2 pixels at 16 samples. The 3×3 spatial filter
-weighs its neighbours by the same plane distance, reads temporal output and does
-not write its result into temporal history. This avoids recursively expanding
-blur of its own. Camera cuts, resize, a change
-of sun direction, alpha revision and scene switch clear HISTORY_VALID through a separate
-HistoryRegistry for the shadow signal; histories cannot alias while GPU
-readers remain active. Without previous object poses, a receiver that moves off
-its own plane rejects reuse; full motion reuse is a later extension.
+bilinearly those of the four nearest previous pixels that pass slot/generation,
+normal and distance from the current surface plane: the stored point must lie
+within 2 cm of it. View, sun direction and scene are checked per history, not
+per pixel: a history buffer belongs to one view, and the causes below reset it
+(`rf.63.epoch_implies_tags` in `tests/test_shadows.cpp`). Lateral distance does
+not count, because the stored point lies anywhere inside a previous pixel,
+whose footprint grows with view distance. The pass stores visibility and second
+moment with bounded sample count; the count is the bilinear sum over the
+accepted pixels, so a rejected pixel lowers it and a newly revealed point
+restarts from the raw value. Because every frame resamples the history
+bilinearly, fractional camera motion widens a shadow edge, to a sigma of about
+2 pixels at 16 samples. The 3×3 spatial filter weighs its neighbours by the
+same plane distance, reads temporal output and does not write its result into
+temporal history. This avoids recursively expanding blur of its own. Camera
+cuts, resize, a change of sun direction, alpha revision and scene switch clear
+HISTORY_VALID through a separate HistoryRegistry for the shadow signal;
+histories cannot alias while GPU readers remain active. Without previous object
+poses, a receiver that moves off its own plane rejects reuse; full motion reuse
+is a later extension.
 
 Contact marching uses current jittered VP/depth, a finite world distance and
 thickness, at most 64 steps, and pixel-center world reconstruction. Offscreen,

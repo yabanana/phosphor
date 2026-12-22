@@ -115,10 +115,10 @@ SHADOW_FN float shadowFilterWeight(const SHADOW_AS GPUShadowParams& p, GPUShadow
            (0.125f + 0.375f * (strength < 1.0f ? strength : 1.0f));
 }
 // The same exact identity and geometric rejection contract is used by CPU
-// oracle tests and the GPU. A history buffer belongs to one view and every
-// change of light or scene resets it, so a record names only its surface.
-// Without prior object transforms, a surface that leaves its own plane is
-// rejected.
+// oracle tests and the GPU. A history buffer belongs to one view and is reset
+// when the sun direction, the casters or their materials change, so a record
+// names only its surface. Without prior object transforms, a surface that
+// leaves its own plane is rejected.
 template <typename History>
 SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
                                    GPUShadowSurface s, History h) {

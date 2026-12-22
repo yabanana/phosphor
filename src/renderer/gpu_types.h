@@ -904,8 +904,7 @@ struct GPUShadowHistory {
     float transmittance[3], pad;          // F15.1 (ticket 14): the temporal mean of the RGB transmittance (= visibility on each channel without glass)
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistory) == 64, "GPUShadowHistory layout");
-// The history of a scene without transmissive materials: the first 48 bytes of GPUShadowHistory, in the same buffers.  A
-// scene without glass does not pay the wider stride in `shadow_temporal` (docs/opt-log.md).
+// The history of a scene without transmissive materials: the first 48 bytes of GPUShadowHistory, in the same buffers.
 struct GPUShadowHistoryScalar {
     float position[3], visibility;
     float geometricNormal[3], secondMoment;
@@ -921,7 +920,7 @@ struct GPUShadowParams {
     u32 width, height, slotCount, meshCount;
     u32 candidateCapacity, materialCount, frameIndex, flags;
     u32 mapResolution, pcssSearchSamples, pcssFilterSamples, historyMaxSamples;
-    u32 viewID, lightID, lightRevision, sceneRevision;
+    u32 viewID, lightID;
     float temporalNormalThreshold, temporalPositionThreshold, contactDistance, contactThickness;
     float depthBiasWorld, normalBiasWorld, contactStrength, maxTraceDistance;
     u32 contactSteps, cascadeIndex, casterSlot, meshletFirst;
@@ -929,7 +928,7 @@ struct GPUShadowParams {
     GPUShadowCascade cascades[4];
     GPUVertexColorPtr vertexColors; // F15 closure (COLOR_0): the colour stream of the caster alpha tests (the _vc twins read it); 0 without COLOR_0
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowParams) == 872, "GPUShadowParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowParams) == 864, "GPUShadowParams layout");
 
 struct GPUShadowCounters {
     u32 guides, rays, hits, historyReused;

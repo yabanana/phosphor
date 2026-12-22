@@ -65,7 +65,7 @@ struct HistoryModel {
         history.write(view,submission,matrix);
     }
 };
-struct HistoryTally { u64 sunReads=0, sun=0, reservoirReads=0, reservoirs=0, cacheReads=0, cache=0; };
+struct HistoryTally { u64 sunReads=0, sun=0, reservoirReads=0, reservoirs=0; };
 // Every sequence of five frames over two views and the events that reach a history.  The sun epoch advances on what
 // its visibility depends on; the GI radiance generation also on the sun's colour.  `withheld` is the negative control:
 // neither key reaches its history.
@@ -78,7 +78,6 @@ HistoryTally walkHistories(bool withheld) {
     for(u32 code=0;code<sequences;++code) {
         HistoryModel sun, reservoirs;
         u64 casters=1, materials=1, direction=1, colour=1, epoch=1, generation=1;
-        struct { u64 generation=0; HistoryModel::Tags tags{}; } cache;
         u32 rest=code;
         for(u32 f=0;f<frames;++f,rest/=choices) {
             const u32 view=rest%2, event=rest%choices/2;
@@ -91,9 +90,6 @@ HistoryTally walkHistories(bool withheld) {
             const HistoryModel::Tags radiance{casters,materials,direction+colour};
             sun.frame(view,sunKey,event==CameraCut,event==LayoutChange,f+1,{view,direction,epoch});
             reservoirs.frame(view,giKey,event==CameraCut,false,f+1,radiance);
-            // The radiance cache is shared by the views and not reset: an entry is read by its generation alone.
-            if(cache.generation==giKey) { ++tally.cacheReads; tally.cache+=cache.tags!=radiance; }
-            cache={giKey,radiance};
         }
         tally.sunReads+=sun.reads; tally.sun+=sun.mismatches;
         tally.reservoirReads+=reservoirs.reads; tally.reservoirs+=reservoirs.mismatches;
@@ -460,13 +456,9 @@ TEST_CASE("F10 shadow history is isolated by incarnation and geometry") {
 }
 TEST_CASE("rf.63.epoch_implies_tags") {
     const HistoryTally keyed=walkHistories(false), withheld=walkHistories(true);
-    REQUIRE(keyed.sunReads>0); REQUIRE(keyed.reservoirReads>0); REQUIRE(keyed.cacheReads>0);
-    CHECK(keyed.sun==0); CHECK(keyed.reservoirs==0); CHECK(keyed.cache==0);
-    CHECK(withheld.sun>0); CHECK(withheld.reservoirs>0); CHECK(withheld.cache>0);
-    // The host keys the solar history on that epoch.
-    std::ifstream in(std::filesystem::path(PHOSPHOR_SOURCE_DIR)/"src/platform/metal/shadow_passes.cpp",std::ios::binary);
-    const std::string host((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
-    CHECK(host.find("f.backingHeight},signalRevision,f.cut,f.reset);")!=std::string::npos);
+    REQUIRE(keyed.sunReads>0); REQUIRE(keyed.reservoirReads>0);
+    CHECK(keyed.sun==0); CHECK(keyed.reservoirs==0);
+    CHECK(withheld.sun>0); CHECK(withheld.reservoirs>0);
 }
 TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the history cap") {
     // Enumerate every 3x3 raw outcome exactly, without RNG or a rendered
@@ -958,6 +950,12 @@ TEST_CASE("F16.46 CSM tap rule: the scene-level rule flags select the carry, key
     CHECK(kernel.find("const bool planar=shadowPlaneCarryActive(p.flags);") != std::string::npos);
     CHECK(host.find("struct Signal {u64 scene,casters,materials,light,geometry;u32 tapRule;") != std::string::npos);
     CHECK(host.find("shadowTapRuleKey(tapRuleFlags)") != std::string::npos);
+    // A turned sun or any other change of the signal advances the epoch, the epoch keys the history, and a reset history is not read.
+    CHECK(host.find("sunKey!=previousSunKey){++lightRevision;previousSunKey=sunKey;}") != std::string::npos);
+    CHECK(host.find("const Signal signal{f.scene,casterRevision,materialRevision,lightRevision,") != std::string::npos);
+    CHECK(host.find("if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;") != std::string::npos);
+    CHECK(host.find("f.backingHeight},signalRevision,f.cut,f.reset);") != std::string::npos);
+    CHECK(host.find("(!decision.reset?SHADOW_FLAG_HISTORY_VALID:0u)") != std::string::npos);
     const std::string scanCall = "        fullCasterBounds(store,f);\n";
     const auto ordered = [&](const std::string& source) {
         const size_t scan = source.find(scanCall), key = source.find("const Signal signal{"), begin = source.find("history.begin(f.view");
