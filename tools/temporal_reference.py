@@ -8,8 +8,10 @@ instant would converge to.  Nothing here starts the renderer.
   reduce RAW OUT --signal NAME    OUT/{mean,variance,first,second}: one frame per instant; deletes the raw frames
   judge REFERENCE CANDIDATE       temporal_light_metrics on the protocol's segments and regions (view 0 only)
 
-first and second are the means of the two halves of the averaged repeats: judging one against the other measures the noise left
-in the reference.
+judge first compares two independent estimates of the reference with the RMSE limits; if they differ more, the signal has no
+reference.  The estimates are first and second, the means of the two halves of the averaged repeats.  A signal whose repeats
+are one recursive history has no independent halves: its protocol names noise_instants, instants of one still pose, each
+rendered from a restarted history, and neighbouring means are compared.
 """
 from __future__ import annotations
 
@@ -81,24 +83,51 @@ def reduce(raw, out, repeats, last, keep_raw=False):
             path.unlink()
 
 
+def clip(folder, instants):
+    files, ids = metrics.clip_files(folder)
+    if ids != list(range(instants)):
+        raise ValueError(f"{folder}: the clip needs the frames 0..{instants - 1}")
+    return files
+
+
+def compare(reference, candidate, frames, config):
+    return metrics.analyse_clips(map(metrics.read_pfm, reference), map(metrics.read_pfm, candidate), config, frames)
+
+
 def judge(reference, candidate, protocol, signal, views=1):
-    """A candidate with `views` temporal views renders view 0 on the frames divisible by it; only those have a reference."""
-    expected = list(range(protocol["instants"]))
-    references, reference_ids = metrics.clip_files(reference)
-    candidates, candidate_ids = metrics.clip_files(candidate)
-    if reference_ids != expected or candidate_ids != expected:
-        raise ValueError(f"both clips need the frames 0..{expected[-1]}")
-    rois = [{"name": name, "normalized": box, "scale": protocol["signals"][signal]["scale"],
-             "thresholds": protocol["thresholds"]} for name, box in protocol["rois"].items()]
+    """`reference` is the folder reduce wrote.  A candidate with `views` temporal views renders view 0 on the frames divisible by
+    it; only those have a reference."""
+    instants, spec = protocol["instants"], protocol["signals"][signal]
+    means = clip(Path(reference) / "mean", instants)
+    # The support ghost reads a static bias under a monotone trend as lag; the ghost gates on the change of the error.
+    rois = [{"name": name, "normalized": box, "scale": spec["scale"], "thresholds": protocol["thresholds"],
+             "ghost_metric": "error-change"} for name, box in protocol["rois"].items()]
+    config = {key: protocol[key] for key in ("linear", "frozen_before_run", "reconstruction_support_radius")}
+    config["rois"] = rois
+    result = {"signal": signal, "views": views}
+    if views == 2:
+        result["unjudged_views"] = [1]
+
+    if "noise_instants" in spec:
+        first, end = spec["noise_instants"]
+        estimates, frames = (means[first:end - 1], means[first + 1:end]), range(first, end - 1)
+    else:
+        estimates = [clip(Path(reference) / half, instants) for half in ("first", "second")]
+        frames = range(instants)
+    noise = compare(*estimates, frames, config)["regions"]
+    result["reference_noise"] = {name: {key: region["metrics"][key] for key in ("linear_rmse_p95", "linear_rmse_max")}
+                                 for name, region in noise.items()}
+    if not all(region["checks"]["spatial_p95"] and region["checks"]["worst_frame"] for region in noise.values()):
+        return result | {"state": "no reference"}
+
+    candidates = clip(candidate, instants)
     segments = []
     for first, end in protocol["segments"]:
         frames = [i for i in range(first, end) if i % views == 0]
-        config = {key: protocol[key] for key in ("linear", "frozen_before_run", "reconstruction_support_radius")}
-        config.update(rois=rois, events=[e for e in protocol["events"] if first <= e["frame"] < end])
-        result = metrics.analyse_clips((metrics.read_pfm(references[i]) for i in frames),
-                                       (metrics.read_pfm(candidates[i]) for i in frames), config, frames)
-        segments.append({"frames": [first, end], "passed": result["passed"], "regions": result["regions"]})
-    return {"signal": signal, "views": views, "passed": all(s["passed"] for s in segments), "segments": segments}
+        config["events"] = [e for e in protocol["events"] if first <= e["frame"] < end]
+        judged = compare([means[i] for i in frames], [candidates[i] for i in frames], frames, config)
+        segments.append({"frames": [first, end], "passed": judged["passed"], "regions": judged["regions"]})
+    return result | {"passed": all(s["passed"] for s in segments), "segments": segments}
 
 
 def main(argv=None):
@@ -133,7 +162,7 @@ def main(argv=None):
             result = judge(args.reference, args.candidate, protocol, args.signal, args.views)
             result["protocol_sha256"] = hashlib.sha256(text).hexdigest()
             Path(args.output).write_text(json.dumps(result, indent=2) + "\n")
-            return 0 if result["passed"] else 1
+            return 0 if result.get("passed") else 1
     except (ValueError, OSError) as error:
         print(f"temporal reference failure: {error}", file=sys.stderr)
         return 2

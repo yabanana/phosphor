@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import pathlib
+import shlex
 import sys
 import tempfile
 import unittest
@@ -17,7 +18,7 @@ INSTANTS = PROTOCOL["instants"]
 
 
 def ramp(instant):
-    return instant / INSTANTS
+    return instant / 100
 
 
 class Clips(unittest.TestCase):
@@ -26,24 +27,57 @@ class Clips(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = pathlib.Path(folder.name)
 
-    def clip(self, values):
-        folder = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+    def clip(self, values, folder=None):
+        folder = folder or pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        folder.mkdir(exist_ok=True)
         for frame, value in enumerate(values):
             pfm.write(folder / f"frame-{frame:06d}.pfm", 4, 4, array.array("f", [value] * 48))
         return folder
 
-    def judge(self, candidate, views=1):
-        reference = self.clip(map(ramp, range(INSTANTS)))
-        return temporal_reference.judge(reference, self.clip(candidate), PROTOCOL, "sun", views)
+    def reference(self, mean=None, first=None, second=None):
+        """A folder as reduce writes it; by default a ramp with halves that agree."""
+        folder = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        mean = mean or [ramp(i) for i in range(INSTANTS)]
+        for name, values in (("mean", mean), ("first", first or mean), ("second", second or mean)):
+            self.clip(values, folder / name)
+        return folder
+
+    def judge(self, candidate, views=1, signal="sun", **reference):
+        return temporal_reference.judge(self.reference(**reference), self.clip(candidate), PROTOCOL, signal, views)
 
     def test_delayed_clip_fails(self):
         self.assertTrue(self.judge(map(ramp, range(INSTANTS)))["passed"])
         self.assertFalse(self.judge([ramp(max(0, i - 8)) for i in range(INSTANTS)])["passed"])
 
+    def test_a_static_bias_on_a_ramp_is_not_a_ghost(self):
+        self.assertTrue(self.judge([ramp(i) - 0.02 for i in range(INSTANTS)])["passed"])
+
+    def test_a_fault_in_the_last_segment_fails(self):
+        self.assertFalse(self.judge([ramp(i) + 0.2 * (i >= 128) for i in range(INSTANTS)])["passed"])
+
+    def test_halves_that_disagree_are_no_reference(self):
+        exact = [ramp(i) for i in range(INSTANTS)]
+        folder = self.reference(second=[value + 0.08 for value in exact])
+        output = self.root / "result.json"
+        code = temporal_reference.main(
+            ["judge", str(folder), str(self.clip(exact)), "--signal", "sun", "--output", str(output)])
+        result = json.loads(output.read_text())
+        self.assertEqual((code, result["state"]), (1, "no reference"))
+        self.assertNotIn("passed", result)
+
+    def test_ddgi_noise_is_measured_between_resting_instants(self):
+        exact = [ramp(i) for i in range(INSTANTS)]
+        halves_differ = [value + 0.08 for value in exact]
+        self.assertTrue(self.judge(exact, signal="ddgi", second=halves_differ)["passed"])
+        noisy = [value + 0.08 * (66 <= i < 96 and i % 2) for i, value in enumerate(exact)]
+        self.assertEqual(self.judge(exact, signal="ddgi", mean=noisy)["state"], "no reference")
+
     def test_view_split(self):
         # The second view of a two-view candidate sees another image; only the frames of view 0 have a reference.
         candidate = [ramp(i) + (i % 2) for i in range(INSTANTS)]
-        self.assertTrue(self.judge(candidate, views=2)["passed"])
+        result = self.judge(candidate, views=2)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["unjudged_views"], [1])
         self.assertFalse(self.judge(candidate, views=1)["passed"])
 
     def test_every_recovery_event_is_judged_once(self):
@@ -80,9 +114,20 @@ class Clips(unittest.TestCase):
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             self.assertEqual(temporal_reference.main(["plan", str(self.root)]), 0)
-        lines = printed.getvalue().splitlines()
-        self.assertEqual(len(lines), 3 * len(PROTOCOL["signals"]))
-        self.assertEqual(sum("--settled-reference 64" in line for line in lines), len(PROTOCOL["signals"]))
+        lines = iter(printed.getvalue().splitlines())
+        common = shlex.join(PROTOCOL["common"])
+        for signal in PROTOCOL["signals"].values():
+            raw, candidate, two_views = next(lines), next(lines), next(lines)
+            reference = shlex.join(signal["reference"])
+            self.assertIn("--settled-reference 64", raw)
+            self.assertIn(reference, raw.split(common)[1])
+            interval = int(signal["reference"][signal["reference"].index("--history-reset-every") + 1])
+            self.assertEqual(PROTOCOL["repeats"] % interval, 0)
+            for line in (candidate, two_views):
+                self.assertNotIn("--settled-reference", line)
+                self.assertNotIn(reference, line)
+            self.assertIn("--temporal-views 2", two_views)
+        self.assertEqual(list(lines), [])
 
 
 if __name__ == "__main__":
