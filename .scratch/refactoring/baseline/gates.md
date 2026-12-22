@@ -1,0 +1,26 @@
+# Prove sul dispositivo già eseguite
+
+M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le immagini di ogni fusione stanno in [manifest.json](manifest.json).
+
+| Ticket | Prova | Prima | Dopo |
+|---|---|---|---|
+| 10 | errore del GI posteriore su lastre sottili | 99–100% | 5–6% |
+| 18 | due viste contro una, errore relativo a frame 47 (rumore fra due semi: 0,078) | 0,325 | 0,053 |
+| 18 | `f15_walk_clip_check` | — | MET, controllo negativo fallito come atteso |
+| 21 | errore della penombra in movimento, Sponza 960×540 | 0,258 | 0,217 |
+| 21 | `f10_quality` | — | superato |
+| 23 | luce indiretta al centro della parete, sorgente lungo Z (errore statistico 1%) | −28% | entro +7% |
+| 23 | 300 controlli GI | — | 300 PASS; con `--debug-gi-corrupt probe` FAIL |
+| 24 | errore ReSTIR DI a frame 17 e 34 | 2,66 e 2,42 | 0,96 e 0,93 |
+| 24 | 300 controlli di illuminazione | — | 300 PASS; con luce corrotta 300 FAIL |
+| 25 | storia speculare della seconda vista dopo un salto | non si azzera | si azzera |
+| 28 | energia media di vetro con rivestimento, sheen, entrambi (atteso 1) | 1,045 · 1,095 · 1,136 | 1,000 · 1,000 · 1,000 |
+| 32 | viste che vedono il taglio di camera a 120, 240, 360, 480 | una su due | entrambe |
+| 42 | controllo richiesto e mai eseguito | uscita 0 | uscita 1, `SELF-CHECK … FAIL` |
+| 40, passo 1 | barriera unica per frame, 8 casi × 20 ripetizioni, con e senza validazione | senza barriera 13–20 sbagliate su 20 | 0 su 20 |
+
+## Limiti
+
+- **28.** La soglia del ticket sul valore massimo (1,005) non è rispettata: 8 pixel isolati sulle silhouette arrivano a 1,92. Sono identici prima e dopo, quindi non dipendono dal ticket. È un difetto aperto. Con RT il massimo è 1,10 per il rumore di campionamento; la media è 1,001.
+- **21.** Il riferimento è un solo campione rumoroso per pixel. Favorisce la build di prima, che resta comunque peggiore.
+- **23.** Il riferimento Mitsuba è a 64 campioni; quello a 256 è stato interrotto.
