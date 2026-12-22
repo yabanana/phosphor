@@ -790,35 +790,34 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
             }
             color += msValue * lightColor * attenuation * visibility;
         }
-        // F15.1 (ticket 13): a light BEHIND a thin-walled transmissive surface lights it through the transmitted lobe (delta lights only: the area
-        // emitters a refracted or straight ray hits belong to the transport, decision 09).  The visible face keeps the front-hemisphere terms below.
-        if (transThin && dot(N, L) < 0.0f) {
-            if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f)
-                color += sunDiskThinGlass(N, V, L, baseColor.rgb, metallic, transFactor, roughness, sunAngularRadius, spec) * lightColor * attenuation * visibility;
-            else
-                color += bsdfThinGlassTransmitted(spec, transFactor, metallic, baseColor.rgb, N, V, L, bsdfAlpha(roughness)) * lightColor * attenuation * visibility;
-            continue;
-        }
-        if (thinResolved) {
-            // F15.1 (ticket 16): lights on the back hemisphere light the visible face through the transmitted lobe (no N.L clamp to the front).
-            // F15.1 (ticket 19): a coat above the thin material attenuates the reflected lobes and the transmitted lobe alike by
-            // 1 - c F_c(|V.Nc|) and adds its own lobe (research/khr-materials.md section 12; the base sits under the coat).
-            float3 thinSum;
-            // F15.3 (ticket 16 closure): thin + ior/specular, iridescence, anisotropy or sheen takes the layered functions; a thin-only material keeps the
-            // statements below unchanged.
-            const bool thinLayered = specExt || sheenOn || anisoActive || bsdfIridActive(irid);
-            if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f) {
-                thinSum = thinLayered ? sunThinLayer(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable)
-                                      : sunThinDiffuse(N, V, L, baseColor.rgb, metallic, spec, thin) +
-                          sunDiskSpecularSpec(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec);
-                if (coatOn) thinSum = thinSum * coatAttenuation(coat, V) + sunDiskCoat(V, L, sunAngularRadius, coat);
-                color += thinSum * lightColor * attenuation * visibility;
-            } else {
-                thinSum = thinLayered ? thinLayerLight(N, V, L, baseColor.rgb, metallic, roughness, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable)
-                                      : evaluateLightThin(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, thin);
-                if (coatOn) thinSum = thinSum * coatAttenuation(coat, V) + coatLobeLight(V, L, coat);
-                color += thinSum * lightColor * attenuation * visibility;
+        // A delta light BEHIND a thin-walled transmissive surface lights it through the glass lobe (the area emitters a refracted or straight
+        // ray hits belong to the transport).  With a thin subsurface both lobes share the diffuse base: (1 - t) thin + t glass.
+        const bool glassBack = transThin && dot(N, L) < 0.0f;
+        if (thinResolved || glassBack) {
+            const bool sunDisk = physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f;
+            float3 thinSum = float3(0.0f);
+            if (thinResolved) {
+                // F15.1 (ticket 16): lights on the back hemisphere light the visible face through the transmitted lobe (no N.L clamp to the front).
+                // F15.3 (ticket 16 closure): thin + ior/specular, iridescence, anisotropy or sheen takes the layered functions; a thin-only material keeps the
+                // thin-only functions.
+                const bool thinLayered = specExt || sheenOn || anisoActive || bsdfIridActive(irid);
+                if (sunDisk)
+                    thinSum = thinLayered ? sunThinLayer(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable, diffuseT)
+                                          : sunThinDiffuse(N, V, L, baseColor.rgb, metallic, spec, thin, diffuseT) +
+                                                sunDiskSpecularSpec(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec);
+                else
+                    thinSum = thinLayered ? thinLayerLight(N, V, L, baseColor.rgb, metallic, roughness, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable, diffuseT)
+                                          : evaluateLightThin(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, thin, diffuseT);
             }
+            if (glassBack) {
+                const float3 glass = sunDisk ? sunDiskThinGlass(N, V, L, baseColor.rgb, metallic, transFactor, roughness, sunAngularRadius, spec)
+                                             : bsdfThinGlassTransmitted(spec, transFactor, metallic, baseColor.rgb, N, V, L, bsdfAlpha(roughness));
+                thinSum += sheenOn ? glass * bsdfSheenScaleBack(sheen.color, sheen.roughness, max(dot(N, V), 1e-4f), frame.sheenTable) : glass;
+            }
+            // F15.1 (ticket 19): a coat attenuates the reflected and the transmitted lobes alike by 1 - c F_c(|V.Nc|) and adds its own lobe
+            // (research/khr-materials.md section 12; the base sits under the coat).
+            if (coatOn) thinSum = thinSum * coatAttenuation(coat, V) + (sunDisk ? sunDiskCoat(V, L, sunAngularRadius, coat) : coatLobeLight(V, L, coat));
+            color += thinSum * lightColor * attenuation * visibility;
             continue;
         }
         if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f) {

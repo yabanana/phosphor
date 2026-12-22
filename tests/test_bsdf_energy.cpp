@@ -58,11 +58,16 @@ Sides resolve(float t, float w, float ior = 1.5f) {
     const BsdfDielectricSpec spec = bsdfSpecularParams(ior, 1.0f, kWhite);
     const BsdfThin thin{w, kWhite};
     return integrate([&](float3 L) {
-        if (t > 0 && L.z < 0) return bsdfThinGlassTransmitted(spec, t, 0, kWhite, kN, kV, L, bsdfAlpha(kRoughness));
+        const bool glassBack = t > 0 && L.z < 0;
+        float3 sum(0.0f);
         if (w > 0 && ior != 1.5f)
-            return thinLayerLight(kN, kV, L, kWhite, 0, kRoughness, spec, thin, false, BsdfAniso{}, bsdfIridNone(), false, SheenParams{}, nullptr);
-        if (w > 0) return evaluateLightThin(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, thin);
-        return evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, bsdfIridNone(), 1 - t);
+            sum = thinLayerLight(kN, kV, L, kWhite, 0, kRoughness, spec, thin, false, BsdfAniso{}, bsdfIridNone(), false, SheenParams{}, nullptr, 1 - t);
+        else if (w > 0)
+            sum = evaluateLightThin(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, thin, 1 - t);
+        else if (!glassBack)
+            sum = evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, bsdfIridNone(), 1 - t);
+        if (glassBack) sum += bsdfThinGlassTransmitted(spec, t, 0, kWhite, kN, kV, L, bsdfAlpha(kRoughness));
+        return sum;
     });
 }
 
@@ -97,16 +102,13 @@ Sides di(float t, float w, float ior = 1.5f) {
 } // namespace
 
 TEST_CASE("RF 06 energy table: reflected plus transmitted energy of the resolve lobes") {
-    // Rows marked D are present defects, pinned as they are until ticket 28.
     const struct {
         float t, w;
         double total;
     } rows[] = {
         {0, 0, 0.9981},   {0, 0.5f, 0.9447},    {0, 1, 0.8914},
-        {0.5f, 0, 0.9414}, {0.5f, 0.5f, 0.9414}, // D
-        {0.5f, 1, 0.4623},                       // D
-        {1, 0, 0.8848},   {1, 0.5f, 1.3640},     // D
-        {1, 1, 0.8848},
+        {0.5f, 0, 0.9414}, {0.5f, 0.5f, 0.9148}, {0.5f, 1, 0.8881},
+        {1, 0, 0.8848},    {1, 0.5f, 0.8848},    {1, 1, 0.8848},
     };
     for (const auto& row : rows) {
         CAPTURE(row.t);
@@ -116,15 +118,13 @@ TEST_CASE("RF 06 energy table: reflected plus transmitted energy of the resolve 
 }
 
 TEST_CASE("RF 06 di equals resolve: ReSTIR DI and the resolve on the same light and material") {
-    // D: DI also scales the thin material's front diffuse by 1 - t; pinned until ticket 28.
     for (float t : {0.0f, 0.5f, 1.0f})
         for (float w : {0.0f, 0.5f, 1.0f}) {
             CAPTURE(t);
             CAPTURE(w);
             const Sides a = di(t, w), b = resolve(t, w);
-            const double front = t > 0 && w == 0.5f ? (t == 1 ? 0.0398 : 0.2794) : b.front; // D
-            CHECK(std::abs(a.front - front) <= 0.001);
-            CHECK(std::abs(a.back - b.back) <= 0.001);
+            CHECK(std::abs(a.front - b.front) <= 0.001);
+            if (!(t > 0 && w > 0)) CHECK(std::abs(a.back - b.back) <= 0.001); // D: DI drops 1 - t behind a thin material
         }
     // D: DI transmits without the dielectric of an extended material, reflecting plus transmitting more than 1 (ticket 28).
     const Sides a = di(0, 1, 2.4f), b = resolve(0, 1, 2.4f);

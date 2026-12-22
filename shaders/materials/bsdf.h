@@ -261,6 +261,13 @@ inline float bsdfSheenScaleLight(float3 color, float roughness, float NdotV, flo
     const float m = bsdfMax3(color);
     return min(1.0f - m * bsdfSheenE(roughness, NdotV, table), 1.0f - m * bsdfSheenE(roughness, NdotL, table));
 }
+// The scaling of a light behind the surface.  The glTF Sample Renderer scales the whole base (diffuse reflection and transmission) with
+// N.L = clampedDot(n, l) = 0 there and adds no sheen lobe.  N.L = 0 itself is not resolved by the table (the exact albedo falls to 0 below
+// N.L 1e-3 while the engine table stays flat), so the albedo is read at N.L = 1e-3, the same constant as tools/f15_reference.py
+// THIN_BACK_NDOTL (E 0.7698 in the table against 0.7689 exact at sheen roughness 0.4).
+inline float bsdfSheenScaleBack(float3 color, float roughness, float NdotV, const constant float* table) {
+    return bsdfSheenScaleLight(color, roughness, NdotV, 1e-3f, table);
+}
 
 // ---------------------------------------------------------------------------
 // F15.1 (ticket 11): KHR_materials_anisotropy (ratified text and the README's informative GLSL, research/khr-materials.md section 4).
