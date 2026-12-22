@@ -107,6 +107,43 @@ TEST_CASE("F14 exact LUT revisions isolate physical medium sky camera and light 
     settings.rayleighScattering.x=std::nextafter(settings.rayleighScattering.x,1.0);const auto exact=versions.update(settings,state,{0,3,0});
     CHECK(exact.transmittance);CHECK(exact.multiscattering);CHECK(exact.skyView);CHECK(exact.parameterRevision>initial.parameterRevision);
 }
+TEST_CASE("rf.57.settings_equality_covers_every_field") {
+    using S=AtmosphereSettings;
+    void (*const changes[])(S&)={
+        [](S& s){s.planetCenter.x+=1;},[](S& s){s.bottomRadius+=1;},[](S& s){s.topRadius+=1;},
+        [](S& s){s.rayleighScaleHeight+=1;},[](S& s){s.mieScaleHeight+=1;},[](S& s){s.mieG=0.7;},
+        [](S& s){s.rayleighScattering.z*=2;},[](S& s){s.mieScattering.z*=2;},[](S& s){s.ozoneAbsorption.z*=2;},
+        [](S& s){s.mieAbsorption*=2;},[](S& s){s.ozoneCenterHeight+=1;},[](S& s){s.ozoneHalfWidth+=1;},
+        [](S& s){s.groundAlbedo.z=0.4;},
+        [](S& s){++s.transmittanceWidth;},[](S& s){++s.transmittanceHeight;},[](S& s){++s.multiWidth;},[](S& s){++s.multiHeight;},
+        [](S& s){++s.skyWidth;},[](S& s){++s.skyHeight;},[](S& s){++s.marchSteps;},[](S& s){++s.multiDirections;}};
+    const DayNightState state;
+    for(size_t i=0;i<std::size(changes);++i){
+        CAPTURE(i);AtmosphereVersions versions;S settings;const auto before=versions.update(settings,state,{0,2,0});
+        changes[i](settings);const auto after=versions.update(settings,state,{0,2,0});
+        CHECK(after.transmittance);CHECK(after.multiscattering);CHECK(after.skyView);
+        CHECK(after.parameterRevision==before.parameterRevision+1);CHECK(after.skyRevision==before.skyRevision+1);
+    }
+}
+TEST_CASE("rf.57.lut_revisions_unchanged") {
+    AtmosphereVersions versions;const AtmosphereSettings settings;DayNightState state;glm::dvec3 camera(0,2,0);
+    auto last=versions.update(settings,state,camera);
+    const auto advances=[&](bool sky){
+        const auto next=versions.update(settings,state,camera);
+        CHECK_FALSE(next.transmittance);CHECK_FALSE(next.multiscattering);CHECK(next.skyView==sky);
+        CHECK(next.parameterRevision==last.parameterRevision);CHECK(next.skyRevision==last.skyRevision+(sky?1u:0u));
+        last=next;
+    };
+    advances(false);
+    camera.y=3;advances(true);
+    state.sunDirection.x=0.5;advances(true);
+    state.moonDirection.x=0.5;advances(true);
+    state.sunIrradiance.x=1;advances(true);
+    state.moonIrradiance.x=1;advances(true);
+    ++state.epoch;advances(true);
+    state.seconds=1;state.deltaSeconds=1;state.dayFraction=0.5;state.moonPhase=0.5;state.starRotation=1;state.exposureEv100=1;state.reset=true;
+    advances(false);
+}
 TEST_CASE("F14 one clock is deterministic for sun moon stars exposure and resets jumps") {
     DayNightSettings settings;settings.latitudeRadians=0;settings.solarDeclinationRadians=0;settings.dayLengthSeconds=1200;
     DayNightClock a(settings),b(settings);
@@ -138,7 +175,7 @@ TEST_CASE("F14 controlled clock retains real jumps and permits naturally eligibl
         if(jump)CHECK(state.deltaSeconds==8);else if(frame>0)CHECK(state.deltaSeconds==0);
         history.write(0,frame+1,vp);previousEpoch=state.epoch;previousSky=revision.skyRevision;
     }
-    // The production exact-light tuple is intentionally conservative: a
+    // The production exact-light comparison is intentionally conservative: a
     // continuously changing sun changes the sky/environment revision each frame.
     DayNightClock continuous(settings);AtmosphereVersions dynamic;
     for(u64 frame=0;frame<3;++frame)CHECK(dynamic.update(atmosphere,continuous.sample((frame+1)/60.0),{0,2,0}).skyView);
