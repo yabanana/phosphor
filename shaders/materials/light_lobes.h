@@ -220,19 +220,20 @@ static float3 sunDiskThinGlass(float3 N, float3 V, float3 L, float3 tint, float 
 }
 
 // F15.1 (ticket 10): KHR_materials_sheen.  The sheen layer sits between the material and the coat: f = S D V + f_material scaling
-// (bsdf.h).  `value` is the material term for one light, irradiance-normalised (f cos, without the radiance): the analytic lights
+// (bsdf.h).  `value` is the material term for one light (f cos x `incident`; irradiance-normalised with incident 1): the analytic lights
 // and the sun disk centre use the min form of the albedo scaling, the sheen lobe is point-evaluated (the lobe is wide against the sun).
 struct SheenParams {
     float3 color;    // S
     float roughness; // clamped [0.07, 1]
 };
-static float3 sheenLayerLight(float3 value, float3 N, float3 V, float3 L, SheenParams sheen, const constant float* table) {
+static float3 sheenLayerLight(float3 value, float3 N, float3 V, float3 L, SheenParams sheen, const constant float* table,
+                              float3 incident = float3(1.0f)) {
     const float NdotL = saturate(dot(N, L));
     if (NdotL <= 0.0f) return float3(0.0);
     const float3 H = normalize(V + L);
     const float NdotV = max(dot(N, V), 1e-4f), NdotH = saturate(dot(N, H));
     const float scale = bsdfSheenScaleLight(sheen.color, sheen.roughness, NdotV, NdotL, table);
-    return value * scale + bsdfSheenLobe(sheen.color, sheen.roughness, NdotL, NdotV, NdotH) * NdotL;
+    return value * scale + bsdfSheenLobe(sheen.color, sheen.roughness, NdotL, NdotV, NdotH) * incident * NdotL;
 }
 // The coat over everything under it, for one light; a sunRadius above 0 is the sun disk of that angular radius.
 static float3 coatLayerLight(float3 value, float3 V, float3 L, CoatParams coat, float sunRadius) {

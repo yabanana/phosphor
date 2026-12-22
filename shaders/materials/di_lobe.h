@@ -1,5 +1,8 @@
 #pragma once
 // The includer provides materials/bsdf.h, renderer/lobe_guide_pack.h, DI_FN and, with PHOSPHOR_DI_LOBE, kMaterialFeatures.
+#ifdef PHOSPHOR_DI_LOBE
+#include "light_lobes.h"
+#endif
 
 // All light integrands are with respect to AREA endpoints plus punctual
 // discrete endpoints. Solid-angle PDF is exposed for consumer/MIS diagnostics,
@@ -174,10 +177,8 @@ inline float3 DI_FN(diBRDFLobe)(GPUDISurface surface, DISample s, float specular
             // F15.1 (ticket 10): the sheen layer between the material and the coat.  The transport does not sample sheen: the
             // emitter share of the sheen lobe is 1 (DI owns it), the material keeps its own emitter weights; the albedo
             // scaling is the min form of the notes.
-            if ((kMaterialFeatures & MATERIAL_FEATURE_SHEEN) != 0u && lobe.sheen) {
-                const float scale = bsdfSheenScaleLight(lobe.sheenColor, lobe.sheenRoughness, nv, nl, phosphor::SheenTable);
-                result = result * scale + bsdfSheenLobe(lobe.sheenColor, lobe.sheenRoughness, nl, nv, nh) * incident * nl;
-            }
+            if ((kMaterialFeatures & MATERIAL_FEATURE_SHEEN) != 0u && lobe.sheen)
+                result = sheenLayerLight(result, n, v, s.wi, {lobe.sheenColor, lobe.sheenRoughness}, phosphor::SheenTable, incident);
             // F15 closure (--specular-ms): the multiple-scattering lobe of the material under the sheen (same scaling), before the coat attenuation.
             if (lobe.specularMs && !((kMaterialFeatures & MATERIAL_FEATURE_ANISOTROPY) != 0u && lobe.aniso)) { // anisotropic lobes carry none (ADR-0007)
                 const float msRoughness = surface.roughness;
@@ -210,12 +211,10 @@ inline float3 DI_FN(diBRDFLobe)(GPUDISurface surface, DISample s, float specular
             float3 nc = lobe.coatNormal;
             if (!all(isfinite(nc)) || !(dot(nc, nc) > 0)) return float3(0);
             nc = normalize(nc);
-            const float fc = bsdfCoatFresnel(abs(dot(nc, v))), ncl = saturate(dot(nc, s.wi)), ncv = max(dot(nc, v), 1e-4f);
-            result *= 1.0f - lobe.coatFactor * fc; // the material under the coat (emitter weights stay inside the lobes)
-            if (ncl > 0 && dot(v + s.wi, v + s.wi) > 1e-20f) {
-                const float3 h = normalize(v + s.wi);
-                result += (coatWeight * lobe.coatFactor * fc * bsdfCoatSpecular(ncl, ncv, saturate(dot(nc, h)), bsdfAlpha(lobe.coatRoughness)) * ncl) * incident;
-            }
+            const CoatParams coat{lobe.coatFactor, lobe.coatRoughness, nc};
+            const float ncl = saturate(dot(nc, s.wi)), ncv = max(dot(nc, v), 1e-4f);
+            result *= coatAttenuation(coat, v); // the material under the coat (emitter weights stay inside the lobes)
+            if (dot(v + s.wi, v + s.wi) > 1e-20f) result += coatWeight * coatLobeLight(v, s.wi, coat) * incident;
             // F15 closure (--specular-ms): the coat's own dielectric multiple-scattering lobe (not attenuated by the coat, like the coat lobe).
             if (lobe.specularMs && ncl > 0) {
                 const BsdfMs msc = bsdfMsPrepare(float3(0.04f), 1.0f, lobe.coatRoughness, ncv, phosphor::MsLogLossAvgTable, phosphor::MsLogLostTable);
