@@ -1063,7 +1063,7 @@ TEST_CASE("rf.43.path: an explicit forward, indexed or binned choice is refused 
     };
     const Case cases[] = {
         {{"--render-path", "forward"}, {"--post"}, "--post"},
-        {{"--render-path", "forward"}, {"--tonemap", "agx"}, "--post"},
+        {{"--render-path", "forward"}, {"--tonemap", "agx"}, "--tonemap"},
         {{"--render-path", "forward"}, {"--tile-resolve"}, "--tile-resolve"},
         {{"--render-path", "forward"}, {"--adaptive-shading"}, "--adaptive-shading"},
         {{"--render-path", "forward"}, {"--debug-visibility"}, "--debug-visibility"},
@@ -1088,7 +1088,9 @@ TEST_CASE("rf.43.path: an explicit forward, indexed or binned choice is refused 
             CAPTURE(choiceFirst);
             CHECK_FALSE(parse(args, o, error));
             CHECK(error.find(std::string(c.choice[0]) + " " + c.choice[1] + " cannot be combined with ") == 0);
-            CHECK(error.find(c.named) != std::string::npos);
+            CHECK(error.find(std::string("cannot be combined with ") + c.named + ":") != std::string::npos);
+            if (std::string_view(c.choice[0]) == "--geometry-path")
+                CHECK(error.find("the visibility path needs --geometry-path mesh") != std::string::npos);
         }
     }
 }

@@ -1050,8 +1050,8 @@ std::string refusalText(const Option& option, Read read, std::string_view value,
     return option.reply == Reply::Quoted ? refusal + got : refusal;
 }
 
-// The option that selects the visibility path, in a fixed order so that the refusal does not depend on the argument order.
-const char* visibilitySource(const LaunchOptions& o) {
+// The option that needs the visibility path, or nullptr. Fixed order: the refusals do not depend on the argument order.
+const char* visibilityUser(const LaunchOptions& o, const char* postOption) {
     if (o.tileResolve) return "--tile-resolve";
     if (o.adaptiveShading) return "--adaptive-shading";
     if (o.debugVisibility) return "--debug-visibility";
@@ -1060,8 +1060,7 @@ const char* visibilitySource(const LaunchOptions& o) {
     if (o.fog) return "--fog";
     if (o.clouds) return "--clouds";
     if (!o.denoisedFixture.empty()) return "--denoised-fixture";
-    if (o.post) return "--post (or an option that implies it)";
-    return "--render-path visibility";
+    return postOption;
 }
 
 } // namespace
@@ -1089,6 +1088,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     out = LaunchOptions{};
     bool rtSettingsSpecified = false, fixturePrewarmSpecified = false;
     bool renderPathSpecified = false, geometryPathSpecified = false;
+    const char* postOption = nullptr;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (!arg.starts_with("--")) continue;
@@ -1113,6 +1113,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         fixturePrewarmSpecified |= arg == "--denoised-fixture-prewarm-ms";
         renderPathSpecified |= arg == "--render-path";
         geometryPathSpecified |= arg == "--geometry-path";
+        if (out.post && !postOption) postOption = option->name.data();
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
         !out.debugVisibility) {
@@ -1160,15 +1161,19 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     const bool indexedRequested = geometryPathSpecified && out.geometryPath == GeometryPath::Indexed;
     if(out.lightingDenoise==LightingDenoiseMode::MetalFX || out.atmosphere || out.fog || out.clouds || !out.denoisedFixture.empty())out.post=true;
     // Applied after the loop, so that no earlier or later option can undo them.
-    if (out.post || out.tileResolve || out.adaptiveShading || out.debugVisibility)
-        out.visibility = true;
-    if (out.visibility && (forwardRequested || indexedRequested)) {
-        error = std::string(forwardRequested ? "--render-path forward" : "--geometry-path indexed") +
-                " cannot be combined with " + visibilitySource(out) + ": it needs the visibility path";
+    const char* const user = visibilityUser(out, postOption);
+    if (user && forwardRequested) {
+        error = std::string("--render-path forward cannot be combined with ") + user + ": it needs the visibility path";
+        return false;
+    }
+    if (user) out.visibility = true;
+    if (out.visibility && indexedRequested) {
+        error = std::string("--geometry-path indexed cannot be combined with ") +
+                (user ? user : "--render-path visibility") + ": the visibility path needs --geometry-path mesh";
         return false;
     }
     if (out.materialBinning && (out.tileResolve || out.adaptiveShading)) {
-        error = std::string("--material-binning on cannot be combined with ") + visibilitySource(out) +
+        error = std::string("--material-binning on cannot be combined with ") + user +
                 ": it resolves without material bins";
         return false;
     }
