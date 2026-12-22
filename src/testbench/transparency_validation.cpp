@@ -1323,98 +1323,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (s.lit != TransparencyScenarioSpec::Lit::None) return setupLit(rig);
     if (!s.cost.empty()) return setupCost(rig);
     if (!s.activation.empty()) return setupActivation(rig);
-    if (s.cull != TransparencyScenarioSpec::Cull::None) {
-        // F16 ticket 19: the cull rigs.  The floor and the wall first, then (not with /bg=1) the primitives in the ticket's order and, for
-        // cull-lit-*, the sun and the point light (a light entity takes no SceneStore slot).
-        auto place = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale    = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle    = mesh;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            into.push_back(e);
-        };
-        auto light = [&](LightType type, glm::vec3 position, glm::quat rotation, float intensity, float range) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
-            LightComponent component;
-            component.type      = type;
-            component.color     = glm::vec3(1.0f);
-            component.intensity = intensity;
-            component.range     = range;
-            ecs.addComponent(e, LightComponent(component));
-            cullScenery_.push_back(e);
-        };
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-        const glm::quat up   = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
-        const glm::quat away = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));    // the unit quad facing -Z
-        auto placeQuad = [&](const CullQuad& q, u32 material) {
-            place(mesh_, q.centre, q.facesCamera ? identity : away, {q.mirrored ? -q.side : q.side, q.side, 1.0f}, material, cullPrimitives_);
-        };
-        const bool lit = s.cull == TransparencyScenarioSpec::Cull::Lit;
-        const u32 floorMaterial = lit ? addLitMaterial(scene, "cull-floor", glm::vec3(CullFloorColour), 1.0f, 0.0f, 1.0f, false)
-                                      : addLibraryMaterial(scene, "cull-floor", glm::vec3(CullFloorColour), 1.0f, false, false);
-        const u32 wallMaterial  = lit ? addLitMaterial(scene, "cull-wall", glm::vec3(CullWallColour), 1.0f, 0.0f, 1.0f, false)
-                                      : addLibraryMaterial(scene, "cull-wall", glm::vec3(CullWallColour), 1.0f, false, false);
-        place(mesh_, {0.0f, 0.0f, 0.0f}, up, {CullFloorSide, CullFloorSide, 1.0f}, floorMaterial, cullScenery_);
-        place(mesh_, {0.0f, 0.5f * CullWallHeight, CullWallZ}, identity, {CullWallWidth, CullWallHeight, 1.0f}, wallMaterial, cullScenery_);
-        if (s.bg) return;
-        if (s.cull == TransparencyScenarioSpec::Cull::Classes) {
-            const std::array<CullQuad, 8> quads = cullClassQuads();
-            q5Double_   = addPaneMaterial(scene, "cull-q5", quads[4].colour, CullAlpha, true);
-            q5Single_   = addPaneMaterial(scene, "cull-q5-single", quads[4].colour, CullAlpha, false);
-            cullToggle_ = s.cullToggle;
-            const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
-            const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-            for (u32 k = 0; k < 8; ++k) {
-                if (k == 6) { // the cube between Q6 and Q7
-                    const glm::quat tilt = glm::angleAxis(glm::radians(CullCubeYaw), glm::vec3(0.0f, 1.0f, 0.0f)) *
-                                           glm::angleAxis(glm::radians(CullCubePitch), glm::vec3(1.0f, 0.0f, 0.0f));
-                    place(cube, {0.0f, CullCubeY, 0.0f}, tilt, glm::vec3(1.0f),
-                          addPaneMaterial(scene, "cull-cube", glm::vec3(CullCubeColour), CullAlpha, true), cullPrimitives_);
-                }
-                std::string name = "cull-q";
-                name += std::to_string(k + 1);
-                const u32 material = k == 4 ? (s.cullQ5Single ? q5Single_ : q5Double_)
-                                            : addPaneMaterial(scene, name, quads[k].colour, CullAlpha, quads[k].doubleSided);
-                placeQuad(quads[k], material);
-            }
-            return;
-        }
-        if (s.cull == TransparencyScenarioSpec::Cull::Mixed) {
-            const std::array<CullQuad, 6> quads = cullMixedQuads();
-            for (u32 k = 0; k < 6; ++k) {
-                std::string name = "cull-m";
-                name += std::to_string(k);
-                placeQuad(quads[k], addPaneMaterial(scene, name, quads[k].colour, CullAlpha, quads[k].doubleSided));
-            }
-            return;
-        }
-        const std::vector<u8> texels = cullNormalTexels();
-        const u32 normal = s.cullNormalTex ? textures.loadTextureFromMemory(texels.data(), CullNormalSide, CullNormalSide, 4, false)
-                                           : INVALID_TEXTURE_INDEX;
-        const u32 single   = addCullLitMaterial(scene, "cull-lit-single", false, s.cullLitBlend, normal);
-        const u32 twoSided = addCullLitMaterial(scene, "cull-lit-double", true, s.cullLitBlend, normal);
-        place(mesh_, {-2.0f, CullQuadY, 0.0f}, identity, {CullLitSide, CullLitSide, 1.0f}, single, cullPrimitives_);
-        place(mesh_, {0.0f, CullQuadY, 0.0f}, identity, {-CullLitSide, CullLitSide, 1.0f}, single, cullPrimitives_);
-        place(mesh_, {2.0f, CullQuadY, 0.0f}, away, {CullLitSide, CullLitSide, 1.0f}, twoSided, cullPrimitives_);
-        light(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::vec3(CullLitSunX, CullLitSunY, CullLitSunZ)), CullLitSunIrradiance, 10.0f);
-        light(LightType::Point, {CullLitPointX, CullLitPointY, CullLitPointZ}, identity, CullLitPointIntensity, CullLitPointRange);
-        return;
-    }
+    if (s.cull != TransparencyScenarioSpec::Cull::None) return setupCull(rig);
     // Opaque backdrop: 44 x 24 cells of 0.4 m centred on (0, 1) at z = -3, two checker colours (unlit; lit with /light=1).
     const u32 materialA = addLibraryMaterial(scene, "oit-backdrop-a", backdropColour(0, 0), 1.0f, s.light, false);
     const u32 materialB = addLibraryMaterial(scene, "oit-backdrop-b", backdropColour(1, 0), 1.0f, s.light, false);
@@ -2374,6 +2283,102 @@ void TransparencyValidation::setupActivation(const RigScene& rig) {
     sun.color     = glm::vec3(1.0f);
     sun.intensity = ActivationSunIrradiance;
     ecs.addComponent(sun_, LightComponent(sun));
+}
+
+void TransparencyValidation::setupCull(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    TextureManager& textures = rig.textures;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 19: the cull rigs.  The floor and the wall first, then (not with /bg=1) the primitives in the ticket's order and, for
+    // cull-lit-*, the sun and the point light (a light entity takes no SceneStore slot).
+    auto place = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = rotation;
+        transform.scale    = scale;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        MeshInstanceComponent mi;
+        mi.meshHandle    = mesh;
+        mi.materialIndex = material;
+        mi.setVisible(true);
+        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+        mi.setStatic(true);
+        ecs.addComponent(e, MeshInstanceComponent(mi));
+        into.push_back(e);
+    };
+    auto light = [&](LightType type, glm::vec3 position, glm::quat rotation, float intensity, float range) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = rotation;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform));
+        LightComponent component;
+        component.type      = type;
+        component.color     = glm::vec3(1.0f);
+        component.intensity = intensity;
+        component.range     = range;
+        ecs.addComponent(e, LightComponent(component));
+        cullScenery_.push_back(e);
+    };
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::quat up   = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+    const glm::quat away = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));    // the unit quad facing -Z
+    auto placeQuad = [&](const CullQuad& q, u32 material) {
+        place(mesh_, q.centre, q.facesCamera ? identity : away, {q.mirrored ? -q.side : q.side, q.side, 1.0f}, material, cullPrimitives_);
+    };
+    const bool lit = s.cull == TransparencyScenarioSpec::Cull::Lit;
+    const u32 floorMaterial = lit ? addLitMaterial(scene, "cull-floor", glm::vec3(CullFloorColour), 1.0f, 0.0f, 1.0f, false)
+                                  : addLibraryMaterial(scene, "cull-floor", glm::vec3(CullFloorColour), 1.0f, false, false);
+    const u32 wallMaterial  = lit ? addLitMaterial(scene, "cull-wall", glm::vec3(CullWallColour), 1.0f, 0.0f, 1.0f, false)
+                                  : addLibraryMaterial(scene, "cull-wall", glm::vec3(CullWallColour), 1.0f, false, false);
+    place(mesh_, {0.0f, 0.0f, 0.0f}, up, {CullFloorSide, CullFloorSide, 1.0f}, floorMaterial, cullScenery_);
+    place(mesh_, {0.0f, 0.5f * CullWallHeight, CullWallZ}, identity, {CullWallWidth, CullWallHeight, 1.0f}, wallMaterial, cullScenery_);
+    if (s.bg) return;
+    if (s.cull == TransparencyScenarioSpec::Cull::Classes) {
+        const std::array<CullQuad, 8> quads = cullClassQuads();
+        q5Double_   = addPaneMaterial(scene, "cull-q5", quads[4].colour, CullAlpha, true);
+        q5Single_   = addPaneMaterial(scene, "cull-q5-single", quads[4].colour, CullAlpha, false);
+        cullToggle_ = s.cullToggle;
+        const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
+        const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+        for (u32 k = 0; k < 8; ++k) {
+            if (k == 6) { // the cube between Q6 and Q7
+                const glm::quat tilt = glm::angleAxis(glm::radians(CullCubeYaw), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                       glm::angleAxis(glm::radians(CullCubePitch), glm::vec3(1.0f, 0.0f, 0.0f));
+                place(cube, {0.0f, CullCubeY, 0.0f}, tilt, glm::vec3(1.0f),
+                      addPaneMaterial(scene, "cull-cube", glm::vec3(CullCubeColour), CullAlpha, true), cullPrimitives_);
+            }
+            std::string name = "cull-q";
+            name += std::to_string(k + 1);
+            const u32 material = k == 4 ? (s.cullQ5Single ? q5Single_ : q5Double_)
+                                        : addPaneMaterial(scene, name, quads[k].colour, CullAlpha, quads[k].doubleSided);
+            placeQuad(quads[k], material);
+        }
+        return;
+    }
+    if (s.cull == TransparencyScenarioSpec::Cull::Mixed) {
+        const std::array<CullQuad, 6> quads = cullMixedQuads();
+        for (u32 k = 0; k < 6; ++k) {
+            std::string name = "cull-m";
+            name += std::to_string(k);
+            placeQuad(quads[k], addPaneMaterial(scene, name, quads[k].colour, CullAlpha, quads[k].doubleSided));
+        }
+        return;
+    }
+    const std::vector<u8> texels = cullNormalTexels();
+    const u32 normal = s.cullNormalTex ? textures.loadTextureFromMemory(texels.data(), CullNormalSide, CullNormalSide, 4, false)
+                                       : INVALID_TEXTURE_INDEX;
+    const u32 single   = addCullLitMaterial(scene, "cull-lit-single", false, s.cullLitBlend, normal);
+    const u32 twoSided = addCullLitMaterial(scene, "cull-lit-double", true, s.cullLitBlend, normal);
+    place(mesh_, {-2.0f, CullQuadY, 0.0f}, identity, {CullLitSide, CullLitSide, 1.0f}, single, cullPrimitives_);
+    place(mesh_, {0.0f, CullQuadY, 0.0f}, identity, {-CullLitSide, CullLitSide, 1.0f}, single, cullPrimitives_);
+    place(mesh_, {2.0f, CullQuadY, 0.0f}, away, {CullLitSide, CullLitSide, 1.0f}, twoSided, cullPrimitives_);
+    light(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::vec3(CullLitSunX, CullLitSunY, CullLitSunZ)), CullLitSunIrradiance, 10.0f);
+    light(LightType::Point, {CullLitPointX, CullLitPointY, CullLitPointZ}, identity, CullLitPointIntensity, CullLitPointRange);
 }
 
 void TransparencyValidation::update(float, ECS& ecs) {
