@@ -212,6 +212,11 @@ inline float bsdfCoatEnvAlbedo(float coatRoughness, float NcdotV, const constant
     return isfinite(e) ? clamp(e, 0.0f, 1.0f) : e;
 }
 
+// The share that a coat and a sheen above leave to everything under them, seen from V (coatFactor 0 and sheenScale 1 = no layer).
+inline float bsdfAboveBase(float coatFactor, float3 coatNormal, float3 v, float sheenScale) {
+    return (1.0f - coatFactor * bsdfCoatFresnel(abs(dot(coatNormal, v)))) * sheenScale;
+}
+
 // ---------------------------------------------------------------------------
 // F15.1 (ticket 10): KHR_materials_sheen (ratified text and non-normative Charlie notes, research/khr-materials.md section 3).
 //
@@ -619,9 +624,10 @@ inline float3 bsdfThinGlassTransmitted(BsdfDielectricSpec spec, float t, float m
     return ((1.0f - F) * t * (1.0f - metallic) * phosphor::transmissionThinBtdf(nlAbs, nv, nh, alpha) * nlAbs) * tint;
 }
 // The thin-walled transmitted radiance weight of the declared environment/probe term: (1 - max E) t (1 - metallic) tint T, the
-// (1 - E) = `diffuseWeight` of the layer (bsdfSpecEnv*.diffuseWeight, before the 1 - t scaling) and T the volume absorption.
-inline float3 bsdfTransmissionEnvWeight(float t, float metallic, float diffuseWeight, float3 tint, float3 absorption) {
-    return (t * (1.0f - metallic) * diffuseWeight) * tint * absorption;
+// (1 - E) = `diffuseWeight` of the layer (bsdfSpecEnv*.diffuseWeight, before the 1 - t scaling), T the volume absorption and
+// `layerScale` what the coat and the sheen above let through (bsdfAboveBase).
+inline float3 bsdfTransmissionEnvWeight(float t, float metallic, float diffuseWeight, float3 tint, float3 absorption, float layerScale) {
+    return (t * (1.0f - metallic) * diffuseWeight) * tint * absorption * layerScale;
 }
 // exp(-sigma_t * length) per channel over the volume thickness hint (decision 09: the only path length without RT); 1 without a medium.
 inline float3 bsdfVolumeAbsorption(float3 attenuationColor, float attenuationDistance, float length) {

@@ -913,7 +913,8 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
 #else
         const float3 absorption = volThickness > 0.0f ? bsdfVolumeAbsorption(volAttenuationColor, volAttenuationDistance, volThickness) : float3(1.0f);
 #endif
-        transWeight = bsdfTransmissionEnvWeight(transFactor, metallic, envDiffuse, baseColor.rgb, absorption);
+        transWeight = bsdfTransmissionEnvWeight(transFactor, metallic, envDiffuse, baseColor.rgb, absorption,
+                                                bsdfAboveBase(coat.factor, coat.normal, V, sheenOn ? bsdfSheenScaleView(sheen.color, sheen.roughness, NdotV, frame.sheenTable) : 1.0f));
         const float3 refracted = refract(-V, N, 1.0f / max(lobeIor, 1.0f));
         if (lobeIor >= 1.0f && volThickness > 0.0f && dot(refracted, refracted) > 0.0f) transDirection = normalize(refracted);
         envDiffuse *= diffuseT;

@@ -141,6 +141,23 @@ TEST_CASE("RF 06 energy table: reflected plus transmitted energy of the resolve 
     }
 }
 
+TEST_CASE("RF 28 layers above transmission: coated or sheened clear glass in a uniform environment returns at most 1") {
+    for (int i = 0; i < 100; ++i) {
+        const float nv = (i + 0.5f) / 100.0f;
+        CAPTURE(nv);
+        const float3 v(std::sqrt(1 - nv * nv), 0, nv);
+        const float E = bsdfEnvSpecular(float3(0.04f), 0.0f, nv, DfgTable).x;
+        const auto transmitted = [&](float coatFactor, float sheenScale) {
+            return bsdfTransmissionEnvWeight(1, 0, 1 - E, kWhite, kWhite, bsdfAboveBase(coatFactor, kN, v, sheenScale)).x;
+        };
+        const float coat = bsdfCoatFresnel(nv);
+        CHECK((1 - coat) * E + coat * bsdfCoatEnvAlbedo(0.0f, nv, DfgTable) + transmitted(1, 1) <= 1.001f);
+        const float sheen = bsdfSheenE(kSheenRoughness, nv, SheenTable);
+        const float sheenScale = bsdfSheenScaleView(kWhite, kSheenRoughness, nv, SheenTable);
+        CHECK(sheenScale * E + sheen + transmitted(0, sheenScale) <= 1.001f);
+    }
+}
+
 TEST_CASE("RF 06 di equals resolve: ReSTIR DI and the resolve on the same light and material") {
     const Material lobes[] = {{}, {0, 0, 2.4f}, {0, 0, 1.5f, 0.0f}, {0, 0, 1.5f, 1.0f, 400.0f}, {0, 0, 1.5f, 1.0f, 0.0f, 1.0f}};
     for (Material m : lobes)

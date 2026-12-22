@@ -238,7 +238,8 @@ inline float3 reflectionDeclaredTransmission(GPUDISurface s,ReflectionLobe lobe,
     const float3 absorption=volume?bsdfVolumeAbsorption(lobe.transAttenuationColor,lobe.transAttenuationDistance,lobe.transThickness):float3(1.0f);
     float3 direction=-v;if(volume){const float3 refracted=refract(-v,n,1.0f/lobe.transIor);if(dot(refracted,refracted)>0)direction=normalize(refracted);}
     const float3 L=reflectionProbeRadiance(diVec(s.position),direction,s.roughness,true,p,probes,atlas,path);
-    return bsdfTransmissionEnvWeight(lobe.transFactor,saturate(s.metallic),diffuseWeight,diVec(s.albedo),absorption)*L;
+    return bsdfTransmissionEnvWeight(lobe.transFactor,saturate(s.metallic),diffuseWeight,diVec(s.albedo),absorption,
+        bsdfAboveBase(lobe.coatFactor,lobe.coatNormal,v,lobe.sheenScale))*L;
 }
 #endif
 struct ReflectionSSRHit {uint pixel;float distance;float3 point;bool valid;};
