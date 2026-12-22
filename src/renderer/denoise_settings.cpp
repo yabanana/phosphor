@@ -82,21 +82,22 @@ bool denoiseCompatible(const GPUDISurface& s,const DenoiseHistory& h,const GPUDe
     return true;
 }
 DenoiseHistory denoiseTemporal(const GPUDISurface& s,glm::vec3 current,const DenoiseHistory& old,const GPUDenoiseParams& p,glm::vec3 low,glm::vec3 high,const GPUSpecularSample& spec,float neighborhoodVariance,
-                                   glm::vec3 mean,glm::vec3 sigma,const DenoiseLobeGuide* lobe,bool endpointMatched){
+                                   glm::vec3 mean,glm::vec3 sigma,const DenoiseLobeGuide* lobe,EndpointMatch endpoint){
     DenoiseHistory h{};h.signal=p.signal;h.viewID=p.viewID;h.historyEpoch=p.historyEpoch;h.signalRevision=p.signalRevision;
     if(p.signal==DENOISE_SIGNAL_SPECULAR&&(spec.flags&SPECULAR_SAMPLE_STOCHASTIC)&&!(p.flags&DENOISE_DIAGNOSTIC_ENDPOINTS))h.flags|=DENOISE_HISTORY_STOCHASTIC;
     if(!s.valid)return h;
     const auto rawNormal=signalNormal(s,p.signal);if(!finite(current)||!finite(rawNormal)||glm::dot(rawNormal,rawNormal)<=0){h.flags=1;return h;}
     current=glm::max(current,glm::vec3(0));if(p.signal==DENOISE_SIGNAL_AO)current=glm::clamp(current,glm::vec3(0),glm::vec3(1));
-    bool reuse=denoiseCompatible(s,old,p,spec,lobe);glm::vec3 previous=v3(old.color);
+    const bool exactHistory=endpoint==EndpointMatch::Smooth;
+    bool reuse=denoiseCompatible(s,old,p,spec,lobe,endpoint==EndpointMatch::None);glm::vec3 previous=v3(old.color);
     if(reuse&&(p.flags&DENOISE_CLAMP_HISTORY)&&finite(low)&&finite(high))previous=glm::clamp(previous,glm::min(low,high),glm::max(low,high));
     // Shader mirror of DENOISE_SOFT_CHANGE: keep history only inside the current neighbourhood.
-    if(reuse&&!endpointMatched&&(p.flags&DENOISE_SOFT_CHANGE)&&sigma.x>=0)for(u32 i=0;i<3;++i)
+    if(reuse&&!exactHistory&&(p.flags&DENOISE_SOFT_CHANGE)&&sigma.x>=0)for(u32 i=0;i<3;++i)
         if(std::abs(previous[i]-mean[i])>p.clampSigma*sigma[i]+.02f*std::max(std::abs(mean[i]),1e-4f))reuse=false;
     // Shader mirror: the stationary history is a sample-weighted running mean.
     const u32 count=reuse?std::min(old.length,p.maxHistory-1)+1:1;
     const u32 spp=p.signal==DENOISE_SIGNAL_SPECULAR?std::max(1u,(spec.flags>>SPECULAR_SAMPLE_COUNT_SHIFT)&SPECULAR_SAMPLE_COUNT_MASK):1u;
-    const float base=endpointMatched?std::min(p.temporalAlpha,1.f/float(p.maxHistory)):((p.flags&DENOISE_SOFT_CHANGE)?2*p.temporalAlpha:p.temporalAlpha);
+    const float base=exactHistory?std::min(p.temporalAlpha,1.f/float(p.maxHistory)):((p.flags&DENOISE_SOFT_CHANGE)?2*p.temporalAlpha:p.temporalAlpha);
     const bool still=(p.flags&DENOISE_STATIONARY)!=0;const u32 length=still?std::min(reuse?old.length+spp:spp,p.maxHistory):denoiseHistoryLength(count,base);
     const float alpha=reuse?(still?std::min(1.f,float(spp)/float(length)):std::max(base,1.f/count)):1,ma=reuse?std::max(p.momentsAlpha,1.f/count):1;
     glm::vec3 color=reuse?glm::mix(previous,current,alpha):current;if(p.signal==DENOISE_SIGNAL_AO)color=glm::clamp(color,glm::vec3(0),glm::vec3(1));const float L=luminance(current);
