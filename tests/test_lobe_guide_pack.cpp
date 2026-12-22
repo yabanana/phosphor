@@ -216,12 +216,16 @@ TEST_CASE("rf.49.positive_lengths: a positive thickness or attenuation distance 
         p.attenuationDistance = distance;
         return unpackLobeGuide(packLobeGuide(p));
     };
-    CHECK(roundTrip(1e-6f, 1.0f).volumeThickness == smallest);
-    CHECK(roundTrip(1.0f, 5e-5f).attenuationDistance == smallest);
-    CHECK(roundTrip(std::numeric_limits<float>::denorm_min(), 1.0f).volumeThickness == smallest);
-    CHECK(roundTrip(1.0f, std::numeric_limits<float>::denorm_min()).attenuationDistance == smallest);
+    const float step = std::ldexp(1.0f, -24); // binary16 subnormal spacing
+    for (float v : {std::numeric_limits<float>::denorm_min(), 1e-6f, 2e-5f, 5e-5f, std::nextafter(smallest, 0.0f)}) {
+        const LobeParams q = roundTrip(v, v);
+        for (float length : {q.volumeThickness, q.attenuationDistance}) {
+            CHECK(length > 0.0f);
+            CHECK(std::fabs(length - v) <= step);
+        }
+    }
     // Zero, negative values, NaN and everything from 2^-14 up pack as any other half field.
-    for (float v : {0.0f, -0.0f, -1e-6f, std::numeric_limits<float>::quiet_NaN(), smallest, 0.02f, inf}) {
+    for (float v : {0.0f, -0.0f, -1e-6f, std::numeric_limits<float>::quiet_NaN(), smallest, 1.5f * smallest, 0.02f, inf}) {
         const LobeParams q = roundTrip(v, v);
         const float same = lobeHalfValue(lobeHalfBits(v));
         CHECK(q.volumeThickness == same);
@@ -231,7 +235,9 @@ TEST_CASE("rf.49.positive_lengths: a positive thickness or attenuation distance 
     LobeParams p = allFeatures();
     p.transmissionFactor = 1e-6f;
     p.subsurfaceRadius = 1e-6f;
+    p.attenuationColor[2] = 1e-6f;
     const LobeParams q = unpackLobeGuide(packLobeGuide(p));
+    CHECK(q.attenuationColor[2] == 0.0f);
     CHECK(q.transmissionFactor == 0.0f);
     CHECK(q.subsurfaceRadius == 0.0f);
 }

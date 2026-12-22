@@ -9,7 +9,8 @@
 //   (the binary16 normal range) and NaN pack to +0, values that round above
 //   65504 pack to infinity (attenuation distance +inf stays +inf).
 //   Volume thickness and attenuation distance mean "thin-walled" and "none" at
-//   0, so a positive value below 2^-14 packs to 2^-14 instead.
+//   0, so their positive values below 2^-14 pack to binary16 subnormals and
+//   never to 0.
 // - oct fields: octahedral unit vector, snorm16 per component (x in the low
 //   half).  The encode divides, so MSL fast math may differ from C++ by one
 //   step: compare oct fields by angle (decodeLobeOct), not by bits.
@@ -101,16 +102,17 @@ PHOSPHOR_LOBE_FN lobe_u32 lobeHalfBits(float value) {
 }
 
 // For a length where 0 has a meaning of its own.  The test is on the bits: a GPU float comparison may flush subnormals.
+// Below 2^-14 the next subnormal step up: never 0, and a flushed subnormal input still gives 1.
 PHOSPHOR_LOBE_FN lobe_u32 lobeHalfBitsPositive(float value) {
     const lobe_u32 x = PHOSPHOR_LOBE_AS_UINT(value);
-    return x != 0u && x < 0x38800000u ? 0x0400u : lobeHalfBits(value);
+    return x != 0u && x < 0x38800000u ? lobe_u32(value * 16777216.0f) + 1u : lobeHalfBits(value);
 }
 
 PHOSPHOR_LOBE_FN float lobeHalfValue(lobe_u32 bits) {
     const lobe_u32 sign = (bits & 0x8000u) << 16;
     const lobe_u32 e = (bits >> 10) & 31u, m = bits & 0x3FFu;
     if (e == 0u) {
-        const float magnitude = float(m) * (1.0f / 16777216.0f); // subnormal: m * 2^-24 (never produced)
+        const float magnitude = float(m) * (1.0f / 16777216.0f); // subnormal: m * 2^-24
         return sign != 0u ? -magnitude : magnitude;
     }
     if (e == 31u) return PHOSPHOR_LOBE_AS_FLOAT(sign | 0x7F800000u | (m << 13));
