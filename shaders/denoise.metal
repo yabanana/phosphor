@@ -194,19 +194,11 @@ kernel void DN_KERNEL(denoise_temporal)(constant GPUDenoiseParams& p [[buffer(0)
                 // Soft change: drop the history only where it left the current neighbourhood.
                 if(softTest&&any(abs(oldColor-mean)>p.clampSigma*sigma+.02f*max(abs(mean),float3(1e-4f))))reuse=false;}
         }
-        // Stationary: a running mean weighted by the samples behind each frame
-        // (boosted records carry their count), so the length counts samples.
-        // A cap below the per-frame sample count makes the current frame replace the history.
-        const uint frames=reuse?min(old.length,p.maxHistory-1u)+1u:1u;
         const uint spp=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?max(1u,(spec.flags>>SPECULAR_SAMPLE_COUNT_SHIFT)&SPECULAR_SAMPLE_COUNT_MASK):1u;
-        // F15.1 ticket 13: an endpoint-matched history is the same refracted point (no reprojection error to outrun), so it integrates over the whole
-        // history cap: the floor of the blend is 1 / maxHistory instead of temporalAlpha (denoiseEndpointAlpha of the CPU mirror).
-        const float baseAlpha=endpointHistory?min(p.temporalAlpha,1.0f/float(p.maxHistory)):((p.flags&DENOISE_SOFT_CHANGE)?2*p.temporalAlpha:p.temporalAlpha);
-        const bool still=(p.flags&DENOISE_STATIONARY)!=0;const uint length=still?min(reuse?old.length+spp:spp,p.maxHistory):denoiseHistoryLength(frames,baseAlpha);
-        const float alpha=reuse?(still?min(1.0f,float(spp)/float(length)):max(baseAlpha,1.0f/float(frames))):1;
-        const float ma=reuse?max(p.momentsAlpha,1.0f/float(frames)):1,L=diLuminance(current);float3 color=reuse?mix(oldColor,current,alpha):current;if(denoiseSignal(p)==DENOISE_SIGNAL_AO)color=saturate(color);
-        h.length=length;h.firstMoment=reuse?mix(old.firstMoment,L,ma):L;h.secondMoment=reuse?mix(old.secondMoment,L*L,ma):L*L;
-        h.variance=max(p.varianceFloor,h.secondMoment-h.firstMoment*h.firstMoment);if(frames<p.minHistoryForVariance)h.variance=max(h.variance,localVariance/float(frames));h.depth=s.depth;h.roughness=DN_ROUGHNESS(s);
+        const phosphor::DenoiseTemporalStep temporal=phosphor::denoiseTemporalStep(p,reuse?old.length:0u,spp,endpointHistory);
+        const float L=diLuminance(current);float3 color=reuse?mix(oldColor,current,temporal.alpha):current;if(denoiseSignal(p)==DENOISE_SIGNAL_AO)color=saturate(color);
+        h.length=temporal.length;h.firstMoment=reuse?mix(old.firstMoment,L,temporal.momentsAlpha):L;h.secondMoment=reuse?mix(old.secondMoment,L*L,temporal.momentsAlpha):L*L;
+        h.variance=max(p.varianceFloor,h.secondMoment-h.firstMoment*h.firstMoment);if(temporal.frames<p.minHistoryForVariance)h.variance=max(h.variance,localVariance/float(temporal.frames));h.depth=s.depth;h.roughness=DN_ROUGHNESS(s);
 #ifdef PHOSPHOR_DENOISE_LOBE
         if(lobes)h.lobe=lobe.key;
 #endif
