@@ -1,7 +1,6 @@
 #pragma once
 
 #include "core/types.h"
-#include <cassert>
 #include <span>
 #include <stdexcept>
 #include <typeindex>
@@ -56,7 +55,9 @@ public:
     using Changes = ComponentChanges;
 
     T& add(EntityID entity, T&& component) {
-        assert(!has(entity) && "Entity already has this component");
+        if (has(entity)) {
+            throw std::runtime_error("ComponentArray::add -- entity already has this component");
+        }
         u32 index = static_cast<u32>(data_.size());
         entityToIndex_[entity] = index;
         entities_.push_back(entity);
@@ -203,6 +204,10 @@ private:
 // ---------------------------------------------------------------------------
 class ECS {
 public:
+    ECS() = default;
+    ECS(const ECS&)            = delete; // the removal callbacks point back at their ECS
+    ECS& operator=(const ECS&) = delete;
+
     EntityID createEntity();
     void     destroyEntity(EntityID entity);
 
@@ -240,6 +245,9 @@ public:
 
     template <typename T>
     T& addComponent(EntityID entity, T&& component) {
+        if (!isAlive(entity)) {
+            throw std::runtime_error("ECS::addComponent -- entity is not alive");
+        }
         return getArray<T>().add(entity, std::move(component));
     }
 
@@ -280,6 +288,8 @@ public:
     [[nodiscard]] u32 entityCount() const { return entityCount_; }
 
 private:
+    [[nodiscard]] bool isAlive(EntityID entity) const { return entity < alive_.size() && alive_[entity]; }
+
     EntityID nextEntity_  = 0;
     u32      entityCount_ = 0;
     u32 nextIncarnation_ = 1;
