@@ -20,6 +20,15 @@ jobs:
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.9"
+
+      - name: Fetch the reference test packages
+        # The configure probe and the tests run uv offline.
+        run: uv run --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I -c "import mitsuba, numpy"
+
       - name: Cache dependencies
         uses: actions/cache@v4
         with:
@@ -27,7 +36,7 @@ jobs:
           key: deps-linux-${{ hashFiles('cmake/Dependencies.cmake', 'tests/CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DPHOSPHOR_REQUIRE_REFERENCE_TESTS=ON
 
       - name: Build core and tests
         run: cmake --build build
@@ -57,6 +66,15 @@ jobs:
           xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
           xcrun -sdk macosx metal --version
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.9"
+
+      - name: Fetch the reference test packages
+        # The configure probe and the tests run uv offline.
+        run: uv run --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I -c "import mitsuba, numpy"
+
       - name: Cache dependencies
         uses: actions/cache@v4
         with:
@@ -64,7 +82,7 @@ jobs:
           key: deps-macos-${{ hashFiles('cmake/Dependencies.cmake', 'tests/CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPHOSPHOR_REQUIRE_REFERENCE_TESTS=ON
 
       - name: Build app, shaders and tests
         run: cmake --build build
