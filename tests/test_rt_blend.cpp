@@ -18,6 +18,7 @@
 #include "testbench/transmission_validation.h"
 #include "testbench/transmissive_shadow_validation.h"
 #include "testbench/transparency_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_store.h"
@@ -324,7 +325,7 @@ TEST_CASE("F16 18a: the four blended-instance rigs exist as valid scenarios outs
         CHECK_FALSE(DecalValidation::validScenario(name));
         CHECK_FALSE(GlassReceiverValidation::validScenario(name));
         CHECK_FALSE(MaterialValidation::validScenario(name));
-        CHECK(MaterialValidation::environmentRadiance(name) == 0.0f);
+        CHECK(materialScenario(name).environment == 0.0f);
     }
 
     // The room: floor, ceiling, back, left, right.

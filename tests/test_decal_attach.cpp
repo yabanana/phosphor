@@ -20,6 +20,7 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
@@ -1082,7 +1083,7 @@ TEST_CASE("F16 41 T14: the launcher accepts every command of the runner side") {
     scenarios.emplace_back("cost-decals/attached=1");
     for (const std::string& name : scenarios) {
         CAPTURE(name);
-        CHECK(isDecalBenchScenario(name));
+        CHECK(materialScenario(name).family == ScenarioFamily::Decal);
     }
     for (size_t i = 36; i < names.size(); ++i) {
         const std::string name(names[i]);

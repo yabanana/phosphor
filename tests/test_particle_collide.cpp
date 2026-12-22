@@ -19,6 +19,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/particle_validation.h"
 #include "testbench/testbench.h"
+#include "testbench/scenario_catalogue.h"
 
 #include "null_texture_manager.h"
 
@@ -1066,7 +1067,7 @@ TEST_CASE("F16 34 k: the bounce rig names and fields") {
     for (const char* name : {"particles-bounce", "particles-bounce-lit", "particles-bounce-offscreen", "particles-bounce-late",
                              "particles-budget/collide=1"}) {
         CAPTURE(name);
-        CHECK(MaterialValidation::environmentRadiance(name) == 0.0f);
+        CHECK(materialScenario(name).environment == 0.0f);
     }
 }
 

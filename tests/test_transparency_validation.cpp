@@ -14,6 +14,7 @@
 #include "testbench/transmission_validation.h"
 #include "testbench/transparency_validation.h"
 #include "testbench/particle_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "null_texture_manager.h"
 #include <algorithm>
 #include <array>
@@ -207,7 +208,7 @@ TEST_CASE("F16 04: the bench lists exactly the ten declared names, a separate cl
         CHECK_FALSE(MaterialValidation::validScenario(kNames[i]));
         CHECK_FALSE(TransmissionValidation::validScenario(kNames[i]));
         CHECK(TransparencyValidation::environmentRadiance(kNames[i]) == 0.0f);
-        CHECK(MaterialValidation::environmentRadiance(kNames[i]) == 0.0f);
+        CHECK(materialScenario(kNames[i]).environment == 0.0f);
         CHECK(TransparencyValidation::toggleTarget(kNames[i]).empty());
     }
     CHECK_FALSE(TransparencyValidation::validScenario("base-grid-sun"));
@@ -691,7 +692,7 @@ TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blend
 }
 
 TEST_CASE("F16 04: environment rule (R11), a rig declaring an environment refuses --reflections off with --lighting-denoise off") {
-    CHECK(MaterialValidation::environmentRadiance("oit-planes-4") == 0.0f);
+    CHECK(materialScenario("oit-planes-4").environment == 0.0f);
     {
         LaunchOptions o;
         std::string error;
@@ -704,7 +705,7 @@ TEST_CASE("F16 04: environment rule (R11), a rig declaring an environment refuse
         CHECK(TransparencyValidation::validScenario("oit-test-environment"));
         CHECK(TransparencyValidation::scenarios().size() == 10); // the test rig is not one of the ten
         CHECK(TransparencyValidation::environmentRadiance("oit-test-environment") == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance("oit-test-environment") == 0.5f);
+        CHECK(materialScenario("oit-test-environment").environment == 0.5f);
         LaunchOptions refused;
         std::string error;
         CHECK_FALSE(parseArgs({"--bench", "2", "--material-scenario", "oit-test-environment", "--reflections", "off", "--lighting-denoise", "off"}, refused, error));
@@ -1524,7 +1525,7 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
         CHECK_FALSE(s.grazing); // F16 ticket 27 (grazing)
         CHECK(TransparencyValidation::spec(std::string(name) + "/mirror=1").mirror);
         CHECK(TransparencyValidation::environmentRadiance(name) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(name) == 0.5f);
+        CHECK(materialScenario(name).environment == 0.5f);
         for (const std::string_view other : TransparencyValidation::scenarios()) CHECK(other != name);
         for (const std::string_view other : TransparencyValidation::litScenarios()) CHECK(other != name);
         for (const std::string_view other : TransparencyValidation::litVariantScenarios()) CHECK(other != name);
@@ -1536,7 +1537,7 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
         CAPTURE(valid);
         CHECK(TransparencyValidation::validScenario(valid));
         CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(materialScenario(valid).environment == 0.5f);
     }
     for (const char* refused : {"ras-thin-rough/untinted=1", "ras-thin-smooth/bg=1", "ras-budget-pane/bg=1/mirror=1", "ras-budget-pane/mirror=1/bg=1",
                                 "ras-thin-smooth/mirror=1/mirror=1", "ras-thin-smooth/mirror=0", "ras-budget-pane/bg=1/bg=1", "ras-thin",
@@ -2218,7 +2219,7 @@ TEST_CASE("F16 26a1 R1: ras-thin-overlap is a raster bench scene outside the fou
         CAPTURE(valid);
         CHECK(TransparencyValidation::validScenario(valid));
         CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(materialScenario(valid).environment == 0.5f);
     }
     for (const char* refused : {"ras-thin-overlap/back=1/back=1", "ras-thin-overlap/back=0", "ras-thin-smooth/back=1",
                                 "ras-thin-overlap/back=1/mirror=1", "ras-thin-overlap/mirror=1/back=1", "ras-thin-overlap/bg=1",
@@ -2463,7 +2464,7 @@ TEST_CASE("F16 27 R1: the volume rigs are bench scenes outside the ten, the lit 
         CHECK(s.absorptionClear == f.clear);
         CHECK(s.budgetThickness == 0.0f);
         CHECK(TransparencyValidation::environmentRadiance(f.scenario) == f.environment);
-        CHECK(MaterialValidation::environmentRadiance(f.scenario) == f.environment);
+        CHECK(materialScenario(f.scenario).environment == f.environment);
     }
     CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").budgetThickness == 0.05f);
     CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").base == "ras-budget-pane");
@@ -3005,7 +3006,7 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
         CAPTURE(valid);
         CHECK(TransparencyValidation::validScenario(valid));
         CHECK(TransparencyValidation::environmentRadiance(valid) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(valid) == 0.5f);
+        CHECK(materialScenario(valid).environment == 0.5f);
     }
     for (const char* refused : {"ras-offscreen/mirror=1", "ras-foreground/mirror=1/mirror=1", "ras-foreground/mirror=0", "ras-volume-toggle/state=half",
                                 "ras-volume-toggle/state=blend/state=opaque", "ras-volume-toggle/mirror=1", "ras-fore",
@@ -3813,7 +3814,7 @@ TEST_CASE("F16 29a1 R1: the dispersion rig is a bench scene outside the other li
         CHECK(s.liquidDispersion == 0.0f);
         CHECK(s.environment == 0.5f);
         CHECK(TransparencyValidation::environmentRadiance(f.scenario) == 0.5f);
-        CHECK(MaterialValidation::environmentRadiance(f.scenario) == 0.5f);
+        CHECK(materialScenario(f.scenario).environment == 0.5f);
     }
     // The budget glass: /dispersion=1 needs /thickness=0.05's volume block.
     const TransparencyScenarioSpec budget = TransparencyValidation::spec("ras-budget-pane/thickness=0.05/dispersion=1");

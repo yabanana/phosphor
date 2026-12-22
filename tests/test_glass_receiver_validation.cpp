@@ -3,6 +3,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
 #include "testbench/transmissive_shadow_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "scene/components.h"
@@ -21,7 +22,7 @@ TEST_CASE("F15 closure (tickets 13/15): the glass-receiver scenarios are the fou
         CHECK_FALSE(MaterialValidation::validScenario(name));
         CHECK_FALSE(TransmissionValidation::validScenario(name));
         CHECK_FALSE(TransmissiveShadowValidation::validScenario(name));
-        CHECK(MaterialValidation::environmentRadiance(name) == 0.0f); // the environment is 0: only the delta light lights the panes
+        CHECK(materialScenario(name).environment == 0.0f); // the environment is 0: only the delta light lights the panes
     }
     CHECK_FALSE(GlassReceiverValidation::validScenario("transmissive-shadow-pane-sun"));
     CHECK_THROWS(GlassReceiverValidation{"unknown"});

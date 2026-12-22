@@ -3,15 +3,8 @@
 #include "core/option_table.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
-#include "testbench/material_validation.h"
-#include "testbench/transmission_validation.h"
-#include "testbench/transparency_validation.h"
-#include "testbench/transmissive_shadow_validation.h"
-#include "testbench/glass_receiver_validation.h"
-#include "testbench/chess_fixture.h"
-#include "testbench/decal_validation.h"
-#include "testbench/terrain_fixture.h"
 #include "testbench/reflection_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include <algorithm>
 #include <cmath>
@@ -362,13 +355,6 @@ Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int benchCou
     return choice<&LaunchOptions::captureLinearSignal, kCaptureSignalWords>(out, value, benchCount, refusal);
 }
 
-bool materialScenarioExists(std::string_view name) {
-    return MaterialValidation::validScenario(name) || TransmissionValidation::validScenario(name) ||
-           isTransparencyBenchScenario(name) || isParticleBenchScenario(name) || isDecalBenchScenario(name) ||
-           TransmissiveShadowValidation::validScenario(name) || GlassReceiverValidation::validScenario(name) ||
-           ChessFixture::validScenario(name) || TerrainFixture::validScenario(name);
-}
-
 bool denoisedFixtureExists(std::string_view name) {
     return name == "constant" || name == "impulse" || name == "channels" || name == "lifecycle" || name == "wide-hdr";
 }
@@ -698,7 +684,9 @@ constexpr Option kOptions[] = {
      known<&LaunchOptions::reflectionScene, [](std::string_view name) { return ReflectionValidation::validScenario(name); }>,
      "--reflection-scene: unknown scenario"},
     {"--material-scenario", "NAME", "material, transparency, particle, decal, chess or terrain scenario (needs --bench 2)",
-     known<&LaunchOptions::materialScene, materialScenarioExists>, "--material-scenario: unknown scenario"},
+     known<&LaunchOptions::materialScene,
+           [](std::string_view name) { return materialScenario(name).family != ScenarioFamily::None; }>,
+     "--material-scenario: unknown scenario"},
     {"--transmission-motion", "", "scripted camera orbit and moving emissive panel on a transmission scenario",
      flag<&LaunchOptions::transmissionMotion>},
     {"--resolve-features", "union|all", "resolve material features with the scene's union (default) or the all-lobes pipeline",
@@ -1218,16 +1206,17 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(out.captureLinearSignal==6 && out.reflections==ReflectionMode::Off){error="Specular capture requires --reflections";return false;}
     if(out.captureLinearSignal==7 && out.ao==AoMode::Off){error="AO capture requires --ao";return false;}
     if(out.corpusRig && (!out.bench||*out.bench!=3||out.scenePath.empty()||out.scenePath=="procedural")){error="--corpus-rig requires --bench 4 and a glTF --scene";return false;}
-    if(!out.materialOverridesPath.empty() && (!out.bench||(*out.bench!=3&&!(*out.bench==1&&ChessFixture::validScenario(out.materialScene)))||out.scenePath.empty()||out.scenePath=="procedural")){error="--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene (the overrides name its materials)";return false;}
-    if(out.transmissionMotion && (out.materialScene.empty()||!TransmissionValidation::validScenario(out.materialScene))){error="--transmission-motion requires a transmission --material-scenario";return false;}
+    const ScenarioFacts scenario=materialScenario(out.materialScene);
+    if(!out.materialOverridesPath.empty() && (!out.bench||(*out.bench!=3&&!(*out.bench==1&&scenario.family==ScenarioFamily::Chess))||out.scenePath.empty()||out.scenePath=="procedural")){error="--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene (the overrides name its materials)";return false;}
+    if(out.transmissionMotion && scenario.family!=ScenarioFamily::Transmission){error="--transmission-motion requires a transmission --material-scenario";return false;}
     // F16 ticket 04: also accepted for the toggle rigs of the transparency bench (a scenario that declares a toggle target), and (ticket 38c) for the decal-toggle rig of the decal bench.
-    if(out.materialToggleEvery>0 && !transparencyToggleAccepted(out.materialScene,!TransparencyValidation::toggleTarget(out.materialScene).empty()||!DecalValidation::toggleTarget(out.materialScene).empty()) && (out.materialScene.empty()||!MaterialValidation::validScenario(out.materialScene)||!MaterialValidation::spec(out.materialScene).hasSpecularGrid())){error="--material-toggle-every requires a specular grid --material-scenario";return false;}
+    if(out.materialToggleEvery>0 && !transparencyToggleAccepted(out.materialScene,scenario.toggles) && !scenario.specularGrid){error="--material-toggle-every requires a specular grid --material-scenario";return false;}
     if(!out.materialScene.empty() && (!out.bench||*out.bench!=1||!out.lightingScene.empty()||!out.reflectionScene.empty())){error="--material-scenario requires --bench 2 and exclusive scene fixture";return false;}
     // F15.3: the declared environment reaches the image through the reflection transport (--reflections ssr, rt or
     // probes: no captured probe, so the environment weight; F15.1 ticket 08) or, with reflections off, through the
     // resolve's own deterministic environment terms.  A scenario without environment (sun/point lights only) has nothing the plain resolve would miss: it runs with
     // --reflections off --lighting-denoise off (F15.1 ticket 08: --adaptive-shading compares two plain-resolve renders).
-    if(!out.legacyEnvironment && !out.materialScene.empty() && out.reflections==ReflectionMode::Off && out.lightingDenoise==LightingDenoiseMode::Off && MaterialValidation::environmentRadiance(out.materialScene)>0.0f){error="--material-scenario with --reflections off requires --lighting-denoise custom (lit resolve)";return false;}
+    if(!out.legacyEnvironment && !out.materialScene.empty() && out.reflections==ReflectionMode::Off && out.lightingDenoise==LightingDenoiseMode::Off && scenario.environment>0.0f){error="--material-scenario with --reflections off requires --lighting-denoise custom (lit resolve)";return false;}
     if(!out.lightingScene.empty() && (!out.bench || *out.bench!=5)){error="--lighting-scene requires --bench 6";return false;}
     if(!out.switchSequence.empty() && (out.switchEvery==0 || !out.bench || out.switchSequence.front()!=static_cast<u32>(*out.bench))){error="--switch-sequence requires --switch-every and its first bench equal to --bench";return false;}
     if(!out.captureLinear.empty() && !out.captureLinearSequence.empty()){error="Choose single linear capture or linear sequence";return false;}
@@ -1273,7 +1262,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     if (out.debugLighting && !lighting) { error = "--debug-lighting requires F10-F12 lighting"; return false; }
     // F15.1: the lobe guide is produced by the direct-lighting passes (visibility + mesh path).
-    if (out.debugTransmissionBothBranches && (!out.debugLighting || out.reflections != ReflectionMode::RT || out.materialScene.empty() || !TransmissionValidation::validScenario(out.materialScene))) {
+    if (out.debugTransmissionBothBranches && (!out.debugLighting || out.reflections != ReflectionMode::RT || scenario.family != ScenarioFamily::Transmission)) {
         error = "--debug-transmission-both-branches requires --debug-lighting, --reflections rt and a transmission --material-scenario"; return false;
     }
     if ((out.debugLobeGuideCorrupt || out.debugLobeGuideNoRog || out.debugLobeGuideDelay || !out.debugLobeGuideDump.empty()) && !out.debugLobeGuide) {
