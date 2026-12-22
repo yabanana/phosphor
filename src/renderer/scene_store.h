@@ -188,6 +188,10 @@ public:
     /// material library.
     void sync(ECS& ecs, const GpuScene& scene);
 
+    /// Decisions since the last clear() that met a mesh or library material out of range, a MotionComponent on a child or
+    /// an invisible parent.  The first one is logged.
+    [[nodiscard]] u32 refusals() const;
+
     /// F16 closure (OIT5, third review item 1): the next sync() sends the whole mirror -- every full* flag, structure (bucket
     /// tables, CSR, motion list), the motion-parent queue and the dirty roots of every hierarchy -- as the first sync after a
     /// build does.  For a sync whose deltas never reached the GPU (Engine::frame without a drawable): the next sync clears

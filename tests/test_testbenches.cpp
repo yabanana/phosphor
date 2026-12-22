@@ -3,6 +3,7 @@
 #include "null_texture_manager.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/scene_extract.h"
+#include "renderer/scene_store.h"
 #include "scene/ecs.h"
 #include "testbench/million_instances.h"
 #include "testbench/testbench.h"
@@ -54,6 +55,29 @@ TEST_CASE("every test bench builds a renderable scene") {
                 CHECK((tex == INVALID_TEXTURE_INDEX || tex < textures.textureCount()));
             }
         }
+
+        bench->teardown(ecs, scene);
+    }
+}
+
+TEST_CASE("rf.48.benches_have_no_refusals") {
+    for (int i = 0; i < testBenchCount(); ++i) {
+        const auto type = static_cast<TestBenchType>(i);
+        CAPTURE(testBenchName(type));
+
+        ECS ecs;
+        GpuScene scene;
+        NullTextureManager textures;
+        TestBenchParams params;
+        params.instances = 2000;
+        auto bench = createTestBench(type, params);
+        bench->setup(ecs, scene, textures);
+        bench->update(1.0f / 60.0f, ecs);
+
+        SceneStore store;
+        store.sync(ecs, scene);
+        CHECK(store.instanceCount() > 0);
+        CHECK(store.refusals() == 0);
 
         bench->teardown(ecs, scene);
     }
