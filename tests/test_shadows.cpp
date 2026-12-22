@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include "renderer/history_registry.h"
 #include "renderer/shadow_settings.h"
 #include "renderer/shadow_math.h"
 #include "renderer/cull_math.h"
@@ -45,6 +46,64 @@ GPUShadowHistory historyOf(const GPUShadowParams& p,const GPUShadowSurface& s) {
     for(u32 i=0;i<3;++i) { h.position[i]=s.position[i]; h.geometricNormal[i]=s.geometricNormal[i]; }
     return h;
 }
+// A still camera over a still plane at a 1920x1080, 60 degree view under the real temporal jitter: the share of pixels that accept the
+// history stored one frame earlier in the reprojected pixel, whose point lies anywhere inside that pixel. The plane is n.x = -height;
+// `behind` moves the stored surface that many metres further from the camera side of the normal.
+double staticPlaneAcceptance(glm::dvec3 n,double height,double row,double behind) {
+    constexpr u32 width=1920, rows=1080;
+    const auto jittered=[](u32 sample) {
+        const float t=std::tan(glm::radians(30.0f));
+        glm::mat4 projection(0);
+        projection[0][0]=rows/(t*width); projection[1][1]=1/t; projection[2][3]=-1; projection[3][2]=0.1f;
+        glm::mat4 raster=projection;
+        const auto offset=temporalJitter(sample);
+        applyRasterJitter(&raster[0][0],&projection[0][0],offset[0],offset[1],width,rows);
+        return glm::dmat4(raster);
+    };
+    const auto p=historyParams();
+    u32 accepted=0, total=0;
+    for(u32 sample=1;sample<=16;++sample) {
+        const glm::dmat4 now=jittered(sample), before=jittered(sample-1);
+        const auto hit=[&](const glm::dmat4& viewProjection,double x,double y,double planeHeight) {
+            const glm::dvec4 q=glm::inverse(viewProjection)*glm::dvec4(2*x/width-1,1-2*y/rows,1,1);
+            const glm::dvec3 ray=glm::dvec3(q)/q.w;
+            return ray*(-planeHeight/glm::dot(n,ray));
+        };
+        for(u32 column=0;column<40;++column) {
+            const glm::dvec3 current=hit(now,700.5+13*column,std::floor(row)+column%5+0.5,height);
+            const glm::dvec4 clip=before*glm::dvec4(current,1);
+            const double oldX=(clip.x/clip.w*0.5+0.5)*width, oldY=(0.5-clip.y/clip.w*0.5)*rows;
+            const glm::dvec3 stored=hit(before,std::floor(oldX)+0.5,std::floor(oldY)+0.5,height+behind);
+            auto s=historySurface(); s.viewDepth=float(-current.z);
+            for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
+            auto h=historyOf(p,s);
+            for(int k=0;k<3;++k) h.position[k]=float(stored[k]);
+            accepted+=shadowHistoryMatches(p,s,h); ++total;
+        }
+    }
+    return double(accepted)/total;
+}
+// A floor 1.7 m under the camera and a wall facing it, both seen at `distance` metres.
+std::array<double,2> floorAndWallAcceptance(double distance,double behind) {
+    const double floorRow=540+1.7/distance/std::tan(glm::radians(30.0))*540;
+    return {staticPlaneAcceptance({0,1,0},1.7,floorRow,behind), staticPlaneAcceptance({0,0,1},distance,540,behind)};
+}
+}
+TEST_CASE("rf.21.static_plane_accepts_at_any_distance") {
+    for(const double distance : {6.0,9.0,12.0,20.0,30.0,45.0,60.0}) {
+        CAPTURE(distance);
+        const auto [floor,wall]=floorAndWallAcceptance(distance,0);
+        CHECK(floor==1.0);
+        CHECK(wall==1.0);
+    }
+}
+TEST_CASE("rf.21.parallel_surface_is_rejected") {
+    for(const double distance : {6.0,9.0,12.0,20.0,30.0,45.0,60.0}) {
+        CAPTURE(distance);
+        const auto [floor,wall]=floorAndWallAcceptance(distance,0.03);
+        CHECK(floor==0.0);
+        CHECK(wall==0.0);
+    }
 }
 TEST_CASE("F15 ticket 24: the scalar shadow history is the 64-byte prefix of the RGB record and matches like it") {
     static_assert(sizeof(GPUShadowHistoryScalar) == 64 && sizeof(GPUShadowHistory) == 80);
@@ -197,7 +256,7 @@ TEST_CASE("F10 shadow history is isolated by view light incarnation revision and
     SUBCASE("light update") { ++h.lightRevision; }
     SUBCASE("caster or alpha-material update") { ++h.sceneRevision; }
     SUBCASE("slot reused") { ++h.generation; }
-    SUBCASE("moved receiver without prior pose") { h.position[0]+=0.03f; }
+    SUBCASE("moved receiver without prior pose") { h.position[1]+=0.03f; }
     SUBCASE("normal discontinuity") { h.geometricNormal[1]=-1; }
     SUBCASE("camera cut reset") { p.flags&=~SHADOW_FLAG_HISTORY_VALID; }
     SUBCASE("invalid sky") { s.valid=0; }

@@ -97,8 +97,14 @@ SHADOW_FN bool shadowCasterIntersects(const SHADOW_AS GPUShadowCascade& c,
     const float rz = radius * SHADOW_SQRT(m[2]*m[2]+m[6]*m[6]+m[10]*m[10]);
     return SHADOW_ABS(px) <= 1.0f+rx && SHADOW_ABS(py) <= 1.0f+ry && pz >= -rz && pz <= 1.0f+rz;
 }
+// Distance in metres of a world point from the plane of a receiver.  Lateral distance does not count: a history sample of the same pixel
+// lies anywhere inside its footprint, which grows with view distance.
+SHADOW_FN float shadowPlaneDistance(GPUShadowSurface s, float x, float y, float z) {
+    return SHADOW_ABS((x - s.position[0]) * s.geometricNormal[0] + (y - s.position[1]) * s.geometricNormal[1] +
+                      (z - s.position[2]) * s.geometricNormal[2]);
+}
 // The same exact identity and geometric rejection contract is used by CPU
-// oracle tests and the GPU. World-point rejection safely discards deforming
+// oracle tests and the GPU. Plane-distance rejection safely discards deforming
 // surfaces when prior object transforms are unavailable.
 template <typename History>
 SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
@@ -107,10 +113,9 @@ SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
         s.slot != h.slot || s.generation != h.generation || p.viewID != h.viewID ||
         p.lightID != h.lightID || p.lightRevision != h.lightRevision || p.sceneRevision != h.sceneRevision)
         return false;
-    const float dx=s.position[0]-h.position[0], dy=s.position[1]-h.position[1], dz=s.position[2]-h.position[2];
     const float nd=s.geometricNormal[0]*h.geometricNormal[0]+s.geometricNormal[1]*h.geometricNormal[1]+
                    s.geometricNormal[2]*h.geometricNormal[2];
-    return dx*dx+dy*dy+dz*dz <= p.temporalPositionThreshold*p.temporalPositionThreshold &&
+    return shadowPlaneDistance(s, h.position[0], h.position[1], h.position[2]) <= p.temporalPositionThreshold &&
            nd >= p.temporalNormalThreshold;
 }
 // ---------------------------------------------------------------------------
