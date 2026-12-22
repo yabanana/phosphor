@@ -16,7 +16,7 @@ bool FileWatcher::poll() {
     changed_.clear();
 
     std::error_code ec;
-    fs::directory_iterator it(directory_, ec);
+    fs::recursive_directory_iterator it(directory_, ec);
     if (ec) {
         // Missing / unreadable directory: no change, keep the previous state.
         // A first poll on a missing directory still primes an empty baseline
@@ -26,7 +26,7 @@ bool FileWatcher::poll() {
     }
 
     std::vector<FileState> now;
-    for (const fs::directory_iterator end; it != end; it.increment(ec)) {
+    for (const fs::recursive_directory_iterator end; it != end; it.increment(ec)) {
         if (ec) break;
         std::error_code fe;
         if (!it->is_regular_file(fe) || fe) continue;
@@ -38,7 +38,7 @@ bool FileWatcher::poll() {
         const auto size = fs::file_size(p, fe);
         if (fe) continue;
         FileState s;
-        s.name  = p.filename().string();
+        s.name  = p.lexically_relative(directory_).generic_string();
         s.size  = static_cast<u64>(size);
         s.mtime = static_cast<i64>(mt.time_since_epoch().count());
         now.push_back(std::move(s));

@@ -17,8 +17,8 @@
 #ifndef PHOSPHOR_SHADER_FLAGS
 #define PHOSPHOR_SHADER_FLAGS ""
 #endif
-#ifndef PHOSPHOR_RENDERER_SOURCE_DIR
-#define PHOSPHOR_RENDERER_SOURCE_DIR ""
+#ifndef PHOSPHOR_SRC_DIR
+#define PHOSPHOR_SRC_DIR ""
 #endif
 #ifndef PHOSPHOR_METAL_TOOLCHAIN_DIR
 #define PHOSPHOR_METAL_TOOLCHAIN_DIR ""
@@ -113,8 +113,9 @@ MTL::Library* ShaderReloader::takeLibrary() {
 void ShaderReloader::threadMain() {
     PH_THREAD_NAME("phosphor-shader-reload");
     pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-    FileWatcher shaders(shaderDir_, {".metal", ".h"});
-    FileWatcher types(PHOSPHOR_RENDERER_SOURCE_DIR, {".h"});
+    // The two source include directories of the shaders; the third, generated, changes only with a build.
+    FileWatcher shaders(shaderDir_, {".metal", ".h", ".inc"});
+    FileWatcher types(PHOSPHOR_SRC_DIR, {".h"});
     shaders.poll(); // baselines
     types.poll();
     std::unique_lock<std::mutex> lock(mutex_);

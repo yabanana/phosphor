@@ -117,7 +117,7 @@ def _bindings(files, shaders, metrics, report):
 def _watched_paths(reload):
     watchers = {}
     for root, exts in re.findall(r"FileWatcher\s+\w+\s*\(\s*(\w+)\s*,\s*\{([^}]*)\}", reload):
-        folder = {"shaderDir_": "shaders", "PHOSPHOR_RENDERER_SOURCE_DIR": "src/renderer"}.get(root)
+        folder = {"shaderDir_": "shaders", "PHOSPHOR_SRC_DIR": "src"}.get(root)
         if folder:
             watchers[folder] = re.findall(r'"(\.\w+)"', exts)
     return watchers

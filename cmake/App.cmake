@@ -297,7 +297,7 @@ string(REPLACE ";" "|" _phosphor_shader_flags "${PHOSPHOR_METAL_FLAGS}")
 target_compile_definitions(phosphor PRIVATE
     "PHOSPHOR_SHADER_FLAGS=\"${_phosphor_shader_flags}\""
     "PHOSPHOR_SHADER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}/shaders\""
-    "PHOSPHOR_RENDERER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}/src/renderer\""
+    "PHOSPHOR_SRC_DIR=\"${CMAKE_SOURCE_DIR}/src\""
 )
 if(PHOSPHOR_METAL_TOOLCHAIN_DIR)
     target_compile_definitions(phosphor PRIVATE "PHOSPHOR_METAL_TOOLCHAIN_DIR=\"${PHOSPHOR_METAL_TOOLCHAIN_DIR}\"")

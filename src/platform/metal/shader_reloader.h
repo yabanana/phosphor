@@ -16,8 +16,8 @@ namespace phosphor {
 // ---------------------------------------------------------------------------
 // ShaderReloader -- shader hot reload, Debug builds (F3.6).
 //
-// A utility-QoS thread polls the shader directory (and src/renderer, where
-// gpu_types.h lives) every 250 ms with FileWatcher.  On a change it rebuilds
+// A utility-QoS thread polls the shader tree and the headers under src every
+// 250 ms with FileWatcher.  On a change it rebuilds
 // a complete metallib with the same compiler flags as cmake/App.cmake
 // (passed in at build time), in a temporary directory, through runProcess
 // (xcrun metal / metallib: no shell), then loads it with newLibrary.  The

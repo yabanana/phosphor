@@ -83,7 +83,7 @@ TEST_CASE("FileWatcher: added, modified (size), modified (mtime), removed") {
     CHECK(w.changed().empty());
 }
 
-TEST_CASE("FileWatcher: extension filter, no recursion, only regular files") {
+TEST_CASE("FileWatcher: extension filter, only regular files") {
     TempDir d;
     FileWatcher w(d.str(), {".metal"});
     CHECK_FALSE(w.poll());
@@ -91,13 +91,30 @@ TEST_CASE("FileWatcher: extension filter, no recursion, only regular files") {
     writeFile(d.path / "x.txt", "1");
     writeFile(d.path / "y.METAL", "1"); // case-sensitive
     writeFile(d.path / "metal", "1");
-    fs::create_directories(d.path / "sub.metal");     // directory with matching name
-    writeFile(d.path / "sub.metal" / "z.metal", "1"); // nested
+    fs::create_directories(d.path / "sub.metal"); // directory with matching name
     CHECK_FALSE(w.poll());
 
     writeFile(d.path / "ok.metal", "1");
     CHECK(w.poll());
     CHECK(w.changed() == Names{"ok.metal"});
+}
+
+TEST_CASE("rf.62.watcher_sees_subdirectories") {
+    TempDir d;
+    fs::create_directories(d.path / "sub");
+    FileWatcher w(d.str(), {".metal"});
+    CHECK_FALSE(w.poll());
+
+    writeFile(d.path / "sub" / "z.metal", "1");
+    CHECK(w.poll());
+    CHECK(w.changed() == Names{"sub/z.metal"});
+
+    // An editor's save: a temporary file renamed over the source is one change.
+    writeFile(d.path / "sub" / "z.metal.tmp", "12");
+    fs::rename(d.path / "sub" / "z.metal.tmp", d.path / "sub" / "z.metal");
+    CHECK(w.poll());
+    CHECK(w.changed() == Names{"sub/z.metal"});
+    CHECK_FALSE(w.poll());
 }
 
 TEST_CASE("FileWatcher: missing directory") {
