@@ -59,6 +59,21 @@ ProbeGridConfig smallGrid() {
     ProbeGridConfig c;c.origin={0,0,0};c.counts={2,2,2};c.spacing={2,2,2};c.raysPerProbe=1024;c.hysteresis=0;
     return c;
 }
+// Planes at x=+-half seen from a probe at x. solid: the space between them is inside geometry.
+std::vector<GPUProbeRay> planeRays(const ProbeGridConfig& c,float x,float half,bool solid,u32 frame) {
+    auto rays=skyRays(c.raysPerProbe,{0,0,0},c.maxDistance);
+    const bool between=std::abs(x)<half;
+    for(u32 k=0;k<c.raysPerProbe;++k) {
+        const auto d=probeRayDirection(k,c.raysPerProbe,frame);
+        for(int axis=0;axis<3;++axis) rays[k].direction[axis]=d[axis];
+        if(std::abs(d.x)<1e-6f || (!between && (d.x>0)==(x>0))) continue;
+        const float plane=(d.x>0)==between?half:-half;
+        const float t=std::min((plane-x)/d.x,c.maxDistance);
+        rays[k].backface=solid&&between;
+        rays[k].distance=rays[k].backface?-t:t;
+    }
+    return rays;
+}
 GPUGiReservoir secondary(glm::vec3 L={1,1,1}) {
     GPUGiReservoir y{};
     y.position[1]=2;y.normal[1]=-1;y.sourceNormal[1]=1;
@@ -186,6 +201,29 @@ TEST_CASE("rf.23.layers_stay_equal_area") {
     }
     CHECK(outside<1e-4f);
     CHECK(spread<1e-4f);
+}
+TEST_CASE("rf.23.narrow_gap_probe_becomes_active") {
+    ProbeGridConfig c;c.origin={0,0,0};
+    for(const float half:{0.055f,0.06f,0.09f,0.3f}) for(const float start:{0.f,0.02f}) {
+        ProbeGrid grid(c);
+        u32 inactive=0,lastInactive=0;
+        for(u32 frame=0;frame<400;++frame)
+            if(!grid.update(0,planeRays(c,grid.position(0).x+start,half,false,frame)).active) {++inactive;lastInactive=frame;}
+        CAPTURE(half);CAPTURE(start);
+        CHECK(inactive<=53);
+        CHECK(lastInactive<100);
+    }
+}
+TEST_CASE("rf.23.escape_from_a_wall_ignores_the_budget") {
+    ProbeGridConfig c;c.origin={0,0,0};
+    ProbeGrid grid(c);
+    for(u32 frame=0;frame<200;++frame) grid.update(0,planeRays(c,grid.position(0).x,0.06f,false,frame));
+    const float budget=c.maxRelocation*c.spacing.x;
+    REQUIRE(grid.states()[0].relocationTravel+c.relocationStep>budget);
+    constexpr float half=0.45f;
+    for(u32 frame=0;frame<20;++frame) grid.update(0,planeRays(c,grid.position(0).x,half,true,frame));
+    CHECK(std::abs(grid.position(0).x)>half);
+    CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
 }
 TEST_CASE("F12 bounded hash compares full key, evicts, ages and resets generation") {
     RadianceCacheConfig c;c.capacity=2;c.probeLimit=2;c.maxAge=2;

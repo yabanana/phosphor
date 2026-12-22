@@ -163,7 +163,8 @@ ProbeUpdate ProbeGrid::update(u32 probe, std::span<const GPUProbeRay> rays) {
     glm::vec3 delta(0);
     if (inside && closestBack < config_.maxDistance)
         delta = escape * std::min(config_.relocationStep, closestBack + config_.minFrontDistance);
-    else if (closestFront < config_.minFrontDistance)
+    else if (closestFront < config_.minFrontDistance && state.relocationTravel + config_.relocationStep <=
+             config_.maxRelocation * std::min({config_.spacing.x, config_.spacing.y, config_.spacing.z}))
         delta = away * std::min(config_.relocationStep, config_.minFrontDistance - closestFront);
     glm::vec3 next = old + delta;
     const glm::vec3 normalized = next / config_.spacing;

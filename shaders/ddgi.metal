@@ -81,7 +81,11 @@ kernel void ddgi_classify(constant GPUProbeGridParams& p [[buffer(0)]],
     bool inside=float(backfaces)/float(p.raysPerProbe)>p.backfaceThreshold;
     float3 old(s.offset[0],s.offset[1],s.offset[2]),delta=0.0f;
     if(inside && backDistance<p.maxDistance) delta=escape*min(p.relocationStep,backDistance+p.minFrontDistance);
-    else if(frontDistance<p.minFrontDistance) delta=away*min(p.relocationStep,p.minFrontDistance-frontDistance);
+    // Between two surfaces closer than 2*minFrontDistance the probe would bounce forever and never become
+    // active, so front faces move it only within a travel budget. Leaving geometry is not limited.
+    else if(frontDistance<p.minFrontDistance &&
+            s.relocationTravel+p.relocationStep<=p.maxRelocation*min(min(p.spacing[0],p.spacing[1]),p.spacing[2]))
+        delta=away*min(p.relocationStep,p.minFrontDistance-frontDistance);
     float3 next=old+delta;
     float scaled=length(next/float3(p.spacing[0],p.spacing[1],p.spacing[2]));
     if(scaled>p.maxRelocation && scaled>0.0f) next*=p.maxRelocation/scaled;
