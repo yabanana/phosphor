@@ -242,7 +242,7 @@ kernel void DN_KERNEL(denoise_temporal)(constant GPUDenoiseParams& p [[buffer(0)
 #endif
 inline float DN_FN(denoiseWeight)(GPUDISurface a,GPUDISurface b,float la,float lb,float variance,constant GPUDenoiseParams& p DN_WEIGHT_ARGS){
     if(!a.valid||!b.valid)return 0;const float3 na=DN_AXIS(a,lobeA),nb=DN_AXIS(b,lobeB);if(dot(na,na)<=0||dot(nb,nb)<=0)return 0;
-    const float cosine=dot(normalize(na),normalize(nb));const float normal=pow(max(0.0f,cosine),p.normalPhi);
+    const float cosine=dot(normalize(na),normalize(nb));const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=exp(-abs(a.depth-b.depth)/max(1e-6f,p.depthThreshold*max(a.depth,b.depth)*float(p.atrousStep)));
     const float color=exp(-abs(la-lb)/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
     const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(DN_ROUGH(a,lobeA)-DN_ROUGH(b,lobeB))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,DN_ROUGH(a,lobeA)):1;
@@ -286,7 +286,7 @@ kernel void DN_KERNEL(denoise_atrous)(constant GPUDenoiseParams& p [[buffer(0)]]
 // the signal energy exactly (up to float summation), unlike the receiver-normalised gather whose mass per source differs from 1.
 inline float denoiseWeightSym(GPUDISurface a,GPUDISurface b,float la,float lb,float va,float vb,constant GPUDenoiseParams& p){
     if(!a.valid||!b.valid)return 0;const float3 na=denoiseGuide(a,denoiseSignal(p)),nb=denoiseGuide(b,denoiseSignal(p));if(dot(na,na)<=0||dot(nb,nb)<=0)return 0;
-    const float cosine=dot(normalize(na),normalize(nb));const float normal=pow(max(0.0f,cosine),p.normalPhi);
+    const float cosine=dot(normalize(na),normalize(nb));const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=exp(-abs(a.depth-b.depth)/max(1e-6f,p.depthThreshold*max(a.depth,b.depth)*float(p.atrousStep)));
     const float color=exp(-abs(la-lb)/(p.luminancePhi*sqrt(max(0.5f*(va+vb),p.varianceFloor))+1e-6f));
     const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(a.roughness-b.roughness)/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,min(a.roughness,b.roughness)):1;
@@ -399,7 +399,7 @@ inline void DN_FN(denoiseAtrousTile)(constant GPUDenoiseParams& p,const device G
                 if(a.path!=b.path||a.secondarySlot!=b.secondarySlot||a.secondaryGeneration!=b.secondaryGeneration)continue;
             }
         }
-        const float cosine=dot(center.xyz,neighbor.xyz);const float normal=pow(max(0.0f,cosine),p.normalPhi);
+        const float cosine=dot(center.xyz,neighbor.xyz);const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
         const float depth=exp(-abs(center.w-neighbor.w)/max(1e-6f,p.depthThreshold*max(center.w,neighbor.w)*float(p.atrousStep)));
         const float radiance=exp(-abs(lum-diLuminance(color))/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
         const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(as_type<float>(centerMeta.x)-as_type<float>(meta.x))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,as_type<float>(centerMeta.x)):1;
@@ -455,7 +455,7 @@ kernel void DN_KERNEL(denoise_atrous_guide4)(constant GPUDenoiseParams& p [[buff
                 if(a.path!=b.path||a.secondarySlot!=b.secondarySlot||a.secondaryGeneration!=b.secondaryGeneration)continue;
             }
         }
-        const float cosine=dot(center.xyz,neighbor.xyz);const float normal=pow(max(0.0f,cosine),p.normalPhi);
+        const float cosine=dot(center.xyz,neighbor.xyz);const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
         const float depth=exp(-abs(center.w-neighbor.w)/max(1e-6f,p.depthThreshold*max(center.w,neighbor.w)*float(p.atrousStep)));
         const float radiance=exp(-abs(lum-diLuminance(color))/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
         const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(as_type<float>(centerMeta.x)-as_type<float>(meta.x))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,as_type<float>(centerMeta.x)):1;
@@ -488,7 +488,7 @@ kernel void denoise_atrous_diffuse4(constant GPUDenoiseParams& p [[buffer(0)]],c
     const float taps[5]={1,4,6,4,1};float3 ds=0,gs=0,as=0,weights=0;
     for(int y=-2;y<=2;++y)for(int x=-2;x<=2;++x){const int2 q=int2(pixel)+int2(x,y)*4;if(any(q<0)||any(q>=int2(p.width,p.height)))continue;
         const uint i=uint(int(centerIndex)+y*int(4*W)+x*4);if(!valid[i])continue;const float4 neighbor=geometry[i];
-        const float normal=pow(max(0.0f,dot(center.xyz,neighbor.xyz)),p.normalPhi);
+        const float normal=phosphor::denoiseNormalWeight(dot(center.xyz,neighbor.xyz),p.normalPhi);
         const float depth=exp(-abs(center.w-neighbor.w)/max(1e-6f,p.depthThreshold*max(center.w,neighbor.w)*float(p.atrousStep)));
         const float3 dc=kDenoiseDiffuseDI?di.read(uint2(q)).rgb:float3(0),gc=gi.read(uint2(q)).rgb,ac=ao.read(uint2(q)).rgb;
         if(kDenoiseDiffuseDI&&all(isfinite(dc))){const float c=exp(-abs(lum.x-diLuminance(dc))/(p.luminancePhi*sqrt(max(variance.x,p.varianceFloor))+1e-6f));const float w=taps[x+2]*taps[y+2]*(normal*depth*c*1.0f);ds+=dc*w;weights.x+=w;}

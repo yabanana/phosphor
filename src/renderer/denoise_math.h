@@ -8,6 +8,17 @@
 
 namespace phosphor {
 
+#ifdef __METAL_VERSION__
+namespace denoise_std = metal;
+#else
+namespace denoise_std = std;
+#endif
+
+// Edge-stopping weight of two guide axes, from the cosine between them.
+inline float denoiseNormalWeight(float cosine, float phi) {
+    return denoise_std::pow(denoise_std::max(0.0f, cosine), phi);
+}
+
 // History length after a frame of a moving view.  The blend weight never falls below baseAlpha, so a longer history
 // would claim a weight it does not have once the view stops and averages by length.  ceil: 1 / 0.08 is a rounding tie
 // that C++ and MSL could settle differently.

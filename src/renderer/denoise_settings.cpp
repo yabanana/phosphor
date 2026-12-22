@@ -134,7 +134,7 @@ float denoiseSpatialWeight(const GPUDISurface& a,const GPUDISurface& b,float la,
     const u32 ka=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeA->sampleFlags),lobeA->guide):0u,kb=lobes?denoiseStableLobeKey(specularSampleLobeKey(lobeB->sampleFlags),lobeB->guide):0u;
     if(lobes&&ka!=kb)return 0; // F15.1 lobe contract: never filter across sampled lobes
     const auto na=lobes?denoiseLobeAxis(a,ka,lobeA->guide):signalGuide(a,p.signal),nb=lobes?denoiseLobeAxis(b,kb,lobeB->guide):signalGuide(b,p.signal);if(!finite(na)||!finite(nb)||glm::dot(na,na)<=0||glm::dot(nb,nb)<=0)return 0;
-    const float cosine=glm::dot(glm::normalize(na),glm::normalize(nb));const float normal=std::pow(std::max(0.f,cosine),p.normalPhi);
+    const float cosine=glm::dot(glm::normalize(na),glm::normalize(nb));const float normal=denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=std::exp(-std::abs(a.depth-b.depth)/std::max(1e-6f,p.depthThreshold*std::max(a.depth,b.depth)*p.atrousStep));
     const float color=std::exp(-std::abs(la-lb)/(p.luminancePhi*std::sqrt(std::max(variance,p.varianceFloor))+1e-6f));
     const float roughA=lobes?denoiseLobeRoughness(a.roughness,ka,lobeA->guide):a.roughness,roughB=lobes?denoiseLobeRoughness(b.roughness,kb,lobeB->guide):b.roughness;
