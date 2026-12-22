@@ -4097,7 +4097,7 @@ TEST_CASE("rf.75b.spec_table") {
     using T = TransparencyValidation;
     using S = TransparencyScenarioSpec;
     struct Row {
-        const char* name;
+        std::string_view name;
         bool (*holds)(const S&);
     };
     const Row rows[] = {
@@ -4176,7 +4176,7 @@ TEST_CASE("rf.75b.spec_table") {
 }
 
 TEST_CASE("rf.75b.refused_fields") {
-    for (const char* name : {"route-toggle/late=1/blend=1", "route-toggle/late=1/thin=1", "route-toggle/declared=1", "route-toggle/strip=1/thin=1", "route-toggle/solo=1/routed=1", "route-toggle/solo=1/strip=1", "route-toggle/hold=trans/blend=1", "route-toggle/hold=trans/hold=own", "route-toggle/hold=x", "route-toggle/mirror=1", "route-mixed/mirror=1", "route-glass/blend=1", "route-glass/mirror=1/mirror=1", "ras-budget-pane/mirror=1/bg=1", "ras-thin-overlap/back=1/mirror=1", "ras-budget-pane/thickness=0.05/bg=1", "ras-budget-pane/liquid=1/bg=1", "ras-budget-pane/liquid=1/thickness=0.05", "ras-budget-pane/dispersion=1", "ras-thin-rough/untinted=1", "ras-absorption/mirror=1", "ras-volume-slab/clear=1", "ras-foreground/state=blend", "ras-offscreen/mirror=1", "ras-liquid-flat-bed/mirror=1/hint=0", "ras-dispersion/dispersion=0/dispersion=0", "oit-partial-render/bursts=0/over=1", "cost-quad64/volume=1", "cost-glass-pane/volume=1/bg=1", "cost-particles/bg=1/n=1048576", "activation-toggle/bg=1", "activation-toggle/state=x", "tiny-quad/declared=1", "cull-lit-opaque/bg=1", "cull-mixed-overflow/toggle=1", "oit-quads/n=0", "oit-quads/n=01", "oit-quads/n=99999", "oit-quads/n=64/order=sorted", "oit-planes-4/n=64", "pyr-checker/bg=1", "clip-glass-orbit/bg=1", "fog-pane/opaque=1", "lit-limit-12/bg=1"}) {
+    for (const std::string_view name : {"route-toggle/late=1/blend=1", "route-toggle/late=1/thin=1", "route-toggle/declared=1", "route-toggle/strip=1/thin=1", "route-toggle/solo=1/routed=1", "route-toggle/solo=1/strip=1", "route-toggle/hold=trans/blend=1", "route-toggle/hold=trans/hold=own", "route-toggle/hold=x", "route-toggle/mirror=1", "route-mixed/mirror=1", "route-glass/blend=1", "route-glass/mirror=1/mirror=1", "ras-budget-pane/mirror=1/bg=1", "ras-thin-overlap/back=1/mirror=1", "ras-budget-pane/thickness=0.05/bg=1", "ras-budget-pane/liquid=1/bg=1", "ras-budget-pane/liquid=1/thickness=0.05", "ras-budget-pane/dispersion=1", "ras-thin-rough/untinted=1", "ras-absorption/mirror=1", "ras-volume-slab/clear=1", "ras-foreground/state=blend", "ras-offscreen/mirror=1", "ras-liquid-flat-bed/mirror=1/hint=0", "ras-dispersion/dispersion=0/dispersion=0", "oit-partial-render/bursts=0/over=1", "cost-quad64/volume=1", "cost-glass-pane/volume=1/bg=1", "cost-particles/bg=1/n=1048576", "activation-toggle/bg=1", "activation-toggle/state=x", "tiny-quad/declared=1", "cull-lit-opaque/bg=1", "cull-mixed-overflow/toggle=1", "oit-quads/n=0", "oit-quads/n=01", "oit-quads/n=99999", "oit-quads/n=64/order=sorted", "oit-planes-4/n=64", "pyr-checker/bg=1", "clip-glass-orbit/bg=1", "fog-pane/opaque=1", "lit-limit-12/bg=1"}) {
         CAPTURE(name);
         CHECK_FALSE(TransparencyValidation::validScenario(name));
         CHECK_THROWS_AS((void)TransparencyValidation::spec(name), std::invalid_argument);

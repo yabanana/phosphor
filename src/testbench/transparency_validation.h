@@ -300,7 +300,7 @@ public:
     [[nodiscard]] CameraSetup getDefaultCamera() const override;
     bool scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const override; // F16 ticket 20b: clip-blend-orbit's orbit
 
-    [[nodiscard]] std::string_view scenario() const { return scenario_; }
+    [[nodiscard]] std::string_view scenario() const { return spec_.name; }
     /// Blended instances in creation order, and for each the index into the rig's listing (plane index, or quad index).
     [[nodiscard]] std::span<const EntityID> blended() const { return blended_; }
     [[nodiscard]] std::span<const u32> blendedListing() const { return listing_; }
@@ -668,7 +668,8 @@ public:
     static constexpr float FogParkedZ = 50.0f, FogCameraY = 1.7f;
 
 private:
-    std::string scenario_, name_;
+    const TransparencyScenarioSpec spec_;
+    std::string name_;
     OitOrder order_;
     std::vector<EntityID> blended_, backdrop_;
     std::vector<EntityID> route_;

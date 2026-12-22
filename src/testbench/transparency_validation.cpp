@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -22,6 +23,14 @@ namespace {
 constexpr std::array<std::string_view, 10> kAll{"oit-backdrop", "oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4",
                                                 "oit-planes-6", "oit-planes-8",  "oit-quads",    "oit-absorbers", "oit-occluded"};
 constexpr std::string_view kTestEnvironmentRig = "oit-test-environment";
+constexpr std::array<std::string_view, 4> kRoute{TransparencyValidation::RouteGlass, TransparencyValidation::RouteTwinBlend,
+                                                 TransparencyValidation::RouteMixed, TransparencyValidation::RouteToggle};
+// route-toggle/hold=K (see TransparencyScenarioSpec::routeHold).
+constexpr std::array<std::string_view, 17> kRouteHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild", "sheen", "tt",
+                                                      "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass", "nb-liquid-rebuild", "tt-new",
+                                                      "shrink", "trans-new"};
+// The /state= values of ras-volume-toggle and activation-toggle.
+constexpr std::array<std::string_view, 3> kState{"opaque", "blend", "absent"};
 // F16 ticket 14a: the lit rigs (bases outside the ten; mirrored by tools/f16_keys/14a.py).
 constexpr std::array<std::string_view, 6> kLit{"lit-grid-opaque", "lit-grid-alpha1", "lit-grid-half", "lit-limit-12", "lit-limit-8ref", "lit-limit-7ref"};
 // Metallic per grid row and roughness per grid column of the lit-grid rigs; the hue k / 12 colours of lit-limit's point lights.
@@ -140,154 +149,28 @@ std::vector<u32> fisherYates(u32 count, Stream& stream) {
     return permutation;
 }
 
-enum class PartialVariant : u8 { Cap, NoBursts, NoFar, Over }; // F16 ticket 12: the fields of oit-partial-render
-
-struct Parsed {
-    bool ok = false;
-    std::string_view base;
-    bool cullQ5Single = false, cullToggle = false, cullNormalTex = false; // F16 ticket 19: the cull rigs' fields
-    TransparencyScenarioSpec::QuadOrder quadOrder = TransparencyScenarioSpec::QuadOrder::Generated;
-    bool dup = false, bg = false, light = false;
-    u32 latticeQuads = 0; // F16 ticket 11: the N of /n=N (0 = the 64 generated quads)
-    bool mirror = false;  // F16 ticket 24: /mirror=1 on route-glass and route-twin-blend
-    bool routeRouted = false; // F16 R7: /routed=1 on route-toggle
-    bool routeBlend = false;  // F16 R7: /blend=1 on route-toggle
-    bool routeThin = false;   // F16 R7: /thin=1 on route-toggle
-    bool routeStrip = false;  // F16 R7 (second review): /strip=1 on route-toggle (alone)
-    bool routeSolo = false;   // F16 R7 (third review): /solo=1 on route-toggle (with or without /blend=1)
-    bool routeLate = false, routeLateDeclared = false; // F16 R7 (second closing review): /late=1, /declared=1 on route-toggle
-    std::string_view routeHold; // F16 R7 residual review: /hold=K on route-toggle (alone)
-    PartialVariant partial = PartialVariant::Cap; // F16 ticket 12
-    std::string_view activation; bool declared = false; std::string_view state; // F16 ticket 22
-    bool activationGrow = false; // F16 closure (OIT5, second review 1(e)): activation-toggle/grow=1
-    bool costEnv0 = false, costVolume = false, costBigPool = false; // F16 ticket 45
-    bool fogOpaque = false; // F16 ticket 17 (brief 17b): /opaque=1 on fog-pane-400
-    bool ttTwin = false, ttPlain = false; // F16 ticket 14b: /tt-twin=1, /tt-plain=1 on lit-textured-alpha1
-    bool xfCandidate = false, xfTwin = false; // D10: /xf-candidate=1, /xf-twin=1 on lit-textured-alpha1
-    bool partialParticles = false; // F16 ticket 33b: oit-partial-render/particles=1 (the particles-cap rig)
-    bool untinted = false; // F16 ticket 25b: /untinted=1 on ras-thin-smooth
-    bool grazing = false;  // F16 ticket 27 (grazing): /grazing=1 on ras-thin-smooth
-    bool back = false; // F16 ticket 26 (brief 26a1): /back=1 on ras-thin-overlap
-    bool volumeDoubleSided = false, absorptionClear = false, budgetThickness = false; // F16 ticket 27
-    std::string_view toggleState; // F16 ticket 27b: ras-volume-toggle /state=opaque|blend|absent
-    bool emitter = false;         // F16 ticket 27b: ras-foreground/emitter=1
-    bool emitterSoft = false;     // F16 closure (27c case iv): ras-foreground/emitter=soft (sets `emitter` too)
-    bool liquidHintZero = false, budgetLiquid = false; // F16 ticket 28
-    bool dispersionZero = false, budgetDispersion = false, liquidDispersion = false; // F16 ticket 29
-};
-
-// F16 ticket 24: the stable view of a route rig name, empty when `base` is not one.
-std::string_view routeStable(std::string_view base) {
-    for (const std::string_view name : {TransparencyValidation::RouteGlass, TransparencyValidation::RouteTwinBlend,
-                                        TransparencyValidation::RouteMixed, TransparencyValidation::RouteToggle})
-        if (name == base) return name;
-    return {};
+// The view in `names` equal to `name`, or an empty view: a specification holds no view of the caller's string.
+std::string_view stableName(std::string_view name, std::span<const std::string_view> names) {
+    const auto found = std::find(names.begin(), names.end(), name);
+    return found == names.end() ? std::string_view{} : *found;
 }
 
-// F16 ticket 14a: the stable view of a lit rig name, empty when `base` is not one.
-std::string_view litStable(std::string_view base) {
-    for (const std::string_view name : kLit)
-        if (name == base) return name;
-    for (const std::string_view name : kLitVariants) // F16 ticket 14b
-        if (name == base) return name;
-    return {};
-}
-
-// F16 ticket 19: the stable view of a cull rig name, empty when `base` is not one.
-std::string_view cullStable(std::string_view base) {
-    for (const std::string_view name : kCull)
-        if (name == base) return name;
-    return {};
-}
-
-// F16 ticket 15a: the stable view of a lit-shadow rig name, empty when `base` is not one.
-std::string_view litShadowStable(std::string_view base) {
-    for (const std::string_view name : kLitShadow)
-        if (name == base) return name;
-    return {};
-}
-
-// F16 ticket 16: the stable view of a gi-room rig name, empty when `base` is not one.
-std::string_view giRoomStable(std::string_view base) {
-    for (const std::string_view name : kGiRoom)
-        if (name == base) return name;
-    return {};
-}
-
-// F16 ticket 25b: the stable view of a raster rig name, empty when `base` is not one.
-std::string_view rasterStable(std::string_view base) {
-    for (const std::string_view name : kRaster)
-        if (name == base) return name;
-    if (base == TransparencyValidation::RasterThinOverlap) return TransparencyValidation::RasterThinOverlap; // F16 ticket 26 (brief 26a1)
-    return {};
-}
-
-// F16 ticket 25b: the panes of a raster rig, in table order.
+// The panes of a raster rig, in table order.
 std::span<const RasterPane> rasterPanes(std::string_view raster) {
     if (raster == TransparencyValidation::RasterThinSmooth) return kRasterThinSmooth;
     if (raster == TransparencyValidation::RasterThinRough) return kRasterThinRough;
     if (raster == TransparencyValidation::RasterBlendedPane) return kRasterBlended;
     if (raster == TransparencyValidation::RasterBudgetPane) return kRasterBudget;
-    if (raster == TransparencyValidation::RasterThinOverlap) return kRasterThinSmooth; // F16 ticket 26 (brief 26a1): setup adds the copy
+    if (raster == TransparencyValidation::RasterThinOverlap) return kRasterThinSmooth; // setup adds the copy of ras-p1
     return {};
 }
 
-// F16 ticket 27: the stable view of a volume rig name, empty when `base` is not one.
-std::string_view rasterVolumeStable(std::string_view base) {
-    for (const std::string_view name : kRasterVolume)
-        if (name == base) return name;
-    return {};
-}
-
-// F16 ticket 27b: the stable view of an exit rig name (kRasterExit) or of ras-volume-toggle, empty when `base` is neither.
-std::string_view rasterExitStable(std::string_view base) {
-    for (const std::string_view name : kRasterExit)
-        if (name == base) return name;
-    if (base == TransparencyValidation::RasterVolumeToggle) return TransparencyValidation::RasterVolumeToggle;
-    return {};
-}
-
-// F16 ticket 28: the stable view of the liquid rig name (kRasterLiquid), empty when `base` is not it.
-std::string_view rasterLiquidStable(std::string_view base) {
-    for (const std::string_view name : kRasterLiquid)
-        if (name == base) return name;
-    return {};
-}
-
-// F16 ticket 29: the stable view of the dispersion rig name (kRasterDispersion), empty when `base` is not it.
-std::string_view rasterDispersionStable(std::string_view base) {
-    for (const std::string_view name : kRasterDispersion)
-        if (name == base) return name;
-    return {};
-}
-
-// F16 ticket 22: the stable view of an activation-toggle state, empty for anything else.
-std::string_view stableState(std::string_view v) {
-    for (const std::string_view name : {std::string_view("opaque"), std::string_view("blend"), std::string_view("absent")})
-        if (name == v) return name;
-    return {};
-}
-
-// F16 ticket 45: the stable view of a cost rig name, empty when `base` is not one.
-std::string_view costStable(std::string_view base) {
-    for (const std::string_view name : kCost)
-        if (name == base) return name;
-    return {};
-}
-
-// F16 ticket 45: the pane rectangles of a cost rig, in table order (empty for the glass and particle rigs).
+// The pane rectangles of a cost rig, in table order (empty for the glass and particle rigs).
 std::span<const CostRect> costPaneRects(std::string_view cost) {
     if (cost == TransparencyValidation::CostQuad64) return kCostQuad64;
     if (cost == TransparencyValidation::CostPane1) return kCostPane1;
     if (cost == TransparencyValidation::CostPane2) return kCostPane2;
     if (cost == TransparencyValidation::CostFourPanes) return kCostFourPanes;
-    return {};
-}
-
-// F16 ticket 17 (brief 17b): the stable view of a fog-pane rig name, empty when `base` is not one.
-std::string_view fogStable(std::string_view base) {
-    for (const std::string_view name : kFogPane)
-        if (name == base) return name;
     return {};
 }
 
@@ -317,469 +200,6 @@ bool parseQuadCount(std::string_view value, u32& out) {
 bool isPlaneRig(std::string_view base) { return base.rfind("oit-planes-", 0) == 0 || base == "oit-occluded"; }
 bool isLitRig(std::string_view base) { return base.size() == 12 && base.rfind("oit-planes-", 0) == 0 && base.back() >= '1' && base.back() <= '4'; }
 
-// `name[/key=value...]`: each key at most once; `order` on the quad rigs, `dup` on the plane rigs, `light` on oit-planes-1..4, `bg` anywhere.
-Parsed parse(std::string_view scenario) {
-    Parsed out;
-    const size_t slash = scenario.find('/');
-    std::string_view base = scenario.substr(0, slash);
-    if (base == kTestEnvironmentRig) {
-        if (!g_testEnvironment || slash != std::string_view::npos) return out;
-        out.base = kAll[0];
-        out.ok = true;
-        return out;
-    }
-    if (base == TransparencyValidation::PyramidRig) {
-        // Ticket 23's rig: no field is accepted.
-        if (slash != std::string_view::npos) return out;
-        out.base = TransparencyValidation::PyramidRig;
-        out.ok = true;
-        return out;
-    }
-    if (base == TransparencyValidation::PaneRoom) {
-        // F16 ticket 20a: pane-room takes `/bg=1` (no pane) and nothing else (the whole rest after the first `/`).
-        out.base = TransparencyValidation::PaneRoom;
-        if (slash != std::string_view::npos) {
-            if (scenario.substr(slash + 1) == "bg=1") out.bg = true;
-            else return out;
-        }
-        out.ok = true;
-        return out;
-    }
-    if (base == TransparencyValidation::ClipBlendOrbit) {
-        // F16 ticket 20b: clip-blend-orbit takes no field.
-        if (slash != std::string_view::npos) return out;
-        out.base = TransparencyValidation::ClipBlendOrbit;
-        out.ok = true;
-        return out;
-    }
-    if (base == TransparencyValidation::ClipGlassOrbit) {
-        // F16 ticket 26b: clip-glass-orbit takes no field.
-        if (slash != std::string_view::npos) return out;
-        out.base = TransparencyValidation::ClipGlassOrbit;
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view fog = fogStable(base); !fog.empty()) {
-        // F16 ticket 17 (brief 17b): the fog-pane rigs take no field, except `/opaque=1` on fog-pane-400 (the whole rest after the first `/`).
-        out.base = fog;
-        if (slash != std::string_view::npos) {
-            if (fog == "fog-pane-400" && scenario.substr(slash + 1) == "opaque=1") out.fogOpaque = true;
-            else return out;
-        }
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view route = routeStable(base); !route.empty()) {
-        // F16 ticket 24: the route rigs take `/mirror=1` (route-glass and route-twin-blend only, at most once) and nothing else.
-        // F16 R7: route-toggle takes `/routed=1`, `/blend=1` and `/thin=1` (each at most once, any order): the slab and the sphere
-        // blended and the cells lit (routed under --transmission auto; lit cells are featureless: the pane is the last featured material
-        // that can reach the visibility buffer),
-        // the pane blended at the load (with /routed=1 every featured material is routed, the first toggle brings the pane back to the
-        // visibility buffer) and a weight-1 thin subsurface lobe on the pane (a routed thin-subsurface material while it is blended).
-        out.base = route;
-        bool seenMirror = false, seenBlend = false, seenThin = false, seenRouted = false;
-        std::string_view routeRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
-        while (slash != std::string_view::npos) {
-            const size_t routeNext = routeRest.find('/');
-            const std::string_view field = routeRest.substr(0, routeNext);
-            if (field == "blend=1" && route == TransparencyValidation::RouteToggle && !seenBlend) {
-                seenBlend      = true;
-                out.routeBlend = true;
-            } else if (field == "thin=1" && route == TransparencyValidation::RouteToggle && !seenThin) {
-                seenThin      = true;
-                out.routeThin = true;
-            } else if (field == "routed=1" && route == TransparencyValidation::RouteToggle && !seenRouted) {
-                seenRouted      = true;
-                out.routeRouted = true;
-            } else if (field == "strip=1" && route == TransparencyValidation::RouteToggle && !out.routeStrip) {
-                out.routeStrip = true; // F16 R7 (second review, finding 1): alone (checked after the loop)
-            } else if (field == "solo=1" && route == TransparencyValidation::RouteToggle && !out.routeSolo) {
-                out.routeSolo = true; // F16 R7 (third review, finding 1): without /routed=1 or /strip=1 (checked after the loop)
-            } else if (field == "late=1" && route == TransparencyValidation::RouteToggle && !out.routeLate) {
-                out.routeLate = true; // F16 R7 (second closing review, item 1): alone or with /declared=1 (checked after the loop)
-            } else if (field == "declared=1" && route == TransparencyValidation::RouteToggle && !out.routeLateDeclared) {
-                out.routeLateDeclared = true; // F16 R7 (second closing review, item 1): with /late=1 (checked after the loop)
-            } else if (field.starts_with("hold=") && route == TransparencyValidation::RouteToggle && out.routeHold.empty()) {
-                // F16 R7 residual review: alone (checked after the loop); the value is one of the kinds, kept as a literal
-                // R7 residual review items 1-3: sheen, tt, nb-spawn, nb-rebuild; N1: nb-glass; final review 2: nb-liquid-rebuild.
-                // F16.46 (WP UNION): tt-new, shrink; review round 2 (D2): trans-new.
-                static constexpr std::array<std::string_view, 17> kHold{"trans", "liquid", "thick", "spawn", "own", "move", "rebuild",
-                                                                        "sheen", "tt", "nb-spawn", "nb-rebuild", "sheen-new", "nb-glass",
-                                                                        "nb-liquid-rebuild", "tt-new", "shrink", "trans-new"};
-                const auto kind = std::find(kHold.begin(), kHold.end(), field.substr(5));
-                if (kind == kHold.end()) return out;
-                out.routeHold = *kind;
-            } else {
-                if (field != "mirror=1" || seenMirror || (route != TransparencyValidation::RouteGlass && route != TransparencyValidation::RouteTwinBlend))
-                    return out;
-                seenMirror = true;
-                out.mirror = true;
-            }
-            if (routeNext == std::string_view::npos) break;
-            routeRest = routeRest.substr(routeNext + 1);
-        }
-        if (out.routeStrip && (out.routeRouted || out.routeBlend || out.routeThin)) return out; // /strip=1 changes the toggle: alone
-        // /solo=1: the pane is the only routed instance -- with /blend=1 from the load; without it (F16 R7 third closing review, item 4)
-        // the pane starts opaque, a BLEND-only load (the slab and the sphere blended, featureless) whose first toggle routes the pane.
-        if (out.routeSolo && (out.routeRouted || out.routeStrip)) return out;
-        if (out.routeLate && (out.routeSolo || out.routeBlend || out.routeRouted || out.routeStrip || out.routeThin)) return out; // /late=1: alone
-        if (out.routeLateDeclared && !out.routeLate) return out;           // /declared=1: the reference of /late=1
-        if (!out.routeHold.empty() && (out.routeSolo || out.routeBlend || out.routeRouted || out.routeStrip || out.routeThin || out.routeLate))
-            return out; // F16 R7 residual: /hold=K alone
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view litBase = litStable(base); !litBase.empty()) {
-        // F16 ticket 14a: the lit rigs take `/bg=1` (lit-grid-half only) and nothing else; ticket 14b: lit-textured-alpha1 takes
-        // `/tt-twin=1`, `/tt-plain=1`, `/xf-candidate=1` or `/xf-twin=1` (one field, once).
-        out.base = litBase;
-        if (slash != std::string_view::npos) {
-            const std::string_view field = scenario.substr(slash + 1);
-            const bool textured = litBase == "lit-textured-alpha1";
-            if (field == "bg=1" && litBase == "lit-grid-half") out.bg = true;
-            else if (field == "tt-twin=1" && textured) out.ttTwin = true;
-            else if (field == "tt-plain=1" && textured) out.ttPlain = true;
-            else if (field == "xf-candidate=1" && textured) out.xfCandidate = true;
-            else if (field == "xf-twin=1" && textured) out.xfTwin = true;
-            else return out;
-        }
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view shadowBase = litShadowStable(base); !shadowBase.empty()) {
-        // F16 ticket 15a: the lit-shadow rigs take `/bg=1` (lit-shadow-half only) and nothing else.
-        out.base = shadowBase;
-        if (slash != std::string_view::npos) {
-            if (scenario.substr(slash + 1) == "bg=1" && shadowBase == "lit-shadow-half") out.bg = true;
-            else return out;
-        }
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view roomBase = giRoomStable(base); !roomBase.empty()) {
-        // F16 ticket 16: the gi-room rigs take `/bg=1` (gi-room-half only) and nothing else.
-        out.base = roomBase;
-        if (slash != std::string_view::npos) {
-            if (scenario.substr(slash + 1) == "bg=1" && roomBase == "gi-room-half") out.bg = true;
-            else return out;
-        }
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view rasterBase = rasterStable(base); !rasterBase.empty()) {
-        // F16 ticket 25b: the raster rigs take `/mirror=1` (any), `/bg=1` (ras-budget-pane only, not with mirror) and `/untinted=1`
-        // (ras-thin-smooth only), each at most once, in any order.  F16 ticket 27 (grazing): `/grazing=1` (ras-thin-smooth only), same rule.
-        out.base = rasterBase;
-        bool seenMirror = false, seenBg = false, seenUntinted = false;
-        bool seenGrazing = false; // F16 ticket 27 (grazing)
-        bool seenBack = false; // F16 ticket 26 (brief 26a1)
-        bool seenThickness = false; // F16 ticket 27
-        bool seenLiquid = false; // F16 ticket 28
-        bool seenDispersion = false; // F16 ticket 29
-        std::string_view rasterRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
-        while (slash != std::string_view::npos) {
-            const size_t rasterNext = rasterRest.find('/');
-            const std::string_view field = rasterRest.substr(0, rasterNext);
-            if (field == "mirror=1") {
-                if (seenMirror) return out;
-                seenMirror = true;
-                out.mirror = true;
-            } else if (field == "bg=1" && rasterBase == TransparencyValidation::RasterBudgetPane) {
-                if (seenBg) return out;
-                seenBg = true;
-                out.bg = true;
-            } else if (field == "untinted=1" && rasterBase == TransparencyValidation::RasterThinSmooth) {
-                if (seenUntinted) return out;
-                seenUntinted = true;
-                out.untinted = true;
-            } else if (field == "grazing=1" && rasterBase == TransparencyValidation::RasterThinSmooth) { // F16 ticket 27 (grazing)
-                if (seenGrazing) return out;
-                seenGrazing = true;
-                out.grazing = true;
-            } else if (field == "back=1" && rasterBase == TransparencyValidation::RasterThinOverlap) { // F16 ticket 26 (brief 26a1)
-                if (seenBack) return out;
-                seenBack = true;
-                out.back = true;
-            } else if (field == "thickness=0.05" && rasterBase == TransparencyValidation::RasterBudgetPane) { // F16 ticket 27
-                if (seenThickness) return out;
-                seenThickness = true;
-                out.budgetThickness = true;
-            } else if (field == "liquid=1" && rasterBase == TransparencyValidation::RasterBudgetPane) { // F16 ticket 28
-                if (seenLiquid) return out;
-                seenLiquid = true;
-                out.budgetLiquid = true;
-            } else if (field == "dispersion=1" && rasterBase == TransparencyValidation::RasterBudgetPane) { // F16 ticket 29
-                if (seenDispersion) return out;
-                seenDispersion = true;
-                out.budgetDispersion = true;
-            } else {
-                return out;
-            }
-            if (rasterNext == std::string_view::npos) break;
-            rasterRest = rasterRest.substr(rasterNext + 1);
-        }
-        if (out.mirror && out.bg) return out; // no glass to mirror
-        if (out.mirror && out.back) return out; // F16 ticket 26 (brief 26a1): /back=1 has no ras-p0 to mirror
-        if (out.budgetThickness && out.bg) return out; // F16 ticket 27: no glass to thicken
-        if (out.budgetLiquid && (out.bg || out.budgetThickness)) return out; // F16 ticket 28: no glass to make liquid, or two volume blocks
-        if (out.budgetDispersion && !out.budgetThickness) return out; // F16 ticket 29: dispersion needs /thickness=0.05's volume block
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view volumeBase = rasterVolumeStable(base); !volumeBase.empty()) {
-        // F16 ticket 27: ras-volume-slab takes `/double-sided=1` and `/mirror=1`, ras-absorption takes `/clear=1`, each at most once, in any order.
-        out.base = volumeBase;
-        const bool slab = volumeBase == TransparencyValidation::RasterVolumeSlab;
-        bool seenDoubleSided = false, seenVolumeMirror = false, seenClear = false;
-        std::string_view volumeRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
-        while (slash != std::string_view::npos) {
-            const size_t volumeNext = volumeRest.find('/');
-            const std::string_view field = volumeRest.substr(0, volumeNext);
-            if (field == "double-sided=1" && slab) {
-                if (seenDoubleSided) return out;
-                seenDoubleSided = true;
-                out.volumeDoubleSided = true;
-            } else if (field == "mirror=1" && slab) {
-                if (seenVolumeMirror) return out;
-                seenVolumeMirror = true;
-                out.mirror = true;
-            } else if (field == "clear=1" && !slab) {
-                if (seenClear) return out;
-                seenClear = true;
-                out.absorptionClear = true;
-            } else {
-                return out;
-            }
-            if (volumeNext == std::string_view::npos) break;
-            volumeRest = volumeRest.substr(volumeNext + 1);
-        }
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view exitBase = rasterExitStable(base); !exitBase.empty()) {
-        // F16 ticket 27b: ras-foreground takes `/mirror=1` or `/emitter=1`, ras-volume-toggle `/state=opaque|blend|absent` (one field, once:
-        // the whole rest after the first `/`; the state is stableState's literal), ras-offscreen no field.
-        out.base = exitBase;
-        if (slash != std::string_view::npos) {
-            const std::string_view field      = scenario.substr(slash + 1);
-            const bool             foreground = exitBase == TransparencyValidation::RasterForeground;
-            const bool             toggle     = exitBase == TransparencyValidation::RasterVolumeToggle && field.rfind("state=", 0) == 0;
-            const std::string_view state      = toggle ? stableState(field.substr(6)) : std::string_view{};
-            if (foreground && field == "mirror=1") out.mirror = true;
-            else if (foreground && field == "emitter=1") out.emitter = true;
-            else if (foreground && field == "emitter=soft") out.emitter = out.emitterSoft = true;
-            else if (!state.empty()) out.toggleState = state;
-            else return out;
-        }
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view liquidBase = rasterLiquidStable(base); !liquidBase.empty()) {
-        // F16 ticket 28: ras-liquid-flat-bed takes `/hint=0` or `/mirror=1` (one field, once, never both: the whole rest after the first `/`
-        // must equal one of them).  F16 ticket 29: `/dispersion=20` alone or with `/hint=0` (either order), never with `/mirror=1`.
-        out.base = liquidBase;
-        if (slash != std::string_view::npos) {
-            const std::string_view field = scenario.substr(slash + 1);
-            if (field == "hint=0") out.liquidHintZero = true;
-            else if (field == "mirror=1") out.mirror = true;
-            else if (field == "dispersion=20") out.liquidDispersion = true; // F16 ticket 29
-            else if (field == "hint=0/dispersion=20" || field == "dispersion=20/hint=0") { // F16 ticket 29
-                out.liquidHintZero   = true;
-                out.liquidDispersion = true;
-            }
-            else return out;
-        }
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view dispersionBase = rasterDispersionStable(base); !dispersionBase.empty()) {
-        // F16 ticket 29: ras-dispersion takes `/dispersion=0` and `/mirror=1`, each at most once, in any order.
-        out.base = dispersionBase;
-        bool seenZero = false, seenDispersionMirror = false;
-        std::string_view dispersionRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
-        while (slash != std::string_view::npos) {
-            const size_t dispersionNext = dispersionRest.find('/');
-            const std::string_view field = dispersionRest.substr(0, dispersionNext);
-            if (field == "dispersion=0") {
-                if (seenZero) return out;
-                seenZero = true;
-                out.dispersionZero = true;
-            } else if (field == "mirror=1") {
-                if (seenDispersionMirror) return out;
-                seenDispersionMirror = true;
-                out.mirror = true;
-            } else {
-                return out;
-            }
-            if (dispersionNext == std::string_view::npos) break;
-            dispersionRest = dispersionRest.substr(dispersionNext + 1);
-        }
-        out.ok = true;
-        return out;
-    }
-    if (base == TransparencyValidation::PartialRenderRig) {
-        // F16 ticket 12: oit-partial-render takes `/bursts=0`, `/no-far=1` or `/over=1` (at most one of them) and `/bg=1`, each once.
-        out.base = TransparencyValidation::PartialRenderRig;
-        bool seenVariant = false, seenBg = false;
-        bool seenParticles = false; // F16 ticket 33b: `/particles=1`, at most once, with any other field
-        std::string_view partialRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
-        while (slash != std::string_view::npos) {
-            const size_t partialNext = partialRest.find('/');
-            const std::string_view field = partialRest.substr(0, partialNext);
-            if (field == "bg=1") {
-                if (seenBg) return out;
-                seenBg = true;
-                out.bg = true;
-            } else if (field == "bursts=0" || field == "no-far=1" || field == "over=1") {
-                if (seenVariant) return out;
-                seenVariant = true;
-                out.partial = field == "bursts=0" ? PartialVariant::NoBursts : field == "no-far=1" ? PartialVariant::NoFar : PartialVariant::Over;
-            } else if (field == "particles=1") { // F16 ticket 33b
-                if (seenParticles) return out;
-                seenParticles = true;
-                out.partialParticles = true;
-            } else {
-                return out;
-            }
-            if (partialNext == std::string_view::npos) break;
-            partialRest = partialRest.substr(partialNext + 1);
-        }
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view costBase = costStable(base); !costBase.empty()) {
-        // F16 ticket 45: the cost rigs take `/bg=1` (any), `/env=0` (cost-quad64), `/volume=1` (cost-glass-pane) and `/n=1048576`
-        // (cost-particles), each at most once, in any order; `/volume=1` and `/n=1048576` are refused with `/bg=1`.
-        out.base = costBase;
-        bool seenBg = false, seenEnv = false, seenVolume = false, seenCount = false;
-        std::string_view costRest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
-        while (slash != std::string_view::npos) {
-            const size_t costNext = costRest.find('/');
-            const std::string_view field = costRest.substr(0, costNext);
-            const bool bgField     = field == "bg=1" && !seenBg;
-            const bool envField    = field == "env=0" && costBase == TransparencyValidation::CostQuad64 && !seenEnv;
-            const bool volumeField = field == "volume=1" && costBase == TransparencyValidation::CostGlassPane && !seenVolume;
-            const bool countField  = field == "n=1048576" && costBase == TransparencyValidation::CostParticles && !seenCount;
-            if (!bgField && !envField && !volumeField && !countField) return out;
-            seenBg = seenBg || bgField;
-            seenEnv = seenEnv || envField;
-            seenVolume = seenVolume || volumeField;
-            seenCount = seenCount || countField;
-            if (costNext == std::string_view::npos) break;
-            costRest = costRest.substr(costNext + 1);
-        }
-        if (seenBg && (seenVolume || seenCount)) return out;
-        out.bg = seenBg;
-        out.costEnv0 = seenEnv;
-        out.costVolume = seenVolume;
-        out.costBigPool = seenCount;
-        out.ok = true;
-        return out;
-    }
-    if (base == TransparencyValidation::ActivationToggle || base == TransparencyValidation::TinyQuad) {
-        // F16 ticket 22: at most ONE field: declared=1 and state=opaque|blend|absent (activation-toggle), bg=1 (tiny-quad); F16 closure
-        // (OIT5, second review 1(e)): grow=1 (activation-toggle).
-        const bool toggle = base == TransparencyValidation::ActivationToggle;
-        out.activation    = toggle ? TransparencyValidation::ActivationToggle : TransparencyValidation::TinyQuad;
-        out.base          = out.activation;
-        if (slash == std::string_view::npos) {
-            out.ok = true;
-            return out;
-        }
-        const std::string_view field = scenario.substr(slash + 1);
-        if (toggle && field == "declared=1") out.declared = true;
-        else if (toggle && field == "grow=1") out.activationGrow = true;
-        else if (toggle && field.rfind("state=", 0) == 0) {
-            out.state = stableState(field.substr(6));
-            if (out.state.empty()) return out;
-        } else if (!toggle && field == "bg=1") out.bg = true;
-        else return out;
-        out.ok = true;
-        return out;
-    }
-    if (const std::string_view cullBase = cullStable(base); !cullBase.empty()) {
-        // F16 ticket 19: at most ONE field: bg=1, toggle=1 or q5-single=1 (cull-classes), bg=1 (cull-mixed-overflow), normal-tex=1 (cull-lit-*).
-        out.base = cullBase;
-        if (slash == std::string_view::npos) {
-            out.ok = true;
-            return out;
-        }
-        const std::string_view field = scenario.substr(slash + 1);
-        const bool classes = cullBase == TransparencyValidation::CullClasses;
-        const bool mixed   = cullBase == TransparencyValidation::CullMixedOverflow;
-        if (field == "bg=1" && (classes || mixed)) out.bg = true;
-        else if (field == "toggle=1" && classes) out.cullToggle = true;
-        else if (field == "q5-single=1" && classes) out.cullQ5Single = true;
-        else if (field == "normal-tex=1" && !classes && !mixed) out.cullNormalTex = true;
-        else return out;
-        out.ok = true;
-        return out;
-    }
-    if (std::find(kAll.begin(), kAll.end(), base) == kAll.end()) return out;
-    for (std::string_view name : kAll)
-        if (name == base) out.base = name; // the stable view
-    bool seenOrder = false, seenDup = false, seenBg = false, seenLight = false;
-    bool seenCount = false; // F16 ticket 11: /n=N
-    std::string_view rest = slash == std::string_view::npos ? std::string_view{} : scenario.substr(slash + 1);
-    while (slash != std::string_view::npos) {
-        const size_t next = rest.find('/');
-        const std::string_view field = rest.substr(0, next);
-        const size_t eq = field.find('=');
-        if (eq == std::string_view::npos || eq == 0) return out;
-        const std::string_view key = field.substr(0, eq), value = field.substr(eq + 1);
-        if (key == "order") {
-            if (seenOrder || (base != "oit-quads" && base != "oit-absorbers")) return out;
-            seenOrder = true;
-            if (value == "sorted") out.quadOrder = TransparencyScenarioSpec::QuadOrder::Sorted;
-            else if (value == "front") out.quadOrder = TransparencyScenarioSpec::QuadOrder::Front;
-            else return out;
-        } else if (key == "dup" || key == "bg" || key == "light") {
-            bool& seen = key == "dup" ? seenDup : key == "bg" ? seenBg : seenLight;
-            bool& flag = key == "dup" ? out.dup : key == "bg" ? out.bg : out.light;
-            if (seen || value != "1") return out;
-            if ((key == "dup" && !isPlaneRig(base)) || (key == "light" && !isLitRig(base))) return out;
-            seen = true;
-            flag = true;
-        } else if (key == "n") { // F16 ticket 11: N lattice quads on oit-quads (the sort limit and its cost)
-            if (seenCount || base != "oit-quads" || !parseQuadCount(value, out.latticeQuads)) return out;
-            seenCount = true;
-        } else {
-            return out;
-        }
-        if (next == std::string_view::npos) break;
-        rest = rest.substr(next + 1);
-    }
-    if (out.light && (out.dup || seenOrder)) return out; // the lit variant takes neither a duplicated plane nor a quad order
-    if (seenCount && seenOrder) return out; // F16 ticket 11: /n=N rigs keep the generated order
-    out.ok = true;
-    return out;
-}
-
-std::string_view stableBase(std::string_view base) {
-    if (base == TransparencyValidation::PyramidRig) return TransparencyValidation::PyramidRig;
-    if (base == TransparencyValidation::PaneRoom) return TransparencyValidation::PaneRoom; // F16 ticket 20a
-    if (base == TransparencyValidation::ClipBlendOrbit) return TransparencyValidation::ClipBlendOrbit; // F16 ticket 20b
-    if (base == TransparencyValidation::ClipGlassOrbit) return TransparencyValidation::ClipGlassOrbit; // F16 ticket 26b
-    if (const std::string_view fog = fogStable(base); !fog.empty()) return fog; // F16 ticket 17 (brief 17b)
-    if (const std::string_view route = routeStable(base); !route.empty()) return route; // F16 ticket 24
-    if (const std::string_view lit = litStable(base); !lit.empty()) return lit; // F16 ticket 14a
-    if (const std::string_view shadow = litShadowStable(base); !shadow.empty()) return shadow; // F16 ticket 15a
-    if (const std::string_view room = giRoomStable(base); !room.empty()) return room; // F16 ticket 16
-    if (const std::string_view raster = rasterStable(base); !raster.empty()) return raster; // F16 ticket 25b
-    if (const std::string_view volume = rasterVolumeStable(base); !volume.empty()) return volume; // F16 ticket 27
-    if (const std::string_view exitRig = rasterExitStable(base); !exitRig.empty()) return exitRig; // F16 ticket 27b
-    if (const std::string_view liquidRig = rasterLiquidStable(base); !liquidRig.empty()) return liquidRig; // F16 ticket 28
-    if (const std::string_view dispersionRig = rasterDispersionStable(base); !dispersionRig.empty()) return dispersionRig; // F16 ticket 29
-    if (base == TransparencyValidation::PartialRenderRig) return TransparencyValidation::PartialRenderRig; // F16 ticket 12
-    if (const std::string_view cost = costStable(base); !cost.empty()) return cost; // F16 ticket 45
-    if (base == TransparencyValidation::ActivationToggle) return TransparencyValidation::ActivationToggle; // F16 ticket 22
-    if (base == TransparencyValidation::TinyQuad) return TransparencyValidation::TinyQuad;
-    if (const std::string_view cull = cullStable(base); !cull.empty()) return cull; // F16 ticket 19
-    for (std::string_view name : kAll)
-        if (name == base) return name;
-    return kAll[0];
-}
-
 u32 planeCountOf(std::string_view base) {
     if (base == "oit-planes-1") return 1;
     if (base == "oit-planes-2") return 2;
@@ -788,6 +208,304 @@ u32 planeCountOf(std::string_view base) {
     if (base == "oit-planes-6") return 6;
     if (base == "oit-planes-8") return 8;
     return 0;
+}
+
+// Calls `take` for each '/'-separated field after the rig name; false as soon as one is refused (an empty field included).
+template <typename Take>
+bool takeFields(std::string_view scenario, Take&& take) {
+    for (size_t slash = scenario.find('/'); slash != std::string_view::npos;) {
+        const size_t next = scenario.find('/', slash + 1);
+        if (!take(scenario.substr(slash + 1, next - slash - 1))) return false;
+        slash = next;
+    }
+    return true;
+}
+
+// `name[/key=value...]` resolved to its specification; no value for an unknown name or a refused field.
+std::optional<TransparencyScenarioSpec> parseScenario(std::string_view scenario) {
+    using T    = TransparencyValidation;
+    using Spec = TransparencyScenarioSpec;
+    const size_t           slash = scenario.find('/');
+    const std::string_view base  = scenario.substr(0, slash);
+    const bool             bare  = slash == std::string_view::npos;
+    const std::string_view rest  = bare ? std::string_view{} : scenario.substr(slash + 1); // for the rigs that take one field
+    Spec s;
+    s.name = scenario;
+    // A rig that takes nothing, or `field` alone when `allowed`.
+    const auto optionalFlag = [&](std::string_view field, bool& flag, bool allowed) {
+        flag = !bare;
+        return bare || (allowed && rest == field);
+    };
+
+    if (base == kTestEnvironmentRig) {
+        if (!g_testEnvironment || !bare) return std::nullopt;
+        s.base        = kAll[0];
+        s.environment = g_testEnvironmentRadiance;
+        return s;
+    }
+    if (base == T::PyramidRig) {
+        if (!bare) return std::nullopt;
+        s.base           = T::PyramidRig;
+        s.pyramidChecker = true;
+        return s;
+    }
+    if (base == T::PaneRoom) {
+        if (!optionalFlag("bg=1", s.bg, true)) return std::nullopt;
+        s.base     = T::PaneRoom;
+        s.paneRoom = true;
+        return s;
+    }
+    if (base == T::ClipBlendOrbit || base == T::ClipGlassOrbit) { // pane-room's room and lights under an orbit camera
+        if (!bare) return std::nullopt;
+        s.clipGlass = base == T::ClipGlassOrbit;
+        s.base      = s.clipGlass ? T::ClipGlassOrbit : T::ClipBlendOrbit;
+        s.paneRoom  = true;
+        s.clipOrbit = true;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kFogPane); !rig.empty()) {
+        if (!optionalFlag("opaque=1", s.fogOpaque, rig == "fog-pane-400")) return std::nullopt;
+        s.base = s.fog = rig;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kRoute); !rig.empty()) {
+        const bool fields = takeFields(scenario, [&](std::string_view field) {
+            if (field == "mirror=1") return (rig == T::RouteGlass || rig == T::RouteTwinBlend) && !std::exchange(s.mirror, true);
+            if (rig != T::RouteToggle) return false;
+            // /routed=1: the slab and the sphere blended and the cells lit, so the pane is the last featured material that can
+            // reach the visibility buffer.  /blend=1: the pane blended at the load.  /thin=1: a thin subsurface lobe on it.
+            if (field == "routed=1") return !std::exchange(s.routeRouted, true);
+            if (field == "blend=1") return !std::exchange(s.routeBlend, true);
+            if (field == "thin=1") return !std::exchange(s.routeThin, true);
+            if (field == "strip=1") return !std::exchange(s.routeStrip, true);
+            if (field == "solo=1") return !std::exchange(s.routeSolo, true);
+            if (field == "late=1") return !std::exchange(s.routeLate, true);
+            if (field == "declared=1") return !std::exchange(s.routeLateDeclared, true);
+            if (!field.starts_with("hold=") || !s.routeHold.empty()) return false;
+            s.routeHold = stableName(field.substr(5), kRouteHold);
+            return !s.routeHold.empty();
+        });
+        const bool toggled = s.routeRouted || s.routeBlend || s.routeThin;
+        if (!fields || (s.routeStrip && toggled) ||                    // /strip=1 changes the toggle
+            (s.routeSolo && (s.routeRouted || s.routeStrip)) ||        // /solo=1: the pane is the only routed instance
+            (s.routeLate && (toggled || s.routeStrip || s.routeSolo)) || // /late=1 replaces the toggle
+            (s.routeLateDeclared && !s.routeLate) ||                   // /declared=1: the reference of /late=1
+            (!s.routeHold.empty() && (toggled || s.routeStrip || s.routeSolo || s.routeLate)))
+            return std::nullopt;
+        s.base = s.route = rig;
+        s.environment    = T::RouteEnvironment;
+        if (rig == T::RouteToggle) s.toggleTarget = T::RouteToggleTarget;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kLit); !rig.empty()) {
+        if (!optionalFlag("bg=1", s.bg, rig == "lit-grid-half")) return std::nullopt;
+        s.base      = rig;
+        s.lit       = rig.starts_with("lit-grid-") ? Spec::Lit::Grid : Spec::Lit::Limit;
+        s.litBlend  = rig != "lit-grid-opaque";
+        s.litAlpha  = rig == "lit-grid-half" ? 0.5f : 1.0f;
+        s.litLights = rig == "lit-limit-12" ? 12 : rig == "lit-limit-8ref" ? 8 : rig == "lit-limit-7ref" ? 7 : 0;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kLitVariants); !rig.empty()) { // grid rigs with other materials
+        if (!bare) {
+            if (rig != "lit-textured-alpha1") return std::nullopt;
+            if (rest == "tt-twin=1") s.litTtTwin = true;
+            else if (rest == "tt-plain=1") s.litTtPlain = true;
+            else if (rest == "xf-candidate=1") s.litXfCandidate = true;
+            else if (rest == "xf-twin=1") s.litXfTwin = true;
+            else return std::nullopt;
+        }
+        s.base         = rig;
+        s.lit          = Spec::Lit::Grid;
+        s.litBlend     = rig.ends_with("-alpha1");
+        s.litMaterials = rig.starts_with("lit-features-") ? Spec::LitMaterials::Features : Spec::LitMaterials::Textured;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kLitShadow); !rig.empty()) {
+        if (!optionalFlag("bg=1", s.bg, rig == "lit-shadow-half")) return std::nullopt;
+        s.base     = rig;
+        s.lit      = Spec::Lit::Shadow;
+        s.litBlend = rig != "lit-shadow-opaque";
+        s.litAlpha = rig == "lit-shadow-half" ? 0.5f : 1.0f;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kGiRoom); !rig.empty()) {
+        if (!optionalFlag("bg=1", s.bg, rig == "gi-room-half")) return std::nullopt;
+        s.base     = rig;
+        s.lit      = Spec::Lit::GiRoom;
+        s.litBlend = rig != "gi-room-opaque";
+        s.litAlpha = rig == "gi-room-half" ? 0.5f : 1.0f;
+        return s;
+    }
+    if (const std::string_view rig = base == T::RasterThinOverlap ? T::RasterThinOverlap : stableName(base, kRaster); !rig.empty()) {
+        const bool budget = rig == T::RasterBudgetPane, smooth = rig == T::RasterThinSmooth;
+        const bool fields = takeFields(scenario, [&](std::string_view field) {
+            if (field == "mirror=1") return !std::exchange(s.mirror, true);
+            if (field == "bg=1") return budget && !std::exchange(s.bg, true);
+            if (field == "untinted=1") return smooth && !std::exchange(s.untinted, true);
+            if (field == "grazing=1") return smooth && !std::exchange(s.grazing, true);
+            if (field == "back=1") return rig == T::RasterThinOverlap && !std::exchange(s.rasterBack, true);
+            if (field == "liquid=1") return budget && !std::exchange(s.budgetLiquid, true);
+            if (field == "thickness=0.05") return budget && std::exchange(s.budgetThickness, T::RasterBudgetThickness) == 0.0f;
+            if (field == "dispersion=1") return budget && std::exchange(s.budgetDispersion, T::BudgetDispersion) == 0.0f;
+            return false;
+        });
+        const bool thick = s.budgetThickness > 0.0f;
+        if (!fields || (s.mirror && (s.bg || s.rasterBack)) ||   // no glass, or no ras-p0, to mirror
+            (s.bg && (thick || s.budgetLiquid)) ||               // no glass to thicken or to make liquid
+            (s.budgetLiquid && thick) ||                         // two volume blocks
+            (s.budgetDispersion > 0.0f && !thick))               // dispersion needs the volume block
+            return std::nullopt;
+        s.base = s.raster = rig;
+        s.environment     = T::RasterEnvironment;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kRasterVolume); !rig.empty()) {
+        const bool slab   = rig == T::RasterVolumeSlab;
+        const bool fields = takeFields(scenario, [&](std::string_view field) {
+            if (field == "double-sided=1") return slab && !std::exchange(s.volumeDoubleSided, true);
+            if (field == "mirror=1") return slab && !std::exchange(s.mirror, true);
+            if (field == "clear=1") return !slab && !std::exchange(s.absorptionClear, true);
+            return false;
+        });
+        if (!fields) return std::nullopt;
+        s.base = s.rasterVolume = rig;
+        s.environment           = slab ? T::RasterEnvironment : 0.0f;
+        return s;
+    }
+    if (const std::string_view rig = base == T::RasterVolumeToggle ? T::RasterVolumeToggle : stableName(base, kRasterExit); !rig.empty()) {
+        if (!bare) {
+            const bool foreground = rig == T::RasterForeground;
+            if (foreground && rest == "mirror=1") s.mirror = true;
+            else if (foreground && rest == "emitter=1") s.rasterEmitter = true;
+            else if (foreground && rest == "emitter=soft") s.rasterEmitter = s.rasterEmitterSoft = true;
+            else if (rig == T::RasterVolumeToggle && rest.starts_with("state=")) s.toggleState = stableName(rest.substr(6), kState);
+            if (!s.mirror && !s.rasterEmitter && s.toggleState.empty()) return std::nullopt;
+        }
+        s.base = s.rasterExit = rig;
+        s.environment         = T::RasterEnvironment;
+        if (rig == T::RasterVolumeToggle && bare) s.toggleTarget = T::RasterVolumeToggleTarget;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kRasterLiquid); !rig.empty()) {
+        const bool fields = takeFields(scenario, [&](std::string_view field) {
+            if (field == "hint=0") return !std::exchange(s.liquidHintZero, true);
+            if (field == "mirror=1") return !std::exchange(s.mirror, true);
+            if (field == "dispersion=20") return std::exchange(s.liquidDispersion, T::LiquidDispersion) == 0.0f;
+            return false;
+        });
+        if (!fields || (s.mirror && (s.liquidHintZero || s.liquidDispersion > 0.0f))) return std::nullopt;
+        s.base = s.rasterLiquid = rig;
+        s.environment           = T::RasterEnvironment;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kRasterDispersion); !rig.empty()) {
+        s.dispersion0 = T::Dispersion0;
+        s.dispersion1 = T::Dispersion1;
+        const bool fields = takeFields(scenario, [&](std::string_view field) {
+            if (field == "mirror=1") return !std::exchange(s.mirror, true);
+            if (field != "dispersion=0" || s.dispersion0 == 0.0f) return false;
+            s.dispersion0 = s.dispersion1 = 0.0f;
+            return true;
+        });
+        if (!fields) return std::nullopt;
+        s.base = s.rasterVolume = rig; // built and framed by the volume rigs' code
+        s.environment           = T::RasterEnvironment;
+        return s;
+    }
+    if (base == T::PartialRenderRig) {
+        std::string_view variant; // at most one of bursts=0, no-far=1, over=1
+        const bool fields = takeFields(scenario, [&](std::string_view field) {
+            if (field == "bg=1") return !std::exchange(s.bg, true);
+            if (field == "particles=1") return !std::exchange(s.partialParticles, true);
+            if (!variant.empty() || (field != "bursts=0" && field != "no-far=1" && field != "over=1")) return false;
+            variant = field;
+            return true;
+        });
+        if (!fields) return std::nullopt;
+        s.base          = T::PartialRenderRig;
+        s.partialRender = true;
+        s.partialBursts = s.bg || variant == "bursts=0" ? 0u : variant == "over=1" ? T::BurstCount + 1u : T::BurstCount;
+        s.partialFar    = !s.bg && variant != "no-far=1";
+        s.partialNear   = !s.bg;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kCost); !rig.empty()) {
+        s.environment = T::CostEnvironment;
+        const bool fields = takeFields(scenario, [&](std::string_view field) {
+            if (field == "bg=1") return !std::exchange(s.bg, true);
+            if (field == "env=0") return rig == T::CostQuad64 && std::exchange(s.environment, 0.0f) != 0.0f;
+            if (field == "volume=1") return rig == T::CostGlassPane && !std::exchange(s.costVolume, true);
+            if (field == "n=1048576") return rig == T::CostParticles && !std::exchange(s.costBigPool, true);
+            return false;
+        });
+        if (!fields || (s.bg && (s.costVolume || s.costBigPool))) return std::nullopt;
+        s.base = s.cost = rig;
+        return s;
+    }
+    if (base == T::ActivationToggle || base == T::TinyQuad) {
+        const bool toggle = base == T::ActivationToggle;
+        s.base = s.activation = toggle ? T::ActivationToggle : T::TinyQuad;
+        if (!bare) {
+            if (toggle && rest == "declared=1") s.declared = true;
+            else if (toggle && rest == "grow=1") s.activationGrow = true;
+            else if (toggle && rest.starts_with("state=")) s.state = stableName(rest.substr(6), kState);
+            else if (!toggle && rest == "bg=1") s.bg = true;
+            if (!s.declared && !s.activationGrow && !s.bg && s.state.empty()) return std::nullopt;
+        }
+        if (toggle && s.state.empty()) s.toggleTarget = T::ActivationToggleTarget;
+        return s;
+    }
+    if (const std::string_view rig = stableName(base, kCull); !rig.empty()) {
+        const bool classes = rig == T::CullClasses, mixed = rig == T::CullMixedOverflow;
+        if (!bare) {
+            if (rest == "bg=1" && (classes || mixed)) s.bg = true;
+            else if (rest == "toggle=1" && classes) s.cullToggle = true;
+            else if (rest == "q5-single=1" && classes) s.cullQ5Single = true;
+            else if (rest == "normal-tex=1" && !classes && !mixed) s.cullNormalTex = true;
+            else return std::nullopt;
+        }
+        s.base         = rig;
+        s.cull         = classes ? Spec::Cull::Classes : mixed ? Spec::Cull::Mixed : Spec::Cull::Lit;
+        s.cullLitBlend = rig == T::CullLitAlpha1;
+        return s;
+    }
+
+    const std::string_view rig = stableName(base, kAll);
+    if (rig.empty()) return std::nullopt;
+    u32 lattice = 0; // the N of /n=N
+    const bool fields = takeFields(scenario, [&](std::string_view field) {
+        if (field == "bg=1") return !std::exchange(s.bg, true);
+        if (field == "dup=1") return isPlaneRig(rig) && !std::exchange(s.dup, true);
+        if (field == "light=1") return isLitRig(rig) && !std::exchange(s.light, true);
+        if (field.starts_with("n=")) return rig == "oit-quads" && lattice == 0 && parseQuadCount(field.substr(2), lattice);
+        if ((rig != "oit-quads" && rig != "oit-absorbers") || s.quadOrder != Spec::QuadOrder::Generated) return false;
+        if (field == "order=sorted") s.quadOrder = Spec::QuadOrder::Sorted;
+        else if (field == "order=front") s.quadOrder = Spec::QuadOrder::Front;
+        else return false;
+        return true;
+    });
+    const bool ordered = s.quadOrder != Spec::QuadOrder::Generated;
+    if (!fields || (s.light && (s.dup || ordered)) || (lattice != 0 && ordered)) return std::nullopt;
+    s.base     = rig;
+    s.planes   = planeCountOf(rig);
+    s.occluder = rig == "oit-occluded";
+    if (rig == "oit-quads") {
+        s.quads        = lattice != 0 ? lattice : T::QuadCount;
+        s.latticeQuads = lattice != 0;
+    } else if (rig == "oit-absorbers") {
+        s.quads     = T::QuadCount / 2;
+        s.absorbers = true;
+    }
+    s.planeHalfExtent = s.light ? T::LitPlaneHalfExtent : T::PlaneHalfExtent;
+    if (s.light) {
+        MaterialPointLight light;
+        light.position  = T::lightPosition();
+        light.intensity = T::LightIntensity;
+        light.range     = T::LightRange;
+        s.pointLights.push_back(light);
+    }
+    return s;
 }
 
 // One library material, authored as a description (F16 ticket 06, directive R5): unlit rigs are lowered onto the emission path by
@@ -1198,14 +916,13 @@ TransparencyValidation::ScopedTestEnvironment::~ScopedTestEnvironment() {
 bool TransparencyValidation::takeToggleEvent() { return std::exchange(toggleEvent_, false); }
 
 TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder order, u32 toggleEvery, u32 runUpdates)
-    : scenario_(std::move(scenario)), order_(order), toggleEvery_(toggleEvery), paneSchedule_(toggleEvery) {
-    if (!validScenario(scenario_)) throw std::invalid_argument("Unknown transparency validation scenario: " + scenario_);
-    name_ = "Transparency validation: " + scenario_;
-    if (toggleEvery_ > 0 && spec(scenario_).toggleTarget.empty())
-        throw std::invalid_argument("transparency toggling (--material-toggle-every) needs a rig with a toggle target: " + scenario_);
+    : spec_(spec(scenario)), order_(order), toggleEvery_(toggleEvery), paneSchedule_(toggleEvery) {
+    name_ = "Transparency validation: " + spec_.name;
+    if (toggleEvery_ > 0 && spec_.toggleTarget.empty())
+        throw std::invalid_argument("transparency toggling (--material-toggle-every) needs a rig with a toggle target: " + spec_.name);
     // F16 R7 residual review: the late schedule (the add at update N, at least one held update, the apply, the un-routing update) must fit
     // in the run, and an add still held when the run ends must still print ROUTE-LATE FAIL: the bound is clamped to the run.
-    if (toggleEvery_ > 0 && runUpdates > 0 && ((spec(scenario_).routeLate && !spec(scenario_).routeLateDeclared) || !spec(scenario_).routeHold.empty())) {
+    if (toggleEvery_ > 0 && runUpdates > 0 && ((spec_.routeLate && !spec_.routeLateDeclared) || !spec_.routeHold.empty())) {
         if (runUpdates < toggleEvery_ + 3u)
             throw std::invalid_argument("route-toggle/late=1 or /hold: the schedule (add at update " + std::to_string(toggleEvery_) +
                                         ", held, applied, un-routed) does not fit in " + std::to_string(runUpdates) + " updates");
@@ -1213,7 +930,7 @@ TransparencyValidation::TransparencyValidation(std::string scenario, OitOrder or
     }
 }
 
-bool TransparencyValidation::validScenario(std::string_view scenario) { return parse(scenario).ok; }
+bool TransparencyValidation::validScenario(std::string_view scenario) { return parseScenario(scenario).has_value(); }
 std::span<const std::string_view> TransparencyValidation::scenarios() { return kAll; }
 std::span<const std::string_view> TransparencyValidation::litScenarios() { return kLit; }
 std::span<const std::string_view> TransparencyValidation::litVariantScenarios() { return kLitVariants; }
@@ -1285,168 +1002,20 @@ void TransparencyValidation::clipOrbitCamera(double t, glm::vec3& position, glm:
 }
 
 TransparencyScenarioSpec TransparencyValidation::spec(std::string_view scenario) {
-    const Parsed p = parse(scenario);
-    if (!p.ok) throw std::invalid_argument("Unknown transparency validation scenario: " + std::string(scenario));
-    TransparencyScenarioSpec s;
-    s.name = std::string(scenario);
-    s.base = stableBase(p.base);
-    s.dup = p.dup;
-    s.bg = p.bg;
-    s.light = p.light;
-    s.pyramidChecker = p.base == PyramidRig;
-    s.paneRoom = p.base == PaneRoom; // F16 ticket 20a
-    s.clipOrbit = p.base == ClipBlendOrbit; // F16 ticket 20b
-    if (s.clipOrbit) s.paneRoom = true; // F16 ticket 20b: pane-room's room and lights
-    s.clipGlass = p.base == ClipGlassOrbit; // F16 ticket 26b
-    if (s.clipGlass) { // F16 ticket 26b: clip-blend-orbit's room, lights and orbit camera
-        s.clipOrbit = true;
-        s.paneRoom  = true;
-    }
-    if (const std::string_view fog = fogStable(p.base); !fog.empty()) { // F16 ticket 17 (brief 17b)
-        s.fog = fog;
-        s.fogOpaque = p.fogOpaque;
-    }
-    s.quadOrder = p.quadOrder;
-    s.planes = planeCountOf(p.base);
-    s.occluder = p.base == "oit-occluded";
-    if (p.base == "oit-quads") s.quads = QuadCount;
-    if (p.latticeQuads != 0) { // F16 ticket 11
-        s.quads = p.latticeQuads;
-        s.latticeQuads = true;
-    }
-    if (p.base == "oit-absorbers") {
-        s.quads = QuadCount / 2;
-        s.absorbers = true;
-    }
-    s.planeHalfExtent = p.light ? LitPlaneHalfExtent : PlaneHalfExtent;
-    s.environment = scenario == kTestEnvironmentRig ? g_testEnvironmentRadiance : 0.0f;
-    if (const std::string_view route = routeStable(p.base); !route.empty()) { // F16 ticket 24
-        s.route       = route;
-        s.mirror      = p.mirror;
-        s.routeRouted = p.routeRouted; // F16 R7
-        s.routeBlend  = p.routeBlend;
-        s.routeThin   = p.routeThin;
-        s.routeStrip  = p.routeStrip; // F16 R7 (second review)
-        s.routeSolo   = p.routeSolo;  // F16 R7 (third review)
-        s.routeLate         = p.routeLate; // F16 R7 (second closing review)
-        s.routeLateDeclared = p.routeLateDeclared;
-        s.routeHold = p.routeHold; // F16 R7 residual review
-        s.environment = RouteEnvironment;
-        if (route == RouteToggle) s.toggleTarget = RouteToggleTarget;
-    }
-    if (!litStable(p.base).empty()) { // F16 ticket 14a
-        const bool grid = p.base.rfind("lit-grid-", 0) == 0;
-        s.lit      = grid ? TransparencyScenarioSpec::Lit::Grid : TransparencyScenarioSpec::Lit::Limit;
-        s.litBlend = p.base != "lit-grid-opaque";
-        s.litAlpha = p.base == "lit-grid-half" ? 0.5f : 1.0f;
-        if (p.base == "lit-limit-12") s.litLights = 12;
-        if (p.base == "lit-limit-8ref") s.litLights = 8;
-        if (p.base == "lit-limit-7ref") s.litLights = 7;
-    }
-    if (!litShadowStable(p.base).empty()) { // F16 ticket 15a
-        s.lit      = TransparencyScenarioSpec::Lit::Shadow;
-        s.litBlend = p.base != "lit-shadow-opaque";
-        s.litAlpha = p.base == "lit-shadow-half" ? 0.5f : 1.0f;
-    }
-    if (!giRoomStable(p.base).empty()) { // F16 ticket 16
-        s.lit      = TransparencyScenarioSpec::Lit::GiRoom;
-        s.litBlend = p.base != "gi-room-opaque";
-        s.litAlpha = p.base == "gi-room-half" ? 0.5f : 1.0f;
-    }
-    if (!rasterStable(p.base).empty()) { // F16 ticket 25b
-        s.raster      = stableBase(p.base);
-        s.mirror      = p.mirror;
-        s.bg          = p.bg;
-        s.untinted    = p.untinted;
-        s.grazing     = p.grazing; // F16 ticket 27 (grazing)
-        s.rasterBack  = p.back; // F16 ticket 26 (brief 26a1)
-        s.budgetThickness = p.budgetThickness ? RasterBudgetThickness : 0.0f; // F16 ticket 27
-        s.budgetLiquid = p.budgetLiquid; // F16 ticket 28
-        s.budgetDispersion = p.budgetDispersion ? BudgetDispersion : 0.0f; // F16 ticket 29
-        s.environment = RasterEnvironment;
-    }
-    if (!rasterVolumeStable(p.base).empty()) { // F16 ticket 27
-        s.rasterVolume      = stableBase(p.base);
-        s.mirror            = p.mirror;
-        s.volumeDoubleSided = p.volumeDoubleSided;
-        s.absorptionClear   = p.absorptionClear;
-        s.environment       = s.rasterVolume == RasterVolumeSlab ? RasterEnvironment : 0.0f;
-    }
-    if (const std::string_view exitRig = rasterExitStable(p.base); !exitRig.empty()) { // F16 ticket 27b
-        s.rasterExit    = exitRig;
-        s.mirror        = p.mirror;
-        s.toggleState   = p.toggleState;
-        s.rasterEmitter = p.emitter;
-        s.rasterEmitterSoft = p.emitterSoft;
-        s.environment   = RasterEnvironment;
-        if (exitRig == RasterVolumeToggle && p.toggleState.empty()) s.toggleTarget = RasterVolumeToggleTarget;
-    }
-    if (const std::string_view liquidRig = rasterLiquidStable(p.base); !liquidRig.empty()) { // F16 ticket 28
-        s.rasterLiquid    = stableBase(p.base);
-        s.mirror          = p.mirror;
-        s.liquidHintZero  = p.liquidHintZero;
-        s.liquidDispersion = p.liquidDispersion ? LiquidDispersion : 0.0f; // F16 ticket 29
-        s.environment     = RasterEnvironment;
-    }
-    if (!rasterDispersionStable(p.base).empty()) { // F16 ticket 29: 27a1's volume branch of setup and its camera line take the rig
-        s.rasterVolume = RasterDispersion;
-        s.mirror       = p.mirror;
-        s.dispersion0  = p.dispersionZero ? 0.0f : Dispersion0;
-        s.dispersion1  = p.dispersionZero ? 0.0f : Dispersion1;
-        s.environment  = RasterEnvironment;
-    }
-    if (p.base == PartialRenderRig) { // F16 ticket 12
-        s.partialRender = true;
-        s.partialBursts = p.bg || p.partial == PartialVariant::NoBursts ? 0u : p.partial == PartialVariant::Over ? BurstCount + 1u : BurstCount;
-        s.partialFar    = !p.bg && p.partial != PartialVariant::NoFar;
-        s.partialNear   = !p.bg;
-        s.partialParticles = p.partialParticles; // F16 ticket 33b
-    }
-    if (!costStable(p.base).empty()) { // F16 ticket 45
-        s.cost        = stableBase(p.base);
-        s.costVolume  = p.costVolume;
-        s.costBigPool = p.costBigPool;
-        s.environment = p.costEnv0 ? 0.0f : CostEnvironment;
-    }
-    if (!p.activation.empty()) { // F16 ticket 22
-        s.activation = p.activation;
-        s.declared   = p.declared;
-        s.activationGrow = p.activationGrow; // F16 closure (OIT5, second review 1(e))
-        s.state      = p.state;
-        s.bg         = p.bg;
-        if (p.activation == ActivationToggle && p.state.empty()) s.toggleTarget = ActivationToggleTarget;
-    }
-    if (p.base.rfind("lit-features-", 0) == 0 || p.base.rfind("lit-textured-", 0) == 0) { // F16 ticket 14b: grid rigs with other materials
-        s.lit          = TransparencyScenarioSpec::Lit::Grid;
-        s.litBlend     = p.base == "lit-features-alpha1" || p.base == "lit-textured-alpha1";
-        s.litMaterials = p.base.rfind("lit-features-", 0) == 0 ? TransparencyScenarioSpec::LitMaterials::Features
-                                                                : TransparencyScenarioSpec::LitMaterials::Textured;
-        s.litTtTwin    = p.ttTwin;
-        s.litTtPlain   = p.ttPlain;
-        s.litXfCandidate = p.xfCandidate;
-        s.litXfTwin    = p.xfTwin;
-    }
-    if (const std::string_view cull = cullStable(p.base); !cull.empty()) { // F16 ticket 19
-        s.cull          = cull == CullClasses         ? TransparencyScenarioSpec::Cull::Classes
-                          : cull == CullMixedOverflow ? TransparencyScenarioSpec::Cull::Mixed
-                                                      : TransparencyScenarioSpec::Cull::Lit;
-        s.cullLitBlend  = cull == CullLitAlpha1;
-        s.cullQ5Single  = p.cullQ5Single;
-        s.cullToggle    = p.cullToggle;
-        s.cullNormalTex = p.cullNormalTex;
-    }
-    if (p.light) {
-        MaterialPointLight light;
-        light.position = lightPosition();
-        light.intensity = LightIntensity;
-        light.range = LightRange;
-        s.pointLights.push_back(light);
-    }
-    return s;
+    std::optional<TransparencyScenarioSpec> s = parseScenario(scenario);
+    if (!s) throw std::invalid_argument("Unknown transparency validation scenario: " + std::string(scenario));
+    return std::move(*s);
 }
 
-float TransparencyValidation::environmentRadiance(std::string_view scenario) { return validScenario(scenario) ? spec(scenario).environment : 0.0f; }
-std::string_view TransparencyValidation::toggleTarget(std::string_view scenario) { return validScenario(scenario) ? spec(scenario).toggleTarget : std::string_view{}; }
+float TransparencyValidation::environmentRadiance(std::string_view scenario) {
+    const std::optional<TransparencyScenarioSpec> s = parseScenario(scenario);
+    return s ? s->environment : 0.0f;
+}
+
+std::string_view TransparencyValidation::toggleTarget(std::string_view scenario) {
+    const std::optional<TransparencyScenarioSpec> s = parseScenario(scenario);
+    return s ? s->toggleTarget : std::string_view{};
+}
 
 std::vector<TransparencyPlane> TransparencyValidation::planeTable() {
     std::vector<TransparencyPlane> table;
@@ -1710,7 +1279,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     holdChecksAfterRebuild_ = 0;
     lateAwaiting_ = lateFailed_ = false;
     textures.createDefaultTextures(); // idempotent; the materials reference none of them
-    const TransparencyScenarioSpec s = spec(scenario_);
+    const TransparencyScenarioSpec& s = spec_;
     const MeshData quad = unitQuad();
     mesh_ = scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
 
@@ -2797,8 +2366,8 @@ void TransparencyValidation::update(float, ECS& ecs) {
         return;
     }
     // F16 ticket 24: route-toggle flips the pane's entity material every toggleEvery updates (MaterialValidation's schedule: N, 2N, ...).
-    if (toggleEvery_ == 0 || route_.empty() || spec(scenario_).route != RouteToggle) return;
-    if (const std::string_view kind = spec(scenario_).routeHold; !kind.empty()) {
+    if (toggleEvery_ == 0 || route_.empty() || spec_.route != RouteToggle) return;
+    if (const std::string_view kind = spec_.routeHold; !kind.empty()) {
         // F16 R7 residual review: one routed delta at update N, then observed (the held count the engine reports after the previous
         // frame's sync) until it is applied; bounded like late=1.
         ++updates_;
@@ -2858,7 +2427,7 @@ void TransparencyValidation::update(float, ECS& ecs) {
         std::fflush(stdout);
         return;
     }
-    if (spec(scenario_).routeLate) { // F16 R7 (second closing review, item 1): one BLEND add, one un-routing edit, nothing after
+    if (spec_.routeLate) { // F16 R7 (second closing review, item 1): one BLEND add, one un-routing edit, nothing after
         ++updates_;
         const auto unroute = [&] {
             ecs.destroyEntity(route_[1]); // the slab and the sphere: removing the routed instances is never held
@@ -2866,7 +2435,7 @@ void TransparencyValidation::update(float, ECS& ecs) {
             route_.resize(1);
             toggleEvent_ = true;
         };
-        if (spec(scenario_).routeLateDeclared) { // the reference: no add, the un-routing edit one update after the add's update
+        if (spec_.routeLateDeclared) { // the reference: no add, the un-routing edit one update after the add's update
             if (updates_ == toggleEvery_ + 1u && route_.size() == 3u) {
                 unroute();
                 std::printf("ROUTE-LATE declared unroute-frame %llu\n", static_cast<unsigned long long>(observedFrame_));
@@ -2906,7 +2475,7 @@ void TransparencyValidation::update(float, ECS& ecs) {
     }
     if (++updates_ % toggleEvery_ != 0) return;
     MaterialComponent& m = ecs.getComponent<MaterialComponent>(route_[0]); // mutable access marks the change
-    if (spec(scenario_).routeStrip) std::swap(m.extension, routeStripped_); // F16 R7 (second review): the extension removed / restored
+    if (spec_.routeStrip) std::swap(m.extension, routeStripped_); // F16 R7 (second review): the extension removed / restored
     else m.blend = !m.blend;
     toggleEvent_         = true;
 }
@@ -3077,32 +2646,32 @@ void TransparencyValidation::teardown(ECS& ecs, GpuScene&) {
 }
 
 CameraSetup TransparencyValidation::getDefaultCamera() const {
-    if (const TransparencyScenarioSpec::Cull cull = spec(scenario_).cull; cull != TransparencyScenarioSpec::Cull::None) { // F16 ticket 19
+    if (const TransparencyScenarioSpec::Cull cull = spec_.cull; cull != TransparencyScenarioSpec::Cull::None) { // F16 ticket 19
         if (cull == TransparencyScenarioSpec::Cull::Lit) return {{0.0f, CullLitCameraY, CullLitCameraZ}, {0.0f, CullLitCameraY, 0.0f}, CullLitCameraZ, false};
         return {{0.0f, CullCameraY, CullCameraZ}, {0.0f, CullCameraY, 0.0f}, CullCameraZ, false};
     }
-    if (!spec(scenario_).activation.empty()) return {{0.0f, ActivationCameraY, ActivationCameraZ}, {0.0f, ActivationCameraY, 0.0f}, ActivationCameraZ, false}; // F16 ticket 22
-    if (spec(scenario_).lit == TransparencyScenarioSpec::Lit::Shadow)
+    if (!spec_.activation.empty()) return {{0.0f, ActivationCameraY, ActivationCameraZ}, {0.0f, ActivationCameraY, 0.0f}, ActivationCameraZ, false}; // F16 ticket 22
+    if (spec_.lit == TransparencyScenarioSpec::Lit::Shadow)
         return {{0.0f, LitShadowCameraY, LitShadowCameraZ}, {0.0f, LitShadowPaneY, 0.0f}, LitShadowCameraDistance, false}; // F16 ticket 15a
-    if (spec(scenario_).lit == TransparencyScenarioSpec::Lit::GiRoom)
+    if (spec_.lit == TransparencyScenarioSpec::Lit::GiRoom)
         return {{0.0f, GiRoomCameraY, GiRoomCameraZ}, {0.0f, GiRoomTargetY, 0.0f}, GiRoomCameraDistance, false}; // F16 ticket 16
-    if (const TransparencyScenarioSpec::Lit lit = spec(scenario_).lit; lit != TransparencyScenarioSpec::Lit::None) { // F16 ticket 14a
+    if (const TransparencyScenarioSpec::Lit lit = spec_.lit; lit != TransparencyScenarioSpec::Lit::None) { // F16 ticket 14a
         if (lit == TransparencyScenarioSpec::Lit::Grid) return {{0.0f, LitGridCameraY, LitGridCameraZ}, {0.0f, LitGridCameraY, 0.0f}, LitGridCameraZ, false};
         return {{0.0f, LitPaneY, LitPaneCameraZ}, {0.0f, LitPaneY, 0.0f}, LitPaneCameraZ, false};
     }
-    if (spec(scenario_).clipOrbit) return {{0.0f, ClipOrbitHeight, ClipOrbitCentreZ + ClipOrbitRadius}, {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ}, ClipOrbitDistance, false}; // F16 ticket 20b: the orbit at phi = 0
-    if (spec(scenario_).paneRoom) return {{0.0f, PaneRoomCameraY, PaneRoomCameraZ}, {0.0f, PaneRoomTargetY, 0.0f}, PaneRoomCameraDistance, false}; // F16 ticket 20a
-    if (!spec(scenario_).fog.empty()) return {{0.0f, FogCameraY, 0.0f}, {0.0f, FogCameraY, -1.0f}, 1.0f, false}; // F16 ticket 17
-    if (spec(scenario_).pyramidChecker || !spec(scenario_).route.empty() || !spec(scenario_).raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
-    if (!spec(scenario_).rasterVolume.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27
-    if (!spec(scenario_).rasterExit.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27b
-    if (!spec(scenario_).rasterLiquid.empty()) return {{0.0f, LiquidCameraY, LiquidCameraZ}, {0.0f, 0.0f, LiquidTargetZ}, LiquidCameraDistance, false}; // F16 ticket 28: (0, 3, 2) -> (0, 0, -1)
+    if (spec_.clipOrbit) return {{0.0f, ClipOrbitHeight, ClipOrbitCentreZ + ClipOrbitRadius}, {0.0f, ClipOrbitCentreY, ClipOrbitCentreZ}, ClipOrbitDistance, false}; // F16 ticket 20b: the orbit at phi = 0
+    if (spec_.paneRoom) return {{0.0f, PaneRoomCameraY, PaneRoomCameraZ}, {0.0f, PaneRoomTargetY, 0.0f}, PaneRoomCameraDistance, false}; // F16 ticket 20a
+    if (!spec_.fog.empty()) return {{0.0f, FogCameraY, 0.0f}, {0.0f, FogCameraY, -1.0f}, 1.0f, false}; // F16 ticket 17
+    if (spec_.pyramidChecker || !spec_.route.empty() || !spec_.raster.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false};
+    if (!spec_.rasterVolume.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27
+    if (!spec_.rasterExit.empty()) return {{0.0f, CameraY, PyramidCameraZ}, {0.0f, CameraY, 0.0f}, PyramidCameraZ, false}; // F16 ticket 27b
+    if (!spec_.rasterLiquid.empty()) return {{0.0f, LiquidCameraY, LiquidCameraZ}, {0.0f, 0.0f, LiquidTargetZ}, LiquidCameraDistance, false}; // F16 ticket 28: (0, 3, 2) -> (0, 0, -1)
     return {{0.0f, CameraY, CameraZ}, {0.0f, CameraY, 0.0f}, CameraZ, false};
 }
 
 bool TransparencyValidation::scriptedCamera(double t, glm::vec3& position, glm::vec3& target, bool& cut) const { // F16 ticket 20b
     cut = false; // a continuous orbit: never a camera cut
-    if (!spec(scenario_).clipOrbit || !std::isfinite(t)) return false;
+    if (!spec_.clipOrbit || !std::isfinite(t)) return false;
     clipOrbitCamera(t, position, target);
     return true;
 }
