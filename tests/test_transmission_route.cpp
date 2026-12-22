@@ -1188,7 +1188,7 @@ TEST_CASE("F16 24 R11: no shader names the routing header and the includers of t
         return names;
     };
     CHECK(includers("transmission_route.h", {}).empty());
-    const std::vector<std::string> five{"forward_overflow_skip.metal", "material_passes_decals.metal", "meshlet_transparent.metal",
+    const std::vector<std::string> five{"forward.metal", "forward_overflow_skip.metal", "material_passes_decals.metal", "meshlet_transparent.metal",
                                         "meshlet_transparent_order.metal", "transparency_draw.metal",
                                         "transparency_lit_vc.metal"}; // F16 ticket 14b: the _vc module copies transparency_vs (candidateTransparent)
     CHECK(includers("transparent_candidates.h", {}) == five);

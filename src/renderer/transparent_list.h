@@ -240,4 +240,9 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 /// and 13a's tests compile unchanged).
 [[nodiscard]] bool overflowSkipRuns(bool listRan, u32 debugMeshlets);
 
+/// GPUTemporalParams::overflowSkipBits of a frame: the instances forward_surface_vs drops, so that the transparent pass draws
+/// them once.  `listRan` = MeshRenderer::transparentListEnabled(), `listBits` = the bits of the frame's transparent kernels,
+/// `control` = --debug-transparency-corrupt overflow-opaque.
+[[nodiscard]] u32 overflowSkipBits(bool listRan, bool control, u32 listBits);
+
 } // namespace phosphor

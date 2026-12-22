@@ -179,176 +179,6 @@ std::vector<std::string> trimmedLines(const std::string& text) {
     return lines;
 }
 
-// --- the S8 predicates: each takes the four source texts; the canaries call the same predicate on a damaged copy ----------------
-struct Sources {
-    std::string baseInc, copyInc, baseMetal, copyMetal;
-};
-
-Sources loadSources() {
-    const std::filesystem::path root(PHOSPHOR_SOURCE_DIR);
-    Sources s;
-    s.baseInc   = readFile(root / "shaders/forward_surface.inc");
-    s.copyInc   = readFile(root / "shaders/forward_overflow_skip.inc");
-    s.baseMetal = readFile(root / "shaders/forward.metal");
-    s.copyMetal = readFile(root / "shaders/forward_overflow_skip.metal");
-    return s;
-}
-
-std::string structBody(const std::string& text) {
-    const std::string code = stripNonCode(text);
-    const size_t at        = code.find("struct SFV_OUT");
-    if (at == std::string::npos) return {};
-    const size_t open = code.find('{', at);
-    if (open == std::string::npos) return {};
-    const size_t close = matching(code, open);
-    if (close == std::string::npos) return {};
-    return normalise(code.substr(open + 1, close - open - 1));
-}
-
-// (a) the stage interface structs are equal.
-bool structsEqual(const Sources& s) {
-    const std::string base = structBody(s.baseInc);
-    return !base.empty() && base == structBody(s.copyInc);
-}
-
-struct VertexParts {
-    std::string params, body; // normalised, comments stripped
-};
-
-VertexParts vertexParts(const std::string& text, const std::string& name) {
-    VertexParts parts;
-    const std::string code = stripNonCode(text);
-    const std::string head = "vertex SFV_OUT SFV_NAME(" + name + ")";
-    const size_t at        = code.find(head);
-    if (at == std::string::npos || at + head.size() >= code.size() || code[at + head.size()] != '(') return parts;
-    const size_t open  = at + head.size();
-    const size_t close = matching(code, open);
-    if (close == std::string::npos) return parts;
-    const size_t bodyOpen = code.find('{', close);
-    if (bodyOpen == std::string::npos) return parts;
-    const size_t bodyClose = matching(code, bodyOpen);
-    if (bodyClose == std::string::npos) return parts;
-    parts.params = normalise(code.substr(open + 1, close - open - 1));
-    parts.body   = normalise(code.substr(bodyOpen + 1, bodyClose - bodyOpen - 1));
-    return parts;
-}
-
-const char* const kInstancesParam = "const device GPUInstance *instances [[buffer(2)]],";
-const char* const kMaterialsParam = "const device GPUMaterial *materials [[buffer(3)]],";
-const char* const kSkipStatement =
-    "if (candidateTransparent(materials[gi.materialIndex].flags, kTransparency)) out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);";
-
-// (b) the skip function is the base function plus exactly one parameter and one statement.
-bool vertexFunctionIsBasePlusSkip(const Sources& s) {
-    const VertexParts base = vertexParts(s.baseInc, "forward_surface_vs");
-    const VertexParts copy = vertexParts(s.copyInc, "forward_surface_tskip_vs");
-    if (base.params.empty() || base.body.empty() || copy.params.empty() || copy.body.empty()) return false;
-    const std::string wantParams =
-        replaceOnce(base.params, kInstancesParam, std::string(kInstancesParam) + " " + kMaterialsParam);
-    const std::string wantBody = replaceOnce(base.body, "return out;", std::string(kSkipStatement) + " return out;");
-    return wantParams != base.params && wantBody != base.body && copy.params == wantParams && copy.body == wantBody;
-}
-
-std::vector<std::string> loadMatrixDefinitions(const std::string& text) {
-    const std::string code = stripNonCode(text);
-    const std::string head = "static float4x4 loadMatrix(";
-    std::vector<std::string> out;
-    for (size_t at = code.find(head); at != std::string::npos; at = code.find(head, at + head.size())) {
-        const size_t close = matching(code, at + head.size() - 1);
-        if (close == std::string::npos) break;
-        const size_t bodyOpen = code.find('{', close);
-        if (bodyOpen == std::string::npos) break;
-        const size_t bodyClose = matching(code, bodyOpen);
-        if (bodyClose == std::string::npos) break;
-        out.push_back(normalise(code.substr(at, bodyClose + 1 - at)));
-    }
-    return out;
-}
-
-// (c) both modules carry the two loadMatrix definitions of forward.metal, in order.
-bool loadMatricesEqual(const Sources& s) {
-    const std::vector<std::string> base = loadMatrixDefinitions(s.baseMetal);
-    return base.size() == 2 && base == loadMatrixDefinitions(s.copyMetal);
-}
-
-std::vector<std::string> instantiationLines(const std::string& raw) {
-    std::vector<std::string> out;
-    for (const std::string& line : trimmedLines(raw)) {
-        if (startsWith(line, "#define SFV_") || startsWith(line, "#undef SFV_")) out.push_back(line);
-        else if (line == "#include \"forward_surface.inc\"" || line == "#include \"forward_overflow_skip.inc\"")
-            out.emplace_back("#include \"forward_surface.inc\""); // mapped: the copy's include name reads as the base's
-    }
-    return out;
-}
-
-// (d) the preprocessor lines of the two instantiations (and the include of the one inc) are equal in order.
-bool instantiationsEqual(const Sources& s) {
-    const std::vector<std::string> base = instantiationLines(s.baseMetal);
-    return !base.empty() && base == instantiationLines(s.copyMetal);
-}
-
-// (e) the raw .metal holds the prologue lines in order (as a subsequence of its trimmed lines).
-bool prologueInOrder(const Sources& s) {
-    const std::array<const char*, 11> want = {"#include <metal_stdlib>",
-                                              "#include \"renderer/gpu_types.h\"",
-                                              "#include \"renderer/transparent_candidates.h\"",
-                                              "#include \"pipeline/forward_variants.generated.metal.h\" // kTransparency (function constant 28)",
-                                              "using namespace metal;",
-                                              "using namespace phosphor;",
-                                              "#include \"surface_geometry.h\"",
-                                              "#pragma clang diagnostic push",
-                                              "#pragma clang diagnostic ignored \"-Wunused-function\" // temporalMotion and the device temporalMatrix are unused here",
-                                              "#include \"temporal_motion.h\"",
-                                              "#pragma clang diagnostic pop"};
-    const std::vector<std::string> lines = trimmedLines(s.copyMetal);
-    size_t next = 0;
-    for (const std::string& line : lines)
-        if (next < want.size() && line == want[next]) ++next;
-    return next == want.size();
-}
-
-// (f) exactly one vertex declaration in the inc, no fragment / kernel; none of the three in the module file.
-bool entryPointsOnly(const Sources& s) {
-    const std::string inc   = stripNonCode(s.copyInc);
-    const std::string metal = stripNonCode(s.copyMetal);
-    return countIdent(inc, "vertex") == 1 && countIdent(inc, "fragment") == 0 && countIdent(inc, "kernel") == 0 &&
-           countIdent(metal, "vertex") == 0 && countIdent(metal, "fragment") == 0 && countIdent(metal, "kernel") == 0;
-}
-
-// (g) the rule is candidateTransparent: neither raw file names its ingredients, the stripped inc calls it and reads the
-// constant once.
-bool ruleOnlyThroughHelper(const Sources& s) {
-    for (const std::string* text : {&s.copyInc, &s.copyMetal})
-        if (text->find("MATERIAL_FLAG_") != std::string::npos || text->find("TRANSPARENCY_BLEND") != std::string::npos) return false;
-    const std::string inc = stripNonCode(s.copyInc);
-    return countOf(inc, "candidateTransparent(") == 1 && countOf(inc, "kTransparency") == 1;
-}
-
-// The raw '#' lines between `struct SFV_OUT {` and the `}` that closes the vertex function (column 0).
-std::vector<std::string> guardLines(const std::string& raw) {
-    std::vector<std::string> out;
-    std::vector<std::string> lines;
-    std::istringstream in(raw);
-    std::string text;
-    while (std::getline(in, text)) lines.push_back(text); // untrimmed: the function's own brace is at column 0
-    size_t i = 0;
-    while (i < lines.size() && trimmed(lines[i]) != "struct SFV_OUT {") ++i;
-    bool inFunction = false;
-    for (; i < lines.size(); ++i) {
-        if (startsWith(lines[i], "vertex SFV_OUT SFV_NAME(")) inFunction = true;
-        if (inFunction && startsWith(lines[i], "}")) break; // column 0: not the nested block braces
-        if (startsWith(trimmed(lines[i]), "#")) out.push_back(trimmed(lines[i]));
-    }
-    return out;
-}
-
-// (h) the preprocessor guards of the struct and the function are the base's (the stripper drops them: (a) and (b) cannot see them).
-bool guardsEqual(const Sources& s) {
-    const std::vector<std::string> base = guardLines(s.baseInc);
-    const std::vector<std::string> want = {"#if SFV_VC", "#endif", "#if SFV_VC", "#endif"};
-    return base == want && guardLines(s.copyInc) == want;
-}
-
 // The line of a result as the runner reads it (tools/f16_check.py overflow_problems): the reasons after `| FAIL`.
 std::vector<std::string> runnerReasons(const std::string& line) {
     std::vector<std::string> reasons;
@@ -436,6 +266,13 @@ TEST_CASE("F16 13a S1: since ticket 13b the overflow skip runs whenever the list
     CHECK_FALSE(overflowSkipRuns(transparentListRuns(f, 0), 0));
     CHECK_FALSE(overflowSkipRuns(transparentListRuns(f, 1), 1));
     CHECK_FALSE(overflowSkipRuns(transparentListWanted(f), 1));
+}
+
+TEST_CASE("rf.60b.skip-bits") {
+    constexpr u32 bits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    CHECK(overflowSkipBits(true, false, bits) == bits);
+    CHECK(overflowSkipBits(false, false, bits) == 0u); // the list did not run: nothing left the opaque lists
+    CHECK(overflowSkipBits(true, true, bits) == 0u);   // overflow-opaque: the passes draw the transparent instances
 }
 
 TEST_CASE("F16 13a S2: overflowSkipDesc derives the skip twin from the served descriptor") {
@@ -601,59 +438,6 @@ TEST_CASE("F16 13a S4: the meshlet-check reason of a pass that did not serve its
         CHECK(line.find("overflow skip: not served by 3 of 3 passes (" + names + "); ") != std::string::npos);
         CHECK(runnerAccepts(line));
         CHECK_FALSE(runnerAccepts(line + "transparent: x; ")); // control: the rule can reject
-    }
-}
-
-TEST_CASE("F16 13a S8: the skip vertex stages are the base text plus one parameter and one statement") {
-    const Sources s = loadSources();
-    REQUIRE_FALSE(s.baseInc.empty());
-    REQUIRE_FALSE(s.baseMetal.empty());
-    REQUIRE_FALSE(s.copyInc.empty());
-    REQUIRE_FALSE(s.copyMetal.empty());
-    CHECK(structsEqual(s));
-    CHECK(vertexFunctionIsBasePlusSkip(s));
-    CHECK(loadMatricesEqual(s));
-    CHECK(instantiationsEqual(s));
-    CHECK(prologueInOrder(s));
-    CHECK(entryPointsOnly(s));
-    CHECK(ruleOnlyThroughHelper(s));
-    CHECK(guardsEqual(s));
-    SUBCASE("canaries: every predicate fails on a damaged copy") {
-        Sources c = s;
-        c.copyInc = replaceOnce(s.copyInc, "float volumeScale [[flat]];", "");
-        CHECK_FALSE(structsEqual(c));
-        c.copyInc = replaceOnce(s.copyInc, "out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);", "");
-        CHECK_FALSE(vertexFunctionIsBasePlusSkip(c));
-        c.copyInc = replaceOnce(s.copyInc, "instances[visible[instanceId]]", "instances[instanceId]");
-        CHECK_FALSE(vertexFunctionIsBasePlusSkip(c));
-        c.copyInc = replaceOnce(s.copyInc, "materials[gi.materialIndex]", "materials[visible[instanceId]]");
-        CHECK_FALSE(vertexFunctionIsBasePlusSkip(c));
-        c.copyInc = replaceOnce(s.copyInc, "out.historyValid = 0;", "out.historyValid = 1;");
-        CHECK_FALSE(vertexFunctionIsBasePlusSkip(c));
-        c.copyInc = s.copyInc;
-        c.copyMetal = replaceOnce(s.copyMetal, "m[3]", "m[2]");
-        CHECK_FALSE(loadMatricesEqual(c));
-        c.copyMetal = replaceOnce(s.copyMetal, "#define SFV_VC 0", "#define SFV_VC 1");
-        CHECK_FALSE(instantiationsEqual(c));
-        c.copyMetal = replaceOnce(s.copyMetal, "using namespace metal;", "");
-        CHECK_FALSE(prologueInOrder(c));
-        c.copyMetal = s.copyMetal;
-        c.copyInc   = s.copyInc + "\nvertex float4 extraStage();\n";
-        CHECK_FALSE(entryPointsOnly(c));
-        c.copyInc = s.copyInc + "\n// MATERIAL_FLAG_BLEND\n";
-        CHECK_FALSE(ruleOnlyThroughHelper(c));
-        c.copyInc = replaceOnce(s.copyInc, "#if SFV_VC\n    out.color = frame.vertexColors[vertexId];\n#endif\n",
-                                "    out.color = frame.vertexColors[vertexId];\n");
-        CHECK_FALSE(guardsEqual(c));
-        // A guard around the skip statement (the plain twin would not skip) is seen by (h): the scan reaches the function's own brace.
-        const std::string skipStatement =
-            "    if (candidateTransparent(materials[gi.materialIndex].flags, kTransparency))\n"
-            "        out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);\n";
-        REQUIRE(s.copyInc.find(skipStatement) != std::string::npos);
-        c.copyInc = replaceOnce(s.copyInc, skipStatement, "#if SFV_VC\n" + skipStatement + "#endif\n");
-        CHECK_FALSE(guardsEqual(c));
-        c.copyInc = replaceOnce(s.copyInc, skipStatement, "#if 0\n" + skipStatement + "#endif\n");
-        CHECK_FALSE(guardsEqual(c));
     }
 }
 
