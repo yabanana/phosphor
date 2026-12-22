@@ -53,6 +53,7 @@ struct DirectLightingPasses::Impl {
     // F16 R7 (review finding 2): through the latch, monotonic within a scene load (scene_store.h LobeGuideLatch); prepare() updates it.
     u32 lobeUnion(const SceneStore& s) const{return s.lobeFeatureUnion(options.reflections!=ReflectionMode::Off,options.lightingDenoise!=LightingDenoiseMode::Off);}
     u32 guideUnion(const SceneStore& s) const{return guideLatch.peek(lobeUnion(s),s.featureUnion());}
+    u64 lobeGuideChecks=0;
     LobeGuideLatch guideLatch;u64 loadEpoch=0;bool preparedSinceLoad=false;
     // F16 R7 (review finding 2; second review, finding 3): first guide allocations after the load's first frame (a run-time activation,
     // the latch's 0 -> non-zero) and the bytes of the last one (allocatedSize of every frame slot's 'Lobe guide'), read by the engine
@@ -482,6 +483,7 @@ void DirectLightingPasses::prewarmDecalActivation(const SceneStore& store) { imp
 void DirectLightingPasses::setDecalsApplied(bool applied) { impl_->decalsApplied = applied; }
 void DirectLightingPasses::setDecalMasks(rg::BufferRef masks) { impl_->decalMasks = masks; }
 void DirectLightingPasses::setDecalRows(rg::BufferRef rows) { impl_->decalRows = rows; }
+u64 DirectLightingPasses::lobeGuideChecks() const { return impl_->lobeGuideChecks; }
 bool DirectLightingPasses::checkLobeGuide(u32 slot, const SceneStore& store) const {
     // F15.1 (ticket 06): called after the frame completed (the engine waits for the GPU first).
     const auto& s = impl_->slots.at(slot);
@@ -489,6 +491,7 @@ bool DirectLightingPasses::checkLobeGuide(u32 slot, const SceneStore& store) con
     auto say = [&](const std::string& line) { std::printf("%s\n", line.c_str()); std::fflush(stdout); };
     if (!s.lobeGuide || !s.lobeReadback) {
         say("LOBE-GUIDE check frame " + std::to_string(s.readbackFrame) + " | scene has no material features: guide not allocated | PASS");
+        ++impl_->lobeGuideChecks;
         return true;
     }
     if (!s.readbackRecorded) {
@@ -512,6 +515,7 @@ bool DirectLightingPasses::checkLobeGuide(u32 slot, const SceneStore& store) con
     in.featureUnion = s.readbackUnion;
     const LobeGuideCheckResult r = ::phosphor::checkLobeGuide(in);
     say(formatLobeGuideCheck(s.readbackFrame, r));
+    ++impl_->lobeGuideChecks;
     if (!options.debugLobeGuideDump.empty()) {
         std::ofstream file(options.debugLobeGuideDump, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(in.guides.data()), std::streamsize(count * sizeof(GPULobeGuide)));

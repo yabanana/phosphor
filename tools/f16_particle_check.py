@@ -46,7 +46,7 @@ RIGS = {
     "rt": dict(POOL_RIG, tokens=["--rt", "on"]),
     "async": dict(POOL_RIG, tokens=["--debug-async-compute"]),
     "transients": dict(POOL_RIG, tokens=["--debug-graph-transients"]),
-    "no-emitter": dict(POOL_RIG, scene="particles-budget/bg=1", frames=8, interval=4, cli=None, expected=[], steps="none"),
+    "no-emitter": dict(POOL_RIG, scene="particles-budget/bg=1", frames=8, interval=None, cli=None, expected=[], steps="none"),
 }
 CONTROLS = {"order": "order", "seed": "state", "drop": "drops"}  # control -> the field its check lines must mark FAIL
 REQUIRED_FIELDS = ("count", "order", "drops", "state")
@@ -64,12 +64,14 @@ TOTALS = re.compile(r"^TOTALS steps (\d+) capacity (\d+) alive (\d+) spawned (\d
 def fixture(binary, outdir, rig):
     """The command of the ticket, in its order (the rig tokens replace an option in place or are appended)."""
     spec = RIGS[rig]
-    return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", spec["scene"], "--render-path", "visibility",
+    command = [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", spec["scene"], "--render-path", "visibility",
             "--geometry-path", "mesh", "--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off",
             "--ao", "off", "--lighting-denoise", "off", "--post", "--upscaler", "native", "--resolution", "1280x720",
             "--frames", str(spec["frames"]), "--warmup", str(spec["warmup"]), "--fixed-timestep", "--no-ui", "--no-vsync",
-            "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--particle-capacity", "4096",
-            "--debug-particles", str(spec["interval"]), "--debug-particles-dump", str(pathlib.Path(outdir) / "dump")]
+            "--no-gpu-timing", "--pipeline-sync", "--transparency", "on", "--particle-capacity", "4096"]
+    if spec["interval"]:  # without emitters no check can run, and a requested check that never runs fails the run
+        command += ["--debug-particles", str(spec["interval"]), "--debug-particles-dump", str(pathlib.Path(outdir) / "dump")]
+    return command
 
 
 def build_command(binary, outdir, rig, control=None):
@@ -266,8 +268,6 @@ def compare(binary, outdir, rig, parsed, report):
     dump = pathlib.Path(outdir) / "dump"
     checks = parsed[0]
     if spec["cli"] is None:
-        if dump.exists() and any(dump.iterdir()):
-            return EXIT_FAILED, "a scene without an emitter wrote dump files", [], []
         return EXIT_MET, "", [], []
     last = checks[-1]["step"]
     cli_dir = pathlib.Path(outdir) / "cli"
