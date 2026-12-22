@@ -161,3 +161,77 @@ TEST_CASE("RF 71: closing summarises the samples and attaches the GPU frame time
     CHECK(report.meshlets.overflowFrames == 7);
     CHECK(report.rt.probeRays == 9);
 }
+
+// The expected text is what the printf calls of the engine wrote for these values before they became functions.
+TEST_CASE("RF 71: the report lines of the end of a run") {
+    BenchReport report;
+    RtReport&   rt      = report.rt;
+    rt.blasCount        = 1;
+    rt.blasBytes        = 2;
+    rt.compactedCount   = 3;
+    rt.instances        = 4;
+    rt.capacity         = 5;
+    rt.tlasBuilds       = 6;
+    rt.tlasRefits       = 7;
+    rt.tlasUpdateMs.mean = 0.5f;
+    rt.probe            = "primary";
+    rt.probeRays        = 8;
+    rt.probeNsPerRay.mean = 1.25f;
+    rt.proxyMode        = "full";
+    rt.proxyTriangles   = 9;
+    rt.fullTriangles    = 10;
+    CHECK(formatRtLine(rt) == "RT 1 BLAS (2 bytes, 3 compacted) | 4 instances/5 slots | TLAS 6 builds 7 refits | "
+                              "update 0.5000 ms | probe primary 8 rays 1.2500 ns/ray | proxy full 9/10 triangles");
+
+    SceneReport& s        = report.scene;
+    s.mode                = "on";
+    s.instances           = 1;
+    s.slots               = 2;
+    s.buckets             = 3;
+    s.materials           = 4;
+    s.commands            = 5;
+    s.uploadBytes.mean    = 2048.0f;
+    s.uploadBytes.p99     = 4096.0f;
+    s.deltaRecords.mean   = 6.0f;
+    s.visible.mean        = 7.0f;
+    s.culledFrustum.mean  = 8.0f;
+    s.culledDistance.mean = 9.0f;
+    s.culledSize.mean     = 10.0f;
+    s.drawCommands.mean   = 11.0f;
+    s.cpuCommands.mean    = 12.0f;
+    s.cpuCommands.min     = 13.0f;
+    s.cpuCommands.max     = 14.0f;
+    s.structureChanges    = 15;
+    s.queueOverflow       = 16;
+    CHECK(formatSceneLine(s) ==
+          "SCENE gpu-driven on | instances 1 slots 2 buckets 3 materials 4 commands 5 | upload 2.0 KiB/frame (p99 4.0) | "
+          "records 6 | visible 7 | culled frustum 8 distance 9 size 10 | draws 11 | cpu commands 12 (min 13 max 14) | "
+          "structure changes 15 | queue overflow 16");
+
+    MeshletReport& m          = report.meshlets;
+    m.path                    = "mesh";
+    m.cull                    = "two-phase";
+    m.hizEffective            = "compute";
+    m.cook                    = "64/124";
+    m.meshlets                = 1;
+    m.candidateCapacity       = 2;
+    m.candidates.mean         = 3.0f;
+    m.drawnA.mean             = 4.0f;
+    m.frustum.mean            = 5.0f;
+    m.cone.mean               = 6.0f;
+    m.sizeCulled.mean         = 7.0f;
+    m.historyRejected.mean    = 8.0f;
+    m.drawnB.mean             = 9.0f;
+    m.occludedB.mean          = 10.0f;
+    m.primitives.mean         = 11.0f;
+    m.emitted.mean            = 12.0f;
+    m.overflowFrames          = 13;
+    m.historyResets           = 14;
+    report.hardware.physicalDevice        = "Apple M5 Max";
+    report.hardware.physicalFamily        = "apple10";
+    report.hardware.effectiveCapabilities = "apple9";
+    CHECK(formatMeshletLine(report) ==
+          "MESHLET path mesh cull two-phase hiz compute cook 64/124 | meshlets 1 capacity 2 | candidates 3 | A drawn 4 "
+          "frustum 5 cone 6 size 7 history 8 | B drawn 9 occluded 10 | primitives 11 emitted 12 | overflow frames 13 | "
+          "history resets 14 | device Apple M5 Max (apple10) effective apple9");
+}

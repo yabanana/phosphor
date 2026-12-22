@@ -1,5 +1,7 @@
 #include "diagnostics/benchmark_recorder.h"
 
+#include <cstdio>
+
 namespace phosphor {
 
 void BenchmarkRecorder::begin(u64 firstFrame, u32 frames, u32 switches, const MeasurementStart& start, HeapUse (*heapUse)()) {
@@ -100,6 +102,53 @@ std::optional<PartialPasses> BenchmarkRecorder::close(BenchReport& report, const
     passTimings_.summarize(report.passes, report.gpuPassSumMs, report.gpuFrameSpanMs);
     if (passFrames >= frameCount()) return std::nullopt;
     return PartialPasses{passFrames, frameCount()};
+}
+
+std::string formatRtLine(const RtReport& r) {
+    char buf[512];
+    std::snprintf(buf, sizeof(buf),
+                  "RT %u BLAS (%llu bytes, %u compacted) | %u instances/%u slots | TLAS %llu builds %llu refits | "
+                  "update %.4f ms | probe %s %llu rays %.4f ns/ray | proxy %s %llu/%llu triangles",
+                  r.blasCount, static_cast<unsigned long long>(r.blasBytes), r.compactedCount, r.instances, r.capacity,
+                  static_cast<unsigned long long>(r.tlasBuilds), static_cast<unsigned long long>(r.tlasRefits),
+                  static_cast<double>(r.tlasUpdateMs.mean), r.probe.c_str(), static_cast<unsigned long long>(r.probeRays),
+                  static_cast<double>(r.probeNsPerRay.mean), r.proxyMode.c_str(),
+                  static_cast<unsigned long long>(r.proxyTriangles), static_cast<unsigned long long>(r.fullTriangles));
+    return buf;
+}
+
+std::string formatSceneLine(const SceneReport& s) {
+    char buf[512];
+    std::snprintf(buf, sizeof(buf),
+                  "SCENE gpu-driven %s | instances %u slots %u buckets %u materials %u commands %u | upload %.1f KiB/frame "
+                  "(p99 %.1f) | records %.0f | visible %.0f | culled frustum %.0f distance %.0f size %.0f | draws %.0f | "
+                  "cpu commands %.0f (min %.0f max %.0f) | structure changes %u | queue overflow %u",
+                  s.mode.c_str(), s.instances, s.slots, s.buckets, s.materials, s.commands,
+                  static_cast<double>(s.uploadBytes.mean) / 1024.0, static_cast<double>(s.uploadBytes.p99) / 1024.0,
+                  static_cast<double>(s.deltaRecords.mean), static_cast<double>(s.visible.mean),
+                  static_cast<double>(s.culledFrustum.mean), static_cast<double>(s.culledDistance.mean),
+                  static_cast<double>(s.culledSize.mean), static_cast<double>(s.drawCommands.mean),
+                  static_cast<double>(s.cpuCommands.mean), static_cast<double>(s.cpuCommands.min),
+                  static_cast<double>(s.cpuCommands.max), s.structureChanges, s.queueOverflow);
+    return buf;
+}
+
+std::string formatMeshletLine(const BenchReport& report) {
+    const MeshletReport& m = report.meshlets;
+    const DeviceReport&  h = report.hardware;
+    char buf[768];
+    std::snprintf(buf, sizeof(buf),
+                  "MESHLET path %s cull %s hiz %s cook %s | meshlets %u capacity %llu | candidates %.0f | A drawn %.0f "
+                  "frustum %.0f cone %.0f size %.0f history %.0f | B drawn %.0f occluded %.0f | primitives %.0f emitted %.0f "
+                  "| overflow frames %u | history resets %u | device %s (%s) effective %s",
+                  m.path.c_str(), m.cull.c_str(), m.hizEffective.c_str(), m.cook.c_str(), m.meshlets,
+                  static_cast<unsigned long long>(m.candidateCapacity), static_cast<double>(m.candidates.mean),
+                  static_cast<double>(m.drawnA.mean), static_cast<double>(m.frustum.mean), static_cast<double>(m.cone.mean),
+                  static_cast<double>(m.sizeCulled.mean), static_cast<double>(m.historyRejected.mean),
+                  static_cast<double>(m.drawnB.mean), static_cast<double>(m.occludedB.mean),
+                  static_cast<double>(m.primitives.mean), static_cast<double>(m.emitted.mean), m.overflowFrames,
+                  m.historyResets, h.physicalDevice.c_str(), h.physicalFamily.c_str(), h.effectiveCapabilities.c_str());
+    return buf;
 }
 
 } // namespace phosphor

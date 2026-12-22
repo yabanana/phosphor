@@ -103,4 +103,9 @@ private:
     HeapUse                  heapAtStart_;
 };
 
+/// The stdout lines of the end of a run that come from the report alone (scripts collect them).
+[[nodiscard]] std::string formatRtLine(const RtReport& r);
+[[nodiscard]] std::string formatSceneLine(const SceneReport& s);
+[[nodiscard]] std::string formatMeshletLine(const BenchReport& report);
+
 } // namespace phosphor

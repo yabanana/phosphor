@@ -156,22 +156,6 @@ void corruptUntrackedTransform(const ECS& ecs) {
     }
 }
 
-std::string formatSceneLine(const SceneReport& s) {
-    char buf[512];
-    std::snprintf(buf, sizeof(buf),
-                  "SCENE gpu-driven %s | instances %u slots %u buckets %u materials %u commands %u | upload %.1f KiB/frame "
-                  "(p99 %.1f) | records %.0f | visible %.0f | culled frustum %.0f distance %.0f size %.0f | draws %.0f | "
-                  "cpu commands %.0f (min %.0f max %.0f) | structure changes %u | queue overflow %u",
-                  s.mode.c_str(), s.instances, s.slots, s.buckets, s.materials, s.commands,
-                  static_cast<double>(s.uploadBytes.mean) / 1024.0, static_cast<double>(s.uploadBytes.p99) / 1024.0,
-                  static_cast<double>(s.deltaRecords.mean), static_cast<double>(s.visible.mean),
-                  static_cast<double>(s.culledFrustum.mean), static_cast<double>(s.culledDistance.mean),
-                  static_cast<double>(s.culledSize.mean), static_cast<double>(s.drawCommands.mean),
-                  static_cast<double>(s.cpuCommands.mean), static_cast<double>(s.cpuCommands.min),
-                  static_cast<double>(s.cpuCommands.max), s.structureChanges, s.queueOverflow);
-    return buf;
-}
-
 // The Hi-Z limit of the internal render extent, and the extent of a render scale: rounded up so odd output dimensions never exceed the declared
 // 2x reconstruction limit at a 0.5 render scale (frame() and the capture reservation at scene load share both).
 constexpr u32 MAX_RENDER_DIMENSION = 8192;
@@ -909,6 +893,60 @@ void Engine::finishBenchmark() {
     const std::vector<float> gpu = context_->endGpuTimeCapture();
 
     BenchReport report;
+    report.cpuHeapBlocksDelta = static_cast<i64>(heap.blocks) - static_cast<i64>(recorder_.heapAtStart().blocks);
+    report.cpuHeapBytesDelta  = static_cast<i64>(heap.bytes) - static_cast<i64>(recorder_.heapAtStart().bytes);
+    fillModuleReport(report);
+    if (const auto partial = recorder_.close(report, gpu)) {
+        LOG_WARN("Per-pass GPU statistics hold %u of %u measured frames: compiling the frame graph restarts them",
+                 partial->passFrames, partial->measuredFrames);
+    }
+    if (!options_.reportFramesPath.empty()) {
+        if (report.gpuTiming) {
+            writeOutput(options_.reportFramesPath, recorder_.passTimings().framesCsv());
+        } else {
+            LOG_ERROR("--report-frames needs GPU timing");
+            exitCode_ = 1;
+        }
+    }
+    // OPT-0.4: work of the passes the cost model can price (CPU data of the
+    // last frame; the benches' scenes do not change their draw lists).
+    for (PassReport& unit : report.passes) {
+        for (const std::string& pass : unit.passes) {
+            PassWork w;
+            w.pass = pass;
+            if (pass == "Forward") {
+                // F5: the draws of the last frame: per bucket in off, the
+                // ICB's non-empty commands (GPU draw arguments) in on.
+                const ForwardWork f = sceneForwardWork(report.width, report.height);
+                w.draws     = f.draws;
+                w.instances = f.instances;
+                w.indices   = f.indices;
+                w.vertices  = f.vertices;
+                w.pixels    = f.pixels;
+                w.lights    = f.lights;
+            } else if (pass == "ImGui overlay" && ImGui::GetDrawData() != nullptr) {
+                const ImDrawData* d = ImGui::GetDrawData();
+                for (int i = 0; i < d->CmdListsCount; ++i) w.draws += static_cast<u64>(d->CmdLists[i]->CmdBuffer.Size);
+                w.instances = w.draws;
+                w.indices   = static_cast<u64>(d->TotalIdxCount);
+                w.vertices  = static_cast<u64>(d->TotalVtxCount);
+                w.pixels    = u64(report.width) * report.height;
+            } else {
+                continue;
+            }
+            unit.work.push_back(w);
+        }
+    }
+
+    if (ignoredInputEvents_ > 0) {
+        LOG_INFO("Benchmark: ignored %u keyboard/mouse events", ignoredInputEvents_);
+    }
+    printBenchmarkLines(report);
+    if (!options_.frameTracePath.empty()) writeOutput(options_.frameTracePath, traceToCsv(recorder_.trace()));
+    if (!options_.reportPath.empty()) writeOutput(options_.reportPath, reportToJson(report));
+}
+
+void Engine::fillModuleReport(BenchReport& report) const {
     report.bench  = activeBench_ ? activeBench_->getName() : "";
     report.device = context_->gpuName();
     report.width  = context_->width();
@@ -917,8 +955,6 @@ void Engine::finishBenchmark() {
     report.ui     = options_.ui;
     report.gpuAllocations =
         context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations() - recorder_.start().gpuAllocations;
-    report.cpuHeapBlocksDelta = static_cast<i64>(heap.blocks) - static_cast<i64>(recorder_.heapAtStart().blocks);
-    report.cpuHeapBytesDelta  = static_cast<i64>(heap.bytes) - static_cast<i64>(recorder_.heapAtStart().bytes);
     report.pipelinesJson = pipe::pipelineStatsJson(pipelines_->stats(), &recorder_.start().pipelines);
     if (visibility_) report.overflowSkipJson = overflowSkipJson(overflowSkipNow()); // F16 R7 (closing review, items 1-2)
     // F15.3: support report of the loaded glTF materials (omitted for procedural scenes).
@@ -1085,52 +1121,10 @@ void Engine::finishBenchmark() {
         report.rt.visibilityCompared = rtVisibilityCompared_;
         report.rt.visibilityMismatches = rtVisibilityMismatches_;
     }
-    if (const auto partial = recorder_.close(report, gpu)) {
-        LOG_WARN("Per-pass GPU statistics hold %u of %u measured frames: compiling the frame graph restarts them",
-                 partial->passFrames, partial->measuredFrames);
-    }
-    if (!options_.reportFramesPath.empty()) {
-        if (report.gpuTiming) {
-            writeOutput(options_.reportFramesPath, recorder_.passTimings().framesCsv());
-        } else {
-            LOG_ERROR("--report-frames needs GPU timing");
-            exitCode_ = 1;
-        }
-    }
-    // OPT-0.4: work of the passes the cost model can price (CPU data of the
-    // last frame; the benches' scenes do not change their draw lists).
-    for (PassReport& unit : report.passes) {
-        for (const std::string& pass : unit.passes) {
-            PassWork w;
-            w.pass = pass;
-            if (pass == "Forward") {
-                // F5: the draws of the last frame: per bucket in off, the
-                // ICB's non-empty commands (GPU draw arguments) in on.
-                const ForwardWork f = sceneForwardWork(report.width, report.height);
-                w.draws     = f.draws;
-                w.instances = f.instances;
-                w.indices   = f.indices;
-                w.vertices  = f.vertices;
-                w.pixels    = f.pixels;
-                w.lights    = f.lights;
-            } else if (pass == "ImGui overlay" && ImGui::GetDrawData() != nullptr) {
-                const ImDrawData* d = ImGui::GetDrawData();
-                for (int i = 0; i < d->CmdListsCount; ++i) w.draws += static_cast<u64>(d->CmdLists[i]->CmdBuffer.Size);
-                w.instances = w.draws;
-                w.indices   = static_cast<u64>(d->TotalIdxCount);
-                w.vertices  = static_cast<u64>(d->TotalVtxCount);
-                w.pixels    = u64(report.width) * report.height;
-            } else {
-                continue;
-            }
-            unit.work.push_back(w);
-        }
-    }
+}
 
-    if (ignoredInputEvents_ > 0) {
-        LOG_INFO("Benchmark: ignored %u keyboard/mouse events", ignoredInputEvents_);
-    }
-    // stdout, not the log: scripts collect this line.
+void Engine::printBenchmarkLines(const BenchReport& report) {
+    // stdout, not the log: scripts collect these lines.
     std::printf("BENCH %s\n", formatReportLine(report).c_str());
     {
         // F16 closure (OIT5, fourth review item 1): the upload rings' capacities at exit and their one-off overflow buffers (a
@@ -1142,15 +1136,7 @@ void Engine::finishBenchmark() {
                  static_cast<unsigned long long>(stagingRing.stats().capacity), stagingRing.oneOffBuffers());
     }
     if (rt_) {
-        const auto& r = report.rt;
-        std::printf("RT %u BLAS (%llu bytes, %u compacted) | %u instances/%u slots | TLAS %llu builds %llu refits | "
-                    "update %.4f ms | probe %s %llu rays %.4f ns/ray | proxy %s %llu/%llu triangles\n",
-                    r.blasCount, static_cast<unsigned long long>(r.blasBytes), r.compactedCount, r.instances,
-                    r.capacity, static_cast<unsigned long long>(r.tlasBuilds), static_cast<unsigned long long>(r.tlasRefits),
-                    static_cast<double>(r.tlasUpdateMs.mean), r.probe.c_str(),
-                    static_cast<unsigned long long>(r.probeRays), static_cast<double>(r.probeNsPerRay.mean),
-                    r.proxyMode.c_str(), static_cast<unsigned long long>(r.proxyTriangles),
-                    static_cast<unsigned long long>(r.fullTriangles));
+        std::printf("%s\n", formatRtLine(report.rt).c_str());
         if (options_.debugRt)
             std::printf("RT checks %u failures %u | %s | edge-excluded rays %llu of %llu\n", rtChecks_, rtFailures_,
                         rtChecks_ && !rtFailures_ ? "PASS" : "FAIL", static_cast<unsigned long long>(rtEdgeExcluded_),
@@ -1162,22 +1148,7 @@ void Engine::finishBenchmark() {
                     gpuSceneFailures_ == 0 ? "PASS" : "FAIL");
     }
     printF16ParticleSummary(); // F16 ticket 31b
-    if (report.meshlets.present && mesh_) {
-        const MeshletReport& m = report.meshlets;
-        std::printf("MESHLET path %s cull %s hiz %s cook %s | meshlets %u capacity %llu | candidates %.0f | A drawn %.0f "
-                    "frustum %.0f cone %.0f size %.0f history %.0f | B drawn %.0f occluded %.0f | primitives %.0f emitted %.0f | overflow frames %u "
-                    "| history resets %u | device %s (%s) effective %s\n",
-                    m.path.c_str(), m.cull.c_str(), m.hizEffective.c_str(), m.cook.c_str(), m.meshlets,
-                    static_cast<unsigned long long>(m.candidateCapacity), static_cast<double>(m.candidates.mean),
-                    static_cast<double>(m.drawnA.mean), static_cast<double>(m.frustum.mean),
-                    static_cast<double>(m.cone.mean), static_cast<double>(m.sizeCulled.mean),
-                    static_cast<double>(m.historyRejected.mean),
-                    static_cast<double>(m.drawnB.mean), static_cast<double>(m.occludedB.mean),
-                    static_cast<double>(m.primitives.mean), static_cast<double>(m.emitted.mean), m.overflowFrames,
-                    m.historyResets,
-                    report.hardware.physicalDevice.c_str(), report.hardware.physicalFamily.c_str(),
-                    report.hardware.effectiveCapabilities.c_str());
-    }
+    if (mesh_) std::printf("%s\n", formatMeshletLine(report).c_str());
     if (meshletChecks_ > 0) {
         std::printf("MESHLETS checks %u | failures %u | %s\n", meshletChecks_, meshletFailures_,
                     meshletFailures_ == 0 ? "PASS" : "FAIL");
@@ -1204,8 +1175,6 @@ void Engine::finishBenchmark() {
         std::printf("%s\n", formatHitchReport(analyzeHitches(recorder_.trace())).c_str());
     }
     std::fflush(stdout);
-    if (!options_.frameTracePath.empty()) writeOutput(options_.frameTracePath, traceToCsv(recorder_.trace()));
-    if (!options_.reportPath.empty()) writeOutput(options_.reportPath, reportToJson(report));
 }
 
 bool Engine::writeOutput(const std::string& path, std::string_view text) {

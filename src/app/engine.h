@@ -278,6 +278,10 @@ private:
     /// The one start of the measured frames: their window, the reservations and the module counters at this instant.
     void beginMeasurement(u64 firstFrame);
     void finishBenchmark();
+    /// What the report takes from the engine's modules; BenchmarkRecorder::close adds the samples.
+    void fillModuleReport(BenchReport& report) const;
+    /// The stdout lines of the end of a run; a requested self-check that never ran also sets the exit code.
+    void printBenchmarkLines(const BenchReport& report);
     /// Write a requested output file; on failure the error is logged and the run exits 1.
     bool writeOutput(const std::string& path, std::string_view text);
     /// F4.1: consume the GPU times of a completed frame (panel window,
