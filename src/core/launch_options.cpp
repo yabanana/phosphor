@@ -174,6 +174,54 @@ constexpr Words<u32, 3> kOutputs{{{"sdr", 0}, {"edr", 1}, {"auto", 2}}};
 constexpr Words<bool, 2> kUpscalers{{{"temporal", true}, {"native", false}}};
 constexpr Words<u32, 3> kTonemaps{{{"aces", 0}, {"agx", 1}, {"custom", 2}}};
 constexpr Words<bool, 2> kDelayScopes{{{"blend", false}, {"union", true}}};
+constexpr Words<TransmissionTransport, 4> kTransmissions{{{"rt", TransmissionTransport::Rt},
+    {"probes", TransmissionTransport::Probes}, {"raster", TransmissionTransport::Raster}, {"auto", TransmissionTransport::Auto}}};
+constexpr Words<OitDebug, 2> kOitViews{{{"rows", OitDebug::Rows}, {"overflow", OitDebug::Overflow}}};
+constexpr Words<u32, 1> kPyramidCorruptions{{{"box", OPAQUE_PYRAMID_CORRUPT_BOX}}};
+constexpr Words<u32, 1> kDepthCorruptions{{{"meshlet-depth", OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH}}};
+constexpr Words<u32, 23> kTransparencyCorruptions{{{"unsorted", TRANSPARENCY_CORRUPT_UNSORTED},
+    {"overflow-opaque", TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE}, {"sun", TRANSPARENCY_CORRUPT_SUN},
+    {"visibility", TRANSPARENCY_CORRUPT_VISIBILITY}, {"gi-normal", TRANSPARENCY_CORRUPT_GI_NORMAL},
+    {"fog-opaque-depth", TRANSPARENCY_CORRUPT_FOG_OPAQUE_DEPTH}, {"caster-opaque", TRANSPARENCY_CORRUPT_CASTER_OPAQUE},
+    {"tlas-opaque", TRANSPARENCY_CORRUPT_TLAS_OPAQUE}, {"cull-mirrored", TRANSPARENCY_CORRUPT_CULL_MIRRORED},
+    {"lag", TRANSPARENCY_CORRUPT_LAG}, {"reactive-off", TRANSPARENCY_CORRUPT_REACTIVE_OFF},
+    {"reactive-limit-1", TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1}, {"always-present", TRANSPARENCY_CORRUPT_ALWAYS_PRESENT},
+    {"blend-gate-off", TRANSPARENCY_CORRUPT_BLEND_GATE_OFF}, {"tt-gradient", TRANSPARENCY_CORRUPT_TT_GRADIENT},
+    {"lag-no-reset", TRANSPARENCY_CORRUPT_LAG_NO_RESET}, {"footprint-lit", TRANSPARENCY_CORRUPT_FOOTPRINT_LIT},
+    {"stack-raster", TRANSPARENCY_CORRUPT_STACK_RASTER}, {"no-full-twins", TRANSPARENCY_CORRUPT_NO_FULL_TWINS},
+    {"drawn-held", TRANSPARENCY_CORRUPT_DRAWN_HELD}, {"held-unroute", TRANSPARENCY_CORRUPT_HELD_UNROUTE},
+    {"rebuild-unroute", TRANSPARENCY_CORRUPT_REBUILD_UNROUTE}, {"union-unwaited", TRANSPARENCY_CORRUPT_UNION_UNWAITED}}};
+constexpr Words<u32, 5> kParticleCorruptions{{{"order", PARTICLE_CORRUPT_ORDER}, {"seed", PARTICLE_CORRUPT_SEED},
+    {"drop", PARTICLE_CORRUPT_DROP}, {"skip-group", PARTICLE_CORRUPT_SKIP_GROUP}, {"reseed", PARTICLE_CORRUPT_RESEED}}};
+constexpr Words<u32, 9> kDecalCorruptions{{{"mask", DECAL_CORRUPT_MASK}, {"after-guides", DECAL_CORRUPT_AFTER_GUIDES},
+    {"no-overflow", DECAL_CORRUPT_NO_OVERFLOW}, {"quad-derivatives", DECAL_CORRUPT_QUAD_DERIVATIVES},
+    {"normal-lerp", DECAL_CORRUPT_NORMAL_LERP}, {"emission-guide", DECAL_CORRUPT_EMISSION_GUIDE}, {"order", DECAL_CORRUPT_ORDER},
+    {"attach", DECAL_CORRUPT_ATTACH}, {"stale", DECAL_CORRUPT_STALE}}};
+
+Read storeOitOrder(LaunchOptions& out, std::string_view value, int, std::string& refusal) {
+    if (value == "forward") {
+        out.debugOitOrder = OitOrder{OitOrderKind::Forward, 0};
+    } else if (value == "reversed") {
+        out.debugOitOrder = OitOrder{OitOrderKind::Reversed, 0};
+    } else if (value.starts_with("shuffle:")) {
+        const auto seed = readU32(value.substr(8));
+        if (!seed || *seed == 0) {
+            refusal = "--debug-oit-order: shuffle needs a seed in 1 ... 4294967295 (shuffle:N)";
+            return Read::Rejected;
+        }
+        out.debugOitOrder = OitOrder{OitOrderKind::Shuffle, *seed};
+    } else {
+        return Read::Rejected;
+    }
+    return Read::Ok;
+}
+
+Read storeImageblock(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
+    const Read read = numbered<&LaunchOptions::debugImageblock, 4, 128>(out, value, benchCount, refusal);
+    if (read != Read::Ok || out.debugImageblock % 4 == 0) return read;
+    refusal = "--debug-imageblock: expected a multiple of 4 bytes, got " + std::to_string(out.debugImageblock);
+    return Read::Rejected;
+}
 
 constexpr Option kOptions[] = {
     {"--frames", "N", count<&LaunchOptions::frames>},
@@ -504,6 +552,47 @@ constexpr Option kOptions[] = {
     {"--graph-no-alias", "", flag<&LaunchOptions::graphNoAlias>},
     {"--graph-remat-cost", "N", count<&LaunchOptions::graphRematCost>},
     {"--graph-scenario-views", "N", count<&LaunchOptions::scenarioViews, 1, 6>, "--graph-scenario-views: expected 1..6"},
+    {"--transparency", "on|off", choice<&LaunchOptions::transparency, kOnOff>, "--transparency: expected on or off",
+     Reply::Quoted},
+    {"--transmission", "rt|probes|raster|auto", choice<&LaunchOptions::transmission, kTransmissions>,
+     "--transmission: expected rt, probes, raster or auto", Reply::Quoted},
+    {"--oit-debug", "rows|overflow", choice<&LaunchOptions::oitDebug, kOitViews>, "--oit-debug: expected rows or overflow",
+     Reply::Quoted},
+    {"--debug-oit-order", "forward|reversed|shuffle:N", storeOitOrder,
+     "--debug-oit-order: expected forward, reversed or shuffle:N", Reply::Quoted},
+    {"--debug-oit-skew", "N", numbered<&LaunchOptions::debugOitSkew, 1, 100000>,
+     "--debug-oit-skew: expected an integer in 1 ... 100000"},
+    {"--debug-oit-burst", "", flag<&LaunchOptions::debugOitBurst>},
+    {"--debug-imageblock", "BYTES", storeImageblock, "--debug-imageblock: expected an integer in 4 ... 128"},
+    {"--debug-transparency-corrupt",
+     "unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset|footprint-lit|stack-raster|no-full-twins|drawn-held|held-unroute|rebuild-unroute|union-unwaited",
+     listed<&LaunchOptions::debugTransparencyCorrupt, kTransparencyCorruptions>, "--debug-transparency-corrupt: expected ",
+     Reply::Quoted},
+    {"--debug-transparency-indexed", "", flag<&LaunchOptions::debugTransparencyIndexed>},
+    {"--debug-opaque-pyramid", "", flag<&LaunchOptions::debugOpaquePyramid>},
+    {"--debug-opaque-pyramid-corrupt", "box", choice<&LaunchOptions::debugOpaquePyramidCorrupt, kPyramidCorruptions>,
+     "--debug-opaque-pyramid-corrupt: expected box", Reply::Quoted},
+    {"--debug-opaque-depth", "N", count<&LaunchOptions::debugOpaqueDepth>},
+    {"--debug-opaque-depth-corrupt", "meshlet-depth", choice<&LaunchOptions::debugOpaqueDepthCorrupt, kDepthCorruptions>,
+     "--debug-opaque-depth-corrupt: expected meshlet-depth", Reply::Quoted},
+    {"--debug-transmission-route", "on|off", choice<&LaunchOptions::debugTransmissionRoute, kOnOff>,
+     "--debug-transmission-route: expected on or off", Reply::Quoted},
+    {"--particles", "on|off", choice<&LaunchOptions::particles, kOnOff>, "--particles: expected on or off", Reply::Quoted},
+    {"--particle-capacity", "N",
+     also<&LaunchOptions::particleCapacityGiven, numbered<&LaunchOptions::particleCapacity, 1, PARTICLE_CAPACITY_MAX>>,
+     "--particle-capacity: expected an integer in 1 ... 1048576"},
+    {"--particle-sort", "on|off", also<&LaunchOptions::particleSortGiven, choice<&LaunchOptions::particleSort, kOnOff>>,
+     "--particle-sort: expected on or off", Reply::Quoted},
+    {"--debug-particles", "N", count<&LaunchOptions::debugParticles>},
+    {"--debug-particles-corrupt", "order|seed|drop|skip-group|reseed",
+     listed<&LaunchOptions::debugParticlesCorrupt, kParticleCorruptions>, "--debug-particles-corrupt: expected ", Reply::Quoted},
+    {"--debug-particles-dump", "DIR", path<&LaunchOptions::debugParticlesDump>, "--debug-particles-dump: expected a directory"},
+    {"--decals", "on|off", choice<&LaunchOptions::decals, kOnOff>, "--decals: expected on or off", Reply::Quoted},
+    {"--debug-decals", "N", count<&LaunchOptions::debugDecals>},
+    {"--debug-decals-corrupt", "mask|after-guides|no-overflow|quad-derivatives|normal-lerp|emission-guide|order|attach|stale",
+     listed<&LaunchOptions::debugDecalsCorrupt, kDecalCorruptions>, "--debug-decals-corrupt: expected ", Reply::Quoted},
+    {"--capture-linear-level", "N", count<&LaunchOptions::captureLinearLevel>},
+    {"--export-fog", "DIR", path<&LaunchOptions::exportFog>, "--export-fog: expected a directory"},
 };
 
 static_assert([] {
@@ -853,14 +942,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             }
 
         } else {
-            // F16 ticket 03: the F16 lane parsers (core/launch_options_f16.cpp).
-            F16ArgReader f16Reader{needValue, needCount};
-            const F16ParseResult f16 = parseF16Option(arg, f16Reader, out, error);
-            if (f16 == F16ParseResult::Failed) return false;
-            if (f16 == F16ParseResult::NotMine) {
-                error = "unknown option " + std::string(arg);
-                return false;
-            }
+            error = "unknown option " + std::string(arg);
+            return false;
         }
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
