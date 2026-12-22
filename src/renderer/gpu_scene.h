@@ -22,9 +22,10 @@ constexpr MeshHandle INVALID_MESH_HANDLE = ~0u;
 // GpuScene -- API-agnostic scene geometry and per-frame scene data.
 //
 // Test benches and the glTF loader append meshes here.  The graphics backend
-// (see src/platform/metal) mirrors the arrays into GPU buffers whenever the
-// corresponding version counter changes.  Keeping this class free of any
-// graphics API lets it build and be unit-tested on every platform.
+// (see src/platform/metal) copies the geometry into GPU buffers once per scene
+// load: after sealGeometry() an upload throws until clear().  Materials can
+// still be edited.  Keeping this class free of any graphics API lets it build
+// and be unit-tested on every platform.
 // ---------------------------------------------------------------------------
 
 class GpuScene {
@@ -115,8 +116,7 @@ public:
     void addAssetUnknownExtensions(const std::vector<std::string>& names);
     [[nodiscard]] const std::vector<std::string>& assetUnknownExtensions() const { return assetUnknownExtensions_; }
 
-    /// Kept for source compatibility with loaders: geometry is flushed by the
-    /// backend when geometryVersion() changes, so this is a no-op.
+    /// Does nothing.
     void flushMeshData() {}
 
     /// Drop all geometry and per-frame data (used when switching benches).
