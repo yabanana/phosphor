@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import pfm  # noqa: E402
+import temporal_light_metrics  # noqa: E402
 
 # One column, two rows, stored bottom first: (1, 2, 3) is the bottom pixel and (4, 5, 6) the top one.
 PIXELS = bytes.fromhex("0000803f 00000040 00004040 00008040 0000a040 0000c040")
@@ -34,6 +35,15 @@ class Module(unittest.TestCase):
             for wrong in (array.array("f", [0, 0, 0]), array.array("d", [0, 0, 0])):
                 with self.assertRaises(ValueError):
                     pfm.write(path, 1, 2, wrong)
+
+
+class Tools(unittest.TestCase):
+    def test_the_temporal_metrics_refuse_a_scaled_capture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "scaled.pfm"
+            path.write_bytes(CANONICAL.replace(b"-1.0", b"-2.0"))
+            with self.assertRaises(ValueError):
+                temporal_light_metrics.read_pfm(path)
 
 
 if __name__ == "__main__":

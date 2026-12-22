@@ -335,7 +335,7 @@ class DecalReferenceCases(unittest.TestCase):
         functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
         ours = {name for name in functions if name.startswith(("decal_", "_decal_"))}
         self.assertGreaterEqual(len(ours), 4)
-        others = set(functions) - ours - {"build_parser", "main"}
+        others = set(functions) - ours - {"build_parser", "main", "read_pfm"}  # the file format is not part of either model
         for name in ours:
             used = {n.id for n in ast.walk(functions[name]) if isinstance(n, ast.Name)}
             self.assertFalse(used & others, f"{name} uses {sorted(used & others)} of the other reference")
