@@ -13,6 +13,9 @@ M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le 
 | 23 | 300 controlli GI | — | 300 PASS; con `--debug-gi-corrupt probe` FAIL |
 | 24 | errore ReSTIR DI a frame 17 e 34 | 2,66 e 2,42 | 0,96 e 0,93 |
 | 24 | 300 controlli di illuminazione | — | 300 PASS; con luce corrotta 300 FAIL |
+| 24a | GI ReSTIR Cornell, 3 semi, frame 33–199: errore mediano per pixel relativo | 0,162, con picchi di 0,27 ogni 33 frame | 0,144, senza picchi |
+| 24a | stessa prova: sfarfallio massimo dopo il frame 33 | 0,43 | 0,15 |
+| 24a | 300 controlli GI con validazione API e shader | — | 300 PASS; con `--debug-gi-corrupt pdf` 300 FAIL |
 | 25 | storia speculare della seconda vista dopo un salto | non si azzera | si azzera |
 | 28 | energia media di vetro con rivestimento, sheen, entrambi (atteso 1) | 1,045 · 1,095 · 1,136 | 1,000 · 1,000 · 1,000 |
 | 32 | viste che vedono il taglio di camera a 120, 240, 360, 480 | una su due | entrambe |
@@ -25,3 +28,4 @@ M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le 
 - **28.** La soglia del ticket sul valore massimo (1,005) non è rispettata: 8 pixel isolati sulle silhouette arrivano a 1,92. Sono identici prima e dopo, quindi non dipendono dal ticket. È un difetto aperto. Con RT il massimo è 1,10 per il rumore di campionamento; la media è 1,001.
 - **21.** Il riferimento è un solo campione rumoroso per pixel. Favorisce la build di prima, che resta comunque peggiore.
 - **23.** Il riferimento Mitsuba è a 64 campioni; quello a 256 è stato interrotto.
+- **24a.** La soglia del ticket sull'RMSE grezzo non regge alla lettera (frames rmse worse beyond spread 30 worst 0.37, rispetto alla differenza fra i semi): l'RMSE è dominato da pochi pixel molto luminosi, che ora durano finché non sono diluiti e non fino al limite d'età. Il riferimento Mitsuba è a 64 campioni.
