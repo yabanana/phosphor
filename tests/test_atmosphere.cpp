@@ -174,8 +174,8 @@ TEST_CASE("rf.26.below_ground_exit_is_not_ground") {
 TEST_CASE("rf.26.downward_ray_stays_blocked") {
     const AtmosphereSettings a;
     for(double y:{0.0,-2.0,-10.0})for(auto ray:upwardRays){
-        const auto T=atmosphereTransmittance(a,{0,y,0},{ray.x,-ray.y,0});
-        CHECK(T==glm::dvec3(0));
+        const auto segment=atmosphereSegment(a,{0,y,0},{ray.x,-ray.y,0});
+        CHECK(segment.valid);CHECK(segment.ground);
     }
 }
 TEST_CASE("F14 procedural star field is finite deterministic and rotated by the shared clock") {

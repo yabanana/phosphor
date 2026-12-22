@@ -77,9 +77,9 @@
   {
    "id": "RF26-2",
    "level": "L3",
-   "metric": "pixels that differ from the parent revision in scenes whose geometry stays above y = -0.25 m: the cases of ticket 07 plus the atmo-* and fog-* cases of tools/f13_f14_check.py",
+   "metric": "pixels that differ from the parent revision in cases where no view ray or lit froxel goes below y = -0.25 m: the cases of ticket 07 without lit fog, plus the atmo-*, fog-homogeneous-oracle and fog-slicing* cases of tools/f13_f14_check.py",
    "threshold": "0 px",
-   "control": "a scene with fogged geometry below y = -0.5 m must differ from its parent capture"
+   "control": "fog-moving-light* and fog-disocclusion*, whose froxels go below the ground past the floor, must differ from their parent captures"
   }
  ],
  "state": "draft"
@@ -149,7 +149,7 @@ Early returns for a point below ground: 2 in the shader and 1 on the CPU, to 0. 
 
 ## Done when
 `ctest --test-dir build --output-on-failure` is green, `cmake --build build --target metal_syntax_check` is green, and gates RF26-1 and RF26-2 pass.
-This ticket changes images on purpose: the new base is recorded with the sha of the parent and the list of the changed captures (only scenes with volumes on and geometry below y = -0.25 m).
+This ticket changes images on purpose: the new base is recorded with the sha of the parent and the list of the changed captures (only cases with volumes on and view rays or froxels below y = -0.25 m, which includes `fog-moving-light*`, `negative-f14-fog-stale` and `fog-disocclusion*`).
 
 ## Rollback
 Revert the commit. No data, layout or option changes.
