@@ -326,40 +326,44 @@ void Engine::consumeF16Transparency(u32 slot) {
 }
 
 bool Engine::f16BlendGateOpen() const {
-    // F16 ticket 22 (directive R7): a held BLEND edit is applied only when every pipeline its frames bind is final, for the gate
-    // bits (the bits once the held edits apply) and the scene's feature union.  13a's overflow-opaque control serves the base
-    // pipelines by design: its passes are ready.
-    const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
-    const bool noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS; // F16 R7 (third closing review, item 6)
+    // A held BLEND edit is applied only when every pipeline its frames bind is final, for the gate bits (the bits once the held
+    // edits apply) and the target union.
     TransparencyReadiness r;
     if (transparency_ && mesh_) {
         const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
-        const u32 bits = transparentGateBits(facts);
-        // F16 ticket 14b: the union requestLit and prewarmLit take (markers included).  R7 residual review 1: the target union the lanes
-        // prewarm (a held edit that adds a routed form applies none of it while held, so the current union's pair is never requested).
-        const u32 featureUnion = transparentTargetUnion(facts, store_->pipelineFeatureUnion());
-        r.pass              = transparency_->passGateReady(); // review round 3 (LIT): final, failed or usable (the frame keeps passReady)
-        r.lit               = transparency_->litReadyFor(featureUnion, bits);
-        r.kernels           = mesh_->transparentKernelsReadyFor(bits);
-        r.overflowFallback  = overflowControl || !visibility_ || visibility_->transparentOverflowReadyFor(bits);
-        r.overflowReceivers = overflowControl || !shadows_ || shadows_->transparentOverflowReadyFor(bits);
-        r.overflowMaterials = overflowControl || !directLighting_ || directLighting_->transparentOverflowReadyFor(bits);
-        r.coverageSun       = !shadows_ || shadows_->coverageSunPrewarmed();
-        r.coverageMap       = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
-        // F16 R7 (second closing review, item 1): under routed gate bits an un-routing edit (never held) can take a frame to
-        // TRANSPARENCY_BLEND whenever a blended material exists, so the edit that makes one exist waits for those forms too.  Third
-        // closing review, item 6: not for the visibility owner under no-full-twins, the control that skips that owner's request
-        // (prepareF16OverflowSkip): its un-routing frame then misses, as the control requires.
-        if (transparentGateNeedsBlendForms(facts)) {
-            r.lit               = r.lit && transparency_->litReadyFor(featureUnion, TRANSPARENCY_BLEND);
-            r.kernels           = r.kernels && mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);
-            r.overflowFallback  = r.overflowFallback && (overflowControl || noFullTwins || !visibility_ || visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
-            r.overflowReceivers = r.overflowReceivers && (overflowControl || !shadows_ || shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
-            r.overflowMaterials = r.overflowMaterials && (overflowControl || !directLighting_ || directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));
-        }
+        RoutedGateInputs in;
+        in.routedBits = transparentGateBits(facts);
+        // The union requestLit and prewarmLit take.  Not the current one: a held edit that adds a routed form applies none of it
+        // while held, so the current union's pair is never requested.
+        in.targetUnion  = transparentTargetUnion(facts, store_->pipelineFeatureUnion());
+        in.currentUnion = in.targetUnion;
+        // Under routed gate bits an un-routing edit (never held) can take a frame to TRANSPARENCY_BLEND whenever a blended material
+        // exists, so the edit that makes one exist waits for those forms too.
+        in.blendForms = transparentGateNeedsBlendForms(facts);
+        r = composeBlendGate(in).readiness;
     }
     // F16.46 (WP UNION): and the union-keyed owners of the union it covers (f16UnionCover_, set right before by beginF16BlendSync).
     return blendGateOpenForUnion(transparency_ != nullptr, options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_BLEND_GATE_OFF, r, f16UnionCover_);
+}
+
+RoutedGateComposition Engine::composeBlendGate(RoutedGateInputs in) const {
+    // 13a's overflow-opaque control serves the base pipelines by design: its passes are ready.  no-full-twins is the control that
+    // skips the visibility owner's TRANSPARENCY_BLEND request (prepareF16OverflowSkip): its un-routing frame then misses.
+    in.overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
+    in.noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS;
+    in.pass            = transparency_->passGateReady(); // final, failed or usable (the frame keeps passReady)
+    in.coverageSun     = !shadows_ || shadows_->coverageSunPrewarmed();
+    in.coverageMap     = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
+    return composeRoutedGate(in, [&](RoutedGateTerm term, u32 featureUnion, u32 listBits) {
+        switch (term) {
+        case RoutedGateTerm::Lit: return transparency_->litReadyFor(featureUnion, listBits);
+        case RoutedGateTerm::Kernels: return mesh_->transparentKernelsReadyFor(listBits);
+        case RoutedGateTerm::OverflowFallback: return !visibility_ || visibility_->transparentOverflowReadyFor(listBits);
+        case RoutedGateTerm::OverflowReceivers: return !shadows_ || shadows_->transparentOverflowReadyFor(listBits);
+        case RoutedGateTerm::OverflowMaterials: return !directLighting_ || directLighting_->transparentOverflowReadyFor(listBits);
+        }
+        return false;
+    });
 }
 
 bool Engine::f16UnionOwnersReady(u32 target, u32* transmissionWaiting) {
@@ -429,34 +433,15 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
     const u32  currentUnion    = store_->pipelineFeatureUnion();
     const u32  targetUnion     = transparentTargetUnion(facts, currentUnion); // requestLit's union once every held delta applies
-    const bool overflowControl = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
-    const bool noFullTwins     = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_NO_FULL_TWINS;
-    const u32  bits            = transparentGateBitSets(facts.routeAll)[1];
+    RoutedGateInputs in;
+    in.routedBits   = transparentGateBitSets(facts.routeAll)[1];
+    in.targetUnion  = targetUnion;
+    in.currentUnion = currentUnion;
     // R7 residual review 2: the TRANSPARENCY_BLEND forms only when a BLEND frame is reachable (a scene without a blended material -- a
     // liquid, --transmission raster -- never requests them, and a rebuild or a spawn must not wait for them).
-    const bool blendForms      = transparentBlendFrameReachable(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD;
-    // Second re-review, INFO: the composition is composeRoutedGate (renderer/blend_gate.h, tested by behaviour); the owners answer here.
-    RoutedGateInputs in;
-    in.routedBits      = bits;
-    in.targetUnion     = targetUnion;
-    in.currentUnion    = currentUnion;
-    in.blendForms      = blendForms;
-    in.overflowControl = overflowControl;
-    in.noFullTwins     = noFullTwins;
-    in.pass            = transparency_->passGateReady(); // review round 3 (LIT)
-    in.coverageSun     = !shadows_ || shadows_->coverageSunPrewarmed();
-    in.coverageMap     = !shadows_ || (shadows_->coverageMapReady() && shadows_->coverageMapPrewarmed());
-    in.unionCover      = f16UnionCover_; // F16.46 (WP UNION): without it the half covers the current union only
-    const RoutedGateComposition c = composeRoutedGate(in, [&](RoutedGateTerm term, u32 featureUnion, u32 listBits) {
-        switch (term) {
-        case RoutedGateTerm::Lit: return transparency_->litReadyFor(featureUnion, listBits);
-        case RoutedGateTerm::Kernels: return mesh_->transparentKernelsReadyFor(listBits);
-        case RoutedGateTerm::OverflowFallback: return !visibility_ || visibility_->transparentOverflowReadyFor(listBits);
-        case RoutedGateTerm::OverflowReceivers: return !shadows_ || shadows_->transparentOverflowReadyFor(listBits);
-        case RoutedGateTerm::OverflowMaterials: return !directLighting_ || directLighting_->transparentOverflowReadyFor(listBits);
-        }
-        return false;
-    });
+    in.blendForms   = transparentBlendFrameReachable(facts) || options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_DRAWN_HELD;
+    in.unionCover   = f16UnionCover_; // F16.46 (WP UNION): without it the half covers the current union only
+    const RoutedGateComposition c = composeBlendGate(in);
     return {blendGateOpen(true, false, c.readiness), c.litTarget ? targetUnion : currentUnion, depthCopyFinal};
 }
 

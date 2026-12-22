@@ -1619,11 +1619,6 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
     // The engine composes the gate and the run-time requests from the two rules.
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
     REQUIRE_FALSE(oit.empty());
-    CHECK(countOf(oit, "if(transparentGateNeedsBlendForms(facts)){r.lit=r.lit&&transparency_->litReadyFor(featureUnion,TRANSPARENCY_BLEND);"
-                       "r.kernels=r.kernels&&mesh_->transparentKernelsReadyFor(TRANSPARENCY_BLEND);"
-                       "r.overflowFallback=r.overflowFallback&&(overflowControl||noFullTwins||!visibility_||visibility_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));"
-                       "r.overflowReceivers=r.overflowReceivers&&(overflowControl||!shadows_||shadows_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));"
-                       "r.overflowMaterials=r.overflowMaterials&&(overflowControl||!directLighting_||directLighting_->transparentOverflowReadyFor(TRANSPARENCY_BLEND));}") == 1u);
     // Third closing review, item 2: blend-gate-off is a gate-only control again (the requests stay under it).
     CHECK(countOf(oit, "if(transparentBlendFormsWanted(facts)){"
                        "if(options_.debugTransparencyCorrupt!=TRANSPARENCY_CORRUPT_NO_FULL_TWINS)"
@@ -1635,12 +1630,6 @@ TEST_CASE("F16 R7 second closing review 1: routed-only load, run-time BLEND add,
     // blendGateOpen's control operand (the gate and, third closing review item 4, its routed half) and the TRANSPARENCY-GATE line only.
     CHECK(countOf(oit, "TRANSPARENCY_CORRUPT_BLEND_GATE_OFF") == 4u); // R7 residual review 4: f16BlendGateUnion's ~0u
     CHECK(countOf(oit, "return{blendGateOpen(true,false,c.readiness),c.litTarget?targetUnion:currentUnion,depthCopyFinal};") == 1u); // R7 residual: gate-off returns earlier
-    // Third closing review, item 6: no-full-twins skips the visibility owner's TRANSPARENCY_BLEND request and the gate's wait for it.
-    // Item 4: the routed half of the gate (f16RoutedBlendGateOpen) mirrors the exemption for the routed gate value's BLEND term.
-    CHECK(countOf(oit, "constboolnoFullTwins=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_NO_FULL_TWINS;") == 2u);
-    CHECK(countOf(oit, "noFullTwins") == 5u); // second re-review, INFO: the routed half hands it to composeRoutedGate (tested by behaviour)
-    CHECK(countOf(oit, "in.noFullTwins=noFullTwins;") == 1u);
-    CHECK(countOf(oit, "caseRoutedGateTerm::OverflowFallback:return!visibility_||visibility_->transparentOverflowReadyFor(listBits);") == 1u);
     // The DI owner: a load that armed the skip prewarms the full-union receiver its frames serve (the latch) and that receiver's twins,
     // also with a guide at the load (the late rig measured a union-0 fallback, then a missed run-time twin, on its first frames).
     const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
@@ -2444,18 +2433,11 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     CHECK(countOf(oit, "store_->setRoutedBlendGate(routed.open,routed.coveredUnion,routed.coveredDepthCopy);") == 1u);
     CHECK(countOf(oit, "if(gateOff||!transparency_||!mesh_||!store_->transmissionRoutingEnabled())return{gateOff||f16GateOpen_,~0u,true};") == 1u);
     CHECK(countOf(oit, "if(!f16GateOpen_)return{false") == 0u); // R7 residual: independent of the BLEND gate's state
-    CHECK(countOf(oit, "constu32bits=transparentGateBitSets(facts.routeAll)[1];") == 1u);
     // Second re-review, INFO: the composition is composeRoutedGate (renderer/blend_gate.h; the behavioural test "the routed half's
-    // composition"); the engine hands it its inputs and the owners' answers.
-    CHECK(countOf(oit, "in.blendForms=blendForms;") == 1u);
-    CHECK(countOf(oit, "constRoutedGateCompositionc=composeRoutedGate(in,[&](RoutedGateTermterm,u32featureUnion,u32listBits){") == 1u);
-    CHECK(countOf(oit, "caseRoutedGateTerm::Lit:returntransparency_->litReadyFor(featureUnion,listBits);") == 1u);
-    CHECK(countOf(oit, "caseRoutedGateTerm::Kernels:returnmesh_->transparentKernelsReadyFor(listBits);") == 1u);
-    CHECK(countOf(oit, "caseRoutedGateTerm::OverflowReceivers:return!shadows_||shadows_->transparentOverflowReadyFor(listBits);") == 1u);
-    CHECK(countOf(oit, "caseRoutedGateTerm::OverflowMaterials:return!directLighting_||directLighting_->transparentOverflowReadyFor(listBits);") == 1u);
-    CHECK(countOf(oit, "constboolblendForms=transparentBlendFrameReachable(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_DRAWN_HELD;") ==
+    // composition"); the routed half hands it its own inputs.
+    CHECK(countOf(oit, "in.blendForms=transparentBlendFrameReachable(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_DRAWN_HELD;") ==
           1u); // R7 residual review 2 and its control
-    CHECK(countOf(oit, "in.routedBits=bits;in.targetUnion=targetUnion;in.currentUnion=currentUnion;") == 1u);
+    CHECK(countOf(oit, "in.routedBits=transparentGateBitSets(facts.routeAll)[1];in.targetUnion=targetUnion;in.currentUnion=currentUnion;") == 1u);
 }
 
 namespace {
@@ -3468,7 +3450,7 @@ TEST_CASE("F16 R7 residual review: route-toggle/hold=K -- one routed delta, held
     // The routed half covers the target union's lit pairs, else the current union's (a rebuild re-places what is drawn), and reports the
     // depth copy for routed volumes (SceneStore::routeCovered).
     CHECK(countOf(oit, "constu32currentUnion=store_->pipelineFeatureUnion();constu32targetUnion=transparentTargetUnion(facts,currentUnion);") == 1u);
-    CHECK(countOf(oit, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") == 1u); // the BLEND gate's lit terms
+    CHECK(countOf(oit, "in.targetUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") == 1u); // the BLEND gate's lit terms
     // ras-volume-toggle@deferral: the TEST --debug-route-depth-unheld drops the copy term (and only it), never in the product.
     // F16.46 (WP UNION) review round 3 (LIT): the copy term reads gateReady (final, failed or usable), the presence keeps pipelinesFinal.
     CHECK(countOf(oit, "constbooldepthCopyFinal=options_.debugRouteDepthUnheld||(depthCopy_&&depthCopy_->pipelinesGateReady());") == 1u);

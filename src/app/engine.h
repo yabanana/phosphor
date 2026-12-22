@@ -156,6 +156,9 @@ private:
     /// F16 ticket 22: the BLEND gate of this frame's sync (renderer/blend_gate.h): closed without the module, open under blend-gate-off,
     /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
     [[nodiscard]] bool f16BlendGateOpen() const;
+    /// The readiness both gates wait for, composed by composeRoutedGate over the owners' answers: the one list of the pipelines a held
+    /// BLEND edit needs.  The caller sets the bits, the unions and blendForms (the routed half also unionCover); the members common to both gates are set here.
+    [[nodiscard]] RoutedGateComposition composeBlendGate(RoutedGateInputs in) const;
     /// F16 R7 residual review 4: the pipeline feature union f16BlendGateOpen found the forms final for (SceneStore::setBlendGate's
     /// coveredUnion): transparentTargetUnion, ~0u under blend-gate-off or without the module.
     [[nodiscard]] u32 f16BlendGateUnion() const;
