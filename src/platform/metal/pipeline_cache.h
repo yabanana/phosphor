@@ -205,6 +205,8 @@ private:
                  MTL::Library* library, bool allowFallback);
     /// Post a completion and wake the render thread if it is waiting.
     void complete(const pipe::Completion& completion);
+    /// The failure handler of a compile job: without it a job that throws would leave its entry pending forever.
+    pipe::CompileQueue::Job failOnThrow(pipe::PipelineHandle handle, u32 generation, std::string label);
     void noteComputeLimits(const pipe::PipelineDesc& desc, const void* opaque) const; // debug log, env PHOSPHOR_LOG_COMPUTE_LIMITS
     /// Flexible pipeline of `generic` for `library` (compiled once, shared).
     MTL::RenderPipelineState* flexibleBase(const pipe::PipelineDesc& generic, MTL::Library* library,

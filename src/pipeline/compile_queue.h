@@ -47,12 +47,14 @@ public:
     CompileQueue(const CompileQueue&) = delete;
     CompileQueue& operator=(const CompileQueue&) = delete;
 
-    void submit(CompilePriority priority, Job job);
+    /// `onThrow` runs on the worker if `job` throws; it must not throw.
+    void submit(CompilePriority priority, Job job, Job onThrow = {});
     /// Block until an instant with no job queued and none running is observed
     /// (jobs submitted concurrently by other threads afterwards are not
     /// waited for; a job submitting a job keeps the queue busy, so it is).
     /// A job must NOT call waitIdle (it would wait for itself).  Jobs may
-    /// throw: the exception is swallowed and the worker keeps running.
+    /// throw: the exception is swallowed, `onThrow` runs and the worker keeps
+    /// running.
     void waitIdle();
 
     [[nodiscard]] u32    workerCount() const { return static_cast<u32>(threads_.size()); }
@@ -62,6 +64,10 @@ public:
     [[nodiscard]] u64    completed() const;
 
 private:
+    struct Item {
+        Job job;
+        Job onThrow;
+    };
     static constexpr u32 PRIORITY_COUNT = 3;
 
     void workerMain(u32 id);
@@ -72,7 +78,7 @@ private:
     mutable std::mutex      mutex_;
     std::condition_variable workCv_;
     std::condition_variable idleCv_;
-    std::deque<Job>         queues_[PRIORITY_COUNT];
+    std::deque<Item>        queues_[PRIORITY_COUNT];
     u32                     running_   = 0;
     u64                     completed_ = 0;
     bool                    stop_      = false;

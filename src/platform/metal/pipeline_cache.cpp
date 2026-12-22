@@ -549,7 +549,15 @@ void PipelineCache::submit(pipe::PipelineHandle handle, const pipe::PipelineDesc
                    [this, handle, desc, generation, library, allowFallback, ref = retainLibrary(library)] {
                        PH_ZONE("Pipeline resolve");
                        resolve(handle, desc, generation, library, allowFallback);
-                   });
+                   },
+                   failOnThrow(handle, generation, desc.label));
+}
+
+pipe::CompileQueue::Job PipelineCache::failOnThrow(pipe::PipelineHandle handle, u32 generation, std::string label) {
+    return [this, handle, generation, label = std::move(label)] {
+        LOG_ERROR("Pipeline %s failed: its compile job threw", label.c_str());
+        complete({.handle = handle, .generation = generation});
+    };
 }
 
 // DEBUG (env PHOSPHOR_LOG_COMPUTE_LIMITS=1): the register-pressure / occupancy proxy of every compute pipeline that is created.
@@ -565,7 +573,7 @@ void PipelineCache::noteComputeLimits(const pipe::PipelineDesc& desc, const void
 
 void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
                             MTL::Library* library, bool allowFallback) {
-    NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     pipe::Completion done;
     done.handle     = handle;
     done.generation = generation;
@@ -589,7 +597,6 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
             done.archive = pipe::ArchiveOutcome::Hit;
             noteComputeLimits(desc, done.object);
             complete(done);
-            pool->release();
             return;
         }
         LOG_INFO("Pipeline archive miss: %s (%s)", desc.label.c_str(), reason(error).c_str());
@@ -632,7 +639,6 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
             if (fallback) complete(fb);
         }
         if (options_.fallbackOnly && base) {
-            pool->release();
             return; // debug: the final object never replaces the fallback
         }
         // The final compile is background work: let other entries' fallbacks go first.
@@ -640,7 +646,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
             queue_->submit(pipe::CompilePriority::Specialize,
                            // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): analyzer false positive (shared_ptr<void> with a deleter), reached through 15a's added branch lines
                            [this, done, desc, library, ref = retainLibrary(library)] {
-                NS::AutoreleasePool* inner = NS::AutoreleasePool::alloc()->init();
+                const auto inner = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
                 pipe::Completion final = done;
                 NS::Error* error = nullptr;
                 const Clock::time_point start = Clock::now();
@@ -650,9 +656,7 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
                 if (!final.object) LOG_ERROR("Pipeline %s failed: %s", desc.label.c_str(), reason(error).c_str());
                 final.object = toOpaque(admitImageblock(desc, static_cast<NS::Object*>(final.object))); // no-op here: the fallback block is skipped for imageblock descriptors
                 complete(final);
-                inner->release();
-            });
-            pool->release();
+            }, failOnThrow(handle, generation, desc.label));
             return;
         }
     }
@@ -667,7 +671,6 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
     done.object = toOpaque(admitImageblock(desc, static_cast<NS::Object*>(done.object))); // F16 (ticket 07)
     noteComputeLimits(desc, done.object);
     complete(done);
-    pool->release();
 }
 
 NS::Object* PipelineCache::compileFinal(const pipe::PipelineDesc& desc, MTL::Library* library, NS::Error** error) {
@@ -916,7 +919,8 @@ bool PipelineCache::reload(MTL::Library* library) {
                            // The archive is keyed by function hash: unchanged
                            // functions still hit, changed ones compile.
                            resolve(h, desc, generation, library, /*allowFallback*/ false);
-                       });
+                       },
+                       failOnThrow(h, generation, desc.label));
     }
     LOG_INFO("Shader reload: recompiling %u pipelines (generation %u)", registry_.size(), generation);
     return true;

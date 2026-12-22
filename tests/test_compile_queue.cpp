@@ -292,15 +292,19 @@ TEST_CASE("compile queue: destructor with a job that keeps submitting does not h
     CHECK(true);
 }
 
-TEST_CASE("compile queue: a throwing job does not kill the worker") {
+TEST_CASE("rf.17.throwing_job_runs_its_failure_handler") {
     CompileQueue     q(1);
     std::atomic<u32> ran{0};
-    q.submit(CompilePriority::Urgent, [] { throw std::runtime_error("boom"); });
-    q.submit(CompilePriority::Urgent, [] { throw 42; });
-    q.submit(CompilePriority::Urgent, [&] { ran.fetch_add(1); });
+    std::atomic<u32> failed{0};
+    const auto       onThrow = [&] { failed.fetch_add(1); };
+    q.submit(CompilePriority::Urgent, [] { throw std::runtime_error("boom"); }, onThrow);
+    q.submit(CompilePriority::Urgent, [] { throw 42; }, onThrow);
+    q.submit(CompilePriority::Urgent, [] { throw 42; }); // no handler
+    q.submit(CompilePriority::Urgent, [&] { ran.fetch_add(1); }, onThrow);
     q.waitIdle();
+    CHECK(failed.load() == 2);
     CHECK(ran.load() == 1);
-    CHECK(q.completed() == 3);
+    CHECK(q.completed() == 4);
     q.submit(CompilePriority::Urgent, [&] { ran.fetch_add(1); });
     q.waitIdle();
     CHECK(ran.load() == 2);
