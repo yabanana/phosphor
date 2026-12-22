@@ -129,10 +129,6 @@ def _dependencies(files, shaders, metrics, report):
     cmake = re.sub(r"#.*", "", files.get("cmake/App.cmake", ""))
     watchers = _watched_paths(reload)
     recursive = "recursive_directory_iterator" in _clean(files.get("src/core/file_watcher.cpp", ""))
-    patterns = []
-    for mode, args in re.findall(r"\((GLOB_RECURSE|GLOB|APPEND)\s+PHOSPHOR_SHADER_HEADERS\b([^)]*)\)", cmake):
-        for pat in re.findall(r"(?:shaders|src)/[^\s\"()]+", args):
-            patterns.append((pat, mode == "GLOB_RECURSE"))
     seen = set()
     for source, text in shaders.items():
         for inc in re.finditer(r'^\s*#\s*include\s+"([^"]+)"', text, re.M):
@@ -142,9 +138,6 @@ def _dependencies(files, shaders, metrics, report):
                 continue
             seen.add(dep)
             metrics["shader_includes"] += 1
-            if patterns and not any(fnmatchcase(dep, pat) and (deep or pat.count("/") == dep.count("/"))
-                                    for pat, deep in patterns):
-                report("dependency", source, inc.start(1), dep, f"{dep} is outside PHOSPHOR_SHADER_HEADERS in App.cmake.")
             folder, ext = posixpath.dirname(dep), posixpath.splitext(dep)[1]
             if watchers and not any(ext in allowed and (folder == root or recursive and folder.startswith(root + "/"))
                                     for root, allowed in watchers.items()):

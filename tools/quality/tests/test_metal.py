@@ -53,17 +53,12 @@ constant int& p [[buffer(3)]], device int *q [[buffer(2)]]) {}""",
             "shaders/c.inc": '#include "nested/b.h"',
             watcher: 'FileWatcher shaders(shaderDir_, {".metal", ".h"});',
             "src/core/file_watcher.cpp": "fs::directory_iterator it(directory_, ec);",
-            "cmake/App.cmake": "file(GLOB_RECURSE PHOSPHOR_SHADER_HEADERS ${CMAKE_SOURCE_DIR}/shaders/*.h)",
         }
-        self.assertCountEqual(self.rules(files), ["metal.watch", "metal.watch", "metal.dependency"])
-        self.assertEqual(next(x for x in metal.analyze(files)["findings"] if x["rule"] == "metal.dependency")["line"], 4)
+        self.assertCountEqual(self.rules(files), ["metal.watch", "metal.watch"])
+        self.assertEqual(sorted(x["line"] for x in metal.analyze(files)["findings"]), [1, 4])
         files["src/core/file_watcher.cpp"] = "fs::recursive_directory_iterator it(directory_, ec);"
         files[watcher] = files[watcher].replace('".h"', '".h", ".inc"')
-        files["cmake/App.cmake"] += "\nlist(APPEND PHOSPHOR_SHADER_HEADERS ${CMAKE_SOURCE_DIR}/shaders/c.inc)"
         self.assertEqual(self.rules(files), [])
-
-        flat = files["cmake/App.cmake"].replace("GLOB_RECURSE", "GLOB")
-        self.assertEqual(self.rules({**files, "cmake/App.cmake": flat}), ["metal.dependency"])
 
     def test_reload_module(self):
         path = "src/platform/metal/shader_reloader.cpp"

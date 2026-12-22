@@ -298,7 +298,7 @@ class Ready:
         stale = stale_shader_inputs(self.repo, changed)
         if stale:
             return self.fail('shaders', 'build-error', f'{WRITER_METALLIB} is older than {len(stale)} changed shader input(s) after the '
-                             'build: a missing build dependency (cmake/App.cmake PHOSPHOR_SHADER_HEADERS) or a missing metallib', stale)
+                             'build: a missing build dependency (cmake/App.cmake) or a missing metallib', stale)
         if (self.repo / 'tools/syntax_check_macos.sh').exists():
             return self.tool('shaders', ['bash', 'tools/syntax_check_macos.sh'], 'build-error')
         self.ok('shaders', 'metallib compiled by the f16-writer build; syntax emulation absent until ticket 01a')
