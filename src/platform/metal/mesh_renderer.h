@@ -149,7 +149,7 @@ public:
         MTL::Buffer* counters   = nullptr; // GPUMeshletCounters
         MTL::Buffer* gate       = nullptr; // u32 (overflow)
         MTL::Buffer* cullParams = nullptr; // GPUMeshletCullParams of the frame (copy, self-check)
-        MTL::Buffer* decisions  = nullptr; // u32[2 * capacity], written on self-check frames
+        MTL::Buffer* decisions  = nullptr; // u32[2 * capacity] with Options::checks, written on self-check frames
     };
     [[nodiscard]] const FrameSet& frame(u32 slot) const { return frames_[slot]; }
     [[nodiscard]] GPUMeshletCounters counters(u32 slot) const;

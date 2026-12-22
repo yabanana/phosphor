@@ -317,7 +317,8 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
             swap(f.bFlags, cap * sizeof(u32), "Meshlet B flags");
             swap(f.bList, cap * sizeof(GPUMeshletCandidate), "Meshlet B list");
             swap(f.bSums, candGroups * 3 * sizeof(u32), "Meshlet B sums");
-            swap(f.decisions, cap * 2 * sizeof(u32), "Meshlet decisions (self-check)");
+            // Bound by every draw, written only on check frames (MESHLET_CULL_RECORD).
+            swap(f.decisions, options_.checks ? cap * 2 * sizeof(u32) : 0, "Meshlet decisions (self-check)");
         }
         if (slot != slotCap_ || !f.groupSums) swap(f.groupSums, groups * 3 * sizeof(u32), "Meshlet group sums");
         if (!f.ranges) {
@@ -354,17 +355,19 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     const u32 allocationHeight = params.allocationHeight ? params.allocationHeight : params.height;
     if (hiz_->resize(allocationWidth, allocationHeight))
         frame_.historyValid = false;
-    if (allocationWidth != width_ || allocationHeight != height_ || !check_.depth) {
-        GpuMemory& m = context_.memory();
-        for (MTL::Buffer** b : {&check_.history, &check_.current, &check_.next, &check_.depth}) {
-            if (*b) m.release(*b, MemoryCategory::Other);
+    if (allocationWidth != width_ || allocationHeight != height_) {
+        if (options_.checks) {
+            GpuMemory& m = context_.memory();
+            for (MTL::Buffer** b : {&check_.history, &check_.current, &check_.next, &check_.depth}) {
+                if (*b) m.release(*b, MemoryCategory::Other);
+            }
+            const u64 pyramid = std::max<u64>(hiz_->readbackBytes(), 16);
+            check_.history = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check history");
+            check_.current = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check current");
+            check_.next    = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check next");
+            check_.depth = m.newBuffer(u64(allocationWidth) * allocationHeight * 4, MTL::ResourceStorageModeShared,
+                                       MemoryCategory::Other, "Meshlet check depth");
         }
-        const u64 pyramid = std::max<u64>(hiz_->readbackBytes(), 16);
-        check_.history = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check history");
-        check_.current = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check current");
-        check_.next    = m.newBuffer(pyramid, MTL::ResourceStorageModeShared, MemoryCategory::Other, "Meshlet check next");
-        check_.depth = m.newBuffer(u64(allocationWidth) * allocationHeight * 4, MTL::ResourceStorageModeShared,
-                                   MemoryCategory::Other, "Meshlet check depth");
         width_ = allocationWidth;
         height_ = allocationHeight;
     }
