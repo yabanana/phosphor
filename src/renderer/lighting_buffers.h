@@ -2,6 +2,7 @@
 
 #include "core/launch_options.h"
 #include "renderer/history_registry.h"
+#include "rendergraph/render_graph.h"
 
 #include <optional>
 #include <utility>
@@ -29,6 +30,12 @@ constexpr LightingBufferPlan lightingBufferPlan(DirectLightingMode direct, GiMod
     plan.slot.giReservoirs = gi == GiMode::ReSTIR ? 2 : gi == GiMode::Cache ? 1 : 0;
     plan.view.giReservoirs = gi == GiMode::ReSTIR ? 2 : 0;
     return plan;
+}
+
+// Surfaces kept per view are the same memory across frames, yet no graph output: only the temporal pass needs them for
+// the next frame, and a graph without it must still cull the passes that write them.
+constexpr rg::ImportFlags diSurfaceImport(const LightingBufferPlan& plan) {
+    return plan.view.diSurfaces ? rg::ImportNone : rg::ImportPerFrame;
 }
 
 // The previous and next history storage of each view that has been drawn.
