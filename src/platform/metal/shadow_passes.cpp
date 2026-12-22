@@ -412,7 +412,10 @@ struct ShadowPasses::Impl {
         params={};params.vertexColors=scene.vertexColorsAddress(); // F15 closure (COLOR_0): 0 without a colour stream
         const auto inverse=glm::inverse(glm::make_mat4(f.constants.viewProjection));
         std::memcpy(params.inverseViewProjection,glm::value_ptr(inverse),64);std::memcpy(params.viewProjection,f.constants.viewProjection,64);
-        std::memcpy(params.previousViewProjection,history.get(f.view).previousViewProjection.data(),64);
+        // The previous unjittered matrix under this frame's jitter: a point seen by a still camera reprojects onto
+        // its own pixel centre.
+        applyRasterJitter(params.previousViewProjection,history.get(f.view).previousViewProjection.data(),
+                          f.jitterPixels[0],f.jitterPixels[1],f.width,f.height);
         std::memcpy(params.view,f.constants.view,64);std::memcpy(params.cameraPosition,f.constants.cameraPosition,16);
         glm::vec3 toward(0,1,0);if(selectedSun!=~0u)toward=-glm::normalize(glm::make_vec3(lights[selectedSun].direction));
         std::memcpy(params.lightDirection,glm::value_ptr(toward),12);params.lightDirection[3]=settings.sunAngularRadius;
@@ -676,7 +679,14 @@ struct ShadowPasses::Impl {
         auto raw=rawMask;
         g.addPass("Solar temporal moments",PassType::Compute,[&](PassBuilder& b){b.read(surfaceRef,Usage::ShaderRead,StageDispatch);b.read(raw,Usage::ShaderRead,StageDispatch);b.read(previousRef,Usage::ShaderRead,StageDispatch);nextRef=b.write(nextRef,Usage::ShaderWrite,StageDispatch);
             b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);temporalOutput=b.createTexture("Sun temporal visibility",{Format::RGBA16Float,frame.width,frame.height});temporalOutput=b.write(temporalOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_temporal");
-        },[this,raw](PassContext& ctx){auto* t=slots[frame.slot].tables[Temporal];common(t,ctx);const auto& view=solar.at(frame.view);t->setAddress(view.previous->gpuAddress(),12);t->setAddress(view.next->gpuAddress(),13);texture(t,ctx,raw,3);texture(t,ctx,temporalOutput,4);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalServed,t,frame.width,frame.height);history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,params.viewProjection);});
+        },[this,raw](PassContext& ctx){
+            auto* t=slots[frame.slot].tables[Temporal];common(t,ctx);const auto& view=solar.at(frame.view);
+            t->setAddress(view.previous->gpuAddress(),12);t->setAddress(view.next->gpuAddress(),13);
+            texture(t,ctx,raw,3);texture(t,ctx,temporalOutput,4);
+            lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalServed,t,
+                               frame.width,frame.height);
+            history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,frame.unjitteredVP);
+        });
         auto temporalMask=temporalOutput;
         g.addPass("Solar spatial filter",PassType::Compute,[&](PassBuilder& b){b.read(surfaceRef,Usage::ShaderRead,StageDispatch);b.read(temporalMask,Usage::ShaderRead,StageDispatch);b.read(nextRef,Usage::ShaderRead,StageDispatch);filterOutput=b.createTexture("Sun filtered visibility",{Format::RGBA16Float,frame.width,frame.height});filterOutput=b.write(filterOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_filter");
         },[this,temporalMask](PassContext& ctx){auto* t=slots[frame.slot].tables[Filter];common(t,ctx);t->setAddress(solar.at(frame.view).next->gpuAddress(),13);texture(t,ctx,temporalMask,3);texture(t,ctx,filterOutput,4);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Filter],t,frame.width,frame.height);});

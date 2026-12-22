@@ -1956,6 +1956,7 @@ bool Engine::frame(float dt) {
         sf.cut=viewCameraCut;sf.explicitCut=explicitCut;sf.reset=(options_.historyResetEvery && presentedFrames_%options_.historyResetEvery==0) || (atmosphere_&&atmosphere_->clockReset());
         sf.motionSinCos=motionSinCos_;sf.motionSinCosValid=true;
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
+        sf.jitterPixels={temporal.jitter[0],temporal.jitter[1]};
         shadows_->prepareFrame(*store_,lights_,sf);
         if(directLighting_){directLighting_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive()&&!options_.debugSubsurfaceDiDiffuse);
             const u64 guideActivations=directLighting_->guideActivations(),allocationsBefore=context_->memory().allocationCount();

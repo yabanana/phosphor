@@ -8,6 +8,10 @@
 #define SHADOW_ABS(x) metal::abs(x)
 #define SHADOW_EXP(x) metal::precise::exp(x)
 #define SHADOW_MAX(a,b) metal::max(a,b)
+#define SHADOW_FLOOR(x) metal::floor(x)
+#define SHADOW_FINITE(x) metal::isfinite(x)
+#define SHADOW_DEVICE device
+#define SHADOW_THREAD thread
 #else
 #include <cmath>
 #include <algorithm>
@@ -18,6 +22,10 @@
 #define SHADOW_ABS(x) std::abs(x)
 #define SHADOW_EXP(x) std::exp(x)
 #define SHADOW_MAX(a,b) std::max(a,b)
+#define SHADOW_FLOOR(x) std::floor(x)
+#define SHADOW_FINITE(x) std::isfinite(x)
+#define SHADOW_DEVICE
+#define SHADOW_THREAD
 #endif
 namespace phosphor {
 // Directional/orthographic PCSS: distances are metres, output is metres.
@@ -78,12 +86,6 @@ SHADOW_FN bool shadowPlaneTapVisible(float receiverDepth, float dzdu, float dzdv
 PHOSPHOR_GPU_CONSTANT u32 kShadowTapRuleFlags = SHADOW_FLAG_TRANSMITTANCE_MAP | SHADOW_FLAG_RECEIVER_PLANE_BIAS | SHADOW_FLAG_PLANE_IGNORED;
 SHADOW_FN u32 shadowTapRuleKey(u32 flags) { return flags & kShadowTapRuleFlags; }
 SHADOW_FN bool shadowPlaneCarryActive(u32 flags) { return shadowTapRuleKey(flags) == 0u; }
-// A raw solar sample is Bernoulli, so an all-zero/all-one neighborhood is
-// legitimate Monte Carlo noise, not a bound on the expected visibility.
-// Geometry/revision checks reject stale history before this bounded mean.
-SHADOW_FN float shadowTemporalMean(float previous, float observation, u32 samples) {
-    return previous + (observation - previous) / float(SHADOW_MAX(samples, 1u));
-}
 // Sphere vs orthographic light volume. Each matrix row scales sphere radius;
 // no camera-visible, distance or occlusion input is allowed in this predicate.
 SHADOW_FN bool shadowCasterIntersects(const SHADOW_AS GPUShadowCascade& c,
@@ -97,9 +99,24 @@ SHADOW_FN bool shadowCasterIntersects(const SHADOW_AS GPUShadowCascade& c,
     const float rz = radius * SHADOW_SQRT(m[2]*m[2]+m[6]*m[6]+m[10]*m[10]);
     return SHADOW_ABS(px) <= 1.0f+rx && SHADOW_ABS(py) <= 1.0f+ry && pz >= -rz && pz <= 1.0f+rz;
 }
+// Distance in metres of a world point from the plane of a receiver.  Lateral distance does not count: a history
+// sample of the same pixel lies anywhere inside its footprint, which grows with view distance.
+SHADOW_FN float shadowPlaneDistance(GPUShadowSurface s, float x, float y, float z) {
+    return SHADOW_ABS((x - s.position[0]) * s.geometricNormal[0] + (y - s.position[1]) * s.geometricNormal[1] +
+                      (z - s.position[2]) * s.geometricNormal[2]);
+}
+// Weight of neighbour q in the solar filter around s: the variance of the centre opens it, a step off the plane of s
+// closes it.
+SHADOW_FN float shadowFilterWeight(const SHADOW_AS GPUShadowParams& p, GPUShadowSurface s, GPUShadowSurface q,
+                                   float variance) {
+    const float distance = shadowPlaneDistance(s, q.position[0], q.position[1], q.position[2]);
+    const float strength = SHADOW_MAX(variance, 0.0f) * 16.0f;
+    return SHADOW_EXP(-distance / SHADOW_MAX(p.temporalPositionThreshold * 4, 1e-5f)) *
+           (0.125f + 0.375f * (strength < 1.0f ? strength : 1.0f));
+}
 // The same exact identity and geometric rejection contract is used by CPU
-// oracle tests and the GPU. World-point rejection safely discards deforming
-// surfaces when prior object transforms are unavailable.
+// oracle tests and the GPU. Without prior object transforms, a surface that
+// leaves its own plane is rejected.
 template <typename History>
 SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
                                    GPUShadowSurface s, History h) {
@@ -107,11 +124,48 @@ SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
         s.slot != h.slot || s.generation != h.generation || p.viewID != h.viewID ||
         p.lightID != h.lightID || p.lightRevision != h.lightRevision || p.sceneRevision != h.sceneRevision)
         return false;
-    const float dx=s.position[0]-h.position[0], dy=s.position[1]-h.position[1], dz=s.position[2]-h.position[2];
     const float nd=s.geometricNormal[0]*h.geometricNormal[0]+s.geometricNormal[1]*h.geometricNormal[1]+
                    s.geometricNormal[2]*h.geometricNormal[2];
-    return dx*dx+dy*dy+dz*dz <= p.temporalPositionThreshold*p.temporalPositionThreshold &&
+    return shadowPlaneDistance(s, h.position[0], h.position[1], h.position[2]) <= p.temporalPositionThreshold &&
            nd >= p.temporalNormalThreshold;
+}
+// Moves the accumulated fields of `mean` towards `tap` by t; the scalar record has no transmittance.
+SHADOW_FN void shadowHistoryBlend(SHADOW_THREAD GPUShadowHistoryScalar& mean, GPUShadowHistoryScalar tap, float t) {
+    mean.visibility += (tap.visibility - mean.visibility) * t;
+    mean.secondMoment += (tap.secondMoment - mean.secondMoment) * t;
+}
+SHADOW_FN void shadowHistoryBlend(SHADOW_THREAD GPUShadowHistory& mean, GPUShadowHistory tap, float t) {
+    mean.visibility += (tap.visibility - mean.visibility) * t;
+    mean.secondMoment += (tap.secondMoment - mean.secondMoment) * t;
+    for (int k = 0; k < 3; ++k) mean.transmittance[k] += (tap.transmittance[k] - mean.transmittance[k]) * t;
+}
+// The history at (x, y), in pixels of the previous frame: the bilinear mean of the taps around it that match s.  The
+// nearest pixel alone would drop the fraction of the camera motion every frame, and an accumulated shadow edge would
+// lead or trail by several pixels.  The mean is updated incrementally so that equal taps come out bit for bit.  The
+// sample count is not renormalised over the accepted taps: rejected weight lowers it, so a newly revealed pixel does
+// not take a neighbour of small weight at full confidence.
+template <typename History>
+SHADOW_FN bool shadowHistoryRead(const SHADOW_AS GPUShadowParams& p, GPUShadowSurface s,
+                                 const SHADOW_DEVICE History* previous, float x, float y, SHADOW_THREAD History& mean) {
+    if (!(x >= 0 && y >= 0 && x < float(p.width) && y < float(p.height))) return false;
+    const int left = int(SHADOW_FLOOR(x - 0.5f)), top = int(SHADOW_FLOOR(y - 0.5f));
+    const float fx = x - 0.5f - float(left), fy = y - 0.5f - float(top);
+    float total = 0, samples = 0;
+    for (int j = 0; j < 2; ++j) for (int i = 0; i < 2; ++i) {
+        const int column = left + i, row = top + j;
+        const float weight = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
+        if (column < 0 || row < 0 || column >= int(p.width) || row >= int(p.height)) continue;
+        History tap = previous[u32(row) * p.width + u32(column)];
+        if (p.corruption == SHADOW_CORRUPT_HISTORY) tap.generation ^= 1u;
+        if (!shadowHistoryMatches(p, s, tap) || !SHADOW_FINITE(tap.visibility) || !SHADOW_FINITE(tap.secondMoment))
+            continue;
+        total += weight;
+        samples += weight * float(tap.samples);
+        if (total == weight) mean = tap;
+        else shadowHistoryBlend(mean, tap, weight / total);
+    }
+    mean.samples = u32(samples + 0.5f);
+    return total > 0;
 }
 // ---------------------------------------------------------------------------
 // F15.1 (ticket 15): the single-layer transmittance map of a CSM cascade.  Transmissive casters (KHR_materials_transmission, alpha-masked or
@@ -167,3 +221,7 @@ SHADOW_FN bool shadowTransmitEntry(bool frontFacing, bool mirrored) { return (fr
 #undef SHADOW_ABS
 #undef SHADOW_EXP
 #undef SHADOW_MAX
+#undef SHADOW_FLOOR
+#undef SHADOW_FINITE
+#undef SHADOW_DEVICE
+#undef SHADOW_THREAD

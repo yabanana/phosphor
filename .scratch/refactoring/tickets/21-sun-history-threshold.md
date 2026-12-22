@@ -11,7 +11,7 @@
  "needs": ["gpu-window"],
  "decisions": ["D01"],
  "lane": "lighting",
- "owns": ["src/renderer/shadow_math.h","shaders/shadows.metal","tests/test_shadows.cpp","docs/implementation/F10-CONTRACT.md"],
+ "owns": ["src/renderer/shadow_math.h","shaders/shadows.metal","tests/test_shadows.cpp","docs/implementation/F10-CONTRACT.md","src/app/engine.cpp","src/platform/metal/shadow_passes.h","src/platform/metal/shadow_passes.cpp","tools/f16_csm_check.py","tools/test_f16_csm_check.py"],
  "shares": ["src/renderer/shadow_math.h","shaders/shadows.metal","tests/test_shadows.cpp","docs/implementation/F10-CONTRACT.md"],
  "anchors": [
   {"file":"src/renderer/shadow_math.h","find":"return dx*dx+dy*dy+dz*dz <= p.temporalPositionThreshold*p.temporalPositionThreshold &&","why":"the absolute 3D test to replace"},
@@ -26,11 +26,15 @@
  ],
  "gates": [
   {"id":"RF21-1","level":"L2","metric":"accepted / (accepted + rejected) of the shadow counters, static camera with temporal jitter, floor and wall beyond 20 m","threshold":"open:share of pixels on silhouettes, counted on the capture of the parent revision","control":"the build before this ticket: the same ratio is near 0 beyond 20 m"},
-  {"id":"RF21-2","level":"L3","metric":"per-pixel variance of the sun mask over 64 static frames and mean error against the accumulated reference","threshold":"open:variance and error of the parent revision, captured by this ticket before step 1","control":"history disabled: variance of one raw sample"}
+  {"id":"RF21-2","level":"L3","metric":"per-pixel variance of the sun mask over 64 static frames and mean error against the accumulated reference","threshold":"open:variance and error of the parent revision, captured by this ticket before step 1","control":"history disabled: variance of one raw sample"},
+  {"id":"RF21-3","level":"L2","metric":"GPU time of the pass \"Solar temporal moments\", parent against candidate, same scene and resolution at saturated clocks","threshold":"open:time of the parent revision and the spread between two of its runs","control":"--debug-gpu-cost raises the time of a known pass"}
  ],
  "state": "draft"
 }
 ```
+
+## Scope decision (coordinator, 2026-12-22)
+The bilinear read of the history is part of this ticket. It adds `src/app/engine.cpp`, `src/platform/metal/shadow_passes.{h,cpp}`, `tools/f16_csm_check.py` and its test to the owned files, and the gate RF21-3 for the cost of four history taps instead of one. The sample count is the bilinear sum over the accepted taps, and the solar filter clamps for CSM and RT alike: RT captures can change by one float16 step. This supersedes "Bilinear reprojection of the history" under Out of scope and the file list of the cold-read key.
 
 ## Classification
 L08-02 · S2 · P1 · bugfix (steps 1 and 2), certainty: proven on the CPU model with the real `shadowHistoryMatches` and `temporalJitter`.
@@ -107,7 +111,6 @@ Revert steps 2 and 1 separately. No layout, option or asset depends on them; the
 
 ## Out of scope
 - Motion as an epoch: ticket 45a. Tags stored per pixel: ticket 63.
-- Bilinear reprojection of the history: not proposed, no evidence that it is needed.
 - Tolerances of ReSTIR DI and GI: not touched.
 
 ## Cold-read answer key

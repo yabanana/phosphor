@@ -14,7 +14,7 @@ Defects judged (docs/F16_HANDOFF.md D11, both measured on the F15 CSM path befor
       HDR luminance, detrended by a cubic (the perspective gradient), have an RMS relative to the patch mean (`row_rms`); the CSM/RT luminance
       ratio per pixel must not fall below `RATIO_MIN` anywhere.  Before the fix: row_rms 0.156 / 0.161 (RT 0.00002 / 0.00001), ratio 0.52..1.0.
   (b) exactness of a lit receiver: `lit-shadow-opaque`, the shadow linear signal (`--capture-linear-signal shadow`, 8192 maps, frame 127) under
-      CSM and under RT.  A pixel is FULLY LIT when its RT signal is 1.0 (or 1 - 2^-11, the RT chain's fast-maths ulp: the clamp is CSM only) on all
+      CSM and under RT.  A pixel is FULLY LIT when its RT signal is 1.0 (or 1 - 2^-11, the fast-maths ulp of an unclamped solar filter) on all
       channels in the whole (2 GUARD + 1)^2 window around it (no penumbra or umbra within GUARD pixels, and no sampling noise).  Every such pixel must
       read exactly 1.0 on every channel in the CSM signal.  Before the fix: 88121 of 890883 pixels in (0.98, 1] below 1; 2^-11 is the fast-maths
       ulp of the solar filter's division (clamped to the neighbours' range by shadow_filter), every larger step was acne.
@@ -52,8 +52,8 @@ PATCHES = {"left-floor": (520, 700, 400, 540), "centre-floor": (560, 700, 560, 7
 BAND_RMS_MAX = 1e-4        # row_rms of the CSM floor patches, relative to the patch mean (RT 2e-6 / 7e-7, the fix equal to RT, before the fix 0.156 / 0.161)
 RATIO_MIN = 0.999          # the smallest CSM / RT luminance ratio on the floor patches (the fix 1.0 exactly, before the fix 0.447)
 GUARD = 6                  # pixels around a fully lit pixel that must be lit in the RT signal too
-RT_LIT_TOLERANCE = 2.0 ** -11  # the RT chain keeps its fast-maths solar filter (the clamp is CSM only, the corpus identity gates are byte exact): its lit
-                           # pixels read 1 or 1 - 2^-11, so the RT reference counts as lit within one float16 step below 1
+RT_LIT_TOLERANCE = 2.0 ** -11  # an RT reference captured without the solar filter's clamp reads 1 or 1 - 2^-11 on lit pixels, so it counts as
+                           # lit within one float16 step below 1
 EDGE_MARGIN_PX = 1         # a run (leak or over-dark) of the fix may exceed the F15 rule's by this many pixels at most
 EDGE_MAX_PX = 7            # the longest leak or over-dark run per row (the F15 rule measured 7 on the ghost floor, the fix 6)
 CONTACT_MASS_MIN = 0.9     # CSM shadow mass / RT shadow mass in the contact window: a shrinking shadow is peter-panning
@@ -154,7 +154,7 @@ def fully_lit_mask(rt_signal, guard=GUARD, rt_tolerance=0.0):
 
 def lit_exactness(csm_signal, rt_signal, guard=GUARD, rt_tolerance=0.0):
     """(fully lit pixels, channel values != 1.0 on them, the pixels with a value != 1.0, the largest deficit, the number of values 1 - 2^-11).
-    rt_tolerance = RT_LIT_TOLERANCE in the judge: the RT chain's solar filter is not clamped (its lit pixels read 1 - 2^-11 too)."""
+    rt_tolerance = RT_LIT_TOLERANCE in the judge, for RT references captured without the solar filter's clamp."""
     import numpy as np
     mask = fully_lit_mask(rt_signal, guard, rt_tolerance)
     values = csm_signal[mask]
