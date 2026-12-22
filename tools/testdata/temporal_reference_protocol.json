@@ -1,0 +1,42 @@
+{
+  "linear": true,
+  "frozen_before_run": true,
+  "reconstruction_support_radius": 1,
+  "instants": 160,
+  "repeats": 64,
+  "segments": [[32, 64], [64, 96], [96, 128], [128, 160]],
+  "events": [
+    {"name": "box-rest", "frame": 64, "window": 16, "stable_frames": 2},
+    {"name": "box-jump", "frame": 96, "window": 16, "stable_frames": 2},
+    {"name": "camera-cut", "frame": 128, "window": 16, "stable_frames": 2}
+  ],
+  "rois": {
+    "swept": [0.36, 0.47, 0.60, 0.62],
+    "far": [0.60, 0.35, 0.72, 0.52]
+  },
+  "thresholds": {
+    "linear_rmse_p95_max": 0.06,
+    "linear_rmse_max": 0.15,
+    "residual_flicker_mean_max": 0.02,
+    "support_ghost_fraction_max": 0.25,
+    "recovery_frames_max": 4,
+    "recovery_linear_rmse": 0.06
+  },
+  "common": [
+    "--bench", "6", "--lighting-scene", "motion-rest", "--render-path", "visibility", "--upscaler", "native",
+    "--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "ddgi", "--ao", "rtao",
+    "--lighting-denoise", "custom", "--resolution", "320x180", "--fixed-timestep", "--warmup", "0",
+    "--no-ui", "--offscreen", "--no-vsync"
+  ],
+  "signals": {
+    "sun": {"capture": "shadow", "scale": 1, "average_last": 64, "reference": ["--history-reset-every", "1"]},
+    "ao": {"capture": "ao-filtered", "scale": 1, "average_last": 64, "reference": ["--history-reset-every", "1"]},
+    "direct": {"capture": "direct", "scale": 1, "average_last": 64,
+               "reference": ["--history-reset-every", "1", "--lighting", "brute"]},
+    "ddgi": {"capture": "indirect-diffuse", "scale": 1, "average_last": 16, "reference": ["--history-reset-every", "64"]},
+    "fog": {"capture": "hdr", "scale": 1, "average_last": 64,
+            "flags": ["--atmosphere", "on", "--fog", "on", "--clouds", "off",
+                      "--fog-density", "0.05", "--fog-height-falloff", "0"],
+            "reference": ["--history-reset-every", "1", "--fog-history", "off", "--fog-local-samples", "16"]}
+  }
+}
