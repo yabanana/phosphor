@@ -71,6 +71,7 @@ public:
     void reset();
 
     [[nodiscard]] u64   capacity() const { return capacity_; }
+    [[nodiscard]] u32   allocationCount() const { return allocationCount_; }
     /// Metadata nodes ever created (grows only while new peaks are reached).
     [[nodiscard]] size_t metadataNodeCount() const { return nodes_.size(); }
     [[nodiscard]] Stats stats() const;

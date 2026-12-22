@@ -157,6 +157,7 @@ TEST_CASE("tlsf: randomized allocate/free keeps every invariant") {
             live[i] = live.back();
             live.pop_back();
         }
+        REQUIRE(a.allocationCount() == live.size());
         if (op % 1000 == 0) requireValid(a);
     }
     requireValid(a);

@@ -19,11 +19,12 @@ class MetalContext;
 // GpuMemory -- the only place where the backend creates GPU buffers and
 // textures.
 //
-// Private resources are placed in MTLHeapTypePlacement heaps and
-// suballocated with a TLSF allocator (sizes/alignments from
+// Private resources that fit a heap page are placed in MTLHeapTypePlacement
+// heaps and suballocated with a TLSF allocator (sizes/alignments from
 // heap*SizeAndAlign): the residency set holds one entry per heap instead of
 // one per resource, and creating a resource costs no kernel allocation once
-// a heap has room.  Shared and memoryless resources are standalone.
+// a heap has room.  Larger private, shared and memoryless resources are
+// standalone.
 //
 // Level content (Geometry, Textures) and engine-lifetime data use separate
 // heaps and residency sets (ResidencyClass), so a level change empties and
@@ -68,8 +69,8 @@ public:
     // all readers. Residency/accounting and deferred release still belong here.
     [[nodiscard]] MTL::Texture* newTextureView(MTL::Texture* source,MTL::PixelFormat format,MTL::TextureType type,
                                               NS::Range levels,NS::Range slices,MemoryCategory category,const char* label);
-    /// F9: placement allocation with the device-reported AS alignment. The
-    /// containing heap is resident; release() owns retirement like buffers.
+    /// Placed or standalone like a private buffer, with the device-reported AS
+    /// alignment; release() owns retirement.
     [[nodiscard]] MTL::AccelerationStructure* newAccelerationStructure(u64 size, MemoryCategory category,
                                                                        const char* label);
     [[nodiscard]] MTL::IntersectionFunctionTable* newIntersectionFunctionTable(MTL::ComputePipelineState* pipeline,
@@ -137,7 +138,9 @@ private:
         u64            afterFrame = 0;
     };
 
-    /// Reserve `size` bytes aligned to `align` in a heap, creating one if none fits.
+    /// Reserve `size` bytes aligned to `align` in a heap page, creating one if
+    /// needed.  False: the caller creates a standalone resource (larger than a
+    /// page, or no heap could be created).
     bool place(u64 size, u64 align, ResidencyClass cls, Placement& out);
     void account(MTL::Resource* resource, MemoryCategory category);
     void unaccount(MTL::Resource* resource, MemoryCategory category);

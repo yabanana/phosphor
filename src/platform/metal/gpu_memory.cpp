@@ -19,8 +19,6 @@ bool isMemoryless(const MTL::Resource* resource) {
     return resource->storageMode() == MTL::StorageModeMemoryless;
 }
 
-u64 alignUp(u64 v, u64 alignment) { return (v + alignment - 1) & ~(alignment - 1); }
-
 // Storage mode bits of MTLResourceOptions (MTLResourceStorageModeShift = 4);
 // metal-cpp exposes the values but no mask.
 constexpr MTL::ResourceOptions kStorageModeMask = 0xF0;
@@ -45,11 +43,7 @@ ResidencyClass GpuMemory::residencyClass(MemoryCategory category) {
 }
 
 GpuMemory::~GpuMemory() {
-    // Retired parents may precede their views in the pending list. Drain
-    // again after each view release; never free parent storage early.
-    for(size_t previous=~size_t{0};!pending_.empty() && pending_.size()!=previous;) {
-        previous=pending_.size();releaseCompleted(~u64{0});
-    }
+    releaseCompleted(~u64{0});
     for (u32 c = 0; c < MEMORY_CATEGORY_COUNT; ++c) {
         if (stats_[c].count != 0) {
             LOG_WARN("GpuMemory: %u %s allocations (%llu bytes) still alive at shutdown", stats_[c].count,
@@ -67,7 +61,7 @@ GpuMemory::~GpuMemory() {
 bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
     for (u32 i = 0; i < heaps_.size(); ++i) {
         if (!heaps_[i].heap || heaps_[i].cls != cls) continue;
-        const bool wasEmpty = heaps_[i].tlsf.stats().allocationCount == 0;
+        const bool wasEmpty = heaps_[i].tlsf.allocationCount() == 0;
         const TlsfAllocator::Allocation a = heaps_[i].tlsf.allocate(size, align);
         if (a.valid()) {
             // A spare heap may have been left volatile by trimEmptyHeaps():
@@ -78,12 +72,17 @@ bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
         }
     }
 
+    // Allocate before creating the heap: a request that an empty page cannot
+    // hold stays standalone instead of leaving an unused heap behind.
+    TlsfAllocator tlsf(context_.budget().heapPageSize());
+    const TlsfAllocator::Allocation a = tlsf.allocate(size, align);
+    if (!a.valid()) return false;
+
     MTL::HeapDescriptor* desc = MTL::HeapDescriptor::alloc()->init();
     desc->setType(MTL::HeapTypePlacement);
     desc->setStorageMode(MTL::StorageModePrivate);
     desc->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
-    // Page size from the budget (MemoryBudget::heapPageSize); larger resources get their own heap.
-    desc->setSize(std::max(context_.budget().heapPageSize(), alignUp(size, align)));
+    desc->setSize(tlsf.capacity());
     MTL::Heap* heap = context_.device()->newHeap(desc);
     desc->release();
     if (!heap) {
@@ -107,14 +106,12 @@ bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
             break;
         }
     }
-    Heap entry{heap, TlsfAllocator(heap->size()), cls};
+    Heap entry{heap, std::move(tlsf), cls};
     if (index == heaps_.size()) {
         heaps_.push_back(std::move(entry));
     } else {
         heaps_[index] = std::move(entry);
     }
-    const TlsfAllocator::Allocation a = heaps_[index].tlsf.allocate(size, align);
-    if (!a.valid()) return false;
     out = {index, a.handle, a.offset};
     return true;
 }
@@ -406,21 +403,26 @@ void GpuMemory::destroy(MTL::Resource* resource) {
 }
 
 void GpuMemory::releaseCompleted(u64 completedFrame) {
-    size_t kept = 0;
-    for (size_t i = 0; i < pending_.size(); ++i) {
-        const Pending p = pending_[i];
-        if (completedFrame != ~u64{0} && p.afterFrame > completedFrame) {
-            pending_[kept++] = p;
-            continue;
+    // Repeat while a pass destroys something: a retired parent may precede its
+    // last view in the list and becomes destroyable only after it.
+    for (bool destroyed = true; destroyed;) {
+        size_t kept = 0;
+        for (size_t i = 0; i < pending_.size(); ++i) {
+            const Pending p = pending_[i];
+            if (completedFrame != ~u64{0} && p.afterFrame > completedFrame) {
+                pending_[kept++] = p;
+                continue;
+            }
+            // A parent owns storage used by its live views, including views that
+            // outlive the frame in which the caller retired the parent handle.
+            if(std::any_of(viewParents_.begin(),viewParents_.end(),[&](const auto& view){return view.second==p.resource;})) {
+                pending_[kept++]=p;continue;
+            }
+            destroy(p.resource);
         }
-        // A parent owns storage used by its live views, including views that
-        // outlive the frame in which the caller retired the parent handle.
-        if(std::any_of(viewParents_.begin(),viewParents_.end(),[&](const auto& view){return view.second==p.resource;})) {
-            pending_[kept++]=p;continue;
-        }
-        destroy(p.resource);
+        destroyed = kept < pending_.size();
+        pending_.resize(kept);
     }
-    pending_.resize(kept);
 }
 
 u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
@@ -429,7 +431,7 @@ u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
     for (Heap& h : heaps_) {
         if (!h.heap) continue;
         bool& spare = keptSpare[static_cast<size_t>(h.cls)];
-        if (h.tlsf.stats().allocationCount != 0) continue;
+        if (h.tlsf.allocationCount() != 0) continue;
         if (keepSpare && !spare) { // keep one empty heap per class for the next level
             spare = true;
             // Empty and cheap to lose: let the OS reclaim it under memory
