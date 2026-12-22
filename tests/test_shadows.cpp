@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "renderer/history_registry.h"
+#include "renderer/lighting_buffers.h"
 #include "renderer/shadow_settings.h"
 #include "renderer/shadow_math.h"
 #include "renderer/cull_math.h"
@@ -45,6 +46,61 @@ GPUShadowHistory historyOf(const GPUShadowParams& p,const GPUShadowSurface& s) {
     h.viewID=p.viewID; h.lightID=p.lightID; h.lightRevision=p.lightRevision; h.sceneRevision=p.sceneRevision;
     for(u32 i=0;i<3;++i) { h.position[i]=s.position[i]; h.geometricNormal[i]=s.geometricNormal[i]; }
     return h;
+}
+// The revisions a history record could carry, as the per-view histories of one signal would store them.
+struct HistoryModel {
+    using Tags=std::array<u64,3>;
+    HistoryRegistry history;
+    ViewHistories<u32> views;
+    std::array<Tags,16> buffers{};
+    u32 made=0;
+    u64 reads=0, mismatches=0;
+    void frame(u32 view,u64 key,bool cut,bool layoutChange,u64 submission,const Tags& tags) {
+        views.prepare(history,view,[this]{return made++;});
+        if(layoutChange) for(u32 v=0;v<HistoryRegistry::MaxViews;++v) history.invalidate(v,"history layout");
+        if(!history.begin(view,{8,8,8,8},key,cut).reset) {
+            ++reads;
+            mismatches+=buffers.at(views.at(view).previous)!=tags;
+        }
+        buffers.at(views.at(view).next)=tags;
+        const float matrix[16]{};
+        history.write(view,submission,matrix);
+    }
+};
+struct HistoryTally { u64 sunReads=0, sun=0, reservoirReads=0, reservoirs=0, cacheReads=0, cache=0; };
+// Every sequence of five frames over two views and the events that reach a history.  The sun epoch advances on what
+// its visibility depends on; the GI radiance generation also on the sun's colour.  `withheld` is the negative control:
+// neither key reaches its history.
+HistoryTally walkHistories(bool withheld) {
+    enum Event : u32 { Quiet, Casters, Materials, SunTurned, SunRecoloured, CameraCut, LayoutChange, Growth, Events };
+    constexpr u32 frames=5, choices=2*Events;
+    u32 sequences=1;
+    for(u32 i=0;i<frames;++i) sequences*=choices;
+    HistoryTally tally;
+    for(u32 code=0;code<sequences;++code) {
+        HistoryModel sun, reservoirs;
+        u64 casters=1, materials=1, direction=1, colour=1, epoch=1, generation=1;
+        struct { u64 generation=0; HistoryModel::Tags tags{}; } cache;
+        u32 rest=code;
+        for(u32 f=0;f<frames;++f,rest/=choices) {
+            const u32 view=rest%2, event=rest%choices/2;
+            casters+=event==Casters; materials+=event==Materials;
+            direction+=event==SunTurned; colour+=event==SunRecoloured;
+            const bool visibilityChanged=event==Casters||event==Materials||event==SunTurned;
+            epoch+=visibilityChanged; generation+=visibilityChanged||event==SunRecoloured;
+            if(event==Growth) { sun.views.release([](u32){}); reservoirs.views.release([](u32){}); }
+            const u64 sunKey=withheld?1:epoch, giKey=withheld?1:generation;
+            const HistoryModel::Tags radiance{casters,materials,direction+colour};
+            sun.frame(view,sunKey,event==CameraCut,event==LayoutChange,f+1,{view,direction,epoch});
+            reservoirs.frame(view,giKey,event==CameraCut,false,f+1,radiance);
+            // The radiance cache is shared by the views and not reset: an entry is read by its generation alone.
+            if(cache.generation==giKey) { ++tally.cacheReads; tally.cache+=cache.tags!=radiance; }
+            cache={giKey,radiance};
+        }
+        tally.sunReads+=sun.reads; tally.sun+=sun.mismatches;
+        tally.reservoirReads+=reservoirs.reads; tally.reservoirs+=reservoirs.mismatches;
+    }
+    return tally;
 }
 // The mean of `samples` observations as shadow_temporal forms it: the new sample pulled towards the previous mean.
 float temporalMean(float previous,float observation,u32 samples) {
@@ -405,6 +461,16 @@ TEST_CASE("F10 shadow history is isolated by view light incarnation revision and
     SUBCASE("camera cut reset") { p.flags&=~SHADOW_FLAG_HISTORY_VALID; }
     SUBCASE("invalid sky") { s.valid=0; }
     CHECK_FALSE(shadowHistoryMatches(p,s,h));
+}
+TEST_CASE("rf.63.epoch_implies_tags") {
+    const HistoryTally keyed=walkHistories(false), withheld=walkHistories(true);
+    REQUIRE(keyed.sunReads>0); REQUIRE(keyed.reservoirReads>0); REQUIRE(keyed.cacheReads>0);
+    CHECK(keyed.sun==0); CHECK(keyed.reservoirs==0); CHECK(keyed.cache==0);
+    CHECK(withheld.sun>0); CHECK(withheld.reservoirs>0); CHECK(withheld.cache>0);
+    // The host keys the solar history on that epoch.
+    std::ifstream in(std::filesystem::path(PHOSPHOR_SOURCE_DIR)/"src/platform/metal/shadow_passes.cpp",std::ios::binary);
+    const std::string host((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+    CHECK(host.find("f.backingHeight},signalRevision,f.cut,f.reset);")!=std::string::npos);
 }
 TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the history cap") {
     // Enumerate every 3x3 raw outcome exactly, without RNG or a rendered
