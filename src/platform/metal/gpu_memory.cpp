@@ -65,7 +65,7 @@ GpuMemory::~GpuMemory() {
 bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
     for (u32 i = 0; i < heaps_.size(); ++i) {
         if (!heaps_[i].heap || heaps_[i].cls != cls) continue;
-        const bool wasEmpty = heaps_[i].tlsf.stats().allocationCount == 0;
+        const bool wasEmpty = heaps_[i].tlsf.allocationCount() == 0;
         const TlsfAllocator::Allocation a = heaps_[i].tlsf.allocate(size, align);
         if (a.valid()) {
             // A spare heap may have been left volatile by trimEmptyHeaps():
@@ -430,7 +430,7 @@ u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
     for (Heap& h : heaps_) {
         if (!h.heap) continue;
         bool& spare = keptSpare[static_cast<size_t>(h.cls)];
-        if (h.tlsf.stats().allocationCount != 0) continue;
+        if (h.tlsf.allocationCount() != 0) continue;
         if (keepSpare && !spare) { // keep one empty heap per class for the next level
             spare = true;
             // Empty and cheap to lose: let the OS reclaim it under memory
