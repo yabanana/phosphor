@@ -342,17 +342,11 @@ Read storeCorpusRig(LaunchOptions& out, std::string_view value, int, std::string
     return Read::Ok;
 }
 
-// The ids of LaunchOptions::captureLinearSignal; the ones above 12 are named by f16CaptureSignalId.
-constexpr Words<u32, 13> kCaptureSignalWords{{{"hdr", 0}, {"indirect-diffuse", 1}, {"direct", 2}, {"shadow", 3}, {"shadow-position", 4},
-    {"shadow-normal", 5}, {"specular", 6}, {"ao", 7}, {"indirect-diffuse-filtered", 8}, {"ao-filtered", 9},
-    {"specular-filtered", 10}, {"cloud-transmittance", 11}, {"reactive", 12}}};
-
-Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    if (const auto id = f16CaptureSignalId(value)) {
-        out.captureLinearSignal = *id;
-        return Read::Ok;
-    }
-    return choice<&LaunchOptions::captureLinearSignal, kCaptureSignalWords>(out, value, benchCount, refusal);
+Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int, std::string&) {
+    const auto id = captureSignalId(value);
+    if (!id) return Read::Rejected;
+    out.captureLinearSignal = *id;
+    return Read::Ok;
 }
 
 bool denoisedFixtureExists(std::string_view name) {
@@ -1038,11 +1032,8 @@ std::string refusalText(const Option& option, Read read, std::string_view value,
     return option.reply == Reply::Quoted ? refusal + got : refusal;
 }
 
-// The option that needs the visibility path, or nullptr. Fixed order: the refusals do not depend on the argument order.
-const char* visibilityUser(const LaunchOptions& o, const char* postOption) {
-    if (o.tileResolve) return "--tile-resolve";
-    if (o.adaptiveShading) return "--adaptive-shading";
-    if (o.debugVisibility) return "--debug-visibility";
+// The option that needs post-processing, or nullptr.
+const char* postUser(const LaunchOptions& o, const char* postOption) {
     if (o.lightingDenoise == LightingDenoiseMode::MetalFX) return "--lighting-denoise metalfx";
     if (o.atmosphere) return "--atmosphere";
     if (o.fog) return "--fog";
@@ -1147,9 +1138,14 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     // Read before the implications: a path that was asked for is refused below, never overridden.
     const bool forwardRequested = renderPathSpecified && !out.visibility;
     const bool indexedRequested = geometryPathSpecified && out.geometryPath == GeometryPath::Indexed;
-    if(out.lightingDenoise==LightingDenoiseMode::MetalFX || out.atmosphere || out.fog || out.clouds || !out.denoisedFixture.empty())out.post=true;
     // Applied after the loop, so that no earlier or later option can undo them.
-    const char* const user = visibilityUser(out, postOption);
+    const char* const forPost = postUser(out, postOption);
+    out.post = forPost != nullptr;
+    const char* const unbinned = out.tileResolve       ? "--tile-resolve"
+                                 : out.adaptiveShading ? "--adaptive-shading"
+                                                       : nullptr;
+    // The option that needs the visibility path, or nullptr.
+    const char* const user = unbinned ? unbinned : out.debugVisibility ? "--debug-visibility" : forPost;
     if (user && forwardRequested) {
         error = std::string("--render-path forward cannot be combined with ") + user + ": it needs the visibility path";
         return false;
@@ -1160,8 +1156,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                 (user ? user : "--render-path visibility") + ": the visibility path needs --geometry-path mesh";
         return false;
     }
-    if (out.materialBinning && (out.tileResolve || out.adaptiveShading)) {
-        error = std::string("--material-binning on cannot be combined with ") + user +
+    if (out.materialBinning && unbinned) {
+        error = std::string("--material-binning on cannot be combined with ") + unbinned +
                 ": it resolves without material bins";
         return false;
     }

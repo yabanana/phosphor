@@ -1,9 +1,9 @@
 #include <thread>
 #include <cstdlib>
-#include <json.hpp>
 #include "app/engine.h"
+#include "app/capture_set.h"
+#include "app/self_checks.h"
 #include "core/launch_options_f16.h"
-#include "testbench/reflection_validation.h"
 #include "testbench/scenario_catalogue.h"
 #include <glm/gtc/type_ptr.hpp>
 #include "platform/metal/temporal_worker.h"
@@ -14,10 +14,8 @@
 #include "core/timer.h"
 #include "core/write_file.h"
 #include "diagnostics/frame_stats.h"
-#include "diagnostics/self_check.h"
 #include "imgui/imgui_renderer.h"
 #include "core/profile.h"
-#include "platform/metal/frame_capture.h"
 #include "platform/metal/gpu_capture.h"
 #include "platform/metal/known_cost_pass.h"
 #include "platform/metal/imageblock_probe_pass.h"
@@ -27,7 +25,6 @@
 #include "platform/metal/opaque_pyramid.h" // F16 ticket 23
 #include "platform/metal/transparency_passes.h" // F16 ticket 09a
 #include "platform/metal/gpu_memory.h"
-#include "platform/metal/gpu_scene_check.h"
 #include "platform/metal/async_compute_probe.h"
 #include "platform/metal/debug_overlays.h"
 #include "platform/metal/graph_debug_passes.h"
@@ -45,26 +42,21 @@
 #include "platform/metal/visibility_renderer.h"
 #include "platform/metal/post_processor.h"
 #include "platform/metal/display_output.h"
-#include "platform/metal/meshlet_check.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/rt_visibility_check.h"
 #include "platform/metal/shadow_passes.h"
 #include "platform/metal/direct_lighting_passes.h"
 #include "platform/metal/gi_passes.h"
-#include "platform/metal/reference_snapshot.h"
-#include "platform/metal/linear_capture.h"
 #include "platform/metal/reflection_passes.h"
 #include "platform/metal/metalfx_denoise.h"
 #include "platform/metal/metalfx_denoise_fixture.h"
 #include "platform/metal/atmosphere_passes.h"
 #include "renderer/atmosphere.h"
 #include "platform/metal/lighting_dispatch.h"
-#include "renderer/rt_check.h"
 #include "renderer/rt_proxy_transition.h"
 #include "renderer/cull_reference.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/meshlet_layout.h"
-#include "renderer/scene_check.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_upload_route.h"
 #include "renderer/material_class_export.h"
@@ -363,20 +355,14 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         timestamps_ = std::make_unique<GpuTimestamps>(*context_, *pipelines_);
         graphExecutor_->setTimestamps(timestamps_.get());
     }
-    if (options_.gpuCapture) {
-        gpuCapture_ = std::make_unique<GpuCapture>(*context_, options_.gpuCaptureDir, options_.gpuCaptureMax);
-    }
     overlays_ = std::make_unique<DebugOverlays>(*context_, *pipelines_);
 
     if (options_.rtEnabled) {
         rt_ = std::make_unique<AccelerationStructures>(*context_, *pipelines_, *renderer_, options_);
-        if (options_.debugRt) rtChecker_ = std::make_unique<RtChecker>();
         if (options_.debugRtProxyTransition != RtProxyTransition::None)
             rtProxyTransition_ = std::make_unique<RtProxyTransitionCheck>();
         if (options_.debugRt && visibility_)
             rtVisibility_ = std::make_unique<RtVisibilityChecker>(*context_, *pipelines_, *renderer_, *mesh_, *rt_);
-        rtCheckRays_.reserve(512);
-        rtCheckHits_.reserve(512);
         if (visibility_ && options_.subsurfaceMode == LaunchOptions::SubsurfaceMode::RtWalk) {
             // F15.1 (ticket 17/18): the optional RT tier of the volumetric subsurface.  The lights are occluded at the exits of the walk when
             // shadows are on; the direct-lighting path owns the local lights then (the walk lights the directional ones only).
@@ -418,43 +404,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         }
     }
 
-    if(!options_.exportReference.empty())referenceSnapshot_=std::make_unique<ReferenceSnapshot>(*context_,*renderer_,options_.exportReference,options_.exportReferenceFrame,rt_.get());
-    if(!options_.captureLinear.empty()||!options_.captureLinearSequence.empty()) {
-        LinearCapture::Config capture;capture.path=options_.captureLinear;capture.sequence=options_.captureLinearSequence;
-        capture.frame=options_.captureLinearFrame;capture.every=options_.captureEvery;capture.accumulate=options_.captureLinearAccumulate;capture.scalar=options_.captureLinearSignal==3||options_.captureLinearSignal==7||options_.captureLinearSignal==9||options_.captureLinearSignal==12||captureSignalIsScalarF16(options_.captureLinearSignal);
-        capture.levelSource=options_.captureLinearSignal==CAPTURE_SIGNAL_OPAQUE_PYRAMID;capture.level=options_.captureLinearLevel; // F16 ticket 23: one mip of the pyramid
-        // Denoise history checkpoints exist only where the independent checks
-        // are encoded (--debug-lighting, always passed by the F13/F14 runner);
-        // product captures carry no history metadata.
-        if(!options_.debugLighting){}
-        else if(options_.reflectionScene=="ao-temporal-wall"&&options_.captureLinearSignal==9)
-            capture.completedMetadata=[this](u32 slot){return reflections_->completedAOCheckpoint(slot);};
-        else if(options_.temporalScript&&options_.lightingDenoise!=LightingDenoiseMode::Off)
-            capture.completedMetadata=[this](u32 slot){
-                nlohmann::json signals=nlohmann::json::object();
-                for(const auto& [enabled,signal]:std::array<std::pair<bool,u32>,4>{{
-                    {options_.directLighting!=DirectLightingMode::Legacy,DENOISE_SIGNAL_DI},
-                    {denoisesGi(options_),DENOISE_SIGNAL_GI},
-                    {options_.reflections!=ReflectionMode::Off,DENOISE_SIGNAL_SPECULAR},
-                    {options_.ao!=AoMode::Off,DENOISE_SIGNAL_AO}}})
-                    if(enabled){
-                        const auto checkpoint=reflections_->completedSignalCheckpoint(slot,signal);
-                        if(!checkpoint.empty())signals[std::to_string(signal)]=nlohmann::json::parse(checkpoint);
-                    }
-                return signals.dump();
-            };
-        if (const char* f16Signal = f16CaptureSignalName(options_.captureLinearSignal); f16Signal && !f16CaptureSignalHasProducer(options_.captureLinearSignal)) {
-            // F16 ticket 03: ids 13-20 parse; an id without a producer in this build still exits 1 with the signal name before the
-            // first frame and creates no capture (never a black one).  The first user of each id adds it to
-            // `f16CaptureSignalHasProducer` (launch_options_f16.h) and its source to `Engine::f16CaptureSource`; 23b added 15, 38a 16-20, 23 13 and 14.
-            LOG_ERROR("linear capture signal %s has no producer in this frame", f16Signal);
-            exitCode_ = 1;
-            running_ = false;
-            captureGuardFailed_ = true;
-        } else {
-            linearCapture_=std::make_unique<LinearCapture>(*context_,*pipelines_,std::move(capture));
-        }
-    }
+    captures_ = std::make_unique<CaptureSet>(*context_, *pipelines_, options_, *renderer_, rt_.get(), reflections_.get(),
+                                             directLighting_.get());
     ecs_        = std::make_unique<ECS>();
     gpuScene_   = std::make_unique<GpuScene>();
     {
@@ -482,12 +433,6 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     ImGui_ImplSDL3_InitForMetal(host_.window);
     imguiRenderer_ = std::make_unique<ImGuiRenderer>(*context_, *pipelines_);
     pressure_      = std::make_unique<MemoryPressureMonitor>();
-    if (!options_.captureSequence.empty())
-        std::filesystem::create_directories(options_.captureSequence);
-    if (!options_.capturePath.empty() || !options_.captureSequence.empty()) {
-        capture_ = std::make_unique<FrameCapture>(*context_);
-    }
-
     // F3.4: the harvest records the whole forward variant table, not only the
     // variants the benches of this run happen to use.
     if (pipelines_->harvesting()) {
@@ -504,6 +449,15 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     initF16Glass(); // F16 ticket 23b: the opaque depth copy module (creates nothing on the GPU until a consumer bit is set)
     initF16Particles(); // F16 ticket 31a: after startupDone (the module requests its pipelines at activation, never at start-up)
     initF16Decals(); // F16 ticket 37: same rule (the two kernels are requested at the first decal row)
+    checks_ = std::make_unique<SelfChecks>(
+        *context_, options_,
+        CheckedModules{.renderer = renderer_.get(), .mesh = mesh_.get(), .visibility = visibility_.get(), .post = post_.get(),
+                       .rt = rt_.get(), .rtVisibility = rtVisibility_.get(), .rtProxyTransition = rtProxyTransition_.get(),
+                       .shadows = shadows_.get(), .directLighting = directLighting_.get(), .gi = gi_.get(),
+                       .reflections = reflections_.get(), .atmosphere = atmosphere_.get(), .denoised = denoised_.get(),
+                       .denoisedFixture = denoisedFixture_.get(), .particles = particles_.get(), .decals = decals_.get(),
+                       .depthCopy = depthCopy_.get(), .store = store_.get(), .gpuScene = gpuScene_.get(), .ecs = ecs_.get()},
+        textures_);
     LOG_INFO("Startup pipelines ready in %.1f ms: %s", static_cast<double>(startupPipelinesMs_),
              pipe::formatPipelineStats(pipelines_->stats()).c_str());
 
@@ -608,9 +562,8 @@ void Engine::run() {
         exitCode_ = r.passed ? 0 : 1;
         return;
     }
-    if (captureGuardFailed_) {
-        // F16 ticket 03: a capture signal without a producer (error logged and exit code 1 set at construction): no frame runs, no GPU
-        // time capture starts and no benchmark report or BENCH line is written.
+    if (startupRefused_) {
+        // The imageblock probe's graph was refused: no frame runs, and no benchmark report or BENCH line is written.
         return;
     }
     LOG_INFO("Entering main loop");
@@ -673,17 +626,12 @@ void Engine::run() {
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
     if (!finishF16ActivationToggle()) exitCode_ = 1; // F16.46 (WP EXCL review): a flip still due at the end cut the rig's schedule
     if (!finishF16Oit()) exitCode_ = 1;
-    if (capture_ && !captured_) {
-        LOG_ERROR("No frame captured");
-        exitCode_ = 1;
-    } else if (!options_.capturePath.empty() && !capture_->writePng(options_.capturePath)) {
-        exitCode_ = 1;
-    }
+    if (!captures_->finish()) exitCode_ = 1;
     if (!options_.exportClassManifest.empty() && !classManifestExported_) {
         LOG_ERROR("--export-class-manifest: no scene instance to export");
         exitCode_ = 1;
     }
-    if (!options_.debugHotReloadPath.empty() && !checkHotReloadCapture()) exitCode_ = 1;
+    if (!options_.debugHotReloadPath.empty() && !captures_->checkHotReload(pipelines_->stats().reloads)) exitCode_ = 1;
 }
 
 bool Engine::step() {
@@ -788,44 +736,6 @@ void Engine::pollShaderReload() {
         pipelines_->reload(library);
         library->release();
     }
-}
-
-bool Engine::checkHotReloadCapture() const {
-    // The probe forward pass writes opaque magenta; with --no-ui the frame must
-    // hold exactly two colours: the clear colour and magenta.  Any pixel of
-    // another colour was drawn by a pipeline that was not swapped.
-    const u32 reloads = pipelines_->stats().reloads;
-    if (!capture_ || !captured_ || !capture_->pixels()) {
-        std::printf("HOT-RELOAD FAIL: needs --capture\n");
-        return false;
-    }
-    const u8* p = capture_->pixels();
-    const size_t count = static_cast<size_t>(capture_->width()) * capture_->height();
-    const u32 magenta = 0xFFFF00FFu; // BGRA bytes FF 00 FF FF read as little-endian u32
-    u64 probe = 0;
-    u32 others[4] = {};
-    u32 otherCount = 0;
-    u64 otherPixels = 0;
-    for (size_t i = 0; i < count; ++i) {
-        u32 c = 0;
-        std::memcpy(&c, p + i * 4, 4);
-        c |= 0xFF000000u;
-        if (c == magenta) {
-            ++probe;
-            continue;
-        }
-        ++otherPixels;
-        bool known = false;
-        for (u32 k = 0; k < otherCount; ++k) known |= others[k] == c;
-        if (!known && otherCount < 4) others[otherCount++] = c;
-        if (!known && otherCount == 4) otherCount = 4; // saturated: > 1 anyway
-    }
-    const bool pass = reloads == 1 && probe > 0 && otherCount <= 1;
-    std::printf("HOT-RELOAD reloads %u | probe pixels %llu | other pixels %llu in %u%s colours | %s\n", reloads,
-                static_cast<unsigned long long>(probe), static_cast<unsigned long long>(otherPixels), otherCount,
-                otherCount == 4 ? "+" : "", pass ? "PASS" : "FAIL");
-    std::fflush(stdout);
-    return pass;
 }
 
 void Engine::beginMeasurement(u64 firstFrame) {
@@ -1094,8 +1004,6 @@ void Engine::fillModuleReport(BenchReport& report) const {
         m.meshlets     = gpuScene_->getMeshletTotalCount();
         if (mesh_) {
             m.candidateCapacity = mesh_->capacity();
-            m.checks            = meshletChecks_;
-            m.checkFailures     = meshletFailures_;
         }
     }
     if (shadows_) {
@@ -1117,16 +1025,13 @@ void Engine::fillModuleReport(BenchReport& report) const {
         report.lighting.reflectionCorrupt=options_.debugReflectionCorrupt;report.lighting.volumeCorrupt=options_.debugVolumeCorrupt;report.lighting.volumeOracle=options_.volumeOracle;report.lighting.fogHomogeneous=options_.fogHomogeneous;
         report.lighting.atmosphere=options_.atmosphere;report.lighting.fog=options_.fog;report.lighting.clouds=options_.clouds;report.lighting.cloudFullRate=options_.cloudFullRate;
         report.lighting.cache=options_.shadowCache;report.lighting.seed=options_.lightingSeed;report.lighting.sunIndex=shadows_->sunIndex();
-        report.lighting.candidates=options_.lightingCandidates;report.lighting.spatialSamples=options_.lightingSpatialSamples;report.lighting.giRays=options_.giRays;report.lighting.checks=lightingChecks_;report.lighting.failures=lightingFailures_;
+        report.lighting.candidates=options_.lightingCandidates;report.lighting.spatialSamples=options_.lightingSpatialSamples;report.lighting.giRays=options_.giRays;
         report.lighting.giVisibilityDisabled=options_.debugGiNoVisibility;
     }
     if (rt_) {
         report.rt = rt_->report();
-        report.rt.checks = rtChecks_;
-        report.rt.checkFailures = rtFailures_;
-        report.rt.visibilityCompared = rtVisibilityCompared_;
-        report.rt.visibilityMismatches = rtVisibilityMismatches_;
     }
+    checks_->fillReport(report);
 }
 
 void Engine::printBenchmarkLines(const BenchReport& report) {
@@ -1143,40 +1048,12 @@ void Engine::printBenchmarkLines(const BenchReport& report) {
     }
     if (rt_) {
         std::printf("%s\n", formatRtLine(report.rt).c_str());
-        if (options_.debugRt)
-            std::printf("RT checks %u failures %u | %s | edge-excluded rays %llu of %llu\n", rtChecks_, rtFailures_,
-                        rtChecks_ && !rtFailures_ ? "PASS" : "FAIL", static_cast<unsigned long long>(rtEdgeExcluded_),
-                        static_cast<unsigned long long>(rtCheckedRays_));
+        checks_->printRtSummary();
     }
     if (report.scene.present) std::printf("%s\n", formatSceneLine(report.scene).c_str());
-    if (gpuSceneChecks_ > 0) {
-        std::printf("GPU-SCENE checks %u | failures %u | %s\n", gpuSceneChecks_, gpuSceneFailures_,
-                    gpuSceneFailures_ == 0 ? "PASS" : "FAIL");
-    }
-    printF16ParticleSummary(); // F16 ticket 31b
+    checks_->printSceneSummary();
     if (mesh_) std::printf("%s\n", formatMeshletLine(report).c_str());
-    if (meshletChecks_ > 0) {
-        std::printf("MESHLETS checks %u | failures %u | %s\n", meshletChecks_, meshletFailures_,
-                    meshletFailures_ == 0 ? "PASS" : "FAIL");
-    }
-    const auto requireSelfCheck = [this](std::string_view name, bool requested, u64 performed) {
-        const std::string line = selfCheckMissingLine(name, requested, performed);
-        if (line.empty()) return;
-        std::printf("%s\n", line.c_str());
-        exitCode_ = 1;
-    };
-    // These corruptions act only in the frames of their check: asking for one asks for the check.
-    requireSelfCheck("gpu-scene", options_.debugGpuScene > 0 || options_.debugGpuSceneCorrupt != SceneCorruption::None,
-                     gpuSceneChecks_);
-    requireSelfCheck("meshlets", options_.debugMeshlets > 0 || options_.debugMeshletsCorrupt != MeshletCorruption::None,
-                     meshletChecks_);
-    requireSelfCheck("rt", options_.debugRt > 0, rtChecks_);
-    requireSelfCheck("lighting", options_.debugLighting > 0, lightingChecks_);
-    requireSelfCheck("visibility", options_.debugVisibility, visibility_ ? visibility_->checkCount() : 0);
-    requireSelfCheck("lobe-guide", options_.debugLobeGuide > 0,
-                     directLighting_ ? directLighting_->lobeGuideChecks() : 0);
-    requireSelfCheck("particles", options_.debugParticles > 0, particles_ ? particles_->checks() : 0);
-    requireSelfCheck("decals", options_.debugDecals > 0, decals_ ? decals_->totals().checks : 0);
+    if (!checks_->finish()) exitCode_ = 1;
     if (!recorder_.trace().switches().empty() || !options_.frameTracePath.empty()) {
         std::printf("%s\n", formatHitchReport(analyzeHitches(recorder_.trace())).c_str());
     }
@@ -1268,11 +1145,8 @@ void Engine::handleShortcuts() {
     if (input_->isKeyPressed(SDL_SCANCODE_F2)) settings_.debugMode = 1;
     if (input_->isKeyPressed(SDL_SCANCODE_F3)) settings_.debugMode = 2;
     if (input_->isKeyPressed(SDL_SCANCODE_F12)) {
-        if (gpuCapture_) {
-            gpuCapture_->request("key");
-        } else {
+        if (!captures_->requestGpuCapture("key"))
             LOG_WARN("F12: GPU capture needs --gpu-capture (the capture layer is inserted at launch)");
-        }
     }
 }
 
@@ -1286,7 +1160,6 @@ void Engine::switchTestBench(TestBenchType type) {
     context_->waitIdle();
     if (activeBench_) drainFrameReadbacks();
     if (rt_) rt_->clear();
-    rtCheckerGeometry_ = ~u64{0};
     const Clock::time_point t1 = Clock::now();
 
     if (activeBench_) {
@@ -1372,17 +1245,17 @@ void Engine::switchTestBench(TestBenchType type) {
     if (directLighting_)directLighting_->loadScene(*gpuScene_,*store_);
     if(gi_)gi_->loadScene(*gpuScene_,*store_);
     if(reflections_)reflections_->loadScene(*gpuScene_,*store_);
-    if(referenceSnapshot_)referenceSnapshot_->loadScene(*gpuScene_,*store_,*textures_);
+    captures_->loadScene(*gpuScene_,*store_,*textures_);
     loadF16Particles(); // F16 ticket 31a
     loadF16Decals(); // F16 ticket 37
-    if (linearCapture_) {
+    if (captures_->writesLinear()) {
         // F16 closure (rule O7): the readback buffers of the slots the capture records in take the extent of the next frame here, before the
         // main loop, instead of one slot at a time at frames 0-2 (a sequence) or at the frames before the capture window (a single capture).
         // The extent is the one frame() computes for it (renderScaleAt); one over the Hi-Z limit is left to frame()'s error, and any other
-        // extent still grows at LinearCapture::prepareFrame.
+        // extent still grows when the frame is prepared.
         const float scale = renderScaleAt(presentedFrames_);
         const u32 reserveWidth = scaledRenderExtent(context_->width(), scale), reserveHeight = scaledRenderExtent(context_->height(), scale);
-        if (reserveWidth <= MAX_RENDER_DIMENSION && reserveHeight <= MAX_RENDER_DIMENSION) linearCapture_->reserve(reserveWidth, reserveHeight);
+        if (reserveWidth <= MAX_RENDER_DIMENSION && reserveHeight <= MAX_RENDER_DIMENSION) captures_->reserveLinear(reserveWidth, reserveHeight);
     }
     if (options_.debugRtDeform && gpuScene_->getMeshCount()) {
         const u32 first = gpuScene_->meshInfos()[0].vertexOffset;
@@ -1514,7 +1387,6 @@ bool Engine::frame(float dt) {
     // Quality reference: reconstruct one fixed scene for a complete jitter
     // cycle, with no history from a different logical scene frame.
     const bool referenceStart = presentedFrames_ % options_.settledReference == 0;
-    const bool referenceEnd = (presentedFrames_ + 1) % options_.settledReference == 0;
     if (!referenceStart)
         dt = 0;
 
@@ -1681,7 +1553,6 @@ bool Engine::frame(float dt) {
             context_->waitIdle();
             drainFrameReadbacks();
             rt_->loadScene(*gpuScene_, *store_, *textures_);
-            rtCheckerGeometry_ = ~u64{0};
         }
     }
     if (rtProxyTransition_ && !rtProxyTransition_->afterSync(*store_, rt_->geometry())) {
@@ -1815,9 +1686,7 @@ bool Engine::frame(float dt) {
     setF16ParticleView(constants); // F16 ticket 32: FrameConstants::view and the near plane of the particle order
 
 
-    // Capture the last frame of a run (or the first frame when interactive).
-    const bool lastFrame = !options_.benchmark() || presentedFrames_ + 1 == options_.warmup + options_.frames;
-    captureThisFrame_ = capture_ && lastFrame && !captured_;
+    captures_->schedule(presentedFrames_);
 
     // F5.2/F5.5: the motion table of this frame and the cull parameters.
     motionSinCosTable(sceneTime_, motionSinCos_.data());
@@ -1953,7 +1822,7 @@ bool Engine::frame(float dt) {
     overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);
     if (f16ParticleLightingWanted()) prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(), options_)); // F16 ticket 35a: the step constants' lighting words; 35b: evaluated only with a lit emitter
     prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
-    if(linearCapture_&&options_.captureLinearSignal>=6)pipelines_->waitAllFinal();
+    if(captures_->linearNeedsFinalPipelines())pipelines_->waitAllFinal();
     if (shadows_) {
         ShadowPasses::Frame sf;sf.slot=frame.slot;sf.index=frame.index;sf.view=currentView_;sf.scene=sceneEpoch_;
         sf.width=renderWidth;sf.height=renderHeight;sf.backingWidth=renderBackingWidth_;sf.backingHeight=renderBackingHeight_;
@@ -2006,44 +1875,29 @@ bool Engine::frame(float dt) {
                         ((!options_.materialScene.empty()||options_.corpusRig) && !(reflections_&&reflections_->ready()) && !options_.legacyEnvironment?16u:0u); // F15.3: --legacy-environment keeps the resolve on the hemisphere
         visibility_->prepareLighting(flags,shadows_->sunIndex(),environment.skyRadiance,environment.sunAngularRadius);
     }
-    if(referenceSnapshot_) {
-        ShadowPasses::Frame ref;ref.slot=frame.slot;ref.index=frame.index;ref.width=renderWidth;ref.height=renderHeight;ref.constants=constants;
-        ReferenceCamera camera;std::memcpy(camera.position,glm::value_ptr(camPos),12);const auto front=camera_->getFront(),up=camera_->getUp();
-        std::memcpy(camera.direction,glm::value_ptr(front),12);std::memcpy(camera.up,glm::value_ptr(up),12);camera.width=renderWidth;camera.height=renderHeight;
-        camera.fovYRadians=camera_->getFovY();camera.nearPlane=camera_->getNear();camera.farPlane=0;
-        camera.jitterPixels[0]=temporal.jitter[0];camera.jitterPixels[1]=temporal.jitter[1];
-        // The snapshot carries the scene's declared environment (F15.3: the material scenarios
-        // declare theirs, which the reference needs); without a fixture it is unchanged.
-        const GiEnvironment environment=(atmosphere_||!options_.materialScene.empty()||options_.corpusRig)?declaredEnvironment(atmosphere_.get(),options_):GiEnvironment{};
-        referenceSnapshot_->prepareFrame(ref,camera,lights_,environment,*store_,directLighting_.get());
-    }
-    if(linearCapture_) {
-        std::string metadata;
-        if(options_.reflectionScene=="ao-temporal-wall") {
-            const auto* fixture=dynamic_cast<const ReflectionValidation*>(activeBench_.get());
-            if(!fixture||!fixture->aoTemporalControl())throw std::logic_error("Missing physical AO control witness");
-            const auto front=camera_->getFront(),up=camera_->getUp();
-            nlohmann::json document={{"schema","phos.f13-ao-temporal.v1"},{"frame",frame.index},{"view",currentView_},{"signal",options_.captureLinearSignal},
-                {"width",renderWidth},{"height",renderHeight},{"fixture_ordinal",fixture->aoTemporalOrdinal()},{"wall_x",fixture->aoTemporalWallX()},{"radius",options_.aoRadius},
-                {"camera",{{"position",{camPos.x,camPos.y,camPos.z}},{"front",{front.x,front.y,front.z}},{"up",{up.x,up.y,up.z}},{"fov_y",camera_->getFovY()}}},
-                {"plane",{{"z",0},{"size",8},{"normal",{0,0,1}}}},{"shader_generation",pipelines_->generation()}};
-            for(const auto& entry:std::array<std::pair<const char*,const char*>,4>{{{"source_sha","PHOSPHOR_SOURCE_SHA"},{"binary_sha","PHOSPHOR_BINARY_SHA"},{"metallib_sha","PHOSPHOR_METALLIB_SHA"},{"manifest_sha","PHOSPHOR_MANIFEST_SHA"}}}) {
-                const auto* value=std::getenv(entry.second);document["provenance"][entry.first]=value?nlohmann::json(value):nlohmann::json(nullptr);
-            }
-            metadata=document.dump();
-        } else if(options_.temporalScript) {
-            std::array<float,16> viewMatrix{},projectionMatrix{};
-            std::memcpy(viewMatrix.data(),constants.view,sizeof(constants.view));
-            std::memcpy(projectionMatrix.data(),&unjittered[0][0],sizeof(float)*16);
-            nlohmann::json document={{"schema","phosphor.dynamic-lighting-capture.v1"},{"frame",frame.index},
-                {"view",currentView_},{"signal",options_.captureLinearSignal},{"width",renderWidth},{"height",renderHeight},
-                {"scene_time",sceneTime_},{"camera_cut",viewCameraCut},{"scene_epoch",sceneEpoch_},
-                {"signal_epoch",surfaceSignalEpoch_},{"shader_generation",pipelines_->generation()},
-                {"camera",{{"position",{camPos.x,camPos.y,camPos.z}},{"view",viewMatrix},{"unjittered_view_projection",projectionMatrix}}}};
-            metadata=document.dump();
-        }
-        linearCapture_->prepareFrame(frame.slot,frame.index,renderWidth,renderHeight,metadata);
-    }
+    const FrameObservation observation{.slot = frame.slot,
+                                       .index = frame.index,
+                                       .presented = presentedFrames_,
+                                       .view = currentView_,
+                                       .cameraCut = viewCameraCut,
+                                       .historyValid = temporal.historyValid != 0,
+                                       .jitter = {temporal.jitter[0], temporal.jitter[1]},
+                                       .width = renderWidth,
+                                       .height = renderHeight};
+    // The exported reference declares an environment only for the scenes that have one of their own.
+    const bool declaresEnvironment = atmosphere_ || !options_.materialScene.empty() || options_.corpusRig;
+    captures_->prepareFrame(observation,
+                            {.constants = constants,
+                             .camera = *camera_,
+                             .eye = camPos,
+                             .unjitteredViewProjection = unjittered,
+                             .time = sceneTime_,
+                             .sceneEpoch = sceneEpoch_,
+                             .signalEpoch = surfaceSignalEpoch_,
+                             .bench = *activeBench_,
+                             .store = *store_,
+                             .lights = lights_,
+                             .environment = declaresEnvironment ? declaredEnvironment(atmosphere_.get(), options_) : GiEnvironment{}});
     if (!visibility_ && renderer_->usingFallback())
         recorder_.frameFlags |= FrameFallbackDraw;
     const Clock::time_point s4 = Clock::now();
@@ -2073,8 +1927,8 @@ bool Engine::frame(float dt) {
         .shadowResources       = shadows_ ? shadows_->version() : 0,
         .directResources       = directLighting_ ? directLighting_->version() : 0,
         .giResources           = gi_ ? gi_->version() : 0,
-        .referenceResources    = referenceSnapshot_ ? referenceSnapshot_->version() : 0,
-        .linearResources       = linearCapture_ ? linearCapture_->version() : 0,
+        .referenceResources    = captures_->referenceVersion(),
+        .linearResources       = captures_->linearVersion(),
         .logicalWidth          = renderWidth,
         .logicalHeight         = renderHeight,
         .reflectionResources   = reflections_ ? reflections_->version() : 0,
@@ -2111,15 +1965,11 @@ bool Engine::frame(float dt) {
 
     // Captures are deterministic: the captured frame draws with the final
     // pipelines (fallbacks: --debug-pipeline-fallback, --debug-flexible-pipelines).
-    if (captureThisFrame_ && !options_.debugFlexiblePipelines) pipelines_->waitAllFinal();
+    if (captures_->pngDue() && !options_.debugFlexiblePipelines) pipelines_->waitAllFinal();
 
     // F4.1: the slot's previous frame has completed: its GPU times.
     if (timestamps_) onFrameTimes(timestamps_->beginFrame(frame.slot, frame.index));
-    // F4.3: captures cover whole frames, from before the encoding to the commit.
-    if (gpuCapture_) {
-        if (options_.gpuCaptureFrame && presentedFrames_ == *options_.gpuCaptureFrame) gpuCapture_->request("frame");
-        gpuCapture_->beginFrame(frame.index);
-    }
+    captures_->beginGpuFrame(presentedFrames_, frame.index);
 
     if (graphDebug_) graphDebug_->beginFrame(frame.slot);
     if (asyncProbe_) asyncProbe_->beginFrame(frame.slot);
@@ -2131,7 +1981,7 @@ bool Engine::frame(float dt) {
     const Clock::time_point s6 = Clock::now();
 
     graphExecutor_->bindTexture(drawableRef_, target);
-    if (capture_) graphExecutor_->bindBuffer(captureRef_, capture_->readback());
+    captures_->bind(*graphExecutor_);
     if (graphDebug_) graphDebug_->bind(*graphExecutor_, frame.slot);
     if (scenario_) scenario_->bind(*graphExecutor_, frame.index);
     if (asyncProbe_) asyncProbe_->bind(*graphExecutor_, frame.slot);
@@ -2147,8 +1997,6 @@ bool Engine::frame(float dt) {
     bindF16Transparency(frame.slot); // F16 ticket 10: the frame slot's blending-array counters (zeroed and bound while present)
     if(denoised_)denoised_->bindFrame(*graphExecutor_);
     if(denoisedFixture_)denoisedFixture_->bindFrame(*graphExecutor_);
-    if(referenceSnapshot_)referenceSnapshot_->bindFrame(*graphExecutor_);
-    if(linearCapture_)linearCapture_->bindFrame(*graphExecutor_);
     if (rtVisibility_) rtVisibility_->bindFrame(*graphExecutor_);
     {
         PH_ZONE("Graph execute");
@@ -2158,7 +2006,6 @@ bool Engine::frame(float dt) {
     }
     if (graphDebug_) graphDebug_->frameEncoded(frame.slot, frame.index);
     if (asyncProbe_) asyncProbe_->frameEncoded(frame.slot, frame.index);
-    if (captureThisFrame_) captured_ = true;
     lastCpuCommands_ = renderer_->cpuCommands();
 
     const Clock::time_point s7 = Clock::now();
@@ -2168,7 +2015,6 @@ bool Engine::frame(float dt) {
     }
     cameraCut_.delivered(currentView_);
     slotFrame_[frame.slot]    = frame.index;
-    slotReflectionRecorded_[frame.slot]=graphKey_.reflectionReady;
     slotMeasured_[frame.slot] = measuring();
     encodeF16OverflowSkipHolds(frame.slot); // F16 R7 (second closing review, item 4)
     if (measuring()) {
@@ -2193,30 +2039,13 @@ bool Engine::frame(float dt) {
         if (wholeUpload != WholeUploadNone && ss.fullUploadFrames.size() < ss.fullUploadFrames.capacity())
             ss.fullUploadFrames.push_back({recorder_.frameCount(), wholeUpload});
     }
-    if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
-    if (!checkF16Particles()) exitCode_ = 1; // F16 ticket 31b: --debug-particles check frames (readback against the CPU twin)
-    if (!checkF16Glass()) exitCode_ = 1; // F16 ticket 23b: --debug-opaque-depth check frames
-    if (!checkF16Decals(frame.slot)) exitCode_ = 1; // F16 ticket 37: --debug-decals check frames
-    if (lobeGuideCheckFrame) {
-        // F15.1 (ticket 06): the guide and the DI surfaces of this frame against their CPU reconstruction.
-        PH_ZONE("Lobe guide check");
-        context_->waitIdle();
-        if (!directLighting_->checkLobeGuide(frame.slot, *store_)) exitCode_ = 1;
-    }
-    if (rtCheckFrame && !checkRayTracing(frame.slot)) exitCode_ = 1;
-    if (visibility_ && options_.debugVisibility) {
-        context_->waitIdle();
-        if (!visibility_->check(*gpuScene_))
-            exitCode_ = 1;
-        if (post_ && !post_->checkExposure(visibility_->checkedHistogram(), visibility_->checkedHistogramLow(),
-                                           visibility_->checkedHistogramHigh()))
-            exitCode_ = 1;
-    }
-    if (post_ && options_.debugPostCurves) {
-        context_->waitIdle();
-        if (!post_->checkCurves())
-            exitCode_ = 1;
-    }
+    const CheckFrame check{.scene = checkScene,
+                           .rt = rtCheckFrame,
+                           .lobeGuide = lobeGuideCheckFrame,
+                           .reflections = graphKey_.reflectionReady,
+                           .cull = cullParams_,
+                           .motionSinCos = motionSinCos_.data()};
+    if (!checks_->submitted(observation, check)) exitCode_ = 1;
     if (post_)
         post_->finishFrame(&unjittered[0][0]);
     if (mesh_) {
@@ -2225,26 +2054,8 @@ bool Engine::frame(float dt) {
         history().cameraPosition = camPos;
         history().cameraFront = camera_->getFront();
     }
-    if (meshletCheckFrame && !checkMeshlets(frame.slot)) exitCode_ = 1;
-    const u64 captureFrame = presentedFrames_ / options_.settledReference;
-    if (capture_ && !options_.captureSequence.empty() && referenceEnd && captureFrame % options_.captureEvery == 0) {
-        context_->waitIdle();
-        char name[64];
-        std::snprintf(name, sizeof(name), "frame-%06llu.png", static_cast<unsigned long long>(captureFrame));
-        if (!capture_->writePng((std::filesystem::path(options_.captureSequence) / name).string()))
-            exitCode_ = 1;
-        auto metadataPath = std::filesystem::path(options_.captureSequence) / name;
-        metadataPath.replace_extension(".json");
-        std::ostringstream metadata;
-        metadata << "{\"frame\":" << captureFrame << ",\"submitted_frame\":" << presentedFrames_
-                 << ",\"reference_samples\":" << options_.settledReference << ",\"view\":" << currentView_
-                 << ",\"camera_cut\":" << (viewCameraCut ? "true" : "false")
-                 << ",\"history_reset\":" << (temporal.historyValid ? "false" : "true")
-                 << ",\"input_width\":" << renderWidth << ",\"input_height\":" << renderHeight << ",\"jitter\":["
-                 << temporal.jitter[0] << "," << temporal.jitter[1] << "]}\n";
-        writeOutput(metadataPath.string(), metadata.str());
-    }
-    if (gpuCapture_) gpuCapture_->endFrame();
+    if (meshletCheckFrame && !checks_->checkMeshlets(observation, hizHistory())) exitCode_ = 1;
+    if (!captures_->submitted(observation)) exitCode_ = 1;
     // F4.1: no overlap between consecutive frames on the GPU.
     if (options_.gpuTimingSerial) context_->waitIdle();
     PH_FRAME_MARK;
@@ -2293,14 +2104,7 @@ void Engine::onFrameTimes(const GpuTimestamps::Resolved& r) {
         }
     }
     recorder_.addPassTimes(r.frame, r.ms, r.unitValid, r.spanMs);
-    if (gpuCapture_ && options_.gpuCaptureOverMs > 0.0f && r.sumMs > options_.gpuCaptureOverMs &&
-        gpuCapture_->available()) {
-        // The slow frame is 3 frames old: the capture takes the next frame.
-        LOG_INFO("GPU capture: frame %llu took %.3f ms of GPU (> %.3f): capturing the next frame",
-                 static_cast<unsigned long long>(r.frame), static_cast<double>(r.sumMs),
-                 static_cast<double>(options_.gpuCaptureOverMs));
-        gpuCapture_->request("over");
-    }
+    captures_->gpuFrameTime(r.frame, r.sumMs);
 }
 
 void Engine::drawUi() {
@@ -2371,21 +2175,6 @@ void Engine::drawUi() {
     ImGui::Render();
 }
 
-bool Engine::checkMeshlets(u32 slot) {
-    PH_ZONE("Meshlet check");
-    context_->waitIdle();
-    ++meshletChecks_;
-    if (!meshletChecker_) meshletChecker_ = std::make_unique<MeshletChecker>(*context_);
-    const MeshletCheckResult r = checkF16OverflowSkip(meshletChecker_->check(*mesh_, *renderer_, *store_, *gpuScene_, slot)); // F16 ticket 13a
-    if (!r.pass) ++meshletFailures_;
-    // stdout: scripts and the negative controls read these lines.
-    std::printf("MESHLETS frame %u | history %s (generation %llu, last reset: %s) | %s\n", presentedFrames_,
-                hizHistory().valid ? "valid" : "invalid", static_cast<unsigned long long>(hizHistory().generation),
-                hizHistory().resetReason, formatMeshletCheck(r).c_str());
-    std::fflush(stdout);
-    return r.pass;
-}
-
 void Engine::onSceneCounters(u32 slot) {
     if (slotFrame_[slot] == ~0ull) return;
     if (rt_) {
@@ -2398,19 +2187,8 @@ void Engine::onSceneCounters(u32 slot) {
             recorder_.rt.opaqueAlphaTests += c.opaqueAlphaTests;
         }
     }
-    if(referenceSnapshot_)referenceSnapshot_->consume(slot);
-    if(linearCapture_)linearCapture_->consume(slot);
-    if(denoised_)for(const auto& check:denoised_->drainPackChecks())if(check.available&&!check.ok){++lightingFailures_;exitCode_=1;}
-    if(denoisedFixture_&&!denoisedFixture_->consume(slot)){++lightingFailures_;exitCode_=1;}
-    const bool reflectionPassed=!slotReflectionRecorded_[slot]||reflections_->check(slot);
-    const bool volumePassed=!atmosphere_||atmosphere_->consumeDiagnostics(slot);
-    if(!reflectionPassed||!volumePassed){++lightingFailures_;exitCode_=1;}
-    if(shadows_ && options_.debugLighting && (slotFrame_[slot]+1)%options_.debugLighting==0) {
-        ++lightingChecks_;const bool pass=shadows_->check(slot) && (!directLighting_ || directLighting_->check(slot)) && (!gi_ || gi_->check(slot)) && reflectionPassed && volumePassed && (!atmosphere_ || atmosphere_->check(slot));
-        if(!pass){if(reflectionPassed&&volumePassed)++lightingFailures_;exitCode_=1;}
-        std::printf("LIGHTING check frame %llu | %s\n",static_cast<unsigned long long>(slotFrame_[slot]),pass?"PASS":"FAIL");
-        std::fflush(stdout); // Keep each diagnostic intact beside stderr capture logs.
-    }
+    captures_->slotCompleted(slot);
+    if (!checks_->slotCompleted(slot)) exitCode_ = 1;
     lastCounters_ = renderer_->counters(slot);
     if (mesh_) {
         lastMeshletCounters_ = mesh_->counters(slot);
@@ -2456,7 +2234,6 @@ void Engine::onSceneCounters(u32 slot) {
     consumeF16Decals(slot); // F16 ticket 37: the slot's counter (tiles_touched_last)
     consumeF16Transparency(slot); // F16 ticket 10: the slot's covered / overflow pixel counts
     slotFrame_[slot]    = ~0ull;
-    slotReflectionRecorded_[slot]=false;
     slotMeasured_[slot] = false;
 }
 
@@ -2485,92 +2262,6 @@ ForwardWork Engine::sceneForwardWork(u32 width, u32 height) const {
     w.pixels = u64(width) * height;
     w.lights = static_cast<u32>(lights_.size());
     return w;
-}
-
-bool Engine::checkRayTracing(u32 slot) {
-    context_->waitIdle();
-    ++rtChecks_;
-    const auto readback = rt_->readback(slot);
-    if (!readback.valid || readback.rays.empty() || readback.rays.size() != readback.hits.size()) {
-        ++rtFailures_;
-        std::printf("RT check frame %u | FAIL: missing same-frame readback\n", presentedFrames_);
-        return false;
-    }
-    if (rtCheckerGeometry_ != readback.geometryRevision) {
-        rtChecker_->setGeometry(readback.vertices, rt_->geometry().indices, rt_->meshes());
-        rtCheckerGeometry_ = readback.geometryRevision;
-    }
-    // The visibility comparison covers the full image on the GPU. The exact
-    // CPU oracle samples the whole ray population, not just its first row.
-    const size_t count = std::min<size_t>(512, readback.rays.size());
-    rtCheckRays_.resize(count);
-    rtCheckHits_.resize(count);
-    for (size_t i = 0; i < count; ++i) {
-        const size_t index = (2 * i + 1) * readback.rays.size() / (2 * count);
-        rtCheckRays_[i] = readback.rays[index];
-        rtCheckHits_[i] = readback.hits[index];
-    }
-    const auto result = rtChecker_->check(rtCheckRays_, rtCheckHits_, readback.instances, readback.materials,
-                                          textures_->cpuTextures());
-    const auto counters = rt_->counters(slot);
-    bool passed = result.ok() && counters.opaqueAlphaTests == 0 && counters.invalidMesh == 0;
-    if (rtVisibility_) {
-        const auto v = rtVisibility_->result(slot);
-        const bool complete = v.valid && v.frame == readback.frame && v.compared == u64(v.width) * v.height &&
-                              !v.invalidVisibility && !v.invalidRt && !v.invalidDepth && !v.depthWithoutVisibility;
-        passed &= complete;
-        rtVisibilityCompared_ += v.compared;
-        rtVisibilityMismatches_ += v.mismatches;
-        std::printf("RT visibility frame %llu | %u/%u mismatches (hit/miss %u slot %u depth %u) | "
-                    "interior opaque %u/%u edge opaque %u/%u interior MASK %u/%u edge MASK %u/%u | "
-                    "max relative distance %.7g tolerance %.7g | %s\n",
-                    static_cast<unsigned long long>(v.frame), v.mismatches, v.compared, v.hitMiss, v.slot, v.depth,
-                    v.category[0].mismatches, v.category[0].compared, v.category[1].mismatches, v.category[1].compared,
-                    v.category[2].mismatches, v.category[2].compared, v.category[3].mismatches, v.category[3].compared,
-                    static_cast<double>(v.maxRelativeDistanceError), static_cast<double>(v.relativeDistanceTolerance),
-                    complete ? "MEASURED" : "INCOMPLETE");
-    }
-    if (rtProxyTransition_)
-        passed &= rtProxyTransition_->afterReadback(readback.instances, readback.materials, passed);
-    if (!passed) ++rtFailures_;
-    rtCheckedRays_ += result.checked;
-    rtAmbiguous_ += result.ambiguous;
-    rtUnsupported_ += result.unsupported;
-    rtEdgeExcluded_ += result.edgeExclusions;
-    std::printf("RT check frame %llu | checked %llu ambiguous %llu edge-excluded %llu skipped %llu unsupported %llu | "
-                "failures %llu opaque-alpha %u invalid-mesh %u | %s%s%s\n",
-                static_cast<unsigned long long>(readback.frame), static_cast<unsigned long long>(result.checked),
-                static_cast<unsigned long long>(result.ambiguous), static_cast<unsigned long long>(result.edgeExclusions),
-                static_cast<unsigned long long>(result.skipped),
-                static_cast<unsigned long long>(result.unsupported), static_cast<unsigned long long>(result.failures),
-                counters.opaqueAlphaTests, counters.invalidMesh, passed ? "PASS" : "FAIL",
-                result.firstError.empty() ? "" : ": ", result.firstError.c_str());
-    std::fflush(stdout);
-    return passed;
-}
-
-bool Engine::checkGpuScene(u32 slot) {
-    PH_ZONE("GPU scene check");
-    context_->waitIdle();
-    ++gpuSceneChecks_;
-    if (!sceneChecker_) sceneChecker_ = std::make_unique<GpuSceneChecker>(*context_);
-    // F6: in the mesh path Draw build writes draws only on an overflow frame.
-    const bool gateOpen = !mesh_ || *static_cast<const u32*>(mesh_->frame(slot).gate->contents()) != 0u;
-    SceneCheckResult r = sceneChecker_->check(*renderer_, *store_, *gpuScene_, *ecs_, cullParams_,
-                                              motionSinCos_.data(), slot, mesh_ ? GpuDrivenMode::On : options_.gpuDriven,
-                                              gateOpen);
-    // F16 closure (OIT5, second review: guard = detection, bound proven): the frame's transparent ordered pairs exceeded the order
-    // ICB's commands (the CPU bound verifyAgainstEcs re-counts above) -- a GPU counter error of this frame, never a silent pass.
-    if (const u32 shortfall = mesh_ ? mesh_->transparentOrderShortfall(slot) : 0u; shortfall != 0u) {
-        ++r.counterErrors;
-        if (r.pass) r.first = "transparent order ICB short by " + std::to_string(shortfall) + " ordered pairs (F16 closure, OIT5)";
-        r.pass = false;
-    }
-    if (!r.pass) ++gpuSceneFailures_;
-    // stdout: scripts and the negative controls read these lines.
-    std::printf("GPU-SCENE frame %u | %s\n", presentedFrames_, formatSceneCheck(r).c_str());
-    std::fflush(stdout);
-    return r.pass;
 }
 
 void Engine::declareFrameGraph(u32 width, u32 height) {
@@ -2642,13 +2333,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
                 const auto fixtureColor=denoisedFixture_->addToGraph(frameGraph_);
                 if(graphKey_.fixtureReady&&fixtureColor.valid())reconstructed=fixtureColor;
             }
-            if(linearCapture_)linearCapture_->addToGraph(frameGraph_,options_.captureLinearSignal==1?gi_->referenceDiffuse():
-                                                       options_.captureLinearSignal==2?directLighting_->direct():options_.captureLinearSignal==3?shadows_->mask():
-                                                       options_.captureLinearSignal==4?shadows_->worldPosition():
-                                                       options_.captureLinearSignal==5?shadows_->geometricNormal():
-                                                       options_.captureLinearSignal==6?reflections_->rawSpecular():
-                                                       options_.captureLinearSignal==7?reflections_->rawAO():options_.captureLinearSignal==8?reflections_->filteredIndirectDiffuse():options_.captureLinearSignal==9?reflections_->filteredAO():options_.captureLinearSignal==10?reflections_->filteredSpecular():
-                                                       options_.captureLinearSignal==11?atmosphere_->readResources().cloudTransmittance:options_.captureLinearSignal==12?visibility_->reactiveMask():f16CaptureSource());
+            if(captures_->writesLinear())captures_->addLinearToGraph(frameGraph_,captureSource());
             color = post_ ? post_->addToGraph(frameGraph_, *visibility_, drawableRef_, graphKey_.outputFormat,reconstructed)
                           : visibility_->addPresent(frameGraph_, drawableRef_);
             visibility_->addChecks(frameGraph_,post_?post_->exposureInput():visibility_->color());
@@ -2689,7 +2374,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
             renderer_->encode(static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder()), ctx.chunk(), ctx.chunkCount());
         });
 
-    if(referenceSnapshot_)referenceSnapshot_->addToGraph(frameGraph_);
+    captures_->addReferenceToGraph(frameGraph_);
 
     if (!scenario_ && !mesh_) color = overlays_->addToGraph(frameGraph_, color, width, height, overlayMode_, *renderer_);
 
@@ -2711,28 +2396,49 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     if (asyncProbe_) asyncProbe_->addConsumer(frameGraph_);
     if (graphDebug_) graphDebug_->addToGraph(frameGraph_);
 
-    if (capture_) {
-        captureColorRef_ =
+    if (captures_->writesPng()) {
+        const TextureRef shown =
             post_ && graphKey_.outputFormat == Format::RGBA16Float ? post_->addSDRCapture(frameGraph_, color) : color;
-        // prepare() drops the pixels, so a single capture keeps its buffer until run() writes it.
-        if (!captured_ || !options_.captureSequence.empty()) capture_->prepare(width, height);
-        captureRef_ = frameGraph_.importBuffer("Capture readback", {capture_->readbackSize()}, ImportOutput);
-        frameGraph_.addPass(
-            "Frame capture", PassType::Blit,
-            [&](PassBuilder &b) {
-                b.read(captureColorRef_, Usage::CopySrc, StageBlit);
-                b.write(captureRef_, Usage::CopyDst, StageBlit);
-                b.setSideEffect();
-            },
-            [this](PassContext &ctx) {
-                // Always copy when capture instrumentation is enabled: an empty
-                // encoder may be dropped by Metal and invalidate timestamps.
-                capture_->encode(static_cast<MTL4::ComputeCommandEncoder *>(ctx.encoder()),
-                                 static_cast<MTL::Texture *>(ctx.texture(captureColorRef_)),
-                                 captureThisFrame_ || !options_.captureSequence.empty());
-            });
+        captures_->addPngToGraph(frameGraph_, shown, width, height);
     }
+}
 
+rg::TextureRef Engine::captureSource() const {
+    // An absent producer leaves the reference invalid, which LinearCapture accepts on a frame that does not capture.
+    const u32 id = options_.captureLinearSignal;
+    const auto produced = [this, id](rg::TextureRef ref, const char* absent) {
+        if (!ref.valid() && captures_->linearActive())
+            throw std::runtime_error(std::string("linear capture signal ") + captureSignalTraits(id).value().name.data() +
+                                     " has no producer in this frame (" + absent + " is absent)");
+        return ref;
+    };
+    switch (id) {
+    case CAPTURE_SIGNAL_HDR:                       return visibility_->color();
+    case CAPTURE_SIGNAL_INDIRECT_DIFFUSE:          return gi_->referenceDiffuse();
+    case CAPTURE_SIGNAL_DIRECT:                    return directLighting_->direct();
+    case CAPTURE_SIGNAL_SHADOW:                    return shadows_->mask();
+    case CAPTURE_SIGNAL_SHADOW_POSITION:           return shadows_->worldPosition();
+    case CAPTURE_SIGNAL_SHADOW_NORMAL:             return shadows_->geometricNormal();
+    case CAPTURE_SIGNAL_SPECULAR:                  return reflections_->rawSpecular();
+    case CAPTURE_SIGNAL_AO:                        return reflections_->rawAO();
+    case CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED: return reflections_->filteredIndirectDiffuse();
+    case CAPTURE_SIGNAL_AO_FILTERED:               return reflections_->filteredAO();
+    case CAPTURE_SIGNAL_SPECULAR_FILTERED:         return reflections_->filteredSpecular();
+    case CAPTURE_SIGNAL_CLOUD_TRANSMITTANCE:       return atmosphere_->readResources().cloudTransmittance;
+    case CAPTURE_SIGNAL_REACTIVE:                  return visibility_->reactiveMask();
+    case CAPTURE_SIGNAL_OPAQUE:                    return opaqueColour_; // the colour the pyramid reads, on every visibility frame
+    case CAPTURE_SIGNAL_OPAQUE_PYRAMID:
+        return produced(opaquePyramid_ ? opaquePyramid_->texture() : rg::TextureRef{}, "the opaque colour pyramid");
+    case CAPTURE_SIGNAL_OPAQUE_DEPTH:
+        return produced(depthCopy_ ? depthCopy_->texture() : rg::TextureRef{}, "the opaque depth copy");
+    case CAPTURE_SIGNAL_GUIDE_ALBEDO:
+    case CAPTURE_SIGNAL_GUIDE_NORMAL:
+    case CAPTURE_SIGNAL_GUIDE_MATERIAL:
+    case CAPTURE_SIGNAL_GUIDE_EMISSION:
+        return produced(directLighting_ ? directLighting_->guideCapture() : rg::TextureRef{}, "the guide capture pass");
+    case CAPTURE_SIGNAL_RESOLVE_NORMAL:            return visibility_->normalRoughness();
+    default: throw std::runtime_error("linear capture signal " + std::to_string(id) + " has no producer");
+    }
 }
 
 void Engine::buildFrameGraph(u32 width, u32 height) {

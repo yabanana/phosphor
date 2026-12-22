@@ -831,7 +831,7 @@ const char* const LANE_SUN_RAY   = "if(transparency_&&options_.shadows!=ShadowMo
 const char* const LANE_ICB_RT    = "if(transparency_&&renderer_&&mesh_&&transparency_->sunRay())renderer_->setIcbRayTracing(true);";
 const char* const LANE_EARLY_RET = "if(options_.debugImageblock==0)return;";
 const char* const FIRST_BENCH    = "switchTestBench(options_.bench?static_cast<TestBenchType>(*options_.bench):TestBenchType::TorusDemo);";
-const char* const CAPTURE_WAIT   = "if(captureThisFrame_&&!options_.debugFlexiblePipelines)pipelines_->waitAllFinal();";
+const char* const CAPTURE_WAIT   = "if(captures_->pngDue()&&!options_.debugFlexiblePipelines)pipelines_->waitAllFinal();";
 
 // The text of the `nth` (0-based) ICB descriptor block: from its allocation to the first `d->release();` after it.
 std::string icbDescriptorBlock(const std::string& code, size_t nth) {
