@@ -1256,8 +1256,8 @@ bool litHolds(const std::string& code) {
     const std::string ready   = bodyAfter(code, "boolTransparencyPasses::litReadyFor(u32featureUnion,u32listBits)const{");
     const std::string prewarm = bodyAfter(code, "voidTransparencyPasses::prewarmLit(u32featureUnion,u32listBits){");
     // F16.46 (WP UNION) review round 3 (LIT): the burst and the pair read PipelineCache::gateReady (final, failed or usable under fallbackOnly).
-    return inOrderOnce(ready, {"if(burst_){", "if(!pipelines_.gateReady(burst))returnfalse;", "for(constLitPipelines&known:lit_)",
-                               "returnpipelines_.gateReady(known.mesh)&&pipelines_.gateReady(known.indexed);"}) &&
+    return inOrderOnce(ready, {"if(burst_){", "if(!pipelines_.gateReady(burst))returnfalse;", "constLitPipelines*known=findPair(mask,listBits);",
+                               "pipelines_.gateReady(known->mesh)&&pipelines_.gateReady(known->indexed);"}) &&
            countOf(ready, "isFinal") == 0 &&
            countOf(prewarm, "burstPrewarm_=pipelines_.request(transparencyBurstMeshDesc(listBits));") == 1;
 }
@@ -1989,8 +1989,8 @@ TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline ter
     }
     // Canary: the lit pair back to final only (0a92459c's rule) fails.
     const std::string lit = codeOf("src/platform/metal/transparency_passes_lit.cpp");
-    CHECK_FALSE(gateTermHolds(bodyAfter(damage(lit, "returnpipelines_.gateReady(known.mesh)&&pipelines_.gateReady(known.indexed);",
-                                               "returnpipelines_.isFinal(known.mesh)&&pipelines_.isFinal(known.indexed);"),
+    CHECK_FALSE(gateTermHolds(bodyAfter(damage(lit, "pipelines_.gateReady(known->mesh)&&pipelines_.gateReady(known->indexed);",
+                                               "pipelines_.isFinal(known->mesh)&&pipelines_.isFinal(known->indexed);"),
                                         "boolTransparencyPasses::litReadyFor(u32featureUnion,u32listBits)const{")));
     const std::string shadow = codeOf("src/platform/metal/shadow_passes.cpp");
     CHECK_FALSE(gateTermHolds(bodyAfter(damage(shadow, "impl_->pipelines.gateReady(impl_->transmitMesh)", "impl_->pipelines.isFinal(impl_->transmitMesh)"),
