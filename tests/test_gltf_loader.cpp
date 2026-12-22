@@ -689,7 +689,6 @@ TEST_CASE("rf.11.uv_float_unchanged") {
     for (size_t i = 0; i < 4; ++i) CHECK(std::memcmp(&scene.vertices()[i].u, &uvs[2 * i], 2 * sizeof(float)) == 0);
 }
 
-
 TEST_CASE("rf.11.stride") {
     FullQuad quad;
     // Position and normal interleaved in one view.
@@ -737,7 +736,6 @@ TEST_CASE("rf.11.unreadable_stream") {
     }
 }
 
-
 TEST_CASE("rf.11.index_range") {
     FullQuad quad;
     json& primitive = quad.model["meshes"][0]["primitives"][0];
@@ -763,3 +761,18 @@ TEST_CASE("rf.11.incomplete_triangle") {
     CHECK(scene.getMeshCount() == (expected ? 1 : 0));
 }
 
+TEST_CASE("rf.11.node_cycle") {
+    FullQuad quad;
+    quad.model["nodes"] = {{{"mesh", 0}, {"children", {1, 7}}}, {{"mesh", 0}, {"children", {0}}}};
+    quad.model["scenes"][0]["nodes"] = {0, 9};
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_node_cycle.gltf";
+    { std::ofstream out(path); out << quad.model; }
+    GpuScene scene;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    GltfLoader loader(scene, textures, ecs);
+    REQUIRE(loader.loadFromFile(path.string()));
+    std::filesystem::remove(path);
+    CHECK(loader.createdEntities().size() == 2);
+}

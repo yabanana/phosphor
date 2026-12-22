@@ -294,8 +294,9 @@ bool GltfLoader::loadFromFile(const std::string& path) {
     }
 
     const auto& scene = model.scenes[static_cast<size_t>(sceneIdx)];
+    std::vector<bool> visited(model.nodes.size());
     for (int nodeIdx : scene.nodes) {
-        processNode(model, model.nodes[static_cast<size_t>(nodeIdx)], glm::mat4{1.0f});
+        processNode(model, nodeIdx, glm::mat4{1.0f}, visited);
     }
 
     // Flush uploaded mesh data to the GPU
@@ -316,8 +317,18 @@ bool GltfLoader::loadFromFile(const std::string& path) {
 // ---------------------------------------------------------------------------
 
 void GltfLoader::processNode(const tinygltf::Model& model,
-                              const tinygltf::Node& node,
-                              glm::mat4 parentTransform) {
+                              int nodeIndex,
+                              glm::mat4 parentTransform,
+                              std::vector<bool>& visited) {
+    // glTF nodes form strict trees: an index met twice is a second parent or a cycle.
+    const auto index = static_cast<size_t>(nodeIndex); // a negative index wraps past the end
+    if (index >= model.nodes.size() || visited[index]) {
+        LOG_WARN("glTF node %d skipped: out of range or already visited", nodeIndex);
+        return;
+    }
+    visited[index] = true;
+    const tinygltf::Node& node = model.nodes[index];
+
     glm::mat4 localTransform = nodeTransform(node);
     glm::mat4 worldTransform = parentTransform * localTransform;
 
@@ -391,7 +402,7 @@ void GltfLoader::processNode(const tinygltf::Model& model,
 
     // Recurse into children
     for (int childIdx : node.children) {
-        processNode(model, model.nodes[static_cast<size_t>(childIdx)], worldTransform);
+        processNode(model, childIdx, worldTransform, visited);
     }
 }
 
