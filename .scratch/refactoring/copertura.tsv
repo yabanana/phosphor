@@ -1,0 +1,611 @@
+file	area	lettura	nota
+shaders/ao.metal	L09	S	letto per intero
+shaders/async_compute.metal	L04	S	letto; MSL non compilato
+shaders/atmosphere.metal	L10	S	letto per intero
+shaders/atmosphere_common.h	L10	S	letto per intero
+shaders/clouds.metal	L10	S	letto per intero
+shaders/ddgi.metal	L08	S	letto per intero
+shaders/decal_hook.h	L11	S	letto per intero
+shaders/decal_texture.h	L11	S	letto per intero
+shaders/decals.metal	L11	S	letto per intero
+shaders/denoise.metal	L09	S	letto per intero
+shaders/denoise_lobe.metal	L09	S	letto per intero
+shaders/denoise_pack.metal	L09	S	letto per intero
+shaders/fog.metal	L10	S	letto per intero
+shaders/fog_lookup.h	L10	S	letto per intero
+shaders/forward.metal	L06	S	letto per intero
+shaders/forward_overflow_skip.inc	L06	S	letto per intero
+shaders/forward_overflow_skip.metal	L06	S	letto per intero
+shaders/forward_plain.inc	L06	S	letto per intero
+shaders/forward_surface.inc	L06	S	letto per intero
+shaders/gi_cache_common.h	L08	S	letto per intero
+shaders/gi_checks.metal	L08	S	letto per intero
+shaders/gi_common.h	L08	S	letto per intero
+shaders/gpu_scene.metal	L03	S	read in full; not compiled
+shaders/graph-plans.json	L04	S	L04-06: quattro piani rifiutati
+shaders/graph_debug.metal	L04	S	letto; MSL non compilato
+shaders/guide_capture.metal	L01	S	letto per intero
+shaders/hiz.metal	L06	S	letto per intero
+shaders/imageblock_probe.metal	L04	S	letto; MSL non compilato
+shaders/imgui.metal	L01	S	letto per intero
+shaders/known_cost.metal	L04	S	letto; MSL non compilato
+shaders/layer_resolve.h	L07	S	letto per intero
+shaders/light_cluster.metal	L08	S	letto per intero
+shaders/light_cluster_lobe.metal	L08	S	letto per intero
+shaders/light_visibility.h	L08	S	letto per intero
+shaders/lighting_checks.metal	L08	S	letto per intero
+shaders/lighting_guides.metal	L08	S	letto per intero
+shaders/linear_capture.metal	L01	S	letto per intero
+shaders/linear_capture_level.metal	L01	S	letto per intero
+shaders/material_classes.def	L07	S	letto per intero
+shaders/material_classes/chess.json	L07	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/khronos-corpus.json	L07	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/material.json	L07	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/shadow.json	L07	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/terrain.json	L07	P	inizio letto; contenuto conteggiato con script
+shaders/material_classes/transmission.json	L07	P	inizio letto; contenuto conteggiato con script
+shaders/material_passes.metal	L07	S	letto per intero
+shaders/material_passes_decals.metal	L07	S	letto per intero
+shaders/material_passes_exact.metal	L07	S	letto per intero
+shaders/material_passes_exact_decals.metal	L07	S	letto per intero
+shaders/material_shading.h	L07	S	letto per intero
+shaders/materials/bsdf.h	L07	S	letto per intero
+shaders/materials/bsdf_energy.h	L07	S	letto per intero
+shaders/materials/exact_math_begin.h	L07	S	letto per intero
+shaders/materials/exact_math_end.h	L07	S	letto per intero
+shaders/materials/exact_pragma_off.h	L07	S	letto per intero
+shaders/materials/exact_pragma_on.h	L07	S	letto per intero
+shaders/meshlet.metal	L06	S	letto per intero
+shaders/meshlet_transparent.metal	L10	S	letto per intero
+shaders/meshlet_transparent_order.metal	L10	S	letto per intero
+shaders/metalfx_fixture.metal	L09	S	letto per intero
+shaders/opaque_depth_copy.metal	L10	S	letto per intero
+shaders/opaque_pyramid.metal	L10	S	letto per intero
+shaders/overlay.metal	L01	S	letto per intero
+shaders/particle_order.metal	L11	S	letto per intero
+shaders/particles.metal	L11	S	letto per intero
+shaders/particles_collide.metal	L11	S	letto per intero
+shaders/particles_corrupt.metal	L11	S	letto per intero
+shaders/particles_light.metal	L11	S	letto per intero
+shaders/particles_raster.metal	L11	S	letto per intero
+shaders/pipelines.mtl4-json	L05	A	generato, 92.910 righe: ispezionata solo la struttura (tipi e numero di descrittori)
+shaders/post.metal	L09	S	letto per intero
+shaders/post_chain.metal	L09	S	letto per intero
+shaders/post_common.metal	L09	S	letto per intero
+shaders/post_fixture.metal	L09	S	letto per intero
+shaders/radiance_cache.metal	L08	S	letto per intero
+shaders/raster_transport.h	L10	S	letto per intero
+shaders/reflection_common.h	L09	S	letto per intero
+shaders/reflection_composite.metal	L09	S	letto per intero
+shaders/reflection_composite_ms.metal	L09	S	letto per intero
+shaders/reflection_lobe.h	L09	S	letto per intero
+shaders/reflection_lobe.metal	L09	S	letto per intero
+shaders/reflection_probes.metal	L09	S	letto per intero
+shaders/reflection_probes_ms.metal	L09	S	letto per intero
+shaders/reflection_reduce.h	L09	S	letto per intero
+shaders/reflections.metal	L09	S	letto per intero
+shaders/restir_common.h	L08	S	letto per intero
+shaders/restir_di.metal	L08	S	letto per intero
+shaders/restir_di_lobe.metal	L08	S	letto per intero
+shaders/restir_gi.metal	L08	S	letto per intero
+shaders/rt_common.h	L08	S	letto per intero
+shaders/rt_intersections.metal	L08	S	letto per intero
+shaders/rt_scene.metal	L08	S	letto per intero
+shaders/rt_visibility.metal	L08	S	letto per intero
+shaders/scenario.metal	L04	S	letto; MSL non compilato
+shaders/shader_log.h	L05	S	letto per intero
+shaders/shadow_cache.metal	L08	S	letto per intero
+shaders/shadow_csm_lookup.h	L08	S	letto per intero
+shaders/shadow_receiver_own.h	L08	S	letto per intero
+shaders/shadows.metal	L08	S	letto per intero
+shaders/subsurface.metal	L07	S	letto per intero
+shaders/subsurface_accumulate.metal	L07	S	letto per intero
+shaders/subsurface_walk.metal	L07	S	letto per intero
+shaders/subsurface_walk_glass.metal	L07	S	letto per intero
+shaders/surface_geometry.h	L07	S	letto per intero
+shaders/temporal_motion.h	L09	S	letto per intero
+shaders/texture_transform.h	L07	S	letto per intero
+shaders/texture_transform_core.h	L07	S	letto per intero
+shaders/timestamp.metal	L04	S	letto; MSL non compilato
+shaders/transforms.metal	L03	S	read in full; not compiled; L03-I4
+shaders/transparency.metal	L10	S	letto per intero
+shaders/transparency_bindings_check.metal	L10	S	letto per intero
+shaders/transparency_burst.metal	L10	S	letto per intero
+shaders/transparency_draw.metal	L10	S	letto per intero
+shaders/transparency_footprint.h	L10	S	letto per intero
+shaders/transparency_lit.metal	L10	S	letto per intero
+shaders/transparency_lit_csm.metal	L10	S	letto per intero
+shaders/transparency_lit_rt.metal	L10	S	letto per intero
+shaders/transparency_lit_vc.metal	L10	S	letto per intero
+shaders/transparency_shading.h	L10	S	letto per intero
+shaders/variants.def	L05	S	letto per intero
+shaders/vertex_color.h	L07	S	letto per intero
+shaders/visibility_resolve.metal	L06	S	letto per intero
+shaders/volume_diagnostics.metal	L10	S	letto per intero
+src/app/engine.cpp	L01	S	letto per intero
+src/app/engine.h	L01	S	letto per intero
+src/app/engine_f16_decals.cpp	L01	S	letto per intero
+src/app/engine_f16_glass.cpp	L01	S	letto per intero
+src/app/engine_f16_oit.cpp	L01	S	letto per intero
+src/app/engine_f16_particles.cpp	L01	S	letto per intero
+src/app/no_gpu_run_guard.cpp	L01	S	letto per intero
+src/core/capture_signals.h	L01	S	letto per intero
+src/core/file_watcher.cpp	L02	S	letto per intero
+src/core/file_watcher.h	L02	S	letto per intero
+src/core/input.cpp	L02	S	letto per intero
+src/core/input.h	L02	S	letto per intero
+src/core/launch_options.cpp	L02	S	letto per intero; parser eseguito in isolamento
+src/core/launch_options.h	L02	S	letto per intero; parser eseguito in isolamento
+src/core/launch_options_f16.cpp	L02	S	letto per intero; parser eseguito in isolamento
+src/core/launch_options_f16.h	L02	S	letto per intero; parser eseguito in isolamento
+src/core/launch_options_f17.h	L02	S	letto per intero; parser eseguito in isolamento
+src/core/log.h	L02	S	letto per intero
+src/core/log_pacing.h	L02	S	letto per intero
+src/core/memory/linear_ring.cpp	L05	S	letto per intero
+src/core/memory/linear_ring.h	L05	S	letto per intero
+src/core/memory/memory_budget.cpp	L05	S	letto per intero
+src/core/memory/memory_budget.h	L05	S	letto per intero
+src/core/memory/tlsf_allocator.cpp	L05	S	letto per intero
+src/core/memory/tlsf_allocator.h	L05	S	letto per intero
+src/core/oit_order.h	L02	S	letto per intero
+src/core/process.cpp	L02	S	letto per intero
+src/core/process.h	L02	S	letto per intero
+src/core/profile.h	L02	S	letto per intero
+src/core/timer.cpp	L02	S	letto per intero
+src/core/timer.h	L02	S	letto per intero
+src/core/tracy_memory.cpp	L02	S	letto per intero
+src/core/types.h	L02	S	letto per intero
+src/core/worker_pool.cpp	L05	S	letto per intero
+src/core/worker_pool.h	L05	S	letto per intero
+src/diagnostics/bench_report.cpp	L02	S	letto per intero
+src/diagnostics/bench_report.h	L02	S	letto per intero
+src/diagnostics/f16_report_state.cpp	L02	S	letto per intero
+src/diagnostics/f16_report_state.h	L02	S	letto per intero
+src/diagnostics/f17_report_state.h	L02	S	letto per intero
+src/diagnostics/frame_stats.cpp	L02	S	letto per intero
+src/diagnostics/frame_stats.h	L02	S	letto per intero
+src/diagnostics/frame_trace.cpp	L02	S	letto per intero
+src/diagnostics/frame_trace.h	L02	S	letto per intero
+src/diagnostics/overlay_math.cpp	L01	S	letto per intero
+src/diagnostics/overlay_math.h	L01	S	letto per intero
+src/diagnostics/pass_timings.cpp	L04	S	letto
+src/diagnostics/pass_timings.h	L04	S	letto
+src/diagnostics/soc_model.cpp	L02	S	letto per intero
+src/diagnostics/soc_model.h	L02	S	letto per intero
+src/diagnostics/soc_results.cpp	L02	S	letto per intero
+src/diagnostics/soc_results.h	L02	S	letto per intero
+src/diagnostics/tracy_gpu.cpp	L02	S	letto per intero
+src/diagnostics/tracy_gpu.h	L02	S	letto per intero
+src/imgui/imgui_renderer.cpp	L01	S	letto per intero
+src/imgui/imgui_renderer.h	L01	S	letto per intero
+src/imgui/ui_panels.cpp	L01	S	letto per intero
+src/imgui/ui_panels.h	L01	S	letto per intero
+src/main.cpp	L01	S	letto per intero
+src/pipeline/compile_queue.cpp	L05	S	letto per intero
+src/pipeline/compile_queue.h	L05	S	letto per intero
+src/pipeline/compile_retry.h	L05	S	letto per intero
+src/pipeline/forward_variants.cpp	L05	S	letto per intero
+src/pipeline/forward_variants.h	L05	S	letto per intero
+src/pipeline/pipeline_desc.cpp	L05	S	letto per intero
+src/pipeline/pipeline_desc.h	L05	S	letto per intero
+src/pipeline/pipeline_key.cpp	L05	S	letto per intero
+src/pipeline/pipeline_key.h	L05	S	letto per intero
+src/pipeline/pipeline_registry.cpp	L05	S	letto per intero
+src/pipeline/pipeline_registry.h	L05	S	letto per intero
+src/platform/metal/acceleration_structures.cpp	L08	S	letto per intero
+src/platform/metal/acceleration_structures.h	L08	S	letto per intero
+src/platform/metal/async_compute_probe.cpp	L04	S	letto
+src/platform/metal/async_compute_probe.h	L04	S	letto
+src/platform/metal/atmosphere_passes.cpp	L10	S	letto per intero
+src/platform/metal/atmosphere_passes.h	L10	S	letto per intero
+src/platform/metal/debug_overlays.cpp	L01	S	letto per intero
+src/platform/metal/debug_overlays.h	L01	S	letto per intero
+src/platform/metal/decal_passes.cpp	L11	S	letto per intero
+src/platform/metal/decal_passes.h	L11	S	letto per intero
+src/platform/metal/denoise_passes.cpp	L09	S	letto per intero
+src/platform/metal/denoise_passes.h	L09	S	letto per intero
+src/platform/metal/direct_lighting_passes.cpp	L08	S	letto per intero
+src/platform/metal/direct_lighting_passes.h	L08	S	letto per intero
+src/platform/metal/display_output.h	L09	S	letto per intero
+src/platform/metal/display_output.mm	L09	S	letto per intero
+src/platform/metal/feature_pipelines.h	L05	S	letto per intero
+src/platform/metal/fog_export.cpp	L01	S	letto per intero
+src/platform/metal/fog_export.h	L01	S	letto per intero
+src/platform/metal/frame_capture.cpp	L01	S	letto per intero
+src/platform/metal/frame_capture.h	L01	S	letto per intero
+src/platform/metal/gi_passes.cpp	L08	S	letto per intero
+src/platform/metal/gi_passes.h	L08	S	letto per intero
+src/platform/metal/gpu_capture.cpp	L01	S	letto per intero
+src/platform/metal/gpu_capture.h	L01	S	letto per intero
+src/platform/metal/gpu_memory.cpp	L05	S	letto per intero
+src/platform/metal/gpu_memory.h	L05	S	letto per intero
+src/platform/metal/gpu_scene_buffers.cpp	L03	S	L03-12
+src/platform/metal/gpu_scene_buffers.h	L03	S	no finding
+src/platform/metal/gpu_scene_check.cpp	L03	S	no finding
+src/platform/metal/gpu_scene_check.h	L03	S	no finding
+src/platform/metal/gpu_timestamps.cpp	L04	S	letto
+src/platform/metal/gpu_timestamps.h	L04	S	L04-10
+src/platform/metal/graph_debug_passes.cpp	L04	S	letto
+src/platform/metal/graph_debug_passes.h	L04	S	letto
+src/platform/metal/hiz_builder.cpp	L06	S	letto per intero
+src/platform/metal/hiz_builder.h	L06	S	letto per intero
+src/platform/metal/imageblock_probe_pass.cpp	L04	S	letto
+src/platform/metal/imageblock_probe_pass.h	L04	S	letto
+src/platform/metal/known_cost_pass.cpp	L04	S	letto
+src/platform/metal/known_cost_pass.h	L04	S	letto
+src/platform/metal/lighting_dispatch.h	L05	S	letto per intero
+src/platform/metal/linear_capture.cpp	L01	S	letto per intero
+src/platform/metal/linear_capture.h	L01	S	letto per intero
+src/platform/metal/memory_pressure.cpp	L01	S	letto per intero
+src/platform/metal/memory_pressure.h	L01	S	letto per intero
+src/platform/metal/memory_stress.cpp	L05	S	letto per intero
+src/platform/metal/memory_stress.h	L05	S	letto per intero
+src/platform/metal/mesh_renderer.cpp	L06	S	letto per intero
+src/platform/metal/mesh_renderer.h	L06	S	letto per intero
+src/platform/metal/mesh_renderer_transparent.cpp	L10	S	letto per intero
+src/platform/metal/meshlet_check.cpp	L06	S	letto per intero
+src/platform/metal/meshlet_check.h	L06	S	letto per intero
+src/platform/metal/metal_context.cpp	L05	S	letto per intero
+src/platform/metal/metal_context.h	L05	S	letto per intero
+src/platform/metal/metal_graph_executor.cpp	L04	S	L04-09
+src/platform/metal/metal_graph_executor.h	L04	S	letto
+src/platform/metal/metal_impl.cpp	L05	S	letto per intero
+src/platform/metal/metal_texture_manager.cpp	L03	S	L03-04
+src/platform/metal/metal_texture_manager.h	L03	S	no finding
+src/platform/metal/metalfx_denoise.cpp	L09	S	letto per intero
+src/platform/metal/metalfx_denoise.h	L09	S	letto per intero
+src/platform/metal/metalfx_denoise_fixture.cpp	L09	S	letto per intero
+src/platform/metal/metalfx_denoise_fixture.h	L09	S	letto per intero
+src/platform/metal/metalfx_lifetime.cpp	L05	S	letto per intero
+src/platform/metal/metalfx_lifetime.h	L05	S	letto per intero
+src/platform/metal/opaque_depth_copy.cpp	L10	S	letto per intero
+src/platform/metal/opaque_depth_copy.h	L10	S	letto per intero
+src/platform/metal/opaque_pyramid.cpp	L10	S	letto per intero
+src/platform/metal/opaque_pyramid.h	L10	S	letto per intero
+src/platform/metal/overflow_skip_cache.h	L06	S	letto per intero
+src/platform/metal/particle_passes.cpp	L11	S	letto per intero
+src/platform/metal/particle_passes.h	L11	S	letto per intero
+src/platform/metal/pipeline_cache.cpp	L05	S	letto per intero
+src/platform/metal/pipeline_cache.h	L05	S	letto per intero
+src/platform/metal/post_f17_bloom.cpp	L09	S	letto per intero
+src/platform/metal/post_f17_chain.cpp	L09	S	letto per intero
+src/platform/metal/post_f17_chain.h	L09	S	letto per intero
+src/platform/metal/post_f17_display_ops.cpp	L09	S	letto per intero
+src/platform/metal/post_f17_dof.cpp	L09	S	letto per intero
+src/platform/metal/post_f17_fixture.cpp	L09	S	letto per intero
+src/platform/metal/post_f17_motion_blur.cpp	L09	S	letto per intero
+src/platform/metal/post_processor.cpp	L09	S	letto per intero
+src/platform/metal/post_processor.h	L09	S	letto per intero
+src/platform/metal/reference_snapshot.cpp	L01	S	letto per intero
+src/platform/metal/reference_snapshot.h	L01	S	letto per intero
+src/platform/metal/reflection_passes.cpp	L09	S	letto per intero
+src/platform/metal/reflection_passes.h	L09	S	letto per intero
+src/platform/metal/render_state_tracker.h	L04	S	L04-10
+src/platform/metal/residency_manager.cpp	L05	S	letto per intero
+src/platform/metal/residency_manager.h	L05	S	letto per intero
+src/platform/metal/rt_consumer.cpp	L08	S	letto per intero
+src/platform/metal/rt_consumer.h	L08	S	letto per intero
+src/platform/metal/rt_visibility_check.cpp	L06	S	letto per intero
+src/platform/metal/rt_visibility_check.h	L06	S	letto per intero
+src/platform/metal/scenario_passes.cpp	L04	S	letto
+src/platform/metal/scenario_passes.h	L04	S	letto
+src/platform/metal/scene_renderer.cpp	L06	S	letto per intero
+src/platform/metal/scene_renderer.h	L06	S	letto per intero
+src/platform/metal/shader_reloader.cpp	L05	S	letto per intero
+src/platform/metal/shader_reloader.h	L05	S	letto per intero
+src/platform/metal/shadow_passes.cpp	L08	S	letto per intero
+src/platform/metal/shadow_passes.h	L08	S	letto per intero
+src/platform/metal/temporal_worker.cpp	L05	S	letto per intero
+src/platform/metal/temporal_worker.h	L05	S	letto per intero
+src/platform/metal/transient_heap.cpp	L04	S	L04-01, 09
+src/platform/metal/transient_heap.h	L04	S	letto
+src/platform/metal/transparency_passes.cpp	L10	S	letto per intero
+src/platform/metal/transparency_passes.h	L10	S	letto per intero
+src/platform/metal/transparency_passes_csm.cpp	L10	S	letto per intero
+src/platform/metal/transparency_passes_fog.cpp	L10	S	letto per intero
+src/platform/metal/transparency_passes_gi.cpp	L10	S	letto per intero
+src/platform/metal/transparency_passes_lit.cpp	L10	S	letto per intero
+src/platform/metal/transparency_passes_particles.cpp	L11	S	letto per intero
+src/platform/metal/transparency_passes_raster.cpp	L10	S	letto per intero
+src/platform/metal/transparency_passes_rt.cpp	L10	S	letto per intero
+src/platform/metal/upload_ring.cpp	L05	S	letto per intero
+src/platform/metal/upload_ring.h	L05	S	letto per intero
+src/platform/metal/visibility_check.cpp	L06	S	letto per intero
+src/platform/metal/visibility_renderer.cpp	L06	S	letto per intero
+src/platform/metal/visibility_renderer.h	L06	S	letto per intero
+src/platform/metal/volume_diagnostics.cpp	L10	S	letto per intero
+src/platform/metal/volume_diagnostics.h	L10	S	letto per intero
+src/renderer/aniso_table.h	L07	P	testata e funzione di accesso lette; dati numerici no
+src/renderer/atmosphere.cpp	L10	S	letto per intero
+src/renderer/atmosphere.h	L10	S	letto per intero
+src/renderer/atmosphere_bindings.h	L10	S	letto per intero
+src/renderer/blend_gate.h	L10	S	letto per intero
+src/renderer/capture_slot_rules.h	L01	S	letto per intero
+src/renderer/cloud_settings.cpp	L10	S	letto per intero
+src/renderer/cloud_settings.h	L10	S	letto per intero
+src/renderer/cull_math.h	L06	S	letto per intero
+src/renderer/cull_reference.cpp	L06	S	letto per intero
+src/renderer/cull_reference.h	L06	S	letto per intero
+src/renderer/decal_apply.h	L11	S	letto per intero
+src/renderer/decal_coverage.cpp	L11	S	letto per intero
+src/renderer/decal_coverage.h	L11	S	letto per intero
+src/renderer/decal_layout.h	L11	S	letto per intero
+src/renderer/decal_mask.cpp	L11	S	letto per intero
+src/renderer/decal_mask.h	L11	S	letto per intero
+src/renderer/decal_math.h	L11	S	letto per intero
+src/renderer/decal_probe.h	L11	S	letto per intero
+src/renderer/decal_scene.cpp	L11	S	letto per intero
+src/renderer/decal_scene.h	L11	S	letto per intero
+src/renderer/decal_sites.cpp	L11	S	letto per intero
+src/renderer/decal_sites.h	L11	S	letto per intero
+src/renderer/denoise_endpoint.h	L09	S	letto per intero
+src/renderer/denoise_history_layout.h	L09	S	letto per intero
+src/renderer/denoise_settings.cpp	L09	S	letto per intero
+src/renderer/denoise_settings.h	L09	S	letto per intero
+src/renderer/dfg_table.h	L07	P	testata e funzione di accesso lette; dati numerici no
+src/renderer/emission_pack.h	L07	S	letto per intero
+src/renderer/emissive_domain.cpp	L07	S	letto per intero
+src/renderer/emissive_domain.h	L07	S	letto per intero
+src/renderer/emitter_table.cpp	L11	S	letto per intero
+src/renderer/emitter_table.h	L11	S	letto per intero
+src/renderer/exposure.cpp	L09	S	letto per intero
+src/renderer/exposure.h	L09	S	letto per intero
+src/renderer/f16_names.h	L02	S	letto per intero
+src/renderer/f17_names.h	L02	S	letto per intero
+src/renderer/feature_pipelines.h	L05	S	letto per intero
+src/renderer/feature_serve.h	L05	S	letto per intero
+src/renderer/fog_export_files.h	L01	S	letto per intero
+src/renderer/fog_gi.h	L10	S	letto per intero
+src/renderer/fog_settings.cpp	L10	S	letto per intero
+src/renderer/fog_settings.h	L10	S	letto per intero
+src/renderer/fp_strict.h	L07	S	letto per intero
+src/renderer/gi_lighting_epoch.cpp	L08	S	letto per intero
+src/renderer/gi_lighting_epoch.h	L08	S	letto per intero
+src/renderer/gi_reservoir.h	L08	S	letto per intero
+src/renderer/gpu_queue.h	L03	S	no finding
+src/renderer/gpu_scene.cpp	L03	S	L03-05, 11
+src/renderer/gpu_scene.h	L03	S	L03-11
+src/renderer/gpu_scene_layout.h	L03	S	no finding
+src/renderer/gpu_types.h	L03	S	read in full; layout semantics checked for scene/material types, other domains read without checking their users (L03-09)
+src/renderer/guide_capture.h	L01	S	letto per intero
+src/renderer/guide_expectation.h	L08	S	letto per intero
+src/renderer/history_registry.cpp	L09	S	letto per intero
+src/renderer/history_registry.h	L09	S	letto per intero
+src/renderer/layer_blend.h	L07	S	letto per intero
+src/renderer/light_budget.h	L08	S	letto per intero
+src/renderer/light_sampling.cpp	L08	S	letto per intero
+src/renderer/light_sampling.h	L08	S	letto per intero
+src/renderer/lobe_guide_pack.h	L07	S	letto per intero
+src/renderer/lobe_guide_reference.cpp	L07	S	letto per intero
+src/renderer/lobe_guide_reference.h	L07	S	letto per intero
+src/renderer/lobe_select.h	L07	S	letto per intero
+src/renderer/local_light_scene.cpp	L08	S	letto per intero
+src/renderer/local_light_scene.h	L08	S	letto per intero
+src/renderer/material_class_export.cpp	L07	S	letto per intero
+src/renderer/material_class_export.h	L07	S	letto per intero
+src/renderer/material_class_manifest.h	L07	S	letto per intero
+src/renderer/material_class_table.h	L07	S	letto per intero
+src/renderer/material_description.cpp	L07	S	letto per intero
+src/renderer/material_description.h	L07	S	letto per intero
+src/renderer/material_description_io.cpp	L07	S	letto per intero
+src/renderer/material_description_io.h	L07	S	letto per intero
+src/renderer/material_extension_pack.cpp	L07	S	letto per intero
+src/renderer/material_extension_pack.h	L07	S	letto per intero
+src/renderer/material_support.cpp	L07	S	letto per intero
+src/renderer/material_support.h	L07	S	letto per intero
+src/renderer/mesh_bounds.h	L03	S	no finding
+src/renderer/meshlet_builder.cpp	L06	S	letto per intero
+src/renderer/meshlet_builder.h	L06	S	letto per intero
+src/renderer/meshlet_check.cpp	L06	S	letto per intero
+src/renderer/meshlet_check.h	L06	S	letto per intero
+src/renderer/meshlet_cull_math.h	L06	S	letto per intero
+src/renderer/meshlet_cull_reference.cpp	L06	S	letto per intero
+src/renderer/meshlet_cull_reference.h	L06	S	letto per intero
+src/renderer/meshlet_layout.h	L06	S	letto per intero
+src/renderer/metalfx_denoise_contract.h	L09	S	letto per intero
+src/renderer/metalfx_denoise_fixture_layout.h	L09	S	letto per intero
+src/renderer/metalfx_denoise_layout.h	L09	S	letto per intero
+src/renderer/metalfx_fixture_oracle.h	L09	S	letto per intero
+src/renderer/ms_table.h	L07	P	testata letta; dati numerici no
+src/renderer/normal_transform.h	L07	S	letto per intero
+src/renderer/offline_reference.cpp	L01	S	letto per intero
+src/renderer/offline_reference.h	L01	S	letto per intero
+src/renderer/oit_composite_math.h	L10	S	letto per intero
+src/renderer/oit_layout.h	L10	S	letto per intero
+src/renderer/oit_rows.h	L10	S	letto per intero
+src/renderer/opaque_depth_copy_rules.h	L10	S	letto per intero
+src/renderer/opaque_pyramid_math.h	L10	S	letto per intero
+src/renderer/opaque_pyramid_rules.h	L10	S	letto per intero
+src/renderer/overflow_skip.cpp	L06	S	letto per intero
+src/renderer/overflow_skip.h	L06	S	letto per intero
+src/renderer/particle_appearance.h	L11	S	letto per intero
+src/renderer/particle_check.cpp	L11	S	letto per intero
+src/renderer/particle_check.h	L11	S	letto per intero
+src/renderer/particle_collide.h	L11	S	letto per intero
+src/renderer/particle_collision_rules.cpp	L11	S	letto per intero
+src/renderer/particle_collision_rules.h	L11	S	letto per intero
+src/renderer/particle_draw_layout.h	L11	S	letto per intero
+src/renderer/particle_draw_rules.h	L11	S	letto per intero
+src/renderer/particle_fog_math.h	L11	S	letto per intero
+src/renderer/particle_fog_rules.h	L11	S	letto per intero
+src/renderer/particle_layout.h	L11	S	letto per intero
+src/renderer/particle_light_layout.h	L11	S	letto per intero
+src/renderer/particle_light_math.h	L11	S	letto per intero
+src/renderer/particle_light_rules.h	L11	S	letto per intero
+src/renderer/particle_math.h	L11	S	letto per intero
+src/renderer/particle_order_math.h	L11	S	letto per intero
+src/renderer/particle_order_reference.cpp	L11	S	letto per intero
+src/renderer/particle_order_reference.h	L11	S	letto per intero
+src/renderer/particle_resim.cpp	L11	S	letto per intero
+src/renderer/particle_resim.h	L11	S	letto per intero
+src/renderer/particle_step_control.cpp	L11	S	letto per intero
+src/renderer/particle_step_control.h	L11	S	letto per intero
+src/renderer/post/cube_lut.h	L09	S	letto per intero
+src/renderer/post/grade_math.h	L09	S	letto per intero
+src/renderer/post/lens_sampling.h	L09	S	letto per intero
+src/renderer/post/post_chain_layout.h	L09	S	letto per intero
+src/renderer/post/post_chain_math.h	L09	S	letto per intero
+src/renderer/post/post_chain_rules.h	L09	S	letto per intero
+src/renderer/post/post_common_math.h	L09	S	letto per intero
+src/renderer/post/post_fixtures.h	L09	S	letto per intero
+src/renderer/post/post_prelude.h	L09	S	letto per intero
+src/renderer/post/post_settings.h	L09	S	letto per intero
+src/renderer/post/shutter_sampling.h	L09	S	letto per intero
+src/renderer/post_layout.h	L09	S	letto per intero
+src/renderer/probe_grid.cpp	L08	S	letto e usato nella sonda probe-rays
+src/renderer/probe_grid.h	L08	S	letto per intero
+src/renderer/radiance_cache.cpp	L08	S	letto per intero
+src/renderer/radiance_cache.h	L08	S	letto per intero
+src/renderer/raster_transport_math.h	L10	S	letto per intero
+src/renderer/reflection_probe.cpp	L09	S	letto per intero
+src/renderer/reflection_probe.h	L09	S	letto per intero
+src/renderer/reflection_probe_storage.h	L09	S	letto per intero
+src/renderer/reflection_settings.cpp	L09	S	letto per intero
+src/renderer/reflection_settings.h	L09	S	letto per intero
+src/renderer/reservoir.h	L08	S	letto e usato nella sonda age-pulse
+src/renderer/rt_blend_rules.h	L08	S	letto per intero
+src/renderer/rt_check.cpp	L08	S	letto per intero
+src/renderer/rt_check.h	L08	S	letto per intero
+src/renderer/rt_geometry.h	L08	S	letto per intero
+src/renderer/rt_proxy.cpp	L08	S	letto per intero
+src/renderer/rt_proxy.h	L08	S	letto per intero
+src/renderer/rt_proxy_transition.cpp	L08	S	letto per intero
+src/renderer/rt_proxy_transition.h	L08	S	letto per intero
+src/renderer/rt_reference.cpp	L08	S	letto per intero
+src/renderer/rt_reference.h	L08	S	letto per intero
+src/renderer/rt_scene.cpp	L08	S	letto per intero
+src/renderer/rt_scene.h	L08	S	letto per intero
+src/renderer/scene_check.cpp	L03	S	no finding
+src/renderer/scene_check.h	L03	S	no finding
+src/renderer/scene_extract.cpp	L03	S	L03-05, 10, 11
+src/renderer/scene_extract.h	L03	S	no finding
+src/renderer/scene_store.cpp	L03	S	L03-01, 05, 06, 08, 12; ranges re-opened before citing
+src/renderer/scene_store.h	L03	S	L03-06, 09
+src/renderer/scene_upload_route.h	L03	S	no finding
+src/renderer/shadow_dispatch.h	L08	S	letto per intero
+src/renderer/shadow_layout.h	L08	S	letto per intero
+src/renderer/shadow_math.h	L08	S	letto e usato nella sonda shadow-history
+src/renderer/shadow_settings.cpp	L08	S	letto per intero
+src/renderer/shadow_settings.h	L08	S	letto per intero
+src/renderer/sheen_table.h	L07	P	testata e funzione di accesso lette; dati numerici no
+src/renderer/specular_ms.h	L07	S	letto per intero
+src/renderer/stochastic_sampling.cpp	L08	S	letto per intero
+src/renderer/stochastic_sampling.h	L08	S	letto per intero
+src/renderer/subsurface_walk_math.h	L07	S	letto per intero
+src/renderer/subsurface_walk_table.h	L07	P	testata e inizio dei dati letti; resto no
+src/renderer/temporal_layout.h	L09	S	letto per intero
+src/renderer/temporal_worker_layout.h	L05	S	letto per intero
+src/renderer/transform_math.h	L03	S	no finding
+src/renderer/transform_reference.cpp	L03	S	no finding
+src/renderer/transform_reference.h	L03	S	no finding
+src/renderer/transmission_math.h	L10	S	letto per intero
+src/renderer/transmission_route.h	L10	S	letto per intero
+src/renderer/transparency_bindings.h	L10	S	letto per intero
+src/renderer/transparency_pass_rules.h	L10	S	letto per intero
+src/renderer/transparent_candidates.h	L10	S	letto per intero
+src/renderer/transparent_cap_math.h	L10	S	letto per intero
+src/renderer/transparent_kernel_sets.h	L10	S	letto per intero
+src/renderer/transparent_list.cpp	L10	S	letto per intero
+src/renderer/transparent_list.h	L10	S	letto per intero
+src/renderer/transparent_order_math.h	L10	S	letto per intero
+src/renderer/union_owner_readiness.h	L05	S	letto per intero
+src/renderer/visibility_layout.h	L06	S	letto per intero
+src/renderer/visibility_math.h	L08	S	letto per intero
+src/renderer/volume_math.h	L10	S	letto per intero
+src/renderer/volume_noise.h	L10	S	letto per intero
+src/renderer/volume_oracle.cpp	L10	S	letto per intero
+src/renderer/volume_oracle.h	L10	S	letto per intero
+src/rendergraph/aliasing.cpp	L04	S	L04-02, 06
+src/rendergraph/aliasing.h	L04	S	letto
+src/rendergraph/async_probe_reference.cpp	L04	S	letto
+src/rendergraph/async_probe_reference.h	L04	S	letto
+src/rendergraph/barrier_plan.cpp	L04	S	L04-01, 03, 05
+src/rendergraph/barrier_plan.h	L04	S	letto
+src/rendergraph/graph_budget.cpp	L04	S	L04-10
+src/rendergraph/graph_budget.h	L04	S	letto
+src/rendergraph/graph_debug_reference.cpp	L04	S	letto
+src/rendergraph/graph_debug_reference.h	L04	S	letto
+src/rendergraph/graph_dump.cpp	L04	S	L04-10
+src/rendergraph/graph_dump.h	L04	S	letto
+src/rendergraph/graph_lint.cpp	L04	S	L04-10; ricalcolo indipendente da preservare
+src/rendergraph/graph_lint.h	L04	S	letto
+src/rendergraph/optimizer/cost_model.cpp	L04	S	letto
+src/rendergraph/optimizer/cost_model.h	L04	S	letto
+src/rendergraph/optimizer/optimizer.cpp	L04	S	letto
+src/rendergraph/optimizer/optimizer.h	L04	S	letto
+src/rendergraph/optimizer/plan.cpp	L04	S	L04-06
+src/rendergraph/optimizer/plan.h	L04	S	letto
+src/rendergraph/pass_context.h	L04	S	letto
+src/rendergraph/render_graph.cpp	L04	S	L04-02, 04, 07
+src/rendergraph/render_graph.h	L04	S	letto
+src/rendergraph/scenario.cpp	L04	S	letto
+src/rendergraph/scenario.h	L04	S	L04-10
+src/rendergraph/tbdr_passes.cpp	L04	S	L04-02, 03
+src/rendergraph/tbdr_passes.h	L04	S	letto
+src/rendergraph/timing_plan.cpp	L04	S	L04-10
+src/rendergraph/timing_plan.h	L04	S	letto
+src/scene/camera.cpp	L03	S	no finding
+src/scene/camera.h	L03	S	L03-11 (unused accessors)
+src/scene/components.h	L03	S	L03-07, 11
+src/scene/ecs.cpp	L03	S	L03-07
+src/scene/ecs.h	L03	S	L03-07; CPU probe
+src/scene/gltf_contained_fs.cpp	L03	S	no finding
+src/scene/gltf_contained_fs.h	L03	S	no finding
+src/scene/gltf_lights.cpp	L03	S	no finding
+src/scene/gltf_lights.h	L03	S	no finding
+src/scene/gltf_loader.cpp	L03	S	L03-02, 03, 04, 05; exercised by a CPU probe under ASan
+src/scene/gltf_loader.h	L03	S	no finding
+src/scene/gltf_material_extensions.cpp	L07	S	letto per intero
+src/scene/gltf_material_extensions.h	L07	S	letto per intero
+src/scene/mesh_processing.cpp	L03	S	no finding
+src/scene/mesh_processing.h	L03	S	no finding
+src/scene/procedural.cpp	L03	S	no finding
+src/scene/procedural.h	L03	S	no finding
+src/scene/terrain_textures.cpp	L07	S	letto per intero
+src/scene/terrain_textures.h	L07	S	letto per intero
+src/scene/texture_manager.cpp	L03	S	L03-04
+src/scene/texture_manager.h	L03	S	L03-04
+src/testbench/chess_fixture.cpp	L12	S	letto per intero
+src/testbench/chess_fixture.h	L12	S	letto per intero
+src/testbench/cornell_box.cpp	L12	S	letto per intero
+src/testbench/cornell_box.h	L12	S	letto per intero
+src/testbench/corpus_rig.cpp	L12	S	letto per intero
+src/testbench/corpus_rig.h	L12	S	letto per intero
+src/testbench/culling_viz.cpp	L12	S	letto per intero
+src/testbench/culling_viz.h	L12	S	letto per intero
+src/testbench/decal_validation.cpp	L12	S	letto per intero
+src/testbench/decal_validation.h	L12	S	letto per intero
+src/testbench/glass_receiver_validation.cpp	L12	S	letto per intero
+src/testbench/glass_receiver_validation.h	L12	S	letto per intero
+src/testbench/lighting_validation.cpp	L12	S	letto per intero
+src/testbench/lighting_validation.h	L12	S	letto per intero
+src/testbench/many_lights.cpp	L12	S	letto per intero
+src/testbench/many_lights.h	L12	S	letto per intero
+src/testbench/material_validation.cpp	L12	S	letto per intero
+src/testbench/material_validation.h	L12	S	letto per intero
+src/testbench/million_instances.cpp	L12	S	letto per intero
+src/testbench/million_instances.h	L12	S	letto per intero
+src/testbench/particle_validation.cpp	L12	S	letto per intero
+src/testbench/particle_validation.h	L12	S	letto per intero
+src/testbench/pbr_grid.cpp	L12	S	letto per intero
+src/testbench/pbr_grid.h	L12	S	letto per intero
+src/testbench/post_motion_fixtures.h	L12	S	letto per intero
+src/testbench/reflection_validation.cpp	L12	S	letto per intero
+src/testbench/reflection_validation.h	L12	S	letto per intero
+src/testbench/scene_viewer.cpp	L12	S	letto per intero
+src/testbench/scene_viewer.h	L12	S	letto per intero
+src/testbench/stress_test.cpp	L12	S	letto per intero
+src/testbench/stress_test.h	L12	S	letto per intero
+src/testbench/terrain_fixture.cpp	L12	S	letto per intero
+src/testbench/terrain_fixture.h	L12	S	letto per intero
+src/testbench/testbench.cpp	L12	S	letto per intero
+src/testbench/testbench.h	L12	S	letto per intero
+src/testbench/toggle_schedule.h	L12	S	letto per intero
+src/testbench/torus_demo.cpp	L12	S	letto per intero
+src/testbench/torus_demo.h	L12	S	letto per intero
+src/testbench/transmission_validation.cpp	L12	S	letto per intero
+src/testbench/transmission_validation.h	L12	S	letto per intero
+src/testbench/transmissive_shadow_validation.cpp	L12	S	letto per intero
+src/testbench/transmissive_shadow_validation.h	L12	S	letto per intero
+src/testbench/transparency_validation.cpp	L12	S	letto per intero
+src/testbench/transparency_validation.h	L12	S	letto per intero

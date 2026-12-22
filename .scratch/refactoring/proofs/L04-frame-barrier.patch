@@ -1,0 +1,90 @@
+--- a/src/rendergraph/barrier_plan.cpp
++++ b/src/rendergraph/barrier_plan.cpp
+@@ -248,6 +248,7 @@
+                 const PassNode& other = passes[compiled.order[pos]];
+                 if (!touches(other, q.resource)) continue;
+                 const Stages s = stagesOf(other, q.resource, true, true);
++                if (pos >= firstPos || q.resource == p.resource) continue; // previous frames: frame barrier
+                 afterQueue |= s;
+                 if (other.queue != Queue::Graphics) crossQueue = true;
+                 if (minimal) {
+@@ -269,42 +270,17 @@
+         }
+ 
+         if (isRasterAt(firstPos)) legalise(before, rules);
+-        out.add(queuePosition(firstPos), BarrierScope::Queue, p.aliased, afterQueue, before, p.resource);
++        if (afterQueue) out.add(queuePosition(firstPos), BarrierScope::Queue, p.aliased, afterQueue, before, p.resource);
+         if (encoderBarrier) out.add(firstPos, BarrierScope::Encoder, p.aliased, afterEncoder, before, p.resource);
+     }
+ 
+-    // --- Persistent imports: previous frame's accesses ------------------------
+-    // Same memory every frame: the first access waits for what the previous
+-    // frame did with it (the other queue's accesses are ordered by events).
+-    const auto& resources = graph.resources();
+-    for (u32 r = 0; r < resources.size(); ++r) {
+-        const ResourceNode& node = resources[r];
+-        if (!node.imported || (node.importFlags & ImportPerFrame)) continue;
+-        if (r >= compiled.lifetimes.size() || !compiled.lifetimes[r].used()) continue;
+-        const Lifetime& life = compiled.lifetimes[r];
+-        if (life.first >= count) continue;
+-
+-        bool   written = false;
+-        Stages after   = StageNone;
+-        std::vector<Rec> recs;
+-        bool crossQueue = false;
+-        for (u32 pos = life.first; pos <= life.last && pos < count; ++pos) {
+-            const PassNode& other = passes[compiled.order[pos]];
+-            if (!touches(other, r)) continue;
+-            after |= stagesOf(other, r, true, true);
+-            if (other.queue != Queue::Graphics) crossQueue = true;
+-            if (minimal) recs.push_back(makeRec(pos, r));
+-            written |= std::any_of(other.writes.begin(), other.writes.end(),
+-                                   [&](const Access& a) { return a.resource == r; });
++    // --- Frame barrier: everything earlier on the queue completes before this frame's work ---
++    for (const Queue q : {Queue::Graphics, Queue::AsyncCompute}) {
++        for (u32 pos = 0; pos < count; ++pos) {
++            if (passes[compiled.order[pos]].queue != q) continue;
++            out.add(queuePosition(pos), BarrierScope::Queue, false, StageExternal | StageAccelerationStructure, StageExternal | StageAccelerationStructure, 0);
++            break;
+         }
+-        if (!written) continue; // read-only in the graph: no hazard between frames
+-
+-        const u32 firstPos = life.first;
+-        Stages before = stagesOf(passes[compiled.order[firstPos]], r, true, true);
+-        if (isRasterAt(firstPos)) legalise(before, rules);
+-        if (minimal && !crossQueue) after = maximalStages(recs);
+-        else legaliseAfter(after, rules);
+-        out.add(queuePosition(firstPos), BarrierScope::Queue, false, after, before, r);
+     }
+ 
+     // --- Output ---------------------------------------------------------------
+--- a/src/rendergraph/render_graph.cpp
++++ b/src/rendergraph/render_graph.cpp
+@@ -607,7 +607,16 @@
+     if (!c.ok) return c;
+     buildRenderGroups(graph, c, options.fuseRasterPasses);
+     if (!c.ok) return c;
+-    if (options.sizer) c.aliasing = planAliasing(graph, c, *options.sizer, options.alias, options.aliasPolicy);
++    if (options.sizer) {
++        const std::vector<Lifetime> exact = c.lifetimes;
++        for (Lifetime& l : c.lifetimes) {
++            if (!l.used()) continue;
++            if (const u32 g = c.groupOfPosition[l.first]; g != ~0u) l.first = c.renderGroups[g].firstPosition;
++            if (const u32 g = c.groupOfPosition[l.last]; g != ~0u) l.last = c.renderGroups[g].lastPosition;
++        }
++        c.aliasing = planAliasing(graph, c, *options.sizer, options.alias, options.aliasPolicy);
++        c.lifetimes = exact;
++    }
+     // Queue syncs first: their positions become encoder boundaries, which
+     // decide the scope of the barriers.
+     buildQueueSyncs(graph, c);
+--- a/src/rendergraph/tbdr_passes.cpp
++++ b/src/rendergraph/tbdr_passes.cpp
+@@ -158,6 +158,7 @@
+     }
+     for (const Access& w : pass.writes) {
+         if (contains(g.readNonAttachment, w.resource)) return false;
++        if (contains(g.writtenNonAttachment, w.resource) || (!isAttachment(w.usage) && contains(g.written, w.resource))) return false;
+         // A Clear in the middle of a render pass cannot be honoured: clears
+         // are load actions of the whole group.
+         if (isAttachment(w.usage) && w.load == LoadIntent::Clear) {

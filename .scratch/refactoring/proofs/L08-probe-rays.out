@@ -1,0 +1,16 @@
+rays 64: max z over the 4096-frame period 0.984375 -> unsampled polar cap half-angle 10.14 deg
+  cap  5.0 deg: irradiance/exact  axis +Z 0.000   axis +X (control) 1.036
+  cap  9.0 deg: irradiance/exact  axis +Z 0.000   axis +X (control) 1.009
+  cap 12.0 deg: irradiance/exact  axis +Z 1.423   axis +X (control) 1.008
+  cap 20.0 deg: irradiance/exact  axis +Z 1.035   axis +X (control) 1.003
+rays 256: max z over the 4096-frame period 0.996094 -> unsampled polar cap half-angle 5.07 deg
+  cap  5.0 deg: irradiance/exact  axis +Z 0.000   axis +X (control) 1.000
+  cap  9.0 deg: irradiance/exact  axis +Z 1.267   axis +X (control) 1.001
+  cap 12.0 deg: irradiance/exact  axis +Z 1.072   axis +X (control) 1.000
+  cap 20.0 deg: irradiance/exact  axis +Z 1.035   axis +X (control) 1.000
+slab half-width 0.06 start 0.00: active 0/400 frames, last 100: 0, offset x 0.0394
+slab half-width 0.06 start 0.02: active 0/400 frames, last 100: 0, offset x 0.0194
+slab half-width 0.09 start 0.00: active 0/400 frames, last 100: 0, offset x 0.0094
+slab half-width 0.09 start 0.02: active 0/400 frames, last 100: 0, offset x -0.0106
+slab half-width 0.11 start 0.00: active 400/400 frames, last 100: 100, offset x 0.0000
+slab half-width 0.11 start 0.02: active 394/400 frames, last 100: 100, offset x -0.0100

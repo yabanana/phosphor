@@ -1,0 +1,36 @@
+#pragma once
+#include <cmath>
+#include <algorithm>
+#include <cstdint>
+#include <cstddef>
+#include <vector>
+#include <cstring>
+#include <cstdio>
+#include <algorithm>
+#define device
+#define thread
+typedef unsigned int uint;
+struct float2 { float x=0,y=0; float2()=default; explicit float2(float v):x(v),y(v){} float2(float a,float b):x(a),y(b){} };
+struct float3 { float x=0,y=0,z=0; float3()=default; float3(float v):x(v),y(v),z(v){} float3(float a,float b,float c):x(a),y(b),z(c){} };
+inline float2 operator*(float2 a,float b){return {a.x*b,a.y*b};}
+inline float2 operator+(float2 a,float2 b){return {a.x+b.x,a.y+b.y};}
+inline float3 operator*(float3 a,float b){return {a.x*b,a.y*b,a.z*b};}
+inline float3 operator-(float3 a,float3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+inline float3 operator+(float3 a,float3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+inline float3& operator*=(float3& a,float3 b){a.x*=b.x;a.y*=b.y;a.z*=b.z;return a;}
+inline float3 operator/(float3 a,float b){return {a.x/b,a.y/b,a.z/b};}
+inline float2 operator/(float2 a,float b){return {a.x/b,a.y/b};}
+inline float2 operator-(float2 a,float2 b){return {a.x-b.x,a.y-b.y};}
+inline float length(float2 a){return std::sqrt(a.x*a.x+a.y*a.y);}
+inline float2 operator-(float2 a){return {-a.x,-a.y};}
+typedef float half; typedef float3 half3;
+inline float dot(float3 a,float3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+inline float length(float3 a){return std::sqrt(dot(a,a));}
+inline float saturate(float v){return v<0?0:v>1?1:v;}
+using std::fabs; using std::abs;
+struct Lod{}; inline Lod level(int){return {};} inline Lod level(float){return {};}
+struct FakeSampler{}; static const FakeSampler kRtAlphaSampler{};
+struct FakeTexel { float r,g,b; float3 rgb; };
+struct FakeTexture { int id=0; static inline float2 seen[8]; FakeTexel sample(FakeSampler,float2 uv,Lod) const { seen[id]=uv; return {1,1,0,float3(1)}; } };
+struct RtTextureHandle { FakeTexture tex; };
+namespace metal {}

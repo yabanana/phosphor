@@ -1,0 +1,20 @@
+horizontal floor, camera 1.7 m above, static camera and scene
+  d   3.0 m: accepted 100.0% with jitter, 100.0% without (control)
+  d   6.0 m: accepted 100.0% with jitter, 100.0% without (control)
+  d   9.0 m: accepted  75.0% with jitter, 100.0% without (control)
+  d  12.0 m: accepted   6.2% with jitter, 100.0% without (control)
+  d  20.0 m: accepted   0.0% with jitter, 100.0% without (control)
+  d  30.0 m: accepted   0.0% with jitter, 100.0% without (control)
+  d  45.0 m: accepted   0.0% with jitter, 100.0% without (control)
+  d  60.0 m: accepted   0.0% with jitter, 100.0% without (control)
+facing wall at distance d
+  d   3.0 m: accepted 100.0% with jitter, 100.0% without (control)
+  d   6.0 m: accepted 100.0% with jitter, 100.0% without (control)
+  d   9.0 m: accepted 100.0% with jitter, 100.0% without (control)
+  d  12.0 m: accepted 100.0% with jitter, 100.0% without (control)
+  d  20.0 m: accepted 100.0% with jitter, 100.0% without (control)
+  d  30.0 m: accepted  87.5% with jitter, 100.0% without (control)
+  d  45.0 m: accepted  12.5% with jitter, 100.0% without (control)
+  d  60.0 m: accepted   0.0% with jitter, 100.0% without (control)
+registry: 1000000 sequences, 593760 history reads, 0 with a tag different from the current one
+negative control (epoch not given to begin): 1000000 sequences, 2170080 history reads, 1576320 with a tag different from the current one
