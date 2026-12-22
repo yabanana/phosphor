@@ -1320,190 +1320,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (!s.rasterVolume.empty()) return setupRasterVolume(rig);
     if (!s.rasterExit.empty()) return setupRasterExit(rig);
     if (!s.rasterLiquid.empty()) return setupRasterLiquid(rig);
-    if (s.lit != TransparencyScenarioSpec::Lit::None) {
-        // F16 ticket 14a: the lit rigs.  Instances first (no light takes a SceneStore slot), then the lights, in the brief's order.
-        auto litInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle = mesh;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            into.push_back(e);
-        };
-        auto litLight = [&](LightType type, glm::vec3 position, glm::quat rotation, glm::vec3 colour, float intensity, float range, float inner,
-                            float outer) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
-            LightComponent light;
-            light.type = type;
-            light.color = colour;
-            light.intensity = intensity;
-            light.range = range;
-            light.innerConeAngle = inner;
-            light.outerConeAngle = outer;
-            ecs.addComponent(e, LightComponent(light));
-            lit_.push_back(e);
-        };
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-        if (s.lit == TransparencyScenarioSpec::Lit::Shadow) {
-            // F16 ticket 15a: floor, pane (blended unless lit-shadow-opaque; none with /bg=1), a bar, a plate and a sphere (opaque casters), the sun.
-            auto litPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
-                const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = position;
-                transform.rotation = rotation;
-                transform.scale = scale;
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-                MeshInstanceComponent mi;
-                mi.meshHandle = mesh;
-                mi.materialIndex = material;
-                mi.setVisible(true);
-                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-                mi.setStatic(true);
-                ecs.addComponent(e, MeshInstanceComponent(mi));
-                into.push_back(e);
-            };
-            const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
-            const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
-            const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-            const MeshData sphereMesh = ProceduralMeshes::generateSphere(0.5f, MaterialValidation::SphereSlices, MaterialValidation::SphereStacks);
-            const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
-            const u32 floorMaterial = addLitMaterial(scene, "lit-shadow-floor", glm::vec3(LitShadowFloorAlbedo), 1.0f, 0.0f, 1.0f, false);
-            const u32 paneMaterial = addLitMaterial(scene, "lit-shadow-pane", glm::vec3(LitShadowPaneAlbedo), s.litAlpha, 0.0f, LitShadowPaneRoughness, s.litBlend);
-            const u32 casterMaterial = addLitMaterial(scene, "lit-shadow-caster", glm::vec3(LitShadowCasterAlbedo), 1.0f, 0.0f, 1.0f, false);
-            litPlaced(mesh_, {0.0f, 0.0f, 0.0f}, up, {LitShadowFloorSide, LitShadowFloorSide, 1.0f}, floorMaterial, lit_);
-            if (!s.bg)
-                litPlaced(mesh_, {0.0f, LitShadowPaneY, 0.0f}, up, {LitShadowPaneSide, LitShadowPaneSide, 1.0f}, paneMaterial, s.litBlend ? blended_ : lit_);
-            litPlaced(cube, {-0.6f, 0.85f, 0.0f}, identity, {0.2f, 0.2f, 3.0f}, casterMaterial, lit_);
-            litPlaced(cube, {-1.4f, 0.76f, 0.8f}, identity, {1.0f, 0.02f, 1.0f}, casterMaterial, lit_);
-            litPlaced(sphere, {1.2f, 1.1f, 0.3f}, identity, glm::vec3(1.0f), casterMaterial, lit_);
-            litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(0.35f, 0.85f, 0.4f))), glm::vec3(1.0f),
-                     LitShadowSunIntensity, 10.0f, 0.0f, 0.7854f);
-            return;
-        }
-        if (s.lit == TransparencyScenarioSpec::Lit::GiRoom) {
-            // F16 ticket 16: ticket 18a's room (five opaque walls), three patches (blended unless gi-room-opaque; none with /bg=1), the sun.
-            auto roomPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
-                const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = position;
-                transform.rotation = rotation;
-                transform.scale = scale;
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-                MeshInstanceComponent mi;
-                mi.meshHandle = mesh;
-                mi.materialIndex = material;
-                mi.setVisible(true);
-                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-                mi.setStatic(true);
-                ecs.addComponent(e, MeshInstanceComponent(mi));
-                into.push_back(e);
-            };
-            const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
-            const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-            const std::vector<ShadowCaster> walls = TransmissiveShadowValidation::roomCasters();
-            std::array<u32, 5> wallMaterials{};
-            for (size_t i = 0; i < kGiRoomWalls.size(); ++i) wallMaterials[i] = addLitMaterial(scene, kGiRoomWalls[i], walls[i].opaqueBase, 1.0f, 0.0f, 1.0f, false);
-            for (size_t i = 0; i < kGiRoomWalls.size(); ++i) roomPlaced(cube, walls[i].glass.center, identity, walls[i].glass.scale, wallMaterials[i], lit_);
-            const u32 patchMaterial = addLitMaterial(scene, "gi-room-patch", glm::vec3(GiRoomPatchAlbedo), s.litAlpha, 0.0f, 1.0f, s.litBlend);
-            if (!s.bg) {
-                // The quad's +Z normal goes to n, its edges along (cos phi, sin phi, 0) and +Z.
-                const std::array<glm::vec3, 3> normals{glm::vec3(0.0f, -1.0f, 0.0f), glm::normalize(glm::vec3(-0.6f, -0.8f, 0.0f)),
-                                                       glm::normalize(glm::vec3(0.6f, -0.8f, 0.0f))};
-                const std::array<float, 3> xs{0.0f, -GiRoomPatchSpacing, GiRoomPatchSpacing};
-                for (size_t i = 0; i < normals.size(); ++i) {
-                    const glm::vec3 n = normals[i];
-                    const glm::quat rotation = glm::angleAxis(std::atan2(n.x, -n.y), glm::vec3(0.0f, 0.0f, 1.0f)) *
-                                               glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-                    roomPlaced(mesh_, {xs[i], GiRoomPatchY, 0.0f}, rotation, {GiRoomPatchSide, GiRoomPatchSide, 1.0f}, patchMaterial,
-                               s.litBlend ? blended_ : lit_);
-                }
-            }
-            litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f))), glm::vec3(1.0f),
-                     GiRoomSunIntensity, 10.0f, 0.0f, 0.7854f);
-            return;
-        }
-        if (s.lit == TransparencyScenarioSpec::Lit::Grid) {
-            if (!s.bg) {
-                const MeshData sphereMesh = ProceduralMeshes::generateSphere(MaterialValidation::SphereRadius, MaterialValidation::SphereSlices,
-                                                                              MaterialValidation::SphereStacks);
-                const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
-                // F16 ticket 14b: lit-features omits columns 0 and 6 (specular-grid-sun's five columns sit at x = -2 .. 2); lit-textured
-                // registers its checker (and, for /tt-twin=1, the inverted checker) after the four defaults and uses the default normal.
-                // Column 0: offset LitTtOffset (one check), the inverted checker through a whole period for /tt-twin=1 (D10), plain for /tt-plain=1.
-                const bool features = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Features;
-                const bool textured = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Textured;
-                u32 checker = INVALID_TEXTURE_INDEX, inverted = INVALID_TEXTURE_INDEX, baked = INVALID_TEXTURE_INDEX;
-                if (textured) {
-                    const std::vector<u8> plain = litChecker(false);
-                    checker = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
-                    if (s.litTtTwin) {
-                        const std::vector<u8> swapped = litChecker(true);
-                        inverted = textures.loadTextureFromMemory(swapped.data(), LitCheckerSide, LitCheckerSide, 4, false);
-                    }
-                    if (s.litXfTwin) { // D10: the checker pre-baked through the candidate's matrix
-                        const std::vector<u8> bakedTexels = litXfTwinChecker();
-                        baked = textures.loadTextureFromMemory(bakedTexels.data(), LitCheckerSide, LitCheckerSide, 4, false);
-                    }
-                }
-                for (u32 row = 0; row < 5; ++row)
-                    for (u32 column = 0; column < 7; ++column) {
-                        if (features && (column == 0 || column == 6)) continue;
-                        std::string name = "lit-sphere-";
-                        name += std::to_string(row);
-                        name += '-';
-                        name += std::to_string(column);
-                        const bool twinColumn = column == 0 && s.litTtTwin;
-                        const float offset    = column != 0 || s.litTtPlain ? 0.0f
-                                                : (s.litTtTwin ? TransparencyValidation::LitTtTwinPeriod : TransparencyValidation::LitTtOffset);
-                        std::optional<UvTransform> transform;
-                        if (column == 0 && s.litXfCandidate) transform = UvTransform{{LitXfCandidateOffset, 0.0f}, LitXfRotation, {LitXfScale, LitXfScale}};
-                        else if (column == 0 && s.litXfTwin) transform = UvTransform{{0.0f, LitXfTwinOffsetV}, 0.0f, {1.0f, 1.0f}};
-                        else if (offset != 0.0f) transform = UvTransform{{offset, 0.0f}, 0.0f, {1.0f, 1.0f}};
-                        u32 material = 0;
-                        if (features) material = addLitFeatureMaterial(scene, name, s.litAlpha, row, column - 1, s.litBlend);
-                        else if (textured)
-                            material = addLitTexturedMaterial(scene, name, s.litAlpha, row, column, s.litBlend,
-                                                              twinColumn ? inverted : (column == 0 && s.litXfTwin ? baked : checker),
-                                                              textures.getDefaultNormal(), transform);
-                        else
-                            material = addLitMaterial(scene, name, glm::vec3(0.8f, 0.35f, 0.15f), s.litAlpha, kLitMetallic[row],
-                                                      kLitRoughness[column], s.litBlend);
-                        litInstance(sphere, {-3.0f + float(column), float(row), 0.0f}, glm::vec3(1.0f), material, s.litBlend ? blended_ : lit_);
-                    }
-            }
-            const u32 backPlane = addLitMaterial(scene, "lit-back-plane", glm::vec3(LitBackPlaneAlbedo), 1.0f, 0.0f, 1.0f, false);
-            litInstance(mesh_, {0.0f, LitGridCameraY, LitBackPlaneZ}, {LitBackPlaneWidth, LitBackPlaneHeight, 1.0f}, backPlane, lit_);
-            litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(-0.8f, 0.35f, -0.3f))), glm::vec3(1.0f), 3.0f, 10.0f,
-                     0.0f, 0.7854f);
-            litLight(LightType::Point, {-2.0f, 2.0f, 3.0f}, identity, {1.0f, 0.8f, 0.6f}, 20.0f, 12.0f, 0.0f, 0.7854f);
-            litLight(LightType::Point, {2.5f, 3.5f, 2.5f}, identity, {0.6f, 0.8f, 1.0f}, 20.0f, 12.0f, 0.0f, 0.7854f);
-            litLight(LightType::Spot, {0.0f, 5.0f, 3.0f}, orientLight({0.0f, 3.0f, 3.0f}), glm::vec3(1.0f), 40.0f, 15.0f, glm::radians(20.0f),
-                     glm::radians(30.0f));
-        } else {
-            const u32 pane = addLitMaterial(scene, "lit-pane", glm::vec3(LitPaneAlbedo), 1.0f, 0.0f, LitPaneRoughness, true);
-            litInstance(mesh_, {0.0f, LitPaneY, 0.0f}, {LitPaneSide, LitPaneSide, 1.0f}, pane, blended_);
-            for (u32 k = 0; k < s.litLights; ++k)
-                litLight(LightType::Point, {(k % 2 == 1 ? -1.0f : 1.0f) * 0.3f * float(k + 1), LitPaneY, 1.0f}, identity,
-                         {kLitHue[k][0], kLitHue[k][1], kLitHue[k][2]}, LitLimitIntensity, LitLimitRange, 0.0f, 0.7854f);
-        }
-        return;
-    }
+    if (s.lit != TransparencyScenarioSpec::Lit::None) return setupLit(rig);
     if (!s.cost.empty()) {
         // F16 ticket 45: the cost rigs.  The room (floor, back wall, left and right wall in backdrop_), unless /bg=1 the feature (panes in
         // blended_, the glass pane or the 16 emitters in lit_), then the sun (a light entity takes no SceneStore slot).
@@ -2360,6 +2177,194 @@ void TransparencyValidation::setupRasterLiquid(const RigScene& rig) {
         volume.dispersion     = s.liquidDispersion;
         d.volume              = volume;
         scene.setMaterialDescription(*water, d);
+    }
+}
+
+void TransparencyValidation::setupLit(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    TextureManager& textures = rig.textures;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 14a: the lit rigs.  Instances first (no light takes a SceneStore slot), then the lights, in the brief's order.
+    auto litInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        transform.scale = scale;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        MeshInstanceComponent mi;
+        mi.meshHandle = mesh;
+        mi.materialIndex = material;
+        mi.setVisible(true);
+        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+        mi.setStatic(true);
+        ecs.addComponent(e, MeshInstanceComponent(mi));
+        into.push_back(e);
+    };
+    auto litLight = [&](LightType type, glm::vec3 position, glm::quat rotation, glm::vec3 colour, float intensity, float range, float inner,
+                        float outer) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = rotation;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform));
+        LightComponent light;
+        light.type = type;
+        light.color = colour;
+        light.intensity = intensity;
+        light.range = range;
+        light.innerConeAngle = inner;
+        light.outerConeAngle = outer;
+        ecs.addComponent(e, LightComponent(light));
+        lit_.push_back(e);
+    };
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    if (s.lit == TransparencyScenarioSpec::Lit::Shadow) {
+        // F16 ticket 15a: floor, pane (blended unless lit-shadow-opaque; none with /bg=1), a bar, a plate and a sphere (opaque casters), the sun.
+        auto litPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.scale = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle = mesh;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            into.push_back(e);
+        };
+        const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+        const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
+        const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+        const MeshData sphereMesh = ProceduralMeshes::generateSphere(0.5f, MaterialValidation::SphereSlices, MaterialValidation::SphereStacks);
+        const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+        const u32 floorMaterial = addLitMaterial(scene, "lit-shadow-floor", glm::vec3(LitShadowFloorAlbedo), 1.0f, 0.0f, 1.0f, false);
+        const u32 paneMaterial = addLitMaterial(scene, "lit-shadow-pane", glm::vec3(LitShadowPaneAlbedo), s.litAlpha, 0.0f, LitShadowPaneRoughness, s.litBlend);
+        const u32 casterMaterial = addLitMaterial(scene, "lit-shadow-caster", glm::vec3(LitShadowCasterAlbedo), 1.0f, 0.0f, 1.0f, false);
+        litPlaced(mesh_, {0.0f, 0.0f, 0.0f}, up, {LitShadowFloorSide, LitShadowFloorSide, 1.0f}, floorMaterial, lit_);
+        if (!s.bg)
+            litPlaced(mesh_, {0.0f, LitShadowPaneY, 0.0f}, up, {LitShadowPaneSide, LitShadowPaneSide, 1.0f}, paneMaterial, s.litBlend ? blended_ : lit_);
+        litPlaced(cube, {-0.6f, 0.85f, 0.0f}, identity, {0.2f, 0.2f, 3.0f}, casterMaterial, lit_);
+        litPlaced(cube, {-1.4f, 0.76f, 0.8f}, identity, {1.0f, 0.02f, 1.0f}, casterMaterial, lit_);
+        litPlaced(sphere, {1.2f, 1.1f, 0.3f}, identity, glm::vec3(1.0f), casterMaterial, lit_);
+        litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(0.35f, 0.85f, 0.4f))), glm::vec3(1.0f),
+                 LitShadowSunIntensity, 10.0f, 0.0f, 0.7854f);
+        return;
+    }
+    if (s.lit == TransparencyScenarioSpec::Lit::GiRoom) {
+        // F16 ticket 16: ticket 18a's room (five opaque walls), three patches (blended unless gi-room-opaque; none with /bg=1), the sun.
+        auto roomPlaced = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = position;
+            transform.rotation = rotation;
+            transform.scale = scale;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle = mesh;
+            mi.materialIndex = material;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            into.push_back(e);
+        };
+        const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
+        const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+        const std::vector<ShadowCaster> walls = TransmissiveShadowValidation::roomCasters();
+        std::array<u32, 5> wallMaterials{};
+        for (size_t i = 0; i < kGiRoomWalls.size(); ++i) wallMaterials[i] = addLitMaterial(scene, kGiRoomWalls[i], walls[i].opaqueBase, 1.0f, 0.0f, 1.0f, false);
+        for (size_t i = 0; i < kGiRoomWalls.size(); ++i) roomPlaced(cube, walls[i].glass.center, identity, walls[i].glass.scale, wallMaterials[i], lit_);
+        const u32 patchMaterial = addLitMaterial(scene, "gi-room-patch", glm::vec3(GiRoomPatchAlbedo), s.litAlpha, 0.0f, 1.0f, s.litBlend);
+        if (!s.bg) {
+            // The quad's +Z normal goes to n, its edges along (cos phi, sin phi, 0) and +Z.
+            const std::array<glm::vec3, 3> normals{glm::vec3(0.0f, -1.0f, 0.0f), glm::normalize(glm::vec3(-0.6f, -0.8f, 0.0f)),
+                                                   glm::normalize(glm::vec3(0.6f, -0.8f, 0.0f))};
+            const std::array<float, 3> xs{0.0f, -GiRoomPatchSpacing, GiRoomPatchSpacing};
+            for (size_t i = 0; i < normals.size(); ++i) {
+                const glm::vec3 n = normals[i];
+                const glm::quat rotation = glm::angleAxis(std::atan2(n.x, -n.y), glm::vec3(0.0f, 0.0f, 1.0f)) *
+                                           glm::angleAxis(glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+                roomPlaced(mesh_, {xs[i], GiRoomPatchY, 0.0f}, rotation, {GiRoomPatchSide, GiRoomPatchSide, 1.0f}, patchMaterial,
+                           s.litBlend ? blended_ : lit_);
+            }
+        }
+        litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(0.0f, 0.35f, 0.94f))), glm::vec3(1.0f),
+                 GiRoomSunIntensity, 10.0f, 0.0f, 0.7854f);
+        return;
+    }
+    if (s.lit == TransparencyScenarioSpec::Lit::Grid) {
+        if (!s.bg) {
+            const MeshData sphereMesh = ProceduralMeshes::generateSphere(MaterialValidation::SphereRadius, MaterialValidation::SphereSlices,
+                                                                          MaterialValidation::SphereStacks);
+            const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+            // F16 ticket 14b: lit-features omits columns 0 and 6 (specular-grid-sun's five columns sit at x = -2 .. 2); lit-textured
+            // registers its checker (and, for /tt-twin=1, the inverted checker) after the four defaults and uses the default normal.
+            // Column 0: offset LitTtOffset (one check), the inverted checker through a whole period for /tt-twin=1 (D10), plain for /tt-plain=1.
+            const bool features = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Features;
+            const bool textured = s.litMaterials == TransparencyScenarioSpec::LitMaterials::Textured;
+            u32 checker = INVALID_TEXTURE_INDEX, inverted = INVALID_TEXTURE_INDEX, baked = INVALID_TEXTURE_INDEX;
+            if (textured) {
+                const std::vector<u8> plain = litChecker(false);
+                checker = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
+                if (s.litTtTwin) {
+                    const std::vector<u8> swapped = litChecker(true);
+                    inverted = textures.loadTextureFromMemory(swapped.data(), LitCheckerSide, LitCheckerSide, 4, false);
+                }
+                if (s.litXfTwin) { // D10: the checker pre-baked through the candidate's matrix
+                    const std::vector<u8> bakedTexels = litXfTwinChecker();
+                    baked = textures.loadTextureFromMemory(bakedTexels.data(), LitCheckerSide, LitCheckerSide, 4, false);
+                }
+            }
+            for (u32 row = 0; row < 5; ++row)
+                for (u32 column = 0; column < 7; ++column) {
+                    if (features && (column == 0 || column == 6)) continue;
+                    std::string name = "lit-sphere-";
+                    name += std::to_string(row);
+                    name += '-';
+                    name += std::to_string(column);
+                    const bool twinColumn = column == 0 && s.litTtTwin;
+                    const float offset    = column != 0 || s.litTtPlain ? 0.0f
+                                            : (s.litTtTwin ? TransparencyValidation::LitTtTwinPeriod : TransparencyValidation::LitTtOffset);
+                    std::optional<UvTransform> transform;
+                    if (column == 0 && s.litXfCandidate) transform = UvTransform{{LitXfCandidateOffset, 0.0f}, LitXfRotation, {LitXfScale, LitXfScale}};
+                    else if (column == 0 && s.litXfTwin) transform = UvTransform{{0.0f, LitXfTwinOffsetV}, 0.0f, {1.0f, 1.0f}};
+                    else if (offset != 0.0f) transform = UvTransform{{offset, 0.0f}, 0.0f, {1.0f, 1.0f}};
+                    u32 material = 0;
+                    if (features) material = addLitFeatureMaterial(scene, name, s.litAlpha, row, column - 1, s.litBlend);
+                    else if (textured)
+                        material = addLitTexturedMaterial(scene, name, s.litAlpha, row, column, s.litBlend,
+                                                          twinColumn ? inverted : (column == 0 && s.litXfTwin ? baked : checker),
+                                                          textures.getDefaultNormal(), transform);
+                    else
+                        material = addLitMaterial(scene, name, glm::vec3(0.8f, 0.35f, 0.15f), s.litAlpha, kLitMetallic[row],
+                                                  kLitRoughness[column], s.litBlend);
+                    litInstance(sphere, {-3.0f + float(column), float(row), 0.0f}, glm::vec3(1.0f), material, s.litBlend ? blended_ : lit_);
+                }
+        }
+        const u32 backPlane = addLitMaterial(scene, "lit-back-plane", glm::vec3(LitBackPlaneAlbedo), 1.0f, 0.0f, 1.0f, false);
+        litInstance(mesh_, {0.0f, LitGridCameraY, LitBackPlaneZ}, {LitBackPlaneWidth, LitBackPlaneHeight, 1.0f}, backPlane, lit_);
+        litLight(LightType::Directional, {0.0f, 0.0f, 0.0f}, orientLight(glm::normalize(glm::vec3(-0.8f, 0.35f, -0.3f))), glm::vec3(1.0f), 3.0f, 10.0f,
+                 0.0f, 0.7854f);
+        litLight(LightType::Point, {-2.0f, 2.0f, 3.0f}, identity, {1.0f, 0.8f, 0.6f}, 20.0f, 12.0f, 0.0f, 0.7854f);
+        litLight(LightType::Point, {2.5f, 3.5f, 2.5f}, identity, {0.6f, 0.8f, 1.0f}, 20.0f, 12.0f, 0.0f, 0.7854f);
+        litLight(LightType::Spot, {0.0f, 5.0f, 3.0f}, orientLight({0.0f, 3.0f, 3.0f}), glm::vec3(1.0f), 40.0f, 15.0f, glm::radians(20.0f),
+                 glm::radians(30.0f));
+    } else {
+        const u32 pane = addLitMaterial(scene, "lit-pane", glm::vec3(LitPaneAlbedo), 1.0f, 0.0f, LitPaneRoughness, true);
+        litInstance(mesh_, {0.0f, LitPaneY, 0.0f}, {LitPaneSide, LitPaneSide, 1.0f}, pane, blended_);
+        for (u32 k = 0; k < s.litLights; ++k)
+            litLight(LightType::Point, {(k % 2 == 1 ? -1.0f : 1.0f) * 0.3f * float(k + 1), LitPaneY, 1.0f}, identity,
+                     {kLitHue[k][0], kLitHue[k][1], kLitHue[k][2]}, LitLimitIntensity, LitLimitRange, 0.0f, 0.7854f);
     }
 }
 

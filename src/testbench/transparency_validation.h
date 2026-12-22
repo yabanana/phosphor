@@ -677,6 +677,7 @@ private:
     void setupRasterVolume(const RigScene& rig);
     void setupRasterExit(const RigScene& rig);
     void setupRasterLiquid(const RigScene& rig);
+    void setupLit(const RigScene& rig);
 
     const TransparencyScenarioSpec spec_;
     std::string name_;
