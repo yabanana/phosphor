@@ -376,6 +376,22 @@ TEST_CASE("F10 solar disk samples have unit length and uniform solid-angle distr
     CHECK(std::abs(x/4096)<1e-4); CHECK(std::abs(y/4096)<1e-4);
     CHECK_THROWS(shadowSolarDirection({0,0,0},radius,0.5f,0.5f));
 }
+TEST_CASE("rf.45.sun_key_ignores_radiance") {
+    GPULight sun{}; sun.type=LIGHT_DIRECTIONAL; sun.direction[1]=-1; sun.intensity=3;
+    const auto key=shadowSunKey(std::array{sun});
+    GPULight other=sun; other.color[0]=0.5f; other.intensity=7; other.position[0]=4;
+    CHECK(shadowSunKey(std::array{other})==key);
+    GPULight lamp{}; lamp.type=LIGHT_POINT;
+    CHECK(shadowSunKey(std::array{lamp,sun})==key);
+}
+TEST_CASE("rf.45.sun_key_sees_direction") {
+    GPULight sun{}; sun.type=LIGHT_DIRECTIONAL; sun.direction[1]=-1;
+    const auto key=shadowSunKey(std::array{sun});
+    GPULight rotated=sun; rotated.direction[0]=0.1f;
+    CHECK(shadowSunKey(std::array{rotated})!=key);
+    GPULight lamp{}; lamp.type=LIGHT_POINT;
+    CHECK(shadowSunKey(std::array{lamp})!=key);
+}
 TEST_CASE("F10 shadow history is isolated by view light incarnation revision and geometry") {
     auto p=historyParams(); auto s=historySurface(); auto h=historyOf(p,s);
     REQUIRE(shadowHistoryMatches(p,s,h));

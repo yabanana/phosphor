@@ -311,8 +311,9 @@ struct ReflectionPasses::Impl {
         // view-dependent, so camera motion alone keeps the temporalAlpha floor.
         const auto change=views.observe(f.view,signalEpoch,f.unjitteredVP,f.reset);
         frame.reset=change.reset;
+        // Lights and environment enter only the revision of the signals they light; a global epoch would restart AO under a moving sun.
         if(custom){denoise.configureLobe((lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide);const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
-            denoise.prepareFrame(frame,signalEpoch,revisions,options.directLighting!=DirectLightingMode::Legacy&&!slots[f.slot].skipLocalDenoise,
+            denoise.prepareFrame(frame,geometryEpoch,revisions,options.directLighting!=DirectLightingMode::Legacy&&!slots[f.slot].skipLocalDenoise,
                                  1u<<DENOISE_SIGNAL_SPECULAR,change.softChange,change.sameCamera);}
         // F13.6 start-up boost: the first frames of a specular history (after a
         // reset or camera cut) take more RT-band samples, so the denoised signal
