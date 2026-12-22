@@ -566,6 +566,18 @@ Engine::~Engine() {
                  static_cast<unsigned long long>(context_->missingDrawables()),
                  static_cast<unsigned long long>(MetalContext::kMissingDrawableLogs));
     if (context_) context_->waitIdle();
+
+    // Each right member keeps a reference or pointer to the left one; members are destroyed bottom-up.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+    static_assert(offsetof(Engine, context_) < offsetof(Engine, pipelines_));
+    static_assert(offsetof(Engine, mesh_) < offsetof(Engine, rtVisibility_));
+    static_assert(offsetof(Engine, mesh_) < offsetof(Engine, visibility_));
+    static_assert(offsetof(Engine, mesh_) < offsetof(Engine, shadows_));
+    static_assert(offsetof(Engine, mesh_) < offsetof(Engine, directLighting_));
+    static_assert(offsetof(Engine, timestamps_) < offsetof(Engine, graphExecutor_));
+#pragma clang diagnostic pop
+
     rtChecker_.reset();
     rtVisibility_.reset();
     atmosphere_.reset();

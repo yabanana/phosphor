@@ -301,6 +301,7 @@ private:
     std::unique_ptr<PipelineCache>       pipelines_; // F3: every pipeline of the engine
     std::unique_ptr<ShaderReloader>      reloader_;  // F3.6 hot reload (Debug)
     std::unique_ptr<SceneRenderer>       renderer_;
+    std::unique_ptr<MeshRenderer>        mesh_;      // F6 --geometry-path mesh
     std::unique_ptr<AccelerationStructures> rt_;
     std::unique_ptr<RtChecker> rtChecker_;
     std::unique_ptr<RtProxyTransitionCheck> rtProxyTransition_;
@@ -362,10 +363,10 @@ private:
     u32 renderBackingWidth_ = 0, renderBackingHeight_ = 0;
     float displayHeadroom_ = 1.0f, displayPotentialHeadroom_ = 1.0f;
     bool displayEDR_ = false;
-    std::unique_ptr<MeshRenderer>        mesh_;      // F6 --geometry-path mesh
     std::unique_ptr<MetalTextureManager> textures_;
     std::unique_ptr<ImGuiRenderer>       imguiRenderer_;
     std::unique_ptr<FrameCapture>        capture_;
+    std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)
     std::unique_ptr<MetalGraphExecutor>  graphExecutor_;
     std::unique_ptr<GraphDebugPasses>    graphDebug_; // --debug-graph-transients
     std::unique_ptr<AsyncComputeProbe>   asyncProbe_;  // --debug-async-compute
@@ -400,7 +401,6 @@ private:
     std::unique_ptr<DecalPasses>         decals_;      // F16 ticket 37; declared after context_ and pipelines_ (destroyed before them)
     // F16 section: decals members end
     std::unique_ptr<ScenarioPasses>      scenario_;    // --graph-scenario (OPT-1)
-    std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)
     std::unique_ptr<GpuCapture>          gpuCapture_;  // F4.3 (--gpu-capture*)
     PassTimings                          passTimings_;
     TracyGpuZones                        tracyGpu_;
