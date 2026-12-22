@@ -12,7 +12,6 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
-#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <glm/gtc/quaternion.hpp>
@@ -97,16 +96,19 @@ LayerTextures layerTextures(TextureManager& textures, u32 layer, const std::stri
         t.height = upload(textures, images.height, false);
         return t;
     }
-    // The owner-approved CC0 sets (JPG only).  A missing map is an error: a half-replaced stack would be a different material.
-    for (const char* map : {"Color", "NormalGL", "Roughness", "AmbientOcclusion", "Displacement"}) {
+    // The owner-approved CC0 sets (JPG only).  A map that cannot be loaded is an error: a half-replaced stack would be a
+    // different material.
+    const auto load = [&](const char* map, bool sRGB) {
         const std::string path = terrain::cc0Path(dir, layer, map);
-        if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("terrain texture missing: " + path);
-    }
-    t.color = textures.loadTexture(terrain::cc0Path(dir, layer, "Color"), true);
-    t.normal = textures.loadTexture(terrain::cc0Path(dir, layer, "NormalGL"), false);
-    t.roughness = textures.loadTexture(terrain::cc0Path(dir, layer, "Roughness"), false);
-    t.occlusion = textures.loadTexture(terrain::cc0Path(dir, layer, "AmbientOcclusion"), false);
-    t.height = textures.loadTexture(terrain::cc0Path(dir, layer, "Displacement"), false);
+        const u32 index = textures.loadTexture(path, sRGB);
+        if (index == INVALID_TEXTURE_INDEX) throw std::runtime_error("cannot load terrain texture: " + path);
+        return index;
+    };
+    t.color = load("Color", true);
+    t.normal = load("NormalGL", false);
+    t.roughness = load("Roughness", false);
+    t.occlusion = load("AmbientOcclusion", false);
+    t.height = load("Displacement", false);
     return t;
 }
 

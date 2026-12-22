@@ -559,7 +559,7 @@ bool applyMaterialOverridesToScene(const std::string& json, GpuScene& scene, con
     }
     std::vector<size_t> changed;
     if (!applyMaterialOverrides(json, named, error, &changed)) return false;
-    // Every refusal comes before the first material changes.
+    // Every refusal, texture loads included, comes before the first material changes.
     for (size_t c : changed) {
         const size_t i = sceneIndex[c];
         MaterialDescription& d = named[c].description;
@@ -571,8 +571,7 @@ bool applyMaterialOverridesToScene(const std::string& json, GpuScene& scene, con
                     "the mesh UVs (a uniform KHR_texture_transform or texCoord); edit the glTF instead";
             return false;
         }
-        if (!d.layers) continue;
-        for (size_t n = 0; n < d.layers->layers.size(); ++n) {
+        for (size_t n = 0; d.layers && n < d.layers->layers.size(); ++n) {
             MaterialLayer& layer = d.layers->layers[n];
             if (layer.materialName.empty()) continue;
             const std::optional<u32> index = scene.findMaterial(layer.materialName);
@@ -583,16 +582,17 @@ bool applyMaterialOverridesToScene(const std::string& json, GpuScene& scene, con
             }
             layer.materialIndex = *index;
         }
-    }
-    for (size_t c : changed) {
-        MaterialDescription d = named[c].description;
+        bool loaded = true;
         forEachTexture(d, [&](const char* slot, MaterialTextureRef& ref) {
-            if (ref.path.empty() || ref.index != INVALID_TEXTURE_INDEX) return;
+            if (!loaded || ref.path.empty() || ref.index != INVALID_TEXTURE_INDEX) return;
             ref.index = resolve(ref.path, ref.colorSpace == TextureColorSpace::SRGB);
-            (void)slot;
+            if (ref.index != INVALID_TEXTURE_INDEX) return;
+            error = "material '" + names[i] + "': cannot load " + slot + " '" + ref.path + "'";
+            loaded = false;
         });
-        scene.setMaterialDescription(static_cast<u32>(sceneIndex[c]), d);
+        if (!loaded) return false;
     }
+    for (size_t c : changed) scene.setMaterialDescription(static_cast<u32>(sceneIndex[c]), named[c].description);
     return true;
 }
 

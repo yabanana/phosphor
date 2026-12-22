@@ -11,6 +11,8 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <set>
 
 using namespace phosphor;
@@ -211,4 +213,19 @@ TEST_CASE("terrain fixture: a missing CC0 file is an error, not a silent stand-i
     DiscardTextures textures;
     TerrainFixture fixture("terrain", "/nonexistent-terrain-materials");
     CHECK_THROWS(fixture.setup(ecs, scene, textures));
+}
+
+TEST_CASE("terrain fixture: a CC0 file that does not decode is an error") {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "phosphor_broken_terrain";
+    for (const char* map : {"Color", "NormalGL", "Roughness", "AmbientOcclusion", "Displacement"}) {
+        const std::filesystem::path path = terrain::cc0Path(dir.string(), 0, map);
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path) << "not an image";
+    }
+    ECS ecs;
+    GpuScene scene;
+    DiscardTextures textures;
+    TerrainFixture fixture("terrain", dir.string());
+    CHECK_THROWS_WITH(fixture.setup(ecs, scene, textures), doctest::Contains(terrain::cc0Path(dir.string(), 0, "Color").c_str()));
+    std::filesystem::remove_all(dir);
 }

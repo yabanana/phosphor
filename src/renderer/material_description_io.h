@@ -59,13 +59,14 @@ struct NamedMaterial {
 [[nodiscard]] bool saveMaterialDescriptionFile(const std::string& file, const std::vector<NamedMaterial>& materials,
                                                std::string& error);
 
-/// Resolves a texture path to a bindless index.
+/// Resolves a texture path to a bindless index, or INVALID_TEXTURE_INDEX when it cannot be loaded.
 using TexturePathResolver = std::function<u32(const std::string& path, bool sRGB)>;
 
 /// Apply an overrides file to the named materials of a scene: texture paths
 /// are resolved with `resolve`, the descriptions replaced and the GPU base
 /// records refreshed (GpuScene::setMaterialDescription).  Unnamed materials
-/// cannot be addressed.
+/// cannot be addressed.  A refused file, one with a missing texture included,
+/// changes no material.
 [[nodiscard]] bool applyMaterialOverridesToScene(const std::string& json, GpuScene& scene,
                                                  const TexturePathResolver& resolve, std::string& error);
 
