@@ -1326,6 +1326,8 @@ void Engine::switchTestBench(TestBenchType type) {
     activeBench_ = createTestBench(type, benchParams);
     LOG_INFO("Switching to test bench: %s", activeBench_->getName());
     activeBench_->setup(*ecs_, *gpuScene_, *textures_);
+    if (const u32 lights = unsupportedLights(*ecs_))
+        LOG_WARN("%u lights use a hierarchy, a motion or a zero scale: they are lit from their local matrix", lights);
     const Clock::time_point t2 = Clock::now();
 
     textures_->flushUploads();
