@@ -297,3 +297,42 @@ normal-async G-guide-normal decal-normal-plane guide-normal 127 R
 normal-async G-guide-normal-async decal-normal-plane guide-normal 127 R --debug-async-compute
 normal-transients G-guide-normal decal-normal-plane guide-normal 127 R
 normal-transients G-guide-normal-transients decal-normal-plane guide-normal 127 R --debug-graph-transients
+textured G-guide-albedo decal-textured guide-albedo 127 R +snap
+textured G-guide-material decal-textured guide-material 127 R
+textured G-shadow-position decal-textured shadow-position 127 R
+textured:quad-derivatives G-guide-albedo-quad decal-textured guide-albedo 127 R +snap --debug-decals-corrupt quad-derivatives
+textured:quad-derivatives G-guide-material-quad decal-textured guide-material 127 R --debug-decals-corrupt quad-derivatives
+textured:quad-derivatives G-shadow-position decal-textured shadow-position 127 R
+textured-mirrored G-guide-albedo decal-textured-mirrored guide-albedo 127 R +snap
+textured-mirrored G-guide-material decal-textured-mirrored guide-material 127 R
+textured-mirrored G-shadow-position decal-textured-mirrored shadow-position 127 R
+textured-clustered G-guide-albedo decal-textured guide-albedo 127 R
+textured-clustered C-guide-albedo decal-textured-clustered guide-albedo 127 C
+textured-apple9 A-guide-albedo decal-textured guide-albedo 127 R +snap --force-family apple9
+textured-apple9 A-guide-material decal-textured guide-material 127 R --force-family apple9
+textured-apple9 A-shadow-position decal-textured shadow-position 127 R --force-family apple9
+textured-apple9 G-guide-albedo decal-textured guide-albedo 127 R
+textured-apple9 G-guide-material decal-textured guide-material 127 R
+textured-alpha-edge G-guide-albedo decal-textured guide-albedo 127 R +snap
+textured-alpha-edge G-guide-material decal-textured guide-material 127 R
+textured-alpha-edge G-shadow-position decal-textured shadow-position 127 R
+textured-alpha-edge W-guide-albedo decal-textured-away guide-albedo 127 R
+textured-alpha-edge W-guide-material decal-textured-away guide-material 127 R
+textured-1x1-unlit A-hdr decal-textured-1x1-unlit hdr 127 U
+textured-1x1-unlit B-hdr decal-equals-material-unlit-ref hdr 127 U
+textured-unlit-temporal U-hdr decal-textured-unlit hdr 127 U
+textured-unlit-temporal T-hdr decal-textured-unlit hdr 127 U --post --upscaler temporal
+textured-async G-guide-albedo decal-textured guide-albedo 127 R
+textured-async G-guide-albedo-async decal-textured guide-albedo 127 R --debug-async-compute
+textured-transients G-guide-albedo decal-textured guide-albedo 127 R
+textured-transients G-guide-albedo-transients decal-textured guide-albedo 127 R --debug-graph-transients
+textured-1x1-restir A-hdr decal-textured-1x1-restir hdr 127 R
+textured-1x1-restir B-hdr decal-equals-material-restir-ref hdr 127 R
+textured-1x1-restir A-guide-albedo decal-textured-1x1-restir guide-albedo 127 R
+textured-1x1-restir B-guide-albedo decal-equals-material-restir-ref guide-albedo 127 R
+textured-1x1-restir A-guide-normal decal-textured-1x1-restir guide-normal 127 R
+textured-1x1-restir B-guide-normal decal-equals-material-restir-ref guide-normal 127 R
+textured-1x1-restir A-guide-material decal-textured-1x1-restir guide-material 127 R
+textured-1x1-restir B-guide-material decal-equals-material-restir-ref guide-material 127 R
+textured-1x1-restir A-guide-emission decal-textured-1x1-restir guide-emission 127 R
+textured-1x1-restir B-guide-emission decal-equals-material-restir-ref guide-emission 127 R

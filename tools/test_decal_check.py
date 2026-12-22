@@ -26,6 +26,7 @@ import f16_check  # noqa: E402
 import f16_reference  # noqa: E402
 import test_f16_reference_decal as snapshots  # noqa: E402
 import test_f16_reference_decal_normal as stage  # noqa: E402
+import test_f16_reference_decal_textured as textured  # noqa: E402
 from fake_renderer import FakeRenderer  # noqa: E402
 
 # typed independently of the table under test
@@ -320,7 +321,71 @@ def extent_of(rig):
     hold only there.  At 64 x 32 the band would void the normal cases, so their stage camera renders 512 x 256."""
     if is_stage(rig):
         return 512, 256
+    if rig.startswith("textured"):
+        return 64, 32
     return (1280, 720) if rig.startswith(("footprint", "outside")) else (16, 8)
+
+
+def quantise(values):
+    return np.floor(np.clip(values, 0.0, 1.0) * 255.0 + 0.5) / 255.0
+
+
+def engine_chains():
+    """The two 256 x 256 decal textures typed from the engine's formulas (decal_validation.cpp), every mip the 2 x 2 mean of the level above."""
+    coords = (np.arange(256) + 0.5) / 256.0
+    ripple = np.clip(4.0 * np.sin(8.0 * math.pi * coords), -1.0, 1.0)
+    c = 0.5 + 0.25 * ripple[None, :] * ripple[:, None]
+    radius = np.hypot(coords[None, :] - 0.5, coords[:, None] - 0.5)
+    ramp = np.clip((radius - 0.42) / (0.48 - 0.42), 0.0, 1.0)
+    first = (np.stack([quantise(c), quantise(1.0 - c), quantise(np.full_like(c, 0.5))], axis=2),
+             quantise(1.0 - ramp * ramp * (3.0 - 2.0 * ramp)))
+    u = np.broadcast_to(coords[None, :], (256, 256))
+    v = np.broadcast_to(coords[:, None], (256, 256))
+    second = (np.stack([quantise(0.5 + 0.5 * u), quantise(0.2 + 0.6 * v), quantise((u >= 0.5).astype(np.float64))], axis=2),
+              np.ones((256, 256)))
+    for level in (first, second):
+        levels = [level]
+        while levels[-1][0].shape[0] > 1:
+            rgb, alpha = levels[-1]
+            n = rgb.shape[0] // 2
+            levels.append((rgb.reshape(n, 2, n, 2, 3).mean(axis=(1, 3)), alpha.reshape(n, 2, n, 2).mean(axis=(1, 3))))
+        yield levels
+
+
+@functools.cache
+def textured_fixture():
+    """The snapshot of the textured rig and what its reference says about each pixel."""
+    camera = stage.make_camera((3.2, 0.3, 3.6), (0.0, -1.0, -1.0), 30.0, *extent_of("textured"))
+    snapshot = stage.write_scene(shared_folder() / "textured", camera)
+    for index, levels in zip((4, 5), engine_chains()):
+        textured.write_chain(snapshot, index, levels)
+    plane, point = f16_reference._decal_hits(f16_reference.decal_read_camera(snapshot))
+    positions, valid = point.astype(np.float32), plane >= 0
+    found = f16_reference.decal_textured_reference(snapshot, positions, valid, "textured", 1.0)
+    inside = np.asarray(found["inside"]).astype(np.int64)
+    roi = valid & (inside != 0) & (np.asarray(found["band"]) == 0)
+    alpha_zero = np.asarray(found["alpha_zero"]) != 0
+    magnified = roi & ((inside & 1) != 0) & (np.asarray(found["lod0"]) <= -0.5) & ~alpha_zero
+    return {"snapshot": snapshot, "positions": positions, "valid": valid, "albedo": found["albedo"].astype(np.float32),
+            "material": found["material"].astype(np.float32), "roi": roi, "magnified": magnified,
+            "edges": roi & (np.asarray(found["edge"]) != 0) & ~magnified,  # the quad error; D0's magnified set keeps validation (a) clean
+            "alpha zero": alpha_zero, "covered": (inside != 0) & ~alpha_zero}
+
+
+SIGNAL_VALUE = {"hdr": (0.3, 0.3, 0.3), "guide-albedo": (0.5, 0.5, 0.5), "guide-material": (0.8, 0.0, 1.0), "guide-normal": (0.0, 1.0, 0.0),
+                "guide-emission": (0.1, 0.1, 0.1)}
+
+
+def textured_image(scene, signal):
+    fixture = textured_fixture()
+    if signal == "shadow-position":
+        return fixture["positions"]
+    image = np.zeros_like(fixture["positions"]) + np.array(SIGNAL_VALUE[signal], dtype=np.float32)
+    if "1x1" in scene or "equals" in scene or signal not in ("guide-albedo", "guide-material"):
+        return image
+    if scene.endswith("-away"):  # the stage without decals
+        return np.where(fixture["valid"][..., None], image, np.float32(0.0))
+    return fixture[signal.removeprefix("guide-")]
 
 
 PATCH_NORMALS = {0: (0.0, 1.0, 0.0), 1: (0.1015129, 0.9948259, -0.0040605), 2: (-0.0040605, 0.9948259, -0.1015129)}  # plain, map, map turned
@@ -404,6 +469,8 @@ def pixel_in(region):
 def default_image(rig, scene, signal):
     if is_stage(rig):
         return stage_image(scene, signal)
+    if rig.startswith("textured"):
+        return textured_image(scene, signal)
     if extent_of(rig) == (16, 8):
         image = np.random.default_rng(sum(signal.encode())).random((8, 16, 3), dtype=np.float32)
         image[0, 0, :] = 0.25  # a value whose 8-bit step is far from a rounding boundary
@@ -450,12 +517,16 @@ def lobe_log(*lines, status=0):
 
 LERP_LINE = "Decals: the guides kernel blends decal normals with the projector direction (--debug-decals-corrupt normal-lerp, ticket 40)"
 EMISSION_LINE = "Decals: the guides kernel adds the decal emission to the DI emission guide (--debug-decals-corrupt emission-guide, ticket 40)"
-CONTROL_LINES = {"normal-lerp": LERP_LINE, "emission-guide": EMISSION_LINE}
+QUAD_LINE = ("Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, "
+             "ticket 39)")
+CONTROL_LINES = {"normal-lerp": LERP_LINE, "emission-guide": EMISSION_LINE, "quad-derivatives": QUAD_LINE}
 
 
 def decal_count(scene):
     """The decal rows of a scene."""
-    return 1 if scene.startswith(("decal-equals-material", "decal-features-", "decal-normal-")) else 3
+    if scene.startswith(("decal-equals-material", "decal-features-", "decal-normal-", "decal-textured-1x1-")):
+        return 1
+    return 4 if scene.startswith("decal-textured") else 3
 
 
 class CannedRun:
@@ -470,7 +541,10 @@ class CannedRun:
         listed = rig.endswith("-inactive") and name == "T-hdr"
         self.image = default_image(rig, scene, signal)
         self.capture = None  # raw bytes replacing the image
-        self.snapshot = (stage_snapshot() if is_stage(rig) else shared_folder() / "snapshot") if "+snap" in flags else None
+        self.snapshot = None
+        if "+snap" in flags:
+            self.snapshot = (textured_fixture()["snapshot"] if rig.startswith("textured") else
+                             stage_snapshot() if is_stage(rig) else shared_folder() / "snapshot")
         self.status = 1 if overflow else 0
         self.log = ("MESHLETS checks 128 | failures 128 | FAIL\n" if overflow else "") + lobe_log(
             *[line for switch, line in CONTROL_LINES.items() if switch in extras],
@@ -479,7 +553,7 @@ class CannedRun:
             "hardware": {"effective_capabilities": "apple9" if "apple9" in extras else "apple10"},
             "meshlets": {"overflow_frames": 128 if overflow else 0},
             "passes": [OTHER_UNIT] + ([TILE_UNIT] if listed else []),
-            "rendering": {"material_binning_requested": binned, "binned_frames_total": 128 if binned else 0,
+            "rendering": {"mip_bias_last": 0.0, "material_binning_requested": binned, "binned_frames_total": 128 if binned else 0,
                           "generic_frames_total": 0 if binned else 128,
                           "feature_binned_frames_total": 128 if binned and scene.startswith("decal-features-") else 0},
             "decals": {"effective": not inactive,
@@ -561,6 +635,14 @@ def scaled_box(runs):
     runs["FP-guide-albedo"].image = reference("footprint", 1.05)["albedo"].astype(np.float32)
 
 
+def add_at(name, index, amount):
+    def mutate(runs):
+        image = np.array(runs[name].image)
+        image[index] += np.float32(amount)
+        runs[name].image = image
+    return mutate
+
+
 def turn(name, rig_name, degrees, everywhere=False):
     """The unit normals of `name`'s capture turned by exactly `degrees`: the first pixel of the reference roi, or all of it."""
     def mutate(runs):
@@ -612,6 +694,36 @@ def narrow_footprint(name):
         core = np.nonzero(surfaces["inside"] & ~surfaces["band"])
         image = np.array(runs[name].image)
         image[core[0][3:], core[1][3:]] = 0.0
+        runs[name].image = image
+    return mutate
+
+
+def scaled(name, region, factor):
+    """`name`'s capture times `factor` over a region of the textured fixture."""
+    def mutate(runs):
+        image = np.array(runs[name].image)
+        image[textured_fixture()[region]] *= np.float32(factor)
+        runs[name].image = image
+    return mutate
+
+
+def scaled_part(name, factor):
+    """Every 20th pixel of the textured roi."""
+    def mutate(runs):
+        roi = textured_fixture()["roi"]
+        chosen = np.zeros(roi.shape, dtype=bool)
+        chosen.ravel()[np.flatnonzero(roi.ravel())[::20]] = True
+        image = np.array(runs[name].image)
+        image[chosen] *= np.float32(factor)
+        runs[name].image = image
+    return mutate
+
+
+def textured_next_float(name, region):
+    def mutate(runs):
+        image = np.array(runs[name].image)
+        index = first_pixel(textured_fixture()[region]) + (0,)
+        image[index] = np.nextafter(image[index], np.float32(np.inf))
         runs[name].image = image
     return mutate
 
@@ -765,6 +877,27 @@ CAPTURE_MUTANTS = [
     ("1.5e-4 in D1 under SSR", "emission-ssr", stage_add("E-hdr-ssr", "d1 core", 0, 1.5e-4), 1),
     ("unapplied overflow frames", "emission-overflow", patch("O-hdr", decals={"unapplied_overflow_frames_total": 128}), 1),
     ("a parked run that fails", "emission", set_run("F-hdr", status=1, log=PIPELINES + "EXIT 1\n"), 3),
+    # textured decals
+    *[(f"10 % over a twentieth of the roi, {rig}", rig, scaled_part("G-guide-albedo", 1.10), 1)
+      for rig in ("textured", "textured-mirrored")],
+    ("1 % on the magnified set: validation (a) alone", "textured", scaled("G-guide-albedo", "magnified", 1.01), 1),
+    ("three decals where four are", "textured", patch("G-guide-albedo", decals={"count_last": 3}), 3),
+    ("positions off every plane", "textured",
+     lambda runs: setattr(runs["G-shadow-position"], "image", runs["G-shadow-position"].image + np.array([0, 0.01, 0], np.float32)), 3),
+    ("no mip bias", "textured", patch("G-guide-albedo", rendering={"mip_bias_last": None}), 3),
+    *[(f"one bit, {rig}", rig, next_float(name), 1) for rig, name in (
+        ("textured-clustered", "C-guide-albedo"), ("textured-async", "G-guide-albedo-async"),
+        ("textured-transients", "G-guide-albedo-transients"), ("textured-apple9", "G-guide-albedo"))],
+    ("the 1x1 pair differs, unlit", "textured-1x1-unlit", add_at("B-hdr", (3, 3, 0), 0.2), 1),
+    ("the 1x1 pair differs, restir", "textured-1x1-restir", add_at("B-guide-albedo", (3, 3, 0), 0.2), 1),
+    ("a bit where alpha is 0", "textured-alpha-edge", textured_next_float("G-guide-albedo", "alpha zero"), 1),
+    ("a bit where alpha is not 0", "textured-alpha-edge", textured_next_float("G-guide-albedo", "covered"), 0),
+    ("quad: 30 % at the depth edges", "textured:quad-derivatives", scaled("G-guide-albedo-quad", "edges", 1.30), 1),
+    ("quad: the reference", "textured:quad-derivatives", lambda runs: None, 0),
+    ("quad: validation (a) broken", "textured:quad-derivatives",
+     both(scaled("G-guide-albedo-quad", "edges", 1.30), scaled("G-guide-albedo-quad", "magnified", 1.01)), 3),
+    ("quad: no control line", "textured:quad-derivatives", log_of("G-guide-albedo-quad"), 3),
+    ("quad: the control line twice", "textured:quad-derivatives", log_of("G-guide-material-quad", QUAD_LINE, QUAD_LINE), 3),
 ]
 
 
@@ -797,7 +930,10 @@ class CaptureCases(unittest.TestCase):
         small = TOOL_BASE.replace("1280x720", f"{width}x{height}")
         argv = [str(self.renderer.path), str(self.outdir), rig] + (["--control", control] if control else [])
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(decal_check, "BASE", small), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        # the 64 x 32 fixture has far fewer magnified pixels than the gate's extent
+        magnified = 1 if rig.startswith("textured") else decal_check.D0_MAGNIFIED_MIN_PX
+        with mock.patch.object(decal_check, "BASE", small), mock.patch.object(decal_check, "D0_MAGNIFIED_MIN_PX", magnified), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             if patched_run is None:
                 code = decal_check.main(argv)
             else:
@@ -892,6 +1028,39 @@ class CaptureCases(unittest.TestCase):
         for field in ("min", "mean", "max"):
             np.testing.assert_allclose(self.summary()["published"]["fog"][field], (0.5, 0.5, 0.5), atol=1e-6, rtol=0)
 
+    def test_the_summary_publishes_the_textured_numbers(self):
+        self.assert_verdict(self.run_case("textured"), 0)
+        dec5 = self.summary()["dec5"]
+        self.assertLessEqual(dec5["p99"], 1e-6)
+        self.assertEqual(dec5["validation_a"]["pixels"], int(textured_fixture()["magnified"].sum()))
+        self.assertTrue(dec5["validation_c"]["ok"])
+        self.assertEqual((dec5["no_plane"], len(dec5["material_p99"])), (0, 3))
+        self.run_case("textured:quad-derivatives", scaled("G-guide-albedo-quad", "edges", 1.30))
+        self.assertGreater(self.summary()["dec5"]["p99_roi_edge_control"], 0.02)
+        self.run_case("textured-alpha-edge", textured_next_float("G-guide-albedo", "alpha zero"))
+        self.assertEqual(self.summary()["alpha_edge"]["differing"]["G-guide-albedo"], 1)
+        self.assert_verdict(self.run_case("textured-unlit-temporal", add_at("T-hdr", slice(None), 0.01)), 0)
+        self.assertAlmostEqual(self.summary()["temporal"]["mean_abs"], 0.01, places=6)
+        self.assertEqual(self.summary()["temporal"]["mip_bias_last"], {"U-hdr": 0.0, "T-hdr": 0.0})
+
+    def test_a_fixture_that_cannot_discriminate_is_an_invalid_run(self):
+        real = f16_reference.decal_textured_reference
+
+        def without_alpha_zero(*args, **kwargs):
+            found = real(*args, **kwargs)
+            found["alpha_zero"] = np.zeros_like(found["alpha_zero"])
+            return found
+
+        textured_fixture()
+        with mock.patch.object(f16_reference, "decal_textured_reference", without_alpha_zero):
+            self.assert_verdict(self.run_case("textured-alpha-edge"), 3)
+        self.run_case("textured")
+        with mock.patch.object(decal_check, "BASE", TOOL_BASE.replace("1280x720", "64x32")):  # the gate's own minimum of magnified pixels
+            argv = [str(self.renderer.path), str(self.outdir), "textured"]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assert_verdict(decal_check.main(argv), 3)
+        self.assertIn("validation (a)", self.summary()["reason"])
+
     def test_a_case_stops_at_its_first_invalid_run(self):
         self.assert_verdict(self.run_case("equal-clustered", set_run("B-hdr", log="EXIT 0\n")), 3)
         self.assertEqual(len(self.renderer.calls()), 2)
@@ -951,7 +1120,7 @@ class CaptureCases(unittest.TestCase):
         for arguments in (["equal-ddgi", "--control", "decals-off"], ["equal-unlit", "--control", "after-guides"],
                           ["outside-restir", "--control", "box-scaled"], ["footprint", "--control", "identity"],
                           ["features-binned", "--control", "binning-no-marker"], ["normal-half", "--control", "normal-lerp"],
-                          ["emission", "--control", "emission-guide"]):
+                          ["emission", "--control", "emission-guide"], ["textured-mirrored", "--control", "quad-derivatives"]):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(decal_check.main([str(self.renderer.path), str(self.outdir), *arguments]), 2)
         self.assertEqual(len(self.renderer.calls()), 2)
@@ -966,6 +1135,7 @@ class CaptureCases(unittest.TestCase):
                 judged = {name for pair in spec.get("pairs", []) + spec.get("identical", []) + groups for name in pair[:2]}
                 judged |= {name for pair in spec.get("sets", []) for name in pair}
                 judged |= {name for case in spec.get("cases", []) for name in case[1:] if name}
+                judged |= set(spec.get("names", ()))
                 judged |= {spec["planted"]} if "planted" in spec else set()
                 self.assertNotIn(None, judged)  # a footprint set without its material run
                 if spec.get("away"):
@@ -1007,8 +1177,9 @@ class Keys(unittest.TestCase):
             gate = {"pair-px": ("DEC-1", "dec1"), "publish": ("DEC-1", "dec1"), "footprint": ("DEC-2", "dec2"),
                     "outside": ("DEC-3", "dec3"), "normal-outside": ("DEC-3", "dec3"), "whole": ("DEC-3", "dec3"),
                     "dec4": ("DEC-4", "dec4"), "emission": ("DEC-7", "dec7"), "emission-ssr": ("DEC-7", "dec7"),
-                    "guide-emission": ("DEC-7", "dec7")}.get(judge, (None, None))
-            self.assertEqual((spec["gate"], spec["threshold"], spec["gated"]), (*gate, judge not in ("publish", "unlit", "fog")), name)
+                    "guide-emission": ("DEC-7", "dec7"), "dec5": ("DEC-5", "dec5")}.get(judge, (None, None))
+            gated = judge not in ("publish", "unlit", "fog", "temporal")
+            self.assertEqual((spec["gate"], spec["threshold"], spec["gated"]), (*gate, gated), name)
         wrapper = (REPO / "tools" / "decal_check.sh").read_text()
         self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/decal_check.py" "$@"', wrapper)
 

@@ -16,6 +16,10 @@ Capture cases (RIGS) run the renderer once per run of the case, each capturing a
   emission, emission-ssr  decorated - parked inside D1 equals the emissive within dec7.max_abs(_ssr); `emission` also bit-equal outside
   guide-emission  the decal stays out of the DI emission guide: bitwise equal images
   unlit, fog  numbers only
+  dec5       p99 of the relative error against the textured reference over the footprint minus its box band <= dec5.p99, and D0's magnified
+             pixels (level 0 only) <= 0.005; void when the reference cannot be trusted or the fixture is not magnified
+  alpha-edge bitwise equal to the scene without decals wherever the texture's footprint has alpha 0
+  temporal   numbers only (MetalFX temporal)
   appear, same-ulp  only the byte identities every kind also checks (`identical`)
 A control must exit 1: it plants a difference the gate has to see, and exits 0 when the gate does not.
 
@@ -223,6 +227,7 @@ def build_rigs():
     add_features_rigs(rigs)
     add_normal_rigs(rigs)
     add_emission_rigs(rigs)
+    add_textured_rigs(rigs)
     return rigs
 
 
@@ -332,6 +337,49 @@ def add_features_rigs(rigs):
                                        identical=[("A-guide-albedo", f"A-guide-albedo-{name}")])
 
 
+TEXTURED = "decal-textured"
+QUAD = ("--debug-decals-corrupt", "quad-derivatives")
+QUAD_NAMES = ("G-guide-albedo-quad", "G-guide-material-quad", "G-shadow-position")
+
+
+def textured_runs(scene, tag="G", extras=()):
+    """guide-albedo (snapping the exported reference), guide-material and shadow-position (the plane of every pixel)."""
+    return [signal_run(tag, scene, signal, extras, snap=signal == "guide-albedo")
+            for signal in ("guide-albedo", "guide-material", "shadow-position")]
+
+
+def add_textured_rigs(rigs):
+    """`names` of a dec5 or alpha-edge case: the guide-albedo, guide-material and shadow-position runs its reference reads."""
+    names = ("G-guide-albedo", "G-guide-material", "G-shadow-position")
+    plain = signal_run("G", TEXTURED, "guide-albedo")
+    rigs["textured"] = rig("R", textured_runs(TEXTURED), "dec5", ["quad-derivatives"], names=names)
+    rigs["textured-mirrored"] = rig("R", textured_runs("decal-textured-mirrored"), "dec5", names=names)
+    rigs["textured-clustered"] = rig("R", [plain, signal_run("C", "decal-textured-clustered", "guide-albedo")], "same-ulp",
+                                     identical=[("G-guide-albedo", "C-guide-albedo")], modes={"C-guide-albedo": "C"})
+    rigs["textured-apple9"] = rig(
+        "R", textured_runs(TEXTURED, "A", APPLE9) + [plain, signal_run("G", TEXTURED, "guide-material")], "dec5",
+        names=("A-guide-albedo", "A-guide-material", "A-shadow-position"),
+        identical=[("A-guide-albedo", "G-guide-albedo"), ("A-guide-material", "G-guide-material")])
+    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
+        twin = f"G-guide-albedo-{name}"
+        rigs[f"textured-{name}"] = rig("R", [plain, Run(twin, TEXTURED, "guide-albedo", extras=(flag,))], "same-ulp",
+                                       identical=[("G-guide-albedo", twin)])
+    rigs["textured-alpha-edge"] = rig(
+        "R", textured_runs(TEXTURED) + [signal_run("W", TEXTURED + "-away", signal) for signal in ("guide-albedo", "guide-material")],
+        "alpha-edge", names=names, pairs=[("G-guide-albedo", "W-guide-albedo"), ("G-guide-material", "W-guide-material")])
+    rigs["textured-1x1-unlit"] = rig("U", [Run("A-hdr", "decal-textured-1x1-unlit", "hdr"),
+                                           Run("B-hdr", "decal-equals-material-unlit-ref", "hdr")], "pair-px",
+                                     pairs=equal_pairs(("hdr",)))
+    signals = ("hdr",) + GUIDES
+    rigs["textured-1x1-restir"] = rig(
+        "R", [Run(f"{side}-{signal}", scene, signal) for signal in signals
+              for side, scene in (("A", "decal-textured-1x1-restir"), ("B", "decal-equals-material-restir-ref"))], "pair-px",
+        pairs=equal_pairs(signals))
+    rigs["textured-unlit-temporal"] = rig("U", [Run("U-hdr", "decal-textured-unlit", "hdr"),
+                                                Run("T-hdr", "decal-textured-unlit", "hdr", extras=TEMPORAL)], "temporal",
+                                          pairs=[("U-hdr", "T-hdr")])
+
+
 RIGS = build_rigs()
 
 
@@ -371,6 +419,8 @@ def control_runs(rig, control):
         return [signal_run("S", NORMAL_SPHERE, extras=NORMAL_LERP, snap=True)._replace(name="S-guide-normal-lerp"), runs["V-guide-normal"]]
     if control == "emission-guide":
         return [runs["E-guide-emission"]._replace(name="E-guide-emission-control", extras=EMISSION_CORRUPT), runs["F-guide-emission"]]
+    if control == "quad-derivatives":
+        return [runs[name.removesuffix("-quad")]._replace(name=name, extras=QUAD if name.endswith("-quad") else ()) for name in QUAD_NAMES]
     if control == "decals-off":  # A's hdr with the switch against B's
         return [runs["A-hdr"]._replace(name="A-hdr-off", extras=DECALS_OFF), runs["B-hdr"]]
     if control == "after-guides":
@@ -877,6 +927,124 @@ def judge_fog(spec, data, summary, reasons):
                                                   "max": ratio.max(axis=0)}
 
 
+# Fixture validity rules of the textured reference, not gate thresholds.
+NO_PLANE_MAX_FRACTION = 0.001  # valid pixels on no plane the reference models
+ROI_MIN_FRACTION = 0.9
+FLOOR_FRACTION = 0.05  # the floor of the relative error, as a share of the roi mean
+D0_MAGNIFIED_LOD = -0.5  # trilinear filtering then reads level 0 only
+D0_MAGNIFIED_MIN_PX = 40000  # decal D0 has 50 734 such pixels with a non-zero alpha tap at mip scale 1
+D0_VALIDATION_P99 = 0.005
+QUAD_LINE = ("Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, "
+             "ticket 39)")
+
+
+def p99(values):
+    return float(np.percentile(values, 99)) if len(values) else None
+
+
+def reference_context(names, data):
+    """The reference of the snapping guide-albedo run with the planes of the position capture, and the validity rules of the fixture."""
+    albedo_run, _, position_run = names
+    try:
+        mip_scale = 2.0 ** float(data[albedo_run]["report"]["rendering"]["mip_bias_last"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise InvalidRun(f"{albedo_run}: the report has no rendering.mip_bias_last ({type(error).__name__})") from error
+    albedo = data[albedo_run]["pfm"]
+    valid = nonzero(albedo)
+    snap = data[albedo_run]["snap"]
+    reference = f16_reference.decal_textured_reference(snap, data[position_run]["pfm"], valid, "textured", mip_scale)
+    plane = np.asarray(reference["plane"]).astype(np.int64)
+    no_plane = int((valid & (plane < 0)).sum())
+    if not valid.any() or no_plane > NO_PLANE_MAX_FRACTION * valid.sum():
+        raise InvalidRun(f"{no_plane} of {int(valid.sum())} valid pixels have no plane (at most {NO_PLANE_MAX_FRACTION:.1%}): the position "
+                         "capture shows a surface the reference does not model")
+    return {"albedo": albedo, "valid": valid, "snap": snap, "mip_scale": mip_scale, "plane": plane, "no_plane": no_plane,
+            "inside": np.asarray(reference["inside"]).astype(np.int64), "band": np.asarray(reference["band"]) != 0,
+            "edge": np.asarray(reference["edge"]) != 0, "alpha_zero": np.asarray(reference["alpha_zero"]) != 0,
+            "lod0": np.asarray(reference["lod0"]), "ref_albedo": reference["albedo"], "ref_material": reference["material"]}
+
+
+def judge_dec5(spec, data, summary, reasons, control=False):
+    """The control is decided by the depth edges of the roi alone, on a baseline that passes validation (a)."""
+    names = spec["names"]
+    limit = threshold("dec5", "p99")
+    ctx = reference_context(names, data)
+    footprint = ctx["valid"] & (ctx["plane"] >= 0) & (ctx["inside"] != 0)
+    if not footprint.any():
+        raise InvalidRun("no footprint pixel in the reference")
+    roi = footprint & ~ctx["band"]
+    if roi.sum() < ROI_MIN_FRACTION * footprint.sum():
+        raise InvalidRun(f"the ROI holds {int(roi.sum())} of {int(footprint.sum())} footprint pixels (void below {ROI_MIN_FRACTION:.0%})")
+    albedo = ctx["albedo"]
+    error, floor = f16_reference.relative_error(albedo, ctx["ref_albedo"], roi, FLOOR_FRACTION)
+    edge_in_roi = ctx["edge"][roi]
+    document = summary["dec5"] = {
+        "mip_scale": ctx["mip_scale"], "footprint_pixels": int(footprint.sum()), "roi_pixels": int(roi.sum()),
+        "excluded_fraction": float(1.0 - roi.sum() / footprint.sum()), "no_plane": ctx["no_plane"], "floor": floor, "p99": p99(error),
+        "bound": limit, "roi_edge_pixels": int(edge_in_roi.sum()), "p99_edge": p99(error[edge_in_roi])}
+    material = data[names[1]]["pfm"]
+    document["material_p99"] = []
+    for channel in range(3):
+        channel_error, _ = f16_reference.relative_error(np.repeat(material[..., channel:channel + 1], 3, axis=2),
+                                                        np.repeat(ctx["ref_material"][..., channel:channel + 1], 3, axis=2), roi,
+                                                        FLOOR_FRACTION)
+        document["material_p99"].append(p99(channel_error))
+    # validation (a): decal D0's magnified set
+    first_decal = (ctx["inside"] & 1) != 0
+    magnified = roi & first_decal & (ctx["lod0"] <= D0_MAGNIFIED_LOD) & ~ctx["alpha_zero"]
+    lods = ctx["lod0"][footprint & first_decal]
+    document["validation_a"] = {"pixels": int(magnified.sum()), "min_pixels": D0_MAGNIFIED_MIN_PX,
+                                "d0_pixels": int((footprint & first_decal).sum()),
+                                "max_lod0": float(np.nanmax(lods)) if lods.size and not np.isnan(lods).all() else None,
+                                "p99": None, "bound": D0_VALIDATION_P99, "ok": False}
+    if magnified.sum() < D0_MAGNIFIED_MIN_PX:
+        raise InvalidRun(f"validation (a): {int(magnified.sum())} magnified pixels of decal D0 (at least {D0_MAGNIFIED_MIN_PX}): the "
+                         "fixture is not magnified")
+    magnified_error, _ = f16_reference.relative_error(albedo, ctx["ref_albedo"], magnified, FLOOR_FRACTION)
+    document["validation_a"]["p99"] = p99(magnified_error)
+    document["validation_a"]["ok"] = bool(p99(magnified_error) <= D0_VALIDATION_P99)
+    validation_c = document["validation_c"] = f16_reference.decal_textured_validate(ctx["snap"], ctx["mip_scale"])
+    if not validation_c["ok"]:
+        raise InvalidRun(f"validation (c): the analytic LOD {validation_c['lod_centre']} and its finite differences "
+                         f"{validation_c['lod_hand']} disagree")
+    if control:
+        if not document["validation_a"]["ok"]:
+            raise InvalidRun(f"control: validation (a) fails (p99 {p99(magnified_error)} over D0's magnified set, at most "
+                             f"{D0_VALIDATION_P99}): the baseline is broken")
+        if not (roi & ctx["edge"]).any():
+            raise InvalidRun("control: ROI and ROI_edge have no common pixel")
+        document["p99_roi_edge_control"] = p99(error[edge_in_roi])
+        if not document["p99_roi_edge_control"] <= limit:
+            reasons.append(f"p99 of e over ROI and ROI_edge is {document['p99_roi_edge_control']} (at most {limit})")
+        return
+    if not document["p99"] <= limit:
+        reasons.append(f"guide-albedo: p99 of e {document['p99']} over the ROI (at most {limit})")
+    if not document["validation_a"]["ok"]:
+        reasons.append(f"validation (a): p99 of e {document['validation_a']['p99']} over D0's magnified set (at most {D0_VALIDATION_P99})")
+
+
+def judge_alpha_edge(spec, data, summary, reasons):
+    ctx = reference_context(spec["names"], data)
+    zero = ctx["alpha_zero"] & (ctx["plane"] >= 0)
+    document = summary["alpha_edge"] = {"alpha_zero_pixels": int(zero.sum()), "differing": {}}
+    if not zero.any():
+        raise InvalidRun("no pixel whose texture footprint has alpha 0 in the reference")
+    for base, away in spec["pairs"]:
+        count = int((bit_differs(data[base]["pfm"], data[away]["pfm"]) & zero).sum())
+        document["differing"][base] = count
+        if count:
+            reasons.append(f"{base} and {away} differ bitwise at {count} pixels whose texture footprint has alpha 0")
+
+
+def judge_temporal(spec, data, summary, reasons):
+    (off, on), = spec["pairs"]
+    a, b = data[off]["pfm"].astype(np.float64), data[on]["pfm"].astype(np.float64)
+    both = nonzero(a) & nonzero(b)
+    summary["temporal"] = {"mean_abs": float(np.abs(a - b)[both].mean()) if both.any() else None, "pixels": int(both.sum()),
+                           "mip_bias_last": {name: ((data[name]["report"] or {}).get("rendering") or {}).get("mip_bias_last")
+                                             for name in (off, on)}}
+
+
 def judge_inactive(spec, data, summary, reasons):
     tile, off, plain = [data[run.name] for run in spec["runs"]]
     result = compare_pair(tile["pfm"], off["pfm"], "hdr")
@@ -961,7 +1129,7 @@ JUDGES = {"pair-px": judge_pairs, "publish": judge_pairs, "binning": judge_binni
           "footprint": judge_footprint, "outside": judge_outside, "inactive": judge_inactive, "overflow": judge_overflow,
           "appear": None, "same-ulp": None, "dec4": judge_dec4, "dec4-resolve": judge_dec4, "normal-outside": judge_normal_outside,
           "whole": judge_whole_image, "guide-emission": judge_whole_image, "emission": judge_emission, "emission-ssr": judge_emission_ssr,
-          "unlit": judge_unlit, "fog": judge_fog}
+          "unlit": judge_unlit, "fog": judge_fog, "dec5": judge_dec5, "alpha-edge": judge_alpha_edge, "temporal": judge_temporal}
 
 
 def judge(rig, data, summary):
@@ -994,6 +1162,11 @@ def judge_control(rig, control, runs, data, summary):
     elif control == "emission-guide":
         expect_line(data, runs[0].name, EMISSION_CORRUPT_LINE)
         judge_whole_image({"judge": "guide-emission", "pairs": [(runs[0].name, runs[1].name)]}, data, summary, reasons)
+        discriminates = bool(reasons)
+    elif control == "quad-derivatives":
+        for run in runs[:2]:
+            expect_line(data, run.name, QUAD_LINE)
+        judge_dec5({"names": QUAD_NAMES}, data, summary, reasons, control=True)
         discriminates = bool(reasons)
     else:  # identity: the outside judge over the whole image (footprint and band included) must fail
         first, second = runs
