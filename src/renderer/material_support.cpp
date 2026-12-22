@@ -72,14 +72,8 @@ const MaterialSupportTable& currentSupportTable() {
         FeatureSupportEntry& sheen = t.features[static_cast<u32>(MaterialFeature::Sheen)];
         sheen.level                = SupportLevel::Approximated;
         sheen.approximation        = "lobe_not_sampled_environment_term_in_composition;sun_disk_point_evaluated;secondary_rt_hits_ignore_sheen";
-        // Anisotropy shades every primary light path with the exact anisotropic GGX D and V of the rotated tangent frame (the vertex tangent's
-        // handedness and the mirrored-instance sign give a mirrored instance the exact mirror image): resolve/forward (analytic lights, the sun
-        // disk keyed on the narrow axis alpha_b), ReSTIR and clustered DI (target and shading), and the transport (anisotropic visible-normal
-        // sampling, exact weight).  Declared approximations: the environment term keeps the bent normal for the fetch direction;
-        // resolve and composite read the anisotropic albedo table, the probe split sum uses the effective roughness sqrt(alpha_eff), alpha_eff =
-        // sqrt((alpha_t^2 + alpha_b^2) / 2) (6-7 % above the exact quadrature at strength 1 on a metal); secondary RT hits ignore the
-        // anisotropy, a primitive without tangents resolves it as strength 0, and the narrow-lobe (alpha < 0.05) sun disk and the anisotropy
-        // texture are not validated against an independent reference yet.
+        // The probes' effective roughness is 6-7 % above the exact quadrature at strength 1 on a metal. The narrow-lobe
+        // (alpha < 0.05) sun disk and the anisotropy texture are not validated against an independent reference.
         FeatureSupportEntry& anisotropy = t.features[static_cast<u32>(MaterialFeature::Anisotropy)];
         anisotropy.level                = SupportLevel::Approximated;
         anisotropy.approximation        = "environment_albedo_table_in_resolve_and_composite;probe_split_sum_at_effective_roughness;"
@@ -97,14 +91,7 @@ const MaterialSupportTable& currentSupportTable() {
         FeatureSupportEntry& iridescence = t.features[static_cast<u32>(MaterialFeature::Iridescence)];
         iridescence.level                = SupportLevel::Approximated;
         iridescence.approximation        = "environment_film_at_nv_constant_over_lobe;thickness_zero_disables_film;secondary_rt_hits_ignore_iridescence";
-        // Subsurface in THIN mode (KHR_materials_diffuse_transmission, the description file): the Lambert BTDF of lights behind the surface
-        // (analytic lights, the sun disk centre, ReSTIR and clustered DI in target and shading with visibility rays leaving from the light's
-        // side), the back-side environment (declared weight w color (1 - E_d) (1 - 0.16 N.V), exact within 3 % of the quadrature) and the
-        // composite, composed with the coat, sheen, anisotropy, iridescence and ior/specular of the surface.  Declared approximations:
-        // the transmitted GI term reads the probe-grid irradiance at -N (a second lookup of the pixel's position with the geometric normal
-        // negated, written next to the GI irradiance in EVERY GI mode: DDGI, the radiance cache and ReSTIR GI maintain the same probe atlas,
-        // and in the legacy resolve path without a reflection composite as well), secondary RT hits ignore the transmission, and the
-        // weight/colour textures are not validated against an independent reference.  The volumetric mode is declared below.
+        // Thin mode. The weight and colour textures are not validated against an independent reference.
         FeatureSupportEntry& subsurface = t.features[static_cast<u32>(MaterialFeature::Subsurface)];
         subsurface.level                = SupportLevel::Approximated;
         subsurface.approximation        = "thin_mode_only;gi_at_minus_n_probe_grid_lookup_in_every_gi_mode;secondary_rt_hits_ignore_transmission";
