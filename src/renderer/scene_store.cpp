@@ -1276,8 +1276,8 @@ struct SceneStore::Impl {
         return id;
     }
 
-    // An entity's slot changed (swap-and-pop or relocation); the mirror
-    // content is already in place.
+    // An entity was relocated to another slot; the mirror content is already in
+    // place.
     void afterMoved(u32 e, u32 newSlot) {
         Ent& en = ent_[e];
         en.slot = newSlot;
@@ -2034,8 +2034,8 @@ struct SceneStore::Impl {
         for (u32 p : dirtyParents_) {
             if (ent_[p].slot != NONE && !isMotionParent(p)) addRoot(ent_[p].slot);
         }
-        // Rebuilt only when the set changed or one of its slots moved
-        // (swap-and-pop, relocation), then compared: O(1) in a steady frame.
+        // Rebuilt only when the set changed or one of its slots was relocated,
+        // then compared: O(1) in a steady frame.
         stats_.motionParentsChanged = false;
         if (motionParentsDirty_) {
             motionParentsDirty_ = false;

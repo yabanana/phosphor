@@ -15,6 +15,12 @@ namespace phosphor {
 VM_FN float volumeTemporalSource(float current, float previous, float historyWeight) {
     return current + (previous - current) * historyWeight;
 }
+// A thin cloud layer over a scene that already holds the whole air column. The air in front of the cloud
+// (transmittance frontT, radiance frontRadiance) is not attenuated by it; the cloud radiance crosses that air.
+template <class Rgb>
+VM_FN Rgb cloudOverAir(Rgb scene, float cloudT, Rgb frontT, Rgb cloud, Rgb frontRadiance) {
+    return cloudT * scene + frontT * cloud + frontRadiance * (1.0f - cloudT);
+}
 // Integral of exp(-sigma*t), t in [0,distance], for nonnegative finite
 // extinction and distance. Metal has no expm1. The small optical-depth
 // polynomial avoids subtraction cancellation and includes the vacuum limit.

@@ -866,7 +866,7 @@ bool hostOk(const HostCode& h) {
     return inOrderOnce(litReady, {"if(burst_&&!(pipelines_.isFinal(burstMesh_)&&pipelines_.render(burstMesh_)!=nullptr))returnfalse;",
                                   "if(!rasterTransportServable())returnfalse;", "returnpipelines_.isFinal(pair->mesh)"}) &&
            inOrderOnce(litReadyFor, {"constu32mask=transparencyLitMask(featureUnion);", "if(!rasterTransportReadyFor(listBits))returnfalse;",
-                                     "for(constLitPipelines&known:lit_)"}) &&
+                                     "constLitPipelines*known=findPair(mask,listBits);"}) &&
            inOrderOnce(encode, {"dispatchThreadsPerTile(", "if(drawEncoded())bindRasterTransport(ctx);", "if(drawEncoded())encodeTransparentDraws(enc);"}) &&
            inOrderOnce(addToGraph, {"declareSunRayReads(reads);", "declareSunCsmReads(reads);", "declareRasterTransportRead(reads);", "giRefs_=giReads();",
                                     "[this](rg::PassContext&ctx){encodeComposite(ctx);},reads);"}) &&

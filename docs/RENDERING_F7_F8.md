@@ -96,13 +96,12 @@ Three upload slots are distinct from up to four temporal views. Every view has
 its own previous poses, Hi-Z data, exposure and MetalFX scaler. Entity
 incarnations prevent a recycled GPU slot from inheriting another object's
 motion. The common history registry tracks validity, extent, generation and
-last logical reader/writer. Hi-Z stores its jittered matrix; reconstruction
+sample count. Hi-Z stores its jittered matrix; reconstruction
 stores an unjittered matrix. Scene changes, camera cuts, resize, input extent
 changes and successful shader-generation changes invalidate the relevant history.
 
 The current backend uses an ordered graphics timeline and conservative GPU
-retirement. A registry submission stamp is not CPU proof of GPU completion.
-Graph dependencies and the MetalContext events/fences order resource reuse;
+retirement. Graph dependencies and the MetalContext events/fences order resource reuse;
 feedback callbacks are drained separately before context destruction. A GPU
 failure is sticky and causes a nonzero process exit. A GPU timeout fails closed
 instead of recycling resources that may still be active.

@@ -63,7 +63,6 @@ add_library(phosphor_core STATIC
     src/diagnostics/bench_report.cpp
     src/diagnostics/benchmark_recorder.cpp
     src/diagnostics/f16_report_state.cpp
-    src/diagnostics/frame_stats.cpp
     src/diagnostics/frame_trace.cpp
     src/diagnostics/overlay_math.cpp
     src/diagnostics/pass_timings.cpp
@@ -102,7 +101,6 @@ add_library(phosphor_core STATIC
     src/renderer/local_light_scene.cpp
     src/renderer/emissive_domain.cpp
     src/renderer/probe_grid.cpp
-    src/renderer/radiance_cache.cpp
     src/renderer/gi_lighting_epoch.cpp
     src/renderer/offline_reference.cpp
     src/renderer/reflection_settings.cpp

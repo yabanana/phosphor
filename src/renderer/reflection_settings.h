@@ -1,4 +1,5 @@
 #pragma once
+#include "core/launch_options.h"
 #include "renderer/gpu_types.h"
 #include <glm/glm.hpp>
 #include <optional>
@@ -9,6 +10,11 @@ struct ReflectionSettings {
     u32 ssrSteps = 64, ssrBinarySteps = 5, flags = REFLECTION_ENABLE_RT|REFLECTION_ENABLE_SSR|REFLECTION_ENABLE_CACHE|REFLECTION_ENABLE_PROBES;
 };
 [[nodiscard]] bool validReflectionSettings(const ReflectionSettings&);
+// Outside diagnostics DDGI leaves the radiance cache empty, so its reflections must not look it up.
+[[nodiscard]] constexpr u32 reflectionGiFlags(GiMode gi) {
+    if(gi==GiMode::Off)return 0u;
+    return gi==GiMode::DDGI?REFLECTION_ENABLE_GI:REFLECTION_ENABLE_GI|REFLECTION_ENABLE_CACHE;
+}
 [[nodiscard]] float reflectionRTWeight(float roughness, const ReflectionSettings&);
 // F13.6 single count of geometry-backed emitters: the share of their specular
 // lobe that primary DI keeps when RT reflections are active (shader mirror:

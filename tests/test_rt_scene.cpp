@@ -186,7 +186,6 @@ TEST_CASE("RT output work vectors reuse preallocated capacity") {
     scene.markBuilt(0, 10, 4096, 0);
     scene.plan({}, work);
     CHECK(work.empty());
-    CHECK_FALSE(scene.hasWork());
     CHECK(work.data() == address);
 }
 
@@ -223,6 +222,6 @@ TEST_CASE("RT explicit rebuild request does not falsify topology revision") {
     CHECK(work[0].topologyRevision == 9);
     CHECK_THROWS(scene.markRefitted(0, 1));
     scene.markBuilt(0, 101, 4096, 1);
-    CHECK_FALSE(scene.hasWork());
+    CHECK(scene.plan().empty());
     CHECK(scene.mesh(0).topologyRevision == 9);
 }

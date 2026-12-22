@@ -33,6 +33,12 @@ TEST_CASE("F13 reflection solid-angle reference agrees with independent rough me
     // Resampling rejected NDF proposals would double energy for this case.
     CHECK(estimate.x*2!=doctest::Approx(reference.x));
 }
+TEST_CASE("rf.56.reflection_flags_follow_the_cache_writer"){
+    CHECK(reflectionGiFlags(GiMode::Off)==0u);
+    CHECK(reflectionGiFlags(GiMode::DDGI)==REFLECTION_ENABLE_GI);
+    CHECK(reflectionGiFlags(GiMode::Cache)==(REFLECTION_ENABLE_GI|REFLECTION_ENABLE_CACHE));
+    CHECK(reflectionGiFlags(GiMode::ReSTIR)==(REFLECTION_ENABLE_GI|REFLECTION_ENABLE_CACHE));
+}
 TEST_CASE("F13 reflection roughness selection is continuous and misses remain explicit"){
     ReflectionSettings s;REQUIRE(validReflectionSettings(s));CHECK(reflectionRTWeight(s.rtRoughnessLow,s)==1);CHECK(reflectionRTWeight(s.rtRoughnessHigh,s)==0);
     CHECK(reflectionRTWeight((s.rtRoughnessLow+s.rtRoughnessHigh)*.5f,s)==doctest::Approx(.5));

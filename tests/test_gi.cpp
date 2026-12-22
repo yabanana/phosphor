@@ -1,7 +1,6 @@
 #include <bit>
 #include <doctest/doctest.h>
 #include "renderer/probe_grid.h"
-#include "renderer/radiance_cache.h"
 #include "renderer/gi_reservoir.h"
 #include "renderer/offline_reference.h"
 #include "renderer/rt_geometry.h"
@@ -252,32 +251,6 @@ TEST_CASE("rf.23.escape_leaves_the_budget_to_the_front_move") {
     for(u32 frame=0;frame<20;++frame) grid.update(0,planeRays(c,grid.position(0).x+start,half,true,frame));
     CHECK(grid.position(0).x+start-half>0.09f);
     CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
-}
-TEST_CASE("F12 bounded hash compares full key, evicts, ages and resets generation") {
-    RadianceCacheConfig c;c.capacity=2;c.probeLimit=2;c.maxAge=2;
-    RadianceCache cache(c);cache.reset(7,{1,2,3});
-    RadianceCacheKey a{},b{1,0,0,0,0},other{2,0,0,0,0};
-    // Capacity2 guarantees deliberate collisions after enough distinct keys.
-    while(radianceCacheHash(b)%2!=radianceCacheHash(a)%2) ++b.x;
-    REQUIRE(cache.insert(a,{1,2,3},1));REQUIRE(cache.insert(b,{4,5,6},2));
-    REQUIRE(cache.lookup(a,2));CHECK(cache.lookup(a,2)->x==1);
-    CHECK_FALSE(cache.lookup({a.x,a.y,a.z,a.normal,a.direction+1},2)); // directional key is not optional
-    CHECK(cache.size()==2);cache.insert(other,{7,8,9},3);CHECK(cache.size()==2);CHECK(cache.evictions()==1);
-    CHECK_FALSE(cache.lookup(a,3));REQUIRE(cache.lookup(other,3));CHECK_FALSE(cache.lookup(other,6));
-    cache.reset(8,{1,20,3});CHECK(cache.size()==0);CHECK_FALSE(cache.lookup(other,3));
-    cache.insert(other,{2,2,2},0xfffffffeu);REQUIRE(cache.lookup(other,0));
-    CHECK_FALSE(cache.lookup(other,1)); // modular age3 >2
-    cache.reset(8,{1,20,3});CHECK_FALSE(cache.lookup(other,0)); // repeated/wrapped epoch clears
-    CHECK_FALSE(cache.insert(a,{-1,0,0},1));CHECK_FALSE(radianceCacheKey({INFINITY,0,0},{0,1,0},{1,0,0},0.5f));
-}
-TEST_CASE("F12 radiance cache averaging remains bounded and distinct from irradiance") {
-    RadianceCache cache({.capacity=4,.probeLimit=4,.maxAge=10,.maxSamples=2});
-    const auto key=radianceCacheKey({0.2f,1,0.4f},{0,1,0},{1,0,0},0.5f);
-    REQUIRE(key);cache.insert(*key,{1,1,1},1);cache.insert(*key,{3,3,3},2);
-    REQUIRE(cache.lookup(*key,2));CHECK(cache.lookup(*key,2)->x==2);
-    cache.insert(*key,{4,4,4},3);CHECK(cache.lookup(*key,3)->x==3);
-    CHECK_FALSE(cache.lookup(*radianceCacheKey({0.2f,1,0.4f},{0,-1,0},{1,0,0},0.5f),3));
-    cache.reset(2,{1,2,3});CHECK_FALSE(cache.lookup(*key,3)); // material/emissive reset
 }
 TEST_CASE("F12 fresh cosine path oracle transforms PDF from solid angle to area once") {
     GiReceiver x;auto sample=secondary({2,2,2});

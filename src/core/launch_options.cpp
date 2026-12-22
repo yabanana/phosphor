@@ -1183,10 +1183,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             return false;
         }
         out.geometryPath = GeometryPath::Mesh;
-        if (out.meshletMaxTriangles > 128) {
-            error = "Visibility IDs allow at most 128 triangles per meshlet";
-            return false;
-        }
     }
     const bool lighting = opaqueLightingReceivers(out);
     if (lighting && (!out.visibility || out.tileResolve || out.adaptiveShading || out.graphScenario || out.memoryStress || out.transientTest)) {
@@ -1221,7 +1217,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if((out.atmoScatteringScale!=1||out.atmoOzoneScale!=1||out.atmoMieG>-2||out.atmoGroundAlbedo>=0)&&!out.atmosphere){
         error="Atmosphere parameter controls require --atmosphere on";return false;}
     if((out.reflections==ReflectionMode::RT || out.ao==AoMode::RTAO) && !out.rtEnabled){error="RT reflections/AO/probe capture require --rt on";return false;}
-    if(out.lightingDenoise==LightingDenoiseMode::MetalFX && out.temporalUpscale){error="Denoised and standard temporal reconstruction are separate paths";return false;}
     if(out.metalfxNativeDiagnostic&&(out.lightingDenoise!=LightingDenoiseMode::MetalFX||!out.denoisedFixture.empty()||!out.benchmark())){
         error="--metalfx-native-diagnostic requires --lighting-denoise metalfx, a benchmark run and no SDK fixture";return false;}
     if((!out.reflectionProbePath.empty() || out.reflectionCaptureProbe) && out.reflections==ReflectionMode::Off){error="Probe controls require --reflections";return false;}
@@ -1276,7 +1271,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(out.debugLightingCorrupt==7 && out.directLighting==DirectLightingMode::Legacy){error="Finite-overflow control requires --lighting";return false;}
     if((out.debugLightingCorrupt==5 || out.debugLightingCorrupt==6) && out.directLighting!=DirectLightingMode::ReSTIR){error="PDF/light negative controls require --lighting restir";return false;}
     if (out.shadowCache && out.shadows != ShadowMode::CSM) { error = "--shadow-cache on requires --shadows csm"; return false; }
-    if ((out.contactShadows || out.shadowCache) && out.shadows == ShadowMode::Off) {
+    if (out.contactShadows && out.shadows == ShadowMode::Off) {
         error = "Contact/cache requires an enabled shadow signal"; return false;
     }
     if (out.shadowMapResolution < 128 || out.shadowMapResolution > 8192 ||

@@ -1034,7 +1034,6 @@ void AccelerationStructures::bindResources(MetalGraphExecutor& executor) { impl_
 u64 AccelerationStructures::version() const { return impl_->graphVersion; }
 bool AccelerationStructures::active() const { return impl_->enabled; }
 bool AccelerationStructures::hasTrace() const { return impl_->enabled && impl_->trace; }
-bool AccelerationStructures::maintenancePending() const { return !impl_->maintenance.empty() || impl_->ledger.hasWork(); }
 rg::AccelerationStructureRef AccelerationStructures::tlasRef() const { return impl_->tlas; }
 rg::BufferRef AccelerationStructures::geometryBufferRef() const { return impl_->vertexRef; }
 
@@ -1107,12 +1106,6 @@ const RtProxyGeometry& AccelerationStructures::geometry() const { return impl_->
 std::span<const GPUVertex> AccelerationStructures::vertices() const { return *impl_->cpuVertices; }
 u64 AccelerationStructures::geometryRevision() const { return impl_->geometryVersion; }
 
-void AccelerationStructures::requestRefit(u32 mesh, u64 revision) {
-    const auto& m = impl_->ledger.mesh(mesh);
-    if (!m.requested) throw std::invalid_argument("RT refit mesh is not built");
-    impl_->ledger.request(mesh, m.topologyRevision, revision);
-}
-void AccelerationStructures::requestRebuild(u32 mesh) { impl_->ledger.requestRebuild(mesh); }
 void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex> vertices, u64 revision, bool forceRebuild) {
     auto& state = *impl_;
     const auto& blas = state.blases.at(mesh);

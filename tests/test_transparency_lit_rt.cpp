@@ -581,25 +581,13 @@ bool moduleOk(const std::string& code) {
            countOf(code, "shadowParams_=") == 1;
 }
 
-const char* const REQUEST_SELECT =
-    "if(sunRay()){pair.mesh=pipelines_.request(transparencyLitRtMeshDesc(litMask_,listBits_),loading);"
-    "pair.indexed=pipelines_.request(transparencyLitRtIndexedDesc(litMask_,listBits_),loading);}"
-    "else{pair.mesh=pipelines_.request(transparencyLitMeshDesc(litMask_,listBits_),loading);"
-    "pair.indexed=pipelines_.request(transparencyLitIndexedDesc(litMask_,listBits_),loading);}";
-const char* const PREWARM_SELECT =
-    "if(sunRay()){pair.mesh=pipelines_.request(transparencyLitRtMeshDesc(mask,listBits));"
-    "pair.indexed=pipelines_.request(transparencyLitRtIndexedDesc(mask,listBits));}"
-    "else{pair.mesh=pipelines_.request(transparencyLitMeshDesc(mask,listBits));"
-    "pair.indexed=pipelines_.request(transparencyLitIndexedDesc(mask,listBits));}";
-// F16.46 (WP UNION): the pair the frame draws (servedLitPipelines: a final superset while the exact pair compiles after a union shrink).
 const char* const CREATE_BODY =
-    "if(rt_==nullptr)return;constLitPipelines*pair=servedLitPipelines();"
-    "if(pair==nullptr||pipelines_.render(pair->mesh)==nullptr||pipelines_.render(pair->indexed)==nullptr)return;"
+    "if(rt_==nullptr||pair==nullptr||pipelines_.render(pair->mesh)==nullptr||pipelines_.render(pair->indexed)==nullptr)return;"
     "if(!rtMesh_)rtMesh_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"
     "if(!rtIndexed_)rtIndexed_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"
     "rtMesh_->createTables(pair->mesh);rtIndexed_->createTables(pair->indexed);";
 const char* const PREPARE_BODY =
-    "if(rt_==nullptr||!drawEncoded())return;createSunRayTables();constLitPipelines*pair=servedLitPipelines();"
+    "if(rt_==nullptr||!drawEncoded())return;constLitPipelines*pair=servedLitPipelines();createSunRayTables(pair);"
     "if(pair==nullptr||!rtMesh_||!rtIndexed_)throwstd::logic_error();rtMesh_->prepare(slot,pair->mesh);"
     "rtIndexed_->prepare(slot,pair->indexed);";
 const char* const BIND_BODY =
@@ -610,23 +598,22 @@ const char* const READS_BODY =
     "if(rt_==nullptr||!present()||!rt_->active())return;constAccelerationStructures*rt=rt_;"
     "reads.traceReads=[rt](rg::PassBuilder&b){rt->declareTraceReads(b,rg::StageFragment);};";
 
-// P6: requestLit and 22's prewarmLit select the RT pair while the sun ray is on, requestLit ends by creating its tables; the RT
-// translation unit; the header's switch and members.
+// P6: requestLit and 22's prewarmLit share the one request path, which selects the pair by the run's sun source
+// (rf.73a.pair_descriptors_by_sun_source), requestLit ends by creating the served pair's tables; the RT translation unit; the
+// header's switch and members.
 bool hostOk(const std::string& lit, const std::string& rt, const std::string& header) {
     const std::string request = bodyAfter(lit, "voidTransparencyPasses::requestLit(boolloading,u32featureUnion){");
-    if (!inOrderOnce(request, {"pair.bits=listBits_;", REQUEST_SELECT, "lit_.push_back(pair);",
-                               "if(burst_&&loading)pipelines_.waitReady(burstMesh_);createSunRayTables();"}))
+    if (!inOrderOnce(request, {"requestPair(litMask_,listBits_,loading);",
+                               "if(burst_&&loading)pipelines_.waitReady(burstMesh_);createSunRayTables(servedLitPipelines());"}))
         return false;
-    if (!inOrderOnce(bodyAfter(lit, "voidTransparencyPasses::prewarmLit(u32featureUnion,u32listBits){"),
-                     {"pair.bits=listBits;", PREWARM_SELECT, "lit_.push_back(pair);"}))
-        return false;
-    if (countOf(lit, "createSunRayTables();") != 1) return false;
-    if (bodyAfter(rt, "voidTransparencyPasses::createSunRayTables(){") != CREATE_BODY) return false;
+    if (countOf(lit, "requestPair(mask,listBits,false);") != 1 || countOf(lit, "transparencyLitDescs(sun(),mask,bits);") != 1) return false;
+    if (countOf(lit, "createSunRayTables(") != 1) return false;
+    if (bodyAfter(rt, "voidTransparencyPasses::createSunRayTables(constLitPipelines*pair){") != CREATE_BODY) return false;
     if (bodyAfter(rt, "voidTransparencyPasses::prepareSunRay(u32slot){") != PREPARE_BODY) return false;
     if (bodyAfter(rt, "voidTransparencyPasses::bindSunRaySlots(MTL4::ArgumentTable*table,boolindexed)const{") != BIND_BODY) return false;
     if (bodyAfter(rt, "voidTransparencyPasses::declareSunRayReads(TransparencyDrawRefs&reads)const{") != READS_BODY) return false;
     return eachOnce(header, {"voidsetSunRaySource(AccelerationStructures*rt){rt_=rt;}", "boolsunRay()const{returnrt_!=nullptr;}",
-                             "voidcreateSunRayTables();", "AccelerationStructures*rt_=nullptr;", "MTL::GPUAddressshadowParams_=0;",
+                             "voidcreateSunRayTables(constLitPipelines*pair);", "AccelerationStructures*rt_=nullptr;", "MTL::GPUAddressshadowParams_=0;",
                              "std::unique_ptr<RtRenderConsumer>rtMesh_;", "std::unique_ptr<RtRenderConsumer>rtIndexed_;"});
 }
 
@@ -773,11 +760,10 @@ TEST_CASE("F16 15a P6: requestLit requests the RT pair while the sun ray is on; 
     const std::string header = codeOf("src/platform/metal/transparency_passes.h");
     REQUIRE(rt.find("voidTransparencyPasses::prepareSunRay(") != std::string::npos);
     CHECK(hostOk(lit, rt, header));
-    CHECK_FALSE(hostOk(damage(lit, "transparencyLitRtMeshDesc(litMask_,listBits_)", "transparencyLitMeshDesc(litMask_,listBits_)"), rt, header));
-    // Canaries: 22's prewarm requesting the lit pair under RT (the gate would open on a pair the frame does not draw); no tables at the
-    // load's wait (review F7); the tables of the burst pipeline.
-    CHECK_FALSE(hostOk(damage(lit, "transparencyLitRtMeshDesc(mask,listBits)", "transparencyLitMeshDesc(mask,listBits)"), rt, header));
-    CHECK_FALSE(hostOk(damage(lit, "createSunRayTables();", ""), rt, header));
+    // Canaries: the pair chosen without the run's sun source; no tables at the load's wait (review F7); the tables of the burst pipeline.
+    CHECK_FALSE(hostOk(damage(lit, "transparencyLitDescs(sun(),mask,bits)", "transparencyLitDescs(TransparencySun::Unshadowed,mask,bits)"),
+                       rt, header));
+    CHECK_FALSE(hostOk(damage(lit, "createSunRayTables(servedLitPipelines());", ""), rt, header));
     CHECK_FALSE(hostOk(lit, damage(rt, "rtMesh_->createTables(pair->mesh);", "rtMesh_->createTables(litMeshHandle());"), header));
     CHECK_FALSE(hostOk(lit, damage(rt, "rtMesh_->prepare(slot,pair->mesh);", "rtMesh_->prepare(slot,litMeshHandle());"), header));
     CHECK_FALSE(hostOk(lit, damage(rt, "table->setAddress(shadowParams_,TF_SHADOW);", ""), header));
@@ -897,8 +883,9 @@ bool icbSwitchOk(const std::string& buffersHeader, const std::string& sceneHeade
 // waitAllFinal lies between the lane's prepare and its bind, and waitAllFinal drains the cache (a pending reload commits there).
 bool prepareRemakesOk(const std::string& rt, const std::string& engine, const std::string& cache) {
     const std::string body = bodyAfter(rt, "voidTransparencyPasses::prepareSunRay(u32slot){");
-    if (body.rfind("if(rt_==nullptr||!drawEncoded())return;createSunRayTables();", 0) != 0) return false;
-    if (!inOrderOnce(body, {"createSunRayTables();", "rtMesh_->prepare(slot,pair->mesh);", "rtIndexed_->prepare(slot,pair->indexed);"}))
+    if (body.rfind("if(rt_==nullptr||!drawEncoded())return;constLitPipelines*pair=servedLitPipelines();createSunRayTables(pair);", 0) != 0)
+        return false;
+    if (!inOrderOnce(body, {"createSunRayTables(pair);", "rtMesh_->prepare(slot,pair->mesh);", "rtIndexed_->prepare(slot,pair->indexed);"}))
         return false;
     if (!inOrderOnce(engine, {"prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);", CAPTURE_WAIT, "bindF16Transparency(frame.slot);"}))
         return false;
@@ -962,9 +949,9 @@ TEST_CASE("F16 15a2 C3: prepareSunRay remakes the RT pair's tables before prepar
     CHECK(prepareRemakesOk(rt, engine, cache));
     // Canaries: 15a's body (the stale tables reach RtRenderConsumer::prepare, which throws); the remake after the prepares; the
     // capture wait moved before the lane's prepare (then requestLit would remake the tables and the pin's reason is gone).
-    CHECK_FALSE(prepareRemakesOk(damage(rt, "return;createSunRayTables();", "return;"), engine, cache));
-    CHECK_FALSE(prepareRemakesOk(damage(damage(rt, "return;createSunRayTables();", "return;"), "rtIndexed_->prepare(slot,pair->indexed);",
-                                        "rtIndexed_->prepare(slot,pair->indexed);createSunRayTables();"),
+    CHECK_FALSE(prepareRemakesOk(damage(rt, "createSunRayTables(pair);", ""), engine, cache));
+    CHECK_FALSE(prepareRemakesOk(damage(damage(rt, "createSunRayTables(pair);", ""), "rtIndexed_->prepare(slot,pair->indexed);",
+                                        "rtIndexed_->prepare(slot,pair->indexed);createSunRayTables(pair);"),
                                  engine, cache));
     CHECK_FALSE(prepareRemakesOk(rt, damage(damage(engine, CAPTURE_WAIT, ""), "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);",
                                             std::string(CAPTURE_WAIT) + "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);"),
@@ -973,6 +960,6 @@ TEST_CASE("F16 15a2 C3: prepareSunRay remakes the RT pair's tables before prepar
                                                "src/platform/metal/scene_renderer.h"};
     for (const char* file : rawFiles) CHECK(includesOnly(repoText(file)));
     // Canary: the remake under `#if 0` (prepareRemakesOk still holds on that text: stripNonCode drops the directive line only).
-    CHECK_FALSE(includesOnly(damage(repoText("src/platform/metal/transparency_passes_rt.cpp"), "    createSunRayTables();",
-                                    "#if 0\n    createSunRayTables();")));
+    CHECK_FALSE(includesOnly(damage(repoText("src/platform/metal/transparency_passes_rt.cpp"), "    createSunRayTables(pair);",
+                                    "#if 0\n    createSunRayTables(pair);")));
 }

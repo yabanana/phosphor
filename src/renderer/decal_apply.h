@@ -14,8 +14,7 @@
 // decalShadeRow; they change no base parameter and do not count in `applied`.
 //
 // A row is visited in ascending bit order of the tile mask (word 0 = rows 0-31, word 1 = rows 32-63), bounded by `count` and
-// DECAL_MAX; the first set bit at or beyond the bound ends the loop.  Ticket 41's slot test is decalSlotMask, applied by the hook to the tile mask
-// before the row loop.  A
+// DECAL_MAX; the first set bit at or beyond the bound ends the loop.  A
 // pixel that no row covers gets `applied == 0`: the hook then writes nothing, so a pixel outside every decal is the pixel of a frame
 // without decals.
 // ---------------------------------------------------------------------------
@@ -284,30 +283,8 @@ DECAL_APPLY_FN DecalMaskPair decalMaskAt(const DECAL_APPLY_DEV u32* masks, u32 t
     m.hi = masks[first + 1u];
     return m;
 }
-/// F16 ticket 41: `mask` without the rows of attached decals (DECAL_FLAG_ATTACHED) whose instanceSlot is not `instanceSlot`, when
-/// `slotTest` (GPUDecalFrame::flags DECAL_FRAME_FLAG_SLOT_TEST): an attached decal decorates only the pixels of its instance.  Rows
-/// 0 .. n - 1 are visited in table order, n = min(count, DECAL_MAX) as in decalApply; a bit at or beyond n is never visited and is kept
-/// (decalApply's loop ends there).  A removed row is never visited by decalApply.  Integer only, a plain bounded loop without a bit scan
-/// (39's T11 pins the row loop's single bit scan).
-DECAL_APPLY_FN DecalMaskPair decalSlotMask(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask, u32 instanceSlot, bool slotTest) {
-    PHOSPHOR_FP_STRICT
-    DecalMaskPair out = mask;
-    if (!slotTest) return out;
-    const u32 n = count < DECAL_MAX ? count : DECAL_MAX;
-    for (u32 i = 0u; i < n; ++i) {
-        const u32 bit = 1u << (i & 31u);
-        const u32 word = i < 32u ? out.lo : out.hi;
-        if ((word & bit) == 0u) continue;
-        const DECAL_APPLY_DEV GPUDecal& row = rows[i];
-        if ((row.flags & DECAL_FLAG_ATTACHED) == 0u || row.instanceSlot == instanceSlot) continue;
-        if (i < 32u)
-            out.lo &= ~bit;
-        else
-            out.hi &= ~bit;
-    }
-    return out;
-}
-/// THE decal row loop (ticket 39; ticket 41's slot test is decalSlotMask, applied to the mask before this loop).  Every row of `mask` (ascending bit order)
+/// THE decal row loop.  With `slotTest` (DECAL_FRAME_FLAG_SLOT_TEST) a row with DECAL_FLAG_ATTACHED is skipped unless its instanceSlot is
+/// `instanceSlot`: an attached decal decorates only its instance.  Every other row of `mask` (ascending bit order)
 /// that has a channel of DECAL_APPLY_CHANNELS and contains `worldPos`, blended over `s` in table order; `applied` counts them.  A row
 /// whose base colour or ORM texture index is not INVALID_TEXTURE_INDEX gets its texels from `fetch.sample(index, uv, dx, dy)` with
 /// uv = decal.xy + 0.5 and the analytic UV gradients of `g` (decalUvGradients, mipScale included): the base colour texture for every
@@ -318,7 +295,8 @@ DECAL_APPLY_FN DecalMaskPair decalSlotMask(const DECAL_APPLY_DEV GPUDecal* rows,
 /// texture only for a row with the emission channel; without a texture the flat normal texel / the white texel and no fetch.
 template <typename Fetch>
 DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask, DecalVec3 worldPos, DecalSurface s,
-                                           DecalPositionGradients g, float mipScale, DECAL_APPLY_THREAD const Fetch& fetch) {
+                                           DecalPositionGradients g, float mipScale, DECAL_APPLY_THREAD const Fetch& fetch, u32 instanceSlot = 0u,
+                                           bool slotTest = false) {
     PHOSPHOR_FP_STRICT
     DecalApplyResult out;
     out.surface = s;
@@ -332,6 +310,7 @@ DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows,
             bits &= bits - 1u;
             if (i >= n) return out;
             const DECAL_APPLY_DEV GPUDecal& row = rows[i];
+            if (slotTest && (row.flags & DECAL_FLAG_ATTACHED) != 0u && row.instanceSlot != instanceSlot) continue;
             if ((row.flags & DECAL_VISIT_CHANNELS) == 0u) continue;
             const DecalVec3 local = decalLocal(row, worldPos);
             if (!decalInside(local)) continue;

@@ -163,7 +163,6 @@ NONE0,RT1,SSR2,CACHE3,PROBE4,ENVIRONMENT5.
 | denoise_atrous | params0,surfaces1,optionalSpecMetadata3 | previousFilter0,moments1,nextFilterOUT2 | width*height1D |
 | denoise_atrous_guide4 | same as denoise_atrous | same as denoise_atrous | 8×8 groups, stride4 |
 | denoise_atrous_diffuse4 | params0,surfaces1 | DI/GI/AO inputs0–2,moments3–5,outputs6–8 | 8×8 groups, stride4 |
-| denoise_corrupt_history_view | params0,historyRW1 | none | width*height1D |
 | denoise_check | params0,nextHistory1,atomicCounts2 | output0 | width*height1D |
 | reflection_probe_prefilter | filterParams0 | rawCubeArray0,destinationMip2DArrayViewOUT1 | side*side*6 |
 
