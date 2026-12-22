@@ -9,7 +9,6 @@
 
 namespace phosphor {
 
-// The projection is infinite: the far distance is ignored.
 Camera::Camera(float fovY, float aspect, float nearPlane, float /*farPlane*/)
     : fovY_(fovY)
     , aspect_(aspect)
@@ -144,7 +143,6 @@ void Camera::setYawPitch(float yaw, float pitch) {
     pitch_ = std::clamp(pitch, -89.0f, 89.0f);
     updateDirectionVectors();
 }
-
 
 // ---------------------------------------------------------------------------
 // Internal: recompute front/right/up from yaw and pitch

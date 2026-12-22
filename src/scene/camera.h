@@ -10,6 +10,7 @@ class Input; // forward declaration
 
 class Camera {
 public:
+    /// farPlane is ignored: the projection is infinite.
     Camera(float fovY, float aspect, float nearPlane, float farPlane);
 
     // --- Update modes ---
