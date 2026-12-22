@@ -54,12 +54,16 @@ glm::mat4 stillProjection() {
     projection[0][0]=kViewRows/(t*kViewWidth); projection[1][1]=1/t; projection[2][3]=-1; projection[3][2]=0.1f;
     return projection;
 }
-glm::dmat4 jitteredProjection(u32 sample) {
+// The raster matrix displaced by `offset` pixels: the temporal jitter, plus any image-space pan of the camera.
+glm::dmat4 rasterProjection(glm::dvec2 offset) {
     const glm::mat4 projection=stillProjection();
     glm::mat4 raster=projection;
-    const auto offset=temporalJitter(sample);
-    applyRasterJitter(&raster[0][0],&projection[0][0],offset[0],offset[1],kViewWidth,kViewRows);
+    applyRasterJitter(&raster[0][0],&projection[0][0],float(offset.x),float(offset.y),kViewWidth,kViewRows);
     return glm::dmat4(raster);
+}
+glm::dvec2 jitterOffset(u32 sample) {
+    const auto offset=temporalJitter(sample);
+    return {offset[0],offset[1]};
 }
 // The point of the plane n.x = -height seen at pixel coordinates (x, y).
 glm::dvec3 planeHit(const glm::dmat4& viewProjection,double x,double y,glm::dvec3 n,double height) {
@@ -67,22 +71,21 @@ glm::dvec3 planeHit(const glm::dmat4& viewProjection,double x,double y,glm::dvec
     const glm::dvec3 ray=glm::dvec3(q)/q.w;
     return ray*(-height/glm::dot(n,ray));
 }
-// The pixel coordinates of a current point in the previous frame, as shadow_temporal forms them: the history keeps the unjittered matrix.
-glm::dvec2 previousPixel(glm::dvec3 point) {
-    const glm::dvec4 clip=glm::dmat4(stillProjection())*glm::dvec4(point,1);
+// The pixel coordinates of a world point under a matrix, as shadow_temporal forms them.
+glm::dvec2 pixelOf(const glm::dmat4& viewProjection,glm::dvec3 point) {
+    const glm::dvec4 clip=viewProjection*glm::dvec4(point,1);
     return {(clip.x/clip.w*0.5+0.5)*kViewWidth, (0.5-clip.y/clip.w*0.5)*kViewRows};
 }
-// The share of pixels of a still plane that accept the history stored one frame earlier in the reprojected pixel, whose point lies anywhere
-// inside that pixel. `behind` moves the stored surface that many metres further from the camera side of the normal.
+// The share of pixels of a still plane that accept the history their own pixel stored one frame earlier, under the previous jitter, whose point
+// lies anywhere inside that pixel. `behind` moves the stored surface that many metres further from the camera side of the normal.
 double staticPlaneAcceptance(glm::dvec3 n,double height,double row,double behind) {
     const auto p=historyParams();
     u32 accepted=0, total=0;
     for(u32 sample=1;sample<=16;++sample) {
-        const glm::dmat4 now=jitteredProjection(sample), before=jitteredProjection(sample-1);
+        const glm::dmat4 now=rasterProjection(jitterOffset(sample)), before=rasterProjection(jitterOffset(sample-1));
         for(u32 column=0;column<40;++column) {
-            const glm::dvec3 current=planeHit(now,700.5+13*column,std::floor(row)+column%5+0.5,n,height);
-            const glm::dvec2 old=previousPixel(current);
-            const glm::dvec3 stored=planeHit(before,std::floor(old.x)+0.5,std::floor(old.y)+0.5,n,height+behind);
+            const double x=700.5+13*column, y=std::floor(row)+column%5+0.5;
+            const glm::dvec3 current=planeHit(now,x,y,n,height), stored=planeHit(before,x,y,n,height+behind);
             auto s=historySurface(); s.viewDepth=float(-current.z);
             for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
             auto h=historyOf(p,s);
@@ -92,34 +95,40 @@ double staticPlaneAcceptance(glm::dvec3 n,double height,double row,double behind
     }
     return double(accepted)/total;
 }
-// The 16-sample mean over a vertical shadow edge (lit for x > 0) on a wall facing the camera, fed back frame after frame: how many pixels the
-// accumulated edge sits from where the camera without jitter sees it.
-double accumulatedEdgeDisplacement(double distance) {
-    constexpr u32 first=940, columns=40, frames=64, measured=16;
-    const glm::dvec3 n{0,0,1};
+// The 16-sample mean over a horizontal shadow edge (dark above it) on a plane n.x = -height, read back frame after frame through
+// shadowHistoryRead while the camera pans `pan` rows per frame: how many rows the accumulated edge sits from the true one.
+double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double pan,bool jitter) {
+    constexpr u32 rows=128, frames=64, measured=16; // the edge starts at row 20 and pans up to 82 rows
+    const u32 first=edgeRow-20;
     auto p=historyParams();
-    p.historyMaxSamples=16;
-    std::array<GPUShadowHistory,columns> previous{}, next{};
-    double dark=0;
+    p.historyMaxSamples=16; p.width=1; p.height=rows;
+    std::array<GPUShadowHistory,rows> previous{}, next{};
+    double error=0;
     for(u32 frame=0;frame<frames;++frame) {
-        for(u32 column=0;column<columns;++column) {
-            const glm::dvec3 current=planeHit(jitteredProjection(frame),first+column+0.5,540.5,n,distance);
-            auto s=historySurface(); s.viewDepth=float(distance);
+        const glm::dvec2 offset=jitter?jitterOffset(frame):glm::dvec2(0);
+        const glm::dmat4 now=rasterProjection(offset+glm::dvec2(0,pan*frame));
+        const glm::dmat4 before=rasterProjection(offset+glm::dvec2(0,pan*frame-pan)); // the host: previous pan, current jitter
+        double dark=0;
+        for(u32 row=0;row<rows;++row) {
+            const glm::dvec3 current=planeHit(now,960.5,first+row+0.5,n,height);
+            auto s=historySurface();
             for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
             auto h=historyOf(p,s);
-            const float lit=current.x>0;
+            const float lit=pixelOf(rasterProjection({}),current).y>edgeRow;
             h.visibility=lit; h.samples=1;
-            const u32 old=u32(previousPixel(current).x)-first;
-            if(frame && old<columns && shadowHistoryMatches(p,s,previous[old])) {
-                h.samples=std::min(previous[old].samples+1,p.historyMaxSamples);
-                h.visibility=shadowTemporalMean(previous[old].visibility,lit,h.samples);
+            const double y=pixelOf(before,current).y-first;
+            GPUShadowHistory old{};
+            if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) {
+                h.samples=std::min(old.samples+1,p.historyMaxSamples);
+                h.visibility=shadowTemporalMean(old.visibility,lit,h.samples);
             }
-            next[column]=h;
-            if(frame>=frames-measured) dark+=1-h.visibility;
+            next[row]=h;
+            dark+=1-h.visibility;
         }
         previous=next;
+        if(frame>=frames-measured) error+=dark-(edgeRow+pan*frame-first);
     }
-    return dark/measured-(kViewWidth/2-first);
+    return error/measured;
 }
 // A floor 1.7 m under the camera and a wall facing it, both seen at `distance` metres.
 std::array<double,2> floorAndWallAcceptance(double distance,double behind) {
@@ -144,14 +153,36 @@ TEST_CASE("rf.21.parallel_surface_is_rejected") {
     }
 }
 TEST_CASE("rf.21.accumulated_edge_stays_in_place") {
-    for(const double distance : {5.0,30.0,60.0}) {
-        CAPTURE(distance);
-        CHECK(std::abs(accumulatedEdgeDisplacement(distance))<0.5);
+    const u32 floorRow20=620; // the floor 1.7 m under the camera, 20 m away
+    for(const bool jitter : {false,true}) for(const double pan : {0.0,0.45,0.6,1.3}) {
+        CAPTURE(jitter); CAPTURE(pan);
+        CHECK(std::abs(accumulatedEdgeDisplacement({0,1,0},1.7,floorRow20,pan,jitter))<0.5);
+        CHECK(std::abs(accumulatedEdgeDisplacement({0,0,1},30.0,540,pan,jitter))<0.5);
     }
-    // The model above reprojects as the host does only while the history stores the unjittered matrix.
+    // The model above reprojects as the host does only while it stores the unjittered matrix and reads it back under the current jitter.
     std::ifstream in(std::filesystem::path(PHOSPHOR_SOURCE_DIR)/"src/platform/metal/shadow_passes.cpp",std::ios::binary);
     const std::string host((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
     CHECK(host.find("history.write(frame.view,frame.index+1,frame.unjitteredVP);")!=std::string::npos);
+    CHECK(host.find("applyRasterJitter(params.previousViewProjection,history.get(f.view).previousViewProjection.data(),f.jitterPixels[0]")!=std::string::npos);
+}
+TEST_CASE("rf.21.history_read_blends_the_matching_taps") {
+    auto p=historyParams();
+    p.width=2; p.height=1;
+    const auto s=historySurface();
+    std::array<GPUShadowHistory,2> previous{historyOf(p,s),historyOf(p,s)};
+    previous[0].visibility=0.25f; previous[0].transmittance[1]=0.5f; previous[0].samples=4;
+    previous[1].visibility=0.75f; previous[1].transmittance[1]=1.0f; previous[1].samples=8;
+    GPUShadowHistory mean{};
+    REQUIRE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
+    CHECK(mean.visibility==0.5f);
+    CHECK(mean.transmittance[1]==0.75f);
+    CHECK(mean.samples==6);
+    ++previous[1].generation;
+    REQUIRE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
+    CHECK(mean.visibility==0.25f);
+    CHECK(mean.samples==4);
+    ++previous[0].generation;
+    CHECK_FALSE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
 }
 TEST_CASE("rf.21.filter_weight_ignores_lateral_distance") {
     const auto s=historySurface();

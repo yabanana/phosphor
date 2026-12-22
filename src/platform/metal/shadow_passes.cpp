@@ -413,7 +413,8 @@ struct ShadowPasses::Impl {
         params={};params.vertexColors=scene.vertexColorsAddress(); // F15 closure (COLOR_0): 0 without a colour stream
         const auto inverse=glm::inverse(glm::make_mat4(f.constants.viewProjection));
         std::memcpy(params.inverseViewProjection,glm::value_ptr(inverse),64);std::memcpy(params.viewProjection,f.constants.viewProjection,64);
-        std::memcpy(params.previousViewProjection,history.get(f.view).previousViewProjection.data(),64);
+        // The previous unjittered matrix under this frame's jitter: a point seen by a still camera reprojects onto its own pixel centre.
+        applyRasterJitter(params.previousViewProjection,history.get(f.view).previousViewProjection.data(),f.jitterPixels[0],f.jitterPixels[1],f.width,f.height);
         std::memcpy(params.view,f.constants.view,64);std::memcpy(params.cameraPosition,f.constants.cameraPosition,16);
         glm::vec3 toward(0,1,0);if(selectedSun!=~0u)toward=-glm::normalize(glm::make_vec3(lights[selectedSun].direction));
         std::memcpy(params.lightDirection,glm::value_ptr(toward),12);params.lightDirection[3]=settings.sunAngularRadius;

@@ -8,6 +8,10 @@
 #define SHADOW_ABS(x) metal::abs(x)
 #define SHADOW_EXP(x) metal::precise::exp(x)
 #define SHADOW_MAX(a,b) metal::max(a,b)
+#define SHADOW_FLOOR(x) metal::floor(x)
+#define SHADOW_FINITE(x) metal::isfinite(x)
+#define SHADOW_DEVICE device
+#define SHADOW_THREAD thread
 #else
 #include <cmath>
 #include <algorithm>
@@ -18,6 +22,10 @@
 #define SHADOW_ABS(x) std::abs(x)
 #define SHADOW_EXP(x) std::exp(x)
 #define SHADOW_MAX(a,b) std::max(a,b)
+#define SHADOW_FLOOR(x) std::floor(x)
+#define SHADOW_FINITE(x) std::isfinite(x)
+#define SHADOW_DEVICE
+#define SHADOW_THREAD
 #endif
 namespace phosphor {
 // Directional/orthographic PCSS: distances are metres, output is metres.
@@ -124,6 +132,45 @@ SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
     return shadowPlaneDistance(s, h.position[0], h.position[1], h.position[2]) <= p.temporalPositionThreshold &&
            nd >= p.temporalNormalThreshold;
 }
+// Moves the accumulated fields of `mean` towards `tap` by t; the scalar record has no transmittance.
+SHADOW_FN void shadowHistoryBlend(SHADOW_THREAD GPUShadowHistoryScalar& mean, GPUShadowHistoryScalar tap, float t) {
+    mean.visibility += (tap.visibility - mean.visibility) * t;
+    mean.secondMoment += (tap.secondMoment - mean.secondMoment) * t;
+}
+SHADOW_FN void shadowHistoryBlend(SHADOW_THREAD GPUShadowHistory& mean, GPUShadowHistory tap, float t) {
+    mean.visibility += (tap.visibility - mean.visibility) * t;
+    mean.secondMoment += (tap.secondMoment - mean.secondMoment) * t;
+    for (int k = 0; k < 3; ++k) mean.transmittance[k] += (tap.transmittance[k] - mean.transmittance[k]) * t;
+}
+// The history at (x, y), in pixels of the previous frame: the bilinear mean of the taps around it that match s.  The nearest pixel alone
+// would drop the fraction of the camera motion every frame, and an accumulated shadow edge would lead or trail by several pixels.  The
+// mean is updated incrementally so that equal taps come out bit for bit.
+template <typename History>
+SHADOW_FN bool shadowHistoryRead(const SHADOW_AS GPUShadowParams& p, GPUShadowSurface s, const SHADOW_DEVICE History* previous,
+                                 float x, float y, SHADOW_THREAD History& mean) {
+    if (!(x >= 0 && y >= 0 && x < float(p.width) && y < float(p.height))) return false;
+    const int left = int(SHADOW_FLOOR(x - 0.5f)), top = int(SHADOW_FLOOR(y - 0.5f));
+    const float fx = x - 0.5f - float(left), fy = y - 0.5f - float(top);
+    float total = 0, samples = 0;
+    for (int j = 0; j < 2; ++j) for (int i = 0; i < 2; ++i) {
+        const int column = left + i, row = top + j;
+        const float weight = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
+        if (column < 0 || row < 0 || column >= int(p.width) || row >= int(p.height) || !(weight > 0)) continue;
+        History tap = previous[u32(row) * p.width + u32(column)];
+        if (p.corruption == SHADOW_CORRUPT_HISTORY) tap.generation ^= 1u;
+        if (!shadowHistoryMatches(p, s, tap) || !SHADOW_FINITE(tap.visibility) || !SHADOW_FINITE(tap.secondMoment)) continue;
+        total += weight;
+        if (total == weight) {
+            mean = tap;
+            samples = float(tap.samples);
+        } else {
+            shadowHistoryBlend(mean, tap, weight / total);
+            samples += (float(tap.samples) - samples) * (weight / total);
+        }
+    }
+    mean.samples = u32(samples + 0.5f);
+    return total > 0;
+}
 // ---------------------------------------------------------------------------
 // F15.1 (ticket 15): the single-layer transmittance map of a CSM cascade.  Transmissive casters (KHR_materials_transmission, alpha-masked or
 // not since F16 ticket 44a, as on the ray-traced path) stay out of the opaque depth maps and draw into one RGBA32Float map per
@@ -178,3 +225,7 @@ SHADOW_FN bool shadowTransmitEntry(bool frontFacing, bool mirrored) { return (fr
 #undef SHADOW_ABS
 #undef SHADOW_EXP
 #undef SHADOW_MAX
+#undef SHADOW_FLOOR
+#undef SHADOW_FINITE
+#undef SHADOW_DEVICE
+#undef SHADOW_THREAD

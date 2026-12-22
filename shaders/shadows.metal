@@ -689,21 +689,17 @@ static void shadowTemporalImpl(constant GPUShadowParams& p,
         const float4 clip=shadowMatrix(p.previousViewProjection)*float4(shadowPoint(s),1);
         if(clip.w>0 && all(isfinite(clip))) {
             const float2 old=(clip.xy/clip.w*float2(0.5f,-0.5f)+0.5f)*float2(p.width,p.height);
-            if(all(old>=0) && all(old<float2(p.width,p.height))) {
-                const uint2 q=uint2(old);
-                History prev=previous[q.y*p.width+q.x];
-                if(p.corruption==SHADOW_CORRUPT_HISTORY) prev.generation^=1u;
-                accepted=shadowHistoryMatches(p,s,prev) && isfinite(prev.visibility) && isfinite(prev.secondMoment);
-                if(accepted) {
-                    // Keep the Bernoulli expectation. Clipping a converged
-                    // mean to one noisy raw neighborhood contracts penumbrae
-                    // even with a static scene; stale history is rejected by
-                    // shadowHistoryMatches rather than by sample extrema.
-                    h.samples=min(prev.samples+1u,clamp(p.historyMaxSamples,1u,64u));
-                    h.visibility=shadowTemporalMean(prev.visibility,value,h.samples);
-                    h.secondMoment=shadowTemporalMean(prev.secondMoment,value*value,h.samples);
-                    shadowHistoryTransmittanceMean(h,prev,raw3,h.samples);
-                }
+            History prev{};
+            accepted=shadowHistoryRead(p,s,previous,old.x,old.y,prev);
+            if(accepted) {
+                // Keep the Bernoulli expectation. Clipping a converged
+                // mean to one noisy raw neighborhood contracts penumbrae
+                // even with a static scene; stale history is rejected by
+                // shadowHistoryMatches rather than by sample extrema.
+                h.samples=min(prev.samples+1u,clamp(p.historyMaxSamples,1u,64u));
+                h.visibility=shadowTemporalMean(prev.visibility,value,h.samples);
+                h.secondMoment=shadowTemporalMean(prev.secondMoment,value*value,h.samples);
+                shadowHistoryTransmittanceMean(h,prev,raw3,h.samples);
             }
         }
         shadowCount(counters,accepted?3u:4u,1u);
