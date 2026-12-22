@@ -408,7 +408,6 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
 
     // --- the layer materials (ordinary library materials) and the stack's own material ---------------------------------
     std::vector<MaterialComponent> layers; // the library entries
-    std::vector<u32> layerUvScale;         // per layer: the tiling (1 for the plain fixtures)
     std::vector<LayerTextures> layerTex;
     std::vector<MaterialDescription> layerDescriptions; // block scenes: the library description of each layer
     if (o.furnace) {

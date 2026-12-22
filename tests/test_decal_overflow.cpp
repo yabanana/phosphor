@@ -17,6 +17,7 @@
 #include "renderer/transparent_candidates.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include <doctest/doctest.h>
 
@@ -406,7 +407,7 @@ TEST_CASE("F16 38c O5: the decal bench lists decal-footprint-vc and decal-toggle
         const std::string text(name);
         CAPTURE(text);
         CHECK(DecalValidation::validScenario(text));
-        CHECK(isDecalBenchScenario(text));
+        CHECK(materialScenario(text).family == ScenarioFamily::Decal);
     }
 }
 

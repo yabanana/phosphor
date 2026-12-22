@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include "testbench/chess_fixture.h"
 #include "testbench/material_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "renderer/material_description_io.h"
@@ -101,7 +102,7 @@ TEST_CASE("F15.1 ticket 20: the chess scenarios parse, reject unknown keys and d
     CHECK(ChessFixture::environmentRadiance("chess-sidelight") == 0.0f);
     CHECK(ChessFixture::environmentRadiance("chess-shadow") == 0.0f);
     CHECK(ChessFixture::environmentRadiance("unknown") == 0.0f);
-    CHECK(MaterialValidation::environmentRadiance("chess-backlight") == doctest::Approx(0.2f));  // the engine reads it there
+    CHECK(materialScenario("chess-backlight").environment == doctest::Approx(0.2f));  // the engine reads it there
 }
 
 TEST_CASE("F15.1 ticket 20: the override file carries the MaterialX subsurface values of the four kings and queens") {

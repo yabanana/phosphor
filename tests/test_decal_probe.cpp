@@ -18,6 +18,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
@@ -166,7 +167,7 @@ TEST_CASE("F16 42: the decal bench lists decal-clip at position 26") {
     REQUIRE(names.size() == 66); // F16 tickets 38c / 39 / 41: 38c's two rigs, 39's seven and 41's eighteen follow decal-clip; 40's twelve follow
     CHECK(names[26] == "decal-clip");
     CHECK(DecalValidation::validScenario("decal-clip"));
-    CHECK(isDecalBenchScenario("decal-clip"));
+    CHECK(materialScenario("decal-clip").family == ScenarioFamily::Decal);
 }
 
 // ---- rigs, cameras and rays (local copies of the helpers of tests/test_decal_apply.cpp) ------------------------------------------

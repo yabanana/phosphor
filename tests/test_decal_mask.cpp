@@ -19,6 +19,7 @@
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 #include "testbench/material_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include <doctest/doctest.h>
 
@@ -163,8 +164,8 @@ TEST_CASE("F16 37: the cost command with cost-decals is accepted") {
 }
 
 TEST_CASE("F16 37: cost-decals declares the environment 0.5") {
-    CHECK(MaterialValidation::environmentRadiance("cost-decals") == 0.5f);
-    CHECK(MaterialValidation::environmentRadiance("decal-mask-64") == 0.0f);
+    CHECK(materialScenario("cost-decals").environment == 0.5f);
+    CHECK(materialScenario("decal-mask-64").environment == 0.0f);
 }
 
 TEST_CASE("F16 37: the pass names include the snapshot") {
@@ -959,22 +960,22 @@ TEST_CASE("F16 37: the decal bench names, the declared environment and the unkno
     for (const char* valid : {"decal-mask-64", "decal-mask-near", "decal-mask-behind", "decal-mask-appear", "cost-decals", "cost-decals/bg=1"}) {
         CAPTURE(valid);
         CHECK(DecalValidation::validScenario(valid));
-        CHECK(isDecalBenchScenario(valid));
+        CHECK(materialScenario(valid).family == ScenarioFamily::Decal);
         CHECK_NOTHROW((void)DecalValidation(std::string(valid)));
     }
     for (const char* invalid : {"", "decal-mask", "decal-mask-64/bg=1", "decal-mask-64-1080", "cost-decals/bg=2", "cost-decals/bg", "cost-decals/x=1",
                                 "cost-decals/bg=1/bg=1", "oit-backdrop", "particles-pool"}) {
         CAPTURE(invalid);
         CHECK_FALSE(DecalValidation::validScenario(invalid));
-        CHECK_FALSE(isDecalBenchScenario(invalid));
+        CHECK_FALSE(materialScenario(invalid).family == ScenarioFamily::Decal);
     }
     CHECK_THROWS_AS((void)DecalValidation::spec("decal-mask-64/bg=1"), std::invalid_argument);
     CHECK(DecalValidation::environmentRadiance("cost-decals") == 0.5f);
     CHECK(DecalValidation::environmentRadiance("cost-decals/bg=1") == 0.5f);
     CHECK(DecalValidation::environmentRadiance("decal-mask-64") == 0.0f);
     CHECK(DecalValidation::environmentRadiance("unknown") == 0.0f);
-    CHECK(MaterialValidation::environmentRadiance("cost-decals") == 0.5f);
-    CHECK(MaterialValidation::environmentRadiance("cost-decals/bg=1") == 0.5f);
+    CHECK(materialScenario("cost-decals").environment == 0.5f);
+    CHECK(materialScenario("cost-decals/bg=1").environment == 0.5f);
     CHECK(DecalValidation("decal-mask-64").assetSource() == std::string("procedural-decal-validation-v1"));
     CHECK(std::string(DecalValidation("decal-mask-near").getName()) == "Decal validation: decal-mask-near");
 }

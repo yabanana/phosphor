@@ -14,6 +14,7 @@
 #include "scene/ecs.h"
 #include "testbench/particle_validation.h"
 #include "testbench/testbench.h"
+#include "testbench/scenario_catalogue.h"
 
 #include "null_texture_manager.h"
 
@@ -582,7 +583,7 @@ TEST_CASE("F31a rigs: the scenario names and the truth table of validScenario") 
     for (const char* valid : {"particles-pool", "particles-pool-late", "particles-budget", "particles-budget/bg=1", "particles-budget/n=1048576"}) {
         CAPTURE(valid);
         CHECK(ParticleValidation::validScenario(valid));
-        CHECK(isParticleBenchScenario(valid));
+        CHECK(materialScenario(valid).family == ScenarioFamily::Particle);
     }
     for (const char* invalid : {"", "particles", "particles-pool/bg=1", "particles-pool/n=1048576", "particles-pool-late/bg=1",
                                 "particles-budget/", "particles-budget/bg=1/n=1048576", "particles-budget/n=1048576/bg=1",
@@ -590,7 +591,7 @@ TEST_CASE("F31a rigs: the scenario names and the truth table of validScenario") 
                                 "particles-budget/n=2", "particles-budget/x=1", "particles-budget/bg", "oit-backdrop", "particles-pool-late/x"}) {
         CAPTURE(invalid);
         CHECK_FALSE(ParticleValidation::validScenario(invalid));
-        CHECK_FALSE(isParticleBenchScenario(invalid));
+        CHECK_FALSE(materialScenario(invalid).family == ScenarioFamily::Particle);
     }
     CHECK_THROWS_AS((void)ParticleValidation::spec("particles-pool/bg=1"), std::invalid_argument);
     CHECK_THROWS_AS(ParticleValidation("particles-budget/bg=1/n=1048576"), std::invalid_argument);
