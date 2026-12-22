@@ -53,6 +53,7 @@ RESOLUTION = (1280, 720)
 FRAMES = 128
 GATE_NEW = 0.25      # |measured - L| / L, mean over the region, per quad
 GATE_CONTROL = GATE_NEW  # the control must fail the same bound
+CAPTURED = f"frame-{FRAMES - 1:06d}.pfm"
 
 
 def form_factor(x, distance=WALL_DISTANCE, side=WALL_SIDE, n=800):
@@ -91,13 +92,14 @@ def quad_region(index):
 def capture_command(binary, folder, mode, seed, gi_mode="ddgi", path="composite"):
     gi = "off" if mode == "nogi" else gi_mode
     back = "off" if mode == "off" else "on"
-    last = str(FRAMES - 1)
+    # Every frame is captured: a capture of one frame recompiles the render graph on that frame, and the frame to measure is
+    # one drawn with the cached graph.
     return [str(binary), "--scene", "procedural", "--bench", "2", "--material-scenario", SCENARIO, "--render-path", "visibility",
             "--geometry-path", "mesh", "--rt", "on", "--shadows", "off", "--lighting", "restir", "--gi", gi, "--reflections", "ssr" if path == "composite" else "off",
             "--ao", "off", "--lighting-denoise", "custom", "--reflection-samples", "8", "--lighting-seed", str(seed), "--thin-gi-back", back,
             "--post", "--upscaler", "native", "--resolution", f"{RESOLUTION[0]}x{RESOLUTION[1]}", "--frames", str(FRAMES), "--warmup", "0",
             "--fixed-timestep", "--no-ui", "--no-vsync", "--no-gpu-timing", "--debug-lighting", "1", "--pipeline-sync",
-            "--capture-linear", str(folder / "engine.pfm"), "--capture-linear-frame", last, "--capture-linear-signal", "hdr",
+            "--capture-linear-sequence", str(folder / "frames"), "--capture-every", "1", "--capture-linear-signal", "hdr",
             "--report", str(folder / "report.json")]
 
 
@@ -105,7 +107,7 @@ def evaluate(out):
     import numpy as np
     from f12_reference import read_pfm
     result = {"gates": {"new": GATE_NEW, "control": GATE_CONTROL}, "quads": [], "passed": True}
-    images = {mode: read_pfm(out / mode / "engine.pfm") for mode in ("on", "off", "nogi")}
+    images = {mode: read_pfm(out / mode / "frames" / CAPTURED) for mode in ("on", "off", "nogi")}
     for i in range(3):
         rows, cols = quad_region(i)
         want = expected_radiance(i)
@@ -134,7 +136,7 @@ def run(args):
     import subprocess
     if args.harvest:  # targeted archive update: the `on` capture command of this GI mode and path, harvesting instead of capturing
         command = capture_command(binary, out / "on", "on", args.seed, gi_mode, path)
-        drop, kept, skip = {"--capture-linear", "--capture-linear-frame", "--capture-linear-signal", "--report"}, [], False
+        drop, kept, skip = {"--capture-linear-sequence", "--capture-every", "--capture-linear-signal", "--report"}, [], False
         for word in command:
             if skip:
                 skip = False
@@ -163,6 +165,9 @@ def run(args):
             if draws is None or draws > 0:
                 print(f"capture {mode} served fallback pipelines ({draws})")
                 return 6
+            for other in (folder / "frames").iterdir():  # about 11 MB per frame
+                if other.name != CAPTURED:
+                    other.unlink()
             time.sleep(2)
     return evaluate(out)
 
