@@ -5,6 +5,8 @@
 #include "renderer/gi_reservoir.h"
 #include "renderer/offline_reference.h"
 #include "renderer/rt_geometry.h"
+#include <glm/gtc/constants.hpp>
+#include <glm/trigonometric.hpp>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -153,6 +155,37 @@ TEST_CASE("F12 radiance invalidation preserves multi-step probe escape geometry"
     CHECK(std::abs(fixed.position(0).x)>0.45f);
     fixed.reset(9);CHECK(glm::length(fixed.position(0)-cfg.origin)==0);
     CHECK(fixed.states()[0].generation==9);CHECK(fixed.states()[0].relocationTravel==0);
+}
+TEST_CASE("rf.23.every_cap_is_sampled") {
+    constexpr u32 rays=64,frames=4096;
+    for(const float degrees:{5.f,9.f,12.f,20.f}) for(const glm::vec3 axis:{glm::vec3(0,0,1),glm::vec3(0,0,-1),glm::vec3(1,0,0)}) {
+        const double cap=std::cos(glm::radians(double(degrees)));
+        double sum=0;
+        for(u32 frame=0;frame<frames;++frame) for(u32 k=0;k<rays;++k) {
+            const double cosine=glm::dot(probeRayDirection(k,rays,frame),axis);
+            if(cosine>cap) sum+=cosine;
+        }
+        const double estimate=sum*4*glm::pi<double>()/(double(frames)*rays);
+        const double exact=glm::pi<double>()*(1-cap*cap);
+        CAPTURE(degrees);CAPTURE(axis.x);CAPTURE(axis.z);
+        CHECK(std::abs(estimate/exact-1)<0.02);
+    }
+}
+TEST_CASE("rf.23.layers_stay_equal_area") {
+    constexpr u32 rays=64;
+    float outside=0,spread=0;
+    for(u32 frame=0;frame<4096;++frame) {
+        float first=0;
+        for(u32 k=0;k<rays;++k) {
+            // Position of the ray inside its own layer of height 2/rays.
+            const float offset=(1-probeRayDirection(k,rays,frame).z)*rays/2-float(k);
+            if(!k) first=offset;
+            outside=std::max({outside,-offset,offset-1});
+            spread=std::max(spread,std::abs(offset-first));
+        }
+    }
+    CHECK(outside<1e-4f);
+    CHECK(spread<1e-4f);
 }
 TEST_CASE("F12 bounded hash compares full key, evicts, ages and resets generation") {
     RadianceCacheConfig c;c.capacity=2;c.probeLimit=2;c.maxAge=2;

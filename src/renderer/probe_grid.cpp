@@ -85,9 +85,11 @@ glm::vec3 probeOctDecode(glm::vec2 uv) {
 }
 glm::vec3 probeRayDirection(u32 ray, u32 count, u32 frame) {
     if (!count || ray >= count) return {};
-    // Spherical Fibonacci equal-area quadrature, uniformly rotated per frame.
+    // Spherical Fibonacci equal-area quadrature. Each frame rotates the azimuth and moves all rays
+    // by the same offset inside their layers, so that no direction stays unsampled.
     // Generated locally; no downloaded mask and no claim of STBN equivalence.
-    const float z = 1 - 2 * (float(ray) + 0.5f) / float(count);
+    const float offset = glm::fract(float(frame % 4096) * 0.569840291f);
+    const float z = 1 - 2 * (float(ray) + offset) / float(count);
     const float angle = 2 * pi * glm::fract(float(ray) * 0.61803398875f + float(frame % 4096) * 0.754877666f);
     const float r = std::sqrt(std::max(0.f, 1 - z * z));
     return {r * std::cos(angle), r * std::sin(angle), z};

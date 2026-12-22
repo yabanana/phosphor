@@ -31,7 +31,8 @@ inline float3 giProbePosition(uint id,constant GPUProbeGridParams& p,const devic
     return float3(p.origin[0],p.origin[1],p.origin[2])+float3(p.spacing[0],p.spacing[1],p.spacing[2])*float3(c)+offset;
 }
 inline float3 giProbeDirection(uint ray,uint count,uint frame) {
-    float z=1.0f-2.0f*(float(ray)+0.5f)/float(count);
+    float offset=fract(float(frame%4096u)*0.569840291f);
+    float z=1.0f-2.0f*(float(ray)+offset)/float(count);
     float a=2.0f*M_PI_F*fract(float(ray)*0.61803398875f+float(frame%4096u)*0.754877666f);
     float r=sqrt(max(0.0f,1.0f-z*z));
     return float3(r*cos(a),r*sin(a),z);
