@@ -35,6 +35,15 @@ TEST_CASE("rf.76.reader: a number is the whole text") {
     }
 }
 
+TEST_CASE("rf.76.help: every option is described and listed") {
+    const std::string help = launchOptionsHelp();
+    for (const Option& option : launchOptionTable()) {
+        CAPTURE(option.name);
+        CHECK_FALSE(option.help.empty());
+        CHECK(help.find("  " + std::string(option.name)) != std::string::npos);
+    }
+}
+
 TEST_CASE("launch options: --switch-sequence") {
     LaunchOptions o;
     std::string err;

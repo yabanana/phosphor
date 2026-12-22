@@ -9,8 +9,6 @@
 
 #include <doctest/doctest.h>
 
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -225,27 +223,13 @@ const std::vector<CaptureSignalRow>& captureSignals() {
     return table;
 }
 
-std::string readHelpBlock() {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/src/core/launch_options.h");
-    std::stringstream buffer;
-    buffer << in.rdbuf();
-    const std::string text = buffer.str();
-    // The documentation comment runs from its title line to the last line before the first declaration (located by text, not by number).
-    const size_t first = text.find("// LaunchOptions -- command-line switches of the app.");
-    const size_t last = text.find("// (e.g. -NSDocumentRevisionsDebugMode when launched from Xcode).");
-    REQUIRE(first != std::string::npos);
-    REQUIRE(last != std::string::npos);
-    REQUIRE(first < last);
-    return text.substr(first, last - first);
-}
-
 const char* const kGuideText = "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, --reflections, --ao, "
                                "--lighting-denoise or --fog)";
 
 } // namespace
 
 TEST_CASE("F16 03: every option of the table is accepted by the parser and is in the --help block") {
-    const std::string help = readHelpBlock();
+    const std::string help = launchOptionsHelp();
     for (const OptionRow& row : optionTable()) {
         CAPTURE(row.option);
         CHECK(help.find(row.option) != std::string::npos);

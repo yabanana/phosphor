@@ -51,6 +51,7 @@ using Store = Read (*)(LaunchOptions& out, std::string_view value, int benchCoun
 struct Option {
     std::string_view name;
     std::string_view value; // placeholder shown by --help; empty: the option takes no value
+    std::string_view help;
     Store            store;
     std::string_view refusal{};
     Reply            reply = Reply::Rejected;
