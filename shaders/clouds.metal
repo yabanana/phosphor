@@ -42,14 +42,13 @@ static float cloudOpaque(uint2 pixel,constant GPUCloudParams& p,texture2d<float,
     return distance;
 }
 kernel void clouds_march(constant GPUCloudParams& p [[buffer(0)]],constant GPUAtmosphereParams& a [[buffer(1)]],
-    device GPUCloudHistory* fresh [[buffer(2)]],device atomic_uint* counters [[buffer(15)]],texture2d<float,access::read> depth [[texture(0)]],
+    device atomic_uint* counters [[buffer(15)]],texture2d<float,access::read> depth [[texture(0)]],
     texture2d<float> trans [[texture(1)]],texture2d<float> multi [[texture(2)]],texture2d<float,access::write> output [[texture(5)]],
     texture2d<float,access::write> guide [[texture(7)]],uint2 pixel [[thread_position_in_grid]]) {
     if(pixel.x>=p.width||pixel.y>=p.height)return;const uint index=pixel.y*p.width+pixel.x;
-    GPUCloudHistory history{};history.viewID=p.viewID;history.generation=p.generation;history.samples=1;history.transmittance=1;
-    if(!p.width||!p.height||p.outputWidth>p.width*4||p.outputHeight>p.height*4){volumeCount(counters,1,1);fresh[index]=history;output.write(float4(0,0,0,1),pixel);guide.write(float4(0,p.maxDistance,0,0),pixel);return;}
+    if(!p.width||!p.height||p.outputWidth>p.width*4||p.outputHeight>p.height*4){volumeCount(counters,1,1);output.write(float4(0,0,0,1),pixel);guide.write(float4(0,p.maxDistance,0,0),pixel);return;}
     const float3 camera=atmoVec(p.cameraPosition),ray=atmoPixelRay(pixel,uint2(p.width,p.height),p.inverseViewProjection,camera);
-    const float opaque=cloudOpaque(pixel,p,depth);history.opaqueDistance=opaque;
+    const float opaque=cloudOpaque(pixel,p,depth);
     const float4 intervals=cloudSegments(camera,ray,opaque,p,a);const float length=(intervals.y-intervals.x)+(intervals.w-intervals.z);
     float3 radiance=0;float T=1,weightedDistance=0,weightSum=0;
     if(length>0){const uint steps=clamp(p.marchSteps,1u,512u);const float ds=length/float(steps);
@@ -69,15 +68,12 @@ kernel void clouds_march(constant GPUCloudParams& p [[buffer(0)]],constant GPUAt
             // Low-rate may stop expensive LIGHT marching below threshold, but
             // keeps integrating extinction so a bright solar disk cannot leak
             // through an artificially retained T. Full-rate is the reference.
-            volumeCount(counters,5,1);if(T==0)break;
+            if(T==0)break;
         }
     }
     const float cloudDistance=weightSum>1e-8f?weightedDistance/weightSum:0;
-    const float3 point=camera+ray*cloudDistance;history.worldPosition[0]=point.x;history.worldPosition[1]=point.y;history.worldPosition[2]=point.z;
-    history.radiance[0]=radiance.x;history.radiance[1]=radiance.y;history.radiance[2]=radiance.z;history.transmittance=T;
-    history.valid=weightSum>1e-8f&&all(isfinite(radiance))&&isfinite(T)&&all(isfinite(point));
     if(!all(isfinite(radiance))||!isfinite(T))volumeCount(counters,0,1);
-    fresh[index]=history;output.write(float4(radiance,T),pixel);guide.write(float4(cloudDistance,opaque,0,0),pixel);
+    output.write(float4(radiance,T),pixel);guide.write(float4(cloudDistance,opaque,0,0),pixel);
 }
 kernel void clouds_temporal(constant GPUCloudParams& p [[buffer(0)]],device GPUCloudHistory* next [[buffer(2)]],
     const device GPUCloudHistory* previous [[buffer(3)]],device atomic_uint* counters [[buffer(15)]],
@@ -113,7 +109,7 @@ kernel void clouds_temporal(constant GPUCloudParams& p [[buffer(0)]],device GPUC
                 const float4 value=mix(raw,edgeFault?history:clamp(history,low,high),p.historyWeight);
                 h.radiance[0]=value.x;h.radiance[1]=value.y;h.radiance[2]=value.z;h.transmittance=value.w;h.samples=min(old.samples+1u,clamp(p.maxHistorySamples,1u,64u));}
         }
-        volumeCount(counters,accepted?6u:7u,1u);
+        if(accepted)volumeCount(counters,6u,1u);
     }
     next[index]=h;output.write(float4(h.radiance[0],h.radiance[1],h.radiance[2],h.transmittance),pixel);
 }

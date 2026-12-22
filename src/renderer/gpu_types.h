@@ -1459,8 +1459,8 @@ struct GPUCloudHistory {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUCloudHistory) == 48, "GPUCloudHistory layout");
 struct GPUVolumeCounters {
-    u32 nonfinite, invalidUnits, invalidHistory, shadowRays;
-    u32 froxels, cloudSamples, historyReused, historyRejected;
+    u32 nonfinite, invalidUnits, invalidHistory, reserved0;
+    u32 reserved1, reserved2, historyReused, reserved3;
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUVolumeCounters) == 32, "GPUVolumeCounters layout");
 PHOSPHOR_GPU_CONSTANT u32 VOLUME_CORRUPT_OMIT_LUT = 4u;

@@ -76,7 +76,7 @@ struct AtmospherePasses::Impl {
     };
     std::array<View,HistoryRegistry::MaxViews> views{};
     struct Slot {
-        MTL::Buffer *counter=nullptr,*fogFresh=nullptr,*fogFiltered=nullptr,*fogIntegrated=nullptr,*cloudFresh=nullptr,*cloudFiltered=nullptr,*alias=nullptr;
+        MTL::Buffer *counter=nullptr,*fogFresh=nullptr,*fogFiltered=nullptr,*fogIntegrated=nullptr,*cloudFiltered=nullptr,*alias=nullptr;
         std::array<MTL4::ArgumentTable*,Count> tables{};
         u64 recordedIndex=0;bool recorded=false;
     };
@@ -114,7 +114,7 @@ struct AtmospherePasses::Impl {
     GiEnvironment environmentValue;std::optional<EnvironmentInputs> environmentInputs;u64 environmentEpoch=0;
     rg::TextureRef transRef{},multiRef{},skyRef{},sourceRef{},depthRef{},atmosphereOutput{},fogOutput{},cloudRaw{},cloudGuide{},cloudFiltered{},cloudOutput{},outputRef{};
     rg::TextureRef fogInput{},cloudTransmittance{};
-    rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{},cloudFreshRef{},cloudFilteredRef{},cloudHistoryRef{},aliasRef{},dummyStateRef{},dummyLightRef{},dummyEmitterRef{};
+    rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{},cloudFilteredRef{},cloudHistoryRef{},aliasRef{},dummyStateRef{},dummyLightRef{},dummyEmitterRef{};
 
     static DayNightSettings celestialSettings(const LaunchOptions& o) {
         DayNightSettings settings;settings.dayLengthSeconds=o.atmoDayLength;settings.startDayFraction=double(o.atmoStartHour)/24;return settings;
@@ -162,7 +162,7 @@ struct AtmospherePasses::Impl {
         }catch(...){releaseOwned();throw;}
     }
     void releaseOwned(){
-        for(auto& slot:slots){for(auto* b:{slot.counter,slot.fogFresh,slot.fogFiltered,slot.fogIntegrated,slot.cloudFresh,slot.cloudFiltered,slot.alias})c.memory().release(b,MemoryCategory::RenderTargets);for(auto* t:slot.tables)if(t)t->release();}
+        for(auto& slot:slots){for(auto* b:{slot.counter,slot.fogFresh,slot.fogFiltered,slot.fogIntegrated,slot.cloudFiltered,slot.alias})c.memory().release(b,MemoryCategory::RenderTargets);for(auto* t:slot.tables)if(t)t->release();}
         for(auto& view:views){c.memory().release(view.sky,MemoryCategory::RenderTargets);c.memory().release(view.fog,MemoryCategory::RenderTargets);c.memory().release(view.cloud,MemoryCategory::RenderTargets);}
         c.memory().release(transmittance,MemoryCategory::RenderTargets);c.memory().release(multiscattering,MemoryCategory::RenderTargets);
         for(auto* b:{dummyState,dummyLight,dummyEmitter})c.memory().release(b,MemoryCategory::RenderTargets);
@@ -195,9 +195,9 @@ struct AtmospherePasses::Impl {
         if(pixels<=cloudCapacity)return;cloudCapacity=pixels;++graphVersion;hadCloudHistory=false;
         // Any replacement invalidates ALL view states, including dormant views.
         for(u32 i=0;i<views.size();++i)cloudHistory.invalidate(i,"Cloud allocation growth");
-        for(auto& slot:slots){c.memory().release(slot.cloudFresh,MemoryCategory::RenderTargets);slot.cloudFresh=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Current cloud world/depth state");
-            if(!options.cloudFullRate){c.memory().release(slot.cloudFiltered,MemoryCategory::RenderTargets);slot.cloudFiltered=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Filtered cloud state for snapshot");}}
-        if(!options.cloudFullRate)for(auto& view:views){c.memory().release(view.cloud,MemoryCategory::RenderTargets);view.cloud=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Persistent cloud history per view");}
+        if(options.cloudFullRate)return;
+        for(auto& slot:slots){c.memory().release(slot.cloudFiltered,MemoryCategory::RenderTargets);slot.cloudFiltered=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Filtered cloud state for snapshot");}
+        for(auto& view:views){c.memory().release(view.cloud,MemoryCategory::RenderTargets);view.cloud=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Persistent cloud history per view");}
     }
     void reserveAlias(u32 count) {
         const u64 capacity=std::max(1u,count);if(capacity<=aliasCapacity)return;aliasCapacity=capacity;++graphVersion;
@@ -384,11 +384,10 @@ struct AtmospherePasses::Impl {
     }
     void addClouds(rg::RenderGraph& graph) {
         using namespace rg;
-        cloudFreshRef=graph.importBuffer("Current cloud world/depth tags",{cloudCapacity*sizeof(GPUCloudHistory)},ImportPerFrame|ImportOutput);
-        graph.addPass(options.cloudFullRate?"Cloud full-rate reference":"Cloud low-rate ray march",PassType::Compute,[&](PassBuilder& b){for(auto r:{depthRef,transRef,multiRef})b.read(r,Usage::ShaderRead,StageDispatch);counterAccess(b);cloudFreshRef=b.write(cloudFreshRef,Usage::ShaderWrite,StageDispatch);
+        graph.addPass(options.cloudFullRate?"Cloud full-rate reference":"Cloud low-rate ray march",PassType::Compute,[&](PassBuilder& b){for(auto r:{depthRef,transRef,multiRef})b.read(r,Usage::ShaderRead,StageDispatch);counterAccess(b);
             cloudRaw=b.createTexture("Cloud raw linear radiance and T",{Format::RGBA32Float,cloudWidth,cloudHeight});cloudRaw=b.write(cloudRaw,Usage::ShaderWrite,StageDispatch);
             cloudGuide=b.createTexture("Cloud centroid and opaque metre depths",{Format::RG32Float,cloudWidth,cloudHeight});cloudGuide=b.write(cloudGuide,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("clouds_march");
-        },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[CloudMarch];cloudBindings(t);t->setAddress(slots[frame.slot].cloudFresh->gpuAddress(),2);texture(t,ctx,depthRef,0);texture(t,ctx,transRef,1);texture(t,ctx,multiRef,2);texture(t,ctx,cloudRaw,5);texture(t,ctx,cloudGuide,7);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[CloudMarch],t,cloudWidth,cloudHeight);});
+        },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[CloudMarch];cloudBindings(t);texture(t,ctx,depthRef,0);texture(t,ctx,transRef,1);texture(t,ctx,multiRef,2);texture(t,ctx,cloudRaw,5);texture(t,ctx,cloudGuide,7);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,handles[CloudMarch],t,cloudWidth,cloudHeight);});
         TextureRef cloudInput=cloudRaw;
         if(!options.cloudFullRate){
             cloudFilteredRef=graph.importBuffer("Filtered cloud world/depth tags",{cloudCapacity*sizeof(GPUCloudHistory)},ImportPerFrame);
@@ -428,7 +427,7 @@ struct AtmospherePasses::Impl {
     void bind(MetalGraphExecutor& executor) {
         if(!active)return;if(diagnostics)diagnostics->bindFrame(executor);auto& slot=slots[frame.slot];auto& view=views[frame.view];
         executor.bindTexture(transRef,transmittance);executor.bindTexture(multiRef,multiscattering);executor.bindTexture(skyRef,view.sky);executor.bindBuffer(counterRef,slot.counter);
-        if(options.clouds){executor.bindBuffer(cloudFreshRef,slot.cloudFresh);if(!options.cloudFullRate){executor.bindBuffer(cloudFilteredRef,slot.cloudFiltered);executor.bindBuffer(cloudHistoryRef,view.cloud);}}
+        if(options.clouds&&!options.cloudFullRate){executor.bindBuffer(cloudFilteredRef,slot.cloudFiltered);executor.bindBuffer(cloudHistoryRef,view.cloud);}
         if(options.fog){executor.bindBuffer(fogFreshRef,slot.fogFresh);executor.bindBuffer(fogFilteredRef,slot.fogFiltered);executor.bindBuffer(fogIntegratedRef,slot.fogIntegrated);executor.bindBuffer(fogHistoryRef,view.fog);executor.bindBuffer(aliasRef,slot.alias);executor.bindBuffer(dummyStateRef,dummyState);executor.bindBuffer(dummyLightRef,dummyLight);executor.bindBuffer(dummyEmitterRef,dummyEmitter);}
         if(fogExport)fogExport->bindFrame(executor); // F16 ticket 17
     }

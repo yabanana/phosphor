@@ -23,7 +23,7 @@ static float fogRtVisibility(float3 point,float3 wi,float distance,instance_acce
     // A froxel is a volume point, NOT a geometric surface: do not invent a
     // normal for W&B. Full world origin and metre segment endpoints are used.
     ray.tmin=0;ray.tmax=max(0.0f,distance-1e-4f);ray.mask=RT_MASK_SHADOW;ray.type=RT_PROBE_SHADOW;ray.coneWidth=0;
-    RtPayloadLite payload{};const auto hit=rtTrace(ray,as,ift,instances,p.slotCount,payload);volumeCount(counters,3,1); // F15 ticket 24: no transmittance here
+    RtPayloadLite payload{};const auto hit=rtTrace(ray,as,ift,instances,p.slotCount,payload);// no transmittance here
     if(hit.t==-2)volumeCount(counters,0,1);return hit.hit?0.0f:1.0f;
 }
 static float3 fogGi(float3 point,float3 ray,float anisotropy,constant GPUProbeGridParams& p,const device GPUProbeState* states,texture2d<float> irradiance,texture2d<float> moments) {
@@ -77,7 +77,7 @@ kernel void fog_inject(FOG_COMMON_ARGS,constant GPUShadowParams& shadows [[buffe
                 if(sample.valid&&proposal>0)incident+=diIncident(sample)*atmoHgPhase(dot(ray,sample.wi),p.anisotropy)/(proposal*float(samples));}}
     }
     const float3 source=incident*out.extinction*atmoVec(p.albedo);out.source[0]=source.x;out.source[1]=source.y;out.source[2]=source.z;
-    if(!all(isfinite(source))||!out.valid)volumeCount(counters,0,1);volumeCount(counters,4,1);cells[fogIndex(cell,p)]=out;
+    if(!all(isfinite(source))||!out.valid)volumeCount(counters,0,1);cells[fogIndex(cell,p)]=out;
 }
 kernel void fog_inject_rt(FOG_COMMON_ARGS,const device GPUInstance* instances [[buffer(10)]],instance_acceleration_structure tlas [[buffer(11)]],
     intersection_function_table<triangle_data,instancing> ift [[buffer(12)]]) {
@@ -95,7 +95,7 @@ kernel void fog_inject_rt(FOG_COMMON_ARGS,const device GPUInstance* instances [[
                     fogRtVisibility(point,sample.wi,sample.distance,tlas,ift,instances,p,counters)/(proposal*float(samples));}}
     }
     const float3 source=incident*out.extinction*atmoVec(p.albedo);out.source[0]=source.x;out.source[1]=source.y;out.source[2]=source.z;
-    if(!all(isfinite(source))||!out.valid)volumeCount(counters,0,1);volumeCount(counters,4,1);cells[fogIndex(cell,p)]=out;
+    if(!all(isfinite(source))||!out.valid)volumeCount(counters,0,1);cells[fogIndex(cell,p)]=out;
 }
 #undef FOG_COMMON_ARGS
 kernel void fog_temporal(constant GPUFogParams& p [[buffer(0)]],device GPUFogCell* output [[buffer(1)]],
@@ -120,7 +120,7 @@ kernel void fog_temporal(constant GPUFogParams& p [[buffer(0)]],device GPUFogCel
                 for(uint k=0;k<3;++k)value.source[k]=volumeTemporalSource(value.source[k],h.source[k],p.historyWeight);
                 value.age=min(h.age+1,p.maxHistoryAge);}
         }
-        volumeCount(counters,accepted?6u:7u,1u);
+        if(accepted)volumeCount(counters,6u,1u);
     }
     output[index]=value;
 }
