@@ -233,16 +233,19 @@ enum class Placement {
     FarInstance, // the instance is translated far away
     FarMesh,     // the geometry is authored far from its mesh origin, the matrix has no translation
     Cancelling,  // authored far away and translated back near the origin
-    FarCamera,   // the camera is far from geometry near the origin
+    FarCamera,   // the camera is far from geometry near the origin, which lies next to a side plane
 };
 
 struct Adversarial {
-    u32 visibleRejected = 0; // spheres rejected although their vertex is inside the viewport
+    u32 visibleRejected = 0; // spheres rejected although their vertex is inside the viewport (see inViewport)
     u32 rejected        = 0;
 };
 
+// Inside a 1920x1080 viewport by more than 1e-3 px: the rounding of the camera translation, which the
+// margin of the sphere does not cover, stays below that.
 bool inViewport(const glm::vec4& clip) {
-    return clip.w > kNear && std::fabs(clip.x) < clip.w && std::fabs(clip.y) < clip.w;
+    return clip.w > kNear && (1.0f - std::fabs(clip.x / clip.w)) * 960.0f > 1.0e-3f &&
+           (1.0f - std::fabs(clip.y / clip.w)) * 540.0f > 1.0e-3f;
 }
 
 // Spheres lying just outside one side plane of a random camera.  The tested
@@ -261,15 +264,26 @@ Adversarial adversarial(Placement placement, double distance, double jitter) {
     Adversarial out;
     for (int t = 0; t < 20000; ++t) {
         const double eyeDistance = placement == Placement::Cancelling ? 3.0 : distance;
-        const glm::dvec3 eye     = glm::normalize(unit() * glm::dvec3(1.0, 0.1, 1.0)) * eyeDistance;
+        glm::dvec3 eye           = glm::normalize(unit() * glm::dvec3(1.0, 0.1, 1.0)) * eyeDistance;
         const glm::dvec3 look    = placement == Placement::FarCamera
                                        ? glm::normalize(-glm::normalize(eye) + unit() * 0.1)
                                        : glm::normalize(unit() * glm::dvec3(1.0, 0.3, 1.0));
-        const Camera cam = makeCamera(glm::vec3(eye), float(glm::degrees(std::atan2(look.z, look.x))),
-                                      float(glm::degrees(std::asin(look.y))));
+        const auto cameraAt = [&](const glm::dvec3& position) {
+            return makeCamera(glm::vec3(position), float(glm::degrees(std::atan2(look.z, look.x))),
+                              float(glm::degrees(std::asin(look.y))));
+        };
+        Camera cam              = cameraAt(eye);
+        const size_t side       = size_t(rng.next() * 4.0f);
+        const glm::dvec3 target = unit(); // within a metre of the origin
+        if (placement == Placement::FarCamera) {
+            // Slide the camera along the side plane's normal until the plane passes through the target.
+            const glm::dvec3 normal(cam.getFrustumPlanes()[side]);
+            eye += normal * glm::dot(normal, target - eye);
+            cam = cameraAt(eye);
+        }
         const GPUCullParams p = paramsFor(cam, CULL_FLAG_FRUSTUM);
         const glm::mat4& vp   = cam.getViewProjection();
-        const glm::dvec4 plane(cam.getFrustumPlanes()[size_t(rng.next() * 4.0f)]);
+        const glm::dvec4 plane(cam.getFrustumPlanes()[side]);
         const glm::dvec3 n(plane);
 
         const glm::dvec3 a = unit(), b = glm::normalize(glm::cross(a, unit())), c = glm::cross(a, b);
@@ -277,9 +291,8 @@ Adversarial adversarial(Placement placement, double distance, double jitter) {
         const double radius = rng.range(0.02f, 0.52f);
         const glm::dmat3 linear(a * scale, b * scale, c * scale);
 
-        const double depth = placement == Placement::FarCamera ? distance * rng.range(0.9f, 1.1f)
-                                                              : 0.5 + 30.0 * rng.next() * rng.next();
-        glm::dvec3 centre  = eye + glm::dvec3(cam.getFront()) * depth;
+        const double depth = 0.5 + 30.0 * rng.next() * rng.next();
+        glm::dvec3 centre  = placement == Placement::FarCamera ? target : eye + glm::dvec3(cam.getFront()) * depth;
         const double gap   = radius * scale * (1.0 + 1e-4 * rng.range(-1, 1)) + jitter * distance * rng.range(-1, 1) * rng.next();
         centre -= n * (glm::dot(n, centre) + plane.w + gap);
 

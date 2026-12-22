@@ -17,7 +17,9 @@
 // rounding of the float evaluation.  That inflation is relative to the radius,
 // while the rounding of the centre (and of the raster path's vertices) is
 // relative to the coordinates, so the radius also grows by CULL_ROUNDING times
-// the sum of the absolute values of the terms of model * (c, 1).
+// the sum of the absolute values of the terms of model * (c, 1).  The coefficient
+// is empirical, and the rounding of the camera translation (below 1e-3 px) is not
+// covered.
 //
 // cullSphere() tests, in this order and each only when its CULL_FLAG_* is set:
 //   1 CULL_REASON_FRUSTUM : any of the 5 planes (left, right, bottom, top,
