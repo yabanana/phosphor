@@ -17,6 +17,7 @@ M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le 
 | 28 | energia media di vetro con rivestimento, sheen, entrambi (atteso 1) | 1,045 · 1,095 · 1,136 | 1,000 · 1,000 · 1,000 |
 | 32 | viste che vedono il taglio di camera a 120, 240, 360, 480 | una su due | entrambe |
 | 42 | controllo richiesto e mai eseguito | uscita 0 | uscita 1, `SELF-CHECK … FAIL` |
+| 45 | frame su 32 in cui le storie AO e DI si azzerano, orologio dell'atmosfera in moto, scena ferma | 32 | 1 (il primo) |
 | 40, passo 1 | barriera unica per frame, 8 casi × 20 ripetizioni, con e senza validazione | senza barriera 13–20 sbagliate su 20 | 0 su 20 |
 
 ## Limiti
