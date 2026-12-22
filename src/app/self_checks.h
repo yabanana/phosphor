@@ -68,7 +68,7 @@ struct CheckedModules {
 /// What the checks of a submitted frame read beside its observation.  The flags are the frames on which the readbacks were
 /// requested while recording.
 struct CheckFrame {
-    bool scene = false, meshlets = false, rt = false, lobeGuide = false;
+    bool scene = false, rt = false, lobeGuide = false;
     bool reflections = false; // the reflection passes were recorded
     const GPUCullParams& cull;
     const float* motionSinCos;
@@ -91,8 +91,6 @@ public:
     [[nodiscard]] bool checkMeshlets(const FrameObservation& frame, const HistoryRegistry::View& history);
     /// The lighting checks of the frame that used `slot`, which has completed.
     [[nodiscard]] bool slotCompleted(u32 slot);
-    /// The RT geometry was rebuilt: the CPU oracle reads it again.
-    void rtGeometryReloaded() { rtCheckerGeometry_ = ~u64{0}; }
 
     void fillReport(BenchReport& report) const;
     // The summary lines of the end of a run, between the report's own lines.

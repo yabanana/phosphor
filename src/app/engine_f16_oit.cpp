@@ -85,7 +85,7 @@ void Engine::initF16Oit() {
             std::fflush(stdout);
             exitCode_ = 1;
             running_ = false;
-            captureGuardFailed_ = true; // run() returns before the first frame (the F16 ticket 03 guard path)
+            startupRefused_ = true;
             return;
         }
     }

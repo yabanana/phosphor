@@ -1,6 +1,6 @@
 // F16 ticket 23: the opaque colour pyramid.  Maths of the shared header (levels, sizes, weights, taps, level 0), the reduce filter against
 // an independent transcription of the ticket's formula, the parameter words, the capture extent, the R20 presence accounting, the graph
-// shape (raw graph and through the real declaration), the capture-signal producers, the pyr-checker fixture and the launcher's acceptance
+// shape (raw graph and through the real declaration), the pyr-checker fixture and the launcher's acceptance
 // of the command lines.  Every number is typed from the ticket or the brief, never produced by the code under test.  No GPU.
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
@@ -678,20 +678,7 @@ TEST_CASE("F16 23: graph, the lane: the depth copy of 23b and the pyramid are in
     }
 }
 
-// --- g. producers --------------------------------------------------------------------------------------------------------------
-
-TEST_CASE("F16 23: capture-signal producers of 13, 14 and 15") {
-    for (u32 id : {13u, 14u, 15u}) {
-        CAPTURE(id);
-        CHECK(f16CaptureSignalHasProducer(id));
-    }
-    for (u32 id : {0u, 12u, 21u}) {
-        CAPTURE(id);
-        CHECK_FALSE(f16CaptureSignalHasProducer(id));
-    }
-}
-
-// --- h. bench ------------------------------------------------------------------------------------------------------------------
+// --- g. bench ------------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 23: pyr-checker is accepted, its variants are refused, and it is not one of the ten names") {
     CHECK(TransparencyValidation::validScenario("pyr-checker"));

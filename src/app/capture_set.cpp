@@ -1,7 +1,7 @@
 #include "app/capture_set.h"
 
+#include "core/capture_signals.h"
 #include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "core/log.h"
 #include "core/write_file.h"
 #include "platform/metal/direct_lighting_passes.h"
@@ -40,12 +40,6 @@ CaptureSet::CaptureSet(MetalContext& context, PipelineCache& pipelines, const La
     if (options.captureLinear.empty() && options.captureLinearSequence.empty()) return;
 
     const CaptureSignal signal = captureSignalTraits(options.captureLinearSignal).value();
-    if (options.captureLinearSignal >= CAPTURE_SIGNAL_OPAQUE && !f16CaptureSignalHasProducer(options.captureLinearSignal)) {
-        // Never a black or mislabelled file: the run exits 1 before the first frame.
-        LOG_ERROR("linear capture signal %s has no producer in this frame", signal.name.data());
-        refused_ = true;
-        return;
-    }
     LinearCapture::Config config;
     config.path = options.captureLinear;
     config.sequence = options.captureLinearSequence;

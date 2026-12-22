@@ -32,10 +32,6 @@ inline constexpr u32 OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH = 1;
 /// path) are already applied.  Each message names both options.
 [[nodiscard]] bool validateF16Options(const LaunchOptions& o, std::string& error);
 
-/// The ids 13-20 whose producer exists in this build (23b: 15; 23 adds 13 and 14, 38a 16-20).  An id without one still exits 1 before
-/// the first frame (the capture guard of the engine).
-[[nodiscard]] bool               f16CaptureSignalHasProducer(u32 id);
-
 /// Whether `--material-scenario` names a scenario of the transparency bench (ticket 04): the ten OIT rigs and their `/key=value`
 /// forms, and the `pyr-checker` fixture of ticket 23 (valid, not one of the ten rigs).  False for every scenario of another
 /// bench class.

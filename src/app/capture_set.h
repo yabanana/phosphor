@@ -67,9 +67,6 @@ public:
     CaptureSet(const CaptureSet&) = delete;
     CaptureSet& operator=(const CaptureSet&) = delete;
 
-    /// The linear signal asked for has no producer: the run must end before its first frame.
-    [[nodiscard]] bool refused() const { return refused_; }
-
     void loadScene(const GpuScene& scene, const SceneStore& store, const MetalTextureManager& textures);
     /// Sizes the linear readback before the first measured frame.
     void reserveLinear(u32 width, u32 height);
@@ -123,8 +120,6 @@ private:
     rg::BufferRef  pngReadbackRef_;
     rg::TextureRef pngSourceRef_;
     bool pngDue_ = false;
-    bool pngTaken_ = false;
-    bool refused_ = false;
-};
+    bool pngTaken_ = false;};
 
 } // namespace phosphor

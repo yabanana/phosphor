@@ -135,7 +135,7 @@ void buildChain(Chain& s, Shape shape, bool declareCapture, bool linear) {
 
 } // namespace
 
-TEST_CASE("F16 38a: the guide capture signals, their selector and their producers") {
+TEST_CASE("F16 38a: the guide capture signals, their selector") {
     for (u32 id = 0; id <= 40; ++id) {
         CAPTURE(id);
         CHECK(isGuideCaptureSignal(id) == (id >= 16 && id <= 19));
@@ -153,11 +153,6 @@ TEST_CASE("F16 38a: the guide capture signals, their selector and their producer
         REQUIRE(signal.has_value());
         CHECK(signal->name == row.name);
         CHECK_FALSE(signal->scalar);
-        CHECK(f16CaptureSignalHasProducer(row.id));
-    }
-    for (u32 id : {0u, 12u, 21u}) {
-        CAPTURE(id);
-        CHECK_FALSE(f16CaptureSignalHasProducer(id));
     }
 }
 

@@ -405,11 +405,6 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
 
     captures_ = std::make_unique<CaptureSet>(*context_, *pipelines_, options_, *renderer_, rt_.get(), reflections_.get(),
                                              directLighting_.get());
-    if (captures_->refused()) {
-        exitCode_ = 1;
-        running_ = false;
-        captureGuardFailed_ = true;
-    }
     ecs_        = std::make_unique<ECS>();
     gpuScene_   = std::make_unique<GpuScene>();
     {
@@ -566,9 +561,8 @@ void Engine::run() {
         exitCode_ = r.passed ? 0 : 1;
         return;
     }
-    if (captureGuardFailed_) {
-        // F16 ticket 03: a capture signal without a producer (error logged and exit code 1 set at construction): no frame runs, no GPU
-        // time capture starts and no benchmark report or BENCH line is written.
+    if (startupRefused_) {
+        // The imageblock probe's graph was refused: no frame runs, and no benchmark report or BENCH line is written.
         return;
     }
     LOG_INFO("Entering main loop");
@@ -1162,7 +1156,6 @@ void Engine::switchTestBench(TestBenchType type) {
     context_->waitIdle();
     if (activeBench_) drainFrameReadbacks();
     if (rt_) rt_->clear();
-    checks_->rtGeometryReloaded();
     const Clock::time_point t1 = Clock::now();
 
     if (activeBench_) {
@@ -1555,7 +1548,6 @@ bool Engine::frame(float dt) {
             context_->waitIdle();
             drainFrameReadbacks();
             rt_->loadScene(*gpuScene_, *store_, *textures_);
-            checks_->rtGeometryReloaded();
         }
     }
     if (rtProxyTransition_ && !rtProxyTransition_->afterSync(*store_, rt_->geometry())) {
@@ -1879,14 +1871,29 @@ bool Engine::frame(float dt) {
                         ((!options_.materialScene.empty()||options_.corpusRig) && !(reflections_&&reflections_->ready()) && !options_.legacyEnvironment?16u:0u); // F15.3: --legacy-environment keeps the resolve on the hemisphere
         visibility_->prepareLighting(flags,shadows_->sunIndex(),environment.skyRadiance,environment.sunAngularRadius);
     }
-    const FrameObservation observation{frame.slot, frame.index, presentedFrames_, currentView_, viewCameraCut,
-                                       temporal.historyValid != 0, {temporal.jitter[0], temporal.jitter[1]}, renderWidth,
-                                       renderHeight};
+    const FrameObservation observation{.slot = frame.slot,
+                                       .index = frame.index,
+                                       .presented = presentedFrames_,
+                                       .view = currentView_,
+                                       .cameraCut = viewCameraCut,
+                                       .historyValid = temporal.historyValid != 0,
+                                       .jitter = {temporal.jitter[0], temporal.jitter[1]},
+                                       .width = renderWidth,
+                                       .height = renderHeight};
     // The exported reference declares an environment only for the scenes that have one of their own.
     const bool declaresEnvironment = atmosphere_ || !options_.materialScene.empty() || options_.corpusRig;
-    captures_->prepareFrame(observation, {constants, *camera_, camPos, unjittered, sceneTime_, sceneEpoch_, surfaceSignalEpoch_,
-                                          *activeBench_, *store_, lights_,
-                                          declaresEnvironment ? declaredEnvironment(atmosphere_.get(), options_) : GiEnvironment{}});
+    captures_->prepareFrame(observation,
+                            {.constants = constants,
+                             .camera = *camera_,
+                             .eye = camPos,
+                             .unjitteredViewProjection = unjittered,
+                             .time = sceneTime_,
+                             .sceneEpoch = sceneEpoch_,
+                             .signalEpoch = surfaceSignalEpoch_,
+                             .bench = *activeBench_,
+                             .store = *store_,
+                             .lights = lights_,
+                             .environment = declaresEnvironment ? declaredEnvironment(atmosphere_.get(), options_) : GiEnvironment{}});
     if (!visibility_ && renderer_->usingFallback())
         recorder_.frameFlags |= FrameFallbackDraw;
     const Clock::time_point s4 = Clock::now();
@@ -2028,8 +2035,12 @@ bool Engine::frame(float dt) {
         if (wholeUpload != WholeUploadNone && ss.fullUploadFrames.size() < ss.fullUploadFrames.capacity())
             ss.fullUploadFrames.push_back({recorder_.frameCount(), wholeUpload});
     }
-    const CheckFrame check{checkScene, meshletCheckFrame, rtCheckFrame, lobeGuideCheckFrame, graphKey_.reflectionReady,
-                           cullParams_, motionSinCos_.data()};
+    const CheckFrame check{.scene = checkScene,
+                           .rt = rtCheckFrame,
+                           .lobeGuide = lobeGuideCheckFrame,
+                           .reflections = graphKey_.reflectionReady,
+                           .cull = cullParams_,
+                           .motionSinCos = motionSinCos_.data()};
     if (!checks_->submitted(observation, check)) exitCode_ = 1;
     if (post_)
         post_->finishFrame(&unjittered[0][0]);
