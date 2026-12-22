@@ -117,6 +117,21 @@ TEST_CASE("rf.62.watcher_sees_subdirectories") {
     CHECK_FALSE(w.poll());
 }
 
+TEST_CASE("FileWatcher: an unreadable subdirectory is no change") {
+    TempDir d;
+    fs::create_directories(d.path / "sub");
+    writeFile(d.path / "a.metal", "1");
+    writeFile(d.path / "sub" / "b.metal", "1");
+    FileWatcher w(d.str(), {".metal"});
+    CHECK_FALSE(w.poll());
+
+    fs::permissions(d.path / "sub", fs::perms::none);
+    CHECK_FALSE(w.poll());
+    CHECK(w.changed().empty());
+    fs::permissions(d.path / "sub", fs::perms::owner_all);
+    CHECK_FALSE(w.poll());
+}
+
 TEST_CASE("FileWatcher: missing directory") {
     TempDir d(false); // not created
     FileWatcher w(d.str(), {".metal"});

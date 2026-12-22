@@ -116,7 +116,7 @@ set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact -fmetal-math-mode=safe -DPH
 # F16 ticket 38b2: the exact-decal module takes the exact module's maths mode (it refuses to compile without it).
 set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals -fmetal-math-mode=safe)
 set(PHOSPHOR_AIR_FILES)
-# The same modules, in link order, with their extra flags: the table ShaderReloader rebuilds from.
+# The same modules, in link order, with their flags: the table ShaderReloader rebuilds from.
 set(PHOSPHOR_SHADER_MODULE_ROWS "")
 foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     get_filename_component(name ${shader} NAME_WE)
@@ -132,7 +132,7 @@ foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     )
     list(APPEND PHOSPHOR_AIR_FILES ${air})
     set(flags "")
-    foreach(flag IN LISTS PHOSPHOR_METAL_EXTRA_FLAGS_${name})
+    foreach(flag IN LISTS PHOSPHOR_METAL_FLAGS PHOSPHOR_METAL_EXTRA_FLAGS_${name})
         string(APPEND flags "\"${flag}\", ")
     endforeach()
     string(APPEND PHOSPHOR_SHADER_MODULE_ROWS "{\"${name}\", {${flags}}},\n")
@@ -299,11 +299,7 @@ if(PHOSPHOR_TRACY)
 endif()
 target_compile_options(phosphor PRIVATE ${PHOSPHOR_WARNINGS})
 add_dependencies(phosphor phosphor_shaders phosphor_probe_shaders)
-# F3.6 hot reload rebuilds the metallib with exactly these flags ('|'-joined:
-# a ';' would split the definition).
-string(REPLACE ";" "|" _phosphor_shader_flags "${PHOSPHOR_METAL_FLAGS}")
 target_compile_definitions(phosphor PRIVATE
-    "PHOSPHOR_SHADER_FLAGS=\"${_phosphor_shader_flags}\""
     "PHOSPHOR_SHADER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}/shaders\""
     "PHOSPHOR_SRC_DIR=\"${CMAKE_SOURCE_DIR}/src\""
 )

@@ -12,9 +12,6 @@
 #include <filesystem>
 #include <system_error>
 
-#ifndef PHOSPHOR_SHADER_FLAGS
-#define PHOSPHOR_SHADER_FLAGS ""
-#endif
 #ifndef PHOSPHOR_SRC_DIR
 #define PHOSPHOR_SRC_DIR ""
 #endif
@@ -33,30 +30,14 @@ struct ShaderModule {
     std::vector<std::string> flags;
 };
 
-// cmake/App.cmake writes the rows; a build that did not run it (the Linux syntax check) has none.
+// cmake/App.cmake writes the rows; the syntax check does not run it.
 const std::vector<ShaderModule> kModules = {
-#if __has_include("shader_modules.inc")
+#ifndef PHOSPHOR_METAL_SYNTAX_CHECK
 #include "shader_modules.inc"
 #endif
 };
 
 } // namespace
-
-std::vector<std::string> ShaderReloader::compilerFlags() {
-    // CMake joins PHOSPHOR_METAL_FLAGS with '|' (a ';' would split the
-    // compile definition).
-    std::vector<std::string> flags;
-    const std::string all = PHOSPHOR_SHADER_FLAGS;
-    size_t start = 0;
-    while (start <= all.size() && !all.empty()) {
-        const size_t end = all.find('|', start);
-        const std::string flag = all.substr(start, end == std::string::npos ? std::string::npos : end - start);
-        if (!flag.empty()) flags.push_back(flag);
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    return flags;
-}
 
 bool ShaderReloader::buildLibrary(const std::string& shaderDir, const std::string& workDir,
                                   const std::string& metallib, std::string& log) {
@@ -67,8 +48,6 @@ bool ShaderReloader::buildLibrary(const std::string& shaderDir, const std::strin
         std::vector<std::string> argv = std::string(PHOSPHOR_METAL_TOOLCHAIN_DIR).empty() ?
             std::vector<std::string>{"xcrun", "-sdk", "macosx", "metal"} :
             std::vector<std::string>{std::string(PHOSPHOR_METAL_TOOLCHAIN_DIR)+"/usr/bin/metal"};
-        const std::vector<std::string> flags = compilerFlags();
-        argv.insert(argv.end(), flags.begin(), flags.end());
         argv.insert(argv.end(), module.flags.begin(), module.flags.end());
         argv.insert(argv.end(), {"-c", source, "-o", air});
         const ProcessResult r = runProcess(argv);
@@ -146,10 +125,6 @@ void ShaderReloader::threadMain() {
 
 void ShaderReloader::rebuild() {
     PH_ZONE("Shader reload");
-    if (kModules.empty()) {
-        LOG_ERROR("Shader hot reload: disabled, this build has no shader module table");
-        return;
-    }
     NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
     const auto start = std::chrono::steady_clock::now();
     const u32 build = builds_.load() + failures_.load() + 1;

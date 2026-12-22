@@ -27,7 +27,6 @@ bool FileWatcher::poll() {
 
     std::vector<FileState> now;
     for (const fs::recursive_directory_iterator end; it != end; it.increment(ec)) {
-        if (ec) break;
         std::error_code fe;
         if (!it->is_regular_file(fe) || fe) continue;
         const fs::path& p = it->path();
@@ -43,6 +42,8 @@ bool FileWatcher::poll() {
         s.mtime = static_cast<i64>(mt.time_since_epoch().count());
         now.push_back(std::move(s));
     }
+    // A failed increment ends the loop: the listing is partial, not a set of removed files.
+    if (ec) return false;
     std::sort(now.begin(), now.end(),
               [](const FileState& a, const FileState& b) { return a.name < b.name; });
 

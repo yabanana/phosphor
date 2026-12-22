@@ -41,8 +41,6 @@ public:
     [[nodiscard]] u32 builds() const { return builds_.load(); }
     [[nodiscard]] u32 failures() const { return failures_.load(); }
 
-    /// Compiler flags baked in by CMake (PHOSPHOR_SHADER_FLAGS).
-    [[nodiscard]] static std::vector<std::string> compilerFlags();
     /// Build the modules of `shaderDir` into `metallib` in `workDir`; false + `log` on error.
     static bool buildLibrary(const std::string& shaderDir, const std::string& workDir,
                              const std::string& metallib, std::string& log);
