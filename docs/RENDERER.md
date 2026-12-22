@@ -154,7 +154,7 @@ MSL shaders can only be compiled on macOS; CI does that on a hosted Mac.
 | Direct lighting and shadows | `--lighting clustered\|brute\|restir`, `--shadows csm\|rt` | [Shadows](implementation/F10-CONTRACT.md), [ReSTIR DI](implementation/F11-CONTRACT.md) |
 | Global illumination | `--gi ddgi\|cache\|restir` | [GI status](implementation/F12-STATUS-2026-10-07.md) |
 | Reflections and ambient occlusion | `--reflections rt\|ssr\|probes`, `--ao rtao\|gtao` | [Reflections and denoising](implementation/F13-CONTRACT.md) |
-| Lighting reconstruction | `--lighting-denoise custom\|metalfx` | [Native admission and HDR](implementation/F13-RADIOMETRY-POLICY.md) |
+| Lighting reconstruction | `--lighting-denoise custom` | [Reflections and denoising](implementation/F13-CONTRACT.md) |
 | Atmosphere | `--atmosphere on`, `--fog on`, `--clouds on`, `--start-hour H`, `--day-length S` | [Atmosphere and clouds](implementation/F14-CONTRACT.md) |
 
 These paths use the visibility renderer. Use `--rt on` for hardware ray tracing.

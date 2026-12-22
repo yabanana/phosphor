@@ -288,7 +288,7 @@ const char* const KERNEL_HEAD =
     "uint2gid[[thread_position_in_grid]]){"; // F16 ticket 17: the depth and fog slots of the control
 const char* const KERNEL_REACTIVE =
     "if((params.flags&TRANSPARENCY_PARAM_REACTIVE)!=0u&&gid.x<reactiveOut.get_width()&&gid.y<reactiveOut.get_height()){"
-    "reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r,t,params.reactiveLimit,false),0.0f,0.0f,0.0f),gid);}";
+    "reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r,t,params.reactiveLimit),0.0f,0.0f,0.0f),gid);}";
 const char* const KERNEL_IDENTITY = "if(oitCompositeIdentity(r,g,b,t))return;";
 
 bool compositeKernelOk(const std::string& code) {
@@ -352,20 +352,15 @@ bool visibilityReactiveOk(const std::string& header) {
 
 TEST_CASE("F16 20a M1: the reactive rule under blended coverage (shared C++ / MSL)") {
     const float limit = TRANSPARENCY_REACTIVE_LIMIT;
-    // The MetalFX temporal scaler: max(existing, min(1 - T, 0.9)); T of pane-room's panes in half precision: A 0.5, B half(0.2), A over B.
-    CHECK(oitReactiveValue(0.0f, 0.5f, limit, false) == 0.5f);
-    CHECK(oitReactiveValue(0.0f, 0.199951171875f, limit, false) == 0.800048828125f);
-    CHECK(oitReactiveValue(0.0f, 0.0999755859375f, limit, false) == 0.9f);
-    CHECK(oitReactiveValue(0.75f, 0.5f, limit, false) == 0.75f);
-    CHECK(oitReactiveValue(1.0f, 0.5f, limit, false) == 1.0f);
-    CHECK(oitReactiveValue(0.25f, 1.0f, limit, false) == 0.25f);
+    // max(existing, min(1 - T, 0.9)); T of pane-room's panes in half precision: A 0.5, B half(0.2), A over B.
+    CHECK(oitReactiveValue(0.0f, 0.5f, limit) == 0.5f);
+    CHECK(oitReactiveValue(0.0f, 0.199951171875f, limit) == 0.800048828125f);
+    CHECK(oitReactiveValue(0.0f, 0.0999755859375f, limit) == 0.9f);
+    CHECK(oitReactiveValue(0.75f, 0.5f, limit) == 0.75f);
+    CHECK(oitReactiveValue(1.0f, 0.5f, limit) == 1.0f);
+    CHECK(oitReactiveValue(0.25f, 1.0f, limit) == 0.25f);
     // Ticket 03's reactive-limit-1: min(1 - T, 1).
-    CHECK(oitReactiveValue(0.0f, 0.0999755859375f, 1.0f, false) == 0.9000244140625f);
-    // The MetalFX temporal denoised scaler (owner item B3): 1 wherever 1 - T > 0, else `existing`.
-    CHECK(oitReactiveValue(0.0f, 0.5f, 1.0f, true) == 1.0f);
-    CHECK(oitReactiveValue(0.0f, 0.99951171875f, 1.0f, true) == 1.0f);
-    CHECK(oitReactiveValue(0.75f, 1.0f, 1.0f, true) == 0.75f);
-    CHECK(oitReactiveValue(0.0f, 1.0f, 1.0f, true) == 0.0f);
+    CHECK(oitReactiveValue(0.0f, 0.0999755859375f, 1.0f) == 0.9000244140625f);
     // The product the resolve stores for A over B (09a's oitResolveStep in float of the rows' half transmittances) is exact.
     CHECK(oitResolveStep(oitResolveStep(oitResolveBegin(), 0.0f, 0.0f, 0.0f, 0.5f), 0.0f, 0.0f, 0.0f, 0.199951171875f).t == 0.0999755859375f);
 }

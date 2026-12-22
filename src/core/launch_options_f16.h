@@ -29,8 +29,8 @@ inline constexpr u32 OPAQUE_DEPTH_CORRUPT_NONE          = 0;
 inline constexpr u32 OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH = 1;
 
 /// Every "refused when" row of the ticket's option table and every capture-signal refusal, on the fully parsed options.  Runs last in
-/// `parseLaunchOptions`, so the launcher's implications (`--upscaler`, `--fog`, `--lighting-denoise metalfx` force the visibility
-/// path) are already applied.  Each message names both options.
+/// `parseLaunchOptions`, so the launcher's implications (`--upscaler` and `--fog` force the visibility path) are already applied.
+/// Each message names both options.
 [[nodiscard]] bool validateF16Options(const LaunchOptions& o, std::string& error);
 
 /// Capture-signal ids 13-20 by name (`opaque`, `opaque-pyramid`, `opaque-depth`, `guide-albedo`, `guide-normal`, `guide-material`,

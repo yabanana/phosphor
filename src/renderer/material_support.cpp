@@ -189,7 +189,6 @@ const MaterialSupportTable& currentSupportTable() {
             "no_decals_on_blended_surfaces;"
             "no_depth_or_motion_written;"
             "lit_blended_surfaces_not_under_metalfx_temporal;"
-            "metalfx_temporal_denoised_composited_with_reactive_1;"
             "runtime_blend_edit_held_until_pipelines_final_counted;"
             "legacy_forward_path_renders_opaque;"
             "csm_lookup_on_transparent_fragments_single_cascade_no_blend";
@@ -209,7 +208,6 @@ const MaterialSupportTable& currentSupportTable() {
             "liquid_thickness_from_one_scene_depth_lookup_exact_for_plane_parallel_layer;"
             "liquid_depth_lookup_at_own_pixel_not_refracted_texel;"
             "glass_opaque_to_ao_gi_fog_reflection_rays;"
-            "refused_with_metalfx_temporal_denoised;"
             "not_validated_under_metalfx_temporal;"
             "raster_transport_under_fog_measured_not_validated";
         t.dispersion.level = SupportLevel::Approximated;
