@@ -967,3 +967,15 @@ TEST_CASE("F16.46 CSM tap rule: the scene-level rule flags select the carry, key
     late.insert(late.find("history.begin(f.view"), scanCall);
     CHECK_FALSE(ordered(late));
 }
+
+TEST_CASE("rf.95a.pass_plan_per_mode") {
+    const SolarPassPlan off = solarPassPlan(ShadowTechnique::Off);
+    CHECK_FALSE(off.cascades);
+    CHECK_FALSE(off.visibility);
+    const SolarPassPlan cascaded = solarPassPlan(ShadowTechnique::Cascaded);
+    CHECK(cascaded.cascades);
+    CHECK(cascaded.visibility);
+    const SolarPassPlan rayTraced = solarPassPlan(ShadowTechnique::RayTraced);
+    CHECK_FALSE(rayTraced.cascades);
+    CHECK(rayTraced.visibility);
+}
