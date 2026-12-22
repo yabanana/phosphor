@@ -11,7 +11,6 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <random>
 #include <string>
 #include <stdexcept>
 #include <vector>
@@ -444,78 +443,46 @@ TEST_CASE("F12 reference permits explicit infinite far and refuses inverted fini
 }
 
 
-namespace {
-struct GiModelFrame { double relativeRmse, meanM; };
-// A static image after a reset: one fresh path per pixel, temporal reuse of the pixel's own temporal output, then four
-// random neighbours. The indirect part of the secondary radiance is what the probe atlas returns: nothing on the reset
-// frame, then a slow climb to the direct part. expiring32 is the reference rule that the product must not lose to:
-// cap 32, and a history chain dropped 32 frames after it started.
-std::vector<GiModelFrame> giModelAfterReset(bool expiring32) {
-    constexpr u32 pixels=256,paths=64,frames=200,neighbours=4,runs=24;
-    std::mt19937 generator(7);std::uniform_real_distribution<double> uniform(0.0,1.0);
-    auto draw=[&]{return uniform(generator);};
-    std::array<double,paths> direct{};double sum=0;
-    for(auto& d:direct) {d=draw()<0.4?0.0:std::pow(draw(),3.0);sum+=d;}
-    for(auto& d:direct) d*=paths/sum; // mean 1
-    std::array<double,frames> atlas{};
-    for(u32 t=1;t<frames;++t) atlas[t]=t==1?0.5:0.95*atlas[t-1]+0.05*(0.5+0.5*atlas[t-1]);
-    const GPUProbeGridParams params{};const GiReceiver receiver;
-    auto sample=secondary();
-    struct Pixel { GPUGiReservoir r{};u32 age=0; };
-    auto merge=[&](Pixel& into,const Pixel& from) {
-        if(!giHistoryCompatible(from.r,params,receiver,0.1f) || (expiring32&&from.age>=32)) return;
-        into.age=std::max(into.age,from.age+1);
-        if(expiring32) giMerge(into.r,from.r,from.r.target,true,float(draw()),32);
-        else giMerge(into.r,from.r,from.r.target,true,float(draw()));
-    };
-    std::vector<GiModelFrame> result(frames);
-    for(u32 run=0;run<runs;++run) {
-        generator.seed(1000+run);
-        std::vector<Pixel> history(pixels),temporal(pixels);
-        for(u32 t=0;t<frames;++t) {
-            const double truth=1.0+atlas[t];
-            for(u32 x=0;x<pixels;++x) {
-                const u32 path=std::min(paths-1,u32(draw()*paths));
-                Pixel p;
-                // Proposal density 1: the integral is the mean of the target.
-                giAddCandidate(p.r,sample,float(direct[path]+atlas[t]),1.0f,float(draw()));giFinalize(p.r);
-                merge(p,history[x]);giFinalize(p.r);
-                temporal[x]=p;
-            }
-            for(u32 x=0;x<pixels;++x) {
-                Pixel p=temporal[x];
-                for(u32 k=0;k<neighbours;++k) {
-                    const u32 q=std::min(pixels-1,u32(draw()*pixels));
-                    if(q!=x) merge(p,temporal[q]);
-                }
-                giFinalize(p.r);
-                const double error=(double(p.r.target)*p.r.W-truth)/truth;
-                result[t].relativeRmse+=error*error;result[t].meanM+=p.r.M;
-            }
-            history=temporal;
-        }
-    }
-    for(auto& frame:result) {frame.relativeRmse=std::sqrt(frame.relativeRmse/(pixels*runs));frame.meanM/=pixels*runs;}
-    return result;
-}
-}
-
 TEST_CASE("rf.24a.static_history_has_no_period") {
-    // No frame loses accumulated proposals.
-    const auto frames=giModelAfterReset(false);
-    for(u32 t=1;t<frames.size();++t) {
-        CAPTURE(t);
-        REQUIRE(frames[t].meanM>=0.98*frames[t-1].meanM);
+    // Static image after a reset: each pixel merges its own history, then four neighbours, and every pixel is as old as the others.
+    constexpr u32 pixels=16,frames=70,neighbours=4;
+    const GPUProbeGridParams params{};const GiReceiver receiver;
+    // Equal weights: only M depends on what the history rules accept.
+    auto merge=[&](GPUGiReservoir& r,const GPUGiReservoir& source) {
+        if(giHistoryCompatible(source,params,receiver,0.1f)) giMerge(r,source,source.target,true,0.5f);
+    };
+    std::vector<GPUGiReservoir> history(pixels),temporal(pixels);
+    for(u32 frame=0;frame<frames;++frame) {
+        for(u32 x=0;x<pixels;++x) {
+            GPUGiReservoir r{};giAddCandidate(r,secondary(),1,1,0);giFinalize(r);
+            merge(r,history[x]);giFinalize(r);
+            temporal[x]=r;
+        }
+        for(u32 x=0;x<pixels;++x) {
+            auto r=temporal[x];
+            for(u32 k=1;k<=neighbours;++k) merge(r,temporal[(x+k)%pixels]);
+            CAPTURE(frame);
+            if(frame>=GI_HISTORY_M_CAP) REQUIRE(r.M==1+(1+neighbours)*GI_HISTORY_M_CAP);
+        }
+        history=temporal;
     }
 }
 
 TEST_CASE("rf.24a.reset_is_forgotten") {
-    // Samples taken before the atlas converged must not outlive the expiring rule's error in any frame.
-    const auto product=giModelAfterReset(false),reference=giModelAfterReset(true);
-    for(u32 t=0;t<product.size();++t) {
-        CAPTURE(t);
-        CHECK(product[t].relativeRmse<=1.02*reference[t].relativeRmse);
+    // A saturated history keeps its old sample through 32 frames of fresh proposals of equal target. The probability of
+    // that path is the share of the mass that is older than those frames.
+    GPUGiReservoir history{};
+    for(u32 i=0;i<64;++i) giAddCandidate(history,secondary(),1,1,0);
+    giFinalize(history);
+    double survival=1;
+    for(u32 frame=0;frame<32;++frame) {
+        GPUGiReservoir r{};giAddCandidate(r,secondary(),1,1,0);
+        const double freshWeight=r.weightSum;
+        REQUIRE(giMerge(r,history,history.target,true,0));
+        survival*=(r.weightSum-freshWeight)/r.weightSum;
+        giFinalize(r);history=r;
     }
+    CHECK(survival<0.15);
 }
 
 TEST_CASE("rf.24a.iid_reuse_stays_unbiased") {

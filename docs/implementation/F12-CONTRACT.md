@@ -187,8 +187,8 @@ deformation Jacobian is invented. Each shift re-traces RT_MASK_INDIRECT with
 any-hit alphaLOD0 and WORLD W&B endpoint bias. Temporal reprojection uses the
 existing current->previous PIXEL motion; stored source WORLD point/normal
 reject disocclusion. Four adjacent spatial neighbors use distinct IO buffers.
-History age <32, history M contribution <=32, normal cosine0.95 and spacing-
-relative position tolerances are declared experimental. ViewRevision is the
+The history M cap (GI_HISTORY_M_CAP), normal cosine0.95 and spacing-relative
+position tolerances are declared experimental. ViewRevision is the
 per-view signal epoch; root must not share previous reservoirs across views.
 
 Basic reuse weight = target_receiver(y)*W_source*M_source;
@@ -292,7 +292,8 @@ frame the share of mass older than k frames is at most (16/17)^k. An age limit
 expires every pixel of a static image together, because a reset starts them
 together. The cap is half the former 32 because a reservoir never re-evaluates
 its secondary radiance, and samples taken before the probes converge must be
-forgotten (test rf.24a.reset_is_forgotten). No expiry may depend on which
+forgotten: after 32 frames the older share is below 15%
+(rf.24a.reset_is_forgotten). No expiry may depend on which
 endpoint won, which biases even same-receiver IID reuse
 (rf.24a.iid_reuse_stays_unbiased). This does not remove the separately
 documented GI bias from differing visibility/support domains.
