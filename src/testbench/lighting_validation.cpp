@@ -77,37 +77,12 @@ EntityID LightingValidation::directional(ECS& ecs, glm::vec3 towardLight, float 
 
 void LightingValidation::room(ECS& ecs) {
     // 4x4x4 box, front (+Z) open. All five walls have inward normals.
-    const bool polar = scenario_.starts_with("polar-panel");
-    const glm::vec3 white(0.73f), black(0.0f);
-    const glm::vec3 side = polar ? black : white;
-    const glm::vec3 red = polar ? black : glm::vec3(0.65f, 0.05f, 0.05f);
-    const glm::vec3 green = polar ? black : glm::vec3(0.12f, 0.45f, 0.15f);
-    mesh(ecs, plane_, {0, 0, 0}, {4, 1, 4}, identity, side);
-    mesh(ecs, plane_, {0, 4, 0}, {4, 1, 4}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), side);
+    const glm::vec3 white(0.73f), red(0.65f, 0.05f, 0.05f), green(0.12f, 0.45f, 0.15f);
+    mesh(ecs, plane_, {0, 0, 0}, {4, 1, 4}, identity, white);
+    mesh(ecs, plane_, {0, 4, 0}, {4, 1, 4}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), white);
     mesh(ecs, plane_, {0, 2, -2}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), white);
     mesh(ecs, plane_, {-2, 2, 0}, {4, 1, 4}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1)), red);
     mesh(ecs, plane_, {2, 2, 0}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1)), green);
-    if (polar) {
-        // Only the back wall and the panel reflect: the lit panel is the back wall's only source of light.
-        // The panel covers 9 degrees of half-angle along +Z from the box centre; the spot between them
-        // lights all of it.
-        const float width = 2 * 2.0f * std::tan(glm::radians(9.0f));
-        mesh(ecs, plane_, {0, 2, 2}, {width, 1, width}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), white);
-        const EntityID spot = ecs.createEntity(); entities_.push_back(spot);
-        TransformComponent transform;
-        transform.position = {0, 2, 1}; transform.rotation = orientLight({0, 0, -1}); transform.updateMatrix();
-        ecs.addComponent(spot, std::move(transform));
-        LightComponent light;
-        light.type = LightType::Spot; light.intensity = 10;
-        light.innerConeAngle = glm::radians(30.0f); light.outerConeAngle = glm::radians(35.0f);
-        ecs.addComponent(spot, std::move(light));
-        const glm::quat turn = polarTurn(scenario_);
-        for (const EntityID e : entities_) {
-            const auto& placed = ecs.getComponent<TransformComponent>(e);
-            move(ecs, e, turn * placed.position, turn * placed.rotation);
-        }
-        return;
-    }
     const bool thin = scenario_ == "thin-walls";
     if (thin) {
         // CLOSED 10mm wall; actual separate faces, not a doubled zero-thickness
@@ -129,6 +104,36 @@ void LightingValidation::room(ECS& ecs) {
     // would double count the light in F11/F12 and invalidate a GI reference.
     if (scenario_ == "disocclusion")
         mover_ = mesh(ecs, cube_, {0, 1.8f, 1.1f}, {1.7f, 3.4f, 0.08f}, identity, glm::vec3(0.6f), {}, false);
+}
+
+void LightingValidation::polarPanel(ECS& ecs) {
+    const std::pair<glm::vec3, glm::quat> blackWalls[] = {
+        {{0, 0, 0}, identity},
+        {{0, 4, 0}, glm::angleAxis(pi, glm::vec3(0, 0, 1))},
+        {{-2, 2, 0}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1))},
+        {{2, 2, 0}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1))}};
+    for (const auto& [position, rotation] : blackWalls)
+        mesh(ecs, plane_, position, {4, 1, 4}, rotation, glm::vec3(0.0f));
+    // Only the back wall and the panel reflect: the lit panel is the back wall's only source of light.
+    // The panel covers 9 degrees of half-angle along +Z from the box centre; the spot between them
+    // lights all of it.
+    const glm::vec3 white(0.73f);
+    mesh(ecs, plane_, {0, 2, -2}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), white);
+    const float width = 2 * 2.0f * std::tan(glm::radians(9.0f));
+    mesh(ecs, plane_, {0, 2, 2}, {width, 1, width}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), white);
+    const EntityID spot = ecs.createEntity(); entities_.push_back(spot);
+    TransformComponent transform;
+    transform.position = {0, 2, 1}; transform.rotation = orientLight({0, 0, -1}); transform.updateMatrix();
+    ecs.addComponent(spot, std::move(transform));
+    LightComponent light;
+    light.type = LightType::Spot; light.intensity = 10;
+    light.innerConeAngle = glm::radians(30.0f); light.outerConeAngle = glm::radians(35.0f);
+    ecs.addComponent(spot, std::move(light));
+    const glm::quat turn = polarTurn(scenario_);
+    for (const EntityID e : entities_) {
+        const auto& placed = ecs.getComponent<TransformComponent>(e);
+        move(ecs, e, turn * placed.position, turn * placed.rotation);
+    }
 }
 
 void LightingValidation::exterior(ECS& ecs) {
@@ -189,8 +194,8 @@ void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     plane_ = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
     cube_ = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
     time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
-    if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" || scenario_ == "disocclusion" || scenario_ == "emissive-step" ||
-        scenario_.starts_with("polar-panel")) room(ecs);
+    if (scenario_.starts_with("polar-panel")) polarPanel(ecs);
+    else if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" || scenario_ == "disocclusion" || scenario_ == "emissive-step") room(ecs);
     else exterior(ecs);
     if (scenario_ == "alpha-mip-shadow") {
         std::vector<u8> rgba(size_t(AlphaTextureSide) * AlphaTextureSide * 4, 255);
