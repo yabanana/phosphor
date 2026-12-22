@@ -53,10 +53,12 @@ template <class F> Sides integrate(F f) {
     return {hemisphere(0), hemisphere(-1)};
 }
 
-// A thin-walled material: transmission t, thin subsurface weight w, the dielectric of ior / specular, a film, a sheen.
+// A thin-walled material: transmission t, thin subsurface weight w, the dielectric of ior / specular, a film, a sheen, a coat.
 struct Material {
-    float t = 0, w = 0, ior = 1.5f, specular = 1.0f, film = 0.0f, sheen = 0.0f;
+    float t = 0, w = 0, ior = 1.5f, specular = 1.0f, film = 0.0f, sheen = 0.0f, coat = 0.0f;
 };
+constexpr float kCoatRoughness = 0.3f;
+const float3 kNc(0.28f, 0.0f, 0.96f); // the coat normal differs from the base normal
 
 BsdfDielectricSpec specOf(const Material& m) { return bsdfSpecularParams(m.ior, m.specular, kWhite); }
 BsdfIrid iridOf(const Material& m) {
@@ -67,28 +69,26 @@ BsdfIrid iridOf(const Material& m) {
 }
 constexpr float kSheenRoughness = 0.5f;
 
-// One delta light through the functions and the composition shadeSurface uses.
-float3 resolveAt(const Material& m, float3 L) {
-    const BsdfDielectricSpec spec = specOf(m);
-    const BsdfIrid irid = iridOf(m);
-    const BsdfThin thin{m.w, kWhite};
-    const bool sheenOn = m.sheen > 0;
-    const SheenParams sheen{float3(m.sheen), kSheenRoughness};
-    const bool glassBack = m.t > 0 && L.z < 0;
-    float3 sum(0.0f);
-    if (m.w > 0 && (m.ior != 1.5f || m.specular != 1.0f || sheenOn || bsdfIridActive(irid))) {
-        sum = thinLayerLight(kN, kV, L, kWhite, 0, kRoughness, spec, thin, false, BsdfAniso{}, irid, sheenOn, sheen, SheenTable, 1 - m.t);
-    } else if (m.w > 0) {
-        sum = evaluateLightThin(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, thin, 1 - m.t);
-    } else if (!glassBack) {
-        sum = evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, irid, 1 - m.t);
-        if (sheenOn) sum = sheenLayerLight(sum, kN, kV, L, sheen, SheenTable);
-    }
-    if (glassBack) {
-        const float3 glass = bsdfThinGlassTransmitted(spec, m.t, 0, kWhite, kN, kV, L, bsdfAlpha(kRoughness));
-        sum += sheenOn ? glass * bsdfSheenScaleBack(sheen.color, sheen.roughness, kV.z, SheenTable) : glass;
-    }
-    return sum;
+// One light through the resolve: thinSurfaceLight, and for an opaque front (w 0) the material under the sheen and the coat.
+float3 resolveAt(const Material& m, float3 L, float sunRadius = 0.0f) {
+    ThinSurface s{};
+    s.albedo = kWhite;
+    s.roughness = kRoughness;
+    s.spec = specOf(m);
+    s.specExt = m.ior != 1.5f || m.specular != 1.0f;
+    s.thinOn = m.w > 0;
+    s.thin = {m.w, kWhite};
+    s.thinWalledGlass = m.t > 0;
+    s.transmission = m.t;
+    s.irid = iridOf(m);
+    s.sheenOn = m.sheen > 0;
+    s.sheen = {float3(m.sheen), kSheenRoughness};
+    s.coatOn = m.coat > 0;
+    s.coat = {m.coat, kCoatRoughness, kNc};
+    if (s.thinOn || (s.thinWalledGlass && L.z < 0)) return thinSurfaceLight(s, kN, kV, L, sunRadius, SheenTable);
+    float3 front = evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, s.spec, s.irid, 1 - m.t);
+    if (s.sheenOn) front = sheenLayerLight(front, kN, kV, L, s.sheen, SheenTable);
+    return front * coatAttenuation(s.coat, kV) + coatLobeLight(kV, L, s.coat);
 }
 
 // The same light and material through ReSTIR DI.
@@ -114,6 +114,10 @@ float3 diAt(const Material& m, float3 L) {
     lobe.sheen = m.sheen > 0;
     lobe.sheenColor = float3(m.sheen);
     lobe.sheenRoughness = kSheenRoughness;
+    lobe.coat = m.coat > 0;
+    lobe.coatFactor = m.coat;
+    lobe.coatRoughness = kCoatRoughness;
+    lobe.coatNormal = kNc;
     DISample light{};
     light.wi = L;
     light.radiance = kWhite;
@@ -128,15 +132,18 @@ TEST_CASE("RF 06 energy table: reflected plus transmitted energy of the resolve 
     const struct {
         float t, w;
         double total;
+        float sheen = 0;
     } rows[] = {
         {0, 0, 0.9981},   {0, 0.5f, 0.9447},    {0, 1, 0.8914},
         {0.5f, 0, 0.9414}, {0.5f, 0.5f, 0.9148}, {0.5f, 1, 0.8881},
         {1, 0, 0.8848},    {1, 0.5f, 0.8848},    {1, 1, 0.8848},
+        {1, 0, 0.3539, 1},
     };
     for (const auto& row : rows) {
         CAPTURE(row.t);
         CAPTURE(row.w);
-        const Material m{row.t, row.w};
+        CAPTURE(row.sheen);
+        const Material m{row.t, row.w, 1.5f, 1.0f, 0.0f, row.sheen};
         CHECK(std::abs(integrate([&](float3 L) { return resolveAt(m, L); }).total() - row.total) <= 0.001);
     }
 }
@@ -159,7 +166,8 @@ TEST_CASE("RF 28 layers above transmission: coated or sheened clear glass in a u
 }
 
 TEST_CASE("RF 06 di equals resolve: ReSTIR DI and the resolve on the same light and material") {
-    const Material lobes[] = {{}, {0, 0, 2.4f}, {0, 0, 1.5f, 0.0f}, {0, 0, 1.5f, 1.0f, 400.0f}, {0, 0, 1.5f, 1.0f, 0.0f, 1.0f}};
+    const Material lobes[] = {{}, {0, 0, 2.4f}, {0, 0, 1.5f, 0.0f}, {0, 0, 1.5f, 1.0f, 400.0f}, {0, 0, 1.5f, 1.0f, 0.0f, 1.0f},
+                              {0, 0, 1.5f, 1.0f, 0.0f, 0.0f, 0.8f}, {0, 0, 1.5f, 1.0f, 0.0f, 1.0f, 0.8f}};
     for (Material m : lobes)
         for (float t : {0.0f, 0.5f, 1.0f})
             for (float w : {0.0f, 0.5f, 1.0f}) {
@@ -169,6 +177,7 @@ TEST_CASE("RF 06 di equals resolve: ReSTIR DI and the resolve on the same light 
                 CAPTURE(m.specular);
                 CAPTURE(m.film);
                 CAPTURE(m.sheen);
+                CAPTURE(m.coat);
                 CAPTURE(t);
                 CAPTURE(w);
                 float worst = 0;
@@ -182,4 +191,17 @@ TEST_CASE("RF 06 di equals resolve: ReSTIR DI and the resolve on the same light 
                     }
                 CHECK(worst <= 1e-5f);
             }
+}
+
+TEST_CASE("RF 28 sun disk: at a vanishing radius a thin material gets the delta light") {
+    for (float sheen : {0.0f, 1.0f}) {
+        const Material m{0.5f, 1.0f, 1.5f, 1.0f, 0.0f, sheen, 0.8f};
+        CAPTURE(sheen);
+        for (float z : {0.8f, 0.3f, -0.3f, -0.8f}) {
+            CAPTURE(z);
+            const float3 L(0.0f, std::sqrt(1 - z * z), z);
+            const float3 d = resolveAt(m, L, 1e-4f) - resolveAt(m, L);
+            CHECK(std::max({std::abs(d.x), std::abs(d.y), std::abs(d.z)}) <= 1e-5f);
+        }
+    }
 }
