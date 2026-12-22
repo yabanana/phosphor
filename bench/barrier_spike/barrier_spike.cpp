@@ -253,9 +253,9 @@ struct Rig {
     std::vector<NS::Object*> temps;                    // released after the run
     std::map<std::string, NS::Object*> pipelines;
     u64 eventValue = 0;
-    std::mutex feedbackMutex;                          // guards gpuError and gpuMs
+    std::mutex feedbackMutex;                          // guards gpuError, gpuStart and gpuEnd
     std::string gpuError;
-    double gpuMs = 0.0;
+    double gpuStart = 0.0, gpuEnd = 0.0;               // first start and last end since the last run
     std::atomic<u32> feedbacks{0};
     u32 commits = 0;
 
@@ -370,6 +370,7 @@ struct Rig {
         d->setMeshFunctionDescriptor(m);
         d->setFragmentFunctionDescriptor(f);
         d->setMaxTotalThreadsPerObjectThreadgroup(256);
+        d->setMaxTotalThreadsPerMeshThreadgroup(256);
         d->setPayloadMemoryLength(sizeof(u32));
         d->setMaxTotalThreadgroupsPerMeshGrid(1);
         d->colorAttachments()->object(0)->setPixelFormat(MTL::PixelFormatR8Unorm);
@@ -455,7 +456,9 @@ struct Rig {
         opts->addFeedbackHandler([this](MTL4::CommitFeedback* fb) {
             std::lock_guard lock(feedbackMutex);
             if (fb->error()) gpuError = fb->error()->localizedDescription()->utf8String();
-            gpuMs += (fb->GPUEndTime() - fb->GPUStartTime()) * 1000.0;
+            // Commits overlap on the GPU: adding their durations would count that time twice.
+            gpuStart = gpuEnd == 0.0 ? fb->GPUStartTime() : std::min(gpuStart, fb->GPUStartTime());
+            gpuEnd   = std::max(gpuEnd, fb->GPUEndTime());
             ++feedbacks;
         });
         const MTL4::CommandBuffer* bufs[] = {cb};
@@ -469,8 +472,8 @@ struct Rig {
         cb->beginCommandBuffer(allocator);
     }
 
-    // Commits, waits, returns the GPU milliseconds of the commits since the last
-    // run (0 when feedback is missing).
+    // Commits, waits, returns the GPU milliseconds spanned by the commits since
+    // the last run (0 when feedback is missing).
     double run() {
         commit();
         queue->signalEvent(event, ++eventValue);
@@ -482,7 +485,7 @@ struct Rig {
         rs->release();
         rs = nullptr;
         std::lock_guard lock(feedbackMutex);
-        return std::exchange(gpuMs, 0.0);
+        return (std::exchange(gpuEnd, 0.0) - std::exchange(gpuStart, 0.0)) * 1000.0;
     }
 
     void endRun() {
