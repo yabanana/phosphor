@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <string>
 
 using namespace phosphor;
@@ -651,4 +652,36 @@ TEST_CASE("tbdr f16 07: buildRenderGroups refuses a group that does not fit and 
     CHECK_FALSE(c.ok);
     REQUIRE(c.errors.size() == 1);
     CHECK(c.errors[0].find("68 B per sample") != std::string::npos);
+}
+
+// The overflow receiver pass of the engine: the guides are loaded, the all-ones key is a clear value.
+static std::array<AttachmentPlan, 2> buildKeyClear() {
+    RenderGraph g;
+    TextureRef guide = g.importTexture("guide", colorDesc(), ImportContentsDefined | ImportOutput);
+    TextureRef keys;
+    g.addPass("Receivers", PassType::Raster, [&](PassBuilder& b) {
+        keys = b.createTexture("keys", colorDesc(1280, 720, Format::RGBA32Uint));
+        ClearValue allOnes;
+        for (auto& channel : allOnes.color) channel = 4294967295.0;
+        keys  = b.writeColor(keys, 0, LoadIntent::Clear, allOnes);
+        guide = b.writeColor(guide, 1, LoadIntent::Preserve);
+        b.setSideEffect();
+    }, nullptr);
+    const CompiledGraph c = build(g);
+    REQUIRE(c.renderGroups.size() == 1);
+    const AttachmentPlan* k = findAttachment(c.renderGroups[0], keys.resource);
+    const AttachmentPlan* p = findAttachment(c.renderGroups[0], guide.resource);
+    REQUIRE(k);
+    REQUIRE(p);
+    return {*k, *p};
+}
+
+TEST_CASE("rf.60a.clear-value-exact") {
+    for (const auto channel : buildKeyClear()[0].clear.color) CHECK(channel == 4294967295.0);
+}
+
+TEST_CASE("rf.60a.clear-beside-preserve") {
+    const auto [keys, guide] = buildKeyClear();
+    CHECK(keys.load == LoadAction::Clear);
+    CHECK(guide.load == LoadAction::Load);
 }
