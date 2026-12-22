@@ -689,3 +689,51 @@ TEST_CASE("rf.11.uv_float_unchanged") {
     for (size_t i = 0; i < 4; ++i) CHECK(std::memcmp(&scene.vertices()[i].u, &uvs[2 * i], 2 * sizeof(float)) == 0);
 }
 
+
+TEST_CASE("rf.11.stride") {
+    FullQuad quad;
+    // Position and normal interleaved in one view.
+    const size_t position = quad.add<float>({-1, -1, 0, 0, 0, 1, 1, -1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, -1, 1, 0, 0, 0, 1},
+                                            5126, "VEC3", 4);
+    quad.model["bufferViews"].back()["byteStride"] = 24;
+    json normal = quad.model["accessors"][position];
+    normal["byteOffset"] = 12;
+    quad.model["accessors"].push_back(normal);
+    quad.attributes()["POSITION"] = position;
+    quad.attributes()["NORMAL"]   = position + 1;
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_stride.gltf"));
+    REQUIRE(scene.vertices().size() == 4);
+    const float corners[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    for (size_t i = 0; i < 4; ++i) {
+        const GPUVertex& v = scene.vertices()[i];
+        CHECK(v.px == corners[i][0]);
+        CHECK(v.py == corners[i][1]);
+        CHECK(v.pz == 0.0f);
+        CHECK(v.nz == 1.0f);
+    }
+}
+
+TEST_CASE("rf.11.unreadable_stream") {
+    FullQuad quad;
+    json& position = quad.model["accessors"][0];
+    size_t meshes = 0; // an unreadable POSITION skips the primitive
+    SUBCASE("no buffer view") { position.erase("bufferView"); }
+    SUBCASE("sparse") {
+        position["sparse"] = {{"count", 1}, {"indices", {{"bufferView", 2}, {"componentType", 5123}}}, {"values", {{"bufferView", 0}}}};
+    }
+    SUBCASE("past the end of the buffer") { position["count"] = 1000; }
+    SUBCASE("not float") { position["componentType"] = 5123; }
+    SUBCASE("an unreadable optional stream is only ignored") {
+        quad.model["accessors"][1]["componentType"] = 5123; // TEXCOORD_0, integers that are not marked normalised
+        meshes = 1;
+    }
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_unreadable.gltf"));
+    REQUIRE(scene.getMeshCount() == meshes);
+    for (const GPUVertex& v : scene.vertices()) {
+        CHECK(v.u == 0.0f);
+        CHECK(v.v == 0.0f);
+    }
+}
+

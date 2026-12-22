@@ -138,65 +138,6 @@ static std::vector<Vec> readOptional(const tinygltf::Model& model, const tinyglt
     return values;
 }
 
-/// Read a typed accessor into a contiguous vector.
-template <typename T>
-static std::vector<T> readAccessor(const tinygltf::Model& model, int accessorIdx) {
-    if (accessorIdx < 0) {
-        return {};
-    }
-    const auto& accessor   = model.accessors[static_cast<size_t>(accessorIdx)];
-    const auto& bufferView = model.bufferViews[accessor.bufferView];
-    const auto& buffer     = model.buffers[bufferView.buffer];
-
-    const u8* base = buffer.data.data() + bufferView.byteOffset + accessor.byteOffset;
-    size_t stride  = bufferView.byteStride;
-    if (stride == 0) {
-        stride = sizeof(T);
-    }
-
-    std::vector<T> result(accessor.count);
-    for (size_t i = 0; i < accessor.count; ++i) {
-        std::memcpy(&result[i], base + i * stride, sizeof(T));
-    }
-    return result;
-}
-
-/// COLOR_0 as RGBA floats: VEC3 (alpha 1) or VEC4; float, or normalised unsigned byte / short (the only integer types the specification allows).
-/// Empty when the accessor is not a valid colour attribute (the caller warns and ignores it).
-static std::vector<glm::vec4> readColor0(const tinygltf::Model& model, int accessorIdx, std::string& problem) {
-    if (accessorIdx < 0 || accessorIdx >= static_cast<int>(model.accessors.size())) { problem = "accessor index out of range"; return {}; }
-    const auto& accessor = model.accessors[static_cast<size_t>(accessorIdx)];
-    const int components = accessor.type == TINYGLTF_TYPE_VEC3 ? 3 : accessor.type == TINYGLTF_TYPE_VEC4 ? 4 : 0;
-    if (components == 0) { problem = "COLOR_0 must be VEC3 or VEC4"; return {}; }
-    const int ct = accessor.componentType;
-    size_t size = 0;
-    if (ct == TINYGLTF_COMPONENT_TYPE_FLOAT) size = 4;
-    else if (ct == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) size = 1;
-    else if (ct == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) size = 2;
-    else { problem = "COLOR_0 component type must be float, unsigned byte or unsigned short"; return {}; }
-    if (accessor.bufferView < 0 || accessor.bufferView >= static_cast<int>(model.bufferViews.size())) { problem = "COLOR_0 has no buffer view"; return {}; }
-    const auto& view = model.bufferViews[static_cast<size_t>(accessor.bufferView)];
-    const auto& buffer = model.buffers[static_cast<size_t>(view.buffer)];
-    const size_t stride = view.byteStride ? view.byteStride : size * static_cast<size_t>(components);
-    const size_t first = view.byteOffset + accessor.byteOffset;
-    if (accessor.count == 0 || first + (accessor.count - 1) * stride + size * static_cast<size_t>(components) > buffer.data.size()) {
-        problem = "COLOR_0 reads outside its buffer";
-        return {};
-    }
-    std::vector<glm::vec4> out(accessor.count, glm::vec4(1.0f));
-    for (size_t i = 0; i < accessor.count; ++i) {
-        const u8* at = buffer.data.data() + first + i * stride;
-        for (int c = 0; c < components; ++c) {
-            float value;
-            if (ct == TINYGLTF_COMPONENT_TYPE_FLOAT) { std::memcpy(&value, at + 4 * c, 4); }
-            else if (ct == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) value = static_cast<float>(at[c]) / 255.0f;
-            else { u16 s; std::memcpy(&s, at + 2 * c, 2); value = static_cast<float>(s) / 65535.0f; }
-            out[i][c] = value;
-        }
-    }
-    return out;
-}
-
 /// Build a glm::mat4 from a glTF node's TRS or matrix fields.
 static glm::mat4 nodeTransform(const tinygltf::Node& node) {
     if (node.matrix.size() == 16) {
@@ -438,8 +379,9 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
                                         int meshIndex, size_t primitiveIndex) {
     const auto& mesh = model.meshes.at(static_cast<size_t>(meshIndex));
     const u64 key = (static_cast<u64>(meshIndex) << 32) | static_cast<u64>(primitiveIndex);
-    const auto found = meshCache_.find(key);
-    if (found != meshCache_.end()) return found->second;
+    // A skipped primitive stays cached as invalid, so it is reported once however many nodes use it.
+    const auto [cached, first] = meshCache_.try_emplace(key, INVALID_MESH_HANDLE);
+    if (!first) return cached->second;
 
     // Decode exactly one primitive, preserving its material and topology.
     const auto& prim = mesh.primitives.at(primitiveIndex);
@@ -462,33 +404,27 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
                      mesh.name.c_str());
             return INVALID_MESH_HANDLE;
         }
-        geom.positions = readAccessor<glm::vec3>(model, posIt->second);
+        std::string problem;
+        geom.positions = readFloats<glm::vec3>(model, posIt->second, Integers::Refused, problem);
+        if (geom.positions.empty()) {
+            LOG_WARN("Mesh '%s': primitive skipped, POSITION unusable (%s)", mesh.name.c_str(), problem.c_str());
+            return INVALID_MESH_HANDLE;
+        }
     }
     const u32 vertexCount = static_cast<u32>(geom.positions.size());
 
     // Normals (optional: flat normals are generated, as the spec requires)
-    if (auto it = prim.attributes.find("NORMAL"); it != prim.attributes.end()) {
-        geom.normals = readAccessor<glm::vec3>(model, it->second);
-        hasNormals = geom.normals.size() == vertexCount;
-    }
+    geom.normals = readOptional<glm::vec3>(model, mesh, prim, "NORMAL", vertexCount, Integers::Refused);
+    hasNormals = !geom.normals.empty();
     // Tangents (optional: MikkTSpace, as the spec recommends)
-    if (auto it = prim.attributes.find("TANGENT"); it != prim.attributes.end()) {
-        geom.tangents = readAccessor<glm::vec4>(model, it->second);
-        hasTangents = geom.tangents.size() == vertexCount;
-    }
+    geom.tangents = readOptional<glm::vec4>(model, mesh, prim, "TANGENT", vertexCount, Integers::Refused);
+    hasTangents = !geom.tangents.empty();
     // UVs (optional)
     geom.uvs = readOptional<glm::vec2>(model, mesh, prim, "TEXCOORD_0", vertexCount, Integers::Normalised);
     hasUVs = !geom.uvs.empty();
     if (!hasUVs) geom.uvs.assign(vertexCount, glm::vec2{0.0f});
-    // COLOR_0 (F15 closure): base colour = factor x texture x COLOR_0.  Only COLOR_0 exists in the engine (COLOR_1... are ignored, like extra UV sets).
-    if (auto it = prim.attributes.find("COLOR_0"); it != prim.attributes.end()) {
-        std::string problem;
-        geom.colors = readColor0(model, it->second, problem);
-        if (geom.colors.size() != vertexCount) {
-            LOG_WARN("Mesh '%s': COLOR_0 ignored (%s)", mesh.name.c_str(), problem.empty() ? "vertex count differs from POSITION" : problem.c_str());
-            geom.colors.clear();
-        }
-    }
+    // COLOR_0, VEC3 or VEC4: base colour = factor x texture x COLOR_0.  Higher sets are ignored, like extra UV sets.
+    geom.colors = readOptional<glm::vec4>(model, mesh, prim, "COLOR_0", vertexCount, Integers::Normalised, 3);
 
     // KHR_texture_transform and texCoord (F15.1 ticket 22).  The engine has ONE UV stream per mesh (UV0), so the UV set that every
     // texture of the primitive's material samples (glTF texCoord, usually 0) is copied into UV0 when it is another one; a material
@@ -558,21 +494,15 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
 
     // KHR_materials_anisotropy needs a tangent frame at every vertex: supplied tangents that are degenerate (zero,
     // parallel to the normal, non-finite) and MikkTSpace results on degenerate UVs would shade it as strength 0.
-    if (!geom.positions.empty() && prim.material >= 0 && prim.material < static_cast<int>(model.materials.size()) &&
+    if (prim.material >= 0 && prim.material < static_cast<int>(model.materials.size()) &&
         parsedMaterial(model, prim.material).description.anisotropy) {
         if (const u32 repaired = repairTangentFrames(geom); repaired > 0)
             LOG_WARN("Mesh '%s': %u vertices had no usable tangent frame, a perpendicular of the normal was substituted "
                      "(KHR_materials_anisotropy)", mesh.name.c_str(), repaired);
     }
 
-    if (geom.positions.empty()) {
-        meshCache_[key] = INVALID_MESH_HANDLE;
-        return INVALID_MESH_HANDLE;
-    }
-
-    MeshHandle handle = gpuScene_.uploadMesh(geom.positions, geom.normals, geom.tangents, geom.uvs, geom.indices, geom.colors);
-    meshCache_[key] = handle;
-    return handle;
+    cached->second = gpuScene_.uploadMesh(geom.positions, geom.normals, geom.tangents, geom.uvs, geom.indices, geom.colors);
+    return cached->second;
 }
 
 // ---------------------------------------------------------------------------
