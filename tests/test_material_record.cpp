@@ -40,6 +40,7 @@ json randomMaterial(std::mt19937& gen) {
     if (coin()) m["occlusionTexture"] = {{"index", 0}, {"strength", unit()}};
     if (coin()) m["emissiveTexture"] = texture;
     m["pbrMetallicRoughness"] = pbr;
+    if (coin()) m["extensions"]["KHR_materials_emissive_strength"] = {{"emissiveStrength", -unit()}};
     if (gen() % 8 == 0) m["extensions"]["KHR_materials_unlit"] = json::object();
     return m;
 }
@@ -101,7 +102,7 @@ TEST_CASE("rf.78.paths_agree: glTF load, description edit and entity component g
 
     GpuScene edited;
     edited.setBaseTextureDefaults(textures.getDefaultWhite(), textures.getDefaultMR(), textures.getDefaultNormal());
-    u32 unlit = 0;
+    u32 unlit = 0, negative = 0;
     for (u32 i = 0; i < materials.size(); ++i) {
         CAPTURE(materials[i].dump());
         const MaterialDescription& description = loaded.materialDescriptions()[i];
@@ -117,8 +118,19 @@ TEST_CASE("rf.78.paths_agree: glTF load, description edit and entity component g
         unlit += description.base.unlit ? 1u : 0u;
         if (description.base.unlit) fromComponent.flags |= MATERIAL_FLAG_UNLIT;
         CHECK(std::memcmp(&fromComponent, &fromEdit, sizeof(GPUMaterial)) == 0);
+        negative += description.base.emissive[0] < 0.0f ? 1u : 0u;
     }
     CHECK(unlit > 0);
+    CHECK(negative > 0);
+}
+
+TEST_CASE("rf.78.negative_emission: the record of an entity material never emits a negative value") {
+    MaterialComponent mc{};
+    mc.emissiveFactor = {-2.0f, 0.5f, -0.25f};
+    const GPUMaterial g = toGPUMaterial(mc);
+    CHECK(g.emissive[0] == 0.0f);
+    CHECK(g.emissive[1] == 0.5f);
+    CHECK(g.emissive[2] == 0.0f);
 }
 
 TEST_CASE("rf.78.flag_table: the feature, thickness and transform bits of a stored record") {

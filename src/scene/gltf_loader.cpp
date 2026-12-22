@@ -562,14 +562,12 @@ u32 GltfLoader::processMaterial(const tinygltf::Model& model,
         return ref.index != INVALID_TEXTURE_INDEX ? ref.index : fallback;
     };
 
-    GPUMaterial gpu = baseRecord(base, {.baseColor         = textureOr(base.baseColorTexture, textures_.getDefaultWhite()),
+    const GPUMaterial gpu = baseRecord(base, {.baseColor         = textureOr(base.baseColorTexture, textures_.getDefaultWhite()),
                                         .metallicRoughness = textureOr(base.metallicRoughnessTexture, textures_.getDefaultMR()),
                                         .normal            = textureOr(base.normalTexture, textures_.getDefaultNormal()),
                                         .occlusion         = textureOr(base.occlusionTexture, textures_.getDefaultWhite()),
                                         // glTF: emissive = factor * texture, with a missing texture meaning 1.
                                         .emissive          = textureOr(base.emissiveTexture, textures_.getDefaultWhite())});
-    // The description keeps an authored negative emissive strength; the GPU never gets a negative emission.
-    for (float& e : gpu.emissive) e = std::max(0.0f, e);
     if (base.alphaMode == MaterialAlphaMode::Blend) {
         // The flag reaches the GPU; whether such a material is drawn opaque is reported by the engine per loaded scene.
         LOG_INFO("glTF material '%s': alphaMode BLEND", material.name.c_str());

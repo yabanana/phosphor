@@ -198,8 +198,6 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
         .normal            = slot(b.normalTexture, g.normalTex, baseTextureDefaults_.normal),
         .occlusion         = slot(b.occlusionTexture, g.occlusionTex, baseTextureDefaults_.white),
         .emissive          = slot(b.emissiveTexture, g.emissiveTex, baseTextureDefaults_.white)});
-    // The description keeps an authored negative emission; the GPU never gets one.
-    for (float& e : record.emissive) e = std::max(0.0f, e);
     record.flags |= g.flags & ~BASE_FLAGS;
     record.extensionIndex        = g.extensionIndex;
     record.textureTransformIndex = g.textureTransformIndex;
