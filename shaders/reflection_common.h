@@ -86,8 +86,8 @@ inline float3 reflectionCoatWeight(GPUDISurface s, float3 wi, ReflectionLobe lob
         const float3 Fd = bsdfSpecFresnel(lobe.spec, vh);
         const float dv = lobe.aniso ? bsdfAnisoDV(reflectionAnisoFrame(s, n, lobe), v, wi, h, nl, nv, nh)
                                     : bsdfDGGX(nh, ab) * bsdfVSmithGGXCorrelated(nv, nl, ab);
-        base = (1.0f - lobe.coatFactor * fc) * lobe.sheenScale * (dv *
-                                                bsdfSpecColorIrid(lobe.spec, lobe.irid, Fd, diVec(s.albedo), saturate(s.metallic), vh)) * nl;
+        base = bsdfAboveBase(lobe.coatFactor, nc, v, lobe.sheenScale) *
+               (dv * bsdfSpecColorIrid(lobe.spec, lobe.irid, Fd, diVec(s.albedo), saturate(s.metallic), vh)) * nl;
     }
     const float ncl = dot(nc, wi), ncv = max(dot(nc, v), 1e-4f);
     if (ncl > 0 && dot(v + wi, v + wi) >= 1e-20f) {
