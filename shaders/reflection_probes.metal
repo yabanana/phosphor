@@ -149,9 +149,6 @@ kernel void reflection_probe_prefilter(constant GPUProbeFilterParams& p [[buffer
     filtered.write(float4(valid?value:float3(0),valid?alpha:-1.0f),pixel.xy,6*p.cubeIndex+pixel.z);
 }
 #endif // !PHOSPHOR_REFL_LOBE && !PHOSPHOR_REFL_MS
-#ifdef PHOSPHOR_REFL_LOBE
-constant constexpr uint kProbeSpecularMs=1u<<15; // F15 closure round 4: --specular-ms under probe reflections (set by reflection_passes.cpp)
-#endif
 // Deterministic prefiltered-probe fallback uses split-sum receiver BRDF. It is
 // a separate mode, not a prefilter applied AGAIN to an already GGX sampled ray.
 kernel void REFL_KERNEL(reflection_probe_only)(constant GPUReflectionParams& p [[buffer(0)]],const device GPUDISurface* surfaces [[buffer(1)]],
@@ -217,7 +214,7 @@ const bool finiteFit=all(isfinite(fitWeight));
                 result+=reflectionProbeRadiance(diVec(s.position),n,1.0f,true,p,probes,atlas,sheenPath)*sheenLobe.sheenColor*(sheenLobe.sheenAlbedo*sheenCoatAtt);}}
         // F15 closure round 4 (ADR-0007): the multiple-scattering term F_ms L, lit like the sheen by the PROBE radiance at N (roughest level); the composite skips
         // its environment-lit copy under REFLECT_COMPOSE_SHEEN_FROM_PROBE.  The term is the composite's (same lobe, sheen scale, coat attenuation, coat lobe).
-        if((p.flags&kProbeSpecularMs)&&!(p.flags&REFLECTION_ENABLE_GI)&&dot(n,v)>0.0f){const auto msLobe=REFL_LOBE(p.flags,REFLECTION_LOBE_GUIDE_VALID,tid,s);
+        if((p.flags&REFLECTION_PROBE_SPECULAR_MS)&&!(p.flags&REFLECTION_ENABLE_GI)&&dot(n,v)>0.0f){const auto msLobe=REFL_LOBE(p.flags,REFLECTION_LOBE_GUIDE_VALID,tid,s);
             if(!msLobe.aniso){const float msNV=max(dot(n,v),1e-4f);const float3 msAlbedo=diVec(s.albedo);const float msMetal=saturate(s.metallic);
                 const BsdfMs ms=bsdfMsPrepare(msLobe.extended?mix(msLobe.spec.f0,msAlbedo,msMetal):bsdfBaseF0(msAlbedo,msMetal),msLobe.extended?mix(msLobe.spec.f90,1.0f,msMetal):1.0f,
                     msLobe.envRoughness,msNV,phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable);

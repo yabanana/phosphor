@@ -900,21 +900,17 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowSurface) == 48, "GPUShadowSurface layout"
 struct GPUShadowHistory {
     float position[3], visibility;        // visibility = the luminance of the RGB transmittance (the variance estimator's scalar)
     float geometricNormal[3], secondMoment;
-    u32 slot, generation, lightID, lightRevision;
-    u32 sceneRevision, viewID, samples, valid;
+    u32 slot, generation, samples, valid;
     float transmittance[3], pad;          // F15.1 (ticket 14): the temporal mean of the RGB transmittance (= visibility on each channel without glass)
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistory) == 80, "GPUShadowHistory layout");
-// F15 ticket 24: the history of a scene without transmissive materials: the 64-byte record of the pre-ticket-14 layout (the first 64 bytes of
-// GPUShadowHistory).  The 80-byte stride cost `shadow_temporal` 0.06 ms on Sponza D2 (docs/opt-log.md): `shadow_temporal_scalar` reads and
-// writes this layout in the same buffers (allocated for GPUShadowHistory), `shadow_temporal` keeps the RGB record of a scene with glass.
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistory) == 64, "GPUShadowHistory layout");
+// The history of a scene without transmissive materials: the first 48 bytes of GPUShadowHistory, in the same buffers.
 struct GPUShadowHistoryScalar {
     float position[3], visibility;
     float geometricNormal[3], secondMoment;
-    u32 slot, generation, lightID, lightRevision;
-    u32 sceneRevision, viewID, samples, valid;
+    u32 slot, generation, samples, valid;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistoryScalar) == 64, "GPUShadowHistoryScalar layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistoryScalar) == 48, "GPUShadowHistoryScalar layout");
 
 struct GPUShadowParams {
     float inverseViewProjection[16], viewProjection[16];
@@ -924,7 +920,7 @@ struct GPUShadowParams {
     u32 width, height, slotCount, meshCount;
     u32 candidateCapacity, materialCount, frameIndex, flags;
     u32 mapResolution, pcssSearchSamples, pcssFilterSamples, historyMaxSamples;
-    u32 viewID, lightID, lightRevision, sceneRevision;
+    u32 viewID, lightID;
     float temporalNormalThreshold, temporalPositionThreshold, contactDistance, contactThickness;
     float depthBiasWorld, normalBiasWorld, contactStrength, maxTraceDistance;
     u32 contactSteps, cascadeIndex, casterSlot, meshletFirst;
@@ -932,7 +928,7 @@ struct GPUShadowParams {
     GPUShadowCascade cascades[4];
     GPUVertexColorPtr vertexColors; // F15 closure (COLOR_0): the colour stream of the caster alpha tests (the _vc twins read it); 0 without COLOR_0
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowParams) == 872, "GPUShadowParams layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowParams) == 864, "GPUShadowParams layout");
 
 struct GPUShadowCounters {
     u32 guides, rays, hits, historyReused;
@@ -1225,11 +1221,13 @@ PHOSPHOR_GPU_CONSTANT u32 REFLECTION_BOUNCE_MASK = 3u;
 // F15 closure (ticket 13): the refraction walk tints only the camera-visible surface, as the engine did before the tint rule (every thin-walled
 // surface and the entering interface of every closed solid; negative control `--debug-glass-tint camera`).
 PHOSPHOR_GPU_CONSTANT u32 REFLECTION_DEBUG_TINT_CAMERA_ONLY = 1u << 14; // bit 14: bits 12-13 are REFLECTION_BOUNCE_*
+// --specular-ms under probe reflections: the lobe probe kernel lights the multiple-scattering term.
+PHOSPHOR_GPU_CONSTANT u32 REFLECTION_PROBE_SPECULAR_MS = 1u << 15;
 // F13.5 negative control: probe lookups ignore the box projection.
 PHOSPHOR_GPU_CONSTANT u32 REFLECTION_DEBUG_NO_PARALLAX = 256u;
 // F15 (ticket 24): the reflection flag bits were assigned by parallel branches (bounce bits 12-13 and the tint control collided); keep them disjoint.
-PHOSPHOR_STATIC_ASSERT((REFLECTION_ENABLE_RT | REFLECTION_ENABLE_SSR | REFLECTION_ENABLE_CACHE | REFLECTION_ENABLE_PROBES | REFLECTION_ENABLE_GI | REFLECTION_CAPTURE_HALF | REFLECTION_SINGLE_SAMPLE | REFLECTION_EXCLUDE_DI_EMISSION | REFLECTION_DEBUG_NO_PARALLAX | REFLECTION_DI_EMITTER_BAND | REFLECTION_LOBE_GUIDE_VALID | REFLECTION_DEBUG_BOTH_BRANCHES | (REFLECTION_BOUNCE_MASK << REFLECTION_BOUNCE_SHIFT) | REFLECTION_DEBUG_TINT_CAMERA_ONLY) ==
-                           (REFLECTION_ENABLE_RT + REFLECTION_ENABLE_SSR + REFLECTION_ENABLE_CACHE + REFLECTION_ENABLE_PROBES + REFLECTION_ENABLE_GI + REFLECTION_CAPTURE_HALF + REFLECTION_SINGLE_SAMPLE + REFLECTION_EXCLUDE_DI_EMISSION + REFLECTION_DEBUG_NO_PARALLAX + REFLECTION_DI_EMITTER_BAND + REFLECTION_LOBE_GUIDE_VALID + REFLECTION_DEBUG_BOTH_BRANCHES + (REFLECTION_BOUNCE_MASK << REFLECTION_BOUNCE_SHIFT) + REFLECTION_DEBUG_TINT_CAMERA_ONLY),
+PHOSPHOR_STATIC_ASSERT((REFLECTION_ENABLE_RT | REFLECTION_ENABLE_SSR | REFLECTION_ENABLE_CACHE | REFLECTION_ENABLE_PROBES | REFLECTION_ENABLE_GI | REFLECTION_CAPTURE_HALF | REFLECTION_SINGLE_SAMPLE | REFLECTION_EXCLUDE_DI_EMISSION | REFLECTION_DEBUG_NO_PARALLAX | REFLECTION_DI_EMITTER_BAND | REFLECTION_LOBE_GUIDE_VALID | REFLECTION_DEBUG_BOTH_BRANCHES | (REFLECTION_BOUNCE_MASK << REFLECTION_BOUNCE_SHIFT) | REFLECTION_DEBUG_TINT_CAMERA_ONLY | REFLECTION_PROBE_SPECULAR_MS) ==
+                           (REFLECTION_ENABLE_RT + REFLECTION_ENABLE_SSR + REFLECTION_ENABLE_CACHE + REFLECTION_ENABLE_PROBES + REFLECTION_ENABLE_GI + REFLECTION_CAPTURE_HALF + REFLECTION_SINGLE_SAMPLE + REFLECTION_EXCLUDE_DI_EMISSION + REFLECTION_DEBUG_NO_PARALLAX + REFLECTION_DI_EMITTER_BAND + REFLECTION_LOBE_GUIDE_VALID + REFLECTION_DEBUG_BOTH_BRANCHES + (REFLECTION_BOUNCE_MASK << REFLECTION_BOUNCE_SHIFT) + REFLECTION_DEBUG_TINT_CAMERA_ONLY + REFLECTION_PROBE_SPECULAR_MS),
                        "reflection flags overlap");
 PHOSPHOR_GPU_CONSTANT u32 REFLECTION_PATH_NONE = 0u;
 PHOSPHOR_GPU_CONSTANT u32 REFLECTION_PATH_RT = 1u;

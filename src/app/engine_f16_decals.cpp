@@ -1,5 +1,4 @@
-// F16 decal lane: the Engine members of the decal tile mask (ticket 37 first: the "Decal tile mask" pass and its `--debug-decals` check;
-// 38b1 / 38c / 41 extend it).
+// F16 decal lane: the Engine members of the decal tile mask (ticket 37 first: the "Decal tile mask" pass; 38b1 / 38c / 41 extend it).
 #include "app/engine.h"
 #include "core/launch_options_f16.h"
 #include "core/log.h"
@@ -17,7 +16,6 @@
 #include "scene/camera.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstdlib>
 #include <memory>
 
@@ -142,28 +140,6 @@ void Engine::addF16DecalPasses() {
 void Engine::consumeF16Decals(u32 slot) {
     if (decals_)
         decals_->consume(slot, mesh_ && slotMeasured_[slot] && lastMeshletCounters_.overflow != 0u && options_.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW); // F16 ticket 38c (R28 closed): an overflow frame is undecorated only under the no-overflow control
-}
-
-bool Engine::checkF16Decals(u32 slot) {
-    if (!decals_ || options_.debugDecals == 0 || (presentedFrames_ + 1) % options_.debugDecals != 0) return true;
-    if (!decals_->snapshotEncoded(slot)) {
-        // The pass was absent on this frame (a kernel not final yet): not a check, never a pass.
-        std::printf("%s\n", formatDecalAbsent(presentedFrames_).c_str());
-        std::fflush(stdout);
-        return true;
-    }
-    context_->waitIdle();
-    const DecalCheckResult result = decals_->check(slot);
-    std::printf("%s\n", formatDecalCheck(presentedFrames_, result).c_str());
-    std::fflush(stdout);
-    bool pass = result.pass();
-    if (decals_->rowsSnapshotEncoded(slot)) { // F16 ticket 41: the resolved rows against the CPU twin
-        const DecalRowsCheck rows = decals_->checkRows(slot, *store_, motionSinCos_.data());
-        std::printf("%s\n", formatDecalRowsCheck(presentedFrames_, rows).c_str());
-        std::fflush(stdout);
-        pass = pass && rows.pass();
-    }
-    return pass;
 }
 
 void Engine::fillF16DecalReport(DecalsReport& report) const {

@@ -135,7 +135,7 @@ void buildChain(Chain& s, Shape shape, bool declareCapture, bool linear) {
 
 } // namespace
 
-TEST_CASE("F16 38a: the guide capture signals, their selector and their producers") {
+TEST_CASE("F16 38a: the guide capture signals, their selector") {
     for (u32 id = 0; id <= 40; ++id) {
         CAPTURE(id);
         CHECK(isGuideCaptureSignal(id) == (id >= 16 && id <= 19));
@@ -146,18 +146,13 @@ TEST_CASE("F16 38a: the guide capture signals, their selector and their producer
     CHECK(guideCaptureField(19) == 3);
     for (const SignalRow& row : kRows) {
         CAPTURE(row.name);
-        const std::optional<u32> id = f16CaptureSignalId(row.name);
+        const std::optional<u32> id = captureSignalId(row.name);
         REQUIRE(id.has_value());
         CHECK(id.value_or(~0u) == row.id);
-        const char* name = f16CaptureSignalName(row.id);
-        REQUIRE(name != nullptr);
-        CHECK(std::string(name) == row.name);
-        CHECK_FALSE(captureSignalIsScalarF16(row.id));
-        CHECK(f16CaptureSignalHasProducer(row.id));
-    }
-    for (u32 id : {0u, 12u, 21u}) {
-        CAPTURE(id);
-        CHECK_FALSE(f16CaptureSignalHasProducer(id));
+        const auto signal = captureSignalTraits(row.id);
+        REQUIRE(signal.has_value());
+        CHECK(signal->name == row.name);
+        CHECK_FALSE(signal->scalar);
     }
 }
 

@@ -598,6 +598,34 @@ TEST_CASE("glTF materials: a supplied tangent frame follows a baked uniform tran
     CHECK(same[0] == glm::vec4(X, -1.0f));
 }
 
+TEST_CASE("glTF materials: the scatter draft is reported unsupported and refused when required") {
+    const auto subsurfaceLevel = [](const GltfMaterialParse& p) {
+        for (const auto& f : buildSupportReport(p.description, p.info).features)
+            if (f.feature == "subsurface") return f.level;
+        FAIL("no subsurface entry");
+        return SupportLevel::Implemented;
+    };
+    const std::string thin = R"("KHR_materials_transmission":{"transmissionFactor":1},
+        "KHR_materials_scatter":{"scatterStrengthFactor":1})";
+    const std::string volumetric = thin + R"(,"KHR_materials_volume":{"thicknessFactor":1})";
+    for (const std::string& extensions : {thin, volumetric}) {
+        CAPTURE(extensions);
+        const std::string material = R"({"extensions":{)" + extensions + "}}";
+        CHECK(subsurfaceLevel(parseOne(material)) == SupportLevel::Unsupported);
+        CHECK(unsupportedRequiredExtensions(modelWithMaterial(material, R"("extensionsUsed":["KHR_materials_scatter"],)")).empty());
+        const auto bad = unsupportedRequiredExtensions(
+            modelWithMaterial(material, R"("extensionsRequired":["KHR_materials_scatter"],)"));
+        REQUIRE(bad.size() == 1);
+        CHECK(bad[0].name == "KHR_materials_scatter");
+        CHECK(bad[0].reason == "parsed, but its feature is not rendered yet");
+    }
+    // Diffuse transmission shares the subsurface feature and is drawn, in both modes.
+    auto drawn = parseOne(withExt("KHR_materials_diffuse_transmission", R"({"diffuseTransmissionFactor":1})"));
+    CHECK(subsurfaceLevel(drawn) == SupportLevel::Approximated);
+    drawn.description.subsurface->mode = SubsurfaceMode::Volumetric;
+    CHECK(subsurfaceLevel(drawn) == SupportLevel::Approximated);
+}
+
 TEST_CASE("glTF extensions: required extensions must be rendered, not merely parsed, or the asset is refused") {
     const std::string irid = R"({"asset":{"version":"2.0"},
         "extensionsUsed":["KHR_materials_transmission"],"extensionsRequired":["KHR_materials_transmission"]})";
@@ -628,8 +656,7 @@ TEST_CASE("glTF extensions: required extensions must be rendered, not merely par
             {"KHR_materials_transmission", MaterialFeature::Transmission}, {"KHR_materials_volume", MaterialFeature::Volume},
             {"KHR_materials_ior", MaterialFeature::SpecularIor}, {"KHR_materials_specular", MaterialFeature::SpecularIor},
             {"KHR_materials_iridescence", MaterialFeature::Iridescence},
-            {"KHR_materials_diffuse_transmission", MaterialFeature::Subsurface},
-            {"KHR_materials_scatter", MaterialFeature::Subsurface}};
+            {"KHR_materials_diffuse_transmission", MaterialFeature::Subsurface}};
         for (const Case& c : cases) {
             MaterialSupportTable table = currentSupportTable();
             // (ior/specular are approximated since F15.1 ticket 05: reset the entry under test)
@@ -638,6 +665,9 @@ TEST_CASE("glTF extensions: required extensions must be rendered, not merely par
             table.features[static_cast<size_t>(c.feature)].level = SupportLevel::Implemented;
             CHECK_MESSAGE(isExtensionRendered(c.name, table), c.name);
         }
+        MaterialSupportTable scatter = currentSupportTable(); // the draft has its own entry, not the subsurface one
+        scatter.scatterDraft.level = SupportLevel::Implemented;
+        CHECK(isExtensionRendered("KHR_materials_scatter", scatter));
     }
     SUBCASE("emissive strength and a uniform texture transform are rendered today") {
         const auto m = loadModel(R"({"asset":{"version":"2.0"},
@@ -700,23 +730,22 @@ TEST_CASE("support report: summary line, detail and JSON") {
     const std::vector<std::string> assetUnknown = {"KHR_materials_variants"};
     const std::string line = formatSupportSummary(reports, assetUnknown);
     CHECK(line.rfind("MATERIALS count=2 base=[implemented(2)] ", 0) == 0);
-    CHECK(line.find("implemented=0 approximated=3 unsupported=0") != std::string::npos); // clearcoat (ticket 09), thin subsurface (ticket 16) and transmission (ticket 13) are approximated
+    CHECK(line.find("implemented=0 approximated=2 unsupported=1") != std::string::npos); // clearcoat and transmission; the scatter draft
     CHECK(line.find("encodings=[]") != std::string::npos);
     CHECK(line.find("clearcoat:approximated(1)") != std::string::npos);
-    CHECK(line.find("subsurface:approximated(1)") != std::string::npos);
+    CHECK(line.find("subsurface:unsupported(1)") != std::string::npos);
     CHECK(line.find("KHR_materials_variants") != std::string::npos);
     CHECK(line.find("EXT_vendor_thing") != std::string::npos); // F16 ticket 29: a material's unknown extension (dispersion is parsed)
 
     const std::string detail = formatSupportDetail(reports[0]);
     CHECK(detail.find("'paint'") != std::string::npos);
-    CHECK(detail.find("subsurface=approximated(thin_mode_only;") != std::string::npos);
-    CHECK(detail.find("[draft]") != std::string::npos);
+    CHECK(detail.find("subsurface=unsupported[draft]") != std::string::npos);
 
     const auto json = nlohmann::json::parse(supportToJson(reports, assetUnknown));
     CHECK(json.at("count") == 2);
     CHECK(json.at("schema") == "phosphor.materials.v3");
-    CHECK(json.at("features").at("unsupported") == 0);
-    CHECK(json.at("features").at("approximated") == 3);
+    CHECK(json.at("features").at("unsupported") == 1);
+    CHECK(json.at("features").at("approximated") == 2);
     CHECK(json.at("features").at("implemented") == 0);
     CHECK(json.at("base").at("implemented") == 2);
     CHECK(json.at("encodings").at("implemented") == 0);
@@ -727,7 +756,7 @@ TEST_CASE("support report: summary line, detail and JSON") {
     for (const auto& f : json.at("materials").at(0).at("features"))
         if (f.at("feature") == "subsurface") {
             CHECK(f.at("label") == "draft");
-            CHECK(f.at("support") == "approximated");
+            CHECK(f.at("support") == "unsupported");
             sawDraft = true;
         }
     CHECK(sawDraft);

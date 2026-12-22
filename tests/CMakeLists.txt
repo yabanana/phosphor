@@ -12,6 +12,7 @@ add_executable(phosphor_tests
     test_bench_report.cpp
     test_benchmark_recorder.cpp
     test_bsdf_energy.cpp
+    test_capture_signals.cpp
     test_compile_queue.cpp
     test_corpus_rig.cpp
     test_chess_fixture.cpp
@@ -28,6 +29,7 @@ add_executable(phosphor_tests
     test_gltf_materials.cpp
     test_material_description_io.cpp
     test_material_extension_pack.cpp
+    test_material_record.cpp
     test_texture_transform.cpp
     test_async_probe_reference.cpp
     test_graph_debug_reference.cpp

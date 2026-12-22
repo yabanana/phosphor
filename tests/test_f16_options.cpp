@@ -478,17 +478,14 @@ TEST_CASE("F16 03: each corruption value parses to the index constant (shared pa
 TEST_CASE("F16 03: capture-signal ids 13-20 by name, scalar flag, error text") {
     for (const CaptureSignalRow& s : captureSignals()) {
         CAPTURE(s.name);
-        const auto id = f16CaptureSignalId(s.name);
+        const auto id = captureSignalId(s.name);
         REQUIRE(id.has_value());
         CHECK(id.value_or(0) == s.id);
-        REQUIRE(f16CaptureSignalName(s.id) != nullptr);
-        CHECK(std::string(f16CaptureSignalName(s.id)) == s.name);
-        CHECK(captureSignalIsScalarF16(s.id) == s.scalar);
+        const auto signal = captureSignalTraits(s.id);
+        REQUIRE(signal.has_value());
+        CHECK(signal->name == s.name);
+        CHECK(signal->scalar == s.scalar);
     }
-    CHECK_FALSE(f16CaptureSignalId("hdr").has_value()); // ids 0-12 stay the launcher's
-    CHECK_FALSE(f16CaptureSignalId("bogus").has_value());
-    CHECK(f16CaptureSignalName(12) == nullptr);
-    CHECK(f16CaptureSignalName(21) == nullptr);
     CHECK(CAPTURE_SIGNAL_OPAQUE == 13);
     CHECK(CAPTURE_SIGNAL_RESOLVE_NORMAL == 20);
     LaunchOptions o;

@@ -8,6 +8,13 @@
 
 namespace phosphor {
 enum class ShadowTechnique : u32 { Off, Cascaded, RayTraced };
+// What a mode records for the sun: the cascade maps with their caster selection, and the visibility mask chain.
+struct SolarPassPlan {
+    bool cascades = false, visibility = false;
+};
+inline SolarPassPlan solarPassPlan(ShadowTechnique mode) {
+    return {mode == ShadowTechnique::Cascaded, mode != ShadowTechnique::Off};
+}
 // Experimental presets only: none of these numerical choices has a measured
 // quality/performance acceptance. The product baseline remains Off.
 struct ShadowSettings {

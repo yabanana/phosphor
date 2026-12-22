@@ -185,34 +185,17 @@ static bool validateDecalsLane(const LaunchOptions& o, std::string& error) {
 // ---- F16 section: decals end -----------------------------------------------------------------------------------------------
 
 // ---- F16 section: capture begin --------------------------------------------------------------------------------------------
-// --capture-linear-level and the capture-signal ids 13-20 (names, refusals).
-
-struct CaptureSignalName {
-    u32              id;
-    std::string_view name;
-};
-
-constexpr std::array<CaptureSignalName, 8> kCaptureSignals{{
-    {CAPTURE_SIGNAL_OPAQUE, "opaque"},
-    {CAPTURE_SIGNAL_OPAQUE_PYRAMID, "opaque-pyramid"},
-    {CAPTURE_SIGNAL_OPAQUE_DEPTH, "opaque-depth"},
-    {CAPTURE_SIGNAL_GUIDE_ALBEDO, "guide-albedo"},
-    {CAPTURE_SIGNAL_GUIDE_NORMAL, "guide-normal"},
-    {CAPTURE_SIGNAL_GUIDE_MATERIAL, "guide-material"},
-    {CAPTURE_SIGNAL_GUIDE_EMISSION, "guide-emission"},
-    {CAPTURE_SIGNAL_RESOLVE_NORMAL, "resolve-normal"},
-}};
+// --capture-linear-level and the refusals of the capture-signal ids 13-20.
 
 static bool validateCaptureLane(const LaunchOptions& o, std::string& error) {
     const u32 id = o.captureLinearSignal;
     if (o.captureLinearLevel != 0 && id != CAPTURE_SIGNAL_OPAQUE_PYRAMID)
         return refuse(error, "--capture-linear-level requires --capture-linear-signal opaque-pyramid");
-    const char* name = f16CaptureSignalName(id);
-    if (!name) return true;
     if (id >= CAPTURE_SIGNAL_OPAQUE && id <= CAPTURE_SIGNAL_OPAQUE_DEPTH) {
+        const std::string name(CAPTURE_SIGNALS[id].name);
         // The opaque colour pyramid and depth copy belong to the transparency module of the visibility path.
-        if (!o.visibility) return refuse(error, std::string("--capture-linear-signal ") + name + " requires --render-path visibility");
-        if (!o.transparency) return refuse(error, std::string("--capture-linear-signal ") + name + " is refused with --transparency off");
+        if (!o.visibility) return refuse(error, "--capture-linear-signal " + name + " requires --render-path visibility");
+        if (!o.transparency) return refuse(error, "--capture-linear-signal " + name + " is refused with --transparency off");
     }
     if (id >= CAPTURE_SIGNAL_GUIDE_ALBEDO && id <= CAPTURE_SIGNAL_GUIDE_EMISSION) {
         if (!needsDirectLightingPasses(o))
@@ -223,22 +206,6 @@ static bool validateCaptureLane(const LaunchOptions& o, std::string& error) {
     return true;
 }
 
-std::optional<u32> f16CaptureSignalId(std::string_view name) {
-    for (const CaptureSignalName& entry : kCaptureSignals)
-        if (entry.name == name) return entry.id;
-    return std::nullopt;
-}
-
-const char* f16CaptureSignalName(u32 id) {
-    // The table's names are string literals: the data pointer is NUL terminated.
-    for (const CaptureSignalName& entry : kCaptureSignals)
-        if (entry.id == id) return entry.name.data();
-    return nullptr;
-}
-
-bool f16CaptureSignalHasProducer(u32 id) {
-    return id >= CAPTURE_SIGNAL_OPAQUE && id <= CAPTURE_SIGNAL_RESOLVE_NORMAL; // 23: 13, 14; 23b: 15; 38a: 16-20
-}
 // ---- F16 section: capture end ----------------------------------------------------------------------------------------------
 
 // ---- F16 section: export begin ---------------------------------------------------------------------------------------------

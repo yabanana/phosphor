@@ -85,7 +85,7 @@ void Engine::initF16Oit() {
             std::fflush(stdout);
             exitCode_ = 1;
             running_ = false;
-            captureGuardFailed_ = true; // run() returns before the first frame (the F16 ticket 03 guard path)
+            startupRefused_ = true;
             return;
         }
     }
@@ -645,21 +645,6 @@ void Engine::prepareF16OverflowSkip() {
     visibility_->setTransparentOverflowSkip(skip, control, wanted, bits);
     if (shadows_) shadows_->setTransparentOverflowSkip(skip, control, wanted, bits);
     if (directLighting_) directLighting_->setTransparentOverflowSkip(skip, control, wanted, bits);
-}
-
-MeshletCheckResult Engine::checkF16OverflowSkip(MeshletCheckResult r) const {
-    if (!mesh_ || !visibility_) return r; // the mesh-forward path: the base line, byte for byte
-    OverflowSkipFrame frame;
-    frame.skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets);
-    const auto pass = [&frame](bool served, const char* name) {
-        ++frame.passes;
-        if (served) ++frame.served;
-        else frame.missing += (frame.missing.empty() ? "" : ", ") + std::string(name);
-    };
-    pass(visibility_->transparentOverflowServed(), OVERFLOW_PASS_FALLBACK);
-    if (shadows_) pass(shadows_->transparentOverflowServed(), OVERFLOW_PASS_RECEIVER_PREPASS);
-    if (directLighting_) pass(directLighting_->transparentOverflowServed(), OVERFLOW_PASS_MATERIAL_RECEIVERS);
-    return withOverflowSkipCheck(std::move(r), frame);
 }
 
 } // namespace phosphor
