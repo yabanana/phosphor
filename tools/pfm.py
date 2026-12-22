@@ -1,4 +1,4 @@
-"""The one reader and writer of the linear PFM captures: `PF`, scale -1.0 (little-endian RGB float32), bottom row first in the file.
+"""Reader and writer of the linear PFM captures: `PF`, scale -1.0 (little-endian RGB float32), bottom row first in the file.
 Values come and go top row first.  Whether they may be non-finite is the caller's rule."""
 import array
 import pathlib

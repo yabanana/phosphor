@@ -396,7 +396,7 @@ def frozen_prewarm_budget(manifest,outer_timeout):
 def analyzer_identity():
     """Current CPU analyzer identity; never relabel the original GPU source."""
     files={name:sha(Path(__file__).with_name(name)) for name in
-           ("metalfx_denoise_fixture_check.py","temporal_light_metrics.py","f13_f14_check.py","run_checked.py")}
+           ("metalfx_denoise_fixture_check.py","temporal_light_metrics.py","pfm.py","f13_f14_check.py","run_checked.py")}
     return {"files_sha256":files,"sha256":hashlib.sha256(json_bytes(files)).hexdigest(),
             "python":sys.version,"numeric_backend":"numpy-float64" if _NUMPY is not None else "standard-library",
             "numpy_version":_NUMPY.__version__ if _NUMPY is not None else None}

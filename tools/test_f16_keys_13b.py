@@ -371,7 +371,7 @@ class ModuleText(unittest.TestCase):
                 imported |= {alias.name for alias in node.names}
             elif isinstance(node, ast.ImportFrom):
                 imported.add(node.module)
-        self.assertEqual(imported, {"json", "pathlib", "re"})
+        self.assertEqual(imported, {"json", "pathlib", "pfm", "re"})
 
 
 if __name__ == "__main__":
