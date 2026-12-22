@@ -22,77 +22,21 @@
 #include "testbench/transparency_validation.h"
 
 #include "null_texture_manager.h"
+#include "support/source_text.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
 
 using namespace phosphor;
+using namespace phosphor::test::source;
 
 namespace {
-
-// --- source scan helpers (copies of tests/test_overflow_skip.cpp) ----------------------------------------------------------------
-std::string readFile(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-// Removes `//` and `/* */` comments, string and character literals and preprocessor lines.  Newlines are kept.
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
-}
 
 // Words of every line joined by single spaces, lines joined by single spaces, empty lines dropped.
 std::string normalise(const std::string& text) {
@@ -108,18 +52,6 @@ std::string normalise(const std::string& text) {
         out += (out.empty() ? "" : " ") + trimmedLine;
     }
     return out;
-}
-
-// Index of the delimiter that closes the one at `open` (`open` is a '(' or a '{'), or npos.
-size_t matching(const std::string& s, size_t open) {
-    const char o = s[open];
-    const char c = o == '(' ? ')' : '}';
-    int depth = 0;
-    for (size_t i = open; i < s.size(); ++i) {
-        if (s[i] == o) ++depth;
-        if (s[i] == c && --depth == 0) return i;
-    }
-    return std::string::npos;
 }
 
 bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
@@ -140,45 +72,10 @@ std::vector<std::string> identifiers(const std::string& code) {
     return ids;
 }
 
-size_t countOf(const std::string& text, const std::string& needle) {
-    size_t n = 0;
-    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
-    return n;
-}
-
 size_t countIdent(const std::string& code, const std::string& name) {
     const std::vector<std::string> ids = identifiers(code);
     return static_cast<size_t>(std::count(ids.begin(), ids.end(), name));
 }
-
-// `text` with the FIRST `from` replaced by `to`; unchanged when `from` is absent (a canary that finds nothing changes nothing).
-std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
-    const size_t at = text.find(from);
-    if (at == std::string::npos) return text;
-    return text.substr(0, at) + to + text.substr(at + from.size());
-}
-
-std::string trimmed(const std::string& line) {
-    const size_t first = line.find_first_not_of(" \t\r");
-    if (first == std::string::npos) return {};
-    const size_t last = line.find_last_not_of(" \t\r");
-    return line.substr(first, last - first + 1);
-}
-
-// The trimmed lines of `text` whose first non-blank character is '#', or that start with `using namespace` when `withUsing`.
-std::vector<std::string> directiveLines(const std::string& text, bool withUsing) {
-    std::vector<std::string> lines;
-    std::istringstream in(text);
-    std::string line;
-    while (std::getline(in, line)) {
-        const std::string t = trimmed(line);
-        if (t.empty()) continue;
-        if (t[0] == '#' || (withUsing && t.rfind("using namespace", 0) == 0)) lines.push_back(t);
-    }
-    return lines;
-}
-
-std::string repoText(const char* relative) { return readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / relative); }
 
 // Body of `head` (a struct head ending in '{'), normalised and stripped; empty when absent.
 std::string structBody(const std::string& stripped, const std::string& head) {
@@ -277,15 +174,6 @@ bool meshOk(const std::string& module, const std::string& base) {
                                   "o.volumeScale = min(length(model[0].xyz), min(length(model[1].xyz), length(model[2].xyz))); "
                                   "out.set_vertex(tid, o);");
     return !b.params.empty() && !b.body.empty() && m.params == b.params && m.body == b.body;
-}
-
-// (g') the clip position of the transparent mesh stage is the product the visibility mesh stage writes its depth with.
-std::string withoutSpaces(const std::string& text) {
-    std::string out;
-    out.reserve(text.size());
-    for (const char c : text)
-        if (c != ' ') out += c;
-    return out;
 }
 
 bool positionOk(const std::string& module, const std::string& base) {
@@ -852,18 +740,15 @@ TEST_CASE("F16 09b D4: the Transparency pass reads the scene data, the lists and
 // ===== D6: the source scans =======================================================================================================
 
 TEST_CASE("F16 09b D6 a: the module equals the brief's text from OIT_SKEW_MAX on") {
-    const std::string text = repoText("shaders/transparency_draw.metal");
-    REQUIRE_FALSE(text.empty());
+    const std::string text = read("shaders/transparency_draw.metal");
     const std::string expected = kExpectedFromSkew;
     CHECK(wholeTextOk(text, expected));
     CHECK_FALSE(wholeTextOk(replaceOnce(text, "skew * 1.0001f", "skew * 1.0002f"), expected));
 }
 
 TEST_CASE("F16 09b D6 b-d: the vertex interface, the payload and the helpers equal their bases") {
-    const std::string text = repoText("shaders/transparency_draw.metal");
-    const std::string base = repoText("shaders/meshlet.metal");
-    REQUIRE_FALSE(text.empty());
-    REQUIRE_FALSE(base.empty());
+    const std::string text = read("shaders/transparency_draw.metal");
+    const std::string base = read("shaders/meshlet.metal");
     CHECK(vertexOutOk(text, base));
     CHECK_FALSE(vertexOutOk(replaceOnce(text, "uint   mirrored [[flat]];", ""), base));
     CHECK(payloadOk(text, base));
@@ -873,19 +758,15 @@ TEST_CASE("F16 09b D6 b-d: the vertex interface, the payload and the helpers equ
 }
 
 TEST_CASE("F16 09b D6 e: transparency_mesh equals meshlet_mesh with the three stated replacements") {
-    const std::string text = repoText("shaders/transparency_draw.metal");
-    const std::string base = repoText("shaders/meshlet.metal");
-    REQUIRE_FALSE(text.empty());
-    REQUIRE_FALSE(base.empty());
+    const std::string text = read("shaders/transparency_draw.metal");
+    const std::string base = read("shaders/meshlet.metal");
     CHECK(meshOk(text, base));
     CHECK_FALSE(meshOk(replaceOnce(text, "meshletTriangles[base + 1u]", "meshletTriangles[base + 2u]"), base));
 }
 
 TEST_CASE("F16 09b D6 g': transparency_mesh positions its vertices with the product the visibility pass wrote the depth with") {
-    const std::string text = repoText("shaders/transparency_draw.metal");
-    const std::string base = repoText("shaders/meshlet.metal");
-    REQUIRE_FALSE(text.empty());
-    REQUIRE_FALSE(base.empty());
+    const std::string text = read("shaders/transparency_draw.metal");
+    const std::string base = read("shaders/meshlet.metal");
     CHECK(positionOk(text, base));
     CHECK_FALSE(positionOk(replaceOnce(text, "loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);",
                                        "loadMatrix(frame.viewProjection) * world;"),
@@ -893,17 +774,14 @@ TEST_CASE("F16 09b D6 g': transparency_mesh positions its vertices with the prod
 }
 
 TEST_CASE("F16 09b D6 f: transparency_vs equals forward_vs with materials, the volume scale and the keep test") {
-    const std::string text = repoText("shaders/transparency_draw.metal");
-    const std::string base = repoText("shaders/forward_plain.inc");
-    REQUIRE_FALSE(text.empty());
-    REQUIRE_FALSE(base.empty());
+    const std::string text = read("shaders/transparency_draw.metal");
+    const std::string base = read("shaders/forward_plain.inc");
     CHECK(vsOk(text, base));
     CHECK_FALSE(vsOk(replaceOnce(text, "instances[visible[instanceId]]", "instances[instanceId]"), base));
 }
 
 TEST_CASE("F16 09b D6 g: the fragment's emulated statements, each once and in order") {
-    const std::string text = repoText("shaders/transparency_draw.metal");
-    REQUIRE_FALSE(text.empty());
+    const std::string text = read("shaders/transparency_draw.metal");
     CHECK(fragmentStatementsOk(text));
     const std::string loop  = "for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;";
     const std::string moved = replaceOnce(replaceOnce(text, loop, ""), "rows = oitInsert(rows, f);", "rows = oitInsert(rows, f); " + loop);
@@ -911,27 +789,23 @@ TEST_CASE("F16 09b D6 g: the fragment's emulated statements, each once and in or
 }
 
 TEST_CASE("F16 09b D6 i: every colour channel the fragment converts to half is clamped to the half range") {
-    const std::string text = repoText("shaders/transparency_draw.metal");
-    REQUIRE_FALSE(text.empty());
+    const std::string text = read("shaders/transparency_draw.metal");
     CHECK(halfRangeOk(text));
     CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(rows.r3.b))", "half(rows.r3.b)")));
     CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(premul.r))", "half(premul.r)")));
 }
 
 TEST_CASE("F16 09b D6 h: preprocessor lines, token counts and the row-maths header") {
-    const std::string text = repoText("shaders/transparency_draw.metal");
-    REQUIRE_FALSE(text.empty());
+    const std::string text = read("shaders/transparency_draw.metal");
     CHECK(moduleScanOk(text));
     CHECK_FALSE(moduleScanOk(
         replaceOnce(text, "rows = oitInsert(rows, f);", "#ifdef SKEW_GUARD\nrows = oitInsert(rows, f);\n#endif")));
     CHECK_FALSE(moduleScanOk(text + "\n// TRANSPARENCY_BLEND\n"));
 
-    const std::string header = repoText("src/renderer/oit_rows.h");
-    REQUIRE_FALSE(header.empty());
+    const std::string header = read("src/renderer/oit_rows.h");
     CHECK(rowsHeaderOk(header));
     CHECK_FALSE(rowsHeaderOk(replaceOnce(header, "return z >= rowZ;", "return z > rowZ;")));
-    CHECK_FALSE(rowsHeaderOk(replaceOnce(header, "out.r3 = oitMergeRows(out.r3, carry);",
-                                         "#ifdef __METAL_VERSION__\nout.r3 = oitMergeRows(out.r3, carry);\n#endif")));
+    CHECK_FALSE(rowsHeaderOk(header + "\n#ifdef __METAL_VERSION__\n#endif\n"));
     CHECK_FALSE(rowsHeaderOk(header + "\n// TRANSPARENCY_BLEND\n"));
 }
 
@@ -1108,53 +982,6 @@ TEST_CASE("F16 09b1 D5c: product frames of the blended rigs run the list and wan
 
 namespace {
 
-std::string noWs(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    for (const char c : s) {
-        if (std::isspace(static_cast<unsigned char>(c)) == 0) out += c;
-    }
-    return out;
-}
-
-// Comments, strings and preprocessor lines removed, then every whitespace character removed.
-std::string codeOf(const char* relative) { return noWs(stripNonCode(repoText(relative))); }
-
-// Body (between the braces) of the function whose whitespace-free head ends in '{'; empty when absent.
-std::string bodyAfter(const std::string& code, const std::string& head) {
-    const size_t at = code.find(head);
-    if (at == std::string::npos) return {};
-    const size_t open  = at + head.size() - 1;
-    const size_t close = matching(code, open);
-    if (close == std::string::npos) return {};
-    return code.substr(open + 1, close - open - 1);
-}
-
-// Every needle occurs exactly once in `hay`, and in the given order.
-bool inOrderOnce(const std::string& hay, const std::vector<std::string>& needles) {
-    size_t previous = 0;
-    for (const std::string& n : needles) {
-        if (countOf(hay, n) != 1) return false;
-        const size_t at = hay.find(n);
-        if (at < previous) return false;
-        previous = at + n.size();
-    }
-    return true;
-}
-
-bool eachOnce(const std::string& hay, const std::vector<std::string>& needles) {
-    for (const std::string& n : needles) {
-        if (countOf(hay, n) != 1) return false;
-    }
-    return true;
-}
-
-// `code` with the one occurrence of `from` replaced by `to` (the anchor is required to exist exactly once).
-std::string damage(const std::string& code, const std::string& from, const std::string& to) {
-    REQUIRE(countOf(code, from) == 1);
-    return replaceOnce(code, from, to);
-}
-
 const char* const DRAW_CALL = "if(drawEncoded())encodeTransparentDraws(enc);";
 
 bool encodeRasterOk(const std::string& code) {
@@ -1237,7 +1064,7 @@ bool laneOk(const std::string& code) {
 } // namespace
 
 TEST_CASE("F16 09b1 D7 a: encodeRaster encodes the draw once, between the clear and the resolve") {
-    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
     REQUIRE(code.find("voidTransparencyPasses::encodeRaster(") != std::string::npos);
     CHECK(encodeRasterOk(code));
     // Canary: the call moved after the resolve's pipeline state.
@@ -1248,7 +1075,7 @@ TEST_CASE("F16 09b1 D7 a: encodeRaster encodes the draw once, between the clear 
 }
 
 TEST_CASE("F16 09b1 D7 b: encodeTransparentDraws binds, sets the winding once, the depth state, the table and draws") {
-    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
     REQUIRE(code.find("voidTransparencyPasses::encodeTransparentDraws(") != std::string::npos);
     CHECK(encodeDrawsOk(code));
     // Canary: the clockwise restore moved before the draw.
@@ -1263,7 +1090,7 @@ TEST_CASE("F16 09b1 D7 b: encodeTransparentDraws binds, sets the winding once, t
 }
 
 TEST_CASE("F16 09b1 D7 c: prepareFrame updates, then the draw accounting, then the warning; drawReady asks the mesh renderer") {
-    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
     REQUIRE(code.find("voidTransparencyPasses::prepareFrame(") != std::string::npos);
     CHECK(prepareFrameOk(code));
     // Canary: updateDraw before update.
@@ -1274,13 +1101,13 @@ TEST_CASE("F16 09b1 D7 c: prepareFrame updates, then the draw accounting, then t
     // Canary: the mesh renderer's operand removed.
     CHECK_FALSE(drawReadyOk(damage(code, "mesh_->transparentDrawReady()", "true")));
     // The warning text, once, on the raw file (the stripper empties strings).
-    const std::string raw = repoText("src/platform/metal/transparency_passes.cpp");
+    const std::string raw = read("src/platform/metal/transparency_passes.cpp");
     CHECK(warningTextOk(raw));
     CHECK_FALSE(warningTextOk(replaceOnce(raw, "Transparent draw skipped:", "Transparent draw skippd:")));
 }
 
 TEST_CASE("F16 09b1 D7 d: the MeshRenderer accessors") {
-    const std::string code = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
+    const std::string code = compactCode("src/platform/metal/mesh_renderer_transparent.cpp");
     REQUIRE(code.find("boolMeshRenderer::transparentDrawReady()const{") != std::string::npos);
     CHECK(meshReadyOk(code));
     // Canary: encodeCandidates' own condition (the scene kernels) removed.
@@ -1295,7 +1122,7 @@ TEST_CASE("F16 09b1 D7 d: the MeshRenderer accessors") {
 }
 
 TEST_CASE("F16 09b1 D7 e: the lane hands the draw source, the skew count and the draw refs over") {
-    const std::string code = codeOf("src/app/engine_f16_oit.cpp");
+    const std::string code = compactCode("src/app/engine_f16_oit.cpp");
     CHECK(laneOk(code));
     // Canary: the skew line removed.
     CHECK_FALSE(laneOk(damage(code, "params.skewIterations=options_.debugOitSkew;", "")));
@@ -1372,7 +1199,7 @@ bool drawStateOk(const std::string& code) {
 } // namespace
 
 TEST_CASE("F16 09b2 D7 e': the lane sets the three draw refs once each before it hands them to the Transparency pass") {
-    const std::string code = codeOf("src/app/engine_f16_oit.cpp");
+    const std::string code = compactCode("src/app/engine_f16_oit.cpp");
     REQUIRE(code.find("voidEngine::addF16TransparencyPasses(){") != std::string::npos);
     CHECK(laneRefsOk(code));
     // Canaries: each ref removed (dropping the Hi-Z ref removes the only Dispatch -> Object barrier after "Hi-Z final").
@@ -1391,7 +1218,7 @@ TEST_CASE("F16 09b2 D7 e': the lane sets the three draw refs once each before it
 }
 
 TEST_CASE("F16 09b2 D7 b': encodeTransparentDraws sets the unlit pipeline and the region viewport before the mesh draw") {
-    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
     REQUIRE(code.find("voidTransparencyPasses::encodeTransparentDraws(") != std::string::npos);
     CHECK(drawStateOk(code));
     const std::string depth   = "metal_state::setDepthStencil(enc,depthTest_);";
