@@ -277,6 +277,32 @@ TEST_CASE("F16 14a L2: the lit indexed pipeline descriptor (13b's draw)") {
     CHECK(pipe::pipelineKey(transparencyLitIndexedDesc(0u, 1u)) == pipe::pipelineKey(d));
 }
 
+TEST_CASE("rf.73a.pair_descriptors_by_sun_source") {
+    using Desc = pipe::PipelineDesc (*)(u32, u32);
+    struct Row {
+        TransparencySun sun;
+        Desc            mesh;
+        Desc            indexed;
+    };
+    const Row rows[] = {{TransparencySun::Unshadowed, transparencyLitMeshDesc, transparencyLitIndexedDesc},
+                        {TransparencySun::Csm, transparencyLitCsmMeshDesc, transparencyLitCsmIndexedDesc},
+                        {TransparencySun::RayTraced, transparencyLitRtMeshDesc, transparencyLitRtIndexedDesc}};
+    for (const Row& row : rows)
+        for (const u32 featureUnion : {0u, FEATURE_UNION_VERTEX_COLOR})
+            for (const u32 listBits : {TRANSPARENCY_BLEND, TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT}) {
+                const TransparencyLitDescs descs = transparencyLitDescs(row.sun, featureUnion, listBits);
+                CHECK(pipe::canonicalString(descs.mesh) == pipe::canonicalString(row.mesh(featureUnion, listBits)));
+                CHECK(pipe::canonicalString(descs.indexed) == pipe::canonicalString(row.indexed(featureUnion, listBits)));
+            }
+}
+
+TEST_CASE("rf.73a.sun_source_from_run") {
+    CHECK(transparencySun(false, false) == TransparencySun::Unshadowed);
+    CHECK(transparencySun(false, true) == TransparencySun::Csm);
+    CHECK(transparencySun(true, false) == TransparencySun::RayTraced);
+    CHECK(transparencySun(true, true) == TransparencySun::RayTraced);
+}
+
 TEST_CASE("F16 14a L3: the lit fields of the parameter word") {
     TransparencyFrameParams f;
     f.width            = 1920;

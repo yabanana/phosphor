@@ -128,8 +128,7 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return lit;
 }
 
-/// F16 ticket 15a: the RT pair, requested by TransparencyPasses::requestLit / prewarmLit in place of the lit pair while the sun ray
-/// is on.
+/// F16 ticket 15a: the RT pair.
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitRtMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     return transparencyLitRtDesc(transparencyLitMeshDesc(featureUnion, listBits), "Transparency lit rt");
 }
@@ -150,14 +149,38 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return lit;
 }
 
-/// F16 ticket 15b: the CSM pair, requested by TransparencyPasses::requestLit / prewarmLit in place of the lit pair while the hard
-/// cascade lookup is on (TransparencyPasses::sunCsm(): --shadows csm without RT).
+/// F16 ticket 15b: the CSM pair.
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitCsmMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     return transparencyLitCsmDesc(transparencyLitMeshDesc(featureUnion, listBits), "Transparency lit csm");
 }
 
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitCsmIndexedDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     return transparencyLitCsmDesc(transparencyLitIndexedDesc(featureUnion, listBits), "Transparency lit csm indexed");
+}
+
+/// The sun term of the lit fragment, constant for a run.
+enum class TransparencySun { Unshadowed, Csm, RayTraced };
+
+/// Ray tracing replaces the cascade lookup.
+[[nodiscard]] inline TransparencySun transparencySun(bool rayTraced, bool csm) {
+    if (rayTraced) return TransparencySun::RayTraced;
+    return csm ? TransparencySun::Csm : TransparencySun::Unshadowed;
+}
+
+struct TransparencyLitDescs {
+    pipe::PipelineDesc mesh;
+    pipe::PipelineDesc indexed;
+};
+
+[[nodiscard]] inline TransparencyLitDescs transparencyLitDescs(TransparencySun sun, u32 featureUnion, u32 listBits) {
+    switch (sun) {
+    case TransparencySun::Csm:
+        return {transparencyLitCsmMeshDesc(featureUnion, listBits), transparencyLitCsmIndexedDesc(featureUnion, listBits)};
+    case TransparencySun::RayTraced:
+        return {transparencyLitRtMeshDesc(featureUnion, listBits), transparencyLitRtIndexedDesc(featureUnion, listBits)};
+    case TransparencySun::Unshadowed: break;
+    }
+    return {transparencyLitMeshDesc(featureUnion, listBits), transparencyLitIndexedDesc(featureUnion, listBits)};
 }
 
 /// F16 ticket 12 (--debug-oit-burst; decision 03's 16-varying geometry): the transparent stream with the burst stages of
