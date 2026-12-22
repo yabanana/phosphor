@@ -216,8 +216,6 @@ struct DenoisePasses::Impl {
             for(const auto& [side,index]:{std::array<u32,2>{s.readSide,10},std::array<u32,2>{s.writeSide,11}}){const auto base=h.pair[side]->gpuAddress();t->setAddress(specularSignal&&h.endpoint?base+denoiseHistoryEndpointOffset(h.capacity):base,index);}
             texture(t,ctx,s.raw,0);texture(t,ctx,s.motion,1);texture(t,ctx,s.temporalOutput,2);texture(t,ctx,s.moments,3);
             lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalKernel(sig),t,frame.width*frame.height);
-            // Encoding is not GPU completion. Persistent imports/order preserve
-            // retirement; registry records the submission identity only.
             registries[sig].write(frame.view,frame.unjitteredVP);h.lastWritten=s.writeSide;
         });
         s.filtered=s.temporalOutput;

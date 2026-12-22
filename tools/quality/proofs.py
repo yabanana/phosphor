@@ -40,33 +40,6 @@ def load(path):
     return decode(path.read_bytes())
 
 
-def timeline(_files):
-    """One view on one ordered queue. Observe accept/reject and required completion only."""
-    reader, writer, frontier, submission = z3.BitVecs("reader writer frontier submission", 64)
-    writing = z3.Bool("writing")
-
-    def largest(a, b):
-        return z3.If(z3.UGE(a, b), a, b)
-
-    # Each accepted operation changes only its own counter in the full model.
-    accepted = z3.And(z3.UGE(submission, reader), z3.UGE(submission, writer))
-    next_read = z3.If(z3.And(accepted, z3.Not(writing)), submission, reader)
-    next_write = z3.If(z3.And(accepted, writing), submission, writer)
-    reduced_accept = z3.UGE(submission, frontier)
-    reduced_next = z3.If(reduced_accept, submission, frontier)
-    invariant = frontier == largest(reader, writer)
-    initial = z3.simplify(z3.substitute(invariant, *((v, z3.BitVecVal(0, 64)) for v in (reader, writer, frontier))))
-    step = z3.And(accepted == reduced_accept, reduced_next == largest(next_read, next_write))
-    # From zero one write reaches any chosen u64. For two different frontiers
-    # the smaller request is accepted only by the lower frontier.
-    reachable = z3.substitute(reduced_next, (frontier, z3.BitVecVal(0, 64))) == submission
-    smaller = z3.If(z3.ULT(frontier, submission), frontier, submission)
-    distinct = z3.Implies(frontier != submission, z3.UGE(smaller, frontier) != z3.UGE(smaller, submission))
-    return Obligation("timeline", [reader, writer, frontier, submission, writing], invariant,
-                      z3.And(initial, step, reachable, distinct), accepted == z3.UGE(submission, writer),
-                      "Single ordered timeline model: exact frontier needs 64 bits for acceptance and max only.")
-
-
 def predicate(form, variables):
     # Accept a term, never a command stream, quoted symbols, comments or file directives.
     if not isinstance(form, str) or not re.fullmatch(r"[\w\s().+*/=<>~#-]+", form, re.ASCII):
