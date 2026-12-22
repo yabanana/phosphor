@@ -9,7 +9,9 @@ Only run starts the renderer, one case at a time; wrap it in tools/gpu_lock.py. 
 JSON list of entries like those of CASES.  Run from the checkout of the candidate: git and the manifest are read from the
 current directory.  The candidate is one commit on top of the branch it will join (squash or merge commit), so its first
 parent is the revision it started from.
-The first link is a freeze on a manifest without links: any --parent is taken and there is nothing to declare.
+The first link is a freeze on a manifest without links: any --parent is taken and there is nothing to declare.  To
+check that it repeats, freeze the first run, compare a second one with --parent equal to the frozen commit, and commit
+the manifest only if it passes.
 Exit: 0 ok, 1 a difference, 2 refused.
 """
 import argparse
@@ -186,7 +188,9 @@ def check_base(base, new, parent):
     if (info["build"], info["layers"]) != (link["build"], link["layers"]):
         raise Refused(f"build type or validation layers differ: link {link['build']} {link['layers']}, "
                       f"NEW {info['build']} {info['layers']}")
-    if git("diff", "--quiet", parent, info["commit"] + "^", "--", "src", "shaders").returncode != 0:
+    # A second run of the linked commit itself is its own parent for this test.
+    start = parent if info["commit"] == parent else info["commit"] + "^"
+    if git("diff", "--quiet", parent, start, "--", "src", "shaders").returncode != 0:
         raise Refused(f"src or shaders differ between {parent} and the parent of {info['commit']}: a link was skipped")
 
 

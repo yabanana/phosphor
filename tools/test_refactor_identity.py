@@ -109,6 +109,10 @@ class Compare(Fixture):
         (self.base / "bench1/graph.dot").write_text("digraph { x }")
         self.assert_exit(2, self.compare(), "BASE")
 
+    def test_two_runs_of_the_linked_commit(self):
+        self.assertEqual(self.freeze(self.base, self.d, self.b).returncode, 0)
+        self.assert_exit(0, self.compare(parent=self.d))
+
     def test_skipped_link(self):
         self.commit("src/x", "3")
         e = self.commit("docs/e", "e")
