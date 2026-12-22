@@ -8,6 +8,7 @@ import functools
 import hashlib
 import io
 import json
+import math
 import os
 import pathlib
 import shutil
@@ -24,6 +25,7 @@ import decal_check  # noqa: E402
 import f16_check  # noqa: E402
 import f16_reference  # noqa: E402
 import test_f16_reference_decal as snapshots  # noqa: E402
+import test_f16_reference_decal_normal as stage  # noqa: E402
 from fake_renderer import FakeRenderer  # noqa: E402
 
 # typed independently of the table under test
@@ -289,6 +291,7 @@ MODES = {
     "X": "--rt on --shadows rt --lighting restir --gi off --reflections rt --ao rtao --lighting-denoise custom",
 }
 NO_MARKER = "PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER"
+SSR = "--reflections ssr --lighting-denoise custom"
 GUIDES = ["guide-albedo", "guide-normal", "guide-material", "guide-emission"]
 
 
@@ -307,9 +310,67 @@ def frozen_runs():
 FROZEN = frozen_runs()
 
 
-def is_wide(rig):
-    """The footprint and outside cases are judged at the gate's extent: the reference's counts hold only there."""
-    return rig.startswith(("footprint", "outside"))
+def is_stage(rig):
+    """The normal and emission cases: judged on the stage camera's surfaces."""
+    return rig.startswith(("normal", "emission", "outside-normal", "outside-shade"))
+
+
+def extent_of(rig):
+    """(width, height) of a case's canned captures.  The footprint and outside cases are judged at the gate's extent: the reference's counts
+    hold only there.  At 64 x 32 the band would void the normal cases, so their stage camera renders 512 x 256."""
+    if is_stage(rig):
+        return 512, 256
+    return (1280, 720) if rig.startswith(("footprint", "outside")) else (16, 8)
+
+
+PATCH_NORMALS = {0: (0.0, 1.0, 0.0), 1: (0.1015129, 0.9948259, -0.0040605), 2: (-0.0040605, 0.9948259, -0.1015129)}  # plain, map, map turned
+EMISSIVE = np.array([2.0, 1.0, 0.5], dtype=np.float32)  # D1's emissive
+FLAT = np.array([0.25, 0.5, 0.125], dtype=np.float32)  # exactly representable: decorated = parked + emissive is exact in float32
+
+
+@functools.cache
+def stage_snapshot():
+    return stage.write_scene(shared_folder() / "stage", stage.make_camera((0.0, 2.5, 4.0), (0.0, -2.0, -4.0), 60.0, *extent_of("normal")))
+
+
+def normal_rig_of(scene):
+    if "-sphere" in scene:
+        return "normal-sphere"
+    return "normal-plane-half" if "-half" in scene else "normal-plane-mirrored" if "-mirrored" in scene else "normal-plane"
+
+
+@functools.cache
+def normal_images(rig_name):
+    """(the parked capture, the decorated capture) of a normal reference rig: the engine as the reference describes it."""
+    surfaces = f16_reference.decal_normal_surfaces(stage_snapshot(), rig_name)
+    receiver = np.zeros((*surfaces["surface"].shape, 3), dtype=np.float32)
+    receiver[surfaces["surface"] == 0] = (0.0, 1.0, 0.0)
+    if rig_name != "normal-sphere":
+        for patch_index, normal in PATCH_NORMALS.items():
+            receiver[(surfaces["surface"] == 0) & (surfaces["patch"] == patch_index)] = normal
+    receiver[surfaces["surface"] == 1] = (0.0, 0.0, 1.0)
+    receiver[surfaces["surface"] == 2] = surfaces["n0"][surfaces["surface"] == 2]
+    bent = f16_reference.decal_normal_reference(stage_snapshot(), rig_name, receiver)["normal"].astype(np.float32)
+    return receiver, np.where(surfaces["inside"][..., None], bent, receiver)
+
+
+@functools.cache
+def emission_regions():
+    """D1 and the pixels outside every footprint and band, on the stage camera."""
+    footprint = f16_reference.decal_reference(stage_snapshot(), "footprint")
+    inside = np.asarray(footprint["inside"]).astype(np.int64)
+    d1 = (inside & 1) != 0
+    band = np.asarray(footprint["band"]) != 0
+    return {"d1": d1, "d1 core": d1 & ~band, "clear": (inside == 0) & ~band}
+
+
+def stage_image(scene, signal):
+    if scene.startswith("decal-normal-"):
+        return normal_images(normal_rig_of(scene))[0 if scene.endswith("-away") else 1]
+    image = np.zeros((*emission_regions()["d1"].shape, 3), dtype=np.float32) + FLAT
+    if signal == "hdr" and scene.startswith("decal-emission") and "-away" not in scene:
+        image[emission_regions()["d1"]] += EMISSIVE
+    return image
 
 
 @functools.cache
@@ -341,7 +402,9 @@ def pixel_in(region):
 
 
 def default_image(rig, scene, signal):
-    if not is_wide(rig):
+    if is_stage(rig):
+        return stage_image(scene, signal)
+    if extent_of(rig) == (16, 8):
         image = np.random.default_rng(sum(signal.encode())).random((8, 16, 3), dtype=np.float32)
         image[0, 0, :] = 0.25  # a value whose 8-bit step is far from a rounding boundary
         return image
@@ -385,21 +448,32 @@ def lobe_log(*lines, status=0):
     return "".join(line + "\n" for line in lines) + PIPELINES + f"EXIT {status}\n"
 
 
+LERP_LINE = "Decals: the guides kernel blends decal normals with the projector direction (--debug-decals-corrupt normal-lerp, ticket 40)"
+EMISSION_LINE = "Decals: the guides kernel adds the decal emission to the DI emission guide (--debug-decals-corrupt emission-guide, ticket 40)"
+CONTROL_LINES = {"normal-lerp": LERP_LINE, "emission-guide": EMISSION_LINE}
+
+
+def decal_count(scene):
+    """The decal rows of a scene."""
+    return 1 if scene.startswith(("decal-equals-material", "decal-features-", "decal-normal-")) else 3
+
+
 class CannedRun:
     """The good outputs of one renderer process of a capture case; a mutant edits them."""
 
     def __init__(self, rig, row):
         name, scene, signal, frame, mode, flags, extras = row
-        overflow = rig == "overflow-undecorated"
+        overflow = "--debug-meshlets-corrupt" in extras
         tile, adaptive, off = "--tile-resolve" in extras, "--adaptive-shading" in extras, "--decals" in extras
         inactive = tile or adaptive or off
         binned = "--material-binning" in extras
         listed = rig.endswith("-inactive") and name == "T-hdr"
         self.image = default_image(rig, scene, signal)
         self.capture = None  # raw bytes replacing the image
-        self.snapshot = shared_folder() / "snapshot" if "+snap" in flags else None
+        self.snapshot = (stage_snapshot() if is_stage(rig) else shared_folder() / "snapshot") if "+snap" in flags else None
         self.status = 1 if overflow else 0
         self.log = ("MESHLETS checks 128 | failures 128 | FAIL\n" if overflow else "") + lobe_log(
+            *[line for switch, line in CONTROL_LINES.items() if switch in extras],
             *[LOBE_PASS.format(frame=at) for at in (63, 127) if "--debug-lobe-guide" in extras], status=self.status)
         self.report = {
             "hardware": {"effective_capabilities": "apple9" if "apple9" in extras else "apple10"},
@@ -410,8 +484,8 @@ class CannedRun:
                           "feature_binned_frames_total": 128 if binned and scene.startswith("decal-features-") else 0},
             "decals": {"effective": not inactive,
                        "inactive_reason": "tile resolve" if tile else "adaptive shading" if adaptive else "off" if off else "",
-                       "count_last": 0 if inactive else 1 if scene.startswith(("decal-equals-material", "decal-features-")) else 3,
-                       "deferred_frames_total": 0, "unapplied_overflow_frames_total": 128 if overflow else 0},
+                       "count_last": 0 if inactive else decal_count(scene), "deferred_frames_total": 0,
+                       "unapplied_overflow_frames_total": 128 if "no-overflow" in extras else 0},
         }
 
 
@@ -485,6 +559,67 @@ def plain_run_differs(runs):
 
 def scaled_box(runs):
     runs["FP-guide-albedo"].image = reference("footprint", 1.05)["albedo"].astype(np.float32)
+
+
+def turn(name, rig_name, degrees, everywhere=False):
+    """The unit normals of `name`'s capture turned by exactly `degrees`: the first pixel of the reference roi, or all of it."""
+    def mutate(runs):
+        reference = f16_reference.decal_normal_reference(stage_snapshot(), rig_name, normal_images(rig_name)[0])
+        pixels = np.argwhere(reference["roi"])
+        image = np.array(runs[name].image)
+        for y, x in pixels if everywhere else pixels[:1]:
+            n = image[y, x].astype(np.float64)
+            axis = np.cross(n, (0.0, 0.0, 1.0))
+            if np.linalg.norm(axis) < 1e-6:
+                axis = np.cross(n, (1.0, 0.0, 0.0))
+            axis /= np.linalg.norm(axis)
+            image[y, x] = n * math.cos(math.radians(degrees)) + np.cross(axis, n) * math.sin(math.radians(degrees))
+        runs[name].image = image
+    return mutate
+
+
+def pixel_of_region(rig_name, region):
+    """(row, column) of one pixel of an emission region, or of the floor outside a normal rig's footprint."""
+    if region == "floor outside":
+        surfaces = f16_reference.decal_normal_surfaces(stage_snapshot(), rig_name)
+        return first_pixel((surfaces["surface"] == 0) & ~surfaces["inside"] & ~surfaces["band"])
+    if region == "normal roi":
+        return first_pixel(f16_reference.decal_normal_reference(stage_snapshot(), rig_name, normal_images(rig_name)[0])["roi"])
+    return first_pixel(emission_regions()[region])
+
+
+def stage_add(name, region, channel, amount):
+    def mutate(runs):
+        image = np.array(runs[name].image)
+        image[pixel_of_region(None, region) + (channel,)] += np.float32(amount)
+        runs[name].image = image
+    return mutate
+
+
+def stage_next_float(name, region, rig_name=None):
+    def mutate(runs):
+        image = np.array(runs[name].image)
+        index = pixel_of_region(rig_name, region) + (0,)
+        image[index] = np.nextafter(image[index], np.float32(np.inf))
+        runs[name].image = image
+    return mutate
+
+
+def narrow_footprint(name):
+    """Only three pixels of the plane footprint outside the band stay captured: the band dominates."""
+    def mutate(runs):
+        surfaces = f16_reference.decal_normal_surfaces(stage_snapshot(), "normal-plane")
+        core = np.nonzero(surfaces["inside"] & ~surfaces["band"])
+        image = np.array(runs[name].image)
+        image[core[0][3:], core[1][3:]] = 0.0
+        runs[name].image = image
+    return mutate
+
+
+def resolve_drift(runs):
+    image = np.array(runs["G-resolve-normal"].image)
+    image[pixel_of_region("normal-plane", "normal roi") + (0,)] += np.float32(2.0 ** -9)
+    runs["G-resolve-normal"].image = image
 
 
 PASS63, PASS127 = LOBE_PASS.format(frame=63), LOBE_PASS.format(frame=127)
@@ -601,6 +736,35 @@ CAPTURE_MUTANTS = [
     ("identity", "outside-restir:identity", lambda runs: None, 1),
     ("identity of two equal images", "outside-restir:identity",
      lambda runs: setattr(runs["FP-guide-albedo"], "image", runs["AW-guide-albedo"].image), 0),
+    # decal normals
+    ("0.3 degrees on the plane", "normal", turn("G-guide-normal", "normal-plane", 0.3), 1),
+    ("0.1 degrees on the plane", "normal", turn("G-guide-normal", "normal-plane", 0.1), 0),
+    ("0.3 degrees on the sphere alone", "normal", turn("S-guide-normal", "normal-sphere", 0.3), 1),
+    ("the band dominates the footprint", "normal", narrow_footprint("G-guide-normal"), 3),
+    ("three decals on a normal case", "normal", patch("G-guide-normal", decals={"count_last": 3}), 3),
+    ("lerp: one degree over the sphere", "normal:normal-lerp", turn("S-guide-normal-lerp", "normal-sphere", 1.0, everywhere=True), 1),
+    ("lerp: the reference", "normal:normal-lerp", lambda runs: None, 0),
+    ("lerp: no control line", "normal:normal-lerp", log_of("S-guide-normal-lerp"), 3),
+    ("lerp: the control line twice", "normal:normal-lerp", log_of("S-guide-normal-lerp", LERP_LINE, LERP_LINE), 3),
+    ("native differs from Apple9", "normal-apple9", turn("S-guide-normal", "normal-sphere", 0.01), 1),
+    ("resolve 2^-9 from the guide", "normal-resolve", resolve_drift, 1),  # 0.11 degrees: DEC-4 holds, the 2^-10 bound does not
+    *[(f"one bit in {name}", rig, stage_next_float(name, "normal roi", "normal-plane"), 1) for rig, name in (
+        ("normal-rtrefl", "X-guide-normal"), ("normal-async", "G-guide-normal-async"),
+        ("normal-transients", "G-guide-normal-transients"))],
+    ("a bit outside the footprint", "outside-normal", stage_next_float("G-resolve-normal", "floor outside", "normal-plane"), 1),
+    ("a bit inside the footprint", "outside-normal", stage_next_float("G-resolve-normal", "normal roi", "normal-plane"), 0),
+    ("a bit anywhere in the whole image", "outside-shade", stage_next_float("K-guide-normal", "clear"), 1),
+    # decal emission
+    ("2e-5 more in D1", "emission", stage_add("E-hdr", "d1 core", 2, 2e-5), 1),
+    ("a bit outside every footprint", "emission", stage_next_float("E-hdr", "clear"), 1),
+    ("a bit in the emission guide", "emission-guide", stage_next_float("E-guide-emission-ssr", "clear"), 1),
+    ("planted emission guide seen", "emission-guide:emission-guide", stage_add("E-guide-emission-control", "clear", 0, 0.1), 1),
+    ("planted emission guide unseen", "emission-guide:emission-guide", lambda runs: None, 0),
+    ("planted emission guide without its line", "emission-guide:emission-guide", log_of("E-guide-emission-control"), 3),
+    ("5e-5 in D1 under SSR", "emission-ssr", stage_add("E-hdr-ssr", "d1 core", 0, 5e-5), 0),
+    ("1.5e-4 in D1 under SSR", "emission-ssr", stage_add("E-hdr-ssr", "d1 core", 0, 1.5e-4), 1),
+    ("unapplied overflow frames", "emission-overflow", patch("O-hdr", decals={"unapplied_overflow_frames_total": 128}), 1),
+    ("a parked run that fails", "emission", set_run("F-hdr", status=1, log=PIPELINES + "EXIT 1\n"), 3),
 ]
 
 
@@ -624,7 +788,7 @@ class CaptureCases(unittest.TestCase):
         shutil.rmtree(self.outdir, ignore_errors=True)
         (self.tmp / "renderer").mkdir()
         self.renderer = FakeRenderer(self.tmp / "renderer")
-        width, height = (1280, 720) if is_wide(rig) else (16, 8)
+        width, height = extent_of(rig)
         runs = {row[0]: CannedRun(rig, row) for row in FROZEN[case]}
         mutate(runs)
         for name, run in runs.items():
@@ -652,12 +816,14 @@ class CaptureCases(unittest.TestCase):
     def command(self, case, row):
         """The argv of a frozen run, without the binary."""
         name, scene, signal, frame, mode, flags, extras = row
-        base = CAPTURE_BASE.format(scene=scene)
-        if not is_wide(case):
-            base = base.replace("1280x720", "16x8")
+        base = CAPTURE_BASE.format(scene=scene).replace("1280x720", "{}x{}".format(*extent_of(case.partition(":")[0])))
         if "+timing" in flags:
             base = base.replace(" --no-gpu-timing", "")
-        command = base.split() + MODES[mode].split() + extras + [
+        # the SSR extras replace two values of the mode
+        options = MODES[mode]
+        if " ".join(extras).startswith(SSR):
+            options, extras = options.replace("--reflections off", "--reflections ssr").replace("denoise off", "denoise custom"), extras[4:]
+        command = base.split() + options.split() + extras + [
             "--capture-linear", f"{self.outdir}/{name}.pfm", "--capture-linear-frame", str(frame), "--capture-linear-signal", signal]
         if "+snap" in flags:
             command += ["--export-reference", f"{self.outdir}/{name}-snap", "--export-reference-frame", str(frame)]
@@ -701,6 +867,30 @@ class CaptureCases(unittest.TestCase):
         self.assertEqual(self.summary()["pairs"]["hdr"], {"px8": 0, "bitwise": 1, "max_ulp": 32})
         self.run_case("outside-restir", next_float("FP-guide-normal", ("outside", 0)))
         self.assertEqual(self.summary()["outside"]["signals"]["guide-normal"], {"worst_ulp": 1, "bitwise_px": 1})
+
+    def test_the_summary_publishes_the_normal_and_emission_numbers(self):
+        self.run_case("normal", turn("G-guide-normal", "normal-plane", 0.3))
+        published = self.summary()["published"]["dec4"]
+        self.assertEqual(sorted(published), ["G-guide-normal@normal-plane", "S-guide-normal@normal-sphere"])
+        plane = published["G-guide-normal@normal-plane"]
+        self.assertAlmostEqual(plane["roi"]["max"], 0.3, places=3)
+        self.assertEqual(sorted(plane["patches"]), ["0", "1", "2"])
+        self.assertLess(plane["plain_without_engine_input"]["max"], 1e-4)
+        self.assertGreater(plane["validation"]["mapped"]["pixels"], 0)
+        self.assertGreater(published["S-guide-normal@normal-sphere"]["facing_excluded_pixels"], 0)
+        self.run_case("normal-mirrored")
+        self.assertIsNone(self.summary()["published"]["dec4"]["M-guide-normal@normal-plane-mirrored"]["validation"]["mapped"])
+        self.run_case("emission-unlit")
+        self.assertEqual(sorted(self.summary()["published"]["unlit"]), ["U-hdr-Q-hdr", "UO-hdr-QO-hdr"])
+
+        def half_emissive(runs):
+            image = np.array(runs["E-hdr-fog"].image)
+            image[emission_regions()["d1"]] -= EMISSIVE * np.float32(0.5)
+            runs["E-hdr-fog"].image = image
+
+        self.assert_verdict(self.run_case("emission-fog", half_emissive), 0)
+        for field in ("min", "mean", "max"):
+            np.testing.assert_allclose(self.summary()["published"]["fog"][field], (0.5, 0.5, 0.5), atol=1e-6, rtol=0)
 
     def test_a_case_stops_at_its_first_invalid_run(self):
         self.assert_verdict(self.run_case("equal-clustered", set_run("B-hdr", log="EXIT 0\n")), 3)
@@ -760,7 +950,8 @@ class CaptureCases(unittest.TestCase):
         self.run_case("equal-unlit")
         for arguments in (["equal-ddgi", "--control", "decals-off"], ["equal-unlit", "--control", "after-guides"],
                           ["outside-restir", "--control", "box-scaled"], ["footprint", "--control", "identity"],
-                          ["features-binned", "--control", "binning-no-marker"]):
+                          ["features-binned", "--control", "binning-no-marker"], ["normal-half", "--control", "normal-lerp"],
+                          ["emission", "--control", "emission-guide"]):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(decal_check.main([str(self.renderer.path), str(self.outdir), *arguments]), 2)
         self.assertEqual(len(self.renderer.calls()), 2)
@@ -771,8 +962,11 @@ class CaptureCases(unittest.TestCase):
                 names = {run.name for run in spec["runs"]}
                 if spec["judge"] in ("inactive", "lobe-guide"):  # their judges read spec["runs"]
                     continue
-                judged = {name for pair in spec.get("pairs", []) + spec.get("identical", []) for name in pair[:2]}
+                groups = [pair for _, pairs in spec.get("groups", []) for pair in pairs]
+                judged = {name for pair in spec.get("pairs", []) + spec.get("identical", []) + groups for name in pair[:2]}
                 judged |= {name for pair in spec.get("sets", []) for name in pair}
+                judged |= {name for case in spec.get("cases", []) for name in case[1:] if name}
+                judged |= {spec["planted"]} if "planted" in spec else set()
                 self.assertNotIn(None, judged)  # a footprint set without its material run
                 if spec.get("away"):
                     judged.add(spec["away"])
@@ -811,8 +1005,10 @@ class Keys(unittest.TestCase):
             self.assertEqual(spec["controls"], controls, name)
             judge = decal_check.RIGS.get(spec["rig"], {}).get("judge")
             gate = {"pair-px": ("DEC-1", "dec1"), "publish": ("DEC-1", "dec1"), "footprint": ("DEC-2", "dec2"),
-                    "outside": ("DEC-3", "dec3")}.get(judge, (None, None))
-            self.assertEqual((spec["gate"], spec["threshold"], spec["gated"]), (*gate, judge != "publish"), name)
+                    "outside": ("DEC-3", "dec3"), "normal-outside": ("DEC-3", "dec3"), "whole": ("DEC-3", "dec3"),
+                    "dec4": ("DEC-4", "dec4"), "emission": ("DEC-7", "dec7"), "emission-ssr": ("DEC-7", "dec7"),
+                    "guide-emission": ("DEC-7", "dec7")}.get(judge, (None, None))
+            self.assertEqual((spec["gate"], spec["threshold"], spec["gated"]), (*gate, judge not in ("publish", "unlit", "fog")), name)
         wrapper = (REPO / "tools" / "decal_check.sh").read_text()
         self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/decal_check.py" "$@"', wrapper)
 

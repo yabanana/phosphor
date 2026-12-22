@@ -239,3 +239,61 @@ features-async A-guide-albedo decal-features-restir guide-albedo 127 R
 features-async A-guide-albedo-async decal-features-restir guide-albedo 127 R --debug-async-compute
 features-transients A-guide-albedo decal-features-restir guide-albedo 127 R
 features-transients A-guide-albedo-transients decal-features-restir guide-albedo 127 R --debug-graph-transients
+normal G-guide-normal decal-normal-plane guide-normal 127 R +snap
+normal W-guide-normal decal-normal-plane-away guide-normal 127 R
+normal S-guide-normal decal-normal-sphere guide-normal 127 R +snap
+normal V-guide-normal decal-normal-sphere-away guide-normal 127 R
+normal:normal-lerp S-guide-normal-lerp decal-normal-sphere guide-normal 127 R +snap --debug-decals-corrupt normal-lerp
+normal:normal-lerp V-guide-normal decal-normal-sphere-away guide-normal 127 R
+normal-half H-guide-normal decal-normal-plane-half guide-normal 127 R +snap
+normal-half W-guide-normal decal-normal-plane-away guide-normal 127 R
+normal-mirrored M-guide-normal decal-normal-plane-mirrored guide-normal 127 R +snap
+normal-mirrored N-guide-normal decal-normal-plane-mirrored-away guide-normal 127 R
+normal-apple9 A-guide-normal decal-normal-sphere guide-normal 127 R +snap --force-family apple9
+normal-apple9 S-guide-normal decal-normal-sphere guide-normal 127 R
+normal-apple9 V-guide-normal decal-normal-sphere-away guide-normal 127 R
+normal-resolve G-guide-normal decal-normal-plane guide-normal 127 R +snap
+normal-resolve G-resolve-normal decal-normal-plane resolve-normal 127 R
+normal-resolve W-guide-normal decal-normal-plane-away guide-normal 127 R
+normal-resolve S-guide-normal decal-normal-sphere guide-normal 127 R +snap
+normal-resolve S-resolve-normal decal-normal-sphere resolve-normal 127 R
+normal-resolve V-guide-normal decal-normal-sphere-away guide-normal 127 R
+normal-rtrefl G-guide-normal decal-normal-plane guide-normal 127 R
+normal-rtrefl X-guide-normal decal-normal-plane-rtrefl guide-normal 127 X
+outside-normal G-guide-normal decal-normal-plane guide-normal 127 R +snap
+outside-normal W-guide-normal decal-normal-plane-away guide-normal 127 R
+outside-normal G-resolve-normal decal-normal-plane resolve-normal 127 R
+outside-normal W-resolve-normal decal-normal-plane-away resolve-normal 127 R
+outside-normal S-guide-normal decal-normal-sphere guide-normal 127 R +snap
+outside-normal V-guide-normal decal-normal-sphere-away guide-normal 127 R
+outside-normal S-resolve-normal decal-normal-sphere resolve-normal 127 R
+outside-normal V-resolve-normal decal-normal-sphere-away resolve-normal 127 R
+outside-shade E-guide-normal decal-emission guide-normal 127 R
+outside-shade F-guide-normal decal-emission-away guide-normal 127 R
+outside-shade E-resolve-normal decal-emission resolve-normal 127 R
+outside-shade F-resolve-normal decal-emission-away resolve-normal 127 R
+outside-shade K-guide-normal decal-footprint guide-normal 127 R
+outside-shade L-guide-normal decal-footprint-away guide-normal 127 R
+emission E-hdr decal-emission hdr 127 R +snap
+emission F-hdr decal-emission-away hdr 127 R
+emission-guide E-guide-emission decal-emission guide-emission 127 R
+emission-guide F-guide-emission decal-emission-away guide-emission 127 R
+emission-guide E-guide-emission-ssr decal-emission guide-emission 127 R --reflections ssr --lighting-denoise custom
+emission-guide F-guide-emission-ssr decal-emission-away guide-emission 127 R --reflections ssr --lighting-denoise custom
+emission-guide:emission-guide E-guide-emission-control decal-emission guide-emission 127 R --debug-decals-corrupt emission-guide
+emission-guide:emission-guide F-guide-emission decal-emission-away guide-emission 127 R
+emission-ssr E-hdr-ssr decal-emission hdr 127 R +snap --reflections ssr --lighting-denoise custom
+emission-ssr F-hdr-ssr decal-emission-away hdr 127 R --reflections ssr --lighting-denoise custom
+emission-ssr E-hdr-ssr-control decal-emission hdr 127 R --reflections ssr --lighting-denoise custom --debug-decals-corrupt emission-guide
+emission-overflow O-hdr decal-emission hdr 127 R +snap --debug-meshlets 1 --debug-meshlets-corrupt count
+emission-overflow P-hdr decal-emission-away hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
+emission-unlit U-hdr decal-emission-unlit hdr 127 U +snap
+emission-unlit Q-hdr decal-emission-away-unlit hdr 127 U
+emission-unlit UO-hdr decal-emission-unlit hdr 127 U --debug-meshlets 1 --debug-meshlets-corrupt count
+emission-unlit QO-hdr decal-emission-away-unlit hdr 127 U --debug-meshlets 1 --debug-meshlets-corrupt count
+emission-fog E-hdr-fog decal-emission hdr 127 R +snap --atmosphere on --fog on --clouds on
+emission-fog F-hdr-fog decal-emission-away hdr 127 R --atmosphere on --fog on --clouds on
+normal-async G-guide-normal decal-normal-plane guide-normal 127 R
+normal-async G-guide-normal-async decal-normal-plane guide-normal 127 R --debug-async-compute
+normal-transients G-guide-normal decal-normal-plane guide-normal 127 R
+normal-transients G-guide-normal-transients decal-normal-plane guide-normal 127 R --debug-graph-transients

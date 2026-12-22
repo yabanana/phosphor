@@ -10,6 +10,12 @@ Capture cases (RIGS) run the renderer once per run of the case, each capturing a
   overflow   forced indexed overflow without decals in the raster sites: identical images, every overflow frame counted
   binning    `--material-binning on` against the generic dispatch: 0 px, after the report proves which path ran
   lobe-guide the engine's own lobe guide checks pass
+  dec4, dec4-resolve  angle between the engine's decal normal and tools/f16_reference.py over the captured roi <= dec4.degrees (the `-away`
+             capture is the receiver); void below 90 % of the footprint outside the band.  The resolve normal also stays within 2^-10 of the guide
+  normal-outside, whole  bitwise equal against the parked twin: outside footprint and band (dec3.ulp), over the whole image
+  emission, emission-ssr  decorated - parked inside D1 equals the emissive within dec7.max_abs(_ssr); `emission` also bit-equal outside
+  guide-emission  the decal stays out of the DI emission guide: bitwise equal images
+  unlit, fog  numbers only
   appear, same-ulp  only the byte identities every kind also checks (`identical`)
 A control must exit 1: it plants a difference the gate has to see, and exits 0 when the gate does not.
 
@@ -215,7 +221,81 @@ def build_rigs():
                                           Run("AW-reactive", AWAY_UNLIT, "reactive", extras=TEMPORAL)], "same-ulp",
                                     identical=[("FP-reactive", "AW-reactive")])
     add_features_rigs(rigs)
+    add_normal_rigs(rigs)
+    add_emission_rigs(rigs)
     return rigs
+
+
+NORMAL_PLANE, NORMAL_SPHERE = "decal-normal-plane", "decal-normal-sphere"
+SSR = ("--reflections", "ssr", "--lighting-denoise", "custom")
+NORMAL_LERP = ("--debug-decals-corrupt", "normal-lerp")
+EMISSION_CORRUPT = ("--debug-decals-corrupt", "emission-guide")
+
+
+def signal_run(tag, scene, signal="guide-normal", extras=(), snap=False):
+    """`<tag>-<signal>` on `scene`."""
+    return Run(f"{tag}-{signal}", scene, signal, extras=tuple(extras), snap=snap)
+
+
+def add_normal_rigs(rigs):
+    """A dec4 case is (reference rig, guide-normal run that snaps the camera, its parked `-away` run, resolve-normal run or None)."""
+    plane = [signal_run("G", NORMAL_PLANE, snap=True), signal_run("W", NORMAL_PLANE + "-away")]
+    sphere = [signal_run("S", NORMAL_SPHERE, snap=True), signal_run("V", NORMAL_SPHERE + "-away")]
+    rigs["normal"] = rig("R", plane + sphere, "dec4", ["normal-lerp"],
+                         cases=[("normal-plane", "G-guide-normal", "W-guide-normal", None),
+                                ("normal-sphere", "S-guide-normal", "V-guide-normal", None)])
+    rigs["normal-half"] = rig("R", [signal_run("H", NORMAL_PLANE + "-half", snap=True), plane[1]], "dec4",
+                              cases=[("normal-plane-half", "H-guide-normal", "W-guide-normal", None)])
+    rigs["normal-mirrored"] = rig("R", [signal_run("M", NORMAL_PLANE + "-mirrored", snap=True),
+                                        signal_run("N", NORMAL_PLANE + "-mirrored-away")], "dec4",
+                                  cases=[("normal-plane-mirrored", "M-guide-normal", "N-guide-normal", None)])
+    rigs["normal-apple9"] = rig("R", [signal_run("A", NORMAL_SPHERE, extras=APPLE9, snap=True), signal_run("S", NORMAL_SPHERE),
+                                      sphere[1]], "dec4", cases=[("normal-sphere", "A-guide-normal", "V-guide-normal", None)],
+                                identical=[("A-guide-normal", "S-guide-normal")])
+    rigs["normal-resolve"] = rig(
+        "R", [plane[0], signal_run("G", NORMAL_PLANE, "resolve-normal"), plane[1],
+              sphere[0], signal_run("S", NORMAL_SPHERE, "resolve-normal"), sphere[1]], "dec4-resolve",
+        cases=[("normal-plane", "G-guide-normal", "W-guide-normal", "G-resolve-normal"),
+               ("normal-sphere", "S-guide-normal", "V-guide-normal", "S-resolve-normal")])
+    rigs["normal-rtrefl"] = rig("R", [signal_run("G", NORMAL_PLANE), signal_run("X", NORMAL_PLANE + "-rtrefl")], "same-ulp",
+                                identical=[("G-guide-normal", "X-guide-normal")], modes={"X-guide-normal": "X"})
+    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
+        twin = f"G-guide-normal-{name}"
+        rigs[f"normal-{name}"] = rig("R", [signal_run("G", NORMAL_PLANE), Run(twin, NORMAL_PLANE, "guide-normal", extras=(flag,))],
+                                     "same-ulp", identical=[("G-guide-normal", twin)])
+    resolve = [signal_run(tag, scene, "resolve-normal")
+               for tag, scene in (("G", NORMAL_PLANE), ("W", NORMAL_PLANE + "-away"), ("S", NORMAL_SPHERE), ("V", NORMAL_SPHERE + "-away"))]
+    rigs["outside-normal"] = rig(
+        "R", plane + resolve[:2] + sphere + resolve[2:], "normal-outside",
+        groups=[("normal-plane", [("G-guide-normal", "W-guide-normal"), ("G-resolve-normal", "W-resolve-normal")]),
+                ("normal-sphere", [("S-guide-normal", "V-guide-normal"), ("S-resolve-normal", "V-resolve-normal")])])
+
+
+def add_emission_rigs(rigs):
+    """decal-emission is decal-footprint's scene: E / O / U decorated, F / P / Q parked."""
+    lit, parked, unlit, unlit_parked = "decal-emission", "decal-emission-away", "decal-emission-unlit", "decal-emission-away-unlit"
+    rigs["outside-shade"] = rig(
+        "R", [signal_run("E", lit), signal_run("F", parked), signal_run("E", lit, "resolve-normal"),
+              signal_run("F", parked, "resolve-normal"), signal_run("K", FOOTPRINT), signal_run("L", AWAY)], "whole",
+        pairs=[("E-guide-normal", "F-guide-normal"), ("E-resolve-normal", "F-resolve-normal"), ("K-guide-normal", "L-guide-normal")])
+    rigs["emission"] = rig("R", [Run("E-hdr", lit, "hdr", snap=True), Run("F-hdr", parked, "hdr")], "emission",
+                           pairs=[("E-hdr", "F-hdr")])
+    rigs["emission-guide"] = rig(
+        "R", [Run(f"{side}-guide-emission{tag}", scene, "guide-emission", extras=extras)
+              for tag, extras in (("", ()), ("-ssr", SSR)) for side, scene in (("E", lit), ("F", parked))], "guide-emission",
+        ["emission-guide"], pairs=[("E-guide-emission", "F-guide-emission"), ("E-guide-emission-ssr", "F-guide-emission-ssr")])
+    rigs["emission-ssr"] = rig("R", [Run("E-hdr-ssr", lit, "hdr", extras=SSR, snap=True), Run("F-hdr-ssr", parked, "hdr", extras=SSR),
+                                     Run("E-hdr-ssr-control", lit, "hdr", extras=SSR + EMISSION_CORRUPT)], "emission-ssr",
+                               pairs=[("E-hdr-ssr", "F-hdr-ssr")], planted="E-hdr-ssr-control")
+    rigs["emission-overflow"] = rig("R", [Run("O-hdr", lit, "hdr", extras=OVERFLOW, snap=True),
+                                          Run("P-hdr", parked, "hdr", extras=OVERFLOW)], "emission",
+                                    pairs=[("O-hdr", "P-hdr")], unapplied=("O-hdr", "P-hdr"))
+    rigs["emission-unlit"] = rig("U", [Run("U-hdr", unlit, "hdr", snap=True), Run("Q-hdr", unlit_parked, "hdr"),
+                                       Run("UO-hdr", unlit, "hdr", extras=OVERFLOW),
+                                       Run("QO-hdr", unlit_parked, "hdr", extras=OVERFLOW)], "unlit",
+                                 pairs=[("U-hdr", "Q-hdr"), ("UO-hdr", "QO-hdr")])
+    rigs["emission-fog"] = rig("R", [Run("E-hdr-fog", lit, "hdr", extras=ATMOSPHERE, snap=True),
+                                     Run("F-hdr-fog", parked, "hdr", extras=ATMOSPHERE)], "fog", pairs=[("E-hdr-fog", "F-hdr-fog")])
 
 
 def add_features_rigs(rigs):
@@ -287,6 +367,10 @@ def build_command(binary, outdir, run, mode):
 def control_runs(rig, control):
     """The runs a control needs (only those)."""
     runs = {r.name: r for r in RIGS[rig]["runs"]}
+    if control == "normal-lerp":
+        return [signal_run("S", NORMAL_SPHERE, extras=NORMAL_LERP, snap=True)._replace(name="S-guide-normal-lerp"), runs["V-guide-normal"]]
+    if control == "emission-guide":
+        return [runs["E-guide-emission"]._replace(name="E-guide-emission-control", extras=EMISSION_CORRUPT), runs["F-guide-emission"]]
     if control == "decals-off":  # A's hdr with the switch against B's
         return [runs["A-hdr"]._replace(name="A-hdr-off", extras=DECALS_OFF), runs["B-hdr"]]
     if control == "after-guides":
@@ -605,6 +689,194 @@ def judge_outside(spec, data, summary, reasons, whole=False):
     summary["outside"] = {"roi_pixels": int(roi.sum()), "whole_image": whole, "signals": signals}
 
 
+# The roi must keep this share of the footprint outside its band (a fixture validity rule, not a gate threshold).
+NORMAL_VOID_FRACTION = 0.9
+RESOLVE_GUIDE_MAX_ABS = 2.0 ** -10  # the resolve normal is a half-float target
+EMISSIVE = np.array([2.0, 1.0, 0.5])  # D1's emissive in the engine's emission scene
+# the engine logs one of these once per run that sets the switch
+NORMAL_LERP_LINE = ("Decals: the guides kernel blends decal normals with the projector direction "
+                    "(--debug-decals-corrupt normal-lerp, ticket 40)")
+EMISSION_CORRUPT_LINE = ("Decals: the guides kernel adds the decal emission to the DI emission guide "
+                         "(--debug-decals-corrupt emission-guide, ticket 40)")
+
+
+def expect_line(data, name, line):
+    seen = data[name]["log"].count(line)
+    if seen != 1:
+        raise InvalidRun(f"{name}: the engine's control line appears {seen} times in the log, expected once")
+
+
+def nonzero(image):
+    return (np.asarray(image) != 0).any(axis=2)
+
+
+def degrees_between(a, b):
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    cosine = (a * b).sum(axis=-1) / (np.linalg.norm(a, axis=-1) * np.linalg.norm(b, axis=-1))
+    return np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0)))
+
+
+def angle_numbers(angles):
+    if not len(angles):
+        return {"pixels": 0, "max": None, "mean": None, "p99": None}
+    return {"pixels": int(len(angles)), "max": float(angles.max()), "mean": float(angles.mean()), "p99": float(np.percentile(angles, 99))}
+
+
+def judge_normal_case(case, data, summary, reasons):
+    rig_name, guide_run, away_run, resolve_run = case
+    engine_run = resolve_run or guide_run
+    limit = threshold("dec4", "degrees")
+    snapshot = data[guide_run]["snap"]
+    engine, away = data[engine_run]["pfm"], data[away_run]["pfm"]
+    reference = f16_reference.decal_normal_reference(snapshot, rig_name, away)
+    footprint = np.asarray(reference["inside"]) & nonzero(engine) & nonzero(away)
+    band = np.asarray(reference["band"])
+    if not footprint.any() or (footprint & ~band).sum() < NORMAL_VOID_FRACTION * footprint.sum():
+        raise InvalidRun(f"{rig_name}: the footprint holds {int((footprint & ~band).sum())} of {int(footprint.sum())} valid pixels outside "
+                         f"the band (void below {NORMAL_VOID_FRACTION:.0%})")
+    roi = np.asarray(reference["roi"]) & nonzero(engine)
+    if not roi.any():
+        raise InvalidRun(f"{rig_name}: the roi is empty")
+    angles = degrees_between(engine[roi], reference["normal"][roi])
+    sphere = f16_reference.DECAL_NORMAL_RIGS[rig_name]["surface"] == "sphere"
+    excluded = footprint & ~band & (np.asarray(reference["facing"]) < f16_reference.DECAL_NORMAL_FACING_MIN)
+    document = {"roi": angle_numbers(angles), "footprint_pixels": int(footprint.sum()),
+                "footprint_outside_band_pixels": int((footprint & ~band).sum()), "bound": limit,
+                "facing_excluded_pixels": int(excluded.sum()) if sphere else 0, "patches": {}}
+    if not sphere:
+        angle_map = np.full(roi.shape, np.nan)
+        angle_map[roi] = angles
+        for patch in range(3):
+            document["patches"][str(patch)] = angle_numbers(angle_map[roi & (np.asarray(reference["patch"]) == patch)])
+        plain = f16_reference.decal_normal_reference(snapshot, rig_name)
+        free = np.asarray(plain["roi"]) & nonzero(engine) & (np.asarray(plain["patch"]) == 0)
+        document["plain_without_engine_input"] = angle_numbers(degrees_between(engine[free], plain["normal"][free])) if free.any() else None
+    document["validation"] = f16_reference.decal_normal_validate(snapshot, rig_name, away)
+    worst = document["roi"]["max"]
+    if not worst <= limit:
+        reasons.append(f"{engine_run}: {rig_name} normal max angle {worst} degrees over the roi (at most {limit})")
+    if resolve_run is not None:
+        guide = data[guide_run]["pfm"]
+        both = roi & nonzero(guide)
+        if not both.any():
+            raise InvalidRun(f"{rig_name}: no roi pixel is non-zero in both the guide and the resolve capture")
+        deviation = float(np.abs(guide.astype(np.float64) - engine.astype(np.float64))[both].max())
+        document["guide_resolve_max_abs"] = {"value": deviation, "pixels": int(both.sum()), "bound": RESOLVE_GUIDE_MAX_ABS}
+        if not deviation <= RESOLVE_GUIDE_MAX_ABS:
+            reasons.append(f"{engine_run}: guide and resolve normal differ by {deviation} per component over the roi "
+                           f"(at most {RESOLVE_GUIDE_MAX_ABS})")
+    summary.setdefault("published", {}).setdefault("dec4", {})[engine_run + "@" + rig_name] = document
+
+
+def judge_dec4(spec, data, summary, reasons):
+    for case in spec["cases"]:
+        judge_normal_case(case, data, summary, reasons)
+
+
+def judge_normal_outside(spec, data, summary, reasons):
+    limit = threshold("dec3", "ulp")
+    counts = summary.setdefault("published", {}).setdefault("outside", {})
+    for rig_name, pairs in spec["groups"]:
+        surfaces = f16_reference.decal_normal_surfaces(data[pairs[0][0]]["snap"], rig_name)
+        outside = ~np.asarray(surfaces["inside"]) & ~np.asarray(surfaces["band"])
+        for a, b in pairs:
+            region = outside & nonzero(data[a]["pfm"]) & nonzero(data[b]["pfm"])
+            if not region.any():
+                raise InvalidRun(f"{rig_name}: no pixel outside the footprint and its band is non-zero in both {a} and {b}")
+            differing = int((bit_differs(data[a]["pfm"], data[b]["pfm"]) & region).sum())
+            counts[f"{a}=={b}"] = {"pixels": int(region.sum()), "differing": differing}
+            if differing > limit:
+                reasons.append(f"{a} and {b}: {differing} pixels outside the footprint plus its band differ bitwise (at most {limit})")
+
+
+def judge_whole_image(spec, data, summary, reasons):
+    """`whole` and `guide-emission`: the pixels of each pair that differ bit for bit."""
+    limit = threshold("dec3", "ulp") if spec["judge"] == "whole" else threshold("dec7", "guide_emission_ulp")
+    counts = summary.setdefault("published", {}).setdefault(spec["judge"], {})
+    for a, b in spec["pairs"]:
+        differing = int(bit_differs(data[a]["pfm"], data[b]["pfm"]).sum())
+        counts[f"{a}=={b}"] = {"differing": differing}
+        if differing > limit:
+            reasons.append(f"{a} and {b}: {differing} pixels differ bitwise on the whole image (at most {limit})")
+
+
+def emission_masks(snapshot):
+    """(D1 minus the band, outside every footprint and band, plane, inside, band) of the footprint reference: D1 is bit 0 of `inside`."""
+    reference = f16_reference.decal_reference(snapshot, "footprint")
+    inside = np.asarray(reference["inside"]).astype(np.int64)
+    band = np.asarray(reference["band"]) != 0
+    d1 = ((inside & 1) != 0) & ~band
+    if not d1.any():
+        raise InvalidRun("decal D1 has no judged pixel outside the band")
+    return d1, (inside == 0) & ~band, np.asarray(reference["plane"]).astype(np.int64), inside, band
+
+
+def difference(data, a, b):
+    return data[a]["pfm"].astype(np.float64) - data[b]["pfm"].astype(np.float64)
+
+
+def d1_numbers(delta, d1):
+    deviation = np.abs(delta - EMISSIVE)[d1]
+    return {"pixels": int(d1.sum()), "max_abs": float(deviation.max()), "mean_abs": float(deviation.mean())}
+
+
+def check_emissive(document, limit, a, b, reasons):
+    document["bound"] = limit
+    if not document["max_abs"] <= limit:
+        reasons.append(f"{a} - {b}: D1 differs from the emissive (2, 1, 0.5) by {document['max_abs']} (at most {limit})")
+
+
+def judge_emission(spec, data, summary, reasons):
+    outside_limit = threshold("dec7", "outside_ulp")
+    (a, b), = spec["pairs"]
+    d1, outside, _, _, _ = emission_masks(data[a]["snap"])
+    document = d1_numbers(difference(data, a, b), d1)
+    check_emissive(document, threshold("dec7", "max_abs"), a, b, reasons)
+    differing = int((bit_differs(data[a]["pfm"], data[b]["pfm"]) & outside).sum())
+    document["outside_pixels"], document["outside_differing"], document["outside_bound"] = int(outside.sum()), differing, outside_limit
+    summary.setdefault("published", {})["e1"] = document
+    if differing > outside_limit:
+        reasons.append(f"{a} and {b}: {differing} pixels outside every footprint differ bitwise (at most {outside_limit})")
+    for name in spec.get("unapplied", ()):
+        value = data[name]["report"]["decals"].get("unapplied_overflow_frames_total")
+        if value != 0:
+            reasons.append(f"{name}: decals.unapplied_overflow_frames_total is {value!r}, expected 0 (decorated overflow sites)")
+
+
+def judge_emission_ssr(spec, data, summary, reasons):
+    (a, b), = spec["pairs"]
+    d1, _, plane, inside, band = emission_masks(data[a]["snap"])
+    wall = (plane == 1) & (inside == 0) & ~band
+
+    def wall_numbers(delta):
+        changed = (delta != 0).any(axis=2) & wall
+        return {"pixels": int(changed.sum()), "mean_of_channel_mean": float(delta.mean(axis=2)[changed].mean()) if changed.any() else None}
+
+    delta = difference(data, a, b)
+    document = d1_numbers(delta, d1)
+    check_emissive(document, threshold("dec7", "max_abs_ssr"), a, b, reasons)
+    # the wall the emissive lights through reflections, with and without the planted emission guide: published, not judged
+    document["wall"] = wall_numbers(delta)
+    document["control_wall"] = wall_numbers(difference(data, spec["planted"], b))
+    summary.setdefault("published", {})["e3"] = document
+
+
+def judge_unlit(spec, data, summary, reasons):
+    d1, outside, _, _, _ = emission_masks(data[spec["pairs"][0][0]]["snap"])
+    for a, b in spec["pairs"]:
+        document = d1_numbers(difference(data, a, b), d1)
+        document["outside_differing"] = int((bit_differs(data[a]["pfm"], data[b]["pfm"]) & outside).sum())
+        summary.setdefault("published", {}).setdefault("unlit", {})[f"{a}-{b}"] = document
+
+
+def judge_fog(spec, data, summary, reasons):
+    (a, b), = spec["pairs"]
+    d1 = emission_masks(data[a]["snap"])[0]
+    ratio = (difference(data, a, b) / EMISSIVE)[d1]
+    summary.setdefault("published", {})["fog"] = {"pixels": int(d1.sum()), "min": ratio.min(axis=0), "mean": ratio.mean(axis=0),
+                                                  "max": ratio.max(axis=0)}
+
+
 def judge_inactive(spec, data, summary, reasons):
     tile, off, plain = [data[run.name] for run in spec["runs"]]
     result = compare_pair(tile["pfm"], off["pfm"], "hdr")
@@ -687,7 +959,9 @@ def judge_binning(spec, data, summary, reasons):
 # `appear` and `same-ulp` have no judge of their own: check_identical is their gate
 JUDGES = {"pair-px": judge_pairs, "publish": judge_pairs, "binning": judge_binning, "lobe-guide": judge_lobe_guide,
           "footprint": judge_footprint, "outside": judge_outside, "inactive": judge_inactive, "overflow": judge_overflow,
-          "appear": None, "same-ulp": None}
+          "appear": None, "same-ulp": None, "dec4": judge_dec4, "dec4-resolve": judge_dec4, "normal-outside": judge_normal_outside,
+          "whole": judge_whole_image, "guide-emission": judge_whole_image, "emission": judge_emission, "emission-ssr": judge_emission_ssr,
+          "unlit": judge_unlit, "fog": judge_fog}
 
 
 def judge(rig, data, summary):
@@ -713,6 +987,14 @@ def judge_control(rig, control, runs, data, summary):
         judge_footprint({"reference": RIGS[rig]["reference"], "sets": [(runs[0].name, None)], "away": None}, data, summary, reasons,
                         scale=BOX_SCALE_CONTROL, control=True)
         discriminates = bool(reasons)
+    elif control == "normal-lerp":
+        expect_line(data, runs[0].name, NORMAL_LERP_LINE)
+        judge_normal_case(("normal-sphere", runs[0].name, runs[1].name, None), data, summary, reasons)
+        discriminates = bool(reasons)
+    elif control == "emission-guide":
+        expect_line(data, runs[0].name, EMISSION_CORRUPT_LINE)
+        judge_whole_image({"judge": "guide-emission", "pairs": [(runs[0].name, runs[1].name)]}, data, summary, reasons)
+        discriminates = bool(reasons)
     else:  # identity: the outside judge over the whole image (footprint and band included) must fail
         first, second = runs
         judge_outside({"pairs": [(first.name, second.name, first.signal)]}, data, summary, reasons, whole=True)
@@ -729,7 +1011,7 @@ def run_rig(binary, outdir, rig, control, summary):
     deadline = time.monotonic() + BUDGET_SECONDS
     data = {}
     for run in runs:
-        record, run_data = execute_run(binary, outdir, run, spec["mode"], deadline)
+        record, run_data = execute_run(binary, outdir, run, spec.get("modes", {}).get(run.name, spec["mode"]), deadline)
         summary["runs"].append(record)
         summary["report_checks"][run.name] = record["checks"]
         if record["problems"]:
