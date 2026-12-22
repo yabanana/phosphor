@@ -86,12 +86,12 @@ std::vector<Family> families() {
         {"transmission", TestBenchType::PBRGrid, material, TransmissionValidation::validScenario, 11,
          names({TransmissionValidation::scenarios()}),
          {"transmission-attenuation/bg=1"}},
-        {"transparency", TestBenchType::PBRGrid, material, T::validScenario, 144,
+        {"transparency", TestBenchType::PBRGrid, material, T::validScenario, 146,
          names({T::scenarios(), T::litScenarios(), T::litVariantScenarios(), T::cullScenarios(),
                T::litShadowScenarios(), T::giRoomScenarios(), T::costScenarios(), T::rasterScenarios(),
                T::fogScenarios(), T::rasterVolumeScenarios(), T::rasterExitScenarios(), T::rasterLiquidScenarios(),
                T::rasterDispersionScenarios()},
-               {T::PyramidRig, T::PaneRoom, T::ClipBlendOrbit, T::ClipGlassOrbit, T::RouteGlass, T::RouteTwinBlend,
+               {T::PyramidRig, T::RasterThinOverlap, T::RasterVolumeToggle, T::PaneRoom, T::ClipBlendOrbit, T::ClipGlassOrbit, T::RouteGlass, T::RouteTwinBlend,
                 T::RouteMixed, T::RouteToggle, T::PartialRenderRig, T::ActivationToggle, T::TinyQuad,
                 "oit-quads/order=sorted", "oit-absorbers/order=front", "oit-planes-1/dup=1", "oit-quads/bg=1",
                 "oit-planes-1/light=1", "oit-quads/n=1024", "pane-room/bg=1", "fog-pane-400/opaque=1",
@@ -199,6 +199,7 @@ void extension(std::string& out, const MaterialDescription& description, const G
     const u32 layers = description.layers ? layerFeatureUnion(*description.layers, scene.materialDescriptions()) : 0u;
     words(out, "extension", packMaterialExtensions(description, layers));
     words(out, "transforms", packTextureTransforms(description, true));
+    words(out, "scene-depth thickness", u32(sceneDepthThickness(description)));
 }
 
 // A component array in its dense order, which is the creation order, with each entity's matrix.
@@ -373,4 +374,17 @@ TEST_CASE("rf.03.dump_sees_order") {
     };
     CHECK(panes(false) == panes(false));
     CHECK(panes(false) != panes(true));
+}
+
+// With a thickness above zero both sources give the same packed material; only the scene store's flag tells them apart.
+TEST_CASE("rf.03.dump_sees_thickness_source") {
+    const auto volume = [](ThicknessSource source) {
+        MaterialDescription description;
+        description.volume = VolumeBlock{.thickness = 1.0f, .thicknessSource = source};
+        ECS ecs;
+        GpuScene scene;
+        scene.addMaterial(GPUMaterial{}, description, "volume", {});
+        return dumpScene(ecs, scene, NullTextureManager{});
+    };
+    CHECK(volume(ThicknessSource::Hint) != volume(ThicknessSource::SceneDepth));
 }
