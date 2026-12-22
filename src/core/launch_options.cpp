@@ -1461,10 +1461,10 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     if(out.captureLinearSignal==6 && out.reflections==ReflectionMode::Off){error="Specular capture requires --reflections";return false;}
     if(out.captureLinearSignal==7 && out.ao==AoMode::Off){error="AO capture requires --ao";return false;}
     if(out.corpusRig && (!out.bench||*out.bench!=3||out.scenePath.empty()||out.scenePath=="procedural")){error="--corpus-rig requires --bench 4 and a glTF --scene";return false;}
-    if(!out.materialOverridesPath.empty() && (!out.bench||(*out.bench!=3&&!(*out.bench==1&&materialScenario(out.materialScene).family==ScenarioFamily::Chess))||out.scenePath.empty()||out.scenePath=="procedural")){error="--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene (the overrides name its materials)";return false;}
-    if(out.transmissionMotion && materialScenario(out.materialScene).family!=ScenarioFamily::Transmission){error="--transmission-motion requires a transmission --material-scenario";return false;}
-    // F16 ticket 04: also accepted for the toggle rigs of the transparency bench (a scenario that declares a toggle target), and (ticket 38c) for the decal-toggle rig of the decal bench.
     const ScenarioFacts scenario=materialScenario(out.materialScene);
+    if(!out.materialOverridesPath.empty() && (!out.bench||(*out.bench!=3&&!(*out.bench==1&&scenario.family==ScenarioFamily::Chess))||out.scenePath.empty()||out.scenePath=="procedural")){error="--material-overrides requires --bench 4 (or --bench 2 with a chess --material-scenario) and a glTF --scene (the overrides name its materials)";return false;}
+    if(out.transmissionMotion && scenario.family!=ScenarioFamily::Transmission){error="--transmission-motion requires a transmission --material-scenario";return false;}
+    // F16 ticket 04: also accepted for the toggle rigs of the transparency bench (a scenario that declares a toggle target), and (ticket 38c) for the decal-toggle rig of the decal bench.
     if(out.materialToggleEvery>0 && !transparencyToggleAccepted(out.materialScene,scenario.toggles) && !scenario.specularGrid){error="--material-toggle-every requires a specular grid --material-scenario";return false;}
     if(!out.materialScene.empty() && (!out.bench||*out.bench!=1||!out.lightingScene.empty()||!out.reflectionScene.empty())){error="--material-scenario requires --bench 2 and exclusive scene fixture";return false;}
     // F15.3: the declared environment reaches the image through the reflection transport (--reflections ssr, rt or
@@ -1517,7 +1517,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     }
     if (out.debugLighting && !lighting) { error = "--debug-lighting requires F10-F12 lighting"; return false; }
     // F15.1: the lobe guide is produced by the direct-lighting passes (visibility + mesh path).
-    if (out.debugTransmissionBothBranches && (!out.debugLighting || out.reflections != ReflectionMode::RT || materialScenario(out.materialScene).family != ScenarioFamily::Transmission)) {
+    if (out.debugTransmissionBothBranches && (!out.debugLighting || out.reflections != ReflectionMode::RT || scenario.family != ScenarioFamily::Transmission)) {
         error = "--debug-transmission-both-branches requires --debug-lighting, --reflections rt and a transmission --material-scenario"; return false;
     }
     if ((out.debugLobeGuideCorrupt || out.debugLobeGuideNoRog || out.debugLobeGuideDelay || !out.debugLobeGuideDump.empty()) && !out.debugLobeGuide) {

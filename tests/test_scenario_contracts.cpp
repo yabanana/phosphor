@@ -361,13 +361,18 @@ TEST_CASE("rf.75.catalogue_matches_factory") {
             CAPTURE(scenario);
             const ScenarioFacts facts = materialScenario(scenario);
             REQUIRE(facts.family == family.family);
-            CHECK(facts.toggles == !(TransparencyValidation::toggleTarget(scenario).empty() &&
-                                     DecalValidation::toggleTarget(scenario).empty()));
-            CHECK(facts.specularGrid == (MaterialValidation::validScenario(scenario) &&
-                                         MaterialValidation::spec(scenario).hasSpecularGrid()));
             TestBenchParams params;
             params.materialScenario = scenario;
             CHECK(family.built(*createTestBench(family.bench, params)));
+            // These benches refuse a toggle period that has nothing to toggle.
+            params.materialToggleEvery = 60;
+            const bool refuses = (family.family == ScenarioFamily::Transparency || family.family == ScenarioFamily::Decal ||
+                                  family.family == ScenarioFamily::Material) &&
+                                 !facts.toggles && !facts.specularGrid;
+            if (refuses)
+                CHECK_THROWS_AS((void)createTestBench(family.bench, params), std::invalid_argument);
+            else
+                CHECK_NOTHROW((void)createTestBench(family.bench, params));
         }
         for (const std::string& scenario : family.refused) {
             CAPTURE(scenario);
@@ -375,6 +380,54 @@ TEST_CASE("rf.75.catalogue_matches_factory") {
         }
     }
     CHECK(materialScenario("").family == ScenarioFamily::None);
+}
+
+// The chess overrides path is read after its external asset loads: only a device run covers it.
+TEST_CASE("rf.75.factory_forwards_parameters") {
+    const auto create = [](const TestBenchParams& params) {
+        return createTestBench(TestBenchType::PBRGrid, params);
+    };
+    const auto scripted = [](const TestBench& bench) {
+        glm::vec3 position, target;
+        bool cut = false;
+        return bench.scriptedCamera(0.0, position, target, cut);
+    };
+    TestBenchParams params;
+
+    params.materialScenario = "terrain";
+    params.terrainTexturesPath = "textures";
+    CHECK(create(params)->assetSource() == std::string_view("textures"));
+
+    params.materialScenario = "chess-backlight";
+    params.scenePath = "chess.gltf";
+    CHECK(create(params)->assetSource() == std::string_view("chess.gltf"));
+
+    params.materialScenario = "transmission-attenuation";
+    params.transmissionMotion = true;
+    CHECK(scripted(*create(params)));
+
+    params.materialScenario = "specular-grid-sun";
+    params.materialMotion = true;
+    CHECK(scripted(*create(params)));
+
+    // The add, one held update, the apply and the un-routing update need toggleEvery + 3 updates.
+    params.materialScenario = "route-toggle/late=1";
+    params.materialToggleEvery = 60;
+    params.runUpdates = 62;
+    CHECK_THROWS_AS((void)create(params), std::invalid_argument);
+
+    const auto dump = [&](OitOrderKind kind) {
+        TestBenchParams ordered;
+        ordered.materialScenario = "oit-planes-2";
+        ordered.oitOrder.kind = kind;
+        const auto bench = create(ordered);
+        ECS ecs;
+        GpuScene scene;
+        NullTextureManager textures;
+        bench->setup(ecs, scene, textures);
+        return dumpScene(ecs, scene, textures);
+    };
+    CHECK(dump(OitOrderKind::Reversed) != dump(OitOrderKind::Forward));
 }
 
 TEST_CASE("rf.75.environment") {
