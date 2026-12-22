@@ -117,3 +117,10 @@ Delete the tool, its test and the manifest. Tickets with an identity gate lose t
 - First red test: `rf.07.compare`, because the stub accepts a flipped byte.
 - Command that proves the ticket is written: `python3 -I tools/test_refactor_identity.py`.
 - Stops: a missing counter; an option the parser refuses; two different runs of the base.
+
+## Outcome, 2026-12-22
+- First link: `83117178`, release build, no validation layers, 17 cases in about 40 s, Apple M5 Max.
+- RF07-1: **open anomaly.** 12 full runs out of 13 are identical to the base. One run changed one pixel of `f16/sponza-d2.png` by 1/255; its linear image was identical, so the difference arises after the HDR image, in tone mapping or in the PNG path. 187 further runs of that case alone (12 quiet, 24 under full CPU load, 151 in series) never repeated it. Excluded by measurement: provisional pipelines (0 fallbacks), exposure and display headroom (equal in both reports). Cause unknown.
+- Consequence for later tickets: a difference counts as a change only if a second run repeats it. A difference that does not repeat is added here, never ignored.
+- RF07-2: 0 of 13 pairs compiled the graph on the second frame. Its control, a linear capture on that frame, is refused.
+- `--flip-byte` exits 1.
