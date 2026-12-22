@@ -2,6 +2,7 @@
 #include "core/profile.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
+#include "renderer/material_record.h"
 #include "scene/components.h"
 #include "scene/ecs.h"
 
@@ -11,29 +12,24 @@
 namespace phosphor {
 
 GPUMaterial toGPUMaterial(const MaterialComponent& mat) {
-    GPUMaterial gm{};
-    gm.baseColor[0]         = mat.baseColorFactor.r;
-    gm.baseColor[1]         = mat.baseColorFactor.g;
-    gm.baseColor[2]         = mat.baseColorFactor.b;
-    gm.baseColor[3]         = mat.baseColorFactor.a;
-    gm.metallic             = mat.metallicFactor;
-    gm.roughness            = mat.roughnessFactor;
-    gm.normalScale          = mat.normalScale;
-    gm.occlusionStrength    = mat.occlusionStrength;
-    gm.baseColorTex         = mat.baseColorTexIndex;
-    gm.normalTex            = mat.normalTexIndex;
-    gm.metallicRoughnessTex = mat.metallicRoughnessTexIndex;
-    gm.occlusionTex         = mat.occlusionTexIndex;
-    gm.emissiveTex          = mat.emissiveTexIndex;
-    gm.emissive[0]          = mat.emissiveFactor.x;
-    gm.emissive[1]          = mat.emissiveFactor.y;
-    gm.emissive[2]          = mat.emissiveFactor.z;
-    gm.alphaCutoff          = mat.blend ? 0.0f : mat.alphaCutoff; // blend wins: glTF (and validate()) give a cutoff to MASK only
-    gm.flags                = (mat.doubleSided ? MATERIAL_FLAG_DOUBLE_SIDED : 0u) | (mat.blend ? MATERIAL_FLAG_BLEND : 0u);
+    BaseMaterial base;
+    base.baseColor         = {mat.baseColorFactor.r, mat.baseColorFactor.g, mat.baseColorFactor.b, mat.baseColorFactor.a};
+    base.metallic          = mat.metallicFactor;
+    base.roughness         = mat.roughnessFactor;
+    base.normalScale       = mat.normalScale;
+    base.occlusionStrength = mat.occlusionStrength;
+    base.emissive          = {mat.emissiveFactor.x, mat.emissiveFactor.y, mat.emissiveFactor.z};
+    base.alphaCutoff       = mat.alphaCutoff;
+    if (mat.blend) base.alphaMode = MaterialAlphaMode::Blend;
+    base.doubleSided = mat.doubleSided;
+    GPUMaterial gm = baseRecord(base, {.baseColor         = mat.baseColorTexIndex,
+                                       .metallicRoughness = mat.metallicRoughnessTexIndex,
+                                       .normal            = mat.normalTexIndex,
+                                       .occlusion         = mat.occlusionTexIndex,
+                                       .emissive          = mat.emissiveTexIndex});
     // F15.1: feature bits follow the extension; the extension group index is
     // assigned by SceneStore (the legacy FrameScene path has no extension buffer).
     if (mat.extension) gm.flags |= featureFlags(*mat.extension);
-    gm.extensionIndex       = MATERIAL_EXTENSION_INVALID;
     return gm;
 }
 

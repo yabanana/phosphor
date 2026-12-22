@@ -1,5 +1,6 @@
 #include "renderer/gpu_scene.h"
 #include "core/log.h"
+#include "renderer/material_record.h"
 
 #include <algorithm>
 #include <cassert>
@@ -184,17 +185,6 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
     lowerUnlit(d);
     GPUMaterial& g = materials_[index];
     const BaseMaterial& b = d.base;
-    for (size_t i = 0; i < 4; ++i) g.baseColor[i] = b.baseColor[i];
-    g.metallic          = b.metallic;
-    g.roughness         = b.roughness;
-    g.normalScale       = b.normalScale;
-    g.occlusionStrength = b.occlusionStrength;
-    // The description keeps an authored negative emission; the GPU never gets one.
-    for (size_t i = 0; i < 3; ++i) g.emissive[i] = std::max(0.0f, b.emissive[i]);
-    g.alphaCutoff = b.alphaCutoff;
-    g.flags = b.doubleSided ? (g.flags | MATERIAL_FLAG_DOUBLE_SIDED) : (g.flags & ~MATERIAL_FLAG_DOUBLE_SIDED);
-    g.flags = b.unlit ? (g.flags | MATERIAL_FLAG_UNLIT) : (g.flags & ~MATERIAL_FLAG_UNLIT);
-    g.flags = b.alphaMode == MaterialAlphaMode::Blend ? (g.flags | MATERIAL_FLAG_BLEND) : (g.flags & ~MATERIAL_FLAG_BLEND);
     // A slot with a texture binds it; one without binds the documented default
     // (an override that removes a texture must not leave the old one bound); a
     // path that is not resolved yet keeps what is bound.
@@ -202,11 +192,18 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
         if (!ref.present()) return fallback;
         return ref.index != INVALID_TEXTURE_INDEX ? ref.index : current;
     };
-    g.baseColorTex         = slot(b.baseColorTexture, g.baseColorTex, baseTextureDefaults_.white);
-    g.metallicRoughnessTex = slot(b.metallicRoughnessTexture, g.metallicRoughnessTex, baseTextureDefaults_.metallicRoughness);
-    g.normalTex            = slot(b.normalTexture, g.normalTex, baseTextureDefaults_.normal);
-    g.occlusionTex         = slot(b.occlusionTexture, g.occlusionTex, baseTextureDefaults_.white);
-    g.emissiveTex          = slot(b.emissiveTexture, g.emissiveTex, baseTextureDefaults_.white);
+    GPUMaterial record = baseRecord(b, {
+        .baseColor         = slot(b.baseColorTexture, g.baseColorTex, baseTextureDefaults_.white),
+        .metallicRoughness = slot(b.metallicRoughnessTexture, g.metallicRoughnessTex, baseTextureDefaults_.metallicRoughness),
+        .normal            = slot(b.normalTexture, g.normalTex, baseTextureDefaults_.normal),
+        .occlusion         = slot(b.occlusionTexture, g.occlusionTex, baseTextureDefaults_.white),
+        .emissive          = slot(b.emissiveTexture, g.emissiveTex, baseTextureDefaults_.white)});
+    // The description keeps an authored negative emission; the GPU never gets one.
+    for (float& e : record.emissive) e = std::max(0.0f, e);
+    record.flags |= g.flags & ~BASE_FLAGS;
+    record.extensionIndex        = g.extensionIndex;
+    record.textureTransformIndex = g.textureTransformIndex;
+    g = record;
     materialDescriptions_[index] = d;
     ++materialEditVersion_;
 

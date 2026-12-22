@@ -107,10 +107,8 @@ TEST_CASE("rf.78.paths_agree: glTF load, description edit and entity component g
         const MaterialDescription& description = loaded.materialDescriptions()[i];
         edited.addMaterial(toGPUMaterial(MaterialComponent{}));
         REQUIRE(edited.setMaterialDescription(i, description));
-        GPUMaterial fromLoader = loaded.materials()[i];
+        const GPUMaterial& fromLoader = loaded.materials()[i];
         const GPUMaterial& fromEdit = edited.materials()[i];
-        // The store assigns the extension group; the loader leaves 0 here, the other paths "no group".
-        fromLoader.extensionIndex = MATERIAL_EXTENSION_INVALID;
         CHECK(std::memcmp(&fromLoader, &fromEdit, sizeof(GPUMaterial)) == 0);
 
         // A component has no unlit field: an entity material never gets the flag.
