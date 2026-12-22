@@ -1146,8 +1146,10 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
                        "transparency_->prewarmLitLoading(store_->pipelineFeatureUnion(),TRANSPARENCY_BLEND);") == 1u);
     const std::string passes = withoutSpaces(readSource("src/platform/metal/transparency_passes.cpp"));
     REQUIRE_FALSE(passes.empty());
-    CHECK(countOf(passes, "listBits_=listBits;requestLit(true,featureUnion);") == 1u);
-    CHECK(countOf(passes, "listBits_=drawn;requestLit(true,featureUnion);") == 1u);
+    CHECK(countOf(passes, "requestPair(transparencyLitMask(featureUnion),listBits,true);"
+                          "if(burst_)pipelines_.waitReady(pipelines_.request(transparencyBurstMeshDesc(listBits),true));"
+                          "createSunRayTables(&pair);") == 1u);
+    CHECK(countOf(passes, "listBits_=listBits;") == 0u);
     CHECK(countOf(skip, "if((listBits_&TRANSPARENCY_RASTER_TRANSPORT)!=0u&&blendReachable_){constpipe::PipelineHandleblendTwin=twinFor(cache,base,TRANSPARENCY_BLEND);") == 1u);
     CHECK(countOf(reflection, "if(options.lightingDenoise==LightingDenoiseMode::Custom){constu32activation=direct.activationFeatureUnion(store);"
                               "if(activation&LOBE_GUIDE_RESOLVED_FEATURES)denoise.prewarmLobe(activation);}") == 1u);

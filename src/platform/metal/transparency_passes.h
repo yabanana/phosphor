@@ -59,7 +59,7 @@ public:
     void setListBits(u32 bits);
     [[nodiscard]] u32 listBits() const { return listBits_; }
     /// F16 R7 (third review, finding 1): at a load, right after requestLit(true, featureUnion): the lit pair (and burst pipeline) of
-    /// (featureUnion, `listBits`) as requestLit's loading requests, waited for, then the drawn pair selected again (already final).  A routed
+    /// (featureUnion, `listBits`) as loading requests, waited for, with the pair's RT tables; the drawn pair is untouched.  A routed
     /// load's TRANSPARENCY_BLEND pair: un-routing the last routed instance is an edit the BLEND gate never holds.  Nothing for 0 or the drawn bits.
     void prewarmLitLoading(u32 featureUnion, u32 listBits);
 
