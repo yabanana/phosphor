@@ -182,7 +182,7 @@ std::vector<Family> families() {
          ScenarioFamily::Material, isA<MaterialValidation>,
          [](std::string_view name) { return MaterialValidation::spec(name).environment; }},
         {"lighting", TestBenchType::CornellBox, &TestBenchParams::lightingScenario,
-         LightingValidation::validScenario, 13,
+         LightingValidation::validScenario, 14,
          names({LightingValidation::scenarios()}),
          {"cornell/bg=1"}},
         {"reflection", TestBenchType::CornellBox, &TestBenchParams::reflectionScenario,
