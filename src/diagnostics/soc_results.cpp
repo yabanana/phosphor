@@ -252,7 +252,11 @@ Results mergeRuns(const std::vector<Results>& runs) {
     out = runs.front();
     out.run.runs             = static_cast<u32>(runs.size());
     out.machine.thermalEnd   = runs.back().machine.thermalEnd;
+    for (const Results& r : runs)
+        for (const Benchmark& b : r.benchmarks)
+            if (!out.find(b.id)) out.benchmarks.push_back(b);
     for (Benchmark& b : out.benchmarks) {
+        b.seconds = 0; // summed below over every run that has the benchmark
         for (Metric& m : b.metrics) {
             std::vector<double> values;
             std::vector<Stats> withins;
@@ -270,7 +274,7 @@ Results mergeRuns(const std::vector<Results>& runs) {
             for (size_t i = 0; i < values.size(); ++i)
                 if (values[i] == s.median) { m.within = withins[i]; break; }
         }
-        for (size_t k = 1; k < runs.size(); ++k) {
+        for (size_t k = 0; k < runs.size(); ++k) {
             const Benchmark* o = runs[k].find(b.id);
             if (!o) {
                 joinText(b.notes, "missing in run " + std::to_string(k + 1));
