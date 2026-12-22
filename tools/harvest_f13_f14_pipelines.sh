@@ -17,13 +17,12 @@ else
     trap 'rm -rf "$work"' EXIT
 fi
 corpora=("$destination")
-for mode in surface-generic surface-rt surface-apple9 denoised-request volumes-full volumes-csm; do
+for mode in surface-generic surface-rt surface-apple9 volumes-full volumes-csm; do
     diagnostic=()
     case "$mode" in
       surface-generic) flags=(--rt on --shadows rt --lighting restir --gi restir --reflections rt --ao rtao --lighting-denoise custom) ; diagnostic=(env PHOSPHOR_DIAGNOSTIC_DENOISE_GENERIC=1) ;;
       surface-rt) flags=(--rt on --shadows rt --lighting restir --gi restir --reflections rt --ao rtao --lighting-denoise custom --reflection-capture-probe) ;;
       surface-apple9) flags=(--force-family apple9 --rt off --shadows off --lighting legacy --gi off --reflections probes --ao gtao --lighting-denoise custom --reflection-capture-probe) ;;
-      denoised-request) flags=(--rt on --shadows rt --lighting brute --gi ddgi --reflections rt --ao rtao --lighting-denoise custom) ;;
       volumes-full) flags=(--rt on --shadows rt --lighting brute --gi ddgi --reflections rt --ao rtao --lighting-denoise custom --atmosphere on --fog on --clouds on --cloud-full-rate) ;;
       volumes-csm) flags=(--force-family apple9 --rt off --shadows csm --lighting legacy --gi off --reflections probes --ao gtao --lighting-denoise custom --atmosphere on --fog on --clouds on) ;;
     esac
