@@ -38,8 +38,9 @@ MeshHandle GpuScene::uploadMesh(
         vertexCount, sizeof(glm::vec3),
         indices.data(), indices.size(), meshletOptions_);
     if (meshletData.meshlets.size() > maxMeshletsPerMesh_) {
-        LOG_ERROR("GpuScene: mesh refused, it cooks into %zu meshlets and the draw path takes at most %u",
-                  meshletData.meshlets.size(), maxMeshletsPerMesh_);
+        lastRefusal_ = "mesh refused, it cooks into " + std::to_string(meshletData.meshlets.size()) +
+                       " meshlets and the draw path takes at most " + std::to_string(maxMeshletsPerMesh_);
+        LOG_ERROR("GpuScene: %s", lastRefusal_.c_str());
         return INVALID_MESH_HANDLE;
     }
 

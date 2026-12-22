@@ -281,6 +281,13 @@ bool GltfLoader::loadFromFile(const std::string& path) {
     for (int nodeIdx : scene.nodes) {
         processNode(model, nodeIdx, glm::mat4{1.0f}, visited);
     }
+    if (!lastError_.empty()) {
+        for (const EntityID entity : createdEntities_) ecs_.destroyEntity(entity);
+        createdEntities_.clear();
+        importedLights_ = 0;
+        LOG_ERROR("glTF %s: %s; refusing to load", path.c_str(), lastError_.c_str());
+        return false;
+    }
 
     // Flush uploaded mesh data to the GPU
     gpuScene_.flushMeshData();
@@ -395,6 +402,7 @@ void GltfLoader::processNode(const tinygltf::Model& model,
 
 MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
                                         int meshIndex, size_t primitiveIndex) {
+    if (!lastError_.empty()) return INVALID_MESH_HANDLE; // the file is already refused: upload nothing more
     const auto& mesh = model.meshes.at(static_cast<size_t>(meshIndex));
     const u64 key = (static_cast<u64>(meshIndex) << 32) | static_cast<u64>(primitiveIndex);
     // A skipped primitive stays cached as invalid, so it is reported once however many nodes use it.
@@ -509,6 +517,7 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
     }
 
     cached->second = gpuScene_.uploadMesh(geom.positions, geom.normals, geom.tangents, geom.uvs, geom.indices, geom.colors);
+    if (cached->second == INVALID_MESH_HANDLE) lastError_ = "mesh '" + mesh.name + "': " + gpuScene_.lastRefusal();
     return cached->second;
 }
 
