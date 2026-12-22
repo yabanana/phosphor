@@ -7,8 +7,20 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 
 namespace phosphor {
+
+namespace {
+
+// Where the local -Z of a light points; none when the matrix flattens it.
+std::optional<glm::vec3> lightDirection(const glm::mat4& matrix) {
+    const glm::vec3 forward = glm::mat3(matrix) * glm::vec3(0.0f, 0.0f, -1.0f);
+    if (glm::dot(forward, forward) == 0.0f) return std::nullopt;
+    return glm::normalize(forward);
+}
+
+} // namespace
 
 GPUMaterial toGPUMaterial(const MaterialComponent& mat) {
     GPUMaterial gm{};
@@ -49,10 +61,9 @@ void extractLights(const ECS& ecs, std::vector<GPULight>& out) {
         glm::vec3 position{0.0f};
         glm::vec3 direction{0.0f, -1.0f, 0.0f};
         if (transforms.has(entity)) {
-            const auto& xform = transforms.get(entity);
-            position  = xform.position;
-            // Forward is -Z in local space.
-            direction = glm::normalize(glm::mat3(xform.worldMatrix) * glm::vec3(0.0f, 0.0f, -1.0f));
+            const glm::mat4& matrix = transforms.get(entity).worldMatrix;
+            position  = glm::vec3(matrix[3]);
+            direction = lightDirection(matrix).value_or(direction);
         }
 
         GPULight gl{};

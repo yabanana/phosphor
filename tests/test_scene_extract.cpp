@@ -287,6 +287,34 @@ TEST_CASE("rf.90.trs_matrix_matches_update") {
     }
 }
 
+TEST_CASE("rf.90.light_follows_the_matrix") {
+    ECS ecs;
+    const EntityID e = ecs.createEntity();
+    TransformComponent xf{};
+    xf.position    = {1.0f, 2.0f, 3.0f};
+    xf.worldMatrix = Trs{.position = {4.0f, 5.0f, 6.0f}}.matrix();
+    ecs.addComponent(e, std::move(xf));
+    ecs.addComponent(e, LightComponent{.type = LightType::Point});
+
+    std::vector<GPULight> lights;
+    extractLights(ecs, lights);
+    REQUIRE(lights.size() == 1);
+    CHECK(glm::vec3(lights[0].position[0], lights[0].position[1], lights[0].position[2]) == glm::vec3(4.0f, 5.0f, 6.0f));
+}
+
+TEST_CASE("rf.90.zero_scale_light_is_finite") {
+    ECS ecs;
+    const EntityID e = ecs.createEntity();
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.scale = glm::vec3(0.0f)}.matrix()});
+    ecs.addComponent(e, LightComponent{.type = LightType::Spot});
+
+    std::vector<GPULight> lights;
+    extractLights(ecs, lights);
+    REQUIRE(lights.size() == 1);
+    const glm::vec3 direction(lights[0].direction[0], lights[0].direction[1], lights[0].direction[2]);
+    CHECK(direction == glm::vec3(0.0f, -1.0f, 0.0f));
+}
+
 TEST_CASE("procedural materials start opaque and opt into alpha test") {
     MaterialComponent material;
     CHECK(material.alphaCutoff == 0.0f);
