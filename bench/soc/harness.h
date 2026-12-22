@@ -184,10 +184,6 @@ public:
     /// End, commit, wait (60 s timeout).  Returns the feedback GPU time
     /// (GPUEndTime - GPUStartTime) in ms.  Throws on a GPU error.
     double submit();
-    /// End and commit on `queue` (e.g. a second queue) without waiting; wait
-    /// with waitIdle().
-    void submitAsync(MTL4::CommandQueue* queue, MTL4::CommandBuffer* cmd);
-    void waitIdle();
     /// The shared argument table (8 buffer bindings, 8 textures, 4 samplers).
     [[nodiscard]] MTL4::ArgumentTable* table() const { return table_; }
     /// Extra command buffer / allocator / queue for benchmarks that need more
@@ -222,6 +218,7 @@ public:
 
 private:
     struct Impl;
+    void waitIdle();
     Options options_;
     MTL::Device* device_ = nullptr;
     MTL4::CommandQueue* queue_ = nullptr;

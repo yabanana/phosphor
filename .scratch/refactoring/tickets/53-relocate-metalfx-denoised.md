@@ -120,7 +120,7 @@ Rejected:
 Revert the five commits in reverse order, then rebuild the archive.
 
 ## Out of scope
-- Live tools: ticket 53b. The isolated worker: ticket 52. `bench/metalfx_denoised/`: standalone reductions, they stay.
+- Live tools: ticket 53b. The isolated worker: ticket 52. `bench/metalfx_denoised/`: removed (last revision `635f0134`).
 - The albedo and hit-distance outputs, which the adapter also read (`engine.cpp:2744-2745`): list their remaining readers in the hand-off. No ticket.
 
 ## Cold-read answer key

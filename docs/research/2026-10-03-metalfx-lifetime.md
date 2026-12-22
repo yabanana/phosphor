@@ -82,7 +82,8 @@ istanze rileva 8 allocazioni/5.120 byte, mentre il test precedente da quattro
 istanze rilevava 4 allocazioni/2.560 byte. Il difetto è riprodotto usando
 soltanto il framework. Il semplice esito weak = 0 non chiude quindi il gate.
 
-Il [probe di encoding](../../bench/f8_spike/denoised_encode.mm) esegue un
+Il probe di encoding (`bench/f8_spike/denoised_encode.mm` alla revisione
+`635f0134`) esegue un
 upscale 320×180 → 640×360 con tutte le guide e API/shader validation: termina
 correttamente e il target weak viene distrutto. La maschera di bypass vale
 **1**, come specificato nella
@@ -97,8 +98,8 @@ Una nuova integrazione dovrebbe gestire copie/crop, istanze per dimensione,
 compilazione, invalidazioni e transizioni: queste capacità non sono dichiarate
 implementate dal probe o dallo spike.
 
-È stata provata anche una
-[patch sperimentale nel motore](../../bench/f8_spike/denoised_native_spike.patch),
+È stata provata anche una patch sperimentale nel motore
+(`bench/f8_spike/denoised_native_spike.patch` alla revisione `635f0134`),
 poi rimossa dal codice attivo. Usa creazione sui worker di PipelineCache,
 accessi/fence del grafo, guide F7 e maschera 1; supporta esplicitamente soltanto
 input nativo fisso. La smoke Sponza 640×360 sotto API/shader validation passa.

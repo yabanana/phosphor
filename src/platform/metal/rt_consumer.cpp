@@ -61,7 +61,6 @@ void RtConsumer::bind(MTL4::ArgumentTable* table, u32 asBinding, u32 iftBinding)
     table->setResource(r.tlas->gpuResourceID(), asBinding);
     table->setResource(current_[slot_]->gpuResourceID(), iftBinding);
 }
-// F16 ticket 15a: the render twin (the sequence of the F16-S5 spike, bench/f16_spike/s5_fragment_lookups.cpp renderIft / fillIft).
 RtRenderConsumer::RtRenderConsumer(MetalContext& c, PipelineCache& p, AccelerationStructures& rt)
     : context_(c), pipelines_(p), rt_(rt) {}
 RtRenderConsumer::~RtRenderConsumer() {

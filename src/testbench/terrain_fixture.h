@@ -42,7 +42,7 @@ namespace phosphor {
 //                     (weights=0,1: endpoint 1), with single=0|1 the layer alone as an ordinary material (the twin); blockless=on removes
 //                     the block from layer 1 (control).  Environment 0.5 and the sun; `all` = every block on layer 1
 //   layerblocks=on    (F15.4, patch only) the four layers of the textured patch carry feature blocks: 0 clearcoat, 1 sheen, 2 anisotropy + specular/ior,
-//                     3 iridescence + thin subsurface: the resolve cost of the blended features at 1..4 active layers (tools/f15_layers_timing.py)
+//                     3 iridescence + thin subsurface: the resolve cost of the blended features at 1..4 active layers
 //   hit=on            (F15.4, secondary hits) FLAT quad with two COLOURED layers (green 0.1/0.7/0.15, red 0.85/0.12/0.08, dielectric), a mirror
 //                     sphere above it and a white wall behind it: the reflection of the quad in the sphere (RT hits, probe capture) and the bounce on
 //                     the wall (GI hits) show the quad's secondary-hit material.  weights=a,b (constant mask), single=0|1 (the layer alone) or owner=on

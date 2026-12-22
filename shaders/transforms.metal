@@ -29,14 +29,6 @@
 using namespace metal;
 using namespace phosphor;
 
-// Test hook of bench/f5_spike/k3_transforms.cpp (negative control): the bench
-// defines it when it expands this file; production builds never do.
-#ifdef PHOSPHOR_TRANSFORMS_TEST_DROP_APPEND
-constant bool kDropAppend = true;
-#else
-constant bool kDropAppend = false;
-#endif
-
 kernel void scene_motion(constant GPUMotionFrame& frame      [[buffer(0)]],
                          device const uint*       slots      [[buffer(SB_MOTION_SLOTS)]],
                          device const GPUMotion*  motions    [[buffer(SB_MOTION_RECORDS)]],
@@ -95,7 +87,6 @@ kernel void scene_hier_level(constant GPUHierParams&   params       [[buffer(0)]
 
     // The last level has no queue after it (queue index SCENE_MAX_LEVELS does not exist).
     const bool append = params.level + 1u < SCENE_MAX_LEVELS;
-    if (kDropAppend && lane == 0u && nchild > 0u) nchild -= 1u; // negative control only
 
     const uint nodesUpdated = simd_sum(updated);
     if (lane == 0u && nodesUpdated > 0u)

@@ -49,7 +49,7 @@ The [F10–F14 integration report](docs/F10_F14_HANDOFF.md),
 [F13/F14 closure](docs/implementation/F13-F14-CLOSURE-2026-11-12.md),
 and [performance log](docs/perf-log.md) identify the workload and hardware
 behind each result. The [roadmap](docs/ROADMAP.md) tracks future work. The
-original Vulkan renderer is archived under [legacy/vulkan](legacy/vulkan/README.md).
+original Vulkan renderer is in the history: `legacy/vulkan/` at revision `635f0134`.
 
 ## Contribute
 

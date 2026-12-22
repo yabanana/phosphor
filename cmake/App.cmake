@@ -353,20 +353,6 @@ add_executable(barrier_spike
 target_link_libraries(barrier_spike PRIVATE metal_cpp)
 target_compile_features(barrier_spike PRIVATE cxx_std_20)
 
-# --- F4.1 timestamp spike (measurement tool, not engine code) ---
-add_executable(timestamp_spike
-    bench/timestamp_spike/timestamp_spike.cpp
-)
-target_link_libraries(timestamp_spike PRIVATE metal_cpp)
-target_compile_features(timestamp_spike PRIVATE cxx_std_20)
-
-# --- F3.2/F15 AGX linked-intersection compile stress (measurement tool, not engine code) ---
-# Concurrent compiles of compute pipelines linking rt_alpha_generic; driven by
-# tools/agx_link_stress.py (each batch in a child process).
-add_executable(agx_link_stress bench/agx_link_stress/agx_link_stress.cpp)
-target_link_libraries(agx_link_stress PRIVATE metal_cpp)
-target_compile_features(agx_link_stress PRIVATE cxx_std_20)
-
 # --- OPT-0.1 SoC characterisation suite (measurement tool, not engine code) ---
 # bench/soc: one file per benchmark group, registered with SOC_BENCH; MSL in
 # bench/soc/shaders compiled at run time.  See bench/soc/README.md.
@@ -398,62 +384,11 @@ if(PHOSPHOR_DEBUGGABLE)
     )
 endif()
 
-# --- F5 spikes S2-S7 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F5 spike benchmarks (ids F5-Sn);
-# their MSL lives in bench/f5_spike/shaders.  See bench/f5_spike/README.md.
-file(GLOB F5_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f5_spike/*.cpp)
-add_executable(f5_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
-    ${F5_SPIKE_SOURCES})
-target_include_directories(f5_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc)
-target_link_libraries(f5_spike PRIVATE phosphor_core metal_cpp IOReport
-    "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
-target_compile_features(f5_spike PRIVATE cxx_std_20)
-target_compile_options(f5_spike PRIVATE ${PHOSPHOR_WARNINGS})
-target_compile_definitions(f5_spike PRIVATE
-    "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
-    "F5_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f5_spike/shaders\""
-    "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
-    "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f5-spike\""
-    "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
-if(PHOSPHOR_DEBUGGABLE)
-    add_custom_command(TARGET f5_spike POST_BUILD
-        COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
-                $<TARGET_FILE:f5_spike>
-        COMMENT "Signing f5_spike with get-task-allow (leaks)"
-        VERBATIM
-    )
-endif()
-
-# --- F6 spikes S3-S4 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F6 spike benchmarks (ids F6-Sn);
-# their MSL lives in bench/f6_spike/shaders, engine shaders are compiled from
-# shaders/ with their includes.  See bench/f6_spike/README.md.
-file(GLOB F6_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f6_spike/*.cpp)
-add_executable(f6_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
-    ${F6_SPIKE_SOURCES})
-target_include_directories(f6_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc)
-target_link_libraries(f6_spike PRIVATE phosphor_core metal_cpp IOReport
-    "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
-target_compile_features(f6_spike PRIVATE cxx_std_20)
-target_compile_options(f6_spike PRIVATE ${PHOSPHOR_WARNINGS})
-add_dependencies(f6_spike phosphor_shaders) # generated variant headers for the engine shaders
-target_compile_definitions(f6_spike PRIVATE
-    "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
-    "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
-    "F6_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
-    "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f6-spike\""
-    "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
-if(PHOSPHOR_DEBUGGABLE)
-    add_custom_command(TARGET f6_spike POST_BUILD
-        COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
-                $<TARGET_FILE:f6_spike>
-        COMMENT "Signing f6_spike with get-task-allow (leaks)")
-endif()
-
-# --- F9 spikes S0-S5 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F9 ray-tracing spikes (ids F9-Sn);
-# their MSL lives in bench/f9_spike/shaders (includes expanded from there,
-# src/, shaders/ and the generated directory).  See bench/f9_spike/README.md.
+# --- F9-S4 RT proxy cook (measurement tool, not engine code) ---
+# The bench/soc harness and runner with the F9-S4 benchmark, the producer of
+# assets/manifests/sponza.rtproxy.json (tools/rt_proxy_cook/README.md).  Its MSL
+# lives in bench/f9_spike/shaders and is compiled at run time.  See
+# bench/f9_spike/README.md.
 file(GLOB F9_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f9_spike/*.cpp)
 add_executable(f9_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
     ${F9_SPIKE_SOURCES})
@@ -462,12 +397,10 @@ target_link_libraries(f9_spike PRIVATE phosphor_core metal_cpp IOReport meshopti
     "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
 target_compile_features(f9_spike PRIVATE cxx_std_20)
 target_compile_options(f9_spike PRIVATE ${PHOSPHOR_WARNINGS})
-add_dependencies(f9_spike phosphor_shaders)
 target_compile_definitions(f9_spike PRIVATE
     "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
     "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
     "F9_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f9_spike/shaders\""
-    "F9_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
     "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f9-spike\""
     "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
 if(PHOSPHOR_DEBUGGABLE)
@@ -475,38 +408,6 @@ if(PHOSPHOR_DEBUGGABLE)
         COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
                 $<TARGET_FILE:f9_spike>
         COMMENT "Signing f9_spike with get-task-allow (leaks)")
-endif()
-
-# --- F16 spikes S1-S5 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F16 transparency spikes (ids F16-Sn):
-# imageblock capacity and MLAB on the tile, raster order groups, partial render,
-# fragment-stage lighting lookups.  Their MSL lives in bench/f16_spike/shaders
-# (includes expanded from there, bench/f9_spike/shaders, src/, shaders/ and the
-# generated directory); the F9 helpers (BLAS/TLAS, CPU BVH) are linked in.
-# See bench/f16_spike/README.md.
-file(GLOB F16_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f16_spike/*.cpp)
-add_executable(f16_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
-    ${CMAKE_SOURCE_DIR}/bench/f9_spike/f9_common.cpp ${F16_SPIKE_SOURCES})
-target_include_directories(f16_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc ${CMAKE_SOURCE_DIR}/bench/f9_spike)
-target_link_libraries(f16_spike PRIVATE phosphor_core metal_cpp IOReport meshoptimizer
-    "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
-target_compile_features(f16_spike PRIVATE cxx_std_20)
-target_compile_options(f16_spike PRIVATE ${PHOSPHOR_WARNINGS})
-add_dependencies(f16_spike phosphor_shaders)
-target_compile_definitions(f16_spike PRIVATE
-    "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
-    "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
-    "F9_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f9_spike/shaders\""
-    "F9_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
-    "F16_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f16_spike/shaders\""
-    "F16_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
-    "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f16-spike\""
-    "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
-if(PHOSPHOR_DEBUGGABLE)
-    add_custom_command(TARGET f16_spike POST_BUILD
-        COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
-                $<TARGET_FILE:f16_spike>
-        COMMENT "Signing f16_spike with get-task-allow (leaks)")
 endif()
 
 # Test assets are looked up relative to the working directory.
