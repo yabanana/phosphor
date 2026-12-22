@@ -25,7 +25,7 @@ struct Fixture {
 }
 
 TEST_CASE("lighting fixture: all named scenarios are explicit and invalid choices fail") {
-    CHECK(LightingValidation::scenarios().size() == 11);
+    CHECK(LightingValidation::scenarios().size() == 13);
     for (std::string_view name : LightingValidation::scenarios()) {
         CHECK(LightingValidation::validScenario(name));
         LightingValidation scene{std::string(name)};
@@ -85,6 +85,36 @@ TEST_CASE("lighting fixture: Cornell emits only its physical downward-facing pan
     f.ecs.endFrame(); f.bench.update(0.5f, f.ecs);
     CHECK(f.read().getArray<TransformComponent>().changes().empty());
     CHECK(f.read().getArray<MaterialComponent>().changes().empty());
+}
+
+TEST_CASE("lighting fixture: the polar panel is lit by a spot and 9 degrees wide from the room centre") {
+    const std::array<std::pair<const char*, glm::vec3>, 2> axes{{{"polar-panel", {0, 0, 1}}, {"polar-panel-x", {1, 0, 0}}}};
+    for (const auto& [name, axis] : axes) {
+        CAPTURE(name);
+        Fixture f(name);
+        const glm::vec3 centre(0, 2, 0);
+        std::vector<GPULight> lights; extractLights(f.ecs, lights);
+        REQUIRE(lights.size() == 1);
+        CHECK(lights[0].type == LIGHT_SPOT);
+        const glm::vec3 spot(lights[0].position[0], lights[0].position[1], lights[0].position[2]);
+        const glm::vec3 aim(lights[0].direction[0], lights[0].direction[1], lights[0].direction[2]);
+        CHECK(glm::length(spot - (centre + axis)) < 1e-5f);
+        CHECK(glm::length(aim - axis) < 1e-5f);
+        u32 panels = 0;
+        for (const auto& transform : f.read().getArray<TransformComponent>().data()) {
+            if (glm::length(transform.position - (centre + 2.0f * axis)) > 1e-5f) continue;
+            ++panels;
+            CHECK(std::atan(transform.scale.x / 2 / 2) == doctest::Approx(glm::radians(9.0f)));
+            CHECK(glm::length(glm::mat3(transform.worldMatrix) * glm::vec3(0, 1, 0) / transform.scale.y + axis) < 1e-5f);
+        }
+        CHECK(panels == 1);
+        u32 reflecting = 0;
+        for (const auto& material : f.read().getArray<MaterialComponent>().data()) {
+            reflecting += material.baseColorFactor != glm::vec4(0, 0, 0, 1);
+            CHECK(material.emissiveFactor == glm::vec3(0));
+        }
+        CHECK(reflecting == 1);
+    }
 }
 
 TEST_CASE("lighting fixture: thin wall is closed and documented embedded probe is inside solid") {

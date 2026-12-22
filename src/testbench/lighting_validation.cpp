@@ -12,10 +12,10 @@
 
 namespace phosphor {
 namespace {
-constexpr std::array<std::string_view, 11> kScenarios{
+constexpr std::array<std::string_view, 13> kScenarios{
     "cornell", "thin-walls", "moving-sun", "moving-emissive",
     "offscreen-caster", "shadow-bias", "disocclusion", "cache-stress",
-    "shadow-penumbra", "alpha-mip-shadow", "emissive-step"};
+    "shadow-penumbra", "alpha-mip-shadow", "emissive-step", "polar-panel", "polar-panel-x"};
 constexpr float pi = 3.14159265358979323846f;
 const glm::quat identity(1, 0, 0, 0);
 glm::quat orientLight(glm::vec3 towardLight) {
@@ -26,6 +26,10 @@ glm::quat orientLight(glm::vec3 towardLight) {
     if (cosine > 0.999999f) return identity;
     if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
     return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
+}
+// "polar-panel-x" is "polar-panel" turned so that its axis is +X instead of +Z.
+glm::quat polarTurn(std::string_view scenario) {
+    return scenario == "polar-panel-x" ? glm::angleAxis(pi * 0.5f, glm::vec3(0, 1, 0)) : identity;
 }
 }
 
@@ -73,12 +77,35 @@ EntityID LightingValidation::directional(ECS& ecs, glm::vec3 towardLight, float 
 
 void LightingValidation::room(ECS& ecs) {
     // 4x4x4 box, front (+Z) open. All five walls have inward normals.
-    const glm::vec3 white(0.73f), red(0.65f, 0.05f, 0.05f), green(0.12f, 0.45f, 0.15f);
+    const bool polar = scenario_.starts_with("polar-panel");
+    const glm::vec3 white(polar ? 0.0f : 0.73f);
+    const glm::vec3 red = polar ? white : glm::vec3(0.65f, 0.05f, 0.05f);
+    const glm::vec3 green = polar ? white : glm::vec3(0.12f, 0.45f, 0.15f);
     mesh(ecs, plane_, {0, 0, 0}, {4, 1, 4}, identity, white);
     mesh(ecs, plane_, {0, 4, 0}, {4, 1, 4}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), white);
     mesh(ecs, plane_, {0, 2, -2}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), white);
     mesh(ecs, plane_, {-2, 2, 0}, {4, 1, 4}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1)), red);
     mesh(ecs, plane_, {2, 2, 0}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1)), green);
+    if (polar) {
+        // Black box, so the lit panel is the only source of indirect light. It covers 9 degrees of half-angle
+        // along +Z from the box centre; the spot between them lights the whole panel.
+        const float side = 2 * 2.0f * std::tan(glm::radians(9.0f));
+        mesh(ecs, plane_, {0, 2, 2}, {side, 1, side}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), glm::vec3(0.73f));
+        const EntityID spot = ecs.createEntity(); entities_.push_back(spot);
+        TransformComponent transform;
+        transform.position = {0, 2, 1}; transform.rotation = orientLight({0, 0, -1}); transform.updateMatrix();
+        ecs.addComponent(spot, std::move(transform));
+        LightComponent light;
+        light.type = LightType::Spot; light.intensity = 10;
+        light.innerConeAngle = glm::radians(30.0f); light.outerConeAngle = glm::radians(35.0f);
+        ecs.addComponent(spot, std::move(light));
+        const glm::quat turn = polarTurn(scenario_);
+        for (const EntityID e : entities_) {
+            const auto& placed = ecs.getComponent<TransformComponent>(e);
+            move(ecs, e, turn * placed.position, turn * placed.rotation);
+        }
+        return;
+    }
     const bool thin = scenario_ == "thin-walls";
     if (thin) {
         // CLOSED 10mm wall; actual separate faces, not a doubled zero-thickness
@@ -160,7 +187,8 @@ void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     plane_ = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
     cube_ = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
     time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
-    if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" || scenario_ == "disocclusion" || scenario_ == "emissive-step") room(ecs);
+    if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" || scenario_ == "disocclusion" || scenario_ == "emissive-step" ||
+        scenario_.starts_with("polar-panel")) room(ecs);
     else exterior(ecs);
     if (scenario_ == "alpha-mip-shadow") {
         std::vector<u8> rgba(size_t(AlphaTextureSide) * AlphaTextureSide * 4, 255);
@@ -233,6 +261,10 @@ void LightingValidation::teardown(ECS& ecs, GpuScene&) {
     plane_ = cube_ = ~0u; time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
 }
 CameraSetup LightingValidation::getDefaultCamera() const {
+    if (scenario_.starts_with("polar-panel")) {
+        const glm::quat turn = polarTurn(scenario_);
+        return {turn * glm::vec3(1.2f, 2, 1.5f), turn * glm::vec3(0, 2, -2), 3.7f, false};
+    }
     if (scenario_ == "offscreen-caster") return {{0, 2, 7}, {0, 0, 0}, 7, false};
     if (scenario_ == "shadow-bias") return {{0, 4, 7}, {0, 0.5f, 0}, 8, false};
     if (scenario_ == "shadow-penumbra") return {{0, 3, 6}, {0, 0, 0}, 6.708204f, false};
