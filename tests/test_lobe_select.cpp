@@ -62,7 +62,7 @@ TEST_CASE("coat significance: a pure function of the pixel (the stable denoiser 
     for (int i = 0; i < 4; ++i) CHECK(coatLobeSelect(0.5f, 0.6f, 0.3f).significant == coatLobeSelect(0.5f, 0.6f, 0.3f).significant);
 }
 
-TEST_CASE("one-sample mixture estimator is unbiased: the expectation over the lobe choice equals the sum of the lobes") {
+TEST_CASE("derivation of the one-sample mixture estimator; the mixture pdf of shaders/reflection_common.h is not covered") {
     // Two non-negative integrands f_c, f_b over a domain with proposal densities p_c, p_b; the estimator picks the coat with
     // probability P, draws from its lobe and returns (f_c + f_b) / (P p_c + (1 - P) p_b).  Check on a discrete domain.
     const float pc[4] = {0.5f, 0.25f, 0.25f, 0.0f}, pb[4] = {0.1f, 0.2f, 0.3f, 0.4f}, fc[4] = {1.0f, 2.0f, 0.5f, 0.0f},

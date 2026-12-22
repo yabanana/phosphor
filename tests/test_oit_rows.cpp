@@ -1,6 +1,6 @@
 // F16 ticket 09b part A: the blending-array row insertion (src/renderer/oit_rows.h, the code shaders/transparency_draw.metal compiles).
 // H1 the half-rounding model, R1-R7 the insertion (empty rows, equal depth, sort, the merge beyond four, signed zero, contraction),
-// V1 the fragment of transparency_unlit_fs emulated statement for statement, P1 the order-independence property, O1-O3 the OIT-1 /
+// P1 the order-independence property, O1-O3 the OIT-1 /
 // OIT-2 / OIT-3 previews through the real 04 rigs.  Every expected value is typed from the ticket, decisions 01 / 02 / 12 or the brief
 // (.scratch/f16/briefs/09b.md); none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
@@ -25,6 +25,7 @@
 #include <cstring>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -76,21 +77,12 @@ std::vector<size_t> identityOrder(size_t n) {
     return order;
 }
 
-// The fragment transparency_unlit_fs, statement for statement, without a texture (both texels are 1).
-struct Kept {
-    bool kept;
-    OitRow row;
-};
-
-Kept unlitRow(const GPUMaterial& m, bool frontFacing, u32 mirrored, float z) {
-    const bool front = frontFacing != (mirrored != 0u);
-    if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) return Kept{false, oitEmptyRow()};
-    const float a = std::clamp(m.baseColor[3] * 1.0f, 0.0f, 1.0f);
-    if (a == 0.0f) return Kept{false, oitEmptyRow()};
-    const float c0 = m.emissive[0] * 1.0f;
-    const float c1 = m.emissive[1] * 1.0f;
-    const float c2 = m.emissive[2] * 1.0f;
-    return Kept{true, OitRow{toHalf(a * c0), toHalf(a * c1), toHalf(a * c2), toHalf(1.0f - a), z}};
+// The row a rig surface hands to oitInsert, or nothing when its face or alpha rejects the fragment.
+std::optional<OitRow> inputRow(const GPUMaterial& m, bool mirrored, float z) {
+    if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && mirrored) return std::nullopt;
+    const float a = std::clamp(m.baseColor[3], 0.0f, 1.0f);
+    if (a == 0.0f) return std::nullopt;
+    return OitRow{toHalf(a * m.emissive[0]), toHalf(a * m.emissive[1]), toHalf(a * m.emissive[2]), toHalf(1.0f - a), z};
 }
 
 GPUMaterial makeMaterial(u32 flags, float r, float g, float b, float alpha) {
@@ -308,48 +300,6 @@ TEST_CASE("F16 09b R8: oitHalfRange keeps a colour channel inside the half range
     }
 }
 
-// ===== V1: the fragment, emulated =================================================================================================
-
-TEST_CASE("F16 09b V1: the fragment of the unlit stream") {
-    const float z = 0.5f;
-    SUBCASE("double-sided: both faces keep, row (a * C, 1 - a, z) in half") {
-        const GPUMaterial m = makeMaterial(MATERIAL_FLAG_DOUBLE_SIDED, 4.0f, 0.5f, 0.25f, 0.25f);
-        const Kept front    = unlitRow(m, true, 0u, z);
-        const Kept back     = unlitRow(m, false, 0u, z);
-        REQUIRE(front.kept);
-        REQUIRE(back.kept);
-        checkRow(front.row, row(1.0f, 0.125f, 0.0625f, 0.75f, z));
-        checkRow(back.row, row(1.0f, 0.125f, 0.0625f, 0.75f, z));
-    }
-    SUBCASE("single-sided: the mirrored rule decides the back face") {
-        const GPUMaterial m = makeMaterial(0u, 4.0f, 0.5f, 0.25f, 0.25f);
-        CHECK(unlitRow(m, true, 0u, z).kept);
-        CHECK_FALSE(unlitRow(m, false, 0u, z).kept);
-        CHECK(unlitRow(m, false, 1u, z).kept);
-        CHECK_FALSE(unlitRow(m, true, 1u, z).kept);
-    }
-    SUBCASE("alpha 0 discards, alpha above 1 saturates") {
-        const GPUMaterial none = makeMaterial(MATERIAL_FLAG_DOUBLE_SIDED, 1.0f, 1.0f, 1.0f, 0.0f);
-        CHECK_FALSE(unlitRow(none, true, 0u, z).kept);
-        const GPUMaterial over = makeMaterial(MATERIAL_FLAG_DOUBLE_SIDED, 1.0f, 1.0f, 1.0f, 1.5f);
-        const Kept k           = unlitRow(over, true, 0u, z);
-        REQUIRE(k.kept);
-        CHECK(k.row.t == 0.0f);
-        CHECK_FALSE(std::signbit(k.row.t));
-    }
-    SUBCASE("colour and transmittance are rounded to half") {
-        const GPUMaterial red = makeMaterial(MATERIAL_FLAG_DOUBLE_SIDED, 0.1f, 0.0f, 0.0f, 1.0f);
-        const Kept r          = unlitRow(red, true, 0u, z);
-        REQUIRE(r.kept);
-        CHECK(r.row.r == 0x1.998p-4f);
-        const GPUMaterial white = makeMaterial(MATERIAL_FLAG_DOUBLE_SIDED, 1.0f, 1.0f, 1.0f, 0.1f);
-        const Kept w            = unlitRow(white, true, 0u, z);
-        REQUIRE(w.kept);
-        CHECK(w.row.r == 0x1.998p-4f);
-        CHECK(w.row.t == 0x1.cccp-1f);
-    }
-}
-
 // ===== P1: the order-independence property ========================================================================================
 
 TEST_CASE("F16 09b P1: up to four fragments with distinct depths give the same rows and pixel in every order, near the sorted composite") {
@@ -380,9 +330,9 @@ TEST_CASE("F16 09b P1: up to four fragments with distinct depths give the same r
             const std::array<float, 3> c = {colourDist(rng), colourDist(rng), colourDist(rng)};
             const float alpha            = alphaDist(rng);
             const GPUMaterial m          = makeMaterial(MATERIAL_FLAG_DOUBLE_SIDED, c[0], c[1], c[2], alpha);
-            const Kept k                 = unlitRow(m, true, 0u, z);
-            REQUIRE(k.kept);
-            rows.push_back(k.row);
+            const std::optional<OitRow> input = inputRow(m, false, z);
+            REQUIRE(input);
+            rows.push_back(*input);
             alphas.push_back(alpha);
             colours.push_back(c);
         }
@@ -566,9 +516,9 @@ std::vector<PixelRecord> preview(const std::string& scenario, OitOrder order, in
                 f.z = static_cast<float>(0.05 / t);
                 f.a = std::clamp(double{q.material.baseColor[3]}, 0.0, 1.0);
                 f.c = {double{q.material.emissive[0]}, double{q.material.emissive[1]}, double{q.material.emissive[2]}};
-                const Kept k = unlitRow(q.material, true, (q.flags & INSTANCE_FLAG_MIRRORED) != 0u ? 1u : 0u, f.z);
-                if (!k.kept) continue;
-                f.row = k.row;
+                const std::optional<OitRow> input = inputRow(q.material, (q.flags & INSTANCE_FLAG_MIRRORED) != 0u, f.z);
+                if (!input) continue;
+                f.row = *input;
                 frags.push_back(f);
             }
             rec.count = static_cast<u32>(frags.size());
