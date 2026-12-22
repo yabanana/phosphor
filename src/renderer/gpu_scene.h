@@ -44,6 +44,8 @@ public:
                           const std::vector<u32>& indices,
                           const std::vector<glm::vec4>& colors = {});
 
+    void sealGeometry() { geometrySealed_ = true; }
+
     /// F15 closure (COLOR_0): the per-vertex colour stream, parallel to vertices() (RGBA float, white for the vertices of meshes without
     /// COLOR_0).  EMPTY until a mesh with COLOR_0 is uploaded: a scene without vertex colours has no stream, no buffer and no cost.
     [[nodiscard]] const std::vector<glm::vec4>& vertexColors() const { return vertexColors_; }
@@ -171,6 +173,7 @@ private:
     std::vector<GPUSampledLight> sampledLights_;
 
     u64 geometryVersion_ = 0;
+    bool geometrySealed_ = false;
     MeshletBuildOptions meshletOptions_;
 };
 

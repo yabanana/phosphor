@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <stdexcept>
 
 namespace phosphor {
 
@@ -14,6 +15,9 @@ MeshHandle GpuScene::uploadMesh(
     const std::vector<glm::vec2>& uvs,
     const std::vector<u32>& indices,
     const std::vector<glm::vec4>& colors) {
+
+    if (geometrySealed_)
+        throw std::logic_error("GpuScene::uploadMesh: geometry is immutable after the scene is loaded; upload every mesh in setup()");
 
     assert(!positions.empty());
     assert(indices.size() % 3 == 0);
@@ -239,6 +243,7 @@ void GpuScene::clear() {
     lights_.clear();
     sampledLights_.clear();
     ++geometryVersion_;
+    geometrySealed_ = false;
 }
 
 } // namespace phosphor
