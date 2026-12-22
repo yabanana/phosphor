@@ -2,6 +2,7 @@
 
 #include "renderer/cull_math.h"
 #include "renderer/cull_reference.h"
+#include "renderer/meshlet_cull_math.h"
 #include "scene/camera.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -222,6 +223,131 @@ TEST_CASE("world sphere: shear (F6 fix: the longest column is not a bound)") {
     shear[1][0] = 1.0f;
     const GPUWorldSphere s = cullWorldSphere(glm::value_ptr(shear), sph);
     CHECK(s.r >= 1.6180339f);
+}
+
+// ---- float32 rounding far from the origin -------------------------------------------------
+
+namespace {
+
+enum class Placement {
+    FarInstance, // the instance is translated far away
+    FarMesh,     // the geometry is authored far from its mesh origin, the matrix has no translation
+    Cancelling,  // authored far away and translated back near the origin
+    FarCamera,   // the camera is far from geometry near the origin, which lies next to a side plane
+};
+
+struct Adversarial {
+    u32 visibleRejected = 0; // spheres rejected although their vertex is inside the viewport (see inViewport)
+    u32 rejected        = 0;
+};
+
+// Inside a 1920x1080 viewport by more than 1e-3 px: the rounding of the camera translation, which the
+// margin of the sphere does not cover, stays below that.
+bool inViewport(const glm::vec4& clip) {
+    return clip.w > kNear && (1.0f - std::fabs(clip.x / clip.w)) * 960.0f > 1.0e-3f &&
+           (1.0f - std::fabs(clip.y / clip.w)) * 540.0f > 1.0e-3f;
+}
+
+// Spheres lying just outside one side plane of a random camera.  The tested
+// vertex is the extreme point of the sphere towards the frustum, evaluated as
+// the raster path does, in float: VP * (M * v) and (VP * M) * v.  `jitter` is
+// the spread of the gap, relative to `distance`, on top of 1e-4 radii.
+Adversarial adversarial(Placement placement, double distance, double jitter) {
+    Rng rng{11};
+    const auto unit = [&] {
+        for (;;) {
+            const glm::dvec3 v(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1));
+            const double l = glm::length(v);
+            if (l > 0.05 && l <= 1.0) return v / l;
+        }
+    };
+    Adversarial out;
+    for (int t = 0; t < 20000; ++t) {
+        const double eyeDistance = placement == Placement::Cancelling ? 3.0 : distance;
+        glm::dvec3 eye           = glm::normalize(unit() * glm::dvec3(1.0, 0.1, 1.0)) * eyeDistance;
+        const glm::dvec3 look    = placement == Placement::FarCamera
+                                       ? glm::normalize(-glm::normalize(eye) + unit() * 0.1)
+                                       : glm::normalize(unit() * glm::dvec3(1.0, 0.3, 1.0));
+        const auto cameraAt = [&](const glm::dvec3& position) {
+            return makeCamera(glm::vec3(position), float(glm::degrees(std::atan2(look.z, look.x))),
+                              float(glm::degrees(std::asin(look.y))));
+        };
+        Camera cam              = cameraAt(eye);
+        const size_t side       = size_t(rng.next() * 4.0f);
+        const glm::dvec3 target = unit(); // within a metre of the origin
+        if (placement == Placement::FarCamera) {
+            // Slide the camera along the side plane's normal until the plane passes through the target.
+            const glm::dvec3 normal(cam.getFrustumPlanes()[side]);
+            eye += normal * glm::dot(normal, target - eye);
+            cam = cameraAt(eye);
+        }
+        const GPUCullParams p = paramsFor(cam, CULL_FLAG_FRUSTUM);
+        const glm::mat4& vp   = cam.getViewProjection();
+        const glm::dvec4 plane(cam.getFrustumPlanes()[side]);
+        const glm::dvec3 n(plane);
+
+        const glm::dvec3 a = unit(), b = glm::normalize(glm::cross(a, unit())), c = glm::cross(a, b);
+        const double scale  = rng.range(0.25f, 2.25f);
+        const double radius = rng.range(0.02f, 0.52f);
+        const glm::dmat3 linear(a * scale, b * scale, c * scale);
+
+        const double depth = 0.5 + 30.0 * rng.next() * rng.next();
+        glm::dvec3 centre  = placement == Placement::FarCamera ? target : eye + glm::dvec3(cam.getFront()) * depth;
+        const double gap   = radius * scale * (1.0 + 1e-4 * rng.range(-1, 1)) + jitter * distance * rng.range(-1, 1) * rng.next();
+        centre -= n * (glm::dot(n, centre) + plane.w + gap);
+
+        glm::vec3 meshCentre;
+        switch (placement) {
+        case Placement::FarInstance:
+        case Placement::FarCamera: meshCentre = glm::vec3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)); break;
+        case Placement::FarMesh: meshCentre = glm::vec3(glm::inverse(linear) * centre); break;
+        case Placement::Cancelling: meshCentre = glm::vec3(unit() * distance); break;
+        }
+        const glm::dvec3 translation =
+            placement == Placement::FarMesh ? glm::dvec3(0.0) : centre - linear * glm::dvec3(meshCentre);
+        glm::mat4 m{glm::mat3(linear)};
+        m[3] = glm::vec4(glm::vec3(translation), 1.0f);
+
+        const glm::vec3 vertex = glm::vec3(glm::dvec3(meshCentre) + glm::transpose(glm::dmat3(a, b, c)) * n * radius);
+        // The cooked radius covers the stored float vertex.
+        const float cooked = std::nextafter(float(glm::length(glm::dvec3(vertex) - glm::dvec3(meshCentre))), 1e9f);
+        const float sphere[4] = {meshCentre.x, meshCentre.y, meshCentre.z, cooked};
+        const GPUWorldSphere w = cullWorldSphere(glm::value_ptr(m), sphere);
+        GPUMeshletBounds bounds{};
+        std::memcpy(bounds.center, sphere, sizeof(bounds.center));
+        bounds.radius = cooked;
+        GPUMeshletCullParams meshletParams{};
+        std::memcpy(meshletParams.planes, p.planes, sizeof(meshletParams.planes));
+        if (cullSphere(p, w.x, w.y, w.z, w.r) == CULL_REASON_VISIBLE &&
+            !meshletFrustumCulled(meshletParams, meshletWorldSphere(glm::value_ptr(m), bounds)))
+            continue;
+        ++out.rejected;
+        const glm::vec4 v(vertex, 1.0f);
+        out.visibleRejected += inViewport(vp * (m * v)) || inViewport((vp * m) * v);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("rf.20.visible_vertex_kept") {
+    for (Placement placement : {Placement::FarInstance, Placement::FarMesh, Placement::Cancelling, Placement::FarCamera})
+        for (double distance : {10.0, 100.0, 1000.0, 10000.0, 100000.0}) {
+            CAPTURE(int(placement));
+            CAPTURE(distance);
+            CHECK(adversarial(placement, distance, 0.0).visibleRejected == 0);
+        }
+}
+
+TEST_CASE("rf.20.margin_still_culls") {
+    for (Placement placement : {Placement::FarInstance, Placement::FarMesh, Placement::Cancelling, Placement::FarCamera})
+        for (double distance : {10.0, 100.0, 1000.0, 10000.0, 100000.0}) {
+            CAPTURE(int(placement));
+            CAPTURE(distance);
+            const Adversarial result = adversarial(placement, distance, 1e-5);
+            CHECK(result.visibleRejected == 0);
+            CHECK(result.rejected > 1000);
+        }
 }
 
 // ---- cullSphere / margins -----------------------------------------------------------------
