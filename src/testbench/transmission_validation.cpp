@@ -21,6 +21,9 @@ constexpr std::array<std::string_view, 11> kAll{
     "transmission-roughness-ior", "transmission-attenuation", "transmission-factor-tint", "transmission-thin-volume",
     "transmission-single-sided", "transmission-glass-behind-glass", "transmission-emissive-panel", "transmission-rtoff",
     "transmission-rtoff-combinations", "transmission-tinted-bodies", "transmission-thin-rough"};
+// White furnace of the layers above the transmitted light.  No reference image: valid, but not in scenarios(), which the
+// keys of tools/f15_check.py mirror.
+constexpr std::string_view kLayeredFurnace = "transmission-rtoff-layered";
 constexpr float pi = 3.14159265358979323846f;
 
 using Glass = GlassObject;
@@ -320,6 +323,27 @@ std::vector<TransmissionScenarioSpec> specs() {
         s.cameraDistance = 5.5f;
         all.push_back(std::move(s));
     }
+    // 12. The declared --rt off model under a coat and a sheen: a white furnace (environment 1, no backdrop, white base), so
+    // no pixel may exceed 1.  Rows thin-walled, closed volume; columns coat, sheen, both, thin subsurface with factor 0.5.
+    {
+        TransmissionScenarioSpec s;
+        s.name = kLayeredFurnace;
+        s.backdrop = TransmissionScenarioSpec::Backdrop::None;
+        s.environment = 1.0f;
+        for (int r = 0; r < 2; ++r)
+            for (int c = 0; c < 4; ++c) {
+                GlassObject g = sphere({(float(c) - 1.5f) * 1.1f, 0.4f + 1.1f * float(r), 0.0f}, 0.1f, 1.5f, r == 1 ? 0.8f : 0.0f);
+                if (c == 0 || c == 2) g.clearcoat = 1.0f;
+                if (c == 1 || c == 2) g.sheen = 1.0f;
+                if (c == 3) {
+                    g.transmission = 0.5f;
+                    g.diffuseTransmission = 1.0f;
+                }
+                s.glass.push_back(g);
+            }
+        s.cameraTarget = {0.0f, 0.95f, 0.0f};
+        all.push_back(std::move(s));
+    }
     return all;
 }
 const std::vector<TransmissionScenarioSpec>& table() {
@@ -340,7 +364,7 @@ TransmissionValidation::TransmissionValidation(std::string scenario, bool motion
     name_ = "Transmission validation: " + scenario_;
 }
 bool TransmissionValidation::validScenario(std::string_view scenario) {
-    return std::find(kAll.begin(), kAll.end(), scenario) != kAll.end();
+    return scenario == kLayeredFurnace || std::find(kAll.begin(), kAll.end(), scenario) != kAll.end();
 }
 std::span<const std::string_view> TransmissionValidation::scenarios() { return kAll; }
 const TransmissionScenarioSpec& TransmissionValidation::spec(std::string_view scenario) {
@@ -398,6 +422,15 @@ void TransmissionValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
             description->subsurface->mode   = SubsurfaceMode::Thin;
             description->subsurface->weight = g.diffuseTransmission;
             description->subsurface->color  = {g.diffuseTransmissionColor.x, g.diffuseTransmissionColor.y, g.diffuseTransmissionColor.z};
+        }
+        if (g.clearcoat > 0.0f) {
+            description->clearcoat.emplace();
+            description->clearcoat->factor = g.clearcoat;
+        }
+        if (g.sheen > 0.0f) {
+            description->sheen.emplace();
+            description->sheen->color     = {g.sheen, g.sheen, g.sheen};
+            description->sheen->roughness = 0.5f;
         }
         material.extension = std::move(description);
         material.baseColorFactor = glm::vec4(g.baseColor, 1.0f);

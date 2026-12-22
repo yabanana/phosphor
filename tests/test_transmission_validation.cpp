@@ -295,6 +295,37 @@ TEST_CASE("F15.3 ticket 19: transmission-rtoff-combinations carries iridescence 
     f.teardown(ecs, scene);
 }
 
+TEST_CASE("RF 28 fixture: transmission-rtoff-layered is a white furnace of coat, sheen, both and thin subsurface on thin and closed glass") {
+    const std::string name = "transmission-rtoff-layered";
+    REQUIRE(TransmissionValidation::validScenario(name));
+    CHECK(MaterialValidation::environmentRadiance(name) == 1.0f);
+    const auto& s = TransmissionValidation::spec(name);
+    CHECK(s.backdrop == TransmissionScenarioSpec::Backdrop::None);
+    ECS ecs;
+    GpuScene scene;
+    test::NullTextureManager textures;
+    TransmissionValidation f{name};
+    f.setup(ecs, scene, textures);
+    REQUIRE(f.glass().size() == 8);
+    for (size_t k = 0; k < 8; ++k) {
+        CAPTURE(k);
+        const size_t column = k % 4;
+        const auto& material = std::as_const(ecs).getComponent<MaterialComponent>(f.glass()[k]);
+        CHECK(material.baseColorFactor == glm::vec4(1.0f));
+        REQUIRE(material.extension);
+        const MaterialDescription& m = *material.extension;
+        CHECK((m.volume->thickness > 0.0f) == (k >= 4));
+        CHECK(m.transmission->factor == (column == 3 ? 0.5f : 1.0f));
+        REQUIRE(bool(m.clearcoat) == (column == 0 || column == 2));
+        if (m.clearcoat) CHECK(m.clearcoat->factor == 1.0f);
+        REQUIRE(bool(m.sheen) == (column == 1 || column == 2));
+        if (m.sheen) CHECK(m.sheen->color == std::array<float, 3>{1.0f, 1.0f, 1.0f});
+        REQUIRE(bool(m.subsurface) == (column == 3));
+        if (m.subsurface) CHECK(m.subsurface->weight == 1.0f);
+    }
+    f.teardown(ecs, scene);
+}
+
 TEST_CASE("F15.1 ticket 13: --transmission-motion is a deterministic camera orbit plus a moving emissive panel; off = the static fixture") {
     const std::string name = "transmission-roughness-ior";
     const auto& s = TransmissionValidation::spec(name);

@@ -42,6 +42,8 @@ struct GlassObject {
     float     iridescenceThickness = 400.0f;
     float     diffuseTransmission = 0.0f;
     glm::vec3 diffuseTransmissionColor{1.0f};
+    float     clearcoat = 0.0f; // KHR_materials_clearcoat factor, smooth coat (0 = no block)
+    float     sheen = 0.0f;     // KHR_materials_sheen grey colour, roughness 0.5 (0 = no block)
 };
 
 struct TransmissionScenarioSpec {
