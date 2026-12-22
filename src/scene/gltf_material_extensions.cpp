@@ -415,7 +415,8 @@ bool isExtensionRendered(const std::string& name, const MaterialSupportTable& ta
     if (name == EXT_VOLUME) return feature(MaterialFeature::Volume);
     if (name == EXT_IOR || name == EXT_SPECULAR) return feature(MaterialFeature::SpecularIor);
     if (name == EXT_IRIDESCENCE) return feature(MaterialFeature::Iridescence);
-    if (name == EXT_DIFFUSE_TRANSMISSION || name == EXT_SCATTER) return feature(MaterialFeature::Subsurface);
+    if (name == EXT_DIFFUSE_TRANSMISSION) return feature(MaterialFeature::Subsurface);
+    if (name == EXT_SCATTER) return rendered(table.scatterDraft);
     if (name == EXT_DISPERSION) return rendered(table.dispersion); // F16 ticket 29: 03's dispersion entry
     if (name == EXT_EMISSIVE) return rendered(table.emissiveStrength);
     if (name == EXT_TEXTURE_TRANSFORM) return rendered(table.textureTransformUniform);
