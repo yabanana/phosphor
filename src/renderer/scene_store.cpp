@@ -1646,7 +1646,14 @@ struct SceneStore::Impl {
         Ent& en = ent_[e];
         const bool kidsAffected = od.want != nd.want || od.neg != nd.neg || od.depth != nd.depth || oldSlot != en.slot;
         if (kidsAffected && en.firstChild != NONE) enqueueChildren(e);
-        if (en.slot != NONE) writeRecords(e);
+        if (en.slot != NONE) {
+            writeRecords(e);
+            // A slot leaving the GPU's computation: the record can equal the placeholder while the GPU holds another matrix.
+            if ((od.depth > 0 || od.motion) && en.d.depth == 0 && !en.d.motion) {
+                markInst(en.slot);
+                if (en.liveChildren > 0) markDirtyParent(e);
+            }
+        }
         if (pin != NONE) removeUse(pin);
         syncLists(e);
         ent_[e].release = false; // R7 residual review 4
