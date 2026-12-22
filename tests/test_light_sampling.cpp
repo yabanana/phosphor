@@ -493,6 +493,11 @@ TEST_CASE("rf.24.m_cap_bounds_old_mass") {
         history = r;
     }
     CHECK(survival == doctest::Approx(std::pow(double(cap) / (cap + fresh), frames)).epsilon(1e-6));
+
+    GPUDIReservoir black{}, destination{};
+    REQUIRE(di::stream(black, black, 0, 3 * cap, 0));
+    REQUIRE(di::merge(destination, black, 0, cap, 0));
+    CHECK(destination.M == cap);
 }
 
 TEST_CASE("rf.24.iid_reuse_stays_unbiased") {

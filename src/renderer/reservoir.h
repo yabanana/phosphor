@@ -75,14 +75,14 @@ inline bool reusable(const GPUDIReservoir& source, const GPUDIParams& p,
 
 inline bool merge(GPUDIReservoir& destination, GPUDIReservoir source,
                   float currentTarget, u32 maxM, double random) {
+    const u32 m = std::min(source.M, maxM);
     if((source.pad[1]&DI_PROPOSAL_VALID) && !source.valid && source.pad[0]==0 && source.M &&
        source.weightSum==0 && source.normalization==0 && std::isfinite(source.target)) {
-        return stream(destination,source,0,std::min(source.M,maxM),random);
+        return stream(destination,source,0,m,random);
     }
     if (!source.valid || !std::isfinite(currentTarget) || currentTarget <= 0 ||
         !std::isfinite(source.normalization) || source.normalization <= 0)
         return false;
-    const u32 m = std::min(source.M, maxM);
     source.target = currentTarget;
     return stream(destination, source, double(currentTarget) * source.normalization * m, m, random);
 }

@@ -441,9 +441,6 @@ inline bool diZeroProposal(GPUDIReservoir r,constant GPUDIParams& p) {
         r.weightSum==0 && r.normalization==0 && isfinite(r.target) &&
         r.viewID==p.viewID && r.historyEpoch==p.historyEpoch && r.lightRevision==p.lightRevision;
 }
-inline bool diReusable(GPUDIReservoir r, GPUSampledLight light, constant GPUDIParams& p) {
-    return diZeroProposal(r,p) || diValid(r, light, p);
-}
 inline bool diCompatible(GPUDISurface a, GPUDISurface b, constant GPUDIParams& p, bool temporal) {
     if (!a.valid || !b.valid || !isfinite(a.depth) || !isfinite(b.depth) || a.depth <= 0 || b.depth <= 0) return false;
     if (temporal && (a.instanceSlot != b.instanceSlot || a.instanceGeneration != b.instanceGeneration ||
@@ -460,7 +457,7 @@ inline bool DI_FN(diMerge)(thread GPUDIReservoir& r, GPUDIReservoir source, GPUD
                      const device GPUEmissiveSurface* emitters,
                      const device GPUMaterial* materials, const device DITextureHandle* textures, DILobe lobe) {
     const bool zero = diZeroProposal(source,p);
-    if (!zero && !diReusable(source, light, p)) return false;
+    if (!zero && !diValid(source, light, p)) return false;
     const uint m = min(source.M, p.maxHistoryM);
     if (zero) return diStream(r,source,0,m,random);
     const DISample sample = diSampleTexturedLight(light, source.lightIndex, float2(source.u, source.v),

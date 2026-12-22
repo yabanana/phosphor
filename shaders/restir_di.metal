@@ -95,8 +95,7 @@ kernel void DI_KERNEL(restir_di_temporal)(constant GPUDIParams& p [[buffer(0)]],
             const uint index = previousPixel.y * p.width + previousPixel.x;
             const GPUDIReservoir old = history[index];
             const bool zero=diZeroProposal(old,p);
-            if ((zero || old.lightIndex < p.lightCount) && diCompatible(surface, previousSurfaces[index], p, true) &&
-                (zero || diReusable(old, lights[old.lightIndex], p))) {
+            if ((zero || old.lightIndex < p.lightCount) && diCompatible(surface, previousSurfaces[index], p, true)) {
                 // Candidate reservoir is already finalized. Restore its stream
                 // weightSum and merge directly, recomputing normalization once.
                 DI_FN(diMerge)(r, old, surface, zero?GPUSampledLight{}:lights[old.lightIndex], p, diRandom(pixel, 48u, p, ranks),
