@@ -57,6 +57,8 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 
 ## D08 — Denoiser MetalFX nativo
 
+**Esito (2026-12-22).** **B**: si toglie, opzione compresa.
+
 - **Contesto.** È raggiungibile solo in diagnostica (L09-06).
 - **Opzioni.** A: spostare fixture e diagnostica fuori dal prodotto. B: togliere anche l'opzione.
 - **Raccomandazione.** **B** se la qualifica HDR non è pianificata, altrimenti **A**.
@@ -72,12 +74,16 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 
 ## D10 — Pipeline gemelle per l'overflow
 
+**Esito (2026-12-22).** **A, poi C**: il ramo si dichiara solo quando può servire, poi la maschera passa come parametro e le gemelle spariscono.
+
 - **Contesto.** Le pipeline gemelle (889 righe, più 1.219 di test) esistono per una sola istruzione, che dipende da un valore messo in una costante di pipeline (L06-01).
 - **Opzioni.** A: dichiarare il ramo solo quando il limite può essere superato. B: eliminare gemelle e garanzia. C: passare la maschera in un campo oggi libero di `GPUTemporalParams`; il pass resta, le gemelle no.
 - **Raccomandazione.** **A subito, poi C.** C conserva la garanzia di non troncare la lista e toglie quasi tutto il codice dedicato. È emersa dal contraddittorio: gli shader modificati compilano, l'identità dell'immagine va provata sul dispositivo. Richiede D22 B.
 - **Default.** Si applica A.
 
 ## D11 — Terzo percorso forward a mesh
+
+**Esito (2026-12-22).** **B**: si ritira, dopo aver verificato chi lo usa nelle prove.
 
 - **Contesto.** Il forward a mesh convive con quello indicizzato e con il percorso a visibilità (L06-08).
 - **Opzioni.** A: conservarlo. B: ritirarlo dopo aver verificato chi lo usa nelle prove.
@@ -93,6 +99,8 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 - **Esito (2026-12-22).** **Resta l'ottimizzatore.** 50 è declinato. 40 e 47a vanno riscritti prima di usarli, perché ne presuppongono la rimozione.
 
 ## D13 — Cache statica delle ombre
+
+**Esito (2026-12-22).** **Misura, poi B** se non c’è un vantaggio ripetibile.
 
 - **Contesto.** Invia la geometria due volte (L08-09).
 - **Opzioni.** A: saltare il pass statico quando è vuoto. B: rimuoverla.
@@ -130,6 +138,8 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 
 ## D18 — `TransformComponent` con la sola matrice
 
+**Esito (2026-12-22).** **B**: resta la sola matrice locale; posizione, rotazione e scala restano come costruttore.
+
 - **Contesto.** TRS e matrice possono divergere (L14-02, L03-10).
 - **Opzioni.** A: funzioni di costruzione. B: solo la matrice locale.
 - **Raccomandazione.** **B.** La matrice conserva taglio e riflessione; la TRS appartiene all'animazione del chiamante.
@@ -157,6 +167,8 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 - **Default.** NDF.
 
 ## D22 — Identità del testo AIR come gate
+
+**Esito (2026-12-22).** **B**: garanzia = immagine identica al pixel, non testo compilato identico.
 
 - **Contesto.** Il vincolo sui byte compilati impedisce di unire gli shader copiati (L08-13, L10-03, L11-06).
 - **Opzioni.** A: conservarlo ovunque. B: sostituirlo con immagine identica e, dove serve, confronto dell'AIR come diagnosi.
