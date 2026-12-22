@@ -4092,3 +4092,100 @@ TEST_CASE("F16 29a1 R3: the budget glass's /dispersion=1 and the liquid's /dispe
         CAPTURE(error);
     }
 }
+
+TEST_CASE("rf.75b.spec_table") {
+    using T = TransparencyValidation;
+    using S = TransparencyScenarioSpec;
+    struct Row {
+        const char* name;
+        bool (*holds)(const S&);
+    };
+    const Row rows[] = {
+        {"oit-planes-6", [](const S& s) { return s.base == "oit-planes-6" && s.planes == 6 && s.quads == 0 && !s.occluder && s.planeHalfExtent == 20.0f && s.pointLights.empty(); }},
+        {"oit-occluded", [](const S& s) { return s.planes == 4 && s.occluder; }},
+        {"oit-quads/order=sorted", [](const S& s) { return s.quads == T::QuadCount && s.quadOrder == S::QuadOrder::Sorted; }},
+        {"oit-quads/n=64", [](const S& s) { return s.quads == 64 && s.latticeQuads; }},
+        {"oit-absorbers/order=front", [](const S& s) { return s.quads == T::QuadCount / 2 && s.absorbers && s.quadOrder == S::QuadOrder::Front; }},
+        {"oit-planes-2/light=1/bg=1", [](const S& s) { return s.light && s.bg && s.planeHalfExtent == 2.0f && s.pointLights.size() == 1; }},
+        {"pyr-checker", [](const S& s) { return s.base == "pyr-checker" && s.pyramidChecker; }},
+        {"pane-room/bg=1", [](const S& s) { return s.base == "pane-room" && s.paneRoom && s.bg && !s.clipOrbit; }},
+        {"clip-blend-orbit", [](const S& s) { return s.base == "clip-blend-orbit" && s.paneRoom && s.clipOrbit && !s.clipGlass; }},
+        {"clip-glass-orbit", [](const S& s) { return s.base == "clip-glass-orbit" && s.paneRoom && s.clipOrbit && s.clipGlass; }},
+        {"fog-pane-400/opaque=1", [](const S& s) { return s.base == "fog-pane-400" && s.fog == "fog-pane-400" && s.fogOpaque; }},
+        {"route-glass/mirror=1", [](const S& s) { return s.route == "route-glass" && s.mirror && s.environment == T::RouteEnvironment && s.toggleTarget.empty(); }},
+        {"route-toggle/routed=1/blend=1/thin=1", [](const S& s) { return s.routeRouted && s.routeBlend && s.routeThin && s.toggleTarget == T::RouteToggleTarget; }},
+        {"route-toggle/strip=1", [](const S& s) { return s.routeStrip; }},
+        {"route-toggle/solo=1", [](const S& s) { return s.routeSolo; }},
+        {"route-toggle/declared=1/late=1", [](const S& s) { return s.routeLate && s.routeLateDeclared; }},
+        {"route-toggle/hold=nb-glass", [](const S& s) { return s.routeHold == "nb-glass"; }},
+        {"lit-grid-half/bg=1", [](const S& s) { return s.lit == S::Lit::Grid && s.litBlend && s.litAlpha == 0.5f && s.bg; }},
+        {"lit-grid-opaque", [](const S& s) { return s.lit == S::Lit::Grid && !s.litBlend; }},
+        {"lit-limit-12", [](const S& s) { return s.lit == S::Lit::Limit && s.litBlend && s.litLights == 12; }},
+        {"lit-limit-8ref", [](const S& s) { return s.litLights == 8; }},
+        {"lit-limit-7ref", [](const S& s) { return s.litLights == 7; }},
+        {"lit-features-opaque", [](const S& s) { return s.lit == S::Lit::Grid && !s.litBlend && s.litMaterials == S::LitMaterials::Features; }},
+        {"lit-textured-alpha1/tt-twin=1", [](const S& s) { return s.litBlend && s.litMaterials == S::LitMaterials::Textured && s.litTtTwin; }},
+        {"lit-textured-alpha1/tt-plain=1", [](const S& s) { return s.litTtPlain; }},
+        {"lit-textured-alpha1/xf-candidate=1", [](const S& s) { return s.litXfCandidate; }},
+        {"lit-textured-alpha1/xf-twin=1", [](const S& s) { return s.litXfTwin; }},
+        {"lit-shadow-half", [](const S& s) { return s.lit == S::Lit::Shadow && s.litBlend && s.litAlpha == 0.5f; }},
+        {"lit-shadow-opaque", [](const S& s) { return s.lit == S::Lit::Shadow && !s.litBlend; }},
+        {"gi-room-half/bg=1", [](const S& s) { return s.lit == S::Lit::GiRoom && s.litBlend && s.litAlpha == 0.5f && s.bg; }},
+        {"gi-room-opaque", [](const S& s) { return s.lit == S::Lit::GiRoom && !s.litBlend; }},
+        {"ras-thin-smooth/untinted=1/grazing=1/mirror=1", [](const S& s) { return s.raster == "ras-thin-smooth" && s.untinted && s.grazing && s.mirror && s.environment == T::RasterEnvironment; }},
+        {"ras-thin-overlap/back=1", [](const S& s) { return s.raster == "ras-thin-overlap" && s.rasterBack; }},
+        {"ras-budget-pane/dispersion=1/thickness=0.05", [](const S& s) { return s.budgetThickness == T::RasterBudgetThickness && s.budgetDispersion == T::BudgetDispersion; }},
+        {"ras-budget-pane/liquid=1", [](const S& s) { return s.budgetLiquid && s.budgetThickness == 0.0f && s.budgetDispersion == 0.0f; }},
+        {"ras-budget-pane/bg=1", [](const S& s) { return s.bg; }},
+        {"ras-volume-slab/mirror=1/double-sided=1", [](const S& s) { return s.rasterVolume == "ras-volume-slab" && s.mirror && s.volumeDoubleSided && s.environment == T::RasterEnvironment; }},
+        {"ras-absorption/clear=1", [](const S& s) { return s.rasterVolume == "ras-absorption" && s.absorptionClear && s.environment == 0.0f; }},
+        {"ras-foreground/emitter=soft", [](const S& s) { return s.rasterExit == "ras-foreground" && s.rasterEmitter && s.rasterEmitterSoft && s.environment == T::RasterEnvironment; }},
+        {"ras-foreground/mirror=1", [](const S& s) { return s.mirror; }},
+        {"ras-offscreen", [](const S& s) { return s.rasterExit == "ras-offscreen" && s.toggleTarget.empty(); }},
+        {"ras-volume-toggle", [](const S& s) { return s.rasterExit == "ras-volume-toggle" && s.toggleTarget == T::RasterVolumeToggleTarget; }},
+        {"ras-volume-toggle/state=blend", [](const S& s) { return s.toggleState == "blend" && s.toggleTarget.empty(); }},
+        {"ras-liquid-flat-bed/hint=0/dispersion=20", [](const S& s) { return s.rasterLiquid == "ras-liquid-flat-bed" && s.liquidHintZero && s.liquidDispersion == T::LiquidDispersion; }},
+        {"ras-liquid-flat-bed/mirror=1", [](const S& s) { return s.mirror && s.liquidDispersion == 0.0f && s.environment == T::RasterEnvironment; }},
+        {"ras-dispersion/mirror=1", [](const S& s) { return s.rasterVolume == "ras-dispersion" && s.mirror && s.dispersion0 == T::Dispersion0 && s.dispersion1 == T::Dispersion1; }},
+        {"ras-dispersion/dispersion=0", [](const S& s) { return s.dispersion0 == 0.0f && s.dispersion1 == 0.0f && s.environment == T::RasterEnvironment; }},
+        {"oit-partial-render", [](const S& s) { return s.partialRender && s.partialBursts == T::BurstCount && s.partialFar && s.partialNear && !s.partialParticles; }},
+        {"oit-partial-render/over=1/particles=1", [](const S& s) { return s.partialBursts == T::BurstCount + 1 && s.partialParticles; }},
+        {"oit-partial-render/no-far=1", [](const S& s) { return s.partialBursts == T::BurstCount && !s.partialFar && s.partialNear; }},
+        {"oit-partial-render/bursts=0", [](const S& s) { return s.partialBursts == 0 && s.partialFar; }},
+        {"oit-partial-render/bg=1", [](const S& s) { return s.partialBursts == 0 && !s.partialFar && !s.partialNear; }},
+        {"cost-quad64/env=0", [](const S& s) { return s.cost == "cost-quad64" && s.environment == 0.0f; }},
+        {"cost-glass-pane/volume=1", [](const S& s) { return s.costVolume && s.environment == T::CostEnvironment; }},
+        {"cost-particles/n=1048576", [](const S& s) { return s.costBigPool; }},
+        {"activation-toggle/grow=1", [](const S& s) { return s.activation == "activation-toggle" && s.activationGrow && s.toggleTarget == T::ActivationToggleTarget; }},
+        {"activation-toggle/declared=1", [](const S& s) { return s.declared; }},
+        {"activation-toggle/state=absent", [](const S& s) { return s.state == "absent" && s.toggleTarget.empty(); }},
+        {"tiny-quad/bg=1", [](const S& s) { return s.activation == "tiny-quad" && s.bg && s.toggleTarget.empty(); }},
+        {"cull-classes/toggle=1", [](const S& s) { return s.cull == S::Cull::Classes && s.cullToggle && !s.cullQ5Single; }},
+        {"cull-classes/q5-single=1", [](const S& s) { return s.cullQ5Single; }},
+        {"cull-lit-alpha1/normal-tex=1", [](const S& s) { return s.cull == S::Cull::Lit && s.cullLitBlend && s.cullNormalTex; }},
+        {"cull-lit-opaque", [](const S& s) { return s.cull == S::Cull::Lit && !s.cullLitBlend; }},
+        {"cull-mixed-overflow/bg=1", [](const S& s) { return s.cull == S::Cull::Mixed && s.bg; }},
+    };
+    for (const Row& row : rows) {
+        CAPTURE(row.name);
+        REQUIRE(T::validScenario(row.name));
+        const S s = T::spec(row.name);
+        CHECK(s.name == row.name);
+        CHECK(row.holds(s));
+    }
+}
+
+TEST_CASE("rf.75b.refused_fields") {
+    for (const char* name : {"route-toggle/late=1/blend=1", "route-toggle/late=1/thin=1", "route-toggle/declared=1", "route-toggle/strip=1/thin=1", "route-toggle/solo=1/routed=1", "route-toggle/solo=1/strip=1", "route-toggle/hold=trans/blend=1", "route-toggle/hold=trans/hold=own", "route-toggle/hold=x", "route-toggle/mirror=1", "route-mixed/mirror=1", "route-glass/blend=1", "route-glass/mirror=1/mirror=1", "ras-budget-pane/mirror=1/bg=1", "ras-thin-overlap/back=1/mirror=1", "ras-budget-pane/thickness=0.05/bg=1", "ras-budget-pane/liquid=1/bg=1", "ras-budget-pane/liquid=1/thickness=0.05", "ras-budget-pane/dispersion=1", "ras-thin-rough/untinted=1", "ras-absorption/mirror=1", "ras-volume-slab/clear=1", "ras-foreground/state=blend", "ras-offscreen/mirror=1", "ras-liquid-flat-bed/mirror=1/hint=0", "ras-dispersion/dispersion=0/dispersion=0", "oit-partial-render/bursts=0/over=1", "cost-quad64/volume=1", "cost-glass-pane/volume=1/bg=1", "cost-particles/bg=1/n=1048576", "activation-toggle/bg=1", "activation-toggle/state=x", "tiny-quad/declared=1", "cull-lit-opaque/bg=1", "cull-mixed-overflow/toggle=1", "oit-quads/n=0", "oit-quads/n=01", "oit-quads/n=99999", "oit-quads/n=64/order=sorted", "oit-planes-4/n=64", "pyr-checker/bg=1", "clip-glass-orbit/bg=1", "fog-pane/opaque=1", "lit-limit-12/bg=1"}) {
+        CAPTURE(name);
+        CHECK_FALSE(TransparencyValidation::validScenario(name));
+        CHECK_THROWS_AS((void)TransparencyValidation::spec(name), std::invalid_argument);
+    }
+}
+
+TEST_CASE("rf.75b.parsed_once") {
+    CHECK_NOTHROW(TransparencyValidation("ras-volume-toggle", {}, 60));
+    CHECK_THROWS_AS(TransparencyValidation("ras-volume-toggle/state=blend", {}, 60), std::invalid_argument);
+    const TransparencyValidation bench("ras-volume-toggle/state=blend");
+    CHECK(bench.scenario() == "ras-volume-toggle/state=blend");
+}
