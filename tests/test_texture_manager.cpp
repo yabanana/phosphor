@@ -2,6 +2,9 @@
 
 #include "null_texture_manager.h"
 
+#include <filesystem>
+#include <fstream>
+
 using namespace phosphor;
 using phosphor::test::NullTextureManager;
 
@@ -39,4 +42,19 @@ TEST_CASE("invalid input is no texture") {
     CHECK(tm.loadTextureFromMemory(nullptr, 1, 1, 4) == INVALID_TEXTURE_INDEX);
     CHECK(tm.loadTexture("/nonexistent/texture.png") == INVALID_TEXTURE_INDEX);
     CHECK(tm.textureCount() == 0);
+}
+
+TEST_CASE("rf.12.path_colour_space: one path loaded as colour and as data is two textures") {
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_colour_space.ppm";
+    { std::ofstream out(path, std::ios::binary); out << "P6 1 1 255\nabc"; }
+    NullTextureManager tm;
+    const u32 colour = tm.loadTexture(path.string(), true);
+    const u32 data = tm.loadTexture(path.string(), false);
+    CHECK(colour != data);
+    CHECK(tm.loadTexture(path.string(), true) == colour);
+    CHECK(tm.loadTexture(path.string(), false) == data);
+    std::filesystem::remove(path);
+    REQUIRE(tm.textureCount() == 2);
+    CHECK(tm.uploads[colour].sRGB);
+    CHECK_FALSE(tm.uploads[data].sRGB);
 }

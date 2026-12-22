@@ -10,8 +10,9 @@
 namespace phosphor {
 
 u32 TextureManager::loadTexture(const std::string& path, bool sRGB) {
-    auto it = loadedPaths_.find(path);
-    if (it != loadedPaths_.end()) {
+    auto& loaded = loadedPaths_[sRGB];
+    auto it = loaded.find(path);
+    if (it != loaded.end()) {
         return it->second;
     }
 
@@ -25,7 +26,7 @@ u32 TextureManager::loadTexture(const std::string& path, bool sRGB) {
     const u32 index = createTexture(pixels, static_cast<u32>(w), static_cast<u32>(h), sRGB);
     stbi_image_free(pixels);
 
-    loadedPaths_[path] = index;
+    loaded[path] = index;
     LOG_INFO("Loaded texture: %s (%dx%d, %d ch) -> bindless %u", path.c_str(), w, h, channels, index);
     return index;
 }

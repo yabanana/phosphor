@@ -54,7 +54,7 @@ protected:
     virtual u32 createTexture(const u8* rgba, u32 width, u32 height, bool sRGB) = 0;
 
 private:
-    std::unordered_map<std::string, u32> loadedPaths_;
+    std::unordered_map<std::string, u32> loadedPaths_[2]; // one per colour space: [sRGB]
     bool defaultsCreated_ = false;
     u32 defaultWhite_  = 0;
     u32 defaultNormal_ = 0;
