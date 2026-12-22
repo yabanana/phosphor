@@ -2,8 +2,8 @@
 #include <doctest/doctest.h>
 
 #include "pipeline/material_classes.generated.h"
-#include "renderer/material_class_export.h"
 #include "renderer/material_class_manifest.h"
+#include "testbench/material_class_fixtures.h"
 
 #include <algorithm>
 #include <cstdlib>

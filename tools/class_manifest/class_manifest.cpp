@@ -6,7 +6,7 @@
 //   class_manifest validate <manifest.json> exits 0 when the manifest passes the schema, 1 otherwise
 //
 // Portable (no GPU): the benches are set up on an ECS and a SceneStore reads the materials.
-#include "renderer/material_class_export.h"
+#include "testbench/material_class_fixtures.h"
 
 #include <cstdio>
 #include <filesystem>
