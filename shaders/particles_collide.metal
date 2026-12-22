@@ -1,31 +1,12 @@
-// particles_collide.metal -- F16 ticket 34: the depth-collision entry of the "Particle step" pass.
+// particles_collide.metal -- the depth-collision entry of the "Particle step" pass.
 //
-// particle_update_depth is particle_update (shaders/particles.metal) with three parameters appended (the collided counter, the opaque
-// depth copy and the normal guide) and four insertions (the collided count, the old position, the collision of a survivor of an
-// emitter with EMITTER_FLAG_COLLIDE_DEPTH, and the per-SIMD-group counter add); tests/test_particle_collide.cpp (doctest j) pins both:
-// an edit of the base kernel must be copied here.  The other three kernels of the step are the base's.  The pipeline is requested
-// only while an emitter collides (src/platform/metal/particle_passes.cpp); every division of the collision is in
-// renderer/particle_collide.h (rules 2-5 of ticket 34), none is in this file.
+// particle_update_depth is the update of particle_step_body.h with a step that also collides, followed by the collided count.  The
+// other three kernels of the step are those of particles.metal.  The pipeline is requested only while an emitter collides
+// (src/platform/metal/particle_passes.cpp); every division of the collision is in renderer/particle_collide.h, none is in this file.
 
-#include <metal_stdlib>
-
-#include "renderer/gpu_types.h"
+#include "particle_step_body.h"
 #include "renderer/particle_collide.h"
-#include "renderer/particle_layout.h"
-#include "renderer/particle_math.h"
 
-using namespace metal;
-using namespace phosphor;
-
-// The attribute slots below are literals (an attribute needs a constant expression); keep them equal to the layout header.
-static_assert(sizeof(GPUParticle) == 48, "GPUParticle layout");
-static_assert(sizeof(GPUEmitter) == 208, "GPUEmitter layout");
-static_assert(sizeof(GPUParticleParams) == 256, "GPUParticleParams layout");
-static_assert(PARTICLE_MAX_GROUPS <= PARTICLE_STEP_GROUP, "the compaction scan is one group");
-static_assert(PARTICLE_STEP_GROUP == 1024, "the particle kernels are written for 32 SIMD-groups of 32");
-static_assert(PS_PARAMS == 0 && PS_EMITTERS == 1 && PS_SOURCE == 2 && PS_DEST == 3 && PS_FLAGS == 4 && PS_GROUPS == 5 &&
-                  PS_STATE == 6 && PS_COUNTERS == 7,
-              "particle kernel slots");
 static_assert(PS_DEPTH_COPY == 0 && PS_NORMAL_GUIDE == 1, "particle collision texture slots");
 
 // Rules 2-5 for one survivor of a colliding emitter (dt > 0): 1 when it collided (position, velocity and
@@ -67,7 +48,21 @@ static uint particleDepthCollide(constant GPUParticleParams& p, const device GPU
     return 1u;
 }
 
-// particle_update with the collision of rules 2-5 behind EMITTER_FLAG_COLLIDE_DEPTH (see the header comment).
+struct ParticleDepthStep {
+    texture2d<float, access::read> depth;
+    texture2d<float, access::read> guide;
+    uint collided;
+
+    __attribute__((always_inline)) bool operator()(constant GPUParticleParams& p, const device GPUEmitter& e,
+                                                   device GPUParticle& q) thread {
+        const float p0[3] = {q.position[0], q.position[1], q.position[2]};
+        ParticleIntegrateStep integrate;
+        const bool survive = integrate(p, e, q);
+        if (survive && (e.flags & EMITTER_FLAG_COLLIDE_DEPTH) != 0u) collided = particleDepthCollide(p, e, q, p0, depth, guide);
+        return survive;
+    }
+};
+
 kernel void particle_update_depth(constant GPUParticleParams& p [[buffer(0)]], const device GPUEmitter* emitters [[buffer(1)]],
                                   device GPUParticle* source [[buffer(2)]], device uint* flags [[buffer(4)]],
                                   device uint* groups [[buffer(5)]], const device uint* state [[buffer(6)]],
@@ -76,30 +71,8 @@ kernel void particle_update_depth(constant GPUParticleParams& p [[buffer(0)]], c
                                   device atomic_uint* counters [[buffer(7)]], texture2d<float, access::read> depth [[texture(0)]],
                                   texture2d<float, access::read> guide [[texture(1)]]) {
     threadgroup uint sums[32];
-    const uint alive = state[PARTICLE_STATE_ALIVE];
-    bool survive     = false;
-    uint collided    = 0u;
-    if (tid < p.capacity && tid < alive) {
-        if (p.dt > 0.0f) {
-            device GPUParticle& q = source[tid];
-            const uint slot       = particleEmitterSlot(q.emitter);
-            const float p0[3]     = {q.position[0], q.position[1], q.position[2]};
-            survive = slot < p.emitterCount &&
-                      particleIntegrate(q, emitters[slot], p.gravity[0], p.gravity[1], p.gravity[2], p.dt);
-            if (survive && (emitters[slot].flags & EMITTER_FLAG_COLLIDE_DEPTH) != 0u)
-                collided = particleDepthCollide(p, emitters[slot], q, p0, depth, guide);
-        } else {
-            survive = true;
-        }
-    }
-    if (tid < p.capacity) flags[tid] = survive ? 1u : 0u;
-    const uint n = simd_sum(survive ? 1u : 0u);
-    if (lane == 0u) sums[sg] = n;
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (sg == 0u) {
-        const uint t = simd_sum(sums[lane]);
-        if (lane == 0u) groups[gid] = t;
-    }
-    const uint c = simd_sum(collided);
+    ParticleDepthStep step = {depth, guide, 0u};
+    particleUpdateBody(p, emitters, source, flags, groups, state, sums, tid, gid, sg, lane, step);
+    const uint c = simd_sum(step.collided);
     if (lane == 0u && c != 0u) atomic_fetch_add_explicit(&counters[PARTICLE_COUNTER_COLLIDED], c, memory_order_relaxed);
 }
