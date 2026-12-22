@@ -107,9 +107,8 @@ public:
     [[nodiscard]] u64 allocationEvents() const { return allocationEvents_; }
     [[nodiscard]] Totals totals() const;
 
-    /// For ticket 38b1: the written versions of "Decal tile masks" and "Decal counters" of the graph under construction.
+    /// For ticket 38b1: the written version of "Decal tile masks" of the graph under construction.
     [[nodiscard]] rg::BufferRef masksRef() const { return masksRef_; }
-    [[nodiscard]] rg::BufferRef countersRef() const { return countersRef_; }
     [[nodiscard]] rg::BufferRef rowsRef() const { return resolvedRef_; } // F16 ticket 41: the written resolved rows, invalid without the pass
 
     /// Whether `slot`'s last frame encoded the snapshot.
@@ -126,7 +125,7 @@ public:
 private:
     // What the check needs of the frame that filled a slot.
     struct SlotRecord {
-        bool                  prepared = false, encoded = false, snapshot = false;
+        bool                  encoded = false, snapshot = false;
         bool                  rows = false, rowsSnapshot = false; // F16 ticket 41
         u32                   width = 0, height = 0;
         std::array<float, 16> viewProjection{};

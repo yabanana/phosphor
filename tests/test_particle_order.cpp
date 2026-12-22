@@ -482,15 +482,10 @@ TEST_CASE("F16 32 f: compare and format") {
     CHECK_FALSE(idBad.pass());
     CHECK(formatParticleSortField(idBad) == "sort FAIL (2 of 5, first 0; identity)");
 
-    // None: not checked.
-    const ParticleOrderCheck none = compareParticleOrder(good, kKeyMin, kKeyMax, pool, params, ParticleOrderMode::None);
-    CHECK_FALSE(none.checked);
-    CHECK(none.pass());
-
     // The check line.
     const ParticleCheckResult base = passingBase();
     CHECK(formatParticleCheckLine(base, ok) == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | sort ok (slices 3, control 4) | PASS");
-    CHECK(formatParticleCheckLine(base, none) == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | PASS");
+    CHECK(formatParticleCheckLine(base, ParticleOrderCheck{}) == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | PASS");
     CHECK(formatParticleCheckLine(base, ParticleOrderCheck{}) == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | PASS");
     const std::string sortFail = formatParticleCheckLine(base, swap);
     CHECK(sortFail == "PARTICLES frame 599 step 600 | count ok | order ok | drops ok | state ok | sort FAIL (2 of 5, first 0; slices 3, control 4) | FAIL");

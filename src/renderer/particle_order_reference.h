@@ -20,11 +20,11 @@
 
 namespace phosphor {
 
-enum class ParticleOrderMode : u8 { None, Sorted, Identity };
+enum class ParticleOrderMode : u8 { Sorted, Identity };
 enum class ParticleOrderDirection : u8 { BackToFront, FrontToBack };
 
 /// Owner decision E3 (ticket 33b removed ticket 32's R2 staging): Sorted with `--particle-sort on`, the default, and Identity with
-/// `--particle-sort off`; None is no longer returned.  Body, exactly one statement:
+/// `--particle-sort off`.  Body, exactly one statement:
 ///   return o.particleSort ? ParticleOrderMode::Sorted : ParticleOrderMode::Identity;
 [[nodiscard]] ParticleOrderMode particleOrderMode(const LaunchOptions& o);
 
@@ -63,7 +63,7 @@ struct ParticleOrderCheck {
 };
 
 /// Sorted: the GPU list against particleOrderReference(pool, params), its bounds against the reference's, and the control count
-/// against the FrontToBack reference.  Identity: against order[i] = i.  None: `{}` (not checked).
+/// against the FrontToBack reference.  Identity: against order[i] = i.
 [[nodiscard]] ParticleOrderCheck compareParticleOrder(std::span<const u32> gpuOrder, u32 gpuKeyMin, u32 gpuKeyMax,
                                                       std::span<const GPUParticle> pool, const GPUParticleParams& params,
                                                       ParticleOrderMode mode);

@@ -74,7 +74,6 @@ ParticleOrderLayout particleOrderLayout(u32 capacity) {
 ParticleOrderCheck compareParticleOrder(std::span<const u32> gpuOrder, u32 gpuKeyMin, u32 gpuKeyMax, std::span<const GPUParticle> pool,
                                         const GPUParticleParams& params, ParticleOrderMode mode) {
     ParticleOrderCheck c;
-    if (mode == ParticleOrderMode::None) return c;
     c.checked = true;
     c.compared = pool.size();
     auto note = [&c](u64 i) {

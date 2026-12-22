@@ -207,7 +207,6 @@ void DecalPasses::prepareFrame(u32 slot, const FrameConstants& constants, float 
     frameAddress_ = lighting::upload(context_, decalFrameBlock(in));
 
     SlotRecord& rec = records_[slot];
-    rec.prepared      = true;
     rec.width         = renderWidth;
     rec.height        = renderHeight;
     rec.viewProjection = in.viewProjection;

@@ -72,7 +72,7 @@ struct ParticlePasses::Impl {
     MTL::GPUAddress emittersAddress = 0;
 
     rg::BufferRef previousRef{}, currentRef{}, scratchRef{}, stateRef{}, countersRef{};
-    ParticleOrderMode                                        orderMode = ParticleOrderMode::None;
+    const ParticleOrderMode                                  orderMode;
     ParticleOrderLayout                                      orderLayout{};
     MTL::Buffer*                                             orderLists = nullptr;
     std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> orderTables{};
@@ -138,10 +138,9 @@ struct ParticlePasses::Impl {
     bool                                                     graphSoft = false; // the particle draw of the graph under construction fades
     u64                                                      softVersion = 0;
 
-    Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity) {
+    Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity), orderMode(particleOrderMode(o)) {
         corruptOption = o.debugParticlesCorrupt;
         corrupt = particleStepCorrupt(corruptOption);
-        orderMode = particleOrderMode(o);
         if (o.debugParticles != 0) {
             checkEnabled = true;
             dumpDirectory = o.debugParticlesDump;
@@ -149,9 +148,8 @@ struct ParticlePasses::Impl {
             checkPool = newBuffer(static_cast<u64>(requestedCapacity) * sizeof(GPUParticle), MTL::ResourceStorageModeShared, MemoryCategory::Other,
                                   "Particle check pool");
             control.enableTwin(requestedCapacity);
-            if (orderMode != ParticleOrderMode::None)
-                orderCheck = newBuffer((static_cast<u64>(requestedCapacity) + 2u) * sizeof(u32), MTL::ResourceStorageModeShared,
-                                       MemoryCategory::Other, "Particle order check");
+            orderCheck = newBuffer((static_cast<u64>(requestedCapacity) + 2u) * sizeof(u32), MTL::ResourceStorageModeShared,
+                                   MemoryCategory::Other, "Particle order check");
         }
     }
 
@@ -423,7 +421,7 @@ struct ParticlePasses::Impl {
         executor.bindBuffer(scratchRef, scratch);
         executor.bindBuffer(stateRef, state);
         executor.bindBuffer(countersRef, counters[frameSlot]);
-        if (orderMode != ParticleOrderMode::None) executor.bindBuffer(orderRef, orderLists); // ticket 32; F16 ticket 33b: the identity list too
+        executor.bindBuffer(orderRef, orderLists); // ticket 32; F16 ticket 33b: the identity list too
         if (graphLit) executor.bindBuffer(litRef, litRecords); // F16 ticket 35a
         // F16 ticket 35b (the 35a review's item 1): the RT consumer's slot table for the pipeline object this frame encodes, prepared here,
         // after every pipeline drain of the frame (the capture's PipelineCache::waitAllFinal runs after prepareF16Particles, engine.cpp), as
@@ -732,7 +730,6 @@ struct ParticlePasses::Impl {
 
     // Ticket 32: reads the list (and, Sorted, the two bound words) back after check()'s waitIdle, through the upload queue like the pool.
     [[nodiscard]] ParticleOrderCheck checkOrder(std::span<const GPUParticle> pool, u32 copied) {
-        if (orderMode == ParticleOrderMode::None) return {};
         const bool sorted = orderMode == ParticleOrderMode::Sorted;
         const u64  headerOffset = static_cast<u64>(capacity) * sizeof(u32);
         if (copied != 0) {
@@ -803,9 +800,6 @@ bool ParticlePasses::present() const { return impl_->active && impl_->control.pr
 u64 ParticlePasses::version() const { return impl_->control.version() + impl_->collideVersion + impl_->lightVersion + impl_->softVersion; } // ticket 34: the step pass gains / loses its depth reads; F16 ticket 35a: the lighting pass; 35b: the copy read of the particle draw
 u64 ParticlePasses::stepIndex() const { return impl_->control.stepIndex(); }
 ParticleStepControl::Totals ParticlePasses::totals() const { return impl_->control.totals(); }
-rg::BufferRef ParticlePasses::poolRef() const { return impl_->currentRef; }
-rg::BufferRef ParticlePasses::stateRef() const { return impl_->stateRef; }
-rg::BufferRef ParticlePasses::orderRef() const { return impl_->orderRef; }
 bool ParticlePasses::orderRan() const { return impl_->orderRanLast; }
 u32 ParticlePasses::capacity() const { return impl_->capacity; }
 ParticlePasses::DrawRefs ParticlePasses::drawRefs() const { // F16 ticket 33b; 35a: the lit records
