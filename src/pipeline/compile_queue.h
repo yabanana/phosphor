@@ -47,14 +47,12 @@ public:
     CompileQueue(const CompileQueue&) = delete;
     CompileQueue& operator=(const CompileQueue&) = delete;
 
-    /// `onThrow` runs on the worker if `job` throws; it must not throw.
+    /// A job may throw: the exception is dropped and `onThrow`, which must not throw, runs on the same worker.
     void submit(CompilePriority priority, Job job, Job onThrow = {});
     /// Block until an instant with no job queued and none running is observed
     /// (jobs submitted concurrently by other threads afterwards are not
     /// waited for; a job submitting a job keeps the queue busy, so it is).
-    /// A job must NOT call waitIdle (it would wait for itself).  Jobs may
-    /// throw: the exception is swallowed, `onThrow` runs and the worker keeps
-    /// running.
+    /// A job must NOT call waitIdle (it would wait for itself).
     void waitIdle();
 
     [[nodiscard]] u32    workerCount() const { return static_cast<u32>(threads_.size()); }

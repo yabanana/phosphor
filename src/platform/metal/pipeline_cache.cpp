@@ -894,7 +894,7 @@ void PipelineCache::pruneFlexibleBases() {
         ++released;
     }
     pruneFlexible_ = false;
-    if (released) LOG_INFO("Released %u flexible pipelines of the previous shader library", released);
+    if (released) LOG_INFO("Released %u flexible pipelines of a shader library no longer served", released);
 }
 
 bool PipelineCache::reload(MTL::Library* library) {

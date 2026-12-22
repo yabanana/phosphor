@@ -201,7 +201,9 @@ private:
         u64 due = 0; // the frame drain that publishes it
     };
 
-    [[nodiscard]] bool addedDuringReload(const Entry& e) const { return reloadPending() && e.generation == pendingGeneration_; }
+    [[nodiscard]] bool addedDuringReload(const Entry& e) const {
+        return reloadPending() && e.generation == pendingGeneration_;
+    }
     void release(void* object) const;
     void publish(const Completion& c, u32& changed); // the statistics and the object of one completion (drain)
     void applyCurrent(Entry& e, const Completion& c, u32& changed);
