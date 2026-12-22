@@ -44,9 +44,6 @@ inline float3 denoiseGuide(GPUDISurface s,uint signal){
     const float3 v=diVec(s.viewDirection);
     return (dot(n,n)>0&&dot(v,v)>0&&all(isfinite(n))&&all(isfinite(v)))?reflect(-normalize(v),normalize(n)):float3(0);
 }
-// F13.6 lobe bound: neighbours whose reflection axes differ by more than the
-// centre's GGX lobe (angle ~ alpha) see a different reflected image.
-inline float denoiseLobe(float cosine,float roughness){const float a=max(roughness*roughness,0.002f);return exp(-max(0.0f,1.0f-cosine)/(a*a));}
 #ifdef PHOSPHOR_DENOISE_LOBE
 constant bool kDenoiseLobes=(kMaterialFeatures&LOBE_GUIDE_RESOLVED_FEATURES)!=0u;
 // One specular pixel through the lobe contract: the key the neighbours and the history compare, and the roughness and spatial axis of
@@ -197,19 +194,11 @@ kernel void DN_KERNEL(denoise_temporal)(constant GPUDenoiseParams& p [[buffer(0)
                 // Soft change: drop the history only where it left the current neighbourhood.
                 if(softTest&&any(abs(oldColor-mean)>p.clampSigma*sigma+.02f*max(abs(mean),float3(1e-4f))))reuse=false;}
         }
-        // Stationary: a running mean weighted by the samples behind each frame
-        // (boosted records carry their count), so the length counts samples.
-        // A cap below the per-frame sample count makes the current frame replace the history.
-        const uint frames=reuse?min(old.length,p.maxHistory-1u)+1u:1u;
         const uint spp=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?max(1u,(spec.flags>>SPECULAR_SAMPLE_COUNT_SHIFT)&SPECULAR_SAMPLE_COUNT_MASK):1u;
-        // F15.1 ticket 13: an endpoint-matched history is the same refracted point (no reprojection error to outrun), so it integrates over the whole
-        // history cap: the floor of the blend is 1 / maxHistory instead of temporalAlpha (denoiseEndpointAlpha of the CPU mirror).
-        const float baseAlpha=endpointHistory?min(p.temporalAlpha,1.0f/float(p.maxHistory)):((p.flags&DENOISE_SOFT_CHANGE)?2*p.temporalAlpha:p.temporalAlpha);
-        const bool still=(p.flags&DENOISE_STATIONARY)!=0;const uint length=still?min(reuse?old.length+spp:spp,p.maxHistory):denoiseHistoryLength(frames,baseAlpha);
-        const float alpha=reuse?(still?min(1.0f,float(spp)/float(length)):max(baseAlpha,1.0f/float(frames))):1;
-        const float ma=reuse?max(p.momentsAlpha,1.0f/float(frames)):1,L=diLuminance(current);float3 color=reuse?mix(oldColor,current,alpha):current;if(denoiseSignal(p)==DENOISE_SIGNAL_AO)color=saturate(color);
-        h.length=length;h.firstMoment=reuse?mix(old.firstMoment,L,ma):L;h.secondMoment=reuse?mix(old.secondMoment,L*L,ma):L*L;
-        h.variance=max(p.varianceFloor,h.secondMoment-h.firstMoment*h.firstMoment);if(frames<p.minHistoryForVariance)h.variance=max(h.variance,localVariance/float(frames));h.depth=s.depth;h.roughness=DN_ROUGHNESS(s);
+        const phosphor::DenoiseTemporalStep temporal=phosphor::denoiseTemporalStep(p,reuse?old.length:0u,spp,endpointHistory);
+        const float L=diLuminance(current);float3 color=reuse?mix(oldColor,current,temporal.alpha):current;if(denoiseSignal(p)==DENOISE_SIGNAL_AO)color=saturate(color);
+        h.length=temporal.length;h.firstMoment=reuse?mix(old.firstMoment,L,temporal.momentsAlpha):L;h.secondMoment=reuse?mix(old.secondMoment,L*L,temporal.momentsAlpha):L*L;
+        h.variance=max(p.varianceFloor,h.secondMoment-h.firstMoment*h.firstMoment);if(temporal.frames<p.minHistoryForVariance)h.variance=max(h.variance,localVariance/float(temporal.frames));h.depth=s.depth;h.roughness=DN_ROUGHNESS(s);
 #ifdef PHOSPHOR_DENOISE_LOBE
         if(lobes)h.lobe=lobe.key;
 #endif
@@ -242,10 +231,10 @@ kernel void DN_KERNEL(denoise_temporal)(constant GPUDenoiseParams& p [[buffer(0)
 #endif
 inline float DN_FN(denoiseWeight)(GPUDISurface a,GPUDISurface b,float la,float lb,float variance,constant GPUDenoiseParams& p DN_WEIGHT_ARGS){
     if(!a.valid||!b.valid)return 0;const float3 na=DN_AXIS(a,lobeA),nb=DN_AXIS(b,lobeB);if(dot(na,na)<=0||dot(nb,nb)<=0)return 0;
-    const float cosine=dot(normalize(na),normalize(nb));const float normal=pow(max(0.0f,cosine),p.normalPhi);
-    const float depth=exp(-abs(a.depth-b.depth)/max(1e-6f,p.depthThreshold*max(a.depth,b.depth)*float(p.atrousStep)));
-    const float color=exp(-abs(la-lb)/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
-    const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(DN_ROUGH(a,lobeA)-DN_ROUGH(b,lobeB))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,DN_ROUGH(a,lobeA)):1;
+    const float cosine=dot(normalize(na),normalize(nb));const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
+    const float depth=phosphor::denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);
+    const float color=phosphor::denoiseLuminanceWeight(la,lb,variance,p.luminancePhi,p.varianceFloor);
+    const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?phosphor::denoiseRoughnessWeight(cosine,DN_ROUGH(a,lobeA),DN_ROUGH(b,lobeB),DN_ROUGH(a,lobeA),p.roughnessThreshold):1;
     return normal*depth*color*rough;
 }
 // params0/surfaces1/optionalSpecMetadata3. Textures input0, moments1, output2.
@@ -286,10 +275,10 @@ kernel void DN_KERNEL(denoise_atrous)(constant GPUDenoiseParams& p [[buffer(0)]]
 // the signal energy exactly (up to float summation), unlike the receiver-normalised gather whose mass per source differs from 1.
 inline float denoiseWeightSym(GPUDISurface a,GPUDISurface b,float la,float lb,float va,float vb,constant GPUDenoiseParams& p){
     if(!a.valid||!b.valid)return 0;const float3 na=denoiseGuide(a,denoiseSignal(p)),nb=denoiseGuide(b,denoiseSignal(p));if(dot(na,na)<=0||dot(nb,nb)<=0)return 0;
-    const float cosine=dot(normalize(na),normalize(nb));const float normal=pow(max(0.0f,cosine),p.normalPhi);
-    const float depth=exp(-abs(a.depth-b.depth)/max(1e-6f,p.depthThreshold*max(a.depth,b.depth)*float(p.atrousStep)));
-    const float color=exp(-abs(la-lb)/(p.luminancePhi*sqrt(max(0.5f*(va+vb),p.varianceFloor))+1e-6f));
-    const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(a.roughness-b.roughness)/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,min(a.roughness,b.roughness)):1;
+    const float cosine=dot(normalize(na),normalize(nb));const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
+    const float depth=phosphor::denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);
+    const float color=phosphor::denoiseLuminanceWeight(la,lb,0.5f*(va+vb),p.luminancePhi,p.varianceFloor);
+    const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?phosphor::denoiseRoughnessWeight(cosine,a.roughness,b.roughness,min(a.roughness,b.roughness),p.roughnessThreshold):1;
     return normal*depth*color*rough;
 }
 inline bool denoiseEnergyPair(constant GPUDenoiseParams& p,const device GPUSpecularSample* specular,uint i,uint j){
@@ -399,10 +388,10 @@ inline void DN_FN(denoiseAtrousTile)(constant GPUDenoiseParams& p,const device G
                 if(a.path!=b.path||a.secondarySlot!=b.secondarySlot||a.secondaryGeneration!=b.secondaryGeneration)continue;
             }
         }
-        const float cosine=dot(center.xyz,neighbor.xyz);const float normal=pow(max(0.0f,cosine),p.normalPhi);
-        const float depth=exp(-abs(center.w-neighbor.w)/max(1e-6f,p.depthThreshold*max(center.w,neighbor.w)*float(p.atrousStep)));
-        const float radiance=exp(-abs(lum-diLuminance(color))/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
-        const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(as_type<float>(centerMeta.x)-as_type<float>(meta.x))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,as_type<float>(centerMeta.x)):1;
+        const float cosine=dot(center.xyz,neighbor.xyz);const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
+        const float depth=phosphor::denoiseDepthWeight(center.w,neighbor.w,p.depthThreshold,p.atrousStep);
+        const float radiance=phosphor::denoiseLuminanceWeight(lum,diLuminance(color),variance,p.luminancePhi,p.varianceFloor);
+        const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?phosphor::denoiseRoughnessWeight(cosine,as_type<float>(centerMeta.x),as_type<float>(meta.x),as_type<float>(centerMeta.x),p.roughnessThreshold):1;
         const float weight=taps[x+2]*taps[y+2]*(normal*depth*radiance*rough);
         sum+=color*weight;weights+=weight;
     }
@@ -455,16 +444,16 @@ kernel void DN_KERNEL(denoise_atrous_guide4)(constant GPUDenoiseParams& p [[buff
                 if(a.path!=b.path||a.secondarySlot!=b.secondarySlot||a.secondaryGeneration!=b.secondaryGeneration)continue;
             }
         }
-        const float cosine=dot(center.xyz,neighbor.xyz);const float normal=pow(max(0.0f,cosine),p.normalPhi);
-        const float depth=exp(-abs(center.w-neighbor.w)/max(1e-6f,p.depthThreshold*max(center.w,neighbor.w)*float(p.atrousStep)));
-        const float radiance=exp(-abs(lum-diLuminance(color))/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
-        const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(as_type<float>(centerMeta.x)-as_type<float>(meta.x))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,as_type<float>(centerMeta.x)):1;
+        const float cosine=dot(center.xyz,neighbor.xyz);const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
+        const float depth=phosphor::denoiseDepthWeight(center.w,neighbor.w,p.depthThreshold,p.atrousStep);
+        const float radiance=phosphor::denoiseLuminanceWeight(lum,diLuminance(color),variance,p.luminancePhi,p.varianceFloor);
+        const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?phosphor::denoiseRoughnessWeight(cosine,as_type<float>(centerMeta.x),as_type<float>(meta.x),as_type<float>(centerMeta.x),p.roughnessThreshold):1;
         const float weight=taps[x+2]*taps[y+2]*(normal*depth*radiance*rough);sum+=color*weight;weights+=weight;
     }
     float3 result=weights>0?sum/weights:value;if(denoiseSignal(p)==DENOISE_SIGNAL_AO)result=saturate(result);output.write(float4(result,1),pixel);
 }
 
-#ifndef PHOSPHOR_DENOISE_LOBE // the diffuse stride, the history corruption control and the state checker have no lobe variant
+#ifndef PHOSPHOR_DENOISE_LOBE // the diffuse stride and the state checker have no lobe variant
 // DI/GI/AO share the same geometric receiver. The final stride computes its
 // geometry weights once; each signal retains its own variance/color weights.
 constant bool kDenoiseDiffuseDI=kDenoiseSignal!=DENOISE_SIGNAL_GI;
@@ -488,22 +477,15 @@ kernel void denoise_atrous_diffuse4(constant GPUDenoiseParams& p [[buffer(0)]],c
     const float taps[5]={1,4,6,4,1};float3 ds=0,gs=0,as=0,weights=0;
     for(int y=-2;y<=2;++y)for(int x=-2;x<=2;++x){const int2 q=int2(pixel)+int2(x,y)*4;if(any(q<0)||any(q>=int2(p.width,p.height)))continue;
         const uint i=uint(int(centerIndex)+y*int(4*W)+x*4);if(!valid[i])continue;const float4 neighbor=geometry[i];
-        const float normal=pow(max(0.0f,dot(center.xyz,neighbor.xyz)),p.normalPhi);
-        const float depth=exp(-abs(center.w-neighbor.w)/max(1e-6f,p.depthThreshold*max(center.w,neighbor.w)*float(p.atrousStep)));
+        const float normal=phosphor::denoiseNormalWeight(dot(center.xyz,neighbor.xyz),p.normalPhi);
+        const float depth=phosphor::denoiseDepthWeight(center.w,neighbor.w,p.depthThreshold,p.atrousStep);
         const float3 dc=kDenoiseDiffuseDI?di.read(uint2(q)).rgb:float3(0),gc=gi.read(uint2(q)).rgb,ac=ao.read(uint2(q)).rgb;
-        if(kDenoiseDiffuseDI&&all(isfinite(dc))){const float c=exp(-abs(lum.x-diLuminance(dc))/(p.luminancePhi*sqrt(max(variance.x,p.varianceFloor))+1e-6f));const float w=taps[x+2]*taps[y+2]*(normal*depth*c*1.0f);ds+=dc*w;weights.x+=w;}
-        if(all(isfinite(gc))){const float c=exp(-abs(lum.y-diLuminance(gc))/(p.luminancePhi*sqrt(max(variance.y,p.varianceFloor))+1e-6f));const float w=taps[x+2]*taps[y+2]*(normal*depth*c*1.0f);gs+=gc*w;weights.y+=w;}
-        if(all(isfinite(ac))){const float c=exp(-abs(lum.z-diLuminance(ac))/(p.luminancePhi*sqrt(max(variance.z,p.varianceFloor))+1e-6f));const float w=taps[x+2]*taps[y+2]*(normal*depth*c*1.0f);as+=ac*w;weights.z+=w;}
+        if(kDenoiseDiffuseDI&&all(isfinite(dc))){const float c=phosphor::denoiseLuminanceWeight(lum.x,diLuminance(dc),variance.x,p.luminancePhi,p.varianceFloor);const float w=taps[x+2]*taps[y+2]*(normal*depth*c);ds+=dc*w;weights.x+=w;}
+        if(all(isfinite(gc))){const float c=phosphor::denoiseLuminanceWeight(lum.y,diLuminance(gc),variance.y,p.luminancePhi,p.varianceFloor);const float w=taps[x+2]*taps[y+2]*(normal*depth*c);gs+=gc*w;weights.y+=w;}
+        if(all(isfinite(ac))){const float c=phosphor::denoiseLuminanceWeight(lum.z,diLuminance(ac),variance.z,p.luminancePhi,p.varianceFloor);const float w=taps[x+2]*taps[y+2]*(normal*depth*c);as+=ac*w;weights.z+=w;}
     }
     if(kDenoiseDiffuseDI)dout.write(float4(weights.x>0?ds/weights.x:dv,1),pixel);
     gout.write(float4(weights.y>0?gs/weights.y:gv,1),pixel);aout.write(float4(saturate(weights.z>0?as/weights.z:av),1),pixel);
-}
-
-// History corruption control: wrong view ID without setting an error flag.
-// Independent compatible() rejects it and resets length to1 at the next frame.
-// The view ID lives in the buffer header (offset 0), shared by every pixel.
-kernel void denoise_corrupt_history_view(constant GPUDenoiseParams& p [[buffer(0)]],device GPUDenoiseHistoryHeader* header [[buffer(1)]],uint tid [[thread_position_in_grid]]){
-    if(tid==0)header[0].viewID^=1u;
 }
 
 // Always-on checker: params0,nextRecords1,atomicCounts2,nextHeader3; outputtexture0.
