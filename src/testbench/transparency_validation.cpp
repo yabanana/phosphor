@@ -1318,98 +1318,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (!s.route.empty()) return setupRoute(rig);
     if (!s.raster.empty()) return setupRaster(rig);
     if (!s.rasterVolume.empty()) return setupRasterVolume(rig);
-    if (!s.rasterExit.empty()) {
-        // F16 ticket 27b: the exit rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once (the slabs and the post are its instances:
-        // static, visible, casting shadows); the checker is 25b's emissive checker (narrow: CellSize cells from PyramidX0 / PyramidY0 for
-        // ras-foreground and ras-volume-toggle, wide: RasterWideCell cells for ras-offscreen), in backdrop_.  ras-foreground: the emissive post
-        // (backdrop_), the slab ras-fg-slab and, with /emitter=1, one 33a emitter (lit_).  ras-offscreen: the slab ras-off-slab (lit_).
-        // ras-volume-toggle: ras-volume-slab's content, slab 0 carrying an entity material (24's route-toggle pattern) unless /state=absent.
-        const MeshData cubeMesh = ProceduralMeshes::generateCube(VolumeCubeHalfExtent);
-        const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-        auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle = cube;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            return e;
-        };
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-        const glm::vec3 up(0.0f, 1.0f, 0.0f);
-        const bool  wide = s.rasterExit == RasterOffscreen;
-        const float cell = wide ? RasterWideCell : CellSize;
-        const float x0   = wide ? RasterWideX0 : PyramidX0;
-        const float y0   = wide ? RasterWideY0 : PyramidY0;
-        const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
-        const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
-        backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns) + 1u);
-        for (int row = 0; row < PyramidRows; ++row)
-            for (int column = 0; column < PyramidColumns; ++column)
-                backdrop_.push_back(rig.instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, identity,
-                                             {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
-        if (s.rasterExit == RasterForeground) {
-            backdrop_.push_back(cubeInstance({PostX, CameraY, PostZ}, identity, {PostWidth, PostHeight, PostDepth},
-                                             addRasterChecker(scene, "ras-post", PostRadiance)));
-            const u32 slab = addVolumeGlass(scene, "ras-fg-slab", ForegroundIor, ForegroundRoughness, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
-                                            ForegroundThickness);
-            lit_.push_back(cubeInstance({0.0f, CameraY, 0.0f}, glm::angleAxis(glm::radians(ForegroundSlabYaw), up),
-                                        {s.mirror ? -ForegroundSlabWidth : ForegroundSlabWidth, ForegroundSlabHeight, ForegroundSlabDepth}, slab));
-            if (s.rasterEmitter) {
-                // F16 ticket 27b (brief 27b R16's device check): one 33a unlit hard emitter -- particles-image-sparse's first (alpha, unlit,
-                // softDistance 0, colour (4, 0.5, 0.5), opacity 0.6, lifetime 60 s, no motion, seed 21) -- at (ForegroundEmitterX, CameraY, 0),
-                // left of the slab and in front of the checker; ForegroundEmitterRate gives particles inside the 8-frame captures.  Created
-                // after every instance (an emitter entity takes no SceneStore slot), in lit_ (teardown destroys it).
-                ParticleRigEmitter emitter = ParticleValidation::spec("particles-image-sparse").emitters.at(0);
-                emitter.position              = {ForegroundEmitterX, CameraY, 0.0f};
-                emitter.component.shapeExtent = {ForegroundEmitterHalf, ForegroundEmitterHalf, 0.0f};
-                emitter.component.rate        = ForegroundEmitterRate;
-                emitter.component.sizeStart   = ForegroundEmitterRadius;
-                emitter.component.sizeEnd     = ForegroundEmitterRadius;
-                if (s.rasterEmitterSoft) emitter.component.softDistance = ForegroundEmitterSoftDistance; // F16 closure (27c case iv)
-                const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = emitter.position;
-                transform.rotation = emitter.rotation;
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform));
-                ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
-                lit_.push_back(e);
-            }
-        } else if (wide) {
-            const u32 slab = addVolumeGlass(scene, "ras-off-slab", OffscreenIor, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
-                                            OffscreenThickness);
-            lit_.push_back(cubeInstance({OffscreenSlabX, CameraY, OffscreenSlabZ}, glm::angleAxis(glm::radians(OffscreenSlabYaw), up),
-                                        {OffscreenSlabWidth, OffscreenSlabHeight, OffscreenSlabDepth}, slab));
-        } else {
-            if (s.toggleState != "absent") {
-                addVolumeGlass(scene, "ras-slab-0", VolumeSlabIor0, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
-                toggleSlab_ = cubeInstance({-VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw0), up), {1.0f, 1.0f, VolumeSlabDepth}, 0u);
-                MaterialComponent material;
-                material.baseColorFactor = glm::vec4(1.0f);
-                material.metallicFactor  = 0.0f;
-                material.roughnessFactor = 0.0f;
-                material.doubleSided     = false;
-                material.blend           = s.toggleState == "blend";
-                material.extension       = std::make_shared<MaterialDescription>(
-                    volumeDescription(VolumeSlabIor0, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY, VolumeThicknessFactor));
-                ecs.addComponent(toggleSlab_, std::move(material));
-                lit_.push_back(toggleSlab_);
-            }
-            const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
-            lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up), {1.0f, 1.0f, VolumeSlabDepth},
-                                        slab1));
-        }
-        return;
-    }
+    if (!s.rasterExit.empty()) return setupRasterExit(rig);
     if (!s.rasterLiquid.empty()) {
         // F16 ticket 28: the liquid rig.  The unit plane (generatePlane(1, 1, 1, 1): positions (x, 0, z), normal +Y) is uploaded once and, for
         // /hint=0, the unit cube once more; the instances are static, visible and casting shadows, identity rotation.  The bed (backdrop_): the
@@ -2351,6 +2260,101 @@ void TransparencyValidation::setupRasterVolume(const RigScene& rig) {
                 lit_.push_back(cubeInstance({(static_cast<float>(column) - 1.0f) * AbsorptionX, row == 0 ? AbsorptionY0 : AbsorptionY1, 0.0f}, identity,
                                             {AbsorptionSide, AbsorptionSide, AbsorptionDepth}, material));
             }
+    }
+}
+
+void TransparencyValidation::setupRasterExit(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 27b: the exit rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once (the slabs and the post are its instances:
+    // static, visible, casting shadows); the checker is 25b's emissive checker (narrow: CellSize cells from PyramidX0 / PyramidY0 for
+    // ras-foreground and ras-volume-toggle, wide: RasterWideCell cells for ras-offscreen), in backdrop_.  ras-foreground: the emissive post
+    // (backdrop_), the slab ras-fg-slab and, with /emitter=1, one 33a emitter (lit_).  ras-offscreen: the slab ras-off-slab (lit_).
+    // ras-volume-toggle: ras-volume-slab's content, slab 0 carrying an entity material (24's route-toggle pattern) unless /state=absent.
+    const MeshData cubeMesh = ProceduralMeshes::generateCube(VolumeCubeHalfExtent);
+    const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+    auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = rotation;
+        transform.scale = scale;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        MeshInstanceComponent mi;
+        mi.meshHandle = cube;
+        mi.materialIndex = material;
+        mi.setVisible(true);
+        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+        mi.setStatic(true);
+        ecs.addComponent(e, MeshInstanceComponent(mi));
+        return e;
+    };
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const bool  wide = s.rasterExit == RasterOffscreen;
+    const float cell = wide ? RasterWideCell : CellSize;
+    const float x0   = wide ? RasterWideX0 : PyramidX0;
+    const float y0   = wide ? RasterWideY0 : PyramidY0;
+    const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
+    const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
+    backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns) + 1u);
+    for (int row = 0; row < PyramidRows; ++row)
+        for (int column = 0; column < PyramidColumns; ++column)
+            backdrop_.push_back(rig.instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, identity,
+                                         {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+    if (s.rasterExit == RasterForeground) {
+        backdrop_.push_back(cubeInstance({PostX, CameraY, PostZ}, identity, {PostWidth, PostHeight, PostDepth},
+                                         addRasterChecker(scene, "ras-post", PostRadiance)));
+        const u32 slab = addVolumeGlass(scene, "ras-fg-slab", ForegroundIor, ForegroundRoughness, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
+                                        ForegroundThickness);
+        lit_.push_back(cubeInstance({0.0f, CameraY, 0.0f}, glm::angleAxis(glm::radians(ForegroundSlabYaw), up),
+                                    {s.mirror ? -ForegroundSlabWidth : ForegroundSlabWidth, ForegroundSlabHeight, ForegroundSlabDepth}, slab));
+        if (s.rasterEmitter) {
+            // F16 ticket 27b (brief 27b R16's device check): one 33a unlit hard emitter -- particles-image-sparse's first (alpha, unlit,
+            // softDistance 0, colour (4, 0.5, 0.5), opacity 0.6, lifetime 60 s, no motion, seed 21) -- at (ForegroundEmitterX, CameraY, 0),
+            // left of the slab and in front of the checker; ForegroundEmitterRate gives particles inside the 8-frame captures.  Created
+            // after every instance (an emitter entity takes no SceneStore slot), in lit_ (teardown destroys it).
+            ParticleRigEmitter emitter = ParticleValidation::spec("particles-image-sparse").emitters.at(0);
+            emitter.position              = {ForegroundEmitterX, CameraY, 0.0f};
+            emitter.component.shapeExtent = {ForegroundEmitterHalf, ForegroundEmitterHalf, 0.0f};
+            emitter.component.rate        = ForegroundEmitterRate;
+            emitter.component.sizeStart   = ForegroundEmitterRadius;
+            emitter.component.sizeEnd     = ForegroundEmitterRadius;
+            if (s.rasterEmitterSoft) emitter.component.softDistance = ForegroundEmitterSoftDistance; // F16 closure (27c case iv)
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = emitter.position;
+            transform.rotation = emitter.rotation;
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
+            lit_.push_back(e);
+        }
+    } else if (wide) {
+        const u32 slab = addVolumeGlass(scene, "ras-off-slab", OffscreenIor, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY,
+                                        OffscreenThickness);
+        lit_.push_back(cubeInstance({OffscreenSlabX, CameraY, OffscreenSlabZ}, glm::angleAxis(glm::radians(OffscreenSlabYaw), up),
+                                    {OffscreenSlabWidth, OffscreenSlabHeight, OffscreenSlabDepth}, slab));
+    } else {
+        if (s.toggleState != "absent") {
+            addVolumeGlass(scene, "ras-slab-0", VolumeSlabIor0, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
+            toggleSlab_ = cubeInstance({-VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw0), up), {1.0f, 1.0f, VolumeSlabDepth}, 0u);
+            MaterialComponent material;
+            material.baseColorFactor = glm::vec4(1.0f);
+            material.metallicFactor  = 0.0f;
+            material.roughnessFactor = 0.0f;
+            material.doubleSided     = false;
+            material.blend           = s.toggleState == "blend";
+            material.extension       = std::make_shared<MaterialDescription>(
+                volumeDescription(VolumeSlabIor0, 0.0f, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY, VolumeThicknessFactor));
+            ecs.addComponent(toggleSlab_, std::move(material));
+            lit_.push_back(toggleSlab_);
+        }
+        const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
+        lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up), {1.0f, 1.0f, VolumeSlabDepth},
+                                    slab1));
     }
 }
 
