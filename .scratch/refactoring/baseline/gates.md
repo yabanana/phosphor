@@ -6,7 +6,7 @@ M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le 
 |---|---|---|---|
 | 10 | errore del GI posteriore su lastre sottili | 99–100% | 5–6% |
 | 18 | due viste contro una, errore relativo a frame 47 (rumore fra due semi: 0,078) | 0,325 | 0,053 |
-| 18 | `f15_walk_clip_check` | — | MET, controllo negativo fallito come atteso |
+| 18 | `f15_walk_clip_check` (una vista: non distingue le due build) | MET | MET, controllo negativo fallito come atteso |
 | 21 | errore della penombra in movimento, Sponza 960×540 | 0,258 | 0,217 |
 | 21 | `f10_quality` | — | superato |
 | 23 | luce indiretta al centro della parete, sorgente lungo Z (errore statistico 1%) | −28% | entro +7% |
