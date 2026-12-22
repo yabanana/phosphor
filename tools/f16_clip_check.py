@@ -830,12 +830,12 @@ DECAL_SEED_BLOCK = 8                               # seeds per --run invocation 
 # PHOSPHOR_METALFX_DENOISED_PLAIN_RELEASE, metalfx_lifetime.cpp:75, :182): refused while set (R10)
 DECAL_REFUSED_PREFIXES = ("PHOSPHOR_DIAGNOSTIC_", "PHOSPHOR_METALFX_")
 DECAL_CANDIDATE, DECAL_UNLIT_CASE = "decal-custom", "decal-clip-unlit-temporal"
-# (name, --lighting-denoise, --lighting-seed, extra tokens, case env): brief 42's frozen cases (tests/test_decal_probe.cpp:1000-1013)
+# (name, --lighting-denoise, --lighting-seed, extra tokens): brief 42's frozen cases (tests/test_decal_probe.cpp:1000-1013)
 DECAL_CASES = (
-    ("decal-custom", "custom", "1", (), {}),
-    ("decal-stale", "custom", "1", ("--debug-decals-corrupt", "stale"), {}),
-    ("decal-raw", "off", "1", (), {}),
-    ("decal-after-guides", "custom", "1", ("--debug-decals-corrupt", "after-guides"), {}),
+    ("decal-custom", "custom", "1", ()),
+    ("decal-stale", "custom", "1", ("--debug-decals-corrupt", "stale")),
+    ("decal-raw", "off", "1", ()),
+    ("decal-after-guides", "custom", "1", ("--debug-decals-corrupt", "after-guides")),
 )
 
 
@@ -999,9 +999,9 @@ def decal_group(seeds=DECAL_SEED_COUNTS[0], width=DECAL_WIDTH, height=DECAL_HEIG
     def cases(out, binary):
         _decal_refuse_environment()
         root = pathlib.Path(out) / DECAL_GROUP
-        table = [{"name": name, "folder": str(root / name), "env": dict(env),
+        table = [{"name": name, "folder": str(root / name), "env": {},
                   "command": decal_clip_command(binary, root / name, denoise, seed, extra, width, height, frames)}
-                 for name, denoise, seed, extra, env in DECAL_CASES]
+                 for name, denoise, seed, extra in DECAL_CASES]
         table.append({"name": DECAL_UNLIT_CASE, "folder": str(root / DECAL_UNLIT_CASE), "env": {},
                       "command": decal_unlit_temporal_command(binary, root / DECAL_UNLIT_CASE, width, height, frames)})
         table.append({"name": DECAL_ATTACHED_CASE, "folder": str(root / DECAL_ATTACHED_CASE), "env": {},  # ticket 41 (brief 41b)

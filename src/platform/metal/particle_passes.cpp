@@ -246,7 +246,7 @@ struct ParticlePasses::Impl {
             orderScan = pipelines.request(lighting::kernel("particle_order_scan"));
             orderWrite = pipelines.request(lighting::kernel("particle_order_write"));
             for (const pipe::PipelineHandle h : {orderClear, orderKeys, orderCount, orderScan, orderWrite}) readiness.push_back(h);
-        } else if (orderMode == ParticleOrderMode::Identity) {
+        } else {
             // Ticket 32: the identity list, written once; F16 ticket 33b: "Particle draw arguments" follows it ("Particle step" writes it).
             const u64 bytes = static_cast<u64>(capacity) * sizeof(u32);
             orderLists = newBuffer(particleDrawRegionOffset(capacity, false) + PARTICLE_DRAW_REGION_BYTES, MTL::ResourceStorageModePrivate,
@@ -678,7 +678,7 @@ struct ParticlePasses::Impl {
             info.emitters = control.table().emitters();
             info.params = lastParams;
             (void)writeParticleDump(dumpDirectory, "pool-" + std::to_string(frame), pool, info, outcome.dumpError);
-            if (outcome.order.checked && outcome.dumpError.empty())
+            if (outcome.dumpError.empty())
                 (void)writeParticleOrderDump(dumpDirectory, "order-" + std::to_string(frame),
                                              {static_cast<const u32*>(orderCheck->contents()), copied}, outcome.dumpError);
             if (graphLit && checkLit && outcome.dumpError.empty()) // F16 ticket 35a: `lit-<frame>.bin`

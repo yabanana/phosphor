@@ -74,7 +74,6 @@ ParticleOrderLayout particleOrderLayout(u32 capacity) {
 ParticleOrderCheck compareParticleOrder(std::span<const u32> gpuOrder, u32 gpuKeyMin, u32 gpuKeyMax, std::span<const GPUParticle> pool,
                                         const GPUParticleParams& params, ParticleOrderMode mode) {
     ParticleOrderCheck c;
-    c.checked = true;
     c.compared = pool.size();
     auto note = [&c](u64 i) {
         if (c.mismatches == 0) c.firstMismatch = i;
@@ -103,7 +102,6 @@ ParticleOrderCheck compareParticleOrder(std::span<const u32> gpuOrder, u32 gpuKe
 }
 
 std::string formatParticleSortField(const ParticleOrderCheck& o) {
-    if (!o.checked) return {};
     const std::string mismatches = std::to_string(o.mismatches) + " of " + std::to_string(o.compared) + ", first " + std::to_string(o.firstMismatch);
     if (o.identity) return o.pass() ? "sort ok (identity)" : "sort FAIL (" + mismatches + "; identity)";
     const std::string tail = "slices " + std::to_string(o.slices) + ", control " + std::to_string(o.controlMismatches) + ")";
@@ -118,7 +116,6 @@ std::string formatParticleSortField(const ParticleOrderCheck& o) {
 
 std::string formatParticleCheckLine(const ParticleCheckResult& r, const ParticleOrderCheck& o) {
     std::string base = formatParticleCheck(r);
-    if (!o.checked) return base;
     return base.substr(0, base.rfind(" | ")) + " | " + formatParticleSortField(o) + " | " + ((r.pass() && o.pass()) ? "PASS" : "FAIL");
 }
 
