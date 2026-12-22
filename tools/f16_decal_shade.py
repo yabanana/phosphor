@@ -371,11 +371,10 @@ def judge_control(rig, control, data, summary):
 
 def run_rig(binary, outdir, rig, control, summary):
     runs = control_runs(rig, control) if control else RIGS[rig]["runs"]
-    forced = set() if control else set(RIGS[rig].get("forced", ()))
     deadline = time.monotonic() + BUDGET_SECONDS
     data = {}
     for run, mode in runs:
-        record, run_data = dc.execute_run(binary, outdir, run, mode, False, run.name in forced, deadline)
+        record, run_data = dc.execute_run(binary, outdir, run, mode, deadline)
         summary["runs"].append(record)
         summary["report_checks"][run.name] = record["checks"]
         if record["problems"]:

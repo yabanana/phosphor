@@ -283,7 +283,7 @@ class ManifestCTests(unittest.TestCase):
     def test_m7_decal_leaks_command(self):
         entry = next(e for e in load_entries() if e["id"] == "38b1.h6")
         run = decal_check.footprint_runs(decal_check.FOOTPRINT, False)[0]
-        expected = ["{LOCK}", "leaks", "--atExit", "--", *decal_check.build_command("{BIN}", "{STEP}", run, "R", False)]
+        expected = ["{LOCK}", "leaks", "--atExit", "--", *decal_check.build_command("{BIN}", "{STEP}", run, "R")]
         self.assertEqual(entry["argv"], expected)
 
     def test_m8_command_forms(self):

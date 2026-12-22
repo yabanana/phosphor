@@ -260,7 +260,7 @@ def run_rig(binary, outdir, rig, control, summary):
     deadline = time.monotonic() + BUDGET_SECONDS
     data = {}
     for run, mode in runs:
-        record, run_data = dc.execute_run(binary, outdir, run, mode, False, False, deadline)
+        record, run_data = dc.execute_run(binary, outdir, run, mode, deadline)
         summary["runs"].append(record)
         summary["report_checks"][run.name] = record["checks"]
         if record["problems"]:

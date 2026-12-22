@@ -73,7 +73,7 @@ def assert_unlit_plan(p):
         check(not run.signal.startswith("guide-"), f"{run.name} captures a guide signal")
         expected = literal(run.name, "decal-footprint-unlit", run.signal, "U", OVERFLOW_ARGS if run.name.startswith("O-") else "",
                            snap=run.name == "M-hdr")
-        got = dc.build_command(BINARY, OUT, run, p["mode"], False)
+        got = dc.build_command(BINARY, OUT, run, p["mode"])
         check(got == expected, f"{run.name}: command {got} differs from the typed literal")
         check(MODE_U in " ".join(got) and MODE_R not in " ".join(got), f"{run.name} does not carry exactly the U mode string")
 
@@ -84,7 +84,7 @@ def assert_lit_plan(p, scene, judge, mode="R"):
     for run in p["runs"]:
         expected = literal(run.name, scene, run.signal, mode, OVERFLOW_ARGS if run.name.startswith("O-") else "",
                            snap=run.name == "M-guide-albedo")
-        got = dc.build_command(BINARY, OUT, run, p["mode"], False)
+        got = dc.build_command(BINARY, OUT, run, p["mode"])
         check(got == expected, f"{run.name}: command {got} differs from the typed literal")
 
 
@@ -215,7 +215,7 @@ class PlanFormCases(unittest.TestCase):
         self.assertEqual([r.name for r in p["runs"] if r.snap], ["M-shadow-position"])  # no other run snaps: the scene has no 38b3 reference
         shadow = p["runs"][-1]
         self.assertEqual((shadow.scene, shadow.signal, shadow.extras), ("decal-textured", "shadow-position", ()))
-        self.assertEqual(dc.build_command(BINARY, OUT, shadow, "R", False),
+        self.assertEqual(dc.build_command(BINARY, OUT, shadow, "R"),
                          literal("M-shadow-position", "decal-textured", "shadow-position", "R", "", snap=True))
         self.assertNotIn("M-shadow-position", p["overflow_runs"])
         p = overflow.plan("decal-textured", "no-overflow")
@@ -575,7 +575,7 @@ class NormalPlanCases(unittest.TestCase):  # ticket 40 (brief 40b)
                 self.assertEqual([r.name for r in p["runs"] if r.snap], ["M-guide-normal"])
                 for run in p["runs"]:
                     expected = literal(run.name, scene, run.signal, "R", OVERFLOW_ARGS if run.name.startswith("O-") else "", snap=run.name == "M-guide-normal")
-                    self.assertEqual(dc.build_command(BINARY, OUT, run, "R", False), expected, run.name)
+                    self.assertEqual(dc.build_command(BINARY, OUT, run, "R"), expected, run.name)
                 self.assertEqual(overflow.SCENES[scene], (None, "normal"))
 
     def test_p7_the_control_plan_is_one_pair_on_guide_normal(self):

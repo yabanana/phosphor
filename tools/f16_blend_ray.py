@@ -319,7 +319,7 @@ def execute_arm(binary, outdir, arm, deadline):
     with paths["log"].open("wb") as output:
         try:
             record["returncode"] = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=min(RUN_TIMEOUT_SECONDS, remaining),
-                                                  check=False, env=dc.child_environment(arm)).returncode
+                                                  check=False, env=dc.child_environment(arm.env)).returncode
         except subprocess.TimeoutExpired:
             record["returncode"] = None
     text = paths["log"].read_text(errors="replace")

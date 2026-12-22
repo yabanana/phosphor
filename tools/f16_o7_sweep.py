@@ -103,7 +103,7 @@ def rig_configs(binary, folder):
                 seen.add(key)
                 name = slug(f"rig.{family}.{rig}.{run.name}")
                 run_folder = pathlib.Path(folder) / name
-                command = decal_check.build_command(binary, run_folder, run, mode, False)
+                command = decal_check.build_command(binary, run_folder, run._replace(timing=False), mode)
                 out.append({"name": name, "command": command, "env": dict(run.env), "folder": run_folder, "family": family, "rig": rig,
                             "first": len(seen) == 1})
     return out

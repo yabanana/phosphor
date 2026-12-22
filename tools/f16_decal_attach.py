@@ -61,17 +61,12 @@ CHECK_EXTRA = ("--debug-decals", "1")
 VARIANTS = (("attached", "AT", ATTACHED, "attached"), ("hier", "AH", HIER, "attached-hier"), ("mirrored", "AM", MIRRORED, "attached-mirrored"))
 
 
-def run(name, scene, signal, extras=(), snap=False, frame=dc.CAPTURE_FRAME):
-    return dc.Run(name, scene, signal, frame=frame, extras=tuple(extras), snap=snap)
+def run(name, scene, signal, extras=(), snap=False, frame=dc.CAPTURE_FRAME, timing=False):
+    return dc.Run(name, scene, signal, frame=frame, extras=tuple(extras), snap=snap, timing=timing)
 
 
 def albedo(name, scene, extras=(), snap=False):
     return run(name, scene, "guide-albedo", extras, snap)
-
-
-def decal_check_of(item):
-    """True for a run that carries `--debug-decals N` (every such run passes decal_check=True to dc.execute_run, R13)."""
-    return "--debug-decals" in item.extras
 
 
 def rig(runs, judge, controls=None, mode="R", **params):
@@ -106,9 +101,9 @@ def build_rigs():
     for name, scene in (("orphan", ORPHAN), ("orphan-reuse", REUSE)):
         runs = []
         for signal in SIGNALS_OUTSIDE:
-            runs += [run(f"SU-{signal}", scene, signal, frame=ORPHAN_FRAME),
-                     run(f"TW-{signal}", AWAY, signal, snap=signal == "guide-albedo", frame=ORPHAN_FRAME)]
-        rigs[name] = rig(runs, "orphan", timing=True, pairs=[(f"SU-{s}", f"TW-{s}", s) for s in SIGNALS_OUTSIDE], snap59="SU-guide-albedo")
+            runs += [run(f"SU-{signal}", scene, signal, frame=ORPHAN_FRAME, timing=True),
+                     run(f"TW-{signal}", AWAY, signal, snap=signal == "guide-albedo", frame=ORPHAN_FRAME, timing=True)]
+        rigs[name] = rig(runs, "orphan", pairs=[(f"SU-{s}", f"TW-{s}", s) for s in SIGNALS_OUTSIDE], snap59="SU-guide-albedo")
     apple9 = [albedo("AT-guide-albedo", ATTACHED, snap=True), albedo("AT-guide-albedo-apple9", ATTACHED, dc.APPLE9),
               run("AT-guide-material", ATTACHED, "guide-material"), run("AT-guide-material-apple9", ATTACHED, "guide-material", dc.APPLE9),
               run("U-hdr", UNLIT, "hdr"), run("U-hdr-apple9", UNLIT, "hdr", dc.APPLE9)]
@@ -465,8 +460,7 @@ def run_rig(binary, outdir, spec, summary):
     for item in spec["runs"]:
         if "--export-reference" in item.extras:  # a stale extra snapshot folder (the engine creates it itself)
             dc.shutil.rmtree(item.extras[item.extras.index("--export-reference") + 1], ignore_errors=True)
-        record, run_data = dc.execute_run(binary, outdir, item, spec["modes"].get(item.name, spec["mode"]), bool(spec.get("timing", False)), False,
-                                          deadline, False, decal_check=decal_check_of(item))
+        record, run_data = dc.execute_run(binary, outdir, item, spec["modes"].get(item.name, spec["mode"]), deadline)
         summary["runs"].append(record)
         summary["report_checks"][item.name] = record["checks"]
         if record["problems"]:

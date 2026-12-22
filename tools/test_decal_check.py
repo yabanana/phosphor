@@ -203,6 +203,11 @@ class DecalCheck(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.renderer = FakeRenderer(self.tmp)
         self.outdir = self.tmp / "out"
+        self.ps = self.tmp / "ps.txt"
+        self.ps.write_text("")
+        environment = mock.patch.dict(os.environ, {"F16_GPU_LOCK_PS_FILE": str(self.ps)})
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def run_case(self, case, mutate=lambda run: None, control=None):
         shutil.rmtree(self.outdir, ignore_errors=True)
@@ -250,6 +255,17 @@ class DecalCheck(unittest.TestCase):
         with mock.patch("decal_check.subprocess.run", side_effect=expired):
             self.assert_verdict(self.run_case(MASK), 3)
         self.assertIn("timed out", self.summary()["reason"])
+
+    def test_a_busy_gpu_starts_nothing(self):
+        self.ps.write_text("999 1 phosphor\n")
+        self.assert_verdict(self.run_case(MASK), 3)
+        self.assertIn("another GPU process", self.summary()["reason"])
+        self.assertEqual(self.renderer.calls(), [])
+
+    def test_an_inherited_diagnostic_variable_does_not_reach_the_run(self):
+        with mock.patch.dict(os.environ, {NO_MARKER: "1"}):
+            self.assert_verdict(self.run_case(MASK), 0)
+        self.assertEqual(self.renderer.environments(), [[]])
 
     def test_usage_errors_exit_2_without_a_run(self):
         self.renderer.can("", 0, None)
@@ -522,6 +538,7 @@ CAPTURE_MUTANTS = [
     ("no rendering object", "binning-unlit", without("BN-hdr", "rendering"), 3),
     # lobe guide
     ("a FAIL line with exit 1", "features-lobe-guide", log_of("LG-B-hdr", PASS63, LOBE_FAIL.format(frame=127), status=1), 1),
+    ("a FAIL line with exit 0", "features-lobe-guide", log_of("LG-B-hdr", PASS63, LOBE_FAIL.format(frame=127)), 3),
     *[(f"lobe guide: {label}", "features-lobe-guide", log_of("LG-A-hdr", *lines), 3) for label, lines in (
         ("one check", [PASS63]), ("three checks", [PASS63, PASS127, PASS127]), ("no check", []),
         ("not allocated", [f"LOBE-GUIDE check frame {at} | scene has no material features: guide not allocated | PASS" for at in (63, 127)]),
@@ -540,10 +557,11 @@ CAPTURE_MUTANTS = [
     ("report is not JSON", "equal-unlit", set_run("A-hdr", report="{not json"), 3),
     ("fallback draws", "equal-unlit", set_run("A-hdr", log=FALLBACKS + "EXIT 0\n"), 3),
     ("no pipelines line", "equal-unlit", set_run("A-hdr", log="EXIT 0\n"), 3),
-    ("decals not applied", "equal-unlit", set_run("A-hdr", log="[WARN] Decals not applied: x\n" + PIPELINES + "EXIT 0\n"), 3),
-    ("a short capture", "equal-unlit", cut("A-hdr", lambda image: pfm_bytes(image)[:-4]), 3),
-    ("a capture of another extent", "equal-unlit", cut("A-hdr", lambda image: pfm_bytes(image[:, :-1])), 3),
-    ("a big-endian capture", "equal-unlit", cut("A-hdr", lambda image: pfm_bytes(image).replace(b"-1.0", b"1.0")), 3),
+    # both captures damaged alike: their bytes stay identical, so only the capture check rejects them
+    *[(label, "async", both(*[cut(name, change) for name in ("FP-guide-albedo", "FP-guide-albedo-async")]), 3) for label, change in (
+        ("a short capture", lambda image: pfm_bytes(image)[:-4]),
+        ("a capture of another extent", lambda image: pfm_bytes(image[:, :-1])),
+        ("a big-endian capture", lambda image: pfm_bytes(image).replace(b"-1.0", b"1.0")))],
     ("apple9 not effective", "equal-unlit-apple9", patch("A-hdr-apple9", hardware={"effective_capabilities": "apple10"}), 3),
     ("apple9 not effective, features", "features-guides-apple9-native",
      patch("A-guide-albedo-apple9", hardware={"effective_capabilities": "apple10"}), 3),
@@ -670,6 +688,14 @@ class CaptureCases(unittest.TestCase):
             with self.subTest(mutant=name):
                 self.assert_verdict(self.run_case(case, mutate), expected)
 
+    def test_a_failed_area_validation_fails_the_gate(self):
+        real = f16_reference.decal_validate_areas
+        with mock.patch.object(f16_reference, "decal_validate_areas", lambda *arguments: dict(real(*arguments), ok=False)):
+            for case in ("footprint", "footprint-half", "footprint-mirrored", "footprint-apple9"):
+                with self.subTest(case=case):
+                    self.assert_verdict(self.run_case(case), 1)
+                    self.assertIn("validation (b)", self.summary()["reason"])
+
     def test_the_summary_publishes_the_differences(self):
         self.run_case("equal-unlit", paint("B-hdr", (0, 0, 0), 0.25 + 2.0 ** -20))
         self.assertEqual(self.summary()["pairs"]["hdr"], {"px8": 0, "bitwise": 1, "max_ulp": 32})
@@ -753,7 +779,7 @@ class CaptureCases(unittest.TestCase):
 class ImageComparisons(unittest.TestCase):
     def test_the_8_bit_images(self):
         colour = np.array([[[0.0, 1.0, 0.5], [-1.0, 2.0, 0.0031308]]], dtype=np.float32)
-        for signal in ("hdr", "guide-albedo", "resolve-normal"):
+        for signal in ("hdr", "guide-albedo", "resolve-normal", "direct"):
             np.testing.assert_array_equal(decal_check.signal_8bit(signal, colour), [[[0, 255, 188], [0, 255, 10]]])
         normal = np.array([[[-1.0, 0.0, 1.0], [-0.5, -0.25, 2.0]]], dtype=np.float32)
         np.testing.assert_array_equal(decal_check.signal_8bit("guide-normal", normal), [[[0, 128, 255], [64, 96, 255]]])
@@ -773,6 +799,10 @@ class Keys(unittest.TestCase):
         for name, spec in keys.items():
             controls = [control for control, rigs in decal_check.CONTROLS.items() if spec["rig"] in rigs]
             self.assertEqual(spec["controls"], controls, name)
+            judge = decal_check.RIGS.get(spec["rig"], {}).get("judge")
+            gate = {"pair-px": ("DEC-1", "dec1"), "publish": ("DEC-1", "dec1"), "footprint": ("DEC-2", "dec2"),
+                    "outside": ("DEC-3", "dec3")}.get(judge, (None, None))
+            self.assertEqual((spec["gate"], spec["threshold"], spec["gated"]), (*gate, judge != "publish"), name)
         wrapper = (REPO / "tools" / "decal_check.sh").read_text()
         self.assertIn('exec uv run --offline --no-project --python 3.13 --with numpy python -I "${0:A:h}/decal_check.py" "$@"', wrapper)
 

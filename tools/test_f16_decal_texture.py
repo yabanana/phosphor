@@ -386,7 +386,7 @@ class PlanCases(TempCase):
     def check_runs(self, runs, rows):
         self.assertEqual(describe(runs), rows)
         for (run, mode), row in zip(runs, rows):
-            self.assertEqual(dc.build_command(BINARY, OUT, run, mode, False), literal(*row), run.name)
+            self.assertEqual(dc.build_command(BINARY, OUT, run, mode), literal(*row), run.name)
 
     def test_p7_every_rig_is_the_typed_table(self):
         self.assertEqual(sorted(tex.RIGS), sorted(PLAN_ROWS))

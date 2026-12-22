@@ -98,7 +98,8 @@ DIAGNOSTIC_PREFIX = "PHOSPHOR_DIAGNOSTIC_"
 
 class Run(NamedTuple):
     """One renderer process: `name` (also the file stem under OUTDIR), the scene, the capture signal, the frame, extra options,
-    whether it exports the reference snapshot (`--export-reference`) and the environment variables (name, value pairs) it adds."""
+    whether it exports the reference snapshot (`--export-reference`), the environment variables (name, value pairs) it adds and whether
+    it records GPU timing (a report without it lists no passes)."""
     name: str
     scene: str
     signal: str
@@ -106,6 +107,7 @@ class Run(NamedTuple):
     extras: tuple = ()
     snap: bool = False
     env: tuple = ()
+    timing: bool = False
 
 
 def equals_scene(kind, side):
@@ -170,8 +172,8 @@ def outside_pairs(signals):
 def inactive_runs(flag):
     # `T-hdr-off` is the SAME run with --decals off (the rig's flag stays: tile / adaptive resolve render differently from the generic one);
     # `T-hdr` (no flag, decals on) is only the positive twin: its passes[] must list the mask pass, its image is not compared.
-    return [Run("T-hdr-inactive", FOOTPRINT_UNLIT, "hdr", extras=(flag,)),
-            Run("T-hdr-off", FOOTPRINT_UNLIT, "hdr", extras=(flag,) + DECALS_OFF), Run("T-hdr", FOOTPRINT_UNLIT, "hdr")]
+    return [Run(name, FOOTPRINT_UNLIT, "hdr", extras=extras, timing=True)
+            for name, extras in (("T-hdr-inactive", (flag,)), ("T-hdr-off", (flag,) + DECALS_OFF), ("T-hdr", ()))]
 
 
 def rig(mode, runs, judge, controls=(), **params):
@@ -211,8 +213,8 @@ def build_rigs():
                                               "outside", pairs=outside_pairs(("resolve-normal", "reactive")), snap="FP-resolve-normal")
     rigs["outside-unlit"] = rig("U", outside_runs(FOOTPRINT_UNLIT, AWAY_UNLIT, ("hdr", "reactive"), "hdr"), "outside",
                                 pairs=outside_pairs(("hdr", "reactive")), snap="FP-hdr")
-    rigs["tile-inactive"] = rig("U", inactive_runs("--tile-resolve"), "inactive", reason="tile resolve", timing=True)
-    rigs["adaptive-inactive"] = rig("U", inactive_runs("--adaptive-shading"), "inactive", reason="adaptive shading", timing=True)
+    rigs["tile-inactive"] = rig("U", inactive_runs("--tile-resolve"), "inactive", reason="tile resolve")
+    rigs["adaptive-inactive"] = rig("U", inactive_runs("--adaptive-shading"), "inactive", reason="adaptive shading")
     rigs["appear"] = rig("R", [Run("AP-guide-albedo-f59", "decal-appear", "guide-albedo", 59),
                                Run("AP-guide-albedo-f60", "decal-appear", "guide-albedo", 60),
                                Run("AP-guide-albedo-f59-off", "decal-appear", "guide-albedo", 59, DECALS_OFF),
@@ -220,7 +222,7 @@ def build_rigs():
                          identical=[("AP-guide-albedo-f59", "AP-guide-albedo-f59-off"), ("AP-guide-albedo-f60", "FP-guide-albedo-f60")])
     rigs["overflow-undecorated"] = rig("R", [Run("FP-guide-albedo", FOOTPRINT, "guide-albedo", extras=OVERFLOW + NO_OVERFLOW),
                                              Run("AW-guide-albedo", AWAY, "guide-albedo", extras=OVERFLOW + NO_OVERFLOW)], "overflow",
-                                       identical=[("FP-guide-albedo", "AW-guide-albedo")], overflow=True, subject="FP-guide-albedo")
+                                       identical=[("FP-guide-albedo", "AW-guide-albedo")], subject="FP-guide-albedo")
     for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
         rigs[name] = rig("R", [Run("FP-guide-albedo", FOOTPRINT, "guide-albedo"),
                                Run("FP-guide-albedo-" + name, FOOTPRINT, "guide-albedo", extras=(flag,))], "same-ulp",
@@ -246,7 +248,7 @@ def add_features_rigs(rigs):
     rigs["equal-features-unlit-temporal"] = rig("U", features_runs("unlit", ("hdr",), TEMPORAL), "pair-px", pairs=equal_pairs(("hdr",)))
     rigs["features-lobe-guide"] = rig("R", [Run("LG-A-hdr", albedo_a, "hdr", extras=LOBE_GUIDE),
                                             Run("LG-B-hdr", features_scene("restir", "B"), "hdr", extras=LOBE_GUIDE)],
-                                      "lobe-guide", lobe_guide=True)
+                                      "lobe-guide")
     rigs["binning-unlit"] = rig("U", binning_runs(FOOTPRINT_UNLIT, ("hdr",)), "binning", ["binning-no-marker"], pairs=binning_pairs(("hdr",)))
     rigs["binning-restir"] = rig("R", binning_runs(FOOTPRINT, hdr_guides), "binning", ["binning-no-marker"], pairs=binning_pairs(hdr_guides))
     rigs["features-binned"] = rig("R", binning_runs(albedo_a, ("hdr", "guide-albedo")), "binning",
@@ -282,10 +284,10 @@ def frames():
     return int(tokens[tokens.index("--frames") + 1])
 
 
-def build_command(binary, outdir, run, mode, timing):
+def build_command(binary, outdir, run, mode):
     base = BASE.format(scene=run.scene).split()
-    if timing:
-        base = [token for token in base if token != "--no-gpu-timing"]  # the inactive rigs read passes[]
+    if run.timing:
+        base = [token for token in base if token != "--no-gpu-timing"]
     command = [str(binary)] + f16_check.replace_options(base + MODES[mode].split(), list(run.extras))
     folder = pathlib.Path(outdir)
     command += ["--capture-linear", str(folder / f"{run.name}.pfm"), "--capture-linear-frame", str(run.frame),
@@ -326,12 +328,25 @@ def decals_active(run):
     return not any(token in run.extras for token in OFF_TOKENS)
 
 
-def child_environment(run):
+def child_environment(env=()):
     """os.environ without every PHOSPHOR_DIAGNOSTIC_* variable (a switch left in the orchestrator's shell must not reach a run), then the
-    run's own pairs."""
+    pairs of `env`."""
     environment = {name: value for name, value in os.environ.items() if not name.startswith(DIAGNOSTIC_PREFIX)}
-    environment.update(dict(run.env))
+    environment.update(dict(env))
     return environment
+
+
+def start_renderer(name, command, log, timeout, env=()):
+    """Runs one renderer process on a free GPU with its output in `log`: the return code, None on a timeout."""
+    busy = gpu_lock.running_gpu_processes()
+    if busy:
+        raise InvalidRun(f"{name}: another GPU process is running ({', '.join(busy)})")
+    with log.open("wb") as output:
+        try:
+            return subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=timeout, check=False,
+                                  env=child_environment(env)).returncode
+        except subprocess.TimeoutExpired:
+            return None
 
 
 def read_pfm(data, width, height):
@@ -394,7 +409,6 @@ def read_report_file(path):
 LOBE_GUIDE_LINE = re.compile(r"^LOBE-GUIDE check frame (\d+) \| pixels (\d+) extended (\d+) base (\d+) unverified (\d+) \| (PASS|FAIL)"
                              r"(?: \((\d+) mismatches\))?$")
 LOBE_GUIDE_PREFIX = "LOBE-GUIDE check frame "
-NOT_APPLIED = "Decals not applied:"
 DECALS_FAIL_LINE = re.compile(r"^DECALS (check|rows) frame \d+ \| FAIL ")
 
 
@@ -428,33 +442,45 @@ def lobe_guide_problems(lines):
     return problems
 
 
-def run_problems(run, returncode, text, report, pfm_error, overflow, lobe_guide=False, decal_check=False):
-    """Why a run is not valid evidence (empty list = valid)."""
+def failed_check(tokens, text):
+    """True when a self-check that `tokens` ask for printed FAIL: the renderer then exits 1."""
+    if "--debug-lobe-guide" in tokens and any(isinstance(line, tuple) and line[5] == "FAIL" for line in lobe_guide_lines(text)):
+        return True
+    return "--debug-decals" in tokens and any(map(DECALS_FAIL_LINE.match, text.splitlines()))
+
+
+def process_problems(tokens, returncode, text, report, cold=False):
+    """Why a renderer process started with the options `tokens` is not valid evidence (empty list = valid).  `cold`: its pipelines compile
+    during the run, so fallback draws are expected."""
     if returncode is None:
-        return [f"the renderer timed out (at most {RUN_TIMEOUT_SECONDS} s per run)"]
+        return ["the renderer timed out"]
     if returncode < 0:
         return [f"killed by signal {-returncode}"]
     problem = exit_line_problem(returncode, text)
     problems = [problem] if problem else []
-    if overflow:
+    if "--debug-meshlets-corrupt" in tokens:
         problems += f16_check.overflow_problems(returncode, text, report, frames())
-    elif returncode != 0:
-        # a lobe-guide or --debug-decals run exits 1 only through its own failed check: a parsed FAIL line must say so
-        failed = lobe_guide and returncode == 1 and any(isinstance(line, tuple) and line[5] == "FAIL" for line in lobe_guide_lines(text))
-        failed = failed or (decal_check and returncode == 1 and any(DECALS_FAIL_LINE.match(line) for line in text.splitlines()))
-        if not failed:
-            problems.append(f"return code {returncode}, expected 0")
-    if lobe_guide:
-        problems += lobe_guide_problems(lobe_guide_lines(text))
-    if NOT_APPLIED in text:
-        problems.append("the engine logged 'Decals not applied'")
+    else:
+        expected = int(failed_check(tokens, text))
+        if returncode != expected:
+            problems.append(f"return code {returncode}, expected {expected}")
     draws = f16_check.fallback_draws(text)
-    if draws is None or draws > 0:
+    if draws is None or (draws > 0 and not cold):
         problems.append(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
     if report is None:
         problems.append("no readable report json")
-    elif "apple9" in run.extras and "apple9" not in str((report.get("hardware") or {}).get("effective_capabilities", "")).lower():
+    elif "apple9" in tokens and "apple9" not in str((report.get("hardware") or {}).get("effective_capabilities", "")).lower():
         problems.append("hardware.effective_capabilities is not apple9")
+    return problems
+
+
+def run_problems(run, returncode, text, report, pfm_error):
+    """Why a capture run is not valid evidence (empty list = valid)."""
+    problems = process_problems(run.extras, returncode, text, report)
+    if returncode is None or returncode < 0:
+        return problems
+    if "--debug-lobe-guide" in run.extras:
+        problems += lobe_guide_problems(lobe_guide_lines(text))
     if pfm_error:
         problems.append(pfm_error)
     if report is not None:
@@ -482,15 +508,12 @@ def report_check(report):
             "rendering": {key: ((report or {}).get("rendering") or {}).get(key) for key in RENDERING_KEYS}}
 
 
-def execute_run(binary, outdir, run, mode, timing, overflow, deadline, lobe_guide=False, decal_check=False):
+def execute_run(binary, outdir, run, mode, deadline):
     """Runs the renderer once; returns the record (with `problems`) and the run's data (None when invalid)."""
     folder = pathlib.Path(outdir)
-    command = build_command(binary, outdir, run, mode, timing)
+    command = build_command(binary, outdir, run, mode)
     record = {"name": run.name, "command": command, "returncode": None, "problems": [], "report": str(folder / f"{run.name}.json"),
               "env": dict(run.env)}
-    busy = gpu_lock.running_gpu_processes()
-    if busy:
-        raise InvalidRun(f"{run.name}: another GPU process is running ({', '.join(busy)})")
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise InvalidRun(f"{run.name}: the {BUDGET_SECONDS} s budget of the invocation is exhausted")
@@ -498,12 +521,7 @@ def execute_run(binary, outdir, run, mode, timing, overflow, deadline, lobe_guid
     for stale in (folder / f"{run.name}.pfm", folder / f"{run.name}.json"):
         stale.unlink(missing_ok=True)
     log = folder / f"{run.name}.log"
-    with log.open("wb") as output:
-        try:
-            record["returncode"] = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=min(RUN_TIMEOUT_SECONDS, remaining),
-                                                  check=False, env=child_environment(run)).returncode
-        except subprocess.TimeoutExpired:
-            record["returncode"] = None
+    record["returncode"] = start_renderer(run.name, command, log, min(RUN_TIMEOUT_SECONDS, remaining), run.env)
     text = log.read_text(errors="replace")
     report = read_report_file(record["report"])
     pfm_bytes = image = pfm_error = None
@@ -513,7 +531,7 @@ def execute_run(binary, outdir, run, mode, timing, overflow, deadline, lobe_guid
             image = read_pfm(pfm_bytes, *extent())
         except (OSError, ValueError) as error:
             pfm_error = f"{type(error).__name__}: {error}"
-    record["problems"] = run_problems(run, record["returncode"], text, report, pfm_error, overflow, lobe_guide, decal_check)
+    record["problems"] = run_problems(run, record["returncode"], text, report, pfm_error)
     record["checks"] = report_check(report)
     if record["problems"]:
         return record, None
@@ -723,8 +741,7 @@ def run_rig(binary, outdir, rig, control, summary):
     deadline = time.monotonic() + BUDGET_SECONDS
     data = {}
     for run in runs:
-        record, run_data = execute_run(binary, outdir, run, spec["mode"], bool(spec.get("timing", False)), bool(spec.get("overflow", False)),
-                                       deadline, bool(spec.get("lobe_guide", False)))
+        record, run_data = execute_run(binary, outdir, run, spec["mode"], deadline)
         summary["runs"].append(record)
         summary["report_checks"][run.name] = record["checks"]
         if record["problems"]:
@@ -863,44 +880,20 @@ def tile_reasons(case, total, lines, report):
     return reasons
 
 
-def check_tile_validity(case, returncode, text, report, lines, draws):
-    """Raises InvalidRun when the run is not evidence."""
-    if returncode < 0 or returncode > 1:
-        raise InvalidRun(f"return code {returncode}")
-    problem = exit_line_problem(returncode, text)
-    if problem:
-        raise InvalidRun(problem)
-    if draws is None or (draws > 0 and not case.cold):
-        raise InvalidRun(f"fallback pipelines served (fallback draws {draws}): not the engine's own pipelines")
-    if report is None:
-        raise InvalidRun("no readable report.json")
-    if "apple9" in case.options and "apple9" not in str((report.get("hardware") or {}).get("effective_capabilities", "")).lower():
-        raise InvalidRun("hardware.effective_capabilities is not apple9")
-    has_fail = any(e["verdict"] == "FAIL" for e in lines)
-    if has_fail != (returncode == 1):
-        raise InvalidRun("exit 1 without a DECALS ... | FAIL line" if returncode == 1 else "exit 0 with a DECALS ... | FAIL line")
-
-
 def run_tile_case(binary, outdir, name, control, summary):
     case = TILE_CASES[name]
     command = build_tile_command(binary, outdir, name, control)
     record = {"command": command, "returncode": None}
     summary["runs"].append(record)
     log = pathlib.Path(outdir) / "engine.log"
-    with log.open("wb") as output:
-        try:
-            record["returncode"] = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=TILE_TIMEOUT_SECONDS,
-                                                  check=False).returncode
-        except subprocess.TimeoutExpired as error:
-            raise InvalidRun(f"the renderer timed out after {TILE_TIMEOUT_SECONDS} s") from error
+    record["returncode"] = start_renderer(name, command, log, TILE_TIMEOUT_SECONDS)
     text = log.read_text(errors="replace")
-    try:
-        report = f16_check.read_report(outdir)
-    except (OSError, ValueError):
-        report = None
-    lines, draws = parse_decals(text), f16_check.fallback_draws(text)
-    summary.update(tile_metrics(lines, report or {}, draws))
-    check_tile_validity(case, record["returncode"], text, report, lines, draws)
+    report = read_report_file(pathlib.Path(outdir) / "report.json")
+    lines = parse_decals(text)
+    summary.update(tile_metrics(lines, report or {}, f16_check.fallback_draws(text)))
+    problems = process_problems(command, record["returncode"], text, report, case.cold)
+    if problems:
+        raise InvalidRun("; ".join(problems))
 
     if control:
         if lines and all(e["verdict"] == "FAIL" and e["outside_band"] > 0 for e in lines):

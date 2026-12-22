@@ -449,7 +449,7 @@ def run_rig(binary, outdir, p, summary):
     data = {}
     for run in p["runs"]:
         forced = run.name in p["overflow_runs"]
-        record, run_data = dc.execute_run(binary, outdir, run, p["mode"], False, forced, deadline, p["lobe_guide"])
+        record, run_data = dc.execute_run(binary, outdir, run, p["mode"], deadline)
         summary["runs"].append(record)
         if forced:
             checks = record["checks"]

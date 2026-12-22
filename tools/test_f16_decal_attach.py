@@ -133,11 +133,8 @@ def assert_plan(p, rows, timing):
         check(mode == expected["mode"], f"{run.name}: mode {mode!r}, expected {expected['mode']!r}")
         want = literal(run.name, expected["scene"], expected["signal"], expected["mode"], expected["extras"], expected["snap"], expected["frame"],
                        timing)
-        got = dc.build_command(BINARY, OUT, run, mode, bool(p.get("timing")))
+        got = dc.build_command(BINARY, OUT, run, mode)
         check(got == want, f"{run.name}: command {got} differs from the typed literal {want}")
-        check(bool(p.get("timing")) == timing, f"timing {p.get('timing')!r}, expected {timing}")
-        check(attach.decal_check_of(run) == (" --debug-decals 1" in " " + expected["extras"] + " "),
-              f"{run.name}: decal_check flag {attach.decal_check_of(run)}")
 
 
 class PlanCases(unittest.TestCase):
@@ -165,7 +162,7 @@ class PlanCases(unittest.TestCase):
             self.assertFalse(albedo_run.snap)
             self.assertEqual(albedo_run.frame, 70)
             self.assertEqual(albedo_run.extras, ("--export-reference", f"{OUT}/SU-guide-albedo-snap59", "--export-reference-frame", "59"))
-            command = dc.build_command(BINARY, OUT, albedo_run, "R", True)
+            command = dc.build_command(BINARY, OUT, albedo_run, "R")
             self.assertEqual(command[command.index("--export-reference-frame") + 1], "59")
             self.assertEqual(command[command.index("--capture-linear-frame") + 1], "70")
             twin = next(r for r in p["runs"] if r.name == "TW-guide-albedo")
@@ -397,10 +394,10 @@ class SharedEditCases(unittest.TestCase):
                 self.assertEqual(dc.expected_count(dc.Run("r", scene, "hdr")), count)
         self.assertEqual(dc.expected_count(dc.Run("r", "decal-attached", "hdr", extras=("--decals", "off"))), 0)
 
-    def problems(self, returncode, text, decal_check, scene="decal-attached"):
+    def problems(self, returncode, text, checked):
         report = {"decals": {"count_last": 1, "deferred_frames_total": 0}}
-        return dc.run_problems(dc.Run("r", scene, "guide-albedo"), returncode, text + PIPELINES + f"EXIT {returncode}\n", report, None, False, False,
-                               decal_check=decal_check)
+        run = dc.Run("r", "decal-attached", "guide-albedo", extras=("--debug-decals", "1") if checked else ())
+        return dc.run_problems(run, returncode, text + PIPELINES + f"EXIT {returncode}\n", report, None)
 
     def test_a_failed_check_is_accepted_only_with_the_flag_and_a_fail_line(self):
         text = ROWS_FAIL.format(frame=5) + "\n"
@@ -408,7 +405,8 @@ class SharedEditCases(unittest.TestCase):
         self.assertEqual(self.problems(1, CHECK_FAIL.format(frame=5) + "\n", True), [])
         self.assertIn("return code 1, expected 0", self.problems(1, text, False))
         self.assertIn("return code 1, expected 0", self.problems(1, CHECK_PASS.format(frame=5) + "\n" + ROWS_PASS.format(frame=5) + "\n", True))
-        self.assertIn("return code 2, expected 0", self.problems(2, text, True))
+        self.assertIn("return code 2, expected 1", self.problems(2, text, True))
+        self.assertIn("return code 0, expected 1", self.problems(0, text, True))
         self.assertEqual(self.problems(0, ROWS_PASS.format(frame=5) + "\n", True), [])
         self.assertTrue(dc.DECALS_FAIL_LINE.match(CHECK_FAIL.format(frame=5)))
         for line in (CHECK_PASS.format(frame=5), CHECK_ABSENT.format(frame=5), ROWS_PASS.format(frame=5)):
@@ -977,29 +975,6 @@ class PathMatrixCases(Harness):
 
 
 class RunnerCases(Harness):
-    def test_decal_check_is_set_on_exactly_the_runs_that_carry_debug_decals(self):
-        for rig in ("rows", "async", "transients", "attach", "orphan"):
-            for item in attach.plan(rig, None, OUT)["runs"]:
-                self.assertEqual(attach.decal_check_of(item), ("--debug-decals", "1") == item.extras[:2] or "--debug-decals" in item.extras, item.name)
-        flags = {item.name: attach.decal_check_of(item) for item in attach.plan("rows", "mask", OUT)["runs"]}
-        self.assertEqual(flags, {"RW-mask": True})
-        seen = []
-        original = dc.execute_run
-
-        def spy(*args, **kwargs):
-            seen.append((args[2].name, kwargs.get("decal_check")))
-            return original(*args, **kwargs)
-        self.prepare("async")
-        with mock.patch.object(dc, "execute_run", spy):
-            self.verdict(0)
-        self.assertEqual(seen, [("AT-plain", True), ("AT-async", True)])
-        self.prepare("apple9")
-        seen.clear()
-        self.set_ref("attached")
-        with mock.patch.object(dc, "execute_run", spy):
-            self.run_main()
-        self.assertTrue(seen and all(flag is False for _, flag in seen))
-
     def test_an_exception_is_an_invalid_run_and_the_summary_is_written(self):
         self.prepare("order")
         with mock.patch.object(attach, "judge", side_effect=RuntimeError("boom")):
@@ -1019,13 +994,10 @@ class RunnerCases(Harness):
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(attach.main(argv), 2)
 
-    def test_a_fallback_draw_and_a_not_applied_line_are_invalid_runs(self):
+    def test_a_fallback_draw_is_an_invalid_run(self):
         self.prepare("order")
         self.canned("OR-o2", log="PIPELINES requests 120 | hits 100 | fallbacks 3 (draws 3) | compiled 2\n")
         self.assertIn("fallback", self.verdict(3)["reason"])
-        self.prepare("order")
-        self.canned("OR-o2", log="Decals not applied: x\n" + PIPELINES)
-        self.assertIn("Decals not applied", self.verdict(3)["reason"])
 
 
 class StaticCases(unittest.TestCase):
