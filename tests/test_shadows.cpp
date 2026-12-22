@@ -105,6 +105,15 @@ TEST_CASE("rf.21.parallel_surface_is_rejected") {
         CHECK(wall==0.0);
     }
 }
+TEST_CASE("rf.21.filter_weight_ignores_lateral_distance") {
+    const auto s=historySurface();
+    auto q=s; q.position[0]+=1.0f;
+    // On the plane only the variance of the centre sets the weight, from 1/8 to 1/2.
+    CHECK(shadowFilterWeight(s,q,0.02f,0.0f)==0.125f);
+    CHECK(shadowFilterWeight(s,q,0.02f,1.0f)==0.5f);
+    q.position[1]+=0.1f;
+    CHECK(shadowFilterWeight(s,q,0.02f,1.0f)==doctest::Approx(0.5*std::exp(-1.25)));
+}
 TEST_CASE("F15 ticket 24: the scalar shadow history is the 64-byte prefix of the RGB record and matches like it") {
     static_assert(sizeof(GPUShadowHistoryScalar) == 64 && sizeof(GPUShadowHistory) == 80);
     CHECK(offsetof(GPUShadowHistoryScalar, position) == offsetof(GPUShadowHistory, position));

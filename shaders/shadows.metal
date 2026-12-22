@@ -742,9 +742,7 @@ kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
         if(any(n<0)||any(n>=int2(p.width,p.height))) continue;
         const GPUShadowSurface q=surfaces[uint(n.y)*p.width+uint(n.x)];
         if(!q.valid || q.slot!=s.slot || q.generation!=s.generation || dot(shadowNormal(q),shadowNormal(s))<0.95f) continue;
-        const float distance=length(shadowPoint(q)-shadowPoint(s));
-        const float varianceStrength=saturate(max(center.w,0.0f)*16.0f);
-        const float w=exp(-distance/max(p.temporalPositionThreshold*4,1e-5f))*mix(0.125f,0.5f,varianceStrength);
+        const float w=shadowFilterWeight(s,q,p.temporalPositionThreshold,center.w);
         const float3 v=input.read(uint2(n)).xyz;
         sum+=v*w; weight+=w; lo=min(lo,v); hi=max(hi,v);
     }

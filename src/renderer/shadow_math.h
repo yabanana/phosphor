@@ -103,6 +103,12 @@ SHADOW_FN float shadowPlaneDistance(GPUShadowSurface s, float x, float y, float 
     return SHADOW_ABS((x - s.position[0]) * s.geometricNormal[0] + (y - s.position[1]) * s.geometricNormal[1] +
                       (z - s.position[2]) * s.geometricNormal[2]);
 }
+// Weight of neighbour q in the solar filter around s: the variance of the centre opens it, a step off the plane of s closes it.
+SHADOW_FN float shadowFilterWeight(GPUShadowSurface s, GPUShadowSurface q, float threshold, float variance) {
+    const float distance = shadowPlaneDistance(s, q.position[0], q.position[1], q.position[2]);
+    const float strength = SHADOW_MAX(variance, 0.0f) * 16.0f;
+    return SHADOW_EXP(-distance / SHADOW_MAX(threshold * 4, 1e-5f)) * (0.125f + 0.375f * (strength < 1.0f ? strength : 1.0f));
+}
 // The same exact identity and geometric rejection contract is used by CPU
 // oracle tests and the GPU. Plane-distance rejection safely discards deforming
 // surfaces when prior object transforms are unavailable.
