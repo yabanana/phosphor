@@ -43,7 +43,7 @@ bool ParticleStepControl::sync(const ECS& ecs, bool active, bool pipelinesFinal,
     if (!active) return !lost;
 
     if (!pipelinesFinal) {
-        // Held frame (R13, R20): the table syncs with dt = 0, so no emit clock, no step index and no pool moves.
+        // Held frame (R13, R20): the table syncs with dt = 0, so no spawn phase, no step index and no pool moves.
         table_.sync(ecs, 0.0f);
         heldLast_ = !table_.emitters().empty();
         if (heldLast_) ++totals_.deferredFramesTotal;

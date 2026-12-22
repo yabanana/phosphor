@@ -304,7 +304,7 @@ TEST_CASE("F31a step control: no emitter, nothing is activated, held or stepped"
     CHECK(ParticleStepControl::wantsActivation(ecs));
 }
 
-TEST_CASE("F31a step control: held frames are counted and keep the emit clocks and the step index; the flip bumps the version once") {
+TEST_CASE("F31a step control: held frames are counted and keep the spawn phases and the step index; the flip bumps the version once") {
     ECS ecs;
     addPlain(ecs, plainSpec());
     ParticleStepControl control(3);
@@ -860,7 +860,7 @@ TEST_CASE("F31a R13: the late rig with 7 held frames ends byte-identical to the 
     const ParticleRigRun run = runParticleRig("particles-pool-late", r.stepIndex);
     CHECK(samePool(r, run));
 
-    // Control `step-on-held`: the pipelines are final from frame 120 but the stand-in skips frames 120-126 (as if the emit clocks
+    // Control `step-on-held`: the pipelines are final from frame 120 but the stand-in skips frames 120-126 (as if the spawn phases
     // advanced during held frames): at the same step index the pools differ.
     const EngineOrderResult wrong = runEngineOrder("particles-pool-late", 600, 120, [](u32 f) { return f >= 120 && f <= 126; });
     CHECK(wrong.totals.deferredFramesTotal == 0u);

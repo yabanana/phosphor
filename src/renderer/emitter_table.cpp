@@ -153,7 +153,7 @@ std::span<const GPUEmitter> EmitterTable::sync(const ECS& ecs, float dt) {
         fill(g, c, t ? &t->worldMatrix : nullptr);
         u64 count = 0;
         const double births = static_cast<double>(c.rate) * static_cast<double>(dt);
-        if (step && births > 0.0) {                    // false for a zero, negative or NaN rate
+        if (step && births > 0.0) { // false for a zero, negative or NaN rate
             s.phase = std::min(s.phase + births, 4294967295.0); // spawnCount is a u32; also bounds an infinite rate
             const double whole = std::floor(s.phase);
             s.phase -= whole;
