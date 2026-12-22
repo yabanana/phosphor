@@ -23,6 +23,7 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 - **Opzioni.** A: aggiungere i lettori mancanti. B: una barriera di inizio frame per coda.
 - **Raccomandazione.** **B.** Elimina il calcolo per import e l'ipotesi che ogni import dichiari la propria identità fisica. Va confermata sul dispositivo la semantica «encoder corrente e successivi».
 - **Default.** Il codice attuale resta; nei grafi esaminati non è stato dimostrato un guasto.
+- **Esito (2026-12-22).** **B, se la misura la regge.** Prima la barriera si prova sulla GPU: con una sola ripetizione sbagliata, o un costo oltre il rumore, ci si ferma e si torna dal proprietario.
 
 ## D04 — Il movimento è un cambio di epoca?
 
@@ -175,6 +176,7 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 - **Opzioni.** A: registro permanente con stato e proprietario. B: un elenco scritto una volta e rimozione dei soli ritirati. 26 script sono già individuati.
 - **Raccomandazione.** **B.** Un registro permanente sarebbe un altro file da tenere allineato.
 - **Default.** Restano tutti.
+- **Esito (2026-12-22).** **B: escono i 21 script** elencati in [prep/pulizia.md](prep/pulizia.md); 5 restano.
 
 ## D25 — Rilascio delle modifiche trattenute
 

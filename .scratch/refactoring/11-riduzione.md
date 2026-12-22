@@ -68,6 +68,7 @@ Per la pulizia D24 e D26. Per il motore D08, D10, D11, D13, D22, D25 e, per la t
 - **Opzioni.** A: tenerli. B: toglierli e annotare nei documenti l'ultima revisione che li contiene.
 - **Raccomandazione.** **B**, tenendo `bench/soc`. Prima si controlla ogni riferimento, compresi i ticket F17.
 - **Default.** Restano.
+- **Esito (2026-12-22).** **B.** Oltre a `bench/soc` restano S4 di `f9_spike`, il riproduttore di `f8_spike` e, fino al ticket 40, `barrier_spike` ([prep/pulizia.md](prep/pulizia.md)).
 
 ### D27 — Consolidare strumenti e test
 
