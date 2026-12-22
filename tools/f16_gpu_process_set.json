@@ -196,6 +196,9 @@
    "glob": "f16_*_check.sh"
   },
   {
+   "name": "decal_check.sh"
+  },
+  {
    "glob": "stbn_*_check.py"
   },
   {

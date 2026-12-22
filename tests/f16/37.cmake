@@ -13,9 +13,9 @@ if(APPLE AND PHOSPHOR_XCRUN)
     set_tests_properties(f16_37_msl_decals PROPERTIES LABELS "f16;37" TIMEOUT 300)
 endif()
 
-# Brief 37b: the backend of the decal-mask runner keys (stdlib Python test against a fake renderer, no GPU, no lock).
+# The decal device checks against a fake renderer (stdlib Python, no GPU, no lock).
 if(PYTHON3_EXECUTABLE)
-    add_test(NAME f16_decal_mask_check_python
-        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f16_decal_mask_check.py)
-    set_tests_properties(f16_decal_mask_check_python PROPERTIES LABELS "f16;37b;python" TIMEOUT 300)
+    add_test(NAME decal_check_python
+        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_decal_check.py)
+    set_tests_properties(decal_check_python PROPERTIES LABELS "python" TIMEOUT 300)
 endif()

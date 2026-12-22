@@ -9,8 +9,6 @@ import json
 import pathlib
 import sys
 
-import numpy as np
-
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 VERDICTS = {EXIT_MET: "gate met", EXIT_FAILED: "gate failed", EXIT_INVALID: "invalid run"}
 
@@ -58,7 +56,7 @@ def one_line(text):
 
 
 def plain(value):
-    if isinstance(value, (np.generic, np.ndarray)):
+    if hasattr(value, "tolist"):  # numpy scalars and arrays
         return value.tolist()
     raise TypeError(f"{type(value).__name__} is not JSON serialisable")
 
