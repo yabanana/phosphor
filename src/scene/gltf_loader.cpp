@@ -606,6 +606,17 @@ u32 GltfLoader::processMaterial(const tinygltf::Model& model,
 // Texture processing
 // ---------------------------------------------------------------------------
 
+/// The texels of a 16-bit image as 8-bit ones, each rounded to the nearest.
+static std::vector<u8> toUnorm8(const std::vector<u8>& bytes) {
+    std::vector<u8> texels(bytes.size() / sizeof(u16));
+    for (size_t i = 0; i < texels.size(); ++i) {
+        u16 value;
+        std::memcpy(&value, bytes.data() + i * sizeof(u16), sizeof(u16));
+        texels[i] = static_cast<u8>((u32{value} * 255u + 32767u) / 65535u);
+    }
+    return texels;
+}
+
 u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
                                 bool sRGB) {
     // Unresolvable textures (index out of range, no source image) are "no texture".
@@ -628,9 +639,15 @@ u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
 
     u32 bindlessIndex = 0;
     if (!image.image.empty()) {
-        // Image data is already decoded by tinygltf
+        // tinygltf has decoded it, to 8 or 16 bits per component.
+        std::vector<u8> narrowed;
+        const u8* texels = image.image.data();
+        if (image.bits == 16) {
+            narrowed = toUnorm8(image.image);
+            texels = narrowed.data();
+        }
         bindlessIndex = textures_.loadTextureFromMemory(
-            image.image.data(),
+            texels,
             static_cast<u32>(image.width),
             static_cast<u32>(image.height),
             static_cast<u32>(image.component),

@@ -633,6 +633,82 @@ TEST_CASE("glTF loader: each material is parsed once, however many primitives us
     CHECK(loader.materialParseCount() == 1);
 }
 
+// ---------------------------------------------------------------------------
+// Textures and refusals.
+// ---------------------------------------------------------------------------
+namespace {
+// An RGBA PNG of 8 or 16 bits with uncompressed deflate blocks. stb_image checks neither the CRCs nor the Adler sum.
+void writePng(const std::filesystem::path& path, u32 width, u32 height, u32 depth, const std::vector<u16>& samples) {
+    const auto big = [](std::vector<u8>& out, u32 v, u32 bytes) {
+        while (bytes--) out.push_back(static_cast<u8>(v >> (8 * bytes)));
+    };
+    std::vector<u8> rows;
+    for (size_t i = 0; i < samples.size(); ++i) {
+        if (i % (width * 4) == 0) rows.push_back(0); // filter: none
+        big(rows, samples[i], depth / 8);
+    }
+    std::vector<u8> deflate{0x78, 0x01};
+    for (size_t at = 0; at < rows.size(); at += 0xFFFF) {
+        const u32 size = static_cast<u32>(std::min<size_t>(0xFFFF, rows.size() - at));
+        deflate.push_back(at + size == rows.size() ? 1 : 0); // last block, stored
+        for (const u32 v : {size, ~size}) deflate.insert(deflate.end(), {static_cast<u8>(v), static_cast<u8>(v >> 8)});
+        deflate.insert(deflate.end(), rows.begin() + static_cast<std::ptrdiff_t>(at),
+                       rows.begin() + static_cast<std::ptrdiff_t>(at + size));
+    }
+    big(deflate, 0, 4);
+
+    std::vector<u8> png{137, 80, 78, 71, 13, 10, 26, 10};
+    const auto chunk = [&](const char* type, const std::vector<u8>& data) {
+        big(png, static_cast<u32>(data.size()), 4);
+        png.insert(png.end(), type, type + 4);
+        png.insert(png.end(), data.begin(), data.end());
+        big(png, 0, 4);
+    };
+    std::vector<u8> header;
+    big(header, width, 4);
+    big(header, height, 4);
+    header.insert(header.end(), {static_cast<u8>(depth), 6, 0, 0, 0});
+    chunk("IHDR", header);
+    chunk("IDAT", deflate);
+    chunk("IEND", {});
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+}
+} // namespace
+
+TEST_CASE("rf.12.png16: a 16-bit image is rounded to 8 bits, an 8-bit one is passed through") {
+    const auto dir = std::filesystem::temp_directory_path() / "phosphor_png16";
+    std::filesystem::create_directories(dir);
+    writePng(dir / "normal.png", 1, 1, 16, {0x8000, 0x8000, 0xFFFF, 0xFFFF});
+    std::vector<u16> ramp(65536); // every 16-bit value once
+    for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = static_cast<u16>(i);
+    writePng(dir / "ramp.png", 128, 128, 16, ramp);
+    writePng(dir / "bytes.png", 1, 1, 8, {1, 2, 3, 4});
+
+    auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents(
+        R"({"normalTexture":{"index":0},"pbrMetallicRoughness":{"baseColorTexture":{"index":1}},"emissiveTexture":{"index":2}})"));
+    model["textures"] = {{{"source", 0}}, {{"source", 1}}, {{"source", 2}}};
+    model["images"] = {{{"uri", "normal.png"}}, {{"uri", "ramp.png"}}, {{"uri", "bytes.png"}}};
+    { std::ofstream out(dir / "model.gltf"); out << model; }
+    GpuScene scene;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    GltfLoader loader(scene, textures, ecs);
+    REQUIRE(loader.loadFromFile((dir / "model.gltf").string()));
+    std::filesystem::remove_all(dir);
+
+    const GPUMaterial& material = scene.materials()[0];
+    CHECK(textures.uploads.at(material.normalTex).rgba == std::vector<u8>{128, 128, 255, 255});
+    CHECK(textures.uploads.at(material.emissiveTex).rgba == std::vector<u8>{1, 2, 3, 4});
+    const std::vector<u8>& narrowed = textures.uploads.at(material.baseColorTex).rgba;
+    REQUIRE(narrowed.size() == ramp.size());
+    size_t misrounded = 0;
+    // 65535 = 255 * 257: the nearest 8-bit value is within half of 257.
+    for (size_t i = 0; i < ramp.size(); ++i) misrounded += std::abs(narrowed[i] * 257 - static_cast<int>(i)) > 128;
+    CHECK(misrounded == 0);
+}
+
 namespace {
 using nlohmann::json;
 
