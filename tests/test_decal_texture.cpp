@@ -19,6 +19,8 @@
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 #include "support/decal_constant_path.h"
+#include "support/decal_cases.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 
@@ -41,28 +43,33 @@
 #include <vector>
 
 using namespace phosphor;
+using phosphor::test::decal::parseArgs;
+using phosphor::test::decal::aim;
+using phosphor::test::decal::floatsOf;
+using phosphor::test::decal::Rig;
+using phosphor::test::decal::validInstances;
+using phosphor::test::decal::frozenBase;
+using phosphor::test::decal::modeArgs;
+using phosphor::test::decal::frozenCommand;
+using phosphor::test::decal::expectAccepted;
+using phosphor::test::decal::seededRng;
+using phosphor::test::decal::isIdentChar;
+using phosphor::test::decal::wordCount;
+using phosphor::test::decal::computeDesc;
+using phosphor::test::decal::viewProjectionOf;
+using phosphor::test::decal::dv;
+using phosphor::test::decal::RecordedCall;
+using phosphor::test::decal::CountingFetch;
+using phosphor::test::decal::typedSurface;
+using phosphor::test::decal::DecalDebugBitsGuard;
+using phosphor::test::decal::constant29;
+using phosphor::test::decal::nearQuat;
+using phosphor::test::source::read;
+using phosphor::test::source::countOf;
 
 namespace {
 
-// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
-std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
-
 // --- cameras (the engine's: Camera(radians(60), aspect, 0.05, 1000), aimed as Engine::aimCamera) ------------------------------------
-
-void aim(Camera& camera, glm::vec3 position, glm::vec3 dir) {
-    camera.setPosition(position);
-    camera.setYawPitch(glm::degrees(std::atan2(dir.z, dir.x)), glm::degrees(std::asin(dir.y)));
-    camera.updateMatrices();
-}
-
-glm::dmat4 viewProjectionOf(const Camera& camera) { return glm::dmat4(camera.getProjection() * camera.getView()); }
-
-std::array<float, 16> floatsOf(const glm::mat4& m) {
-    std::array<float, 16> out{};
-    for (size_t c = 0; c < 4; ++c)
-        for (size_t r = 0; r < 4; ++r) out[c * 4 + r] = m[static_cast<int>(c)][static_cast<int>(r)];
-    return out;
-}
 
 // The frame block of the writer (decalFrameBlock) for a 1280 x 720 render area and the camera's matrix (the floats of
 // getProjection() * getView(), jitter included when set).
@@ -78,7 +85,6 @@ GPUDecalFrame frameOf(const Camera& camera) { return frameOfMatrix(camera.getPro
 
 DecalVec3 vecOf(const float (&a)[3]) { return {a[0], a[1], a[2]}; }
 DecalVec3 vecOf(glm::vec3 v) { return {v.x, v.y, v.z}; }
-glm::dvec3 dv(DecalVec3 v) { return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)}; }
 
 // The stage camera of the decal family: (0, 2.5, 4) towards (0, 0.5, 0).
 void aimStage(Camera& camera) {
@@ -175,17 +181,6 @@ double worstError(const DecalPositionGradients& g, const RefGradients& ref) {
 
 // --- the textured blend and the loop ---------------------------------------------------------------------------------------------
 
-DecalSurface typedSurface() {
-    DecalSurface s{};
-    s.r = 0.5f;
-    s.g = 0.5f;
-    s.b = 0.5f;
-    s.roughness = 0.75f;
-    s.metallic = 0.0f;
-    s.occlusion = 1.0f;
-    return s;
-}
-
 // The typed row of T5 / T6: baseColor (1, 1, 1, 1), roughness = metallic = occlusion = 1, opacity 1, a box of size (2, 2, 2) at the origin.
 GPUDecal typedRow(u32 flags, u32 baseTex, u32 ormTex) {
     GPUDecal d{};
@@ -239,11 +234,6 @@ DecalApplyResult baseLoop(const GPUDecal* rows, u32 count, DecalMaskPair mask, D
     return out;
 }
 
-// A test-local fetch that records its calls and returns a typed texel per index: 7 = base (0.75, 0.25, 1, baseAlpha), 9 = ORM (0.5, 0.625, 1, 1).
-struct RecordedCall {
-    u32     index;
-    DecalUv uv, dx, dy;
-};
 struct RecordingFetch {
     std::vector<RecordedCall>* calls;
     float                      baseAlpha;
@@ -251,15 +241,6 @@ struct RecordingFetch {
         calls->push_back({index, uv, dx, dy});
         if (index == 7u) return {0.75f, 0.25f, 1.0f, baseAlpha};
         return {0.5f, 0.625f, 1.0f, 1.0f};
-    }
-};
-
-// A fetch that returns a non-white texel and counts its calls.
-struct CountingFetch {
-    std::size_t* calls;
-    DecalTexel sample(u32, DecalUv, DecalUv, DecalUv) const {
-        ++*calls;
-        return {0.25f, 0.5f, 0.75f, 0.5f};
     }
 };
 
@@ -289,29 +270,6 @@ GPUDecal randomRow(std::mt19937& rng, bool anyIndex) {
         d.ormTex = b == 0u ? 0u : (b == 1u ? INVALID_TEXTURE_INDEX : any(rng));
     }
     return d;
-}
-
-// A bench set up on a CPU scene, its decal table extracted as the engine does (the helper of tests/test_decal_overflow.cpp).
-struct Rig {
-    GpuScene                 scene;
-    ECS                      ecs;
-    SceneStore               store;
-    test::NullTextureManager textures;
-    DecalValidation          bench;
-    DecalTable               table;
-
-    explicit Rig(const std::string& name) : bench(name, 0) {
-        bench.setup(ecs, scene, textures);
-        store.sync(ecs, scene);
-        extractDecals(ecs, store, table);
-    }
-};
-
-std::vector<GPUInstance> validInstances(const SceneStore& store) {
-    std::vector<GPUInstance> out;
-    for (const GPUInstance& i : store.instances())
-        if ((i.flags & INSTANCE_FLAG_VALID) != 0u) out.push_back(i);
-    return out;
 }
 
 } // namespace
@@ -671,10 +629,6 @@ TEST_CASE("F16 39 T7: decalQuadGradients and decalFactorSurface") {
 
 namespace {
 
-bool nearQuat(glm::quat a, glm::quat b) {
-    return std::abs(a.w - b.w) <= 1.0e-6f && std::abs(a.x - b.x) <= 1.0e-6f && std::abs(a.y - b.y) <= 1.0e-6f && std::abs(a.z - b.z) <= 1.0e-6f;
-}
-
 struct ExpectedDecal {
     glm::vec3 centre, size;
     glm::quat rotation;
@@ -891,14 +845,6 @@ TEST_CASE("F16 39 T8: decal-textured through the real store, its procedural text
 
 namespace {
 
-std::string readSource(const std::string& relative) {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
-    REQUIRE(in.good());
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
 std::string trimmed(const std::string& s) {
     const size_t first = s.find_first_not_of(" \t\r");
     if (first == std::string::npos) return {};
@@ -937,26 +883,6 @@ std::vector<std::string> codeLines(const std::string& text) {
         if (!t.empty()) out.push_back(t);
     }
     return out;
-}
-
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-// A whole-word occurrence count.
-size_t wordCount(const std::string& code, const std::string& word) {
-    size_t n = 0;
-    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
-        if (at > 0 && isIdentChar(code[at - 1])) continue;
-        const size_t end = at + word.size();
-        if (end < code.size() && isIdentChar(code[end])) continue;
-        ++n;
-    }
-    return n;
-}
-
-size_t countOf(const std::string& text, const std::string& part) {
-    size_t n = 0;
-    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
-    return n;
 }
 
 std::string joined(const std::vector<std::string>& lines) {
@@ -1020,19 +946,19 @@ std::vector<std::string> derivativeProblems(const std::string& text, bool oneLoo
 } // namespace
 
 TEST_CASE("F16 39 T11: the hook, the texture file and the maths headers hold the declared texture text") {
-    const std::string hook = readSource("shaders/decal_hook.h");
+    const std::string hook = read("shaders/decal_hook.h");
     CHECK(hookTextureProblems(hook).empty());
     // Canaries: the include missing, the 38b1 call.
     CHECK_FALSE(hookTextureProblems(std::string(hook).replace(hook.find("#include \"decal_texture.h\""), 26, "#include \"other.h\"  ")).empty());
     CHECK_FALSE(hookTextureProblems(std::string(hook).replace(hook.find("decalApply(f.decals"), 11, "decalApplyConstant(")).empty());
 
-    const std::string texture = readSource("shaders/decal_texture.h");
+    const std::string texture = read("shaders/decal_texture.h");
     CHECK(textureFileProblems(texture).empty());
     CHECK_FALSE(textureFileProblems(std::string(texture).replace(texture.find("clamp_to_edge);"), 15, "clamp_to_edge, max_anisotropy(8));")).empty());
     CHECK_FALSE(textureFileProblems(texture + "const float4 u = table[index].tex.sample(kDecalSampler, float2(0.0f), bias(0.5));\n").empty());
 
-    const std::string math = readSource("src/renderer/decal_math.h");
-    const std::string apply = readSource("src/renderer/decal_apply.h");
+    const std::string math = read("src/renderer/decal_math.h");
+    const std::string apply = read("src/renderer/decal_apply.h");
     CHECK(derivativeProblems(math, false).empty());
     CHECK(derivativeProblems(apply, true).empty());
     // Canaries.
@@ -1048,23 +974,6 @@ TEST_CASE("F16 39 T11: the hook, the texture file and the maths headers hold the
 
 namespace {
 
-// Sets the test-only debug bits and restores 0 when the scope ends.
-class DecalDebugBitsGuard {
-public:
-    explicit DecalDebugBitsGuard(u32 bits) { pipe::forward::setDecalDebugBits(bits); }
-    ~DecalDebugBitsGuard() { pipe::forward::setDecalDebugBits(0u); }
-    DecalDebugBitsGuard(const DecalDebugBitsGuard&) = delete;
-    DecalDebugBitsGuard& operator=(const DecalDebugBitsGuard&) = delete;
-};
-
-pipe::PipelineDesc computeDesc(const std::string& name) {
-    pipe::PipelineDesc d;
-    d.kind = pipe::PipelineKind::Compute;
-    d.label = name;
-    d.functions = {name, "", ""};
-    return d;
-}
-
 // The Render shape of 38c's indexed-overflow pair.
 pipe::PipelineDesc rasterPair() {
     pipe::PipelineDesc d;
@@ -1075,14 +984,6 @@ pipe::PipelineDesc rasterPair() {
     d.output(0, rg::Format::RGBA16Float).output(1, rg::Format::R32Uint);
     d.constant(22, pipe::ConstantType::UInt, 2u).constant(26, pipe::ConstantType::UInt, 1u);
     return d;
-}
-
-// The value of constant 29 (0xFFFFFFFF when absent) and how many constants carry the index 29.
-u32 constant29(const pipe::PipelineDesc& d) {
-    u32 bits = 0xFFFFFFFFu;
-    for (u32 i = 0; i < d.constantCount; ++i)
-        if (d.constants[i].index == 29) bits = d.constants[i].bits;
-    return bits;
 }
 
 u32 constantsNamed29(const pipe::PipelineDesc& d) {
@@ -1231,7 +1132,7 @@ bool lanePlacementOk(const std::string& text) {
 } // namespace
 
 TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after the guide write, the lane sets the bits after the early return") {
-    const std::string resolve = readSource("shaders/visibility_resolve.metal");
+    const std::string resolve = read("shaders/visibility_resolve.metal");
     CHECK(quadBlockOk(resolve));
     const std::vector<std::string> lines = trimmedLines(resolve);
     const std::vector<size_t> starts = blockStarts(lines);
@@ -1251,7 +1152,7 @@ TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after
     wrongCondition.replace(wrongCondition.find("DECALS_DEBUG_QUAD_DERIVATIVES) != 0u"), 36, "DECALS_APPLY) != 0u");
     CHECK_FALSE(quadBlockOk(wrongCondition));
 
-    const std::string lane = readSource("src/app/engine_f16_decals.cpp");
+    const std::string lane = read("src/app/engine_f16_decals.cpp");
     CHECK(lanePlacementOk(lane));
     const std::vector<std::string> laneLines = trimmedLines(lane);
     const size_t setAt = static_cast<size_t>(std::find(laneLines.begin(), laneLines.end(), std::string(kSetBitsLine)) - laneLines.begin());
@@ -1267,63 +1168,6 @@ TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after
 }
 
 // ---- T9: the launcher ----------------------------------------------------------------------------------------------------------------
-
-namespace {
-
-bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
-    args.insert(args.begin(), "phosphor");
-    std::vector<const char*> argv;
-    argv.reserve(args.size());
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
-}
-
-std::vector<std::string> frozenBase(const std::string& scenario) {
-    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
-            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
-            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
-}
-
-// The modes of 38b1's runner (tools/f16_decal_check.py): U legacy lighting, C clustered, R restir.
-std::vector<std::string> modeArgs(char mode) {
-    if (mode == 'U')
-        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-    if (mode == 'C')
-        return {"--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-}
-
-// The frozen command: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
-std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
-    std::vector<std::string> a = frozenBase(scenario);
-    const std::vector<std::string> m = modeArgs(mode);
-    a.insert(a.end(), m.begin(), m.end());
-    for (size_t i = 0; i < extra.size();) {
-        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
-        const auto at = std::find(a.begin(), a.end(), extra[i]);
-        if (at == a.end()) {
-            a.push_back(extra[i]);
-            if (hasValue) a.push_back(extra[i + 1]);
-        } else if (hasValue) {
-            *(at + 1) = extra[i + 1];
-        }
-        i += hasValue ? 2 : 1;
-    }
-    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
-    a.insert(a.end(), tail.begin(), tail.end());
-    return a;
-}
-
-void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
-    LaunchOptions o;
-    std::string error;
-    const bool ok = parseArgs(command, o, error);
-    CAPTURE(label);
-    CAPTURE(error);
-    CHECK(ok);
-}
-
-} // namespace
 
 TEST_CASE("F16 39 T9: the launcher accepts every command of the runner side and refuses the two misuses") {
     for (const char* signal : {"hdr", "guide-albedo", "guide-material", "shadow-position"}) expectAccepted(frozenCommand("decal-textured", 'R', signal, {}), signal);

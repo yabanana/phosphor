@@ -18,6 +18,8 @@
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 #include "support/decal_constant_path.h"
+#include "support/decal_cases.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 
@@ -39,11 +41,35 @@
 #include <vector>
 
 using namespace phosphor;
+using phosphor::test::decal::parseArgs;
+using phosphor::test::decal::Rig;
+using phosphor::test::decal::validInstances;
+using phosphor::test::decal::frozenBase;
+using phosphor::test::decal::modeArgs;
+using phosphor::test::decal::frozenCommand;
+using phosphor::test::decal::expectAccepted;
+using phosphor::test::decal::seededRng;
+using phosphor::test::decal::isIdentChar;
+using phosphor::test::decal::wordCount;
+using phosphor::test::decal::computeDesc;
+using phosphor::test::decal::splitLines;
+using phosphor::test::decal::trimRight;
+using phosphor::test::decal::trimLeft;
+using phosphor::test::decal::codeLines;
+using phosphor::test::decal::startsWith;
+using phosphor::test::decal::DecalBlocks;
+using phosphor::test::decal::scanDecalBlocks;
+using phosphor::test::decal::dv;
+using phosphor::test::decal::RecordedCall;
+using phosphor::test::decal::CountingFetch;
+using phosphor::test::decal::typedSurface;
+using phosphor::test::decal::DecalDebugBitsGuard;
+using phosphor::test::decal::constant29;
+using phosphor::test::decal::nearQuat;
+using phosphor::test::source::read;
+using phosphor::test::source::countOf;
 
 namespace {
-
-// The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
-std::mt19937 seededRng(u32 seed) { return std::mt19937(seed); }
 
 bool near(float a, float b, float tolerance) { return std::abs(a - b) <= tolerance; }
 
@@ -52,8 +78,6 @@ bool nearVec(DecalVec3 v, float x, float y, float z, float tolerance) { return n
 bool sameBits(float a, float b) { return std::bit_cast<u32>(a) == std::bit_cast<u32>(b); }
 
 bool sameVecBits(DecalVec3 a, DecalVec3 b) { return sameBits(a.x, b.x) && sameBits(a.y, b.y) && sameBits(a.z, b.z); }
-
-glm::dvec3 dv(DecalVec3 v) { return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)}; }
 
 DecalVec3 fv(glm::dvec3 v) { return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)}; }
 
@@ -116,11 +140,6 @@ glm::dvec3 widen(glm::dvec3 v) { return dv(fv(v)); }
 
 // --- the recording fetch of T5 --------------------------------------------------------------------------------------------------------
 
-struct RecordedCall {
-    u32     index;
-    DecalUv uv, dx, dy;
-};
-
 // 7 = base (0.75, 0.25, 1, baseAlpha), 9 = ORM (0.5, 0.625, 1, 1), 11 = normal TN, 13 = emissive (0.5, 0.25, 1, 1).
 struct RecordingFetch {
     std::vector<RecordedCall>* calls;
@@ -133,25 +152,6 @@ struct RecordingFetch {
         return {0.5f, 0.625f, 1.0f, 1.0f};
     }
 };
-
-struct CountingFetch {
-    std::size_t* calls;
-    DecalTexel sample(u32, DecalUv, DecalUv, DecalUv) const {
-        ++*calls;
-        return {0.25f, 0.5f, 0.75f, 0.5f};
-    }
-};
-
-DecalSurface typedSurface() {
-    DecalSurface s{};
-    s.r = 0.5f;
-    s.g = 0.5f;
-    s.b = 0.5f;
-    s.roughness = 0.75f;
-    s.metallic = 0.0f;
-    s.occlusion = 1.0f;
-    return s;
-}
 
 bool sameSurfaceBits(const DecalSurface& a, const DecalSurface& b) {
     return sameBits(a.r, b.r) && sameBits(a.g, b.g) && sameBits(a.b, b.b) && sameBits(a.roughness, b.roughness) && sameBits(a.metallic, b.metallic) &&
@@ -625,33 +625,6 @@ TEST_CASE("F16 40 T5: decalApply visits, samples and sums the normal and emissio
 
 namespace {
 
-// A bench set up on a CPU scene, its decal table extracted as the engine does (the helper of tests/test_decal_texture.cpp).
-struct Rig {
-    GpuScene                 scene;
-    ECS                      ecs;
-    SceneStore               store;
-    test::NullTextureManager textures;
-    DecalValidation          bench;
-    DecalTable               table;
-
-    explicit Rig(const std::string& name) : bench(name, 0) {
-        bench.setup(ecs, scene, textures);
-        store.sync(ecs, scene);
-        extractDecals(ecs, store, table);
-    }
-};
-
-std::vector<GPUInstance> validInstances(const SceneStore& store) {
-    std::vector<GPUInstance> out;
-    for (const GPUInstance& i : store.instances())
-        if ((i.flags & INSTANCE_FLAG_VALID) != 0u) out.push_back(i);
-    return out;
-}
-
-bool nearQuat(glm::quat a, glm::quat b) {
-    return std::abs(a.w - b.w) <= 1.0e-6f && std::abs(a.x - b.x) <= 1.0e-6f && std::abs(a.y - b.y) <= 1.0e-6f && std::abs(a.z - b.z) <= 1.0e-6f;
-}
-
 constexpr std::array<std::string_view, 12> kNew{"decal-normal-plane",         "decal-normal-plane-half",   "decal-normal-plane-mirrored",
                                                 "decal-normal-plane-away",    "decal-normal-plane-mirrored-away", "decal-normal-plane-rtrefl",
                                                 "decal-normal-sphere",        "decal-normal-sphere-away",  "decal-emission",
@@ -874,65 +847,6 @@ TEST_CASE("F16 40 T6: the rigs through the real store") {
 
 // ---- T7: the launcher accepts every command of the runner side ---------------------------------------------------------------------------
 
-namespace {
-
-bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
-    args.insert(args.begin(), "phosphor");
-    std::vector<const char*> argv;
-    argv.reserve(args.size());
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
-}
-
-std::vector<std::string> frozenBase(const std::string& scenario) {
-    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
-            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
-            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
-}
-
-// The modes of 38b1's runner (tools/f16_decal_check.py): U legacy lighting, C clustered, R restir, X restir with RT reflections and RTAO.
-std::vector<std::string> modeArgs(char mode) {
-    if (mode == 'U')
-        return {"--rt", "off", "--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-    if (mode == 'C')
-        return {"--rt", "on", "--shadows", "rt", "--lighting", "clustered", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-    if (mode == 'X')
-        return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "rt", "--ao", "rtao", "--lighting-denoise", "custom"};
-    return {"--rt", "on", "--shadows", "rt", "--lighting", "restir", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
-}
-
-// The frozen command: the base, the mode, the extras (appended; an option already present has its value replaced) and the capture tail.
-std::vector<std::string> frozenCommand(const std::string& scenario, char mode, const std::string& signal, const std::vector<std::string>& extra) {
-    std::vector<std::string> a = frozenBase(scenario);
-    const std::vector<std::string> m = modeArgs(mode);
-    a.insert(a.end(), m.begin(), m.end());
-    for (size_t i = 0; i < extra.size();) {
-        const bool hasValue = i + 1 < extra.size() && extra[i + 1].rfind("--", 0) != 0;
-        const auto at = std::find(a.begin(), a.end(), extra[i]);
-        if (at == a.end()) {
-            a.push_back(extra[i]);
-            if (hasValue) a.push_back(extra[i + 1]);
-        } else if (hasValue) {
-            *(at + 1) = extra[i + 1];
-        }
-        i += hasValue ? 2 : 1;
-    }
-    const std::vector<std::string> tail = {"--capture-linear", "out/capture.pfm", "--capture-linear-frame", "127", "--capture-linear-signal", signal, "--report", "out/report.json"};
-    a.insert(a.end(), tail.begin(), tail.end());
-    return a;
-}
-
-void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
-    LaunchOptions o;
-    std::string error;
-    const bool ok = parseArgs(command, o, error);
-    CAPTURE(label);
-    CAPTURE(error);
-    CHECK(ok);
-}
-
-} // namespace
-
 TEST_CASE("F16 40 T7: the launcher accepts every command of the runner side and refuses the control without decals") {
     const std::array<std::string_view, 8> restirRigs{"decal-normal-plane",        "decal-normal-plane-half", "decal-normal-plane-mirrored", "decal-normal-plane-away",
                                                      "decal-normal-plane-mirrored-away", "decal-normal-sphere", "decal-normal-sphere-away", "decal-emission"};
@@ -991,133 +905,6 @@ TEST_CASE("F16 40 T7: the launcher accepts every command of the runner side and 
 // ---- T8: source scans ----------------------------------------------------------------------------------------------------------------------
 
 namespace {
-
-std::string readSource(const std::string& relative) {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
-    REQUIRE(in.good());
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-std::vector<std::string> splitLines(const std::string& text) {
-    std::vector<std::string> lines;
-    std::string line;
-    for (const char c : text) {
-        if (c == '\n') {
-            lines.push_back(line);
-            line.clear();
-        } else {
-            line += c;
-        }
-    }
-    if (!line.empty()) lines.push_back(line);
-    return lines;
-}
-
-std::string trimRight(std::string s) {
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
-    return s;
-}
-
-std::string trimLeft(const std::string& s) {
-    const size_t first = s.find_first_not_of(" \t");
-    return first == std::string::npos ? std::string() : s.substr(first);
-}
-
-bool startsWith(const std::string& text, const std::string& prefix) { return text.rfind(prefix, 0) == 0; }
-
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-size_t wordCount(const std::string& code, const std::string& word) {
-    size_t n = 0;
-    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
-        if (at > 0 && isIdentChar(code[at - 1])) continue;
-        const size_t end = at + word.size();
-        if (end < code.size() && isIdentChar(code[end])) continue;
-        ++n;
-    }
-    return n;
-}
-
-size_t countOf(const std::string& text, std::string_view part) {
-    size_t n = 0;
-    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
-    return n;
-}
-
-// The lines of `text` without comments (preprocessor lines kept), blank lines dropped, each trimmed.
-std::vector<std::string> codeLines(const std::string& text) {
-    std::string stripped;
-    bool inString = false;
-    for (size_t i = 0; i < text.size(); ++i) {
-        const char c = text[i];
-        if (inString) {
-            stripped += c;
-            if (c == '"') inString = false;
-        } else if (c == '"') {
-            inString = true;
-            stripped += c;
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
-            while (i < text.size() && text[i] != '\n') ++i;
-            stripped += '\n';
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < text.size() && !(text[i] == '*' && text[i + 1] == '/')) ++i;
-            ++i;
-            stripped += ' ';
-        } else {
-            stripped += c;
-        }
-    }
-    std::vector<std::string> out;
-    for (const std::string& line : splitLines(stripped)) {
-        const std::string t = trimRight(trimLeft(line));
-        if (!t.empty()) out.push_back(t);
-    }
-    return out;
-}
-
-// A block runs from an `#ifdef PHOSPHOR_DECAL_MODULE` line to its `#endif` (a nested #if is counted).
-struct DecalBlocks {
-    std::vector<std::string> blocks;  // the lines of each block joined by '\n'
-    std::vector<std::string> outside; // every line outside the blocks
-    bool                     balanced = true;
-};
-
-DecalBlocks scanDecalBlocks(const std::string& text) {
-    DecalBlocks out;
-    std::string current;
-    int depth = 0;
-    bool inside = false;
-    for (const std::string& raw : splitLines(text)) {
-        const std::string line = trimRight(raw);
-        const std::string t = trimLeft(line);
-        if (!inside) {
-            if (startsWith(t, "#ifdef PHOSPHOR_DECAL_MODULE")) {
-                inside = true;
-                depth = 1;
-                current = line;
-            } else {
-                out.outside.push_back(line);
-            }
-            continue;
-        }
-        current += '\n';
-        current += line;
-        if (startsWith(t, "#if")) {
-            ++depth;
-        } else if (startsWith(t, "#endif")) {
-            --depth;
-            if (depth == 0) {
-                out.blocks.push_back(current);
-                inside = false;
-            }
-        }
-    }
-    out.balanced = !inside;
-    return out;
-}
 
 bool outsideNames(const DecalBlocks& scan, const std::vector<std::string>& words) {
     std::string joined;
@@ -1245,7 +1032,7 @@ std::vector<std::string> loopShadeProblems(const std::string& text) {
 } // namespace
 
 TEST_CASE("F16 40 T8: the shading blocks, the hook and the loop carry ticket 40's text, and the scans flag their canaries") {
-    const std::string shading = readSource("shaders/material_shading.h");
+    const std::string shading = read("shaders/material_shading.h");
     CHECK(shadeBlockProblems(shading).empty());
     CHECK_FALSE(shadeBlockProblems(blockMovedBefore(shading, kNormalBlock, "if (dot(T, T) > 1e-8) {")).empty());
     CHECK_FALSE(shadeBlockProblems(blockMovedBefore(shading, kEmissionBlock, "    out.color = color;")).empty());
@@ -1257,7 +1044,7 @@ TEST_CASE("F16 40 T8: the shading blocks, the hook and the loop carry ticket 40'
     CHECK_FALSE(shadeBlockProblems(weakened).empty());
     CHECK_FALSE(shadeBlockProblems(shading + "    decalShade = decalNoShade();\n").empty());
 
-    const std::string hook = readSource("shaders/decal_hook.h");
+    const std::string hook = read("shaders/decal_hook.h");
     CHECK(hookShadeProblems(hook).empty());
     std::string late = hook;
     const std::string_view copyLine = "    shade = r.shade; // F16 ticket 40: before the applied test (a normal / emission-only row does not count as applied)\n";
@@ -1269,7 +1056,7 @@ TEST_CASE("F16 40 T8: the shading blocks, the hook and the loop carry ticket 40'
     late.insert(appliedAt + std::string("    if (r.applied == 0u) return;\n").size(), copyLine);
     CHECK_FALSE(hookShadeProblems(late).empty());
 
-    const std::string apply = readSource("src/renderer/decal_apply.h");
+    const std::string apply = read("src/renderer/decal_apply.h");
     CHECK(loopShadeProblems(apply).empty());
     std::string appliedFirst = apply;
     const std::string_view applyTest = "            if ((row.flags & DECAL_APPLY_CHANNELS) == 0u) continue; // F16 ticket 40: a normal / emission-only row does not count\n";
@@ -1318,7 +1105,7 @@ bool shadeLanePlacementOk(const std::string& text) {
 } // namespace
 
 TEST_CASE("F16 40 T8 (d): the control bits are set after 39's line inside initF16Decals") {
-    const std::string lane = readSource("src/app/engine_f16_decals.cpp");
+    const std::string lane = read("src/app/engine_f16_decals.cpp");
     CHECK(shadeLanePlacementOk(lane));
     std::string before = lane;
     const std::string shadeStatement = "    pipe::forward::setDecalDebugBits(pipe::forward::decalDebugBits() | shadeBits);\n";
@@ -1336,35 +1123,6 @@ TEST_CASE("F16 40 T8 (d): the control bits are set after 39's line inside initF1
 }
 
 // ---- T9: the control bits reach the guides twin only ----------------------------------------------------------------------------------------
-
-namespace {
-
-// Sets the test-only debug bits and restores 0 when the scope ends.
-class DecalDebugBitsGuard {
-public:
-    explicit DecalDebugBitsGuard(u32 bits) { pipe::forward::setDecalDebugBits(bits); }
-    ~DecalDebugBitsGuard() { pipe::forward::setDecalDebugBits(0u); }
-    DecalDebugBitsGuard(const DecalDebugBitsGuard&) = delete;
-    DecalDebugBitsGuard& operator=(const DecalDebugBitsGuard&) = delete;
-};
-
-pipe::PipelineDesc computeDesc(const std::string& name) {
-    pipe::PipelineDesc d;
-    d.kind = pipe::PipelineKind::Compute;
-    d.label = name;
-    d.functions = {name, "", ""};
-    return d;
-}
-
-// The value of constant 29 (0xFFFFFFFF when absent).
-u32 constant29(const pipe::PipelineDesc& d) {
-    u32 bits = 0xFFFFFFFFu;
-    for (u32 i = 0; i < d.constantCount; ++i)
-        if (d.constants[i].index == 29) bits = d.constants[i].bits;
-    return bits;
-}
-
-} // namespace
 
 TEST_CASE("F16 40 T9: the normal-lerp and emission-guide bits reach constant 29 of the guides-kernel twin only") {
     const pipe::PipelineDesc guides = computeDesc("material_lighting_guides");

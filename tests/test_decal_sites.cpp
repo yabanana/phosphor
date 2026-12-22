@@ -6,6 +6,8 @@
 #include "pipeline/pipeline_desc.h"
 #include "pipeline/pipeline_key.h"
 #include "renderer/decal_sites.h"
+#include "support/decal_cases.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 
@@ -21,19 +23,19 @@
 #include <vector>
 
 using namespace phosphor;
-
-namespace {
-
-// The shape VisibilityRenderer's compute() and lighting::kernel() give: kind Compute, functions {name, "", ""}.
-pipe::PipelineDesc computeDesc(const std::string& name) {
-    pipe::PipelineDesc d;
-    d.kind = pipe::PipelineKind::Compute;
-    d.label = name;
-    d.functions = {name, "", ""};
-    return d;
-}
-
-} // namespace
+using phosphor::test::decal::isIdentChar;
+using phosphor::test::decal::wordCount;
+using phosphor::test::decal::computeDesc;
+using phosphor::test::decal::splitLines;
+using phosphor::test::decal::trimRight;
+using phosphor::test::decal::trimLeft;
+using phosphor::test::decal::codeLines;
+using phosphor::test::decal::startsWith;
+using phosphor::test::decal::DecalBlocks;
+using phosphor::test::decal::scanDecalBlocks;
+using phosphor::test::source::read;
+using phosphor::test::source::stripNonCode;
+using phosphor::test::source::countOf;
 
 // ---- A9: descriptors ---------------------------------------------------------------------------------------------------------------
 
@@ -121,183 +123,6 @@ namespace {
 
 constexpr u32 kShadingDecalBlocks = 5; // material_shading.h: 38b1's three, 40's normal and emission blocks
 constexpr u32 kResolveDecalBlocks = 3; // visibility_resolve.metal: 38b1's two sites, 39's quad-derivative control
-
-std::string readSource(const std::string& relative) {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
-    REQUIRE(in.good());
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-std::vector<std::string> splitLines(const std::string& text) {
-    std::vector<std::string> lines;
-    std::string line;
-    for (const char c : text) {
-        if (c == '\n') {
-            lines.push_back(line);
-            line.clear();
-        } else {
-            line += c;
-        }
-    }
-    if (!line.empty()) lines.push_back(line);
-    return lines;
-}
-
-std::string trimRight(std::string s) {
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
-    return s;
-}
-
-std::string trimLeft(const std::string& s) {
-    const size_t first = s.find_first_not_of(" \t");
-    return first == std::string::npos ? std::string() : s.substr(first);
-}
-
-bool startsWith(const std::string& text, const std::string& prefix) { return text.rfind(prefix, 0) == 0; }
-
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-// A whole-word occurrence count.
-size_t wordCount(const std::string& code, const std::string& word) {
-    size_t n = 0;
-    for (size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + 1)) {
-        if (at > 0 && isIdentChar(code[at - 1])) continue;
-        const size_t end = at + word.size();
-        if (end < code.size() && isIdentChar(code[end])) continue;
-        ++n;
-    }
-    return n;
-}
-
-size_t countOf(const std::string& text, std::string_view part) {
-    size_t n = 0;
-    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
-    return n;
-}
-
-// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations).
-// Newlines are kept.  (The stripper of tests/test_decal_mask.cpp.)
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
-}
-
-// The lines of `text` without comments (preprocessor lines kept), blank lines dropped, each trimmed.
-std::vector<std::string> codeLines(const std::string& text) {
-    std::string stripped;
-    bool inString = false;
-    for (size_t i = 0; i < text.size(); ++i) {
-        const char c = text[i];
-        if (inString) {
-            stripped += c;
-            if (c == '"') inString = false;
-        } else if (c == '"') {
-            inString = true;
-            stripped += c;
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
-            while (i < text.size() && text[i] != '\n') ++i;
-            stripped += '\n';
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < text.size() && !(text[i] == '*' && text[i + 1] == '/')) ++i;
-            ++i;
-            stripped += ' ';
-        } else {
-            stripped += c;
-        }
-    }
-    std::vector<std::string> out;
-    for (const std::string& line : splitLines(stripped)) {
-        const std::string t = trimRight(trimLeft(line));
-        if (!t.empty()) out.push_back(t);
-    }
-    return out;
-}
-
-// A block runs from an `#ifdef PHOSPHOR_DECAL_MODULE` line to its `#endif` (an `#else` inside belongs to it, a nested #if is counted).
-struct DecalBlocks {
-    std::vector<std::string> blocks;  // the lines of each block joined by '\n', trailing blanks trimmed
-    std::vector<std::string> outside; // every line outside the blocks
-    bool                     balanced = true;
-};
-
-DecalBlocks scanDecalBlocks(const std::string& text) {
-    DecalBlocks out;
-    std::string current;
-    int depth = 0;
-    bool inside = false;
-    for (const std::string& raw : splitLines(text)) {
-        const std::string line = trimRight(raw);
-        const std::string t = trimLeft(line);
-        if (!inside) {
-            if (startsWith(t, "#ifdef PHOSPHOR_DECAL_MODULE")) {
-                inside = true;
-                depth = 1;
-                current = line;
-            } else {
-                out.outside.push_back(line);
-            }
-            continue;
-        }
-        current += '\n';
-        current += line;
-        if (startsWith(t, "#if")) {
-            ++depth;
-        } else if (startsWith(t, "#endif")) {
-            --depth;
-            if (depth == 0) {
-                out.blocks.push_back(current);
-                inside = false;
-            }
-        }
-    }
-    out.balanced = !inside;
-    return out;
-}
 
 // The code lines (comments removed, preprocessor lines kept) outside every block.
 std::vector<std::string> outsideCode(const DecalBlocks& scan) {
@@ -490,35 +315,35 @@ bool specularLineInside(const std::string& text) {
 } // namespace
 
 TEST_CASE("F16 38b1: material_shading.h has exactly the three decal blocks and no decal statement outside them") {
-    const std::vector<std::string> problems = shadingProblems(readSource("shaders/material_shading.h"));
+    const std::vector<std::string> problems = shadingProblems(read("shaders/material_shading.h"));
     CHECK(problems.empty());
     for (const std::string& p : problems) MESSAGE(p);
 }
 
 TEST_CASE("F16 38b1: visibility_resolve.metal has exactly the two decal site blocks and no decal input outside them") {
-    const std::vector<std::string> problems = resolveProblems(readSource("shaders/visibility_resolve.metal"));
+    const std::vector<std::string> problems = resolveProblems(read("shaders/visibility_resolve.metal"));
     CHECK(problems.empty());
     for (const std::string& p : problems) MESSAGE(p);
 }
 
 TEST_CASE("F16 38b1: decal_hook.h copies values and calls the shared maths once") {
-    const std::vector<std::string> problems = hookProblems(readSource("shaders/decal_hook.h"));
+    const std::vector<std::string> problems = hookProblems(read("shaders/decal_hook.h"));
     CHECK(problems.empty());
     for (const std::string& p : problems) MESSAGE(p);
 }
 
 TEST_CASE("F16 38b1: the decal module has exactly the twenty-two code lines (38c: forward.metal and the skip stage before the resolve)") {
-    CHECK(isModuleCode(codeLines(readSource("shaders/material_passes_decals.metal"))));
+    CHECK(isModuleCode(codeLines(read("shaders/material_passes_decals.metal"))));
 }
 
 TEST_CASE("F16 38b1: the pipeline cache gives the decal-module kernels SPECULAR_MS (item 7's line sits in runsShadeSurface)") {
-    CHECK(specularLineInside(readSource("src/platform/metal/pipeline_cache.cpp")));
+    CHECK(specularLineInside(read("src/platform/metal/pipeline_cache.cpp")));
 }
 
 TEST_CASE("F16 38b1: no build file or tool defines PHOSPHOR_DECAL_MODULE (the define lives in the module file only)") {
     for (const char* file : {"cmake/App.cmake", "CMakeLists.txt", "src/platform/metal/shader_reloader.cpp", "tools/archive_check.sh"}) {
         CAPTURE(file);
-        CHECK(readSource(file).find("PHOSPHOR_DECAL_MODULE") == std::string::npos);
+        CHECK(read(file).find("PHOSPHOR_DECAL_MODULE") == std::string::npos);
     }
 }
 

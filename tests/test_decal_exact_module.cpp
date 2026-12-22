@@ -17,6 +17,8 @@
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
 #include "support/decal_constant_path.h"
+#include "support/decal_cases.h"
+#include "support/source_text.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
@@ -39,35 +41,25 @@
 #include <vector>
 
 using namespace phosphor;
+using phosphor::test::decal::sameSurface;
+using phosphor::test::decal::parseArgs;
+using phosphor::test::decal::shaderBase;
+using phosphor::test::decal::validInstanceCount;
+using phosphor::test::decal::frozenBase;
+using phosphor::test::decal::expectAccepted;
+using phosphor::test::decal::tagOf;
+using phosphor::test::decal::computeDesc;
+using phosphor::test::decal::ModuleGuard;
+using phosphor::test::decal::sameDesc;
+using phosphor::test::decal::splitLines;
+using phosphor::test::decal::trimRight;
+using phosphor::test::decal::trimLeft;
+using phosphor::test::decal::codeLines;
+using phosphor::test::source::read;
+using phosphor::test::source::stripNonCode;
+using phosphor::test::source::countOf;
 
 namespace {
-
-// The shape VisibilityRenderer's compute() and lighting::kernel() give: kind Compute, functions {name, "", ""}.
-pipe::PipelineDesc computeDesc(const std::string& name) {
-    pipe::PipelineDesc d;
-    d.kind = pipe::PipelineKind::Compute;
-    d.label = name;
-    d.functions = {name, "", ""};
-    return d;
-}
-
-// The module globals are process-wide: set in the constructor, the defaults (false / true) back in the destructor.
-struct ModuleGuard {
-    ModuleGuard(bool exactAll, bool exactModule) {
-        pipe::forward::setExactModuleAllScenes(exactAll);
-        pipe::forward::setExactMaterialModule(exactModule);
-    }
-    ModuleGuard(const ModuleGuard&) = delete;
-    ModuleGuard& operator=(const ModuleGuard&) = delete;
-    ~ModuleGuard() {
-        pipe::forward::setExactModuleAllScenes(false);
-        pipe::forward::setExactMaterialModule(true);
-    }
-};
-
-bool sameDesc(const pipe::PipelineDesc& a, const pipe::PipelineDesc& b) {
-    return pipe::canonicalString(a) == pipe::canonicalString(b) && a.label == b.label;
-}
 
 bool constantOf(const pipe::PipelineDesc& d, u16 index, u32& bits) {
     for (u32 i = 0; i < d.constantCount; ++i) {
@@ -82,21 +74,6 @@ bool constantOf(const pipe::PipelineDesc& d, u16 index, u32& bits) {
 constexpr u32 kTT = FEATURE_UNION_TEXTURE_TRANSFORM;
 constexpr u32 kVC = FEATURE_UNION_VERTEX_COLOR;
 constexpr u32 kDecals = FEATURE_UNION_DECALS;
-
-bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
-    args.insert(args.begin(), "phosphor");
-    std::vector<const char*> argv;
-    argv.reserve(args.size());
-    for (const std::string& a : args) argv.push_back(a.c_str());
-    return parseLaunchOptions(static_cast<int>(argv.size()), argv.data(), 8, out, error);
-}
-
-// The frozen command of brief 38b3: the base, the mode, the capture tail.
-std::vector<std::string> frozenBase(const std::string& scenario) {
-    return {"--scene", "procedural", "--bench", "2", "--material-scenario", scenario, "--render-path", "visibility", "--geometry-path", "mesh",
-            "--resolution", "1280x720", "--frames", "128", "--warmup", "0", "--fixed-timestep", "--lighting-seed", "1", "--no-ui", "--no-vsync",
-            "--no-gpu-timing", "--pipeline-sync", "--offscreen"};
-}
 
 std::vector<std::string> modeArgs(char mode) {
     const std::vector<std::string> off = {"--shadows", "off", "--lighting", "legacy", "--gi", "off", "--reflections", "off", "--ao", "off", "--lighting-denoise", "off"};
@@ -594,32 +571,10 @@ struct Rig {
     }
 };
 
-bool sameSurface(const DecalSurface& a, const DecalSurface& b) { return std::memcmp(&a, &b, sizeof(DecalSurface)) == 0; }
-
-// What shadeSurface derives from a featureless material record without textures (material_shading.h:747, 762-764): factor x texel 1.0,
-// clamp, saturate and mix(1, texel 1, occlusionStrength).
-DecalSurface shaderBase(const GPUMaterial& m) {
-    DecalSurface s;
-    s.r = m.baseColor[0] * 1.0f;
-    s.g = m.baseColor[1] * 1.0f;
-    s.b = m.baseColor[2] * 1.0f;
-    s.roughness = std::fmin(std::fmax(m.roughness * 1.0f, 0.04f), 1.0f);
-    s.metallic = std::fmin(std::fmax(m.metallic * 1.0f, 0.0f), 1.0f);
-    const float one = 1.0f, texel = 1.0f;
-    s.occlusion = one + (texel - one) * m.occlusionStrength; // mix(1, texel, strength)
-    return s;
-}
-
 GPUMaterial recordOf(const Rig& rig, const std::string& name) {
     const std::optional<u32> index = rig.scene.findMaterial(name);
     if (!index.has_value()) throw std::logic_error("material not found in the rig: " + name);
     return rig.store.materials()[*index];
-}
-
-u32 validInstances(const SceneStore& store) {
-    u32 n = 0;
-    for (const GPUInstance& i : store.instances()) n += (i.flags & INSTANCE_FLAG_VALID) != 0u ? 1u : 0u;
-    return n;
 }
 
 // The MATERIAL_EXT_RECORDS records of the extension group of a material record.
@@ -675,7 +630,7 @@ TEST_CASE("F16 38b2: the feature rigs carry a clearcoat on both spheres and the 
         CAPTURE(name);
         const Rig rig(name);
         const std::string sphereName = f.ref ? "decal-sphere-ref" : "decal-sphere";
-        CHECK(validInstances(rig.store) == 3u);
+        CHECK(validInstanceCount(rig.store) == 3u);
         CHECK(rig.store.featureUnion() == MATERIAL_FEATURE_CLEARCOAT);
         REQUIRE(rig.table.rows.size() == 1);
         const GPUMaterial sphere = recordOf(rig, sphereName);
@@ -719,23 +674,6 @@ TEST_CASE("F16 38b2: the feature rigs carry a clearcoat on both spheres and the 
 // ---- B10: the launcher accepts every command of the runner side --------------------------------------------------------------------
 
 namespace {
-
-void expectAccepted(const std::vector<std::string>& command, const std::string& label) {
-    LaunchOptions o;
-    std::string error;
-    const bool ok = parseArgs(command, o, error);
-    CAPTURE(label);
-    CAPTURE(error);
-    CHECK(ok);
-}
-
-// "<a> <b>" (no operator+ chains inside loops and doctest macros).
-std::string tagOf(std::string_view a, std::string_view b) {
-    std::string out(a);
-    out += ' ';
-    out += b;
-    return out;
-}
 
 // One of the six harvest commands of the ticket: 32 frames, no capture, --pipeline-sync, --harvest-pipelines.
 std::vector<std::string> harvestCommand(const std::string& scenario, char mode, bool binning) {
@@ -803,71 +741,6 @@ TEST_CASE("F16 38b2: the launcher accepts every command of the runner side (the 
 // ---- B11: source scans -------------------------------------------------------------------------------------------------------------
 
 namespace {
-
-std::string readSource(const std::string& relative) {
-    std::ifstream in(std::string(PHOSPHOR_SOURCE_DIR) + "/" + relative);
-    REQUIRE(in.good());
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-std::vector<std::string> splitLines(const std::string& text) {
-    std::vector<std::string> lines;
-    std::string line;
-    for (const char c : text) {
-        if (c == '\n') {
-            lines.push_back(line);
-            line.clear();
-        } else {
-            line += c;
-        }
-    }
-    if (!line.empty()) lines.push_back(line);
-    return lines;
-}
-
-std::string trimRight(std::string s) {
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
-    return s;
-}
-
-std::string trimLeft(const std::string& s) {
-    const size_t first = s.find_first_not_of(" \t");
-    return first == std::string::npos ? std::string() : s.substr(first);
-}
-
-// The lines of `text` without comments (preprocessor lines kept), blank lines dropped, each trimmed (38b1's helper).
-std::vector<std::string> codeLines(const std::string& text) {
-    std::string stripped;
-    bool inString = false;
-    for (size_t i = 0; i < text.size(); ++i) {
-        const char c = text[i];
-        if (inString) {
-            stripped += c;
-            if (c == '"') inString = false;
-        } else if (c == '"') {
-            inString = true;
-            stripped += c;
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') {
-            while (i < text.size() && text[i] != '\n') ++i;
-            stripped += '\n';
-        } else if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < text.size() && !(text[i] == '*' && text[i + 1] == '/')) ++i;
-            ++i;
-            stripped += ' ';
-        } else {
-            stripped += c;
-        }
-    }
-    std::vector<std::string> out;
-    for (const std::string& line : splitLines(stripped)) {
-        const std::string t = trimRight(trimLeft(line));
-        if (!t.empty()) out.push_back(t);
-    }
-    return out;
-}
 
 // A trimmed line of `text` equals `line`.
 bool hasLine(const std::string& text, std::string_view line) {
@@ -939,7 +812,7 @@ bool hasAll(const std::string& text, const std::array<std::string_view, 2>& line
 } // namespace
 
 TEST_CASE("F16 38b2: the exact-decal module has exactly the ten code lines") {
-    CHECK(isModuleCode(codeLines(readSource("shaders/material_passes_exact_decals.metal"))));
+    CHECK(isModuleCode(codeLines(read("shaders/material_passes_exact_decals.metal"))));
     // Canary: an extra line is a difference.
     std::vector<std::string> extra;
     extra.reserve(kModuleCode.size() + 1);
@@ -952,75 +825,20 @@ TEST_CASE("F16 38b2: the exact-decal module has exactly the ten code lines") {
 }
 
 TEST_CASE("F16 38b2: cmake/App.cmake builds the four material modules in order and gives the exact-decal module the safe maths flag") {
-    CHECK(appCmakeOk(readSource("cmake/App.cmake")));
+    CHECK(appCmakeOk(read("cmake/App.cmake")));
     CHECK(appCmakeOk(appCmakeSample(false)));
     CHECK_FALSE(appCmakeOk(appCmakeSample(true))); // canary: the module's PREPEND moved last
     CHECK_FALSE(appCmakeOk("list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact_decals.metal)\n"));
 }
 
 TEST_CASE("F16 38b2: tools/archive_check.sh passes the safe maths flag to the exact-decal module") {
-    CHECK(hasAll(readSource("tools/archive_check.sh"), kArchiveLines));
+    CHECK(hasAll(read("tools/archive_check.sh"), kArchiveLines));
     // Canaries: a text without the lines, a text with only one of them.
     CHECK_FALSE(hasAll("[[ $name == material_passes_exact.metal ]] && extra=(-fmetal-math-mode=safe)\n", kArchiveLines));
     CHECK_FALSE(hasAll(std::string(kArchiveLines[0]) + "\n", kArchiveLines));
 }
 
 namespace {
-
-size_t countOf(const std::string& text, std::string_view part) {
-    size_t n = 0;
-    for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) ++n;
-    return n;
-}
-
-// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations).
-// Newlines are kept.  (The stripper of tests/test_decal_sites.cpp.)
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
-}
 
 // The text between the braces of the function whose signature starts with `signature` (empty when not found).
 std::string bodyOf(const std::string& text, std::string_view signature) {
@@ -1073,7 +891,7 @@ bool binPipelineOk(const std::string& text) {
 } // namespace
 
 TEST_CASE("F16 38b2: the pipeline cache gives the exact-decal kernels SPECULAR_MS (item 5's line sits in runsShadeSurface)") {
-    CHECK(specularLineInside(readSource("src/platform/metal/pipeline_cache.cpp")));
+    CHECK(specularLineInside(read("src/platform/metal/pipeline_cache.cpp")));
     const std::string inside = "static bool runsShadeSurface(const D& d) {\n    for (;;) {\n        " + std::string(kExactSpecularLine) + "\n    }\n    return false;\n}\n";
     CHECK(specularLineInside(inside));
     const std::string outside = "static bool runsShadeSurface(const D& d) {\n    return false;\n}\n" + std::string(kExactSpecularLine) + "\n"; // canary
@@ -1082,7 +900,7 @@ TEST_CASE("F16 38b2: the pipeline cache gives the exact-decal kernels SPECULAR_M
 }
 
 TEST_CASE("F16 38b2: binPipeline applies the DECALS twin outside describe, which still ends with inExactModule") {
-    CHECK(binPipelineOk(readSource("src/platform/metal/visibility_renderer.cpp")));
+    CHECK(binPipelineOk(read("src/platform/metal/visibility_renderer.cpp")));
     const std::string good =
         "void VisibilityRenderer::binPipeline(u32 m, bool o, bool decals) {\n"
         "    const auto describe = [&](const char* k) {\n        auto d = compute(k);\n        return pipe::forward::inExactModule(d);\n    };\n"
