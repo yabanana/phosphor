@@ -1197,23 +1197,21 @@ struct SceneStore::Impl {
         if (h) {
             const u32 p = ent_[e].parent; // what syncLink accepted
             if (p == NONE) {
-                LOG_WARN("SceneStore: entity %u has an invalid hierarchy parent %u, skipped", e, h->parent.id());
+                if (firstRefusal())
+                    LOG_WARN("SceneStore: entity %u has an invalid hierarchy parent %u: not drawn (%s)", e, h->parent.id(), kLater);
                 return d;
             }
             const Ent& pe = ent_[p];
             if (!pe.d.want) {
-                if (!mi_->has(p)) {
-                    LOG_WARN("SceneStore: parent %u of entity %u is not an instance, skipped", p, e);
-                } else if (!mi_->tryGet(p)->isVisible() && firstRefusal()) {
-                    // The component, not pe.d: an incremental sync may reach a child before its parent is decided.
-                    LOG_WARN("SceneStore: entity %u has an invisible parent %u: not drawn (%s)", e, p, kLater);
-                }
+                if (!mi_->has(p) && firstRefusal())
+                    LOG_WARN("SceneStore: parent %u of entity %u is not an instance: not drawn (%s)", p, e, kLater);
                 return d;
             }
             depth = pe.d.depth + 1u;
             if (depth >= SCENE_MAX_LEVELS) {
-                LOG_ERROR("SceneStore: entity %u at hierarchy depth %u exceeds the maximum %u, skipped",
-                          e, depth, SCENE_MAX_LEVELS - 1);
+                if (firstRefusal())
+                    LOG_ERROR("SceneStore: entity %u at hierarchy depth %u exceeds the maximum %u: not drawn (%s)", e, depth,
+                              SCENE_MAX_LEVELS - 1, kLater);
                 return d;
             }
             neg = pe.d.neg != negDet(xf->worldMatrix); // worldMatrix holds the local matrix of a child

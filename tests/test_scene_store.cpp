@@ -747,18 +747,24 @@ TEST_CASE("rf.48.invalid_references_are_counted") {
          [](World& w) { w.ecs.getComponent<MeshInstanceComponent>(w.add(0)).meshHandle = 999; }},
         {"library material out of range", true, [](World& w) { w.add(0, glm::vec3(0), glm::vec3(1), 7); }},
         {"MotionComponent on a child", true, [](World& w) { w.addMotion(w.child(w.add(0), 0, glm::vec3(1))); }},
-        {"invisible parent", true,
+        {"dead parent", true,
+         [](World& w) {
+             const EntityID parent = w.add(0);
+             w.child(parent, 0, glm::vec3(1));
+             w.ecs.destroyEntity(parent);
+             std::erase(w.all, parent);
+         }},
+        {"parent is not an instance", true, [](World& w) { w.child(w.ecs.createEntity(), 0, glm::vec3(1)); }},
+        {"hierarchy too deep", true,
+         [](World& w) {
+             EntityID parent = w.add(0);
+             for (u32 i = 0; i < SCENE_MAX_LEVELS; ++i) parent = w.child(parent, 0, glm::vec3(1));
+         }},
+        {"invisible parent", false,
          [](World& w) {
              const EntityID parent = w.add(0);
              w.child(parent, 0, glm::vec3(1));
              w.ecs.getComponent<MeshInstanceComponent>(parent).setVisible(false);
-         }},
-        {"child synced before its parent", false,
-         [](World& w) {
-             w.sync(); // built: the next sync is incremental and takes the child first
-             const EntityID child = w.add(0);
-             const EntityID parent = w.add(0);
-             w.ecs.addComponent(child, HierarchyComponent{w.ecs.ref(parent)});
          }},
         {"missing component", false, [](World& w) { w.ecs.addComponent(w.ecs.createEntity(), MeshInstanceComponent{}); }},
         {"invisible instance", false,

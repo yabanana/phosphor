@@ -154,6 +154,7 @@ void DecalPasses::loadScene(const ECS& ecs, const SceneStore& store, u32 allocat
     records_ = {};
     tilesTouchedLast_ = 0;
     frameAddress_ = 0;
+    table_.dropped = 0; // the excess warning is per scene
     extractDecals(ecs, store, table_);
     if (!table_.rows.empty()) activate(allocationWidth, allocationHeight);
     if (table_.attached > 0) activateRows(); // F16 ticket 41

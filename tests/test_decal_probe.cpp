@@ -1172,6 +1172,8 @@ std::vector<std::string> passesProblems(const std::string& text, bool withKey) {
     const size_t reset = firstLine(load, "stale_.reset();");
     const size_t loadExtract = firstPrefix(load, "extractDecals(");
     if (countLine(load, "stale_.reset();") != 1 || loadExtract == kMissing || reset > loadExtract) problems.emplace_back("loadScene: reset before extract");
+    const size_t excess = firstLine(load, "table_.dropped = 0;");
+    if (excess == kMissing || excess > loadExtract) problems.emplace_back("loadScene: excess count restarted before extract");
 
     const std::vector<std::string> sync = hostLines(text, bodyOf(text, "void DecalPasses::sync("));
     const std::string remember = "if (config_.stale) stale_.remember(table_.rows);";
@@ -1216,7 +1218,7 @@ std::string cat(std::initializer_list<std::string_view> parts) {
 }
 
 std::string passesGood() {
-    return "void DecalPasses::loadScene(const ECS& ecs) {\n    stale_.reset();\n    state_.reset();\n    extractDecals(ecs, store, table_);\n}\n"
+    return "void DecalPasses::loadScene(const ECS& ecs) {\n    stale_.reset();\n    state_.reset();\n    table_.dropped = 0;\n    extractDecals(ecs, store, table_);\n}\n"
     "void DecalPasses::sync(const ECS& ecs) {\n    if (config_.stale) stale_.remember(table_.rows); // c\n    extractDecals(ecs, store, table_);\n}\n"
     "void DecalPasses::prepareFrame(u32 slot) {\n    if (a) {\n        b = 1;\n    }\n    const std::span<const GPUDecal> rows = uploadedRows();\n"
     "    in.count        = static_cast<u32>(rows.size());\n    in.historyKey   = config_.historyKey; // c\n}\n"
@@ -1257,6 +1259,8 @@ TEST_CASE("F16 42: decal_passes.cpp keeps the stale copy before the rebuild and 
     CHECK_FALSE(passesProblems(inString, true).empty());
     const std::string noReset = replaced(kPassesGood, "    stale_.reset();\n", "");
     CHECK_FALSE(passesProblems(noReset, true).empty());
+    const std::string keptExcess = replaced(kPassesGood, "    table_.dropped = 0;\n", "");
+    CHECK_FALSE(passesProblems(keptExcess, true).empty());
     const std::string noKey = replaced(kPassesGood, "    in.historyKey   = config_.historyKey; // c\n", "");
     CHECK_FALSE(passesProblems(noKey, true).empty());
     CHECK(passesProblems(noKey, false).empty());
