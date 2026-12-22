@@ -4,6 +4,7 @@
 #include "pipeline/pipeline_registry.h"
 #include "renderer/visibility_layout.h"
 #include "renderer/material_class_table.h"
+#include "renderer/subsurface_history.h"
 #include "renderer/temporal_layout.h"
 #include "renderer/overflow_skip.h"
 #include "renderer/exposure.h"
@@ -90,9 +91,8 @@ class VisibilityRenderer {
     /// Temporal accumulation + spatial prefilter of the walk signal (default on): `window` = prefilter radius, `maxCount` = history length bound (<= 255).
     void setSubsurfaceAccumulation(bool enabled, u32 window, u32 maxCount, bool noReject = false, u32 seed = 0) { accumulate_ = enabled; accumWindow_ = window; accumMaxCount_ = std::min(maxCount, 255u); accumNoReject_ = noReject; walkSeed_ = seed; }
     /// A signature of everything the accumulated walk depends on besides the camera (the lights): a change starts a new history.
-    void setSubsurfaceLightsSignature(u64 signature) { if (signature != lightsSignature_) { lightsSignature_ = signature; histResetRequested_ = true; ++lightsResets_; } }
-    [[nodiscard]] u32 subsurfaceHistoryResets() const { return lightsResets_; }
-    /// Binds the ping-pong history textures of the accumulation (after the graph is built).
+    void setSubsurfaceLightsSignature(u64 signature) { lightsSignature_ = signature; }
+    /// Binds the current view's history textures of the accumulation (after the graph is built).
     void bindFrame(MetalGraphExecutor &executor);
     /// The walk's gain target (rgb = weight x exiting radiance per unit uniform dome radiance, a = weight): the reflection composite multiplies its
     /// ambient / GI diffuse term by it for walk pixels.  Valid after addResolve in a graph with the walk pass.
@@ -250,11 +250,10 @@ class VisibilityRenderer {
     bool accumulate_ = true, accumNoReject_ = false;
     u32 walkSeed_ = 0;
     u32 accumWindow_ = 4, accumMaxCount_ = 64;
-    std::array<MTL::Texture *, 2> histTerm_{}, histGain_{};
-    u32 histWidth_ = 0, histHeight_ = 0, histCur_ = 0;
-    bool histFresh_ = true, histResetRequested_ = false;
+    SubsurfaceHistories histories_;
+    SubsurfaceHistories::Frame history_{}; // of the frame being prepared
+    std::array<MTL::Texture *, SubsurfaceHistories::Slots> histTerm_{}, histGain_{};
     u64 lightsSignature_ = 0;
-    u32 lightsResets_ = 0;
     MTL::GPUAddress accumParamsAddress_ = 0;
     // Ticket 17/18: the RT walk tier (SSS_OUTPUT == 2): the kernel replaces the diffusion pass.
     AccelerationStructures* walkRt_ = nullptr;

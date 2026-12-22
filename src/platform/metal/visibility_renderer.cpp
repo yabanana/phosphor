@@ -171,7 +171,9 @@ pipe::PipelineDesc VisibilityRenderer::fallbackDesc(u32 sss) const {
 }
 VisibilityRenderer::~VisibilityRenderer() {
     context_.waitIdle();
-    for (auto *t : {histTerm_[0], histTerm_[1], histGain_[0], histGain_[1]}) if (t) context_.memory().release(t, MemoryCategory::Other);
+    for (u32 i = 0; i < SubsurfaceHistories::Slots; ++i)
+        for (auto *t : {histTerm_[i], histGain_[i]})
+            if (t) context_.memory().release(t, MemoryCategory::Other);
     if (lightingFallbackDepth_) lightingFallbackDepth_->release();
     for (auto &f : frames_) {
         context_.memory().release(f.tiles, MemoryCategory::Other);
@@ -422,30 +424,25 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         std::memcpy(table.cpu, kSubsurfaceTableData, sizeof(kSubsurfaceTableData));
         walkTableAddress_ = table.gpu;
         if (accumulate_) {
-            // the history: two RGBA32F textures per signal (term, gain), ping-pong; (re)allocated with the output size (a new history then)
-            if (histWidth_ != outputWidth || histHeight_ != outputHeight || !histTerm_[0]) {
-                for (auto **t : {&histTerm_[0], &histTerm_[1], &histGain_[0], &histGain_[1]}) {
-                    if (*t) context_.memory().release(*t, MemoryCategory::Other);
-                    auto *d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA32Float, outputWidth, outputHeight, false);
-                    d->setStorageMode(MTL::StorageModePrivate);
-                    d->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite);
-                    *t = context_.memory().newTexture(d, MemoryCategory::Other, "Subsurface walk accumulation history");
-                    if (!*t) throw std::runtime_error("Subsurface accumulation history allocation failed");
-                }
-                histWidth_ = outputWidth;
-                histHeight_ = outputHeight;
-                histFresh_ = true;
-            }
-            histCur_ ^= 1u; // the texture written this frame; the other one holds the previous frame
+            // the view's history: two RGBA32F textures per signal (term, gain), ping-pong
+            history_ = histories_.begin(view_, outputWidth, outputHeight, lightsSignature_, temporal.historyValid);
+            if (history_.allocate)
+                for (u32 i : {history_.previous, history_.current})
+                    for (auto **t : {&histTerm_[i], &histGain_[i]}) {
+                        if (*t) context_.memory().release(*t, MemoryCategory::Other);
+                        auto *d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA32Float, outputWidth, outputHeight, false);
+                        d->setStorageMode(MTL::StorageModePrivate);
+                        d->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite);
+                        *t = context_.memory().newTexture(d, MemoryCategory::Other, "Subsurface walk accumulation history");
+                        if (!*t) throw std::runtime_error("Subsurface accumulation history allocation failed");
+                    }
             GPUSubsurfaceAccumParams ap{};
             ap.width = width; ap.height = height; ap.outputWidth = outputWidth; ap.outputHeight = outputHeight;
-            ap.flags = ((histFresh_ || histResetRequested_ || !temporal.historyValid) ? SSS_ACCUM_RESET : 0u) | (accumNoReject_ ? SSS_ACCUM_NO_REJECT : 0u);
+            ap.flags = (history_.reset ? SSS_ACCUM_RESET : 0u) | (accumNoReject_ ? SSS_ACCUM_NO_REJECT : 0u);
             ap.window = accumWindow_; ap.maxCount = accumMaxCount_;
             // depth tolerance (prefilter neighbours and history), relative to the VIEW depth, 10 %: a strafing camera changes the view depth of a surface point by more than 2 % per frame and 2 % rejected the history (clip: product 0.197 / 0.734; 10 %: 0.070 / 0.190); the normal test (0.9) still separates surfaces
             ap.nearPlane = sssNear_; ap.depthTolerance = 0.10f; ap.normalCosine = 0.9f;
             accumParamsAddress_ = lighting::upload(context_, ap);
-            histFresh_ = false;
-            histResetRequested_ = false;
         }
     }
 }
@@ -462,11 +459,11 @@ void VisibilityRenderer::setSubsurfaceWalk(AccelerationStructures *rt, u32 sampl
     walkConsumer_ = std::make_unique<RtConsumer>(context_, pipelines_, *rt);
 }
 void VisibilityRenderer::bindFrame(MetalGraphExecutor &executor) {
-    if (!(walk_ && accumulate_ && histTerm_[0])) return;
-    executor.bindTexture(histTermPrev_, histTerm_[histCur_ ^ 1u]);
-    executor.bindTexture(histTermCur_, histTerm_[histCur_]);
-    executor.bindTexture(histGainPrev_, histGain_[histCur_ ^ 1u]);
-    executor.bindTexture(histGainCur_, histGain_[histCur_]);
+    if (!(walk_ && accumulate_)) return;
+    executor.bindTexture(histTermPrev_, histTerm_[history_.previous]);
+    executor.bindTexture(histTermCur_, histTerm_[history_.current]);
+    executor.bindTexture(histGainPrev_, histGain_[history_.previous]);
+    executor.bindTexture(histGainCur_, histGain_[history_.current]);
 }
 void VisibilityRenderer::prepareSubsurfaceWalk(u32 slot) {
     if (walk_) walkConsumer_->prepare(slot, sssWalk_);
