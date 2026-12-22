@@ -23,10 +23,8 @@ namespace phosphor::pipe {
 // USER_INTERACTIVE).
 //
 // Jobs run in priority order (Urgent < Specialize < Prewarm), FIFO within a
-// priority.  Each job carries a generation: cancelBefore(g) drops every
-// queued job of an older generation (a hot reload supersedes them); a job
-// already running finishes normally (its result is discarded by the
-// registry).  Submission allocates (std::function, deque node): it happens
+// priority.  Every submitted job runs, except those not started when the queue
+// is destroyed.  Submission allocates (std::function, deque node): it happens
 // on pipeline requests, never in the steady-state frame loop.
 // ---------------------------------------------------------------------------
 
@@ -49,9 +47,7 @@ public:
     CompileQueue(const CompileQueue&) = delete;
     CompileQueue& operator=(const CompileQueue&) = delete;
 
-    void submit(CompilePriority priority, u32 generation, Job job);
-    /// Drop queued jobs whose generation is < `generation`; returns how many.
-    u32 cancelBefore(u32 generation);
+    void submit(CompilePriority priority, Job job);
     /// Block until an instant with no job queued and none running is observed
     /// (jobs submitted concurrently by other threads afterwards are not
     /// waited for; a job submitting a job keeps the queue busy, so it is).
@@ -66,10 +62,6 @@ public:
     [[nodiscard]] u64    completed() const;
 
 private:
-    struct Item {
-        u32 generation = 0;
-        Job job;
-    };
     static constexpr u32 PRIORITY_COUNT = 3;
 
     void workerMain(u32 id);
@@ -80,7 +72,7 @@ private:
     mutable std::mutex      mutex_;
     std::condition_variable workCv_;
     std::condition_variable idleCv_;
-    std::deque<Item>        queues_[PRIORITY_COUNT];
+    std::deque<Job>         queues_[PRIORITY_COUNT];
     u32                     running_   = 0;
     u64                     completed_ = 0;
     bool                    stop_      = false;

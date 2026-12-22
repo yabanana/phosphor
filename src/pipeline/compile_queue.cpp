@@ -43,12 +43,12 @@ CompileQueue::CompileQueue(u32 workers, ThreadInit threadInit) : threadInit_(std
 }
 
 CompileQueue::~CompileQueue() {
-    std::vector<Item> dropped; // destroyed outside the lock
+    std::vector<Job> dropped; // destroyed outside the lock
     {
         std::lock_guard lock(mutex_);
         stop_ = true;
         for (auto& q : queues_) {
-            for (auto& item : q) dropped.push_back(std::move(item));
+            for (auto& job : q) dropped.push_back(std::move(job));
             q.clear(); // queued jobs never run
         }
     }
@@ -60,35 +60,14 @@ CompileQueue::~CompileQueue() {
     for (auto& t : threads_) t.join();
 }
 
-void CompileQueue::submit(CompilePriority priority, u32 generation, Job job) {
+void CompileQueue::submit(CompilePriority priority, Job job) {
     if (!job) return;
     {
         std::lock_guard lock(mutex_);
         if (stop_) return; // destructor running: a running job submitting more work
-        queues_[static_cast<u32>(priority)].push_back(Item{generation, std::move(job)});
+        queues_[static_cast<u32>(priority)].push_back(std::move(job));
     }
     workCv_.notify_one();
-}
-
-u32 CompileQueue::cancelBefore(u32 generation) {
-    std::vector<Item> dropped; // destroyed outside the lock
-    bool              idle = false;
-    {
-        std::lock_guard lock(mutex_);
-        for (auto& q : queues_) {
-            for (auto it = q.begin(); it != q.end();) {
-                if (it->generation < generation) {
-                    dropped.push_back(std::move(*it));
-                    it = q.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-        }
-        idle = running_ == 0 && queues_[0].empty() && queues_[1].empty() && queues_[2].empty();
-    }
-    if (idle && !dropped.empty()) idleCv_.notify_all();
-    return static_cast<u32>(dropped.size());
 }
 
 void CompileQueue::waitIdle() {
@@ -122,7 +101,7 @@ void CompileQueue::workerMain(u32 id) {
         Job job;
         for (auto& q : queues_) {
             if (!q.empty()) {
-                job = std::move(q.front().job);
+                job = std::move(q.front());
                 q.pop_front();
                 break;
             }

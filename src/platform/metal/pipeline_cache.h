@@ -253,9 +253,9 @@ private:
     };
     std::unordered_map<u64, FlexibleBase> flexible_;
     std::unordered_map<u64, std::unique_ptr<std::once_flag>> flexibleOnce_;
-    bool pruneFlexible_ = false; // a reload committed: drop the old library's bases
+    bool pruneFlexible_ = false; // a reload ended: drop the bases of the library not served
     /// Release the flexible bases of libraries no longer served, once no job
-    /// of an older generation can still use them (render thread).
+    /// can still use them (render thread).
     void pruneFlexibleBases();
 };
 
