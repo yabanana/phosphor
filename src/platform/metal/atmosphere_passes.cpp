@@ -22,6 +22,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -45,8 +46,6 @@ void dispatch3D(MTL4::ComputeCommandEncoder* encoder,PipelineCache& pipelines,pi
     encoder->setComputePipelineState(state);encoder->setArgumentTable(table);
     encoder->dispatchThreads(MTL::Size::Make(x,y,z),MTL::Size::Make(std::min(x,4u),std::min(y,4u),std::min(z,4u)));
 }
-void key(std::vector<u64>& out,double value){out.push_back(std::bit_cast<u64>(value));}
-void key(std::vector<u64>& out,glm::dvec3 value){key(out,value.x);key(out,value.y);key(out,value.z);}
 }
 struct AtmospherePasses::Impl {
     enum Pass { Clear,Transmittance,Multiscattering,Sky,AtmosphereApply,FogInject,FogTemporal,FogIntegrate,FogApply,
@@ -107,7 +106,12 @@ struct AtmospherePasses::Impl {
         bool operator==(const CloudSignal&)const=default;
     };
     CloudSignal previousCloudSignal{~u64(0),0,0,0};u64 cloudEpoch=1;
-    GiEnvironment environmentValue;std::vector<u64> environmentKey;u64 environmentEpoch=0;
+    // The settings behind the environment radiance are fixed at construction.
+    struct EnvironmentInputs {
+        CelestialLight light;u32 pipeline=0;
+        bool operator==(const EnvironmentInputs&)const=default;
+    };
+    GiEnvironment environmentValue;std::optional<EnvironmentInputs> environmentInputs;u64 environmentEpoch=0;
     rg::TextureRef transRef{},multiRef{},skyRef{},sourceRef{},depthRef{},atmosphereOutput{},fogOutput{},cloudRaw{},cloudGuide{},cloudFiltered{},cloudOutput{},outputRef{};
     rg::TextureRef fogInput{},cloudTransmittance{};
     rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{},cloudFreshRef{},cloudFilteredRef{},cloudHistoryRef{},aliasRef{},dummyStateRef{},dummyLightRef{},dummyEmitterRef{};
@@ -166,18 +170,10 @@ struct AtmospherePasses::Impl {
     ~Impl(){c.waitIdle();releaseOwned();}
     glm::dvec3 groundReference()const{return atmosphere.planetCenter+glm::dvec3(0,atmosphere.bottomRadius+2,0);}
     void updateEnvironment() {
-        // Exact parameter bit tuple. Camera and frame age are deliberately not
-        // part of the world radiance domain; no XOR or hash can cancel changes.
-        std::vector<u64> tuple;tuple.reserve(48);
-        key(tuple,atmosphere.planetCenter);key(tuple,atmosphere.bottomRadius);key(tuple,atmosphere.topRadius);
-        key(tuple,atmosphere.rayleighScattering);key(tuple,atmosphere.mieScattering);key(tuple,atmosphere.ozoneAbsorption);
-        key(tuple,atmosphere.rayleighScaleHeight);key(tuple,atmosphere.mieScaleHeight);key(tuple,atmosphere.mieAbsorption);key(tuple,atmosphere.mieG);
-        key(tuple,atmosphere.ozoneCenterHeight);key(tuple,atmosphere.ozoneHalfWidth);key(tuple,atmosphere.groundAlbedo);
-        key(tuple,celestial.sunDirection);key(tuple,celestial.moonDirection);key(tuple,celestial.sunIrradiance);key(tuple,celestial.moonIrradiance);
-        key(tuple,clockSettings.starIntensity);key(tuple,clockSettings.sunAngularRadius);tuple.push_back(celestial.epoch);
-        tuple.push_back(pipelines.generation());
-        if(tuple==environmentKey)return;
-        environmentKey=std::move(tuple);++environmentEpoch;
+        // Camera and frame age are not part of the world radiance domain.
+        const EnvironmentInputs inputs{celestialLight(celestial),pipelines.generation()};
+        if(environmentInputs==inputs)return;
+        environmentInputs=inputs;++environmentEpoch;
         // Fixed, bounded hemispherical quadrature at ground, independent of the
         // currently rendered camera. This is an explicit isotropic GI adapter.
         glm::dvec3 L(0);const glm::dvec3 point=groundReference();

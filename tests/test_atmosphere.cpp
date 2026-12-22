@@ -118,10 +118,9 @@ TEST_CASE("rf.57.settings_equality_covers_every_field") {
         [](S& s){++s.transmittanceWidth;},[](S& s){++s.transmittanceHeight;},[](S& s){++s.multiWidth;},[](S& s){++s.multiHeight;},
         [](S& s){++s.skyWidth;},[](S& s){++s.skyHeight;},[](S& s){++s.marchSteps;},[](S& s){++s.multiDirections;}};
     const DayNightState state;
-    for(const auto change:changes){
-        AtmosphereVersions versions;S settings;const auto before=versions.update(settings,state,{0,2,0});
-        change(settings);const auto after=versions.update(settings,state,{0,2,0});
-        CAPTURE(std::find(std::begin(changes),std::end(changes),change)-std::begin(changes));
+    for(size_t i=0;i<std::size(changes);++i){
+        CAPTURE(i);AtmosphereVersions versions;S settings;const auto before=versions.update(settings,state,{0,2,0});
+        changes[i](settings);const auto after=versions.update(settings,state,{0,2,0});
         CHECK(after.transmittance);CHECK(after.multiscattering);CHECK(after.skyView);
         CHECK(after.parameterRevision==before.parameterRevision+1);CHECK(after.skyRevision==before.skyRevision+1);
     }
@@ -176,7 +175,7 @@ TEST_CASE("F14 controlled clock retains real jumps and permits naturally eligibl
         if(jump)CHECK(state.deltaSeconds==8);else if(frame>0)CHECK(state.deltaSeconds==0);
         history.write(0,frame+1,vp);previousEpoch=state.epoch;previousSky=revision.skyRevision;
     }
-    // The production exact-light tuple is intentionally conservative: a
+    // The production exact-light comparison is intentionally conservative: a
     // continuously changing sun changes the sky/environment revision each frame.
     DayNightClock continuous(settings);AtmosphereVersions dynamic;
     for(u64 frame=0;frame<3;++frame)CHECK(dynamic.update(atmosphere,continuous.sample((frame+1)/60.0),{0,2,0}).skyView);

@@ -1,7 +1,6 @@
 #include "renderer/atmosphere.h"
 #include "renderer/volume_noise.h"
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -33,8 +32,6 @@ glm::dvec3 integrateSimpson(const std::function<glm::dvec3(double)>& fn,double a
     };
     return split(a,b,fa,fm,fb,whole,tolerance,depth);
 }
-void bits(std::vector<u64>& key,double d){key.push_back(std::bit_cast<u64>(d));}
-void bits(std::vector<u64>& key,glm::dvec3 d){bits(key,d.x);bits(key,d.y);bits(key,d.z);}
 glm::dvec3 celestial(double latitude,double declination,double hour){return direction({-std::cos(declination)*std::sin(hour),
     std::sin(latitude)*std::sin(declination)+std::cos(latitude)*std::cos(declination)*std::cos(hour),
     std::cos(latitude)*std::sin(declination)-std::sin(latitude)*std::cos(declination)*std::cos(hour)});}
@@ -226,14 +223,10 @@ double proceduralStarRadiance(glm::dvec3 ray,double rotation,double footprint,u3
 }
 AtmosphereUpdate AtmosphereVersions::update(const AtmosphereSettings& a,const DayNightState& state,glm::dvec3 camera,bool force) {
     validateAtmosphere(a);if(!finite(camera))throw std::invalid_argument("invalid sky-view camera");
-    std::vector<u64> physics;physics.reserve(48);bits(physics,a.planetCenter);bits(physics,a.bottomRadius);bits(physics,a.topRadius);
-    bits(physics,a.rayleighScaleHeight);bits(physics,a.mieScaleHeight);bits(physics,a.mieG);bits(physics,a.rayleighScattering);bits(physics,a.mieScattering);
-    bits(physics,a.mieAbsorption);bits(physics,a.ozoneAbsorption);bits(physics,a.ozoneCenterHeight);bits(physics,a.ozoneHalfWidth);bits(physics,a.groundAlbedo);
-    for(u32 x:{a.transmittanceWidth,a.transmittanceHeight,a.multiWidth,a.multiHeight,a.skyWidth,a.skyHeight,a.marchSteps,a.multiDirections})physics.push_back(x);
-    std::vector<u64> sky=physics;bits(sky,camera);bits(sky,state.sunDirection);bits(sky,state.sunIrradiance);bits(sky,state.moonDirection);bits(sky,state.moonIrradiance);
-    sky.push_back(state.epoch);AtmosphereUpdate out;out.transmittance=force||physics_!=physics;out.multiscattering=out.transmittance;
-    out.skyView=force||out.transmittance||sky_!=sky;
-    if(out.transmittance)++parameterRevision_;if(out.skyView)++skyRevision_;physics_=std::move(physics);sky_=std::move(sky);
+    const CelestialLight light=celestialLight(state);
+    AtmosphereUpdate out;out.transmittance=force||settings_!=a;out.multiscattering=out.transmittance;
+    out.skyView=out.transmittance||light_!=light||camera_!=camera;
+    if(out.transmittance)++parameterRevision_;if(out.skyView)++skyRevision_;settings_=a;light_=light;camera_=camera;
     out.parameterRevision=parameterRevision_;out.skyRevision=skyRevision_;return out;
 }
 GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings& a,const DayNightSettings& settings,const DayNightState& state,

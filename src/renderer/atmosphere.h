@@ -1,7 +1,7 @@
 #pragma once
 #include "renderer/gpu_types.h"
 #include <array>
-#include <vector>
+#include <optional>
 #include <glm/glm.hpp>
 
 namespace phosphor {
@@ -17,6 +17,7 @@ struct AtmosphereSettings {
     glm::dvec3 groundAlbedo{0.3};
     u32 transmittanceWidth=256,transmittanceHeight=64,multiWidth=32,multiHeight=32,skyWidth=192,skyHeight=108;
     u32 marchSteps=64,multiDirections=64;
+    bool operator==(const AtmosphereSettings&)const=default;
 };
 struct AtmosphereMedium { glm::dvec3 rayleigh{},mie{},extinction{}; };
 struct AtmosphereSegment { double begin=0,end=0;bool ground=false,valid=false; };
@@ -61,6 +62,13 @@ struct DayNightState {
     double seconds=0,deltaSeconds=0,dayFraction=0,moonPhase=0,starRotation=0,exposureEv100=0;
     u64 epoch=1;bool reset=false;
 };
+// The part of a DayNightState that atmosphere radiance depends on.
+struct CelestialLight {
+    glm::dvec3 sunDirection{},moonDirection{},sunIrradiance{},moonIrradiance{};
+    u64 epoch=0;
+    bool operator==(const CelestialLight&)const=default;
+};
+inline CelestialLight celestialLight(const DayNightState& s){return {s.sunDirection,s.moonDirection,s.sunIrradiance,s.moonIrradiance,s.epoch};}
 // Test-time clock controls. With both controls off, return sceneSeconds
 // unchanged. A jump advances half a configured day at each frame multiple.
 // Freeze holds the base at zero (startDayFraction still selects the hour),
@@ -80,12 +88,12 @@ std::array<GPULight,2> atmosphereDirectionalLights(const AtmosphereSettings&,con
 double proceduralStarRadiance(glm::dvec3 direction,double rotation,double angularFootprint,u32 seed=0x51a7u);
 
 struct AtmosphereUpdate { bool transmittance=false,multiscattering=false,skyView=false;u32 parameterRevision=1,skyRevision=1; };
-// Collision-free exact bit tuple equality; no parameter ages/hashes are hits.
 class AtmosphereVersions {
   public:
     AtmosphereUpdate update(const AtmosphereSettings&,const DayNightState&,glm::dvec3 cameraPosition,bool force=false);
   private:
-    std::vector<u64> physics_,sky_;u32 parameterRevision_=0,skyRevision_=0;
+    std::optional<AtmosphereSettings> settings_;CelestialLight light_;glm::dvec3 camera_{};
+    u32 parameterRevision_=0,skyRevision_=0;
 };
 GPUAtmosphereParams makeAtmosphereParams(const AtmosphereSettings&,const DayNightSettings&,const DayNightState&,
                                          const AtmosphereUpdate&,glm::dvec3 cameraPosition,
