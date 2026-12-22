@@ -1322,67 +1322,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (!s.rasterLiquid.empty()) return setupRasterLiquid(rig);
     if (s.lit != TransparencyScenarioSpec::Lit::None) return setupLit(rig);
     if (!s.cost.empty()) return setupCost(rig);
-    if (!s.activation.empty()) {
-        // F16 ticket 22: the activation rigs.  20 opaque lit spheres (row 0..3, column 0..4), the declared unused BLEND material, the pane
-        // (an entity material that update() flips) or the tiny quad, then the sun (a light entity takes no SceneStore slot).
-        const MeshData sphereMesh = ProceduralMeshes::generateSphere(ActivationSphereRadius, ActivationSphereSlices, ActivationSphereStacks);
-        const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
-        const u32 sphereMaterial = addLitMaterial(scene, "activation-sphere", glm::vec3(ActivationSphereBase), 1.0f, 0.0f, ActivationSphereRoughness, false);
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-        spheres_.reserve(static_cast<size_t>(ActivationColumns) * ActivationRows);
-        for (u32 row = 0; row < ActivationRows; ++row)
-            for (u32 column = 0; column < ActivationColumns; ++column) {
-                const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = {ActivationGridX0 + float(column) * ActivationSpacing, ActivationGridY0 + float(row) * ActivationSpacing, ActivationSphereZ};
-                transform.rotation = identity;
-                transform.scale    = glm::vec3(1.0f);
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-                MeshInstanceComponent mi;
-                mi.meshHandle    = sphere;
-                mi.materialIndex = sphereMaterial;
-                mi.setVisible(true);
-                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-                mi.setStatic(true);
-                ecs.addComponent(e, MeshInstanceComponent(mi));
-                spheres_.push_back(e);
-            }
-        if (s.activationGrow) { // F16 closure (OIT5, second review 1(e)): the small opaque spheres, each with its entity material
-            growMesh_ = sphere;
-            grow_.reserve(static_cast<size_t>(ActivationGrowColumns) * ActivationGrowRows);
-            for (u32 i = 0; i < ActivationGrowColumns * ActivationGrowRows; ++i) grow_.push_back(spawnGrowSphere(ecs, i, false));
-        }
-        if (s.declared)
-            addLitMaterial(scene, "activation-declared", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, 0.0f,
-                           ActivationPaneRoughness, true); // never referenced
-        if (s.activation == ActivationToggle && s.state != "absent") {
-            pane_ = rig.instance({0.0f, ActivationCameraY, 0.0f}, identity, {ActivationPaneWidth, ActivationPaneHeight, 1.0f}, 0);
-            MaterialComponent material;
-            material.baseColorFactor = glm::vec4(ActivationPaneR, ActivationPaneG, ActivationPaneB, ActivationPaneAlpha);
-            material.metallicFactor  = 0.0f;
-            material.roughnessFactor = ActivationPaneRoughness;
-            material.doubleSided     = false;
-            material.blend           = s.state == "blend";
-            material.extension       = nullptr;
-            ecs.addComponent(pane_, std::move(material));
-        }
-        if (s.activation == TinyQuad && !s.bg) {
-            const u32 quadMaterial = addLibraryMaterial(scene, "tiny-quad", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, false, true);
-            quad_ = rig.instance({0.0f, ActivationCameraY, 0.0f}, identity, {TinyQuadSize, TinyQuadSize, 1.0f}, quadMaterial);
-        }
-        sun_ = ecs.createEntity();
-        TransformComponent sunTransform;
-        sunTransform.rotation = orientLight(glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ));
-        sunTransform.updateMatrix();
-        ecs.addComponent(sun_, TransformComponent(sunTransform));
-        LightComponent sun;
-        sun.type      = LightType::Directional;
-        sun.color     = glm::vec3(1.0f);
-        sun.intensity = ActivationSunIrradiance;
-        ecs.addComponent(sun_, LightComponent(sun));
-        return;
-    }
+    if (!s.activation.empty()) return setupActivation(rig);
     if (s.cull != TransparencyScenarioSpec::Cull::None) {
         // F16 ticket 19: the cull rigs.  The floor and the wall first, then (not with /bg=1) the primitives in the ticket's order and, for
         // cull-lit-*, the sun and the point light (a light entity takes no SceneStore slot).
@@ -2369,6 +2309,70 @@ void TransparencyValidation::setupCost(const RigScene& rig) {
     sun.type      = LightType::Directional;
     sun.color     = glm::vec3(1.0f);
     sun.intensity = CostSunIrradiance;
+    ecs.addComponent(sun_, LightComponent(sun));
+}
+
+void TransparencyValidation::setupActivation(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 22: the activation rigs.  20 opaque lit spheres (row 0..3, column 0..4), the declared unused BLEND material, the pane
+    // (an entity material that update() flips) or the tiny quad, then the sun (a light entity takes no SceneStore slot).
+    const MeshData sphereMesh = ProceduralMeshes::generateSphere(ActivationSphereRadius, ActivationSphereSlices, ActivationSphereStacks);
+    const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+    const u32 sphereMaterial = addLitMaterial(scene, "activation-sphere", glm::vec3(ActivationSphereBase), 1.0f, 0.0f, ActivationSphereRoughness, false);
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    spheres_.reserve(static_cast<size_t>(ActivationColumns) * ActivationRows);
+    for (u32 row = 0; row < ActivationRows; ++row)
+        for (u32 column = 0; column < ActivationColumns; ++column) {
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = {ActivationGridX0 + float(column) * ActivationSpacing, ActivationGridY0 + float(row) * ActivationSpacing, ActivationSphereZ};
+            transform.rotation = identity;
+            transform.scale    = glm::vec3(1.0f);
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle    = sphere;
+            mi.materialIndex = sphereMaterial;
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            spheres_.push_back(e);
+        }
+    if (s.activationGrow) { // F16 closure (OIT5, second review 1(e)): the small opaque spheres, each with its entity material
+        growMesh_ = sphere;
+        grow_.reserve(static_cast<size_t>(ActivationGrowColumns) * ActivationGrowRows);
+        for (u32 i = 0; i < ActivationGrowColumns * ActivationGrowRows; ++i) grow_.push_back(spawnGrowSphere(ecs, i, false));
+    }
+    if (s.declared)
+        addLitMaterial(scene, "activation-declared", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, 0.0f,
+                       ActivationPaneRoughness, true); // never referenced
+    if (s.activation == ActivationToggle && s.state != "absent") {
+        pane_ = rig.instance({0.0f, ActivationCameraY, 0.0f}, identity, {ActivationPaneWidth, ActivationPaneHeight, 1.0f}, 0);
+        MaterialComponent material;
+        material.baseColorFactor = glm::vec4(ActivationPaneR, ActivationPaneG, ActivationPaneB, ActivationPaneAlpha);
+        material.metallicFactor  = 0.0f;
+        material.roughnessFactor = ActivationPaneRoughness;
+        material.doubleSided     = false;
+        material.blend           = s.state == "blend";
+        material.extension       = nullptr;
+        ecs.addComponent(pane_, std::move(material));
+    }
+    if (s.activation == TinyQuad && !s.bg) {
+        const u32 quadMaterial = addLibraryMaterial(scene, "tiny-quad", glm::vec3(ActivationPaneR, ActivationPaneG, ActivationPaneB), ActivationPaneAlpha, false, true);
+        quad_ = rig.instance({0.0f, ActivationCameraY, 0.0f}, identity, {TinyQuadSize, TinyQuadSize, 1.0f}, quadMaterial);
+    }
+    sun_ = ecs.createEntity();
+    TransformComponent sunTransform;
+    sunTransform.rotation = orientLight(glm::vec3(ActivationSunX, ActivationSunY, ActivationSunZ));
+    sunTransform.updateMatrix();
+    ecs.addComponent(sun_, TransformComponent(sunTransform));
+    LightComponent sun;
+    sun.type      = LightType::Directional;
+    sun.color     = glm::vec3(1.0f);
+    sun.intensity = ActivationSunIrradiance;
     ecs.addComponent(sun_, LightComponent(sun));
 }
 
