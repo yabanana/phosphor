@@ -33,6 +33,16 @@ MeshHandle GpuScene::uploadMesh(
     const u32 meshletVertexOffset = static_cast<u32>(meshletVertices_.size());
     const u32 meshletTriOffset    = static_cast<u32>(meshletTriangles_.size());
 
+    MeshletBuildResult meshletData = MeshletBuilder::build(
+        reinterpret_cast<const float*>(positions.data()),
+        vertexCount, sizeof(glm::vec3),
+        indices.data(), indices.size(), meshletOptions_);
+    if (meshletData.meshlets.size() > maxMeshletsPerMesh_) {
+        LOG_ERROR("GpuScene: mesh refused, it cooks into %zu meshlets and the draw path takes at most %u",
+                  meshletData.meshlets.size(), maxMeshletsPerMesh_);
+        return INVALID_MESH_HANDLE;
+    }
+
     vertices_.reserve(vertices_.size() + vertexCount);
     // COLOR_0: the stream appears with the first coloured mesh (earlier vertices become white) and then stays parallel to vertices_.
     const bool coloured = colors.size() == vertexCount && !colors.empty();
@@ -65,11 +75,6 @@ MeshHandle GpuScene::uploadMesh(
     }
 
     indices_.insert(indices_.end(), indices.begin(), indices.end());
-
-    MeshletBuildResult meshletData = MeshletBuilder::build(
-        reinterpret_cast<const float*>(positions.data()),
-        vertexCount, sizeof(glm::vec3),
-        indices.data(), indices.size(), meshletOptions_);
 
     // Bounding sphere around the vertex centroid.
     glm::vec3 center{0.0f};

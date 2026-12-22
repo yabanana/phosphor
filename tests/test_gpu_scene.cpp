@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "renderer/gpu_scene.h"
+#include "renderer/meshlet_layout.h"
 #include "scene/procedural.h"
 
 #include <stdexcept>
@@ -11,6 +12,23 @@ namespace {
 
 MeshHandle upload(GpuScene& scene, const MeshData& m) {
     return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
+}
+
+// Separate triangles cooked one per meshlet: the triangle count is the meshlet count.
+MeshHandle uploadMeshlets(GpuScene& scene, u32 count) {
+    MeshData m;
+    for (u32 i = 0; i < count; ++i) {
+        const float x = static_cast<float>(i);
+        m.positions.insert(m.positions.end(), {{x, 0, 0}, {x + 0.5f, 0, 0}, {x, 1, 0}});
+        m.indices.insert(m.indices.end(), {3 * i, 3 * i + 1, 3 * i + 2});
+    }
+    return upload(scene, m);
+}
+
+MeshletBuildOptions oneTrianglePerMeshlet() {
+    MeshletBuildOptions cook;
+    cook.maxTriangles = 1;
+    return cook;
 }
 
 } // namespace
@@ -261,4 +279,45 @@ TEST_CASE("GpuScene::setMaterialDescription after the store mirrored the library
 
     scene.clear();
     CHECK_FALSE(scene.materialLibrarySealed());
+}
+
+TEST_CASE("rf.19.limit-accepted") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet(), MESHLET_MAX_PER_MESH);
+
+    REQUIRE(uploadMeshlets(scene, MESHLET_MAX_PER_MESH) == 0);
+    CHECK(scene.meshInfos()[0].meshletCount == MESHLET_MAX_PER_MESH);
+}
+
+TEST_CASE("rf.19.indexed-accepts") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet());
+
+    REQUIRE(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1) == 0);
+    CHECK(scene.meshInfos()[0].meshletCount == MESHLET_MAX_PER_MESH + 1);
+}
+
+TEST_CASE("rf.19.limit-refused-unchanged") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet(), MESHLET_MAX_PER_MESH);
+    upload(scene, ProceduralMeshes::generateCube(1.0f));
+    const u64    version   = scene.geometryVersion();
+    const size_t vertices  = scene.vertices().size();
+    const size_t indices   = scene.indices().size();
+    const size_t meshlets  = scene.meshlets().size();
+    const size_t refs      = scene.meshletVertices().size();
+    const size_t triangles = scene.meshletTriangles().size();
+    const size_t bounds    = scene.meshletBounds().size();
+
+    CHECK(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1) == INVALID_MESH_HANDLE);
+
+    CHECK(scene.geometryVersion() == version);
+    CHECK(scene.getMeshCount() == 1);
+    CHECK(scene.meshLocalBounds().size() == 1);
+    CHECK(scene.vertices().size() == vertices);
+    CHECK(scene.indices().size() == indices);
+    CHECK(scene.meshlets().size() == meshlets);
+    CHECK(scene.meshletVertices().size() == refs);
+    CHECK(scene.meshletTriangles().size() == triangles);
+    CHECK(scene.meshletBounds().size() == bounds);
 }

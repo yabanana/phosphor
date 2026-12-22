@@ -123,8 +123,13 @@ public:
     void clear();
 
     /// F6.1: cook options of the meshlets of meshes uploaded from now on
-    /// (must pass validateMeshletOptions).  Kept across clear().
-    void setMeshletOptions(const MeshletBuildOptions& options) { meshletOptions_ = options; }
+    /// (must pass validateMeshletOptions).  uploadMesh refuses a mesh that
+    /// cooks into more than maxMeshletsPerMesh: a path that draws meshlets
+    /// would silently drop the rest.  Both are kept across clear().
+    void setMeshletOptions(const MeshletBuildOptions& options, u32 maxMeshletsPerMesh = ~0u) {
+        meshletOptions_     = options;
+        maxMeshletsPerMesh_ = maxMeshletsPerMesh;
+    }
     [[nodiscard]] const MeshletBuildOptions& meshletOptions() const { return meshletOptions_; }
 
     // --- Accessors used by the backend -----------------------------------
@@ -175,6 +180,7 @@ private:
     u64 geometryVersion_ = 0;
     bool geometrySealed_ = false;
     MeshletBuildOptions meshletOptions_;
+    u32 maxMeshletsPerMesh_ = ~0u;
 };
 
 } // namespace phosphor
