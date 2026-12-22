@@ -94,7 +94,7 @@ TEST_CASE("F15.3 grid spheres carry exact factors and no textures") {
                 CHECK(m.emissiveFactor == glm::vec3(0.0f));
                 const auto& t = std::as_const(ecs).getComponent<TransformComponent>(e);
                 const glm::vec3 centre = MaterialValidation::sphereCenter(s, col, row);
-                CHECK(t.position == centre);
+                CHECK(glm::vec3(t.worldMatrix[3]) == centre);
             }
         FrameScene frame;
         extractFrameScene(ecs, scene, frame);
@@ -775,7 +775,8 @@ TEST_CASE("F15.3 aniso-mirrored-sun: plain and mirrored carriers over both tange
         for (u32 col = 0; col < 4; ++col) {
             const EntityID e = f.spheres()[row * 4 + col];
             const auto& t = std::as_const(ecs).getComponent<TransformComponent>(e);
-            CHECK(t.scale == glm::vec3(s.mirroredColumn[col] ? -1.0f : 1.0f, 1.0f, 1.0f));
+            CHECK(t.worldMatrix == Trs{.position = MaterialValidation::sphereCenter(s, col, row),
+                                      .scale = {s.mirroredColumn[col] ? -1.0f : 1.0f, 1.0f, 1.0f}}.matrix());
             const auto& instance = store.instances()[store.slotOf(e)];
             // The engine flags a negative determinant (glTF: mirrored nodes flip the winding), nothing else does.
             CHECK(((instance.flags & INSTANCE_FLAG_MIRRORED) != 0u) == s.mirroredColumn[col]);
@@ -1075,9 +1076,9 @@ TEST_CASE("F15.3 subsurface-thin-point: single-sided quads facing the camera, li
     REQUIRE(f.spheres().size() == 9);
     for (EntityID e : f.spheres()) {
         const auto& t = std::as_const(ecs).getComponent<TransformComponent>(e);
-        const glm::vec3 normal = glm::mat3_cast(t.rotation) * glm::vec3(0.0f, 1.0f, 0.0f); // generatePlane: normal +Y
+        const glm::vec3 normal = glm::mat3(t.worldMatrix) * glm::vec3(0.0f, 1.0f, 0.0f); // generatePlane: normal +Y
         CHECK(glm::length(normal - glm::vec3(0.0f, 0.0f, 1.0f)) < 1e-5f);
-        CHECK(glm::dot(normal, glm::normalize(light.position - t.position)) < 0.0f);
+        CHECK(glm::dot(normal, glm::normalize(light.position - glm::vec3(t.worldMatrix[3]))) < 0.0f);
         const auto& m = std::as_const(ecs).getComponent<MaterialComponent>(e);
         REQUIRE(m.extension);
         REQUIRE(m.extension->subsurface);

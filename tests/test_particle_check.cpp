@@ -638,9 +638,7 @@ namespace {
 
 EntityID addPlain(ECS& ecs, float rate, u32 seed) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{});
     ParticleEmitterComponent c;
     c.rate = rate;
     c.seed = seed;

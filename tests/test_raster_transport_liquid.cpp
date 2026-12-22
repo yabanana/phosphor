@@ -209,10 +209,8 @@ struct World {
     // An instance of the cube on library material `materialIndex`, or with its own MaterialComponent.
     EntityID instance(u32 materialIndex) {
         const EntityID e = ecs.createEntity();
-        TransformComponent xf{};
-        xf.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f);
-        xf.updateMatrix();
-        ecs.addComponent(e, TransformComponent(xf)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{.position = glm::vec3(static_cast<float>(e), 0.0f, 0.0f)}.matrix()});
         MeshInstanceComponent mi{};
         mi.meshHandle    = mesh;
         mi.materialIndex = materialIndex;

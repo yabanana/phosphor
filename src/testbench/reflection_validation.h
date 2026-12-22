@@ -1,8 +1,10 @@
 #pragma once
+#include "scene/components.h"
 #include "testbench/testbench.h"
 #include <glm/gtc/quaternion.hpp>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace phosphor {
@@ -41,6 +43,7 @@ private:
     EntityID mesh(ECS&,u32,glm::vec3 position,glm::vec3 fullSize,glm::quat rotation,
                   glm::vec3 color,float metallic,float roughness,glm::vec3 emission=glm::vec3(0),bool isStatic=true);
     void move(ECS&,EntityID,glm::vec3,glm::quat);
+    std::unordered_map<EntityID,Trs> poses_; // what mesh() placed, for move()
     std::string scenario_,name_;
     std::vector<EntityID> entities_,roughness_;
     u32 plane_=~0u,cube_=~0u,sphere_=~0u;

@@ -259,9 +259,7 @@ ParticleEmitterComponent plainSpec(float rate = 60.0f, u32 seed = 1) {
 
 EntityID addPlain(ECS& ecs, const ParticleEmitterComponent& c) {
     const EntityID e = ecs.createEntity();
-    TransformComponent t;
-    t.updateMatrix();
-    ecs.addComponent(e, TransformComponent(t));
+    ecs.addComponent(e, TransformComponent{});
     ecs.addComponent(e, ParticleEmitterComponent(c));
     return e;
 }

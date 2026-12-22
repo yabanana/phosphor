@@ -1,9 +1,11 @@
 #pragma once
 
+#include "scene/components.h"
 #include "testbench/testbench.h"
 #include <glm/gtc/quaternion.hpp>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace phosphor {
@@ -55,11 +57,13 @@ private:
     void room(ECS&);
     void exterior(ECS&);
     void polarPanel(ECS&);
+    void place(ECS&, EntityID entity, const Trs& pose);
     void move(ECS&, EntityID entity, glm::vec3 position, glm::quat rotation);
 
     std::string scenario_, name_;
     std::vector<EntityID> entities_, cacheCasters_;
     std::vector<glm::vec3> cacheOrigins_;
+    std::unordered_map<EntityID, Trs> poses_; // what place() wrote, for move() and the polar turn
     u32 plane_ = ~0u, cube_ = ~0u;
     EntityID panel_ = INVALID_ENTITY, sun_ = INVALID_ENTITY, mover_ = INVALID_ENTITY;
     EntityID alphaReceiver_ = INVALID_ENTITY;

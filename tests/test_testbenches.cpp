@@ -260,7 +260,7 @@ TEST_CASE("bench 8: --scene-burst-motion -- one moving spawn per update (F16 clo
     // The burst roots are moving roots: translation 0, the motion places them.
     u32 checked = 0;
     for (EntityID e : b.ecs.getArray<MotionComponent>().entities()) {
-        if (b.ecs.getComponent<TransformComponent>(e).position == glm::vec3(0.0f)) ++checked;
+        if (b.ecs.getComponent<TransformComponent>(e).worldMatrix[3] == glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)) ++checked;
     }
     CHECK(checked == static_cast<u32>(b.ecs.getArray<MotionComponent>().size()));
     // Control: without the option the burst roots have no motion.
@@ -320,13 +320,13 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
     }
     CHECK(parents.size() == bench.staticParents());
     std::map<EntityID, float> y;
-    for (EntityID e : parents) y[e] = b.ecs.getComponent<TransformComponent>(e).position.y;
+    for (EntityID e : parents) y[e] = b.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y;
     b.ecs.endFrame();
     b.bench->update(1.0f / 60.0f, b.ecs); // update 0: every static parent moves, nothing else
-    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).position.y == doctest::Approx(y[e] + 0.5f));
+    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y == doctest::Approx(y[e] + 0.5f));
     b.ecs.endFrame();
     b.bench->update(1.0f / 60.0f, b.ecs); // update 1: once
-    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).position.y == doctest::Approx(y[e] + 0.5f));
+    for (EntityID e : parents) CHECK(b.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y == doctest::Approx(y[e] + 0.5f));
     // Control: without --scene-static-touch the parents stay.
     p.staticTouch = false;
     Bench8 c(p);
@@ -334,10 +334,10 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
     std::map<EntityID, float> y0;
     for (EntityID e : c.ecs.getArray<HierarchyComponent>().entities()) {
         const EntityID parent = c.ecs.getComponent<HierarchyComponent>(e).parent.id();
-        if (!c.ecs.hasComponent<HierarchyComponent>(parent)) y0[parent] = c.ecs.getComponent<TransformComponent>(parent).position.y;
+        if (!c.ecs.hasComponent<HierarchyComponent>(parent)) y0[parent] = c.ecs.getComponent<TransformComponent>(parent).worldMatrix[3].y;
     }
     c.bench->update(1.0f / 60.0f, c.ecs);
-    for (const auto& [e, value] : y0) CHECK(c.ecs.getComponent<TransformComponent>(e).position.y == value);
+    for (const auto& [e, value] : y0) CHECK(c.ecs.getComponent<TransformComponent>(e).worldMatrix[3].y == value);
 }
 
 TEST_CASE("bench 8: --scene-blend makes every N-th library material BLEND, nothing else changes (F16 closure OIT5)") {
@@ -414,13 +414,13 @@ TEST_CASE("bench 8: setup creates the requested population") {
         CHECK_FALSE(ecs.hasComponent<HierarchyComponent>(e));
         CHECK(motion.data()[i].speedClass < 64);
         CHECK(motion.data()[i].radius > 0.0f);
-        CHECK(ecs.getComponent<TransformComponent>(e).position == glm::vec3(0.0f));
+        CHECK(ecs.getComponent<TransformComponent>(e).worldMatrix[3] == glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
     }
 
     // ~5 % mirrored, ~1 % own materials, ~5 % of the library double sided.
     u32 mirrored = 0;
     for (const TransformComponent& t : xf.data()) {
-        if (t.scale.x < 0.0f || t.scale.y < 0.0f || t.scale.z < 0.0f) ++mirrored;
+        if (glm::determinant(glm::mat3(t.worldMatrix)) < 0.0f) ++mirrored;
     }
     CHECK(mirrored > 20);
     CHECK(mirrored < 250);
@@ -500,9 +500,9 @@ TEST_CASE("bench 8: --scene-meshes gives K distinct low-poly meshes") {
 
 TEST_CASE("bench 8: the CPU-dynamic subset changes exactly dynamicCpuPercent of the transforms") {
     auto snapshot = [](ECS& ecs) {
-        std::map<EntityID, glm::quat> out;
+        std::map<EntityID, glm::mat4> out;
         auto& a = ecs.getArray<TransformComponent>();
-        for (u32 i = 0; i < a.size(); ++i) out[a.entities()[i]] = a.data()[i].rotation;
+        for (u32 i = 0; i < a.size(); ++i) out[a.entities()[i]] = a.data()[i].worldMatrix;
         return out;
     };
     for (const float pct : {0.0f, 1.0f, 5.0f, 100.0f}) {

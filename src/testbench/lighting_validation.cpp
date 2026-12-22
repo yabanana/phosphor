@@ -45,10 +45,8 @@ std::span<const std::string_view> LightingValidation::scenarios() { return kScen
 EntityID LightingValidation::mesh(ECS& ecs, u32 handle, glm::vec3 position, glm::vec3 fullSize,
                                   glm::quat rotation, glm::vec3 color, glm::vec3 emission, bool isStatic) {
     const EntityID e = ecs.createEntity(); entities_.push_back(e);
-    TransformComponent transform;
-    transform.position = position; transform.rotation = rotation; transform.scale = fullSize;
     // Shared cube/plane have unit full extent, so fullSize is physical size.
-    transform.updateMatrix(); ecs.addComponent(e, std::move(transform));
+    place(ecs, e, {position, rotation, fullSize});
     MeshInstanceComponent instance;
     instance.meshHandle = handle; instance.materialIndex = 0;
     instance.setVisible(true); instance.setCastsShadows(true); instance.setStatic(isStatic);
@@ -66,9 +64,7 @@ EntityID LightingValidation::mesh(ECS& ecs, u32 handle, glm::vec3 position, glm:
 }
 EntityID LightingValidation::directional(ECS& ecs, glm::vec3 towardLight, float intensity) {
     const EntityID e = ecs.createEntity(); entities_.push_back(e);
-    TransformComponent transform;
-    transform.rotation = orientLight(towardLight); transform.updateMatrix();
-    ecs.addComponent(e, std::move(transform));
+    place(ecs, e, {.rotation = orientLight(towardLight)});
     LightComponent light;
     light.type = LightType::Directional; light.intensity = intensity; light.color = glm::vec3(1);
     ecs.addComponent(e, std::move(light));
@@ -122,16 +118,14 @@ void LightingValidation::polarPanel(ECS& ecs) {
     const float width = 2 * 2.0f * std::tan(glm::radians(9.0f));
     mesh(ecs, plane_, {0, 2, 2}, {width, 1, width}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), white);
     const EntityID spot = ecs.createEntity(); entities_.push_back(spot);
-    TransformComponent transform;
-    transform.position = {0, 2, 1}; transform.rotation = orientLight({0, 0, -1}); transform.updateMatrix();
-    ecs.addComponent(spot, std::move(transform));
+    place(ecs, spot, {{0, 2, 1}, orientLight({0, 0, -1})});
     LightComponent light;
     light.type = LightType::Spot; light.intensity = 10;
     light.innerConeAngle = glm::radians(30.0f); light.outerConeAngle = glm::radians(35.0f);
     ecs.addComponent(spot, std::move(light));
     const glm::quat turn = polarTurn(scenario_);
     for (const EntityID e : entities_) {
-        const auto& placed = ecs.getComponent<TransformComponent>(e);
+        const Trs& placed = poses_.at(e);
         move(ecs, e, turn * placed.position, turn * placed.rotation);
     }
 }
@@ -209,9 +203,16 @@ void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     }
 }
 
+void LightingValidation::place(ECS& ecs, EntityID entity, const Trs& pose) {
+    poses_[entity] = pose;
+    ecs.addComponent(entity, TransformComponent{.worldMatrix = pose.matrix()});
+}
+
 void LightingValidation::move(ECS& ecs, EntityID entity, glm::vec3 position, glm::quat rotation) {
-    auto& transform = ecs.getComponent<TransformComponent>(entity); // tracked write
-    transform.position = position; transform.rotation = rotation; transform.updateMatrix();
+    Trs& pose = poses_.at(entity);
+    pose.position = position;
+    pose.rotation = rotation;
+    ecs.getComponent<TransformComponent>(entity).worldMatrix = pose.matrix(); // tracked write
     ecs.markChanged<TransformComponent>(entity); // explicit ECS touch for the fixture contract
 }
 void LightingValidation::update(float dt, ECS& ecs) {
@@ -263,7 +264,7 @@ void LightingValidation::update(float dt, ECS& ecs) {
 
 void LightingValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : entities_) ecs.destroyEntity(e);
-    entities_.clear(); cacheCasters_.clear(); cacheOrigins_.clear();
+    entities_.clear(); cacheCasters_.clear(); cacheOrigins_.clear(); poses_.clear();
     panel_ = sun_ = mover_ = thinWall_ = embeddedSolid_ = alphaReceiver_ = INVALID_ENTITY;
     plane_ = cube_ = ~0u; time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
 }

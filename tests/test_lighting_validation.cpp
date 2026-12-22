@@ -79,8 +79,9 @@ TEST_CASE("lighting fixture: Cornell emits only its physical downward-facing pan
     CHECK(panel.emissiveFactor == glm::vec3(12));
     CHECK_FALSE(panel.doubleSided);
     const auto& transform = f.read().getComponent<TransformComponent>(f.bench.emissivePanel());
-    CHECK(transform.position.y == doctest::Approx(3.98));
-    CHECK(transform.scale.x * transform.scale.z == doctest::Approx(0.8));
+    CHECK(transform.worldMatrix[3].y == doctest::Approx(3.98));
+    CHECK(glm::length(glm::cross(glm::vec3(transform.worldMatrix[0]), glm::vec3(transform.worldMatrix[2]))) ==
+          doctest::Approx(0.8)); // panel area
     const auto normal = glm::mat3(transform.worldMatrix) * glm::vec3(0, 1, 0);
     CHECK(normal.y < -0.99f);
     f.ecs.endFrame(); f.bench.update(0.5f, f.ecs);
@@ -103,10 +104,10 @@ TEST_CASE("lighting fixture: the polar panel is lit by a spot and 9 degrees wide
         CHECK(glm::length(aim - axis) < 1e-5f);
         u32 panels = 0;
         for (const auto& transform : f.read().getArray<TransformComponent>().data()) {
-            if (glm::length(transform.position - (centre + 2.0f * axis)) > 1e-5f) continue;
+            if (glm::length(glm::vec3(transform.worldMatrix[3]) - (centre + 2.0f * axis)) > 1e-5f) continue;
             ++panels;
-            CHECK(std::atan(transform.scale.x / 2 / 2) == doctest::Approx(glm::radians(9.0f)));
-            CHECK(glm::length(glm::mat3(transform.worldMatrix) * glm::vec3(0, 1, 0) / transform.scale.y + axis) < 1e-5f);
+            CHECK(std::atan(glm::length(glm::vec3(transform.worldMatrix[0])) / 2 / 2) == doctest::Approx(glm::radians(9.0f)));
+            CHECK(glm::length(glm::normalize(glm::vec3(transform.worldMatrix[1])) + axis) < 1e-5f);
         }
         CHECK(panels == 1);
         // Only the panel and the wall facing it reflect: the capture multiplies irradiance by albedo.
@@ -115,7 +116,7 @@ TEST_CASE("lighting fixture: the polar panel is lit by a spot and 9 degrees wide
         for (size_t i = 0; i < materials.data().size(); ++i) {
             CHECK(materials.data()[i].emissiveFactor == glm::vec3(0));
             if (materials.data()[i].baseColorFactor == glm::vec4(0, 0, 0, 1)) continue;
-            const auto position = f.read().getComponent<TransformComponent>(materials.entities()[i]).position - centre;
+            const auto position = glm::vec3(f.read().getComponent<TransformComponent>(materials.entities()[i]).worldMatrix[3]) - centre;
             CHECK(glm::length(glm::cross(position, axis)) < 1e-5f);
             reflecting.push_back(glm::dot(position, axis));
         }
@@ -131,7 +132,7 @@ TEST_CASE("lighting fixture: thin wall is closed and documented embedded probe i
     REQUIRE(f.bench.thinWall() != INVALID_ENTITY);
     REQUIRE(f.bench.embeddedSolid() != INVALID_ENTITY);
     const auto& wall = f.read().getComponent<TransformComponent>(f.bench.thinWall());
-    CHECK(wall.scale.x == doctest::Approx(0.01));
+    CHECK(glm::length(glm::vec3(wall.worldMatrix[0])) == doctest::Approx(0.01));
     const auto& wallMesh = f.read().getComponent<MeshInstanceComponent>(f.bench.thinWall());
     CHECK(wallMesh.castsShadows());
     CHECK(f.scene.meshInfos()[wallMesh.meshHandle].indexCount == 36); // six actual faces
@@ -139,7 +140,7 @@ TEST_CASE("lighting fixture: thin wall is closed and documented embedded probe i
     const glm::vec4 local = glm::inverse(solid.worldMatrix) * glm::vec4(f.bench.embeddedProbeAnchor(), 1);
     for (u32 c = 0; c < 3; ++c) CHECK(std::abs(local[c]) < 0.5f);
     const auto& panel = f.read().getComponent<TransformComponent>(f.bench.emissivePanel());
-    CHECK(panel.position.x < -0.5f); // explicit dark compartment behind wall
+    CHECK(panel.worldMatrix[3].x < -0.5f); // explicit dark compartment behind wall
     // This verifies an anchor/solid geometry relation. It does not assert that
     // the runtime's automatically fitted probe grid includes this point.
 }
@@ -194,7 +195,8 @@ TEST_CASE("lighting fixture: offscreen caster has a visible geometric shadow tar
     std::vector<GPULight> lights; extractLights(f.read(), lights);
     REQUIRE(lights.size() == 1);
     const glm::vec3 toward(-lights[0].direction[0], -lights[0].direction[1], -lights[0].direction[2]);
-    const glm::vec3 projected = caster.position - toward * (caster.position.y / toward.y);
+    const glm::vec3 position(caster.worldMatrix[3]);
+    const glm::vec3 projected = position - toward * (position.y / toward.y);
     CHECK(std::abs(projected.x) < 1e-4f); CHECK(std::abs(projected.z) < 1e-4f); CHECK(std::abs(projected.y) < 1e-4f);
     CHECK(f.read().getComponent<MeshInstanceComponent>(f.bench.movingCaster()).castsShadows());
 }
@@ -204,8 +206,8 @@ TEST_CASE("lighting fixture: bias corpus freezes plate distances and nominal dis
     std::array<bool, 3> found{};
     const float heights[] = {0.02f, 0.5f, 2.0f};
     for (const auto& transform : f.read().getArray<TransformComponent>().data()) {
-        if (std::abs(transform.scale.y - 0.005f) > 1e-6f) continue;
-        for (u32 i = 0; i < 3; ++i) found[i] |= std::abs(transform.position.y - heights[i]) < 1e-6f;
+        if (std::abs(glm::length(glm::vec3(transform.worldMatrix[1])) - 0.005f) > 1e-6f) continue;
+        for (u32 i = 0; i < 3; ++i) found[i] |= std::abs(transform.worldMatrix[3].y - heights[i]) < 1e-6f;
     }
     for (bool plate : found) CHECK(plate);
     CHECK(LightingValidation::NominalSunAngularRadius == doctest::Approx(0.00465));
@@ -280,8 +282,8 @@ TEST_CASE("F10 penumbra fixture has exact elevated plates and a vertical physica
     u32 eight = 0, thirtyTwo = 0;
     const auto& transforms = f.read().getArray<TransformComponent>();
     for (const auto& transform : transforms.data()) {
-        eight += transform.position.y == 8;
-        thirtyTwo += transform.position.y == 32;
+        eight += transform.worldMatrix[3].y == 8;
+        thirtyTwo += transform.worldMatrix[3].y == 32;
     }
     CHECK(eight == 1);
     CHECK(thirtyTwo == 1);

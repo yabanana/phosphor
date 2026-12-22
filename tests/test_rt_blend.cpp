@@ -217,9 +217,7 @@ struct LightRig {
     }
     void addEmissivePlane(bool blend) {
         const EntityID e = ecs.createEntity();
-        TransformComponent transform;
-        transform.updateMatrix();
-        ecs.addComponent(e, TransformComponent(transform));
+        ecs.addComponent(e, TransformComponent{});
         MeshInstanceComponent mesh;
         mesh.meshHandle = planeMesh;
         mesh.materialIndex = materials++;

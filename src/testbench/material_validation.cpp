@@ -948,17 +948,16 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
         for (u32 column = 0; column < s.roughness.size(); ++column) {
             const EntityID e = ecs.createEntity();
             spheres_.push_back(e);
-            TransformComponent transform;
-            transform.position = sphereCenter(s, column, row);
+            Trs pose{.position = sphereCenter(s, column, row)};
             if (s.quadCarriers) {
-                transform.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
+                pose.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
                 if (s.carrierRollDegrees != 0.0f || s.carrierYawDegrees != 0.0f) // roll about the mesh normal (+Y), then yaw about the vertical
-                    transform.rotation = glm::angleAxis(glm::radians(s.carrierYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) * transform.rotation *
+                    pose.rotation = glm::angleAxis(glm::radians(s.carrierYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                    pose.rotation *
                                          glm::angleAxis(glm::radians(s.carrierRollDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
             }
-            if (!s.mirroredColumn.empty() && s.mirroredColumn[column]) transform.scale = glm::vec3(-1.0f, 1.0f, 1.0f);
-            transform.updateMatrix();
-            ecs.addComponent(e, std::move(transform));
+            if (!s.mirroredColumn.empty() && s.mirroredColumn[column]) pose.scale = glm::vec3(-1.0f, 1.0f, 1.0f);
+            ecs.addComponent(e, TransformComponent{.worldMatrix = pose.matrix()});
             MeshInstanceComponent instance;
             instance.meshHandle = (!s.tangentHandedness.empty() && s.tangentHandedness[column] > 0.0f) ? handlePlus : handle;
             instance.materialIndex = materialIndex++;
@@ -1137,11 +1136,8 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
             const u32 mesh = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
             const EntityID e = ecs.createEntity();
             extras_.push_back(e);
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f));
-            transform.updateMatrix();
-            ecs.addComponent(e, std::move(transform));
+            ecs.addComponent(e, TransformComponent{
+                .worldMatrix = Trs{position, glm::angleAxis(0.5f * pi, glm::vec3(1.0f, 0.0f, 0.0f))}.matrix()});
             MeshInstanceComponent instance;
             instance.meshHandle = mesh;
             instance.materialIndex = materialIndex++;
@@ -1160,10 +1156,7 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     }
     if (s.sun) {
         sun_ = ecs.createEntity();
-        TransformComponent transform;
-        transform.rotation = orientLight(s.towardSun);
-        transform.updateMatrix();
-        ecs.addComponent(sun_, std::move(transform));
+        ecs.addComponent(sun_, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(s.towardSun)}.matrix()});
         LightComponent light;
         light.type = LightType::Directional;
         light.color = glm::vec3(1.0f);
@@ -1173,10 +1166,7 @@ void MaterialValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     for (const MaterialPointLight& point : s.pointLights) {
         const EntityID e = ecs.createEntity();
         pointLights_.push_back(e);
-        TransformComponent transform;
-        transform.position = point.position;
-        transform.updateMatrix();
-        ecs.addComponent(e, std::move(transform));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = point.position}.matrix()});
         LightComponent light;
         light.type = LightType::Point;
         light.color = glm::vec3(1.0f);

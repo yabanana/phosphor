@@ -364,9 +364,7 @@ TEST_CASE("rf.03.dump_sees_order") {
             toGPUMaterial({.baseColorFactor = {0.0f, 0.0f, 1.0f, 0.5f}, .doubleSided = true}));
         for (const u32 pane : {swapped ? 1u : 0u, swapped ? 0u : 1u}) {
             const EntityID e = ecs.createEntity();
-            TransformComponent transform{.position = {float(pane), 0.0f, 0.0f}};
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = {float(pane), 0.0f, 0.0f}}.matrix()});
             ecs.addComponent(
                 e, MeshInstanceComponent{.meshHandle = mesh, .materialIndex = pane ? blue : red, .flags = 1u});
         }

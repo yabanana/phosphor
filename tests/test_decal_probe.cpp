@@ -475,7 +475,7 @@ TEST_CASE("F16 42: the decal-clip script creates, moves and destroys the decal o
     checkClipBox(first, -1.0f);
     rig.update(1); // 62 updates: frame 61
     REQUIRE(rig.bench.decals().size() == 1);
-    CHECK(rig.ecs.getComponent<TransformComponent>(rig.bench.decals()[0]).position.x == DecalValidation::clipCentreX(61));
+    CHECK(rig.ecs.getComponent<TransformComponent>(rig.bench.decals()[0]).worldMatrix[3].x == DecalValidation::clipCentreX(61));
     REQUIRE(rig.table.rows.size() == 1);
     checkClipBox(rig.table.rows[0], DecalValidation::clipCentreX(61));
     // Control: a point inside the box at frame 60 is outside the moved box (the motion is real).

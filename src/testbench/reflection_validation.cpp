@@ -34,7 +34,8 @@ std::span<const std::string_view> ReflectionValidation::scenarios(){return names
 EntityID ReflectionValidation::mesh(ECS& ecs,u32 handle,glm::vec3 p,glm::vec3 size,glm::quat q,
                                      glm::vec3 color,float metallic,float roughness,glm::vec3 emission,bool isStatic) {
     const auto e=ecs.createEntity();entities_.push_back(e);
-    TransformComponent t;t.position=p;t.scale=size;t.rotation=q;t.updateMatrix();ecs.addComponent(e,std::move(t));
+    const Trs& pose=poses_[e]={p,q,size};
+    ecs.addComponent(e,TransformComponent{.worldMatrix=pose.matrix()});
     MeshInstanceComponent i;i.meshHandle=handle;i.materialIndex=0;i.setVisible(true);i.setCastsShadows(true);i.setStatic(isStatic);
     ecs.addComponent(e,std::move(i));
     MaterialComponent m;m.baseColorFactor=glm::vec4(color,1);m.metallicFactor=metallic;m.roughnessFactor=roughness;
@@ -81,7 +82,7 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
         auto& anchorMaterial=ecs.getComponent<MaterialComponent>(anchor);
         anchorMaterial.occlusionTexIndex=textures.getDefaultBlack();anchorMaterial.occlusionStrength=1;
         sun_=ecs.createEntity();entities_.push_back(sun_);
-        TransformComponent sunPose;sunPose.updateMatrix();ecs.addComponent(sun_,std::move(sunPose));
+        ecs.addComponent(sun_, TransformComponent{});
         LightComponent light;light.type=LightType::Directional;light.intensity=0;ecs.addComponent(sun_,std::move(light));
         time_=0;lightStep_=0;cameraSegment_=~0u;return;
     }
@@ -96,8 +97,8 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
         mesh(ecs,cube_,{10,6,-60},{12,12,2},identity,{0.55f,0.6f,0.6f},0,1);                  // ~60 m
         mesh(ecs,cube_,{-40,15,-220},{50,30,4},identity,{0.5f,0.5f,0.55f},0,1);               // ~220 m
         sun_=ecs.createEntity();entities_.push_back(sun_);
-        TransformComponent sunPose;sunPose.rotation=sunRotation({-0.35f,0.85f,0.4f});sunPose.updateMatrix();
-        ecs.addComponent(sun_,std::move(sunPose));
+        ecs.addComponent(sun_, TransformComponent{
+            .worldMatrix = Trs{.rotation = sunRotation({-0.35f,0.85f,0.4f})}.matrix()});
         LightComponent sunLight;sunLight.type=LightType::Directional;sunLight.intensity=12;sunLight.color={1,1,1};
         ecs.addComponent(sun_,std::move(sunLight));
         time_=0;lightStep_=0;cameraSegment_=~0u;return;
@@ -118,8 +119,8 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
         mesh(ecs,plane_,{0,2,10},{8,1,4},glm::angleAxis(-pi*.5f,glm::vec3(1,0,0)),black,0,1,{1.5f,1.5f,0.2f});  // front, faces -Z
         mesh(ecs,plane_,{0,4,2},{8,1,16},glm::angleAxis(pi,glm::vec3(0,0,1)),black,0,1,{1,1,1});                  // ceiling, faces -Y
         sun_=ecs.createEntity();entities_.push_back(sun_);
-        TransformComponent sunPose;sunPose.rotation=sunRotation({-0.35f,0.85f,0.4f});sunPose.updateMatrix();
-        ecs.addComponent(sun_,std::move(sunPose));
+        ecs.addComponent(sun_, TransformComponent{
+            .worldMatrix = Trs{.rotation = sunRotation({-0.35f,0.85f,0.4f})}.matrix()});
         LightComponent light;light.type=LightType::Directional;light.intensity=0;ecs.addComponent(sun_,std::move(light));
         time_=0;lightStep_=0;cameraSegment_=~0u;return;
     }
@@ -133,8 +134,8 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
         mesh(ecs,plane_,{3,0,0},{6,1,12},identity,{0.9f,0.9f,0.9f},1,0.5f);
         panel_=mesh(ecs,plane_,{0,0.9f,-1.5f},{3.2f,1,0.9f},glm::angleAxis(pi*.5f,glm::vec3(1,0,0)),{0,0,0},0,1,{2.5f,2.5f,2.5f});
         sun_=ecs.createEntity();entities_.push_back(sun_);
-        TransformComponent sunPose;sunPose.rotation=sunRotation({-0.35f,0.85f,0.4f});sunPose.updateMatrix();
-        ecs.addComponent(sun_,std::move(sunPose));
+        ecs.addComponent(sun_, TransformComponent{
+            .worldMatrix = Trs{.rotation = sunRotation({-0.35f,0.85f,0.4f})}.matrix()});
         LightComponent light;light.type=LightType::Directional;light.intensity=0;ecs.addComponent(sun_,std::move(light));
         time_=0;lightStep_=0;cameraSegment_=~0u;return;
     }
@@ -152,16 +153,16 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
         strip(-3,0.3f,false);strip(3,0.5f,true);
         panel_=mesh(ecs,plane_,{0,0.9f,-1.5f},{3.2f,1,0.9f},glm::angleAxis(pi*.5f,glm::vec3(1,0,0)),{0,0,0},0,1,{2.5f,2.5f,2.5f});
         sun_=ecs.createEntity();entities_.push_back(sun_);
-        TransformComponent sunPose;sunPose.rotation=sunRotation({-0.35f,0.85f,0.4f});sunPose.updateMatrix();
-        ecs.addComponent(sun_,std::move(sunPose));
+        ecs.addComponent(sun_, TransformComponent{
+            .worldMatrix = Trs{.rotation = sunRotation({-0.35f,0.85f,0.4f})}.matrix()});
         LightComponent light;light.type=LightType::Directional;light.intensity=0;ecs.addComponent(sun_,std::move(light));
         time_=0;lightStep_=0;cameraSegment_=~0u;return;
     }
     mesh(ecs,plane_,{0,0,0},{12,1,12},identity,{0.65f,0.65f,0.65f},0,0.8f);
     // Noise-free sun: local -Z is travel direction, exactly as extractLights.
     sun_=ecs.createEntity();entities_.push_back(sun_);
-    TransformComponent sunPose;sunPose.rotation=sunRotation({-0.35f,0.85f,0.4f});sunPose.updateMatrix();
-    ecs.addComponent(sun_,std::move(sunPose));
+    ecs.addComponent(sun_, TransformComponent{
+        .worldMatrix = Trs{.rotation = sunRotation({-0.35f,0.85f,0.4f})}.matrix()});
     LightComponent sunLight;sunLight.type=LightType::Directional;sunLight.intensity=12;sunLight.color={1,1,1};
     ecs.addComponent(sun_,std::move(sunLight));
     const glm::quat towardCamera=glm::angleAxis(pi*0.5f,glm::vec3(1,0,0));
@@ -195,9 +196,10 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
 }
 void ReflectionValidation::move(ECS& ecs,EntityID e,glm::vec3 p,glm::quat q) {
     if(e==INVALID_ENTITY)return;
-    const auto& old=std::as_const(ecs).getComponent<TransformComponent>(e);
-    if(old.position==p&&old.rotation==q)return;
-    auto& t=ecs.getComponent<TransformComponent>(e);t.position=p;t.rotation=q;t.updateMatrix();
+    Trs& pose=poses_.at(e);
+    if(pose.position==p&&pose.rotation==q)return;
+    pose.position=p;pose.rotation=q;
+    ecs.getComponent<TransformComponent>(e).worldMatrix=pose.matrix();
 }
 void ReflectionValidation::update(float dt,ECS& ecs) {
     if(!std::isfinite(dt)||dt<0)throw std::invalid_argument("Reflection fixture dt must be finite nonnegative");
@@ -210,8 +212,8 @@ void ReflectionValidation::update(float dt,ECS& ecs) {
     if(scenario_=="moving-light") {
         const float phase=float(std::fmod(time_,ScriptPeriodSeconds));
         move(ecs,panel_,{1.0f+0.7f*std::sin(phase),1.3f,8.4f},identity);
-        auto& sunPose=ecs.getComponent<TransformComponent>(sun_);
-        sunPose.rotation=sunRotation({-0.35f+0.3f*std::sin(phase*0.6f),0.85f,0.4f});sunPose.updateMatrix();
+        ecs.getComponent<TransformComponent>(sun_).worldMatrix=
+            Trs{.rotation=sunRotation({-0.35f+0.3f*std::sin(phase*0.6f),0.85f,0.4f})}.matrix();
         const u32 step=u32(time_/LightStepSeconds)%4u;
         if(step!=lightStep_) {
             auto& m=ecs.getComponent<MaterialComponent>(panel_);
@@ -226,7 +228,7 @@ void ReflectionValidation::update(float dt,ECS& ecs) {
     }
 }
 void ReflectionValidation::teardown(ECS& ecs,GpuScene&) {
-    for(auto e:entities_)ecs.destroyEntity(e);entities_.clear();roughness_.clear();
+    for(auto e:entities_)ecs.destroyEntity(e);entities_.clear();roughness_.clear();poses_.clear();
     panel_=mirror_=sun_=occluder_=INVALID_ENTITY;plane_=cube_=sphere_=~0u;time_=0;positiveUpdates_=0;cameraSegment_=~0u;
 }
 CameraSetup ReflectionValidation::getDefaultCamera()const {

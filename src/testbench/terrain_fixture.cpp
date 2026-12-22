@@ -571,9 +571,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
 
     const EntityID e = ecs.createEntity();
     entities_.push_back(e);
-    TransformComponent transform;
-    transform.updateMatrix();
-    ecs.addComponent(e, std::move(transform));
+    ecs.addComponent(e, TransformComponent{});
     MeshInstanceComponent instance;
     instance.meshHandle = handle;
     instance.materialIndex = 0;
@@ -589,11 +587,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             const u32 h = scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
             const EntityID id = ecs.createEntity();
             entities_.push_back(id);
-            TransformComponent t;
-            t.position = position;
-            t.rotation = rotation;
-            t.updateMatrix();
-            ecs.addComponent(id, std::move(t));
+            ecs.addComponent(id, TransformComponent{.worldMatrix = Trs{position, rotation}.matrix()});
             MeshInstanceComponent mi;
             mi.meshHandle = h;
             mi.materialIndex = 0;
@@ -613,10 +607,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
     if (glm::dot(sun, sun) > 0.0f) {
         const EntityID light = ecs.createEntity();
         entities_.push_back(light);
-        TransformComponent lt;
-        lt.rotation = orientLight(sun);
-        lt.updateMatrix();
-        ecs.addComponent(light, std::move(lt));
+        ecs.addComponent(light, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(sun)}.matrix()});
         LightComponent component;
         component.type = LightType::Directional;
         component.color = glm::vec3(1.0f);

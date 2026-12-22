@@ -26,7 +26,7 @@ struct Rng {
     u32   u(u32 n) { return static_cast<u32>(g() % n); }
 };
 
-// TRS -> mat4 like TransformComponent::updateMatrix; ~30% non-uniform scale,
+// TRS -> mat4 like Trs::matrix(); ~30% non-uniform scale,
 // ~15% mirrored.
 glm::mat4 randomTrs(Rng& r) {
     glm::quat q{r.f(-1, 1), r.f(-1, 1), r.f(-1, 1), r.f(-1, 1)};
