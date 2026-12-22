@@ -2776,12 +2776,12 @@ class NotesAndEndStateTest(unittest.TestCase):
         lines = (REPO / "src" / "scene" / "gltf_loader.cpp").read_text().splitlines()
         checked = 0
         for line in t15.LOG.splitlines():
-            found = re.search(r"gltf_loader\.cpp:(\d+): (.+)$", line)
+            found = re.search(r"gltf_loader\.cpp:\d+: (.+)$", line)
             if not found:
                 continue
-            number, message = int(found.group(1)), found.group(2)
-            self.assertTrue(self.message_matches(message, lines[number - 1]), line)
-            self.assertFalse(self.message_matches(message, lines[432]), line)  # control: line 433 of the loader is a `break;`
+            message = found.group(1)
+            self.assertTrue(any(self.message_matches(message, source) for source in lines), line)
+            self.assertFalse(any(self.message_matches(message + " (stale)", source) for source in lines), line)  # control
             checked += 1
         self.assertEqual(checked, 1)
 

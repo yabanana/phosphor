@@ -632,3 +632,60 @@ TEST_CASE("glTF loader: each material is parsed once, however many primitives us
     CHECK(scene.materials().size() == 1);
     CHECK(loader.materialParseCount() == 1);
 }
+
+namespace {
+using nlohmann::json;
+
+// The quad with NORMAL and TANGENT as well: nothing is generated, so the loaded vertices keep the file's order.
+struct FullQuad {
+    json model = json::parse(quadWithoutNormalsOrTangents());
+    std::vector<unsigned char> bytes = quadBytes();
+    json& attributes() { return model["meshes"][0]["primitives"][0]["attributes"]; }
+
+    FullQuad() {
+        attributes()["NORMAL"]  = add<float>({0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1}, 5126, "VEC3", 4);
+        attributes()["TANGENT"] = add<float>({1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1}, 5126, "VEC4", 4);
+    }
+    // Appends a buffer view and an accessor over `values`; returns the accessor index.
+    template <typename T>
+    size_t add(const std::vector<T>& values, int componentType, const char* type, size_t count) {
+        const size_t at = bytes.size();
+        append(bytes, values);
+        model["buffers"][0] = {{"byteLength", bytes.size()}, {"uri", "data:application/octet-stream;base64," + base64(bytes)}};
+        model["bufferViews"].push_back({{"buffer", 0}, {"byteOffset", at}, {"byteLength", bytes.size() - at}});
+        model["accessors"].push_back({{"bufferView", model["bufferViews"].size() - 1}, {"componentType", componentType},
+                                      {"count", count}, {"type", type}});
+        return model["accessors"].size() - 1;
+    }
+};
+} // namespace
+
+TEST_CASE("rf.11.uv_normalised") {
+    FullQuad quad;
+    SUBCASE("unsigned short") {
+        quad.attributes()["TEXCOORD_0"] = quad.add<u16>({0, 65535, 65535, 65535, 65535, 0, 0, 0}, 5123, "VEC2", 4);
+    }
+    SUBCASE("unsigned byte") {
+        quad.attributes()["TEXCOORD_0"] = quad.add<u8>({0, 255, 255, 255, 255, 0, 0, 0}, 5121, "VEC2", 4);
+    }
+    quad.model["accessors"].back()["normalized"] = true;
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_uv_normalised.gltf"));
+    REQUIRE(scene.vertices().size() == 4);
+    const float expected[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    for (size_t i = 0; i < 4; ++i) {
+        CHECK(scene.vertices()[i].u == expected[i][0]);
+        CHECK(scene.vertices()[i].v == expected[i][1]);
+    }
+}
+
+TEST_CASE("rf.11.uv_float_unchanged") {
+    FullQuad quad;
+    const std::vector<float> uvs = {0.1f, 0.7f, -2.5f, 1e-7f, 3.25f, 0.3f, 1.0f / 3.0f, 0.9f};
+    quad.attributes()["TEXCOORD_0"] = quad.add(uvs, 5126, "VEC2", 4);
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_uv_float.gltf"));
+    REQUIRE(scene.vertices().size() == 4);
+    for (size_t i = 0; i < 4; ++i) CHECK(std::memcmp(&scene.vertices()[i].u, &uvs[2 * i], 2 * sizeof(float)) == 0);
+}
+

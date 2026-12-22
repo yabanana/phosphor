@@ -25,12 +25,118 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <optional>
 
 namespace phosphor {
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+struct AccessorView {
+    const tinygltf::Accessor& accessor;
+    const u8* data; // first element
+    size_t stride;
+};
+
+/// The accessor and where its elements are, once all of them are known to lie inside their buffer.
+static std::optional<AccessorView> viewAccessor(const tinygltf::Model& model, int index, std::string& problem) {
+    if (index < 0 || static_cast<size_t>(index) >= model.accessors.size()) {
+        problem = "accessor index out of range";
+        return std::nullopt;
+    }
+    const auto& accessor = model.accessors[static_cast<size_t>(index)];
+    const int componentSize = tinygltf::GetComponentSizeInBytes(static_cast<u32>(accessor.componentType));
+    const int components = tinygltf::GetNumComponentsInType(static_cast<u32>(accessor.type));
+    if (componentSize <= 0 || components <= 0) {
+        problem = "unknown accessor type";
+        return std::nullopt;
+    }
+    if (accessor.sparse.isSparse) {
+        problem = "sparse accessor not supported";
+        return std::nullopt;
+    }
+    if (accessor.bufferView < 0 || static_cast<size_t>(accessor.bufferView) >= model.bufferViews.size()) {
+        problem = "no buffer view";
+        return std::nullopt;
+    }
+    const auto& view = model.bufferViews[static_cast<size_t>(accessor.bufferView)];
+    if (view.buffer < 0 || static_cast<size_t>(view.buffer) >= model.buffers.size()) {
+        problem = "buffer view without a buffer";
+        return std::nullopt;
+    }
+    const auto& bytes = model.buffers[static_cast<size_t>(view.buffer)].data;
+    const size_t element = static_cast<size_t>(componentSize) * static_cast<size_t>(components);
+    const size_t stride = view.byteStride ? view.byteStride : element;
+    // Subtractions and a division, so that no value from the file can wrap the arithmetic.
+    const size_t size = bytes.size();
+    if (accessor.count == 0 || view.byteOffset > size || accessor.byteOffset > size - view.byteOffset ||
+        element > size - view.byteOffset - accessor.byteOffset ||
+        accessor.count - 1 > (size - view.byteOffset - accessor.byteOffset - element) / stride) {
+        problem = "empty or reading outside its buffer";
+        return std::nullopt;
+    }
+    return AccessorView{accessor, bytes.data() + view.byteOffset + accessor.byteOffset, stride};
+}
+
+/// Whether an attribute may be stored as normalised unsigned byte or short besides float.
+enum class Integers { Refused, Normalised };
+
+/// One `Vec` per element.  An element may have fewer components, down to `minComponents`; the missing ones are 1
+/// (the alpha of a VEC3 colour).  Empty, with the reason, when the accessor cannot be read that way.
+template <typename Vec>
+static std::vector<Vec> readFloats(const tinygltf::Model& model, int accessorIdx, Integers integers,
+                                   std::string& problem, int minComponents = Vec::length()) {
+    const auto view = viewAccessor(model, accessorIdx, problem);
+    if (!view) return {};
+    const int components = view->accessor.type; // the tinygltf codes of VEC2..VEC4 are their component counts
+    if (components < minComponents || components > Vec::length()) {
+        problem = "wrong accessor type";
+        return {};
+    }
+    const int type = view->accessor.componentType;
+    const bool isFloat = type == TINYGLTF_COMPONENT_TYPE_FLOAT;
+    const bool isNormalised = view->accessor.normalized && (type == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE ||
+                                                            type == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT);
+    if (!isFloat && !(integers == Integers::Normalised && isNormalised)) {
+        problem = integers == Integers::Normalised ? "components must be float or normalised unsigned byte / short"
+                                                   : "components must be float";
+        return {};
+    }
+    const size_t size = type == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE ? 1 : 2;
+    const float maximum = size == 1 ? 255.0f : 65535.0f;
+    std::vector<Vec> out(view->accessor.count, Vec(1.0f));
+    for (size_t i = 0; i < out.size(); ++i) {
+        const u8* at = view->data + i * view->stride;
+        if (isFloat) {
+            std::memcpy(&out[i], at, static_cast<size_t>(components) * sizeof(float));
+            continue;
+        }
+        for (int c = 0; c < components; ++c) {
+            u16 value = 0; // glTF and the host are little-endian: a single byte lands in the low half
+            std::memcpy(&value, at + static_cast<size_t>(c) * size, size);
+            out[i][c] = static_cast<float>(value) / maximum;
+        }
+    }
+    return out;
+}
+
+/// An optional vertex stream: empty when the attribute is absent and, with a warning, when it cannot be used.
+template <typename Vec>
+static std::vector<Vec> readOptional(const tinygltf::Model& model, const tinygltf::Mesh& mesh,
+                                     const tinygltf::Primitive& primitive, const std::string& name, u32 vertexCount,
+                                     Integers integers, int minComponents = Vec::length()) {
+    const auto attribute = primitive.attributes.find(name);
+    if (attribute == primitive.attributes.end()) return {};
+    std::string problem;
+    auto values = readFloats<Vec>(model, attribute->second, integers, problem, minComponents);
+    if (problem.empty() && values.size() != vertexCount) problem = "vertex count differs from POSITION";
+    if (!problem.empty()) {
+        LOG_WARN("Mesh '%s': %s ignored (%s)", mesh.name.c_str(), name.c_str(), problem.c_str());
+        return {};
+    }
+    return values;
+}
 
 /// Read a typed accessor into a contiguous vector.
 template <typename T>
@@ -371,10 +477,8 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
         hasTangents = geom.tangents.size() == vertexCount;
     }
     // UVs (optional)
-    if (auto it = prim.attributes.find("TEXCOORD_0"); it != prim.attributes.end()) {
-        geom.uvs = readAccessor<glm::vec2>(model, it->second);
-        hasUVs = geom.uvs.size() == vertexCount;
-    }
+    geom.uvs = readOptional<glm::vec2>(model, mesh, prim, "TEXCOORD_0", vertexCount, Integers::Normalised);
+    hasUVs = !geom.uvs.empty();
     if (!hasUVs) geom.uvs.assign(vertexCount, glm::vec2{0.0f});
     // COLOR_0 (F15 closure): base colour = factor x texture x COLOR_0.  Only COLOR_0 exists in the engine (COLOR_1... are ignored, like extra UV sets).
     if (auto it = prim.attributes.find("COLOR_0"); it != prim.attributes.end()) {
@@ -395,12 +499,10 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
         const auto analysis = analyzeTextureTransforms(parsedMaterial(model, prim.material).description);
         if (analysis.status != TextureTransformStatus::Unsupported && analysis.uvSet != 0) {
             const std::string name = "TEXCOORD_" + std::to_string(analysis.uvSet);
-            if (auto it = prim.attributes.find(name); it != prim.attributes.end()) {
-                auto set = readAccessor<glm::vec2>(model, it->second);
-                if (set.size() == vertexCount) {
-                    geom.uvs = std::move(set);
-                    hasUVs   = true;
-                }
+            auto set = readOptional<glm::vec2>(model, mesh, prim, name, vertexCount, Integers::Normalised);
+            if (!set.empty()) {
+                geom.uvs = std::move(set);
+                hasUVs   = true;
             }
         }
         if (hasUVs && analysis.status == TextureTransformStatus::Uniform) {
