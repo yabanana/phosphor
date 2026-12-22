@@ -61,7 +61,7 @@ The history length of a specular pixel equals the weight its history really has,
 - One rule in the new shared header `src/renderer/denoise_math.h`: on a non-stationary frame `length = min(frames, ceil(1 / baseAlpha))`. With the defaults the cap is 13 in motion and 7 after a soft change.
 - `ceil`, not rounding: 1/0.08 is 12.5, a rounding tie that C++ and MSL could settle differently.
 - The rule applies to all signals. DI, GI and AO are never stationary, so for them only the stored length changes in steady motion.
-- `src/renderer/view_change_tracker.h`: `observe(view, epoch, viewProjection, reset)` returns `{softChange, sameCamera, reset}` from one entry per view. The first call for a view reports a change. A counter of resets, compared per view, delivers each reset once to every view.
+- `src/renderer/view_change_tracker.h`: `observe(view, epoch, viewProjection, reset)` returns `{softChange, sameCamera, reset}` from one entry per view. The first call for a view reports a change and a reset. A counter of resets, compared per view, delivers each reset once to every view.
 - `ReflectionPasses` hands the observed reset to the denoiser in its copy of the frame. The engine does not change.
 - **Declared behaviour change:** the moving frames right after a soft change use 1/8, 1/9 … down to 0.08 instead of 0.08 at once. They follow the new light faster and are briefly noisier. With several views, an explicit reset now restarts every view.
 

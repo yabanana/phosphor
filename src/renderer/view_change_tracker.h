@@ -18,7 +18,7 @@ class ViewChangeTracker {
         std::optional<Seen> &seen = views_.at(view);
         const Change change{!seen || seen->epoch != epoch,
                             seen && std::memcmp(seen->viewProjection.data(), viewProjection, sizeof(viewProjection)) == 0,
-                            resets_ != (seen ? seen->resets : 0)};
+                            !seen || seen->resets != resets_};
         seen = Seen{epoch, resets_, std::to_array(viewProjection)};
         return change;
     }

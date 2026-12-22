@@ -322,7 +322,7 @@ TEST_CASE("rf.25.every-view-sees-a-reset"){
     const float camera[16]={};
     for(u32 views=2;views<=HistoryRegistry::MaxViews;++views){
         ViewChangeTracker tracker;
-        for(u32 view=0;view<views;++view)CHECK_FALSE(tracker.observe(view,0,camera,false).reset);
+        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,camera,false).reset);
         // The reset is raised on the frame that draws view 0 only.
         for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,camera,view==0).reset);
         for(u32 view=0;view<views;++view)CHECK_FALSE(tracker.observe(view,0,camera,false).reset);
