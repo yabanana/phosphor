@@ -25,8 +25,7 @@ inline bool giCacheSame(GPURadianceCacheEntry a,GPURadianceCacheEntry b) {
 }
 inline bool giCacheCurrent(GPURadianceCacheEntry e,constant GPUProbeGridParams& p) {
     return !p.reset && e.state==1u && e.samples>0u && e.generation==p.cacheGeneration &&
-        e.geometryRevision==p.geometryRevision && e.lightRevision==p.lightRevision &&
-        e.materialRevision==p.materialRevision && p.frameIndex-e.lastFrame<=p.cacheMaxAge;
+        p.frameIndex-e.lastFrame<=p.cacheMaxAge;
 }
 inline bool giCacheLookup(float3 point,float3 normal,constant GPUProbeGridParams& p,
                           const device GPURadianceCacheEntry* cache,thread float3& L) {

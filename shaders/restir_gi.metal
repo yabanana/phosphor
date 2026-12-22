@@ -2,7 +2,7 @@
 
 // Diffuse-only area-measure reconnection. Initial q_A = q_omega*cos_y/r^2.
 // t(y) = luminance(L_y * cos_x*cos_y/(pi*r^2)); output irradiance=pi*f_A*W.
-// Moving/transformed secondary geometry is rejected by global revisions and
+// Moving/transformed secondary geometry is rejected by the history reset and
 // instance generations. Area->area reconnection J=1 for fixed world surfaces.
 // Basic reuse uses bounded M normalization and is EXPLICITLY BIASED when source
 // visibility supports differ. Fresh-only mode is independent cosine-path RIS.
@@ -28,8 +28,7 @@ inline bool giReusable(GPUGiReservoir r,constant GPUProbeGridParams& p,const dev
     bool proposal=!p.reset && isfinite(r.W)&&isfinite(r.weightSum)&&isfinite(r.target) &&
         r.W>=0.0f&&r.weightSum>=0.0f&&r.target>=0.0f &&
         (r.flags&(GI_SAMPLE_VALID|GI_PROPOSAL_VALID)) && r.M &&
-        r.geometryRevision==p.geometryRevision && r.lightRevision==p.lightRevision &&
-        r.materialRevision==p.materialRevision && r.viewRevision==p.viewRevision;
+        r.viewRevision==p.viewRevision;
     if(!proposal)return false;
     if(!(r.flags&GI_SAMPLE_VALID))return r.W==0.0f; // No selected secondary to validate/dereference.
     if(r.slot==GI_SLOT_ESCAPED)return true; // an escaped (environment) sample references no geometry; its endpoint stays a direction at maxDistance
@@ -127,7 +126,7 @@ kernel void gi_candidates(instance_acceleration_structure as [[buffer(0)]],
     r.proposalArea=r.proposalSolidAngle*proposalCosY/max(proposalDistance*proposalDistance,1e-12f);r.sourceProposalArea=r.proposalArea;
     r.target=diLuminance(giAreaIntegrand(point.xyz,n,r));
     r.weightSum=r.proposalArea>0.0f?r.target/r.proposalArea:0.0f;
-    r.geometryRevision=p.geometryRevision;r.lightRevision=p.lightRevision;r.materialRevision=p.materialRevision;r.viewRevision=p.viewRevision;
+    r.viewRevision=p.viewRevision;
     giReservoirFinalize(r);candidates[index]=r;
 }
 

@@ -49,8 +49,6 @@ kernel void ddgi_trace(instance_acceleration_structure as [[buffer(0)]],
             candidate.proposalSolidAngle=1.0f/(4.0f*M_PI_F);
             candidate.proposalArea=candidate.proposalSolidAngle*max(0.0f,dot(normal,-direction))/max(hit.t*hit.t,1e-12f);
             candidate.flags=GI_SAMPLE_VALID;candidate.slot=hit.slot;candidate.instanceGeneration=hit.generation;
-            candidate.geometryRevision=p.geometryRevision;candidate.lightRevision=p.lightRevision;
-            candidate.materialRevision=p.materialRevision;candidate.viewRevision=p.viewRevision;
         }
     }
     if(!all(isfinite(L))) {L=0.0f;candidate.flags=0u;}

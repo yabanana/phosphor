@@ -1159,9 +1159,8 @@ struct GPURadianceCacheEntry {
     u32 cellX, cellY, cellZ, normalBin;
     u32 generation, lastFrame, samples;
     float radiance[3]; u32 state;
-    u32 geometryRevision, lightRevision, materialRevision, pad;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 60, "GPURadianceCacheEntry layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 44, "GPURadianceCacheEntry layout");
 
 // F12 diffuse reconnection reservoir uses SECONDARY AREA measure. Fresnel/specular
 // paths are excluded explicitly. sourceProposalArea records the selected path's
@@ -1172,11 +1171,10 @@ struct GPUGiReservoir {
     float radiance[3], target;
     float sourcePosition[3], sourceProposalArea;
     float sourceNormal[3], W;
-    float weightSum; u32 M, padding, flags;
-    u32 slot, instanceGeneration, geometryRevision, lightRevision;
-    u32 materialRevision, viewRevision, pad[2];
+    float weightSum; u32 M, flags, slot;
+    u32 instanceGeneration, viewRevision;
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPUGiReservoir) == 128, "GPUGiReservoir layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPUGiReservoir) == 104, "GPUGiReservoir layout");
 
 struct GPUProbeTraceExtra {
     u32 sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed;

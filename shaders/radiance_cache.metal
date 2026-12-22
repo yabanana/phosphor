@@ -17,9 +17,7 @@ kernel void radiance_cache_update(constant GPUProbeGridParams& p [[buffer(0)]],
     uint begin=uint((ulong(p.frameIndex)*ulong(updateCount))%ulong(candidateCount));
     for(uint c=0;c<min(updateCount,candidateCount);++c) {
         GPUGiReservoir sample=candidates[(begin+c)%candidateCount];
-        if(!(sample.flags&GI_SAMPLE_VALID) || sample.slot==~0u ||
-            sample.geometryRevision!=p.geometryRevision || sample.lightRevision!=p.lightRevision ||
-            sample.materialRevision!=p.materialRevision) continue;
+        if(!(sample.flags&GI_SAMPLE_VALID) || sample.slot==~0u) continue;
         float3 point(sample.position[0],sample.position[1],sample.position[2]),normal(sample.normal[0],sample.normal[1],sample.normal[2]);
         float3 L(sample.radiance[0],sample.radiance[1],sample.radiance[2]);
         GPURadianceCacheEntry key;
@@ -31,8 +29,7 @@ kernel void radiance_cache_update(constant GPUProbeGridParams& p [[buffer(0)]],
             // Reset clears the storage before insert; newly written lanes of
             // this reset frame may still be compared and averaged.
             bool current=e.state==1u && e.samples && e.generation==p.cacheGeneration &&
-                e.geometryRevision==p.geometryRevision && e.lightRevision==p.lightRevision &&
-                e.materialRevision==p.materialRevision && p.frameIndex-e.lastFrame<=p.cacheMaxAge;
+                p.frameIndex-e.lastFrame<=p.cacheMaxAge;
             if(!current) {if(stale==~0u) stale=lane;continue;}
             if(giCacheSame(e,key)) {match=lane;break;}
             uint age=p.frameIndex-e.lastFrame;
@@ -48,7 +45,6 @@ kernel void radiance_cache_update(constant GPUProbeGridParams& p [[buffer(0)]],
             if(stale!=~0u) victim=stale;
             key.radiance[0]=L.x;key.radiance[1]=L.y;key.radiance[2]=L.z;
             key.generation=p.cacheGeneration;key.lastFrame=p.frameIndex;key.samples=1u;key.state=1u;
-            key.geometryRevision=p.geometryRevision;key.lightRevision=p.lightRevision;key.materialRevision=p.materialRevision;
             cache[victim]=key;
         }
     }

@@ -37,8 +37,7 @@ inline bool giCheckCurrentEpoch(GPURadianceCacheEntry e,constant GPUProbeGridPar
     // reset frames do not accept cache hits but their freshly written table must
     // still have a unique key layout, hence reset is intentionally absent here.
     return e.state==1u && e.samples>0u && e.generation==p.cacheGeneration &&
-        e.geometryRevision==p.geometryRevision && e.lightRevision==p.lightRevision &&
-        e.materialRevision==p.materialRevision && p.frameIndex-e.lastFrame<=p.cacheMaxAge;
+        p.frameIndex-e.lastFrame<=p.cacheMaxAge;
 }
 inline bool giCheckUnit(float3 n) {
     return all(isfinite(n)) && abs(dot(n,n)-1.0f)<=2e-3f;
@@ -101,8 +100,7 @@ kernel void gi_check_state(constant GPUProbeGridParams& p [[buffer(0)]],
             if(r.flags&GI_SAMPLE_VALID) {
                 bad=bad || r.M==0u || r.W<=0.0f || r.target<=0.0f || r.weightSum<=0.0f ||
                     r.proposalArea<=0.0f || r.sourceProposalArea<=0.0f || r.proposalSolidAngle<=0.0f ||
-                    r.geometryRevision!=p.geometryRevision || r.lightRevision!=p.lightRevision ||
-                    r.materialRevision!=p.materialRevision || r.viewRevision!=p.viewRevision ||
+                    r.viewRevision!=p.viewRevision ||
                     (r.slot!=~0u && r.slot>=p.slotCount) || // ~0u: an escaped sample (environment)
                     
                     !giCheckUnit(float3(r.normal[0],r.normal[1],r.normal[2])) ||
@@ -132,9 +130,7 @@ kernel void gi_check_state(constant GPUProbeGridParams& p [[buffer(0)]],
                 bad=bad || r.W!=0.0f;
             }
             if(r.flags&GI_PROPOSAL_VALID) {
-                bad=bad || r.M==0u || r.geometryRevision!=p.geometryRevision ||
-                    r.lightRevision!=p.lightRevision || r.materialRevision!=p.materialRevision ||
-                    r.viewRevision!=p.viewRevision ||
+                bad=bad || r.M==0u || r.viewRevision!=p.viewRevision ||
                     !giCheckUnit(float3(r.sourceNormal[0],r.sourceNormal[1],r.sourceNormal[2]));
             }
             if(bad) giCheckAdd(counters,6u);
@@ -192,7 +188,6 @@ kernel void gi_corrupt_state(constant GPUProbeGridParams& p [[buffer(0)]],
     if(q.corruption==GI_CORRUPT_CACHE && p.cacheCapacity>0u) {
         GPURadianceCacheEntry e{};
         e.state=1u;e.samples=1u;e.generation=p.cacheGeneration;e.lastFrame=p.frameIndex;
-        e.geometryRevision=p.geometryRevision;e.lightRevision=p.lightRevision;e.materialRevision=p.materialRevision;
         e.radiance[0]=e.radiance[1]=e.radiance[2]=1.0f;
         e.normalBin=256u; // Impossible oct16 key, not a validator's forced flag.
         cache[0]=e;
@@ -206,8 +201,7 @@ kernel void gi_corrupt_state(constant GPUProbeGridParams& p [[buffer(0)]],
         r.M=1u;r.target=1.0f;r.weightSum=1.0f;r.W=2.0f;
         r.flags=GI_SAMPLE_VALID;r.proposalSolidAngle=1.0f/M_PI_F;
         r.proposalArea=0.0f;r.sourceProposalArea=0.0f; // Positive contribution with no proposal support.
-        r.geometryRevision=p.geometryRevision;r.lightRevision=p.lightRevision;
-        r.materialRevision=p.materialRevision;r.viewRevision=p.viewRevision;
+        r.viewRevision=p.viewRevision;
         reservoirs[0]=r;
     }
 }
