@@ -150,13 +150,13 @@ void declareUse(PassBuilder& b, PassType type, TextureRef& t, Use use, u32& slot
     }
 }
 
-std::string describe(u32 importFlags, bool transient, const std::vector<Shape>& passes) {
+std::string describe(std::optional<u32> kind, const std::vector<Shape>& passes) {
     static constexpr const char* kUses[] = {"-", "read@vertex", "read@fragment", "read@dispatch", "write", "readwrite"};
-    std::string s = transient ? "transient" : (importFlags & ImportPerFrame) ? "per-frame" : "persistent";
+    std::string s = !kind ? "transient" : (*kind & ImportPerFrame) ? "per-frame" : "persistent";
     for (const Shape& p : passes) {
         s += p.type == PassType::Raster ? " | raster " : " | compute ";
         s += kUses[static_cast<int>(p.texture)];
-        s += std::string(" ") + kUses[static_cast<int>(p.next)];
+        if (p.next != Use::None) s += std::string(", next ") + kUses[static_cast<int>(p.next)];
     }
     return s;
 }
@@ -211,7 +211,7 @@ Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> er
                     std::erase_if(at.barriers, [&](const Barrier& b) { return b.scope == *erased; });
             }
             if (findHazards(threeFrames(g, c), swaps).empty()) continue;
-            if (counts.violating++ == 0) counts.first = describe(kind.value_or(0), !kind, passes);
+            if (counts.violating++ == 0) counts.first = describe(kind, passes);
         }
     }
     return counts;
@@ -226,6 +226,19 @@ TEST_CASE("rf.05.oracle_controls") {
     CHECK(today.violating == 20);
     CHECK(enumerate(3, false, BarrierScope::Queue).violating == 1273);
     CHECK(enumerate(3, false, BarrierScope::Encoder).violating == 320);
+}
+
+// The violations of today's planner: ticket 40 sets them to zero.
+TEST_CASE("rf.05.exhaustive") {
+    const Counts oneTexture = enumerate(4, false);
+    INFO(oneTexture.first);
+    CHECK(oneTexture.compiled == 15008);
+    CHECK(oneTexture.violating == 364);
+
+    const Counts swappedPair = enumerate(3, true);
+    INFO(swappedPair.first);
+    CHECK(swappedPair.compiled == 12167);
+    CHECK(swappedPair.violating == 4850);
 }
 
 // Hazards of today's planner: ticket 40 removes them.
