@@ -34,7 +34,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
+import decal_check as dc  # noqa: E402
 import f16_decal_shade as shade  # noqa: E402
 import f16_reference as ref  # noqa: E402
 
@@ -476,7 +476,7 @@ class KeyModuleCases(TempCase):
 # Engine forms the fake prints: the PIPELINES and EXIT lines (tools/f16_check.py fallback_draws / run_problems), the meshlet self-check summary
 # of a forced-overflow run (f16_check.overflow_problems), the report keys decals.* and meshlets.overflow_frames
 # (src/diagnostics/bench_report.cpp:252-260), hardware.effective_capabilities and, under the controls, the log lines of
-# src/app/engine_f16_decals.cpp:80 / :82.  The snapshot folder is copied by `--export-reference DIR` (tools/test_f16_decal_check.py).
+# src/app/engine_f16_decals.cpp:80 / :82.  The snapshot folder is copied by `--export-reference DIR` (tools/test_decal_check.py).
 PIPELINES = "PIPELINES requests 120 | hits 118 | fallbacks 0 (draws 0) | compiled 2\n"
 OVERFLOW_SUMMARY = "MESHLETS checks 128 | failures 128 | FAIL\n"
 LERP_LOG = "Decals: the guides kernel blends decal normals with the projector direction (--debug-decals-corrupt normal-lerp, ticket 40)"

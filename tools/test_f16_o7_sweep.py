@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 closure (rule O7): tests of tools/f16_o7_sweep.py.  No GPU process: the trace parser reads logs shaped on the engine form of
 src/platform/metal/gpu_memory.cpp (`GPU allocation N (frame F): ...`), the command adaptation is checked on the frozen commands of
-tools/f16_decal_check.py and tools/f16_clip_check.py, and the sweep enumerates the same rig tables the runner keys name."""
+tools/decal_check.py and tools/f16_clip_check.py, and the sweep enumerates the same rig tables the runner keys name."""
 import json
 import pathlib
 import sys

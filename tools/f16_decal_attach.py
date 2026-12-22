@@ -4,7 +4,7 @@ DEC-3 rows of ticket 41, plus the acceptance and path-matrix keys).
 
   uv run ... python -I tools/f16_decal_attach.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_decal_attach_check.sh)
 
-One run list per rig (RIGS below; scene, signal, frame, extras per run), executed through dc.execute_run (tools/f16_decal_check.py, the
+One run list per rig (RIGS below; scene, signal, frame, extras per run), executed through dc.execute_run (tools/decal_check.py, the
 runner, the readers and the validity rules are REUSED).  Judges (every 0-ULP gate is bit for bit: `bit_differs(...)[roi].sum() != 0` when
 the limit is 0, else `ulp_distance(...)[roi].max() > limit`):
   attach            DEC-8: the post pixels that lie inside the decal box (reference `foreign`, minus the band) of the attached, hier and mirrored
@@ -35,7 +35,7 @@ import numpy as np
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
+import decal_check as dc  # noqa: E402
 import f16_reference  # noqa: E402
 
 USAGE = "usage: f16_decal_attach.py BINARY OUTDIR RIG [--control NAME]"

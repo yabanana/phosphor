@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F16 closure (rule O7): GPU allocations of the decal capture rigs and the temporal decal clips, per frame, before and after the engine fix.
 
-Every run of a rig of tools/f16_decal_check.py, f16_decal_texture.py, f16_decal_shade.py, f16_decal_attach.py and f16_decal_overflow.py (by default
+Every run of a rig of tools/decal_check.py, f16_decal_texture.py, f16_decal_shade.py, f16_decal_attach.py and f16_decal_overflow.py (by default
 the first run of each rig: one run per runner key; --all-runs for every distinct one) and every case of the decal clip group of
 tools/f16_clip_check.py (plus its unlit-temporal and attached cases) goes through the renderer once, on the binary under test, with
 PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 (src/platform/metal/gpu_memory.cpp: every counted allocation, with the frame it happens in).  The report's
@@ -25,9 +25,9 @@ The sha256 of every capture file is recorded, so two sweeps (the phase binary an
   f16_o7_sweep.sh BINARY OUTDIR [--mode frozen|warmed|twin] [--window N] [--validate] [--ticket T ...] [--only SUBSTRING|@NAME ...] [--exclude SUBSTRING ...] [--all-runs] [--warmup W] [--list]
   f16_o7_sweep.sh --compare A/results.json B/results.json
 
-Tickets: 38b1 and 38b2 (tools/f16_decal_check.py rigs), 38c (overflow), 39 (texture), 40 (shade), 41 (attach), 42 (the clips).
+Tickets: 38b1 and 38b2 (tools/decal_check.py rigs), 38c (overflow), 39 (texture), 40 (shade), 41 (attach), 42 (the clips).
 Exit 0 when every run exited 0 and the checks of the mode hold (warmed and twin: gpu_allocations == 0; validate: 0 unmatched messages), 1 when one fails.
-Run through tools/f16_o7_sweep.sh (numpy comes from the offline uv cache: f16_decal_check imports it).  One renderer process at a time, inside
+Run through tools/f16_o7_sweep.sh (numpy comes from the offline uv cache: decal_check imports it).  One renderer process at a time, inside
 the caller's GPU lock.
 """
 import argparse
@@ -45,7 +45,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import f16_check  # noqa: E402
 import f16_clip_check  # noqa: E402
-import f16_decal_check  # noqa: E402
+import decal_check  # noqa: E402
 
 WARMUP = 8
 TRACE = re.compile(r"GPU allocation (\d+)(?: \(frame (\d+)\))?: (.*)$")  # binaries before the frame index print no frame: -1
@@ -60,7 +60,7 @@ def slug(text):
 def _rig_runs(spec):
     """(Run, mode) of every run of a rig spec: a run is a Run (the rig's `mode`) or a (Run, mode) pair (the texture, shade and attach modules)."""
     for entry in spec["runs"]:
-        if isinstance(entry, f16_decal_check.Run):
+        if isinstance(entry, decal_check.Run):
             yield entry, spec.get("modes", {}).get(entry.name, spec["mode"])
         else:
             yield entry
@@ -83,14 +83,14 @@ def _overflow_rigs():
 
 
 def rig_configs(binary, folder):
-    """One entry per distinct run (scene, mode, signal, frame, extras, env) of every rig of tools/f16_decal_check.py, f16_decal_texture.py,
+    """One entry per distinct run (scene, mode, signal, frame, extras, env) of every rig of tools/decal_check.py, f16_decal_texture.py,
     f16_decal_shade.py, f16_decal_attach.py and f16_decal_overflow.py: {name, command, env, folder, family, rig, first}; `first` marks the
     first run of its rig (the default selection: one run per runner key)."""
     import f16_decal_attach
     import f16_decal_shade
     import f16_decal_texture
 
-    families = (("dc", f16_decal_check.RIGS), ("tex", f16_decal_texture.RIGS), ("shade", f16_decal_shade.RIGS),
+    families = (("dc", decal_check.RIGS), ("tex", f16_decal_texture.RIGS), ("shade", f16_decal_shade.RIGS),
                 ("attach", f16_decal_attach.RIGS), ("ovf", _overflow_rigs()))
     out = []
     for family, rigs in families:
@@ -103,7 +103,7 @@ def rig_configs(binary, folder):
                 seen.add(key)
                 name = slug(f"rig.{family}.{rig}.{run.name}")
                 run_folder = pathlib.Path(folder) / name
-                command = f16_decal_check.build_command(binary, run_folder, run, mode, False)
+                command = decal_check.build_command(binary, run_folder, run, mode, False)
                 out.append({"name": name, "command": command, "env": dict(run.env), "folder": run_folder, "family": family, "rig": rig,
                             "first": len(seen) == 1})
     return out

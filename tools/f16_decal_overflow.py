@@ -43,11 +43,11 @@ import numpy as np
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
+import decal_check as dc  # noqa: E402
 import f16_reference  # noqa: E402
 
 USAGE = "usage: f16_decal_overflow.py BINARY OUTDIR RIG [--control NAME]"
-BUDGET_SECONDS = dc.BUDGET_SECONDS  # 270 s (tools/f16_decal_check.py:58), below the runner's default --timeout 300 (tools/f16_check.py:747): R3
+BUDGET_SECONDS = dc.BUDGET_SECONDS  # 270 s (tools/decal_check.py), below the runner's default --timeout 300 (tools/f16_check.py:747): R3
 # ticket 38c control: src/core/launch_options_f16.cpp:358 (refused only with --decals off, :376)
 NO_OVERFLOW = ("--debug-decals-corrupt", "no-overflow")
 ASYNC = ("--debug-async-compute",)

@@ -4,7 +4,7 @@ path-matrix acceptance keys.
 
   uv run ... python -I tools/f16_decal_texture.py BINARY OUTDIR RIG [--control NAME]     (through tools/f16_decal_texture_check.sh)
 
-The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock.  It REUSES tools/f16_decal_check.py (`dc`): the run
+The runner (tools/f16_check.py, kind `script`) starts it while it holds the GPU lock.  It REUSES tools/decal_check.py (`dc`): the run
 executor and its validity rules (EXIT line, return code, fallback draws, decals.count_last 4 in the textured family and 1 in the 1x1 rigs,
 no deferred frames), the readers and the pair comparisons.  Every run captures frame 127; `G-*` runs are the plain scene.
 Rigs (RIGS below; each a list of (run, mode)):
@@ -45,7 +45,7 @@ import numpy as np
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool, table_plan  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
+import decal_check as dc  # noqa: E402
 import f16_reference  # noqa: E402
 
 USAGE = "usage: f16_decal_texture.py BINARY OUTDIR RIG [--control NAME]"

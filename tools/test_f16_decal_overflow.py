@@ -30,7 +30,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
+import decal_check as dc  # noqa: E402
 import f16_decal_overflow as overflow  # noqa: E402
 import f16_reference  # noqa: E402
 

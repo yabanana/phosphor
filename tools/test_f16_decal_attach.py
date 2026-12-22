@@ -35,7 +35,7 @@ import numpy as np  # noqa: E402
 import capture_run  # noqa: E402
 import f16_check  # noqa: E402
 import f16_decal_attach as attach  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
+import decal_check as dc  # noqa: E402
 import f16_reference as ref  # noqa: E402
 
 # --- literals typed from the brief and from ticket 41 -------------------------------------------------------------------------------
@@ -377,7 +377,7 @@ class ReferenceCases(unittest.TestCase):
         np.testing.assert_array_equal(np.asarray(self.away["plane"]), np.asarray(self.attached["plane"]))
 
 
-# --- the shared edit of tools/f16_decal_check.py (item 2 (a)) -----------------------------------------------------------------------------
+# --- the shared edit of tools/decal_check.py (item 2 (a)) -----------------------------------------------------------------------------
 PIPELINES = "PIPELINES requests 120 | hits 118 | fallbacks 0 (draws 0) | compiled 2\n"
 CHECK_PASS = "DECALS check frame {frame} | PASS missing 0 outside-band 0 band 12 counter 40 nonzero 40"
 CHECK_FAIL = "DECALS check frame {frame} | FAIL missing 3 outside-band 0 band 12 counter 40 nonzero 40"

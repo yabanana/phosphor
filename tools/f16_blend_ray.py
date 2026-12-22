@@ -61,12 +61,12 @@ from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool  # noqa: E40
 import f12_reference  # noqa: E402
 import f15_check  # noqa: E402
 import f16_check  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
+import decal_check as dc  # noqa: E402
 import gpu_lock  # noqa: E402
 
 USAGE = "usage: f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]"
-BUDGET_SECONDS = dc.BUDGET_SECONDS  # 270 s (tools/f16_decal_check.py:58), below the runner's default --timeout 300 (tools/f16_check.py:747)
-RUN_TIMEOUT_SECONDS = dc.RUN_TIMEOUT_SECONDS  # tools/f16_decal_check.py:59
+BUDGET_SECONDS = dc.BUDGET_SECONDS  # 270 s (tools/decal_check.py), below the runner's default --timeout 300 (tools/f16_check.py:747)
+RUN_TIMEOUT_SECONDS = dc.RUN_TIMEOUT_SECONDS  # tools/decal_check.py
 # The launcher forms tests/test_rt_blend.cpp:576-581 (coverageCommand) and :585-597 (ghostCommand and its three modes) accept.
 COVERAGE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt on --shadows rt "
             "--lighting legacy --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 128 --warmup 0 "

@@ -34,7 +34,7 @@ sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
 import f16_check  # noqa: E402
-import f16_decal_check as dc  # noqa: E402
+import decal_check as dc  # noqa: E402
 import f16_decal_overflow as overflow  # noqa: E402
 import f16_decal_texture as tex  # noqa: E402
 import f16_reference as ref  # noqa: E402
@@ -485,7 +485,7 @@ class KeyModuleCases(TempCase):
 # --- P8 end to end through the fake renderer ------------------------------------------------------------------------------------------
 # Engine forms the fake prints: the PIPELINES line and EXIT line (tools/f16_check.py fallback_draws / run_problems), the report keys decals.*
 # (src/diagnostics/bench_report.cpp:252-260), rendering.mip_bias_last (:416), hardware.effective_capabilities, and under the control the log line
-# of src/app/engine_f16_decals.cpp:71.  The snapshot folder is copied by `--export-reference DIR` (tools/test_f16_decal_check.py:284-307).
+# of src/app/engine_f16_decals.cpp:71.  The snapshot folder is copied by `--export-reference DIR` (tools/test_decal_check.py).
 PIPELINES = "PIPELINES requests 120 | hits 118 | fallbacks 0 (draws 0) | compiled 2\n"
 QUAD_TEXT = "Decals: the guides kernel applies decals with 2x2-quad UV differences (--debug-decals-corrupt quad-derivatives, ticket 39)"
 FAKE_RENDERER = """#!/bin/sh

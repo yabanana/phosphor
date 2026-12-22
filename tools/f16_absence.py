@@ -44,7 +44,7 @@ REPO = HERE.parent
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 USAGE = ("usage: f16_absence.py BINARY OUTDIR RIG [--control NAME]\n"
          "       f16_absence.py --f13-f14 NEW_DIR BASE_DIR OUTDIR")
-BUDGET_SECONDS = 270  # below the runner's 300 s (tools/f16_decal_check.py:58-59)
+BUDGET_SECONDS = 270  # below the runner's 300 s
 RUN_TIMEOUT_SECONDS = 120
 TINY_QUAD_MEMORY_BYTES = 20 * 1024 * 1024  # decision 13, the `tiny-quad` row (not an id of tools/f16_thresholds.json)
 CAPTURE_FRAME = "127"  # FRAMES - 1 of tools/f15_check.py (FRAMES = 128), the frame capture_command captures
