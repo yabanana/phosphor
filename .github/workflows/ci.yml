@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: [main, 'claude/**', 'phase/**']
   pull_request:
   workflow_dispatch:
 
@@ -46,6 +46,25 @@ jobs:
 
       - name: Metal host code syntax check (metal-cpp + SDK stubs)
         run: cmake --build build --target metal_syntax_check
+
+  core-linux-sanitizers:
+    name: Unit tests with ASan + UBSan (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DPHOSPHOR_BUILD_APP=OFF -DPHOSPHOR_SANITIZE=ON
+
+      - name: Build unit tests
+        run: cmake --build build --target phosphor_tests
+
+      - name: Unit tests
+        # The instrumented run is several times slower than CTest's 1500 s default allows for.
+        run: ctest --test-dir build -R '^phosphor_tests$' --output-on-failure --no-tests=error --timeout 3600
 
   app-macos:
     name: Metal 4 app (macOS, compile only)
