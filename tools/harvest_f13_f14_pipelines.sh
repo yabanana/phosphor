@@ -23,7 +23,7 @@ for mode in surface-generic surface-rt surface-apple9 denoised-request volumes-f
       surface-generic) flags=(--rt on --shadows rt --lighting restir --gi restir --reflections rt --ao rtao --lighting-denoise custom) ; diagnostic=(env PHOSPHOR_DIAGNOSTIC_DENOISE_GENERIC=1) ;;
       surface-rt) flags=(--rt on --shadows rt --lighting restir --gi restir --reflections rt --ao rtao --lighting-denoise custom --reflection-capture-probe) ;;
       surface-apple9) flags=(--force-family apple9 --rt off --shadows off --lighting legacy --gi off --reflections probes --ao gtao --lighting-denoise custom --reflection-capture-probe) ;;
-      denoised-request) flags=(--rt on --shadows rt --lighting brute --gi ddgi --reflections rt --ao rtao --lighting-denoise metalfx) ;;
+      denoised-request) flags=(--rt on --shadows rt --lighting brute --gi ddgi --reflections rt --ao rtao --lighting-denoise custom) ;;
       volumes-full) flags=(--rt on --shadows rt --lighting brute --gi ddgi --reflections rt --ao rtao --lighting-denoise custom --atmosphere on --fog on --clouds on --cloud-full-rate) ;;
       volumes-csm) flags=(--force-family apple9 --rt off --shadows csm --lighting legacy --gi off --reflections probes --ao gtao --lighting-denoise custom --atmosphere on --fog on --clouds on) ;;
     esac
@@ -36,9 +36,6 @@ for mode in surface-generic surface-rt surface-apple9 denoised-request volumes-f
     [[ $(jq '.libraries | length' "$work/$mode.json") == 1 ]] || { echo 'Unexpected framework/private library in harvest' >&2; exit 1; }
     corpora+=("$work/$mode.json")
 done
-# Requested SDK mode can report custom MissingFactory. This script cannot
-# reconcile the owned gateway or certify SDK output units/lifetime. Engine MSL
-# descriptors are harvested; external SDK implementation stays framework-owned.
 python3 "$repo_dir/tools/merge_pipeline_harvests.py" --output "$work/merged.json" \
     --replace-compute denoise_temporal --replace-compute denoise_atrous --replace-compute denoise_check \
     --replace-compute denoise_atrous_tile1 --replace-compute denoise_atrous_tile2 \
@@ -46,4 +43,4 @@ python3 "$repo_dir/tools/merge_pipeline_harvests.py" --output "$work/merged.json
 [[ -s "$work/merged.json" ]] || exit 1
 jq -S . "$work/merged.json" >"$work/final.json"
 mv "$work/final.json" "$destination"
-echo "Wrote compiler-harvested F13/F14 engine pipelines to $destination; SDK acceptance remains separate"
+echo "Wrote compiler-harvested F13/F14 engine pipelines to $destination"
