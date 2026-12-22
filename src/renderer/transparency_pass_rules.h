@@ -128,7 +128,6 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return lit;
 }
 
-/// F16 ticket 15a: the RT pair.
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitRtMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     return transparencyLitRtDesc(transparencyLitMeshDesc(featureUnion, listBits), "Transparency lit rt");
 }
@@ -149,7 +148,6 @@ static_assert(sizeof(GPUShadowParams) <= TRANSPARENCY_LIT_ZERO_BYTES && sizeof(G
     return lit;
 }
 
-/// F16 ticket 15b: the CSM pair.
 [[nodiscard]] inline pipe::PipelineDesc transparencyLitCsmMeshDesc(u32 featureUnion, u32 listBits = TRANSPARENCY_BLEND) {
     return transparencyLitCsmDesc(transparencyLitMeshDesc(featureUnion, listBits), "Transparency lit csm");
 }

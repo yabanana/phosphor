@@ -719,7 +719,7 @@ TEST_CASE("F16 15b P5: requestLit requests the CSM pair while the lookup is on; 
     const std::string header   = codeOf("src/platform/metal/transparency_passes.h");
     const std::string rawCache = repoText("src/platform/metal/pipeline_cache.cpp");
     const std::string lane     = codeOf("src/app/engine_f16_oit.cpp");
-    REQUIRE(lit.find("voidTransparencyPasses::requestPair(") == std::string::npos);
+    REQUIRE(lit.find("TransparencyPasses::requestPair(") != std::string::npos);
     CHECK(hostOk(lit, header, rawCache, lane));
     // Canaries: the pair chosen without the run's sun source; the CSM switch ignored; the lane setting the switch with RT on; the maps
     // not handed over; SPECULAR_MS missing; the bit not handed over.

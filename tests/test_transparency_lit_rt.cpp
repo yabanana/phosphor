@@ -581,7 +581,6 @@ bool moduleOk(const std::string& code) {
            countOf(code, "shadowParams_=") == 1;
 }
 
-// F16.46 (WP UNION): the pair the frame draws (servedLitPipelines: a final superset while the exact pair compiles after a union shrink).
 const char* const CREATE_BODY =
     "if(rt_==nullptr||pair==nullptr||pipelines_.render(pair->mesh)==nullptr||pipelines_.render(pair->indexed)==nullptr)return;"
     "if(!rtMesh_)rtMesh_=std::make_unique<RtRenderConsumer>(context_,pipelines_,*rt_);"

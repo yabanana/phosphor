@@ -50,7 +50,7 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         burstBits_ = listBits_;
     }
     if (burst_ && loading) pipelines_.waitReady(burstMesh_);
-    createSunRayTables(servedLitPipelines()); // F16 ticket 15a (review F7): the RT pair's tables once it is final, at the load's wait for a loading request
+    createSunRayTables(servedLitPipelines()); // F16 ticket 15a (review F7): at the load's wait for a loading request
 }
 
 const TransparencyPasses::LitPipelines* TransparencyPasses::findPair(u32 mask, u32 bits) const {
@@ -63,7 +63,7 @@ const TransparencyPasses::LitPipelines& TransparencyPasses::requestPair(u32 mask
     const LitPipelines* pair = findPair(mask, bits);
     if (pair == nullptr) {
         const TransparencyLitDescs descs = transparencyLitDescs(sun(), mask, bits);
-        // Braces, not emplace_back arguments: the mesh pipeline is requested first.
+        // A braced list is evaluated left to right: the mesh pipeline is requested first.
         lit_.push_back({mask, bits, pipelines_.request(descs.mesh, loading), pipelines_.request(descs.indexed, loading)});
         pair = &lit_.back();
     }
