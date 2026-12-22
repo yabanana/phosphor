@@ -259,7 +259,7 @@ TEST_CASE("F16 37: decalBoxToWorld reproduces the entity's world matrix over the
         const u32 count = chunk == 31 ? 2000u - 31u * 64u : 64u;
         for (u32 i = 0; i < count; ++i) {
             const EntityID e = ecs.createEntity();
-            TransformComponent t;
+            Trs t;
             t.position = {position(rng), position(rng), position(rng)};
             t.rotation = glm::normalize(glm::quat(gauss(rng), gauss(rng), gauss(rng), gauss(rng)));
             t.scale = {scale(rng), scale(rng), scale(rng)};
@@ -267,8 +267,7 @@ TEST_CASE("F16 37: decalBoxToWorld reproduces the entity's world matrix over the
                 t.scale.x = -t.scale.x;
                 ++mirrored;
             }
-            t.updateMatrix();
-            ecs.addComponent(e, TransformComponent(t));
+            ecs.addComponent(e, TransformComponent{.worldMatrix = t.matrix()});
             DecalComponent d;
             d.sortOrder = static_cast<i32>(i);
             ecs.addComponent(e, DecalComponent(d));

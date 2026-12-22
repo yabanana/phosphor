@@ -29,10 +29,7 @@ void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.position = glm::vec3(0.0f, 0.0f, 0.0f);
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{});
         MeshInstanceComponent inst{};
         inst.meshHandle = planeHandle; inst.materialIndex = 0;
         inst.setVisible(true); inst.setStatic(true);
@@ -50,11 +47,11 @@ void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     {
         EntityID e = ecs.createEntity();
         entities_.push_back(e);
-        TransformComponent xform{};
-        xform.position = glm::vec3(0.0f, ROOM_HEIGHT, 0.0f);
-        xform.scale    = glm::vec3(1.0f, -1.0f, 1.0f); // flip normal down
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        // flip normal down
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{
+                .position = glm::vec3(0.0f, ROOM_HEIGHT, 0.0f),
+                .scale = glm::vec3(1.0f, -1.0f, 1.0f)}.matrix()});
         MeshInstanceComponent inst{};
         inst.meshHandle = planeHandle; inst.materialIndex = 1;
         inst.setVisible(true); inst.setStatic(true);
@@ -74,11 +71,10 @@ void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
             if (ix == 0 && iz == 0) continue;
             EntityID e = ecs.createEntity();
             entities_.push_back(e);
-            TransformComponent xform{};
-            xform.position = glm::vec3(ix * 8.0f, ROOM_HEIGHT * 0.5f, iz * 8.0f);
-            xform.scale    = glm::vec3(0.5f, ROOM_HEIGHT * 0.5f, 0.5f);
-            xform.updateMatrix();
-            ecs.addComponent(e, std::move(xform));
+            ecs.addComponent(e, TransformComponent{
+                .worldMatrix = Trs{
+                    .position = glm::vec3(ix * 8.0f, ROOM_HEIGHT * 0.5f, iz * 8.0f),
+                    .scale = glm::vec3(0.5f, ROOM_HEIGHT * 0.5f, 0.5f)}.matrix()});
             MeshInstanceComponent inst{};
             inst.meshHandle = cubeHandle; inst.materialIndex = 2;
             inst.setVisible(true); inst.setCastsShadows(true); inst.setStatic(true);
@@ -115,13 +111,9 @@ void ManyLights::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         float speed  = speedDist(rng);
         float phase  = phaseDist(rng);
 
-        TransformComponent xform{};
-        xform.position = glm::vec3(
-            center.x + radius * std::cos(phase),
-            y,
-            center.z + radius * std::sin(phase));
-        xform.updateMatrix();
-        ecs.addComponent(e, std::move(xform));
+        ecs.addComponent(e, TransformComponent{
+            .worldMatrix = Trs{
+                .position = {center.x + radius * std::cos(phase), y, center.z + radius * std::sin(phase)}}.matrix()});
 
         LightComponent light{};
         light.type      = LightType::Point;
@@ -153,10 +145,9 @@ void ManyLights::update(float dt, ECS& ecs) {
     time_ += dt;
     for (auto& anim : lightAnims_) {
         float angle = anim.phase + time_ * anim.orbitSpeed;
-        auto& xform = ecs.getComponent<TransformComponent>(anim.entity);
-        xform.position.x = anim.center.x + anim.orbitRadius * std::cos(angle);
-        xform.position.z = anim.center.z + anim.orbitRadius * std::sin(angle);
-        xform.updateMatrix();
+        const glm::vec3 position(anim.center.x + anim.orbitRadius * std::cos(angle), anim.yOffset,
+                                 anim.center.z + anim.orbitRadius * std::sin(angle));
+        ecs.getComponent<TransformComponent>(anim.entity).worldMatrix = Trs{.position = position}.matrix();
     }
 }
 

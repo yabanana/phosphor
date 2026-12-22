@@ -75,17 +75,17 @@ MillionInstances::MillionInstances(const TestBenchParams& params) {
     extent_ = std::max(20.0f, 300.0f * std::cbrt(static_cast<float>(instances_) / static_cast<float>(DEFAULT_INSTANCES)));
 }
 
-void MillionInstances::mirrorSome(std::mt19937& rng, TransformComponent& xf) const {
+void MillionInstances::mirrorSome(std::mt19937& rng, Trs& pose) const {
     // ~5 %: one negative scale component (the instance is drawn mirrored).
-    if (std::uniform_int_distribution<u32>(0, 99)(rng) < 5) xf.scale.x = -xf.scale.x;
+    if (std::uniform_int_distribution<u32>(0, 99)(rng) < 5) pose.scale.x = -pose.scale.x;
 }
 
-EntityID MillionInstances::createInstance(ECS& ecs, std::mt19937& rng, TransformComponent xf,
-                                          const MotionComponent* motion, EntityID parent, u32 mesh, int ownMaterial) {
+MillionInstances::Record MillionInstances::createInstance(ECS& ecs, std::mt19937& rng, const Trs& pose,
+                                                          const MotionComponent* motion, EntityID parent, u32 mesh,
+                                                          int ownMaterial) {
     std::uniform_real_distribution<float> unit(0.0f, 1.0f);
     const EntityID e = ecs.createEntity();
-    xf.updateMatrix();
-    ecs.addComponent(e, std::move(xf));
+    ecs.addComponent(e, TransformComponent{.worldMatrix = pose.matrix()});
 
     MeshInstanceComponent inst{};
     inst.meshHandle    = meshBase_ + std::uniform_int_distribution<u32>(0, meshes_ - 1)(rng);
@@ -115,7 +115,7 @@ EntityID MillionInstances::createInstance(ECS& ecs, std::mt19937& rng, Transform
         mat.metallicRoughnessTexIndex = mrTex_;
         ecs.addComponent(e, std::move(mat));
     }
-    return e;
+    return {e, pose};
 }
 
 namespace {
@@ -131,16 +131,16 @@ glm::quat randomRotation(std::mt19937& rng) {
 
 } // namespace
 
-EntityID MillionInstances::createLeafRoot(ECS& ecs, std::mt19937& rng, u32 mesh, int ownMaterial) {
+MillionInstances::Record MillionInstances::createLeafRoot(ECS& ecs, std::mt19937& rng, u32 mesh, int ownMaterial) {
     std::uniform_real_distribution<float> posXZ(-extent_, extent_);
     std::uniform_real_distribution<float> posY(-0.3f * extent_, 0.3f * extent_);
     std::uniform_real_distribution<float> scaleDist(0.5f, 1.5f);
-    TransformComponent xf{};
-    xf.position = glm::vec3(posXZ(rng), posY(rng), posXZ(rng));
-    xf.rotation = randomRotation(rng);
-    xf.scale    = glm::vec3(scaleDist(rng));
-    mirrorSome(rng, xf);
-    return createInstance(ecs, rng, xf, nullptr, INVALID_ENTITY, mesh, ownMaterial);
+    Trs pose;
+    pose.position = glm::vec3(posXZ(rng), posY(rng), posXZ(rng));
+    pose.rotation = randomRotation(rng);
+    pose.scale    = glm::vec3(scaleDist(rng));
+    mirrorSome(rng, pose);
+    return createInstance(ecs, rng, pose, nullptr, INVALID_ENTITY, mesh, ownMaterial);
 }
 
 void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
@@ -204,15 +204,15 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
     std::uniform_real_distribution<float> scaleDist(0.5f, 1.5f);
     std::uniform_real_distribution<float> angle(0.0f, glm::two_pi<float>());
 
-    // Moving roots: translation 0 in the TransformComponent, the motion
+    // Moving roots: translation 0 in the local transform, the motion
     // (centre, radius, phase, height, speed class) places them.
     std::vector<u32> movingIdx; // indices into records_
     movingIdx.reserve(moving);
     for (u32 i = 0; i < moving; ++i) {
-        TransformComponent xf{};
-        xf.rotation = randomRotation(rng);
-        xf.scale    = glm::vec3(scaleDist(rng));
-        mirrorSome(rng, xf);
+        Trs pose;
+        pose.rotation = randomRotation(rng);
+        pose.scale    = glm::vec3(scaleDist(rng));
+        mirrorSome(rng, pose);
         MotionComponent mo{};
         mo.centre     = glm::vec3(posXZ(rng), (unit(rng) - 0.5f) * 0.6f * extent_, posXZ(rng));
         mo.radius     = 0.5f + 5.5f * unit(rng);
@@ -220,13 +220,13 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
         mo.height     = (unit(rng) - 0.5f) * 6.0f;
         mo.speedClass = std::uniform_int_distribution<u32>(0, SCENE_MOTION_CLASSES - 1)(rng);
         movingIdx.push_back(static_cast<u32>(records_.size()));
-        records_.push_back({createInstance(ecs, rng, xf, &mo, INVALID_ENTITY)});
+        records_.push_back(createInstance(ecs, rng, pose, &mo, INVALID_ENTITY));
     }
     // Plain roots without motion: leaves (nothing is parented to them), the
     // pool the churn draws from.
     for (u32 i = 0; i < staticRoots; ++i) {
         leaves_.push_back(static_cast<u32>(records_.size()));
-        records_.push_back({createLeafRoot(ecs, rng)});
+        records_.push_back(createLeafRoot(ecs, rng));
     }
     // F16 closure (OIT5, sixth review rig): --scene-static-hierarchy hangs the satellites off these static roots instead of
     // the moving ones (a motion parent recomputes its children every frame; a static root only when it is dirty).
@@ -250,15 +250,15 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
             depth  = 1;
             if (staticHierarchy_) isParent[pick] = 1;
         }
-        TransformComponent xf{};
+        Trs pose;
         const float r = 1.0f + 2.0f * unit(rng);
         const float a = angle(rng), b = angle(rng);
-        xf.position = r * glm::vec3(std::cos(a) * std::cos(b), std::sin(b), std::sin(a) * std::cos(b));
-        xf.rotation = randomRotation(rng);
-        xf.scale    = glm::vec3(0.3f + 0.4f * unit(rng));
-        mirrorSome(rng, xf);
+        pose.position = r * glm::vec3(std::cos(a) * std::cos(b), std::sin(b), std::sin(a) * std::cos(b));
+        pose.rotation = randomRotation(rng);
+        pose.scale    = glm::vec3(0.3f + 0.4f * unit(rng));
+        mirrorSome(rng, pose);
         const u32 rec = static_cast<u32>(records_.size());
-        records_.push_back({createInstance(ecs, rng, xf, nullptr, parent)});
+        records_.push_back(createInstance(ecs, rng, pose, nullptr, parent));
         if (depth < MAX_SATELLITE_DEPTH) eligible.push_back({rec, depth});
     }
     staticParents_.clear();
@@ -271,17 +271,14 @@ void MillionInstances::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textu
     // to hang them on) become leaf roots, so the requested count is exact.
     while (records_.size() < instances_) {
         leaves_.push_back(static_cast<u32>(records_.size()));
-        records_.push_back({createLeafRoot(ecs, rng)});
+        records_.push_back(createLeafRoot(ecs, rng));
     }
 
     // --- Lights: one sun and a few point lights over the slab ---
     auto addLight = [&](LightComponent light, glm::vec3 position) {
         const EntityID e = ecs.createEntity();
         lights_.push_back(e);
-        TransformComponent xf{};
-        xf.position = position;
-        xf.updateMatrix();
-        ecs.addComponent(e, std::move(xf));
+        ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.position = position}.matrix()});
         ecs.addComponent(e, std::move(light));
     };
     LightComponent sun{};
@@ -319,9 +316,9 @@ void MillionInstances::update(float dt, ECS& ecs) {
         const glm::quat spin = glm::angleAxis(dt * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
         u64 at = (frame_ * count) % n;
         for (u32 i = 0; i < count; ++i) {
-            TransformComponent& xf = ecs.getComponent<TransformComponent>(records_[at].entity);
-            xf.rotation = glm::normalize(spin * xf.rotation);
-            xf.updateMatrix();
+            Record& record = records_[at];
+            record.pose.rotation = glm::normalize(spin * record.pose.rotation);
+            ecs.getComponent<TransformComponent>(record.entity).worldMatrix = record.pose.matrix();
             if (++at == n) at = 0;
         }
     }
@@ -330,9 +327,8 @@ void MillionInstances::update(float dt, ECS& ecs) {
     // parent and the GPU recomputes its subtree).
     if (staticTouch_ && frame_ == 0) {
         for (u32 r : staticParents_) {
-            TransformComponent& xf = ecs.getComponent<TransformComponent>(records_[r].entity);
-            xf.position.y += 0.5f;
-            xf.updateMatrix();
+            records_[r].pose.position.y += 0.5f;
+            ecs.getComponent<TransformComponent>(records_[r].entity).worldMatrix = records_[r].pose.matrix();
         }
     }
 
@@ -347,7 +343,7 @@ void MillionInstances::update(float dt, ECS& ecs) {
             std::swap(leaves_[i], leaves_[j]);
             const u32 rec = leaves_[i];
             ecs.destroyEntity(records_[rec].entity);
-            records_[rec].entity = createLeafRoot(ecs, rng);
+            records_[rec] = createLeafRoot(ecs, rng);
         }
     }
     // F16 closure (OIT5, fifth review item 1): a one-off spawn burst past the buckets' slack (bucket relocations, a slot capacity
@@ -360,20 +356,19 @@ void MillionInstances::update(float dt, ECS& ecs) {
         const int own = burstMaterial_ == 1 ? 1 : burstMaterial_ == 2 ? 0 : -1;
         records_.reserve(records_.size() + burst_);
         for (u32 i = 0; i < burst_; ++i) {
-            const EntityID e = createLeafRoot(ecs, rng, mesh, own);
-            records_.push_back({e});
+            records_.push_back(createLeafRoot(ecs, rng, mesh, own));
+            Record& record = records_.back();
             if (burstMotion_) { // seventh review rig: a moving root (the leaf's draws unchanged, the motion's after them)
                 std::uniform_real_distribution<float> unit(0.0f, 1.0f);
-                TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
                 MotionComponent mo{};
-                mo.centre     = xf.position;
+                mo.centre     = record.pose.position;
                 mo.radius     = 0.5f + 5.5f * unit(rng);
                 mo.phase      = glm::two_pi<float>() * unit(rng);
                 mo.height     = (unit(rng) - 0.5f) * 6.0f;
                 mo.speedClass = std::uniform_int_distribution<u32>(0, SCENE_MOTION_CLASSES - 1)(rng);
-                xf.position = glm::vec3(0.0f);
-                xf.updateMatrix();
-                ecs.addComponent(e, std::move(mo));
+                record.pose.position = glm::vec3(0.0f);
+                ecs.getComponent<TransformComponent>(record.entity).worldMatrix = record.pose.matrix();
+                ecs.addComponent(record.entity, std::move(mo));
             }
         }
         ++burstsDone_;

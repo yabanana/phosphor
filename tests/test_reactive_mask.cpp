@@ -276,7 +276,6 @@ u32 materialIndexOf(const World20a& w, const char* name) {
     REQUIRE_MESSAGE(index.has_value(), name);
     return index.value_or(0u);
 }
-bool sameQuat(const glm::quat& a, const glm::quat& b) { return a.w == b.w && a.x == b.x && a.y == b.y && a.z == b.z; }
 bool sameVec(const glm::vec3& a, const glm::vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 
 // --- M7 - M9: source scans -----------------------------------------------------------------------------------------------------------
@@ -515,9 +514,8 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     // Pane A: 2 x 1.5 m at (0, 1.2, 0), facing +z, unlit, blended, alpha 0.5, single-sided.
     const EntityID a = bench.blended()[0];
-    CHECK(sameVec(transformOf(w, a).position, glm::vec3(0.0f, 1.2f, 0.0f)));
-    CHECK(sameVec(transformOf(w, a).scale, glm::vec3(2.0f, 1.5f, 1.0f)));
-    CHECK(sameQuat(transformOf(w, a).rotation, identity));
+    CHECK(transformOf(w, a).worldMatrix ==
+          (Trs{glm::vec3(0.0f, 1.2f, 0.0f), identity, glm::vec3(2.0f, 1.5f, 1.0f)}.matrix()));
     CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(a).meshHandle == bench.meshHandle());
     const GPUMaterial& ma = materialOf(w, a);
     CHECK(ma.baseColor[3] == 0.5f);
@@ -530,9 +528,8 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(a).materialIndex == materialIndexOf(w, "pane-room-pane-a"));
     // Pane B: 1.5 x 1.5 m at (1.2, 1.2, -1), yaw -30 degrees, unlit, blended, alpha 0.8, double-sided.
     const EntityID b = bench.blended()[1];
-    CHECK(sameVec(transformOf(w, b).position, glm::vec3(1.2f, 1.2f, -1.0f)));
-    CHECK(sameVec(transformOf(w, b).scale, glm::vec3(1.5f, 1.5f, 1.0f)));
-    CHECK(sameQuat(transformOf(w, b).rotation, glm::angleAxis(glm::radians(-30.0f), glm::vec3(0.0f, 1.0f, 0.0f))));
+    CHECK(transformOf(w, b).worldMatrix ==
+          (Trs{glm::vec3(1.2f, 1.2f, -1.0f), glm::angleAxis(glm::radians(-30.0f), glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(1.5f, 1.5f, 1.0f)}.matrix()));
     const GPUMaterial& mb = materialOf(w, b);
     CHECK(mb.baseColor[3] == 0.8f);
     CHECK(mb.emissive[0] == 0.9f);
@@ -549,9 +546,8 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     for (size_t i = 0; i < checks.size(); ++i) {
         CAPTURE(checks[i].first);
         const EntityID e = bench.backdrop()[checks[i].first];
-        CHECK(sameVec(transformOf(w, e).position, checks[i].second));
-        CHECK(sameVec(transformOf(w, e).scale, glm::vec3(1.0f, 1.0f, 1.0f)));
-        CHECK(sameQuat(transformOf(w, e).rotation, up));
+        CHECK(transformOf(w, e).worldMatrix ==
+              (Trs{checks[i].second, up, glm::vec3(1.0f, 1.0f, 1.0f)}.matrix()));
         CHECK(std::as_const(w.ecs).getComponent<MeshInstanceComponent>(e).materialIndex == (darkCheck[i] ? dark : bright));
     }
     const GPUMaterial& md = w.scene.materials()[dark];
@@ -562,9 +558,8 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
     CHECK(w.scene.materials()[bright].baseColor[0] == 0.7f);
     // The wall: 16 x 6 m from the floor up at z = -3, facing +z, base 0.5.
     const EntityID wall = bench.backdrop()[256];
-    CHECK(sameVec(transformOf(w, wall).position, glm::vec3(0.0f, 3.0f, -3.0f)));
-    CHECK(sameVec(transformOf(w, wall).scale, glm::vec3(16.0f, 6.0f, 1.0f)));
-    CHECK(sameQuat(transformOf(w, wall).rotation, identity));
+    CHECK(transformOf(w, wall).worldMatrix ==
+          (Trs{glm::vec3(0.0f, 3.0f, -3.0f), identity, glm::vec3(16.0f, 6.0f, 1.0f)}.matrix()));
     CHECK(materialOf(w, wall).baseColor[0] == 0.5f);
     CHECK((materialOf(w, wall).flags & (MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND)) == 0u);
     // The sun (irradiance 3 towards normalize(0.4, 0.7, 0.6)) and the point light ((-2, 2.5, 2), 20, range 12).

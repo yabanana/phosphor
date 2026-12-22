@@ -740,12 +740,10 @@ TEST_CASE("F16 23: pyr-checker setup, 24 x 16 unlit opaque cells whose colour fo
             const TransformComponent&    t  = w.ecs.getComponent<TransformComponent>(e);
             const MeshInstanceComponent& mi = w.ecs.getComponent<MeshInstanceComponent>(e);
             const double x = -4.8 + 0.4 * (column + 0.5), y = -1.2 + 0.4 * (row + 0.5);
-            CHECK(std::fabs(static_cast<double>(t.position.x) - x) < 1e-5);
-            CHECK(std::fabs(static_cast<double>(t.position.y) - y) < 1e-5);
-            CHECK(std::fabs(static_cast<double>(t.position.z) + 3.0) < 1e-5);
-            CHECK(t.scale.x == 0.4f);
-            CHECK(t.scale.y == 0.4f);
-            CHECK(t.scale.z == 1.0f);
+            CHECK(std::fabs(static_cast<double>(t.worldMatrix[3].x) - x) < 1e-5);
+            CHECK(std::fabs(static_cast<double>(t.worldMatrix[3].y) - y) < 1e-5);
+            CHECK(std::fabs(static_cast<double>(t.worldMatrix[3].z) + 3.0) < 1e-5);
+            CHECK(glm::mat3(t.worldMatrix) == glm::mat3(Trs{.scale = {0.4f, 0.4f, 1.0f}}.matrix()));
             const GPUMaterial& m = w.scene.materials()[mi.materialIndex];
             CHECK(static_cast<double>(m.emissive[0]) == ticketLuminance(x, y));
         }

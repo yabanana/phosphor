@@ -36,11 +36,10 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
         EntityID entity = ecs.createEntity();
         entities_.push_back(entity);
 
-        TransformComponent xform{};
-        xform.position = glm::vec3(posDist(rng), posDist(rng) * 0.3f, posDist(rng));
-        xform.scale    = glm::vec3(scaleDist(rng));
-        xform.updateMatrix();
-        ecs.addComponent(entity, std::move(xform));
+        ecs.addComponent(entity, TransformComponent{
+            .worldMatrix = Trs{
+                .position = glm::vec3(posDist(rng), posDist(rng) * 0.3f, posDist(rng)),
+                .scale = glm::vec3(scaleDist(rng))}.matrix()});
 
         MeshInstanceComponent inst{};
         inst.meshHandle    = sphereHandle;
@@ -64,10 +63,8 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
     EntityID lightEntity = ecs.createEntity();
     entities_.push_back(lightEntity);
 
-    TransformComponent lightXform{};
-    lightXform.position = glm::vec3(0.0f, 100.0f, 0.0f);
-    lightXform.updateMatrix();
-    ecs.addComponent(lightEntity, std::move(lightXform));
+    ecs.addComponent(lightEntity, TransformComponent{
+        .worldMatrix = Trs{.position = glm::vec3(0.0f, 100.0f, 0.0f)}.matrix()});
 
     LightComponent dirLight{};
     dirLight.type      = LightType::Directional;
