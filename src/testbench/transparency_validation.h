@@ -668,6 +668,8 @@ public:
     static constexpr float FogParkedZ = 50.0f, FogCameraY = 1.7f;
 
 private:
+    struct RigScene;
+
     const TransparencyScenarioSpec spec_;
     std::string name_;
     OitOrder order_;
