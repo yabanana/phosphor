@@ -284,18 +284,18 @@ TEST_CASE("F16.3 sampling: positions of every shape stay inside their extent") {
     u32 originSphere = 0;
     for (u32 b = 0; b < 20000; ++b) {
         float p[3];
-        particleSamplePosition(sphere, b, p);
+        particleSamplePosition(sphere, sphere.seed, b, p);
         const double r2 = static_cast<double>(p[0]) * p[0] + static_cast<double>(p[1]) * p[1] + static_cast<double>(p[2]) * p[2];
         CHECK(r2 <= 0.3 * 0.3 * (1.0 + 1e-6));
         if (p[0] == 0.0f && p[1] == 0.0f && p[2] == 0.0f) ++originSphere;
-        particleSamplePosition(disc, b, p);
+        particleSamplePosition(disc, disc.seed, b, p);
         CHECK(static_cast<double>(p[0]) * p[0] + static_cast<double>(p[1]) * p[1] <= 0.5 * 0.5 * (1.0 + 1e-6));
         CHECK(p[2] == 0.0f);
-        particleSamplePosition(box, b, p);
+        particleSamplePosition(box, box.seed, b, p);
         CHECK(std::fabs(p[0]) <= 0.5f);
         CHECK(std::fabs(p[1]) <= 0.25f);
         CHECK(std::fabs(p[2]) <= 0.1f);
-        particleSamplePosition(point, b, p);
+        particleSamplePosition(point, point.seed, b, p);
         CHECK((p[0] == 0.0f && p[1] == 0.0f && p[2] == 0.0f));
     }
     // All 8 tries rejected: (1 - pi/6)^8 = 0.28 % of the births land on the origin.
