@@ -281,7 +281,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.debugPipelineFallback = true;
         } else if (arg == "--debug-material-module") {
             std::string v;
-            if (!needString(v) || (v != "exact" && v != "fast" && v != "exact-all")) return false;
+            if (!needString(v)) return false;
+            if (v != "exact" && v != "fast" && v != "exact-all") {
+                error = "--debug-material-module: expected exact, fast or exact-all, got '" + v + "'";
+                return false;
+            }
             out.debugMaterialModuleFast = v == "fast";
             out.debugMaterialModuleAll  = v == "exact-all";
         } else if (arg == "--debug-pipeline-xpc-fail") {
@@ -588,7 +592,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         } else if (arg == "--day-length") {
             if(!needFloat(out.atmoDayLength)||out.atmoDayLength<=0){error="--day-length: seconds >0";return false;}
         } else if (arg == "--start-hour") {
-            if(!needFloat(out.atmoStartHour)||out.atmoStartHour<0||out.atmoStartHour>=24){error="--start-hour: expected0..24";return false;}
+            if(!needFloat(out.atmoStartHour)||out.atmoStartHour<0||out.atmoStartHour>=24){error="--start-hour: expected 0..24";return false;}
         } else if (arg == "--time-jump-every") {if(!needCount(out.timeJumpEveryN))return false;
         } else if (arg == "--atmo-freeze-clock") {out.atmoFreezeClock=true;
         } else if (arg == "--ssr-rough-steps") {
@@ -646,7 +650,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         } else if (arg == "--reflection-bounces") {
             if(!needCount(out.reflectionBounces)||out.reflectionBounces>3){error="--reflection-bounces: expected 0..3";return false;}
         } else if (arg == "--reflection-samples") {
-            if(!needCount(out.reflectionSamples)||out.reflectionSamples<1||out.reflectionSamples>8){error="--reflection-samples: expected1..8";return false;}
+            if(!needCount(out.reflectionSamples)||out.reflectionSamples<1||out.reflectionSamples>8){error="--reflection-samples: expected 1..8";return false;}
         } else if (arg == "--reflection-probe") {
             auto v=needValue();if(!v||v->empty()||v->starts_with("--")){error="--reflection-probe: expected cooked path";return false;}out.reflectionProbePath=*v;
         } else if (arg == "--reflection-capture-probe") {out.reflectionCaptureProbe=true;
@@ -675,7 +679,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if (*v == "restir") out.gi = GiMode::ReSTIR;
             else { error = "--gi: expected off, ddgi, cache or restir"; return false; }
         } else if (arg == "--local-light-count") {
-            if (!needCount(out.localLightCount) || out.localLightCount > 16384) { error = "--local-light-count: max16384"; return false; }
+            if (!needCount(out.localLightCount) || out.localLightCount > 16384) { error = "--local-light-count: max 16384"; return false; }
         } else if (arg == "--area-lights") {
             out.areaLights = true;
         } else if (arg == "--stationary-lights") {
@@ -814,7 +818,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if(*v=="cloud-transmittance")out.captureLinearSignal=11;
             else if(*v=="reactive")out.captureLinearSignal=12;
             else if(const auto f16Signal=f16CaptureSignalId(*v))out.captureLinearSignal=*f16Signal; // F16 ticket 03: ids 13-20
-            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal";return false;}
+            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, cloud-transmittance, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal";return false;}
         } else if (arg == "--export-reference-frame") {
             if(!needCount(out.exportReferenceFrame))return false;
         } else if (arg == "--capture-linear-frame") {

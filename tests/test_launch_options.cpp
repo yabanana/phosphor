@@ -1785,6 +1785,14 @@ TEST_CASE("rf.15.path: a request that implies the visibility path beats an oppos
         }
 }
 
+TEST_CASE("rf.15.text: a wrong --debug-material-module value is refused by name") {
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--debug-material-module", "other"}, o, err));
+    CHECK(err.find("--debug-material-module") != std::string::npos);
+    CHECK(err.find("'other'") != std::string::npos);
+}
+
 TEST_CASE("F16-B0 --debug-shader-log parses and implies --no-pipeline-archive") {
     LaunchOptions o;
     std::string err;
