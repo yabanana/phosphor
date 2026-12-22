@@ -366,13 +366,6 @@ TEST_CASE("F16 R7: routing configured after the build recounts the visibility co
     late.setTransmissionRouting(false, false); // and back: every record counts again
     CHECK(late.verifyAgainstEcs(w.ecs, w.scene).empty());
     CHECK(late.visibilityFeatureUnion() == (COAT | TRANS | SHEEN));
-    // Wiring: recountRouting resets and recounts the visibility counters, skipping the routed records.
-    const std::string src = withoutSpaces(readSource("src/renderer/scene_store.cpp"));
-    const size_t at = src.find("voidrecountRouting(){");
-    REQUIRE(at != std::string::npos);
-    const std::string body = src.substr(at, src.find("voidremoveUse(", at) - at);
-    CHECK(body.find("std::memset(visFeatureCount_,0,sizeof(visFeatureCount_));") != std::string::npos);
-    CHECK(body.find("if(routed(g))continue;") != std::string::npos);
 }
 
 TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan)") {
@@ -1125,14 +1118,6 @@ TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed 
         owner.request(cache, base, false);
         CHECK(cache.waits == 0u);
     }
-    // SceneStore never holds an edit that removes BLEND (the premise): the gate never sees the un-routing edit.
-    const std::string store = withoutSpaces(readSource("src/renderer/scene_store.cpp"));
-    REQUIRE_FALSE(store.empty());
-    CHECK(countOf(store, "constboolnewlyBlend=(in.flags&MATERIAL_FLAG_BLEND)&&!(cur.flags&MATERIAL_FLAG_BLEND)&&!blendedBeforeBuild(idx);") == 1u);
-    // R7 residual review: generalised -- a routed form added and not covered (routeFormAdded needs `in` routed: un-routing never holds).
-    CHECK(countOf(store, "constu32after=unionReplacing(cur,in);h.routeHold=materialUses_[idx]>0u&&added&&!routeCovered(in,after)&&!drawnCovered(in,after);") == 1u);
-    CHECK(countOf(store, "h.hold=newlyBlend&&(!blendCovered(after,&in)||h.routeHold);") == 1u); // F16.46 review round 1: the record (rebuild growth)
-    CHECK(countOf(store, "return!routed(cur)||(routedVolume(in)&&!routedVolume(cur))||(pipelineFeatures(in)&~pipelineFeatures(cur))!=0u;") == 1u);
     // The Transparency lit pair of TRANSPARENCY_BLEND is waited for at a routed load; the denoiser's lobe kernels of a run-time guide too.
     const std::string oit = withoutSpaces(readSource("src/app/engine_f16_oit.cpp"));
     const std::string reflection = withoutSpaces(readSource("src/platform/metal/reflection_passes.cpp"));

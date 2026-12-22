@@ -1,0 +1,78 @@
+#include <doctest/doctest.h>
+
+#include "renderer/material_hold_rules.h"
+
+#include <initializer_list>
+
+using namespace phosphor;
+using namespace phosphor::hold;
+
+namespace {
+
+constexpr u32 BLEND  = MATERIAL_FLAG_BLEND;
+constexpr u32 THICK  = MATERIAL_FLAG_SCENE_THICKNESS;
+constexpr u32 SIDED  = MATERIAL_FLAG_DOUBLE_SIDED;
+constexpr u32 COAT   = MATERIAL_FEATURE_CLEARCOAT << MATERIAL_FEATURE_SHIFT;
+constexpr u32 TRANS  = MATERIAL_FEATURE_TRANSMISSION << MATERIAL_FEATURE_SHIFT;
+constexpr u32 VOLUME = MATERIAL_FEATURE_VOLUME << MATERIAL_FEATURE_SHIFT;
+constexpr u32 LIQUID = TRANS | VOLUME | THICK; // routed, and a volume boundary
+
+GPUMaterial record(u32 flags) {
+    GPUMaterial m{};
+    m.flags          = flags;
+    m.extensionIndex = 0;
+    return m;
+}
+
+// The union of these records, none of them on a routed instance.
+Drawn library(std::initializer_list<u32> flags) {
+    Drawn d;
+    for (const u32 f : flags) d.features.count(record(f), +1);
+    return d;
+}
+
+const Gates OPEN{.routing = true};
+const Gates CLOSED{.blendOpen = false, .routedOpen = false, .routing = true};
+
+} // namespace
+
+TEST_CASE("rf.79.material_rule") {
+    struct Row {
+        const char* name;
+        Gates gates;
+        Drawn drawn;
+        u32  applied, desired;
+        bool used;
+        bool hold, routeHold, keepForm;
+    };
+    Drawn drawsLiquid           = library({LIQUID});
+    drawsLiquid.routedInstances = drawsLiquid.volumeInstances = 1;
+    Gates never                 = CLOSED;
+    never.blendNever            = true;
+    Gates otherUnion            = OPEN;
+    otherUnion.blendUnion       = TRANS >> MATERIAL_FEATURE_SHIFT;
+    Gates exactUnion            = OPEN;
+    exactUnion.blendUnion       = COAT >> MATERIAL_FEATURE_SHIFT;
+
+    const Row rows[] = {
+        {"an edit with no new form applies", CLOSED, library({0}), 0, SIDED, true, false, false, false},
+        {"a removed BLEND bit applies", CLOSED, library({BLEND}), BLEND, 0, true, false, false, false},
+        {"a new BLEND bit waits, the rest applies", CLOSED, library({0}), 0, BLEND | SIDED, true, true, false, false},
+        {"a new BLEND bit with a new lobe waits whole", CLOSED, library({0}), 0, BLEND | COAT, true, true, false, true},
+        {"BLEND that never arrives holds nothing", never, library({0}), 0, BLEND, true, false, false, false},
+        {"the gate covers another union", otherUnion, library({COAT, COAT}), COAT, COAT | BLEND, true, true, false, false},
+        {"the gate covers this union", exactUnion, library({COAT, COAT}), COAT, COAT | BLEND, true, false, false, false},
+        {"a routed form added waits whole", CLOSED, library({0}), 0, LIQUID, true, false, true, true},
+        {"a routed form already drawn applies", CLOSED, drawsLiquid, 0, LIQUID, true, false, false, false},
+        {"unused material, routed form added", CLOSED, library({LIQUID, 0}), 0, LIQUID, false, false, false, false},
+        {"unused material that would move the union", CLOSED, library({0}), 0, LIQUID, false, false, true, true},
+    };
+    for (const Row& r : rows) {
+        INFO(std::string(r.name));
+        const GPUMaterial  applied = record(r.applied), desired = record(r.desired);
+        const MaterialHold h = materialEdit(r.gates, r.drawn, {}, {.applied = applied, .desired = desired, .used = r.used});
+        CHECK(h.hold == r.hold);
+        CHECK(h.routeHold == r.routeHold);
+        CHECK(h.keepForm == r.keepForm);
+    }
+}
