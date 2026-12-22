@@ -247,6 +247,23 @@ TEST_CASE("rf.61.serve_and_readiness_agree") {
         }
 }
 
+TEST_CASE("rf.61.visibility_masks") {
+    const u32 markers = TT | VC;
+    // Forcing every lobe changes a union that has lobes, not one of markers alone.
+    CHECK(visibilityMasks({.forceAllLobes = true}, markers).lobes == 0u);
+    CHECK(visibilityMasks({.forceAllLobes = true}, SHEEN | TT).shade == (MATERIAL_FEATURES_ALL | TT));
+    const VisibilityMasks binned = visibilityMasks({.decalsApplied = true, .binning = true}, SHEEN | markers);
+    CHECK(binned.lobes == SHEEN);
+    CHECK(binned.shade == (SHEEN | markers));
+    CHECK(binned.decalShade == (binned.shade | FEATURE_UNION_DECALS));
+    CHECK(binned.classShade == binned.decalShade);
+    CHECK(binned.fallbackShade == binned.decalShade);
+    // The legacy classes take DECALS only when they resolve the frame; the two controls drop the marker from their site.
+    CHECK(visibilityMasks({.decalsApplied = true}, SHEEN).classShade == SHEEN);
+    CHECK(visibilityMasks({.decalsApplied = true, .binning = true, .decalClassNoMarker = true}, SHEEN).classShade == SHEEN);
+    CHECK(visibilityMasks({.decalsApplied = true, .decalOverflowNoMarker = true}, SHEEN).fallbackShade == SHEEN);
+}
+
 TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alpha variant of the target's markers") {
     struct Case { u32 target; const char* fs; bool vc; };
     for (const Case k : {Case{TT, "visibility_alpha_tt_fs", false}, Case{VC, "visibility_alpha_fs", true}, Case{VC | TT | SHEEN, "visibility_alpha_tt_fs", true}}) {

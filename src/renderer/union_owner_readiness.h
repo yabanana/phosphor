@@ -64,6 +64,33 @@ inline constexpr std::array<UnionKernel, 3> kRestirResamplingLobes{
     return {206, rt ? "light_cluster_shade_rt_lobe" : "light_cluster_shade_lobe", rt};
 }
 
+// VisibilityRenderer: the class, resolve and fallback slots move by the SSS_OUTPUT form of the frame; the tile slot does not.
+inline constexpr u32 kVisibilityClassSlot = 100, kVisibilityResolveSlot = 110, kVisibilityTileSlot = 111, kVisibilityFallbackSlot = 112;
+[[nodiscard]] constexpr u32 visibilitySssOffset(u32 sssOutput) { return sssOutput * 50u; }
+
+struct VisibilityMaskRules {
+    bool forceAllLobes = false, decalsApplied = false, binning = false, decalClassNoMarker = false, decalOverflowNoMarker = false;
+};
+/// The masks the visibility pipelines are served with.
+struct VisibilityMasks {
+    u32 lobes;         // the material lobes (all of them when forced): binning, subsurface and the tile path are decided on these
+    u32 shade;         // the lobes and the texture transform / vertex colour markers
+    u32 decalShade;    // shade, plus DECALS while decals are applied: the resolve
+    u32 classShade;    // the legacy classes
+    u32 fallbackShade; // the overflow fallback
+};
+[[nodiscard]] constexpr VisibilityMasks visibilityMasks(const VisibilityMaskRules& rules, u32 featureUnion) {
+    const u32 present = featureUnion & MATERIAL_FEATURES_ALL;
+    const u32 lobes = rules.forceAllLobes && present != 0u ? MATERIAL_FEATURES_ALL : present;
+    const u32 shade = lobes | (featureUnion & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR));
+    const u32 decalShade = shade | (rules.decalsApplied ? FEATURE_UNION_DECALS : 0u);
+    return {lobes, shade, decalShade, rules.binning && !rules.decalClassNoMarker ? decalShade : shade,
+            rules.decalOverflowNoMarker ? shade : decalShade};
+}
+
+inline constexpr UnionKernel kShadowTemporal{1, "shadow_temporal"};
+inline constexpr const char* kShadowSunGlass = "shadow_sun_rt"; // the full sun kernel of transmitted casters
+
 template <typename Cache>
 [[nodiscard]] bool handleReady(const Cache& cache, pipe::PipelineHandle h, bool valid = true) {
     return unionPipelineReady(valid, cache.isFinal(h), cache.failed(h), cache.fallbackOnlyUsable(h));
@@ -171,8 +198,7 @@ bool directLightingReady(Cache& cache, FeaturePipelines& features, const DirectL
 /// whenever they are served, the generic or adaptive dispatch, the tile path) and the overflow fallback.  The union does not say whether
 /// its subsurface is volumetric nor whether the walk runs: every form the target may take is requested and waited for (only the frames
 /// of a run-time union change pay for it).  The feature-class bins are not: while one is not final the frame binds the generic dispatch.
-struct VisibilityUnionInputs {
-    bool forceAllLobes = false, decalsApplied = false, binning = false, decalClassNoMarker = false, decalOverflowNoMarker = false;
+struct VisibilityUnionInputs : VisibilityMaskRules {
     bool subsurfaceAllowed = false, tileResolve = false, walkWanted = false, walkRt = false, walkLite = false; // walkLite: sssWalkLite_ exists
     bool lighting = false, adaptive = false, tile = false;                                                      // tile: tile_ exists
     bool transparencyEffective = false;
@@ -183,39 +209,34 @@ template <typename Cache, typename Compute, typename FallbackDesc, typename Walk
 bool visibilityReady(Cache& cache, FeaturePipelines& features, const VisibilityUnionInputs& in, u32 target, pipe::PipelineHandle& walkGlass,
                      Compute&& compute, FallbackDesc&& fallbackDesc, WalkGlassDesc&& walkGlassDesc, AddLaterBase&& addLaterBase,
                      u32* transmissionWaiting = nullptr) {
-    const u32 lobes = target & MATERIAL_FEATURES_ALL;
-    const u32 mask = in.forceAllLobes && lobes != 0u ? MATERIAL_FEATURES_ALL : lobes;
-    const u32 shadeMask = mask | (target & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR));
-    const u32 decalShade = shadeMask | (in.decalsApplied ? FEATURE_UNION_DECALS : 0u);
-    const u32 classShade = in.binning && !in.decalClassNoMarker ? decalShade : shadeMask;
-    const u32 fallbackShade = in.decalOverflowNoMarker ? shadeMask : decalShade;
-    const bool featureBins = in.binning && !in.forceAllLobes && mask != 0u;
-    const bool sss = in.subsurfaceAllowed && !in.tileResolve && (mask & MATERIAL_FEATURE_SUBSURFACE) != 0u;
+    const VisibilityMasks masks = visibilityMasks(in, target);
+    const bool featureBins = in.binning && !in.forceAllLobes && masks.lobes != 0u;
+    const bool sss = in.subsurfaceAllowed && !in.tileResolve && (masks.lobes & MATERIAL_FEATURE_SUBSURFACE) != 0u;
     const bool walkPossible = sss && in.walkWanted && in.walkRt && in.walkLite;
-    struct Form { u32 so, sss; };
-    constexpr std::array<Form, 3> forms{{{0u, 0u}, {50u, 1u}, {100u, 2u}}};
+    const u32 lobes = target & MATERIAL_FEATURES_ALL; // unforced: the casters that exist
     const char* kernel = in.lighting ? "visibility_lit_resolve" : "visibility_resolve";
     bool ready = true;
-    for (u32 k = 0; k < (walkPossible ? 3u : (sss ? 2u : 1u)); ++k) {
-        const Form f = forms[k];
+    for (u32 form = 0; form < (walkPossible ? 3u : (sss ? 2u : 1u)); ++form) { // SSS_OUTPUT: none, diffusion, RT walk
+        const u32 so = visibilitySssOffset(form);
         const auto withSss = [&](pipe::PipelineDesc d) {
-            if (f.sss != 0u) d.constant(in.sssConstant, pipe::ConstantType::UInt, f.sss);
+            if (form != 0u) d.constant(in.sssConstant, pipe::ConstantType::UInt, form);
             return d;
         };
         if (!featureBins)
             for (u32 i = 0; i < VISIBILITY_CLASSES; ++i)
-                ready = features.prewarmReady(cache, 100 + f.so + i, classShade, [&] {
+                ready = features.prewarmReady(cache, kVisibilityClassSlot + so + i, masks.classShade, [&] {
                             auto d = compute(kernel);
                             d.constant(21, pipe::ConstantType::UInt, i);
                             return withSss(d);
                         }) && ready;
-        ready = features.prewarmReady(cache, 110 + f.so, decalShade,
+        ready = features.prewarmReady(cache, kVisibilityResolveSlot + so, masks.decalShade,
                                       [&] { return withSss(compute(in.adaptive ? "visibility_adaptive" : kernel)); }) && ready;
-        ready = features.prewarmReady(cache, 112 + f.so, fallbackShade, [&] { return fallbackDesc(f.sss); }) && ready;
-        if (fallbackShade != 0u) addLaterBase(features.request(cache, 112 + f.so, fallbackShade, [&] { return fallbackDesc(f.sss); }));
+        ready = features.prewarmReady(cache, kVisibilityFallbackSlot + so, masks.fallbackShade, [&] { return fallbackDesc(form); }) && ready;
+        if (masks.fallbackShade != 0u)
+            addLaterBase(features.request(cache, kVisibilityFallbackSlot + so, masks.fallbackShade, [&] { return fallbackDesc(form); }));
     }
     if (in.tile)
-        ready = features.prewarmReady(cache, 111, shadeMask, [&] {
+        ready = features.prewarmReady(cache, kVisibilityTileSlot, masks.shade, [&] {
                     auto d = compute("visibility_tile");
                     d.kind = pipe::PipelineKind::Tile;
                     d.output(0, rg::Format::R32Uint);
@@ -257,12 +278,13 @@ bool shadowReady(Cache& cache, TransmissionPipelines& transmit, const ShadowUnio
         addLaterBase(receiverVariants[k]);
     }
     const bool temporalReady =
-        transmit.prewarmReady(cache, 1, (target & MATERIAL_FEATURE_TRANSMISSION) != 0u, [&] { return kernel("shadow_temporal", false); });
+        transmit.prewarmReady(cache, kShadowTemporal.slot, (target & MATERIAL_FEATURE_TRANSMISSION) != 0u,
+                              [&] { return kernel(kShadowTemporal.name, kShadowTemporal.rt); });
     if (!temporalReady && transmissionWaiting != nullptr) *transmissionWaiting |= WAIT_SHADOW_TEMPORAL;
     ready = temporalReady && ready;
     if (in.sunConsumer &&
         transmittedShadowCasters(target & MATERIAL_FEATURES_ALL, in.effective, in.blendedInstances, in.effective ? in.heldBlendInstances : 0u)) {
-        if (sunGlass == pipe::INVALID_PIPELINE) sunGlass = cache.request(kernel("shadow_sun_rt", true)); // prewarmCoverageSun(false)
+        if (sunGlass == pipe::INVALID_PIPELINE) sunGlass = cache.request(kernel(kShadowSunGlass, true)); // prewarmCoverageSun(false)
         const bool sunReady = readyOf(sunGlass);
         if (!sunReady && transmissionWaiting != nullptr) *transmissionWaiting |= WAIT_SHADOW_SUN_RT;
         ready = sunReady && ready;

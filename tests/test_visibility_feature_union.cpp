@@ -421,7 +421,7 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);
     CHECK(countOf(visibility, "store.lobeFeatureUnion(") == 0u);
     CHECK(countOf(visibility, "transmittedShadowCasters(store.featureUnion(),") == 1u);
-    CHECK(countOf(visibility, "store.featureUnion()") == 7u); // + the closing review's full-union overflow prewarm (the frame's mask, x2)
+    CHECK(countOf(visibility, "store.featureUnion()") == 5u); // + the closing review's full-union overflow prewarm (the frame's mask)
     CHECK(countOf(visibility, "facts.featureUnion=store.featureUnion();") == 1u);
     CHECK(countOf(visibility, "featureBins_=binning_&&!forceAllLobes_&&store.featureUnion()!=0u;") == 1u);
     // The reflection transport / composite: lobe variants specialised by the full union; the guide bits and the denoiser's lobe
@@ -1280,10 +1280,10 @@ TEST_CASE("F16 R7 closing review 1: the visibility load prewarms the full-union 
     CHECK(oit.find(arm) < oit.find(full));
     // The prewarm requests the slot and mask the frame serves (prepareFrame's fallback without DECALS).
     CHECK(countOf(vis, "constpipe::PipelineHandlefallbackBase=subsurface_?fallbackSss_:fallback_;"
-                       "servedFallback_=features_.serve(pipelines_,112+so,fallbackBase,fallbackShade,[&]{returnfallbackDesc(sssOutput());},"
+                       "servedFallback_=features_.serve(pipelines_,union_owners::kVisibilityFallbackSlot+so,fallbackBase,fallbackShade,[&]{returnfallbackDesc(sssOutput());},"
                        "[&](pipe::PipelineHandleh){returndecalExact||overflowSkip_.twinReadyFor(skipAdapter,h);});") == 1u);
-    CHECK(countOf(vis, "constpipe::PipelineHandlebase=features_.request(pipelines_,112+f.so,shadeMask,[&]{returnfallbackDesc(f.sss);});") == 1u);
-    CHECK(countOf(vis, "constu32mask=forceAllLobes_&&store.featureUnion()!=0u?MATERIAL_FEATURES_ALL:store.featureUnion();") == 2u);
+    CHECK(countOf(vis, "constpipe::PipelineHandlebase=features_.request(pipelines_,slot,shadeMask,[&]{returnfallbackDesc(form);});") == 1u);
+    CHECK(countOf(vis, "union_owners::visibilityMasks(") == 2u); // the frame's masks and the prewarm's, one rule
 }
 
 TEST_CASE("F16 R7 closing review 3: the TRANSPARENCY_BLEND forms are prewarmed only when a frame can reach them without a held edit") {
@@ -1966,11 +1966,10 @@ TEST_CASE("F16.46 (WP UNION): --debug-pipeline-delay-scope union selects the fea
     for (const std::string_view fn : unionOwnerFunctionForms()) {
         const std::string quoted = "\"" + std::string(fn) + "\"";
         CAPTURE(quoted);
-        const bool requested = shadows.find(quoted) != std::string::npos || mesh.find(quoted) != std::string::npos || vis.find(quoted) != std::string::npos;
+        const bool requested = shadows.find(quoted) != std::string::npos || mesh.find(quoted) != std::string::npos ||
+                               vis.find(quoted) != std::string::npos || owners.find(quoted) != std::string::npos;
         CHECK(requested);
     }
-    CHECK(owners.find("kernel(\"shadow_temporal\", false)") != std::string::npos);
-    CHECK(owners.find("kernel(\"shadow_sun_rt\", true)") != std::string::npos);
     // The registry with the union chooser: the specialisation is delayed, the twin and the base are not.
     int objects[3] = {};
     pipe::PipelineRegistry reg(8);

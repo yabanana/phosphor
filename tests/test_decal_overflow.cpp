@@ -781,7 +781,7 @@ std::string between(const std::string& text, const std::string& from, const std:
 // (b): the body of requestDecalResolve requests the overflow fallback twin once, at slot + 2.
 bool resolveRequestsFallback(const std::string& source) {
     const std::string body = codeOf(between(source, "bool VisibilityRenderer::requestDecalResolve(", "VisibilityRenderer::fallbackDesc("));
-    return !body.empty() && countOf(body, "fallbackDesc(r.sss)") == 1u && countOf(body, "r.slot + 2u") == 1u;
+    return !body.empty() && countOf(body, "fallbackDesc(r.sss)") == 1u && countOf(body, "r.slot + (union_owners::kVisibilityFallbackSlot - union_owners::kVisibilityResolveSlot)") == 1u;
 }
 
 // (c): the mask read sits in the "Visibility overflow fallback" builder: once, after the pass name and before the next addPass.
@@ -820,7 +820,8 @@ TEST_CASE("F16 38c O7 (b)-(e): the host wiring of the fallback, the receivers an
     REQUIRE_FALSE(visibility.empty());
     // (b)
     CHECK(resolveRequestsFallback(visibility));
-    CHECK_FALSE(resolveRequestsFallback(replaceOnce(replaceOnce(visibility, "fallbackDesc(r.sss)", "fallbackDesc(0u)"), "r.slot + 2u", "r.slot")));
+    CHECK_FALSE(resolveRequestsFallback(replaceOnce(replaceOnce(visibility, "fallbackDesc(r.sss)", "fallbackDesc(0u)"),
+                                                     "r.slot + (union_owners::kVisibilityFallbackSlot - union_owners::kVisibilityResolveSlot)", "r.slot")));
     // (c)
     const std::vector<std::string> lines = trimmedLines(visibility);
     CHECK(overflowPassReadsMasks(lines));
