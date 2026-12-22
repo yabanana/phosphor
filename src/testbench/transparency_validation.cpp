@@ -1317,75 +1317,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (s.pyramidChecker) return setupPyramid(rig);
     if (!s.route.empty()) return setupRoute(rig);
     if (!s.raster.empty()) return setupRaster(rig);
-    if (!s.rasterVolume.empty()) {
-        // F16 ticket 27: the volume rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once; the slabs are its instances (static,
-        // visible, casting shadows) in lit_.  ras-volume-slab: 25b's narrow checker (backdrop_), then slab 0 (yaw VolumeSlabYaw0; /mirror=1
-        // scales it (-1, 1, VolumeSlabDepth) in its local space, the position kept) and slab 1 (yaw VolumeSlabYaw1).  ras-absorption: one
-        // emissive quad (backdrop_), then the six slabs row by row (k = 3 r + c).
-        const MeshData cubeMesh = ProceduralMeshes::generateCube(VolumeCubeHalfExtent);
-        const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-        auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle = cube;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            return e;
-        };
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-        const glm::vec3 up(0.0f, 1.0f, 0.0f);
-        if (s.rasterVolume == RasterVolumeSlab) {
-            const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
-            const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
-            backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
-            for (int row = 0; row < PyramidRows; ++row)
-                for (int column = 0; column < PyramidColumns; ++column)
-                    backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
-                                                 identity, {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
-            const u32 slab0 = addVolumeGlass(scene, "ras-slab-0", VolumeSlabIor0, 0.0f, s.volumeDoubleSided, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
-            const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
-            lit_.push_back(cubeInstance({-VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw0), up),
-                                        {s.mirror ? -1.0f : 1.0f, 1.0f, VolumeSlabDepth}, slab0));
-            lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up),
-                                        {1.0f, 1.0f, VolumeSlabDepth}, slab1));
-        } else if (s.rasterVolume == RasterDispersion) { // F16 ticket 29: ras-volume-slab's narrow checker, then the two dispersive slabs
-            const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
-            const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
-            backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
-            for (int row = 0; row < PyramidRows; ++row)
-                for (int column = 0; column < PyramidColumns; ++column)
-                    backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
-                                                 identity, {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
-            const u32 slab0 = addDispersionGlass(scene, "ras-dispersion-0", s.dispersion0);
-            const u32 slab1 = addDispersionGlass(scene, "ras-dispersion-1", s.dispersion1);
-            const glm::quat yaw = glm::angleAxis(glm::radians(DispersionYaw), up);
-            lit_.push_back(cubeInstance({-DispersionSlabX, DispersionSlabY, 0.0f}, yaw,
-                                        {s.mirror ? -DispersionScaleX : DispersionScaleX, DispersionScaleY, DispersionDepth}, slab0));
-            lit_.push_back(cubeInstance({DispersionSlabX, DispersionSlabY, 0.0f}, yaw, {DispersionScaleX, DispersionScaleY, DispersionDepth}, slab1));
-        } else {
-            const u32 backdropMaterial = addRasterChecker(scene, "ras-absorption-backdrop", AbsorptionRadiance);
-            backdrop_.push_back(rig.instance({0.0f, CameraY, BackdropZ}, identity, {AbsorptionBackdropWidth, AbsorptionBackdropHeight, 1.0f}, backdropMaterial));
-            for (size_t row = 0; row < 2; ++row)
-                for (size_t column = 0; column < 3; ++column) {
-                    std::string name("ras-abs-");
-                    name += std::to_string(3 * row + column);
-                    const u32 material = addVolumeGlass(scene, name, AbsorptionIor, 0.0f, false, kAbsorptionColour[row],
-                                                        s.absorptionClear ? DESCRIPTION_INFINITY : kAbsorptionDistance[column]);
-                    lit_.push_back(cubeInstance({(static_cast<float>(column) - 1.0f) * AbsorptionX, row == 0 ? AbsorptionY0 : AbsorptionY1, 0.0f}, identity,
-                                                {AbsorptionSide, AbsorptionSide, AbsorptionDepth}, material));
-                }
-        }
-        return;
-    }
+    if (!s.rasterVolume.empty()) return setupRasterVolume(rig);
     if (!s.rasterExit.empty()) {
         // F16 ticket 27b: the exit rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once (the slabs and the post are its instances:
         // static, visible, casting shadows); the checker is 25b's emissive checker (narrow: CellSize cells from PyramidX0 / PyramidY0 for
@@ -2347,6 +2279,78 @@ void TransparencyValidation::setupRaster(const RigScene& rig) {
             d.volume              = volume;
             scene.setMaterialDescription(*glass, d);
         }
+    }
+}
+
+void TransparencyValidation::setupRasterVolume(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 27: the volume rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once; the slabs are its instances (static,
+    // visible, casting shadows) in lit_.  ras-volume-slab: 25b's narrow checker (backdrop_), then slab 0 (yaw VolumeSlabYaw0; /mirror=1
+    // scales it (-1, 1, VolumeSlabDepth) in its local space, the position kept) and slab 1 (yaw VolumeSlabYaw1).  ras-absorption: one
+    // emissive quad (backdrop_), then the six slabs row by row (k = 3 r + c).
+    const MeshData cubeMesh = ProceduralMeshes::generateCube(VolumeCubeHalfExtent);
+    const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+    auto cubeInstance = [&](glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = rotation;
+        transform.scale = scale;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        MeshInstanceComponent mi;
+        mi.meshHandle = cube;
+        mi.materialIndex = material;
+        mi.setVisible(true);
+        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+        mi.setStatic(true);
+        ecs.addComponent(e, MeshInstanceComponent(mi));
+        return e;
+    };
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    if (s.rasterVolume == RasterVolumeSlab) {
+        const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
+        const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
+        backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
+        for (int row = 0; row < PyramidRows; ++row)
+            for (int column = 0; column < PyramidColumns; ++column)
+                backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                                             identity, {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+        const u32 slab0 = addVolumeGlass(scene, "ras-slab-0", VolumeSlabIor0, 0.0f, s.volumeDoubleSided, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
+        const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
+        lit_.push_back(cubeInstance({-VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw0), up),
+                                    {s.mirror ? -1.0f : 1.0f, 1.0f, VolumeSlabDepth}, slab0));
+        lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up),
+                                    {1.0f, 1.0f, VolumeSlabDepth}, slab1));
+    } else if (s.rasterVolume == RasterDispersion) { // F16 ticket 29: ras-volume-slab's narrow checker, then the two dispersive slabs
+        const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
+        const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
+        backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
+        for (int row = 0; row < PyramidRows; ++row)
+            for (int column = 0; column < PyramidColumns; ++column)
+                backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                                             identity, {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+        const u32 slab0 = addDispersionGlass(scene, "ras-dispersion-0", s.dispersion0);
+        const u32 slab1 = addDispersionGlass(scene, "ras-dispersion-1", s.dispersion1);
+        const glm::quat yaw = glm::angleAxis(glm::radians(DispersionYaw), up);
+        lit_.push_back(cubeInstance({-DispersionSlabX, DispersionSlabY, 0.0f}, yaw,
+                                    {s.mirror ? -DispersionScaleX : DispersionScaleX, DispersionScaleY, DispersionDepth}, slab0));
+        lit_.push_back(cubeInstance({DispersionSlabX, DispersionSlabY, 0.0f}, yaw, {DispersionScaleX, DispersionScaleY, DispersionDepth}, slab1));
+    } else {
+        const u32 backdropMaterial = addRasterChecker(scene, "ras-absorption-backdrop", AbsorptionRadiance);
+        backdrop_.push_back(rig.instance({0.0f, CameraY, BackdropZ}, identity, {AbsorptionBackdropWidth, AbsorptionBackdropHeight, 1.0f}, backdropMaterial));
+        for (size_t row = 0; row < 2; ++row)
+            for (size_t column = 0; column < 3; ++column) {
+                std::string name("ras-abs-");
+                name += std::to_string(3 * row + column);
+                const u32 material = addVolumeGlass(scene, name, AbsorptionIor, 0.0f, false, kAbsorptionColour[row],
+                                                    s.absorptionClear ? DESCRIPTION_INFINITY : kAbsorptionDistance[column]);
+                lit_.push_back(cubeInstance({(static_cast<float>(column) - 1.0f) * AbsorptionX, row == 0 ? AbsorptionY0 : AbsorptionY1, 0.0f}, identity,
+                                            {AbsorptionSide, AbsorptionSide, AbsorptionDepth}, material));
+            }
     }
 }
 
