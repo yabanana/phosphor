@@ -253,6 +253,12 @@ bool GltfLoader::loadFromFile(const std::string& path) {
             return false;
         }
     }
+    const int sceneIdx = model.defaultScene >= 0 ? model.defaultScene : 0;
+    if (sceneIdx >= static_cast<int>(model.scenes.size())) {
+        lastError_ = "glTF has no scenes";
+        LOG_ERROR("glTF %s: %s", path.c_str(), lastError_.c_str());
+        return false;
+    }
     const auto unknownOptional = unknownOptionalExtensions(model);
     gpuScene_.addAssetUnknownExtensions(unknownOptional);
 
@@ -270,12 +276,6 @@ bool GltfLoader::loadFromFile(const std::string& path) {
                                      textures_.getDefaultNormal());
 
     // Process the default scene (or scene 0)
-    int sceneIdx = model.defaultScene >= 0 ? model.defaultScene : 0;
-    if (sceneIdx >= static_cast<int>(model.scenes.size())) {
-        LOG_ERROR("glTF has no scenes");
-        return false;
-    }
-
     const auto& scene = model.scenes[static_cast<size_t>(sceneIdx)];
     std::vector<bool> visited(model.nodes.size());
     for (int nodeIdx : scene.nodes) {

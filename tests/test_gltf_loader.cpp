@@ -736,6 +736,25 @@ TEST_CASE("rf.12.missing_texture_per_slot: a missing image leaves every slot on 
         CHECK_MESSAGE(anyContains(scene.materialSupport()[0].warnings, slot), slot);
 }
 
+TEST_CASE("rf.12.error_reason: a file without scenes says so and leaves the scene untouched") {
+    auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents());
+    model.erase("scene");
+    model["scenes"] = nlohmann::json::array();
+    model["extensionsUsed"] = {"VENDOR_unknown"};
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_no_scenes.gltf";
+    { std::ofstream out(path); out << model; }
+    GpuScene scene;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    GltfLoader loader(scene, textures, ecs);
+    CHECK_FALSE(loader.loadFromFile(path.string()));
+    std::filesystem::remove(path);
+    CHECK(loader.lastError() == "glTF has no scenes");
+    CHECK(scene.assetUnknownExtensions().empty());
+    CHECK(scene.getMeshCount() == 0);
+}
+
 namespace {
 using nlohmann::json;
 

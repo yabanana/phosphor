@@ -562,6 +562,7 @@ bool applyMaterialOverridesToScene(const std::string& json, GpuScene& scene, con
     // The loader baked a uniform transform (and the UV set) into the mesh UVs; an override that changes that state would be silently
     // ignored (no rebake) or applied twice (a per-slot transform on baked UVs), so it is refused before any material changes.  Per-slot
     // transforms on unbaked UVs stay editable: the GPU evaluates them from the material's transform block.
+    // Every check and every texture comes before the first material changes: a refused file leaves the scene as it was.
     for (size_t c : changed) {
         const size_t i = sceneIndex[c];
         if (!(bakedUvState(scene.materialDescriptions()[i]) == bakedUvState(named[c].description))) {
@@ -569,14 +570,18 @@ bool applyMaterialOverridesToScene(const std::string& json, GpuScene& scene, con
                     "the mesh UVs (a uniform KHR_texture_transform or texCoord); edit the glTF instead";
             return false;
         }
-    }
-    for (size_t c : changed) {
-        MaterialDescription d = named[c].description;
-        forEachTexture(d, [&](const char* slot, MaterialTextureRef& ref) {
+        bool loaded = true;
+        forEachTexture(named[c].description, [&](const char* slot, MaterialTextureRef& ref) {
             if (ref.path.empty() || ref.index != INVALID_TEXTURE_INDEX) return;
             ref.index = resolve(ref.path, ref.colorSpace == TextureColorSpace::SRGB);
-            (void)slot;
+            if (ref.index != INVALID_TEXTURE_INDEX) return;
+            error = "material '" + names[i] + "': cannot load " + slot + " '" + ref.path + "'";
+            loaded = false;
         });
+        if (!loaded) return false;
+    }
+    for (size_t c : changed) {
+        MaterialDescription& d = named[c].description;
         // F15.4 (texxform): a layer names its material; the scene resolves the name to the library index (the first material of that name).
         if (d.layers)
             for (MaterialLayer& l : d.layers->layers)

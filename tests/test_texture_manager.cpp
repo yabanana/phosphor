@@ -2,6 +2,9 @@
 
 #include "null_texture_manager.h"
 
+#include "renderer/gpu_scene.h"
+#include "renderer/material_description_io.h"
+
 #include <filesystem>
 #include <fstream>
 
@@ -57,4 +60,25 @@ TEST_CASE("rf.12.path_colour_space: one path loaded as colour and as data is two
     REQUIRE(tm.textureCount() == 2);
     CHECK(tm.uploads[colour].sRGB);
     CHECK_FALSE(tm.uploads[data].sRGB);
+}
+
+TEST_CASE("rf.12.override_texture: an override texture that does not load refuses the whole file") {
+    GpuScene scene;
+    GPUMaterial g{};
+    g.roughness = 1.0f;
+    g.baseColorTex = 3;
+    scene.addMaterial(g, MaterialDescription{}, "first", MaterialSupportReport{});
+    scene.addMaterial(g, MaterialDescription{}, "second", MaterialSupportReport{});
+    NullTextureManager tm;
+    const TexturePathResolver resolve = [&](const std::string& path, bool sRGB) { return tm.loadTexture(path, sRGB); };
+    std::string error;
+    CHECK_FALSE(applyMaterialOverridesToScene(
+        R"({"schema":"phosphor-material-overrides","version":1,"overrides":[
+            {"name":"first","base":{"roughness":0.4}},
+            {"name":"second","base":{"baseColorTexture":{"path":"/nonexistent/wax.png"}}}]})",
+        scene, resolve, error));
+    CHECK(error.find("baseColorTexture") != std::string::npos);
+    CHECK(error.find("/nonexistent/wax.png") != std::string::npos);
+    CHECK(scene.materials()[0].roughness == 1.0f);
+    CHECK(scene.materials()[1].baseColorTex == 3u);
 }
