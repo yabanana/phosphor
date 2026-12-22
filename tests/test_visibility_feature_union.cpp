@@ -993,7 +993,7 @@ TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm
     const std::string decals = withoutSpaces(readSource("src/app/engine_f16_decals.cpp"));
     REQUIRE_FALSE(decals.empty());
     CHECK(countOf(direct, "voidprewarmDecalActivation(constSceneStore&s){if(s.featureUnion()==0u||lobeUnion(s)!=0u)return;") == 1u);
-    CHECK(countOf(direct, "|FEATURE_UNION_DECALS;p.waitReady(features.request(p,200,decalMask,") == 1u);
+    CHECK(countOf(direct, "|FEATURE_UNION_DECALS;p.waitReady(features.request(p,union_owners::kLightingGuides.slot,decalMask,") == 1u);
     CHECK(countOf(direct, "constpipe::PipelineHandledecalReceiver=requestReceiver(decalMask);") == 1u);
     CHECK(countOf(direct, "options.decals") == 0u);
     CHECK(countOf(decals, "if(directLighting_)directLighting_->prewarmDecalActivation(*store_);") == 1u);

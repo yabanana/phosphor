@@ -194,6 +194,59 @@ TEST_CASE("rf.34.harvest_requests_what_serve_requests") {
     }
 }
 
+TEST_CASE("rf.61.serve_and_readiness_agree") {
+    // The pipelines of one function are still compiling: its specialisation and its all-lobes reference.
+    struct CompilingCache : FakeCache {
+        std::string compiling;
+        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < descs.size() && descs[h].functions[0] != compiling; }
+        [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
+    };
+    constexpr pipe::PipelineHandle base = 1000000u;
+    constexpr u32 target = SHEEN;
+    const auto agree = [&](const UnionKernel& k, const auto& ready) {
+        CAPTURE(k.name);
+        for (const bool compiling : {false, true}) {
+            CompilingCache c;
+            if (compiling) c.compiling = k.name;
+            FeaturePipelines f;
+            const bool declared = ready(c, f);
+            const bool baseServed = f.serve(c, k.slot, base, target, [&] { return kernelDesc(k.name, k.rt); }) == base;
+            CHECK(declared == !compiling);
+            CHECK(baseServed == compiling);
+        }
+    };
+    const auto kernel = [](const char* n, bool rt) { return kernelDesc(n, rt); };
+    for (const UnionKernel& k : kDenoiseLobes)
+        agree(k, [](CompilingCache& c, FeaturePipelines& f) { return denoiseLobeReady(c, f, target, [](const char* n) { return kernelDesc(n); }); });
+    for (const bool probes : {false, true})
+        for (const bool rt : {false, true}) {
+            const ReflectionUnionInputs in{probes, true, rt, false};
+            const auto ready = [&](CompilingCache& c, FeaturePipelines& f) {
+                return reflectionReady(c, f, in, target, kernel, [](u32) { return true; });
+            };
+            agree(reflectionTransportLobe(probes, rt), ready);
+            agree(kReflectionCompositeLobe, ready);
+        }
+    for (const bool restir : {false, true})
+        for (const bool rt : {false, true}) {
+            DirectLightingUnionInputs in;
+            in.restir = restir;
+            in.rt = rt;
+            const auto ready = [&](CompilingCache& c, FeaturePipelines& f) {
+                return directLightingReady(
+                    c, f, in, target, kernel,
+                    [&](u32 mask) { return f.request(c, 201u, mask, [] { return rasterDesc("forward_surface_vs", "forward_di_receiver_guide_fs"); }); },
+                    [](pipe::PipelineHandle) {});
+            };
+            agree(kLightingGuides, ready);
+            if (restir) {
+                for (const UnionKernel& k : kRestirResamplingLobes) agree(k, ready);
+                agree(restirShadeLobe(rt), ready);
+            } else
+                agree(clusterShadeLobe(rt), ready);
+        }
+}
+
 TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alpha variant of the target's markers") {
     struct Case { u32 target; const char* fs; bool vc; };
     for (const Case k : {Case{TT, "visibility_alpha_tt_fs", false}, Case{VC, "visibility_alpha_fs", true}, Case{VC | TT | SHEEN, "visibility_alpha_tt_fs", true}}) {

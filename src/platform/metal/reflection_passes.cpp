@@ -257,10 +257,10 @@ struct ReflectionPasses::Impl {
             transportServed=baseTransport;composeServed=compose;lobeGuide=lobeKernels=false;
             if(mask&LOBE_GUIDE_RESOLVED_FEATURES){
                 const bool transport=options.reflections!=ReflectionMode::Off;pipe::PipelineHandle served=baseTransport;
-                if(transport){if(options.reflections==ReflectionMode::Probes)served=features.serve(p,212,probeOnly,mask,[&]{return lighting::kernel("reflection_probe_only_lobe");});
-                    else if(rtReflection)served=features.serve(p,211,reflectionRT,mask,[&]{return lighting::kernel("reflection_rt_lobe",true);});
-                    else served=features.serve(p,210,reflectionSSR,mask,[&]{return lighting::kernel("reflection_ssr_lobe");});}
-                const auto composeLobe=features.serve(p,213,compose,mask,[&]{return lighting::kernel("reflection_composite_lobe");});
+                if(transport){const auto lobe=union_owners::reflectionTransportLobe(options.reflections==ReflectionMode::Probes,rtReflection);
+                    served=features.serve(p,lobe.slot,baseTransport,mask,[&]{return lighting::kernel(lobe.name,lobe.rt);});}
+                constexpr auto composite=union_owners::kReflectionCompositeLobe;
+                const auto composeLobe=features.serve(p,composite.slot,compose,mask,[&]{return lighting::kernel(composite.name);});
                 if((!guided||direct.lobeGuideValid())&&composeLobe!=compose&&(!transport||served!=baseTransport)){transportServed=served;composeServed=composeLobe;lobeKernels=true;lobeGuide=guided;}}
             if(lobeGuide)params.flags|=REFLECTION_LOBE_GUIDE_VALID;
             // F16 R7: the code-path bits below follow the served kernels (lobeKernels), the guide bits the guide (lobeGuide).
