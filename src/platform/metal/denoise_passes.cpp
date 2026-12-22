@@ -218,7 +218,7 @@ struct DenoisePasses::Impl {
             lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalKernel(sig),t,frame.width*frame.height);
             // Encoding is not GPU completion. Persistent imports/order preserve
             // retirement; registry records the submission identity only.
-            registries[sig].read(frame.view,frame.index+1);registries[sig].write(frame.view,frame.index+1,frame.unjitteredVP);h.lastWritten=s.writeSide;
+            registries[sig].write(frame.view,frame.unjitteredVP);h.lastWritten=s.writeSide;
         });
         s.filtered=s.temporalOutput;
         // Specular may run fewer strides: the reflection-lobe bound leaves the

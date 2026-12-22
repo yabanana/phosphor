@@ -6,24 +6,28 @@
 #include <cmath>
 #include <limits>
 using namespace phosphor;
-TEST_CASE("history has per-view ownership, explicit resets and GPU timeline requirements") {
+TEST_CASE("rf.58.history.resets") {
     HistoryRegistry registry;
     const HistoryRegistry::Extent extent{640, 360, 1280, 720};
     const float matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     CHECK(registry.begin(0, extent, 1).reset);
-    registry.read(0, 1);
-    registry.write(0, 1, matrix);
+    registry.write(0, matrix);
     CHECK_FALSE(registry.begin(0, extent, 1).reset);
     CHECK(registry.begin(1, extent, 1).reset);
     CHECK(registry.get(0).sample == 1);
     CHECK(registry.get(1).sample == 0);
-    registry.read(0, 3);
-    CHECK(registry.begin(0, extent, 1).requiredCompletion == 3);
-    CHECK_THROWS(registry.write(0, 2, matrix));
-    registry.write(0, 3, matrix);
+    registry.write(0, matrix);
     CHECK(registry.begin(0, {800, 450, 1280, 720}, 1).reset);
-    registry.write(0, 4, matrix);
+    registry.write(0, matrix);
     CHECK(registry.begin(0, {800, 450, 1280, 720}, 1, true).reset);
+    registry.write(0, matrix);
+    const auto written = registry.begin(0, {800, 450, 1280, 720}, 1);
+    CHECK_FALSE(written.reset);
+    registry.invalidate(0, "lost");
+    const auto lost = registry.begin(0, {800, 450, 1280, 720}, 1);
+    CHECK(lost.reset);
+    CHECK(lost.generation == written.generation + 1);
+    CHECK(registry.get(0).sample == 0);
     CHECK_THROWS(registry.begin(0, {}, 1));
 }
 TEST_CASE("rf.18.view-reads-its-own-history") {

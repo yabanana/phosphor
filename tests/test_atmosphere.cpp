@@ -173,7 +173,7 @@ TEST_CASE("F14 controlled clock retains real jumps and permits naturally eligibl
         CHECK(state.reset==(frame==0||jump));CHECK(decision.reset==state.reset);
         if(frame>0){CHECK((state.epoch!=previousEpoch)==jump);CHECK((revision.skyRevision!=previousSky)==jump);}
         if(jump)CHECK(state.deltaSeconds==8);else if(frame>0)CHECK(state.deltaSeconds==0);
-        history.write(0,frame+1,vp);previousEpoch=state.epoch;previousSky=revision.skyRevision;
+        history.write(0,vp);previousEpoch=state.epoch;previousSky=revision.skyRevision;
     }
     // The production exact-light comparison is intentionally conservative: a
     // continuously changing sun changes the sky/environment revision each frame.

@@ -50,7 +50,7 @@ TEST_CASE("rf.95.unused_view_owns_nothing") {
     for (u64 frame = 1; frame <= 3; ++frame) {
         views.prepare(history, 0, make);
         history.begin(0, {8, 8, 8, 8}, 0);
-        history.write(0, frame, matrix);
+        history.write(0, matrix);
     }
     CHECK(made == 2); // one previous/next pair
     for (u32 view = 1; view < HistoryRegistry::MaxViews; ++view) CHECK_THROWS((void)views.at(view));
@@ -94,7 +94,7 @@ TEST_CASE("rf.95.previous_is_the_last_write") {
             }
             if (kind == Skip) continue;
             contents[pair.next] = lastWrite[view] = frame;
-            history.write(view, frame, matrix);
+            history.write(view, matrix);
         }
     }
     CHECK(reused > 0);
