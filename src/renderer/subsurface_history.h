@@ -4,6 +4,7 @@
 #ifndef __METAL_VERSION__
 #include "renderer/history_registry.h"
 #include <array>
+#include <optional>
 #endif
 
 namespace phosphor {
@@ -25,7 +26,7 @@ class SubsurfaceHistories {
         bool allocate;         // the view's two textures must be (re)created at this extent
         u32 previous, current; // texture slots read and written
     };
-    /// Call once for every frame whose accumulation writes the view's history.
+    /// Every frame of a view calls begin (the accumulation writes its history) or drop (it does not).
     Frame begin(u32 view, u32 width, u32 height, u64 lights, bool historyValid) {
         View &v = views_[view];
         const bool allocate = v.width != width || v.height != height;
@@ -33,11 +34,13 @@ class SubsurfaceHistories {
         v = {width, height, lights, v.current ^ 1u};
         return {reset, allocate, 2 * view + (v.current ^ 1u), 2 * view + v.current};
     }
+    /// The next begin resets: a camera cut or a scene change may have passed unseen.
+    void drop(u32 view) { views_[view].lights.reset(); }
 
   private:
     struct View {
         u32 width = 0, height = 0;
-        u64 lights = 0;
+        std::optional<u64> lights; // empty: the previous texture was not written
         u32 current = 0;
     };
     std::array<View, HistoryRegistry::MaxViews> views_{};

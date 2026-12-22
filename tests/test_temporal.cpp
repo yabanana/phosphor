@@ -57,6 +57,16 @@ TEST_CASE("rf.18.light-change-resets-every-view") {
     for (u32 view = 0; view < 2; ++view)
         CHECK_FALSE(histories.begin(view, 1280, 720, 8, true).reset);
 }
+TEST_CASE("rf.18.a-frame-without-accumulation-drops-the-history") {
+    SubsurfaceHistories histories;
+    for (u32 view = 0; view < 2; ++view)
+        histories.begin(view, 1280, 720, 7, true);
+    histories.drop(0);
+    const auto h = histories.begin(0, 1280, 720, 7, true);
+    CHECK(h.reset);
+    CHECK_FALSE(h.allocate);
+    CHECK_FALSE(histories.begin(1, 1280, 720, 7, true).reset);
+}
 TEST_CASE("rf.18.material-is-part-of-acceptance") {
     CHECK(sssHistoryAccepts(3, 3, 10.0f, 10.5f, 0.1f));
     CHECK_FALSE(sssHistoryAccepts(3, 4, 10.0f, 10.0f, 0.1f));

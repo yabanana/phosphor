@@ -412,6 +412,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         std::memcpy(su.cpu, &sp, sizeof(sp));
         sssParamsAddress_ = su.gpu;
     }
+    if (!(walk_ && accumulate_)) histories_.drop(view_);
     if (walk_) {
         GPUSubsurfaceWalkParams wp{};
         wp.width = width; wp.height = height; wp.outputWidth = outputWidth; wp.outputHeight = outputHeight;
