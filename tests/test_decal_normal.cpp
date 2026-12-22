@@ -17,6 +17,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
 
@@ -1221,7 +1222,7 @@ std::vector<std::string> loopShadeProblems(const std::string& text) {
     std::vector<std::string> found;
     const std::vector<std::string> code = codeLines(text);
     const size_t begin = lineContaining(code, "DECAL_APPLY_FN DecalApplyResult decalApply(");
-    const size_t end = lineContaining(code, "DECAL_APPLY_FN DecalApplyResult decalApplyConstant(");
+    const size_t end = lineContaining(code, "PHOSPHOR_STATIC_ASSERT(sizeof(DecalSurface)");
     if (!(begin < end && end <= code.size())) return {"the body of decalApply"};
     const std::vector<std::string> body(code.begin() + static_cast<std::ptrdiff_t>(begin), code.begin() + static_cast<std::ptrdiff_t>(end));
     std::string joined;

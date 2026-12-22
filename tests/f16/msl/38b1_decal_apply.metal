@@ -2,7 +2,7 @@
 // -Werror); this file is never part of the metallib.
 #include <metal_stdlib>
 
-#include "renderer/decal_apply.h"
+#include "../../support/decal_constant_path.h"
 
 using namespace metal;
 using namespace phosphor;

@@ -20,6 +20,7 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 #include "testbench/decal_validation.h"
+#include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
 

@@ -4,7 +4,7 @@
 // The kernel does NO floating-point arithmetic of its own: every input is loaded from a buffer (or converted), every result stored.
 #include <metal_stdlib>
 
-#include "renderer/decal_apply.h"
+#include "../../support/decal_constant_path.h"
 
 using namespace metal;
 using namespace phosphor;

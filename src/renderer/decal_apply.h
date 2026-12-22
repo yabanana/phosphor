@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // F16 ticket 38b1 -- constant-decal application, shared by C++ (the doctests of tests/test_decal_apply.cpp) and MSL (the decal module,
 // through shaders/decal_hook.h).  This file holds the ONLY decal arithmetic of the shader hook: the hook copies values in and out and
-// calls decalApply (ticket 39: the ONE textured row loop; decalApplyConstant is its white-texel wrapper).  The texture fetch itself is
+// calls decalApply (the one row loop).  The texture fetch itself is
 // sampling, not arithmetic, and lives in shaders/decal_texture.h; the gradients are analytic (decal_math.h), never a raster derivative.
 //
 // Per enabled channel, in table order: p = p * (1 - w) + d * w with w = opacity x baseColor.a x texel.a (ticket 39; texel.a = 1 without a
@@ -65,24 +65,7 @@ struct DecalTexel {
     float r, g, b, a;
 };
 PHOSPHOR_GPU_CONSTANT u32 DECAL_ORM_CHANNELS = DECAL_CHANNEL_ROUGHNESS | DECAL_CHANNEL_METALLIC | DECAL_CHANNEL_OCCLUSION;
-/// One row blended over `s` (the channels of `d.flags` only).
-DECAL_APPLY_FN DecalSurface decalBlendRow(const DECAL_APPLY_DEV GPUDecal& d, DecalSurface s) {
-    PHOSPHOR_FP_STRICT
-    const float w = d.opacity * d.baseColor[3];
-    const float k = 1.0f - w;
-    if ((d.flags & DECAL_CHANNEL_BASE_COLOR) != 0u) {
-        s.r = s.r * k + d.baseColor[0] * w;
-        s.g = s.g * k + d.baseColor[1] * w;
-        s.b = s.b * k + d.baseColor[2] * w;
-    }
-    if ((d.flags & DECAL_CHANNEL_ROUGHNESS) != 0u)
-        s.roughness = DECAL_APPLY_CLAMP(s.roughness * k + d.roughness * w, DECAL_ROUGHNESS_MIN, 1.0f);
-    if ((d.flags & DECAL_CHANNEL_METALLIC) != 0u)
-        s.metallic = DECAL_APPLY_CLAMP(s.metallic * k + d.metallic * w, 0.0f, 1.0f);
-    if ((d.flags & DECAL_CHANNEL_OCCLUSION) != 0u) s.occlusion = s.occlusion * k + d.occlusion * w;
-    return s;
-}
-/// F16 ticket 39: (1, 1, 1, 1), the texel of a row without texture: the textured blend is then decalBlendRow bit for bit.
+/// F16 ticket 39: (1, 1, 1, 1), the texel of a row without texture: the textured blend is then the untextured one bit for bit.
 DECAL_APPLY_FN DecalTexel decalWhiteTexel() {
     PHOSPHOR_FP_STRICT
     DecalTexel t;
@@ -92,17 +75,13 @@ DECAL_APPLY_FN DecalTexel decalWhiteTexel() {
     t.a = 1.0f;
     return t;
 }
-/// F16 ticket 39: the fetch of decalApplyConstant: white for every index (the gradients are not read).
-struct DecalWhiteTexels {
-    DecalTexel sample(u32, DecalUv, DecalUv, DecalUv) const { return decalWhiteTexel(); }
-};
 /// F16 ticket 39: w = opacity x baseColor.a x texel.a (decision 09: the texture alpha joins w).
 DECAL_APPLY_FN float decalRowWeight(const DECAL_APPLY_DEV GPUDecal& d, DecalTexel base) {
     PHOSPHOR_FP_STRICT
     return d.opacity * d.baseColor[3] * base.a;
 }
-/// F16 ticket 39: decalBlendRow with the row's texels: colour = baseColor.rgb x base.rgb, roughness = roughness x orm.g, metallic =
-/// metallic x orm.b, occlusion = occlusion x orm.r (02's ORM layout), w = decalRowWeight.  Two white texels give decalBlendRow bit for bit.
+/// One row blended over `s` (the channels of `d.flags` only) with its texels: colour = baseColor.rgb x base.rgb, roughness = roughness x orm.g, metallic =
+/// metallic x orm.b, occlusion = occlusion x orm.r (02's ORM layout), w = decalRowWeight.
 DECAL_APPLY_FN DecalSurface decalBlendRowTexel(const DECAL_APPLY_DEV GPUDecal& d, DecalSurface s, DecalTexel base, DecalTexel orm) {
     PHOSPHOR_FP_STRICT
     const float w = decalRowWeight(d, base);
@@ -378,16 +357,6 @@ DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows,
         }
     }
     return out;
-}
-/// The constant path (ticket 38b1): decalApply with the white fetch and no gradients.  A row without texture multiplies by the white
-/// texel's 1.0f, which is exact, so this is the old constant loop bit for bit (any index: the white fetch ignores it).
-/// F16 ticket 40: its white fetch hands a row with a normal texture the white texel (tangent-space (1, 1, 1)), so the constant path is the
-/// evidence of the surface and `applied` only (no shader calls it).
-DECAL_APPLY_FN DecalApplyResult decalApplyConstant(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask,
-                                                   DecalVec3 worldPos, DecalSurface s) {
-    PHOSPHOR_FP_STRICT
-    const DecalWhiteTexels white{};
-    return decalApply(rows, count, mask, worldPos, s, decalNoGradients(), 1.0f, white);
 }
 PHOSPHOR_STATIC_ASSERT(sizeof(DecalSurface) == 24, "DecalSurface: six floats");
 PHOSPHOR_STATIC_ASSERT(DECAL_ORM_CHANNELS == 28u, "roughness, metallic, occlusion");

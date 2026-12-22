@@ -18,6 +18,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
 
@@ -215,7 +216,7 @@ bool sameResultBits(const DecalApplyResult& a, const DecalApplyResult& b) {
     return sameSurfaceBits(a.surface, b.surface) && a.applied == b.applied;
 }
 
-// 38b1's decalApplyConstant (src/renderer/decal_apply.h at the base of ticket 39), VERBATIM with the C++ spellings of the header's macros.
+// 38b1's decalApplyConstant (decal_apply.h at the base of ticket 39), VERBATIM with the C++ spellings of the header's macros.
 DecalApplyResult baseLoop(const GPUDecal* rows, u32 count, DecalMaskPair mask, DecalVec3 worldPos, DecalSurface s) {
     PHOSPHOR_FP_STRICT
     DecalApplyResult out;
