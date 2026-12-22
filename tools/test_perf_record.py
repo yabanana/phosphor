@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""perf_record.sh on fabricated reports: a null metric is refused, an absent one is not.
+"""perf_record.sh and bench_all.sh on fabricated reports: a null metric is refused, an absent one is not.
 
 The application is a shell stub that copies one report per run; git and the machine probes are stubs too,
 so nothing touches the GPU or the repository.
@@ -94,6 +94,30 @@ class ReportReaders(unittest.TestCase):
         rows = self.rows("perf-history.csv")
         self.assertEqual(len(rows), 16)
         self.assertEqual(rows[0]["gpupass_mean"], "")
+
+    def test_stats_finite_reports(self):
+        result = self.run_tool("bench_all.sh", reports(), "--stats")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("| 1 | Stub | 2 ± 0 (0%) | 2 ± 0 (0%) | 2 ± 1 (50%) | 2 ± 1 (50%) |", result.stdout)
+
+    def test_stats_refuses_a_null_metric(self):
+        # Run 2 is the median run, whose row is printed first; run 3 only reaches the statistics.
+        for run in (2, 3):
+            with self.subTest(run=run):
+                runs = reports()
+                runs[run - 1]["gpu_ms"]["mean"] = None
+                result = self.run_tool("bench_all.sh", runs, "--stats")
+                self.assertNotIn("±", result.stdout)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"bench1-run{run}.json: gpu_ms.mean is null", result.stderr)
+
+    def test_stats_shows_an_absent_metric_as_a_dash(self):
+        runs = reports()
+        for report in runs:
+            del report["gpu_pass_sum_ms"], report["passes"]
+        result = self.run_tool("bench_all.sh", runs, "--stats")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("| 2 ± 1 (50%) | - |", result.stdout)
 
 
 if __name__ == "__main__":
