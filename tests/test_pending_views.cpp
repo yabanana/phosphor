@@ -8,14 +8,14 @@ using namespace phosphor;
 
 TEST_CASE("rf.32.dropped_iteration: reading a cut does not consume it") {
     PendingViews cut;
-    cut.raise(1);
+    cut.raise();
     CHECK(cut.pending(0)); // this iteration delivers no frame
     CHECK(cut.pending(0));
 }
 
 TEST_CASE("rf.32.second_view: delivering one view leaves the cut pending for the others") {
     PendingViews cut;
-    cut.raise(2);
+    cut.raise();
     cut.delivered(0);
     CHECK_FALSE(cut.pending(0));
     CHECK(cut.pending(1));
@@ -34,7 +34,7 @@ TEST_CASE("pending views: each view shows a cut on its first delivered frame aft
             u32 delivered = 0;
             for (int i = 0; i < Iterations; ++i) {
                 if ((sequence >> 2 * i & 1u) != 0u) {
-                    cut.raise(views);
+                    cut.raise();
                     cutAt = i;
                 }
                 if ((sequence >> 2 * i & 2u) == 0u)

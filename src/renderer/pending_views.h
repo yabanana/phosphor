@@ -8,7 +8,7 @@ namespace phosphor {
 struct PendingViews {
     u32 bits = 0;
 
-    constexpr void raise(u32 views) { bits = (1u << views) - 1u; }
+    constexpr void raise() { bits = ~0u; }
     [[nodiscard]] constexpr bool pending(u32 view) const { return (bits >> view & 1u) != 0u; }
     constexpr void delivered(u32 view) { bits &= ~(1u << view); }
 };

@@ -1645,7 +1645,7 @@ bool Engine::frame(float dt) {
         } else
             scripted = activeBench_->scriptedCamera(sceneTime_ + dt, pos, target, scriptedCut);
         if (scriptedCut)
-            cameraCut_.raise(options_.temporalViews);
+            cameraCut_.raise();
         if (scripted) {
             CameraSetup setup;
             setup.position = pos;
