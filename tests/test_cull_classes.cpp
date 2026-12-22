@@ -326,11 +326,8 @@ struct FragmentFile {
     const char* path;
     size_t      fragments;
 };
-constexpr std::array<FragmentFile, 5> kFragmentFiles{{{"shaders/transparency_burst.metal", 1},
-                                                      {"shaders/transparency_lit.metal", 1},
-                                                      {"shaders/transparency_lit_vc.metal", 1},
-                                                      {"shaders/transparency_lit_rt.metal", 2},
-                                                      {"shaders/transparency_lit_csm.metal", 2}}};
+constexpr std::array<FragmentFile, 2> kFragmentFiles{{{"shaders/transparency_burst.metal", 1},
+                                                      {"shaders/transparency_lit_body.inc", 1}}};
 
 // Every transparent fragment holds the facing line of ticket 19 once per fragment and the base line nowhere.
 bool facingOk(const std::string& code, size_t fragments) { return countOf(code, FACING_19) == fragments && countOf(code, FACING_BASE) == 0; }
@@ -747,7 +744,7 @@ TEST_CASE("F16 19 C8: cull-mirrored in every transparent fragment; the Transpare
     // Canaries: the base line restored in the burst fragment; the control term dropped in the lit fragment.
     const std::string burst = codeOf("shaders/transparency_burst.metal");
     CHECK_FALSE(facingOk(damage(burst, FACING_19, FACING_BASE), 1));
-    const std::string lit = codeOf("shaders/transparency_lit.metal");
+    const std::string lit = codeOf("shaders/transparency_lit_body.inc");
     CHECK_FALSE(facingOk(damage(lit, FACING_19, "constboolfront=frontFacing!=(in.mirrored!=0u&&true);"), 1));
     // No shader file keeps the base line (comments included: a raw-text scan).
     const std::string baseRaw = "const bool front = frontFacing != (in.mirrored != 0u);";

@@ -331,7 +331,7 @@ TEST_CASE("oit layout pin: negative controls, a second layout or an indexed row 
         const std::string patch = readFile(sourceDir() / "tools/f16_battery/patches/09b1.d3.patch");
         REQUIRE(!patch.empty());
         Sources s = real;
-        for (const char* file : {"transparency.metal", "particles_raster.metal", "transparency_burst.metal"})
+        for (const char* file : {"transparency.metal", "particles_raster.metal"})
             s[file] = applyPatchFile(real.at(file), patch, std::string("shaders/") + file);
         const std::vector<std::string> v = shaderViolations(s);
         CHECK(hasViolation(v, "particles_raster.metal: an indexed row access"));

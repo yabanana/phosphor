@@ -437,11 +437,6 @@ TEST_CASE("F16 15b R3: the CSM pair reads the four cascade maps at the Fragment 
 
 namespace {
 
-const char* const LIT_FS_HEAD    = "fragmentOitOuttransparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){";
-const char* const LIT_FS_VC_HEAD = "fragmentOitOuttransparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)){";
-const char* const CSM_FS_HEAD    = "fragmentOitOuttransparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){";
-const char* const CSM_FS_VC_HEAD = "fragmentOitOuttransparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)){";
-const char* const VC_STAGE_IN    = "structTransparencyVertexOutVC{";
 const char* const HELPER_HEAD =
     "staticfloattransparencyCsmVisibility(float3worldPos,float3dpdx,float3dpdy,float3shadingNormal,floatviewDepth,"
     "constantGPUShadowParams&shadow,depth2d<float>map0,depth2d<float>map1,depth2d<float>map2,depth2d<float>map3){";
@@ -449,40 +444,9 @@ const char* const HELPER_HEAD =
 const char* const HELPER_BODY =
     "float3normal=cross(dpdx,dpdy);if(dot(normal,normal)<1e-20f)normal=shadingNormal;"
     "returncsmSurfaceVisibility(worldPos,normalize(normal),viewDepth,shadow,map0,map1,map2,map3);";
-// The three edits that turn transparency_lit_fs's body into transparency_lit_csm_fs's, and 14b's transparency_lit_fs_vc's into
-// transparency_lit_csm_fs_vc's (the brief's item S1; the first and the third are brief 15a's edits).
-const char* const EDIT_DPDX_FROM = "constfloat2uvDy=footprint.uvDy;"; // F16.43 decision C: the helper's derivatives
-const char* const EDIT_DPDX_TO   =
-    "constfloat2uvDy=footprint.uvDy;constfloat3dpdx=dfdx(in.worldPos);constfloat3dpdy=dfdy(in.worldPos);";
-const char* const EDIT_VIS_FROM  = "&&!front)discard_fragment();";
-const char* const EDIT_VIS_TO =
-    "&&!front)discard_fragment();constfloatsunVisibility=(p.flags&TRANSPARENCY_PARAM_SUN_CSM)!=0u?transparencyCsmVisibility(in.worldPos,"
-    "dpdx,dpdy,in.normal,1.0f/in.position.w,shadow,cascade0,cascade1,cascade2,cascade3):1.0f;";
-const char* const EDIT_SHADE_FROM = "textures,false,float3(1.0f),p.sunIndex,";
-const char* const EDIT_SHADE_TO   = "textures,false,float3(sunVisibility),p.sunIndex,";
-
-// A base fragment's body with the three edits; empty when an edit's anchor is not there exactly once.
-std::string csmTwinBody(const std::string& baseModule, const char* baseHead) {
-    std::string body = bodyAfter(baseModule, baseHead);
-    if (body.empty() || countOf(body, EDIT_DPDX_FROM) != 1 || countOf(body, EDIT_VIS_FROM) != 1 || countOf(body, EDIT_SHADE_FROM) != 1)
-        return {};
-    body = replaceOnce(body, EDIT_DPDX_FROM, EDIT_DPDX_TO);
-    body = replaceOnce(body, EDIT_VIS_FROM, EDIT_VIS_TO);
-    return replaceOnce(body, EDIT_SHADE_FROM, EDIT_SHADE_TO);
-}
-
-// P1: each CSM body is its base body with the three edits (14a's and 14b's modules are read live: a change of transparency_lit_fs or
-// transparency_lit_fs_vc breaks this pin until the CSM twin follows, as brief 15a's P1 does for the RT twin); the _vc stage-in is
-// 14b's struct member for member; the module's helper.
-bool csmModuleOk(const std::string& csmModule, const std::string& litModule, const std::string& vcModule) {
-    const std::string expected   = csmTwinBody(litModule, LIT_FS_HEAD);
-    const std::string expectedVc = csmTwinBody(vcModule, LIT_FS_VC_HEAD);
-    const std::string stageIn    = bodyAfter(vcModule, VC_STAGE_IN);
-    return !expected.empty() && !expectedVc.empty() && !stageIn.empty() && countOf(csmModule, CSM_FS_HEAD) == 1 &&
-           bodyAfter(csmModule, CSM_FS_HEAD) == expected && countOf(csmModule, CSM_FS_VC_HEAD) == 1 &&
-           bodyAfter(csmModule, CSM_FS_VC_HEAD) == expectedVc && countOf(csmModule, VC_STAGE_IN) == 1 &&
-           bodyAfter(csmModule, VC_STAGE_IN) == stageIn && countOf(csmModule, HELPER_HEAD) == 1 &&
-           bodyAfter(csmModule, HELPER_HEAD) == HELPER_BODY;
+// P1: the module's helper (its caller is the lit body, pinned by tests/test_transparency_lit.cpp).
+bool csmHelperOk(const std::string& csmModule) {
+    return countOf(csmModule, HELPER_HEAD) == 1 && bodyAfter(csmModule, HELPER_HEAD) == HELPER_BODY;
 }
 
 std::string replaceAll(std::string text, const std::string& from, const std::string& to) {
@@ -539,15 +503,17 @@ bool csmScanOk(const std::string& rawModule, const std::string& rawHeader) {
     const std::vector<std::string> moduleLines = {"#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1", // F16 ticket 26
                                                   "#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
                                                   "#include \"material_shading.h\"", "#pragma clang diagnostic pop",
-                                                  "#include \"transparency_shading.h\"", "#include \"shadow_csm_lookup.h\""};
+                                                  "#include \"transparency_shading.h\"", "#include \"shadow_csm_lookup.h\"",
+                                                  "#define TL_SUN_CSM", "#define TL_ENTRY transparency_lit_csm_fs",
+                                                  "#include \"transparency_lit_body.inc\"", "#define TL_SUN_CSM", "#define TL_VERTEX_COLOR",
+                                                  "#define TL_ENTRY transparency_lit_csm_fs_vc", "#include \"transparency_lit_body.inc\""};
     const std::vector<std::string> headerLines = {"#pragma once", "#include \"renderer/shadow_math.h\""};
     if (directiveLines(rawModule, false) != moduleLines || directiveLines(rawHeader, false) != headerLines) return false;
     const std::string m = stripNonCode(rawModule);
     const std::string h = stripNonCode(rawHeader);
-    if (countIdent(m, "fragment") != 2 || countIdent(m, "vertex") != 0 || countIdent(m, "kernel") != 0 || countIdent(m, "struct") != 1)
+    if (countIdent(m, "fragment") != 0 || countIdent(m, "vertex") != 0 || countIdent(m, "kernel") != 0 || countIdent(m, "struct") != 0)
         return false;
-    if (countIdent(m, "for") != 2 || countIdent(m, "while") != 0 || countIdent(m, "do") != 0 || countOf(m, "discard_fragment()") != 6 ||
-        countOf(m, "oitInsert(") != 2)
+    if (countIdent(m, "for") != 0 || countIdent(m, "while") != 0 || countIdent(m, "do") != 0 || countOf(m, "discard_fragment()") != 0)
         return false;
     if (countIdent(h, "for") != 1 || countIdent(h, "while") != 0 || countIdent(h, "do") != 0 || countIdent(h, "inline") != 4 ||
         countOf(h, ".sample(") != 4 || countIdent(h, "static") != 0)
@@ -633,27 +599,11 @@ bool hostOk(const std::string& lit, const std::string& header, const std::string
 
 } // namespace
 
-TEST_CASE("F16 15b P1: transparency_lit_csm_fs and its _vc twin are 14a's and 14b's lit fragments with one hard cascade lookup") {
+TEST_CASE("F16 15b P1: the CSM module's one hard cascade lookup") {
     const std::string csm = codeOf("shaders/transparency_lit_csm.metal");
-    const std::string lit = codeOf("shaders/transparency_lit.metal");
-    const std::string vc  = codeOf("shaders/transparency_lit_vc.metal");
-    REQUIRE(csm.find("transparency_lit_csm_fs(") != std::string::npos);
-    CHECK(csmModuleOk(csm, lit, vc));
-    // Canaries: the visibility not applied (the first fragment); the view depth taken from position.z; the RT bit; the interpolated
-    // normal always (no derivative normal).
-    REQUIRE(countOf(csm, "float3(sunVisibility)") == 2);
-    CHECK_FALSE(csmModuleOk(replaceOnce(csm, "float3(sunVisibility)", "float3(1.0f)"), lit, vc));
-    REQUIRE(countOf(csm, "1.0f/in.position.w") == 4); // F16 ticket 17: 15b's two visibility view depths and 17's two fog view depths
-    CHECK_FALSE(csmModuleOk(replaceOnce(csm, "1.0f/in.position.w", "in.position.z"), lit, vc));
-    REQUIRE(countOf(csm, "TRANSPARENCY_PARAM_SUN_CSM") == 2);
-    CHECK_FALSE(csmModuleOk(replaceOnce(csm, "TRANSPARENCY_PARAM_SUN_CSM", "TRANSPARENCY_PARAM_SUN_RT"), lit, vc));
-    CHECK_FALSE(csmModuleOk(damage(csm, "float3normal=cross(dpdx,dpdy);", "float3normal=shadingNormal;"), lit, vc));
-    // Canaries of the _vc twin: the colour not handed over; its stage-in drifting from 14b's.
-    CHECK_FALSE(csmModuleOk(damage(csm, "surface.vertexColor=in.color;", ""), lit, vc));
-    CHECK_FALSE(csmModuleOk(damage(csm, "uintmirrored[[flat]];", "uintmirrored;"), lit, vc));
-    // Canaries: 14a's or 14b's fragment changed without its CSM twin (kept in step).
-    CHECK_FALSE(csmModuleOk(csm, damage(lit, "skew=skew*1.0001f+0.25f;", "skew=skew*1.0002f+0.25f;"), vc));
-    CHECK_FALSE(csmModuleOk(csm, lit, damage(vc, "surface.vertexColor=in.color;", "surface.vertexColor=in.color*2.0f;")));
+    CHECK(csmHelperOk(csm));
+    // Canary: the interpolated normal always (no derivative normal).
+    CHECK_FALSE(csmHelperOk(damage(csm, "float3normal=cross(dpdx,dpdy);", "float3normal=shadingNormal;")));
 }
 
 TEST_CASE("F16 15b P2: the lookup header is the opaque CSM receiver's rule with one hard tap (live shaders/shadows.metal)") {
@@ -684,8 +634,10 @@ TEST_CASE("F16 15b P3: the CSM module's and the lookup header's preprocessor lin
     REQUIRE_FALSE(module.empty());
     REQUIRE_FALSE(header.empty());
     CHECK(csmScanOk(module, header));
-    REQUIRE(countOf(module, "    rows = oitInsert(rows, f);") == 2);
-    CHECK_FALSE(csmScanOk(replaceOnce(module, "    rows = oitInsert(rows, f);", "#ifdef CSM_GUARD\n    rows = oitInsert(rows, f);\n#endif"), header));
+    // Canary: the COLOR_0 entry built without its sun switch.
+    const std::string vcSwitches = "#define TL_SUN_CSM\n#define TL_VERTEX_COLOR\n";
+    REQUIRE(countOf(module, vcSwitches) == 1);
+    CHECK_FALSE(csmScanOk(replaceOnce(module, vcSwitches, "#define TL_VERTEX_COLOR\n"), header));
     // Canaries: a transmittance-map read (decision 06 excludes it); a second tap (a filter).
     const std::string transmit = header + "\ninline float csmTransmit(texture2d<float> t) { return t.read(uint2(0)).x; }\n";
     const std::string second   = header + "\ninline float csmSecond(depth2d<float> m) { constexpr sampler s; return m.sample(s, float2(0.5f)); }\n";

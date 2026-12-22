@@ -1,7 +1,7 @@
 // F16 ticket 27: raster transport through volumes, engine side -- the exit point of a thick fragment and the volume boundary.
 // M1-M5 the arithmetic of src/renderer/raster_transport_math.h (refraction, the direction of decision 07, the exit point, the clip to
-// uv map, the volume-boundary predicate), P1-P3 the source scans of shaders/raster_transport.h, shaders/transparency_shading.h and the
-// four lit Transparency modules (every body ORs the volume boundary into its facing discard and hands the exit inputs to its row).
+// uv map, the volume-boundary predicate), P1-P2 the source scans of shaders/raster_transport.h and shaders/transparency_shading.h
+// (the lit body that calls them is pinned by tests/test_transparency_lit.cpp).
 // Every expected value is typed from ticket 25, decision 07 or brief 27 (.scratch/f16/briefs/27.md); none is produced by the code
 // under test.  No GPU.
 #include <doctest/doctest.h>
@@ -163,48 +163,6 @@ std::string damage(const std::string& code, const std::string& from, const std::
     return replaceOnce(code, from, to);
 }
 
-// --- the includers of shaders/transparency_shading.h ------------------------------------------------------------------------------
-using CodeList = std::vector<std::pair<std::string, std::string>>;
-
-// (file name, raw text) of every shaders/*.metal file that includes shaders/transparency_shading.h, sorted by name.
-CodeList litIncluders() {
-    CodeList files;
-    const std::filesystem::path root = std::filesystem::path(PHOSPHOR_SOURCE_DIR "/shaders");
-    for (const auto& entry : std::filesystem::directory_iterator(root)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".metal") continue;
-        std::string text = readFile(entry.path());
-        if (text.find("#include \"transparency_shading.h\"") == std::string::npos) continue;
-        files.emplace_back(entry.path().filename().string(), std::move(text));
-    }
-    std::sort(files.begin(), files.end());
-    return files;
-}
-
-// E4 a: the facing discard of a lit body ORs the volume boundary (whitespace-free code); 14a's single-sided form must be gone.
-constexpr const char* FACING_27 =
-    "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();";
-constexpr const char* FACING_14A = "if((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)discard_fragment();";
-constexpr const char* FACING_14A_HEAD = "if((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u&&!front)";
-// E4 b: the row call carries the exit inputs as its last two arguments.
-constexpr const char* CALL_SUFFIX = ",in.worldPos,rasterTransportView(frame));";
-constexpr const char* CALL_PREFIX = "constTransparencyRowrow=transparencyRowAt(value,pyramid,";
-constexpr const char* FRAGMENT_ENTRY = "fragmentOitOuttransparency_lit";
-
-// Each (name, code) pair: as many facing statements, call suffixes and call prefixes as fragment entries, no 14a facing form; at least
-// six fragment entries over the list.
-bool bodiesOk(const CodeList& codes) {
-    size_t entries = 0;
-    for (const auto& file : codes) {
-        const std::string& code = file.second;
-        const size_t fragments  = countOf(code, FRAGMENT_ENTRY);
-        entries += fragments;
-        if (countOf(code, FACING_27) != fragments) return false;
-        if (countOf(code, CALL_SUFFIX) != fragments) return false;
-        if (countOf(code, CALL_PREFIX) != fragments) return false;
-        if (countOf(code, FACING_14A_HEAD) != 0u) return false;
-    }
-    return entries >= 6u;
-}
 } // namespace
 
 // ===== M: the arithmetic ==========================================================================================================
@@ -404,32 +362,4 @@ TEST_CASE("F16 27 P2: transparencyRowAt samples the exit point for a thick volum
     CHECK_FALSE(shadingOk(damage(code, armVolume, "lobeHas(value.lobes.features,MATERIAL_FEATURE_VOLUME)?bg0:")));
     CHECK_FALSE(shadingOk(damage(code, "(kTransparency&TRANSPARENCY_RASTER_TRANSPORT)!=0u&&rasterTransportVolumeBoundary",
                                  "rasterTransportVolumeBoundary")));
-}
-
-TEST_CASE("F16 27 P3: every lit body ORs the volume boundary into its facing discard and passes the exit inputs to its row") {
-    const CodeList includers = litIncluders();
-    REQUIRE(includers.size() >= 4u);
-    for (const char* name : {"transparency_lit.metal", "transparency_lit_vc.metal", "transparency_lit_rt.metal", "transparency_lit_csm.metal"}) {
-        const bool found = std::any_of(includers.begin(), includers.end(), [name](const auto& file) { return file.first == name; });
-        CHECK(found);
-    }
-
-    CodeList codes;
-    codes.reserve(includers.size());
-    for (const auto& file : includers) codes.emplace_back(file.first, noWs(stripNonCode(file.second)));
-    CHECK(bodiesOk(codes));
-
-    // Canaries (replaceOnce: the RT and CSM modules hold each needle twice, damage would refuse): one RT facing statement back to 14a's
-    // form; one CSM call without the exit inputs.
-    CodeList rtDamaged = codes;
-    for (auto& file : rtDamaged) {
-        if (file.first == "transparency_lit_rt.metal") file.second = replaceOnce(file.second, FACING_27, FACING_14A);
-    }
-    CHECK_FALSE(bodiesOk(rtDamaged));
-
-    CodeList csmDamaged = codes;
-    for (auto& file : csmDamaged) {
-        if (file.first == "transparency_lit_csm.metal") file.second = replaceOnce(file.second, CALL_SUFFIX, ");");
-    }
-    CHECK_FALSE(bodiesOk(csmDamaged));
 }

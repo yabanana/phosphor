@@ -78,7 +78,7 @@ BASE_METALLIBS = ("shaders/phosphor.metallib", "shaders/phosphor-archive.metalli
 FREEZE_LIST = "freeze-candidates.json"
 ALPHA_ZERO_MODELS = ("ClearCoatTest", "IridescenceDielectricSpheres", "IridescenceMetallicSpheres")
 # The smallest positive half: the opaque alpha test is `if (alpha < material.alphaCutoff) discard_fragment();`
-# (shaders/forward_surface.inc:88) and the transparent draw drops `a == 0.0f` (shaders/transparency_draw.metal:228).
+# (shaders/forward_surface.inc:88) and the transparent draw drops `a == 0.0f` (transparencyCutOut, shaders/transparency_shading.h).
 ALPHA_ZERO_CUTOFF = 2.0 ** -24
 # One 8-bit code (closure a7, WP G43): the bound of the `alpha-edge` cause on the opaque path's filtered alpha.
 ALPHA_EDGE_CUTOFF = 2.0 ** -8

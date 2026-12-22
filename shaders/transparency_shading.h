@@ -1,10 +1,9 @@
 #pragma once
-// F16 ticket 14a: the shared pieces of the lit fragments of the "Transparency" pass (shaders/transparency_lit.metal; 14b's
-// COLOR_0 twin and 15a's RT twin reuse them).  MSL only; include after material_shading.h (ShadingResult, TextureHandle).
+// F16 ticket 14a: the shared pieces of the lit fragments of the "Transparency" pass (shaders/transparency_lit_body.inc).
+// MSL only; include after material_shading.h (ShadingResult, TextureHandle).
 //   TransparencyVertexOut       the stage-in of the transparent stages: shaders/transparency_draw.metal's struct, member for
 //                               member (a stage interface is matched by member: the meshlet.metal / forward_fs precedent);
 //                               pinned by tests/test_transparency_lit.cpp.
-//   OitOut                      the fragment's output, the four rows (MSL 5.6.3.2).
 //   TRANSPARENCY_FRAGMENT_ARGS  the frozen fragment signature (ticket 14a): every slot ticket 02 declares for a transparent-
 //                               surface fragment (renderer/transparency_bindings.h), in 02's names; later tickets bind the
 //                               dummies' slots to real resources and change bodies, never this list.  The stage-in type is
@@ -15,7 +14,7 @@
 //                               pipeline refuses a fragment that reads an argument-table texture); every body opens with
 //                               TRANSPARENCY_FRAGMENT_TEXTURES, which declares the same names, so the bodies are unchanged.
 //   transparencyRow             the row of a shaded fragment: a = saturate(alpha), colour a * C (emission included), each
-//                               colour channel clamped to the half range and rounded to half as 09b's unlit fragment does.
+//                               colour channel clamped to the half range and rounded to half.
 //   transparencyRowAt           F16 ticket 26: the row every lit body inserts -- the raster-transport row of a transmissive
 //                               fragment on a pipeline with TRANSPARENCY_RASTER_TRANSPORT, transparencyRow otherwise.
 //                               F16 ticket 27: its two trailing parameters, worldPos and a RasterTransportView (shaders/
@@ -39,6 +38,7 @@
 #endif
 #include "renderer/oit_layout.h"
 #include "renderer/oit_rows.h"
+#include "oit_imageblock.h"
 #include "renderer/transparency_bindings.h"
 #include "gi_common.h" // F16 ticket 16: giIrradiance (called unchanged), the DDGI lookup of the lit fragments
 #include "raster_transport.h"
@@ -56,8 +56,17 @@ struct TransparencyVertexOut {
     float volumeScale [[flat]];
 };
 
-struct OitOut {
-    OitBlendingArray ib [[imageblock_data]];
+// The stage-in of the COLOR_0 twins: the outputs of transparency_mesh_vc and transparency_vs_vc.
+struct TransparencyVertexOutVC {
+    float4 position [[position, invariant]];
+    float3 worldPos;
+    float3 normal;
+    float4 tangent;
+    float2 uv;
+    uint   materialIndex [[flat]];
+    uint   mirrored [[flat]];
+    float volumeScale [[flat]];
+    float4 color;
 };
 
 #define TRANSPARENCY_FRAGMENT_ARGS(StageIn)                                                                                  \

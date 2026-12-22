@@ -836,11 +836,10 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
         "#include <metal_stdlib>",
         "#include \"renderer/gpu_types.h\"",
         "#include \"renderer/meshlet_layout.h\"",
-        "#include \"renderer/oit_layout.h\"",
-        "#include \"renderer/oit_rows.h\"",
         "#include \"pipeline/forward_variants.generated.metal.h\" // the function constants (the burst pipeline sets constant 28, as 09b's)",
         "using namespace metal;",
         "using namespace phosphor;",
+        "#include \"oit_imageblock.h\"",
         "#include \"surface_geometry.h\"",
         "#include \"transparency_footprint.h\" // F16.43 decision C: the footprint and coverage of the opaque alpha test"};
     if (directiveLines(burst, true) != directives) return false;

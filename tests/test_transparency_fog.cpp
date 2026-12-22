@@ -1,8 +1,8 @@
 // F16 ticket 17: fog on transparent fragments, engine side.  F1-F3 the portable pieces (the parameter word's fog bit and its control, the
 // froxel reads of the "Transparency" pass at the Fragment stage and of the composite under the fog-opaque-depth control, the --export-fog
-// file writer), P1-P6 the source scans of the shared lookup header and the fog kernels, the six lit bodies, the shared row header, the
+// file writer), P1-P6 the source scans of the shared lookup header and the fog kernels, the lit body, the shared row header, the
 // composite, the host code, the lane, the build list, the atmosphere accessor and the export hooks (shaders/fog_lookup.h,
-// shaders/fog.metal, shaders/transparency_lit{,_vc,_rt,_csm}.metal, shaders/transparency_shading.h, shaders/transparency.metal,
+// shaders/fog.metal, shaders/transparency_lit_body.inc, shaders/transparency_shading.h, shaders/transparency.metal,
 // transparency_pass_rules.h, transparency_passes{,_fog}.cpp, transparency_passes.h, engine_f16_oit.cpp, cmake/App.cmake,
 // atmosphere_passes.{h,cpp}, fog_export.cpp, f16_names.h).  Every expected value is typed from the ticket, decisions 05 / 12 or the
 // brief (.scratch/f16/briefs/17.md); none is produced by the code under test.  No GPU.
@@ -373,19 +373,7 @@ bool lookupOk(const std::string& lookup, const std::string& fog, const std::stri
     return countOf(fog, APPLY_HEAD) == 1 && inOrderOnce(bodyAfter(fog, APPLY_HEAD), {VIEW_DEPTH, BLEND}) && countOf(rawFog, FOG_INCLUDE) == 1;
 }
 
-// P2: the six lit bodies -- the fog block right after 26c's cut-out statement and before 26's row call, which takes fogOn and fogLT.
-const char* const LIT_HEAD    = "fragmentOitOuttransparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){";
-const char* const LIT_VC_HEAD = "fragmentOitOuttransparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)){";
-const char* const RT_HEAD =
-    "fragmentOitOuttransparency_lit_rt_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut),"
-    "constdeviceGPUInstance*instances[[buffer(MR_INSTANCES)]],instance_acceleration_structuretlas[[buffer(TF_TLAS)]],"
-    "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]){";
-const char* const RT_VC_HEAD =
-    "fragmentOitOuttransparency_lit_rt_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC),"
-    "constdeviceGPUInstance*instances[[buffer(MR_INSTANCES)]],instance_acceleration_structuretlas[[buffer(TF_TLAS)]],"
-    "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]){";
-const char* const CSM_HEAD    = "fragmentOitOuttransparency_lit_csm_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){";
-const char* const CSM_VC_HEAD = "fragmentOitOuttransparency_lit_csm_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)){";
+// P2: the lit body -- the fog block right after 26c's cut-out statement and before 26's row call, which takes fogOn and fogLT.
 // 26c's cut-out statement (tests/test_raster_transport.cpp: CUT_RAW whitespace-free), typed again here.
 const char* const CUT_NEEDLE =
     "if(transparencyCutOut(value.alpha,materials[in.materialIndex].alphaCutoff,materials[in.materialIndex].flags))discard_fragment();";
@@ -395,21 +383,9 @@ const char* const FOG_BLOCK =
     ":float4(0.0f,0.0f,0.0f,1.0f);";
 const char* const FOG_CALL = "materials[in.materialIndex].flags,fogOn,fogLT,rasterTransportDispersion(frame,materials[in.materialIndex]),in.normal,opaqueDepth,in.position.z,rasterTransportFallback(p),in.worldPos,rasterTransportView(frame));";
 
-struct LitModules {
-    std::string lit, vc, rt, csm;
-};
-
-bool fogBodyOk(const std::string& module, const char* head) {
-    return countOf(module, head) == 1 &&
-           inOrderOnce(bodyAfter(module, head), {CUT_NEEDLE, FOG_BLOCK, "constTransparencyRowrow=transparencyRowAt(", FOG_CALL});
-}
-
-bool litBodiesOk(const LitModules& m) {
-    if (!fogBodyOk(m.lit, LIT_HEAD) || !fogBodyOk(m.vc, LIT_VC_HEAD) || !fogBodyOk(m.rt, RT_HEAD) || !fogBodyOk(m.rt, RT_VC_HEAD) ||
-        !fogBodyOk(m.csm, CSM_HEAD) || !fogBodyOk(m.csm, CSM_VC_HEAD))
-        return false;
-    return countOf(m.lit, "fogLookup(") == 1 && countOf(m.vc, "fogLookup(") == 1 && countOf(m.rt, "fogLookup(") == 2 &&
-           countOf(m.csm, "fogLookup(") == 2;
+bool litBodyOk(const std::string& body) {
+    return countOf(body, "fogLookup(") == 1 &&
+           inOrderOnce(body, {CUT_NEEDLE, FOG_BLOCK, "constTransparencyRowrow=transparencyRowAt(", FOG_CALL});
 }
 
 // P3: the shared header's fog row (whitespace-free code of shaders/transparency_shading.h) and its directive lines (raw text).
@@ -827,24 +803,15 @@ TEST_CASE("F16 17 P1: fog_lookup.h holds fog.metal's helpers verbatim; fog_apply
     CHECK_FALSE(lookupOk(lookup, damage(fog, "T+=weight*value.transmittance;}", "T+=value.transmittance;}"), rawFog));
 }
 
-TEST_CASE("F16 17 P2: the six lit bodies fog their rows at their own pixel and view depth") {
-    LitModules m;
-    m.lit = codeOf("shaders/transparency_lit.metal");
-    m.vc  = codeOf("shaders/transparency_lit_vc.metal");
-    m.rt  = codeOf("shaders/transparency_lit_rt.metal");
-    m.csm = codeOf("shaders/transparency_lit_csm.metal");
-    REQUIRE(m.lit.find(LIT_HEAD) != std::string::npos);
-    CHECK(litBodiesOk(m));
+TEST_CASE("F16 17 P2: the lit body fogs its row at its own pixel and view depth") {
+    const std::string body = codeOf("shaders/transparency_lit_body.inc");
+    CHECK(litBodyOk(body));
     // Canaries: the view depth not clamped to the far distance; pixel centres applied twice; the froxel buffers swapped; the row call
-    // handed fogOn false; the second CSM fragment (the _vc one) without its block.
-    CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "min(fog.farDistance,1.0f/in.position.w)", "1.0f/in.position.w"))));
-    CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "fogLookup(uint2(in.position.xy),", "fogLookup(uint2(in.position.xy+0.5f),"))));
-    CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "fog,fogIntegrated,fogCells)", "fog,fogCells,fogIntegrated)"))));
-    CHECK_FALSE(litBodiesOk(with(m, &LitModules::lit, damage(m.lit, "flags,fogOn,fogLT,", "flags,false,fogLT,"))));
-    REQUIRE(countOf(m.csm, FOG_BLOCK) == 2);
-    const size_t second          = m.csm.rfind(FOG_BLOCK);
-    const std::string csmNoSecond = m.csm.substr(0, second) + m.csm.substr(second + std::strlen(FOG_BLOCK));
-    CHECK_FALSE(litBodiesOk(with(m, &LitModules::csm, csmNoSecond)));
+    // handed fogOn false.
+    CHECK_FALSE(litBodyOk(damage(body, "min(fog.farDistance,1.0f/in.position.w)", "1.0f/in.position.w")));
+    CHECK_FALSE(litBodyOk(damage(body, "fogLookup(uint2(in.position.xy),", "fogLookup(uint2(in.position.xy+0.5f),")));
+    CHECK_FALSE(litBodyOk(damage(body, "fog,fogIntegrated,fogCells)", "fog,fogCells,fogIntegrated)")));
+    CHECK_FALSE(litBodyOk(damage(body, "flags,fogOn,fogLT,", "flags,false,fogLT,")));
 }
 
 TEST_CASE("F16 17 P3: the shared header's fog row") {

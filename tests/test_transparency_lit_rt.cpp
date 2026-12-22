@@ -434,17 +434,6 @@ TEST_CASE("F16 15a R3: the trace reads of the RT pair are declared at the Fragme
 
 namespace {
 
-const char* const LIT_FS_HEAD    = "fragmentOitOuttransparency_lit_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)){";
-const char* const LIT_FS_VC_HEAD = "fragmentOitOuttransparency_lit_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)){";
-const char* const RT_FS_HEAD =
-    "fragmentOitOuttransparency_lit_rt_fs(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut),"
-    "constdeviceGPUInstance*instances[[buffer(MR_INSTANCES)]],instance_acceleration_structuretlas[[buffer(TF_TLAS)]],"
-    "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]){";
-const char* const RT_FS_VC_HEAD =
-    "fragmentOitOuttransparency_lit_rt_fs_vc(TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC),"
-    "constdeviceGPUInstance*instances[[buffer(MR_INSTANCES)]],instance_acceleration_structuretlas[[buffer(TF_TLAS)]],"
-    "intersection_function_table<triangle_data,instancing>ift[[buffer(TF_IFT)]]){";
-const char* const VC_STAGE_IN = "structTransparencyVertexOutVC{";
 const char* const RAY_HEAD =
     "staticfloattransparencySunVisibility(float3worldPos,float3dpdx,float3dpdy,float3shadingNormal,constantGPUShadowParams&shadow,"
     "instance_acceleration_structuretlas,intersection_function_table<triangle_data,instancing>ift,constdeviceGPUInstance*instances){";
@@ -457,46 +446,9 @@ const char* const RAY_BODY =
     "ray.ox=origin.x;ray.oy=origin.y;ray.oz=origin.z;ray.tmin=0.0f;ray.dx=towardSun.x;ray.dy=towardSun.y;ray.dz=towardSun.z;"
     "ray.tmax=shadow.maxTraceDistance;ray.mask=RT_MASK_SHADOW;ray.type=RT_PROBE_SHADOW;ray.coneWidth=0.0f;RtPayloadLitepayload{};"
     "constGPURtHithit=rtTrace(ray,tlas,ift,instances,shadow.slotCount,payload);returnhit.hit!=0u?0.0f:1.0f;";
-// The three edits that turn transparency_lit_fs's body into transparency_lit_rt_fs's, and 14b's transparency_lit_fs_vc's into
-// transparency_lit_rt_fs_vc's (the brief's item S1): the visibility right after the facing discard.
-const char* const EDIT_DPDX_FROM = "constfloat2uvDy=footprint.uvDy;"; // F16.43 decision C: the helper's derivatives
-const char* const EDIT_DPDX_TO   =
-    "constfloat2uvDy=footprint.uvDy;constfloat3dpdx=dfdx(in.worldPos);constfloat3dpdy=dfdy(in.worldPos);";
-const char* const EDIT_VIS_FROM  = "&&!front)discard_fragment();";
-const char* const EDIT_VIS_TO =
-    "&&!front)discard_fragment();constfloatsunVisibility=(p.flags&TRANSPARENCY_PARAM_SUN_RT)!=0u?transparencySunVisibility(in.worldPos,"
-    "dpdx,dpdy,in.normal,shadow,tlas,ift,instances):1.0f;";
-const char* const EDIT_SHADE_FROM = "textures,false,float3(1.0f),p.sunIndex,";
-const char* const EDIT_SHADE_TO   = "textures,false,float3(sunVisibility),p.sunIndex,";
-
-// A base fragment's body with the three edits; empty when an edit's anchor is not there exactly once.
-std::string rtTwinBody(const std::string& baseModule, const char* baseHead) {
-    std::string body = bodyAfter(baseModule, baseHead);
-    if (body.empty() || countOf(body, EDIT_DPDX_FROM) != 1 || countOf(body, EDIT_VIS_FROM) != 1 || countOf(body, EDIT_SHADE_FROM) != 1)
-        return {};
-    body = replaceOnce(body, EDIT_DPDX_FROM, EDIT_DPDX_TO);
-    body = replaceOnce(body, EDIT_VIS_FROM, EDIT_VIS_TO);
-    return replaceOnce(body, EDIT_SHADE_FROM, EDIT_SHADE_TO);
-}
-
-// P1: each RT body is its base body with the three edits (14a's and 14b's modules are read live: a change of transparency_lit_fs or
-// transparency_lit_fs_vc breaks this pin until the RT twin follows); the _vc stage-in is 14b's struct member for member; the ray
-// function's body.
-bool rtModuleOk(const std::string& rtModule, const std::string& litModule, const std::string& vcModule) {
-    const std::string expected   = rtTwinBody(litModule, LIT_FS_HEAD);
-    const std::string expectedVc = rtTwinBody(vcModule, LIT_FS_VC_HEAD);
-    const std::string stageIn    = bodyAfter(vcModule, VC_STAGE_IN);
-    return !expected.empty() && !expectedVc.empty() && !stageIn.empty() && countOf(rtModule, RT_FS_HEAD) == 1 &&
-           bodyAfter(rtModule, RT_FS_HEAD) == expected && countOf(rtModule, RT_FS_VC_HEAD) == 1 &&
-           bodyAfter(rtModule, RT_FS_VC_HEAD) == expectedVc && countOf(rtModule, VC_STAGE_IN) == 1 &&
-           bodyAfter(rtModule, VC_STAGE_IN) == stageIn && countOf(rtModule, RAY_HEAD) == 1 && bodyAfter(rtModule, RAY_HEAD) == RAY_BODY;
-}
-
-// P2: each entry's parameters: 14a's frozen signature (on 14b's _vc stage-in for the twin), then the instances (rtTrace's argument),
-// the TLAS and the table at 02's slots.
-bool rtSignatureOk(const std::string& rtModule) {
-    return countOf(rtModule, RT_FS_HEAD) == 1 && countOf(rtModule, RT_FS_VC_HEAD) == 1 && countOf(rtModule, "[[buffer(TF_TLAS)]]") == 2 &&
-           countOf(rtModule, "[[buffer(TF_IFT)]]") == 2 && countOf(rtModule, "[[buffer(MR_INSTANCES)]]") == 2;
+// P1: the ray function's body (its caller is the lit body, pinned by tests/test_transparency_lit.cpp).
+bool rtRayOk(const std::string& rtModule) {
+    return countOf(rtModule, RAY_HEAD) == 1 && bodyAfter(rtModule, RAY_HEAD) == RAY_BODY;
 }
 
 // P3: preprocessor lines and counted tokens of the module (raw text).
@@ -504,13 +456,16 @@ bool rtModuleScanOk(const std::string& raw) {
     const std::vector<std::string> expected = {"#define PHOSPHOR_TRANSPARENCY_FRAGMENT_MODULE 1", // F16 ticket 26
                                                "#pragma clang diagnostic push", "#pragma clang diagnostic ignored \"-Wunused-function\"",
                                                "#include \"material_shading.h\"", "#include \"rt_common.h\"",
-                                               "#pragma clang diagnostic pop", "#include \"transparency_shading.h\""};
+                                               "#pragma clang diagnostic pop", "#include \"transparency_shading.h\"",
+                                               "#define TL_SUN_RT", "#define TL_ENTRY transparency_lit_rt_fs",
+                                               "#include \"transparency_lit_body.inc\"", "#define TL_SUN_RT", "#define TL_VERTEX_COLOR",
+                                               "#define TL_ENTRY transparency_lit_rt_fs_vc", "#include \"transparency_lit_body.inc\""};
     if (directiveLines(raw, false) != expected) return false;
     const std::string s = stripNonCode(raw);
-    if (countIdent(s, "fragment") != 2 || countIdent(s, "vertex") != 0 || countIdent(s, "kernel") != 0) return false;
-    if (countIdent(s, "struct") != 1 || countOf(s, "[[mesh]]") != 0 || countOf(s, "[[object]]") != 0) return false;
-    if (countIdent(s, "for") != 2 || countIdent(s, "while") != 0 || countIdent(s, "do") != 0) return false;
-    if (countOf(s, "discard_fragment()") != 6 || countOf(s, "oitInsert(") != 2 || countIdent(s, "constant") != 2) return false;
+    if (countIdent(s, "fragment") != 0 || countIdent(s, "vertex") != 0 || countIdent(s, "kernel") != 0) return false;
+    if (countIdent(s, "struct") != 0 || countOf(s, "[[mesh]]") != 0 || countOf(s, "[[object]]") != 0) return false;
+    if (countIdent(s, "for") != 0 || countIdent(s, "while") != 0 || countIdent(s, "do") != 0) return false;
+    if (countOf(s, "discard_fragment()") != 0 || countIdent(s, "constant") != 1) return false;
     if (countIdent(s, "RtPayloadLite") != 1 || countIdent(s, "RtPayload") != 0) return false;
     for (const char* token : {"RT_PROBE_SHADOW_TRANSMITTED", "shadowSolarSample", "shadowUniform", "lightDirection[3]", "raster_order_group",
                               "threadgroup_barrier", "PHOSPHOR_EXACT_MODULE", "PHOSPHOR_DECAL_MODULE", "PHOSPHOR_ANISO_TABLE_DATA"})
@@ -683,45 +638,23 @@ bool traceAndLaneOk(const std::string& rtCode, const std::string& rtHeader, cons
 
 } // namespace
 
-TEST_CASE("F16 15a P1: transparency_lit_rt_fs and its _vc twin are 14a's and 14b's lit fragments with one lite sun ray") {
-    const std::string rt  = codeOf("shaders/transparency_lit_rt.metal");
-    const std::string lit = codeOf("shaders/transparency_lit.metal");
-    const std::string vc  = codeOf("shaders/transparency_lit_vc.metal");
-    REQUIRE(rt.find("transparency_lit_rt_fs(") != std::string::npos);
-    CHECK(rtModuleOk(rt, lit, vc));
-    // Canaries: the visibility not applied (the first fragment, transparency_lit_rt_fs); the origin not turned towards the sun (acne);
-    // no offset; a primary ray (no any-hit).
-    REQUIRE(countOf(rt, "float3(sunVisibility)") == 2);
-    CHECK_FALSE(rtModuleOk(replaceOnce(rt, "float3(sunVisibility)", "float3(1.0f)"), lit, vc));
-    CHECK_FALSE(rtModuleOk(damage(rt, "if(dot(normal,towardSun)<0.0f)normal=-normal;", ""), lit, vc));
-    CHECK_FALSE(rtModuleOk(damage(rt, "rtOffsetRay(worldPos,normal)", "worldPos"), lit, vc));
-    CHECK_FALSE(rtModuleOk(damage(rt, "ray.type=RT_PROBE_SHADOW;", "ray.type=RT_PROBE_PRIMARY;"), lit, vc));
-    // Canaries of the _vc twin: the colour not handed over; its stage-in drifting from 14b's.
-    CHECK_FALSE(rtModuleOk(damage(rt, "surface.vertexColor=in.color;", ""), lit, vc));
-    CHECK_FALSE(rtModuleOk(damage(rt, "uintmirrored[[flat]];", "uintmirrored;"), lit, vc));
-    // Canaries: 14a's or 14b's fragment changed without its RT twin, 14b's stage-in changed without the copy (kept in step).
-    CHECK_FALSE(rtModuleOk(rt, damage(lit, "skew=skew*1.0001f+0.25f;", "skew=skew*1.0002f+0.25f;"), vc));
-    CHECK_FALSE(rtModuleOk(rt, lit, damage(vc, "surface.vertexColor=in.color;", "surface.vertexColor=in.color*2.0f;")));
-    CHECK_FALSE(rtModuleOk(rt, lit, damage(vc, "floatvolumeScale[[flat]];float4color;}", "floatvolumeScale[[flat]];float4color;uintpad;}")));
-}
-
-TEST_CASE("F16 15a P2: the RT entry takes 14a's signature, the instances, the TLAS and the table at 02's slots") {
+TEST_CASE("F16 15a P1: the RT module's one lite sun ray") {
     const std::string rt = codeOf("shaders/transparency_lit_rt.metal");
-    REQUIRE(rt.find("transparency_lit_rt_fs(") != std::string::npos);
-    CHECK(rtSignatureOk(rt));
-    REQUIRE(countOf(rt, "ift[[buffer(TF_IFT)]]") == 2);
-    CHECK_FALSE(rtSignatureOk(replaceOnce(rt, "ift[[buffer(TF_IFT)]]", "ift[[buffer(TF_TLAS)]]")));
-    REQUIRE(countOf(rt, "instances[[buffer(MR_INSTANCES)]]") == 2);
-    CHECK_FALSE(rtSignatureOk(replaceOnce(rt, "instances[[buffer(MR_INSTANCES)]]", "instances[[buffer(MR_VERTICES)]]")));
-    CHECK_FALSE(rtSignatureOk(damage(rt, "TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOutVC)", "TRANSPARENCY_FRAGMENT_ARGS(TransparencyVertexOut)")));
+    CHECK(rtRayOk(rt));
+    // Canaries: the origin not turned towards the sun (acne); no offset; a primary ray (no any-hit).
+    CHECK_FALSE(rtRayOk(damage(rt, "if(dot(normal,towardSun)<0.0f)normal=-normal;", "")));
+    CHECK_FALSE(rtRayOk(damage(rt, "rtOffsetRay(worldPos,normal)", "worldPos")));
+    CHECK_FALSE(rtRayOk(damage(rt, "ray.type=RT_PROBE_SHADOW;", "ray.type=RT_PROBE_PRIMARY;")));
 }
 
 TEST_CASE("F16 15a P3: the RT module's preprocessor lines and counted tokens") {
     const std::string raw = repoText("shaders/transparency_lit_rt.metal");
     REQUIRE_FALSE(raw.empty());
     CHECK(rtModuleScanOk(raw));
-    REQUIRE(countOf(raw, "    rows = oitInsert(rows, f);") == 2);
-    CHECK_FALSE(rtModuleScanOk(replaceOnce(raw, "    rows = oitInsert(rows, f);", "#ifdef RT_GUARD\n    rows = oitInsert(rows, f);\n#endif")));
+    // Canary: the COLOR_0 entry built without its sun switch.
+    const std::string vcSwitches = "#define TL_SUN_RT\n#define TL_VERTEX_COLOR\n";
+    REQUIRE(countOf(raw, vcSwitches) == 1);
+    CHECK_FALSE(rtModuleScanOk(replaceOnce(raw, vcSwitches, "#define TL_VERTEX_COLOR\n")));
     REQUIRE(countOf(raw, "    RtPayloadLite payload{};") == 1);
     CHECK_FALSE(rtModuleScanOk(replaceOnce(raw, "    RtPayloadLite payload{};", "    RtPayload payload{};")));
     CHECK_FALSE(rtModuleScanOk(raw + "\nconstant float kRtTable[2] = {0.0f, 1.0f};\n"));

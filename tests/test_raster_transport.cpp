@@ -461,16 +461,16 @@ TEST_CASE("F16.43 C: opaqueLightingReceivers is MeshRenderer's alpha-test predic
 
 namespace {
 
-// The seven transparency surface fragments: the six production lit entry points and the debug burst (--debug-oit-burst).
+// The transparency surface fragments: the lit body (shaders/transparency_lit_body.inc, the six production entry points) and the debug
+// burst (--debug-oit-burst).
 struct SurfaceEntry {
     const char* file;
     const char* name;
 };
 constexpr SurfaceEntry kSurfaceEntries[] = {
-    {"shaders/transparency_lit.metal", "transparency_lit_fs"},           {"shaders/transparency_lit_vc.metal", "transparency_lit_fs_vc"},
-    {"shaders/transparency_lit_rt.metal", "transparency_lit_rt_fs"},     {"shaders/transparency_lit_rt.metal", "transparency_lit_rt_fs_vc"},
-    {"shaders/transparency_lit_csm.metal", "transparency_lit_csm_fs"},   {"shaders/transparency_lit_csm.metal", "transparency_lit_csm_fs_vc"},
-    {"shaders/transparency_burst.metal", "transparency_burst_fs"},      };
+    {"shaders/transparency_lit_body.inc", "TL_ENTRY"},
+    {"shaders/transparency_burst.metal", "transparency_burst_fs"},
+};
 
 // The body of `fragment <type> name(...)` in whitespace-free code: after the parameter list's closing parenthesis.
 std::string fragmentBody(const std::string& code, const std::string& name) {
@@ -499,30 +499,27 @@ std::string alphaTestBody(const std::string& code, const std::string& name) { re
 
 } // namespace
 
-TEST_CASE("F16.43 C: every transparency surface fragment takes its footprint and coverage from the one helper") {
+TEST_CASE("F16.43 C: every transparency surface body takes its footprint and coverage from the one helper") {
     for (const SurfaceEntry& entry : kSurfaceEntries) {
         const std::string name = entry.name;
         CAPTURE(name);
         CHECK(usesFootprintHelper(fragmentBody(codeOf(entry.file), "fragmentOitOut" + name)));
     }
     // Control: the 748b66d7 form (the fragment scales its own derivatives) fails the predicate.
-    const std::string lit = fragmentBody(codeOf("shaders/transparency_lit.metal"), "fragmentOitOuttransparency_lit_fs");
+    const std::string lit = fragmentBody(codeOf("shaders/transparency_lit_body.inc"), "fragmentOitOutTL_ENTRY");
     REQUIRE(usesFootprintHelper(lit));
     CHECK_FALSE(usesFootprintHelper(replaceOnce(lit, "constfloat2uvDx=footprint.uvDx;", "constfloat2uvDx=dfdx(in.uv)*exp2(p.mipBias);")));
-    // The coverage argument of each entry: the shaded alpha of the lit bodies (times COLOR_0's alpha in the _vc twins, as
+    // The coverage argument of each body: the shaded alpha of the lit one (times COLOR_0's alpha, white without it, as
     // visibility_alpha_vc_fs tests it), the factor x texture alpha of the burst fragment.
     for (const SurfaceEntry& entry : kSurfaceEntries) {
         const std::string name = entry.name;
         CAPTURE(name);
         const std::string body = fragmentBody(codeOf(entry.file), "fragmentOitOut" + name);
-        const bool vc  = name.size() > 3 && name.compare(name.size() - 3, 3, "_vc") == 0;
-        const bool lit = name.rfind("transparency_lit", 0) == 0;
-        const char* const call = !lit ? "transparencyCoverage(footprint,m.baseColor[3]*float(baseTex.a))"
-                                 : vc ? "value.alpha=transparencyCoverage(footprint,value.alpha,in.color.a);"
-                                      : "value.alpha=transparencyCoverage(footprint,value.alpha);";
-        CHECK(countOf(body, call) == 1);
-        CHECK(countOf(body, lit ? "transparencyFootprint(p,in.uv,materials,in.materialIndex,textures,frame);"
-                                : "transparencyFootprint(p,in.uv,in.uv,materials[in.materialIndex],textures);") == 1);
+        const bool isLit = name == "TL_ENTRY";
+        CHECK(countOf(body, isLit ? "value.alpha=transparencyCoverage(footprint,value.alpha,surface.vertexColor.a);"
+                                  : "transparencyCoverage(footprint,m.baseColor[3]*float(baseTex.a))") == 1);
+        CHECK(countOf(body, isLit ? "transparencyFootprint(p,in.uv,materials,in.materialIndex,textures,frame);"
+                                  : "transparencyFootprint(p,in.uv,in.uv,materials[in.materialIndex],textures);") == 1);
     }
 }
 
@@ -813,16 +810,10 @@ std::string rawCall() {
            "rasterTransportFallback(p), in.worldPos, rasterTransportView(frame));";
 }
 
-bool rowCallsOk(const SourceFiles& files, const std::string& headerCode) {
-    size_t entries = 0;
-    for (const std::pair<std::string, std::string>& file : files) {
-        if (!includesTransparencyShading(file.second)) continue;
-        const std::string code  = noWs(stripNonCode(file.second));
-        const size_t      heads = countOf(code, "fragmentOitOuttransparency_lit");
-        if (heads != countOf(code, CALL_NEEDLE) || countOf(code, "transparencyRow(value)") != 0) return false;
-        entries += heads;
-    }
-    return entries >= 6 && countOf(headerCode, "returntransparencyRow(value);") == 1;
+bool rowCallsOk(const std::string& body, const std::string& headerCode) {
+    const std::string code = noWs(stripNonCode(body));
+    return countOf(code, CALL_NEEDLE) == 1 && countOf(code, "transparencyRow(value)") == 0 &&
+           countOf(headerCode, "returntransparencyRow(value);") == 1;
 }
 
 // P4: the raster row and the pyramid sample, whitespace-free.
@@ -950,17 +941,13 @@ TEST_CASE("F16 26 P2: every includer of transparency_shading.h defines the modul
     CHECK_FALSE(includersOk(withRaw(files, "transparency_shading.h", replaceOnce(*header, errorLine, ""))));
 }
 
-TEST_CASE("F16 26 P3: every lit body inserts transparencyRowAt's row") {
-    const SourceFiles files      = shaderSources();
+TEST_CASE("F16 26 P3: the lit body inserts transparencyRowAt's row") {
+    const std::string body       = repoText("shaders/transparency_lit_body.inc");
     const std::string headerCode = codeOf("shaders/transparency_shading.h");
-    CHECK(rowCallsOk(files, headerCode));
-    // Canaries (code under test; replaceOnce replaces the first call): the RT module and the CSM module with a plain row.
-    const std::string plain = "    const TransparencyRow row = transparencyRow(value);";
-    for (const char* moduleName : {"transparency_lit_rt.metal", "transparency_lit_csm.metal"}) {
-        const std::string* raw = rawOf(files, moduleName);
-        REQUIRE(raw != nullptr);
-        CHECK_FALSE(rowCallsOk(withRaw(files, moduleName, replaceOnce(*raw, rawCall(), plain)), headerCode));
-    }
+    CHECK(rowCallsOk(body, headerCode));
+    // Canary (code under test): the body with a plain row.
+    REQUIRE(countOf(body, rawCall()) == 1);
+    CHECK_FALSE(rowCallsOk(replaceOnce(body, rawCall(), "    const TransparencyRow row = transparencyRow(value);"), headerCode));
 }
 
 TEST_CASE("F16 26 P4: the raster row and the pyramid sample") {
@@ -1024,7 +1011,6 @@ const char* const OLD_CUT_RAW =
     "    if (saturate(value.alpha) == 0.0f) discard_fragment(); // as the unlit fragment's a == 0: no coverage, no row";
 const char* const SHADE_END      = "float3(p.environment[0],p.environment[1],p.environment[2]),p.sunAngularRadius);";
 const char* const ROW_START      = "constTransparencyRowrow=transparencyRowAt(";
-const char* const LIT_HEAD       = "fragmentOitOuttransparency_lit";
 const char* const CUT_HEAD       = "static__attribute__((unused))booltransparencyCutOut(floatalpha,floatalphaCutoff,uintmaterialFlags){";
 const char* const CUT_KEY        = "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u)returnsaturate(alpha)==0.0f;";
 const char* const CUT_BODY       = "if((kTransparency&TRANSPARENCY_RASTER_TRANSPORT)==0u)returnsaturate(alpha)==0.0f;"
@@ -1046,36 +1032,16 @@ const char* const ROW_FALLBACK  = "returntransparencyRow(covered);";
 const char* const ROW_RASTER_A  = "RasterTransportRgb{bg0.r,bg0.g,bg0.b},a);";
 const char* const ROW_UNCOVERED = "returntransparencyRow(value);";
 
-// `text` with its LAST occurrence of `from` replaced by `to`; the scan REQUIREs one.
-std::string replaceLast(const std::string& text, const std::string& from, const std::string& to) {
-    const size_t at = text.rfind(from);
-    REQUIRE(at != std::string::npos);
-    return text.substr(0, at) + to + text.substr(at + from.size());
-}
-
-// C2: every lit body cuts out with transparencyCutOut after its shadeSurface call and before its row (in order, not adjacent: ticket 17
-// inserts its fog block between the two), 14a's a == 0 line is gone from every lit module, the keyed helper is the shared header's text
-// and the alpha-mode rule is the shared arithmetic's text.
-bool cutOutsOk(const SourceFiles& files, const std::string& shadingCode, const std::string& mathCode) {
-    size_t entries = 0;
-    for (const std::pair<std::string, std::string>& file : files) {
-        if (!includesTransparencyShading(file.second)) continue;
-        const std::string code  = noWs(stripNonCode(file.second));
-        const size_t      heads = countOf(code, LIT_HEAD);
-        if (heads == 0 || countOf(code, CUT_NEEDLE) != heads || countOf(code, OLD_CUT_NEEDLE) != 0) return false;
-        size_t head = code.find(LIT_HEAD);
-        for (size_t i = 0; i < heads; ++i) {
-            const size_t next  = code.find(LIT_HEAD, head + 1);
-            const size_t shade = code.find(SHADE_END, head);
-            const size_t cut   = code.find(CUT_NEEDLE, head);
-            const size_t row   = code.find(ROW_START, head);
-            if (shade == std::string::npos || cut == std::string::npos || row == std::string::npos) return false;
-            if (!(shade < cut && cut < row && row < next)) return false;
-            head = next;
-        }
-        entries += heads;
-    }
-    return entries >= 6 && countOf(shadingCode, CUT_HEAD) == 1 && bodyAfter(shadingCode, CUT_HEAD) == CUT_BODY &&
+// C2: the lit body cuts out with transparencyCutOut after its shadeSurface call and before its row (in order, not adjacent: ticket 17
+// inserts its fog block between the two), 14a's a == 0 line is gone, the keyed helper is the shared header's text and the alpha-mode
+// rule is the shared arithmetic's text.
+bool cutOutsOk(const std::string& body, const std::string& shadingCode, const std::string& mathCode) {
+    const std::string code  = noWs(stripNonCode(body));
+    const size_t      shade = code.find(SHADE_END);
+    const size_t      cut   = code.find(CUT_NEEDLE);
+    const size_t      row   = code.find(ROW_START);
+    return countOf(code, CUT_NEEDLE) == 1 && countOf(code, OLD_CUT_NEEDLE) == 0 && shade != std::string::npos && shade < cut &&
+           row != std::string::npos && cut < row && countOf(shadingCode, CUT_HEAD) == 1 && bodyAfter(shadingCode, CUT_HEAD) == CUT_BODY &&
            bodyAfter(mathCode, DISCARD_HEAD) == DISCARD_BODY;
 }
 
@@ -1143,31 +1109,24 @@ TEST_CASE("F16 26c C1: rasterTransportDiscard cuts a fragment out by its glTF al
     CHECK(rasterTransportDiscard(0.25f, 0.5f, MATERIAL_FLAG_BLEND) != rasterTransportDiscard(0.25f, 0.5f, 0u));
 }
 
-TEST_CASE("F16 26c C2: every lit body cuts out with the keyed transparencyCutOut between shadeSurface and its row") {
-    const SourceFiles files       = shaderSources();
+TEST_CASE("F16 26c C2: the lit body cuts out with the keyed transparencyCutOut between shadeSurface and its row") {
+    const std::string body        = repoText("shaders/transparency_lit_body.inc");
     const std::string shadingCode = codeOf("shaders/transparency_shading.h");
     const std::string mathRaw     = repoText("src/renderer/raster_transport_math.h");
     const std::string mathCode    = codeOf("src/renderer/raster_transport_math.h");
-    CHECK(cutOutsOk(files, shadingCode, mathCode));
+    CHECK(cutOutsOk(body, shadingCode, mathCode));
     CHECK(namespaceDirectivesOk(mathRaw));
-    // Canaries (code under test): the RT module's second body back on 14a's line; the lit module's cut-out moved after its row; the CSM
-    // module keeping 14a's line beside the cut-out; the helper without its key (bit-0 pipelines would leave 14a's code); the alpha-mode
-    // rule without its MASK / OPAQUE branch; the rule under a preprocessor guard.
-    const std::string* rt  = rawOf(files, "transparency_lit_rt.metal");
-    const std::string* lit = rawOf(files, "transparency_lit.metal");
-    const std::string* csm = rawOf(files, "transparency_lit_csm.metal");
-    REQUIRE(rt != nullptr);
-    REQUIRE(lit != nullptr);
-    REQUIRE(csm != nullptr);
-    CHECK_FALSE(cutOutsOk(withRaw(files, "transparency_lit_rt.metal", replaceLast(*rt, CUT_RAW, OLD_CUT_RAW)), shadingCode, mathCode));
-    const std::string moved = damage(damage(*lit, std::string(CUT_RAW) + "\n", ""), "    float skew = in.position.x;",
+    // Canaries (code under test): the body back on 14a's line; the cut-out moved after the row; 14a's line kept beside the cut-out; the
+    // helper without its key (bit-0 pipelines would leave 14a's code); the alpha-mode rule without its MASK / OPAQUE branch; the rule
+    // under a preprocessor guard.
+    REQUIRE(countOf(body, CUT_RAW) == 1);
+    CHECK_FALSE(cutOutsOk(replaceOnce(body, CUT_RAW, OLD_CUT_RAW), shadingCode, mathCode));
+    const std::string moved = damage(damage(body, std::string(CUT_RAW) + "\n", ""), "    float skew = in.position.x;",
                                      std::string(CUT_RAW) + "\n    float skew = in.position.x;");
-    CHECK_FALSE(cutOutsOk(withRaw(files, "transparency_lit.metal", moved), shadingCode, mathCode));
-    REQUIRE(countOf(*csm, CUT_RAW) == 2);
-    const std::string both = std::string(CUT_RAW) + "\n" + OLD_CUT_RAW;
-    CHECK_FALSE(cutOutsOk(withRaw(files, "transparency_lit_csm.metal", replaceOnce(*csm, CUT_RAW, both)), shadingCode, mathCode));
-    CHECK_FALSE(cutOutsOk(files, damage(shadingCode, CUT_KEY, ""), mathCode));
-    CHECK_FALSE(cutOutsOk(files, shadingCode, damage(mathCode, ":alpha<alphaCutoff;", ":false;")));
+    CHECK_FALSE(cutOutsOk(moved, shadingCode, mathCode));
+    CHECK_FALSE(cutOutsOk(replaceOnce(body, CUT_RAW, std::string(CUT_RAW) + "\n" + OLD_CUT_RAW), shadingCode, mathCode));
+    CHECK_FALSE(cutOutsOk(body, damage(shadingCode, CUT_KEY, ""), mathCode));
+    CHECK_FALSE(cutOutsOk(body, shadingCode, damage(mathCode, ":alpha<alphaCutoff;", ":false;")));
     CHECK_FALSE(namespaceDirectivesOk(damage(mathRaw, "PHOSPHOR_RAS_FN bool rasterTransportDiscard(",
                                              "#ifdef __METAL_VERSION__\nPHOSPHOR_RAS_FN bool rasterTransportDiscard(")));
 }

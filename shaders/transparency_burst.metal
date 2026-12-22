@@ -1,7 +1,7 @@
 // F16 ticket 12: the debug burst pipeline of the partial-render fixture (--debug-oit-burst; decision 03's "4 M triangles of
 // 16-varying geometry").  transparency_mesh_burst is 09b's transparency_mesh (shaders/transparency_draw.metal) with twelve more
-// float4 outputs extra0..extra11 = world * (k + 1); transparency_burst_fs is 09b's transparency_unlit_fs that adds the sum of
-// the twelve to the colour when p.corrupt == 0xFFFFFFFF, a run-time value the engine never writes (the parameter word's
+// float4 outputs extra0..extra11 = world * (k + 1); transparency_burst_fs inserts the emission of the surface and adds the sum
+// of the twelve to the colour when p.corrupt == 0xFFFFFFFF, a run-time value the engine never writes (the parameter word's
 // corrupt field carries --debug-transparency-corrupt, a small TRANSPARENCY_CORRUPT_* value), which keeps every output live.  The object stage is 09b's
 // transparency_object: the payload below is its struct member for member.  Requested only with --debug-oit-burst, never
 // archived.  Pinned against its bases by tests/test_partial_render.cpp.  No barrier, no wait; the only loop is 09b's skew
@@ -9,12 +9,11 @@
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
-#include "renderer/oit_layout.h"
-#include "renderer/oit_rows.h"
 #include "pipeline/forward_variants.generated.metal.h" // the function constants (the burst pipeline sets constant 28, as 09b's)
 
 using namespace metal;
 using namespace phosphor;
+#include "oit_imageblock.h"
 #include "surface_geometry.h"
 #include "transparency_footprint.h" // F16.43 decision C: the footprint and coverage of the opaque alpha test
 
@@ -128,10 +127,6 @@ struct TransparencyTextureHandle {
     texture2d<float> tex;
 };
 
-struct OitOut {
-    OitBlendingArray ib [[imageblock_data]];
-};
-
 constexpr sampler kTransparencySampler(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
 
 fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]], bool frontFacing [[front_facing]],
@@ -175,20 +170,5 @@ fragment OitOut transparency_burst_fs(TransparencyBurstVertexOut in [[stage_in]]
     const OitRow f =
         OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
                float(half(1.0f - a)), in.position.z};
-    OitRows rows;
-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
-    rows = oitInsert(rows, f);
-    OitOut out;
-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
-    out.ib.z0 = rows.r0.z;
-    out.ib.z1 = rows.r1.z;
-    out.ib.z2 = rows.r2.z;
-    out.ib.z3 = rows.r3.z;
-    return out;
+    return oitStoreRows(oitInsert(oitLoadRows(ib), f));
 }
