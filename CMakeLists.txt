@@ -241,8 +241,7 @@ endif()
 # --- F16-B0 build guards (.scratch/f16/b0-spec.md §3.3, §4.1) ---------------
 # Applied after every target exists.  Project targets are the compiled targets created by this
 # directory and tests/; imgui, metal_cpp, tinygltf and mikktspace are third-party code built here and stay untouched.
-set(PHOSPHOR_GPU_EXECUTABLES phosphor barrier_spike timestamp_spike agx_link_stress soc_bench
-    f9_spike)
+set(PHOSPHOR_GPU_EXECUTABLES phosphor barrier_spike soc_bench f9_spike)
 if(PHOSPHOR_NO_GPU_RUN)
     foreach(gpu_target IN LISTS PHOSPHOR_GPU_EXECUTABLES)
         if(TARGET ${gpu_target})
