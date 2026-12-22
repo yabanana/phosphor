@@ -260,7 +260,9 @@ struct DirectLightingPasses::Impl {
             const bool restirLobes=diServed[Candidate]!=kernels[Candidate]&&diServed[Temporal]!=kernels[Temporal]&&
                                    diServed[Spatial]!=kernels[Spatial]&&diServed[Shade]!=kernels[Shade];
             if(!restirLobes)for(u32 k:{u32(Candidate),u32(Temporal),u32(Spatial),u32(Shade)})diServed[k]=kernels[k];}
+        const bool guideWasValid=guideValid;
         guideValid=featureUnion!=0&&guideServed!=kernels[Guide]&&receiverServed!=receiver&&p.isFinal(guideServed)&&p.isFinal(receiverServed);
+        if(guideValid!=guideWasValid)++graphVersion; // consumers declare different passes for a valid guide
         overflowSkip.setHoldKey(slot.lobeGuide?1u:0u); // F16 R7 (review finding 1b): a hold never crosses a change of the guide's existence
         // F16 ticket 13a: the skip twin on a frame whose skip runs (the guide rule above read the module's own choice).  F16 R7 (second
         // closing review, item 3): FeaturePipelines::serve's union-0 receiver (its fallback for a non-zero mask) is not the intended one.
