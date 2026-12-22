@@ -1,4 +1,4 @@
-// Test-only scalar stand-in for <metal_stdlib>: the part test_bsdf_energy.cpp needs to run shader headers on the CPU.
+// Test-only scalar stand-in for <metal_stdlib>: the part the unit tests need to run shader headers on the CPU.
 // It defines `constant`, `device` and `thread` as empty macros: include every standard header before it.
 #pragma once
 #include <algorithm>
@@ -22,6 +22,7 @@ struct float2 {
 };
 inline float2 operator+(float2 a, float2 b) { return {a.x + b.x, a.y + b.y}; }
 inline float2 operator*(float2 a, float b) { return {a.x * b, a.y * b}; }
+inline float2 operator/(float2 a, float b) { return {a.x / b, a.y / b}; }
 
 struct float3 {
     float x = 0, y = 0, z = 0;
@@ -39,6 +40,9 @@ inline float3 operator/(float3 a, float3 b) { return {a.x / b.x, a.y / b.y, a.z 
 inline float3& operator+=(float3& a, float3 b) { return a = a + b; }
 inline float3& operator*=(float3& a, float3 b) { return a = a * b; }
 inline float3& operator/=(float3& a, float3 b) { return a = a / b; }
+
+typedef float half;
+typedef float3 half3;
 
 struct bool3 {
     bool x, y, z;
@@ -65,6 +69,11 @@ inline uint min(uint a, uint b) { return a < b ? a : b; }
 inline float clamp(float v, float a, float b) { return min(max(v, a), b); }
 inline float saturate(float v) { return clamp(v, 0, 1); }
 inline float mix(float a, float b, float t) { return a + (b - a) * t; }
+
+struct level {
+    explicit level(float) {}
+};
+
 inline float smoothstep(float a, float b, float x) {
     const float t = saturate((x - a) / (b - a));
     return t * t * (3 - 2 * t);
@@ -83,6 +92,7 @@ inline float3 select(float3 a, float3 b, bool3 c) { return {c.x ? b.x : a.x, c.y
 
 inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline float length(float3 a) { return std::sqrt(dot(a, a)); }
+inline float length(float2 a) { return std::sqrt(a.x * a.x + a.y * a.y); }
 inline float3 normalize(float3 a) { return a * (1.0f / length(a)); }
 inline float3 cross(float3 a, float3 b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
