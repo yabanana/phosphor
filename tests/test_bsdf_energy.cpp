@@ -224,6 +224,6 @@ TEST_CASE("RF 28a rotation: a vector read through a transformed slot agrees with
         texXfFrameOn(x, 0, T, B);
         const float3 expected = T * v.x + B * v.y + float3(0, 0, v.z);
         CAPTURE(transform.rotation);
-        CHECK(length(texXfRotate(x, 0, v) - expected) <= 1e-5f);
+        CHECK(length(texXfRotateOn(x, 0, v) - expected) <= 1e-5f);
     }
 }

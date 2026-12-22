@@ -59,7 +59,7 @@ static void layerXfUv(const device GPUMaterialExtRecord *extensions, uint flags,
 }
 template <typename Samples>
 static float3 layerXfTn(const device GPUMaterialExtRecord *extensions, uint flags, uint index, uint slot, float3 tn) {
-    return Samples::transforms() ? texXfRotateTn(extensions, flags, index, slot, tn) : tn;
+    return Samples::transforms() ? texXfRotateOn(texXfForLayerOn(extensions, flags, index), slot, tn) : tn;
 }
 
 template <typename T, typename Samples>

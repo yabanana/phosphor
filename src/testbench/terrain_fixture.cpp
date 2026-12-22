@@ -150,6 +150,8 @@ terrain::Image checkerImage(u32 size, u32 cells, u8 low, u8 high, std::array<boo
     return image;
 }
 
+constexpr std::array<u8, 4> TiltedNormal{218, 128, 218, 255}; // tangent-space normal tilted towards +u
+
 // A uniform tangent-space direction map, read through a 90 degree KHR_texture_transform.
 void turnedDirectionMap(TextureManager& textures, MaterialTextureRef& slot, std::array<u8, 4> texel) {
     slot.index = upload(textures, terrain::constantImage(texel), false);
@@ -166,7 +168,7 @@ void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDes
         d.clearcoat->factor = 1.0f;
         d.clearcoat->roughness = 0.3f;
         d.clearcoat->factorTexture.index = upload(textures, checkerImage(128, 8, 96, 255, {true, true, true, false}), false);
-        if (rotate) turnedDirectionMap(textures, d.clearcoat->normalTexture, {218, 128, 218, 255}); // tilted towards +u
+        if (rotate) turnedDirectionMap(textures, d.clearcoat->normalTexture, TiltedNormal);
     }
     if (all || block == B::Sheen) {
         d.sheen.emplace();
@@ -178,13 +180,7 @@ void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDes
         d.anisotropy.emplace();
         d.anisotropy->strength = 0.8f;
         d.anisotropy->rotation = 0.6f;
-        if (rotate) {
-            turnedDirectionMap(textures, d.anisotropy->texture, {255, 128, 255, 255}); // +u, full strength
-            // A material whose textures all share one transform is baked into the UVs by the loader, not applied per slot: a white,
-            // untransformed occlusion map keeps the twin per slot.
-            component.occlusionTexIndex = upload(textures, terrain::constantImage({255, 255, 255, 255}), false);
-            d.base.occlusionTexture.index = component.occlusionTexIndex;
-        }
+        if (rotate) turnedDirectionMap(textures, d.anisotropy->texture, {255, 128, 255, 255}); // +u, full strength
     }
     if (all || block == B::Irid) {
         d.iridescence.emplace();
@@ -211,6 +207,11 @@ void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDes
     if (all || block == B::Emissive) {
         component.emissiveFactor = glm::vec3(2.0f, 0.5f, 0.2f);
         component.emissiveTexIndex = upload(textures, checkerImage(128, 8, 96, 255, {true, true, true, false}), true);
+    }
+    if (rotate) {
+        // Untransformed: the twin keeps per-slot transforms (one transform shared by all textures is baked into the UVs instead).
+        component.normalTexIndex = upload(textures, terrain::constantImage(TiltedNormal), false);
+        d.base.normalTexture.index = component.normalTexIndex;
     }
 }
 } // namespace
@@ -273,6 +274,8 @@ bool TerrainFixture::parse(std::string_view scenario, TerrainOptions& out, std::
             else if (value == "zero") out.coat = TerrainOptions::Coat::Zero;
             else if (value == "spec") out.coat = TerrainOptions::Coat::Spec;
             else if (value == "union") out.coat = TerrainOptions::Coat::Union;
+            else if (value == "moved") out.coat = TerrainOptions::Coat::Moved;
+            else if (value == "full") out.coat = TerrainOptions::Coat::Full;
             else return bad();
         } else if (key == "ior") {
             if (!parseFloat(value, out.specIor) || out.specIor < 1.0f || out.specIor > 3.0f) return bad();
@@ -374,8 +377,8 @@ bool TerrainFixture::parse(std::string_view scenario, TerrainOptions& out, std::
         error = "blockless needs block=";
         return false;
     }
-    if (out.rotate && out.block == TerrainOptions::Block::None) {
-        error = "rotate needs block=";
+    if (out.rotate && out.block != TerrainOptions::Block::Coat && out.block != TerrainOptions::Block::Aniso && out.block != TerrainOptions::Block::All) {
+        error = "rotate needs block=coat, aniso or all";
         return false;
     }
     return true;
@@ -546,6 +549,8 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             maskImage = terrain::proceduralMask();
         }
         stack.mask.index = upload(textures, maskImage, false);
+        // A stack reads no normal slot of its own: this transform must not reach the normals of its layers.
+        if (o.rotate) turnedDirectionMap(textures, description->base.normalTexture, TiltedNormal);
         const u32 count = flat ? static_cast<u32>(layers.size()) : o.layers;
         for (u32 i = 0; i < count; ++i) {
             MaterialLayer l;
@@ -575,6 +580,16 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             description->clearcoat->roughness = 0.12f;
             description->clearcoat->factorTexture.index =
                 upload(textures, o.coat == TerrainOptions::Coat::Zero ? terrain::constantImage({0, 0, 0, 255}) : terrain::proceduralCavity(), false);
+        }
+        if (!flat && (o.coat == TerrainOptions::Coat::Moved || o.coat == TerrainOptions::Coat::Full)) {
+            // The same transform into the white quadrant (0, 0) of both maps; at the plain uv the checker is black on half of the patch.
+            description->clearcoat.emplace();
+            description->clearcoat->factor = 1.0f;
+            description->clearcoat->roughness = 0.12f;
+            description->clearcoat->factorTexture.index =
+                upload(textures, o.coat == TerrainOptions::Coat::Moved ? checkerImage(128, 2, 0, 255, {true, true, true, false}) : terrain::constantImage({255, 255, 255, 255}),
+                       false);
+            description->clearcoat->factorTexture.transform = UvTransform{.offset = {0.125f, 0.125f}, .scale = {0.25f, 0.25f}};
         }
         if (!flat && o.coat == TerrainOptions::Coat::Union) {
             // The unused library material whose coat block puts CLEARCOAT into the scene's feature union (no instance draws it).

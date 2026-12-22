@@ -261,6 +261,39 @@ TEST_CASE("RF 28a fixture: rotate=on turns the direction slot of the coat and an
             CHECK(turned(scene + view, b.slot).empty());
         }
     }
+    // The equality gates see the base normal only if the stack's own normal slot, which a stack never reads, has a transform of its own
+    // while the normal map of layer 1 has none.
+    for (const char* block : {"coat", "aniso", "all"}) {
+        const std::string scene = std::string("terrain/block=") + block + "/rotate=on";
+        CAPTURE(scene);
+        CHECK(turned(scene + "/weights=0,1,0,0", TT_SLOT_NORMAL).size() == 1);
+        CHECK(turned(scene + "/single=1", TT_SLOT_NORMAL).empty());
+        const Built twin(scene + "/single=1");
+        u32 mapped = 0;
+        for (const GPUMaterial& m : twin.store.materials())
+            if ((m.flags & MATERIAL_FLAG_TEXTURE_TRANSFORM) && m.normalTex != INVALID_TEXTURE_INDEX) ++mapped;
+        CHECK(mapped == 1);
+    }
+    for (const char* block : {"sheen", "irid", "spec", "thin", "emissive"})
+        CHECK_MESSAGE(!TerrainFixture::validScenario(std::string("terrain/block=") + block + "/rotate=on/single=1"), block);
     CHECK(!TerrainFixture::validScenario("terrain/rotate=on"));
     CHECK(!TerrainFixture::validScenario("terrain/block=coat/rotate=off/single=1"));
+}
+
+TEST_CASE("RF 28a fixture: coat=moved and coat=full read the stack's coat map through one transform") {
+    for (const char* scene : {"terrain/coat=moved", "terrain/coat=full"}) {
+        CAPTURE(scene);
+        const Built built(scene);
+        u32 stacks = 0;
+        for (const GPUMaterial& m : built.store.materials()) {
+            if (!(materialFeatureBits(m) & MATERIAL_FEATURE_LAYERS)) continue;
+            ++stacks;
+            CHECK(materialFeatureBits(m) == (MATERIAL_FEATURE_LAYERS | MATERIAL_FEATURE_CLEARCOAT));
+            REQUIRE((m.flags & MATERIAL_FLAG_TEXTURE_TRANSFORM) != 0u);
+            GPUTextureTransformRecord first{};
+            std::memcpy(&first, &built.store.extensions()[m.textureTransformIndex], sizeof(first));
+            CHECK((first.slotMask & (1u << TT_SLOT_COAT)) != 0u);
+        }
+        CHECK(stacks == 1);
+    }
 }

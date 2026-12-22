@@ -108,7 +108,7 @@ static void texXfSlotUvDd(const device GPUMaterialExtRecord *extensions, uint fl
 
 // A tangent-space vector read through a transformed direction slot, expressed in the mesh's tangent frame: the texel axes are
 // T' = inv00 T - inv10 B and B' = -inv01 T + inv11 B (texXfFrameOn), so (a, b) -> a T' + b B' in the (T, B) basis.  Unchanged without a transform.
-static float3 texXfRotate(TexXf x, uint slot, float3 tn) {
+static float3 texXfRotateOn(TexXf x, uint slot, float3 tn) {
     if (texXfHasOn(x, slot)) {
         const GPUTextureTransform t = texXfGet(x, slot);
         const float det = t.m[0] * t.m[3] - t.m[1] * t.m[2];
@@ -123,9 +123,4 @@ static float3 texXfRotate(TexXf x, uint slot, float3 tn) {
         }
     }
     return tn;
-}
-
-// texXfRotate through the block of a material or a layer sub-material.
-static float3 texXfRotateTn(const device GPUMaterialExtRecord *extensions, uint flags, uint index, uint slot, float3 tn) {
-    return texXfRotate(texXfForLayerOn(extensions, flags, index), slot, tn);
 }
