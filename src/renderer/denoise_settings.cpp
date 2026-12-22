@@ -136,7 +136,7 @@ float denoiseSpatialWeight(const GPUDISurface& a,const GPUDISurface& b,float la,
     const auto na=lobes?denoiseLobeAxis(a,ka,lobeA->guide):signalGuide(a,p.signal),nb=lobes?denoiseLobeAxis(b,kb,lobeB->guide):signalGuide(b,p.signal);if(!finite(na)||!finite(nb)||glm::dot(na,na)<=0||glm::dot(nb,nb)<=0)return 0;
     const float cosine=glm::dot(glm::normalize(na),glm::normalize(nb));const float normal=denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);
-    const float color=std::exp(-std::abs(la-lb)/(p.luminancePhi*std::sqrt(std::max(variance,p.varianceFloor))+1e-6f));
+    const float color=denoiseLuminanceWeight(la,lb,variance,p.luminancePhi,p.varianceFloor);
     const float roughA=lobes?denoiseLobeRoughness(a.roughness,ka,lobeA->guide):a.roughness,roughB=lobes?denoiseLobeRoughness(b.roughness,kb,lobeB->guide):b.roughness;
     const float alpha=std::max(roughA*roughA,0.002f);
     const float rough=p.signal==DENOISE_SIGNAL_SPECULAR?std::exp(-std::abs(roughA-roughB)/std::max(p.roughnessThreshold,1e-6f))*

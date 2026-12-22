@@ -244,7 +244,7 @@ inline float DN_FN(denoiseWeight)(GPUDISurface a,GPUDISurface b,float la,float l
     if(!a.valid||!b.valid)return 0;const float3 na=DN_AXIS(a,lobeA),nb=DN_AXIS(b,lobeB);if(dot(na,na)<=0||dot(nb,nb)<=0)return 0;
     const float cosine=dot(normalize(na),normalize(nb));const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=phosphor::denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);
-    const float color=exp(-abs(la-lb)/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
+    const float color=phosphor::denoiseLuminanceWeight(la,lb,variance,p.luminancePhi,p.varianceFloor);
     const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(DN_ROUGH(a,lobeA)-DN_ROUGH(b,lobeB))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,DN_ROUGH(a,lobeA)):1;
     return normal*depth*color*rough;
 }
@@ -288,7 +288,7 @@ inline float denoiseWeightSym(GPUDISurface a,GPUDISurface b,float la,float lb,fl
     if(!a.valid||!b.valid)return 0;const float3 na=denoiseGuide(a,denoiseSignal(p)),nb=denoiseGuide(b,denoiseSignal(p));if(dot(na,na)<=0||dot(nb,nb)<=0)return 0;
     const float cosine=dot(normalize(na),normalize(nb));const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=phosphor::denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);
-    const float color=exp(-abs(la-lb)/(p.luminancePhi*sqrt(max(0.5f*(va+vb),p.varianceFloor))+1e-6f));
+    const float color=phosphor::denoiseLuminanceWeight(la,lb,0.5f*(va+vb),p.luminancePhi,p.varianceFloor);
     const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(a.roughness-b.roughness)/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,min(a.roughness,b.roughness)):1;
     return normal*depth*color*rough;
 }
@@ -401,7 +401,7 @@ inline void DN_FN(denoiseAtrousTile)(constant GPUDenoiseParams& p,const device G
         }
         const float cosine=dot(center.xyz,neighbor.xyz);const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
         const float depth=phosphor::denoiseDepthWeight(center.w,neighbor.w,p.depthThreshold,p.atrousStep);
-        const float radiance=exp(-abs(lum-diLuminance(color))/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
+        const float radiance=phosphor::denoiseLuminanceWeight(lum,diLuminance(color),variance,p.luminancePhi,p.varianceFloor);
         const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(as_type<float>(centerMeta.x)-as_type<float>(meta.x))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,as_type<float>(centerMeta.x)):1;
         const float weight=taps[x+2]*taps[y+2]*(normal*depth*radiance*rough);
         sum+=color*weight;weights+=weight;
@@ -457,7 +457,7 @@ kernel void DN_KERNEL(denoise_atrous_guide4)(constant GPUDenoiseParams& p [[buff
         }
         const float cosine=dot(center.xyz,neighbor.xyz);const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
         const float depth=phosphor::denoiseDepthWeight(center.w,neighbor.w,p.depthThreshold,p.atrousStep);
-        const float radiance=exp(-abs(lum-diLuminance(color))/(p.luminancePhi*sqrt(max(variance,p.varianceFloor))+1e-6f));
+        const float radiance=phosphor::denoiseLuminanceWeight(lum,diLuminance(color),variance,p.luminancePhi,p.varianceFloor);
         const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(as_type<float>(centerMeta.x)-as_type<float>(meta.x))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,as_type<float>(centerMeta.x)):1;
         const float weight=taps[x+2]*taps[y+2]*(normal*depth*radiance*rough);sum+=color*weight;weights+=weight;
     }
@@ -491,9 +491,9 @@ kernel void denoise_atrous_diffuse4(constant GPUDenoiseParams& p [[buffer(0)]],c
         const float normal=phosphor::denoiseNormalWeight(dot(center.xyz,neighbor.xyz),p.normalPhi);
         const float depth=phosphor::denoiseDepthWeight(center.w,neighbor.w,p.depthThreshold,p.atrousStep);
         const float3 dc=kDenoiseDiffuseDI?di.read(uint2(q)).rgb:float3(0),gc=gi.read(uint2(q)).rgb,ac=ao.read(uint2(q)).rgb;
-        if(kDenoiseDiffuseDI&&all(isfinite(dc))){const float c=exp(-abs(lum.x-diLuminance(dc))/(p.luminancePhi*sqrt(max(variance.x,p.varianceFloor))+1e-6f));const float w=taps[x+2]*taps[y+2]*(normal*depth*c*1.0f);ds+=dc*w;weights.x+=w;}
-        if(all(isfinite(gc))){const float c=exp(-abs(lum.y-diLuminance(gc))/(p.luminancePhi*sqrt(max(variance.y,p.varianceFloor))+1e-6f));const float w=taps[x+2]*taps[y+2]*(normal*depth*c*1.0f);gs+=gc*w;weights.y+=w;}
-        if(all(isfinite(ac))){const float c=exp(-abs(lum.z-diLuminance(ac))/(p.luminancePhi*sqrt(max(variance.z,p.varianceFloor))+1e-6f));const float w=taps[x+2]*taps[y+2]*(normal*depth*c*1.0f);as+=ac*w;weights.z+=w;}
+        if(kDenoiseDiffuseDI&&all(isfinite(dc))){const float c=phosphor::denoiseLuminanceWeight(lum.x,diLuminance(dc),variance.x,p.luminancePhi,p.varianceFloor);const float w=taps[x+2]*taps[y+2]*(normal*depth*c);ds+=dc*w;weights.x+=w;}
+        if(all(isfinite(gc))){const float c=phosphor::denoiseLuminanceWeight(lum.y,diLuminance(gc),variance.y,p.luminancePhi,p.varianceFloor);const float w=taps[x+2]*taps[y+2]*(normal*depth*c);gs+=gc*w;weights.y+=w;}
+        if(all(isfinite(ac))){const float c=phosphor::denoiseLuminanceWeight(lum.z,diLuminance(ac),variance.z,p.luminancePhi,p.varianceFloor);const float w=taps[x+2]*taps[y+2]*(normal*depth*c);as+=ac*w;weights.z+=w;}
     }
     if(kDenoiseDiffuseDI)dout.write(float4(weights.x>0?ds/weights.x:dv,1),pixel);
     gout.write(float4(weights.y>0?gs/weights.y:gv,1),pixel);aout.write(float4(saturate(weights.z>0?as/weights.z:av),1),pixel);

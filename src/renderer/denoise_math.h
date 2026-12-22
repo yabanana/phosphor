@@ -25,6 +25,12 @@ inline float denoiseDepthWeight(float a, float b, float threshold, u32 step) {
                             denoise_std::max(1e-6f, threshold * denoise_std::max(a, b) * float(step)));
 }
 
+// Luminance difference in standard deviations of the signal.
+inline float denoiseLuminanceWeight(float a, float b, float variance, float phi, float varianceFloor) {
+    return denoise_std::exp(-denoise_std::abs(a - b) /
+                            (phi * denoise_std::sqrt(denoise_std::max(variance, varianceFloor)) + 1e-6f));
+}
+
 // History length after a frame of a moving view.  The blend weight never falls below baseAlpha, so a longer history
 // would claim a weight it does not have once the view stops and averages by length.  ceil: 1 / 0.08 is a rounding tie
 // that C++ and MSL could settle differently.
