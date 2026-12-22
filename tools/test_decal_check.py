@@ -154,6 +154,7 @@ MUTANTS = [
     ("return code 2", MASK, attribute(status=2), 3),
     ("signal", MASK, attribute(status=-9, exit_line=0), 3),
     ("EXIT line disagrees", MASK, attribute(exit_line=1), 3),
+    ("no EXIT line", MASK, attribute(exit_line=""), 3),
     ("fallback draws", MASK, attribute(pipelines=FALLBACKS), 3),
     ("no pipelines line", MASK, attribute(pipelines=""), 3),
     ("no report", MASK, attribute(report=None), 3),
@@ -180,6 +181,7 @@ CONTROL_MUTANTS = [
     ("one check passes", some_fail, 0),
     ("nothing fails", lambda run: None, 0),
     ("no check line", lambda run: run.lines.clear(), 0),
+    ("no check line, exit 1", lambda run: run.lines.clear() or setattr(run, "status", 1), 3),
 ]
 
 
