@@ -909,10 +909,13 @@ struct SceneStore::Impl {
     /// material first becomes extended (kept afterwards: toggling a feature
     /// rewrites records, never the group), records packed and diffed.
     void applyMaterial(u32 idx, GPUMaterial gm, const MaterialDescription* desc) {
-        // F15.4 (ticket 23): a stack's flags carry the blendable features of its layers next to its own (the layers are library materials).
+        // Record 3 keeps the layers' blendable features apart from the stack's own.
         const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene_->materialDescriptions()) : 0u;
-        const u32 mask = (desc ? featureMask(*desc) : 0u) | layerUnion;
-        if (desc && desc->layers) { // the blocks of a layer that cannot blend are dropped, reported once (never silently)
+        const u32 mask = storedFeatureMask(desc, scene_->materialDescriptions());
+        if (desc && desc->layers) { // what a stack loses is reported once (never silently)
+            if (featureActive(*desc, MaterialFeature::Layers) && !(mask & MATERIAL_FEATURE_LAYERS) &&
+                warnedLayers_.emplace((u64(idx) << 32) | MATERIAL_FEATURE_LAYERS, 1).second)
+                LOG_WARN("SceneStore: material %u: a layer index is outside the material library; the stack is not applied", idx);
             u32 dropped = 0;
             for (size_t k = 0; k < desc->layers->layers.size() && k < MATERIAL_LAYER_MAX; ++k) {
                 const u32 index = desc->layers->layers[k].materialIndex;
@@ -1490,8 +1493,7 @@ struct SceneStore::Impl {
     [[nodiscard]] GPUMaterial entityRecord(const MaterialComponent& mc) const {
         GPUMaterial g = toGPUMaterial(mc);
         const MaterialDescription* desc = mc.extension.get();
-        const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene_->materialDescriptions()) : 0u;
-        const u32 mask = (desc ? featureMask(*desc) : 0u) | layerUnion;
+        const u32 mask = storedFeatureMask(desc, scene_->materialDescriptions());
         g.flags = (g.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
         if (desc && sceneDepthThickness(*desc)) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
         g.flags = (g.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | (desc ? ttFlagBits(false, *desc) : 0u);
@@ -1737,10 +1739,10 @@ struct SceneStore::Impl {
         {
             const auto& desc = scene_->materialDescriptions();
             for (u32 i = 0; i < lib.size() && i < desc.size(); ++i)
-                extended += (featureMask(desc[i]) != 0 || (desc[i].layers && layerFeatureUnion(*desc[i].layers, desc) != 0)) ? 1u : 0u;
+                extended += storedFeatureMask(&desc[i], desc) != 0 ? 1u : 0u;
             for (EntityID e : mat_->entities())
                 if (const MaterialComponent* mc = mat_->tryGet(e);
-                    mc && mc->extension && (featureMask(*mc->extension) != 0 || (mc->extension->layers && layerFeatureUnion(*mc->extension->layers, desc) != 0)))
+                    mc && storedFeatureMask(mc->extension.get(), desc) != 0)
                     ++extended;
             for (u32 i = 0; i < lib.size() && i < desc.size(); ++i) extended += ttNeeded(i, desc[i]) ? MATERIAL_TT_GROUPS : 0u;
             for (EntityID e : mat_->entities())
@@ -2281,7 +2283,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     // validating it (aligned, inside the used range, owned once, records equal the packing).
     const auto checkMaterial = [&](u32 idx, GPUMaterial exp, const MaterialDescription* desc) -> std::string {
         const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene.materialDescriptions()) : 0u;
-        const u32 mask = (desc ? featureMask(*desc) : 0u) | layerUnion;
+        const u32 mask = storedFeatureMask(desc, scene.materialDescriptions());
         exp.flags = (exp.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
         if (desc && sceneDepthThickness(*desc)) exp.flags |= MATERIAL_FLAG_SCENE_THICKNESS; // F16 (ticket 28): as applyMaterial
         // F15.1 (ticket 22): the transform block (allocation history again: validated, then taken from the mirror).
@@ -2636,7 +2638,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             if (const MaterialComponent* mc = mat.tryGet(e)) {
                 want = toGPUMaterial(*mc);
                 const MaterialDescription* desc = mc->extension.get();
-                const u32 mask = (desc ? featureMask(*desc) : 0u) | (desc && desc->layers ? layerFeatureUnion(*desc->layers, scene.materialDescriptions()) : 0u);
+                const u32 mask = storedFeatureMask(desc, scene.materialDescriptions());
                 want.flags = (want.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
                 if (desc && sceneDepthThickness(*desc)) want.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
                 want.flags = (want.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | (desc ? ttFlagBits(false, *desc) : 0u);
