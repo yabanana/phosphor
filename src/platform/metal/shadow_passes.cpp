@@ -605,7 +605,7 @@ struct ShadowPasses::Impl {
         }
     }
     void add(rg::RenderGraph& g,rg::TextureRef v,rg::TextureRef d) {
-        using namespace rg;visibilityRef=v;depthRef=d;auto& f=slots[frame.slot];poseRef=visibility.importPoseHistory(g);
+        using namespace rg;visibilityRef=v;depthRef=d;keyRef={};auto& f=slots[frame.slot];poseRef=visibility.importPoseHistory(g);
         // These compute-written guides also become raster MRTs. Match the
         // physical depth attachment, not the smaller active DRS rectangle.
         // Buffer indexing, viewport, dispatch and readback keep frame.width/height.
@@ -617,9 +617,8 @@ struct ShadowPasses::Impl {
         counterRef=g.importBuffer("Shadow counters",{sizeof(GPUShadowCounters)},ImportPerFrame|ImportOutput);
         if(dummyTransmit)dummyTransmitRef=g.importTexture("CSM transmittance disabled",{Format::RGBA32Float,1,1},ImportContentsDefined);
         g.addPass("Shadow receiver clear",PassType::Compute,[&](PassBuilder& b){
-            counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);keyRef=b.createTexture("Indexed receiver keys",{Format::RGBA32Uint,receiverDepth.width,receiverDepth.height});
-            keyRef=b.write(keyRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_receiver_clear");
-        },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Clear];common(t,ctx);texture(t,ctx,keyRef,10);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Clear],t,frame.width,frame.height);});
+            counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_receiver_clear");
+        },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Clear];common(t,ctx);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Clear],t,1);});
         g.addPass("Pre-resolve geometric guides",PassType::Compute,[&](PassBuilder& b){
             b.read(visibilityRef,Usage::ShaderRead,StageDispatch);b.read(depthRef,Usage::ShaderRead,StageDispatch);b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);b.read(mesh.frameListsRef(),Usage::ShaderRead,StageDispatch);
             b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);
@@ -633,7 +632,9 @@ struct ShadowPasses::Impl {
         },[this](PassContext& ctx){auto* t=slots[frame.slot].tables[Guide];common(t,ctx);texture(t,ctx,visibilityRef,ST_VISIBILITY);texture(t,ctx,depthRef,ST_DEPTH);texture(t,ctx,pointRef,ST_WORLD_POSITION);texture(t,ctx,normalRef,ST_GEOMETRIC_NORMAL);texture(t,ctx,receiverOwnRef,ST_RECEIVER_OWN);extensionsBind(t);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Guide],t,frame.width,frame.height);});
         if(mesh.overflowPossible()){
             g.addPass("Indexed overflow receiver prepass",PassType::Raster,[&](PassBuilder& b){
-                pointRef=b.writeColor(pointRef,0,LoadIntent::Preserve);normalRef=b.writeColor(normalRef,1,LoadIntent::Preserve);keyRef=b.writeColor(keyRef,2,LoadIntent::Preserve);
+                ClearValue noKey;for(auto& channel:noKey.color)channel=~0u; // the pack skips a pixel that still holds this key
+                keyRef=b.createTexture("Indexed receiver keys",{Format::RGBA32Uint,receiverDepth.width,receiverDepth.height});
+                pointRef=b.writeColor(pointRef,0,LoadIntent::Preserve);normalRef=b.writeColor(normalRef,1,LoadIntent::Preserve);keyRef=b.writeColor(keyRef,2,LoadIntent::Clear,noKey);
                 depthRef=b.writeDepth(depthRef,LoadIntent::Preserve);scene.declareDrawReads(b);b.read(poseRef,Usage::ShaderRead,StageVertex);b.setProfileShaders("forward_surface_vs,forward_shadow_receiver_fs");
             },[this](PassContext& ctx){scene.encodeOverlay(static_cast<MTL4::RenderCommandEncoder*>(ctx.encoder()),receiverServed,true,receiverDepthState);});
             g.addPass("Indexed receiver pack",PassType::Compute,[&](PassBuilder& b){

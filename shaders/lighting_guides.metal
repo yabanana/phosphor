@@ -10,11 +10,8 @@ static float4x4 guideMatrix(constant float* p) {
     return float4x4(float4(p[0],p[1],p[2],p[3]),float4(p[4],p[5],p[6],p[7]),
                     float4(p[8],p[9],p[10],p[11]),float4(p[12],p[13],p[14],p[15]));
 }
-kernel void shadow_receiver_clear(constant GPUShadowParams& p [[buffer(1)]],
-                                   device GPUShadowCounters& counters [[buffer(15)]],
-                                   texture2d<uint, access::write> keys [[texture(10)]], uint2 pixel [[thread_position_in_grid]]) {
-    if (all(pixel == uint2(0))) counters = GPUShadowCounters{};
-    if (all(pixel < uint2(p.width,p.height))) keys.write(uint4(~0u),pixel);
+kernel void shadow_receiver_clear(device GPUShadowCounters& counters [[buffer(15)]]) {
+    counters = GPUShadowCounters{};
 }
 kernel void shadow_receiver_pack(constant GPUShadowParams& p [[buffer(1)]],
                                   device GPUShadowSurface* surfaces [[buffer(2)]],
