@@ -3,6 +3,8 @@
 #include "renderer/gpu_scene.h"
 #include "scene/procedural.h"
 
+#include <stdexcept>
+
 using namespace phosphor;
 
 namespace {
@@ -82,6 +84,38 @@ TEST_CASE("addMaterial appends to the library and clear resets everything") {
     CHECK(scene.materials().empty());
     CHECK(scene.getMeshCount() == 0);
     CHECK(scene.vertices().empty());
+}
+
+TEST_CASE("rf.31.sealed_upload_throws") {
+    GpuScene scene;
+    upload(scene, ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
+    scene.sealGeometry();
+
+    CHECK_THROWS_AS(upload(scene, ProceduralMeshes::generateCube(1.0f)), std::logic_error);
+    CHECK(scene.getMeshCount() == 1);
+}
+
+TEST_CASE("rf.31.refusal_changes_nothing") {
+    GpuScene scene;
+    upload(scene, ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
+    scene.sealGeometry();
+    const u64    version  = scene.geometryVersion();
+    const u32    meshes   = scene.getMeshCount();
+    const size_t vertices = scene.vertices().size();
+
+    CHECK_THROWS(upload(scene, ProceduralMeshes::generateCube(1.0f)));
+    CHECK(scene.geometryVersion() == version);
+    CHECK(scene.getMeshCount() == meshes);
+    CHECK(scene.vertices().size() == vertices);
+}
+
+TEST_CASE("rf.31.clear_reopens") {
+    GpuScene scene;
+    scene.sealGeometry();
+    scene.clear();
+
+    upload(scene, ProceduralMeshes::generateCube(1.0f));
+    CHECK(scene.getMeshCount() == 1);
 }
 
 TEST_CASE("procedural meshes are well formed") {
