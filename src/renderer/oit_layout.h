@@ -5,7 +5,7 @@
 // imageblock and the portable capacity predicate.  Shared C++/MSL (includes gpu_types.h only).
 //
 // The imageblock sample is the explicit struct below plus the colour attachments, rounded up to
-// 8 bytes (F16-S1, bench/f16_spike/f16_common.cpp).  A pass whose sample or tile memory exceeds the
+// 8 bytes (measured).  A pass whose sample or tile memory exceeds the
 // measured limits silently runs nothing, so a pipeline is refused BEFORE it is built through
 // imageblockFits (the refusal itself is ticket 07's).
 // ---------------------------------------------------------------------------
@@ -61,9 +61,9 @@ constexpr u32 imageblockSampleBytes(u32 explicitBytes, std::span<const u32> colo
     return explicitBytes + ((sum + 7u) & ~7u);
 }
 
-/// True when a render pass with this tile size, explicit imageblock and colour attachments runs (F16-S1 measured predicate,
-/// bench/f16_spike/f16_common.cpp): the tile is one of the measured sizes (32x32, 32x16, 16x16) AND the sample is at most
-/// IMAGEBLOCK_SAMPLE_LIMIT bytes AND tile pixels x sample is at most IMAGEBLOCK_TILE_MEMORY_LIMIT.
+/// True when a render pass with this tile size, explicit imageblock and colour attachments runs (measured predicate):
+/// the tile is one of the measured sizes (32x32, 32x16, 16x16) AND the sample is at most IMAGEBLOCK_SAMPLE_LIMIT bytes
+/// AND tile pixels x sample is at most IMAGEBLOCK_TILE_MEMORY_LIMIT.
 constexpr bool imageblockFits(u32 tileWidth, u32 tileHeight, u32 explicitBytes, std::span<const u32> colourBytes) {
     const bool measuredTile = (tileWidth == 32 && tileHeight == 32) || (tileWidth == 32 && tileHeight == 16) ||
                               (tileWidth == 16 && tileHeight == 16);
