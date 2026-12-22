@@ -57,6 +57,7 @@ add_executable(phosphor_tests
     test_rt_scene.cpp
     test_rt_reference.cpp
     test_rt_check.cpp
+    test_scenario_contracts.cpp
     test_shadows.cpp
     test_shadow_dispatch.cpp
     test_light_sampling.cpp
