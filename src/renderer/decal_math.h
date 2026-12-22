@@ -191,39 +191,53 @@ DECAL_FN DecalTileRect decalTileRect(DecalMat4 boxToWorld, DecalMat4 viewProj, u
     return r;
 }
 
-/// The box matrix (column-major, the unit cube [-0.5, 0.5]^3 to world) of a row: the inverse of the row's affine map, in float, by the
-/// adjugate (the formulas of decalWorldToLocalRows).  Used by the rectangle kernel and its CPU twin, which hold only the rows.
+/// Three affine rows (the layout of GPUDecal::worldToDecal) and, for an inverse, the determinant of the inverted matrix.
+template <typename T>
+struct DecalAffineOf {
+    T r[12];
+    T det;
+};
+using DecalAffine = DecalAffineOf<float>;
+
+/// The inverse of the affine rows `a` by the adjugate, and the determinant of its 3x3 part (`a.det` is not read).  No guard: a singular
+/// `a` divides by zero, so each caller rejects what it must.
+template <typename T>
+DECAL_FN DecalAffineOf<T> decalInverseRows(DecalAffineOf<T> a) {
+    PHOSPHOR_FP_STRICT
+    const T a00 = a.r[0], a01 = a.r[1], a02 = a.r[2];
+    const T a10 = a.r[4], a11 = a.r[5], a12 = a.r[6];
+    const T a20 = a.r[8], a21 = a.r[9], a22 = a.r[10];
+    const T c00 = a11 * a22 - a12 * a21;
+    const T c01 = a12 * a20 - a10 * a22;
+    const T c02 = a10 * a21 - a11 * a20;
+    DecalAffineOf<T> out;
+    out.det = a00 * c00 + a01 * c01 + a02 * c02;
+    const T inv = T(1) / out.det;
+    out.r[0] = c00 * inv;
+    out.r[1] = (a02 * a21 - a01 * a22) * inv;
+    out.r[2] = (a01 * a12 - a02 * a11) * inv;
+    out.r[4] = c01 * inv;
+    out.r[5] = (a00 * a22 - a02 * a20) * inv;
+    out.r[6] = (a02 * a10 - a00 * a12) * inv;
+    out.r[8] = c02 * inv;
+    out.r[9] = (a01 * a20 - a00 * a21) * inv;
+    out.r[10] = (a00 * a11 - a01 * a10) * inv;
+    for (u32 i = 0u; i < 12u; i += 4u) out.r[i + 3u] = -(out.r[i] * a.r[3] + out.r[i + 1u] * a.r[7] + out.r[i + 2u] * a.r[11]);
+    return out;
+}
+
+/// The box matrix (column-major, the unit cube [-0.5, 0.5]^3 to world) of a row: the inverse of the row's affine map, in float.  Used by
+/// the rectangle kernel and its CPU twin, which hold only the rows.
 DECAL_FN DecalMat4 decalBoxToWorld(const DECAL_DEV GPUDecal& d) {
     PHOSPHOR_FP_STRICT
-    const float a00 = d.worldToDecal[0], a01 = d.worldToDecal[1], a02 = d.worldToDecal[2];
-    const float a10 = d.worldToDecal[4], a11 = d.worldToDecal[5], a12 = d.worldToDecal[6];
-    const float a20 = d.worldToDecal[8], a21 = d.worldToDecal[9], a22 = d.worldToDecal[10];
-    const float b0 = d.worldToDecal[3], b1 = d.worldToDecal[7], b2 = d.worldToDecal[11];
-    const float c00 = a11 * a22 - a12 * a21;
-    const float c01 = a12 * a20 - a10 * a22;
-    const float c02 = a10 * a21 - a11 * a20;
-    const float det = a00 * c00 + a01 * c01 + a02 * c02;
-    const float inv = 1.0f / det;
-    const float i00 = c00 * inv, i01 = (a02 * a21 - a01 * a22) * inv, i02 = (a01 * a12 - a02 * a11) * inv;
-    const float i10 = c01 * inv, i11 = (a00 * a22 - a02 * a20) * inv, i12 = (a02 * a10 - a00 * a12) * inv;
-    const float i20 = c02 * inv, i21 = (a01 * a20 - a00 * a21) * inv, i22 = (a00 * a11 - a01 * a10) * inv;
+    DecalAffine rows = {};
+    for (u32 k = 0u; k < 12u; ++k) rows.r[k] = d.worldToDecal[k];
+    const DecalAffine box = decalInverseRows(rows);
     DecalMat4 m;
-    m.m[0] = i00;
-    m.m[1] = i10;
-    m.m[2] = i20;
-    m.m[3] = 0.0f;
-    m.m[4] = i01;
-    m.m[5] = i11;
-    m.m[6] = i21;
-    m.m[7] = 0.0f;
-    m.m[8] = i02;
-    m.m[9] = i12;
-    m.m[10] = i22;
-    m.m[11] = 0.0f;
-    m.m[12] = -(i00 * b0 + i01 * b1 + i02 * b2);
-    m.m[13] = -(i10 * b0 + i11 * b1 + i12 * b2);
-    m.m[14] = -(i20 * b0 + i21 * b1 + i22 * b2);
-    m.m[15] = 1.0f;
+    for (u32 column = 0u; column < 4u; ++column) {
+        for (u32 row = 0u; row < 3u; ++row) m.m[4u * column + row] = box.r[4u * row + column];
+        m.m[4u * column + 3u] = column == 3u ? 1.0f : 0.0f;
+    }
     return m;
 }
 
@@ -367,43 +381,16 @@ DECAL_FN DecalUvGradients decalUvGradients(const DECAL_DEV GPUDecal& d, DecalPos
 /// F16 ticket 41: the six DECAL_CHANNEL_* bits (decalResolveRow clears them on a rejected row).
 PHOSPHOR_GPU_CONSTANT u32 DECAL_CHANNELS_ALL = 63u;
 
-/// F16 ticket 41: three affine rows (the layout of GPUDecal::worldToDecal) and, for an inverse, the determinant of the inverted matrix.
-struct DecalAffine {
-    float r[12];
-    float det;
-};
-
-/// F16 ticket 41: the inverse of the affine part of the column-major matrix `m` as three rows, in float by the adjugate (the formulas of
-/// decalWorldToLocalRows), and the determinant of its 3x3 part.  The rows are zero when !(|det| >= 1e-12).
+/// F16 ticket 41: the inverse of the affine part of the column-major matrix `m` as three rows, in float, and the determinant of its 3x3
+/// part.  The rows are zero when !(|det| >= 1e-12).
 DECAL_FN DecalAffine decalInverseAffine(DecalMat4 m) {
     PHOSPHOR_FP_STRICT
-    const float a00 = m.m[0], a10 = m.m[1], a20 = m.m[2];
-    const float a01 = m.m[4], a11 = m.m[5], a21 = m.m[6];
-    const float a02 = m.m[8], a12 = m.m[9], a22 = m.m[10];
-    const float tx = m.m[12], ty = m.m[13], tz = m.m[14];
-    const float c00 = a11 * a22 - a12 * a21;
-    const float c01 = a12 * a20 - a10 * a22;
-    const float c02 = a10 * a21 - a11 * a20;
-    DecalAffine out;
-    for (u32 k = 0; k < 12u; ++k) out.r[k] = 0.0f;
-    out.det = a00 * c00 + a01 * c01 + a02 * c02;
-    if (!(PHOSPHOR_ABS(out.det) >= 1.0e-12f)) return out;
-    const float inv = 1.0f / out.det;
-    const float i00 = c00 * inv, i01 = (a02 * a21 - a01 * a22) * inv, i02 = (a01 * a12 - a02 * a11) * inv;
-    const float i10 = c01 * inv, i11 = (a00 * a22 - a02 * a20) * inv, i12 = (a02 * a10 - a00 * a12) * inv;
-    const float i20 = c02 * inv, i21 = (a01 * a20 - a00 * a21) * inv, i22 = (a00 * a11 - a01 * a10) * inv;
-    out.r[0] = i00;
-    out.r[1] = i01;
-    out.r[2] = i02;
-    out.r[3] = -(i00 * tx + i01 * ty + i02 * tz);
-    out.r[4] = i10;
-    out.r[5] = i11;
-    out.r[6] = i12;
-    out.r[7] = -(i10 * tx + i11 * ty + i12 * tz);
-    out.r[8] = i20;
-    out.r[9] = i21;
-    out.r[10] = i22;
-    out.r[11] = -(i20 * tx + i21 * ty + i22 * tz);
+    DecalAffine rows = {};
+    for (u32 row = 0u; row < 3u; ++row)
+        for (u32 column = 0u; column < 4u; ++column) rows.r[4u * row + column] = m.m[4u * column + row];
+    DecalAffine out = decalInverseRows(rows);
+    if (!(PHOSPHOR_ABS(out.det) >= 1.0e-12f))
+        for (u32 k = 0u; k < 12u; ++k) out.r[k] = 0.0f;
     return out;
 }
 
@@ -510,31 +497,16 @@ struct DecalRows {
     double det;
 };
 
-inline DecalRows decalWorldToLocalRows(DecalMat4 mat) {
+inline DecalRows decalWorldToLocalRows(DecalMat4 m) {
     PHOSPHOR_FP_STRICT
-    const double a00 = mat.m[0], a10 = mat.m[1], a20 = mat.m[2];   // column 0
-    const double a01 = mat.m[4], a11 = mat.m[5], a21 = mat.m[6];   // column 1
-    const double a02 = mat.m[8], a12 = mat.m[9], a22 = mat.m[10];  // column 2
-    const double tx = mat.m[12], ty = mat.m[13], tz = mat.m[14];
+    DecalAffineOf<double> rows = {};
+    for (u32 row = 0u; row < 3u; ++row)
+        for (u32 column = 0u; column < 4u; ++column) rows.r[4u * row + column] = m.m[4u * column + row];
+    const DecalAffineOf<double> inverse = decalInverseRows(rows);
     DecalRows out{};
-    const double c00 = a11 * a22 - a12 * a21;
-    const double c01 = a12 * a20 - a10 * a22;
-    const double c02 = a10 * a21 - a11 * a20;
-    out.det = a00 * c00 + a01 * c01 + a02 * c02;
+    out.det = inverse.det;
     if (!(std::fabs(out.det) >= 1.0e-12)) return out;
-    const double inv = 1.0 / out.det;
-    // Inverse of the 3x3 part (adjugate / det), row r of the result in i[r][0..2].
-    const double i[3][3] = {
-        {c00 * inv, (a02 * a21 - a01 * a22) * inv, (a01 * a12 - a02 * a11) * inv},
-        {c01 * inv, (a00 * a22 - a02 * a20) * inv, (a02 * a10 - a00 * a12) * inv},
-        {c02 * inv, (a01 * a20 - a00 * a21) * inv, (a00 * a11 - a01 * a10) * inv},
-    };
-    for (int r = 0; r < 3; ++r) {
-        out.rows[r * 4 + 0] = static_cast<float>(i[r][0]);
-        out.rows[r * 4 + 1] = static_cast<float>(i[r][1]);
-        out.rows[r * 4 + 2] = static_cast<float>(i[r][2]);
-        out.rows[r * 4 + 3] = static_cast<float>(-(i[r][0] * tx + i[r][1] * ty + i[r][2] * tz));
-    }
+    for (u32 k = 0u; k < 12u; ++k) out.rows[k] = static_cast<float>(inverse.r[k]);
     return out;
 }
 #endif

@@ -12,7 +12,6 @@
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/visibility_renderer.h"
 #include "renderer/decal_mask.h"
-#include "renderer/decal_probe.h"
 #include "renderer/decal_sites.h"
 #include "renderer/scene_store.h"
 #include "scene/camera.h"
@@ -33,18 +32,18 @@ void allocationExtent(u32 backingWidth, u32 backingHeight, u32 drawableWidth, u3
     height = backingHeight != 0 ? backingHeight : std::max(32u, drawableHeight * scale);
 }
 
-// F16 tickets 38b1 / 38c: requests the DECALS site handles of the plan (never served here); true when every one is final.  The raster twins are
-// included: the overflow fallbacks through requestDecalResolve, the DI receivers beside the guides kernel.
-bool requestDecalSites(const DecalSitePlan& plan, VisibilityRenderer& visibility, DirectLightingPasses* direct, PipelineCache& pipelines,
+// Requests the DECALS site handles (never served here); true when every one is final.  The raster twins are included: the overflow fallbacks
+// through requestDecalResolve, the DI receivers beside the guides kernel.
+bool requestDecalSites(bool requestGuides, VisibilityRenderer& visibility, DirectLightingPasses* direct, PipelineCache& pipelines,
                        const SceneStore& store) {
-    bool resolveFinal = false, guidesFinal = false;
-    if (plan.requestResolve) resolveFinal = visibility.requestDecalResolve(store);
-    if (plan.requestGuides && direct) {
+    const bool resolveFinal = visibility.requestDecalResolve(store);
+    bool guidesFinal = false;
+    if (requestGuides) {
         const pipe::PipelineHandle guides = direct->requestDecalGuides(store);
-        const pipe::PipelineHandle receivers = direct->requestDecalReceiver(store); // F16 ticket 38c: the DI receivers (slot 201)
+        const pipe::PipelineHandle receivers = direct->requestDecalReceiver(store); // the DI receivers (slot 201)
         guidesFinal = pipelines.isFinal(guides) && pipelines.isFinal(receivers);
     }
-    return decalSitesReady(plan, resolveFinal, guidesFinal);
+    return decalSitesReady(requestGuides, resolveFinal, guidesFinal);
 }
 
 } // namespace
@@ -53,13 +52,11 @@ void Engine::initF16Decals() {
     // Only on the visibility path without a graph scenario, with `--decals on` and neither option that owns the shading of the
     // surface (03's report reasons "forward path", "off", "tile resolve", "adaptive shading"); nothing is allocated or requested here.
     const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), options_); // F16 ticket 38b2: test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line)
-    const bool historyKey = decalHistoryKeyDiagnostic(std::getenv(kDecalHistoryKeyDiagnostic), options_); // F16 ticket 42: outcome B under test; a misuse throws before anything is built
     if (!visibility_ || scenario_ || !options_.decals || options_.tileResolve || options_.adaptiveShading) return;
     DecalPasses::Config config;
     config.debugDecals = options_.debugDecals;
     config.corruptMask = options_.debugDecalsCorrupt == DECAL_CORRUPT_MASK;
     config.stale = options_.debugDecalsCorrupt == DECAL_CORRUPT_STALE; // F16 ticket 42
-    config.historyKey = historyKey; // F16 ticket 42
     config.creationOrder = options_.debugDecalsCorrupt == DECAL_CORRUPT_ORDER; // F16 ticket 41
     config.noSlotTest = options_.debugDecalsCorrupt == DECAL_CORRUPT_ATTACH;   // F16 ticket 41
     decals_ = std::make_unique<DecalPasses>(*context_, *pipelines_, *renderer_, config);
@@ -67,7 +64,6 @@ void Engine::initF16Decals() {
     const bool overflowNoMarker = options_.debugDecalsCorrupt == DECAL_CORRUPT_NO_OVERFLOW; // F16 ticket 38c: test-only control (the raster overflow sites without DECALS)
     visibility_->setDecalOverflowNoMarker(overflowNoMarker);
     if (overflowNoMarker) LOG_INFO("Decals: the overflow fallback and the DI receivers are served without DECALS (--debug-decals-corrupt no-overflow, ticket 38c)");
-    if (historyKey) LOG_INFO("Decals: the history key of ticket 42 is on (PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1)");
     if (config.creationOrder) LOG_INFO("Decals: the decal table is left in component creation order (--debug-decals-corrupt order, ticket 41)");
     if (config.noSlotTest) LOG_INFO("Decals: the attachment slot test is skipped (--debug-decals-corrupt attach, ticket 41)");
     const bool quadDerivatives = options_.debugDecalsCorrupt == DECAL_CORRUPT_QUAD_DERIVATIVES; // F16 ticket 39: test-only control
@@ -93,8 +89,7 @@ void Engine::loadF16Decals() {
     if (activeBench_ && activeBench_->createsDecalsLate()) decals_->reserve(width, height);
     // F16 ticket 38b1: prewarm the DECALS site handles (requested, never waited for); prepareF16Decals asks isFinal every frame.
     if (decals_->hasRows() && visibility_) {
-        (void)requestDecalSites(decalSitePlan(decalSiteFacts(true, *store_, options_, directLighting_ != nullptr)), *visibility_, directLighting_.get(),
-                                *pipelines_, *store_);
+        (void)requestDecalSites(decalGuidesRequested(directLighting_ != nullptr, options_), *visibility_, directLighting_.get(), *pipelines_, *store_);
         // F16 R7 (second review, finding 4): a routed-only scene whose guide appears at run time serves the full-union DECALS producers.
         if (directLighting_) directLighting_->prewarmDecalActivation(*store_);
     }
@@ -113,16 +108,10 @@ void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWid
     constants.decalFrame = 0; // the value of every frame without the pass: the uploaded constants stay byte-identical
     if (!decals_) return;
     // F16 ticket 38b1: the DECALS site handles of the frame (requested, never served here) decide the presence together with 37's kernels.
-    DecalSitePlan plan;
+    const bool requestGuides = decalGuidesRequested(directLighting_ != nullptr, options_);
     bool sitesReady = false;
-    const char* unsupported = nullptr;
-    if (decals_->hasRows() && visibility_) {
-        const DecalSiteFacts facts = decalSiteFacts(true, *store_, options_, directLighting_ != nullptr);
-        plan = decalSitePlan(facts);
-        unsupported = decalSiteUnsupportedReason(facts);
-        sitesReady = requestDecalSites(plan, *visibility_, directLighting_.get(), *pipelines_, *store_);
-    }
-    decals_->setSitesReady(sitesReady, unsupported);
+    if (decals_->hasRows() && visibility_) sitesReady = requestDecalSites(requestGuides, *visibility_, directLighting_.get(), *pipelines_, *store_);
+    decals_->setSitesReady(sitesReady);
     const u64 events = decals_->allocationEvents();
     decals_->prepareFrame(slot, constants, camera_->getNear(), renderWidth, renderHeight, renderBackingWidth_, renderBackingHeight_, mipBias);
     constants.decalFrame = decals_->frameAddress();
@@ -130,7 +119,7 @@ void Engine::prepareF16Decals(FrameConstants& constants, u32 slot, u32 renderWid
     // The sites take the DECALS marker exactly while the pass is present: all or nothing.
     const bool applied = decals_->present();
     if (visibility_) visibility_->setDecalsApplied(applied);
-    if (directLighting_) directLighting_->setDecalsApplied(applied && plan.requestGuides);
+    if (directLighting_) directLighting_->setDecalsApplied(applied && requestGuides);
 }
 
 void Engine::bindF16Decals() {

@@ -16,6 +16,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
 

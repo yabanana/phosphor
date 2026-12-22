@@ -16,6 +16,7 @@
 #include "renderer/visibility_layout.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
@@ -1104,26 +1105,101 @@ TEST_CASE("F16 38b2: binPipeline applies the DECALS twin outside describe, which
     CHECK_FALSE(binPipelineOk(oneBare));
 }
 
-// ---- B9: the site facts of a feature rig -------------------------------------------------------------------------------------------
+// cmake/App.cmake's first REMOVE_ITEM list holds the sources material_passes.metal #includes; the reloader compiled the four F15.1 lobe
+// modules alone (denoise_lobe.metal stops on its #error), so tools/hot_reload_check.sh's watcher reload always failed.
 
-TEST_CASE("F16 38b2: a feature rig, binning and exact-all are supported through the real store") {
-    GpuScene scene;
-    ECS ecs;
-    SceneStore store;
-    test::NullTextureManager textures;
-    DecalValidation bench("decal-features-restir");
-    bench.setup(ecs, scene, textures);
-    store.sync(ecs, scene);
-    REQUIRE(store.featureUnion() == MATERIAL_FEATURE_CLEARCOAT);
-    const std::vector<std::vector<std::string>> extras = {{}, {"--material-binning", "on"}, {"--debug-material-module", "exact-all"}};
-    for (const std::vector<std::string>& extra : extras) {
-        const LaunchOptions o = parsedOptions(frozenCommand("decal-features-restir", 'R', "guide-albedo", 127, extra));
-        const DecalSiteFacts facts = decalSiteFacts(true, store, o, true);
-        CHECK(facts.featureUnion == MATERIAL_FEATURE_CLEARCOAT);
-        const DecalSitePlan plan = decalSitePlan(facts);
-        CHECK(plan.supported);
-        CHECK(plan.requestResolve);
-        CHECK(plan.requestGuides);
-        CHECK(decalSiteUnsupportedReason(facts) == nullptr);
+namespace {
+
+std::vector<std::string> bundledByCmake(const std::string& cmake) {
+    const std::string head = "list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS";
+    const size_t at = cmake.find(head);
+    const size_t end = at == std::string::npos ? std::string::npos : cmake.find(')', at + head.size());
+    std::vector<std::string> names;
+    if (end == std::string::npos) return names;
+    const std::string block = cmake.substr(at, end - at);
+    for (size_t p = block.find("/shaders/"); p != std::string::npos; p = block.find("/shaders/", p + 1)) {
+        const size_t stop = block.find_first_of(" \n)", p);
+        names.push_back(block.substr(p + 9, stop == std::string::npos ? std::string::npos : stop - p - 9));
     }
+    return names;
+}
+
+bool reloaderBundles(const std::string& reloader, const std::vector<std::string>& names) {
+    const size_t at = reloader.find("static constexpr const char* bundled[] = {");
+    const size_t end = at == std::string::npos ? std::string::npos : reloader.find("};", at);
+    if (end == std::string::npos || names.empty()) return false;
+    const std::string block = reloader.substr(at, end - at);
+    for (const std::string& n : names)
+        if (block.find("\"" + n + "\"") == std::string::npos) return false;
+    return reloader.find("return std::find(std::begin(bundled), std::end(bundled), name) != std::end(bundled);") != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("F16 battery triage: the hot-reload builder bundles every source App.cmake compiles through material_passes.metal") {
+    const std::string cmake    = readSource("cmake/App.cmake");
+    const std::string reloader = readSource("src/platform/metal/shader_reloader.cpp");
+    const std::vector<std::string> names = bundledByCmake(cmake);
+    CHECK(names == std::vector<std::string>({"forward.metal", "visibility_resolve.metal", "material_passes.metal", "restir_di_lobe.metal",
+                                             "light_cluster_lobe.metal", "reflection_lobe.metal", "denoise_lobe.metal"}));
+    CHECK(reloaderBundles(reloader, names));
+    // Canaries: the pre-fix list (no lobe modules); a lobe module App.cmake bundles but the reloader compiles alone.
+    const std::string old = "static constexpr const char* bundled[] = {\"forward.metal\", \"visibility_resolve.metal\", \"material_passes.metal\"};"
+                            "return std::find(std::begin(bundled), std::end(bundled), name) != std::end(bundled);";
+    CHECK_FALSE(reloaderBundles(old, names));
+    std::string dropped = reloader;
+    const size_t at = dropped.find("\"denoise_lobe.metal\"");
+    REQUIRE(at != std::string::npos);
+    dropped.replace(at, std::strlen("\"denoise_lobe.metal\""), "\"denoise.metal\"");
+    CHECK_FALSE(reloaderBundles(dropped, names));
+}
+=======
+// ===== F16 battery triage 2026-12-02: the hot-reload builder bundles what App.cmake compiles through material_passes.metal ==========
+// cmake/App.cmake's first REMOVE_ITEM list holds the sources material_passes.metal #includes; the reloader compiled the four F15.1 lobe
+// modules alone (denoise_lobe.metal stops on its #error), so tools/hot_reload_check.sh's watcher reload always failed.
+
+namespace {
+
+std::vector<std::string> bundledByCmake(const std::string& cmake) {
+    const std::string head = "list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS";
+    const size_t at = cmake.find(head);
+    const size_t end = at == std::string::npos ? std::string::npos : cmake.find(')', at + head.size());
+    std::vector<std::string> names;
+    if (end == std::string::npos) return names;
+    const std::string block = cmake.substr(at, end - at);
+    for (size_t p = block.find("/shaders/"); p != std::string::npos; p = block.find("/shaders/", p + 1)) {
+        const size_t stop = block.find_first_of(" \n)", p);
+        names.push_back(block.substr(p + 9, stop == std::string::npos ? std::string::npos : stop - p - 9));
+    }
+    return names;
+}
+
+bool reloaderBundles(const std::string& reloader, const std::vector<std::string>& names) {
+    const size_t at = reloader.find("static constexpr const char* bundled[] = {");
+    const size_t end = at == std::string::npos ? std::string::npos : reloader.find("};", at);
+    if (end == std::string::npos || names.empty()) return false;
+    const std::string block = reloader.substr(at, end - at);
+    for (const std::string& n : names)
+        if (block.find("\"" + n + "\"") == std::string::npos) return false;
+    return reloader.find("return std::find(std::begin(bundled), std::end(bundled), name) != std::end(bundled);") != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("F16 battery triage: the hot-reload builder bundles every source App.cmake compiles through material_passes.metal") {
+    const std::string cmake    = readSource("cmake/App.cmake");
+    const std::string reloader = readSource("src/platform/metal/shader_reloader.cpp");
+    const std::vector<std::string> names = bundledByCmake(cmake);
+    CHECK(names == std::vector<std::string>({"forward.metal", "visibility_resolve.metal", "material_passes.metal", "restir_di_lobe.metal",
+                                             "light_cluster_lobe.metal", "reflection_lobe.metal", "denoise_lobe.metal"}));
+    CHECK(reloaderBundles(reloader, names));
+    // Canaries: the pre-fix list (no lobe modules); a lobe module App.cmake bundles but the reloader compiles alone.
+    const std::string old = "static constexpr const char* bundled[] = {\"forward.metal\", \"visibility_resolve.metal\", \"material_passes.metal\"};"
+                            "return std::find(std::begin(bundled), std::end(bundled), name) != std::end(bundled);";
+    CHECK_FALSE(reloaderBundles(old, names));
+    std::string dropped = reloader;
+    const size_t at = dropped.find("\"denoise_lobe.metal\"");
+    REQUIRE(at != std::string::npos);
+    dropped.replace(at, std::strlen("\"denoise_lobe.metal\""), "\"denoise.metal\"");
+    CHECK_FALSE(reloaderBundles(dropped, names));
 }

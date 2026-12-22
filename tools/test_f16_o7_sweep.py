@@ -154,10 +154,10 @@ class Enumeration(unittest.TestCase):
             chosen = [c for c in configs if c["family"] == family and (rigs is None or c["rig"] in rigs)]
             self.assertTrue(chosen, ticket)
 
-    def test_the_decal_clip_cases_are_the_six_of_the_clip_group_plus_unlit_temporal_and_attached(self):
+    def test_the_decal_clip_cases_are_the_four_of_the_clip_group_plus_unlit_temporal_and_attached(self):
         binary = pathlib.Path("/bin/phosphor")
         names = {c["name"] for c in sweep.clip_configs(binary, "/out")}
-        self.assertEqual(names, {"clip.decal-custom", "clip.decal-stale", "clip.decal-custom-key", "clip.decal-stale-key", "clip.decal-raw",
+        self.assertEqual(names, {"clip.decal-custom", "clip.decal-stale", "clip.decal-raw",
                                  "clip.decal-after-guides", "clip.decal-clip-unlit-temporal", "clip.decal-attached"})
 
 

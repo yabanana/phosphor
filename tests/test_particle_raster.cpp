@@ -949,7 +949,7 @@ TEST_CASE("F16 33b O1: particleOrderMode has no staging line") {
     const std::string body = bodyAfter(code, "ParticleOrderModeparticleOrderMode(constLaunchOptions&o){");
     REQUIRE_FALSE(body.empty());
     CHECK(orderModeBodyOk(body));
-    CHECK_FALSE(orderModeBodyOk("if(!o.particleSortGiven)returnParticleOrderMode::None;" + body));
+    CHECK_FALSE(orderModeBodyOk("if(!o.particleSortGiven)returnParticleOrderMode::Sorted;" + body));
     LaunchOptions options;
     std::string   error;
     REQUIRE_MESSAGE(parseArgs(finish(rigBase("particles-pool", "600", "0", "600", false), {}), options, error), error);
@@ -1133,7 +1133,7 @@ bool particlePassesOk(const std::string& code, const std::string& raw) {
     const std::string graph = bodyAfter(code, "voidaddToGraph(rg::RenderGraph&graph){");
     if (countOf(graph, "if(identityLists.valid())orderRef=b.write(identityLists,Usage::ShaderWrite,StageDispatch);") != 1) return false;
     const std::string bind = bodyAfter(code, "voidbindFrame(MetalGraphExecutor&executor){");
-    if (countOf(bind, "if(orderMode!=ParticleOrderMode::None)executor.bindBuffer(orderRef,orderLists);") != 1) return false;
+    if (countOf(bind, "executor.bindBuffer(orderRef,orderLists);") != 1) return false;
     const std::string encode = bodyAfter(code, "voidencode(rg::PassContext&ctx){");
     if (!endsWith(encode, "if(orderMode==ParticleOrderMode::Identity)encodeDrawArgs(encoder);")) return false;
     const std::string order = bodyAfter(code, "voidencodeOrder(rg::PassContext&ctx){");

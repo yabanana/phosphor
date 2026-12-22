@@ -798,12 +798,11 @@ CLIP_GROUPS.update(particles_groups())
 # --- clip group decal (F16 ticket 42, runner side: brief 42b) ---------------------------------------------------------------------
 # The decal temporal probe: the rig `decal-clip` (a colour / roughness decal that appears at update 60, moves 3 px per frame and is
 # destroyed at update 180) judged on its HDR linear sequence against the per-frame converged control of the same configuration
-# (denoiser off, 8 reflection samples, N seeds, halves A / B).  Arm A = the product (`decal-custom`); arm B = the fallback of brief 42
-# behind PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 (`decal-custom-key`); controls: 04's `stale-clip`, the engine's stale decal
-# (`decal-stale`, `decal-stale-key`).  The group `decal` and its seed blocks are registered HERE (the module docstring above predates
+# (denoiser off, 8 reflection samples, N seeds, halves A / B).  The candidate is the product (`decal-custom`); controls: 04's `stale-clip` and
+# the engine's stale decal (`decal-stale`).  The group `decal` and its seed blocks are registered HERE (the module docstring above predates
 # them).  The control seeds are captured in blocks of 8 (disk: brief 42b R8), one invocation each, every `decal-seeds-<b>` BEFORE
 # `decal`: `f16_clip_check.py --run --only decal-seeds-<b> --out <f16_check out>/clip-decal` (b = 0 ... N / 8 - 1), then `--only decal`
-# with the same `--out`.  The key `clip-decal` of tools/f16_keys/42.py judges `decal-stale` and the B arm.  The ROIs are computed from
+# with the same `--out`.  The key `clip-decal` of tools/f16_keys/42.py judges `decal-stale`.  The ROIs are computed from
 # the rig's constants (analytic camera, floor footprint of the swept decal, analytic sphere, wall strip) before any run.
 import math  # noqa: E402
 import os  # noqa: E402
@@ -822,19 +821,16 @@ DECAL_ROI_SCALE = 1.0                              # predeclared radiance scale 
 DECAL_EVENT_WINDOW, DECAL_EVENT_STABLE = 16, 2     # the F15 clip events (tools/f15_clip_check.py:156)
 DECAL_SEEDS_VARIABLE, DECAL_SEED_COUNTS, DECAL_SEED_BASE = "F16_CLIP_DECAL_SEEDS", (16, 32, 64), 1000
 DECAL_SEED_BLOCK = 8                               # seeds per --run invocation (even: fold_seed's halves keep the global parity; R8)
-DECAL_HISTORY_KEY_VARIABLE = "PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY"   # src/renderer/decal_probe.h:40
 # Renderer switches read from the environment (src: getenv of PHOSPHOR_DIAGNOSTIC_* and PHOSPHOR_METALFX_UNVERIFIED /
 # PHOSPHOR_METALFX_DENOISED_PLAIN_RELEASE, metalfx_lifetime.cpp:75, :182): refused while set (R10)
 DECAL_REFUSED_PREFIXES = ("PHOSPHOR_DIAGNOSTIC_", "PHOSPHOR_METALFX_")
 DECAL_CANDIDATE, DECAL_UNLIT_CASE = "decal-custom", "decal-clip-unlit-temporal"
-# (name, --lighting-denoise, --lighting-seed, extra tokens, case env): brief 42's frozen cases (tests/test_decal_probe.cpp:1000-1013)
+# (name, --lighting-denoise, --lighting-seed, extra tokens): brief 42's frozen cases (tests/test_decal_probe.cpp:1000-1013)
 DECAL_CASES = (
-    ("decal-custom", "custom", "1", (), {}),
-    ("decal-stale", "custom", "1", ("--debug-decals-corrupt", "stale"), {}),
-    ("decal-custom-key", "custom", "1", (), {DECAL_HISTORY_KEY_VARIABLE: "1"}),
-    ("decal-stale-key", "custom", "1", ("--debug-decals-corrupt", "stale"), {DECAL_HISTORY_KEY_VARIABLE: "1"}),
-    ("decal-raw", "off", "1", (), {}),
-    ("decal-after-guides", "custom", "1", ("--debug-decals-corrupt", "after-guides"), {}),
+    ("decal-custom", "custom", "1", ()),
+    ("decal-stale", "custom", "1", ("--debug-decals-corrupt", "stale")),
+    ("decal-raw", "off", "1", ()),
+    ("decal-after-guides", "custom", "1", ("--debug-decals-corrupt", "after-guides")),
 )
 
 
@@ -998,9 +994,9 @@ def decal_group(seeds=DECAL_SEED_COUNTS[0], width=DECAL_WIDTH, height=DECAL_HEIG
     def cases(out, binary):
         _decal_refuse_environment()
         root = pathlib.Path(out) / DECAL_GROUP
-        table = [{"name": name, "folder": str(root / name), "env": dict(env),
+        table = [{"name": name, "folder": str(root / name), "env": {},
                   "command": decal_clip_command(binary, root / name, denoise, seed, extra, width, height, frames)}
-                 for name, denoise, seed, extra, env in DECAL_CASES]
+                 for name, denoise, seed, extra in DECAL_CASES]
         table.append({"name": DECAL_UNLIT_CASE, "folder": str(root / DECAL_UNLIT_CASE), "env": {},
                       "command": decal_unlit_temporal_command(binary, root / DECAL_UNLIT_CASE, width, height, frames)})
         table.append({"name": DECAL_ATTACHED_CASE, "folder": str(root / DECAL_ATTACHED_CASE), "env": {},  # ticket 41 (brief 41b)

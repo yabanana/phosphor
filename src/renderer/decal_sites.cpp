@@ -4,8 +4,6 @@
 #include "core/launch_options_f16.h"
 #include "pipeline/material_classes.generated.h"
 #include "renderer/gpu_types.h"
-#include "renderer/scene_store.h"
-#include "renderer/union_owner_readiness.h"
 #include "renderer/visibility_layout.h"
 
 #include <stdexcept>
@@ -14,32 +12,11 @@
 
 namespace phosphor {
 
-DecalSiteFacts decalSiteFacts(bool rows, const SceneStore& store, const LaunchOptions& options, bool guides) {
-    DecalSiteFacts facts;
-    facts.rows = rows;
-    facts.featureUnion = store.featureUnion();
-    facts.materialBinning = options.materialBinning;
-    facts.exactModuleAll = options.debugMaterialModuleAll;
-    facts.guides = guides;
-    facts.afterGuides = options.debugDecalsCorrupt == DECAL_CORRUPT_AFTER_GUIDES;
-    return facts;
+bool decalGuidesRequested(bool guidesKernel, const LaunchOptions& options) {
+    return guidesKernel && options.debugDecalsCorrupt != DECAL_CORRUPT_AFTER_GUIDES;
 }
 
-DecalSitePlan decalSitePlan(const DecalSiteFacts& facts) {
-    DecalSitePlan plan;
-    plan.supported = facts.rows; // F16 ticket 38b2: feature scenes, binning and exact-all are decorated
-    plan.requestResolve = plan.supported;
-    plan.requestGuides = plan.supported && facts.guides && !facts.afterGuides;
-    return plan;
-}
-
-bool decalSitesReady(const DecalSitePlan& plan, bool resolveFinal, bool guidesFinal) {
-    return plan.supported && (!plan.requestResolve || resolveFinal) && (!plan.requestGuides || guidesFinal);
-}
-
-const char* decalSiteUnsupportedReason(const DecalSiteFacts& /*facts*/) {
-    return nullptr; // F16 ticket 38b2 lifted every rule; kept for the reasons a later ticket may add
-}
+bool decalSitesReady(bool requestGuides, bool resolveFinal, bool guidesFinal) { return resolveFinal && (!requestGuides || guidesFinal); }
 
 // ---- F16 ticket 38b2 ------------------------------------------------------------------------------------------------------------------
 
