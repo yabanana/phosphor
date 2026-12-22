@@ -21,8 +21,8 @@ struct GivenParticleOptions {
 };
 
 /// Every "refused when" row of the ticket's option table and every capture-signal refusal, on the fully parsed options.  Runs last in
-/// `parseLaunchOptions`, so the launcher's implications (`--upscaler`, `--fog`, `--lighting-denoise metalfx` force the visibility
-/// path) are already applied.  Each message names both options.
+/// `parseLaunchOptions`, so the launcher's implications (`--upscaler` and `--fog` force the visibility path) are already applied.
+/// Each message names both options.
 [[nodiscard]] bool validateF16Options(const LaunchOptions& o, const GivenParticleOptions& given, std::string& error);
 
 /// Whether `--material-toggle-every` is accepted for a transparency-bench scenario (ticket 04): only for a scenario whose base name (the

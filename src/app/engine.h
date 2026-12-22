@@ -68,8 +68,6 @@ class ShadowPasses;
 class DirectLightingPasses;
 class GiPasses;
 class ReflectionPasses;
-class MetalfxDenoise;
-class MetalfxDenoiseFixture;
 class AtmospherePasses;
 
 // ---------------------------------------------------------------------------
@@ -309,8 +307,6 @@ private:
     std::unique_ptr<DirectLightingPasses> directLighting_;
     std::unique_ptr<GiPasses> gi_;
     std::unique_ptr<ReflectionPasses> reflections_;
-    std::unique_ptr<MetalfxDenoise> denoised_;
-    std::unique_ptr<MetalfxDenoiseFixture> denoisedFixture_;
     std::unique_ptr<AtmospherePasses> atmosphere_;
     // F16 section: glass begin
     // Declared after context_ and pipelines_ (an exception later in the constructor destroys it first).
@@ -332,9 +328,6 @@ private:
     u64 surfaceGeometryEpoch_=1,surfaceMaterialEpoch_=1,surfaceSignalEpoch_=1;
     struct SurfaceSignal {u64 scene=0,geometry=0,material=0,rtGeometry=0,lighting=0;u32 pipeline=0;bool operator==(const SurfaceSignal&)const=default;};
     SurfaceSignal previousSurfaceSignal_{};
-    pipe::PipelineHandle roughnessSplit_;
-    NS::SharedPtr<MTL4::ArgumentTable> roughnessTable_;
-    rg::TextureRef roughnessRef_;
     std::unique_ptr<PostProcessor> post_;
     u64 sceneEpoch_ = 0;
     float dynamicScale_ = 1.0f;
@@ -420,7 +413,6 @@ private:
     OverflowSkipHoldLedger overflowSkipHolds_;
     // CPU time spent blocked in beginFrame() (slot + drawable waits).
     std::chrono::steady_clock::duration frameWait_{};
-    std::chrono::steady_clock::duration fixtureStartupThisFrame_{},fixtureStartupPreviousFrame_{};
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot
     std::array<bool, 3> slotMeasured_{};                // ... and whether it was a measured frame
     GPUSceneCounters lastCounters_{};
@@ -471,10 +463,8 @@ private:
         bool rtVisibilityReady;
         u64 shadowResources, directResources, giResources, referenceResources, linearResources;
         u32 logicalWidth, logicalHeight;
-        u64 reflectionResources, denoiseResources, atmosphereResources;
+        u64 reflectionResources, atmosphereResources;
         bool reflectionReady;
-        u64 fixtureResources;
-        bool fixtureReady;
         u32 subsurface;       // 0 none, 1 diffuse-irradiance target and diffusion pass, 2 target and RT walk pass
         bool imageblockProbe; // both probe pipelines are final
         u64 depthCopyResources;

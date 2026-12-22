@@ -250,19 +250,16 @@ struct TransparencyFrameFacts {
     return f.effective && (f.forcePresent || ((f.blendedInstances > 0 || f.rasterTransportInstances > 0) && f.listRuns));
 }
 
-/// F16 ticket 20a: what the Transparency composite writes for reconstruction (decision 04, owner items B2 / B3): nothing (Off), the
-/// reactive mask raised to min(1 - prod T, TRANSPARENCY_REACTIVE_LIMIT) for the MetalFX temporal scaler (Temporal), or to 1 under
-/// any coverage for the MetalFX temporal denoised scaler (Denoised, the excluded mode).  Never a depth or a motion write.
-enum class TransparencyReactive : u32 { Off = 0, Temporal = 1, Denoised = 2 };
+/// What the Transparency composite writes for reconstruction: nothing (Off), or the reactive mask raised to
+/// min(1 - prod T, TRANSPARENCY_REACTIVE_LIMIT) for the MetalFX temporal scaler (Temporal).  Never a depth or a motion write.
+enum class TransparencyReactive : u32 { Off = 0, Temporal = 1 };
 
-/// F16 ticket 20a: the frame's rule.  Temporal while the MetalFX temporal scaler is requested (--upscaler temporal, a launch
-/// constant: writing the mask while the scaler is not ready yet is harmless, the native fallback does not read it); Denoised while
-/// the MetalFX temporal denoised scaler is ready (MetalfxDenoise::ready(), whose changes recompile the graph through its version);
-/// Off otherwise and under --debug-transparency-corrupt reactive-off (ticket 03's control).  The launcher never gives both.
-[[nodiscard]] inline TransparencyReactive transparencyReactiveMode(bool temporalUpscale, bool denoisedReady, u32 corrupt) {
-    if (corrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF) return TransparencyReactive::Off;
-    if (temporalUpscale) return TransparencyReactive::Temporal;
-    return denoisedReady ? TransparencyReactive::Denoised : TransparencyReactive::Off;
+/// The frame's rule.  Temporal while the MetalFX temporal scaler is requested (--upscaler temporal, a launch constant: writing the
+/// mask while the scaler is not ready yet is harmless, the native fallback does not read it); Off otherwise and under
+/// --debug-transparency-corrupt reactive-off (the negative control).
+[[nodiscard]] inline TransparencyReactive transparencyReactiveMode(bool temporalUpscale, u32 corrupt) {
+    if (corrupt == TRANSPARENCY_CORRUPT_REACTIVE_OFF || !temporalUpscale) return TransparencyReactive::Off;
+    return TransparencyReactive::Temporal;
 }
 
 /// Sizes and switches of one frame's parameter word.
@@ -324,14 +321,12 @@ struct TransparencyFrameParams {
     p.rows         = OIT_ROWS;
     p.sunIndex     = 0xFFFFFFFFu;
     if (f.lagReset) p.flags |= TRANSPARENCY_PARAM_LAG_RESET; // F16 closure (20b)
-    // F16 ticket 20a: the composite's reactive rule (TransparencyReactive).  Off leaves flags and reactiveLimit at the value-initialised 0;
-    // ticket 03's reactive-limit-1 control raises the temporal limit to 1 (ticket 20b measures it).
-    const bool temporal = f.reactive == TransparencyReactive::Temporal;
-    const bool denoised = f.reactive == TransparencyReactive::Denoised;
-    if (temporal || denoised) p.flags |= TRANSPARENCY_PARAM_REACTIVE;
-    if (denoised) p.flags |= TRANSPARENCY_PARAM_REACTIVE_COVERAGE;
-    if (temporal) p.reactiveLimit = f.corrupt == TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1 ? 1.0f : TRANSPARENCY_REACTIVE_LIMIT;
-    if (denoised) p.reactiveLimit = 1.0f;
+    // The composite's reactive rule: Off leaves flags and reactiveLimit at the value-initialised 0; the reactive-limit-1 control raises
+    // the limit to 1.
+    if (f.reactive == TransparencyReactive::Temporal) {
+        p.flags |= TRANSPARENCY_PARAM_REACTIVE;
+        p.reactiveLimit = f.corrupt == TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1 ? 1.0f : TRANSPARENCY_REACTIVE_LIMIT;
+    }
     // F16.43 decision C: the coverage footprint of the opaque alpha test (TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT); footprint-lit, the
     // negative control of gate 43's legacy variant, forces the explicit form under legacy lighting.
     if (f.explicitFootprint || f.corrupt == TRANSPARENCY_CORRUPT_FOOTPRINT_LIT) p.flags |= TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT;

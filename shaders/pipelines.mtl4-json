@@ -802,11 +802,6 @@
         "name": "light_cluster_shade"
       },
       {
-        "label": "C709812CDB5E2E6126B525587840A4D163C2D04370704530C1C659B7CA6CAD69",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "denoise_split_roughness"
-      },
-      {
         "label": "5057A453DC9C2A251243D404B3C4394C54A6D4CB2DBB26B512EDF81CA917D757",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "clouds_temporal"
@@ -875,21 +870,6 @@
         "label": "89E69E53E1C752C2B6720F1C70FFD4D1C788D28249027624A9E146F020F6AFCD",
         "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
         "name": "visibility_alpha_lit_fs"
-      },
-      {
-        "label": "91830FE4AFC6F104F575D6828C12B58F9AE3F9813BBDC4E3E6D17C433F977AD8",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "denoise_restore_radiance"
-      },
-      {
-        "label": "A590E77FC739561FE8FF645E2855603163E8756832DC6B387E3AC9EBC7CC771B",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "denoise_pack"
-      },
-      {
-        "label": "4DE7AD72872F4D95BCC6FA13CE1DB4550DA44E4E12E4C7282B9074BA7B8851EC",
-        "library": "802F2E2430FEF2DBADDE5A57C7BA7E1FD28B67C0820B56276E01BAB9F631C41E",
-        "name": "denoise_pack_clear"
       },
       {
         "label": "B5E0830C414B8DF40779CE7000313AF47BF69752523C154E9BA93264AECE60F5",
@@ -63819,14 +63799,6 @@
         ]
       },
       {
-        "compute_function_descriptor": "fnd:C709812CDB5E2E6126B525587840A4D163C2D04370704530C1C659B7CA6CAD69",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
         "compute_function_descriptor": "fnd:11DF1B59364CA2665BF210DBB8C642F3F844B42E42034DE9853C894425364EB2",
         "required_threads_per_threadgroup": [
           0,
@@ -63929,30 +63901,6 @@
       },
       {
         "compute_function_descriptor": "fnd:5057A453DC9C2A251243D404B3C4394C54A6D4CB2DBB26B512EDF81CA917D757",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "compute_function_descriptor": "fnd:4DE7AD72872F4D95BCC6FA13CE1DB4550DA44E4E12E4C7282B9074BA7B8851EC",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "compute_function_descriptor": "fnd:91830FE4AFC6F104F575D6828C12B58F9AE3F9813BBDC4E3E6D17C433F977AD8",
-        "required_threads_per_threadgroup": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "compute_function_descriptor": "fnd:A590E77FC739561FE8FF645E2855603163E8756832DC6B387E3AC9EBC7CC771B",
         "required_threads_per_threadgroup": [
           0,
           0,

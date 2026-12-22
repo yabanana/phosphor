@@ -38,8 +38,6 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
         return refuse(error, "--transmission probes is refused with --rt on (the RT transport serves: use rt or auto)");
     if (o.transmission == TransmissionTransport::Raster) {
         if (off) return refuse(error, "--transmission raster is refused with --transparency off");
-        if (o.lightingDenoise == LightingDenoiseMode::MetalFX)
-            return refuse(error, "--transmission raster is refused with --lighting-denoise metalfx (the raster transport is not validated under the denoised reconstruction)");
         if (!o.visibility) return refuse(error, "--transmission raster requires --render-path visibility");
     }
     if (!o.debugTransmissionRoute && o.transmission != TransmissionTransport::Raster)
@@ -84,9 +82,7 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
                                          " requires --temporal-views 1 (one lag target serves one view)");
             break;
         case TRANSPARENCY_CORRUPT_REACTIVE_OFF:
-            // 20a's denoised gate runs --lighting-denoise metalfx (OIT review M2).
-            if (!o.temporalUpscale && o.lightingDenoise != LightingDenoiseMode::MetalFX)
-                return refuse(error, "--debug-transparency-corrupt reactive-off requires --upscaler temporal or --lighting-denoise metalfx");
+            if (!o.temporalUpscale) return refuse(error, "--debug-transparency-corrupt reactive-off requires --upscaler temporal");
             break;
         case TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1:
             if (!o.temporalUpscale) return refuse(error, "--debug-transparency-corrupt reactive-limit-1 requires --upscaler temporal");
@@ -109,8 +105,6 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
 
     if (o.debugOpaquePyramid) {
         if (!needsModule(true, "--debug-opaque-pyramid")) return false;
-        if (o.lightingDenoise == LightingDenoiseMode::MetalFX)
-            return refuse(error, "--debug-opaque-pyramid is refused with --lighting-denoise metalfx (the raster transport is refused there)");
     }
     if (o.debugOpaquePyramidCorrupt != OPAQUE_PYRAMID_CORRUPT_NONE && off)
         return refuse(error, "--debug-opaque-pyramid-corrupt is refused with --transparency off");

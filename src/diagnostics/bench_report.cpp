@@ -202,11 +202,8 @@ static std::string lightingToJson(const LightingReport& l) {
         ", \"gi_rays\": "+std::to_string(l.giRays)+", \"checks\": "+std::to_string(l.checks)+
         ", \"failures\": "+std::to_string(l.failures)+", \"full_lighting_denoise\": \"F13_SOURCE_UNVERIFIED\", \"reflections\": \""+jsonEscape(l.reflections)+
         "\", \"ao\": \""+jsonEscape(l.ao)+"\", \"denoise_requested\": \""+jsonEscape(l.denoiseRequested)+
-        "\", \"denoise_effective\": \""+jsonEscape(l.denoiseEffective)+"\", \"denoise_fallback\": \""+jsonEscape(l.denoiseFallback)+
-        "\", \"denoise_radiometric_domain\": \""+jsonEscape(l.denoiseRadiometricDomain)+
-        "\", \"denoise_native_production_qualified\": false, \"denoise_native_factory_requests\": "+std::to_string(l.denoiseNativeFactoryRequests)+
-        ", \"denoise_native_encoded_frames\": "+std::to_string(l.denoiseNativeEncodedFrames)+
-        ", \"probe_source\": \""+jsonEscape(l.probeSource)+"\", \"atmosphere\": "+(l.atmosphere?"true":"false")+
+        "\", \"denoise_effective\": \""+jsonEscape(l.denoiseEffective)+
+        "\", \"probe_source\": \""+jsonEscape(l.probeSource)+"\", \"atmosphere\": "+(l.atmosphere?"true":"false")+
         ", \"fog\": "+(l.fog?"true":"false")+", \"clouds\": "+(l.clouds?"true":"false")+
         ", \"cloud_full_rate\": "+(l.cloudFullRate?"true":"false")+", \"fog_homogeneous\": "+(l.fogHomogeneous?"true":"false")+
         ", \"reflection_corrupt\": "+std::to_string(l.reflectionCorrupt)+", \"volume_corrupt\": "+std::to_string(l.volumeCorrupt)+
@@ -442,7 +439,6 @@ std::string reportToJson(const BenchReport& r) {
            graph + scene + phases + hardware + meshlets + rendering + rtToJson(r.rt) +
            (r.lighting.present ? lightingToJson(r.lighting) : std::string()) +
            transparencyToJson(r.transparency) + particlesToJson(r.particles) + decalsToJson(r.decals) +
-           (r.denoisedFixtureJson.empty()?std::string():",\n  \"denoised_fixture\": "+r.denoisedFixtureJson) +
            (r.materialsJson.empty() ? std::string() : ",\n  \"materials\": " + r.materialsJson) +
            (r.subsurfaceJson.empty() ? std::string() : ",\n  \"subsurface\": " + r.subsurfaceJson) +
            (r.overflowSkipJson.empty() ? std::string() : ",\n  \"overflow_skip\": " + r.overflowSkipJson) + "\n}\n";

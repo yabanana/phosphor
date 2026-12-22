@@ -35,7 +35,7 @@ enum class DirectLightingMode : u8 { Legacy, BruteForce, Clustered, ReSTIR };
 enum class GiMode : u8 { Off, DDGI, Cache, ReSTIR };
 enum class ReflectionMode : u8 { Off, SSR, RT, Probes };
 enum class AoMode : u8 { Off, GTAO, RTAO };
-enum class LightingDenoiseMode : u8 { Off, Custom, MetalFX };
+enum class LightingDenoiseMode : u8 { Off, Custom };
 
 /// OPT-1 graph compilation modes (--graph-opt).
 enum class GraphOptMode : u8 { Off, Greedy, Plan };
