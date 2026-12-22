@@ -60,6 +60,10 @@ GPUMaterial toGPUMaterial(const MaterialComponent& material);
 /// (cleared first); same output as the light loop of extractFrameScene.
 void extractLights(const ECS& ecs, std::vector<GPULight>& out);
 
+/// Lights that extractLights cannot place as authored: under a parent or a motion, which only instances follow, or
+/// with a matrix that leaves no forward direction.
+u32 unsupportedLights(const ECS& ecs);
+
 /// F16 ticket 14a: the light list of the lit transparent fragments (at most `limit` local lights, unshadowed).  Returns false when
 /// the engine's list is bound unchanged -- at most `limit` local lights and no sun dropped: `out` is cleared, `sunOut` = `sunIn`.
 /// Otherwise returns true and fills `out` (cleared first): every directional light in list order (not counted), then the `limit`

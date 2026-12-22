@@ -1,8 +1,6 @@
 #include "platform/metal/pipeline_cache.h"
 #include "platform/metal/render_state_tracker.h"
 #include "platform/metal/metal_graph_executor.h"
-#include <cstdlib>
-#include <cstring>
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_timestamps.h"
 #include "rendergraph/timing_plan.h"
@@ -52,6 +50,8 @@ MTL::TextureDescriptor* textureDescriptor(const rg::TextureDesc& desc, MTL::Text
     d->setSampleCount(std::max(desc.sampleCount, 1u));
     d->setUsage(usage);
     d->setStorageMode(storage);
+    // Part of the footprint: the aliasing plan must measure the descriptor the texture is created with.
+    if (storage == MTL::StorageModePrivate) d->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
     return d; // caller releases
 }
 
@@ -358,13 +358,13 @@ bool MetalGraphExecutor::createResources() {
         const rg::ResourceNode& node = resources[p.resource];
         if (node.kind == rg::ResourceKind::Texture) {
             MTL::TextureDescriptor* d = textureDescriptor(node.texture, usage_[p.resource], MTL::StorageModePrivate);
-            d->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
-            if(const char* diagnostic=std::getenv("PHOSPHOR_DIAGNOSTIC_MOTION_READBACK");diagnostic&&std::strcmp(diagnostic,"1")==0){
-                const auto actual=heap_.sizeAndAlign(d); // Exact descriptor passed to newTexture below.
-                LOG_INFO("GRAPH_FOOTPRINT resource %u '%s' offset %llu planned %llu actual %llu align %llu usage %u hazard %u",
-                    p.resource,node.name.c_str(),static_cast<unsigned long long>(p.offset),static_cast<unsigned long long>(p.size),
-                    static_cast<unsigned long long>(actual.size),static_cast<unsigned long long>(actual.align),unsigned(d->usage()),unsigned(d->hazardTrackingMode()));
-                if(actual.size>p.size||!actual.align||p.offset%actual.align){LOG_ERROR("Final Untracked texture does not fit its planned placement");d->release();return false;}
+            // The heap checks only its own end: a texture larger than its placement would overlap its neighbour.
+            const MTL::SizeAndAlign actual = heap_.sizeAndAlign(d);
+            if (actual.size > p.size) {
+                LOG_ERROR("Render graph: '%s' needs %llu bytes, its placement has %llu", node.name.c_str(),
+                          static_cast<unsigned long long>(actual.size), static_cast<unsigned long long>(p.size));
+                d->release();
+                return false;
             }
             textures_[p.resource] = heap_.createTexture(d, p.offset, node.name.c_str());
             // The heap makes its textures resident, but the Metal 4 validation

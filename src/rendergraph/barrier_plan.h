@@ -92,8 +92,6 @@ struct BarrierRules {
     /// Producer-side stages that do not synchronise; replaced by `afterPromoteTo`.
     Stages unsupportedAfter        = StageNone;
     Stages afterPromoteTo          = StageFragment;
-    /// Stages allowed in an Encoder-scope barrier of a compute encoder.
-    Stages computeEncoderStages    = ~Stages{0};
     /// Stages that may never appear on the producer side of an Encoder-scope
     /// barrier inside a render encoder (fragment/tile, S-TBDR-5).  The
     /// fusion rules make such barriers impossible; a violation is an error.
