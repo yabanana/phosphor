@@ -19,6 +19,12 @@ inline float denoiseNormalWeight(float cosine, float phi) {
     return denoise_std::pow(denoise_std::max(0.0f, cosine), phi);
 }
 
+// Depth difference relative to the farther receiver; the tolerance grows with the filter stride.
+inline float denoiseDepthWeight(float a, float b, float threshold, u32 step) {
+    return denoise_std::exp(-denoise_std::abs(a - b) /
+                            denoise_std::max(1e-6f, threshold * denoise_std::max(a, b) * float(step)));
+}
+
 // History length after a frame of a moving view.  The blend weight never falls below baseAlpha, so a longer history
 // would claim a weight it does not have once the view stops and averages by length.  ceil: 1 / 0.08 is a rounding tie
 // that C++ and MSL could settle differently.
