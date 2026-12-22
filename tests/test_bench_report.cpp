@@ -141,19 +141,12 @@ TEST_CASE("F12 report identifies physical visibility ablation independently of c
     CHECK(json["lighting"]["checks"]==512);CHECK(json["lighting"]["failures"]==0);
 }
 
-TEST_CASE("Native denoise request reports custom execution and unqualified domain honestly") {
+TEST_CASE("the lighting report names the requested and the effective denoiser") {
     BenchReport report;report.lighting.present=true;
-    report.lighting.denoiseRequested="metalfx";report.lighting.denoiseEffective="custom";
-    report.lighting.denoiseFallback="UnqualifiedRadiometricDomain: custom Float32 selected before graph encoding";
-    report.lighting.denoiseRadiometricDomain="unqualified-scene-linear";
+    report.lighting.denoiseRequested="custom";report.lighting.denoiseEffective="off";
     const auto json=nlohmann::json::parse(reportToJson(report));
-    CHECK(json["lighting"]["denoise_requested"]=="metalfx");
-    CHECK(json["lighting"]["denoise_effective"]=="custom");
-    CHECK(json["lighting"]["denoise_radiometric_domain"]=="unqualified-scene-linear");
-    CHECK(json["lighting"]["denoise_native_production_qualified"]==false);
-    CHECK(json["lighting"]["denoise_native_factory_requests"]==0);
-    CHECK(json["lighting"]["denoise_native_encoded_frames"]==0);
-    CHECK(json["lighting"]["denoise_fallback"].get<std::string>().find("UnqualifiedRadiometricDomain")!=std::string::npos);
+    CHECK(json["lighting"]["denoise_requested"]=="custom");
+    CHECK(json["lighting"]["denoise_effective"]=="off");
 }
 
 TEST_CASE("F15 bench report: schema 12 carries the materials support section only when present") {

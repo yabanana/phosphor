@@ -288,15 +288,14 @@ const char* const KERNEL_HEAD =
     "uint2gid[[thread_position_in_grid]]){"; // F16 ticket 17: the depth and fog slots of the control
 const char* const KERNEL_REACTIVE =
     "if((params.flags&TRANSPARENCY_PARAM_REACTIVE)!=0u&&gid.x<reactiveOut.get_width()&&gid.y<reactiveOut.get_height()){"
-    "constboolcoverage=(params.flags&TRANSPARENCY_PARAM_REACTIVE_COVERAGE)!=0u;"
-    "reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r,t,params.reactiveLimit,coverage),0.0f,0.0f,0.0f),gid);}";
+    "reactiveOut.write(float4(oitReactiveValue(reactiveIn.read(gid).r,t,params.reactiveLimit,false),0.0f,0.0f,0.0f),gid);}";
 const char* const KERNEL_IDENTITY = "if(oitCompositeIdentity(r,g,b,t))return;";
 
 bool compositeKernelOk(const std::string& code) {
     if (countOf(code, KERNEL_HEAD) != 1) return false;
     const std::string body = bodyAfter(code, KERNEL_HEAD);
     return inOrderOnce(body, {"constfloatt=float(c.a);", KERNEL_REACTIVE, KERNEL_IDENTITY, "hdr.write("}) &&
-           countOf(code, "reactiveOut.write(") == 1 && countOf(code, "reactiveIn.read(") == 1 && countOf(code, "params.") == 5 &&
+           countOf(code, "reactiveOut.write(") == 1 && countOf(code, "reactiveIn.read(") == 1 && countOf(code, "params.") == 4 &&
            countOf(code, "TF_COMPOSITE_REACTIVE_IN==3&&TF_COMPOSITE_REACTIVE_OUT==4") == 1;
 }
 
@@ -380,30 +379,27 @@ TEST_CASE("F16 20a M2: the frame's reactive rule") {
     CHECK(transparencyReactiveMode(false, TRANSPARENCY_CORRUPT_LAG) == R::Off);
 }
 
-TEST_CASE("F16 20a M3: the parameter word carries the flag, the coverage bit and the limit") {
-    CHECK(TRANSPARENCY_PARAM_REACTIVE_COVERAGE == 256u);
-    CHECK((TRANSPARENCY_PARAM_REACTIVE_COVERAGE & 255u) == 0u);
+TEST_CASE("F16 20a M3: the parameter word carries the flag and the limit") {
     TransparencyFrameParams f;
     f.width = f.regionWidth = 1280;
     f.height = f.regionHeight = 720;
-    const u32 both = TRANSPARENCY_PARAM_REACTIVE | TRANSPARENCY_PARAM_REACTIVE_COVERAGE;
     {
         const GPUTransparencyParams p = transparencyParams(f); // Off: nothing of 20a
-        CHECK((p.flags & both) == 0u);
+        CHECK((p.flags & TRANSPARENCY_PARAM_REACTIVE) == 0u);
         CHECK(p.reactiveLimit == 0.0f);
         f.corrupt = TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1;
         CHECK(transparencyParams(f).reactiveLimit == 0.0f);
         f.corrupt = TRANSPARENCY_CORRUPT_NONE;
     }
     f.reactive = TransparencyReactive::Temporal;
-    CHECK((transparencyParams(f).flags & both) == 16u);
+    CHECK((transparencyParams(f).flags & TRANSPARENCY_PARAM_REACTIVE) != 0u);
     CHECK(transparencyParams(f).reactiveLimit == 0.9f);
     f.corrupt = TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1;
     CHECK(transparencyParams(f).reactiveLimit == 1.0f);
-    CHECK((transparencyParams(f).flags & both) == 16u);
+    CHECK((transparencyParams(f).flags & TRANSPARENCY_PARAM_REACTIVE) != 0u);
     f.corrupt = TRANSPARENCY_CORRUPT_NONE;
     // The lit fields (14a) keep the reactive bits: the module uploads transparencyLitParams(transparencyParams(params), ...).
-    CHECK((transparencyLitParams(transparencyParams(f), f, 0u).flags & both) == 16u);
+    CHECK((transparencyLitParams(transparencyParams(f), f, 0u).flags & TRANSPARENCY_PARAM_REACTIVE) != 0u);
     CHECK(transparencyParams(f).width == 1280u);
     CHECK(transparencyParams(f).rows == OIT_ROWS);
 }
@@ -610,11 +606,9 @@ TEST_CASE("F16 20a M6: pane-room builds the floor checks, the wall, the two pane
 TEST_CASE("F16 20a M7: the composite kernel raises the mask before its identity test, only under the flag") {
     const std::string code = codeOf("shaders/transparency.metal");
     CHECK(compositeKernelOk(code));
-    // Canaries: the reactive block after the identity return (uncovered pixels never copied); the flag test removed; the wrong bit.
+    // Canaries: the reactive block after the identity return (uncovered pixels never copied); the flag test removed.
     CHECK_FALSE(compositeKernelOk(replaceOnce(damage(code, KERNEL_REACTIVE, ""), KERNEL_IDENTITY, std::string(KERNEL_IDENTITY) + KERNEL_REACTIVE)));
     CHECK_FALSE(compositeKernelOk(damage(code, "if((params.flags&TRANSPARENCY_PARAM_REACTIVE)!=0u&&gid.x<", "if(gid.x<")));
-    CHECK_FALSE(compositeKernelOk(damage(code, "constboolcoverage=(params.flags&TRANSPARENCY_PARAM_REACTIVE_COVERAGE)!=0u;",
-                                         "constboolcoverage=(params.flags&TRANSPARENCY_PARAM_REACTIVE)!=0u;")));
 }
 
 TEST_CASE("F16 20a M8: the module, the lane and the visibility renderer hand the new mask to every consumer") {
@@ -639,10 +633,10 @@ TEST_CASE("F16 20a M9: the documentation and the preprocessor lines of the edite
     const std::string docs = oneSpace(repoText("docs/RENDERING_F7_F8.md"));
     CHECK(countOf(docs, "| Reactive | R8Unorm | 1 invalid history or background; 0.75 alpha-tested or transmissive; under blended coverage raised to "
                         "max(existing, min(1 ") == 1);
-    CHECK(countOf(docs, "0.9)) with the MetalFX temporal scaler and to 1 with the MetalFX temporal denoised scaler (excluded mode, B3); additive "
+    CHECK(countOf(docs, "0.9)) with the MetalFX temporal scaler; additive "
                         "coverage does not raise it; 0 stable opaque. |") == 1);
     CHECK(countOf(docs, "F16 draws blended surfaces after both phases in the Transparency pass; its composite writes no depth and no motion and "
-                        "rewrites the reactive mask only with the MetalFX temporal or temporal denoised scaler, never natively.") == 1);
+                        "rewrites the reactive mask only with the MetalFX temporal scaler, never natively.") == 1);
     CHECK(countOf(docs, "0.75 for alpha-tested materials; 0 for stable opaque surfaces") == 0);
     CHECK(countOf(docs, "Future translucent rendering (F16)") == 0);
     const std::array<const char*, 5> files{"src/renderer/transparency_pass_rules.h", "src/platform/metal/transparency_passes.h",

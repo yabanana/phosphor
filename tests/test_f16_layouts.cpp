@@ -815,7 +815,7 @@ TEST_CASE("F16.43: every TRANSPARENCY_PARAM_* flag is a distinct single bit and 
     const std::vector<SourceConstant> flags   = sourceConstants(text, "TRANSPARENCY_PARAM_");
     const std::vector<SourceConstant> corrupt = sourceConstants(text, "TRANSPARENCY_CORRUPT_");
     // The scan reads the compiled definitions (a broken pattern must not pass on an empty list).
-    REQUIRE(flags.size() >= 11u);
+    REQUIRE(flags.size() >= 10u);
     REQUIRE(corrupt.size() >= 20u);
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_SUN_RT") == TRANSPARENCY_PARAM_SUN_RT);
     CHECK(valueOf(flags, "TRANSPARENCY_PARAM_LAG_RESET") == TRANSPARENCY_PARAM_LAG_RESET);
