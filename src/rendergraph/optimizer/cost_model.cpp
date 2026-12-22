@@ -108,7 +108,7 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
             if (producer == ~size_t{0} || producer >= n) continue;
             start = std::max(start, end[producer] + P.eventLatencyMs);
         }
-        double penalty = 0, concurrent = 0;
+        double penalty = 0, concurrent = 0, latest = start;
         for (size_t j = 0; j < i; ++j) {
             if (out.units[j].queue != u.queue || end[j] <= start) continue;
             const double len = std::min(end[j] - start, u.ms);
@@ -116,10 +116,12 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
             const bool different = o.bound != u.bound && o.bound != Bound::Fixed && u.bound != Bound::Fixed;
             penalty += len * (1.0 - (different ? P.overlapDifferent : P.overlapSame));
             concurrent += len;
+            latest = std::max(latest, end[j]);
         }
         u.overlapMs = std::min(concurrent, u.ms);
         begin[i]    = start;
-        end[i]      = start + u.ms + penalty;
+        // The penalties add up per concurrent unit; capped so that running beside them is never worse than waiting.
+        end[i]      = start + u.ms + std::min(penalty, latest - start);
         span[i]     = {begin[i], end[i]};
         issued[q]   = start;
         finished[q] = std::max(finished[q], end[i]);
