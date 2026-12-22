@@ -193,9 +193,7 @@ private:
         void* fallback   = nullptr;
         void* final      = nullptr;
         void* staged     = nullptr; // pending-generation final object
-        bool  stagedDone = false;
         bool  servedFallback = false;
-        bool  bornPending    = false; // added while a reload was pending
         bool  expedited      = false; // F16 R7: a wait asked for it, the publish delay no longer applies
     };
     struct Delayed {
@@ -203,6 +201,9 @@ private:
         u64 due = 0; // the frame drain that publishes it
     };
 
+    [[nodiscard]] bool addedDuringReload(const Entry& e) const {
+        return reloadPending() && e.generation == pendingGeneration_;
+    }
     void release(void* object) const;
     void publish(const Completion& c, u32& changed); // the statistics and the object of one completion (drain)
     void applyCurrent(Entry& e, const Completion& c, u32& changed);

@@ -23,10 +23,8 @@ namespace phosphor::pipe {
 // USER_INTERACTIVE).
 //
 // Jobs run in priority order (Urgent < Specialize < Prewarm), FIFO within a
-// priority.  Each job carries a generation: cancelBefore(g) drops every
-// queued job of an older generation (a hot reload supersedes them); a job
-// already running finishes normally (its result is discarded by the
-// registry).  Submission allocates (std::function, deque node): it happens
+// priority.  Every submitted job runs, except those not started when the queue
+// is destroyed.  Submission allocates (std::function, deque node): it happens
 // on pipeline requests, never in the steady-state frame loop.
 // ---------------------------------------------------------------------------
 
@@ -49,14 +47,12 @@ public:
     CompileQueue(const CompileQueue&) = delete;
     CompileQueue& operator=(const CompileQueue&) = delete;
 
-    void submit(CompilePriority priority, u32 generation, Job job);
-    /// Drop queued jobs whose generation is < `generation`; returns how many.
-    u32 cancelBefore(u32 generation);
+    /// A job may throw: the exception is dropped and `onThrow`, which must not throw, runs on the same worker.
+    void submit(CompilePriority priority, Job job, Job onThrow = {});
     /// Block until an instant with no job queued and none running is observed
     /// (jobs submitted concurrently by other threads afterwards are not
     /// waited for; a job submitting a job keeps the queue busy, so it is).
-    /// A job must NOT call waitIdle (it would wait for itself).  Jobs may
-    /// throw: the exception is swallowed and the worker keeps running.
+    /// A job must NOT call waitIdle (it would wait for itself).
     void waitIdle();
 
     [[nodiscard]] u32    workerCount() const { return static_cast<u32>(threads_.size()); }
@@ -67,8 +63,8 @@ public:
 
 private:
     struct Item {
-        u32 generation = 0;
         Job job;
+        Job onThrow;
     };
     static constexpr u32 PRIORITY_COUNT = 3;
 

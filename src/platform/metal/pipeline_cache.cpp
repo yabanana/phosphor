@@ -286,14 +286,6 @@ NS::Object* admitImageblock(const pipe::PipelineDesc& desc, NS::Object* object) 
     return object;
 }
 
-/// Keeps a library alive while a job referencing it exists: queued jobs can
-/// be dropped without running (cancelBefore, shutdown), so the release must
-/// not depend on the job running.
-std::shared_ptr<void> retainLibrary(MTL::Library* library) {
-    library->retain();
-    return std::shared_ptr<void>(nullptr, [library](void*) { library->release(); });
-}
-
 } // namespace
 
 PipelineCache::PipelineCache(MetalContext& context, const Options& options)
@@ -387,7 +379,7 @@ PipelineCache::requestTemporalScaler(MTLFX::TemporalScalerDescriptor *descriptor
     auto promise = std::make_shared<std::promise<std::shared_ptr<MTL4FX::TemporalScaler>>>();
     auto future = promise->get_future();
     auto copy = std::shared_ptr<MTLFX::TemporalScalerDescriptor>(descriptor->copy(), [](auto *p) { p->release(); });
-    queue_->submit(pipe::CompilePriority::Urgent, ~0u, [this, promise, copy] {
+    queue_->submit(pipe::CompilePriority::Urgent, [this, promise, copy] {
         auto *pool = NS::AutoreleasePool::alloc()->init();
         MTL4FX::TemporalScaler *scaler = nullptr;
         try {
@@ -409,7 +401,7 @@ PipelineCache::requestTemporalScaler(MTLFX::TemporalScalerDescriptor *descriptor
 void PipelineCache::retireTemporalScaler(std::shared_ptr<MTL4FX::TemporalScaler> scaler) {
     if (!scaler)
         return;
-    queue_->submit(pipe::CompilePriority::Prewarm, ~0u, [scaler = std::move(scaler)]() mutable {
+    queue_->submit(pipe::CompilePriority::Prewarm, [scaler = std::move(scaler)]() mutable {
         auto *pool = NS::AutoreleasePool::alloc()->init();
         scaler.reset();
         pool->release();
@@ -423,7 +415,7 @@ PipelineCache::requestTemporalDenoisedScaler(MTLFX::TemporalDenoisedScalerDescri
     auto future=promise->get_future();
     // Copy synchronously: the caller releases its descriptor after this returns.
     auto copy=std::shared_ptr<MTLFX::TemporalDenoisedScalerDescriptor>(descriptor->copy(),[](auto* p){p->release();});
-    queue_->submit(pipe::CompilePriority::Urgent,~0u,[this,promise,copy]{
+    queue_->submit(pipe::CompilePriority::Urgent,[this,promise,copy]{
         auto* pool=NS::AutoreleasePool::alloc()->init();
         MTL4FX::TemporalDenoisedScaler* raw=nullptr;
         try {std::lock_guard sdkFactoryLock(sdkFactoryMutex_);raw=copy->newTemporalDenoisedScaler(context_.device(),compiler_);}
@@ -440,7 +432,7 @@ PipelineCache::requestTemporalDenoisedScaler(MTLFX::TemporalDenoisedScalerDescri
 void PipelineCache::retireTemporalDenoisedScaler(std::shared_ptr<MTL4FX::TemporalDenoisedScaler> scaler) {
     if(!scaler)return;
     // Adapter deferred this until all GPU consumers completed.
-    queue_->submit(pipe::CompilePriority::Prewarm,~0u,[scaler=std::move(scaler)]()mutable{
+    queue_->submit(pipe::CompilePriority::Prewarm,[scaler=std::move(scaler)]()mutable{
         auto* pool=NS::AutoreleasePool::alloc()->init();scaler.reset();pool->release();
     });
 }
@@ -450,7 +442,7 @@ std::future<std::shared_ptr<TemporalWorker>>
 PipelineCache::requestTemporalWorker(std::shared_ptr<TemporalWorker> worker) {
     auto promise = std::make_shared<std::promise<std::shared_ptr<TemporalWorker>>>();
     auto future = promise->get_future();
-    queue_->submit(pipe::CompilePriority::Urgent, ~0u, [promise, worker] {
+    queue_->submit(pipe::CompilePriority::Urgent, [promise, worker] {
         auto *pool = NS::AutoreleasePool::alloc()->init();
         try {
             worker->start();
@@ -545,11 +537,19 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
 
 void PipelineCache::submit(pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
                            MTL::Library* library, bool allowFallback) {
-    queue_->submit(pipe::CompilePriority::Urgent, generation,
-                   [this, handle, desc, generation, library, allowFallback, ref = retainLibrary(library)] {
+    queue_->submit(pipe::CompilePriority::Urgent,
+                   [this, handle, desc, generation, library = NS::RetainPtr(library), allowFallback] {
                        PH_ZONE("Pipeline resolve");
-                       resolve(handle, desc, generation, library, allowFallback);
-                   });
+                       resolve(handle, desc, generation, library.get(), allowFallback);
+                   },
+                   failOnThrow(handle, generation, desc.label));
+}
+
+pipe::CompileQueue::Job PipelineCache::failOnThrow(pipe::PipelineHandle handle, u32 generation, std::string label) {
+    return [this, handle, generation, label = std::move(label)] {
+        LOG_ERROR("Pipeline %s failed: its compile job threw", label.c_str());
+        complete({.handle = handle, .generation = generation});
+    };
 }
 
 // DEBUG (env PHOSPHOR_LOG_COMPUTE_LIMITS=1): the register-pressure / occupancy proxy of every compute pipeline that is created.
@@ -565,7 +565,7 @@ void PipelineCache::noteComputeLimits(const pipe::PipelineDesc& desc, const void
 
 void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
                             MTL::Library* library, bool allowFallback) {
-    NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     pipe::Completion done;
     done.handle     = handle;
     done.generation = generation;
@@ -589,7 +589,6 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
             done.archive = pipe::ArchiveOutcome::Hit;
             noteComputeLimits(desc, done.object);
             complete(done);
-            pool->release();
             return;
         }
         LOG_INFO("Pipeline archive miss: %s (%s)", desc.label.c_str(), reason(error).c_str());
@@ -632,27 +631,23 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
             if (fallback) complete(fb);
         }
         if (options_.fallbackOnly && base) {
-            pool->release();
             return; // debug: the final object never replaces the fallback
         }
         // The final compile is background work: let other entries' fallbacks go first.
         if (queue_ && !options_.sync) {
-            queue_->submit(pipe::CompilePriority::Specialize, generation,
-                           // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): analyzer false positive (shared_ptr<void> with a deleter), reached through 15a's added branch lines
-                           [this, done, desc, library, ref = retainLibrary(library)] {
-                NS::AutoreleasePool* inner = NS::AutoreleasePool::alloc()->init();
+            queue_->submit(pipe::CompilePriority::Specialize,
+                           [this, done, desc, library = NS::RetainPtr(library)] {
+                const auto inner = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
                 pipe::Completion final = done;
                 NS::Error* error = nullptr;
                 const Clock::time_point start = Clock::now();
-                final.object        = toOpaque(compileFinal(desc, library, &error));
+                final.object        = toOpaque(compileFinal(desc, library.get(), &error));
                 final.compileMs     = msSince(start);
                 final.compilerCalls = 1;
                 if (!final.object) LOG_ERROR("Pipeline %s failed: %s", desc.label.c_str(), reason(error).c_str());
                 final.object = toOpaque(admitImageblock(desc, static_cast<NS::Object*>(final.object))); // no-op here: the fallback block is skipped for imageblock descriptors
                 complete(final);
-                inner->release();
-            });
-            pool->release();
+            }, failOnThrow(handle, generation, desc.label));
             return;
         }
     }
@@ -667,7 +662,6 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
     done.object = toOpaque(admitImageblock(desc, static_cast<NS::Object*>(done.object))); // F16 (ticket 07)
     noteComputeLimits(desc, done.object);
     complete(done);
-    pool->release();
 }
 
 NS::Object* PipelineCache::compileFinal(const pipe::PipelineDesc& desc, MTL::Library* library, NS::Error** error) {
@@ -871,21 +865,21 @@ u32 PipelineCache::drain() {
             // Reload committed: the new library is served from now on.
             context_.deferRelease(library_);
             library_ = pendingLibrary_;
-            pruneFlexible_ = true;
             LOG_INFO("Shaders reloaded: generation %u, %u pipelines swapped", registry_.generation(), changed);
         } else {
             context_.deferRelease(pendingLibrary_);
             LOG_ERROR("Shader reload abandoned (a pipeline failed to compile); the previous pipelines stay");
         }
         pendingLibrary_ = nullptr;
+        pruneFlexible_ = true;
     }
     if (pruneFlexible_) pruneFlexibleBases();
     return changed;
 }
 
 void PipelineCache::pruneFlexibleBases() {
-    // Jobs of the previous generation were cancelled or are finishing; new
-    // ones use library_.  Once nothing runs, no job can hold an old base.
+    // Jobs of a library no longer served may still be queued or running; new
+    // ones use library_.  Once the queue is idle, no job can hold its bases.
     if (queue_ && queue_->outstanding() != 0) return;
     std::lock_guard<std::mutex> lock(flexibleMutex_);
     u32 released = 0;
@@ -900,7 +894,7 @@ void PipelineCache::pruneFlexibleBases() {
         ++released;
     }
     pruneFlexible_ = false;
-    if (released) LOG_INFO("Released %u flexible pipelines of the previous shader library", released);
+    if (released) LOG_INFO("Released %u flexible pipelines of a shader library no longer served", released);
 }
 
 bool PipelineCache::reload(MTL::Library* library) {
@@ -909,15 +903,15 @@ bool PipelineCache::reload(MTL::Library* library) {
     pendingLibrary_ = library;
     const u32 generation = registry_.beginGeneration();
     pendingGeneration_ = generation;
-    queue_->cancelBefore(generation);
     for (u32 h = 0; h < registry_.size(); ++h) {
         const pipe::PipelineDesc desc = registry_.desc(h);
-        queue_->submit(pipe::CompilePriority::Specialize, generation,
-                       [this, h, desc, generation, library, ref = retainLibrary(library)] {
+        queue_->submit(pipe::CompilePriority::Specialize,
+                       [this, h, desc, generation, library = NS::RetainPtr(library)] {
                            // The archive is keyed by function hash: unchanged
                            // functions still hit, changed ones compile.
-                           resolve(h, desc, generation, library, /*allowFallback*/ false);
-                       });
+                           resolve(h, desc, generation, library.get(), /*allowFallback*/ false);
+                       },
+                       failOnThrow(h, generation, desc.label));
     }
     LOG_INFO("Shader reload: recompiling %u pipelines (generation %u)", registry_.size(), generation);
     return true;

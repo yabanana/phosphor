@@ -205,6 +205,8 @@ private:
                  MTL::Library* library, bool allowFallback);
     /// Post a completion and wake the render thread if it is waiting.
     void complete(const pipe::Completion& completion);
+    /// The failure handler of a compile job: without it a job that throws would leave its entry pending forever.
+    pipe::CompileQueue::Job failOnThrow(pipe::PipelineHandle handle, u32 generation, std::string label);
     void noteComputeLimits(const pipe::PipelineDesc& desc, const void* opaque) const; // debug log, env PHOSPHOR_LOG_COMPUTE_LIMITS
     /// Flexible pipeline of `generic` for `library` (compiled once, shared).
     MTL::RenderPipelineState* flexibleBase(const pipe::PipelineDesc& generic, MTL::Library* library,
@@ -253,9 +255,9 @@ private:
     };
     std::unordered_map<u64, FlexibleBase> flexible_;
     std::unordered_map<u64, std::unique_ptr<std::once_flag>> flexibleOnce_;
-    bool pruneFlexible_ = false; // a reload committed: drop the old library's bases
+    bool pruneFlexible_ = false; // a reload ended: drop the bases of the library not served
     /// Release the flexible bases of libraries no longer served, once no job
-    /// of an older generation can still use them (render thread).
+    /// can still use them (render thread).
     void pruneFlexibleBases();
 };
 

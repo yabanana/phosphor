@@ -250,6 +250,22 @@ TEST_CASE("registry: entry added during a pending reload") {
     CHECK(f.releasedCount(1) == 1);
 }
 
+TEST_CASE("registry: a result of the served generation is applied while a reload is pending") {
+    Fixture f;
+    const PipelineHandle a = f.addEntry(1), b = f.addEntry(2);
+    f.post(a, f.obj(0), false);
+    f.reg.drain();
+    const u32 g = f.reg.beginGeneration();
+    f.post(b, f.obj(1), false); // requested before the reload, finishes during it
+    f.reg.drain();
+    CHECK(f.reg.reloadPending());
+    CHECK(f.reg.get(b) == f.obj(1));
+    f.post(a, nullptr, false, g);
+    f.reg.drain();
+    CHECK_FALSE(f.reg.reloadPending());
+    CHECK(f.reg.get(b) == f.obj(1));
+}
+
 TEST_CASE("registry: reload with nothing to reload commits at next drain") {
     Fixture f;
     const u32 g = f.reg.beginGeneration();
