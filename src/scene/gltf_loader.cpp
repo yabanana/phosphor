@@ -26,6 +26,7 @@
 #include <cassert>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
 
 namespace phosphor {
 
@@ -279,8 +280,17 @@ bool GltfLoader::loadFromFile(const std::string& path) {
     // Process the default scene (or scene 0)
     const auto& scene = model.scenes[static_cast<size_t>(sceneIdx)];
     std::vector<bool> visited(model.nodes.size());
-    for (int nodeIdx : scene.nodes) {
-        processNode(model, nodeIdx, glm::mat4{1.0f}, visited);
+    try {
+        for (int nodeIdx : scene.nodes) {
+            processNode(model, nodeIdx, glm::mat4{1.0f}, visited);
+        }
+    } catch (const std::runtime_error& refusal) {
+        lastError_ = refusal.what();
+        for (const EntityID entity : createdEntities_) ecs_.destroyEntity(entity);
+        createdEntities_.clear();
+        importedLights_ = 0;
+        LOG_ERROR("glTF %s: %s; refusing to load", path.c_str(), lastError_.c_str());
+        return false;
     }
 
     // Flush uploaded mesh data to the GPU

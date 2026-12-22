@@ -4,6 +4,7 @@
 #include "scene/components.h"
 #include "scene/gltf_loader.h"
 #include "renderer/material_description.h"
+#include "renderer/meshlet_layout.h"
 
 #include <doctest/doctest.h>
 #include <json.hpp>
@@ -905,6 +906,40 @@ TEST_CASE("rf.11.incomplete_triangle") {
     REQUIRE(loadModelJson(quad.model, scene, "phosphor_incomplete_triangle.gltf"));
     CHECK(scene.indices().size() == expected);
     CHECK(scene.getMeshCount() == (expected ? 1 : 0));
+}
+
+TEST_CASE("rf.19.gltf-refuses-file") {
+    // One primitive that fits, one of 65,537 separate triangles cooked one per meshlet, one that fits.
+    FullQuad quad;
+    std::vector<float> positions;
+    for (u32 i = 0; i <= MESHLET_MAX_PER_MESH; ++i) {
+        const float x = static_cast<float>(i);
+        positions.insert(positions.end(), {x, 0, 0, x + 0.5f, 0, 0, x, 1, 0});
+    }
+    json& primitives = quad.model["meshes"][0]["primitives"];
+    const json small = primitives[0];
+    primitives.push_back({{"attributes", {{"POSITION", quad.add(positions, 5126, "VEC3", positions.size() / 3)}}}});
+    primitives.push_back(small);
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_meshlet_limit.gltf";
+    { std::ofstream out(path); out << quad.model; }
+
+    GpuScene scene;
+    MeshletBuildOptions cook;
+    cook.maxTriangles = 1;
+    scene.setMeshletOptions(cook, MESHLET_MAX_PER_MESH);
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    GltfLoader loader(scene, textures, ecs);
+    CHECK_FALSE(loader.loadFromFile(path.string()));
+    std::filesystem::remove(path);
+
+    CHECK(loader.lastError().find("65537 meshlets") != std::string::npos);
+    CHECK(loader.lastError().find("at most 65536") != std::string::npos);
+    CHECK(scene.getMeshCount() == 1); // nothing is uploaded after the refusal
+    CHECK(loader.createdEntities().empty());
+    CHECK(std::as_const(ecs).getArray<TransformComponent>().size() == 0);
+    CHECK(std::as_const(ecs).getArray<MeshInstanceComponent>().size() == 0);
 }
 
 TEST_CASE("rf.11.node_cycle") {

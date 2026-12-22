@@ -63,6 +63,7 @@
 #include "renderer/rt_proxy_transition.h"
 #include "renderer/cull_reference.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/meshlet_layout.h"
 #include "renderer/scene_check.h"
 #include "renderer/scene_store.h"
 #include "renderer/scene_upload_route.h"
@@ -464,7 +465,8 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         if (options_.meshletMaxTriangles) cook.maxTriangles = options_.meshletMaxTriangles;
         const std::string err = validateMeshletOptions(cook);
         if (!err.empty()) throw std::runtime_error("meshlet cook options: " + err);
-        gpuScene_->setMeshletOptions(cook);
+        gpuScene_->setMeshletOptions(cook,
+                                     options_.geometryPath == GeometryPath::Mesh ? MESHLET_MAX_PER_MESH : ~0u);
     }
     store_      = std::make_unique<SceneStore>();
     camera_     = std::make_unique<Camera>(glm::radians(60.0f), static_cast<float>(w) / std::max(h, 1), 0.05f, 1000.0f);
