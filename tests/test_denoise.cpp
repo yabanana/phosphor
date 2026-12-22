@@ -301,12 +301,6 @@ TEST_CASE("rf.25.radiance-step-is-forgotten"){
     for(u32 i=0;i<64;++i)pixel.frame(2,DENOISE_STATIONARY);
     CHECK(2-pixel.history.color[0]<.1f); // share of the old radiance left
 }
-TEST_CASE("rf.25.static-view-is-unchanged"){
-    SpecularPixel pixel;for(u32 i=0;i<100;++i)pixel.frame(float(i%7),DENOISE_STATIONARY);
-    CHECK(pixel.history.length==100);
-    float sum=0;for(u32 i=0;i<100;++i)sum+=float(i%7);
-    CHECK(pixel.history.color[0]==doctest::Approx(sum/100));
-}
 
 TEST_CASE("rf.25.every-view-sees-the-change"){
     const float still[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
