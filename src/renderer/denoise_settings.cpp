@@ -1,4 +1,5 @@
 #include "renderer/denoise_settings.h"
+#include "renderer/denoise_math.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -95,8 +96,8 @@ DenoiseHistory denoiseTemporal(const GPUDISurface& s,glm::vec3 current,const Den
     // Shader mirror: the stationary history is a sample-weighted running mean.
     const u32 count=reuse?std::min(old.length,p.maxHistory-1)+1:1;
     const u32 spp=p.signal==DENOISE_SIGNAL_SPECULAR?std::max(1u,(spec.flags>>SPECULAR_SAMPLE_COUNT_SHIFT)&SPECULAR_SAMPLE_COUNT_MASK):1u;
-    const bool still=(p.flags&DENOISE_STATIONARY)!=0;const u32 length=still?std::min(reuse?old.length+spp:spp,p.maxHistory):count;
     const float base=endpointMatched?std::min(p.temporalAlpha,1.f/float(p.maxHistory)):((p.flags&DENOISE_SOFT_CHANGE)?2*p.temporalAlpha:p.temporalAlpha);
+    const bool still=(p.flags&DENOISE_STATIONARY)!=0;const u32 length=still?std::min(reuse?old.length+spp:spp,p.maxHistory):denoiseHistoryLength(count,base);
     const float alpha=reuse?(still?std::min(1.f,float(spp)/float(length)):std::max(base,1.f/count)):1,ma=reuse?std::max(p.momentsAlpha,1.f/count):1;
     glm::vec3 color=reuse?glm::mix(previous,current,alpha):current;if(p.signal==DENOISE_SIGNAL_AO)color=glm::clamp(color,glm::vec3(0),glm::vec3(1));const float L=luminance(current);
     h.firstMoment=reuse?old.firstMoment*(1-ma)+L*ma:L;h.secondMoment=reuse?old.secondMoment*(1-ma)+L*L*ma:L*L;

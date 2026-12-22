@@ -23,7 +23,7 @@
  "tests": [
   {"id":"rf.25.stop-after-motion-restarts-the-mean","level":"L1","mutant":"return frames unchanged from the length rule: the length at the stop is 128 instead of 13"},
   {"id":"rf.25.radiance-step-is-forgotten","level":"L1","mutant":"apply the cap with temporalAlpha instead of the doubled soft-change alpha: the length after the step is 13 instead of 7"},
-  {"id":"rf.25.static-view-is-unchanged","level":"L1","mutant":"apply the cap also to stationary frames: the length after 100 static frames is 13 instead of 100"},
+  {"id":"F13.6 stationary specular history is a running mean up to its cap","level":"L1","mutant":"apply the cap also to stationary frames: the length after 100 static frames is 13 instead of 100"},
   {"id":"rf.25.every-view-sees-the-change","level":"L1","mutant":"store one epoch for all views: with two views the second one reports softChange false and stationary true"},
   {"id":"rf.25.every-view-sees-a-reset","level":"L1","mutant":"return the reset argument of the current call: the second view reports no reset"}
  ],
@@ -61,7 +61,7 @@ The history length of a specular pixel equals the weight its history really has,
 - One rule in the new shared header `src/renderer/denoise_math.h`: on a non-stationary frame `length = min(frames, ceil(1 / baseAlpha))`. With the defaults the cap is 13 in motion and 7 after a soft change.
 - `ceil`, not rounding: 1/0.08 is 12.5, a rounding tie that C++ and MSL could settle differently.
 - The rule applies to all signals. DI, GI and AO are never stationary, so for them only the stored length changes in steady motion.
-- `src/renderer/view_change_tracker.h`: `observe(view, epoch, viewProjection, reset)` returns `{softChange, sameCamera, reset}` from one entry per view. The first call for a view reports a change. A counter of resets, compared per view, delivers each reset once to every view.
+- `src/renderer/view_change_tracker.h`: `observe(view, epoch, viewProjection, reset)` returns `{softChange, sameCamera, reset}` from one entry per view. The first call for a view reports a change and a reset. A counter of resets, compared per view, delivers each reset once to every view.
 - `ReflectionPasses` hands the observed reset to the denoiser in its copy of the frame. The engine does not change.
 - **Declared behaviour change:** the moving frames right after a soft change use 1/8, 1/9 … down to 0.08 instead of 0.08 at once. They follow the new light faster and are briefly noisier. With several views, an explicit reset now restarts every view.
 
@@ -90,10 +90,10 @@ CPU twin, one sample per pixel. "Target" is the same probe run with this rule.
 
 ## Steps
 ### Step 1 — Length rule
-- **Do:** create the header with `denoiseHistoryLength(frames, baseAlpha)` returning `frames` (today's rule), call it from both twins, add the first three tests.
+- **Do:** create the header with `denoiseHistoryLength(frames, baseAlpha)` returning `frames` (today's rule), call it from both twins, add the first two tests.
 - **Red:** `rf.25.stop-after-motion-restarts-the-mean` reads 128 instead of 13; `rf.25.radiance-step-is-forgotten` reads 128 instead of 7.
 - **Green:** the rule passes the new tests, with the two assertions above updated and a comment that names this ticket.
-- **Stop if:** any other existing assertion of `test_denoise.cpp` changes, or `rf.25.static-view-is-unchanged` was not green before the change.
+- **Stop if:** any other existing assertion of `test_denoise.cpp` changes, or `F13.6 stationary specular history is a running mean up to its cap` was not green before the change.
 ### Step 2 — One observation per view
 - **Do:** create the tracker as a stub that shares the epoch and returns the reset argument, with the last two tests; then keep both per view and use them in `prepareFrame`.
 - **Red:** `rf.25.every-view-sees-the-change` reports `softChange == false` for view 1; `rf.25.every-view-sees-a-reset` reports `reset == false` for view 1.
@@ -101,12 +101,12 @@ CPU twin, one sample per pixel. "Target" is the same probe run with this rule.
 - **Stop if:** `prepareFrame` is called more than once per frame for one view: the second call would hide the change.
 
 ## Verification
-- CPU: the five tests and the whole denoiser suite.
+- CPU: the five listed tests and the whole denoiser suite.
 - Formal: the enumeration covers all sequences of 8 frames; it assumes one view per frame.
 - Device, for the coordinator: RF25-1 to RF25-3, API validation; the static single-view cases of ticket 07 identical to the parent revision. Run `tools/f15_aniso_lobe_check.py` again: it requires a long history, with a static camera, so it must still pass.
 
 ## Done when
-- `cmake -S . -B build/cpu -G Ninja && cmake --build build/cpu --target phosphor_tests` exits 0, then `build/cpu/tests/phosphor_tests -tc="rf.25.*"` reports 5 passed.
+- `cmake -S . -B build/cpu -G Ninja && cmake --build build/cpu --target phosphor_tests` exits 0, then `build/cpu/tests/phosphor_tests -tc="rf.25.*"` reports 4 passed, and the `F13.6 stationary specular history` case passes.
 - `cmake --build build/cpu --target metal_syntax_check` exits 0 (Linux; on macOS build the `phosphor` target instead, which also compiles the shaders).
 - Coordinator only: RF25-1 to RF25-3 recorded with their controls. New baseline recorded with the tool of ticket 07: sha of the parent, list of the captures that changed (reflections with motion, soft change or several views). Any other changed capture is a failure.
 
