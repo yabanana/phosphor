@@ -1324,6 +1324,13 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (!s.cost.empty()) return setupCost(rig);
     if (!s.activation.empty()) return setupActivation(rig);
     if (s.cull != TransparencyScenarioSpec::Cull::None) return setupCull(rig);
+    setupPlanes(rig);
+}
+
+void TransparencyValidation::setupPlanes(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    const TransparencyScenarioSpec& s = spec_;
     // Opaque backdrop: 44 x 24 cells of 0.4 m centred on (0, 1) at z = -3, two checker colours (unlit; lit with /light=1).
     const u32 materialA = addLibraryMaterial(scene, "oit-backdrop-a", backdropColour(0, 0), 1.0f, s.light, false);
     const u32 materialB = addLibraryMaterial(scene, "oit-backdrop-b", backdropColour(1, 0), 1.0f, s.light, false);

@@ -681,6 +681,7 @@ private:
     void setupCost(const RigScene& rig);
     void setupActivation(const RigScene& rig);
     void setupCull(const RigScene& rig);
+    void setupPlanes(const RigScene& rig); // the plane, quad and partial-render scenes
 
     const TransparencyScenarioSpec spec_;
     std::string name_;
