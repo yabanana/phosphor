@@ -1693,6 +1693,94 @@ TEST_CASE("scene store: simulated GPU world matrices follow the hierarchy throug
     }
 }
 
+namespace {
+
+// The translation the simulated GPU holds for `e`.
+glm::vec3 gpuPosition(const Sim& sim, const SceneStore& s, EntityID e) {
+    return glm::vec3(toMat(sim.inst[s.slotOf(e)].modelMatrix)[3]);
+}
+
+// One engine frame seen by the simulated GPU: deltas applied, matrices computed.
+void gpuFrame(World& w, Sim& sim) {
+    w.sync();
+    const Sim::Result r = sim.step(w.store, w.ecs, w.all);
+    CHECK(r.bytesOk);
+    CHECK(r.worldOk);
+    CHECK(w.verify().empty());
+    w.ecs.endFrame();
+}
+
+// A transform at `pos` without rotation or scale: at the origin it is the identity, the value a GPU-computed slot has in the mirror.
+void placeAt(World& w, EntityID e, glm::vec3 pos) { w.ecs.getComponent<TransformComponent>(e) = World::xform(pos); }
+
+} // namespace
+
+// The transitions below run at the origin (the identity) and, as a control, away from it.
+TEST_CASE("rf.13.motion_to_root") {
+    for (const glm::vec3 at : {glm::vec3(0), glm::vec3(2, 0, 0)}) {
+        CAPTURE(at.x);
+        World w;
+        Sim sim;
+        const EntityID m = w.add(0);
+        placeAt(w, m, at);
+        w.addMotion(m);
+        gpuFrame(w, sim);
+        w.ecs.getArray<MotionComponent>().remove(m);
+        gpuFrame(w, sim);
+        CHECK(w.store.stats().instanceRecords == 1);
+        CHECK(gpuPosition(sim, w.store, m) == at);
+    }
+}
+
+TEST_CASE("rf.13.child_to_root") {
+    for (const glm::vec3 at : {glm::vec3(0), glm::vec3(2, 0, 0)}) {
+        CAPTURE(at.x);
+        World w;
+        Sim sim;
+        const EntityID parent = w.add(0);
+        placeAt(w, parent, glm::vec3(3, 4, 5));
+        const EntityID child = w.child(parent, 0, glm::vec3(0));
+        placeAt(w, child, at);
+        gpuFrame(w, sim);
+        w.ecs.getArray<HierarchyComponent>().remove(child);
+        gpuFrame(w, sim);
+        CHECK(w.store.stats().instanceRecords == 1);
+        CHECK(gpuPosition(sim, w.store, child) == at);
+    }
+}
+
+TEST_CASE("rf.13.subtree") {
+    for (const glm::vec3 at : {glm::vec3(0), glm::vec3(2, 0, 0)}) {
+        CAPTURE(at.x);
+        World w;
+        Sim sim;
+        // The motion goes away from the top: the nodes below do not change, only the root's new matrix can reach them.
+        const EntityID top = w.add(0);
+        placeAt(w, top, at);
+        w.addMotion(top);
+        const EntityID child = w.child(top, 0, glm::vec3(0));
+        placeAt(w, child, glm::vec3(1, 0, 0));
+        const EntityID grandchild = w.child(child, 0, glm::vec3(0));
+        placeAt(w, grandchild, glm::vec3(0, 1, 0));
+        gpuFrame(w, sim);
+        w.ecs.getArray<MotionComponent>().remove(top);
+        gpuFrame(w, sim);
+        CHECK(gpuPosition(sim, w.store, grandchild) == at + glm::vec3(1, 1, 0));
+    }
+}
+
+TEST_CASE("rf.13.static_is_free") {
+    World w;
+    const EntityID atOrigin = w.add(0);
+    placeAt(w, atOrigin, glm::vec3(0));
+    const EntityID away = w.add(0, glm::vec3(2, 0, 0));
+    w.frame();
+    for (const EntityID e : {atOrigin, away}) w.ecs.markChanged<TransformComponent>(e);
+    w.sync();
+    CHECK(w.store.stats().instanceRecords == 0);
+    CHECK_FALSE(w.store.stats().fullInstances);
+}
+
 TEST_CASE("scene store: a whole-mirror upload without a full instance copy recomputes the children of static roots (F16 closure "
           "OIT5 sixth review item 2)") {
     for (const bool useWholeRoots : {true, false}) {
