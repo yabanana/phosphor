@@ -478,10 +478,15 @@ TEST_CASE("F16 38b2: the guides kernel is served by the decal module in every sc
 
 namespace {
 
+DecalClassNoMarkerFacts factsOf(const LaunchOptions& o) {
+    return {.visibility = o.visibility, .decals = o.decals, .tileResolve = o.tileResolve, .adaptiveShading = o.adaptiveShading,
+            .graphScenario = o.graphScenario.has_value(), .materialBinning = o.materialBinning};
+}
+
 // The message of the refusal, or an empty string when `value` is accepted.
 std::string refusal(const char* value, const LaunchOptions& options) {
     try {
-        (void)decalClassNoMarker(value, options);
+        (void)decalClassNoMarker(value, factsOf(options));
     } catch (const std::invalid_argument& e) {
         return e.what();
     }
@@ -519,13 +524,13 @@ TEST_CASE("F16 38b2: decalClassNoMarker accepts only 1, only where the decal mod
     flips[5].materialBinning = false;
 
     // Unset: false everywhere.
-    CHECK_FALSE(decalClassNoMarker(nullptr, ok));
-    CHECK_FALSE(decalClassNoMarker("", ok));
+    CHECK_FALSE(decalClassNoMarker(nullptr, factsOf(ok)));
+    CHECK_FALSE(decalClassNoMarker("", factsOf(ok)));
     for (const LaunchOptions& f : flips) {
-        CHECK_FALSE(decalClassNoMarker(nullptr, f));
-        CHECK_FALSE(decalClassNoMarker("", f));
+        CHECK_FALSE(decalClassNoMarker(nullptr, factsOf(f)));
+        CHECK_FALSE(decalClassNoMarker("", factsOf(f)));
     }
-    CHECK(decalClassNoMarker("1", ok));
+    CHECK(decalClassNoMarker("1", factsOf(ok)));
 
     // Refused values.
     for (const char* value : {"0", "yes"}) {

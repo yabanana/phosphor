@@ -10,10 +10,8 @@
 
 namespace phosphor {
 
-struct LaunchOptions;
-
 /// Whether the frame requests the guides kernel with DECALS: there is one and `--debug-decals-corrupt after-guides` is off.
-[[nodiscard]] bool decalGuidesRequested(bool guidesKernel, const LaunchOptions& options);
+[[nodiscard]] bool decalGuidesRequested(bool guidesKernel, u32 debugDecalsCorrupt);
 
 /// The resolve is final, and the guides handles too when requested.
 [[nodiscard]] bool decalSitesReady(bool requestGuides, bool resolveFinal, bool guidesFinal);
@@ -59,9 +57,15 @@ struct DecalTwinRequests {
 /// The test-only control of the binning comparison (the legacy classes are served without DECALS on a decorated frame).
 inline constexpr char kDecalClassNoMarkerDiagnostic[] = "PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER";
 
+/// What decides whether that control can act.
+struct DecalClassNoMarkerFacts {
+    bool visibility = false, decals = false, tileResolve = false, adaptiveShading = false, graphScenario = false,
+         materialBinning = false;
+};
+
 /// `value` is the environment variable (nullptr or empty = unset): unset -> false, "1" -> true, any other value or "1" where it cannot act
 /// throws std::invalid_argument (as the 38a guide-capture control).
-[[nodiscard]] bool decalClassNoMarker(const char* value, const LaunchOptions& options);
+[[nodiscard]] bool decalClassNoMarker(const char* value, const DecalClassNoMarkerFacts& facts);
 
 /// F16 ticket 38c (directive R27): the fragment of the DI receiver pipeline (DirectLightingPasses slot 201) for a served mask:
 /// forward_di_receiver_fs for the decal-only mask FEATURE_UNION_DECALS (a scene without features reserves no lobe guide buffer 11), else

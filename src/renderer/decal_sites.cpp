@@ -1,9 +1,8 @@
 #include "renderer/decal_sites.h"
 
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "pipeline/material_classes.generated.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_modes.h"
 #include "renderer/union_owner_readiness.h"
 #include "renderer/visibility_layout.h"
 
@@ -13,8 +12,8 @@
 
 namespace phosphor {
 
-bool decalGuidesRequested(bool guidesKernel, const LaunchOptions& options) {
-    return guidesKernel && options.debugDecalsCorrupt != DECAL_CORRUPT_AFTER_GUIDES;
+bool decalGuidesRequested(bool guidesKernel, u32 debugDecalsCorrupt) {
+    return guidesKernel && debugDecalsCorrupt != DECAL_CORRUPT_AFTER_GUIDES;
 }
 
 bool decalSitesReady(bool requestGuides, bool resolveFinal, bool guidesFinal) { return resolveFinal && (!requestGuides || guidesFinal); }
@@ -61,15 +60,15 @@ pipe::PipelineDesc decalResolveBase(const DecalTwinRequest& request, bool lighti
     return d;
 }
 
-bool decalClassNoMarker(const char* value, const LaunchOptions& options) {
+bool decalClassNoMarker(const char* value, const DecalClassNoMarkerFacts& facts) {
     if (value == nullptr || *value == '\0') return false;
     const std::string_view text(value);
     if (text != "1")
         throw std::invalid_argument(std::string("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER must be 1 (got '") + value + "')");
-    if (!options.visibility || !options.decals || options.tileResolve || options.adaptiveShading || options.graphScenario.has_value())
+    if (!facts.visibility || !facts.decals || facts.tileResolve || facts.adaptiveShading || facts.graphScenario)
         throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER=1 acts only where the decal module exists (--render-path visibility, "
                                     "--decals on, no --tile-resolve / --adaptive-shading / --graph-scenario)");
-    if (!options.materialBinning)
+    if (!facts.materialBinning)
         throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER=1 requires --material-binning on (it serves the legacy class "
                                     "pipelines without DECALS)");
     return true;

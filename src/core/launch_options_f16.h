@@ -12,18 +12,6 @@
 
 namespace phosphor {
 
-// Host-side indices of the debug kinds that ticket 02 has no constant for (never GPU constants: the consumers 39 / 40 map them to
-// 02's DECALS_DEBUG_* function-constant bits).  `--debug-decals-corrupt` in the order of the ticket's option table.
-inline constexpr u32 DECAL_CORRUPT_NONE             = 0;
-inline constexpr u32 DECAL_CORRUPT_MASK             = 1; // 37
-inline constexpr u32 DECAL_CORRUPT_AFTER_GUIDES     = 2; // 38b1
-inline constexpr u32 DECAL_CORRUPT_NO_OVERFLOW      = 3; // 38c
-inline constexpr u32 DECAL_CORRUPT_QUAD_DERIVATIVES = 4; // 39
-inline constexpr u32 DECAL_CORRUPT_NORMAL_LERP      = 5; // 40
-inline constexpr u32 DECAL_CORRUPT_EMISSION_GUIDE   = 6; // 40
-inline constexpr u32 DECAL_CORRUPT_ORDER            = 7; // 41
-inline constexpr u32 DECAL_CORRUPT_ATTACH           = 8; // 41
-inline constexpr u32 DECAL_CORRUPT_STALE            = 9; // 42
 // `--debug-opaque-depth-corrupt` (23b).
 inline constexpr u32 OPAQUE_DEPTH_CORRUPT_NONE          = 0;
 inline constexpr u32 OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH = 1;

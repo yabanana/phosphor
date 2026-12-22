@@ -138,7 +138,7 @@ struct ParticlePasses::Impl {
     bool                                                     graphSoft = false; // the particle draw of the graph under construction fades
     u64                                                      softVersion = 0;
 
-    Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity), orderMode(particleOrderMode(o)) {
+    Impl(MetalContext& c, PipelineCache& p, const LaunchOptions& o) : context(c), pipelines(p), requestedCapacity(o.particleCapacity), orderMode(particleOrderMode(o.particleSort)) {
         corruptOption = o.debugParticlesCorrupt;
         corrupt = particleStepCorrupt(corruptOption);
         if (o.debugParticles != 0) {

@@ -940,23 +940,23 @@ TEST_CASE("F16 33b M3: nothing drawn counts nothing") {
 
 namespace {
 bool orderModeBodyOk(const std::string& body) {
-    return body == "returno.particleSort?ParticleOrderMode::Sorted:ParticleOrderMode::Identity;";
+    return body == "returnparticleSort?ParticleOrderMode::Sorted:ParticleOrderMode::Identity;";
 }
 } // namespace
 
 TEST_CASE("F16 33b O1: particleOrderMode has no staging line") {
     const std::string code = codeOf("src/renderer/particle_order_reference.cpp");
-    const std::string body = bodyAfter(code, "ParticleOrderModeparticleOrderMode(constLaunchOptions&o){");
+    const std::string body = bodyAfter(code, "ParticleOrderModeparticleOrderMode(boolparticleSort){");
     REQUIRE_FALSE(body.empty());
     CHECK(orderModeBodyOk(body));
-    CHECK_FALSE(orderModeBodyOk("if(!o.particleSortGiven)returnParticleOrderMode::Sorted;" + body));
+    CHECK_FALSE(orderModeBodyOk("if(!particleSortGiven)returnParticleOrderMode::Sorted;" + body));
     LaunchOptions options;
     std::string   error;
     REQUIRE_MESSAGE(parseArgs(finish(rigBase("particles-pool", "600", "0", "600", false), {}), options, error), error);
-    CHECK(particleOrderMode(options) == ParticleOrderMode::Sorted);
+    CHECK(particleOrderMode(options.particleSort) == ParticleOrderMode::Sorted);
     LaunchOptions off;
     REQUIRE_MESSAGE(parseArgs(finish(rigBase("particles-pool", "600", "0", "600", false), {"--particle-sort", "off"}), off, error), error);
-    CHECK(particleOrderMode(off) == ParticleOrderMode::Identity);
+    CHECK(particleOrderMode(off.particleSort) == ParticleOrderMode::Identity);
 }
 
 TEST_CASE("F16 33b O2: the particle passes have no side effect") {

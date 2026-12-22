@@ -100,10 +100,10 @@ TEST_CASE("F16 38b1: the decal module takes no other kernel") {
 TEST_CASE("rf.54.sites") {
     LaunchOptions plain, afterGuides;
     afterGuides.debugDecalsCorrupt = DECAL_CORRUPT_AFTER_GUIDES;
-    CHECK(decalGuidesRequested(true, plain));
-    CHECK_FALSE(decalGuidesRequested(false, plain));
-    CHECK_FALSE(decalGuidesRequested(true, afterGuides));
-    CHECK_FALSE(decalGuidesRequested(false, afterGuides));
+    CHECK(decalGuidesRequested(true, plain.debugDecalsCorrupt));
+    CHECK_FALSE(decalGuidesRequested(false, plain.debugDecalsCorrupt));
+    CHECK_FALSE(decalGuidesRequested(true, afterGuides.debugDecalsCorrupt));
+    CHECK_FALSE(decalGuidesRequested(false, afterGuides.debugDecalsCorrupt));
 
     CHECK(decalSitesReady(false, true, false));
     CHECK(decalSitesReady(false, true, true));
