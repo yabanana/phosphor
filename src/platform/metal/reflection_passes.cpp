@@ -243,7 +243,7 @@ struct ReflectionPasses::Impl {
         // Tagged physical fixture: no local probe/SSR geometry, only the
         // constant infinite incident radiance specified above.
         if(options.reflectionScene=="specular-environment"||(!options.materialScene.empty()&&options.reflectionProbePath.empty()))params.flags=0; // F15.1 (ticket 10): an explicit cooked probe is honoured in a material scene
-        if(rtReflection)params.flags|=REFLECTION_ENABLE_RT;if(gi&&options.gi!=GiMode::Off)params.flags|=REFLECTION_ENABLE_GI|REFLECTION_ENABLE_CACHE;
+        if(rtReflection)params.flags|=REFLECTION_ENABLE_RT;if(gi)params.flags|=reflectionGiFlags(options.gi);
         if(options.reflectionSamples==1)params.flags|=REFLECTION_SINGLE_SAMPLE;
         params.flags|=(options.reflectionBounces&REFLECTION_BOUNCE_MASK)<<REFLECTION_BOUNCE_SHIFT;
         if(options.debugGlassTintCameraOnly)params.flags|=REFLECTION_DEBUG_TINT_CAMERA_ONLY; // F15 closure ticket 13: negative control of the tint rule
