@@ -655,7 +655,7 @@ kernel void shadow_sun_rt_lite(instance_acceleration_structure as [[buffer(0)]],
     shadowSunRt<RtPayloadLite>(as,p,surfaces,instances,ift,counters,mask,pixel);
 }
 
-// F15 ticket 24: one body, two kernels.  `shadow_temporal` keeps the 64-byte GPUShadowHistory with the temporal mean of the RGB transmittance
+// One body, two kernels.  `shadow_temporal` keeps the 64-byte GPUShadowHistory with the temporal mean of the RGB transmittance
 // (scenes with transmissive materials); `shadow_temporal_scalar` keeps the 48-byte GPUShadowHistoryScalar and treats the raw mask as the grey
 // scalar it is without glass: for grey input every channel of the RGB record equals the visibility bit for bit (same input, same recurrence),
 // so both write the same mask.

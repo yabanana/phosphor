@@ -904,8 +904,8 @@ struct GPUShadowHistory {
     float transmittance[3], pad;          // F15.1 (ticket 14): the temporal mean of the RGB transmittance (= visibility on each channel without glass)
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUShadowHistory) == 64, "GPUShadowHistory layout");
-// The history of a scene without transmissive materials: the first 48 bytes of GPUShadowHistory, in the same buffers.  The
-// RGB stride was measured 0.06 ms slower in `shadow_temporal` on Sponza (docs/opt-log.md).
+// The history of a scene without transmissive materials: the first 48 bytes of GPUShadowHistory, in the same buffers.  A
+// scene without glass does not pay the wider stride in `shadow_temporal` (docs/opt-log.md).
 struct GPUShadowHistoryScalar {
     float position[3], visibility;
     float geometricNormal[3], secondMoment;
