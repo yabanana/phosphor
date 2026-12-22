@@ -13,6 +13,7 @@
 #include "core/log_pacing.h"
 #include "core/timer.h"
 #include "diagnostics/frame_stats.h"
+#include "diagnostics/self_check.h"
 #include "imgui/imgui_renderer.h"
 #include "core/profile.h"
 #include "platform/metal/frame_capture.h"
@@ -1258,6 +1259,25 @@ void Engine::finishBenchmark() {
         std::printf("MESHLETS checks %u | failures %u | %s\n", meshletChecks_, meshletFailures_,
                     meshletFailures_ == 0 ? "PASS" : "FAIL");
     }
+    const auto requireSelfCheck = [this](std::string_view name, bool requested, u64 performed) {
+        const std::string line = selfCheckMissingLine(name, requested, performed);
+        if (line.empty()) return;
+        std::printf("%s\n", line.c_str());
+        exitCode_ = 1;
+    };
+    // These corruptions act only in the frames of their check: asking for one asks for the check.
+    requireSelfCheck("gpu-scene", options_.debugGpuScene > 0 || options_.debugGpuSceneCorrupt != SceneCorruption::None,
+                     gpuSceneChecks_);
+    requireSelfCheck("meshlets",
+                     options_.debugMeshlets > 0 || options_.debugMeshletsCorrupt == MeshletCorruption::Id ||
+                         options_.debugMeshletsCorrupt == MeshletCorruption::Depth,
+                     meshletChecks_);
+    requireSelfCheck("rt", options_.debugRt > 0, rtChecks_);
+    requireSelfCheck("lighting", options_.debugLighting > 0, lightingChecks_);
+    requireSelfCheck("visibility", options_.debugVisibility, visibility_ ? visibility_->checkCount() : 0);
+    requireSelfCheck("lobe-guide", options_.debugLobeGuide > 0, lobeGuideChecks_);
+    requireSelfCheck("particles", options_.debugParticles > 0, particles_ ? particles_->checks() : 0);
+    requireSelfCheck("decals", options_.debugDecals > 0, decals_ ? decals_->totals().checks : 0);
     if (!trace_.switches().empty() || !options_.frameTracePath.empty()) {
         std::printf("%s\n", formatHitchReport(analyzeHitches(trace_)).c_str());
     }
@@ -2282,6 +2302,7 @@ bool Engine::frame(float dt) {
         // F15.1 (ticket 06): the guide and the DI surfaces of this frame against their CPU reconstruction.
         PH_ZONE("Lobe guide check");
         context_->waitIdle();
+        ++lobeGuideChecks_;
         if (!directLighting_->checkLobeGuide(frame.slot, *store_)) exitCode_ = 1;
     }
     if (rtCheckFrame && !checkRayTracing(frame.slot)) exitCode_ = 1;

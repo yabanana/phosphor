@@ -25,9 +25,9 @@ import f16_particle_check as backend  # noqa: E402
 BASE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt off --shadows off "
         "--lighting legacy --gi off --reflections off --ao off --lighting-denoise off --post --upscaler native --resolution 1280x720 "
         "--frames {frames} --warmup {warmup} --fixed-timestep --no-ui --no-vsync --no-gpu-timing --pipeline-sync --transparency on "
-        "--particle-capacity 4096 --debug-particles {interval} --debug-particles-dump {dump}")
+        "--particle-capacity 4096")
 POOL_ROW = ("particles-pool", 600, 0, 600)
-RIG_LITERALS = {  # rig: (scene, frames, warmup, interval, tokens appended after the dump option)
+RIG_LITERALS = {  # rig: (scene, frames, warmup, interval, tokens appended after the check options)
     "pool": (*POOL_ROW, ""),
     "late": ("particles-pool-late", 472, 128, 600, ""),
     "pause": ("particles-pool/pause=1", 630, 0, 1, ""),
@@ -36,7 +36,7 @@ RIG_LITERALS = {  # rig: (scene, frames, warmup, interval, tokens appended after
     "rt": (*POOL_ROW, ""),  # `--rt on` replaces the fixture's value in place
     "async": (*POOL_ROW, " --debug-async-compute"),
     "transients": (*POOL_ROW, " --debug-graph-transients"),
-    "no-emitter": ("particles-budget/bg=1", 8, 0, 4, ""),
+    "no-emitter": ("particles-budget/bg=1", 8, 0, None, ""),
 }
 CLI_SCENES = {"pool": "particles-pool", "late": "particles-pool-late", "pause": "particles-pool", "overflow": "particles-pool",
               "apple9": "particles-pool", "rt": "particles-pool", "async": "particles-pool", "transients": "particles-pool"}
@@ -215,7 +215,9 @@ class ParticleCheck(unittest.TestCase):
 
     def expected_command(self, rig, control=None):
         scene, frames, warmup, interval, tail = RIG_LITERALS[rig]
-        line = BASE.format(scene=scene, frames=frames, warmup=warmup, interval=interval, dump=self.outdir / "dump")
+        line = BASE.format(scene=scene, frames=frames, warmup=warmup)
+        if interval:
+            line += f" --debug-particles {interval} --debug-particles-dump {self.outdir / 'dump'}"
         if rig == "rt":
             line = line.replace("--rt off", "--rt on")
         line += tail
@@ -343,11 +345,6 @@ class ParticleCheck(unittest.TestCase):
         scenario.log_lines = [check_line(3, 4)]
         scenario.summary_line = "PARTICLES checks 1 | failures 0 | PASS\n"
         scenario.report["particles"].update({"checks": 1, "steps_total": 4})
-        self.assert_verdict(self.run_case(scenario, cli=False), 1)
-
-    def test_no_emitter_with_a_dump_fails(self):
-        scenario = Scenario("no-emitter")
-        scenario.dump = {"pool-3.bin": b""}
         self.assert_verdict(self.run_case(scenario, cli=False), 1)
 
     # --- verdicts: gate failed ---------------------------------------------------------------------------------------------
