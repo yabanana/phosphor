@@ -320,6 +320,50 @@ TEST_CASE("F16.3 particleSpawn: a newborn is age 0, unflagged, tagged with slot 
     CHECK(std::memcmp(&p, &q, sizeof(p)) == 0);
 }
 
+// The hash pins the bits of the birth values: the sampler and the position rows are shared by particleSpawn and
+// particleSpawnPosition, so comparing the two cannot see a change common to both.
+TEST_CASE("rf.86.spawn-bits") {
+    u32 hash = 2166136261u;
+    const auto mix = [&hash](const void* data, size_t words) {
+        for (size_t i = 0; i < words; ++i) {
+            u32 word = 0;
+            std::memcpy(&word, static_cast<const char*>(data) + 4 * i, 4);
+            for (u32 byte = 0; byte < 4; ++byte) hash = (hash ^ ((word >> (8 * byte)) & 0xffu)) * 16777619u;
+        }
+    };
+    const float localToWorld[16] = {0.36f, 0.48f, -0.8f, 0, -0.8f, 0.6f, 0, 0, 0.48f, 0.64f, 0.6f, 0, 10.1f, -3.3f, 0.7f, 1};
+    for (u32 shape = 0; shape < 4; ++shape) {
+        for (const u32 seed : {77u, 1234u, 0u, 0xffffffffu}) {
+            GPUEmitter e{};
+            std::memcpy(e.localToWorld, localToWorld, sizeof(localToWorld));
+            e.shape          = shape;
+            e.seed           = seed;
+            e.generation     = 3;
+            e.shapeExtent[0] = 1.5f;
+            e.shapeExtent[1] = 0.25f;
+            e.shapeExtent[2] = 3.0f;
+            e.velocity[0]    = 0.3f;
+            e.velocity[1]    = -0.2f;
+            e.velocity[2]    = 4.0f;
+            e.speedJitter    = 0.3f;
+            e.sinSpread      = 0.4f;
+            e.lifetimeMin    = 1.0f;
+            e.lifetimeMax    = 2.5f;
+            e.sizeStart      = 0.1f;
+            e.sizeJitter     = 0.2f;
+            for (u32 birth = 0; birth < 4096; ++birth) {
+                GPUParticle p{};
+                particleSpawn(e, 5, birth, p);
+                mix(&p, sizeof(p) / 4);
+                float position[3];
+                particleSpawnPosition(e, seed ^ 9u, birth, position);
+                mix(position, 3);
+            }
+        }
+    }
+    CHECK(hash == 0x77dee69du);
+}
+
 TEST_CASE("F16.3 particleIntegrate: semi-implicit Euler with drag, orphan kill and death") {
     GPUEmitter e = baseEmitter();
     e.gravityScale = 1.0f;
