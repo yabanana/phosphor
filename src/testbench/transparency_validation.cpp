@@ -1314,16 +1314,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
 
     if (s.paneRoom) return setupPaneRoom(rig);
     if (!s.fog.empty()) return setupFog(rig);
-    if (s.pyramidChecker) {
-        // Ticket 23's rig: 24 x 16 unlit opaque cells at z = -3, colour 2.0 when column + row is even, else 1.0 (06's description route).
-        const u32 bright = addLibraryMaterial(scene, "pyr-checker-bright", glm::vec3(PyramidBright), 1.0f, false, false);
-        const u32 dim    = addLibraryMaterial(scene, "pyr-checker-dim", glm::vec3(PyramidDim), 1.0f, false, false);
-        for (int row = 0; row < PyramidRows; ++row)
-            for (int column = 0; column < PyramidColumns; ++column)
-                backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
-                                             glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
-        return;
-    }
+    if (s.pyramidChecker) return setupPyramid(rig);
     if (!s.route.empty()) {
         // F16 ticket 24: the route rigs.  The backdrop is ticket 23's cells (its own two materials); then the pane (the unit quad, mesh_), the
         // slab (a cube scaled to RouteSlabDepth) and the sphere, each with its own library material (route-toggle: the pane is an entity
@@ -2338,6 +2329,17 @@ void TransparencyValidation::setupFog(const RigScene& rig) {
         std::vector<EntityID>& list = s.fogOpaque ? backdrop_ : blended_;
         list.push_back(rig.instance({0.0f, FogPane400Y, FogPane400Z}, identity, {FogPane400Width, FogPane400Height, 1.0f}, pane));
     }
+}
+
+void TransparencyValidation::setupPyramid(const RigScene& rig) {
+    GpuScene& scene = rig.scene;
+    // Ticket 23's rig: 24 x 16 unlit opaque cells at z = -3, colour 2.0 when column + row is even, else 1.0 (06's description route).
+    const u32 bright = addLibraryMaterial(scene, "pyr-checker-bright", glm::vec3(PyramidBright), 1.0f, false, false);
+    const u32 dim    = addLibraryMaterial(scene, "pyr-checker-dim", glm::vec3(PyramidDim), 1.0f, false, false);
+    for (int row = 0; row < PyramidRows; ++row)
+        for (int column = 0; column < PyramidColumns; ++column)
+            backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                                         glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
 }
 
 void TransparencyValidation::update(float, ECS& ecs) {
