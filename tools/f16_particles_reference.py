@@ -33,11 +33,13 @@ import json
 import math
 import os
 import pathlib
-import re
 import struct
 import sys
 
 import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import pfm  # noqa: E402
 
 PARTICLE_BYTES = 48
 EMITTER_WORDS = 52
@@ -87,31 +89,19 @@ class ReferenceRefused(ValueError):
 
 # --- readers ------------------------------------------------------------------------------------------------------------------
 def read_pfm(path):
-    """float32 (H, W, 3), top row first (the file stores the bottom row first); little-endian scale -1.0 only."""
-    raw = pathlib.Path(path).read_bytes()
-    match = re.match(rb"(P[Ff])\s+(\d+)\s+(\d+)\s+(\S+)\s", raw)
-    if not match or match.group(1) != b"PF":
-        raise ReferenceRefused(f"{path}: not a colour PFM")
+    """float32 (H, W, 3), top row first."""
     try:
-        scale = float(match.group(4))
-    except ValueError:
-        scale = 0.0
-    if scale != -1.0:
-        raise ReferenceRefused(f"{path}: PFM scale {match.group(4).decode()!r}, only little-endian -1.0 is read")
-    width, height = int(match.group(2)), int(match.group(3))
-    data = raw[match.end():]
-    if len(data) != width * height * 12:
-        raise ReferenceRefused(f"{path}: PFM payload is {len(data)} bytes, expected {width * height * 12}")
-    image = np.frombuffer(data, dtype="<f4").reshape(height, width, 3)
-    return np.ascontiguousarray(image[::-1]).astype(np.float32)
+        width, height, values = pfm.read(path)
+    except ValueError as exc:
+        raise ReferenceRefused(str(exc)) from exc
+    return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3)
 
 
 def write_pfm(path, image):
     image = np.asarray(image, dtype=np.float32)
     if image.ndim != 3 or image.shape[2] != 3:
         raise ReferenceRefused("a PFM image is (H, W, 3)")
-    header = b"PF\n%d %d\n-1.0\n" % (image.shape[1], image.shape[0])
-    pathlib.Path(path).write_bytes(header + np.ascontiguousarray(image[::-1], dtype="<f4").tobytes())
+    pfm.write(path, image.shape[1], image.shape[0], image)
 
 
 def read_camera(snapshot):
