@@ -20,7 +20,6 @@
 #include "renderer/transform_math.h"
 #include "rendergraph/pass_context.h"
 #include <glm/gtc/type_ptr.hpp>
-#include <bit>
 #include <array>
 #include "pipeline/forward_variants.h"
 #include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
@@ -97,7 +96,7 @@ struct ShadowPasses::Impl {
     u64 capacity=0, casterCapacity=0, graphVersion=1, casterRevision=1, materialRevision=1, lightRevision=1;
     struct Signal {u64 scene,casters,materials,light,geometry;u32 tapRule;bool operator==(const Signal&)const=default;}; // F16.46: tapRule = shadowTapRuleKey of the frame's flags
     Signal lastSignal{~u64{0},0,0,0,0,0};u64 signalEpoch=1;
-    u64 previousLightHash=0;
+    std::optional<std::array<u32,3>> previousSunKey;
     u32 cachedPipelineGeneration=0;
     u32 selectedSun=~0u;
     rg::BufferRef surfaceRef{},flagsRef{},counterRef{},previousRef{},nextRef{},poseRef{};
@@ -368,10 +367,8 @@ struct ShadowPasses::Impl {
         if(cachedPipelineGeneration!=pipelines.generation()) {
             cachedPipelineGeneration=pipelines.generation();++materialRevision; // alpha shader hot reload also invalidates static depth
         }
-        selectedSun=~0u;u64 hash=1469598103934665603ull;
-        for(u32 i=0;i<lights.size();++i)if(lights[i].type==LIGHT_DIRECTIONAL){selectedSun=i;break;}
-        if(selectedSun!=~0u)for(u32 b:std::bit_cast<std::array<u32,sizeof(GPULight)/4>>(lights[selectedSun])){hash^=b;hash*=1099511628211ull;}
-        if(hash!=previousLightHash){++lightRevision;previousLightHash=hash;}
+        selectedSun=shadowSunIndex(lights);
+        if(const auto sunKey=shadowSunKey(lights);sunKey!=previousSunKey){++lightRevision;previousSunKey=sunKey;}
         // F16.46 (WP CSM review): the caster scan below sets hasFeatureCasters / hasTransmissive for THIS frame, so it runs before the history key is
         // formed (the tap rule of a flip frame is then in the key of that same frame).
         // F16 ticket 18b (ticket 22's readiness set): on the cascaded path the transmittance-map pipelines are requested as soon as instances

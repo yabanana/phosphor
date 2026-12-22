@@ -45,9 +45,10 @@ ONE uniform solar-solid-angle ray per valid pixel, then temporal moments and
 bounded spatial filtering. Histories are per view AND signal/light; ring
 buffer slots do not identify a history. Without previous object transforms,
 world-point reprojection rejects moved surfaces instead of claiming motion
-reuse. Light/caster/material changes invalidate history through revisions.
+reuse. Sun direction, caster and material changes invalidate history through
+revisions.
 
-Static cache reuse must match light, caster, alpha-material and projection
+Static cache reuse must match sun direction, caster, alpha-material and projection
 revisions. Updates are bounded; stale/missing entries use current dynamic
 CSM, never their old texels. Graph ordering waits for the entry's last writer
 and reader before reuse/overwrite. F10.3 visibility joins F11.1; F13 provides
@@ -113,8 +114,8 @@ every frame resamples the history bilinearly, fractional camera motion widens a
 shadow edge, to a sigma of about 2 pixels at 16 samples. The 3×3 spatial filter
 weighs its neighbours by the same plane distance, reads temporal output and does
 not write its result into temporal history. This avoids recursively expanding
-blur of its own. Camera cuts, resize, light
-change, alpha revision and scene switch clear HISTORY_VALID through a separate
+blur of its own. Camera cuts, resize, a change
+of sun direction, alpha revision and scene switch clear HISTORY_VALID through a separate
 HistoryRegistry for the shadow signal; histories cannot alias while GPU
 readers remain active. Without previous object poses, a receiver that moves off
 its own plane rejects reuse; full motion reuse is a later extension.
@@ -141,7 +142,7 @@ the selected CLI technique and owns all GPU allocations/pipelines/pass access.
 
 `shadowDirtyTiles(cascade,bounds)` returns an 8×8 u64 dirty mask. Union OLD and
 NEW caster bounds. Material changes invalidate every affected caster region;
-light changes invalidate its entries. The caller expands dirty bounds by the
+a change of sun direction invalidates its entries. The caller expands dirty bounds by the
 maximum PCSS filter footprint, in addition to the function's one-texel guard.
 Each key is `(view,light,cascade,tile)`; each revision is
 `(light,caster,material,projection)`. Projection revision includes the actual

@@ -1,6 +1,8 @@
 #pragma once
 #include "renderer/gpu_types.h"
 #include <array>
+#include <bit>
+#include <optional>
 #include <span>
 #include <vector>
 #include <glm/glm.hpp>
@@ -31,6 +33,18 @@ struct ShadowCamera {
 struct ShadowBounds { glm::vec3 minimum{0.0f}, maximum{0.0f}; };
 void validateShadowSettings(const ShadowSettings& settings);
 std::array<float, 5> shadowCascadeSplits(float nearPlane, float farPlane, float lambda);
+// The first directional light casts the sun shadows; ~0u without one.
+inline u32 shadowSunIndex(std::span<const GPULight> lights) {
+    for (u32 i = 0; i < lights.size(); ++i)
+        if (lights[i].type == LIGHT_DIRECTIONAL) return i;
+    return ~0u;
+}
+// Sun visibility depends on the direction alone: the key of its histories and static tiles.
+inline std::optional<std::array<u32, 3>> shadowSunKey(std::span<const GPULight> lights) {
+    const u32 sun = shadowSunIndex(lights);
+    if (sun == ~0u) return std::nullopt;
+    return std::bit_cast<std::array<u32, 3>>(lights[sun].direction);
+}
 // A nonempty casterBounds span must conservatively contain ALL scene casters,
 // including off-camera instances and evaluated hierarchy/motion poses. An empty
 // span selects casterReach fallback (also harmless for a scene with no casters).
