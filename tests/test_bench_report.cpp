@@ -31,7 +31,7 @@ TEST_CASE("bench report line: scene part is appended only when present") {
           " | scene on 1000000 inst 24 buckets visible 350000 upload 4096 B cpu-cmds 3");
 }
 
-TEST_CASE("RF 47: finite values keep their text") {
+TEST_CASE("bench report: finite values keep their text") {
     BenchReport r;
     r.fps = 59.94f;
     r.frameMs = {16.684f, 0.1f, 16.5f, 33.0f, 40.0f, 20.25f};
@@ -142,7 +142,7 @@ TEST_CASE("F9 bench report emits all typed RT evidence only when present") {
     CHECK_FALSE(nlohmann::json::parse(reportToJson(report)).contains("rt"));
 }
 
-TEST_CASE("F9 RT report keeps JSON valid for non-finite diagnostic samples") {
+TEST_CASE("F9 RT report writes null for a diagnostic sample that is not finite") {
     BenchReport report;
     auto& rt = report.rt;
     rt.present = true;
@@ -153,13 +153,30 @@ TEST_CASE("F9 RT report keeps JSON valid for non-finite diagnostic samples") {
     rt.proxyAcnePct = std::numeric_limits<float>::infinity();
     rt.tlasUpdateMs.mean = std::numeric_limits<float>::infinity();
     rt.probeMs.max = std::numeric_limits<float>::quiet_NaN();
-    rt.probeNsPerRay.p99 = std::numeric_limits<float>::infinity();
+    rt.probeNsPerRay.p99 = -std::numeric_limits<float>::infinity();
     const auto object = nlohmann::json::parse(reportToJson(report)).at("rt");
     for (const char* key : {"blas_build_ms", "proxy_shadow_error_pct", "proxy_primary_error_pct", "proxy_dt95_cm", "proxy_acne_pct"})
-        CHECK(object.at(key) == 0);
-    CHECK(object.at("tlas_update_ms").at("mean") == 0);
-    CHECK(object.at("probe_ms").at("max") == 0);
-    CHECK(object.at("probe_ns_per_ray").at("p99") == 0);
+        CHECK(object.at(key).is_null());
+    CHECK(object.at("tlas_update_ms").at("mean").is_null());
+    CHECK(object.at("probe_ms").at("max").is_null());
+    CHECK(object.at("probe_ns_per_ray").at("p99").is_null());
+}
+
+TEST_CASE("bench report: a rendering value or fps that is not finite is written as null") {
+    for (const float bad : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+                            -std::numeric_limits<float>::infinity()}) {
+        BenchReport report;
+        report.fps = bad;
+        report.rendering.present = true;
+        report.rendering.exposure = bad;
+        report.rendering.headroom = bad;
+        report.rendering.potentialHeadroom = bad;
+        report.rendering.mipBias = bad;
+        const auto document = nlohmann::json::parse(reportToJson(report));
+        CHECK(document.at("fps").is_null());
+        for (const char* key : {"exposure_last", "display_headroom_last", "display_potential_headroom", "mip_bias_last"})
+            CHECK(document.at("rendering").at(key).is_null());
+    }
 }
 
 TEST_CASE("F10-F12 report labels opt-in lighting and the denoise boundary") {
