@@ -58,6 +58,8 @@ The readiness of the pipelines behind a held BLEND edit is composed in one porta
 ## Removable
 One of two lists of conditions (about 25 lines).
 
+Left to the module pass: `RoutedGateInputs`, `RoutedGateTerm`, `RoutedGateComposition` and `composeRoutedGate` serve both gates; their names still say routed.
+
 ## Callers, dependencies, risks
 - Text pins that check the condition list in the three test files are replaced by the enumeration; those on `beginF16BlendSync` (`tests/test_blend_gate.cpp:1348-1355`) do not change.
 - Ticket 61 changes how an owner answers "ready"; ticket 79 changes who holds the delta. This ticket changes neither. 44 edits other functions of the same file: no order needed.

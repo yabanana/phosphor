@@ -1136,24 +1136,29 @@ bool engineHolds(const std::string& code) {
            countOf(code, "store_->setBlendGate(options_.visibility&&options_.transparency);") == 1;
 }
 
-const std::vector<std::string>& readinessAssignments() {
-    static const std::vector<std::string> assignments = {
-        "r.pass=transparency_->passGateReady();", // F16.46 (WP UNION) review round 3 (LIT): final, failed or usable (the frame: passReady)
-        "r.lit=transparency_->litReadyFor(featureUnion,bits);",
-        "r.kernels=mesh_->transparentKernelsReadyFor(bits);",
-        "r.overflowFallback=overflowControl||!visibility_||visibility_->transparentOverflowReadyFor(bits);",
-        "r.overflowReceivers=overflowControl||!shadows_||shadows_->transparentOverflowReadyFor(bits);",
-        "r.overflowMaterials=overflowControl||!directLighting_||directLighting_->transparentOverflowReadyFor(bits);",
-        "r.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();",
-        "r.coverageMap=!shadows_||(shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed());"};
-    return assignments;
-}
-
+// Engine::f16BlendGateOpen hands the composition the gate bits and the target union as both unions.
 bool gateOpenHolds(const std::string& body) {
-    return eachOnce(body, readinessAssignments()) &&
-           // F16.46 (WP UNION): and the union-keyed owners' term of the union it covers (f16UnionCover_).
+    return eachOnce(body, {"in.gateBits=transparentGateBits(facts);",
+                           "in.targetUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());in.currentUnion=in.targetUnion;",
+                           "in.blendForms=transparentGateNeedsBlendForms(facts);", "r=composeBlendGate(in).readiness;"}) &&
+           // And the union-keyed owners' term of the union it covers (f16UnionCover_).
            endsWith(body, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,"
                           "f16UnionCover_);");
+}
+
+// The one list of owners both gates wait for.
+bool composeHolds(const std::string& body) {
+    return eachOnce(body, {"returncomposeRoutedGate(in,[&](RoutedGateTermterm,u32featureUnion,u32listBits){",
+                           "in.overflowControl=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;",
+                           "in.noFullTwins=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_NO_FULL_TWINS;",
+                           "in.pass=transparency_->passGateReady();", // final, failed or usable (the frame: passReady)
+                           "in.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();",
+                           "in.coverageMap=!shadows_||(shadows_->coverageMapReady()&&shadows_->coverageMapPrewarmed());",
+                           "caseRoutedGateTerm::Lit:returntransparency_->litReadyFor(featureUnion,listBits);",
+                           "caseRoutedGateTerm::Kernels:returnmesh_->transparentKernelsReadyFor(listBits);",
+                           "caseRoutedGateTerm::OverflowFallback:return!visibility_||visibility_->transparentOverflowReadyFor(listBits);",
+                           "caseRoutedGateTerm::OverflowReceivers:return!shadows_||shadows_->transparentOverflowReadyFor(listBits);",
+                           "caseRoutedGateTerm::OverflowMaterials:return!directLighting_||directLighting_->transparentOverflowReadyFor(listBits);"});
 }
 
 const std::vector<std::string>& frameOrder() {
@@ -1288,9 +1293,13 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     // (b) the readiness composition.
     const std::string gateBody = bodyAfter(lane, "boolEngine::f16BlendGateOpen()const{");
     CHECK(gateOpenHolds(gateBody));
-    CHECK_FALSE(gateOpenHolds(damage(gateBody, "r.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();", "")));
-    CHECK_FALSE(gateOpenHolds(damage(gateBody, "coverageSunPrewarmed()", "coverageSunReady()")));
-    CHECK_FALSE(gateOpenHolds(damage(gateBody, "&&shadows_->coverageMapPrewarmed()", "")));
+    CHECK_FALSE(gateOpenHolds(damage(gateBody, "in.currentUnion=in.targetUnion;", "")));
+    const std::string composeBody = bodyAfter(lane, "RoutedGateCompositionEngine::composeBlendGate(RoutedGateInputsin)const{");
+    CHECK(composeHolds(composeBody));
+    CHECK_FALSE(composeHolds(damage(composeBody, "in.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();", "")));
+    CHECK_FALSE(composeHolds(damage(composeBody, "coverageSunPrewarmed()", "coverageSunReady()")));
+    CHECK_FALSE(composeHolds(damage(composeBody, "&&shadows_->coverageMapPrewarmed()", "")));
+    CHECK_FALSE(composeHolds(damage(composeBody, "u32featureUnion,u32listBits", "u32listBits,u32featureUnion")));
     // (c) prepareF16Transparency.
     const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
@@ -1988,11 +1997,10 @@ TEST_CASE("F16.46 (WP UNION) review round 3 (LIT): every BLEND-gate pipeline ter
                                         "boolShadowPasses::coverageMapPrewarmed()const{")));
     // The cascaded map's per-frame state (coverageMapReady, read only by the gate) reads the same rule.
     CHECK(countOf(shadow, "coverageMap=!coverageRequested||(pipelines.gateReady(transmitIndexed)&&pipelines.gateReady(transmitMesh));") == 1u);
-    CHECK(countOf(shadow, "coverageMapReady()") == 1u); // its definition; the engine's two gate terms are its only readers
+    CHECK(countOf(shadow, "coverageMapReady()") == 1u); // its definition; the engine's gate term is its only reader
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
-    CHECK(countOf(lane, "shadows_->coverageMapReady()") == 2u);
-    // Both halves' pass term and the routed half's depth-copy term.
-    CHECK(countOf(lane, "r.pass=transparency_->passGateReady();") == 1u);
+    CHECK(countOf(lane, "shadows_->coverageMapReady()") == 1u);
+    // The pass term of both gates and the routed half's depth-copy term.
     CHECK(countOf(lane, "in.pass=transparency_->passGateReady();") == 1u);
     CHECK(countOf(lane, "passReady()") == 0u);
     CHECK(countOf(lane, "depthCopy_->pipelinesGateReady()") == 1u);
@@ -2037,4 +2045,51 @@ TEST_CASE("F16.46 (WP UNION) review round 4 (R4-4): one source for the six trans
                              "return{kTCandCount_,kTCandScan_,kTCandWrite_,kTOrderPrefix_,kTOrderSort_,kTOrderWrite_};")));
     CHECK_FALSE(holds(damage(code, "if(!state||state->maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i))returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels",
                              "if(!state||state->maxTotalThreadsPerThreadgroup()<MESHLET_SCAN_GROUP)returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels")));
+}
+
+// The BLEND gate is composeRoutedGate with the current union equal to the target union.  The reference is the gate's rule spelled out:
+// every owner at the gate bits and, when a BLEND frame is reachable, at TRANSPARENCY_BLEND.
+TEST_CASE("rf.73.same-gate: the BLEND gate is the composition over one union, on every combination of its terms") {
+    constexpr u32 gateBits     = TRANSPARENCY_RASTER_TRANSPORT; // any value but TRANSPARENCY_BLEND
+    constexpr u32 featureUnion = 5u;
+    u32 differences = 0, open = 0;
+    for (u32 combination = 0; combination < (1u << 16); ++combination) {
+        // Bits 0-9: the five owners' answers at the gate bits and at TRANSPARENCY_BLEND; 10-12: the shared members; 13-15: inputs.
+        const auto bit = [combination](u32 i) { return ((combination >> i) & 1u) != 0u; };
+        const auto answer = [&](RoutedGateTerm term, bool blend) { return bit(2u * static_cast<u32>(term) + (blend ? 1u : 0u)); };
+        const bool blendForms = bit(13), overflowControl = bit(14), noFullTwins = bit(15);
+
+        const auto term = [&](RoutedGateTerm t, bool exempt) {
+            return answer(t, false) && (!blendForms || exempt || answer(t, true));
+        };
+        TransparencyReadiness reference;
+        reference.pass              = bit(10);
+        reference.lit               = term(RoutedGateTerm::Lit, false);
+        reference.kernels           = term(RoutedGateTerm::Kernels, false);
+        reference.overflowFallback  = overflowControl || term(RoutedGateTerm::OverflowFallback, noFullTwins);
+        reference.overflowReceivers = overflowControl || term(RoutedGateTerm::OverflowReceivers, false);
+        reference.overflowMaterials = overflowControl || term(RoutedGateTerm::OverflowMaterials, false);
+        reference.coverageSun       = bit(11);
+        reference.coverageMap       = bit(12);
+
+        RoutedGateInputs in;
+        in.gateBits        = gateBits;
+        in.targetUnion     = featureUnion;
+        in.currentUnion    = featureUnion;
+        in.blendForms      = blendForms;
+        in.overflowControl = overflowControl;
+        in.noFullTwins     = noFullTwins;
+        in.pass            = bit(10);
+        in.coverageSun     = bit(11);
+        in.coverageMap     = bit(12);
+        const RoutedGateComposition c = composeRoutedGate(in, [&](RoutedGateTerm t, u32 u, u32 listBits) {
+            return (t != RoutedGateTerm::Lit || u == featureUnion) && answer(t, listBits == TRANSPARENCY_BLEND);
+        });
+
+        if (transparencyReady(c.readiness) != transparencyReady(reference)) ++differences;
+        if (transparencyReady(reference)) ++open;
+    }
+    CHECK(differences == 0u);
+    CHECK(open > 0u);
+    CHECK(open < (1u << 16));
 }
