@@ -3,6 +3,7 @@
 #include "core/oit_order.h"
 #include "core/types.h"
 #include "renderer/gpu_types.h"
+#include "renderer/render_modes.h"
 
 #include <optional>
 #include <string>
@@ -14,54 +15,17 @@ namespace phosphor {
 // launch_options.cpp, which `--help` prints.  Arguments not starting with "--" are ignored: macOS may add its own
 // (e.g. -NSDocumentRevisionsDebugMode when launched from Xcode).
 
-/// F5.3 submission of the scene's draws (--gpu-driven).
-enum class GpuDrivenMode : u8 { Off, On };
-/// F5 self-check negative controls (--debug-gpu-scene-corrupt).
-enum class SceneCorruption : u8 { None, Delta, Plane, Command, Touch, Extension };
-
-/// F6 geometry submission and meshlet culling.
-enum class GeometryPath : u8 { Indexed, Mesh };
-enum class MeshletCull : u8 { Off, Frustum, TwoPhase };
-enum class HiZPath : u8 { Auto, Compute, Sampler };
-enum class MeshletCorruption : u8 { None, Id, Depth, Count, TCount, OCount }; // TCount (F16 ticket 03): the transparent list capacity forced to 0
-// OCount (F16 closure, OIT5 review R1): the transparent order ICB executes at most one command on a forced-overflow frame (the detection
-// control, guard = detection: GPUTransparentCounters::orderShortfall > 0 on every frame, no transparent instance drawn, the self-check fails)
-enum class MeshletDebugView : u8 { None, Meshlets, Cull, HiZ, RT };
-
-/// F16 (ticket 03): requested transport of transmissive materials (--transmission) and the OIT debug view (--oit-debug).
-enum class TransmissionTransport : u8 { Auto, Rt, Probes, Raster };
-enum class OitDebug : u8 { Off, Rows, Overflow };
 [[nodiscard]] const char* transmissionTransportName(TransmissionTransport transport);
 [[nodiscard]] const char* geometryPathName(GeometryPath path);
 [[nodiscard]] const char* meshletCullName(MeshletCull cull);
 [[nodiscard]] const char* hizPathName(HiZPath path);
 [[nodiscard]] const char* meshletDebugViewName(MeshletDebugView view);
-
-/// F9 ray-tracing diagnostics (available on indexed and mesh paths).
-enum class RtCorruption : u8 { None, Transform, Mask, Blas };
-enum class RtProbe : u8 { None, Primary, Shadow, AO, Diffuse };
-enum class RtProxyTransition : u8 { None, Mask, Emissive, Reassign, FullUpload };
 [[nodiscard]] const char* rtCorruptionName(RtCorruption corruption);
 [[nodiscard]] const char* rtProbeName(RtProbe probe);
-[[nodiscard]] const char* rtProxyTransitionName(RtProxyTransition transition);
-
-// F10-F12 experimental lighting paths. Defaults preserve the F9 baseline.
-enum class ShadowMode : u8 { Off, CSM, RT };
-enum class DirectLightingMode : u8 { Legacy, BruteForce, Clustered, ReSTIR };
-enum class GiMode : u8 { Off, DDGI, Cache, ReSTIR };
-enum class ReflectionMode : u8 { Off, SSR, RT, Probes };
-enum class AoMode : u8 { Off, GTAO, RTAO };
-enum class LightingDenoiseMode : u8 { Off, Custom, MetalFX };
 [[nodiscard]] const char* shadowModeName(ShadowMode);
 [[nodiscard]] const char* directLightingModeName(DirectLightingMode);
 [[nodiscard]] const char* giModeName(GiMode);
-
-/// OPT-1 graph compilation modes (--graph-opt).
-enum class GraphOptMode : u8 { Off, Greedy, Plan };
 [[nodiscard]] const char* graphOptModeName(GraphOptMode mode);
-
-/// F4.7 debug overlays.
-enum class OverlayMode : u8 { None, Overdraw, LightCount, TileCost, Timings };
 [[nodiscard]] const char* overlayName(OverlayMode mode);
 
 struct LaunchOptions {

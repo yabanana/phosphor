@@ -86,17 +86,6 @@ const char* rtProbeName(RtProbe probe) {
     return "none";
 }
 
-const char* rtProxyTransitionName(RtProxyTransition transition) {
-    switch (transition) {
-    case RtProxyTransition::None: return "none";
-    case RtProxyTransition::Mask: return "mask";
-    case RtProxyTransition::Emissive: return "emissive";
-    case RtProxyTransition::Reassign: return "reassign";
-    case RtProxyTransition::FullUpload: return "full-upload";
-    }
-    return "none";
-}
-
 const char* shadowModeName(ShadowMode m) {
     switch (m) { case ShadowMode::CSM: return "csm"; case ShadowMode::RT: return "rt"; default: return "off"; }
 }
