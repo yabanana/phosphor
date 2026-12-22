@@ -1,0 +1,1506 @@
+--bench	1
+--bench	8
+--bench	0
+--bench	9
+--bench	nan
+--bench	inf
+--bench	
+--bench
+--debug-mode	0
+--debug-mode	2
+--debug-mode	-1
+--debug-mode	3
+--debug-mode	nan
+--debug-mode	inf
+--debug-mode	
+--debug-mode
+--instances	1
+--instances	16777216
+--instances	0
+--instances	16777217
+--instances	nan
+--instances	inf
+--instances	
+--instances
+--scene-meshes	1
+--scene-meshes	1024
+--scene-meshes	0
+--scene-meshes	1025
+--scene-meshes	nan
+--scene-meshes	inf
+--scene-meshes	
+--scene-meshes
+--subsurface-samples	1
+--subsurface-samples	4096
+--subsurface-samples	0
+--subsurface-samples	4097
+--subsurface-samples	nan
+--subsurface-samples	inf
+--subsurface-samples	
+--subsurface-samples
+--subsurface-steps	1
+--subsurface-steps	4096
+--subsurface-steps	0
+--subsurface-steps	4097
+--subsurface-steps	nan
+--subsurface-steps	inf
+--subsurface-steps	
+--subsurface-steps
+--subsurface-history	1
+--subsurface-history	255
+--subsurface-history	0
+--subsurface-history	256
+--subsurface-history	nan
+--subsurface-history	inf
+--subsurface-history	
+--subsurface-history
+--debug-hiz-level	0
+--debug-hiz-level	15
+--debug-hiz-level	-1
+--debug-hiz-level	16
+--debug-hiz-level	nan
+--debug-hiz-level	inf
+--debug-hiz-level	
+--debug-hiz-level
+--meshlet-max-vertices	3
+--meshlet-max-vertices	128
+--meshlet-max-vertices	2
+--meshlet-max-vertices	129
+--meshlet-max-vertices	nan
+--meshlet-max-vertices	inf
+--meshlet-max-vertices	
+--meshlet-max-vertices
+--meshlet-max-triangles	1
+--meshlet-max-triangles	128
+--meshlet-max-triangles	0
+--meshlet-max-triangles	129
+--meshlet-max-triangles	nan
+--meshlet-max-triangles	inf
+--meshlet-max-triangles	
+--meshlet-max-triangles
+--capture-every	1
+--capture-every	4294967295
+--capture-every	0
+--capture-every	4294967296
+--capture-every	nan
+--capture-every	inf
+--capture-every	
+--capture-every
+--frames-in-flight	1
+--frames-in-flight	3
+--frames-in-flight	0
+--frames-in-flight	4
+--frames-in-flight	nan
+--frames-in-flight	inf
+--frames-in-flight	
+--frames-in-flight
+--debug-jitter-variant	0
+--debug-jitter-variant	3
+--debug-jitter-variant	-1
+--debug-jitter-variant	4
+--debug-jitter-variant	nan
+--debug-jitter-variant	inf
+--debug-jitter-variant	
+--debug-jitter-variant
+--debug-feedback-delay-ms	0
+--debug-feedback-delay-ms	1000
+--debug-feedback-delay-ms	-1
+--debug-feedback-delay-ms	1001
+--debug-feedback-delay-ms	nan
+--debug-feedback-delay-ms	inf
+--debug-feedback-delay-ms	
+--debug-feedback-delay-ms
+--reference-scale	1
+--reference-scale	8
+--reference-scale	0
+--reference-scale	9
+--reference-scale	nan
+--reference-scale	inf
+--reference-scale	
+--reference-scale
+--settled-reference	16
+--settled-reference	64
+--settled-reference	15
+--settled-reference	65
+--settled-reference	nan
+--settled-reference	inf
+--settled-reference	
+--settled-reference
+--metalfx-resize-settle	0
+--metalfx-resize-settle	120
+--metalfx-resize-settle	-1
+--metalfx-resize-settle	121
+--metalfx-resize-settle	nan
+--metalfx-resize-settle	inf
+--metalfx-resize-settle	
+--metalfx-resize-settle
+--debug-frame-delay-ms	0
+--debug-frame-delay-ms	1000
+--debug-frame-delay-ms	-1
+--debug-frame-delay-ms	1001
+--debug-frame-delay-ms	nan
+--debug-frame-delay-ms	inf
+--debug-frame-delay-ms	
+--debug-frame-delay-ms
+--debug-metalfx-worker-delay-ms	0
+--debug-metalfx-worker-delay-ms	2000
+--debug-metalfx-worker-delay-ms	-1
+--debug-metalfx-worker-delay-ms	2001
+--debug-metalfx-worker-delay-ms	nan
+--debug-metalfx-worker-delay-ms	inf
+--debug-metalfx-worker-delay-ms	
+--debug-metalfx-worker-delay-ms
+--temporal-views	1
+--temporal-views	4
+--temporal-views	0
+--temporal-views	5
+--temporal-views	nan
+--temporal-views	inf
+--temporal-views	
+--temporal-views
+--graph-scenario-views	1
+--graph-scenario-views	6
+--graph-scenario-views	0
+--graph-scenario-views	7
+--graph-scenario-views	nan
+--graph-scenario-views	inf
+--graph-scenario-views	
+--graph-scenario-views
+--ssr-rough-steps	2
+--ssr-rough-steps	512
+--ssr-rough-steps	1
+--ssr-rough-steps	513
+--ssr-rough-steps	nan
+--ssr-rough-steps	inf
+--ssr-rough-steps	
+--ssr-rough-steps
+--ao-rays	1
+--ao-rays	64
+--ao-rays	0
+--ao-rays	65
+--ao-rays	nan
+--ao-rays	inf
+--ao-rays	
+--ao-rays
+--reflection-boost-samples	1
+--reflection-boost-samples	8
+--reflection-boost-samples	0
+--reflection-boost-samples	9
+--reflection-boost-samples	nan
+--reflection-boost-samples	inf
+--reflection-boost-samples	
+--reflection-boost-samples
+--reflection-boost-frames	0
+--reflection-boost-frames	64
+--reflection-boost-frames	-1
+--reflection-boost-frames	65
+--reflection-boost-frames	nan
+--reflection-boost-frames	inf
+--reflection-boost-frames	
+--reflection-boost-frames
+--specular-max-history	1
+--specular-max-history	256
+--specular-max-history	0
+--specular-max-history	257
+--specular-max-history	nan
+--specular-max-history	inf
+--specular-max-history	
+--specular-max-history
+--ao-atrous-iterations	1
+--ao-atrous-iterations	5
+--ao-atrous-iterations	0
+--ao-atrous-iterations	6
+--ao-atrous-iterations	nan
+--ao-atrous-iterations	inf
+--ao-atrous-iterations	
+--ao-atrous-iterations
+--specular-atrous-iterations	1
+--specular-atrous-iterations	5
+--specular-atrous-iterations	0
+--specular-atrous-iterations	6
+--specular-atrous-iterations	nan
+--specular-atrous-iterations	inf
+--specular-atrous-iterations	
+--specular-atrous-iterations
+--reflection-bounces	0
+--reflection-bounces	3
+--reflection-bounces	-1
+--reflection-bounces	4
+--reflection-bounces	nan
+--reflection-bounces	inf
+--reflection-bounces	
+--reflection-bounces
+--reflection-samples	1
+--reflection-samples	8
+--reflection-samples	0
+--reflection-samples	9
+--reflection-samples	nan
+--reflection-samples	inf
+--reflection-samples	
+--reflection-samples
+--local-light-count	0
+--local-light-count	16384
+--local-light-count	-1
+--local-light-count	16385
+--local-light-count	nan
+--local-light-count	inf
+--local-light-count	
+--local-light-count
+--shadow-transmittance-divisor	1
+--shadow-transmittance-divisor	4
+--shadow-transmittance-divisor	0
+--shadow-transmittance-divisor	5
+--shadow-transmittance-divisor	nan
+--shadow-transmittance-divisor	inf
+--shadow-transmittance-divisor	
+--shadow-transmittance-divisor
+--cloud-march-steps	1
+--cloud-march-steps	512
+--cloud-march-steps	0
+--cloud-march-steps	513
+--cloud-march-steps	nan
+--cloud-march-steps	inf
+--cloud-march-steps	
+--cloud-march-steps
+--fog-local-samples	1
+--fog-local-samples	16
+--fog-local-samples	0
+--fog-local-samples	17
+--fog-local-samples	nan
+--fog-local-samples	inf
+--fog-local-samples	
+--fog-local-samples
+--denoised-fixture-prewarm-ms	1
+--denoised-fixture-prewarm-ms	120000
+--denoised-fixture-prewarm-ms	0
+--denoised-fixture-prewarm-ms	120001
+--denoised-fixture-prewarm-ms	nan
+--denoised-fixture-prewarm-ms	inf
+--denoised-fixture-prewarm-ms	
+--denoised-fixture-prewarm-ms
+--debug-class-drop-lobes	0
+--debug-class-drop-lobes	511
+--debug-class-drop-lobes	-1
+--debug-class-drop-lobes	512
+--debug-class-drop-lobes	nan
+--debug-class-drop-lobes	inf
+--debug-class-drop-lobes	
+--debug-class-drop-lobes
+--debug-class-budget	1
+--debug-class-budget	16
+--debug-class-budget	0
+--debug-class-budget	17
+--debug-class-budget	nan
+--debug-class-budget	inf
+--debug-class-budget	
+--debug-class-budget
+--scene-burst-count	1
+--scene-burst-count	4294967295
+--scene-burst-count	0
+--scene-burst-count	4294967296
+--scene-burst-count	nan
+--scene-burst-count	inf
+--scene-burst-count	
+--scene-burst-count
+--capture-linear-accumulate	1
+--capture-linear-accumulate	4294967295
+--capture-linear-accumulate	0
+--capture-linear-accumulate	4294967296
+--capture-linear-accumulate	nan
+--capture-linear-accumulate	inf
+--capture-linear-accumulate	
+--capture-linear-accumulate
+--shadow-map-size	128
+--shadow-map-size	8192
+--shadow-map-size	127
+--shadow-map-size	8193
+--shadow-map-size	nan
+--shadow-map-size	inf
+--shadow-map-size	
+--shadow-map-size
+--lighting-candidates	1
+--lighting-candidates	8
+--lighting-candidates	0
+--lighting-candidates	9
+--lighting-candidates	nan
+--lighting-candidates	inf
+--lighting-candidates	
+--lighting-candidates
+--lighting-spatial-samples	0
+--lighting-spatial-samples	4
+--lighting-spatial-samples	-1
+--lighting-spatial-samples	5
+--lighting-spatial-samples	nan
+--lighting-spatial-samples	inf
+--lighting-spatial-samples	
+--lighting-spatial-samples
+--gi-rays	8
+--gi-rays	512
+--gi-rays	7
+--gi-rays	513
+--gi-rays	nan
+--gi-rays	inf
+--gi-rays	
+--gi-rays
+--debug-oit-skew	1
+--debug-oit-skew	100000
+--debug-oit-skew	0
+--debug-oit-skew	100001
+--debug-oit-skew	nan
+--debug-oit-skew	inf
+--debug-oit-skew	
+--debug-oit-skew
+--debug-imageblock	4
+--debug-imageblock	128
+--debug-imageblock	3
+--debug-imageblock	129
+--debug-imageblock	nan
+--debug-imageblock	inf
+--debug-imageblock	
+--debug-imageblock
+--particle-capacity	1
+--particle-capacity	1048576
+--particle-capacity	0
+--particle-capacity	1048577
+--particle-capacity	nan
+--particle-capacity	inf
+--particle-capacity	
+--particle-capacity
+--frames	0
+--frames	4294967295
+--frames	-1
+--frames	4294967296
+--frames	nan
+--frames	inf
+--frames	
+--frames
+--warmup	0
+--warmup	4294967295
+--warmup	-1
+--warmup	4294967296
+--warmup	nan
+--warmup	inf
+--warmup	
+--warmup
+--memory-stress	0
+--memory-stress	4294967295
+--memory-stress	-1
+--memory-stress	4294967296
+--memory-stress	nan
+--memory-stress	inf
+--memory-stress	
+--memory-stress
+--switch-every	0
+--switch-every	4294967295
+--switch-every	-1
+--switch-every	4294967296
+--switch-every	nan
+--switch-every	inf
+--switch-every	
+--switch-every
+--resize-every	0
+--resize-every	4294967295
+--resize-every	-1
+--resize-every	4294967296
+--resize-every	nan
+--resize-every	inf
+--resize-every	
+--resize-every
+--pipeline-salt	0
+--pipeline-salt	4294967295
+--pipeline-salt	-1
+--pipeline-salt	4294967296
+--pipeline-salt	nan
+--pipeline-salt	inf
+--pipeline-salt	
+--pipeline-salt
+--force-variant	0
+--force-variant	4294967295
+--force-variant	-1
+--force-variant	4294967296
+--force-variant	nan
+--force-variant	inf
+--force-variant	
+--force-variant
+--debug-pipeline-xpc-fail	0
+--debug-pipeline-xpc-fail	4294967295
+--debug-pipeline-xpc-fail	-1
+--debug-pipeline-xpc-fail	4294967296
+--debug-pipeline-xpc-fail	nan
+--debug-pipeline-xpc-fail	inf
+--debug-pipeline-xpc-fail	
+--debug-pipeline-xpc-fail
+--debug-pipeline-delay	0
+--debug-pipeline-delay	4294967295
+--debug-pipeline-delay	-1
+--debug-pipeline-delay	4294967296
+--debug-pipeline-delay	nan
+--debug-pipeline-delay	inf
+--debug-pipeline-delay	
+--debug-pipeline-delay
+--debug-blend-gate-lag	0
+--debug-blend-gate-lag	4294967295
+--debug-blend-gate-lag	-1
+--debug-blend-gate-lag	4294967296
+--debug-blend-gate-lag	nan
+--debug-blend-gate-lag	inf
+--debug-blend-gate-lag	
+--debug-blend-gate-lag
+--debug-gpu-cost	0
+--debug-gpu-cost	4294967295
+--debug-gpu-cost	-1
+--debug-gpu-cost	4294967296
+--debug-gpu-cost	nan
+--debug-gpu-cost	inf
+--debug-gpu-cost	
+--debug-gpu-cost
+--gpu-capture-frame	0
+--gpu-capture-frame	4294967295
+--gpu-capture-frame	-1
+--gpu-capture-frame	4294967296
+--gpu-capture-frame	nan
+--gpu-capture-frame	inf
+--gpu-capture-frame	
+--gpu-capture-frame
+--gpu-capture-max	0
+--gpu-capture-max	4294967295
+--gpu-capture-max	-1
+--gpu-capture-max	4294967296
+--gpu-capture-max	nan
+--gpu-capture-max	inf
+--gpu-capture-max	
+--gpu-capture-max
+--graph-scenario	0
+--graph-scenario	4294967295
+--graph-scenario	-1
+--graph-scenario	4294967296
+--graph-scenario	nan
+--graph-scenario	inf
+--graph-scenario	
+--graph-scenario
+--graph-remat-cost	0
+--graph-remat-cost	4294967295
+--graph-remat-cost	-1
+--graph-remat-cost	4294967296
+--graph-remat-cost	nan
+--graph-remat-cost	inf
+--graph-remat-cost	
+--graph-remat-cost
+--churn	0
+--churn	4294967295
+--churn	-1
+--churn	4294967296
+--churn	nan
+--churn	inf
+--churn	
+--churn
+--scene-blend	0
+--scene-blend	4294967295
+--scene-blend	-1
+--scene-blend	4294967296
+--scene-blend	nan
+--scene-blend	inf
+--scene-blend	
+--scene-blend
+--scene-burst	0
+--scene-burst	4294967295
+--scene-burst	-1
+--scene-burst	4294967296
+--scene-burst	nan
+--scene-burst	inf
+--scene-burst	
+--scene-burst
+--scene-burst-at	0
+--scene-burst-at	4294967295
+--scene-burst-at	-1
+--scene-burst-at	4294967296
+--scene-burst-at	nan
+--scene-burst-at	inf
+--scene-burst-at	
+--scene-burst-at
+--scene-burst-every	0
+--scene-burst-every	4294967295
+--scene-burst-every	-1
+--scene-burst-every	4294967296
+--scene-burst-every	nan
+--scene-burst-every	inf
+--scene-burst-every	
+--scene-burst-every
+--scene-burst-mesh	0
+--scene-burst-mesh	4294967295
+--scene-burst-mesh	-1
+--scene-burst-mesh	4294967296
+--scene-burst-mesh	nan
+--scene-burst-mesh	inf
+--scene-burst-mesh	
+--scene-burst-mesh
+--debug-gpu-scene	0
+--debug-gpu-scene	4294967295
+--debug-gpu-scene	-1
+--debug-gpu-scene	4294967296
+--debug-gpu-scene	nan
+--debug-gpu-scene	inf
+--debug-gpu-scene	
+--debug-gpu-scene
+--debug-drop-drawable	0
+--debug-drop-drawable	4294967295
+--debug-drop-drawable	-1
+--debug-drop-drawable	4294967296
+--debug-drop-drawable	nan
+--debug-drop-drawable	inf
+--debug-drop-drawable	
+--debug-drop-drawable
+--debug-meshlets	0
+--debug-meshlets	4294967295
+--debug-meshlets	-1
+--debug-meshlets	4294967296
+--debug-meshlets	nan
+--debug-meshlets	inf
+--debug-meshlets	
+--debug-meshlets
+--debug-rt	0
+--debug-rt	4294967295
+--debug-rt	-1
+--debug-rt	4294967296
+--debug-rt	nan
+--debug-rt	inf
+--debug-rt	
+--debug-rt
+--rt-tlas-rebuild-every	0
+--rt-tlas-rebuild-every	4294967295
+--rt-tlas-rebuild-every	-1
+--rt-tlas-rebuild-every	4294967296
+--rt-tlas-rebuild-every	nan
+--rt-tlas-rebuild-every	inf
+--rt-tlas-rebuild-every	
+--rt-tlas-rebuild-every
+--material-toggle-every	0
+--material-toggle-every	4294967295
+--material-toggle-every	-1
+--material-toggle-every	4294967296
+--material-toggle-every	nan
+--material-toggle-every	inf
+--material-toggle-every	
+--material-toggle-every
+--time-jump-every	0
+--time-jump-every	4294967295
+--time-jump-every	-1
+--time-jump-every	4294967296
+--time-jump-every	nan
+--time-jump-every	inf
+--time-jump-every	
+--time-jump-every
+--export-reference-frame	0
+--export-reference-frame	4294967295
+--export-reference-frame	-1
+--export-reference-frame	4294967296
+--export-reference-frame	nan
+--export-reference-frame	inf
+--export-reference-frame	
+--export-reference-frame
+--capture-linear-frame	0
+--capture-linear-frame	4294967295
+--capture-linear-frame	-1
+--capture-linear-frame	4294967296
+--capture-linear-frame	nan
+--capture-linear-frame	inf
+--capture-linear-frame	
+--capture-linear-frame
+--debug-lighting	0
+--debug-lighting	4294967295
+--debug-lighting	-1
+--debug-lighting	4294967296
+--debug-lighting	nan
+--debug-lighting	inf
+--debug-lighting	
+--debug-lighting
+--debug-lobe-guide	0
+--debug-lobe-guide	4294967295
+--debug-lobe-guide	-1
+--debug-lobe-guide	4294967296
+--debug-lobe-guide	nan
+--debug-lobe-guide	inf
+--debug-lobe-guide	
+--debug-lobe-guide
+--lighting-seed	0
+--lighting-seed	4294967295
+--lighting-seed	-1
+--lighting-seed	4294967296
+--lighting-seed	nan
+--lighting-seed	inf
+--lighting-seed	
+--lighting-seed
+--history-reset-every	0
+--history-reset-every	4294967295
+--history-reset-every	-1
+--history-reset-every	4294967296
+--history-reset-every	nan
+--history-reset-every	inf
+--history-reset-every	
+--history-reset-every
+--resolution-script	0
+--resolution-script	4294967295
+--resolution-script	-1
+--resolution-script	4294967296
+--resolution-script	nan
+--resolution-script	inf
+--resolution-script	
+--resolution-script
+--debug-feedback-error	0
+--debug-feedback-error	4294967295
+--debug-feedback-error	-1
+--debug-feedback-error	4294967296
+--debug-feedback-error	nan
+--debug-feedback-error	inf
+--debug-feedback-error	
+--debug-feedback-error
+--debug-metalfx-worker-crash	0
+--debug-metalfx-worker-crash	4294967295
+--debug-metalfx-worker-crash	-1
+--debug-metalfx-worker-crash	4294967296
+--debug-metalfx-worker-crash	nan
+--debug-metalfx-worker-crash	inf
+--debug-metalfx-worker-crash	
+--debug-metalfx-worker-crash
+--debug-opaque-depth	0
+--debug-opaque-depth	4294967295
+--debug-opaque-depth	-1
+--debug-opaque-depth	4294967296
+--debug-opaque-depth	nan
+--debug-opaque-depth	inf
+--debug-opaque-depth	
+--debug-opaque-depth
+--capture-linear-level	0
+--capture-linear-level	4294967295
+--capture-linear-level	-1
+--capture-linear-level	4294967296
+--capture-linear-level	nan
+--capture-linear-level	inf
+--capture-linear-level	
+--capture-linear-level
+--debug-particles	0
+--debug-particles	4294967295
+--debug-particles	-1
+--debug-particles	4294967296
+--debug-particles	nan
+--debug-particles	inf
+--debug-particles	
+--debug-particles
+--debug-decals	0
+--debug-decals	4294967295
+--debug-decals	-1
+--debug-decals	4294967296
+--debug-decals	nan
+--debug-decals	inf
+--debug-decals	
+--debug-decals
+--reference-scale	3
+--shadow-transmittance-divisor	3
+--debug-imageblock	6
+--shadow-map-size	129
+--gpu-capture-over	1.40129846e-45
+--gpu-capture-over	0
+--gpu-capture-over	nan
+--gpu-capture-over	inf
+--gpu-capture-over	
+--gpu-capture-over	1x
+--gpu-capture-over
+--graph-scenario-work	1.40129846e-45
+--graph-scenario-work	0
+--graph-scenario-work	64
+--graph-scenario-work	64.0000076
+--graph-scenario-work	nan
+--graph-scenario-work	inf
+--graph-scenario-work	
+--graph-scenario-work	1x
+--graph-scenario-work
+--dynamic-cpu	0
+--dynamic-cpu	-1.40129846e-45
+--dynamic-cpu	100
+--dynamic-cpu	100.000008
+--dynamic-cpu	nan
+--dynamic-cpu	inf
+--dynamic-cpu	
+--dynamic-cpu	1x
+--dynamic-cpu
+--cull-distance	0
+--cull-distance	-1.40129846e-45
+--cull-distance	nan
+--cull-distance	inf
+--cull-distance	
+--cull-distance	1x
+--cull-distance
+--cull-min-pixels	0
+--cull-min-pixels	-1.40129846e-45
+--cull-min-pixels	nan
+--cull-min-pixels	inf
+--cull-min-pixels	
+--cull-min-pixels	1x
+--cull-min-pixels
+--meshlet-min-pixels	0
+--meshlet-min-pixels	-1.40129846e-45
+--meshlet-min-pixels	nan
+--meshlet-min-pixels	inf
+--meshlet-min-pixels	
+--meshlet-min-pixels	1x
+--meshlet-min-pixels
+--day-length	1.40129846e-45
+--day-length	0
+--day-length	nan
+--day-length	inf
+--day-length	
+--day-length	1x
+--day-length
+--gi-spacing	1.40129846e-45
+--gi-spacing	0
+--gi-spacing	nan
+--gi-spacing	inf
+--gi-spacing	
+--gi-spacing	1x
+--gi-spacing
+--start-hour	0
+--start-hour	-1.40129846e-45
+--start-hour	23.9999981
+--start-hour	24
+--start-hour	nan
+--start-hour	inf
+--start-hour	
+--start-hour	1x
+--start-hour
+--ao-radius	1.40129846e-45
+--ao-radius	0
+--ao-radius	100
+--ao-radius	100.000008
+--ao-radius	nan
+--ao-radius	inf
+--ao-radius	
+--ao-radius	1x
+--ao-radius
+--reflection-boost-roughness	0
+--reflection-boost-roughness	-1.40129846e-45
+--reflection-boost-roughness	1
+--reflection-boost-roughness	1.00000012
+--reflection-boost-roughness	nan
+--reflection-boost-roughness	inf
+--reflection-boost-roughness	
+--reflection-boost-roughness	1x
+--reflection-boost-roughness
+--reflection-regularization-scale	1
+--reflection-regularization-scale	0.99999994
+--reflection-regularization-scale	100
+--reflection-regularization-scale	100.000008
+--reflection-regularization-scale	nan
+--reflection-regularization-scale	inf
+--reflection-regularization-scale	
+--reflection-regularization-scale	1x
+--reflection-regularization-scale
+--atmo-scattering-scale	1.40129846e-45
+--atmo-scattering-scale	0
+--atmo-scattering-scale	100
+--atmo-scattering-scale	100.000008
+--atmo-scattering-scale	nan
+--atmo-scattering-scale	inf
+--atmo-scattering-scale	
+--atmo-scattering-scale	1x
+--atmo-scattering-scale
+--atmo-ozone-scale	0
+--atmo-ozone-scale	-1.40129846e-45
+--atmo-ozone-scale	100
+--atmo-ozone-scale	100.000008
+--atmo-ozone-scale	nan
+--atmo-ozone-scale	inf
+--atmo-ozone-scale	
+--atmo-ozone-scale	1x
+--atmo-ozone-scale
+--atmo-mie-g	-0.98999995
+--atmo-mie-g	-0.99000001
+--atmo-mie-g	0.98999995
+--atmo-mie-g	0.99000001
+--atmo-mie-g	nan
+--atmo-mie-g	inf
+--atmo-mie-g	
+--atmo-mie-g	1x
+--atmo-mie-g
+--atmo-ground-albedo	0
+--atmo-ground-albedo	-1.40129846e-45
+--atmo-ground-albedo	1
+--atmo-ground-albedo	1.00000012
+--atmo-ground-albedo	nan
+--atmo-ground-albedo	inf
+--atmo-ground-albedo	
+--atmo-ground-albedo	1x
+--atmo-ground-albedo
+--planet-camera-height	0
+--planet-camera-height	-1.40129846e-45
+--planet-camera-height	nan
+--planet-camera-height	inf
+--planet-camera-height	
+--planet-camera-height	1x
+--planet-camera-height
+--fog-height-fixture	1.40129846e-45
+--fog-height-fixture	0
+--fog-height-fixture	1
+--fog-height-fixture	1.00000012
+--fog-height-fixture	nan
+--fog-height-fixture	inf
+--fog-height-fixture	
+--fog-height-fixture	1x
+--fog-height-fixture
+--fog-density	1.40129846e-45
+--fog-density	0
+--fog-density	1
+--fog-density	1.00000012
+--fog-density	nan
+--fog-density	inf
+--fog-density	
+--fog-density	1x
+--fog-density
+--fog-height-falloff	0
+--fog-height-falloff	-1.40129846e-45
+--fog-height-falloff	1
+--fog-height-falloff	1.00000012
+--fog-height-falloff	nan
+--fog-height-falloff	inf
+--fog-height-falloff	
+--fog-height-falloff	1x
+--fog-height-falloff
+--fog-far	1.00000012
+--fog-far	1
+--fog-far	10000
+--fog-far	10000.001
+--fog-far	nan
+--fog-far	inf
+--fog-far	
+--fog-far	1x
+--fog-far
+--camera-climb	-10000
+--camera-climb	-10000.001
+--camera-climb	10000
+--camera-climb	10000.001
+--camera-climb	nan
+--camera-climb	inf
+--camera-climb	
+--camera-climb	1x
+--camera-climb
+--camera-pitch	-85
+--camera-pitch	-85.0000076
+--camera-pitch	85
+--camera-pitch	85.0000076
+--camera-pitch	nan
+--camera-pitch	inf
+--camera-pitch	
+--camera-pitch	1x
+--camera-pitch
+--camera-yaw-rate	-720
+--camera-yaw-rate	-720.000061
+--camera-yaw-rate	720
+--camera-yaw-rate	720.000061
+--camera-yaw-rate	nan
+--camera-yaw-rate	inf
+--camera-yaw-rate	
+--camera-yaw-rate	1x
+--camera-yaw-rate
+--camera-aim-sun	-60
+--camera-aim-sun	-60.0000038
+--camera-aim-sun	60
+--camera-aim-sun	60.0000038
+--camera-aim-sun	nan
+--camera-aim-sun	inf
+--camera-aim-sun	
+--camera-aim-sun	1x
+--camera-aim-sun
+--debug-motion-scale	-2
+--debug-motion-scale	-2.00000024
+--debug-motion-scale	2
+--debug-motion-scale	2.00000024
+--debug-motion-scale	nan
+--debug-motion-scale	inf
+--debug-motion-scale	
+--debug-motion-scale	1x
+--debug-motion-scale
+--render-scale	0.5
+--render-scale	0.49999997
+--render-scale	1
+--render-scale	1.00000012
+--render-scale	nan
+--render-scale	inf
+--render-scale	
+--render-scale	1x
+--render-scale
+--sharpen	0
+--sharpen	-1.40129846e-45
+--sharpen	1
+--sharpen	1.00000012
+--sharpen	nan
+--sharpen	inf
+--sharpen	
+--sharpen	1x
+--sharpen
+--tone-white	0.100000001
+--tone-white	0.099999994
+--tone-white	100
+--tone-white	100.000008
+--tone-white	nan
+--tone-white	inf
+--tone-white	
+--tone-white	1x
+--tone-white
+--drs-budget	0.100000001
+--drs-budget	0.099999994
+--drs-budget	100
+--drs-budget	100.000008
+--drs-budget	nan
+--drs-budget	inf
+--drs-budget	
+--drs-budget	1x
+--drs-budget
+--graph-scenario-size	64x64
+--graph-scenario-size	16384x16384
+--graph-scenario-size	63x64
+--graph-scenario-size	64x63
+--graph-scenario-size	16385x64
+--graph-scenario-size	64x16385
+--graph-scenario-size	64
+--graph-scenario-size	ax64
+--graph-scenario-size	nanxinf
+--graph-scenario-size	
+--graph-scenario-size
+--resolution	64x64
+--resolution	8192x8192
+--resolution	63x64
+--resolution	64x63
+--resolution	8193x64
+--resolution	64x8193
+--resolution	64
+--resolution	ax64
+--resolution	nanxinf
+--resolution	
+--resolution
+--fog-grid	2x2x2
+--fog-grid	256x256x128
+--fog-grid	1x2x2
+--fog-grid	2x1x2
+--fog-grid	2x2x1
+--fog-grid	257x2x2
+--fog-grid	2x257x2
+--fog-grid	2x2x129
+--fog-grid	2x2
+--fog-grid	2x2x2x
+--fog-grid	2,2,2
+--fog-grid	nan
+--fog-grid	
+--gi-grid	2x2x2
+--gi-grid	32x32x32
+--gi-grid	1x2x2
+--gi-grid	33x2x2
+--gi-grid	2x2x33
+--gi-grid	2x2
+--gi-grid	2x2x2x2
+--gi-grid	nan
+--gi-grid	
+--gi-probe-anchor	0,0,0
+--gi-probe-anchor	-1.5,2,3
+--gi-probe-anchor	0,0
+--gi-probe-anchor	0,0,0,0
+--gi-probe-anchor	nan,0,0
+--gi-probe-anchor	0,inf,0
+--gi-probe-anchor	
+--corpus-rig	360,85
+--corpus-rig	-360,-85
+--corpus-rig	361,0
+--corpus-rig	0,86
+--corpus-rig	nan,0
+--corpus-rig	0,inf
+--corpus-rig	0
+--corpus-rig	x,0
+--corpus-rig	0,0x
+--corpus-rig	
+--switch-sequence	1
+--switch-sequence	8,1
+--switch-sequence	0
+--switch-sequence	9
+--switch-sequence	1,
+--switch-sequence	1,,2
+--switch-sequence	a
+--switch-sequence	
+--graph-remat	a,b
+--graph-order	a,b
+--graph-remat	a,,b,
+--graph-order	a,,b,
+--graph-remat	,
+--graph-order	,
+--graph-remat	
+--graph-order	
+--fog-grid
+--gi-grid
+--gi-probe-anchor
+--corpus-rig
+--switch-sequence
+--graph-remat
+--graph-order
+--debug-oit-order	shuffle:1
+--debug-oit-order	shuffle:4294967295
+--debug-oit-order	shuffle:0
+--debug-oit-order	shuffle:4294967296
+--debug-oit-order	shuffle:
+--compile-qos	zzz
+--compile-qos	
+--compile-qos
+--overlay	zzz
+--overlay	
+--overlay
+--graph-opt	zzz
+--graph-opt	
+--graph-opt
+--gpu-driven	zzz
+--gpu-driven	
+--gpu-driven
+--scene-burst-material	zzz
+--scene-burst-material	
+--scene-burst-material
+--debug-gpu-scene-corrupt	zzz
+--debug-gpu-scene-corrupt	
+--debug-gpu-scene-corrupt
+--geometry-path	zzz
+--geometry-path	
+--geometry-path
+--meshlet-cull	zzz
+--meshlet-cull	
+--meshlet-cull
+--hiz-path	zzz
+--hiz-path	
+--hiz-path
+--force-family	zzz
+--force-family	
+--force-family
+--debug-meshlets-corrupt	zzz
+--debug-meshlets-corrupt	
+--debug-meshlets-corrupt
+--rt	zzz
+--rt	
+--rt
+--subsurface-mode	zzz
+--subsurface-mode	
+--subsurface-mode
+--debug-subsurface-history	zzz
+--debug-subsurface-history	
+--debug-subsurface-history
+--subsurface-accumulate	zzz
+--subsurface-accumulate	
+--subsurface-accumulate
+--debug-subsurface-di-diffuse	zzz
+--debug-subsurface-di-diffuse	
+--debug-subsurface-di-diffuse
+--subsurface-walk-shadows	zzz
+--subsurface-walk-shadows	
+--subsurface-walk-shadows
+--debug-subsurface-walk-lights	zzz
+--debug-subsurface-walk-lights	
+--debug-subsurface-walk-lights
+--atmosphere	zzz
+--atmosphere	
+--atmosphere
+--fog	zzz
+--fog	
+--fog
+--clouds	zzz
+--clouds	
+--clouds
+--ddgi-denoise	zzz
+--ddgi-denoise	
+--ddgi-denoise
+--reflections	zzz
+--reflections	
+--reflections
+--ao	zzz
+--ao	
+--ao
+--lighting-denoise	zzz
+--lighting-denoise	
+--lighting-denoise
+--lighting-denoise-energy	zzz
+--lighting-denoise-energy	
+--lighting-denoise-energy
+--shadows	zzz
+--shadows	
+--shadows
+--contact-shadows	zzz
+--contact-shadows	
+--contact-shadows
+--shadow-cache	zzz
+--shadow-cache	
+--shadow-cache
+--lighting	zzz
+--lighting	
+--lighting
+--gi	zzz
+--gi	
+--gi
+--lighting-preset	zzz
+--lighting-preset	
+--lighting-preset
+--reflection-scene	zzz
+--reflection-scene	
+--reflection-scene
+--material-scenario	zzz
+--material-scenario	
+--material-scenario
+--resolve-features	zzz
+--resolve-features	
+--resolve-features
+--lighting-scene	zzz
+--lighting-scene	
+--lighting-scene
+--denoised-fixture	zzz
+--denoised-fixture	
+--denoised-fixture
+--fog-history	zzz
+--fog-history	
+--fog-history
+--debug-volume-corrupt	zzz
+--debug-volume-corrupt	
+--debug-volume-corrupt
+--debug-reflection-corrupt	zzz
+--debug-reflection-corrupt	
+--debug-reflection-corrupt
+--capture-linear-signal	zzz
+--capture-linear-signal	
+--capture-linear-signal
+--debug-transmittance-dedup	zzz
+--debug-transmittance-dedup	
+--debug-transmittance-dedup
+--debug-transmittance-map	zzz
+--debug-transmittance-map	
+--debug-transmittance-map
+--debug-glass-tint	zzz
+--debug-glass-tint	
+--debug-glass-tint
+--debug-receiver-own	zzz
+--debug-receiver-own	
+--debug-receiver-own
+--debug-csm-plane	zzz
+--debug-csm-plane	
+--debug-csm-plane
+--debug-gi-corrupt	zzz
+--debug-gi-corrupt	
+--debug-gi-corrupt
+--debug-lighting-corrupt	zzz
+--debug-lighting-corrupt	
+--debug-lighting-corrupt
+--rt-proxy	zzz
+--rt-proxy	
+--rt-proxy
+--debug-rt-proxy-transition	zzz
+--debug-rt-proxy-transition	
+--debug-rt-proxy-transition
+--debug-rt-corrupt	zzz
+--debug-rt-corrupt	
+--debug-rt-corrupt
+--rt-probe	zzz
+--rt-probe	
+--rt-probe
+--debug-view	zzz
+--debug-view	
+--debug-view
+--meshlet-builder	zzz
+--meshlet-builder	
+--meshlet-builder
+--output	zzz
+--output	
+--output
+--upscaler	zzz
+--upscaler	
+--upscaler
+--tonemap	zzz
+--tonemap	
+--tonemap
+--metalfx-mode	zzz
+--metalfx-mode	
+--metalfx-mode
+--render-path	zzz
+--render-path	
+--render-path
+--material-binning	zzz
+--material-binning	
+--material-binning
+--meshlet-triangle-cull	zzz
+--meshlet-triangle-cull	
+--meshlet-triangle-cull
+--specular-ms	zzz
+--specular-ms	
+--specular-ms
+--thin-gi-back	zzz
+--thin-gi-back	
+--thin-gi-back
+--meshlet-object	zzz
+--meshlet-object	
+--meshlet-object
+--debug-material-module	zzz
+--debug-material-module	
+--debug-material-module
+--debug-pipeline-delay-scope	zzz
+--debug-pipeline-delay-scope	
+--debug-pipeline-delay-scope
+--transparency	zzz
+--transparency	
+--transparency
+--transmission	zzz
+--transmission	
+--transmission
+--oit-debug	zzz
+--oit-debug	
+--oit-debug
+--debug-oit-order	zzz
+--debug-oit-order	
+--debug-oit-order
+--debug-transparency-corrupt	zzz
+--debug-transparency-corrupt	
+--debug-transparency-corrupt
+--debug-opaque-pyramid-corrupt	zzz
+--debug-opaque-pyramid-corrupt	
+--debug-opaque-pyramid-corrupt
+--debug-opaque-depth-corrupt	zzz
+--debug-opaque-depth-corrupt	
+--debug-opaque-depth-corrupt
+--debug-transmission-route	zzz
+--debug-transmission-route	
+--debug-transmission-route
+--particles	zzz
+--particles	
+--particles
+--particle-sort	zzz
+--particle-sort	
+--particle-sort
+--debug-particles-corrupt	zzz
+--debug-particles-corrupt	
+--debug-particles-corrupt
+--decals	zzz
+--decals	
+--decals
+--debug-decals-corrupt	zzz
+--debug-decals-corrupt	
+--debug-decals-corrupt
+--capture	
+--capture	--no-ui
+--capture
+--report	
+--report	--no-ui
+--report
+--report-frames	
+--report-frames	--no-ui
+--report-frames
+--dump-graph	
+--dump-graph	--no-ui
+--dump-graph
+--pipeline-archive	
+--pipeline-archive	--no-ui
+--pipeline-archive
+--harvest-pipelines	
+--harvest-pipelines	--no-ui
+--harvest-pipelines
+--frame-trace	
+--frame-trace	--no-ui
+--frame-trace
+--shader-dir	
+--shader-dir	--no-ui
+--shader-dir
+--debug-hot-reload	
+--debug-hot-reload	--no-ui
+--debug-hot-reload
+--gpu-capture-dir	
+--gpu-capture-dir	--no-ui
+--gpu-capture-dir
+--graph-plan	
+--graph-plan	--no-ui
+--graph-plan
+--capture-sequence	
+--capture-sequence	--no-ui
+--capture-sequence
+--scene	
+--scene	--no-ui
+--scene
+--export-class-manifest	
+--export-class-manifest	--no-ui
+--export-class-manifest
+--volume-oracle	
+--volume-oracle	--no-ui
+--volume-oracle
+--reflection-probe	
+--reflection-probe	--no-ui
+--reflection-probe
+--capture-linear	
+--capture-linear	--no-ui
+--capture-linear
+--capture-linear-sequence	
+--capture-linear-sequence	--no-ui
+--capture-linear-sequence
+--export-reference	
+--export-reference	--no-ui
+--export-reference
+--debug-lobe-guide-dump	
+--debug-lobe-guide-dump	--no-ui
+--debug-lobe-guide-dump
+--denoised-fixture-output	
+--denoised-fixture-output	--no-ui
+--denoised-fixture-output
+--rt-proxy-manifest	
+--rt-proxy-manifest	--no-ui
+--rt-proxy-manifest
+--material-overrides	
+--material-overrides	--no-ui
+--material-overrides
+--terrain-textures	
+--terrain-textures	--no-ui
+--terrain-textures
+--export-fog	
+--export-fog	--no-ui
+--export-fog
+--debug-particles-dump	
+--debug-particles-dump	--no-ui
+--debug-particles-dump
+--zzz
+positional
+positional	--no-ui
+--frames	1	--frames	2
+--debug-motion-corrupt
+--debug-metalfx-worker-crash	1
+--capture-sequence	a	--capture	b
+--offscreen
+--debug-pipeline-delay	1	--pipeline-sync
+--debug-pipeline-delay-scope	union
+--reference-scale	2	--upscaler	temporal
+--debug-post-curves-corrupt
+--tile-resolve	--adaptive-shading
+--debug-adaptive-no-history
+--graph-scenario	0	--render-path	visibility
+--shadows	csm
+--denoised-fixture	constant
+--denoised-fixture-pre-exposed
+--denoised-fixture	constant	--denoised-fixture-output	d	--frames	1	--denoised-fixture-auto-exposure
+--denoised-fixture	constant	--denoised-fixture-output	d	--frames	1	--denoised-fixture-manual-exposure-control
+--volume-oracle	d
+--fog-homogeneous
+--atmosphere	on	--debug-lighting	1	--debug-volume-corrupt	history
+--atmo-freeze-clock
+--fog	on	--debug-lighting	1	--debug-volume-corrupt	history
+--atmosphere	on	--debug-lighting	1	--debug-volume-corrupt	light
+--fog	on	--debug-lighting	1	--debug-volume-corrupt	moon
+--atmosphere	on	--debug-lighting	1	--debug-volume-corrupt	stale-fog
+--fog	on	--debug-lighting	1	--debug-volume-corrupt	cloud-edge
+--fog-height-fixture	0.5
+--fog-density	0.5
+--camera-pitch	0
+--atmosphere	on	--frames	1	--camera-climb	1
+--fog	on	--frames	1	--camera-aim-sun	0
+--capture-linear-signal	cloud-transmittance
+--debug-reflection-corrupt	motion
+--render-path	visibility	--reflections	ssr	--debug-lighting	1	--debug-reflection-corrupt	history
+--debug-shader-log	--shader-dir	d
+--cloud-full-rate
+--render-path	visibility	--shadows	csm	--upscaler	temporal
+--planet-camera-height	1
+--atmo-mie-g	0
+--render-path	visibility	--reflections	rt
+--metalfx-native-diagnostic
+--reflection-capture-probe
+--legacy-environment
+--debug-probe-no-parallax
+--render-path	visibility	--shadows	rt
+--reflection-scene	mirror
+--lighting-denoise-energy	on
+--capture-linear-signal	ao-filtered
+--capture-linear-signal	specular-filtered
+--bench	6	--reflection-scene	ao-temporal-wall
+--capture-linear-signal	indirect-diffuse-filtered
+--capture-linear-signal	specular
+--capture-linear-signal	ao
+--corpus-rig	0,0
+--material-overrides	f
+--transmission-motion
+--material-toggle-every	1
+--material-scenario	chess-backlight
+--bench	2	--material-scenario	furnace-base
+--lighting-scene	cornell
+--capture-linear	a	--capture-linear-sequence	b
+--capture-linear-accumulate	2
+--capture-linear	a
+--gi-spacing	1
+--debug-transmittance-map	off
+--debug-receiver-own	off
+--debug-csm-plane	off
+--debug-transmittance-inject
+--debug-gi-no-visibility
+--debug-gi-corrupt	cache
+--capture-linear-signal	indirect-diffuse
+--capture-linear-signal	direct
+--capture-linear-signal	shadow
+--capture-linear-signal	shadow-position
+--render-path	visibility	--frames	1	--capture-linear	a	--capture-linear-frame	121
+--export-reference	d
+--render-path	visibility	--shadows	csm	--debug-rt-deform
+--debug-lighting-corrupt	overflow
+--debug-lighting-corrupt	pdf
+--shadow-cache	on
+--contact-shadows	on
+--render-path	visibility	--rt	on	--gi	ddgi
+--render-path	visibility	--rt	on	--gi	restir	--lighting	clustered	--force-family	apple9
+--debug-lighting-corrupt	bias
+--debug-lighting	1
+--debug-transmission-both-branches
+--debug-lobe-guide-corrupt
+--debug-lobe-guide	1
+--debug-rt	1
+--rt	on	--rt-proxy-manifest	f
+--scene-static-touch
+--scene-burst-motion
+--scene-burst-count	2
+--rt	on	--debug-rt-proxy-transition	mask
+--rt	on	--rt-proxy	manifest	--debug-rt	1	--debug-rt-proxy-transition	mask	--frames	1	--warmup	0
+--rt	on	--debug-rt-deform
+--rt	on	--debug-rt-corrupt	mask
+--rt	on	--graph-scenario	0
+--geometry-path	mesh	--gpu-driven	off
+--hiz-path	sampler	--force-family	apple9
+--debug-meshlets	1
+--transmission	rt
+--rt	on	--transmission	probes
+--transparency	off	--transmission	raster
+--render-path	visibility	--lighting-denoise	metalfx	--transmission	raster
+--transmission	raster
+--debug-transmission-route	off
+--render-path	visibility	--transparency	off	--oit-debug	rows
+--oit-debug	rows
+--debug-oit-order	reversed
+--render-path	visibility	--debug-imageblock	4
+--render-path	visibility	--debug-transparency-corrupt	visibility
+--render-path	visibility	--debug-transparency-corrupt	gi-normal
+--render-path	visibility	--debug-transparency-corrupt	fog-opaque-depth
+--render-path	visibility	--debug-transparency-corrupt	caster-opaque
+--render-path	visibility	--debug-transparency-corrupt	tlas-opaque
+--render-path	visibility	--temporal-views	2	--debug-transparency-corrupt	lag
+--render-path	visibility	--temporal-views	2	--debug-transparency-corrupt	lag-no-reset
+--render-path	visibility	--debug-transparency-corrupt	reactive-off
+--render-path	visibility	--debug-transparency-corrupt	reactive-limit-1
+--render-path	visibility	--shadows	csm	--debug-transparency-corrupt	footprint-lit
+--render-path	visibility	--debug-transparency-corrupt	stack-raster
+--render-path	visibility	--lighting-denoise	metalfx	--debug-opaque-pyramid
+--transparency	off	--debug-opaque-pyramid-corrupt	box
+--render-path	visibility	--debug-opaque-depth-corrupt	meshlet-depth
+--particles	off	--particle-capacity	1
+--particles	off	--particle-sort	on
+--particles	off	--debug-particles	1
+--transparency	off	--debug-particles	1
+--debug-particles	1
+--debug-particles-corrupt	order
+--particles	off	--debug-particles-corrupt	reseed
+--transparency	off	--debug-particles-corrupt	reseed
+--debug-particles-dump	d
+--decals	off	--debug-decals	1
+--decals	off	--debug-decals-corrupt	order
+--debug-decals-corrupt	mask
+--capture-linear-level	1
+--capture-linear-signal	opaque
+--render-path	visibility	--transparency	off	--capture-linear-signal	opaque
+--render-path	visibility	--frames	1	--capture-linear	a	--capture-linear-signal	guide-albedo
+--export-fog	d
+--fog	on	--export-fog	d
