@@ -70,7 +70,6 @@ BarrierRules defaultBarrierRules() {
     rules.unsupportedAfter            = StageTile;
     rules.afterPromoteTo              = StageFragment;
     rules.rasterForbiddenEncoderAfter = StageFragment | StageTile;
-    rules.computeEncoderStages        = StageDispatch | StageBlit | StageAccelerationStructure;
     return rules;
 }
 
@@ -176,7 +175,6 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
 
         Stages after = (d.kind == DepKind::WAR) ? stagesOf(producer, d.resource, false, true)
                                                 : stagesOf(producer, d.resource, true, false);
-        if (after == StageNone) after = stagesOf(producer, d.resource, true, true);
         Stages before = stagesOf(consumer, d.resource, true, true);
 
         const u32 ep = encoderOf(pp), ec = encoderOf(cp);
@@ -192,14 +190,6 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
                                           "' on resource " + std::to_string(d.resource) +
                                           ": encoder-scope barrier inside a render encoder after stages " +
                                           stagesName(after & rules.rasterForbiddenEncoderAfter));
-                compiled.ok = false;
-                continue;
-            }
-            if (!raster && ((after | before) & ~rules.computeEncoderStages)) {
-                compiled.errors.push_back("barrier '" + producer.name + "' -> '" + consumer.name +
-                                          "' on resource " + std::to_string(d.resource) +
-                                          ": encoder-scope barrier inside a compute encoder with stages " +
-                                          stagesName((after | before) & ~rules.computeEncoderStages));
                 compiled.ok = false;
                 continue;
             }
