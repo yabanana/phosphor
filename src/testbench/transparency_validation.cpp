@@ -1315,132 +1315,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (s.paneRoom) return setupPaneRoom(rig);
     if (!s.fog.empty()) return setupFog(rig);
     if (s.pyramidChecker) return setupPyramid(rig);
-    if (!s.route.empty()) {
-        // F16 ticket 24: the route rigs.  The backdrop is ticket 23's cells (its own two materials); then the pane (the unit quad, mesh_), the
-        // slab (a cube scaled to RouteSlabDepth) and the sphere, each with its own library material (route-toggle: the pane is an entity
-        // material), and for route-mixed a blended transmissive pane created last.
-        // F16 R7: route-toggle/routed=1 lights the cells (the unlit lowering adds a specular block: SPECULAR_IOR on every cell), so the
-        // pane is the only featured material that can reach the visibility buffer.
-        // F16 R7 (second review): /strip=1 lights them too (the pane is then the only featured material of the scene); so does /solo=1.
-        const bool litCells = s.routeRouted || s.routeStrip || s.routeSolo || !s.routeHold.empty(); // F16 R7 residual: /hold=K is /solo=1's layout
-        const u32 bright = addLibraryMaterial(scene, "route-checker-bright", glm::vec3(PyramidBright), 1.0f, litCells, false);
-        const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, litCells, false);
-        for (int row = 0; row < PyramidRows; ++row)
-            for (int column = 0; column < PyramidColumns; ++column)
-                backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
-                                             glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
-        const MeshData slabMesh   = ProceduralMeshes::generateCube(0.5f);
-        const MeshData sphereMesh = ProceduralMeshes::generateSphere(RouteSphereRadius, RouteSphereSlices, RouteSphereStacks);
-        const u32 slab   = scene.uploadMesh(slabMesh.positions, slabMesh.normals, slabMesh.tangents, slabMesh.uvs, slabMesh.indices);
-        const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
-
-        auto routeInstance = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = rotation;
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle = mesh;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            route_.push_back(e);
-            return e;
-        };
-
-        const bool twin = s.route == RouteTwinBlend;
-        u32 paneMaterial = 0, slabMaterial = 0, sphereMaterial = 0;
-        if (twin) {
-            paneMaterial   = addRouteMaterial(scene, "route-twin-pane", true, true, 1.0f, false, 0.0f);
-            slabMaterial   = addRouteMaterial(scene, "route-twin-slab", false, true, 1.0f, false, 0.0f);
-            sphereMaterial = addRouteMaterial(scene, "route-twin-sphere", false, true, 1.0f, false, 0.0f);
-        } else {
-            if (s.route != RouteToggle) paneMaterial = addRouteMaterial(scene, "route-glass-pane", true, false, 1.0f, true, 0.0f);
-            // F16 R7: route-toggle/routed=1 blends the slab and the sphere (routed under --transmission auto).
-            // F16 R7 (second review): /strip=1 leaves them without transmission (featureless).
-            // F16 R7 (third review): /solo=1 blends them without transmission (featureless, in the BLEND list, never routed): the pane is
-            // the only routed instance, so un-blending it takes the list bits from BLEND | RASTER_TRANSPORT to BLEND.
-            const bool holdLayout = !s.routeHold.empty(); // F16 R7 residual: /hold=K
-            // R7 residual review 2: /hold=nb-*: no blended material at all -- the slab a routed liquid, the sphere opaque and featureless.
-            const bool noBlend = s.routeHold.starts_with("nb-");
-            // F16.46 (WP UNION) review round 2 (D2): /hold=trans-new: nothing blended, nothing transmissive -- the slab and the sphere
-            // opaque and featureless, the pane without transmission, no route-hold-volume or route-hold-glass -- so trans's edit brings
-            // TRANSMISSION and the first blended casters to the union (the transmission-dependent kernels of the owners' term).
-            const bool transNew = s.routeHold == "trans-new";
-            const bool slabBlend = (s.routeRouted || s.routeSolo || holdLayout) && !noBlend && !transNew;
-            const bool slabTransmission = (!s.routeStrip && !s.routeSolo && !holdLayout) || noBlend;
-            slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, slabBlend, 1.0f, slabTransmission, RouteSlabThickness);
-            sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, slabBlend, 1.0f, slabTransmission && !noBlend, RouteSphereThickness);
-            if (noBlend) { // the slab's liquid: scene-depth thickness (routed without BLEND, ticket 28)
-                MaterialDescription liquid = scene.materialDescriptions()[slabMaterial];
-                liquid.volume->thicknessSource = ThicknessSource::SceneDepth;
-                scene.setMaterialDescription(slabMaterial, liquid);
-            }
-            if (holdLayout) { // F16 R7 residual: the unused volume material (the union's VOLUME from the load) and route-hold-glass
-                if (!transNew) holdVolumeMaterial_ = addRouteMaterial(scene, "route-hold-volume", false, false, 1.0f, true, RouteSlabThickness);
-                if (!noBlend && !transNew) holdGlassMaterial_ = addRouteMaterial(scene, "route-hold-glass", true, true, RouteMixedAlpha, true, 0.0f);
-                holdSlabMaterial_  = slabMaterial;
-                holdSphereMesh_    = sphere;
-                holdScene_         = &scene;
-                if (s.routeHold == "tt" || s.routeHold == "tt-new") { // R7 residual review 3: the checker the slab's per-slot transforms sample
-                    const std::vector<u8> plain = litChecker(false);
-                    holdTexture_ = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
-                }
-                // R7 residual review: an unused opaque carrier of the bit the delta adds (route-hold-volume's rule), so the union holds it
-                // from the load: sheen (SHEEN) and tt (the texture-transform marker).  sheen-new has none: its SHEEN is new to the union.
-                // F16.46 (WP UNION): tt-new neither (the marker new to the union); shrink has sheen's carrier, which its edit removes.
-                if (s.routeHold == "sheen" || s.routeHold == "tt" || s.routeHold == "shrink") {
-                    MaterialDescription carrier = routeDescription(false, false, 1.0f, false, 0.0f);
-                    if (s.routeHold != "tt") routeHoldSheen(carrier);
-                    else routeHoldTextureTransforms(carrier, holdTexture_);
-                    const u32 index = addRouteMaterial(scene, "route-hold-carrier", false, false, 1.0f, false, 0.0f);
-                    scene.setMaterialDescription(index, carrier);
-                    holdCarrierMaterial_ = index;
-                }
-            }
-            if (s.routeLate) { // F16 R7 (second closing review, item 1): liquids (scene-depth thickness, ticket 28): routed without BLEND
-                for (const u32 index : {slabMaterial, sphereMaterial}) {
-                    MaterialDescription liquid = scene.materialDescriptions()[index];
-                    liquid.volume->thicknessSource = ThicknessSource::SceneDepth;
-                    scene.setMaterialDescription(index, liquid);
-                }
-            }
-        }
-        const EntityID pane = routeInstance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, paneMaterial);
-        routeInstance(slab, {0.0f, RouteY, 0.0f}, glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),
-                      {s.mirror ? -1.0f : 1.0f, 1.0f, RouteSlabDepth}, slabMaterial);
-        routeInstance(sphere, {RouteSphereX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, sphereMaterial);
-        if (s.route == RouteMixed) {
-            const u32 mixedMaterial = addRouteMaterial(scene, "route-mixed-pane", true, true, RouteMixedAlpha, true, 0.0f);
-            routeInstance(mesh_, {0.0f, RouteMixedPaneY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, mixedMaterial);
-        }
-        if (s.route == RouteToggle) {
-            // The pane's material is the entity's own (opaque to start; update() flips `blend`): the description of route-glass-pane.
-            MaterialComponent material;
-            material.baseColorFactor = glm::vec4(RouteBaseR, RouteBaseG, RouteBaseB, 1.0f);
-            material.metallicFactor  = 0.0f;
-            material.roughnessFactor = 0.0f;
-            material.doubleSided     = true;
-            material.blend           = s.routeBlend || s.routeLateDeclared; // F16 R7: route-toggle/blend=1 (and /late=1/declared=1) starts blended
-            // F16 R7 (second closing review, item 1): /late=1: no transmission, so the blended pane is never routed.
-            // F16.46 (WP UNION) review round 2 (D2): /hold=trans-new neither (the union without TRANSMISSION until the held edit applies).
-            MaterialDescription paneDescription = routeDescription(true, false, 1.0f, !s.routeLate && s.routeHold != "trans-new", 0.0f);
-            if (s.routeThin) { // F16 R7: route-toggle/thin=1
-                SubsurfaceBlock thin;
-                thin.mode   = SubsurfaceMode::Thin;
-                thin.weight = 1.0f;
-                paneDescription.subsurface = thin;
-            }
-            material.extension       = std::make_shared<MaterialDescription>(std::move(paneDescription));
-            ecs.addComponent(pane, std::move(material));
-        }
-        return;
-    }
+    if (!s.route.empty()) return setupRoute(rig);
     if (!s.raster.empty()) {
         // F16 ticket 25b: the raster-transport rigs.  An emissive checker of PyramidRows x PyramidColumns cells at BackdropZ (narrow:
         // CellSize cells from PyramidX0 / PyramidY0; wide, ras-budget-pane: RasterWideCell cells from RasterWideX0 / RasterWideY0), then
@@ -2340,6 +2215,136 @@ void TransparencyValidation::setupPyramid(const RigScene& rig) {
         for (int column = 0; column < PyramidColumns; ++column)
             backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
                                          glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+}
+
+void TransparencyValidation::setupRoute(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    TextureManager& textures = rig.textures;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 24: the route rigs.  The backdrop is ticket 23's cells (its own two materials); then the pane (the unit quad, mesh_), the
+    // slab (a cube scaled to RouteSlabDepth) and the sphere, each with its own library material (route-toggle: the pane is an entity
+    // material), and for route-mixed a blended transmissive pane created last.
+    // F16 R7: route-toggle/routed=1 lights the cells (the unlit lowering adds a specular block: SPECULAR_IOR on every cell), so the
+    // pane is the only featured material that can reach the visibility buffer.
+    // F16 R7 (second review): /strip=1 lights them too (the pane is then the only featured material of the scene); so does /solo=1.
+    const bool litCells = s.routeRouted || s.routeStrip || s.routeSolo || !s.routeHold.empty(); // F16 R7 residual: /hold=K is /solo=1's layout
+    const u32 bright = addLibraryMaterial(scene, "route-checker-bright", glm::vec3(PyramidBright), 1.0f, litCells, false);
+    const u32 dim    = addLibraryMaterial(scene, "route-checker-dim", glm::vec3(PyramidDim), 1.0f, litCells, false);
+    for (int row = 0; row < PyramidRows; ++row)
+        for (int column = 0; column < PyramidColumns; ++column)
+            backdrop_.push_back(rig.instance({PyramidX0 + (float(column) + 0.5f) * CellSize, PyramidY0 + (float(row) + 0.5f) * CellSize, BackdropZ},
+                                         glm::quat(1, 0, 0, 0), {CellSize, CellSize, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+    const MeshData slabMesh   = ProceduralMeshes::generateCube(0.5f);
+    const MeshData sphereMesh = ProceduralMeshes::generateSphere(RouteSphereRadius, RouteSphereSlices, RouteSphereStacks);
+    const u32 slab   = scene.uploadMesh(slabMesh.positions, slabMesh.normals, slabMesh.tangents, slabMesh.uvs, slabMesh.indices);
+    const u32 sphere = scene.uploadMesh(sphereMesh.positions, sphereMesh.normals, sphereMesh.tangents, sphereMesh.uvs, sphereMesh.indices);
+
+    auto routeInstance = [&](u32 mesh, glm::vec3 position, glm::quat rotation, glm::vec3 scale, u32 material) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = rotation;
+        transform.scale = scale;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        MeshInstanceComponent mi;
+        mi.meshHandle = mesh;
+        mi.materialIndex = material;
+        mi.setVisible(true);
+        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+        mi.setStatic(true);
+        ecs.addComponent(e, MeshInstanceComponent(mi));
+        route_.push_back(e);
+        return e;
+    };
+
+    const bool twin = s.route == RouteTwinBlend;
+    u32 paneMaterial = 0, slabMaterial = 0, sphereMaterial = 0;
+    if (twin) {
+        paneMaterial   = addRouteMaterial(scene, "route-twin-pane", true, true, 1.0f, false, 0.0f);
+        slabMaterial   = addRouteMaterial(scene, "route-twin-slab", false, true, 1.0f, false, 0.0f);
+        sphereMaterial = addRouteMaterial(scene, "route-twin-sphere", false, true, 1.0f, false, 0.0f);
+    } else {
+        if (s.route != RouteToggle) paneMaterial = addRouteMaterial(scene, "route-glass-pane", true, false, 1.0f, true, 0.0f);
+        // F16 R7: route-toggle/routed=1 blends the slab and the sphere (routed under --transmission auto).
+        // F16 R7 (second review): /strip=1 leaves them without transmission (featureless).
+        // F16 R7 (third review): /solo=1 blends them without transmission (featureless, in the BLEND list, never routed): the pane is
+        // the only routed instance, so un-blending it takes the list bits from BLEND | RASTER_TRANSPORT to BLEND.
+        const bool holdLayout = !s.routeHold.empty(); // F16 R7 residual: /hold=K
+        // R7 residual review 2: /hold=nb-*: no blended material at all -- the slab a routed liquid, the sphere opaque and featureless.
+        const bool noBlend = s.routeHold.starts_with("nb-");
+        // F16.46 (WP UNION) review round 2 (D2): /hold=trans-new: nothing blended, nothing transmissive -- the slab and the sphere
+        // opaque and featureless, the pane without transmission, no route-hold-volume or route-hold-glass -- so trans's edit brings
+        // TRANSMISSION and the first blended casters to the union (the transmission-dependent kernels of the owners' term).
+        const bool transNew = s.routeHold == "trans-new";
+        const bool slabBlend = (s.routeRouted || s.routeSolo || holdLayout) && !noBlend && !transNew;
+        const bool slabTransmission = (!s.routeStrip && !s.routeSolo && !holdLayout) || noBlend;
+        slabMaterial   = addRouteMaterial(scene, "route-glass-slab", false, slabBlend, 1.0f, slabTransmission, RouteSlabThickness);
+        sphereMaterial = addRouteMaterial(scene, "route-glass-sphere", false, slabBlend, 1.0f, slabTransmission && !noBlend, RouteSphereThickness);
+        if (noBlend) { // the slab's liquid: scene-depth thickness (routed without BLEND, ticket 28)
+            MaterialDescription liquid = scene.materialDescriptions()[slabMaterial];
+            liquid.volume->thicknessSource = ThicknessSource::SceneDepth;
+            scene.setMaterialDescription(slabMaterial, liquid);
+        }
+        if (holdLayout) { // F16 R7 residual: the unused volume material (the union's VOLUME from the load) and route-hold-glass
+            if (!transNew) holdVolumeMaterial_ = addRouteMaterial(scene, "route-hold-volume", false, false, 1.0f, true, RouteSlabThickness);
+            if (!noBlend && !transNew) holdGlassMaterial_ = addRouteMaterial(scene, "route-hold-glass", true, true, RouteMixedAlpha, true, 0.0f);
+            holdSlabMaterial_  = slabMaterial;
+            holdSphereMesh_    = sphere;
+            holdScene_         = &scene;
+            if (s.routeHold == "tt" || s.routeHold == "tt-new") { // R7 residual review 3: the checker the slab's per-slot transforms sample
+                const std::vector<u8> plain = litChecker(false);
+                holdTexture_ = textures.loadTextureFromMemory(plain.data(), LitCheckerSide, LitCheckerSide, 4, false);
+            }
+            // R7 residual review: an unused opaque carrier of the bit the delta adds (route-hold-volume's rule), so the union holds it
+            // from the load: sheen (SHEEN) and tt (the texture-transform marker).  sheen-new has none: its SHEEN is new to the union.
+            // F16.46 (WP UNION): tt-new neither (the marker new to the union); shrink has sheen's carrier, which its edit removes.
+            if (s.routeHold == "sheen" || s.routeHold == "tt" || s.routeHold == "shrink") {
+                MaterialDescription carrier = routeDescription(false, false, 1.0f, false, 0.0f);
+                if (s.routeHold != "tt") routeHoldSheen(carrier);
+                else routeHoldTextureTransforms(carrier, holdTexture_);
+                const u32 index = addRouteMaterial(scene, "route-hold-carrier", false, false, 1.0f, false, 0.0f);
+                scene.setMaterialDescription(index, carrier);
+                holdCarrierMaterial_ = index;
+            }
+        }
+        if (s.routeLate) { // F16 R7 (second closing review, item 1): liquids (scene-depth thickness, ticket 28): routed without BLEND
+            for (const u32 index : {slabMaterial, sphereMaterial}) {
+                MaterialDescription liquid = scene.materialDescriptions()[index];
+                liquid.volume->thicknessSource = ThicknessSource::SceneDepth;
+                scene.setMaterialDescription(index, liquid);
+            }
+        }
+    }
+    const EntityID pane = routeInstance(mesh_, {RoutePaneX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, paneMaterial);
+    routeInstance(slab, {0.0f, RouteY, 0.0f}, glm::angleAxis(glm::radians(RouteSlabYawDegrees), glm::vec3(0, 1, 0)),
+                  {s.mirror ? -1.0f : 1.0f, 1.0f, RouteSlabDepth}, slabMaterial);
+    routeInstance(sphere, {RouteSphereX, RouteY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, sphereMaterial);
+    if (s.route == RouteMixed) {
+        const u32 mixedMaterial = addRouteMaterial(scene, "route-mixed-pane", true, true, RouteMixedAlpha, true, 0.0f);
+        routeInstance(mesh_, {0.0f, RouteMixedPaneY, 0.0f}, glm::quat(1, 0, 0, 0), {1.0f, 1.0f, 1.0f}, mixedMaterial);
+    }
+    if (s.route == RouteToggle) {
+        // The pane's material is the entity's own (opaque to start; update() flips `blend`): the description of route-glass-pane.
+        MaterialComponent material;
+        material.baseColorFactor = glm::vec4(RouteBaseR, RouteBaseG, RouteBaseB, 1.0f);
+        material.metallicFactor  = 0.0f;
+        material.roughnessFactor = 0.0f;
+        material.doubleSided     = true;
+        material.blend           = s.routeBlend || s.routeLateDeclared; // F16 R7: route-toggle/blend=1 (and /late=1/declared=1) starts blended
+        // F16 R7 (second closing review, item 1): /late=1: no transmission, so the blended pane is never routed.
+        // F16.46 (WP UNION) review round 2 (D2): /hold=trans-new neither (the union without TRANSMISSION until the held edit applies).
+        MaterialDescription paneDescription = routeDescription(true, false, 1.0f, !s.routeLate && s.routeHold != "trans-new", 0.0f);
+        if (s.routeThin) { // F16 R7: route-toggle/thin=1
+            SubsurfaceBlock thin;
+            thin.mode   = SubsurfaceMode::Thin;
+            thin.weight = 1.0f;
+            paneDescription.subsurface = thin;
+        }
+        material.extension       = std::make_shared<MaterialDescription>(std::move(paneDescription));
+        ecs.addComponent(pane, std::move(material));
+    }
 }
 
 void TransparencyValidation::update(float, ECS& ecs) {
