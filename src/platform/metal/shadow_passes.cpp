@@ -392,18 +392,15 @@ struct ShadowPasses::Impl {
         if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;
         // F15 ticket 24: the temporal kernel and its history record layout follow the feature union (see shadows.metal); a change of layout
         // (a material edit that adds or removes glass) restarts every history, whatever the kernel that serves the transition frame.
-        receiverServed=receiver;bool receiverIntended=true; // F16 R7 (second closing review, item 3)
+        receiverServed=receiver;
         casterColors=store.vertexColorInUse();
         if(casterColors)for(u32 k=0;k<4;++k)if(casterVC[k]==pipe::INVALID_PIPELINE&&(!casterDescs[k].functions[0].empty()||!casterDescs[k].functions[1].empty()))casterVC[k]=pipelines.request(pipe::forward::withVertexColor(casterDescs[k]));
         if(store.textureTransformInUse()||store.vertexColorInUse()){
             // F15 closure (COLOR_0): a scene with a colour stream compiles the vertex colour into the receiver prepass (alpha test, vertex stage emits it).
             const u32 k=(store.textureTransformInUse()?1u:0u)|(store.vertexColorInUse()?2u:0u);
             if(receiverVariants[k]==pipe::INVALID_PIPELINE){auto d=receiverDesc(store.textureTransformInUse());if(store.vertexColorInUse())d=pipe::forward::withVertexColor(d);receiverVariants[k]=pipelines.request(d);}
-            if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else{pipelines.noteFallbackUse("shadow receiver variant");receiverIntended=false;}
+            if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];else pipelines.noteFallbackUse("shadow receiver variant");
         }
-        // F16 ticket 13a: the skip twin on a frame whose skip runs.  F16 R7 (second closing review, item 3): with the variant not final the
-        // plain receiver is not the intended pipeline, nor is its twin.
-        receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed,receiverIntended);
         const bool glassScene=(store.featureUnion()&MATERIAL_FEATURE_TRANSMISSION)!=0u;
         temporalServed=transmitPipes.serve(pipelines,union_owners::kShadowTemporal.slot,kernels[Temporal],glassScene,[&]{return lighting::kernel(union_owners::kShadowTemporal.name,union_owners::kShadowTemporal.rt);});
         const bool glassServed=temporalServed!=kernels[Temporal];

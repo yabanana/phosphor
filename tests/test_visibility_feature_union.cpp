@@ -407,15 +407,6 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
                           "elsescene.setLobeGuideInputs(guideDummy->gpuAddress(),lighting::upload(c,GPUDIParams{}));") == 1u);
     CHECK(countOf(direct, "if(!guideDummy)guideDummy=lighting::buffer(c,GuideDummyRecords*sizeof(GPULobeGuide),") == 1u);
     CHECK(countOf(direct, "staticconstexpru64GuideDummyRecords=16384;") == 1u);
-    // Review finding 1b: the receivers' skip key is the guide's existence, set right before the serve; the load re-adopts it.
-    const size_t keyAt   = direct.find("overflowSkip.setHoldKey(slot.lobeGuide?1u:0u);");
-    const size_t serveAt = direct.find("receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed,receiverMask==0u||receiverServed!=receiver);");
-    REQUIRE(keyAt != std::string::npos);
-    REQUIRE(serveAt != std::string::npos);
-    CHECK(keyAt < serveAt);
-    CHECK(direct.substr(keyAt, serveAt - keyAt).find(';', std::string("overflowSkip.setHoldKey(slot.lobeGuide?1u:0u);").size()) == std::string::npos);
-    CHECK(countOf(direct, "overflowSkip.setHoldKey(") == 1u);
-    CHECK(countOf(direct, "overflowSkip.resetHoldKey();") == 1u);
     // The material resolve keeps the full union (mask x2, bins, DECALS twins: the union-0 resolve is not bit-identical to the feature-bin
     // resolve on featureless pixels), and so does the subsurface glass walk.
     CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);
@@ -1279,9 +1270,8 @@ TEST_CASE("F16 R7 closing review 1: the visibility load prewarms the full-union 
     REQUIRE(countOf(oit, full) == 1u);
     CHECK(oit.find(arm) < oit.find(full));
     // The prewarm requests the slot and mask the frame serves (prepareFrame's fallback without DECALS).
-    CHECK(countOf(vis, "constpipe::PipelineHandlefallbackBase=subsurface_?fallbackSss_:fallback_;"
-                       "servedFallback_=features_.serve(pipelines_,union_owners::kVisibilityFallbackSlot+so,fallbackBase,fallbackShade,[&]{returnfallbackDesc(sssOutput());},"
-                       "[&](pipe::PipelineHandleh){returndecalExact||overflowSkip_.twinReadyFor(skipAdapter,h);});") == 1u);
+    CHECK(countOf(vis, "servedFallback_=features_.serve(pipelines_,union_owners::kVisibilityFallbackSlot+so,subsurface_?fallbackSss_:fallback_,fallbackShade,"
+                       "[&]{returnfallbackDesc(sssOutput());});") == 1u);
     CHECK(countOf(vis, "constpipe::PipelineHandlebase=features_.request(pipelines_,slot,shadeMask,[&]{returnfallbackDesc(form);});") == 1u);
     CHECK(countOf(vis, "union_owners::visibilityMasks(") == 2u); // the frame's masks and the prewarm's, one rule
 }
@@ -1692,11 +1682,6 @@ TEST_CASE("F16 R7 second closing review 3: a skip on a base that is not the inte
     REQUIRE_FALSE(direct.empty());
     REQUIRE_FALSE(shadows.empty());
     REQUIRE_FALSE(engine.empty());
-    CHECK(countOf(vis, "servedFallback_=serveOverflowSkip(overflowSkip_,pipelines_,servedFallback_,fallbackShade==0u||servedFallback_!=fallbackBase);") == 1u);
-    CHECK(countOf(direct, "receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed,receiverMask==0u||receiverServed!=receiver);") == 1u);
-    CHECK(countOf(shadows, "receiverServed=receiver;boolreceiverIntended=true;") == 1u);
-    CHECK(countOf(shadows, "else{pipelines.noteFallbackUse(\"shadowreceivervariant\");receiverIntended=false;}") == 1u);
-    CHECK(countOf(shadows, "receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed,receiverIntended);") == 1u);
     CHECK(countOf(engine, "overflowSkipActive=overflowSkipActive||c.misses!=0u||c.holds!=0u||c.neutralHolds!=0u||c.fallbacks!=0u;") == 1u);
 }
 
@@ -3816,8 +3801,6 @@ TEST_CASE("F16.46 (WP UNION): the engine asks every union-keyed owner, both halv
     CHECK(countOf(oit, "unionPipelinesReady(") == 6u);
     // The overflow owners keep the last final base while the new base's skip twin compiles (FeaturePipelines::serve's accept test).
     const std::string di = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
-    CHECK(countOf(di, "[&](pipe::PipelineHandleh){returndecalExact||overflowSkip.twinReadyFor(skipAdapter,h);});") == 1u);
-    CHECK(countOf(di, "constbooldecalExact=decalsApplied&&!overflowNoMarker;") == 1u);
     // The term: a target equal to the current union covers; otherwise the owners' readiness, the control covering without either.
     CHECK(countOf(oit, "constboolcover=unionOwnersCover(current,target,!unwaited&&f16UnionOwnersReady(target,&transmission),unwaited);") == 1u);
     CHECK(countOf(oit, "returnblendGateOpenForUnion(transparency_!=nullptr,options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_BLEND_GATE_OFF,r,f16UnionCover_);") == 1u);

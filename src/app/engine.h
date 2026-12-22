@@ -75,7 +75,6 @@ class ReflectionPasses;
 class MetalfxDenoise;
 class MetalfxDenoiseFixture;
 class AtmospherePasses;
-struct MeshletCheckResult; // F16 ticket 13a: checkF16OverflowSkip
 
 // ---------------------------------------------------------------------------
 // Engine -- composition root for the macOS app.
@@ -142,8 +141,6 @@ private:
     void loadF16OverflowSkip();
     /// F16 ticket 13a: per frame after MeshRenderer::prepareFrame, before the three owners prepare: arms them and tells them whether the skip runs.
     void prepareF16OverflowSkip();
-    /// F16 ticket 13a: adds the "overflow skip: not served" reason to the meshlet check of a frame whose skip ran and whose twin a pass did not serve.
-    [[nodiscard]] MeshletCheckResult checkF16OverflowSkip(MeshletCheckResult r) const;
     /// F16 ticket 10: every frame before the graph executes: the Transparency module zeroes and binds the frame slot's
     /// counters while the pass is present.
     void bindF16Transparency(u32 slot);

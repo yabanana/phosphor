@@ -1,6 +1,6 @@
 // F16 ticket 13b: the indexed overflow draw of the Transparency pass and the every-frame transparent ICB (directive S7), on the CPU.
 // I1 the indexed pipeline descriptor and its request, I2 the unstaging of 13a's operand through the real rules and SceneStore, I3 the
-// graph reads of the draw, I4 the no-double-draw rule R16, P0-P4 source scans of the host code.  Every expected value is typed from the
+// graph reads of the draw, P0-P4 source scans of the host code.  Every expected value is typed from the
 // ticket, decisions 01 / 02 / 12, the existing doctests or the brief (.scratch/f16/briefs/13b.md); none is produced by the code under
 // test.  No GPU, no shader.
 #include <doctest/doctest.h>
@@ -220,7 +220,6 @@ std::string replaceNth(const std::string& code, const std::string& from, const s
 }
 
 // The needle at the very start of `body`.
-bool startsWith(const std::string& body, const std::string& needle) { return body.rfind(needle, 0) == 0; }
 
 // The needle at the very end of `body`.
 bool endsWith(const std::string& body, const std::string& needle) {
@@ -333,7 +332,6 @@ bool icbReadyOk(const std::string& code) {
 }
 
 const char* const DRAW_HEAD = "voidTransparencyPasses::encodeIndexedDraw(MTL4::RenderCommandEncoder*enc)const{";
-const char* const R16_STMT  = "if(!indexedOverflowAllowed_&&!indexedEveryFrame_)return;";
 const char* const BIND_STMT = "scene_->bindIcbInputs(indexedTable_);";
 const char* const PARAMS_STMT = "indexedTable_->setAddress(paramsAddress_,TF_PARAMS);";
 const char* const ENCODE_ICB  = "scene_->encodeIcb(enc,indexed,depthTest_,indexedTable_,";
@@ -341,14 +339,9 @@ const char* const REBIND      = "enc->setArgumentTable(rasterTable_,MTL::RenderS
 
 bool indexedDrawOk(const std::string& code) {
     const std::string body = bodyAfter(code, DRAW_HEAD);
-    if (body.empty() || !startsWith(body, R16_STMT)) return false;
+    if (body.empty()) return false;
     if (countOf(code, "indexedTable_->setAddress(") != 1 || countOf(code, "TF_COUNTERS") != 1) return false;
-    return inOrderOnce(body, {R16_STMT, BIND_STMT, PARAMS_STMT, ENCODE_ICB, REBIND});
-}
-
-bool headerFlagsOk(const std::string& header) {
-    return eachOnce(header, {"voidsetIndexedOverflowAllowed(boolallowed){indexedOverflowAllowed_=allowed;}",
-                             "boolindexedOverflowAllowed_=true;"});
+    return inOrderOnce(body, {BIND_STMT, PARAMS_STMT, ENCODE_ICB, REBIND});
 }
 
 const char* const DRAWS_HEAD =
@@ -387,14 +380,6 @@ const char* const LANE_DRAW_SRC = "transparency_->setDrawSource(mesh_.get());";
 const char* const LANE_LISTS    = "draw.sceneLists=renderer_->frameListsRef();";
 const char* const LANE_ADD =
     "visibility_->replaceColor(transparency_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth(),draw));";
-const char* const LANE_PREPARE = "transparency_->prepareFrame(facts,params);";
-const char* const LANE_SKIP =
-    "constboolskip=mesh_&&visibility_&&overflowSkipRuns(mesh_->transparentListEnabled(),options_.debugMeshlets);";
-const char* const LANE_CONTROL = "constboolcontrol=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;";
-const char* const LANE_SERVED  = "constboolfallbackServed=visibility_&&visibility_->transparentOverflowServed();";
-const char* const LANE_ALLOWED =
-    "transparency_->setIndexedOverflowAllowed(transparencyIndexedOverflowAllowed(skip,control,fallbackServed));";
-
 bool laneInitOk(const std::string& code) {
     const std::string body = bodyAfter(code, "voidEngine::initF16Oit(){");
     return !body.empty() && countOf(code, LANE_SOURCE) == 1 && inOrderOnce(body, {LANE_DRAW_SRC, LANE_SOURCE});
@@ -403,15 +388,6 @@ bool laneInitOk(const std::string& code) {
 bool laneListsOk(const std::string& code) {
     const std::string body = bodyAfter(code, "voidEngine::addF16TransparencyPasses(){");
     return !body.empty() && countOf(code, LANE_LISTS) == 1 && inOrderOnce(body, {LANE_LISTS, LANE_ADD});
-}
-
-bool lanePrepareOk(const std::string& code) {
-    const std::string body = bodyAfter(code, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
-    if (body.empty()) return false;
-    if (body.find("shadows_->transparentOverflowServed()") != std::string::npos ||
-        body.find("directLighting_->transparentOverflowServed()") != std::string::npos)
-        return false;
-    return inOrderOnce(body, {LANE_PREPARE, LANE_SKIP, LANE_CONTROL, LANE_SERVED, LANE_ALLOWED});
 }
 
 bool skipBodyOk(const std::string& code) {
@@ -673,39 +649,6 @@ TEST_CASE("F16 closure OIT5 R4 / second review item 3: the indexed draw's Vertex
     }
 }
 
-// ===== I4: the no-double-draw rule (R16) ==========================================================================================
-
-TEST_CASE("F16 13b I4: the indexed overflow draw is held only when the skip runs, no control and the fallback twin is not served") {
-    struct Row {
-        bool skip, control, fallbackServed, expected;
-    };
-    const std::array<Row, 8> rows = {Row{false, false, false, true}, Row{false, false, true, true}, Row{false, true, false, true},
-                                     Row{false, true, true, true},   Row{true, true, false, true},  Row{true, true, true, true},
-                                     Row{true, false, true, true},   Row{true, false, false, false}};
-    for (const Row& row : rows) {
-        CAPTURE(row.skip);
-        CAPTURE(row.control);
-        CAPTURE(row.fallbackServed);
-        CHECK(transparencyIndexedOverflowAllowed(row.skip, row.control, row.fallbackServed) == row.expected);
-    }
-    // Through the real skip rule.
-    World w;
-    TransparencyValidation bench("oit-planes-4");
-    bench.setup(w.ecs, w.scene, w.textures);
-    w.store.sync(w.ecs, w.scene);
-    const TransparentListFacts f = transparentListFacts(true, true, w.store);
-    const bool skip              = overflowSkipRuns(transparentListRuns(f, 0), 0);
-    CHECK_FALSE(transparencyIndexedOverflowAllowed(skip, false, false));
-    CHECK(transparencyIndexedOverflowAllowed(skip, false, true));
-    // Control: a scene without an applied blended instance has nothing to hold.
-    World bg;
-    TransparencyValidation bgBench("oit-planes-4/bg=1");
-    bgBench.setup(bg.ecs, bg.scene, bg.textures);
-    bg.store.sync(bg.ecs, bg.scene);
-    const TransparentListFacts fbg = transparentListFacts(true, true, bg.store);
-    CHECK(transparencyIndexedOverflowAllowed(overflowSkipRuns(transparentListRuns(fbg, 0), 0), false, false));
-}
-
 // ===== P0: preprocessor lines (RAW text) ==========================================================================================
 
 TEST_CASE("F16 13b P0: the host files hold only #include preprocessor lines") {
@@ -751,7 +694,7 @@ TEST_CASE("F16 13b P1: encodeIcb, bindIcbInputs and icbReady") {
 
 // ===== P2: the Transparency module ================================================================================================
 
-TEST_CASE("F16 13b P2 a: encodeIndexedDraw holds R16 first and rebinds the Transparency arguments after the ICB") {
+TEST_CASE("F16 13b P2 a: encodeIndexedDraw rebinds the Transparency arguments after the ICB") {
     const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
     REQUIRE(code.find(DRAW_HEAD) != std::string::npos);
     CHECK(indexedDrawOk(code));
@@ -762,14 +705,6 @@ TEST_CASE("F16 13b P2 a: encodeIndexedDraw holds R16 first and rebinds the Trans
     // Canary: TF_COUNTERS bound on the indexed table.
     CHECK_FALSE(indexedDrawOk(
         damage(code, PARAMS_STMT, std::string(PARAMS_STMT) + "indexedTable_->setAddress(counters_[frameSlot_]->gpuAddress(),TF_COUNTERS);")));
-    // Canaries: the R16 statement removed, without its S7 term, moved after the inputs are bound.
-    CHECK_FALSE(indexedDrawOk(damage(code, R16_STMT, "")));
-    CHECK_FALSE(indexedDrawOk(damage(code, R16_STMT, "if(!indexedOverflowAllowed_)return;")));
-    CHECK_FALSE(indexedDrawOk(damage(damage(code, R16_STMT, ""), BIND_STMT, std::string(BIND_STMT) + R16_STMT)));
-    // The flag in the header.
-    const std::string header = codeOf("src/platform/metal/transparency_passes.h");
-    CHECK(headerFlagsOk(header));
-    CHECK_FALSE(headerFlagsOk(damage(header, "boolindexedOverflowAllowed_=true;", "boolindexedOverflowAllowed_=false;")));
 }
 
 TEST_CASE("F16 13b P2 b: encodeTransparentDraws encodes the indexed draw inside the winding bracket") {
@@ -799,28 +734,19 @@ TEST_CASE("F16 13b P2 d: the indexed argument table is created with the first re
 
 // ===== P3: the lane and the unstaging =============================================================================================
 
-TEST_CASE("F16 13b P3: the lane hands the scene, the lists and R16's flag over and the staged operand is gone") {
+TEST_CASE("F16 13b P3: the lane hands the scene and the lists over and the staged operand is gone") {
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
     REQUIRE(lane.find("voidEngine::initF16Oit(){") != std::string::npos);
     REQUIRE(lane.find("voidEngine::addF16TransparencyPasses(){") != std::string::npos);
-    REQUIRE(lane.find("voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){") != std::string::npos);
     CHECK(laneInitOk(lane));
     CHECK(laneListsOk(lane));
-    CHECK(lanePrepareOk(lane));
     const std::string list = codeOf("src/renderer/transparent_list.cpp");
     REQUIRE(list.find("booloverflowSkipRuns(boollistRan,u32debugMeshlets){") != std::string::npos);
     CHECK(skipBodyOk(list));
-    // Canaries: the base form of the skip, the lists statement after the call, the source statement removed, R16's statement removed,
-    // the all-owners form of the served flag, the served flag read from the wrong owner.
+    // Canaries: the base form of the skip, the lists statement after the call, the source statement removed.
     CHECK_FALSE(skipBodyOk(damage(list, "returnlistRan;", "returnlistRan&&debugMeshlets>0;")));
     CHECK_FALSE(laneListsOk(damage(damage(lane, LANE_LISTS, ""), LANE_ADD, std::string(LANE_ADD) + LANE_LISTS)));
     CHECK_FALSE(laneInitOk(damage(lane, LANE_SOURCE, "")));
-    CHECK_FALSE(lanePrepareOk(damage(lane, LANE_ALLOWED, "")));
-    CHECK_FALSE(lanePrepareOk(damage(
-        lane, LANE_SERVED,
-        "constboolfallbackServed=visibility_&&visibility_->transparentOverflowServed()&&(!shadows_||shadows_->transparentOverflowServed());")));
-    CHECK_FALSE(lanePrepareOk(
-        damage(lane, LANE_SERVED, "constboolfallbackServed=visibility_&&directLighting_->transparentOverflowServed();")));
 }
 
 // ===== P4: directive S7 ===========================================================================================================

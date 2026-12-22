@@ -247,11 +247,7 @@ struct DirectLightingPasses::Impl {
         if(decalsApplied&&guideServed!=requestGuides(shadeUnion|FEATURE_UNION_DECALS))throw std::logic_error("Decals: the DECALS guides kernel is not final (ticket 38b2's readiness rule)");
         const bool overflowNoMarker=options.debugDecalsCorrupt==DECAL_CORRUPT_NO_OVERFLOW; // F16 ticket 38c: test-only control
         const u32 receiverMask=shadeUnion|(decalsApplied&&!overflowNoMarker?FEATURE_UNION_DECALS:0u); // F16 ticket 38c: the receivers take DECALS with the guides kernel
-        // F16.46 (WP UNION): after a union that changed unheld, a final new receiver whose skip twin still compiles leaves the frame on the
-        // last final receiver (its twin serves); never with the DECALS marker (ticket 38c's rule below needs the exact pipeline).
-        {OverflowSkipCacheAdapter skipAdapter(p);const bool decalExact=decalsApplied&&!overflowNoMarker;
-            receiverServed=features.serve(p,201,receiver,receiverMask,[&]{return receiverDesc(receiverFragment(receiverMask,options.debugLobeGuideNoRog));},
-                                          [&](pipe::PipelineHandle h){return decalExact||overflowSkip.twinReadyFor(skipAdapter,h);});}
+        receiverServed=features.serve(p,201,receiver,receiverMask,[&]{return receiverDesc(receiverFragment(receiverMask,options.debugLobeGuideNoRog));});
         if(decalsApplied&&!overflowNoMarker&&receiverServed!=features.request(p,201,receiverMask,[&]{return receiverDesc(receiverFragment(receiverMask,options.debugLobeGuideNoRog));}))throw std::logic_error("Decals: the DECALS receiver is not final (ticket 38c's readiness rule)");
         {// Only the active estimator's kernels are requested (RT shade pipelines are compiled, never archived).
             const bool ris=options.directLighting==DirectLightingMode::ReSTIR;
@@ -273,9 +269,6 @@ struct DirectLightingPasses::Impl {
         guideValid=featureUnion!=0&&guideServed!=kernels[Guide]&&receiverServed!=receiver&&p.isFinal(guideServed)&&p.isFinal(receiverServed);
         if(guideValid!=guideWasValid)++graphVersion; // consumers declare different passes for a valid guide
         overflowSkip.setHoldKey(slot.lobeGuide?1u:0u); // F16 R7 (review finding 1b): a hold never crosses a change of the guide's existence
-        // F16 ticket 13a: the skip twin on a frame whose skip runs (the guide rule above read the module's own choice).  F16 R7 (second
-        // closing review, item 3): FeaturePipelines::serve's union-0 receiver (its fallback for a non-zero mask) is not the intended one.
-        receiverServed=serveOverflowSkip(overflowSkip,p,receiverServed,receiverMask==0u||receiverServed!=receiver);
         slot.readbackWidth=f.width;slot.readbackHeight=f.height;slot.readbackUnion=featureUnion;slot.readbackValid=guideValid;slot.readbackRecorded=false;slot.readbackFrame=f.index;
         const bool empty = n == 0 && !options.debugLighting && !options.debugLightingCorrupt;
         if (empty != emptyLocalLighting) {

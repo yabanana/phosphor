@@ -1868,6 +1868,9 @@ bool Engine::frame(float dt) {
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
         prepareF16OverflowSkip(); // F16 ticket 13a: the three overflow owners prepare later in the frame
+        temporal.overflowSkipBits = overflowSkipBits(
+            mesh_->transparentListEnabled(), options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE,
+            transparentListBits(transparentListFacts(options_.visibility, options_.transparency, *store_)));
         if (mesh_->usingFallbackPipeline()) recorder_.frameFlags |= FrameFallbackDraw;
     }
     if (visibility_) {
@@ -2373,7 +2376,7 @@ bool Engine::checkMeshlets(u32 slot) {
     context_->waitIdle();
     ++meshletChecks_;
     if (!meshletChecker_) meshletChecker_ = std::make_unique<MeshletChecker>(*context_);
-    const MeshletCheckResult r = checkF16OverflowSkip(meshletChecker_->check(*mesh_, *renderer_, *store_, *gpuScene_, slot)); // F16 ticket 13a
+    const MeshletCheckResult r = meshletChecker_->check(*mesh_, *renderer_, *store_, *gpuScene_, slot);
     if (!r.pass) ++meshletFailures_;
     // stdout: scripts and the negative controls read these lines.
     std::printf("MESHLETS frame %u | history %s (generation %llu, last reset: %s) | %s\n", presentedFrames_,

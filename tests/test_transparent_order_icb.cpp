@@ -440,8 +440,7 @@ TEST_CASE("F16 closure OIT5: the Transparency pass executes the order ICB alone 
     REQUIRE_FALSE(draw.empty());
     const std::string branch = "if(indexedEveryFrame_)scene_->encodeIcb(enc,indexed,depthTest_,indexedTable_,region,true);"
                                "elsemesh_->encodeTransparentOrderIcb(enc,indexed,depthTest_,indexedTable_,region);";
-    const std::vector<std::string> needles = {"if(!indexedOverflowAllowed_&&!indexedEveryFrame_)return;",
-                                              "scene_->bindIcbInputs(indexedTable_);",
+    const std::vector<std::string> needles = {"scene_->bindIcbInputs(indexedTable_);",
                                               "mesh_->bindTransparentAdmission(indexedTable_);",
                                               "constMTL::Viewportregion{0.0,0.0,double(regionWidth_),double(regionHeight_),0.0,1.0};",
                                               branch,

@@ -25,10 +25,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <random>
 #include <set>
@@ -42,126 +39,6 @@ using namespace phosphor;
 
 namespace {
 
-// --- source scan helpers (the stripper of tests/test_transparent_candidates.cpp) ---------------------------------------------
-std::string readFile(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-// Removes `//` and `/* */` comments, string and character literals and preprocessor lines.  Newlines are kept.
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
-}
-
-// Words of every line joined by single spaces, lines joined by single spaces, empty lines dropped.
-std::string normalise(const std::string& text) {
-    std::istringstream lines(text);
-    std::string line;
-    std::string out;
-    while (std::getline(lines, line)) {
-        std::istringstream words(line);
-        std::string word;
-        std::string trimmed;
-        while (words >> word) trimmed += (trimmed.empty() ? "" : " ") + word;
-        if (trimmed.empty()) continue;
-        out += (out.empty() ? "" : " ") + trimmed;
-    }
-    return out;
-}
-
-// Index of the delimiter that closes the one at `open` (`open` is a '(' or a '{'), or npos.
-size_t matching(const std::string& s, size_t open) {
-    const char o = s[open];
-    const char c = o == '(' ? ')' : '}';
-    int depth = 0;
-    for (size_t i = open; i < s.size(); ++i) {
-        if (s[i] == o) ++depth;
-        if (s[i] == c && --depth == 0) return i;
-    }
-    return std::string::npos;
-}
-
-bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-// The identifiers of `code`, in order.
-std::vector<std::string> identifiers(const std::string& code) {
-    std::vector<std::string> ids;
-    std::string current;
-    for (const char c : code) {
-        if (isIdentChar(c)) {
-            current += c;
-        } else if (!current.empty()) {
-            ids.push_back(current);
-            current.clear();
-        }
-    }
-    if (!current.empty()) ids.push_back(current);
-    return ids;
-}
-
-size_t countOf(const std::string& text, const std::string& needle) {
-    size_t n = 0;
-    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
-    return n;
-}
-
-size_t countIdent(const std::string& code, const std::string& name) {
-    const std::vector<std::string> ids = identifiers(code);
-    return static_cast<size_t>(std::count(ids.begin(), ids.end(), name));
-}
-
-// `text` with the FIRST `from` replaced by `to`; unchanged when `from` is absent (a canary that finds nothing changes nothing).
-std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
-    const size_t at = text.find(from);
-    if (at == std::string::npos) return text;
-    return text.substr(0, at) + to + text.substr(at + from.size());
-}
-
 bool startsWith(const std::string& s, const std::string& prefix) { return s.rfind(prefix, 0) == 0; }
 
 std::string trimmed(const std::string& line) {
@@ -169,14 +46,6 @@ std::string trimmed(const std::string& line) {
     if (first == std::string::npos) return {};
     const size_t last = line.find_last_not_of(" \t\r");
     return line.substr(first, last - first + 1);
-}
-
-std::vector<std::string> trimmedLines(const std::string& text) {
-    std::vector<std::string> lines;
-    std::istringstream in(text);
-    std::string line;
-    while (std::getline(in, line)) lines.push_back(trimmed(line));
-    return lines;
 }
 
 // The line of a result as the runner reads it (tools/f16_check.py overflow_problems): the reasons after `| FAIL`.
@@ -920,84 +789,5 @@ TEST_CASE("F16 13a S10: the per-pass twin state machine") {
             CHECK(owner.misses() == 1);
             CHECK(owner.holds() == 0);
         }
-    }
-}
-
-namespace {
-
-std::string withoutSpaces(const std::string& text) {
-    std::string out;
-    out.reserve(text.size());
-    for (const char c : text)
-        if (c != ' ' && c != '\t' && c != '\n' && c != '\r') out += c;
-    return out;
-}
-
-// The serve call sits after the owner's own choice (`before`) and before the graph encodes (`after`); exactly one call.
-bool hookOrder(const std::string& stripped, const std::string& before, const std::string& after) {
-    const std::string call = "serveOverflowSkip(";
-    const size_t a         = stripped.find(before);
-    const size_t b         = stripped.find(after);
-    const size_t s         = stripped.find(call);
-    return countOf(stripped, call) == 1 && a != std::string::npos && b != std::string::npos && a < s && s < b;
-}
-
-// The statement of the file's only `encodeOverlay(` reads `member`.
-bool encodeReads(const std::string& stripped, const std::string& member) {
-    const std::string call = "encodeOverlay(";
-    if (countOf(stripped, call) != 1) return false;
-    const size_t at  = stripped.find(call);
-    const size_t end = stripped.find(';', at);
-    return end != std::string::npos && stripped.substr(at, end - at).find(member) != std::string::npos;
-}
-
-struct HookFile {
-    const char* path;
-    const char* passName;
-    const char* before;
-    const char* after;
-    const char* member;
-};
-
-} // namespace
-
-TEST_CASE("F16 13a S9: the three owners serve the skip twin between their own choice and the encode") {
-    const std::filesystem::path root(PHOSPHOR_SOURCE_DIR);
-    const std::array<HookFile, 3> files = {
-        HookFile{"src/platform/metal/visibility_renderer.cpp", OVERFLOW_PASS_FALLBACK, "servedFallback_=features_.serve(",
-                 "featureBins_=binning_", "servedFallback_"},
-        HookFile{"src/platform/metal/shadow_passes.cpp", OVERFLOW_PASS_RECEIVER_PREPASS,
-                 "if(pipelines.isFinal(receiverVariants[k]))receiverServed=receiverVariants[k];", "constboolglassScene=", "receiverServed"},
-        HookFile{"src/platform/metal/direct_lighting_passes.cpp", OVERFLOW_PASS_MATERIAL_RECEIVERS, "guideValid=featureUnion!=0",
-                 "slot.readbackWidth=f.width;", "receiverServed"}};
-    for (const HookFile& file : files) {
-        CAPTURE(file.path);
-        const std::string raw = readFile(root / file.path);
-        REQUIRE_FALSE(raw.empty());
-        const std::string stripped = withoutSpaces(raw);
-        CHECK(hookOrder(stripped, file.before, file.after));
-        CHECK(encodeReads(stripped, file.member));
-        CHECK(raw.find(std::string("\"") + file.passName + "\"") != std::string::npos);
-    }
-    // Canary: the serve line moved before the owner's own choice fails the order predicate.
-    {
-        const std::string raw      = readFile(root / "src/platform/metal/visibility_renderer.cpp");
-        const std::string stripped = withoutSpaces(raw);
-        const std::string line     = "servedFallback_=serveOverflowSkip(overflowSkip_,pipelines_,servedFallback_,fallbackShade==0u||servedFallback_!=fallbackBase);";
-        REQUIRE(countOf(stripped, line) == 1);
-        const std::string removed = replaceOnce(stripped, line, "");
-        const std::string moved   = replaceOnce(removed, "servedFallback_=features_.serve(", line + "servedFallback_=features_.serve(");
-        CHECK_FALSE(hookOrder(moved, "servedFallback_=features_.serve(", "featureBins_=binning_"));
-    }
-    // The adapter requests with loading = true (no flexible fallback object for a twin); canary: false is not accepted.
-    {
-        const std::string cache = withoutSpaces(readFile(root / "src/platform/metal/overflow_skip_cache.h"));
-        CHECK(countOf(cache, "cache_.request(desc,true)") == 1);
-        CHECK(countOf(replaceOnce(cache, "cache_.request(desc,true)", "cache_.request(desc,false)"), "cache_.request(desc,true)") == 0);
-    }
-    // The engine hook wraps the meshlet check call.
-    {
-        const std::string engine = withoutSpaces(readFile(root / "src/app/engine.cpp"));
-        CHECK(countOf(engine, "constMeshletCheckResultr=checkF16OverflowSkip(meshletChecker_->check(") == 1);
     }
 }

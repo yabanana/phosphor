@@ -40,6 +40,9 @@ namespace phosphor {
 static_assert(OverflowSkipHoldLedger::kSlots >= METAL_FRAMES_IN_FLIGHT, "one overflow-skip hold-ledger slot per frame in flight");
 
 void Engine::initF16Oit() {
+    if (options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE)
+        LOG_WARN("Overflow passes: overflow skip not served (--debug-transparency-corrupt overflow-opaque); transparent instances are "
+                 "drawn opaque by this pass if the frame overflows");
     // F16 ticket 09a: the Transparency module exists on the visibility path with --transparency on; it creates and requests nothing until
     // a scene declares (or holds) a blended material.
     if (visibility_ && options_.transparency) transparency_ = std::make_unique<TransparencyPasses>(*context_, *pipelines_);
@@ -259,13 +262,6 @@ void Engine::prepareF16Transparency(u32 renderWidth, u32 renderHeight, float mip
     // receivers, visibility_alpha_* with legacy lighting), from the predicate engine.cpp hands MeshRenderer::Options.
     params.explicitFootprint = opaqueLightingReceivers(options_);
     transparency_->prepareFrame(facts, params);
-    // F16 ticket 13b (R16): the indexed overflow draw only where it cannot draw the blended instances twice: the skip does
-    // not run, 13a's overflow-opaque control (by design), or the overflow fallback (the only overflow pass that writes
-    // colour) served its skip twin this frame.
-    const bool skip = mesh_ && visibility_ && overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets);
-    const bool control = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;
-    const bool fallbackServed = visibility_ && visibility_->transparentOverflowServed();
-    transparency_->setIndexedOverflowAllowed(transparencyIndexedOverflowAllowed(skip, control, fallbackServed));
     noteF16TransparencyFrame(); // F16 ticket 22: the apply record and the per-frame gate counters
 }
 
@@ -645,21 +641,6 @@ void Engine::prepareF16OverflowSkip() {
     visibility_->setTransparentOverflowSkip(skip, control, wanted, bits);
     if (shadows_) shadows_->setTransparentOverflowSkip(skip, control, wanted, bits);
     if (directLighting_) directLighting_->setTransparentOverflowSkip(skip, control, wanted, bits);
-}
-
-MeshletCheckResult Engine::checkF16OverflowSkip(MeshletCheckResult r) const {
-    if (!mesh_ || !visibility_) return r; // the mesh-forward path: the base line, byte for byte
-    OverflowSkipFrame frame;
-    frame.skip = overflowSkipRuns(mesh_->transparentListEnabled(), options_.debugMeshlets);
-    const auto pass = [&frame](bool served, const char* name) {
-        ++frame.passes;
-        if (served) ++frame.served;
-        else frame.missing += (frame.missing.empty() ? "" : ", ") + std::string(name);
-    };
-    pass(visibility_->transparentOverflowServed(), OVERFLOW_PASS_FALLBACK);
-    if (shadows_) pass(shadows_->transparentOverflowServed(), OVERFLOW_PASS_RECEIVER_PREPASS);
-    if (directLighting_) pass(directLighting_->transparentOverflowServed(), OVERFLOW_PASS_MATERIAL_RECEIVERS);
-    return withOverflowSkipCheck(std::move(r), frame);
 }
 
 } // namespace phosphor

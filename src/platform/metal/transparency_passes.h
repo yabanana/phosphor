@@ -103,9 +103,6 @@ public:
     /// F16 ticket 13b (directive S7): draw the transparent instances through the every-frame transparent ICB instead of the
     /// meshlet draw (--debug-transparency-indexed, or a fallback that takes it); run-constant.
     void setIndexedEveryFrame(bool on) { indexedEveryFrame_ = on; }
-    /// F16 ticket 13b (R16): this frame's transparencyIndexedOverflowAllowed(...), set by the lane before the frame is
-    /// encoded; false skips the indexed overflow draw (never under directive S7, where it is the only transparent draw).
-    void setIndexedOverflowAllowed(bool allowed) { indexedOverflowAllowed_ = allowed; }
     /// F16 ticket 14a: called right after every requestAll.  The first call creates the lit fragment's dummy bindings (a
     /// TRANSPARENCY_LIT_ZERO_BYTES zero buffer for TF_SHADOW .. TF_FOG_CELLS, a 1x1 RGBA16Float texture for TF_TEX_IRRADIANCE /
     /// TF_TEX_MOMENTS, a 1x1 Depth32Float texture for TF_TEX_CASCADE0..3); every call makes `transparencyLitMask(featureUnion)` (14b)
@@ -315,7 +312,7 @@ private:
     const SceneRenderer*               scene_ = nullptr;           // F16 ticket 13b: the F5 ICB of the indexed draw
     MTL4::ArgumentTable*               indexedTable_ = nullptr;    // F16 ticket 13b: "Transparency indexed arguments"
     bool                               indexedEveryFrame_ = false; // F16 ticket 13b (directive S7)
-    bool                               indexedOverflowAllowed_ = true; // F16 ticket 13b (R16): set every frame by the lane
+
     u32                                listBits_ = TRANSPARENCY_BLEND; // F16 ticket 24
     std::vector<LitPipelines>          lit_;                      // F16 ticket 14a: one pair per requested (union, bits)
     u32                                litMask_ = 0;              // F16 ticket 14a: the union of the last requestLit (drawn)
