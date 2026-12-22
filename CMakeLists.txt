@@ -242,7 +242,7 @@ endif()
 # Applied after every target exists.  Project targets are the compiled targets created by this
 # directory and tests/; imgui, metal_cpp, tinygltf and mikktspace are third-party code built here and stay untouched.
 set(PHOSPHOR_GPU_EXECUTABLES phosphor barrier_spike timestamp_spike agx_link_stress soc_bench
-    f5_spike f6_spike f9_spike)
+    f9_spike)
 if(PHOSPHOR_NO_GPU_RUN)
     foreach(gpu_target IN LISTS PHOSPHOR_GPU_EXECUTABLES)
         if(TARGET ${gpu_target})

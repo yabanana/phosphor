@@ -113,7 +113,7 @@ Revert the commit; C++ and MSL change together because the header is shared. The
 
 ## Out of scope
 - Raster precision far from the origin: no ticket, only if a world larger than 1 km becomes a requirement.
-- Other numeric contracts: ticket 49. The copy in `bench/f5_spike` is a historical spike.
+- Other numeric contracts: ticket 49.
 
 ## Cold-read answer key
 - Files touched: two headers and their two test files.
