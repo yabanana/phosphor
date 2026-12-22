@@ -31,10 +31,9 @@ struct SDL_Window;
 namespace phosphor {
 
 class Camera;
+class CaptureSet;
 class ECS;
-class FrameCapture;
 class FrameStats;
-class GpuCapture;
 class GpuScene;
 class KnownCostPass;
 class ImageblockProbePass;
@@ -69,8 +68,6 @@ class RtVisibilityChecker;
 class ShadowPasses;
 class DirectLightingPasses;
 class GiPasses;
-class ReferenceSnapshot;
-class LinearCapture;
 class ReflectionPasses;
 class MetalfxDenoise;
 class MetalfxDenoiseFixture;
@@ -274,8 +271,6 @@ private:
     void recordBenchmarkFrame(float dt, float cpuMs, float waitMs);
     /// Hand a hot-reloaded shader library to the pipeline cache (frame start).
     void pollShaderReload();
-    /// --debug-hot-reload: exact check of the captured frame; true on PASS.
-    [[nodiscard]] bool checkHotReloadCapture() const;
     /// Benchmark frames are being measured (after the warm-up).
     [[nodiscard]] bool measuring() const;
     /// Path of the pipeline archive to load ("" = none), from the options.
@@ -362,8 +357,6 @@ private:
     pipe::PipelineHandle roughnessSplit_;
     NS::SharedPtr<MTL4::ArgumentTable> roughnessTable_;
     rg::TextureRef roughnessRef_;
-    std::unique_ptr<ReferenceSnapshot> referenceSnapshot_;
-    std::unique_ptr<LinearCapture> linearCapture_;
     u32 lightingChecks_=0,lightingFailures_=0;
     std::unique_ptr<PostProcessor> post_;
     u64 sceneEpoch_ = 0;
@@ -373,7 +366,6 @@ private:
     bool displayEDR_ = false;
     std::unique_ptr<MetalTextureManager> textures_;
     std::unique_ptr<ImGuiRenderer>       imguiRenderer_;
-    std::unique_ptr<FrameCapture>        capture_;
     std::unique_ptr<GpuTimestamps>       timestamps_;  // F4.1 (null with --no-gpu-timing)
     std::unique_ptr<MetalGraphExecutor>  graphExecutor_;
     std::unique_ptr<GraphDebugPasses>    graphDebug_; // --debug-graph-transients
@@ -409,7 +401,7 @@ private:
     std::unique_ptr<DecalPasses>         decals_;      // F16 ticket 37; declared after context_ and pipelines_ (destroyed before them)
     // F16 section: decals members end
     std::unique_ptr<ScenarioPasses>      scenario_;    // --graph-scenario (OPT-1)
-    std::unique_ptr<GpuCapture>          gpuCapture_;  // F4.3 (--gpu-capture*)
+    std::unique_ptr<CaptureSet>          captures_;
     BenchmarkRecorder                    recorder_;
     TracyGpuZones                        tracyGpu_;
     std::vector<std::string>             passNames_;    // per graph pass (PassTimings::configure)
@@ -530,14 +522,10 @@ private:
     std::vector<rg::GraphPlan> graphPlans_;       // --graph-opt plan
     OverlayMode     overlayMode_ = OverlayMode::None; // --overlay, changed from the Rendering panel
     rg::TextureRef  drawableRef_;
-    rg::BufferRef   captureRef_;
-    rg::TextureRef captureColorRef_;
-    bool            captureThisFrame_ = false;
 
     MemoryPanelInfo memoryInfo_; // reused every frame (keeps vector capacity)
     std::vector<GpuMemory::HeapStats> heapStatsScratch_;
     RenderSettings settings_;
-    bool           captured_  = false;
     bool           orbitMode_ = false;
     bool           resizeToggle_ = false; // --resize-every
     u32            resizeFrames_ = 0;
