@@ -1138,10 +1138,9 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         return false;
     }
     if (out.settledReference > 1 &&
-        (!out.temporalUpscale || !out.fixedTimestep || out.warmup != 0 || out.dynamicResolution ||
-         out.resolutionScript || out.temporalViews != 1 || !out.benchmark())) {
-        error =
-            "Settled reference requires fixed timestep, temporal upscaling, one view, zero warmup and fixed resolution";
+        (!out.fixedTimestep || out.warmup != 0 || out.dynamicResolution || out.resolutionScript ||
+         out.temporalViews != 1 || !out.benchmark())) {
+        error = "Settled reference requires fixed timestep, one view, zero warmup and fixed resolution";
         return false;
     }
     // Read before the implications: a path that was asked for is refused below, never overridden.
