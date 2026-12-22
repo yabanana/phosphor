@@ -737,3 +737,29 @@ TEST_CASE("rf.11.unreadable_stream") {
     }
 }
 
+
+TEST_CASE("rf.11.index_range") {
+    FullQuad quad;
+    json& primitive = quad.model["meshes"][0]["primitives"][0];
+    SUBCASE("an index outside the vertices") { primitive["indices"] = quad.add<u16>({0, 1, 2, 0, 2, 4}, 5123, "SCALAR", 6); }
+    SUBCASE("a component type that cannot index") { quad.model["accessors"][2]["componentType"] = 5122; }
+    SUBCASE("no buffer view") { quad.model["accessors"][2].erase("bufferView"); }
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_index_range.gltf"));
+    CHECK(scene.getMeshCount() == 0);
+}
+
+TEST_CASE("rf.11.incomplete_triangle") {
+    FullQuad quad;
+    size_t expected = 0;
+    SUBCASE("the last triangle is dropped") {
+        quad.model["accessors"][2]["count"] = 4;
+        expected = 3;
+    }
+    SUBCASE("no triangle is left") { quad.model["accessors"][2]["count"] = 2; }
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_incomplete_triangle.gltf"));
+    CHECK(scene.indices().size() == expected);
+    CHECK(scene.getMeshCount() == (expected ? 1 : 0));
+}
+

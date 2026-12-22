@@ -138,6 +138,30 @@ static std::vector<Vec> readOptional(const tinygltf::Model& model, const tinyglt
     return values;
 }
 
+/// The indices of a primitive, all below `vertexCount`.  Empty, with the reason, otherwise.
+static std::vector<u32> readIndices(const tinygltf::Model& model, int accessorIdx, u32 vertexCount,
+                                    std::string& problem) {
+    const auto view = viewAccessor(model, accessorIdx, problem);
+    if (!view) return {};
+    const int type = view->accessor.componentType;
+    if (view->accessor.type != TINYGLTF_TYPE_SCALAR ||
+        (type != TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE && type != TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT &&
+         type != TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)) {
+        problem = "indices must be unsigned byte, short or int scalars";
+        return {};
+    }
+    const auto size = static_cast<size_t>(tinygltf::GetComponentSizeInBytes(static_cast<u32>(type)));
+    std::vector<u32> out(view->accessor.count, 0u);
+    for (size_t i = 0; i < out.size(); ++i) {
+        std::memcpy(&out[i], view->data + i * view->stride, size); // little-endian, as above
+        if (out[i] >= vertexCount) {
+            problem = "index " + std::to_string(out[i]) + " outside the " + std::to_string(vertexCount) + " vertices";
+            return {};
+        }
+    }
+    return out;
+}
+
 /// Build a glm::mat4 from a glTF node's TRS or matrix fields.
 static glm::mat4 nodeTransform(const tinygltf::Node& node) {
     if (node.matrix.size() == 16) {
@@ -413,6 +437,23 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
     }
     const u32 vertexCount = static_cast<u32>(geom.positions.size());
 
+    // Indices (generate sequential ones for non-indexed primitives)
+    if (prim.indices >= 0) {
+        std::string problem;
+        geom.indices = readIndices(model, prim.indices, vertexCount, problem);
+        if (geom.indices.empty()) {
+            LOG_WARN("Mesh '%s': primitive skipped, indices unusable (%s)", mesh.name.c_str(), problem.c_str());
+            return INVALID_MESH_HANDLE;
+        }
+    } else {
+        for (u32 i = 0; i < vertexCount; ++i) geom.indices.push_back(i);
+    }
+    if (const size_t extra = geom.indices.size() % 3; extra != 0) {
+        LOG_WARN("Mesh '%s': incomplete last triangle dropped (%zu indices)", mesh.name.c_str(), geom.indices.size());
+        geom.indices.resize(geom.indices.size() - extra);
+    }
+    if (geom.indices.empty()) return INVALID_MESH_HANDLE;
+
     // Normals (optional: flat normals are generated, as the spec requires)
     geom.normals = readOptional<glm::vec3>(model, mesh, prim, "NORMAL", vertexCount, Integers::Refused);
     hasNormals = !geom.normals.empty();
@@ -447,42 +488,6 @@ MeshHandle GltfLoader::processPrimitive(const tinygltf::Model& model,
             // frame of a transformed normal slot (generated tangents come from the baked uvs and need nothing).
             if (hasNormals && hasTangents) bakeTangentFrame(analysis.transform, geom.normals, geom.tangents);
         }
-    }
-
-    // Indices (generate sequential ones for non-indexed primitives)
-    if (prim.indices >= 0) {
-        const auto& accessor = model.accessors[static_cast<size_t>(prim.indices)];
-        const auto& bufView  = model.bufferViews[accessor.bufferView];
-        const auto& buf      = model.buffers[bufView.buffer];
-        const u8* base       = buf.data.data() + bufView.byteOffset + accessor.byteOffset;
-
-        geom.indices.reserve(accessor.count);
-        for (size_t i = 0; i < accessor.count; ++i) {
-            u32 idx = 0;
-            switch (accessor.componentType) {
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: {
-                    uint16_t v = 0;
-                    std::memcpy(&v, base + i * sizeof(uint16_t), sizeof(uint16_t));
-                    idx = v;
-                    break;
-                }
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: {
-                    std::memcpy(&idx, base + i * sizeof(u32), sizeof(u32));
-                    break;
-                }
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: {
-                    idx = base[i];
-                    break;
-                }
-                default:
-                    LOG_WARN("Unsupported index component type: %d", accessor.componentType);
-                    idx = 0;
-                    break;
-            }
-            geom.indices.push_back(idx < vertexCount ? idx : 0);
-        }
-    } else {
-        for (u32 i = 0; i < vertexCount; ++i) geom.indices.push_back(i);
     }
 
     if (!hasNormals || !hasTangents) {
