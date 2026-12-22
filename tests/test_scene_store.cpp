@@ -282,6 +282,7 @@ struct Churn {
     float frnd() { return static_cast<float>(rnd(2001)) / 1000.0f - 1.0f; }
 
     TransformComponent randomXf() {
+        if (rnd(100) < 25) return World::xform(glm::vec3(0.0f)); // the exact identity, the placeholder of a GPU-computed slot
         glm::vec3 scale(1.0f);
         if (rnd(100) < 15) scale[rnd(3)] = -1.0f - 0.2f * static_cast<float>(rnd(3)); // mirrored
         return World::xform(glm::vec3(frnd() * 20, frnd() * 20, frnd() * 20), scale, frnd());
