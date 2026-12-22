@@ -286,14 +286,6 @@ NS::Object* admitImageblock(const pipe::PipelineDesc& desc, NS::Object* object) 
     return object;
 }
 
-/// Keeps a library alive while a job referencing it exists: queued jobs are
-/// dropped without running at shutdown, so the release must not depend on the
-/// job running.
-std::shared_ptr<void> retainLibrary(MTL::Library* library) {
-    library->retain();
-    return std::shared_ptr<void>(nullptr, [library](void*) { library->release(); });
-}
-
 } // namespace
 
 PipelineCache::PipelineCache(MetalContext& context, const Options& options)
@@ -546,9 +538,9 @@ pipe::PipelineHandle PipelineCache::request(const pipe::PipelineDesc& requested,
 void PipelineCache::submit(pipe::PipelineHandle handle, const pipe::PipelineDesc& desc, u32 generation,
                            MTL::Library* library, bool allowFallback) {
     queue_->submit(pipe::CompilePriority::Urgent,
-                   [this, handle, desc, generation, library, allowFallback, ref = retainLibrary(library)] {
+                   [this, handle, desc, generation, library = NS::RetainPtr(library), allowFallback] {
                        PH_ZONE("Pipeline resolve");
-                       resolve(handle, desc, generation, library, allowFallback);
+                       resolve(handle, desc, generation, library.get(), allowFallback);
                    },
                    failOnThrow(handle, generation, desc.label));
 }
@@ -644,13 +636,12 @@ void PipelineCache::resolve(pipe::PipelineHandle handle, const pipe::PipelineDes
         // The final compile is background work: let other entries' fallbacks go first.
         if (queue_ && !options_.sync) {
             queue_->submit(pipe::CompilePriority::Specialize,
-                           // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): analyzer false positive (shared_ptr<void> with a deleter), reached through 15a's added branch lines
-                           [this, done, desc, library, ref = retainLibrary(library)] {
+                           [this, done, desc, library = NS::RetainPtr(library)] {
                 const auto inner = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
                 pipe::Completion final = done;
                 NS::Error* error = nullptr;
                 const Clock::time_point start = Clock::now();
-                final.object        = toOpaque(compileFinal(desc, library, &error));
+                final.object        = toOpaque(compileFinal(desc, library.get(), &error));
                 final.compileMs     = msSince(start);
                 final.compilerCalls = 1;
                 if (!final.object) LOG_ERROR("Pipeline %s failed: %s", desc.label.c_str(), reason(error).c_str());
@@ -915,10 +906,10 @@ bool PipelineCache::reload(MTL::Library* library) {
     for (u32 h = 0; h < registry_.size(); ++h) {
         const pipe::PipelineDesc desc = registry_.desc(h);
         queue_->submit(pipe::CompilePriority::Specialize,
-                       [this, h, desc, generation, library, ref = retainLibrary(library)] {
+                       [this, h, desc, generation, library = NS::RetainPtr(library)] {
                            // The archive is keyed by function hash: unchanged
                            // functions still hit, changed ones compile.
-                           resolve(h, desc, generation, library, /*allowFallback*/ false);
+                           resolve(h, desc, generation, library.get(), /*allowFallback*/ false);
                        },
                        failOnThrow(h, generation, desc.label));
     }
