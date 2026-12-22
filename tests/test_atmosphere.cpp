@@ -150,6 +150,34 @@ TEST_CASE("F14 directional scene lights attenuate through the same atmosphere be
     for(u32 i=0;i<3;++i)CHECK(double(lights[0].color[i])==doctest::Approx(expected[i]).epsilon(0.001));
     CHECK(lights[0].direction[1]<0);CHECK(lights[0].intensity==1);
 }
+namespace {
+// Straight up and ten degrees above the horizon.
+const glm::dvec3 upwardRays[]={{0,1,0},{std::cos(glm::radians(10.0)),std::sin(glm::radians(10.0)),0}};
+}
+TEST_CASE("rf.26.below_ground_transmittance") {
+    const AtmosphereSettings a;const auto ground=atmosphereMedium(a,{0,0,0}).extinction;
+    for(double y:{-2.0,-10.0})for(auto ray:upwardRays){
+        const auto level=atmosphereTransmittance(a,{0,0,0},ray),below=atmosphereTransmittance(a,{0,y,0},ray);
+        // The part of the path under the sphere has ground-level density. It also
+        // shifts the rest sideways on the curved planet, by less than 1e-4 in T.
+        const auto expected=level*glm::exp(ground*(y/ray.y));
+        for(u32 c=0;c<3;++c)CHECK(below[c]==doctest::Approx(expected[c]).epsilon(1e-4));
+    }
+}
+TEST_CASE("rf.26.below_ground_exit_is_not_ground") {
+    const AtmosphereSettings a;
+    for(double y:{-2.0,-10.0})for(auto ray:upwardRays){
+        const auto segment=atmosphereSegment(a,{0,y,0},ray);
+        CHECK(segment.valid);CHECK_FALSE(segment.ground);CHECK(segment.end>a.topRadius-a.bottomRadius);
+    }
+}
+TEST_CASE("rf.26.downward_ray_stays_blocked") {
+    const AtmosphereSettings a;
+    for(double y:{0.0,-2.0,-10.0})for(auto ray:upwardRays){
+        const auto T=atmosphereTransmittance(a,{0,y,0},{ray.x,-ray.y,0});
+        CHECK(T==glm::dvec3(0));
+    }
+}
 TEST_CASE("F14 procedural star field is finite deterministic and rotated by the shared clock") {
     const auto ray=glm::normalize(glm::dvec3(0.3,0.8,-0.2));const double a=proceduralStarRadiance(ray,0,0.001);
     CHECK(std::isfinite(a));CHECK(a>=0);CHECK(a==proceduralStarRadiance(ray,0,0.001));
