@@ -461,8 +461,7 @@ TEST_CASE("F16.43 C: opaqueLightingReceivers is MeshRenderer's alpha-test predic
 
 namespace {
 
-// The eight transparency surface fragments: the six production lit entry points, the debug burst (--debug-oit-burst) and
-// transparency_unlit_fs (referenced by no pipeline descriptor, kept in step all the same).
+// The seven transparency surface fragments: the six production lit entry points and the debug burst (--debug-oit-burst).
 struct SurfaceEntry {
     const char* file;
     const char* name;
@@ -471,8 +470,7 @@ constexpr SurfaceEntry kSurfaceEntries[] = {
     {"shaders/transparency_lit.metal", "transparency_lit_fs"},           {"shaders/transparency_lit_vc.metal", "transparency_lit_fs_vc"},
     {"shaders/transparency_lit_rt.metal", "transparency_lit_rt_fs"},     {"shaders/transparency_lit_rt.metal", "transparency_lit_rt_fs_vc"},
     {"shaders/transparency_lit_csm.metal", "transparency_lit_csm_fs"},   {"shaders/transparency_lit_csm.metal", "transparency_lit_csm_fs_vc"},
-    {"shaders/transparency_burst.metal", "transparency_burst_fs"},       {"shaders/transparency_draw.metal", "transparency_unlit_fs"},
-};
+    {"shaders/transparency_burst.metal", "transparency_burst_fs"},      };
 
 // The body of `fragment <type> name(...)` in whitespace-free code: after the parameter list's closing parenthesis.
 std::string fragmentBody(const std::string& code, const std::string& name) {
@@ -512,7 +510,7 @@ TEST_CASE("F16.43 C: every transparency surface fragment takes its footprint and
     REQUIRE(usesFootprintHelper(lit));
     CHECK_FALSE(usesFootprintHelper(replaceOnce(lit, "constfloat2uvDx=footprint.uvDx;", "constfloat2uvDx=dfdx(in.uv)*exp2(p.mipBias);")));
     // The coverage argument of each entry: the shaded alpha of the lit bodies (times COLOR_0's alpha in the _vc twins, as
-    // visibility_alpha_vc_fs tests it), the factor x texture alpha of the burst and unlit fragments.
+    // visibility_alpha_vc_fs tests it), the factor x texture alpha of the burst fragment.
     for (const SurfaceEntry& entry : kSurfaceEntries) {
         const std::string name = entry.name;
         CAPTURE(name);
@@ -530,7 +528,7 @@ TEST_CASE("F16.43 C: every transparency surface fragment takes its footprint and
 
 TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alpha_fs and the explicit form like the _lit tests") {
     // G43b review item 1: the lit overload computes the opaque alpha test's alpha in BOTH forms (never shadeSurface's alpha, whose layer
-    // stack resolves with LayerRasterSamples); the unlit / burst overload keeps the shaded alpha in the explicit form (no stack there).
+    // stack resolves with LayerRasterSamples); the burst overload keeps the shaded alpha in the explicit form (no stack there).
     const std::string helper = codeOf("shaders/transparency_footprint.h");
     const std::string meshlet = codeOf("shaders/meshlet.metal");
     const std::string sampler = "constexprsamplersampling(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));";
@@ -539,7 +537,7 @@ TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alph
                                "sampling,baseUv,bias(p.mipBias)).a)))";
     const std::string opaque = "material.baseColor[3]*(material.baseColorTex==INVALID_TEXTURE_INDEX?1.0f:float(half(textures[material."
                                "baseColorTex].tex.sample(sampling,in.vert.uv,bias(temporal.mipBias)).a)))";
-    CHECK(countOf(helper, sampler) == 2); // the unlit / burst overload's legacy sample and the lit overload's two forms
+    CHECK(countOf(helper, sampler) == 2); // the burst overload's legacy sample and the lit overload's two forms
     CHECK(countOf(helper, legacy) == 1);
     CHECK(countOf(helper, "(p.flags&TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT)==0u") == 2);
     // Both configurations shade with the derivatives scaled by exp2(mipBias) (the _lit tests' footprint and 748b66d7's form).
@@ -547,7 +545,7 @@ TEST_CASE("F16.43 C: the helper samples the legacy coverage like visibility_alph
     CHECK(countOf(helper, "f.uvDx=dfdx(uv)*scale;") == 2);
     CHECK(countOf(helper, "f.uvDy=dfdy(uv)*scale;") == 2);
     CHECK(countOf(helper, "returnf.own?f.coverage*vertexAlpha:shaded;") == 1);
-    CHECK(countOf(helper, "f.own=f.legacy;") == 1);                                           // unlit / burst: legacy only
+    CHECK(countOf(helper, "f.own=f.legacy;") == 1);                                           // burst: legacy only
     CHECK(countOf(helper, "f.own=f.legacy||p.corrupt!=TRANSPARENCY_CORRUPT_STACK_RASTER;") == 1); // lit: always, but the control
     // The lit overload's base alpha: the legacy sample (visibility_alpha_tt_fs) or the transformed explicit gradients
     // (visibility_alpha_lit_tt_fs), half-rounded, times the factor.

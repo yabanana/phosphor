@@ -326,8 +326,7 @@ struct FragmentFile {
     const char* path;
     size_t      fragments;
 };
-constexpr std::array<FragmentFile, 6> kFragmentFiles{{{"shaders/transparency_draw.metal", 1},
-                                                      {"shaders/transparency_burst.metal", 1},
+constexpr std::array<FragmentFile, 5> kFragmentFiles{{{"shaders/transparency_burst.metal", 1},
                                                       {"shaders/transparency_lit.metal", 1},
                                                       {"shaders/transparency_lit_vc.metal", 1},
                                                       {"shaders/transparency_lit_rt.metal", 2},
@@ -745,10 +744,9 @@ TEST_CASE("F16 19 C8: cull-mirrored in every transparent fragment; the Transpare
         REQUIRE_FALSE(code.empty());
         CHECK(facingOk(code, f.fragments));
     }
-    // Canaries: the base line restored in the unlit fragment; the control term dropped in the lit fragment.  The eight fragments of the
-    // six modules: one unlit, one burst, one lit, one lit _vc, two RT, two CSM.
-    const std::string draw = codeOf("shaders/transparency_draw.metal");
-    CHECK_FALSE(facingOk(damage(draw, FACING_19, FACING_BASE), 1));
+    // Canaries: the base line restored in the burst fragment; the control term dropped in the lit fragment.
+    const std::string burst = codeOf("shaders/transparency_burst.metal");
+    CHECK_FALSE(facingOk(damage(burst, FACING_19, FACING_BASE), 1));
     const std::string lit = codeOf("shaders/transparency_lit.metal");
     CHECK_FALSE(facingOk(damage(lit, FACING_19, "constboolfront=frontFacing!=(in.mirrored!=0u&&true);"), 1));
     // No shader file keeps the base line (comments included: a raw-text scan).
@@ -761,13 +759,13 @@ TEST_CASE("F16 19 C8: cull-mirrored in every transparent fragment; the Transpare
     };
     for (const std::string& text : shaders) CHECK(countOf(text, baseRaw) == 0);
     CHECK_FALSE(anyBase(shaders));
-    // Canary of that scan: shaderTexts() with the unlit module's entry replaced by its text with the base line put back.
-    const std::string rawDraw = repoText("shaders/transparency_draw.metal");
+    // Canary of that scan: shaderTexts() with the burst module's entry replaced by its text with the base line put back.
+    const std::string rawBurst = repoText("shaders/transparency_burst.metal");
     std::vector<std::string> damaged = shaders;
     size_t replaced = 0;
     for (std::string& text : damaged) {
-        if (text != rawDraw) continue;
-        text = damage(rawDraw, "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);", baseRaw);
+        if (text != rawBurst) continue;
+        text = damage(rawBurst, "const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);", baseRaw);
         ++replaced;
     }
     REQUIRE(replaced == 1);

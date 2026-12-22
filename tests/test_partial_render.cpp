@@ -829,17 +829,8 @@ bool burstModuleOk(const std::string& burst, const std::string& draw) {
     baseMesh.body   = replaceExactlyOnce(baseMesh.body, "TransparencyVertexOut o;", "TransparencyBurstVertexOut o;");
     baseMesh.body   = replaceExactlyOnce(baseMesh.body, "out.set_vertex(tid, o);", extraStatements() + "out.set_vertex(tid, o);");
     if (baseMesh.params.empty() || baseMesh.body.empty() || burstMesh.params != baseMesh.params || burstMesh.body != baseMesh.body) return false;
-    // The fragment: two replacements.
-    const FnParts burstFs = functionParts(bs, "fragment OitOut transparency_burst_fs(");
-    FnParts baseFs        = functionParts(ds, "fragment OitOut transparency_unlit_fs(");
-    if (burstFs.params.empty() || burstFs.body.empty() || baseFs.params.empty() || baseFs.body.empty()) return false;
-    baseFs.params = replaceExactlyOnce(baseFs.params, "TransparencyVertexOut in [[stage_in]]", "TransparencyBurstVertexOut in [[stage_in]]");
-    baseFs.body   = replaceExactlyOnce(
-        baseFs.body, "const float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);",
-        "float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb); "
-        "if (p.corrupt == OIT_BURST_NEVER) colour += (in.extra0 + in.extra1 + in.extra2 + in.extra3 + in.extra4 + in.extra5 + in.extra6 + "
-        "in.extra7 + in.extra8 + in.extra9 + in.extra10 + in.extra11).xyz;");
-    if (baseFs.params.empty() || baseFs.body.empty() || burstFs.params != baseFs.params || burstFs.body != baseFs.body) return false;
+    // The fragment: the extras are added only for a parameter value the engine never writes.
+    if (countOf(bs, "if (p.corrupt == OIT_BURST_NEVER)") != 1u) return false;
     // The module's directives, counted tokens and forbidden words.
     const std::vector<std::string> directives = {
         "#include <metal_stdlib>",

@@ -461,10 +461,10 @@ bool signatureOk(const std::string& rawHeader) {
            noWs(bodyAfter(stripNonCode(rawHeader), "struct TransparencySurfaceTextures {")) == EXPECTED_HANDLES;
 }
 
-// P3: the fragment's body, the row of the shared header, the skew statements of both fragments.
-bool fragmentOk(const std::string& module, const std::string& header, const std::string& drawModule) {
+// P3: the fragment's body, the row of the shared header, the skew statement.
+bool fragmentOk(const std::string& module, const std::string& header) {
     return countOf(module, LIT_FS_HEAD) == 1 && bodyAfter(module, LIT_FS_HEAD) == EXPECTED_BODY &&
-           bodyAfter(header, ROW_HEAD) == EXPECTED_ROW && countOf(module, SKEW) == 1 && countOf(drawModule, SKEW) == 1;
+           bodyAfter(header, ROW_HEAD) == EXPECTED_ROW && countOf(module, SKEW) == 1;
 }
 
 // P4: preprocessor lines and counted tokens of the module; no program-scope constant array in the module or the header.
@@ -629,20 +629,16 @@ TEST_CASE("F16 14a P2: TRANSPARENCY_FRAGMENT_ARGS declares 02's slots of a trans
 TEST_CASE("F16 14a P3: transparency_lit_fs shades with shadeSurface, inserts one row and keeps 09b's skew") {
     const std::string module = codeOf("shaders/transparency_lit.metal");
     const std::string header = codeOf("shaders/transparency_shading.h");
-    const std::string draw   = codeOf("shaders/transparency_draw.metal");
     REQUIRE(module.find(LIT_FS_HEAD) != std::string::npos);
-    CHECK(fragmentOk(module, header, draw));
+    CHECK(fragmentOk(module, header));
     // Canary: defect D07's form (the sun's angular radius not passed).
-    CHECK_FALSE(fragmentOk(damage(module, ",p.sunAngularRadius);", ",0.0f);"), header, draw));
+    CHECK_FALSE(fragmentOk(damage(module, ",p.sunAngularRadius);", ",0.0f);"), header));
     // Canary: the facing discard removed.
-    CHECK_FALSE(fragmentOk(damage(module, "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();", ""),
-                           header, draw));
+    CHECK_FALSE(fragmentOk(damage(module, "if(((materials[in.materialIndex].flags&MATERIAL_FLAG_DOUBLE_SIDED)==0u||transparencyVolumeBoundary(materials[in.materialIndex].flags))&&!front)discard_fragment();", ""), header));
     // Canary: the row inserted at depth 0.
-    CHECK_FALSE(fragmentOk(damage(module, "in.position.z};", "0.0f};"), header, draw));
+    CHECK_FALSE(fragmentOk(damage(module, "in.position.z};", "0.0f};"), header));
     // Canary: the row's transmittance.
-    CHECK_FALSE(fragmentOk(module, damage(header, "half(1.0f-a)", "half(a)"), draw));
-    // Canary: 09b's skew changed in the unlit fragment (the two fragments must keep one skew).
-    CHECK_FALSE(fragmentOk(module, header, damage(draw, "skew=skew*1.0001f+0.25f;", "skew=skew*1.0002f+0.25f;")));
+    CHECK_FALSE(fragmentOk(module, damage(header, "half(1.0f-a)", "half(a)")));
 }
 
 TEST_CASE("F16 14a P4: the module's preprocessor lines and counted tokens") {

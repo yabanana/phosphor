@@ -2,27 +2,23 @@
 // and composite).  One indirect mesh draw over ticket 08's transparent candidate list, culling off: transparency_object
 // tests every listed meshlet once against the frame's view (frustum; cone for single-sided materials, the class derived per
 // candidate; size; with two-phase culling the FINAL Hi-Z pyramid under the current view) and writes no B flag, no decision
-// and no counter; transparency_mesh emits it (meshlet_mesh of shaders/meshlet.metal plus volumeScale); transparency_unlit_fs
-// discards back faces of single-sided materials (the F5 mirrored rule) and inserts (a * C, 1 - a, z) into the blending rows
-// (renderer/oit_rows.h). transparency_vs is the indexed twin (forward_vs of shaders/forward_plain.inc plus materials and
-// volumeScale, keeping only transparent instances); ticket 13b draws it.  Every copied text is pinned to its base by
+// and no counter; transparency_mesh emits it (meshlet_mesh of shaders/meshlet.metal plus volumeScale).
+// transparency_vs is the indexed twin (forward_vs of shaders/forward_plain.inc plus materials and volumeScale, keeping only
+// transparent instances); ticket 13b draws it.  Every copied text is pinned to its base by
 // tests/test_transparency_draw.cpp. The pipelines carry function constant 28 = 9 (blended surfaces, Transparency-pass
-// fragment: renderer/transparency_pass_rules.h); only transparency_vs reads it.  No barrier, no wait; the only loops are
-// hizMin's (bounded by HIZ_TEST_SPAN) and the skew loop (bounded by OIT_SKEW_MAX).
+// fragment: renderer/transparency_pass_rules.h); only transparency_vs reads it.  No barrier, no wait; the only loop is
+// hizMin's (bounded by HIZ_TEST_SPAN).
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_layout.h"
 #include "renderer/meshlet_cull_math.h"
-#include "renderer/oit_layout.h"
 #include "renderer/transparency_bindings.h"
 #include "renderer/transparent_candidates.h"
-#include "renderer/oit_rows.h"
 #include "pipeline/forward_variants.generated.metal.h" // kTransparency (function constant 28)
 
 using namespace metal;
 using namespace phosphor;
 #include "surface_geometry.h"
-#include "transparency_footprint.h" // F16.43 decision C: the footprint and coverage of the opaque alpha test
 
 static_assert(MR_FRAME == 0 && MR_VERTICES == 1 && MR_INSTANCES == 2 && MR_MATERIALS == 3 && MR_TEXTURES == 5 &&
                   MR_MESHLETS == 6 && MR_MESHLET_VERTICES == 7 && MR_MESHLET_TRIANGLES == 8 && MR_BOUNDS == 9 &&
@@ -30,10 +26,7 @@ static_assert(MR_FRAME == 0 && MR_VERTICES == 1 && MR_INSTANCES == 2 && MR_MATER
               "transparent draw slots (attribute slots are literals)");
 static_assert(MESHLET_OBJECT_GROUP == 32 && MESHLET_MESH_GROUP == 128 && MESHLET_PAYLOAD_BYTES == 384,
               "written for these sizes");
-static_assert(sizeof(OitBlendingArray) == 48 && sizeof(GPUTransparencyParams) == 144 && sizeof(GPUMaterial) == 80,
-              "layouts (PHOSPHOR_STATIC_ASSERT is empty in MSL)");
-
-constant uint OIT_SKEW_MAX = 100000u; // --debug-oit-skew range of ticket 03 (the loop's hard bound)
+static_assert(sizeof(GPUMaterial) == 80, "layouts (PHOSPHOR_STATIC_ASSERT is empty in MSL)");
 
 struct MeshletPayload {
     uint slot[MESHLET_OBJECT_GROUP];
@@ -199,71 +192,5 @@ vertex TransparencyVertexOut transparency_vs(uint vertexId                      
     // scene-store slot, is 0), so the cap also holds when the transparent instances are drawn indexed.
     else if (admitted[visible[instanceId]] == 0u)
         out.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
-    return out;
-}
-
-struct TransparencyTextureHandle {
-    texture2d<float> tex;
-};
-
-struct OitOut {
-    OitBlendingArray ib [[imageblock_data]];
-};
-
-constexpr sampler kTransparencySampler(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
-
-fragment OitOut transparency_unlit_fs(TransparencyVertexOut in [[stage_in]], bool frontFacing [[front_facing]],
-                                      OitBlendingArray ib [[imageblock_data]],
-                                      const device GPUMaterial* materials [[buffer(3)]],
-                                      const device TransparencyTextureHandle* textures [[buffer(5)]],
-                                      constant GPUTransparencyParams& p [[buffer(17)]]) {
-    // Raster derivatives first, in uniform control flow: both samples below use them.  F16.43 decision C: the footprint and coverage
-    // of this frame's opaque alpha test (shaders/transparency_footprint.h), before any discard.
-    const TransparencyFootprint footprint = transparencyFootprint(p, in.uv, in.uv, materials[in.materialIndex], textures);
-    const float2 uvDx = footprint.uvDx;
-    const float2 uvDy = footprint.uvDy;
-    // Facing (A2; ticket 19 verifies): the F5 mirrored rule decides the back face of a single-sided material.
-    const bool front = frontFacing != (in.mirrored != 0u && p.corrupt != TRANSPARENCY_CORRUPT_CULL_MIRRORED);
-    const device GPUMaterial& m = materials[in.materialIndex];
-    if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && !front) discard_fragment();
-    const half4 baseTex =
-        m.baseColorTex == INVALID_TEXTURE_INDEX
-            ? half4(1.0h)
-            : half4(textures[m.baseColorTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
-    const float a = saturate(transparencyCoverage(footprint, m.baseColor[3] * float(baseTex.a))); // F16.43 decision C
-    if (a == 0.0f) discard_fragment();
-    const half4 emTex =
-        m.emissiveTex == INVALID_TEXTURE_INDEX
-            ? half4(1.0h)
-            : half4(textures[m.emissiveTex].tex.sample(kTransparencySampler, in.uv, gradient2d(uvDx, uvDy)));
-    const float3 colour = float3(m.emissive[0], m.emissive[1], m.emissive[2]) * float3(emTex.rgb);
-    // --debug-oit-skew N (decision 02 answer 2): N dummy iterations before the imageblock access, on materials of even
-    // index.
-    float skew = in.position.x;
-    if ((in.materialIndex & 1u) == 0u) {
-        const uint n = min(p.skewIterations, OIT_SKEW_MAX);
-        for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;
-    }
-    if (skew < 0.0f) discard_fragment(); // never true (skew >= position.x >= 0): keeps the dummy loop alive
-    // The fragment's row in the row format: colour and transmittance rounded to half, depth float.
-    const float3 premul = a * colour;
-    const OitRow f =
-        OitRow{float(half(oitHalfRange(premul.r))), float(half(oitHalfRange(premul.g))), float(half(oitHalfRange(premul.b))),
-               float(half(1.0f - a)), in.position.z};
-    OitRows rows;
-    rows.r0 = OitRow{float(ib.c0.r), float(ib.c0.g), float(ib.c0.b), float(ib.c0.a), ib.z0};
-    rows.r1 = OitRow{float(ib.c1.r), float(ib.c1.g), float(ib.c1.b), float(ib.c1.a), ib.z1};
-    rows.r2 = OitRow{float(ib.c2.r), float(ib.c2.g), float(ib.c2.b), float(ib.c2.a), ib.z2};
-    rows.r3 = OitRow{float(ib.c3.r), float(ib.c3.g), float(ib.c3.b), float(ib.c3.a), ib.z3};
-    rows = oitInsert(rows, f);
-    OitOut out;
-    out.ib.c0 = half4(half(oitHalfRange(rows.r0.r)), half(oitHalfRange(rows.r0.g)), half(oitHalfRange(rows.r0.b)), half(rows.r0.t));
-    out.ib.c1 = half4(half(oitHalfRange(rows.r1.r)), half(oitHalfRange(rows.r1.g)), half(oitHalfRange(rows.r1.b)), half(rows.r1.t));
-    out.ib.c2 = half4(half(oitHalfRange(rows.r2.r)), half(oitHalfRange(rows.r2.g)), half(oitHalfRange(rows.r2.b)), half(rows.r2.t));
-    out.ib.c3 = half4(half(oitHalfRange(rows.r3.r)), half(oitHalfRange(rows.r3.g)), half(oitHalfRange(rows.r3.b)), half(rows.r3.t));
-    out.ib.z0 = rows.r0.z;
-    out.ib.z1 = rows.r1.z;
-    out.ib.z2 = rows.r2.z;
-    out.ib.z3 = rows.r3.z;
     return out;
 }

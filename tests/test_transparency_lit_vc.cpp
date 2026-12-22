@@ -434,12 +434,12 @@ TEST_CASE("F16 14b V4: withVertexColor renames both stages of the two transparen
     const pipe::PipelineDesc twice = pipe::forward::withVertexColor(mesh);
     CHECK(twice.functions[1] == "transparency_mesh_vc");
     CHECK(twice.functions[2] == "transparency_lit_fs_vc");
-    // Pairs without a twin keep their names (09b's unlit fragment, 12's burst stages, 09a's kernels), the constant is still set.
-    const pipe::PipelineDesc unlit = pipe::forward::withVertexColor(renderDesc("transparency_object", "transparency_mesh", "transparency_unlit_fs"));
-    CHECK(unlit.functions[1] == "transparency_mesh");
-    CHECK(unlit.functions[2] == "transparency_unlit_fs");
-    REQUIRE(unlit.constantCount == 1u);
-    CHECK(pipe::forward::withVertexColor(renderDesc("transparency_vs", "transparency_unlit_fs", "")).functions[0] == "transparency_vs");
+    // Pairs without a twin keep their names (12's burst stages, 09a's kernels), the constant is still set.
+    const pipe::PipelineDesc burst = pipe::forward::withVertexColor(renderDesc("transparency_object", "transparency_mesh", "transparency_burst_fs"));
+    CHECK(burst.functions[1] == "transparency_mesh");
+    CHECK(burst.functions[2] == "transparency_burst_fs");
+    REQUIRE(burst.constantCount == 1u);
+    CHECK(pipe::forward::withVertexColor(renderDesc("transparency_vs", "transparency_burst_fs", "")).functions[0] == "transparency_vs");
     CHECK(pipe::forward::withVertexColor(renderDesc("transparency_object", "transparency_mesh_burst", "transparency_burst_fs")).functions[1] ==
           "transparency_mesh_burst");
     CHECK(pipe::forward::withVertexColor(renderDesc("transparency_composite", "", "")).functions[0] == "transparency_composite");
