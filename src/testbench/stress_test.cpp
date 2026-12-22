@@ -22,17 +22,10 @@ void StressTest::setup(ECS& ecs, GpuScene& gpuScene, TextureManager& textures) {
 
     entities_.reserve(INSTANCE_COUNT + MATERIAL_COUNT + 1);
 
-    // --- Create random materials ---
     std::mt19937 rng(42); // deterministic seed for reproducibility
     std::uniform_real_distribution<float> colorDist(0.1f, 1.0f);
     std::uniform_real_distribution<float> metalDist(0.0f, 1.0f);
     std::uniform_real_distribution<float> roughDist(0.1f, 1.0f);
-
-    for (u32 m = 0; m < MATERIAL_COUNT; ++m) {
-        // Materials are stored implicitly by index in the GPU material array.
-        // The ECS material component is used for the upload path.
-        (void)m; // materials are assigned to instances below
-    }
 
     // --- Create 100K instances ---
     std::uniform_real_distribution<float> posDist(-VOLUME_EXTENT, VOLUME_EXTENT);
