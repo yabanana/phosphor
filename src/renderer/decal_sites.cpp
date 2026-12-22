@@ -4,6 +4,7 @@
 #include "core/launch_options_f16.h"
 #include "pipeline/material_classes.generated.h"
 #include "renderer/gpu_types.h"
+#include "renderer/union_owner_readiness.h"
 #include "renderer/visibility_layout.h"
 
 #include <stdexcept>
