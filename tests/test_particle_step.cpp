@@ -120,7 +120,7 @@ std::vector<std::string> identifiers(const std::string& code) {
     return ids;
 }
 
-// What shaders/particles.metal must not contain after stripping comments, strings and preprocessor lines (ticket 31a item 4): a floating
+// What the particle pool kernels must not contain after stripping comments, strings and preprocessor lines (ticket 31a item 4): a floating
 // type, a library call, a division, any access to a simulated field of a particle or an emitter (that arithmetic lives in
 // renderer/particle_math.h), more than one loop, a while / do loop.  Each finding is a short text.
 std::vector<std::string> kernelViolations(const std::string& source) {
@@ -184,7 +184,7 @@ TEST_CASE("F31a W4-R4: PHOSPHOR_FP_STRICT and PHOSPHOR_FP_CONTRACT_OFF are defin
     CHECK(transform.find("renderer/fp_strict.h") != std::string::npos);
 }
 
-TEST_CASE("F31a kernels: shaders/particles.metal touches simulated quantities only through particle_math.h") {
+TEST_CASE("F31a kernels: the particle pool kernels touch simulated quantities only through particle_math.h") {
     // The scanner can fail: canaries (item 12 b).
     CHECK_FALSE(kernelViolations("kernel void k() { x = x / 2.0f; for (;;) {} }").empty());
     CHECK_FALSE(kernelViolations("kernel void k() { float y = 0.0f; for (;;) {} }").empty());
@@ -197,10 +197,15 @@ TEST_CASE("F31a kernels: shaders/particles.metal touches simulated quantities on
     CHECK(kernelViolations("#include \"a/b.h\"\n// float x / 2.0f q.velocity\nkernel void k() { const char* s = \"a/b float\"; for (;;) {} }").empty());
     CHECK(kernelViolations("kernel void k() { q.emitter = 0u; q.birthIndex2 = 1u; sizeof(int); for (;;) {} }").empty());
 
-    const std::string source = readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders/particles.metal");
-    REQUIRE_FALSE(source.empty());
+    // One program: the shared bodies and the entries that instantiate them (one loop among them all).
+    std::string source;
+    for (const char* file : {"particle_step_body.h", "particles.metal", "particles_corrupt.metal"}) {
+        const std::string text = readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders" / file);
+        REQUIRE_FALSE(text.empty());
+        source += text;
+    }
     const std::vector<std::string> found = kernelViolations(source);
-    for (const std::string& violation : found) MESSAGE("shaders/particles.metal: " << violation);
+    for (const std::string& violation : found) MESSAGE("particle kernels: " << violation);
     CHECK(found.empty());
 
     const std::string code = stripNonCode(source);

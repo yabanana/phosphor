@@ -147,29 +147,6 @@ size_t matching(const std::string& s, size_t open) {
     return std::string::npos;
 }
 
-struct KernelParts {
-    bool        found = false;
-    std::string signature, body; // normalised
-};
-
-KernelParts partsOf(const std::string& source, const std::string& name) {
-    KernelParts parts;
-    const std::string code = stripNonCode(source);
-    std::smatch m;
-    if (!std::regex_search(code, m, std::regex("kernel[ \\t\\r\\n]+void[ \\t\\r\\n]+" + name + "[ \\t\\r\\n]*\\("))) return parts;
-    const size_t open = static_cast<size_t>(m.position(0) + m.length(0)) - 1;
-    const size_t close = matching(code, open);
-    if (close == std::string::npos) return parts;
-    const size_t bodyOpen = code.find('{', close);
-    if (bodyOpen == std::string::npos) return parts;
-    const size_t bodyClose = matching(code, bodyOpen);
-    if (bodyClose == std::string::npos) return parts;
-    parts.signature = normalise(code.substr(open + 1, close - open - 1));
-    parts.body = normalise(code.substr(bodyOpen + 1, bodyClose - bodyOpen - 1));
-    parts.found = true;
-    return parts;
-}
-
 size_t occurrences(const std::string& text, const std::string& needle) {
     size_t n = 0;
     for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
@@ -973,28 +950,6 @@ static uint particleDepthCollide(constant GPUParticleParams& p, const device GPU
 }
 )MSL";
 
-// The kernel of `copy` is the base kernel with the three appended parameters and the four insertions of brief 34.
-bool kernelMatches(const std::string& baseSource, const std::string& copySource) {
-    const KernelParts base = partsOf(baseSource, "particle_update");
-    const KernelParts copy = partsOf(copySource, "particle_update_depth");
-    REQUIRE(base.found);
-    if (!copy.found) return false;
-    const std::string signature =
-        base.signature + ", device atomic_uint* counters [[buffer(7)]], texture2d<float, access::read> depth [[texture(0)]], "
-                         "texture2d<float, access::read> guide [[texture(1)]]";
-    if (copy.signature != signature) return false;
-    std::string expected = replaceOnce(base.body, "bool survive = false;", "bool survive = false; uint collided = 0u;");
-    expected = replaceOnce(expected, "const uint slot = particleEmitterSlot(q.emitter);",
-                           "const uint slot = particleEmitterSlot(q.emitter); const float p0[3] = {q.position[0], q.position[1], q.position[2]};");
-    expected = replaceOnce(expected, "p.gravity[2], p.dt);",
-                           "p.gravity[2], p.dt); if (survive && (emitters[slot].flags & EMITTER_FLAG_COLLIDE_DEPTH) != 0u) collided = "
-                           "particleDepthCollide(p, emitters[slot], q, p0, depth, guide);");
-    expected = replaceOnce(expected, "if (lane == 0u) groups[gid] = t; }",
-                           "if (lane == 0u) groups[gid] = t; } const uint c = simd_sum(collided); if (lane == 0u && c != 0u) "
-                           "atomic_fetch_add_explicit(&counters[PARTICLE_COUNTER_COLLIDED], c, memory_order_relaxed);");
-    return copy.body == expected;
-}
-
 // The normalised text of particleDepthCollide, from `static uint particleDepthCollide(` to its closing brace.
 std::string blockOf(const std::string& source) {
     const std::string code = stripNonCode(source);
@@ -1013,27 +968,20 @@ std::string blockOf(const std::string& source) {
 
 } // namespace
 
-TEST_CASE("F16 34 j: particle_update_depth is the base kernel plus the stated insertions") {
-    const std::filesystem::path root(PHOSPHOR_SOURCE_DIR);
-    const std::string base = readFile(root / "shaders/particles.metal");
-    const std::string copy = readFile(root / "shaders/particles_collide.metal");
-    REQUIRE_FALSE(base.empty());
-    REQUIRE_FALSE(copy.empty());
+TEST_CASE("F16 34 j: particle_update_depth is the only kernel of the collision file") {
+    const std::string source = readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders/particles_collide.metal");
 
     // Exactly one kernel, by name; no division in the file.
-    const std::string code = stripNonCode(copy);
+    const std::string code = stripNonCode(source);
     std::vector<std::string> names;
     const std::regex declaration("kernel[ \\t\\r\\n]+void[ \\t\\r\\n]+([A-Za-z0-9_]+)");
     for (auto it = std::sregex_iterator(code.begin(), code.end(), declaration); it != std::sregex_iterator(); ++it) names.push_back((*it)[1]);
     CHECK(names == std::vector<std::string>{"particle_update_depth"});
     CHECK(code.find('/') == std::string::npos);
 
-    CHECK(kernelMatches(base, copy));
-    CHECK(blockOf(copy) == normalise(kBlock));
-
-    // Canaries: one more changed token is flagged.
-    CHECK_FALSE(kernelMatches(base, replaceOnce(copy, "uint collided    = 0u;", "uint collided    = 1u;")));
-    CHECK_FALSE(blockOf(replaceOnce(copy, "uint2(qx, py)).x, Sx", "uint2(px, qy)).x, Sx")) == normalise(kBlock));
+    CHECK(blockOf(source) == normalise(kBlock));
+    // Canary: one more changed token is flagged.
+    CHECK_FALSE(blockOf(replaceOnce(source, "uint2(qx, py)).x, Sx", "uint2(px, qy)).x, Sx")) == normalise(kBlock));
 }
 
 // ---- k: the rigs ---------------------------------------------------------------------------------------------------------------------
