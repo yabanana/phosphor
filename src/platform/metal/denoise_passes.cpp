@@ -26,7 +26,7 @@ struct DenoisePasses::Impl {
     // F15.1 (ticket 08): lobe-contract variants of the specular kernels ("<name>_lobe", shaders/denoise.metal), specialised by the
     // scene feature union (FeaturePipelines slots 214..218).  The five switch together: lobeActive is true only when all of them are
     // served by lobe variants (history keys written by one kernel are read by the others).  Scenes without features never request them.
-    FeaturePipelines features;u32 lobeMask=0;bool lobeWanted=false,lobeActive=false,lobeLogged=false;u32 lobeDiagnostic=0;
+    FeaturePipelines features;u32 lobeMask=0;bool lobeWanted=false,lobeActive=false;u32 lobeDiagnostic=0;
     struct LobeKernels {pipe::PipelineHandle temporal{},atrous{},guide4{};std::array<pipe::PipelineHandle,2> tiled{};} lobeKernels;
     pipe::PipelineHandle clear{},corrupt{},poisonNext{};
     std::array<pipe::PipelineHandle,2> diffuse4{};
@@ -123,13 +123,17 @@ struct DenoisePasses::Impl {
         constexpr std::array<std::pair<u32,const char*>,5> lobes{{{214,"denoise_temporal_lobe"},{215,"denoise_atrous_lobe"},{216,"denoise_atrous_guide4_lobe"},{217,"denoise_atrous_tile1_lobe"},{218,"denoise_atrous_tile2_lobe"}}};
         for(const auto& [slot,name]:lobes)pipelines.waitReady(features.request(pipelines,slot,mask,[&]{return lobeKernelDesc(name);}));}
     void resolveLobe(){
-        lobeActive=false;if(!lobeMask)return;const auto& base=kernels[DENOISE_SIGNAL_SPECULAR];
-        auto serve=[&](u32 slot,pipe::PipelineHandle handle,const char* name){
-            return features.serve(pipelines,slot,handle,lobeMask,[&]{return lobeKernelDesc(name);});};
-        const auto t=serve(214,base.temporal,"denoise_temporal_lobe"),a=serve(215,base.atrous,"denoise_atrous_lobe"),g=serve(216,base.guide4,"denoise_atrous_guide4_lobe"),
-            t1=serve(217,base.tiled[0],"denoise_atrous_tile1_lobe"),t2=serve(218,base.tiled[1],"denoise_atrous_tile2_lobe");
-        if(lobeWanted&&t!=base.temporal&&a!=base.atrous&&g!=base.guide4&&t1!=base.tiled[0]&&t2!=base.tiled[1]){lobeKernels={t,a,g,{t1,t2}};lobeActive=true;}
-        if(lobeActive!=lobeLogged){lobeLogged=lobeActive;LOG_INFO("F15 specular denoiser: %s kernels (feature union %u)",lobeActive?"lobe-contract":"base",lobeMask);}
+        const bool wasActive=lobeActive;lobeActive=false;
+        if(lobeMask){const auto& base=kernels[DENOISE_SIGNAL_SPECULAR];
+            auto serve=[&](u32 slot,pipe::PipelineHandle handle,const char* name){
+                return features.serve(pipelines,slot,handle,lobeMask,[&]{return lobeKernelDesc(name);});};
+            const auto t=serve(214,base.temporal,"denoise_temporal_lobe"),a=serve(215,base.atrous,"denoise_atrous_lobe"),g=serve(216,base.guide4,"denoise_atrous_guide4_lobe"),
+                t1=serve(217,base.tiled[0],"denoise_atrous_tile1_lobe"),t2=serve(218,base.tiled[1],"denoise_atrous_tile2_lobe");
+            if(lobeWanted&&t!=base.temporal&&a!=base.atrous&&g!=base.guide4&&t1!=base.tiled[0]&&t2!=base.tiled[1]){lobeKernels={t,a,g,{t1,t2}};lobeActive=true;}
+        }
+        if(lobeActive==wasActive)return;
+        LOG_INFO("F15 specular denoiser: %s kernels (feature union %u)",lobeActive?"lobe-contract":"base",lobeMask);
+        if(options.lightingDenoiseEnergy)++graphVersion; // the energy a-trous passes are declared for the base kernels only
     }
     [[nodiscard]] bool lobeFor(u32 sig)const{return sig==DENOISE_SIGNAL_SPECULAR&&lobeActive;}
     [[nodiscard]] pipe::PipelineHandle temporalKernel(u32 sig)const{return lobeFor(sig)?lobeKernels.temporal:kernels[sig].temporal;}
