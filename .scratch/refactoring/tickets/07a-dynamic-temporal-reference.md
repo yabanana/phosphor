@@ -11,14 +11,14 @@
  "needs": ["owner","gpu-window"],
  "decisions": ["D04","D05"],
  "lane": "lighting",
- "size_waiver": "one test scene and the tool that reads its frames: neither can be checked without the other. No renderer source and no shader changes.",
- "owns": ["src/testbench/lighting_validation.h","src/testbench/lighting_validation.cpp","tests/test_lighting_validation.cpp","tools/temporal_reference.py","tools/test_temporal_reference.py","tools/testdata/temporal_reference_protocol.json","tests/CMakeLists.txt"],
- "shares": ["src/testbench/lighting_validation.h","src/testbench/lighting_validation.cpp","tests/test_lighting_validation.cpp","tests/CMakeLists.txt"],
+ "size_waiver": "one test scene and the tool that reads its frames: neither can be checked without the other. One diagnostic option accepts native reconstruction; no renderer source and no shader changes.",
+ "owns": ["src/core/launch_options.cpp","tests/test_launch_options.cpp","tests/test_scenario_contracts.cpp","src/testbench/lighting_validation.h","src/testbench/lighting_validation.cpp","tests/test_lighting_validation.cpp","tools/temporal_reference.py","tools/test_temporal_reference.py","tools/testdata/temporal_reference_protocol.json","tests/CMakeLists.txt"],
+ "shares": ["src/core/launch_options.cpp","src/testbench/lighting_validation.h","src/testbench/lighting_validation.cpp","tests/test_lighting_validation.cpp","tests/CMakeLists.txt"],
  "anchors": [
   {"file":"src/app/engine.cpp","find":"const bool referenceStart = presentedFrames_ % options_.settledReference == 0;","why":"the engine can already repeat one scene instant K times"},
   {"file":"src/core/launch_options.cpp","find":"\"Settled reference requires fixed timestep, temporal upscaling, one view, zero warmup and fixed resolution\";","why":"the limits of that option, one view included"},
   {"file":"src/testbench/lighting_validation.cpp","find":"if (dt == 0 || entities_.empty()) return;","why":"the scenes stand still while an instant is repeated"},
-  {"file":"tests/test_lighting_validation.cpp","find":"CHECK(LightingValidation::scenarios().size() == 11);","why":"the closed scenario list gains one name"},
+  {"file":"tests/test_lighting_validation.cpp","find":"CHECK(LightingValidation::scenarios().size() == 13);","why":"the closed scenario list gains one name"},
   {"file":"tools/temporal_light_metrics.py","find":"def analyse_clips(reference,candidate,config,frame_ids=None):","why":"the metric that is reused unchanged"}
  ],
  "tests": [
@@ -59,13 +59,14 @@ For each temporal signal, the coordinator can measure how far a moving frame is 
 - Scenes: `moving-sun`, `moving-emissive` and `disocclusion` never come to rest (`src/testbench/lighting_validation.cpp`, `update`), and `disocclusion` has no sun. A mean over `--lighting-seed` is not a reference: the random numbers of sun, AO and fog depend on the frame index, not on that seed (`shaders/shadows.metal:621`, `shaders/ao.metal:21`, `shaders/fog.metal:75`).
 
 ## Contracts
-- No product option, shader or default changes. The eleven existing scenes keep names, content and order.
+- No product option, shader or default changes. The thirteen existing scenes keep names, content and order.
+- `--settled-reference` (a diagnostic option) also accepts native reconstruction. Physical lighting refuses the temporal upscaler, so today every command of this ticket is an error; no accepted command changes. Its other limits stay.
 - The reference never reads a history older than its own instant. It is independent of the histories, not of the renderer: a static bias of a signal is common to both sides and is not judged here. Regions, scales and limits are written before the run (`temporal_reference_protocol.json`) and hashed in the result. The tool never fits them. A signal whose reference fails RF07A-1 is reported as "no reference", never as passed.
 
 ## Solution
 **Scene `motion-rest`**: a floor, two static blocks, the sun, one emissive panel and one box. 160 frames at 60 Hz, positions as a function of time: frames 0-31 rest; 32-63 the box moves at constant speed; 64-95 rest again; 96 the box jumps once, then rest; 128 the camera jumps once, then rest.
 
-**Reference**: the same command with `--settled-reference 64`. The tool averages the 64 repeats of each instant.
+**Reference**: the same command (`--upscaler native`) with `--settled-reference 64`. The tool averages the 64 repeats of each instant.
 
 | Signal | Extra flags of the reference | Repeats averaged |
 |---|---|---|
@@ -82,7 +83,7 @@ Nothing. It avoids one ad hoc control clip in each of tickets 45a and 46.
 
 ## Callers, dependencies, risks
 - Callers: the coordinator for RF45A-1 to RF45A-3, RF46-1 and RF46-2.
-- `--settled-reference` requires the temporal upscaler: candidate and reference must use the same one, and the signals are captured before it.
+- Candidate and reference use `--upscaler native`.
 - Data: 320x180, 160 instants, 64 repeats, 12 bytes per pixel = 7,077,888,000 bytes per signal. The tool reduces one signal at a time and deletes the raw frames after writing mean and variance.
 - Ticket 32 changes how a scene reports a cut; 90a changes how it writes transforms. Whoever lands second adapts `motion-rest`. One GPU process at a time (`tools/gpu_lock.py`).
 
@@ -90,6 +91,12 @@ Nothing. It avoids one ad hoc control clip in each of tickets 45a and 46.
 Initial: 0 signals with a dynamic reference that covers motion, rest, one-frame change and cut (AO has one step, fog a noisy control). Target: 5 signals, or a written reason for each that fails RF07A-1.
 
 ## Steps
+### Step 0 — Let the reference run without the temporal upscaler
+- **Do:** remove `!out.temporalUpscale` from the check of `--settled-reference` in `src/core/launch_options.cpp` and "temporal upscaling" from its message; correct the help text ("settle a temporal reference") if it becomes false.
+- **Red:** a parser test with `--lighting restir --upscaler native --settled-reference 64 --fixed-timestep --warmup 0 --frames N` is refused.
+- **Green:** it is accepted; two views, a warm-up, dynamic resolution or a missing `--frames` are still refused.
+- **Check by reading:** with native reconstruction each repeat has dt = 0 and its own frame index. List any state that still advances with the frame count and would move the scene.
+
 ### Step 1 — Add the scene
 - **Do:** add `motion-rest` to `LightingValidation`: clamp the motion parameter to its interval, write the transform only when the pose changes, report the cut once between the times of frames 127 and 128.
 - **Red:** with an unconditional write, `rf.07a.rest_has_no_change` reports a changed entity at frame 0.
@@ -124,6 +131,6 @@ Remove the scene name, the tool and the protocol. Ticket 45a and the decision of
 - Moving camera without a cut: `--temporal-script` with ticket 32. Clouds: `tools/f13_f14_check.py` keeps its pairs. A reference for view 1: follow-up of this ticket, only if a fault appears there.
 
 ## Cold-read answer key
-- Files touched: the seven in `owns`.
+- Files touched: those in `owns`.
 - First red test: `rf.07a.rest_has_no_change`, because the first version writes the transform on every update.
 - Proof that the ticket is written: `ctest --test-dir build --output-on-failure` and `python3 -I tools/test_temporal_reference.py`. Stops: an existing scene that changes; a closed form that the mean does not reproduce.
