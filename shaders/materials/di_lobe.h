@@ -214,7 +214,7 @@ inline float3 DI_FN(diBRDFLobe)(GPUDISurface surface, DISample s, float specular
             const CoatParams coat{lobe.coatFactor, lobe.coatRoughness, nc};
             const float ncl = saturate(dot(nc, s.wi)), ncv = max(dot(nc, v), 1e-4f);
             result *= coatAttenuation(coat, v); // the material under the coat (emitter weights stay inside the lobes)
-            if (dot(v + s.wi, v + s.wi) > 1e-20f) result += coatWeight * coatLobeLight(v, s.wi, coat) * incident;
+            if (dot(v + s.wi, v + s.wi) > 1e-20f) result += coatLobeLight(v, s.wi, {coatWeight * coat.factor, coat.roughness, nc}) * incident;
             // F15 closure (--specular-ms): the coat's own dielectric multiple-scattering lobe (not attenuated by the coat, like the coat lobe).
             if (lobe.specularMs && ncl > 0) {
                 const BsdfMs msc = bsdfMsPrepare(float3(0.04f), 1.0f, lobe.coatRoughness, ncv, phosphor::MsLogLossAvgTable, phosphor::MsLogLostTable);
