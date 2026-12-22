@@ -74,6 +74,8 @@ class GpuScene;
 // IDENTITY matrix; the GPU overwrites it (scene_hier_level / scene_motion).
 // Whenever such a slot's record is written or moved, its parent is listed in
 // dirtyRoots() (and a full instance copy lists every root with children).
+// A slot that becomes a plain root is written even when its record equals the
+// placeholder: the GPU still holds the matrix it computed.
 // Empty buckets are kept (their ICB command draws nothing) so a bucket
 // emptied and refilled does not change the command layout.
 

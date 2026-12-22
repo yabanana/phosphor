@@ -95,6 +95,7 @@ struct SceneStore::Impl {
         bool motion = false;
         u8   depth  = 0;
         u64  key    = 0;     // bucket key (class, mesh)
+        [[nodiscard]] bool matrixOnGpu() const { return depth > 0 || motion; }
         bool operator==(const Decision& o) const {
             return want == o.want && neg == o.neg && motion == o.motion && depth == o.depth && key == o.key;
         }
@@ -1452,7 +1453,7 @@ struct SceneStore::Impl {
         }
 
         GPUInstance gi{};
-        if (en.d.depth == 0 && !en.d.motion) std::memcpy(gi.modelMatrix, &xf.worldMatrix[0][0], sizeof(gi.modelMatrix));
+        if (!en.d.matrixOnGpu()) std::memcpy(gi.modelMatrix, &xf.worldMatrix[0][0], sizeof(gi.modelMatrix));
         else setIdentity(gi.modelMatrix);
         gi.generation = ecs_->incarnation(e);
         gi.meshIndex     = mi.meshHandle;
@@ -1646,7 +1647,13 @@ struct SceneStore::Impl {
         Ent& en = ent_[e];
         const bool kidsAffected = od.want != nd.want || od.neg != nd.neg || od.depth != nd.depth || oldSlot != en.slot;
         if (kidsAffected && en.firstChild != NONE) enqueueChildren(e);
-        if (en.slot != NONE) writeRecords(e);
+        if (en.slot != NONE) {
+            writeRecords(e);
+            if (od.matrixOnGpu() && !en.d.matrixOnGpu()) {
+                markInst(en.slot);
+                if (en.liveChildren > 0) markDirtyParent(e);
+            }
+        }
         if (pin != NONE) removeUse(pin);
         syncLists(e);
         ent_[e].release = false; // R7 residual review 4
