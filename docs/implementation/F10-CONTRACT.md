@@ -4,8 +4,9 @@ Written from `7997f12713f07895bdf27d7ab27f7947f3da7bd7`. No build, MSL
 compilation, test, GPU execution or measurement has been performed by this
 writer. Integration and verification belong to the tester.
 
-`GPUShadowCascade` is 112 bytes, `GPUShadowParams` 864, `GPUShadowSurface` 48,
-`GPUShadowHistory` 64, `GPUShadowCounters` 32. Scalar layouts are shared in
+`GPUShadowCascade` is 112 bytes, `GPUShadowParams` 872, `GPUShadowSurface` 48,
+`GPUShadowHistory` 64 (`GPUShadowHistoryScalar`, its prefix, 48),
+`GPUShadowCounters` 32. Scalar layouts are shared in
 `gpu_types.h`; `shadow_layout.h` gives exact buffer/texture slots.
 
 The input V-buffer is the F7 meshlet format: biased cluster ID, phase B starts
@@ -103,11 +104,12 @@ The temporal pass reprojects the CURRENT world point with the PREVIOUS
 unjittered VP under the CURRENT jitter, so a still camera reads its own pixel
 (a history stored under the jittered VP drifts by several pixels). It blends
 bilinearly those of the four nearest previous pixels that pass
-slot/generation, view, light ID/revision, combined caster/material scene
-revision, normal and distance from the current surface plane: the stored point
-must lie within 2 cm of it. Lateral distance does not count, because the stored
-point lies anywhere inside a previous pixel, whose footprint grows with view
-distance. The pass stores visibility and second moment with bounded sample
+slot/generation, normal and distance from the current surface plane: the stored
+point must lie within 2 cm of it. View, light and scene are not tested per
+pixel: a history buffer belongs to one view, and every change of them resets
+that view's history (`rf.63.epoch_implies_tags` in `tests/test_shadows.cpp`).
+Lateral distance does not count, because the stored point lies anywhere inside a
+previous pixel, whose footprint grows with view distance. The pass stores visibility and second moment with bounded sample
 count; the count is the bilinear sum over the accepted pixels, so a rejected
 pixel lowers it and a newly revealed point restarts from the raw value. Because
 every frame resamples the history bilinearly, fractional camera motion widens a

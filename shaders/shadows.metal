@@ -655,8 +655,8 @@ kernel void shadow_sun_rt_lite(instance_acceleration_structure as [[buffer(0)]],
     shadowSunRt<RtPayloadLite>(as,p,surfaces,instances,ift,counters,mask,pixel);
 }
 
-// F15 ticket 24: one body, two kernels.  `shadow_temporal` keeps the 80-byte GPUShadowHistory with the temporal mean of the RGB transmittance
-// (scenes with transmissive materials); `shadow_temporal_scalar` keeps the 64-byte GPUShadowHistoryScalar and treats the raw mask as the grey
+// F15 ticket 24: one body, two kernels.  `shadow_temporal` keeps the 64-byte GPUShadowHistory with the temporal mean of the RGB transmittance
+// (scenes with transmissive materials); `shadow_temporal_scalar` keeps the 48-byte GPUShadowHistoryScalar and treats the raw mask as the grey
 // scalar it is without glass: for grey input every channel of the RGB record equals the visibility bit for bit (same input, same recurrence),
 // so both write the same mask.
 inline void shadowHistoryTransmittance(thread GPUShadowHistory& h,float3 raw3) { h.transmittance[0]=raw3.x; h.transmittance[1]=raw3.y; h.transmittance[2]=raw3.z; }
@@ -677,8 +677,7 @@ static void shadowTemporalImpl(constant GPUShadowParams& p,
     const float3 raw3=saturate(raw.read(pixel).xyz);
     const float value=(raw3.x==raw3.y&&raw3.y==raw3.z)?raw3.x:dot(raw3,float3(0.2126f,0.7152f,0.0722f));
     History h{}; h.visibility=value; h.secondMoment=value*value; shadowHistoryTransmittance(h,raw3);
-    h.slot=s.slot; h.generation=s.generation; h.lightID=p.lightID; h.lightRevision=p.lightRevision;
-    h.sceneRevision=p.sceneRevision; h.viewID=p.viewID; h.samples=1; h.valid=s.valid && (p.flags&SHADOW_FLAG_LIGHT_VALID);
+    h.slot=s.slot; h.generation=s.generation; h.samples=1; h.valid=s.valid && (p.flags&SHADOW_FLAG_LIGHT_VALID);
     for(uint k=0;k<3;++k) { h.position[k]=s.position[k]; h.geometricNormal[k]=s.geometricNormal[k]; }
     bool accepted=false;
     if(s.valid && (p.flags&SHADOW_FLAG_HISTORY_VALID)) {
