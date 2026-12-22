@@ -251,7 +251,7 @@ struct LaunchOptions {
     ShadowMode shadows = ShadowMode::Off;
     DirectLightingMode directLighting = DirectLightingMode::Legacy;
     GiMode gi = GiMode::Off;
-    bool contactShadows = false, shadowCache = false, reducedLighting = false;
+    bool contactShadows = false, reducedLighting = false;
     u32 localLightCount = 1024;
     bool areaLights = false, stationaryLights = false;
     u32 shadowMapResolution = 2048, lightingSeed = 1;

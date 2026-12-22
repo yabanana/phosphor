@@ -295,10 +295,7 @@ TEST_CASE("F16 03 support: the materials JSON is v3 with a systems array, per-ma
 }
 
 TEST_CASE("F16 03 support: the entries of the older features are untouched by the new ids") {
-    // F16 ticket 44b (D02): the F15 transmission entry no longer declares the CSM static-cache id (the transmittance map is drawn every
-    // frame with --shadow-cache on since the F15 closure); its whole id list is checked by the case "F16 44b support" below.
     const std::string transmission = currentSupportTable().features[static_cast<u32>(MaterialFeature::Transmission)].approximation;
-    CHECK(transmission.find("csm_static_cache_keeps_casters_opaque") == std::string::npos);
     CHECK(transmission.find("rt_shadow_rays_attenuate_through_glass_straight_line") != std::string::npos);
 }
 

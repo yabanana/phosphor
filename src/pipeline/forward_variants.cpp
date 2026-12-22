@@ -144,9 +144,9 @@ namespace {
 void applyVertexColorTwins(PipelineDesc& out) {
     const std::string vertexStage = out.functions[0];
     const bool indexed = vertexStage == "forward_vs" || vertexStage == "forward_surface_vs" || vertexStage == "reflection_probe_capture_vs" ||
-                         vertexStage == "shadow_depth_vertex" || vertexStage == "shadow_cache_depth_vertex";
+                         vertexStage == "shadow_depth_vertex";
     const bool visibility = out.functions[1] == "visibility_mesh";
-    const bool shadowMesh = out.functions[1] == "shadow_depth_mesh" || out.functions[1] == "shadow_cache_depth_mesh";
+    const bool shadowMesh = out.functions[1] == "shadow_depth_mesh";
     const bool meshForward = out.functions[2] == "forward_fs" && out.functions[1].rfind("meshlet_mesh", 0) == 0;
     // F16 ticket 14b: the two lit pipelines of the Transparency pass (09b's mesh stage or 13b's indexed stage with 14a's fragment)
     // rename both stages to their twins of shaders/transparency_lit_vc.metal; the object stage emits no vertex and keeps its name.
@@ -154,14 +154,13 @@ void applyVertexColorTwins(PipelineDesc& out) {
     const bool transparentIndexed = vertexStage == "transparency_vs" && out.functions[1] == "transparency_lit_fs";
     static const char* const suffixed[] = {"forward_vs", "forward_fs", "forward_surface_vs", "forward_shadow_receiver_fs", "forward_shadow_receiver_tt_fs",
                                            "forward_surface_fs", "forward_surface_lit_fs", "forward_di_receiver_fs", "forward_di_receiver_guide_fs",
-                                           "forward_di_receiver_guide_norog_fs", "reflection_probe_capture_vs", "reflection_probe_capture_fs", "shadow_depth_vertex", "shadow_depth_fragment",
-                                           "shadow_cache_depth_vertex", "shadow_cache_depth_fragment"};
+                                           "forward_di_receiver_guide_norog_fs", "reflection_probe_capture_vs", "reflection_probe_capture_fs", "shadow_depth_vertex", "shadow_depth_fragment"};
     static const char* const alpha[] = {"visibility_alpha_fs", "visibility_alpha_lit_fs", "visibility_alpha_tt_fs", "visibility_alpha_lit_tt_fs"};
     for (auto& f : out.functions) {
         if (indexed)
             for (const char* name : suffixed)
                 if (f == name) f += "_vc";
-        if (shadowMesh && (f == out.functions[1] || f == "shadow_depth_fragment" || f == "shadow_cache_depth_fragment")) f += "_vc";
+        if (shadowMesh && (f == out.functions[1] || f == "shadow_depth_fragment")) f += "_vc";
         if (meshForward && (f == out.functions[1] || f == "forward_fs")) f += "_vc"; // the meshlet forward pipeline: mesh stage + forward_fs
         if (transparentMesh && (f == "transparency_mesh" || f == "transparency_lit_fs")) f += "_vc";   // F16 ticket 14b
         if (transparentIndexed && (f == "transparency_vs" || f == "transparency_lit_fs")) f += "_vc"; // F16 ticket 14b

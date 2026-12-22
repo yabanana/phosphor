@@ -65,7 +65,7 @@ TEST_CASE("F16 18b: shadowCorruption, the typed table and the identity with the 
     CHECK(shadowCorruption(0u, true, 7u) == 5u);
     CHECK(shadowCorruption(0u, false, 7u) == 0u);
     CHECK(shadowCorruption(1u, true, 7u) == 1u);
-    CHECK(shadowCorruption(4u, true, 7u) == 4u);
+    CHECK(shadowCorruption(3u, true, 7u) == 3u);
     CHECK(shadowCorruption(5u, true, 0u) == 0u);
     CHECK(shadowCorruption(5u, true, 7u) == 5u);
     CHECK(shadowCorruption(7u, false, 0u) == 0u);
@@ -78,11 +78,11 @@ TEST_CASE("F16 18b: shadowCorruption, the typed table and the identity with the 
                 CAPTURE(l);
                 CAPTURE(cascaded);
                 CAPTURE(t);
-                CHECK(shadowCorruption(l, cascaded, t) == (l <= 4u ? l : 0u));
+                CHECK(shadowCorruption(l, cascaded, t) == (l <= 3u ? l : 0u));
             }
         }
     }
-    for (u32 l = 1u; l <= 4u; ++l) {
+    for (u32 l = 1u; l <= 3u; ++l) {
         CAPTURE(l);
         CHECK(shadowCorruption(l, true, 7u) == l);
     }
@@ -261,10 +261,9 @@ TEST_CASE("F16 18b: the launcher accepts every command of the runner side and re
     const Args control = {"--debug-transparency-corrupt", "caster-opaque"};
     expectAccepted(f15CsmCommand({}), "f15 csm plain");
     expectAccepted(f15CsmCommand(control), "f15 csm caster-opaque");
-    for (const char* extra : {"--shadow-cache", "--force-family", "--debug-async-compute", "--debug-graph-transients"}) {
+    for (const char* extra : {"--force-family", "--debug-async-compute", "--debug-graph-transients"}) {
         Args e;
-        if (std::string(extra) == "--shadow-cache") e = {extra, "on"};
-        else if (std::string(extra) == "--force-family") e = {extra, "apple9"};
+        if (std::string(extra) == "--force-family") e = {extra, "apple9"};
         else e = {extra};
         expectAccepted(f15CsmCommand(e), extra);
         Args withControl = e;
@@ -277,8 +276,6 @@ TEST_CASE("F16 18b: the launcher accepts every command of the runner side and re
     expectAccepted(ghostCsmCommand("blend-ghost-none", {}), "ghost none csm plain");
 
     // Refusals: each differs from an accepted command by the named options only.
-    expectRefused(f15CsmCommand({"--rt", "on", "--shadows", "rt", "--shadow-cache", "on"}), "shadow cache without csm",
-                  "--shadow-cache on requires --shadows csm");
     expectRefused(ghostCsmCommand("blend-ghost", {"--rt", "on", "--shadows", "rt", "--debug-transmittance-map", "off"}), "map off without csm",
                   "--debug-transmittance-map off requires --shadows csm");
     {
@@ -456,23 +453,6 @@ bool shadowsRulesHold(const std::string& raw) {
     return true;
 }
 
-bool cacheRulesHold(const std::string& raw) {
-    if (countOf(raw, "// 18B-BRANCH") != 4u) return false;
-    const char* const vertexLine = "    if(cacheCoverageCaster(p,materials,i.materialIndex)) return invalid; // 18B-BRANCH";
-    const char* const meshLine = "        valid=valid&&!cacheCoverageCaster(p,materials,i.materialIndex); // 18B-BRANCH";
-    if (lineCount(raw, vertexLine) != 2u || lineCount(raw, meshLine) != 2u) return false;
-    const char* const vertexAnchor = "        cacheTransmitCaster(p,materials,i.materialIndex)) return invalid;";
-    const char* const meshAnchor =
-        "              i.meshIndex<p.meshCount && i.materialIndex<p.materialCount && !cacheTransmitCaster(p,materials,i.materialIndex);";
-    const std::array<Stage, 4> stages{Stage{"vertex CacheDepthOut shadow_cache_depth_vertex(", vertexLine, vertexAnchor, false},
-                                      Stage{"[[mesh]] void shadow_cache_depth_mesh(CacheMesh out", meshLine, meshAnchor, false},
-                                      Stage{"vertex CacheDepthOutVC shadow_cache_depth_vertex_vc(", vertexLine, vertexAnchor, false},
-                                      Stage{"[[mesh]] void shadow_cache_depth_mesh_vc(", meshLine, meshAnchor, false}};
-    for (const Stage& stage : stages)
-        if (!stageHolds(raw, stage)) return false;
-    return countOf(stripLineComments(raw), "cacheCoverageCaster(") == 5u;
-}
-
 } // namespace
 
 TEST_CASE("F16 18b: the CSM caster stages carry the marked coverage lines in the prescribed places") {
@@ -507,11 +487,6 @@ TEST_CASE("F16 18b: the CSM caster stages carry the marked coverage lines in the
         drifted.replace(level, 8u, "level(1)");
         CHECK_FALSE(shadowsRulesHold(drifted));
     }
-
-    const std::string cache = readSource("shaders/shadow_cache.metal");
-    REQUIRE_FALSE(cache.empty());
-    CHECK(cacheRulesHold(cache));
-    CHECK_FALSE(cacheRulesHold(replaceOnce(cache, " // 18B-BRANCH", "")));
 }
 
 namespace {

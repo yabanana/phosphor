@@ -1309,6 +1309,14 @@ TEST_CASE("F10-F12 launch contract refuses unavailable receiver paths and tiers"
     CHECK(e=="Caster negative control requires --shadows csm");
 }
 
+TEST_CASE("the cascades have no cache to select or corrupt") {
+    LaunchOptions o;std::string e;
+    CHECK_FALSE(parse({"--render-path","visibility","--shadows","csm","--shadow-cache","on"},o,e));
+    CHECK(e=="unknown option --shadow-cache");
+    CHECK_FALSE(parse({"--render-path","visibility","--shadows","csm","--debug-lighting","1","--debug-lighting-corrupt","cache"},o,e));
+    CHECK(e.find("--debug-lighting-corrupt")!=std::string::npos);
+}
+
 TEST_CASE("F15.3 --capture-linear-accumulate averages the frames ending at the capture frame") {
     LaunchOptions o;std::string e;
     const std::vector<const char*> base{"--render-path","visibility","--frames","64","--warmup","0","--capture-linear","x.pfm","--capture-linear-frame","63"};

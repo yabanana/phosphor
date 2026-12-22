@@ -12,9 +12,9 @@
 
 namespace phosphor {
 namespace {
-constexpr std::array<std::string_view, 13> kScenarios{
+constexpr std::array<std::string_view, 12> kScenarios{
     "cornell", "thin-walls", "moving-sun", "moving-emissive",
-    "offscreen-caster", "shadow-bias", "disocclusion", "cache-stress",
+    "offscreen-caster", "shadow-bias", "disocclusion",
     "shadow-penumbra", "alpha-mip-shadow", "emissive-step", "polar-panel", "polar-panel-x"};
 constexpr float pi = 3.14159265358979323846f;
 const glm::quat identity(1, 0, 0, 0);
@@ -170,15 +170,6 @@ void LightingValidation::exterior(ECS& ecs) {
             mesh(ecs, cube_, {float(i) * 2 - 2, 0.6f, -1.5f}, {0.005f, 1.2f, 0.8f}, identity, glm::vec3(0.5f));
         }
         sun_ = directional(ecs, {0, 1, 0}, 3);
-    } else if (scenario_ == "cache-stress") {
-        // 36 small STATIC casters whose transforms are explicitly revised.
-        // This forces cache invalidation despite static semantic classification.
-        for (u32 z = 0; z < 6; ++z) for (u32 x = 0; x < 6; ++x) {
-            const glm::vec3 origin((float(x) - 2.5f) * 1.2f, 0.35f, (float(z) - 2.5f) * 1.2f);
-            cacheOrigins_.push_back(origin);
-            cacheCasters_.push_back(mesh(ecs, cube_, origin, {0.35f, 0.7f, 0.35f}, identity, glm::vec3(0.6f)));
-        }
-        mover_ = cacheCasters_.front(); sun_ = directional(ecs, {-0.4f, 1, 0.2f}, 3);
     } else {
         mesh(ecs, cube_, {-1.4f, 0.5f, 0}, {0.8f, 1, 0.8f}, identity, glm::vec3(0.7f));
         mover_ = mesh(ecs, cube_, {0.7f, 1.1f, -0.5f}, {1, 2.2f, 1}, identity, glm::vec3(0.6f));
@@ -193,7 +184,7 @@ void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     const auto plane = ProceduralMeshes::generatePlane(1, 1, 1, 1), cube = ProceduralMeshes::generateCube(0.5f);
     plane_ = scene.uploadMesh(plane.positions, plane.normals, plane.tangents, plane.uvs, plane.indices);
     cube_ = scene.uploadMesh(cube.positions, cube.normals, cube.tangents, cube.uvs, cube.indices);
-    time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
+    time_ = 0; cameraSegment_ = ~0u; positiveStepUpdates_ = 0;
     if (scenario_.starts_with("polar-panel")) polarPanel(ecs);
     else if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" || scenario_ == "disocclusion" || scenario_ == "emissive-step") room(ecs);
     else exterior(ecs);
@@ -243,29 +234,15 @@ void LightingValidation::update(float dt, ECS& ecs) {
         ecs.markChanged<MaterialComponent>(panel_);
     } else if (scenario_ == "disocclusion") {
         move(ecs, mover_, {1.3f * std::sin(t * 1.2f), 1.8f, 1.1f}, identity);
-    } else if (scenario_ == "cache-stress") {
-        for (u32 i = 0; i < cacheCasters_.size(); ++i) {
-            auto position = cacheOrigins_[i]; position.x += 0.15f * std::sin(t + float(i));
-            move(ecs, cacheCasters_[i], position, glm::angleAxis(t * 0.25f + float(i) * 0.1f, glm::vec3(0, 1, 0)));
-        }
-        move(ecs, sun_, {}, orientLight({-0.4f + 0.2f * std::sin(t * 0.5f), 1, 0.2f}));
-        const u32 step = u32(std::fmod(std::floor(time_ / 0.5), double(cacheCasters_.size())));
-        if (step != materialStep_) {
-            materialStep_ = step;
-            const EntityID e = cacheCasters_[step % cacheCasters_.size()];
-            auto& material = ecs.getComponent<MaterialComponent>(e);
-            material.baseColorFactor = glm::vec4(step % 2 ? glm::vec3(0.4f) : glm::vec3(0.8f), 1);
-            ecs.markChanged<MaterialComponent>(e);
-        }
     }
     // Cornell/thin-walls/offscreen/bias remain deterministic static references.
 }
 
 void LightingValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : entities_) ecs.destroyEntity(e);
-    entities_.clear(); cacheCasters_.clear(); cacheOrigins_.clear();
+    entities_.clear();
     panel_ = sun_ = mover_ = thinWall_ = embeddedSolid_ = alphaReceiver_ = INVALID_ENTITY;
-    plane_ = cube_ = ~0u; time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
+    plane_ = cube_ = ~0u; time_ = 0; cameraSegment_ = ~0u; positiveStepUpdates_ = 0;
 }
 CameraSetup LightingValidation::getDefaultCamera() const {
     if (scenario_.starts_with("polar-panel")) {
@@ -276,7 +253,7 @@ CameraSetup LightingValidation::getDefaultCamera() const {
     if (scenario_ == "shadow-bias") return {{0, 4, 7}, {0, 0.5f, 0}, 8, false};
     if (scenario_ == "shadow-penumbra") return {{0, 3, 6}, {0, 0, 0}, 6.708204f, false};
     if (scenario_ == "alpha-mip-shadow") return {{0, 1.5f, 4}, {0, 1.5f, 0}, 4, false};
-    if (scenario_ == "moving-sun" || scenario_ == "cache-stress") return {{0, 5, 9}, {0, 0.5f, 0}, 10, false};
+    if (scenario_ == "moving-sun") return {{0, 5, 9}, {0, 0.5f, 0}, 10, false};
     if (scenario_ == "thin-walls") return {{1.4f, 2, 7.5f}, {0.2f, 1.9f, 0}, 7.5f, false};
     return {{0, 2, 7.5f}, {0, 2, 0}, 7.5f, false};
 }

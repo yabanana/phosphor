@@ -49,10 +49,7 @@ world-point reprojection rejects moved surfaces instead of claiming motion
 reuse. Sun direction, caster and material changes invalidate history through
 revisions.
 
-Static cache reuse must match sun direction, caster, alpha-material and projection
-revisions. Updates are bounded; stale/missing entries use current dynamic
-CSM, never their old texels. Graph ordering waits for the entry's last writer
-and reader before reuse/overwrite. F10.3 visibility joins F11.1; F13 provides
+The cascades are drawn every frame, with every caster. F10.3 visibility joins F11.1; F13 provides
 the later complete lighting denoiser.
 
 ## Entry points and bindings
@@ -134,7 +131,7 @@ the camera-visible hemisphere. A solar/secondary ray separately chooses its
 outgoing hemisphere before W&B; materials and normal maps never control the
 offset. GI consumers using the texture must retain the validity test.
 
-## Portable APIs and cache ownership
+## Portable APIs
 
 `makeShadowCascades(ShadowCamera,towardLight,ShadowSettings,span<ShadowBounds>)`
 uses the UNJITTERED inverse VP for stable receiver volumes, 10% near overlap
@@ -142,22 +139,6 @@ for cascade blending, texel-snapped light-space XY and full-scene caster
 bounds for light-space depth. Actual per-pixel guide matrices remain jittered.
 `ShadowTechnique` intentionally differs from CLI `ShadowMode`. The host maps
 the selected CLI technique and owns all GPU allocations/pipelines/pass access.
-
-`shadowDirtyTiles(cascade,bounds)` returns an 8×8 u64 dirty mask. Union OLD and
-NEW caster bounds; the caller expands them by the filter footprint, in addition
-to the function's one-texel guard.
-
-`ShadowPasses` owns the static cache: four cascades of 8×8 tiles per view. A
-tile is read only when the `ShadowCacheRevision` it last published equals the
-desired one; otherwise it uses the static depth rasterised in the current
-frame, never stale texels. Dynamic casters are drawn every frame and composed on
-top. At most `cacheUpdateBudget` such tiles are refreshed per frame, round
-robin. The desired revision holds:
-
-- `light`: the direction of the sun changed, or the sun was added or removed;
-- `caster`: the old or new bounds of a changed static caster touch the tile;
-- `material`: materials, transmissive presence or a pipeline generation changed;
-- `projection`: the cascade's GPU record changed.
 
 ## Source-only review and verification still required
 
@@ -173,12 +154,10 @@ Do not compile the original base's unguarded generic body into multiple TUs.
 CPU fixtures cover independently projected frustum corners, subtexel camera
 motion, off-camera caster retention, conservative border culling, reverse-Z
 bias and orthographic penumbra units, solar sample distribution, every history
-identity/revision/reset rejection, and changed-region dirty masks. Written
+identity/revision/reset rejection. Written
 controls must fail if the comparison is inverted, the perspective denominator is
 introduced or camera culling is reused. GPU controls are `corruption`
-bias/caster/history. The sun key has a CPU fixture; the other tile revisions
-have none: their control is `--debug-lighting-corrupt cache`, which
-`shadow_cache_validate` must report. Every negative control needs a
+bias/caster/history. Every negative control needs a
 tester-established failing readback, not an assumed result from source.
 
 No ROADMAP tasks were ticked. F10.3 joins F11.1 and the complete lighting
@@ -188,47 +167,3 @@ package. The planned indexed layered-output path was replaced by four ordinary
 depth passes in agreement with the aggregator, preserving distinct graph refs.
 Apple's [layer-selection documentation](https://developer.apple.com/documentation/metal/rendering-to-multiple-texture-slices-in-a-draw-command)
 was consulted for the earlier array option; no device behavior was inferred.
-
-## F10.5 actual regional GPU implementation — NON VERIFIED
-
-shadow_passes.cpp now connects the 8x8 tile contract to persistent per-view/
-cascade static depth and exact GPU revisions. It rasterizes ONLY stale static
-regions to current Depth32Float, rasterizes dynamic casters separately, copies
-at most cacheUpdateBudget regions to persistent R32Float and composes nearest
-reverse depth MAX into Depth32Float before PCSS. The static/dynamic masks are
-never multiplied. Static classification excludes GPU-motion roots/hierarchy
-children even if their scene flag says static. Full-scene caster bounds come
-from F5 motionWorld/mat4Mul using the exact renderer-uploaded sin/cos table.
-
-New ABI: GPUShadowCacheParams 48 bytes (buffer18), static classification u32
-array (buffer19), expected GPUShadowCacheTile[64] (buffer20), persistent tile
-records (buffer21, each 48 bytes). Exact light/caster/material/projection
-revision fields are pairs of u32 preserving ALL 64 bits.
-
-shadow_cache_depth_vertex/mesh/fragment retain the original shadow bindings
-and add controls18/classification19. Current static fragment writes only the
-currentLo/currentHi tile mask; dynamic class always writes current geometry.
-shadow_cache_initialize clears metadata on first use/scene load (18/21, 64
-threads), shadow_cache_publish reads static depth texture0 and writes R32Float
-texture1 plus tile metadata (18/20/21), shadow_cache_validate checks the exact
-ready-or-updated tuple with compute atomics into counters15 (18/20/21, 64
-threads). shadow_cache_composite_vertex/fragment write fullscreen Depth32Float
-from cached R32 texture0, current static depth1 and current dynamic depth2,
-reading controls18/expected20/stored21. No fragment-stage atomic producer is
-introduced. Persistent cache/meta imports are Output/ContentsDefined and are
-written at Dispatch; Fragment consumption and previous-frame reuse are graph
-ordered. CPU publications name scheduled GPU writes, not completion.
-
-The host's preallocated tables are distinct per slot/cascade/class and mesh,
-plus separate initialize/publish/validate/composite tables. CacheState exposes
-CPU admissions for tester readback planning. The shader corruption control
-forces tile zero ready, suppresses its copy, and changes the expected projection
-word; GPU exact validation must fail. --shadow-cache on is CSM-only and other
-techniques are explicitly rejected. No flag is accepted and ignored.
-
-The prior coarse-cache integration limit in the original writer handoff is
-superseded by this source package. All compilation, runtime readback, visual,
-lifecycle and budget checks remain NOT EXECUTED. The host requests new cache
-PSOs via PipelineCache and creates/releases cache resources via GpuMemory.
-The source-only host copy baseline must not be cherry-picked; apply only the
-regional follow-up delta onto the parent's common a8c6a14 host integration.

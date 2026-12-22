@@ -126,11 +126,6 @@
       "source": "branch f16-battery/ctl-29-f3-rig",
       "why": "the CONTROL binary of ticket 29 (manual 29.e1; 29.md:1188-1199) with F3: 29a1's merge 00a25207 + F3 (branch f16-battery/at-29a1-f3, conflict-free cherry-pick) with 29's seven sampling files restored from pre-29-f3; the brief's diff check against pre-29-f3 prints nothing; closure attempt 7: + the battery attempt-4 rig fix 69d23b36 (src/testbench/transparency_validation.h ForegroundSlabWidth 1.6 -> 2.0, testbench only, no engine file; cherry-pick -x, patch-id equal to 69d23b36's). Why the -rig variant is the comparator: every capture the steps compare is made with the final tools against row 18, whose ras-foreground rig is 2.0 wide; on the base marker the 1.6-wide slab fails ras-foreground's RAS-1 precondition (silhouette 340 is not below 1 % of the 33286-pixel mask; 2.0: 43628) and its images differ from row 18 by construction (device 2026-12-06: every differing pfm of the base-marker runs was a ras-foreground key). The base branch f16-battery/ctl-29-f3 stays unchanged. Used by a7m.29ctl / 29ctlcmp (box 29:95), a7m.29red and the timing step a7m.29cost0 (box 29:99)."
     },
-    "pre-f15-cache": {
-      "commit": "260fcbecf3aa75e606f3c86e24c2bb0433bd2688",
-      "source": "branch f16-battery/pre-f15-cache",
-      "why": "the pre-fix binary of tools/f15_glass_receiver_check.py's cachebefore@csm arm (box 44b:41; 44b.md:235-238): e84f4577, the first parent of 857ef81c (F15 ticket 15: glass casters with --shadow-cache on), + the F16-B0 CMakePresets.json (build plumbing only, dependency pins unchanged), so the marker build's `cmake --preset f16-reference` applies. Used by a7m.44bcache."
-    },
     "pre-10": {
       "commit": "779ae062cb4a9273a991e60f5b1d75139082a70e",
       "source": "first-parent 77b6eb99b0a9e8cf676680289dc6c828126d6fc7",

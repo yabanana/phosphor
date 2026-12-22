@@ -58,15 +58,14 @@ private:
     void move(ECS&, EntityID entity, glm::vec3 position, glm::quat rotation);
 
     std::string scenario_, name_;
-    std::vector<EntityID> entities_, cacheCasters_;
-    std::vector<glm::vec3> cacheOrigins_;
+    std::vector<EntityID> entities_;
     u32 plane_ = ~0u, cube_ = ~0u;
     EntityID panel_ = INVALID_ENTITY, sun_ = INVALID_ENTITY, mover_ = INVALID_ENTITY;
     EntityID alphaReceiver_ = INVALID_ENTITY;
     EntityID thinWall_ = INVALID_ENTITY, embeddedSolid_ = INVALID_ENTITY;
     double time_ = 0;
     mutable u32 cameraSegment_ = ~0u;
-    u32 materialStep_ = 0, positiveStepUpdates_ = 0;
+    u32 positiveStepUpdates_ = 0;
 };
 
 } // namespace phosphor
