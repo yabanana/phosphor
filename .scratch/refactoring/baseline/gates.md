@@ -18,6 +18,7 @@ M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le 
 | 24a | 300 controlli GI con validazione API e shader | — | 300 PASS; con `--debug-gi-corrupt pdf` 300 FAIL |
 | 25 | storia speculare della seconda vista dopo un salto | non si azzera | si azzera |
 | 28 | energia media di vetro con rivestimento, sheen, entrambi (atteso 1) | 1,045 · 1,095 · 1,136 | 1,000 · 1,000 · 1,000 |
+| 28a | mappe di direzione ruotate, strato contro materiale singolo, 5,76 Mpx: pixel diversi (rivestimento · anisotropia) | 1.569.923 · 1.588.408 | 2 · 1, di un livello su 255 |
 | 32 | viste che vedono il taglio di camera a 120, 240, 360, 480 | una su due | entrambe |
 | 42 | controllo richiesto e mai eseguito | uscita 0 | uscita 1, `SELF-CHECK … FAIL` |
 | 45 | frame su 32 in cui le storie AO e DI si azzerano, orologio dell'atmosfera in moto, scena ferma | 32 | 1 (il primo) |
@@ -29,3 +30,4 @@ M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le 
 - **21.** Il riferimento è un solo campione rumoroso per pixel. Favorisce la build di prima, che resta comunque peggiore.
 - **23.** Il riferimento Mitsuba è a 64 campioni; quello a 256 è stato interrotto.
 - **24a.** La soglia del ticket sull'RMSE grezzo non regge alla lettera (frames rmse worse beyond spread 30 worst 0.37, rispetto alla differenza fra i semi): l'RMSE è dominato da pochi pixel molto luminosi, che ora durano finché non sono diluiti e non fino al limite d'età. Il riferimento Mitsuba è a 64 campioni.
+- **28a.** La soglia era 0 pixel; ne restano 2 e 1, di un livello. Senza rotazione le coppie sono identiche, prima e dopo: lo scarto è arrotondamento del percorso ruotato.
