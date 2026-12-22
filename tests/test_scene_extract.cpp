@@ -271,6 +271,22 @@ TEST_CASE("forward pass work counts draws, indices and unique vertices per insta
     CHECK(w.lights == 5);
 }
 
+TEST_CASE("rf.90.trs_matrix_matches_update") {
+    const Trs trs{{1.0f, -2.0f, 3.0f}, glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 3.0f))), {2.0f, 3.0f, 0.5f}};
+    const glm::mat4 expected = glm::translate(glm::mat4{1.0f}, trs.position) * glm::mat4_cast(trs.rotation)
+                             * glm::scale(glm::mat4{1.0f}, trs.scale);
+    TransformComponent xf{trs.position, trs.rotation, trs.scale};
+    xf.updateMatrix();
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            CAPTURE(column);
+            CAPTURE(row);
+            CHECK(trs.matrix()[column][row] == expected[column][row]);
+            CHECK(xf.worldMatrix[column][row] == expected[column][row]);
+        }
+    }
+}
+
 TEST_CASE("procedural materials start opaque and opt into alpha test") {
     MaterialComponent material;
     CHECK(material.alphaCutoff == 0.0f);
