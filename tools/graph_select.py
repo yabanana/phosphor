@@ -16,7 +16,7 @@ plans file never makes a scenario slower than its measurement.
       [--scenarios 0,1,2,3] [--views 1] [--rounds 3] [--frames 600] \\
       [--out shaders/graph-plans.json] [--report table.md] [--work DIR]
 
-Refuses to start while another phosphor / soc_bench / graph_solver process runs
+Refuses to start while another phosphor / soc_bench process runs
 (measured trap: concurrent load makes frame times bimodal).  Exit 1 on any
 image difference or failed run.
 """
@@ -32,7 +32,7 @@ SCENARIO_NAMES = ["deferred", "forward-plus", "post-chain", "async-compute"]
 
 
 def busy():
-    for name in ("phosphor", "soc_bench", "graph_solver"):
+    for name in ("phosphor", "soc_bench"):
         if subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0:
             return name
     return None

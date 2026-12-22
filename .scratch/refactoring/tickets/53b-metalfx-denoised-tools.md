@@ -100,7 +100,7 @@ Revert the three commits in reverse order.
 
 ## Out of scope
 - `tools/f16_reactive_check.py`, `tools/f16_check.py` and the F16 battery files that name the mode: historical, status recorded by ticket 98.
-- `bench/metalfx_denoised/`: standalone SDK reductions. They stay.
+- `bench/metalfx_denoised/`: removed with the other closed experiments (last revision `635f0134`).
 
 ## Cold-read answer key
 - Files touched: the nine in `owns`, three of them deleted; possibly one entry of the register of ticket 98.
