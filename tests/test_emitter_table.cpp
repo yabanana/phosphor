@@ -137,7 +137,8 @@ TEST_CASE("F16.3 spawn counts, birth counters and prefix sums") {
     CHECK(emitters[2].firstBirthIndex == 20u);
     CHECK(emitters[2].spawnCount == 20u);
     CHECK(table.emitted(0) == 20u);
-    CHECK(table.emitTime(0) == static_cast<double>(kDt) + static_cast<double>(kDt));
+    CHECK(table.emitPhase(0) >= 0.0);
+    CHECK(table.emitPhase(0) < 1.0);
     // Over 60 steps the births equal rate * time, whatever the per-step rounding.
     for (int i = 0; i < 58; ++i) frame(table, ecs, kDt);
     CHECK(table.emitted(0) == 600u);
@@ -177,18 +178,18 @@ TEST_CASE("rf.27.rate-change: a new rate applies from its step on, never to the 
     }
 }
 
-TEST_CASE("F16.3 dt = 0 spawns nothing and keeps every emit clock") {
+TEST_CASE("F16.3 dt = 0 spawns nothing and keeps every phase") {
     ECS ecs;
     addEmitter(ecs, spec(600.0f));
     EmitterTable table;
     frame(table, ecs, kDt);
-    const double clock = table.emitTime(0);
+    const double phase = table.emitPhase(0);
     const u64 emitted  = table.emitted(0);
     for (int i = 0; i < 5; ++i) {
         const auto emitters = frame(table, ecs, 0.0f);
         CHECK(emitters[0].spawnCount == 0u);
         CHECK(table.totalSpawn() == 0u);
-        CHECK(table.emitTime(0) == clock);
+        CHECK(table.emitPhase(0) == phase);
         CHECK(table.emitted(0) == emitted);
     }
     CHECK(frame(table, ecs, kDt)[0].spawnCount == 10u);

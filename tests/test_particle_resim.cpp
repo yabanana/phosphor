@@ -340,11 +340,11 @@ u32 pausedStepsThatChange(PoolRig& rig) {
     for (int k = 0; k < 30; ++k) {
         const std::vector<GPUParticle> poolBefore(rig.sim.pool().begin(), rig.sim.pool().end());
         const u32 aliveBefore = rig.sim.alive();
-        double clocks[3];
+        double phases[3];
         u64 emitted[3];
         ParticleResim::Counters counters[3];
         for (u32 s = 0; s < 3; ++s) {
-            clocks[s]   = rig.table.emitTime(s);
+            phases[s]   = rig.table.emitPhase(s);
             emitted[s]  = rig.table.emitted(s);
             counters[s] = rig.sim.counters(s);
         }
@@ -352,7 +352,7 @@ u32 pausedStepsThatChange(PoolRig& rig) {
         bool same = sameBytes(rig.sim.pool(), poolBefore) && rig.sim.alive() == aliveBefore && rig.sim.stepIndex() == 400u &&
                     rig.table.totalSpawn() == 0u;
         for (u32 s = 0; s < 3; ++s) {
-            same = same && rig.table.emitTime(s) == clocks[s] && rig.table.emitted(s) == emitted[s] &&
+            same = same && rig.table.emitPhase(s) == phases[s] && rig.table.emitted(s) == emitted[s] &&
                    sameCounters(counters[s], rig.sim.counters(s)) && rig.table.emitters()[s].spawnCount == 0u;
         }
         if (!same) ++changed;
@@ -460,10 +460,10 @@ TEST_CASE("F16.3 step clock: held frames before the first step do not change the
     addEmitter(advancing.ecs, c, glm::vec3{0.0f});
     for (int k = 0; k < 7; ++k) {
         held.held();
-        advancing.table.sync(advancing.ecs, kDt); // the control: the emit clock advances in a frame that runs no step
+        advancing.table.sync(advancing.ecs, kDt); // the control: the emitter advances in a frame that runs no step
         advancing.ecs.endFrame();
     }
-    CHECK(held.table.emitTime(0) == 0.0);
+    CHECK(held.table.emitPhase(0) == 0.0);
     CHECK(held.table.emitted(0) == 0u);
     CHECK(held.sim.stepIndex() == 0u);
     u32 diffs = 0;
