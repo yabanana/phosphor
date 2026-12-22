@@ -10,6 +10,7 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -41,6 +42,14 @@ std::span<const GPUEmitter> frame(EmitterTable& table, ECS& ecs, float dt) {
     const auto emitters = table.sync(ecs, dt);
     ecs.endFrame();
     return emitters;
+}
+
+// Largest spawnCount of the first emitter over `steps` steps at `rate`.
+u32 largestSpawn(EmitterTable& table, ECS& ecs, EntityID e, float rate, int steps) {
+    ecs.getComponent<ParticleEmitterComponent>(e).rate = rate;
+    u32 largest = 0;
+    for (int i = 0; i < steps; ++i) largest = std::max(largest, frame(table, ecs, kDt)[0].spawnCount);
+    return largest;
 }
 
 } // namespace
@@ -134,6 +143,38 @@ TEST_CASE("F16.3 spawn counts, birth counters and prefix sums") {
     CHECK(table.emitted(0) == 600u);
     CHECK(table.emitted(1) == 60u);
     CHECK(table.emitted(2) == 1200u);
+}
+
+TEST_CASE("rf.27.rate-change: a new rate applies from its step on, never to the elapsed time") {
+    SUBCASE("constant rate") {
+        ECS ecs;
+        const EntityID e = addEmitter(ecs, spec(100.0f));
+        EmitterTable table;
+        CHECK(largestSpawn(table, ecs, e, 100.0f, 600) <= 2u);
+        CHECK(table.emitted(0) == 1000u);
+    }
+    SUBCASE("resume after 10 s at rate 0") {
+        ECS ecs;
+        const EntityID e = addEmitter(ecs, spec(100.0f));
+        EmitterTable table;
+        largestSpawn(table, ecs, e, 100.0f, 600);
+        CHECK(largestSpawn(table, ecs, e, 0.0f, 600) == 0u);
+        CHECK(largestSpawn(table, ecs, e, 100.0f, 10) <= 2u);
+    }
+    SUBCASE("faster after 100 s") {
+        ECS ecs;
+        const EntityID e = addEmitter(ecs, spec(100.0f));
+        EmitterTable table;
+        largestSpawn(table, ecs, e, 100.0f, 6000);
+        CHECK(largestSpawn(table, ecs, e, 1000.0f, 10) <= 17u);
+    }
+    SUBCASE("slower after 100 s") {
+        ECS ecs;
+        const EntityID e = addEmitter(ecs, spec(1000.0f));
+        EmitterTable table;
+        largestSpawn(table, ecs, e, 1000.0f, 6000);
+        CHECK(largestSpawn(table, ecs, e, 100.0f, 2) >= 1u);
+    }
 }
 
 TEST_CASE("F16.3 dt = 0 spawns nothing and keeps every emit clock") {
