@@ -318,7 +318,8 @@ DECAL_APPLY_FN DecalMaskPair decalSlotMask(const DECAL_APPLY_DEV GPUDecal* rows,
 /// texture only for a row with the emission channel; without a texture the flat normal texel / the white texel and no fetch.
 template <typename Fetch>
 DECAL_APPLY_FN DecalApplyResult decalApply(const DECAL_APPLY_DEV GPUDecal* rows, u32 count, DecalMaskPair mask, DecalVec3 worldPos, DecalSurface s,
-                                           DecalPositionGradients g, float mipScale, DECAL_APPLY_THREAD const Fetch& fetch) {
+                                           DecalPositionGradients g, float mipScale, DECAL_APPLY_THREAD const Fetch& fetch, u32 instanceSlot = 0u,
+                                           bool slotTest = false) {
     PHOSPHOR_FP_STRICT
     DecalApplyResult out;
     out.surface = s;

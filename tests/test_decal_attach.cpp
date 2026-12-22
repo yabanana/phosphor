@@ -112,8 +112,6 @@ bool sameRowsOf(const DecalTable& a, const DecalTable& b) {
     return true;
 }
 
-bool sameMask(DecalMaskPair a, u32 lo, u32 hi) { return a.lo == lo && a.hi == hi; }
-
 GPUDecal freeRow() {
     GPUDecal r{};
     r.worldToDecal[0] = 1.0f;
@@ -130,7 +128,7 @@ GPUDecal freeRow() {
     return r;
 }
 
-// The test's own formulation of the slot filter (no shared code with decalSlotMask).
+// The test's own formulation of the slot filter (no shared code with the row loop).
 DecalMaskPair referenceSlotMask(const std::array<GPUDecal, DECAL_MAX>& rows, u32 count, DecalMaskPair mask, u32 slot, bool slotTest) {
     if (!slotTest) return mask;
     const u32 n = std::min<u32>(count, DECAL_MAX);
@@ -284,52 +282,43 @@ TEST_CASE("F16 41 T2: decalResolveRow composes the instance world matrix and rej
     CHECK(kept.row.flags == 261u);
 }
 
-// ---- T3 (red): decalSlotMask --------------------------------------------------------------------------------------------------------
+// ---- T3: the slot test of the row loop -----------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 41 T3: decalSlotMask removes the attached rows of other slots and nothing else") {
+TEST_CASE("rf.97.slot-test-in-loop") {
+    const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
+    const DecalWhiteTexels white{};
     std::array<GPUDecal, DECAL_MAX> rows{};
     rows.fill(freeRow());
     rows[0].flags = DECAL_CHANNEL_BASE_COLOR | DECAL_FLAG_ATTACHED;
     rows[0].instanceSlot = 5u;
     rows[2].flags = DECAL_CHANNEL_BASE_COLOR | DECAL_FLAG_ATTACHED;
     rows[2].instanceSlot = 9u;
+    const DecalVec3 origin{0.0f, 0.0f, 0.0f};
+
+    // Without the slot test the attached rows apply to every instance.
     const DecalMaskPair all{0b111u, 0u};
-    CHECK(sameMask(decalSlotMask(rows.data(), 3, all, 5u, true), 0b011u, 0u));
-    CHECK(sameMask(decalSlotMask(rows.data(), 3, all, 9u, true), 0b110u, 0u));
-    CHECK(sameMask(decalSlotMask(rows.data(), 3, all, 7u, true), 0b010u, 0u));
-    for (const u32 slot : {5u, 9u, 7u}) CHECK(sameMask(decalSlotMask(rows.data(), 3, all, slot, false), 0b111u, 0u));
-
-    // A high-word row.
-    std::array<GPUDecal, DECAL_MAX> high{};
-    high.fill(freeRow());
-    high[40].flags = DECAL_CHANNEL_BASE_COLOR | DECAL_FLAG_ATTACHED;
-    high[40].instanceSlot = 5u;
-    const DecalMaskPair bit40{0u, 1u << 8};
-    CHECK(sameMask(decalSlotMask(high.data(), 64, bit40, 7u, true), 0u, 0u));
-    CHECK(sameMask(decalSlotMask(high.data(), 64, bit40, 5u, true), 0u, 1u << 8));
-
-    // A bit at the bound is never visited and stays.
+    CHECK(decalApply(rows.data(), 3, all, origin, grey, decalNoGradients(), 1.0f, white, 7u, false).applied == 3u);
+    // A bit at the bound ends the loop: row 2 would be visible.
     const DecalMaskPair atBound{0b100u, 0u};
-    CHECK(sameMask(decalSlotMask(rows.data(), 2, atBound, 7u, true), 0b100u, 0u));
+    CHECK(decalApply(rows.data(), 2, atBound, origin, grey, decalNoGradients(), 1.0f, white, 9u, true).applied == 0u);
 
-    // Random equivalence with the test's own filter, and with the application of a copy whose foreign rows lost their channels.
+    // The test inside the loop against the test's own filter in front of it.
     std::mt19937 rng = seededRng(41);
     std::uniform_int_distribution<u32> countOf(0u, DECAL_MAX), slotOf(0u, 3u), word(0u, 0xFFFFFFFFu);
     std::uniform_real_distribution<float> unit(0.05f, 1.0f), offset(-1.0f, 1.0f);
     std::bernoulli_distribution half(0.5);
     const DecalVec3 p{0.25f, -0.5f, 1.0f};
-    u32 maskMismatch = 0, applyMismatch = 0, applied = 0;
+    u32 mismatch = 0, applied = 0;
     for (u32 n = 0; n < 10000u; ++n) {
         std::array<GPUDecal, DECAL_MAX> r{};
         for (u32 i = 0; i < DECAL_MAX; ++i) {
             r[i] = freeRow();
+            r[i].flags |= DECAL_CHANNEL_NORMAL | DECAL_CHANNEL_EMISSION;
             r[i].worldToDecal[3] = -(p.x + offset(rng));
             r[i].worldToDecal[7] = -(p.y + offset(rng));
             r[i].worldToDecal[11] = -(p.z + offset(rng));
             r[i].opacity = unit(rng);
-            r[i].baseColor[0] = unit(rng);
-            r[i].baseColor[1] = unit(rng);
-            r[i].baseColor[2] = unit(rng);
+            for (u32 c = 0; c < 3u; ++c) r[i].baseColor[c] = r[i].emissive[c] = unit(rng);
             if (half(rng)) {
                 r[i].flags |= DECAL_FLAG_ATTACHED;
                 r[i].instanceSlot = slotOf(rng);
@@ -338,21 +327,14 @@ TEST_CASE("F16 41 T3: decalSlotMask removes the attached rows of other slots and
         const u32 count = countOf(rng);
         const DecalMaskPair mask{word(rng), word(rng)};
         const u32 slot = slotOf(rng);
-        const DecalMaskPair filtered = decalSlotMask(r.data(), count, mask, slot, true);
-        const DecalMaskPair expected = referenceSlotMask(r, count, mask, slot, true);
-        if (filtered.lo != expected.lo || filtered.hi != expected.hi) ++maskMismatch;
-
-        std::array<GPUDecal, DECAL_MAX> copy = r;
-        for (u32 i = 0; i < DECAL_MAX; ++i)
-            if ((copy[i].flags & DECAL_FLAG_ATTACHED) != 0u && copy[i].instanceSlot != slot) copy[i].flags &= ~63u;
-        const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
-        const DecalApplyResult a = decalApplyConstant(r.data(), count, filtered, p, grey);
-        const DecalApplyResult b = decalApplyConstant(copy.data(), count, mask, p, grey);
+        const DecalApplyResult a = decalApply(r.data(), count, mask, p, grey, decalNoGradients(), 1.0f, white, slot, true);
+        const DecalApplyResult b = decalApplyConstant(r.data(), count, referenceSlotMask(r, count, mask, slot, true), p, grey);
         applied += a.applied;
-        if (std::memcmp(&a.surface, &b.surface, sizeof(DecalSurface)) != 0 || a.applied != b.applied) ++applyMismatch;
+        if (std::memcmp(&a.surface, &b.surface, sizeof(DecalSurface)) != 0 || a.applied != b.applied ||
+            std::memcmp(&a.shade, &b.shade, sizeof(DecalShade)) != 0)
+            ++mismatch;
     }
-    CHECK(maskMismatch == 0u);
-    CHECK(applyMismatch == 0u);
+    CHECK(mismatch == 0u);
     CHECK(applied > 0u); // the equivalence is not vacuous
 }
 
