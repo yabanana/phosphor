@@ -38,16 +38,14 @@ public:
     /// Append a mesh: converts to GPUVertex, builds meshlets, keeps an index
     /// list for the classic indexed path.  Returns a handle usable as
     /// GPUInstance::meshIndex.
-    /// A refused mesh returns INVALID_MESH_HANDLE, changes nothing and leaves
-    /// the reason in lastRefusal().
+    /// Throws std::runtime_error, changing nothing, when the mesh cooks into more
+    /// meshlets than the limit of setMeshletOptions.
     MeshHandle uploadMesh(const std::vector<glm::vec3>& positions,
                           const std::vector<glm::vec3>& normals,
                           const std::vector<glm::vec4>& tangents,
                           const std::vector<glm::vec2>& uvs,
                           const std::vector<u32>& indices,
                           const std::vector<glm::vec4>& colors = {});
-
-    [[nodiscard]] const std::string& lastRefusal() const { return lastRefusal_; }
 
     void sealGeometry() { geometrySealed_ = true; }
 
@@ -185,7 +183,6 @@ private:
     bool geometrySealed_ = false;
     MeshletBuildOptions meshletOptions_;
     u32 maxMeshletsPerMesh_ = ~0u;
-    std::string lastRefusal_;
 };
 
 } // namespace phosphor

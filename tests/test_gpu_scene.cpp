@@ -309,7 +309,7 @@ TEST_CASE("rf.19.limit-refused-unchanged") {
     const size_t triangles = scene.meshletTriangles().size();
     const size_t bounds    = scene.meshletBounds().size();
 
-    CHECK(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1) == INVALID_MESH_HANDLE);
+    CHECK_THROWS_AS(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1), std::runtime_error);
 
     CHECK(scene.geometryVersion() == version);
     CHECK(scene.getMeshCount() == 1);
