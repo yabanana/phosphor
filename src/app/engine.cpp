@@ -1422,6 +1422,7 @@ void Engine::switchTestBench(TestBenchType type) {
     for (u32 view=0;view<HistoryRegistry::MaxViews;++view)
         hizRegistry_.invalidate(view,"bench switch");
     histories_ = {};
+    cameraCut_ = {};
     // F5.1: full build of the persistent scene, uploaded through staging.
     store_->clear();
     // F16 ticket 06 (R7): the BLEND gate is closed for the whole run with --transparency off and on the legacy forward path (bit 4 never
@@ -1643,6 +1644,8 @@ bool Engine::frame(float dt) {
             scripted = true;
         } else
             scripted = activeBench_->scriptedCamera(sceneTime_ + dt, pos, target, scriptedCut);
+        if (scriptedCut)
+            cameraCut_.raise();
         if (scripted) {
             CameraSetup setup;
             setup.position = pos;
@@ -1839,7 +1842,8 @@ bool Engine::frame(float dt) {
     }
     renderBackingWidth_ = std::max(width, renderWidth);
     renderBackingHeight_ = std::max(height, renderHeight);
-    const bool viewCameraCut=scriptedCut || (hizHistory().valid &&
+    const bool explicitCut=cameraCut_.pending(currentView_);
+    const bool viewCameraCut=explicitCut || (hizHistory().valid &&
             (glm::length(camPos-history().cameraPosition)>4.0f ||
              glm::dot(camera_->getFront(),history().cameraFront)<0.9063f));
     if (mesh_) {
@@ -2046,7 +2050,7 @@ bool Engine::frame(float dt) {
     if (shadows_) {
         ShadowPasses::Frame sf;sf.slot=frame.slot;sf.index=frame.index;sf.view=currentView_;sf.scene=sceneEpoch_;
         sf.width=renderWidth;sf.height=renderHeight;sf.backingWidth=renderBackingWidth_;sf.backingHeight=renderBackingHeight_;
-        sf.cut=viewCameraCut;sf.explicitCut=scriptedCut;sf.reset=(options_.historyResetEvery && presentedFrames_%options_.historyResetEvery==0) || (atmosphere_&&atmosphere_->clockReset());
+        sf.cut=viewCameraCut;sf.explicitCut=explicitCut;sf.reset=(options_.historyResetEvery && presentedFrames_%options_.historyResetEvery==0) || (atmosphere_&&atmosphere_->clockReset());
         sf.motionSinCos=motionSinCos_;sf.motionSinCosValid=true;
         sf.constants=constants;sf.nearPlane=camera_->getNear();std::memcpy(sf.unjitteredVP,&unjittered[0][0],64);
         shadows_->prepareFrame(*store_,lights_,sf);
@@ -2243,6 +2247,7 @@ bool Engine::frame(float dt) {
         PH_ZONE("Submit");
         context_->submitFrame(frame);
     }
+    cameraCut_.delivered(currentView_);
     slotFrame_[frame.slot]    = frame.index;
     slotReflectionRecorded_[frame.slot]=graphKey_.reflectionReady;
     slotMeasured_[frame.slot] = measuring();

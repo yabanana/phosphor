@@ -45,6 +45,7 @@ add_executable(phosphor_tests
     test_mesh_processing.cpp
     test_overlay_math.cpp
     test_pass_timings.cpp
+    test_pending_views.cpp
     test_pipeline_key.cpp
     test_pipeline_registry.cpp
     test_pipeline_script.cpp
