@@ -176,13 +176,18 @@ constexpr Words<u32, 3> kTonemaps{{{"aces", 0}, {"agx", 1}, {"custom", 2}}};
 constexpr Words<bool, 2> kDelayScopes{{{"blend", false}, {"union", true}}};
 
 constexpr Option kOptions[] = {
+    {"--frames", "N", count<&LaunchOptions::frames>},
+    {"--warmup", "N", count<&LaunchOptions::warmup>},
     {"--no-vsync", "", flag<&LaunchOptions::vsync, false>},
     {"--no-ui", "", flag<&LaunchOptions::ui, false>},
     {"--fixed-timestep", "", flag<&LaunchOptions::fixedTimestep>},
     {"--inject-input", "", flag<&LaunchOptions::injectInput>},
     {"--debug-graph-transients", "", flag<&LaunchOptions::debugGraphTransients>},
     {"--transient-test", "", flag<&LaunchOptions::transientTest>},
+    {"--memory-stress", "N", count<&LaunchOptions::memoryStress>},
     {"--simulate-pressure", "", flag<&LaunchOptions::simulatePressure>},
+    {"--switch-every", "N", count<&LaunchOptions::switchEvery>},
+    {"--resize-every", "N", count<&LaunchOptions::resizeEvery>},
     {"--debug-split-encoding", "", flag<&LaunchOptions::debugSplitEncoding>},
     {"--debug-async-compute", "", flag<&LaunchOptions::debugAsyncCompute>},
     {"--no-pipeline-archive", "", flag<&LaunchOptions::noPipelineArchive>},
@@ -190,26 +195,53 @@ constexpr Option kOptions[] = {
     {"--pipeline-sync", "", flag<&LaunchOptions::pipelineSync>},
     {"--compile-qos", "utility|interactive", choice<&LaunchOptions::compileQosInteractive, kCompileQos>,
      "--compile-qos: expected utility or interactive", Reply::Quoted},
+    {"--pipeline-salt", "N", count<&LaunchOptions::pipelineSalt>},
+    {"--debug-mode", "N", count<&LaunchOptions::debugMode, 0, 2>, "--debug-mode: expected 0..2"},
+    {"--force-variant", "N", count<&LaunchOptions::forceVariant>},
     {"--debug-flexible-pipelines", "", flag<&LaunchOptions::debugFlexiblePipelines>},
     {"--debug-pipeline-fallback", "", flag<&LaunchOptions::debugPipelineFallback>},
+    {"--debug-pipeline-xpc-fail", "N", count<&LaunchOptions::debugPipelineXpcFail>},
+    {"--debug-pipeline-delay", "N", count<&LaunchOptions::debugPipelineDelay>},
     {"--debug-pipeline-delay-scope", "blend|union", choice<&LaunchOptions::debugPipelineDelayUnion, kDelayScopes>,
      "--debug-pipeline-delay-scope: expected blend or union", Reply::Quoted},
+    {"--debug-blend-gate-lag", "N", count<&LaunchOptions::debugBlendGateLag>},
     {"--debug-route-depth-unheld", "", flag<&LaunchOptions::debugRouteDepthUnheld>},
     {"--debug-compile-storm", "", flag<&LaunchOptions::debugCompileStorm>},
     {"--no-gpu-timing", "", flag<&LaunchOptions::gpuTiming, false>},
     {"--gpu-timing-unfused", "", flag<&LaunchOptions::gpuTimingUnfused>},
     {"--gpu-timing-serial", "", flag<&LaunchOptions::gpuTimingSerial>},
+    {"--debug-gpu-cost", "N", count<&LaunchOptions::debugGpuCost>},
     {"--gpu-capture", "", flag<&LaunchOptions::gpuCapture>},
+    {"--gpu-capture-frame", "N", also<&LaunchOptions::gpuCapture, count<&LaunchOptions::gpuCaptureFrame>>},
+    {"--gpu-capture-max", "N", count<&LaunchOptions::gpuCaptureMax>},
+    {"--graph-scenario", "N", count<&LaunchOptions::graphScenario>},
     {"--graph-scenario-wide", "", flag<&LaunchOptions::scenarioWide>},
     {"--graph-scenario-no-async", "", flag<&LaunchOptions::scenarioAsync, false>},
     {"--graph-opt", "off|greedy|plan", choice<&LaunchOptions::graphOpt, kGraphOpt>, "--graph-opt: expected off, greedy or plan",
      Reply::Quoted},
     {"--gpu-driven", "off|on", choice<&LaunchOptions::gpuDriven, kGpuDriven>, "--gpu-driven: expected off or on", Reply::Quoted},
+    {"--instances", "N", count<&LaunchOptions::sceneInstances, 1, 16777216>, "--instances: expected 1..16777216"},
+    {"--scene-meshes", "N", count<&LaunchOptions::sceneMeshes, 1, 1024>, "--scene-meshes: expected 1..1024"},
+    {"--dynamic-cpu", "PCT", checkedReal<&LaunchOptions::dynamicCpuPercent, [](float v) { return v >= 0 && v <= 100; }>,
+     "--dynamic-cpu: expected a percentage in 0..100"},
+    {"--churn", "N", count<&LaunchOptions::churn>},
+    {"--scene-blend", "N", count<&LaunchOptions::sceneBlendEvery>},
+    {"--scene-burst", "N", count<&LaunchOptions::sceneBurst>},
+    {"--scene-burst-at", "N", count<&LaunchOptions::sceneBurstAt>},
+    {"--scene-burst-count", "N", count<&LaunchOptions::sceneBurstCount, 1>, "--scene-burst-count: expected a count >= 1"},
+    {"--scene-burst-every", "N", count<&LaunchOptions::sceneBurstEvery>},
+    {"--scene-burst-mesh", "N", count<&LaunchOptions::sceneBurstMesh>},
     {"--scene-burst-material", "own|none|random", choice<&LaunchOptions::sceneBurstMaterial, kBurstMaterials>,
      "--scene-burst-material: expected own, none or random"},
     {"--scene-burst-motion", "", flag<&LaunchOptions::sceneBurstMotion>},
     {"--scene-static-hierarchy", "", flag<&LaunchOptions::sceneStaticHierarchy>},
     {"--scene-static-touch", "", flag<&LaunchOptions::sceneStaticTouch>},
+    {"--cull-distance", "D", real<&LaunchOptions::cullDistance, [](float v) { return v >= 0; }>,
+     "--cull-distance: expected a distance >= 0 (0 = off)"},
+    {"--cull-min-pixels", "P", real<&LaunchOptions::cullMinPixels, [](float v) { return v >= 0; }>,
+     "--cull-min-pixels: expected a size >= 0 (0 = off)"},
+    {"--debug-gpu-scene", "N", count<&LaunchOptions::debugGpuScene>},
+    {"--debug-drop-drawable", "N", count<&LaunchOptions::debugDropDrawable>},
     {"--debug-gpu-scene-corrupt", "delta|plane|command|touch|extension",
      choice<&LaunchOptions::debugGpuSceneCorrupt, kSceneCorruptions>,
      "--debug-gpu-scene-corrupt: expected delta, plane, command, touch or extension", Reply::Quoted},
@@ -221,18 +253,24 @@ constexpr Option kOptions[] = {
      "--hiz-path: expected compute, sampler or auto", Reply::Quoted},
     {"--force-family", "apple9", choice<&LaunchOptions::forceApple9, kForcedFamilies>,
      "--force-family: expected apple9 (capabilities can only be removed)", Reply::Quoted},
+    {"--debug-meshlets", "N", count<&LaunchOptions::debugMeshlets>},
     {"--debug-meshlets-corrupt", "id|depth|count|tcount|ocount",
      choice<&LaunchOptions::debugMeshletsCorrupt, kMeshletCorruptions>,
      "--debug-meshlets-corrupt: expected id, depth, count, tcount or ocount", Reply::Quoted},
     {"--rt", "off|on", choice<&LaunchOptions::rtEnabled, kOnOff>, "--rt: expected off or on"},
     {"--subsurface-mode", "diffusion|rt-walk", choice<&LaunchOptions::subsurfaceMode, kSubsurfaceModes>,
      "--subsurface-mode: expected diffusion or rt-walk"},
+    {"--subsurface-samples", "N", checkedCount<&LaunchOptions::subsurfaceSamples, 1, 4096>,
+     "--subsurface-samples: expected 1..4096"},
+    {"--subsurface-steps", "N", checkedCount<&LaunchOptions::subsurfaceSteps, 1, 4096>, "--subsurface-steps: expected 1..4096"},
     {"--material-motion", "", flag<&LaunchOptions::materialMotion>},
     {"--debug-subsurface-history", "reject-never|normal",
      choice<&LaunchOptions::debugSubsurfaceHistoryNoReject, kHistoryRejections>,
      "--debug-subsurface-history: expected reject-never or normal"},
     {"--subsurface-accumulate", "on|off", choice<&LaunchOptions::subsurfaceAccumulate, kOnOff>,
      "--subsurface-accumulate: expected on or off"},
+    {"--subsurface-history", "N", checkedCount<&LaunchOptions::subsurfaceHistory, 1, 255>,
+     "--subsurface-history: expected 1..255"},
     {"--debug-subsurface-di-diffuse", "keep|drop", choice<&LaunchOptions::debugSubsurfaceDiDiffuse, kKeepDrop>,
      "--debug-subsurface-di-diffuse: expected keep or drop"},
     {"--subsurface-walk-shadows", "on|off", choice<&LaunchOptions::subsurfaceWalkShadows, kOnOff>,
@@ -243,8 +281,41 @@ constexpr Option kOptions[] = {
     {"--fog", "on|off", choice<&LaunchOptions::fog, kOnOff>, "--fog: expected on or off"},
     {"--clouds", "on|off", choice<&LaunchOptions::clouds, kOnOff>, "--clouds: expected on or off"},
     {"--cloud-full-rate", "", flag<&LaunchOptions::cloudFullRate>},
+    {"--day-length", "S", real<&LaunchOptions::atmoDayLength, [](float v) { return v > 0; }>, "--day-length: seconds >0",
+     Reply::Always},
+    {"--start-hour", "H", real<&LaunchOptions::atmoStartHour, [](float v) { return v >= 0 && v < 24; }>,
+     "--start-hour: expected 0..24", Reply::Always},
+    {"--time-jump-every", "N", count<&LaunchOptions::timeJumpEveryN>},
     {"--atmo-freeze-clock", "", flag<&LaunchOptions::atmoFreezeClock>},
+    {"--ssr-rough-steps", "N", count<&LaunchOptions::ssrRoughSteps, 2, 512>, "--ssr-rough-steps: expected 2..512", Reply::Always},
+    {"--ao-rays", "N", count<&LaunchOptions::aoRays, 1, 64>, "--ao-rays: expected 1..64", Reply::Always},
     {"--ddgi-denoise", "on|off", choice<&LaunchOptions::ddgiDenoise, kOnOff>, "--ddgi-denoise: expected on|off"},
+    {"--reflection-boost-samples", "N", count<&LaunchOptions::reflectionBoostSamples, 1, 8>,
+     "--reflection-boost-samples: expected 1..8", Reply::Always},
+    {"--reflection-boost-roughness", "R",
+     real<&LaunchOptions::reflectionBoostRoughness, [](float v) { return v >= 0 && v <= 1; }>,
+     "--reflection-boost-roughness: expected [0,1]", Reply::Always},
+    {"--reflection-boost-frames", "N", count<&LaunchOptions::reflectionBoostFrames, 0, 64>,
+     "--reflection-boost-frames: expected 0..64", Reply::Always},
+    {"--specular-max-history", "N", count<&LaunchOptions::specularMaxHistory, 1, 256>, "--specular-max-history: expected 1..256",
+     Reply::Always},
+    {"--ao-atrous-iterations", "N", count<&LaunchOptions::aoAtrousIterations, 1, 5>, "--ao-atrous-iterations: expected 1..5",
+     Reply::Always},
+    {"--specular-atrous-iterations", "N", count<&LaunchOptions::specularAtrousIterations, 1, 5>,
+     "--specular-atrous-iterations: expected 1..5", Reply::Always},
+    {"--reflection-regularization-scale", "K",
+     real<&LaunchOptions::reflectionRegularizationScale, [](float v) { return v >= 1 && v <= 100; }>,
+     "--reflection-regularization-scale: expected [1,100]", Reply::Always},
+    {"--atmo-scattering-scale", "X", real<&LaunchOptions::atmoScatteringScale, [](float v) { return v > 0 && v <= 100; }>,
+     "--atmo-scattering-scale: expected (0,100]", Reply::Always},
+    {"--atmo-ozone-scale", "X", real<&LaunchOptions::atmoOzoneScale, [](float v) { return v >= 0 && v <= 100; }>,
+     "--atmo-ozone-scale: expected [0,100]", Reply::Always},
+    {"--atmo-mie-g", "G", real<&LaunchOptions::atmoMieG, [](float v) { return std::abs(v) < 0.99f; }>,
+     "--atmo-mie-g: expected (-0.99,0.99)", Reply::Always},
+    {"--atmo-ground-albedo", "A", real<&LaunchOptions::atmoGroundAlbedo, [](float v) { return v >= 0 && v <= 1; }>,
+     "--atmo-ground-albedo: expected [0,1]", Reply::Always},
+    {"--planet-camera-height", "M", real<&LaunchOptions::planetCameraHeight, [](float v) { return v >= 0; }>,
+     "--planet-camera-height: metres >=0", Reply::Always},
     {"--reflections", "off|ssr|rt|probes", choice<&LaunchOptions::reflections, kReflectionModes>,
      "--reflections: expected off, ssr, rt or probes"},
     {"--ao", "off|gtao|rtao", choice<&LaunchOptions::ao, kAoModes>, "--ao: expected off, gtao or rtao"},
@@ -252,6 +323,12 @@ constexpr Option kOptions[] = {
      "--lighting-denoise: expected off, custom or metalfx"},
     {"--lighting-denoise-energy", "on|off", choice<&LaunchOptions::lightingDenoiseEnergy, kOnOff>,
      "--lighting-denoise-energy: expected on or off"},
+    {"--ao-radius", "M", real<&LaunchOptions::aoRadius, [](float v) { return v > 0 && v <= 100; }>,
+     "--ao-radius: expected world metres in (0,100]", Reply::Always},
+    {"--reflection-bounces", "N", count<&LaunchOptions::reflectionBounces, 0, 3>, "--reflection-bounces: expected 0..3",
+     Reply::Always},
+    {"--reflection-samples", "N", count<&LaunchOptions::reflectionSamples, 1, 8>, "--reflection-samples: expected 1..8",
+     Reply::Always},
     {"--reflection-capture-probe", "", flag<&LaunchOptions::reflectionCaptureProbe>},
     {"--shadows", "off|csm|rt", choice<&LaunchOptions::shadows, kShadowModes>, "--shadows: expected off, csm or rt"},
     {"--contact-shadows", "off|on", choice<&LaunchOptions::contactShadows, kOnOff>, "--contact-shadows: expected off or on"},
@@ -259,13 +336,28 @@ constexpr Option kOptions[] = {
     {"--lighting", "legacy|brute|clustered|restir", choice<&LaunchOptions::directLighting, kLightingModes>,
      "--lighting: expected legacy, brute, clustered or restir"},
     {"--gi", "off|ddgi|cache|restir", choice<&LaunchOptions::gi, kGiModes>, "--gi: expected off, ddgi, cache or restir"},
+    {"--local-light-count", "N", count<&LaunchOptions::localLightCount, 0, 16384>, "--local-light-count: max 16384",
+     Reply::Always},
     {"--area-lights", "", flag<&LaunchOptions::areaLights>},
     {"--stationary-lights", "", flag<&LaunchOptions::stationaryLights>},
     {"--lighting-preset", "full|reduced", choice<&LaunchOptions::reducedLighting, kLightingPresets>,
      "--lighting-preset: expected full or reduced"},
+    {"--shadow-map-size", "N", count<&LaunchOptions::shadowMapResolution>},
+    {"--lighting-seed", "N", count<&LaunchOptions::lightingSeed>},
+    {"--lighting-candidates", "N", count<&LaunchOptions::lightingCandidates>},
+    {"--lighting-spatial-samples", "N", count<&LaunchOptions::lightingSpatialSamples>},
+    {"--gi-spacing", "M", real<&LaunchOptions::giSpacing, [](float v) { return v > 0; }>, "--gi-spacing: expected metres >0",
+     Reply::Always},
+    {"--gi-rays", "N", count<&LaunchOptions::giRays>},
     {"--transmission-motion", "", flag<&LaunchOptions::transmissionMotion>},
     {"--resolve-features", "union|all", choice<&LaunchOptions::resolveFeaturesAll, kResolveFeatures>,
      "--resolve-features: expected union or all"},
+    {"--debug-class-drop-lobes", "MASK", count<&LaunchOptions::debugClassDropLobes, 0, 0x1FF>,
+     "--debug-class-drop-lobes: expected a lobe mask up to 511"},
+    {"--debug-class-budget", "N", count<&LaunchOptions::debugClassBudget, 1, 16>, "--debug-class-budget: expected 1..16"},
+    {"--material-toggle-every", "N", count<&LaunchOptions::materialToggleEvery>},
+    {"--denoised-fixture-prewarm-ms", "MS", count<&LaunchOptions::denoisedFixturePrewarmMs, 1, 120000>,
+     "--denoised-fixture-prewarm-ms: expected 1..120000", Reply::Always},
     {"--denoised-fixture-pre-exposed", "", flag<&LaunchOptions::denoisedFixturePreExposed>},
     {"--legacy-environment", "", flag<&LaunchOptions::legacyEnvironment>},
     {"--debug-probe-no-parallax", "", flag<&LaunchOptions::debugProbeNoParallax>},
@@ -273,13 +365,39 @@ constexpr Option kOptions[] = {
     {"--denoised-fixture-auto-exposure", "", flag<&LaunchOptions::denoisedFixtureAutoExposure>},
     {"--denoised-fixture-manual-exposure-control", "", flag<&LaunchOptions::denoisedFixtureManualExposureControl>},
     {"--fog-homogeneous", "", flag<&LaunchOptions::fogHomogeneous>},
+    {"--fog-height-fixture", "K", real<&LaunchOptions::fogFixtureFalloff, [](float v) { return v > 0 && v <= 1; }>,
+     "--fog-height-fixture: falloff per metre in (0,1]", Reply::Always},
+    {"--fog-density", "K", real<&LaunchOptions::fogDensity, [](float v) { return v > 0 && v <= 1; }>,
+     "--fog-density: extinction per metre in (0,1]", Reply::Always},
+    {"--fog-height-falloff", "K", real<&LaunchOptions::fogHeightFalloff, [](float v) { return v >= 0 && v <= 1; }>,
+     "--fog-height-falloff: per metre in [0,1]", Reply::Always},
+    {"--fog-far", "M", real<&LaunchOptions::fogFar, [](float v) { return v > 1 && v <= 10000; }>,
+     "--fog-far: metres in (1,10000]", Reply::Always},
+    {"--cloud-march-steps", "N", count<&LaunchOptions::cloudMarchSteps, 1, 512>, "--cloud-march-steps: expected 1..512",
+     Reply::Always},
     {"--fog-history", "on|off", choice<&LaunchOptions::fogHistory, kOnOff>, "--fog-history: expected on or off"},
+    {"--fog-local-samples", "N", count<&LaunchOptions::fogLocalSamples, 1, 16>, "--fog-local-samples: expected 1..16",
+     Reply::Always},
+    {"--camera-climb", "V", real<&LaunchOptions::cameraClimb, [](float v) { return std::abs(v) <= 10000; }>,
+     "--camera-climb: m/s in [-10000,10000]", Reply::Always},
+    {"--camera-pitch", "DEG", real<&LaunchOptions::cameraPitch, [](float v) { return std::abs(v) <= 85; }>,
+     "--camera-pitch: degrees in [-85,85]", Reply::Always},
+    {"--camera-yaw-rate", "DEG", real<&LaunchOptions::cameraYawRate, [](float v) { return std::abs(v) <= 720; }>,
+     "--camera-yaw-rate: degrees per second in [-720,720]", Reply::Always},
+    {"--camera-aim-sun", "DEG", real<&LaunchOptions::cameraAimSun, [](float v) { return std::abs(v) <= 60; }>,
+     "--camera-aim-sun: pitch offset degrees in [-60,60]", Reply::Always},
     {"--debug-volume-corrupt", "units|history|light|lut|moon|stale-fog|cloud-edge",
      choice<&LaunchOptions::debugVolumeCorrupt, kVolumeCorruptions>,
      "--debug-volume-corrupt: expected units, history, light, lut, moon, stale-fog or cloud-edge"},
     {"--debug-reflection-corrupt", "history|motion|normal",
      choice<&LaunchOptions::debugReflectionCorrupt, kReflectionCorruptions>,
      "--debug-reflection-corrupt: expected history, motion or normal"},
+    {"--export-reference-frame", "N", count<&LaunchOptions::exportReferenceFrame>},
+    {"--capture-linear-frame", "N", count<&LaunchOptions::captureLinearFrame>},
+    {"--capture-linear-accumulate", "N", count<&LaunchOptions::captureLinearAccumulate, 1>,
+     "--capture-linear-accumulate: expected a positive frame count"},
+    {"--debug-lighting", "N", count<&LaunchOptions::debugLighting>},
+    {"--debug-lobe-guide", "N", count<&LaunchOptions::debugLobeGuide>},
     {"--debug-transmission-both-branches", "", flag<&LaunchOptions::debugTransmissionBothBranches>},
     {"--debug-lobe-guide-corrupt", "", flag<&LaunchOptions::debugLobeGuideCorrupt>},
     {"--debug-lobe-guide-no-rog", "", flag<&LaunchOptions::debugLobeGuideNoRog>},
@@ -300,7 +418,9 @@ constexpr Option kOptions[] = {
     {"--debug-lighting-corrupt", "bias|caster|history|cache|pdf|light|overflow",
      choice<&LaunchOptions::debugLightingCorrupt, kLightingCorruptions>,
      "--debug-lighting-corrupt: expected bias, caster, history, cache, pdf, light or overflow"},
+    {"--rt-tlas-rebuild-every", "N", count<&LaunchOptions::rtTlasRebuildEvery>},
     {"--rt-proxy", "off|manifest", choice<&LaunchOptions::rtProxyManifest, kRtProxies>, "--rt-proxy: expected off or manifest"},
+    {"--debug-rt", "N", count<&LaunchOptions::debugRt>},
     {"--debug-rt-proxy-transition", "mask|emissive|reassign|full-upload",
      choice<&LaunchOptions::debugRtProxyTransition, kProxyTransitions>,
      "--debug-rt-proxy-transition: expected mask, emissive, reassign or full-upload"},
@@ -311,11 +431,23 @@ constexpr Option kOptions[] = {
      "--rt-probe: expected primary, shadow, ao or diffuse"},
     {"--debug-view", "none|meshlets|cull|hiz|rt", choice<&LaunchOptions::debugView, kDebugViews>,
      "--debug-view: expected none, meshlets, cull, hiz or rt", Reply::Quoted},
+    {"--debug-hiz-level", "L", count<&LaunchOptions::debugHiZLevel, 0, 15>, "--debug-hiz-level: expected 0..15"},
     {"--meshlet-builder", "standard|spatial", choice<&LaunchOptions::meshletSpatial, kMeshletBuilders>,
      "--meshlet-builder: expected standard or spatial", Reply::Quoted},
+    {"--meshlet-max-vertices", "N", count<&LaunchOptions::meshletMaxVertices, 3, 128>,
+     "--meshlet-max-vertices: expected 3..128 (mesh shader output limit)"},
+    {"--meshlet-max-triangles", "N", count<&LaunchOptions::meshletMaxTriangles, 1, 128>,
+     "--meshlet-max-triangles: expected 1..128 (mesh shader output limit)"},
+    {"--capture-every", "N", count<&LaunchOptions::captureEvery, 1>, "--capture-every must be positive"},
     {"--temporal-script", "", flag<&LaunchOptions::temporalScript>},
     {"--exposure-script", "", flag<&LaunchOptions::exposureScript>},
     {"--offscreen", "", flag<&LaunchOptions::offscreen>},
+    {"--frames-in-flight", "N", count<&LaunchOptions::framesInFlight, 1, 3>, "--frames-in-flight: expected 1..3"},
+    {"--debug-motion-scale", "X", real<&LaunchOptions::debugMotionScale, [](float v) { return std::abs(v) <= 2; }>,
+     "--debug-motion-scale: expected -2..2"},
+    {"--debug-jitter-variant", "N", count<&LaunchOptions::jitterVariant, 0, 3>, "--debug-jitter-variant: expected 0..3"},
+    {"--debug-feedback-delay-ms", "N", count<&LaunchOptions::feedbackDelayMs, 0, 1000>, "Feedback delay is limited to 1000 ms"},
+    {"--debug-feedback-error", "N", count<&LaunchOptions::feedbackFailFrame>},
     {"--output", "sdr|edr|auto", posting<choice<&LaunchOptions::displayOutput, kOutputs>>, "--output: expected sdr, edr or auto"},
     {"--tile-resolve", "", flag<&LaunchOptions::tileResolve>},
     {"--adaptive-shading", "", flag<&LaunchOptions::adaptiveShading>},
@@ -335,20 +467,43 @@ constexpr Option kOptions[] = {
     {"--auto-exposure", "", posting<flag<&LaunchOptions::autoExposure>>},
     {"--tonemap", "aces|agx|custom", posting<choice<&LaunchOptions::tonemap, kTonemaps>>,
      "--tonemap: expected aces, agx or custom"},
+    {"--settled-reference", "N", count<&LaunchOptions::settledReference, 16, 64>, "--settled-reference: expected 16..64 samples"},
     {"--metalfx-mode", "isolated|direct", choice<&LaunchOptions::isolatedMetalFX, kMetalfxModes>,
      "--metalfx-mode must be isolated or direct"},
+    {"--metalfx-resize-settle", "N", count<&LaunchOptions::metalfxResizeSettleFrames, 0, 120>,
+     "--metalfx-resize-settle: expected 0..120 frames"},
+    {"--debug-frame-delay-ms", "N", count<&LaunchOptions::debugFrameDelayMs, 0, 1000>,
+     "Frame diagnostic delay must be at most 1000 ms"},
+    {"--debug-metalfx-worker-delay-ms", "N", count<&LaunchOptions::debugMetalFXWorkerDelayMs, 0, 2000>,
+     "Worker delay must be at most 2000 ms"},
+    {"--debug-metalfx-worker-crash", "N", count<&LaunchOptions::debugMetalFXWorkerCrash>},
+    {"--render-scale", "S", posting<real<&LaunchOptions::renderScale, [](float v) { return v >= 0.5f && v <= 1; }>>,
+     "--render-scale: expected 0.5..1"},
+    {"--sharpen", "S", posting<real<&LaunchOptions::sharpening, [](float v) { return v >= 0 && v <= 1; }>>,
+     "--sharpen: expected 0..1"},
+    {"--tone-white", "W", posting<real<&LaunchOptions::toneWhite, [](float v) { return v >= 0.1f && v <= 100; }>>,
+     "--tone-white: expected 0.1..100"},
     {"--dynamic-resolution", "", posting<flag<&LaunchOptions::dynamicResolution>>},
+    {"--drs-budget", "MS", posting<real<&LaunchOptions::drsBudget, [](float v) { return v >= 0.1f && v <= 100; }>>,
+     "--drs-budget: expected 0.1..100 ms"},
+    {"--resolution-script", "N", posting<count<&LaunchOptions::resolutionScript>>},
+    {"--temporal-views", "N", posting<count<&LaunchOptions::temporalViews, 1, 4>>, "--temporal-views: expected 1..4"},
     {"--render-path", "forward|visibility", choice<&LaunchOptions::visibility, kRenderPaths>,
      "--render-path: expected forward or visibility"},
     {"--material-binning", "on|off", choice<&LaunchOptions::materialBinning, kOnOff>, "--material-binning: expected on or off"},
     {"--culling-script", "", flag<&LaunchOptions::cullingScript>},
+    {"--meshlet-min-pixels", "P", real<&LaunchOptions::meshletMinPixels, [](float v) { return v >= 0; }>,
+     "--meshlet-min-pixels: expected a size >= 0 (0 = off)"},
     {"--meshlet-triangle-cull", "on|off", choice<&LaunchOptions::meshletTriangleCull, kOnOff>,
      "--meshlet-triangle-cull: expected on or off", Reply::Quoted},
     {"--specular-ms", "on|off", choice<&LaunchOptions::specularMs, kOnOff>, "--specular-ms: expected on or off", Reply::Quoted},
     {"--thin-gi-back", "on|off", choice<&LaunchOptions::thinGiBack, kOnOff>, "--thin-gi-back: expected on or off", Reply::Quoted},
     {"--meshlet-object", "on|off", choice<&LaunchOptions::meshletObjectStage, kOnOff>, "--meshlet-object: expected on or off",
      Reply::Quoted},
+    {"--history-reset-every", "N", count<&LaunchOptions::historyResetEvery>},
     {"--graph-no-alias", "", flag<&LaunchOptions::graphNoAlias>},
+    {"--graph-remat-cost", "N", count<&LaunchOptions::graphRematCost>},
+    {"--graph-scenario-views", "N", count<&LaunchOptions::scenarioViews, 1, 6>, "--graph-scenario-views: expected 1..6"},
 };
 
 static_assert([] {
@@ -425,17 +580,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             target = *number;
             return true;
         };
-        auto needFloat = [&](float& target) {
-            const auto value = needValue();
-            if (!value) return false;
-            const auto number = readFloat(*value);
-            if (!number) {
-                error = std::string(arg) + ": expected a number, got '" + std::string(*value) + "'";
-                return false;
-            }
-            target = *number;
-            return true;
-        };
         auto needString =[&](std::string& target) {
             const auto value = needValue();
             if (!value) return false;
@@ -451,14 +595,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                 return false;
             }
             out.bench = static_cast<int>(bench) - 1;
-        } else if (arg == "--frames") {
-            if (!needCount(out.frames)) return false;
-        } else if (arg == "--warmup") {
-            if (!needCount(out.warmup)) return false;
-        } else if (arg == "--memory-stress") {
-            if (!needCount(out.memoryStress)) return false;
-        } else if (arg == "--switch-every") {
-            if (!needCount(out.switchEvery)) return false;
         } else if (arg == "--switch-sequence") {
             // F16 6.14a.d12: the benches --switch-every visits, in order and cyclically (1-based like --bench).
             const auto value = needValue();
@@ -476,8 +612,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                 out.switchSequence.push_back(*bench - 1);
                 begin = end + 1;
             }
-        } else if (arg == "--resize-every") {
-            if (!needCount(out.resizeEvery)) return false;
         } else if (arg == "--capture") {
             const auto value = needValue();
             if (!value) return false;
@@ -498,18 +632,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (!needString(out.pipelineArchivePath)) return false;
         } else if (arg == "--harvest-pipelines") {
             if (!needString(out.harvestPipelinesPath)) return false;
-        } else if (arg == "--pipeline-salt") {
-            if (!needCount(out.pipelineSalt)) return false;
-        } else if (arg == "--debug-mode") {
-            if (!needCount(out.debugMode)) return false;
-            if (out.debugMode > 2) {
-                error = "--debug-mode: expected 0..2";
-                return false;
-            }
-        } else if (arg == "--force-variant") {
-            u32 variant = 0;
-            if (!needCount(variant)) return false;
-            out.forceVariant = variant; // range checked by the engine (generated table)
         } else if (arg == "--debug-material-module") {
             std::string v;
             if (!needString(v)) return false;
@@ -519,25 +641,12 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             }
             out.debugMaterialModuleFast = v == "fast";
             out.debugMaterialModuleAll  = v == "exact-all";
-        } else if (arg == "--debug-pipeline-xpc-fail") {
-            if (!needCount(out.debugPipelineXpcFail)) return false;
-        } else if (arg == "--debug-pipeline-delay") {
-            if (!needCount(out.debugPipelineDelay)) return false; // F16 R7 (third closing review, item 2)
-        } else if (arg == "--debug-blend-gate-lag") {
-            if (!needCount(out.debugBlendGateLag)) return false; // F16 R7 residual review 1
         } else if (arg == "--frame-trace") {
             if (!needString(out.frameTracePath)) return false;
         } else if (arg == "--shader-dir") {
             if (!needString(out.shaderDir)) return false;
         } else if (arg == "--debug-hot-reload") {
             if (!needString(out.debugHotReloadPath)) return false;
-        } else if (arg == "--debug-gpu-cost") {
-            if (!needCount(out.debugGpuCost)) return false;
-        } else if (arg == "--gpu-capture-frame") {
-            u32 frame = 0;
-            if (!needCount(frame)) return false;
-            out.gpuCaptureFrame = frame;
-            out.gpuCapture = true;
         } else if (arg == "--gpu-capture-over") {
             const auto value = needValue();
             if (!value) return false;
@@ -552,8 +661,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.gpuCapture = true;
         } else if (arg == "--gpu-capture-dir") {
             if (!needString(out.gpuCaptureDir)) return false;
-        } else if (arg == "--gpu-capture-max") {
-            if (!needCount(out.gpuCaptureMax)) return false;
         } else if (arg == "--overlay") {
             const auto value = needValue();
             if (!value) return false;
@@ -570,10 +677,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                         std::string(*value) + "'";
                 return false;
             }
-        } else if (arg == "--graph-scenario") {
-            u32 n = 0;
-            if (!needCount(n)) return false;
-            out.graphScenario = n;
         } else if (arg == "--graph-scenario-size") {
             const auto value = needValue();
             if (!value) return false;
@@ -597,154 +700,29 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.scenarioWork = *work;
         } else if (arg == "--graph-plan") {
             if (!needString(out.graphPlanPath)) return false;
-        } else if (arg == "--instances") {
-            if (!needCount(out.sceneInstances)) return false;
-            if (out.sceneInstances < 1 || out.sceneInstances > 16777216) {
-                error = "--instances: expected 1..16777216";
-                return false;
-            }
-        } else if (arg == "--scene-meshes") {
-            if (!needCount(out.sceneMeshes)) return false;
-            if (out.sceneMeshes < 1 || out.sceneMeshes > 1024) {
-                error = "--scene-meshes: expected 1..1024";
-                return false;
-            }
-        } else if (arg == "--dynamic-cpu") {
-            float pct = 0.0f;
-            if (!needFloat(pct)) return false;
-            if (pct < 0.0f || pct > 100.0f) {
-                error = "--dynamic-cpu: expected a percentage in 0..100";
-                return false;
-            }
-            out.dynamicCpuPercent = pct;
-        } else if (arg == "--churn") {
-            if (!needCount(out.churn)) return false;
-        } else if (arg == "--scene-blend") {
-            if (!needCount(out.sceneBlendEvery)) return false;
-        } else if (arg == "--scene-burst") {
-            if (!needCount(out.sceneBurst)) return false;
-        } else if (arg == "--scene-burst-at") {
-            if (!needCount(out.sceneBurstAt)) return false;
-        } else if (arg == "--scene-burst-count") {
-            if (!needCount(out.sceneBurstCount)) return false;
-            if (out.sceneBurstCount == 0) { error = "--scene-burst-count: expected a count >= 1"; return false; }
-        } else if (arg == "--scene-burst-every") {
-            if (!needCount(out.sceneBurstEvery)) return false;
-        } else if (arg == "--scene-burst-mesh") {
-            if (!needCount(out.sceneBurstMesh)) return false;
-        } else if (arg == "--cull-distance") {
-            if (!needFloat(out.cullDistance)) return false;
-            if (out.cullDistance < 0.0f) {
-                error = "--cull-distance: expected a distance >= 0 (0 = off)";
-                return false;
-            }
-        } else if (arg == "--cull-min-pixels") {
-            if (!needFloat(out.cullMinPixels)) return false;
-            if (out.cullMinPixels < 0.0f) {
-                error = "--cull-min-pixels: expected a size >= 0 (0 = off)";
-                return false;
-            }
-        } else if (arg == "--debug-gpu-scene") {
-            if (!needCount(out.debugGpuScene)) return false;
-        } else if (arg == "--debug-drop-drawable") {
-            if (!needCount(out.debugDropDrawable)) return false;
-        } else if (arg == "--debug-meshlets") {
-            if (!needCount(out.debugMeshlets)) return false;
-        } else if (arg == "--subsurface-samples" || arg == "--subsurface-steps") {
-            u32 count = 0;
-            if (!needCount(count)) return false;
-            if (count == 0 || count > 4096) { error = std::string(arg) + ": expected 1..4096"; return false; }
-            if (arg == "--subsurface-samples") out.subsurfaceSamples = count; else out.subsurfaceSteps = count;
-        } else if (arg == "--subsurface-history") {
-            u32 count = 0;
-            if (!needCount(count)) return false;
-            if (count == 0 || count > 255) { error = "--subsurface-history: expected 1..255"; return false; }
-            out.subsurfaceHistory = count;
-        } else if (arg == "--day-length") {
-            if(!needFloat(out.atmoDayLength)||out.atmoDayLength<=0){error="--day-length: seconds >0";return false;}
-        } else if (arg == "--start-hour") {
-            if(!needFloat(out.atmoStartHour)||out.atmoStartHour<0||out.atmoStartHour>=24){error="--start-hour: expected 0..24";return false;}
-        } else if (arg == "--time-jump-every") {if(!needCount(out.timeJumpEveryN))return false;
-        } else if (arg == "--ssr-rough-steps") {
-            if(!needCount(out.ssrRoughSteps)||out.ssrRoughSteps<2||out.ssrRoughSteps>512){error="--ssr-rough-steps: expected 2..512";return false;}
-        } else if (arg == "--ao-rays") {
-            if(!needCount(out.aoRays)||out.aoRays<1||out.aoRays>64){error="--ao-rays: expected 1..64";return false;}
-        } else if (arg == "--reflection-boost-samples") {
-            if(!needCount(out.reflectionBoostSamples)||out.reflectionBoostSamples<1||out.reflectionBoostSamples>8){error="--reflection-boost-samples: expected 1..8";return false;}
-        } else if (arg == "--reflection-boost-roughness") {
-            if(!needFloat(out.reflectionBoostRoughness)||!(out.reflectionBoostRoughness>=0&&out.reflectionBoostRoughness<=1)){error="--reflection-boost-roughness: expected [0,1]";return false;}
-        } else if (arg == "--reflection-boost-frames") {
-            if(!needCount(out.reflectionBoostFrames)||out.reflectionBoostFrames>64){error="--reflection-boost-frames: expected 0..64";return false;}
-        } else if (arg == "--specular-max-history") {
-            if(!needCount(out.specularMaxHistory)||out.specularMaxHistory<1||out.specularMaxHistory>256){error="--specular-max-history: expected 1..256";return false;}
-        } else if (arg == "--ao-atrous-iterations") {
-            if(!needCount(out.aoAtrousIterations)||out.aoAtrousIterations<1||out.aoAtrousIterations>5){error="--ao-atrous-iterations: expected 1..5";return false;}
-        } else if (arg == "--specular-atrous-iterations") {
-            if(!needCount(out.specularAtrousIterations)||out.specularAtrousIterations<1||out.specularAtrousIterations>5){error="--specular-atrous-iterations: expected 1..5";return false;}
-        } else if (arg == "--reflection-regularization-scale") {
-            if(!needFloat(out.reflectionRegularizationScale)||!(out.reflectionRegularizationScale>=1&&out.reflectionRegularizationScale<=100)){
-                error="--reflection-regularization-scale: expected [1,100]";return false;}
-        } else if (arg == "--atmo-scattering-scale") {
-            if(!needFloat(out.atmoScatteringScale)||!(out.atmoScatteringScale>0&&out.atmoScatteringScale<=100)){error="--atmo-scattering-scale: expected (0,100]";return false;}
-        } else if (arg == "--atmo-ozone-scale") {
-            if(!needFloat(out.atmoOzoneScale)||!(out.atmoOzoneScale>=0&&out.atmoOzoneScale<=100)){error="--atmo-ozone-scale: expected [0,100]";return false;}
-        } else if (arg == "--atmo-mie-g") {
-            if(!needFloat(out.atmoMieG)||!(std::abs(out.atmoMieG)<0.99f)){error="--atmo-mie-g: expected (-0.99,0.99)";return false;}
-        } else if (arg == "--atmo-ground-albedo") {
-            if(!needFloat(out.atmoGroundAlbedo)||!(out.atmoGroundAlbedo>=0&&out.atmoGroundAlbedo<=1)){error="--atmo-ground-albedo: expected [0,1]";return false;}
-        } else if (arg == "--planet-camera-height") {
-            if(!needFloat(out.planetCameraHeight)||out.planetCameraHeight<0){error="--planet-camera-height: metres >=0";return false;}
-        } else if (arg == "--ao-radius") {
-            if(!needFloat(out.aoRadius)||out.aoRadius<=0||out.aoRadius>100){error="--ao-radius: expected world metres in (0,100]";return false;}
-        } else if (arg == "--reflection-bounces") {
-            if(!needCount(out.reflectionBounces)||out.reflectionBounces>3){error="--reflection-bounces: expected 0..3";return false;}
-        } else if (arg == "--reflection-samples") {
-            if(!needCount(out.reflectionSamples)||out.reflectionSamples<1||out.reflectionSamples>8){error="--reflection-samples: expected 1..8";return false;}
         } else if (arg == "--reflection-probe") {
             auto v=needValue();if(!v||v->empty()||v->starts_with("--")){error="--reflection-probe: expected cooked path";return false;}out.reflectionProbePath=*v;
-        } else if (arg == "--local-light-count") {
-            if (!needCount(out.localLightCount) || out.localLightCount > 16384) { error = "--local-light-count: max 16384"; return false; }
-        } else if (arg == "--shadow-map-size") {
-            if (!needCount(out.shadowMapResolution)) return false;
         } else if (arg == "--shadow-transmittance-divisor") {
             if (!needCount(out.shadowTransmittanceDivisor)) return false;
             if (out.shadowTransmittanceDivisor != 1 && out.shadowTransmittanceDivisor != 2 && out.shadowTransmittanceDivisor != 4) {
                 error = "--shadow-transmittance-divisor: expected 1, 2 or 4"; return false;
             }
-        } else if (arg == "--lighting-seed") {
-            if (!needCount(out.lightingSeed)) return false;
-        } else if (arg == "--lighting-candidates") {
-            if (!needCount(out.lightingCandidates)) return false;
-        } else if (arg == "--lighting-spatial-samples") {
-            if (!needCount(out.lightingSpatialSamples)) return false;
         } else if (arg == "--gi-probe-anchor") {
             auto v=needValue();if(!v)return false;std::string text(*v);const char* next=text.c_str();
             for(u32 i=0;i<3;++i){char* end=nullptr;out.giAnchor[i]=std::strtof(next,&end);if(end==next||!std::isfinite(out.giAnchor[i])||(i<2?*end!=',':*end!=0)){error="--gi-probe-anchor: expected finite X,Y,Z";return false;}next=end+1;}
             out.giProbeAnchor=true;
-        } else if (arg == "--gi-spacing") {
-            if(!needFloat(out.giSpacing)||out.giSpacing<=0){error="--gi-spacing: expected metres >0";return false;}
         } else if (arg == "--gi-grid") {
             auto v=needValue();if(!v)return false;size_t start=0;
             for(u32 i=0;i<3;++i){const auto end=v->find('x',start);const auto text=v->substr(start,end==std::string_view::npos?v->size()-start:end-start);
                 const auto size=readU32(text);if(size)out.giGrid[i]=*size;
                 if(!size||*size<2||*size>32||(i<2?end==std::string_view::npos:end!=std::string_view::npos)){error="--gi-grid: expected 2..32 x 2..32 x 2..32";return false;}start=end+1;}
-        } else if (arg == "--gi-rays") {
-            if (!needCount(out.giRays)) return false;
         } else if (arg == "--reflection-scene") {
             auto v=needValue();if(!v)return false;if(!ReflectionValidation::validScenario(*v)){error="--reflection-scene: unknown scenario";return false;}out.reflectionScene=*v;
         } else if (arg == "--material-scenario") {
             auto v=needValue();if(!v)return false;
             if(!MaterialValidation::validScenario(*v)&&!TransmissionValidation::validScenario(*v)&&!isTransparencyBenchScenario(*v)&&!isParticleBenchScenario(*v)&&!isDecalBenchScenario(*v)&&!TransmissiveShadowValidation::validScenario(*v)&&!GlassReceiverValidation::validScenario(*v)&&!ChessFixture::validScenario(*v)&&!TerrainFixture::validScenario(*v)){error="--material-scenario: unknown scenario";return false;}out.materialScene=*v;
-        } else if (arg == "--debug-class-drop-lobes") {
-            if (!needCount(out.debugClassDropLobes)) return false;
-            if (out.debugClassDropLobes > 0x1FFu) { error = "--debug-class-drop-lobes: expected a lobe mask up to 511"; return false; }
-        } else if (arg == "--debug-class-budget") {
-            if (!needCount(out.debugClassBudget)) return false;
-            if (out.debugClassBudget < 1 || out.debugClassBudget > 16) { error = "--debug-class-budget: expected 1..16"; return false; }
         } else if (arg == "--export-class-manifest") {
             if (!needString(out.exportClassManifest)) return false;
-        } else if (arg == "--material-toggle-every") {
-            if (!needCount(out.materialToggleEvery)) return false;
         } else if (arg == "--lighting-scene") {
             auto v=needValue();if(!v)return false;
             if(!LightingValidation::validScenario(*v)){error="--lighting-scene: unknown analytic scenario";return false;}out.lightingScene=*v;
@@ -753,34 +731,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if(*v!="constant"&&*v!="impulse"&&*v!="channels"&&*v!="lifecycle"&&*v!="wide-hdr"){error="--denoised-fixture: expected constant, impulse, channels, lifecycle or wide-hdr";return false;}out.denoisedFixture=*v;
         } else if (arg == "--denoised-fixture-output") {
             auto v=needValue();if(!v||v->empty()||v->starts_with("--")){error="--denoised-fixture-output: expected output directory";return false;}out.denoisedFixtureOutput=*v;
-        } else if (arg == "--denoised-fixture-prewarm-ms") {
-            fixturePrewarmSpecified=true;
-            if(!needCount(out.denoisedFixturePrewarmMs)||!out.denoisedFixturePrewarmMs||out.denoisedFixturePrewarmMs>120000){error="--denoised-fixture-prewarm-ms: expected 1..120000";return false;}
-        } else if (arg == "--fog-height-fixture") {
-            if(!needFloat(out.fogFixtureFalloff)||!(out.fogFixtureFalloff>0&&out.fogFixtureFalloff<=1)){error="--fog-height-fixture: falloff per metre in (0,1]";return false;}
-        } else if (arg == "--fog-density") {
-            if(!needFloat(out.fogDensity)||!(out.fogDensity>0&&out.fogDensity<=1)){error="--fog-density: extinction per metre in (0,1]";return false;}
-        } else if (arg == "--fog-height-falloff") {
-            if(!needFloat(out.fogHeightFalloff)||!(out.fogHeightFalloff>=0&&out.fogHeightFalloff<=1)){error="--fog-height-falloff: per metre in [0,1]";return false;}
-        } else if (arg == "--fog-far") {
-            if(!needFloat(out.fogFar)||!(out.fogFar>1&&out.fogFar<=10000)){error="--fog-far: metres in (1,10000]";return false;}
-        } else if (arg == "--cloud-march-steps") {
-            if(!needCount(out.cloudMarchSteps)||out.cloudMarchSteps<1||out.cloudMarchSteps>512){error="--cloud-march-steps: expected 1..512";return false;}
-        } else if (arg == "--fog-local-samples") {
-            if(!needCount(out.fogLocalSamples)||out.fogLocalSamples<1||out.fogLocalSamples>16){error="--fog-local-samples: expected 1..16";return false;}
         } else if (arg == "--fog-grid") {
             auto v=needValue();if(!v)return false;unsigned x=0,y=0,z=0;char a=0,b=0,tail=0;
             if(std::sscanf(std::string(*v).c_str(),"%u%c%u%c%u%c",&x,&a,&y,&b,&z,&tail)!=5||a!='x'||b!='x'||x<2||y<2||z<2||x>256||y>256||z>128){
                 error="--fog-grid: expected XxYxZ with X,Y in 2..256 and Z in 2..128";return false;}
             out.fogGrid[0]=x;out.fogGrid[1]=y;out.fogGrid[2]=z;
-        } else if (arg == "--camera-climb") {
-            if(!needFloat(out.cameraClimb)||!std::isfinite(out.cameraClimb)||std::abs(out.cameraClimb)>10000){error="--camera-climb: m/s in [-10000,10000]";return false;}
-        } else if (arg == "--camera-pitch") {
-            if(!needFloat(out.cameraPitch)||!(std::abs(out.cameraPitch)<=85)){error="--camera-pitch: degrees in [-85,85]";return false;}
-        } else if (arg == "--camera-yaw-rate") {
-            if(!needFloat(out.cameraYawRate)||!(std::abs(out.cameraYawRate)<=720)){error="--camera-yaw-rate: degrees per second in [-720,720]";return false;}
-        } else if (arg == "--camera-aim-sun") {
-            if(!needFloat(out.cameraAimSun)||!(std::abs(out.cameraAimSun)<=60)){error="--camera-aim-sun: pitch offset degrees in [-60,60]";return false;}
         } else if (arg == "--volume-oracle") {
             auto v=needValue();if(!v||v->empty()||v->starts_with("--")){error="--volume-oracle: expected output directory";return false;}out.volumeOracle=*v;
         } else if (arg == "--capture-linear" || arg == "--capture-linear-sequence") {
@@ -800,29 +755,15 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             else if(*v=="reactive")out.captureLinearSignal=12;
             else if(const auto f16Signal=f16CaptureSignalId(*v))out.captureLinearSignal=*f16Signal; // F16 ticket 03: ids 13-20
             else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, cloud-transmittance, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal";return false;}
-        } else if (arg == "--export-reference-frame") {
-            if(!needCount(out.exportReferenceFrame))return false;
-        } else if (arg == "--capture-linear-frame") {
-            if(!needCount(out.captureLinearFrame))return false;
-        } else if (arg == "--capture-linear-accumulate") {
-            if(!needCount(out.captureLinearAccumulate))return false;
-            if(out.captureLinearAccumulate==0){error="--capture-linear-accumulate: expected a positive frame count";return false;}
         } else if (arg == "--export-reference") {
             auto v = needValue(); if (!v || v->empty() || v->starts_with("--")) {
                 error = "--export-reference: expected output directory"; return false;
             }
             out.exportReference = *v;
-        } else if (arg == "--debug-lighting") {
-            if (!needCount(out.debugLighting)) return false;
-        } else if (arg == "--debug-lobe-guide") {
-            if (!needCount(out.debugLobeGuide)) return false;
         } else if (arg == "--debug-lobe-guide-dump") {
             auto v = needValue();
             if (!v || v->empty() || v->starts_with("--")) { error = "--debug-lobe-guide-dump: expected a file path"; return false; }
             out.debugLobeGuideDump = std::string(*v);
-        } else if (arg == "--rt-tlas-rebuild-every") {
-            if (!needCount(out.rtTlasRebuildEvery)) return false;
-            rtSettingsSpecified = true;
         } else if (arg == "--rt-proxy-manifest") {
             const auto value = needValue();
             if (!value) return false;
@@ -870,63 +811,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.corpusRig = true;
             out.corpusYaw = yaw;
             out.corpusPitch = pitch;
-        } else if (arg == "--debug-rt") {
-            if (!needCount(out.debugRt)) return false;
-            rtSettingsSpecified = true;
-        } else if (arg == "--debug-hiz-level") {
-            if (!needCount(out.debugHiZLevel)) return false;
-            if (out.debugHiZLevel > 15) {
-                error = "--debug-hiz-level: expected 0..15";
-                return false;
-            }
-        } else if (arg == "--meshlet-max-vertices" || arg == "--meshlet-max-triangles") {
-            u32& target = arg == "--meshlet-max-vertices" ? out.meshletMaxVertices : out.meshletMaxTriangles;
-            if (!needCount(target)) return false;
-            const u32 lo = arg == "--meshlet-max-vertices" ? 3u : 1u;
-            if (target < lo || target > 128) {
-                error = std::string(arg) + ": expected " + std::to_string(lo) + "..128 (mesh shader output limit)";
-                return false;
-            }
         } else if (arg == "--capture-sequence") {
             if (!needString(out.captureSequence))
-                return false;
-        } else if (arg == "--capture-every") {
-            if (!needCount(out.captureEvery))
-                return false;
-            if (out.captureEvery == 0) {
-                error = "--capture-every must be positive";
-                return false;
-            }
-        } else if (arg == "--frames-in-flight") {
-            if (!needCount(out.framesInFlight))
-                return false;
-            if (out.framesInFlight < 1 || out.framesInFlight > 3) {
-                error = "--frames-in-flight: expected 1..3";
-                return false;
-            }
-        } else if (arg == "--debug-motion-scale") {
-            if (!needFloat(out.debugMotionScale))
-                return false;
-            if (std::abs(out.debugMotionScale) > 2) {
-                error = "--debug-motion-scale: expected -2..2";
-                return false;
-            }
-        } else if (arg == "--debug-jitter-variant") {
-            if (!needCount(out.jitterVariant))
-                return false;
-            if (out.jitterVariant > 3) {
-                error = "--debug-jitter-variant: expected 0..3";
-                return false;
-            }
-        } else if (arg == "--debug-feedback-delay-ms") {
-            if (!needCount(out.feedbackDelayMs))
-                return false;
-            if (out.feedbackDelayMs > 1000) {
-                error = "Feedback delay is limited to 1000 ms";
-                return false;
-            }
-        } else if (arg == "--debug-feedback-error") {
-            if (!needCount(out.feedbackFailFrame))
                 return false;
         } else if (arg == "--reference-scale") {
             if (!needCount(out.referenceScale))
@@ -935,81 +821,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (out.referenceScale != 1 && out.referenceScale != 2 && out.referenceScale != 4 &&
                 out.referenceScale != 8) {
                 error = "--reference-scale: expected 1, 2, 4 or 8";
-                return false;
-            }
-        } else if (arg == "--settled-reference") {
-            if (!needCount(out.settledReference))
-                return false;
-            if (out.settledReference < 16 || out.settledReference > 64) {
-                error = "--settled-reference: expected 16..64 samples";
-                return false;
-            }
-        } else if (arg == "--metalfx-resize-settle") {
-            if (!needCount(out.metalfxResizeSettleFrames))
-                return false;
-            if (out.metalfxResizeSettleFrames > 120) {
-                error = "--metalfx-resize-settle: expected 0..120 frames";
-                return false;
-            }
-        } else if (arg == "--debug-frame-delay-ms") {
-            if (!needCount(out.debugFrameDelayMs))
-                return false;
-            if (out.debugFrameDelayMs > 1000) {
-                error = "Frame diagnostic delay must be at most 1000 ms";
-                return false;
-            }
-        } else if (arg == "--debug-metalfx-worker-delay-ms") {
-            if (!needCount(out.debugMetalFXWorkerDelayMs))
-                return false;
-            if (out.debugMetalFXWorkerDelayMs > 2000) {
-                error = "Worker delay must be at most 2000 ms";
-                return false;
-            }
-        } else if (arg == "--debug-metalfx-worker-crash") {
-            if (!needCount(out.debugMetalFXWorkerCrash))
-                return false;
-        } else if (arg == "--render-scale") {
-            if (!needFloat(out.renderScale))
-                return false;
-            out.post = true;
-            if (out.renderScale < 0.5f || out.renderScale > 1.0f) {
-                error = "--render-scale: expected 0.5..1";
-                return false;
-            }
-        } else if (arg == "--sharpen") {
-            if (!needFloat(out.sharpening))
-                return false;
-            out.post = true;
-            if (out.sharpening < 0 || out.sharpening > 1) {
-                error = "--sharpen: expected 0..1";
-                return false;
-            }
-        } else if (arg == "--tone-white") {
-            if (!needFloat(out.toneWhite))
-                return false;
-            out.post = true;
-            if (out.toneWhite < 0.1f || out.toneWhite > 100) {
-                error = "--tone-white: expected 0.1..100";
-                return false;
-            }
-        } else if (arg == "--drs-budget") {
-            if (!needFloat(out.drsBudget))
-                return false;
-            out.post = true;
-            if (out.drsBudget < 0.1f || out.drsBudget > 100) {
-                error = "--drs-budget: expected 0.1..100 ms";
-                return false;
-            }
-        } else if (arg == "--resolution-script") {
-            if (!needCount(out.resolutionScript))
-                return false;
-            out.post = true;
-        } else if (arg == "--temporal-views") {
-            if (!needCount(out.temporalViews))
-                return false;
-            out.post = true;
-            if (out.temporalViews < 1 || out.temporalViews > 4) {
-                error = "--temporal-views: expected 1..4";
                 return false;
             }
         } else if (arg == "--scene") {
@@ -1025,22 +836,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             if (h) out.resolutionHeight = *h;
             if (!w || !h || *w < 64 || *h < 64 || *w > 8192 || *h > 8192) {
                 error = "--resolution: expected WxH in pixels (64..8192), got '" + std::string(*value) + "'";
-                return false;
-            }
-        } else if (arg == "--meshlet-min-pixels") {
-            if (!needFloat(out.meshletMinPixels)) return false;
-            if (out.meshletMinPixels < 0.0f) {
-                error = "--meshlet-min-pixels: expected a size >= 0 (0 = off)";
-                return false;
-            }
-        } else if (arg == "--history-reset-every") {
-            if (!needCount(out.historyResetEvery)) return false;
-        } else if (arg == "--graph-remat-cost") {
-            if (!needCount(out.graphRematCost)) return false;
-        } else if (arg == "--graph-scenario-views") {
-            if (!needCount(out.scenarioViews)) return false;
-            if (out.scenarioViews < 1 || out.scenarioViews > 6) {
-                error = "--graph-scenario-views: expected 1..6";
                 return false;
             }
         } else if (arg == "--graph-remat" || arg == "--graph-order") {
