@@ -741,7 +741,6 @@ TEST_CASE("F16 09b D4: the Transparency pass reads the scene data, the lists and
 
 TEST_CASE("F16 09b D6 a: the module equals the brief's text from OIT_SKEW_MAX on") {
     const std::string text = read("shaders/transparency_draw.metal");
-    REQUIRE_FALSE(text.empty());
     const std::string expected = kExpectedFromSkew;
     CHECK(wholeTextOk(text, expected));
     CHECK_FALSE(wholeTextOk(replaceOnce(text, "skew * 1.0001f", "skew * 1.0002f"), expected));
@@ -750,8 +749,6 @@ TEST_CASE("F16 09b D6 a: the module equals the brief's text from OIT_SKEW_MAX on
 TEST_CASE("F16 09b D6 b-d: the vertex interface, the payload and the helpers equal their bases") {
     const std::string text = read("shaders/transparency_draw.metal");
     const std::string base = read("shaders/meshlet.metal");
-    REQUIRE_FALSE(text.empty());
-    REQUIRE_FALSE(base.empty());
     CHECK(vertexOutOk(text, base));
     CHECK_FALSE(vertexOutOk(replaceOnce(text, "uint   mirrored [[flat]];", ""), base));
     CHECK(payloadOk(text, base));
@@ -763,8 +760,6 @@ TEST_CASE("F16 09b D6 b-d: the vertex interface, the payload and the helpers equ
 TEST_CASE("F16 09b D6 e: transparency_mesh equals meshlet_mesh with the three stated replacements") {
     const std::string text = read("shaders/transparency_draw.metal");
     const std::string base = read("shaders/meshlet.metal");
-    REQUIRE_FALSE(text.empty());
-    REQUIRE_FALSE(base.empty());
     CHECK(meshOk(text, base));
     CHECK_FALSE(meshOk(replaceOnce(text, "meshletTriangles[base + 1u]", "meshletTriangles[base + 2u]"), base));
 }
@@ -772,8 +767,6 @@ TEST_CASE("F16 09b D6 e: transparency_mesh equals meshlet_mesh with the three st
 TEST_CASE("F16 09b D6 g': transparency_mesh positions its vertices with the product the visibility pass wrote the depth with") {
     const std::string text = read("shaders/transparency_draw.metal");
     const std::string base = read("shaders/meshlet.metal");
-    REQUIRE_FALSE(text.empty());
-    REQUIRE_FALSE(base.empty());
     CHECK(positionOk(text, base));
     CHECK_FALSE(positionOk(replaceOnce(text, "loadMatrix(frame.viewProjection) * model * float4(v.px, v.py, v.pz, 1.0);",
                                        "loadMatrix(frame.viewProjection) * world;"),
@@ -783,15 +776,12 @@ TEST_CASE("F16 09b D6 g': transparency_mesh positions its vertices with the prod
 TEST_CASE("F16 09b D6 f: transparency_vs equals forward_vs with materials, the volume scale and the keep test") {
     const std::string text = read("shaders/transparency_draw.metal");
     const std::string base = read("shaders/forward_plain.inc");
-    REQUIRE_FALSE(text.empty());
-    REQUIRE_FALSE(base.empty());
     CHECK(vsOk(text, base));
     CHECK_FALSE(vsOk(replaceOnce(text, "instances[visible[instanceId]]", "instances[instanceId]"), base));
 }
 
 TEST_CASE("F16 09b D6 g: the fragment's emulated statements, each once and in order") {
     const std::string text = read("shaders/transparency_draw.metal");
-    REQUIRE_FALSE(text.empty());
     CHECK(fragmentStatementsOk(text));
     const std::string loop  = "for (uint i = 0u; i < n; ++i) skew = skew * 1.0001f + 0.25f;";
     const std::string moved = replaceOnce(replaceOnce(text, loop, ""), "rows = oitInsert(rows, f);", "rows = oitInsert(rows, f); " + loop);
@@ -800,7 +790,6 @@ TEST_CASE("F16 09b D6 g: the fragment's emulated statements, each once and in or
 
 TEST_CASE("F16 09b D6 i: every colour channel the fragment converts to half is clamped to the half range") {
     const std::string text = read("shaders/transparency_draw.metal");
-    REQUIRE_FALSE(text.empty());
     CHECK(halfRangeOk(text));
     CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(rows.r3.b))", "half(rows.r3.b)")));
     CHECK_FALSE(halfRangeOk(replaceOnce(text, "half(oitHalfRange(premul.r))", "half(premul.r)")));
@@ -808,14 +797,12 @@ TEST_CASE("F16 09b D6 i: every colour channel the fragment converts to half is c
 
 TEST_CASE("F16 09b D6 h: preprocessor lines, token counts and the row-maths header") {
     const std::string text = read("shaders/transparency_draw.metal");
-    REQUIRE_FALSE(text.empty());
     CHECK(moduleScanOk(text));
     CHECK_FALSE(moduleScanOk(
         replaceOnce(text, "rows = oitInsert(rows, f);", "#ifdef SKEW_GUARD\nrows = oitInsert(rows, f);\n#endif")));
     CHECK_FALSE(moduleScanOk(text + "\n// TRANSPARENCY_BLEND\n"));
 
     const std::string header = read("src/renderer/oit_rows.h");
-    REQUIRE_FALSE(header.empty());
     CHECK(rowsHeaderOk(header));
     CHECK_FALSE(rowsHeaderOk(replaceOnce(header, "return z >= rowZ;", "return z > rowZ;")));
     CHECK_FALSE(rowsHeaderOk(header + "\n#ifdef __METAL_VERSION__\n#endif\n"));

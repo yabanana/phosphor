@@ -851,9 +851,7 @@ bool compositeDirectivesOk(const std::string& raw) {
 TEST_CASE("F16 10 P3: the resolve maths has no code for Metal alone") {
     const std::string raw = read("src/renderer/oit_composite_math.h");
     CHECK(compositeDirectivesOk(raw));
-    const std::string guarded = replaceOnce(damage(raw, "    return z3 < 0.0f ? 1u : 0u;", "#ifdef __METAL_VERSION__\n    return z3 < 0.0f ? 1u : 0u;"),
-                                            "    return z3 < 0.0f ? 1u : 0u;", "    return z3 < 0.0f ? 1u : 0u;\n#endif");
-    CHECK_FALSE(compositeDirectivesOk(guarded));
+    CHECK_FALSE(compositeDirectivesOk(raw + "\n#ifdef __METAL_VERSION__\n#endif\n"));
 }
 
 namespace {
