@@ -24,7 +24,6 @@ static float2 atmoSphere(float3 point,float3 ray,float radius) {
 struct AtmoSegment {float begin,end;bool ground,valid;};
 static AtmoSegment atmoSegment(float3 world,float3 ray,constant GPUAtmosphereParams& p,float limit=1e8f) {
     const float3 point=world-atmoVec(p.planetCenter);const float r=length(point);
-    if(r<p.bottomRadius-0.5f)return {0,0,true,false};
     if(r<=p.bottomRadius && dot(point,ray)<0)return {0,0,true,true};
     const float2 top=atmoSphere(point,ray,p.topRadius);if(top.y<=0)return {0,0,false,false};
     AtmoSegment s{max(0.0f,top.x),min(top.y,limit),false,true};
@@ -60,8 +59,6 @@ static float2 atmoTransUv(float r,float mu,constant GPUAtmosphereParams& p) {
 }
 static float2 atmoLutCoord(float2 unit,uint2 extent){return (saturate(unit)*float2(extent-1u)+0.5f)/float2(extent);}
 static float3 atmoTransmittance(float3 world,float3 ray,constant GPUAtmosphereParams& p,texture2d<float> lut) {
-    const float3 relative=world-atmoVec(p.planetCenter);const float r=length(relative);
-    if(r<p.bottomRadius)return 0;
     const AtmoSegment segment=atmoSegment(world,ray,p);
     if(segment.ground)return 0;
     if(!segment.valid)return 1;

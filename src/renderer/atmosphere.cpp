@@ -67,13 +67,11 @@ AtmosphereMedium atmosphereMedium(const AtmosphereSettings& s,glm::dvec3 world) 
 AtmosphereSegment atmosphereSegment(const AtmosphereSettings& s,glm::dvec3 world,glm::dvec3 ray,double limit) {
     if(!finite(world)||!(limit>=0&&std::isfinite(limit)))throw std::invalid_argument("invalid atmosphere ray");
     const auto d=direction(ray);const auto p=world-s.planetCenter;const double radius=glm::length(p);
-    if(radius<s.bottomRadius-1e-3)return {0,0,true,false};
     if(radius<=s.bottomRadius+1e-3&&glm::dot(p,d)<0)return {0,0,true,true};
     const auto top=sphere(p,d,s.topRadius);if(top[1]<=0)return {};
     AtmosphereSegment out;out.begin=std::max(0.0,top[0]);out.end=std::min(limit,top[1]);
     const auto bottom=sphere(p,d,s.bottomRadius);
-    const double ground=bottom[0]>1e-3?bottom[0]:bottom[1]>1e-3&&radius<s.bottomRadius?bottom[1]:-1;
-    if(ground>=out.begin&&ground<=out.end){out.end=ground;out.ground=true;}
+    if(bottom[0]>1e-3&&bottom[0]>=out.begin&&bottom[0]<=out.end){out.end=bottom[0];out.ground=true;}
     out.valid=out.end>=out.begin;return out;
 }
 glm::dvec3 atmosphereTransmittance(const AtmosphereSettings& s,glm::dvec3 p,glm::dvec3 ray,u32 steps) {
