@@ -110,8 +110,8 @@ Ray i of N lies in the equal-area layer z = 1 - 2*(i + xi)/N with golden-ratio
 azimuth. Each frame shifts all azimuths and draws one xi in [0,1) for the whole
 probe set, the two terms of a two-dimensional low-discrepancy sequence with a
 4096-frame period. A xi fixed at 0.5 never samples within 10.14 degrees of
-+-Z with 64 rays. The CPU model now gives 5..20 degree caps on +Z, -Z and +X
-within 2% of the exact irradiance.
++-Z with 64 rays; with the moving xi, 5..20 degree caps on +Z, -Z and +X are
+within 2% of the exact irradiance over the period.
 
 For uniform sphere quadrature:
 E(n)=4*pi/N * sum_i L_reflected(i)*max(dot(n,omega_i),0).
@@ -130,14 +130,15 @@ toward the closest backface exit; probes close to a frontface move away.
 The frontface move happens only while relocationTravel is below
 maxRelocation * min(spacing), in metres (0.9m with the baseline). Only frontface
 moves spend it: each adds a whole relocationStep, however short, so at most
-ceil(budget/relocationStep) of them happen (9 with the baseline). Otherwise a probe between surfaces closer than 2*minFrontDistance
-moves on every frame and is never active; with the bound it may stay closer to
-a surface than minFrontDistance. The move out of geometry is not bounded by
-travel. Offset normalized by spacing is clamped to maxRelocation. A relocated probe
-is inactive/age0 for this update, not allowed to reuse rays from its old
-position. It must be traced again at the new location. Scene/light/material
-changes reset generation and atlases; root increments these revisions for
-texture edits, intensity toggles, transforms and structure changes.
+ceil(budget/relocationStep) of them happen (9 with the baseline). Without this
+bound a probe between surfaces closer than 2*minFrontDistance would move on
+every frame and never be active; with it, the probe may stay closer to a surface
+than minFrontDistance. The move out of geometry is not bounded by travel. Offset
+normalized by spacing is clamped to maxRelocation. A relocated probe is
+inactive/age0 for this update, not allowed to reuse rays from its old position.
+It must be traced again at the new location. Scene/light/material changes reset
+generation and atlases; root increments these revisions for texture edits,
+intensity toggles, transforms and structure changes.
 
 ## Bounded radiance cache
 
