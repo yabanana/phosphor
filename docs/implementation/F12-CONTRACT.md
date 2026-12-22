@@ -286,13 +286,16 @@ Vulkan is reference only; no Vulkan backend or build is introduced.
 Parent integration amendment (NON VERIFIED): emissive records now include three live raster vertex indices and a geometryValid flag (96 B total); light_emissive_update additionally reads current GPUVertex buffer6, while updateParams.pad names its vertex count. Local positions/UV remain the portable oracle/export metadata. Geometry maintenance therefore changes world emitter sampling in the same frame. DI identity/domain revision is separate from full radiance content revision; GI invalidates on the latter.
 
 
-Integration correction: reservoir age describes the complete incorporated reuse
-chain. Every counted source advances it to max(destination.age, source.age+1),
-saturated at32, including zero/blocked histories and when a fresh endpoint wins.
-The previous selected-endpoint age caused selection-dependent expiry and biased
-even same-receiver IID reuse. Both32 limits stay unchanged. The corresponding
-finite-state CPU regression isolates this effect; correcting it does not remove
-the separately documented GI bias from differing visibility/support domains.
+History has no age limit. Each merge counts at most GI_HISTORY_M_CAP=16 of a
+source's proposals, zero and blocked ones included, so with one fresh path per
+frame the share of mass older than k frames is at most (16/17)^k. An age limit
+expires every pixel of a static image together, because a reset starts them
+together. The cap is half the former 32 because a reservoir never re-evaluates
+its secondary radiance, and samples taken before the probes converge must be
+forgotten (test rf.24a.reset_is_forgotten). No expiry may depend on which
+endpoint won, which biases even same-receiver IID reuse
+(rf.24a.iid_reuse_stays_unbiased). This does not remove the separately
+documented GI bias from differing visibility/support domains.
 
 Independent leakage negative: `--debug-gi-no-visibility` requires enabled GI and
 `--debug-lighting N>0`, and cannot combine with a GI state-corruption negative.
