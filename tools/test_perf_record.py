@@ -5,6 +5,7 @@ The application is a shell stub that copies one report per run; git and the mach
 so nothing touches the GPU or the repository.
 """
 import csv
+import itertools
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ STUBS = {
     "pmset": "echo AC Power",
     "stat": "echo 1",
 }
+FRAME_METRICS = ("frame_ms", "cpu_ms", "gpu_ms", "gpu_pass_sum_ms")
 APP = 'while [ "$1" != --report ]; do shift; done\ncp "$ROOT/run${2##*-run}" "$2"'
 
 
@@ -74,10 +76,15 @@ class ReportReaders(unittest.TestCase):
         self.assertEqual((rows[0]["gpu_mean"], rows[0]["gpu_sd"], rows[0]["gpupass_mean"]), ("2", "1", "2"))
 
     def test_record_refuses_a_null_metric(self):
-        frame, unit = reports(), reports()
-        frame[1]["gpu_ms"]["mean"] = None
-        unit[1]["passes"][0]["gpu_ms"]["p99"] = None
-        for runs, field in [(frame, "gpu_ms.mean"), (unit, "passes.Forward.gpu_ms.p99")]:
+        cases = []
+        for metric in FRAME_METRICS:
+            runs = reports()
+            runs[1][metric]["mean"] = None
+            cases.append((runs, f"{metric}.mean"))
+        runs = reports()
+        runs[1]["passes"][0]["gpu_ms"]["p99"] = None
+        cases.append((runs, "passes.Forward.gpu_ms.p99"))
+        for runs, field in cases:
             with self.subTest(field=field):
                 result = self.run_tool("perf_record.sh", runs)
                 self.assertEqual(self.rows("perf-history.csv"), [])
@@ -102,14 +109,14 @@ class ReportReaders(unittest.TestCase):
 
     def test_stats_refuses_a_null_metric(self):
         # Run 2 is the median run, whose row is printed first; run 3 only reaches the statistics.
-        for run in (2, 3):
-            with self.subTest(run=run):
+        for run, metric in itertools.product((2, 3), FRAME_METRICS):
+            with self.subTest(run=run, metric=metric):
                 runs = reports()
-                runs[run - 1]["gpu_ms"]["mean"] = None
+                runs[run - 1][metric]["mean"] = None
                 result = self.run_tool("bench_all.sh", runs, "--stats")
                 self.assertNotIn("±", result.stdout)
                 self.assertEqual(result.returncode, 1)
-                self.assertIn(f"bench1-run{run}.json: gpu_ms.mean is null", result.stderr)
+                self.assertIn(f"bench1-run{run}.json: {metric}.mean is null", result.stderr)
 
     def test_stats_shows_an_absent_metric_as_a_dash(self):
         runs = reports()
