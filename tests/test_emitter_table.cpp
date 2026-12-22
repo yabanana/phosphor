@@ -194,12 +194,19 @@ TEST_CASE("rf.27.rewind: a step repeated after rewindStep spawns what it spawned
 
 TEST_CASE("rf.27.extreme-rate: an infinite, NaN or negative rate does not disturb the following steps") {
     ECS ecs;
-    const EntityID e = addEmitter(ecs, spec(std::numeric_limits<float>::infinity()));
+    // The largest phase an infinite rate can meet: one float below one birth per step.
+    const EntityID e = addEmitter(ecs, spec(std::nextafter(60.0f, 0.0f)));
     EmitterTable table;
-    CHECK(frame(table, ecs, kDt)[0].spawnCount == 4294967295u);
+    CHECK(frame(table, ecs, kDt)[0].spawnCount == 0u);
+    CHECK(largestSpawn(table, ecs, e, std::numeric_limits<float>::infinity(), 1) == 4294967295u);
     CHECK(table.totalSpawn() == 4294967295u);
-    CHECK(largestSpawn(table, ecs, e, std::numeric_limits<float>::quiet_NaN(), 1) == 0u);
-    CHECK(largestSpawn(table, ecs, e, -5.0f, 1) == 0u);
+    largestSpawn(table, ecs, e, 90.0f, 1);
+    const double phase = table.emitPhase(0);
+    REQUIRE(phase > 0.0);
+    for (const float rate : {0.0f, std::numeric_limits<float>::quiet_NaN(), -5.0f}) {
+        CHECK(largestSpawn(table, ecs, e, rate, 1) == 0u);
+        CHECK(table.emitPhase(0) == phase);
+    }
     CHECK(largestSpawn(table, ecs, e, 100.0f, 2) >= 1u);
     CHECK(largestSpawn(table, ecs, e, 100.0f, 10) <= 2u);
     CHECK(table.emitPhase(0) >= 0.0);
