@@ -736,6 +736,59 @@ TEST_CASE("scene store: wholeUploadRoots() grows no heap on the first whole-uplo
     CHECK(whole.size() == 64u);
 }
 
+TEST_CASE("rf.48.invalid_references_are_counted") {
+    struct Row {
+        std::string name;
+        bool        refused;
+        void (*build)(World&);
+    };
+    const Row rows[] = {
+        {"mesh out of range", true,
+         [](World& w) { w.ecs.getComponent<MeshInstanceComponent>(w.add(0)).meshHandle = 999; }},
+        {"library material out of range", true, [](World& w) { w.add(0, glm::vec3(0), glm::vec3(1), 7); }},
+        {"MotionComponent on a child", true, [](World& w) { w.addMotion(w.child(w.add(0), 0, glm::vec3(1))); }},
+        {"dead parent", true,
+         [](World& w) {
+             const EntityID parent = w.add(0);
+             w.child(parent, 0, glm::vec3(1));
+             w.ecs.destroyEntity(parent);
+             std::erase(w.all, parent);
+         }},
+        {"parent is not an instance", true, [](World& w) { w.child(w.ecs.createEntity(), 0, glm::vec3(1)); }},
+        {"hierarchy too deep", true,
+         [](World& w) {
+             EntityID parent = w.add(0);
+             for (u32 i = 0; i < SCENE_MAX_LEVELS; ++i) parent = w.child(parent, 0, glm::vec3(1));
+         }},
+        {"invisible parent", false,
+         [](World& w) {
+             const EntityID parent = w.add(0);
+             w.child(parent, 0, glm::vec3(1));
+             w.ecs.getComponent<MeshInstanceComponent>(parent).setVisible(false);
+         }},
+        {"missing component", false, [](World& w) { w.ecs.addComponent(w.ecs.createEntity(), MeshInstanceComponent{}); }},
+        {"invisible instance", false,
+         [](World& w) { w.ecs.getComponent<MeshInstanceComponent>(w.add(0)).setVisible(false); }},
+        {"unset material", false, [](World& w) { w.add(0, glm::vec3(0), glm::vec3(1), ~0u); }},
+        {"own material wins over the index", false, [](World& w) { w.add(0, glm::vec3(0), glm::vec3(1), 7, true); }},
+    };
+    for (const Row& row : rows) {
+        CAPTURE(row.name);
+        World w;
+        row.build(w);
+        w.sync();
+        const u32 counted = w.store.refusals();
+        CHECK((counted > 0) == row.refused);
+        // A run-time rebuild keeps the count, clear() restarts it.
+        for (EntityID e : w.all) w.ecs.destroyEntity(e);
+        w.scene.addMaterial(GPUMaterial{});
+        w.sync();
+        CHECK(w.store.refusals() == counted);
+        w.store.clear();
+        CHECK(w.store.refusals() == 0);
+    }
+}
+
 TEST_CASE("scene store: random churn, deltas applied to a simulated GPU equal the mirror byte for byte") {
     for (u32 seed : {1u, 7u}) {
         const ChurnResult r = runChurn(450, seed, false, false);

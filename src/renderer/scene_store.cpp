@@ -145,6 +145,7 @@ struct SceneStore::Impl {
     u64  geometryVersion_ = 0;
     u32  libRegion_ = 1;   // library materials (1 = the default when the library is empty)
     u32  meshCount_ = 0;
+    u32  refusals_ = 0; // not in resetState(): a run-time rebuild keeps the count
     u32  frame_ = 0;
     u32  buildStamp_ = 0;
 
@@ -1175,11 +1176,20 @@ struct SceneStore::Impl {
     }
 
     // --- decision ---------------------------------------------------------------------
-    [[nodiscard]] Decision decide(u32 e) const {
+    // Counts a refusal; true for the first one, the only one that is logged.
+    [[nodiscard]] bool firstRefusal() { return refusals_++ == 0; }
+
+    [[nodiscard]] Decision decide(u32 e) {
         Decision d;
+        constexpr const char* kLater = "further refusals are only counted";
         const MeshInstanceComponent* mi = mi_->tryGet(e);
         const TransformComponent*    xf = xf_->tryGet(e);
-        if (!mi || !xf || !mi->isVisible() || mi->meshHandle >= meshCount_) return d;
+        if (!mi || !xf || !mi->isVisible()) return d;
+        if (mi->meshHandle >= meshCount_) {
+            if (firstRefusal())
+                LOG_WARN("SceneStore: entity %u uses mesh %u but the scene has %u: not drawn (%s)", e, mi->meshHandle, meshCount_, kLater);
+            return d;
+        }
 
         const HierarchyComponent* h = hier_->tryGet(e);
         bool neg = false;
@@ -1187,20 +1197,21 @@ struct SceneStore::Impl {
         if (h) {
             const u32 p = ent_[e].parent; // what syncLink accepted
             if (p == NONE) {
-                LOG_WARN("SceneStore: entity %u has an invalid hierarchy parent %u, skipped", e, h->parent.id());
+                if (firstRefusal())
+                    LOG_WARN("SceneStore: entity %u has an invalid hierarchy parent %u: not drawn (%s)", e, h->parent.id(), kLater);
                 return d;
             }
             const Ent& pe = ent_[p];
             if (!pe.d.want) {
-                if (!mi_->has(p)) {
-                    LOG_WARN("SceneStore: parent %u of entity %u is not an instance, skipped", p, e);
-                }
+                if (!mi_->has(p) && firstRefusal())
+                    LOG_WARN("SceneStore: parent %u of entity %u is not an instance: not drawn (%s)", p, e, kLater);
                 return d;
             }
             depth = pe.d.depth + 1u;
             if (depth >= SCENE_MAX_LEVELS) {
-                LOG_ERROR("SceneStore: entity %u at hierarchy depth %u exceeds the maximum %u, skipped",
-                          e, depth, SCENE_MAX_LEVELS - 1);
+                if (firstRefusal())
+                    LOG_ERROR("SceneStore: entity %u at hierarchy depth %u exceeds the maximum %u: not drawn (%s)", e, depth,
+                              SCENE_MAX_LEVELS - 1, kLater);
                 return d;
             }
             neg = pe.d.neg != negDet(xf->worldMatrix); // worldMatrix holds the local matrix of a child
@@ -1214,7 +1225,12 @@ struct SceneStore::Impl {
         } else {
             const u32 idx = mi->materialIndex < libRegion_ ? mi->materialIndex : 0u;
             doubleSided = (materials_[idx].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
+            if (mi->materialIndex != ~0u && mi->materialIndex >= libRegion_ && firstRefusal())
+                LOG_WARN("SceneStore: entity %u uses library material %u but the library has %u: material 0 is drawn (%s)", e,
+                         mi->materialIndex, libRegion_, kLater);
         }
+        if (h && mot_->has(e) && firstRefusal())
+            LOG_WARN("SceneStore: entity %u has a hierarchy parent: its MotionComponent is ignored (%s)", e, kLater);
 
         d.want   = true;
         d.neg    = neg;
@@ -2757,12 +2773,14 @@ SceneStore::~SceneStore() = default;
 
 void SceneStore::clear() {
     impl_->resetState();
+    impl_->refusals_ = 0;
     impl_->stats_ = SceneSyncStats{};
     impl_->csrRebuilds_ = 0;
     ++impl_->structureVersion_; // a rebuilt scene is a structure change for the host
 }
 
 void SceneStore::sync(ECS& ecs, const GpuScene& scene) { impl_->sync(ecs, scene); }
+u32  SceneStore::refusals() const { return impl_->refusals_; }
 
 std::span<const GPUInstance>      SceneStore::instances() const { return impl_->instances_; }
 std::span<const GPUMaterial>      SceneStore::materials() const { return impl_->materials_; }
