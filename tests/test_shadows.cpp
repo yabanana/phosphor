@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "renderer/history_registry.h"
+#include "renderer/lighting_buffers.h"
 #include "renderer/shadow_settings.h"
 #include "renderer/shadow_math.h"
 #include "renderer/cull_math.h"
@@ -31,7 +32,6 @@ ShadowCamera cameraAt(glm::vec3 position={0,0,0}) {
 GPUShadowParams historyParams() {
     GPUShadowParams p{};
     p.flags=SHADOW_FLAG_HISTORY_VALID|SHADOW_FLAG_LIGHT_VALID;
-    p.viewID=2; p.lightID=8; p.lightRevision=3; p.sceneRevision=4;
     p.temporalPositionThreshold=0.02f; p.temporalNormalThreshold=0.95f;
     return p;
 }
@@ -40,11 +40,61 @@ GPUShadowSurface historySurface() {
     s.slot=4; s.generation=11; s.valid=1; s.position[0]=3; s.geometricNormal[1]=1;
     return s;
 }
-GPUShadowHistory historyOf(const GPUShadowParams& p,const GPUShadowSurface& s) {
+GPUShadowHistory historyOf(const GPUShadowSurface& s) {
     GPUShadowHistory h{}; h.slot=s.slot; h.generation=s.generation; h.valid=1;
-    h.viewID=p.viewID; h.lightID=p.lightID; h.lightRevision=p.lightRevision; h.sceneRevision=p.sceneRevision;
     for(u32 i=0;i<3;++i) { h.position[i]=s.position[i]; h.geometricNormal[i]=s.geometricNormal[i]; }
     return h;
+}
+// The revisions a history record could carry, as the per-view histories of one signal would store them.
+struct HistoryModel {
+    using Tags=std::array<u64,3>;
+    HistoryRegistry history;
+    ViewHistories<u32> views;
+    std::array<Tags,16> buffers{};
+    u32 made=0;
+    u64 reads=0, mismatches=0;
+    void frame(u32 view,u64 key,bool cut,bool layoutChange,const Tags& tags) {
+        views.prepare(history,view,[this]{return made++;});
+        if(layoutChange) for(u32 v=0;v<HistoryRegistry::MaxViews;++v) history.invalidate(v,"history layout");
+        if(!history.begin(view,{8,8,8,8},key,cut).reset) {
+            ++reads;
+            mismatches+=buffers.at(views.at(view).previous)!=tags;
+        }
+        buffers.at(views.at(view).next)=tags;
+        const float matrix[16]{};
+        history.write(view,matrix);
+    }
+};
+struct HistoryTally { u64 sunReads=0, sun=0, reservoirReads=0, reservoirs=0; };
+// Every sequence of five frames over two views and the events that reach a history.  The sun epoch advances on what
+// its visibility depends on; the GI radiance generation also on the sun's colour.  `withheld` is the negative control:
+// neither key reaches its history.
+HistoryTally walkHistories(bool withheld) {
+    enum Event : u32 { Quiet, Casters, Materials, SunTurned, SunRecoloured, CameraCut, LayoutChange, Growth, Events };
+    constexpr u32 frames=5, choices=2*Events;
+    u32 sequences=1;
+    for(u32 i=0;i<frames;++i) sequences*=choices;
+    HistoryTally tally;
+    for(u32 code=0;code<sequences;++code) {
+        HistoryModel sun, reservoirs;
+        u64 casters=1, materials=1, direction=1, colour=1, epoch=1, generation=1;
+        u32 rest=code;
+        for(u32 f=0;f<frames;++f,rest/=choices) {
+            const u32 view=rest%2, event=rest%choices/2;
+            casters+=event==Casters; materials+=event==Materials;
+            direction+=event==SunTurned; colour+=event==SunRecoloured;
+            const bool visibilityChanged=event==Casters||event==Materials||event==SunTurned;
+            epoch+=visibilityChanged; generation+=visibilityChanged||event==SunRecoloured;
+            if(event==Growth) { sun.views.release([](u32){}); reservoirs.views.release([](u32){}); }
+            const u64 sunKey=withheld?1:epoch, giKey=withheld?1:generation;
+            const HistoryModel::Tags radiance{casters,materials,direction+colour};
+            sun.frame(view,sunKey,event==CameraCut,event==LayoutChange,{view,direction,epoch});
+            reservoirs.frame(view,giKey,event==CameraCut,false,radiance);
+        }
+        tally.sunReads+=sun.reads; tally.sun+=sun.mismatches;
+        tally.reservoirReads+=reservoirs.reads; tally.reservoirs+=reservoirs.mismatches;
+    }
+    return tally;
 }
 // The mean of `samples` observations as shadow_temporal forms it: the new sample pulled towards the previous mean.
 float temporalMean(float previous,float observation,u32 samples) {
@@ -96,7 +146,7 @@ double staticPlaneAcceptance(glm::dvec3 n,double height,double row,double behind
             const glm::dvec3 current=planeHit(now,x,y,n,height), stored=planeHit(before,x,y,n,height+behind);
             auto s=historySurface();
             for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
-            auto h=historyOf(p,s);
+            auto h=historyOf(s);
             for(int k=0;k<3;++k) h.position[k]=float(stored[k]);
             accepted+=shadowHistoryMatches(p,s,h); ++total;
         }
@@ -123,7 +173,7 @@ double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double
             const glm::dvec3 current=planeHit(now,960.5,first+row+0.5,n,height);
             auto s=historySurface();
             for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
-            auto h=historyOf(p,s);
+            auto h=historyOf(s);
             const float lit=pixelOf(rasterProjection({}),current).y>edgeRow;
             h.visibility=lit; h.samples=1;
             const double y=pixelOf(before,current).y-first;
@@ -174,7 +224,7 @@ TEST_CASE("rf.21.history_read_blends_the_matching_taps") {
     auto p=historyParams();
     p.width=2; p.height=1;
     const auto s=historySurface();
-    std::array<GPUShadowHistory,2> previous{historyOf(p,s),historyOf(p,s)};
+    std::array<GPUShadowHistory,2> previous{historyOf(s),historyOf(s)};
     previous[0].visibility=0.25f; previous[0].transmittance[1]=0.5f; previous[0].samples=4;
     previous[1].visibility=0.75f; previous[1].transmittance[1]=1.0f; previous[1].samples=8;
     GPUShadowHistory mean{};
@@ -206,7 +256,7 @@ TEST_CASE("rf.21.newly_revealed_pixels_restart_the_history") {
             auto s=historySurface();
             s.slot=foreground?1:2; s.position[0]=u*0.01f;
             const float lit=foreground || (int(std::floor(u/40))&1);
-            auto h=historyOf(p,s);
+            auto h=historyOf(s);
             h.visibility=lit; h.samples=1;
             GPUShadowHistory old{};
             if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old)) {
@@ -233,17 +283,19 @@ TEST_CASE("rf.21.filter_weight_ignores_lateral_distance") {
     q.position[1]+=0.1f;
     CHECK(shadowFilterWeight(p,s,q,1.0f)==doctest::Approx(0.5*std::exp(-1.25)));
 }
-TEST_CASE("F15 ticket 24: the scalar shadow history is the 64-byte prefix of the RGB record and matches like it") {
-    static_assert(sizeof(GPUShadowHistoryScalar) == 64 && sizeof(GPUShadowHistory) == 80);
+TEST_CASE("rf.63.scalar_is_prefix_of_rgb") {
+    CHECK(sizeof(GPUShadowHistoryScalar) == 48); CHECK(sizeof(GPUShadowHistory) == 64);
     CHECK(offsetof(GPUShadowHistoryScalar, position) == offsetof(GPUShadowHistory, position));
     CHECK(offsetof(GPUShadowHistoryScalar, visibility) == offsetof(GPUShadowHistory, visibility));
     CHECK(offsetof(GPUShadowHistoryScalar, geometricNormal) == offsetof(GPUShadowHistory, geometricNormal));
     CHECK(offsetof(GPUShadowHistoryScalar, secondMoment) == offsetof(GPUShadowHistory, secondMoment));
     CHECK(offsetof(GPUShadowHistoryScalar, slot) == offsetof(GPUShadowHistory, slot));
+    CHECK(offsetof(GPUShadowHistoryScalar, generation) == offsetof(GPUShadowHistory, generation));
+    CHECK(offsetof(GPUShadowHistoryScalar, samples) == offsetof(GPUShadowHistory, samples));
     CHECK(offsetof(GPUShadowHistoryScalar, valid) == offsetof(GPUShadowHistory, valid));
     const GPUShadowParams p = historyParams();
     const GPUShadowSurface s = historySurface();
-    GPUShadowHistory rgb = historyOf(p, s);
+    GPUShadowHistory rgb = historyOf(s);
     GPUShadowHistoryScalar scalar{};
     std::memcpy(&scalar, &rgb, sizeof(scalar));
     CHECK(shadowHistoryMatches(p, s, rgb));
@@ -392,19 +444,21 @@ TEST_CASE("rf.45.sun_key_sees_direction") {
     GPULight lamp{}; lamp.type=LIGHT_POINT;
     CHECK(shadowSunKey(std::array{lamp})!=key);
 }
-TEST_CASE("F10 shadow history is isolated by view light incarnation revision and geometry") {
-    auto p=historyParams(); auto s=historySurface(); auto h=historyOf(p,s);
+TEST_CASE("F10 shadow history is isolated by incarnation and geometry") {
+    auto p=historyParams(); auto s=historySurface(); auto h=historyOf(s);
     REQUIRE(shadowHistoryMatches(p,s,h));
-    SUBCASE("other view") { ++h.viewID; }
-    SUBCASE("other light") { ++h.lightID; }
-    SUBCASE("light update") { ++h.lightRevision; }
-    SUBCASE("caster or alpha-material update") { ++h.sceneRevision; }
     SUBCASE("slot reused") { ++h.generation; }
     SUBCASE("moved receiver without prior pose") { h.position[1]+=0.03f; }
     SUBCASE("normal discontinuity") { h.geometricNormal[1]=-1; }
     SUBCASE("camera cut reset") { p.flags&=~SHADOW_FLAG_HISTORY_VALID; }
     SUBCASE("invalid sky") { s.valid=0; }
     CHECK_FALSE(shadowHistoryMatches(p,s,h));
+}
+TEST_CASE("rf.63.epoch_implies_tags") {
+    const HistoryTally keyed=walkHistories(false), withheld=walkHistories(true);
+    REQUIRE(keyed.sunReads>0); REQUIRE(keyed.reservoirReads>0);
+    CHECK(keyed.sun==0); CHECK(keyed.reservoirs==0);
+    CHECK(withheld.sun>0); CHECK(withheld.reservoirs>0);
 }
 TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the history cap") {
     // Enumerate every 3x3 raw outcome exactly, without RNG or a rendered
@@ -847,11 +901,6 @@ TEST_CASE("F16.46 CSM tap rule: the scene-level rule flags select the carry, key
         CHECK(shadowTapRuleKey(base) != shadowTapRuleKey(base | flag));
     for (const u32 flag : {SHADOW_FLAG_HISTORY_VALID, SHADOW_FLAG_CONTACT, SHADOW_FLAG_TRANSMITTANCE_IGNORED, SHADOW_FLAG_RECEIVER_OWN_IGNORED})
         CHECK(shadowTapRuleKey(base) == shadowTapRuleKey(base | flag));
-    // The history that a key change feeds: a different scene revision is rejected by the matcher (the host bumps it with the key).
-    auto p = historyParams(); const auto s = historySurface(); auto h = historyOf(p, s);
-    REQUIRE(shadowHistoryMatches(p, s, h));
-    ++p.sceneRevision;
-    CHECK_FALSE(shadowHistoryMatches(p, s, h));
     // The wiring, pinned in the sources: the kernel takes the carry from the shared rule; the host keys its signal on the rule and forms the signal after
     // the caster scan that sets hasFeatureCasters / hasTransmissive for the frame and before the history is asked (a key formed before the scan sees the
     // previous frame's rule, and the flip frame blends the two).
@@ -865,6 +914,12 @@ TEST_CASE("F16.46 CSM tap rule: the scene-level rule flags select the carry, key
     CHECK(kernel.find("const bool planar=shadowPlaneCarryActive(p.flags);") != std::string::npos);
     CHECK(host.find("struct Signal {u64 scene,casters,materials,light,geometry;u32 tapRule;") != std::string::npos);
     CHECK(host.find("shadowTapRuleKey(tapRuleFlags)") != std::string::npos);
+    // A turned sun or any other change of the signal advances the epoch, the epoch keys the history, and a reset history is not read.
+    CHECK(host.find("sunKey!=previousSunKey){++lightRevision;previousSunKey=sunKey;}") != std::string::npos);
+    CHECK(host.find("const Signal signal{f.scene,casterRevision,materialRevision,lightRevision,") != std::string::npos);
+    CHECK(host.find("if(!(signal==lastSignal)){++signalEpoch;lastSignal=signal;}const u64 signalRevision=signalEpoch;") != std::string::npos);
+    CHECK(host.find("f.backingHeight},signalRevision,f.cut,f.reset);") != std::string::npos);
+    CHECK(host.find("(!decision.reset?SHADOW_FLAG_HISTORY_VALID:0u)") != std::string::npos);
     const std::string scanCall = "        fullCasterBounds(store,f);\n";
     const auto ordered = [&](const std::string& source) {
         const size_t scan = source.find(scanCall), key = source.find("const Signal signal{"), begin = source.find("history.begin(f.view");
