@@ -287,6 +287,11 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
                         ? std::min<u64>(grow(capacity_, std::max<u64>(capacity, 1)), VISIBILITY_CLUSTER_LIMIT / 2)
                         : grow(capacity_, std::max<u64>(capacity, 1));
     const u32 slot = static_cast<u32>(grow(slotCap_, std::max<u32>(slotCount, 1)));
+    const bool overflow = meshletOverflowPossible(capacity, cap, options_.forcedOverflow);
+    if (overflow != overflowPossible_) {
+        overflowPossible_ = overflow;
+        ++version_; // the graph declares other passes
+    }
     if (cap == capacity_ && slot == slotCap_ && frames_[0].candidates) return;
     // Structure change (never expected in measured frames): new lists, old
     // ones released once the frames in flight are done.

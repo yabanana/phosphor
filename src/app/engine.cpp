@@ -288,6 +288,9 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         mo.objectStage = options_.meshletObjectStage;
         mo.minPixels   = options_.meshletMinPixels;
         mo.triangleCull = options_.meshletTriangleCull;
+        mo.forcedOverflow = options_.debugMeshletsCorrupt == MeshletCorruption::Count ||
+                            options_.debugMeshletsCorrupt == MeshletCorruption::TCount ||
+                            options_.debugMeshletsCorrupt == MeshletCorruption::OCount;
         mo.salt        = options_.pipelineSalt;
         mo.genericOnly = options_.debugPipelineFallback;
         mo.forceVariant = options_.forceVariant;

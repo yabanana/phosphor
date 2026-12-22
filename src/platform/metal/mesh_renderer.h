@@ -73,6 +73,8 @@ public:
         bool               triangleCull = false;
         /// Spike S2: mesh-only pipeline (no object stage, no culling).
         bool               objectStage = true;
+        /// A --debug-meshlets-corrupt control empties a list capacity on its own: keep the overflow passes all run.
+        bool               forcedOverflow = false;
         u32                salt      = 0;
         bool               genericOnly = false;
         std::optional<u32> forceVariant;
@@ -153,6 +155,8 @@ public:
     [[nodiscard]] GPUMeshletCounters counters(u32 slot) const;
     [[nodiscard]] u64 capacity() const { return capacity_; }
     [[nodiscard]] u64 version() const { return version_; }
+    /// False: no frame can overflow the lists, so the passes that draw the indexed fallback are not declared.
+    [[nodiscard]] bool overflowPossible() const { return overflowPossible_; }
     [[nodiscard]] const HiZBuilder *hiz() const { return hiz_; }
     [[nodiscard]] bool twoPhase() const { return options_.cull == MeshletCull::TwoPhase; }
     [[nodiscard]] rg::BufferRef frameListsRef() const { return graphFrame_; }
@@ -367,6 +371,7 @@ private:
     u64 capacity_ = 0;
     u32 slotCap_  = 0;
     u64 version_  = 0;
+    bool overflowPossible_ = false;
     u64 structureVersion_ = ~u64{0};
     CheckReadback check_;
     bool readback_ = false;
