@@ -4,7 +4,7 @@
 // bench/soc harness.  A MEASUREMENT TOOL, not engine code (same rules as
 // bench/soc/harness.h: GPU objects only through soc::Context, output only
 // through ctx.log(), every benchmark sets a negative control that can fail).
-// Runner: bench/soc/soc_bench.cpp (--list, --only F9-S1, --runs N, --quick,
+// Runner: bench/soc/soc_bench.cpp (--list, --only F9-S4, --runs N, --quick,
 // --validate, --force-family apple9, --out).
 //
 // What lives here:

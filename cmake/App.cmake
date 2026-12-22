@@ -384,10 +384,11 @@ if(PHOSPHOR_DEBUGGABLE)
     )
 endif()
 
-# --- F9 spikes S0-S5 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F9 ray-tracing spikes (ids F9-Sn);
-# their MSL lives in bench/f9_spike/shaders (includes expanded from there,
-# src/, shaders/ and the generated directory).  See bench/f9_spike/README.md.
+# --- F9-S4 RT proxy cook (measurement tool, not engine code) ---
+# The bench/soc harness and runner with the F9-S4 benchmark, the producer of
+# assets/manifests/sponza.rtproxy.json (tools/rt_proxy_cook/README.md).  Its MSL
+# lives in bench/f9_spike/shaders (includes expanded from there, src/, shaders/
+# and the generated directory).  See bench/f9_spike/README.md.
 file(GLOB F9_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f9_spike/*.cpp)
 add_executable(f9_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
     ${F9_SPIKE_SOURCES})
