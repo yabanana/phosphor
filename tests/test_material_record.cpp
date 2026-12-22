@@ -1,0 +1,182 @@
+// One material record per description, whatever path the material comes from.
+#include "null_texture_manager.h"
+#include "renderer/gpu_scene.h"
+#include "renderer/scene_extract.h"
+#include "renderer/scene_store.h"
+#include "scene/components.h"
+#include "scene/ecs.h"
+#include "scene/gltf_loader.h"
+
+#include <doctest/doctest.h>
+#include <json.hpp>
+
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <string>
+#include <vector>
+
+using namespace phosphor;
+using nlohmann::json;
+using phosphor::test::NullTextureManager;
+
+namespace {
+
+// One material, glTF JSON: random core parameters, each texture slot present or not.
+json randomMaterial(std::mt19937& gen) {
+    auto unit = [&] { return std::uniform_real_distribution<float>(0.0f, 1.0f)(gen); };
+    auto coin = [&] { return unit() < 0.5f; };
+    const char* modes[] = {"OPAQUE", "MASK", "BLEND"};
+    json pbr = {{"baseColorFactor", {unit(), unit(), unit(), unit()}}, {"metallicFactor", unit()}, {"roughnessFactor", unit()}};
+    json m = {{"alphaMode", modes[gen() % 3]},
+              {"doubleSided", coin()},
+              {"emissiveFactor", {unit(), unit(), unit()}}};
+    if (m["alphaMode"] == "MASK") m["alphaCutoff"] = unit();
+    const json texture = {{"index", 0}};
+    if (coin()) pbr["baseColorTexture"] = texture;
+    if (coin()) pbr["metallicRoughnessTexture"] = texture;
+    if (coin()) m["normalTexture"] = {{"index", 0}, {"scale", unit()}};
+    if (coin()) m["occlusionTexture"] = {{"index", 0}, {"strength", unit()}};
+    if (coin()) m["emissiveTexture"] = texture;
+    m["pbrMetallicRoughness"] = pbr;
+    if (gen() % 8 == 0) m["extensions"]["KHR_materials_unlit"] = json::object();
+    return m;
+}
+
+// Loads a file with one triangle per material, so that every material is processed, in order.
+void loadMaterials(const json& materials, GpuScene& scene, NullTextureManager& textures) {
+    // The buffer holds the triangle (0,0,0), (1,0,0), (0,1,0).
+    json model = json::parse(R"({
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": []}],
+        "textures": [{"source": 0}],
+        "images": [{"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="}],
+        "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}]
+    })");
+    model["materials"] = materials;
+    for (size_t i = 0; i < materials.size(); ++i)
+        model["meshes"][0]["primitives"].push_back({{"attributes", {{"POSITION", 0}}}, {"material", i}});
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_material_record.gltf";
+    { std::ofstream(path) << model; }
+    ECS ecs;
+    GltfLoader loader(scene, textures, ecs);
+    REQUIRE(loader.loadFromFile(path.string()));
+    std::filesystem::remove(path);
+}
+
+MaterialComponent componentOf(const BaseMaterial& b, const NullTextureManager& textures) {
+    auto bound = [](const MaterialTextureRef& ref, u32 fallback) { return ref.present() ? ref.index : fallback; };
+    MaterialComponent mc{};
+    mc.baseColorFactor           = {b.baseColor[0], b.baseColor[1], b.baseColor[2], b.baseColor[3]};
+    mc.metallicFactor            = b.metallic;
+    mc.roughnessFactor           = b.roughness;
+    mc.normalScale               = b.normalScale;
+    mc.occlusionStrength         = b.occlusionStrength;
+    mc.emissiveFactor            = {b.emissive[0], b.emissive[1], b.emissive[2]};
+    mc.alphaCutoff               = b.alphaCutoff;
+    mc.blend                     = b.alphaMode == MaterialAlphaMode::Blend;
+    mc.doubleSided               = b.doubleSided;
+    mc.baseColorTexIndex         = bound(b.baseColorTexture, textures.getDefaultWhite());
+    mc.metallicRoughnessTexIndex = bound(b.metallicRoughnessTexture, textures.getDefaultMR());
+    mc.normalTexIndex            = bound(b.normalTexture, textures.getDefaultNormal());
+    mc.occlusionTexIndex         = bound(b.occlusionTexture, textures.getDefaultWhite());
+    mc.emissiveTexIndex          = bound(b.emissiveTexture, textures.getDefaultWhite());
+    return mc;
+}
+
+} // namespace
+
+TEST_CASE("rf.78.paths_agree: glTF load, description edit and entity component give the same record") {
+    std::mt19937 gen(78);
+    json materials = json::array();
+    for (int i = 0; i < 64; ++i) materials.push_back(randomMaterial(gen));
+    GpuScene loaded;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    loadMaterials(materials, loaded, textures);
+    REQUIRE(loaded.materials().size() == materials.size());
+
+    GpuScene edited;
+    edited.setBaseTextureDefaults(textures.getDefaultWhite(), textures.getDefaultMR(), textures.getDefaultNormal());
+    u32 unlit = 0;
+    for (u32 i = 0; i < materials.size(); ++i) {
+        CAPTURE(materials[i].dump());
+        const MaterialDescription& description = loaded.materialDescriptions()[i];
+        edited.addMaterial(toGPUMaterial(MaterialComponent{}));
+        REQUIRE(edited.setMaterialDescription(i, description));
+        GPUMaterial fromLoader = loaded.materials()[i];
+        const GPUMaterial& fromEdit = edited.materials()[i];
+        // The store assigns the extension group; the loader leaves 0 here, the other paths "no group".
+        fromLoader.extensionIndex = MATERIAL_EXTENSION_INVALID;
+        CHECK(std::memcmp(&fromLoader, &fromEdit, sizeof(GPUMaterial)) == 0);
+
+        // A component has no unlit field: an entity material never gets the flag.
+        GPUMaterial fromComponent = toGPUMaterial(componentOf(description.base, textures));
+        CHECK((fromComponent.flags & MATERIAL_FLAG_UNLIT) == 0u);
+        unlit += description.base.unlit ? 1u : 0u;
+        if (description.base.unlit) fromComponent.flags |= MATERIAL_FLAG_UNLIT;
+        CHECK(std::memcmp(&fromComponent, &fromEdit, sizeof(GPUMaterial)) == 0);
+    }
+    CHECK(unlit > 0);
+}
+
+TEST_CASE("rf.78.flag_table: the feature, thickness and transform bits of a stored record") {
+    GpuScene scene;
+    auto add = [&](const MaterialDescription& d) {
+        const u32 index = scene.addMaterial(GPUMaterial{}, MaterialDescription{}, {}, {});
+        REQUIRE(scene.setMaterialDescription(index, d));
+        return index;
+    };
+    std::vector<u32> expected;
+    auto row = [&](u32 flags, auto fill) {
+        MaterialDescription d;
+        fill(d);
+        expected.push_back(flags);
+        return add(d);
+    };
+    row(0x0u, [](MaterialDescription&) {});
+    row(0x100u, [](MaterialDescription& d) { d.specular = SpecularBlock{}; d.specular->specularFactor = 0.5f; });
+    row(0x200u, [](MaterialDescription& d) { d.clearcoat = ClearcoatBlock{1.0f}; });
+    const u32 sheen = row(0x400u, [](MaterialDescription& d) { d.sheen = SheenBlock{{0.5f, 0.5f, 0.5f}}; });
+    row(0x800u, [](MaterialDescription& d) { d.anisotropy = AnisotropyBlock{0.5f}; });
+    row(0x1000u, [](MaterialDescription& d) { d.iridescence = IridescenceBlock{1.0f}; });
+    row(0x2000u, [](MaterialDescription& d) { d.transmission = TransmissionBlock{1.0f}; });
+    row(0x6000u, [](MaterialDescription& d) { d.transmission = TransmissionBlock{1.0f}; d.volume = VolumeBlock{1.0f}; });
+    row(0x6020u, [](MaterialDescription& d) {
+        d.transmission = TransmissionBlock{1.0f};
+        d.volume = VolumeBlock{1.0f};
+        d.volume->thicknessSource = ThicknessSource::SceneDepth;
+    });
+    row(0x8000u, [](MaterialDescription& d) { d.subsurface = SubsurfaceBlock{}; d.subsurface->weight = 1.0f; });
+    auto perSlot = [](MaterialDescription& d) {
+        d.base.baseColorTexture.index = 0u;
+        d.base.baseColorTexture.transform = UvTransform{{0.0f, 0.0f}, 0.0f, {2.0f, 2.0f}};
+        d.base.emissiveTexture.index = 0u;
+        d.base.emissiveTexture.transform = UvTransform{{0.0f, 0.0f}, 0.5f, {1.0f, 1.0f}};
+    };
+    row(0x2u, perSlot);
+    const u32 layerWithTransform = row(0xAu, perSlot); // 0x8: it is a layer of the stack below
+    // A stack stores its own LAYERS bit plus what its layers blend (the sheen).
+    row(0x10400u, [&](MaterialDescription& d) {
+        d.layers.emplace();
+        d.layers->mask.index = 0u;
+        for (const u32 index : {sheen, layerWithTransform}) {
+            MaterialLayer layer;
+            layer.materialIndex = index;
+            d.layers->layers.push_back(layer);
+        }
+    });
+
+    ECS ecs;
+    SceneStore store;
+    store.sync(ecs, scene);
+    REQUIRE(store.materials().size() == expected.size());
+    for (u32 i = 0; i < expected.size(); ++i) {
+        CAPTURE(i);
+        CHECK(store.materials()[i].flags == expected[i]);
+    }
+    CHECK(store.verifyAgainstEcs(ecs, scene).empty());
+}
