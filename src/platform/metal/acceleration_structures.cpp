@@ -82,7 +82,7 @@ struct AccelerationStructures::Impl {
         u32 capacity = 0, rayCapacity = 0, instanceReadbackCapacity = 0, materialReadbackCapacity = 0;
         u32 raysUsed = 0, instancesUsed = 0, materialsUsed = 0, width = 0, height = 0, type = RT_PROBE_PRIMARY;
         u64 frame = 0, geometryRevision = 0;
-        bool recorded = false, accounted = false, check = false, secondary = false, trace = false;
+        bool recorded = false, accounted = false, check = false, secondary = false;
         std::shared_ptr<const std::vector<GPUVertex>> geometrySnapshot;
     };
     struct Blas {
@@ -119,7 +119,7 @@ struct AccelerationStructures::Impl {
     u64 maintenanceScratchCapacity = 0, sourceBlasBytes = 0;
     FrameParams frame{};
     u32 slots = 0, materialCount = 0, rayCount = 0, selectedProbe = RT_PROBE_PRIMARY;
-    bool enabled = false, trace = false, secondary = false, diagnostic = false;
+    bool enabled = false, secondary = false, diagnostic = false;
     bool debugView = false, sampled = false;
     bool wantTrace = false; // A debug view, probe or check: the product only builds the structures.
     u64 lastGraphSignature = ~u64{0};
@@ -212,7 +212,7 @@ struct AccelerationStructures::Impl {
         ledger = RtScene{METAL_FRAMES_IN_FLIGHT};
         proxy = {};
         cpuVertices = std::make_shared<std::vector<GPUVertex>>();
-        enabled = trace = secondary = diagnostic = false;
+        enabled = secondary = diagnostic = false;
         sourceBlasBytes = 0;
         textures = nullptr;
         ++graphVersion;
@@ -381,13 +381,11 @@ struct AccelerationStructures::Impl {
         const u64 fullPixels = u64(context.width()) * context.height();
         if (fullPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT ray capacity overflow");
         const u32 initialRays = wantTrace ? static_cast<u32>(wantFull ? fullPixels : std::min<u64>(512, fullPixels)) : 0;
-        trace = wantTrace;
         for (auto& f : frames) {
             reserveFrame(f, store.slotCapacity(), initialRays, initialRays, options.debugRt != 0,
                          static_cast<u32>(store.materials().size()));
             updateIft(f);
         }
-        trace = false;
         ++graphVersion;
     }
 
@@ -523,7 +521,7 @@ struct AccelerationStructures::Impl {
         GPURtCounters out{};
         if (!f.recorded || !f.counters || context.frameEvent()->signaledValue() <= f.frame) return out;
         out = *static_cast<const GPURtCounters*>(f.counters->contents());
-        if (f.trace) {
+        if (wantTrace) {
             const auto& c = *static_cast<const GPURtCounters*>(f.probeCounters->contents());
             out.rays = c.rays;
             out.hits = c.hits;
@@ -569,7 +567,7 @@ struct AccelerationStructures::Impl {
     }
 
     void updateIft(FrameSet& f) {
-        if (!trace) return;
+        if (!wantTrace) return;
         auto* pipeline = pipelines.compute(tracePipeline);
         if (!pipeline) throw std::runtime_error("RT trace pipeline unavailable after load");
         if (f.iftPipeline != pipeline) {
@@ -633,15 +631,14 @@ struct AccelerationStructures::Impl {
         // Keep the diagnostic graph/resources stable. --debug-rt N controls
         // CPU checking cadence; GPU snapshots are produced in every frame.
         diagnostic = options.debugRt > 0;
-        trace = wantTrace;
         selectedProbe = options.rtProbe != RtProbe::None ? probeType(options.rtProbe) : RT_PROBE_PRIMARY;
-        stats.probe = trace ? probeName(selectedProbe) : "none";
-        secondary = trace && selectedProbe != RT_PROBE_PRIMARY;
+        stats.probe = wantTrace ? probeName(selectedProbe) : "none";
+        secondary = wantTrace && selectedProbe != RT_PROBE_PRIMARY;
         sampled = diagnostic && !debugView && options.rtProbe == RtProbe::None && !options.visibility;
         const u64 pixels = u64(p.width) * p.height;
         const u64 allocationPixels = u64(std::max(p.width, p.allocationWidth)) * std::max(p.height, p.allocationHeight);
         if (allocationPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT image exceeds ray index range");
-        rayCount = trace ? static_cast<u32>(sampled ? std::min<u64>(512, pixels) : pixels) : 0;
+        rayCount = wantTrace ? static_cast<u32>(sampled ? std::min<u64>(512, pixels) : pixels) : 0;
         const u32 allocationRays = sampled ? std::min<u32>(512, static_cast<u32>(allocationPixels))
                                            : static_cast<u32>(allocationPixels);
         reserveFrame(f, slots, rayCount, allocationRays, diagnostic, materialCount);
@@ -679,7 +676,7 @@ struct AccelerationStructures::Impl {
         table->setAddress(f.params->gpuAddress(), 4);
         table->setAddress(f.counters->gpuAddress(), 5);
         updateIft(f);
-        if (trace) {
+        if (wantTrace) {
             bindRayTable(f, GeneratePrimary, f.primaryRays, f.primaryHits, f.primaryCounters);
             bindRayTable(f, TracePrimary, f.primaryRays, f.primaryHits, secondary ? f.primaryCounters : f.probeCounters);
             bindRayTable(f, GenerateSecondary, f.rays, f.hits, f.probeCounters);
@@ -689,7 +686,7 @@ struct AccelerationStructures::Impl {
         f.action = ledger.tlasAction(p.slot, slots, p.index, options.rtTlasRebuildEvery);
         f.frame = p.index; f.width = p.width; f.height = p.height;
         f.instancesUsed = slots; f.materialsUsed = materialCount; f.raysUsed = rayCount;
-        f.check = diagnostic; f.secondary = secondary; f.trace = trace;
+        f.check = diagnostic; f.secondary = secondary;
         f.type = selectedProbe; f.recorded = false; f.accounted = false;
         f.geometrySnapshot = diagnostic ? cpuVertices : nullptr;
         f.geometryRevision = geometryVersion;
@@ -699,7 +696,7 @@ struct AccelerationStructures::Impl {
         // parameters and frame counters are runtime data in per-slot buffers.
         u64 signature = 1469598103934665603ull;
         auto hash = [&](u64 v) { signature ^= v; signature *= 1099511628211ull; };
-        hash(trace); hash(secondary); hash(selectedProbe); hash(diagnostic); hash(!maintenance.empty()); hash(!vertexUpdates.empty());
+        hash(secondary); hash(selectedProbe); hash(diagnostic); hash(!maintenance.empty()); hash(!vertexUpdates.empty());
         hash(slots); hash(meshTable.size()); hash(f.rayCapacity); hash(materialCount);
         hash(maintenance.size()); hash(f.queried.size()); hash(vertexUpload ? vertexUpload.buffer->length() : 0);
         if (debugView) { hash(p.width); hash(p.height); }
@@ -870,7 +867,7 @@ struct AccelerationStructures::Impl {
         } else { snapshotRef = {}; materialSnapshotRef = {}; }
         primaryRaysRef = {}; primaryHitsRef = {}; raysRef = {}; hitsRef = {};
         primaryCounterRef = {}; probeCounterRef = {};
-        if (!trace) return;
+        if (!wantTrace) return;
         primaryRaysRef = graph.importBuffer("RT primary rays", {u64(f.rayCapacity) * sizeof(GPURtRay)}, ImportPerFrame | ImportOutput);
         primaryHitsRef = graph.importBuffer("RT primary hits", {u64(f.rayCapacity) * sizeof(GPURtHit)}, ImportPerFrame | ImportOutput);
         primaryCounterRef = graph.importBuffer("RT primary setup counters", {sizeof(GPURtCounters)}, ImportPerFrame | ImportOutput);
@@ -952,7 +949,7 @@ struct AccelerationStructures::Impl {
 
     rg::TextureRef addPresent(rg::RenderGraph& graph, rg::TextureRef target, rg::Format format) {
         using namespace rg;
-        if (!enabled || !trace || !debugView) return target;
+        if (!enabled || !debugView) return target;
         presentPipeline = requestPresent(format);
         graph.addPass("RT debug image", PassType::Compute,
             [&](PassBuilder& b) {
@@ -1010,7 +1007,7 @@ struct AccelerationStructures::Impl {
         if (queryRef.valid()) executor.bindBuffer(queryRef, f.querySizes);
         if (snapshotRef.valid()) executor.bindBuffer(snapshotRef, f.instanceReadback);
         if (materialSnapshotRef.valid()) executor.bindBuffer(materialSnapshotRef, f.materialReadback);
-        if (!trace) return;
+        if (!wantTrace) return;
         executor.bindBuffer(primaryRaysRef, f.primaryRays);
         executor.bindBuffer(primaryHitsRef, f.primaryHits);
         executor.bindBuffer(primaryCounterRef, f.primaryCounters);
@@ -1037,7 +1034,6 @@ rg::TextureRef AccelerationStructures::addDebugPresent(rg::RenderGraph& graph, r
 void AccelerationStructures::bindResources(MetalGraphExecutor& executor) { impl_->bind(executor); }
 u64 AccelerationStructures::version() const { return impl_->graphVersion; }
 bool AccelerationStructures::active() const { return impl_->enabled; }
-bool AccelerationStructures::hasTrace() const { return impl_->enabled && impl_->trace; }
 rg::AccelerationStructureRef AccelerationStructures::tlasRef() const { return impl_->tlas; }
 rg::BufferRef AccelerationStructures::geometryBufferRef() const { return impl_->vertexRef; }
 
@@ -1062,7 +1058,7 @@ void AccelerationStructures::declareTraceReads(rg::PassBuilder& b, rg::Stages st
 
 AccelerationStructures::Readback AccelerationStructures::readback(u32 slot) const {
     const auto& f = impl_->frames.at(slot);
-    if (!f.recorded || !f.check || !f.trace || impl_->context.frameEvent()->signaledValue() <= f.frame) return {};
+    if (!f.recorded || !f.check || impl_->context.frameEvent()->signaledValue() <= f.frame) return {};
     const auto* rays = static_cast<const GPURtRay*>((f.secondary ? f.rays : f.primaryRays)->contents());
     const auto* hits = static_cast<const GPURtHit*>((f.secondary ? f.hits : f.primaryHits)->contents());
     Readback out;

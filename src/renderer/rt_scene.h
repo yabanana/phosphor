@@ -18,7 +18,7 @@ struct RtWorkBudget {
 struct RtWork {
     u32 mesh = 0;
     RtWorkKind kind = RtWorkKind::Build;
-    u64 version = 0, vertexRevision = 0;
+    u64 version = 0;
 };
 struct RtBlasRecord {
     RtBlasState state = RtBlasState::Pending;

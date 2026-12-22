@@ -51,13 +51,13 @@ void RtScene::plan(const RtWorkBudget& budget, std::vector<RtWork>& out) const {
         const bool build = m.forceRebuild || !m.resourceID;
         const bool refit = !build && m.vertexRevision != m.requestedVertices;
         if (build && builds < budget.builds) {
-            out.push_back({i, RtWorkKind::Build, m.version, m.requestedVertices});
+            out.push_back({i, RtWorkKind::Build, m.version});
             ++builds;
         } else if (refit && refits < budget.refits) {
-            out.push_back({i, RtWorkKind::Refit, m.version, m.requestedVertices});
+            out.push_back({i, RtWorkKind::Refit, m.version});
             ++refits;
         } else if (!build && !refit && m.state == RtBlasState::CompactionQueued && compactions < budget.compactions) {
-            out.push_back({i, RtWorkKind::Compact, m.version, m.requestedVertices});
+            out.push_back({i, RtWorkKind::Compact, m.version});
             ++compactions;
         }
     }

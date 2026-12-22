@@ -319,7 +319,7 @@ The current task-by-task ledger is
 F12.1–F12.5 table. **The phase remains open and ROADMAP is unchanged.**
 
 DDGI/cache/ReSTIR/emissive/export are connected. F13 rough-reflection fallback
-reads the same directional cache at its reconstructed secondary SSR hit; this
+reads the same cache at its reconstructed secondary SSR hit; this
 is a real consumer, while its independent physical qualification remains a
 separate open item. Geometry epochs preserve learned probe offsets across
 radiometric changes; the corresponding source correction is integrated even

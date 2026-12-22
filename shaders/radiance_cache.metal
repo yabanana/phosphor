@@ -26,11 +26,8 @@ kernel void radiance_cache_update(constant GPUProbeGridParams& p [[buffer(0)]],
         for(uint step=0;step<min(p.cacheProbeLimit,p.cacheCapacity);++step) {
             uint lane=(start+step)%p.cacheCapacity;
             GPURadianceCacheEntry e=cache[lane];
-            // Reset clears the storage before insert; newly written lanes of
-            // this reset frame may still be compared and averaged.
-            bool current=e.state==1u && e.samples && e.generation==p.cacheGeneration &&
-                p.frameIndex-e.lastFrame<=p.cacheMaxAge;
-            if(!current) {if(stale==~0u) stale=lane;continue;}
+            // On a reset frame the lanes written just above are current: merge into them.
+            if(!giCacheCurrent(e,p)) {if(stale==~0u) stale=lane;continue;}
             if(giCacheSame(e,key)) {match=lane;break;}
             uint age=p.frameIndex-e.lastFrame;
             if(step==0u || age>oldest) {oldest=age;victim=lane;}
