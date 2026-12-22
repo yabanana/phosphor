@@ -189,7 +189,7 @@ bool Engine::prepareF16TransparentList() {
         mesh_->requestTransparentKernels(false);
         mesh_->retargetTransparentKernels(transparentListBits(facts), false); // F16 ticket 24
         if (transparentHeldEdits(facts) > 0u) mesh_->prewarmTransparentKernels(transparentGateBits(facts)); // F16 ticket 22: the kernels of the gate bits of a held edit (never swapped in); R7 residual: any held delta
-        if (mesh_->transparentAllocations() != before && measuring()) ++sceneSamples_.structureChanges;
+        if (mesh_->transparentAllocations() != before && measuring()) ++recorder_.scene.structureChanges;
         noteF16ActivationAllocations(allocationsBefore, false); // F16 ticket 22 (08 counted the structure change above)
     }
     return transparentListRuns(facts, options_.debugMeshlets); // F16 ticket 09b: 08's staging operand is deleted, the list runs on product frames
@@ -487,7 +487,7 @@ void Engine::noteF16BlendSync() {
     const u32 held = store_->heldEditCount(); // F16 R7 residual: a held route edit or placement is a held frame too
     transparency_->noteHeldFrame(held > 0u);
     if (held > 0u) {
-        frameFlags_ |= FrameHeldBlend;
+        recorder_.frameFlags |= FrameHeldBlend;
         markF16ActivationFrame();
     }
     f16Gate_.sync(f16HeldBefore_, held, f16AppliedBefore_, store_->heldAppliedCount()); // R7 residual review 7
@@ -518,7 +518,7 @@ void Engine::noteF16ActivationAllocations(u64 before, bool structureChange) {
     // listed with its whole-frame allocations (flushF16ActivationFrame); `structureChange` also counts a measured structure change.
     if (context_->memory().allocationCount() == before) return;
     markF16ActivationFrame();
-    if (structureChange && measuring()) ++sceneSamples_.structureChanges;
+    if (structureChange && measuring()) ++recorder_.scene.structureChanges;
 }
 
 void Engine::markF16ActivationFrame() {
@@ -549,9 +549,9 @@ void Engine::noteF16TransparencyFrame() {
     // like the toggle (fromBench == toBench, FrameBenchSwitch), so analyzeHitches covers the frames after it (the SWITCH line).
     const u64 version = transparency_->version();
     if (version != f16TransparencyVersion_ && measuring() && !pendingSwitch_ && f16Activated_) {
-        frameFlags_ |= FrameBenchSwitch;
+        recorder_.frameFlags |= FrameBenchSwitch;
         SwitchRecord apply;
-        apply.frame     = static_cast<u32>(samples_.size()); // the frame being produced
+        apply.frame     = recorder_.frameCount(); // the frame being produced
         apply.fromBench = static_cast<u32>(currentBench_);
         apply.toBench   = static_cast<u32>(currentBench_);
         pendingSwitch_  = apply; // completed after the frame (the load times stay 0)
@@ -623,7 +623,7 @@ void Engine::completeF16OverflowSkipHolds(u32 slot, bool overflowDrew) {
 }
 
 OverflowSkipReport Engine::overflowSkipNow() const {
-    return overflowSkipReport(overflowSkipCounters(), overflowSkipAtStart_, options_.debugMeshletsCorrupt == MeshletCorruption::Count,
+    return overflowSkipReport(overflowSkipCounters(), recorder_.start().overflowSkip, options_.debugMeshletsCorrupt == MeshletCorruption::Count,
                               options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE);
 }
 

@@ -61,6 +61,7 @@ add_library(phosphor_core STATIC
     src/core/worker_pool.cpp
     src/core/write_file.cpp
     src/diagnostics/bench_report.cpp
+    src/diagnostics/benchmark_recorder.cpp
     src/diagnostics/f16_report_state.cpp
     src/diagnostics/frame_stats.cpp
     src/diagnostics/frame_trace.cpp

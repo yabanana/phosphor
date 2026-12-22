@@ -2,11 +2,8 @@
 
 #include "core/launch_options.h"
 #include "core/types.h"
-#include "diagnostics/bench_report.h"
-#include "diagnostics/f16_report_state.h"
+#include "diagnostics/benchmark_recorder.h"
 #include "renderer/blend_gate.h"
-#include "diagnostics/frame_trace.h"
-#include "diagnostics/pass_timings.h"
 #include "diagnostics/tracy_gpu.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_timestamps.h"
@@ -321,8 +318,6 @@ private:
     std::vector<GPURtRay> rtCheckRays_;
     std::vector<GPURtHit> rtCheckHits_;
     std::vector<GPUVertex> rtDeformedVertices_;
-    std::vector<float> rtTlasTimes_, rtProbeTimes_, rtProbeNs_;
-    u64 rtProbeRays_ = 0, rtAlphaTests_ = 0, rtOpaqueAlphaTests_ = 0;
     std::array<GPURtCounters, 3> rtCounterSnapshots_{};
     std::array<u64, 3> rtCounterFrames_{~u64{0}, ~u64{0}, ~u64{0}};
     std::unique_ptr<VisibilityRenderer> visibility_;
@@ -410,13 +405,8 @@ private:
     // F16 section: decals members end
     std::unique_ptr<ScenarioPasses>      scenario_;    // --graph-scenario (OPT-1)
     std::unique_ptr<GpuCapture>          gpuCapture_;  // F4.3 (--gpu-capture*)
-    PassTimings                          passTimings_;
+    BenchmarkRecorder                    recorder_;
     TracyGpuZones                        tracyGpu_;
-    // F4.1 benchmark measurement: frame indices [first, last] of the measured
-    // frames; their timestamps are resolved METAL_FRAMES_IN_FLIGHT frames later.
-    u64                                  measureFirstFrame_ = ~0ull;
-    u64                                  measureLastFrame_  = ~0ull;
-    bool                                 passMeasureStarted_ = false;
     std::vector<std::string>             passNames_;    // per graph pass (PassTimings::configure)
     std::vector<std::string>             passShaders_;
     std::unique_ptr<DebugOverlays>       overlays_;    // F4.7 heatmaps
@@ -447,37 +437,15 @@ private:
     u64                      reacquireFulls_  = 0;   // whole-mirror uploads after an unacquired iteration (paced log, exit count)
     u32                      simulatedFrames_ = 0; // for --simulate-pressure
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
-    std::vector<FrameSample> samples_;
-    u64                      allocationsAtStart_ = 0;
-    u64 commandRebuildsAtStart_ = 0;
-    pipe::PipelineStats pipelineStatsAtStart_{}; // F15.2: pipeline counters when the measured frames start (report pipelines.measured)
-    std::array<OverflowSkipCounters, 3> overflowSkipAtStart_{}; // F16 R7 (closing review): per-owner overflow-skip counters at the same instant
     [[nodiscard]] std::array<OverflowSkipCounters, 3> overflowSkipCounters() const; // visibility, shadows, direct (zero for a missing owner)
     [[nodiscard]] OverflowSkipReport overflowSkipNow() const;
     // F16 R7 (second closing review, item 4): the owners' holds per frame slot, attributed once the slot's meshlet counters are read.
     void encodeF16OverflowSkipHolds(u32 slot);
     void completeF16OverflowSkipHolds(u32 slot, bool overflowDrew);
     OverflowSkipHoldLedger overflowSkipHolds_;
-    u64                      heapBlocksAtStart_  = 0;
-    u64                      heapBytesAtStart_   = 0;
     // CPU time spent blocked in beginFrame() (slot + drawable waits).
     std::chrono::steady_clock::duration frameWait_{};
     std::chrono::steady_clock::duration fixtureStartupThisFrame_{},fixtureStartupPreviousFrame_{};
-    // F5 (report schema 5): per measured frame CPU phases and scene samples.
-    struct SceneSamples {
-        std::vector<float> sim, sceneSync, prepare, ui, graph, submit;            // CPU ms
-        std::vector<float> uploadBytes, deltaRecords, cpuCommands;                 // per encoded frame
-        std::vector<float> visible, culledFrustum, culledDistance, culledSize, drawCommands; // GPU counters
-        u32 structureChanges = 0;
-        u32 queueOverflow    = 0;
-        u32 unacquiredFrames  = 0; // F16 closure (OIT5, fourth review item 3): measured iterations without a drawable
-        u32 forcedFullUploads = 0; // ... and the whole-mirror uploads they forced (not structure changes: fifth review item 3)
-        // Sixth review item 5: every frame whose scene upload took the whole-mirror staging route, with its reasons (reserved:
-        // never allocates while measuring).
-        std::vector<SceneReport::FullUploadFrame> fullUploadFrames;
-        void reserve(u32 frames);
-    } sceneSamples_;
-    F16MemorySamples f16Memory_; // F16 ticket 03 (report schema 13 `memory`): GpuMemory per category over the measured frames
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot
     std::array<bool, 3> slotReflectionRecorded_{}; // producer recorded in this submitted slot
     std::array<bool, 3> slotMeasured_{};                // ... and whether it was a measured frame
@@ -502,12 +470,6 @@ private:
     u32 shaderGeneration_ = ~u32{0};
     HiZHistory &history() { return histories_[currentView_]; }
     const HiZHistory &history() const { return histories_[currentView_]; }
-    struct MeshletSamples {
-        std::vector<float> candidates, drawnA, frustum, cone, historyRejected, drawnB, occludedB, primitives, emitted, sizeCulled;
-        u32 overflowFrames = 0;
-        u32 historyResets  = 0;
-        void reserve(u32 frames);
-    } meshletSamples_;
     GPUMeshletCounters lastMeshletCounters_{};
     u32  meshletChecks_   = 0;
     u32  meshletFailures_ = 0;
@@ -516,8 +478,6 @@ private:
     bool checkMeshlets(u32 slot);
 
     // F3 hitch measurement: per-frame records and bench-switch phases.
-    FrameTrace                  trace_;
-    u32                         frameFlags_ = 0;        // FrameFlags of the frame being produced
     float                       graphCompileMs_ = 0.0f; // F16.46 (6.38c.d1): buildFrameGraph time of the frame being produced
     std::optional<SwitchRecord> pendingSwitch_;         // completed after the switch frame
     u32                         requestsBeforeFrame_ = 0;

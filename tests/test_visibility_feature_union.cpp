@@ -1383,7 +1383,7 @@ TEST_CASE("F16 R7 closing review 2: the overflow-skip verdict of a forced-overfl
     const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
     REQUIRE_FALSE(engine.empty());
     CHECK(countOf(engine, "visibility_&&overflowSkipActive?formatOverflowSkipSuffix(overflowSkip).c_str():\"\");") == 1u);
-    CHECK(countOf(engine, "pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();") == 1u);
+    CHECK(countOf(engine, ".overflowSkip=overflowSkipCounters(),") == 1u);
     CHECK(countOf(engine, "if(visibility_)report.overflowSkipJson=overflowSkipJson(overflowSkipNow());") == 1u);
 }
 
