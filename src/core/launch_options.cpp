@@ -17,7 +17,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <string_view>
 
 namespace phosphor {
@@ -198,6 +197,184 @@ constexpr Words<u32, 9> kDecalCorruptions{{{"mask", DECAL_CORRUPT_MASK}, {"after
     {"normal-lerp", DECAL_CORRUPT_NORMAL_LERP}, {"emission-guide", DECAL_CORRUPT_EMISSION_GUIDE}, {"order", DECAL_CORRUPT_ORDER},
     {"attach", DECAL_CORRUPT_ATTACH}, {"stale", DECAL_CORRUPT_STALE}}};
 
+Read storeBench(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
+    const auto bench = readU32(value);
+    if (!bench) return Read::NotInteger;
+    if (*bench < 1 || *bench > static_cast<u32>(benchCount)) {
+        refusal = "--bench: expected 1.." + std::to_string(benchCount);
+        return Read::Rejected;
+    }
+    out.bench = static_cast<int>(*bench) - 1;
+    return Read::Ok;
+}
+
+// The benches --switch-every visits, in order and cyclically, 1-based like --bench.
+Read storeSwitchSequence(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
+    out.switchSequence.clear();
+    size_t begin = 0;
+    while (begin <= value.size()) {
+        size_t end = value.find(',', begin);
+        if (end == std::string_view::npos) end = value.size();
+        const auto bench = readU32(value.substr(begin, end - begin));
+        if (!bench || *bench < 1 || *bench > static_cast<u32>(benchCount)) {
+            refusal = "--switch-sequence: expected a comma list of benches 1.." + std::to_string(benchCount);
+            return Read::Rejected;
+        }
+        out.switchSequence.push_back(*bench - 1);
+        begin = end + 1;
+    }
+    return Read::Ok;
+}
+
+Read storeMaterialModule(LaunchOptions& out, std::string_view value, int, std::string&) {
+    if (value != "exact" && value != "fast" && value != "exact-all") return Read::Rejected;
+    out.debugMaterialModuleFast = value == "fast";
+    out.debugMaterialModuleAll  = value == "exact-all";
+    return Read::Ok;
+}
+
+Read storeOverlay(LaunchOptions& out, std::string_view value, int, std::string&) {
+    for (const OverlayMode mode : {OverlayMode::None, OverlayMode::Overdraw, OverlayMode::LightCount, OverlayMode::TileCost,
+                                   OverlayMode::Timings}) {
+        if (value == overlayName(mode)) {
+            out.overlay = mode;
+            return Read::Ok;
+        }
+    }
+    return Read::Rejected;
+}
+
+Read storeScenarioSize(LaunchOptions& out, std::string_view value, int, std::string&) {
+    const size_t x      = value.find('x');
+    const auto   width  = x == std::string_view::npos ? std::nullopt : readU32(value.substr(0, x));
+    const auto   height = width ? readU32(value.substr(x + 1)) : std::nullopt;
+    if (!width || !height || *width < 64 || *height < 64 || *width > 16384 || *height > 16384) return Read::Rejected;
+    out.scenarioWidth  = *width;
+    out.scenarioHeight = *height;
+    return Read::Ok;
+}
+
+Read storeScenarioWork(LaunchOptions& out, std::string_view value, int, std::string&) {
+    const auto work = readFloat(value);
+    if (!work || !(*work > 0.0f) || *work > 64.0f) return Read::Rejected;
+    out.scenarioWork = *work;
+    return Read::Ok;
+}
+
+Read storeCaptureOver(LaunchOptions& out, std::string_view value, int, std::string&) {
+    const std::string text(value);
+    char*             end = nullptr;
+    const float       ms  = std::strtof(text.c_str(), &end);
+    if (text.empty() || end != text.c_str() + text.size() || !(ms > 0.0f)) return Read::Rejected;
+    out.gpuCaptureOverMs = ms;
+    out.gpuCapture       = true;
+    return Read::Ok;
+}
+
+Read storeReferenceScale(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
+    const Read read = count<&LaunchOptions::referenceScale>(out, value, benchCount, refusal);
+    const u32  n    = out.referenceScale;
+    if (read != Read::Ok) return read;
+    return n == 1 || n == 2 || n == 4 || n == 8 ? Read::Ok : Read::Rejected;
+}
+
+Read storeTransmittanceDivisor(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
+    const Read read = count<&LaunchOptions::shadowTransmittanceDivisor>(out, value, benchCount, refusal);
+    const u32  n    = out.shadowTransmittanceDivisor;
+    if (read != Read::Ok) return read;
+    return n == 1 || n == 2 || n == 4 ? Read::Ok : Read::Rejected;
+}
+
+Read storeGiAnchor(LaunchOptions& out, std::string_view value, int, std::string&) {
+    const std::string text(value);
+    const char*       next = text.c_str();
+    for (u32 i = 0; i < 3; ++i) {
+        char* end       = nullptr;
+        out.giAnchor[i] = std::strtof(next, &end);
+        if (end == next || !std::isfinite(out.giAnchor[i]) || (i < 2 ? *end != ',' : *end != 0)) return Read::Rejected;
+        next = end + 1;
+    }
+    out.giProbeAnchor = true;
+    return Read::Ok;
+}
+
+Read storeGiGrid(LaunchOptions& out, std::string_view value, int, std::string&) {
+    size_t start = 0;
+    for (u32 i = 0; i < 3; ++i) {
+        const size_t end  = value.find('x', start);
+        const auto   size = readU32(value.substr(start, end == std::string_view::npos ? value.size() - start : end - start));
+        if (size) out.giGrid[i] = *size;
+        const bool separated = i < 2 ? end != std::string_view::npos : end == std::string_view::npos;
+        if (!size || *size < 2 || *size > 32 || !separated) return Read::Rejected;
+        start = end + 1;
+    }
+    return Read::Ok;
+}
+
+Read storeFogGrid(LaunchOptions& out, std::string_view value, int, std::string&) {
+    unsigned x = 0, y = 0, z = 0;
+    char     a = 0, b = 0, tail = 0;
+    if (std::sscanf(std::string(value).c_str(), "%u%c%u%c%u%c", &x, &a, &y, &b, &z, &tail) != 5 || a != 'x' || b != 'x' ||
+        x < 2 || y < 2 || z < 2 || x > 256 || y > 256 || z > 128)
+        return Read::Rejected;
+    out.fogGrid[0] = x;
+    out.fogGrid[1] = y;
+    out.fogGrid[2] = z;
+    return Read::Ok;
+}
+
+Read storeResolution(LaunchOptions& out, std::string_view value, int, std::string&) {
+    const size_t x      = value.find('x');
+    const auto   width  = x == std::string_view::npos ? std::nullopt : readU32(value.substr(0, x));
+    const auto   height = width ? readU32(value.substr(x + 1)) : std::nullopt;
+    if (width) out.resolutionWidth = *width;
+    if (height) out.resolutionHeight = *height;
+    if (!width || !height || *width < 64 || *height < 64 || *width > 8192 || *height > 8192) return Read::Rejected;
+    return Read::Ok;
+}
+
+// The light rig of the Khronos corpus run: camera yaw and pitch in degrees around the model bounds.
+Read storeCorpusRig(LaunchOptions& out, std::string_view value, int, std::string& refusal) {
+    const size_t      comma = value.find(',');
+    const std::string text(value);
+    char*             end = nullptr;
+    const float       yaw = std::strtof(text.c_str(), &end);
+    if (comma == std::string_view::npos || end != text.c_str() + comma) return Read::Rejected;
+    const float pitch = std::strtof(text.c_str() + comma + 1, &end);
+    if (*end != 0 || !std::isfinite(yaw) || !std::isfinite(pitch) || std::abs(yaw) > 360 || std::abs(pitch) > 85) {
+        refusal = "--corpus-rig: expected YAW,PITCH with |yaw| <= 360 and |pitch| <= 85 degrees";
+        return Read::Rejected;
+    }
+    out.corpusRig   = true;
+    out.corpusYaw   = yaw;
+    out.corpusPitch = pitch;
+    return Read::Ok;
+}
+
+// The ids of LaunchOptions::captureLinearSignal; the ones above 12 are named by f16CaptureSignalId.
+constexpr Words<u32, 13> kCaptureSignalWords{{{"hdr", 0}, {"indirect-diffuse", 1}, {"direct", 2}, {"shadow", 3}, {"shadow-position", 4},
+    {"shadow-normal", 5}, {"specular", 6}, {"ao", 7}, {"indirect-diffuse-filtered", 8}, {"ao-filtered", 9},
+    {"specular-filtered", 10}, {"cloud-transmittance", 11}, {"reactive", 12}}};
+
+Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
+    if (const auto id = f16CaptureSignalId(value)) {
+        out.captureLinearSignal = *id;
+        return Read::Ok;
+    }
+    return choice<&LaunchOptions::captureLinearSignal, kCaptureSignalWords>(out, value, benchCount, refusal);
+}
+
+bool materialScenarioExists(std::string_view name) {
+    return MaterialValidation::validScenario(name) || TransmissionValidation::validScenario(name) ||
+           isTransparencyBenchScenario(name) || isParticleBenchScenario(name) || isDecalBenchScenario(name) ||
+           TransmissiveShadowValidation::validScenario(name) || GlassReceiverValidation::validScenario(name) ||
+           ChessFixture::validScenario(name) || TerrainFixture::validScenario(name);
+}
+
+bool denoisedFixtureExists(std::string_view name) {
+    return name == "constant" || name == "impulse" || name == "channels" || name == "lifecycle" || name == "wide-hdr";
+}
+
 Read storeOitOrder(LaunchOptions& out, std::string_view value, int, std::string& refusal) {
     if (value == "forward") {
         out.debugOitOrder = OitOrder{OitOrderKind::Forward, 0};
@@ -224,6 +401,7 @@ Read storeImageblock(LaunchOptions& out, std::string_view value, int benchCount,
 }
 
 constexpr Option kOptions[] = {
+    {"--bench", "N", storeBench},
     {"--frames", "N", count<&LaunchOptions::frames>},
     {"--warmup", "N", count<&LaunchOptions::warmup>},
     {"--no-vsync", "", flag<&LaunchOptions::vsync, false>},
@@ -235,11 +413,18 @@ constexpr Option kOptions[] = {
     {"--memory-stress", "N", count<&LaunchOptions::memoryStress>},
     {"--simulate-pressure", "", flag<&LaunchOptions::simulatePressure>},
     {"--switch-every", "N", count<&LaunchOptions::switchEvery>},
+    {"--switch-sequence", "A,B,..", storeSwitchSequence, {}, Reply::Quoted},
     {"--resize-every", "N", count<&LaunchOptions::resizeEvery>},
+    {"--capture", "FILE", text<&LaunchOptions::capturePath>},
+    {"--report", "FILE", text<&LaunchOptions::reportPath>},
+    {"--report-frames", "FILE", text<&LaunchOptions::reportFramesPath>},
+    {"--dump-graph", "FILE", text<&LaunchOptions::dumpGraphPath>},
     {"--debug-split-encoding", "", flag<&LaunchOptions::debugSplitEncoding>},
     {"--debug-async-compute", "", flag<&LaunchOptions::debugAsyncCompute>},
+    {"--pipeline-archive", "FILE", text<&LaunchOptions::pipelineArchivePath>},
     {"--no-pipeline-archive", "", flag<&LaunchOptions::noPipelineArchive>},
     {"--debug-shader-log", "", also<&LaunchOptions::noPipelineArchive, flag<&LaunchOptions::debugShaderLog>>},
+    {"--harvest-pipelines", "FILE", text<&LaunchOptions::harvestPipelinesPath>},
     {"--pipeline-sync", "", flag<&LaunchOptions::pipelineSync>},
     {"--compile-qos", "utility|interactive", choice<&LaunchOptions::compileQosInteractive, kCompileQos>,
      "--compile-qos: expected utility or interactive", Reply::Quoted},
@@ -248,6 +433,8 @@ constexpr Option kOptions[] = {
     {"--force-variant", "N", count<&LaunchOptions::forceVariant>},
     {"--debug-flexible-pipelines", "", flag<&LaunchOptions::debugFlexiblePipelines>},
     {"--debug-pipeline-fallback", "", flag<&LaunchOptions::debugPipelineFallback>},
+    {"--debug-material-module", "exact|fast|exact-all", storeMaterialModule,
+     "--debug-material-module: expected exact, fast or exact-all", Reply::Quoted},
     {"--debug-pipeline-xpc-fail", "N", count<&LaunchOptions::debugPipelineXpcFail>},
     {"--debug-pipeline-delay", "N", count<&LaunchOptions::debugPipelineDelay>},
     {"--debug-pipeline-delay-scope", "blend|union", choice<&LaunchOptions::debugPipelineDelayUnion, kDelayScopes>,
@@ -255,18 +442,28 @@ constexpr Option kOptions[] = {
     {"--debug-blend-gate-lag", "N", count<&LaunchOptions::debugBlendGateLag>},
     {"--debug-route-depth-unheld", "", flag<&LaunchOptions::debugRouteDepthUnheld>},
     {"--debug-compile-storm", "", flag<&LaunchOptions::debugCompileStorm>},
+    {"--frame-trace", "FILE", text<&LaunchOptions::frameTracePath>},
+    {"--shader-dir", "DIR", text<&LaunchOptions::shaderDir>},
+    {"--debug-hot-reload", "FILE", text<&LaunchOptions::debugHotReloadPath>},
     {"--no-gpu-timing", "", flag<&LaunchOptions::gpuTiming, false>},
     {"--gpu-timing-unfused", "", flag<&LaunchOptions::gpuTimingUnfused>},
     {"--gpu-timing-serial", "", flag<&LaunchOptions::gpuTimingSerial>},
     {"--debug-gpu-cost", "N", count<&LaunchOptions::debugGpuCost>},
     {"--gpu-capture", "", flag<&LaunchOptions::gpuCapture>},
     {"--gpu-capture-frame", "N", also<&LaunchOptions::gpuCapture, count<&LaunchOptions::gpuCaptureFrame>>},
+    {"--gpu-capture-over", "MS", storeCaptureOver, "--gpu-capture-over: expected a positive number of ms", Reply::Quoted},
+    {"--gpu-capture-dir", "DIR", text<&LaunchOptions::gpuCaptureDir>},
     {"--gpu-capture-max", "N", count<&LaunchOptions::gpuCaptureMax>},
+    {"--overlay", "none|overdraw|lights|tilecost|timings", storeOverlay,
+     "--overlay: expected none, overdraw, lights, tilecost or timings", Reply::Quoted},
     {"--graph-scenario", "N", count<&LaunchOptions::graphScenario>},
+    {"--graph-scenario-size", "WxH", storeScenarioSize, "--graph-scenario-size: expected WxH (64..16384)", Reply::Quoted},
+    {"--graph-scenario-work", "F", storeScenarioWork, "--graph-scenario-work: expected a factor in (0, 64]", Reply::Quoted},
     {"--graph-scenario-wide", "", flag<&LaunchOptions::scenarioWide>},
     {"--graph-scenario-no-async", "", flag<&LaunchOptions::scenarioAsync, false>},
     {"--graph-opt", "off|greedy|plan", choice<&LaunchOptions::graphOpt, kGraphOpt>, "--graph-opt: expected off, greedy or plan",
      Reply::Quoted},
+    {"--graph-plan", "FILE", text<&LaunchOptions::graphPlanPath>},
     {"--gpu-driven", "off|on", choice<&LaunchOptions::gpuDriven, kGpuDriven>, "--gpu-driven: expected off or on", Reply::Quoted},
     {"--instances", "N", count<&LaunchOptions::sceneInstances, 1, 16777216>, "--instances: expected 1..16777216"},
     {"--scene-meshes", "N", count<&LaunchOptions::sceneMeshes, 1, 1024>, "--scene-meshes: expected 1..1024"},
@@ -377,6 +574,8 @@ constexpr Option kOptions[] = {
      Reply::Always},
     {"--reflection-samples", "N", count<&LaunchOptions::reflectionSamples, 1, 8>, "--reflection-samples: expected 1..8",
      Reply::Always},
+    {"--reflection-probe", "FILE", path<&LaunchOptions::reflectionProbePath>, "--reflection-probe: expected cooked path",
+     Reply::Always},
     {"--reflection-capture-probe", "", flag<&LaunchOptions::reflectionCaptureProbe>},
     {"--shadows", "off|csm|rt", choice<&LaunchOptions::shadows, kShadowModes>, "--shadows: expected off, csm or rt"},
     {"--contact-shadows", "off|on", choice<&LaunchOptions::contactShadows, kOnOff>, "--contact-shadows: expected off or on"},
@@ -391,19 +590,35 @@ constexpr Option kOptions[] = {
     {"--lighting-preset", "full|reduced", choice<&LaunchOptions::reducedLighting, kLightingPresets>,
      "--lighting-preset: expected full or reduced"},
     {"--shadow-map-size", "N", count<&LaunchOptions::shadowMapResolution>},
+    {"--shadow-transmittance-divisor", "N", storeTransmittanceDivisor, "--shadow-transmittance-divisor: expected 1, 2 or 4"},
     {"--lighting-seed", "N", count<&LaunchOptions::lightingSeed>},
     {"--lighting-candidates", "N", count<&LaunchOptions::lightingCandidates>},
     {"--lighting-spatial-samples", "N", count<&LaunchOptions::lightingSpatialSamples>},
+    {"--gi-probe-anchor", "X,Y,Z", storeGiAnchor, "--gi-probe-anchor: expected finite X,Y,Z"},
     {"--gi-spacing", "M", real<&LaunchOptions::giSpacing, [](float v) { return v > 0; }>, "--gi-spacing: expected metres >0",
      Reply::Always},
+    {"--gi-grid", "XxYxZ", storeGiGrid, "--gi-grid: expected 2..32 x 2..32 x 2..32"},
     {"--gi-rays", "N", count<&LaunchOptions::giRays>},
+    {"--reflection-scene", "NAME",
+     known<&LaunchOptions::reflectionScene, [](std::string_view name) { return ReflectionValidation::validScenario(name); }>,
+     "--reflection-scene: unknown scenario"},
+    {"--material-scenario", "NAME", known<&LaunchOptions::materialScene, materialScenarioExists>,
+     "--material-scenario: unknown scenario"},
     {"--transmission-motion", "", flag<&LaunchOptions::transmissionMotion>},
     {"--resolve-features", "union|all", choice<&LaunchOptions::resolveFeaturesAll, kResolveFeatures>,
      "--resolve-features: expected union or all"},
     {"--debug-class-drop-lobes", "MASK", count<&LaunchOptions::debugClassDropLobes, 0, 0x1FF>,
      "--debug-class-drop-lobes: expected a lobe mask up to 511"},
     {"--debug-class-budget", "N", count<&LaunchOptions::debugClassBudget, 1, 16>, "--debug-class-budget: expected 1..16"},
+    {"--export-class-manifest", "FILE", text<&LaunchOptions::exportClassManifest>},
     {"--material-toggle-every", "N", count<&LaunchOptions::materialToggleEvery>},
+    {"--lighting-scene", "NAME",
+     known<&LaunchOptions::lightingScene, [](std::string_view name) { return LightingValidation::validScenario(name); }>,
+     "--lighting-scene: unknown analytic scenario"},
+    {"--denoised-fixture", "NAME", known<&LaunchOptions::denoisedFixture, denoisedFixtureExists>,
+     "--denoised-fixture: expected constant, impulse, channels, lifecycle or wide-hdr"},
+    {"--denoised-fixture-output", "DIR", path<&LaunchOptions::denoisedFixtureOutput>,
+     "--denoised-fixture-output: expected output directory", Reply::Always},
     {"--denoised-fixture-prewarm-ms", "MS", count<&LaunchOptions::denoisedFixturePrewarmMs, 1, 120000>,
      "--denoised-fixture-prewarm-ms: expected 1..120000", Reply::Always},
     {"--denoised-fixture-pre-exposed", "", flag<&LaunchOptions::denoisedFixturePreExposed>},
@@ -426,6 +641,7 @@ constexpr Option kOptions[] = {
     {"--fog-history", "on|off", choice<&LaunchOptions::fogHistory, kOnOff>, "--fog-history: expected on or off"},
     {"--fog-local-samples", "N", count<&LaunchOptions::fogLocalSamples, 1, 16>, "--fog-local-samples: expected 1..16",
      Reply::Always},
+    {"--fog-grid", "XxYxZ", storeFogGrid, "--fog-grid: expected XxYxZ with X,Y in 2..256 and Z in 2..128"},
     {"--camera-climb", "V", real<&LaunchOptions::cameraClimb, [](float v) { return std::abs(v) <= 10000; }>,
      "--camera-climb: m/s in [-10000,10000]", Reply::Always},
     {"--camera-pitch", "DEG", real<&LaunchOptions::cameraPitch, [](float v) { return std::abs(v) <= 85; }>,
@@ -434,22 +650,32 @@ constexpr Option kOptions[] = {
      "--camera-yaw-rate: degrees per second in [-720,720]", Reply::Always},
     {"--camera-aim-sun", "DEG", real<&LaunchOptions::cameraAimSun, [](float v) { return std::abs(v) <= 60; }>,
      "--camera-aim-sun: pitch offset degrees in [-60,60]", Reply::Always},
+    {"--volume-oracle", "DIR", path<&LaunchOptions::volumeOracle>, "--volume-oracle: expected output directory", Reply::Always},
     {"--debug-volume-corrupt", "units|history|light|lut|moon|stale-fog|cloud-edge",
      choice<&LaunchOptions::debugVolumeCorrupt, kVolumeCorruptions>,
      "--debug-volume-corrupt: expected units, history, light, lut, moon, stale-fog or cloud-edge"},
     {"--debug-reflection-corrupt", "history|motion|normal",
      choice<&LaunchOptions::debugReflectionCorrupt, kReflectionCorruptions>,
      "--debug-reflection-corrupt: expected history, motion or normal"},
+    {"--capture-linear", "FILE", path<&LaunchOptions::captureLinear>, "--capture-linear: expected path", Reply::Always},
+    {"--capture-linear-sequence", "FILE", path<&LaunchOptions::captureLinearSequence>,
+     "--capture-linear-sequence: expected path", Reply::Always},
+    {"--capture-linear-signal", "NAME", storeCaptureSignal,
+     "--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, cloud-transmittance, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal"},
     {"--export-reference-frame", "N", count<&LaunchOptions::exportReferenceFrame>},
     {"--capture-linear-frame", "N", count<&LaunchOptions::captureLinearFrame>},
     {"--capture-linear-accumulate", "N", count<&LaunchOptions::captureLinearAccumulate, 1>,
      "--capture-linear-accumulate: expected a positive frame count"},
+    {"--export-reference", "DIR", path<&LaunchOptions::exportReference>, "--export-reference: expected output directory",
+     Reply::Always},
     {"--debug-lighting", "N", count<&LaunchOptions::debugLighting>},
     {"--debug-lobe-guide", "N", count<&LaunchOptions::debugLobeGuide>},
     {"--debug-transmission-both-branches", "", flag<&LaunchOptions::debugTransmissionBothBranches>},
     {"--debug-lobe-guide-corrupt", "", flag<&LaunchOptions::debugLobeGuideCorrupt>},
     {"--debug-lobe-guide-no-rog", "", flag<&LaunchOptions::debugLobeGuideNoRog>},
     {"--debug-lobe-guide-delay", "", flag<&LaunchOptions::debugLobeGuideDelay>},
+    {"--debug-lobe-guide-dump", "FILE", path<&LaunchOptions::debugLobeGuideDump>,
+     "--debug-lobe-guide-dump: expected a file path", Reply::Always},
     {"--debug-gi-no-visibility", "", flag<&LaunchOptions::debugGiNoVisibility>},
     {"--debug-transmittance-inject", "", flag<&LaunchOptions::debugTransmittanceInject>},
     {"--debug-transmittance-dedup", "on|off", choice<&LaunchOptions::debugTransmittanceDedup, kOnOff>,
@@ -468,6 +694,12 @@ constexpr Option kOptions[] = {
      "--debug-lighting-corrupt: expected bias, caster, history, cache, pdf, light or overflow"},
     {"--rt-tlas-rebuild-every", "N", count<&LaunchOptions::rtTlasRebuildEvery>},
     {"--rt-proxy", "off|manifest", choice<&LaunchOptions::rtProxyManifest, kRtProxies>, "--rt-proxy: expected off or manifest"},
+    {"--rt-proxy-manifest", "FILE", path<&LaunchOptions::rtProxyManifestPath>,
+     "--rt-proxy-manifest requires a non-empty file path"},
+    {"--material-overrides", "FILE", path<&LaunchOptions::materialOverridesPath>,
+     "--material-overrides requires a non-empty file path"},
+    {"--terrain-textures", "DIR", path<&LaunchOptions::terrainTexturesPath>, "--terrain-textures requires a directory"},
+    {"--corpus-rig", "YAW,PITCH", storeCorpusRig, "--corpus-rig: expected YAW,PITCH in degrees"},
     {"--debug-rt", "N", count<&LaunchOptions::debugRt>},
     {"--debug-rt-proxy-transition", "mask|emissive|reassign|full-upload",
      choice<&LaunchOptions::debugRtProxyTransition, kProxyTransitions>,
@@ -486,6 +718,7 @@ constexpr Option kOptions[] = {
      "--meshlet-max-vertices: expected 3..128 (mesh shader output limit)"},
     {"--meshlet-max-triangles", "N", count<&LaunchOptions::meshletMaxTriangles, 1, 128>,
      "--meshlet-max-triangles: expected 1..128 (mesh shader output limit)"},
+    {"--capture-sequence", "DIR", text<&LaunchOptions::captureSequence>},
     {"--capture-every", "N", count<&LaunchOptions::captureEvery, 1>, "--capture-every must be positive"},
     {"--temporal-script", "", flag<&LaunchOptions::temporalScript>},
     {"--exposure-script", "", flag<&LaunchOptions::exposureScript>},
@@ -515,6 +748,7 @@ constexpr Option kOptions[] = {
     {"--auto-exposure", "", posting<flag<&LaunchOptions::autoExposure>>},
     {"--tonemap", "aces|agx|custom", posting<choice<&LaunchOptions::tonemap, kTonemaps>>,
      "--tonemap: expected aces, agx or custom"},
+    {"--reference-scale", "N", posting<storeReferenceScale>, "--reference-scale: expected 1, 2, 4 or 8"},
     {"--settled-reference", "N", count<&LaunchOptions::settledReference, 16, 64>, "--settled-reference: expected 16..64 samples"},
     {"--metalfx-mode", "isolated|direct", choice<&LaunchOptions::isolatedMetalFX, kMetalfxModes>,
      "--metalfx-mode must be isolated or direct"},
@@ -539,6 +773,8 @@ constexpr Option kOptions[] = {
     {"--render-path", "forward|visibility", choice<&LaunchOptions::visibility, kRenderPaths>,
      "--render-path: expected forward or visibility"},
     {"--material-binning", "on|off", choice<&LaunchOptions::materialBinning, kOnOff>, "--material-binning: expected on or off"},
+    {"--scene", "FILE", text<&LaunchOptions::scenePath>},
+    {"--resolution", "WxH", storeResolution, "--resolution: expected WxH in pixels (64..8192)", Reply::Quoted},
     {"--culling-script", "", flag<&LaunchOptions::cullingScript>},
     {"--meshlet-min-pixels", "P", real<&LaunchOptions::meshletMinPixels, [](float v) { return v >= 0; }>,
      "--meshlet-min-pixels: expected a size >= 0 (0 = off)"},
@@ -552,6 +788,8 @@ constexpr Option kOptions[] = {
     {"--graph-no-alias", "", flag<&LaunchOptions::graphNoAlias>},
     {"--graph-remat-cost", "N", count<&LaunchOptions::graphRematCost>},
     {"--graph-scenario-views", "N", count<&LaunchOptions::scenarioViews, 1, 6>, "--graph-scenario-views: expected 1..6"},
+    {"--graph-remat", "LIST", names<&LaunchOptions::graphRemat>},
+    {"--graph-order", "LIST", names<&LaunchOptions::graphOrder>},
     {"--transparency", "on|off", choice<&LaunchOptions::transparency, kOnOff>, "--transparency: expected on or off",
      Reply::Quoted},
     {"--transmission", "rt|probes|raster|auto", choice<&LaunchOptions::transmission, kTransmissions>,
@@ -604,7 +842,7 @@ static_assert([] {
 
 // The options that mean nothing without --rt on.
 constexpr std::array<std::string_view, 7> kRtSettings{
-    "--rt-tlas-rebuild-every", "--rt-proxy-manifest", "--debug-rt", "--debug-rt-proxy-transition", 
+    "--rt-tlas-rebuild-every", "--rt-proxy-manifest", "--debug-rt", "--debug-rt-proxy-transition",
     "--debug-rt-deform", "--debug-rt-corrupt", "--rt-probe"};
 
 const Option* findOption(std::string_view name) {
@@ -627,324 +865,29 @@ std::string refusalText(const Option& option, Read read, std::string_view value,
 bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                         LaunchOptions& out, std::string& error) {
     out = LaunchOptions{};
-    bool rtSettingsSpecified = false,fixturePrewarmSpecified=false;
+    bool rtSettingsSpecified = false, fixturePrewarmSpecified = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (!arg.starts_with("--")) continue;
-
-        if (const Option* option = findOption(arg)) {
-            std::string_view value;
-            std::string      refusal(option->refusal);
-            Read             read = Read::Ok;
-            if (!option->value.empty()) {
-                if (i + 1 < argc) value = argv[++i];
-                else read = Read::Missing;
-            }
-            if (read == Read::Ok) read = option->store(out, value, benchCount, refusal);
-            if (read != Read::Ok) {
-                error = refusalText(*option, read, value, std::move(refusal));
-                return false;
-            }
-            rtSettingsSpecified |= std::ranges::find(kRtSettings, arg) != kRtSettings.end();
-            fixturePrewarmSpecified |= arg == "--denoised-fixture-prewarm-ms";
-            continue;
-        }
-
-        const bool hasValue = i + 1 < argc;
-        auto needValue = [&]() -> std::optional<std::string_view> {
-            if (!hasValue) {
-                error = std::string(arg) + " requires a value";
-                return std::nullopt;
-            }
-            return std::string_view(argv[++i]);
-        };
-        auto needCount = [&](u32& target) {
-            const auto value = needValue();
-            if (!value) return false;
-            const auto number = readU32(*value);
-            if (!number) {
-                error = std::string(arg) + ": expected a non-negative integer, got '" + std::string(*value) + "'";
-                return false;
-            }
-            target = *number;
-            return true;
-        };
-        auto needString =[&](std::string& target) {
-            const auto value = needValue();
-            if (!value) return false;
-            target = *value;
-            return true;
-        };
-
-        if (arg == "--bench") {
-            u32 bench = 0;
-            if (!needCount(bench)) return false;
-            if (bench < 1 || bench > static_cast<u32>(benchCount)) {
-                error = "--bench: expected 1.." + std::to_string(benchCount);
-                return false;
-            }
-            out.bench = static_cast<int>(bench) - 1;
-        } else if (arg == "--switch-sequence") {
-            // F16 6.14a.d12: the benches --switch-every visits, in order and cyclically (1-based like --bench).
-            const auto value = needValue();
-            if (!value) return false;
-            out.switchSequence.clear();
-            size_t begin = 0;
-            while (begin <= value->size()) {
-                size_t end = value->find(',', begin);
-                if (end == std::string_view::npos) end = value->size();
-                const auto bench = readU32(value->substr(begin, end - begin));
-                if (!bench || *bench < 1 || *bench > static_cast<u32>(benchCount)) {
-                    error = "--switch-sequence: expected a comma list of benches 1.." + std::to_string(benchCount) + ", got '" + std::string(*value) + "'";
-                    return false;
-                }
-                out.switchSequence.push_back(*bench - 1);
-                begin = end + 1;
-            }
-        } else if (arg == "--capture") {
-            const auto value = needValue();
-            if (!value) return false;
-            out.capturePath = *value;
-        } else if (arg == "--report") {
-            const auto value = needValue();
-            if (!value) return false;
-            out.reportPath = *value;
-        } else if (arg == "--report-frames") {
-            const auto value = needValue();
-            if (!value) return false;
-            out.reportFramesPath = *value;
-        } else if (arg == "--dump-graph") {
-            const auto value = needValue();
-            if (!value) return false;
-            out.dumpGraphPath = *value;
-        } else if (arg == "--pipeline-archive") {
-            if (!needString(out.pipelineArchivePath)) return false;
-        } else if (arg == "--harvest-pipelines") {
-            if (!needString(out.harvestPipelinesPath)) return false;
-        } else if (arg == "--debug-material-module") {
-            std::string v;
-            if (!needString(v)) return false;
-            if (v != "exact" && v != "fast" && v != "exact-all") {
-                error = "--debug-material-module: expected exact, fast or exact-all, got '" + v + "'";
-                return false;
-            }
-            out.debugMaterialModuleFast = v == "fast";
-            out.debugMaterialModuleAll  = v == "exact-all";
-        } else if (arg == "--frame-trace") {
-            if (!needString(out.frameTracePath)) return false;
-        } else if (arg == "--shader-dir") {
-            if (!needString(out.shaderDir)) return false;
-        } else if (arg == "--debug-hot-reload") {
-            if (!needString(out.debugHotReloadPath)) return false;
-        } else if (arg == "--gpu-capture-over") {
-            const auto value = needValue();
-            if (!value) return false;
-            const std::string text(*value);
-            char* end = nullptr;
-            const float ms = std::strtof(text.c_str(), &end);
-            if (text.empty() || end != text.c_str() + text.size() || !(ms > 0.0f)) {
-                error = "--gpu-capture-over: expected a positive number of ms, got '" + std::string(*value) + "'";
-                return false;
-            }
-            out.gpuCaptureOverMs = ms;
-            out.gpuCapture = true;
-        } else if (arg == "--gpu-capture-dir") {
-            if (!needString(out.gpuCaptureDir)) return false;
-        } else if (arg == "--overlay") {
-            const auto value = needValue();
-            if (!value) return false;
-            bool found = false;
-            for (const OverlayMode m : {OverlayMode::None, OverlayMode::Overdraw, OverlayMode::LightCount,
-                                        OverlayMode::TileCost, OverlayMode::Timings}) {
-                if (*value == overlayName(m)) {
-                    out.overlay = m;
-                    found = true;
-                }
-            }
-            if (!found) {
-                error = "--overlay: expected none, overdraw, lights, tilecost or timings, got '" +
-                        std::string(*value) + "'";
-                return false;
-            }
-        } else if (arg == "--graph-scenario-size") {
-            const auto value = needValue();
-            if (!value) return false;
-            const size_t x = value->find('x');
-            const auto w = readU32(value->substr(0, x));
-            const auto h = x == std::string_view::npos ? std::nullopt : readU32(value->substr(x + 1));
-            if (!w || !h || *w < 64 || *h < 64 || *w > 16384 || *h > 16384) {
-                error = "--graph-scenario-size: expected WxH (64..16384), got '" + std::string(*value) + "'";
-                return false;
-            }
-            out.scenarioWidth  = *w;
-            out.scenarioHeight = *h;
-        } else if (arg == "--graph-scenario-work") {
-            const auto value = needValue();
-            if (!value) return false;
-            const auto work = readFloat(*value);
-            if (!work || !(*work > 0.0f) || *work > 64.0f) {
-                error = "--graph-scenario-work: expected a factor in (0, 64], got '" + std::string(*value) + "'";
-                return false;
-            }
-            out.scenarioWork = *work;
-        } else if (arg == "--graph-plan") {
-            if (!needString(out.graphPlanPath)) return false;
-        } else if (arg == "--reflection-probe") {
-            auto v=needValue();if(!v||v->empty()||v->starts_with("--")){error="--reflection-probe: expected cooked path";return false;}out.reflectionProbePath=*v;
-        } else if (arg == "--shadow-transmittance-divisor") {
-            if (!needCount(out.shadowTransmittanceDivisor)) return false;
-            if (out.shadowTransmittanceDivisor != 1 && out.shadowTransmittanceDivisor != 2 && out.shadowTransmittanceDivisor != 4) {
-                error = "--shadow-transmittance-divisor: expected 1, 2 or 4"; return false;
-            }
-        } else if (arg == "--gi-probe-anchor") {
-            auto v=needValue();if(!v)return false;std::string text(*v);const char* next=text.c_str();
-            for(u32 i=0;i<3;++i){char* end=nullptr;out.giAnchor[i]=std::strtof(next,&end);if(end==next||!std::isfinite(out.giAnchor[i])||(i<2?*end!=',':*end!=0)){error="--gi-probe-anchor: expected finite X,Y,Z";return false;}next=end+1;}
-            out.giProbeAnchor=true;
-        } else if (arg == "--gi-grid") {
-            auto v=needValue();if(!v)return false;size_t start=0;
-            for(u32 i=0;i<3;++i){const auto end=v->find('x',start);const auto text=v->substr(start,end==std::string_view::npos?v->size()-start:end-start);
-                const auto size=readU32(text);if(size)out.giGrid[i]=*size;
-                if(!size||*size<2||*size>32||(i<2?end==std::string_view::npos:end!=std::string_view::npos)){error="--gi-grid: expected 2..32 x 2..32 x 2..32";return false;}start=end+1;}
-        } else if (arg == "--reflection-scene") {
-            auto v=needValue();if(!v)return false;if(!ReflectionValidation::validScenario(*v)){error="--reflection-scene: unknown scenario";return false;}out.reflectionScene=*v;
-        } else if (arg == "--material-scenario") {
-            auto v=needValue();if(!v)return false;
-            if(!MaterialValidation::validScenario(*v)&&!TransmissionValidation::validScenario(*v)&&!isTransparencyBenchScenario(*v)&&!isParticleBenchScenario(*v)&&!isDecalBenchScenario(*v)&&!TransmissiveShadowValidation::validScenario(*v)&&!GlassReceiverValidation::validScenario(*v)&&!ChessFixture::validScenario(*v)&&!TerrainFixture::validScenario(*v)){error="--material-scenario: unknown scenario";return false;}out.materialScene=*v;
-        } else if (arg == "--export-class-manifest") {
-            if (!needString(out.exportClassManifest)) return false;
-        } else if (arg == "--lighting-scene") {
-            auto v=needValue();if(!v)return false;
-            if(!LightingValidation::validScenario(*v)){error="--lighting-scene: unknown analytic scenario";return false;}out.lightingScene=*v;
-        } else if (arg == "--denoised-fixture") {
-            auto v=needValue();if(!v)return false;
-            if(*v!="constant"&&*v!="impulse"&&*v!="channels"&&*v!="lifecycle"&&*v!="wide-hdr"){error="--denoised-fixture: expected constant, impulse, channels, lifecycle or wide-hdr";return false;}out.denoisedFixture=*v;
-        } else if (arg == "--denoised-fixture-output") {
-            auto v=needValue();if(!v||v->empty()||v->starts_with("--")){error="--denoised-fixture-output: expected output directory";return false;}out.denoisedFixtureOutput=*v;
-        } else if (arg == "--fog-grid") {
-            auto v=needValue();if(!v)return false;unsigned x=0,y=0,z=0;char a=0,b=0,tail=0;
-            if(std::sscanf(std::string(*v).c_str(),"%u%c%u%c%u%c",&x,&a,&y,&b,&z,&tail)!=5||a!='x'||b!='x'||x<2||y<2||z<2||x>256||y>256||z>128){
-                error="--fog-grid: expected XxYxZ with X,Y in 2..256 and Z in 2..128";return false;}
-            out.fogGrid[0]=x;out.fogGrid[1]=y;out.fogGrid[2]=z;
-        } else if (arg == "--volume-oracle") {
-            auto v=needValue();if(!v||v->empty()||v->starts_with("--")){error="--volume-oracle: expected output directory";return false;}out.volumeOracle=*v;
-        } else if (arg == "--capture-linear" || arg == "--capture-linear-sequence") {
-            auto v=needValue();if(!v || v->empty() || v->starts_with("--")){error=std::string(arg)+": expected path";return false;}
-            (arg=="--capture-linear"?out.captureLinear:out.captureLinearSequence)=*v;
-        } else if (arg == "--capture-linear-signal") {
-            auto v=needValue();if(!v)return false;
-            if(*v=="hdr")out.captureLinearSignal=0;
-            else if(*v=="indirect-diffuse")out.captureLinearSignal=1;
-            else if(*v=="direct")out.captureLinearSignal=2;
-            else if(*v=="shadow")out.captureLinearSignal=3;
-            else if(*v=="shadow-position")out.captureLinearSignal=4;
-            else if(*v=="shadow-normal")out.captureLinearSignal=5;
-            else if(*v=="specular")out.captureLinearSignal=6;else if(*v=="ao")out.captureLinearSignal=7;
-            else if(*v=="indirect-diffuse-filtered")out.captureLinearSignal=8;else if(*v=="ao-filtered")out.captureLinearSignal=9;else if(*v=="specular-filtered")out.captureLinearSignal=10;
-            else if(*v=="cloud-transmittance")out.captureLinearSignal=11;
-            else if(*v=="reactive")out.captureLinearSignal=12;
-            else if(const auto f16Signal=f16CaptureSignalId(*v))out.captureLinearSignal=*f16Signal; // F16 ticket 03: ids 13-20
-            else{error="--capture-linear-signal: expected hdr, indirect-diffuse, indirect-diffuse-filtered, direct, shadow, shadow-position, shadow-normal, specular, specular-filtered, ao, ao-filtered, cloud-transmittance, reactive, opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material, guide-emission or resolve-normal";return false;}
-        } else if (arg == "--export-reference") {
-            auto v = needValue(); if (!v || v->empty() || v->starts_with("--")) {
-                error = "--export-reference: expected output directory"; return false;
-            }
-            out.exportReference = *v;
-        } else if (arg == "--debug-lobe-guide-dump") {
-            auto v = needValue();
-            if (!v || v->empty() || v->starts_with("--")) { error = "--debug-lobe-guide-dump: expected a file path"; return false; }
-            out.debugLobeGuideDump = std::string(*v);
-        } else if (arg == "--rt-proxy-manifest") {
-            const auto value = needValue();
-            if (!value) return false;
-            if (value->empty() || value->starts_with("--")) {
-                error = "--rt-proxy-manifest requires a non-empty file path";
-                return false;
-            }
-            out.rtProxyManifestPath = *value;
-            rtSettingsSpecified = true;
-        } else if (arg == "--material-overrides") {
-            const auto value = needValue();
-            if (!value) return false;
-            if (value->empty() || value->starts_with("--")) {
-                error = "--material-overrides requires a non-empty file path";
-                return false;
-            }
-            // F15.1 (ticket 05): the scene viewer applies the file after the glTF loads,
-            // before the scene store mirrors the library (records reach the GPU as deltas).
-            out.materialOverridesPath = std::string(*value);
-        } else if (arg == "--terrain-textures") {
-            const auto value = needValue();
-            if (!value) return false;
-            if (value->empty() || value->starts_with("--")) {
-                error = "--terrain-textures requires a directory";
-                return false;
-            }
-            out.terrainTexturesPath = std::string(*value);
-        } else if (arg == "--corpus-rig") {
-            // F15.3 (ticket 22): the declared Phosphor rig of the Khronos corpus run, camera yaw,pitch in degrees around the model bounds.
-            const auto value = needValue();
-            if (!value) return false;
-            const size_t comma = value->find(',');
-            const std::string text(*value);
-            char* end = nullptr;
-            const float yaw = std::strtof(text.c_str(), &end);
-            if (comma == std::string_view::npos || end != text.c_str() + comma) {
-                error = "--corpus-rig: expected YAW,PITCH in degrees";
-                return false;
-            }
-            const float pitch = std::strtof(text.c_str() + comma + 1, &end);
-            if (*end != 0 || !std::isfinite(yaw) || !std::isfinite(pitch) || std::abs(yaw) > 360 || std::abs(pitch) > 85) {
-                error = "--corpus-rig: expected YAW,PITCH with |yaw| <= 360 and |pitch| <= 85 degrees";
-                return false;
-            }
-            out.corpusRig = true;
-            out.corpusYaw = yaw;
-            out.corpusPitch = pitch;
-        } else if (arg == "--capture-sequence") {
-            if (!needString(out.captureSequence))
-                return false;
-        } else if (arg == "--reference-scale") {
-            if (!needCount(out.referenceScale))
-                return false;
-            out.post = true;
-            if (out.referenceScale != 1 && out.referenceScale != 2 && out.referenceScale != 4 &&
-                out.referenceScale != 8) {
-                error = "--reference-scale: expected 1, 2, 4 or 8";
-                return false;
-            }
-        } else if (arg == "--scene") {
-            if (!needString(out.scenePath))
-                return false;
-        } else if (arg == "--resolution") {
-            const auto value = needValue();
-            if (!value) return false;
-            const size_t x = value->find('x');
-            const auto w = x == std::string_view::npos ? std::nullopt : readU32(value->substr(0, x));
-            const auto h = w ? readU32(value->substr(x + 1)) : std::nullopt;
-            if (w) out.resolutionWidth = *w;
-            if (h) out.resolutionHeight = *h;
-            if (!w || !h || *w < 64 || *h < 64 || *w > 8192 || *h > 8192) {
-                error = "--resolution: expected WxH in pixels (64..8192), got '" + std::string(*value) + "'";
-                return false;
-            }
-        } else if (arg == "--graph-remat" || arg == "--graph-order") {
-            const auto value = needValue();
-            if (!value) return false;
-            std::vector<std::string>& list = arg == "--graph-remat" ? out.graphRemat : out.graphOrder;
-            list.clear();
-            size_t start = 0;
-            while (start <= value->size()) {
-                const size_t comma = value->find(',', start);
-                const size_t end   = comma == std::string_view::npos ? value->size() : comma;
-                if (end > start) list.emplace_back(value->substr(start, end - start));
-                if (comma == std::string_view::npos) break;
-                start = comma + 1;
-            }
-
-        } else {
+        const Option* option = findOption(arg);
+        if (!option) {
             error = "unknown option " + std::string(arg);
             return false;
         }
+        std::string_view value;
+        std::string      refusal(option->refusal);
+        Read             read = Read::Ok;
+        if (!option->value.empty()) {
+            if (i + 1 < argc) value = argv[++i];
+            else read = Read::Missing;
+        }
+        if (read == Read::Ok) read = option->store(out, value, benchCount, refusal);
+        if (read != Read::Ok) {
+            error = refusalText(*option, read, value, std::move(refusal));
+            return false;
+        }
+        rtSettingsSpecified |= std::ranges::find(kRtSettings, arg) != kRtSettings.end();
+        fixturePrewarmSpecified |= arg == "--denoised-fixture-prewarm-ms";
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
         !out.debugVisibility) {
