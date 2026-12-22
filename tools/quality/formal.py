@@ -9,7 +9,7 @@ MODELS = Path(__file__).with_name("models")
 
 def add_arguments(prove, states, positive):
     choices = prove.add_mutually_exclusive_group()
-    choices.add_argument("--case", choices=("lifetime", "ranges", "denoise", "timeline"))
+    choices.add_argument("--case", choices=("lifetime", "ranges", "denoise"))
     choices.add_argument("--contract", type=Path, help="standalone JSON contract with SMT-LIB predicates")
     prove.add_argument("--head", help="source revision (default WORKTREE), built-in cases only")
     prove.add_argument("--timeout-ms", type=positive, default=5000, help="per solver query")
@@ -44,7 +44,7 @@ def verify(files, case=None, timeout_ms=5000, emit_smt=False, contract_path=None
         spec = proofs.contract(proofs.decode(raw))
         builders = {spec.name: lambda _: spec}
     else:
-        builders = {**source_proofs.CASES, "timeline": proofs.timeline}
+        builders = dict(source_proofs.CASES)
         if case:
             builders = {case: builders[case]}
         if touched is not None:

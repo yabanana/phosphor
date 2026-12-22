@@ -73,6 +73,9 @@ public:
         bool               triangleCull = false;
         /// Spike S2: mesh-only pipeline (no object stage, no culling).
         bool               objectStage = true;
+        /// --debug-meshlets-corrupt: applied on the self-check frames only.  A control that empties a list capacity keeps the
+        /// overflow passes declared in every frame, so the graph does not change on those frames.
+        MeshletCorruption  corrupt = MeshletCorruption::None;
         u32                salt      = 0;
         bool               genericOnly = false;
         std::optional<u32> forceVariant;
@@ -87,7 +90,6 @@ public:
         GPUMeshletCullParams cull{}; // viewProj, planes, camera, near filled by the engine
         float                prevViewProj[16]{}; // view of the history (when valid)
         bool                 historyValid = false;
-        MeshletCorruption    corrupt = MeshletCorruption::None; // this frame only (self-check)
         bool transparentList = false; // F16 ticket 08: the enable rule of the engine (transparentListWanted); the list runs only when transparentKernelsReady() too (directive R20)
         bool transparentUnsorted = false; // F16 ticket 11: --debug-transparency-corrupt unsorted (OIT-5's control): the list keeps slot order on the frames that run it
         u64 frameIndex = 0; // F16 closure (OIT5, second review): the produced frame index (transparency.order_shortfall_first_frame)
@@ -147,12 +149,14 @@ public:
         MTL::Buffer* counters   = nullptr; // GPUMeshletCounters
         MTL::Buffer* gate       = nullptr; // u32 (overflow)
         MTL::Buffer* cullParams = nullptr; // GPUMeshletCullParams of the frame (copy, self-check)
-        MTL::Buffer* decisions  = nullptr; // u32[2 * capacity], written on self-check frames
+        MTL::Buffer* decisions  = nullptr; // u32[2 * capacity] with Options::checks, written on self-check frames
     };
     [[nodiscard]] const FrameSet& frame(u32 slot) const { return frames_[slot]; }
     [[nodiscard]] GPUMeshletCounters counters(u32 slot) const;
     [[nodiscard]] u64 capacity() const { return capacity_; }
     [[nodiscard]] u64 version() const { return version_; }
+    /// False: no frame can overflow the lists, so the passes that draw the indexed fallback are not declared.
+    [[nodiscard]] bool overflowPossible() const { return overflowPossible_; }
     [[nodiscard]] const HiZBuilder *hiz() const { return hiz_; }
     [[nodiscard]] bool twoPhase() const { return options_.cull == MeshletCull::TwoPhase; }
     [[nodiscard]] rg::BufferRef frameListsRef() const { return graphFrame_; }
@@ -317,6 +321,9 @@ public:
 
 private:
     void ensureCapacity(u64 capacity, u32 slotCount);
+    void updateMaskedMaterials(const SceneStore& store);
+    /// The control this frame applies: Options::corrupt on a self-check frame.
+    [[nodiscard]] MeshletCorruption frameCorruption() const { return readback_ ? options_.corrupt : MeshletCorruption::None; }
     void releaseFrames();
     void releaseGeometry();
     MTL::Buffer* privateBuffer(const void* data, size_t size, const char* label);
@@ -367,6 +374,8 @@ private:
     u64 capacity_ = 0;
     u32 slotCap_  = 0;
     u64 version_  = 0;
+    bool overflowPossible_ = false;
+    bool maskedMaterials_  = false; // the alpha passes are declared
     u64 structureVersion_ = ~u64{0};
     CheckReadback check_;
     bool readback_ = false;

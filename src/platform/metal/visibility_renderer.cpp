@@ -682,7 +682,7 @@ rg::TextureRef VisibilityRenderer::addResolve(rg::RenderGraph &graph, rg::Textur
                 }
             });
     }
-    graph.addPass(
+    if (mesh_.overflowPossible()) graph.addPass(
         "Visibility overflow fallback", PassType::Raster,
         [&](PassBuilder &b) {
             for (u32 i = 0; i < outputs_.size(); ++i)

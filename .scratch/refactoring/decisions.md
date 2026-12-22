@@ -101,7 +101,7 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 
 ## D13 — Cache statica delle ombre
 
-**Esito (2026-12-22).** **Misura, poi B** se non c’è un vantaggio ripetibile.
+**Esito (2026-12-22).** **Misura, poi B** se non c’è un vantaggio ripetibile. Misurata: la cache è più lenta di 0,45–0,65 ms in tutte e quattro le scene ([opt-log](../../docs/opt-log.md)). **Si toglie**, ticket 95c.
 
 - **Contesto.** Invia la geometria due volte (L08-09).
 - **Opzioni.** A: saltare il pass statico quando è vuoto. B: rimuoverla.

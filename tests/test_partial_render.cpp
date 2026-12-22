@@ -740,7 +740,7 @@ bool transparentSourceOk(const std::string& code) {
 bool meshRendererSourceOk(const std::string& code) {
     return inOrderOnce(code, {"if(frame_.transparentList&&params.transparentUnsorted)p.flags|=MESHLET_CULL_TRANSPARENT_UNSORTED;",
                               "if(frame_.transparentList)p.transparentTriangleBudget=transparentTriangleBudget(particleCapacity_);",
-                              "corruptDepth_=params.corrupt==MeshletCorruption::Depth;"});
+                              "corruptDepth_=corrupt==MeshletCorruption::Depth;"});
 }
 
 // P3: the engine hook and the lane.
@@ -778,7 +778,7 @@ bool moduleHostOk(const std::string& passes, const std::string& lit, const std::
                              "returnpipelines_.isFinal(pair->mesh)"}))
         return false;
     const std::string request = bodyAfter(lit, "voidTransparencyPasses::requestLit(boolloading,u32featureUnion){");
-    if (!inOrderOnce(request, {"pipelines_.waitReady(pair->indexed);}",
+    if (!inOrderOnce(request, {"requestPair(litMask_,listBits_,loading);",
                                "if(burst_&&(burstMesh_==pipe::INVALID_PIPELINE||burstBits_!=listBits_)){"
                                "burstMesh_=pipelines_.request(transparencyBurstMeshDesc(listBits_),loading);burstBits_=listBits_;}"
                                "if(burst_&&loading)pipelines_.waitReady(burstMesh_);"}))

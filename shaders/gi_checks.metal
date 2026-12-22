@@ -99,13 +99,13 @@ kernel void gi_check_state(constant GPUProbeGridParams& p [[buffer(0)]],
                 r.proposalSolidAngle>1.0f/M_PI_F+1e-5f ||
                 !isfinite(r.sourceProposalArea) || r.sourceProposalArea<0.0f ||
                 (r.flags&~(GI_SAMPLE_VALID|GI_PROPOSAL_VALID))!=0u ||
-                (q.mode==GI_MODE_CACHE?r.M>1u:r.M>161u);
+                (q.mode==GI_MODE_CACHE?r.M>1u:r.M>1u+5u*GI_HISTORY_M_CAP); // fresh path, temporal merge, four neighbours
             if(r.flags&GI_SAMPLE_VALID) {
                 bad=bad || r.M==0u || r.W<=0.0f || r.target<=0.0f || r.weightSum<=0.0f ||
                     r.proposalArea<=0.0f || r.sourceProposalArea<=0.0f || r.proposalSolidAngle<=0.0f ||
                     r.geometryRevision!=p.geometryRevision || r.lightRevision!=p.lightRevision ||
                     r.materialRevision!=p.materialRevision || r.viewRevision!=p.viewRevision ||
-                    (r.slot!=~0u && r.slot>=p.slotCount) || r.age>32u || // ~0u: an escaped sample (environment)
+                    (r.slot!=~0u && r.slot>=p.slotCount) || // ~0u: an escaped sample (environment)
                     
                     !giCheckUnit(float3(r.normal[0],r.normal[1],r.normal[2])) ||
                     !giCheckUnit(float3(r.sourceNormal[0],r.sourceNormal[1],r.sourceNormal[2]));

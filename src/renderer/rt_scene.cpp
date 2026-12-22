@@ -71,13 +71,6 @@ std::vector<RtWork> RtScene::plan(const RtWorkBudget& budget) const {
     return out;
 }
 
-bool RtScene::hasWork() const {
-    return std::any_of(meshes_.begin(), meshes_.end(), [](const auto& m) {
-        return m.requested && (m.forceRebuild || !m.resourceID || m.topologyRevision != m.requestedTopology ||
-                              m.vertexRevision != m.requestedVertices || m.state == RtBlasState::CompactionQueued);
-    });
-}
-
 void RtScene::validateDestination(u64 id, u64 bytes) const {
     if (!id || !bytes) throw std::invalid_argument("RT publication requires a resource and nonzero size");
     if (std::any_of(meshes_.begin(), meshes_.end(), [&](const auto& m) { return m.resourceID == id; }) ||
@@ -176,11 +169,9 @@ void RtScene::commitSnapshot(u32 slot, u32 capacity, u64 frame, RtTlasAction act
     if (action == RtTlasAction::None || (action == RtTlasAction::Refit &&
         tlasAction(slot, capacity, frame) == RtTlasAction::Build))
         throw std::logic_error("RT snapshot action incompatible with BLAS table/capacity");
-    s.versions.resize(meshes_.size());
     s.resources.resize(meshes_.size());
     for (size_t i = 0; i < meshes_.size(); ++i) {
         auto& m = meshes_[i];
-        s.versions[i] = m.version;
         s.resources[i] = m.resourceID;
         if (m.resourceID) m.lastReader = std::max(frame, m.lastReader);
     }
@@ -199,8 +190,7 @@ void RtScene::clearSnapshot(u32 slot) {
     auto& s = slots_.at(slot);
     ensureSlotIdle(s);
     s.valid = false;
-    s.versions.clear(); // Keep capacity for subsequent snapshots.
-    s.resources.clear();
+    s.resources.clear(); // Keep capacity for subsequent snapshots.
 }
 
 void RtScene::completeFrame(u64 frame) {

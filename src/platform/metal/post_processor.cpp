@@ -386,8 +386,7 @@ bool PostProcessor::checkExposure(const std::array<u32, ExposureBins> &reference
     return pass;
 }
 void PostProcessor::finishFrame(const float *matrix) {
-    histories_.read(view_, frame_ + 1);
-    histories_.write(view_, frame_ + 1, matrix);
+    histories_.write(view_, matrix);
 }
 void PostProcessor::bind(rg::PassContext &ctx, MTL4::ArgumentTable *table) {
     table->setAddress(slots_[slot_].histogram->gpuAddress(), 0);

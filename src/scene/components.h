@@ -156,11 +156,4 @@ struct DecalComponent {
     EntityRef attachedTo;
 };
 
-struct CameraComponent {
-    float fovY      = glm::radians(60.0f);
-    float nearPlane = 0.1f;
-    float farPlane  = 1000.0f;
-    bool  isActive  = false;
-};
-
 } // namespace phosphor

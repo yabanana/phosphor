@@ -141,24 +141,20 @@ bounds for light-space depth. Actual per-pixel guide matrices remain jittered.
 the selected CLI technique and owns all GPU allocations/pipelines/pass access.
 
 `shadowDirtyTiles(cascade,bounds)` returns an 8×8 u64 dirty mask. Union OLD and
-NEW caster bounds. Material changes invalidate every affected caster region;
-a change of sun direction invalidates its entries. The caller expands dirty bounds by the
-maximum PCSS filter footprint, in addition to the function's one-texel guard.
-Each key is `(view,light,cascade,tile)`; each revision is
-`(light,caster,material,projection)`. Projection revision includes the actual
-snapped cascade transform and bias/preset changes, not just camera ID.
+NEW caster bounds; the caller expands them by the filter footprint, in addition
+to the function's one-texel guard.
 
-`ShadowStaticCache` allocates its fixed vector once. `beginFrame(frame,completed,
-budget)` resets update quota; `request(key,revision)` returns Cached/Update/
-DynamicFallback and `requiredCompletion`. For Update, render fresh static
-region depth then `publish(entry,revision,submission)` once its write is
-submitted; graph ordering still enforces requiredCompletion. For Cached,
-declare its previous writer dependency before reading. `read(entry,submission)`
-records the latest reader. Miss/stale/budget starvation uses a current dynamic
-CSM region, never stale cached content. Pending entries and in-flight readers
-cannot be evicted. Obsolete revision publications and unordered overwrites
-throw. This is cache admission/lifetime policy; the host owns static/dynamic
-depth composition and region-render commands.
+`ShadowPasses` owns the static cache: four cascades of 8×8 tiles per view. A
+tile is read only when the `ShadowCacheRevision` it last published equals the
+desired one; otherwise it uses the static depth rasterised in the current
+frame, never stale texels. Dynamic casters are drawn every frame and composed on
+top. At most `cacheUpdateBudget` such tiles are refreshed per frame, round
+robin. The desired revision holds:
+
+- `light`: the direction of the sun changed, or the sun was added or removed;
+- `caster`: the old or new bounds of a changed static caster touch the tile;
+- `material`: materials, transmissive presence or a pipeline generation changed;
+- `projection`: the cascade's GPU record changed.
 
 ## Source-only review and verification still required
 
@@ -174,12 +170,12 @@ Do not compile the original base's unguarded generic body into multiple TUs.
 CPU fixtures cover independently projected frustum corners, subtexel camera
 motion, off-camera caster retention, conservative border culling, reverse-Z
 bias and orthographic penumbra units, solar sample distribution, every history
-identity/revision/reset rejection, cache stale/update-budget/in-flight handling,
-and changed-region dirty masks. Written controls must fail if the comparison
-is inverted, the perspective denominator is introduced, camera culling is
-reused, light/caster/material revisions are ignored or a stale writer overtakes
-a reader. GPU controls are `corruption` bias/caster/history; cache corruption
-is injected by the host's revision checker. Every negative control needs a
+identity/revision/reset rejection, and changed-region dirty masks. Written
+controls must fail if the comparison is inverted, the perspective denominator is
+introduced or camera culling is reused. GPU controls are `corruption`
+bias/caster/history. The sun key has a CPU fixture; the other tile revisions
+have none: their control is `--debug-lighting-corrupt cache`, which
+`shadow_cache_validate` must report. Every negative control needs a
 tester-established failing readback, not an assumed result from source.
 
 No ROADMAP tasks were ticked. F10.3 joins F11.1 and the complete lighting

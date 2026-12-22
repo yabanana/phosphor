@@ -94,23 +94,23 @@ PARTICLE_FN bool particleOrphan(u32 word, const PARTICLE_DEV GPUEmitter& slotEmi
     return particleEmitterGeneration(word) != (slotEmitter.generation & 0xffffu);
 }
 
-/// Local sample position (3 floats) by shape: POINT the origin; BOX extent * (2u - 1); SPHERE and DISC by rejection in the
-/// cube / square (radius extent[0], at most PARTICLE_SAMPLE_TRIES tries, all rejected: the origin).
-PARTICLE_FN void particleSamplePosition(const PARTICLE_DEV GPUEmitter& e, u32 birthIndex, PARTICLE_THREAD float* out) {
+/// Local sample position (3 floats) of the random key `seed`, by shape: POINT the origin; BOX extent * (2u - 1); SPHERE and
+/// DISC by rejection in the cube / square (radius extent[0], at most PARTICLE_SAMPLE_TRIES tries, all rejected: the origin).
+PARTICLE_FN void particleSamplePosition(const PARTICLE_DEV GPUEmitter& e, u32 seed, u32 birthIndex, PARTICLE_THREAD float* out) {
     PHOSPHOR_FP_STRICT
     out[0] = 0.0f;
     out[1] = 0.0f;
     out[2] = 0.0f;
     if (e.shape == EMITTER_SHAPE_BOX) {
-        out[0] = e.shapeExtent[0] * (2.0f * particleUnit(e.seed, birthIndex, 3u) - 1.0f);
-        out[1] = e.shapeExtent[1] * (2.0f * particleUnit(e.seed, birthIndex, 4u) - 1.0f);
-        out[2] = e.shapeExtent[2] * (2.0f * particleUnit(e.seed, birthIndex, 5u) - 1.0f);
+        out[0] = e.shapeExtent[0] * (2.0f * particleUnit(seed, birthIndex, 3u) - 1.0f);
+        out[1] = e.shapeExtent[1] * (2.0f * particleUnit(seed, birthIndex, 4u) - 1.0f);
+        out[2] = e.shapeExtent[2] * (2.0f * particleUnit(seed, birthIndex, 5u) - 1.0f);
     } else if (e.shape == EMITTER_SHAPE_SPHERE) {
         for (u32 t = 0; t < PARTICLE_SAMPLE_TRIES; ++t) {
             const u32   c  = PARTICLE_CHANNEL_SHAPE + 3u * t;
-            const float px = 2.0f * particleUnit(e.seed, birthIndex, c + 0u) - 1.0f;
-            const float py = 2.0f * particleUnit(e.seed, birthIndex, c + 1u) - 1.0f;
-            const float pz = 2.0f * particleUnit(e.seed, birthIndex, c + 2u) - 1.0f;
+            const float px = 2.0f * particleUnit(seed, birthIndex, c + 0u) - 1.0f;
+            const float py = 2.0f * particleUnit(seed, birthIndex, c + 1u) - 1.0f;
+            const float pz = 2.0f * particleUnit(seed, birthIndex, c + 2u) - 1.0f;
             if (px * px + py * py + pz * pz <= 1.0f) {
                 out[0] = px * e.shapeExtent[0];
                 out[1] = py * e.shapeExtent[0];
@@ -121,8 +121,8 @@ PARTICLE_FN void particleSamplePosition(const PARTICLE_DEV GPUEmitter& e, u32 bi
     } else if (e.shape == EMITTER_SHAPE_DISC) {
         for (u32 t = 0; t < PARTICLE_SAMPLE_TRIES; ++t) {
             const u32   c  = PARTICLE_CHANNEL_SHAPE + 2u * t;
-            const float px = 2.0f * particleUnit(e.seed, birthIndex, c + 0u) - 1.0f;
-            const float py = 2.0f * particleUnit(e.seed, birthIndex, c + 1u) - 1.0f;
+            const float px = 2.0f * particleUnit(seed, birthIndex, c + 0u) - 1.0f;
+            const float py = 2.0f * particleUnit(seed, birthIndex, c + 1u) - 1.0f;
             if (px * px + py * py <= 1.0f) {
                 out[0] = px * e.shapeExtent[0];
                 out[1] = py * e.shapeExtent[0];
@@ -130,6 +130,17 @@ PARTICLE_FN void particleSamplePosition(const PARTICLE_DEV GPUEmitter& e, u32 bi
             }
         }
     }
+}
+
+/// World position (3 floats) of the newborn with birth index `birthIndex`, drawn with the random key `seed`.
+PARTICLE_FN void particleSpawnPosition(const PARTICLE_DEV GPUEmitter& e, u32 seed, u32 birthIndex, PARTICLE_THREAD float* out) {
+    PHOSPHOR_FP_STRICT
+    float local[3];
+    particleSamplePosition(e, seed, birthIndex, local);
+    const PARTICLE_DEV float* m = e.localToWorld;
+    out[0] = m[0] * local[0] + m[4] * local[1] + m[8] * local[2] + m[12];
+    out[1] = m[1] * local[0] + m[5] * local[1] + m[9] * local[2] + m[13];
+    out[2] = m[2] * local[0] + m[6] * local[1] + m[10] * local[2] + m[14];
 }
 
 /// Unit direction in the cone of half angle spreadAngle around local +Z: d = (a s, b s, sqrt(1 - (a^2 + b^2) s^2)) with
@@ -157,8 +168,8 @@ PARTICLE_FN void particleSampleCone(const PARTICLE_DEV GPUEmitter& e, u32 birthI
 /// Step rule 3 and 4: the newborn `p` of emitter slot `slot` with birth index `birthIndex` (age 0, flags 0).
 PARTICLE_FN void particleSpawn(const PARTICLE_DEV GPUEmitter& e, u32 slot, u32 birthIndex, PARTICLE_DEV GPUParticle& p) {
     PHOSPHOR_FP_STRICT
-    float local[3];
-    particleSamplePosition(e, birthIndex, local);
+    float position[3];
+    particleSpawnPosition(e, e.seed, birthIndex, position);
     float d[3];
     particleSampleCone(e, birthIndex, d);
 
@@ -168,9 +179,9 @@ PARTICLE_FN void particleSpawn(const PARTICLE_DEV GPUEmitter& e, u32 slot, u32 b
     const float vz    = 0.0f + speed * d[2];
 
     const PARTICLE_DEV float* m = e.localToWorld;
-    p.position[0] = m[0] * local[0] + m[4] * local[1] + m[8] * local[2] + m[12];
-    p.position[1] = m[1] * local[0] + m[5] * local[1] + m[9] * local[2] + m[13];
-    p.position[2] = m[2] * local[0] + m[6] * local[1] + m[10] * local[2] + m[14];
+    p.position[0] = position[0];
+    p.position[1] = position[1];
+    p.position[2] = position[2];
     p.velocity[0] = m[0] * vx + m[4] * vy + m[8] * vz;
     p.velocity[1] = m[1] * vx + m[5] * vy + m[9] * vz;
     p.velocity[2] = m[2] * vx + m[6] * vy + m[10] * vz;
@@ -180,49 +191,6 @@ PARTICLE_FN void particleSpawn(const PARTICLE_DEV GPUEmitter& e, u32 slot, u32 b
     p.emitter     = particleEmitterWord(slot, e.generation);
     p.size        = e.sizeStart * (1.0f + e.sizeJitter * (2.0f * particleUnit(e.seed, birthIndex, 2u) - 1.0f));
     p.flags       = 0u;
-}
-
-/// F16 ticket 35b: step rule 4's world position (3 floats) of the newborn with birth index `birthIndex` drawn with the random key
-/// `seed` instead of the emitter's: particleSamplePosition's statements and particleSpawn's position statements, in their order,
-/// with e.seed replaced by `seed` (with seed == e.seed it equals particleSpawn's p.position bit for bit: tests/test_particle_fog.cpp).
-/// A copy, not a call: any edit of particleSamplePosition or particleSpawn changes the AIR of shaders/particles.metal and
-/// shaders/particles_corrupt.metal (brief 35b's probe); the reseed control of shaders/particles_raster.metal is its only caller.
-PARTICLE_FN void particleSpawnPosition(const PARTICLE_DEV GPUEmitter& e, u32 seed, u32 birthIndex, PARTICLE_THREAD float* out) {
-    PHOSPHOR_FP_STRICT
-    float local[3] = {0.0f, 0.0f, 0.0f};
-    if (e.shape == EMITTER_SHAPE_BOX) {
-        local[0] = e.shapeExtent[0] * (2.0f * particleUnit(seed, birthIndex, 3u) - 1.0f);
-        local[1] = e.shapeExtent[1] * (2.0f * particleUnit(seed, birthIndex, 4u) - 1.0f);
-        local[2] = e.shapeExtent[2] * (2.0f * particleUnit(seed, birthIndex, 5u) - 1.0f);
-    } else if (e.shape == EMITTER_SHAPE_SPHERE) {
-        for (u32 t = 0; t < PARTICLE_SAMPLE_TRIES; ++t) {
-            const u32   c  = PARTICLE_CHANNEL_SHAPE + 3u * t;
-            const float px = 2.0f * particleUnit(seed, birthIndex, c + 0u) - 1.0f;
-            const float py = 2.0f * particleUnit(seed, birthIndex, c + 1u) - 1.0f;
-            const float pz = 2.0f * particleUnit(seed, birthIndex, c + 2u) - 1.0f;
-            if (px * px + py * py + pz * pz <= 1.0f) {
-                local[0] = px * e.shapeExtent[0];
-                local[1] = py * e.shapeExtent[0];
-                local[2] = pz * e.shapeExtent[0];
-                break;
-            }
-        }
-    } else if (e.shape == EMITTER_SHAPE_DISC) {
-        for (u32 t = 0; t < PARTICLE_SAMPLE_TRIES; ++t) {
-            const u32   c  = PARTICLE_CHANNEL_SHAPE + 2u * t;
-            const float px = 2.0f * particleUnit(seed, birthIndex, c + 0u) - 1.0f;
-            const float py = 2.0f * particleUnit(seed, birthIndex, c + 1u) - 1.0f;
-            if (px * px + py * py <= 1.0f) {
-                local[0] = px * e.shapeExtent[0];
-                local[1] = py * e.shapeExtent[0];
-                break;
-            }
-        }
-    }
-    const PARTICLE_DEV float* m = e.localToWorld;
-    out[0] = m[0] * local[0] + m[4] * local[1] + m[8] * local[2] + m[12];
-    out[1] = m[1] * local[0] + m[5] * local[1] + m[9] * local[2] + m[13];
-    out[2] = m[2] * local[0] + m[6] * local[1] + m[10] * local[2] + m[14];
 }
 
 /// Step rule 1 for one particle of a step with dt > 0 (a step with dt = 0 must not call it: it would turn a -0.0

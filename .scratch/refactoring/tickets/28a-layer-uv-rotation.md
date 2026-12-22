@@ -93,6 +93,13 @@
    "control": "the build before this ticket differs"
   },
   {
+   "id": "RF28A-3",
+   "level": "L3",
+   "metric": "differing pixels, terrain/coat=moved against terrain/coat=full (the stack's own coat gate: no layer carries a coat)",
+   "threshold": "0",
+   "control": "the build before this ticket differs"
+  },
+  {
    "id": "RF28A-2",
    "level": "L3",
    "metric": "differing pixels against the parent revision: the case list of ticket 07 plus terrain, terrain/coat=zero, terrain/layerblocks=on, terrain/block=coat/weights=0,1,0,0 and terrain/block=aniso/weights=0,1,0,0",
@@ -167,7 +174,7 @@ Rejected: one decode function for the single material and for a layer. It would 
 - L3 (coordinator): the two gates.
 
 ## Done when
-- Both equality pairs have 0 differing pixels, and the parent build is recorded as the failing control.
+- The three equality pairs have 0 differing pixels, and the parent build is recorded as the failing control.
 - New base recorded with the tool of ticket 07: sha of the parent and the list of changed captures (expected: only stacks with a transform; none in the present case list).
 
 ## Rollback

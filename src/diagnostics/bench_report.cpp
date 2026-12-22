@@ -35,15 +35,18 @@ std::string jsonEscape(const std::string& s) {
     return out;
 }
 
-float finiteOrZero(float v) { return std::isfinite(v) ? v : 0.0f; }
+// JSON has no spelling for NaN or infinity.
+std::string jsonFloat(float v, int digits) {
+    if (!std::isfinite(v)) return "null";
+    char buf[64]; // the largest float takes 39 integer digits
+    std::snprintf(buf, sizeof(buf), "%.*f", digits, v);
+    return buf;
+}
 
 std::string summaryToJson(const TimingSummary& t) {
-    char buf[192];
-    std::snprintf(buf, sizeof(buf),
-                  "{\"mean\": %.4f, \"min\": %.4f, \"p50\": %.4f, \"p95\": %.4f, \"p99\": %.4f, \"max\": %.4f}",
-                  finiteOrZero(t.mean), finiteOrZero(t.min), finiteOrZero(t.p50), finiteOrZero(t.p95),
-                  finiteOrZero(t.p99), finiteOrZero(t.max));
-    return buf;
+    const auto n = [](float v) { return jsonFloat(v, 4); };
+    return "{\"mean\": " + n(t.mean) + ", \"min\": " + n(t.min) + ", \"p50\": " + n(t.p50) + ", \"p95\": " + n(t.p95) +
+           ", \"p99\": " + n(t.p99) + ", \"max\": " + n(t.max) + "}";
 }
 
 std::string workToJson(const std::vector<PassWork>& work) {
@@ -105,11 +108,11 @@ std::string rtToJson(const RtReport& rt) {
     out += ", \"visibility_mismatches\": " + std::to_string(rt.visibilityMismatches);
     out += ", \"alpha_tests\": " + std::to_string(rt.alphaTests);
     out += ", \"opaque_alpha_tests\": " + std::to_string(rt.opaqueAlphaTests);
-    out += ", \"blas_build_ms\": " + std::to_string(finiteOrZero(rt.blasBuildMs));
-    out += ", \"proxy_shadow_error_pct\": " + std::to_string(finiteOrZero(rt.proxyShadowErrorPct));
-    out += ", \"proxy_primary_error_pct\": " + std::to_string(finiteOrZero(rt.proxyPrimaryErrorPct));
-    out += ", \"proxy_dt95_cm\": " + std::to_string(finiteOrZero(rt.proxyDt95));
-    out += ", \"proxy_acne_pct\": " + std::to_string(finiteOrZero(rt.proxyAcnePct));
+    out += ", \"blas_build_ms\": " + jsonFloat(rt.blasBuildMs, 6);
+    out += ", \"proxy_shadow_error_pct\": " + jsonFloat(rt.proxyShadowErrorPct, 6);
+    out += ", \"proxy_primary_error_pct\": " + jsonFloat(rt.proxyPrimaryErrorPct, 6);
+    out += ", \"proxy_dt95_cm\": " + jsonFloat(rt.proxyDt95, 6);
+    out += ", \"proxy_acne_pct\": " + jsonFloat(rt.proxyAcnePct, 6);
     out += ", \"tlas_update_ms\": " + summaryToJson(rt.tlasUpdateMs);
     out += ", \"probe_ms\": " + summaryToJson(rt.probeMs);
     out += ", \"probe_ns_per_ray\": " + summaryToJson(rt.probeNsPerRay);
@@ -280,15 +283,16 @@ static std::string memoryToJson(const MemoryReport& m) {
 std::string reportToJson(const BenchReport& r) {
     const std::string bench  = jsonEscape(r.bench);
     const std::string device = jsonEscape(r.device);
+    const std::string fps    = jsonFloat(r.fps, 2);
     static constexpr char headFormat[] =
                   "{\n  \"schema_version\": %u,\n  \"bench\": \"%s\",\n  \"device\": \"%s\",\n  \"width\": %u,\n  \"height\": %u,\n"
-                  "  \"vsync\": %s,\n  \"ui\": %s,\n  \"frames\": %u,\n  \"fps\": %.2f,\n"
+                  "  \"vsync\": %s,\n  \"ui\": %s,\n  \"frames\": %u,\n  \"fps\": %s,\n"
                   "  \"gpu_allocations\": %llu,\n  \"cpu_heap_blocks_delta\": %lld,\n"
                   "  \"cpu_heap_bytes_delta\": %lld,\n";
     auto formatHead = [&](char* dst, size_t size) {
         return std::snprintf(dst, size, headFormat, BENCH_REPORT_SCHEMA_VERSION, bench.c_str(), device.c_str(),
                              r.width, r.height, r.vsync ? "true" : "false", r.ui ? "true" : "false", r.frames,
-                             r.fps, static_cast<unsigned long long>(r.gpuAllocations),
+                             fps.c_str(), static_cast<unsigned long long>(r.gpuAllocations),
                              static_cast<long long>(r.cpuHeapBlocksDelta),
                              static_cast<long long>(r.cpuHeapBytesDelta));
     };
@@ -399,9 +403,9 @@ std::string reportToJson(const BenchReport& r) {
             ", \"input_height_last\": " + std::to_string(v.inputHeight) + ", \"views\": " + std::to_string(v.views) +
             ", \"frames_in_flight\": " + std::to_string(v.framesInFlight) +
             ", \"gpu_failures\": " + std::to_string(v.gpuFailures) + ", \"auto_exposure\": " + boolean(v.autoExposure) +
-            ", \"exposure_last\": " + std::to_string(v.exposure) + ", \"edr\": " + boolean(v.edr) +
-            ", \"display_headroom_last\": " + std::to_string(v.headroom) +
-            ", \"display_potential_headroom\": " + std::to_string(v.potentialHeadroom) +
+            ", \"exposure_last\": " + jsonFloat(v.exposure, 6) + ", \"edr\": " + boolean(v.edr) +
+            ", \"display_headroom_last\": " + jsonFloat(v.headroom, 6) +
+            ", \"display_potential_headroom\": " + jsonFloat(v.potentialHeadroom, 6) +
             ", \"temporal_frames_total\": " + std::to_string(v.temporalFrames) +
             ", \"native_frames_total\": " + std::to_string(v.nativeFrames) +
             ", \"history_resets_total\": " + std::to_string(v.historyResets) +
@@ -426,7 +430,7 @@ std::string reportToJson(const BenchReport& r) {
             ", \"gpu_time_scope\": \"graphics_submission_span\"" +
             ", \"command_buffer_rebuilds_total\": " + std::to_string(v.commandBufferRebuilds) +
             ", \"command_buffer_rebuilds_measured\": " + std::to_string(v.commandBufferRebuildsMeasured) +
-            ", \"mip_bias_last\": " + std::to_string(v.mipBias) +
+            ", \"mip_bias_last\": " + jsonFloat(v.mipBias, 6) +
             ", \"guide_failures\": " + std::to_string(v.guideFailures) + "}";
     }
     return head + "  \"frame_ms\": " + summaryToJson(r.frameMs) + ",\n" + "  \"cpu_ms\": " + summaryToJson(r.cpuMs) +

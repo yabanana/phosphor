@@ -288,6 +288,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         mo.objectStage = options_.meshletObjectStage;
         mo.minPixels   = options_.meshletMinPixels;
         mo.triangleCull = options_.meshletTriangleCull;
+        mo.corrupt     = options_.debugMeshletsCorrupt;
         mo.salt        = options_.pipelineSalt;
         mo.genericOnly = options_.debugPipelineFallback;
         mo.forceVariant = options_.forceVariant;
@@ -1359,7 +1360,6 @@ void Engine::switchTestBench(TestBenchType type) {
     store_->setDebugRebuildUnroute(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REBUILD_UNROUTE); // R7 final review 2's control
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();
-    gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)
     ecs_->endFrame();
     renderer_->loadScene(*store_);
     if (mesh_) mesh_->loadScene(*store_, *gpuScene_);
@@ -1867,7 +1867,6 @@ bool Engine::frame(float dt) {
         mp.cull.nearPlane         = camera_->getNear();
         std::memcpy(mp.prevViewProj, hizHistory().previousViewProjection.data(), sizeof(mp.prevViewProj));
         mp.historyValid = hizHistory().valid;
-        mp.corrupt      = meshletCheckFrame ? options_.debugMeshletsCorrupt : MeshletCorruption::None;
         mp.transparentList = prepareF16TransparentList(); // F16 ticket 08
         mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mesh_->requestCheckReadback(meshletCheckFrame);
@@ -2221,8 +2220,7 @@ bool Engine::frame(float dt) {
     if (post_)
         post_->finishFrame(&unjittered[0][0]);
     if (mesh_) {
-        hizRegistry_.read(currentView_,frame.index+1);
-        hizRegistry_.write(currentView_,frame.index+1,&projected[0][0]);
+        hizRegistry_.write(currentView_,&projected[0][0]);
         history().sceneTime = sceneTime_;
         history().cameraPosition = camPos;
         history().cameraFront = camera_->getFront();
