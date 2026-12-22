@@ -321,6 +321,7 @@ public:
 
 private:
     void ensureCapacity(u64 capacity, u32 slotCount);
+    void updateMaskedMaterials(const SceneStore& store);
     void releaseFrames();
     void releaseGeometry();
     MTL::Buffer* privateBuffer(const void* data, size_t size, const char* label);
@@ -372,6 +373,7 @@ private:
     u32 slotCap_  = 0;
     u64 version_  = 0;
     bool overflowPossible_ = false;
+    bool maskedMaterials_  = false; // the alpha passes are declared
     u64 structureVersion_ = ~u64{0};
     CheckReadback check_;
     bool readback_ = false;

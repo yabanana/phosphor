@@ -244,7 +244,16 @@ void MeshRenderer::loadScene(const SceneStore& store, const GpuScene& scene) {
     width_ = height_ = 0;
     structureVersion_ = store.structureVersion();
     ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
+    updateMaskedMaterials(store);
     prewarmAlphaVariants(store.vertexColorInUse(), store.textureTransformInUse()); // F16.43 (G43b review item 4)
+}
+
+void MeshRenderer::updateMaskedMaterials(const SceneStore& store) {
+    const bool masked = hasMaskedMaterial(store.materials());
+    if (masked != maskedMaterials_) {
+        maskedMaterials_ = masked;
+        ++version_; // the graph declares other passes
+    }
 }
 
 bool MeshRenderer::unionPipelinesReady(u32 target) {
@@ -339,6 +348,7 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
         structureVersion_ = store.structureVersion();
         ensureCapacity(meshletCandidateCapacity(store.buckets(), scene.meshInfos()), store.slotCapacity());
     }
+    if (store.materialsChanged()) updateMaskedMaterials(store);
     prepareTransparentList(params); // F16 ticket 08
     const u32 allocationWidth = params.allocationWidth ? params.allocationWidth : params.width;
     const u32 allocationHeight = params.allocationHeight ? params.allocationHeight : params.height;
@@ -583,7 +593,7 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
             encodeRaster(static_cast<MTL4::RenderCommandEncoder *>(ctx.encoder()), MESHLET_PHASE_A);
         });
     const auto addAlpha = [&](u32 phase) {
-        if (!options_.visibility)
+        if (!options_.visibility || !maskedMaterials_)
             return;
         graph.addPass(
             phase == 0 ? "Visibility alpha A" : "Visibility alpha B", PassType::Raster,
