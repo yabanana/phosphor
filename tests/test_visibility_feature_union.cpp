@@ -1379,11 +1379,11 @@ TEST_CASE("F16 R7 closing review 2: the overflow-skip verdict of a forced-overfl
             CHECK(overflowSkipJson(r).find("\"verdict\":null") != std::string::npos);
         }
     }
-    // The engine prints the suffix on the PIPELINES line and snapshots the counters with the pipeline counters (three sites).
+    // The engine prints the suffix on the PIPELINES line and snapshots the counters with the pipeline counters.
     const std::string engine = withoutSpaces(readSource("src/app/engine.cpp"));
     REQUIRE_FALSE(engine.empty());
     CHECK(countOf(engine, "visibility_&&overflowSkipActive?formatOverflowSkipSuffix(overflowSkip).c_str():\"\");") == 1u);
-    CHECK(countOf(engine, "pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();") == 3u);
+    CHECK(countOf(engine, "pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();") == 1u);
     CHECK(countOf(engine, "if(visibility_)report.overflowSkipJson=overflowSkipJson(overflowSkipNow());") == 1u);
 }
 

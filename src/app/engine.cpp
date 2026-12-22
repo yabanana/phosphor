@@ -634,17 +634,7 @@ void Engine::run() {
     if (options_.benchmark()) {
         LOG_INFO("Benchmark: %u warm-up + %u measured frames, vsync %s, UI %s", options_.warmup, options_.frames,
                  options_.vsync ? "on" : "off", options_.ui ? "on" : "off");
-        if (options_.warmup == 0 && !denoisedFixture_) {
-            measureFirstFrame_ = context_->frameIndex();
-            measureLastFrame_  = measureFirstFrame_ + options_.frames - 1;
-            context_->beginGpuTimeCapture(options_.frames);
-            sceneSamples_.reserve(options_.frames);
-            meshletSamples_.reserve(options_.frames);
-            allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
-            commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
-            heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
-        }
+        if (options_.warmup == 0 && !denoisedFixture_) beginMeasurement(context_->frameIndex());
     }
     while (running_) {
         if (context_->gpuFailureCount() != 0 || TemporalWorker::failureCount() != 0) {
@@ -852,22 +842,27 @@ bool Engine::checkHotReloadCapture() const {
     return pass;
 }
 
+void Engine::beginMeasurement(u64 firstFrame) {
+    measureFirstFrame_ = firstFrame;
+    measureLastFrame_  = firstFrame + options_.frames - 1;
+    context_->beginGpuTimeCapture(options_.frames);
+    samples_.reserve(options_.frames);
+    sceneSamples_.reserve(options_.frames);
+    meshletSamples_.reserve(options_.frames);
+    // Switch records: one per bench switch, one per toggle event of the bench (--material-toggle-every).
+    trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + options_.frames / std::max(options_.materialToggleEvery, 1u) + 2);
+    allocationsAtStart_     = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
+    commandRebuildsAtStart_ = context_->commandBufferRebuilds();
+    pipelineStatsAtStart_   = pipelines_->stats();
+    overflowSkipAtStart_    = overflowSkipCounters();
+    heapUsage(heapBlocksAtStart_, heapBytesAtStart_); // after the reservations: the heap delta excludes them
+}
+
 void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
     ++presentedFrames_;
     if (presentedFrames_ == options_.warmup) {
         // GPU times are recorded from the next submitted frame on.
-        measureFirstFrame_ = context_->frameIndex();
-        measureLastFrame_  = measureFirstFrame_ + options_.frames - 1;
-        context_->beginGpuTimeCapture(options_.frames);
-        samples_.reserve(options_.frames);
-        sceneSamples_.reserve(options_.frames);
-        meshletSamples_.reserve(options_.frames);
-        // Switch records: one per bench switch, one per toggle event of the bench (--material-toggle-every, F16 ticket 04).
-        trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + options_.frames / std::max(options_.materialToggleEvery, 1u) + 2);
-        allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
-        commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
-        heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
+        beginMeasurement(context_->frameIndex());
     } else if (presentedFrames_ > options_.warmup) {
         FrameRecord record;
         record.index   = static_cast<u32>(samples_.size());
@@ -2031,15 +2026,8 @@ bool Engine::frame(float dt) {
         const bool first=!denoisedFixture_->initialPrewarmAttempted();const auto fixtureStarted=Clock::now();
         denoisedFixture_->prepareFrame(df);
         if(first)fixtureStartupThisFrame_=Clock::now()-fixtureStarted;
-        if(!fixtureMeasurementStarted_&&options_.benchmark()&&options_.warmup==0) {
-            // Establish allocation/feedback/timing baselines AFTER initial SDK
-            // views/targets are ready, before the same frame0 is encoded.
-            measureFirstFrame_=frame.index;measureLastFrame_=frame.index+options_.frames-1;
-            context_->beginGpuTimeCapture(options_.frames);sceneSamples_.reserve(options_.frames);meshletSamples_.reserve(options_.frames);
-            allocationsAtStart_=context_->memory().allocationCount()+TemporalWorker::totalGpuAllocations();
-            commandRebuildsAtStart_=context_->commandBufferRebuilds();pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();heapUsage(heapBlocksAtStart_,heapBytesAtStart_);
-            fixtureMeasurementStarted_=true;
-        }
+        // The fixture's measurement starts here, after its initial SDK views and targets exist and before frame 0 is encoded.
+        if(measureFirstFrame_==~0ull&&options_.benchmark()&&options_.warmup==0) beginMeasurement(frame.index);
     }
     prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
     overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);

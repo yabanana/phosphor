@@ -278,6 +278,8 @@ private:
     [[nodiscard]] bool measuring() const;
     /// Path of the pipeline archive to load ("" = none), from the options.
     [[nodiscard]] std::string pipelineArchivePath() const;
+    /// The one start of the measured frames: their window, the reservations and the module counters at this instant.
+    void beginMeasurement(u64 firstFrame);
     void finishBenchmark();
     /// Write a requested output file; on failure the error is logged and the run exits 1.
     bool writeOutput(const std::string& path, std::string_view text);
@@ -461,7 +463,6 @@ private:
     // CPU time spent blocked in beginFrame() (slot + drawable waits).
     std::chrono::steady_clock::duration frameWait_{};
     std::chrono::steady_clock::duration fixtureStartupThisFrame_{},fixtureStartupPreviousFrame_{};
-    bool fixtureMeasurementStarted_=false;
     // F5 (report schema 5): per measured frame CPU phases and scene samples.
     struct SceneSamples {
         std::vector<float> sim, sceneSync, prepare, ui, graph, submit;            // CPU ms
