@@ -58,6 +58,7 @@ add_executable(phosphor_tests
     test_shadows.cpp
     test_shadow_dispatch.cpp
     test_light_sampling.cpp
+    test_lighting_buffers.cpp
     test_emissive_domain.cpp
     test_gi.cpp
     test_gi_lighting_epoch.cpp
