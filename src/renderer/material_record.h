@@ -19,6 +19,29 @@ struct BaseTextures {
 /// The record bits that come from the base material.
 inline constexpr u32 BASE_FLAGS = MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND;
 
+/// The record bits that only the material description decides.  MATERIAL_FLAG_SCENE_THICKNESS is not one of them: descriptionFlags can
+/// set it, but a record that already carries it keeps it.
+inline constexpr u32 DESCRIPTION_FLAGS = (MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT) | MATERIAL_FLAG_TEXTURE_TRANSFORM |
+                                         MATERIAL_FLAG_LAYER_TRANSFORM;
+
+/// The transform flags of a material: MATERIAL_FLAG_TEXTURE_TRANSFORM for a PerSlot one (its direct users keep their uvs untouched), and
+/// MATERIAL_FLAG_LAYER_TRANSFORM when it is a layer of a stack (PerSlot or uniform: nothing bakes a layer).  A uniform material that is both
+/// used directly (baked into the uvs of its primitives) and as a layer carries ONLY the layer bit: no double application.
+[[nodiscard]] inline u32 ttFlagBits(bool layerTarget, const MaterialDescription& d) {
+    const TextureTransformStatus st = analyzeTextureTransforms(d).status;
+    const bool perSlot = st == TextureTransformStatus::PerSlot;
+    return (perSlot ? MATERIAL_FLAG_TEXTURE_TRANSFORM : 0u) |
+           (layerTarget && (perSlot || st == TextureTransformStatus::Uniform) ? MATERIAL_FLAG_LAYER_TRANSFORM : 0u);
+}
+
+/// The DESCRIPTION_FLAGS and the thickness bit of a record (nullptr = no description).  `library` resolves the layers of a stack; `layerTarget`: the material
+/// is itself a layer of one.
+[[nodiscard]] inline u32 descriptionFlags(const MaterialDescription* d, const std::vector<MaterialDescription>& library, bool layerTarget) {
+    if (!d) return 0u;
+    return (storedFeatureMask(d, library) << MATERIAL_FEATURE_SHIFT) | (sceneDepthThickness(*d) ? MATERIAL_FLAG_SCENE_THICKNESS : 0u) |
+           ttFlagBits(layerTarget, *d);
+}
+
 /// The record without extension data: the store allocates extension groups and transform blocks.
 [[nodiscard]] inline GPUMaterial baseRecord(const BaseMaterial& b, const BaseTextures& textures) {
     const bool blend = b.alphaMode == MaterialAlphaMode::Blend;

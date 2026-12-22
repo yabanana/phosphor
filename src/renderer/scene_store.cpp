@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_extension_pack.h"
+#include "renderer/material_record.h"
 #include "renderer/raster_transport_math.h"
 #include "renderer/transmission_route.h"
 #include "renderer/transparent_candidates.h"
@@ -452,21 +453,8 @@ struct SceneStore::Impl {
                     if (l.materialIndex < out.size()) out[l.materialIndex] = 1;
         return out;
     }
-    /// The transform flags of a material: MATERIAL_FLAG_TEXTURE_TRANSFORM for a PerSlot one (its direct users keep their uvs untouched), and
-    /// MATERIAL_FLAG_LAYER_TRANSFORM when it is a layer of a stack (PerSlot or uniform: nothing bakes a layer).  A uniform material that is both
-    /// used directly (baked into the uvs of its primitives) and as a layer carries ONLY the layer bit: no double application.
-    static u32 ttFlagBits(bool layerTarget, const MaterialDescription& d) {
-        const TextureTransformStatus st = analyzeTextureTransforms(d).status;
-        const bool perSlot = st == TextureTransformStatus::PerSlot;
-        return (perSlot ? MATERIAL_FLAG_TEXTURE_TRANSFORM : 0u) |
-               (layerTarget && (perSlot || st == TextureTransformStatus::Uniform) ? MATERIAL_FLAG_LAYER_TRANSFORM : 0u);
-    }
-    bool ttNeeded(u32 idx, const MaterialDescription& d) const {
-        return ttFlagBits(idx < layerTarget_.size() && layerTarget_[idx] != 0, d) != 0u;
-    }
-    u32 ttBits(u32 idx, const MaterialDescription* d) const {
-        return d ? ttFlagBits(idx < layerTarget_.size() && layerTarget_[idx] != 0, *d) : 0u;
-    }
+    bool isLayerTarget(u32 idx) const { return idx < layerTarget_.size() && layerTarget_[idx] != 0; }
+    bool ttNeeded(u32 idx, const MaterialDescription& d) const { return ttFlagBits(isLayerTarget(idx), d) != 0u; }
 
     /// A transform block: MATERIAL_TT_GROUPS adjacent groups (the pair is reused through ttFree_, never split).
     u32 allocTtBlock() {
@@ -912,7 +900,8 @@ struct SceneStore::Impl {
     void applyMaterial(u32 idx, GPUMaterial gm, const MaterialDescription* desc) {
         // Record 3 keeps the layers' blendable features apart from the stack's own.
         const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene_->materialDescriptions()) : 0u;
-        const u32 mask = storedFeatureMask(desc, scene_->materialDescriptions());
+        const u32 flags = descriptionFlags(desc, scene_->materialDescriptions(), isLayerTarget(idx));
+        const u32 mask = (flags >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURES_ALL;
         if (desc && desc->layers) { // what a stack loses is reported once (never silently)
             if (featureActive(*desc, MaterialFeature::Layers) && !(mask & MATERIAL_FEATURE_LAYERS) &&
                 warnedLayers_.emplace((u64(idx) << 32) | MATERIAL_FEATURE_LAYERS, 1).second)
@@ -936,7 +925,7 @@ struct SceneStore::Impl {
             data.hasExt = true;
         }
         // F15.1 (ticket 22): the transform block of a PerSlot material (allocated on first need, kept, zeroed when the transforms go).
-        const bool tt = desc && ttNeeded(idx, *desc);
+        const bool tt = (flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) != 0u;
         u32 block = matTt_[idx];
         if (tt && block == NONE) {
             block = allocTtBlock();
@@ -946,9 +935,7 @@ struct SceneStore::Impl {
             data.tt    = tt ? packTextureTransforms(*desc, true, ttDebugBits_) : TextureTransformBlock{};
             data.hasTt = true;
         }
-        gm.flags = (gm.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
-        if (desc && sceneDepthThickness(*desc)) gm.flags |= MATERIAL_FLAG_SCENE_THICKNESS; // F16 (ticket 28): a liquid (VolumeBlock::thicknessSource)
-        gm.flags = (gm.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | ttBits(idx, desc);
+        gm.flags = (gm.flags & ~DESCRIPTION_FLAGS) | flags;
         gm.textureTransformIndex = tt ? block : 0u;
         gm.extensionIndex = group == NONE ? MATERIAL_EXTENSION_INVALID : group;
         // R7 final review, item 2: a rebuild that restores an extended drawn record for a desired record without features keeps the
@@ -1505,14 +1492,10 @@ struct SceneStore::Impl {
     // --- reconcile one entity with the ECS -------------------------------------------------
     // F16 R7 residual (generalised routed hold): the record an entity's own material will get (applyMaterial's flags; a placeholder
     // extension index when it will have a group), without allocating anything.
-    [[nodiscard]] GPUMaterial entityRecord(const MaterialComponent& mc) const {
+    [[nodiscard]] static GPUMaterial entityRecord(const MaterialComponent& mc, const std::vector<MaterialDescription>& library) {
         GPUMaterial g = toGPUMaterial(mc);
-        const MaterialDescription* desc = mc.extension.get();
-        const u32 mask = storedFeatureMask(desc, scene_->materialDescriptions());
-        g.flags = (g.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
-        if (desc && sceneDepthThickness(*desc)) g.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
-        g.flags = (g.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | (desc ? ttFlagBits(false, *desc) : 0u);
-        g.extensionIndex = mask != 0u ? 0u : MATERIAL_EXTENSION_INVALID;
+        g.flags = (g.flags & ~DESCRIPTION_FLAGS) | descriptionFlags(mc.extension.get(), library, false);
+        g.extensionIndex = materialFeatureBits(g) != 0u ? 0u : MATERIAL_EXTENSION_INVALID;
         return g;
     }
 
@@ -1530,7 +1513,7 @@ struct SceneStore::Impl {
         // F16.46 (WP UNION): an own record is decided without routing too (its union rule below).
         if (nd.want && (routingEnabled_ || mat_->has(e))) {
             if (const MaterialComponent* mc = mat_->tryGet(e)) {
-                rec  = entityRecord(*mc);
+                rec  = entityRecord(*mc, scene_->materialDescriptions());
                 if (blendNever_) rec.flags &= ~MATERIAL_FLAG_BLEND; // review round 3 (L1): the record setMaterial applies
                 want = en.matSlot != NONE ? libRegion_ + en.matSlot : NONE;
                 own  = true;
@@ -2294,11 +2277,12 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     // validating it (aligned, inside the used range, owned once, records equal the packing).
     const auto checkMaterial = [&](u32 idx, GPUMaterial exp, const MaterialDescription* desc) -> std::string {
         const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene.materialDescriptions()) : 0u;
-        const u32 mask = storedFeatureMask(desc, scene.materialDescriptions());
-        exp.flags = (exp.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
-        if (desc && sceneDepthThickness(*desc)) exp.flags |= MATERIAL_FLAG_SCENE_THICKNESS; // F16 (ticket 28): as applyMaterial
+        const bool layerTarget = idx < layerTargetsExp.size() && layerTargetsExp[idx] != 0;
+        const u32 flags = descriptionFlags(desc, scene.materialDescriptions(), layerTarget);
+        const u32 mask = (flags >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURES_ALL;
+        exp.flags = (exp.flags & ~DESCRIPTION_FLAGS) | flags;
         // F15.1 (ticket 22): the transform block (allocation history again: validated, then taken from the mirror).
-        const bool tt = desc && needsTextureTransformBlock(*desc, idx < layerTargetsExp.size() && layerTargetsExp[idx] != 0);
+        const bool tt = desc && needsTextureTransformBlock(*desc, layerTarget);
         // R7 residual review 6: a record held whole keeps its previous record and content; its desired record and content are in heldData_
         // (checked against the description here), the mirror only for its references (the group and block it may name are its own).
         const auto heldWhole = heldData_.find(idx);
@@ -2323,8 +2307,6 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             } else if (tt) {
                 return fmt("material %u: transform needed without a block", idx);
             }
-            exp.flags = (exp.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) |
-                        (desc ? ttFlagBits(idx < layerTargetsExp.size() && layerTargetsExp[idx] != 0, *desc) : 0u);
             exp.textureTransformIndex = tt ? blk : 0u;
         }
         // Held whole: the desired record names the material's group (NONE: none); the mirror names it or none (allocated at the edit).
@@ -2393,7 +2375,6 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         const auto& libDesc = scene.materialDescriptions();
         for (u32 i = 0; i < libRegion; ++i) {
             GPUMaterial exp = expLib[i];
-            exp.flags &= ~((MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT) | MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM);
             if (const std::string err = checkMaterial(i, exp, i < libDesc.size() && !lib.empty() ? &libDesc[i] : nullptr);
                 !err.empty())
                 return "library " + err;
@@ -2642,13 +2623,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
             if (!m || !xf.has(e) || !m->isVisible()) return fmt("held placement %u is not a visible instance", e);
             GPUMaterial want;
             if (const MaterialComponent* mc = mat.tryGet(e)) {
-                want = toGPUMaterial(*mc);
-                const MaterialDescription* desc = mc->extension.get();
-                const u32 mask = storedFeatureMask(desc, scene.materialDescriptions());
-                want.flags = (want.flags & ~(MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT)) | (mask << MATERIAL_FEATURE_SHIFT);
-                if (desc && sceneDepthThickness(*desc)) want.flags |= MATERIAL_FLAG_SCENE_THICKNESS;
-                want.flags = (want.flags & ~(MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) | (desc ? ttFlagBits(false, *desc) : 0u);
-                want.extensionIndex = mask != 0u ? 0u : MATERIAL_EXTENSION_INVALID;
+                want = entityRecord(*mc, scene.materialDescriptions());
             } else {
                 want = materials_[m->materialIndex < libRegion ? m->materialIndex : 0u];
             }
