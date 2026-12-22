@@ -17,6 +17,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include <doctest/doctest.h>
 
@@ -748,7 +749,7 @@ TEST_CASE("F16 40 T6: the decal bench lists 66 names, the twelve of ticket 40 la
         CAPTURE(text);
         CHECK(names[54 + k] == kNew[k]);
         CHECK(DecalValidation::validScenario(text));
-        CHECK(isDecalBenchScenario(text));
+        CHECK(materialScenario(text).family == ScenarioFamily::Decal);
     }
     CHECK(DecalValidation::validScenario("cost-decals/normal=1"));
     for (const char* bad : {"cost-decals/normal=2", "cost-decals/normal", "cost-decals/normal=1/tex=1", "decal-normal-plane/normal=1", "decal-emission-x"}) {

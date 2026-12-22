@@ -2,6 +2,7 @@
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
 #include "testbench/transmissive_shadow_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "scene/components.h"
@@ -41,7 +42,7 @@ TEST_CASE("F15.3 tickets 14/15: the transmissive-shadow scenarios are exactly th
         CHECK(TransmissiveShadowValidation::validScenario(name));
         CHECK_FALSE(MaterialValidation::validScenario(name));      // separate bench classes
         CHECK_FALSE(TransmissionValidation::validScenario(name));
-        CHECK(MaterialValidation::environmentRadiance(name) == 0.0f); // the environment is 0: only the light reaches the floor
+        CHECK(materialScenario(name).environment == 0.0f); // the environment is 0: only the light reaches the floor
     }
     CHECK_FALSE(TransmissiveShadowValidation::validScenario("transmission-attenuation"));
     CHECK_FALSE(TransmissiveShadowValidation::validScenario("base-grid-sun"));

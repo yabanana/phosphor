@@ -29,6 +29,29 @@ ScenarioFamily familyOf(std::string_view name) {
 
 } // namespace
 
+std::unique_ptr<TestBench> createMaterialScenario(const TestBenchParams& params) {
+    const std::string& name = params.materialScenario;
+    switch (familyOf(name)) {
+    case ScenarioFamily::Terrain: return std::make_unique<TerrainFixture>(name, params.terrainTexturesPath);
+    case ScenarioFamily::Chess:
+        return std::make_unique<ChessFixture>(name, params.scenePath, params.materialOverridesPath);
+    case ScenarioFamily::Transmission:
+        return std::make_unique<TransmissionValidation>(name, params.transmissionMotion);
+    case ScenarioFamily::Transparency:
+        return std::make_unique<TransparencyValidation>(name, params.oitOrder, params.materialToggleEvery,
+                                                        params.runUpdates);
+    case ScenarioFamily::Particle: return std::make_unique<ParticleValidation>(name);
+    case ScenarioFamily::Decal: return std::make_unique<DecalValidation>(name, params.materialToggleEvery);
+    case ScenarioFamily::TransmissiveShadow: return std::make_unique<TransmissiveShadowValidation>(name);
+    case ScenarioFamily::GlassReceiver: return std::make_unique<GlassReceiverValidation>(name);
+    case ScenarioFamily::Material:
+    case ScenarioFamily::None: break; // MaterialValidation refuses an unknown name
+    }
+    auto bench = std::make_unique<MaterialValidation>(name, params.materialToggleEvery);
+    bench->setMotion(params.materialMotion);
+    return bench;
+}
+
 ScenarioFacts materialScenario(std::string_view name) {
     ScenarioFacts facts{.family = familyOf(name)};
     switch (facts.family) {

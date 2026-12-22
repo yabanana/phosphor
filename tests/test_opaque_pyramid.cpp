@@ -15,6 +15,7 @@
 #include "scene/ecs.h"
 #include "testbench/material_validation.h"
 #include "testbench/transparency_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "null_texture_manager.h"
 
 #include <doctest/doctest.h>
@@ -716,7 +717,7 @@ TEST_CASE("F16 23: pyr-checker spec") {
         CAPTURE(name);
         CHECK_FALSE(TransparencyValidation::spec(name).pyramidChecker);
     }
-    CHECK(MaterialValidation::environmentRadiance("pyr-checker") == 0.0f);
+    CHECK(materialScenario("pyr-checker").environment == 0.0f);
     CHECK(TransparencyValidation::environmentRadiance("pyr-checker") == 0.0f);
 }
 

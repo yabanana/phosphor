@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include "testbench/material_validation.h"
 #include "testbench/transmission_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/material_description.h"
 #include "scene/components.h"
@@ -43,7 +44,7 @@ TEST_CASE("F15.3 ticket 13: the transmission scenarios are exactly the declared 
     CHECK_FALSE(TransmissionValidation::validScenario("base-grid-sun"));
     CHECK_THROWS(TransmissionValidation{"unknown"});
     // The declared environment is reachable through the shared --material-scenario helper.
-    for (auto name : names) CHECK(MaterialValidation::environmentRadiance(name) == 0.5f);
+    for (auto name : names) CHECK(materialScenario(name).environment == 0.5f);
 }
 
 TEST_CASE("F15.3 ticket 13: the bench and the runner (tools/f15_check.py) list the same transmission scenarios") {

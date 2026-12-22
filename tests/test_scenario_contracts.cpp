@@ -308,7 +308,7 @@ std::string dumpScenario(const Family& family, const std::string& scenario) {
     const auto bench = createTestBench(family.bench, params);
     const CameraSetup camera = bench->getDefaultCamera();
     std::string out = "family " + std::string(family.name) + "\nbench " + bench->getName() + '\n';
-    words(out, "environment", MaterialValidation::environmentRadiance(scenario));
+    words(out, "environment", materialScenario(scenario).environment);
     out += "toggle ";
     out += TransparencyValidation::toggleTarget(scenario);
     out += DecalValidation::toggleTarget(scenario);

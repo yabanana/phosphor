@@ -54,19 +54,6 @@ struct F16ArgReader {
 /// the first frame (the capture guard of the engine).
 [[nodiscard]] bool               f16CaptureSignalHasProducer(u32 id);
 
-/// Whether `--material-scenario` names a scenario of the transparency bench (ticket 04): the ten OIT rigs and their `/key=value`
-/// forms, and the `pyr-checker` fixture of ticket 23 (valid, not one of the ten rigs).  False for every scenario of another
-/// bench class.
-[[nodiscard]] bool isTransparencyBenchScenario(std::string_view scenario);
-
-/// Whether `--material-scenario` names a scenario of the particle bench (ticket 31a): `particles-pool`, `particles-pool-late`,
-/// `particles-budget` and its `/bg=1`, `/n=1048576` forms.
-[[nodiscard]] bool isParticleBenchScenario(std::string_view scenario);
-
-/// Whether `--material-scenario` names a scenario of the decal bench (ticket 37): `decal-mask-64`, `decal-mask-near`,
-/// `decal-mask-behind`, `decal-mask-appear`, `cost-decals` and `cost-decals/bg=1`.
-[[nodiscard]] bool isDecalBenchScenario(std::string_view scenario);
-
 /// Whether `--material-toggle-every` is accepted for a transparency-bench scenario (ticket 04): only for a scenario whose base name (the
 /// text before the first `/`) is one of the literal list `activation-toggle`, `route-toggle`, `ras-volume-toggle`, `decal-toggle` and
 /// whose spec declares a toggle target (`TransparencyValidation::toggleTarget`).

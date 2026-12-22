@@ -164,9 +164,6 @@ public:
     [[nodiscard]] static std::span<const std::string_view> scenarios();
     // Declared constants of a scenario (throws std::invalid_argument when unknown).
     [[nodiscard]] static const MaterialScenarioSpec& spec(std::string_view scenario);
-    // Radiance of the scene's declared isotropic environment (0 for an unknown
-    // or empty scenario); the engine reads it for every light path.
-    [[nodiscard]] static float environmentRadiance(std::string_view scenario);
 
     void setup(ECS&, GpuScene&, TextureManager&) override;
     void update(float, ECS&) override;

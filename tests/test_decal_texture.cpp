@@ -18,6 +18,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include <doctest/doctest.h>
 
@@ -746,7 +747,7 @@ TEST_CASE("F16 39 T8: the decal bench lists the seven textured rigs after decal-
         CAPTURE(text);
         CHECK(names[29 + i] == kNew[i]);
         CHECK(DecalValidation::validScenario(text));
-        CHECK(isDecalBenchScenario(text));
+        CHECK(materialScenario(text).family == ScenarioFamily::Decal);
     }
     CHECK(DecalValidation::validScenario("cost-decals/tex=1"));
     for (const char* bad : {"cost-decals/tex=2", "cost-decals/tex", "decal-textured/tex=1", "cost-decals/bg=1/tex=1", "cost-decals/x=1"}) {

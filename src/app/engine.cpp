@@ -4,7 +4,7 @@
 #include "app/engine.h"
 #include "core/launch_options_f16.h"
 #include "testbench/reflection_validation.h"
-#include "testbench/material_validation.h"
+#include "testbench/scenario_catalogue.h"
 #include <glm/gtc/type_ptr.hpp>
 #include "platform/metal/temporal_worker.h"
 
@@ -107,7 +107,7 @@ GiEnvironment declaredEnvironment(const AtmospherePasses* atmosphere,const Launc
     if(atmosphere)return atmosphere->environment();
     GiEnvironment e{};if(options.reflectionScene=="specular-environment")e.skyRadiance={.03f,.035f,.045f};
     // F15.3: material-validation scenarios declare one constant isotropic environment.
-    if(!options.materialScene.empty()){const float L=MaterialValidation::environmentRadiance(options.materialScene);e.skyRadiance={L,L,L};}
+    if(!options.materialScene.empty()){const float L=materialScenario(options.materialScene).environment;e.skyRadiance={L,L,L};}
     // F15.3 (ticket 22): the Khronos corpus rig declares one constant isotropic environment (testbench/corpus_rig.h).
     if(options.corpusRig){const float L=CorpusRig::environmentRadiance;e.skyRadiance={L,L,L};}
     return e;

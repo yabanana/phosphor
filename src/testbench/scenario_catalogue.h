@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/types.h"
+#include "testbench/testbench.h"
 
+#include <memory>
 #include <string_view>
 
 namespace phosphor {
@@ -19,5 +21,8 @@ struct ScenarioFacts {
 };
 
 [[nodiscard]] ScenarioFacts materialScenario(std::string_view name);
+
+// The bench of params.materialScenario.  Throws std::invalid_argument for an unknown name.
+[[nodiscard]] std::unique_ptr<TestBench> createMaterialScenario(const TestBenchParams& params);
 
 } // namespace phosphor

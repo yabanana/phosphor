@@ -5,9 +5,7 @@
 // Parsing and refusals only: no rendering code reads these fields in this ticket.
 
 #include "core/launch_options_f16.h"
-#include "testbench/decal_validation.h"
-#include "testbench/particle_validation.h"
-#include "testbench/transparency_validation.h"
+#include "testbench/scenario_catalogue.h"
 
 #include <array>
 #include <charconv>
@@ -222,7 +220,7 @@ static bool validateTransparencyLane(const LaunchOptions& o, std::string& error)
         return refuse(error, "--debug-transmission-route off requires --transmission raster");
 
     if (!needsModule(o.oitDebug != OitDebug::Off, "--oit-debug")) return false;
-    if (o.debugOitOrder.kind != OitOrderKind::Forward && !isTransparencyBenchScenario(o.materialScene))
+    if (o.debugOitOrder.kind != OitOrderKind::Forward && materialScenario(o.materialScene).family != ScenarioFamily::Transparency)
         return refuse(error, "--debug-oit-order requires a --material-scenario of the transparency bench");
     if (!needsModule(o.debugOitSkew != 0, "--debug-oit-skew")) return false;
     if (!needsModule(o.debugOitBurst, "--debug-oit-burst")) return false;
@@ -306,8 +304,6 @@ const char* transmissionTransportName(TransmissionTransport transport) {
     return "auto";
 }
 
-bool isTransparencyBenchScenario(std::string_view scenario) { return TransparencyValidation::validScenario(scenario); }
-
 bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget) {
     // The four toggle rigs of the F16 option table (ticket 03), compared by base name (ticket 22: activation-toggle/declared=1 toggles
     // too); 22, 24, 27b and 38c add them to the bench with their targets, and the target decides (a static reference has none).
@@ -321,8 +317,6 @@ bool transparencyToggleAccepted(std::string_view scenario, bool hasToggleTarget)
 
 // ---- F16 section: particles begin ------------------------------------------------------------------------------------------
 // --particles, --particle-capacity, --particle-sort, --debug-particles, --debug-particles-corrupt, --debug-particles-dump.
-
-bool isParticleBenchScenario(std::string_view scenario) { return ParticleValidation::validScenario(scenario); }
 
 constexpr std::array<NamedValue, 5> kParticleCorrupt{{
     {"order", PARTICLE_CORRUPT_ORDER},
@@ -380,8 +374,6 @@ static bool validateParticlesLane(const LaunchOptions& o, std::string& error) {
 // ---- F16 section: decals begin ---------------------------------------------------------------------------------------------
 // --decals, --debug-decals, --debug-decals-corrupt.  (`--decals on` with --tile-resolve or --adaptive-shading parses: the
 // report says why decals are inactive, directive N3.)
-
-bool isDecalBenchScenario(std::string_view scenario) { return DecalValidation::validScenario(scenario); }
 
 constexpr std::array<NamedValue, 9> kDecalCorrupt{{
     {"mask", DECAL_CORRUPT_MASK},
