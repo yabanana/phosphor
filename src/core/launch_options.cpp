@@ -1,5 +1,6 @@
 #include "core/launch_options.h"
 #include "core/launch_options_f16.h"
+#include "core/option_table.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
 #include "testbench/material_validation.h"
@@ -12,7 +13,6 @@
 #include "testbench/terrain_fixture.h"
 #include "testbench/reflection_validation.h"
 
-#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -20,16 +20,6 @@
 #include <string_view>
 
 namespace phosphor {
-
-namespace {
-
-bool parseU32(std::string_view text, u32& value) {
-    const char* end = text.data() + text.size();
-    auto [ptr, ec] = std::from_chars(text.data(), end, value);
-    return ec == std::errc{} && ptr == end;
-}
-
-} // namespace
 
 const char* graphOptModeName(GraphOptMode mode) {
     switch (mode) {
@@ -145,24 +135,23 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         auto needCount = [&](u32& target) {
             const auto value = needValue();
             if (!value) return false;
-            if (!parseU32(*value, target)) {
+            const auto number = readU32(*value);
+            if (!number) {
                 error = std::string(arg) + ": expected a non-negative integer, got '" + std::string(*value) + "'";
                 return false;
             }
+            target = *number;
             return true;
         };
-        // A finite decimal number (std::strtof); NaN/inf are rejected.
         auto needFloat = [&](float& target) {
             const auto value = needValue();
             if (!value) return false;
-            const std::string text(*value);
-            char* end = nullptr;
-            const float f = std::strtof(text.c_str(), &end);
-            if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(f)) {
-                error = std::string(arg) + ": expected a number, got '" + text + "'";
+            const auto number = readFloat(*value);
+            if (!number) {
+                error = std::string(arg) + ": expected a number, got '" + std::string(*value) + "'";
                 return false;
             }
-            target = f;
+            target = *number;
             return true;
         };
         auto needString =[&](std::string& target) {
@@ -211,12 +200,12 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             while (begin <= value->size()) {
                 size_t end = value->find(',', begin);
                 if (end == std::string_view::npos) end = value->size();
-                u32 bench = 0;
-                if (!parseU32(value->substr(begin, end - begin), bench) || bench < 1 || bench > static_cast<u32>(benchCount)) {
+                const auto bench = readU32(value->substr(begin, end - begin));
+                if (!bench || *bench < 1 || *bench > static_cast<u32>(benchCount)) {
                     error = "--switch-sequence: expected a comma list of benches 1.." + std::to_string(benchCount) + ", got '" + std::string(*value) + "'";
                     return false;
                 }
-                out.switchSequence.push_back(bench - 1);
+                out.switchSequence.push_back(*bench - 1);
                 begin = end + 1;
             }
         } else if (arg == "--resize-every") {
@@ -367,25 +356,23 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             const auto value = needValue();
             if (!value) return false;
             const size_t x = value->find('x');
-            u32 w = 0, h = 0;
-            if (x == std::string_view::npos || !parseU32(value->substr(0, x), w) || !parseU32(value->substr(x + 1), h) ||
-                w < 64 || h < 64 || w > 16384 || h > 16384) {
+            const auto w = readU32(value->substr(0, x));
+            const auto h = x == std::string_view::npos ? std::nullopt : readU32(value->substr(x + 1));
+            if (!w || !h || *w < 64 || *h < 64 || *w > 16384 || *h > 16384) {
                 error = "--graph-scenario-size: expected WxH (64..16384), got '" + std::string(*value) + "'";
                 return false;
             }
-            out.scenarioWidth  = w;
-            out.scenarioHeight = h;
+            out.scenarioWidth  = *w;
+            out.scenarioHeight = *h;
         } else if (arg == "--graph-scenario-work") {
             const auto value = needValue();
             if (!value) return false;
-            const std::string text(*value);
-            char* end = nullptr;
-            const float work = std::strtof(text.c_str(), &end);
-            if (text.empty() || end != text.c_str() + text.size() || !(work > 0.0f) || work > 64.0f) {
-                error = "--graph-scenario-work: expected a factor in (0, 64], got '" + text + "'";
+            const auto work = readFloat(*value);
+            if (!work || !(*work > 0.0f) || *work > 64.0f) {
+                error = "--graph-scenario-work: expected a factor in (0, 64], got '" + std::string(*value) + "'";
                 return false;
             }
-            out.scenarioWork = work;
+            out.scenarioWork = *work;
         } else if (arg == "--graph-scenario-wide") {
             out.scenarioWide = true;
         } else if (arg == "--graph-scenario-no-async") {
@@ -710,7 +697,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         } else if (arg == "--gi-grid") {
             auto v=needValue();if(!v)return false;size_t start=0;
             for(u32 i=0;i<3;++i){const auto end=v->find('x',start);const auto text=v->substr(start,end==std::string_view::npos?v->size()-start:end-start);
-                if(!parseU32(text,out.giGrid[i])||out.giGrid[i]<2||out.giGrid[i]>32||(i<2?end==std::string_view::npos:end!=std::string_view::npos)){error="--gi-grid: expected 2..32 x 2..32 x 2..32";return false;}start=end+1;}
+                const auto size=readU32(text);if(size)out.giGrid[i]=*size;
+                if(!size||*size<2||*size>32||(i<2?end==std::string_view::npos:end!=std::string_view::npos)){error="--gi-grid: expected 2..32 x 2..32 x 2..32";return false;}start=end+1;}
         } else if (arg == "--gi-rays") {
             if (!needCount(out.giRays)) return false;
         } else if (arg == "--reflection-scene") {
@@ -1266,9 +1254,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             const auto value = needValue();
             if (!value) return false;
             const size_t x = value->find('x');
-            if (x == std::string_view::npos || !parseU32(value->substr(0, x), out.resolutionWidth) ||
-                !parseU32(value->substr(x + 1), out.resolutionHeight) || out.resolutionWidth < 64 ||
-                out.resolutionHeight < 64 || out.resolutionWidth > 8192 || out.resolutionHeight > 8192) {
+            const auto w = x == std::string_view::npos ? std::nullopt : readU32(value->substr(0, x));
+            const auto h = w ? readU32(value->substr(x + 1)) : std::nullopt;
+            if (w) out.resolutionWidth = *w;
+            if (h) out.resolutionHeight = *h;
+            if (!w || !h || *w < 64 || *h < 64 || *w > 8192 || *h > 8192) {
                 error = "--resolution: expected WxH in pixels (64..8192), got '" + std::string(*value) + "'";
                 return false;
             }
@@ -1418,8 +1408,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             return false;
         }
     }
-    const bool lighting = out.shadows != ShadowMode::Off || out.directLighting != DirectLightingMode::Legacy || out.gi != GiMode::Off ||
-                          out.reflections!=ReflectionMode::Off || out.ao!=AoMode::Off || out.lightingDenoise!=LightingDenoiseMode::Off || out.atmosphere || out.fog || out.clouds;
+    const bool lighting = opaqueLightingReceivers(out);
     if (lighting && (!out.visibility || out.tileResolve || out.adaptiveShading || out.graphScenario || out.memoryStress || out.transientTest)) {
         error = "F10-F12 lighting requires --render-path visibility with generic/binned resolve and a scene"; return false;
     }
@@ -1532,9 +1521,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         error = "--debug-lobe-guide-corrupt / --debug-lobe-guide-no-rog / --debug-lobe-guide-delay / --debug-lobe-guide-dump require --debug-lobe-guide N"; return false;
     }
     if (out.debugLobeGuide &&
-        (!out.visibility || out.geometryPath != GeometryPath::Mesh ||
-         !(out.directLighting != DirectLightingMode::Legacy || out.gi != GiMode::Off || out.reflections != ReflectionMode::Off ||
-           out.ao != AoMode::Off || out.lightingDenoise != LightingDenoiseMode::Off || out.fog))) {
+        (!out.visibility || out.geometryPath != GeometryPath::Mesh || !needsDirectLightingPasses(out))) {
         error = "--debug-lobe-guide requires --render-path visibility, --geometry-path mesh and a lighting path with "
                 "direct-lighting passes (--lighting not legacy, or GI, reflections, AO, denoise or fog)";
         return false;

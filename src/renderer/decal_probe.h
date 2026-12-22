@@ -51,9 +51,7 @@ inline constexpr char kDecalHistoryKeyDiagnostic[] = "PHOSPHOR_DIAGNOSTIC_DECAL_
     if (!o.visibility || !o.decals || o.tileResolve || o.adaptiveShading || o.graphScenario.has_value())
         throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 acts only where the decal module exists (--render-path "
                                     "visibility, --decals on, no --tile-resolve / --adaptive-shading / --graph-scenario)");
-    const bool directLighting = o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off || o.reflections != ReflectionMode::Off ||
-                                o.ao != AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Off || o.fog;
-    if (!directLighting)
+    if (!needsDirectLightingPasses(o))
         throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 requires the direct-lighting module (--lighting "
                                     "clustered|brute|restir, --gi, --reflections, --ao, --lighting-denoise or --fog): the key lives in the "
                                     "guides' material revision");

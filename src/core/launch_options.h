@@ -723,15 +723,19 @@ inline bool reflectionPathsSeeEmitters(const LaunchOptions& o) {
            (o.reflections == ReflectionMode::Probes && o.reflectionCaptureProbe);
 }
 
+/// Whether the direct-lighting passes exist, and with them their guides.
+[[nodiscard]] inline bool needsDirectLightingPasses(const LaunchOptions& o) {
+    return o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off || o.reflections != ReflectionMode::Off ||
+           o.ao != AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Off || o.fog;
+}
+
 /// F16.43 decision C (G43b): the lighting configuration whose opaque alpha tests sample with the explicit derivative footprint
 /// (MeshRenderer::Options::lightingReceivers: visibility_alpha_lit_*): any lighting receiver (shadows, non-legacy direct lighting, GI,
 /// reflections, AO, the lighting denoiser, atmosphere, fog or clouds).  Under legacy lighting the opaque alpha test keeps the implicit
 /// LOD with bias(mipBias) (the F7/F8 forward-reference contract).  The transparency word's TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT is
 /// the same predicate.
 [[nodiscard]] inline bool opaqueLightingReceivers(const LaunchOptions& o) {
-    return o.shadows != ShadowMode::Off || o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off ||
-           o.reflections != ReflectionMode::Off || o.ao != AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Off || o.atmosphere ||
-           o.fog || o.clouds;
+    return needsDirectLightingPasses(o) || o.shadows != ShadowMode::Off || o.atmosphere || o.clouds;
 }
 
 /// Whether the F13 custom denoiser filters the GI signal (see ddgiDenoise).

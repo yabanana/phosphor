@@ -1,4 +1,5 @@
 #include "core/launch_options.h"
+#include "core/option_table.h"
 #include "diagnostics/bench_report.h"
 
 #include <doctest/doctest.h>
@@ -18,6 +19,21 @@ bool parse(std::vector<const char*> args, LaunchOptions& out, std::string& error
 }
 
 } // namespace
+
+TEST_CASE("rf.76.reader: a number is the whole text") {
+    CHECK(readU32("0") == 0u);
+    CHECK(readU32("4294967295") == 4294967295u);
+    for (const char* bad : {"", "-1", "+1", " 1", "1 ", "1x", "4294967296", "nan", "inf"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(readU32(bad).has_value());
+    }
+    CHECK(readFloat("-2.5") == -2.5f);
+    CHECK(readFloat(" +1e1") == 10.0f); // std::strtof skips leading blanks and takes a sign
+    for (const char* bad : {"", "1 ", "1x", "nan", "inf", "-inf", "1e99"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(readFloat(bad).has_value());
+    }
+}
 
 TEST_CASE("launch options: --switch-sequence") {
     LaunchOptions o;

@@ -5,25 +5,18 @@
 // Parsing and refusals only: no rendering code reads these fields in this ticket.
 
 #include "core/launch_options_f16.h"
+#include "core/option_table.h"
 #include "testbench/decal_validation.h"
 #include "testbench/particle_validation.h"
 #include "testbench/transparency_validation.h"
 
 #include <array>
-#include <charconv>
 #include <string_view>
 #include <utility>
 
 namespace phosphor {
 
 namespace {
-
-bool parseUnsigned(std::string_view text, u32& value) {
-    const std::string copy(text); // from_chars reads a bounded range of a std::string, never the data() of a view
-    const char* end = copy.data() + copy.size();
-    const auto [ptr, ec] = std::from_chars(copy.data(), end, value);
-    return ec == std::errc{} && ptr == end && !copy.empty();
-}
 
 bool refuse(std::string& error, std::string message) {
     error = std::move(message);
@@ -142,10 +135,10 @@ static bool parseOitOrder(std::string_view arg, F16ArgReader& reader, OitOrder& 
     } else if (*value == "reversed") {
         target = OitOrder{OitOrderKind::Reversed, 0};
     } else if (value->starts_with("shuffle:")) {
-        u32 seed = 0;
-        if (!parseUnsigned(value->substr(8), seed) || seed == 0)
+        const auto seed = readU32(value->substr(8));
+        if (!seed || *seed == 0)
             return refuse(error, std::string(arg) + ": shuffle needs a seed in 1 ... 4294967295 (shuffle:N), got '" + std::string(*value) + "'");
-        target = OitOrder{OitOrderKind::Shuffle, seed};
+        target = OitOrder{OitOrderKind::Shuffle, *seed};
     } else {
         return refuse(error, std::string(arg) + ": expected forward, reversed or shuffle:N, got '" + std::string(*value) + "'");
     }
@@ -447,10 +440,7 @@ static bool validateCaptureLane(const LaunchOptions& o, std::string& error) {
         if (!o.transparency) return refuse(error, std::string("--capture-linear-signal ") + name + " is refused with --transparency off");
     }
     if (id >= CAPTURE_SIGNAL_GUIDE_ALBEDO && id <= CAPTURE_SIGNAL_GUIDE_EMISSION) {
-        // The module that creates DirectLightingPasses (the condition of src/app/engine.cpp); 38a's text, verbatim.
-        const bool producer = o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off || o.reflections != ReflectionMode::Off ||
-                              o.ao != AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Off || o.fog;
-        if (!producer)
+        if (!needsDirectLightingPasses(o))
             return refuse(error, "Guide capture requires the direct-lighting module (--lighting clustered|brute|restir, --gi, --reflections, --ao, "
                                  "--lighting-denoise or --fog)");
     }
