@@ -270,8 +270,6 @@ add_executable(phosphor
     src/platform/metal/particle_passes.cpp
     src/platform/metal/reference_snapshot.cpp
     src/platform/metal/linear_capture.cpp
-    src/platform/metal/metalfx_denoise.cpp
-    src/platform/metal/metalfx_denoise_fixture.cpp
     src/platform/metal/reflection_passes.cpp
     src/platform/metal/denoise_passes.cpp
     src/platform/metal/atmosphere_passes.cpp

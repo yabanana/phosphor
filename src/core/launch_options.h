@@ -51,7 +51,7 @@ enum class DirectLightingMode : u8 { Legacy, BruteForce, Clustered, ReSTIR };
 enum class GiMode : u8 { Off, DDGI, Cache, ReSTIR };
 enum class ReflectionMode : u8 { Off, SSR, RT, Probes };
 enum class AoMode : u8 { Off, GTAO, RTAO };
-enum class LightingDenoiseMode : u8 { Off, Custom, MetalFX };
+enum class LightingDenoiseMode : u8 { Off, Custom };
 [[nodiscard]] const char* shadowModeName(ShadowMode);
 [[nodiscard]] const char* directLightingModeName(DirectLightingMode);
 [[nodiscard]] const char* giModeName(GiMode);
@@ -235,12 +235,8 @@ struct LaunchOptions {
     float cameraClimb=0,cameraPitch=-1000,cameraYawRate=0,cameraAimSun=-1000;
     u32 cloudMarchSteps=0; // F14.3 validation control: view-ray steps (0 keeps CloudSettings)
     std::string volumeOracle;bool fogHomogeneous=false,atmoFreezeClock=false;
-    // F13.3 spike: run the native SDK on the product inputs in the controlled
-    // diagnostic domain (measurement only, never production qualification).
-    bool metalfxNativeDiagnostic=false;
     bool debugProbeNoParallax=false; // F13.5 negative control: direction-only probe lookup
     bool legacyEnvironment=false;    // F15.3 (ticket 11): a material scenario shades with the legacy two-colour hemisphere environment instead of its declared constant one (requires --reflections off, --ao off, --lighting-denoise off)
-    std::string denoisedFixture,denoisedFixtureOutput;bool denoisedFixturePreExposed=false,denoisedFixtureAutoExposure=false,denoisedFixtureManualExposureControl=false;u32 denoisedFixturePrewarmMs=120000;
     ReflectionMode reflections=ReflectionMode::Off;
     AoMode ao=AoMode::Off;
     LightingDenoiseMode lightingDenoise=LightingDenoiseMode::Off;

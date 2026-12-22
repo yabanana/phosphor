@@ -76,8 +76,7 @@ public:
     /// F16 ticket 09b: draw = the transparent draw's reads (TransparencyDrawRefs).
     rg::TextureRef addToGraph(rg::RenderGraph& graph, rg::TextureRef hdr, rg::TextureRef depth, const TransparencyDrawRefs& draw = {});
     /// F16 ticket 20a: the composite raises the reactive mask this frame: present() and the frame's rule (TransparencyFrameParams::reactive,
-    /// stored by prepareFrame) is not Off.  The graph key needs no member: the rule is a launch constant or follows
-    /// MetalfxDenoise::version(), and presence is version().
+    /// stored by prepareFrame) is not Off.  The graph key needs no member: the rule is a launch constant and presence is version().
     [[nodiscard]] bool reactiveWritten() const { return present() && reactive_ != TransparencyReactive::Off; }
     /// F16 ticket 20a: "Reactive mask with transparents" of the current graph (invalid when the composite does not write it); the lane
     /// hands it to VisibilityRenderer::replaceReactive.

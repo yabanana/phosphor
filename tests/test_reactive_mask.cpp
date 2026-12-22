@@ -328,16 +328,16 @@ bool moduleReactiveOk(const std::string& code, const std::string& header) {
 const char* const LANE_PASSES = "voidEngine::addF16TransparencyPasses(){";
 const char* const LANE_PREPARE = "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){";
 const char* const LANE_MODE =
-    "params.reactive=transparencyReactiveMode(options_.temporalUpscale,denoised_&&denoised_->ready(),options_.debugTransparencyCorrupt);";
+    "params.reactive=transparencyReactiveMode(options_.temporalUpscale,options_.debugTransparencyCorrupt);";
 const char* const LANE_IN = "draw.reactive=visibility_->reactiveMask();";
 const char* const LANE_ADD_20A =
     "visibility_->replaceColor(transparency_->addToGraph(frameGraph_,visibility_->color(),visibility_->depth(),draw));";
 const char* const LANE_REPLACE = "if(transparency_->reactiveOut().valid())visibility_->replaceReactive(transparency_->reactiveOut());";
 
-bool laneReactiveOk(const std::string& code, const std::string& raw) {
+bool laneReactiveOk(const std::string& code) {
     return inOrderOnce(bodyAfter(code, LANE_PREPARE), {LANE_MODE, "transparency_->prepareFrame(facts,params);"}) &&
            inOrderOnce(bodyAfter(code, LANE_PASSES), {LANE_IN, LANE_ADD_20A, LANE_REPLACE}) && countOf(code, "replaceReactive(") == 1 &&
-           countOf(code, "transparencyReactiveMode(") == 1 && countOf(raw, "#include \"platform/metal/metalfx_denoise.h\"") == 1;
+           countOf(code, "transparencyReactiveMode(") == 1;
 }
 
 const char* const VIS_REPLACE = "voidreplaceReactive(rg::TextureRefvalue){composedReactive_=value;}";
@@ -373,14 +373,11 @@ TEST_CASE("F16 20a M1: the reactive rule under blended coverage (shared C++ / MS
 
 TEST_CASE("F16 20a M2: the frame's reactive rule") {
     using R = TransparencyReactive;
-    CHECK(transparencyReactiveMode(true, false, TRANSPARENCY_CORRUPT_NONE) == R::Temporal);
-    CHECK(transparencyReactiveMode(false, true, TRANSPARENCY_CORRUPT_NONE) == R::Denoised);
-    CHECK(transparencyReactiveMode(false, false, TRANSPARENCY_CORRUPT_NONE) == R::Off);
-    CHECK(transparencyReactiveMode(true, false, TRANSPARENCY_CORRUPT_REACTIVE_OFF) == R::Off);
-    CHECK(transparencyReactiveMode(false, true, TRANSPARENCY_CORRUPT_REACTIVE_OFF) == R::Off);
-    CHECK(transparencyReactiveMode(true, false, TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1) == R::Temporal);
-    CHECK(transparencyReactiveMode(true, true, TRANSPARENCY_CORRUPT_NONE) == R::Temporal);
-    CHECK(transparencyReactiveMode(false, false, TRANSPARENCY_CORRUPT_LAG) == R::Off);
+    CHECK(transparencyReactiveMode(true, TRANSPARENCY_CORRUPT_NONE) == R::Temporal);
+    CHECK(transparencyReactiveMode(false, TRANSPARENCY_CORRUPT_NONE) == R::Off);
+    CHECK(transparencyReactiveMode(true, TRANSPARENCY_CORRUPT_REACTIVE_OFF) == R::Off);
+    CHECK(transparencyReactiveMode(true, TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1) == R::Temporal);
+    CHECK(transparencyReactiveMode(false, TRANSPARENCY_CORRUPT_LAG) == R::Off);
 }
 
 TEST_CASE("F16 20a M3: the parameter word carries the flag, the coverage bit and the limit") {
@@ -404,12 +401,9 @@ TEST_CASE("F16 20a M3: the parameter word carries the flag, the coverage bit and
     f.corrupt = TRANSPARENCY_CORRUPT_REACTIVE_LIMIT_1;
     CHECK(transparencyParams(f).reactiveLimit == 1.0f);
     CHECK((transparencyParams(f).flags & both) == 16u);
-    f.corrupt  = TRANSPARENCY_CORRUPT_NONE;
-    f.reactive = TransparencyReactive::Denoised;
-    CHECK((transparencyParams(f).flags & both) == 272u);
-    CHECK(transparencyParams(f).reactiveLimit == 1.0f);
+    f.corrupt = TRANSPARENCY_CORRUPT_NONE;
     // The lit fields (14a) keep the reactive bits: the module uploads transparencyLitParams(transparencyParams(params), ...).
-    CHECK((transparencyLitParams(transparencyParams(f), f, 0u).flags & both) == 272u);
+    CHECK((transparencyLitParams(transparencyParams(f), f, 0u).flags & both) == 16u);
     CHECK(transparencyParams(f).width == 1280u);
     CHECK(transparencyParams(f).rows == OIT_ROWS);
 }
@@ -631,11 +625,10 @@ TEST_CASE("F16 20a M8: the module, the lane and the visibility renderer hand the
     CHECK_FALSE(moduleReactiveOk(damage(module, "compositeTable_->setTexture(reactiveOut->gpuResourceID(),TF_COMPOSITE_REACTIVE_OUT);",
                                         "compositeTable_->setTexture(reactiveOut->gpuResourceID(),TF_COMPOSITE_REACTIVE_IN);"), header));
     CHECK_FALSE(moduleReactiveOk(damage(module, "reads.reactive=reactiveWritten()?draw.reactive:rg::TextureRef{};", "reads.reactive=draw.reactive;"), header));
-    const std::string laneRaw = repoText("src/app/engine_f16_oit.cpp");
     const std::string lane    = codeOf("src/app/engine_f16_oit.cpp");
-    CHECK(laneReactiveOk(lane, laneRaw));
-    CHECK_FALSE(laneReactiveOk(replaceOnce(damage(lane, LANE_REPLACE, ""), LANE_ADD_20A, std::string(LANE_REPLACE) + LANE_ADD_20A), laneRaw));
-    CHECK_FALSE(laneReactiveOk(damage(lane, "denoised_&&denoised_->ready()", "false"), laneRaw));
+    CHECK(laneReactiveOk(lane));
+    CHECK_FALSE(laneReactiveOk(replaceOnce(damage(lane, LANE_REPLACE, ""), LANE_ADD_20A, std::string(LANE_REPLACE) + LANE_ADD_20A)));
+    CHECK_FALSE(laneReactiveOk(damage(lane, "options_.temporalUpscale", "false")));
     const std::string visibility = codeOf("src/platform/metal/visibility_renderer.h");
     CHECK(visibilityReactiveOk(visibility));
     CHECK_FALSE(visibilityReactiveOk(damage(visibility, VIS_MASK, "[[nodiscard]]rg::TextureRefreactiveMask()const{returnoutputs_[5];}")));
@@ -660,7 +653,7 @@ TEST_CASE("F16 20a M9: the documentation and the preprocessor lines of the edite
         CHECK(onlyIncludesOrPragma(repoText(file)));
     }
     const std::string rules = repoText("src/renderer/transparency_pass_rules.h");
-    const std::string anchor = "    const bool denoised = f.reactive == TransparencyReactive::Denoised;";
+    const std::string anchor = "    if (f.reactive == TransparencyReactive::Temporal) {";
     REQUIRE(countOf(rules, anchor) == 1);
     CHECK_FALSE(onlyIncludesOrPragma(replaceOnce(rules, anchor, "#if 0\n" + anchor)));
 }

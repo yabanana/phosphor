@@ -54,11 +54,8 @@
 #include "platform/metal/reference_snapshot.h"
 #include "platform/metal/linear_capture.h"
 #include "platform/metal/reflection_passes.h"
-#include "platform/metal/metalfx_denoise.h"
-#include "platform/metal/metalfx_denoise_fixture.h"
 #include "platform/metal/atmosphere_passes.h"
 #include "renderer/atmosphere.h"
-#include "platform/metal/lighting_dispatch.h"
 #include "renderer/rt_check.h"
 #include "renderer/rt_proxy_transition.h"
 #include "renderer/cull_reference.h"
@@ -304,7 +301,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     renderer_->setForwardEncoded(!options_.visibility);
     if (options_.post) {
         PostProcessor::Options po;
-        po.physicalFloat32 = opaqueLightingReceivers(options_) || !options_.denoisedFixture.empty();
+        po.physicalFloat32 = opaqueLightingReceivers(options_);
         po.forceReset = options_.debugUpscalerReset;
         po.corruptExposure = options_.debugExposureCorrupt;
         po.jitterVariant = options_.jitterVariant;
@@ -397,26 +394,6 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         reflections_=std::make_unique<ReflectionPasses>(*context_,*pipelines_,*renderer_,*directLighting_,rt_.get(),gi_.get(),options_);
     if(options_.atmosphere || options_.fog || options_.clouds)
         atmosphere_=std::make_unique<AtmospherePasses>(*context_,*pipelines_,*renderer_,directLighting_.get(),rt_.get(),gi_.get(),shadows_.get(),options_);
-    if(options_.lightingDenoise==LightingDenoiseMode::MetalFX||!options_.denoisedFixture.empty()) {
-        MetalfxDenoise::Options config;config.enabled=true;config.views=options_.temporalViews;
-        config.specularHitDistance=options_.reflections!=ReflectionMode::Off;
-        if(options_.metalfxNativeDiagnostic)config.radiometricDomain=metalfx_denoise::RadiometricDomain::ControlledFixtureDiagnostic;
-        MetalfxDenoise::Factory factory;
-#ifdef PHOSPHOR_METALFX_DENOISED_GATEWAY_AVAILABLE
-        factory.request=[this](auto* desc){return pipelines_->requestTemporalDenoisedScaler(desc);};
-        factory.retire=[this](auto scaler){pipelines_->retireTemporalDenoisedScaler(std::move(scaler));};
-#endif
-        if(!options_.denoisedFixture.empty()) {
-            MetalfxDenoiseFixture::Options fixture{options_.denoisedFixture,options_.denoisedFixtureOutput,options_.denoisedFixturePreExposed,options_.temporalViews,options_.denoisedFixturePrewarmMs};
-            fixture.autoExposure=options_.denoisedFixtureAutoExposure;
-            fixture.manualExposureControl=options_.denoisedFixtureManualExposureControl;
-            denoisedFixture_=std::make_unique<MetalfxDenoiseFixture>(*context_,*pipelines_,std::move(factory),std::move(fixture));
-        } else {
-            denoised_=std::make_unique<MetalfxDenoise>(*context_,*pipelines_,config,std::move(factory));
-            roughnessSplit_=pipelines_->request(lighting::kernel("denoise_split_roughness"));roughnessTable_=NS::TransferPtr(lighting::table(*context_,2,2));
-        }
-    }
-
     if(!options_.exportReference.empty())referenceSnapshot_=std::make_unique<ReferenceSnapshot>(*context_,*renderer_,options_.exportReference,options_.exportReferenceFrame,rt_.get());
     if(!options_.captureLinear.empty()||!options_.captureLinearSequence.empty()) {
         LinearCapture::Config capture;capture.path=options_.captureLinear;capture.sequence=options_.captureLinearSequence;
@@ -567,8 +544,6 @@ Engine::~Engine() {
     static_assert(offsetof(Engine, host_) < offsetof(Engine, context_));
     static_assert(offsetof(Engine, context_) < offsetof(Engine, pipelines_));
     static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, post_));
-    static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, denoised_));
-    static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, denoisedFixture_));
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, rtVisibility_));
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, visibility_));
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, shadows_));
@@ -616,7 +591,7 @@ void Engine::run() {
     if (options_.benchmark()) {
         LOG_INFO("Benchmark: %u warm-up + %u measured frames, vsync %s, UI %s", options_.warmup, options_.frames,
                  options_.vsync ? "on" : "off", options_.ui ? "on" : "off");
-        if (options_.warmup == 0 && !denoisedFixture_) beginMeasurement(context_->frameIndex());
+        if (options_.warmup == 0) beginMeasurement(context_->frameIndex());
     }
     while (running_) {
         if (context_->gpuFailureCount() != 0 || TemporalWorker::failureCount() != 0) {
@@ -652,13 +627,9 @@ void Engine::run() {
         handleMemoryPressure();
 
         timer_->tick();
-        // The first fixture prepare waits for startup only, with no frame/index
-        // advance. Remove that wall time from the next SDL interval as well.
-        const float measuredDt=std::max(0.0f,timer_->getDeltaTime()-std::chrono::duration<float>(fixtureStartupPreviousFrame_).count());
-        fixtureStartupPreviousFrame_={};fixtureStartupThisFrame_={};
+        const float measuredDt = timer_->getDeltaTime();
         const float simDt = options_.fixedTimestep ? 1.0f / 60.0f : measuredDt;
         const bool presented = frame(simDt);
-        fixtureStartupPreviousFrame_=fixtureStartupThisFrame_;
         input_->resetFrameState();
         if (presented && options_.simulatePressure) {
             ++simulatedFrames_;
@@ -683,7 +654,7 @@ void Engine::run() {
             }
         }
         if (presented && options_.benchmark()) {
-            recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_ - fixtureStartupThisFrame_), toMs(frameWait_));
+            recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_), toMs(frameWait_));
         } else if (presented) {
             ++presentedFrames_;
         }
@@ -706,7 +677,6 @@ void Engine::run() {
         if (!rtProxyTransition_->finish()) exitCode_ = 1;
         std::printf("%s\n", rtProxyTransition_->line().c_str());
     }
-    if(denoisedFixture_&&!denoisedFixture_->finish())exitCode_=1;
     if (options_.benchmark()) {
         finishBenchmark();
     }
@@ -965,7 +935,6 @@ void Engine::fillModuleReport(BenchReport& report) const {
         report.materialsJson = supportToJson(gpuScene_->materialSupport(), gpuScene_->assetUnknownExtensions());
         break;
     }
-    if(denoisedFixture_)report.denoisedFixtureJson=denoisedFixture_->reportJSON();
     if (visibility_ && (visibility_->subsurfaceKey() != 0u || options_.subsurfaceMode != LaunchOptions::SubsurfaceMode::Diffusion)) {
         // F15.1 (ticket 17/18): which technique rendered the volumetric subsurface (and why not the requested one).
         const bool wantWalk = options_.subsurfaceMode == LaunchOptions::SubsurfaceMode::RtWalk;
@@ -1100,15 +1069,7 @@ void Engine::fillModuleReport(BenchReport& report) const {
         report.lighting.reduced=options_.reducedLighting || options_.forceApple9;report.lighting.contact=options_.contactShadows;
         report.lighting.reflections=options_.reflections==ReflectionMode::RT?"rt":options_.reflections==ReflectionMode::SSR?"ssr":options_.reflections==ReflectionMode::Probes?"probes":"off";
         report.lighting.ao=options_.ao==AoMode::RTAO?"rtao":options_.ao==AoMode::GTAO?"gtao":"off";
-        report.lighting.denoiseRequested=options_.lightingDenoise==LightingDenoiseMode::MetalFX?"metalfx":options_.lightingDenoise==LightingDenoiseMode::Custom?"custom":"off";
-        report.lighting.denoiseEffective=denoised_&&denoised_->ready()?"metalfx":options_.lightingDenoise!=LightingDenoiseMode::Off?"custom":"off";
-        if(denoised_) {
-            const auto& stats=denoised_->stats();
-            report.lighting.denoiseFallback=denoised_->fallbackReason();
-            report.lighting.denoiseRadiometricDomain=metalfx_denoise::radiometricDomainName(stats.radiometricDomain);
-            report.lighting.denoiseNativeFactoryRequests=stats.requests;
-            report.lighting.denoiseNativeEncodedFrames=stats.encodedFrames;
-        }
+        report.lighting.denoiseRequested=report.lighting.denoiseEffective=options_.lightingDenoise==LightingDenoiseMode::Custom?"custom":"off";
         if(reflections_)report.lighting.probeSource=reflections_->probeSource();
         report.lighting.reflectionCorrupt=options_.debugReflectionCorrupt;report.lighting.volumeCorrupt=options_.debugVolumeCorrupt;report.lighting.volumeOracle=options_.volumeOracle;report.lighting.fogHomogeneous=options_.fogHomogeneous;
         report.lighting.atmosphere=options_.atmosphere;report.lighting.fog=options_.fog;report.lighting.clouds=options_.clouds;report.lighting.cloudFullRate=options_.cloudFullRate;
@@ -1935,16 +1896,6 @@ bool Engine::frame(float dt) {
         if (rtVisibility_ && rt_->active())
             rtVisibility_->prepareFrame(frame.slot, renderWidth, renderHeight, constants);
     }
-    if(denoisedFixture_) {
-        MetalfxDenoise::Frame df;df.slot=frame.slot;df.view=currentView_;df.index=frame.index;df.signalEpoch=sceneEpoch_;
-        df.extent={renderWidth,renderHeight,width,height};df.cut=viewCameraCut;
-        df.reset=options_.historyResetEvery&&presentedFrames_%options_.historyResetEvery==0;
-        const bool first=!denoisedFixture_->initialPrewarmAttempted();const auto fixtureStarted=Clock::now();
-        denoisedFixture_->prepareFrame(df);
-        if(first)fixtureStartupThisFrame_=Clock::now()-fixtureStarted;
-        // The fixture's measurement starts here, after its initial SDK views and targets exist and before frame 0 is encoded.
-        if(!recorder_.started()&&options_.benchmark()&&options_.warmup==0) beginMeasurement(frame.index);
-    }
     prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
     overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);
     if (f16ParticleLightingWanted()) prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(), options_)); // F16 ticket 35a: the step constants' lighting words; 35b: evaluated only with a lit emitter
@@ -1984,16 +1935,7 @@ bool Engine::frame(float dt) {
         const auto lightEpoch=surfaceLightingEpoch_.update(lights_,environment,directLighting_?directLighting_->lightRevision():0);
         const SurfaceSignal signal{sceneEpoch_,surfaceGeometryEpoch_,surfaceMaterialEpoch_,rt_?rt_->geometryRevision():gpuScene_->geometryVersion(),lightEpoch,pipelines_->generation()};
         if(!(signal==previousSurfaceSignal_)){++surfaceSignalEpoch_;previousSurfaceSignal_=signal;}
-        if(denoised_) {
-            MetalfxDenoise::Frame df;df.slot=sf.slot;df.view=sf.view;df.index=sf.index;df.signalEpoch=surfaceSignalEpoch_;
-            df.extent={renderWidth,renderHeight,width,height};std::memcpy(df.worldToView.data(),constants.view,64);
-            const auto projection=unjittered*glm::inverse(view);std::memcpy(df.viewToClip.data(),glm::value_ptr(projection),64);
-            df.jitterPixels={temporal.jitter[0],temporal.jitter[1]};df.cut=sf.cut;df.reset=sf.reset;
-            df.preExposure=(options_.atmosphere||options_.fog||options_.clouds)?1.0f/64.0f:1.0f;
-            denoised_->prepareFrame(df);
-        }
-        const bool custom=options_.lightingDenoise==LightingDenoiseMode::Custom || (denoised_&&!denoised_->ready());
-        if(reflections_&&reflections_->ready()){reflections_->setEnvironment(environment.skyRadiance);reflections_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive());reflections_->prepareFrame(*store_,sf,custom,surfaceSignalEpoch_);}
+        if(reflections_&&reflections_->ready()){reflections_->setEnvironment(environment.skyRadiance);reflections_->setSubsurfaceWalk(visibility_&&visibility_->subsurfaceWalkActive());reflections_->prepareFrame(*store_,sf,options_.lightingDenoise==LightingDenoiseMode::Custom,surfaceSignalEpoch_);}
         if(atmosphere_)atmosphere_->prepareFrame(sf,surfaceGeometryEpoch_,surfaceMaterialEpoch_);
         const u32 flags=(options_.shadows!=ShadowMode::Off?1u:0u) | (options_.directLighting!=DirectLightingMode::Legacy?2u:0u) | (options_.gi!=GiMode::Off?4u:0u) | (gi_&&gi_->backAvailable()?RESOLVE_GI_BACK:0u) |
                         (options_.reflections!=ReflectionMode::Off && reflections_&&reflections_->ready()?8u:0u) | (reflections_&&reflections_->ready()?16u|RESOLVE_EXTERNAL_DIFFUSE:0u) |
@@ -2074,11 +2016,8 @@ bool Engine::frame(float dt) {
         .logicalWidth          = renderWidth,
         .logicalHeight         = renderHeight,
         .reflectionResources   = reflections_ ? reflections_->version() : 0,
-        .denoiseResources      = denoised_ ? denoised_->version() : 0,
         .atmosphereResources   = atmosphere_ ? atmosphere_->version() : 0,
         .reflectionReady       = reflections_ && reflections_->ready(),
-        .fixtureResources      = denoisedFixture_ ? denoisedFixture_->version() : 0,
-        .fixtureReady          = denoisedFixture_ && denoisedFixture_->ready(),
         .subsurface            = visibility_ ? visibility_->subsurfaceKey() : 0u,
         .imageblockProbe       = imageblockProbe_ && imageblockProbe_->ready(),
         .depthCopyResources    = depthCopy_ ? depthCopy_->version() : 0,
@@ -2141,8 +2080,6 @@ bool Engine::frame(float dt) {
     bindF16Particles(); // F16 ticket 31a
     bindF16Decals(); // F16 ticket 37
     bindF16Transparency(frame.slot); // F16 ticket 10: the frame slot's blending-array counters (zeroed and bound while present)
-    if(denoised_)denoised_->bindFrame(*graphExecutor_);
-    if(denoisedFixture_)denoisedFixture_->bindFrame(*graphExecutor_);
     if(referenceSnapshot_)referenceSnapshot_->bindFrame(*graphExecutor_);
     if(linearCapture_)linearCapture_->bindFrame(*graphExecutor_);
     if (rtVisibility_) rtVisibility_->bindFrame(*graphExecutor_);
@@ -2172,7 +2109,7 @@ bool Engine::frame(float dt) {
         BenchmarkRecorder::SceneSamples& ss = recorder_.scene;
         ss.sim.push_back(toMs(s1 - s0));
         ss.sceneSync.push_back(toMs(s2 - s1));
-        ss.prepare.push_back(toMs(s4 - s3 - fixtureStartupThisFrame_));
+        ss.prepare.push_back(toMs(s4 - s3));
         ss.ui.push_back(toMs(s6 - s5));
         ss.graph.push_back(toMs(s7 - s6));
         ss.submit.push_back(toMs(s8 - s7));
@@ -2397,8 +2334,6 @@ void Engine::onSceneCounters(u32 slot) {
     }
     if(referenceSnapshot_)referenceSnapshot_->consume(slot);
     if(linearCapture_)linearCapture_->consume(slot);
-    if(denoised_)for(const auto& check:denoised_->drainPackChecks())if(check.available&&!check.ok){++lightingFailures_;exitCode_=1;}
-    if(denoisedFixture_&&!denoisedFixture_->consume(slot)){++lightingFailures_;exitCode_=1;}
     const bool reflectionPassed=!slotReflectionRecorded_[slot]||reflections_->check(slot);
     const bool volumePassed=!atmosphere_||atmosphere_->consumeDiagnostics(slot);
     if(!reflectionPassed||!volumePassed){++lightingFailures_;exitCode_=1;}
@@ -2625,20 +2560,6 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
             addF16GlassPasses(depth); // F16 ticket 23b: first in the F16 block (the opaque depth copy)
             addF16ParticlePasses(); // F16 ticket 31a: after the atmosphere (23b's "Opaque depth copy" goes before this line), before the reconstruction
             addF16TransparencyPasses(); // F16 ticket 09a: after the particle passes, before the reconstruction
-            rg::TextureRef reconstructed;
-            // prepareFrame selected custom Float32 for unqualified radiometry
-            // before this graph. Do not build or bind an apparent native path.
-            if(denoised_&&denoised_->ready()) {
-                frameGraph_.addPass("Denoised roughness channel",PassType::Compute,[&](PassBuilder& b){b.read(visibility_->normalRoughness(),Usage::ShaderRead,StageDispatch);roughnessRef_=b.createTexture("Denoised perceptual roughness",{Format::R16Float,graphKey_.logicalWidth,graphKey_.logicalHeight});roughnessRef_=b.write(roughnessRef_,Usage::ShaderWrite,StageDispatch);},[this](PassContext& ctx){roughnessTable_->setAddress(visibility_->paramsAddress(),0);roughnessTable_->setTexture(static_cast<MTL::Texture*>(ctx.texture(visibility_->normalRoughness()))->gpuResourceID(),0);roughnessTable_->setTexture(static_cast<MTL::Texture*>(ctx.texture(roughnessRef_))->gpuResourceID(),1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),*pipelines_,roughnessSplit_,roughnessTable_.get(),graphKey_.logicalWidth,graphKey_.logicalHeight);});
-                MetalfxDenoise::Inputs in;in.noisyColor=visibility_->color();in.customFallback=visibility_->color();in.depth=visibility_->depth();in.motion=directLighting_->motion();
-                in.diffuseAlbedo=visibility_->diffuseAlbedo();in.specularAlbedo=visibility_->specularAlbedo();in.worldNormal=visibility_->normalRoughness();in.roughness=roughnessRef_;
-                in.reactiveMask=visibility_->reactiveMask();if(graphKey_.reflectionReady)in.hitDistance=reflections_->hitDistance();
-                const auto selected=denoised_->addToGraph(frameGraph_,in);if(denoised_->ready())reconstructed=selected;
-            }
-            if(denoisedFixture_) {
-                const auto fixtureColor=denoisedFixture_->addToGraph(frameGraph_);
-                if(graphKey_.fixtureReady&&fixtureColor.valid())reconstructed=fixtureColor;
-            }
             if(linearCapture_)linearCapture_->addToGraph(frameGraph_,options_.captureLinearSignal==1?gi_->referenceDiffuse():
                                                        options_.captureLinearSignal==2?directLighting_->direct():options_.captureLinearSignal==3?shadows_->mask():
                                                        options_.captureLinearSignal==4?shadows_->worldPosition():
@@ -2646,7 +2567,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
                                                        options_.captureLinearSignal==6?reflections_->rawSpecular():
                                                        options_.captureLinearSignal==7?reflections_->rawAO():options_.captureLinearSignal==8?reflections_->filteredIndirectDiffuse():options_.captureLinearSignal==9?reflections_->filteredAO():options_.captureLinearSignal==10?reflections_->filteredSpecular():
                                                        options_.captureLinearSignal==11?atmosphere_->readResources().cloudTransmittance:options_.captureLinearSignal==12?visibility_->reactiveMask():f16CaptureSource());
-            color = post_ ? post_->addToGraph(frameGraph_, *visibility_, drawableRef_, graphKey_.outputFormat,reconstructed)
+            color = post_ ? post_->addToGraph(frameGraph_, *visibility_, drawableRef_, graphKey_.outputFormat)
                           : visibility_->addPresent(frameGraph_, drawableRef_);
             visibility_->addChecks(frameGraph_,post_?post_->exposureInput():visibility_->color());
             visibility_->addPoseSnapshot(frameGraph_);
