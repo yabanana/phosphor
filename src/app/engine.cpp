@@ -12,7 +12,7 @@
 #include "core/log.h"
 #include "core/log_pacing.h"
 #include "core/timer.h"
-#include "core/write_text_file.h"
+#include "core/write_file.h"
 #include "diagnostics/frame_stats.h"
 #include "diagnostics/self_check.h"
 #include "imgui/imgui_renderer.h"
@@ -737,13 +737,6 @@ void Engine::run() {
     if(denoisedFixture_&&!denoisedFixture_->finish())exitCode_=1;
     if (options_.benchmark()) {
         finishBenchmark();
-    } else {
-        for (const auto& [option, path] : {std::pair{"--report", &options_.reportPath}, std::pair{"--report-frames", &options_.reportFramesPath},
-                                           std::pair{"--frame-trace", &options_.frameTracePath}}) {
-            if (path->empty()) continue;
-            LOG_ERROR("%s needs --frames", option);
-            exitCode_ = 1;
-        }
     }
     // stdout, not the log: scripts collect this line (F3.5 miss rate).  F16 R7 (closing review, items 1-2): the per-owner overflow-skip
     // misses and holds ride on it in a forced-overflow run (with its verdict) or when a skip missed or held (the allowlisted line).
@@ -783,13 +776,15 @@ void Engine::run() {
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
     if (!finishF16ActivationToggle()) exitCode_ = 1; // F16.46 (WP EXCL review): a flip still due at the end cut the rig's schedule
     if (!finishF16Oit()) exitCode_ = 1;
-    if (!options_.capturePath.empty()) {
-        if (!captured_) {
-            LOG_ERROR("--capture: no frame captured");
-            exitCode_ = 1;
-        } else if (!capture_->writePng(options_.capturePath)) {
-            exitCode_ = 1;
-        }
+    if (capture_ && !captured_) {
+        LOG_ERROR("No frame captured");
+        exitCode_ = 1;
+    } else if (!options_.capturePath.empty() && !capture_->writePng(options_.capturePath)) {
+        exitCode_ = 1;
+    }
+    if (!options_.exportClassManifest.empty() && !classManifestExported_) {
+        LOG_ERROR("--export-class-manifest: no scene instance to export");
+        exitCode_ = 1;
     }
     if (!options_.debugHotReloadPath.empty() && !checkHotReloadCapture()) exitCode_ = 1;
 }
@@ -1275,7 +1270,7 @@ void Engine::finishBenchmark() {
 }
 
 bool Engine::writeOutput(const std::string& path, std::string_view text) {
-    if (writeTextFile(path, text)) return true;
+    if (writeFile(path, text)) return true;
     LOG_ERROR("Failed to write %s", path.c_str());
     exitCode_ = 1;
     return false;
