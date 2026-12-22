@@ -106,7 +106,7 @@ static void texXfSlotUvDd(const device GPUMaterialExtRecord *extensions, uint fl
         texXfUvOn(texXfForLayerOn(extensions, flags, index), slot, uv, dx, dy);
 }
 
-// A tangent-space normal vector read through a transformed normal-like slot, expressed in the mesh's tangent frame: the texel axes are
+// A tangent-space vector read through a transformed direction slot, expressed in the mesh's tangent frame: the texel axes are
 // T' = inv00 T - inv10 B and B' = -inv01 T + inv11 B (texXfFrameOn), so (a, b) -> a T' + b B' in the (T, B) basis.  Unchanged without a transform.
 static float3 texXfRotate(TexXf x, uint slot, float3 tn) {
     if (texXfHasOn(x, slot)) {

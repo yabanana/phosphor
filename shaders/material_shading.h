@@ -243,6 +243,7 @@ static LayerFeatureSet layerFeaturesOf(uint bits, const device GPUMaterialExtRec
             if (e0.clearcoatNormalTex != INVALID_TEXTURE_INDEX) {
                 float3 cn = float3(sampleSlot(textures, e0.clearcoatNormalTex, TT_SLOT_COAT_NORMAL, xf, uv, half4(0.5h, 0.5h, 1.0h, 1.0h), dx, dy).xyz) * 2.0 - 1.0;
                 cn.xy *= e0.clearcoatNormalScale;
+                if (texXfHas(xf, TT_SLOT_COAT_NORMAL)) cn = texXfRotate(xf, TT_SLOT_COAT_NORMAL, cn);
                 o.coatTn = cn;
                 o.coatHasNormal = true;
             }
@@ -263,6 +264,7 @@ static LayerFeatureSet layerFeaturesOf(uint bits, const device GPUMaterialExtRec
             d = dl > 1e-6f ? d / dl : float2(1.0f, 0.0f);
             const float cs = cos(e1.anisotropyRotation), sn = sin(e1.anisotropyRotation);
             o.anisoDir = float2(cs * d.x - sn * d.y, sn * d.x + cs * d.y);
+            if (texXfHas(xf, TT_SLOT_ANISOTROPY)) o.anisoDir = texXfRotate(xf, TT_SLOT_ANISOTROPY, float3(o.anisoDir, 0.0f)).xy;
             o.anisoStrength = saturate(e1.anisotropyStrength * at.z);
             o.present |= MATERIAL_FEATURE_ANISOTROPY;
         }
@@ -508,7 +510,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         // The stack's own coat finish (no layer carries a coat): a coat factor of 0 at this pixel switches the coat off, exactly.
         if ((activeBits & MATERIAL_FEATURE_CLEARCOAT) != 0u && (lfr.decided & MATERIAL_FEATURE_CLEARCOAT) == 0u) {
             const GPUMaterialExt0 own0 = *reinterpret_cast<const device GPUMaterialExt0*>(frame.materialExtensions + m.extensionIndex);
-            if (!(saturate(own0.clearcoatFactor * float(sampleOr(textures, own0.clearcoatFactorTex, in.uv, half4(1.0h), in.uvDx, in.uvDy).r)) > 0.0f))
+            if (!(saturate(own0.clearcoatFactor * float(sampleSlot(textures, own0.clearcoatFactorTex, TT_SLOT_COAT, xf, in.uv, half4(1.0h), in.uvDx, in.uvDy).r)) > 0.0f))
                 activeBits &= ~MATERIAL_FEATURE_CLEARCOAT;
         }
     }
@@ -681,7 +683,8 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         float3 tn = float3(nTex.xyz) * 2.0 - 1.0;
         tn.xy *= m.normalScale;
         if (layersOn) tn = layerTn;
-        if (texXfHas(xf, TT_SLOT_NORMAL)) { // the frame of the normal slot follows its KHR_texture_transform
+        // A stack reads no normal slot of its own: layerTn is already rotated per layer.
+        if (!layersOn && texXfHas(xf, TT_SLOT_NORMAL)) { // the frame of the normal slot follows its KHR_texture_transform
             float3 Tm = Tn, Bm = B;
             texXfFrame(xf, TT_SLOT_NORMAL, Tm, Bm);
             N = normalize(Tm * tn.x + Bm * tn.y + N * tn.z);
