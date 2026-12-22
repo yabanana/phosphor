@@ -89,6 +89,20 @@ bool everySelected(const FakeCache& c) {
     return all;
 }
 
+// A cache that counts the fallback uses serve() notes; `final` decides which handles are final.
+struct CountingCache : FakeCache {
+    u32 uses = 0;
+    std::vector<bool> finals;
+    [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < finals.size() && finals[h]; }
+    [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
+    void noteFallbackUse(const char* = nullptr) { ++uses; }
+    pipe::PipelineHandle request(const pipe::PipelineDesc& d, bool loading = false) {
+        finals.push_back(finalNext);
+        return FakeCache::request(d, loading);
+    }
+    bool finalNext = false;
+};
+
 FakeCache readyRun(const auto& run) {
     FakeCache c;
     CHECK(run(c));
@@ -142,19 +156,6 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: SceneRenderer awaits the forward pipel
 }
 
 TEST_CASE("F16.46 (WP UNION) review 1 R5: requestServed makes serve()'s requests without serving or counting a fallback use") {
-    // A cache that counts the fallback uses serve() notes; `final` decides which handles are final.
-    struct CountingCache : FakeCache {
-        u32 uses = 0;
-        std::vector<bool> finals;
-        [[nodiscard]] bool isFinal(pipe::PipelineHandle h) const { return h < finals.size() && finals[h]; }
-        [[nodiscard]] bool available(pipe::PipelineHandle h) const { return isFinal(h); }
-        void noteFallbackUse(const char* = nullptr) { ++uses; }
-        pipe::PipelineHandle request(const pipe::PipelineDesc& d, bool loading = false) {
-            finals.push_back(finalNext);
-            return FakeCache::request(d, loading);
-        }
-        bool finalNext = false;
-    };
     const auto desc = [] { return pipe::forward::genericDesc(rg::Format::BGRA8Srgb); };
     for (const bool specFinal : {false, true}) {
         for (const u32 mask : {SHEEN, SHEEN | TT, MATERIAL_FEATURES_ALL, TT, SHEEN | COAT | VC}) {
@@ -175,6 +176,22 @@ TEST_CASE("F16.46 (WP UNION) review 1 R5: requestServed makes serve()'s requests
     FeaturePipelines f;
     f.requestServed(none, 1000u, 0u, desc);
     CHECK(none.descs.empty());
+}
+
+TEST_CASE("rf.34.harvest_requests_what_serve_requests") {
+    const auto desc = [] { return pipe::forward::genericDesc(rg::Format::BGRA8Srgb); };
+    for (const u32 lobes : {SHEEN, COAT | TRANS, static_cast<u32>(MATERIAL_FEATURES_ALL)}) {
+        for (const u32 markers : {0u, TT, VC, TT | VC}) {
+            CAPTURE(lobes);
+            CAPTURE(markers);
+            CountingCache served, harvested; // nothing final: serve() asks for every pipeline it can
+            FeaturePipelines a, b;
+            (void)a.serve(served, 1000u, 7u, lobes | markers, desc);
+            b.requestBoth(harvested, 1000u, lobes | markers, desc);
+            REQUIRE(served.descs.size() == harvested.descs.size());
+            for (size_t k = 0; k < served.descs.size(); ++k) CHECK(pipe::pipelineKey(served.descs[k]) == pipe::pipelineKey(harvested.descs[k]));
+        }
+    }
 }
 
 TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alpha variant of the target's markers") {
