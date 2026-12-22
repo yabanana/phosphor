@@ -42,9 +42,12 @@ TEST_CASE("rf.18.view-reads-its-own-history") {
     }
     CHECK(histories.begin(0, 1280, 720, 7, false).reset);
     CHECK_FALSE(histories.begin(1, 1280, 720, 7, true).reset);
-    const auto resized = histories.begin(0, 800, 450, 7, true);
-    CHECK(resized.reset);
-    CHECK(resized.allocate);
+    // one axis at a time
+    for (const auto [width, height] : {std::pair{1280u, 800u}, std::pair{800u, 800u}}) {
+        const auto resized = histories.begin(0, width, height, 7, true);
+        CHECK(resized.reset);
+        CHECK(resized.allocate);
+    }
 }
 TEST_CASE("rf.18.light-change-resets-every-view") {
     SubsurfaceHistories histories;
