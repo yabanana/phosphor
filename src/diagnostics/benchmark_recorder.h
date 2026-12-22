@@ -66,8 +66,9 @@ public:
     F16MemorySamples memory;
     u32              frameFlags = 0; // FrameFlags of the frame being produced
 
-    /// Start measuring `frames` frames from GPU frame `firstFrame`.  Every sample vector is reserved, so recording never
-    /// allocates, and `heapUse` is read after that.
+    /// Start measuring `frames` frames from GPU frame `firstFrame`.  Every sample vector is reserved, so recording does
+    /// not allocate, and `heapUse` is read after that.  The per-pass vectors are sized for the graph of this moment: with
+    /// none yet (no warm-up), or one compiled later with more timed units, they grow inside the measured frames.
     void begin(u64 firstFrame, u32 frames, u32 switches, const MeasurementStart& start, HeapUse (*heapUse)());
     [[nodiscard]] bool started() const { return firstFrame_ != ~0ull; }
     [[nodiscard]] bool measured(u64 frame) const { return started() && frame >= firstFrame_ && frame <= lastFrame_; }
@@ -77,8 +78,7 @@ public:
     /// One measured CPU frame; `record` gets its index and flags here.
     void addFrame(FrameRecord record);
     void addSwitch(const SwitchRecord& sw) { trace_.addSwitch(sw); }
-    [[nodiscard]] const std::vector<FrameSample>& samples() const { return samples_; }
-    [[nodiscard]] u32 frameCount() const { return static_cast<u32>(samples_.size()); }
+    [[nodiscard]] u32 frameCount() const { return static_cast<u32>(trace_.frames().size()); }
     [[nodiscard]] const FrameTrace& trace() const { return trace_; }
 
     /// The frame graph was compiled: the per-pass statistics restart.
@@ -93,14 +93,13 @@ public:
     [[nodiscard]] std::optional<PartialPasses> close(BenchReport& report, const std::vector<float>& gpuMs);
 
 private:
-    std::vector<FrameSample> samples_;
-    FrameTrace               trace_;
-    PassTimings              passTimings_;
-    u64                      firstFrame_          = ~0ull;
-    u64                      lastFrame_           = ~0ull;
-    bool                     passMeasureStarted_  = false;
-    MeasurementStart         start_;
-    HeapUse                  heapAtStart_;
+    FrameTrace       trace_;
+    PassTimings      passTimings_;
+    u64              firstFrame_         = ~0ull;
+    u64              lastFrame_          = ~0ull;
+    bool             passMeasureStarted_ = false;
+    MeasurementStart start_;
+    HeapUse          heapAtStart_;
 };
 
 /// The stdout lines of the end of a run that come from the report alone (scripts collect them).

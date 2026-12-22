@@ -26,7 +26,7 @@ struct TimingPlan;
 //     Pass Timings panel and the overlay;
 //   * the measured frames of a benchmark run (beginMeasure/endMeasure),
 //     summarised into BenchReport::passes.
-// configure() and beginMeasure() allocate; addFrame() never does (O7).
+// configure() and reserveMeasure() allocate; addFrame() never does (O7).
 // ---------------------------------------------------------------------------
 
 /// Duration in ms of every unit of one frame: end tick - start tick, where
@@ -73,6 +73,8 @@ public:
     /// Last frame index added (~0 if none).
     [[nodiscard]] u64 lastFrame() const { return lastFrame_; }
 
+    /// Room to measure `frames` frames of the current units.
+    void reserveMeasure(u32 frames);
     /// Keep every frame added from now on (up to `frames`) for the report.
     void beginMeasure(u32 frames);
     /// Stop keeping frames; returns how many were kept.

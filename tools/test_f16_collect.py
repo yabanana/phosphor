@@ -67,6 +67,10 @@ class AllowlistTest(unittest.TestCase):
         grown = '[WARN] [t] /r/src/platform/metal/gpu_scene_buffers.cpp:339: GPU scene buffers reallocated during the frame loop: full re-upload'
         self.assertTrue(any(p.search(grown) for p in patterns))
         self.assertFalse(any(p.search(grown + ' (again)') for p in patterns))
+        partial = ('[WARN] [t] /r/src/app/engine.cpp:900: Per-pass GPU statistics hold 20 of 80 measured frames: compiling the '
+                   'frame graph restarts them')
+        self.assertTrue(any(p.search(partial) for p in patterns))
+        self.assertFalse(any(p.search(partial + ' (again)') for p in patterns))
         self.assertFalse(any(p.search('GPU feedback failure: x') for p in patterns))
 
 

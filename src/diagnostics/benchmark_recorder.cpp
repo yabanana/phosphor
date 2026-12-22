@@ -10,7 +10,6 @@ void BenchmarkRecorder::begin(u64 firstFrame, u32 frames, u32 switches, const Me
     // The denoiser fixture starts inside its first frame, which may already have counted a history reset.
     scene    = {};
     meshlets = {};
-    samples_.reserve(frames);
     trace_.reserve(frames, switches);
     for (std::vector<float>* v :
          {&scene.sim, &scene.sceneSync, &scene.prepare, &scene.ui, &scene.graph, &scene.submit, &scene.uploadBytes,
@@ -21,6 +20,7 @@ void BenchmarkRecorder::begin(u64 firstFrame, u32 frames, u32 switches, const Me
         v->reserve(frames);
     }
     scene.fullUploadFrames.reserve(frames); // at most one per measured frame
+    passTimings_.reserveMeasure(frames);
     start_       = start;
     heapAtStart_ = heapUse();
 }
@@ -29,7 +29,6 @@ void BenchmarkRecorder::addFrame(FrameRecord record) {
     record.index = frameCount();
     record.flags = frameFlags;
     trace_.addFrame(record);
-    samples_.push_back({record.frameMs, record.cpuMs, 0.0f, record.waitMs});
 }
 
 void BenchmarkRecorder::configurePasses(const rg::TimingPlan& plan, const std::vector<std::string>& passNames,
@@ -49,9 +48,8 @@ void BenchmarkRecorder::addPassTimes(u64 frame, const float* ms, const bool* val
 
 std::optional<PartialPasses> BenchmarkRecorder::close(BenchReport& report, const std::vector<float>& gpuMs) {
     const u32 passFrames = passTimings_.endMeasure();
-    for (size_t i = 0; i < samples_.size() && i < gpuMs.size(); ++i) samples_[i].gpuMs = gpuMs[i];
     trace_.setGpuTimes(gpuMs);
-    summarizeSamples(samples_, report);
+    summarizeSamples(trace_.frames(), report);
     memory.fill(report.memory);
 
     SceneReport& sr      = report.scene;

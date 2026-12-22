@@ -113,7 +113,7 @@ void PassTimings::addFrame(u64 frameIndex, const float* ms, const bool* valid, f
     windowCount_             = std::min(windowCount_ + 1, kWindow);
     lastFrame_               = frameIndex;
 
-    // Never allocates: the vectors were reserved by beginMeasure(); frames
+    // Never allocates: the vectors were reserved by reserveMeasure(); frames
     // beyond the reserved capacity are dropped.
     if (measuring_ && measured_ < measureCapacity_) {
         for (u32 u = 0; u < units_.size(); ++u) measuredMs_.push_back(valid[u] ? ms[u] : kNaN);
@@ -158,6 +158,12 @@ float PassTimings::rollingSpanMs() const {
     return n ? static_cast<float>(total / n) : 0.0f;
 }
 
+void PassTimings::reserveMeasure(u32 frames) {
+    measuredMs_.reserve(static_cast<size_t>(frames) * units_.size());
+    measuredSum_.reserve(frames);
+    measuredSpan_.reserve(frames);
+}
+
 void PassTimings::beginMeasure(u32 frames) {
     measuring_       = true;
     measureCapacity_ = frames;
@@ -165,9 +171,7 @@ void PassTimings::beginMeasure(u32 frames) {
     measuredMs_.clear();
     measuredSum_.clear();
     measuredSpan_.clear();
-    measuredMs_.reserve(static_cast<size_t>(frames) * units_.size());
-    measuredSum_.reserve(frames);
-    measuredSpan_.reserve(frames);
+    reserveMeasure(frames);
 }
 
 u32 PassTimings::endMeasure() {

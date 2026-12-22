@@ -222,7 +222,7 @@ TEST_CASE("bench report: nearest-rank statistics") {
 }
 
 TEST_CASE("bench report: samples, fps and JSON") {
-    std::vector<FrameSample> samples(4, FrameSample{8.0f, 2.0f, 5.0f, 1.0f});
+    std::vector<FrameRecord> samples(4, FrameRecord{.frameMs = 8.0f, .cpuMs = 2.0f, .waitMs = 1.0f, .gpuMs = 5.0f});
     BenchReport r;
     r.bench  = "Torus \"Demo\"";
     r.device = "Test GPU";
@@ -866,10 +866,10 @@ TEST_CASE("bench report: positional TimingSummary initialisers keep their meanin
 }
 
 TEST_CASE("bench report: schema 6 JSON has p95 between p50 and p99 in every summary") {
-    std::vector<FrameSample> samples;
+    std::vector<FrameRecord> samples;
     for (int i = 1; i <= 20; ++i) {
         const float f = static_cast<float>(i);
-        samples.push_back(FrameSample{f, f / 2.0f, f / 4.0f, 0.1f});
+        samples.push_back(FrameRecord{.frameMs = f, .cpuMs = f / 2.0f, .waitMs = 0.1f, .gpuMs = f / 4.0f});
     }
     BenchReport r = timedReport();
     r.bench  = "Torus";

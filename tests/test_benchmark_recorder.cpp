@@ -3,19 +3,35 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
+#include <atomic>
 #include <string>
 #include <vector>
 
 using namespace phosphor;
 
+// Allocation counter of test_worker_pool.cpp.
+extern std::atomic<bool> g_countAllocs;
+extern std::atomic<u64>  g_allocs;
+
 namespace {
 
-const BenchmarkRecorder* probed      = nullptr;
-size_t                   seenAtProbe = 0; // reserved full-upload entries when the heap base was read
+u64 allocsAtHeapRead = 0;
 
 HeapUse fakeHeap() {
-    if (probed) seenAtProbe = probed->scene.fullUploadFrames.capacity();
+    allocsAtHeapRead = g_allocs.load();
     return {7, 900};
+}
+
+/// Every per-frame sample vector of the recorder.
+std::array<std::vector<float>*, 27> sampleVectors(BenchmarkRecorder& r) {
+    auto& s = r.scene;
+    auto& m = r.meshlets;
+    return {&s.sim,         &s.sceneSync,       &s.prepare,       &s.ui,          &s.graph,           &s.submit,
+            &s.uploadBytes, &s.deltaRecords,    &s.cpuCommands,   &s.visible,     &s.culledFrustum,   &s.culledDistance,
+            &s.culledSize,  &s.drawCommands,    &m.candidates,    &m.drawnA,      &m.frustum,         &m.cone,
+            &m.historyRejected, &m.drawnB,      &m.occludedB,     &m.primitives,  &m.emitted,         &m.sizeCulled,
+            &r.rt.tlasMs,   &r.rt.probeMs,      &r.rt.probeNsPerRay};
 }
 
 void begin(BenchmarkRecorder& r, u64 first, u32 frames) { r.begin(first, frames, 3, {}, fakeHeap); }
@@ -39,33 +55,26 @@ void passTimes(BenchmarkRecorder& r, u64 frame) {
 
 } // namespace
 
-TEST_CASE("RF 71: recording the requested frames never moves a sample vector") {
+TEST_CASE("RF 71: recording the requested frames does not allocate") {
     BenchmarkRecorder r;
-    probed      = &r;
-    seenAtProbe = 0;
+    configure(r);
+    g_allocs.store(0);
+    g_countAllocs.store(true);
     begin(r, 100, 10);
-    probed = nullptr;
-    CHECK(seenAtProbe >= 10); // the heap base is read after the reservations
-    CHECK(r.heapAtStart().blocks == 7);
-    CHECK(r.heapAtStart().bytes == 900);
-
-    const auto data = [&r] {
-        return std::vector<const void*>{r.samples().data(),           r.trace().frames().data(),    r.trace().switches().data(),
-                                        r.scene.sim.data(),           r.scene.drawCommands.data(),  r.meshlets.sizeCulled.data(),
-                                        r.rt.tlasMs.data(),           r.scene.fullUploadFrames.data()};
-    };
-    const std::vector<const void*> before = data();
-    for (const void* p : before) CHECK(p != nullptr);
+    const u64 afterBegin = g_allocs.load();
+    CHECK(allocsAtHeapRead == afterBegin); // the heap base is read after the reservations
+    const auto vectors = sampleVectors(r);
     for (u32 i = 0; i < 10; ++i) {
         r.addFrame({});
-        r.scene.sim.push_back(1.0f);
-        r.scene.drawCommands.push_back(1.0f);
-        r.meshlets.sizeCulled.push_back(1.0f);
-        r.rt.tlasMs.push_back(1.0f);
+        for (std::vector<float>* v : vectors) v->push_back(1.0f);
         r.scene.fullUploadFrames.push_back({i, 1u});
+        passTimes(r, 100 + i);
     }
     for (u32 i = 0; i < 3; ++i) r.addSwitch({});
-    CHECK(data() == before);
+    g_countAllocs.store(false);
+    CHECK(g_allocs.load() == afterBegin);
+    CHECK(r.heapAtStart().blocks == 7);
+    CHECK(r.heapAtStart().bytes == 900);
 }
 
 TEST_CASE("RF 71: the start keeps the module counters and drops what was counted before it") {
@@ -137,13 +146,19 @@ TEST_CASE("RF 71: closing summarises the samples and attaches the GPU frame time
     r.addFrame(record);
     CHECK(r.trace().frames()[1].index == 1);
     CHECK(r.trace().frames()[1].flags == FrameResize);
-    r.scene.visible          = {4.0f, 8.0f};
-    r.scene.sim              = {2.0f};
-    r.scene.unacquiredFrames = 5;
+    float next = 0.0f;
+    for (std::vector<float>* v : sampleVectors(r)) *v = {++next}; // a distinct value each
+    r.scene.structureChanges  = 101;
+    r.scene.queueOverflow     = 102;
+    r.scene.unacquiredFrames  = 103;
+    r.scene.forcedFullUploads = 104;
     r.scene.fullUploadFrames.push_back({1u, 2u});
-    r.meshlets.drawnA         = {6.0f};
-    r.meshlets.overflowFrames = 7;
-    r.rt.probeRays            = 9;
+    r.meshlets.overflowFrames = 105;
+    r.meshlets.historyResets  = 106;
+    r.rt.probeRays            = 107;
+    r.rt.alphaTests           = 108;
+    r.rt.opaqueAlphaTests     = 109;
+    r.memory.sample(MemoryCategory{}, 110, 111);
     BenchReport report;
     CHECK_FALSE(r.close(report, {5.0f, 7.0f}).has_value());
     CHECK(report.frames == 2);
@@ -152,14 +167,35 @@ TEST_CASE("RF 71: closing summarises the samples and attaches the GPU frame time
     CHECK(report.waitMs.mean == doctest::Approx(1.0f));
     CHECK(report.gpuMs.mean == doctest::Approx(6.0f));
     CHECK(r.trace().frames()[1].gpuMs == doctest::Approx(7.0f));
-    CHECK(report.scene.visible.mean == doctest::Approx(6.0f));
-    CHECK(report.cpuPhases.sim.mean == doctest::Approx(2.0f));
-    CHECK(report.scene.unacquiredFrames == 5);
-    REQUIRE(report.scene.fullUploadFrames.size() == 1);
-    CHECK(report.scene.fullUploadFrames[0].reasons == 2);
-    CHECK(report.meshlets.drawnA.mean == doctest::Approx(6.0f));
-    CHECK(report.meshlets.overflowFrames == 7);
-    CHECK(report.rt.probeRays == 9);
+
+    const CpuPhasesReport& cp = report.cpuPhases;
+    const SceneReport&     s  = report.scene;
+    const MeshletReport&   m  = report.meshlets;
+    const RtReport&        rt = report.rt;
+    // In the order of sampleVectors().
+    const std::array<const TimingSummary*, 27> summaries = {
+        &cp.sim,          &cp.sceneSync,     &cp.prepare,      &cp.ui,         &cp.graph,        &cp.submit,
+        &s.uploadBytes,   &s.deltaRecords,   &s.cpuCommands,   &s.visible,     &s.culledFrustum, &s.culledDistance,
+        &s.culledSize,    &s.drawCommands,   &m.candidates,    &m.drawnA,      &m.frustum,       &m.cone,
+        &m.historyRejected, &m.drawnB,       &m.occludedB,     &m.primitives,  &m.emitted,       &m.sizeCulled,
+        &rt.tlasUpdateMs, &rt.probeMs,       &rt.probeNsPerRay};
+    for (size_t i = 0; i < summaries.size(); ++i) {
+        CAPTURE(i);
+        CHECK(summaries[i]->mean == static_cast<float>(i + 1));
+    }
+    CHECK(s.structureChanges == 101);
+    CHECK(s.queueOverflow == 102);
+    CHECK(s.unacquiredFrames == 103);
+    CHECK(s.forcedFullUploads == 104);
+    REQUIRE(s.fullUploadFrames.size() == 1);
+    CHECK(s.fullUploadFrames[0].reasons == 2);
+    CHECK(m.overflowFrames == 105);
+    CHECK(m.historyResets == 106);
+    CHECK(rt.probeRays == 107);
+    CHECK(rt.alphaTests == 108);
+    CHECK(rt.opaqueAlphaTests == 109);
+    CHECK(report.memory.categories[0].bytesLast == 110);
+    CHECK(report.memory.categories[0].countLast == 111);
 }
 
 // The expected text is what the printf calls of the engine wrote for these values before they became functions.
