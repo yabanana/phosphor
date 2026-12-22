@@ -2,6 +2,7 @@
 
 #include "core/memory/memory_budget.h"
 #include "core/types.h"
+#include "diagnostics/frame_trace.h"
 
 #include <array>
 #include <string>
@@ -34,13 +35,6 @@ namespace phosphor {
 // "instances", "indices", "vertices", "pixels", "threads", "lights"}]
 // (PassWork); nothing else changes.
 // ---------------------------------------------------------------------------
-
-struct FrameSample {
-    float frameMs = 0.0f;
-    float cpuMs   = 0.0f;
-    float gpuMs   = 0.0f;
-    float waitMs  = 0.0f;
-};
 
 struct TimingSummary {
     float mean = 0.0f;
@@ -336,8 +330,8 @@ struct BenchReport {
 /// Nearest-rank statistics of `values` (empty input gives all zeros).
 TimingSummary summarize(std::vector<float> values);
 
-/// Fill the timing fields of `report` from the recorded samples.
-void summarizeSamples(const std::vector<FrameSample>& samples, BenchReport& report);
+/// Fill the timing fields of `report` from the recorded frames.
+void summarizeSamples(const std::vector<FrameRecord>& frames, BenchReport& report);
 
 /// One-line human-readable summary for the log.
 std::string formatReportLine(const BenchReport& report);

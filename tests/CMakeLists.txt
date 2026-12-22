@@ -10,6 +10,7 @@ add_executable(phosphor_tests
     test_aliasing.cpp
     test_barrier_plan.cpp
     test_bench_report.cpp
+    test_benchmark_recorder.cpp
     test_bsdf_energy.cpp
     test_compile_queue.cpp
     test_corpus_rig.cpp

@@ -132,11 +132,10 @@ std::string shaderLogLibraryPath() { return shaderPath("phosphor-shader-log.meta
 using Clock = std::chrono::steady_clock;
 
 // Live blocks and bytes over every malloc zone (CPU heap flatness, O7).
-void heapUsage(u64& blocks, u64& bytes) {
+HeapUse heapUsage() {
     malloc_statistics_t stats{};
     malloc_zone_statistics(nullptr, &stats);
-    blocks = stats.blocks_in_use;
-    bytes  = stats.size_in_use;
+    return {stats.blocks_in_use, stats.size_in_use};
 }
 
 float toMs(Clock::duration d) {
@@ -155,22 +154,6 @@ void corruptUntrackedTransform(const ECS& ecs) {
         t.worldMatrix[3][0] += 1.0f;
         return;
     }
-}
-
-std::string formatSceneLine(const SceneReport& s) {
-    char buf[512];
-    std::snprintf(buf, sizeof(buf),
-                  "SCENE gpu-driven %s | instances %u slots %u buckets %u materials %u commands %u | upload %.1f KiB/frame "
-                  "(p99 %.1f) | records %.0f | visible %.0f | culled frustum %.0f distance %.0f size %.0f | draws %.0f | "
-                  "cpu commands %.0f (min %.0f max %.0f) | structure changes %u | queue overflow %u",
-                  s.mode.c_str(), s.instances, s.slots, s.buckets, s.materials, s.commands,
-                  static_cast<double>(s.uploadBytes.mean) / 1024.0, static_cast<double>(s.uploadBytes.p99) / 1024.0,
-                  static_cast<double>(s.deltaRecords.mean), static_cast<double>(s.visible.mean),
-                  static_cast<double>(s.culledFrustum.mean), static_cast<double>(s.culledDistance.mean),
-                  static_cast<double>(s.culledSize.mean), static_cast<double>(s.drawCommands.mean),
-                  static_cast<double>(s.cpuCommands.mean), static_cast<double>(s.cpuCommands.min),
-                  static_cast<double>(s.cpuCommands.max), s.structureChanges, s.queueOverflow);
-    return buf;
 }
 
 // The Hi-Z limit of the internal render extent, and the extent of a render scale: rounded up so odd output dimensions never exceed the declared
@@ -403,9 +386,6 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
             LOG_INFO("Subsurface: RT random walk tier (%u walks per pixel, <= %u events, %s shadow rays); the screen-space diffusion serves until the scene's acceleration structures exist",
                      options_.subsurfaceSamples, options_.subsurfaceSteps, (flags & SSS_WALK_SHADOW_RAYS) ? "with" : "without");
         }
-        rtTlasTimes_.reserve(options_.frames);
-        rtProbeTimes_.reserve(options_.frames);
-        rtProbeNs_.reserve(options_.frames);
     }
     if (opaqueLightingReceivers(options_))
         shadows_ = std::make_unique<ShadowPasses>(*context_, *pipelines_, *renderer_, *mesh_, *visibility_, rt_.get(), options_);
@@ -634,17 +614,7 @@ void Engine::run() {
     if (options_.benchmark()) {
         LOG_INFO("Benchmark: %u warm-up + %u measured frames, vsync %s, UI %s", options_.warmup, options_.frames,
                  options_.vsync ? "on" : "off", options_.ui ? "on" : "off");
-        if (options_.warmup == 0 && !denoisedFixture_) {
-            measureFirstFrame_ = context_->frameIndex();
-            measureLastFrame_  = measureFirstFrame_ + options_.frames - 1;
-            context_->beginGpuTimeCapture(options_.frames);
-            sceneSamples_.reserve(options_.frames);
-            meshletSamples_.reserve(options_.frames);
-            allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
-            commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
-            heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
-        }
+        if (options_.warmup == 0 && !denoisedFixture_) beginMeasurement(context_->frameIndex());
     }
     while (running_) {
         if (context_->gpuFailureCount() != 0 || TemporalWorker::failureCount() != 0) {
@@ -652,7 +622,7 @@ void Engine::run() {
             break;
         }
         const Clock::time_point start = Clock::now();
-        frameFlags_ = 0;
+        recorder_.frameFlags = 0;
         graphCompileMs_ = 0.0f;
         {
             const pipe::PipelineStats& ps = pipelines_->stats();
@@ -717,7 +687,7 @@ void Engine::run() {
         }
         if (presented && options_.debugFrameDelayMs)
             std::this_thread::sleep_for(std::chrono::milliseconds(options_.debugFrameDelayMs));
-        if (presented && options_.debugCompileStorm && measuring() && samples_.size() == 60) {
+        if (presented && options_.debugCompileStorm && measuring() && recorder_.frameCount() == 60) {
             // F3.1 spike: 42 background compiles while frames are measured.
             LOG_INFO("Compile storm: requesting every forward variant (salt %u)", options_.pipelineSalt);
             renderer_->requestAllVariants();
@@ -852,44 +822,44 @@ bool Engine::checkHotReloadCapture() const {
     return pass;
 }
 
+void Engine::beginMeasurement(u64 firstFrame) {
+    context_->beginGpuTimeCapture(options_.frames);
+    // Switch records: one per bench switch, one per toggle event of the bench (--material-toggle-every).
+    const u32 switches = options_.frames / std::max(options_.switchEvery, 1u) +
+                         options_.frames / std::max(options_.materialToggleEvery, 1u) + 2;
+    const MeasurementStart start{
+        .gpuAllocations        = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations(),
+        .commandBufferRebuilds = context_->commandBufferRebuilds(),
+        .pipelines             = pipelines_->stats(),
+        .overflowSkip          = overflowSkipCounters(),
+    };
+    recorder_.begin(firstFrame, options_.frames, switches, start, heapUsage);
+}
+
 void Engine::recordBenchmarkFrame(float dt, float cpuMs, float waitMs) {
     ++presentedFrames_;
     if (presentedFrames_ == options_.warmup) {
         // GPU times are recorded from the next submitted frame on.
-        measureFirstFrame_ = context_->frameIndex();
-        measureLastFrame_  = measureFirstFrame_ + options_.frames - 1;
-        context_->beginGpuTimeCapture(options_.frames);
-        samples_.reserve(options_.frames);
-        sceneSamples_.reserve(options_.frames);
-        meshletSamples_.reserve(options_.frames);
-        // Switch records: one per bench switch, one per toggle event of the bench (--material-toggle-every, F16 ticket 04).
-        trace_.reserve(options_.frames, options_.frames / std::max(options_.switchEvery, 1u) + options_.frames / std::max(options_.materialToggleEvery, 1u) + 2);
-        allocationsAtStart_ = context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations();
-        commandRebuildsAtStart_ = context_->commandBufferRebuilds();
-        pipelineStatsAtStart_ = pipelines_->stats(); overflowSkipAtStart_ = overflowSkipCounters();
-        heapUsage(heapBlocksAtStart_, heapBytesAtStart_);
+        beginMeasurement(context_->frameIndex());
     } else if (presentedFrames_ > options_.warmup) {
         FrameRecord record;
-        record.index   = static_cast<u32>(samples_.size());
         record.bench   = static_cast<u32>(currentBench_);
-        record.flags   = frameFlags_;
         record.frameMs = dt * 1000.0f;
         record.cpuMs   = cpuMs;
         record.eventMs = eventPumpMs_;
         record.waitMs  = waitMs;
         record.graphCompileMs = graphCompileMs_;
-        trace_.addFrame(record);
+        recorder_.addFrame(record);
         if (pendingSwitch_) {
             // The switch frame is done: add what it cost on the pipeline side.
             const pipe::PipelineStats& ps = pipelines_->stats();
             pendingSwitch_->pipelinesRequested    = ps.requests - requestsBeforeFrame_;
             pendingSwitch_->pipelineRequestMs     = static_cast<float>(pipelines_->requestMs() - requestMsBeforeFrame_);
             pendingSwitch_->renderThreadCompileMs = static_cast<float>(ps.renderThreadCompileMs - rtCompileMsBeforeFrame_);
-            trace_.addSwitch(*pendingSwitch_);
+            recorder_.addSwitch(*pendingSwitch_);
             pendingSwitch_.reset();
         }
-        samples_.push_back({dt * 1000.0f, cpuMs, 0.0f, waitMs});
-        if (samples_.size() == options_.frames) running_ = false;
+        if (recorder_.frameCount() == options_.frames) running_ = false;
     }
 }
 
@@ -918,17 +888,65 @@ void Engine::drainFrameReadbacks() {
 
 void Engine::finishBenchmark() {
     // Sample the CPU heap before the report's own allocations.
-    u64 heapBlocks = 0, heapBytes = 0;
-    heapUsage(heapBlocks, heapBytes);
+    const HeapUse heap = heapUsage();
     drainFrameReadbacks();
-    if (timestamps_ && passMeasureStarted_) passTimings_.endMeasure();
     const std::vector<float> gpu = context_->endGpuTimeCapture();
-    for (size_t i = 0; i < samples_.size() && i < gpu.size(); ++i) {
-        samples_[i].gpuMs = gpu[i];
-    }
-    trace_.setGpuTimes(gpu);
 
     BenchReport report;
+    report.cpuHeapBlocksDelta = static_cast<i64>(heap.blocks) - static_cast<i64>(recorder_.heapAtStart().blocks);
+    report.cpuHeapBytesDelta  = static_cast<i64>(heap.bytes) - static_cast<i64>(recorder_.heapAtStart().bytes);
+    fillModuleReport(report);
+    if (const auto partial = recorder_.close(report, gpu)) {
+        LOG_WARN("Per-pass GPU statistics hold %u of %u measured frames: compiling the frame graph restarts them",
+                 partial->passFrames, partial->measuredFrames);
+    }
+    if (!options_.reportFramesPath.empty()) {
+        if (report.gpuTiming) {
+            writeOutput(options_.reportFramesPath, recorder_.passTimings().framesCsv());
+        } else {
+            LOG_ERROR("--report-frames needs GPU timing");
+            exitCode_ = 1;
+        }
+    }
+    // OPT-0.4: work of the passes the cost model can price (CPU data of the
+    // last frame; the benches' scenes do not change their draw lists).
+    for (PassReport& unit : report.passes) {
+        for (const std::string& pass : unit.passes) {
+            PassWork w;
+            w.pass = pass;
+            if (pass == "Forward") {
+                // F5: the draws of the last frame: per bucket in off, the
+                // ICB's non-empty commands (GPU draw arguments) in on.
+                const ForwardWork f = sceneForwardWork(report.width, report.height);
+                w.draws     = f.draws;
+                w.instances = f.instances;
+                w.indices   = f.indices;
+                w.vertices  = f.vertices;
+                w.pixels    = f.pixels;
+                w.lights    = f.lights;
+            } else if (pass == "ImGui overlay" && ImGui::GetDrawData() != nullptr) {
+                const ImDrawData* d = ImGui::GetDrawData();
+                for (int i = 0; i < d->CmdListsCount; ++i) w.draws += static_cast<u64>(d->CmdLists[i]->CmdBuffer.Size);
+                w.instances = w.draws;
+                w.indices   = static_cast<u64>(d->TotalIdxCount);
+                w.vertices  = static_cast<u64>(d->TotalVtxCount);
+                w.pixels    = u64(report.width) * report.height;
+            } else {
+                continue;
+            }
+            unit.work.push_back(w);
+        }
+    }
+
+    if (ignoredInputEvents_ > 0) {
+        LOG_INFO("Benchmark: ignored %u keyboard/mouse events", ignoredInputEvents_);
+    }
+    printBenchmarkLines(report);
+    if (!options_.frameTracePath.empty()) writeOutput(options_.frameTracePath, traceToCsv(recorder_.trace()));
+    if (!options_.reportPath.empty()) writeOutput(options_.reportPath, reportToJson(report));
+}
+
+void Engine::fillModuleReport(BenchReport& report) const {
     report.bench  = activeBench_ ? activeBench_->getName() : "";
     report.device = context_->gpuName();
     report.width  = context_->width();
@@ -936,11 +954,8 @@ void Engine::finishBenchmark() {
     report.vsync  = settings_.vsync;
     report.ui     = options_.ui;
     report.gpuAllocations =
-        context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations() - allocationsAtStart_;
-    report.cpuHeapBlocksDelta = static_cast<i64>(heapBlocks) - static_cast<i64>(heapBlocksAtStart_);
-    report.cpuHeapBytesDelta  = static_cast<i64>(heapBytes) - static_cast<i64>(heapBytesAtStart_);
-    summarizeSamples(samples_, report);
-    report.pipelinesJson = pipe::pipelineStatsJson(pipelines_->stats(), &pipelineStatsAtStart_);
+        context_->memory().allocationCount() + TemporalWorker::totalGpuAllocations() - recorder_.start().gpuAllocations;
+    report.pipelinesJson = pipe::pipelineStatsJson(pipelines_->stats(), &recorder_.start().pipelines);
     if (visibility_) report.overflowSkipJson = overflowSkipJson(overflowSkipNow()); // F16 R7 (closing review, items 1-2)
     // F15.3: support report of the loaded glTF materials (omitted for procedural scenes).
     for (const auto& materialSupport : gpuScene_->materialSupport()) {
@@ -978,44 +993,20 @@ void Engine::finishBenchmark() {
         if (mesh_) report.transparency.unsortedFramesTotal = mesh_->transparentUnsortedFrames(); // F16 ticket 11
         fillF16ParticleReport(report.particles); // F16 ticket 31a: the six run totals (03 keeps effective, reason, capacity)
         fillF16DecalReport(report.decals); // F16 ticket 37: the seven run totals (03 keeps present, effective, reason)
-        f16Memory_.fill(report.memory);
     }
     report.gpuTiming        = timestamps_ != nullptr && timestamps_->enabled();
     report.gpuTimingUnfused = options_.gpuTimingUnfused;
     report.graph            = graphReport_;
     {
-        const SceneSamples& ss = sceneSamples_;
         SceneReport& sr = report.scene;
         sr.present   = true;
         sr.mode      = options_.gpuDriven == GpuDrivenMode::On ? "on" : "off";
-        const SceneSyncStats& st = store_->stats();
         sr.instances = store_->instanceCount();
         sr.slots     = store_->slotCapacity();
         sr.buckets   = static_cast<u32>(store_->buckets().size());
         sr.materials = static_cast<u32>(store_->materials().size());
         sr.commands  = store_->commandCount();
-        (void)st;
-        sr.structureChanges = ss.structureChanges;
-        sr.queueOverflow    = ss.queueOverflow;
-        sr.unacquiredFrames  = ss.unacquiredFrames;
-        sr.forcedFullUploads = ss.forcedFullUploads;
-        sr.fullUploadFrames  = ss.fullUploadFrames;
-        sr.uploadBytes    = summarize(ss.uploadBytes);
-        sr.deltaRecords   = summarize(ss.deltaRecords);
-        sr.visible        = summarize(ss.visible);
-        sr.culledFrustum  = summarize(ss.culledFrustum);
-        sr.culledDistance = summarize(ss.culledDistance);
-        sr.culledSize     = summarize(ss.culledSize);
-        sr.drawCommands   = summarize(ss.drawCommands);
-        sr.cpuCommands    = summarize(ss.cpuCommands);
-        CpuPhasesReport& cp = report.cpuPhases;
-        cp.present   = true;
-        cp.sim       = summarize(ss.sim);
-        cp.sceneSync = summarize(ss.sceneSync);
-        cp.prepare   = summarize(ss.prepare);
-        cp.ui        = summarize(ss.ui);
-        cp.graph     = summarize(ss.graph);
-        cp.submit    = summarize(ss.submit);
+        report.cpuPhases.present = true;
     }
     {
         // F6 (schema 6): physical device vs effective capabilities, preset.
@@ -1038,7 +1029,7 @@ void Engine::finishBenchmark() {
         r.deviceAllocatedBytes = context_->device()->currentAllocatedSize();
         r.engineResourceBytes = context_->memory().totalBytes();
         r.commandBufferRebuilds = context_->commandBufferRebuilds();
-        r.commandBufferRebuildsMeasured = r.commandBufferRebuilds - commandRebuildsAtStart_;
+        r.commandBufferRebuildsMeasured = r.commandBufferRebuilds - recorder_.start().commandBufferRebuilds;
         r.path = options_.adaptiveShading                      ? "visibility-adaptive"
                  : options_.tileResolve                        ? "visibility-tile"
                  : options_.visibility                         ? "visibility"
@@ -1096,31 +1087,9 @@ void Engine::finishBenchmark() {
         m.cook         = meshletOptionsName(gpuScene_->meshletOptions());
         m.meshlets     = gpuScene_->getMeshletTotalCount();
         if (mesh_) {
-            const MeshletSamples& ms = meshletSamples_;
             m.candidateCapacity = mesh_->capacity();
-            m.overflowFrames    = ms.overflowFrames;
-            m.historyResets     = ms.historyResets;
             m.checks            = meshletChecks_;
             m.checkFailures     = meshletFailures_;
-            m.candidates        = summarize(ms.candidates);
-            m.drawnA            = summarize(ms.drawnA);
-            m.frustum           = summarize(ms.frustum);
-            m.cone              = summarize(ms.cone);
-            m.historyRejected   = summarize(ms.historyRejected);
-            m.drawnB            = summarize(ms.drawnB);
-            m.occludedB         = summarize(ms.occludedB);
-            m.primitives        = summarize(ms.primitives);
-            m.emitted           = summarize(ms.emitted);
-            m.sizeCulled        = summarize(ms.sizeCulled);
-        }
-    }
-    if (report.gpuTiming) passTimings_.summarize(report.passes, report.gpuPassSumMs, report.gpuFrameSpanMs);
-    if (!options_.reportFramesPath.empty()) {
-        if (report.gpuTiming) {
-            writeOutput(options_.reportFramesPath, passTimings_.framesCsv());
-        } else {
-            LOG_ERROR("--report-frames needs GPU timing");
-            exitCode_ = 1;
         }
     }
     if (shadows_) {
@@ -1149,49 +1118,13 @@ void Engine::finishBenchmark() {
         report.rt = rt_->report();
         report.rt.checks = rtChecks_;
         report.rt.checkFailures = rtFailures_;
-        report.rt.tlasUpdateMs = summarize(rtTlasTimes_);
-        report.rt.probeMs = summarize(rtProbeTimes_);
-        report.rt.probeNsPerRay = summarize(rtProbeNs_);
-        report.rt.probeRays = rtProbeRays_;
-        report.rt.alphaTests = rtAlphaTests_;
-        report.rt.opaqueAlphaTests = rtOpaqueAlphaTests_;
         report.rt.visibilityCompared = rtVisibilityCompared_;
         report.rt.visibilityMismatches = rtVisibilityMismatches_;
     }
-    // OPT-0.4: work of the passes the cost model can price (CPU data of the
-    // last frame; the benches' scenes do not change their draw lists).
-    for (PassReport& unit : report.passes) {
-        for (const std::string& pass : unit.passes) {
-            PassWork w;
-            w.pass = pass;
-            if (pass == "Forward") {
-                // F5: the draws of the last frame: per bucket in off, the
-                // ICB's non-empty commands (GPU draw arguments) in on.
-                const ForwardWork f = sceneForwardWork(report.width, report.height);
-                w.draws     = f.draws;
-                w.instances = f.instances;
-                w.indices   = f.indices;
-                w.vertices  = f.vertices;
-                w.pixels    = f.pixels;
-                w.lights    = f.lights;
-            } else if (pass == "ImGui overlay" && ImGui::GetDrawData() != nullptr) {
-                const ImDrawData* d = ImGui::GetDrawData();
-                for (int i = 0; i < d->CmdListsCount; ++i) w.draws += static_cast<u64>(d->CmdLists[i]->CmdBuffer.Size);
-                w.instances = w.draws;
-                w.indices   = static_cast<u64>(d->TotalIdxCount);
-                w.vertices  = static_cast<u64>(d->TotalVtxCount);
-                w.pixels    = u64(report.width) * report.height;
-            } else {
-                continue;
-            }
-            unit.work.push_back(w);
-        }
-    }
+}
 
-    if (ignoredInputEvents_ > 0) {
-        LOG_INFO("Benchmark: ignored %u keyboard/mouse events", ignoredInputEvents_);
-    }
-    // stdout, not the log: scripts collect this line.
+void Engine::printBenchmarkLines(const BenchReport& report) {
+    // stdout, not the log: scripts collect these lines.
     std::printf("BENCH %s\n", formatReportLine(report).c_str());
     {
         // F16 closure (OIT5, fourth review item 1): the upload rings' capacities at exit and their one-off overflow buffers (a
@@ -1203,15 +1136,7 @@ void Engine::finishBenchmark() {
                  static_cast<unsigned long long>(stagingRing.stats().capacity), stagingRing.oneOffBuffers());
     }
     if (rt_) {
-        const auto& r = report.rt;
-        std::printf("RT %u BLAS (%llu bytes, %u compacted) | %u instances/%u slots | TLAS %llu builds %llu refits | "
-                    "update %.4f ms | probe %s %llu rays %.4f ns/ray | proxy %s %llu/%llu triangles\n",
-                    r.blasCount, static_cast<unsigned long long>(r.blasBytes), r.compactedCount, r.instances,
-                    r.capacity, static_cast<unsigned long long>(r.tlasBuilds), static_cast<unsigned long long>(r.tlasRefits),
-                    static_cast<double>(r.tlasUpdateMs.mean), r.probe.c_str(),
-                    static_cast<unsigned long long>(r.probeRays), static_cast<double>(r.probeNsPerRay.mean),
-                    r.proxyMode.c_str(), static_cast<unsigned long long>(r.proxyTriangles),
-                    static_cast<unsigned long long>(r.fullTriangles));
+        std::printf("%s\n", formatRtLine(report.rt).c_str());
         if (options_.debugRt)
             std::printf("RT checks %u failures %u | %s | edge-excluded rays %llu of %llu\n", rtChecks_, rtFailures_,
                         rtChecks_ && !rtFailures_ ? "PASS" : "FAIL", static_cast<unsigned long long>(rtEdgeExcluded_),
@@ -1223,22 +1148,7 @@ void Engine::finishBenchmark() {
                     gpuSceneFailures_ == 0 ? "PASS" : "FAIL");
     }
     printF16ParticleSummary(); // F16 ticket 31b
-    if (report.meshlets.present && mesh_) {
-        const MeshletReport& m = report.meshlets;
-        std::printf("MESHLET path %s cull %s hiz %s cook %s | meshlets %u capacity %llu | candidates %.0f | A drawn %.0f "
-                    "frustum %.0f cone %.0f size %.0f history %.0f | B drawn %.0f occluded %.0f | primitives %.0f emitted %.0f | overflow frames %u "
-                    "| history resets %u | device %s (%s) effective %s\n",
-                    m.path.c_str(), m.cull.c_str(), m.hizEffective.c_str(), m.cook.c_str(), m.meshlets,
-                    static_cast<unsigned long long>(m.candidateCapacity), static_cast<double>(m.candidates.mean),
-                    static_cast<double>(m.drawnA.mean), static_cast<double>(m.frustum.mean),
-                    static_cast<double>(m.cone.mean), static_cast<double>(m.sizeCulled.mean),
-                    static_cast<double>(m.historyRejected.mean),
-                    static_cast<double>(m.drawnB.mean), static_cast<double>(m.occludedB.mean),
-                    static_cast<double>(m.primitives.mean), static_cast<double>(m.emitted.mean), m.overflowFrames,
-                    m.historyResets,
-                    report.hardware.physicalDevice.c_str(), report.hardware.physicalFamily.c_str(),
-                    report.hardware.effectiveCapabilities.c_str());
-    }
+    if (mesh_) std::printf("%s\n", formatMeshletLine(report).c_str());
     if (meshletChecks_ > 0) {
         std::printf("MESHLETS checks %u | failures %u | %s\n", meshletChecks_, meshletFailures_,
                     meshletFailures_ == 0 ? "PASS" : "FAIL");
@@ -1261,12 +1171,10 @@ void Engine::finishBenchmark() {
                      directLighting_ ? directLighting_->lobeGuideChecks() : 0);
     requireSelfCheck("particles", options_.debugParticles > 0, particles_ ? particles_->checks() : 0);
     requireSelfCheck("decals", options_.debugDecals > 0, decals_ ? decals_->totals().checks : 0);
-    if (!trace_.switches().empty() || !options_.frameTracePath.empty()) {
-        std::printf("%s\n", formatHitchReport(analyzeHitches(trace_)).c_str());
+    if (!recorder_.trace().switches().empty() || !options_.frameTracePath.empty()) {
+        std::printf("%s\n", formatHitchReport(analyzeHitches(recorder_.trace())).c_str());
     }
     std::fflush(stdout);
-    if (!options_.frameTracePath.empty()) writeOutput(options_.frameTracePath, traceToCsv(trace_));
-    if (!options_.reportPath.empty()) writeOutput(options_.reportPath, reportToJson(report));
 }
 
 bool Engine::writeOutput(const std::string& path, std::string_view text) {
@@ -1484,10 +1392,10 @@ void Engine::switchTestBench(TestBenchType type) {
     const Clock::time_point t5 = Clock::now();
     logMemory();
     aimCamera(activeBench_->getDefaultCamera());
-    frameFlags_ |= FrameBenchSwitch;
+    recorder_.frameFlags |= FrameBenchSwitch;
     if (isSwitch && measuring()) {
         SwitchRecord sw;
-        sw.frame            = static_cast<u32>(samples_.size()); // the frame about to be produced
+        sw.frame            = recorder_.frameCount(); // the frame about to be produced
         sw.fromBench        = static_cast<u32>(from);
         sw.toBench          = static_cast<u32>(type);
         sw.waitIdleMs       = toMs(t1 - t0);
@@ -1605,7 +1513,7 @@ bool Engine::frame(float dt) {
     // F3: compilations finished since the last frame become visible now,
     // never while a frame is being encoded.
     pollShaderReload();
-    if (pipelines_->beginFrame() > 0) frameFlags_ |= FramePipelineSwap;
+    if (pipelines_->beginFrame() > 0) recorder_.frameFlags |= FramePipelineSwap;
     if (shaderGeneration_ != pipelines_->generation()) {
         if (shaderGeneration_ != ~u32{0})
             ++sceneEpoch_; // shading history belongs to the served shader generation
@@ -1705,9 +1613,9 @@ bool Engine::frame(float dt) {
         if (f16ToggleThisFrame_) // rule O7 (WP EXCL review 3): the first activation's window starts at the rig's first toggle frame
             LOG_INFO("Bench toggle (frame %llu)", static_cast<unsigned long long>(context_->frameIndex()));
         if (f16ToggleThisFrame_ && measuring() && !pendingSwitch_) {
-            frameFlags_ |= FrameBenchSwitch;
+            recorder_.frameFlags |= FrameBenchSwitch;
             SwitchRecord toggle;
-            toggle.frame     = static_cast<u32>(samples_.size()); // the frame about to be produced
+            toggle.frame     = recorder_.frameCount(); // the frame about to be produced
             toggle.fromBench = static_cast<u32>(currentBench_);
             toggle.toBench   = static_cast<u32>(currentBench_);
             pendingSwitch_   = toggle;                            // completed after the frame (the load times stay 0)
@@ -1795,8 +1703,8 @@ bool Engine::frame(float dt) {
         // scene behind a hidden window never forces one (no structure re-send, no history reset).
         if (store_->stats().hasGpuWork()) store_->requestFullUpload();
         if (measuring()) { // fourth review item 3: report scene.unacquired_frames
-            ++sceneSamples_.unacquiredFrames;
-            if (store_->stats().ownStructure) ++sceneSamples_.structureChanges; // fifth review item 3: the lost sync's own change
+            ++recorder_.scene.unacquiredFrames;
+            if (store_->stats().ownStructure) ++recorder_.scene.structureChanges; // fifth review item 3: the lost sync's own change
         }
         if (rtProxyTransition_) rtProxyTransition_->noteUnacquired(); // fifth review item 4: a promotion whose deltas were lost
         noteF16UnacquiredSync(); // F16 ticket 22c: the apply of this frame's sync (prepareF16Transparency does not run)
@@ -1851,7 +1759,7 @@ bool Engine::frame(float dt) {
     if (mesh_) {
         const auto decision=hizRegistry_.begin(currentView_,{renderWidth,renderHeight,width,height},sceneEpoch_,viewCameraCut,
             options_.historyResetEvery && presentedFrames_%options_.historyResetEvery==0);
-        if(decision.reset && measuring())++meshletSamples_.historyResets;
+        if(decision.reset && measuring())++recorder_.meshlets.historyResets;
     }
     GPUTemporalParams temporal{};
     std::memcpy(temporal.currentViewProjection, &unjittered[0][0], 64);
@@ -1931,7 +1839,7 @@ bool Engine::frame(float dt) {
     // full, a reallocation, a sync past the staging threshold -- item 1) is flagged like a switch frame -- excluded from the hitch
     // statistics with its window -- and listed in scene.full_upload_frames with its reasons.
     const u32 wholeUpload = renderer_->buffers().lastWholeUpload();
-    if (wholeUpload != WholeUploadNone) frameFlags_ |= FrameFullUpload;
+    if (wholeUpload != WholeUploadNone) recorder_.frameFlags |= FrameFullUpload;
     const bool meshletCheckFrame = mesh_ && options_.debugMeshlets > 0 && (presentedFrames_ + 1) % options_.debugMeshlets == 0;
     const bool lobeGuideCheckFrame = directLighting_ && options_.debugLobeGuide > 0 && (presentedFrames_ + 1) % options_.debugLobeGuide == 0;
     if (mesh_) {
@@ -1957,7 +1865,7 @@ bool Engine::frame(float dt) {
         mesh_->requestCheckReadback(meshletCheckFrame);
         mesh_->prepareFrame(*store_, *gpuScene_, mp);
         prepareF16OverflowSkip(); // F16 ticket 13a: the three overflow owners prepare later in the frame
-        if (mesh_->usingFallbackPipeline()) frameFlags_ |= FrameFallbackDraw;
+        if (mesh_->usingFallbackPipeline()) recorder_.frameFlags |= FrameFallbackDraw;
     }
     if (visibility_) {
         // F13 path: pixels without geometry show the declared environment
@@ -2031,15 +1939,8 @@ bool Engine::frame(float dt) {
         const bool first=!denoisedFixture_->initialPrewarmAttempted();const auto fixtureStarted=Clock::now();
         denoisedFixture_->prepareFrame(df);
         if(first)fixtureStartupThisFrame_=Clock::now()-fixtureStarted;
-        if(!fixtureMeasurementStarted_&&options_.benchmark()&&options_.warmup==0) {
-            // Establish allocation/feedback/timing baselines AFTER initial SDK
-            // views/targets are ready, before the same frame0 is encoded.
-            measureFirstFrame_=frame.index;measureLastFrame_=frame.index+options_.frames-1;
-            context_->beginGpuTimeCapture(options_.frames);sceneSamples_.reserve(options_.frames);meshletSamples_.reserve(options_.frames);
-            allocationsAtStart_=context_->memory().allocationCount()+TemporalWorker::totalGpuAllocations();
-            commandRebuildsAtStart_=context_->commandBufferRebuilds();pipelineStatsAtStart_=pipelines_->stats();overflowSkipAtStart_=overflowSkipCounters();heapUsage(heapBlocksAtStart_,heapBytesAtStart_);
-            fixtureMeasurementStarted_=true;
-        }
+        // The fixture's measurement starts here, after its initial SDK views and targets exist and before frame 0 is encoded.
+        if(!recorder_.started()&&options_.benchmark()&&options_.warmup==0) beginMeasurement(frame.index);
     }
     prepareF16ParticleCollision(constants, renderWidth, renderHeight); // F16 ticket 34: the jittered view-projection and the active region of the depth collision
     overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);
@@ -2136,7 +2037,7 @@ bool Engine::frame(float dt) {
         linearCapture_->prepareFrame(frame.slot,frame.index,renderWidth,renderHeight,metadata);
     }
     if (!visibility_ && renderer_->usingFallback())
-        frameFlags_ |= FrameFallbackDraw;
+        recorder_.frameFlags |= FrameFallbackDraw;
     const Clock::time_point s4 = Clock::now();
 
     if (mesh_ && overlayMode_ != OverlayMode::None && overlayMode_ != OverlayMode::Timings) {
@@ -2174,8 +2075,8 @@ bool Engine::frame(float dt) {
                        mesh_ ? mesh_->transparentListVersion() : 0,
                        transparency_ ? transparency_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), pyramidResources (23), transparentList (08), transparencyResources (09a), in the order of GraphKey
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
-        frameFlags_ |= FrameGraphCompile;
-        if (key.width != graphKey_.width || key.height != graphKey_.height) frameFlags_ |= FrameResize;
+        recorder_.frameFlags |= FrameGraphCompile;
+        if (key.width != graphKey_.width || key.height != graphKey_.height) recorder_.frameFlags |= FrameResize;
         // Rule O7, decision O7-RESIZE (closure attempt 7, WP EXCL): the frame index of a drawable or render-backing size change after the
         // first graph, the frames whose allocations a resize owns (tools/f16_battery.py o7_twin_verdict reads this line).
         if (graphKey_.width != 0u && (key.width != graphKey_.width || key.height != graphKey_.height ||
@@ -2253,7 +2154,7 @@ bool Engine::frame(float dt) {
     encodeF16OverflowSkipHolds(frame.slot); // F16 R7 (second closing review, item 4)
     if (measuring()) {
         const Clock::time_point s8 = Clock::now();
-        SceneSamples& ss = sceneSamples_;
+        BenchmarkRecorder::SceneSamples& ss = recorder_.scene;
         ss.sim.push_back(toMs(s1 - s0));
         ss.sceneSync.push_back(toMs(s2 - s1));
         ss.prepare.push_back(toMs(s4 - s3 - fixtureStartupThisFrame_));
@@ -2271,7 +2172,7 @@ bool Engine::frame(float dt) {
         if (st.forcedFull) ++ss.forcedFullUploads; // F16 closure (OIT5, fourth review item 3): scene.forced_full_uploads
         // Sixth review item 5: scene.full_upload_frames -- the frame trace index of this frame and why it took the staging route.
         if (wholeUpload != WholeUploadNone && ss.fullUploadFrames.size() < ss.fullUploadFrames.capacity())
-            ss.fullUploadFrames.push_back({static_cast<u32>(samples_.size()), wholeUpload});
+            ss.fullUploadFrames.push_back({recorder_.frameCount(), wholeUpload});
     }
     if (checkScene && !checkGpuScene(frame.slot)) exitCode_ = 1;
     if (!checkF16Particles()) exitCode_ = 1; // F16 ticket 31b: --debug-particles check frames (readback against the CPU twin)
@@ -2346,14 +2247,13 @@ void Engine::onFrameTimes(const GpuTimestamps::Resolved& r) {
     tracyGpu_.emitFrame(r.startTicks, r.endTicks, r.units);
     // Benchmark: only the measured frames enter the report; the window and
     // Tracy see every frame.
-    const bool measured = measureFirstFrame_ != ~0ull && r.frame >= measureFirstFrame_ && r.frame <= measureLastFrame_;
-    if (measured && rt_) {
+    if (recorder_.measured(r.frame) && rt_) {
         float update = 0, probe = 0;
         u32 updateParts = 0;
         bool probeValid = false;
-        for (u32 unit = 0; unit < r.units && unit < passTimings_.unitCount(); ++unit) {
+        for (u32 unit = 0; unit < r.units && unit < recorder_.passTimings().unitCount(); ++unit) {
             if (!r.unitValid[unit]) continue;
-            const auto& name = passTimings_.unitName(unit);
+            const auto& name = recorder_.passTimings().unitName(unit);
             if (name == "RT instances" || name == "RT TLAS") {
                 update += r.ms[unit];
                 ++updateParts;
@@ -2363,23 +2263,18 @@ void Engine::onFrameTimes(const GpuTimestamps::Resolved& r) {
                 probeValid = true;
             }
         }
-        if (updateParts == 2) rtTlasTimes_.push_back(update);
+        if (updateParts == 2) recorder_.rt.tlasMs.push_back(update);
         // Slot storage always has three entries; --frames-in-flight controls
         // queue throttling, not the physical ring index (MetalContext).
         const u32 slot = static_cast<u32>(r.frame % METAL_FRAMES_IN_FLIGHT);
         const auto c = rtCounterFrames_[slot] == r.frame ? rtCounterSnapshots_[slot]
                      : slotFrame_[slot] == r.frame ? rt_->counters(slot) : GPURtCounters{};
         if (probeValid && c.rays) {
-            rtProbeTimes_.push_back(probe);
-            rtProbeNs_.push_back(probe * 1000000.0f / static_cast<float>(c.rays));
+            recorder_.rt.probeMs.push_back(probe);
+            recorder_.rt.probeNsPerRay.push_back(probe * 1000000.0f / static_cast<float>(c.rays));
         }
     }
-    if (measured && !passMeasureStarted_) {
-        passTimings_.beginMeasure(options_.frames);
-        passMeasureStarted_ = true;
-    }
-    passTimings_.addFrame(r.frame, r.ms, r.unitValid, r.spanMs);
-    if (passMeasureStarted_ && r.frame == measureLastFrame_) passTimings_.endMeasure();
+    recorder_.addPassTimes(r.frame, r.ms, r.unitValid, r.spanMs);
     if (gpuCapture_ && options_.gpuCaptureOverMs > 0.0f && r.sumMs > options_.gpuCaptureOverMs &&
         gpuCapture_->available()) {
         // The slow frame is 3 frames old: the capture takes the next frame.
@@ -2446,39 +2341,16 @@ void Engine::drawUi() {
         sp.drawCommands     = lastCounters_.drawCommands;
         sp.cpuCommands      = lastCpuCommands_; // the previous encoded frame
         sp.deltaRecords     = st.instanceRecords + st.materialRecords + st.nodeRecords + st.motionRecords;
-        sp.structureChanges = sceneSamples_.structureChanges;
+        sp.structureChanges = recorder_.scene.structureChanges;
         sp.queueOverflow    = lastCounters_.queueOverflow;
         sp.uploadBytes      = st.uploadBytes;
         UIPanels::drawScenePanel(sp);
     }
-    UIPanels::drawPassTimingsPanel(timestamps_ ? &passTimings_ : nullptr, context_->lastGpuMs(),
+    UIPanels::drawPassTimingsPanel(timestamps_ ? &recorder_.passTimings() : nullptr, context_->lastGpuMs(),
                                    options_.gpuTimingUnfused);
-    if (overlayMode_ == OverlayMode::Timings) UIPanels::drawTimingsOverlay(timestamps_ ? &passTimings_ : nullptr);
+    if (overlayMode_ == OverlayMode::Timings) UIPanels::drawTimingsOverlay(timestamps_ ? &recorder_.passTimings() : nullptr);
 
     ImGui::Render();
-}
-
-void Engine::SceneSamples::reserve(u32 frames) {
-    for (std::vector<float>* v : {&sim, &sceneSync, &prepare, &ui, &graph, &submit, &uploadBytes, &deltaRecords,
-                                  &cpuCommands, &visible, &culledFrustum, &culledDistance, &culledSize, &drawCommands}) {
-        v->clear();
-        v->reserve(frames);
-    }
-    structureChanges = 0;
-    queueOverflow    = 0;
-    unacquiredFrames  = 0; // F16 closure (OIT5)
-    forcedFullUploads = 0;
-    fullUploadFrames.clear();
-    fullUploadFrames.reserve(frames); // at most one per measured frame: push_back never allocates while measuring
-}
-
-void Engine::MeshletSamples::reserve(u32 frames) {
-    for (std::vector<float>* v : {&candidates, &drawnA, &frustum, &cone, &historyRejected, &drawnB, &occludedB, &primitives, &emitted, &sizeCulled}) {
-        v->clear();
-        v->reserve(frames);
-    }
-    overflowFrames = 0;
-    historyResets  = 0;
 }
 
 bool Engine::checkMeshlets(u32 slot) {
@@ -2503,9 +2375,9 @@ void Engine::onSceneCounters(u32 slot) {
         rtCounterFrames_[slot] = slotFrame_[slot];
         if (slotMeasured_[slot]) {
             const auto c = rtCounterSnapshots_[slot];
-            rtProbeRays_ += c.rays;
-            rtAlphaTests_ += c.alphaTests;
-            rtOpaqueAlphaTests_ += c.opaqueAlphaTests;
+            recorder_.rt.probeRays += c.rays;
+            recorder_.rt.alphaTests += c.alphaTests;
+            recorder_.rt.opaqueAlphaTests += c.opaqueAlphaTests;
         }
     }
     if(referenceSnapshot_)referenceSnapshot_->consume(slot);
@@ -2529,7 +2401,7 @@ void Engine::onSceneCounters(u32 slot) {
         completeF16OverflowSkipHolds(slot, lastMeshletCounters_.overflow != 0u); // F16 R7 (second closing review, item 4)
         if (slotMeasured_[slot]) {
             const GPUMeshletCounters& c = lastMeshletCounters_;
-            MeshletSamples& ms          = meshletSamples_;
+            BenchmarkRecorder::MeshletSamples& ms = recorder_.meshlets;
             ms.candidates.push_back(static_cast<float>(c.candidates));
             ms.drawnA.push_back(static_cast<float>(c.drawnA));
             ms.frustum.push_back(static_cast<float>(c.frustum));
@@ -2545,7 +2417,7 @@ void Engine::onSceneCounters(u32 slot) {
         }
     }
     if (slotMeasured_[slot]) {
-        SceneSamples& ss = sceneSamples_;
+        BenchmarkRecorder::SceneSamples& ss = recorder_.scene;
         const bool on = options_.gpuDriven == GpuDrivenMode::On;
         // Off draws every live instance with one CPU draw per bucket.
         ss.visible.push_back(static_cast<float>(on ? lastCounters_.visible : store_->instanceCount()));
@@ -2559,7 +2431,7 @@ void Engine::onSceneCounters(u32 slot) {
         // F16 ticket 03: GpuMemory per category (CPU reads of the eight counters, no GPU access).
         for (u32 category = 0; category < MEMORY_CATEGORY_COUNT; ++category) {
             const GpuMemory::CategoryStats& stats = context_->memory().stats(static_cast<MemoryCategory>(category));
-            f16Memory_.sample(static_cast<MemoryCategory>(category), stats.bytes, stats.count);
+            recorder_.memory.sample(static_cast<MemoryCategory>(category), stats.bytes, stats.count);
         }
     }
     consumeF16Particles(slot); // F16 ticket 31a: the slot's frame has completed
@@ -2930,10 +2802,8 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
             for (const std::string& f : pass.profileShaders) shaders += (shaders.empty() ? "" : ",") + f;
             passShaders_.push_back(std::move(shaders));
         }
-        passTimings_.configure(timestamps_->plan(), passNames_, passShaders_);
+        recorder_.configurePasses(timestamps_->plan(), passNames_, passShaders_);
         tracyGpu_.configure(timestamps_->plan(), timestamps_->tickNs(), mach_absolute_time());
-        // The measurement restarts with the new plan (resize/switch in a benchmark).
-        passMeasureStarted_ = false;
     }
     if (graphDebug_) graphDebug_->onCompiled(frameGraph_, graphExecutor_->compiled());
     if (scenario_) scenario_->onCompiled(frameGraph_, graphExecutor_->compiled());
