@@ -733,7 +733,8 @@ TEST_CASE("rf.11.unreadable_stream") {
     SUBCASE("a negative accessor index") { quad.attributes()["POSITION"] = -1; }
     SUBCASE("a buffer view over a missing buffer") { quad.model["bufferViews"][0]["buffer"] = 7; }
     SUBCASE("an optional stream shorter than POSITION is ignored") {
-        quad.model["accessors"][1]["count"] = 3; // TEXCOORD_0
+        quad.model["accessors"][quad.attributes()["NORMAL"].get<size_t>()]["count"] = 3; // flat ones are generated
+        quad.attributes().erase("TEXCOORD_0");
         meshes = 1;
     }
     SUBCASE("not float") { position["componentType"] = 5123; }
@@ -747,6 +748,7 @@ TEST_CASE("rf.11.unreadable_stream") {
     for (const GPUVertex& v : scene.vertices()) {
         CHECK(v.u == 0.0f);
         CHECK(v.v == 0.0f);
+        CHECK(v.nz == 1.0f);
     }
 }
 
