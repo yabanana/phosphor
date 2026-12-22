@@ -40,7 +40,8 @@ namespace phosphor {
 //                     layer 0 tiling 1, layer 1 tiling 4) where layer 1 carries one feature block with textures (a checker factor):
 //                     the layers' features blend with the weights.  With ramp=on|reverse the ramp mask, with weights=a,b a constant mask
 //                     (weights=0,1: endpoint 1), with single=0|1 the layer alone as an ordinary material (the twin); blockless=on removes
-//                     the block from layer 1 (control).  Environment 0.5 and the sun; `all` = every block on layer 1
+//                     the block from layer 1 (control); rotate=on gives the coat and aniso blocks a direction map (coat normal, anisotropy
+//                     direction) with a 90 degree KHR_texture_transform.  Environment 0.5 and the sun; `all` = every block on layer 1
 //   layerblocks=on    (F15.4, patch only) the four layers of the textured patch carry feature blocks: 0 clearcoat, 1 sheen, 2 anisotropy + specular/ior,
 //                     3 iridescence + thin subsurface: the resolve cost of the blended features at 1..4 active layers
 //   hit=on            (F15.4, secondary hits) FLAT quad with two COLOURED layers (green 0.1/0.7/0.15, red 0.85/0.12/0.08, dielectric), a mirror
@@ -70,6 +71,7 @@ struct TerrainOptions {
     bool ownerOnly = false; // hit=on with owner=on: NO stack, the entity is the stack's own record alone (what secondary hits saw before the blend)
     Block block = Block::None;
     bool blockless = false; // block=... with blockless=on: layer 1 WITHOUT the block (the negative control of the equality gates)
+    bool rotate = false;    // block=... with rotate=on: the coat and anisotropy direction maps, read through a 90 degree transform
 };
 
 class TerrainFixture final : public TestBench {

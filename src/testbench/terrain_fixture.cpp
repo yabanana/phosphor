@@ -150,9 +150,15 @@ terrain::Image checkerImage(u32 size, u32 cells, u8 low, u8 high, std::array<boo
     return image;
 }
 
+// A uniform tangent-space direction map, read through a 90 degree KHR_texture_transform.
+void turnedDirectionMap(TextureManager& textures, MaterialTextureRef& slot, std::array<u8, 4> texel) {
+    slot.index = upload(textures, terrain::constantImage(texel), false);
+    slot.transform = UvTransform{.rotation = pi * 0.5f};
+}
+
 // The feature blocks layer 1 carries in a block=... scenario (textured with checkers so that the tiling and the finish matter).  `component` gets
 // the emissive texture.
-void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDescription& d, MaterialComponent& component) {
+void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDescription& d, MaterialComponent& component, bool rotate = false) {
     using B = TerrainOptions::Block;
     const bool all = block == B::All;
     if (all || block == B::Coat) {
@@ -160,6 +166,7 @@ void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDes
         d.clearcoat->factor = 1.0f;
         d.clearcoat->roughness = 0.3f;
         d.clearcoat->factorTexture.index = upload(textures, checkerImage(128, 8, 96, 255, {true, true, true, false}), false);
+        if (rotate) turnedDirectionMap(textures, d.clearcoat->normalTexture, {218, 128, 218, 255}); // tilted towards +u
     }
     if (all || block == B::Sheen) {
         d.sheen.emplace();
@@ -171,6 +178,13 @@ void addBlock(TerrainOptions::Block block, TextureManager& textures, MaterialDes
         d.anisotropy.emplace();
         d.anisotropy->strength = 0.8f;
         d.anisotropy->rotation = 0.6f;
+        if (rotate) {
+            turnedDirectionMap(textures, d.anisotropy->texture, {255, 128, 255, 255}); // +u, full strength
+            // A material whose textures all share one transform is baked into the UVs by the loader, not applied per slot: a white,
+            // untransformed occlusion map keeps the twin per slot.
+            component.occlusionTexIndex = upload(textures, terrain::constantImage({255, 255, 255, 255}), false);
+            d.base.occlusionTexture.index = component.occlusionTexIndex;
+        }
     }
     if (all || block == B::Irid) {
         d.iridescence.emplace();
@@ -284,6 +298,9 @@ bool TerrainFixture::parse(std::string_view scenario, TerrainOptions& out, std::
         } else if (key == "blockless") {
             if (value != "on") return bad();
             out.blockless = true;
+        } else if (key == "rotate") {
+            if (value != "on") return bad();
+            out.rotate = true;
         } else if (key == "layerblocks") {
             if (value != "on") return bad();
             out.layerBlocks = true;
@@ -357,6 +374,10 @@ bool TerrainFixture::parse(std::string_view scenario, TerrainOptions& out, std::
         error = "blockless needs block=";
         return false;
     }
+    if (out.rotate && out.block == TerrainOptions::Block::None) {
+        error = "rotate needs block=";
+        return false;
+    }
     return true;
 }
 
@@ -424,7 +445,7 @@ void TerrainFixture::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) 
             layers.push_back(plainComponent(BlockAlbedo, 0.0f, BlockRoughness));
             layerDescriptions.emplace_back();
         }
-        if (!o.blockless) addBlock(o.block, textures, layerDescriptions[1], layers[1]);
+        if (!o.blockless) addBlock(o.block, textures, layerDescriptions[1], layers[1], o.rotate);
     } else if (o.ramp != TerrainOptions::Ramp::None) {
         layers.push_back(plainComponent(RampDark, 0.0f, RampRoughness));
         layers.push_back(plainComponent(RampLight, 0.0f, RampRoughness));

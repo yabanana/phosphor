@@ -229,3 +229,38 @@ TEST_CASE("terrain fixture: a CC0 file that does not decode is an error") {
     CHECK_THROWS_WITH(fixture.setup(ecs, scene, textures), doctest::Contains(terrain::cc0Path(dir.string(), 0, "Color").c_str()));
     std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("RF 28a fixture: rotate=on turns the direction slot of the coat and aniso blocks, the same in the stack and its twin") {
+    // The transform block of the one material that carries the slot: layer 1 of the stack, or the twin.
+    const auto turned = [](const std::string& scene, u32 slot) {
+        const Built built(scene);
+        std::vector<GPUTextureTransform> found;
+        for (const GPUMaterial& m : built.store.materials()) {
+            if (!(m.flags & MATERIAL_FLAG_TEXTURE_TRANSFORM)) continue;
+            std::array<GPUTextureTransformRecord, MATERIAL_TT_RECORDS> block;
+            std::memcpy(block.data(), &built.store.extensions()[m.textureTransformIndex], sizeof(block));
+            if (block[0].slotMask & (1u << slot)) found.push_back(block[slot / 3].t[slot % 3]);
+        }
+        return found;
+    };
+    const struct {
+        const char* block;
+        u32 slot;
+    } blocks[] = {{"coat", TT_SLOT_COAT_NORMAL}, {"aniso", TT_SLOT_ANISOTROPY}};
+    for (const auto& b : blocks) {
+        const std::string scene = std::string("terrain/block=") + b.block;
+        for (const char* view : {"/weights=0,1,0,0", "/single=1"}) {
+            const std::string rotated = scene + "/rotate=on" + view;
+            CAPTURE(rotated);
+            const std::vector<GPUTextureTransform> t = turned(rotated, b.slot);
+            REQUIRE(t.size() == 1);
+            CHECK(t[0].m[0] == doctest::Approx(0.0f));
+            CHECK(t[0].m[1] == doctest::Approx(-1.0f));
+            CHECK(t[0].m[2] == doctest::Approx(1.0f));
+            CHECK(t[0].m[3] == doctest::Approx(0.0f));
+            CHECK(turned(scene + view, b.slot).empty());
+        }
+    }
+    CHECK(!TerrainFixture::validScenario("terrain/rotate=on"));
+    CHECK(!TerrainFixture::validScenario("terrain/block=coat/rotate=off/single=1"));
+}
