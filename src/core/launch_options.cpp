@@ -1073,12 +1073,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             }
         } else if (arg == "--tile-resolve") {
             out.tileResolve = true;
-            out.visibility = true;
-            out.materialBinning = false;
         } else if (arg == "--adaptive-shading") {
             out.adaptiveShading = true;
-            out.visibility = true;
-            out.materialBinning = false;
         } else if (arg == "--debug-adaptive-no-history") {
             out.debugAdaptiveNoHistory = true;
         } else if (arg == "--debug-upscaler-reset") {
@@ -1086,7 +1082,6 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
             out.post = true;
         } else if (arg == "--debug-visibility") {
             out.debugVisibility = true;
-            out.visibility = true;
         } else if (arg == "--debug-exposure-corrupt") {
             out.debugExposureCorrupt = true;
             out.post = true;
@@ -1391,8 +1386,11 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         return false;
     }
     if(out.lightingDenoise==LightingDenoiseMode::MetalFX || out.atmosphere || out.fog || out.clouds || !out.denoisedFixture.empty())out.post=true;
-    if (out.post)
+    // Applied after the loop, so that no earlier or later option can undo them.
+    if (out.post || out.tileResolve || out.adaptiveShading || out.debugVisibility)
         out.visibility = true;
+    if (out.tileResolve || out.adaptiveShading)
+        out.materialBinning = false;
     if (out.debugPostCurvesCorrupt && !out.debugPostCurves) {
         error = "--debug-post-curves-corrupt requires --debug-post-curves";
         return false;

@@ -1764,6 +1764,27 @@ TEST_CASE("launch options: --debug-material-module (F15.4 attribution)") {
     CHECK_FALSE(o.debugMaterialModuleAll);
 }
 
+TEST_CASE("rf.15.path: a request that implies the visibility path beats an opposite value in either order") {
+    using Args = std::vector<const char*>;
+    std::string err;
+    for (const char* request : {"--tile-resolve", "--adaptive-shading", "--debug-visibility"})
+        for (const Args& args : {Args{request, "--render-path", "forward"}, Args{"--render-path", "forward", request}}) {
+            CAPTURE(request);
+            CAPTURE(args[0]);
+            LaunchOptions o;
+            REQUIRE(parse(args, o, err));
+            CHECK(o.visibility);
+        }
+    for (const char* request : {"--tile-resolve", "--adaptive-shading"})
+        for (const Args& args : {Args{request, "--material-binning", "on"}, Args{"--material-binning", "on", request}}) {
+            CAPTURE(request);
+            CAPTURE(args[0]);
+            LaunchOptions o;
+            REQUIRE(parse(args, o, err));
+            CHECK_FALSE(o.materialBinning);
+        }
+}
+
 TEST_CASE("F16-B0 --debug-shader-log parses and implies --no-pipeline-archive") {
     LaunchOptions o;
     std::string err;
