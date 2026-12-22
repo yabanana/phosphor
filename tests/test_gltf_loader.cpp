@@ -709,6 +709,33 @@ TEST_CASE("rf.12.png16: a 16-bit image is rounded to 8 bits, an 8-bit one is pas
     CHECK(misrounded == 0);
 }
 
+TEST_CASE("rf.12.missing_texture_per_slot: a missing image leaves every slot on its own default") {
+    auto model = nlohmann::json::parse(quadWithoutNormalsOrTangents(
+        R"({"name":"missing","normalTexture":{"index":0},"occlusionTexture":{"index":0},"emissiveTexture":{"index":0},
+            "pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicRoughnessTexture":{"index":0}}})"));
+    model["textures"] = nlohmann::json::array({nlohmann::json{{"source", 0}}});
+    model["images"]   = nlohmann::json::array({nlohmann::json{{"uri", "phosphor_no_such_image.png"}}});
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_missing_texture.gltf";
+    { std::ofstream out(path); out << model; }
+    GpuScene scene;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    GltfLoader loader(scene, textures, ecs);
+    REQUIRE(loader.loadFromFile(path.string()));
+    std::filesystem::remove(path);
+
+    const GPUMaterial& material = scene.materials()[0];
+    CHECK(material.baseColorTex == textures.getDefaultWhite());
+    CHECK(material.metallicRoughnessTex == textures.getDefaultMR());
+    CHECK(material.normalTex == textures.getDefaultNormal());
+    CHECK(material.occlusionTex == textures.getDefaultWhite());
+    CHECK(material.emissiveTex == textures.getDefaultWhite());
+    for (const char* slot : {"baseColorTexture", "metallicRoughnessTexture", "normalTexture", "occlusionTexture",
+                             "emissiveTexture"})
+        CHECK_MESSAGE(anyContains(scene.materialSupport()[0].warnings, slot), slot);
+}
+
 namespace {
 using nlohmann::json;
 

@@ -34,10 +34,9 @@ TEST_CASE("pixel data is expanded to RGBA") {
     CHECK(tm.uploads[c].rgba == std::vector<u8>{1, 2, 3, 255});
 }
 
-TEST_CASE("invalid input falls back to the default white texture") {
+TEST_CASE("invalid input is no texture") {
     NullTextureManager tm;
-    tm.createDefaultTextures();
-    CHECK(tm.loadTextureFromMemory(nullptr, 1, 1, 4) == tm.getDefaultWhite());
-    CHECK(tm.loadTexture("/nonexistent/texture.png") == tm.getDefaultWhite());
-    CHECK(tm.textureCount() == 4);
+    CHECK(tm.loadTextureFromMemory(nullptr, 1, 1, 4) == INVALID_TEXTURE_INDEX);
+    CHECK(tm.loadTexture("/nonexistent/texture.png") == INVALID_TEXTURE_INDEX);
+    CHECK(tm.textureCount() == 0);
 }

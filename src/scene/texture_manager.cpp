@@ -19,7 +19,7 @@ u32 TextureManager::loadTexture(const std::string& path, bool sRGB) {
     stbi_uc* pixels = stbi_load(path.c_str(), &w, &h, &channels, 4);
     if (!pixels) {
         LOG_ERROR("Failed to load texture: %s (%s)", path.c_str(), stbi_failure_reason());
-        return defaultWhite_;
+        return INVALID_TEXTURE_INDEX;
     }
 
     const u32 index = createTexture(pixels, static_cast<u32>(w), static_cast<u32>(h), sRGB);
@@ -34,7 +34,7 @@ u32 TextureManager::loadTextureFromMemory(const u8* data, u32 width, u32 height,
                                           u32 components, bool sRGB) {
     if (!data || width == 0 || height == 0 || components == 0 || components > 4) {
         LOG_WARN("loadTextureFromMemory: invalid parameters");
-        return defaultWhite_;
+        return INVALID_TEXTURE_INDEX;
     }
     if (components == 4) {
         return createTexture(data, width, height, sRGB);

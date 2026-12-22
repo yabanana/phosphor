@@ -637,7 +637,7 @@ u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
 
     const auto& image = model.images[static_cast<size_t>(tex.source)];
 
-    u32 bindlessIndex = 0;
+    u32 bindlessIndex = INVALID_TEXTURE_INDEX;
     if (!image.image.empty()) {
         // tinygltf has decoded it, to 8 or 16 bits per component.
         std::vector<u8> narrowed;
@@ -655,8 +655,6 @@ u32 GltfLoader::processTexture(const tinygltf::Model& model, int textureIndex,
     } else if (!image.uri.empty()) {
         // External file reference, relative to the glTF file
         bindlessIndex = textures_.loadTexture(baseDir_ + image.uri, sRGB);
-    } else {
-        bindlessIndex = textures_.getDefaultWhite();
     }
 
     textureCache_[key] = bindlessIndex;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/types.h"
+#include "renderer/gpu_types.h"
 #include <string>
 #include <unordered_map>
 
@@ -21,18 +22,20 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
-    /// Load a texture from disk. Returns a bindless index.
-    /// Loading the same path twice returns the cached index.
+    /// Load a texture from disk. Returns its bindless index, or
+    /// INVALID_TEXTURE_INDEX when there is none: the caller knows the slot and
+    /// so its default. Loading the same path twice returns the cached index.
     u32 loadTexture(const std::string& path, bool sRGB = true);
 
-    /// Load a texture from pixel data already in memory (1-4 components).
+    /// Load a texture from 8-bit pixels already in memory (1-4 components).
+    /// Returns INVALID_TEXTURE_INDEX on failure.
     u32 loadTextureFromMemory(const u8* data, u32 width, u32 height, u32 components, bool sRGB = true);
 
     /// Create the four default 1x1 textures used as fallbacks (idempotent).
     ///   - white:  (255, 255, 255, 255) for base color / occlusion
     ///   - normal: (128, 128, 255, 255) for a flat tangent-space normal
     ///   - black:  (0, 0, 0, 255) for emissive
-    ///   - MR:     (0, 128, 0, 255) for metallic = 0, roughness = 0.5
+    ///   - MR:     (255, 255, 255, 255) so the metallic/roughness factors pass through
     void createDefaultTextures();
 
     u32 getDefaultWhite()  const { return defaultWhite_; }
@@ -46,7 +49,8 @@ public:
 protected:
     TextureManager() = default;
 
-    /// Upload width * height RGBA8 pixels; return the bindless index.
+    /// Upload width * height RGBA8 pixels; return the bindless index, or
+    /// INVALID_TEXTURE_INDEX on failure.
     virtual u32 createTexture(const u8* rgba, u32 width, u32 height, bool sRGB) = 0;
 
 private:
