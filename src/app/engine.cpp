@@ -2829,7 +2829,8 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     if (capture_) {
         captureColorRef_ =
             post_ && graphKey_.outputFormat == Format::RGBA16Float ? post_->addSDRCapture(frameGraph_, color) : color;
-        capture_->prepare(width, height);
+        // prepare() drops the pixels, so a single capture keeps its buffer until run() writes it.
+        if (!captured_ || !options_.captureSequence.empty()) capture_->prepare(width, height);
         captureRef_ = frameGraph_.importBuffer("Capture readback", {capture_->readbackSize()}, ImportOutput);
         frameGraph_.addPass(
             "Frame capture", PassType::Blit,
