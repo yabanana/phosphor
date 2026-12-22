@@ -71,7 +71,7 @@ Read flag(LaunchOptions& out, std::string_view, int, std::string&) {
 template <class T, size_t N>
 using Words = std::array<std::pair<std::string_view, T>, N>;
 
-inline constexpr Words<bool, 2> kOnOff{{{"off", false}, {"on", true}}};
+inline constexpr Words<bool, 2> kOnOff{{{"on", true}, {"off", false}}};
 
 template <auto Member, const auto& Table>
 Read choice(LaunchOptions& out, std::string_view text, int, std::string&) {
@@ -96,18 +96,9 @@ Read listed(LaunchOptions& out, std::string_view text, int benchCount, std::stri
     return read;
 }
 
-/// An integer in Min..Max.  A number outside the range stays in the member, next to the refusal.
+/// An integer in Min..Max; the member is written only with a number in the range.
 template <auto Member, u32 Min = 0, u32 Max = ~0u>
 Read count(LaunchOptions& out, std::string_view text, int, std::string&) {
-    const auto number = readU32(text);
-    if (!number) return Read::NotInteger;
-    out.*Member = *number;
-    return *number >= Min && *number <= Max ? Read::Ok : Read::Rejected;
-}
-
-/// An integer in Min..Max; the member is written only with a number in the range.
-template <auto Member, u32 Min, u32 Max>
-Read checkedCount(LaunchOptions& out, std::string_view text, int, std::string&) {
     const auto number = readU32(text);
     if (!number) return Read::NotInteger;
     if (*number < Min || *number > Max) return Read::Rejected;
@@ -115,26 +106,17 @@ Read checkedCount(LaunchOptions& out, std::string_view text, int, std::string&) 
     return Read::Ok;
 }
 
-/// checkedCount whose refusal ends with the number it refuses.
+/// count whose refusal ends with the number it refuses.
 template <auto Member, u32 Min, u32 Max>
 Read numbered(LaunchOptions& out, std::string_view text, int benchCount, std::string& refusal) {
-    const Read read = checkedCount<Member, Min, Max>(out, text, benchCount, refusal);
+    const Read read = count<Member, Min, Max>(out, text, benchCount, refusal);
     if (read == Read::Rejected) refusal += ", got " + std::to_string(*readU32(text));
     return read;
 }
 
-/// A finite number that satisfies Valid.  A number that does not stays in the member, next to the refusal.
-template <auto Member, auto Valid>
-Read real(LaunchOptions& out, std::string_view text, int, std::string&) {
-    const auto number = readFloat(text);
-    if (!number) return Read::NotNumber;
-    out.*Member = *number;
-    return Valid(*number) ? Read::Ok : Read::Rejected;
-}
-
 /// A finite number that satisfies Valid; the member is written only with such a number.
 template <auto Member, auto Valid>
-Read checkedReal(LaunchOptions& out, std::string_view text, int, std::string&) {
+Read real(LaunchOptions& out, std::string_view text, int, std::string&) {
     const auto number = readFloat(text);
     if (!number) return Read::NotNumber;
     if (!Valid(*number)) return Read::Rejected;
@@ -178,14 +160,6 @@ Read names(LaunchOptions& out, std::string_view value, int, std::string&) {
         start = comma + 1;
     }
     return Read::Ok;
-}
-
-/// An option that also turns on the post chain, once its value could be read.
-template <Store Inner>
-Read posting(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    const Read read = Inner(out, value, benchCount, refusal);
-    if (read == Read::Ok || read == Read::Rejected) out.post = true;
-    return read;
 }
 
 /// An accepted option that also sets the boolean member Also.

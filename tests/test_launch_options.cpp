@@ -6,6 +6,9 @@
 
 #include <cctype>
 #include <cmath>
+#include <iterator>
+#include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -45,6 +48,31 @@ TEST_CASE("rf.76.help: every option is described and listed") {
         CAPTURE(option.name);
         CHECK_FALSE(option.help.empty());
         CHECK(help.find("  " + std::string(option.name)) != std::string::npos);
+    }
+}
+
+// The words of "a|b|c", "a, b or c" or "a|b"; shuffle:N stands for any seed.
+static std::set<std::string> wordsOf(std::string text) {
+    for (const std::string_view separator : {", ", " or ", "|"})
+        for (size_t at; (at = text.find(separator)) != std::string::npos;) text.replace(at, separator.size(), " ");
+    std::istringstream stream(text);
+    return {std::istream_iterator<std::string>(stream), {}};
+}
+
+TEST_CASE("rf.76.help: the placeholder, the refusal and the reader of a choice name the same words") {
+    for (const Option& option : launchOptionTable()) {
+        if (option.value.find('|') == std::string_view::npos) continue;
+        CAPTURE(option.name);
+        LaunchOptions out;
+        std::string   refusal(option.refusal);
+        REQUIRE(option.store(out, "?", 8, refusal) == Read::Rejected);
+        const std::string_view lead = refusal.find("expected ") != std::string::npos ? "expected " : "must be ";
+        REQUIRE(refusal.find(lead) != std::string::npos);
+        CHECK(wordsOf(refusal.substr(refusal.find(lead) + lead.size())) == wordsOf(std::string(option.value)));
+        for (std::string word : wordsOf(std::string(option.value))) {
+            if (word == "shuffle:N") word = "shuffle:1";
+            CHECK(option.store(out, word, 8, refusal) == Read::Ok);
+        }
     }
 }
 
