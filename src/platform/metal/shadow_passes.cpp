@@ -361,7 +361,7 @@ struct ShadowPasses::Impl {
     }
     void prepare(const SceneStore& store,std::span<const GPULight> lights,const Frame& f) {
         frame=f;reserve(store.slotCapacity(),f.backingWidth,f.backingHeight);
-        solar.prepare(history,f.view,[this]{return lighting::buffer(c,capacity*sizeof(GPUShadowHistory),"Solar visibility history");});
+        if(plan.visibility)solar.prepare(history,f.view,[this]{return lighting::buffer(c,capacity*sizeof(GPUShadowHistory),"Solar visibility history");});
         if(store.stats().structure || store.stats().fullInstances || !store.instanceDeltas().empty() || !store.motionSlots().empty() || !store.dirtyRoots().empty())++casterRevision;
         if(store.materialsChanged())++materialRevision;
         if(cachedPipelineGeneration!=pipelines.generation()) {
@@ -703,12 +703,12 @@ struct ShadowPasses::Impl {
     }
     pipe::PipelineHandle zeroPipeline=pipe::INVALID_PIPELINE;
     void bind(MetalGraphExecutor& e) {
-        auto& f=slots[frame.slot];auto& v=views[frame.view];const auto& h=solar.at(frame.view);
+        auto& f=slots[frame.slot];auto& v=views[frame.view];
         if(settings.staticCache){e.bindBuffer(classificationRef,f.classificationBuffer);for(u32 i=0;i<4;++i){e.bindTexture(cacheRefs[i],v.cached[i]);e.bindBuffer(tileRefs[i],v.cacheTiles[i]);e.bindBuffer(expectedRefs[i],f.expectedBuffer[i]);}}
         if(dummyTransmit)e.bindTexture(dummyTransmitRef,dummyTransmit);
         e.bindBuffer(surfaceRef,f.surfaces);e.bindBuffer(counterRef,f.counters);
         if(plan.cascades)e.bindBuffer(flagsRef,f.flags);
-        if(plan.visibility){e.bindBuffer(previousRef,h.previous);e.bindBuffer(nextRef,h.next);}
+        if(plan.visibility){const auto& h=solar.at(frame.view);e.bindBuffer(previousRef,h.previous);e.bindBuffer(nextRef,h.next);}
     }
 };
 ShadowPasses::ShadowPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* rt,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,m,v,rt,o)){impl_->zeroPipeline=p.request(lighting::kernel("lighting_zero"));}
