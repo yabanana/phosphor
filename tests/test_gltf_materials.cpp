@@ -231,6 +231,28 @@ TEST_CASE("glTF materials: KHR_materials_ior and KHR_materials_specular") {
     CHECK(anyWarning(parseOne(withExt("KHR_materials_ior", R"({"ior":0.5})")), "specular.ior"));
 }
 
+TEST_CASE("rf.14.invalid-ior") {
+    const auto ior = [](const char* value) {
+        return parseOne(withExt("KHR_materials_ior", (std::string(R"({"ior":)") + value + "}").c_str()));
+    };
+    for (const char* bad : {"-1", "0.5", "1e39"}) {
+        CAPTURE(bad);
+        const auto p = ior(bad);
+        CHECK(p.description.specular->ior == 1.5f);
+        CHECK(anyWarning(p, "specular.ior"));
+    }
+    CHECK(ior("0").description.specular->ior == 0.0f);
+    CHECK(ior("1").description.specular->ior == 1.0f);
+
+    for (const char* bad : {"0", "0.5"}) {
+        CAPTURE(bad);
+        const auto p = parseOne(withExt("KHR_materials_iridescence",
+                                        (std::string(R"({"iridescenceIor":)") + bad + "}").c_str()));
+        CHECK(p.description.iridescence->ior == 1.3f);
+        CHECK(anyWarning(p, "iridescence.ior"));
+    }
+}
+
 TEST_CASE("glTF materials: KHR_materials_iridescence") {
     const auto def = parseOne(withExt("KHR_materials_iridescence", "{}"));
     const auto& d = *def.description.iridescence;

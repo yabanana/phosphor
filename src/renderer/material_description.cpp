@@ -117,6 +117,16 @@ u32 layerFeatureUnion(const LayerStack& stack, const std::vector<MaterialDescrip
     return mask;
 }
 
+u32 storedFeatureMask(const MaterialDescription* desc, const std::vector<MaterialDescription>& library) {
+    if (!desc) return 0;
+    const u32 own = featureMask(*desc);
+    if (!desc->layers) return own;
+    // The shaders index the library with a packed layer index unchecked: LAYERS is stored only when every one of them is inside it.
+    for (size_t i = 0; i < desc->layers->layers.size() && i < MATERIAL_LAYER_MAX; ++i)
+        if (desc->layers->layers[i].materialIndex >= library.size()) return own & ~MATERIAL_FEATURE_LAYERS;
+    return own | layerFeatureUnion(*desc->layers, library);
+}
+
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------

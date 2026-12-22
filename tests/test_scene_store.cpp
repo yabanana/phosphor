@@ -2214,6 +2214,29 @@ TEST_CASE("scene store: library material edits after the first sync reach the GP
     CHECK(w.store.materials()[0].extensionIndex == MATERIAL_EXTENSION_INVALID);
 }
 
+TEST_CASE("rf.14.out-of-library-index") {
+    World w; // two library materials
+    const auto stack = [](u32 layerMaterial) {
+        auto d = std::make_shared<MaterialDescription>(*specularExt(1.33f, 1.0f));
+        d->layers.emplace();
+        d->layers->layers.push_back({"", layerMaterial, TextureChannel::R, std::nullopt});
+        return d;
+    };
+    const EntityID a = w.add(0, glm::vec3(0), glm::vec3(1.0f), 0, true);
+    const auto flags = [&](u32 layerMaterial) {
+        w.ecs.getComponent<MaterialComponent>(a).extension = stack(layerMaterial);
+        w.frame(); // also the store's self-check
+        return w.store.materials()[w.store.materialIndexOf(a)].flags >> MATERIAL_FEATURE_SHIFT;
+    };
+    CHECK(flags(1) == (MATERIAL_FEATURE_SPECULAR_IOR | MATERIAL_FEATURE_LAYERS));
+    CHECK(flags(2) == MATERIAL_FEATURE_SPECULAR_IOR);   // the library size
+    CHECK(flags(~0u) == MATERIAL_FEATURE_SPECULAR_IOR); // an unresolved name
+
+    REQUIRE(w.scene.setMaterialDescription(0, *stack(2))); // a library material takes the same rule
+    w.frame();
+    CHECK((w.store.materials()[0].flags >> MATERIAL_FEATURE_SHIFT) == MATERIAL_FEATURE_SPECULAR_IOR);
+}
+
 TEST_CASE("scene store: negative control, verifyAgainstEcs reports a missed extension change") {
     World w;
     const EntityID a = w.add(0, glm::vec3(0), glm::vec3(1.0f), 0, true);

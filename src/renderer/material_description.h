@@ -317,6 +317,9 @@ static_assert(MATERIAL_FEATURE_SPECULAR_IOR == (1u << static_cast<u32>(MaterialF
 /// The union of layerBlendableMask over the layers of `stack`, looked up in `library` (index = MaterialLayer::materialIndex; an index outside
 /// the library or a layer that is itself a stack contributes nothing).
 [[nodiscard]] u32 layerFeatureUnion(const LayerStack& stack, const std::vector<MaterialDescription>& library);
+/// The feature bits a material record stores (nullptr = no description): featureMask plus layerFeatureUnion of a stack.  A stack with a
+/// layer index outside `library` gets neither the LAYERS bit nor the union.
+[[nodiscard]] u32 storedFeatureMask(const MaterialDescription* desc, const std::vector<MaterialDescription>& library);
 
 /// Shared, immutable reference to a description: the per-entity form of the
 /// extension data (MaterialComponent::extension).  An edit creates a new

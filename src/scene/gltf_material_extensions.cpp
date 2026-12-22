@@ -221,6 +221,13 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
         info.emissiveStrengthUsed = true;
     }
 
+    // An index of refraction outside its domain would shade as another material (a mirror, a Fresnel of 1), so it is not kept.
+    const auto replaceInvalid = [&](float& value, float fallback, const char* rule) {
+        info.warnings.push_back("invalid value: " + std::string(rule) + ", got " + std::to_string(value) + "; using " +
+                                std::to_string(fallback));
+        value = fallback;
+    };
+
     const Value* ior      = find(EXT_IOR);
     const Value* specular = find(EXT_SPECULAR);
     const bool hasIor = objectOrWarn(ior, EXT_IOR);
@@ -228,6 +235,8 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
     if (hasIor || hasSpecular) {
         SpecularBlock s;
         if (hasIor) reader(*ior, EXT_IOR).number("ior", s.ior);
+        if (!(s.ior == 0.0f || (s.ior >= 1.0f && std::isfinite(s.ior))))
+            replaceInvalid(s.ior, SpecularBlock{}.ior, "specular.ior must be 0 or >= 1");
         if (hasSpecular) {
             const Reader r = reader(*specular, EXT_SPECULAR);
             r.number("specularFactor", s.specularFactor);
@@ -273,6 +282,7 @@ GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material, const Gl
         const Reader r = reader(*v, EXT_IRIDESCENCE);
         r.number("iridescenceFactor", i.factor);
         r.number("iridescenceIor", i.ior);
+        if (i.ior < 1.0f) replaceInvalid(i.ior, IridescenceBlock{}.ior, "iridescence.ior must be >= 1");
         r.number("iridescenceThicknessMinimum", i.thicknessMin);
         r.number("iridescenceThicknessMaximum", i.thicknessMax);
         r.texture("iridescenceTexture", i.factorTexture, false);

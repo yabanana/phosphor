@@ -40,9 +40,11 @@ struct GltfMaterialParse {
 /// Convert one glTF material.  Textures are resolved base slots first
 /// (baseColor, metallicRoughness, normal, occlusion, emissive), then the
 /// extension slots.  Out-of-range values are kept as authored (validate()
-/// reports them); malformed extension JSON, a negative emissiveStrength or
-/// texCoord and unresolvable texture indices are noted in `info.warnings`
-/// (a negative texCoord is read as UV set 0, an unresolvable texture as none).
+/// reports them), except an index of refraction outside its domain, which
+/// becomes the default (specular 1.5, iridescence 1.3).  That replacement,
+/// malformed extension JSON, a negative emissiveStrength or texCoord and
+/// unresolvable texture indices are noted in `info.warnings` (a negative
+/// texCoord is read as UV set 0, an unresolvable texture as none).
 [[nodiscard]] GltfMaterialParse parseGltfMaterial(const tinygltf::Material& material,
                                                   const GltfTextureResolver& resolve);
 
