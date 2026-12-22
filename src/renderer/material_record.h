@@ -23,7 +23,7 @@ struct BaseTextures {
 inline constexpr u32 BASE_FLAGS = MATERIAL_FLAG_DOUBLE_SIDED | MATERIAL_FLAG_UNLIT | MATERIAL_FLAG_BLEND;
 
 /// The record bits that only the material description decides.  MATERIAL_FLAG_SCENE_THICKNESS is not one of
-/// them: descriptionFlags can set it, but a record that already carries it keeps it.
+/// them: setDescriptionFlags can set it, but a record that already carries it keeps it.
 inline constexpr u32 DESCRIPTION_FLAGS = (MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT) |
                                          MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM;
 
@@ -38,13 +38,14 @@ inline constexpr u32 DESCRIPTION_FLAGS = (MATERIAL_FEATURES_ALL << MATERIAL_FEAT
            (layerTarget && (perSlot || st == TextureTransformStatus::Uniform) ? MATERIAL_FLAG_LAYER_TRANSFORM : 0u);
 }
 
-/// The DESCRIPTION_FLAGS and the thickness bit of a record (nullptr = no description).  `library` resolves the
-/// layers of a stack; `layerTarget`: the material is itself a layer of one.
-[[nodiscard]] inline u32 descriptionFlags(const MaterialDescription* d,
-                                          const std::vector<MaterialDescription>& library, bool layerTarget) {
-    if (!d) return 0u;
-    return (storedFeatureMask(d, library) << MATERIAL_FEATURE_SHIFT) |
-           (sceneDepthThickness(*d) ? MATERIAL_FLAG_SCENE_THICKNESS : 0u) | ttFlagBits(layerTarget, *d);
+/// Replaces the DESCRIPTION_FLAGS of a record and adds the thickness bit (nullptr = no description).  `library`
+/// resolves the layers of a stack; `layerTarget`: the material is itself a layer of one.
+inline void setDescriptionFlags(GPUMaterial& g, const MaterialDescription* d,
+                                const std::vector<MaterialDescription>& library, bool layerTarget) {
+    g.flags &= ~DESCRIPTION_FLAGS;
+    if (!d) return;
+    g.flags |= (storedFeatureMask(d, library) << MATERIAL_FEATURE_SHIFT) |
+               (sceneDepthThickness(*d) ? MATERIAL_FLAG_SCENE_THICKNESS : 0u) | ttFlagBits(layerTarget, *d);
 }
 
 /// The record without extension data: the store allocates extension groups and transform blocks.

@@ -1,6 +1,7 @@
 // One material record per description, whatever path the material comes from.
 #include "null_texture_manager.h"
 #include "renderer/gpu_scene.h"
+#include "renderer/material_record.h"
 #include "renderer/scene_extract.h"
 #include "renderer/scene_store.h"
 #include "scene/components.h"
@@ -124,13 +125,39 @@ TEST_CASE("rf.78.paths_agree: glTF load, description edit and entity component g
     CHECK(negative > 0);
 }
 
-TEST_CASE("rf.78.negative_emission: the record of an entity material never emits a negative value") {
-    MaterialComponent mc{};
-    mc.emissiveFactor = {-2.0f, 0.5f, -0.25f};
-    const GPUMaterial g = toGPUMaterial(mc);
-    CHECK(g.emissive[0] == 0.0f);
-    CHECK(g.emissive[1] == 0.5f);
-    CHECK(g.emissive[2] == 0.0f);
+TEST_CASE("rf.78.base_record: every base parameter reaches its field, a negative emission as zero") {
+    BaseMaterial b;
+    b.baseColor         = {0.125f, 0.25f, 0.375f, 0.5f};
+    b.metallic          = 0.625f;
+    b.roughness         = 0.75f;
+    b.normalScale       = 1.5f;
+    b.occlusionStrength = 0.875f;
+    b.emissive          = {2.0f, -3.0f, 4.0f};
+    b.alphaCutoff       = 0.3125f;
+    b.alphaMode         = MaterialAlphaMode::Mask;
+    b.doubleSided       = true;
+    const GPUMaterial g =
+        baseRecord(b, {.baseColor = 1, .metallicRoughness = 2, .normal = 3, .occlusion = 4, .emissive = 5});
+    CHECK(g.baseColor[0] == 0.125f);
+    CHECK(g.baseColor[1] == 0.25f);
+    CHECK(g.baseColor[2] == 0.375f);
+    CHECK(g.baseColor[3] == 0.5f);
+    CHECK(g.metallic == 0.625f);
+    CHECK(g.roughness == 0.75f);
+    CHECK(g.normalScale == 1.5f);
+    CHECK(g.occlusionStrength == 0.875f);
+    CHECK(g.baseColorTex == 1u);
+    CHECK(g.metallicRoughnessTex == 2u);
+    CHECK(g.normalTex == 3u);
+    CHECK(g.occlusionTex == 4u);
+    CHECK(g.emissiveTex == 5u);
+    CHECK(g.emissive[0] == 2.0f);
+    CHECK(g.emissive[1] == 0.0f);
+    CHECK(g.emissive[2] == 4.0f);
+    CHECK(g.alphaCutoff == 0.3125f);
+    CHECK(g.flags == MATERIAL_FLAG_DOUBLE_SIDED);
+    CHECK(g.extensionIndex == MATERIAL_EXTENSION_INVALID);
+    CHECK(g.textureTransformIndex == 0u);
 }
 
 TEST_CASE("rf.78.flag_table: the feature, thickness and transform bits of a stored record") {

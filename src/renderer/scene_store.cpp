@@ -219,8 +219,7 @@ struct SceneStore::Impl {
     // (material edits / placements), for the report; never reset.
     // R7 residual review 3: the texture-transform flags too -- routeFormAdded counts the pipeline union's texture-transform marker, so a
     // held edit must keep the flags that set it (else a transform-only edit holds nothing while the marker moves).
-    static constexpr u32 ROUTE_FORM_BITS = MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS | MATERIAL_FLAG_TEXTURE_TRANSFORM |
-                                           MATERIAL_FLAG_LAYER_TRANSFORM | (MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT);
+    static constexpr u32 ROUTE_FORM_BITS = MATERIAL_FLAG_BLEND | MATERIAL_FLAG_SCENE_THICKNESS | DESCRIPTION_FLAGS;
     u32  routedUnion_ = ~0u;
     bool routedDepthCopy_ = true;
     std::vector<u8>  heldRoute_;
@@ -900,8 +899,8 @@ struct SceneStore::Impl {
     void applyMaterial(u32 idx, GPUMaterial gm, const MaterialDescription* desc) {
         // Record 3 keeps the layers' blendable features apart from the stack's own.
         const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene_->materialDescriptions()) : 0u;
-        const u32 flags = descriptionFlags(desc, scene_->materialDescriptions(), isLayerTarget(idx));
-        const u32 mask = (flags >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURES_ALL;
+        setDescriptionFlags(gm, desc, scene_->materialDescriptions(), isLayerTarget(idx));
+        const u32 mask = materialFeatureBits(gm);
         if (desc && desc->layers) { // what a stack loses is reported once (never silently)
             if (featureActive(*desc, MaterialFeature::Layers) && !(mask & MATERIAL_FEATURE_LAYERS) &&
                 warnedLayers_.emplace((u64(idx) << 32) | MATERIAL_FEATURE_LAYERS, 1).second)
@@ -925,7 +924,7 @@ struct SceneStore::Impl {
             data.hasExt = true;
         }
         // F15.1 (ticket 22): the transform block of a PerSlot material (allocated on first need, kept, zeroed when the transforms go).
-        const bool tt = (flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) != 0u;
+        const bool tt = (gm.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) != 0u;
         u32 block = matTt_[idx];
         if (tt && block == NONE) {
             block = allocTtBlock();
@@ -935,7 +934,6 @@ struct SceneStore::Impl {
             data.tt    = tt ? packTextureTransforms(*desc, true, ttDebugBits_) : TextureTransformBlock{};
             data.hasTt = true;
         }
-        gm.flags = (gm.flags & ~DESCRIPTION_FLAGS) | flags;
         gm.textureTransformIndex = tt ? block : 0u;
         gm.extensionIndex = group == NONE ? MATERIAL_EXTENSION_INVALID : group;
         // R7 final review, item 2: a rebuild that restores an extended drawn record for a desired record without features keeps the
@@ -1495,7 +1493,7 @@ struct SceneStore::Impl {
     [[nodiscard]] static GPUMaterial entityRecord(const MaterialComponent& mc,
                                                   const std::vector<MaterialDescription>& library) {
         GPUMaterial g = toGPUMaterial(mc);
-        g.flags = (g.flags & ~DESCRIPTION_FLAGS) | descriptionFlags(mc.extension.get(), library, false);
+        setDescriptionFlags(g, mc.extension.get(), library, false);
         g.extensionIndex = materialFeatureBits(g) != 0u ? 0u : MATERIAL_EXTENSION_INVALID;
         return g;
     }
@@ -1763,8 +1761,7 @@ struct SceneStore::Impl {
         // setMaterial then counts every blended library material and applies the gate state at build (F16 ticket 06).
         for (u32 i = 0; i < materials_.size(); ++i) {
             GPUMaterial base = materials_[i];
-            base.flags &= ~((MATERIAL_FEATURES_ALL << MATERIAL_FEATURE_SHIFT) | MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM |
-                            MATERIAL_FLAG_BLEND);
+            base.flags &= ~(DESCRIPTION_FLAGS | MATERIAL_FLAG_BLEND);
             base.extensionIndex = MATERIAL_EXTENSION_INVALID;
             base.textureTransformIndex = 0;
             materials_[i] = base;
@@ -2279,9 +2276,8 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     const auto checkMaterial = [&](u32 idx, GPUMaterial exp, const MaterialDescription* desc) -> std::string {
         const u32 layerUnion = desc && desc->layers ? layerFeatureUnion(*desc->layers, scene.materialDescriptions()) : 0u;
         const bool layerTarget = idx < layerTargetsExp.size() && layerTargetsExp[idx] != 0;
-        const u32 flags = descriptionFlags(desc, scene.materialDescriptions(), layerTarget);
-        const u32 mask = (flags >> MATERIAL_FEATURE_SHIFT) & MATERIAL_FEATURES_ALL;
-        exp.flags = (exp.flags & ~DESCRIPTION_FLAGS) | flags;
+        setDescriptionFlags(exp, desc, scene.materialDescriptions(), layerTarget);
+        const u32 mask = materialFeatureBits(exp);
         // F15.1 (ticket 22): the transform block (allocation history again: validated, then taken from the mirror).
         const bool tt = desc && needsTextureTransformBlock(*desc, layerTarget);
         // R7 residual review 6: a record held whole keeps its previous record and content; its desired record and content are in heldData_
