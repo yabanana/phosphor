@@ -632,3 +632,163 @@ TEST_CASE("glTF loader: each material is parsed once, however many primitives us
     CHECK(scene.materials().size() == 1);
     CHECK(loader.materialParseCount() == 1);
 }
+
+namespace {
+using nlohmann::json;
+
+// The quad with NORMAL and TANGENT as well: nothing is generated, so the loaded vertices keep the file's order.
+struct FullQuad {
+    json model = json::parse(quadWithoutNormalsOrTangents());
+    std::vector<unsigned char> bytes = quadBytes();
+    json& attributes() { return model["meshes"][0]["primitives"][0]["attributes"]; }
+
+    FullQuad() {
+        attributes()["NORMAL"]  = add<float>({0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1}, 5126, "VEC3", 4);
+        attributes()["TANGENT"] = add<float>({1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1}, 5126, "VEC4", 4);
+    }
+    // Appends a buffer view and an accessor over `values`; returns the accessor index.
+    template <typename T>
+    size_t add(const std::vector<T>& values, int componentType, const char* type, size_t count) {
+        const size_t at = bytes.size();
+        append(bytes, values);
+        model["buffers"][0] = {{"byteLength", bytes.size()}, {"uri", "data:application/octet-stream;base64," + base64(bytes)}};
+        model["bufferViews"].push_back({{"buffer", 0}, {"byteOffset", at}, {"byteLength", bytes.size() - at}});
+        model["accessors"].push_back({{"bufferView", model["bufferViews"].size() - 1}, {"componentType", componentType},
+                                      {"count", count}, {"type", type}});
+        return model["accessors"].size() - 1;
+    }
+};
+} // namespace
+
+TEST_CASE("rf.11.uv_normalised") {
+    FullQuad quad;
+    SUBCASE("unsigned short") {
+        quad.attributes()["TEXCOORD_0"] = quad.add<u16>({0, 65535, 65535, 65535, 65535, 0, 0, 0}, 5123, "VEC2", 4);
+    }
+    SUBCASE("unsigned byte") {
+        quad.attributes()["TEXCOORD_0"] = quad.add<u8>({0,   255, 7, 7, 255, 255, 7, 7,
+                                                        255, 0,   7, 7, 0,   0,   7, 7}, 5121, "VEC2", 4);
+        quad.model["bufferViews"].back()["byteStride"] = 4;
+    }
+    quad.model["accessors"].back()["normalized"] = true;
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_uv_normalised.gltf"));
+    REQUIRE(scene.vertices().size() == 4);
+    const float expected[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    for (size_t i = 0; i < 4; ++i) {
+        CHECK(scene.vertices()[i].u == expected[i][0]);
+        CHECK(scene.vertices()[i].v == expected[i][1]);
+    }
+}
+
+TEST_CASE("rf.11.uv_float_unchanged") {
+    FullQuad quad;
+    const std::vector<float> uvs = {0.1f, 0.7f, -2.5f, 1e-7f, 3.25f, 0.3f, 1.0f / 3.0f, 0.9f};
+    quad.attributes()["TEXCOORD_0"] = quad.add(uvs, 5126, "VEC2", 4);
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_uv_float.gltf"));
+    REQUIRE(scene.vertices().size() == 4);
+    for (size_t i = 0; i < 4; ++i) CHECK(std::memcmp(&scene.vertices()[i].u, &uvs[2 * i], 2 * sizeof(float)) == 0);
+}
+
+TEST_CASE("rf.11.stride") {
+    FullQuad quad;
+    // Position and normal interleaved in one view.
+    const size_t position = quad.add<float>({-1, -1, 0, 0, 0, 1, 1, -1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, -1, 1, 0, 0, 0, 1},
+                                            5126, "VEC3", 4);
+    quad.model["bufferViews"].back()["byteStride"] = 24;
+    json normal = quad.model["accessors"][position];
+    normal["byteOffset"] = 12;
+    quad.model["accessors"].push_back(normal);
+    quad.attributes()["POSITION"] = position;
+    quad.attributes()["NORMAL"]   = position + 1;
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_stride.gltf"));
+    REQUIRE(scene.vertices().size() == 4);
+    const float corners[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    for (size_t i = 0; i < 4; ++i) {
+        const GPUVertex& v = scene.vertices()[i];
+        CHECK(v.px == corners[i][0]);
+        CHECK(v.py == corners[i][1]);
+        CHECK(v.pz == 0.0f);
+        CHECK(v.nz == 1.0f);
+    }
+}
+
+TEST_CASE("rf.11.unreadable_stream") {
+    FullQuad quad;
+    json& position = quad.model["accessors"][0];
+    size_t meshes = 0; // an unreadable POSITION skips the primitive
+    SUBCASE("no buffer view") { position.erase("bufferView"); }
+    SUBCASE("sparse") {
+        position["sparse"] = {{"count", 1}, {"indices", {{"bufferView", 2}, {"componentType", 5123}}}, {"values", {{"bufferView", 0}}}};
+    }
+    SUBCASE("past the end of the buffer") { position["count"] = 1000; }
+    SUBCASE("a count whose size in bytes wraps") { position["count"] = (u64{1} << 62) + 1; }
+    SUBCASE("one element past the end of the buffer") {
+        quad.attributes()["POSITION"] = quad.add<float>({-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0}, 5126, "VEC3", 5);
+    }
+    SUBCASE("a start past the end of the buffer") { position["byteOffset"] = quad.bytes.size() + 4; }
+    SUBCASE("an accessor index past the last") { quad.attributes()["POSITION"] = 99; }
+    SUBCASE("a negative accessor index") { quad.attributes()["POSITION"] = -1; }
+    SUBCASE("a buffer view over a missing buffer") { quad.model["bufferViews"][0]["buffer"] = 7; }
+    SUBCASE("an optional stream shorter than POSITION is ignored") {
+        quad.model["accessors"][quad.attributes()["NORMAL"].get<size_t>()]["count"] = 3; // flat ones are generated
+        quad.attributes().erase("TEXCOORD_0");
+        meshes = 1;
+    }
+    SUBCASE("not float") { position["componentType"] = 5123; }
+    SUBCASE("an unreadable optional stream is only ignored") {
+        quad.model["accessors"][1]["componentType"] = 5123; // TEXCOORD_0, integers that are not marked normalised
+        meshes = 1;
+    }
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_unreadable.gltf"));
+    REQUIRE(scene.getMeshCount() == meshes);
+    for (const GPUVertex& v : scene.vertices()) {
+        CHECK(v.u == 0.0f);
+        CHECK(v.v == 0.0f);
+        CHECK(v.nz == 1.0f);
+    }
+}
+
+TEST_CASE("rf.11.index_range") {
+    FullQuad quad;
+    json& primitive = quad.model["meshes"][0]["primitives"][0];
+    SUBCASE("an index outside the vertices") { primitive["indices"] = quad.add<u16>({0, 1, 2, 0, 2, 4}, 5123, "SCALAR", 6); }
+    SUBCASE("a component type that cannot index") { quad.model["accessors"][2]["componentType"] = 5122; }
+    SUBCASE("no buffer view") { quad.model["accessors"][2].erase("bufferView"); }
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_index_range.gltf"));
+    CHECK(scene.getMeshCount() == 0);
+}
+
+TEST_CASE("rf.11.incomplete_triangle") {
+    FullQuad quad;
+    size_t expected = 0;
+    SUBCASE("the last triangle is dropped") {
+        quad.model["accessors"][2]["count"] = 4;
+        expected = 3;
+    }
+    SUBCASE("no triangle is left") { quad.model["accessors"][2]["count"] = 2; }
+    GpuScene scene;
+    REQUIRE(loadModelJson(quad.model, scene, "phosphor_incomplete_triangle.gltf"));
+    CHECK(scene.indices().size() == expected);
+    CHECK(scene.getMeshCount() == (expected ? 1 : 0));
+}
+
+TEST_CASE("rf.11.node_cycle") {
+    FullQuad quad;
+    quad.model["nodes"] = {{{"mesh", 0}, {"children", {1, 7}}}, {{"mesh", 0}, {"children", {0}}}};
+    quad.model["scenes"][0]["nodes"] = {0, 9};
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_node_cycle.gltf";
+    { std::ofstream out(path); out << quad.model; }
+    GpuScene scene;
+    NullTextureManager textures;
+    textures.createDefaultTextures();
+    ECS ecs;
+    GltfLoader loader(scene, textures, ecs);
+    REQUIRE(loader.loadFromFile(path.string()));
+    std::filesystem::remove(path);
+    CHECK(loader.createdEntities().size() == 2);
+}

@@ -13,7 +13,6 @@
 namespace tinygltf {
 class Model;
 class TinyGLTF;
-struct Node;
 struct Mesh;
 struct Material;
 } // namespace tinygltf
@@ -49,8 +48,8 @@ public:
     [[nodiscard]] size_t materialParseCount() const { return materialParseCount_; }
 
 private:
-    void processNode(const tinygltf::Model& model, const tinygltf::Node& node,
-                     glm::mat4 parentTransform);
+    void processNode(const tinygltf::Model& model, int nodeIndex, glm::mat4 parentTransform,
+                     std::vector<bool>& visited);
     MeshHandle processPrimitive(const tinygltf::Model& model, int meshIndex, size_t primitiveIndex);
     u32  processMaterial(const tinygltf::Model& model, const tinygltf::Material& material);
     /// Parsed description of glTF material `index`, cached per file.
