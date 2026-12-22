@@ -16,7 +16,8 @@ capture against the base mode, -1 = capture missing/unreadable).  A mode with
 pixels != 0 is flagged "**DIFF n**" and the exit status is 1.
 --validation: TSV "scenario<TAB>views<TAB>mode<TAB>lines" (non-INFO lines of
 the run under the Metal debug layer + shader validation); lines != 0 is
-flagged "**n**" and the exit status is 1.  Exit 2: no reports.
+flagged "**n**" and the exit status is 1.  Exit 2: no reports, or a report
+whose span is null.
 Python 3 standard library only.
 """
 import glob
@@ -39,6 +40,9 @@ def load_reports(directory):
             continue
         with open(path) as f:
             rep = json.load(f)
+        metric = span_metric(rep)
+        if rep[metric]["p50"] is None:
+            raise ValueError(f"{path}: {metric}.p50 is null")
         out.setdefault((int(m[1]), int(m[2]), m[3]), []).append((int(m[4]), rep))
     return {k: [r for _, r in sorted(v, key=lambda t: t[0])] for k, v in out.items()}
 
@@ -55,9 +59,13 @@ def load_tsv(path):
     return out
 
 
+def span_metric(rep):
+    """A report without GPU timing has no frame span."""
+    return "gpu_frame_span_ms" if "gpu_frame_span_ms" in rep else "gpu_ms"
+
+
 def span_p50(rep):
-    v = (rep.get("gpu_frame_span_ms") or {}).get("p50")
-    return v if v is not None else (rep.get("gpu_ms") or {}).get("p50")
+    return rep[span_metric(rep)]["p50"]
 
 
 def cv_percent(values):
@@ -87,12 +95,12 @@ def build_table(reports, diffs, validation, base="off"):
     for key in sorted(reports, key=lambda k: (k[0], k[1], k[2] != base, k[2])):
         s, v, mode = key
         reps = reports[key]
-        spans = [x for x in (span_p50(r) for r in reps) if x is not None]
-        span = statistics.median(spans) if spans else None
+        spans = [span_p50(r) for r in reps]
+        span = statistics.median(spans)
         last = reps[-1]
         g = last.get("graph") or {}
         b = reports.get((s, v, base))
-        bspan = statistics.median([x for x in (span_p50(r) for r in b) if x is not None] or [0]) if b else None
+        bspan = statistics.median([span_p50(r) for r in b]) if b else None
         bg = (b[-1].get("graph") or {}) if b else {}
 
         def mib(d, k):
@@ -128,6 +136,8 @@ def build_table(reports, diffs, validation, base="off"):
 
 
 def self_test():
+    import contextlib
+    import io
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         def w(mode, rnd, span, dram, heap):
@@ -145,6 +155,19 @@ def self_test():
         assert "-10.0%" in table and "-20.0%" in table and "-25.0%" in table, table
         table, fails = build_table(rep, {(0, 1, "plan"): 12}, {(0, 1, "plan"): 3})
         assert fails == 2 and "**DIFF 12**" in table and "**3**" in table, table
+    with tempfile.TemporaryDirectory() as d:
+        def status(rep):
+            with open(os.path.join(d, "s0-v1-off-r1.json"), "w") as fh:
+                json.dump(rep, fh)
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                return main([d]), out.getvalue() + err.getvalue()
+
+        code, text = status({"gpu_frame_span_ms": {"p50": None}, "gpu_ms": {"p50": 9.0}})
+        assert code == 2 and "s0-v1-off-r1.json: gpu_frame_span_ms.p50 is null" in text, text
+        code, text = status({"gpu_ms": {"p50": None}})
+        assert code == 2 and "s0-v1-off-r1.json: gpu_ms.p50 is null" in text, text
+        code, text = status({"gpu_ms": {"p50": 9.0}})
+        assert code == 0 and "| 9.000 |" in text, text
     print("scenario_table self-test ok")
 
 
@@ -162,7 +185,11 @@ def main(argv):
     if len(args) != 1:
         print(__doc__)
         return 2
-    reports = load_reports(args[0])
+    try:
+        reports = load_reports(args[0])
+    except ValueError as error:
+        print(f"scenario_table: {error}", file=sys.stderr)
+        return 2
     if not reports:
         print(f"scenario_table: no reports in {args[0]}", file=sys.stderr)
         return 2
