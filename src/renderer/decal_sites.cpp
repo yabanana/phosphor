@@ -60,15 +60,15 @@ pipe::PipelineDesc decalResolveBase(const DecalTwinRequest& request, bool lighti
     return d;
 }
 
-bool decalClassNoMarker(const char* value, const DecalClassNoMarkerFacts& facts) {
+bool decalClassNoMarker(const char* value, bool decalsAvailable, bool materialBinning) {
     if (value == nullptr || *value == '\0') return false;
     const std::string_view text(value);
     if (text != "1")
         throw std::invalid_argument(std::string("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER must be 1 (got '") + value + "')");
-    if (!facts.visibility || !facts.decals || facts.tileResolve || facts.adaptiveShading || facts.graphScenario)
+    if (!decalsAvailable)
         throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER=1 acts only where the decal module exists (--render-path visibility, "
                                     "--decals on, no --tile-resolve / --adaptive-shading / --graph-scenario)");
-    if (!facts.materialBinning)
+    if (!materialBinning)
         throw std::invalid_argument("PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER=1 requires --material-binning on (it serves the legacy class "
                                     "pipelines without DECALS)");
     return true;

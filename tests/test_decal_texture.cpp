@@ -1220,7 +1220,7 @@ bool lanePlacementOk(const std::string& text) {
     const size_t end = firstStarting(lines, "void Engine::", begin + 1);
     size_t early = lines.size();
     for (size_t i = begin; i < end; ++i)
-        if (lines[i].find("options_.adaptiveShading) return;") != std::string::npos) {
+        if (lines[i].find("if (!available) return;") != std::string::npos) {
             early = i;
             break;
         }
@@ -1258,7 +1258,7 @@ TEST_CASE("F16 39 T11: the quad-derivative block sits in the guides kernel after
     const size_t setAt = static_cast<size_t>(std::find(laneLines.begin(), laneLines.end(), std::string(kSetBitsLine)) - laneLines.begin());
     size_t early = laneLines.size();
     for (size_t i = 0; i < laneLines.size() && early == laneLines.size(); ++i)
-        if (laneLines[i].find("options_.adaptiveShading) return;") != std::string::npos) early = i;
+        if (laneLines[i].find("if (!available) return;") != std::string::npos) early = i;
     REQUIRE(setAt < laneLines.size());
     REQUIRE(early < laneLines.size());
     std::vector<std::string> before = laneLines;

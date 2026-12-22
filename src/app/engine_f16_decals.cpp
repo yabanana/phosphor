@@ -51,12 +51,9 @@ void Engine::initF16Decals() {
     // Only on the visibility path without a graph scenario, with `--decals on` and neither option that owns the shading of the
     // surface (03's report reasons "forward path", "off", "tile resolve", "adaptive shading"); nothing is allocated or requested here.
     // Test-only control; a misuse throws before anything is built (main prints the [ERROR] Fatal line).
-    const bool classNoMarker = decalClassNoMarker(
-        std::getenv(kDecalClassNoMarkerDiagnostic),
-        {.visibility = options_.visibility, .decals = options_.decals, .tileResolve = options_.tileResolve,
-         .adaptiveShading = options_.adaptiveShading, .graphScenario = options_.graphScenario.has_value(),
-         .materialBinning = options_.materialBinning});
-    if (!visibility_ || scenario_ || !options_.decals || options_.tileResolve || options_.adaptiveShading) return;
+    const bool available = visibility_ && !scenario_ && options_.decals && !options_.tileResolve && !options_.adaptiveShading;
+    const bool classNoMarker = decalClassNoMarker(std::getenv(kDecalClassNoMarkerDiagnostic), available, options_.materialBinning);
+    if (!available) return;
     DecalPasses::Config config;
     config.debugDecals = options_.debugDecals;
     config.corruptMask = options_.debugDecalsCorrupt == DECAL_CORRUPT_MASK;
