@@ -2041,3 +2041,50 @@ TEST_CASE("F16.46 (WP UNION) review round 4 (R4-4): one source for the six trans
     CHECK_FALSE(holds(damage(code, "if(!state||state->maxTotalThreadsPerThreadgroup()<transparentKernelThreads(i))returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels",
                              "if(!state||state->maxTotalThreadsPerThreadgroup()<MESHLET_SCAN_GROUP)returnfalse;}returntrue;}voidMeshRenderer::prewarmTransparentKernels")));
 }
+
+// The BLEND gate is composeRoutedGate with the current union equal to the target union.  The reference is the gate's rule spelled out:
+// every owner at the gate bits and, when a BLEND frame is reachable, at TRANSPARENCY_BLEND.
+TEST_CASE("rf.73.same-gate: the BLEND gate is the composition over one union, on every combination of its terms") {
+    constexpr u32 gateBits     = TRANSPARENCY_RASTER_TRANSPORT; // any value but TRANSPARENCY_BLEND
+    constexpr u32 featureUnion = 5u;
+    u32 differences = 0, open = 0;
+    for (u32 combination = 0; combination < (1u << 16); ++combination) {
+        // Bits 0-9: the five owners' answers at the gate bits and at TRANSPARENCY_BLEND; 10-12: the shared members; 13-15: inputs.
+        const auto bit = [combination](u32 i) { return ((combination >> i) & 1u) != 0u; };
+        const auto answer = [&](RoutedGateTerm term, bool blend) { return bit(2u * static_cast<u32>(term) + (blend ? 1u : 0u)); };
+        const bool blendForms = bit(13), overflowControl = bit(14), noFullTwins = bit(15);
+
+        const auto term = [&](RoutedGateTerm t, bool exempt) {
+            return answer(t, false) && (!blendForms || exempt || answer(t, true));
+        };
+        TransparencyReadiness reference;
+        reference.pass              = bit(10);
+        reference.lit               = term(RoutedGateTerm::Lit, false);
+        reference.kernels           = term(RoutedGateTerm::Kernels, false);
+        reference.overflowFallback  = overflowControl || term(RoutedGateTerm::OverflowFallback, noFullTwins);
+        reference.overflowReceivers = overflowControl || term(RoutedGateTerm::OverflowReceivers, false);
+        reference.overflowMaterials = overflowControl || term(RoutedGateTerm::OverflowMaterials, false);
+        reference.coverageSun       = bit(11);
+        reference.coverageMap       = bit(12);
+
+        RoutedGateInputs in;
+        in.routedBits      = gateBits;
+        in.targetUnion     = featureUnion;
+        in.currentUnion    = featureUnion;
+        in.blendForms      = blendForms;
+        in.overflowControl = overflowControl;
+        in.noFullTwins     = noFullTwins;
+        in.pass            = bit(10);
+        in.coverageSun     = bit(11);
+        in.coverageMap     = bit(12);
+        const RoutedGateComposition c = composeRoutedGate(in, [&](RoutedGateTerm t, u32 u, u32 listBits) {
+            return (t != RoutedGateTerm::Lit || u == featureUnion) && answer(t, listBits == TRANSPARENCY_BLEND);
+        });
+
+        if (transparencyReady(c.readiness) != transparencyReady(reference)) ++differences;
+        if (transparencyReady(reference)) ++open;
+    }
+    CHECK(differences == 0u);
+    CHECK(open > 0u);
+    CHECK(open < (1u << 16));
+}
