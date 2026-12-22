@@ -49,12 +49,11 @@ A benchmark run that requested a periodic self-check and performed none of it ex
 ## Contracts
 - Check frames, lines and failures of runs that perform at least one check stay byte-identical. `tools/visual_check.sh` accepts a fixed list of lines, so a passing run must print nothing new.
 - `--debug-opaque-depth N` with N beyond the run is a supported use: `tools/f16_band.py:49-50` lists it among the options that force the presence of a pass and run no check. It stays outside this rule.
-- `--debug-meshlets-corrupt count` is read without `--debug-meshlets` by `src/app/engine_f16_oit.cpp:626`: refusing it in the parser would remove a working use.
 - The rule applies to runs with `--frames`. An interactive session has no planned number of frames.
 
 ## Solution
 - One portable function, `std::string selfCheckMissingLine(std::string_view name, bool requested, u64 performed)`: `SELF-CHECK <name> | performed 0 | FAIL` for a requested check with zero performed, an empty text otherwise.
-- `finishBenchmark` calls it for eight checks, prints a non-empty line and sets `exitCode_ = 1`: GPU scene, meshlets, RT, lighting, visibility, lobe guide, particles, decals. A corruption of GPU scene or meshlets counts as a request, except `count`, `tcount` and `ocount`.
+- `finishBenchmark` calls it for eight checks, prints a non-empty line and sets `exitCode_ = 1`: GPU scene, meshlets, RT, lighting, visibility, lobe guide, particles, decals. A corruption of GPU scene or meshlets counts as a request.
 - A failed check already sets the exit status where it runs (`engine.cpp:2272-2305`, `2517`), so the function does not need the number of failures.
 - One new counter, in `DirectLightingPasses`, for the lobe guide: a skipped check frame does not count; the `guide not allocated | PASS` verdict of a featureless scene does, because runners rely on it. The others exist: `visibility_->checkCount()`, `particles_->checks()`, `decals_->totals().checks` and four members of `Engine`.
 - Rejected: a tally type with a three-valued verdict. "Failed" would repeat an exit status that is already set.

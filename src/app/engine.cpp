@@ -1268,9 +1268,7 @@ void Engine::finishBenchmark() {
     // These corruptions act only in the frames of their check: asking for one asks for the check.
     requireSelfCheck("gpu-scene", options_.debugGpuScene > 0 || options_.debugGpuSceneCorrupt != SceneCorruption::None,
                      gpuSceneChecks_);
-    requireSelfCheck("meshlets",
-                     options_.debugMeshlets > 0 || options_.debugMeshletsCorrupt == MeshletCorruption::Id ||
-                         options_.debugMeshletsCorrupt == MeshletCorruption::Depth,
+    requireSelfCheck("meshlets", options_.debugMeshlets > 0 || options_.debugMeshletsCorrupt != MeshletCorruption::None,
                      meshletChecks_);
     requireSelfCheck("rt", options_.debugRt > 0, rtChecks_);
     requireSelfCheck("lighting", options_.debugLighting > 0, lightingChecks_);
