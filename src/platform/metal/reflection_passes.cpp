@@ -71,7 +71,7 @@ struct ReflectionPasses::Impl {
     ViewChangeTracker views;
     std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
-    MTL::GPUAddress paramsAddress=0,aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
+    MTL::GPUAddress aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
     std::array<MTL::GPUAddress,6> captureAddress{},rasterCaptureAddress{};std::array<MTL::GPUAddress,ProbeMips> filterAddress{},validateAddress{};MTL::GPUAddress rawValidateAddress=0;
     pipe::PipelineHandle reflectionSSR{},reflectionRT{},probeOnly{},captureRT{},captureRaster{},captureRasterVC{},prefilter{},validateProbe{},publishProbe{};
     pipe::PipelineDesc rasterDesc;bool useCaptureVC=false; // F15 closure (COLOR_0): the static probe capture descriptor and whether the scene has a colour stream
@@ -276,7 +276,6 @@ struct ReflectionPasses::Impl {
             if(lobeKernels&&options.debugTransmissionBothBranches)params.flags|=REFLECTION_DEBUG_BOTH_BRANCHES;
             // F15 closure round 4 (ADR-0007): under probe reflections the lobe probe kernel lights the multiple-scattering term with the probe radiance (like the sheen).
             if(lobeKernels&&options.specularMs&&options.reflections==ReflectionMode::Probes)params.flags|=REFLECTION_PROBE_SPECULAR_MS;}
-        paramsAddress=lighting::upload(c,params);
         aoParams={};std::memcpy(aoParams.viewProjection,params.viewProjection,64);std::memcpy(aoParams.inverseViewProjection,params.inverseViewProjection,64);
         aoParams.radius=aoSettings.radius;aoParams.originBias=aoSettings.originBias;aoParams.thickness=aoSettings.thickness;aoParams.width=f.width;aoParams.height=f.height;
         aoParams.samples=aoSettings.rays;aoParams.slices=aoSettings.slices;aoParams.steps=aoSettings.steps;aoParams.frameIndex=u32(f.index);aoParams.slotCount=store.slotCapacity();
