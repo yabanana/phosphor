@@ -772,6 +772,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         if (coatOn)
             msCoat = bsdfMsPrepare(float3(0.04f), 1.0f, coat.roughness, max(dot(coat.normal, V), 1e-4f), BSDF_MS_LOSS_AVG(frame.dfgTable), BSDF_MS_LOST(frame.dfgTable));
     }
+    const LayerParams layers{sheenOn, sheen, coatOn, coat};
     ThinSurface thinSurface;
     thinSurface.albedo = baseColor.rgb;
     thinSurface.metallic = metallic;
@@ -785,10 +786,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
     thinSurface.anisoOn = anisoActive;
     thinSurface.aniso = aniso;
     thinSurface.irid = irid;
-    thinSurface.sheenOn = sheenOn;
-    thinSurface.sheen = sheen;
-    thinSurface.coatOn = coatOn;
-    thinSurface.coat = coat;
+    thinSurface.layers = layers;
     for (uint i = 0; i < frame.lightCount; ++i) {
         const device GPULight &light = lights[i];
         const float3 lightColor = float3(light.color[0], light.color[1], light.color[2]) * light.intensity;
@@ -862,13 +860,13 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
                 const float3 diffuse = NdotL > 0.0f ? bsdfBaseDiffuse(Fd, metallic, baseColor.rgb) * NdotL : float3(0.0);
                 sunSum = diffuse + sunDiskSpecular(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius);
             }
-            color += layerLight(sunSum, N, V, L, sheenOn, sheen, coatOn, coat, sunAngularRadius, frame.sheenTable) * lightColor * attenuation * visibility;
+            color += layerLight(sunSum, N, V, L, layers, sunAngularRadius, frame.sheenTable) * lightColor * attenuation * visibility;
         } else if (sheenOn || (anisoActive && coatOn)) {
             // The material under the layers (ior/specular when present), irradiance-normalised.
             const float3 value = anisoActive ? evaluateLightAniso(N, V, L, float3(1.0f), baseColor.rgb, metallic, spec, aniso, irid, diffuseT)
                                  : useSpec ? evaluateLightSpec(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, irid, diffuseT)
                                            : evaluateLight(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness);
-            color += layerLight(value, N, V, L, sheenOn, sheen, coatOn, coat, 0.0f, frame.sheenTable) * lightColor * attenuation * visibility;
+            color += layerLight(value, N, V, L, layers, 0.0f, frame.sheenTable) * lightColor * attenuation * visibility;
         } else if (anisoActive)
             color += evaluateLightAniso(N, V, L, lightColor * attenuation, baseColor.rgb, metallic, spec, aniso, irid, diffuseT) * visibility;
         else if (coatOn)

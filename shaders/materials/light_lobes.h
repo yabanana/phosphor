@@ -235,28 +235,32 @@ static float3 sheenLayerLight(float3 value, float3 N, float3 V, float3 L, SheenP
     const float scale = bsdfSheenScaleLight(sheen.color, sheen.roughness, NdotV, NdotL, table);
     return value * scale + bsdfSheenLobe(sheen.color, sheen.roughness, NdotL, NdotV, NdotH) * incident * NdotL;
 }
-// The coat over everything under it, for one light; a sunRadius above 0 is the sun disk of that angular radius.
-static float3 coatLayerLight(float3 value, float3 V, float3 L, CoatParams coat, float sunRadius) {
-    return value * coatAttenuation(coat, V) + (sunRadius > 0.0f ? sunDiskCoat(V, L, sunRadius, coat) : coatLobeLight(V, L, coat));
-}
-// The layers above a material for one light: the sheen over the material, the coat over both.
-static float3 layerLight(float3 value, float3 N, float3 V, float3 L, bool sheenOn, SheenParams sheen, bool coatOn, CoatParams coat,
-                         float sunRadius, const constant float* sheenTable) {
-    if (sheenOn) value = sheenLayerLight(value, N, V, L, sheen, sheenTable);
-    if (coatOn) value = coatLayerLight(value, V, L, coat, sunRadius);
+struct LayerParams {
+    bool sheenOn;
+    SheenParams sheen;
+    bool coatOn;
+    CoatParams coat;
+};
+// The layers above a material for one light: the sheen over the material, the coat over both.  A sunRadius above 0 is the sun disk
+// of that angular radius.
+static float3 layerLight(float3 value, float3 N, float3 V, float3 L, LayerParams layers, float sunRadius,
+                         const constant float* sheenTable) {
+    if (layers.sheenOn) value = sheenLayerLight(value, N, V, L, layers.sheen, sheenTable);
+    if (layers.coatOn)
+        value = value * coatAttenuation(layers.coat, V) +
+                (sunRadius > 0.0f ? sunDiskCoat(V, L, sunRadius, layers.coat) : coatLobeLight(V, L, layers.coat));
     return value;
 }
 // F15.3 (ticket 16 closure): a thin material that also carries ior/specular, iridescence, anisotropy or sheen.  The layered value of those
 // lobes with the diffuse base scaled by 1 - w (the diffuseScale of evaluateLightSpec / evaluateLightAniso) and the transmitted lobe under the same
-// dielectric Fresnel layer (bsdfThinTransmittedSpec).  Behind the surface thinSurfaceLight adds the sheen scaling.
+// dielectric Fresnel layer (bsdfThinTransmittedSpec).
 static float3 thinLayerLight(float3 N, float3 V, float3 L, float3 albedo, float metallic, float roughness, BsdfDielectricSpec spec, BsdfThin thin,
-                             bool anisoActive, BsdfAniso an, BsdfIrid irid, bool sheenOn, SheenParams sheen, const constant float* sheenTable, float diffuseT) {
+                             bool anisoActive, BsdfAniso an, BsdfIrid irid, float diffuseT) {
     const float NdotLs = dot(N, L);
     if (NdotLs > 0.0f) {
         const float diffuseScale = bsdfThinReflectScale(thin) * diffuseT;
-        const float3 front = anisoActive ? evaluateLightAniso(N, V, L, float3(1.0f), albedo, metallic, spec, an, irid, diffuseScale)
-                                         : evaluateLightSpec(N, V, L, float3(1.0f), albedo, metallic, roughness, spec, irid, diffuseScale);
-        return sheenOn ? sheenLayerLight(front, N, V, L, sheen, sheenTable) : front;
+        return anisoActive ? evaluateLightAniso(N, V, L, float3(1.0f), albedo, metallic, spec, an, irid, diffuseScale)
+                           : evaluateLightSpec(N, V, L, float3(1.0f), albedo, metallic, roughness, spec, irid, diffuseScale);
     }
     if (NdotLs < 0.0f && dot(V + L, V + L) > 1e-20f)
         return bsdfThinTransmittedSpec(spec, irid, thin, saturate(dot(V, normalize(V + L))), metallic) * diffuseT * (-NdotLs);
@@ -264,8 +268,7 @@ static float3 thinLayerLight(float3 N, float3 V, float3 L, float3 albedo, float 
 }
 // The sun of a thin layered material: diffuse reflection and transmission at the disk centre, the specular lobe (anisotropic or not) over the disk.
 static float3 sunThinLayer(float3 N, float3 V, float3 L, float3 albedo, float metallic, float roughness, float angularRadius, BsdfDielectricSpec spec,
-                           BsdfThin thin, bool anisoActive, BsdfAniso an, BsdfIrid irid, bool sheenOn, SheenParams sheen, const constant float* sheenTable,
-                           float diffuseT) {
+                           BsdfThin thin, bool anisoActive, BsdfAniso an, BsdfIrid irid, float diffuseT) {
     const float NdotLs = dot(N, L);
     float3 sum = float3(0.0);
     if (dot(V + L, V + L) > 1e-20f) {
@@ -273,11 +276,9 @@ static float3 sunThinLayer(float3 N, float3 V, float3 L, float3 albedo, float me
         if (NdotLs > 0.0f) sum = bsdfSpecDiffuseIrid(spec, irid, bsdfSpecFresnel(spec, VdotH), metallic, albedo, VdotH) * bsdfThinReflectScale(thin) * diffuseT * NdotLs;
         else if (NdotLs < 0.0f) sum = bsdfThinTransmittedSpec(spec, irid, thin, VdotH, metallic) * diffuseT * (-NdotLs);
     }
-    if (NdotLs > 0.0f) {
+    if (NdotLs > 0.0f)
         sum += anisoActive ? sunDiskSpecularAniso(N, V, L, albedo, metallic, angularRadius, spec, an, irid)
                            : sunDiskSpecularSpec(N, V, L, albedo, metallic, roughness, angularRadius, spec, irid);
-        return sheenOn ? sheenLayerLight(sum, N, V, L, sheen, sheenTable) : sum;
-    }
     return sum;
 }
 // A material that a light can cross: thin subsurface and / or thin-walled glass, under the sheen and the coat.
@@ -293,10 +294,7 @@ struct ThinSurface {
     bool anisoOn;
     BsdfAniso aniso;
     BsdfIrid irid;
-    bool sheenOn;
-    SheenParams sheen;
-    bool coatOn;
-    CoatParams coat;
+    LayerParams layers;
 };
 // One light on such a material, irradiance-normalised.  sunRadius 0 is a delta light, else the sun disk of that angular radius.
 static float3 thinSurfaceLight(ThinSurface s, float3 N, float3 V, float3 L, float sunRadius, const constant float* sheenTable) {
@@ -305,20 +303,23 @@ static float3 thinSurfaceLight(ThinSurface s, float3 N, float3 V, float3 L, floa
     const bool sunDisk = sunRadius > 0.0f;
     float3 sum = float3(0.0f);
     if (s.thinOn) {
-        const bool layered = s.specExt || s.sheenOn || s.anisoOn || bsdfIridActive(s.irid);
+        const bool layered = s.specExt || s.layers.sheenOn || s.anisoOn || bsdfIridActive(s.irid);
         if (sunDisk)
-            sum = layered ? sunThinLayer(N, V, L, s.albedo, s.metallic, s.roughness, sunRadius, s.spec, s.thin, s.anisoOn, s.aniso, s.irid, s.sheenOn, s.sheen, sheenTable, diffuseT)
+            sum = layered ? sunThinLayer(N, V, L, s.albedo, s.metallic, s.roughness, sunRadius, s.spec, s.thin, s.anisoOn, s.aniso, s.irid, diffuseT)
                           : sunThinDiffuse(N, V, L, s.albedo, s.metallic, s.spec, s.thin, diffuseT) +
                                 sunDiskSpecularSpec(N, V, L, s.albedo, s.metallic, s.roughness, sunRadius, s.spec);
         else
-            sum = layered ? thinLayerLight(N, V, L, s.albedo, s.metallic, s.roughness, s.spec, s.thin, s.anisoOn, s.aniso, s.irid, s.sheenOn, s.sheen, sheenTable, diffuseT)
+            sum = layered ? thinLayerLight(N, V, L, s.albedo, s.metallic, s.roughness, s.spec, s.thin, s.anisoOn, s.aniso, s.irid, diffuseT)
                           : evaluateLightThin(N, V, L, float3(1.0f), s.albedo, s.metallic, s.roughness, s.spec, s.thin, diffuseT);
     }
     // The area emitters a refracted or straight ray hits behind the glass belong to the transport.
     if (s.thinWalledGlass && back)
         sum += sunDisk ? sunDiskThinGlass(N, V, L, s.albedo, s.metallic, s.transmission, s.roughness, sunRadius, s.spec)
                        : bsdfThinGlassTransmitted(s.spec, s.transmission, s.metallic, s.albedo, N, V, L, bsdfAlpha(s.roughness));
-    if (s.sheenOn && back) sum *= bsdfSheenScaleBack(s.sheen.color, s.sheen.roughness, max(dot(N, V), 1e-4f), sheenTable);
-    if (s.coatOn) sum = coatLayerLight(sum, V, L, s.coat, sunRadius);
-    return sum;
+    // Behind the surface the sheen only scales what crosses it.
+    if (s.layers.sheenOn && back) {
+        sum *= bsdfSheenScaleBack(s.layers.sheen.color, s.layers.sheen.roughness, max(dot(N, V), 1e-4f), sheenTable);
+        s.layers.sheenOn = false;
+    }
+    return layerLight(sum, N, V, L, s.layers, sunRadius, sheenTable);
 }
