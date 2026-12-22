@@ -1319,55 +1319,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (!s.raster.empty()) return setupRaster(rig);
     if (!s.rasterVolume.empty()) return setupRasterVolume(rig);
     if (!s.rasterExit.empty()) return setupRasterExit(rig);
-    if (!s.rasterLiquid.empty()) {
-        // F16 ticket 28: the liquid rig.  The unit plane (generatePlane(1, 1, 1, 1): positions (x, 0, z), normal +Y) is uploaded once and, for
-        // /hint=0, the unit cube once more; the instances are static, visible and casting shadows, identity rotation.  The bed (backdrop_): the
-        // plane at (0, LiquidBedY, LiquidBedZ), scale (LiquidBedSide, 1, LiquidBedSide).  The water (lit_): the plane at (0, 0, LiquidWaterZ),
-        // scale (LiquidWaterWidth, 1, LiquidWaterDepth), /mirror=1 scaling x by -LiquidWaterWidth about its own centre (M * S, position kept);
-        // /hint=0: the closed box (the cube) at (0, LiquidBoxY, LiquidWaterZ), scale (LiquidWaterWidth, LiquidBoxHeight, LiquidWaterDepth), its
-        // top face y = 0 over the same footprint, a thickness hint of 0 and a double-sided material (RB13).
-        const MeshData planeMesh = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
-        const u32 plane = scene.uploadMesh(planeMesh.positions, planeMesh.normals, planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
-        auto liquidInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material) {
-            const EntityID e = ecs.createEntity();
-            TransformComponent transform;
-            transform.position = position;
-            transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-            transform.scale = scale;
-            transform.updateMatrix();
-            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-            MeshInstanceComponent mi;
-            mi.meshHandle = mesh;
-            mi.materialIndex = material;
-            mi.setVisible(true);
-            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-            mi.setStatic(true);
-            ecs.addComponent(e, MeshInstanceComponent(mi));
-            return e;
-        };
-        const u32 bedMaterial = addLiquidBed(scene, textures);
-        backdrop_.push_back(liquidInstance(plane, {0.0f, LiquidBedY, LiquidBedZ}, {LiquidBedSide, 1.0f, LiquidBedSide}, bedMaterial));
-        if (s.liquidHintZero) {
-            const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
-            const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
-            const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water-0", 0.0f, true);
-            lit_.push_back(liquidInstance(cube, {0.0f, LiquidBoxY, LiquidWaterZ}, {LiquidWaterWidth, LiquidBoxHeight, LiquidWaterDepth}, waterMaterial));
-        } else {
-            const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water", LiquidHint, false);
-            lit_.push_back(liquidInstance(plane, {0.0f, 0.0f, LiquidWaterZ}, {s.mirror ? -LiquidWaterWidth : LiquidWaterWidth, 1.0f, LiquidWaterDepth},
-                                          waterMaterial));
-        }
-        if (s.liquidDispersion > 0.0f) { // F16 ticket 29: ras-liquid-flat-bed/dispersion=20: the water's volume block disperses
-            const std::optional<u32> water = scene.findMaterial(s.liquidHintZero ? "ras-liquid-water-0" : "ras-liquid-water");
-            if (!water.has_value()) throw std::logic_error("ras-liquid-flat-bed/dispersion=20: the water material is missing");
-            MaterialDescription d = scene.materialDescriptions()[*water];
-            VolumeBlock volume    = d.volume.value_or(VolumeBlock{});
-            volume.dispersion     = s.liquidDispersion;
-            d.volume              = volume;
-            scene.setMaterialDescription(*water, d);
-        }
-        return;
-    }
+    if (!s.rasterLiquid.empty()) return setupRasterLiquid(rig);
     if (s.lit != TransparencyScenarioSpec::Lit::None) {
         // F16 ticket 14a: the lit rigs.  Instances first (no light takes a SceneStore slot), then the lights, in the brief's order.
         auto litInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material, std::vector<EntityID>& into) {
@@ -2355,6 +2307,59 @@ void TransparencyValidation::setupRasterExit(const RigScene& rig) {
         const u32 slab1 = addVolumeGlass(scene, "ras-slab-1", VolumeSlabIor1, VolumeSlabRoughness1, false, {1.0f, 1.0f, 1.0f}, DESCRIPTION_INFINITY);
         lit_.push_back(cubeInstance({VolumeSlabX, VolumeSlabY, 0.0f}, glm::angleAxis(glm::radians(VolumeSlabYaw1), up), {1.0f, 1.0f, VolumeSlabDepth},
                                     slab1));
+    }
+}
+
+void TransparencyValidation::setupRasterLiquid(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    TextureManager& textures = rig.textures;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 28: the liquid rig.  The unit plane (generatePlane(1, 1, 1, 1): positions (x, 0, z), normal +Y) is uploaded once and, for
+    // /hint=0, the unit cube once more; the instances are static, visible and casting shadows, identity rotation.  The bed (backdrop_): the
+    // plane at (0, LiquidBedY, LiquidBedZ), scale (LiquidBedSide, 1, LiquidBedSide).  The water (lit_): the plane at (0, 0, LiquidWaterZ),
+    // scale (LiquidWaterWidth, 1, LiquidWaterDepth), /mirror=1 scaling x by -LiquidWaterWidth about its own centre (M * S, position kept);
+    // /hint=0: the closed box (the cube) at (0, LiquidBoxY, LiquidWaterZ), scale (LiquidWaterWidth, LiquidBoxHeight, LiquidWaterDepth), its
+    // top face y = 0 over the same footprint, a thickness hint of 0 and a double-sided material (RB13).
+    const MeshData planeMesh = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
+    const u32 plane = scene.uploadMesh(planeMesh.positions, planeMesh.normals, planeMesh.tangents, planeMesh.uvs, planeMesh.indices);
+    auto liquidInstance = [&](u32 mesh, glm::vec3 position, glm::vec3 scale, u32 material) {
+        const EntityID e = ecs.createEntity();
+        TransformComponent transform;
+        transform.position = position;
+        transform.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        transform.scale = scale;
+        transform.updateMatrix();
+        ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+        MeshInstanceComponent mi;
+        mi.meshHandle = mesh;
+        mi.materialIndex = material;
+        mi.setVisible(true);
+        mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+        mi.setStatic(true);
+        ecs.addComponent(e, MeshInstanceComponent(mi));
+        return e;
+    };
+    const u32 bedMaterial = addLiquidBed(scene, textures);
+    backdrop_.push_back(liquidInstance(plane, {0.0f, LiquidBedY, LiquidBedZ}, {LiquidBedSide, 1.0f, LiquidBedSide}, bedMaterial));
+    if (s.liquidHintZero) {
+        const MeshData cubeMesh = ProceduralMeshes::generateCube(0.5f);
+        const u32 cube = scene.uploadMesh(cubeMesh.positions, cubeMesh.normals, cubeMesh.tangents, cubeMesh.uvs, cubeMesh.indices);
+        const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water-0", 0.0f, true);
+        lit_.push_back(liquidInstance(cube, {0.0f, LiquidBoxY, LiquidWaterZ}, {LiquidWaterWidth, LiquidBoxHeight, LiquidWaterDepth}, waterMaterial));
+    } else {
+        const u32 waterMaterial = addLiquidWater(scene, "ras-liquid-water", LiquidHint, false);
+        lit_.push_back(liquidInstance(plane, {0.0f, 0.0f, LiquidWaterZ}, {s.mirror ? -LiquidWaterWidth : LiquidWaterWidth, 1.0f, LiquidWaterDepth},
+                                      waterMaterial));
+    }
+    if (s.liquidDispersion > 0.0f) { // F16 ticket 29: ras-liquid-flat-bed/dispersion=20: the water's volume block disperses
+        const std::optional<u32> water = scene.findMaterial(s.liquidHintZero ? "ras-liquid-water-0" : "ras-liquid-water");
+        if (!water.has_value()) throw std::logic_error("ras-liquid-flat-bed/dispersion=20: the water material is missing");
+        MaterialDescription d = scene.materialDescriptions()[*water];
+        VolumeBlock volume    = d.volume.value_or(VolumeBlock{});
+        volume.dispersion     = s.liquidDispersion;
+        d.volume              = volume;
+        scene.setMaterialDescription(*water, d);
     }
 }
 
