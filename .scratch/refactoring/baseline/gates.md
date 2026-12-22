@@ -23,6 +23,12 @@ M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le 
 | 42 | controllo richiesto e mai eseguito | uscita 0 | uscita 1, `SELF-CHECK … FAIL` |
 | 45 | frame su 32 in cui le storie AO e DI si azzerano, orologio dell'atmosfera in moto, scena ferma | 32 | 1 (il primo) |
 | 40, passo 1 | barriera unica per frame, 8 casi × 20 ripetizioni, con e senza validazione | senza barriera 13–20 sbagliate su 20 | 0 su 20 |
+| 60 | pixel diversi, con e senza overflow forzato, 5,76 Mpx | — | 0 e 0; con overflow forzato i passaggi tornano, senza spariscono |
+| 60 | tempo GPU per frame, Sponza 1080p con luci complete, 4 coppie alternate (mediana; min–max) | 12,27 ms (12,26–12,31) | 12,12 ms (12,11–12,14) |
+| 74e | perdite segnalate da `leaks --atExit` in tre esecuzioni (controllo non eseguito) | 0 | 0 |
+| 20, 12 | `--debug-gpu-scene` e `--debug-meshlets` su 60 frame | — | PASS; con dati corrotti FAIL |
+| 33 | `--report` in una cartella inesistente | — | uscita 1; cartella esistente: uscita 0 |
+| tutti | `--debug-split-encoding`, `--debug-async-compute`, `--debug-graph-transients`, `--resize-every 20` con validazione API e shader | — | uscita 0 |
 
 ## Limiti
 
