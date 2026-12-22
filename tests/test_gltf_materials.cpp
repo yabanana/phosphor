@@ -598,7 +598,7 @@ TEST_CASE("glTF materials: a supplied tangent frame follows a baked uniform tran
     CHECK(same[0] == glm::vec4(X, -1.0f));
 }
 
-TEST_CASE("RF 29 glTF materials: the scatter draft is reported unsupported and refused when required") {
+TEST_CASE("glTF materials: the scatter draft is reported unsupported and refused when required") {
     const auto subsurfaceLevel = [](const GltfMaterialParse& p) {
         for (const auto& f : buildSupportReport(p.description, p.info).features)
             if (f.feature == "subsurface") return f.level;
