@@ -33,11 +33,14 @@ import json
 import math
 import os
 import pathlib
-import re
 import struct
 import sys
 
 import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import f16_reference  # noqa: E402
+import pfm  # noqa: E402
 
 PARTICLE_BYTES = 48
 EMITTER_WORDS = 52
@@ -87,31 +90,19 @@ class ReferenceRefused(ValueError):
 
 # --- readers ------------------------------------------------------------------------------------------------------------------
 def read_pfm(path):
-    """float32 (H, W, 3), top row first (the file stores the bottom row first); little-endian scale -1.0 only."""
-    raw = pathlib.Path(path).read_bytes()
-    match = re.match(rb"(P[Ff])\s+(\d+)\s+(\d+)\s+(\S+)\s", raw)
-    if not match or match.group(1) != b"PF":
-        raise ReferenceRefused(f"{path}: not a colour PFM")
+    """float32 (H, W, 3), top row first."""
     try:
-        scale = float(match.group(4))
-    except ValueError:
-        scale = 0.0
-    if scale != -1.0:
-        raise ReferenceRefused(f"{path}: PFM scale {match.group(4).decode()!r}, only little-endian -1.0 is read")
-    width, height = int(match.group(2)), int(match.group(3))
-    data = raw[match.end():]
-    if len(data) != width * height * 12:
-        raise ReferenceRefused(f"{path}: PFM payload is {len(data)} bytes, expected {width * height * 12}")
-    image = np.frombuffer(data, dtype="<f4").reshape(height, width, 3)
-    return np.ascontiguousarray(image[::-1]).astype(np.float32)
+        width, height, values = pfm.read(path)
+    except ValueError as exc:
+        raise ReferenceRefused(str(exc)) from exc
+    return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3)
 
 
 def write_pfm(path, image):
     image = np.asarray(image, dtype=np.float32)
     if image.ndim != 3 or image.shape[2] != 3:
         raise ReferenceRefused("a PFM image is (H, W, 3)")
-    header = b"PF\n%d %d\n-1.0\n" % (image.shape[1], image.shape[0])
-    pathlib.Path(path).write_bytes(header + np.ascontiguousarray(image[::-1], dtype="<f4").tobytes())
+    pfm.write(path, image.shape[1], image.shape[0], image)
 
 
 def read_camera(snapshot):
@@ -918,15 +909,6 @@ FOG_BACKDROP_Z = -30.0  # the opaque backdrop plane of `particles-fog` (src/test
 FOG_CONTROL, SOFT_CONTROL = "fog-at-opaque", "soft-off"
 
 
-def _fog_module():
-    """tools/f16_reference.py, imported on first use (python -I puts no script directory on sys.path; the top-level imports stay stdlib + numpy)."""
-    tools = str(pathlib.Path(__file__).resolve().parent)
-    if tools not in sys.path:
-        sys.path.insert(0, tools)
-    import f16_reference
-    return f16_reference
-
-
 def fog_tint(colour, additive, L, T):
     """The colour of a fogged particle: alpha `C T + L`, additive `C T` (ticket 35b: no in-scatter term for an additive particle); `colour` (..., 3),
     `additive` (...) bool, `L` (..., 3), `T` (...)."""
@@ -953,7 +935,6 @@ def particle_fog(dump, camera, export, control=None, pixel_offset=(0, 0)):
     centre ray, instead of the particle's own (infinite where the ray misses the plane: clamped to `far`)."""
     if control not in (None, FOG_CONTROL):
         raise ReferenceRefused(f"unknown fog control {control!r}")
-    module = _fog_module()
     f, r, u, scale = _basis(camera)
     width, height = int(camera["width"]), int(camera["height"])
     position = np.asarray(camera["position"], dtype=np.float64)
@@ -968,7 +949,7 @@ def particle_fog(dump, camera, export, control=None, pixel_offset=(0, 0)):
         with np.errstate(divide="ignore", invalid="ignore"):
             opaque = (FOG_BACKDROP_Z - position[2]) / (f[2] + a * r[2] + b * u[2])
         depth = np.where(np.isfinite(opaque) & (opaque > 0.0), opaque, np.inf)
-    return module.fog_lookup(export, px, py, np.minimum(float(export["params"]["farDistance"]), depth))
+    return f16_reference.fog_lookup(export, px, py, np.minimum(float(export["params"]["farDistance"]), depth))
 
 
 def floor_depth(camera, height=0.0):
@@ -1060,12 +1041,11 @@ def par7_judge(engine, result, thresholds=None, void=None):
 def _homogeneous_export(camera, sigma, source, grid=(8, 6, 6), near=0.1, far=64.0):
     """An in-memory fog export (the dict form of `read_fog_export`) of a homogeneous medium seen by `camera`: T = exp(-sigma (d - near) / cos),
     L = source (1 - T) / sigma (source (d - near) / cos for sigma 0) at the end of every slice, the exact result of the prefix's integration."""
-    module = _fog_module()
     gx, gy, gz = grid
     position = np.asarray(camera["position"], dtype=np.float64)
-    params = module.fog_camera_params(int(camera["width"]), int(camera["height"]), position, position + np.asarray(camera["direction"], dtype=np.float64))
+    params = f16_reference.fog_camera_params(int(camera["width"]), int(camera["height"]), position, position + np.asarray(camera["direction"], dtype=np.float64))
     params.update({"gridX": gx, "gridY": gy, "gridZ": gz, "nearDistance": near, "farDistance": far})
-    cosine = module.fog_view_cos(params, module.fog_pixel_rays(params, gx, gy))
+    cosine = f16_reference.fog_view_cos(params, f16_reference.fog_pixel_rays(params, gx, gy))
     integrated = np.zeros((gz, gy, gx, 4))
     for k in range(gz):
         depth = near * (far / near) ** ((k + 1) / gz)
@@ -1298,7 +1278,7 @@ def main(argv=None):
         if args.control == SOFT_CONTROL and not args.soft:  # ticket 35b (brief 35b1)
             raise ReferenceRefused("--control soft-off needs --soft")  # ticket 35b (brief 35b1)
         control = "pool-order" if args.control == "pool-order" else None  # ticket 35b (brief 35b1): render's own control is the pool-order one
-        fog = None if not args.fog else particle_fog(dump, camera, _fog_module().read_fog_export(args.fog),  # ticket 35b (brief 35b1)
+        fog = None if not args.fog else particle_fog(dump, camera, f16_reference.read_fog_export(args.fog),  # ticket 35b (brief 35b1)
                                                      control=FOG_CONTROL if args.control == FOG_CONTROL else None)  # ticket 35b (brief 35b1)
         soft = None if not args.soft else (np.full((int(camera["height"]), int(camera["width"])), np.inf) if args.control == SOFT_CONTROL  # ticket 35b (brief 35b1)
                                            else floor_depth(camera))  # ticket 35b (brief 35b1): soft-off = factor 1 everywhere, soft emitters accepted

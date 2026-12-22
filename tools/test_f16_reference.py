@@ -40,7 +40,7 @@ import f16_reference as ref  # noqa: E402
 RHO, ROI_MIN, FLOOR = 1e-5, 0.9, 0.05
 EXACT_TIE, EDGE_GUARD, ROWS, ABSORBER_MAX = 2.0 ** -22, 1.0 / 64.0, 4, 8
 NONE = 4294967295
-ALLOWED_IMPORTS = {"__future__", "argparse", "dataclasses", "hashlib", "json", "math", "os", "pathlib", "re", "struct", "sys", "typing", "numpy"}
+ALLOWED_IMPORTS = {"__future__", "argparse", "dataclasses", "hashlib", "json", "math", "os", "pathlib", "re", "struct", "sys", "typing", "numpy", "pfm"}
 
 
 # --- the test's own snapshot writer (the exporter's format typed from src/renderer/offline_reference.cpp:134-154, 213-254) -------

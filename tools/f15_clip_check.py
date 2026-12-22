@@ -71,6 +71,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import pfm  # noqa: E402
 from f13_f14_check import THRESHOLDS, enforce_gates  # noqa: E402
 from run_checked import run_checked  # noqa: E402
 from temporal_light_metrics import analyse_clips, analyse_paths, clip_files, read_pfm  # noqa: E402
@@ -242,16 +243,6 @@ CONTROL_SEED_BASE, CONTROL_DEFAULT_SEEDS = 1000, 128  # 128 seeds = 128 x 8 spp 
 CONTROL_GATE_FIELDS = ("linear_rmse_p95_max", "linear_rmse_max", "residual_flicker_mean_max")
 
 
-def read_pfm_raw(path):
-    """(header bytes, float32 array) of a PFM exactly as stored (rows bottom-up); the mean of such files is a PFM of the same layout."""
-    import numpy as np
-    data = pathlib.Path(path).read_bytes()
-    position = 0
-    for _ in range(3):  # PF / width height / scale
-        position = data.index(b"\n", position) + 1
-    return data[:position], np.frombuffer(data, dtype="<f4", offset=position).copy()
-
-
 def control_seed_ids(count):
     return [CONTROL_SEED_BASE + k for k in range(count)]
 
@@ -266,10 +257,16 @@ def fold_seed(out, seed, index):
     frames = sorted(folder.glob("frame-*.pfm"))
     if len(frames) != CLIP_FRAMES:
         raise CaptureFailed(f"control seed {seed}: {len(frames)} frames, expected {CLIP_FRAMES}")
+    try:
+        for frame in frames:  # all parse before any is added: a refusal midway would leave half a seed in the sums
+            pfm.read(frame)
+    except ValueError as error:
+        raise CaptureFailed(str(error)) from error
     for frame in frames:
-        _, values = read_pfm_raw(frame)
+        width, height, pixels = pfm.read(frame)
+        values = np.frombuffer(pixels, dtype=np.float32).reshape(height, width, 3).astype(np.float64)
         target = sums / (frame.stem + ".npy")
-        total = np.load(target) + values.astype(np.float64) if target.exists() else values.astype(np.float64)
+        total = np.load(target) + values if target.exists() else values
         np.save(target, total)
     for frame in frames:
         frame.unlink()
@@ -290,13 +287,12 @@ def write_control(out):
     state = control_state(out)
     if state["A"] < 1 or state["A"] != state["B"]:
         raise CaptureFailed("the converged control needs the same number (>= 1) of seeds in both halves")
-    header = read_pfm_raw(next((out / "transmission-rt8" / "linear").glob("frame-*.pfm")))[0]
     for name in ("control-A", "control-B", "control"):
         (out / name / "linear").mkdir(parents=True, exist_ok=True)
     for sum_a in sorted((out / "control" / "sum-A").glob("frame-*.npy")):
         a, b = np.load(sum_a), np.load(out / "control" / "sum-B" / sum_a.name)
         for name, values in (("control-A", a / state["A"]), ("control-B", b / state["B"]), ("control", (a + b) / (state["A"] + state["B"]))):
-            (out / name / "linear" / (sum_a.stem + ".pfm")).write_bytes(header + values.astype("<f4").tobytes())
+            pfm.write(out / name / "linear" / (sum_a.stem + ".pfm"), values.shape[1], values.shape[0], values.astype(np.float32))
     return state
 
 

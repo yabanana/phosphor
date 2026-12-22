@@ -25,7 +25,6 @@ base I / (pi d^2); outside the outer cone it is below 0.002.
 from __future__ import annotations
 
 import argparse
-import array
 import base64
 import json
 import math
@@ -37,6 +36,8 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+import pfm  # noqa: E402
 RES = (1280, 720)
 BASE = 0.8
 
@@ -156,28 +157,13 @@ def generate(out):
         (out / f"lights-{name}-off.gltf").write_text(json.dumps(lights_scene(c["panels"], c["node"], c["light"], 0.0)))
 
 
-# --- PFM --------------------------------------------------------------------------------------------------------------
-
-def read_pfm(path):
-    data = pathlib.Path(path).read_bytes()
-    m = re.match(rb"(PF|Pf)\s+(\d+)\s+(\d+)\s+(-?[\d.]+)\s", data)
-    kind, w, h, scale = m.group(1), int(m.group(2)), int(m.group(3)), float(m.group(4))
-    channels = 3 if kind == b"PF" else 1
-    values = array.array("f")
-    values.frombytes(data[m.end():m.end() + w * h * channels * 4])
-    if (scale < 0) != (sys.byteorder == "little"):
-        values.byteswap()
-    return w, h, channels, values
-
-
 def patch(img, cx, cy, radius=4):
-    w, h, ch, v = img
+    w, _, v = img
     rows = []
     for y in range(cy - radius, cy + radius + 1):
-        row_index = h - 1 - y  # PFM rows run bottom to top
         for x in range(cx - radius, cx + radius + 1):
-            o = (row_index * w + x) * ch
-            rows.append(tuple(v[o:o + ch]))
+            o = (y * w + x) * 3
+            rows.append(tuple(v[o:o + 3]))
     return rows
 
 
@@ -235,10 +221,10 @@ def verify_unlit(out):
     results, ok = [], True
     tol = 0.002
     for name, expect_pass in (("unlit", True), ("unlit-litcontrol", False)):
-        pfm, log = out / f"{name}.pfm", out / f"{name}.log"
-        if not pfm.exists():
+        image, log = out / f"{name}.pfm", out / f"{name}.log"
+        if not image.exists():
             results.append(f"{name}: no capture"); ok = False; continue
-        img = read_pfm(pfm)
+        img = pfm.read(image)
         distance = camera_distance(log.read_text(errors="replace"))
         aspect = img[0] / img[1]
         verdict = {}
@@ -268,7 +254,7 @@ def verify_lights(out):
         on, off = out / f"lights-{name}.pfm", out / f"lights-{name}-off.pfm"
         if not (on.exists() and off.exists()):
             results.append(f"{name}: missing capture"); ok = False; continue
-        a, b = read_pfm(on), read_pfm(off)
+        a, b = pfm.read(on), pfm.read(off)
         for x, expect in zip(c["panels"], c["expect"]):
             cx, cy = project_camera(x, 3.0, LIGHT_Z, (a[0], a[1]))
             ma, _ = mean_and_dev(patch(a, cx, cy))

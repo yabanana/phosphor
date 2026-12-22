@@ -5789,10 +5789,8 @@ def row_17(battery):
 
 @row_builder(20)
 def row_20(battery):
-    # Battery attempt 4 (2026-12-04): the control group ran first and, after its seeds, stopped in write_control, which takes the PFM
-    # header of the clips from transmission-rt8 (tools/f15_clip_check.py:293), a transmission capture.  F15's order (ticket 13): the
-    # transmission captures (judged "no converged control", exit 5), the control seeds into the same out, then the transmission
-    # evaluation against the converged control (no GPU process).
+    # The transmission captures and the control seeds share one out folder: the captures are first judged "no converged control"
+    # (exit 5), then 20.3 judges them against the converged control (no GPU process).
     clip = ["{U}", "tools/f15_clip_check.py"]
     return [command_step("20.1", "f15 clip transmission captures", [*clip, "--run", "--group", "transmission", "--binary", "{BIN}", "--out", "{STEP}"],
                          expect_exit=(5,), expect_regex=r"^CONTROL NOT CONVERGED: NOT JUDGED \(exit 5\)$"),  # tools/f15_clip_check.py:641-646, :802-819

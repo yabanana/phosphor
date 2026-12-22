@@ -21,8 +21,9 @@ import json
 import pathlib
 import re
 
+import pfm
+
 THRESHOLDS = pathlib.Path(__file__).resolve().parents[1] / "f16_thresholds.json"
-PFM_HEADER = re.compile(rb"PF\s+(\d+)\s+(\d+)\s+(\S+)\s")
 OVERFLOW = "@overflow"
 NOT_SERVED = "overflow skip not served"
 CONTROL_LINE = "overflow skip not served (--debug-transparency-corrupt overflow-opaque)"
@@ -69,27 +70,15 @@ def _finish(folder, result):
     return result
 
 
-def _payload(path):
-    """((width, height), the pixel bytes) of a colour PFM; a ValueError naming the file otherwise."""
-    raw = pathlib.Path(path).read_bytes()
-    match = PFM_HEADER.match(raw)
-    if not match:
-        raise ValueError(f"{path}: not a colour PFM")
-    width, height = int(match.group(1)), int(match.group(2))
-    data = raw[match.end():]
-    if len(data) != width * height * 12:
-        raise ValueError(f"{path}: PFM payload is {len(data)} bytes, expected {width * height * 12}")
-    return (width, height), data
-
-
 def compare(a, b):
     """{"equal", "differing_pixels" (12-byte pixel records that differ; None when the sizes differ), "size"}."""
-    size_a, data_a = _payload(a)
-    size_b, data_b = _payload(b)
+    *size_a, pixels_a = pfm.read(a)
+    *size_b, pixels_b = pfm.read(b)
+    data_a, data_b = pixels_a.tobytes(), pixels_b.tobytes()
     if size_a != size_b:
         return {"equal": False, "differing_pixels": None, "size": None}
     differing = sum(1 for at in range(0, len(data_a), 12) if data_a[at:at + 12] != data_b[at:at + 12])
-    return {"equal": differing == 0, "differing_pixels": differing, "size": list(size_a)}
+    return {"equal": differing == 0, "differing_pixels": differing, "size": size_a}
 
 
 def evaluate_ovf_pair(context, name, spec, folder):

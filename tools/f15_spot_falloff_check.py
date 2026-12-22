@@ -49,6 +49,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_unlit_lights_check as base  # noqa: E402
+import pfm  # noqa: E402
 
 INNER, OUTER = 0.3, 0.6
 ANGLES = [0.0, 0.38, 0.5, 0.55]
@@ -108,7 +109,7 @@ def verify(out):
         on, off = out / f"{path}-on.pfm", out / f"{path}-off.pfm"
         if not (on.exists() and off.exists()):
             lines.append(f"{path}: missing capture"); ok = False; continue
-        a, b = base.read_pfm(on), base.read_pfm(off)
+        a, b = pfm.read(on), pfm.read(off)
         deltas = []
         for x in panels():
             cx, cy = base.project_camera(x, 3.0, base.LIGHT_Z, (a[0], a[1]))
@@ -307,7 +308,7 @@ def arms_verify(out, arms):
         files = {n: folder / f"{n}.pfm" for n in arm_names()}
         if not all(f.exists() for f in files.values()):
             lines.append(f"{arm}: missing capture"); ok = False; continue
-        img = {n: base.read_pfm(f) for n, f in files.items()}
+        img = {n: pfm.read(f) for n, f in files.items()}
         w, h = img["off"][0], img["off"][1]
         deltas = {}
         if ARMS[arm]["wall"] == "diffuse":
@@ -416,7 +417,7 @@ def giemit_verify(out, spot_out):
     spot = (out / spot_out).resolve()
 
     def img(path):
-        return base.read_pfm(path)
+        return pfm.read(path)
     off_a = img(spot / "gi" / "off.pfm")
     w, h = off_a[0], off_a[1]
     pixels = wall_pixels((w, h))

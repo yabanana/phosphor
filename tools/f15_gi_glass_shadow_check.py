@@ -39,6 +39,8 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+import pfm  # noqa: E402
 
 WIDTH, HEIGHT = 1280, 720
 FRAMES = 128
@@ -119,14 +121,9 @@ def run_capture(command, folder, ignore_misses=False):
     return problems
 
 
-def read_pfm(np, path):
-    data = pathlib.Path(path).read_bytes()
-    parts = data.split(b"\n", 3)
-    assert parts[0] == b"PF", "colour PFM expected"
-    width, height = map(int, parts[1].split())
-    scale = float(parts[2])
-    pixels = np.frombuffer(parts[3], dtype="<f4" if scale < 0 else ">f4", count=width * height * 3)
-    return pixels.reshape(height, width, 3)[::-1].astype(np.float64)  # PFM rows run bottom to top
+def read_image(np, path):
+    width, height, values = pfm.read(path)
+    return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3).astype(np.float64)
 
 
 # --- geometry ---------------------------------------------------------------------------------------------------------------------------
@@ -219,8 +216,8 @@ def ratio_statistics(np, pane, open_, mask, expected):
 def evaluate_key(np, key, folder):
     family = KEYS[key][0]
     mask = region_mask(np, family)
-    open_ = read_pfm(np, folder / "open" / "engine.pfm")
-    pane = read_pfm(np, folder / "pane" / "engine.pfm")
+    open_ = read_image(np, folder / "open" / "engine.pfm")
+    pane = read_image(np, folder / "pane" / "engine.pfm")
     result = {"key": key, "region_pixels": int(mask.sum()), "transmittance": list(TRANSMITTANCE)}
     result["gate"] = ratio_statistics(np, pane, open_, mask, TRANSMITTANCE)
     controls = {}
@@ -228,7 +225,7 @@ def evaluate_key(np, key, folder):
         controls[name] = ratio_statistics(np, pane, open_, mask, expected)
     control_capture = folder / "control" / "engine.pfm"
     if control_capture.is_file():
-        controls["transmittance-doubled"] = ratio_statistics(np, read_pfm(np, control_capture), open_, mask, TRANSMITTANCE)
+        controls["transmittance-doubled"] = ratio_statistics(np, read_image(np, control_capture), open_, mask, TRANSMITTANCE)
     result["controls"] = controls
     result["controls_fail"] = all(not c["passes"] for c in controls.values())
     result["has_engine_control"] = control_capture.is_file()

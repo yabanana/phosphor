@@ -31,6 +31,7 @@ import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import pfm  # noqa: E402
 
 FRAMES, WARMUP, REPLICAS = 256, 64, 3
 DEFAULT_GLTF = pathlib.Path("/Users/danielsan/Documents/phosphor/.claude/worktrees/f15-plan-c38b51/build/khronos-corpus/ABeautifulGame/glTF/ABeautifulGame.gltf")
@@ -370,15 +371,7 @@ def markdown(result, meta):
 # --- subsurface pixel count (side-lit mask capture, standard library only) -----------------------------------------
 
 def pfm_luminance_count(path, threshold=0.2):
-    import array
-    with open(path, "rb") as f:
-        assert f.readline().strip() == b"PF"
-        width, height = map(int, f.readline().split())
-        scale = float(f.readline())
-        data = array.array("f")
-        data.frombytes(f.read(width * height * 12))
-        if (scale > 0) == (sys.byteorder == "little"):
-            data.byteswap()
+    width, height, data = pfm.read(path)
     count = 0
     for i in range(0, len(data), 3):
         if 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] > threshold:

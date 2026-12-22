@@ -30,6 +30,7 @@ from typing import Callable
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import gpu_lock  # noqa: E402
+import pfm  # noqa: E402
 from f13_f14_check import THRESHOLDS  # noqa: E402  (imported, never copied)
 from f16_check import (CaptureFailed, EXIT_CAPTURE_FAILED, EXIT_GPU_BUSY, EXIT_INTERNAL, EXIT_NON_DISCRIMINATING, EXIT_OK,  # noqa: E402
                        EXIT_UNEXPECTED, EXIT_USAGE, GpuBusy, fallback_draws)
@@ -119,16 +120,6 @@ CONTROL_FRACTION = 1.0 / 3.0  # the half-vs-half error of the control must be at
 CONTROL_GATE_FIELDS = ("linear_rmse_p95_max", "linear_rmse_max", "residual_flicker_mean_max")
 
 
-def read_pfm_raw(path):
-    """(header bytes, float32 array) of a PFM exactly as stored (rows bottom-up); the mean of such files is a PFM of the same layout."""
-    import numpy as np
-    data = pathlib.Path(path).read_bytes()
-    position = 0
-    for _ in range(3):  # PF / width height / scale
-        position = data.index(b"\n", position) + 1
-    return data[:position], np.frombuffer(data, dtype="<f4", offset=position).copy()
-
-
 def control_state(group_dir):
     path = pathlib.Path(group_dir) / "control-state" / "state.json"
     return json.loads(path.read_text()) if path.exists() else {"seeds": [], "A": 0, "B": 0}
@@ -144,11 +135,16 @@ def fold_seed(group_dir, case, index, frames):
     files = sorted((group_dir / case / "linear").glob("frame-*.pfm"))
     if frames and len(files) != frames:
         raise CaptureFailed(f"control seed {case}: {len(files)} frames, expected {frames}")
+    try:
+        for frame in files:  # all parse before any is added: a refusal midway would leave half a seed in the sums
+            pfm.read(frame)
+    except ValueError as error:
+        raise CaptureFailed(str(error)) from error
     for frame in files:
-        header, values = read_pfm_raw(frame)
-        (group_dir / "control-state" / "header.bin").write_bytes(header)
+        width, height, pixels = pfm.read(frame)
+        values = np.frombuffer(pixels, dtype=np.float32).reshape(height, width, 3).astype(np.float64)
         target = sums / (frame.stem + ".npy")
-        np.save(target, np.load(target) + values.astype(np.float64) if target.exists() else values.astype(np.float64))
+        np.save(target, np.load(target) + values if target.exists() else values)
     for frame in files:
         frame.unlink()
     state = control_state(group_dir)
@@ -164,14 +160,13 @@ def write_control(group_dir, control="control"):
     state = control_state(group_dir)
     if state["A"] < 1 or state["A"] != state["B"]:
         raise CaptureFailed("the converged control needs the same number (>= 1) of seeds in both halves")
-    header = (group_dir / "control-state" / "header.bin").read_bytes()
     names = (f"{control}-A", f"{control}-B", control)
     for name in names:
         (group_dir / name / "linear").mkdir(parents=True, exist_ok=True)
     for sum_a in sorted((group_dir / "control-state" / "sum-A").glob("frame-*.npy")):
         a, b = np.load(sum_a), np.load(group_dir / "control-state" / "sum-B" / sum_a.name)
         for name, values in zip(names, (a / state["A"], b / state["B"], (a + b) / (state["A"] + state["B"]))):
-            (group_dir / name / "linear" / (sum_a.stem + ".pfm")).write_bytes(header + values.astype("<f4").tobytes())
+            pfm.write(group_dir / name / "linear" / (sum_a.stem + ".pfm"), values.shape[1], values.shape[0], values.astype(np.float32))
     return state
 
 

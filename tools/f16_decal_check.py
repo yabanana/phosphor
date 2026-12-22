@@ -53,6 +53,7 @@ sys.path.insert(0, str(HERE))
 import f16_check  # noqa: E402
 import f16_reference  # noqa: E402
 import gpu_lock  # noqa: E402
+import pfm  # noqa: E402
 
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 BUDGET_SECONDS = 270  # below the runner's 300 s
@@ -342,14 +343,11 @@ def child_environment(run):
 
 
 def read_pfm(data, width, height):
-    """float32 (H, W, 3), top row first; ValueError when the file is not a little-endian colour PFM of exactly this extent."""
-    header = f"PF\n{width} {height}\n-1.0\n".encode()
-    if not data.startswith(header):
-        raise ValueError(f"PFM header is not {header!r}")
-    body = data[len(header):]
-    if len(body) != width * height * 12:
-        raise ValueError(f"PFM body is {len(body)} bytes, expected {width * height * 12}")
-    return np.ascontiguousarray(np.frombuffer(body, dtype="<f4").reshape(height, width, 3)[::-1]).astype(np.float32)
+    """float32 (H, W, 3), top row first; ValueError when the capture is malformed or of another extent."""
+    found_width, found_height, values = pfm.parse(data, "capture")
+    if (found_width, found_height) != (width, height):
+        raise ValueError(f"capture is {found_width} x {found_height}, expected {width} x {height}")
+    return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3)
 
 
 def srgb8(image):
