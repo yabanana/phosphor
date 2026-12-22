@@ -161,21 +161,19 @@ ProbeUpdate ProbeGrid::update(u32 probe, std::span<const GPUProbeRay> rays) {
     const bool inside = result.backfaceFraction > config_.backfaceThreshold;
     const glm::vec3 old(state.offset[0], state.offset[1], state.offset[2]);
     glm::vec3 delta(0);
-    bool frontMove = false;
     if (inside && closestBack < config_.maxDistance)
         delta = escape * std::min(config_.relocationStep, closestBack + config_.minFrontDistance);
     else if (closestFront < config_.minFrontDistance && state.relocationTravel <
              config_.maxRelocation * std::min({config_.spacing.x, config_.spacing.y, config_.spacing.z})) {
         delta = away * std::min(config_.relocationStep, config_.minFrontDistance - closestFront);
-        frontMove = true;
+        // A front-face move costs a whole step: just under 2*minFrontDistance the bounces are tiny.
+        state.relocationTravel += config_.relocationStep;
     }
     glm::vec3 next = old + delta;
     const glm::vec3 normalized = next / config_.spacing;
     const float length = glm::length(normalized);
     if (length > config_.maxRelocation && length > 0) next *= config_.maxRelocation / length;
     result.relocated = glm::length(next - old) > 1e-6f;
-    // A front-face move costs a whole step: just under 2*minFrontDistance the bounces are tiny.
-    state.relocationTravel += frontMove && result.relocated ? config_.relocationStep : glm::length(next - old);
     for (int i = 0; i < 3; ++i) state.offset[i] = next[i];
     state.state = inside || result.relocated ? GI_PROBE_INACTIVE : GI_PROBE_ACTIVE;
     result.active = state.state == GI_PROBE_ACTIVE;

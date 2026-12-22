@@ -244,6 +244,15 @@ TEST_CASE("rf.23.escape_from_a_wall_ignores_the_budget") {
     CHECK(std::abs(grid.position(0).x)>half);
     CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
 }
+TEST_CASE("rf.23.escape_leaves_the_budget_to_the_front_move") {
+    // The budget follows spacing.y, the escape runs along x: the way out is as long as the whole budget.
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={2,1,1};
+    ProbeGrid grid(c);
+    constexpr float half=0.45f,start=0.02f;
+    for(u32 frame=0;frame<20;++frame) grid.update(0,planeRays(c,grid.position(0).x+start,half,true,frame));
+    CHECK(grid.position(0).x+start-half>0.09f);
+    CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
+}
 TEST_CASE("F12 bounded hash compares full key, evicts, ages and resets generation") {
     RadianceCacheConfig c;c.capacity=2;c.probeLimit=2;c.maxAge=2;
     RadianceCache cache(c);cache.reset(7,{1,2,3});
