@@ -116,6 +116,8 @@ set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact -fmetal-math-mode=safe -DPH
 # F16 ticket 38b2: the exact-decal module takes the exact module's maths mode (it refuses to compile without it).
 set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals -fmetal-math-mode=safe)
 set(PHOSPHOR_AIR_FILES)
+# The same modules, in link order, with their extra flags: the table ShaderReloader rebuilds from.
+set(PHOSPHOR_SHADER_MODULE_ROWS "")
 foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     get_filename_component(name ${shader} NAME_WE)
     set(air ${PHOSPHOR_SHADER_OUT}/${name}.air)
@@ -129,7 +131,13 @@ foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
         VERBATIM
     )
     list(APPEND PHOSPHOR_AIR_FILES ${air})
+    set(flags "")
+    foreach(flag IN LISTS PHOSPHOR_METAL_EXTRA_FLAGS_${name})
+        string(APPEND flags "\"${flag}\", ")
+    endforeach()
+    string(APPEND PHOSPHOR_SHADER_MODULE_ROWS "{\"${name}\", {${flags}}},\n")
 endforeach()
+file(CONFIGURE OUTPUT ${PHOSPHOR_GENERATED_DIR}/shader_modules.inc CONTENT "${PHOSPHOR_SHADER_MODULE_ROWS}" @ONLY)
 
 add_custom_command(
     OUTPUT ${PHOSPHOR_METALLIB}

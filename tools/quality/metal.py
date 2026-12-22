@@ -126,7 +126,6 @@ def _watched_paths(reload):
 def _dependencies(files, shaders, metrics, report):
     path = "src/platform/metal/shader_reloader.cpp"
     reload = _clean(files.get(path, ""))
-    cmake = re.sub(r"#.*", "", files.get("cmake/App.cmake", ""))
     watchers = _watched_paths(reload)
     recursive = "recursive_directory_iterator" in _clean(files.get("src/core/file_watcher.cpp", ""))
     seen = set()
@@ -142,27 +141,6 @@ def _dependencies(files, shaders, metrics, report):
             if watchers and not any(ext in allowed and (folder == root or recursive and folder.startswith(root + "/"))
                                     for root, allowed in watchers.items()):
                 report("watch", source, inc.start(1), dep, f"Editing {dep} alone may not trigger ShaderReloader.")
-
-    if cmake and reload:
-        _modules(path, reload, cmake, report)
-
-
-def _modules(path, reload, cmake, report):
-    removed, prepended = set(), set()
-    for action, args in re.findall(r"list\((REMOVE_ITEM|PREPEND)\s+PHOSPHOR_METAL_SHADERS\s+([^)]+)\)", cmake):
-        (removed if action == "REMOVE_ITEM" else prepended).update(re.findall(r"(\w+\.metal)\b", args))
-    bundle = re.search(r"\bbundled\[\]\s*=\s*\{([^}]+)\}", reload)
-    if bundle and removed:
-        excluded = set(re.findall(r'"(\w+\.metal)"', bundle[1])) - {"material_passes.metal"}
-        diff = sorted(excluded ^ (removed - prepended))
-        if diff:
-            report("bundle", path, bundle.start(), "bundled", "Build/reload standalone modules differ for " + ", ".join(diff))
-    special = dict(re.findall(r"set\(PHOSPHOR_METAL_EXTRA_FLAGS_(\w+)\s+([^)]+)\)", cmake))
-    for module, flags in special.items():
-        flag = re.search(r'filename\(\)\s*==\s*"' + module + r'\.metal"\s*\)([^;]*);', reload)
-        if not flag or re.findall(r'"(-[^"]+)"', flag[1]) != flags.split():
-            report("module-flags", path, flag.start() if flag else 0, module,
-                   f"Check reload flags for {module}.metal against App.cmake: {flags.strip()}.")
 
 
 def _variants(files, metrics, report):

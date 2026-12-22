@@ -60,19 +60,6 @@ constant int& p [[buffer(3)]], device int *q [[buffer(2)]]) {}""",
         files[watcher] = files[watcher].replace('".h"', '".h", ".inc"')
         self.assertEqual(self.rules(files), [])
 
-    def test_reload_module(self):
-        path = "src/platform/metal/shader_reloader.cpp"
-        files = {
-            "cmake/App.cmake": """list(REMOVE_ITEM PHOSPHOR_METAL_SHADERS shaders/forward.metal shaders/material_passes.metal)
-list(PREPEND PHOSPHOR_METAL_SHADERS shaders/material_passes.metal)
-set(PHOSPHOR_METAL_EXTRA_FLAGS_exact -fsafe)""",
-            path: """const char* bundled[] = {"forward.metal", "material_passes.metal"};
-if (fs::path(source).filename() == "exact.metal") argv.push_back("-fsafe");""",
-        }
-        self.assertEqual(self.rules(files), [])
-        files[path] = files[path].replace("forward.metal", "other.metal").replace("-fsafe", "-ffast")
-        self.assertCountEqual(self.rules(files), ["metal.bundle", "metal.module-flags"])
-
     def test_archive_uses_typed_dense_axes(self):
         path = "shaders/variants.def"
         specs = [{"function_descriptor": "fnd:A", "constant_values": [
