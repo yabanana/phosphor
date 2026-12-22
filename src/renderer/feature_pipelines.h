@@ -13,6 +13,11 @@
 // union term asks (prewarmReady) is driven on the CPU with a fake cache (tests/test_union_owner_readiness.cpp).
 namespace phosphor {
 
+/// The mask of the all-lobes reference of `mask`: every lobe bit, plus the mask's TEXTURE_TRANSFORM and vertex-colour markers.
+[[nodiscard]] constexpr u32 allLobesMask(u32 mask) {
+    return MATERIAL_FEATURES_ALL | (mask & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR));
+}
+
 // ---------------------------------------------------------------------------
 // FeaturePipelines (F15.1, ticket 05; ADR-0003): chooses, per frame, the shading
 // pipeline of a scene with material features.
@@ -45,16 +50,13 @@ public:
     template <typename Cache, typename MakeDesc, typename Accept>
     pipe::PipelineHandle serve(Cache& cache, u32 slot, pipe::PipelineHandle base, u32 mask, MakeDesc&& makeDesc, Accept&& accept) {
         if (mask == 0) return base;
-        // F15.1 (ticket 22): FEATURE_UNION_TEXTURE_TRANSFORM rides on the mask (SceneStore::pipelineFeatureUnion): the lobe bits keep
-        // their meaning, the marker becomes the TEXTURE_TRANSFORM constant of the specialised and of the all-lobes pipeline.
         const u32 lobes = mask & MATERIAL_FEATURES_ALL;
-        const u32 tt = mask & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR); // both markers ride along
         const pipe::PipelineHandle spec = handleFor(cache, slot, mask, makeDesc);
         FeatureServeState state;
         state.specFinal = cache.isFinal(spec);
         pipe::PipelineHandle all = pipe::INVALID_PIPELINE;
         if (!state.specFinal && lobes != 0 && lobes != MATERIAL_FEATURES_ALL) {
-            all = handleFor(cache, slot, MATERIAL_FEATURES_ALL | tt, makeDesc);
+            all = handleFor(cache, slot, allLobesMask(mask), makeDesc);
             state.allValid = true;
             state.allServes = allLobesServes(lobes, exactLobes_); // review round 2 (D1): requested as before, bound only when it agrees
             state.allFinal = cache.isFinal(all);
@@ -77,7 +79,7 @@ public:
         state.allAvailable  = state.allValid && !state.allFinal && cache.available(all);
         switch (featureServeChoice(state)) {
         case FeatureServe::Spec: return remember(slot, mask, spec);
-        case FeatureServe::AllLobes: return remember(slot, MATERIAL_FEATURES_ALL | tt, all);
+        case FeatureServe::AllLobes: return remember(slot, allLobesMask(mask), all);
         case FeatureServe::LastFinal: return last->second.handle;
         case FeatureServe::SpecFlexible: return spec;
         case FeatureServe::AllFlexible: return all;
@@ -105,9 +107,8 @@ public:
     void requestServed(Cache& cache, u32 slot, u32 mask, MakeDesc&& makeDesc) {
         if (mask == 0) return;
         const u32 lobes = mask & MATERIAL_FEATURES_ALL;
-        const u32 tt = mask & (FEATURE_UNION_TEXTURE_TRANSFORM | FEATURE_UNION_VERTEX_COLOR);
         const pipe::PipelineHandle spec = handleFor(cache, slot, mask, makeDesc);
-        if (!cache.isFinal(spec) && lobes != 0 && lobes != MATERIAL_FEATURES_ALL) (void)handleFor(cache, slot, MATERIAL_FEATURES_ALL | tt, makeDesc);
+        if (!cache.isFinal(spec) && lobes != 0 && lobes != MATERIAL_FEATURES_ALL) (void)handleFor(cache, slot, allLobesMask(mask), makeDesc);
     }
 
     /// F15.2 (ticket 21): requests the specialised pipeline AND the all-lobes reference of `slot`.  serve() asks for the all-lobes pipeline while the
@@ -116,8 +117,7 @@ public:
     void requestBoth(Cache& cache, u32 slot, u32 mask, MakeDesc&& makeDesc) {
         if (mask == 0) return;
         (void)handleFor(cache, slot, mask, makeDesc);
-        if ((mask & MATERIAL_FEATURES_ALL) != 0)
-            (void)handleFor(cache, slot, MATERIAL_FEATURES_ALL | (mask & FEATURE_UNION_TEXTURE_TRANSFORM), makeDesc);
+        if ((mask & MATERIAL_FEATURES_ALL) != 0) (void)handleFor(cache, slot, allLobesMask(mask), makeDesc);
     }
 
     /// F16 ticket 38b1: the handle serve() would use for (slot, mask), requested and NOT served: no fallback use is counted.  The readiness

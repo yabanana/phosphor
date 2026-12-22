@@ -177,6 +177,23 @@ TEST_CASE("F16.46 (WP UNION) review 1 R5: requestServed makes serve()'s requests
     CHECK(none.descs.empty());
 }
 
+TEST_CASE("rf.34.harvest_requests_what_serve_requests") {
+    const auto desc = [] { return pipe::forward::genericDesc(rg::Format::BGRA8Srgb); };
+    for (const u32 lobes : {SHEEN, COAT | TRANS, static_cast<u32>(MATERIAL_FEATURES_ALL)}) {
+        for (const u32 markers : {0u, TT, VC, TT | VC}) {
+            CAPTURE(lobes);
+            CAPTURE(markers);
+            FakeCache served, harvested;
+            served.missing = 0u; // the specialisation still compiles: serve() asks for the reference too
+            FeaturePipelines a, b;
+            (void)a.serve(served, 1000u, 7u, lobes | markers, desc);
+            b.requestBoth(harvested, 1000u, lobes | markers, desc);
+            REQUIRE(served.descs.size() == harvested.descs.size());
+            for (size_t k = 0; k < served.descs.size(); ++k) CHECK(pipe::pipelineKey(served.descs[k]) == pipe::pipelineKey(harvested.descs[k]));
+        }
+    }
+}
+
 TEST_CASE("F16.46 (WP UNION) review 1 T3: MeshRenderer awaits the visibility alpha variant of the target's markers") {
     struct Case { u32 target; const char* fs; bool vc; };
     for (const Case k : {Case{TT, "visibility_alpha_tt_fs", false}, Case{VC, "visibility_alpha_fs", true}, Case{VC | TT | SHEEN, "visibility_alpha_tt_fs", true}}) {
