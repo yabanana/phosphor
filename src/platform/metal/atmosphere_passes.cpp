@@ -24,7 +24,6 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
-#include <vector>
 
 namespace phosphor {
 namespace {
@@ -76,7 +75,7 @@ struct AtmospherePasses::Impl {
     };
     std::array<View,HistoryRegistry::MaxViews> views{};
     struct Slot {
-        MTL::Buffer *counter=nullptr,*fogFresh=nullptr,*fogFiltered=nullptr,*fogIntegrated=nullptr,*cloudFiltered=nullptr,*alias=nullptr;
+        MTL::Buffer *counter=nullptr,*fogFresh=nullptr,*fogFiltered=nullptr,*fogIntegrated=nullptr,*cloudFiltered=nullptr;
         std::array<MTL4::ArgumentTable*,Count> tables{};
         u64 recordedIndex=0;bool recorded=false;
     };
@@ -85,7 +84,7 @@ struct AtmospherePasses::Impl {
     GPUAtmosphereParams atmosphereParams{};GPUFogParams fogParams{};GPUCloudParams cloudParams{};
     MTL::GPUAddress atmosphereAddress=0,fogAddress=0,cloudAddress=0,dummyProbeAddress=0,dummyShadowAddress=0;
     GPUProbeGridParams dummyProbes{};GPUShadowParams dummyShadows{};
-    u64 cloudCapacity=0,aliasCapacity=0,fogCells=0,graphVersion=1;
+    u64 cloudCapacity=0,fogCells=0,graphVersion=1;
     u32 cloudWidth=0,cloudHeight=0,lutMask=0,previousMask=~0u,lastPipelineGeneration=~0u;
     u32 lastWidth=0,lastHeight=0,lastView=~0u;
     bool fogUsesRt=false,previousFogRt=false,active=false,transmittanceReady=false,multiscatteringReady=false;
@@ -114,7 +113,7 @@ struct AtmospherePasses::Impl {
     GiEnvironment environmentValue;std::optional<EnvironmentInputs> environmentInputs;u64 environmentEpoch=0;
     rg::TextureRef transRef{},multiRef{},skyRef{},sourceRef{},depthRef{},atmosphereOutput{},fogOutput{},cloudRaw{},cloudGuide{},cloudFiltered{},cloudOutput{},outputRef{};
     rg::TextureRef fogInput{},cloudTransmittance{};
-    rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{},cloudFilteredRef{},cloudHistoryRef{},aliasRef{},dummyStateRef{},dummyLightRef{},dummyEmitterRef{};
+    rg::BufferRef counterRef{},fogFreshRef{},fogFilteredRef{},fogIntegratedRef{},fogHistoryRef{},cloudFilteredRef{},cloudHistoryRef{},dummyStateRef{},dummyLightRef{},dummyEmitterRef{};
 
     static DayNightSettings celestialSettings(const LaunchOptions& o) {
         DayNightSettings settings;settings.dayLengthSeconds=o.atmoDayLength;settings.startDayFraction=double(o.atmoStartHour)/24;return settings;
@@ -162,7 +161,7 @@ struct AtmospherePasses::Impl {
         }catch(...){releaseOwned();throw;}
     }
     void releaseOwned(){
-        for(auto& slot:slots){for(auto* b:{slot.counter,slot.fogFresh,slot.fogFiltered,slot.fogIntegrated,slot.cloudFiltered,slot.alias})c.memory().release(b,MemoryCategory::RenderTargets);for(auto* t:slot.tables)if(t)t->release();}
+        for(auto& slot:slots){for(auto* b:{slot.counter,slot.fogFresh,slot.fogFiltered,slot.fogIntegrated,slot.cloudFiltered})c.memory().release(b,MemoryCategory::RenderTargets);for(auto* t:slot.tables)if(t)t->release();}
         for(auto& view:views){c.memory().release(view.sky,MemoryCategory::RenderTargets);c.memory().release(view.fog,MemoryCategory::RenderTargets);c.memory().release(view.cloud,MemoryCategory::RenderTargets);}
         c.memory().release(transmittance,MemoryCategory::RenderTargets);c.memory().release(multiscattering,MemoryCategory::RenderTargets);
         for(auto* b:{dummyState,dummyLight,dummyEmitter})c.memory().release(b,MemoryCategory::RenderTargets);
@@ -198,10 +197,6 @@ struct AtmospherePasses::Impl {
         if(options.cloudFullRate)return;
         for(auto& slot:slots){c.memory().release(slot.cloudFiltered,MemoryCategory::RenderTargets);slot.cloudFiltered=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Filtered cloud state for snapshot");}
         for(auto& view:views){c.memory().release(view.cloud,MemoryCategory::RenderTargets);view.cloud=volumeBuffer(c,pixels*sizeof(GPUCloudHistory),"Persistent cloud history per view");}
-    }
-    void reserveAlias(u32 count) {
-        const u64 capacity=std::max(1u,count);if(capacity<=aliasCapacity)return;aliasCapacity=capacity;++graphVersion;
-        for(auto& slot:slots){c.memory().release(slot.alias,MemoryCategory::RenderTargets);slot.alias=volumeBuffer(c,capacity*sizeof(GPUAliasEntry),"Fog complete-list uniform light proposal",true);}
     }
     void prepare(const ShadowPasses::Frame& f,u64 geometry,u64 material) {
         if(!active)return;if(!lightingPrepared)throw std::logic_error("F14 prepareLighting must precede scene/volume preparation");
@@ -274,10 +269,8 @@ struct AtmospherePasses::Impl {
             if(!options.fogHistory){fogParams.flags&=~VOLUME_HISTORY_VALID;hadFogHistory=false;} // full-rate control without froxel history
             if(diagnostics&&diagnostics->homogeneousFog()){fogParams.heightFalloff=options.fogFixtureFalloff>0?options.fogFixtureFalloff:0.0f;fogParams.heightBase=0;fogParams.densityAtBase=0.01f;fogParams.flags&=~VOLUME_HISTORY_VALID;}
             if(diagnostics&&diagnosticSelected&&diagnostics->corruption()==VOLUME_CORRUPT_HISTORY&&hadFogHistory){fogParams.corruption=VOLUME_CORRUPT_HISTORY;diagnosticArmed=true;}
-            fogAddress=lighting::upload(c,fogParams);reserveAlias(fogParams.lightCount);
+            fogAddress=lighting::upload(c,fogParams);
             if(fogExport&&fogExport->prepare(f.slot,f.index,fogParams))++graphVersion; // F16 ticket 17: the snapshot pass of --export-fog
-            auto* aliases=static_cast<GPUAliasEntry*>(slot.alias->contents());const u32 count=std::max(fogParams.lightCount,1u);
-            for(u32 i=0;i<count;++i)aliases[i]={1.0f,1.0f/float(count),i,i};
             if(fogUsesRt)fogConsumer->prepare(f.slot,fogRtHandle);
         }
         if(options.clouds){
@@ -336,7 +329,7 @@ struct AtmospherePasses::Impl {
         const auto g=gi?gi->readResources():GiPasses::ReadResources{};
         table->setAddress(g.params?g.params:dummyProbeAddress,3);table->setAddress(g.states?g.states->gpuAddress():dummyState->gpuAddress(),4);
         texture(table,ctx,g.irradiance.valid()?g.irradiance:transRef,0);texture(table,ctx,g.moments.valid()?g.moments:transRef,1);
-        table->setAddress(direct?direct->lightsBuffer()->gpuAddress():dummyLight->gpuAddress(),5);table->setAddress(slot.alias->gpuAddress(),6);
+        table->setAddress(direct?direct->lightsBuffer()->gpuAddress():dummyLight->gpuAddress(),5);
         table->setAddress(direct?direct->emittersBuffer()->gpuAddress():dummyEmitter->gpuAddress(),7);
         table->setAddress(scene.buffers().materials()->gpuAddress(),8);table->setAddress(scene.textureTableAddress(),9);
         table->setAddress(scene.buffers().instances()->gpuAddress(),10);texture(table,ctx,transRef,12);
@@ -347,7 +340,7 @@ struct AtmospherePasses::Impl {
     void cloudBindings(MTL4::ArgumentTable* table){table->setAddress(cloudAddress,0);table->setAddress(atmosphereAddress,1);table->setAddress(slots[frame.slot].counter->gpuAddress(),15);}
     void counterAccess(rg::PassBuilder& b){b.read(counterRef,rg::Usage::ShaderRead,rg::StageDispatch);counterRef=b.write(counterRef,rg::Usage::ShaderWrite,rg::StageDispatch);}
     void fogInputAccess(rg::PassBuilder& b) {
-        using namespace rg;b.read(transRef,Usage::ShaderRead,StageDispatch);b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);b.read(aliasRef,Usage::ShaderRead,StageDispatch);
+        using namespace rg;b.read(transRef,Usage::ShaderRead,StageDispatch);b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);
         if(direct){b.read(direct->lightsRef(),Usage::ShaderRead,StageDispatch);b.read(direct->emittersRef(),Usage::ShaderRead,StageDispatch);}else{b.read(dummyLightRef,Usage::ShaderRead,StageDispatch);b.read(dummyEmitterRef,Usage::ShaderRead,StageDispatch);}
         const auto g=gi?gi->readResources():GiPasses::ReadResources{};
         if(g.stateRef.valid())b.read(g.stateRef,Usage::ShaderRead,StageDispatch);else b.read(dummyStateRef,Usage::ShaderRead,StageDispatch);
@@ -411,7 +404,6 @@ struct AtmospherePasses::Impl {
         fogFilteredRef=graph.importBuffer("Filtered froxel injection",{fogCells*sizeof(GPUFogCell)},ImportPerFrame);
         fogIntegratedRef=graph.importBuffer("Integrated froxel volume",{fogCells*sizeof(GPUFogIntegrated)},ImportPerFrame);
         fogHistoryRef=graph.importBuffer("Persistent froxel history for view",{fogCells*sizeof(GPUFogCell)},ImportContentsDefined|ImportOutput);
-        aliasRef=graph.importBuffer("Fog complete local-light uniform proposal",{aliasCapacity*sizeof(GPUAliasEntry)},ImportPerFrame|ImportContentsDefined);
         dummyStateRef=graph.importBuffer("Disabled volumetric GI state",{sizeof(GPUProbeState)},ImportContentsDefined);
         dummyLightRef=graph.importBuffer("Disabled volumetric local light",{sizeof(GPUSampledLight)},ImportContentsDefined);
         dummyEmitterRef=graph.importBuffer("Disabled volumetric emitter",{sizeof(GPUEmissiveSurface)},ImportContentsDefined);
@@ -428,7 +420,7 @@ struct AtmospherePasses::Impl {
         if(!active)return;if(diagnostics)diagnostics->bindFrame(executor);auto& slot=slots[frame.slot];auto& view=views[frame.view];
         executor.bindTexture(transRef,transmittance);executor.bindTexture(multiRef,multiscattering);executor.bindTexture(skyRef,view.sky);executor.bindBuffer(counterRef,slot.counter);
         if(options.clouds&&!options.cloudFullRate){executor.bindBuffer(cloudFilteredRef,slot.cloudFiltered);executor.bindBuffer(cloudHistoryRef,view.cloud);}
-        if(options.fog){executor.bindBuffer(fogFreshRef,slot.fogFresh);executor.bindBuffer(fogFilteredRef,slot.fogFiltered);executor.bindBuffer(fogIntegratedRef,slot.fogIntegrated);executor.bindBuffer(fogHistoryRef,view.fog);executor.bindBuffer(aliasRef,slot.alias);executor.bindBuffer(dummyStateRef,dummyState);executor.bindBuffer(dummyLightRef,dummyLight);executor.bindBuffer(dummyEmitterRef,dummyEmitter);}
+        if(options.fog){executor.bindBuffer(fogFreshRef,slot.fogFresh);executor.bindBuffer(fogFilteredRef,slot.fogFiltered);executor.bindBuffer(fogIntegratedRef,slot.fogIntegrated);executor.bindBuffer(fogHistoryRef,view.fog);executor.bindBuffer(dummyStateRef,dummyState);executor.bindBuffer(dummyLightRef,dummyLight);executor.bindBuffer(dummyEmitterRef,dummyEmitter);}
         if(fogExport)fogExport->bindFrame(executor); // F16 ticket 17
     }
     bool checkSlot(u32 index)const {
