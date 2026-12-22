@@ -72,6 +72,7 @@ void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table) {
 
     table.rows.clear();
     if (table.rows.capacity() < DECAL_MAX) table.rows.reserve(DECAL_MAX);
+    const bool hadExcess = table.dropped > 0;
     table.dropped  = 0;
     table.rejected = 0;
     table.attached = 0;
@@ -146,6 +147,8 @@ void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table) {
         table.rows.push_back(heap[i].row);
         if ((heap[i].row.flags & DECAL_FLAG_ATTACHED) != 0u) ++table.attached;
     }
+    if (table.dropped > 0 && !hadExcess)
+        LOG_WARN("decals: %u valid, %u drawn: the largest (sortOrder, entity) are dropped", heapSize + table.dropped, heapSize);
 }
 
 DecalRayBasis decalRayBasis(const glm::dmat4& invViewProjection, u32 width, u32 height) {
