@@ -18,6 +18,10 @@ constexpr std::array<std::string_view, 13> kScenarios{
     "shadow-penumbra", "alpha-mip-shadow", "emissive-step", "polar-panel", "polar-panel-x"};
 constexpr float pi = 3.14159265358979323846f;
 const glm::quat identity(1, 0, 0, 0);
+// Full sizes of the meshes update() moves.
+const glm::vec3 EmissivePanelSize(1.0f, 1.0f, 0.8f);
+const glm::vec3 DisocclusionCasterSize(1.7f, 3.4f, 0.08f);
+const glm::vec3 CacheCasterSize(0.35f, 0.7f, 0.35f);
 glm::quat orientLight(glm::vec3 towardLight) {
     // extractLights maps local -Z through the entity matrix to the direction
     // light travels. The renderer takes its negative as toward-light.
@@ -46,7 +50,7 @@ EntityID LightingValidation::mesh(ECS& ecs, u32 handle, glm::vec3 position, glm:
                                   glm::quat rotation, glm::vec3 color, glm::vec3 emission, bool isStatic) {
     const EntityID e = ecs.createEntity(); entities_.push_back(e);
     // Shared cube/plane have unit full extent, so fullSize is physical size.
-    place(ecs, e, {position, rotation, fullSize});
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{position, rotation, fullSize}.matrix()});
     MeshInstanceComponent instance;
     instance.meshHandle = handle; instance.materialIndex = 0;
     instance.setVisible(true); instance.setCastsShadows(true); instance.setStatic(isStatic);
@@ -64,7 +68,7 @@ EntityID LightingValidation::mesh(ECS& ecs, u32 handle, glm::vec3 position, glm:
 }
 EntityID LightingValidation::directional(ECS& ecs, glm::vec3 towardLight, float intensity) {
     const EntityID e = ecs.createEntity(); entities_.push_back(e);
-    place(ecs, e, {.rotation = orientLight(towardLight)});
+    ecs.addComponent(e, TransformComponent{.worldMatrix = Trs{.rotation = orientLight(towardLight)}.matrix()});
     LightComponent light;
     light.type = LightType::Directional; light.intensity = intensity; light.color = glm::vec3(1);
     ecs.addComponent(e, std::move(light));
@@ -92,42 +96,42 @@ void LightingValidation::room(ECS& ecs) {
              glm::angleAxis(-0.2f, glm::vec3(0, 1, 0)), white);
         mesh(ecs, cube_, {0.85f, 1.0f, -0.65f}, {0.8f, 2, 0.8f},
              glm::angleAxis(0.25f, glm::vec3(0, 1, 0)), white);
-        panel_ = mesh(ecs, plane_, {0, 3.98f, -0.3f}, {1.0f, 1, 0.8f},
+        panel_ = mesh(ecs, plane_, {0, 3.98f, -0.3f}, EmissivePanelSize,
                       glm::angleAxis(pi, glm::vec3(0, 0, 1)), glm::vec3(0.8f), glm::vec3(12),
                       scenario_ != "moving-emissive");
     }
     // Physical emissive mesh ONLY; no co-located point approximation, which
     // would double count the light in F11/F12 and invalidate a GI reference.
     if (scenario_ == "disocclusion")
-        mover_ = mesh(ecs, cube_, {0, 1.8f, 1.1f}, {1.7f, 3.4f, 0.08f}, identity, glm::vec3(0.6f), {}, false);
+        mover_ = mesh(ecs, cube_, {0, 1.8f, 1.1f}, DisocclusionCasterSize, identity, glm::vec3(0.6f), {}, false);
 }
 
 void LightingValidation::polarPanel(ECS& ecs) {
+    const glm::quat turn = polarTurn(scenario_);
+    const auto plane = [&](glm::vec3 position, glm::vec3 size, glm::quat rotation, glm::vec3 color) {
+        mesh(ecs, plane_, turn * position, size, turn * rotation, color);
+    };
     const std::pair<glm::vec3, glm::quat> blackWalls[] = {
         {{0, 0, 0}, identity},
         {{0, 4, 0}, glm::angleAxis(pi, glm::vec3(0, 0, 1))},
         {{-2, 2, 0}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1))},
         {{2, 2, 0}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1))}};
     for (const auto& [position, rotation] : blackWalls)
-        mesh(ecs, plane_, position, {4, 1, 4}, rotation, glm::vec3(0.0f));
+        plane(position, {4, 1, 4}, rotation, glm::vec3(0.0f));
     // Only the back wall and the panel reflect: the lit panel is the back wall's only source of light.
     // The panel covers 9 degrees of half-angle along +Z from the box centre; the spot between them
     // lights all of it.
     const glm::vec3 white(0.73f);
-    mesh(ecs, plane_, {0, 2, -2}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), white);
+    plane({0, 2, -2}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), white);
     const float width = 2 * 2.0f * std::tan(glm::radians(9.0f));
-    mesh(ecs, plane_, {0, 2, 2}, {width, 1, width}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), white);
+    plane({0, 2, 2}, {width, 1, width}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), white);
     const EntityID spot = ecs.createEntity(); entities_.push_back(spot);
-    place(ecs, spot, {{0, 2, 1}, orientLight({0, 0, -1})});
+    ecs.addComponent(spot, TransformComponent{
+        .worldMatrix = Trs{turn * glm::vec3(0, 2, 1), turn * orientLight({0, 0, -1})}.matrix()});
     LightComponent light;
     light.type = LightType::Spot; light.intensity = 10;
     light.innerConeAngle = glm::radians(30.0f); light.outerConeAngle = glm::radians(35.0f);
     ecs.addComponent(spot, std::move(light));
-    const glm::quat turn = polarTurn(scenario_);
-    for (const EntityID e : entities_) {
-        const Trs& placed = poses_.at(e);
-        move(ecs, e, turn * placed.position, turn * placed.rotation);
-    }
 }
 
 void LightingValidation::exterior(ECS& ecs) {
@@ -170,7 +174,7 @@ void LightingValidation::exterior(ECS& ecs) {
         for (u32 z = 0; z < 6; ++z) for (u32 x = 0; x < 6; ++x) {
             const glm::vec3 origin((float(x) - 2.5f) * 1.2f, 0.35f, (float(z) - 2.5f) * 1.2f);
             cacheOrigins_.push_back(origin);
-            cacheCasters_.push_back(mesh(ecs, cube_, origin, {0.35f, 0.7f, 0.35f}, identity, glm::vec3(0.6f)));
+            cacheCasters_.push_back(mesh(ecs, cube_, origin, CacheCasterSize, identity, glm::vec3(0.6f)));
         }
         mover_ = cacheCasters_.front(); sun_ = directional(ecs, {-0.4f, 1, 0.2f}, 3);
     } else {
@@ -203,15 +207,7 @@ void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textur
     }
 }
 
-void LightingValidation::place(ECS& ecs, EntityID entity, const Trs& pose) {
-    poses_[entity] = pose;
-    ecs.addComponent(entity, TransformComponent{.worldMatrix = pose.matrix()});
-}
-
-void LightingValidation::move(ECS& ecs, EntityID entity, glm::vec3 position, glm::quat rotation) {
-    Trs& pose = poses_.at(entity);
-    pose.position = position;
-    pose.rotation = rotation;
+void LightingValidation::move(ECS& ecs, EntityID entity, const Trs& pose) {
     ecs.getComponent<TransformComponent>(entity).worldMatrix = pose.matrix(); // tracked write
     ecs.markChanged<TransformComponent>(entity); // explicit ECS touch for the fixture contract
 }
@@ -235,21 +231,22 @@ void LightingValidation::update(float dt, ECS& ecs) {
     // trigonometric inputs bounded even for a large finite scripted dt.
     const float t = float(std::fmod(time_, 40.0 * double(pi)));
     if (scenario_ == "moving-sun") {
-        move(ecs, sun_, {}, orientLight({0.6f * std::sin(t * 0.5f), 1, 0.6f * std::cos(t * 0.5f)}));
+        move(ecs, sun_, {.rotation = orientLight({0.6f * std::sin(t * 0.5f), 1, 0.6f * std::cos(t * 0.5f)})});
     } else if (scenario_ == "moving-emissive") {
-        move(ecs, panel_, {0.9f * std::sin(t * 0.7f), 3.98f, -0.3f + 0.45f * std::sin(t * 0.4f)},
-             glm::angleAxis(pi, glm::vec3(0, 0, 1)));
+        move(ecs, panel_, {{0.9f * std::sin(t * 0.7f), 3.98f, -0.3f + 0.45f * std::sin(t * 0.4f)},
+                           glm::angleAxis(pi, glm::vec3(0, 0, 1)), EmissivePanelSize});
         auto& material = ecs.getComponent<MaterialComponent>(panel_);
         material.emissiveFactor = glm::vec3(12.0f + 4.0f * std::sin(t * 0.35f));
         ecs.markChanged<MaterialComponent>(panel_);
     } else if (scenario_ == "disocclusion") {
-        move(ecs, mover_, {1.3f * std::sin(t * 1.2f), 1.8f, 1.1f}, identity);
+        move(ecs, mover_, {{1.3f * std::sin(t * 1.2f), 1.8f, 1.1f}, identity, DisocclusionCasterSize});
     } else if (scenario_ == "cache-stress") {
         for (u32 i = 0; i < cacheCasters_.size(); ++i) {
             auto position = cacheOrigins_[i]; position.x += 0.15f * std::sin(t + float(i));
-            move(ecs, cacheCasters_[i], position, glm::angleAxis(t * 0.25f + float(i) * 0.1f, glm::vec3(0, 1, 0)));
+            move(ecs, cacheCasters_[i], {position, glm::angleAxis(t * 0.25f + float(i) * 0.1f, glm::vec3(0, 1, 0)),
+                                         CacheCasterSize});
         }
-        move(ecs, sun_, {}, orientLight({-0.4f + 0.2f * std::sin(t * 0.5f), 1, 0.2f}));
+        move(ecs, sun_, {.rotation = orientLight({-0.4f + 0.2f * std::sin(t * 0.5f), 1, 0.2f})});
         const u32 step = u32(std::fmod(std::floor(time_ / 0.5), double(cacheCasters_.size())));
         if (step != materialStep_) {
             materialStep_ = step;
@@ -264,7 +261,7 @@ void LightingValidation::update(float dt, ECS& ecs) {
 
 void LightingValidation::teardown(ECS& ecs, GpuScene&) {
     for (EntityID e : entities_) ecs.destroyEntity(e);
-    entities_.clear(); cacheCasters_.clear(); cacheOrigins_.clear(); poses_.clear();
+    entities_.clear(); cacheCasters_.clear(); cacheOrigins_.clear();
     panel_ = sun_ = mover_ = thinWall_ = embeddedSolid_ = alphaReceiver_ = INVALID_ENTITY;
     plane_ = cube_ = ~0u; time_ = 0; cameraSegment_ = ~0u; materialStep_ = 0; positiveStepUpdates_ = 0;
 }

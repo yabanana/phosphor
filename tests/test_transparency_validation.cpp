@@ -51,6 +51,11 @@ constexpr PlaneRow kTable[8] = {
     {{1.0f, 1.0f, 1.0f}, 0.375f, 0, -20},     {{2.0f, 2.0f, 0.125f}, 0.3125f, +12, +12}, {{0.125f, 2.0f, 2.0f}, 0.625f, -12, -12},
     {{3.0f, 0.125f, 3.0f}, 0.1875f, +30, -8}, {{0.625f, 0.625f, 0.625f}, 0.875f, -30, +8}};
 
+glm::quat firstPlaneRotation() {
+    return glm::angleAxis(glm::radians(kTable[0].yaw), glm::vec3(0, 1, 0)) *
+           glm::angleAxis(glm::radians(kTable[0].pitch), glm::vec3(1, 0, 0));
+}
+
 // --- independent double-precision geometry ---------------------------------------------------------------------------------
 using dvec3 = glm::dvec3;
 
@@ -504,16 +509,15 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK(w.store.slotOf(bench.pointLight()) == ~0u);
         // The plane scale is the 2 m half extent.
         const TransformComponent& t = w.ecs.getComponent<TransformComponent>(bench.blended()[0]);
-        // The column lengths, up to float rounding: the first plane is yawed.
-        CHECK(std::abs(glm::length(glm::vec3(t.worldMatrix[0])) - 4.0f) < 1e-6f);
-        CHECK(std::abs(glm::length(glm::vec3(t.worldMatrix[1])) - 4.0f) < 1e-6f);
+        CHECK(glm::mat3(t.worldMatrix) == glm::mat3(Trs{.rotation = firstPlaneRotation(), .scale = {4.0f, 4.0f, 1.0f}}.matrix()));
     }
     {
         World w; // an unlit rig: planes of half extent 20 m, no light
         TransparencyValidation bench("oit-planes-4");
         bench.setup(w.ecs, w.scene, w.textures);
         CHECK(bench.pointLight() == INVALID_ENTITY);
-        CHECK(std::abs(glm::length(glm::vec3(w.ecs.getComponent<TransformComponent>(bench.blended()[0]).worldMatrix[0])) - 40.0f) < 1e-5f);
+        CHECK(glm::mat3(w.ecs.getComponent<TransformComponent>(bench.blended()[0]).worldMatrix) ==
+              glm::mat3(Trs{.rotation = firstPlaneRotation(), .scale = {40.0f, 40.0f, 1.0f}}.matrix()));
     }
 }
 

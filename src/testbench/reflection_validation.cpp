@@ -17,6 +17,8 @@ namespace {
 constexpr std::array<std::string_view,13> names{"mirror","roughness","ao-cavity","probe-parallax","moving-light","disocclusion","wide-emission","ao-temporal-wall","specular-environment","fog-depths","rough-emitter","probe-box","coat-emitter"};
 constexpr float pi=3.14159265358979323846f;
 const glm::quat identity(1,0,0,0);
+// Full sizes of the meshes update() moves.
+const glm::vec3 AOWallSize(8,1,8),EmitterSize(1.1f,1.6f,0.3f),OccluderSize(1.15f,2.5f,0.4f);
 glm::quat sunRotation(glm::vec3 towardSun) {
     const glm::vec3 a(0,0,-1),b=-glm::normalize(towardSun);
     const float c=std::clamp(glm::dot(a,b),-1.f,1.f);
@@ -34,8 +36,7 @@ std::span<const std::string_view> ReflectionValidation::scenarios(){return names
 EntityID ReflectionValidation::mesh(ECS& ecs,u32 handle,glm::vec3 p,glm::vec3 size,glm::quat q,
                                      glm::vec3 color,float metallic,float roughness,glm::vec3 emission,bool isStatic) {
     const auto e=ecs.createEntity();entities_.push_back(e);
-    const Trs& pose=poses_[e]={p,q,size};
-    ecs.addComponent(e,TransformComponent{.worldMatrix=pose.matrix()});
+    ecs.addComponent(e,TransformComponent{.worldMatrix=Trs{p,q,size}.matrix()});
     MeshInstanceComponent i;i.meshHandle=handle;i.materialIndex=0;i.setVisible(true);i.setCastsShadows(true);i.setStatic(isStatic);
     ecs.addComponent(e,std::move(i));
     MaterialComponent m;m.baseColorFactor=glm::vec4(color,1);m.metallicFactor=metallic;m.roughnessFactor=roughness;
@@ -59,7 +60,7 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
         mirror_=mesh(ecs,plane_,{0,0,0},{8,1,8},faceCamera,{.5f,.5f,.5f},0,1);
         // Rotate the plane from +Y to -X; the receiver normal is perpendicular.
         // Size8 covers every radius2 AO hit. Both-sided wall is physical opacity.
-        occluder_=mesh(ecs,plane_,{.8f,0,0},{8,1,8},glm::angleAxis(pi*.5f,glm::vec3(0,0,1)),{.5f,.5f,.5f},0,1);
+        occluder_=mesh(ecs,plane_,{.8f,0,0},AOWallSize,glm::angleAxis(pi*.5f,glm::vec3(0,0,1)),{.5f,.5f,.5f},0,1);
         ecs.getComponent<MaterialComponent>(occluder_).doubleSided=true;
         time_=0;positiveUpdates_=0;cameraSegment_=~0u;return;
     }
@@ -180,7 +181,7 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
         mirror_=mesh(ecs,plane_,{0,1.7f,MirrorPlaneZ},{4,1,3.4f},towardCamera,{0.95f,0.95f,0.95f},1,0.04f);
         // Emissive red surface behind the default camera: primary SSR cannot
         // discover it from a visibility buffer, a true mirror RT ray can.
-        panel_=mesh(ecs,cube_,{1.0f,1.3f,8.4f},{1.1f,1.6f,0.3f},identity,{0.75f,0.1f,0.06f},0,0.8f,{8,0.4f,0.2f},scenario_!="moving-light");
+        panel_=mesh(ecs,cube_,{1.0f,1.3f,8.4f},EmitterSize,identity,{0.75f,0.1f,0.06f},0,0.8f,{8,0.4f,0.2f},scenario_!="moving-light");
         mesh(ecs,cube_,{-1.2f,0.65f,3.0f},{0.9f,1.3f,0.9f},identity,{0.04f,0.12f,0.65f},0,0.8f);
         if(scenario_=="probe-parallax") {
             // Local color walls distinguish a world-space box-projected probe
@@ -190,28 +191,27 @@ void ReflectionValidation::setup(ECS& ecs,GpuScene& scene,TextureManager& textur
             roughness_.push_back(mesh(ecs,sphere_,{0,0.65f,2},{1,1,1},identity,{0.9f,0.9f,0.9f},1,0.35f));
         }
         if(scenario_=="disocclusion")
-            occluder_=mesh(ecs,cube_,{0,1.25f,2.0f},{1.15f,2.5f,0.4f},identity,{0.5f,0.45f,0.2f},0,0.9f,glm::vec3(0),false);
+            occluder_=mesh(ecs,cube_,{0,1.25f,2.0f},OccluderSize,identity,{0.5f,0.45f,0.2f},0,0.9f,glm::vec3(0),false);
     }
     time_=0;lightStep_=0;cameraSegment_=~0u;
 }
-void ReflectionValidation::move(ECS& ecs,EntityID e,glm::vec3 p,glm::quat q) {
+void ReflectionValidation::move(ECS& ecs,EntityID e,const Trs& pose) {
     if(e==INVALID_ENTITY)return;
-    Trs& pose=poses_.at(e);
-    if(pose.position==p&&pose.rotation==q)return;
-    pose.position=p;pose.rotation=q;
-    ecs.getComponent<TransformComponent>(e).worldMatrix=pose.matrix();
+    const glm::mat4 matrix=pose.matrix();
+    if(std::as_const(ecs).getComponent<TransformComponent>(e).worldMatrix==matrix)return;
+    ecs.getComponent<TransformComponent>(e).worldMatrix=matrix;
 }
 void ReflectionValidation::update(float dt,ECS& ecs) {
     if(!std::isfinite(dt)||dt<0)throw std::invalid_argument("Reflection fixture dt must be finite nonnegative");
     if(dt==0)return;time_+=dt;
     if(aoTemporalControl()) {
         const auto ordinal=positiveUpdates_++;
-        if(ordinal==AOWallStep)move(ecs,occluder_,{8,0,0},glm::angleAxis(pi*.5f,glm::vec3(0,0,1)));
+        if(ordinal==AOWallStep)move(ecs,occluder_,{{8,0,0},glm::angleAxis(pi*.5f,glm::vec3(0,0,1)),AOWallSize});
         return;
     }
     if(scenario_=="moving-light") {
         const float phase=float(std::fmod(time_,ScriptPeriodSeconds));
-        move(ecs,panel_,{1.0f+0.7f*std::sin(phase),1.3f,8.4f},identity);
+        move(ecs,panel_,{{1.0f+0.7f*std::sin(phase),1.3f,8.4f},identity,EmitterSize});
         ecs.getComponent<TransformComponent>(sun_).worldMatrix=
             Trs{.rotation=sunRotation({-0.35f+0.3f*std::sin(phase*0.6f),0.85f,0.4f})}.matrix();
         const u32 step=u32(time_/LightStepSeconds)%4u;
@@ -224,11 +224,11 @@ void ReflectionValidation::update(float dt,ECS& ecs) {
     } else if(scenario_=="disocclusion") {
         const float phase=float(std::fmod(time_,ScriptPeriodSeconds));
         const float x=phase<2?0:phase<4?1.8f*(phase-2)/2:1.8f;
-        move(ecs,occluder_,{x,1.25f,2},identity);
+        move(ecs,occluder_,{{x,1.25f,2},identity,OccluderSize});
     }
 }
 void ReflectionValidation::teardown(ECS& ecs,GpuScene&) {
-    for(auto e:entities_)ecs.destroyEntity(e);entities_.clear();roughness_.clear();poses_.clear();
+    for(auto e:entities_)ecs.destroyEntity(e);entities_.clear();roughness_.clear();
     panel_=mirror_=sun_=occluder_=INVALID_ENTITY;plane_=cube_=sphere_=~0u;time_=0;positiveUpdates_=0;cameraSegment_=~0u;
 }
 CameraSetup ReflectionValidation::getDefaultCamera()const {
