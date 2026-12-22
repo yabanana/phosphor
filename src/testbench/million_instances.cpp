@@ -100,9 +100,7 @@ EntityID MillionInstances::createInstance(ECS& ecs, std::mt19937& rng, Transform
         ecs.addComponent(e, std::move(m));
     }
     if (parent != INVALID_ENTITY) {
-        HierarchyComponent h{};
-        h.parent = parent;
-        ecs.addComponent(e, std::move(h));
+        ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)});
     }
     // ~1 %: an entity with its own material (instead of the library).  Sixth review rig: --scene-burst-material forces it on
     // or off after the draw (the RNG sequence is the same either way).

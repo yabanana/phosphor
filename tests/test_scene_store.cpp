@@ -48,7 +48,7 @@ glm::mat4 motionWorld(glm::vec3 centre, float r, float cp, float sp, float h, co
 glm::mat4 expectedWorld(const ECS& ecs, EntityID e) {
     const TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
     if (ecs.hasComponent<HierarchyComponent>(e)) {
-        return expectedWorld(ecs, ecs.getComponent<HierarchyComponent>(e).parent) * xf.worldMatrix;
+        return expectedWorld(ecs, ecs.getComponent<HierarchyComponent>(e).parent.id()) * xf.worldMatrix;
     }
     if (ecs.hasComponent<MotionComponent>(e)) {
         const MotionComponent& m = ecs.getComponent<MotionComponent>(e);
@@ -113,7 +113,7 @@ struct World {
     EntityID child(EntityID parent, u32 meshIdx, glm::vec3 pos, glm::vec3 scale = glm::vec3(1.0f), u32 mat = 0,
                    bool ownMat = false) {
         const EntityID e = add(meshIdx, pos, scale, mat, ownMat);
-        ecs.addComponent(e, HierarchyComponent{parent});
+        ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)});
         return e;
     }
 
@@ -305,7 +305,7 @@ struct Churn {
         if (rnd(100) < 35 && alive.size() > 1) {
             const EntityID p = alive[rnd(static_cast<u32>(alive.size() - 1))];
             if (gdepth[p] < 4) {
-                w.ecs.addComponent(e, HierarchyComponent{p});
+                w.ecs.addComponent(e, HierarchyComponent{w.ecs.ref(p)});
                 gdepth[e] = gdepth[p] + 1;
             }
         }
@@ -333,7 +333,10 @@ struct Churn {
 
     void destroy() {
         if (alive.empty()) return;
-        const u32 i = rnd(static_cast<u32>(alive.size()));
+        destroyAt(rnd(static_cast<u32>(alive.size())));
+    }
+
+    void destroyAt(size_t i) {
         w.ecs.destroyEntity(alive[i]);
         alive[i] = alive.back();
         alive.pop_back();
@@ -345,7 +348,7 @@ struct Churn {
         if (alive.empty()) return;
         const EntityID e = alive[rnd(static_cast<u32>(alive.size()))];
         ECS& ecs = w.ecs;
-        switch (rnd(12)) {
+        switch (rnd(13)) {
         case 0: destroy(); break;
         case 1: case 2: case 3: { // move
             auto& xf = ecs.getComponent<TransformComponent>(e);
@@ -365,7 +368,7 @@ struct Churn {
                 if (rnd(2)) { ecs.getArray<HierarchyComponent>().remove(e); gdepth[e] = 0; }
                 else {
                     const EntityID p = alive[rnd(static_cast<u32>(alive.size()))];
-                    if (gdepth[p] == 0 && p != e) { ecs.getComponent<HierarchyComponent>(e).parent = p; gdepth[e] = 1; }
+                    if (gdepth[p] == 0 && p != e) { ecs.getComponent<HierarchyComponent>(e).parent = ecs.ref(p); gdepth[e] = 1; }
                 }
             }
             break;
@@ -380,6 +383,15 @@ struct Churn {
             if (rnd(40) == 0) {
                 for (TransformComponent& t : ecs.getArray<TransformComponent>().data()) {
                     if (rnd(4) == 0) { t.position.x += 0.25f; t.updateMatrix(); }
+                }
+            }
+            break;
+        case 11: // a parent destroyed and its id recycled in the same frame
+            if (ecs.hasComponent<HierarchyComponent>(e)) {
+                const EntityRef p = std::as_const(ecs).getComponent<HierarchyComponent>(e).parent;
+                if (ecs.alive(p)) {
+                    destroyAt(static_cast<size_t>(std::find(alive.begin(), alive.end(), p.id()) - alive.begin()));
+                    spawn();
                 }
             }
             break;
@@ -1651,6 +1663,38 @@ TEST_CASE("scene store: a removal moves no child or parent (holes): no CSR rebui
         CHECK(w2.store.childOffsets()[sP + 1] == w2.store.childOffsets()[sP]); // no child left
         CHECK(w2.verify().empty());
     }
+}
+
+namespace {
+
+// A parent destroyed and its id taken by a new entity, seen by the store in one sync or in two: the child belongs to neither.
+void checkRecycledParent(bool syncBetween) {
+    World w;
+    const EntityID parent = w.add(0);
+    const EntityID child  = w.child(parent, 0, glm::vec3(1.0f, 0.0f, 0.0f));
+    w.frame();
+    const u32 parentSlot = w.store.slotOf(parent);
+    REQUIRE(w.store.slotOf(child) != NONE);
+
+    w.ecs.destroyEntity(parent);
+    if (syncBetween) w.frame();
+    REQUIRE(w.add(0) == parent);
+    w.frame();
+    REQUIRE(w.store.slotOf(parent) == parentSlot); // the newcomer looks like the old parent: same bucket and slot
+    CHECK(w.store.slotOf(child) == NONE);
+    w.store.clear();
+    w.frame();
+    CHECK(w.store.slotOf(child) == NONE);
+}
+
+} // namespace
+
+TEST_CASE("rf.30.recycled_parent: a child does not follow the entity that recycles its parent's id") {
+    checkRecycledParent(true);
+}
+
+TEST_CASE("rf.30.recycled_parent_same_sync: nor when the id is recycled between two syncs") {
+    checkRecycledParent(false);
 }
 
 TEST_CASE("scene store: hierarchy deeper than the GPU levels is an error and the entity is skipped") {

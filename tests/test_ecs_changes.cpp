@@ -7,6 +7,8 @@
 #include "scene/procedural.h"
 
 #include <algorithm>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -338,4 +340,31 @@ TEST_CASE("ecs: destroyed ids are reused and a double destroy hands nothing out 
         maxId = std::max(maxId, e);
     }
     CHECK(maxId <= d);
+}
+
+
+
+static_assert(!std::is_copy_constructible_v<ECS> && !std::is_move_constructible_v<ECS>,
+              "the removal callbacks point back at their ECS");
+
+TEST_CASE("rf.30.double_add: a second component of one type is refused and stores nothing") {
+    ECS ecs;
+    const EntityID a = ecs.createEntity(), b = ecs.createEntity();
+    ecs.addComponent(a, Value{1});
+    ecs.addComponent(b, Value{2});
+    CHECK_THROWS_AS(ecs.addComponent(a, Value{3}), std::runtime_error);
+    CHECK(std::as_const(ecs).getArray<Value>().size() == 2u);
+    CHECK(std::as_const(ecs).getComponent<Value>(a).v == 1);
+}
+
+TEST_CASE("rf.30.dead_id: a destroyed or never created id takes no component") {
+    ECS ecs;
+    const EntityID a = ecs.createEntity();
+    ecs.destroyEntity(a);
+    CHECK_THROWS_AS(ecs.addComponent(a, Value{1}), std::runtime_error);
+    CHECK_THROWS_AS(ecs.addComponent(a + 1u, Value{1}), std::runtime_error);
+    CHECK_THROWS_AS(ecs.addComponent(INVALID_ENTITY, Value{1}), std::runtime_error);
+    const EntityID recycled = ecs.createEntity();
+    REQUIRE(recycled == a);
+    CHECK_FALSE(ecs.hasComponent<Value>(recycled));
 }

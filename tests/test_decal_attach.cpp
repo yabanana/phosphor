@@ -414,7 +414,7 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
     ecs.addComponent(decal, TransformComponent(decalTransform));
     DecalComponent component;
     component.channels = DECAL_CHANNEL_BASE_COLOR;
-    attachDecal(component, ecs, instance);
+    component.attachedTo = ecs.ref(instance);
     ecs.addComponent(decal, DecalComponent(component));
 
     store.sync(ecs, scene);
@@ -821,7 +821,7 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     const TransformComponent& quad = reuse.ecs.getArray<TransformComponent>().get(reusedId);
     CHECK(quad.position == glm::vec3(2.0f, 0.01f, 1.0f));
 
-    // Synthetic: attachedTo set by hand (incarnation 0), attached to an entity without a store slot, and the control with a mesh.
+    // Synthetic: attached to an entity without a store slot, and the control with a mesh.
     GpuScene scene;
     ECS ecs;
     SceneStore store;
@@ -850,30 +850,22 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     REQUIRE(store.slotOf(withMesh) != ~0u);
     REQUIRE(store.slotOf(bare) == ~0u);
 
-    const auto addDecal = [&](const EntityID target, const bool viaAttach) {
+    const auto addDecal = [&](const EntityID target) {
         const EntityID d = addTransform();
         DecalComponent c;
-        if (viaAttach) {
-            attachDecal(c, ecs, target);
-        } else {
-            c.attachedTo = target;
-        }
+        c.attachedTo = ecs.ref(target);
         ecs.addComponent(d, DecalComponent(c));
     };
     DecalTable table;
-    addDecal(withMesh, false);
+    addDecal(bare);
     extractDecals(ecs, store, table);
     CHECK(table.rows.empty());
     CHECK(table.rejected == 1u);
-    addDecal(bare, true);
-    extractDecals(ecs, store, table);
-    CHECK(table.rows.empty());
-    CHECK(table.rejected == 2u);
-    addDecal(withMesh, true); // the control
+    addDecal(withMesh); // the control
     extractDecals(ecs, store, table);
     CHECK(table.rows.size() == 1);
     CHECK(table.attached == 1u);
-    CHECK(table.rejected == 2u);
+    CHECK(table.rejected == 1u);
 }
 
 // ---- T8: the rigs through the store -------------------------------------------------------------------------------------------------

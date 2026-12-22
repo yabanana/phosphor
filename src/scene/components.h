@@ -2,6 +2,7 @@
 
 #include "core/types.h"
 #include "renderer/material_description.h"
+#include "scene/ecs.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -23,10 +24,11 @@ struct TransformComponent {
 
 // F5.2: the entity's TransformComponent is LOCAL to `parent` (its
 // worldMatrix field holds the local matrix); the GPU computes the world
-// matrix world(parent) * local (renderer/transform_math.h).  The parent must
+// matrix world(parent) * local (renderer/transform_math.h).  The child is
+// drawn only while `parent` is alive.  The parent must
 // have a MeshInstanceComponent (an instance slot); depth < SCENE_MAX_LEVELS.
 struct HierarchyComponent {
-    EntityID parent = INVALID_ENTITY;
+    EntityRef parent;
 };
 
 // F5.6: procedural motion evaluated on the GPU every frame (no CPU work per
@@ -125,10 +127,9 @@ struct ParticleEmitterComponent {
 // F16.4 (ticket 36): a projected decal.  The box is the entity's TransformComponent::worldMatrix applied to the unit cube
 // [-0.5, 0.5]^3; the decal projects along its local Z and uv = decal.xy + 0.5.  Texture indices are bindless (~0u = none).
 // `channels` holds the DECAL_CHANNEL_* bits of renderer/gpu_types.h (base colour 1, normal 2, roughness 4, metallic 8,
-// occlusion 16, emission 32).  `attachedTo` is live since ticket 41: the decal's TransformComponent is then LOCAL to that instance (the
+// occlusion 16, emission 32).  With `attachedTo` set, the decal's TransformComponent is LOCAL to that instance (the
 // convention of HierarchyComponent), the decal follows the instance's current world matrix and decorates only its slot; a decal whose
-// `attachedIncarnation` differs from ECS::incarnation(attachedTo) (destroyed instance, recycled id, or never attached through
-// `attachDecal`) or whose instance has no store slot is counted as rejected.
+// instance was destroyed or has no store slot is counted as rejected.
 // No angle-fade field: angle fade is out of F16.
 struct DecalComponent {
     u32       baseColorTexIndex = ~0u; // base colour + alpha
@@ -144,8 +145,7 @@ struct DecalComponent {
     float     opacity     = 1.0f;
     u32       channels    = 1u;        // DECAL_CHANNEL_BASE_COLOR
     i32       sortOrder   = 0;
-    EntityID  attachedTo  = INVALID_ENTITY;
-    u32       attachedIncarnation = 0; // F16 ticket 41: ECS::incarnation(attachedTo) when attached (CPU only; attachDecal sets both)
+    EntityRef attachedTo;
 };
 
 struct CameraComponent {
