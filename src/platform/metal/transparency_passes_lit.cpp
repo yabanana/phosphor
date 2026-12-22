@@ -50,7 +50,7 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         burstBits_ = listBits_;
     }
     if (burst_ && loading) pipelines_.waitReady(burstMesh_);
-    createSunRayTables(servedLitPipelines()); // F16 ticket 15a (review F7): at the load's wait for a loading request
+    createSunRayTables(servedLitPipelines());
 }
 
 const TransparencyPasses::LitPipelines* TransparencyPasses::findPair(u32 mask, u32 bits) const {
@@ -190,7 +190,7 @@ bool TransparencyPasses::litReadyFor(u32 featureUnion, u32 listBits) const {
     const u32 mask = transparencyLitMask(featureUnion); // F16 ticket 14b: requestLit's mask (the gate's pair is the pair the frame draws)
     if (!rasterTransportReadyFor(listBits)) return false; // F16 ticket 26: raster bits wait for the pyramid's two pipelines (brief 22)
     const LitPipelines* known = findPair(mask, listBits);
-    return known != nullptr && pipelines_.gateReady(known->mesh) && pipelines_.gateReady(known->indexed); // review round 3 (LIT)
+    return known != nullptr && pipelines_.gateReady(known->mesh) && pipelines_.gateReady(known->indexed);
 }
 
 } // namespace phosphor

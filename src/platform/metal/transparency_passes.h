@@ -211,7 +211,7 @@ private:
     [[nodiscard]] const LitPipelines* findPair(u32 mask, u32 bits) const;
     /// Requests the pair once; a loading request waits for both pipelines.  Valid until the next request.
     const LitPipelines& requestPair(u32 mask, u32 bits, bool loading);
-    /// F16.46 (WP UNION): the pair the frame draws -- the pair of (litMask_, listBits_) once final, else a final cached pair of
+    /// The pair the frame draws: the pair of (litMask_, listBits_) once final, else a final cached pair of
     /// the same list bits whose union covers litMask_ (a union that shrank at run time), else the pair of (litMask_, listBits_).
     [[nodiscard]] const LitPipelines* servedLitPipelines() const;
     [[nodiscard]] pipe::PipelineHandle litMeshHandle() const;
