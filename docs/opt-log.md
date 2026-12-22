@@ -2756,3 +2756,24 @@ edge band); every key is `pass true`, `report_only true`.
 
 lit-textured's p99 (0.0333) lies above its floor (0.0236) and its max is 0.83; the key is report-only by design (14b), so
 the tail is published without a cause claimed here and no optimisation decision follows from it.
+
+## 2026-12-22 — Static cascade cache (`--shadow-cache on`): measured, NOT adopted
+
+Question: does caching the static casters of the cascades save GPU time?  M5 Max, macOS 27.3 (26C5047e), AC power, revision
+a847426b, Release, 1920x1080, `--shadows csm --no-vsync --gpu-timing-serial --warmup 64 --frames 240`; no build and no other GPU
+process ran.  V0 = cache off, V1 = cache on, V2 = V1 without the static draws of a cascade whose tiles are all valid (one-line
+throwaway patch).  Three runs per variant in rotating order; the value is the median of the per-run p50 sums of the sun-shadow
+units (cascades, cache passes, filter), in ms; in brackets the spread of the three runs.
+
+| Scene | V0 | V1 | V2 |
+|---|---|---|---|
+| Sponza, still camera (`--bench 4`) | 1.990 (0.070) | 2.629 (0.040) | 2.507 (0.043) |
+| Sponza, scripted camera (`--temporal-script`) | 1.975 (0.064) | 2.579 (0.109) | 2.600 (0.108) |
+| 5000 instances, 2% dynamic (`--bench 8`) | 1.291 (0.008) | 1.931 (0.023) | 1.776 (0.034) |
+| `cache-stress`: every caster changes | 1.179 (0.042) | 1.627 (0.022) | 1.632 (0.041) |
+
+Images with the cache on and off: 0 different pixels of 2,073,600 in all four scenes.  Controls: `--debug-gpu-cost 2000` shows as a
+unit of 1.436 ms; `--debug-lighting-corrupt cache` makes the lighting check fail (exit 1).
+
+The cache is slower in every scene, its best case included, by 0.45 to 0.65 ms.  Rule fixed before the run: remove it unless V1 or
+V2 beats V0 by more than the spread in a real scene.  Decision: removal (D13 = B of the refactoring plan).
