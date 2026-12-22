@@ -332,9 +332,9 @@ bool Engine::f16BlendGateOpen() const {
     if (transparency_ && mesh_) {
         const TransparentListFacts facts = transparentListFacts(options_.visibility, options_.transparency, *store_);
         RoutedGateInputs in;
-        in.routedBits = transparentGateBits(facts);
-        // The union requestLit and prewarmLit take.  Not the current one: a held edit that adds a routed form applies none of it
-        // while held, so the current union's pair is never requested.
+        in.gateBits = transparentGateBits(facts);
+        // The union of the first frame that applies the held edits, which prewarmLit compiles.  Not the current one: when an edit adds a
+        // routed form, nothing requests the current union's pair at the new bits, and waiting for it would hold the edit forever.
         in.targetUnion  = transparentTargetUnion(facts, store_->pipelineFeatureUnion());
         in.currentUnion = in.targetUnion;
         // Under routed gate bits an un-routing edit (never held) can take a frame to TRANSPARENCY_BLEND whenever a blended material
@@ -434,7 +434,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     const u32  currentUnion    = store_->pipelineFeatureUnion();
     const u32  targetUnion     = transparentTargetUnion(facts, currentUnion); // requestLit's union once every held delta applies
     RoutedGateInputs in;
-    in.routedBits   = transparentGateBitSets(facts.routeAll)[1];
+    in.gateBits     = transparentGateBitSets(facts.routeAll)[1];
     in.targetUnion  = targetUnion;
     in.currentUnion = currentUnion;
     // R7 residual review 2: the TRANSPARENCY_BLEND forms only when a BLEND frame is reachable (a scene without a blended material -- a

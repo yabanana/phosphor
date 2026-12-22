@@ -1138,7 +1138,7 @@ bool engineHolds(const std::string& code) {
 
 // Engine::f16BlendGateOpen hands the composition the gate bits and the target union as both unions.
 bool gateOpenHolds(const std::string& body) {
-    return eachOnce(body, {"in.routedBits=transparentGateBits(facts);",
+    return eachOnce(body, {"in.gateBits=transparentGateBits(facts);",
                            "in.targetUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());in.currentUnion=in.targetUnion;",
                            "in.blendForms=transparentGateNeedsBlendForms(facts);", "r=composeBlendGate(in).readiness;"}) &&
            // And the union-keyed owners' term of the union it covers (f16UnionCover_).
@@ -1148,7 +1148,8 @@ bool gateOpenHolds(const std::string& body) {
 
 // The one list of owners both gates wait for.
 bool composeHolds(const std::string& body) {
-    return eachOnce(body, {"in.overflowControl=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;",
+    return eachOnce(body, {"returncomposeRoutedGate(in,[&](RoutedGateTermterm,u32featureUnion,u32listBits){",
+                           "in.overflowControl=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_OVERFLOW_OPAQUE;",
                            "in.noFullTwins=options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_NO_FULL_TWINS;",
                            "in.pass=transparency_->passGateReady();", // final, failed or usable (the frame: passReady)
                            "in.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();",
@@ -1298,6 +1299,7 @@ TEST_CASE("F16 22 G10: the host hooks, the shadow prewarms, the owners and the f
     CHECK_FALSE(composeHolds(damage(composeBody, "in.coverageSun=!shadows_||shadows_->coverageSunPrewarmed();", "")));
     CHECK_FALSE(composeHolds(damage(composeBody, "coverageSunPrewarmed()", "coverageSunReady()")));
     CHECK_FALSE(composeHolds(damage(composeBody, "&&shadows_->coverageMapPrewarmed()", "")));
+    CHECK_FALSE(composeHolds(damage(composeBody, "u32featureUnion,u32listBits", "u32listBits,u32featureUnion")));
     // (c) prepareF16Transparency.
     const std::string frameBody = bodyAfter(lane, "voidEngine::prepareF16Transparency(u32renderWidth,u32renderHeight,floatmipBias){");
     CHECK(inOrderOnce(frameBody, frameOrder()));
@@ -2074,7 +2076,7 @@ TEST_CASE("rf.73.same-gate: the BLEND gate is the composition over one union, on
         reference.coverageMap       = bit(12);
 
         RoutedGateInputs in;
-        in.routedBits      = gateBits;
+        in.gateBits        = gateBits;
         in.targetUnion     = featureUnion;
         in.currentUnion    = featureUnion;
         in.blendForms      = blendForms;

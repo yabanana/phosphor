@@ -2437,7 +2437,7 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     // composition"); the routed half hands it its own inputs.
     CHECK(countOf(oit, "in.blendForms=transparentBlendFrameReachable(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_DRAWN_HELD;") ==
           1u); // R7 residual review 2 and its control
-    CHECK(countOf(oit, "in.routedBits=transparentGateBitSets(facts.routeAll)[1];in.targetUnion=targetUnion;in.currentUnion=currentUnion;") == 1u);
+    CHECK(countOf(oit, "in.gateBits=transparentGateBitSets(facts.routeAll)[1];in.targetUnion=targetUnion;in.currentUnion=currentUnion;") == 1u);
 }
 
 namespace {
@@ -3776,7 +3776,7 @@ TEST_CASE("F16.46 (WP UNION): the union-keyed owners' term of both halves of the
     // pairs must be final -- the target's being final is not enough.
     constexpr u32 target = TRANS | VOLUME | SHEEN, current = TRANS | VOLUME;
     RoutedGateInputs in;
-    in.routedBits   = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
+    in.gateBits     = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
     in.targetUnion  = target;
     in.currentUnion = current;
     in.pass = in.coverageSun = in.coverageMap = true;
@@ -3926,7 +3926,7 @@ TEST_CASE("F16 R7 residual review (second re-review, INFO): the routed half's co
     constexpr u32 routedBits = TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT;
     constexpr u32 target = TRANS | VOLUME | SHEEN, current = TRANS | VOLUME;
     RoutedGateInputs in;
-    in.routedBits = routedBits;
+    in.gateBits = routedBits;
     in.targetUnion = target;
     in.currentUnion = current;
     in.pass = in.coverageSun = in.coverageMap = true;
