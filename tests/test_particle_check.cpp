@@ -20,6 +20,7 @@
 #include "testbench/testbench.h"
 
 #include "null_texture_manager.h"
+#include "support/source_text.h"
 
 #include <algorithm>
 #include <array>
@@ -38,6 +39,7 @@
 #include <vector>
 
 using namespace phosphor;
+namespace source = phosphor::test::source;
 
 namespace {
 
@@ -48,54 +50,6 @@ std::string readFile(const std::filesystem::path& path) {
     std::ostringstream text;
     text << in.rdbuf();
     return text.str();
-}
-
-// Local copy of 31a's stripper (tests/test_particle_step.cpp): removes comments, string and character literals and preprocessor lines.
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
 }
 
 bool parseArgs(std::vector<std::string> args, LaunchOptions& out, std::string& error) {
@@ -414,7 +368,7 @@ TEST_CASE("F16 31b: the corruption rules, the kernel names and the seed switch")
 // ---- c: kernels -------------------------------------------------------------------------------------------------------------------------
 
 TEST_CASE("F16 31b: the corrupt file holds the two negative-control kernels") {
-    const std::string code = stripNonCode(readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders/particles_corrupt.metal"));
+    const std::string code = source::code("shaders/particles_corrupt.metal");
     std::vector<std::string> names;
     const std::regex declaration("kernel[ \\t\\r\\n]+void[ \\t\\r\\n]+([A-Za-z0-9_]+)");
     for (auto it = std::sregex_iterator(code.begin(), code.end(), declaration); it != std::sregex_iterator(); ++it) names.push_back((*it)[1]);

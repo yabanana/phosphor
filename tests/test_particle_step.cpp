@@ -16,6 +16,7 @@
 #include "testbench/testbench.h"
 
 #include "null_texture_manager.h"
+#include "support/source_text.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -23,25 +24,17 @@
 #include <cctype>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <regex>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 using namespace phosphor;
+namespace source = phosphor::test::source;
 
 namespace {
-
-std::string readFile(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
 
 // Whether `text` defines the macro `name` (`#define NAME`, any spacing).
 bool definesMacro(const std::string& text, const std::string& name) {
@@ -51,55 +44,6 @@ bool definesMacro(const std::string& text, const std::string& name) {
     while (std::getline(lines, line))
         if (std::regex_search(line, pattern)) return true;
     return false;
-}
-
-// Removes `//` and `/* */` comments, string and character literals and preprocessor lines (with their backslash continuations);
-// the stripper of tests/test_particle_math.cpp.  Newlines are kept.
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
 }
 
 bool isIdentChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
@@ -124,7 +68,7 @@ std::vector<std::string> identifiers(const std::string& code) {
 // type, a library call, a division, any access to a simulated field of a particle or an emitter (that arithmetic lives in
 // renderer/particle_math.h), more than one loop, a while / do loop.  Each finding is a short text.
 std::vector<std::string> kernelViolations(const std::string& source) {
-    const std::string code = stripNonCode(source);
+    const std::string code = source::stripNonCode(source);
     std::vector<std::string> found;
     if (code.find('/') != std::string::npos) found.push_back("operator /");
     const std::vector<std::string> ids = identifiers(code);
@@ -149,7 +93,7 @@ std::vector<std::string> definitionSites(const std::string& name) {
             if (!entry.is_regular_file()) continue;
             const std::string ext = entry.path().extension().string();
             if (ext != ".h" && ext != ".hpp" && ext != ".inc" && ext != ".cpp" && ext != ".mm" && ext != ".metal") continue;
-            if (definesMacro(readFile(entry.path()), name)) sites.push_back(std::filesystem::relative(entry.path(), root).generic_string());
+            if (definesMacro(source::read(entry.path()), name)) sites.push_back(std::filesystem::relative(entry.path(), root).generic_string());
         }
     }
     std::sort(sites.begin(), sites.end());
@@ -177,8 +121,7 @@ TEST_CASE("F31a W4-R4: PHOSPHOR_FP_STRICT and PHOSPHOR_FP_CONTRACT_OFF are defin
     CHECK(definitionSites("PHOSPHOR_FP_CONTRACT_OFF") == std::vector<std::string>{"src/renderer/fp_strict.h"});
 
     // transform_math.h uses the contraction-only macro (the pragma it has had since F5) and never names the strict one.
-    const std::string transform = readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "src/renderer/transform_math.h");
-    REQUIRE_FALSE(transform.empty());
+    const std::string transform = source::read("src/renderer/transform_math.h");
     CHECK(transform.find("PHOSPHOR_FP_STRICT") == std::string::npos);
     CHECK(transform.find("PHOSPHOR_FP_CONTRACT_OFF") != std::string::npos);
     CHECK(transform.find("renderer/fp_strict.h") != std::string::npos);
@@ -200,15 +143,13 @@ TEST_CASE("F31a kernels: the particle pool kernels touch simulated quantities on
     // One program: the shared bodies and the entries that instantiate them (one loop among them all).
     std::string source;
     for (const char* file : {"particle_step_body.h", "particles.metal", "particles_corrupt.metal"}) {
-        const std::string text = readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / "shaders" / file);
-        REQUIRE_FALSE(text.empty());
-        source += text;
+        source += source::read(std::filesystem::path("shaders") / file);
     }
     const std::vector<std::string> found = kernelViolations(source);
     for (const std::string& violation : found) MESSAGE("particle kernels: " << violation);
     CHECK(found.empty());
 
-    const std::string code = stripNonCode(source);
+    const std::string code = source::stripNonCode(source);
     for (const char* kernel : {"particle_update", "particle_compact_scan", "particle_compact_write", "particle_spawn"}) {
         CAPTURE(kernel);
         CHECK(std::regex_search(code, std::regex(std::string("kernel[ \\t\\r\\n]+void[ \\t\\r\\n]+") + kernel + "[ \\t\\r\\n]*\\(")));
