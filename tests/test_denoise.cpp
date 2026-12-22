@@ -1,4 +1,5 @@
 #include "renderer/denoise_settings.h"
+#include "renderer/view_change_tracker.h"
 #include <initializer_list>
 #include <doctest/doctest.h>
 #include <cmath>
@@ -305,6 +306,33 @@ TEST_CASE("rf.25.static-view-is-unchanged"){
     CHECK(pixel.history.length==100);
     float sum=0;for(u32 i=0;i<100;++i)sum+=float(i%7);
     CHECK(pixel.history.color[0]==doctest::Approx(sum/100));
+}
+
+TEST_CASE("rf.25.every-view-sees-the-change"){
+    const float still[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    float moved[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};moved[12]=1;
+    for(u32 views=1;views<=HistoryRegistry::MaxViews;++views){
+        ViewChangeTracker tracker;
+        auto draw=[&](u64 epoch,const float (&camera)[16]){
+            std::vector<ViewChangeTracker::Change> changes;
+            for(u32 view=0;view<views;++view)changes.push_back(tracker.observe(view,epoch,camera,false));
+            return changes;
+        };
+        for(const auto& c:draw(0,still)){CHECK(c.softChange);CHECK_FALSE(c.sameCamera);}
+        for(const auto& c:draw(0,still)){CHECK_FALSE(c.softChange);CHECK(c.sameCamera);}
+        for(const auto& c:draw(1,still)){CHECK(c.softChange);CHECK(c.sameCamera);}
+        for(const auto& c:draw(1,moved)){CHECK_FALSE(c.softChange);CHECK_FALSE(c.sameCamera);}
+    }
+}
+TEST_CASE("rf.25.every-view-sees-a-reset"){
+    const float camera[16]={};
+    for(u32 views=2;views<=HistoryRegistry::MaxViews;++views){
+        ViewChangeTracker tracker;
+        for(u32 view=0;view<views;++view)CHECK_FALSE(tracker.observe(view,0,camera,false).reset);
+        // The reset is raised on the frame that draws view 0 only.
+        for(u32 view=0;view<views;++view)CHECK(tracker.observe(view,0,camera,view==0).reset);
+        for(u32 view=0;view<views;++view)CHECK_FALSE(tracker.observe(view,0,camera,false).reset);
+    }
 }
 
 // F15.1 (ticket 08): the lobe contract of the specular denoiser. The base rule (null lobe pointers) is untouched.

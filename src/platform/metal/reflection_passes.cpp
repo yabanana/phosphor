@@ -10,6 +10,7 @@
 #include "renderer/reflection_probe.h"
 #include "core/log.h"
 #include "renderer/scene_store.h"
+#include "renderer/view_change_tracker.h"
 #include "renderer/gpu_scene.h"
 #include "pipeline/forward_variants.h"
 #include "renderer/cull_math.h"
@@ -55,8 +56,8 @@ struct ReflectionPasses::Impl {
     GeometryContent lastGeometry{};bool geometryKnown=false;
     std::pair<u64,u64> publishedComponents{};u64 publishedVersion=1;
     struct SpecularContent {u64 scene=0,structure=0,materials=0,pipelines=0;bool operator==(const SpecularContent&)const=default;};
-    SpecularContent lastSpecular{};bool specularKnown=false;u64 specularEpoch=0,lastSoftEpoch=~u64{0};
-    std::array<std::array<float,16>,4> lastCamera{};std::array<bool,4> cameraKnown{}; // per view: unjittered view-projection
+    SpecularContent lastSpecular{};bool specularKnown=false;u64 specularEpoch=0;
+    ViewChangeTracker views;
     std::array<float,3> environment{};ReflectionSettings settings;AOSettings aoSettings;GPUReflectionProbe probe{};GPUReflectionParams params{};GPUAOParams aoParams{};
     GPUReflectionReduceParams reduceParams{};GPUReflectionComposeParams composeParams{},preComposeParams{};
     MTL::GPUAddress paramsAddress=0,aoAddress=0,reduceAddress=0,composeAddress=0,preComposeAddress=0,probeAddress=0,giDummyAddress=0,extraDummyAddress=0;
@@ -306,15 +307,13 @@ struct ReflectionPasses::Impl {
         // soft change judged per pixel by the temporal pass.
         const SpecularContent specular{f.scene,store.structureVersion(),materialRevision,p.generation()};
         if(!specularKnown||lastSpecular!=specular){lastSpecular=specular;specularKnown=true;++specularEpoch;}
-        const bool softChange=signalEpoch!=lastSoftEpoch;lastSoftEpoch=signalEpoch;
-        // Stationary: same content (no soft change) and the same camera as this
-        // view's previous frame; reflections are view-dependent, so camera motion
-        // alone keeps the temporalAlpha floor.
-        auto& camera=lastCamera.at(f.view);const bool sameCamera=cameraKnown.at(f.view)&&std::memcmp(camera.data(),f.unjitteredVP,sizeof(f.unjitteredVP))==0;
-        std::memcpy(camera.data(),f.unjitteredVP,sizeof(f.unjitteredVP));cameraKnown.at(f.view)=true;
+        // Stationary: no soft change and the same unjittered camera as this view's previous frame; reflections are
+        // view-dependent, so camera motion alone keeps the temporalAlpha floor.
+        const auto change=views.observe(f.view,signalEpoch,f.unjitteredVP,f.reset);
+        frame.reset=change.reset;
         if(custom){denoise.configureLobe((lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide);const std::array<u64,4> revisions{direct.lightRevision(),gi&&options.gi!=GiMode::Off?gi->readResources().parameters.cacheGeneration:0,specularEpoch,geometryEpoch};
             denoise.prepareFrame(frame,signalEpoch,revisions,options.directLighting!=DirectLightingMode::Legacy&&!slots[f.slot].skipLocalDenoise,
-                                 1u<<DENOISE_SIGNAL_SPECULAR,softChange,sameCamera);}
+                                 1u<<DENOISE_SIGNAL_SPECULAR,change.softChange,change.sameCamera);}
         // F13.6 start-up boost: the first frames of a specular history (after a
         // reset or camera cut) take more RT-band samples, so the denoised signal
         // converges within the F8 recovery bound instead of ~20 frames.
