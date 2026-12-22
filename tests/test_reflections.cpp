@@ -249,3 +249,26 @@ TEST_CASE("F16 probe placement widens only the flat axes of a scene box") {
     // Every axis flat (a single point): all three widened, the probe is valid.
     const ReflectionProbeBounds point{glm::vec3(1.f,2.f,3.f),glm::vec3(1.f,2.f,3.f)};CHECK(validReflectionProbe(place(reflectionProbePlacementBox(point))));
 }
+
+TEST_CASE("rf.59.work-matches-readers") {
+    // For each mode and AO state: does a kernel of the mode read the probe (behind its flag), do its rays read the
+    // pre-composite (SSR and RT only), and is some output left without a kernel that writes it.
+    struct Row { ReflectionMode mode; bool ao, probeReader, preCompositeReader, unwrittenOutput; };
+    constexpr Row rows[] = {
+        {ReflectionMode::Off, false, false, false, true},   {ReflectionMode::Off, true, false, false, true},
+        {ReflectionMode::SSR, false, true, true, true},     {ReflectionMode::SSR, true, true, true, false},
+        {ReflectionMode::RT, false, true, true, true},      {ReflectionMode::RT, true, true, true, false},
+        {ReflectionMode::Probes, false, true, false, true}, {ReflectionMode::Probes, true, true, false, false},
+    };
+    for (const Row& row : rows)
+        for (const bool probeFlag : {false, true}) {
+            CAPTURE(u32(row.mode));
+            CAPTURE(row.ao);
+            CAPTURE(probeFlag);
+            const u32 flags = REFLECTION_ENABLE_SSR | (probeFlag ? REFLECTION_ENABLE_PROBES : 0u);
+            const auto work = reflectionWork(row.mode, row.ao, flags);
+            CHECK(work.probe == (row.probeReader && probeFlag));
+            CHECK(work.preComposite == row.preCompositeReader);
+            CHECK(work.clear == row.unwrittenOutput);
+        }
+}

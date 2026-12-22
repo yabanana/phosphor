@@ -15,6 +15,14 @@ struct ReflectionSettings {
     if(gi==GiMode::Off)return 0u;
     return gi==GiMode::DDGI?REFLECTION_ENABLE_GI:REFLECTION_ENABLE_GI|REFLECTION_ENABLE_CACHE;
 }
+// The optional work of a reflection frame: the passes whose output somebody reads. `flags` are the ones the kernels test.
+struct ReflectionWork { bool probe, preComposite, clear; };
+[[nodiscard]] inline ReflectionWork reflectionWork(ReflectionMode mode, bool ao, u32 flags) {
+    const bool reflections = mode != ReflectionMode::Off;
+    return {reflections && (flags & REFLECTION_ENABLE_PROBES) != 0,
+            mode == ReflectionMode::SSR || mode == ReflectionMode::RT, // the rays shade their screen hits from it
+            !reflections || !ao};                                      // nobody else writes that signal's neutral value
+}
 [[nodiscard]] float reflectionRTWeight(float roughness, const ReflectionSettings&);
 // F13.6 single count of geometry-backed emitters: the share of their specular
 // lobe that primary DI keeps when RT reflections are active (shader mirror:

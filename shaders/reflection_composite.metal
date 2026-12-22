@@ -189,9 +189,8 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
             if((p.flags&REFLECT_COMPOSE_GI)&&any(thinTerm>0))color+=((p.flags&REFLECT_COMPOSE_GI_BACK)?float3(giBack.read(pixel).rgb):giSelected.read(pixel).rgb)*thinTerm/M_PI_F;
 #endif
             if(p.flags&REFLECT_COMPOSE_SPEC)color+=specular.read(pixel).rgb;
-            if(!(p.flags&REFLECT_COMPOSE_GI)){const float3 n=normalize(diVec(s.shadingNormal));
+            if(!(p.flags&REFLECT_COMPOSE_GI)){
                 // Declared isotropic environment (Lo = albedo * L), not the legacy gradient.
-                (void)n;
 #ifdef PHOSPHOR_REFL_LOBE
                 const float3 ambient=float3(p.environment[0],p.environment[1],p.environment[2])*diffuseFactor*as_type<float>(s.pad[0]);
 #else
@@ -212,7 +211,7 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
 #endif
             }}
     }
-    if(!all(isfinite(color))||any(color<-.00001f)||(p.pad[0]&&any(color>65504.0f))){atomic_fetch_add_explicit(counts+4,1u,memory_order_relaxed);color=0;}
+    if(!all(isfinite(color))||any(color<-.00001f)){atomic_fetch_add_explicit(counts+4,1u,memory_order_relaxed);color=0;}
     output.write(float4(max(color,0.0f),1),pixel);
 }
 #if !defined(PHOSPHOR_REFL_LOBE) && !defined(PHOSPHOR_REFL_MS)
