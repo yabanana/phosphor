@@ -264,7 +264,7 @@ struct AtmospherePasses::Impl {
             copy3(fogParams.moonDirection,celestial.moonDirection);copy3(fogParams.moonIrradiance,celestial.moonIrradiance);
             fogParams.slotCount=scene.buffers().slotCapacity();fogParams.lightCount=direct?direct->lightCount():0;fogParams.lightRevision=localRevision;
             fogParams.generation=u32(fogDecision.generation);fogParams.previousViewID=f.view;
-            fogParams.flags=(!fogDecision.reset?VOLUME_HISTORY_VALID:0u)|(fogUsesRt?VOLUME_SHADOW_RT:shadows?VOLUME_SHADOW_CSM:0u)|
+            fogParams.flags=(!fogDecision.reset?VOLUME_HISTORY_VALID:0u)|(fogUsesRt?VOLUME_SHADOW_RT:fogReadsCascades()?VOLUME_SHADOW_CSM:0u)|
                              (gi?VOLUME_ENABLE_GI:0u)|(fogParams.lightCount?VOLUME_ENABLE_LOCAL_LIGHTS:0u);
             if(!options.fogHistory){fogParams.flags&=~VOLUME_HISTORY_VALID;hadFogHistory=false;} // full-rate control without froxel history
             if(diagnostics&&diagnostics->homogeneousFog()){fogParams.heightFalloff=options.fogFixtureFalloff>0?options.fogFixtureFalloff:0.0f;fogParams.heightBase=0;fogParams.densityAtBase=0.01f;fogParams.flags&=~VOLUME_HISTORY_VALID;}
@@ -313,6 +313,8 @@ struct AtmospherePasses::Impl {
                               unsigned(options.atmosphere),unsigned(options.fog),double(fogFar),fogUsesRt?"RT-own-IFT":shadows?"CSM-bounded120m":"unshadowed",
                               fogParams.lightCount,unsigned(gi!=nullptr),unsigned(options.clouds),unsigned(options.cloudFullRate));
     }
+    // The fog samples the sun's cascade maps only when the shadow module records them.
+    bool fogReadsCascades()const{return !fogUsesRt&&shadows&&(shadows->readResources().parameters.flags&SHADOW_FLAG_CSM);}
     void texture(MTL4::ArgumentTable* table,rg::PassContext& ctx,rg::TextureRef ref,u32 index) {
         if(!ref.valid())throw std::logic_error("F14 texture dependency is missing");
         table->setTexture(static_cast<MTL::Texture*>(ctx.texture(ref))->gpuResourceID(),index);
@@ -345,7 +347,7 @@ struct AtmospherePasses::Impl {
         const auto g=gi?gi->readResources():GiPasses::ReadResources{};
         if(g.stateRef.valid())b.read(g.stateRef,Usage::ShaderRead,StageDispatch);else b.read(dummyStateRef,Usage::ShaderRead,StageDispatch);
         if(g.irradiance.valid())b.read(g.irradiance,Usage::ShaderRead,StageDispatch);if(g.moments.valid())b.read(g.moments,Usage::ShaderRead,StageDispatch);
-        if(fogUsesRt)rt->declareTraceReads(b);else if(shadows){for(auto r:shadows->readResources().maps)b.read(r,Usage::ShaderRead,StageDispatch);}else b.read(depthRef,Usage::ShaderRead,StageDispatch);
+        if(fogUsesRt)rt->declareTraceReads(b);else if(fogReadsCascades()){for(auto r:shadows->readResources().maps)b.read(r,Usage::ShaderRead,StageDispatch);}else b.read(depthRef,Usage::ShaderRead,StageDispatch);
     }
     rg::TextureRef add(rg::RenderGraph& graph,rg::TextureRef hdr,rg::TextureRef depth) {
         using namespace rg;if(!active)return hdr;sourceRef=hdr;depthRef=depth;
