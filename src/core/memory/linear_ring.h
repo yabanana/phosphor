@@ -59,7 +59,6 @@ private:
     u64 tail_ = 0;
     u64 frameStart_ = 0;
     std::vector<u64> frameEnds_; // head at endFrame(), per slot
-    std::vector<bool> slotUsed_;
     u64 currentFrame_ = 0;
     u64 peakFrameBytes_ = 0;
     u32 overflows_ = 0;
