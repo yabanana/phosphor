@@ -3775,7 +3775,7 @@
         "{LOCK}",
         "zsh",
         "-c",
-        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.tex.textured.G-guide-albedo"
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.dc.textured.G-guide-albedo"
       ],
       "lock": "gpu_lock",
       "expect_exit": 0,
@@ -3811,7 +3811,7 @@
         "{LOCK}",
         "zsh",
         "-c",
-        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.shade.normal.G-guide-normal --only @rig.shade.emission.E-hdr"
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --validate --only @rig.dc.normal.G-guide-normal --only @rig.dc.emission.E-hdr"
       ],
       "lock": "gpu_lock",
       "expect_exit": 0,
@@ -3941,7 +3941,7 @@
         "{LOCK}",
         "zsh",
         "-c",
-        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.tex.textured-1x1-unlit.A-hdr --only @rig.tex.textured-unlit-temporal.U-hdr --only @rig.tex.textured-1x1-restir.A-hdr"
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.dc.textured-1x1-unlit.A-hdr --only @rig.dc.textured-unlit-temporal.U-hdr --only @rig.dc.textured-1x1-restir.A-hdr"
       ],
       "lock": "gpu_lock",
       "expect_exit": 0,
@@ -3959,7 +3959,7 @@
         "{LOCK}",
         "zsh",
         "-c",
-        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.shade.emission-ssr.E-hdr-ssr --only @rig.shade.emission-unlit.U-hdr"
+        "set -e; tools/f16_o7_sweep.sh {BIN} {STEP} --mode frozen --window 2 --only @rig.dc.emission-ssr.E-hdr-ssr --only @rig.dc.emission-unlit.U-hdr"
       ],
       "lock": "gpu_lock",
       "expect_exit": 0,

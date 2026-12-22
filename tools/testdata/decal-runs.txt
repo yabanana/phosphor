@@ -284,7 +284,6 @@ emission-guide:emission-guide E-guide-emission-control decal-emission guide-emis
 emission-guide:emission-guide F-guide-emission decal-emission-away guide-emission 127 R
 emission-ssr E-hdr-ssr decal-emission hdr 127 R +snap --reflections ssr --lighting-denoise custom
 emission-ssr F-hdr-ssr decal-emission-away hdr 127 R --reflections ssr --lighting-denoise custom
-emission-ssr E-hdr-ssr-control decal-emission hdr 127 R --reflections ssr --lighting-denoise custom --debug-decals-corrupt emission-guide
 emission-overflow O-hdr decal-emission hdr 127 R +snap --debug-meshlets 1 --debug-meshlets-corrupt count
 emission-overflow P-hdr decal-emission-away hdr 127 R --debug-meshlets 1 --debug-meshlets-corrupt count
 emission-unlit U-hdr decal-emission-unlit hdr 127 U +snap

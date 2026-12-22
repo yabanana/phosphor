@@ -4,6 +4,7 @@ src/platform/metal/gpu_memory.cpp (`GPU allocation N (frame F): ...`), the comma
 tools/decal_check.py and tools/f16_clip_check.py, and the sweep enumerates the same rig tables the runner keys name."""
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -153,6 +154,13 @@ class Enumeration(unittest.TestCase):
             rigs = sweep.ticket_rigs(ticket)
             chosen = [c for c in configs if c["family"] == family and (rigs is None or c["rig"] in rigs)]
             self.assertTrue(chosen, ticket)
+
+    def test_every_configuration_a_battery_step_selects_by_name_exists(self):
+        binary = pathlib.Path("/bin/phosphor")
+        names = {c["name"] for c in sweep.rig_configs(binary, "/out") + sweep.clip_configs(binary, "/out")}
+        for manifest in (REPO / "tools" / "f16_battery").glob("*.json"):
+            for name in re.findall(r"--only @([\w.-]+)", manifest.read_text()):
+                self.assertIn(name, names, manifest.name)
 
     def test_the_decal_clip_cases_are_the_four_of_the_clip_group_plus_unlit_temporal_and_attached(self):
         binary = pathlib.Path("/bin/phosphor")

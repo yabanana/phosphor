@@ -289,9 +289,8 @@ def add_emission_rigs(rigs):
         "R", [Run(f"{side}-guide-emission{tag}", scene, "guide-emission", extras=extras)
               for tag, extras in (("", ()), ("-ssr", SSR)) for side, scene in (("E", lit), ("F", parked))], "guide-emission",
         ["emission-guide"], pairs=[("E-guide-emission", "F-guide-emission"), ("E-guide-emission-ssr", "F-guide-emission-ssr")])
-    rigs["emission-ssr"] = rig("R", [Run("E-hdr-ssr", lit, "hdr", extras=SSR, snap=True), Run("F-hdr-ssr", parked, "hdr", extras=SSR),
-                                     Run("E-hdr-ssr-control", lit, "hdr", extras=SSR + EMISSION_CORRUPT)], "emission-ssr",
-                               pairs=[("E-hdr-ssr", "F-hdr-ssr")], planted="E-hdr-ssr-control")
+    rigs["emission-ssr"] = rig("R", [Run("E-hdr-ssr", lit, "hdr", extras=SSR, snap=True), Run("F-hdr-ssr", parked, "hdr", extras=SSR)],
+                               "emission-ssr", pairs=[("E-hdr-ssr", "F-hdr-ssr")])
     rigs["emission-overflow"] = rig("R", [Run("O-hdr", lit, "hdr", extras=OVERFLOW, snap=True),
                                           Run("P-hdr", parked, "hdr", extras=OVERFLOW)], "emission",
                                     pairs=[("O-hdr", "P-hdr")], unapplied=("O-hdr", "P-hdr"))
@@ -718,25 +717,26 @@ def judge_footprint(spec, data, summary, reasons, scale=1.0, control=False):
             reasons.append(f"validation (a): {mismatches} pixels where the reference plane mask and the engine's grey 0.5 disagree")
 
 
-def judge_outside(spec, data, summary, reasons, whole=False):
-    limit = threshold("dec3", "ulp")
-    pairs = spec["pairs"]
-    if whole:
-        roi = np.ones(data[pairs[0][0]]["pfm"].shape[:2], dtype=bool)
-    else:
-        reference = f16_reference.decal_reference(data[spec["snap"]]["snap"], "footprint")
-        roi = (np.asarray(reference["inside"]) == 0) & (np.asarray(reference["band"]) == 0)
+def bit_gate(gate, a, b, region, key="ulp"):
+    """(failed, bitwise pixels, worst ULP) of two captures over `region` against `gate`.`key`: bit for bit when the limit is 0."""
+    limit = threshold(gate, key)
+    bitwise = int(bit_differs(a, b)[region].sum())
+    worst = int(ulp_distance(a, b)[region].max()) if region.any() else 0
+    return ((bitwise != 0) if limit == 0 else (worst > limit)), bitwise, worst
+
+
+def judge_outside(spec, data, summary, reasons):
+    reference = f16_reference.decal_reference(data[spec["snap"]]["snap"], "footprint")
+    roi = (np.asarray(reference["inside"]) == 0) & (np.asarray(reference["band"]) == 0)
     if not roi.any():
         raise InvalidRun("no pixel outside the footprint and its band")
     signals = {}
-    for fp, aw, signal in pairs:
-        a, b = data[fp]["pfm"], data[aw]["pfm"]
-        worst = int(ulp_distance(a, b)[roi].max())
-        bitwise = int(bit_differs(a, b)[roi].sum())
+    for fp, aw, signal in spec["pairs"]:
+        failed, bitwise, worst = bit_gate("dec3", data[fp]["pfm"], data[aw]["pfm"], roi)
         signals[signal] = {"worst_ulp": worst, "bitwise_px": bitwise}
-        if (bitwise != 0) if limit == 0 else (worst > limit):
-            reasons.append(f"{signal}: {fp} and {aw} differ outside the footprint (worst {worst} ULP, {bitwise} pixels, at most {limit} ULP)")
-    summary["outside"] = {"roi_pixels": int(roi.sum()), "whole_image": whole, "signals": signals}
+        if failed:
+            reasons.append(f"{signal}: {fp} and {aw} differ outside the footprint (worst {worst} ULP, {bitwise} pixels)")
+    summary["outside"] = {"roi_pixels": int(roi.sum()), "signals": signals}
 
 
 # The roi must keep this share of the footprint outside its band (a fixture validity rule, not a gate threshold).
@@ -792,15 +792,7 @@ def judge_normal_case(case, data, summary, reasons):
     excluded = footprint & ~band & (np.asarray(reference["facing"]) < f16_reference.DECAL_NORMAL_FACING_MIN)
     document = {"roi": angle_numbers(angles), "footprint_pixels": int(footprint.sum()),
                 "footprint_outside_band_pixels": int((footprint & ~band).sum()), "bound": limit,
-                "facing_excluded_pixels": int(excluded.sum()) if sphere else 0, "patches": {}}
-    if not sphere:
-        angle_map = np.full(roi.shape, np.nan)
-        angle_map[roi] = angles
-        for patch in range(3):
-            document["patches"][str(patch)] = angle_numbers(angle_map[roi & (np.asarray(reference["patch"]) == patch)])
-        plain = f16_reference.decal_normal_reference(snapshot, rig_name)
-        free = np.asarray(plain["roi"]) & nonzero(engine) & (np.asarray(plain["patch"]) == 0)
-        document["plain_without_engine_input"] = angle_numbers(degrees_between(engine[free], plain["normal"][free])) if free.any() else None
+                "facing_excluded_pixels": int(excluded.sum()) if sphere else 0}
     document["validation"] = f16_reference.decal_normal_validate(snapshot, rig_name, away)
     worst = document["roi"]["max"]
     if not worst <= limit:
@@ -824,7 +816,6 @@ def judge_dec4(spec, data, summary, reasons):
 
 
 def judge_normal_outside(spec, data, summary, reasons):
-    limit = threshold("dec3", "ulp")
     counts = summary.setdefault("published", {}).setdefault("outside", {})
     for rig_name, pairs in spec["groups"]:
         surfaces = f16_reference.decal_normal_surfaces(data[pairs[0][0]]["snap"], rig_name)
@@ -833,32 +824,33 @@ def judge_normal_outside(spec, data, summary, reasons):
             region = outside & nonzero(data[a]["pfm"]) & nonzero(data[b]["pfm"])
             if not region.any():
                 raise InvalidRun(f"{rig_name}: no pixel outside the footprint and its band is non-zero in both {a} and {b}")
-            differing = int((bit_differs(data[a]["pfm"], data[b]["pfm"]) & region).sum())
-            counts[f"{a}=={b}"] = {"pixels": int(region.sum()), "differing": differing}
-            if differing > limit:
-                reasons.append(f"{a} and {b}: {differing} pixels outside the footprint plus its band differ bitwise (at most {limit})")
+            failed, bitwise, worst = bit_gate("dec3", data[a]["pfm"], data[b]["pfm"], region)
+            counts[f"{a}=={b}"] = {"pixels": int(region.sum()), "differing": bitwise}
+            if failed:
+                reasons.append(f"{a} and {b}: {bitwise} pixels outside the footprint plus its band differ (worst {worst} ULP)")
 
 
 def judge_whole_image(spec, data, summary, reasons):
-    """`whole` and `guide-emission`: the pixels of each pair that differ bit for bit."""
-    limit = threshold("dec3", "ulp") if spec["judge"] == "whole" else threshold("dec7", "guide_emission_ulp")
+    """`whole` and `guide-emission`: each pair over the whole image."""
+    gate, key = ("dec3", "ulp") if spec["judge"] == "whole" else ("dec7", "guide_emission_ulp")
     counts = summary.setdefault("published", {}).setdefault(spec["judge"], {})
     for a, b in spec["pairs"]:
-        differing = int(bit_differs(data[a]["pfm"], data[b]["pfm"]).sum())
-        counts[f"{a}=={b}"] = {"differing": differing}
-        if differing > limit:
-            reasons.append(f"{a} and {b}: {differing} pixels differ bitwise on the whole image (at most {limit})")
+        image = data[a]["pfm"]
+        failed, bitwise, worst = bit_gate(gate, image, data[b]["pfm"], np.ones(image.shape[:2], dtype=bool), key)
+        counts[f"{a}=={b}"] = {"differing": bitwise}
+        if failed:
+            reasons.append(f"{a} and {b}: {bitwise} pixels differ on the whole image (worst {worst} ULP)")
 
 
 def emission_masks(snapshot):
-    """(D1 minus the band, outside every footprint and band, plane, inside, band) of the footprint reference: D1 is bit 0 of `inside`."""
+    """(D1 minus the band, outside every footprint and band) of the footprint reference: D1 is bit 0 of `inside`."""
     reference = f16_reference.decal_reference(snapshot, "footprint")
     inside = np.asarray(reference["inside"]).astype(np.int64)
     band = np.asarray(reference["band"]) != 0
     d1 = ((inside & 1) != 0) & ~band
     if not d1.any():
         raise InvalidRun("decal D1 has no judged pixel outside the band")
-    return d1, (inside == 0) & ~band, np.asarray(reference["plane"]).astype(np.int64), inside, band
+    return d1, (inside == 0) & ~band
 
 
 def difference(data, a, b):
@@ -877,16 +869,16 @@ def check_emissive(document, limit, a, b, reasons):
 
 
 def judge_emission(spec, data, summary, reasons):
-    outside_limit = threshold("dec7", "outside_ulp")
     (a, b), = spec["pairs"]
-    d1, outside, _, _, _ = emission_masks(data[a]["snap"])
+    d1, outside = emission_masks(data[a]["snap"])
     document = d1_numbers(difference(data, a, b), d1)
     check_emissive(document, threshold("dec7", "max_abs"), a, b, reasons)
-    differing = int((bit_differs(data[a]["pfm"], data[b]["pfm"]) & outside).sum())
-    document["outside_pixels"], document["outside_differing"], document["outside_bound"] = int(outside.sum()), differing, outside_limit
+    failed, bitwise, worst = bit_gate("dec7", data[a]["pfm"], data[b]["pfm"], outside, "outside_ulp")
+    document["outside_pixels"], document["outside_differing"] = int(outside.sum()), bitwise
+    document["outside_bound"] = threshold("dec7", "outside_ulp")
     summary.setdefault("published", {})["e1"] = document
-    if differing > outside_limit:
-        reasons.append(f"{a} and {b}: {differing} pixels outside every footprint differ bitwise (at most {outside_limit})")
+    if failed:
+        reasons.append(f"{a} and {b}: {bitwise} pixels outside every footprint differ (worst {worst} ULP)")
     for name in spec.get("unapplied", ()):
         value = data[name]["report"]["decals"].get("unapplied_overflow_frames_total")
         if value != 0:
@@ -895,24 +887,14 @@ def judge_emission(spec, data, summary, reasons):
 
 def judge_emission_ssr(spec, data, summary, reasons):
     (a, b), = spec["pairs"]
-    d1, _, plane, inside, band = emission_masks(data[a]["snap"])
-    wall = (plane == 1) & (inside == 0) & ~band
-
-    def wall_numbers(delta):
-        changed = (delta != 0).any(axis=2) & wall
-        return {"pixels": int(changed.sum()), "mean_of_channel_mean": float(delta.mean(axis=2)[changed].mean()) if changed.any() else None}
-
-    delta = difference(data, a, b)
-    document = d1_numbers(delta, d1)
+    d1 = emission_masks(data[a]["snap"])[0]
+    document = d1_numbers(difference(data, a, b), d1)
     check_emissive(document, threshold("dec7", "max_abs_ssr"), a, b, reasons)
-    # the wall the emissive lights through reflections, with and without the planted emission guide: published, not judged
-    document["wall"] = wall_numbers(delta)
-    document["control_wall"] = wall_numbers(difference(data, spec["planted"], b))
     summary.setdefault("published", {})["e3"] = document
 
 
 def judge_unlit(spec, data, summary, reasons):
-    d1, outside, _, _, _ = emission_masks(data[spec["pairs"][0][0]]["snap"])
+    d1, outside = emission_masks(data[spec["pairs"][0][0]]["snap"])
     for a, b in spec["pairs"]:
         document = d1_numbers(difference(data, a, b), d1)
         document["outside_differing"] = int((bit_differs(data[a]["pfm"], data[b]["pfm"]) & outside).sum())
@@ -1168,9 +1150,9 @@ def judge_control(rig, control, runs, data, summary):
             expect_line(data, run.name, QUAD_LINE)
         judge_dec5({"names": QUAD_NAMES}, data, summary, reasons, control=True)
         discriminates = bool(reasons)
-    else:  # identity: the outside judge over the whole image (footprint and band included) must fail
+    else:  # identity: the comparison over the whole image (footprint and band included) must fail
         first, second = runs
-        judge_outside({"pairs": [(first.name, second.name, first.signal)]}, data, summary, reasons, whole=True)
+        judge_whole_image({"judge": "whole", "pairs": [(first.name, second.name)]}, data, summary, reasons)
         discriminates = bool(reasons)
     summary["control_discriminates"] = discriminates
     if discriminates:

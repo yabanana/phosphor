@@ -151,21 +151,13 @@ def reference_of(snap, rig_name, scale=1.0):
     return f16_reference.decal_reference(snap, rig_name, scale)
 
 
-def bit_gate(gate, a, b, region):
-    """(failed, bitwise pixels, worst ULP) of the 0-ULP judge of `gate` over `region`: bit for bit when the limit is 0."""
-    limit = dc.threshold(gate, "ulp")
-    bitwise = int(dc.bit_differs(a, b)[region].sum())
-    worst = int(dc.ulp_distance(a, b)[region].max()) if region.any() else 0
-    return ((bitwise != 0) if limit == 0 else (worst > limit)), bitwise, worst
-
-
 def roi_fraction():
     return dc.f16_check.THRESHOLDS["common"]["roi_min_fraction"]
 
 
 def discriminates(gate, a, b, mask, margin):
     """R11: the 0-ULP judge fails on `mask` AND at least roi_min_fraction of the mask pixels differ in channel 0 by `margin` (float32)."""
-    failed, bitwise, worst = bit_gate(gate, a, b, mask)
+    failed, bitwise, worst = dc.bit_gate(gate, a, b, mask)
     delta = np.abs(np.asarray(a, dtype=np.float32)[..., 0] - np.asarray(b, dtype=np.float32)[..., 0])
     at_margin = int((delta[mask] >= margin).sum())
     fraction = at_margin / int(mask.sum())
@@ -189,7 +181,7 @@ def judge_attach(spec, data, summary, reasons):
     for variant, tag, _, rig_name in VARIANTS:
         name = f"{tag}-guide-albedo"
         mask = foreign_mask(data[name]["snap"], rig_name)
-        failed, bitwise, worst = bit_gate("dec8", data[name]["pfm"], away, mask)
+        failed, bitwise, worst = dc.bit_gate("dec8", data[name]["pfm"], away, mask)
         document[variant] = {"mask_pixels": int(mask.sum()), "differing_pixels": bitwise, "worst_ulp": worst}
         if failed:
             reasons.append(f"{variant}: {bitwise} of {int(mask.sum())} post pixels inside the decal box differ from the -away scene (worst {worst} ULP)")
@@ -202,7 +194,7 @@ def judge_order(spec, data, summary, reasons):
         for second in names[i + 1:]:
             a, b = data[first]["pfm"], data[second]["pfm"]
             roi = np.ones(a.shape[:2], dtype=bool)
-            failed, bitwise, worst = bit_gate("dec9", a, b, roi)
+            failed, bitwise, worst = dc.bit_gate("dec9", a, b, roi)
             document[f"{first}~{second}"] = {"differing_pixels": bitwise, "worst_ulp": worst}
             if failed:
                 reasons.append(f"{first} and {second} differ in {bitwise} pixels (worst {worst} ULP): the draw order depends on the creation order")
@@ -251,7 +243,7 @@ def judge_outside(spec, data, summary, reasons, whole=False):
         raise InvalidRun("no pixel outside the footprint and its band")
     signals = {}
     for first, second, signal in pairs:
-        failed, bitwise, worst = bit_gate("dec3", data[first]["pfm"], data[second]["pfm"], roi)
+        failed, bitwise, worst = dc.bit_gate("dec3", data[first]["pfm"], data[second]["pfm"], roi)
         signals[signal] = {"worst_ulp": worst, "bitwise_px": bitwise}
         if failed:
             reasons.append(f"{signal}: {first} and {second} differ outside the footprint (worst {worst} ULP, {bitwise} pixels)")
@@ -344,7 +336,7 @@ def judge_orphan(spec, data, summary, reasons):
         raise InvalidRun("the orphan ROI is empty")
     signals = {}
     for first, second, signal in spec["pairs"]:
-        failed, bitwise, worst = bit_gate("dec3", data[first]["pfm"], data[second]["pfm"], roi)
+        failed, bitwise, worst = dc.bit_gate("dec3", data[first]["pfm"], data[second]["pfm"], roi)
         signals[signal] = {"worst_ulp": worst, "bitwise_px": bitwise}
         if failed:
             reasons.append(f"{signal}: {first} and {second} differ outside the former panel area (worst {worst} ULP, {bitwise} pixels)")
