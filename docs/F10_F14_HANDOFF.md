@@ -108,7 +108,7 @@ bounded fixture-only waits make resize/reload coverage real. All300 native
 frames, four views, three extents and two generations pass their channel and
 numeric checks. At-exit still fails:20×640 B. Public API create-only probes
 with1/4 scalers reproduce640/2560 B, with and without validation, while weak
-references prove wrapper destruction. The [reduction](../bench/metalfx_denoised/sdk_create_only.mm)
+references prove wrapper destruction. The reduction (`bench/metalfx_denoised/sdk_create_only.mm` at revision `635f0134`)
 and [results](results/F13-SDK-create-only-M5Max-2026-10-07.json) preserve this
 boundary. No F8 private ownership workaround is applied to the denoised SDK.
 
