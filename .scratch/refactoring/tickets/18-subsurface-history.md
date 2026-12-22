@@ -57,8 +57,8 @@ A pixel of the subsurface walk reuses only history written by the same view for 
 - The history alpha of a pixel without subsurface stays 0 in both textures, which means "no history".
 
 ## Solution
-- New `src/renderer/subsurface_history.h`, shared by C++ and MSL: `sssHistoryAccepts(count, storedMaterial, material, storedDepth, depth, tolerance)`.
-- In its C++ part, `SubsurfaceHistories` holds one entry per view: extent, light signature, current index, written flag. `begin(view, width, height, lights, historyValid)` returns `{reset, allocate, previous, current}`.
+- New `src/renderer/subsurface_history.h`, shared by C++ and MSL: `sssHistoryAccepts(storedMaterial, material, storedDepth, depth, tolerance)`. No count: a pixel with a material code was written, so its count is at least 1.
+- In its C++ part, `SubsurfaceHistories` holds one entry per view: extent, light signature, current index; an empty signature means "not written". `begin(view, width, height, lights, historyValid)` returns `{reset, allocate, previous, current}`; `drop(view)`, on a frame without walk accumulation, makes the next `begin` reset.
 - The gain history alpha stores `float(material)` instead of the duplicate word. Depth and count stay in the term alpha.
 - `VisibilityRenderer` keeps the four textures of a view next to its entry and allocates them the first time that view is drawn.
 

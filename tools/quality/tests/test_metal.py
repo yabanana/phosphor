@@ -121,33 +121,17 @@ h.instanceGeneration=s.instanceGeneration; h.materialRevision=s.materialRevision
         path = "shaders/subsurface_accumulate.metal"
         source = """kernel void subsurface_accumulate() {
     for (auto neighbour : neighbours) if (uint(sss.read(neighbour).w) != material) continue;
-    const float4 th = termHistory.read(uint2(q));
-    const float4 t = saUnpack(th, previousDepth, c);
-    if (c > 0u && abs(previousDepth - z0) < tolerance) {
+    const float4 t = saUnpack(termHistory.read(uint2(q)), previousDepth, c);
+    const float4 g = gainHistory.read(uint2(q));
+    if (sssHistoryAccepts(uint(g.w), material, previousDepth, z0, tolerance)) {
         accTerm = mix(t.xyz, filteredTerm, alpha);
     }
-    const float packed = saPack(z0, newCount);
+    gainOut.write(float4(accGain, float(material)), pixel);
 }"""
-        self.assertEqual(self.rules({path: source}), ["metal.history-material"])
-        # A write alone cannot reject an old pixel of a different material.
-        packed = source.replace("newCount)", "newCount, material)")
-        self.assertEqual(self.rules({path: packed}), ["metal.history-material"])
-        checked = packed.replace("previousDepth, c)", "previousDepth, c, oldMaterial)").replace(
-            "c > 0u", "c > 0u && oldMaterial == material")
-        self.assertEqual(self.rules({path: checked}), [])
-        self.assertEqual(self.rules({path: checked.replace("newCount, material", "newCount")}),
-                         ["metal.history-material"])
-        self.assertEqual(self.rules({path: "kernel void subsurface_accumulate() {}"}), [])
-
-    def test_view_ping_pong(self):
-        path = "src/platform/metal/visibility_renderer.cpp"
-        header = "src/platform/metal/visibility_renderer.h"
-        source = """view_ = temporal.viewIndex;
-histCur_ ^= 1u;
-executor.bindTexture(histTermPrev_, histTerm_[histCur_ ^ 1u]);
-executor.bindTexture(histGainPrev_, histGain_[histCur_ ^ 1u]);"""
-        files = {path: source, header: "std::array<MTL::Texture *, 2> histTerm_{}, histGain_{};"}
-        self.assertEqual(self.rules(files), ["metal.history-view"])
-        per_view = source.replace("[histCur_", "[view_][histCur_").replace("histCur_", "histCur_[view_]")
-        self.assertEqual(self.rules({path: per_view, header: "std::array<Pair, 4> histTerm_{}, histGain_{};"}), [])
         self.assertEqual(self.rules({path: source}), [])
+        unchecked = source.replace("sssHistoryAccepts(uint(g.w), material, previousDepth, z0, tolerance)",
+                                   "c > 0u && abs(previousDepth - z0) < tolerance")
+        self.assertEqual(self.rules({path: unchecked}), ["metal.history-material"])
+        unstored = source.replace("float(material)", "packed")
+        self.assertEqual(self.rules({path: unstored}), ["metal.history-material"])
+        self.assertEqual(self.rules({path: "kernel void subsurface_accumulate() {}"}), [])

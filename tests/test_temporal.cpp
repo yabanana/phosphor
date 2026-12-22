@@ -1,5 +1,6 @@
 #include "renderer/temporal_worker_layout.h"
 #include "renderer/history_registry.h"
+#include "renderer/subsurface_history.h"
 #include "renderer/exposure.h"
 #include <doctest/doctest.h>
 #include <cmath>
@@ -24,6 +25,56 @@ TEST_CASE("history has per-view ownership, explicit resets and GPU timeline requ
     registry.write(0, 4, matrix);
     CHECK(registry.begin(0, {800, 450, 1280, 720}, 1, true).reset);
     CHECK_THROWS(registry.begin(0, {}, 1));
+}
+TEST_CASE("rf.18.view-reads-its-own-history") {
+    SubsurfaceHistories histories;
+    std::array<u32, SubsurfaceHistories::Slots> writer{};
+    for (u32 frame = 0; frame < 8; ++frame) {
+        CAPTURE(frame);
+        const u32 view = frame % 2;
+        const auto h = histories.begin(view, 1280, 720, 7, true);
+        CHECK(h.reset == (frame < 2));
+        CHECK(h.allocate == (frame < 2));
+        CHECK(h.previous != h.current);
+        if (!h.reset)
+            CHECK(writer[h.previous] == view);
+        writer[h.current] = view;
+    }
+    CHECK(histories.begin(0, 1280, 720, 7, false).reset);
+    CHECK_FALSE(histories.begin(1, 1280, 720, 7, true).reset);
+    // one axis at a time
+    for (const auto [width, height] : {std::pair{1280u, 800u}, std::pair{800u, 800u}}) {
+        const auto resized = histories.begin(0, width, height, 7, true);
+        CHECK(resized.reset);
+        CHECK(resized.allocate);
+    }
+}
+TEST_CASE("rf.18.light-change-resets-every-view") {
+    SubsurfaceHistories histories;
+    for (u32 view = 0; view < 2; ++view)
+        histories.begin(view, 1280, 720, 7, true);
+    for (u32 view = 0; view < 2; ++view) {
+        CAPTURE(view);
+        CHECK(histories.begin(view, 1280, 720, 8, true).reset);
+    }
+    for (u32 view = 0; view < 2; ++view)
+        CHECK_FALSE(histories.begin(view, 1280, 720, 8, true).reset);
+}
+TEST_CASE("rf.18.a-frame-without-accumulation-drops-the-history") {
+    SubsurfaceHistories histories;
+    for (u32 view = 0; view < 2; ++view)
+        histories.begin(view, 1280, 720, 7, true);
+    histories.drop(0);
+    const auto h = histories.begin(0, 1280, 720, 7, true);
+    CHECK(h.reset);
+    CHECK_FALSE(h.allocate);
+    CHECK_FALSE(histories.begin(1, 1280, 720, 7, true).reset);
+}
+TEST_CASE("rf.18.material-is-part-of-acceptance") {
+    CHECK(sssHistoryAccepts(3, 3, 10.0f, 10.5f, 0.1f));
+    CHECK_FALSE(sssHistoryAccepts(3, 4, 10.0f, 10.0f, 0.1f));
+    CHECK_FALSE(sssHistoryAccepts(3, 3, 10.0f, 12.0f, 0.1f));
+    CHECK_FALSE(sssHistoryAccepts(3, 3, 12.0f, 10.0f, 0.1f));
 }
 TEST_CASE("Halton jitter is bounded, deterministic and independent of frame slots") {
     CHECK(temporalJitter(0)[0] == 0.0f);

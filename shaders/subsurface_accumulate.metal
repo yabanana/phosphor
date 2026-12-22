@@ -6,11 +6,12 @@
 // depth within the tolerance and a normal within the cone of the centre (the window of the reference's own pooling: the response of a medium is smooth at the
 // scale of its mean free path); (2) reprojection of the history through the engine's motion vectors (current -> previous, pixels) with rejection by depth and
 // material code, and by the history counter; (3) exponential moving average with the weight max(1 / (count + 1), 1 / maxCount) (an exact running mean while the
-// history is young, a bounded memory afterwards).  The history stores the accumulated term / gain in rgb and, packed in alpha, the half-precision view depth and
-// the count.  A reset (camera cut, resize, scene change, a light that moved) starts a new history.  The result is base + accumulated term; the accumulated gain
-// replaces the walk's gain target.
+// history is young, a bounded memory afterwards).  The history stores the accumulated term / gain in rgb; the term's alpha packs the half-precision view depth and
+// the count, the gain's alpha is the material code (an integer below 2^24, exact as a float).  A reset (camera cut, resize, scene change, a light that moved)
+// starts a new history.  The result is base + accumulated term; the accumulated gain replaces the walk's gain target.
 #include <metal_stdlib>
 #include "renderer/gpu_types.h"
+#include "renderer/subsurface_history.h"
 using namespace metal;
 using namespace phosphor;
 
@@ -75,10 +76,9 @@ kernel void subsurface_accumulate(constant GPUSubsurfaceAccumParams& p [[buffer(
         if (q.x >= 0 && q.y >= 0 && q.x < int(p.width) && q.y < int(p.height)) {
             float previousDepth;
             uint c;
-            const float4 th = termHistory.read(uint2(q));
-            const float4 t = saUnpack(th, previousDepth, c);
-            if (c > 0u && (noReject || abs(previousDepth - z0) <= p.depthTolerance * z0)) {
-                const float4 g = saUnpack(gainHistory.read(uint2(q)), previousDepth, c);
+            const float4 t = saUnpack(termHistory.read(uint2(q)), previousDepth, c);
+            const float4 g = gainHistory.read(uint2(q));
+            if (noReject || sssHistoryAccepts(uint(g.w), material, previousDepth, z0, p.depthTolerance)) {
                 historyCount = c;
                 const float alpha = max(1.0f / float(historyCount + 1u), 1.0f / float(max(p.maxCount, 1u)));
                 accTerm = mix(t.xyz, filteredTerm, alpha);
@@ -87,9 +87,8 @@ kernel void subsurface_accumulate(constant GPUSubsurfaceAccumParams& p [[buffer(
         }
     }
     const uint newCount = min(historyCount + 1u, min(p.maxCount, 255u));
-    const float packed = saPack(z0, newCount);
-    termOut.write(float4(accTerm, packed), pixel);
-    gainOut.write(float4(accGain, packed), pixel);
+    termOut.write(float4(accTerm, saPack(z0, newCount)), pixel);
+    gainOut.write(float4(accGain, float(material)), pixel);
     result.write(float4(base.rgb + accTerm, base.a), pixel);
     gainResult.write(float4(accGain, gain.read(pixel).a), pixel);
 }
