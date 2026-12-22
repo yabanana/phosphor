@@ -100,15 +100,17 @@ can replace this stream only with corresponding quality evidence.
 
 The temporal pass reprojects the CURRENT world point using the PREVIOUS
 jittered VP, then validates slot/generation, view, light ID/revision, combined
-caster/material scene revision, normal and world position. It stores visibility
-and second moment with bounded sample count. It clips previous visibility
-to the current 3×3 neighborhood of the same slot/incarnation. The 3×3 spatial
-filter reads temporal output and does not write its result into temporal
+caster/material scene revision, normal and distance from the current surface
+plane: the stored point must lie within 2 cm of it. Lateral distance does not
+count, because the stored point lies anywhere inside the previous pixel, whose
+footprint grows with view distance. It stores visibility and second moment with
+bounded sample count. The 3×3 spatial filter weighs its neighbours by the same
+plane distance, reads temporal output and does not write its result into temporal
 history. This avoids recursively expanding blur. Camera cuts, resize, light
 change, alpha revision and scene switch clear HISTORY_VALID through a separate
 HistoryRegistry for the shadow signal; histories cannot alias while GPU
-readers remain active. Moving receivers without previous object poses reject
-reuse through world-position mismatch; full motion reuse is a later extension.
+readers remain active. Without previous object poses, a receiver that moves off
+its own plane rejects reuse; full motion reuse is a later extension.
 
 Contact marching uses current jittered VP/depth, a finite world distance and
 thickness, at most 64 steps, and pixel-center world reconstruction. Offscreen,

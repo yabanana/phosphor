@@ -110,8 +110,8 @@ SHADOW_FN float shadowFilterWeight(GPUShadowSurface s, GPUShadowSurface q, float
     return SHADOW_EXP(-distance / SHADOW_MAX(threshold * 4, 1e-5f)) * (0.125f + 0.375f * (strength < 1.0f ? strength : 1.0f));
 }
 // The same exact identity and geometric rejection contract is used by CPU
-// oracle tests and the GPU. Plane-distance rejection safely discards deforming
-// surfaces when prior object transforms are unavailable.
+// oracle tests and the GPU. Without prior object transforms, a surface that
+// leaves its own plane is rejected.
 template <typename History>
 SHADOW_FN bool shadowHistoryMatches(const SHADOW_AS GPUShadowParams& p,
                                    GPUShadowSurface s, History h) {
