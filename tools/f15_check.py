@@ -1409,7 +1409,7 @@ def build_manifest(binary, metallib, scenarios, seed, engine_args=()):
     tools = {name: sha256_file(REPO / "tools" / name) for name in
              ("f15_check.py", "f15_reference.py", "f15_transmission_reference.py", "f15_shadow_reference.py", "f15_subsurface_reference.py",
               "f15_common.py", "f15_layers.py",
-              "f12_reference.py",
+              "f12_reference.py", "pfm.py",
               "run_checked.py")}
     manifest = {"schema": 1, "created_utc": datetime.now(timezone.utc).isoformat(),
             "commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")),

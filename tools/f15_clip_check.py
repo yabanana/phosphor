@@ -257,6 +257,11 @@ def fold_seed(out, seed, index):
     frames = sorted(folder.glob("frame-*.pfm"))
     if len(frames) != CLIP_FRAMES:
         raise CaptureFailed(f"control seed {seed}: {len(frames)} frames, expected {CLIP_FRAMES}")
+    try:
+        for frame in frames:  # all parse before any is added: a refusal midway would leave half a seed in the sums
+            pfm.read(frame)
+    except ValueError as error:
+        raise CaptureFailed(str(error)) from error
     for frame in frames:
         width, height, pixels = pfm.read(frame)
         values = np.frombuffer(pixels, dtype=np.float32).reshape(height, width, 3).astype(np.float64)

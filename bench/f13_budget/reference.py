@@ -193,6 +193,7 @@ def main():
     args.out.mkdir(parents=True)
     plan = {'schema': 1, 'frame': data['frame'], 'crop_xywh': args.crop,
             'snapshot_sha256': scene_digest(root), 'adapter_sha256': sha(REPO/'tools/f12_reference.py'),
+            'pfm_sha256': sha(REPO/'tools/pfm.py'),
             'positions_sha256': sha(args.positions), 'position_sidecar_sha256': sha(sidecar),
             'runner_sha256': sha(Path(__file__)),
             'limits_sha256': sha(limits_path), 'reference': limits, 'max_spp': args.max_spp,

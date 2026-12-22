@@ -135,6 +135,11 @@ def fold_seed(group_dir, case, index, frames):
     files = sorted((group_dir / case / "linear").glob("frame-*.pfm"))
     if frames and len(files) != frames:
         raise CaptureFailed(f"control seed {case}: {len(files)} frames, expected {frames}")
+    try:
+        for frame in files:  # all parse before any is added: a refusal midway would leave half a seed in the sums
+            pfm.read(frame)
+    except ValueError as error:
+        raise CaptureFailed(str(error)) from error
     for frame in files:
         width, height, pixels = pfm.read(frame)
         values = np.frombuffer(pixels, dtype=np.float32).reshape(height, width, 3).astype(np.float64)
