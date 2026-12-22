@@ -96,31 +96,6 @@ list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_decals.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes.metal)
-# Headers the shaders include (C++/MSL shared): an edit recompiles every shader.  F15: the list was hand-kept and
-# missed new headers (renderer/dfg_table.h, lobe_guide_pack.h, sheen_table.h, lobe_select.h, transmission_math.h,
-# shaders/reflection_lobe.h ...), so a header-only edit left a stale metallib.  Every header a shader can include is
-# now globbed (over-inclusion only costs rebuilds), plus the .metal sources that other shaders #include.
-# F16 (writer 44c): shaders/*.inc (forward_surface.inc, forward_plain.inc) were missing, so an edit of the overflow
-# fragment left the metallib stale while the build reported no work.
-file(GLOB_RECURSE PHOSPHOR_SHADER_HEADERS CONFIGURE_DEPENDS
-    ${CMAKE_SOURCE_DIR}/shaders/*.h
-    ${CMAKE_SOURCE_DIR}/shaders/*.inc
-    ${CMAKE_SOURCE_DIR}/src/renderer/*.h
-    ${CMAKE_SOURCE_DIR}/src/diagnostics/*.h
-    ${CMAKE_SOURCE_DIR}/src/platform/metal/*_check.h)
-list(APPEND PHOSPHOR_SHADER_HEADERS
-    ${CMAKE_SOURCE_DIR}/shaders/restir_di.metal
-    ${CMAKE_SOURCE_DIR}/shaders/light_cluster.metal
-    ${CMAKE_SOURCE_DIR}/shaders/restir_di_lobe.metal
-    ${CMAKE_SOURCE_DIR}/shaders/light_cluster_lobe.metal
-    ${CMAKE_SOURCE_DIR}/shaders/reflection_lobe.metal
-    ${CMAKE_SOURCE_DIR}/shaders/denoise_lobe.metal
-    ${CMAKE_SOURCE_DIR}/shaders/denoise.metal
-    ${CMAKE_SOURCE_DIR}/shaders/reflections.metal
-    ${CMAKE_SOURCE_DIR}/shaders/reflection_probes.metal
-    ${CMAKE_SOURCE_DIR}/shaders/reflection_composite.metal
-    ${CMAKE_SOURCE_DIR}/shaders/forward.metal
-    ${CMAKE_SOURCE_DIR}/shaders/visibility_resolve.metal)
 set(PHOSPHOR_SHADER_OUT ${CMAKE_BINARY_DIR}/shaders)
 set(PHOSPHOR_METALLIB ${PHOSPHOR_SHADER_OUT}/phosphor.metallib)
 set(PHOSPHOR_METAL_FLAGS -std=metal4.0 -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}
@@ -141,20 +116,28 @@ set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact -fmetal-math-mode=safe -DPH
 # F16 ticket 38b2: the exact-decal module takes the exact module's maths mode (it refuses to compile without it).
 set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals -fmetal-math-mode=safe)
 set(PHOSPHOR_AIR_FILES)
+# The same modules, in link order, with their flags: the table ShaderReloader rebuilds from.
+set(PHOSPHOR_SHADER_MODULE_ROWS "")
 foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     get_filename_component(name ${shader} NAME_WE)
     set(air ${PHOSPHOR_SHADER_OUT}/${name}.air)
     add_custom_command(
         OUTPUT ${air}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${PHOSPHOR_SHADER_OUT}
-        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -c ${shader} -o ${air}
-        DEPENDS ${shader} ${PHOSPHOR_SHADER_HEADERS}
-                ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -MMD -MF ${air}.d -MT ${air} -c ${shader} -o ${air}
+        DEPENDS ${shader} ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+        DEPFILE ${air}.d
         COMMENT "Compiling Metal shader ${name}.metal"
         VERBATIM
     )
     list(APPEND PHOSPHOR_AIR_FILES ${air})
+    set(flags "")
+    foreach(flag IN LISTS PHOSPHOR_METAL_FLAGS PHOSPHOR_METAL_EXTRA_FLAGS_${name})
+        string(APPEND flags "\"${flag}\", ")
+    endforeach()
+    string(APPEND PHOSPHOR_SHADER_MODULE_ROWS "{\"${name}\", {${flags}}},\n")
 endforeach()
+file(CONFIGURE OUTPUT ${PHOSPHOR_GENERATED_DIR}/shader_modules.inc CONTENT "${PHOSPHOR_SHADER_MODULE_ROWS}" @ONLY)
 
 add_custom_command(
     OUTPUT ${PHOSPHOR_METALLIB}
@@ -217,9 +200,9 @@ foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     add_custom_command(
         OUTPUT ${air}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${PHOSPHOR_SHADER_LOG_OUT}
-        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -fmetal-enable-logging -DPHOSPHOR_SHADER_LOG=1 -c ${shader} -o ${air}
-        DEPENDS ${shader} ${CMAKE_SOURCE_DIR}/shaders/shader_log.h ${PHOSPHOR_SHADER_HEADERS}
-                ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -fmetal-enable-logging -DPHOSPHOR_SHADER_LOG=1 -MMD -MF ${air}.d -MT ${air} -c ${shader} -o ${air}
+        DEPENDS ${shader} ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+        DEPFILE ${air}.d
         COMMENT "Compiling shader-log shader ${name}.metal"
         VERBATIM
     )
@@ -316,13 +299,9 @@ if(PHOSPHOR_TRACY)
 endif()
 target_compile_options(phosphor PRIVATE ${PHOSPHOR_WARNINGS})
 add_dependencies(phosphor phosphor_shaders phosphor_probe_shaders)
-# F3.6 hot reload rebuilds the metallib with exactly these flags ('|'-joined:
-# a ';' would split the definition).
-string(REPLACE ";" "|" _phosphor_shader_flags "${PHOSPHOR_METAL_FLAGS}")
 target_compile_definitions(phosphor PRIVATE
-    "PHOSPHOR_SHADER_FLAGS=\"${_phosphor_shader_flags}\""
     "PHOSPHOR_SHADER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}/shaders\""
-    "PHOSPHOR_RENDERER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}/src/renderer\""
+    "PHOSPHOR_SRC_DIR=\"${CMAKE_SOURCE_DIR}/src\""
 )
 if(PHOSPHOR_METAL_TOOLCHAIN_DIR)
     target_compile_definitions(phosphor PRIVATE "PHOSPHOR_METAL_TOOLCHAIN_DIR=\"${PHOSPHOR_METAL_TOOLCHAIN_DIR}\"")
