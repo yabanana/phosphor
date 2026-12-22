@@ -453,7 +453,7 @@ kernel void DN_KERNEL(denoise_atrous_guide4)(constant GPUDenoiseParams& p [[buff
     float3 result=weights>0?sum/weights:value;if(denoiseSignal(p)==DENOISE_SIGNAL_AO)result=saturate(result);output.write(float4(result,1),pixel);
 }
 
-#ifndef PHOSPHOR_DENOISE_LOBE // the diffuse stride, the history corruption control and the state checker have no lobe variant
+#ifndef PHOSPHOR_DENOISE_LOBE // the diffuse stride and the state checker have no lobe variant
 // DI/GI/AO share the same geometric receiver. The final stride computes its
 // geometry weights once; each signal retains its own variance/color weights.
 constant bool kDenoiseDiffuseDI=kDenoiseSignal!=DENOISE_SIGNAL_GI;
@@ -486,13 +486,6 @@ kernel void denoise_atrous_diffuse4(constant GPUDenoiseParams& p [[buffer(0)]],c
     }
     if(kDenoiseDiffuseDI)dout.write(float4(weights.x>0?ds/weights.x:dv,1),pixel);
     gout.write(float4(weights.y>0?gs/weights.y:gv,1),pixel);aout.write(float4(saturate(weights.z>0?as/weights.z:av),1),pixel);
-}
-
-// History corruption control: wrong view ID without setting an error flag.
-// Independent compatible() rejects it and resets length to1 at the next frame.
-// The view ID lives in the buffer header (offset 0), shared by every pixel.
-kernel void denoise_corrupt_history_view(constant GPUDenoiseParams& p [[buffer(0)]],device GPUDenoiseHistoryHeader* header [[buffer(1)]],uint tid [[thread_position_in_grid]]){
-    if(tid==0)header[0].viewID^=1u;
 }
 
 // Always-on checker: params0,nextRecords1,atomicCounts2,nextHeader3; outputtexture0.
