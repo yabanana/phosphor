@@ -50,12 +50,12 @@ import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool, table_plan  # noqa: E402
 import f16_check  # noqa: E402
 import f16_reference  # noqa: E402
 import gpu_lock  # noqa: E402
 import pfm  # noqa: E402
 
-EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 BUDGET_SECONDS = 270  # below the runner's 300 s
 RUN_TIMEOUT_SECONDS = 120
 USAGE = "usage: f16_decal_check.py BINARY OUTDIR RIG [--control NAME]"
@@ -263,10 +263,6 @@ RIGS = build_rigs()
 CONTROLS = {"decals-off": ("equal-unlit", "equal-clustered", "equal-restir", "equal-features-restir", "equal-features-unlit"),
             "after-guides": ("equal-clustered", "equal-restir", "equal-ddgi", "equal-rtrefl", "equal-features-restir"),
             "box-scaled": ("footprint",), "identity": ("outside-restir",), "binning-no-marker": ("binning-unlit", "binning-restir")}
-
-
-class InvalidRun(Exception):
-    """A run (or the whole invocation) that is not evidence: exit 3."""
 
 
 EXIT_LINE = re.compile(r"^EXIT (-?\d+)$")
@@ -773,78 +769,9 @@ def run_rig(binary, outdir, rig, control, summary):
 
 # --- the command line -------------------------------------------------------------------------------------------------------------------
 
-def plain(value):
-    if isinstance(value, np.integer):
-        return int(value)
-    if isinstance(value, np.floating):
-        return float(value)
-    if isinstance(value, np.bool_):
-        return bool(value)
-    if isinstance(value, np.ndarray):
-        return value.tolist()
-    raise TypeError(f"{type(value).__name__} is not JSON serialisable")
-
-
-def write_summary(outdir, summary):
-    (pathlib.Path(outdir) / "summary.json").write_text(json.dumps(summary, indent=2, default=plain) + "\n")
-
-
-def parse_arguments(argv):
-    """(binary, outdir, rig, control) or an error text."""
-    arguments = list(argv)
-    control = None
-    if "--control" in arguments:
-        at = arguments.index("--control")
-        if at + 1 >= len(arguments):
-            return "--control needs a value"
-        control = arguments[at + 1]
-        del arguments[at:at + 2]
-    if len(arguments) != 3:
-        return "expected BINARY OUTDIR RIG"
-    binary, outdir, rig = arguments
-    if rig not in RIGS:
-        return f"unknown rig {rig!r} (one of {', '.join(RIGS)})"
-    if control is not None and control not in CONTROLS:
-        return f"unknown control {control!r} (one of {', '.join(CONTROLS)})"
-    if control is not None and rig not in CONTROLS[control]:
-        return f"the control {control} is defined for the rigs {', '.join(CONTROLS[control])} only"
-    if not pathlib.Path(binary).is_file():
-        return f"BINARY {binary!r} is not a file"
-    return binary, outdir, rig, control
-
-
-def one_line(text):
-    return " ".join(str(text).split())
-
-
 def main(argv=None):
-    parsed = parse_arguments(sys.argv[1:] if argv is None else argv)
-    if isinstance(parsed, str):
-        print(f"{USAGE}\nerror: {parsed}", file=sys.stderr)
-        return EXIT_USAGE
-    binary, outdir, rig, control = parsed
-    summary = {"rig": rig, "control": control, "exit": EXIT_INVALID, "reason": "", "runs": [], "pairs": {}, "identical": {},
-               "footprint": None, "outside": None, "report_checks": {}, "lobe_guide": {}}
-    run_error = write_error = None
-    try:
-        pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-        verdict, reason = run_rig(binary, outdir, rig, control, summary)
-    except Exception as error:  # noqa: BLE001 - ANY failure of this script is an invalid run, never a failed gate (exit 1)
-        verdict = EXIT_INVALID
-        reason = run_error = str(error) if isinstance(error, InvalidRun) else f"{type(error).__name__}: {error}"
-    reason = one_line(reason)
-    summary["exit"], summary["reason"] = verdict, reason
-    try:
-        write_summary(outdir, summary)
-    except Exception as error:  # noqa: BLE001 - a failed write is an invalid run too
-        write_error = f"cannot write summary.json: {type(error).__name__}: {error}"
-        verdict = EXIT_INVALID
-    problems = ([f"invalid run: {one_line(run_error)}"] if run_error else []) + ([one_line(write_error)] if write_error else [])
-    if problems:
-        print(f"decal rig {rig}: " + "; ".join(problems), file=sys.stderr)
-    name = {EXIT_MET: "gate met", EXIT_FAILED: "gate failed", EXIT_INVALID: "invalid run"}[verdict]
-    print(f"decal rig {rig}{' control ' + control if control else ''}: {name}" + (f": {reason}" if reason else ""))
-    return verdict
+    return run_tool(argv, usage=USAGE, label="decal rig", plan=table_plan(RIGS, CONTROLS), run=run_rig,
+                    fields=lambda rig: {"report_checks": {}, "pairs": {}, "identical": {}, "footprint": None, "outside": None, "lobe_guide": {}})
 
 
 if __name__ == "__main__":

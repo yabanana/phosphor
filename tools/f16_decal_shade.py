@@ -43,11 +43,10 @@ import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool, table_plan  # noqa: E402
 import f16_decal_check as dc  # noqa: E402
 import f16_reference  # noqa: E402
 
-EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = dc.EXIT_MET, dc.EXIT_FAILED, dc.EXIT_USAGE, dc.EXIT_INVALID
-InvalidRun = dc.InvalidRun
 USAGE = "usage: f16_decal_shade.py BINARY OUTDIR RIG [--control NAME]"
 BUDGET_SECONDS = dc.BUDGET_SECONDS  # 270 s, below the runner's default --timeout 300
 VOID_FRACTION = 0.9  # fixture validity rule (brief 40b R5), not a gate threshold
@@ -387,56 +386,9 @@ def run_rig(binary, outdir, rig, control, summary):
     return judge(rig, data, summary)
 
 
-def parse_arguments(argv):
-    """(binary, outdir, rig, control) or an error text."""
-    arguments, control = list(argv), None
-    if "--control" in arguments:
-        at = arguments.index("--control")
-        if at + 1 >= len(arguments):
-            return "--control needs a value"
-        control = arguments[at + 1]
-        del arguments[at:at + 2]
-    if len(arguments) != 3:
-        return "expected BINARY OUTDIR RIG"
-    binary, outdir, rig = arguments
-    if rig not in RIGS:
-        return f"unknown rig {rig!r} (one of {', '.join(RIGS)})"
-    if control is not None and control not in CONTROLS:
-        return f"unknown control {control!r} (one of {', '.join(CONTROLS)})"
-    if control is not None and rig not in CONTROLS[control]:
-        return f"the control {control} is defined for the rigs {', '.join(CONTROLS[control])} only"
-    if not pathlib.Path(binary).is_file():
-        return f"BINARY {binary!r} is not a file"
-    return binary, outdir, rig, control
-
-
 def main(argv=None):
-    parsed = parse_arguments(sys.argv[1:] if argv is None else argv)
-    if isinstance(parsed, str):
-        print(f"{USAGE}\nerror: {parsed}", file=sys.stderr)
-        return EXIT_USAGE
-    binary, outdir, rig, control = parsed
-    summary = {"rig": rig, "control": control, "exit": EXIT_INVALID, "reason": "", "runs": [], "identical": {}, "report_checks": {}, "published": {}}
-    run_error = write_error = None
-    try:
-        pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-        verdict, reason = run_rig(binary, outdir, rig, control, summary)
-    except Exception as error:  # noqa: BLE001 - ANY failure of this script is an invalid run, never a failed gate (exit 1)
-        verdict = EXIT_INVALID
-        reason = run_error = str(error) if isinstance(error, InvalidRun) else f"{type(error).__name__}: {error}"
-    reason = dc.one_line(reason)
-    summary["exit"], summary["reason"] = verdict, reason
-    try:
-        dc.write_summary(outdir, summary)
-    except Exception as error:  # noqa: BLE001 - a failed write is an invalid run too
-        write_error = f"cannot write summary.json: {type(error).__name__}: {error}"
-        verdict = EXIT_INVALID
-    problems = ([f"invalid run: {dc.one_line(run_error)}"] if run_error else []) + ([dc.one_line(write_error)] if write_error else [])
-    if problems:
-        print(f"decal shade rig {rig}: " + "; ".join(problems), file=sys.stderr)
-    name = {EXIT_MET: "gate met", EXIT_FAILED: "gate failed", EXIT_INVALID: "invalid run"}[verdict]
-    print(f"decal shade rig {rig}{' control ' + control if control else ''}: {name}" + (f": {reason}" if reason else ""))
-    return verdict
+    return run_tool(argv, usage=USAGE, label="decal shade rig", plan=table_plan(RIGS, CONTROLS), run=run_rig,
+                    fields=lambda rig: {"report_checks": {}, "identical": {}, "published": {}})
 
 
 if __name__ == "__main__":

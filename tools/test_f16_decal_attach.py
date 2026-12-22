@@ -32,6 +32,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import numpy as np  # noqa: E402
+import capture_run  # noqa: E402
 import f16_check  # noqa: E402
 import f16_decal_attach as attach  # noqa: E402
 import f16_decal_check as dc  # noqa: E402
@@ -1007,7 +1008,7 @@ class RunnerCases(Harness):
 
     def test_a_failed_summary_write_is_an_invalid_run(self):
         self.prepare("order")
-        with mock.patch.object(dc, "write_summary", side_effect=OSError("disk full")):
+        with mock.patch.object(capture_run, "write_summary", side_effect=OSError("disk full")):
             self.assertEqual(self.run_main(), 3)
         self.assertIn("cannot write summary.json", self.stderr)
 
