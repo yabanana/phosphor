@@ -206,3 +206,32 @@ TEST_CASE("lobe guide: every feature round-trips within half precision; ior is e
     CHECK(packLobeGuide(t).ior == 0.0f);
     CHECK(unpackLobeGuide(packLobeGuide(t)).ior == LobeNeutralIor);
 }
+
+TEST_CASE("rf.49.positive_lengths: a positive thickness or attenuation distance never becomes 0") {
+    const float inf = std::numeric_limits<float>::infinity();
+    const float smallest = std::ldexp(1.0f, -14);
+    const auto roundTrip = [](float thickness, float distance) {
+        LobeParams p = allFeatures();
+        p.volumeThickness = thickness;
+        p.attenuationDistance = distance;
+        return unpackLobeGuide(packLobeGuide(p));
+    };
+    CHECK(roundTrip(1e-6f, 1.0f).volumeThickness == smallest);
+    CHECK(roundTrip(1.0f, 5e-5f).attenuationDistance == smallest);
+    CHECK(roundTrip(std::numeric_limits<float>::denorm_min(), 1.0f).volumeThickness == smallest);
+    CHECK(roundTrip(1.0f, std::numeric_limits<float>::denorm_min()).attenuationDistance == smallest);
+    // Zero, negative values, NaN and everything from 2^-14 up pack as any other half field.
+    for (float v : {0.0f, -0.0f, -1e-6f, std::numeric_limits<float>::quiet_NaN(), smallest, 0.02f, inf}) {
+        const LobeParams q = roundTrip(v, v);
+        const float same = lobeHalfValue(lobeHalfBits(v));
+        CHECK(q.volumeThickness == same);
+        CHECK(q.attenuationDistance == same);
+    }
+    // Only the two lengths are kept positive.
+    LobeParams p = allFeatures();
+    p.transmissionFactor = 1e-6f;
+    p.subsurfaceRadius = 1e-6f;
+    const LobeParams q = unpackLobeGuide(packLobeGuide(p));
+    CHECK(q.transmissionFactor == 0.0f);
+    CHECK(q.subsurfaceRadius == 0.0f);
+}
