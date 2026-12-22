@@ -729,11 +729,11 @@ TEST_CASE("rf.41.stage_refused: a pass declares stages its encoder runs") {
     });
     CHECK(errorMentions(writes.errors(), "pass 'kernel': 'data'"));
 
-    // Attachments may leave the stages empty: they run in Fragment.
+    // Attachments are no exception.
     RenderGraph attachments;
     attachments.addPass("draw", PassType::Raster, [&](PassBuilder& p) {
         const TextureRef color = p.write(p.createTexture("color", colorDesc()), Usage::ColorAttachment, StageNone);
         p.readColor(color, 0, StageNone);
     }, nullptr);
-    CHECK(attachments.errors().empty());
+    CHECK(errorMentions(attachments.errors(), "pass 'draw': 'color'"));
 }

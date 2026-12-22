@@ -283,7 +283,7 @@ public:
     void       read(TextureRef texture, Usage usage, Stages stages);
     void       read(BufferRef buffer, Usage usage, Stages stages);
     void       read(AccelerationStructureRef structure, Usage usage, Stages stages);
-    // `stages` must be stages the pass's encoder runs; only attachment accesses may leave them empty.
+    // `stages` must name at least one stage, and only stages the pass's encoder runs.
     // A write replaces the whole resource: to keep earlier contents, read it in the same pass.
     TextureRef write(TextureRef texture, Usage usage, Stages stages);
     BufferRef  write(BufferRef buffer, Usage usage, Stages stages);

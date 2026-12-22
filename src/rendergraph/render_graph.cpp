@@ -295,11 +295,10 @@ u32 RenderGraph::addPass(const std::string& name, PassType type, Queue queue, co
         error("external passes require the graphics queue");
     PassBuilder builder(*this, index);
     if (setup) setup(builder);
-    // After setup: readColor and a Preserve write give their read the attachment usage once it is recorded.
     const Stages legal = legalStages(type);
     for (const auto* accesses : {&node.reads, &node.writes}) {
         for (const Access& a : *accesses) {
-            if ((a.stages & ~legal) || (a.stages == StageNone && !isAttachment(a.usage))) {
+            if (a.stages == StageNone || (a.stages & ~legal)) {
                 error("pass '" + name + "': '" + resources_[a.resource].name + "' declared at stages " +
                       stagesName(a.stages) + "; this pass type needs " + stagesName(legal));
             }

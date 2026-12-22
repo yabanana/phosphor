@@ -10,18 +10,12 @@ namespace {
 
 constexpr u32 kNone = ~0u;
 
-// Stages of an access; attachments that do not name stages run in fragment.
-Stages accessStages(const Access& a) {
-    if (a.stages != StageNone) return a.stages;
-    return isAttachment(a.usage) ? Stages(StageFragment) : Stages(StageNone);
-}
-
 // OR of the stages of `pass`'s accesses to `resource`.  `writes`/`reads`
 // select which lists to look at.
 Stages stagesOf(const PassNode& pass, u32 resource, bool writes, bool reads) {
     Stages s = StageNone;
-    if (writes) for (const Access& a : pass.writes) if (a.resource == resource) s |= accessStages(a);
-    if (reads)  for (const Access& a : pass.reads)  if (a.resource == resource) s |= accessStages(a);
+    if (writes) for (const Access& a : pass.writes) if (a.resource == resource) s |= a.stages;
+    if (reads)  for (const Access& a : pass.reads)  if (a.resource == resource) s |= a.stages;
     return s;
 }
 

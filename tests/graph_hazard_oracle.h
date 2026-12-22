@@ -65,8 +65,7 @@ inline std::vector<Hazard> findHazards(std::span<const FrameGraph> frames, std::
                 nodes.push_back({f, pos, compiled->encoderOfPosition[pos], stage});
                 for (const auto* list : {&pass.reads, &pass.writes}) {
                     for (const Access& a : *list) {
-                        const bool implicit = a.stages == StageNone && isAttachment(a.usage);
-                        if (!((implicit ? Stages(StageFragment) : a.stages) & stage)) continue;
+                        if (!(a.stages & stage)) continue;
                         const auto it = std::ranges::find(placements, a.resource, &Placement::resource);
                         events.push_back({node, {f, index, a.resource, stage}, list == &pass.writes, isAttachment(a.usage),
                                           compiled->groupOfPosition[pos], it == placements.end() ? nullptr : &*it});
