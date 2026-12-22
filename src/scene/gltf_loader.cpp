@@ -255,7 +255,8 @@ bool GltfLoader::loadFromFile(const std::string& path) {
     }
     const int sceneIdx = model.defaultScene >= 0 ? model.defaultScene : 0;
     if (sceneIdx >= static_cast<int>(model.scenes.size())) {
-        lastError_ = "glTF has no scenes";
+        lastError_ = "scene " + std::to_string(sceneIdx) + " does not exist (the file has " +
+                     std::to_string(model.scenes.size()) + ")";
         LOG_ERROR("glTF %s: %s", path.c_str(), lastError_.c_str());
         return false;
     }

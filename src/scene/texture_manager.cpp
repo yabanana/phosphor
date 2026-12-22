@@ -25,6 +25,7 @@ u32 TextureManager::loadTexture(const std::string& path, bool sRGB) {
 
     const u32 index = createTexture(pixels, static_cast<u32>(w), static_cast<u32>(h), sRGB);
     stbi_image_free(pixels);
+    if (index == INVALID_TEXTURE_INDEX) return index;
 
     loaded[path] = index;
     LOG_INFO("Loaded texture: %s (%dx%d, %d ch) -> bindless %u", path.c_str(), w, h, channels, index);

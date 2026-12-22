@@ -11,6 +11,18 @@
 using namespace phosphor;
 using phosphor::test::NullTextureManager;
 
+namespace {
+// A backend whose first creation fails, as with a full table or a failed allocation.
+class FailsOnceTextureManager final : public TextureManager {
+public:
+    int calls = 0;
+    [[nodiscard]] u32 textureCount() const override { return 0; }
+
+private:
+    u32 createTexture(const u8*, u32, u32, bool) override { return calls++ == 0 ? INVALID_TEXTURE_INDEX : 7; }
+};
+} // namespace
+
 TEST_CASE("default textures are created once") {
     NullTextureManager tm;
     tm.createDefaultTextures();
@@ -45,6 +57,16 @@ TEST_CASE("invalid input is no texture") {
     CHECK(tm.loadTextureFromMemory(nullptr, 1, 1, 4) == INVALID_TEXTURE_INDEX);
     CHECK(tm.loadTexture("/nonexistent/texture.png") == INVALID_TEXTURE_INDEX);
     CHECK(tm.textureCount() == 0);
+}
+
+TEST_CASE("a texture the backend cannot create is not cached") {
+    const auto path = std::filesystem::temp_directory_path() / "phosphor_backend_failure.ppm";
+    { std::ofstream out(path, std::ios::binary); out << "P6 1 1 255\nabc"; }
+    FailsOnceTextureManager tm;
+    CHECK(tm.loadTexture(path.string()) == INVALID_TEXTURE_INDEX);
+    CHECK(tm.loadTexture(path.string()) == 7);
+    CHECK(tm.calls == 2);
+    std::filesystem::remove(path);
 }
 
 TEST_CASE("rf.12.path_colour_space: one path loaded as colour and as data is two textures") {
