@@ -54,17 +54,8 @@ public:
     [[nodiscard]] const std::vector<glm::vec4>& vertexColors() const { return vertexColors_; }
     [[nodiscard]] bool hasVertexColors() const { return !vertexColors_.empty(); }
 
-    /// Replace the per-frame instance list.
-    void updateInstances(const std::vector<GPUInstance>& instances);
-
-    /// Replace the light list.
-    void updateLights(const std::vector<GPULight>& lights);
-
     void updateSampledLights(std::vector<GPUSampledLight> lights) { sampledLights_=std::move(lights); }
     [[nodiscard]] const std::vector<GPUSampledLight>& sampledLights() const { return sampledLights_; }
-
-    /// Replace the shared material library.
-    void updateMaterials(const std::vector<GPUMaterial>& materials);
 
     /// Append one material to the shared library and return its index.
     /// Instances whose entity has no MaterialComponent index this library.
@@ -87,21 +78,15 @@ public:
     /// kept).  The material's support entry is recomputed from the new
     /// description (its features are then sourced from the description file).
     ///
-    /// Valid at any time (F15.1 ticket 05): after the scene store mirrors the
-    /// library the edit bumps materialEditVersion() and the store's next sync
-    /// re-derives the library records, which reach the GPU as material and
-    /// extension deltas.  Returns false when `index` is out of range.
+    /// Valid at any time: the edit bumps materialEditVersion() and the scene
+    /// store's next sync re-derives the library records, which reach the GPU as
+    /// material and extension deltas.  Returns false when `index` is out of range.
     bool setMaterialDescription(u32 index, const MaterialDescription& description);
 
     /// Bindless textures a material slot falls back to without a texture (the
     /// loader registers the texture manager's defaults; cleared by clear()).
     void setBaseTextureDefaults(u32 white, u32 metallicRoughness, u32 normal);
 
-    /// Mark the material library as mirrored by the scene store: from now on
-    /// setMaterialDescription is rejected.  Called by the engine after the
-    /// store's first sync of a scene; clear() reopens the library.
-    void sealMaterialLibrary() { materialLibrarySealed_ = true; }
-    [[nodiscard]] bool materialLibrarySealed() const { return materialLibrarySealed_; }
     /// Incremented by every successful setMaterialDescription (SceneStore diffs
     /// the library when it changes).
     [[nodiscard]] u64 materialEditVersion() const { return materialEditVersion_; }
@@ -117,9 +102,6 @@ public:
     /// glTF `extensionsUsed` entries of loaded assets that are not understood.
     void addAssetUnknownExtensions(const std::vector<std::string>& names);
     [[nodiscard]] const std::vector<std::string>& assetUnknownExtensions() const { return assetUnknownExtensions_; }
-
-    /// Does nothing.
-    void flushMeshData() {}
 
     /// Drop all geometry and per-frame data (used when switching benches).
     void clear();
@@ -143,9 +125,7 @@ public:
     [[nodiscard]] const std::vector<MeshletBounds>& meshletBounds()     const { return meshletBounds_; }
     [[nodiscard]] const std::vector<GPUMeshInfo>&   meshInfos()         const { return meshInfos_; }
     [[nodiscard]] const std::vector<MeshLocalBounds>& meshLocalBounds() const { return meshBounds_; }
-    [[nodiscard]] const std::vector<GPUInstance>&   instances()         const { return instances_; }
     [[nodiscard]] const std::vector<GPUMaterial>&   materials()         const { return materials_; }
-    [[nodiscard]] const std::vector<GPULight>&      lights()            const { return lights_; }
 
     /// Incremented whenever mesh geometry changes (uploadMesh / clear).
     [[nodiscard]] u64 geometryVersion() const { return geometryVersion_; }
@@ -164,7 +144,6 @@ private:
     std::vector<MeshletBounds> meshletBounds_;
     std::vector<GPUMeshInfo>   meshInfos_;
 
-    std::vector<GPUInstance>   instances_;
     std::vector<GPUMaterial>   materials_;
     u64                                materialEditVersion_ = 0;
     std::vector<MaterialDescription>   materialDescriptions_; // parallel to materials_
@@ -175,8 +154,6 @@ private:
     struct BaseTextureDefaults {
         u32 white = INVALID_TEXTURE_INDEX, metallicRoughness = INVALID_TEXTURE_INDEX, normal = INVALID_TEXTURE_INDEX;
     } baseTextureDefaults_;
-    bool materialLibrarySealed_ = false;
-    std::vector<GPULight>      lights_;
     std::vector<GPUSampledLight> sampledLights_;
 
     u64 geometryVersion_ = 0;

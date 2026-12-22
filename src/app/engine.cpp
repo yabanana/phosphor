@@ -1354,7 +1354,6 @@ void Engine::switchTestBench(TestBenchType type) {
     store_->setDebugRebuildUnroute(options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_REBUILD_UNROUTE); // R7 final review 2's control
     store_->sync(*ecs_, *gpuScene_);
     warnF16OpaqueBlend();
-    gpuScene_->sealMaterialLibrary(); // later description edits reach the GPU through SceneStore deltas (F15.1)
     ecs_->endFrame();
     renderer_->loadScene(*store_);
     if (mesh_) mesh_->loadScene(*store_, *gpuScene_);

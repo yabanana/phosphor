@@ -30,20 +30,16 @@ public:
     void setJitter(glm::vec2 jitter);
     void setPosition(glm::vec3 pos);
     void setYawPitch(float yaw, float pitch);
-    void setMoveSpeed(float speed);
-    void setMouseSensitivity(float sensitivity);
 
     // --- Getters ---
     [[nodiscard]] const glm::mat4& getView()           const { return view_; }
     [[nodiscard]] const glm::mat4& getProjection()     const { return projection_; }
     [[nodiscard]] const glm::mat4& getViewProjection() const { return viewProjection_; }
-    [[nodiscard]] const glm::mat4& getPrevViewProjection() const { return prevViewProjection_; }
     [[nodiscard]] glm::vec3        getPosition()       const { return position_; }
     [[nodiscard]] glm::vec3        getFront()          const { return front_; }
     [[nodiscard]] glm::vec3        getRight()          const { return right_; }
     [[nodiscard]] glm::vec3        getUp()             const { return up_; }
     [[nodiscard]] float            getNear()           const { return nearPlane_; }
-    [[nodiscard]] float            getFar()            const { return farPlane_; }
     [[nodiscard]] float            getFovY()           const { return fovY_; }
     [[nodiscard]] float            getAspect()         const { return aspect_; }
 
@@ -64,13 +60,11 @@ private:
     float fovY_;
     float aspect_;
     float nearPlane_;
-    float farPlane_;
 
     // --- Matrices ---
     glm::mat4 view_{1.0f};
     glm::mat4 projection_{1.0f};
     glm::mat4 viewProjection_{1.0f};
-    glm::mat4 prevViewProjection_{1.0f};
 
     // --- TAA jitter ---
     glm::vec2 jitter_{0.0f};
