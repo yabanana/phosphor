@@ -31,6 +31,7 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 - **Opzioni.** A: ridurre le cause di reset non pertinenti. B: reset solo per scena, struttura, materiali e tagli; per il resto rifiuto locale.
 - **Raccomandazione.** **A subito** (ticket 45), **poi B** (45a) dopo 21, 23 e 25. B cambia i contratti F10 e F12 e richiede un riferimento dinamico (07a) e una riduzione dei campioni che duri più frame: con un solo frame resta un residuo.
 - **Default.** Si applica solo A, che non cambia il contratto dichiarato.
+- **Esito (2026-12-22).** **A, poi B.** B (45a) si integra solo se l'errore cala contro un riferimento con oggetti in moto (07a).
 
 ## D05 — Storia della nebbia
 
@@ -113,6 +114,7 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 - **Opzioni.** A: rifiutare solo le contraddizioni fra valori espliciti. B: rifiutare anche ogni opzione inerte.
 - **Raccomandazione.** **A**, dopo il censimento delle righe di comando esistenti.
 - **Default.** Resta l'accettazione attuale.
+- **Esito (2026-12-22).** **A.** Si rifiutano solo le contraddizioni fra valori scritti esplicitamente (ticket 43).
 
 ## D15 — Autotest richiesto e mai eseguito
 
@@ -128,6 +130,7 @@ Una scheda per scelta. «Default» è ciò che vale finché manca la decisione d
 - **Opzioni.** A: `null`. B: errore di scrittura.
 - **Raccomandazione.** **A**, dopo aver controllato i lettori.
 - **Default.** Resta la conversione attuale.
+- **Esito (2026-12-22).** **A.** `null`, dopo aver controllato i lettori del report.
 
 ## D17 — `KHR_materials_scatter`
 
