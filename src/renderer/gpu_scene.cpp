@@ -192,12 +192,13 @@ bool GpuScene::setMaterialDescription(u32 index, const MaterialDescription& auth
         if (!ref.present()) return fallback;
         return ref.index != INVALID_TEXTURE_INDEX ? ref.index : current;
     };
+    const BaseTextureDefaults& def = baseTextureDefaults_;
     GPUMaterial record = baseRecord(b, {
-        .baseColor         = slot(b.baseColorTexture, g.baseColorTex, baseTextureDefaults_.white),
-        .metallicRoughness = slot(b.metallicRoughnessTexture, g.metallicRoughnessTex, baseTextureDefaults_.metallicRoughness),
-        .normal            = slot(b.normalTexture, g.normalTex, baseTextureDefaults_.normal),
-        .occlusion         = slot(b.occlusionTexture, g.occlusionTex, baseTextureDefaults_.white),
-        .emissive          = slot(b.emissiveTexture, g.emissiveTex, baseTextureDefaults_.white)});
+        .baseColor         = slot(b.baseColorTexture, g.baseColorTex, def.white),
+        .metallicRoughness = slot(b.metallicRoughnessTexture, g.metallicRoughnessTex, def.metallicRoughness),
+        .normal            = slot(b.normalTexture, g.normalTex, def.normal),
+        .occlusion         = slot(b.occlusionTexture, g.occlusionTex, def.white),
+        .emissive          = slot(b.emissiveTexture, g.emissiveTex, def.white)});
     record.flags |= g.flags & ~BASE_FLAGS;
     record.extensionIndex        = g.extensionIndex;
     record.textureTransformIndex = g.textureTransformIndex;

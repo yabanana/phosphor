@@ -13,7 +13,8 @@ namespace phosphor {
 
 GPUMaterial toGPUMaterial(const MaterialComponent& mat) {
     BaseMaterial base;
-    base.baseColor         = {mat.baseColorFactor.r, mat.baseColorFactor.g, mat.baseColorFactor.b, mat.baseColorFactor.a};
+    const glm::vec4& colour = mat.baseColorFactor;
+    base.baseColor         = {colour.r, colour.g, colour.b, colour.a};
     base.metallic          = mat.metallicFactor;
     base.roughness         = mat.roughnessFactor;
     base.normalScale       = mat.normalScale;

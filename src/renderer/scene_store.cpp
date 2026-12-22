@@ -1492,7 +1492,8 @@ struct SceneStore::Impl {
     // --- reconcile one entity with the ECS -------------------------------------------------
     // F16 R7 residual (generalised routed hold): the record an entity's own material will get (applyMaterial's flags; a placeholder
     // extension index when it will have a group), without allocating anything.
-    [[nodiscard]] static GPUMaterial entityRecord(const MaterialComponent& mc, const std::vector<MaterialDescription>& library) {
+    [[nodiscard]] static GPUMaterial entityRecord(const MaterialComponent& mc,
+                                                  const std::vector<MaterialDescription>& library) {
         GPUMaterial g = toGPUMaterial(mc);
         g.flags = (g.flags & ~DESCRIPTION_FLAGS) | descriptionFlags(mc.extension.get(), library, false);
         g.extensionIndex = materialFeatureBits(g) != 0u ? 0u : MATERIAL_EXTENSION_INVALID;
