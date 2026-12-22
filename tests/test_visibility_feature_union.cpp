@@ -435,6 +435,11 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(reflection, "(!guided||direct.lobeGuideValid())") == 1u);
     CHECK(countOf(reflection, "if(lobeGuide)params.flags|=REFLECTION_LOBE_GUIDE_VALID;") == 1u);
     CHECK(countOf(reflection, "if(lobeGuide)composeParams.flags|=REFLECT_COMPOSE_LOBE_GUIDE_VALID;") == 1u);
+    // GI_BACK is decided before the upload that every frame makes; the graph declaration runs only on a compile.
+    CHECK(countOf(reflection, "if(gi&&gi->backAvailable()&&lobeKernels)composeParams.flags|=REFLECT_COMPOSE_GI_BACK;"
+                              "composeAddress=lighting::upload(c,composeParams);preComposeParams=composeParams;"
+                              "preComposeParams.flags&=REFLECT_COMPOSE_DI|REFLECT_COMPOSE_GI|REFLECT_COMPOSE_LOBE_GUIDE_VALID|"
+                              "REFLECT_COMPOSE_GI_BACK|REFLECT_COMPOSE_SSS|REFLECT_COMPOSE_SPECULAR_MS;") == 1u);
     CHECK(countOf(reflection, "denoise.configureLobe((lobeMask&LOBE_GUIDE_RESOLVED_FEATURES)?lobeMask:0u,lobeGuide);") == 1u);
     // Shadows (routed glass still casts transmitted shadows) and the load-time GI back-irradiance decision: the full union.
     CHECK(countOf(shadows, "store.visibilityFeatureUnion()") == 0u);
