@@ -263,6 +263,25 @@ TEST_CASE("F16 10 M2: the mark comes with the fifth fragment, whatever the order
     } while (std::next_permutation(i5.begin(), i5.end()));
 }
 
+TEST_CASE("rf.88.mark_sequences") {
+    // Every sequence of up to six fragments over six positive depths, so every order with and without equal depths: the pixel is
+    // marked if and only if more than four fragments arrived.
+    u32 sequences = 0, wrong = 0;
+    for (u32 n = 1; n <= 6u; ++n) {
+        u32 count = 1;
+        for (u32 k = 0; k < n; ++k) count *= 6u;
+        for (u32 code = 0; code < count; ++code, ++sequences) {
+            OitRows rows = emptyRows();
+            for (u32 k = 0, digits = code; k < n; ++k, digits /= 6u) {
+                rows = oitInsert(rows, row(0.0f, 0.0f, 0.0f, 0.5f, static_cast<float>(1u + digits % 6u) / 8.0f));
+                if (std::signbit(rows.r3.z) != (k >= 4u)) ++wrong;
+            }
+        }
+    }
+    CHECK(sequences == 55986u);
+    CHECK(wrong == 0u);
+}
+
 namespace {
 // The number of arrival orders of the four fragments whose final rows differ from the first order's, for an insertion `insert(rows, fragment, k)`.
 template <class Insert>
