@@ -16,6 +16,7 @@
 #include "renderer/gpu_types.h"
 #include "renderer/history_registry.h"
 #include "renderer/overflow_skip.h"
+#include "renderer/pending_views.h"
 #include "renderer/gi_lighting_epoch.h"
 #include "renderer/scene_extract.h"
 #include "testbench/testbench.h"
@@ -490,6 +491,7 @@ private:
     HistoryRegistry hizRegistry_;
     const HistoryRegistry::View &hizHistory() const { return hizRegistry_.get(currentView_); }
     u32 currentView_ = 0;
+    PendingViews cameraCut_;
     u32 shaderGeneration_ = ~u32{0};
     HiZHistory &history() { return histories_[currentView_]; }
     const HiZHistory &history() const { return histories_[currentView_]; }
