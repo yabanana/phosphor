@@ -36,6 +36,10 @@ M5 Max, macOS 27.3, 22 dicembre 2026. «Prima» è la build senza il ticket. Le 
 | 73a | BLEND e vetro con sole spento, CSM e RT, diretto e indicizzato | — | 12 su 12 identici; il controllo `visibility` cambia l'immagine |
 | 84 | denoiser su lobi ed endpoint, con e senza `--lighting-denoise-energy` | — | 4 su 4 identici con `--pipeline-sync`. Senza, due casi cambiano: dipende dal frame in cui finisce la compilazione, il confronto non vale |
 | 56 | DDGI con riflessioni, `--debug-lighting` acceso contro spento | 0 px | 0 px. La prova non distingue: su questa scena anche la build precedente dà 0; il difetto resta dedotto dal codice |
+| 63 | storia del sole, griglia base con CSM e RT | — | identici; con storia alterata cambiano 25.374 px. Il caso con vetro è da ripetere (mancava `--lighting-denoise custom`) |
+| 59 | riflessioni spente, sonde, SSR e RT × AO spenta, GTAO e RTAO × sonda assente, da file e catturata, più due casi a 8 campioni | — | 32 su 32 identici, 11 immagini distinte |
+| 60a | overflow forzato con ReSTIR e CSM | uscita 1 | uscita 1, identici |
+| 95a | 8 casi Cornell con ombre spente, CSM e RT, con e senza nebbia | — | identici, ma il controllo non vale: la scena non ha sole. Da ripetere con `moving-sun` |
 
 ## Limiti
 
