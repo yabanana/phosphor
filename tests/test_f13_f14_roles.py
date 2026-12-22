@@ -12,12 +12,16 @@ import f13_f14_check as runner  # noqa: E402
 class Roles(unittest.TestCase):
     def setUp(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.cases = {c["name"]: c for c in runner.make_cases(pathlib.Path(tmp), 300, "fallback")}
+            self.cases = {c["name"]: c for c in runner.make_cases(pathlib.Path(tmp), 300)}
 
     def test_every_case_has_a_declared_role(self):
         allowed = {"independent-clip", "numerical", "full-rate-pair", "repeatability-pair", "control", "functional", "cross-check"}
         for name, case in self.cases.items():
             self.assertIn(case["reference_role"], allowed, name)
+
+    def test_no_case_asks_for_the_native_denoiser(self):
+        for name, case in self.cases.items():
+            self.assertNotIn("metalfx", case["flags"], name)
 
     def test_f13_product_outputs_need_independent_clips(self):
         for scene in ("mirror", "roughness", "moving-light", "disocclusion"):

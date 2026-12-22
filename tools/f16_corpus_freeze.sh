@@ -49,7 +49,6 @@ python3 tools/f13_f14_check.py --binary $B --metallib $METALLIB --out $P --roi-c
 ARGS=()
 M=$CLIPS_MS
 for S in mirror roughness moving-light disocclusion; do for V in raw custom rt8-control; do ARGS+=(--case $S-$V=$M/$S/clip); done; done
-ARGS+=(--case metalfx-fallback=$M/roughness/clip)
 for V in raw custom rt8-control ssr-custom; do ARGS+=(--case rough-emitter-$V=$M/rough-emitter/clip); done
 for C in probe-box-t0 negative-f13-probe-parallax probe-box-rt-capture; do ARGS+=(--case $C=$M/probe-box/clip); done
 for C in ao-cavity-gtao ao-cavity-rtao; do ARGS+=(--case $C=$O/ao-cavity/clip); done
