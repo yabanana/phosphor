@@ -673,6 +673,7 @@ private:
     void setupFog(const RigScene& rig);
     void setupPyramid(const RigScene& rig);
     void setupRoute(const RigScene& rig);
+    void setupRaster(const RigScene& rig);
 
     const TransparencyScenarioSpec spec_;
     std::string name_;

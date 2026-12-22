@@ -1316,58 +1316,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (!s.fog.empty()) return setupFog(rig);
     if (s.pyramidChecker) return setupPyramid(rig);
     if (!s.route.empty()) return setupRoute(rig);
-    if (!s.raster.empty()) {
-        // F16 ticket 25b: the raster-transport rigs.  An emissive checker of PyramidRows x PyramidColumns cells at BackdropZ (narrow:
-        // CellSize cells from PyramidX0 / PyramidY0; wide, ras-budget-pane: RasterWideCell cells from RasterWideX0 / RasterWideY0), then
-        // (unless /bg=1) one glass pane per table entry at (x, y, 0); /mirror=1 scales the first pane by -width (M * S, position kept).
-        const bool  wide = s.raster == RasterBudgetPane;
-        const float cell = wide ? RasterWideCell : CellSize;
-        const float x0   = wide ? RasterWideX0 : PyramidX0;
-        const float y0   = wide ? RasterWideY0 : PyramidY0;
-        const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
-        const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
-        backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
-        for (int row = 0; row < PyramidRows; ++row)
-            for (int column = 0; column < PyramidColumns; ++column)
-                backdrop_.push_back(rig.instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, glm::quat(1, 0, 0, 0),
-                                             {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
-        if (!s.bg) {
-            const std::span<const RasterPane> panes = s.rasterBack ? std::span<const RasterPane>{} : rasterPanes(s.raster); // F16 ticket 26 (brief 26a1): /back=1 keeps only the copy
-            for (size_t k = 0; k < panes.size(); ++k) {
-                const RasterPane& pane = panes[k];
-                const u32 material     = addRasterGlass(scene, pane, s.untinted, s.budgetThickness); // F16 ticket 27: 0 except ras-budget-pane/thickness=0.05
-                // F16 ticket 27 (grazing): /grazing=1 yaws every pane about its own Y axis, +RasterGrazingYawDegrees right of the camera
-                // axis (x > 0) and -RasterGrazingYawDegrees left of it: the normal swings away from the camera (header comment).
-                const glm::quat rotation = s.grazing ? glm::angleAxis(glm::radians(pane.x > 0.0f ? RasterGrazingYawDegrees : -RasterGrazingYawDegrees),
-                                                                       glm::vec3(0.0f, 1.0f, 0.0f))
-                                                     : glm::quat(1, 0, 0, 0);
-                lit_.push_back(rig.instance({pane.x, pane.y, 0.0f}, rotation,
-                                        {k == 0 && s.mirror ? -pane.width : pane.width, pane.height, 1.0f}, material));
-            }
-            if (s.raster == RasterThinOverlap) { // F16 ticket 26 (brief 26a1): the copy of ras-p1 behind it
-                const u32 copyMaterial = addRasterGlass(scene, kRasterOverlapCopy, false);
-                lit_.push_back(rig.instance({kRasterOverlapCopy.x, kRasterOverlapCopy.y, RasterOverlapZ}, glm::quat(1, 0, 0, 0),
-                                        {kRasterOverlapCopy.width, kRasterOverlapCopy.height, 1.0f}, copyMaterial));
-            }
-            if (s.budgetLiquid) { // F16 ticket 28: ras-budget-pane/liquid=1: the budget glass carries a liquid volume block (thickness 0, scene depth)
-                const std::optional<u32> glass = scene.findMaterial("ras-budget-glass");
-                if (!glass.has_value()) throw std::logic_error("ras-budget-pane/liquid=1: ras-budget-glass is missing");
-                MaterialDescription d = scene.materialDescriptions()[*glass];
-                d.volume              = liquidVolume(0.0f);
-                scene.setMaterialDescription(*glass, d);
-            }
-            if (s.budgetDispersion > 0.0f) { // F16 ticket 29: ras-budget-pane/thickness=0.05/dispersion=1: the budget glass's volume block disperses
-                const std::optional<u32> glass = scene.findMaterial("ras-budget-glass");
-                if (!glass.has_value()) throw std::logic_error("ras-budget-pane/dispersion=1: ras-budget-glass is missing");
-                MaterialDescription d = scene.materialDescriptions()[*glass];
-                VolumeBlock volume    = d.volume.value_or(VolumeBlock{});
-                volume.dispersion     = s.budgetDispersion;
-                d.volume              = volume;
-                scene.setMaterialDescription(*glass, d);
-            }
-        }
-        return;
-    }
+    if (!s.raster.empty()) return setupRaster(rig);
     if (!s.rasterVolume.empty()) {
         // F16 ticket 27: the volume rigs.  A cube of half extent VolumeCubeHalfExtent is uploaded once; the slabs are its instances (static,
         // visible, casting shadows) in lit_.  ras-volume-slab: 25b's narrow checker (backdrop_), then slab 0 (yaw VolumeSlabYaw0; /mirror=1
@@ -2344,6 +2293,60 @@ void TransparencyValidation::setupRoute(const RigScene& rig) {
         }
         material.extension       = std::make_shared<MaterialDescription>(std::move(paneDescription));
         ecs.addComponent(pane, std::move(material));
+    }
+}
+
+void TransparencyValidation::setupRaster(const RigScene& rig) {
+    GpuScene& scene = rig.scene;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 25b: the raster-transport rigs.  An emissive checker of PyramidRows x PyramidColumns cells at BackdropZ (narrow:
+    // CellSize cells from PyramidX0 / PyramidY0; wide, ras-budget-pane: RasterWideCell cells from RasterWideX0 / RasterWideY0), then
+    // (unless /bg=1) one glass pane per table entry at (x, y, 0); /mirror=1 scales the first pane by -width (M * S, position kept).
+    const bool  wide = s.raster == RasterBudgetPane;
+    const float cell = wide ? RasterWideCell : CellSize;
+    const float x0   = wide ? RasterWideX0 : PyramidX0;
+    const float y0   = wide ? RasterWideY0 : PyramidY0;
+    const u32 bright = addRasterChecker(scene, "ras-checker-bright", PyramidBright);
+    const u32 dim    = addRasterChecker(scene, "ras-checker-dim", PyramidDim);
+    backdrop_.reserve(static_cast<size_t>(PyramidRows) * static_cast<size_t>(PyramidColumns));
+    for (int row = 0; row < PyramidRows; ++row)
+        for (int column = 0; column < PyramidColumns; ++column)
+            backdrop_.push_back(rig.instance({x0 + (float(column) + 0.5f) * cell, y0 + (float(row) + 0.5f) * cell, BackdropZ}, glm::quat(1, 0, 0, 0),
+                                         {cell, cell, 1.0f}, (row + column) % 2 == 0 ? bright : dim));
+    if (!s.bg) {
+        const std::span<const RasterPane> panes = s.rasterBack ? std::span<const RasterPane>{} : rasterPanes(s.raster); // F16 ticket 26 (brief 26a1): /back=1 keeps only the copy
+        for (size_t k = 0; k < panes.size(); ++k) {
+            const RasterPane& pane = panes[k];
+            const u32 material     = addRasterGlass(scene, pane, s.untinted, s.budgetThickness); // F16 ticket 27: 0 except ras-budget-pane/thickness=0.05
+            // F16 ticket 27 (grazing): /grazing=1 yaws every pane about its own Y axis, +RasterGrazingYawDegrees right of the camera
+            // axis (x > 0) and -RasterGrazingYawDegrees left of it: the normal swings away from the camera (header comment).
+            const glm::quat rotation = s.grazing ? glm::angleAxis(glm::radians(pane.x > 0.0f ? RasterGrazingYawDegrees : -RasterGrazingYawDegrees),
+                                                                   glm::vec3(0.0f, 1.0f, 0.0f))
+                                                 : glm::quat(1, 0, 0, 0);
+            lit_.push_back(rig.instance({pane.x, pane.y, 0.0f}, rotation,
+                                    {k == 0 && s.mirror ? -pane.width : pane.width, pane.height, 1.0f}, material));
+        }
+        if (s.raster == RasterThinOverlap) { // F16 ticket 26 (brief 26a1): the copy of ras-p1 behind it
+            const u32 copyMaterial = addRasterGlass(scene, kRasterOverlapCopy, false);
+            lit_.push_back(rig.instance({kRasterOverlapCopy.x, kRasterOverlapCopy.y, RasterOverlapZ}, glm::quat(1, 0, 0, 0),
+                                    {kRasterOverlapCopy.width, kRasterOverlapCopy.height, 1.0f}, copyMaterial));
+        }
+        if (s.budgetLiquid) { // F16 ticket 28: ras-budget-pane/liquid=1: the budget glass carries a liquid volume block (thickness 0, scene depth)
+            const std::optional<u32> glass = scene.findMaterial("ras-budget-glass");
+            if (!glass.has_value()) throw std::logic_error("ras-budget-pane/liquid=1: ras-budget-glass is missing");
+            MaterialDescription d = scene.materialDescriptions()[*glass];
+            d.volume              = liquidVolume(0.0f);
+            scene.setMaterialDescription(*glass, d);
+        }
+        if (s.budgetDispersion > 0.0f) { // F16 ticket 29: ras-budget-pane/thickness=0.05/dispersion=1: the budget glass's volume block disperses
+            const std::optional<u32> glass = scene.findMaterial("ras-budget-glass");
+            if (!glass.has_value()) throw std::logic_error("ras-budget-pane/dispersion=1: ras-budget-glass is missing");
+            MaterialDescription d = scene.materialDescriptions()[*glass];
+            VolumeBlock volume    = d.volume.value_or(VolumeBlock{});
+            volume.dispersion     = s.budgetDispersion;
+            d.volume              = volume;
+            scene.setMaterialDescription(*glass, d);
+        }
     }
 }
 
