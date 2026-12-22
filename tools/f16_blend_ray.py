@@ -48,7 +48,6 @@ import fractions
 import json
 import pathlib
 import re
-import subprocess
 import sys
 import time
 import typing
@@ -62,7 +61,6 @@ import f12_reference  # noqa: E402
 import f15_check  # noqa: E402
 import f16_check  # noqa: E402
 import decal_check as dc  # noqa: E402
-import gpu_lock  # noqa: E402
 
 USAGE = "usage: f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]"
 BUDGET_SECONDS = dc.BUDGET_SECONDS  # 270 s (tools/decal_check.py), below the runner's default --timeout 300 (tools/f16_check.py:747)
@@ -269,9 +267,9 @@ def arm_problems(arm, returncode, text, report, pfm_error, frames=None):
     if returncode < 0:
         return [f"killed by signal {-returncode}"]
     problems = []
-    exit_lines = [m.group(1) for m in (dc.EXIT_LINE.match(line) for line in text.splitlines()) if m]
-    if not exit_lines or int(exit_lines[-1]) != returncode:
-        problems.append(f"the last EXIT line ({exit_lines[-1] if exit_lines else 'missing'}) differs from the return code {returncode}")
+    exit_problem = dc.exit_line_problem(returncode, text)
+    if exit_problem:
+        problems.append(exit_problem)
     if arm.contract == "overflow":
         problems += f16_check.overflow_problems(returncode, text, report, f16_check.FRAMES if frames is None else frames)
     elif arm.contract == "debug-rt":
@@ -304,9 +302,6 @@ def execute_arm(binary, outdir, arm, deadline):
     command = build_command(binary, outdir, arm)
     paths = arm_paths(outdir, arm)
     record = {"name": arm.name, "command": command, "returncode": None, "problems": [], "report": str(paths["report"])}
-    busy = gpu_lock.running_gpu_processes()
-    if busy:
-        raise InvalidRun(f"{arm.name}: another GPU process is running ({', '.join(busy)})")
     remaining = deadline - now()
     if remaining <= 0:
         raise InvalidRun(f"{arm.name}: the {BUDGET_SECONDS} s budget of the invocation is exhausted")
@@ -316,12 +311,7 @@ def execute_arm(binary, outdir, arm, deadline):
             raise InvalidRun(f"{arm.name}: {path} already exists (nothing is deleted: the runner hands every invocation a fresh folder)")
     if paths["folder"] is not None:
         paths["folder"].mkdir(parents=True)
-    with paths["log"].open("wb") as output:
-        try:
-            record["returncode"] = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=min(RUN_TIMEOUT_SECONDS, remaining),
-                                                  check=False, env=dc.child_environment(arm.env)).returncode
-        except subprocess.TimeoutExpired:
-            record["returncode"] = None
+    record["returncode"] = dc.start_renderer(arm.name, command, paths["log"], min(RUN_TIMEOUT_SECONDS, remaining), arm.env)
     text = paths["log"].read_text(errors="replace")
     report = dc.read_report_file(paths["report"])
     image = pfm_error = None

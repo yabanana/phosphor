@@ -110,46 +110,27 @@ class Run(NamedTuple):
     timing: bool = False
 
 
-def equals_scene(kind, side):
-    return f"decal-equals-material-{kind}" + ("-ref" if side == "B" else "")
-
-
-def equal_runs(kind, signals, extras=(), tag=""):
-    """A / B of every signal, A first: `A-<signal><tag>` and `B-<signal><tag>`."""
-    return [Run(f"{side}-{signal}{tag}", equals_scene(kind, side), signal, extras=tuple(extras)) for signal in signals for side in "AB"]
+def equal_runs(scene, signals, extras=(), tag=""):
+    """A / B of every signal, A first: `A-<signal><tag>` on `scene` and `B-<signal><tag>` on `scene-ref`."""
+    return [Run(f"{side}-{signal}{tag}", scene + suffix, signal, extras=tuple(extras))
+            for signal in signals for side, suffix in (("A", ""), ("B", "-ref"))]
 
 
 def equal_pairs(signals, tag=""):
     return [(f"A-{signal}{tag}", f"B-{signal}{tag}", signal) for signal in signals]
 
 
-def features_scene(kind, side):
-    return f"decal-features-{kind}" + ("-ref" if side == "B" else "")
-
-
-def features_runs(kind, signals, extras=(), tag=""):
-    return [Run(f"{side}-{signal}{tag}", features_scene(kind, side), signal, extras=tuple(extras)) for signal in signals for side in "AB"]
-
-
-def binning_runs(scene, signals):
-    """Per signal: `BN-<signal>` (`--material-binning on`) then `GN-<signal>` (the generic dispatch)."""
+def option_runs(prefix, option, scene, signals):
+    """Per signal: `<prefix>-<signal>` (with `option`) then `GN-<signal>` (the generic dispatch, without it)."""
     runs = []
     for signal in signals:
-        runs.append(Run(f"BN-{signal}", scene, signal, extras=BINNING))
+        runs.append(Run(f"{prefix}-{signal}", scene, signal, extras=option))
         runs.append(Run(f"GN-{signal}", scene, signal))
     return runs
 
 
 def binning_pairs(signals):
     return [(f"BN-{signal}", f"GN-{signal}", signal) for signal in signals]
-
-
-def exact_all_runs(signals):
-    runs = []
-    for signal in signals:
-        runs.append(Run(f"EA-{signal}", FOOTPRINT, signal, extras=EXACT_ALL))
-        runs.append(Run(f"GN-{signal}", FOOTPRINT, signal))
-    return runs
 
 
 def footprint_runs(fp_scene, with_away):
@@ -185,15 +166,18 @@ def build_rigs():
     for kind, mode, signals in (("unlit", "U", ("hdr",)), ("clustered", "C", ("hdr",) + GUIDES), ("restir", "R", ("hdr",) + GUIDES),
                                 ("ddgi", "D", GUIDES + ("direct",)), ("rtrefl", "X", GUIDES + ("direct",))):
         controls = (["decals-off"] if kind in ("unlit", "clustered", "restir") else []) + (["after-guides"] if kind != "unlit" else [])
-        rigs[f"equal-{kind}"] = rig(mode, equal_runs(kind, signals), "pair-px", controls, pairs=equal_pairs(signals))
+        runs = equal_runs(f"decal-equals-material-{kind}", signals)
+        rigs[f"equal-{kind}"] = rig(mode, runs, "pair-px", controls, pairs=equal_pairs(signals))
     for kind, mode in (("ddgi", "D"), ("rtrefl", "X")):
-        rigs[f"equal-{kind}-hdr"] = rig(mode, equal_runs(kind, ("hdr",)), "publish", pairs=equal_pairs(("hdr",)))
-    rigs["equal-restir-atmosphere"] = rig("R", equal_runs("restir", ("hdr",), ATMOSPHERE), "pair-px", pairs=equal_pairs(("hdr",)))
-    rigs["equal-unlit-temporal"] = rig("U", equal_runs("unlit", ("hdr",), TEMPORAL), "pair-px", pairs=equal_pairs(("hdr",)))
-    rigs["equal-restir-apple9"] = rig("R", equal_runs("restir", ("hdr",) + GUIDES, APPLE9), "pair-px",
+        runs = equal_runs(f"decal-equals-material-{kind}", ("hdr",))
+        rigs[f"equal-{kind}-hdr"] = rig(mode, runs, "publish", pairs=equal_pairs(("hdr",)))
+    unlit, restir = "decal-equals-material-unlit", "decal-equals-material-restir"
+    rigs["equal-restir-atmosphere"] = rig("R", equal_runs(restir, ("hdr",), ATMOSPHERE), "pair-px", pairs=equal_pairs(("hdr",)))
+    rigs["equal-unlit-temporal"] = rig("U", equal_runs(unlit, ("hdr",), TEMPORAL), "pair-px", pairs=equal_pairs(("hdr",)))
+    rigs["equal-restir-apple9"] = rig("R", equal_runs(restir, ("hdr",) + GUIDES, APPLE9), "pair-px",
                                       pairs=equal_pairs(("hdr",) + GUIDES))
     rigs["equal-unlit-apple9"] = rig(
-        "U", [Run("A-hdr", equals_scene("unlit", "A"), "hdr")] + equal_runs("unlit", ("hdr",), APPLE9, "-apple9"), "pair-px",
+        "U", [Run("A-hdr", unlit, "hdr")] + equal_runs(unlit, ("hdr",), APPLE9, "-apple9"), "pair-px",
         pairs=equal_pairs(("hdr",), "-apple9"), identical=[("A-hdr", "A-hdr-apple9")])
     rigs["footprint"] = rig("R", footprint_runs(FOOTPRINT, True), "footprint", ["box-scaled"], reference="footprint",
                             sets=[("FP-guide-albedo", "FP-guide-material")], away="AW-guide-albedo")
@@ -237,31 +221,34 @@ def build_rigs():
 def add_features_rigs(rigs):
     """The exact-module feature scenes, binning, lobe guide, exact-all, async and transients."""
     hdr_guides = ("hdr",) + GUIDES
-    albedo_a = features_scene("restir", "A")
-    rigs["equal-features-restir"] = rig("R", features_runs("restir", hdr_guides), "pair-px", ["decals-off", "after-guides"],
+    features = "decal-features-restir"
+    rigs["equal-features-restir"] = rig("R", equal_runs(features, hdr_guides), "pair-px", ["decals-off", "after-guides"],
                                         pairs=equal_pairs(hdr_guides))
-    rigs["equal-features-unlit"] = rig("U", features_runs("unlit", ("hdr",)), "pair-px", ["decals-off"], pairs=equal_pairs(("hdr",)))
-    rigs["equal-features-restir-apple9"] = rig("R", features_runs("restir", hdr_guides, APPLE9), "pair-px", pairs=equal_pairs(hdr_guides))
+    unlit = "decal-features-unlit"
+    rigs["equal-features-unlit"] = rig("U", equal_runs(unlit, ("hdr",)), "pair-px", ["decals-off"], pairs=equal_pairs(("hdr",)))
+    rigs["equal-features-restir-apple9"] = rig("R", equal_runs(features, hdr_guides, APPLE9), "pair-px", pairs=equal_pairs(hdr_guides))
     rigs["features-guides-apple9-native"] = rig(
-        "R", [Run(f"A-{g}", albedo_a, g) for g in GUIDES] + [Run(f"A-{g}-apple9", albedo_a, g, extras=APPLE9) for g in GUIDES], "same-ulp",
+        "R", [Run(f"A-{g}", features, g) for g in GUIDES] + [Run(f"A-{g}-apple9", features, g, extras=APPLE9) for g in GUIDES], "same-ulp",
         identical=[(f"A-{g}", f"A-{g}-apple9") for g in GUIDES])
-    rigs["equal-features-unlit-temporal"] = rig("U", features_runs("unlit", ("hdr",), TEMPORAL), "pair-px", pairs=equal_pairs(("hdr",)))
-    rigs["features-lobe-guide"] = rig("R", [Run("LG-A-hdr", albedo_a, "hdr", extras=LOBE_GUIDE),
-                                            Run("LG-B-hdr", features_scene("restir", "B"), "hdr", extras=LOBE_GUIDE)],
+    rigs["equal-features-unlit-temporal"] = rig("U", equal_runs(unlit, ("hdr",), TEMPORAL), "pair-px", pairs=equal_pairs(("hdr",)))
+    rigs["features-lobe-guide"] = rig("R", [Run("LG-A-hdr", features, "hdr", extras=LOBE_GUIDE),
+                                            Run("LG-B-hdr", features + "-ref", "hdr", extras=LOBE_GUIDE)],
                                       "lobe-guide")
-    rigs["binning-unlit"] = rig("U", binning_runs(FOOTPRINT_UNLIT, ("hdr",)), "binning", ["binning-no-marker"], pairs=binning_pairs(("hdr",)))
-    rigs["binning-restir"] = rig("R", binning_runs(FOOTPRINT, hdr_guides), "binning", ["binning-no-marker"], pairs=binning_pairs(hdr_guides))
-    rigs["features-binned"] = rig("R", binning_runs(albedo_a, ("hdr", "guide-albedo")), "binning",
+    rigs["binning-unlit"] = rig("U", option_runs("BN", BINNING, FOOTPRINT_UNLIT, ("hdr",)), "binning", ["binning-no-marker"],
+                                pairs=binning_pairs(("hdr",)))
+    rigs["binning-restir"] = rig("R", option_runs("BN", BINNING, FOOTPRINT, hdr_guides), "binning", ["binning-no-marker"],
+                                 pairs=binning_pairs(hdr_guides))
+    rigs["features-binned"] = rig("R", option_runs("BN", BINNING, features, ("hdr", "guide-albedo")), "binning",
                                   pairs=binning_pairs(("hdr", "guide-albedo")))
     signals = ("guide-normal", "guide-material", "guide-emission")
-    rigs["features-binned-guides"] = rig("R", binning_runs(albedo_a, signals), "binning", pairs=binning_pairs(signals))
-    rigs["exact-all-guides"] = rig("R", exact_all_runs(("guide-albedo", "guide-normal")), "same-ulp",
+    rigs["features-binned-guides"] = rig("R", option_runs("BN", BINNING, features, signals), "binning", pairs=binning_pairs(signals))
+    rigs["exact-all-guides"] = rig("R", option_runs("EA", EXACT_ALL, FOOTPRINT, ("guide-albedo", "guide-normal")), "same-ulp",
                                    identical=[("EA-guide-albedo", "GN-guide-albedo"), ("EA-guide-normal", "GN-guide-normal")])
-    rigs["exact-all-guides-material"] = rig("R", exact_all_runs(("guide-material", "guide-emission")), "same-ulp",
+    rigs["exact-all-guides-material"] = rig("R", option_runs("EA", EXACT_ALL, FOOTPRINT, ("guide-material", "guide-emission")), "same-ulp",
                                             identical=[("EA-guide-material", "GN-guide-material"), ("EA-guide-emission", "GN-guide-emission")])
     for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
-        rigs[f"features-{name}"] = rig("R", [Run("A-guide-albedo", albedo_a, "guide-albedo"),
-                                             Run(f"A-guide-albedo-{name}", albedo_a, "guide-albedo", extras=(flag,))], "same-ulp",
+        rigs[f"features-{name}"] = rig("R", [Run("A-guide-albedo", features, "guide-albedo"),
+                                             Run(f"A-guide-albedo-{name}", features, "guide-albedo", extras=(flag,))], "same-ulp",
                                        identical=[("A-guide-albedo", f"A-guide-albedo-{name}")])
 
 
@@ -543,7 +530,7 @@ def execute_run(binary, outdir, run, mode, deadline):
 
 def judge_pairs(spec, data, summary, reasons):
     limit = threshold("dec1", "px")
-    for a, b, signal in [p for p in spec["pairs"] if p[0] in data and p[1] in data]:
+    for a, b, signal in spec["pairs"]:
         result = compare_pair(data[a]["pfm"], data[b]["pfm"], signal)
         summary["pairs"][signal] = result
         if spec["judge"] != "publish" and result["px8"] > limit:
@@ -599,7 +586,7 @@ def judge_footprint(spec, data, summary, reasons, scale=1.0, control=False):
 
 def judge_outside(spec, data, summary, reasons, whole=False):
     limit = threshold("dec3", "ulp")
-    pairs = [p for p in spec["pairs"] if p[0] in data and p[1] in data]
+    pairs = spec["pairs"]
     if whole:
         roi = np.ones(data[pairs[0][0]]["pfm"].shape[:2], dtype=bool)
     else:
@@ -727,7 +714,8 @@ def judge_control(rig, control, runs, data, summary):
                         scale=BOX_SCALE_CONTROL, control=True)
         discriminates = bool(reasons)
     else:  # identity: the outside judge over the whole image (footprint and band included) must fail
-        judge_outside({"pairs": RIGS[rig]["pairs"]}, data, summary, reasons, whole=True)
+        first, second = runs
+        judge_outside({"pairs": [(first.name, second.name, first.signal)]}, data, summary, reasons, whole=True)
         discriminates = bool(reasons)
     summary["control_discriminates"] = discriminates
     if discriminates:

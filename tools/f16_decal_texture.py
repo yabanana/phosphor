@@ -90,7 +90,7 @@ def build_rigs():
                                     "judge": "alpha-edge", "names": names,
                                     "away": (("G-guide-albedo", "W-guide-albedo"), ("G-guide-material", "W-guide-material"))},
             "textured-1x1-unlit": {"runs": [single("A-hdr", "decal-textured-1x1-unlit", "hdr", "U"),
-                                            single("B-hdr", dc.equals_scene("unlit", "B"), "hdr", "U")],
+                                            single("B-hdr", "decal-equals-material-unlit-ref", "hdr", "U")],
                                    "judge": "pairs", "pairs": [("A-hdr", "B-hdr", "hdr")]},
             "textured-unlit-temporal": {"runs": [single("U-hdr", "decal-textured-unlit", "hdr", "U"),
                                                  single("T-hdr", "decal-textured-unlit", "hdr", "U", dc.TEMPORAL)],
@@ -103,7 +103,7 @@ def build_rigs():
     restir = []
     for signal in signals:
         restir.append(single(f"A-{signal}", "decal-textured-1x1-restir", signal))
-        restir.append(single(f"B-{signal}", dc.equals_scene("restir", "B"), signal))
+        restir.append(single(f"B-{signal}", "decal-equals-material-restir-ref", signal))
     rigs["textured-1x1-restir"] = {"runs": restir, "judge": "pairs", "pairs": [(f"A-{s}", f"B-{s}", s) for s in signals]}
     return rigs
 

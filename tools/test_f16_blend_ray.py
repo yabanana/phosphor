@@ -515,7 +515,7 @@ class ArmRule(Harness):
 
     def test_b2_a_foreign_gpu_process_an_exhausted_budget_and_an_existing_output_are_invalid(self):
         self.prepare("ghost-A")
-        with mock.patch.object(blend.gpu_lock, "running_gpu_processes", return_value=["99:phosphor"]):
+        with mock.patch("gpu_lock.running_gpu_processes", return_value=["99:phosphor"]):
             self.invalid("99:phosphor")
         self.assertEqual(self.calls(), [])
         self.prepare("ghost-A")

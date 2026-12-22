@@ -765,15 +765,25 @@ class CaptureCases(unittest.TestCase):
                 self.assertEqual(decal_check.main([str(self.renderer.path), str(self.outdir), *arguments]), 2)
         self.assertEqual(len(self.renderer.calls()), 2)
 
-    def test_no_pair_names_a_missing_run(self):
-        # the pair judges skip a pair without its runs: zero comparisons would meet the gate
+    def test_every_run_of_a_case_is_judged(self):
         for rig, spec in decal_check.RIGS.items():
             with self.subTest(rig=rig):
                 names = {run.name for run in spec["runs"]}
-                for pair in spec.get("pairs", []) + spec.get("identical", []):
-                    self.assertLessEqual(set(pair[:2]), names)
-                if "pairs" in spec:
-                    self.assertEqual({pair[2] for pair in spec["pairs"]}, {run.signal for run in spec["runs"]})
+                if spec["judge"] in ("inactive", "lobe-guide"):  # their judges read spec["runs"]
+                    continue
+                judged = {name for pair in spec.get("pairs", []) + spec.get("identical", []) for name in pair[:2]}
+                judged |= {name for pair in spec.get("sets", []) for name in pair}
+                self.assertNotIn(None, judged)  # a footprint set without its material run
+                if spec.get("away"):
+                    judged.add(spec["away"])
+                self.assertEqual(judged, names)
+
+    def test_a_pair_that_names_a_missing_run_is_an_invalid_run(self):
+        for case in ("equal-unlit", "outside-restir"):
+            spec = decal_check.RIGS[case]
+            pairs = spec["pairs"] + [("no-such-run", spec["runs"][0].name, "hdr")]
+            with self.subTest(case=case), mock.patch.dict(spec, {"pairs": pairs}):
+                self.assert_verdict(self.run_case(case), 3)
 
 
 class ImageComparisons(unittest.TestCase):
