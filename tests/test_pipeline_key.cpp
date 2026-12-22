@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <cstring>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -61,6 +62,20 @@ TEST_CASE("pipeline key: golden hashes (changing them invalidates harvested data
     CHECK(pipelineKey(baseDesc()) == 0xc7bd0d90cf603f89ull);
     CHECK(pipelineKey(baseDesc(), 42) == 0xae20c6cf2faab8e2ull);
     CHECK(pipelineKey(baseDesc().generic()) == 0x47f7d53e3a35f0b9ull);
+}
+
+TEST_CASE("rf.34.format_names_are_distinct") {
+    std::set<std::string> seen;
+    for (auto f = static_cast<u32>(rg::Format::R8Unorm); f <= static_cast<u32>(rg::Format::Depth32FloatStencil8); ++f) {
+        PipelineDesc d = baseDesc();
+        d.output(0, static_cast<rg::Format>(f));
+        const std::string s = canonicalString(d);
+        CAPTURE(f);
+        CAPTURE(s);
+        CHECK(s.find("Invalid") == std::string::npos);
+        CHECK(s.find("unknown") == std::string::npos);
+        CHECK(seen.insert(s).second);
+    }
 }
 
 TEST_CASE("pipeline key: deterministic") {

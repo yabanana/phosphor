@@ -510,8 +510,8 @@ coda prima della connessione: contesti creati con le varianti `_serial`,
 **2026-09-30** · Apple M5 Max (Apple10, 40 core GPU, CPU 6+12), macOS 27.2
 (26B5091g), Xcode 27.0 (metal 32023.921), **a batteria** (72→61%, nessun
 avviso termico da `pmset -g therm`) · strumenti in
-[`bench/opt0_spike/`](../bench/opt0_spike/) (compilati a mano, comandi nel
-[README](../bench/opt0_spike/README.md)). Sul Mac giravano altri client GPU
+`bench/opt0_spike/` alla revisione `635f0134` (compilati a mano, comandi nel
+README). Sul Mac giravano altri client GPU
 (WindowServer ~45% CPU, `replayd`, Chrome, app Codex): condizione reale della
 macchina, non eliminabile senza chiudere le app del proprietario.
 
@@ -891,7 +891,7 @@ usano).
 
 ### 2. Solver dell'ordine: greedy, DP esatto, annealing, MILP HiGHS (spike 2)
 
-Strumento: [`bench/opt1_spike/graph_solver.cpp`](../bench/opt1_spike/graph_solver.cpp)
+Strumento: `bench/opt1_spike/graph_solver.cpp` alla revisione `635f0134`
 (portabile, solo CPU). Ogni ordine è giudicato dallo **stesso valutatore**:
 il compilatore reale (`CompileOptions::order`: fusione, load/store,
 memoryless, aliasing con un sizer finto allineato a 64 KiB, barriere) più
@@ -1247,7 +1247,7 @@ non è affidabile da solo (sopra), i piani per più viste vanno scelti con
 **2026-10-01** · Apple M5 Max (Apple10, 40 core GPU), macOS 27.2, all'alimentazione
 (batteria 100%), schermo acceso (`caffeinate -d`), macchina quieta (nessun
 agente, nessun altro benchmark), build Release. S1 e S7a girano nel motore;
-S2–S7 nello strumento [`bench/f5_spike`](../bench/f5_spike/README.md)
+S2–S7 nello strumento `bench/f5_spike` (revisione `635f0134`)
 (harness `bench/soc`: ≥ 15 ripetizioni per metrica, mediana, 3 run, CV tra
 run; risultati in `bench/results/f5-spike/m5max-macos27.2.json`). Ogni
 spike ha un controllo negativo integrato che verifica la propria capacità

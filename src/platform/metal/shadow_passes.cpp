@@ -405,7 +405,7 @@ struct ShadowPasses::Impl {
         // plain receiver is not the intended pipeline, nor is its twin.
         receiverServed=serveOverflowSkip(overflowSkip,pipelines,receiverServed,receiverIntended);
         const bool glassScene=(store.featureUnion()&MATERIAL_FEATURE_TRANSMISSION)!=0u;
-        temporalServed=transmitPipes.serve(pipelines,1,kernels[Temporal],glassScene,[&]{return lighting::kernel("shadow_temporal");});
+        temporalServed=transmitPipes.serve(pipelines,union_owners::kShadowTemporal.slot,kernels[Temporal],glassScene,[&]{return lighting::kernel(union_owners::kShadowTemporal.name,union_owners::kShadowTemporal.rt);});
         const bool glassServed=temporalServed!=kernels[Temporal];
         if(glassServed!=temporalGlass){temporalGlass=glassServed;for(u32 v=0;v<views.size();++v)history.invalidate(v,"history layout");}
         auto decision=history.begin(f.view,{f.width,f.height,f.backingWidth,f.backingHeight},signalRevision,f.cut,f.reset);
@@ -467,7 +467,7 @@ struct ShadowPasses::Impl {
             const u32 blended=store.blendedInstanceCount(),held=effective?store.heldBlendInstanceCount():0u;
             // F16.46 (battery attempt 4, activation-matrix@rt): casters the gate only holds are still opaque this frame, so the lite kernel
             // serving them is exact, not a fallback use; an applied blended caster or a transmissive feature requires the full kernel.
-            sunServed=transmitPipes.serve(pipelines,0,kernels[Sun],transmittedShadowCasters(store.featureUnion(),effective,blended,held),[&]{return lighting::kernel("shadow_sun_rt",true);},
+            sunServed=transmitPipes.serve(pipelines,0,kernels[Sun],transmittedShadowCasters(store.featureUnion(),effective,blended,held),[&]{return lighting::kernel(union_owners::kShadowSunGlass,true);},
                                           transmittedShadowCasters(store.featureUnion(),effective,blended,0u));
             coverageSun=!blendedCastersRequested(effective,blended,held)||sunServed!=kernels[Sun];
             sunConsumer->prepare(f.slot,sunServed);
@@ -727,7 +727,7 @@ bool ShadowPasses::takeTransparentOverflowHeld(){return impl_->overflowSkip.take
 OverflowSkipCounters ShadowPasses::transparentOverflowCounters()const{return {impl_->overflowSkip.misses(),impl_->overflowSkip.holds(),impl_->overflowSkip.fallbacks(),0u,impl_->overflowSkip.abandoned()};} // F16 R7 closing reviews
 bool ShadowPasses::coverageSunReady()const{return !impl_->sunConsumer||impl_->coverageSun;} // F16 ticket 18a
 bool ShadowPasses::coverageMapReady()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||impl_->coverageMap;} // F16 ticket 18b
-void ShadowPasses::prewarmCoverageSun(bool loading){if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel("shadow_sun_rt",true),loading);if(loading)impl_->pipelines.waitReady(impl_->sunGlass);} // F16 ticket 22
+void ShadowPasses::prewarmCoverageSun(bool loading){if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel(union_owners::kShadowSunGlass,true),loading);if(loading)impl_->pipelines.waitReady(impl_->sunGlass);} // F16 ticket 22
 bool ShadowPasses::coverageSunPrewarmed()const{return !impl_->sunConsumer||impl_->pipelines.gateReady(impl_->sunGlass);} // F16 ticket 22; review round 3 (LIT): final, failed or usable
 void ShadowPasses::prewarmCoverageMap(bool loading){if(impl_->settings.mode!=ShadowTechnique::Cascaded)return;impl_->requestTransmitPipelines(loading);if(loading){impl_->pipelines.waitReady(impl_->transmitIndexed);impl_->pipelines.waitReady(impl_->transmitMesh);}} // F16 ticket 22
 bool ShadowPasses::coverageMapPrewarmed()const{return impl_->settings.mode!=ShadowTechnique::Cascaded||(impl_->transmitRequested&&impl_->pipelines.gateReady(impl_->transmitIndexed)&&impl_->pipelines.gateReady(impl_->transmitMesh));} // F16 ticket 22; review round 3 (LIT)

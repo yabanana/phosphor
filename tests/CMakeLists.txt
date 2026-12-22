@@ -10,6 +10,7 @@ add_executable(phosphor_tests
     test_aliasing.cpp
     test_barrier_plan.cpp
     test_bench_report.cpp
+    test_benchmark_recorder.cpp
     test_bsdf_energy.cpp
     test_compile_queue.cpp
     test_corpus_rig.cpp
@@ -65,6 +66,7 @@ add_executable(phosphor_tests
     test_emissive_domain.cpp
     test_gi.cpp
     test_gi_lighting_epoch.cpp
+    test_source_text.cpp
     test_specular_ms.cpp
     test_guide_expectation.cpp
     test_aniso_table.cpp
@@ -101,14 +103,16 @@ add_executable(phosphor_tests
     test_terrain_fixture.cpp
     test_lobe_guide_reference.cpp
     test_lobe_select.cpp
+    test_receiver_own_uv.cpp
     test_transmission_math.cpp
     test_subsurface_walk_math.cpp
     test_visibility_math.cpp
     test_worker_pool.cpp
+    test_write_file.cpp
 )
 target_link_libraries(phosphor_tests PRIVATE phosphor_core doctest::doctest)
-# test_bsdf_energy.cpp runs shader headers on the CPU against a scalar metal_stdlib that no other source may see.
-set_source_files_properties(test_bsdf_energy.cpp PROPERTIES
+# These tests run shader headers on the CPU against a scalar metal_stdlib that no other source may see.
+set_source_files_properties(test_bsdf_energy.cpp test_receiver_own_uv.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/msl;${CMAKE_SOURCE_DIR}/shaders"
     COMPILE_OPTIONS -ffp-contract=off)
 # test_pipeline_script.cpp reads the committed shaders/pipelines.mtl4-json.
@@ -168,6 +172,8 @@ if(PYTHON3_EXECUTABLE)
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_fetch_khronos_corpus.py)
     add_test(NAME f15_corpus_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_f15_corpus.py)
+    add_test(NAME pfm_python
+        COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_pfm.py)
     add_test(NAME rf_07_python
         COMMAND ${PYTHON3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/test_refactor_identity.py)
     add_test(NAME f15_shadowed_hit_check_python

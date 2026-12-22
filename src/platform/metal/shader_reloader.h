@@ -16,10 +16,9 @@ namespace phosphor {
 // ---------------------------------------------------------------------------
 // ShaderReloader -- shader hot reload, Debug builds (F3.6).
 //
-// A utility-QoS thread polls the shader directory (and src/renderer, where
-// gpu_types.h lives) every 250 ms with FileWatcher.  On a change it rebuilds
-// a complete metallib with the same compiler flags as cmake/App.cmake
-// (passed in at build time), in a temporary directory, through runProcess
+// A utility-QoS thread polls the shader tree and the headers under src every
+// 250 ms with FileWatcher.  On a change it rebuilds a complete metallib with
+// the modules and compiler flags of cmake/App.cmake (passed in at build time), in a temporary directory, through runProcess
 // (xcrun metal / metallib: no shell), then loads it with newLibrary.  The
 // render thread picks the library up with takeLibrary() at a frame start and
 // hands it to PipelineCache::reload(), which recompiles every pipeline off
@@ -42,10 +41,8 @@ public:
     [[nodiscard]] u32 builds() const { return builds_.load(); }
     [[nodiscard]] u32 failures() const { return failures_.load(); }
 
-    /// Compiler flags baked in by CMake (PHOSPHOR_SHADER_FLAGS).
-    [[nodiscard]] static std::vector<std::string> compilerFlags();
-    /// Build `sources` into `metallib` in `workDir`; false + `log` on error.
-    static bool buildLibrary(const std::vector<std::string>& sources, const std::string& workDir,
+    /// Build the modules of `shaderDir` into `metallib` in `workDir`; false + `log` on error.
+    static bool buildLibrary(const std::string& shaderDir, const std::string& workDir,
                              const std::string& metallib, std::string& log);
 
 private:

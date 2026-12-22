@@ -1,7 +1,10 @@
 #include <doctest/doctest.h>
 
 #include "renderer/gpu_scene.h"
+#include "renderer/meshlet_layout.h"
 #include "scene/procedural.h"
+
+#include <stdexcept>
 
 using namespace phosphor;
 
@@ -9,6 +12,23 @@ namespace {
 
 MeshHandle upload(GpuScene& scene, const MeshData& m) {
     return scene.uploadMesh(m.positions, m.normals, m.tangents, m.uvs, m.indices);
+}
+
+// Separate triangles cooked one per meshlet: the triangle count is the meshlet count.
+MeshHandle uploadMeshlets(GpuScene& scene, u32 count) {
+    MeshData m;
+    for (u32 i = 0; i < count; ++i) {
+        const float x = static_cast<float>(i);
+        m.positions.insert(m.positions.end(), {{x, 0, 0}, {x + 0.5f, 0, 0}, {x, 1, 0}});
+        m.indices.insert(m.indices.end(), {3 * i, 3 * i + 1, 3 * i + 2});
+    }
+    return upload(scene, m);
+}
+
+MeshletBuildOptions oneTrianglePerMeshlet() {
+    MeshletBuildOptions cook;
+    cook.maxTriangles = 1;
+    return cook;
 }
 
 } // namespace
@@ -82,6 +102,38 @@ TEST_CASE("addMaterial appends to the library and clear resets everything") {
     CHECK(scene.materials().empty());
     CHECK(scene.getMeshCount() == 0);
     CHECK(scene.vertices().empty());
+}
+
+TEST_CASE("rf.31.sealed_upload_throws") {
+    GpuScene scene;
+    upload(scene, ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
+    scene.sealGeometry();
+
+    CHECK_THROWS_AS(upload(scene, ProceduralMeshes::generateCube(1.0f)), std::logic_error);
+    CHECK(scene.getMeshCount() == 1);
+}
+
+TEST_CASE("rf.31.refusal_changes_nothing") {
+    GpuScene scene;
+    upload(scene, ProceduralMeshes::generatePlane(2.0f, 2.0f, 1, 1));
+    scene.sealGeometry();
+    const u64    version  = scene.geometryVersion();
+    const u32    meshes   = scene.getMeshCount();
+    const size_t vertices = scene.vertices().size();
+
+    CHECK_THROWS(upload(scene, ProceduralMeshes::generateCube(1.0f)));
+    CHECK(scene.geometryVersion() == version);
+    CHECK(scene.getMeshCount() == meshes);
+    CHECK(scene.vertices().size() == vertices);
+}
+
+TEST_CASE("rf.31.clear_reopens") {
+    GpuScene scene;
+    scene.sealGeometry();
+    scene.clear();
+
+    upload(scene, ProceduralMeshes::generateCube(1.0f));
+    CHECK(scene.getMeshCount() == 1);
 }
 
 TEST_CASE("procedural meshes are well formed") {
@@ -227,4 +279,45 @@ TEST_CASE("GpuScene::setMaterialDescription after the store mirrored the library
 
     scene.clear();
     CHECK_FALSE(scene.materialLibrarySealed());
+}
+
+TEST_CASE("rf.19.limit-accepted") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet(), MESHLET_MAX_PER_MESH);
+
+    REQUIRE(uploadMeshlets(scene, MESHLET_MAX_PER_MESH) == 0);
+    CHECK(scene.meshInfos()[0].meshletCount == MESHLET_MAX_PER_MESH);
+}
+
+TEST_CASE("rf.19.indexed-accepts") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet());
+
+    REQUIRE(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1) == 0);
+    CHECK(scene.meshInfos()[0].meshletCount == MESHLET_MAX_PER_MESH + 1);
+}
+
+TEST_CASE("rf.19.limit-refused-unchanged") {
+    GpuScene scene;
+    scene.setMeshletOptions(oneTrianglePerMeshlet(), MESHLET_MAX_PER_MESH);
+    upload(scene, ProceduralMeshes::generateCube(1.0f));
+    const u64    version   = scene.geometryVersion();
+    const size_t vertices  = scene.vertices().size();
+    const size_t indices   = scene.indices().size();
+    const size_t meshlets  = scene.meshlets().size();
+    const size_t refs      = scene.meshletVertices().size();
+    const size_t triangles = scene.meshletTriangles().size();
+    const size_t bounds    = scene.meshletBounds().size();
+
+    CHECK_THROWS_AS(uploadMeshlets(scene, MESHLET_MAX_PER_MESH + 1), std::runtime_error);
+
+    CHECK(scene.geometryVersion() == version);
+    CHECK(scene.getMeshCount() == 1);
+    CHECK(scene.meshLocalBounds().size() == 1);
+    CHECK(scene.vertices().size() == vertices);
+    CHECK(scene.indices().size() == indices);
+    CHECK(scene.meshlets().size() == meshlets);
+    CHECK(scene.meshletVertices().size() == refs);
+    CHECK(scene.meshletTriangles().size() == triangles);
+    CHECK(scene.meshletBounds().size() == bounds);
 }

@@ -7,9 +7,8 @@
 // renderer/cull_math.h.  Scalars only.  Every test is CONSERVATIVE: when a
 // decision cannot be proven the meshlet stays visible.
 //
-// World sphere   centre = model * (c, 1); radius = r * cullScaleBound(model)
-//                (spectral-norm bound, renderer/cull_math.h: valid for any
-//                matrix, shear included).
+// World sphere   cullWorldSphere (renderer/cull_math.h), valid for any matrix,
+//                shear included.
 // Frustum        culled when the sphere is fully outside one of the 5 planes
 //                (dist + r < 0, as F5).
 // Normal cone    meshoptimizer v1.3 (meshletutils.cpp): every triangle of the
@@ -104,13 +103,7 @@ PHOSPHOR_MC_FN u32 hizLevelSize(u32 size0, u32 level) { return PHOSPHOR_MC_MAX(s
 
 /// World sphere of a meshlet under the column-major model matrix `m`.
 PHOSPHOR_MC_FN GPUWorldSphere meshletWorldSphere(const PHOSPHOR_MC_DEV float* m, const PHOSPHOR_MC_DEV GPUMeshletBounds& b) {
-    PHOSPHOR_MC_STRICT
-    GPUWorldSphere w;
-    w.x = m[0] * b.center[0] + m[4] * b.center[1] + m[8] * b.center[2] + m[12];
-    w.y = m[1] * b.center[0] + m[5] * b.center[1] + m[9] * b.center[2] + m[13];
-    w.z = m[2] * b.center[0] + m[6] * b.center[1] + m[10] * b.center[2] + m[14];
-    w.r = b.radius * cullScaleBound(m);
-    return w;
+    return cullWorldSphere(m, b.center[0], b.center[1], b.center[2], b.radius);
 }
 
 /// True when the world sphere is fully outside one of the 5 frustum planes.

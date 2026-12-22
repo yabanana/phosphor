@@ -196,6 +196,23 @@ TEST_CASE("meshlet cull: cullScaleBound is an upper bound of the spectral norm")
     }
 }
 
+TEST_CASE("rf.20.one_sphere") {
+    Rng rng{0x20ull};
+    for (int i = 0; i < 10000; ++i) {
+        glm::mat4 m(1.0f);
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 3; ++r) m[c][r] = rng.range(-3, 3) * (c == 3 ? 1000.0f : 1.0f);
+        GPUMeshletBounds b{};
+        for (int k = 0; k < 3; ++k) b.center[k] = rng.range(-100, 100);
+        b.radius = rng.range(0.01f, 4.0f);
+        const float sphere[4] = {b.center[0], b.center[1], b.center[2], b.radius};
+        const GPUWorldSphere instance = cullWorldSphere(glm::value_ptr(m), sphere);
+        const GPUWorldSphere meshlet  = meshletWorldSphere(glm::value_ptr(m), b);
+        CAPTURE(i);
+        REQUIRE(std::memcmp(&instance, &meshlet, sizeof(instance)) == 0);
+    }
+}
+
 TEST_CASE("meshlet cull: frustum test never culls a sphere with a point inside") {
     Rng rng{0x1234567ull};
     u32 culled = 0, kept = 0;

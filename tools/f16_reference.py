@@ -40,6 +40,9 @@ import sys
 
 import numpy as np
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import pfm  # noqa: E402
+
 THRESHOLDS_PATH = pathlib.Path(__file__).resolve().with_name("f16_thresholds.json")
 # Model constants of the ticket (not gate thresholds).
 EXACT_TIE_RELATIVE = 2.0 ** -22
@@ -71,31 +74,19 @@ def _common():
 
 # --- readers ------------------------------------------------------------------------------------------------------------------
 def read_pfm(path):
-    """float32 (H, W, 3), top row first (the file stores the bottom row first)."""
-    raw = pathlib.Path(path).read_bytes()
-    match = re.match(rb"(P[Ff])\s+(\d+)\s+(\d+)\s+(\S+)\s", raw)
-    if not match or match.group(1) != b"PF":
-        raise ReferenceRefused(f"{path}: not a colour PFM")
+    """float32 (H, W, 3), top row first."""
     try:
-        scale = float(match.group(4))
-    except ValueError:
-        scale = 0.0
-    if scale != -1.0:
-        raise ReferenceRefused(f"{path}: PFM scale {match.group(4).decode()!r}, only little-endian -1.0 is read")
-    width, height = int(match.group(2)), int(match.group(3))
-    data = raw[match.end():]
-    if len(data) != width * height * 12:
-        raise ReferenceRefused(f"{path}: PFM payload is {len(data)} bytes, expected {width * height * 12}")
-    image = np.frombuffer(data, dtype="<f4").reshape(height, width, 3)
-    return np.ascontiguousarray(image[::-1]).astype(np.float32)
+        width, height, values = pfm.read(path)
+    except ValueError as error:
+        raise ReferenceRefused(str(error)) from error
+    return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3)
 
 
 def write_pfm(path, image):
     image = np.asarray(image, dtype=np.float32)
     if image.ndim != 3 or image.shape[2] != 3:
         raise ReferenceRefused("a PFM image is (H, W, 3)")
-    header = b"PF\n%d %d\n-1.0\n" % (image.shape[1], image.shape[0])
-    pathlib.Path(path).write_bytes(header + np.ascontiguousarray(image[::-1], dtype="<f4").tobytes())
+    pfm.write(path, image.shape[1], image.shape[0], image)
 
 
 def read_ply(path):
@@ -975,26 +966,6 @@ DECAL_PLANES = ((1, 0.0, False), (2, DECAL_WALL_Z, False), (1, DECAL_BOX[1][1], 
                 (2, DECAL_BOX[2][0], True), (2, DECAL_BOX[2][1], True))
 
 
-def _decal_read_pfm(path):
-    """float64 (H, W, 3), top row first: the format rules of `read_pfm` (PF, scale -1.0, little-endian, payload length)."""
-    raw = pathlib.Path(path).read_bytes()
-    match = re.match(rb"(P[Ff])\s+(\d+)\s+(\d+)\s+(\S+)\s", raw)
-    if not match or match.group(1) != b"PF":
-        raise ReferenceRefused(f"{path}: not a colour PFM")
-    try:
-        scale = float(match.group(4))
-    except ValueError:
-        scale = 0.0
-    if scale != -1.0:
-        raise ReferenceRefused(f"{path}: PFM scale {match.group(4).decode()!r}, only little-endian -1.0 is read")
-    width, height = int(match.group(2)), int(match.group(3))
-    data = raw[match.end():]
-    if len(data) != width * height * 12:
-        raise ReferenceRefused(f"{path}: PFM payload is {len(data)} bytes, expected {width * height * 12}")
-    image = np.frombuffer(data, dtype="<f4").reshape(height, width, 3)
-    return np.ascontiguousarray(image[::-1]).astype(np.float64)
-
-
 def decal_textured_textures(snapshot):
     """[T1, T2]: each a list of 9 float64 (H, W, 4) levels (rgb of texture_*, alpha of channel 0 of alpha_*), level 0 = 256 x 256 down to 1 x 1.
     The two 256 x 256 textures of the exported snapshot, the lower bindless index first (src/testbench/decal_validation.cpp:476-486)."""
@@ -1002,7 +973,7 @@ def decal_textured_textures(snapshot):
     large = {}
     for path in sorted(root.glob("texture_*.pfm")):
         found = re.fullmatch(r"texture_(\d+)\.pfm", path.name)
-        if found and _decal_read_pfm(path).shape[:2] == (DECAL_TEXTURE_SIZE, DECAL_TEXTURE_SIZE):
+        if found and read_pfm(path).shape[:2] == (DECAL_TEXTURE_SIZE, DECAL_TEXTURE_SIZE):
             large[int(found.group(1))] = path
     if len(large) != 2:
         raise ReferenceRefused(f"{snapshot}: {len(large)} textures of {DECAL_TEXTURE_SIZE} x {DECAL_TEXTURE_SIZE}, expected exactly two")
@@ -1015,7 +986,7 @@ def decal_textured_textures(snapshot):
             for needed in (colour_path, alpha_path):
                 if not needed.is_file():
                     raise ReferenceRefused(f"{snapshot}: {needed.name} is missing")
-            rgb, alpha = _decal_read_pfm(colour_path), _decal_read_pfm(alpha_path)
+            rgb, alpha = read_pfm(colour_path).astype(np.float64), read_pfm(alpha_path).astype(np.float64)
             size = DECAL_TEXTURE_SIZE >> level
             if rgb.shape != (size, size, 3) or alpha.shape != (size, size, 3):
                 raise ReferenceRefused(f"{snapshot}: texture {index} level {level} is not {size} x {size}")

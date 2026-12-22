@@ -90,6 +90,11 @@ for bench in 1 2 3 4 5 6 7 8; do
                 "$app" --bench "$bench" --frames "$frames" ${vs_args[@]+"${vs_args[@]}"} --no-ui --report "$report" >/dev/null 2>&1
             reports+=("$report")
         done
+        # A null metric was not measurable and would silently drop out of a mean; an absent one is an older schema.
+        jq '(("frame_ms", "cpu_ms", "gpu_ms", "gpu_pass_sum_ms") as $k | {($k): .[$k]}),
+            (.passes // [] | .[] | {"passes.\(.name).gpu_ms": .gpu_ms})
+            | to_entries[] | .key as $k | .value | objects | to_entries[] | select(.value == null)
+            | "error: \(input_filename): \($k).\(.key) is null\n" | halt_error(1)' "${reports[@]}"
         jq -s -r --arg date "$date_iso" --arg commit "$commit" --argjson dirty "$dirty" \
             --arg machine "$machine" --arg chip "$chip" --arg macos "$macos" --arg power "$power" \
             --argjson bench "$bench" --argjson vs "$vs" --argjson runs "$runs" "$jq_defs"'

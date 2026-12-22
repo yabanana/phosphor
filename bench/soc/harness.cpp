@@ -473,13 +473,6 @@ double Context::submit() {
     return gpuMs;
 }
 
-void Context::submitAsync(MTL4::CommandQueue* queue, MTL4::CommandBuffer* cmd) {
-    cmd->endCommandBuffer();
-    const MTL4::CommandBuffer* bufs[] = {cmd};
-    queue->commit(bufs, 1);
-    queue->signalEvent(event_, ++eventValue_);
-}
-
 void Context::waitIdle() {
     if (!event_->waitUntilSignaledValue(eventValue_, 60000)) throw BenchError("GPU timeout (60 s)");
     impl_->lastGpuMs = nowMs();

@@ -88,8 +88,8 @@ research (`docs/RESEARCH_REFERENCES.md`, keys `[Rn]`) and by the SoC playbook
 (`docs/APPLE_SOC_PLAYBOOK.md`, item IDs like `S-TBDR-3`, benchmarks `B-xx`).
 Record every OPT spike, successful or not, in `docs/opt-log.md`. Never state
 an undocumented hardware number as fact: measure it with `bench/`.
-The Vulkan renderer in `legacy/vulkan/` is reference only — never build or
-extend it; port algorithms from it.
+The Vulkan renderer (`legacy/vulkan/` at revision `635f0134`) is reference
+only — never build or extend it; port algorithms from it.
 
 ## Available hardware and acceptance (owner decision, 2026-10-02)
 
@@ -209,7 +209,6 @@ check the handoff and the binary revision before drawing conclusions.
   `--debug-gpu-scene N` (exact readback self-check every N frames, exit 1 on
   FAIL) with `--debug-gpu-scene-corrupt delta|plane|command|touch` (each must
   FAIL); report schema 5 (`scene`, `cpu_phases`) and the `SCENE` line.
-  Kernel checks: `f5_spike --only F5-K2,F5-K3` (`bench/f5_spike`).
   `visual_check` covers bench 8 (`BENCH8_ARGS`); captures are only
   comparable in the same mode: Debug vs Release metallibs differ by 1 pixel
   (bench 1) and running with vs without the validation layers by 9 pixels
@@ -232,9 +231,8 @@ check the handoff and the binary revision before drawing conclusions.
   (approximate) and `--meshlet-triangle-cull on`.  Battery:
   `tools/f6_check.sh build build/release [--quick] [--perf]` (references
   `build/reference-f6base` = indexed, `build/reference-f6mesh` = mesh off for
-  bench 8); spikes `f6_spike --only F6-S3|F6-S4` (`bench/f6_spike`), cook
-  `meshlet_cook`.  The app prints `EXIT <code>` last: a shell status that
-  differs means a signal.
+  bench 8); cook `meshlet_cook`.  The app prints `EXIT <code>` last: a shell
+  status that differs means a signal.
 - F16 (macOS): `--transparency on|off` (on-tile OIT, 4-row imageblock), `--transmission auto|rt|probes|raster` (raster transport for BLEND glass and liquids; `raster` routes every transmissive material), `--particles on|off`, `--decals on|off`; all inert without the matching content.  Gates: `tools/f16_check.py` (registry keys with negative controls), clips `tools/f16_clip_check.py`, costs `tools/f16_costs.py` (decision 13, quiet gate, a schedule is never resumed: use a fresh folder), D2 band `tools/f16_band.py`, full battery `tools/f16_battery.py` (refuses when code paths changed since its head.txt; docs/.scratch never block).
   In attempt 6, routed glass kept the lobe guide and feature pipelines active
   for opaque pixels. R7 changed selection for the visibility path. For cost

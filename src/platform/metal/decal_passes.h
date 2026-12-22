@@ -51,7 +51,6 @@ public:
         u32  debugDecals = 0;      // --debug-decals N (0 = no snapshot)
         bool corruptMask = false;  // --debug-decals-corrupt mask
         bool stale = false;        // F16 ticket 42: --debug-decals-corrupt stale (frame n uploads the table of frame n-1)
-        bool historyKey = false;   // F16 ticket 42: PHOSPHOR_DIAGNOSTIC_DECAL_HISTORY_KEY=1 (GPUDecalFrame::flags bit 1)
         bool creationOrder = false; // F16 ticket 41: --debug-decals-corrupt order
         bool noSlotTest = false;    // F16 ticket 41: --debug-decals-corrupt attach (DECAL_FRAME_FLAG_SLOT_TEST never set)
     };
@@ -94,9 +93,8 @@ public:
 
     /// Every pipeline of the readiness list is final (a null compute pipeline must never be bound).
     [[nodiscard]] bool ready() const;
-    /// F16 ticket 38b1, before prepareFrame: the DECALS site handles of the frame are final (`ready`), presence = rows, ready() and this.
-    /// `unsupported` (non-null) names why the frame's scene cannot be decorated; it is logged once per run.
-    void setSitesReady(bool ready, const char* unsupported);
+    /// Before prepareFrame: the DECALS site handles of the frame are final (`ready`), presence = rows, ready() and this.
+    void setSitesReady(bool ready);
     /// The frame's decal table has a row.
     [[nodiscard]] bool hasRows() const { return !table_.rows.empty(); }
     [[nodiscard]] bool present() const { return state_.present(); }
@@ -109,9 +107,8 @@ public:
     [[nodiscard]] u64 allocationEvents() const { return allocationEvents_; }
     [[nodiscard]] Totals totals() const;
 
-    /// For ticket 38b1: the written versions of "Decal tile masks" and "Decal counters" of the graph under construction.
+    /// For ticket 38b1: the written version of "Decal tile masks" of the graph under construction.
     [[nodiscard]] rg::BufferRef masksRef() const { return masksRef_; }
-    [[nodiscard]] rg::BufferRef countersRef() const { return countersRef_; }
     [[nodiscard]] rg::BufferRef rowsRef() const { return resolvedRef_; } // F16 ticket 41: the written resolved rows, invalid without the pass
 
     /// Whether `slot`'s last frame encoded the snapshot.
@@ -128,7 +125,7 @@ public:
 private:
     // What the check needs of the frame that filled a slot.
     struct SlotRecord {
-        bool                  prepared = false, encoded = false, snapshot = false;
+        bool                  encoded = false, snapshot = false;
         bool                  rows = false, rowsSnapshot = false; // F16 ticket 41
         u32                   width = 0, height = 0;
         std::array<float, 16> viewProjection{};
@@ -159,7 +156,7 @@ private:
     DecalPassState state_;
     bool           active_ = false;
     bool           buffersAllocated_ = false; // F16 closure: rects_, counters_ and masks_ exist (a reservation at scene load, or the activation)
-    bool           sitesReady_ = false, unsupportedWarned_ = false; // F16 ticket 38b1
+    bool           sitesReady_ = false;
 
     std::array<MTL4::ArgumentTable*, METAL_FRAMES_IN_FLIGHT> tables_{};
     std::array<MTL::Buffer*, METAL_FRAMES_IN_FLIGHT>         rects_{}, counters_{}, masks_{}, readback_{};

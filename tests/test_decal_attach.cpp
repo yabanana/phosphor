@@ -20,6 +20,7 @@
 #include "scene/ecs.h"
 #include "scene/procedural.h"
 #include "testbench/decal_validation.h"
+#include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
 
@@ -345,10 +346,10 @@ TEST_CASE("F16 41 T3: decalSlotMask removes the attached rows of other slots and
         for (u32 i = 0; i < DECAL_MAX; ++i)
             if ((copy[i].flags & DECAL_FLAG_ATTACHED) != 0u && copy[i].instanceSlot != slot) copy[i].flags &= ~63u;
         const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
-        const DecalApplyResult a = decalApplyConstant(r.data(), count, filtered, p, grey, true);
-        const DecalApplyResult b = decalApplyConstant(copy.data(), count, mask, p, grey, true);
+        const DecalApplyResult a = decalApplyConstant(r.data(), count, filtered, p, grey);
+        const DecalApplyResult b = decalApplyConstant(copy.data(), count, mask, p, grey);
         applied += a.applied;
-        if (std::memcmp(&a.surface, &b.surface, sizeof(DecalSurface)) != 0 || a.applied != b.applied || a.key != b.key) ++applyMismatch;
+        if (std::memcmp(&a.surface, &b.surface, sizeof(DecalSurface)) != 0 || a.applied != b.applied) ++applyMismatch;
     }
     CHECK(maskMismatch == 0u);
     CHECK(applyMismatch == 0u);
@@ -414,7 +415,7 @@ TEST_CASE("F16 41 T5: an attached decal becomes an attached row with the slot of
     ecs.addComponent(decal, TransformComponent(decalTransform));
     DecalComponent component;
     component.channels = DECAL_CHANNEL_BASE_COLOR;
-    attachDecal(component, ecs, instance);
+    component.attachedTo = ecs.ref(instance);
     ecs.addComponent(decal, DecalComponent(component));
 
     store.sync(ecs, scene);
@@ -608,14 +609,9 @@ TEST_CASE("F16 41 T12: decalFrameBlock sets bit 2 for the slot test and keeps th
     CHECK(decalFrameBlock(in).flags == 4u);
     in.corruptMask = true;
     CHECK(decalFrameBlock(in).flags == 5u);
-    in.corruptMask = false;
-    in.historyKey = true;
-    CHECK(decalFrameBlock(in).flags == 6u);
-    in.corruptMask = true;
-    CHECK(decalFrameBlock(in).flags == 7u);
     CHECK(decalFrameBlock(in).decals == 0x1234000u);
     in.slotTest = false;
-    CHECK(decalFrameBlock(in).flags == 3u);
+    CHECK(decalFrameBlock(in).flags == 1u);
     CHECK(decalFrameBlock(in).decals == 0x1234000u);
 }
 
@@ -711,7 +707,7 @@ struct Rgb {
 // The colour decalApplyConstant gives the grey surface at `p` over the three rows of `table`, all three mask bits set.
 Rgb colourAt(const DecalTable& table, DecalVec3 p) {
     const DecalSurface grey{0.5f, 0.5f, 0.5f, 0.8f, 0.0f, 1.0f};
-    const DecalApplyResult r = decalApplyConstant(table.rows.data(), 3, DecalMaskPair{0b111u, 0u}, p, grey, false);
+    const DecalApplyResult r = decalApplyConstant(table.rows.data(), 3, DecalMaskPair{0b111u, 0u}, p, grey);
     return {r.surface.r, r.surface.g, r.surface.b};
 }
 
@@ -821,7 +817,7 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     const TransformComponent& quad = reuse.ecs.getArray<TransformComponent>().get(reusedId);
     CHECK(quad.position == glm::vec3(2.0f, 0.01f, 1.0f));
 
-    // Synthetic: attachedTo set by hand (incarnation 0), attached to an entity without a store slot, and the control with a mesh.
+    // Synthetic: attached to an entity without a store slot, and the control with a mesh.
     GpuScene scene;
     ECS ecs;
     SceneStore store;
@@ -850,30 +846,22 @@ TEST_CASE("F16 41 T7: a dead, recycled or unslotted instance rejects its decal")
     REQUIRE(store.slotOf(withMesh) != ~0u);
     REQUIRE(store.slotOf(bare) == ~0u);
 
-    const auto addDecal = [&](const EntityID target, const bool viaAttach) {
+    const auto addDecal = [&](const EntityID target) {
         const EntityID d = addTransform();
         DecalComponent c;
-        if (viaAttach) {
-            attachDecal(c, ecs, target);
-        } else {
-            c.attachedTo = target;
-        }
+        c.attachedTo = ecs.ref(target);
         ecs.addComponent(d, DecalComponent(c));
     };
     DecalTable table;
-    addDecal(withMesh, false);
+    addDecal(bare);
     extractDecals(ecs, store, table);
     CHECK(table.rows.empty());
     CHECK(table.rejected == 1u);
-    addDecal(bare, true);
-    extractDecals(ecs, store, table);
-    CHECK(table.rows.empty());
-    CHECK(table.rejected == 2u);
-    addDecal(withMesh, true); // the control
+    addDecal(withMesh); // the control
     extractDecals(ecs, store, table);
     CHECK(table.rows.size() == 1);
     CHECK(table.attached == 1u);
-    CHECK(table.rejected == 2u);
+    CHECK(table.rejected == 1u);
 }
 
 // ---- T8: the rigs through the store -------------------------------------------------------------------------------------------------

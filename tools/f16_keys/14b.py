@@ -218,9 +218,9 @@ def vc_lit_pair(context, name, spec, folder):
         raise RuntimeError(f"vc-lit-pair: invalid run: {type(error).__name__}: {error}") from error
 
 
-def unlit_error(vc, pfm, log_text):
+def unlit_error(vc, capture, log_text):
     """tools/f15_vertex_color_check.py `unlit_error` on one capture (linear path): max |engine - reference| over the sampled pixels."""
-    image = vc.base.read_pfm(str(pfm))
+    image = vc.pfm.read(capture)
     centre, distance = vc.log_bounds(log_text)
     worst = 0.0
     for px, py, x, y in vc.sample_pixels((distance, centre), (image[0], image[1])):

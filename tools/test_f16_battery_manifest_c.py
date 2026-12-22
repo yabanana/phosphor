@@ -103,7 +103,7 @@ RESOLVES = {"26b": ["P1"], "30b": ["P5"], "27b": ["P6"], "27a1": ["P7"], "19b": 
             "45": ["P3"]}  # P3 fired by the orchestrator, 2026-12-02 (45.d)
 PLACEHOLDERS = {"19.d": "P8", "19.e": "P8", "27.e2": "P7", "27.f": "P7", "35b.d": "P9"}
 # the entry whose argv comes from the clip runner's plan (Amendment A1.1): id -> the case row of f16_clip_check.DECAL_CASES
-DERIVED = {"42b.d": ("decal-custom", "custom", "1", (), {})}
+DERIVED = {"42b.d": ("decal-custom", "custom", "1", ())}
 FORM_V_HEAD = "set -e; python3 -I tools/run_checked.py --record {STEP} --timeout 300 -- "
 FORM_V_TAIL = "; python3 -I tools/f16_collect.py {STEP} --only metal"
 STALE_OLD, STALE_NEW = "3. Device (final battery", "4. Device (final battery"
@@ -157,7 +157,7 @@ def derived_mismatches(entries):
     """The ids of DERIVED whose argv differs from form V around the clip plan's command for the case (Amendment A1.1)."""
     by_id = {e["id"]: e for e in entries}
     wrong = []
-    for entry_id, (case, denoise, seed, extra, _env) in DERIVED.items():
+    for entry_id, (case, denoise, seed, extra) in DERIVED.items():
         words = f16_clip_check.decal_clip_command("{BIN}", "{STEP}/" + case, denoise, seed, extra)
         expected = ["{LOCK}", "zsh", "-c", FORM_V_HEAD + " ".join(words) + FORM_V_TAIL]
         if by_id[entry_id]["argv"] != expected:

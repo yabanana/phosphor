@@ -133,10 +133,10 @@ def replay_configs(binary, folder, records):
 def clip_configs(binary, folder):
     """The decal clip group's cases (one control seed), without the 240-file sequence (the identity run keeps it)."""
     out = []
-    for case, denoise, seed, extras, env in f16_clip_check.DECAL_CASES:
+    for case, denoise, seed, extras in f16_clip_check.DECAL_CASES:
         run_folder = pathlib.Path(folder) / slug(f"clip.{case}")
         command = f16_clip_check.decal_clip_command(binary, run_folder, denoise, seed, extras)
-        out.append({"name": f"clip.{case}", "command": command, "env": dict(env), "folder": run_folder, "family": "clip", "rig": case, "first": True})
+        out.append({"name": f"clip.{case}", "command": command, "env": {}, "folder": run_folder, "family": "clip", "rig": case, "first": True})
     for case, make in (("decal-clip-unlit-temporal", f16_clip_check.decal_unlit_temporal_command),
                        ("decal-attached", f16_clip_check.decal_attached_clip_command)):
         run_folder = pathlib.Path(folder) / slug(f"clip.{case}")

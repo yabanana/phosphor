@@ -348,7 +348,7 @@ TEST_CASE("F31a a hierarchy emitter gets no slot") {
     ECS ecs;
     const EntityID plain = addEmitter(ecs, spec(60.0f, 1));
     const EntityID child = addEmitter(ecs, spec(60.0f, 2));
-    ecs.addComponent(child, HierarchyComponent{plain});
+    ecs.addComponent(child, HierarchyComponent{ecs.ref(plain)});
     EmitterTable table;
     frame(table, ecs, kDt);
     CHECK(table.slotOf(plain) == 0u); // in-test control: a plain emitter of the same sync gets a slot
@@ -359,7 +359,7 @@ TEST_CASE("F31a W4-R10: a hierarchy emitter and a motion emitter get no slot, ar
     ECS ecs;
     const EntityID parent = addEmitter(ecs, spec(60.0f, 1));
     const EntityID child  = addEmitter(ecs, spec(60.0f, 2));
-    ecs.addComponent(child, HierarchyComponent{parent});
+    ecs.addComponent(child, HierarchyComponent{ecs.ref(parent)});
     const EntityID mover = addEmitter(ecs, spec(60.0f, 3));
     ecs.addComponent(mover, MotionComponent{});
     EmitterTable table;
@@ -377,7 +377,7 @@ TEST_CASE("F31a W4-R10: a hierarchy emitter and a motion emitter get no slot, ar
     // A table with only rejected emitters is empty and a re-simulator step spawns nothing.
     ECS only;
     const EntityID a = addEmitter(only, spec(600.0f, 4));
-    only.addComponent(a, HierarchyComponent{INVALID_ENTITY});
+    only.addComponent(a, HierarchyComponent{});
     const EntityID b = addEmitter(only, spec(600.0f, 5));
     only.addComponent(b, MotionComponent{});
     EmitterTable rejectedOnly;
@@ -417,7 +417,7 @@ TEST_CASE("F31a W4-R10: an emitter that gains a hierarchy is released, its parti
     CHECK(ofE == 5u);
     CHECK(table.rejected() == 0u);
 
-    ecs.addComponent(e, HierarchyComponent{parent});
+    ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)});
     table.sync(ecs, kDt);
     ecs.endFrame();
     CHECK(table.slotOf(e) == ~0u);

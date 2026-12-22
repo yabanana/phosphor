@@ -17,6 +17,9 @@ import pathlib
 import struct
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import pfm  # noqa: E402
+
 INVALID = 0xFFFFFFFF
 
 def float32(value):
@@ -59,19 +62,8 @@ def np_module():
 
 def read_pfm(path):
     np = np_module()
-    with pathlib.Path(path).open("rb") as stream:
-        if stream.readline().strip() != b"PF":
-            raise ValueError(f"{path}: expected RGB Float32 PFM")
-        width, height = map(int, stream.readline().split())
-        scale = float(stream.readline())
-        if width < 1 or height < 1 or scale == 0:
-            raise ValueError("invalid PFM header")
-        raw = stream.read()
-    if len(raw) != width * height * 12:
-        raise ValueError(f"{path}: truncated or padded PFM")
-    dtype = "<f4" if scale < 0 else ">f4"
-    image = np.frombuffer(raw, dtype=dtype).reshape(height, width, 3)[::-1].astype(np.float32)
-    image *= abs(scale)
+    width, height, values = pfm.read(path)
+    image = np.frombuffer(values, dtype=np.float32).reshape(height, width, 3)
     if not np.isfinite(image).all():
         raise ValueError(f"{path}: nonfinite linear pixels")
     return image
@@ -82,9 +74,7 @@ def write_pfm(path, image):
     image = np.asarray(image, dtype=np.float32)
     if image.ndim != 3 or image.shape[2] != 3 or not np.isfinite(image).all():
         raise ValueError("invalid RGB linear image")
-    with pathlib.Path(path).open("wb") as stream:
-        stream.write(f"PF\n{image.shape[1]} {image.shape[0]}\n-1.0\n".encode())
-        stream.write(image[::-1].astype("<f4").tobytes())
+    pfm.write(path, image.shape[1], image.shape[0], image)
 
 
 def snapshot(path):

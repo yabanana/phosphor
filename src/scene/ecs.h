@@ -1,7 +1,6 @@
 #pragma once
 
 #include "core/types.h"
-#include <cassert>
 #include <span>
 #include <stdexcept>
 #include <typeindex>
@@ -56,7 +55,9 @@ public:
     using Changes = ComponentChanges;
 
     T& add(EntityID entity, T&& component) {
-        assert(!has(entity) && "Entity already has this component");
+        if (has(entity)) {
+            throw std::runtime_error("ComponentArray::add -- entity already has this component");
+        }
         u32 index = static_cast<u32>(data_.size());
         entityToIndex_[entity] = index;
         entities_.push_back(entity);
@@ -192,6 +193,20 @@ private:
     bool                    all_ = false;
 };
 
+// An entity and its incarnation, made by ECS::ref().
+class EntityRef {
+public:
+    EntityRef() = default; // refers to nothing
+    [[nodiscard]] EntityID id() const { return id_; }
+
+private:
+    friend class ECS;
+    EntityRef(EntityID id, u32 incarnation) : id_(id), incarnation_(incarnation) {}
+
+    EntityID id_          = INVALID_ENTITY;
+    u32      incarnation_ = 0;
+};
+
 // ---------------------------------------------------------------------------
 // ECS -- Manages entities and heterogeneous component arrays.
 // Different ComponentArray<T> instances are stored via std::any, keyed by
@@ -203,6 +218,10 @@ private:
 // ---------------------------------------------------------------------------
 class ECS {
 public:
+    ECS() = default;
+    ECS(const ECS&)            = delete; // the removal callbacks point back at their ECS
+    ECS& operator=(const ECS&) = delete;
+
     EntityID createEntity();
     void     destroyEntity(EntityID entity);
 
@@ -240,6 +259,9 @@ public:
 
     template <typename T>
     T& addComponent(EntityID entity, T&& component) {
+        if (!isAlive(entity)) {
+            throw std::runtime_error("ECS::addComponent -- entity is not alive");
+        }
         return getArray<T>().add(entity, std::move(component));
     }
 
@@ -277,9 +299,22 @@ public:
     void endFrame();
 
     [[nodiscard]] u32 incarnation(EntityID entity) const { return alive_.at(entity) ? incarnation_.at(entity) : 0; }
+    /// False for a default reference and once its entity is destroyed.
+    [[nodiscard]] bool alive(EntityRef ref) const {
+        return ref.incarnation_ != 0 && incarnation(ref.id_) == ref.incarnation_;
+    }
+    /// Throws for an entity that is not alive.
+    [[nodiscard]] EntityRef ref(EntityID entity) const {
+        if (!isAlive(entity)) {
+            throw std::runtime_error("ECS::ref -- entity is not alive");
+        }
+        return {entity, incarnation_[entity]};
+    }
     [[nodiscard]] u32 entityCount() const { return entityCount_; }
 
 private:
+    [[nodiscard]] bool isAlive(EntityID entity) const { return entity < alive_.size() && alive_[entity]; }
+
     EntityID nextEntity_  = 0;
     u32      entityCount_ = 0;
     u32 nextIncarnation_ = 1;

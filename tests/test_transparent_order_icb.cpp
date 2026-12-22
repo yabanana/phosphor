@@ -354,7 +354,7 @@ TEST_CASE("F16 closure OIT5: MeshRenderer sizes, binds and executes the transpar
 
 TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order ICB is a measured structure change, as F5's") {
     // The growth (ensureTransparentOrderIcbs true) bumps transparentAllocations_ inside requestTransparentKernels; the engine's only
-    // run-time request is bracketed by that counter and adds a measured structure change (sceneSamples_.structureChanges, the
+    // run-time request is bracketed by that counter and adds a measured structure change (recorder_.scene.structureChanges, the
     // report's scene.structure_changes) exactly when it moved -- also for spawns of an already active blended material, which reach
     // the same request every frame the lane wants its kernels.  The load's request is not a measured frame.
     const std::string mesh = codeOf("src/platform/metal/mesh_renderer_transparent.cpp");
@@ -366,7 +366,7 @@ TEST_CASE("F16 closure OIT5 third review item 5: a run-time growth of the order 
     const std::string lane = codeOf("src/app/engine_f16_oit.cpp");
     const std::string prepare = bodyAfter(lane, "boolEngine::prepareF16TransparentList(){");
     REQUIRE_FALSE(prepare.empty());
-    const std::string counted = "if(mesh_->transparentAllocations()!=before&&measuring())++sceneSamples_.structureChanges;";
+    const std::string counted = "if(mesh_->transparentAllocations()!=before&&measuring())++recorder_.scene.structureChanges;";
     const std::vector<std::string> needles = {"mesh_->setTransparentOrderBound(transparentOrderBound(*store_));",
                                               "if(transparentKernelsWanted(facts)){",
                                               "constu64before=mesh_->transparentAllocations();",

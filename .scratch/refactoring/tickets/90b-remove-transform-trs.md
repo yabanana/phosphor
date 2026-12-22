@@ -10,12 +10,11 @@
  "needs": ["owner"],
  "decisions": ["D18"],
  "lane": "scene-api",
- "owns": ["src/scene/components.h","tests/test_scene_extract.cpp","bench/f5_spike/s6_hierarchy.cpp","bench/f5_spike/k3_transforms.cpp"],
+ "owns": ["src/scene/components.h","tests/test_scene_extract.cpp"],
  "shares": ["src/scene/components.h","tests/test_scene_extract.cpp"],
  "anchors": [
   {"file":"src/scene/components.h","find":"struct TransformComponent {","why":"the component that loses three fields and a method"},
-  {"file":"src/scene/components.h","find":"    void updateMatrix() {","why":"deleted; the formula already lives in Trs::matrix()"},
-  {"file":"bench/f5_spike/s6_hierarchy.cpp","find":"// into a mat4 on the CPU exactly like TransformComponent::updateMatrix.","why":"comment that names the deleted method"}],
+  {"file":"src/scene/components.h","find":"    void updateMatrix() {","why":"deleted; the formula already lives in Trs::matrix()"}],
  "tests": [
   {"id":"rf.90b.light_from_the_matrix_alone","level":"L1","mutant":"read the third column instead of the fourth in extractLights: the light is not at (4,5,6)"}],
  "gates": [],
@@ -56,7 +55,7 @@ Rejected:
 - Direct users: none left after 90a.
 - The page of ticket 93, if it exists, tells the reader to call `updateMatrix()` after a change. Its owner replaces that sentence with `Trs{...}.matrix()`; the ticket names it, it does not edit it.
 - The battery patches `34.c.patch` and `34.c-fixture.patch` already write the matrix: ticket 90a updates them. Check with `git grep -n updateMatrix tools`.
-- Risk: a file that is not in the compilation database, such as a spike built only on the Mac. Build all targets once.
+- Risk: a file that is not in the compilation database, built only on the Mac. Build all targets once.
 
 ## Metrics
 - `sizeof(TransformComponent)`: 104 → 64. For 1M entities the dense array is 40 MB smaller. An effect on the time of the scene sync is possible and not claimed; it was not measured.
@@ -68,12 +67,6 @@ Rejected:
 - **Red:** none: the compiler is the check. No permanent test asserts that a field is absent.
 - **Green:** every target of the portable build compiles and the suite passes. `rf.90.trs_matrix_matches_update` stays; it compares `Trs::matrix()` with the formula written in the test.
 - **Stop if:** a file outside `owns` fails to compile. Ticket 90a is then incomplete: return it, do not patch the file here.
-
-### Step 2 — Comments of the spikes
-- **Do:** in the two spike files replace the name of the deleted method with `Trs::matrix()`.
-- **Red:** `grep -rn "updateMatrix\b" src tests bench` lists the comments.
-- **Green:** the command prints nothing.
-- **Stop if:** a spike uses the component in code and not in a comment.
 
 ## Verification
 - CPU: the suite and the exact dumps of tickets 03 and 90a, unchanged against the parent revision.
@@ -93,7 +86,7 @@ Revert the commit: 90 and 90a work with and without the fields.
 - Rename of the matrix field: not promoted. Object creation: ticket 91. Guide text: ticket 93. Battery patches: ticket 90a.
 
 ## Cold-read answer key
-- Files touched: `components.h`, one test file, comments in two spike files.
+- Files touched: `components.h`, one test file.
 - First red test: none new; the compiler finds a remaining use, and the adapted light test fails on its mutant.
 - Command that proves the ticket is written: `cmake --build build` followed by `ctest --test-dir build`.
 - Stops: a file outside `owns` does not compile.

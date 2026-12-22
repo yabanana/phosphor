@@ -24,7 +24,7 @@ EntityID ECS::createEntity() {
 
 void ECS::destroyEntity(EntityID entity) {
     // Destroying twice must not hand the id out twice.
-    if (entity >= alive_.size() || !alive_[entity]) return;
+    if (!isAlive(entity)) return;
     for (auto& remover : removers_) {
         remover(entity);
     }

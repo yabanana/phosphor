@@ -61,7 +61,7 @@ struct Fixture {
                 ecs.addComponent(e, std::move(mo));
                 parent = e;
             }
-            if (i == 4) ecs.addComponent(e, HierarchyComponent{parent}); // child of the moving root
+            if (i == 4) ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)}); // child of the moving root
             if (i == 9) {
                 MaterialComponent mc;
                 if (extended) {

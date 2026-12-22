@@ -34,10 +34,10 @@ The visibility option defaults to `VisibilityOptionDevice`; `alias` =
 
 ## Method
 
-Each case encodes 20 independent repetitions (own resources) in one command
-buffer.  The producer is slow on purpose (a 3000-iteration dependent ALU loop
-per element over 4M elements or a 2048x2048 target, about 9 ms per producer);
-its value is `val(i, salt)` (non-zero, exact in float32), unknowable to the
+Each case runs 20 independent repetitions (own resources), in one command
+buffer except for `frame_*`.  The producer is slow on purpose (a
+3000-iteration dependent ALU loop per element over 4M elements or a
+2048x2048 target, about 9 ms per producer); its value is `val(i, salt)` (non-zero, exact in float32), unknowable to the
 compiler because the loop result is masked with a run-time zero.  Consumers
 copy what they read into a shared buffer that the CPU checks against the
 expected value; `wrong_reps` counts repetitions with any wrong element.  A
@@ -52,6 +52,14 @@ Cases: `compute_to_vertex`, `compute_to_fragment`, `render_to_compute`,
 `intra_render`, `intra_compute`, `alias` (two buffers at offset 0 of a
 placement heap), `legality` (API acceptance probes, no data flow),
 `cost_queue`, `cost_encoder`, `cost_render`.
+
+`frame_to_compute`, `frame_to_vertex`, `frame_to_fragment`, `frame_to_mesh`
+(object and mesh stages) put a barrier across a frame boundary.  Each repetition
+is its own group of commits with no CPU wait between them: commit 1 holds the
+compute producer; commit 2 opens with a carrier encoder (compute and render in
+turn) that holds the only barrier over unrelated work; the consumer, with no
+barrier of its own, is the next encoder of commit 2, or of commit 3 in the
+`_commit` variants.
 
 Caveats when reading the table:
 

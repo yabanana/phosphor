@@ -675,7 +675,7 @@ const std::vector<MaterialScenarioSpec>& specs() {
          coatFactor, coatRoughness, coatBaseIor},
         // F15 closure (ticket 09): clearcoat-grid-sun without the ior block of row 4: every sphere carries the clearcoat block only, so
         // the scene's feature union is the coat-only mask 2 (clearcoat-grid-sun is mask 3).  No reference, no gate: the pixels of the
-        // other rows must equal clearcoat-grid-sun's (tools/f15_coat_only_check.py).
+        // other rows must equal clearcoat-grid-sun's.
         {"clearcoat-grid-coat-only-sun", coatBaseRoughness, coatMetallic, copper, true, 3.0f, towardSun, 0.0f, {}, {}, {}, {},
          coatFactor, coatRoughness, {}},
         // F15 closure (ticket 06): ONE carrier mesh of 16 exactly coplanar, fully overlapping layers (same positions, one draw), the vertex

@@ -24,7 +24,6 @@ namespace {
 
 constexpr u32 NONE         = ~0u;
 constexpr u32 MIN_BUCKET   = 64;       // slots of the smallest bucket region
-constexpr u32 MAX_ENTITY_ID = 1u << 26; // sanity bound for hierarchy parents (the id indexes a vector)
 
 [[nodiscard]] u64 makeKey(CullClass c, u32 mesh) { return (u64(static_cast<u32>(c)) << 32) | mesh; }
 [[nodiscard]] bool negDet(const glm::mat4& m) { return glm::determinant(glm::mat3(m)) < 0.0f; }
@@ -146,6 +145,7 @@ struct SceneStore::Impl {
     u64  geometryVersion_ = 0;
     u32  libRegion_ = 1;   // library materials (1 = the default when the library is empty)
     u32  meshCount_ = 0;
+    u32  refusals_ = 0; // not in resetState(): a run-time rebuild keeps the count
     u32  frame_ = 0;
     u32  buildStamp_ = 0;
 
@@ -1110,8 +1110,7 @@ struct SceneStore::Impl {
 
     void syncLink(u32 e) {
         const HierarchyComponent* h = hier_->tryGet(e);
-        u32 wp = h ? h->parent : NONE;
-        if (wp != NONE && (wp == e || wp >= MAX_ENTITY_ID)) wp = NONE;
+        const u32 wp = h && h->parent.id() != e && ecs_->alive(h->parent) ? h->parent.id() : NONE;
         if (wp == ent_[e].parent) return;
         if (wp != NONE) ensureEnt(wp);
         if (ent_[e].parent != NONE) {
@@ -1177,32 +1176,42 @@ struct SceneStore::Impl {
     }
 
     // --- decision ---------------------------------------------------------------------
-    [[nodiscard]] Decision decide(u32 e) const {
+    // Counts a refusal; true for the first one, the only one that is logged.
+    [[nodiscard]] bool firstRefusal() { return refusals_++ == 0; }
+
+    [[nodiscard]] Decision decide(u32 e) {
         Decision d;
+        constexpr const char* kLater = "further refusals are only counted";
         const MeshInstanceComponent* mi = mi_->tryGet(e);
         const TransformComponent*    xf = xf_->tryGet(e);
-        if (!mi || !xf || !mi->isVisible() || mi->meshHandle >= meshCount_) return d;
+        if (!mi || !xf || !mi->isVisible()) return d;
+        if (mi->meshHandle >= meshCount_) {
+            if (firstRefusal())
+                LOG_WARN("SceneStore: entity %u uses mesh %u but the scene has %u: not drawn (%s)", e, mi->meshHandle, meshCount_, kLater);
+            return d;
+        }
 
         const HierarchyComponent* h = hier_->tryGet(e);
         bool neg = false;
         u32  depth = 0;
         if (h) {
-            const u32 p = h->parent;
-            if (p == NONE || p == e || p >= MAX_ENTITY_ID || ent_[e].parent != p) {
-                LOG_WARN("SceneStore: entity %u has an invalid hierarchy parent %u, skipped", e, p);
+            const u32 p = ent_[e].parent; // what syncLink accepted
+            if (p == NONE) {
+                if (firstRefusal())
+                    LOG_WARN("SceneStore: entity %u has an invalid hierarchy parent %u: not drawn (%s)", e, h->parent.id(), kLater);
                 return d;
             }
             const Ent& pe = ent_[p];
             if (!pe.d.want) {
-                if (!mi_->has(p)) {
-                    LOG_WARN("SceneStore: parent %u of entity %u is not an instance, skipped", p, e);
-                }
+                if (!mi_->has(p) && firstRefusal())
+                    LOG_WARN("SceneStore: parent %u of entity %u is not an instance: not drawn (%s)", p, e, kLater);
                 return d;
             }
             depth = pe.d.depth + 1u;
             if (depth >= SCENE_MAX_LEVELS) {
-                LOG_ERROR("SceneStore: entity %u at hierarchy depth %u exceeds the maximum %u, skipped",
-                          e, depth, SCENE_MAX_LEVELS - 1);
+                if (firstRefusal())
+                    LOG_ERROR("SceneStore: entity %u at hierarchy depth %u exceeds the maximum %u: not drawn (%s)", e, depth,
+                              SCENE_MAX_LEVELS - 1, kLater);
                 return d;
             }
             neg = pe.d.neg != negDet(xf->worldMatrix); // worldMatrix holds the local matrix of a child
@@ -1216,7 +1225,12 @@ struct SceneStore::Impl {
         } else {
             const u32 idx = mi->materialIndex < libRegion_ ? mi->materialIndex : 0u;
             doubleSided = (materials_[idx].flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0;
+            if (mi->materialIndex != ~0u && mi->materialIndex >= libRegion_ && firstRefusal())
+                LOG_WARN("SceneStore: entity %u uses library material %u but the library has %u: material 0 is drawn (%s)", e,
+                         mi->materialIndex, libRegion_, kLater);
         }
+        if (h && mot_->has(e) && firstRefusal())
+            LOG_WARN("SceneStore: entity %u has a hierarchy parent: its MotionComponent is ignored (%s)", e, kLater);
 
         d.want   = true;
         d.neg    = neg;
@@ -1647,7 +1661,7 @@ struct SceneStore::Impl {
         }
 
         Ent& en = ent_[e];
-        const bool kidsAffected = od.want != nd.want || od.neg != nd.neg || od.depth != nd.depth || oldSlot != en.slot;
+        const bool kidsAffected = fresh || od.want != nd.want || od.neg != nd.neg || od.depth != nd.depth || oldSlot != en.slot;
         if (kidsAffected && en.firstChild != NONE) enqueueChildren(e);
         if (en.slot != NONE) {
             writeRecords(e);
@@ -1780,10 +1794,6 @@ struct SceneStore::Impl {
             for (EntityID e : arr.entities()) { maxId = std::max(maxId, e); any = true; }
         };
         scan(*mi_); scan(*xf_); scan(*mat_); scan(*hier_); scan(*mot_);
-        for (EntityID e : hier_->entities()) {
-            const u32 p = hier_->get(e).parent;
-            if (p != NONE && p < MAX_ENTITY_ID) maxId = std::max(maxId, p);
-        }
         if (any) ensureEnt(maxId);
 
         for (EntityID e : hier_->entities()) syncLink(e);
@@ -2394,12 +2404,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     // Expected decisions (independent recursion over the ECS).
     struct Exp { bool want = false, neg = false, motion = false; u32 depth = 0, cls = 0, mesh = 0, parent = NONE; u8 st = 0; };
     u32 maxId = 0;
-    for (EntityID e : mi.entities()) {
-        maxId = std::max(maxId, e);
-        if (const HierarchyComponent* h = hier.tryGet(e); h && h->parent != NONE && h->parent < MAX_ENTITY_ID) {
-            maxId = std::max(maxId, h->parent);
-        }
-    }
+    for (EntityID e : mi.entities()) maxId = std::max(maxId, e);
     std::vector<Exp> ex(mi.size() ? size_t(maxId) + 1 : 0);
     std::function<void(EntityID)> expOf = [&](EntityID e) {
         Exp& x = ex[e];
@@ -2412,8 +2417,8 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         u32 depth = 0;
         const HierarchyComponent* h = hier.tryGet(e);
         if (h) {
-            const u32 p = h->parent;
-            if (p == NONE || p == e || p >= MAX_ENTITY_ID || p >= ex.size() || !mi.has(p)) return;
+            const u32 p = h->parent.id();
+            if (!ecs.alive(h->parent) || p == e || !mi.has(p)) return;
             expOf(p);
             if (!ex[p].want) return;
             depth = ex[p].depth + 1;
@@ -2768,12 +2773,14 @@ SceneStore::~SceneStore() = default;
 
 void SceneStore::clear() {
     impl_->resetState();
+    impl_->refusals_ = 0;
     impl_->stats_ = SceneSyncStats{};
     impl_->csrRebuilds_ = 0;
     ++impl_->structureVersion_; // a rebuilt scene is a structure change for the host
 }
 
 void SceneStore::sync(ECS& ecs, const GpuScene& scene) { impl_->sync(ecs, scene); }
+u32  SceneStore::refusals() const { return impl_->refusals_; }
 
 std::span<const GPUInstance>      SceneStore::instances() const { return impl_->instances_; }
 std::span<const GPUMaterial>      SceneStore::materials() const { return impl_->materials_; }

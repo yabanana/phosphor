@@ -6,35 +6,6 @@
 
 namespace phosphor::pipe {
 
-namespace {
-
-const char* formatToken(rg::Format f) {
-    switch (f) {
-        case rg::Format::Unknown:              return "Unknown";
-        case rg::Format::R8Unorm:              return "R8Unorm";
-        case rg::Format::RG8Unorm:             return "RG8Unorm";
-        case rg::Format::RGBA8Unorm:           return "RGBA8Unorm";
-        case rg::Format::RGBA8Srgb:            return "RGBA8Srgb";
-        case rg::Format::BGRA8Unorm:           return "BGRA8Unorm";
-        case rg::Format::BGRA8Srgb:            return "BGRA8Srgb";
-        case rg::Format::R16Float:             return "R16Float";
-        case rg::Format::RG16Float:            return "RG16Float";
-        case rg::Format::RGBA16Float:          return "RGBA16Float";
-        case rg::Format::R32Float:             return "R32Float";
-        case rg::Format::RG32Float:            return "RG32Float";
-        case rg::Format::RGBA32Float:          return "RGBA32Float";
-        case rg::Format::R32Uint:              return "R32Uint";
-        case rg::Format::RG11B10Float:         return "RG11B10Float";
-        case rg::Format::RGB10A2Unorm:         return "RGB10A2Unorm";
-        case rg::Format::Depth16Unorm:         return "Depth16Unorm";
-        case rg::Format::Depth32Float:         return "Depth32Float";
-        case rg::Format::Depth32FloatStencil8: return "Depth32FloatStencil8";
-    }
-    return "Invalid";
-}
-
-} // namespace
-
 // Canonical format (STABLE: changing it invalidates every harvested key):
 //   <kind>|<function0>|<function1>|<constants>|<outputs>[|icb][|linked=<n>:<name>...][|ib<N>]
 //   kind       "R" (render) or "C" (compute)
@@ -44,7 +15,7 @@ const char* formatToken(rg::Format f) {
 //              t = b (bool, 0/1) | u (uint, decimal) | i (int, signed decimal)
 //                | f (float, "0x" + 8 hex digits of the bit pattern)
 //   outputs    comma separated, only used attachments:
-//              "o<i>=unspecialized" or "o<i>=<FormatName>/<none|over>/<mask hex>"
+//              "o<i>=unspecialized" or "o<i>=<rg::formatName>/<none|over>/<mask hex>"
 // F16 (ticket 07): `|ib<N>` is appended at the very end (after |icb and |linked=), only when the descriptor declares an explicit
 // imageblock sample length N != 0, so every existing key and the committed harvest are unchanged.
 std::string canonicalString(const PipelineDesc& desc) {
@@ -102,7 +73,7 @@ std::string canonicalString(const PipelineDesc& desc) {
         if (o.unspecialized) {
             s += "unspecialized";
         } else {
-            s += formatToken(o.format);
+            s += rg::formatName(o.format);
             s += '/';
             s += o.blend == ColorOutput::Blend::AlphaOver ? "over" : o.blend == ColorOutput::Blend::TransmittanceMap ? "tmap" : "none";
             s += '/';

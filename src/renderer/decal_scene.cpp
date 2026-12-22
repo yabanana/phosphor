@@ -72,6 +72,7 @@ void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table) {
 
     table.rows.clear();
     if (table.rows.capacity() < DECAL_MAX) table.rows.reserve(DECAL_MAX);
+    const bool hadExcess = table.dropped > 0;
     table.dropped  = 0;
     table.rejected = 0;
     table.attached = 0;
@@ -104,12 +105,9 @@ void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table) {
         if (hierarchy.has(entity)) { reject(entity, DecalRejectReason::Hierarchy); continue; }
         if (motion.has(entity)) { reject(entity, DecalRejectReason::Motion); continue; }
         u32 slot = 0xFFFFFFFFu; // F16 ticket 41: the store slot of an attached instance, else none
-        if (dc.attachedTo != INVALID_ENTITY) {
-            if (dc.attachedIncarnation == 0 || ecs.incarnation(dc.attachedTo) != dc.attachedIncarnation) {
-                reject(entity, DecalRejectReason::AttachedStale); // 0 = never attached through attachDecal: no lookup (an id never created would throw)
-                continue;
-            }
-            slot = store.slotOf(dc.attachedTo);
+        if (dc.attachedTo.id() != INVALID_ENTITY) {
+            if (!ecs.alive(dc.attachedTo)) { reject(entity, DecalRejectReason::AttachedStale); continue; }
+            slot = store.slotOf(dc.attachedTo.id());
             if (slot == 0xFFFFFFFFu || slot >= store.slotCapacity()) { reject(entity, DecalRejectReason::AttachedNoSlot); continue; }
         }
         if (!transforms.has(entity)) { reject(entity, DecalRejectReason::NoTransform); continue; }
@@ -149,11 +147,8 @@ void extractDecals(const ECS& ecs, const SceneStore& store, DecalTable& table) {
         table.rows.push_back(heap[i].row);
         if ((heap[i].row.flags & DECAL_FLAG_ATTACHED) != 0u) ++table.attached;
     }
-}
-
-void attachDecal(DecalComponent& decal, const ECS& ecs, EntityID instance) {
-    decal.attachedTo = instance;
-    decal.attachedIncarnation = ecs.incarnation(instance);
+    if (table.dropped > 0 && !hadExcess)
+        LOG_WARN("decals: %u valid, %u drawn: the largest (sortOrder, entity) are dropped", heapSize + table.dropped, heapSize);
 }
 
 DecalRayBasis decalRayBasis(const glm::dmat4& invViewProjection, u32 width, u32 height) {

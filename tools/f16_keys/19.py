@@ -42,6 +42,8 @@ import pathlib
 import re
 import sys
 
+import pfm
+
 UV_COMMAND = ("uv run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy python -I tools/f16_check.py "
               "--evaluate ...")
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
@@ -174,7 +176,6 @@ def _missing(path, key):
     return {"pass": False, "reason": f"missing {path}: select {key}", "controls": {}}
 
 
-PFM_HEADER = re.compile(rb"PF\s+(\d+)\s+(\d+)\s+(\S+)\s")  # tools/f16_keys/13b.py:23
 CULL_LIT_CENTRES = (-2.0, 0.0, 2.0)  # x of L1, L2, L3: 1.5 m squares centred (x, 1.2, 0) (engine: CullLitSide / CullQuadY, brief 19)
 CULL_LIT_HALF = 0.75                 # half of CullLitSide (src/testbench/transparency_validation.h)
 
@@ -382,27 +383,15 @@ def cull_lit_stats(context, name, spec, folder):
 
 
 # --- cull-toggle: the ticket's runtime activation acceptance ---------------------------------------------------------------------------
-def _payload(path):
-    """((width, height), the pixel bytes) of a colour PFM (a stdlib copy of tools/f16_keys/13b.py `_payload`)."""
-    raw = pathlib.Path(path).read_bytes()
-    match = PFM_HEADER.match(raw)
-    if not match:
-        raise ValueError(f"{path}: not a colour PFM")
-    width, height = int(match.group(1)), int(match.group(2))
-    data = raw[match.end():]
-    if len(data) != width * height * 12:
-        raise ValueError(f"{path}: PFM payload is {len(data)} bytes, expected {width * height * 12}")
-    return (width, height), data
-
-
 def byte_compare(a, b):
     """{"equal", "differing_pixels" (12-byte pixel records that differ; None when the sizes differ), "size"} (13b's `compare`)."""
-    size_a, data_a = _payload(a)
-    size_b, data_b = _payload(b)
+    *size_a, pixels_a = pfm.read(a)
+    *size_b, pixels_b = pfm.read(b)
+    data_a, data_b = pixels_a.tobytes(), pixels_b.tobytes()
     if size_a != size_b:
         return {"equal": False, "differing_pixels": None, "size": None}
     differing = sum(1 for at in range(0, len(data_a), 12) if data_a[at:at + 12] != data_b[at:at + 12])
-    return {"equal": differing == 0, "differing_pixels": differing, "size": list(size_a)}
+    return {"equal": differing == 0, "differing_pixels": differing, "size": size_a}
 
 
 def cull_toggle(context, name, spec, folder):

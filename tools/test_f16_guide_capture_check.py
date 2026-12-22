@@ -300,10 +300,10 @@ class GuideCaptureCheck(unittest.TestCase):
 
     def test_the_pfm_reader(self):
         bits = capture_bits("guide-albedo", self.words)
-        self.assertEqual(list(backend.read_pfm(pfm_bytes(bits), W, H)), bits)
+        self.assertEqual(list(backend.capture_words(pfm_bytes(bits), W, H)), bits)
         for bad in (pfm_bytes(bits)[:-4], pfm_bytes(bits) + b"\0", pfm_bytes(bits, W, H).replace(b"-1.0", b"1.0")):
             with self.assertRaises(ValueError):
-                backend.read_pfm(bad, W, H)
+                backend.capture_words(bad, W, H)
 
     # --- verdicts on the fake renderer ----------------------------------------------------------------------------------------
 

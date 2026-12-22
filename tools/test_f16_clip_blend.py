@@ -27,6 +27,7 @@ from unittest import mock
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f13_f14_check  # noqa: E402
+import f15_clip_check  # noqa: E402
 import f16_check  # noqa: E402
 import f16_clip_check  # noqa: E402
 import temporal_light_metrics as tlm  # noqa: E402
@@ -440,6 +441,22 @@ class EndToEnd(Tmp):
         self.assertIs(load_key().judge_blend(out, groups["blend"])["pass"], True)
         self.assertEqual(len(fake.calls), 10)
         self.assertEqual([c[1][c[1].index("--lighting-seed") + 1] for c in fake.calls], [str(1000 + k) for k in range(8)] + ["1", "1"])
+
+
+class ControlFold(Tmp):
+    def test_a_truncated_last_frame_leaves_the_sums_whole(self):
+        frame = b"PF\n1 1\n-1.0\n" + bytes(12)
+        for label, case, fold in (("f15", "control-seed-1000", lambda out: f15_clip_check.fold_seed(out, 1000, 0)),
+                                  ("f16", "seed-0", lambda out: f16_clip_check.fold_seed(out, "seed-0", 0, 2))):
+            with self.subTest(label), mock.patch.object(f15_clip_check, "CLIP_FRAMES", 2):
+                out = self.tmp / label
+                frames = out / case / "linear"
+                frames.mkdir(parents=True)
+                (frames / "frame-000000.pfm").write_bytes(frame)
+                (frames / "frame-000001.pfm").write_bytes(frame[:-4])
+                with self.assertRaisesRegex((f15_clip_check.CaptureFailed, f16_clip_check.CaptureFailed), "frame-000001"):
+                    fold(out)
+                self.assertEqual(list(out.rglob("*.npy")), [])
 
 
 class F7F8(unittest.TestCase):

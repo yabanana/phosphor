@@ -1,8 +1,7 @@
 #include "platform/metal/frame_capture.h"
 #include "platform/metal/gpu_memory.h"
 #include "core/log.h"
-
-#include <stb_image_write.h>
+#include "core/write_file.h"
 
 #include <vector>
 
@@ -50,8 +49,7 @@ bool FrameCapture::writePng(const std::string& path) {
         rgba[i + 2] = src[i + 0];
         rgba[i + 3] = 255;
     }
-    if (!stbi_write_png(path.c_str(), static_cast<int>(width_), static_cast<int>(height_), 4, rgba.data(),
-                        static_cast<int>(width_) * 4)) {
+    if (!phosphor::writePng(path, width_, height_, rgba.data())) {
         LOG_ERROR("Failed to write %s", path.c_str());
         return false;
     }

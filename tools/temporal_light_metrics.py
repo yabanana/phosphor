@@ -17,6 +17,9 @@ import re
 import struct
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pfm  # noqa: E402
+
 
 @dataclass
 class Image:
@@ -34,29 +37,14 @@ def solid(width,height,value):
 
 
 def read_pfm(path):
-    with Path(path).open("rb") as stream:
-        if stream.readline().strip()!=b"PF":raise ValueError("expected RGB Float32 PFM")
-        def line():
-            value=stream.readline()
-            while value.startswith(b"#"):value=stream.readline()
-            return value
-        width,height=map(int,line().split());scale=float(line());raw=stream.read()
-    if width<1 or height<1 or width>32768 or height>32768 or not math.isfinite(scale) or not scale:
-        raise ValueError("invalid PFM header")
-    if len(raw)!=width*height*12:raise ValueError("PFM payload length mismatch")
-    values=array("f");values.frombytes(raw)
-    if (scale<0)!=(sys.byteorder=="little"):values.byteswap()
-    factor=abs(scale)
-    if factor!=1:values=array("f",(x*factor for x in values))
-    row=width*3;upright=array("f")
-    for y in range(height-1,-1,-1):upright.extend(values[y*row:(y+1)*row])
+    width,height,values=pfm.read(path)
     try:
         import numpy as np
-        finite=bool(np.isfinite(np.frombuffer(upright,dtype=np.float32)).all())
+        finite=bool(np.isfinite(np.frombuffer(values,dtype=np.float32)).all())
     except ImportError:
-        finite=all(math.isfinite(x) for x in upright)
+        finite=all(math.isfinite(x) for x in values)
     if not finite:raise ValueError(f"{path}: nonfinite linear pixels")
-    return Image(width,height,upright)
+    return Image(width,height,values)
 
 
 def percentile(values,q):

@@ -4,7 +4,7 @@
 #include "core/launch_options_f16.h"
 #include "pipeline/material_classes.generated.h"
 #include "renderer/gpu_types.h"
-#include "renderer/scene_store.h"
+#include "renderer/union_owner_readiness.h"
 #include "renderer/visibility_layout.h"
 
 #include <stdexcept>
@@ -13,32 +13,11 @@
 
 namespace phosphor {
 
-DecalSiteFacts decalSiteFacts(bool rows, const SceneStore& store, const LaunchOptions& options, bool guides) {
-    DecalSiteFacts facts;
-    facts.rows = rows;
-    facts.featureUnion = store.featureUnion();
-    facts.materialBinning = options.materialBinning;
-    facts.exactModuleAll = options.debugMaterialModuleAll;
-    facts.guides = guides;
-    facts.afterGuides = options.debugDecalsCorrupt == DECAL_CORRUPT_AFTER_GUIDES;
-    return facts;
+bool decalGuidesRequested(bool guidesKernel, const LaunchOptions& options) {
+    return guidesKernel && options.debugDecalsCorrupt != DECAL_CORRUPT_AFTER_GUIDES;
 }
 
-DecalSitePlan decalSitePlan(const DecalSiteFacts& facts) {
-    DecalSitePlan plan;
-    plan.supported = facts.rows; // F16 ticket 38b2: feature scenes, binning and exact-all are decorated
-    plan.requestResolve = plan.supported;
-    plan.requestGuides = plan.supported && facts.guides && !facts.afterGuides;
-    return plan;
-}
-
-bool decalSitesReady(const DecalSitePlan& plan, bool resolveFinal, bool guidesFinal) {
-    return plan.supported && (!plan.requestResolve || resolveFinal) && (!plan.requestGuides || guidesFinal);
-}
-
-const char* decalSiteUnsupportedReason(const DecalSiteFacts& /*facts*/) {
-    return nullptr; // F16 ticket 38b2 lifted every rule; kept for the reasons a later ticket may add
-}
+bool decalSitesReady(bool requestGuides, bool resolveFinal, bool guidesFinal) { return resolveFinal && (!requestGuides || guidesFinal); }
 
 // ---- F16 ticket 38b2 ------------------------------------------------------------------------------------------------------------------
 
@@ -49,25 +28,24 @@ static_assert(kMaxDecalResolveTwins == 3u * (1u + VISIBILITY_CLASSES), "three sl
 
 DecalTwinRequests decalResolveTwins(const DecalResolveFacts& facts) {
     DecalTwinRequests out;
-    // Mirrors VisibilityRenderer::prepareFrame: the lobes the resolve is specialised with, the markers, then DECALS.
-    const u32 lobes = facts.forceAllLobes && facts.featureUnion != 0u ? MATERIAL_FEATURES_ALL : facts.featureUnion;
-    const u32 mask = lobes | facts.markers | FEATURE_UNION_DECALS;
-    const bool subsurface = lobes != 0u && facts.volumetricSubsurface;
+    using namespace union_owners;
+    const VisibilityMasks masks = visibilityMasks({.forceAllLobes = facts.forceAllLobes, .decalsApplied = true}, facts.featureUnion | facts.markers);
+    const bool subsurface = masks.lobes != 0u && facts.volumetricSubsurface;
     // The legacy classes resolve the frame when binning is on and no feature bin does (featureless, or all lobes forced).
     const bool classes = facts.binning && (facts.featureUnion == 0u || facts.forceAllLobes);
-    // The slot offsets the frame can take (a superset of what prepareFrame picks that frame: the walk may turn on inside it, and
+    // The SSS_OUTPUT forms the frame can take (a superset of what prepareFrame picks that frame: the walk may turn on inside it, and
     // setSubsurface runs after the lane).
-    std::array<u32, 3> offsets{};
-    u32 offsetCount = 0;
-    if (!subsurface || !facts.subsurfaceAllowed) offsets[offsetCount++] = 0u;
-    if (subsurface) offsets[offsetCount++] = 50u;
-    if (subsurface && facts.walkPossible) offsets[offsetCount++] = 100u;
-    for (u32 i = 0; i < offsetCount; ++i) {
-        const u32 so = offsets[i];
-        const u32 sss = so == 100u ? 2u : (so == 50u ? 1u : 0u);
-        out.items[out.count++] = DecalTwinRequest{110u + so, mask, -1, sss};
+    std::array<u32, 3> forms{};
+    u32 formCount = 0;
+    if (!subsurface || !facts.subsurfaceAllowed) forms[formCount++] = 0u;
+    if (subsurface) forms[formCount++] = 1u;
+    if (subsurface && facts.walkPossible) forms[formCount++] = 2u;
+    for (u32 i = 0; i < formCount; ++i) {
+        const u32 sss = forms[i], so = visibilitySssOffset(sss);
+        out.items[out.count++] = DecalTwinRequest{kVisibilityResolveSlot + so, masks.decalShade, -1, sss};
         if (!classes) continue;
-        for (u32 c = 0; c < VISIBILITY_CLASSES; ++c) out.items[out.count++] = DecalTwinRequest{100u + so + c, mask, static_cast<i32>(c), sss};
+        for (u32 c = 0; c < VISIBILITY_CLASSES; ++c)
+            out.items[out.count++] = DecalTwinRequest{kVisibilityClassSlot + so + c, masks.decalShade, static_cast<i32>(c), sss};
     }
     return out;
 }

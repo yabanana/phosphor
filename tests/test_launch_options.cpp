@@ -1,10 +1,14 @@
 #include "core/launch_options.h"
+#include "core/option_table.h"
 #include "diagnostics/bench_report.h"
 
 #include <doctest/doctest.h>
 
 #include <cctype>
 #include <cmath>
+#include <iterator>
+#include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -18,6 +22,59 @@ bool parse(std::vector<const char*> args, LaunchOptions& out, std::string& error
 }
 
 } // namespace
+
+TEST_CASE("rf.76.reader: a number is the whole text") {
+    CHECK(readU32("0") == 0u);
+    CHECK(readU32("4294967295") == 4294967295u);
+    for (const char* bad : {"", "-1", "+1", " 1", "1 ", "1x", "4294967296", "nan", "inf"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(readU32(bad).has_value());
+    }
+    CHECK(readFloat("-2.5") == -2.5f);
+    CHECK(readFloat(" +1e1") == 10.0f); // std::strtof skips leading blanks and takes a sign
+    for (const char* bad : {"", "1 ", "1x", "nan", "inf", "-inf", "1e99"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(readFloat(bad).has_value());
+    }
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--gpu-capture-over", "inf"}, o, err));
+    CHECK(err == "--gpu-capture-over: expected a positive number of ms, got 'inf'");
+}
+
+TEST_CASE("rf.76.help: every option is described and listed") {
+    const std::string help = launchOptionsHelp();
+    for (const Option& option : launchOptionTable()) {
+        CAPTURE(option.name);
+        CHECK_FALSE(option.help.empty());
+        CHECK(help.find("  " + std::string(option.name)) != std::string::npos);
+    }
+}
+
+// The words of "a|b|c", "a, b or c" or "a|b"; shuffle:N stands for any seed.
+static std::set<std::string> wordsOf(std::string text) {
+    for (const std::string_view separator : {", ", " or ", "|"})
+        for (size_t at; (at = text.find(separator)) != std::string::npos;) text.replace(at, separator.size(), " ");
+    std::istringstream stream(text);
+    return {std::istream_iterator<std::string>(stream), {}};
+}
+
+TEST_CASE("rf.76.help: the placeholder, the refusal and the reader of a choice name the same words") {
+    for (const Option& option : launchOptionTable()) {
+        if (option.value.find('|') == std::string_view::npos) continue;
+        CAPTURE(option.name);
+        LaunchOptions out;
+        std::string   refusal(option.refusal);
+        REQUIRE(option.store(out, "?", 8, refusal) == Read::Rejected);
+        const std::string_view lead = refusal.find("expected ") != std::string::npos ? "expected " : "must be ";
+        REQUIRE(refusal.find(lead) != std::string::npos);
+        CHECK(wordsOf(refusal.substr(refusal.find(lead) + lead.size())) == wordsOf(std::string(option.value)));
+        for (std::string word : wordsOf(std::string(option.value))) {
+            if (word == "shuffle:N") word = "shuffle:1";
+            CHECK(option.store(out, word, 8, refusal) == Read::Ok);
+        }
+    }
+}
 
 TEST_CASE("launch options: --switch-sequence") {
     LaunchOptions o;
@@ -98,7 +155,7 @@ TEST_CASE("launch options: F3 pipeline switches") {
     CHECK_FALSE(o.compileQosInteractive);
     CHECK(o.pipelineSalt == 0);
     REQUIRE(parse({"--pipeline-archive", "a.metallib", "--no-pipeline-archive", "--harvest-pipelines", "p.mtl4-json",
-                   "--pipeline-sync", "--debug-compile-storm", "--debug-pipeline-fallback", "--debug-pipeline-xpc-fail", "2", "--debug-flexible-pipelines", "--debug-mode", "2", "--force-variant", "41", "--compile-qos", "interactive", "--pipeline-salt", "42", "--frame-trace", "t.csv",
+                   "--pipeline-sync", "--debug-compile-storm", "--debug-pipeline-fallback", "--debug-pipeline-xpc-fail", "2", "--debug-flexible-pipelines", "--debug-mode", "2", "--force-variant", "41", "--compile-qos", "interactive", "--pipeline-salt", "42", "--frame-trace", "t.csv", "--frames", "10",
                    "--shader-dir", "shaders", "--debug-hot-reload", "probe.metallib"},
                   o, err));
     CHECK(o.pipelineArchivePath == "a.metallib");
@@ -124,6 +181,17 @@ TEST_CASE("launch options: F3 pipeline switches") {
     CHECK_FALSE(parse({"--debug-mode", "3"}, o, err));
     REQUIRE(parse({}, o, err));
     CHECK_FALSE(o.forceVariant.has_value());
+}
+
+TEST_CASE("RF 33: a measured-run output is refused without --frames") {
+    LaunchOptions o;
+    std::string err;
+    for (const char* option : {"--report", "--report-frames", "--frame-trace"}) {
+        CAPTURE(option);
+        CHECK_FALSE(parse({option, "out"}, o, err));
+        CHECK(err.find("require --frames") != std::string::npos);
+        CHECK(parse({option, "out", "--frames", "1"}, o, err));
+    }
 }
 
 TEST_CASE("launch options: F4 observability switches") {
@@ -211,7 +279,7 @@ TEST_CASE("bench report: nearest-rank statistics") {
 }
 
 TEST_CASE("bench report: samples, fps and JSON") {
-    std::vector<FrameSample> samples(4, FrameSample{8.0f, 2.0f, 5.0f, 1.0f});
+    std::vector<FrameRecord> samples(4, FrameRecord{.frameMs = 8.0f, .cpuMs = 2.0f, .waitMs = 1.0f, .gpuMs = 5.0f});
     BenchReport r;
     r.bench  = "Torus \"Demo\"";
     r.device = "Test GPU";
@@ -855,10 +923,10 @@ TEST_CASE("bench report: positional TimingSummary initialisers keep their meanin
 }
 
 TEST_CASE("bench report: schema 6 JSON has p95 between p50 and p99 in every summary") {
-    std::vector<FrameSample> samples;
+    std::vector<FrameRecord> samples;
     for (int i = 1; i <= 20; ++i) {
         const float f = static_cast<float>(i);
-        samples.push_back(FrameSample{f, f / 2.0f, f / 4.0f, 0.1f});
+        samples.push_back(FrameRecord{.frameMs = f, .cpuMs = f / 2.0f, .waitMs = 0.1f, .gpuMs = f / 4.0f});
     }
     BenchReport r = timedReport();
     r.bench  = "Torus";
@@ -1762,6 +1830,35 @@ TEST_CASE("launch options: --debug-material-module (F15.4 attribution)") {
     CHECK(o.debugMaterialModuleFast);
     REQUIRE(parse({"--debug-material-module", "exact"}, o, err));
     CHECK_FALSE(o.debugMaterialModuleAll);
+}
+
+TEST_CASE("rf.15.path: a request that implies the visibility path beats an opposite value in either order") {
+    using Args = std::vector<const char*>;
+    std::string err;
+    for (const char* request : {"--tile-resolve", "--adaptive-shading", "--debug-visibility"})
+        for (const Args& args : {Args{request, "--render-path", "forward"}, Args{"--render-path", "forward", request}}) {
+            CAPTURE(request);
+            CAPTURE(args[0]);
+            LaunchOptions o;
+            REQUIRE(parse(args, o, err));
+            CHECK(o.visibility);
+        }
+    for (const char* request : {"--tile-resolve", "--adaptive-shading"})
+        for (const Args& args : {Args{request, "--material-binning", "on"}, Args{"--material-binning", "on", request}}) {
+            CAPTURE(request);
+            CAPTURE(args[0]);
+            LaunchOptions o;
+            REQUIRE(parse(args, o, err));
+            CHECK_FALSE(o.materialBinning);
+        }
+}
+
+TEST_CASE("rf.15.text: a wrong --debug-material-module value is refused by name") {
+    LaunchOptions o;
+    std::string err;
+    CHECK_FALSE(parse({"--debug-material-module", "other"}, o, err));
+    CHECK(err.find("--debug-material-module") != std::string::npos);
+    CHECK(err.find("'other'") != std::string::npos);
 }
 
 TEST_CASE("F16-B0 --debug-shader-log parses and implies --no-pipeline-archive") {

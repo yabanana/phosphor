@@ -2,11 +2,8 @@
 
 #include "core/launch_options.h"
 #include "core/types.h"
-#include "diagnostics/bench_report.h"
-#include "diagnostics/f16_report_state.h"
+#include "diagnostics/benchmark_recorder.h"
 #include "renderer/blend_gate.h"
-#include "diagnostics/frame_trace.h"
-#include "diagnostics/pass_timings.h"
 #include "diagnostics/tracy_gpu.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_timestamps.h"
@@ -156,6 +153,9 @@ private:
     /// F16 ticket 22: the BLEND gate of this frame's sync (renderer/blend_gate.h): closed without the module, open under blend-gate-off,
     /// otherwise transparencyReady over the gate bits (renderer/transparent_list.h transparentGateBits).
     [[nodiscard]] bool f16BlendGateOpen() const;
+    /// The readiness both gates wait for, composed by composeRoutedGate over the owners' answers: the one list of the pipelines a held
+    /// BLEND edit needs.  The caller sets the bits, the unions and blendForms (the routed half also unionCover); the members common to both gates are set here.
+    [[nodiscard]] RoutedGateComposition composeBlendGate(RoutedGateInputs in) const;
     /// F16 R7 residual review 4: the pipeline feature union f16BlendGateOpen found the forms final for (SceneStore::setBlendGate's
     /// coveredUnion): transparentTargetUnion, ~0u under blend-gate-off or without the module.
     [[nodiscard]] u32 f16BlendGateUnion() const;
@@ -278,7 +278,15 @@ private:
     [[nodiscard]] bool measuring() const;
     /// Path of the pipeline archive to load ("" = none), from the options.
     [[nodiscard]] std::string pipelineArchivePath() const;
+    /// The one start of the measured frames: their window, the reservations and the module counters at this instant.
+    void beginMeasurement(u64 firstFrame);
     void finishBenchmark();
+    /// What the report takes from the engine's modules; BenchmarkRecorder::close adds the samples.
+    void fillModuleReport(BenchReport& report) const;
+    /// The stdout lines of the end of a run; a requested self-check that never ran also sets the exit code.
+    void printBenchmarkLines(const BenchReport& report);
+    /// Write a requested output file; on failure the error is logged and the run exits 1.
+    bool writeOutput(const std::string& path, std::string_view text);
     /// F4.1: consume the GPU times of a completed frame (panel window,
     /// benchmark measurement, Tracy GPU zones, capture threshold).
     void onFrameTimes(const GpuTimestamps::Resolved& r);
@@ -317,8 +325,6 @@ private:
     std::vector<GPURtRay> rtCheckRays_;
     std::vector<GPURtHit> rtCheckHits_;
     std::vector<GPUVertex> rtDeformedVertices_;
-    std::vector<float> rtTlasTimes_, rtProbeTimes_, rtProbeNs_;
-    u64 rtProbeRays_ = 0, rtAlphaTests_ = 0, rtOpaqueAlphaTests_ = 0;
     std::array<GPURtCounters, 3> rtCounterSnapshots_{};
     std::array<u64, 3> rtCounterFrames_{~u64{0}, ~u64{0}, ~u64{0}};
     std::unique_ptr<VisibilityRenderer> visibility_;
@@ -406,13 +412,8 @@ private:
     // F16 section: decals members end
     std::unique_ptr<ScenarioPasses>      scenario_;    // --graph-scenario (OPT-1)
     std::unique_ptr<GpuCapture>          gpuCapture_;  // F4.3 (--gpu-capture*)
-    PassTimings                          passTimings_;
+    BenchmarkRecorder                    recorder_;
     TracyGpuZones                        tracyGpu_;
-    // F4.1 benchmark measurement: frame indices [first, last] of the measured
-    // frames; their timestamps are resolved METAL_FRAMES_IN_FLIGHT frames later.
-    u64                                  measureFirstFrame_ = ~0ull;
-    u64                                  measureLastFrame_  = ~0ull;
-    bool                                 passMeasureStarted_ = false;
     std::vector<std::string>             passNames_;    // per graph pass (PassTimings::configure)
     std::vector<std::string>             passShaders_;
     std::unique_ptr<DebugOverlays>       overlays_;    // F4.7 heatmaps
@@ -443,38 +444,15 @@ private:
     u64                      reacquireFulls_  = 0;   // whole-mirror uploads after an unacquired iteration (paced log, exit count)
     u32                      simulatedFrames_ = 0; // for --simulate-pressure
     u32                      ignoredInputEvents_ = 0; // benchmark mode ignores input
-    std::vector<FrameSample> samples_;
-    u64                      allocationsAtStart_ = 0;
-    u64 commandRebuildsAtStart_ = 0;
-    pipe::PipelineStats pipelineStatsAtStart_{}; // F15.2: pipeline counters when the measured frames start (report pipelines.measured)
-    std::array<OverflowSkipCounters, 3> overflowSkipAtStart_{}; // F16 R7 (closing review): per-owner overflow-skip counters at the same instant
     [[nodiscard]] std::array<OverflowSkipCounters, 3> overflowSkipCounters() const; // visibility, shadows, direct (zero for a missing owner)
     [[nodiscard]] OverflowSkipReport overflowSkipNow() const;
     // F16 R7 (second closing review, item 4): the owners' holds per frame slot, attributed once the slot's meshlet counters are read.
     void encodeF16OverflowSkipHolds(u32 slot);
     void completeF16OverflowSkipHolds(u32 slot, bool overflowDrew);
     OverflowSkipHoldLedger overflowSkipHolds_;
-    u64                      heapBlocksAtStart_  = 0;
-    u64                      heapBytesAtStart_   = 0;
     // CPU time spent blocked in beginFrame() (slot + drawable waits).
     std::chrono::steady_clock::duration frameWait_{};
     std::chrono::steady_clock::duration fixtureStartupThisFrame_{},fixtureStartupPreviousFrame_{};
-    bool fixtureMeasurementStarted_=false;
-    // F5 (report schema 5): per measured frame CPU phases and scene samples.
-    struct SceneSamples {
-        std::vector<float> sim, sceneSync, prepare, ui, graph, submit;            // CPU ms
-        std::vector<float> uploadBytes, deltaRecords, cpuCommands;                 // per encoded frame
-        std::vector<float> visible, culledFrustum, culledDistance, culledSize, drawCommands; // GPU counters
-        u32 structureChanges = 0;
-        u32 queueOverflow    = 0;
-        u32 unacquiredFrames  = 0; // F16 closure (OIT5, fourth review item 3): measured iterations without a drawable
-        u32 forcedFullUploads = 0; // ... and the whole-mirror uploads they forced (not structure changes: fifth review item 3)
-        // Sixth review item 5: every frame whose scene upload took the whole-mirror staging route, with its reasons (reserved:
-        // never allocates while measuring).
-        std::vector<SceneReport::FullUploadFrame> fullUploadFrames;
-        void reserve(u32 frames);
-    } sceneSamples_;
-    F16MemorySamples f16Memory_; // F16 ticket 03 (report schema 13 `memory`): GpuMemory per category over the measured frames
     std::array<u64, 3> slotFrame_{~0ull, ~0ull, ~0ull}; // frame index last submitted per slot
     std::array<bool, 3> slotReflectionRecorded_{}; // producer recorded in this submitted slot
     std::array<bool, 3> slotMeasured_{};                // ... and whether it was a measured frame
@@ -499,12 +477,6 @@ private:
     u32 shaderGeneration_ = ~u32{0};
     HiZHistory &history() { return histories_[currentView_]; }
     const HiZHistory &history() const { return histories_[currentView_]; }
-    struct MeshletSamples {
-        std::vector<float> candidates, drawnA, frustum, cone, historyRejected, drawnB, occludedB, primitives, emitted, sizeCulled;
-        u32 overflowFrames = 0;
-        u32 historyResets  = 0;
-        void reserve(u32 frames);
-    } meshletSamples_;
     GPUMeshletCounters lastMeshletCounters_{};
     u32  meshletChecks_   = 0;
     u32  meshletFailures_ = 0;
@@ -513,8 +485,6 @@ private:
     bool checkMeshlets(u32 slot);
 
     // F3 hitch measurement: per-frame records and bench-switch phases.
-    FrameTrace                  trace_;
-    u32                         frameFlags_ = 0;        // FrameFlags of the frame being produced
     float                       graphCompileMs_ = 0.0f; // F16.46 (6.38c.d1): buildFrameGraph time of the frame being produced
     std::optional<SwitchRecord> pendingSwitch_;         // completed after the switch frame
     u32                         requestsBeforeFrame_ = 0;
@@ -528,40 +498,36 @@ private:
     float                       startupPipelinesMs_ = 0.0f;
     bool                        hotReloadRequested_ = false; // --debug-hot-reload issued
 
-    // Render graph of the frame (F2), rebuilt only when its key changes.
+    // Render graph of the frame (F2), rebuilt only when its key changes.  The key holds every condition a declaration reads that
+    // can change during a run; its fields have no defaults, so that one left out of the initialiser is a compile error.
     struct GraphKey {
-        u32  width   = 0;
-        u32  height  = 0;
-        bool ui      = false;
-        bool capture = false;
-        bool splitEncoding = false;
-        bool asyncCompute  = false;
-        OverlayMode overlay = OverlayMode::None;
-        GpuDrivenMode gpuDriven = GpuDrivenMode::Off;
-        u64  sceneBuffers  = 0; // GpuSceneBuffers::version(): capacities changed
-        u64  meshletBuffers = 0; // F6: MeshRenderer::version() (+ debug view)
-        u32  debugView      = 0;
-        rg::Format outputFormat = rg::Format::BGRA8Srgb;
-        u32 backingWidth = 0, backingHeight = 0;
-        u64 rtResources = 0;
-        bool rtVisibilityReady = false;
-        u64 shadowResources=0,directResources=0,giResources=0,referenceResources=0,linearResources=0;
-        u32 logicalWidth=0,logicalHeight=0;
-        u64 reflectionResources=0,denoiseResources=0,atmosphereResources=0;
-        bool reflectionReady=false;
-        u64 fixtureResources=0;bool fixtureReady=false;
-        u32 subsurface=0; // F15.1 (ticket 17/18): 0 none, 1 diffuse-irradiance target + diffusion pass, 2 target + RT walk pass
-        bool imageblockProbe = false; // F16 ticket 07 (R20): both pipelines of the imageblock probe are final
-        u64 depthCopyResources = 0; // F16 ticket 23b (R20): OpaqueDepthCopy::version(), flips with the copy's presence and with the check pass
-        u64 particleResources = 0; // F16 ticket 31a (R20): ParticlePasses::version()
-        u64 decalResources = 0; // F16 ticket 37 (directive R20): DecalPasses::version()
-        u64 pyramidResources = 0; // F16 ticket 23 (R20): OpaquePyramid::version(), flips with the pyramid's presence
-        u64 transparentList = 0; // F16 ticket 08 (directive R20): MeshRenderer::transparentListVersion()
-        u64 transparencyResources = 0; // F16 ticket 09a (directive R20): TransparencyPasses::version(), flips with the pass's presence
+        u32  width;
+        u32  height;
+        OverlayMode overlay;
+        u64  sceneBuffers;
+        u64  meshletBuffers;
+        rg::Format outputFormat;
+        u32 backingWidth, backingHeight;
+        u64 rtResources;
+        bool rtVisibilityReady;
+        u64 shadowResources, directResources, giResources, referenceResources, linearResources;
+        u32 logicalWidth, logicalHeight;
+        u64 reflectionResources, denoiseResources, atmosphereResources;
+        bool reflectionReady;
+        u64 fixtureResources;
+        bool fixtureReady;
+        u32 subsurface;       // 0 none, 1 diffuse-irradiance target and diffusion pass, 2 target and RT walk pass
+        bool imageblockProbe; // both probe pipelines are final
+        u64 depthCopyResources;
+        u64 particleResources;
+        u64 decalResources;
+        u64 pyramidResources;
+        u64 transparentList;
+        u64 transparencyResources;
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;
-    GraphKey        graphKey_;
+    GraphKey        graphKey_{};
     GraphReport     graphReport_;                 // OPT-1: how the graph was compiled
     std::vector<rg::GraphPlan> graphPlans_;       // --graph-opt plan
     OverlayMode     overlayMode_ = OverlayMode::None; // --overlay, changed from the Rendering panel

@@ -22,9 +22,10 @@ constexpr MeshHandle INVALID_MESH_HANDLE = ~0u;
 // GpuScene -- API-agnostic scene geometry and per-frame scene data.
 //
 // Test benches and the glTF loader append meshes here.  The graphics backend
-// (see src/platform/metal) mirrors the arrays into GPU buffers whenever the
-// corresponding version counter changes.  Keeping this class free of any
-// graphics API lets it build and be unit-tested on every platform.
+// (see src/platform/metal) copies the geometry into GPU buffers once per scene
+// load: after sealGeometry() an upload throws until clear().  Materials can
+// still be edited.  Keeping this class free of any graphics API lets it build
+// and be unit-tested on every platform.
 // ---------------------------------------------------------------------------
 
 class GpuScene {
@@ -37,12 +38,16 @@ public:
     /// Append a mesh: converts to GPUVertex, builds meshlets, keeps an index
     /// list for the classic indexed path.  Returns a handle usable as
     /// GPUInstance::meshIndex.
+    /// Throws std::runtime_error, changing nothing, when the mesh cooks into more
+    /// meshlets than the limit of setMeshletOptions.
     MeshHandle uploadMesh(const std::vector<glm::vec3>& positions,
                           const std::vector<glm::vec3>& normals,
                           const std::vector<glm::vec4>& tangents,
                           const std::vector<glm::vec2>& uvs,
                           const std::vector<u32>& indices,
                           const std::vector<glm::vec4>& colors = {});
+
+    void sealGeometry() { geometrySealed_ = true; }
 
     /// F15 closure (COLOR_0): the per-vertex colour stream, parallel to vertices() (RGBA float, white for the vertices of meshes without
     /// COLOR_0).  EMPTY until a mesh with COLOR_0 is uploaded: a scene without vertex colours has no stream, no buffer and no cost.
@@ -113,16 +118,20 @@ public:
     void addAssetUnknownExtensions(const std::vector<std::string>& names);
     [[nodiscard]] const std::vector<std::string>& assetUnknownExtensions() const { return assetUnknownExtensions_; }
 
-    /// Kept for source compatibility with loaders: geometry is flushed by the
-    /// backend when geometryVersion() changes, so this is a no-op.
+    /// Does nothing.
     void flushMeshData() {}
 
     /// Drop all geometry and per-frame data (used when switching benches).
     void clear();
 
     /// F6.1: cook options of the meshlets of meshes uploaded from now on
-    /// (must pass validateMeshletOptions).  Kept across clear().
-    void setMeshletOptions(const MeshletBuildOptions& options) { meshletOptions_ = options; }
+    /// (must pass validateMeshletOptions).  uploadMesh refuses a mesh that
+    /// cooks into more than maxMeshletsPerMesh: a path that draws meshlets
+    /// would silently drop the rest.  Both are kept across clear().
+    void setMeshletOptions(const MeshletBuildOptions& options, u32 maxMeshletsPerMesh = ~0u) {
+        meshletOptions_     = options;
+        maxMeshletsPerMesh_ = maxMeshletsPerMesh;
+    }
     [[nodiscard]] const MeshletBuildOptions& meshletOptions() const { return meshletOptions_; }
 
     // --- Accessors used by the backend -----------------------------------
@@ -171,7 +180,9 @@ private:
     std::vector<GPUSampledLight> sampledLights_;
 
     u64 geometryVersion_ = 0;
+    bool geometrySealed_ = false;
     MeshletBuildOptions meshletOptions_;
+    u32 maxMeshletsPerMesh_ = ~0u;
 };
 
 } // namespace phosphor

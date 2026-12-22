@@ -8,8 +8,8 @@
 // count quantiles.  A markdown table goes to stdout, a JSON file with a
 // manifest (commit, meshoptimizer version, compiler, build type, date,
 // machine) to --json.  CPU only; portable (no Apple headers).  The GPU frame
-// cost of the same option sets is S1's GPU part (bench/f6_spike), measured
-// separately: this tool alone does not choose a cook.
+// cost of the same option sets is measured separately: this tool alone does
+// not choose a cook.
 //
 // Run it in Release and silence the builder's log line:
 //   ./build-agent-rel/meshlet_cook --runs 5 --json out.json 2>/dev/null

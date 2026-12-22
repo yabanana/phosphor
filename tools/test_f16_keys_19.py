@@ -250,7 +250,7 @@ class Registry(Env):
                 imported += [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
                 imported.append(node.module)
-        self.assertEqual(sorted(imported), ["hashlib", "json", "pathlib", "re", "sys"])
+        self.assertEqual(sorted(imported), ["hashlib", "json", "pathlib", "pfm", "re", "sys"])
 
 
 class EdgeBand(unittest.TestCase):

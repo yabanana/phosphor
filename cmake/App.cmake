@@ -96,31 +96,6 @@ list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_decals.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes_exact.metal)
 list(PREPEND PHOSPHOR_METAL_SHADERS ${CMAKE_SOURCE_DIR}/shaders/material_passes.metal)
-# Headers the shaders include (C++/MSL shared): an edit recompiles every shader.  F15: the list was hand-kept and
-# missed new headers (renderer/dfg_table.h, lobe_guide_pack.h, sheen_table.h, lobe_select.h, transmission_math.h,
-# shaders/reflection_lobe.h ...), so a header-only edit left a stale metallib.  Every header a shader can include is
-# now globbed (over-inclusion only costs rebuilds), plus the .metal sources that other shaders #include.
-# F16 (writer 44c): shaders/*.inc (forward_surface.inc, forward_plain.inc) were missing, so an edit of the overflow
-# fragment left the metallib stale while the build reported no work.
-file(GLOB_RECURSE PHOSPHOR_SHADER_HEADERS CONFIGURE_DEPENDS
-    ${CMAKE_SOURCE_DIR}/shaders/*.h
-    ${CMAKE_SOURCE_DIR}/shaders/*.inc
-    ${CMAKE_SOURCE_DIR}/src/renderer/*.h
-    ${CMAKE_SOURCE_DIR}/src/diagnostics/*.h
-    ${CMAKE_SOURCE_DIR}/src/platform/metal/*_check.h)
-list(APPEND PHOSPHOR_SHADER_HEADERS
-    ${CMAKE_SOURCE_DIR}/shaders/restir_di.metal
-    ${CMAKE_SOURCE_DIR}/shaders/light_cluster.metal
-    ${CMAKE_SOURCE_DIR}/shaders/restir_di_lobe.metal
-    ${CMAKE_SOURCE_DIR}/shaders/light_cluster_lobe.metal
-    ${CMAKE_SOURCE_DIR}/shaders/reflection_lobe.metal
-    ${CMAKE_SOURCE_DIR}/shaders/denoise_lobe.metal
-    ${CMAKE_SOURCE_DIR}/shaders/denoise.metal
-    ${CMAKE_SOURCE_DIR}/shaders/reflections.metal
-    ${CMAKE_SOURCE_DIR}/shaders/reflection_probes.metal
-    ${CMAKE_SOURCE_DIR}/shaders/reflection_composite.metal
-    ${CMAKE_SOURCE_DIR}/shaders/forward.metal
-    ${CMAKE_SOURCE_DIR}/shaders/visibility_resolve.metal)
 set(PHOSPHOR_SHADER_OUT ${CMAKE_BINARY_DIR}/shaders)
 set(PHOSPHOR_METALLIB ${PHOSPHOR_SHADER_OUT}/phosphor.metallib)
 set(PHOSPHOR_METAL_FLAGS -std=metal4.0 -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}
@@ -141,20 +116,28 @@ set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact -fmetal-math-mode=safe -DPH
 # F16 ticket 38b2: the exact-decal module takes the exact module's maths mode (it refuses to compile without it).
 set(PHOSPHOR_METAL_EXTRA_FLAGS_material_passes_exact_decals -fmetal-math-mode=safe)
 set(PHOSPHOR_AIR_FILES)
+# The same modules, in link order, with their flags: the table ShaderReloader rebuilds from.
+set(PHOSPHOR_SHADER_MODULE_ROWS "")
 foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     get_filename_component(name ${shader} NAME_WE)
     set(air ${PHOSPHOR_SHADER_OUT}/${name}.air)
     add_custom_command(
         OUTPUT ${air}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${PHOSPHOR_SHADER_OUT}
-        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -c ${shader} -o ${air}
-        DEPENDS ${shader} ${PHOSPHOR_SHADER_HEADERS}
-                ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -MMD -MF ${air}.d -MT ${air} -c ${shader} -o ${air}
+        DEPENDS ${shader} ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+        DEPFILE ${air}.d
         COMMENT "Compiling Metal shader ${name}.metal"
         VERBATIM
     )
     list(APPEND PHOSPHOR_AIR_FILES ${air})
+    set(flags "")
+    foreach(flag IN LISTS PHOSPHOR_METAL_FLAGS PHOSPHOR_METAL_EXTRA_FLAGS_${name})
+        string(APPEND flags "\"${flag}\", ")
+    endforeach()
+    string(APPEND PHOSPHOR_SHADER_MODULE_ROWS "{\"${name}\", {${flags}}},\n")
 endforeach()
+file(CONFIGURE OUTPUT ${PHOSPHOR_GENERATED_DIR}/shader_modules.inc CONTENT "${PHOSPHOR_SHADER_MODULE_ROWS}" @ONLY)
 
 add_custom_command(
     OUTPUT ${PHOSPHOR_METALLIB}
@@ -217,9 +200,9 @@ foreach(shader IN LISTS PHOSPHOR_METAL_SHADERS)
     add_custom_command(
         OUTPUT ${air}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${PHOSPHOR_SHADER_LOG_OUT}
-        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -fmetal-enable-logging -DPHOSPHOR_SHADER_LOG=1 -c ${shader} -o ${air}
-        DEPENDS ${shader} ${CMAKE_SOURCE_DIR}/shaders/shader_log.h ${PHOSPHOR_SHADER_HEADERS}
-                ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+        COMMAND ${PHOSPHOR_METAL_COMMAND} ${PHOSPHOR_METAL_FLAGS} ${PHOSPHOR_METAL_EXTRA_FLAGS_${name}} -fmetal-enable-logging -DPHOSPHOR_SHADER_LOG=1 -MMD -MF ${air}.d -MT ${air} -c ${shader} -o ${air}
+        DEPENDS ${shader} ${PHOSPHOR_VARIANTS_MSL_HEADER} phosphor_variants
+        DEPFILE ${air}.d
         COMMENT "Compiling shader-log shader ${name}.metal"
         VERBATIM
     )
@@ -316,13 +299,9 @@ if(PHOSPHOR_TRACY)
 endif()
 target_compile_options(phosphor PRIVATE ${PHOSPHOR_WARNINGS})
 add_dependencies(phosphor phosphor_shaders phosphor_probe_shaders)
-# F3.6 hot reload rebuilds the metallib with exactly these flags ('|'-joined:
-# a ';' would split the definition).
-string(REPLACE ";" "|" _phosphor_shader_flags "${PHOSPHOR_METAL_FLAGS}")
 target_compile_definitions(phosphor PRIVATE
-    "PHOSPHOR_SHADER_FLAGS=\"${_phosphor_shader_flags}\""
     "PHOSPHOR_SHADER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}/shaders\""
-    "PHOSPHOR_RENDERER_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}/src/renderer\""
+    "PHOSPHOR_SRC_DIR=\"${CMAKE_SOURCE_DIR}/src\""
 )
 if(PHOSPHOR_METAL_TOOLCHAIN_DIR)
     target_compile_definitions(phosphor PRIVATE "PHOSPHOR_METAL_TOOLCHAIN_DIR=\"${PHOSPHOR_METAL_TOOLCHAIN_DIR}\"")
@@ -352,20 +331,6 @@ add_executable(barrier_spike
 )
 target_link_libraries(barrier_spike PRIVATE metal_cpp)
 target_compile_features(barrier_spike PRIVATE cxx_std_20)
-
-# --- F4.1 timestamp spike (measurement tool, not engine code) ---
-add_executable(timestamp_spike
-    bench/timestamp_spike/timestamp_spike.cpp
-)
-target_link_libraries(timestamp_spike PRIVATE metal_cpp)
-target_compile_features(timestamp_spike PRIVATE cxx_std_20)
-
-# --- F3.2/F15 AGX linked-intersection compile stress (measurement tool, not engine code) ---
-# Concurrent compiles of compute pipelines linking rt_alpha_generic; driven by
-# tools/agx_link_stress.py (each batch in a child process).
-add_executable(agx_link_stress bench/agx_link_stress/agx_link_stress.cpp)
-target_link_libraries(agx_link_stress PRIVATE metal_cpp)
-target_compile_features(agx_link_stress PRIVATE cxx_std_20)
 
 # --- OPT-0.1 SoC characterisation suite (measurement tool, not engine code) ---
 # bench/soc: one file per benchmark group, registered with SOC_BENCH; MSL in
@@ -398,62 +363,11 @@ if(PHOSPHOR_DEBUGGABLE)
     )
 endif()
 
-# --- F5 spikes S2-S7 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F5 spike benchmarks (ids F5-Sn);
-# their MSL lives in bench/f5_spike/shaders.  See bench/f5_spike/README.md.
-file(GLOB F5_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f5_spike/*.cpp)
-add_executable(f5_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
-    ${F5_SPIKE_SOURCES})
-target_include_directories(f5_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc)
-target_link_libraries(f5_spike PRIVATE phosphor_core metal_cpp IOReport
-    "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
-target_compile_features(f5_spike PRIVATE cxx_std_20)
-target_compile_options(f5_spike PRIVATE ${PHOSPHOR_WARNINGS})
-target_compile_definitions(f5_spike PRIVATE
-    "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
-    "F5_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f5_spike/shaders\""
-    "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
-    "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f5-spike\""
-    "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
-if(PHOSPHOR_DEBUGGABLE)
-    add_custom_command(TARGET f5_spike POST_BUILD
-        COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
-                $<TARGET_FILE:f5_spike>
-        COMMENT "Signing f5_spike with get-task-allow (leaks)"
-        VERBATIM
-    )
-endif()
-
-# --- F6 spikes S3-S4 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F6 spike benchmarks (ids F6-Sn);
-# their MSL lives in bench/f6_spike/shaders, engine shaders are compiled from
-# shaders/ with their includes.  See bench/f6_spike/README.md.
-file(GLOB F6_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f6_spike/*.cpp)
-add_executable(f6_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
-    ${F6_SPIKE_SOURCES})
-target_include_directories(f6_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc)
-target_link_libraries(f6_spike PRIVATE phosphor_core metal_cpp IOReport
-    "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
-target_compile_features(f6_spike PRIVATE cxx_std_20)
-target_compile_options(f6_spike PRIVATE ${PHOSPHOR_WARNINGS})
-add_dependencies(f6_spike phosphor_shaders) # generated variant headers for the engine shaders
-target_compile_definitions(f6_spike PRIVATE
-    "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
-    "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
-    "F6_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
-    "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f6-spike\""
-    "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
-if(PHOSPHOR_DEBUGGABLE)
-    add_custom_command(TARGET f6_spike POST_BUILD
-        COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
-                $<TARGET_FILE:f6_spike>
-        COMMENT "Signing f6_spike with get-task-allow (leaks)")
-endif()
-
-# --- F9 spikes S0-S5 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F9 ray-tracing spikes (ids F9-Sn);
-# their MSL lives in bench/f9_spike/shaders (includes expanded from there,
-# src/, shaders/ and the generated directory).  See bench/f9_spike/README.md.
+# --- F9-S4 RT proxy cook (measurement tool, not engine code) ---
+# The bench/soc harness and runner with the F9-S4 benchmark, the producer of
+# assets/manifests/sponza.rtproxy.json (tools/rt_proxy_cook/README.md).  Its MSL
+# lives in bench/f9_spike/shaders and is compiled at run time.  See
+# bench/f9_spike/README.md.
 file(GLOB F9_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f9_spike/*.cpp)
 add_executable(f9_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
     ${F9_SPIKE_SOURCES})
@@ -462,12 +376,10 @@ target_link_libraries(f9_spike PRIVATE phosphor_core metal_cpp IOReport meshopti
     "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
 target_compile_features(f9_spike PRIVATE cxx_std_20)
 target_compile_options(f9_spike PRIVATE ${PHOSPHOR_WARNINGS})
-add_dependencies(f9_spike phosphor_shaders)
 target_compile_definitions(f9_spike PRIVATE
     "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
     "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
     "F9_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f9_spike/shaders\""
-    "F9_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
     "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f9-spike\""
     "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
 if(PHOSPHOR_DEBUGGABLE)
@@ -475,38 +387,6 @@ if(PHOSPHOR_DEBUGGABLE)
         COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
                 $<TARGET_FILE:f9_spike>
         COMMENT "Signing f9_spike with get-task-allow (leaks)")
-endif()
-
-# --- F16 spikes S1-S5 (measurement tool, not engine code) ---
-# The bench/soc harness and runner with the F16 transparency spikes (ids F16-Sn):
-# imageblock capacity and MLAB on the tile, raster order groups, partial render,
-# fragment-stage lighting lookups.  Their MSL lives in bench/f16_spike/shaders
-# (includes expanded from there, bench/f9_spike/shaders, src/, shaders/ and the
-# generated directory); the F9 helpers (BLAS/TLAS, CPU BVH) are linked in.
-# See bench/f16_spike/README.md.
-file(GLOB F16_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f16_spike/*.cpp)
-add_executable(f16_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
-    ${CMAKE_SOURCE_DIR}/bench/f9_spike/f9_common.cpp ${F16_SPIKE_SOURCES})
-target_include_directories(f16_spike PRIVATE ${CMAKE_SOURCE_DIR}/bench/soc ${CMAKE_SOURCE_DIR}/bench/f9_spike)
-target_link_libraries(f16_spike PRIVATE phosphor_core metal_cpp IOReport meshoptimizer
-    "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
-target_compile_features(f16_spike PRIVATE cxx_std_20)
-target_compile_options(f16_spike PRIVATE ${PHOSPHOR_WARNINGS})
-add_dependencies(f16_spike phosphor_shaders)
-target_compile_definitions(f16_spike PRIVATE
-    "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
-    "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
-    "F9_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f9_spike/shaders\""
-    "F9_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
-    "F16_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f16_spike/shaders\""
-    "F16_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
-    "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f16-spike\""
-    "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
-if(PHOSPHOR_DEBUGGABLE)
-    add_custom_command(TARGET f16_spike POST_BUILD
-        COMMAND codesign --force --sign - --entitlements ${CMAKE_SOURCE_DIR}/cmake/debuggable.entitlements
-                $<TARGET_FILE:f16_spike>
-        COMMENT "Signing f16_spike with get-task-allow (leaks)")
 endif()
 
 # Test assets are looked up relative to the working directory.

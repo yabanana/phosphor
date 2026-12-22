@@ -36,7 +36,7 @@
 #   --no-validation         skip the validation runs
 #
 # Exit status: 0 all checks passed, 1 a pixel diff / validation line / run
-# failure, 2 refused to start (another phosphor, soc_bench or graph_solver
+# failure, 2 refused to start (another phosphor or soc_bench
 # process is running: concurrent GPU/CPU load makes frame times bimodal).
 # The whole run is wrapped in `caffeinate -d` (display stays on).  Keep the
 # window visible.  Bash 3.2 compatible.
@@ -76,7 +76,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Refuse to start beside other GPU/CPU heavy processes (exact process names).
 busy=""
-for name in phosphor soc_bench graph_solver; do
+for name in phosphor soc_bench; do
     if pgrep -x "$name" >/dev/null 2>&1; then busy="$busy $name"; fi
 done
 if [[ -n "$busy" ]]; then

@@ -18,6 +18,7 @@
 #include "scene/components.h"
 #include "scene/ecs.h"
 #include "testbench/decal_validation.h"
+#include "support/decal_constant_path.h"
 
 #include <doctest/doctest.h>
 
@@ -212,16 +213,15 @@ bool sameSurfaceBits(const DecalSurface& a, const DecalSurface& b) {
 }
 
 bool sameResultBits(const DecalApplyResult& a, const DecalApplyResult& b) {
-    return sameSurfaceBits(a.surface, b.surface) && a.applied == b.applied && a.key == b.key;
+    return sameSurfaceBits(a.surface, b.surface) && a.applied == b.applied;
 }
 
-// 38b1's decalApplyConstant (src/renderer/decal_apply.h at the base of ticket 39), VERBATIM with the C++ spellings of the header's macros.
-DecalApplyResult baseLoop(const GPUDecal* rows, u32 count, DecalMaskPair mask, DecalVec3 worldPos, DecalSurface s, bool keyed) {
+// 38b1's decalApplyConstant (decal_apply.h at the base of ticket 39), VERBATIM with the C++ spellings of the header's macros.
+DecalApplyResult baseLoop(const GPUDecal* rows, u32 count, DecalMaskPair mask, DecalVec3 worldPos, DecalSurface s) {
     PHOSPHOR_FP_STRICT
     DecalApplyResult out;
     out.surface = s;
     out.applied = 0u;
-    out.key = 0u;
     const u32 n = count < DECAL_MAX ? count : DECAL_MAX;
     for (u32 word = 0u; word < DECAL_MASK_WORDS; ++word) {
         u32 bits = word == 0u ? mask.lo : mask.hi;
@@ -234,7 +234,6 @@ DecalApplyResult baseLoop(const GPUDecal* rows, u32 count, DecalMaskPair mask, D
             if (!decalInside(decalLocal(row, worldPos))) continue;
             out.surface = decalBlendRow(row, out.surface);
             ++out.applied;
-            if (keyed && row.opacity * row.baseColor[3] > 0.0f) out.key = decalKeyCombine(out.key, decalRowKey(row, i));
         }
     }
     return out;
@@ -537,7 +536,7 @@ TEST_CASE("F16 39 T5: decalBlendRowTexel with white texels is decalBlendRow bit 
 
 // ---- T6 (red): the loop ---------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("F16 39 T6: decalApply fetches per row and channel, keys on the texel alpha, and decalApplyConstant is the base loop") {
+TEST_CASE("F16 39 T6: decalApply fetches per row and channel, and decalApplyConstant is the base loop") {
     constexpr u32 kFour = DECAL_CHANNEL_BASE_COLOR | DECAL_CHANNEL_ROUGHNESS | DECAL_CHANNEL_METALLIC | DECAL_CHANNEL_OCCLUSION;
     const DecalMaskPair one{1u, 0u};
     const DecalVec3 point{0.5f, -0.25f, 0.0f};
@@ -545,13 +544,13 @@ TEST_CASE("F16 39 T6: decalApply fetches per row and channel, keys on the texel 
     g.dPdx = {0.01f, 0.0f, 0.0f};
     g.dPdy = {0.0f, 0.02f, 0.0f};
     g.grazing = 0u;
-    const auto run = [&](const GPUDecal& row, float baseAlpha, bool keyed, std::vector<RecordedCall>& calls) {
+    const auto run = [&](const GPUDecal& row, float baseAlpha, std::vector<RecordedCall>& calls) {
         const RecordingFetch fetch{&calls, baseAlpha};
-        return decalApply(&row, 1u, one, point, typedSurface(), keyed, g, 0.5f, fetch);
+        return decalApply(&row, 1u, one, point, typedSurface(), g, 0.5f, fetch);
     };
     {
         std::vector<RecordedCall> calls;
-        const DecalApplyResult r = run(typedRow(kFour, 7u, 9u), 0.5f, false, calls);
+        const DecalApplyResult r = run(typedRow(kFour, 7u, 9u), 0.5f, calls);
         REQUIRE(calls.size() == 2u);
         CHECK(calls[0].index == 7u);
         CHECK(calls[1].index == 9u);
@@ -573,21 +572,19 @@ TEST_CASE("F16 39 T6: decalApply fetches per row and channel, keys on the texel 
     }
     {
         std::vector<RecordedCall> calls;
-        (void)run(typedRow(DECAL_CHANNEL_BASE_COLOR, 7u, 9u), 0.5f, false, calls);
+        (void)run(typedRow(DECAL_CHANNEL_BASE_COLOR, 7u, 9u), 0.5f, calls);
         REQUIRE(calls.size() == 1u);
         CHECK(calls[0].index == 7u);
     }
     {
         std::vector<RecordedCall> calls;
-        (void)run(typedRow(kFour, INVALID_TEXTURE_INDEX, 9u), 0.5f, false, calls);
+        (void)run(typedRow(kFour, INVALID_TEXTURE_INDEX, 9u), 0.5f, calls);
         REQUIRE(calls.size() == 1u);
         CHECK(calls[0].index == 9u);
     }
     {
         std::vector<RecordedCall> calls;
-        CHECK(run(typedRow(kFour, 7u, 9u), 0.5f, true, calls).key != 0u);
-        const DecalApplyResult clear = run(typedRow(kFour, 7u, 9u), 0.0f, true, calls);
-        CHECK(clear.key == 0u);
+        const DecalApplyResult clear = run(typedRow(kFour, 7u, 9u), 0.0f, calls);
         CHECK(clear.applied == 1u);
         CHECK(sameSurfaceBits(clear.surface, typedSurface()));
     }
@@ -596,7 +593,6 @@ TEST_CASE("F16 39 T6: decalApply fetches per row and channel, keys on the texel 
     std::mt19937 rng = seededRng(396);
     std::uniform_real_distribution<float> unit(0.0f, 1.0f), coordinate(-1.0f, 1.0f);
     std::uniform_int_distribution<u32> word(0u, 0xFFFFFFFFu), count(0u, 70u);
-    std::uniform_int_distribution<int> coin(0, 1);
     std::size_t calls = 0;
     const CountingFetch counting{&calls};
     u32 firstDiffering = 0, secondDiffering = 0;
@@ -615,17 +611,16 @@ TEST_CASE("F16 39 T6: decalApply fetches per row and channel, keys on the texel 
             s.roughness = unit(rng);
             s.metallic = unit(rng);
             s.occlusion = unit(rng);
-            const bool keyed = coin(rng) == 1;
             DecalPositionGradients gr{};
             gr.dPdx = {coordinate(rng), coordinate(rng), coordinate(rng)};
             gr.dPdy = {coordinate(rng), coordinate(rng), coordinate(rng)};
             gr.grazing = word(rng) & 1u;
             const float mip = unit(rng) * 4.0f;
-            const DecalApplyResult expected = baseLoop(rows.data(), n, mask, p, s, keyed);
+            const DecalApplyResult expected = baseLoop(rows.data(), n, mask, p, s);
             if (pass == 0u) {
-                if (!sameResultBits(decalApply(rows.data(), n, mask, p, s, keyed, gr, mip, counting), expected)) ++firstDiffering;
+                if (!sameResultBits(decalApply(rows.data(), n, mask, p, s, gr, mip, counting), expected)) ++firstDiffering;
             } else {
-                if (!sameResultBits(decalApplyConstant(rows.data(), n, mask, p, s, keyed), expected)) ++secondDiffering;
+                if (!sameResultBits(decalApplyConstant(rows.data(), n, mask, p, s), expected)) ++secondDiffering;
             }
         }
     }
@@ -1151,7 +1146,7 @@ constexpr auto kQuadBlock = std::to_array<std::string_view>({
     "DecalTextureFetch qfetch;",
     "qfetch.table = textures;",
     "const DecalApplyResult qr = decalApply(qf.decals, qf.count, decalMaskAt(qf.tileMasks, qf.tilesX, qf.tilesY, pixel.x, pixel.y), qp,",
-    "decalFactorSurface(materials[instance.materialIndex]), false, qg, qf.mipScale, qfetch);",
+    "decalFactorSurface(materials[instance.materialIndex]), qg, qf.mipScale, qfetch);",
     "if (qr.applied != 0u) {",
     "guide.albedo[0] = qr.surface.r;",
     "guide.albedo[1] = qr.surface.g;",

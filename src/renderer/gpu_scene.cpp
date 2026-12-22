@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <stdexcept>
 
 namespace phosphor {
 
@@ -14,6 +15,9 @@ MeshHandle GpuScene::uploadMesh(
     const std::vector<glm::vec2>& uvs,
     const std::vector<u32>& indices,
     const std::vector<glm::vec4>& colors) {
+
+    if (geometrySealed_)
+        throw std::logic_error("GpuScene::uploadMesh: geometry is immutable after the scene is loaded; upload every mesh in setup()");
 
     assert(!positions.empty());
     assert(indices.size() % 3 == 0);
@@ -28,6 +32,16 @@ MeshHandle GpuScene::uploadMesh(
     const u32 meshletOffset       = static_cast<u32>(meshlets_.size());
     const u32 meshletVertexOffset = static_cast<u32>(meshletVertices_.size());
     const u32 meshletTriOffset    = static_cast<u32>(meshletTriangles_.size());
+
+    MeshletBuildResult meshletData = MeshletBuilder::build(
+        reinterpret_cast<const float*>(positions.data()),
+        vertexCount, sizeof(glm::vec3),
+        indices.data(), indices.size(), meshletOptions_);
+    if (meshletData.meshlets.size() > maxMeshletsPerMesh_) {
+        throw std::runtime_error("GpuScene::uploadMesh: the mesh cooks into " + std::to_string(meshletData.meshlets.size()) +
+                                 " meshlets and the draw path takes at most " + std::to_string(maxMeshletsPerMesh_) +
+                                 "; split it or cook larger meshlets");
+    }
 
     vertices_.reserve(vertices_.size() + vertexCount);
     // COLOR_0: the stream appears with the first coloured mesh (earlier vertices become white) and then stays parallel to vertices_.
@@ -61,11 +75,6 @@ MeshHandle GpuScene::uploadMesh(
     }
 
     indices_.insert(indices_.end(), indices.begin(), indices.end());
-
-    MeshletBuildResult meshletData = MeshletBuilder::build(
-        reinterpret_cast<const float*>(positions.data()),
-        vertexCount, sizeof(glm::vec3),
-        indices.data(), indices.size(), meshletOptions_);
 
     // Bounding sphere around the vertex centroid.
     glm::vec3 center{0.0f};
@@ -239,6 +248,7 @@ void GpuScene::clear() {
     lights_.clear();
     sampledLights_.clear();
     ++geometryVersion_;
+    geometrySealed_ = false;
 }
 
 } // namespace phosphor

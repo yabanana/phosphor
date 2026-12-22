@@ -662,7 +662,7 @@ void DecalValidation::createDecals(ECS& ecs) {
             component.ormTexIndex = ormTexture_;
         }
         if (spec_.decalNormalMap) component.normalTexIndex = normalTexture_; // F16 ticket 40
-        if (attachTarget_ != INVALID_ENTITY) attachDecal(component, ecs, attachTarget_); // F16 ticket 41
+        if (attachTarget_ != INVALID_ENTITY) component.attachedTo = ecs.ref(attachTarget_);
         ecs.addComponent(e, DecalComponent(component));
         decals_.push_back(e);
     }
@@ -779,7 +779,7 @@ void DecalValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures)
             geometry_.push_back(panel);
             attachTarget_ = panel;
             if (spec_.panelHierarchy)
-                ecs.addComponent(panel, HierarchyComponent{post_});
+                ecs.addComponent(panel, HierarchyComponent{ecs.ref(post_)});
             else
                 ecs.addComponent(panel, MotionComponent{glm::vec3(0.0f, 0.3f, 0.0f), 0.2f, 0.0f, 0.0f, 40u});
             if (spec_.reuseAtUpdate >= 0) reuseMesh_ = upload(ProceduralMeshes::generatePlane(0.5f, 0.5f, 1, 1));

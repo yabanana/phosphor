@@ -40,9 +40,9 @@ In `GPULobeGuide`, 0 means "no attenuation" or "thin-walled" only when the mater
 - C++ and MSL give the same bits: integer operations only, because a GPU float comparison may flush subnormal inputs.
 
 ## Solution
-Add beside `lobeHalfBits` one function, `lobeHalfBitsPositive(v)`: with x the bits of v, return 0x0400 (the value 2^-14) when x is not 0 and x < 0x38800000, else `lobeHalfBits(v)`. A negative value has the sign bit set, so the test excludes it. Use it for the high half of `transmissionThickness` and of `attenuationBDistance`.
+Add beside `lobeHalfBits` one function, `lobeHalfBitsPositive(v)`: with x the bits of v, return the binary16 subnormal `uint(v * 2^24) + 1` when x is not 0 and x < 0x38800000, else `lobeHalfBits(v)`. The result is at most 0x0400 and within 2^-24 of v, so a thickness hint keeps its magnitude as a path length. A negative value has the sign bit set, so the test excludes it. Use it for the high half of `transmissionThickness` and of `attenuationBDistance`.
 
-Rejected: binary16 subnormals for every field. It changes the format of every half field to fix two. Rejected: `max(v, 2^-14)`. It turns the legitimate 0 into a volume.
+Rejected: binary16 subnormals for every field. It changes the format of every half field to fix two. Rejected: clamping to 2^-14. It grows the path length of the absorption. Rejected: `max(v, 2^-14)`. It turns the legitimate 0 into a volume.
 
 ## Removable
 Nothing. One function is added.
@@ -59,8 +59,8 @@ Nothing. One function is added.
 ## Steps
 ### Step 1 — Keep positive lengths positive
 - **Do:** add the test, then the function and its two uses. Say in the format comment of the header which two fields use it.
-- **Red:** `rf.49.positive_lengths`: distance 5e-5 and thickness 1e-6 decode to 0, expected 2^-14.
-- **Green:** both decode to 2^-14. The same test checks that 0, 2^-14, 0.02 and +inf round-trip as before in both fields, and that 1e-6 in `transmissionFactor` and in `subsurfaceRadius` still packs to 0.
+- **Red:** `rf.49.positive_lengths`: distance 5e-5 and thickness 1e-6 decode to 0, expected within 2^-24 of the input.
+- **Green:** both decode above 0 and within 2^-24 of the input. The same test checks that 0, 2^-14, 1.5 * 2^-14, 0.02 and +inf round-trip as before in both fields, and that 1e-6 in `transmissionFactor`, `attenuationColor[2]` and `subsurfaceRadius` still packs to 0.
 - **Stop if:** an existing guide test fails: a reader depends on the flush.
 
 ## Verification

@@ -10,332 +10,9 @@
 
 namespace phosphor {
 
-// ---------------------------------------------------------------------------
-// LaunchOptions -- command-line switches of the app.
-//
-//   --bench N          start on test bench N (1-based, like the hotkeys)
-//   --frames N         benchmark mode: measure N frames, print a summary, exit;
-//                      keyboard and mouse input is ignored (reproducible runs)
-//   --warmup N         frames skipped before measuring (default 120)
-//   --no-vsync         disable display sync (uncapped frame rate)
-//   --no-ui            do not draw the ImGui overlay
-//   --fixed-timestep   advance the simulation by 1/60 s per frame regardless
-//                      of real time (deterministic captures)
-//   --switch-every N   switch to the next test bench every N frames, through
-//                      the same path as the 1-8 hotkeys (switching tests)
-//   --switch-sequence A,B,..  with --switch-every: visit these benches (1-based, like
-//                      --bench) in order and cyclically instead of the next bench; the first
-//                      must be --bench (F16 6.14a.d12: 2,4 = declared <-> routed scene)
-//   --resize-every N   resize the window every N frames, alternating between
-//                      two sizes (tests the render graph recompilation)
-//   --simulate-pressure  inject a memory-pressure warning at frame 10 and a
-//                      critical notification at frame 20 (F1.5 tests)
-//   --memory-stress N  create/destroy N GPU resources, check that device
-//                      memory does not grow, exit (F1.6); exit code 1 on failure
-//   --transient-test   aliasing self-test of the transient heap, exit (F1.1)
-//   --debug-graph-transients  add a synthetic chain of compute/raster passes on
-//                      transient resources (F2.2) whose result is read back and
-//                      checked exactly on the CPU; prints a GRAPH-TRANSIENTS line
-//                      and exits with code 1 on any mismatch or if nothing was
-//                      aliased.  The drawable is untouched.
-//   --inject-input     push synthetic key/mouse events every frame (tests
-//                      that benchmark mode is immune to user input)
-//   --capture FILE     write a frame to FILE (PNG): the last measured frame in
-//                      benchmark mode, otherwise the first frame
-//   --report FILE      write the benchmark summary to FILE (JSON)
-//   --dump-graph FILE  write the frame's render graph (Graphviz dot, with the
-//                      estimated DRAM bytes per resource) whenever it is compiled
-//   --debug-split-encoding  encode the forward pass on several threads, in
-//                      render passes suspended/resumed across command buffers (F2.5)
-//   --debug-async-compute   add a synthetic compute pass on the second queue,
-//                      synchronised with events (F2.6)
-//   --pipeline-archive FILE  MTL4Archive to look pipelines up in (F3.4); by
-//                      default shaders/phosphor-archive.metallib next to the
-//                      shader library, if it exists
-//   --no-pipeline-archive    ignore any archive: every pipeline is compiled
-//   --debug-shader-log DEBUG (F16-B0): load shaders/phosphor-shader-log.metallib (build
-//                      target phosphor_shader_log_shaders: the same shaders with MSL
-//                      logging), attach a log state to every frame command buffer and
-//                      print each shader log message as "[shader] ..."; implies
-//                      --no-pipeline-archive
-//   --harvest-pipelines FILE  record every pipeline descriptor the app creates
-//                      (plus the whole variant table) into FILE (.mtl4-json)
-//   --pipeline-sync    compile requested pipelines on the render thread
-//                      (negative control for the async path, F3.1/F3.2)
-//   --compile-qos Q    QoS of the compile threads: utility (default) or
-//                      interactive (negative control, F3.1)
-//   --pipeline-salt N  add a salt constant to every specialized variant so
-//                      the OS shader cache cannot serve it (cold compiles)
-//   --frame-trace FILE write per-frame times and bench-switch phases (CSV)
-//   --debug-pipeline-fallback  the forward pass never requests its
-//                      specialised variants and draws with the generic
-//                      pipeline, the fallback a new variant uses while it
-//                      compiles (F3.2/F3.3 check: same pixels as before F3)
-//   --debug-material-module exact|fast|exact-all  DEBUG: exact (default) = scenes with
-//                      material features use the exact-maths resolve module;
-//                      fast = they keep the base fast-maths kernels (A/B of the
-//                      module's cost inside one binary; needs --pipeline-sync);
-//                      exact-all = TEST: scenes without material features use
-//                      the exact module too (layer-equal comparisons, F15.4)
-//   --debug-pipeline-xpc-fail N  the first N pipeline compile attempts of
-//                      the run fail with a synthetic "interrupted connection"
-//                      error (XPC_ERROR_CONNECTION_INTERRUPTED), injected
-//                      before the real compile call: N up to 3 is absorbed
-//                      by the bounded retry, a larger N must fail (control)
-//   --debug-pipeline-delay N  TEST (F16 R7): the pipelines whose function
-//                      constant 28 (TRANSPARENT_LIST_BITS) carries
-//                      TRANSPARENCY_BLEND (the overflow-skip twins, the lit
-//                      pair, the transparent kernels) publish their results
-//                      N frames late; waits (scene loads) are exempt.  Host
-//                      only and deterministic: a compile latency of N frames
-//                      for the BLEND gate rigs (0 = off)
-//   --debug-pipeline-delay-scope blend|union  TEST (F16.46, WP UNION): which
-//                      pipelines --debug-pipeline-delay N delays: blend (the
-//                      default, above) or union -- the union-keyed pipelines
-//                      that are not BLEND forms (a material-feature, texture-
-//                      transform or vertex-colour constant: the feature-union
-//                      owners' pipelines), so a held delta that moves the
-//                      union waits on the owners' term alone.  Needs
-//                      --debug-pipeline-delay N
-//   --debug-blend-gate-lag N  TEST (F16 R7 residual review 1): the BLEND gate
-//                      stays closed for the first N syncs of every held
-//                      episode while the routed half decides alone (the state
-//                      "BLEND gate closed, routed half open"); the run prints
-//                      BLEND-GATE-LAG (0 = off)
-//   --debug-route-depth-unheld  TEST (F16 R7, ras-volume-toggle@deferral):
-//                      the routed hold does not wait for the opaque depth
-//                      copy's pipeline and a held routed volume does not
-//                      prewarm it -- the order before R7: a routed volume
-//                      applies once the routed gate opens, its first frame
-//                      requests the copy and R20's deferral (the volume's
-//                      draw skipped, transparency.deferred_draws) covers the
-//                      compile.  The product never reaches that deferral
-//                      (the hold replaces it); this keeps it testable
-//   --debug-mode N     start in debug view N (0 lit, 1 normals, 2 base colour;
-//                      the F1-F3 keys, for benchmark/capture runs)
-//   --force-variant N  the forward pass always draws with variant N of the
-//                      generated table, even if it does not match the scene
-//                      (tools/variant_check.sh: pixel check of every variant)
-//   --debug-flexible-pipelines  render pipelines stay on their Metal 4
-//                      flexible fallback (never the final object): measures
-//                      what the flexible path changes (F3.2)
-//   --debug-compile-storm  F3.1 spike: after 60 measured frames request every
-//                      forward variant at once (with --pipeline-salt: real
-//                      compiles) while the frames keep being measured
-//   --shader-dir DIR   Debug: watch DIR's .metal files and hot-reload the
-//                      pipelines when they change (F3.6)
-//   --debug-hot-reload FILE  Debug self-test: after a few frames swap in the
-//                      pipelines of the probe library FILE (.metallib) through
-//                      the hot-reload path, then check the drawable exactly
-//   --no-gpu-timing    F4.1: no GPU timestamps (profiling off: no counter
-//                      heap, no timestamp commands)
-//   --gpu-timing-unfused  F4.1 attribution: compile the graph without raster
-//                      pass fusion, so every pass gets its own GPU time (costs
-//                      the extra attachment store/load; declared in the report)
-//   --gpu-timing-serial  F4.1: wait for each frame's GPU work before the next
-//                      one (no overlap between frames: per-pass times without
-//                      the neighbouring frame's work; use with --no-vsync)
-//   --debug-gpu-cost N add a compute pass of known cost (N iterations of an
-//                      LCG per thread; negative control of the pass timings)
-//   --gpu-capture      F4.3: insert the Metal capture layer (F12 captures the
-//                      next frame into a .gputrace document)
-//   --gpu-capture-frame N  capture presented frame N (0-based; implies --gpu-capture)
-//   --gpu-capture-over MS  capture the frame after one whose GPU time (sum of
-//                      the timed passes) exceeds MS (implies --gpu-capture)
-//   --gpu-capture-dir DIR  where .gputrace documents go (default: captures)
-//   --gpu-capture-max K    at most K captures per run (default 1)
-//   --overlay MODE     F4.7 debug overlay: none, overdraw, lights, tilecost,
-//                      timings
-//   --graph-scenario N OPT-1: the frame graph is graph scenario N
-//                      (rendergraph/scenario.h: 0 deferred, 1 forward-plus,
-//                      2 post-chain, 3 async-compute) of synthetic passes
-//                      instead of the test bench's forward pass
-//   --graph-scenario-size WxH  internal resolution of the scenario (2560x1440)
-//   --graph-scenario-work F    scale of the scenario's ALU work and triangles
-//   --graph-scenario-wide      RGBA16Float intermediates become RGBA32Float
-//                      (2x bytes, same work: bandwidth control)
-//   --graph-scenario-no-async  scenario 3's eligible passes stay on the
-//                      graphics queue
-//   --graph-scenario-views N   N independent copies of the scenario (split
-//                      screen) composited by the present pass (1..6)
-//   --graph-remat LIST comma-separated scenario signals recomputed by their
-//                      consumers instead of stored (OPT-1.2)
-//   --graph-remat-cost N  ALU steps a consumer spends per recomputed signal
-//                      (default 16; break-even sweeps)
-//   --graph-order LIST comma-separated pass names: the execution order the
-//                      graph compiler must use (OPT-1 spike; validated)
-//   --graph-no-alias   every transient gets its own memory (no aliasing:
-//                      no aliasing barriers; OPT-1 spike)
-//   --graph-opt MODE   OPT-1 graph compilation: off (the compiler of the end
-//                      of F4: greedy aliasing, conservative barriers), greedy
-//                      (OPT-1 heuristics without a plan: interval-colouring
-//                      aliasing, minimal barriers), plan (the offline plan of
-//                      the graph's family when its key matches, else greedy)
-//   --graph-plan FILE  plans file (default: shaders/graph-plans.json next to
-//                      the shader library)
-//   --gpu-driven off|on  F5.3 how the scene's draws are submitted: off = the
-//                      CPU encodes one draw per (cull class, mesh) bucket; on =
-//                      GPU culling writes the indirect command buffer (default
-//                      on; both draw the same image)
-//   --instances N      bench 8: number of instances (default 1,000,000)
-//   --scene-meshes K   bench 8: number of distinct meshes (1..1024, default 8)
-//   --dynamic-cpu PCT  bench 8: percentage of the instances whose transform
-//                      the CPU changes every frame (0..100, default 1)
-//   --churn N          bench 8: N leaf instances destroyed and N created per frame
-//   --scene-blend N    bench 8: every N-th library material is BLEND (alpha 0.5; 0 = none, the default; F16 closure, OIT5)
-//   --scene-burst N    bench 8: N extra leaf instances created once and kept (0 = none; F16 closure, OIT5 fifth review)
-//   --scene-burst-at F bench 8: the burst happens on bench update F (0-based, one per iteration; default 0)
-//   --scene-burst-count C / --scene-burst-every E  bench 8: C bursts, E updates apart (default 1; E >= 1 when C > 1)
-//   --scene-burst-mesh K  bench 8: burst k's roots all use mesh (K + k) % meshes (default: random meshes)
-//   --scene-burst-material own|none|random  bench 8: burst roots with an own material always / never / ~1 % (default)
-//   --scene-burst-motion      bench 8: burst roots carry a MotionComponent (moving roots: a structure change per burst)
-//   --scene-static-hierarchy  bench 8: the satellites hang off static roots (no motion parent; F16 closure, OIT5 sixth review)
-//   --scene-static-touch      bench 8: with --scene-static-hierarchy, every static parent moves once, on update 0
-//   --cull-distance D  F5.5: instances farther than D from the camera are
-//                      culled (0 = off)
-//   --cull-min-pixels P  F5.5: instances whose projected size is below P
-//                      pixels are culled (0 = off)
-//   --debug-gpu-scene N  F5 self-check: every N frames the GPU scene is read
-//                      back and compared exactly with the CPU model (prints a
-//                      GPU-SCENE line, exit code 1 on mismatch; 0 = off)
-//   --debug-drop-drawable N  F16 closure (OIT5, third review): before every N-th produced frame one loop iteration treats
-//                      its beginFrame as unacquired (no drawable: the iteration's syncs never reach the GPU), debug only
-//   --debug-gpu-scene-corrupt KIND  negative control of the check above:
-//                      delta, plane, command or touch (one deliberate
-//                      corruption that the check must report)
-//   --debug-lobe-guide N  F15.1 self-check: every N frames the per-pixel lobe
-//                      guide and the DI surfaces are read back and the guide is
-//                      compared bit for bit with the CPU reconstruction (prints
-//                      a LOBE-GUIDE line, exit code 1 on FAIL; 0 = off; needs
-//                      the visibility + mesh path with direct-lighting passes)
-//   --debug-lobe-guide-corrupt  negative control of the check above
-//   --debug-lobe-guide-no-rog  overflow receivers without the raster order group on the guide (negative control of the coplanar fixture)
-//   --debug-lobe-guide-delay  bounded per-fragment delay before the guide write (lets overlapping fragments finish out of order)
-//   --debug-lobe-guide-dump FILE  raw guide bytes of the last checked frame
-//   --debug-transmittance-dedup on|off  F15.1 (ticket 14): off removes the
-//                      per-primitive duplicate filter of the shadow-ray
-//                      transmittance accumulation (negative control; needs
-//                      --rt on; default on)
-//   --debug-transmittance-inject  F15.1 (ticket 14): every transmissive
-//                      triangle accumulates twice (spike control of the
-//                      duplicate filter; needs --rt on)
-//   --geometry-path indexed|mesh  F6.3: the scene is drawn with indexed draws
-//                      (the F5 reference, default) or with object + mesh
-//                      shaders over meshlets (needs --gpu-driven on)
-//   --meshlet-cull off|frustum|two-phase  F6.2/F6.5 (mesh path): no meshlet
-//                      culling, conservative frustum + normal cone, or both
-//                      plus two-phase Hi-Z occlusion (default two-phase)
-//   --hiz-path compute|sampler|auto  F6.4 pyramid build: compute (Apple9,
-//                      always available), sampler min reduction (Apple10
-//                      only; refused when the effective family lacks it), auto
-//                      = the backend chosen by spike S3 for the effective family
-//   --force-family apple9  F6: restrict the EFFECTIVE GPU capabilities to
-//                      Apple9 (Apple10 specialisations off, fallbacks used);
-//                      the physical device, its memory and budget are
-//                      unchanged and reported as such (not an M3 emulation)
-//   --debug-meshlets N F6.7 self-check: every N frames the meshlet lists,
-//                      decisions, counters and pyramids are read back and
-//                      checked against the CPU references (MESHLETS line,
-//                      exit code 1 on mismatch; 0 = off)
-//   --debug-meshlets-corrupt KIND  negative control of the check above: id,
-//                      depth or count (one deliberate corruption that the check
-//                      must report)
-//   --debug-view MODE  F6.7 mesh-path views: none, meshlets (colour per
-//                      meshlet), cull (colour per decision: phase A, recovered
-//                      in B, rejected by cone/occlusion), hiz (pyramid level
-//                      overlay; --debug-hiz-level L, default 3)
-//   --meshlet-builder standard|spatial, --meshlet-max-vertices N,
-//   --meshlet-max-triangles N  F6.1 cook options (default standard 64/124)
-//   --resolution WxH   drawable size in pixels (the window is sized for it;
-//                      the F6 gate preset is 1920x1080)
-//   --culling-script   bench 7: the F6 scripted Culling Viz (dense
-//                      buildings, fly-through camera, disappearing occluder,
-//                      camera cut, fast object, spawn/delete/reuse)
-//   --meshlet-min-pixels P  F6.2 APPROXIMATE: meshlets whose projected bound
-//                      covers less than P x P pixels are culled (0 = off,
-//                      never in the exact/gate preset)
-//   --meshlet-triangle-cull on|off  F6.3 option: the mesh shader also drops
-//                      back/front-facing triangles and compacts the rest
-//                      (default off: measured slower on M5 Max)
-//   --specular-ms on|off  F15 closure (ADR-0007): Kulla-Conty multiple-scattering energy compensation of the GGX
-//                      specular lobes (lights, sun, DI/ReSTIR/clustered, environment, GI-fed ambient); default ON (owner
-//                      decision 2026-11-15, a declared deviation from glTF Appendix B); off = the Appendix B model of
-//                      ADR-0006, bit-identical to the tree before the option existed
-//   --thin-gi-back on|off  F15.1 (ticket 19): thin-walled subsurface pixels read the DDGI probe
-//                      irradiance at -N for the transmitted GI term (default on; off = the
-//                      pixel's own GI irradiance at N stands for it: the control)
-//   F16 (ticket 03: parsing, refusals and report fields only; the behaviour behind each name is its first user's ticket):
-//   --transparency on|off  the F16 transparency module and the particles of the visibility path (default on; off = F15; decals keep their own --decals state)
-//   --transmission rt|probes|raster|auto  transport of transmissive materials (default auto: rt with RT active, else probes;
-//                      rt needs --rt on, probes is refused with --rt on, raster needs --transparency on, --render-path visibility
-//                      and no --lighting-denoise metalfx)
-//   --particles on|off  emitters (default on; neither simulated nor drawn with --transparency off)
-//   --particle-capacity N  pool size, 1 ... 1048576 (default 65536; refused with --particles off)
-//   --particle-sort on|off  depth ordering of particles (default on; refused with --particles off)
-//   --decals on|off    decal rows and guides (default on; inactive with --tile-resolve or --adaptive-shading, reported)
-//   --oit-debug rows|overflow  OIT debug view (needs --render-path visibility, refused with --transparency off)
-//   --debug-oit-order forward|reversed|shuffle:N  creation order of the transparency bench's blended instances (N = 1 ... 2^32-1
-//                      is the Fisher-Yates seed; needs a --material-scenario of the transparency bench)
-//   --debug-oit-skew N  N dummy iterations in the transparent fragment shader, 1 ... 100000 (visibility path, transparency on)
-//   --debug-oit-burst  replaces the unlit transparent pipeline by the 16-float4-varying burst pipeline (visibility path, transparency on)
-//   --debug-imageblock N  explicit imageblock bytes, 4 ... 128, multiple of 4 (needs --render-path visibility and --frames)
-//   --export-fog DIR   export the fog volume of the run (needs --fog on and --frames)
-//   --debug-transparency-corrupt unsorted|overflow-opaque|sun|visibility|gi-normal|fog-opaque-depth|caster-opaque|tlas-opaque|
-//                      cull-mirrored|lag|reactive-off|reactive-limit-1|always-present|blend-gate-off|tt-gradient|lag-no-reset|
-//                      footprint-lit|stack-raster|no-full-twins|drawn-held|held-unroute|rebuild-unroute|union-unwaited  negative controls of the transparency checks (visibility path,
-//                      transparency on; each value has its own prerequisite)
-//   --debug-transparency-indexed  draw transparent instances through the every-frame ICB instead of the meshlet draw
-//   --debug-meshlets-corrupt tcount  (existing option, F16 value) transparent list capacity forced to 0
-//   --debug-meshlets-corrupt ocount  (existing option, F16 closure value) transparent order ICB of one command on a forced-overflow frame
-//   --debug-particles N  particle self-check every N frames (needs --frames and --fixed-timestep, particles and transparency on)
-//   --debug-particles-corrupt order|seed|drop|skip-group|reseed  negative controls of the particle checks
-//   --debug-particles-dump DIR  pool export at every check frame (needs --debug-particles N)
-//   --debug-decals N   decal mask readback self-check every N frames (needs --decals on)
-//   --debug-decals-corrupt mask|after-guides|no-overflow|quad-derivatives|normal-lerp|emission-guide|order|attach|stale
-//   --debug-opaque-pyramid  force the opaque colour pyramid pass (visibility path, transparency on, no --lighting-denoise metalfx)
-//   --debug-opaque-pyramid-corrupt box  2x2 box filter instead of {1,3,3,1}/8
-//   --debug-opaque-depth N  force the opaque depth copy and self-check it every N frames (visibility path, transparency on)
-//   --debug-opaque-depth-corrupt meshlet-depth  the copy reads the depth before the receiver prepass (needs --debug-opaque-depth N)
-//   --capture-linear-level N  mip level of --capture-linear-signal opaque-pyramid
-//   --debug-transmission-route on|off  off forces routeAll false (needs --transmission raster)
-//   --capture-linear-signal also takes opaque, opaque-pyramid, opaque-depth, guide-albedo, guide-normal, guide-material,
-//                      guide-emission and resolve-normal (ids 13-20)
-//   --meshlet-object off  spike S2: mesh-only pipeline without object stage
-//                      (needs --meshlet-cull off; a measurement variant)
-//   --history-reset-every N  F6.5: invalidate the Hi-Z history every N
-//                      frames (camera-cut path; 0 = only on real cuts)
-//
-//   --rt off|on        F9 BLAS/TLAS infrastructure (default off)
-//   --subsurface-mode diffusion|rt-walk  F15.1 (ticket 17/18): the volumetric-subsurface technique: the screen-space Burley diffusion
-//                      (default) or the optional ray-traced random walk (needs --rt on; otherwise the diffusion serves, logged)
-//   --subsurface-samples N  walks per pixel and frame of rt-walk (default 16)
-//   --subsurface-accumulate on|off  temporal accumulation (reprojection, depth / material rejection) + 9x9 edge-aware prefilter of the walk (default on)
-//   --subsurface-history N  bound of the accumulated history length (default 64)
-//   --subsurface-steps N    hard bound of the events of one walk (default 512)
-//   --subsurface-walk-shadows on|off  occlude the lights at the exits of the walk by a shadow ray (default: on with --shadows other than off)
-//   --debug-subsurface-walk-lights off  negative control: the walk lights nothing
-//   --debug-subsurface-di-diffuse keep  negative control: DI keeps the diffuse of walk pixels (double counted)
-//   --rt-tlas-rebuild-every N  periodic TLAS rebuild, 0 = structural changes only
-//   --rt-proxy off|manifest    RT geometry source (default full geometry)
-//   --rt-proxy-manifest PATH   explicit measured manifest (needs manifest mode)
-//   --material-overrides FILE  F15.1: name-keyed phosphor-material-overrides JSON applied over the loaded glTF
-//                      (needs --bench 4 and --scene FILE; unknown names or invalid values abort the load)
-//   --terrain-textures DIR  F15.4: the unpacked CC0 terrain sets (tools/fetch_terrain_materials.py) for a terrain --material-scenario
-//   --debug-view rt    RT primary-hit diagnostic, also on the indexed path
-//   --debug-rt N       CPU reference comparison every N frames (0 = disabled)
-//   --debug-rt-deform  deform mesh 0 for BLAS lifecycle diagnostics; requires
-//                      --rt on --debug-rt N>0 --debug-view rt --rt-proxy off
-//   --debug-rt-corrupt transform|mask|blas  negative control (needs --debug-rt N>0)
-//   --debug-rt-proxy-transition mask|emissive|reassign|full-upload
-//                      diagnostic material transition on a measured proxy;
-//                      requires RT, manifest proxies, checks, and no bench switching
-//   --rt-probe primary|shadow|ao|diffuse    per-ray traversal measurement
-//                      RT settings require --rt on; synthetic graph scenarios,
-//                      memory-stress and transient-only tests cannot use RT.
-//
-// Arguments not starting with "--" are ignored: macOS may add its own
+// The command-line switches of the app are the members of LaunchOptions; each option is a row of the table in
+// launch_options.cpp, which `--help` prints.  Arguments not starting with "--" are ignored: macOS may add its own
 // (e.g. -NSDocumentRevisionsDebugMode when launched from Xcode).
-// ---------------------------------------------------------------------------
 
 /// F5.3 submission of the scene's draws (--gpu-driven).
 enum class GpuDrivenMode : u8 { Off, On };
@@ -670,7 +347,6 @@ struct LaunchOptions {
     bool         thinGiBack = true; // --thin-gi-back on|off (F15.1 ticket 19)
 
     // F16 options (ticket 03) begin
-    // Parsing and refusals only (launch_options_f16.cpp); the behaviour behind each field belongs to its first user's ticket.
     bool                  transparency = true;                          // --transparency on|off
     TransmissionTransport transmission = TransmissionTransport::Auto;   // --transmission rt|probes|raster|auto
     bool                  particles = true;                             // --particles on|off
@@ -708,6 +384,9 @@ struct LaunchOptions {
 bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                         LaunchOptions& out, std::string& error);
 
+/// Every option with its value and description, as `--help` prints it.
+[[nodiscard]] std::string launchOptionsHelp();
+
 /// F16 (ticket 03, consumed by 24): `--transmission auto` is the RT transport with RT active and the probe transport otherwise;
 /// an explicit request stands.  `rtActive` is whether the acceleration structures serve this frame, not the `--rt` option.
 [[nodiscard]] inline TransmissionTransport effectiveTransmission(TransmissionTransport requested, bool rtActive) {
@@ -723,15 +402,19 @@ inline bool reflectionPathsSeeEmitters(const LaunchOptions& o) {
            (o.reflections == ReflectionMode::Probes && o.reflectionCaptureProbe);
 }
 
+/// Whether the direct-lighting passes exist, and with them their guides.
+[[nodiscard]] inline bool needsDirectLightingPasses(const LaunchOptions& o) {
+    return o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off || o.reflections != ReflectionMode::Off ||
+           o.ao != AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Off || o.fog;
+}
+
 /// F16.43 decision C (G43b): the lighting configuration whose opaque alpha tests sample with the explicit derivative footprint
 /// (MeshRenderer::Options::lightingReceivers: visibility_alpha_lit_*): any lighting receiver (shadows, non-legacy direct lighting, GI,
 /// reflections, AO, the lighting denoiser, atmosphere, fog or clouds).  Under legacy lighting the opaque alpha test keeps the implicit
 /// LOD with bias(mipBias) (the F7/F8 forward-reference contract).  The transparency word's TRANSPARENCY_PARAM_EXPLICIT_FOOTPRINT is
 /// the same predicate.
 [[nodiscard]] inline bool opaqueLightingReceivers(const LaunchOptions& o) {
-    return o.shadows != ShadowMode::Off || o.directLighting != DirectLightingMode::Legacy || o.gi != GiMode::Off ||
-           o.reflections != ReflectionMode::Off || o.ao != AoMode::Off || o.lightingDenoise != LightingDenoiseMode::Off || o.atmosphere ||
-           o.fog || o.clouds;
+    return needsDirectLightingPasses(o) || o.shadows != ShadowMode::Off || o.atmosphere || o.clouds;
 }
 
 /// Whether the F13 custom denoiser filters the GI signal (see ddgiDenoise).

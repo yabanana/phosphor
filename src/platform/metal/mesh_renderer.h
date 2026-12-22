@@ -163,7 +163,6 @@ public:
     [[nodiscard]] u32 meshletCount() const { return meshletCount_; }
     [[nodiscard]] bool ready() const;
     [[nodiscard]] bool usingFallbackPipeline() const { return usingFallback_; }
-    void setDebugView(MeshletDebugView view) { options_.debugView = view; }
     /// Self-check: this frame copies the history pyramid phase A tests
     /// against (at frame start), and at the end the final depth, the current
     /// pyramid (phase B's) and the new history (Hi-Z final's).

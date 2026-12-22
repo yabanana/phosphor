@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 ALLOWLIST_FILE = HERE/'testdata'/'metal_log_allowlist.txt'
 PROJECT_DIRS = ('src', 'tests', 'tools', 'bench', 'shaders')
-DEFAULT_PROCS = ('phosphor', 'phosphor_tests', 'soc_bench', 'agx_link_stress')
+DEFAULT_PROCS = ('phosphor', 'phosphor_tests', 'soc_bench')
 DEFAULT_REPORTS_DIR = Path('~/Library/Logs/DiagnosticReports').expanduser()
 CRASH_SLACK_SECONDS = 5  # a crash report is written shortly AFTER the process ended
 

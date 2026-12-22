@@ -278,9 +278,9 @@ bool hostOk(const std::string& litCode, const std::string& lane, const std::stri
         countOf(lane, "transparency_->requestLit(false,store_->pipelineFeatureUnion());") != 1 ||
         countOf(lane, "transparency_->prewarmLit(targetUnion,transparentGateBits(list));") != 1 || // F16 R7 residual: the target union (held deltas)
         countOf(lane, "constu32targetUnion=transparentTargetUnion(list,store_->pipelineFeatureUnion());") != 1 || // R7 residual review 1
-        // F16.46 (WP UNION) review round 3 (LIT): the pass term reads passGateReady (final, failed or usable; the frame keeps passReady).
-        countOf(lane, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());r.pass=transparency_->passGateReady();"
-                      "r.lit=transparency_->litReadyFor(featureUnion,bits);") != 1)
+        // The gate's lit term is keyed with the target union too.
+        countOf(lane, "in.targetUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());") != 1 ||
+        countOf(lane, "caseRoutedGateTerm::Lit:returntransparency_->litReadyFor(featureUnion,listBits);") != 1)
         return false;
     return countOf(rawCache, "if (f.size() > 3 && f.compare(f.size() - 3, 3, \"_vc\") == 0) f.resize(f.size() - 3);") == 1 &&
            countOf(rawCache, "\"transparency_lit_fs\"") == 1;
@@ -526,8 +526,8 @@ TEST_CASE("F16 14b P6: the host hands the pipeline union to the lit pair and to 
     CHECK_FALSE(hostOk(lit, damage(lane, "transparency_->requestLit(false,store_->pipelineFeatureUnion());",
                                    "transparency_->requestLit(false,store_->featureUnion());"),
                        cache));
-    CHECK_FALSE(hostOk(lit, damage(lane, "constu32featureUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());",
-                                   "constu32featureUnion=transparentTargetUnion(facts,store_->featureUnion());"),
+    CHECK_FALSE(hostOk(lit, damage(lane, "in.targetUnion=transparentTargetUnion(facts,store_->pipelineFeatureUnion());",
+                                   "in.targetUnion=transparentTargetUnion(facts,store_->featureUnion());"),
                        cache));
     CHECK_FALSE(hostOk(lit, lane, damage(cache, "f.compare(f.size() - 3, 3, \"_vc\") == 0", "f.compare(f.size() - 3, 3, \"_xx\") == 0")));
 }

@@ -8,10 +8,10 @@
 namespace phosphor {
 
 // ---------------------------------------------------------------------------
-// FileWatcher -- polling change detector for a directory (F3.6 hot reload).
+// FileWatcher -- polling change detector for a directory tree (F3.6 hot reload).
 //
-// Portable (std::filesystem): each poll() stats the regular files directly in
-// `directory` whose extension is in `extensions` (e.g. {".metal", ".h"}) and
+// Portable (std::filesystem): each poll() stats the regular files under
+// `directory`, subdirectories included, whose extension is in `extensions` (e.g. {".metal", ".h"}) and
 // compares size + mtime with the previous poll.  The first poll() records the
 // baseline and reports no change.  Added and removed files count as changes.
 // It is meant to run on a utility thread (a handful of stat calls), never in

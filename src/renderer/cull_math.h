@@ -14,7 +14,12 @@
 // Gershgorin bounds it by max_i (G_ii + sum_{j != i} |G_ij|): exact (the
 // longest column) when the columns are orthogonal (rotation x scale), never
 // below sigma_max otherwise.  The result is inflated by 2^-16 against the
-// rounding of the float evaluation.
+// rounding of the float evaluation.  That inflation is relative to the radius,
+// while the rounding of the centre (and of the raster path's vertices) is
+// relative to the coordinates, so the radius also grows by CULL_ROUNDING times
+// the sum of the absolute values of the terms of model * (c, 1).  The coefficient
+// is empirical, and the rounding of the camera translation (below 1e-3 px) is not
+// covered.
 //
 // cullSphere() tests, in this order and each only when its CULL_FLAG_* is set:
 //   1 CULL_REASON_FRUSTUM : any of the 5 planes (left, right, bottom, top,
@@ -93,6 +98,10 @@ PHOSPHOR_GPU_CONSTANT u32 SCENE_COUNTER_QUEUE_OVERFLOW  = 7;
 /// (fast math) and the CPU reference may disagree (see cullSphereEval).
 PHOSPHOR_GPU_CONSTANT float CULL_BAND = 1.0e-4f;
 
+/// Margin of the world sphere against float32 rounding, per unit of coordinate
+/// (2^-20, see the header comment).
+PHOSPHOR_GPU_CONSTANT float CULL_ROUNDING = 1.0f / 1048576.0f;
+
 struct GPUWorldSphere {
     float x, y, z, r;
 };
@@ -114,17 +123,24 @@ PHOSPHOR_CULL_FN float cullScaleBound(const PHOSPHOR_DEV float* m) {
     return PHOSPHOR_SQRT(PHOSPHOR_MAX(PHOSPHOR_MAX(b0, b1), b2)) * (1.0f + 1.0f / 65536.0f);
 }
 
-/// World sphere of `sphere` (centre xyz + radius, mesh space) under the
+/// World sphere of the mesh-space sphere (cx, cy, cz, radius) under the
 /// column-major model matrix `m` (16 floats).
-PHOSPHOR_CULL_FN GPUWorldSphere cullWorldSphere(const PHOSPHOR_DEV float* m, const PHOSPHOR_DEV float* sphere) {
+PHOSPHOR_CULL_FN GPUWorldSphere cullWorldSphere(const PHOSPHOR_DEV float* m, float cx, float cy, float cz, float radius) {
     PHOSPHOR_FP_STRICT
-    const float cx = sphere[0], cy = sphere[1], cz = sphere[2];
     GPUWorldSphere w;
     w.x = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
     w.y = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
     w.z = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
-    w.r = sphere[3] * cullScaleBound(m);
+    const float terms = PHOSPHOR_ABS(m[0] * cx) + PHOSPHOR_ABS(m[4] * cy) + PHOSPHOR_ABS(m[8] * cz) + PHOSPHOR_ABS(m[12]) +
+                        PHOSPHOR_ABS(m[1] * cx) + PHOSPHOR_ABS(m[5] * cy) + PHOSPHOR_ABS(m[9] * cz) + PHOSPHOR_ABS(m[13]) +
+                        PHOSPHOR_ABS(m[2] * cx) + PHOSPHOR_ABS(m[6] * cy) + PHOSPHOR_ABS(m[10] * cz) + PHOSPHOR_ABS(m[14]);
+    w.r = radius * cullScaleBound(m) + CULL_ROUNDING * terms;
     return w;
+}
+
+/// The same for `sphere` = centre xyz + radius.
+PHOSPHOR_CULL_FN GPUWorldSphere cullWorldSphere(const PHOSPHOR_DEV float* m, const PHOSPHOR_DEV float* sphere) {
+    return cullWorldSphere(m, sphere[0], sphere[1], sphere[2], sphere[3]);
 }
 
 /// 0 visible, else CULL_REASON_* (see the header comment).  The sphere is in
