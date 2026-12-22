@@ -106,6 +106,13 @@ graph ordering trace -> classify -> blend -> resolve. Trace sees stable OLD
 offsets/states; classify may relocate; blend discards relocated/inactive probe
 history. Re-trace inactive probes in subsequent frames until they recover.
 
+Ray i of N lies in the equal-area layer z = 1 - 2*(i + xi)/N with golden-ratio
+azimuth. Each frame shifts all azimuths and draws one xi in [0,1) for the whole
+probe set, the two terms of a two-dimensional low-discrepancy sequence with a
+4096-frame period. A xi fixed at 0.5 never samples within 10.14 degrees of
++-Z with 64 rays. The CPU model now gives 5..20 degree caps on +Z, -Z and +X
+within 2% of the exact irradiance.
+
 For uniform sphere quadrature:
 E(n)=4*pi/N * sum_i L_reflected(i)*max(dot(n,omega_i),0).
 Moments use weights max(dot(n,omega_i),0)^50 normalized by sum of weights.
@@ -120,7 +127,12 @@ or with no valid active probes returns zero.
 
 More than the backface threshold marks a probe inside geometry. It moves
 toward the closest backface exit; probes close to a frontface move away.
-Offset normalized by spacing is clamped to maxRelocation. A relocated probe
+The frontface move happens only while the accumulated relocationTravel plus
+relocationStep stays within maxRelocation * min(spacing), in metres (0.9m with
+the baseline). Otherwise a probe between surfaces closer than 2*minFrontDistance
+moves on every frame and is never active; with the bound it may stay closer to
+a surface than minFrontDistance. The move out of geometry is not bounded by
+travel. Offset normalized by spacing is clamped to maxRelocation. A relocated probe
 is inactive/age0 for this update, not allowed to reuse rays from its old
 position. It must be traced again at the new location. Scene/light/material
 changes reset generation and atlases; root increments these revisions for
