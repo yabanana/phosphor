@@ -272,7 +272,7 @@ void MeshRenderer::prepareTransparentList(const FrameParams& params) {
     } else {
         deferredWarned_ = false; // the episode ended
     }
-    if (params.corrupt == MeshletCorruption::TCount && !frame_.transparentList && !tcountWarned_) {
+    if (frameCorruption() == MeshletCorruption::TCount && !frame_.transparentList && !tcountWarned_) {
         LOG_WARN("--debug-meshlets-corrupt tcount: no transparent list in this frame, no effect");
         tcountWarned_ = true;
     }

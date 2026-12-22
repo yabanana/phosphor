@@ -73,8 +73,9 @@ public:
         bool               triangleCull = false;
         /// Spike S2: mesh-only pipeline (no object stage, no culling).
         bool               objectStage = true;
-        /// A --debug-meshlets-corrupt control empties a list capacity on its own: keep the overflow passes all run.
-        bool               forcedOverflow = false;
+        /// --debug-meshlets-corrupt: applied on the self-check frames only.  A control that empties a list capacity keeps the
+        /// overflow passes declared in every frame, so the graph does not change on those frames.
+        MeshletCorruption  corrupt = MeshletCorruption::None;
         u32                salt      = 0;
         bool               genericOnly = false;
         std::optional<u32> forceVariant;
@@ -89,7 +90,6 @@ public:
         GPUMeshletCullParams cull{}; // viewProj, planes, camera, near filled by the engine
         float                prevViewProj[16]{}; // view of the history (when valid)
         bool                 historyValid = false;
-        MeshletCorruption    corrupt = MeshletCorruption::None; // this frame only (self-check)
         bool transparentList = false; // F16 ticket 08: the enable rule of the engine (transparentListWanted); the list runs only when transparentKernelsReady() too (directive R20)
         bool transparentUnsorted = false; // F16 ticket 11: --debug-transparency-corrupt unsorted (OIT-5's control): the list keeps slot order on the frames that run it
         u64 frameIndex = 0; // F16 closure (OIT5, second review): the produced frame index (transparency.order_shortfall_first_frame)
@@ -322,6 +322,8 @@ public:
 private:
     void ensureCapacity(u64 capacity, u32 slotCount);
     void updateMaskedMaterials(const SceneStore& store);
+    /// The control this frame applies: Options::corrupt on a self-check frame.
+    [[nodiscard]] MeshletCorruption frameCorruption() const { return readback_ ? options_.corrupt : MeshletCorruption::None; }
     void releaseFrames();
     void releaseGeometry();
     MTL::Buffer* privateBuffer(const void* data, size_t size, const char* label);

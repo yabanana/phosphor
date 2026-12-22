@@ -296,7 +296,10 @@ void MeshRenderer::ensureCapacity(u64 capacity, u32 slotCount) {
                         ? std::min<u64>(grow(capacity_, std::max<u64>(capacity, 1)), VISIBILITY_CLUSTER_LIMIT / 2)
                         : grow(capacity_, std::max<u64>(capacity, 1));
     const u32 slot = static_cast<u32>(grow(slotCap_, std::max<u32>(slotCount, 1)));
-    const bool overflow = meshletOverflowPossible(capacity, cap, options_.forcedOverflow);
+    // These controls empty a list capacity on their own (prepareFrame).
+    const bool forced = options_.corrupt == MeshletCorruption::Count || options_.corrupt == MeshletCorruption::TCount ||
+                        options_.corrupt == MeshletCorruption::OCount;
+    const bool overflow = meshletOverflowPossible(capacity, cap, forced);
     if (overflow != overflowPossible_) {
         overflowPossible_ = overflow;
         ++version_; // the graph declares other passes
@@ -399,12 +402,13 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     }
     if (options_.debugView == MeshletDebugView::Cull) p.flags |= MESHLET_CULL_DEBUG_ALL;
     if (readback_) p.flags |= MESHLET_CULL_RECORD;
-    p.corruptId = params.corrupt == MeshletCorruption::Id ? 1u : 0u;
+    const MeshletCorruption corrupt = frameCorruption();
+    p.corruptId = corrupt == MeshletCorruption::Id ? 1u : 0u;
     // Count corruption: a capacity one short of this frame's need forces the
     // overflow path (the indexed fallback must still draw the whole frame).
-    if (params.corrupt == MeshletCorruption::Count) p.candidateCapacity = 0;
+    if (corrupt == MeshletCorruption::Count) p.candidateCapacity = 0;
     // F16 ticket 08: tcount empties only the transparent capacity (the new kernels read corruptId 2; the base ones never run with it).
-    if (frame_.transparentList && params.corrupt == MeshletCorruption::TCount) p.corruptId = MESHLET_CORRUPT_TCOUNT;
+    if (frame_.transparentList && corrupt == MeshletCorruption::TCount) p.corruptId = MESHLET_CORRUPT_TCOUNT;
     // F16 ticket 11: --debug-transparency-corrupt unsorted keeps the transparent list in slot order (OIT-5's control); only a
     // frame that runs the list carries the bit, so every other frame's parameters are unchanged.
     if (frame_.transparentList && params.transparentUnsorted) p.flags |= MESHLET_CULL_TRANSPARENT_UNSORTED;
@@ -416,14 +420,14 @@ void MeshRenderer::prepareFrame(const SceneStore& store, const GpuScene& scene, 
     // only on a frame that runs the list.  Second review item 1(a): only requestTransparentKernels grows the order ICBs (the load, or
     // the engine's request in the activation accounting of this frame); a frame above them throws instead of allocating unlisted.
     tOrderCommands_ = frame_.transparentList
-                          ? transparentOrderFrameCommands(tOrderBound_.frame, slotCount_, params.corrupt == MeshletCorruption::OCount)
+                          ? transparentOrderFrameCommands(tOrderBound_.frame, slotCount_, corrupt == MeshletCorruption::OCount)
                           : 0u;
     if (tOrderCommands_ > tOrderIcbCap_)
         throw std::logic_error("Transparent order ICB below the frame's commands (F16 closure, review R1)");
     p.transparentOrderCommands = tOrderCommands_;
     // ocount also forces the overflow path (count's capacity 0): the detection control (guard = detection, bound proven).
-    if (params.corrupt == MeshletCorruption::OCount) p.candidateCapacity = 0;
-    corruptDepth_ = params.corrupt == MeshletCorruption::Depth;
+    if (corrupt == MeshletCorruption::OCount) p.candidateCapacity = 0;
+    corruptDepth_ = corrupt == MeshletCorruption::Depth;
     {
         const UploadRing::Slice s = context_.frameUploads().allocate(sizeof(p));
         std::memcpy(s.cpu, &p, sizeof(p));
