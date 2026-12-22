@@ -43,11 +43,7 @@ ResidencyClass GpuMemory::residencyClass(MemoryCategory category) {
 }
 
 GpuMemory::~GpuMemory() {
-    // Retired parents may precede their views in the pending list. Drain
-    // again after each view release; never free parent storage early.
-    for(size_t previous=~size_t{0};!pending_.empty() && pending_.size()!=previous;) {
-        previous=pending_.size();releaseCompleted(~u64{0});
-    }
+    releaseCompleted(~u64{0});
     for (u32 c = 0; c < MEMORY_CATEGORY_COUNT; ++c) {
         if (stats_[c].count != 0) {
             LOG_WARN("GpuMemory: %u %s allocations (%llu bytes) still alive at shutdown", stats_[c].count,
@@ -407,21 +403,26 @@ void GpuMemory::destroy(MTL::Resource* resource) {
 }
 
 void GpuMemory::releaseCompleted(u64 completedFrame) {
-    size_t kept = 0;
-    for (size_t i = 0; i < pending_.size(); ++i) {
-        const Pending p = pending_[i];
-        if (completedFrame != ~u64{0} && p.afterFrame > completedFrame) {
-            pending_[kept++] = p;
-            continue;
+    // Repeat while a pass destroys something: a retired parent may precede its
+    // last view in the list and becomes destroyable only after it.
+    for (bool destroyed = true; destroyed;) {
+        size_t kept = 0;
+        for (size_t i = 0; i < pending_.size(); ++i) {
+            const Pending p = pending_[i];
+            if (completedFrame != ~u64{0} && p.afterFrame > completedFrame) {
+                pending_[kept++] = p;
+                continue;
+            }
+            // A parent owns storage used by its live views, including views that
+            // outlive the frame in which the caller retired the parent handle.
+            if(std::any_of(viewParents_.begin(),viewParents_.end(),[&](const auto& view){return view.second==p.resource;})) {
+                pending_[kept++]=p;continue;
+            }
+            destroy(p.resource);
         }
-        // A parent owns storage used by its live views, including views that
-        // outlive the frame in which the caller retired the parent handle.
-        if(std::any_of(viewParents_.begin(),viewParents_.end(),[&](const auto& view){return view.second==p.resource;})) {
-            pending_[kept++]=p;continue;
-        }
-        destroy(p.resource);
+        destroyed = kept < pending_.size();
+        pending_.resize(kept);
     }
-    pending_.resize(kept);
 }
 
 u64 GpuMemory::trimEmptyHeaps(bool keepSpare) {
