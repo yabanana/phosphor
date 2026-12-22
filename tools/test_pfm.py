@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import array
+import importlib.util
 import pathlib
 import sys
 import tempfile
@@ -44,6 +45,16 @@ class Tools(unittest.TestCase):
             path.write_bytes(CANONICAL.replace(b"-1.0", b"-2.0"))
             with self.assertRaises(ValueError):
                 temporal_light_metrics.read_pfm(path)
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed")
+    def test_a_truncated_control_frame_is_not_folded(self):
+        import f16_clip_check
+        with tempfile.TemporaryDirectory() as folder:
+            frames = pathlib.Path(folder) / "seed-0" / "linear"
+            frames.mkdir(parents=True)
+            (frames / "frame-000000.pfm").write_bytes(CANONICAL[:-4])
+            with self.assertRaises(ValueError):
+                f16_clip_check.fold_seed(folder, "seed-0", 0, 1)
 
 
 if __name__ == "__main__":
