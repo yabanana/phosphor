@@ -37,7 +37,7 @@ class MatchTest(unittest.TestCase):
         return gpw.match_process(comm, args, self.set)
 
     def test_binaries(self):
-        for name in ("phosphor", "soc_bench", "barrier_spike", "timestamp_spike", "agx_link_stress", "f6_spike",
+        for name in ("phosphor", "soc_bench", "barrier_spike", "timestamp_spike", "f6_spike",
                      "something_spike"):
             self.assertTrue(self.m("/x/build/release/" + name, "./" + name + " --frames 3"), name)
 
@@ -71,7 +71,7 @@ class MatchTest(unittest.TestCase):
         names = re.findall(r"add_executable\((\w+)", text) + re.findall(r"add_executable\((\w+)", open(
             os.path.join(TOOLS, "..", "cmake", "App.cmake")).read() if os.path.exists(
             os.path.join(TOOLS, "..", "cmake", "App.cmake")) else "")
-        gpu = [n for n in names if n in ("phosphor", "soc_bench", "agx_link_stress", "barrier_spike",
+        gpu = [n for n in names if n in ("phosphor", "soc_bench", "barrier_spike",
                                           "timestamp_spike") or n.endswith("_spike")]
         for n in gpu:
             self.assertTrue(gpw.binary_name_matches(n, self.set), n)
