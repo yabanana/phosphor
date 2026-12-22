@@ -22,12 +22,7 @@ struct Trs {
 };
 
 struct TransformComponent {
-    glm::vec3 position{0.0f};
-    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f}; // identity
-    glm::vec3 scale{1.0f};
-    glm::mat4 worldMatrix{1.0f}; // the transform the engine reads; local to the parent when there is one
-
-    void updateMatrix() { worldMatrix = Trs{position, rotation, scale}.matrix(); }
+    glm::mat4 worldMatrix{1.0f}; // local to the parent when there is one
 };
 
 // F5.2: the entity's TransformComponent is LOCAL to `parent` (its
