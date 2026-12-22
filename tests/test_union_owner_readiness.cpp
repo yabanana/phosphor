@@ -10,6 +10,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -375,6 +376,24 @@ TEST_CASE("F16.46 (WP UNION) review 1 T3: DirectLightingPasses awaits the guides
     CHECK(directLightingReady(c, f, DirectLightingUnionInputs{false, false, false, true, false}, 0u, [](const char* n, bool rt) { return kernelDesc(n, rt); },
                               [&](u32) { return pipe::INVALID_PIPELINE; }, [](pipe::PipelineHandle) {}));
     CHECK(c.descs.empty());
+}
+
+TEST_CASE("rf.61.visibility_readiness_asks_the_decal_masks") {
+    VisibilityUnionInputs in;
+    in.binning = in.decalsApplied = true;
+    // Markers alone: no feature bin, so the legacy classes are served.
+    const FakeCache c = readyRun([&](FakeCache& cache) {
+        FeaturePipelines f;
+        pipe::PipelineHandle walkGlass = pipe::INVALID_PIPELINE;
+        return visibilityReady(cache, f, in, TT, walkGlass, [](const char* n) { return kernelDesc(n); },
+                               [](u32) { return rasterDesc("forward_surface_vs", "forward_surface_fs"); },
+                               [] { return kernelDesc("subsurface_walk_glass", true); }, [](pipe::PipelineHandle) {});
+    });
+    CHECK(c.descs.size() == 6u); // 4 classes + generic dispatch + overflow fallback
+    for (const pipe::PipelineDesc& d : c.descs) {
+        CAPTURE(d.label);
+        CHECK(std::any_of(d.constants.begin(), d.constants.end(), [](const pipe::FunctionConstant& k) { return k.index == 29; }));
+    }
 }
 
 TEST_CASE("F16.46 (WP UNION) review 1 T3: VisibilityRenderer awaits every resolve form of the target union") {

@@ -260,7 +260,7 @@ struct ReflectionPasses::Impl {
                 if(transport){const auto lobe=union_owners::reflectionTransportLobe(options.reflections==ReflectionMode::Probes,rtReflection);
                     served=features.serve(p,lobe.slot,baseTransport,mask,[&]{return lighting::kernel(lobe.name,lobe.rt);});}
                 constexpr auto composite=union_owners::kReflectionCompositeLobe;
-                const auto composeLobe=features.serve(p,composite.slot,compose,mask,[&]{return lighting::kernel(composite.name);});
+                const auto composeLobe=features.serve(p,composite.slot,compose,mask,[&]{return lighting::kernel(composite.name,composite.rt);});
                 if((!guided||direct.lobeGuideValid())&&composeLobe!=compose&&(!transport||served!=baseTransport)){transportServed=served;composeServed=composeLobe;lobeKernels=true;lobeGuide=guided;}}
             if(lobeGuide)params.flags|=REFLECTION_LOBE_GUIDE_VALID;
             // F16 R7: the code-path bits below follow the served kernels (lobeKernels), the guide bits the guide (lobeGuide).

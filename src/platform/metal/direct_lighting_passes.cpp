@@ -73,7 +73,7 @@ struct DirectLightingPasses::Impl {
     // F16 tickets 38b1 / 38b2: requests (never serves) the guides kernel with DECALS for the markers and lobes of `s` (feature scenes too: the
     // twin is phx_decal::material_lighting_guides + MATERIAL_FEATURES); the lane asks isFinal on it.  F16 R7: the guide's union, as prepare().
     pipe::PipelineHandle requestDecalGuides(const SceneStore& s){
-        return features.request(p,union_owners::kLightingGuides.slot,guideShadeUnion(s)|FEATURE_UNION_DECALS,[&]{return lighting::kernel(union_owners::kLightingGuides.name);});
+        return requestGuides(guideShadeUnion(s)|FEATURE_UNION_DECALS);
     }
     // F16 ticket 38c: requests (never serves) the DI receiver pipeline with DECALS (slot 201) for the markers and lobes of `s`; the lane
     // asks isFinal on it (all or nothing with the guides kernel).  F16 R7: the guide's union, as prepare().
@@ -85,11 +85,13 @@ struct DirectLightingPasses::Impl {
     void prewarmDecalActivation(const SceneStore& s){
         if(s.featureUnion()==0u||lobeUnion(s)!=0u)return;
         const u32 decalMask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u)|FEATURE_UNION_DECALS;
-        p.waitReady(features.request(p,union_owners::kLightingGuides.slot,decalMask,[&]{return lighting::kernel(union_owners::kLightingGuides.name);}));
+        p.waitReady(requestGuides(decalMask));
         const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
         // F16 R7 (second closing review, item 6): a run-time load's receiver request may get a flexible object first: wait for final.
         p.waitFinal(decalReceiver);prewarmOverflowSkipTwins(overflowSkip,p,decalReceiver,s.transmissionRouteAll()); // third review: every gate bit value
     }
+    static pipe::PipelineDesc guidesDesc(){return lighting::kernel(union_owners::kLightingGuides.name,union_owners::kLightingGuides.rt);}
+    pipe::PipelineHandle requestGuides(u32 mask){return features.request(p,union_owners::kLightingGuides.slot,mask,guidesDesc);}
     // The DI receiver pipeline of `mask` (slot 201), requested, never served (the DECALS lane, R7's load prewarm).
     pipe::PipelineHandle requestReceiver(u32 mask){return features.request(p,201,mask,[&]{return receiverDesc(receiverFragment(mask,options.debugLobeGuideNoRog));});}
     // F15.1 (ticket 07): the DI kernels that evaluate the BRDF, "<name>_lobe" entry points (restir_common.h) specialised like
@@ -176,7 +178,7 @@ struct DirectLightingPasses::Impl {
         // latch, LobeGuideLatch); when the load armed the overflow skip they are prewarmed too, so the skip's first frames serve the twin of
         // the intended receiver (before: the union-0 receiver while it compiled, then a run-time twin, missed until final).
         if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||overflowSkip.armedAtLoad())){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
-            p.waitReady(features.request(p,union_owners::kLightingGuides.slot,mask,[&]{return lighting::kernel(union_owners::kLightingGuides.name);}));
+            p.waitReady(requestGuides(mask));
             const pipe::PipelineHandle fullReceiver=requestReceiver(mask);
             // and its skip twins (armed by the load's overflow prewarm), for every list-bit value the activation frame may carry: un-routing
             // the last routed instance also takes the bits from BLEND | RASTER_TRANSPORT to BLEND (F16 R7 third review, finding 1).
@@ -231,8 +233,8 @@ struct DirectLightingPasses::Impl {
         // F15.1 (ticket 22): both producers sample material textures: a scene with per-slot texture transforms compiles them in
         // (the marker rides on the mask; featureUnion stays the lobe union that decides the guide).
         const u32 shadeUnion=featureUnion|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
-        guideServed=features.serve(p,union_owners::kLightingGuides.slot,kernels[Guide],shadeUnion|(decalsApplied?FEATURE_UNION_DECALS:0u),[&]{return lighting::kernel(union_owners::kLightingGuides.name);});
-        if(decalsApplied&&guideServed!=features.request(p,union_owners::kLightingGuides.slot,shadeUnion|FEATURE_UNION_DECALS,[&]{return lighting::kernel(union_owners::kLightingGuides.name);}))throw std::logic_error("Decals: the DECALS guides kernel is not final (ticket 38b2's readiness rule)");
+        guideServed=features.serve(p,union_owners::kLightingGuides.slot,kernels[Guide],shadeUnion|(decalsApplied?FEATURE_UNION_DECALS:0u),guidesDesc);
+        if(decalsApplied&&guideServed!=requestGuides(shadeUnion|FEATURE_UNION_DECALS))throw std::logic_error("Decals: the DECALS guides kernel is not final (ticket 38b2's readiness rule)");
         const bool overflowNoMarker=options.debugDecalsCorrupt==DECAL_CORRUPT_NO_OVERFLOW; // F16 ticket 38c: test-only control
         const u32 receiverMask=shadeUnion|(decalsApplied&&!overflowNoMarker?FEATURE_UNION_DECALS:0u); // F16 ticket 38c: the receivers take DECALS with the guides kernel
         // F16.46 (WP UNION): after a union that changed unheld, a final new receiver whose skip twin still compiles leaves the frame on the
@@ -248,7 +250,7 @@ struct DirectLightingPasses::Impl {
             const u32 kernelUnion=s.featureUnion();
             static_assert(Temporal==Candidate+1&&Spatial==Candidate+2); // the passes follow the order of the list
             for(u32 k=0;k<union_owners::kRestirResamplingLobes.size();++k){const auto& lobe=union_owners::kRestirResamplingLobes[k];const u32 pass=Candidate+k;
-                diServed[pass]=ris?features.serve(p,lobe.slot,kernels[pass],kernelUnion,[&]{return lighting::kernel(lobe.name);}):kernels[pass];}
+                diServed[pass]=ris?features.serve(p,lobe.slot,kernels[pass],kernelUnion,[&]{return lighting::kernel(lobe.name,lobe.rt);}):kernels[pass];}
             const auto shade=union_owners::restirShadeLobe(rt!=nullptr),cluster=union_owners::clusterShadeLobe(rt!=nullptr);
             diServed[Shade]=ris?features.serve(p,shade.slot,kernels[Shade],kernelUnion,[&]{return lighting::kernel(shade.name,shade.rt);}):kernels[Shade];
             clusterServed=ris?clusterShade:features.serve(p,cluster.slot,clusterShade,kernelUnion,[&]{return lighting::kernel(cluster.name,cluster.rt);});

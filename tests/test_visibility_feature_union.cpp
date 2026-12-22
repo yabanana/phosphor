@@ -421,7 +421,7 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(visibility, "store.visibilityFeatureUnion()") == 0u);
     CHECK(countOf(visibility, "store.lobeFeatureUnion(") == 0u);
     CHECK(countOf(visibility, "transmittedShadowCasters(store.featureUnion(),") == 1u);
-    CHECK(countOf(visibility, "store.featureUnion()") == 5u); // + the closing review's full-union overflow prewarm (the frame's mask)
+    CHECK(countOf(visibility, "store.featureUnion()") == 3u);
     CHECK(countOf(visibility, "facts.featureUnion=store.featureUnion();") == 1u);
     CHECK(countOf(visibility, "featureBins_=binning_&&!forceAllLobes_&&store.featureUnion()!=0u;") == 1u);
     // The reflection transport / composite: lobe variants specialised by the full union; the guide bits and the denoiser's lobe
@@ -993,7 +993,7 @@ TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm
     const std::string decals = withoutSpaces(readSource("src/app/engine_f16_decals.cpp"));
     REQUIRE_FALSE(decals.empty());
     CHECK(countOf(direct, "voidprewarmDecalActivation(constSceneStore&s){if(s.featureUnion()==0u||lobeUnion(s)!=0u)return;") == 1u);
-    CHECK(countOf(direct, "|FEATURE_UNION_DECALS;p.waitReady(features.request(p,union_owners::kLightingGuides.slot,decalMask,") == 1u);
+    CHECK(countOf(direct, "|FEATURE_UNION_DECALS;p.waitReady(requestGuides(decalMask));") == 1u);
     CHECK(countOf(direct, "constpipe::PipelineHandledecalReceiver=requestReceiver(decalMask);") == 1u);
     CHECK(countOf(direct, "options.decals") == 0u);
     CHECK(countOf(decals, "if(directLighting_)directLighting_->prewarmDecalActivation(*store_);") == 1u);

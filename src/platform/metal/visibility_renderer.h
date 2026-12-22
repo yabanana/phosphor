@@ -2,6 +2,7 @@
 #include "platform/metal/feature_pipelines.h"
 #include "platform/metal/metal_context.h"
 #include "pipeline/pipeline_registry.h"
+#include "renderer/union_owner_readiness.h"
 #include "renderer/visibility_layout.h"
 #include "renderer/material_class_table.h"
 #include "renderer/temporal_layout.h"
@@ -168,6 +169,7 @@ class VisibilityRenderer {
     bool takeTransparentOverflowHeld() { return overflowSkip_.takeHeld(); }
 
   private:
+    [[nodiscard]] union_owners::VisibilityMaskRules maskRules() const;
     void bind(rg::PassContext &ctx, MTL4::ArgumentTable *table, bool withSss = false);
     [[nodiscard]] pipe::PipelineDesc fallbackDesc(u32 sss = 0) const;
     MetalContext &context_;

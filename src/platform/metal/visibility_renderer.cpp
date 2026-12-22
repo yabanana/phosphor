@@ -17,7 +17,6 @@
 #include "renderer/rt_blend_rules.h"
 #include "renderer/scene_store.h"
 #include "rendergraph/pass_context.h"
-#include "renderer/union_owner_readiness.h" // F16.46 (WP UNION) review round 1 (T3)
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
@@ -150,7 +149,7 @@ bool VisibilityRenderer::requestDecalResolve(const SceneStore &store) {
         const pipe::PipelineHandle h = features_.request(pipelines_, r.slot, r.mask, [&] { return decalResolveBase(r, lighting_); });
         allFinal = pipelines_.isFinal(h) && allFinal;
         if (r.legacyClass < 0) { // F16 ticket 38c: the overflow fallback beside the generic dispatch (the same mask and SSS_OUTPUT)
-            const pipe::PipelineHandle f = features_.request(pipelines_, r.slot + (union_owners::kVisibilityFallbackSlot - union_owners::kVisibilityResolveSlot), r.mask, [&] { return fallbackDesc(r.sss); });
+            const pipe::PipelineHandle f = features_.request(pipelines_, union_owners::kVisibilityFallbackSlot + union_owners::visibilitySssOffset(r.sss), r.mask, [&] { return fallbackDesc(r.sss); });
             allFinal = pipelines_.isFinal(f) && allFinal;
         }
     }
@@ -246,10 +245,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
         // lobe-only `mask` keeps deciding binning, subsurface and the tile path).
         textureTransform_ = store.textureTransformInUse();
         vertexColor_ = store.vertexColorInUse();
-        const union_owners::VisibilityMasks masks = union_owners::visibilityMasks(
-            {.forceAllLobes = forceAllLobes_, .decalsApplied = decalsApplied_, .binning = binning_, .decalClassNoMarker = decalClassNoMarker_,
-             .decalOverflowNoMarker = decalOverflowNoMarker_},
-            store.featureUnion() | (textureTransform_ ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) | (vertexColor_ ? FEATURE_UNION_VERTEX_COLOR : 0u));
+        const union_owners::VisibilityMasks masks = union_owners::visibilityMasks(maskRules(), store.pipelineFeatureUnion());
         const u32 mask = masks.lobes, shadeMask = masks.shade, decalShade = masks.decalShade, classShade = masks.classShade;
         if (decalsApplied_ && (adaptive_ || tileResolve_))
             throw std::logic_error("Decals applied on a tile or adaptive resolve (the decal module does not exist there)");
@@ -932,10 +928,7 @@ void VisibilityRenderer::prewarmTransparentOverflowFull(const SceneStore &store)
     // object never comes and the fallback object is what every frame serves anyway), so FeaturePipelines::serve never switches to the
     // all-lobes pipeline under it; then through the same slot (the identical key: one handle).  DECALS frames and a run-time union
     // change keep the counted hold or miss (the R7 report).
-    const union_owners::VisibilityMasks masks = union_owners::visibilityMasks(
-        {.forceAllLobes = forceAllLobes_},
-        store.featureUnion() | (store.textureTransformInUse() ? FEATURE_UNION_TEXTURE_TRANSFORM : 0u) |
-            (store.vertexColorInUse() ? FEATURE_UNION_VERTEX_COLOR : 0u));
+    const union_owners::VisibilityMasks masks = union_owners::visibilityMasks(maskRules(), store.pipelineFeatureUnion());
     if (masks.lobes == 0u) return;
     const u32 shadeMask = masks.shade;
     const bool sss = subsurfaceAllowed_ && !tileResolve_ && store.volumetricSubsurface();
@@ -953,15 +946,14 @@ void VisibilityRenderer::prewarmTransparentOverflowFull(const SceneStore &store)
         if (bits != TRANSPARENCY_BLEND) overflowSkip_.prewarmTwin(adapter, base, TRANSPARENCY_BLEND); // reachable only (closing review, item 3)
     }
 }
+union_owners::VisibilityMaskRules VisibilityRenderer::maskRules() const {
+    return {.forceAllLobes = forceAllLobes_, .decalsApplied = decalsApplied_, .binning = binning_,
+            .decalClassNoMarker = decalClassNoMarker_, .decalOverflowNoMarker = decalOverflowNoMarker_};
+}
 bool VisibilityRenderer::unionPipelinesReady(const SceneStore &store, u32 target, u32 *transmissionWaiting) {
     // F16.46 (WP UNION): the masks prepareFrame derives, from `target` instead of the applied union (renderer/union_owner_readiness.h,
     // review round 1 (T3): the portable body; the inputs from the options and state, the descriptors from this renderer).
-    union_owners::VisibilityUnionInputs in;
-    in.forceAllLobes         = forceAllLobes_;
-    in.decalsApplied         = decalsApplied_;
-    in.binning               = binning_;
-    in.decalClassNoMarker    = decalClassNoMarker_;
-    in.decalOverflowNoMarker = decalOverflowNoMarker_;
+    union_owners::VisibilityUnionInputs in{maskRules()};
     in.subsurfaceAllowed     = subsurfaceAllowed_;
     in.tileResolve           = tileResolve_;
     in.walkWanted            = walkWanted_;
