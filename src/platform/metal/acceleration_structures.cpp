@@ -307,7 +307,7 @@ struct AccelerationStructures::Impl {
             if (!as) throw std::runtime_error("RT BLAS allocation failed");
             const u64 id = resourceID(as);
             resources.emplace(id, as);
-            ledger.request(m, 1, 1);
+            ledger.request(m, 1);
             ledger.markBuilt(m, id, b.sizes.accelerationStructureSize, context.frameIndex());
             ++stats.blasBuilds;
             table.blasLo = static_cast<u32>(id);
@@ -1128,7 +1128,7 @@ void AccelerationStructures::updateVertices(u32 mesh, std::span<const GPUVertex>
                            [&](const auto& old) { return old.mesh == mesh; });
     if (it == state.pendingVertexUpdates.end()) state.pendingVertexUpdates.push_back(update);
     else *it = update;
-    state.ledger.request(mesh, record.topologyRevision, revision);
+    state.ledger.request(mesh, revision);
     if (forceRebuild) state.ledger.requestRebuild(mesh);
     ++state.geometryVersion;
 }

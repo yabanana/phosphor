@@ -9,16 +9,14 @@ RtScene::RtScene(u32 frameSlots) : slots_(frameSlots) {
     if (!frameSlots) throw std::invalid_argument("RT scene needs at least one frame slot");
 }
 
-void RtScene::request(u32 index, u64 topology, u64 vertices) {
+void RtScene::request(u32 index, u64 vertices) {
     if (index >= meshes_.size()) meshes_.resize(size_t(index) + 1);
     auto& m = meshes_[index];
-    if (m.state == RtBlasState::CompactionQueued &&
-        (m.requestedTopology != topology || m.requestedVertices != vertices)) {
+    if (m.state == RtBlasState::CompactionQueued && m.requestedVertices != vertices) {
         m.state = RtBlasState::Built;
         m.compactBytes = 0; // The queried size no longer describes this content.
     }
     m.requested = true;
-    m.requestedTopology = topology;
     m.requestedVertices = vertices;
 }
 
@@ -50,16 +48,16 @@ void RtScene::plan(const RtWorkBudget& budget, std::vector<RtWork>& out) const {
     for (u32 i = 0; i < meshes_.size(); ++i) {
         const auto& m = meshes_[i];
         if (!m.requested) continue;
-        const bool build = m.forceRebuild || !m.resourceID || m.topologyRevision != m.requestedTopology;
+        const bool build = m.forceRebuild || !m.resourceID;
         const bool refit = !build && m.vertexRevision != m.requestedVertices;
         if (build && builds < budget.builds) {
-            out.push_back({i, RtWorkKind::Build, m.version, m.requestedTopology, m.requestedVertices});
+            out.push_back({i, RtWorkKind::Build, m.version, m.requestedVertices});
             ++builds;
         } else if (refit && refits < budget.refits) {
-            out.push_back({i, RtWorkKind::Refit, m.version, m.requestedTopology, m.requestedVertices});
+            out.push_back({i, RtWorkKind::Refit, m.version, m.requestedVertices});
             ++refits;
         } else if (!build && !refit && m.state == RtBlasState::CompactionQueued && compactions < budget.compactions) {
-            out.push_back({i, RtWorkKind::Compact, m.version, m.requestedTopology, m.requestedVertices});
+            out.push_back({i, RtWorkKind::Compact, m.version, m.requestedVertices});
             ++compactions;
         }
     }
@@ -89,7 +87,6 @@ void RtScene::markBuilt(u32 index, u64 id, u64 bytes, u64 frame) {
     m.resourceID = id;
     m.bytes = bytes;
     m.compactBytes = 0;
-    m.topologyRevision = m.requestedTopology;
     m.vertexRevision = m.requestedVertices;
     m.lastReader = frame;
     ++tableGeneration_;
@@ -97,8 +94,8 @@ void RtScene::markBuilt(u32 index, u64 id, u64 bytes, u64 frame) {
 
 void RtScene::markRefitted(u32 index, u64 frame) {
     auto& m = meshes_.at(index);
-    if (!m.requested || !m.resourceID || m.forceRebuild || m.topologyRevision != m.requestedTopology)
-        throw std::logic_error("RT refit requires a built AS with unchanged topology");
+    if (!m.requested || !m.resourceID || m.forceRebuild)
+        throw std::logic_error("RT refit requires a built AS with no pending rebuild");
     m.vertexRevision = m.requestedVertices;
     m.version = nextVersion_++; // Invalidate size/copy results for older contents.
     m.lastReader = std::max(frame, m.lastReader);
@@ -110,7 +107,7 @@ void RtScene::markRefitted(u32 index, u64 frame) {
 void RtScene::queueCompaction(u32 index, u64 bytes) {
     auto& m = meshes_.at(index);
     if (!m.resourceID || m.forceRebuild || m.state != RtBlasState::Built || !bytes || bytes > m.bytes ||
-        m.topologyRevision != m.requestedTopology || m.vertexRevision != m.requestedVertices)
+        m.vertexRevision != m.requestedVertices)
         throw std::logic_error("RT compaction requires a current built AS and valid compact size");
     m.compactBytes = bytes;
     m.state = RtBlasState::CompactionQueued;
@@ -121,7 +118,7 @@ bool RtScene::queueCompaction(u32 index, u64 bytes, u64 expectedVersion) {
     // A completed query can arrive after a new update was requested but
     // before that update publishes a new version. It is obsolete already.
     if (m.version != expectedVersion || !m.requested || m.forceRebuild ||
-        m.topologyRevision != m.requestedTopology || m.vertexRevision != m.requestedVertices)
+        m.vertexRevision != m.requestedVertices)
         return false;
     queueCompaction(index, bytes);
     return true;
