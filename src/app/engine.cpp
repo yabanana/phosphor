@@ -1414,6 +1414,7 @@ void Engine::switchTestBench(TestBenchType type) {
     const Clock::time_point t3 = Clock::now();
     renderer_->syncGeometry(*gpuScene_);
     if (mesh_) mesh_->syncGeometry(*gpuScene_);
+    gpuScene_->sealGeometry();
     // F6.5: a new scene has no history.
     ++sceneEpoch_; // F16 closure (20b): the epoch also resets the lag switch's target (TransparencyFrameParams::sceneEpoch)
     for (u32 view=0;view<HistoryRegistry::MaxViews;++view)
