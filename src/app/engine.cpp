@@ -578,11 +578,14 @@ Engine::~Engine() {
                  static_cast<unsigned long long>(MetalContext::kMissingDrawableLogs));
     if (context_) context_->waitIdle();
 
-    // Each right member keeps a reference or pointer to the left one; members are destroyed bottom-up.
+    // Each right member uses the left one, some of them while being destroyed; members are destroyed bottom-up.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
     static_assert(offsetof(Engine, host_) < offsetof(Engine, context_));
     static_assert(offsetof(Engine, context_) < offsetof(Engine, pipelines_));
+    static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, post_));
+    static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, denoised_));
+    static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, denoisedFixture_));
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, rtVisibility_));
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, visibility_));
     static_assert(offsetof(Engine, mesh_) < offsetof(Engine, shadows_));
