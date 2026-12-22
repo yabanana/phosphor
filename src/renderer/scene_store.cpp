@@ -1110,7 +1110,7 @@ struct SceneStore::Impl {
 
     void syncLink(u32 e) {
         const HierarchyComponent* h = hier_->tryGet(e);
-        u32 wp = h ? h->parent : NONE;
+        u32 wp = h ? h->parent.id() : NONE;
         if (wp != NONE && (wp == e || wp >= MAX_ENTITY_ID)) wp = NONE;
         if (wp == ent_[e].parent) return;
         if (wp != NONE) ensureEnt(wp);
@@ -1187,9 +1187,9 @@ struct SceneStore::Impl {
         bool neg = false;
         u32  depth = 0;
         if (h) {
-            const u32 p = h->parent;
-            if (p == NONE || p == e || p >= MAX_ENTITY_ID || ent_[e].parent != p) {
-                LOG_WARN("SceneStore: entity %u has an invalid hierarchy parent %u, skipped", e, p);
+            const u32 p = ent_[e].parent; // what syncLink accepted
+            if (p == NONE) {
+                LOG_WARN("SceneStore: entity %u has an invalid hierarchy parent %u, skipped", e, h->parent.id());
                 return d;
             }
             const Ent& pe = ent_[p];
@@ -1781,7 +1781,7 @@ struct SceneStore::Impl {
         };
         scan(*mi_); scan(*xf_); scan(*mat_); scan(*hier_); scan(*mot_);
         for (EntityID e : hier_->entities()) {
-            const u32 p = hier_->get(e).parent;
+            const u32 p = hier_->get(e).parent.id();
             if (p != NONE && p < MAX_ENTITY_ID) maxId = std::max(maxId, p);
         }
         if (any) ensureEnt(maxId);
@@ -2396,8 +2396,8 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     u32 maxId = 0;
     for (EntityID e : mi.entities()) {
         maxId = std::max(maxId, e);
-        if (const HierarchyComponent* h = hier.tryGet(e); h && h->parent != NONE && h->parent < MAX_ENTITY_ID) {
-            maxId = std::max(maxId, h->parent);
+        if (const HierarchyComponent* h = hier.tryGet(e); h && h->parent.id() < MAX_ENTITY_ID) {
+            maxId = std::max(maxId, h->parent.id());
         }
     }
     std::vector<Exp> ex(mi.size() ? size_t(maxId) + 1 : 0);
@@ -2412,7 +2412,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         u32 depth = 0;
         const HierarchyComponent* h = hier.tryGet(e);
         if (h) {
-            const u32 p = h->parent;
+            const u32 p = h->parent.id();
             if (p == NONE || p == e || p >= MAX_ENTITY_ID || p >= ex.size() || !mi.has(p)) return;
             expOf(p);
             if (!ex[p].want) return;

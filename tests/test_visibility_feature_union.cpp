@@ -2600,7 +2600,7 @@ TEST_CASE("F16 R7 residual review: the routed half holds every delta that adds a
         h.w.store.setRoutedBlendGate(false);
         const EntityID e = h.w.instance(h.glass);
         const EntityID child = h.w.instance(h.slab);
-        h.w.ecs.addComponent(child, HierarchyComponent{e});
+        h.w.ecs.addComponent(child, HierarchyComponent{h.w.ecs.ref(e)});
         syncChecked(h.w);
         CHECK(h.w.store.heldPlacementCount() == 1u);
         CHECK(h.w.store.routeHoldPlacements() == 1u);

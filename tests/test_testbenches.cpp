@@ -86,7 +86,7 @@ TestBenchParams smallParams(u32 instances = 2000) {
 u32 hierarchyDepth(ECS& ecs, EntityID e) {
     u32 depth = 0;
     while (ecs.hasComponent<HierarchyComponent>(e)) {
-        e = ecs.getComponent<HierarchyComponent>(e).parent;
+        e = ecs.getComponent<HierarchyComponent>(e).parent.id();
         ++depth;
         if (depth > 64) break; // a cycle would never end
     }
@@ -222,7 +222,7 @@ TEST_CASE("bench 8: --scene-static-hierarchy hangs the satellites off static roo
     std::set<EntityID> parents;
     for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities()) {
         ++satellites;
-        const EntityID parent = b.ecs.getComponent<HierarchyComponent>(e).parent;
+        const EntityID parent = b.ecs.getComponent<HierarchyComponent>(e).parent.id();
         CHECK_FALSE(b.ecs.hasComponent<MotionComponent>(parent)); // no motion parent anywhere
         if (!b.ecs.hasComponent<HierarchyComponent>(parent)) parents.insert(parent);
     }
@@ -232,13 +232,13 @@ TEST_CASE("bench 8: --scene-static-hierarchy hangs the satellites off static roo
     // The churn never destroys a parent: every satellite keeps its parent over many updates.
     for (u32 update = 0; update < 40; ++update) b.bench->update(1.0f / 60.0f, b.ecs);
     for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities())
-        CHECK(b.ecs.getArray<MeshInstanceComponent>().has(b.ecs.getComponent<HierarchyComponent>(e).parent));
+        CHECK(b.ecs.getArray<MeshInstanceComponent>().has(b.ecs.getComponent<HierarchyComponent>(e).parent.id()));
     CHECK(b.ecs.getArray<HierarchyComponent>().size() == 200u);
     // Control: without the option the depth-1 parents are moving roots.
     Bench8 plain(smallParams(2000));
     u32 motionParents = 0;
     for (EntityID e : plain.ecs.getArray<HierarchyComponent>().entities()) {
-        const EntityID parent = plain.ecs.getComponent<HierarchyComponent>(e).parent;
+        const EntityID parent = plain.ecs.getComponent<HierarchyComponent>(e).parent.id();
         motionParents += plain.ecs.hasComponent<MotionComponent>(parent) ? 1u : 0u;
     }
     CHECK(motionParents > 0u);
@@ -255,7 +255,7 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
     REQUIRE(bench.staticParents() > 0u);
     std::set<EntityID> parents;
     for (EntityID e : b.ecs.getArray<HierarchyComponent>().entities()) {
-        const EntityID parent = b.ecs.getComponent<HierarchyComponent>(e).parent;
+        const EntityID parent = b.ecs.getComponent<HierarchyComponent>(e).parent.id();
         if (!b.ecs.hasComponent<HierarchyComponent>(parent)) parents.insert(parent);
     }
     CHECK(parents.size() == bench.staticParents());
@@ -273,7 +273,7 @@ TEST_CASE("bench 8: --scene-static-touch moves every static parent once, on upda
     CHECK_FALSE(dynamic_cast<MillionInstances&>(*c.bench).staticTouch());
     std::map<EntityID, float> y0;
     for (EntityID e : c.ecs.getArray<HierarchyComponent>().entities()) {
-        const EntityID parent = c.ecs.getComponent<HierarchyComponent>(e).parent;
+        const EntityID parent = c.ecs.getComponent<HierarchyComponent>(e).parent.id();
         if (!c.ecs.hasComponent<HierarchyComponent>(parent)) y0[parent] = c.ecs.getComponent<TransformComponent>(parent).position.y;
     }
     c.bench->update(1.0f / 60.0f, c.ecs);
@@ -328,7 +328,7 @@ TEST_CASE("bench 8: setup creates the requested population") {
     u32 maxDepth = 0, depth2 = 0;
     for (u32 i = 0; i < hier.size(); ++i) {
         const EntityID e = hier.entities()[i];
-        const EntityID parent = hier.data()[i].parent;
+        const EntityID parent = hier.data()[i].parent.id();
         CHECK(ecs.hasComponent<MeshInstanceComponent>(parent));
         const u32 d = hierarchyDepth(ecs, e);
         maxDepth = std::max(maxDepth, d);
@@ -342,7 +342,7 @@ TEST_CASE("bench 8: setup creates the requested population") {
     // The root of every chain moves.
     for (const EntityID e : hier.entities()) {
         EntityID root = e;
-        while (ecs.hasComponent<HierarchyComponent>(root)) root = ecs.getComponent<HierarchyComponent>(root).parent;
+        while (ecs.hasComponent<HierarchyComponent>(root)) root = ecs.getComponent<HierarchyComponent>(root).parent.id();
         CHECK(ecs.hasComponent<MotionComponent>(root));
     }
 
@@ -493,7 +493,7 @@ TEST_CASE("bench 8: deterministic, and churn keeps the count with leaf-only turn
     struct Info { bool motion, hier, parent; };
     std::map<EntityID, Info> before;
     std::set<EntityID> parents;
-    for (const HierarchyComponent& h : a.ecs.getArray<HierarchyComponent>().data()) parents.insert(h.parent);
+    for (const HierarchyComponent& h : a.ecs.getArray<HierarchyComponent>().data()) parents.insert(h.parent.id());
     for (const EntityID e : a.ecs.getArray<MeshInstanceComponent>().entities()) {
         before[e] = {a.ecs.hasComponent<MotionComponent>(e), a.ecs.hasComponent<HierarchyComponent>(e),
                      parents.count(e) > 0};
@@ -522,7 +522,7 @@ TEST_CASE("bench 8: deterministic, and churn keeps the count with leaf-only turn
     CHECK(created == 25);
     // Every remaining satellite still has a live parent.
     for (const HierarchyComponent& h : a.ecs.getArray<HierarchyComponent>().data()) {
-        CHECK(a.ecs.hasComponent<MeshInstanceComponent>(h.parent));
+        CHECK(a.ecs.hasComponent<MeshInstanceComponent>(h.parent.id()));
     }
     a.bench->teardown(a.ecs, a.scene);
     CHECK(inst.size() == 0);

@@ -193,6 +193,20 @@ private:
     bool                    all_ = false;
 };
 
+// An entity and its incarnation, made by ECS::ref().
+class EntityRef {
+public:
+    EntityRef() = default; // refers to nothing
+    [[nodiscard]] EntityID id() const { return id_; }
+
+private:
+    friend class ECS;
+    EntityRef(EntityID id, u32 incarnation) : id_(id), incarnation_(incarnation) {}
+
+    EntityID id_          = INVALID_ENTITY;
+    u32      incarnation_ = 0;
+};
+
 // ---------------------------------------------------------------------------
 // ECS -- Manages entities and heterogeneous component arrays.
 // Different ComponentArray<T> instances are stored via std::any, keyed by
@@ -285,6 +299,13 @@ public:
     void endFrame();
 
     [[nodiscard]] u32 incarnation(EntityID entity) const { return alive_.at(entity) ? incarnation_.at(entity) : 0; }
+    /// Throws for an entity that is not alive.
+    [[nodiscard]] EntityRef ref(EntityID entity) const {
+        if (!isAlive(entity)) {
+            throw std::runtime_error("ECS::ref -- entity is not alive");
+        }
+        return {entity, incarnation_[entity]};
+    }
     [[nodiscard]] u32 entityCount() const { return entityCount_; }
 
 private:

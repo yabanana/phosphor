@@ -2,6 +2,7 @@
 
 #include "core/types.h"
 #include "renderer/material_description.h"
+#include "scene/ecs.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -26,7 +27,7 @@ struct TransformComponent {
 // matrix world(parent) * local (renderer/transform_math.h).  The parent must
 // have a MeshInstanceComponent (an instance slot); depth < SCENE_MAX_LEVELS.
 struct HierarchyComponent {
-    EntityID parent = INVALID_ENTITY;
+    EntityRef parent;
 };
 
 // F5.6: procedural motion evaluated on the GPU every frame (no CPU work per

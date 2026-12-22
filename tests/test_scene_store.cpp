@@ -48,7 +48,7 @@ glm::mat4 motionWorld(glm::vec3 centre, float r, float cp, float sp, float h, co
 glm::mat4 expectedWorld(const ECS& ecs, EntityID e) {
     const TransformComponent& xf = ecs.getComponent<TransformComponent>(e);
     if (ecs.hasComponent<HierarchyComponent>(e)) {
-        return expectedWorld(ecs, ecs.getComponent<HierarchyComponent>(e).parent) * xf.worldMatrix;
+        return expectedWorld(ecs, ecs.getComponent<HierarchyComponent>(e).parent.id()) * xf.worldMatrix;
     }
     if (ecs.hasComponent<MotionComponent>(e)) {
         const MotionComponent& m = ecs.getComponent<MotionComponent>(e);
@@ -113,7 +113,7 @@ struct World {
     EntityID child(EntityID parent, u32 meshIdx, glm::vec3 pos, glm::vec3 scale = glm::vec3(1.0f), u32 mat = 0,
                    bool ownMat = false) {
         const EntityID e = add(meshIdx, pos, scale, mat, ownMat);
-        ecs.addComponent(e, HierarchyComponent{parent});
+        ecs.addComponent(e, HierarchyComponent{ecs.ref(parent)});
         return e;
     }
 
@@ -305,7 +305,7 @@ struct Churn {
         if (rnd(100) < 35 && alive.size() > 1) {
             const EntityID p = alive[rnd(static_cast<u32>(alive.size() - 1))];
             if (gdepth[p] < 4) {
-                w.ecs.addComponent(e, HierarchyComponent{p});
+                w.ecs.addComponent(e, HierarchyComponent{w.ecs.ref(p)});
                 gdepth[e] = gdepth[p] + 1;
             }
         }
@@ -365,7 +365,7 @@ struct Churn {
                 if (rnd(2)) { ecs.getArray<HierarchyComponent>().remove(e); gdepth[e] = 0; }
                 else {
                     const EntityID p = alive[rnd(static_cast<u32>(alive.size()))];
-                    if (gdepth[p] == 0 && p != e) { ecs.getComponent<HierarchyComponent>(e).parent = p; gdepth[e] = 1; }
+                    if (gdepth[p] == 0 && p != e) { ecs.getComponent<HierarchyComponent>(e).parent = ecs.ref(p); gdepth[e] = 1; }
                 }
             }
             break;
