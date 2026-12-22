@@ -25,7 +25,6 @@
 #include <cstring>
 #include <limits>
 #include <numeric>
-#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -77,19 +76,14 @@ std::vector<size_t> identityOrder(size_t n) {
     return order;
 }
 
-// The row a rig surface hands to oitInsert, or nothing when its face or alpha rejects the fragment.
-std::optional<OitRow> inputRow(const GPUMaterial& m, bool mirrored, float z) {
-    if ((m.flags & MATERIAL_FLAG_DOUBLE_SIDED) == 0u && mirrored) return std::nullopt;
-    const float a = std::clamp(m.baseColor[3], 0.0f, 1.0f);
-    if (a == 0.0f) return std::nullopt;
+// The row a rig surface hands to oitInsert.
+OitRow inputRow(const GPUMaterial& m, float z) {
+    const float a = m.baseColor[3];
     return OitRow{toHalf(a * m.emissive[0]), toHalf(a * m.emissive[1]), toHalf(a * m.emissive[2]), toHalf(1.0f - a), z};
 }
 
-GPUMaterial makeMaterial(u32 flags, float r, float g, float b, float alpha) {
+GPUMaterial makeMaterial(float r, float g, float b, float alpha) {
     GPUMaterial m{};
-    m.flags         = flags;
-    m.baseColorTex  = INVALID_TEXTURE_INDEX;
-    m.emissiveTex   = INVALID_TEXTURE_INDEX;
     m.emissive[0]   = r;
     m.emissive[1]   = g;
     m.emissive[2]   = b;
@@ -329,10 +323,7 @@ TEST_CASE("F16 09b P1: up to four fragments with distinct depths give the same r
             depths.push_back(z);
             const std::array<float, 3> c = {colourDist(rng), colourDist(rng), colourDist(rng)};
             const float alpha            = alphaDist(rng);
-            const GPUMaterial m          = makeMaterial(MATERIAL_FLAG_DOUBLE_SIDED, c[0], c[1], c[2], alpha);
-            const std::optional<OitRow> input = inputRow(m, false, z);
-            REQUIRE(input);
-            rows.push_back(*input);
+            rows.push_back(inputRow(makeMaterial(c[0], c[1], c[2], alpha), z));
             alphas.push_back(alpha);
             colours.push_back(c);
         }
@@ -412,7 +403,6 @@ struct QuadInst {
     Vec3 c{}, u{}, v{}, n{};
     double uu = 0.0, vv = 0.0;
     GPUMaterial material{};
-    u32 flags = 0;
 };
 
 QuadInst quadOf(const SceneStore& store, EntityID entity) {
@@ -420,7 +410,6 @@ QuadInst quadOf(const SceneStore& store, EntityID entity) {
     const GPUInstance& inst    = store.instances()[slot];
     QuadInst q;
     q.material = store.materials()[inst.materialIndex];
-    q.flags    = inst.flags;
     for (size_t k = 0; k < 3; ++k) {
         q.u[k] = double{inst.modelMatrix[k]};
         q.v[k] = double{inst.modelMatrix[4 + k]};
@@ -516,9 +505,7 @@ std::vector<PixelRecord> preview(const std::string& scenario, OitOrder order, in
                 f.z = static_cast<float>(0.05 / t);
                 f.a = std::clamp(double{q.material.baseColor[3]}, 0.0, 1.0);
                 f.c = {double{q.material.emissive[0]}, double{q.material.emissive[1]}, double{q.material.emissive[2]}};
-                const std::optional<OitRow> input = inputRow(q.material, (q.flags & INSTANCE_FLAG_MIRRORED) != 0u, f.z);
-                if (!input) continue;
-                f.row = *input;
+                f.row = inputRow(q.material, f.z);
                 frags.push_back(f);
             }
             rec.count = static_cast<u32>(frags.size());
