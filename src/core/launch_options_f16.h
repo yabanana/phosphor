@@ -1,12 +1,11 @@
 #pragma once
-// F16 ticket 03: the command-line surface of F16 (parsing and validation behind `parseLaunchOptions`).
-// Lane file: src/core/launch_options_f16.cpp (one section per lane).  Portable (phosphor_core).
+// The F16 rules between command-line options and the names of their capture signals and bench scenarios.
+// Portable (phosphor_core).
 
 #include "core/capture_signals.h"
 #include "core/launch_options.h"
 #include "core/types.h"
 
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,18 +27,6 @@ inline constexpr u32 DECAL_CORRUPT_STALE            = 9; // 42
 // `--debug-opaque-depth-corrupt` (23b).
 inline constexpr u32 OPAQUE_DEPTH_CORRUPT_NONE          = 0;
 inline constexpr u32 OPAQUE_DEPTH_CORRUPT_MESHLET_DEPTH = 1;
-
-enum class F16ParseResult : u8 { NotMine, Parsed, Failed };
-
-/// How the lane parser reads the arguments after the option name; wraps the launcher's own `needValue` / `needCount` so the
-/// error texts ("--x requires a value", "--x: expected a non-negative integer, got 'v'") stay the launcher's.
-struct F16ArgReader {
-    std::function<std::optional<std::string_view>()> value; // consumes the next argument; sets the error and returns nullopt when absent
-    std::function<bool(u32&)>                        count; // consumes a non-negative integer; sets the error and returns false otherwise
-};
-
-/// Parse one F16 option.  NotMine: `arg` is not an F16 option (nothing consumed, `error` untouched).  Failed: `error` is set.
-[[nodiscard]] F16ParseResult parseF16Option(std::string_view arg, F16ArgReader& reader, LaunchOptions& out, std::string& error);
 
 /// Every "refused when" row of the ticket's option table and every capture-signal refusal, on the fully parsed options.  Runs last in
 /// `parseLaunchOptions`, so the launcher's implications (`--upscaler`, `--fog`, `--lighting-denoise metalfx` force the visibility
