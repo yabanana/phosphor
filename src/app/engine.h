@@ -495,40 +495,36 @@ private:
     float                       startupPipelinesMs_ = 0.0f;
     bool                        hotReloadRequested_ = false; // --debug-hot-reload issued
 
-    // Render graph of the frame (F2), rebuilt only when its key changes.
+    // Render graph of the frame (F2), rebuilt only when its key changes.  The key holds every condition a declaration reads that
+    // can change during a run; its fields have no defaults, so that one left out of the initialiser is a compile error.
     struct GraphKey {
-        u32  width   = 0;
-        u32  height  = 0;
-        bool ui      = false;
-        bool capture = false;
-        bool splitEncoding = false;
-        bool asyncCompute  = false;
-        OverlayMode overlay = OverlayMode::None;
-        GpuDrivenMode gpuDriven = GpuDrivenMode::Off;
-        u64  sceneBuffers  = 0; // GpuSceneBuffers::version(): capacities changed
-        u64  meshletBuffers = 0; // F6: MeshRenderer::version() (+ debug view)
-        u32  debugView      = 0;
-        rg::Format outputFormat = rg::Format::BGRA8Srgb;
-        u32 backingWidth = 0, backingHeight = 0;
-        u64 rtResources = 0;
-        bool rtVisibilityReady = false;
-        u64 shadowResources=0,directResources=0,giResources=0,referenceResources=0,linearResources=0;
-        u32 logicalWidth=0,logicalHeight=0;
-        u64 reflectionResources=0,denoiseResources=0,atmosphereResources=0;
-        bool reflectionReady=false;
-        u64 fixtureResources=0;bool fixtureReady=false;
-        u32 subsurface=0; // F15.1 (ticket 17/18): 0 none, 1 diffuse-irradiance target + diffusion pass, 2 target + RT walk pass
-        bool imageblockProbe = false; // F16 ticket 07 (R20): both pipelines of the imageblock probe are final
-        u64 depthCopyResources = 0; // F16 ticket 23b (R20): OpaqueDepthCopy::version(), flips with the copy's presence and with the check pass
-        u64 particleResources = 0; // F16 ticket 31a (R20): ParticlePasses::version()
-        u64 decalResources = 0; // F16 ticket 37 (directive R20): DecalPasses::version()
-        u64 pyramidResources = 0; // F16 ticket 23 (R20): OpaquePyramid::version(), flips with the pyramid's presence
-        u64 transparentList = 0; // F16 ticket 08 (directive R20): MeshRenderer::transparentListVersion()
-        u64 transparencyResources = 0; // F16 ticket 09a (directive R20): TransparencyPasses::version(), flips with the pass's presence
+        u32  width;
+        u32  height;
+        OverlayMode overlay;
+        u64  sceneBuffers;
+        u64  meshletBuffers;
+        rg::Format outputFormat;
+        u32 backingWidth, backingHeight;
+        u64 rtResources;
+        bool rtVisibilityReady;
+        u64 shadowResources, directResources, giResources, referenceResources, linearResources;
+        u32 logicalWidth, logicalHeight;
+        u64 reflectionResources, denoiseResources, atmosphereResources;
+        bool reflectionReady;
+        u64 fixtureResources;
+        bool fixtureReady;
+        u32 subsurface;       // 0 none, 1 diffuse-irradiance target and diffusion pass, 2 target and RT walk pass
+        bool imageblockProbe; // both probe pipelines are final
+        u64 depthCopyResources;
+        u64 particleResources;
+        u64 decalResources;
+        u64 pyramidResources;
+        u64 transparentList;
+        u64 transparencyResources;
         bool operator==(const GraphKey&) const = default;
     };
     rg::RenderGraph frameGraph_;
-    GraphKey        graphKey_;
+    GraphKey        graphKey_{};
     GraphReport     graphReport_;                 // OPT-1: how the graph was compiled
     std::vector<rg::GraphPlan> graphPlans_;       // --graph-opt plan
     OverlayMode     overlayMode_ = OverlayMode::None; // --overlay, changed from the Rendering panel

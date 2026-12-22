@@ -2048,32 +2048,43 @@ bool Engine::frame(float dt) {
     }
     prepareF16Glass(renderWidth, renderHeight); // F16 tickets 23b / 23: the depth copy's consumers, presence and check frame, the pyramid's request and presence, before the key reads their versions
     prepareF16Transparency(renderWidth, renderHeight, temporal.mipBias); // F16 ticket 09a: presence and parameters of the Transparency passes (F16.43: mipBias)
-    const GraphKey key{width,
-                       height,
-                       options_.ui,
-                       capture_ != nullptr,
-                       options_.debugSplitEncoding,
-                       options_.debugAsyncCompute,
-                       overlayMode_,
-                       options_.gpuDriven,
-                       renderer_->buffers().version(),
-                       mesh_ ? mesh_->version() : 0,
-                       mesh_ ? static_cast<u32>(mesh_->options().debugView) : 0,
-                       target->pixelFormat() == MTL::PixelFormatRGBA16Float ? rg::Format::RGBA16Float
-                                                                            : rg::Format::BGRA8Srgb,
-                       renderBackingWidth_,
-                       renderBackingHeight_,
-                       rt_ ? rt_->version() : 0,
-                       rtVisibility_ && rtVisibility_->ready(),
-                       shadows_?shadows_->version():0,directLighting_?directLighting_->version():0,
-                       gi_?gi_->version():0,referenceSnapshot_?referenceSnapshot_->version():0,
-                       linearCapture_?linearCapture_->version():0,renderWidth,renderHeight,
-                       reflections_?reflections_->version():0,denoised_?denoised_->version():0,atmosphere_?atmosphere_->version():0,reflections_&&reflections_->ready(),denoisedFixture_?denoisedFixture_->version():0,denoisedFixture_&&denoisedFixture_->ready(),visibility_?visibility_->subsurfaceKey():0u,
-                       imageblockProbe_ && imageblockProbe_->ready(), depthCopy_ ? depthCopy_->version() : 0,
-                       particles_ ? particles_->version() : 0, decals_ ? decals_->version() : 0,
-                       opaquePyramid_ ? opaquePyramid_->version() : 0,
-                       mesh_ ? mesh_->transparentListVersion() : 0,
-                       transparency_ ? transparency_->version() : 0}; // F16: the key ends imageblockProbe (07), depthCopyResources (23b), particleResources (31a), decalResources (37), pyramidResources (23), transparentList (08), transparencyResources (09a), in the order of GraphKey
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wmissing-designated-field-initializers"
+    const GraphKey key{
+        .width                 = width,
+        .height                = height,
+        .overlay               = overlayMode_,
+        .sceneBuffers          = renderer_->buffers().version(),
+        .meshletBuffers        = mesh_ ? mesh_->version() : 0,
+        .outputFormat          = target->pixelFormat() == MTL::PixelFormatRGBA16Float ? rg::Format::RGBA16Float
+                                                                                      : rg::Format::BGRA8Srgb,
+        .backingWidth          = renderBackingWidth_,
+        .backingHeight         = renderBackingHeight_,
+        .rtResources           = rt_ ? rt_->version() : 0,
+        .rtVisibilityReady     = rtVisibility_ && rtVisibility_->ready(),
+        .shadowResources       = shadows_ ? shadows_->version() : 0,
+        .directResources       = directLighting_ ? directLighting_->version() : 0,
+        .giResources           = gi_ ? gi_->version() : 0,
+        .referenceResources    = referenceSnapshot_ ? referenceSnapshot_->version() : 0,
+        .linearResources       = linearCapture_ ? linearCapture_->version() : 0,
+        .logicalWidth          = renderWidth,
+        .logicalHeight         = renderHeight,
+        .reflectionResources   = reflections_ ? reflections_->version() : 0,
+        .denoiseResources      = denoised_ ? denoised_->version() : 0,
+        .atmosphereResources   = atmosphere_ ? atmosphere_->version() : 0,
+        .reflectionReady       = reflections_ && reflections_->ready(),
+        .fixtureResources      = denoisedFixture_ ? denoisedFixture_->version() : 0,
+        .fixtureReady          = denoisedFixture_ && denoisedFixture_->ready(),
+        .subsurface            = visibility_ ? visibility_->subsurfaceKey() : 0u,
+        .imageblockProbe       = imageblockProbe_ && imageblockProbe_->ready(),
+        .depthCopyResources    = depthCopy_ ? depthCopy_->version() : 0,
+        .particleResources     = particles_ ? particles_->version() : 0,
+        .decalResources        = decals_ ? decals_->version() : 0,
+        .pyramidResources      = opaquePyramid_ ? opaquePyramid_->version() : 0,
+        .transparentList       = mesh_ ? mesh_->transparentListVersion() : 0,
+        .transparencyResources = transparency_ ? transparency_->version() : 0,
+    };
+#pragma clang diagnostic pop
     if (!(key == graphKey_) || !graphExecutor_->valid()) {
         recorder_.frameFlags |= FrameGraphCompile;
         if (key.width != graphKey_.width || key.height != graphKey_.height) recorder_.frameFlags |= FrameResize;
