@@ -608,8 +608,8 @@ TEST_CASE("rf.84.rough-endpoint-keeps-the-soft-test"){
     const auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},spec());
     p.flags|=DENOISE_SOFT_CHANGE;
     auto tilted=s;tilted.shadingNormal[0]=.8f;tilted.shadingNormal[2]=.6f;
-    const auto next=[&](float radiance){return denoiseTemporal(tilted,glm::vec3(radiance),h,p,{},{},spec(),-1,glm::vec3(radiance),glm::vec3(.05f),nullptr,EndpointMatch::Rough).length;};
-    CHECK(next(1)==2);CHECK(next(3)==1);
+    const auto next=[&](float radiance,EndpointMatch match){return denoiseTemporal(tilted,glm::vec3(radiance),h,p,{},{},spec(),-1,glm::vec3(radiance),glm::vec3(.05f),nullptr,match).length;};
+    CHECK(next(1,EndpointMatch::Rough)==2);CHECK(next(3,EndpointMatch::Rough)==1);CHECK(next(3,EndpointMatch::Smooth)==2);
 }
 TEST_CASE("F15.1 (ticket 13) an endpoint-matched history blends at 1 / maxHistory once its length reaches the cap"){
     DenoiseLobeGuide glass;glass.ior=1.5f;glass.transmissionFactor=1.0f;DenoiseSettings settings;const auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);
