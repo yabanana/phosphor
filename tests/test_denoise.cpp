@@ -169,6 +169,26 @@ TEST_CASE("F13.6 specular atrous weight is bounded by the reflection lobe"){
     CHECK(denoiseSpatialWeight(a,b,2,2,1,d)==doctest::Approx(denoiseSpatialWeight(a,a,2,2,1,d)));
 }
 
+TEST_CASE("rf.84.weights-match-the-frozen-formula"){
+    // The formula is typed here on purpose: it is the independent reference of the shared weight functions.
+    for(const u32 signal:{DENOISE_SIGNAL_DI,DENOISE_SIGNAL_SPECULAR})for(const u32 step:{1u,4u}){
+        auto p=denoiseParameters({},4,4,signal,0,1,1,false);p.atrousStep=step;
+        for(const float angle:{0.f,.003f,.05f,.15f})for(const float depthB:{3.f,3.03f,2.9f})for(const float luminanceB:{2.f,2.5f})
+        for(const float variance:{0.f,.5f})for(const float roughA:{.04f,.2f,.8f})for(const float roughB:{.04f,.25f,.8f}){
+            auto a=receiver();a.viewDirection[2]=1;a.roughness=roughA;auto b=a;b.roughness=roughB;b.depth=depthB;
+            b.geometricNormal[0]=b.viewDirection[0]=std::sin(angle);b.geometricNormal[2]=b.viewDirection[2]=std::cos(angle);
+            const float cosine=std::cos(angle);
+            const float normal=std::pow(cosine,p.normalPhi);
+            const float depth=std::exp(-std::abs(3.f-depthB)/std::max(1e-6f,p.depthThreshold*std::max(3.f,depthB)*float(step)));
+            const float luminance=std::exp(-std::abs(2.f-luminanceB)/(p.luminancePhi*std::sqrt(std::max(variance,p.varianceFloor))+1e-6f));
+            const float alpha=std::max(roughA*roughA,.002f);
+            const float roughness=signal!=DENOISE_SIGNAL_SPECULAR?1.f:
+                std::exp(-std::abs(roughA-roughB)/std::max(p.roughnessThreshold,1e-6f))*std::exp(-(1-cosine)/(alpha*alpha));
+            CHECK(denoiseSpatialWeight(a,b,2,luminanceB,variance,p)==doctest::Approx(normal*depth*luminance*roughness).epsilon(1e-4));
+        }
+    }
+}
+
 TEST_CASE("F13.6 soft change keeps history only inside the current neighbourhood"){
     DenoiseSettings settings;auto p=denoiseParameters(settings,4,4,DENOISE_SIGNAL_SPECULAR,0,1,1,false);const auto s=receiver();const auto sp=spec();
     auto h=denoiseTemporal(s,glm::vec3(1),{},p,{},{},sp);REQUIRE(h.valid);for(int i=0;i<8;++i)h=denoiseTemporal(s,glm::vec3(1),h,p,{},{},sp);
