@@ -138,9 +138,7 @@ float denoiseSpatialWeight(const GPUDISurface& a,const GPUDISurface& b,float la,
     const float depth=denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);
     const float color=denoiseLuminanceWeight(la,lb,variance,p.luminancePhi,p.varianceFloor);
     const float roughA=lobes?denoiseLobeRoughness(a.roughness,ka,lobeA->guide):a.roughness,roughB=lobes?denoiseLobeRoughness(b.roughness,kb,lobeB->guide):b.roughness;
-    const float alpha=std::max(roughA*roughA,0.002f);
-    const float rough=p.signal==DENOISE_SIGNAL_SPECULAR?std::exp(-std::abs(roughA-roughB)/std::max(p.roughnessThreshold,1e-6f))*
-        std::exp(-std::max(0.f,1.f-cosine)/(alpha*alpha)):1;
+    const float rough=p.signal==DENOISE_SIGNAL_SPECULAR?denoiseRoughnessWeight(cosine,roughA,roughB,roughA,p.roughnessThreshold):1;
     return normal*depth*color*rough;
 }
 } // namespace phosphor

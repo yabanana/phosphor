@@ -31,6 +31,14 @@ inline float denoiseLuminanceWeight(float a, float b, float variance, float phi,
                             (phi * denoise_std::sqrt(denoise_std::max(variance, varianceFloor)) + 1e-6f));
 }
 
+// Specular only: roughness difference, times the lobe bound.  Reflection axes further apart than the GGX lobe
+// (angle ~ alpha) see different reflected images.
+inline float denoiseRoughnessWeight(float cosine, float a, float b, float boundRoughness, float threshold) {
+    const float alpha = denoise_std::max(boundRoughness * boundRoughness, 0.002f);
+    return denoise_std::exp(-denoise_std::abs(a - b) / denoise_std::max(threshold, 1e-6f)) *
+           denoise_std::exp(-denoise_std::max(0.0f, 1.0f - cosine) / (alpha * alpha));
+}
+
 // History length after a frame of a moving view.  The blend weight never falls below baseAlpha, so a longer history
 // would claim a weight it does not have once the view stops and averages by length.  ceil: 1 / 0.08 is a rounding tie
 // that C++ and MSL could settle differently.

@@ -44,9 +44,6 @@ inline float3 denoiseGuide(GPUDISurface s,uint signal){
     const float3 v=diVec(s.viewDirection);
     return (dot(n,n)>0&&dot(v,v)>0&&all(isfinite(n))&&all(isfinite(v)))?reflect(-normalize(v),normalize(n)):float3(0);
 }
-// F13.6 lobe bound: neighbours whose reflection axes differ by more than the
-// centre's GGX lobe (angle ~ alpha) see a different reflected image.
-inline float denoiseLobe(float cosine,float roughness){const float a=max(roughness*roughness,0.002f);return exp(-max(0.0f,1.0f-cosine)/(a*a));}
 #ifdef PHOSPHOR_DENOISE_LOBE
 constant bool kDenoiseLobes=(kMaterialFeatures&LOBE_GUIDE_RESOLVED_FEATURES)!=0u;
 // One specular pixel through the lobe contract: the key the neighbours and the history compare, and the roughness and spatial axis of
@@ -245,7 +242,7 @@ inline float DN_FN(denoiseWeight)(GPUDISurface a,GPUDISurface b,float la,float l
     const float cosine=dot(normalize(na),normalize(nb));const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=phosphor::denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);
     const float color=phosphor::denoiseLuminanceWeight(la,lb,variance,p.luminancePhi,p.varianceFloor);
-    const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(DN_ROUGH(a,lobeA)-DN_ROUGH(b,lobeB))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,DN_ROUGH(a,lobeA)):1;
+    const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?phosphor::denoiseRoughnessWeight(cosine,DN_ROUGH(a,lobeA),DN_ROUGH(b,lobeB),DN_ROUGH(a,lobeA),p.roughnessThreshold):1;
     return normal*depth*color*rough;
 }
 // params0/surfaces1/optionalSpecMetadata3. Textures input0, moments1, output2.
@@ -289,7 +286,7 @@ inline float denoiseWeightSym(GPUDISurface a,GPUDISurface b,float la,float lb,fl
     const float cosine=dot(normalize(na),normalize(nb));const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
     const float depth=phosphor::denoiseDepthWeight(a.depth,b.depth,p.depthThreshold,p.atrousStep);
     const float color=phosphor::denoiseLuminanceWeight(la,lb,0.5f*(va+vb),p.luminancePhi,p.varianceFloor);
-    const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(a.roughness-b.roughness)/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,min(a.roughness,b.roughness)):1;
+    const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?phosphor::denoiseRoughnessWeight(cosine,a.roughness,b.roughness,min(a.roughness,b.roughness),p.roughnessThreshold):1;
     return normal*depth*color*rough;
 }
 inline bool denoiseEnergyPair(constant GPUDenoiseParams& p,const device GPUSpecularSample* specular,uint i,uint j){
@@ -402,7 +399,7 @@ inline void DN_FN(denoiseAtrousTile)(constant GPUDenoiseParams& p,const device G
         const float cosine=dot(center.xyz,neighbor.xyz);const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
         const float depth=phosphor::denoiseDepthWeight(center.w,neighbor.w,p.depthThreshold,p.atrousStep);
         const float radiance=phosphor::denoiseLuminanceWeight(lum,diLuminance(color),variance,p.luminancePhi,p.varianceFloor);
-        const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(as_type<float>(centerMeta.x)-as_type<float>(meta.x))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,as_type<float>(centerMeta.x)):1;
+        const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?phosphor::denoiseRoughnessWeight(cosine,as_type<float>(centerMeta.x),as_type<float>(meta.x),as_type<float>(centerMeta.x),p.roughnessThreshold):1;
         const float weight=taps[x+2]*taps[y+2]*(normal*depth*radiance*rough);
         sum+=color*weight;weights+=weight;
     }
@@ -458,7 +455,7 @@ kernel void DN_KERNEL(denoise_atrous_guide4)(constant GPUDenoiseParams& p [[buff
         const float cosine=dot(center.xyz,neighbor.xyz);const float normal=phosphor::denoiseNormalWeight(cosine,p.normalPhi);
         const float depth=phosphor::denoiseDepthWeight(center.w,neighbor.w,p.depthThreshold,p.atrousStep);
         const float radiance=phosphor::denoiseLuminanceWeight(lum,diLuminance(color),variance,p.luminancePhi,p.varianceFloor);
-        const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?exp(-abs(as_type<float>(centerMeta.x)-as_type<float>(meta.x))/max(p.roughnessThreshold,1e-6f))*denoiseLobe(cosine,as_type<float>(centerMeta.x)):1;
+        const float rough=denoiseSignal(p)==DENOISE_SIGNAL_SPECULAR?phosphor::denoiseRoughnessWeight(cosine,as_type<float>(centerMeta.x),as_type<float>(meta.x),as_type<float>(centerMeta.x),p.roughnessThreshold):1;
         const float weight=taps[x+2]*taps[y+2]*(normal*depth*radiance*rough);sum+=color*weight;weights+=weight;
     }
     float3 result=weights>0?sum/weights:value;if(denoiseSignal(p)==DENOISE_SIGNAL_AO)result=saturate(result);output.write(float4(result,1),pixel);
