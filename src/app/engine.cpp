@@ -618,83 +618,7 @@ void Engine::run() {
                  options_.vsync ? "on" : "off", options_.ui ? "on" : "off");
         if (options_.warmup == 0 && !denoisedFixture_) beginMeasurement(context_->frameIndex());
     }
-    while (running_) {
-        if (context_->gpuFailureCount() != 0 || TemporalWorker::failureCount() != 0) {
-            exitCode_ = 1;
-            break;
-        }
-        const Clock::time_point start = Clock::now();
-        recorder_.frameFlags = 0;
-        graphCompileMs_ = 0.0f;
-        {
-            const pipe::PipelineStats& ps = pipelines_->stats();
-            requestsBeforeFrame_    = ps.requests;
-            rtCompileMsBeforeFrame_ = ps.renderThreadCompileMs;
-            requestMsBeforeFrame_   = pipelines_->requestMs();
-        }
-        {
-            // SDL's Cocoa event pump autoreleases AppKit objects: without a
-            // pool per iteration they pile up for the whole run (measured
-            // with malloc_history: +4.3k live blocks in 4 minutes).
-            NS::AutoreleasePool* eventPool = NS::AutoreleasePool::alloc()->init();
-            PH_ZONE("Events");
-            const auto eventsStart = Clock::now();
-            processEvents();
-            eventPool->release();
-            eventPumpMs_ = toMs(Clock::now() - eventsStart);
-        }
-        if (!running_) break;
-
-        if (pendingBench_) {
-            switchTestBench(*pendingBench_);
-            pendingBench_.reset();
-        }
-        handleMemoryPressure();
-
-        timer_->tick();
-        // The first fixture prepare waits for startup only, with no frame/index
-        // advance. Remove that wall time from the next SDL interval as well.
-        const float measuredDt=std::max(0.0f,timer_->getDeltaTime()-std::chrono::duration<float>(fixtureStartupPreviousFrame_).count());
-        fixtureStartupPreviousFrame_={};fixtureStartupThisFrame_={};
-        const float simDt = options_.fixedTimestep ? 1.0f / 60.0f : measuredDt;
-        const bool presented = frame(simDt);
-        fixtureStartupPreviousFrame_=fixtureStartupThisFrame_;
-        input_->resetFrameState();
-        if (presented && options_.simulatePressure) {
-            ++simulatedFrames_;
-            if (simulatedFrames_ == 10) pressure_->simulate(MemoryPressureMonitor::Level::Warning);
-            if (simulatedFrames_ == 20) pressure_->simulate(MemoryPressureMonitor::Level::Critical);
-        }
-        if (presented && options_.resizeEvery > 0 && ++resizeFrames_ % options_.resizeEvery == 0) {
-            // Alternate between two window sizes: the drawable size changes,
-            // so the render graph is recompiled (resize test).
-            resizeToggle_ = !resizeToggle_;
-            SDL_SetWindowSize(host_.window, resizeToggle_ ? 1280 : 1600, resizeToggle_ ? 720 : 900);
-        }
-        if (presented) ++framesOnBench_;
-        if (presented && options_.switchEvery > 0 && framesOnBench_ >= options_.switchEvery && !pendingBench_) {
-            // Same path as the 1-7 hotkeys.
-            if (!options_.switchSequence.empty()) {
-                // --switch-sequence: the listed benches in order (cyclic), not the next bench (F16 6.14a.d12: 2,4 = list bits 1 <-> 3).
-                switchSequenceIndex_ = (switchSequenceIndex_ + 1) % options_.switchSequence.size();
-                pendingBench_ = static_cast<TestBenchType>(options_.switchSequence[switchSequenceIndex_]);
-            } else {
-                pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
-            }
-        }
-        if (presented && options_.benchmark()) {
-            recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_ - fixtureStartupThisFrame_), toMs(frameWait_));
-        } else if (presented) {
-            ++presentedFrames_;
-        }
-        if (presented && options_.debugFrameDelayMs)
-            std::this_thread::sleep_for(std::chrono::milliseconds(options_.debugFrameDelayMs));
-        if (presented && options_.debugCompileStorm && measuring() && recorder_.frameCount() == 60) {
-            // F3.1 spike: 42 background compiles while frames are measured.
-            LOG_INFO("Compile storm: requesting every forward variant (salt %u)", options_.pipelineSalt);
-            renderer_->requestAllVariants();
-        }
-    }
+    while (running_ && step()) {}
     context_->waitIdle();
     if (context_->gpuFailureCount() != 0 || TemporalWorker::failureCount() != 0)
         exitCode_ = 1;
@@ -759,6 +683,85 @@ void Engine::run() {
         exitCode_ = 1;
     }
     if (!options_.debugHotReloadPath.empty() && !checkHotReloadCapture()) exitCode_ = 1;
+}
+
+bool Engine::step() {
+    if (context_->gpuFailureCount() != 0 || TemporalWorker::failureCount() != 0) {
+        exitCode_ = 1;
+        return false;
+    }
+    const Clock::time_point start = Clock::now();
+    recorder_.frameFlags = 0;
+    graphCompileMs_ = 0.0f;
+    {
+        const pipe::PipelineStats& ps = pipelines_->stats();
+        requestsBeforeFrame_    = ps.requests;
+        rtCompileMsBeforeFrame_ = ps.renderThreadCompileMs;
+        requestMsBeforeFrame_   = pipelines_->requestMs();
+    }
+    {
+        // SDL's Cocoa event pump autoreleases AppKit objects: without a
+        // pool per iteration they pile up for the whole run (measured
+        // with malloc_history: +4.3k live blocks in 4 minutes).
+        NS::AutoreleasePool* eventPool = NS::AutoreleasePool::alloc()->init();
+        PH_ZONE("Events");
+        const auto eventsStart = Clock::now();
+        processEvents();
+        eventPool->release();
+        eventPumpMs_ = toMs(Clock::now() - eventsStart);
+    }
+    if (!running_) return false;
+
+    if (pendingBench_) {
+        switchTestBench(*pendingBench_);
+        pendingBench_.reset();
+    }
+    handleMemoryPressure();
+
+    timer_->tick();
+    // The first fixture prepare waits for startup only, with no frame/index
+    // advance. Remove that wall time from the next SDL interval as well.
+    const float measuredDt=std::max(0.0f,timer_->getDeltaTime()-std::chrono::duration<float>(fixtureStartupPreviousFrame_).count());
+    fixtureStartupPreviousFrame_={};fixtureStartupThisFrame_={};
+    const float simDt = options_.fixedTimestep ? 1.0f / 60.0f : measuredDt;
+    const bool presented = frame(simDt);
+    fixtureStartupPreviousFrame_=fixtureStartupThisFrame_;
+    input_->resetFrameState();
+    if (presented && options_.simulatePressure) {
+        ++simulatedFrames_;
+        if (simulatedFrames_ == 10) pressure_->simulate(MemoryPressureMonitor::Level::Warning);
+        if (simulatedFrames_ == 20) pressure_->simulate(MemoryPressureMonitor::Level::Critical);
+    }
+    if (presented && options_.resizeEvery > 0 && ++resizeFrames_ % options_.resizeEvery == 0) {
+        // Alternate between two window sizes: the drawable size changes,
+        // so the render graph is recompiled (resize test).
+        resizeToggle_ = !resizeToggle_;
+        SDL_SetWindowSize(host_.window, resizeToggle_ ? 1280 : 1600, resizeToggle_ ? 720 : 900);
+    }
+    if (presented) ++framesOnBench_;
+    if (presented && options_.switchEvery > 0 && framesOnBench_ >= options_.switchEvery && !pendingBench_) {
+        // Same path as the 1-7 hotkeys.
+        if (!options_.switchSequence.empty()) {
+            // --switch-sequence: the listed benches in order (cyclic), not the next bench (F16 6.14a.d12: 2,4 = list bits 1 <-> 3).
+            switchSequenceIndex_ = (switchSequenceIndex_ + 1) % options_.switchSequence.size();
+            pendingBench_ = static_cast<TestBenchType>(options_.switchSequence[switchSequenceIndex_]);
+        } else {
+            pendingBench_ = static_cast<TestBenchType>((static_cast<int>(currentBench_) + 1) % testBenchCount());
+        }
+    }
+    if (presented && options_.benchmark()) {
+        recordBenchmarkFrame(measuredDt, toMs(Clock::now() - start - frameWait_ - fixtureStartupThisFrame_), toMs(frameWait_));
+    } else if (presented) {
+        ++presentedFrames_;
+    }
+    if (presented && options_.debugFrameDelayMs)
+        std::this_thread::sleep_for(std::chrono::milliseconds(options_.debugFrameDelayMs));
+    if (presented && options_.debugCompileStorm && measuring() && recorder_.frameCount() == 60) {
+        // F3.1 spike: 42 background compiles while frames are measured.
+        LOG_INFO("Compile storm: requesting every forward variant (salt %u)", options_.pipelineSalt);
+        renderer_->requestAllVariants();
+    }
+    return running_;
 }
 
 void Engine::pollShaderReload() {
