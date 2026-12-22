@@ -89,7 +89,7 @@ TEST_CASE("F13 baseline temporal accumulation preserves independent Bernoulli en
                 for(u32 k=0;k<9;++k)probability*=bits&(1u<<k)?visibility:1-visibility;
                 const glm::vec3 low(bits==511?1.0f:0.0f),high(bits==0?0.0f:1.0f),raw(float(bits&1u));
                 const auto next=denoiseTemporal(s,raw,history,p,low,high,metadata);
-                CHECK(next.valid);CHECK(next.length==settings.maxHistory);
+                CHECK(next.valid);CHECK(next.length==13); // accepted; ceil(1 / temporalAlpha)
                 mean+=probability*next.color[0];mass+=probability;
                 auto experimental=p;experimental.flags|=DENOISE_CLAMP_HISTORY;
                 biasedMean+=probability*denoiseTemporal(s,raw,history,experimental,low,high,metadata).color[0];
@@ -174,7 +174,7 @@ TEST_CASE("F13.6 soft change keeps history only inside the current neighbourhood
     const u32 length=h.length;REQUIRE(length>1);
     p.flags|=DENOISE_SOFT_CHANGE;
     auto kept=denoiseTemporal(s,glm::vec3(1.01f),h,p,{},{},sp,-1,glm::vec3(1.01f),glm::vec3(.05f));
-    CHECK(kept.length==length+1);CHECK(kept.color[0]==doctest::Approx(1+.01f*2*settings.temporalAlpha).epsilon(1e-4));
+    CHECK(kept.length==7);CHECK(kept.color[0]==doctest::Approx(1+.01f*2*settings.temporalAlpha).epsilon(1e-4));
     auto dropped=denoiseTemporal(s,glm::vec3(3),h,p,{},{},sp,-1,glm::vec3(3),glm::vec3(.05f));
     CHECK(dropped.length==1);CHECK(dropped.color[0]==doctest::Approx(3));
     p.flags&=~DENOISE_SOFT_CHANGE; // without the event a static history is never tested
@@ -271,6 +271,40 @@ TEST_CASE("F13.6 a specular history cap below the sample count keeps the weight 
     h=denoiseTemporal(s,glm::vec3(7),h,p,{},{},four);REQUIRE(h.valid);CHECK(h.length==2);CHECK(h.color[0]==doctest::Approx(7));
     // A single-sample frame under the cap blends normally.
     h=denoiseTemporal(s,glm::vec3(1),h,p,{},{},one);CHECK(h.length==2);CHECK(h.color[0]==doctest::Approx(4));
+}
+
+namespace {
+// A one-pixel specular history with the engine's default cap (--specular-max-history).
+struct SpecularPixel {
+    GPUDenoiseParams moving=denoiseParameters({},1,1,DENOISE_SIGNAL_SPECULAR,0,1,1,false);
+    DenoiseHistory history{};
+    SpecularPixel(){moving.maxHistory=128;}
+    void frame(float radiance,u32 flags=0){
+        auto p=moving;p.flags|=flags;
+        // The neighbourhood is wide enough for every soft change to keep the history.
+        history=denoiseTemporal(receiver(),glm::vec3(radiance),history,p,{},{},spec(),-1,glm::vec3(radiance),glm::vec3(1));
+    }
+};
+}
+TEST_CASE("rf.25.stop-after-motion-restarts-the-mean"){
+    SpecularPixel pixel;for(u32 i=0;i<200;++i)pixel.frame(1);
+    CHECK(pixel.history.length==13); // ceil(1 / temporalAlpha)
+    pixel.frame(2,DENOISE_STATIONARY);
+    CHECK(pixel.history.length==14);CHECK(pixel.history.color[0]==doctest::Approx(1+1/14.0));
+}
+TEST_CASE("rf.25.radiance-step-is-forgotten"){
+    SpecularPixel pixel;for(u32 i=0;i<200;++i)pixel.frame(1,DENOISE_STATIONARY);
+    REQUIRE(pixel.history.length==128);
+    pixel.frame(2,DENOISE_SOFT_CHANGE);
+    CHECK(pixel.history.length==7); // ceil(1 / (2 temporalAlpha))
+    for(u32 i=0;i<64;++i)pixel.frame(2,DENOISE_STATIONARY);
+    CHECK(2-pixel.history.color[0]<.1f); // share of the old radiance left
+}
+TEST_CASE("rf.25.static-view-is-unchanged"){
+    SpecularPixel pixel;for(u32 i=0;i<100;++i)pixel.frame(float(i%7),DENOISE_STATIONARY);
+    CHECK(pixel.history.length==100);
+    float sum=0;for(u32 i=0;i<100;++i)sum+=float(i%7);
+    CHECK(pixel.history.color[0]==doctest::Approx(sum/100));
 }
 
 // F15.1 (ticket 08): the lobe contract of the specular denoiser. The base rule (null lobe pointers) is untouched.
