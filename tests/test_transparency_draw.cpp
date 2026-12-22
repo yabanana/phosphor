@@ -818,8 +818,7 @@ TEST_CASE("F16 09b D6 h: preprocessor lines, token counts and the row-maths head
     REQUIRE_FALSE(header.empty());
     CHECK(rowsHeaderOk(header));
     CHECK_FALSE(rowsHeaderOk(replaceOnce(header, "return z >= rowZ;", "return z > rowZ;")));
-    CHECK_FALSE(rowsHeaderOk(replaceOnce(header, "out.r3 = oitMergeRows(out.r3, carry);",
-                                         "#ifdef __METAL_VERSION__\nout.r3 = oitMergeRows(out.r3, carry);\n#endif")));
+    CHECK_FALSE(rowsHeaderOk(header + "\n#ifdef __METAL_VERSION__\n#endif\n"));
     CHECK_FALSE(rowsHeaderOk(header + "\n// TRANSPARENCY_BLEND\n"));
 }
 

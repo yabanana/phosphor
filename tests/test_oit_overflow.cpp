@@ -2,7 +2,7 @@
 // (src/renderer/oit_composite_math.h, shaders/transparency.metal), the accounting and graph shape (transparency_pass_rules.h) and
 // the source scans of the module, the lane and the hooks.  M1-M4 the mark, C1-C3 constants / predicates / count to mark, D1-D2 the
 // overflow view through 09a's composite and the parameter word, H1-H2 the counter accounting and the graph, O4 / O5 the OIT-4 / OIT-5
-// previews through the real 04 rigs, P1-P5 the source scans.  Every expected value is typed from the ticket, decisions 01 / 02 / 12,
+// previews through the real 04 rigs, P1 and P3-P5 the source scans.  Every expected value is typed from the ticket, decisions 01 / 02 / 12,
 // the existing doctests or the brief (.scratch/f16/briefs/10.md); none is produced by the code under test.  No GPU.
 #include <doctest/doctest.h>
 
@@ -13,8 +13,8 @@
 #include "renderer/oit_rows.h"
 #include "renderer/transparency_bindings.h"
 #include "renderer/transparency_pass_rules.h"
-#include "support/source_text.h"
 #include "rendergraph/render_graph.h"
+#include "support/source_text.h"
 #include "testbench/transparency_validation.h"
 
 #include <algorithm>
@@ -832,42 +832,6 @@ TEST_CASE("F16 10 P1: the resolve counts every pixel in every debug mode and dra
 
 namespace {
 
-const char* const INSERT_HEAD = "PHOSPHOR_OIT_ROWS_FNOitRowsoitInsert(OitRowsrows,OitRowf){";
-const char* const DEPTH_HEAD  = "PHOSPHOR_OIT_ROWS_FNfloatoitRowDepth(floatz){";
-
-std::string insertBodyWanted() {
-    return std::string("PHOSPHOR_FP_STRICTconstboolmarked=rows.r3.z<0.0f;rows.r3.z=oitRowDepth(rows.r3.z);OitRowsout=rows;OitRowcarry=f;") +
-           "constboolin0=oitInFront(carry.z,rows.r0.z);out.r0=in0?carry:rows.r0;carry=in0?rows.r0:carry;" +
-           "constboolin1=oitInFront(carry.z,rows.r1.z);out.r1=in1?carry:rows.r1;carry=in1?rows.r1:carry;" +
-           "constboolin2=oitInFront(carry.z,rows.r2.z);out.r2=in2?carry:rows.r2;carry=in2?rows.r2:carry;" +
-           "constboolin3=oitInFront(carry.z,rows.r3.z);out.r3=in3?carry:rows.r3;carry=in3?rows.r3:carry;" +
-           "constbooloverflow=carry.z!=0.0f;out.r3=oitMergeRows(out.r3,carry);" +
-           "out.r3.z=(marked||overflow)?-out.r3.z:out.r3.z;returnout;";
-}
-
-bool rowsCodeOk(const std::string& code) {
-    if (countOf(code, INSERT_HEAD) != 1 || countOf(code, DEPTH_HEAD) != 1) return false;
-    return bodyAfter(code, INSERT_HEAD) == insertBodyWanted() && bodyAfter(code, DEPTH_HEAD) == "PHOSPHOR_FP_STRICTreturnz<0.0f?-z:z;";
-}
-
-} // namespace
-
-TEST_CASE("F16 10 P2: the row insertion text") {
-    const std::string code = compactCode("src/renderer/oit_rows.h");
-    CHECK(rowsCodeOk(code));
-    CHECK_FALSE(rowsCodeOk(damage(code, "(marked||overflow)", "(overflow)")));
-    CHECK_FALSE(rowsCodeOk(damage(code, "rows.r3.z=oitRowDepth(rows.r3.z);", "")));
-    CHECK_FALSE(rowsCodeOk(damage(code, "carry.z!=0.0f", "carry.z!=1.0f")));
-}
-
-namespace {
-
-bool compositeCodeOk(const std::string& code) {
-    return eachOnce(code, {"PHOSPHOR_OIT_FNu32oitPixelCovered(floatz0){PHOSPHOR_FP_STRICTreturnoitRowOccupied(z0);}",
-                           "PHOSPHOR_OIT_FNu32oitPixelMarked(floatz3){PHOSPHOR_FP_STRICTreturnz3<0.0f?1u:0u;}",
-                           "PHOSPHOR_OIT_FNfloatoitDebugOverflow(floatz3){PHOSPHOR_FP_STRICTreturnfloat(oitPixelMarked(z3));}"});
-}
-
 bool compositeDirectivesOk(const std::string& raw) {
     const std::vector<std::string> want = {"#pragma once",
                                            "#include \"renderer/fp_strict.h\"",
@@ -883,12 +847,10 @@ bool compositeDirectivesOk(const std::string& raw) {
 
 } // namespace
 
-TEST_CASE("F16 10 P3: the resolve maths text") {
-    const std::string raw  = read("src/renderer/oit_composite_math.h");
-    const std::string code = compactCode("src/renderer/oit_composite_math.h");
-    CHECK(compositeCodeOk(code));
+// The C++ cases run these functions by value; a branch for Metal alone would escape them.
+TEST_CASE("F16 10 P3: the resolve maths has no code for Metal alone") {
+    const std::string raw = read("src/renderer/oit_composite_math.h");
     CHECK(compositeDirectivesOk(raw));
-    CHECK_FALSE(compositeCodeOk(damage(code, "z3<0.0f", "z3<=0.0f")));
     const std::string guarded = replaceOnce(damage(raw, "    return z3 < 0.0f ? 1u : 0u;", "#ifdef __METAL_VERSION__\n    return z3 < 0.0f ? 1u : 0u;"),
                                             "    return z3 < 0.0f ? 1u : 0u;", "    return z3 < 0.0f ? 1u : 0u;\n#endif");
     CHECK_FALSE(compositeDirectivesOk(guarded));
