@@ -5,11 +5,13 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <random>
 #include <thread>
 
 #include <metal_stdlib>
 
 #include "materials/bsdf.h"
+#include "renderer/material_extension_pack.h"
 #include "renderer/ms_table.h"
 
 using namespace metal;
@@ -22,6 +24,7 @@ using namespace phosphor;
 #define DI_FN(name) name##_lobe
 static constexpr uint kMaterialFeatures = ~0u;
 #include "materials/di_lobe.h"
+#include "texture_transform_core.h"
 #pragma clang diagnostic pop
 
 namespace {
@@ -203,5 +206,24 @@ TEST_CASE("RF 28 sun disk: at a vanishing radius a thin material gets the delta 
             const float3 d = resolveAt(m, L, 1e-4f) - resolveAt(m, L);
             CHECK(std::max({std::abs(d.x), std::abs(d.y), std::abs(d.z)}) <= 1e-5f);
         }
+    }
+}
+
+TEST_CASE("RF 28a rotation: a vector read through a transformed slot agrees with the slot's tangent frame") {
+    std::mt19937 rng(28);
+    std::uniform_real_distribution<float> angle(-3.14159f, 3.14159f), scale(0.25f, 4.0f), component(-1.0f, 1.0f);
+    for (int i = 0; i < 1000; ++i) {
+        UvTransform transform;
+        transform.rotation = i == 0 ? float(M_PI / 6) : angle(rng);
+        transform.scale = {(rng() & 1u) ? scale(rng) : -scale(rng), (rng() & 1u) ? scale(rng) : -scale(rng)};
+        GPUTextureTransformRecord record{};
+        record.t[0] = makeGpuTextureTransform(transform);
+        const TexXf x{&record, 1u};
+        const float3 v(component(rng), component(rng), component(rng));
+        float3 T(1, 0, 0), B(0, 1, 0);
+        texXfFrameOn(x, 0, T, B);
+        const float3 expected = T * v.x + B * v.y + float3(0, 0, v.z);
+        CAPTURE(transform.rotation);
+        CHECK(length(texXfRotate(x, 0, v) - expected) <= 1e-5f);
     }
 }

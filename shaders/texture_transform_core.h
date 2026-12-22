@@ -108,22 +108,24 @@ static void texXfSlotUvDd(const device GPUMaterialExtRecord *extensions, uint fl
 
 // A tangent-space normal vector read through a transformed normal-like slot, expressed in the mesh's tangent frame: the texel axes are
 // T' = inv00 T - inv10 B and B' = -inv01 T + inv11 B (texXfFrameOn), so (a, b) -> a T' + b B' in the (T, B) basis.  Unchanged without a transform.
-static float3 texXfRotateTn(const device GPUMaterialExtRecord *extensions, uint flags, uint index, uint slot, float3 tn) {
-    if (extensions != nullptr && (flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) != 0u) {
-        const TexXf x = texXfForLayerOn(extensions, flags, index);
-        if (texXfHasOn(x, slot)) {
-            const GPUTextureTransform t = texXfGet(x, slot);
-            const float det = t.m[0] * t.m[3] - t.m[1] * t.m[2];
-            if (fabs(det) > 1e-12f) {
-                const float i00 = t.m[3] / det, i01 = -t.m[1] / det, i10 = -t.m[2] / det, i11 = t.m[0] / det;
-                const float2 tp = float2(i00, -i10), bp = float2(-i01, i11);
-                const float tl = length(tp), bl = length(bp);
-                if (tl > 1e-12f && bl > 1e-12f) {
-                    const float2 ts = tp / tl, bs = bp / bl;
-                    return float3(tn.x * ts.x + tn.y * bs.x, tn.x * ts.y + tn.y * bs.y, tn.z);
-                }
+static float3 texXfRotate(TexXf x, uint slot, float3 tn) {
+    if (texXfHasOn(x, slot)) {
+        const GPUTextureTransform t = texXfGet(x, slot);
+        const float det = t.m[0] * t.m[3] - t.m[1] * t.m[2];
+        if (fabs(det) > 1e-12f) {
+            const float i00 = t.m[3] / det, i01 = -t.m[1] / det, i10 = -t.m[2] / det, i11 = t.m[0] / det;
+            const float2 tp = float2(i00, -i10), bp = float2(-i01, i11);
+            const float tl = length(tp), bl = length(bp);
+            if (tl > 1e-12f && bl > 1e-12f) {
+                const float2 ts = tp / tl, bs = bp / bl;
+                return float3(tn.x * ts.x + tn.y * bs.x, tn.x * ts.y + tn.y * bs.y, tn.z);
             }
         }
     }
     return tn;
+}
+
+// texXfRotate through the block of a material or a layer sub-material.
+static float3 texXfRotateTn(const device GPUMaterialExtRecord *extensions, uint flags, uint index, uint slot, float3 tn) {
+    return texXfRotate(texXfForLayerOn(extensions, flags, index), slot, tn);
 }
