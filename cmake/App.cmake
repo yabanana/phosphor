@@ -391,10 +391,3 @@ endif()
 if(NOT EXISTS ${CMAKE_BINARY_DIR}/assets)
     file(CREATE_LINK ${CMAKE_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets SYMBOLIC)
 endif()
-
-# The F9 owner applies the separately reviewed typed gateway patch first. This
-# writer does not alter PipelineCache or enable a speculative SDK/lifetime path.
-option(PHOSPHOR_METALFX_DENOISED_FACTORY "Enable the reviewed denoised PipelineCache gateway" OFF)
-if(PHOSPHOR_METALFX_DENOISED_FACTORY)
-    target_compile_definitions(phosphor PRIVATE PHOSPHOR_METALFX_DENOISED_FACTORY=1)
-endif()
