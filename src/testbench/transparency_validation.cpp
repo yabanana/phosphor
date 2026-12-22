@@ -1312,71 +1312,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
 
     const RigScene rig{ecs, scene, textures, mesh_};
 
-    if (s.paneRoom) {
-        // F16 ticket 20a: pane-room.  The 256 floor checks row by row from (-8, -8), the back wall (both in backdrop_), the two panes
-        // unless /bg=1 (A then B, in blended_), then the sun and the point light (lit_; a light takes no SceneStore slot).
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-        const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
-        const u32 dark   = addLitMaterial(scene, "pane-room-check-dark", glm::vec3(PaneRoomCheckDark), 1.0f, 0.0f, PaneRoomRoughness, false);
-        const u32 bright = addLitMaterial(scene, "pane-room-check-bright", glm::vec3(PaneRoomCheckBright), 1.0f, 0.0f, PaneRoomRoughness, false);
-        const u32 wall   = addLitMaterial(scene, "pane-room-wall", glm::vec3(PaneRoomWallBase), 1.0f, 0.0f, PaneRoomRoughness, false);
-        const float origin = -0.5f * float(PaneRoomChecks) * PaneRoomCheck; // -8 m: the floor is centred on the origin
-        backdrop_.reserve(static_cast<size_t>(PaneRoomChecks) * PaneRoomChecks + 1u);
-        for (u32 row = 0; row < PaneRoomChecks; ++row)
-            for (u32 column = 0; column < PaneRoomChecks; ++column)
-                backdrop_.push_back(rig.instance({origin + (float(column) + 0.5f) * PaneRoomCheck, 0.0f, origin + (float(row) + 0.5f) * PaneRoomCheck}, up,
-                                             {PaneRoomCheck, PaneRoomCheck, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
-        if (s.clipGlass) {
-            // F16 ticket 26b: clip-glass-orbit's back wall is ClipGlassWallColumns x ClipGlassWallRows checks of ClipGlassWallCell m (the
-            // floor's two materials, row by row from the lower left), then pane G of raster glass at pane A's placement (lit_).
-            backdrop_.reserve(backdrop_.size() + static_cast<size_t>(ClipGlassWallColumns) * ClipGlassWallRows);
-            for (u32 row = 0; row < ClipGlassWallRows; ++row)
-                for (u32 column = 0; column < ClipGlassWallColumns; ++column)
-                    backdrop_.push_back(rig.instance({-0.5f * PaneRoomWallWidth + (float(column) + 0.5f) * ClipGlassWallCell,
-                                                  (float(row) + 0.5f) * ClipGlassWallCell, PaneRoomWallZ},
-                                                 identity, {ClipGlassWallCell, ClipGlassWallCell, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
-            const u32 checker = textures.loadTextureFromMemory(clipChecker().data(), ClipCheckerWidth, ClipCheckerHeight, 4, false);
-            lit_.push_back(rig.instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, addClipGlassMaterial(scene, checker)));
-        } else {
-            backdrop_.push_back(rig.instance({0.0f, 0.5f * PaneRoomWallHeight, PaneRoomWallZ}, identity, {PaneRoomWallWidth, PaneRoomWallHeight, 1.0f}, wall));
-        }
-        if (!s.bg && !s.clipGlass) {
-            // F16 ticket 20b: clip-blend-orbit lights both panes (A through the ClipChecker texture); pane-room keeps 20a's unlit panes.
-            const u32 checker = s.clipOrbit ? textures.loadTextureFromMemory(clipChecker().data(), ClipCheckerWidth, ClipCheckerHeight, 4, false)
-                                            : INVALID_TEXTURE_INDEX;
-            const u32 paneA = s.clipOrbit ? addClipPaneMaterial(scene, "clip-blend-orbit-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false, checker)
-                                          : addPaneMaterial(scene, "pane-room-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false);
-            const u32 paneB = s.clipOrbit ? addClipPaneMaterial(scene, "clip-blend-orbit-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true, INVALID_TEXTURE_INDEX)
-                                          : addPaneMaterial(scene, "pane-room-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true);
-            blended_.push_back(rig.instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, paneA));
-            blended_.push_back(rig.instance({PaneBX, PaneBY, PaneBZ}, glm::angleAxis(glm::radians(PaneBYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)),
-                                        {PaneBSide, PaneBSide, 1.0f}, paneB));
-        }
-        const EntityID sun = ecs.createEntity();
-        TransformComponent sunTransform;
-        sunTransform.rotation = orientLight(glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ));
-        sunTransform.updateMatrix();
-        ecs.addComponent(sun, TransformComponent(sunTransform));
-        LightComponent sunLight;
-        sunLight.type      = LightType::Directional;
-        sunLight.color     = glm::vec3(1.0f);
-        sunLight.intensity = PaneRoomSunIrradiance;
-        ecs.addComponent(sun, LightComponent(sunLight));
-        lit_.push_back(sun);
-        const EntityID point = ecs.createEntity();
-        TransformComponent pointTransform;
-        pointTransform.position = {PaneRoomPointX, PaneRoomPointY, PaneRoomPointZ};
-        pointTransform.updateMatrix();
-        ecs.addComponent(point, TransformComponent(pointTransform));
-        LightComponent pointLight;
-        pointLight.type      = LightType::Point;
-        pointLight.color     = glm::vec3(1.0f);
-        pointLight.intensity = PaneRoomPointIntensity;
-        pointLight.range     = PaneRoomPointRange;
-        ecs.addComponent(point, LightComponent(pointLight));
-        lit_.push_back(point);
-        return;
-    }
+    if (s.paneRoom) return setupPaneRoom(rig);
     if (!s.fog.empty()) {
         // F16 ticket 17 (brief 17b): the fog-pane rigs.  In backdrop_: the ground, the back wall (not for fog-pane-400, where it would hide
         // the far pane) and the parked unlit quad (every rig: the opaque resolve module's feature union is the same in every capture); then
@@ -2330,6 +2266,75 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
         light.range = point.range;
         ecs.addComponent(light_, LightComponent(light));
     }
+}
+
+void TransparencyValidation::setupPaneRoom(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    TextureManager& textures = rig.textures;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 20a: pane-room.  The 256 floor checks row by row from (-8, -8), the back wall (both in backdrop_), the two panes
+    // unless /bg=1 (A then B, in blended_), then the sun and the point light (lit_; a light takes no SceneStore slot).
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+    const u32 dark   = addLitMaterial(scene, "pane-room-check-dark", glm::vec3(PaneRoomCheckDark), 1.0f, 0.0f, PaneRoomRoughness, false);
+    const u32 bright = addLitMaterial(scene, "pane-room-check-bright", glm::vec3(PaneRoomCheckBright), 1.0f, 0.0f, PaneRoomRoughness, false);
+    const u32 wall   = addLitMaterial(scene, "pane-room-wall", glm::vec3(PaneRoomWallBase), 1.0f, 0.0f, PaneRoomRoughness, false);
+    const float origin = -0.5f * float(PaneRoomChecks) * PaneRoomCheck; // -8 m: the floor is centred on the origin
+    backdrop_.reserve(static_cast<size_t>(PaneRoomChecks) * PaneRoomChecks + 1u);
+    for (u32 row = 0; row < PaneRoomChecks; ++row)
+        for (u32 column = 0; column < PaneRoomChecks; ++column)
+            backdrop_.push_back(rig.instance({origin + (float(column) + 0.5f) * PaneRoomCheck, 0.0f, origin + (float(row) + 0.5f) * PaneRoomCheck}, up,
+                                         {PaneRoomCheck, PaneRoomCheck, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
+    if (s.clipGlass) {
+        // F16 ticket 26b: clip-glass-orbit's back wall is ClipGlassWallColumns x ClipGlassWallRows checks of ClipGlassWallCell m (the
+        // floor's two materials, row by row from the lower left), then pane G of raster glass at pane A's placement (lit_).
+        backdrop_.reserve(backdrop_.size() + static_cast<size_t>(ClipGlassWallColumns) * ClipGlassWallRows);
+        for (u32 row = 0; row < ClipGlassWallRows; ++row)
+            for (u32 column = 0; column < ClipGlassWallColumns; ++column)
+                backdrop_.push_back(rig.instance({-0.5f * PaneRoomWallWidth + (float(column) + 0.5f) * ClipGlassWallCell,
+                                              (float(row) + 0.5f) * ClipGlassWallCell, PaneRoomWallZ},
+                                             identity, {ClipGlassWallCell, ClipGlassWallCell, 1.0f}, (column + row) % 2 == 0 ? dark : bright));
+        const u32 checker = textures.loadTextureFromMemory(clipChecker().data(), ClipCheckerWidth, ClipCheckerHeight, 4, false);
+        lit_.push_back(rig.instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, addClipGlassMaterial(scene, checker)));
+    } else {
+        backdrop_.push_back(rig.instance({0.0f, 0.5f * PaneRoomWallHeight, PaneRoomWallZ}, identity, {PaneRoomWallWidth, PaneRoomWallHeight, 1.0f}, wall));
+    }
+    if (!s.bg && !s.clipGlass) {
+        // F16 ticket 20b: clip-blend-orbit lights both panes (A through the ClipChecker texture); pane-room keeps 20a's unlit panes.
+        const u32 checker = s.clipOrbit ? textures.loadTextureFromMemory(clipChecker().data(), ClipCheckerWidth, ClipCheckerHeight, 4, false)
+                                        : INVALID_TEXTURE_INDEX;
+        const u32 paneA = s.clipOrbit ? addClipPaneMaterial(scene, "clip-blend-orbit-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false, checker)
+                                      : addPaneMaterial(scene, "pane-room-pane-a", glm::vec3(PaneAR, PaneAG, PaneAB), PaneAAlpha, false);
+        const u32 paneB = s.clipOrbit ? addClipPaneMaterial(scene, "clip-blend-orbit-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true, INVALID_TEXTURE_INDEX)
+                                      : addPaneMaterial(scene, "pane-room-pane-b", glm::vec3(PaneBR, PaneBG, PaneBB), PaneBAlpha, true);
+        blended_.push_back(rig.instance({PaneAX, PaneAY, PaneAZ}, identity, {PaneAWidth, PaneAHeight, 1.0f}, paneA));
+        blended_.push_back(rig.instance({PaneBX, PaneBY, PaneBZ}, glm::angleAxis(glm::radians(PaneBYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                    {PaneBSide, PaneBSide, 1.0f}, paneB));
+    }
+    const EntityID sun = ecs.createEntity();
+    TransformComponent sunTransform;
+    sunTransform.rotation = orientLight(glm::vec3(PaneRoomSunX, PaneRoomSunY, PaneRoomSunZ));
+    sunTransform.updateMatrix();
+    ecs.addComponent(sun, TransformComponent(sunTransform));
+    LightComponent sunLight;
+    sunLight.type      = LightType::Directional;
+    sunLight.color     = glm::vec3(1.0f);
+    sunLight.intensity = PaneRoomSunIrradiance;
+    ecs.addComponent(sun, LightComponent(sunLight));
+    lit_.push_back(sun);
+    const EntityID point = ecs.createEntity();
+    TransformComponent pointTransform;
+    pointTransform.position = {PaneRoomPointX, PaneRoomPointY, PaneRoomPointZ};
+    pointTransform.updateMatrix();
+    ecs.addComponent(point, TransformComponent(pointTransform));
+    LightComponent pointLight;
+    pointLight.type      = LightType::Point;
+    pointLight.color     = glm::vec3(1.0f);
+    pointLight.intensity = PaneRoomPointIntensity;
+    pointLight.range     = PaneRoomPointRange;
+    ecs.addComponent(point, LightComponent(pointLight));
+    lit_.push_back(point);
 }
 
 void TransparencyValidation::update(float, ECS& ecs) {
