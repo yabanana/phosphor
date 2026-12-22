@@ -121,6 +121,7 @@ struct AccelerationStructures::Impl {
     u32 slots = 0, materialCount = 0, rayCount = 0, selectedProbe = RT_PROBE_PRIMARY;
     bool enabled = false, trace = false, secondary = false, diagnostic = false;
     bool debugView = false, sampled = false;
+    bool wantTrace = false; // A debug view, probe or check: the product only builds the structures.
     u64 lastGraphSignature = ~u64{0};
     RtReport stats{};
 
@@ -144,13 +145,16 @@ struct AccelerationStructures::Impl {
         if (!o.rtEnabled) return;
         clearPipeline = p.request(kernelDesc("rt_clear_counters"));
         instancePipeline = p.request(kernelDesc("rt_write_instances"));
-        generatePrimary = p.request(kernelDesc("rt_generate_primary"));
-        generateSecondary = p.request(kernelDesc("rt_generate_secondary"));
-        auto traceDesc = kernelDesc("rt_trace_rays");
-        traceDesc.linkedFunctions = {"rt_alpha_generic"};
-        tracePipeline = p.request(traceDesc);
-        debugPipeline = p.request(kernelDesc("rt_debug_view"));
-        for (auto format : {rg::Format::BGRA8Srgb, rg::Format::RGBA16Float}) requestPresent(format);
+        wantTrace = debugView || o.rtProbe != RtProbe::None || o.debugRt != 0;
+        if (wantTrace) {
+            generatePrimary = p.request(kernelDesc("rt_generate_primary"));
+            generateSecondary = p.request(kernelDesc("rt_generate_secondary"));
+            auto traceDesc = kernelDesc("rt_trace_rays");
+            traceDesc.linkedFunctions = {"rt_alpha_generic"};
+            tracePipeline = p.request(traceDesc);
+            debugPipeline = p.request(kernelDesc("rt_debug_view"));
+            for (auto format : {rg::Format::BGRA8Srgb, rg::Format::RGBA16Float}) requestPresent(format);
+        }
         for (auto& f : frames) {
             for (auto*& table : f.tables) {
                 auto* d = MTL4::ArgumentTableDescriptor::alloc()->init();
@@ -370,9 +374,9 @@ struct AccelerationStructures::Impl {
             stats.proxyAcnePct = static_cast<float>(manifest.measured.acnePercent);
         }
         // Requesting/waiting for compilation is allowed only at scene loading.
-        for (auto h : {clearPipeline, instancePipeline, generatePrimary, generateSecondary, tracePipeline, debugPipeline})
-            pipelines.waitReady(h);
-        const bool wantTrace = debugView || options.rtProbe != RtProbe::None || options.debugRt != 0;
+        for (auto h : {clearPipeline, instancePipeline}) pipelines.waitReady(h);
+        if (wantTrace)
+            for (auto h : {generatePrimary, generateSecondary, tracePipeline, debugPipeline}) pipelines.waitReady(h);
         const bool wantFull = debugView || options.rtProbe != RtProbe::None || options.visibility;
         const u64 fullPixels = u64(context.width()) * context.height();
         if (fullPixels > std::numeric_limits<u32>::max()) throw std::invalid_argument("RT ray capacity overflow");
@@ -629,7 +633,7 @@ struct AccelerationStructures::Impl {
         // Keep the diagnostic graph/resources stable. --debug-rt N controls
         // CPU checking cadence; GPU snapshots are produced in every frame.
         diagnostic = options.debugRt > 0;
-        trace = debugView || options.rtProbe != RtProbe::None || diagnostic;
+        trace = wantTrace;
         selectedProbe = options.rtProbe != RtProbe::None ? probeType(options.rtProbe) : RT_PROBE_PRIMARY;
         stats.probe = trace ? probeName(selectedProbe) : "none";
         secondary = trace && selectedProbe != RT_PROBE_PRIMARY;
