@@ -121,6 +121,7 @@ def judge(reference, candidate, protocol, signal, views=1):
         return result | {"state": "no reference"}
 
     candidates = clip(candidate, instants)
+    # A segment starts before its event: the change-of-error ghost needs two earlier judged frames.
     segments = []
     for first, end in protocol["segments"]:
         frames = [i for i in range(first, end) if i % views == 0]

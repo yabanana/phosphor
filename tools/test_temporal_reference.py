@@ -49,6 +49,14 @@ class Clips(unittest.TestCase):
         self.assertTrue(self.judge(map(ramp, range(INSTANTS)))["passed"])
         self.assertFalse(self.judge([ramp(max(0, i - 8)) for i in range(INSTANTS)])["passed"])
 
+    def test_a_late_step_fails_below_the_error_limit(self):
+        def step(lag):
+            return [0.05 * (i >= 96 + lag) for i in range(INSTANTS)]
+
+        self.assertTrue(self.judge(step(0), mean=step(0))["passed"])
+        for lag in (1, 8):
+            self.assertFalse(self.judge(step(lag), mean=step(0))["passed"], lag)
+
     def test_a_static_bias_on_a_ramp_is_not_a_ghost(self):
         self.assertTrue(self.judge([ramp(i) - 0.02 for i in range(INSTANTS)])["passed"])
 
@@ -75,9 +83,10 @@ class Clips(unittest.TestCase):
     def test_view_split(self):
         # The second view of a two-view candidate sees another image; only the frames of view 0 have a reference.
         candidate = [ramp(i) + (i % 2) for i in range(INSTANTS)]
-        result = self.judge(candidate, views=2)
-        self.assertTrue(result["passed"])
-        self.assertEqual(result["unjudged_views"], [1])
+        output = self.root / "result.json"
+        code = temporal_reference.main(["judge", str(self.reference()), str(self.clip(candidate)), "--signal", "sun",
+                                        "--views", "2", "--output", str(output)])
+        self.assertEqual((code, json.loads(output.read_text())["unjudged_views"]), (0, [1]))
         self.assertFalse(self.judge(candidate, views=1)["passed"])
 
     def test_every_recovery_event_is_judged_once(self):
@@ -90,9 +99,10 @@ class Clips(unittest.TestCase):
             self.judge(map(ramp, range(INSTANTS - 1)))
 
     def test_reduce_averages_the_last_repeats_and_deletes_the_raw_frames(self):
-        # Two instants of six repeats; the first two of each are a history that has not settled.
-        raw = self.clip([9, 9, 1, 2, 3, 6, 9, 9, 5, 5, 5, 5])
-        temporal_reference.reduce(raw, self.root / "out", repeats=6, last=4)
+        # Two instants; DDGI averages 16 of 64 repeats, the earlier ones are a history that has not settled.
+        unsettled = [9] * 48
+        raw = self.clip(unsettled + [1] * 4 + [2] * 4 + [3] * 4 + [6] * 4 + unsettled + [5] * 16)
+        self.assertEqual(temporal_reference.main(["reduce", str(raw), str(self.root / "out"), "--signal", "ddgi"]), 0)
 
         def values(name):
             return [pfm.read(self.root / "out" / name / f"frame-{i:06d}.pfm")[2][0] for i in range(2)]
@@ -119,6 +129,8 @@ class Clips(unittest.TestCase):
         for signal in PROTOCOL["signals"].values():
             raw, candidate, two_views = next(lines), next(lines), next(lines)
             reference = shlex.join(signal["reference"])
+            # A filter on one side only would be judged as lag.
+            self.assertNotIn("--capture-linear-signal", signal["reference"])
             self.assertIn("--settled-reference 64", raw)
             self.assertIn(reference, raw.split(common)[1])
             interval = int(signal["reference"][signal["reference"].index("--history-reset-every") + 1])

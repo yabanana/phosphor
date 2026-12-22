@@ -4,7 +4,7 @@
   "reconstruction_support_radius": 1,
   "instants": 160,
   "repeats": 64,
-  "segments": [[32, 64], [64, 96], [96, 128], [128, 160]],
+  "segments": [[28, 64], [60, 96], [92, 128], [124, 160]],
   "events": [
     {"name": "box-rest", "frame": 64, "window": 16, "stable_frames": 2},
     {"name": "box-jump", "frame": 96, "window": 16, "stable_frames": 2},
@@ -30,8 +30,8 @@
   ],
   "signals": {
     "sun": {"capture": "shadow", "scale": 1, "average_last": 64, "reference": ["--history-reset-every", "1"]},
-    "ao": {"capture": "ao-filtered", "scale": 1, "average_last": 64,
-           "reference": ["--history-reset-every", "1", "--capture-linear-signal", "ao"]},
+    "ao": {"capture": "ao-filtered", "scale": 1, "average_last": 16, "noise_instants": [66, 96],
+           "reference": ["--history-reset-every", "64"]},
     "direct": {"capture": "direct", "scale": 1, "average_last": 64,
                "reference": ["--history-reset-every", "1", "--lighting", "brute"]},
     "ddgi": {"capture": "indirect-diffuse", "scale": 1, "average_last": 16, "noise_instants": [66, 96],
@@ -39,7 +39,7 @@
     "fog": {"capture": "hdr", "scale": 1, "average_last": 64,
             "flags": ["--atmosphere", "on", "--fog", "on", "--clouds", "off",
                       "--fog-density", "0.05", "--fog-height-falloff", "0", "--atmo-freeze-clock",
-                      "--gi", "off", "--ao", "off", "--lighting-denoise", "off", "--lighting", "brute"],
+                      "--gi", "off", "--ao", "off", "--lighting-denoise", "off", "--lighting", "legacy"],
             "reference": ["--history-reset-every", "1", "--fog-history", "off", "--fog-local-samples", "16"]}
   }
 }
