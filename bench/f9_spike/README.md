@@ -1,6 +1,6 @@
-# bench/f9_spike — RT proxy cook (F9-S4), measurement tool, not engine code
+# bench/f9_spike — RT proxy cook (F9-S4) and shader-validation probe (F14-K2), measurement tools, not engine code
 
-It produces `assets/manifests/sponza.rtproxy.json`; the procedure is in
+F9-S4 produces `assets/manifests/sponza.rtproxy.json`; the procedure is in
 [tools/rt_proxy_cook](../../tools/rt_proxy_cook/README.md).  The other F9
 spikes are in the history up to revision `635f0134`; their results stay in
 `bench/results/f9-spike/` and in `docs/opt-log.md`, "F9 — Spike".
@@ -26,3 +26,13 @@ receiver's own instance (acne), error by distance and blame per mesh.  Three
 policies start coarse and upgrade the blamed meshes until shadow <= 0.5%,
 primary bad <= 0.2%, dt95 <= 1 cm, acne <= 0.5%.  Controls: full-vs-full is
 exactly 0, s01 exceeds the thresholds, a sabotaged mesh is detected.
+
+## F14-K2 — Metal shader-validation defect (`s8_engine_di.cpp`)
+
+Rerun after every OS or Xcode update.  It repeats the engine's DI kernel and a
+reduction of it on identical inputs and counts the repeats that differ:
+
+    MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 <build>/f9_spike --only F14-K2
+
+Control: without the two variables both kernels report 0.  Results and meaning:
+[F14.4 analysis](../../docs/implementation/F14.4-VALIDATION-NONDETERMINISM-2026-11-12.md).
