@@ -84,7 +84,7 @@ private:
         bool valid = false;
         u32 capacity = 0;
         u64 frame = 0, lastBuild = 0, tableGeneration = 0;
-        std::vector<u64> versions, resources;
+        std::vector<u64> resources;
     };
     void retire(u32 mesh, u64 frame);
     void validateDestination(u64 resourceID, u64 bytes) const;

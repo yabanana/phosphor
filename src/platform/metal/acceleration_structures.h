@@ -72,7 +72,6 @@ public:
     [[nodiscard]] u64 version() const;
     [[nodiscard]] bool active() const;
     [[nodiscard]] bool hasTrace() const;
-    [[nodiscard]] bool maintenancePending() const;
     [[nodiscard]] rg::AccelerationStructureRef tlasRef() const;
     [[nodiscard]] rg::BufferRef geometryBufferRef() const;
     [[nodiscard]] Readback readback(u32 slot) const;
@@ -95,10 +94,6 @@ public:
     [[nodiscard]] std::span<const GPUVertex> vertices() const;
     [[nodiscard]] u64 geometryRevision() const;
 
-    // Existing GPU producers may request refit after updating vertices. Their
-    // producer must be represented by the graph; CPU tests use updateVertices.
-    void requestRefit(u32 mesh, u64 vertexRevision);
-    void requestRebuild(u32 mesh);
     // Replaces exactly this mesh's original vertex range and stages a graph
     // upload before BLAS maintenance. Caller owns raster/meshlet bound updates;
     // F9 diagnostics use RT view with meshlet culling disabled. Proxy meshes
