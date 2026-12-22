@@ -173,7 +173,7 @@ struct EngineRun {
     std::map<u32, std::vector<GPUParticle>> kept; // stand-in pools of [keepFirst, keepLast]
 };
 
-// 31a's runEngineOrder with the twin, the counters and the check (the order of Engine::frame / syncF16Particles / checkF16Particles).
+// 31a's runEngineOrder with the twin, the counters and the check (the order of Engine::frame / syncF16Particles / SelfChecks::checkParticles).
 EngineRun runEngine(const char* scenario, u32 frames, u32 finalFrame, u32 period, u32 corrupt = PARTICLE_CORRUPT_NONE,
                     const StandInDt& standInDt = {}, u32 keepFirst = 1, u32 keepLast = 0) {
     ECS ecs;
