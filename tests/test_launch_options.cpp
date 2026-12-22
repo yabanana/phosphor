@@ -1303,6 +1303,10 @@ TEST_CASE("F10-F12 launch contract refuses unavailable receiver paths and tiers"
     CHECK_FALSE(parse({"--debug-lighting-corrupt","caster"},o,e));
     REQUIRE(parse({"--render-path","visibility","--shadows","csm","--debug-lighting","1","--debug-lighting-corrupt","caster"},o,e));
     CHECK(o.debugLightingCorrupt==2);
+    CHECK_FALSE(parse({"--render-path","visibility","--rt","on","--shadows","rt","--debug-lighting","1","--debug-lighting-corrupt","caster"},o,e));
+    CHECK(e=="Caster negative control requires --shadows csm");
+    CHECK_FALSE(parse({"--render-path","visibility","--rt","on","--lighting","restir","--shadows","off","--debug-lighting","1","--debug-lighting-corrupt","caster"},o,e));
+    CHECK(e=="Caster negative control requires --shadows csm");
 }
 
 TEST_CASE("F15.3 --capture-linear-accumulate averages the frames ending at the capture frame") {

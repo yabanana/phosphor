@@ -32,7 +32,7 @@ struct ShadowPasses::Impl {
     enum Pass { Clear, Guide, Pack, Cull, Pcss, Sun, Temporal, Filter, Contact, PassCount };
     MetalContext& c; PipelineCache& pipelines; SceneRenderer& scene; MeshRenderer& mesh; VisibilityRenderer& visibility;
     AccelerationStructures* rt;
-    LaunchOptions options; ShadowSettings settings;
+    LaunchOptions options; ShadowSettings settings; SolarPassPlan plan;
     std::unique_ptr<RtConsumer> sunConsumer;
     Frame frame{}; GPUShadowParams params{}; MTL::GPUAddress paramsAddress=0;
     std::array<pipe::PipelineHandle,PassCount> kernels{};
@@ -121,6 +121,7 @@ struct ShadowPasses::Impl {
         settings.mode=o.shadows==ShadowMode::RT?ShadowTechnique::RayTraced:
                       o.shadows==ShadowMode::CSM?ShadowTechnique::Cascaded:ShadowTechnique::Off;
         validateShadowSettings(settings);
+        plan=solarPassPlan(settings.mode);
         if(settings.staticCache && o.shadows!=ShadowMode::CSM)
             throw std::invalid_argument("--shadow-cache on requires --shadows csm");
         const char* names[]={"shadow_receiver_clear","shadow_surface_guides","shadow_receiver_pack","shadow_caster_flags",
@@ -135,8 +136,7 @@ struct ShadowPasses::Impl {
         d.functions={"","shadow_depth_mesh","shadow_depth_fragment"};d.mesh.meshThreads=128; meshDepth=p.request(d);casterDescs[1]=d;
         // F15 closure (ticket 15): the transmittance map pipelines are requested by requestTransmitPipelines() when the scene first has a
         // transmissive caster (a scene without glass keeps the pipeline set it had before ticket 15).
-        // The PCSS pass (also present with --shadows off, where it writes a fully lit mask) always binds the four transmittance maps: a 1x1 zero
-        // texture stands in while the scene has no transmissive casters .
+        // The PCSS pass always binds the four transmittance maps: a 1x1 zero texture stands in while the scene has no transmissive casters.
         dummyTransmit=lighting::texture(c,1,1,MTL::PixelFormatRGBA32Float,"CSM transmittance disabled zero"); // also bound as the receiver-own texture of the guide producers while the map is off
         receiver=p.request(receiverDesc());
         if(settings.staticCache) {
@@ -361,7 +361,7 @@ struct ShadowPasses::Impl {
     }
     void prepare(const SceneStore& store,std::span<const GPULight> lights,const Frame& f) {
         frame=f;reserve(store.slotCapacity(),f.backingWidth,f.backingHeight);
-        solar.prepare(history,f.view,[this]{return lighting::buffer(c,capacity*sizeof(GPUShadowHistory),"Solar visibility history");});
+        if(plan.visibility)solar.prepare(history,f.view,[this]{return lighting::buffer(c,capacity*sizeof(GPUShadowHistory),"Solar visibility history");});
         if(store.stats().structure || store.stats().fullInstances || !store.instanceDeltas().empty() || !store.motionSlots().empty() || !store.dirtyRoots().empty())++casterRevision;
         if(store.materialsChanged())++materialRevision;
         if(cachedPipelineGeneration!=pipelines.generation()) {
@@ -449,8 +449,8 @@ struct ShadowPasses::Impl {
             }
         }
         if(options.debugLighting) {
-            auto& slot=slots[f.slot];slot.expectedCount=params.slotCount;
-            for(u32 i=0;i<params.slotCount;++i) {
+            auto& slot=slots[f.slot];slot.expectedCount=plan.cascades?params.slotCount:0u; // flags exist only where casters are selected
+            for(u32 i=0;i<slot.expectedCount;++i) {
                 u32 flags=0;const auto& instance=store.instances()[i];
                 if((instance.flags&INSTANCE_FLAG_VALID)&&(instance.flags&2u)&&instance.meshIndex<geometry.size()) {
                     const auto sphere=cullWorldSphere(worldMatrices.data()+size_t(i)*16,geometry[instance.meshIndex].boundingSphere);
@@ -602,7 +602,7 @@ struct ShadowPasses::Impl {
         }
     }
     void add(rg::RenderGraph& g,rg::TextureRef v,rg::TextureRef d) {
-        using namespace rg;visibilityRef=v;depthRef=d;auto& f=slots[frame.slot];poseRef=visibility.importPoseHistory(g);
+        using namespace rg;visibilityRef=v;depthRef=d;poseRef=visibility.importPoseHistory(g);
         // These compute-written guides also become raster MRTs. Match the
         // physical depth attachment, not the smaller active DRS rectangle.
         // Buffer indexing, viewport, dispatch and readback keep frame.width/height.
@@ -610,7 +610,7 @@ struct ShadowPasses::Impl {
         if(receiverDepth.width<frame.width||receiverDepth.height<frame.height)
             throw std::logic_error("Lighting receiver active extent exceeds its depth attachment");
         surfaceRef=g.importBuffer("Pre-resolve shadow surface",{capacity*sizeof(GPUShadowSurface)},ImportPerFrame);
-        flagsRef=g.importBuffer("Independent CSM caster flags",{std::max<u64>(1,casterCapacity)*4},ImportPerFrame);
+        if(plan.cascades)flagsRef=g.importBuffer("Independent CSM caster flags",{std::max<u64>(1,casterCapacity)*4},ImportPerFrame);
         counterRef=g.importBuffer("Shadow counters",{sizeof(GPUShadowCounters)},ImportPerFrame|ImportOutput);
         if(dummyTransmit)dummyTransmitRef=g.importTexture("CSM transmittance disabled",{Format::RGBA32Float,1,1},ImportContentsDefined);
         g.addPass("Shadow receiver clear",PassType::Compute,[&](PassBuilder& b){
@@ -647,6 +647,13 @@ struct ShadowPasses::Impl {
                 //3/5/6/15 are instances/meshes/vertices/counters from common().
                 t->setAddress(scene.indexBuffer()->gpuAddress(),18);texture(t,ctx,pointRef,5);texture(t,ctx,normalRef,6);texture(t,ctx,keyRef,10);texture(t,ctx,depthRef,0);texture(t,ctx,receiverOwnRef,ST_RECEIVER_OWN);extensionsBind(t);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Pack],t,frame.width,frame.height);});
         }
+        if(plan.cascades)addCascadePasses(g);
+        if(plan.visibility)addVisibilityPasses(g);
+        g.addPass("Lighting zero fallback",PassType::Compute,[&](PassBuilder& b){zeroRef=b.createTexture("Zero direct and indirect fallback",{Format::RGBA16Float,frame.width,frame.height});zeroRef=b.write(zeroRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("lighting_zero");},[this](PassContext& ctx){auto* t=slots[frame.slot].receiverTable;texture(t,ctx,zeroRef,0);auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());lighting::dispatch(e,pipelines,zeroPipeline,t,frame.width,frame.height);});
+        if(!plan.visibility)maskRef=zeroRef; // bound by the resolve, never read with shadows off
+    }
+    void addCascadePasses(rg::RenderGraph& g) {
+        using namespace rg;
         g.addPass("CSM caster selection",PassType::Compute,[&](PassBuilder& b){
             b.read(scene.dataRef(),Usage::ShaderRead,StageDispatch);flagsRef=b.write(flagsRef,Usage::ShaderWrite,StageDispatch);
             b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_caster_flags");
@@ -665,6 +672,9 @@ struct ShadowPasses::Impl {
             b.setStandalone();
             b.setProfileShaders("shadow_transmit_mesh,shadow_transmit_vertex,shadow_transmit_fragment");
         },[this,cascade](PassContext& ctx){drawCascade(ctx,cascade,0,false,true);});
+    }
+    void addVisibilityPasses(rg::RenderGraph& g) {
+        using namespace rg;
         const bool ray=options.shadows==ShadowMode::RT;
         g.addPass(ray?"Solar RT visibility":"CSM PCSS visibility",PassType::Compute,[&](PassBuilder& b){
             b.read(surfaceRef,Usage::ShaderRead,StageDispatch);if(ray)rt->declareTraceReads(b);else {for(auto r:maps)b.read(r,Usage::ShaderRead,StageDispatch);
@@ -692,14 +702,15 @@ struct ShadowPasses::Impl {
         maskRef=filterOutput;
         if(settings.contact){auto primary=filterOutput;g.addPass("Solar contact detail",PassType::Compute,[&](PassBuilder& b){b.read(surfaceRef,Usage::ShaderRead,StageDispatch);b.read(depthRef,Usage::ShaderRead,StageDispatch);b.read(primary,Usage::ShaderRead,StageDispatch);b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);contactOutput=b.createTexture("Sun visibility with contact",{Format::RGBA16Float,frame.width,frame.height});contactOutput=b.write(contactOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_contact");},[this,primary](PassContext& ctx){auto* t=slots[frame.slot].tables[Contact];common(t,ctx);texture(t,ctx,primary,3);texture(t,ctx,contactOutput,4);texture(t,ctx,depthRef,0);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Contact],t,frame.width,frame.height);});}
         if(settings.contact)maskRef=contactOutput;
-        g.addPass("Lighting zero fallback",PassType::Compute,[&](PassBuilder& b){zeroRef=b.createTexture("Zero direct and indirect fallback",{Format::RGBA16Float,frame.width,frame.height});zeroRef=b.write(zeroRef,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("lighting_zero");},[this](PassContext& ctx){auto* t=slots[frame.slot].receiverTable;texture(t,ctx,zeroRef,0);auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());lighting::dispatch(e,pipelines,zeroPipeline,t,frame.width,frame.height);});
     }
     pipe::PipelineHandle zeroPipeline=pipe::INVALID_PIPELINE;
     void bind(MetalGraphExecutor& e) {
-        auto& f=slots[frame.slot];auto& v=views[frame.view];const auto& h=solar.at(frame.view);
+        auto& f=slots[frame.slot];auto& v=views[frame.view];
         if(settings.staticCache){e.bindBuffer(classificationRef,f.classificationBuffer);for(u32 i=0;i<4;++i){e.bindTexture(cacheRefs[i],v.cached[i]);e.bindBuffer(tileRefs[i],v.cacheTiles[i]);e.bindBuffer(expectedRefs[i],f.expectedBuffer[i]);}}
         if(dummyTransmit)e.bindTexture(dummyTransmitRef,dummyTransmit);
-        e.bindBuffer(surfaceRef,f.surfaces);e.bindBuffer(flagsRef,f.flags);e.bindBuffer(counterRef,f.counters);e.bindBuffer(previousRef,h.previous);e.bindBuffer(nextRef,h.next);
+        e.bindBuffer(surfaceRef,f.surfaces);e.bindBuffer(counterRef,f.counters);
+        if(plan.cascades)e.bindBuffer(flagsRef,f.flags);
+        if(plan.visibility){const auto& h=solar.at(frame.view);e.bindBuffer(previousRef,h.previous);e.bindBuffer(nextRef,h.next);}
     }
 };
 ShadowPasses::ShadowPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* rt,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,m,v,rt,o)){impl_->zeroPipeline=p.request(lighting::kernel("lighting_zero"));}
