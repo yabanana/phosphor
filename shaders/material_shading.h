@@ -797,9 +797,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
             const bool sunDisk = physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f;
             float3 thinSum = float3(0.0f);
             if (thinResolved) {
-                // F15.1 (ticket 16): lights on the back hemisphere light the visible face through the transmitted lobe (no N.L clamp to the front).
-                // F15.3 (ticket 16 closure): thin + ior/specular, iridescence, anisotropy or sheen takes the layered functions; a thin-only material keeps the
-                // thin-only functions.
+                // ior/specular, iridescence, anisotropy or sheen take the layered functions.
                 const bool thinLayered = specExt || sheenOn || anisoActive || bsdfIridActive(irid);
                 if (sunDisk)
                     thinSum = thinLayered ? sunThinLayer(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable, diffuseT)
@@ -814,8 +812,7 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
                                              : bsdfThinGlassTransmitted(spec, transFactor, metallic, baseColor.rgb, N, V, L, bsdfAlpha(roughness));
                 thinSum += sheenOn ? glass * bsdfSheenScaleBack(sheen.color, sheen.roughness, max(dot(N, V), 1e-4f), frame.sheenTable) : glass;
             }
-            // F15.1 (ticket 19): a coat attenuates the reflected and the transmitted lobes alike by 1 - c F_c(|V.Nc|) and adds its own lobe
-            // (research/khr-materials.md section 12; the base sits under the coat).
+            // The base sits under the coat: it attenuates the reflected and the transmitted lobes alike and adds its own lobe.
             if (coatOn) thinSum = thinSum * coatAttenuation(coat, V) + (sunDisk ? sunDiskCoat(V, L, sunAngularRadius, coat) : coatLobeLight(V, L, coat));
             color += thinSum * lightColor * attenuation * visibility;
             continue;

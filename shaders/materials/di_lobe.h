@@ -192,21 +192,19 @@ inline float3 DI_FN(diBRDFLobe)(GPUDISurface surface, DISample s, float specular
         // A light behind the surface: the thin lobe under the dielectric and mixed by 1 - t, plus, for a delta light on a thin wall, the glass
         // lobe; the sheen scales both (shadeSurface's composition).
         const float nls = dot(n, s.wi);
-        if (nls < 0) {
-            float3 back = float3(0);
+        if (nls < 0) { // result is still 0: the front block needs N.L > 0
             if ((kMaterialFeatures & MATERIAL_FEATURE_SUBSURFACE) != 0u && lobe.thin && dot(v + s.wi, v + s.wi) > 1e-20f) {
                 const float vh = saturate(dot(v, normalize(v + s.wi)));
-                // The resolve's pick: a default dielectric keeps the thin-only expression (bit for bit the same pixels).
+                // The resolve's pick: a default dielectric keeps the thin-only expression.
                 float3 f = bsdfThinEnvIsDefault(spec, lobe.iridParams) ? bsdfThinTransmitted(lobe.thinParams, vh, metallic)
                                                                        : bsdfThinTransmittedSpec(spec, lobe.iridParams, lobe.thinParams, vh, metallic);
                 if ((kMaterialFeatures & MATERIAL_FEATURE_TRANSMISSION) != 0u && lobe.trans) f *= 1.0f - lobe.transFactor;
-                back = f * incident * (-nls);
+                result = f * incident * (-nls);
             }
             if ((kMaterialFeatures & MATERIAL_FEATURE_TRANSMISSION) != 0u && lobe.trans && lobe.transThin && s.delta)
-                back += bsdfThinGlassTransmitted(spec, lobe.transFactor, metallic, albedo, n, v, s.wi, bsdfAlpha(surface.roughness)) * incident;
+                result += bsdfThinGlassTransmitted(spec, lobe.transFactor, metallic, albedo, n, v, s.wi, bsdfAlpha(surface.roughness)) * incident;
             if ((kMaterialFeatures & MATERIAL_FEATURE_SHEEN) != 0u && lobe.sheen)
-                back *= bsdfSheenScaleBack(lobe.sheenColor, lobe.sheenRoughness, nv, phosphor::SheenTable);
-            result = back;
+                result *= bsdfSheenScaleBack(lobe.sheenColor, lobe.sheenRoughness, nv, phosphor::SheenTable);
         }
         if ((kMaterialFeatures & MATERIAL_FEATURE_CLEARCOAT) != 0u && lobe.coat) {
             float3 nc = lobe.coatNormal;
