@@ -740,7 +740,7 @@ bool transparentSourceOk(const std::string& code) {
 bool meshRendererSourceOk(const std::string& code) {
     return inOrderOnce(code, {"if(frame_.transparentList&&params.transparentUnsorted)p.flags|=MESHLET_CULL_TRANSPARENT_UNSORTED;",
                               "if(frame_.transparentList)p.transparentTriangleBudget=transparentTriangleBudget(particleCapacity_);",
-                              "corruptDepth_=params.corrupt==MeshletCorruption::Depth;"});
+                              "corruptDepth_=corrupt==MeshletCorruption::Depth;"});
 }
 
 // P3: the engine hook and the lane.

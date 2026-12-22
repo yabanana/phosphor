@@ -288,6 +288,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         mo.objectStage = options_.meshletObjectStage;
         mo.minPixels   = options_.meshletMinPixels;
         mo.triangleCull = options_.meshletTriangleCull;
+        mo.corrupt     = options_.debugMeshletsCorrupt;
         mo.salt        = options_.pipelineSalt;
         mo.genericOnly = options_.debugPipelineFallback;
         mo.forceVariant = options_.forceVariant;
@@ -1867,7 +1868,6 @@ bool Engine::frame(float dt) {
         mp.cull.nearPlane         = camera_->getNear();
         std::memcpy(mp.prevViewProj, hizHistory().previousViewProjection.data(), sizeof(mp.prevViewProj));
         mp.historyValid = hizHistory().valid;
-        mp.corrupt      = meshletCheckFrame ? options_.debugMeshletsCorrupt : MeshletCorruption::None;
         mp.transparentList = prepareF16TransparentList(); // F16 ticket 08
         mp.transparentUnsorted = options_.debugTransparencyCorrupt == TRANSPARENCY_CORRUPT_UNSORTED; // F16 ticket 11: OIT-5's control
         mesh_->requestCheckReadback(meshletCheckFrame);

@@ -1256,7 +1256,7 @@ TEST_CASE("F16 11 P4: the unsorted flag reaches the cull parameters only on a fr
     const std::string code = codeOf("src/platform/metal/mesh_renderer.cpp");
     const std::vector<std::string> needles = {"p.corruptId=MESHLET_CORRUPT_TCOUNT;",
                                               "if(frame_.transparentList&&params.transparentUnsorted)p.flags|=MESHLET_CULL_TRANSPARENT_UNSORTED;",
-                                              "corruptDepth_=params.corrupt==MeshletCorruption::Depth;"};
+                                              "corruptDepth_=corrupt==MeshletCorruption::Depth;"};
     CHECK(inOrderOnce(code, needles));
     CHECK(countOf(code, "MESHLET_CULL_TRANSPARENT_UNSORTED") == 1u);
     const std::string header = codeOf("src/platform/metal/mesh_renderer.h");
