@@ -70,9 +70,9 @@ static std::optional<AccessorView> viewAccessor(const tinygltf::Model& model, in
     const size_t stride = view.byteStride ? view.byteStride : element;
     // Subtractions and a division, so that no value from the file can wrap the arithmetic.
     const size_t size = bytes.size();
-    if (accessor.count == 0 || view.byteOffset > size || accessor.byteOffset > size - view.byteOffset ||
-        element > size - view.byteOffset - accessor.byteOffset ||
-        accessor.count - 1 > (size - view.byteOffset - accessor.byteOffset - element) / stride) {
+    const bool startsInside = view.byteOffset <= size && accessor.byteOffset <= size - view.byteOffset;
+    const size_t available = startsInside ? size - view.byteOffset - accessor.byteOffset : 0;
+    if (accessor.count == 0 || element > available || accessor.count - 1 > (available - element) / stride) {
         problem = "empty or reading outside its buffer";
         return std::nullopt;
     }
@@ -153,7 +153,7 @@ static std::vector<u32> readIndices(const tinygltf::Model& model, int accessorId
     const auto size = static_cast<size_t>(tinygltf::GetComponentSizeInBytes(static_cast<u32>(type)));
     std::vector<u32> out(view->accessor.count, 0u);
     for (size_t i = 0; i < out.size(); ++i) {
-        std::memcpy(&out[i], view->data + i * view->stride, size); // little-endian, as above
+        std::memcpy(&out[i], view->data + i * view->stride, size); // narrower indices land in the low bytes
         if (out[i] >= vertexCount) {
             problem = "index " + std::to_string(out[i]) + " outside the " + std::to_string(vertexCount) + " vertices";
             return {};

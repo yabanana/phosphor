@@ -722,6 +722,7 @@ TEST_CASE("rf.11.unreadable_stream") {
         position["sparse"] = {{"count", 1}, {"indices", {{"bufferView", 2}, {"componentType", 5123}}}, {"values", {{"bufferView", 0}}}};
     }
     SUBCASE("past the end of the buffer") { position["count"] = 1000; }
+    SUBCASE("a count whose size in bytes wraps") { position["count"] = (u64{1} << 62) + 1; }
     SUBCASE("not float") { position["componentType"] = 5123; }
     SUBCASE("an unreadable optional stream is only ignored") {
         quad.model["accessors"][1]["componentType"] = 5123; // TEXCOORD_0, integers that are not marked normalised
