@@ -70,7 +70,7 @@ TEST_CASE("F14 transmittance LUT mapping roundtrips physical rays away from the 
         const auto uv=atmosphereTransmittanceUv(a,a.bottomRadius+h,mu),ray=atmosphereTransmittanceRay(a,uv);
         CHECK(ray.x==doctest::Approx(a.bottomRadius+h).epsilon(1e-10));CHECK(ray.y==doctest::Approx(mu).epsilon(1e-7));}
 }
-TEST_CASE("F14 sky azimuth lookup is periodic while physical LUT coordinates stay bounded") {
+TEST_CASE("F14 derivation of the periodic sky azimuth lookup; the sampler of shaders/atmosphere.metal is not covered") {
     constexpr int width=192;constexpr double pi=3.14159265358979323846;
     std::array<double,width> sky{};
     for(int i=0;i<width;++i)sky[i]=1+.5*std::sin(2*pi*(i+.5)/width);
