@@ -137,6 +137,11 @@ h.instanceGeneration=s.instanceGeneration; h.materialRevision=s.materialRevision
         self.assertEqual(self.rules({path: checked}), [])
         self.assertEqual(self.rules({path: checked.replace("newCount, material", "newCount")}),
                          ["metal.history-material"])
+        shared = source.replace("c > 0u && abs(previousDepth - z0) < tolerance",
+                                "sssHistoryAccepts(c, uint(g.w), material, previousDepth, z0, tolerance)").replace(
+            "const float packed", "gainOut.write(float4(accGain, float(material)), pixel);\n    const float packed")
+        self.assertEqual(self.rules({path: shared}), [])
+        self.assertEqual(self.rules({path: shared.replace("float(material)", "packed")}), ["metal.history-material"])
         self.assertEqual(self.rules({path: "kernel void subsurface_accumulate() {}"}), [])
 
     def test_view_ping_pong(self):

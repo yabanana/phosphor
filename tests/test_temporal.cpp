@@ -57,6 +57,13 @@ TEST_CASE("rf.18.light-change-resets-every-view") {
     for (u32 view = 0; view < 2; ++view)
         CHECK_FALSE(histories.begin(view, 1280, 720, 8, true).reset);
 }
+TEST_CASE("rf.18.material-is-part-of-acceptance") {
+    CHECK(sssHistoryAccepts(1, 3, 3, 10.0f, 10.5f, 0.1f));
+    CHECK_FALSE(sssHistoryAccepts(1, 3, 4, 10.0f, 10.0f, 0.1f));
+    CHECK_FALSE(sssHistoryAccepts(0, 3, 3, 10.0f, 10.0f, 0.1f));
+    CHECK_FALSE(sssHistoryAccepts(1, 3, 3, 10.0f, 12.0f, 0.1f));
+    CHECK_FALSE(sssHistoryAccepts(1, 3, 3, 12.0f, 10.0f, 0.1f));
+}
 TEST_CASE("Halton jitter is bounded, deterministic and independent of frame slots") {
     CHECK(temporalJitter(0)[0] == 0.0f);
     CHECK(temporalJitter(0)[1] == doctest::Approx(-1.0 / 6));

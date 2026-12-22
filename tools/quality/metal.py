@@ -294,11 +294,12 @@ def _walk_history(files, shaders, report):
     read = body.find("termHistory.read")
     blend = body.find("mix(", read)
     if 0 <= read < blend and "saUnpack(" in body[read:blend] and "saPack(" in body[blend:]:
-        compared = re.search(r"\bmaterial\s*(?:==|!=)|(?:==|!=)\s*material\b", body[read:blend])
-        packed = re.search(r"saPack\([^;]*\bmaterial\b", body[blend:])
-        if not compared or not packed:
+        compared = re.search(r"\bmaterial\s*(?:==|!=)|(?:==|!=)\s*material\b|sssHistoryAccepts\([^;]*\bmaterial\b",
+                             body[read:blend])
+        stored = re.search(r"(?:saPack\(|gainOut\.write\()[^;]*\bmaterial\b", body[blend:])
+        if not compared or not stored:
             report("history-material", path, start + read, "subsurface_accumulate",
-                   "Check equal-depth reuse. Expected material in saPack and a comparison after the history read.")
+                   "Check equal-depth reuse. Expected the material stored and compared after the history read.")
 
     path = "src/platform/metal/visibility_renderer.cpp"
     source = _clean(files.get(path, ""))
