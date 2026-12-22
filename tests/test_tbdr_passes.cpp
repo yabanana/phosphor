@@ -677,7 +677,8 @@ static std::array<AttachmentPlan, 2> buildKeyClear() {
 }
 
 TEST_CASE("rf.60a.clear-value-exact") {
-    for (const auto channel : buildKeyClear()[0].clear.color) CHECK(channel == 4294967295.0);
+    const auto [keys, guide] = buildKeyClear();
+    for (const double channel : keys.clear.color) CHECK(channel == 4294967295.0);
 }
 
 TEST_CASE("rf.60a.clear-beside-preserve") {

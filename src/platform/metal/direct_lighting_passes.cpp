@@ -142,14 +142,13 @@ struct DirectLightingPasses::Impl {
     rg::BufferRef checkRef{},signalErrorsRef{};pipe::PipelineHandle signalClear{},corruptFinite{};GPULightingCheckParams checkParams{};MTL::GPUAddress checkAddress=0;
     pipe::PipelineHandle checkClear{},checkDi{},corruptAlias{},corruptGeneration{};
     rg::TextureRef visibilityRef{},depthRef{},motionRef{},fallbackShading{},fallbackAlbedo{},fallbackOcclusion{},fallbackEmission{},output{};
-    // The four targets only the overflow raster writes: cleared to what the pack reads where no triangle lands.
+    // Zero shading marks a pixel no receiver fragment covered: di_receiver_pack skips it.
     void writeOverflowMaterials(rg::PassBuilder& b,rg::TextureDesc extent){
-        const auto write=[&](const char* name,rg::Format format,u32 slot,const rg::ClearValue& clear={}){
-            extent.format=format;return b.writeColor(b.createTexture(name,extent),slot,rg::LoadIntent::Clear,clear);};
-        rg::ClearValue unoccluded;unoccluded.color[0]=1;
+        const auto write=[&](const char* name,rg::Format format,u32 slot){
+            extent.format=format;return b.writeColor(b.createTexture(name,extent),slot,rg::LoadIntent::Clear);};
         fallbackShading=write("Indexed DI shading normal roughness",rg::Format::RGBA16Float,0);
         fallbackAlbedo=write("Indexed DI albedo metallic",rg::Format::RGBA16Float,1);
-        fallbackOcclusion=write("Indexed material occlusion",rg::Format::R16Float,3,unoccluded);
+        fallbackOcclusion=write("Indexed material occlusion",rg::Format::R16Float,3);
         fallbackEmission=write("Indexed resolve emission",rg::Format::R32Uint,4);
     }
     static pipe::PipelineDesc receiverDesc(const char* fragment){
