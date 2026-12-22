@@ -24,7 +24,8 @@ struct TransformComponent {
 
 // F5.2: the entity's TransformComponent is LOCAL to `parent` (its
 // worldMatrix field holds the local matrix); the GPU computes the world
-// matrix world(parent) * local (renderer/transform_math.h).  The parent must
+// matrix world(parent) * local (renderer/transform_math.h).  The child is
+// drawn only while `parent` is alive.  The parent must
 // have a MeshInstanceComponent (an instance slot); depth < SCENE_MAX_LEVELS.
 struct HierarchyComponent {
     EntityRef parent;

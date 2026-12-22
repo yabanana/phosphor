@@ -1110,7 +1110,7 @@ struct SceneStore::Impl {
 
     void syncLink(u32 e) {
         const HierarchyComponent* h = hier_->tryGet(e);
-        u32 wp = h ? h->parent.id() : NONE;
+        u32 wp = h && ecs_->alive(h->parent) ? h->parent.id() : NONE;
         if (wp != NONE && (wp == e || wp >= MAX_ENTITY_ID)) wp = NONE;
         if (wp == ent_[e].parent) return;
         if (wp != NONE) ensureEnt(wp);
@@ -1647,7 +1647,7 @@ struct SceneStore::Impl {
         }
 
         Ent& en = ent_[e];
-        const bool kidsAffected = od.want != nd.want || od.neg != nd.neg || od.depth != nd.depth || oldSlot != en.slot;
+        const bool kidsAffected = fresh || od.want != nd.want || od.neg != nd.neg || od.depth != nd.depth || oldSlot != en.slot;
         if (kidsAffected && en.firstChild != NONE) enqueueChildren(e);
         if (en.slot != NONE) {
             writeRecords(e);
@@ -2396,7 +2396,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
     u32 maxId = 0;
     for (EntityID e : mi.entities()) {
         maxId = std::max(maxId, e);
-        if (const HierarchyComponent* h = hier.tryGet(e); h && h->parent.id() < MAX_ENTITY_ID) {
+        if (const HierarchyComponent* h = hier.tryGet(e); h && ecs.alive(h->parent) && h->parent.id() < MAX_ENTITY_ID) {
             maxId = std::max(maxId, h->parent.id());
         }
     }
@@ -2413,7 +2413,7 @@ std::string SceneStore::Impl::verify(const ECS& ecs, const GpuScene& scene) cons
         const HierarchyComponent* h = hier.tryGet(e);
         if (h) {
             const u32 p = h->parent.id();
-            if (p == NONE || p == e || p >= MAX_ENTITY_ID || p >= ex.size() || !mi.has(p)) return;
+            if (!ecs.alive(h->parent) || p == e || p >= MAX_ENTITY_ID || p >= ex.size() || !mi.has(p)) return;
             expOf(p);
             if (!ex[p].want) return;
             depth = ex[p].depth + 1;
