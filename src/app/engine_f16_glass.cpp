@@ -5,15 +5,12 @@
 #include "core/launch_options_f16.h"
 #include "diagnostics/bench_report.h"
 #include "platform/metal/acceleration_structures.h"
-#include "platform/metal/direct_lighting_passes.h"
-#include "platform/metal/linear_capture.h"
 #include "platform/metal/opaque_depth_copy.h"
 #include "platform/metal/opaque_pyramid.h"
 #include "platform/metal/particle_passes.h"
 #include "platform/metal/transparency_passes.h"
 #include "platform/metal/visibility_renderer.h"
 #include "renderer/gpu_scene.h"
-#include "renderer/guide_capture.h"
 #include "renderer/material_support.h"
 #include "renderer/opaque_depth_copy_rules.h"
 #include "renderer/scene_store.h"
@@ -21,7 +18,6 @@
 
 #include <cstdio>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -71,34 +67,6 @@ void Engine::addF16GlassPasses(rg::TextureRef meshletDepth) {
     // Ticket 23: the opaque colour pyramid of the colour at this point of the frame (the capture signal opaque reads the same version).
     opaqueColour_ = visibility_->color();
     if (opaquePyramid_) opaquePyramid_->addToGraph(frameGraph_, opaqueColour_);
-}
-
-rg::TextureRef Engine::f16CaptureSource() const {
-    // Ticket 23: opaque = the colour the pyramid reads (it exists on every visibility frame, whether or not the pyramid does).
-    if (options_.captureLinearSignal == CAPTURE_SIGNAL_OPAQUE) return opaqueColour_;
-    if (options_.captureLinearSignal == CAPTURE_SIGNAL_OPAQUE_PYRAMID) {
-        const rg::TextureRef chain = opaquePyramid_ ? opaquePyramid_->texture() : rg::TextureRef{};
-        if (!chain.valid() && linearCapture_ && linearCapture_->active())
-            throw std::runtime_error("linear capture signal opaque-pyramid has no producer in this frame (the opaque colour pyramid is absent)");
-        return chain; // invalid on a frame that does not capture: LinearCapture::addToGraph returns before reading it
-    }
-    if (options_.captureLinearSignal == CAPTURE_SIGNAL_OPAQUE_DEPTH) {
-        const rg::TextureRef copy = depthCopy_ ? depthCopy_->texture() : rg::TextureRef{};
-        if (!copy.valid() && linearCapture_ && linearCapture_->active())
-            throw std::runtime_error("linear capture signal opaque-depth has no producer in this frame (the opaque depth copy is absent)");
-        return copy; // invalid on a frame that does not capture: LinearCapture::addToGraph returns before reading it
-    }
-    if (isGuideCaptureSignal(options_.captureLinearSignal)) {
-        // Ticket 38a: the guide fields of DirectLightingPasses::guideCapture (guide-albedo / -normal / -material / -emission).
-        const rg::TextureRef guide = directLighting_ ? directLighting_->guideCapture() : rg::TextureRef{};
-        if (!guide.valid() && linearCapture_ && linearCapture_->active())
-            throw std::runtime_error(std::string("linear capture signal ") + f16CaptureSignalName(options_.captureLinearSignal) +
-                                     " has no producer in this frame (the guide capture pass is absent)");
-        return guide; // invalid on a frame that does not capture: LinearCapture::addToGraph returns before reading it
-    }
-    // resolve-normal: the resolve's normal (xyz) + roughness target, resolve output 1 (also written in the unlit visibility mode).
-    if (options_.captureLinearSignal == CAPTURE_SIGNAL_RESOLVE_NORMAL) return visibility_->normalRoughness();
-    return visibility_->color();
 }
 
 bool Engine::checkF16Glass() {

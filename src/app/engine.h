@@ -266,6 +266,8 @@ private:
     /// Describe the frame as a render graph and compile it; only when the
     /// graph key changes (resize, UI or capture toggled).
     void buildFrameGraph(u32 width, u32 height);
+    /// The texture --capture-linear-signal reads; throws on a capture frame whose producer is absent.
+    [[nodiscard]] rg::TextureRef captureSource() const;
     /// Declare every pass of the frame graph (reset first); no compilation.
     void declareFrameGraph(u32 width, u32 height);
     void drawUi();
@@ -346,10 +348,6 @@ private:
     /// MeshRenderer::addRasterPasses (the source of --debug-opaque-depth-corrupt meshlet-depth).  Ticket 23: then the opaque colour
     /// pyramid of the colour at that point (kept in opaqueColour_ for the capture signal opaque).
     void addF16GlassPasses(rg::TextureRef meshletDepth);
-    /// The texture of the linear capture selected by --capture-linear-signal (this lane: opaque-depth; 23: opaque = opaqueColour_, opaque-pyramid = the pyramid's mip chain; 38a: guide-albedo / -normal /
-    /// -material / -emission through DirectLightingPasses::guideCapture, resolve-normal = the resolve's normal + roughness target);
-    /// throws when a capture frame has no producer.  Every other id: the visibility colour.
-    [[nodiscard]] rg::TextureRef f16CaptureSource() const;
     /// After checkGpuScene: prints `DEPTHCOPY frame N | ...` on check frames; false = a check failed (exit 1).
     [[nodiscard]] bool checkF16Glass();
     void fillF16GlassReport(BenchReport& report) const;

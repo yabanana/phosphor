@@ -12,6 +12,7 @@ add_executable(phosphor_tests
     test_bench_report.cpp
     test_benchmark_recorder.cpp
     test_bsdf_energy.cpp
+    test_capture_signals.cpp
     test_compile_queue.cpp
     test_corpus_rig.cpp
     test_chess_fixture.cpp

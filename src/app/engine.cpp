@@ -420,13 +420,14 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     if(!options_.exportReference.empty())referenceSnapshot_=std::make_unique<ReferenceSnapshot>(*context_,*renderer_,options_.exportReference,options_.exportReferenceFrame,rt_.get());
     if(!options_.captureLinear.empty()||!options_.captureLinearSequence.empty()) {
         LinearCapture::Config capture;capture.path=options_.captureLinear;capture.sequence=options_.captureLinearSequence;
-        capture.frame=options_.captureLinearFrame;capture.every=options_.captureEvery;capture.accumulate=options_.captureLinearAccumulate;capture.scalar=options_.captureLinearSignal==3||options_.captureLinearSignal==7||options_.captureLinearSignal==9||options_.captureLinearSignal==12||captureSignalIsScalarF16(options_.captureLinearSignal);
-        capture.levelSource=options_.captureLinearSignal==CAPTURE_SIGNAL_OPAQUE_PYRAMID;capture.level=options_.captureLinearLevel; // F16 ticket 23: one mip of the pyramid
+        capture.frame=options_.captureLinearFrame;capture.every=options_.captureEvery;capture.accumulate=options_.captureLinearAccumulate;
+        const CaptureSignal signal=captureSignalTraits(options_.captureLinearSignal).value();
+        capture.scalar=signal.scalar;capture.levelSource=signal.pyramidLevel;capture.level=options_.captureLinearLevel;
         // Denoise history checkpoints exist only where the independent checks
         // are encoded (--debug-lighting, always passed by the F13/F14 runner);
         // product captures carry no history metadata.
         if(!options_.debugLighting){}
-        else if(options_.reflectionScene=="ao-temporal-wall"&&options_.captureLinearSignal==9)
+        else if(options_.reflectionScene=="ao-temporal-wall"&&options_.captureLinearSignal==CAPTURE_SIGNAL_AO_FILTERED)
             capture.completedMetadata=[this](u32 slot){return reflections_->completedAOCheckpoint(slot);};
         else if(options_.temporalScript&&options_.lightingDenoise!=LightingDenoiseMode::Off)
             capture.completedMetadata=[this](u32 slot){
@@ -442,11 +443,9 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
                     }
                 return signals.dump();
             };
-        if (const char* f16Signal = f16CaptureSignalName(options_.captureLinearSignal); f16Signal && !f16CaptureSignalHasProducer(options_.captureLinearSignal)) {
-            // F16 ticket 03: ids 13-20 parse; an id without a producer in this build still exits 1 with the signal name before the
-            // first frame and creates no capture (never a black one).  The first user of each id adds it to
-            // `f16CaptureSignalHasProducer` (launch_options_f16.h) and its source to `Engine::f16CaptureSource`; 23b added 15, 38a 16-20, 23 13 and 14.
-            LOG_ERROR("linear capture signal %s has no producer in this frame", f16Signal);
+        if (options_.captureLinearSignal >= CAPTURE_SIGNAL_OPAQUE && !f16CaptureSignalHasProducer(options_.captureLinearSignal)) {
+            // Never a black or mislabelled file: the run exits 1 before the first frame.
+            LOG_ERROR("linear capture signal %s has no producer in this frame", signal.name.data());
             exitCode_ = 1;
             running_ = false;
             captureGuardFailed_ = true;
@@ -1949,7 +1948,7 @@ bool Engine::frame(float dt) {
     overlays_->prepareFrame(overlayMode_, constants.lightCount, width, height);
     if (f16ParticleLightingWanted()) prepareF16ParticleLighting(declaredEnvironment(atmosphere_.get(), options_)); // F16 ticket 35a: the step constants' lighting words; 35b: evaluated only with a lit emitter
     prepareF16Particles(frame.slot, frame.index); // F16 ticket 31a
-    if(linearCapture_&&options_.captureLinearSignal>=6)pipelines_->waitAllFinal();
+    if(linearCapture_&&captureSignalTraits(options_.captureLinearSignal).value().finalPipelines)pipelines_->waitAllFinal();
     if (shadows_) {
         ShadowPasses::Frame sf;sf.slot=frame.slot;sf.index=frame.index;sf.view=currentView_;sf.scene=sceneEpoch_;
         sf.width=renderWidth;sf.height=renderHeight;sf.backingWidth=renderBackingWidth_;sf.backingHeight=renderBackingHeight_;
@@ -2639,13 +2638,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
                 const auto fixtureColor=denoisedFixture_->addToGraph(frameGraph_);
                 if(graphKey_.fixtureReady&&fixtureColor.valid())reconstructed=fixtureColor;
             }
-            if(linearCapture_)linearCapture_->addToGraph(frameGraph_,options_.captureLinearSignal==1?gi_->referenceDiffuse():
-                                                       options_.captureLinearSignal==2?directLighting_->direct():options_.captureLinearSignal==3?shadows_->mask():
-                                                       options_.captureLinearSignal==4?shadows_->worldPosition():
-                                                       options_.captureLinearSignal==5?shadows_->geometricNormal():
-                                                       options_.captureLinearSignal==6?reflections_->rawSpecular():
-                                                       options_.captureLinearSignal==7?reflections_->rawAO():options_.captureLinearSignal==8?reflections_->filteredIndirectDiffuse():options_.captureLinearSignal==9?reflections_->filteredAO():options_.captureLinearSignal==10?reflections_->filteredSpecular():
-                                                       options_.captureLinearSignal==11?atmosphere_->readResources().cloudTransmittance:options_.captureLinearSignal==12?visibility_->reactiveMask():f16CaptureSource());
+            if(linearCapture_)linearCapture_->addToGraph(frameGraph_,captureSource());
             color = post_ ? post_->addToGraph(frameGraph_, *visibility_, drawableRef_, graphKey_.outputFormat,reconstructed)
                           : visibility_->addPresent(frameGraph_, drawableRef_);
             visibility_->addChecks(frameGraph_,post_?post_->exposureInput():visibility_->color());
@@ -2730,6 +2723,44 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
             });
     }
 
+}
+
+rg::TextureRef Engine::captureSource() const {
+    // An absent producer leaves the reference invalid, which LinearCapture accepts on a frame that does not capture.
+    const u32 id = options_.captureLinearSignal;
+    const auto produced = [this, id](rg::TextureRef ref, const char* absent) {
+        if (!ref.valid() && linearCapture_->active())
+            throw std::runtime_error(std::string("linear capture signal ") + captureSignalTraits(id).value().name.data() +
+                                     " has no producer in this frame (" + absent + " is absent)");
+        return ref;
+    };
+    switch (id) {
+    case CAPTURE_SIGNAL_HDR:                       return visibility_->color();
+    case CAPTURE_SIGNAL_INDIRECT_DIFFUSE:          return gi_->referenceDiffuse();
+    case CAPTURE_SIGNAL_DIRECT:                    return directLighting_->direct();
+    case CAPTURE_SIGNAL_SHADOW:                    return shadows_->mask();
+    case CAPTURE_SIGNAL_SHADOW_POSITION:           return shadows_->worldPosition();
+    case CAPTURE_SIGNAL_SHADOW_NORMAL:             return shadows_->geometricNormal();
+    case CAPTURE_SIGNAL_SPECULAR:                  return reflections_->rawSpecular();
+    case CAPTURE_SIGNAL_AO:                        return reflections_->rawAO();
+    case CAPTURE_SIGNAL_INDIRECT_DIFFUSE_FILTERED: return reflections_->filteredIndirectDiffuse();
+    case CAPTURE_SIGNAL_AO_FILTERED:               return reflections_->filteredAO();
+    case CAPTURE_SIGNAL_SPECULAR_FILTERED:         return reflections_->filteredSpecular();
+    case CAPTURE_SIGNAL_CLOUD_TRANSMITTANCE:       return atmosphere_->readResources().cloudTransmittance;
+    case CAPTURE_SIGNAL_REACTIVE:                  return visibility_->reactiveMask();
+    case CAPTURE_SIGNAL_OPAQUE:                    return opaqueColour_; // the colour the pyramid reads, on every visibility frame
+    case CAPTURE_SIGNAL_OPAQUE_PYRAMID:
+        return produced(opaquePyramid_ ? opaquePyramid_->texture() : rg::TextureRef{}, "the opaque colour pyramid");
+    case CAPTURE_SIGNAL_OPAQUE_DEPTH:
+        return produced(depthCopy_ ? depthCopy_->texture() : rg::TextureRef{}, "the opaque depth copy");
+    case CAPTURE_SIGNAL_GUIDE_ALBEDO:
+    case CAPTURE_SIGNAL_GUIDE_NORMAL:
+    case CAPTURE_SIGNAL_GUIDE_MATERIAL:
+    case CAPTURE_SIGNAL_GUIDE_EMISSION:
+        return produced(directLighting_ ? directLighting_->guideCapture() : rg::TextureRef{}, "the guide capture pass");
+    case CAPTURE_SIGNAL_RESOLVE_NORMAL:            return visibility_->normalRoughness();
+    default: throw std::runtime_error("linear capture signal " + std::to_string(id) + " has no producer");
+    }
 }
 
 void Engine::buildFrameGraph(u32 width, u32 height) {

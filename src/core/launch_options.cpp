@@ -349,17 +349,11 @@ Read storeCorpusRig(LaunchOptions& out, std::string_view value, int, std::string
     return Read::Ok;
 }
 
-// The ids of LaunchOptions::captureLinearSignal; the ones above 12 are named by f16CaptureSignalId.
-constexpr Words<u32, 13> kCaptureSignalWords{{{"hdr", 0}, {"indirect-diffuse", 1}, {"direct", 2}, {"shadow", 3}, {"shadow-position", 4},
-    {"shadow-normal", 5}, {"specular", 6}, {"ao", 7}, {"indirect-diffuse-filtered", 8}, {"ao-filtered", 9},
-    {"specular-filtered", 10}, {"cloud-transmittance", 11}, {"reactive", 12}}};
-
-Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int benchCount, std::string& refusal) {
-    if (const auto id = f16CaptureSignalId(value)) {
-        out.captureLinearSignal = *id;
-        return Read::Ok;
-    }
-    return choice<&LaunchOptions::captureLinearSignal, kCaptureSignalWords>(out, value, benchCount, refusal);
+Read storeCaptureSignal(LaunchOptions& out, std::string_view value, int, std::string&) {
+    const auto id = captureSignalId(value);
+    if (!id) return Read::Rejected;
+    out.captureLinearSignal = *id;
+    return Read::Ok;
 }
 
 bool materialScenarioExists(std::string_view name) {
