@@ -3,8 +3,8 @@
 // the FILE.surfaces path, the launcher's acceptance of the backend's command lines and the text of the kernel).  Every number is typed
 // from the ticket or from the struct, never produced by the code under test.  Portable doctests, no GPU.
 #include "core/capture_signals.h"
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/emission_pack.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_types.h"
@@ -172,14 +172,20 @@ TEST_CASE("F16 38a: the module rule refuses ids 16-19 on the unlit path with 03'
     }
 }
 
+namespace {
+GuideCaptureOrder orderOf(const LaunchOptions& o, const char* diagnostic) {
+    return guideCaptureOrder(o.captureLinearSignal, o.captureLinear, o.captureLinearSequence, diagnostic);
+}
+} // namespace
+
 TEST_CASE("F16 38a: the capture order and the diagnostic variable") {
     const LaunchOptions guide = parseOk(std::string(kFixture) + captureTokens("meshlet-guide-albedo", "guide-albedo"));
     CHECK(guide.captureLinearSignal == 16);
-    CHECK(guideCaptureOrder(guide, nullptr) == GuideCaptureOrder::AfterPack);
-    CHECK(guideCaptureOrder(guide, "pre-pack") == GuideCaptureOrder::BeforePack);
-    CHECK(guideCaptureOrder(guide, "") == GuideCaptureOrder::AfterPack);
+    CHECK(orderOf(guide, nullptr) == GuideCaptureOrder::AfterPack);
+    CHECK(orderOf(guide, "pre-pack") == GuideCaptureOrder::BeforePack);
+    CHECK(orderOf(guide, "") == GuideCaptureOrder::AfterPack);
     try {
-        (void)guideCaptureOrder(guide, "post-pack");
+        (void)orderOf(guide, "post-pack");
         FAIL("post-pack must throw");
     } catch (const std::invalid_argument& e) {
         CHECK(std::string(e.what()).find("PHOSPHOR_DIAGNOSTIC_GUIDE_CAPTURE") != std::string::npos);
@@ -192,11 +198,11 @@ TEST_CASE("F16 38a: the capture order and the diagnostic variable") {
     const LaunchOptions resolve = parseOk(std::string(kFixture) + captureTokens("meshlet-resolve-normal", "resolve-normal"));
     const LaunchOptions hdr = parseOk(std::string(kFixture) + captureTokens("meshlet-hdr", "hdr"));
     for (const LaunchOptions* none : {&without, &resolve, &hdr}) {
-        CHECK(guideCaptureOrder(*none, nullptr) == GuideCaptureOrder::None);
-        CHECK(guideCaptureOrder(*none, "") == GuideCaptureOrder::None);
-        CHECK_THROWS_AS((void)guideCaptureOrder(*none, "pre-pack"), std::invalid_argument);
+        CHECK(orderOf(*none, nullptr) == GuideCaptureOrder::None);
+        CHECK(orderOf(*none, "") == GuideCaptureOrder::None);
+        CHECK_THROWS_AS((void)orderOf(*none, "pre-pack"), std::invalid_argument);
     }
-    CHECK(guideCaptureOrder(LaunchOptions{}, nullptr) == GuideCaptureOrder::None);
+    CHECK(orderOf(LaunchOptions{}, nullptr) == GuideCaptureOrder::None);
 }
 
 TEST_CASE("F16 38a: graph, the capture after the pack reads the surfaces the lighting consumes") {

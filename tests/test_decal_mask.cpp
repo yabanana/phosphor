@@ -2,9 +2,9 @@
 // additions of decal_math.h, the portable side of the pass (renderer/decal_mask.*), the exact coverage check
 // (renderer/decal_coverage.*) and the decal bench.  Every literal is typed from the ticket or the brief, never produced by the
 // code under test.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/decal_coverage.h"
 #include "renderer/decal_layout.h"
 #include "renderer/decal_mask.h"

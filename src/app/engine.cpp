@@ -3,7 +3,7 @@
 #include "app/engine.h"
 #include "app/capture_set.h"
 #include "app/self_checks.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options_f16.h"
 #include "testbench/scenario_catalogue.h"
 #include <glm/gtc/type_ptr.hpp>
 #include "platform/metal/temporal_worker.h"

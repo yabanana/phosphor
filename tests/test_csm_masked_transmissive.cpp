@@ -1,8 +1,8 @@
 // F16 ticket 44a (inherited defect D01): the CSM rule of transmissive AND alpha-masked casters.  Portable doctests (no GPU): the portable
 // predicate of renderer/shadow_math.h over its whole domain, the transmissive-shadow rig through the real store, and the source scans of the
 // shader and header edits.  Every literal is typed from the ticket or the brief, never produced by the code under test.
-#include "core/launch_options.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"
 #include "renderer/shadow_math.h"

@@ -2,8 +2,8 @@
 // an independent transcription of the ticket's formula, the parameter words, the capture extent, the R20 presence accounting, the graph
 // shape (raw graph and through the real declaration), the pyr-checker fixture and the launcher's acceptance
 // of the command lines.  Every number is typed from the ticket or the brief, never produced by the code under test.  No GPU.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/f16_names.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"

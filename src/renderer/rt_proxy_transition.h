@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/launch_options.h"
+#include "renderer/render_modes.h"
 #include "renderer/rt_proxy.h"
 #include "scene/components.h"
 
@@ -8,6 +8,8 @@ namespace phosphor {
 class ECS;
 class GpuScene;
 class SceneStore;
+
+[[nodiscard]] const char* rtProxyTransitionName(RtProxyTransition transition);
 
 struct RtProxyTransitionStatus {
     RtProxyTransition mode = RtProxyTransition::None;

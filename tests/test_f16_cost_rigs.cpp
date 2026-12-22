@@ -1,7 +1,7 @@
 // F16 ticket 45: the cost rigs of decision 13 in the transparency bench (names, forms, room, CPU pixel coverage at 1920 x 1080, the glass
 // pane, the particle rig, launcher acceptance).  Every expected value is typed from the ticket / the brief, never produced by the bench.
 #include <doctest/doctest.h>
-#include "core/launch_options.h"
+#include "options/launch_options.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/gpu_types.h"
 #include "renderer/material_description.h"

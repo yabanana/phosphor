@@ -1,11 +1,11 @@
 #include "app/self_checks.h"
 
 #include "app/capture_set.h"
-#include "core/launch_options.h"
 #include "core/log.h"
 #include "core/profile.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/self_check.h"
+#include "options/launch_options.h"
 #include "platform/metal/acceleration_structures.h"
 #include "platform/metal/atmosphere_passes.h"
 #include "platform/metal/decal_passes.h"

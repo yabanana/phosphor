@@ -1,6 +1,7 @@
-#include "core/launch_options.h"
-#include "core/option_table.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
+#include "options/option_table.h"
+#include "renderer/rt_proxy_transition.h"
 
 #include <doctest/doctest.h>
 

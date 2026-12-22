@@ -3,9 +3,9 @@
 //       says "forward path" -- the argv is typed here from the ticket text, not read from the tool.
 //   OG: the open ghost rig of decision D12 (blend-ghost-open, blend-ghost-open-none): the scenes and the F14-on CSM command of the key
 //       `blend-ghost@csm-fog` (tools/f16_keys/18c.py) -- typed here from the decision text.
-#include "core/launch_options.h"
 #include "diagnostics/bench_report.h"
 #include "diagnostics/f16_report_state.h"
+#include "options/launch_options.h"
 #include "testbench/transmissive_shadow_validation.h"
 
 #include <doctest/doctest.h>

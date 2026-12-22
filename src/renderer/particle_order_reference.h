@@ -8,7 +8,6 @@
 // The reference is std::stable_sort on the slice (a different algorithm from the GPU's counting sort), written from the order
 // contract of the ticket: larger slice = farther = drawn first, pool order inside a slice.
 
-#include "core/launch_options.h"
 #include "core/types.h"
 #include "renderer/gpu_types.h"
 #include "renderer/particle_check.h"
@@ -23,10 +22,8 @@ namespace phosphor {
 enum class ParticleOrderMode : u8 { Sorted, Identity };
 enum class ParticleOrderDirection : u8 { BackToFront, FrontToBack };
 
-/// Owner decision E3 (ticket 33b removed ticket 32's R2 staging): Sorted with `--particle-sort on`, the default, and Identity with
-/// `--particle-sort off`.  Body, exactly one statement:
-///   return o.particleSort ? ParticleOrderMode::Sorted : ParticleOrderMode::Identity;
-[[nodiscard]] ParticleOrderMode particleOrderMode(const LaunchOptions& o);
+/// The order of `--particle-sort on|off`.
+[[nodiscard]] ParticleOrderMode particleOrderMode(bool particleSort);
 
 /// Item 1 of the ticket: viewRow = minus row 2 of the column-major view (view[2], view[6], view[10], view[14]), nearPlane,
 /// sortSlices = PARTICLE_SORT_SLICES, flags |= PARTICLE_PARAM_SORT; every other word unchanged (sortNear / sortFar stay 0).

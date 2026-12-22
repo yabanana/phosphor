@@ -1,10 +1,10 @@
 // F16 ticket 03: the command-line surface of F16 (options, values, refusals).  The tables below are typed from the
 // ticket's option table (.scratch/f16/issues/03-options-report-support-table.md), never generated from the code under test.
 #include "core/capture_signals.h"
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "core/oit_order.h"
 #include "diagnostics/bench_report.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/gpu_types.h"
 
 #include <doctest/doctest.h>
@@ -252,9 +252,7 @@ TEST_CASE("F16 03: defaults are the owner's (batch 2026-11-19)") {
     CHECK(o.particles);
     CHECK(o.particleCapacity == 65536);
     CHECK(o.particleCapacity == PARTICLE_CAPACITY_DEFAULT);
-    CHECK_FALSE(o.particleCapacityGiven);
     CHECK(o.particleSort);
-    CHECK_FALSE(o.particleSortGiven);
     CHECK(o.decals);
     CHECK(o.oitDebug == OitDebug::Off);
     CHECK(o.debugOitOrder.kind == OitOrderKind::Forward);
@@ -292,7 +290,6 @@ TEST_CASE("F16 03: every legal value parses and is stored") {
         CHECK(o.decals == (std::string(v) == "on"));
         REQUIRE(readDirect("--particle-sort", {v}, o, error));
         CHECK(o.particleSort == (std::string(v) == "on"));
-        CHECK(o.particleSortGiven);
         REQUIRE(readDirect("--debug-transmission-route", {v}, o, error));
         CHECK(o.debugTransmissionRoute == (std::string(v) == "on"));
     }
@@ -313,7 +310,6 @@ TEST_CASE("F16 03: every legal value parses and is stored") {
         o = LaunchOptions{};
         REQUIRE(readDirect("--particle-capacity", {std::to_string(n)}, o, error));
         CHECK(o.particleCapacity == n);
-        CHECK(o.particleCapacityGiven);
     }
     REQUIRE(readDirect("--debug-oit-order", {"forward"}, o, error));
     CHECK(o.debugOitOrder == OitOrder{OitOrderKind::Forward, 0});
@@ -530,6 +526,8 @@ const std::vector<RefuseRow>& refusals() {
         {"transmission raster with metalfx denoise", {"--transmission", "raster", "--lighting-denoise", "metalfx", "--render-path", "visibility"},
          {"--transmission", "--lighting-denoise"}},
         {"particle-capacity with particles off", {"--particles", "off", "--particle-capacity", "16"}, {"--particle-capacity", "--particles"}},
+        {"particle-capacity at its default with particles off", {"--particles", "off", "--particle-capacity", "65536"},
+         {"--particle-capacity", "--particles"}},
         {"particle-sort off with particles off", {"--particles", "off", "--particle-sort", "off"}, {"--particle-sort", "--particles"}},
         {"particle-sort on with particles off", {"--particles", "off", "--particle-sort", "on"}, {"--particle-sort", "--particles"}},
         {"oit-debug without visibility", {"--oit-debug", "rows"}, {"--oit-debug", "--render-path"}},
@@ -765,9 +763,6 @@ TEST_CASE("F16 03: the values given are recorded (particle capacity and sort 'gi
         CHECK(apple9.debugTransmissionRoute == plain.debugTransmissionRoute);
         CHECK(apple9.captureLinearLevel == plain.captureLinearLevel);
     }
-    REQUIRE(parseArgs({"--particle-capacity", "65536", "--particle-sort", "on"}, plain, error));
-    CHECK(plain.particleCapacityGiven);
-    CHECK(plain.particleSortGiven);
 }
 
 TEST_CASE("F16 03: effectiveTransmission serves auto from the RT state and keeps an explicit request") {

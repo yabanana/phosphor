@@ -1,8 +1,8 @@
 // The decal temporal probe, engine side.  Portable doctests (no GPU): the stale-table copy (renderer/decal_probe.h), the frame flags, the
 // `decal-clip` rig and source scans of the pass and the lane.
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
 #include "null_texture_manager.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
 #include "renderer/capture_slot_rules.h"
 #include "renderer/decal_apply.h"
 #include "renderer/decal_layout.h"

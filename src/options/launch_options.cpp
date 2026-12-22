@@ -1,6 +1,6 @@
-#include "core/launch_options.h"
-#include "core/launch_options_f16.h"
-#include "core/option_table.h"
+#include "options/launch_options.h"
+#include "options/launch_options_f16.h"
+#include "options/option_table.h"
 #include "renderer/gpu_types.h"
 #include "testbench/lighting_validation.h"
 #include "testbench/reflection_validation.h"
@@ -82,17 +82,6 @@ const char* rtProbeName(RtProbe probe) {
     case RtProbe::Shadow:  return "shadow";
     case RtProbe::AO:      return "ao";
     case RtProbe::Diffuse: return "diffuse";
-    }
-    return "none";
-}
-
-const char* rtProxyTransitionName(RtProxyTransition transition) {
-    switch (transition) {
-    case RtProxyTransition::None: return "none";
-    case RtProxyTransition::Mask: return "mask";
-    case RtProxyTransition::Emissive: return "emissive";
-    case RtProxyTransition::Reassign: return "reassign";
-    case RtProxyTransition::FullUpload: return "full-upload";
     }
     return "none";
 }
@@ -982,10 +971,10 @@ constexpr Option kOptions[] = {
     {"--particles", "on|off", "emitters (default on; off with --transparency off)", listed<&LaunchOptions::particles, kOnOff>,
      "--particles: expected ", Reply::Quoted},
     {"--particle-capacity", "N", "particle pool size (default 65536)",
-     also<&LaunchOptions::particleCapacityGiven, numbered<&LaunchOptions::particleCapacity, 1, PARTICLE_CAPACITY_MAX>>,
+     numbered<&LaunchOptions::particleCapacity, 1, PARTICLE_CAPACITY_MAX>,
      "--particle-capacity: expected an integer in 1 ... 1048576"},
     {"--particle-sort", "on|off", "depth ordering of particles (default on)",
-     also<&LaunchOptions::particleSortGiven, listed<&LaunchOptions::particleSort, kOnOff>>,
+     listed<&LaunchOptions::particleSort, kOnOff>,
      "--particle-sort: expected ", Reply::Quoted},
     {"--debug-particles", "N", "every N frames check the particles (needs --frames and --fixed-timestep)",
      count<&LaunchOptions::debugParticles>},
@@ -1067,6 +1056,7 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     out = LaunchOptions{};
     bool rtSettingsSpecified = false, fixturePrewarmSpecified = false;
     bool renderPathSpecified = false, geometryPathSpecified = false;
+    GivenParticleOptions particlesGiven;
     const char* postOption = nullptr;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -1092,6 +1082,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         fixturePrewarmSpecified |= arg == "--denoised-fixture-prewarm-ms";
         renderPathSpecified |= arg == "--render-path";
         geometryPathSpecified |= arg == "--geometry-path";
+        particlesGiven.capacity |= arg == "--particle-capacity";
+        particlesGiven.sort |= arg == "--particle-sort";
         if (out.post && !postOption) postOption = option->name.data();
     }
     if ((out.debugMotionCorrupt || out.debugExposureCorrupt || out.debugGuideCorrupt || out.debugHistoryCorrupt) &&
@@ -1360,8 +1352,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
         error = "--debug-meshlets / --debug-meshlets-corrupt / --debug-view need --geometry-path mesh";
         return false;
     }
-    // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (core/launch_options_f16.cpp).
-    if (!validateF16Options(out, error)) return false;
+    // F16 ticket 03: every "refused when" row of the F16 options and the capture-signal refusals (options/launch_options_f16.cpp).
+    if (!validateF16Options(out, particlesGiven, error)) return false;
     return true;
 }
 
