@@ -160,7 +160,7 @@ std::vector<Family> families() {
          names({MaterialValidation::scenarios()}),
          {"base-grid-sun/bg=1"}},
         {"lighting", TestBenchType::CornellBox, &TestBenchParams::lightingScenario,
-         LightingValidation::validScenario, 11,
+         LightingValidation::validScenario, 13,
          names({LightingValidation::scenarios()}),
          {"cornell/bg=1"}},
         {"reflection", TestBenchType::CornellBox, &TestBenchParams::reflectionScenario,
