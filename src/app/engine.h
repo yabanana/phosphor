@@ -294,8 +294,12 @@ private:
     /// OPT-0.4 work of the forward pass for the report (F5: from the scene store).
     [[nodiscard]] ForwardWork sceneForwardWork(u32 width, u32 height) const;
 
-    SDL_Window* window_    = nullptr;
-    void*       metalView_ = nullptr; // SDL_MetalView
+    // The first member, so it goes last: the context uses the view's layer.  Also releases a start the constructor refuses.
+    struct Host {
+        SDL_Window* window    = nullptr;
+        void*       metalView = nullptr; // SDL_MetalView
+        ~Host();
+    } host_;
 
     std::unique_ptr<MetalContext>        context_;
     std::unique_ptr<PipelineCache>       pipelines_; // F3: every pipeline of the engine
@@ -352,7 +356,7 @@ private:
     struct SurfaceSignal {u64 scene=0,geometry=0,material=0,rtGeometry=0,lighting=0;u32 pipeline=0;bool operator==(const SurfaceSignal&)const=default;};
     SurfaceSignal previousSurfaceSignal_{};
     pipe::PipelineHandle roughnessSplit_;
-    MTL4::ArgumentTable* roughnessTable_=nullptr;
+    NS::SharedPtr<MTL4::ArgumentTable> roughnessTable_;
     rg::TextureRef roughnessRef_;
     std::unique_ptr<ReferenceSnapshot> referenceSnapshot_;
     std::unique_ptr<LinearCapture> linearCapture_;
