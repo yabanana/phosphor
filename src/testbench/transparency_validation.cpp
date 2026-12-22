@@ -1321,78 +1321,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     if (!s.rasterExit.empty()) return setupRasterExit(rig);
     if (!s.rasterLiquid.empty()) return setupRasterLiquid(rig);
     if (s.lit != TransparencyScenarioSpec::Lit::None) return setupLit(rig);
-    if (!s.cost.empty()) {
-        // F16 ticket 45: the cost rigs.  The room (floor, back wall, left and right wall in backdrop_), unless /bg=1 the feature (panes in
-        // blended_, the glass pane or the 16 emitters in lit_), then the sun (a light entity takes no SceneStore slot).
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-        const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
-        const u32 room = addLitMaterial(scene, "cost-room", glm::vec3(CostRoomAlbedo), 1.0f, 0.0f, CostRoomRoughness, false);
-        const float depth = CostFloorNearZ - BackdropZ;
-        const float midZ  = 0.5f * (BackdropZ + CostFloorNearZ);
-        const float wallY = 0.5f * CostWallHeight;
-        backdrop_.reserve(4);
-        backdrop_.push_back(rig.instance({0.0f, 0.0f, midZ}, up, {2.0f * CostRoomHalfWidth, depth, 1.0f}, room));
-        backdrop_.push_back(rig.instance({0.0f, wallY, BackdropZ}, identity, {2.0f * CostRoomHalfWidth, CostWallHeight, 1.0f}, room));
-        backdrop_.push_back(rig.instance({-CostRoomHalfWidth, wallY, midZ}, glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
-                                     {depth, CostWallHeight, 1.0f}, room));
-        backdrop_.push_back(rig.instance({CostRoomHalfWidth, wallY, midZ}, glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
-                                     {depth, CostWallHeight, 1.0f}, room));
-        if (!s.bg) {
-            const std::span<const CostRect> rects = costPaneRects(s.cost);
-            if (!rects.empty()) {
-                const u32 pane = addLitMaterial(scene, "cost-pane", glm::vec3(CostPaneAlbedo), CostPaneAlpha, 0.0f, CostPaneRoughness, true);
-                for (const CostRect& rect : rects) {
-                    const WorldRect r = costQuadRect(rect.x0, rect.y0, rect.x1, rect.y1, rect.distance);
-                    blended_.push_back(rig.instance(r.centre, identity, {r.size.x, r.size.y, 1.0f}, pane));
-                }
-            }
-            if (s.cost == CostGlassPane) {
-                // A mesh of its own at world size (object scale 1, so thickness_w = thickness x 1).
-                const WorldRect r = costQuadRect(kCostGlass.x0, kCostGlass.y0, kCostGlass.x1, kCostGlass.y1, kCostGlass.distance);
-                MeshData glass = unitQuad();
-                for (glm::vec3& p : glass.positions) p = glm::vec3(p.x * r.size.x, p.y * r.size.y, 0.0f);
-                const u32 glassMesh = scene.uploadMesh(glass.positions, glass.normals, glass.tangents, glass.uvs, glass.indices);
-                const EntityID e = ecs.createEntity();
-                TransformComponent transform;
-                transform.position = r.centre;
-                transform.rotation = identity;
-                transform.scale    = glm::vec3(1.0f);
-                transform.updateMatrix();
-                ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
-                MeshInstanceComponent mi;
-                mi.meshHandle    = glassMesh;
-                mi.materialIndex = addCostGlass(scene, s.costVolume);
-                mi.setVisible(true);
-                mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
-                mi.setStatic(true);
-                ecs.addComponent(e, MeshInstanceComponent(mi));
-                lit_.push_back(e);
-            }
-            if (s.cost == CostParticles) {
-                for (const ParticleRigEmitter& emitter : costEmitters(s.costBigPool)) {
-                    const EntityID e = ecs.createEntity();
-                    TransformComponent transform;
-                    transform.position = emitter.position;
-                    transform.rotation = emitter.rotation;
-                    transform.updateMatrix();
-                    ecs.addComponent(e, TransformComponent(transform));
-                    ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
-                    lit_.push_back(e);
-                }
-            }
-        }
-        sun_ = ecs.createEntity();
-        TransformComponent sunTransform;
-        sunTransform.rotation = orientLight(glm::vec3(CostSunX, CostSunY, CostSunZ));
-        sunTransform.updateMatrix();
-        ecs.addComponent(sun_, TransformComponent(sunTransform));
-        LightComponent sun;
-        sun.type      = LightType::Directional;
-        sun.color     = glm::vec3(1.0f);
-        sun.intensity = CostSunIrradiance;
-        ecs.addComponent(sun_, LightComponent(sun));
-        return;
-    }
+    if (!s.cost.empty()) return setupCost(rig);
     if (!s.activation.empty()) {
         // F16 ticket 22: the activation rigs.  20 opaque lit spheres (row 0..3, column 0..4), the declared unused BLEND material, the pane
         // (an entity material that update() flips) or the tiny quad, then the sun (a light entity takes no SceneStore slot).
@@ -2366,6 +2295,81 @@ void TransparencyValidation::setupLit(const RigScene& rig) {
             litLight(LightType::Point, {(k % 2 == 1 ? -1.0f : 1.0f) * 0.3f * float(k + 1), LitPaneY, 1.0f}, identity,
                      {kLitHue[k][0], kLitHue[k][1], kLitHue[k][2]}, LitLimitIntensity, LitLimitRange, 0.0f, 0.7854f);
     }
+}
+
+void TransparencyValidation::setupCost(const RigScene& rig) {
+    ECS& ecs = rig.ecs;
+    GpuScene& scene = rig.scene;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 45: the cost rigs.  The room (floor, back wall, left and right wall in backdrop_), unless /bg=1 the feature (panes in
+    // blended_, the glass pane or the 16 emitters in lit_), then the sun (a light entity takes no SceneStore slot).
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+    const u32 room = addLitMaterial(scene, "cost-room", glm::vec3(CostRoomAlbedo), 1.0f, 0.0f, CostRoomRoughness, false);
+    const float depth = CostFloorNearZ - BackdropZ;
+    const float midZ  = 0.5f * (BackdropZ + CostFloorNearZ);
+    const float wallY = 0.5f * CostWallHeight;
+    backdrop_.reserve(4);
+    backdrop_.push_back(rig.instance({0.0f, 0.0f, midZ}, up, {2.0f * CostRoomHalfWidth, depth, 1.0f}, room));
+    backdrop_.push_back(rig.instance({0.0f, wallY, BackdropZ}, identity, {2.0f * CostRoomHalfWidth, CostWallHeight, 1.0f}, room));
+    backdrop_.push_back(rig.instance({-CostRoomHalfWidth, wallY, midZ}, glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                 {depth, CostWallHeight, 1.0f}, room));
+    backdrop_.push_back(rig.instance({CostRoomHalfWidth, wallY, midZ}, glm::angleAxis(glm::radians(-90.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                                 {depth, CostWallHeight, 1.0f}, room));
+    if (!s.bg) {
+        const std::span<const CostRect> rects = costPaneRects(s.cost);
+        if (!rects.empty()) {
+            const u32 pane = addLitMaterial(scene, "cost-pane", glm::vec3(CostPaneAlbedo), CostPaneAlpha, 0.0f, CostPaneRoughness, true);
+            for (const CostRect& rect : rects) {
+                const WorldRect r = costQuadRect(rect.x0, rect.y0, rect.x1, rect.y1, rect.distance);
+                blended_.push_back(rig.instance(r.centre, identity, {r.size.x, r.size.y, 1.0f}, pane));
+            }
+        }
+        if (s.cost == CostGlassPane) {
+            // A mesh of its own at world size (object scale 1, so thickness_w = thickness x 1).
+            const WorldRect r = costQuadRect(kCostGlass.x0, kCostGlass.y0, kCostGlass.x1, kCostGlass.y1, kCostGlass.distance);
+            MeshData glass = unitQuad();
+            for (glm::vec3& p : glass.positions) p = glm::vec3(p.x * r.size.x, p.y * r.size.y, 0.0f);
+            const u32 glassMesh = scene.uploadMesh(glass.positions, glass.normals, glass.tangents, glass.uvs, glass.indices);
+            const EntityID e = ecs.createEntity();
+            TransformComponent transform;
+            transform.position = r.centre;
+            transform.rotation = identity;
+            transform.scale    = glm::vec3(1.0f);
+            transform.updateMatrix();
+            ecs.addComponent(e, TransformComponent(transform)); // trivially copyable: addComponent takes an rvalue, a copy is the move
+            MeshInstanceComponent mi;
+            mi.meshHandle    = glassMesh;
+            mi.materialIndex = addCostGlass(scene, s.costVolume);
+            mi.setVisible(true);
+            mi.setCastsShadows(true); // the snapshot reader requires the visible and shadow roles to be equal
+            mi.setStatic(true);
+            ecs.addComponent(e, MeshInstanceComponent(mi));
+            lit_.push_back(e);
+        }
+        if (s.cost == CostParticles) {
+            for (const ParticleRigEmitter& emitter : costEmitters(s.costBigPool)) {
+                const EntityID e = ecs.createEntity();
+                TransformComponent transform;
+                transform.position = emitter.position;
+                transform.rotation = emitter.rotation;
+                transform.updateMatrix();
+                ecs.addComponent(e, TransformComponent(transform));
+                ecs.addComponent(e, ParticleEmitterComponent(emitter.component));
+                lit_.push_back(e);
+            }
+        }
+    }
+    sun_ = ecs.createEntity();
+    TransformComponent sunTransform;
+    sunTransform.rotation = orientLight(glm::vec3(CostSunX, CostSunY, CostSunZ));
+    sunTransform.updateMatrix();
+    ecs.addComponent(sun_, TransformComponent(sunTransform));
+    LightComponent sun;
+    sun.type      = LightType::Directional;
+    sun.color     = glm::vec3(1.0f);
+    sun.intensity = CostSunIrradiance;
+    ecs.addComponent(sun_, LightComponent(sun));
 }
 
 void TransparencyValidation::update(float, ECS& ecs) {
