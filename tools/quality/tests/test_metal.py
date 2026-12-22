@@ -123,13 +123,13 @@ h.instanceGeneration=s.instanceGeneration; h.materialRevision=s.materialRevision
     for (auto neighbour : neighbours) if (uint(sss.read(neighbour).w) != material) continue;
     const float4 t = saUnpack(termHistory.read(uint2(q)), previousDepth, c);
     const float4 g = gainHistory.read(uint2(q));
-    if (sssHistoryAccepts(c, uint(g.w), material, previousDepth, z0, tolerance)) {
+    if (sssHistoryAccepts(uint(g.w), material, previousDepth, z0, tolerance)) {
         accTerm = mix(t.xyz, filteredTerm, alpha);
     }
     gainOut.write(float4(accGain, float(material)), pixel);
 }"""
         self.assertEqual(self.rules({path: source}), [])
-        unchecked = source.replace("sssHistoryAccepts(c, uint(g.w), material, previousDepth, z0, tolerance)",
+        unchecked = source.replace("sssHistoryAccepts(uint(g.w), material, previousDepth, z0, tolerance)",
                                    "c > 0u && abs(previousDepth - z0) < tolerance")
         self.assertEqual(self.rules({path: unchecked}), ["metal.history-material"])
         unstored = source.replace("float(material)", "packed")

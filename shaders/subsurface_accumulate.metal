@@ -78,7 +78,7 @@ kernel void subsurface_accumulate(constant GPUSubsurfaceAccumParams& p [[buffer(
             uint c;
             const float4 t = saUnpack(termHistory.read(uint2(q)), previousDepth, c);
             const float4 g = gainHistory.read(uint2(q));
-            if (noReject ? c > 0u : sssHistoryAccepts(c, uint(g.w), material, previousDepth, z0, p.depthTolerance)) {
+            if (noReject || sssHistoryAccepts(uint(g.w), material, previousDepth, z0, p.depthTolerance)) {
                 historyCount = c;
                 const float alpha = max(1.0f / float(historyCount + 1u), 1.0f / float(max(p.maxCount, 1u)));
                 accTerm = mix(t.xyz, filteredTerm, alpha);

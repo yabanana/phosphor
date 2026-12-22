@@ -9,9 +9,10 @@
 namespace phosphor {
 
 // Whether the reprojected history pixel may be blended: same material, view depth within the relative tolerance.
-inline bool sssHistoryAccepts(u32 count, u32 storedMaterial, u32 material, float storedDepth, float depth, float tolerance) {
+// `material` is nonzero, and a pixel that holds no history stores material 0.
+inline bool sssHistoryAccepts(u32 storedMaterial, u32 material, float storedDepth, float depth, float tolerance) {
     const float bound = tolerance * depth;
-    return count > 0u && storedMaterial == material && storedDepth - depth <= bound && depth - storedDepth <= bound;
+    return storedMaterial == material && storedDepth - depth <= bound && depth - storedDepth <= bound;
 }
 
 #ifndef __METAL_VERSION__
