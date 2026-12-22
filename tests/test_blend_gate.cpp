@@ -1219,7 +1219,7 @@ bool flushHolds(const std::string& body) {
 
 // Whitespace-free code with the string literals removed (codeOf): the descriptor literal of the sun kernel is gone from these texts.
 constexpr const char* kSunPrewarm =
-    "if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel(,true),loading);"
+    "if(!impl_->sunConsumer)return;if(impl_->sunGlass==pipe::INVALID_PIPELINE)impl_->sunGlass=impl_->pipelines.request(lighting::kernel(union_owners::kShadowSunGlass,true),loading);"
     "if(loading)impl_->pipelines.waitReady(impl_->sunGlass);";
 constexpr const char* kSunPrewarmed =
     "return!impl_->sunConsumer||impl_->pipelines.gateReady(impl_->sunGlass);"; // review round 3 (LIT): final, failed or usable
@@ -1235,7 +1235,7 @@ bool shadowSunHolds(const std::string& code, const std::string& raw) {
            bodyAfter(code, "boolShadowPasses::coverageSunPrewarmed()const{") == kSunPrewarmed &&
            countOf(code, "pipe::PipelineHandlesunGlass=pipe::INVALID_PIPELINE;") == 1 &&
            countOf(code, "coverageSun=!blendedCastersRequested(effective,blended,held)||sunServed!=kernels[Sun];") == 1 &&
-           countOf(raw, "lighting::kernel(\"shadow_sun_rt\",true)") == 2;
+           countOf(raw, "lighting::kernel(union_owners::kShadowSunGlass,true)") == 2;
 }
 
 bool shadowMapHolds(const std::string& code) {
