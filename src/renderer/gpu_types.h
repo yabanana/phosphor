@@ -1050,7 +1050,7 @@ struct GPUDIReservoir {
     u32 lightIndex, lightID, lightGeneration, lightRevision;
     float u, v, target, weightSum;
     float normalization; // W = sumWeight / (M * target(selected))
-    u32 M, age, valid;
+    u32 M, padding, valid;
     u32 viewID, historyEpoch, pad[2]; // pad[0]=DI_ERROR_*; pad[1]=counted proposal-domain validity
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUDIReservoir) == 64, "GPUDIReservoir layout");
@@ -1073,7 +1073,7 @@ struct GPUDIParams {
     u32 width, height, lightCount, frameIndex;
     u32 candidateCount, spatialCount, spatialRadius, maxHistoryM;
     u32 flags, viewID, historyEpoch, lightRevision;
-    u32 maxHistoryAge, stbnWidth, stbnHeight, stbnFrames;
+    u32 padding, stbnWidth, stbnHeight, stbnFrames;
     float depthRelativeThreshold, normalThreshold, targetFloor, pad0;
     u32 stbnDimensions, stbnSeed, slotCount, pad1; // pad1!=0 forces full-light brute iteration in cluster shade
     float emitterSpecularLow, emitterSpecularHigh; u32 pad2, pad3; // = ReflectionSettings rtRoughnessLow/High

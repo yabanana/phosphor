@@ -274,7 +274,6 @@ TEST_CASE("F11 merging re-evaluates target at receiver and preserves W with capp
     CHECK(destination.target == 8);
     CHECK(destination.weightSum == 24);
     CHECK(destination.normalization == doctest::Approx(1));
-    CHECK(destination.age == 1);
     // Wrong formula using the source target would yield 0.5 instead of 1.
     CHECK((source.target * source.normalization * 3) / (3 * 8) != doctest::Approx(destination.normalization));
 }
@@ -295,10 +294,10 @@ TEST_CASE("F11 reservoir input rejects NaN overflow and invalid random without c
     CHECK_FALSE(di::merge(r, c, std::numeric_limits<float>::quiet_NaN(), 1, 0));
 }
 
-TEST_CASE("F11 history rejects deleted lights views epochs age and mismatched geometry") {
+TEST_CASE("F11 history rejects deleted lights views epochs and mismatched geometry") {
     auto light = rectangle();
     GPUDIParams p{};
-    p.maxHistoryAge = 16; p.viewID = 11; p.historyEpoch = 4; p.lightRevision = 6;
+    p.viewID = 11; p.historyEpoch = 4; p.lightRevision = 6;
     auto r = candidate(light.id, 1); r.lightIndex = 0;
     REQUIRE(di::stream(r, r, 4, 4, 0)); REQUIRE(di::finalize(r));
     CHECK(di::reusable(r, p, light));
@@ -309,7 +308,6 @@ TEST_CASE("F11 history rejects deleted lights views epochs age and mismatched ge
     auto bad = p; ++bad.viewID; CHECK_FALSE(di::reusable(r, bad, light));
     bad = p; ++bad.historyEpoch; CHECK_FALSE(di::reusable(r, bad, light));
     bad = p; ++bad.lightRevision; CHECK_FALSE(di::reusable(r, bad, light));
-    r.age = p.maxHistoryAge; CHECK_FALSE(di::reusable(r, p, light));
     const auto a = surface(); auto b = a;
     CHECK(di::compatible(a, b, 0.02f, 0.9f, true));
     ++b.instanceGeneration; CHECK_FALSE(di::compatible(a, b, 0.02f, 0.9f, true));
@@ -436,7 +434,7 @@ TEST_CASE("F11 valid empty proposal histories preserve Bernoulli mean and detect
         correct+=(first.valid?first.normalization:0)/4.0;oldRule+=(wrong.valid?wrong.normalization:0)/4.0;
     }
     CHECK(correct==doctest::Approx(0.5));CHECK(oldRule==doctest::Approx(0.625));
-    auto zero=sample(false);GPUDIParams p{};p.maxHistoryAge=16;GPUSampledLight ignored{};
+    auto zero=sample(false);GPUDIParams p{};GPUSampledLight ignored{};
     CHECK(di::reusable(zero,p,ignored));++p.historyEpoch;CHECK_FALSE(di::reusable(zero,p,ignored));
     zero.pad[1]=0;p.historyEpoch=0;CHECK_FALSE(di::reusable(zero,p,ignored));
 }
@@ -448,46 +446,83 @@ TEST_CASE("F11 poisoned empty history is not a counted zero proposal") {
 }
 
 
-TEST_CASE("F11 history-chain age advances when fresh or zero proposals win") {
-    GPUDIReservoir history{},fresh{};
-    REQUIRE(di::stream(history,candidate(1,1),1,1,0));REQUIRE(di::finalize(history));history.age=15;
-    REQUIRE(di::stream(fresh,candidate(2,1),1,1,0));REQUIRE(di::finalize(fresh));
-    auto merged=fresh;
-    REQUIRE(di::merge(merged,history,1,64,0.999999));
-    CHECK(merged.lightID==fresh.lightID);CHECK(merged.age==16);CHECK(merged.M==2);
-    GPUDIParams params{};params.maxHistoryAge=16;params.viewID=11;params.historyEpoch=4;params.lightRevision=6;
-    auto light=rectangle();light.id=merged.lightID;REQUIRE(di::finalize(merged));
-    CHECK_FALSE(di::reusable(merged,params,light));
-    GPUDIReservoir zero{};REQUIRE(di::stream(zero,candidate(0,0),0,1,0));di::finalize(zero);zero.age=15;
-    merged=fresh;REQUIRE(di::merge(merged,zero,0,64,0));
-    CHECK(merged.lightID==fresh.lightID);CHECK(merged.age==16);CHECK(merged.M==2);
-    merged=fresh;REQUIRE(di::merge(merged,history,1,64,0.999999,false));
-    CHECK(merged.age==15); // Spatial propagation does not invent a temporal step.
+TEST_CASE("rf.24.static_history_has_no_period") {
+    // Static image after a reset: each pixel merges its own history, then its neighbours, and every pixel is as old as the others.
+    constexpr u32 pixels = 16, frames = 70;
+    constexpr auto preset = di::fullPreset;
+    const auto light = rectangle();
+    GPUDIParams p{}; p.viewID = 11; p.historyEpoch = 4; p.lightRevision = 6;
+    // Equal weights: only M depends on what the history rules accept.
+    const auto merge = [&](GPUDIReservoir& r, const GPUDIReservoir& source) {
+        if (di::reusable(source, p, light)) di::merge(r, source, 1, preset.maxHistoryM, 0.5);
+    };
+    std::vector<GPUDIReservoir> history(pixels), temporal(pixels);
+    for (u32 frame = 0; frame < frames; ++frame) {
+        for (u32 x = 0; x < pixels; ++x) {
+            auto r = candidate(light.id, 1);
+            REQUIRE(di::stream(r, r, preset.candidates, preset.candidates, 0));
+            merge(r, history[x]);
+            REQUIRE(di::finalize(r));
+            temporal[x] = r;
+        }
+        for (u32 x = 0; x < pixels; ++x) {
+            auto r = temporal[x];
+            for (u32 k = 1; k <= preset.neighbors; ++k) merge(r, temporal[(x + k) % pixels]);
+            CAPTURE(frame);
+            if (frame >= 8) REQUIRE(r.M == preset.candidates + (1 + preset.neighbors) * preset.maxHistoryM);
+        }
+        history = temporal;
+    }
 }
 
-TEST_CASE("F11 exact IID history expiry does not condition the estimate on weighted selection") {
+TEST_CASE("rf.24.m_cap_bounds_old_mass") {
+    // A saturated history keeps its old sample through 40 frames of fresh proposals of equal target. Each merge counts
+    // at most cap old proposals, so the probability of that path falls geometrically.
+    constexpr u32 cap = 64, fresh = 8, frames = 40;
+    auto history = candidate(1, 1);
+    REQUIRE(di::stream(history, history, cap, cap, 0)); REQUIRE(di::finalize(history));
+    double survival = 1;
+    for (u32 frame = 0; frame < frames; ++frame) {
+        auto r = candidate(2, 1);
+        REQUIRE(di::stream(r, r, fresh, fresh, 0));
+        const double freshWeight = r.weightSum;
+        REQUIRE(di::merge(r, history, 1, cap, 0));
+        survival *= (r.weightSum - freshWeight) / r.weightSum;
+        REQUIRE(di::finalize(r));
+        REQUIRE(r.lightID == 1);
+        history = r;
+    }
+    CHECK(survival == doctest::Approx(std::pow(double(cap) / (cap + fresh), frames)).epsilon(1e-6));
+
+    GPUDIReservoir black{}, destination{};
+    REQUIRE(di::stream(black, black, 0, 3 * cap, 0));
+    REQUIRE(di::merge(destination, black, 0, cap, 0));
+    CHECK(destination.M == cap);
+}
+
+TEST_CASE("rf.24.iid_reuse_stays_unbiased") {
     // Five frames, one fresh proposal/frame with weights1 or3, equal probability.
-    // Same receiver/support, capM2 and age1 isolate expiry. The scalar integral
-    // is exactly2. Enumerate ALL proposal and selection outcomes, no random seed.
-    // The old endpoint-age rule gives182666318/91265265 instead of2 at frame4.
-    auto expectation=[](bool oldEndpointAge) {
-        struct State { GPUDIReservoir r;double probability; };
-        std::vector<State> states{{{},1.0}};
+    // Same receiver/support, capM2. The scalar integral is exactly2.
+    // Enumerate ALL proposal and selection outcomes, no random seed.
+    // Negative control: a history dropped only when its old sample won is biased,
+    // 182666318/91265265 instead of2 at frame4.
+    auto expectation=[](bool dropAfterOldWins) {
+        struct State { GPUDIReservoir r;double probability;bool drop; };
+        std::vector<State> states{{{},1.0,false}};
         for(u32 frame=0;frame<5;++frame) {
             std::vector<State> next;
             for(const auto& state:states)for(float weight:{1.f,3.f}) {
                 GPUDIReservoir fresh{};
                 di::stream(fresh,candidate(weight==1?0:1,weight*0.5f),weight,1,0);di::finalize(fresh);
-                if(!state.r.M || state.r.age>=1) {next.push_back({fresh,state.probability*0.5});continue;}
+                if(!state.r.M || state.drop) {next.push_back({fresh,state.probability*0.5,false});continue;}
                 const u32 m=std::min(state.r.M,2u);
                 const double oldWeight=double(state.r.target)*state.r.normalization*m;
                 const double chooseOld=oldWeight/(oldWeight+weight);
                 for(bool selectedOld:{false,true}) {
                     auto merged=fresh;
                     di::merge(merged,state.r,state.r.target,2,selectedOld?0.0:0.999999);
-                    if(oldEndpointAge)merged.age=selectedOld?state.r.age+1:0;
                     di::finalize(merged);
-                    next.push_back({merged,state.probability*0.5*(selectedOld?chooseOld:1-chooseOld)});
+                    next.push_back({merged,state.probability*0.5*(selectedOld?chooseOld:1-chooseOld),dropAfterOldWins&&selectedOld});
                 }
             }
             states=std::move(next);

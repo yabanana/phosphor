@@ -195,7 +195,7 @@ inline bool diStream(thread GPUDIReservoir& r, GPUDIReservoir sample, float weig
     r.M += m;r.pad[1]|=DI_PROPOSAL_VALID;
     if (weight > 0 && random * sum < weight) {
         r.lightIndex = sample.lightIndex; r.lightID = sample.lightID; r.lightGeneration = sample.lightGeneration;
-        r.u = sample.u; r.v = sample.v; r.target = sample.target; r.age = sample.age; r.valid = 1;
+        r.u = sample.u; r.v = sample.v; r.target = sample.target; r.valid = 1;
     }
     r.weightSum = sum; r.normalization = 0;
     return true;
@@ -218,11 +218,8 @@ inline bool diValid(GPUDIReservoir r, GPUSampledLight light, constant GPUDIParam
 }
 inline bool diZeroProposal(GPUDIReservoir r,constant GPUDIParams& p) {
     return (r.pad[1]&DI_PROPOSAL_VALID) && !r.valid && r.M>0 && r.pad[0]==0 &&
-        r.weightSum==0 && r.normalization==0 && isfinite(r.target) && r.age<p.maxHistoryAge &&
+        r.weightSum==0 && r.normalization==0 && isfinite(r.target) &&
         r.viewID==p.viewID && r.historyEpoch==p.historyEpoch && r.lightRevision==p.lightRevision;
-}
-inline bool diReusable(GPUDIReservoir r, GPUSampledLight light, constant GPUDIParams& p) {
-    return diZeroProposal(r,p) || (diValid(r, light, p) && r.age < p.maxHistoryAge);
 }
 inline bool diCompatible(GPUDISurface a, GPUDISurface b, constant GPUDIParams& p, bool temporal) {
     if (!a.valid || !b.valid || !isfinite(a.depth) || !isfinite(b.depth) || a.depth <= 0 || b.depth <= 0) return false;
@@ -236,27 +233,17 @@ inline bool diCompatible(GPUDISurface a, GPUDISurface b, constant GPUDIParams& p
     return abs(a.depth - b.depth) <= tolerance && abs(dot(bp - ap, normalize(an))) <= tolerance;
 }
 inline bool DI_FN(diMerge)(thread GPUDIReservoir& r, GPUDIReservoir source, GPUDISurface destination,
-                     GPUSampledLight light, constant GPUDIParams& p, float random, bool advanceAge,
+                     GPUSampledLight light, constant GPUDIParams& p, float random,
                      const device GPUEmissiveSurface* emitters,
                      const device GPUMaterial* materials, const device DITextureHandle* textures, DILobe lobe) {
     const bool zero = diZeroProposal(source,p);
-    if (!zero && !diReusable(source, light, p)) return false;
-    // Bounds the complete history chain independently of which endpoint wins.
-    // Both validity predicates guarantee source.age < maxHistoryAge, so +1
-    // cannot overflow even when the configured upper bound is UINT_MAX.
-    const uint mergedAge = max(r.age, source.age + uint(advanceAge));
+    if (!zero && !diValid(source, light, p)) return false;
     const uint m = min(source.M, p.maxHistoryM);
-    if (zero) {
-        const bool accepted = diStream(r,source,0,m,random);
-        if (accepted) r.age = mergedAge;
-        return accepted;
-    }
+    if (zero) return diStream(r,source,0,m,random);
     const DISample sample = diSampleTexturedLight(light, source.lightIndex, float2(source.u, source.v),
                                                  diVec(destination.position), emitters, materials, textures, p.materialExtensions, p.vertexColors);
     source.target = DI_FN(diTarget)(destination, sample, p.targetFloor, lobe);
-    const bool accepted = diStream(r, source, source.target * source.normalization * float(m), m, random);
-    if (accepted) r.age = mergedAge; // A fresh selection must not rejuvenate old mass.
-    return accepted;
+    return diStream(r, source, source.target * source.normalization * float(m), m, random);
 }
 
 // Persistent diagnostics survive sanitization; this is independent of output

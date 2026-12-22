@@ -61,11 +61,11 @@ struct ClusterGrid {
 };
 
 struct Preset {
-    u32 candidates, neighbors, radius, maxHistoryM, maxHistoryAge;
+    u32 candidates, neighbors, radius, maxHistoryM;
     u32 clusterX, clusterY, clusterZ, clusterCapacity;
 };
 // Experimental, unmeasured presets. Both require effective Apple9 only.
-inline constexpr Preset fullPreset{8, 4, 16, 64, 16, 16, 9, 24, 128};
-inline constexpr Preset reducedPreset{2, 1, 8, 16, 8, 16, 9, 16, 32};
+inline constexpr Preset fullPreset{8, 4, 16, 64, 16, 9, 24, 128};
+inline constexpr Preset reducedPreset{2, 1, 8, 16, 16, 9, 16, 32};
 
 } // namespace phosphor::di

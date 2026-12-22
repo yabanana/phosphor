@@ -305,7 +305,7 @@ struct DirectLightingPasses::Impl {
         params={};params.width=f.width;params.height=f.height;params.lightCount=n;params.frameIndex=f.index;params.viewID=f.view;params.historyEpoch=history.get(f.view).generation;params.lightRevision=lightScene.revision;
         params.candidateCount=(options.reducedLighting||options.forceApple9)?std::min(options.lightingCandidates,preset.candidates):options.lightingCandidates;
         params.spatialCount=(options.reducedLighting||options.forceApple9)?std::min(options.lightingSpatialSamples,preset.neighbors):options.lightingSpatialSamples;
-        params.spatialRadius=preset.radius;params.maxHistoryM=preset.maxHistoryM;params.maxHistoryAge=preset.maxHistoryAge;
+        params.spatialRadius=preset.radius;params.maxHistoryM=preset.maxHistoryM;
         params.flags=DI_ENABLE_TEMPORAL|DI_ENABLE_SPATIAL|(rt?DI_ENABLE_VISIBILITY:0u)|DI_USE_STBN|(decision.reset?DI_RESET_HISTORY:0u);
         if(slot.lobeGuide)params.flags|=DI_LOBE_GUIDE_BOUND;
         if(guideValid)params.flags|=DI_LOBE_GUIDE_VALID;

@@ -155,15 +155,16 @@ normal-plane separation, instance slot/incarnation and material revision.
 Camera cut, resize/internal scale, world/view/signal replacement and explicit
 reset advance historyEpoch and/or set DI_RESET_HISTORY. Light mutation
 advances lightRevision. Light ID/generation and finite positive W/target are
-checked on EVERY reuse. `age` bounds the complete incorporated history chain:
-merging temporal history sets `max(destination.age, source.age+1)` regardless
-of endpoint selection, and counted zero proposals advance it too. Spatial
-merges propagate the maximum without adding a temporal step. The existing
-preset age/M limits remain unchanged. Resetting age when a fresh endpoint wins
-would let the survival of old proposal mass depend on its random weighted
-selection, which biases even same-receiver, IID reuse. The CPU gate enumerates
-that failure with positive weights {1,3}; this rule does not claim arbitrary
-support-changing reuse is unbiased.
+checked on EVERY reuse. History has no age limit. Each merge counts
+at most the preset's M cap of a source's proposals, counted zero proposals
+included, so with cap C and at least F fresh proposals per frame the share of
+mass older than k frames is at most (C / (C + F))^k. No expiry may depend on
+which endpoint won: the survival of old proposal mass would then depend on its
+random weighted selection, which biases even same-receiver, IID reuse. A limit
+on a history chain's age expires every pixel of a static image together,
+because a reset starts them together. The CPU gate enumerates the
+selection-dependent failure with positive weights {1,3}; this rule does not
+claim arbitrary support-changing reuse is unbiased.
 
 Cluster cells use positive near/far, rigid view transform, logarithmic z and
 conservative sphere/plane intersections. Shape extent enlarges light range.
