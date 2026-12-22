@@ -20,7 +20,7 @@ The direction, and the research behind it, is in
 - **Ray tracing in compute**, planned radiance caching for GI, MetalFX for
   reconstruction.
 
-The [showcase](SHOWCASE.md) uses a procedural scene. The original Vulkan renderer is archived in [`legacy/vulkan/`](../legacy/vulkan/README.md).
+The [showcase](SHOWCASE.md) uses a procedural scene. The original Vulkan renderer is in the history: `legacy/vulkan/` at revision `635f0134`.
 
 ---
 
@@ -208,7 +208,6 @@ src/
 shaders/       MSL (compiled to build/shaders/phosphor.metallib)
 tests/         doctest unit tests for the portable core
 tools/         apple-sdk-stubs for Linux syntax checks, bench_all.sh
-legacy/vulkan/ archived Vulkan renderer (reference only)
 reports/, research_notes/   design research (Italian / English)
 ```
 

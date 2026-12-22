@@ -88,8 +88,8 @@ research (`docs/RESEARCH_REFERENCES.md`, keys `[Rn]`) and by the SoC playbook
 (`docs/APPLE_SOC_PLAYBOOK.md`, item IDs like `S-TBDR-3`, benchmarks `B-xx`).
 Record every OPT spike, successful or not, in `docs/opt-log.md`. Never state
 an undocumented hardware number as fact: measure it with `bench/`.
-The Vulkan renderer in `legacy/vulkan/` is reference only — never build or
-extend it; port algorithms from it.
+The Vulkan renderer (`legacy/vulkan/` at revision `635f0134`) is reference
+only — never build or extend it; port algorithms from it.
 
 ## Available hardware and acceptance (owner decision, 2026-10-02)
 
