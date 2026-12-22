@@ -1,26 +1,72 @@
 #!/usr/bin/env python3
 """Identity of a binary's images, graph dumps and counters against the parent revision (refactoring ticket 07).
 
+  refactor_identity.py run BINARY OUT [--cases FILE]
   refactor_identity.py compare BASE NEW --parent SHA [--flip-byte]
   refactor_identity.py freeze NEW --commit SHA --parent SHA --ticket ID [--changed NAME ...]
 
-Run from the checkout of the candidate: git and the manifest are read from the current directory.  The candidate is one
-commit on top of the branch it will join (squash or merge commit), so its first parent is the revision it started from.
+Only run starts the renderer, one case at a time; wrap it in tools/gpu_lock.py.  OUT must not exist.  A cases file is a
+JSON list of entries like those of CASES.  Run from the checkout of the candidate: git and the manifest are read from the
+current directory.  The candidate is one commit on top of the branch it will join (squash or merge commit), so its first
+parent is the revision it started from.
 The first link is a freeze on a manifest without links: any --parent is taken and there is nothing to declare.
 Exit: 0 ok, 1 a difference, 2 refused.
 """
 import argparse
+import csv
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import tempfile
 
+TOOLS = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS))
+from run_checked import run_checked  # noqa: E402
+
 MANIFEST = pathlib.Path(".scratch/refactoring/baseline/manifest.json")
 PIXEL_SUFFIXES = (".png", ".pfm", ".dot")
 GRAPH_COUNTERS = ("passes", "render_passes", "memoryless", "barriers", "dram_bytes", "heap_bytes")
+FRAME_GRAPH_COMPILE = 4  # diagnostics/frame_trace.h
+LAYER_VARIABLES = ("MTL_DEBUG_LAYER", "MTL_SHADER_VALIDATION")
+
+
+def material(name, *args):
+    return ["--scene", "procedural", "--bench", "2", "--material-scenario", name, "--render-path", "visibility",
+            "--geometry-path", "mesh", *args]
+
+
+def bench(number, *args):
+    return ["--scene", "procedural", "--bench", str(number), *args]
+
+
+# A pair captures frame 0, where the graph is compiled, and frame 31, drawn with the cached graph; the other entries
+# capture their last frame only.
+CASES = [
+    *({"name": f"bench{n}", "args": bench(n), "pair": True} for n in range(1, 9)),
+    {"name": "subsurface-thin-gi-back", "pair": True,
+     "args": material("subsurface-thin-gi-back", "--rt", "on", "--lighting", "restir", "--gi", "ddgi",
+                      "--reflections", "ssr", "--lighting-denoise", "custom")},
+    {"name": "base-grid-sun", "pair": True,
+     "args": material("base-grid-sun", "--reflections", "ssr", "--lighting-denoise", "custom")},
+    {"name": "transmission-thin-volume", "pair": True,
+     "args": material("transmission-thin-volume", "--rt", "on", "--reflections", "rt")},
+    {"name": "terrain", "pair": True,
+     "args": material("terrain", "--reflections", "ssr", "--lighting-denoise", "custom")},
+    {"name": "oit-planes-4-light", "pair": True,
+     "args": material("oit-planes-4/light=1", "--rt", "on", "--shadows", "rt", "--lighting", "clustered",
+                      "--transparency", "on")},
+    # The forced overflow of tools/f6_check.sh: the check fails on purpose.
+    {"name": "meshlet-overflow", "exit": 1,
+     "args": bench(7, "--inject-input", "--geometry-path", "mesh", "--meshlet-cull", "two-phase",
+                   "--debug-meshlets", "1", "--debug-meshlets-corrupt", "count", "--no-pipeline-archive")},
+    {"name": "async-compute", "args": bench(3, "--debug-async-compute")},
+    {"name": "resize", "args": bench(3, "--resize-every", "10")},
+    {"name": "f16", "script": "f16_exact.sh"},
+]
 
 
 class Refused(Exception):
@@ -68,11 +114,65 @@ def git(*args):
 
 
 def load_links():
-    return json.loads(MANIFEST.read_text())["links"] if MANIFEST.exists() else []
+    return json.loads(MANIFEST.read_text()) if MANIFEST.exists() else []
 
 
 def run_info(folder):
     return json.loads((folder / "run.json").read_text())
+
+
+def compiled_on_cached_frame(trace):
+    with trace.open(newline="") as file:
+        flags = next(int(row["flags"]) for row in csv.DictReader(file) if row["kind"] == "frame" and row["index"] == "31")
+    return bool(flags & FRAME_GRAPH_COMPILE)
+
+
+def run_case(binary, case, folder):
+    """Runs one case into folder; returns why it failed, or None."""
+    if "script" in case:
+        command = ["zsh", str(TOOLS / case["script"]), str(binary.parent), str(folder)]
+        result = run_checked(command, folder.with_suffix(".log"), timeout=3600, marker=False)
+        return "; ".join(result["failures"]) or None
+    folder.mkdir()
+    command = [str(binary), *case["args"], "--no-ui", "--fixed-timestep", "--pipeline-sync",
+               "--report", str(folder / "report.json"), "--dump-graph", str(folder / "graph.dot")]
+    written = [folder / "report.json", folder / "graph.dot"]
+    if case.get("pair"):
+        sequence, trace = folder / "sequence", folder / "trace.csv"
+        command += ["--warmup", "0", "--frames", "32", "--capture-sequence", str(sequence), "--capture-every", "31",
+                    "--frame-trace", str(trace)]
+        written += [sequence / "frame-000000.png", sequence / "frame-000031.png", trace]
+    else:
+        command += ["--warmup", "30", "--frames", "1", "--capture", str(folder / "frame.png")]
+        written.append(folder / "frame.png")
+    result = run_checked(command, folder / "log.txt", case.get("exit", 0), timeout=900)
+    if not result["passed"]:
+        return "; ".join(result["failures"])
+    # An output missing from both captures would compare as equal.
+    missing = [path.name for path in written if not path.is_file()]
+    if missing:
+        return f"not written: {', '.join(missing)}"
+    if case.get("pair") and compiled_on_cached_frame(trace):
+        return "frame 31 compiled the graph"
+    return None
+
+
+def run(args):
+    binary, out = pathlib.Path(args.binary).resolve(), pathlib.Path(args.out).resolve()
+    cases = json.loads(pathlib.Path(args.cases).read_text()) if args.cases else CASES
+    cache = (binary.parent / "CMakeCache.txt").read_text()
+    info = {"commit": git("rev-parse", "HEAD").stdout.strip(),
+            "build": next(line.split("=", 1)[1] for line in cache.splitlines() if line.startswith("CMAKE_BUILD_TYPE:")),
+            "layers": {name: os.environ[name] for name in LAYER_VARIABLES if name in os.environ}}
+    out.mkdir(parents=True)  # files of an earlier capture would enter the comparison
+    for case in cases:
+        failure = run_case(binary, case, out / case["name"])
+        if failure:
+            print(f"{case['name']}: {failure}")
+            return 1
+        print(f"{case['name']}: ok", flush=True)
+    (out / "run.json").write_text(json.dumps(info, indent=2) + "\n")
+    return 0
 
 
 def check_base(base, new, parent):
@@ -133,13 +233,18 @@ def freeze(args):
     links.append({"commit": args.commit, "parent": args.parent, "ticket": args.ticket, "changed": sorted(args.changed),
                   "build": info["build"], "layers": info["layers"], "files": files})
     MANIFEST.parent.mkdir(parents=True, exist_ok=True)
-    MANIFEST.write_text(json.dumps({"links": links}, indent=2) + "\n")
+    MANIFEST.write_text(json.dumps(links, indent=2) + "\n")
     return 0
 
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(required=True)
+    command = commands.add_parser("run")
+    command.add_argument("binary")
+    command.add_argument("out")
+    command.add_argument("--cases")
+    command.set_defaults(action=run)
     command = commands.add_parser("compare")
     command.add_argument("base")
     command.add_argument("new")
