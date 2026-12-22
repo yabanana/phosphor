@@ -63,7 +63,6 @@ add_library(phosphor_core STATIC
     src/diagnostics/bench_report.cpp
     src/diagnostics/benchmark_recorder.cpp
     src/diagnostics/f16_report_state.cpp
-    src/diagnostics/frame_stats.cpp
     src/diagnostics/frame_trace.cpp
     src/diagnostics/overlay_math.cpp
     src/diagnostics/pass_timings.cpp

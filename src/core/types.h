@@ -17,10 +17,6 @@ using i64 = int64_t;
 using f32 = float;
 using f64 = double;
 
-constexpr u32 FRAMES_IN_FLIGHT      = 2;
-constexpr u32 MAX_BINDLESS_TEXTURES  = 16384;
-constexpr u32 MAX_BINDLESS_BUFFERS   = 4096;
-constexpr u32 MAX_MESHLETS_PER_MESH  = 65536;
 constexpr u32 MESHLET_MAX_VERTICES   = 64;
 constexpr u32 MESHLET_MAX_TRIANGLES  = 124;
 

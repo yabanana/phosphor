@@ -126,23 +126,6 @@ MeshHandle GpuScene::uploadMesh(
     return handle;
 }
 
-void GpuScene::updateInstances(const std::vector<GPUInstance>& instances) {
-    instances_ = instances;
-}
-
-void GpuScene::updateLights(const std::vector<GPULight>& lights) {
-    lights_ = lights;
-}
-
-void GpuScene::updateMaterials(const std::vector<GPUMaterial>& materials) {
-    materials_ = materials;
-    // The library was replaced: descriptions of the old one no longer apply.
-    materialDescriptions_.assign(materials_.size(), MaterialDescription{});
-    materialNames_.assign(materials_.size(), std::string{});
-    materialSupport_.assign(materials_.size(), MaterialSupportReport{});
-    materialByName_.clear();
-}
-
 u32 GpuScene::addMaterial(const GPUMaterial& material) {
     materials_.push_back(material);
     materialDescriptions_.emplace_back();
@@ -236,7 +219,6 @@ void GpuScene::clear() {
     meshletBounds_.clear();
     meshInfos_.clear();
     meshBounds_.clear();
-    instances_.clear();
     materials_.clear();
     materialDescriptions_.clear();
     materialNames_.clear();
@@ -244,8 +226,6 @@ void GpuScene::clear() {
     materialByName_.clear();
     assetUnknownExtensions_.clear();
     baseTextureDefaults_ = {};
-    materialLibrarySealed_ = false;
-    lights_.clear();
     sampledLights_.clear();
     ++geometryVersion_;
     geometrySealed_ = false;

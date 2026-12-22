@@ -2,6 +2,8 @@
 
 #include "renderer/gpu_scene.h"
 #include "renderer/meshlet_layout.h"
+#include "renderer/scene_store.h"
+#include "scene/ecs.h"
 #include "scene/procedural.h"
 
 #include <stdexcept>
@@ -256,12 +258,13 @@ TEST_CASE("GpuScene::setMaterialDescription: the GPU emissive is clamped to >= 0
     CHECK(scene.materialDescriptions()[0].base.emissive[0] == -2.0f);
 }
 
-TEST_CASE("GpuScene::setMaterialDescription after the store mirrored the library bumps the edit version") {
+TEST_CASE("rf.55.material_edit_after_sync") {
     GpuScene scene;
     GPUMaterial g{};
     g.roughness = 0.9f;
     scene.addMaterial(g, MaterialDescription{}, "m", MaterialSupportReport{});
-    CHECK_FALSE(scene.materialLibrarySealed());
+    ECS        ecs;
+    SceneStore store;
     CHECK(scene.materialEditVersion() == 0);
     MaterialDescription d;
     d.base.roughness = 0.1f;
@@ -269,16 +272,15 @@ TEST_CASE("GpuScene::setMaterialDescription after the store mirrored the library
     CHECK(scene.materials()[0].roughness == doctest::Approx(0.1f));
     CHECK(scene.materialEditVersion() == 1);
 
-    // F15.1 (ticket 05): edits stay valid once sealed; SceneStore re-derives the library.
-    scene.sealMaterialLibrary();
-    CHECK(scene.materialLibrarySealed());
+    // Edits stay valid once the store mirrors the library: its next sync picks them up.
+    store.sync(ecs, scene);
+    ecs.endFrame();
     d.base.roughness = 0.7f;
     CHECK(scene.setMaterialDescription(0, d));
     CHECK(scene.materials()[0].roughness == doctest::Approx(0.7f));
     CHECK(scene.materialEditVersion() == 2);
-
-    scene.clear();
-    CHECK_FALSE(scene.materialLibrarySealed());
+    store.sync(ecs, scene);
+    CHECK(store.materials()[0].roughness == doctest::Approx(0.7f));
 }
 
 TEST_CASE("rf.19.limit-accepted") {

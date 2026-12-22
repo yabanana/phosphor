@@ -118,7 +118,8 @@ struct Results {
 [[nodiscard]] bool fromJson(const std::string& text, Results& out, std::string* error = nullptr);
 
 /// Merge N runs of the same suite: machine/run info from the first (thermal
-/// end from the last), benchmarks and metrics matched by id and name.  Per
+/// end from the last), benchmarks and metrics matched by id and name.  Every
+/// benchmark of any run is kept; one missing from a run is Failed.  Per
 /// metric: runs = the run values, value = their median, runCv = their CV,
 /// within = the within-run stats of the median run.  Benchmark status = the
 /// worst, negative control = Fail if any run failed, notes/details joined
