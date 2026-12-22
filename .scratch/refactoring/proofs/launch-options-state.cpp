@@ -1,7 +1,7 @@
 // Prints what parseLaunchOptions does with each command line of the given files (one per line, arguments separated by tabs):
 // the line, OK or REFUSED <text>, then every LaunchOptions member that differs from its default.  Temporary tool (refactoring 04).
 // --check-options instead lists every option of a token file that changes no member, which means the member list misses one.
-// members.inc is a copy of L02-parser-order.dump.inc holding only members of the tree under test.
+// launch-options-diff.sh builds it, and writes members.inc: the lines of L02-parser-order.dump.inc this tree has.
 #include "core/launch_options.h"
 
 #include <cstdio>
@@ -37,7 +37,7 @@ template <class T> std::string text(const T& value) {
 
 using State = std::vector<std::pair<const char*, std::string>>;
 
-State state([[maybe_unused]] const LaunchOptions& o) {
+State state(const LaunchOptions& o) {
     State s;
 #define P(s, member) s.emplace_back(#member, text(member))
 #include "members.inc"
