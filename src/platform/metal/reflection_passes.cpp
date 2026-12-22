@@ -42,9 +42,9 @@ u32 reflectionSourceFlags(const LaunchOptions& o){
     // it is consulted only in probe-only mode or for real probe content.
     const bool realProbe=o.reflectionCaptureProbe||!o.reflectionProbePath.empty()||o.reflections==ReflectionMode::Probes;
     u32 flags=realProbe?REFLECTION_ENABLE_PROBES:0u;if(o.reflections!=ReflectionMode::Probes)flags|=REFLECTION_ENABLE_SSR;
-    // Tagged physical fixture: no local probe/SSR geometry, only the
-    // constant infinite incident radiance specified above.
-    if(o.reflectionScene=="specular-environment"||(!o.materialScene.empty()&&o.reflectionProbePath.empty()))flags=0; // F15.1 (ticket 10): an explicit cooked probe is honoured in a material scene
+    // Physical fixtures have no local probe or SSR geometry, only the constant
+    // environment. A material scene still honours an explicit cooked probe.
+    if(o.reflectionScene=="specular-environment"||(!o.materialScene.empty()&&o.reflectionProbePath.empty()))flags=0;
     return flags;
 }
 std::vector<float> probePFM(const std::filesystem::path& path){std::ifstream in(path,std::ios::binary);std::string magic;u32 width=0,height=0;float scale=0;
@@ -274,10 +274,9 @@ struct ReflectionPasses::Impl {
             if(lobeGuide)params.flags|=REFLECTION_LOBE_GUIDE_VALID;
             // F16 R7: the code-path bits below follow the served kernels (lobeKernels), the guide bits the guide (lobeGuide).
             if(lobeKernels&&options.debugTransmissionBothBranches)params.flags|=REFLECTION_DEBUG_BOTH_BRANCHES;
-            // F15 closure round 4 (ADR-0007): under probe reflections the lobe probe kernel lights the multiple-scattering term with the probe radiance (like the sheen); the bit mirrors kProbeSpecularMs of reflection_probes.metal (not in gpu_types.h: no ABI change).
-            if(lobeKernels&&options.specularMs&&options.reflections==ReflectionMode::Probes)params.flags|=(1u<<15);}
+            // F15 closure round 4 (ADR-0007): under probe reflections the lobe probe kernel lights the multiple-scattering term with the probe radiance (like the sheen).
+            if(lobeKernels&&options.specularMs&&options.reflections==ReflectionMode::Probes)params.flags|=REFLECTION_PROBE_SPECULAR_MS;}
         paramsAddress=lighting::upload(c,params);
-        for(u32 i=0;i<options.reflectionSamples;++i){auto sample=params;sample.seed=options.lightingSeed+i*0x9e3779b9u;sampleAddress[i]=lighting::upload(c,sample);}
         aoParams={};std::memcpy(aoParams.viewProjection,params.viewProjection,64);std::memcpy(aoParams.inverseViewProjection,params.inverseViewProjection,64);
         aoParams.radius=aoSettings.radius;aoParams.originBias=aoSettings.originBias;aoParams.thickness=aoSettings.thickness;aoParams.width=f.width;aoParams.height=f.height;
         aoParams.samples=aoSettings.rays;aoParams.slices=aoSettings.slices;aoParams.steps=aoSettings.steps;aoParams.frameIndex=u32(f.index);aoParams.slotCount=store.slotCapacity();
@@ -333,7 +332,7 @@ struct ReflectionPasses::Impl {
         const bool boost=custom&&rtReflection&&options.reflectionSamples==1&&options.reflectionBoostSamples>1&&
             denoise.historyFrames(DENOISE_SIGNAL_SPECULAR)<=options.reflectionBoostFrames;
         params.boostSamples=boost?options.reflectionBoostSamples:1u;params.boostRoughness=options.reflectionBoostRoughness;
-        {auto sample=params;sample.seed=options.lightingSeed;sampleAddress[0]=lighting::upload(c,sample);}
+        for(u32 i=0;i<options.reflectionSamples;++i){auto sample=params;sample.seed=options.lightingSeed+i*0x9e3779b9u;sampleAddress[i]=lighting::upload(c,sample);}
     }
     void texture(MTL4::ArgumentTable* table,rg::PassContext& ctx,rg::TextureRef ref,u32 index){table->setTexture(static_cast<MTL::Texture*>(ctx.texture(ref))->gpuResourceID(),index);}
     MTL::GPUAddress guideAddress(rg::PassContext& ctx){const auto ref=direct.lobeGuideRef();return ref.valid()?static_cast<MTL::Buffer*>(ctx.buffer(ref))->gpuAddress():dummyBuffer->gpuAddress();}
@@ -436,22 +435,18 @@ struct ReflectionPasses::Impl {
         if(work.clear)graph.addPass("F13 inactive signals clear",PassType::Compute,[this](PassBuilder& b){
             metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);writeSpecular(b);writeAO(b);
         },[this](PassContext& ctx){auto* t=slots[frame.slot].zeroTable;t->setAddress(composeAddress,0);t->setAddress(slots[frame.slot].metadata->gpuAddress(),1);texture(t,ctx,specular,0);texture(t,ctx,ao,1);texture(t,ctx,distance,2);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,zero,t,frame.width*frame.height);});
-        if(options.reflections!=ReflectionMode::Off){rg::TextureRef scratch{},scratchDistance{};const bool single=options.reflectionSamples==1;
-            // Scratch storage is reused, but each dispatch owns its argument
-            // table and output slice. Aggregate record versions preserve all
-            // earlier slices and prevent the graph culling prior proposals.
-            if(!single){
+        if(options.reflections!=ReflectionMode::Off){
+            if(options.reflectionSamples>1){
                 // F15 closure (ticket 20): ONE graph pass with N dispatches instead of N passes fused in one compute encoder (each of which set the same pipeline again:
                 // 7 "Redundant call to setComputePipelineState" per frame at 8 samples).  The scratch textures are reused by every sample, so a Dispatch->Dispatch barrier
                 // (device visibility) between the dispatches replaces the barriers the graph used to insert between the passes; each sample keeps its own argument table,
                 // seed and output slice, so the records are bit-identical.
-                graph.addPass("F13 reflection samples",PassType::Compute,[this,&scratch,&scratchDistance](PassBuilder& b){
+                graph.addPass("F13 reflection samples",PassType::Compute,[this](PassBuilder& b){
                     commonReads(b);readGuide(b);readSources(b);
                     if(rtReflection)rt->declareTraceReads(b);
                     sampleRef=b.write(sampleRef,Usage::ShaderWrite,StageDispatch);
-                    scratch=b.createTexture("F13 raw sample scratch",{Format::RGBA32Float,frame.width,frame.height});scratchDistance=b.createTexture("F13 sample distance scratch",{Format::R32Float,frame.width,frame.height});
-                    scratch=b.write(scratch,Usage::ShaderWrite,StageDispatch);scratchDistance=b.write(scratchDistance,Usage::ShaderWrite,StageDispatch);
-                    for(u32 sample=0;sample<options.reflectionSamples;++sample){sampleScratch[sample]=scratch;sampleDistance[sample]=scratchDistance;}
+                    sampleScratch=b.createTexture("F13 raw sample scratch",{Format::RGBA32Float,frame.width,frame.height});sampleDistance=b.createTexture("F13 sample distance scratch",{Format::R32Float,frame.width,frame.height});
+                    sampleScratch=b.write(sampleScratch,Usage::ShaderWrite,StageDispatch);sampleDistance=b.write(sampleDistance,Usage::ShaderWrite,StageDispatch);
                     b.setProfileShaders(options.reflections==ReflectionMode::Probes?"reflection_probe_only":rtReflection?"reflection_rt":"reflection_ssr");
                 },[this](PassContext& ctx){
                     auto* e=static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder());
@@ -460,31 +455,26 @@ struct ReflectionPasses::Impl {
                     for(u32 sample=0;sample<options.reflectionSamples;++sample){auto* t=slots[frame.slot].sampleTables[sample];commonTable(t,ctx,sampleAddress[sample]);t->setAddress(guideAddress(ctx),20);
                         {const auto extensions=scene.materialExtensionsAddress();t->setAddress(extensions?extensions:dummyBuffer->gpuAddress(),21);}
                         t->setAddress(slots[frame.slot].samples->gpuAddress()+u64(sample)*pixels*sizeof(GPUSpecularSample),17);t->setAddress(slots[frame.slot].errors->gpuAddress(),19);
-                        if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,sampleScratch[sample],5);texture(t,ctx,sampleDistance[sample],6);
+                        if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,sampleScratch,5);texture(t,ctx,sampleDistance,6);
                         if(sample)e->barrierAfterEncoderStages(MTL::StageDispatch,MTL::StageDispatch,MTL4::VisibilityOptionDevice);
                         e->setArgumentTable(t);e->dispatchThreads(MTL::Size::Make(count,1,1),MTL::Size::Make(std::min<u32>(8,count),1,1));
                     }
                 });
-            } else
-            for(u32 sample=0;sample<options.reflectionSamples;++sample){
-                graph.addPass("F13 reflection sample "+std::to_string(sample),PassType::Compute,[this,sample,single,&scratch,&scratchDistance](PassBuilder& b){
-                    commonReads(b);readGuide(b);readSources(b);
-                    if(rtReflection)rt->declareTraceReads(b);
-                    if(single){metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);
-                        writeSpecular(b);sampleScratch[sample]=specular;sampleDistance[sample]=distance;}
-                    else{if(sample)b.read(sampleRef,Usage::ShaderRead,StageDispatch);sampleRef=b.write(sampleRef,Usage::ShaderWrite,StageDispatch);
-                        if(sample==0){scratch=b.createTexture("F13 raw sample scratch",{Format::RGBA32Float,frame.width,frame.height});scratchDistance=b.createTexture("F13 sample distance scratch",{Format::R32Float,frame.width,frame.height});}
-                        scratch=b.write(scratch,Usage::ShaderWrite,StageDispatch);scratchDistance=b.write(scratchDistance,Usage::ShaderWrite,StageDispatch);sampleScratch[sample]=scratch;sampleDistance[sample]=scratchDistance;}
-                    b.setProfileShaders(options.reflections==ReflectionMode::Probes?"reflection_probe_only":rtReflection?"reflection_rt":"reflection_ssr");
-                },[this,sample,single](PassContext& ctx){auto* t=slots[frame.slot].sampleTables[sample];commonTable(t,ctx,sampleAddress[sample]);t->setAddress(guideAddress(ctx),20);
-                    {const auto extensions=scene.materialExtensionsAddress();t->setAddress(extensions?extensions:dummyBuffer->gpuAddress(),21);} // F15.1 (ticket 13): ior/transmission/volume records of the glass the refracted rays cross
-                    t->setAddress(single?slots[frame.slot].metadata->gpuAddress():slots[frame.slot].samples->gpuAddress()+u64(sample)*pixels*sizeof(GPUSpecularSample),17);t->setAddress(slots[frame.slot].errors->gpuAddress(),19);
-                    if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,sampleScratch[sample],5);texture(t,ctx,sampleDistance[sample],6);
-                    lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,transportServed,t,frame.width*frame.height);
-                });}
-            if(!single)graph.addPass("F13 independent raw specular reduction",PassType::Compute,[this](PassBuilder& b){b.read(sampleRef,Usage::ShaderRead,StageDispatch);metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);
-                b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);writeSpecular(b);b.setProfileShaders("reflection_reduce");
-            },[this](PassContext& ctx){auto* t=slots[frame.slot].reduceTable;t->setAddress(reduceAddress,0);t->setAddress(slots[frame.slot].samples->gpuAddress(),1);t->setAddress(slots[frame.slot].metadata->gpuAddress(),2);t->setAddress(slots[frame.slot].errors->gpuAddress(),3);texture(t,ctx,specular,0);texture(t,ctx,distance,1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,reduce,t,frame.width*frame.height);});
+                graph.addPass("F13 independent raw specular reduction",PassType::Compute,[this](PassBuilder& b){b.read(sampleRef,Usage::ShaderRead,StageDispatch);metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);
+                    b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);writeSpecular(b);b.setProfileShaders("reflection_reduce");
+                },[this](PassContext& ctx){auto* t=slots[frame.slot].reduceTable;t->setAddress(reduceAddress,0);t->setAddress(slots[frame.slot].samples->gpuAddress(),1);t->setAddress(slots[frame.slot].metadata->gpuAddress(),2);t->setAddress(slots[frame.slot].errors->gpuAddress(),3);texture(t,ctx,specular,0);texture(t,ctx,distance,1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,reduce,t,frame.width*frame.height);});
+            } else graph.addPass("F13 reflection sample 0",PassType::Compute,[this](PassBuilder& b){
+                commonReads(b);readGuide(b);readSources(b);
+                if(rtReflection)rt->declareTraceReads(b);
+                metadata=b.write(metadata,Usage::ShaderWrite,StageDispatch);b.read(errorsRef,Usage::ShaderRead,StageDispatch);errorsRef=b.write(errorsRef,Usage::ShaderWrite,StageDispatch);
+                writeSpecular(b);
+                b.setProfileShaders(options.reflections==ReflectionMode::Probes?"reflection_probe_only":rtReflection?"reflection_rt":"reflection_ssr");
+            },[this](PassContext& ctx){auto* t=slots[frame.slot].sampleTables[0];commonTable(t,ctx,sampleAddress[0]);t->setAddress(guideAddress(ctx),20);
+                {const auto extensions=scene.materialExtensionsAddress();t->setAddress(extensions?extensions:dummyBuffer->gpuAddress(),21);} // F15.1 (ticket 13): ior/transmission/volume records of the glass the refracted rays cross
+                t->setAddress(slots[frame.slot].metadata->gpuAddress(),17);t->setAddress(slots[frame.slot].errors->gpuAddress(),19);
+                if(rtReflection)reflectionConsumer->bind(t,2,3);bindSources(t,ctx);texture(t,ctx,specular,5);texture(t,ctx,distance,6);
+                lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,transportServed,t,frame.width*frame.height);
+            });
         }
         if(options.ao!=AoMode::Off)graph.addPass(rtAO?"F13 world-radius RTAO":"F13 world-radius GTAO",PassType::Compute,[this](PassBuilder& b){b.read(receivers,Usage::ShaderRead,StageDispatch);b.read(depth,Usage::ShaderRead,StageDispatch);if(rtAO)rt->declareTraceReads(b);writeAO(b);b.setProfileShaders(rtAO?"ao_rtao":"ao_gtao");},[this](PassContext& ctx){auto* t=slots[frame.slot].aoTable;t->setAddress(aoAddress,0);t->setAddress(static_cast<MTL::Buffer*>(ctx.buffer(receivers))->gpuAddress(),1);
             if(rtAO){aoConsumer->bind(t,2,3);t->setAddress(rt->traceResources(frame.slot).instances->gpuAddress(),4);}texture(t,ctx,depth,0);texture(t,ctx,ao,1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,rtAO?rtao:gtao,t,frame.width*frame.height);});
@@ -520,7 +510,7 @@ struct ReflectionPasses::Impl {
         },[this](PassContext& ctx){auto* t=slots[frame.slot].checkTable;t->setAddress(composeAddress,0);t->setAddress(slots[frame.slot].metadata->gpuAddress(),1);t->setAddress(slots[frame.slot].errors->gpuAddress(),2);texture(t,ctx,output,0);texture(t,ctx,specular,1);texture(t,ctx,ao,2);texture(t,ctx,distance,3);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),p,checker,t,frame.width*frame.height);});
         return output;
     }
-    std::array<MTL::GPUAddress,8> sampleAddress{};std::array<rg::TextureRef,8> sampleScratch{},sampleDistance{};
+    std::array<MTL::GPUAddress,8> sampleAddress{};rg::TextureRef sampleScratch{},sampleDistance{};
     void bind(MetalGraphExecutor& executor){auto& slot=slots[frame.slot];executor.bindBuffer(errorsRef,slot.errors);executor.bindBuffer(sampleRef,slot.samples);executor.bindBuffer(metadata,slot.metadata);executor.bindBuffer(probeRef,probeMetadata);executor.bindBuffer(probeFaultRef,probeFault);executor.bindBuffer(staticRef,staticSlots);executor.bindBuffer(dummyRef,dummyBuffer);
         executor.bindTexture(rawRef,rawCube);executor.bindTexture(filteredRef,filteredCube);executor.bindTexture(dummyTexRef,dummyTexture);if(options.debugReflectionCorrupt==3)executor.bindBuffer(receivers,slot.testSurfaces);
         for(u32 i=0;i<6;++i)executor.bindTexture(faceRef[i],faceViews[i]);for(u32 i=0;i<ProbeMips;++i)executor.bindTexture(mipRef[i],mipViews[i]);if(custom)denoise.bindFrame(executor);
