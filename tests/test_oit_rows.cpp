@@ -1,8 +1,8 @@
 // F16 ticket 09b part A: the blending-array row insertion (src/renderer/oit_rows.h, the code shaders/transparency_draw.metal compiles).
 // H1 the half-rounding model, R1-R7 the insertion (empty rows, equal depth, sort, the merge beyond four, signed zero, contraction),
-// P1 the order-independence property, O1-O3 the OIT-1 /
-// OIT-2 / OIT-3 previews through the real 04 rigs.  Every expected value is typed from the ticket, decisions 01 / 02 / 12 or the brief
-// (.scratch/f16/briefs/09b.md); none is produced by the code under test.  No GPU.
+// P1 the order-independence property, O1-O3 the OIT-1 / OIT-2 / OIT-3 previews through the real 04 rigs.  Every expected value is
+// typed from the ticket, decisions 01 / 02 / 12 or the brief (.scratch/f16/briefs/09b.md); none is produced by the code under test.
+// No GPU.
 #include <doctest/doctest.h>
 
 #include "renderer/gpu_scene.h"
