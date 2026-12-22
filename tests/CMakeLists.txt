@@ -105,6 +105,7 @@ add_executable(phosphor_tests
     test_subsurface_walk_math.cpp
     test_visibility_math.cpp
     test_worker_pool.cpp
+    test_write_text_file.cpp
 )
 target_link_libraries(phosphor_tests PRIVATE phosphor_core doctest::doctest)
 # test_bsdf_energy.cpp runs shader headers on the CPU against a scalar metal_stdlib that no other source may see.
