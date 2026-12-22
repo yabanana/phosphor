@@ -173,7 +173,7 @@ VisibilityRenderer::~VisibilityRenderer() {
     context_.waitIdle();
     for (u32 i = 0; i < SubsurfaceHistories::Slots; ++i)
         for (auto *t : {histTerm_[i], histGain_[i]})
-            if (t) context_.memory().release(t, MemoryCategory::Other);
+            context_.memory().release(t, MemoryCategory::Other);
     if (lightingFallbackDepth_) lightingFallbackDepth_->release();
     for (auto &f : frames_) {
         context_.memory().release(f.tiles, MemoryCategory::Other);
@@ -430,7 +430,7 @@ void VisibilityRenderer::prepareFrame(u32 slot, u32 width, u32 height, u32 outpu
             if (history_.allocate)
                 for (u32 i : {history_.previous, history_.current})
                     for (auto **t : {&histTerm_[i], &histGain_[i]}) {
-                        if (*t) context_.memory().release(*t, MemoryCategory::Other);
+                        context_.memory().release(*t, MemoryCategory::Other);
                         auto *d = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA32Float, outputWidth, outputHeight, false);
                         d->setStorageMode(MTL::StorageModePrivate);
                         d->setUsage(MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite);
