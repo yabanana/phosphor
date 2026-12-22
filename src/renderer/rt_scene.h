@@ -51,7 +51,6 @@ public:
     void requestRebuild(u32 mesh);
     void plan(const RtWorkBudget& budget, std::vector<RtWork>& out) const;
     [[nodiscard]] std::vector<RtWork> plan(const RtWorkBudget& budget = {}) const;
-    [[nodiscard]] bool hasWork() const;
 
     void markBuilt(u32 mesh, u64 resourceID, u64 bytes, u64 frame);
     void markRefitted(u32 mesh, u64 frame);

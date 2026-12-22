@@ -145,9 +145,10 @@ to the function's one-texel guard.
 
 `ShadowPasses` owns the static cache: four cascades of 8×8 tiles per view. A
 tile is read only when the `ShadowCacheRevision` it last published equals the
-desired one; otherwise it uses current dynamic depth, never stale texels. At
-most `cacheUpdateBudget` such tiles are refreshed per frame, round robin. The
-desired revision holds:
+desired one; otherwise it uses the static depth rasterised in the current
+frame, never stale texels. Dynamic casters are drawn every frame and composed on
+top. At most `cacheUpdateBudget` such tiles are refreshed per frame, round
+robin. The desired revision holds:
 
 - `light`: the selected directional light record changed;
 - `caster`: the old or new bounds of a changed static caster touch the tile;
@@ -168,13 +169,13 @@ Do not compile the original base's unguarded generic body into multiple TUs.
 CPU fixtures cover independently projected frustum corners, subtexel camera
 motion, off-camera caster retention, conservative border culling, reverse-Z
 bias and orthographic penumbra units, solar sample distribution, every history
-identity/revision/reset rejection, cache stale/update-budget/in-flight handling,
-and changed-region dirty masks. Written controls must fail if the comparison
-is inverted, the perspective denominator is introduced, camera culling is
-reused, light/caster/material revisions are ignored or a stale writer overtakes
-a reader. GPU controls are `corruption` bias/caster/history; cache corruption
-is injected by the host's revision checker. Every negative control needs a
-tester-established failing readback, not an assumed result from source.
+identity/revision/reset rejection, and changed-region dirty masks. Written
+controls must fail if the comparison is inverted, the perspective denominator is
+introduced or camera culling is reused. GPU controls are `corruption`
+bias/caster/history. The tile revisions have no CPU fixture: their control is
+`--debug-lighting-corrupt cache`, which `shadow_cache_validate` must report.
+Every negative control needs a tester-established failing readback, not an
+assumed result from source.
 
 No ROADMAP tasks were ticked. F10.3 joins F11.1 and the complete lighting
 denoised exit remains bounded by F13. M5 development acceptance and physical

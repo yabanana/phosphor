@@ -71,13 +71,6 @@ std::vector<RtWork> RtScene::plan(const RtWorkBudget& budget) const {
     return out;
 }
 
-bool RtScene::hasWork() const {
-    return std::any_of(meshes_.begin(), meshes_.end(), [](const auto& m) {
-        return m.requested && (m.forceRebuild || !m.resourceID || m.topologyRevision != m.requestedTopology ||
-                              m.vertexRevision != m.requestedVertices || m.state == RtBlasState::CompactionQueued);
-    });
-}
-
 void RtScene::validateDestination(u64 id, u64 bytes) const {
     if (!id || !bytes) throw std::invalid_argument("RT publication requires a resource and nonzero size");
     if (std::any_of(meshes_.begin(), meshes_.end(), [&](const auto& m) { return m.resourceID == id; }) ||
