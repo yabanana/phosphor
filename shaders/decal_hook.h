@@ -8,16 +8,13 @@
 // F16 ticket 39: the hook calls the textured row loop decalApply with the analytic gradients (the frame block's ray basis and the plane of
 // SurfaceInput::geometricNormal; no raster derivative) and the bindless texture table (decal_texture.h); it only copies the eye, the normal
 // and the table.
-// F16 ticket 41: the tile mask is first filtered by decalSlotMask (renderer/decal_apply.h): an attached decal decorates only the pixels of its
-// instance, behind a frame flag that only a frame with an attached row sets.
 // F16 ticket 40: the hook hands the normal and emission sums of the row loop to shadeSurface through `shade`; applyDecalNormal and
 // applyDecalEmission (below the hook) copy values around the bend and the emission add of renderer/decal_apply.h.
 static void applyDecalParameters(thread const SurfaceInput& in, constant FrameConstants& frame, DecalTextureTable textures, thread float4& baseColor,
                                  thread float& roughness, thread float& metallic, thread float& occlusion, thread DecalShade& shade) {
     if (frame.decalFrame == nullptr) return;
     const device GPUDecalFrame& f = frame.decalFrame[0];
-    const DecalMaskPair mask = decalSlotMask(f.decals, f.count, decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y), in.instanceSlot,
-                                             (f.flags & DECAL_FRAME_FLAG_SLOT_TEST) != 0u); // F16 ticket 41: an attached decal decorates its instance only
+    const DecalMaskPair mask = decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y);
     if (mask.lo == 0u && mask.hi == 0u) return;
     DecalSurface s;
     s.r = baseColor.r;
@@ -41,7 +38,8 @@ static void applyDecalParameters(thread const SurfaceInput& in, constant FrameCo
     const DecalPositionGradients g = decalFrameGradients(f, p, n, eye, in.pixel.x, in.pixel.y);
     DecalTextureFetch fetch;
     fetch.table = textures;
-    const DecalApplyResult r = decalApply(f.decals, f.count, mask, p, s, g, f.mipScale, fetch);
+    const bool slotTest = (f.flags & DECAL_FRAME_FLAG_SLOT_TEST) != 0u;
+    const DecalApplyResult r = decalApply(f.decals, f.count, mask, p, s, g, f.mipScale, fetch, in.instanceSlot, slotTest);
     shade = r.shade; // F16 ticket 40: before the applied test (a normal / emission-only row does not count as applied)
     if (r.applied == 0u) return;
     baseColor.r = r.surface.r;

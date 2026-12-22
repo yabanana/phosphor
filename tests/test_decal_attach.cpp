@@ -1236,9 +1236,6 @@ std::vector<std::string> rowsKernelProblems(const std::string& source) {
 std::vector<std::string> hookSlotProblems(const std::string& source) {
     const std::string code = stripNonCode(source);
     std::vector<std::string> problems;
-    if (countOf(code, "decalSlotMask(") != 1) problems.emplace_back("decalSlotMask count");
-    const std::string maskLine = lineHolding(code, "decalMaskAt(");
-    if (maskLine.find("decalSlotMask(") == std::string::npos) problems.emplace_back("decalMaskAt line");
     if (countOf(code, "DECAL_FRAME_FLAG_SLOT_TEST") != 1) problems.emplace_back("DECAL_FRAME_FLAG_SLOT_TEST count");
     return problems;
 }
@@ -1263,10 +1260,10 @@ TEST_CASE("F16 41 T15a: decals.metal holds three kernels and the rows kernel is 
     CHECK_FALSE(rowsKernelProblems(replacedOnce(source, "kernel void decal_rows_resolve(", "kernel void decal_rows_other(")).empty());
 }
 
-TEST_CASE("F16 41 T15b: the hook filters the mask through decalSlotMask behind the frame flag") {
+TEST_CASE("F16 41 T15b: the hook takes the slot test from the frame flag") {
     const std::string source = readSource("shaders/decal_hook.h");
     CHECK(hookSlotProblems(source).empty());
-    // Canary: the statement of the base (no slot mask).
+    // Canary: a hook that never reads the flag.
     const std::string base = "static uint applyDecalParameters() {\n    const DecalMaskPair mask = decalMaskAt(f.tileMasks, f.tilesX, f.tilesY, in.pixel.x, in.pixel.y);\n}\n";
     CHECK_FALSE(hookSlotProblems(base).empty());
 }
