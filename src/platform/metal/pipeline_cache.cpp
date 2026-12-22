@@ -7,6 +7,7 @@
 
 #include "core/log.h"
 #include "core/profile.h"
+#include "core/write_file.h"
 #include "pipeline/compile_retry.h"
 #include "platform/metal/metal_context.h"
 #include "platform/metal/metal_graph_executor.h"
@@ -18,7 +19,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
-#include <fstream>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -926,9 +926,7 @@ bool PipelineCache::writeHarvest() {
     if (!script) {
         LOG_ERROR("Pipeline harvest failed: %s", reason(error).c_str());
     } else {
-        std::ofstream out(options_.harvestPath, std::ios::binary);
-        out.write(static_cast<const char*>(script->bytes()), static_cast<std::streamsize>(script->length()));
-        ok = static_cast<bool>(out);
+        ok = writeFile(options_.harvestPath, {static_cast<const char*>(script->bytes()), script->length()});
         if (ok) {
             LOG_INFO("Pipeline descriptors written to %s (%lu bytes, %u pipelines requested)",
                      options_.harvestPath.c_str(), static_cast<unsigned long>(script->length()), registry_.size());

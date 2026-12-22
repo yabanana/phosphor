@@ -155,7 +155,7 @@ TEST_CASE("launch options: F3 pipeline switches") {
     CHECK_FALSE(o.compileQosInteractive);
     CHECK(o.pipelineSalt == 0);
     REQUIRE(parse({"--pipeline-archive", "a.metallib", "--no-pipeline-archive", "--harvest-pipelines", "p.mtl4-json",
-                   "--pipeline-sync", "--debug-compile-storm", "--debug-pipeline-fallback", "--debug-pipeline-xpc-fail", "2", "--debug-flexible-pipelines", "--debug-mode", "2", "--force-variant", "41", "--compile-qos", "interactive", "--pipeline-salt", "42", "--frame-trace", "t.csv",
+                   "--pipeline-sync", "--debug-compile-storm", "--debug-pipeline-fallback", "--debug-pipeline-xpc-fail", "2", "--debug-flexible-pipelines", "--debug-mode", "2", "--force-variant", "41", "--compile-qos", "interactive", "--pipeline-salt", "42", "--frame-trace", "t.csv", "--frames", "10",
                    "--shader-dir", "shaders", "--debug-hot-reload", "probe.metallib"},
                   o, err));
     CHECK(o.pipelineArchivePath == "a.metallib");
@@ -181,6 +181,17 @@ TEST_CASE("launch options: F3 pipeline switches") {
     CHECK_FALSE(parse({"--debug-mode", "3"}, o, err));
     REQUIRE(parse({}, o, err));
     CHECK_FALSE(o.forceVariant.has_value());
+}
+
+TEST_CASE("RF 33: a measured-run output is refused without --frames") {
+    LaunchOptions o;
+    std::string err;
+    for (const char* option : {"--report", "--report-frames", "--frame-trace"}) {
+        CAPTURE(option);
+        CHECK_FALSE(parse({option, "out"}, o, err));
+        CHECK(err.find("require --frames") != std::string::npos);
+        CHECK(parse({option, "out", "--frames", "1"}, o, err));
+    }
 }
 
 TEST_CASE("launch options: F4 observability switches") {

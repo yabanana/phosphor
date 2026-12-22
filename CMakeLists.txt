@@ -59,6 +59,7 @@ add_library(phosphor_core STATIC
     src/core/process.cpp
     src/core/timer.cpp
     src/core/worker_pool.cpp
+    src/core/write_file.cpp
     src/diagnostics/bench_report.cpp
     src/diagnostics/f16_report_state.cpp
     src/diagnostics/frame_stats.cpp

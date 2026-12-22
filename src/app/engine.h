@@ -279,6 +279,8 @@ private:
     /// Path of the pipeline archive to load ("" = none), from the options.
     [[nodiscard]] std::string pipelineArchivePath() const;
     void finishBenchmark();
+    /// Write a requested output file; on failure the error is logged and the run exits 1.
+    bool writeOutput(const std::string& path, std::string_view text);
     /// F4.1: consume the GPU times of a completed frame (panel window,
     /// benchmark measurement, Tracy GPU zones, capture threshold).
     void onFrameTimes(const GpuTimestamps::Resolved& r);

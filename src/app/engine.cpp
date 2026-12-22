@@ -12,6 +12,7 @@
 #include "core/log.h"
 #include "core/log_pacing.h"
 #include "core/timer.h"
+#include "core/write_file.h"
 #include "diagnostics/frame_stats.h"
 #include "diagnostics/self_check.h"
 #include "imgui/imgui_renderer.h"
@@ -775,13 +776,15 @@ void Engine::run() {
     if (asyncProbe_ && !asyncProbe_->finish()) exitCode_ = 1;
     if (!finishF16ActivationToggle()) exitCode_ = 1; // F16.46 (WP EXCL review): a flip still due at the end cut the rig's schedule
     if (!finishF16Oit()) exitCode_ = 1;
-    if (capture_) {
-        if (captured_) {
-            if (!options_.capturePath.empty() && !capture_->writePng(options_.capturePath))
-                exitCode_ = 1;
-        } else {
-            LOG_ERROR("No frame captured");
-        }
+    if (capture_ && !captured_) {
+        LOG_ERROR("No frame captured");
+        exitCode_ = 1;
+    } else if (!options_.capturePath.empty() && !capture_->writePng(options_.capturePath)) {
+        exitCode_ = 1;
+    }
+    if (!options_.exportClassManifest.empty() && !classManifestExported_) {
+        LOG_ERROR("--export-class-manifest: no scene instance to export");
+        exitCode_ = 1;
     }
     if (!options_.debugHotReloadPath.empty() && !checkHotReloadCapture()) exitCode_ = 1;
 }
@@ -1112,10 +1115,13 @@ void Engine::finishBenchmark() {
         }
     }
     if (report.gpuTiming) passTimings_.summarize(report.passes, report.gpuPassSumMs, report.gpuFrameSpanMs);
-    if (report.gpuTiming && !options_.reportFramesPath.empty()) {
-        std::ofstream frames(options_.reportFramesPath);
-        frames << passTimings_.framesCsv();
-        if (!frames) LOG_ERROR("Failed to write %s", options_.reportFramesPath.c_str());
+    if (!options_.reportFramesPath.empty()) {
+        if (report.gpuTiming) {
+            writeOutput(options_.reportFramesPath, passTimings_.framesCsv());
+        } else {
+            LOG_ERROR("--report-frames needs GPU timing");
+            exitCode_ = 1;
+        }
     }
     if (shadows_) {
         report.lighting.present=true; report.lighting.shadows=shadowModeName(options_.shadows);
@@ -1259,16 +1265,15 @@ void Engine::finishBenchmark() {
         std::printf("%s\n", formatHitchReport(analyzeHitches(trace_)).c_str());
     }
     std::fflush(stdout);
-    if (!options_.frameTracePath.empty()) {
-        std::ofstream out(options_.frameTracePath);
-        out << traceToCsv(trace_);
-        if (!out) LOG_ERROR("Failed to write %s", options_.frameTracePath.c_str());
-    }
-    if (!options_.reportPath.empty()) {
-        std::ofstream out(options_.reportPath);
-        out << reportToJson(report);
-        if (!out) LOG_ERROR("Failed to write %s", options_.reportPath.c_str());
-    }
+    if (!options_.frameTracePath.empty()) writeOutput(options_.frameTracePath, traceToCsv(trace_));
+    if (!options_.reportPath.empty()) writeOutput(options_.reportPath, reportToJson(report));
+}
+
+bool Engine::writeOutput(const std::string& path, std::string_view text) {
+    if (writeFile(path, text)) return true;
+    LOG_ERROR("Failed to write %s", path.c_str());
+    exitCode_ = 1;
+    return false;
 }
 
 void Engine::injectSyntheticInput() {
@@ -1973,11 +1978,8 @@ bool Engine::frame(float dt) {
         matclass::Manifest manifest;
         manifest.source = std::string("phosphor --export-class-manifest (") + (activeBench_ ? activeBench_->getName() : "") + ")";
         manifest.scenes.push_back(matclass::entryFromStore(std::string("app:") + (activeBench_ ? activeBench_->getName() : "scene"), "app", *store_));
-        std::ofstream out(options_.exportClassManifest, std::ios::binary | std::ios::trunc);
-        out << matclass::serialize(manifest);
-        out.flush();
-        if (out) LOG_INFO("Class manifest written to %s (%zu material classes)", options_.exportClassManifest.c_str(), manifest.scenes[0].classes.size());
-        else LOG_ERROR("Cannot write the class manifest %s", options_.exportClassManifest.c_str());
+        if (writeOutput(options_.exportClassManifest, matclass::serialize(manifest)))
+            LOG_INFO("Class manifest written to %s (%zu material classes)", options_.exportClassManifest.c_str(), manifest.scenes[0].classes.size());
     }
     if (visibility_) {
         // F15.1 (ticket 17/18): the accumulated walk depends on the lights; any change of their parameters starts a new history.
@@ -2314,15 +2316,14 @@ bool Engine::frame(float dt) {
             exitCode_ = 1;
         auto metadataPath = std::filesystem::path(options_.captureSequence) / name;
         metadataPath.replace_extension(".json");
-        std::ofstream metadata(metadataPath);
+        std::ostringstream metadata;
         metadata << "{\"frame\":" << captureFrame << ",\"submitted_frame\":" << presentedFrames_
                  << ",\"reference_samples\":" << options_.settledReference << ",\"view\":" << currentView_
                  << ",\"camera_cut\":" << (viewCameraCut ? "true" : "false")
                  << ",\"history_reset\":" << (temporal.historyValid ? "false" : "true")
                  << ",\"input_width\":" << renderWidth << ",\"input_height\":" << renderHeight << ",\"jitter\":["
                  << temporal.jitter[0] << "," << temporal.jitter[1] << "]}\n";
-        if (!metadata)
-            exitCode_ = 1;
+        writeOutput(metadataPath.string(), metadata.str());
     }
     if (gpuCapture_) gpuCapture_->endFrame();
     // F4.1: no overlap between consecutive frames on the GPU.
@@ -2823,7 +2824,8 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
     if (capture_) {
         captureColorRef_ =
             post_ && graphKey_.outputFormat == Format::RGBA16Float ? post_->addSDRCapture(frameGraph_, color) : color;
-        capture_->prepare(width, height);
+        // prepare() drops the pixels, so a single capture keeps its buffer until run() writes it.
+        if (!captured_ || !options_.captureSequence.empty()) capture_->prepare(width, height);
         captureRef_ = frameGraph_.importBuffer("Capture readback", {capture_->readbackSize()}, ImportOutput);
         frameGraph_.addPass(
             "Frame capture", PassType::Blit,
@@ -2959,13 +2961,8 @@ void Engine::buildFrameGraph(u32 width, u32 height) {
              static_cast<double>(traffic.totalReadBytes) / (1 << 20),
              static_cast<double>(traffic.totalWriteBytes) / (1 << 20));
     if (!options_.dumpGraphPath.empty()) {
-        std::ofstream out(options_.dumpGraphPath);
-        out << dumpGraphviz(frameGraph_, graphExecutor_->compiled());
-        if (!out) {
-            LOG_ERROR("Failed to write %s", options_.dumpGraphPath.c_str());
-        } else {
+        if (writeOutput(options_.dumpGraphPath, dumpGraphviz(frameGraph_, graphExecutor_->compiled())))
             LOG_INFO("Render graph written to %s", options_.dumpGraphPath.c_str());
-        }
     }
 }
 
