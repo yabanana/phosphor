@@ -42,29 +42,7 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         litDepth_  = litDummyTexture(context_, MTL::PixelFormatDepth32Float, "Transparency lit dummy depth");
     }
     litMask_ = transparencyLitMask(featureUnion); // F16 ticket 14b: the lobe bits and the TEXTURE_TRANSFORM / VERTEX_COLOR markers
-    if (litPipelines() == nullptr) {
-        // One pair per (union, list bits) (ticket 24's bits, set by setListBits right before): a change of either requests its
-        // pair with the caller's loading flag (a load request: the load below waits for it, decision 11 R7); pairs stay cached.
-        LitPipelines pair;
-        pair.mask    = litMask_;
-        pair.bits    = listBits_;
-        if (sunCsm()) { // F16 ticket 15b: the CSM pair (transparency_lit_csm_fs, the hard cascade lookup) in place of the lit pair
-            pair.mesh    = pipelines_.request(transparencyLitCsmMeshDesc(litMask_, listBits_), loading);
-            pair.indexed = pipelines_.request(transparencyLitCsmIndexedDesc(litMask_, listBits_), loading);
-        } else if (sunRay()) { // F16 ticket 15a: the RT pair (transparency_lit_rt_fs, rt_alpha_lite linked) in place of the lit pair
-            pair.mesh    = pipelines_.request(transparencyLitRtMeshDesc(litMask_, listBits_), loading);
-            pair.indexed = pipelines_.request(transparencyLitRtIndexedDesc(litMask_, listBits_), loading);
-        } else {
-            pair.mesh    = pipelines_.request(transparencyLitMeshDesc(litMask_, listBits_), loading);
-            pair.indexed = pipelines_.request(transparencyLitIndexedDesc(litMask_, listBits_), loading);
-        }
-        lit_.push_back(pair);
-    }
-    if (loading) {
-        const LitPipelines* pair = litPipelines();
-        pipelines_.waitReady(pair->mesh);
-        pipelines_.waitReady(pair->indexed);
-    }
+    requestPair(litMask_, listBits_, loading);
     // F16 ticket 12 (--debug-oit-burst, run-constant): the burst pipeline of the frame's list bits, requested with the caller's loading
     // flag and waited for at the load like the pair (decision 11 R7); final-only (an explicit imageblock: no flexible fallback).
     if (burst_ && (burstMesh_ == pipe::INVALID_PIPELINE || burstBits_ != listBits_)) {
@@ -72,13 +50,28 @@ void TransparencyPasses::requestLit(bool loading, u32 featureUnion) {
         burstBits_ = listBits_;
     }
     if (burst_ && loading) pipelines_.waitReady(burstMesh_);
-    createSunRayTables(); // F16 ticket 15a (review F7): the RT pair's tables once it is final, at the load's wait for a loading request
+    createSunRayTables(servedLitPipelines()); // F16 ticket 15a (review F7): the RT pair's tables once it is final, at the load's wait for a loading request
 }
 
-const TransparencyPasses::LitPipelines* TransparencyPasses::litPipelines() const {
+const TransparencyPasses::LitPipelines* TransparencyPasses::findPair(u32 mask, u32 bits) const {
     for (const LitPipelines& pair : lit_)
-        if (pair.mask == litMask_ && pair.bits == listBits_) return &pair;
+        if (pair.mask == mask && pair.bits == bits) return &pair;
     return nullptr;
+}
+
+const TransparencyPasses::LitPipelines& TransparencyPasses::requestPair(u32 mask, u32 bits, bool loading) {
+    const LitPipelines* pair = findPair(mask, bits);
+    if (pair == nullptr) {
+        const TransparencyLitDescs descs = transparencyLitDescs(sun(), mask, bits);
+        // Braces, not emplace_back arguments: the mesh pipeline is requested first.
+        lit_.push_back({mask, bits, pipelines_.request(descs.mesh, loading), pipelines_.request(descs.indexed, loading)});
+        pair = &lit_.back();
+    }
+    if (loading) {
+        pipelines_.waitReady(pair->mesh);
+        pipelines_.waitReady(pair->indexed);
+    }
+    return *pair;
 }
 
 const TransparencyPasses::LitPipelines* TransparencyPasses::servedLitPipelines() const {
@@ -86,7 +79,7 @@ const TransparencyPasses::LitPipelines* TransparencyPasses::servedLitPipelines()
     // covers litMask_ (renderer/feature_serve.h featureMaskServes: a union that shrank at run time -- a removal or a revert no gate holds
     // -- keeps drawing with the pair it had, never skipping the draw); otherwise the exact pair (litReady: not ready).  Pairs stay cached,
     // so is their RT tables (RtRenderConsumer keeps them per pipeline).  Not under union-unwaited (PipelineCache::featureLastFinal).
-    const LitPipelines* exact = litPipelines();
+    const LitPipelines* exact = findPair(litMask_, listBits_);
     const auto final = [&](const LitPipelines& pair) {
         return pipelines_.isFinal(pair.mesh) && pipelines_.render(pair.mesh) != nullptr && pipelines_.isFinal(pair.indexed) &&
                pipelines_.render(pair.indexed) != nullptr;
@@ -181,22 +174,7 @@ void TransparencyPasses::prewarmLit(u32 featureUnion, u32 listBits) {
         burstPrewarmBits_ = listBits;
     }
     const u32 mask = transparencyLitMask(featureUnion); // F16 ticket 14b: requestLit's mask (the gate's pair is the pair the frame draws)
-    for (const LitPipelines& known : lit_)
-        if (known.mask == mask && known.bits == listBits) return;
-    LitPipelines pair;
-    pair.mask    = mask;
-    pair.bits    = listBits;
-    if (sunCsm()) { // F16 ticket 15b: the CSM pair, as requestLit (the gate's pair is the pair the frame draws)
-        pair.mesh    = pipelines_.request(transparencyLitCsmMeshDesc(mask, listBits));
-        pair.indexed = pipelines_.request(transparencyLitCsmIndexedDesc(mask, listBits));
-    } else if (sunRay()) { // F16 ticket 15a: the RT pair, as requestLit (the gate's pair is the pair the frame draws)
-        pair.mesh    = pipelines_.request(transparencyLitRtMeshDesc(mask, listBits));
-        pair.indexed = pipelines_.request(transparencyLitRtIndexedDesc(mask, listBits));
-    } else {
-        pair.mesh    = pipelines_.request(transparencyLitMeshDesc(mask, listBits));
-        pair.indexed = pipelines_.request(transparencyLitIndexedDesc(mask, listBits));
-    }
-    lit_.push_back(pair);
+    requestPair(mask, listBits, false);
 }
 
 bool TransparencyPasses::litReadyFor(u32 featureUnion, u32 listBits) const {
@@ -211,9 +189,8 @@ bool TransparencyPasses::litReadyFor(u32 featureUnion, u32 listBits) const {
     }
     const u32 mask = transparencyLitMask(featureUnion); // F16 ticket 14b: requestLit's mask (the gate's pair is the pair the frame draws)
     if (!rasterTransportReadyFor(listBits)) return false; // F16 ticket 26: raster bits wait for the pyramid's two pipelines (brief 22)
-    for (const LitPipelines& known : lit_)
-        if (known.mask == mask && known.bits == listBits) return pipelines_.gateReady(known.mesh) && pipelines_.gateReady(known.indexed); // review round 3 (LIT)
-    return false;
+    const LitPipelines* known = findPair(mask, listBits);
+    return known != nullptr && pipelines_.gateReady(known->mesh) && pipelines_.gateReady(known->indexed); // review round 3 (LIT)
 }
 
 } // namespace phosphor

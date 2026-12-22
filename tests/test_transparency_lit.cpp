@@ -549,13 +549,14 @@ bool litHostOk(const std::string& code) {
                       0) != 0)
         return false;
     if (countOf(code, "newBuffer(") != 1 || countOf(code, "newTexture(") != 1 || countOf(code, "litDummyTexture(") != 3) return false;
-    if (!inOrderOnce(request, {"litMask_=transparencyLitMask(featureUnion);", "pair.bits=listBits_;",
-                               "pipelines_.request(transparencyLitMeshDesc(litMask_,listBits_),loading);",
-                               "pipelines_.request(transparencyLitIndexedDesc(litMask_,listBits_),loading);",
-                               "if(loading){constLitPipelines*pair=litPipelines();pipelines_.waitReady(pair->mesh);pipelines_.waitReady(pair->indexed);}"}))
+    if (!inOrderOnce(request, {"litMask_=transparencyLitMask(featureUnion);", "requestPair(litMask_,listBits_,loading);"}))
         return false;
-    if (bodyAfter(code, "constTransparencyPasses::LitPipelines*TransparencyPasses::litPipelines()const{") !=
-        "for(constLitPipelines&pair:lit_)if(pair.mask==litMask_&&pair.bits==listBits_)return&pair;returnnullptr;")
+    const std::string pair = bodyAfter(code, "constTransparencyPasses::LitPipelines&TransparencyPasses::requestPair(u32mask,u32bits,boolloading){");
+    if (!inOrderOnce(pair, {"findPair(mask,bits);", "pipelines_.request(descs.mesh,loading)", "pipelines_.request(descs.indexed,loading)",
+                            "if(loading){pipelines_.waitReady(pair->mesh);pipelines_.waitReady(pair->indexed);}"}))
+        return false;
+    if (bodyAfter(code, "constTransparencyPasses::LitPipelines*TransparencyPasses::findPair(u32mask,u32bits)const{") !=
+        "for(constLitPipelines&pair:lit_)if(pair.mask==mask&&pair.bits==bits)return&pair;returnnullptr;")
         return false;
     const std::string lights = bodyAfter(code, "GPUTransparencyParamsTransparencyPasses::prepareLights(constTransparencyFrameParams&params){");
     if (!inOrderOnce(lights, {"constbooldropSun=params.corrupt==TRANSPARENCY_CORRUPT_SUN;",
@@ -691,9 +692,8 @@ TEST_CASE("F16 14a P7: the lit host code binds every declared slot, creates the 
     CHECK_FALSE(litHostOk(damage(code, "pipelines_.isFinal(pair->indexed)&&", "")));
     CHECK_FALSE(litHostOk(damage(code, "transparentFrameConstants(*params.sceneConstants,", "transparentFrameConstants(FrameConstants{},")));
     // Canaries: the load path requesting without the loading flag (a non-loading request at load), the pair without its bits.
-    CHECK_FALSE(litHostOk(damage(code, "pipelines_.request(transparencyLitMeshDesc(litMask_,listBits_),loading);",
-                                 "pipelines_.request(transparencyLitMeshDesc(litMask_,listBits_),false);")));
-    CHECK_FALSE(litHostOk(damage(code, "pair.mask==litMask_&&pair.bits==listBits_", "pair.mask==litMask_")));
+    CHECK_FALSE(litHostOk(damage(code, "pipelines_.request(descs.mesh,loading)", "pipelines_.request(descs.mesh,false)")));
+    CHECK_FALSE(litHostOk(damage(code, "pair.mask==mask&&pair.bits==bits", "pair.mask==mask")));
 }
 
 TEST_CASE("F16 14a P8: the lane hands the union, the scene renderer's record and the resolve's lighting words over") {

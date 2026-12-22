@@ -599,24 +599,15 @@ bool moduleOk(const std::string& code, const std::string& csm) {
            bodyAfter(csm, "voidTransparencyPasses::bindSunCsmSlots(MTL4::ArgumentTable*table)const{") == BIND_BODY;
 }
 
-// P5: requestLit and 22's prewarmLit request the CSM pair while the lookup is on (the branch before brief 15a's RT branch of the same
-// if / else chain); the header's switch and members; SPECULAR_MS for the CSM fragment; the lane sets the switch once, hands the bit over
-// every frame and the maps at the graph build (each lane statement a needle of its own, in order).
-const char* const REQUEST_SELECT =
-    "if(sunCsm()){pair.mesh=pipelines_.request(transparencyLitCsmMeshDesc(litMask_,listBits_),loading);"
-    "pair.indexed=pipelines_.request(transparencyLitCsmIndexedDesc(litMask_,listBits_),loading);}elseif(sunRay()){";
-const char* const PREWARM_SELECT =
-    "if(sunCsm()){pair.mesh=pipelines_.request(transparencyLitCsmMeshDesc(mask,listBits));"
-    "pair.indexed=pipelines_.request(transparencyLitCsmIndexedDesc(mask,listBits));}elseif(sunRay()){";
-
+// P5: requestLit and 22's prewarmLit share the one request path, which selects the pair by the run's sun source
+// (rf.73a.pair_descriptors_by_sun_source); the header's switch and members; SPECULAR_MS for the CSM fragment; the lane sets the switch
+// once, hands the bit over every frame and the maps at the graph build (each lane statement a needle of its own, in order).
 bool hostOk(const std::string& lit, const std::string& header, const std::string& rawCache, const std::string& lane) {
-    if (!inOrderOnce(bodyAfter(lit, "voidTransparencyPasses::requestLit(boolloading,u32featureUnion){"),
-                     {"pair.bits=listBits_;", REQUEST_SELECT, "lit_.push_back(pair);"}))
+    if (countOf(lit, "requestPair(litMask_,listBits_,loading);") != 1 || countOf(lit, "requestPair(mask,listBits,false);") != 1 ||
+        countOf(lit, "transparencyLitDescs(sun(),mask,bits);") != 1)
         return false;
-    if (!inOrderOnce(bodyAfter(lit, "voidTransparencyPasses::prewarmLit(u32featureUnion,u32listBits){"),
-                     {"pair.bits=listBits;", PREWARM_SELECT, "lit_.push_back(pair);"}))
-        return false;
-    if (!eachOnce(header, {"voidsetSunCsm(boolon){sunCsm_=on;}", "boolsunCsm()const{returnsunCsm_&&rt_==nullptr;}", "boolsunCsm_=false;",
+    if (!eachOnce(header, {"voidsetSunCsm(boolon){sunCsm_=on;}", "boolsunCsm()const{returnsun()==TransparencySun::Csm;}", "boolsunCsm_=false;",
+                           "TransparencySunsun()const{returntransparencySun(sunRay(),sunCsm_);}",
                            "std::array<rg::TextureRef,4>csmRefs_{};", "std::array<MTL::Texture*,4>csmMaps_{};"}))
         return false;
     const std::string head = "static constexpr const char* names[] = {";
@@ -728,16 +719,13 @@ TEST_CASE("F16 15b P5: requestLit requests the CSM pair while the lookup is on; 
     const std::string header   = codeOf("src/platform/metal/transparency_passes.h");
     const std::string rawCache = repoText("src/platform/metal/pipeline_cache.cpp");
     const std::string lane     = codeOf("src/app/engine_f16_oit.cpp");
-    REQUIRE(lit.find("transparencyLitCsmMeshDesc(") != std::string::npos);
+    REQUIRE(lit.find("voidTransparencyPasses::requestPair(") == std::string::npos);
     CHECK(hostOk(lit, header, rawCache, lane));
-    CHECK_FALSE(hostOk(damage(lit, "transparencyLitCsmMeshDesc(litMask_,listBits_)", "transparencyLitMeshDesc(litMask_,listBits_)"), header,
-                       rawCache, lane));
-    // Canaries: 22's prewarm requesting the lit pair under CSM (the gate would open on a pair the frame does not draw); both switches
-    // on together; the lane setting the switch with RT on; the maps not handed over; SPECULAR_MS missing; the bit not handed over.
-    CHECK_FALSE(hostOk(damage(lit, "transparencyLitCsmMeshDesc(mask,listBits)", "transparencyLitMeshDesc(mask,listBits)"), header, rawCache,
-                       lane));
-    CHECK_FALSE(hostOk(lit, damage(header, "boolsunCsm()const{returnsunCsm_&&rt_==nullptr;}", "boolsunCsm()const{returnsunCsm_;}"),
-                       rawCache, lane));
+    // Canaries: the pair chosen without the run's sun source; the CSM switch ignored; the lane setting the switch with RT on; the maps
+    // not handed over; SPECULAR_MS missing; the bit not handed over.
+    CHECK_FALSE(hostOk(damage(lit, "transparencyLitDescs(sun(),mask,bits)", "transparencyLitDescs(TransparencySun::Unshadowed,mask,bits)"),
+                       header, rawCache, lane));
+    CHECK_FALSE(hostOk(lit, damage(header, "transparencySun(sunRay(),sunCsm_)", "transparencySun(sunRay(),false)"), rawCache, lane));
     CHECK_FALSE(hostOk(lit, header, rawCache,
                        damage(lane, "if(transparency_&&!rt_&&options_.shadows==ShadowMode::CSM)",
                               "if(transparency_&&options_.shadows==ShadowMode::CSM)")));

@@ -778,7 +778,7 @@ bool moduleHostOk(const std::string& passes, const std::string& lit, const std::
                              "returnpipelines_.isFinal(pair->mesh)"}))
         return false;
     const std::string request = bodyAfter(lit, "voidTransparencyPasses::requestLit(boolloading,u32featureUnion){");
-    if (!inOrderOnce(request, {"pipelines_.waitReady(pair->indexed);}",
+    if (!inOrderOnce(request, {"requestPair(litMask_,listBits_,loading);",
                                "if(burst_&&(burstMesh_==pipe::INVALID_PIPELINE||burstBits_!=listBits_)){"
                                "burstMesh_=pipelines_.request(transparencyBurstMeshDesc(listBits_),loading);burstBits_=listBits_;}"
                                "if(burst_&&loading)pipelines_.waitReady(burstMesh_);"}))
