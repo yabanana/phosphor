@@ -243,6 +243,61 @@ TEST_CASE("rf.05.exhaustive") {
 }
 
 // Hazards of today's planner: ticket 40 removes them.
+// The lighting history pairs (DI swaps reservoirs and surfaces, GI reservoirs only): the passes write `next` and read
+// `previous`, which the barrier planner leaves unsynchronised.  The queue barrier of the Dispatch writes covers it
+// because every access is Dispatch (or a copy of this frame's side); the control reads `previous` at another stage.
+TEST_CASE("rf.95.swapped_lighting_history") {
+    for (const bool di : {false, true}) {
+        for (const bool drawReadsPrevious : {false, true}) {
+            CAPTURE(di);
+            CAPTURE(drawReadsPrevious);
+            RenderGraph g;
+            BufferRef   previous = g.importBuffer("previous reservoirs", {256}, kPersistent);
+            BufferRef   next     = g.importBuffer("next reservoirs", {256}, ImportOutput);
+            BufferRef   fresh    = g.importBuffer("candidates", {256}, kPerFrame);
+            BufferRef   spatial  = g.importBuffer("spatial", {256}, kPerFrame);
+            BufferRef   oldSurfaces, surfaces;
+            std::vector<SwappedPair> swaps{{previous.resource, next.resource}};
+            if (di) {
+                oldSurfaces = g.importBuffer("previous surfaces", {256}, kPersistent);
+                surfaces    = g.importBuffer("next surfaces", {256}, ImportOutput);
+                swaps.push_back({oldSurfaces.resource, surfaces.resource});
+            }
+            addPass(g, "guides", PassType::Compute, [&](PassBuilder& b) {
+                fresh = b.write(fresh, Usage::ShaderWrite, StageDispatch);
+                if (di) surfaces = b.write(surfaces, Usage::ShaderWrite, StageDispatch);
+            });
+            addPass(g, "temporal", PassType::Compute, [&](PassBuilder& b) {
+                b.read(fresh, Usage::ShaderRead, StageDispatch);
+                b.read(previous, Usage::ShaderRead, StageDispatch);
+                if (di) {
+                    b.read(oldSurfaces, Usage::ShaderRead, StageDispatch);
+                    b.read(surfaces, Usage::ShaderRead, StageDispatch);
+                }
+                next = b.write(next, Usage::ShaderWrite, StageDispatch);
+            });
+            addPass(g, "spatial", PassType::Compute, [&](PassBuilder& b) {
+                b.read(next, Usage::ShaderRead, StageDispatch);
+                if (di) b.read(surfaces, Usage::ShaderRead, StageDispatch);
+                spatial = b.write(spatial, Usage::ShaderWrite, StageDispatch);
+            });
+            if (di) {
+                addPass(g, "capture", PassType::Blit,
+                        [&](PassBuilder& b) { b.read(surfaces, Usage::CopySrc, StageBlit); });
+            }
+            if (drawReadsPrevious) {
+                addPass(g, "draw", PassType::Raster, [&](PassBuilder& b) {
+                    b.read(previous, Usage::ShaderRead, StageVertex);
+                    clearDummy(b);
+                });
+            }
+            const CompiledGraph c = compileForOracle(g);
+            REQUIRE(c.ok);
+            CHECK(hazardLines(threeFrames(g, c), swaps).empty() == !drawReadsPrevious);
+        }
+    }
+}
+
 TEST_CASE("rf.05.witnesses") {
     SUBCASE("W1 persistent texture: only the stages of its first access wait for the previous frame") {
         RenderGraph g;

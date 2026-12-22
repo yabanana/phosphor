@@ -8,6 +8,7 @@
 #include "platform/metal/visibility_renderer.h"
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/render_state_tracker.h"
+#include "renderer/lighting_buffers.h"
 #include "renderer/scene_store.h"
 #include "renderer/gpu_scene.h"
 #include "renderer/shadow_layout.h"
@@ -71,7 +72,6 @@ struct ShadowPasses::Impl {
     };
     std::array<Slot,METAL_FRAMES_IN_FLIGHT> slots{};
     struct View {
-        MTL::Buffer *previous=nullptr,*next=nullptr;
         std::array<MTL::Texture*,4> cached{};
         std::array<MTL::Buffer*,4> cacheTiles{};
         std::array<std::array<ShadowCacheRevision,64>,4> desired{},published{};
@@ -86,6 +86,8 @@ struct ShadowPasses::Impl {
     };
     std::array<View,HistoryRegistry::MaxViews> views{};
     HistoryRegistry history;
+    ViewHistories<MTL::Buffer*> solar; // sun visibility history, at `capacity` pixels
+    void releaseSolar(){solar.release([this](MTL::Buffer* b){c.memory().release(b,MemoryCategory::RayTracing);});}
     struct StaticSnapshot { GPUInstance instance{}; ShadowBounds bounds{}; bool valid=false; };
     std::vector<StaticSnapshot> oldStatic;
     std::vector<float> worldMatrices;
@@ -167,7 +169,8 @@ struct ShadowPasses::Impl {
             for(auto* t:f.rasterTables)if(t)t->release();
             for(auto* t:f.initializeTables)if(t)t->release();for(auto* t:f.publishTables)if(t)t->release();for(auto* t:f.validateTables)if(t)t->release();for(auto* t:f.compositeTables)if(t)t->release();
         }
-        for(auto& v:views) {c.memory().release(v.previous,MemoryCategory::RayTracing);c.memory().release(v.next,MemoryCategory::RayTracing);for(auto* t:v.cached)c.memory().release(t,MemoryCategory::RayTracing);for(auto* b:v.cacheTiles)c.memory().release(b,MemoryCategory::RayTracing);}
+        releaseSolar();
+        for(auto& v:views) {for(auto* t:v.cached)c.memory().release(t,MemoryCategory::RayTracing);for(auto* b:v.cacheTiles)c.memory().release(b,MemoryCategory::RayTracing);}
         c.memory().release(dummyTransmit,MemoryCategory::RayTracing);
         if(depthState)depthState->release();if(receiverDepthState)receiverDepthState->release();if(compositeDepthState)compositeDepthState->release();
     }
@@ -216,14 +219,9 @@ struct ShadowPasses::Impl {
         casterBounds.reserve(slotsCount);changedBounds.reserve(size_t(slotsCount)*2);
         const u64 pixels=u64(w)*h;
         if(pixels>capacity) {
-            for(u32 view=0;view<views.size();++view)history.invalidate(view,"Solar allocation growth");
             capacity=pixels;
             for(auto& f:slots) {c.memory().release(f.surfaces,MemoryCategory::RayTracing);f.surfaces=lighting::buffer(c,capacity*sizeof(GPUShadowSurface),"Shadow geometric surface");}
-            for(auto& v:views) {
-                c.memory().release(v.previous,MemoryCategory::RayTracing);c.memory().release(v.next,MemoryCategory::RayTracing);
-                v.previous=lighting::buffer(c,capacity*sizeof(GPUShadowHistory),"Solar visibility history read");
-                v.next=lighting::buffer(c,capacity*sizeof(GPUShadowHistory),"Solar visibility history write");
-            }
+            releaseSolar();
             ++graphVersion;
         }
         if(slotsCount>casterCapacity) {
@@ -364,6 +362,7 @@ struct ShadowPasses::Impl {
     }
     void prepare(const SceneStore& store,std::span<const GPULight> lights,const Frame& f) {
         frame=f;reserve(store.slotCapacity(),f.backingWidth,f.backingHeight);
+        solar.prepare(history,f.view,[this]{return lighting::buffer(c,capacity*sizeof(GPUShadowHistory),"Solar visibility history");});
         if(store.stats().structure || store.stats().fullInstances || !store.instanceDeltas().empty() || !store.motionSlots().empty() || !store.dirtyRoots().empty())++casterRevision;
         if(store.materialsChanged())++materialRevision;
         if(cachedPipelineGeneration!=pipelines.generation()) {
@@ -677,10 +676,10 @@ struct ShadowPasses::Impl {
         auto raw=rawMask;
         g.addPass("Solar temporal moments",PassType::Compute,[&](PassBuilder& b){b.read(surfaceRef,Usage::ShaderRead,StageDispatch);b.read(raw,Usage::ShaderRead,StageDispatch);b.read(previousRef,Usage::ShaderRead,StageDispatch);nextRef=b.write(nextRef,Usage::ShaderWrite,StageDispatch);
             b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);temporalOutput=b.createTexture("Sun temporal visibility",{Format::RGBA16Float,frame.width,frame.height});temporalOutput=b.write(temporalOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_temporal");
-        },[this,raw](PassContext& ctx){auto* t=slots[frame.slot].tables[Temporal];common(t,ctx);auto& view=views[frame.view];t->setAddress(view.previous->gpuAddress(),12);t->setAddress(view.next->gpuAddress(),13);texture(t,ctx,raw,3);texture(t,ctx,temporalOutput,4);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalServed,t,frame.width,frame.height);history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,params.viewProjection);});
+        },[this,raw](PassContext& ctx){auto* t=slots[frame.slot].tables[Temporal];common(t,ctx);const auto& view=solar.at(frame.view);t->setAddress(view.previous->gpuAddress(),12);t->setAddress(view.next->gpuAddress(),13);texture(t,ctx,raw,3);texture(t,ctx,temporalOutput,4);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalServed,t,frame.width,frame.height);history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,params.viewProjection);});
         auto temporalMask=temporalOutput;
         g.addPass("Solar spatial filter",PassType::Compute,[&](PassBuilder& b){b.read(surfaceRef,Usage::ShaderRead,StageDispatch);b.read(temporalMask,Usage::ShaderRead,StageDispatch);b.read(nextRef,Usage::ShaderRead,StageDispatch);filterOutput=b.createTexture("Sun filtered visibility",{Format::RGBA16Float,frame.width,frame.height});filterOutput=b.write(filterOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_filter");
-        },[this,temporalMask](PassContext& ctx){auto* t=slots[frame.slot].tables[Filter];common(t,ctx);t->setAddress(views[frame.view].next->gpuAddress(),13);texture(t,ctx,temporalMask,3);texture(t,ctx,filterOutput,4);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Filter],t,frame.width,frame.height);});
+        },[this,temporalMask](PassContext& ctx){auto* t=slots[frame.slot].tables[Filter];common(t,ctx);t->setAddress(solar.at(frame.view).next->gpuAddress(),13);texture(t,ctx,temporalMask,3);texture(t,ctx,filterOutput,4);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Filter],t,frame.width,frame.height);});
         maskRef=filterOutput;
         if(settings.contact){auto primary=filterOutput;g.addPass("Solar contact detail",PassType::Compute,[&](PassBuilder& b){b.read(surfaceRef,Usage::ShaderRead,StageDispatch);b.read(depthRef,Usage::ShaderRead,StageDispatch);b.read(primary,Usage::ShaderRead,StageDispatch);b.read(counterRef,Usage::ShaderRead,StageDispatch);counterRef=b.write(counterRef,Usage::ShaderWrite,StageDispatch);contactOutput=b.createTexture("Sun visibility with contact",{Format::RGBA16Float,frame.width,frame.height});contactOutput=b.write(contactOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_contact");},[this,primary](PassContext& ctx){auto* t=slots[frame.slot].tables[Contact];common(t,ctx);texture(t,ctx,primary,3);texture(t,ctx,contactOutput,4);texture(t,ctx,depthRef,0);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,kernels[Contact],t,frame.width,frame.height);});}
         if(settings.contact)maskRef=contactOutput;
@@ -688,19 +687,16 @@ struct ShadowPasses::Impl {
     }
     pipe::PipelineHandle zeroPipeline=pipe::INVALID_PIPELINE;
     void bind(MetalGraphExecutor& e) {
-        auto& f=slots[frame.slot];auto& v=views[frame.view];
+        auto& f=slots[frame.slot];auto& v=views[frame.view];const auto& h=solar.at(frame.view);
         if(settings.staticCache){e.bindBuffer(classificationRef,f.classificationBuffer);for(u32 i=0;i<4;++i){e.bindTexture(cacheRefs[i],v.cached[i]);e.bindBuffer(tileRefs[i],v.cacheTiles[i]);e.bindBuffer(expectedRefs[i],f.expectedBuffer[i]);}}
         if(dummyTransmit)e.bindTexture(dummyTransmitRef,dummyTransmit);
-        e.bindBuffer(surfaceRef,f.surfaces);e.bindBuffer(flagsRef,f.flags);e.bindBuffer(counterRef,f.counters);e.bindBuffer(previousRef,v.previous);e.bindBuffer(nextRef,v.next);
+        e.bindBuffer(surfaceRef,f.surfaces);e.bindBuffer(flagsRef,f.flags);e.bindBuffer(counterRef,f.counters);e.bindBuffer(previousRef,h.previous);e.bindBuffer(nextRef,h.next);
     }
 };
 ShadowPasses::ShadowPasses(MetalContext& c,PipelineCache& p,SceneRenderer& s,MeshRenderer& m,VisibilityRenderer& v,AccelerationStructures* rt,const LaunchOptions& o):impl_(std::make_unique<Impl>(c,p,s,m,v,rt,o)){impl_->zeroPipeline=p.request(lighting::kernel("lighting_zero"));}
 ShadowPasses::~ShadowPasses()=default;
 void ShadowPasses::loadScene(const GpuScene& g,const SceneStore& s){impl_->load(g,s);}
-void ShadowPasses::prepareFrame(const SceneStore& s,std::span<const GPULight> l,const Frame& f){
-    auto& v=impl_->views[f.view];if(impl_->history.get(f.view).valid)std::swap(v.previous,v.next);
-    impl_->prepare(s,l,f);
-}
+void ShadowPasses::prepareFrame(const SceneStore& s,std::span<const GPULight> l,const Frame& f){impl_->prepare(s,l,f);}
 void ShadowPasses::addToGraph(rg::RenderGraph& g,rg::TextureRef v,rg::TextureRef d){impl_->add(g,v,d);}
 void ShadowPasses::bindFrame(MetalGraphExecutor& e){impl_->bind(e);}
 rg::BufferRef ShadowPasses::surfaces()const{return impl_->surfaceRef;}
