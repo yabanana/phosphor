@@ -233,9 +233,7 @@ std::string dumpScene(ECS& ecs, const GpuScene& scene, const NullTextureManager&
     for (u32 i = 0; i < materials.size(); ++i)
         if (materials.data()[i].extension) extension(out, *materials.data()[i].extension, scene);
 
-    // The frame's instances are sorted by mesh: this keeps the creation order across meshes.
-    const auto& meshes = world.getArray<MeshInstanceComponent>();
-    for (u32 i = 0; i < meshes.size(); ++i) words(out, "created mesh", meshes.data()[i].meshHandle);
+    components<MeshInstanceComponent>(out, "mesh instance", world);
     components<HierarchyComponent>(out, "hierarchy", world);
     components<MotionComponent>(out, "motion", world);
     components<DecalComponent>(out, "decal", world);
@@ -361,7 +359,8 @@ TEST_CASE("rf.03.dump_sees_order") {
         const MeshData quad = ProceduralMeshes::generatePlane(1.0f, 1.0f, 1, 1);
         const u32 mesh = scene.uploadMesh(quad.positions, quad.normals, quad.tangents, quad.uvs, quad.indices);
         const u32 red = scene.addMaterial(toGPUMaterial({.baseColorFactor = {1.0f, 0.0f, 0.0f, 0.5f}}));
-        const u32 blue = scene.addMaterial(toGPUMaterial({.baseColorFactor = {0.0f, 0.0f, 1.0f, 0.5f}}));
+        const u32 blue = scene.addMaterial(
+            toGPUMaterial({.baseColorFactor = {0.0f, 0.0f, 1.0f, 0.5f}, .doubleSided = true}));
         for (const u32 pane : {swapped ? 1u : 0u, swapped ? 0u : 1u}) {
             const EntityID e = ecs.createEntity();
             TransformComponent transform{.position = {float(pane), 0.0f, 0.0f}};
