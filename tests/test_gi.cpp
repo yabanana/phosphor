@@ -5,6 +5,8 @@
 #include "renderer/gi_reservoir.h"
 #include "renderer/offline_reference.h"
 #include "renderer/rt_geometry.h"
+#include <glm/gtc/constants.hpp>
+#include <glm/trigonometric.hpp>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -56,6 +58,21 @@ std::vector<GPUProbeRay> skyRays(u32 count,glm::vec3 L={1,1,1},float distance=10
 ProbeGridConfig smallGrid() {
     ProbeGridConfig c;c.origin={0,0,0};c.counts={2,2,2};c.spacing={2,2,2};c.raysPerProbe=1024;c.hysteresis=0;
     return c;
+}
+// Planes at x=+-half seen from a probe at x. solid: the space between them is inside geometry.
+std::vector<GPUProbeRay> planeRays(const ProbeGridConfig& c,float x,float half,bool solid,u32 frame) {
+    auto rays=skyRays(c.raysPerProbe,{0,0,0},c.maxDistance);
+    const bool between=std::abs(x)<half;
+    for(u32 k=0;k<c.raysPerProbe;++k) {
+        const auto d=probeRayDirection(k,c.raysPerProbe,frame);
+        for(int axis=0;axis<3;++axis) rays[k].direction[axis]=d[axis];
+        if(std::abs(d.x)<1e-6f || (!between && (d.x>0)==(x>0))) continue;
+        const float plane=(d.x>0)==between?half:-half;
+        const float t=std::min((plane-x)/d.x,c.maxDistance);
+        rays[k].backface=solid&&between;
+        rays[k].distance=rays[k].backface?-t:t;
+    }
+    return rays;
 }
 GPUGiReservoir secondary(glm::vec3 L={1,1,1}) {
     GPUGiReservoir y{};
@@ -153,6 +170,88 @@ TEST_CASE("F12 radiance invalidation preserves multi-step probe escape geometry"
     CHECK(std::abs(fixed.position(0).x)>0.45f);
     fixed.reset(9);CHECK(glm::length(fixed.position(0)-cfg.origin)==0);
     CHECK(fixed.states()[0].generation==9);CHECK(fixed.states()[0].relocationTravel==0);
+}
+TEST_CASE("rf.23.every_cap_is_sampled") {
+    constexpr u32 rays=64,frames=4096;
+    for(const float degrees:{5.f,9.f,12.f,20.f}) for(const glm::vec3 axis:{glm::vec3(0,0,1),glm::vec3(0,0,-1),glm::vec3(1,0,0)}) {
+        const double cap=std::cos(glm::radians(double(degrees)));
+        double sum=0;
+        for(u32 frame=0;frame<frames;++frame) for(u32 k=0;k<rays;++k) {
+            const double cosine=glm::dot(probeRayDirection(k,rays,frame),axis);
+            if(cosine>cap) sum+=cosine;
+        }
+        const double estimate=sum*4*glm::pi<double>()/(double(frames)*rays);
+        const double exact=glm::pi<double>()*(1-cap*cap);
+        CAPTURE(degrees);CAPTURE(axis.x);CAPTURE(axis.z);
+        CHECK(std::abs(estimate/exact-1)<0.02);
+    }
+}
+TEST_CASE("rf.23.layers_stay_equal_area") {
+    constexpr u32 rays=64;
+    float outside=0,spread=0;
+    for(u32 frame=0;frame<4096;++frame) {
+        float first=0;
+        for(u32 k=0;k<rays;++k) {
+            // Position of the ray inside its own layer of height 2/rays.
+            const float offset=(1-probeRayDirection(k,rays,frame).z)*rays/2-float(k);
+            if(!k) first=offset;
+            outside=std::max({outside,-offset,offset-1});
+            spread=std::max(spread,std::abs(offset-first));
+        }
+    }
+    CHECK(outside<1e-4f);
+    CHECK(spread<1e-4f);
+}
+TEST_CASE("rf.23.narrow_gap_probe_becomes_active") {
+    ProbeGridConfig c;c.origin={0,0,0};
+    // 0.097 and 0.099: just under 2*minFrontDistance, where each bounce is only a few millimetres.
+    for(const float half:{0.055f,0.06f,0.09f,0.097f,0.099f,0.3f}) for(const float start:{0.f,0.02f}) {
+        ProbeGrid grid(c);
+        u32 inactive=0,lastInactive=0;
+        for(u32 frame=0;frame<400;++frame)
+            if(!grid.update(0,planeRays(c,grid.position(0).x+start,half,false,frame)).active) {++inactive;lastInactive=frame;}
+        CAPTURE(half);CAPTURE(start);
+        CHECK(inactive<=10);
+        CHECK(lastInactive<100);
+    }
+}
+TEST_CASE("rf.23.fine_grid_probe_still_leaves_a_wall") {
+    // The whole budget, maxRelocation times the 0.2m spacing, is smaller than one relocationStep.
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={0.2f,2,2};
+    ProbeGrid grid(c);
+    constexpr float half=1,start=0.98f; // 0.02m from the wall at +x, far from the other
+    ProbeUpdate last;
+    for(u32 frame=0;frame<20;++frame) last=grid.update(0,planeRays(c,grid.position(0).x+start,half,false,frame));
+    CHECK(half-(grid.position(0).x+start)>0.09f);
+    CHECK(last.active);
+}
+TEST_CASE("rf.23.budget_follows_the_smallest_spacing") {
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={2,2,0.2f};
+    ProbeGrid grid(c);
+    u32 inactive=0;
+    for(u32 frame=0;frame<400;++frame)
+        if(!grid.update(0,planeRays(c,grid.position(0).x,0.06f,false,frame)).active) ++inactive;
+    CHECK(inactive==1);
+}
+TEST_CASE("rf.23.escape_from_a_wall_ignores_the_budget") {
+    ProbeGridConfig c;c.origin={0,0,0};
+    ProbeGrid grid(c);
+    for(u32 frame=0;frame<200;++frame) grid.update(0,planeRays(c,grid.position(0).x,0.06f,false,frame));
+    const float budget=c.maxRelocation*c.spacing.x;
+    REQUIRE(grid.states()[0].relocationTravel>=budget);
+    constexpr float half=0.45f;
+    for(u32 frame=0;frame<20;++frame) grid.update(0,planeRays(c,grid.position(0).x,half,true,frame));
+    CHECK(std::abs(grid.position(0).x)>half);
+    CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
+}
+TEST_CASE("rf.23.escape_leaves_the_budget_to_the_front_move") {
+    // The budget follows spacing.y, the escape runs along x: the way out is as long as the whole budget.
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={2,1,1};
+    ProbeGrid grid(c);
+    constexpr float half=0.45f,start=0.02f;
+    for(u32 frame=0;frame<20;++frame) grid.update(0,planeRays(c,grid.position(0).x+start,half,true,frame));
+    CHECK(grid.position(0).x+start-half>0.09f);
+    CHECK(grid.states()[0].state==GI_PROBE_ACTIVE);
 }
 TEST_CASE("F12 bounded hash compares full key, evicts, ages and resets generation") {
     RadianceCacheConfig c;c.capacity=2;c.probeLimit=2;c.maxAge=2;

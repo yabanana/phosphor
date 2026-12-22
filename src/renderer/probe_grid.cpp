@@ -85,9 +85,11 @@ glm::vec3 probeOctDecode(glm::vec2 uv) {
 }
 glm::vec3 probeRayDirection(u32 ray, u32 count, u32 frame) {
     if (!count || ray >= count) return {};
-    // Spherical Fibonacci equal-area quadrature, uniformly rotated per frame.
+    // Spherical Fibonacci equal-area quadrature. Each frame rotates the azimuth and moves all rays
+    // by the same offset inside their layers, so that no direction stays unsampled.
     // Generated locally; no downloaded mask and no claim of STBN equivalence.
-    const float z = 1 - 2 * (float(ray) + 0.5f) / float(count);
+    const float offset = glm::fract(float(frame % 4096) * 0.569840291f);
+    const float z = 1 - 2 * (float(ray) + offset) / float(count);
     const float angle = 2 * pi * glm::fract(float(ray) * 0.61803398875f + float(frame % 4096) * 0.754877666f);
     const float r = std::sqrt(std::max(0.f, 1 - z * z));
     return {r * std::cos(angle), r * std::sin(angle), z};
@@ -161,14 +163,17 @@ ProbeUpdate ProbeGrid::update(u32 probe, std::span<const GPUProbeRay> rays) {
     glm::vec3 delta(0);
     if (inside && closestBack < config_.maxDistance)
         delta = escape * std::min(config_.relocationStep, closestBack + config_.minFrontDistance);
-    else if (closestFront < config_.minFrontDistance)
+    else if (closestFront < config_.minFrontDistance && state.relocationTravel <
+             config_.maxRelocation * std::min({config_.spacing.x, config_.spacing.y, config_.spacing.z})) {
         delta = away * std::min(config_.relocationStep, config_.minFrontDistance - closestFront);
+        // A front-face move costs a whole step: just under 2*minFrontDistance the bounces are tiny.
+        state.relocationTravel += config_.relocationStep;
+    }
     glm::vec3 next = old + delta;
     const glm::vec3 normalized = next / config_.spacing;
     const float length = glm::length(normalized);
     if (length > config_.maxRelocation && length > 0) next *= config_.maxRelocation / length;
     result.relocated = glm::length(next - old) > 1e-6f;
-    state.relocationTravel += glm::length(next - old);
     for (int i = 0; i < 3; ++i) state.offset[i] = next[i];
     state.state = inside || result.relocated ? GI_PROBE_INACTIVE : GI_PROBE_ACTIVE;
     result.active = state.state == GI_PROBE_ACTIVE;
