@@ -204,22 +204,41 @@ TEST_CASE("rf.23.layers_stay_equal_area") {
 }
 TEST_CASE("rf.23.narrow_gap_probe_becomes_active") {
     ProbeGridConfig c;c.origin={0,0,0};
-    for(const float half:{0.055f,0.06f,0.09f,0.3f}) for(const float start:{0.f,0.02f}) {
+    // 0.097 and 0.099: just under 2*minFrontDistance, where each bounce is only a few millimetres.
+    for(const float half:{0.055f,0.06f,0.09f,0.097f,0.099f,0.3f}) for(const float start:{0.f,0.02f}) {
         ProbeGrid grid(c);
         u32 inactive=0,lastInactive=0;
         for(u32 frame=0;frame<400;++frame)
             if(!grid.update(0,planeRays(c,grid.position(0).x+start,half,false,frame)).active) {++inactive;lastInactive=frame;}
         CAPTURE(half);CAPTURE(start);
-        CHECK(inactive<=53);
+        CHECK(inactive<=10);
         CHECK(lastInactive<100);
     }
+}
+TEST_CASE("rf.23.fine_grid_probe_still_leaves_a_wall") {
+    // The whole budget, maxRelocation times the 0.2m spacing, is smaller than one relocationStep.
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={0.2f,2,2};
+    ProbeGrid grid(c);
+    constexpr float half=1,start=0.98f; // 0.02m from the wall at +x, far from the other
+    ProbeUpdate last;
+    for(u32 frame=0;frame<20;++frame) last=grid.update(0,planeRays(c,grid.position(0).x+start,half,false,frame));
+    CHECK(half-(grid.position(0).x+start)>0.09f);
+    CHECK(last.active);
+}
+TEST_CASE("rf.23.budget_follows_the_smallest_spacing") {
+    ProbeGridConfig c;c.origin={0,0,0};c.spacing={2,2,0.2f};
+    ProbeGrid grid(c);
+    u32 inactive=0;
+    for(u32 frame=0;frame<400;++frame)
+        if(!grid.update(0,planeRays(c,grid.position(0).x,0.06f,false,frame)).active) ++inactive;
+    CHECK(inactive==1);
 }
 TEST_CASE("rf.23.escape_from_a_wall_ignores_the_budget") {
     ProbeGridConfig c;c.origin={0,0,0};
     ProbeGrid grid(c);
     for(u32 frame=0;frame<200;++frame) grid.update(0,planeRays(c,grid.position(0).x,0.06f,false,frame));
     const float budget=c.maxRelocation*c.spacing.x;
-    REQUIRE(grid.states()[0].relocationTravel+c.relocationStep>budget);
+    REQUIRE(grid.states()[0].relocationTravel>=budget);
     constexpr float half=0.45f;
     for(u32 frame=0;frame<20;++frame) grid.update(0,planeRays(c,grid.position(0).x,half,true,frame));
     CHECK(std::abs(grid.position(0).x)>half);

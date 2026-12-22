@@ -127,9 +127,10 @@ or with no valid active probes returns zero.
 
 More than the backface threshold marks a probe inside geometry. It moves
 toward the closest backface exit; probes close to a frontface move away.
-The frontface move happens only while the accumulated relocationTravel plus
-relocationStep stays within maxRelocation * min(spacing), in metres (0.9m with
-the baseline). Otherwise a probe between surfaces closer than 2*minFrontDistance
+The frontface move happens only while relocationTravel is below
+maxRelocation * min(spacing), in metres (0.9m with the baseline). Each frontface
+move adds a whole relocationStep to it, however short, so at most
+ceil(budget/relocationStep) of them happen (9 with the baseline). Otherwise a probe between surfaces closer than 2*minFrontDistance
 moves on every frame and is never active; with the bound it may stay closer to
 a surface than minFrontDistance. The move out of geometry is not bounded by
 travel. Offset normalized by spacing is clamped to maxRelocation. A relocated probe

@@ -6,6 +6,7 @@
 #include "null_texture_manager.h"
 #include <doctest/doctest.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -108,12 +109,20 @@ TEST_CASE("lighting fixture: the polar panel is lit by a spot and 9 degrees wide
             CHECK(glm::length(glm::mat3(transform.worldMatrix) * glm::vec3(0, 1, 0) / transform.scale.y + axis) < 1e-5f);
         }
         CHECK(panels == 1);
-        u32 reflecting = 0;
-        for (const auto& material : f.read().getArray<MaterialComponent>().data()) {
-            reflecting += material.baseColorFactor != glm::vec4(0, 0, 0, 1);
-            CHECK(material.emissiveFactor == glm::vec3(0));
+        // Only the panel and the wall facing it reflect: the capture multiplies irradiance by albedo.
+        const auto& materials = f.read().getArray<MaterialComponent>();
+        std::vector<float> reflecting; // position along the axis, from the room centre
+        for (size_t i = 0; i < materials.data().size(); ++i) {
+            CHECK(materials.data()[i].emissiveFactor == glm::vec3(0));
+            if (materials.data()[i].baseColorFactor == glm::vec4(0, 0, 0, 1)) continue;
+            const auto position = f.read().getComponent<TransformComponent>(materials.entities()[i]).position - centre;
+            CHECK(glm::length(glm::cross(position, axis)) < 1e-5f);
+            reflecting.push_back(glm::dot(position, axis));
         }
-        CHECK(reflecting == 1);
+        std::sort(reflecting.begin(), reflecting.end());
+        REQUIRE(reflecting.size() == 2);
+        CHECK(reflecting[0] == doctest::Approx(-2));
+        CHECK(reflecting[1] == doctest::Approx(2));
     }
 }
 

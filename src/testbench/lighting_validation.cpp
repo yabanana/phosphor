@@ -78,19 +78,21 @@ EntityID LightingValidation::directional(ECS& ecs, glm::vec3 towardLight, float 
 void LightingValidation::room(ECS& ecs) {
     // 4x4x4 box, front (+Z) open. All five walls have inward normals.
     const bool polar = scenario_.starts_with("polar-panel");
-    const glm::vec3 white(polar ? 0.0f : 0.73f);
-    const glm::vec3 red = polar ? white : glm::vec3(0.65f, 0.05f, 0.05f);
-    const glm::vec3 green = polar ? white : glm::vec3(0.12f, 0.45f, 0.15f);
-    mesh(ecs, plane_, {0, 0, 0}, {4, 1, 4}, identity, white);
-    mesh(ecs, plane_, {0, 4, 0}, {4, 1, 4}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), white);
+    const glm::vec3 white(0.73f), black(0.0f);
+    const glm::vec3 side = polar ? black : white;
+    const glm::vec3 red = polar ? black : glm::vec3(0.65f, 0.05f, 0.05f);
+    const glm::vec3 green = polar ? black : glm::vec3(0.12f, 0.45f, 0.15f);
+    mesh(ecs, plane_, {0, 0, 0}, {4, 1, 4}, identity, side);
+    mesh(ecs, plane_, {0, 4, 0}, {4, 1, 4}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), side);
     mesh(ecs, plane_, {0, 2, -2}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), white);
     mesh(ecs, plane_, {-2, 2, 0}, {4, 1, 4}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1)), red);
     mesh(ecs, plane_, {2, 2, 0}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1)), green);
     if (polar) {
-        // Black box, so the lit panel is the only source of indirect light. It covers 9 degrees of half-angle
-        // along +Z from the box centre; the spot between them lights the whole panel.
-        const float side = 2 * 2.0f * std::tan(glm::radians(9.0f));
-        mesh(ecs, plane_, {0, 2, 2}, {side, 1, side}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), glm::vec3(0.73f));
+        // Only the back wall and the panel reflect: the lit panel is the back wall's only source of light.
+        // The panel covers 9 degrees of half-angle along +Z from the box centre; the spot between them
+        // lights all of it.
+        const float width = 2 * 2.0f * std::tan(glm::radians(9.0f));
+        mesh(ecs, plane_, {0, 2, 2}, {width, 1, width}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), white);
         const EntityID spot = ecs.createEntity(); entities_.push_back(spot);
         TransformComponent transform;
         transform.position = {0, 2, 1}; transform.rotation = orientLight({0, 0, -1}); transform.updateMatrix();

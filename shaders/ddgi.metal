@@ -80,17 +80,22 @@ kernel void ddgi_classify(constant GPUProbeGridParams& p [[buffer(0)]],
     }
     bool inside=float(backfaces)/float(p.raysPerProbe)>p.backfaceThreshold;
     float3 old(s.offset[0],s.offset[1],s.offset[2]),delta=0.0f;
+    bool frontMove=false;
     if(inside && backDistance<p.maxDistance) delta=escape*min(p.relocationStep,backDistance+p.minFrontDistance);
     // Between two surfaces closer than 2*minFrontDistance the probe would bounce forever and never become
     // active, so front faces move it only within a travel budget. Leaving geometry is not limited.
     else if(frontDistance<p.minFrontDistance &&
-            s.relocationTravel+p.relocationStep<=p.maxRelocation*min(min(p.spacing[0],p.spacing[1]),p.spacing[2]))
+            s.relocationTravel<p.maxRelocation*min(min(p.spacing[0],p.spacing[1]),p.spacing[2])) {
         delta=away*min(p.relocationStep,p.minFrontDistance-frontDistance);
+        frontMove=true;
+    }
     float3 next=old+delta;
     float scaled=length(next/float3(p.spacing[0],p.spacing[1],p.spacing[2]));
     if(scaled>p.maxRelocation && scaled>0.0f) next*=p.maxRelocation/scaled;
     float moved=length(next-old);
-    s.relocationTravel+=moved;s.offset[0]=next.x;s.offset[1]=next.y;s.offset[2]=next.z;
+    // A front-face move costs a whole step: just under 2*minFrontDistance the bounces are tiny.
+    s.relocationTravel+=frontMove&&moved>1e-6f?p.relocationStep:moved;
+    s.offset[0]=next.x;s.offset[1]=next.y;s.offset[2]=next.z;
     s.state=(inside||moved>1e-6f)?GI_PROBE_INACTIVE:GI_PROBE_ACTIVE;
     s.age=s.state==GI_PROBE_ACTIVE?min(s.age,0xfffffffeu)+1u:0u;
     states[probe]=s;
