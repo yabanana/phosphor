@@ -387,8 +387,8 @@ endif()
 # --- F9-S4 RT proxy cook (measurement tool, not engine code) ---
 # The bench/soc harness and runner with the F9-S4 benchmark, the producer of
 # assets/manifests/sponza.rtproxy.json (tools/rt_proxy_cook/README.md).  Its MSL
-# lives in bench/f9_spike/shaders (includes expanded from there, src/, shaders/
-# and the generated directory).  See bench/f9_spike/README.md.
+# lives in bench/f9_spike/shaders and is compiled at run time.  See
+# bench/f9_spike/README.md.
 file(GLOB F9_SPIKE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/bench/f9_spike/*.cpp)
 add_executable(f9_spike ${CMAKE_SOURCE_DIR}/bench/soc/harness.cpp ${CMAKE_SOURCE_DIR}/bench/soc/soc_bench.cpp
     ${F9_SPIKE_SOURCES})
@@ -397,12 +397,10 @@ target_link_libraries(f9_spike PRIVATE phosphor_core metal_cpp IOReport meshopti
     "-framework IOKit" "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore")
 target_compile_features(f9_spike PRIVATE cxx_std_20)
 target_compile_options(f9_spike PRIVATE ${PHOSPHOR_WARNINGS})
-add_dependencies(f9_spike phosphor_shaders)
 target_compile_definitions(f9_spike PRIVATE
     "SOC_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/soc/shaders\""
     "SOC_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
     "F9_SHADER_DIR=\"${CMAKE_SOURCE_DIR}/bench/f9_spike/shaders\""
-    "F9_GENERATED_DIR=\"${CMAKE_BINARY_DIR}/generated\""
     "SOC_RESULTS_DIR=\"${CMAKE_SOURCE_DIR}/bench/results/f9-spike\""
     "SOC_SDK_VERSION=\"${SOC_SDK_VERSION}\"")
 if(PHOSPHOR_DEBUGGABLE)

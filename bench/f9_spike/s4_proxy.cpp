@@ -262,8 +262,7 @@ LevelData makeLevel(soc::Context& ctx, const SceneData& s, const GpuGeometry& g,
     for (u32 m = 0; m < meshes; ++m) {
         L.blas[m].desc = proxyDescriptor(ctx, s, g, L, m);
         L.blas[m].sizes = ctx.device()->accelerationStructureSizes(L.blas[m].desc);
-        L.blas[m].as = newAccelerationStructure(ctx, L.blas[m].sizes.accelerationStructureSize, AsPlacement::Device);
-        L.blas[m].triangles = L.count[m] / 3;
+        L.blas[m].as = newAccelerationStructure(ctx, L.blas[m].sizes.accelerationStructureSize);
         L.bytes += L.blas[m].sizes.accelerationStructureSize;
     }
     ctx.commitResidency();
@@ -305,7 +304,7 @@ struct SceneEval {
 };
 
 Tlas buildTlas(soc::Context& ctx, const SceneData& s, const std::vector<const std::vector<Blas>*>& perMesh) {
-    Tlas t = allocateTlas(ctx, u32(s.instances.size()), MTL::AccelerationStructureUsageNone, AsPlacement::Device);
+    Tlas t = allocateTlas(ctx, u32(s.instances.size()));
     auto* d = static_cast<InstanceDesc*>(t.instances->contents());
     for (u32 i = 0; i < s.instances.size(); ++i) {
         const u32 m = s.instances[i].meshIndex;
@@ -401,7 +400,7 @@ Eval evaluate(soc::Context& ctx, Tracer& tr, SceneEval& se, const std::vector<in
 void prepare(soc::Context& ctx, Tracer& tr, SceneEval& se, const std::vector<Ray>& primRays, V3 sun) {
     const SceneData& s = *se.s;
     se.g = uploadGeometry(ctx, s);
-    se.fullBlas = allocateBlases(ctx, s, se.g, {});
+    se.fullBlas = allocateBlases(ctx, s, se.g);
     MTL::Buffer* scr = scratchFor(ctx, se.fullBlas);
     buildBlases(ctx, se.fullBlas, scr);
     std::vector<const std::vector<Blas>*> pm(s.scene.getMeshCount(), &se.fullBlas);

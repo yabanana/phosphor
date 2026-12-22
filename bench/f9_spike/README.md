@@ -7,8 +7,8 @@ spikes are in the history up to revision `635f0134`; their results stay in
 
 Runner: the bench/soc harness (`--list`, `--only F9-S4`, `--runs N`,
 `--quick`, `--validate`, `--force-family apple9`, `--out FILE`).  Shared
-helpers: `f9_common.{h,cpp}` (CPU reference, Sponza through the engine's
-GltfLoader, BLAS and TLAS setup).  MSL: `shaders/` (`f9_rt.h` = ray/hit
+helpers: `f9_common.{h,cpp}` (Sponza through the engine's GltfLoader, BLAS
+and TLAS setup).  MSL: `shaders/` (`f9_rt.h` = ray/hit
 layout).
 
 GPU safety: bounded loops, no inter-threadgroup waits, command buffers far

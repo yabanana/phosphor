@@ -646,7 +646,8 @@ l'oracolo GPU e la transizione si ripete bit per bit sugli shader di prodotto
 `MTL_SHADER_VALIDATION` nasce dalla strumentazione degli accessi in memoria di
 Metal, che su kernel con un ciclo di raggi RT corrompe interi SIMD group anche
 quando cambia solo codice mai eseguito: riprodotta sul kernel DI del motore fuori
-dal frame (spike F14-K2, sonda da rieseguire a ogni aggiornamento di OS/Xcode).
+dal frame (spike F14-K2, sonda da rieseguire a ogni aggiornamento di OS/Xcode,
+compilata dalla revisione `635f0134`: non è più nel tree).
 [Analisi](implementation/F14.4-VALIDATION-NONDETERMINISM-2026-11-12.md).
 F14.5 non è attivato.
 [Chiusura per ID](implementation/F13-F14-CLOSURE-2026-11-12.md).
