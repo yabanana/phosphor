@@ -89,7 +89,7 @@ class LitExactness(unittest.TestCase):
         self.assertEqual(csm.lit_exactness(csm_signal, rt)["off_values"], 3)
 
     def test_an_rt_reference_one_float16_step_below_one_is_lit_within_the_judge_tolerance_only(self):
-        # the RT chain is not clamped: its lit pixels read 1 - 2^-11 on a few channels, the CSM signal beside them must still be exactly 1
+        # an unclamped RT reference reads 1 - 2^-11 on a few lit channels, the CSM signal beside them must still be exactly 1
         rt, csm_signal = grey(1.0), grey(1.0)
         rt[200:210, 200:210, :] = np.float32(1.0 - 2.0 ** -11)
         strict = csm.lit_exactness(csm_signal, rt)

@@ -661,10 +661,6 @@ kernel void shadow_sun_rt_lite(instance_acceleration_structure as [[buffer(0)]],
 // so both write the same mask.
 inline void shadowHistoryTransmittance(thread GPUShadowHistory& h,float3 raw3) { h.transmittance[0]=raw3.x; h.transmittance[1]=raw3.y; h.transmittance[2]=raw3.z; }
 inline void shadowHistoryTransmittance(thread GPUShadowHistoryScalar&,float3) {}
-inline void shadowHistoryTransmittanceMean(thread GPUShadowHistory& h,const thread GPUShadowHistory& prev,float3 raw3,uint samples) {
-    for(uint k=0;k<3;++k) h.transmittance[k]=shadowTemporalMean(prev.transmittance[k],raw3[k],samples);
-}
-inline void shadowHistoryTransmittanceMean(thread GPUShadowHistoryScalar&,const thread GPUShadowHistoryScalar&,float3,uint) {}
 inline float4 shadowHistoryMask(const thread GPUShadowHistory& h,float variance) { return float4(h.transmittance[0],h.transmittance[1],h.transmittance[2],variance); }
 inline float4 shadowHistoryMask(const thread GPUShadowHistoryScalar& h,float variance) { return float4(h.visibility,h.visibility,h.visibility,variance); }
 template<typename History>
@@ -697,9 +693,7 @@ static void shadowTemporalImpl(constant GPUShadowParams& p,
                 // even with a static scene; stale history is rejected by
                 // shadowHistoryMatches rather than by sample extrema.
                 h.samples=min(prev.samples+1u,clamp(p.historyMaxSamples,1u,64u));
-                h.visibility=shadowTemporalMean(prev.visibility,value,h.samples);
-                h.secondMoment=shadowTemporalMean(prev.secondMoment,value*value,h.samples);
-                shadowHistoryTransmittanceMean(h,prev,raw3,h.samples);
+                shadowHistoryBlend(h,prev,1.0f-1.0f/float(h.samples));
             }
         }
         shadowCount(counters,accepted?3u:4u,1u);
@@ -723,8 +717,9 @@ kernel void shadow_temporal_scalar(constant GPUShadowParams& p [[buffer(1)]],
     shadowTemporalImpl<GPUShadowHistoryScalar>(p,surfaces,previous,next,counters,raw,mask,pixel);
 }
 
-// Bilateral 3x3 moment-aware mask filter; history remains the unfiltered
-// temporal value, avoiding an unbounded spatial blur feedback loop.
+// Bilateral 3x3 moment-aware mask filter; its output never enters the history, which avoids an unbounded spatial blur
+// feedback loop.  The history still spreads an edge under fractional camera motion, because every frame resamples it
+// bilinearly: to a sigma of about 2 px at 16 samples.
 kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
     const device GPUShadowSurface* surfaces [[buffer(2)]],texture2d<float,access::read> input [[texture(3)]],
     texture2d<float,access::write> output [[texture(4)]],uint2 pixel [[thread_position_in_grid]]) {
@@ -738,14 +733,13 @@ kernel void shadow_filter(constant GPUShadowParams& p [[buffer(1)]],
         if(any(n<0)||any(n>=int2(p.width,p.height))) continue;
         const GPUShadowSurface q=surfaces[uint(n.y)*p.width+uint(n.x)];
         if(!q.valid || q.slot!=s.slot || q.generation!=s.generation || dot(shadowNormal(q),shadowNormal(s))<0.95f) continue;
-        const float w=shadowFilterWeight(s,q,p.temporalPositionThreshold,center.w);
+        const float w=shadowFilterWeight(p,s,q,center.w);
         const float3 v=input.read(uint2(n)).xyz;
         sum+=v*w; weight+=w; lo=min(lo,v); hi=max(hi,v);
     }
-    // A weighted mean lies in [min, max] of its samples, but the fast-maths division may leave that range by an ulp and the
-    // RGBA16Float write truncates, so an all-one neighbourhood can read 1 - 2^-11.
-    const float3 mean=sum/weight;
-    output.write(float4((p.flags&SHADOW_FLAG_CSM)?clamp(mean,lo,hi):mean,center.w),pixel);
+    // A weighted mean lies in [min, max] of its samples, but the fast-maths division may leave that range by an ulp
+    // and the RGBA16Float write truncates, so an all-one neighbourhood can read 1 - 2^-11.
+    output.write(float4(clamp(sum/weight,lo,hi),center.w),pixel);
 }
 
 kernel void shadow_contact(constant GPUShadowParams& p [[buffer(1)]],

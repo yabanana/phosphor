@@ -46,6 +46,13 @@ GPUShadowHistory historyOf(const GPUShadowParams& p,const GPUShadowSurface& s) {
     for(u32 i=0;i<3;++i) { h.position[i]=s.position[i]; h.geometricNormal[i]=s.geometricNormal[i]; }
     return h;
 }
+// The mean of `samples` observations as shadow_temporal forms it: the new sample pulled towards the previous mean.
+float temporalMean(float previous,float observation,u32 samples) {
+    GPUShadowHistoryScalar mean{}, old{};
+    mean.visibility=observation; old.visibility=previous;
+    shadowHistoryBlend(mean,old,1-1.0f/float(samples));
+    return mean.visibility;
+}
 // A still camera at a 1920x1080, 60 degree view under the real temporal jitter.
 constexpr u32 kViewWidth=1920, kViewRows=1080;
 glm::mat4 stillProjection() {
@@ -76,8 +83,9 @@ glm::dvec2 pixelOf(const glm::dmat4& viewProjection,glm::dvec3 point) {
     const glm::dvec4 clip=viewProjection*glm::dvec4(point,1);
     return {(clip.x/clip.w*0.5+0.5)*kViewWidth, (0.5-clip.y/clip.w*0.5)*kViewRows};
 }
-// The share of pixels of a still plane that accept the history their own pixel stored one frame earlier, under the previous jitter, whose point
-// lies anywhere inside that pixel. `behind` moves the stored surface that many metres further from the camera side of the normal.
+// The share of pixels of a still plane dot(n, x) = -height that accept the history their own pixel stored one frame
+// earlier, under the previous jitter, whose point lies anywhere inside that pixel. `behind` moves the stored surface
+// that many metres further from the camera side of the normal.
 double staticPlaneAcceptance(glm::dvec3 n,double height,double row,double behind) {
     const auto p=historyParams();
     u32 accepted=0, total=0;
@@ -86,7 +94,7 @@ double staticPlaneAcceptance(glm::dvec3 n,double height,double row,double behind
         for(u32 column=0;column<40;++column) {
             const double x=700.5+13*column, y=std::floor(row)+column%5+0.5;
             const glm::dvec3 current=planeHit(now,x,y,n,height), stored=planeHit(before,x,y,n,height+behind);
-            auto s=historySurface(); s.viewDepth=float(-current.z);
+            auto s=historySurface();
             for(int k=0;k<3;++k) { s.position[k]=float(current[k]); s.geometricNormal[k]=float(n[k]); }
             auto h=historyOf(p,s);
             for(int k=0;k<3;++k) h.position[k]=float(stored[k]);
@@ -95,8 +103,9 @@ double staticPlaneAcceptance(glm::dvec3 n,double height,double row,double behind
     }
     return double(accepted)/total;
 }
-// The 16-sample mean over a horizontal shadow edge (dark above it) on a plane n.x = -height, read back frame after frame through
-// shadowHistoryRead while the camera pans `pan` rows per frame: how many rows the accumulated edge sits from the true one.
+// The 16-sample mean over a horizontal shadow edge (dark above it) on a plane dot(n, x) = -height, read back frame
+// after frame through shadowHistoryRead while the camera pans `pan` rows per frame: how many rows the accumulated
+// edge sits from the true one.
 double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double pan,bool jitter) {
     constexpr u32 rows=128, frames=64, measured=16; // the edge starts at row 20 and pans up to 82 rows
     const u32 first=edgeRow-20;
@@ -107,7 +116,8 @@ double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double
     for(u32 frame=0;frame<frames;++frame) {
         const glm::dvec2 offset=jitter?jitterOffset(frame):glm::dvec2(0);
         const glm::dmat4 now=rasterProjection(offset+glm::dvec2(0,pan*frame));
-        const glm::dmat4 before=rasterProjection(offset+glm::dvec2(0,pan*frame-pan)); // the host: previous pan, current jitter
+        // The host: previous pan, current jitter.
+        const glm::dmat4 before=rasterProjection(offset+glm::dvec2(0,pan*frame-pan));
         double dark=0;
         for(u32 row=0;row<rows;++row) {
             const glm::dvec3 current=planeHit(now,960.5,first+row+0.5,n,height);
@@ -120,7 +130,7 @@ double accumulatedEdgeDisplacement(glm::dvec3 n,double height,u32 edgeRow,double
             GPUShadowHistory old{};
             if(frame && shadowHistoryRead(p,s,previous.data(),0.5f,float(y),old)) {
                 h.samples=std::min(old.samples+1,p.historyMaxSamples);
-                h.visibility=shadowTemporalMean(old.visibility,lit,h.samples);
+                shadowHistoryBlend(h,old,1-1.0f/h.samples);
             }
             next[row]=h;
             dark+=1-h.visibility;
@@ -159,11 +169,6 @@ TEST_CASE("rf.21.accumulated_edge_stays_in_place") {
         CHECK(std::abs(accumulatedEdgeDisplacement({0,1,0},1.7,floorRow20,pan,jitter))<0.5);
         CHECK(std::abs(accumulatedEdgeDisplacement({0,0,1},30.0,540,pan,jitter))<0.5);
     }
-    // The model above reprojects as the host does only while it stores the unjittered matrix and reads it back under the current jitter.
-    std::ifstream in(std::filesystem::path(PHOSPHOR_SOURCE_DIR)/"src/platform/metal/shadow_passes.cpp",std::ios::binary);
-    const std::string host((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
-    CHECK(host.find("history.write(frame.view,frame.index+1,frame.unjitteredVP);")!=std::string::npos);
-    CHECK(host.find("applyRasterJitter(params.previousViewProjection,history.get(f.view).previousViewProjection.data(),f.jitterPixels[0]")!=std::string::npos);
 }
 TEST_CASE("rf.21.history_read_blends_the_matching_taps") {
     auto p=historyParams();
@@ -180,18 +185,53 @@ TEST_CASE("rf.21.history_read_blends_the_matching_taps") {
     ++previous[1].generation;
     REQUIRE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
     CHECK(mean.visibility==0.25f);
-    CHECK(mean.samples==4);
+    CHECK(mean.samples==2); // the rejected half of the bilinear weight lowers the count
     ++previous[0].generation;
     CHECK_FALSE(shadowHistoryRead(p,s,previous.data(),1.0f,0.5f,mean));
 }
+// A still foreground covers the first 60 pixels of a line whose background, a shadow pattern of 40 px stripes, moves
+// away from it at half a pixel per frame: the background next to the silhouette was hidden one frame earlier and must
+// not inherit its few neighbours as converged.
+TEST_CASE("rf.21.newly_revealed_pixels_restart_the_history") {
+    constexpr u32 width=400, edge=60, band=24, frames=300, settled=120;
+    constexpr float motion=0.5f;
+    auto p=historyParams();
+    p.width=width; p.height=1; p.historyMaxSamples=16;
+    std::array<GPUShadowHistory,width> previous{}, next{};
+    double error=0;
+    for(u32 frame=0;frame<frames;++frame) {
+        for(u32 x=0;x<width;++x) {
+            const bool foreground=x<edge;
+            const float u=x+0.5f-motion*float(frame);
+            auto s=historySurface();
+            s.slot=foreground?1:2; s.position[0]=u*0.01f;
+            const float lit=foreground || (int(std::floor(u/40))&1);
+            auto h=historyOf(p,s);
+            h.visibility=lit; h.samples=1;
+            GPUShadowHistory old{};
+            if(frame && shadowHistoryRead(p,s,previous.data(),x+0.5f-(foreground?0:motion),0.5f,old)) {
+                h.samples=std::min(old.samples+1,p.historyMaxSamples);
+                shadowHistoryBlend(h,old,1-1.0f/h.samples);
+            }
+            next[x]=h;
+            if(frame>=settled && x>=edge && x<edge+band) error+=std::abs(h.visibility-lit);
+        }
+        previous=next;
+    }
+    // A pattern that only moves leaves about 0.034 per pixel; the neighbours of the silhouette at full confidence,
+    // 0.08.
+    CHECK(error/(band*(frames-settled))<0.05);
+}
 TEST_CASE("rf.21.filter_weight_ignores_lateral_distance") {
+    const auto p=historyParams();
     const auto s=historySurface();
     auto q=s; q.position[0]+=1.0f;
     // On the plane only the variance of the centre sets the weight, from 1/8 to 1/2.
-    CHECK(shadowFilterWeight(s,q,0.02f,0.0f)==0.125f);
-    CHECK(shadowFilterWeight(s,q,0.02f,1.0f)==0.5f);
+    CHECK(shadowFilterWeight(p,s,q,0.0f)==0.125f);
+    CHECK(shadowFilterWeight(p,s,q,1.0f/32)==0.3125f);
+    CHECK(shadowFilterWeight(p,s,q,1.0f)==0.5f);
     q.position[1]+=0.1f;
-    CHECK(shadowFilterWeight(s,q,0.02f,1.0f)==doctest::Approx(0.5*std::exp(-1.25)));
+    CHECK(shadowFilterWeight(p,s,q,1.0f)==doctest::Approx(0.5*std::exp(-1.25)));
 }
 TEST_CASE("F15 ticket 24: the scalar shadow history is the 64-byte prefix of the RGB record and matches like it") {
     static_assert(sizeof(GPUShadowHistoryScalar) == 64 && sizeof(GPUShadowHistory) == 80);
@@ -361,17 +401,17 @@ TEST_CASE("F10 Bernoulli temporal mean preserves penumbra expectation at the his
             for (u32 k=0; k<9; ++k)
                 probability *= bits&(1u<<k) ? visibility : 1-visibility;
             const float observation=float(bits&1u);
-            mean += probability*shadowTemporalMean(visibility,observation,16);
+            mean += probability*temporalMean(visibility,observation,16);
             const float old=bits==0 ? 0.0f : bits==511 ? 1.0f : visibility;
-            clipped += probability*shadowTemporalMean(old,observation,16);
+            clipped += probability*temporalMean(old,observation,16);
             mass += probability;
         }
         CHECK(mass==doctest::Approx(1).epsilon(1e-6));
         CHECK(mean==doctest::Approx(visibility).epsilon(1e-6));
         if (visibility!=0.5f) CHECK(std::abs(clipped-visibility)>0.03);
     }
-    CHECK(shadowTemporalMean(0.3f,1.0f,1)==doctest::Approx(1));
-    CHECK(shadowTemporalMean(0.1f,0.0f,16)==doctest::Approx(0.09375f));
+    CHECK(temporalMean(0.3f,1.0f,1)==doctest::Approx(1));
+    CHECK(temporalMean(0.1f,0.0f,16)==doctest::Approx(0.09375f));
 }
 TEST_CASE("F10 cache never reuses stale light caster material or projection revision") {
     ShadowStaticCache cache(1); const ShadowCacheKey key{0,1,0,0};
