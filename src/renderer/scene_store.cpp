@@ -127,7 +127,7 @@ struct SceneStore::Impl {
         // because it moves the pipeline union (applyRouteHold): such a placement asks the BLEND half only, never the routed one.
         bool heldRouted = false;
         // F16.46 (WP UNION) review round 2: a held placement drawn with its kept own slot before a run-time rebuild keeps it through the
-        // rebuild: applyRouteHold marks it, writeRecords allocates the slot and restores the drawn own record (restoreKept).
+        // rebuild: applyRouteHold marks it, writeRecords allocates the slot and restores the drawn own record (applyDrawn).
         bool keptBuild = false;
     };
 
@@ -984,18 +984,15 @@ struct SceneStore::Impl {
         const MaterialHold h = materialHold(idx, gm);
         return h.keepForm || (h.hold && routed(s->record) && !debugUnrouteHeld_ && !debugRebuildUnroute_);
     }
-    bool restoreDrawn(u32 idx, const GPUMaterial& gm) {
-        if (!restoresDrawn(idx, gm)) return false;
-        const DrawnRecord& s = *drawnRecord(idx);
-        const bool ext = s.record.extensionIndex != MATERIAL_EXTENSION_INVALID;
-        const bool tt  = (s.record.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) != 0u;
-        if (ext && matGroup_[idx] == NONE) return false; // (applyMaterial keeps a group for a restored extended record)
+    // Writes the drawn record `s` into material `idx` as it was drawn (no hold decision), with its extension and transform content
+    // re-pointed to the material's own group (which the caller provides for an extended record) and transform block.
+    void applyDrawn(u32 idx, const DrawnRecord& s) {
         GPUMaterial rec = s.record;
-        if (ext) {
+        if (rec.extensionIndex != MATERIAL_EXTENSION_INVALID) {
             for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, s.ext[k]);
             rec.extensionIndex = matGroup_[idx];
         }
-        if (tt) {
+        if (rec.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) {
             if (matTt_[idx] == NONE) matTt_[idx] = allocTtBlock();
             for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(matTt_[idx] + k, s.tt[k]);
             rec.textureTransformIndex = matTt_[idx];
@@ -1003,9 +1000,16 @@ struct SceneStore::Impl {
             rec.textureTransformIndex = 0u;
         }
         const bool wasReleasing = releasing_;
-        releasing_ = true; // applied as drawn: no hold decision
+        releasing_ = true;
         setMaterial(idx, rec);
         releasing_ = wasReleasing;
+    }
+    bool restoreDrawn(u32 idx, const GPUMaterial& gm) {
+        if (!restoresDrawn(idx, gm)) return false;
+        const DrawnRecord& s = *drawnRecord(idx);
+        // (applyMaterial keeps a group for a restored extended record)
+        if (s.record.extensionIndex != MATERIAL_EXTENSION_INVALID && matGroup_[idx] == NONE) return false;
+        applyDrawn(idx, s);
         return true;
     }
 
@@ -1102,6 +1106,18 @@ struct SceneStore::Impl {
         structure_ = true;
     }
 
+    void removeMotionParent(u32 e) {
+        Ent& en = ent_[e];
+        if (en.motionParentPos == NONE) return;
+        const u32 pos = en.motionParentPos;
+        const u32 last = motionParents_.back();
+        motionParents_[pos] = last;
+        ent_[last].motionParentPos = pos;
+        motionParents_.pop_back();
+        motionParentsDirty_ = true;
+        en.motionParentPos = NONE; // (if last == e this reset comes after the fix-up)
+    }
+
     void updateMotionParent(u32 e) {
         Ent& en = ent_[e];
         const bool want = en.slot != NONE && en.d.motion && en.liveChildren > 0;
@@ -1109,14 +1125,8 @@ struct SceneStore::Impl {
             en.motionParentPos = static_cast<u32>(motionParents_.size());
             motionParents_.push_back(e);
             motionParentsDirty_ = true;
-        } else if (!want && en.motionParentPos != NONE) {
-            const u32 pos = en.motionParentPos;
-            const u32 last = motionParents_.back();
-            motionParents_[pos] = last;
-            ent_[last].motionParentPos = pos;
-            motionParents_.pop_back();
-            motionParentsDirty_ = true;
-            en.motionParentPos = NONE; // (if last == e this reset comes after the fix-up)
+        } else if (!want) {
+            removeMotionParent(e);
         }
     }
 
@@ -1320,18 +1330,7 @@ struct SceneStore::Impl {
     // Remove a placed entity from the store (uses its current decision).
     void unplace(u32 e) {
         removeMotionEntry(e);
-        {
-            Ent& en = ent_[e];
-            if (en.motionParentPos != NONE) {
-                const u32 pos = en.motionParentPos;
-                const u32 last = motionParents_.back();
-                motionParents_[pos] = last;
-                ent_[last].motionParentPos = pos;
-                motionParents_.pop_back();
-                motionParentsDirty_ = true;
-                en.motionParentPos = NONE;
-            }
-        }
+        removeMotionParent(e);
         // F16 R7 residual: a held placement drawn with its own material slot (its MaterialComponent removed) keeps it until released.
         // R7 final review (found with item 1): so does an entity re-placed in the same reconcile with its MaterialComponent (a new bucket
         // key: a double-sided or mirror flip, another mesh) -- a fresh slot would lose the slot's applied record and held state (a whole
@@ -1380,28 +1379,6 @@ struct SceneStore::Impl {
         else if (matrixChanged && en.liveChildren > 0) markDirtyParent(e); // root world changed
     }
 
-    // Review round 2: own slot `idx` (just allocated) takes the drawn own record `s` of a kept held placement, with its extension and
-    // transform content re-pointed to the slot's group and block (restoreDrawn's rule), applied as drawn (no hold decision).
-    void restoreKept(u32 idx, const DrawnRecord& s) {
-        GPUMaterial rec = s.record;
-        if (rec.extensionIndex != MATERIAL_EXTENSION_INVALID) {
-            if (matGroup_[idx] == NONE) matGroup_[idx] = allocGroup();
-            for (u32 k = 0; k < MATERIAL_EXT_RECORDS; ++k) setExt(matGroup_[idx] + k, s.ext[k]);
-            rec.extensionIndex = matGroup_[idx];
-        }
-        if (rec.flags & (MATERIAL_FLAG_TEXTURE_TRANSFORM | MATERIAL_FLAG_LAYER_TRANSFORM)) {
-            if (matTt_[idx] == NONE) matTt_[idx] = allocTtBlock();
-            for (u32 k = 0; k < MATERIAL_TT_RECORDS; ++k) setExt(matTt_[idx] + k, s.tt[k]);
-            rec.textureTransformIndex = matTt_[idx];
-        } else {
-            rec.textureTransformIndex = 0u;
-        }
-        const bool wasReleasing = releasing_;
-        releasing_ = true; // applied as drawn
-        setMaterial(idx, rec);
-        releasing_ = wasReleasing;
-    }
-
     void writeRecords(u32 e) {
         Ent& en = ent_[e];
         const MeshInstanceComponent& mi = mi_->get(e);
@@ -1412,7 +1389,10 @@ struct SceneStore::Impl {
             en.keptBuild = false;
             en.matSlot   = allocMaterial();
             en.heldMat   = libRegion_ + en.matSlot;
-            restoreKept(en.heldMat, buildSnap_.entDrawn[e]);
+            // The kept slot takes the own record it was drawn with before the rebuild.
+            const DrawnRecord& s = buildSnap_.entDrawn[e];
+            if (s.record.extensionIndex != MATERIAL_EXTENSION_INVALID && matGroup_[en.heldMat] == NONE) matGroup_[en.heldMat] = allocGroup();
+            applyDrawn(en.heldMat, s);
         }
         if (en.heldMat != NONE) {
             matIdx = en.heldMat; // F16 R7 residual: a held placement keeps the material it is drawn with (nothing allocated, applied or freed)
@@ -2040,6 +2020,12 @@ struct SceneStore::Impl {
         if (want == NONE || want >= materials_.size()) return en.heldFlags;
         return heldBlend_[want] || heldRoute_[want] ? desiredRecord(want).flags : materials_[want].flags;
     }
+    // The entity owning each material's own slot (NONE: a library material or a free slot).
+    void slotOwners(std::vector<u32>& owner) const {
+        owner.assign(materials_.size(), NONE);
+        for (u32 e = 0; e < ent_.size(); ++e)
+            if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < owner.size()) owner[libRegion_ + ent_[e].matSlot] = e;
+    }
     void snapshotHeld() {
         heldStart_.clear();
         if (heldCount_ + heldRouteCount_ == 0u && heldEntities_.empty()) return;
@@ -2051,11 +2037,7 @@ struct SceneStore::Impl {
             h.owner = NONE;
             h.flags = desiredRecord(i).flags & ROUTE_FORM_BITS;
             if (i >= libRegion_) {
-                if (slotOwner.empty()) {
-                    slotOwner.assign(materials_.size(), NONE);
-                    for (u32 e = 0; e < ent_.size(); ++e)
-                        if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < slotOwner.size()) slotOwner[libRegion_ + ent_[e].matSlot] = e;
-                }
+                if (slotOwner.empty()) slotOwners(slotOwner);
                 h.owner       = slotOwner[i];
                 h.incarnation = h.owner != NONE ? ecs_->incarnation(h.owner) : 0u;
             }
@@ -2165,11 +2147,7 @@ struct SceneStore::Impl {
             // re-decides only a record whose owner still holds that slot after this sync's own changes.
             std::vector<u32>& heldOwner = reapplyOwner_;
             const bool heldAtStart = heldCount_ + heldRouteCount_ > 0;
-            if (heldAtStart) {
-                heldOwner.assign(materials_.size(), NONE);
-                for (u32 e = 0; e < ent_.size(); ++e)
-                    if (ent_[e].matSlot != NONE && libRegion_ + ent_[e].matSlot < heldOwner.size()) heldOwner[libRegion_ + ent_[e].matSlot] = e;
-            }
+            if (heldAtStart) slotOwners(heldOwner);
             // A runtime edit of a library material (GpuScene::setMaterialDescription): re-derive
             // the library records; unchanged ones diff to nothing (O(library), only on an edit).
             if (scene.materialEditVersion() != editVersion_) {
