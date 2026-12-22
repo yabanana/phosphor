@@ -52,7 +52,7 @@ import zlib
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
-import f15_unlit_lights_check as base  # noqa: E402
+import pfm  # noqa: E402
 
 N = 4            # quads per side
 SIZE = 4.0       # metres
@@ -284,8 +284,8 @@ def pixel_png(img, x, y):
 
 
 def pixel_pfm(img, x, y):
-    w, h, ch, v = img
-    o = ((h - 1 - y) * w + x) * ch
+    w, _, v = img
+    o = (y * w + x) * 3
     return tuple(v[o:o + 3])
 
 
@@ -340,8 +340,7 @@ def load(out, path, name):
     log = pathlib.Path(str(stem) + ".log").read_text(errors="replace")
     centre, dist = log_bounds(log)
     if PATHS[path]["linear"]:
-        w, h, ch, v = base.read_pfm(str(stem) + ".pfm")
-        return (w, h, ch, v), pixel_pfm, (dist, centre)
+        return pfm.read(str(stem) + ".pfm"), pixel_pfm, (dist, centre)
     img = read_png(str(stem) + ".png")
     return img, pixel_png, (dist, centre)
 

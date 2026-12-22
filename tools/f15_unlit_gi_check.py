@@ -29,6 +29,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import f15_unlit_lights_check as base  # noqa: E402
+import pfm  # noqa: E402
 
 RES = (1280, 720)
 FLOOR_Y, WALL_Z = -1.0, -2.5
@@ -109,7 +110,7 @@ def project(lo, hi, distance, size, point):
 
 
 def verify(out):
-    imgs = {k: base.read_pfm(out / f"{k}.pfm") for k in ("unlit", "emissive", "none", "none2")}
+    imgs = {k: pfm.read(out / f"{k}.pfm") for k in ("unlit", "emissive", "none", "none2")}
     lo, hi, d = rig_geometry((out / "none.log").read_text(errors="replace"))
     # wall patch 0.5 m above the floor line at x = 0, the floor panel's centre is the unlit-colour probe
     wx, wy = project(lo, hi, d, RES, (0.0, FLOOR_Y + 0.5, WALL_Z))
