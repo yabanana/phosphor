@@ -734,6 +734,23 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         if (coatOn)
             msCoat = bsdfMsPrepare(float3(0.04f), 1.0f, coat.roughness, max(dot(coat.normal, V), 1e-4f), BSDF_MS_LOSS_AVG(frame.dfgTable), BSDF_MS_LOST(frame.dfgTable));
     }
+    ThinSurface thinSurface;
+    thinSurface.albedo = baseColor.rgb;
+    thinSurface.metallic = metallic;
+    thinSurface.roughness = roughness;
+    thinSurface.spec = spec;
+    thinSurface.specExt = specExt;
+    thinSurface.thinOn = thinResolved;
+    thinSurface.thin = thin;
+    thinSurface.thinWalledGlass = transThin;
+    thinSurface.transmission = transFactor;
+    thinSurface.anisoOn = anisoActive;
+    thinSurface.aniso = aniso;
+    thinSurface.irid = irid;
+    thinSurface.sheenOn = sheenOn;
+    thinSurface.sheen = sheen;
+    thinSurface.coatOn = coatOn;
+    thinSurface.coat = coat;
     for (uint i = 0; i < frame.lightCount; ++i) {
         const device GPULight &light = lights[i];
         const float3 lightColor = float3(light.color[0], light.color[1], light.color[2]) * light.intensity;
@@ -787,35 +804,9 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
             }
             color += msValue * lightColor * attenuation * visibility;
         }
-        // F15.1 (ticket 13): a light BEHIND a thin-walled transmissive surface lights it through the transmitted lobe (delta lights only: the area
-        // emitters a refracted or straight ray hits belong to the transport, decision 09).  The visible face keeps the front-hemisphere terms below.
-        if (transThin && dot(N, L) < 0.0f) {
-            if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f)
-                color += sunDiskThinGlass(N, V, L, baseColor.rgb, metallic, transFactor, roughness, sunAngularRadius, spec) * lightColor * attenuation * visibility;
-            else
-                color += bsdfThinGlassTransmitted(spec, transFactor, metallic, baseColor.rgb, N, V, L, bsdfAlpha(roughness)) * lightColor * attenuation * visibility;
-            continue;
-        }
-        if (thinResolved) {
-            // F15.1 (ticket 16): lights on the back hemisphere light the visible face through the transmitted lobe (no N.L clamp to the front).
-            // F15.1 (ticket 19): a coat above the thin material attenuates the reflected lobes and the transmitted lobe alike by
-            // 1 - c F_c(|V.Nc|) and adds its own lobe (research/khr-materials.md section 12; the base sits under the coat).
-            float3 thinSum;
-            // F15.3 (ticket 16 closure): thin + ior/specular, iridescence, anisotropy or sheen takes the layered functions; a thin-only material keeps the
-            // statements below unchanged.
-            const bool thinLayered = specExt || sheenOn || anisoActive || bsdfIridActive(irid);
-            if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f) {
-                thinSum = thinLayered ? sunThinLayer(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable)
-                                      : sunThinDiffuse(N, V, L, baseColor.rgb, metallic, spec, thin) +
-                          sunDiskSpecularSpec(N, V, L, baseColor.rgb, metallic, roughness, sunAngularRadius, spec);
-                if (coatOn) thinSum = thinSum * coatAttenuation(coat, V) + sunDiskCoat(V, L, sunAngularRadius, coat);
-                color += thinSum * lightColor * attenuation * visibility;
-            } else {
-                thinSum = thinLayered ? thinLayerLight(N, V, L, baseColor.rgb, metallic, roughness, spec, thin, anisoActive, aniso, irid, sheenOn, sheen, frame.sheenTable)
-                                      : evaluateLightThin(N, V, L, float3(1.0f), baseColor.rgb, metallic, roughness, spec, thin);
-                if (coatOn) thinSum = thinSum * coatAttenuation(coat, V) + coatLobeLight(V, L, coat);
-                color += thinSum * lightColor * attenuation * visibility;
-            }
+        if (thinResolved || (transThin && dot(N, L) < 0.0f)) {
+            const bool sunDisk = physicalGI && isDirectional && i == shadowLight;
+            color += thinSurfaceLight(thinSurface, N, V, L, sunDisk ? sunAngularRadius : 0.0f, frame.sheenTable) * lightColor * attenuation * visibility;
             continue;
         }
         if (physicalGI && isDirectional && i == shadowLight && sunAngularRadius > 0.0f) {
@@ -896,6 +887,32 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
         envDiffuse = max(1.0f - bsdfMax3(envDielectric + bsdfMsEnv(bsdfMsPrepare(useSpec ? spec.f0 : float3(0.04f), useSpec ? spec.f90 : 1.0f, msBase.roughness, NdotV,
                                                                                  BSDF_MS_LOSS_AVG(frame.dfgTable), BSDF_MS_LOST(frame.dfgTable)))), 0.0f);
     const float envDiffuseBase = envDiffuse; // F15.3 closure (ticket 16): the diffuse weight before the coat / sheen / transmission scalings (thin env albedo)
+    // F15.1 (ticket 09): the coat term of the environment, (1 - c F_c) material + c F_c clamp(A_c + B_c, 0, 1) at the coat roughness.
+    float coatAtt = 1.0f;
+    float3 coatEnvironment = float3(0.0);
+    if (coatOn) {
+        const float coatNV = max(dot(coat.normal, V), 1e-4);
+        const float fc = bsdfCoatFresnel(abs(dot(coat.normal, V)));
+        coatAtt = coatAttenuation(coat, V);
+        envDiffuse *= coatAtt;
+        envSpecularWeight *= coatAtt;
+        const float3 coatDir = normalize(mix(reflect(-V, coat.normal), coat.normal, coat.roughness * coat.roughness));
+        coatEnvironment = (physicalGI ? environment : hemisphere(coatDir)) *
+                          (coat.factor * fc * bsdfCoatEnvAlbedo(coat.roughness, coatNV, frame.dfgTable));
+    }
+    // F15.1 (ticket 10): the sheen layer scales every indirect material term by 1 - max3(S) E(N.V, r) and adds its own environment
+    // term S E L(N): L(N) is the GI irradiance / pi (useGI), the declared environment (physicalGI) or the legacy hemisphere at N.
+    // The term travels with the diffuse ambient (the composite adds it when the resolve strips the external diffuse); the coat
+    // attenuates it like the material.
+    float sheenScale = 1.0f;
+    float3 sheenEnvironment = float3(0.0);
+    if (sheenOn) {
+        const float E = bsdfSheenE(sheen.roughness, NdotV, frame.sheenTable);
+        sheenScale = 1.0f - bsdfMax3(sheen.color) * E;
+        envDiffuse *= sheenScale;
+        envSpecularWeight *= sheenScale;
+        sheenEnvironment = (useGI ? indirectIrradiance / M_PI_F : (physicalGI ? environment : hemisphere(N))) * sheen.color * E;
+    }
     // F15.1 (ticket 13): the diffuse base of a transmissive material is mixed by 1 - t; the transmitted lobe takes (1 - E) t (1 - metallic) tint T
     // of the radiance along the refracted direction (declared: the environment, or the legacy hemisphere along the refraction of V through N,
     // with the volume absorption over the thickness hint, decision 09).  Added below where the resolve owns the ambient specular, i.e. where
@@ -911,35 +928,10 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
 #else
         const float3 absorption = volThickness > 0.0f ? bsdfVolumeAbsorption(volAttenuationColor, volAttenuationDistance, volThickness) : float3(1.0f);
 #endif
-        transWeight = bsdfTransmissionEnvWeight(transFactor, metallic, envDiffuse, baseColor.rgb, absorption);
+        transWeight = bsdfTransmissionEnvWeight(transFactor, metallic, envDiffuseBase, baseColor.rgb, absorption, coatAtt * sheenScale);
         const float3 refracted = refract(-V, N, 1.0f / max(lobeIor, 1.0f));
         if (lobeIor >= 1.0f && volThickness > 0.0f && dot(refracted, refracted) > 0.0f) transDirection = normalize(refracted);
         envDiffuse *= diffuseT;
-    }
-    // F15.1 (ticket 09): the coat term of the environment, (1 - c F_c) material + c F_c clamp(A_c + B_c, 0, 1) at the coat roughness.
-    float coatAtt = 1.0f;
-    float3 coatEnvironment = float3(0.0);
-    if (coatOn) {
-        const float coatNV = max(dot(coat.normal, V), 1e-4);
-        const float fc = bsdfCoatFresnel(abs(dot(coat.normal, V)));
-        coatAtt = 1.0f - coat.factor * fc;
-        envDiffuse *= coatAtt;
-        envSpecularWeight *= coatAtt;
-        const float3 coatDir = normalize(mix(reflect(-V, coat.normal), coat.normal, coat.roughness * coat.roughness));
-        coatEnvironment = (physicalGI ? environment : hemisphere(coatDir)) *
-                          (coat.factor * fc * bsdfCoatEnvAlbedo(coat.roughness, coatNV, frame.dfgTable));
-    }
-    // F15.1 (ticket 10): the sheen layer scales every indirect material term by 1 - max3(S) E(N.V, r) and adds its own environment
-    // term S E L(N): L(N) is the GI irradiance / pi (useGI), the declared environment (physicalGI) or the legacy hemisphere at N.
-    // The term travels with the diffuse ambient (the composite adds it when the resolve strips the external diffuse); the coat
-    // attenuates it like the material.
-    float3 sheenEnvironment = float3(0.0);
-    if (sheenOn) {
-        const float E = bsdfSheenE(sheen.roughness, NdotV, frame.sheenTable);
-        const float scale = 1.0f - bsdfMax3(sheen.color) * E;
-        envDiffuse *= scale;
-        envSpecularWeight *= scale;
-        sheenEnvironment = (useGI ? indirectIrradiance / M_PI_F : (physicalGI ? environment : hemisphere(N))) * sheen.color * E;
     }
     // F15 closure (--specular-ms): the environment form of the multiple-scattering lobe, F_ms (1 - E(N.V)) times the radiance L(N) (GI
     // irradiance / pi, the declared environment or the legacy hemisphere), under the sheen and the coat like the material; the coat adds its

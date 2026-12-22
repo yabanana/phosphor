@@ -146,12 +146,12 @@ inline float3 DI_FN(diBRDFLobe)(GPUDISurface surface, DISample s, float specular
         const float nl = saturate(dot(n, s.wi)), nv = max(dot(n, v), 1e-4f);
         const float3 incident = diIncident(s);
         float3 result = float3(0);
+        const float metallic = saturate(surface.metallic);
+        const float3 albedo = max(diVec(surface.albedo), 0.0f);
+        const BsdfDielectricSpec spec = bsdfSpecularParams(lobe.ior, lobe.specularFactor, lobe.specularColor);
         if (nl > 0 && dot(v + s.wi, v + s.wi) > 1e-20f) {
             const float3 h = normalize(v + s.wi);
             const float nh = saturate(dot(n, h)), vh = saturate(dot(v, h));
-            const float metallic = saturate(surface.metallic);
-            const float3 albedo = max(diVec(surface.albedo), 0.0f);
-            const BsdfDielectricSpec spec = bsdfSpecularParams(lobe.ior, lobe.specularFactor, lobe.specularColor);
             // F15.1 (ticket 11): the anisotropic D V of the guide's direction replaces the isotropic GGX.
             BsdfBaseLobes lobes;
             if ((kMaterialFeatures & MATERIAL_FEATURE_IRIDESCENCE) != 0u && lobe.irid) {
@@ -189,17 +189,22 @@ inline float3 DI_FN(diBRDFLobe)(GPUDISurface surface, DISample s, float specular
                 result += msValue;
             }
         }
-        // Ticket 16: a light behind the surface (N.L < 0) lights it through the transmitted lobe, weighted by 1 - F(V.H) and |N.L|.
-        if ((kMaterialFeatures & MATERIAL_FEATURE_SUBSURFACE) != 0u && lobe.thin) {
-            const float nls = dot(n, s.wi);
-            if (nls < 0 && dot(v + s.wi, v + s.wi) > 1e-20f)
-                result = bsdfThinTransmitted(lobe.thinParams, saturate(dot(v, normalize(v + s.wi))), saturate(surface.metallic)) * incident * (-nls);
-        }
-        // Ticket 13: a DELTA light behind a thin-walled transmissive surface lights it through the glTF thin BTDF (bsdfThinGlassTransmitted).
-        if ((kMaterialFeatures & MATERIAL_FEATURE_TRANSMISSION) != 0u && lobe.trans && lobe.transThin && s.delta && dot(n, s.wi) < 0) {
-            const BsdfDielectricSpec spec = bsdfSpecularParams(lobe.ior, lobe.specularFactor, lobe.specularColor);
-            result = bsdfThinGlassTransmitted(spec, lobe.transFactor, saturate(surface.metallic), max(diVec(surface.albedo), 0.0f), n, v, s.wi,
-                                              bsdfAlpha(surface.roughness)) * incident;
+        // A light behind the surface: the thin lobe under the dielectric and mixed by 1 - t, plus, for a delta light on a thin wall, the glass
+        // lobe; the sheen scales both (shadeSurface's composition).
+        const float nls = dot(n, s.wi);
+        if (nls < 0) { // result is still 0: the front block needs N.L > 0
+            if ((kMaterialFeatures & MATERIAL_FEATURE_SUBSURFACE) != 0u && lobe.thin && dot(v + s.wi, v + s.wi) > 1e-20f) {
+                const float vh = saturate(dot(v, normalize(v + s.wi)));
+                // The resolve's pick: a default dielectric keeps the thin-only expression.
+                float3 f = bsdfThinEnvIsDefault(spec, lobe.iridParams) ? bsdfThinTransmitted(lobe.thinParams, vh, metallic)
+                                                                       : bsdfThinTransmittedSpec(spec, lobe.iridParams, lobe.thinParams, vh, metallic);
+                if ((kMaterialFeatures & MATERIAL_FEATURE_TRANSMISSION) != 0u && lobe.trans) f *= 1.0f - lobe.transFactor;
+                result = f * incident * (-nls);
+            }
+            if ((kMaterialFeatures & MATERIAL_FEATURE_TRANSMISSION) != 0u && lobe.trans && lobe.transThin && s.delta)
+                result += bsdfThinGlassTransmitted(spec, lobe.transFactor, metallic, albedo, n, v, s.wi, bsdfAlpha(surface.roughness)) * incident;
+            if ((kMaterialFeatures & MATERIAL_FEATURE_SHEEN) != 0u && lobe.sheen)
+                result *= bsdfSheenScaleBack(lobe.sheenColor, lobe.sheenRoughness, nv, phosphor::SheenTable);
         }
         if ((kMaterialFeatures & MATERIAL_FEATURE_CLEARCOAT) != 0u && lobe.coat) {
             float3 nc = lobe.coatNormal;

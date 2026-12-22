@@ -370,8 +370,9 @@ inline GPUSpecularSample reflectionRefractSample(GPUDISurface s,float2 u,Reflect
     if(thin){const float3 mirror=2.0f*vh*h-v;const float mN=dot(mirror,n);if(!(mN>0))return out;wk=phosphor::transmissionG1(mN,dot(mirror,h),alpha);direction=mirror-2.0f*mN*n;}
     else{const float ratio=1.0f/lobe.transIor;const TransmissionFresnel fr=phosphor::transmissionFresnel(vh,lobe.transIor);
         direction=-ratio*v+(ratio*vh-fr.cosT)*h;const float dN=dot(direction,n);if(fr.tir||!(dN<0))return out;wk=phosphor::transmissionG1(dN,dot(direction,h),alpha);}
-    // The Fresnel layer of the glTF composition keeps (1 - max F) of the base (diffuse mixed with the tinted BTDF) for the transmitted lobe.
-    const float layer=1.0f-bsdfMax3(bsdfSpecFresnel(lobe.spec,saturate(vh)));
+    // The Fresnel layer of the glTF composition keeps (1 - max F) of the base (diffuse mixed with the tinted BTDF) for the transmitted lobe,
+    // under what the coat and the sheen let through.
+    const float layer=(1.0f-bsdfMax3(bsdfSpecFresnel(lobe.spec,saturate(vh))))*bsdfAboveBase(lobe.coatFactor,lobe.coatNormal,v,lobe.sheenScale);
     float3 weight=(layer*lobe.transFactor*(1.0f-saturate(s.metallic))*wk/max(1.0f-lobe.pReflect,1e-4f))*max(diVec(s.albedo),0.0f);
     bool numericError=false;
     if(!all(isfinite(weight))||!all(isfinite(direction))||dot(direction,direction)<=0){out.flags|=SPECULAR_SAMPLE_ERROR;return out;}

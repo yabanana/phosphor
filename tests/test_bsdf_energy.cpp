@@ -53,21 +53,46 @@ template <class F> Sides integrate(F f) {
     return {hemisphere(0), hemisphere(-1)};
 }
 
-// The function shadeSurface picks for one delta light on a thin-walled material: t = transmission, w = thin subsurface weight.
-Sides resolve(float t, float w, float ior = 1.5f) {
-    const BsdfDielectricSpec spec = bsdfSpecularParams(ior, 1.0f, kWhite);
-    const BsdfThin thin{w, kWhite};
-    return integrate([&](float3 L) {
-        if (t > 0 && L.z < 0) return bsdfThinGlassTransmitted(spec, t, 0, kWhite, kN, kV, L, bsdfAlpha(kRoughness));
-        if (w > 0 && ior != 1.5f)
-            return thinLayerLight(kN, kV, L, kWhite, 0, kRoughness, spec, thin, false, BsdfAniso{}, bsdfIridNone(), false, SheenParams{}, nullptr);
-        if (w > 0) return evaluateLightThin(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, thin);
-        return evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, spec, bsdfIridNone(), 1 - t);
-    });
+// A thin-walled material: transmission t, thin subsurface weight w, the dielectric of ior / specular, a film, a sheen, a coat.
+struct Material {
+    float t = 0, w = 0, ior = 1.5f, specular = 1.0f, film = 0.0f, sheen = 0.0f, coat = 0.0f;
+};
+constexpr float kCoatRoughness = 0.3f;
+const float3 kNc(0.28f, 0.0f, 0.96f); // the coat normal differs from the base normal
+
+BsdfDielectricSpec specOf(const Material& m) { return bsdfSpecularParams(m.ior, m.specular, kWhite); }
+BsdfIrid iridOf(const Material& m) {
+    BsdfIrid irid = bsdfIridNone();
+    irid.thickness = m.film;
+    irid.strength = m.film > 0 ? 1.0f : 0.0f;
+    return irid;
+}
+constexpr float kSheenRoughness = 0.5f;
+
+// One light through the resolve: thinSurfaceLight, and for an opaque front (w 0) the material under the sheen and the coat.
+float3 resolveAt(const Material& m, float3 L, float sunRadius = 0.0f) {
+    ThinSurface s{};
+    s.albedo = kWhite;
+    s.roughness = kRoughness;
+    s.spec = specOf(m);
+    s.specExt = m.ior != 1.5f || m.specular != 1.0f;
+    s.thinOn = m.w > 0;
+    s.thin = {m.w, kWhite};
+    s.thinWalledGlass = m.t > 0;
+    s.transmission = m.t;
+    s.irid = iridOf(m);
+    s.sheenOn = m.sheen > 0;
+    s.sheen = {float3(m.sheen), kSheenRoughness};
+    s.coatOn = m.coat > 0;
+    s.coat = {m.coat, kCoatRoughness, kNc};
+    if (s.thinOn || (s.thinWalledGlass && L.z < 0)) return thinSurfaceLight(s, kN, kV, L, sunRadius, SheenTable);
+    float3 front = evaluateLightSpec(kN, kV, L, kWhite, kWhite, 0, kRoughness, s.spec, s.irid, 1 - m.t);
+    if (s.sheenOn) front = sheenLayerLight(front, kN, kV, L, s.sheen, SheenTable);
+    return front * coatAttenuation(s.coat, kV) + coatLobeLight(kV, L, s.coat);
 }
 
 // The same light and material through ReSTIR DI.
-Sides di(float t, float w, float ior = 1.5f) {
+float3 diAt(const Material& m, float3 L) {
     GPUDISurface surface{};
     surface.valid = 1;
     surface.shadingNormal[2] = 1;
@@ -77,58 +102,106 @@ Sides di(float t, float w, float ior = 1.5f) {
     surface.albedo[0] = surface.albedo[1] = surface.albedo[2] = 1;
     DILobe lobe{};
     lobe.extended = true;
-    lobe.ior = ior;
-    lobe.specularFactor = 1;
+    lobe.ior = m.ior;
+    lobe.specularFactor = m.specular;
     lobe.specularColor = kWhite;
-    lobe.thin = w > 0;
-    lobe.thinParams = {w, kWhite};
-    lobe.trans = lobe.transThin = t > 0;
-    lobe.transFactor = t;
+    lobe.thin = m.w > 0;
+    lobe.thinParams = {m.w, kWhite};
+    lobe.trans = lobe.transThin = m.t > 0;
+    lobe.transFactor = m.t;
+    lobe.irid = m.film > 0;
+    lobe.iridParams = iridOf(m);
+    lobe.sheen = m.sheen > 0;
+    lobe.sheenColor = float3(m.sheen);
+    lobe.sheenRoughness = kSheenRoughness;
+    lobe.coat = m.coat > 0;
+    lobe.coatFactor = m.coat;
+    lobe.coatRoughness = kCoatRoughness;
+    lobe.coatNormal = kNc;
     DISample light{};
+    light.wi = L;
     light.radiance = kWhite;
     light.geometry = 1;
     light.delta = light.valid = true;
-    return integrate([&](float3 L) {
-        light.wi = L;
-        return diBRDFLobe_lobe(surface, light, 1.0f, lobe);
-    });
+    return diBRDFLobe_lobe(surface, light, 1.0f, lobe);
 }
 
 } // namespace
 
 TEST_CASE("RF 06 energy table: reflected plus transmitted energy of the resolve lobes") {
-    // Rows marked D are present defects, pinned as they are until ticket 28.
     const struct {
         float t, w;
         double total;
+        float sheen = 0;
     } rows[] = {
         {0, 0, 0.9981},   {0, 0.5f, 0.9447},    {0, 1, 0.8914},
-        {0.5f, 0, 0.9414}, {0.5f, 0.5f, 0.9414}, // D
-        {0.5f, 1, 0.4623},                       // D
-        {1, 0, 0.8848},   {1, 0.5f, 1.3640},     // D
-        {1, 1, 0.8848},
+        {0.5f, 0, 0.9414}, {0.5f, 0.5f, 0.9148}, {0.5f, 1, 0.8881},
+        {1, 0, 0.8848},    {1, 0.5f, 0.8848},    {1, 1, 0.8848},
+        {1, 0, 0.3539, 1},
     };
     for (const auto& row : rows) {
         CAPTURE(row.t);
         CAPTURE(row.w);
-        CHECK(std::abs(resolve(row.t, row.w).total() - row.total) <= 0.001);
+        CAPTURE(row.sheen);
+        const Material m{row.t, row.w, 1.5f, 1.0f, 0.0f, row.sheen};
+        CHECK(std::abs(integrate([&](float3 L) { return resolveAt(m, L); }).total() - row.total) <= 0.001);
+    }
+}
+
+TEST_CASE("RF 28 layers above transmission: coated or sheened clear glass in a uniform environment returns at most 1") {
+    for (int i = 0; i < 100; ++i) {
+        const float nv = (i + 0.5f) / 100.0f;
+        CAPTURE(nv);
+        const float3 v(std::sqrt(1 - nv * nv), 0, nv);
+        const float E = bsdfEnvSpecular(float3(0.04f), 0.0f, nv, DfgTable).x;
+        const auto transmitted = [&](float coatFactor, float sheenScale) {
+            return bsdfTransmissionEnvWeight(1, 0, 1 - E, kWhite, kWhite, bsdfAboveBase(coatFactor, kN, v, sheenScale)).x;
+        };
+        const float coat = bsdfCoatFresnel(nv);
+        CHECK((1 - coat) * E + coat * bsdfCoatEnvAlbedo(0.0f, nv, DfgTable) + transmitted(1, 1) <= 1.001f);
+        const float sheen = bsdfSheenE(kSheenRoughness, nv, SheenTable);
+        const float sheenScale = bsdfSheenScaleView(kWhite, kSheenRoughness, nv, SheenTable);
+        CHECK(sheenScale * E + sheen + transmitted(0, sheenScale) <= 1.001f);
     }
 }
 
 TEST_CASE("RF 06 di equals resolve: ReSTIR DI and the resolve on the same light and material") {
-    // D: DI also scales the thin material's front diffuse by 1 - t; pinned until ticket 28.
-    for (float t : {0.0f, 0.5f, 1.0f})
-        for (float w : {0.0f, 0.5f, 1.0f}) {
-            CAPTURE(t);
-            CAPTURE(w);
-            const Sides a = di(t, w), b = resolve(t, w);
-            const double front = t > 0 && w == 0.5f ? (t == 1 ? 0.0398 : 0.2794) : b.front; // D
-            CHECK(std::abs(a.front - front) <= 0.001);
-            CHECK(std::abs(a.back - b.back) <= 0.001);
+    const Material lobes[] = {{}, {0, 0, 2.4f}, {0, 0, 1.5f, 0.0f}, {0, 0, 1.5f, 1.0f, 400.0f}, {0, 0, 1.5f, 1.0f, 0.0f, 1.0f},
+                              {0, 0, 1.5f, 1.0f, 0.0f, 0.0f, 0.8f}, {0, 0, 1.5f, 1.0f, 0.0f, 1.0f, 0.8f}};
+    for (Material m : lobes)
+        for (float t : {0.0f, 0.5f, 1.0f})
+            for (float w : {0.0f, 0.5f, 1.0f}) {
+                m.t = t;
+                m.w = w;
+                CAPTURE(m.ior);
+                CAPTURE(m.specular);
+                CAPTURE(m.film);
+                CAPTURE(m.sheen);
+                CAPTURE(m.coat);
+                CAPTURE(t);
+                CAPTURE(w);
+                float worst = 0;
+                for (int i = 0; i < 40; ++i)
+                    for (int j = 0; j < 40; ++j) {
+                        const float mu = -1.0f + (i + 0.5f) / 20.0f, phi = float(2 * M_PI) * (j + 0.5f) / 40.0f;
+                        const float s = std::sqrt(1 - mu * mu);
+                        const float3 L(s * std::cos(phi), s * std::sin(phi), mu);
+                        const float3 d = diAt(m, L) - resolveAt(m, L);
+                        worst = std::max({worst, std::abs(d.x), std::abs(d.y), std::abs(d.z)});
+                    }
+                CHECK(worst <= 1e-5f);
+            }
+}
+
+TEST_CASE("RF 28 sun disk: at a vanishing radius a thin material gets the delta light") {
+    for (float sheen : {0.0f, 1.0f}) {
+        const Material m{0.5f, 1.0f, 1.5f, 1.0f, 0.0f, sheen, 0.8f};
+        CAPTURE(sheen);
+        for (float z : {0.8f, 0.3f, -0.3f, -0.8f}) {
+            CAPTURE(z);
+            const float3 L(0.0f, std::sqrt(1 - z * z), z);
+            const float3 d = resolveAt(m, L, 1e-4f) - resolveAt(m, L);
+            CHECK(std::max({std::abs(d.x), std::abs(d.y), std::abs(d.z)}) <= 1e-5f);
         }
-    // D: DI transmits without the dielectric of an extended material, reflecting plus transmitting more than 1 (ticket 28).
-    const Sides a = di(0, 1, 2.4f), b = resolve(0, 1, 2.4f);
-    CHECK(std::abs(a.front - b.front) <= 0.001);
-    CHECK(std::abs(a.back - 0.8516) <= 0.001);
-    CHECK(std::abs(b.back - 0.7367) <= 0.001);
+    }
 }
