@@ -39,7 +39,6 @@ inline bool stream(GPUDIReservoir& r, const GPUDIReservoir& sample, double weigh
         r.u = sample.u;
         r.v = sample.v;
         r.target = sample.target;
-        r.age = sample.age;
         r.valid = 1;
     }
     r.weightSum = float(total);
@@ -65,7 +64,7 @@ inline bool finalize(GPUDIReservoir& r) {
 inline bool reusable(const GPUDIReservoir& source, const GPUDIParams& p,
                      const GPUSampledLight& light) {
     const bool zero=(source.pad[1]&DI_PROPOSAL_VALID) && !source.valid && source.weightSum==0 && source.normalization==0 && std::isfinite(source.target);
-    return (zero || source.valid) && source.pad[0] == 0 && source.M > 0 && source.age < p.maxHistoryAge &&
+    return (zero || source.valid) && source.pad[0] == 0 && source.M > 0 &&
            source.viewID == p.viewID && source.historyEpoch == p.historyEpoch &&
            source.lightRevision == p.lightRevision && (zero || (source.lightID == light.id &&
            source.lightGeneration == light.generation && source.target > 0 &&
@@ -75,25 +74,17 @@ inline bool reusable(const GPUDIReservoir& source, const GPUDIParams& p,
 }
 
 inline bool merge(GPUDIReservoir& destination, GPUDIReservoir source,
-                  float currentTarget, u32 maxM, double random, bool advanceAge = true) {
-    // Age bounds the complete reused history chain, not the randomly selected
-    // endpoint. Selection-dependent expiry conditions the estimator on its weights.
-    const u32 sourceAge = source.age + u32(advanceAge && source.age != std::numeric_limits<u32>::max());
-    const u32 mergedAge = std::max(destination.age, sourceAge);
+                  float currentTarget, u32 maxM, double random) {
     if((source.pad[1]&DI_PROPOSAL_VALID) && !source.valid && source.pad[0]==0 && source.M &&
        source.weightSum==0 && source.normalization==0 && std::isfinite(source.target)) {
-        const bool accepted = stream(destination,source,0,std::min(source.M,maxM),random);
-        if (accepted) destination.age = mergedAge; // Zero proposals also carry history.
-        return accepted;
+        return stream(destination,source,0,std::min(source.M,maxM),random);
     }
     if (!source.valid || !std::isfinite(currentTarget) || currentTarget <= 0 ||
         !std::isfinite(source.normalization) || source.normalization <= 0)
         return false;
     const u32 m = std::min(source.M, maxM);
     source.target = currentTarget;
-    const bool accepted = stream(destination, source, double(currentTarget) * source.normalization * m, m, random);
-    if (accepted) destination.age = mergedAge; // Also when the fresh sample wins.
-    return accepted;
+    return stream(destination, source, double(currentTarget) * source.normalization * m, m, random);
 }
 
 inline bool compatible(const GPUDISurface& a, const GPUDISurface& b,
