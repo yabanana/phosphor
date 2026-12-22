@@ -128,6 +128,11 @@ void buildQueueSyncs(const RenderGraph& graph, CompiledGraph& compiled);
 /// encoderOfPosition; call after buildQueueSyncs, before buildBarrierPlan.
 void splitEncodersAtQueueSyncs(CompiledGraph& compiled);
 
+/// True when `position` opens the first encoder of its queue in the frame.  The executor puts a queue barrier with
+/// every stage on both sides there: the frame starts after all earlier work of that queue, whatever an earlier
+/// graph or frame left in the same memory.  The barrier is constant and not part of compiled.barriers.
+[[nodiscard]] bool firstOnQueue(const CompiledGraph& compiled, u32 position);
+
 /// "vertex|fragment", "none" for 0.
 [[nodiscard]] std::string stagesName(Stages stages);
 

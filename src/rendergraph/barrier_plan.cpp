@@ -343,6 +343,11 @@ void buildQueueSyncs(const RenderGraph& graph, CompiledGraph& compiled) {
     });
 }
 
+bool firstOnQueue(const CompiledGraph& compiled, u32 position) {
+    const Queue queue = compiled.encoders[compiled.encoderOfPosition[position]].queue;
+    return std::ranges::find(compiled.encoders, queue, &EncoderPlan::queue)->firstPosition == position;
+}
+
 std::string stagesName(Stages stages) {
     static const struct {
         Stages bit;

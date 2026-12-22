@@ -595,6 +595,28 @@ TEST_CASE("barriers: compute encoders are split at queue sync points (full compi
     CHECK(c.barriers.empty());
 }
 
+TEST_CASE("rf.40.first_on_queue") {
+    RenderGraph g;
+    BufferRef x = g.importBuffer("x", bufDesc(), ImportOutput | ImportPerFrame);
+    BufferRef y = g.importBuffer("y", bufDesc(), ImportOutput | ImportPerFrame);
+    g.addPass("produce", PassType::Compute,
+              [&](PassBuilder& b) { x = b.write(x, Usage::ShaderWrite, StageDispatch); }, {});
+    g.addPass("async", PassType::Compute, Queue::AsyncCompute, [&](PassBuilder& b) {
+        b.read(x, Usage::ShaderRead, StageDispatch);
+        y = b.write(y, Usage::ShaderWrite, StageDispatch);
+    }, {});
+    g.addPass("consume", PassType::Compute, [&](PassBuilder& b) {
+        b.read(y, Usage::ShaderRead, StageDispatch);
+        b.setSideEffect();
+    }, {});
+    const CompiledGraph c = compile(g);
+    REQUIRE(c.ok);
+    REQUIRE(c.order.size() == 3);
+    CHECK(firstOnQueue(c, 0));
+    CHECK(firstOnQueue(c, 1));
+    CHECK_FALSE(firstOnQueue(c, 2));
+}
+
 TEST_CASE("barriers: splitEncodersAtQueueSyncs cuts before waits and after signals only") {
     CompiledGraph c;
     c.order = {0, 1, 2, 3, 4};

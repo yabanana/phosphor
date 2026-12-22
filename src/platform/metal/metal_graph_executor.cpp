@@ -3,6 +3,7 @@
 #include "platform/metal/metal_graph_executor.h"
 #include "platform/metal/gpu_memory.h"
 #include "platform/metal/gpu_timestamps.h"
+#include "rendergraph/barrier_plan.h"
 #include "rendergraph/timing_plan.h"
 #include "rendergraph/pass_context.h"
 #include "core/log.h"
@@ -466,6 +467,12 @@ void MetalGraphExecutor::bindAccelerationStructure(rg::AccelerationStructureRef 
 }
 
 void MetalGraphExecutor::encodeBarriers(MTL4::CommandEncoder* encoder, u32 position) const {
+    // Before the early return: the frame barrier does not depend on the planned ones.
+    if (rg::firstOnQueue(compiled_, position)) {
+        const MTL::Stages all = toMetalStages(rg::StageExternal);
+        encoder->barrierAfterQueueStages(all, all,
+                                         MTL4::VisibilityOptionDevice | MTL4::VisibilityOptionResourceAlias);
+    }
     const u32 index = barrierIndex_[position];
     if (index == kNone) return;
     for (const rg::Barrier& b : compiled_.barriers[index].barriers) {

@@ -104,6 +104,12 @@ inline std::vector<Hazard> findHazards(std::span<const FrameGraph> frames, std::
             }
         }
     }
+    // The frame barrier: a frame starts after all earlier work of its queue has completed.
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        for (size_t j = i + 1; j < nodes.size(); ++j) {
+            if (nodes[i].frame < nodes[j].frame) reach[i].set(j);
+        }
+    }
     // Every edge goes forward in node order: one backward sweep closes the relation.
     for (size_t i = nodes.size(); i-- > 0;) {
         for (size_t j = i + 1; j < nodes.size(); ++j) {
