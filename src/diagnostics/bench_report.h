@@ -281,6 +281,7 @@ struct MemoryCategoryReport {
 struct MemoryReport {
     std::array<MemoryCategoryReport, MEMORY_CATEGORY_COUNT> categories{};
 };
+// A float written as null was computed and is not finite.
 constexpr u32 BENCH_REPORT_SCHEMA_VERSION = 13; // 13: F16 `transparency`, `particles`, `decals` objects and `memory` (12: F15 `materials` support report v2: base / features / encodings; 11 had one mixed list)
 
 struct BenchReport {
