@@ -90,7 +90,6 @@ TEST_CASE("barriers: default rules") {
     CHECK(r.unsupportedAfter == StageTile);
     CHECK(r.afterPromoteTo == StageFragment);
     CHECK(r.rasterForbiddenEncoderAfter == (StageFragment | StageTile));
-    CHECK(r.computeEncoderStages == (StageDispatch | StageBlit | StageAccelerationStructure));
 }
 
 TEST_CASE("barriers: compute to compute in one encoder is an encoder-scope barrier") {
@@ -540,7 +539,7 @@ TEST_CASE("barriers: tile stages are promoted (accepted by Metal but ineffective
     CHECK(b.beforeStages == kGeometry);     // Tile -> Vertex|Object|Mesh
 }
 
-TEST_CASE("barriers: encoder-scope barrier with raster stages inside a compute encoder is an error") {
+TEST_CASE("barriers: raster stages in a compute pass are refused at declaration") {
     RenderGraph g;
     BufferRef buf;
     g.addPass("a", PassType::Compute, [&](PassBuilder& b) {
@@ -550,10 +549,10 @@ TEST_CASE("barriers: encoder-scope barrier with raster stages inside a compute e
         b.read(buf, Usage::ShaderRead, StageFragment); // nonsensical for a compute pass
         b.setSideEffect();
     }, {});
-    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 1}});
+    const CompiledGraph c = compileOrder(g);
     CHECK_FALSE(c.ok);
     REQUIRE_FALSE(c.errors.empty());
-    CHECK(c.errors.back().find("compute encoder") != std::string::npos);
+    CHECK(c.errors.back().find("fragment") != std::string::npos);
 }
 
 TEST_CASE("barriers: compute encoders are split at queue sync points (full compile)") {

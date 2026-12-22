@@ -47,13 +47,12 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
     std::vector<u32> classes(resources.size(), 0);
     for (u32 p = 0; p < passes.size(); ++p) {
         if (p < compiled.culled.size() && compiled.culled[p]) continue;
-        const u32 fallback = passes[p].type == PassType::Raster ? 1u : 2u;
         auto add = [&](const Access& a) {
             if (a.resource >= classes.size()) return;
             u32 k = 0;
             if (a.stages & StageRaster) k |= 1u;
             if (a.stages & (StageDispatch | StageBlit | StageAccelerationStructure)) k |= 2u;
-            classes[a.resource] |= k ? k : fallback;
+            classes[a.resource] |= k ? k : 2u; // machine learning alone
         };
         for (const Access& a : passes[p].reads)  add(a);
         for (const Access& a : passes[p].writes) add(a);

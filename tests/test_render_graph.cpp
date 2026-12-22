@@ -704,3 +704,36 @@ TEST_CASE("external framework passes reject async or chunked execution") {
         nullptr);
     CHECK_FALSE(compile(b).ok);
 }
+
+TEST_CASE("rf.41.stage_refused: a pass declares stages its encoder runs") {
+    const auto read = [](PassType type, Stages stages) {
+        RenderGraph g;
+        const BufferRef data = g.importBuffer("data", kBuf, ImportContentsDefined);
+        g.addPass("kernel", type, [&](PassBuilder& p) { p.read(data, Usage::ShaderRead, stages); }, nullptr);
+        return g.errors();
+    };
+    for (const Stages stages : {Stages(StageNone), Stages(StageFragment), StageDispatch | StageVertex}) {
+        for (const PassType type : {PassType::Compute, PassType::Blit}) {
+            CHECK(errorMentions(read(type, stages), "pass 'kernel': 'data'"));
+        }
+    }
+    CHECK(read(PassType::Compute, StageDispatch | StageBlit | StageAccelerationStructure).empty());
+    CHECK(errorMentions(read(PassType::Raster, StageDispatch), "pass 'kernel': 'data'"));
+    CHECK(read(PassType::Raster, StageRaster).empty());
+    CHECK(errorMentions(read(PassType::External, StageTile), "pass 'kernel': 'data'"));
+    CHECK(read(PassType::External, StageExternal).empty());
+
+    RenderGraph writes;
+    addCompute(writes, "kernel", [&](PassBuilder& p) {
+        p.write(p.createBuffer("data", kBuf), Usage::ShaderWrite, StageNone);
+    });
+    CHECK(errorMentions(writes.errors(), "pass 'kernel': 'data'"));
+
+    // Attachments are no exception.
+    RenderGraph attachments;
+    attachments.addPass("draw", PassType::Raster, [&](PassBuilder& p) {
+        const TextureRef color = p.write(p.createTexture("color", colorDesc()), Usage::ColorAttachment, StageNone);
+        p.readColor(color, 0, StageNone);
+    }, nullptr);
+    CHECK(errorMentions(attachments.errors(), "pass 'draw': 'color'"));
+}

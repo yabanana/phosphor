@@ -314,19 +314,22 @@ namespace {
 struct Interval {
     u32 first = 0, last = 0; // pass positions, inclusive
     u64 size = 4096;
-    bool raster = false;     // accessed with StageFragment instead of StageDispatch
+    bool raster = false;     // its first and last passes are raster passes (accesses at StageFragment)
 };
 
-// One compute pass per position; resource i is written in pass first and read
+// One pass per position; resource i is written in pass first and read
 // in pass last (write-only when first == last).
 std::vector<BufferRef> buildIntervals(RenderGraph& g, const std::vector<Interval>& iv) {
     u32 passes = 1;
     for (const Interval& i : iv) passes = std::max(passes, i.last + 1);
     std::vector<BufferRef> refs(iv.size());
     for (u32 p = 0; p < passes; ++p) {
-        g.addPass("p", PassType::Compute, [&](PassBuilder& b) {
+        const bool raster = std::any_of(iv.begin(), iv.end(), [p](const Interval& i) {
+            return i.raster && (i.first == p || i.last == p);
+        });
+        const Stages st = raster ? StageFragment : StageDispatch;
+        g.addPass("p", raster ? PassType::Raster : PassType::Compute, [&](PassBuilder& b) {
             for (u32 i = 0; i < iv.size(); ++i) {
-                const Stages st = iv[i].raster ? StageFragment : StageDispatch;
                 if (iv[i].last == p && iv[i].first != p) b.read(refs[i], Usage::ShaderRead, st);
                 if (iv[i].first == p) refs[i] = b.write(b.createBuffer("r", {iv[i].size}), Usage::ShaderWrite, st);
             }
