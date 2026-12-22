@@ -1,6 +1,6 @@
 # Refactoring generale · mappa e punto di ripresa
 
-**Mandato.** Review completa e piano di refactoring del motore. Solo analisi e documentazione: nessuna modifica a motore, shader, test, configurazioni o regole; nessun rendering, benchmark o processo GPU. **L'implementazione richiede una nuova autorizzazione del proprietario.**
+**Mandato.** Review completa e piano di refactoring del motore. Solo analisi e documentazione: nessuna modifica a motore, shader, test, configurazioni o regole; nessun rendering, benchmark o processo GPU. **Dal 2026-12-22 è autorizzato il solo passo 1 (ticket 01, 04, 05, 06, 07) sul ramo `refactor/general`.** Ogni passo successivo richiede una conferma.
 
 **Stato.** Consegnato il 2026-12-22. 106 ticket, tutti `draft`. Decisioni del nucleo prese lo stesso giorno: base `main` a `635f0134`, F17 in pausa, nucleo di 25 ticket, 5 declinati. Nessuna conferma sul dispositivo.
 
@@ -19,6 +19,7 @@
 | [09-parita](09-parita.md) | come si dimostra che nulla è cambiato |
 | [10-contraddittorio](10-contraddittorio.md) | che cosa hanno contestato i revisori e l'esito |
 | [11-riduzione](11-riduzione.md) | dove stanno le righe, obiettivo realistico, sequenza |
+| [12-standard](12-standard.md) | che cosa significa pulito, API, passata per modulo |
 | [decisions](decisions.md) · [index](index.md) | decisioni aperte · elenco generato dei ticket |
 | [review/](review/) · [proofs/](proofs/) · [tickets/](tickets/) | rapporti per area · prove eseguibili · interventi |
 

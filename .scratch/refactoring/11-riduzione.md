@@ -1,6 +1,6 @@
 # Programma di riduzione del codice
 
-Richiesta del proprietario (2026-12-22): programmare la semplificazione e arrivare a circa un quarto delle righe. Questo documento dice che cosa è raggiungibile, in quale ordine e che cosa manca per deciderlo. Non autorizza a implementare.
+Richiesta del proprietario (2026-12-22): programmare la semplificazione e arrivare a circa un quarto delle righe. Lo stesso giorno ha chiesto un refactoring profondo ([standard](12-standard.md)) e autorizzato il primo passo: i ticket 01, 04, 05, 06 e 07 sul ramo `refactor/general`, con commit locali e GPU solo per 07. Il resto aspetta la sua conferma.
 
 ## Dove stanno le righe
 
@@ -44,11 +44,13 @@ Le prime quattro voci portano il totale a circa 322.000. Con le ultime due si ar
    - Struttura: [73a](tickets/73a-transparency-pipeline-selection.md) [75](tickets/75-scenario-catalogue.md) [75b](tickets/75b-transparency-bench-specification.md) [83](tickets/83-lit-transparency-fragments.md) [86](tickets/86-particle-kernels.md) [88](tickets/88-linked-test-oracles.md) [70](tickets/70-graph-key.md) [71](tickets/71-benchmark-recorder.md) [72](tickets/72-self-checks-and-captures.md) [76](tickets/76-option-table.md) [77](tickets/77-options-out-of-core.md) [78](tickets/78-material-record-composition.md) [79](tickets/79-hold-policy-module.md) [81](tickets/81-alpha-coverage-rule.md) [82](tickets/82-lobe-composition.md) [84](tickets/84-denoiser-shared-math.md) [85](tickets/85-renderer-frame-inputs.md) [74](tickets/74-frame-renderer-split.md) [74a](tickets/74a-view-history.md) [85a](tickets/85a-subsurface-module.md)
    - Prerequisiti dal resto del secondo giro: [02](tickets/02-source-text-test-support.md) [03](tickets/03-scenario-contract-freeze.md) [15](tickets/15-option-implications.md) [22](tickets/22-receiver-own-uv-transform.md) [24a](tickets/24a-gi-reservoir-age.md) [28a](tickets/28a-layer-uv-rotation.md) [30](tickets/30-ecs-contracts.md) [33](tickets/33-requested-outputs-exist.md) [34](tickets/34-memory-and-pipeline-guards.md) [95b](tickets/95b-static-shadow-cache-decision.md)
    - [74](tickets/74-frame-renderer-split.md) va riscritto, perché presuppone il ticket declinato 44.
-4. **Prova pilota su strumenti e test**: una sola famiglia, le decal di F16. Si sostituiscono copie di lettori, confronti e lanci con moduli comuni e casi in tabella. Si accetta solo se ogni mutante scoperto prima resta scoperto dopo. Il rapporto fra righe prima e dopo sostituisce i due obiettivi non dimostrati.
-5. **Consolidamento** del resto di strumenti e test, se la prova pilota regge (D27).
-6. **Ripresa di F17** sulla nuova base.
+4. **API**: [90](tickets/90-transform-local-matrix.md) [90a](tickets/90a-migrate-transform-trs.md) [90b](tickets/90b-remove-transform-trs.md) [91](tickets/91-scene-construction-api.md) [92](tickets/92-engine-step.md) [93](tickets/93-extension-and-diagnosis-guide.md), promossi dal catalogo e dal secondo giro.
+5. **Passata per modulo** secondo lo [standard](12-standard.md).
+6. **Prova pilota su strumenti e test**: una sola famiglia, le decal di F16. Si sostituiscono copie di lettori, confronti e lanci con moduli comuni e casi in tabella. Si accetta solo se ogni mutante scoperto prima resta scoperto dopo. Il rapporto fra righe prima e dopo sostituisce i due obiettivi non dimostrati.
+7. **Consolidamento** del resto di strumenti e test, se la prova pilota regge (D27).
+8. **Ripresa di F17** sulla nuova base.
 
-La pulizia di `legacy/` ed esperimenti e i passi 4 e 5 non hanno ancora ticket: si scrivono dopo D26 e D27.
+La pulizia di `legacy/` ed esperimenti e i passi 5, 6 e 7 non hanno ancora ticket: si scrivono dopo D26 e D27.
 
 ## Regole
 

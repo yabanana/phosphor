@@ -5,7 +5,7 @@ Nessuna riscrittura. La struttura portabile, il render graph, l'ECS e la memoria
 ## Cinque principi applicati al codice esistente
 
 1. **Un dato per frame non nasce in una funzione in cache.** `declare` descrive solo struttura; `prepare` produce i dati. Elimina la classe di errori di L01-01.
-2. **Si acquisisce prima di mutare.** Senza drawable il frame non è mai cominciato, quindi non c'è nulla da recuperare.
+2. **Un frame perso non perde dati.** L'ordine attuale resta (D06 rifiutata): il taglio di camera diventa persistente e i recuperi esistenti restano.
 3. **Una regola, un posto.** Composizione dei lobi, copertura alpha, record del materiale, elenco delle opzioni, elenco delle pipeline per proprietario.
 4. **La storia dipende da ciò che il segnale osserva.** Un cambio invalida solo se altera quel segnale. Il peso temporale è la lunghezza salvata.
 5. **La prova osserva il prodotto dall'esterno**, quando può farlo senza provare un codice diverso. I controlli negativi della trasparenza restano nelle pipeline di prodotto proprio per questo.
@@ -44,8 +44,8 @@ Il diagramma mostra i proprietari logici. Il piano ne estrae quattro: `ViewHisto
 Sequenza del frame:
 
 ```
-eventi → pipeline → acquisizione (se manca: ritorno senza effetti)
-→ scena: avanza e sincronizza → storia: inizio vista
+eventi → pipeline → scena: avanza e sincronizza
+→ acquisizione (se manca: recupero) → storia: inizio vista
 → renderer: prepare (dati) → declare solo se la chiave cambia (struttura)
 → esecuzione → invio → storia: pubblica
 → osservatori
@@ -77,7 +77,7 @@ A è l'intervento minimo. B toglie l'ipotesi più costosa. In grassetto la scelt
 
 ## Interfacce per chi usa il motore
 
-**Creare un oggetto** (catalogo: 91). Oggi il toro di esempio richiede 32 righe e quattro regole implicite.
+**Creare un oggetto** ([91](tickets/91-scene-construction-api.md)). Oggi il toro di esempio richiede 32 righe e quattro regole implicite.
 
 ```cpp
 const MeshHandle torus = scene.addMesh(ProceduralMeshes::generateTorus(1.5f, 0.5f, 64, 32));
@@ -99,4 +99,4 @@ Restano visibili matrice locale, proprietà del materiale, geometria immutabile 
 - Nessuna interfaccia virtuale comune fra pass con ingressi diversi.
 - Nessuna sostituzione dell'ECS: una valutazione di Bevy appartiene a F39–F41.
 - Nessuna fusione fra stimatore e campionamento nei materiali.
-- Nessun obiettivo su «righe in meno» o sul numero di segnalazioni.
+- Nessuna riga tolta a scapito di una garanzia: l'obiettivo di dimensione è in [11](11-riduzione.md), quello di chiarezza in [12](12-standard.md).
