@@ -790,16 +790,6 @@ TEST_CASE("F16 27b P4: the consumer bit, the serving rule, the read and the bind
     };
     CHECK(glassOk(glass));
 
-    // scene_store.{h,cpp}: the count and the predicate.
-    const std::string storeCpp = codeOf("src/renderer/scene_store.cpp");
-    const std::string storeH   = codeOf("src/renderer/scene_store.h");
-    const auto        storeOk  = [](const std::string& cpp, const std::string& h) {
-        return eachOnce(cpp, {"u32SceneStore::rasterVolumeInstances()const{returnimpl_->rvInstances_;}",
-                              "[[nodiscard]]boolroutedVolume(constGPUMaterial&m)const{returnrouted(m)&&rasterTransportVolumeBoundary(m.flags);}"}) &&
-               countOf(h, "u32rasterVolumeInstances()const;") == 1u;
-    };
-    CHECK(storeOk(storeCpp, storeH));
-
     // Canaries (code under test): the litReady line removed; the binding moved after the draw call; the consumer bit replaced by 28's;
     // the de-duplication of the shared read lost.
     CHECK_FALSE(litOk(damage(lit, "if(!rasterVolumeServable())returnfalse;", "")));

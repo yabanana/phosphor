@@ -480,28 +480,27 @@ struct SceneStore::Impl {
             if (bits & (1u << f)) visFeatureCount_[f] = u32(int(visFeatureCount_[f]) + delta);
     }
 
-    // F16 (ticket 06): a use of material m by a valid instance slot.  The blended-instance count follows the APPLIED bit.
+    // The one writer of the use counts: the `uses` valid slots of applied record `m` enter (+1) or leave (-1).  The counts stay
+    // incremental because the hold decisions read them in the middle of a sync.
+    void countUse(const GPUMaterial& m, u32 uses, int sign) {
+        if (uses == 0u) return;
+        const u32 n = static_cast<u32>(sign) * uses;
+        if (m.flags & MATERIAL_FLAG_BLEND) blendedInstances_ += n;
+        if (transparentCandidate(m)) tcInstances_ += n;
+        if (routed(m)) { rtInstances_ += n; rtMaterials_ += static_cast<u32>(sign); }
+        if (routedVolume(m)) rvInstances_ += n;
+        if (routedLiquid(m)) lqInstances_ += n;
+    }
+    // A valid slot takes or leaves material m.
     void addUse(u32 m) {
-        ++materialUses_[m];
-        if (materials_[m].flags & MATERIAL_FLAG_BLEND) ++blendedInstances_;
-        if (transparentCandidate(materials_[m])) ++tcInstances_; // F16 closure (OIT5)
-        if (routed(materials_[m])) { ++rtInstances_; if (materialUses_[m] == 1u) ++rtMaterials_; } // F16 (ticket 24)
-        if (routedVolume(materials_[m])) ++rvInstances_; // F16 (ticket 27b)
-        if (routedLiquid(materials_[m])) ++lqInstances_; // F16 (ticket 28)
+        countUse(materials_[m], materialUses_[m], -1);
+        countUse(materials_[m], ++materialUses_[m], +1);
     }
     // F16 closure (OIT5, third review item 2): every count that depends on the routing settings, from the applied records and the
     // valid uses (setTransmissionRouting after a build).
     void recountRouting() {
-        tcInstances_ = rtInstances_ = rtMaterials_ = rvInstances_ = lqInstances_ = 0;
-        for (u32 m = 0; m < materials_.size() && m < materialUses_.size(); ++m) {
-            const u32 uses = materialUses_[m];
-            if (uses == 0u) continue;
-            const GPUMaterial& g = materials_[m];
-            if (transparentCandidate(g)) tcInstances_ += uses;
-            if (routed(g)) { rtInstances_ += uses; ++rtMaterials_; }
-            if (routedVolume(g)) rvInstances_ += uses;
-            if (routedLiquid(g)) lqInstances_ += uses;
-        }
+        blendedInstances_ = tcInstances_ = rtInstances_ = rtMaterials_ = rvInstances_ = lqInstances_ = 0;
+        for (u32 m = 0; m < materials_.size() && m < materialUses_.size(); ++m) countUse(materials_[m], materialUses_[m], +1);
         // F16 R7: the visibility-path feature counters follow the routing too (a routed record never reaches the visibility buffer);
         // they count every record, referenced or not, as countFeatures does.
         std::memset(visFeatureCount_, 0, sizeof(visFeatureCount_));
@@ -512,12 +511,8 @@ struct SceneStore::Impl {
         }
     }
     void removeUse(u32 m) {
-        --materialUses_[m];
-        if (materials_[m].flags & MATERIAL_FLAG_BLEND) --blendedInstances_;
-        if (transparentCandidate(materials_[m])) --tcInstances_; // F16 closure (OIT5)
-        if (routed(materials_[m])) { --rtInstances_; if (materialUses_[m] == 0u) --rtMaterials_; } // F16 (ticket 24)
-        if (routedVolume(materials_[m])) --rvInstances_; // F16 (ticket 27b)
-        if (routedLiquid(materials_[m])) --lqInstances_; // F16 (ticket 28)
+        countUse(materials_[m], materialUses_[m], -1);
+        countUse(materials_[m], --materialUses_[m], +1);
     }
 
     // F16 R7 residual (generalised routed hold): the pipeline-union bits a record brings (its feature bits and the texture-transform
@@ -861,26 +856,9 @@ struct SceneStore::Impl {
         GPUMaterial gm = in;
         if (hold) gm.flags &= ~MATERIAL_FLAG_BLEND;
         if (sameBytes(cur, gm)) return;
-        if ((cur.flags ^ gm.flags) & MATERIAL_FLAG_BLEND) {
-            if (gm.flags & MATERIAL_FLAG_BLEND) { ++blendCount_; blendedInstances_ += materialUses_[idx]; }
-            else                                { --blendCount_; blendedInstances_ -= materialUses_[idx]; }
-        }
-        if (transparentCandidate(cur) != transparentCandidate(gm)) { // F16 closure (OIT5): the applied record
-            if (transparentCandidate(gm)) tcInstances_ += materialUses_[idx];
-            else                                       tcInstances_ -= materialUses_[idx];
-        }
-        if (routed(cur) != routed(gm) && materialUses_[idx] > 0u) { // F16 (ticket 24): the routed count follows the applied record
-            if (routed(gm)) { rtInstances_ += materialUses_[idx]; ++rtMaterials_; }
-            else            { rtInstances_ -= materialUses_[idx]; --rtMaterials_; }
-        }
-        if (routedVolume(cur) != routedVolume(gm) && materialUses_[idx] > 0u) { // F16 (ticket 27b): the routed volume count follows the applied record
-            if (routedVolume(gm)) rvInstances_ += materialUses_[idx];
-            else                  rvInstances_ -= materialUses_[idx];
-        }
-        if (routedLiquid(cur) != routedLiquid(gm) && materialUses_[idx] > 0u) { // F16 (ticket 28): the liquid count follows the applied record
-            if (routedLiquid(gm)) lqInstances_ += materialUses_[idx];
-            else                  lqInstances_ -= materialUses_[idx];
-        }
+        if ((cur.flags ^ gm.flags) & MATERIAL_FLAG_BLEND) blendCount_ += (gm.flags & MATERIAL_FLAG_BLEND) ? 1u : ~0u;
+        countUse(cur, materialUses_[idx], -1); // the slots that use this record move to the new one
+        countUse(gm, materialUses_[idx], +1);
         if (isEmissive(cur)) --emissiveCount_;
         if (isEmissive(gm)) ++emissiveCount_;
         countFeatures(cur, -1);
@@ -2822,6 +2800,7 @@ u32 SceneStore::strippedBlendInstanceCount() const {
     return n;
 }
 u32 SceneStore::heldBlendInstanceCount() const {
+    if (impl_->heldCount_ == 0u && impl_->heldEntities_.empty()) return 0;
     u32 n = 0;
     for (size_t i = 0; i < impl_->heldBlend_.size(); ++i)
         if (impl_->heldBlend_[i]) n += impl_->materialUses_[i];
