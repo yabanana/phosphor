@@ -1696,12 +1696,10 @@ TEST_CASE("scene store: simulated GPU world matrices follow the hierarchy throug
 
 namespace {
 
-// The translation the simulated GPU holds for `e`.
 glm::vec3 gpuPosition(const Sim& sim, const SceneStore& s, EntityID e) {
     return glm::vec3(toMat(sim.inst[s.slotOf(e)].modelMatrix)[3]);
 }
 
-// One engine frame seen by the simulated GPU: deltas applied, matrices computed.
 void gpuFrame(World& w, Sim& sim) {
     w.sync();
     const Sim::Result r = sim.step(w.store, w.ecs, w.all);
