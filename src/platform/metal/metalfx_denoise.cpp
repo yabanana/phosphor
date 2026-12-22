@@ -601,7 +601,7 @@ struct MetalfxDenoise::Impl {
         if(encodeMarkers())std::fprintf(stderr,"METALFX-ENCODE begin denoised thread %llu\n",encodeThread());
         s->encodeToCommandBuffer(cmd);v.used=true;
         if(encodeMarkers())std::fprintf(stderr,"METALFX-ENCODE end denoised thread %llu\n",encodeThread());
-        histories.read(frame.view,frame.index+1);histories.write(frame.view,frame.index+1,frame.viewToClip.data());
+        histories.write(frame.view,frame.viewToClip.data());
         ++stats.encodedFrames;if(reset)++stats.resets;
 #else
         (void)ctx;throw std::logic_error("Denoised native graph cannot be active without SDK headers");

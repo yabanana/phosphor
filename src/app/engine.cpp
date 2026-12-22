@@ -2220,8 +2220,7 @@ bool Engine::frame(float dt) {
     if (post_)
         post_->finishFrame(&unjittered[0][0]);
     if (mesh_) {
-        hizRegistry_.read(currentView_,frame.index+1);
-        hizRegistry_.write(currentView_,frame.index+1,&projected[0][0]);
+        hizRegistry_.write(currentView_,&projected[0][0]);
         history().sceneTime = sceneTime_;
         history().cameraPosition = camPos;
         history().cameraFront = camera_->getFront();

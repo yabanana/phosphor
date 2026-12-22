@@ -684,7 +684,7 @@ struct ShadowPasses::Impl {
             texture(t,ctx,raw,3);texture(t,ctx,temporalOutput,4);
             lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,temporalServed,t,
                                frame.width,frame.height);
-            history.read(frame.view,frame.index+1);history.write(frame.view,frame.index+1,frame.unjitteredVP);
+            history.write(frame.view,frame.unjitteredVP);
         });
         auto temporalMask=temporalOutput;
         g.addPass("Solar spatial filter",PassType::Compute,[&](PassBuilder& b){b.read(surfaceRef,Usage::ShaderRead,StageDispatch);b.read(temporalMask,Usage::ShaderRead,StageDispatch);b.read(nextRef,Usage::ShaderRead,StageDispatch);filterOutput=b.createTexture("Sun filtered visibility",{Format::RGBA16Float,frame.width,frame.height});filterOutput=b.write(filterOutput,Usage::ShaderWrite,StageDispatch);b.setProfileShaders("shadow_filter");
