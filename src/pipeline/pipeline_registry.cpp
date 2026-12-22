@@ -108,10 +108,9 @@ PipelineHandle PipelineRegistry::add(PipelineKey key, const PipelineDesc& desc) 
     assert(byKey_.find(key) == byKey_.end() && "pipeline key already registered");
     const PipelineHandle h = static_cast<PipelineHandle>(entries_.size());
     Entry e;
-    e.key         = key;
-    e.desc        = desc;
-    e.bornPending = reloadPending();
-    e.generation  = e.bornPending ? pendingGeneration_ : generation_;
+    e.key        = key;
+    e.desc       = desc;
+    e.generation = pendingGeneration_; // the served one when no reload is pending
     entries_.push_back(std::move(e));
     byKey_[key] = h;
     ++stats_.requests;
@@ -171,7 +170,7 @@ void PipelineRegistry::applyCurrent(Entry& e, const Completion& c, u32& changed)
     } else {
         if (!c.object) {
             if (!e.final) e.state = PipelineState::Failed;
-            if (e.bornPending) reloadFailed_ = true;
+            if (addedDuringReload(e)) reloadFailed_ = true;
             return;
         }
         if (e.final != c.object) release(e.final);
@@ -215,8 +214,7 @@ void PipelineRegistry::publish(const Completion& c, u32& changed) {
             reloadFailed_ = true;
         } else {
             if (e.staged != c.object) release(e.staged);
-            e.staged     = c.object;
-            e.stagedDone = true;
+            e.staged = c.object;
         }
     } else {
         release(c.object); // stale generation (or a fallback for a pending one)
@@ -270,9 +268,7 @@ u32 PipelineRegistry::beginGeneration() {
 void PipelineRegistry::abandonReload() {
     for (Entry& e : entries_) {
         release(e.staged);
-        e.staged      = nullptr;
-        e.stagedDone  = false;
-        e.bornPending = false; // keeps its own generation tag, so its completions still apply
+        e.staged = nullptr;
     }
     pendingGeneration_ = generation_;
     reloadFailed_      = false;
@@ -285,20 +281,16 @@ void PipelineRegistry::commitOrAbandonReload(u32& changed) {
         return;
     }
     for (const Entry& e : entries_) {
-        const bool ready = e.bornPending ? e.final != nullptr : e.stagedDone;
+        const bool ready = addedDuringReload(e) ? e.final != nullptr : e.staged != nullptr;
         if (!ready) return;
     }
     for (Entry& e : entries_) {
-        if (e.bornPending) {
-            e.bornPending = false;
-            continue;
-        }
+        if (addedDuringReload(e)) continue;
         release(e.final);
         release(e.fallback);
         e.final      = e.staged;
         e.fallback   = nullptr;
         e.staged     = nullptr;
-        e.stagedDone = false;
         e.state      = PipelineState::Ready;
         e.generation = pendingGeneration_;
         ++stats_.swaps;
