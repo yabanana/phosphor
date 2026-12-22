@@ -443,42 +443,69 @@ TEST_CASE("F12 reference permits explicit infinite far and refuses inverted fini
 }
 
 
-TEST_CASE("F12 history-chain age includes unselected zero and blocked source mass") {
-    auto sample=secondary();sample.flags|=GI_PROPOSAL_VALID;
-    GPUGiReservoir history{},fresh{};
-    giAddCandidate(history,sample,1,1,0);giFinalize(history);history.age=31;
-    giAddCandidate(fresh,sample,1,1,0);giFinalize(fresh);
-    auto merged=fresh;CHECK_FALSE(giMerge(merged,history,1,true,0.999999f,32));
-    CHECK(merged.age==32);CHECK(merged.M==2);
-    giFinalize(merged);GPUProbeGridParams params{};GiReceiver receiver;
-    CHECK_FALSE(giHistoryCompatible(merged,params,receiver,0.1f));
-    GPUGiReservoir zero{};giAddCandidate(zero,sample,0,1,0);giFinalize(zero);zero.age=31;
-    merged=fresh;CHECK_FALSE(giMerge(merged,zero,0,false,0,32));CHECK(merged.age==32);CHECK(merged.M==2);
-    merged=fresh;CHECK_FALSE(giMerge(merged,history,0,false,0,32));CHECK(merged.age==32);CHECK(merged.M==2);
+TEST_CASE("rf.24a.static_history_has_no_period") {
+    // Static image after a reset: each pixel merges its own history, then four neighbours, and every pixel is as old as the others.
+    constexpr u32 pixels=16,frames=70,neighbours=4;
+    const GPUProbeGridParams params{};const GiReceiver receiver;
+    // Equal weights: only M depends on what the history rules accept.
+    auto merge=[&](GPUGiReservoir& r,const GPUGiReservoir& source) {
+        if(giHistoryCompatible(source,params,receiver,0.1f)) giMerge(r,source,source.target,true,0.5f);
+    };
+    std::vector<GPUGiReservoir> history(pixels),temporal(pixels);
+    for(u32 frame=0;frame<frames;++frame) {
+        for(u32 x=0;x<pixels;++x) {
+            GPUGiReservoir r{};giAddCandidate(r,secondary(),1,1,0);giFinalize(r);
+            merge(r,history[x]);giFinalize(r);
+            temporal[x]=r;
+        }
+        for(u32 x=0;x<pixels;++x) {
+            auto r=temporal[x];
+            for(u32 k=1;k<=neighbours;++k) merge(r,temporal[(x+k)%pixels]);
+            CAPTURE(frame);
+            if(frame>=GI_HISTORY_M_CAP) REQUIRE(r.M==1+(1+neighbours)*GI_HISTORY_M_CAP);
+        }
+        history=temporal;
+    }
 }
 
-TEST_CASE("F12 exact same-support IID expiry is independent of endpoint selection") {
-    // Shrink the caller's age threshold to1 and capM to2 for exhaustive five-frame
-    // enumeration; production bounds remain32. True integral2, proposal weights
-    // 1/3 with equal probability. No shift or visibility mismatch is involved.
-    auto expectation=[](bool oldEndpointAge) {
-        struct State { GPUGiReservoir r;double probability; };
-        std::vector<State> states{{{},1.0}};
+TEST_CASE("rf.24a.reset_is_forgotten") {
+    // A saturated history keeps its old sample through 32 frames of fresh proposals of equal target. The probability of
+    // that path is the share of the mass that is older than those frames.
+    GPUGiReservoir history{};
+    for(u32 i=0;i<64;++i) giAddCandidate(history,secondary(),1,1,0);
+    giFinalize(history);
+    double survival=1;
+    for(u32 frame=0;frame<32;++frame) {
+        GPUGiReservoir r{};giAddCandidate(r,secondary(),1,1,0);
+        const double freshWeight=r.weightSum;
+        REQUIRE(giMerge(r,history,history.target,true,0));
+        survival*=(r.weightSum-freshWeight)/r.weightSum;
+        giFinalize(r);history=r;
+    }
+    CHECK(survival<0.15);
+}
+
+TEST_CASE("rf.24a.iid_reuse_stays_unbiased") {
+    // Five frames, one fresh proposal/frame with weights 1 or 3, equal probability, same receiver and support, cap 2.
+    // The integral is exactly 2. All proposal and selection outcomes are enumerated, no random seed.
+    // Negative control: a history dropped only when its old sample won is biased, 182666318/91265265 at frame 4.
+    auto expectation=[](bool dropAfterOldWins) {
+        struct State { GPUGiReservoir r;double probability;bool drop; };
+        std::vector<State> states{{{},1.0,false}};
         for(u32 frame=0;frame<5;++frame) {
             std::vector<State> next;
             for(const auto& state:states)for(float weight:{1.f,3.f}) {
                 GPUGiReservoir fresh{};auto sample=secondary();sample.flags|=GI_PROPOSAL_VALID;
                 giAddCandidate(fresh,sample,weight*0.5f,0.5f,0);giFinalize(fresh);
-                if(!state.r.M || state.r.age>=1) {next.push_back({fresh,state.probability*0.5});continue;}
+                if(!state.r.M || state.drop) {next.push_back({fresh,state.probability*0.5,false});continue;}
                 const u32 m=std::min(state.r.M,2u);
                 const double oldWeight=double(state.r.target)*state.r.W*m;
                 const double chooseOld=oldWeight/(oldWeight+weight);
                 for(bool selectedOld:{false,true}) {
                     auto merged=fresh;
                     giMerge(merged,state.r,state.r.target,true,selectedOld?0.f:0.999999f,2);
-                    if(oldEndpointAge)merged.age=selectedOld?state.r.age+1:0;
                     giFinalize(merged);
-                    next.push_back({merged,state.probability*0.5*(selectedOld?chooseOld:1-chooseOld)});
+                    next.push_back({merged,state.probability*0.5*(selectedOld?chooseOld:1-chooseOld),dropAfterOldWins&&selectedOld});
                 }
             }
             states=std::move(next);
@@ -489,7 +516,6 @@ TEST_CASE("F12 exact same-support IID expiry is independent of endpoint selectio
     };
     CHECK(expectation(false)==doctest::Approx(2).epsilon(1e-6));
     CHECK(expectation(true)==doctest::Approx(182666318.0/91265265.0).epsilon(1e-6));
-    CHECK(expectation(true)>2.001);
 }
 
 

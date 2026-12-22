@@ -1123,6 +1123,8 @@ PHOSPHOR_GPU_CONSTANT u32 GI_SAMPLE_VALID = 1u;
 // A receiver/proposal can be valid while every sampled contribution is zero.
 // Keep that proposal count/history distinct from a positive selected endpoint.
 PHOSPHOR_GPU_CONSTANT u32 GI_PROPOSAL_VALID = 2u;
+// Proposals one merge counts from its source. History has no age limit: this alone retires old samples.
+PHOSPHOR_GPU_CONSTANT u32 GI_HISTORY_M_CAP = 16u;
 
 // Physical ablation for independent leakage validation, never a product preset.
 PHOSPHOR_GPU_CONSTANT u32 GI_DEBUG_NO_VISIBILITY = 1u;
@@ -1174,7 +1176,7 @@ struct GPUGiReservoir {
     float radiance[3], target;
     float sourcePosition[3], sourceProposalArea;
     float sourceNormal[3], W;
-    float weightSum; u32 M, age, flags;
+    float weightSum; u32 M, padding, flags;
     u32 slot, instanceGeneration, geometryRevision, lightRevision;
     u32 materialRevision, viewRevision, pad[2];
 };
