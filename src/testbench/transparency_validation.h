@@ -670,6 +670,7 @@ public:
 private:
     struct RigScene;
     void setupPaneRoom(const RigScene& rig);
+    void setupFog(const RigScene& rig);
 
     const TransparencyScenarioSpec spec_;
     std::string name_;

@@ -1313,39 +1313,7 @@ void TransparencyValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& te
     const RigScene rig{ecs, scene, textures, mesh_};
 
     if (s.paneRoom) return setupPaneRoom(rig);
-    if (!s.fog.empty()) {
-        // F16 ticket 17 (brief 17b): the fog-pane rigs.  In backdrop_: the ground, the back wall (not for fog-pane-400, where it would hide
-        // the far pane) and the parked unlit quad (every rig: the opaque resolve module's feature union is the same in every capture); then
-        // the panes of the rig: A and B blended (fog-pane, blended_), A and B opaque black (fog-pane-black, backdrop_), the far pane
-        // (fog-pane-400: blended_, or backdrop_ and opaque with /opaque=1) or none (fog-pane-bg).  No light: the atmosphere module inserts
-        // the physical sun.
-        const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-        const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
-        const glm::vec3 paneColour(FogPaneR, FogPaneG, FogPaneB);
-        const bool farRig = s.fog == kFogPane[3];
-        const u32 ground = addLitMaterial(scene, "fog-pane-ground", glm::vec3(FogGroundBase), 1.0f, 0.0f, 1.0f, false);
-        backdrop_.push_back(rig.instance({0.0f, 0.0f, 0.0f}, up, {FogGroundSide, FogGroundSide, 1.0f}, ground));
-        if (!farRig) {
-            const u32 wall = addLitMaterial(scene, "fog-pane-wall", glm::vec3(FogWallBase), 1.0f, 0.0f, 1.0f, false);
-            backdrop_.push_back(rig.instance({0.0f, 0.5f * FogWallHeight, FogWallZ}, identity, {FogWallWidth, FogWallHeight, 1.0f}, wall));
-        }
-        const u32 parked = addLibraryMaterial(scene, "fog-pane-parked", glm::vec3(0.5f), 1.0f, false, false);
-        backdrop_.push_back(rig.instance({0.0f, FogCameraY, FogParkedZ}, identity, {1.0f, 1.0f, 1.0f}, parked));
-        if (s.fog == kFogPane[0] || s.fog == kFogPane[2]) {
-            const bool blend = s.fog == kFogPane[0];
-            const u32 pane = blend ? addPaneMaterial(scene, "fog-pane-pane", paneColour, FogPaneAlpha, false)
-                                   : addLibraryMaterial(scene, "fog-pane-black", glm::vec3(0.0f), 1.0f, false, false);
-            std::vector<EntityID>& list = blend ? blended_ : backdrop_;
-            list.push_back(rig.instance({FogPaneAX, FogPaneAY, FogPaneAZ}, identity, {FogPaneAWidth, FogPaneAHeight, 1.0f}, pane));
-            list.push_back(rig.instance({FogPaneBX, FogPaneBY, FogPaneBZ}, identity, {FogPaneBWidth, FogPaneBHeight, 1.0f}, pane));
-        } else if (farRig) {
-            const u32 pane = s.fogOpaque ? addLibraryMaterial(scene, "fog-pane-far-opaque", paneColour, 1.0f, false, false)
-                                         : addPaneMaterial(scene, "fog-pane-far", paneColour, FogPaneAlpha, false);
-            std::vector<EntityID>& list = s.fogOpaque ? backdrop_ : blended_;
-            list.push_back(rig.instance({0.0f, FogPane400Y, FogPane400Z}, identity, {FogPane400Width, FogPane400Height, 1.0f}, pane));
-        }
-        return;
-    }
+    if (!s.fog.empty()) return setupFog(rig);
     if (s.pyramidChecker) {
         // Ticket 23's rig: 24 x 16 unlit opaque cells at z = -3, colour 2.0 when column + row is even, else 1.0 (06's description route).
         const u32 bright = addLibraryMaterial(scene, "pyr-checker-bright", glm::vec3(PyramidBright), 1.0f, false, false);
@@ -2335,6 +2303,41 @@ void TransparencyValidation::setupPaneRoom(const RigScene& rig) {
     pointLight.range     = PaneRoomPointRange;
     ecs.addComponent(point, LightComponent(pointLight));
     lit_.push_back(point);
+}
+
+void TransparencyValidation::setupFog(const RigScene& rig) {
+    GpuScene& scene = rig.scene;
+    const TransparencyScenarioSpec& s = spec_;
+    // F16 ticket 17 (brief 17b): the fog-pane rigs.  In backdrop_: the ground, the back wall (not for fog-pane-400, where it would hide
+    // the far pane) and the parked unlit quad (every rig: the opaque resolve module's feature union is the same in every capture); then
+    // the panes of the rig: A and B blended (fog-pane, blended_), A and B opaque black (fog-pane-black, backdrop_), the far pane
+    // (fog-pane-400: blended_, or backdrop_ and opaque with /opaque=1) or none (fog-pane-bg).  No light: the atmosphere module inserts
+    // the physical sun.
+    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+    const glm::quat up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)); // the unit quad's +Z normal to +Y
+    const glm::vec3 paneColour(FogPaneR, FogPaneG, FogPaneB);
+    const bool farRig = s.fog == kFogPane[3];
+    const u32 ground = addLitMaterial(scene, "fog-pane-ground", glm::vec3(FogGroundBase), 1.0f, 0.0f, 1.0f, false);
+    backdrop_.push_back(rig.instance({0.0f, 0.0f, 0.0f}, up, {FogGroundSide, FogGroundSide, 1.0f}, ground));
+    if (!farRig) {
+        const u32 wall = addLitMaterial(scene, "fog-pane-wall", glm::vec3(FogWallBase), 1.0f, 0.0f, 1.0f, false);
+        backdrop_.push_back(rig.instance({0.0f, 0.5f * FogWallHeight, FogWallZ}, identity, {FogWallWidth, FogWallHeight, 1.0f}, wall));
+    }
+    const u32 parked = addLibraryMaterial(scene, "fog-pane-parked", glm::vec3(0.5f), 1.0f, false, false);
+    backdrop_.push_back(rig.instance({0.0f, FogCameraY, FogParkedZ}, identity, {1.0f, 1.0f, 1.0f}, parked));
+    if (s.fog == kFogPane[0] || s.fog == kFogPane[2]) {
+        const bool blend = s.fog == kFogPane[0];
+        const u32 pane = blend ? addPaneMaterial(scene, "fog-pane-pane", paneColour, FogPaneAlpha, false)
+                               : addLibraryMaterial(scene, "fog-pane-black", glm::vec3(0.0f), 1.0f, false, false);
+        std::vector<EntityID>& list = blend ? blended_ : backdrop_;
+        list.push_back(rig.instance({FogPaneAX, FogPaneAY, FogPaneAZ}, identity, {FogPaneAWidth, FogPaneAHeight, 1.0f}, pane));
+        list.push_back(rig.instance({FogPaneBX, FogPaneBY, FogPaneBZ}, identity, {FogPaneBWidth, FogPaneBHeight, 1.0f}, pane));
+    } else if (farRig) {
+        const u32 pane = s.fogOpaque ? addLibraryMaterial(scene, "fog-pane-far-opaque", paneColour, 1.0f, false, false)
+                                     : addPaneMaterial(scene, "fog-pane-far", paneColour, FogPaneAlpha, false);
+        std::vector<EntityID>& list = s.fogOpaque ? backdrop_ : blended_;
+        list.push_back(rig.instance({0.0f, FogPane400Y, FogPane400Z}, identity, {FogPane400Width, FogPane400Height, 1.0f}, pane));
+    }
 }
 
 void TransparencyValidation::update(float, ECS& ecs) {
