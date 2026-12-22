@@ -1050,11 +1050,8 @@ std::string refusalText(const Option& option, Read read, std::string_view value,
     return option.reply == Reply::Quoted ? refusal + got : refusal;
 }
 
-// The option that needs the visibility path, or nullptr. Fixed order: the refusals do not depend on the argument order.
-const char* visibilityUser(const LaunchOptions& o, const char* postOption) {
-    if (o.tileResolve) return "--tile-resolve";
-    if (o.adaptiveShading) return "--adaptive-shading";
-    if (o.debugVisibility) return "--debug-visibility";
+// The option that needs post-processing, or nullptr.
+const char* postUser(const LaunchOptions& o, const char* postOption) {
     if (o.lightingDenoise == LightingDenoiseMode::MetalFX) return "--lighting-denoise metalfx";
     if (o.atmosphere) return "--atmosphere";
     if (o.fog) return "--fog";
@@ -1159,9 +1156,14 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
     // Read before the implications: a path that was asked for is refused below, never overridden.
     const bool forwardRequested = renderPathSpecified && !out.visibility;
     const bool indexedRequested = geometryPathSpecified && out.geometryPath == GeometryPath::Indexed;
-    if(out.lightingDenoise==LightingDenoiseMode::MetalFX || out.atmosphere || out.fog || out.clouds || !out.denoisedFixture.empty())out.post=true;
     // Applied after the loop, so that no earlier or later option can undo them.
-    const char* const user = visibilityUser(out, postOption);
+    const char* const forPost = postUser(out, postOption);
+    out.post = forPost != nullptr;
+    const char* const unbinned = out.tileResolve       ? "--tile-resolve"
+                                 : out.adaptiveShading ? "--adaptive-shading"
+                                                       : nullptr;
+    // The option that needs the visibility path, or nullptr.
+    const char* const user = unbinned ? unbinned : out.debugVisibility ? "--debug-visibility" : forPost;
     if (user && forwardRequested) {
         error = std::string("--render-path forward cannot be combined with ") + user + ": it needs the visibility path";
         return false;
@@ -1172,8 +1174,8 @@ bool parseLaunchOptions(int argc, const char* const* argv, int benchCount,
                 (user ? user : "--render-path visibility") + ": the visibility path needs --geometry-path mesh";
         return false;
     }
-    if (out.materialBinning && (out.tileResolve || out.adaptiveShading)) {
-        error = std::string("--material-binning on cannot be combined with ") + user +
+    if (out.materialBinning && unbinned) {
+        error = std::string("--material-binning on cannot be combined with ") + unbinned +
                 ": it resolves without material bins";
         return false;
     }
