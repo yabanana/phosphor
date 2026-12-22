@@ -86,6 +86,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -216,14 +217,14 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
         throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
     }
 
-    window_ = SDL_CreateWindow("Phosphor", 1600, 900,
-                               SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_METAL |
-                                   (options_.offscreen ? SDL_WINDOW_HIDDEN : 0));
-    if (!window_) {
+    host_.window = SDL_CreateWindow("Phosphor", 1600, 900,
+                                    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_METAL |
+                                        (options_.offscreen ? SDL_WINDOW_HIDDEN : 0));
+    if (!host_.window) {
         throw std::runtime_error(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
     }
-    metalView_ = SDL_Metal_CreateView(window_);
-    auto* layer = static_cast<CA::MetalLayer*>(SDL_Metal_GetLayer(static_cast<SDL_MetalView>(metalView_)));
+    host_.metalView = SDL_Metal_CreateView(host_.window);
+    auto* layer = static_cast<CA::MetalLayer*>(SDL_Metal_GetLayer(static_cast<SDL_MetalView>(host_.metalView)));
     if (!layer) {
         throw std::runtime_error("Failed to obtain CAMetalLayer from SDL");
     }
@@ -231,10 +232,10 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     // F6: --resolution sizes the window so its DRAWABLE has exactly WxH
     // pixels (the F6 gate preset is 1920x1080 at scale 1).
     if (options_.resolutionWidth > 0) {
-        const float density = std::max(SDL_GetWindowPixelDensity(window_), 1.0f);
-        SDL_SetWindowSize(window_, static_cast<int>(std::lround(options_.resolutionWidth / density)),
-                          static_cast<int>(std::lround(options_.resolutionHeight / density)));
-        SDL_SyncWindow(window_);
+        const float density = std::max(SDL_GetWindowPixelDensity(host_.window), 1.0f);
+        SDL_SetWindowSize(host_.window, static_cast<int>(std::lround(options_.resolutionWidth / density)),
+                                static_cast<int>(std::lround(options_.resolutionHeight / density)));
+        SDL_SyncWindow(host_.window);
     }
     context_ = std::make_unique<MetalContext>(layer, options_.debugShaderLog ? shaderLogLibraryPath() : shaderLibraryPath());
     if (options_.debugShaderLog) context_->enableShaderLog();
@@ -244,7 +245,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     LOG_INFO("GPU family: physical %s, effective %s%s", context_->physicalFamilyName(), context_->effectiveFamilyName(),
              options_.forceApple9 ? " (--force-family apple9: Apple10 specialisations off, not an Apple9 emulation)" : "");
     int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(window_, &w, &h);
+    SDL_GetWindowSizeInPixels(host_.window, &w, &h);
     if (options_.offscreen && options_.resolutionWidth) {
         w = static_cast<int>(options_.resolutionWidth);
         h = static_cast<int>(options_.resolutionHeight);
@@ -430,7 +431,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
             denoisedFixture_=std::make_unique<MetalfxDenoiseFixture>(*context_,*pipelines_,std::move(factory),std::move(fixture));
         } else {
             denoised_=std::make_unique<MetalfxDenoise>(*context_,*pipelines_,config,std::move(factory));
-            roughnessSplit_=pipelines_->request(lighting::kernel("denoise_split_roughness"));roughnessTable_=lighting::table(*context_,2,2);
+            roughnessSplit_=pipelines_->request(lighting::kernel("denoise_split_roughness"));roughnessTable_=NS::TransferPtr(lighting::table(*context_,2,2));
         }
     }
 
@@ -494,7 +495,7 @@ Engine::Engine(int argc, char* argv[]) : launch_(Clock::now()) {
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr; // keep the repo free of imgui.ini
     ImGui::StyleColorsDark();
-    ImGui_ImplSDL3_InitForMetal(window_);
+    ImGui_ImplSDL3_InitForMetal(host_.window);
     imguiRenderer_ = std::make_unique<ImGuiRenderer>(*context_, *pipelines_);
     pressure_      = std::make_unique<MemoryPressureMonitor>();
     if (!options_.captureSequence.empty())
@@ -556,6 +557,16 @@ bool Engine::measuring() const {
     return options_.benchmark() && presentedFrames_ >= options_.warmup;
 }
 
+Engine::Host::~Host() {
+    if (ImGui::GetCurrentContext()) {
+        ImGui_ImplSDL3_Shutdown();
+        ImGui::DestroyContext();
+    }
+    if (metalView) SDL_Metal_DestroyView(static_cast<SDL_MetalView>(metalView));
+    if (window) SDL_DestroyWindow(window);
+    SDL_Quit();
+}
+
 Engine::~Engine() {
     // F16 closure (OIT5, eighth review): the totals of the paced per-frame lines.
     if (reacquireFulls_ > 0)
@@ -566,59 +577,26 @@ Engine::~Engine() {
                  static_cast<unsigned long long>(context_->missingDrawables()),
                  static_cast<unsigned long long>(MetalContext::kMissingDrawableLogs));
     if (context_) context_->waitIdle();
-    rtChecker_.reset();
-    rtVisibility_.reset();
-    atmosphere_.reset();
-    reflections_.reset();
-    denoisedFixture_.reset();
-    denoised_.reset();
-    if(roughnessTable_)roughnessTable_->release();
-    referenceSnapshot_.reset();
-    linearCapture_.reset();
-    gi_.reset();
-    directLighting_.reset();
-    shadows_.reset();
-    rt_.reset();
+
+    // Each right member uses the left one, some of them while being destroyed; members are destroyed bottom-up.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+    static_assert(offsetof(Engine, host_) < offsetof(Engine, context_));
+    static_assert(offsetof(Engine, context_) < offsetof(Engine, pipelines_));
+    static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, post_));
+    static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, denoised_));
+    static_assert(offsetof(Engine, pipelines_) < offsetof(Engine, denoisedFixture_));
+    static_assert(offsetof(Engine, mesh_) < offsetof(Engine, rtVisibility_));
+    static_assert(offsetof(Engine, mesh_) < offsetof(Engine, visibility_));
+    static_assert(offsetof(Engine, mesh_) < offsetof(Engine, shadows_));
+    static_assert(offsetof(Engine, mesh_) < offsetof(Engine, directLighting_));
+    static_assert(offsetof(Engine, timestamps_) < offsetof(Engine, graphExecutor_));
+#pragma clang diagnostic pop
 
     if (activeBench_) {
         activeBench_->teardown(*ecs_, *gpuScene_);
         activeBench_.reset();
     }
-
-    reloader_.reset();
-    sceneChecker_.reset();
-    pressure_.reset();
-    graphExecutor_.reset();
-    timestamps_.reset();
-    gpuCapture_.reset();
-    graphDebug_.reset();
-    asyncProbe_.reset();
-    knownCost_.reset();
-    imageblockProbe_.reset();
-    depthCopy_.reset();
-    opaquePyramid_.reset();
-    particles_.reset(); // F16 ticket 31a
-    decals_.reset(); // F16 ticket 37
-    transparency_.reset(); // F16 ticket 09a: before pipelines_ and context_ are released below
-    scenario_.reset();
-    overlays_.reset();
-    capture_.reset();
-    imguiRenderer_.reset();
-    ImGui_ImplSDL3_Shutdown();
-    ImGui::DestroyContext();
-
-    textures_.reset();
-    meshletChecker_.reset();
-    post_.reset();
-    visibility_.reset();
-    mesh_.reset();
-    renderer_.reset();
-    pipelines_.reset();
-    context_.reset();
-
-    if (metalView_) SDL_Metal_DestroyView(static_cast<SDL_MetalView>(metalView_));
-    if (window_) SDL_DestroyWindow(window_);
-    SDL_Quit();
 }
 
 void Engine::run() {
@@ -718,7 +696,7 @@ void Engine::run() {
             // Alternate between two window sizes: the drawable size changes,
             // so the render graph is recompiled (resize test).
             resizeToggle_ = !resizeToggle_;
-            SDL_SetWindowSize(window_, resizeToggle_ ? 1280 : 1600, resizeToggle_ ? 720 : 900);
+            SDL_SetWindowSize(host_.window, resizeToggle_ ? 1280 : 1600, resizeToggle_ ? 720 : 900);
         }
         if (presented) ++framesOnBench_;
         if (presented && options_.switchEvery > 0 && framesOnBench_ >= options_.switchEvery && !pendingBench_) {
@@ -1299,21 +1277,21 @@ void Engine::injectSyntheticInput() {
     for (const SDL_Scancode key : {SDL_SCANCODE_W, SDL_SCANCODE_D, SDL_SCANCODE_F12}) {
         SDL_Event e{};
         e.type = SDL_EVENT_KEY_DOWN;
-        e.key.windowID = SDL_GetWindowID(window_);
+        e.key.windowID = SDL_GetWindowID(host_.window);
         e.key.scancode = key;
         e.key.down = true;
         SDL_PushEvent(&e);
     }
     SDL_Event motion{};
     motion.type = SDL_EVENT_MOUSE_MOTION;
-    motion.motion.windowID = SDL_GetWindowID(window_);
+    motion.motion.windowID = SDL_GetWindowID(host_.window);
     motion.motion.state = SDL_BUTTON_LMASK | SDL_BUTTON_RMASK;
     motion.motion.xrel = 12.0f;
     motion.motion.yrel = 4.0f;
     SDL_PushEvent(&motion);
     SDL_Event wheel{};
     wheel.type = SDL_EVENT_MOUSE_WHEEL;
-    wheel.wheel.windowID = SDL_GetWindowID(window_);
+    wheel.wheel.windowID = SDL_GetWindowID(host_.window);
     wheel.wheel.y = 1.0f;
     SDL_PushEvent(&wheel);
 }
@@ -1794,7 +1772,7 @@ bool Engine::frame(float dt) {
 
     context_->layer()->setDisplaySyncEnabled(settings_.vsync);
     if (post_ && (presentedFrames_ % 30 == 0 || displayHeadroom_ <= 1.0f)) {
-        const auto display = configureDisplayOutput(window_, context_->layer(), options_.displayOutput);
+        const auto display = configureDisplayOutput(host_.window, context_->layer(), options_.displayOutput);
         displayHeadroom_ = display.headroom;
         displayPotentialHeadroom_ = display.potentialHeadroom;
         displayEDR_ = display.edr;
@@ -2763,7 +2741,7 @@ void Engine::declareFrameGraph(u32 width, u32 height) {
             // prepareFrame selected custom Float32 for unqualified radiometry
             // before this graph. Do not build or bind an apparent native path.
             if(denoised_&&denoised_->ready()) {
-                frameGraph_.addPass("Denoised roughness channel",PassType::Compute,[&](PassBuilder& b){b.read(visibility_->normalRoughness(),Usage::ShaderRead,StageDispatch);roughnessRef_=b.createTexture("Denoised perceptual roughness",{Format::R16Float,graphKey_.logicalWidth,graphKey_.logicalHeight});roughnessRef_=b.write(roughnessRef_,Usage::ShaderWrite,StageDispatch);},[this](PassContext& ctx){roughnessTable_->setAddress(visibility_->paramsAddress(),0);roughnessTable_->setTexture(static_cast<MTL::Texture*>(ctx.texture(visibility_->normalRoughness()))->gpuResourceID(),0);roughnessTable_->setTexture(static_cast<MTL::Texture*>(ctx.texture(roughnessRef_))->gpuResourceID(),1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),*pipelines_,roughnessSplit_,roughnessTable_,graphKey_.logicalWidth,graphKey_.logicalHeight);});
+                frameGraph_.addPass("Denoised roughness channel",PassType::Compute,[&](PassBuilder& b){b.read(visibility_->normalRoughness(),Usage::ShaderRead,StageDispatch);roughnessRef_=b.createTexture("Denoised perceptual roughness",{Format::R16Float,graphKey_.logicalWidth,graphKey_.logicalHeight});roughnessRef_=b.write(roughnessRef_,Usage::ShaderWrite,StageDispatch);},[this](PassContext& ctx){roughnessTable_->setAddress(visibility_->paramsAddress(),0);roughnessTable_->setTexture(static_cast<MTL::Texture*>(ctx.texture(visibility_->normalRoughness()))->gpuResourceID(),0);roughnessTable_->setTexture(static_cast<MTL::Texture*>(ctx.texture(roughnessRef_))->gpuResourceID(),1);lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),*pipelines_,roughnessSplit_,roughnessTable_.get(),graphKey_.logicalWidth,graphKey_.logicalHeight);});
                 MetalfxDenoise::Inputs in;in.noisyColor=visibility_->color();in.customFallback=visibility_->color();in.depth=visibility_->depth();in.motion=directLighting_->motion();
                 in.diffuseAlbedo=visibility_->diffuseAlbedo();in.specularAlbedo=visibility_->specularAlbedo();in.worldNormal=visibility_->normalRoughness();in.roughness=roughnessRef_;
                 in.reactiveMask=visibility_->reactiveMask();if(graphKey_.reflectionReady)in.hitDistance=reflections_->hitDistance();
