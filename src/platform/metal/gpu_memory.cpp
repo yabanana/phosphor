@@ -19,8 +19,6 @@ bool isMemoryless(const MTL::Resource* resource) {
     return resource->storageMode() == MTL::StorageModeMemoryless;
 }
 
-u64 alignUp(u64 v, u64 alignment) { return (v + alignment - 1) & ~(alignment - 1); }
-
 // Storage mode bits of MTLResourceOptions (MTLResourceStorageModeShift = 4);
 // metal-cpp exposes the values but no mask.
 constexpr MTL::ResourceOptions kStorageModeMask = 0xF0;
@@ -78,12 +76,17 @@ bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
         }
     }
 
+    // Allocate before creating the heap: a request that an empty page cannot
+    // hold stays standalone instead of leaving an unused heap behind.
+    TlsfAllocator tlsf(context_.budget().heapPageSize());
+    const TlsfAllocator::Allocation a = tlsf.allocate(size, align);
+    if (!a.valid()) return false;
+
     MTL::HeapDescriptor* desc = MTL::HeapDescriptor::alloc()->init();
     desc->setType(MTL::HeapTypePlacement);
     desc->setStorageMode(MTL::StorageModePrivate);
     desc->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
-    // Page size from the budget (MemoryBudget::heapPageSize); larger resources get their own heap.
-    desc->setSize(std::max(context_.budget().heapPageSize(), alignUp(size, align)));
+    desc->setSize(tlsf.capacity());
     MTL::Heap* heap = context_.device()->newHeap(desc);
     desc->release();
     if (!heap) {
@@ -107,14 +110,12 @@ bool GpuMemory::place(u64 size, u64 align, ResidencyClass cls, Placement& out) {
             break;
         }
     }
-    Heap entry{heap, TlsfAllocator(heap->size()), cls};
+    Heap entry{heap, std::move(tlsf), cls};
     if (index == heaps_.size()) {
         heaps_.push_back(std::move(entry));
     } else {
         heaps_[index] = std::move(entry);
     }
-    const TlsfAllocator::Allocation a = heaps_[index].tlsf.allocate(size, align);
-    if (!a.valid()) return false;
     out = {index, a.handle, a.offset};
     return true;
 }
