@@ -13,178 +13,26 @@
 #include "renderer/oit_rows.h"
 #include "renderer/transparency_bindings.h"
 #include "renderer/transparency_pass_rules.h"
+#include "support/source_text.h"
 #include "rendergraph/render_graph.h"
 #include "testbench/transparency_validation.h"
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <limits>
 #include <random>
 #include <set>
-#include <sstream>
 #include <string>
 #include <vector>
 
 using namespace phosphor;
+using namespace phosphor::test::source;
 
 namespace {
-
-// --- source scan helpers (copies of tests/test_transparency_draw.cpp) --------------------------------------------------------------
-std::string readFile(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-// Removes `//` and `/* */` comments, string and character literals and preprocessor lines.  Newlines are kept.
-std::string stripNonCode(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    bool lineStart = true;
-    size_t i = 0;
-    while (i < s.size()) {
-        const char c = s[i];
-        if (lineStart && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
-            lineStart = false;
-            if (c == '#') {
-                while (i < s.size() && s[i] != '\n') {
-                    if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i;
-                    ++i;
-                }
-                continue;
-            }
-        }
-        if (c == '\n') {
-            out += c;
-            lineStart = true;
-            ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            i += 2;
-            while (i + 1 < s.size() && !(s[i] == '*' && s[i + 1] == '/')) {
-                if (s[i] == '\n') out += '\n';
-                ++i;
-            }
-            i += 2;
-            out += ' ';
-        } else if (c == '"' || c == '\'') {
-            ++i;
-            while (i < s.size() && s[i] != c) {
-                if (s[i] == '\\') ++i;
-                ++i;
-            }
-            ++i;
-            out += ' ';
-        } else {
-            out += c;
-            ++i;
-        }
-    }
-    return out;
-}
-
-// Index of the delimiter that closes the one at `open` (`open` is a '(' or a '{'), or npos.
-size_t matching(const std::string& s, size_t open) {
-    const char o = s[open];
-    const char c = o == '(' ? ')' : '}';
-    int depth = 0;
-    for (size_t i = open; i < s.size(); ++i) {
-        if (s[i] == o) ++depth;
-        if (s[i] == c && --depth == 0) return i;
-    }
-    return std::string::npos;
-}
-
-size_t countOf(const std::string& text, const std::string& needle) {
-    size_t n = 0;
-    for (size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
-    return n;
-}
-
-// `text` with the FIRST `from` replaced by `to`; unchanged when `from` is absent (a canary that finds nothing changes nothing).
-std::string replaceOnce(const std::string& text, const std::string& from, const std::string& to) {
-    const size_t at = text.find(from);
-    if (at == std::string::npos) return text;
-    return text.substr(0, at) + to + text.substr(at + from.size());
-}
-
-std::string trimmed(const std::string& line) {
-    const size_t first = line.find_first_not_of(" \t\r");
-    if (first == std::string::npos) return {};
-    const size_t last = line.find_last_not_of(" \t\r");
-    return line.substr(first, last - first + 1);
-}
-
-// The trimmed lines of `text` whose first non-blank character is '#', or that start with `using namespace` when `withUsing`.
-std::vector<std::string> directiveLines(const std::string& text, bool withUsing) {
-    std::vector<std::string> lines;
-    std::istringstream in(text);
-    std::string line;
-    while (std::getline(in, line)) {
-        const std::string t = trimmed(line);
-        if (t.empty()) continue;
-        if (t[0] == '#' || (withUsing && t.rfind("using namespace", 0) == 0)) lines.push_back(t);
-    }
-    return lines;
-}
-
-std::string repoText(const char* relative) { return readFile(std::filesystem::path(PHOSPHOR_SOURCE_DIR) / relative); }
-
-std::string noWs(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    for (const char c : s) {
-        if (std::isspace(static_cast<unsigned char>(c)) == 0) out += c;
-    }
-    return out;
-}
-
-// Comments, strings and preprocessor lines removed, then every whitespace character removed.
-std::string codeOf(const char* relative) { return noWs(stripNonCode(repoText(relative))); }
-
-// Body (between the braces) of the function whose whitespace-free head ends in '{'; empty when absent.
-std::string bodyAfter(const std::string& code, const std::string& head) {
-    const size_t at = code.find(head);
-    if (at == std::string::npos) return {};
-    const size_t open  = at + head.size() - 1;
-    const size_t close = matching(code, open);
-    if (close == std::string::npos) return {};
-    return code.substr(open + 1, close - open - 1);
-}
-
-// Every needle occurs exactly once in `hay`, and in the given order.
-bool inOrderOnce(const std::string& hay, const std::vector<std::string>& needles) {
-    size_t previous = 0;
-    for (const std::string& n : needles) {
-        if (countOf(hay, n) != 1) return false;
-        const size_t at = hay.find(n);
-        if (at < previous) return false;
-        previous = at + n.size();
-    }
-    return true;
-}
-
-bool eachOnce(const std::string& hay, const std::vector<std::string>& needles) {
-    for (const std::string& n : needles) {
-        if (countOf(hay, n) != 1) return false;
-    }
-    return true;
-}
-
-// `code` with the one occurrence of `from` replaced by `to` (the anchor is required to exist exactly once).
-std::string damage(const std::string& code, const std::string& from, const std::string& to) {
-    REQUIRE(countOf(code, from) == 1);
-    return replaceOnce(code, from, to);
-}
 
 // --- row helpers (copies of tests/test_oit_rows.cpp) -------------------------------------------------------------------------------
 // The fixtures name their seeds (mt19937 seed N); a function parameter keeps the fixed sequence reproducible.
@@ -968,8 +816,8 @@ bool resolveDirectivesOk(const std::string& raw) {
 } // namespace
 
 TEST_CASE("F16 10 P1: the resolve counts every pixel in every debug mode and draws the mask") {
-    const std::string raw  = repoText("shaders/transparency.metal");
-    const std::string code = codeOf("shaders/transparency.metal");
+    const std::string raw  = read("shaders/transparency.metal");
+    const std::string code = compactCode("shaders/transparency.metal");
     CHECK(resolveCodeOk(code));
     CHECK(resolveDirectivesOk(raw));
 
@@ -1005,7 +853,7 @@ bool rowsCodeOk(const std::string& code) {
 } // namespace
 
 TEST_CASE("F16 10 P2: the row insertion text") {
-    const std::string code = codeOf("src/renderer/oit_rows.h");
+    const std::string code = compactCode("src/renderer/oit_rows.h");
     CHECK(rowsCodeOk(code));
     CHECK_FALSE(rowsCodeOk(damage(code, "(marked||overflow)", "(overflow)")));
     CHECK_FALSE(rowsCodeOk(damage(code, "rows.r3.z=oitRowDepth(rows.r3.z);", "")));
@@ -1036,8 +884,8 @@ bool compositeDirectivesOk(const std::string& raw) {
 } // namespace
 
 TEST_CASE("F16 10 P3: the resolve maths text") {
-    const std::string raw  = repoText("src/renderer/oit_composite_math.h");
-    const std::string code = codeOf("src/renderer/oit_composite_math.h");
+    const std::string raw  = read("src/renderer/oit_composite_math.h");
+    const std::string code = compactCode("src/renderer/oit_composite_math.h");
     CHECK(compositeCodeOk(code));
     CHECK(compositeDirectivesOk(raw));
     CHECK_FALSE(compositeCodeOk(damage(code, "z3<0.0f", "z3<=0.0f")));
@@ -1079,8 +927,8 @@ bool moduleCodeOk(const std::string& code, const std::string& raw) {
 } // namespace
 
 TEST_CASE("F16 10 P4: the module creates, zeroes, binds and reads the per-slot counters") {
-    const std::string raw  = repoText("src/platform/metal/transparency_passes.cpp");
-    const std::string code = codeOf("src/platform/metal/transparency_passes.cpp");
+    const std::string raw  = read("src/platform/metal/transparency_passes.cpp");
+    const std::string code = compactCode("src/platform/metal/transparency_passes.cpp");
     CHECK(moduleCodeOk(code, raw));
     CHECK_FALSE(moduleCodeOk(damage(code, "rasterTable_->setAddress(counters_[frameSlot_]->gpuAddress(),TF_COUNTERS);", ""), raw));
     const std::string moved =
@@ -1106,8 +954,8 @@ bool hooksCodeOk(const std::string& engine, const std::string& lane) {
 } // namespace
 
 TEST_CASE("F16 10 P5: the hooks and the lane") {
-    const std::string engine = codeOf("src/app/engine.cpp");
-    const std::string lane   = codeOf("src/app/engine_f16_oit.cpp");
+    const std::string engine = compactCode("src/app/engine.cpp");
+    const std::string lane   = compactCode("src/app/engine_f16_oit.cpp");
     CHECK(hooksCodeOk(engine, lane));
     const std::string earlier = damage(damage(engine, "bindF16Decals();bindF16Transparency(frame.slot);", "bindF16Decals();"),
                                        "prepareF16Transparency(renderWidth,renderHeight,temporal.mipBias);",
