@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 using namespace phosphor;
 
@@ -176,6 +177,33 @@ TEST_CASE("rf.27.rate-change: a new rate applies from its step on, never to the 
         largestSpawn(table, ecs, e, 1000.0f, 6000);
         CHECK(largestSpawn(table, ecs, e, 100.0f, 2) >= 1u);
     }
+}
+
+TEST_CASE("rf.27.rewind: a step repeated after rewindStep spawns what it spawned the first time") {
+    ECS ecs;
+    addEmitter(ecs, spec(90.0f)); // 1.5 births per step: 1, 2, 1, 2, ...
+    EmitterTable table, reference;
+    for (u32 i = 0; i < 20; ++i) {
+        const u32 expected = 1u + i % 2u;
+        CHECK(reference.sync(ecs, kDt)[0].spawnCount == expected);
+        table.sync(ecs, kDt);
+        table.rewindStep();
+        CHECK(frame(table, ecs, kDt)[0].spawnCount == expected);
+    }
+}
+
+TEST_CASE("rf.27.extreme-rate: an infinite, NaN or negative rate does not disturb the following steps") {
+    ECS ecs;
+    const EntityID e = addEmitter(ecs, spec(std::numeric_limits<float>::infinity()));
+    EmitterTable table;
+    CHECK(frame(table, ecs, kDt)[0].spawnCount == 4294967295u);
+    CHECK(table.totalSpawn() == 4294967295u);
+    CHECK(largestSpawn(table, ecs, e, std::numeric_limits<float>::quiet_NaN(), 1) == 0u);
+    CHECK(largestSpawn(table, ecs, e, -5.0f, 1) == 0u);
+    CHECK(largestSpawn(table, ecs, e, 100.0f, 2) >= 1u);
+    CHECK(largestSpawn(table, ecs, e, 100.0f, 10) <= 2u);
+    CHECK(table.emitPhase(0) >= 0.0);
+    CHECK(table.emitPhase(0) < 1.0);
 }
 
 TEST_CASE("F16.3 dt = 0 spawns nothing and keeps every phase") {
