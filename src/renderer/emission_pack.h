@@ -1,8 +1,9 @@
 #pragma once
 // ---------------------------------------------------------------------------
 // F13.1 -- resolve emission carried with each DI receiver (GPUDISurface::pad[1])
-// so that specular fallbacks reading the resolved image (SSR source, radiance
-// cache) can leave out the emission that primary DI already integrates.
+// so that the specular fallbacks count it once: the SSR source leaves out what
+// primary DI already integrates, the radiance cache, which holds reflected
+// radiance only, adds the rest.
 // Compiled by C++ (unit tests) and by MSL from this single source.
 //
 // Shared-exponent RGB: three 9-bit mantissas and a 5-bit exponent with bias 12,

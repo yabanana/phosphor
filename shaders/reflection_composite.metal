@@ -110,21 +110,21 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
     if(all(pixel<uint2(p.width,p.height))){const GPUDISurface s=surfaces[pixel.y*p.width+pixel.x];
         if(s.valid){if(p.flags&REFLECT_COMPOSE_EXCLUDE_EMISSION)color=max(color-unpackEmission3(s.pad[1]),0.0f);
             // ADR-0006: the base diffuse receives 1 - E of the dielectric specular layer.
-            // F13.1 (C22-D3, found in F15): a shading normal that faces away from the viewer (the silhouette ring of a tessellated smooth surface,
-            // N.V < 0 while the geometric N.V > 0) has NO specular estimate: reflectionSpecularBRDF, reflectionLobeWeight and the refraction sample
-            // all reject N.V <= 0.  The diffuse base then keeps its full weight: it must not give up 1 - E to a layer that returns nothing
-            // (the ring pixel lost both, 0.17 against 0.46).
+            // A shading normal can face away from the viewer (the silhouette ring of a tessellated smooth surface: N.V < 0 while the geometric
+            // N.V > 0).  Traced reflections and the refraction sample reject such a pixel, so its diffuse base keeps its full weight.  The probe
+            // kernel returns E and the declared transmission there too, so the base gives up its share.  Neither adds the multiple-scattering
+            // term, whose fit overshoots at the horizon: a white metal would reflect 1.0066.
             const float nvRaw=dot(normalize(diVec(s.shadingNormal)),normalize(diVec(s.viewDirection)));
-            const bool noSpecularEstimate=!(nvRaw>0.0f);
+            const bool facesAway=!(nvRaw>0.0f),noSpecular=facesAway&&!(p.flags&REFLECT_COMPOSE_PROBES);
             const float envNV=max(nvRaw,1e-4f);
-            float envDiffuse=noSpecularEstimate?1.0f:bsdfEnvDiffuseWeight(s.roughness,envNV,phosphor::DfgTable);
+            float envDiffuse=noSpecular?1.0f:bsdfEnvDiffuseWeight(s.roughness,envNV,phosphor::DfgTable);
             // F15 closure (--specular-ms): F_ms (1 - E(N.V)) of the multiple-scattering lobe, the environment / GI form (added next to the diffuse
             // ambient below, like the sheen term).  The base kernel handles the base pixels; the lobe kernel (below) every pixel.
 #if defined(PHOSPHOR_REFL_LOBE) || defined(PHOSPHOR_REFL_MS)
             float3 msTerm=float3(0); // ADR-0007: the multiple-scattering lobe, F_ms L(N.V), next to the diffuse ambient like the sheen term
 #endif
 #ifdef PHOSPHOR_REFL_MS
-            if((p.flags&REFLECT_COMPOSE_SPECULAR_MS)&&!noSpecularEstimate){
+            if((p.flags&REFLECT_COMPOSE_SPECULAR_MS)&&!facesAway){
                 msTerm=bsdfMsEnv(bsdfMsPrepare(bsdfBaseF0(diVec(s.albedo),saturate(s.metallic)),1.0f,s.roughness,envNV,phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable));
                 // the dielectric layer's multiple-scattering energy is taken from the diffuse complement (1 - E_d - F_ms L)
                 envDiffuse=max(1.0f-bsdfMax3(bsdfEnvSpecular(float3(0.04f),s.roughness,envNV,phosphor::DfgTable)+bsdfMsEnv(bsdfMsPrepare(float3(0.04f),1.0f,s.roughness,envNV,phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable))),0.0f);}
@@ -134,14 +134,14 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
             float3 thinTerm=float3(0); // F15.1 (ticket 16): w color (1 - metallic) (1 - E_d) (1 - 0.16 N.V), the transmitted diffuse (radiance / pi at -N)
             // F15.1 (ticket 08): extended pixels receive 1 - max(E_dielectric) of their own specular lobe.
             {const auto lobe=REFL_LOBE(p.flags,REFLECT_COMPOSE_LOBE_GUIDE_VALID,pixel.y*p.width+pixel.x,s);
-                if(lobe.extended&&!noSpecularEstimate){
+                if(lobe.extended&&!noSpecular){
                     if(lobe.aniso){ // F15.1 (ticket 11, round 3): the diffuse complement of the anisotropic lobe from its own directional albedo (A, B), the exact split sum
                         const float3 an_n=normalize(diVec(s.shadingNormal)),an_v=normalize(diVec(s.viewDirection));
                         const float2 ab=bsdfAnisoEnvAB(reflectionAnisoFrame(s,an_n,lobe),an_v,envNV,s.roughness,lobe.anisoStrength,phosphor::AnisoTable);
                         envDiffuse=bsdfSpecEnvIridAB(lobe.spec,lobe.irid,diVec(s.albedo),saturate(s.metallic),ab.x,ab.y,envNV).diffuseWeight;
                     } else envDiffuse=bsdfSpecEnvIrid(lobe.spec,lobe.irid,diVec(s.albedo),saturate(s.metallic),(p.flags&REFLECT_COMPOSE_SPEC)?lobe.diffuseRoughness:lobe.envRoughness,envNV,phosphor::DfgTable).diffuseWeight;}
                 // F15 closure (ADR-0007): the dielectric layer's multiple-scattering energy is taken from the diffuse complement (1 - E_d - F_ms L).
-                if((p.flags&REFLECT_COMPOSE_SPECULAR_MS)&&!noSpecularEstimate&&!lobe.aniso){ // anisotropic lobes carry none (ADR-0007)
+                if((p.flags&REFLECT_COMPOSE_SPECULAR_MS)&&!facesAway&&!lobe.aniso){ // anisotropic lobes carry none (ADR-0007)
                     const float msRough=(p.flags&REFLECT_COMPOSE_SPEC)?lobe.diffuseRoughness:lobe.envRoughness;
                     const BsdfMs msD=bsdfMsPrepare(lobe.extended?lobe.spec.f0:float3(0.04f),lobe.extended?lobe.spec.f90:1.0f,msRough,envNV,phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable);
                     const float3 eD=lobe.extended?bsdfSpecEnvIrid(lobe.spec,lobe.irid,diVec(s.albedo),saturate(s.metallic),msRough,envNV,phosphor::DfgTable).dielectric:bsdfEnvSpecular(float3(0.04f),s.roughness,envNV,phosphor::DfgTable);
@@ -149,7 +149,7 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
                 const float envDiffuseBase=envDiffuse; // F15.3 closure (ticket 16): before the coat / sheen / transmission scalings
                 // F15.1 (ticket 09): the diffuse under a coat receives 1 - c F_c(|V.Nc|).
                 // F15.1 (ticket 13): the diffuse base of a transmissive material is mixed by 1 - t.
-                if(lobe.trans&&!noSpecularEstimate)envDiffuse*=1.0f-lobe.transFactor; // no refraction sample either at N.V <= 0: the transmitted share is not released
+                if(lobe.trans&&!noSpecular)envDiffuse*=1.0f-lobe.transFactor;
                 float coatAtt=1.0f;
                 if(lobe.coat){coatAtt=bsdfAboveBase(lobe.coatFactor,lobe.coatNormal,normalize(diVec(s.viewDirection)),1.0f);envDiffuse*=coatAtt;}
                 // F15.1 (ticket 10): the diffuse under a sheen layer receives 1 - max3(S) E(N.V) (view-only form); the sheen term
@@ -159,7 +159,7 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
                 if(lobe.thin){thinTerm=(lobe.extended&&!bsdfThinEnvIsDefault(lobe.spec,lobe.irid))?bsdfThinEnvWeightFit(lobe.thinParams,lobe.spec,lobe.irid,saturate(s.metallic),envNV,envDiffuse/max(envDiffuseBase,1e-6f)):bsdfThinEnvWeight(lobe.thinParams,saturate(s.metallic),envDiffuse,envNV);envDiffuse*=bsdfThinReflectScale(lobe.thinParams);}
                 // F15 closure (--specular-ms): the multiple-scattering lobe of the pixel's own f0 / f90 and effective roughness, under the sheen and
                 // the coat like the material; the coat adds its own dielectric term.
-                if((p.flags&REFLECT_COMPOSE_SPECULAR_MS)&&!noSpecularEstimate){ // anisotropic base lobe: no base term (ADR-0007), the coat's own lobe stays
+                if((p.flags&REFLECT_COMPOSE_SPECULAR_MS)&&!facesAway){ // anisotropic base lobe: no base term (ADR-0007), the coat's own lobe stays
                     const float3 msAlbedo=diVec(s.albedo);const float msMetal=saturate(s.metallic);
                     const BsdfMs ms=bsdfMsPrepare(lobe.extended?mix(lobe.spec.f0,msAlbedo,msMetal):bsdfBaseF0(msAlbedo,msMetal),lobe.extended?mix(lobe.spec.f90,1.0f,msMetal):1.0f,
                         lobe.envRoughness,envNV,phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable);
@@ -198,11 +198,12 @@ kernel void REFL_KERNEL(reflection_composite)(constant GPUReflectionComposeParam
                 const float aoFactor=(p.flags&REFLECT_COMPOSE_AO)?saturate(ao.read(pixel).x):1.0f;
                 color+=ambient*aoFactor;
 #ifdef PHOSPHOR_REFL_LOBE
-                if(any(sheenTerm>0)&&!(p.flags&REFLECT_COMPOSE_SHEEN_FROM_PROBE))color+=float3(p.environment[0],p.environment[1],p.environment[2])*sheenTerm*as_type<float>(s.pad[0])*aoFactor;
+                if(any(sheenTerm>0)&&!(p.flags&REFLECT_COMPOSE_PROBES))color+=float3(p.environment[0],p.environment[1],p.environment[2])*sheenTerm*as_type<float>(s.pad[0])*aoFactor;
 #endif
 #if defined(PHOSPHOR_REFL_LOBE) || defined(PHOSPHOR_REFL_MS)
                 // F15 closure round 4 / 4b: under probe reflections the lobe and "_ms" probe kernels light the multiple-scattering term with the probe radiance (like the sheen).
-                if(any(msTerm>0)&&!((p.flags&REFLECT_COMPOSE_SHEEN_FROM_PROBE)&&(p.flags&REFLECT_COMPOSE_SPECULAR_MS)))
+                // The flag test is redundant, but without it the compiler adds the terms in another order.
+                if(any(msTerm>0)&&!((p.flags&REFLECT_COMPOSE_PROBES)&&(p.flags&REFLECT_COMPOSE_SPECULAR_MS)))
                     color+=float3(p.environment[0],p.environment[1],p.environment[2])*msTerm*as_type<float>(s.pad[0])*aoFactor;
 #endif
 #ifdef PHOSPHOR_REFL_LOBE
