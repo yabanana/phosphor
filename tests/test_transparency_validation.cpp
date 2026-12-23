@@ -474,8 +474,6 @@ TEST_CASE("F16 04: library materials are lowered unlit with MATERIAL_FLAG_BLEND 
         CHECK(w.scene.materialDescriptions()[plane0].base.unlit);
         CHECK(bench.blended().size() == 2);
         CHECK(bench.backdrop().size() == 44 * 24);
-        bench.teardown(w.ecs, w.scene);
-        CHECK(bench.blended().empty());
     }
     {
         World w;
@@ -708,13 +706,27 @@ TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blend
     CHECK(bg.backdrop().size() == 44 * 24);
 }
 
-TEST_CASE("transparency bench: a second setup needs a teardown") {
+TEST_CASE("transparency bench: teardown destroys every entity") {
+    // Together the rigs fill every list and every single entity of the bench.
+    for (const char* name : {"oit-planes-4/light=1", "oit-occluded", "route-mixed", "ras-foreground/emitter=1", "cost-pane-1",
+                             "activation-toggle/grow=1", "tiny-quad", "cull-lit-alpha1"}) {
+        CAPTURE(name);
+        World w;
+        TransparencyValidation bench(name);
+        bench.setup(w.ecs, w.scene, w.textures);
+        CHECK(std::as_const(w.ecs).getArray<TransformComponent>().size() > 0);
+        bench.teardown(w.ecs, w.scene);
+        CHECK(std::as_const(w.ecs).getArray<TransformComponent>().size() == 0);
+    }
+}
+
+TEST_CASE("transparency bench: a bench is set up once") {
     World w;
     TransparencyValidation bench("oit-occluded");
     bench.setup(w.ecs, w.scene, w.textures);
     CHECK_THROWS_AS(bench.setup(w.ecs, w.scene, w.textures), std::logic_error);
     bench.teardown(w.ecs, w.scene);
-    CHECK_NOTHROW(bench.setup(w.ecs, w.scene, w.textures));
+    CHECK_THROWS_AS(bench.setup(w.ecs, w.scene, w.textures), std::logic_error);
 }
 
 TEST_CASE("F16 04: environment rule (R11), a rig declaring an environment refuses --reflections off with --lighting-denoise off") {
@@ -4081,6 +4093,16 @@ TEST_CASE("rf.75b.refused_fields") {
 TEST_CASE("rf.75b.parsed_once") {
     CHECK_NOTHROW(TransparencyValidation("ras-volume-toggle", {}, 60));
     CHECK_THROWS_AS(TransparencyValidation("ras-volume-toggle/state=blend", {}, 60), std::invalid_argument);
-    const TransparencyValidation bench("ras-volume-toggle/state=blend");
-    CHECK(bench.scenario() == "ras-volume-toggle/state=blend");
+    // The bench outlives the string it was named by: the held rebuild of update 3 compares the stored kind again.
+    std::string name = "route-toggle/hold=nb-liquid-rebuild";
+    TransparencyValidation bench(name, {}, 2);
+    name.assign(name.size(), 'x');
+    World w;
+    bench.setup(w.ecs, w.scene, w.textures);
+    for (u32 frame = 1; frame <= 3; ++frame) {
+        bench.observeBlendGate(frame, frame == 3 ? 1 : 0);
+        REQUIRE_NOTHROW(bench.update(0.0f, w.ecs));
+    }
+    CHECK(bench.scenario() == "route-toggle/hold=nb-liquid-rebuild");
+    CHECK(bench.holdRebuildFrame() == 3);
 }

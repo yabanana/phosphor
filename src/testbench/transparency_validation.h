@@ -181,7 +181,7 @@ struct TransparencyScenarioSpec {
     bool cullNormalTex = false;  // cull-lit-*/normal-tex=1: L1..L3 carry the constant normal texture
     float planeHalfExtent = 20.0f;
     float environment = 0.0f;    // constant isotropic radiance of the declared environment
-    std::string_view toggleTarget; // empty: the rig has no toggle target (the toggle rigs of 22, 24, 27b, 38c declare theirs)
+    std::string_view toggleTarget; // empty: the rig has no toggle target
     std::vector<MaterialPointLight> pointLights;
     // oit-partial-render (TransparencyValidation::PartialRenderRig): P_far, `partialBursts` burst instances, P_near.
     bool partialRender = false;
@@ -191,10 +191,10 @@ struct TransparencyScenarioSpec {
     bool partialParticles = false; // /particles=1 adds the particles-budget emitter (the particles-cap rig)
 };
 
+/// A bench is set up once (setup() throws std::logic_error the second time); update() belongs between setup() and teardown().
 class TransparencyValidation final : public TestBench {
 public:
-    /// `toggleEvery` > 0 only for a rig with a toggle target (route-toggle, activation-toggle and activation-toggle/declared=1),
-    /// std::invalid_argument otherwise.
+    /// `toggleEvery` > 0 only for a rig whose specification names a toggle target, std::invalid_argument otherwise.
     /// `runUpdates`: the run's update count (--warmup + --frames; 0 = unbounded).  A route-toggle/late=1 or /hold=
     /// schedule that cannot fit in it (the add, one held update, the apply and the un-routing update: toggleEvery + 3) is rejected, and the
     /// apply bound is clamped to the updates left after the add (lateBound()).
@@ -203,13 +203,12 @@ public:
     /// route-toggle/hold=K -- the routed instances observed while the delta was held differed from those observed
     /// before the edit (a held delta moved the route: "ROUTE-HOLD FAIL K the route moved while held ..."), and the held frames checked.
     [[nodiscard]] bool holdRouteMoved() const { return holdRouteMoved_; }
-    [[nodiscard]] u32 holdRouteChecks() const { return holdRouteChecks_; }
+    [[nodiscard]] u32 holdRouteChecks() const { return lateHeldObserved_; }
     /// route-toggle/hold=nb-liquid-rebuild -- the frame of the run-time rebuild made while the delta was held (0:
     /// none) and the route checks on held frames after it.
     [[nodiscard]] u64 holdRebuildFrame() const { return holdRebuildFrame_; }
     [[nodiscard]] u32 holdChecksAfterRebuild() const { return holdChecksAfterRebuild_; }
-    /// True for the ten names, optionally followed by `/order=sorted|front` (oit-quads, oit-absorbers), `/dup=1` (plane rigs),
-    /// `/bg=1` (any), `/light=1` (oit-planes-1..4); and for the test environment rig while a ScopedTestEnvironment is alive.
+    /// True when spec() accepts the name.
     [[nodiscard]] static bool validScenario(std::string_view scenario);
     /// The ten names (never the test environment rig).
     [[nodiscard]] static std::span<const std::string_view> scenarios();
@@ -477,10 +476,7 @@ public:
     // adds one unlit hard emitter (ForegroundEmitter*) left of the slab and in front of the checker.
     static constexpr std::string_view RasterForeground = "ras-foreground", RasterOffscreen = "ras-offscreen", RasterVolumeToggle = "ras-volume-toggle";
     static constexpr std::string_view RasterVolumeToggleTarget = "ras-volume-toggle slab-0 entity material";
-    // With ForegroundSlabWidth 1.6 a run on the device measured the post's foreground silhouette at 340 of 33 286 mask pixels
-    // (1.02 %, the RAS-1 precondition needs < 1 %: the rig is widened, never the threshold).  The silhouette follows the post's two
-    // vertical edges across the slab's height, so it does not grow with the width: the reference over that run's snapshot with
-    // the slab widened to 2.0 gives 340 of 43 628 (0.78 %), foreground 3020, offscreen 0, no ROI pixel off the checker.
+    // The post's silhouette must stay below 1 % of the slab's mask: it does at a slab width of 2.0 m, not at 1.6 m.
     static constexpr float ForegroundSlabWidth = 2.0f, ForegroundSlabHeight = 1.2f, ForegroundSlabDepth = 0.1f, ForegroundSlabYaw = 40.0f;
     static constexpr float ForegroundThickness = 5.0f, ForegroundRoughness = 0.15f, ForegroundIor = 1.5f;
     static constexpr float PostWidth = 0.15f, PostHeight = 1.6f, PostDepth = 0.15f, PostX = 0.2f, PostZ = 1.0f, PostRadiance = 4.0f;
@@ -688,15 +684,10 @@ private:
     const TransparencyScenarioSpec spec_;
     std::string name_;
     OitOrder order_;
-    std::vector<EntityID> blended_, backdrop_;
-    std::vector<EntityID> route_;
-    std::vector<EntityID> lit_; // the lit rigs' entities that are not in blended_ (back plane, opaque spheres, lights)
-    std::vector<EntityID> spheres_;
-    std::vector<EntityID> grow_; // activation-toggle/grow=1's small spheres
-    u32 growMesh_ = ~0u;         // their mesh (the grid's sphere), for the spawn of update 2N + 1
+    std::vector<EntityID> blended_, backdrop_, route_, cullPrimitives_, spheres_, grow_; // behind the accessors above
+    std::vector<EntityID> rest_; // every other entity of a rig: opaque instances, glass, lights, emitters
     void spawnGrowSpheres(ECS& ecs, bool blend); // row by row, one entity material each
     EntityID pane_ = INVALID_ENTITY, quad_ = INVALID_ENTITY, sun_ = INVALID_ENTITY;
-    EntityID toggleSlab_ = INVALID_ENTITY;
     MaterialDescriptionPtr routeStripped_;  // route-toggle/strip=1, the pane's extension while it is removed
     u32 toggleEvery_ = 0, updates_ = 0;
     bool toggleEvent_ = false;
@@ -704,28 +695,25 @@ private:
     // the add's frame, the frames the add was observed held, and whether the add is still awaited (late=1 waits for its apply).
     u64 observedFrame_ = 0, lateAddFrame_ = 0;
     u32 observedHeld_ = 0, lateHeldObserved_ = 0;
-    u32 observedRouted_ = 0, holdRoutedAtEdit_ = 0, holdRouteChecks_ = 0; // observeRoutedInstances, before the edit, the checks while held
+    u32 observedRouted_ = 0, holdRoutedAtEdit_ = 0; // observeRoutedInstances, before the edit
     u32 observedUnion_ = 0, holdUnionAtEdit_ = 0; // observePipelineUnion, before the edit
     bool holdRouteMoved_ = false;
     u64 holdRebuildFrame_ = 0;       // nb-liquid-rebuild
     u32 holdChecksAfterRebuild_ = 0;
     void flipHoldVolumeSides();
     u32 lateBound_ = LateApplyBound; // LateApplyBound clamped to the run (constructor)
-    // route-toggle/hold=K -- the scene (library edits at run time), the slab's and route-hold-glass's library materials,
-    // the sphere mesh.
+    // route-toggle/hold=K -- the scene (library edits at run time), the unused library materials and the texture of tt.
     GpuScene* holdScene_ = nullptr;
-    u32 holdSlabMaterial_ = ~0u, holdGlassMaterial_ = ~0u, holdSphereMesh_ = ~0u;
-    u32 holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u; // nb-rebuild, tt
+    u32 holdGlassMaterial_ = ~0u, holdVolumeMaterial_ = ~0u, holdTexture_ = ~0u;
     u32 holdCarrierMaterial_ = ~0u; // route-hold-carrier (hold=shrink edits it)
     void applyRouteHoldEdit(ECS& ecs, std::string_view kind);
     void editHoldMaterial(u32 material, const MaterialDescription& description);
-    bool lateAwaiting_ = false, lateFailed_ = false;
+    bool lateAwaiting_ = false;
     ActivationToggleSchedule paneSchedule_; // activation-toggle's flips (toggleEvery_; inert for the other rigs)
     std::vector<u32> listing_;
     EntityID occluder_ = INVALID_ENTITY, light_ = INVALID_ENTITY;
     u32 mesh_ = ~0u;
-    std::vector<EntityID> cullPrimitives_, cullScenery_; // the cull rigs' primitives; their floor, wall and lights
-    u32  q5Double_ = ~0u, q5Single_ = ~0u;               // Q5's two library materials (cull-classes)
+    u32 q5Double_ = ~0u, q5Single_ = ~0u; // Q5's two library materials (cull-classes)
 };
 
 } // namespace phosphor
