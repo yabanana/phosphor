@@ -20,16 +20,16 @@ Capture cases (RIGS) run the renderer once per run of the case, each capturing a
              pixels (level 0 only) <= 0.005; void when the reference cannot be trusted or the fixture is not magnified
   alpha-edge bitwise equal to the scene without decals wherever the texture's footprint has alpha 0
   temporal   numbers only (MetalFX temporal)
-  appear, same-ulp  only the byte identities every kind also checks (`identical`)
+  identical  only the byte identities every kind also checks
   attach     DEC-8: the post pixels inside the decal box of an attached decal, minus the band, equal the parked scene within dec8
   order      DEC-9: the 21 pairs of the seven creation orders over the whole image within dec9
   attached-footprint  DEC-2 on the moving panel (|albedo - reference| <= dec2.max_abs) plus the reference's validations (a) / (b)
   orphan     outside the old areas of a destroyed panel: dec3 per signal, one rejected decal, no rows pass
   rows       128 `DECALS check` lines, each PASS and followed by a PASS `DECALS rows` line with its one attached decal
   dec6, dec6-textured, dec6-normal  DEC-6: the meshlet path (`M-` runs) against the forced indexed overflow (`O-` runs), over the pixels valid
-             in both captures outside the band (void below 90 %).  dec6 judges max abs of albedo and roughness within dec6.constant_max_abs
-             (`judged` "material": metallic and occlusion; "hdr": mean abs of hdr over the roi and every footprint); dec6-textured the mean abs
-             per channel and footprint within dec6.textured_mean_abs; dec6-normal the max angle of the guide normal within dec6.normal_degrees.
+             in both captures outside the band (void below 90 %).  dec6 judges the channels `judged` names: max abs of a guide within
+             dec6.constant_max_abs, mean abs of hdr over the roi and every footprint; dec6-textured the mean abs per channel and footprint
+             within dec6.textured_mean_abs; dec6-normal the max angle of the guide normal within dec6.normal_degrees.
              Every other signal is published.  No forced run may leave an overflow frame unapplied
   overflow-pair  pair-px on two scenes under forced overflow, plus the same unapplied rule
 A control must exit 1: it plants a difference the gate has to see, and exits 0 when the gate does not.  `no-overflow` serves the overflow runs of
@@ -41,12 +41,9 @@ control `mask` clears a bit of every 7th non-zero tile, so every check prints FA
 from __future__ import annotations
 
 import itertools
-import json
-import os
 import pathlib
 import re
 import shutil
-import subprocess
 import sys
 import time
 from typing import NamedTuple
@@ -55,23 +52,13 @@ import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool, table_plan  # noqa: E402
+from capture_run import (BUDGET_SECONDS, EXIT_FAILED, EXIT_MET, RUN_TIMEOUT_SECONDS, InvalidRun, bit_differs, exit_line_problem,  # noqa: E402
+                         read_pfm, read_report_file, run_tool, start_renderer, table_plan, threshold, ulp_distance)
 import f16_check  # noqa: E402
 import f16_reference  # noqa: E402
-import gpu_lock  # noqa: E402
-import pfm  # noqa: E402
 
 USAGE = "usage: decal_check.py BINARY OUTDIR CASE [--control NAME]"
-EXIT_LINE = re.compile(r"^EXIT (-?\d+)$")
 PASS_NAME = "Decal tile mask"
-
-
-def exit_line_problem(returncode, text):
-    """The renderer prints `EXIT <code>` last: None, or why the log disagrees with the return code."""
-    found = [m.group(1) for m in map(EXIT_LINE.match, text.splitlines()) if m]
-    if found and int(found[-1]) == returncode:
-        return None
-    return f"the last EXIT line ({found[-1] if found else 'missing'}) differs from the return code {returncode}"
 
 
 def is_count(value):
@@ -88,8 +75,6 @@ def pass_names(report):
 
 # --- the capture cases: their table ----------------------------------------------------------------------------------------------------
 
-BUDGET_SECONDS = 270  # below the runner's 300 s
-RUN_TIMEOUT_SECONDS = 120
 BOX_SCALE_CONTROL = 1.05  # the control of a footprint: the reference's box scaled
 
 BASE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --resolution 1280x720 "
@@ -115,25 +100,22 @@ FOOTPRINT_UNLIT, AWAY_UNLIT = "decal-footprint-unlit", "decal-footprint-away-unl
 BINNING = ("--material-binning", "on")
 EXACT_ALL = ("--debug-material-module", "exact-all")
 LOBE_GUIDE = ("--debug-lobe-guide", "64")  # the period: two checks over the 128 frames
-ASYNC = ("--debug-async-compute",)
-TRANSIENTS = ("--debug-graph-transients",)
+PATHS = (("async", ("--debug-async-compute",)), ("transients", ("--debug-graph-transients",)))  # other schedules of the same frame
 NO_MARKER = "PHOSPHOR_DIAGNOSTIC_DECAL_CLASS_NO_MARKER"
-DIAGNOSTIC_PREFIX = "PHOSPHOR_DIAGNOSTIC_"
 
 
 class Run(NamedTuple):
-    """One renderer process: `name` (also the file stem under OUTDIR), the scene, the capture signal, the frame, extra options,
-    whether it exports the reference snapshot (`--export-reference`), the environment variables (name, value pairs) it adds and whether
-    it records GPU timing (a report without it lists no passes)."""
+    """One renderer process: `name` (also the file stem under OUTDIR), the scene, the capture signal, the frame, extra options, the frame
+    whose reference snapshot it exports (`--export-reference`), the environment variables (name, value pairs) it adds and whether it records
+    GPU timing (a report without it lists no passes)."""
     name: str
     scene: str
     signal: str
     frame: int = CAPTURE_FRAME
     extras: tuple = ()
-    snap: bool = False
+    snap: int | None = None
     env: tuple = ()
     timing: bool = False
-    snap_frame: int | None = None  # the frame of the exported snapshot when it differs from the captured one
 
 
 def equal_runs(scene, signals, extras=(), tag=""):
@@ -160,16 +142,8 @@ def binning_pairs(signals):
 
 
 def footprint_runs(fp_scene, with_away):
-    runs = [Run("FP-guide-albedo", fp_scene, "guide-albedo", snap=True), Run("FP-guide-material", fp_scene, "guide-material")]
-    return runs + ([Run("AW-guide-albedo", AWAY, "guide-albedo", snap=True)] if with_away else [])
-
-
-def outside_runs(fp_scene, aw_scene, signals, snap_signal):
-    runs = []
-    for signal in signals:
-        runs.append(Run(f"FP-{signal}", fp_scene, signal, snap=signal == snap_signal))
-        runs.append(Run(f"AW-{signal}", aw_scene, signal))
-    return runs
+    runs = [Run("FP-guide-albedo", fp_scene, "guide-albedo", snap=CAPTURE_FRAME), Run("FP-guide-material", fp_scene, "guide-material")]
+    return runs + ([Run("AW-guide-albedo", AWAY, "guide-albedo", snap=CAPTURE_FRAME)] if with_away else [])
 
 
 def outside_pairs(signals):
@@ -185,6 +159,22 @@ def inactive_runs(flag):
 
 def rig(mode, runs, judge, controls=(), **params):
     return dict(params, mode=mode, runs=runs, judge=judge, controls=tuple(controls))
+
+
+def outside_rig(mode, fp_scene, aw_scene, signals, controls=(), reference="footprint"):
+    """`FP-<signal>` on the decorated scene, the first with the reference snapshot, against `AW-<signal>` on the parked one."""
+    runs = []
+    for signal in signals:
+        runs.append(Run(f"FP-{signal}", fp_scene, signal, snap=CAPTURE_FRAME if signal == signals[0] else None))
+        runs.append(Run(f"AW-{signal}", aw_scene, signal))
+    return rig(mode, runs, "outside", controls, pairs=outside_pairs(signals), reference=reference)
+
+
+def add_path_rigs(rigs, prefix, plain, judge="identical"):
+    """`<prefix>async` and `<prefix>transients`: the run `plain` and its twin on that path capture the same bytes."""
+    for name, option in PATHS:
+        twin = plain._replace(name=f"{plain.name}-{name}", extras=plain.extras + option)
+        rigs[prefix + name] = rig("R", [plain, twin], judge, identical=[(plain.name, twin.name)])
 
 
 def build_rigs():
@@ -208,37 +198,31 @@ def build_rigs():
     rigs["footprint"] = rig("R", footprint_runs(FOOTPRINT, True), "footprint", ["box-scaled"], reference="footprint",
                             sets=[("FP-guide-albedo", "FP-guide-material")], away="AW-guide-albedo")
     rigs["footprint-half"] = rig("R", footprint_runs("decal-footprint-half", False), "footprint", reference="footprint-half",
-                                 sets=[("FP-guide-albedo", "FP-guide-material")], away=None)
+                                 sets=[("FP-guide-albedo", "FP-guide-material")])
     rigs["footprint-mirrored"] = rig("R", footprint_runs("decal-footprint-mirrored", False), "footprint", reference="footprint",
-                                     sets=[("FP-guide-albedo", "FP-guide-material")], away=None)
+                                     sets=[("FP-guide-albedo", "FP-guide-material")])
     rigs["footprint-apple9"] = rig(
         "R", footprint_runs(FOOTPRINT, False) + [run._replace(name=run.name + "-apple9", extras=APPLE9)
                                                   for run in footprint_runs(FOOTPRINT, False)], "footprint", reference="footprint",
-        sets=[("FP-guide-albedo", "FP-guide-material"), ("FP-guide-albedo-apple9", "FP-guide-material-apple9")], away=None,
+        sets=[("FP-guide-albedo", "FP-guide-material"), ("FP-guide-albedo-apple9", "FP-guide-material-apple9")],
         identical=[("FP-guide-albedo", "FP-guide-albedo-apple9"), ("FP-guide-material", "FP-guide-material-apple9")])
     for kind, mode in (("restir", "R"), ("clustered", "C"), ("ddgi", "D"), ("rtrefl", "X")):
-        rigs[f"outside-{kind}"] = rig(mode, outside_runs(FOOTPRINT, AWAY, GUIDES, "guide-albedo"), "outside",
-                                      ["identity"] if kind == "restir" else [], pairs=outside_pairs(GUIDES), snap="FP-guide-albedo")
-        rigs[f"outside-{kind}-resolve"] = rig(mode, outside_runs(FOOTPRINT, AWAY, ("resolve-normal", "reactive"), "resolve-normal"),
-                                              "outside", pairs=outside_pairs(("resolve-normal", "reactive")), snap="FP-resolve-normal")
-    rigs["outside-unlit"] = rig("U", outside_runs(FOOTPRINT_UNLIT, AWAY_UNLIT, ("hdr", "reactive"), "hdr"), "outside",
-                                pairs=outside_pairs(("hdr", "reactive")), snap="FP-hdr")
+        rigs[f"outside-{kind}"] = outside_rig(mode, FOOTPRINT, AWAY, GUIDES, ["identity"] if kind == "restir" else [])
+        rigs[f"outside-{kind}-resolve"] = outside_rig(mode, FOOTPRINT, AWAY, ("resolve-normal", "reactive"))
+    rigs["outside-unlit"] = outside_rig("U", FOOTPRINT_UNLIT, AWAY_UNLIT, ("hdr", "reactive"))
     rigs["tile-inactive"] = rig("U", inactive_runs("--tile-resolve"), "inactive", reason="tile resolve")
     rigs["adaptive-inactive"] = rig("U", inactive_runs("--adaptive-shading"), "inactive", reason="adaptive shading")
     rigs["appear"] = rig("R", [Run("AP-guide-albedo-f59", "decal-appear", "guide-albedo", 59),
                                Run("AP-guide-albedo-f60", "decal-appear", "guide-albedo", 60),
                                Run("AP-guide-albedo-f59-off", "decal-appear", "guide-albedo", 59, DECALS_OFF),
-                               Run("FP-guide-albedo-f60", FOOTPRINT, "guide-albedo", 60)], "appear",
+                               Run("FP-guide-albedo-f60", FOOTPRINT, "guide-albedo", 60)], "identical",
                          identical=[("AP-guide-albedo-f59", "AP-guide-albedo-f59-off"), ("AP-guide-albedo-f60", "FP-guide-albedo-f60")])
     rigs["overflow-undecorated"] = rig("R", [Run("FP-guide-albedo", FOOTPRINT, "guide-albedo", extras=OVERFLOW + NO_OVERFLOW),
                                              Run("AW-guide-albedo", AWAY, "guide-albedo", extras=OVERFLOW + NO_OVERFLOW)], "overflow",
                                        identical=[("FP-guide-albedo", "AW-guide-albedo")], subject="FP-guide-albedo")
-    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
-        rigs[name] = rig("R", [Run("FP-guide-albedo", FOOTPRINT, "guide-albedo"),
-                               Run("FP-guide-albedo-" + name, FOOTPRINT, "guide-albedo", extras=(flag,))], "same-ulp",
-                         identical=[("FP-guide-albedo", "FP-guide-albedo-" + name)])
+    add_path_rigs(rigs, "", Run("FP-guide-albedo", FOOTPRINT, "guide-albedo"))
     rigs["reactive-temporal"] = rig("U", [Run("FP-reactive", FOOTPRINT_UNLIT, "reactive", extras=TEMPORAL),
-                                          Run("AW-reactive", AWAY_UNLIT, "reactive", extras=TEMPORAL)], "same-ulp",
+                                          Run("AW-reactive", AWAY_UNLIT, "reactive", extras=TEMPORAL)], "identical",
                                     identical=[("FP-reactive", "AW-reactive")])
     add_features_rigs(rigs)
     add_normal_rigs(rigs)
@@ -249,17 +233,23 @@ def build_rigs():
     return rigs
 
 
-def dec6_rig(scene, reference=None, judge="dec6", extras=(), controls=(), judged="dec6", mode="R"):
-    """Per signal `M-<signal>` on the meshlet path and `O-<signal>` with the indexed overflow forced.  The run `snap` exports the reference
-    snapshot: the meshlet albedo (hdr when unlit, the normal for dec6-normal) of a scene with a reference; dec6-textured adds a position run."""
+# What dec6 judges: the channels of each signal, the others are only published
+CONSTANT = {"guide-albedo": (0, 1, 2), "guide-material": (0,)}
+METALLIC_OCCLUSION = {"guide-material": (1, 2)}
+RADIANCE = {"hdr": (0, 1, 2)}
+
+
+def dec6_rig(scene, reference=None, judge="dec6", extras=(), controls=(), judged=CONSTANT, mode="R"):
+    """Per signal `M-<signal>` on the meshlet path and `O-<signal>` with the indexed overflow forced.  The reference snapshot comes from the
+    meshlet albedo (hdr when unlit, the normal for dec6-normal) of a scene with a reference; dec6-textured adds a position run for it."""
     signals = ("hdr", "resolve-normal", "reactive") if mode == "U" else ("hdr",) + GUIDES + ("resolve-normal",)
     snapped = "guide-normal" if judge == "dec6-normal" else "hdr" if mode == "U" else "guide-albedo"
-    runs = [Run(f"{side}-{signal}", scene, signal, extras=extras + forced, snap=bool(reference) and side == "M" and signal == snapped)
+    runs = [Run(f"{side}-{signal}", scene, signal, extras=extras + forced,
+                snap=CAPTURE_FRAME if reference and side == "M" and signal == snapped else None)
             for signal in signals for side, forced in (("M", ()), ("O", OVERFLOW))]
     if judge == "dec6-textured":
-        runs.append(Run("M-shadow-position", scene, "shadow-position", snap=True))
-    return rig(mode, runs, judge, controls, reference=reference, judged=judged, pairs=[(f"M-{s}", f"O-{s}", s) for s in signals],
-               snap=next((run.name for run in runs if run.snap), None))
+        runs.append(Run("M-shadow-position", scene, "shadow-position", snap=CAPTURE_FRAME))
+    return rig(mode, runs, judge, controls, reference=reference, judged=judged, pairs=[(f"M-{s}", f"O-{s}", s) for s in signals])
 
 
 def add_overflow_rigs(rigs):
@@ -275,22 +265,21 @@ def add_overflow_rigs(rigs):
         rigs[scene] = dec6_rig(scene, f"normal-{surface}", judge="dec6-normal", controls=control)
     rigs[AWAY] = dec6_rig(AWAY, "footprint-away")
     rigs["decal-footprint-vc"] = dec6_rig("decal-footprint-vc", "footprint")
-    rigs[FOOTPRINT_UNLIT] = dec6_rig(FOOTPRINT_UNLIT, "footprint", judged="hdr", mode="U")
-    for judged in ("hdr", "material"):
-        rigs[f"{FOOTPRINT}+{judged}"] = dec6_rig(FOOTPRINT, "footprint", judged=judged)
-    for form, extras in (("fog", ATMOSPHERE), ("async", ASYNC), ("transients", TRANSIENTS)):
+    rigs[FOOTPRINT_UNLIT] = dec6_rig(FOOTPRINT_UNLIT, "footprint", judged=RADIANCE, mode="U")
+    for form, judged in (("hdr", RADIANCE), ("material", METALLIC_OCCLUSION)):
+        rigs[f"{FOOTPRINT}+{form}"] = dec6_rig(FOOTPRINT, "footprint", judged=judged)
+    for form, extras in (("fog", ATMOSPHERE), *PATHS):
         rigs[f"{FOOTPRINT}+{form}"] = dec6_rig(FOOTPRINT, "footprint", extras=extras)
     rigs["decal-features-restir+lobe-guide"] = dec6_rig("decal-features-restir", extras=LOBE_GUIDE)
 
     runs, pairs, identical = [], [], []
     for signal in GUIDES:
         meshlet, forced, native = f"M-{signal}-apple9", f"O-{signal}-apple9", f"O-{signal}"
-        runs += [Run(meshlet, FOOTPRINT, signal, extras=APPLE9, snap=signal == "guide-albedo"),
+        runs += [Run(meshlet, FOOTPRINT, signal, extras=APPLE9, snap=CAPTURE_FRAME if signal == "guide-albedo" else None),
                  Run(forced, FOOTPRINT, signal, extras=APPLE9 + OVERFLOW), Run(native, FOOTPRINT, signal, extras=OVERFLOW)]
         pairs.append((meshlet, forced, signal))
         identical.append((native, forced))
-    rigs[f"{FOOTPRINT}+apple9"] = rig("R", runs, "dec6", reference="footprint", judged="dec6", pairs=pairs, identical=identical,
-                                      snap="M-guide-albedo-apple9")
+    rigs[f"{FOOTPRINT}+apple9"] = rig("R", runs, "dec6", reference="footprint", judged=CONSTANT, pairs=pairs, identical=identical)
 
     for name, mode, scene, signals, extras in (
             ("decal-equals-material-unlit+pair", "U", "decal-equals-material-unlit", ("hdr",), ()),
@@ -305,24 +294,24 @@ NORMAL_LERP = ("--debug-decals-corrupt", "normal-lerp")
 EMISSION_CORRUPT = ("--debug-decals-corrupt", "emission-guide")
 
 
-def signal_run(tag, scene, signal="guide-normal", extras=(), snap=False):
+def signal_run(tag, scene, signal="guide-normal", extras=(), snap=None):
     """`<tag>-<signal>` on `scene`."""
     return Run(f"{tag}-{signal}", scene, signal, extras=tuple(extras), snap=snap)
 
 
 def add_normal_rigs(rigs):
     """A dec4 case is (reference rig, guide-normal run that snaps the camera, its parked `-away` run, resolve-normal run or None)."""
-    plane = [signal_run("G", NORMAL_PLANE, snap=True), signal_run("W", NORMAL_PLANE + "-away")]
-    sphere = [signal_run("S", NORMAL_SPHERE, snap=True), signal_run("V", NORMAL_SPHERE + "-away")]
+    plane = [signal_run("G", NORMAL_PLANE, snap=CAPTURE_FRAME), signal_run("W", NORMAL_PLANE + "-away")]
+    sphere = [signal_run("S", NORMAL_SPHERE, snap=CAPTURE_FRAME), signal_run("V", NORMAL_SPHERE + "-away")]
     rigs["normal"] = rig("R", plane + sphere, "dec4", ["normal-lerp"],
                          cases=[("normal-plane", "G-guide-normal", "W-guide-normal", None),
                                 ("normal-sphere", "S-guide-normal", "V-guide-normal", None)])
-    rigs["normal-half"] = rig("R", [signal_run("H", NORMAL_PLANE + "-half", snap=True), plane[1]], "dec4",
+    rigs["normal-half"] = rig("R", [signal_run("H", NORMAL_PLANE + "-half", snap=CAPTURE_FRAME), plane[1]], "dec4",
                               cases=[("normal-plane-half", "H-guide-normal", "W-guide-normal", None)])
-    rigs["normal-mirrored"] = rig("R", [signal_run("M", NORMAL_PLANE + "-mirrored", snap=True),
+    rigs["normal-mirrored"] = rig("R", [signal_run("M", NORMAL_PLANE + "-mirrored", snap=CAPTURE_FRAME),
                                         signal_run("N", NORMAL_PLANE + "-mirrored-away")], "dec4",
                                   cases=[("normal-plane-mirrored", "M-guide-normal", "N-guide-normal", None)])
-    rigs["normal-apple9"] = rig("R", [signal_run("A", NORMAL_SPHERE, extras=APPLE9, snap=True), signal_run("S", NORMAL_SPHERE),
+    rigs["normal-apple9"] = rig("R", [signal_run("A", NORMAL_SPHERE, extras=APPLE9, snap=CAPTURE_FRAME), signal_run("S", NORMAL_SPHERE),
                                       sphere[1]], "dec4", cases=[("normal-sphere", "A-guide-normal", "V-guide-normal", None)],
                                 identical=[("A-guide-normal", "S-guide-normal")])
     rigs["normal-resolve"] = rig(
@@ -330,12 +319,9 @@ def add_normal_rigs(rigs):
               sphere[0], signal_run("S", NORMAL_SPHERE, "resolve-normal"), sphere[1]], "dec4-resolve",
         cases=[("normal-plane", "G-guide-normal", "W-guide-normal", "G-resolve-normal"),
                ("normal-sphere", "S-guide-normal", "V-guide-normal", "S-resolve-normal")])
-    rigs["normal-rtrefl"] = rig("R", [signal_run("G", NORMAL_PLANE), signal_run("X", NORMAL_PLANE + "-rtrefl")], "same-ulp",
+    rigs["normal-rtrefl"] = rig("R", [signal_run("G", NORMAL_PLANE), signal_run("X", NORMAL_PLANE + "-rtrefl")], "identical",
                                 identical=[("G-guide-normal", "X-guide-normal")], modes={"X-guide-normal": "X"})
-    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
-        twin = f"G-guide-normal-{name}"
-        rigs[f"normal-{name}"] = rig("R", [signal_run("G", NORMAL_PLANE), Run(twin, NORMAL_PLANE, "guide-normal", extras=(flag,))],
-                                     "same-ulp", identical=[("G-guide-normal", twin)])
+    add_path_rigs(rigs, "normal-", signal_run("G", NORMAL_PLANE))
     resolve = [signal_run(tag, scene, "resolve-normal")
                for tag, scene in (("G", NORMAL_PLANE), ("W", NORMAL_PLANE + "-away"), ("S", NORMAL_SPHERE), ("V", NORMAL_SPHERE + "-away"))]
     rigs["outside-normal"] = rig(
@@ -351,27 +337,27 @@ def add_emission_rigs(rigs):
         "R", [signal_run("E", lit), signal_run("F", parked), signal_run("E", lit, "resolve-normal"),
               signal_run("F", parked, "resolve-normal"), signal_run("K", FOOTPRINT), signal_run("L", AWAY)], "whole",
         pairs=[("E-guide-normal", "F-guide-normal"), ("E-resolve-normal", "F-resolve-normal"), ("K-guide-normal", "L-guide-normal")])
-    rigs["emission"] = rig("R", [Run("E-hdr", lit, "hdr", snap=True), Run("F-hdr", parked, "hdr")], "emission",
+    rigs["emission"] = rig("R", [Run("E-hdr", lit, "hdr", snap=CAPTURE_FRAME), Run("F-hdr", parked, "hdr")], "emission",
                            pairs=[("E-hdr", "F-hdr")])
     rigs["emission-guide"] = rig(
         "R", [Run(f"{side}-guide-emission{tag}", scene, "guide-emission", extras=extras)
               for tag, extras in (("", ()), ("-ssr", SSR)) for side, scene in (("E", lit), ("F", parked))], "guide-emission",
         ["emission-guide"], pairs=[("E-guide-emission", "F-guide-emission"), ("E-guide-emission-ssr", "F-guide-emission-ssr")])
-    rigs["emission-ssr"] = rig("R", [Run("E-hdr-ssr", lit, "hdr", extras=SSR, snap=True), Run("F-hdr-ssr", parked, "hdr", extras=SSR)],
+    rigs["emission-ssr"] = rig("R", [Run("E-hdr-ssr", lit, "hdr", extras=SSR, snap=CAPTURE_FRAME), Run("F-hdr-ssr", parked, "hdr", extras=SSR)],
                                "emission-ssr", pairs=[("E-hdr-ssr", "F-hdr-ssr")])
-    rigs["emission-overflow"] = rig("R", [Run("O-hdr", lit, "hdr", extras=OVERFLOW, snap=True),
+    rigs["emission-overflow"] = rig("R", [Run("O-hdr", lit, "hdr", extras=OVERFLOW, snap=CAPTURE_FRAME),
                                           Run("P-hdr", parked, "hdr", extras=OVERFLOW)], "emission",
-                                    pairs=[("O-hdr", "P-hdr")], unapplied=("O-hdr", "P-hdr"))
-    rigs["emission-unlit"] = rig("U", [Run("U-hdr", unlit, "hdr", snap=True), Run("Q-hdr", unlit_parked, "hdr"),
+                                    pairs=[("O-hdr", "P-hdr")])
+    rigs["emission-unlit"] = rig("U", [Run("U-hdr", unlit, "hdr", snap=CAPTURE_FRAME), Run("Q-hdr", unlit_parked, "hdr"),
                                        Run("UO-hdr", unlit, "hdr", extras=OVERFLOW),
                                        Run("QO-hdr", unlit_parked, "hdr", extras=OVERFLOW)], "unlit",
                                  pairs=[("U-hdr", "Q-hdr"), ("UO-hdr", "QO-hdr")])
-    rigs["emission-fog"] = rig("R", [Run("E-hdr-fog", lit, "hdr", extras=ATMOSPHERE, snap=True),
+    rigs["emission-fog"] = rig("R", [Run("E-hdr-fog", lit, "hdr", extras=ATMOSPHERE, snap=CAPTURE_FRAME),
                                      Run("F-hdr-fog", parked, "hdr", extras=ATMOSPHERE)], "fog", pairs=[("E-hdr-fog", "F-hdr-fog")])
 
 
 def add_features_rigs(rigs):
-    """The exact-module feature scenes, binning, lobe guide, exact-all, async and transients."""
+    """The exact-module feature scenes, binning, lobe guide and exact-all."""
     hdr_guides = ("hdr",) + GUIDES
     features = "decal-features-restir"
     rigs["equal-features-restir"] = rig("R", equal_runs(features, hdr_guides), "pair-px", ["decals-off", "after-guides"],
@@ -380,7 +366,7 @@ def add_features_rigs(rigs):
     rigs["equal-features-unlit"] = rig("U", equal_runs(unlit, ("hdr",)), "pair-px", ["decals-off"], pairs=equal_pairs(("hdr",)))
     rigs["equal-features-restir-apple9"] = rig("R", equal_runs(features, hdr_guides, APPLE9), "pair-px", pairs=equal_pairs(hdr_guides))
     rigs["features-guides-apple9-native"] = rig(
-        "R", [Run(f"A-{g}", features, g) for g in GUIDES] + [Run(f"A-{g}-apple9", features, g, extras=APPLE9) for g in GUIDES], "same-ulp",
+        "R", [Run(f"A-{g}", features, g) for g in GUIDES] + [Run(f"A-{g}-apple9", features, g, extras=APPLE9) for g in GUIDES], "identical",
         identical=[(f"A-{g}", f"A-{g}-apple9") for g in GUIDES])
     rigs["equal-features-unlit-temporal"] = rig("U", equal_runs(unlit, ("hdr",), TEMPORAL), "pair-px", pairs=equal_pairs(("hdr",)))
     rigs["features-lobe-guide"] = rig("R", [Run("LG-A-hdr", features, "hdr", extras=LOBE_GUIDE),
@@ -394,14 +380,11 @@ def add_features_rigs(rigs):
                                   pairs=binning_pairs(("hdr", "guide-albedo")))
     signals = ("guide-normal", "guide-material", "guide-emission")
     rigs["features-binned-guides"] = rig("R", option_runs("BN", BINNING, features, signals), "binning", pairs=binning_pairs(signals))
-    rigs["exact-all-guides"] = rig("R", option_runs("EA", EXACT_ALL, FOOTPRINT, ("guide-albedo", "guide-normal")), "same-ulp",
+    rigs["exact-all-guides"] = rig("R", option_runs("EA", EXACT_ALL, FOOTPRINT, ("guide-albedo", "guide-normal")), "identical",
                                    identical=[("EA-guide-albedo", "GN-guide-albedo"), ("EA-guide-normal", "GN-guide-normal")])
-    rigs["exact-all-guides-material"] = rig("R", option_runs("EA", EXACT_ALL, FOOTPRINT, ("guide-material", "guide-emission")), "same-ulp",
+    rigs["exact-all-guides-material"] = rig("R", option_runs("EA", EXACT_ALL, FOOTPRINT, ("guide-material", "guide-emission")), "identical",
                                             identical=[("EA-guide-material", "GN-guide-material"), ("EA-guide-emission", "GN-guide-emission")])
-    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
-        rigs[f"features-{name}"] = rig("R", [Run("A-guide-albedo", features, "guide-albedo"),
-                                             Run(f"A-guide-albedo-{name}", features, "guide-albedo", extras=(flag,))], "same-ulp",
-                                       identical=[("A-guide-albedo", f"A-guide-albedo-{name}")])
+    add_path_rigs(rigs, "features-", Run("A-guide-albedo", features, "guide-albedo"))
 
 
 TEXTURED = "decal-textured"
@@ -411,7 +394,7 @@ QUAD_NAMES = ("G-guide-albedo-quad", "G-guide-material-quad", "G-shadow-position
 
 def textured_runs(scene, tag="G", extras=()):
     """guide-albedo (snapping the exported reference), guide-material and shadow-position (the plane of every pixel)."""
-    return [signal_run(tag, scene, signal, extras, snap=signal == "guide-albedo")
+    return [signal_run(tag, scene, signal, extras, snap=CAPTURE_FRAME if signal == "guide-albedo" else None)
             for signal in ("guide-albedo", "guide-material", "shadow-position")]
 
 
@@ -421,16 +404,13 @@ def add_textured_rigs(rigs):
     plain = signal_run("G", TEXTURED, "guide-albedo")
     rigs["textured"] = rig("R", textured_runs(TEXTURED), "dec5", ["quad-derivatives"], names=names)
     rigs["textured-mirrored"] = rig("R", textured_runs("decal-textured-mirrored"), "dec5", names=names)
-    rigs["textured-clustered"] = rig("R", [plain, signal_run("C", "decal-textured-clustered", "guide-albedo")], "same-ulp",
+    rigs["textured-clustered"] = rig("R", [plain, signal_run("C", "decal-textured-clustered", "guide-albedo")], "identical",
                                      identical=[("G-guide-albedo", "C-guide-albedo")], modes={"C-guide-albedo": "C"})
     rigs["textured-apple9"] = rig(
         "R", textured_runs(TEXTURED, "A", APPLE9) + [plain, signal_run("G", TEXTURED, "guide-material")], "dec5",
         names=("A-guide-albedo", "A-guide-material", "A-shadow-position"),
         identical=[("A-guide-albedo", "G-guide-albedo"), ("A-guide-material", "G-guide-material")])
-    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
-        twin = f"G-guide-albedo-{name}"
-        rigs[f"textured-{name}"] = rig("R", [plain, Run(twin, TEXTURED, "guide-albedo", extras=(flag,))], "same-ulp",
-                                       identical=[("G-guide-albedo", twin)])
+    add_path_rigs(rigs, "textured-", plain)
     rigs["textured-alpha-edge"] = rig(
         "R", textured_runs(TEXTURED) + [signal_run("W", TEXTURED + "-away", signal) for signal in ("guide-albedo", "guide-material")],
         "alpha-edge", names=names, pairs=[("G-guide-albedo", "W-guide-albedo"), ("G-guide-material", "W-guide-material")])
@@ -465,7 +445,7 @@ def albedo_run(name, scene, **fields):
 def add_attached_rigs(rigs):
     """Decals attached to a moving panel and the draw order of overlapping ones.  A case of `attach` is (reference rig, guide-albedo run,
     parked run); of `attached-footprint`, (reference rig, guide-albedo run that snaps, shadow-position run or None)."""
-    plain = [albedo_run(f"{tag}-guide-albedo", "decal-" + name, snap=True) for tag, name in ATTACHED_VARIANTS]
+    plain = [albedo_run(f"{tag}-guide-albedo", "decal-" + name, snap=CAPTURE_FRAME) for tag, name in ATTACHED_VARIANTS]
     rigs["attach"] = rig("R", plain + [albedo_run("AW-guide-albedo", ATTACHED_AWAY)], "attach", ["attach"],
                          cases=[(name, f"{tag}-guide-albedo", "AW-guide-albedo") for tag, name in ATTACHED_VARIANTS])
     orders = [albedo_run(f"OR-o{k}", f"decal-order-o{k}") for k in range(7)]
@@ -479,35 +459,28 @@ def add_attached_rigs(rigs):
         cases=[(name, f"{tag}-guide-albedo", f"{tag}-shadow-position") for tag, name in ATTACHED_VARIANTS])
     for name, tag, scene, reference, controls in (("order-footprint", "OF", "decal-order", "order", ["box-scaled"]),
                                                   ("order-swapped", "SW", "decal-order-swapped", "order-swapped", [])):
-        runs = [albedo_run(f"{tag}-guide-albedo", scene, snap=True), Run(f"{tag}-guide-material", scene, "guide-material")]
-        rigs[name] = rig("R", runs, "footprint", controls, reference=reference, sets=[(runs[0].name, runs[1].name)], away=None)
+        runs = [albedo_run(f"{tag}-guide-albedo", scene, snap=CAPTURE_FRAME), Run(f"{tag}-guide-material", scene, "guide-material")]
+        rigs[name] = rig("R", runs, "footprint", controls, reference=reference, sets=[(runs[0].name, runs[1].name)])
     signals = GUIDES + ("resolve-normal",)
-    rigs["attached-outside"] = rig("R", outside_runs(ATTACHED, ATTACHED_AWAY, signals, "guide-albedo"), "outside", ["identity"],
-                                   pairs=outside_pairs(signals), snap="FP-guide-albedo", reference="attached")
-    rigs["attached-outside-unlit"] = rig("U", outside_runs(ATTACHED_UNLIT, ATTACHED_AWAY_UNLIT, ("hdr",), "hdr"), "outside",
-                                         pairs=outside_pairs(("hdr",)), snap="FP-hdr", reference="attached")
+    rigs["attached-outside"] = outside_rig("R", ATTACHED, ATTACHED_AWAY, signals, ["identity"], "attached")
+    rigs["attached-outside-unlit"] = outside_rig("U", ATTACHED_UNLIT, ATTACHED_AWAY_UNLIT, ("hdr",), reference="attached")
     for name, scene in (("attached-orphan", "decal-attached-orphan"), ("attached-orphan-reuse", "decal-attached-orphan-reuse")):
         runs = []
         for signal in signals:
-            snap = signal == "guide-albedo"
-            runs += [Run(f"SU-{signal}", scene, signal, ORPHAN_FRAME, timing=True, snap=snap,
-                         snap_frame=LAST_PANEL_FRAME if snap else None),
-                     Run(f"TW-{signal}", ATTACHED_AWAY, signal, ORPHAN_FRAME, timing=True, snap=snap)]
+            last, now = (LAST_PANEL_FRAME, ORPHAN_FRAME) if signal == "guide-albedo" else (None, None)
+            runs += [Run(f"SU-{signal}", scene, signal, ORPHAN_FRAME, timing=True, snap=last),
+                     Run(f"TW-{signal}", ATTACHED_AWAY, signal, ORPHAN_FRAME, timing=True, snap=now)]
         rigs[name] = rig("R", runs, "orphan", pairs=[(f"SU-{s}", f"TW-{s}", s) for s in signals])
     rigs["attached-rows"] = rig("R", [albedo_run("RW-attached", ATTACHED, extras=CHECKS),
                                       albedo_run("RW-hier", "decal-attached-hier", extras=CHECKS)], "rows", ["mask"])
-    apple9 = [albedo_run("AT-guide-albedo", ATTACHED, snap=True), albedo_run("AT-guide-albedo-apple9", ATTACHED, extras=APPLE9),
+    apple9 = [albedo_run("AT-guide-albedo", ATTACHED, snap=CAPTURE_FRAME), albedo_run("AT-guide-albedo-apple9", ATTACHED, extras=APPLE9),
               Run("AT-guide-material", ATTACHED, "guide-material"),
               Run("AT-guide-material-apple9", ATTACHED, "guide-material", extras=APPLE9),
               Run("U-hdr", ATTACHED_UNLIT, "hdr"), Run("U-hdr-apple9", ATTACHED_UNLIT, "hdr", extras=APPLE9)]
     rigs["attached-apple9"] = rig(
         "R", apple9, "attached-footprint", cases=[("attached", "AT-guide-albedo", None)], modes={"U-hdr": "U", "U-hdr-apple9": "U"},
-        identical=[(f"{name}", f"{name}-apple9") for name in ("AT-guide-albedo", "AT-guide-material", "U-hdr")])
-    for name, flag in (("async", "--debug-async-compute"), ("transients", "--debug-graph-transients")):
-        twin = f"AT-{name}"
-        rigs[f"attached-{name}"] = rig("R", [albedo_run("AT-plain", ATTACHED, extras=CHECKS),
-                                             albedo_run(twin, ATTACHED, extras=CHECKS + (flag,))], "rows",
-                                       identical=[("AT-plain", twin)])
+        identical=[(name, f"{name}-apple9") for name in ("AT-guide-albedo", "AT-guide-material", "U-hdr")])
+    add_path_rigs(rigs, "attached-", albedo_run("AT-guide-albedo", ATTACHED, extras=CHECKS), "rows")
     signals = ("hdr", "reactive")
     rigs["attached-temporal"] = rig(
         "U", [Run(f"{side}-{signal}", scene, signal, extras=TEMPORAL) for signal in signals
@@ -541,9 +514,8 @@ def build_command(binary, outdir, run, mode):
     folder = pathlib.Path(outdir)
     command += ["--capture-linear", str(folder / f"{run.name}.pfm"), "--capture-linear-frame", str(run.frame),
                 "--capture-linear-signal", run.signal]
-    if run.snap:
-        command += ["--export-reference", str(folder / f"{run.name}-snap"), "--export-reference-frame",
-                    str(run.frame if run.snap_frame is None else run.snap_frame)]
+    if run.snap is not None:
+        command += ["--export-reference", str(folder / f"{run.name}-snap"), "--export-reference-frame", str(run.snap)]
     return command + ["--report", str(folder / f"{run.name}.json")]
 
 
@@ -556,7 +528,7 @@ def control_runs(rig, control):
                 [runs[f"O-{signal}"]._replace(name=f"O-{signal}-noov", extras=OVERFLOW + NO_OVERFLOW) for signal in signals] +
                 [run for run in runs.values() if run.signal == "shadow-position"])
     if control == "normal-lerp":
-        return [signal_run("S", NORMAL_SPHERE, extras=NORMAL_LERP, snap=True)._replace(name="S-guide-normal-lerp"), runs["V-guide-normal"]]
+        return [signal_run("S", NORMAL_SPHERE, extras=NORMAL_LERP, snap=CAPTURE_FRAME)._replace(name="S-guide-normal-lerp"), runs["V-guide-normal"]]
     if control == "emission-guide":
         return [runs["E-guide-emission"]._replace(name="E-guide-emission-control", extras=EMISSION_CORRUPT), runs["F-guide-emission"]]
     if control == "quad-derivatives":
@@ -572,10 +544,10 @@ def control_runs(rig, control):
     if control == "attach":
         return [runs["AT-guide-albedo"]._replace(name="AT-guide-albedo-corrupt", extras=NO_SLOT_TEST), runs["AW-guide-albedo"]]
     if control == "order":
-        return [runs["OR-o0"]._replace(snap=True), runs["OR-o1"]._replace(name="OR-o1-corrupt", extras=CREATION_ORDER)]
+        return [runs["OR-o0"]._replace(snap=CAPTURE_FRAME), runs["OR-o1"]._replace(name="OR-o1-corrupt", extras=CREATION_ORDER)]
     if control == "mask":
         return [runs["RW-attached"]._replace(name="RW-mask", extras=CHECKS + CLEAR_MASK)]
-    return [runs[name]._replace(snap=False) for name in ("FP-guide-albedo", "AW-guide-albedo")]  # identity
+    return [runs[name]._replace(snap=None) for name in ("FP-guide-albedo", "AW-guide-albedo")]  # identity
 
 
 def expected_count(run):
@@ -586,42 +558,11 @@ def expected_count(run):
         return 1 if run.scene.startswith("decal-textured-1x1-") else 4
     if run.scene.startswith("decal-attached"):  # the orphan rigs drop their one decal from frame 60
         return 0 if run.scene.startswith("decal-attached-orphan") else 1
-    if run.scene == "cost-decals/attached=1":
-        return 64
     return 1 if run.scene.startswith(("decal-normal-", "decal-equals-material", "decal-features-")) else 3
 
 
 def decals_active(run):
     return not any(token in run.extras for token in OFF_TOKENS)
-
-
-def child_environment(env=()):
-    """os.environ without every PHOSPHOR_DIAGNOSTIC_* variable (a switch left in the orchestrator's shell must not reach a run), then the
-    pairs of `env`."""
-    environment = {name: value for name, value in os.environ.items() if not name.startswith(DIAGNOSTIC_PREFIX)}
-    environment.update(dict(env))
-    return environment
-
-
-def start_renderer(name, command, log, timeout, env=()):
-    """Runs one renderer process on a free GPU with its output in `log`: the return code, None on a timeout."""
-    busy = gpu_lock.running_gpu_processes()
-    if busy:
-        raise InvalidRun(f"{name}: another GPU process is running ({', '.join(busy)})")
-    with log.open("wb") as output:
-        try:
-            return subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=timeout, check=False,
-                                  env=child_environment(env)).returncode
-        except subprocess.TimeoutExpired:
-            return None
-
-
-def read_pfm(data, width, height):
-    """float32 (H, W, 3), top row first; ValueError when the capture is malformed or of another extent."""
-    found_width, found_height, values = pfm.parse(data, "capture")
-    if (found_width, found_height) != (width, height):
-        raise ValueError(f"capture is {found_width} x {found_height}, expected {width} x {height}")
-    return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3)
 
 
 def srgb8(image):
@@ -638,39 +579,9 @@ def signal_8bit(signal, image):
     return srgb8(image)
 
 
-def ordered_ints(image):
-    bits = np.ascontiguousarray(image, dtype=np.float32).view(np.int32).astype(np.int64)
-    return np.where(bits < 0, -(bits & 0x7FFFFFFF), bits)
-
-
-def ulp_distance(a, b):
-    """Distance in representable floats, per channel (+0 and -0 are the same value)."""
-    return np.abs(ordered_ints(a) - ordered_ints(b))
-
-
-def bit_differs(a, b):
-    """Boolean (H, W): some channel differs bit for bit."""
-    return (np.ascontiguousarray(a, dtype=np.float32).view(np.uint32) != np.ascontiguousarray(b, dtype=np.float32).view(np.uint32)).any(axis=2)
-
-
 def compare_pair(a, b, signal=None):
     return {"px8": int((signal_8bit(signal, a) != signal_8bit(signal, b)).any(axis=2).sum()), "bitwise": int(bit_differs(a, b).sum()),
             "max_ulp": int(ulp_distance(a, b).max())}
-
-
-def threshold(gate, field):
-    try:
-        return f16_check.THRESHOLDS["gates"][gate][field]
-    except (KeyError, TypeError) as error:
-        raise InvalidRun(f"tools/f16_thresholds.json has no gates.{gate}.{field}") from error
-
-
-def read_report_file(path):
-    try:
-        document = json.loads(pathlib.Path(path).read_text())
-    except (OSError, ValueError):
-        return None
-    return document if isinstance(document, dict) else None
 
 
 LOBE_GUIDE_LINE = re.compile(r"^LOBE-GUIDE check frame (\d+) \| pixels (\d+) extended (\d+) base (\d+) unverified (\d+) \| (PASS|FAIL)"
@@ -803,10 +714,13 @@ def execute_run(binary, outdir, run, mode, deadline):
     if record["problems"]:
         return record, None
     return record, {"pfm": image, "pfm_bytes": pfm_bytes, "report": report, "log": text,
-                    "snap": str(folder / f"{run.name}-snap") if run.snap else None}
+                    "snap": None if run.snap is None else str(folder / f"{run.name}-snap")}
 
 
 # --- the judges ------------------------------------------------------------------------------------------------------------------------
+
+ROI_MIN_FRACTION = f16_check.THRESHOLDS["common"]["roi_min_fraction"]
+
 
 def judge_pairs(spec, data, summary, reasons):
     limit = threshold("dec1", "px")
@@ -877,15 +791,21 @@ def judge_attach(spec, data, summary, reasons):
                            f"(worst {worst} ULP)")
 
 
-def moved_by(gate, a, b, mask, margin):
-    """(discriminates, summary entry): the gate fails on `mask` and at least roi_min_fraction of it moves in channel 0 by `margin`."""
-    failed, bitwise, worst = bit_gate(gate, a, b, mask)
-    delta = np.abs(np.asarray(a, dtype=np.float32)[..., 0] - np.asarray(b, dtype=np.float32)[..., 0])
-    at_margin = int((delta[mask] >= margin).sum())
-    fraction, required = at_margin / int(mask.sum()), f16_check.THRESHOLDS["common"]["roi_min_fraction"]
-    entry = {"mask_pixels": int(mask.sum()), "differing_pixels": bitwise, "worst_ulp": worst, "at_margin_pixels": at_margin,
-             "at_margin_fraction": fraction, "margin": float(margin), "fraction_required": required}
-    return bool(failed and fraction >= required), entry
+def moved_by(a, b, mask, margin):
+    """(discriminates, summary entry): at least ROI_MIN_FRACTION of `mask` moves in channel 0 by `margin`, which no gate of 0 ULP lets pass."""
+    fraction = float((np.abs(a[..., 0] - b[..., 0])[mask] >= margin).mean())
+    return fraction >= ROI_MIN_FRACTION, {"mask_pixels": int(mask.sum()), "at_margin_fraction": fraction, "margin": float(margin)}
+
+
+def require_share(part, whole, what):
+    """The validity rule of every judged region: `part` holds ROI_MIN_FRACTION of `whole`, which is not empty."""
+    if not whole.any() or part.sum() < ROI_MIN_FRACTION * whole.sum():
+        raise InvalidRun(f"{what}: {int(part.sum())} of {int(whole.sum())} pixels (void below {ROI_MIN_FRACTION:.0%})")
+
+
+def snapshot_run(data):
+    """The outputs of the run that exported the case's reference snapshot."""
+    return next(outputs for outputs in data.values() if outputs["snap"])
 
 
 def judge_region(region, spec, data, summary, reasons):
@@ -944,7 +864,8 @@ def judge_rows(spec, data, summary, reasons):
                            f"{wanted[at] if at < len(wanted) else 'no more lines'}")
 
 
-def judge_footprint(spec, data, summary, reasons, scale=1.0, control=False):
+def judge_footprint(spec, data, summary, reasons, scale=1.0):
+    """A reference of another `scale` is judged by its albedo and material alone: validation (b) refuses it whatever the engine drew."""
     limit = threshold("dec2", "max_abs")
     document = summary["footprint"] = {"sets": [], "validation_a": None, "validation_b": None, "counts": None, "scale": scale}
     validations = []
@@ -965,14 +886,14 @@ def judge_footprint(spec, data, summary, reasons, scale=1.0, control=False):
             if not max(per_channel) <= limit:
                 reasons.append(f"{run_name}: max abs {max(per_channel)} inside the footprint (at most {limit})")
         document["sets"].append(entry)
-        if not control:
+        if scale == 1.0:
             validations.append(f16_reference.decal_validate_areas(snap, spec["reference"], reference))
     if validations:
         document["validation_b"] = {"ok": all(v["ok"] for v in validations), "sets": validations}
         document["counts"] = validations[0]["footprints"]
         if not document["validation_b"]["ok"]:
             reasons.append("validation (b): a footprint's pixel count leaves the lattice bound of its polygon")
-    if spec.get("away") and not control:
+    if spec.get("away"):
         away = spec["away"]
         reference = f16_reference.decal_reference(data[away]["snap"], "footprint-away")
         non_band = np.asarray(reference["band"]) == 0
@@ -992,12 +913,10 @@ def bit_gate(gate, a, b, region, key="ulp"):
 
 
 def judge_outside(spec, data, summary, reasons):
-    reference = f16_reference.decal_reference(data[spec["snap"]]["snap"], spec.get("reference", "footprint"))
+    reference = f16_reference.decal_reference(snapshot_run(data)["snap"], spec["reference"])
     judge_region((np.asarray(reference["inside"]) == 0) & (np.asarray(reference["band"]) == 0), spec, data, summary, reasons)
 
 
-# The roi must keep this share of the footprint outside its band (a fixture validity rule, not a gate threshold).
-VOID_FRACTION = 0.9
 RESOLVE_GUIDE_MAX_ABS = 2.0 ** -10  # the resolve normal is a half-float target
 EMISSIVE = np.array([2.0, 1.0, 0.5])  # D1's emissive in the engine's emission scene
 # the engine logs one of these once per run that sets the switch
@@ -1040,9 +959,7 @@ def judge_normal_case(case, data, summary, reasons):
     reference = f16_reference.decal_normal_reference(snapshot, rig_name, away)
     footprint = np.asarray(reference["inside"]) & nonzero(engine) & nonzero(away)
     band = np.asarray(reference["band"])
-    if not footprint.any() or (footprint & ~band).sum() < VOID_FRACTION * footprint.sum():
-        raise InvalidRun(f"{rig_name}: the footprint holds {int((footprint & ~band).sum())} of {int(footprint.sum())} valid pixels outside "
-                         f"the band (void below {VOID_FRACTION:.0%})")
+    require_share(footprint & ~band, footprint, f"{rig_name}: the footprint outside the band")
     roi = np.asarray(reference["roi"]) & nonzero(engine)
     if not roi.any():
         raise InvalidRun(f"{rig_name}: the roi is empty")
@@ -1141,10 +1058,7 @@ def judge_emission(spec, data, summary, reasons):
     summary.setdefault("published", {})["e1"] = document
     if failed:
         reasons.append(f"{a} and {b}: {bitwise} pixels outside every footprint differ (worst {worst} ULP)")
-    for name in spec.get("unapplied", ()):
-        value = data[name]["report"]["decals"].get("unapplied_overflow_frames_total")
-        if value != 0:
-            reasons.append(f"{name}: decals.unapplied_overflow_frames_total is {value!r}, expected 0 (decorated overflow sites)")
+    check_unapplied(spec, data, reasons)
 
 
 def judge_emission_ssr(spec, data, summary, reasons):
@@ -1173,7 +1087,6 @@ def judge_fog(spec, data, summary, reasons):
 
 # Fixture validity rules of the textured reference, not gate thresholds.
 NO_PLANE_MAX_FRACTION = 0.001  # valid pixels on no plane the reference models
-ROI_MIN_FRACTION = 0.9
 FLOOR_FRACTION = 0.05  # the floor of the relative error, as a share of the roi mean
 D0_MAGNIFIED_LOD = -0.5  # trilinear filtering then reads level 0 only
 D0_MAGNIFIED_MIN_PX = 40000  # decal D0 has 50 734 such pixels with a non-zero alpha tap at mip scale 1
@@ -1186,13 +1099,17 @@ def p99(values):
     return float(np.percentile(values, 99)) if len(values) else None
 
 
+def mip_scale_of(name, data):
+    try:
+        return 2.0 ** float(data[name]["report"]["rendering"]["mip_bias_last"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise InvalidRun(f"{name}: the report has no rendering.mip_bias_last ({type(error).__name__})") from error
+
+
 def reference_context(names, data):
     """The reference of the snapping guide-albedo run with the planes of the position capture, and the validity rules of the fixture."""
     albedo_run, _, position_run = names
-    try:
-        mip_scale = 2.0 ** float(data[albedo_run]["report"]["rendering"]["mip_bias_last"])
-    except (KeyError, TypeError, ValueError) as error:
-        raise InvalidRun(f"{albedo_run}: the report has no rendering.mip_bias_last ({type(error).__name__})") from error
+    mip_scale = mip_scale_of(albedo_run, data)
     albedo = data[albedo_run]["pfm"]
     valid = nonzero(albedo)
     snap = data[albedo_run]["snap"]
@@ -1214,11 +1131,8 @@ def judge_dec5(spec, data, summary, reasons, control=False):
     limit = threshold("dec5", "p99")
     ctx = reference_context(names, data)
     footprint = ctx["valid"] & (ctx["plane"] >= 0) & (ctx["inside"] != 0)
-    if not footprint.any():
-        raise InvalidRun("no footprint pixel in the reference")
     roi = footprint & ~ctx["band"]
-    if roi.sum() < ROI_MIN_FRACTION * footprint.sum():
-        raise InvalidRun(f"the ROI holds {int(roi.sum())} of {int(footprint.sum())} footprint pixels (void below {ROI_MIN_FRACTION:.0%})")
+    require_share(roi, footprint, "the footprint outside the band")
     albedo = ctx["albedo"]
     error, floor = f16_reference.relative_error(albedo, ctx["ref_albedo"], roi, FLOOR_FRACTION)
     edge_in_roi = ctx["edge"][roi]
@@ -1384,10 +1298,16 @@ def capture_band(image):
     return band | ((high - low).max(axis=2) > CAPTURE_BAND_STEP)
 
 
+def per_decal(inside, region):
+    """`region` split by decal: bit k of the reference's `inside` is decal k."""
+    bits = np.asarray(inside).astype(np.int64)
+    return [region & (((bits >> k) & 1) != 0) for k in range(int(bits.max()).bit_length())]
+
+
 def dec6_roi(spec, data):
     """The masks of a dec6 case: the pixels valid in both captures of its albedo pair (hdr when unlit) outside the capture band and the
     reference's band, plus each footprint of the reference."""
-    masks = f16_reference.decal_reference(data[spec["snap"]]["snap"], spec["reference"]) if spec["reference"] else None
+    masks = f16_reference.decal_reference(snapshot_run(data)["snap"], spec["reference"]) if spec["reference"] else None
     signal = "hdr" if spec["mode"] == "U" else "guide-albedo"
     meshlet, forced = next((a, b) for a, b, found in spec["pairs"] if found == signal)
     in_m, in_o = nonzero(data[meshlet]["pfm"]), nonzero(data[forced]["pfm"])
@@ -1401,13 +1321,9 @@ def dec6_roi(spec, data):
         if masks is not None:
             band = band | (np.asarray(masks["band"]) != 0)
     region = valid & ~band
-    if not valid.any() or region.sum() < VOID_FRACTION * valid.sum():
-        raise InvalidRun(f"the ROI holds {int(region.sum())} of {int(valid.sum())} valid pixels (void below {VOID_FRACTION:.0%})")
-    footprints = []
-    if masks is not None:
-        inside = np.asarray(masks["inside"]).astype(np.int64)
-        footprints = [region & (((inside >> bit) & 1) != 0) for bit in range(int(inside.max()).bit_length())]
-    return {"valid": valid, "band": band, "roi": region, "only_one": int(only_one.sum()), "footprints": footprints}
+    require_share(region, valid, "the valid pixels outside the band")
+    return {"valid": valid, "band": band, "roi": region, "only_one": int(only_one.sum()),
+            "footprints": per_decal(masks["inside"], region) if masks else []}
 
 
 def abs_difference(a, b, region):
@@ -1441,27 +1357,17 @@ def check_unapplied(spec, data, reasons):
 
 
 def judge_dec6(spec, data, summary, reasons):
-    limit, judged = threshold("dec6", "constant_max_abs"), spec["judged"]
+    limit = threshold("dec6", "constant_max_abs")
     masks = dec6_roi(spec, data)
     region = masks["roi"]
     summary["roi"] = {"valid": int(masks["valid"].sum()), "band": int(masks["band"].sum()), "roi": int(region.sum()),
                       "only_one": masks["only_one"], "footprints": [int(f.sum()) for f in masks["footprints"]]}
     for meshlet, forced, signal in spec["pairs"]:
         a, b = data[meshlet]["pfm"], data[forced]["pfm"]
-        if signal == "guide-albedo":
-            worst = float(abs_difference(a, b, region).max())
-            entry = {"max_abs": worst, "judged": judged == "dec6", "bound": limit}
-            if spec.get("control") and masks["footprints"]:
-                entry["footprints_max_abs"] = [float(abs_difference(a, b, f).max()) if f.any() else 0.0 for f in masks["footprints"]]
-            if judged == "dec6" and not worst <= limit:
-                reasons.append(f"{forced}: guide-albedo max abs {worst} inside the ROI (at most {limit})")
-        elif signal == "guide-material":
-            per_channel = [float(v) for v in abs_difference(a, b, region).max(axis=0)]
-            channels = {"dec6": (0,), "material": (1, 2), "hdr": ()}[judged]
-            entry = {"max_abs_per_channel": per_channel, "judged_channels": list(channels), "bound": limit}
-            reasons += [f"{forced}: guide-material channel {c} max abs {per_channel[c]} inside the ROI (at most {limit})"
-                        for c in channels if not per_channel[c] <= limit]
-        elif signal == "hdr" and judged == "hdr":
+        channels = spec["judged"].get(signal)
+        if not channels:
+            entry = published_difference(signal, a, b, region)
+        elif signal == "hdr":
             entry = {"mean_abs": {}, "bound": OVERFLOW_HDR_MEAN_ABS}
             for label, area in [("roi", region)] + [(f"footprint-{k}", f) for k, f in enumerate(masks["footprints"])]:
                 if not area.any():
@@ -1470,7 +1376,10 @@ def judge_dec6(spec, data, summary, reasons):
                 if not mean <= OVERFLOW_HDR_MEAN_ABS:
                     reasons.append(f"{forced}: hdr mean abs {mean} over the {label} (at most {OVERFLOW_HDR_MEAN_ABS})")
         else:
-            entry = published_difference(signal, a, b, region)
+            per_channel = [float(v) for v in abs_difference(a, b, region).max(axis=0)]
+            entry = {"max_abs_per_channel": per_channel, "judged_channels": channels, "bound": limit}
+            reasons += [f"{forced}: {signal} channel {c} max abs {per_channel[c]} inside the ROI (at most {limit})"
+                        for c in channels if not per_channel[c] <= limit]
         summary["signals"][signal] = entry
     judge_lobe_guide(spec, data, summary, reasons)
     check_unapplied(spec, data, reasons)
@@ -1481,21 +1390,14 @@ def judge_dec6_textured(spec, data, summary, reasons):
     the box band removed are published only.  No capture band: the textured interiors would all fall in it."""
     limit = threshold("dec6", "textured_mean_abs")
     meshlet, forced = next((a, b) for a, b, signal in spec["pairs"] if signal == "guide-albedo")
-    try:
-        mip_scale = 2.0 ** float(data[meshlet]["report"]["rendering"]["mip_bias_last"])
-    except (KeyError, TypeError, ValueError) as error:
-        raise InvalidRun(f"{meshlet}: the report has no rendering.mip_bias_last ({type(error).__name__})") from error
-    shadow = data[spec["snap"]]
+    shadow = snapshot_run(data)
     valid = nonzero(data[meshlet]["pfm"])
-    reference = f16_reference.decal_textured_reference(shadow["snap"], shadow["pfm"], valid, "textured", mip_scale)
-    inside = np.asarray(reference["inside"]).astype(np.int64)
+    reference = f16_reference.decal_textured_reference(shadow["snap"], shadow["pfm"], valid, "textured", mip_scale_of(meshlet, data))
     band = np.asarray(reference["band"]) != 0
-    whole = (np.asarray(reference["plane"]) >= 0) & (inside != 0) & valid
-    written = whole & nonzero(data[forced]["pfm"])
-    footprints = [written & (((inside >> bit) & 1) != 0) for bit in range(int(inside.max()).bit_length())]
-    union = np.logical_or.reduce(footprints + [np.zeros(whole.shape, dtype=bool)])
-    if not whole.any() or union.sum() < VOID_FRACTION * whole.sum():
-        raise InvalidRun(f"the judged footprints hold {int(union.sum())} of {int(whole.sum())} footprint pixels (void below {VOID_FRACTION:.0%})")
+    whole = (np.asarray(reference["plane"]) >= 0) & (np.asarray(reference["inside"]) != 0) & valid
+    union = whole & nonzero(data[forced]["pfm"])
+    require_share(union, whole, "the footprints written in both albedos")
+    footprints = per_decal(reference["inside"], union)
     for bit, region in enumerate(footprints):
         if not region.any():
             raise InvalidRun(f"decal {bit} has no judged pixel")
@@ -1521,14 +1423,12 @@ def judge_dec6_textured(spec, data, summary, reasons):
 def judge_dec6_normal(spec, data, summary, reasons):
     """The guide normal over the footprint outside its band; the sphere also publishes the pixels that face the projector."""
     limit = threshold("dec6", "normal_degrees")
-    surfaces = f16_reference.decal_normal_surfaces(data[spec["snap"]]["snap"], spec["reference"])
+    surfaces = f16_reference.decal_normal_surfaces(snapshot_run(data)["snap"], spec["reference"])
     meshlet, forced = next((a, b) for a, b, signal in spec["pairs"] if signal == "guide-normal")
     footprint = (np.asarray(surfaces["inside"]) != 0) & nonzero(data[meshlet]["pfm"]) & nonzero(data[forced]["pfm"])
     band = np.asarray(surfaces["band"]) != 0
     region = footprint & ~band
-    if not footprint.any() or region.sum() < VOID_FRACTION * footprint.sum():
-        raise InvalidRun(f"the ROI holds {int(region.sum())} of {int(footprint.sum())} footprint pixels valid in both captures "
-                         f"(void below {VOID_FRACTION:.0%})")
+    require_share(region, footprint, "the footprint outside the band")
     summary["roi"] = {"footprint": int(footprint.sum()), "roi": int(region.sum()), "band": int((footprint & band).sum())}
     for m_name, o_name, signal in spec["pairs"]:
         a, b = data[m_name]["pfm"], data[o_name]["pfm"]
@@ -1555,10 +1455,10 @@ def judge_binning(spec, data, summary, reasons):
     judge_pairs(spec, data, summary, reasons)
 
 
-# `appear` and `same-ulp` have no judge of their own: check_identical is their gate
+# `identical` has no judge of its own: check_identical is its gate
 JUDGES = {"pair-px": judge_pairs, "publish": judge_pairs, "binning": judge_binning, "lobe-guide": judge_lobe_guide,
           "footprint": judge_footprint, "outside": judge_outside, "inactive": judge_inactive, "overflow": judge_overflow,
-          "appear": None, "same-ulp": None, "dec4": judge_dec4, "dec4-resolve": judge_dec4, "normal-outside": judge_normal_outside,
+          "identical": None, "dec4": judge_dec4, "dec4-resolve": judge_dec4, "normal-outside": judge_normal_outside,
           "whole": judge_whole_image, "guide-emission": judge_whole_image, "emission": judge_emission, "emission-ssr": judge_emission_ssr,
           "unlit": judge_unlit, "fog": judge_fog, "dec5": judge_dec5, "alpha-edge": judge_alpha_edge, "temporal": judge_temporal,
           "attach": judge_attach, "order": judge_whole_image, "attached-footprint": judge_attached_footprint, "orphan": judge_orphan,
@@ -1572,7 +1472,7 @@ def judge(rig, data, summary):
     if JUDGES[spec["judge"]]:
         JUDGES[spec["judge"]](spec, data, summary, reasons)
     check_identical(spec, data, summary, reasons)
-    return (EXIT_FAILED if reasons else EXIT_MET), "; ".join(reasons)
+    return (EXIT_FAILED if reasons else EXIT_MET), "; ".join([f"judge {spec['judge']}", *reasons])
 
 
 def judge_control(rig, control, runs, data, summary):
@@ -1584,8 +1484,7 @@ def judge_control(rig, control, runs, data, summary):
             if checks["unapplied_overflow_frames_total"] != checks["overflow_frames"]:
                 raise InvalidRun(f"{run.name}: the no-overflow switch did not act (decals.unapplied_overflow_frames_total "
                                  f"{checks['unapplied_overflow_frames_total']!r}, meshlets.overflow_frames {checks['overflow_frames']!r})")
-        pairs = [(f"M-{run.signal}", run.name, run.signal) for run in forced]
-        spec = dict(RIGS[rig], runs=runs, pairs=pairs, control=True)
+        spec = dict(RIGS[rig], runs=runs, pairs=[(f"M-{run.signal}", run.name, run.signal) for run in forced])
         JUDGES[spec["judge"]](spec, data, summary, reasons)
         discriminates = bool(reasons)
     elif control in ("decals-off", "after-guides", "binning-no-marker"):
@@ -1596,25 +1495,23 @@ def judge_control(rig, control, runs, data, summary):
         summary["pairs"][first.signal] = result
         discriminates = result["px8"] > threshold("dec1", "px")
     elif control == "box-scaled":
-        # max abs only: the scaled reference is self-consistent, so the validations cannot discriminate here
         if RIGS[rig]["judge"] == "attached-footprint":
             rig_name, albedo, _ = RIGS[rig]["cases"][0]
             judge_attached_footprint({"cases": [(rig_name, albedo, None)]}, data, summary, reasons, scale=BOX_SCALE_CONTROL)
         else:
-            judge_footprint({"reference": RIGS[rig]["reference"], "sets": [(runs[0].name, None)], "away": None}, data, summary,
-                            reasons, scale=BOX_SCALE_CONTROL, control=True)
+            judge_footprint({"reference": RIGS[rig]["reference"], "sets": [(runs[0].name, None)]}, data, summary, reasons, BOX_SCALE_CONTROL)
         discriminates = bool(reasons)
     elif control == "attach":
         expect_line(data, runs[0].name, NO_SLOT_TEST_LINE)
         mask = foreign_mask(data[runs[0].name]["snap"], "attached")
-        discriminates, summary["control"] = moved_by("dec8", data[runs[0].name]["pfm"], data[runs[1].name]["pfm"], mask, ATTACH_MARGIN)
+        discriminates, summary["control"] = moved_by(data[runs[0].name]["pfm"], data[runs[1].name]["pfm"], mask, ATTACH_MARGIN)
     elif control == "order":
         expect_line(data, runs[1].name, CREATION_ORDER_LINE)
         reference = f16_reference.decal_reference(data[runs[0].name]["snap"], "order")
         mask = (np.asarray(reference["inside"]) == 0b011) & (np.asarray(reference["band"]) == 0)
         if not mask.any():
             raise InvalidRun("the A and B overlap outside C is empty in the reference of decal-order-o0")
-        discriminates, summary["control"] = moved_by("dec9", data[runs[1].name]["pfm"], data[runs[0].name]["pfm"], mask, ORDER_MARGIN)
+        discriminates, summary["control"] = moved_by(data[runs[1].name]["pfm"], data[runs[0].name]["pfm"], mask, ORDER_MARGIN)
     elif control == "mask":
         discriminates = any(line["verdict"] == "FAIL" for line in parse_decals(data[runs[0].name]["log"]))
     elif control == "normal-lerp":

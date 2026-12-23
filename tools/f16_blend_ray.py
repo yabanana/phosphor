@@ -55,15 +55,13 @@ import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from capture_run import EXIT_FAILED, EXIT_MET, InvalidRun, run_tool  # noqa: E402
+from capture_run import (BUDGET_SECONDS, EXIT_FAILED, EXIT_MET, RUN_TIMEOUT_SECONDS, InvalidRun, bit_differs, exit_line_problem,  # noqa: E402
+                         read_pfm, read_report_file, run_tool, start_renderer, threshold, ulp_distance)
 import f12_reference  # noqa: E402
 import f15_check  # noqa: E402
 import f16_check  # noqa: E402
-import decal_check as dc  # noqa: E402
 
 USAGE = "usage: f16_blend_ray.py BINARY OUTDIR RIG [--control NAME]"
-BUDGET_SECONDS = dc.BUDGET_SECONDS  # 270 s (tools/decal_check.py), below the runner's default --timeout 300 (tools/f16_check.py:747)
-RUN_TIMEOUT_SECONDS = dc.RUN_TIMEOUT_SECONDS  # tools/decal_check.py
 # The launcher forms tests/test_rt_blend.cpp:576-581 (coverageCommand) and :585-597 (ghostCommand and its three modes) accept.
 COVERAGE = ("--scene procedural --bench 2 --material-scenario {scene} --render-path visibility --geometry-path mesh --rt on --shadows rt "
             "--lighting legacy --gi off --reflections off --ao off --lighting-denoise off --resolution 1280x720 --frames 128 --warmup 0 "
@@ -263,7 +261,7 @@ def arm_problems(arm, returncode, text, report, pfm_error, frames=None):
     if returncode < 0:
         return [f"killed by signal {-returncode}"]
     problems = []
-    exit_problem = dc.exit_line_problem(returncode, text)
+    exit_problem = exit_line_problem(returncode, text)
     if exit_problem:
         problems.append(exit_problem)
     if arm.contract == "overflow":
@@ -307,14 +305,14 @@ def execute_arm(binary, outdir, arm, deadline):
             raise InvalidRun(f"{arm.name}: {path} already exists (nothing is deleted: the runner hands every invocation a fresh folder)")
     if paths["folder"] is not None:
         paths["folder"].mkdir(parents=True)
-    record["returncode"] = dc.start_renderer(arm.name, command, paths["log"], min(RUN_TIMEOUT_SECONDS, remaining), arm.env)
+    record["returncode"] = start_renderer(arm.name, command, paths["log"], min(RUN_TIMEOUT_SECONDS, remaining), arm.env)
     text = paths["log"].read_text(errors="replace")
-    report = dc.read_report_file(paths["report"])
+    report = read_report_file(paths["report"])
     image = pfm_error = None
     finished = record["returncode"] is not None and record["returncode"] >= 0
     if finished and arm.capture:
         try:
-            image = f12_reference.read_pfm(paths["pfm"]) if arm.form in F15_KEYS else dc.read_pfm(paths["pfm"].read_bytes(), *extent(command))
+            image = f12_reference.read_pfm(paths["pfm"]) if arm.form in F15_KEYS else read_pfm(paths["pfm"].read_bytes(), *extent(command))
         except (OSError, ValueError) as error:
             pfm_error = f"capture PFM unreadable: {type(error).__name__}: {error}"
     problems = arm_problems(arm, record["returncode"], text, report, pfm_error, f16_check.command_frames(command))
@@ -330,13 +328,13 @@ def execute_arm(binary, outdir, arm, deadline):
 
 # --- the judges --------------------------------------------------------------------------------------------------------------------------
 
-def _judge_coverage_shadow(key, threshold, gate_name, ring, control, data, summary):
+def _judge_coverage_shadow(key, gate_id, gate_name, ring, control, data, summary):
     outdir = data["outdir"]
     folder = outdir / "coverage"
     gate = f15_check.THRESHOLDS["transmissive_shadow"]
     for field, bound in (("mean", "mean_per_object"), ("p95", "p95_per_object")):
-        if dc.threshold(threshold, field) != gate[bound]:
-            raise InvalidRun(f"the {threshold} {field} bound of tools/f16_thresholds.json differs from f15's transmissive_shadow {bound}: "
+        if threshold(gate_id, field) != gate[bound]:
+            raise InvalidRun(f"the {gate_id} {field} bound of tools/f16_thresholds.json differs from f15's transmissive_shadow {bound}: "
                              "the gate id and the evaluator must say the same")
     seeded = None
     if control is not None and outdir.name == f"control-{control}":  # the gate's reference is reused when f15's cache check accepts it
@@ -386,8 +384,8 @@ def judge_ulp(arms, control, data, summary):
     first, second = (data["arms"][arm.name]["pfm"] for arm in arms[:2])
     if first.shape != second.shape:
         raise InvalidRun(f"the two captures differ in size ({first.shape} and {second.shape})")
-    maximum = int(dc.ulp_distance(first, second).max())
-    differing = int(dc.bit_differs(first, second).sum())
+    maximum = int(ulp_distance(first, second).max())
+    differing = int(bit_differs(first, second).sum())
     total = int(first.shape[0] * first.shape[1])
     summary["judge"] = {"compared": [arms[0].name, arms[1].name], "max_ulp": maximum, "differing_pixels": differing, "pixels": total,
                         "fraction": differing / total}
@@ -395,7 +393,7 @@ def judge_ulp(arms, control, data, summary):
         if differing > fractions.Fraction(str(CONTROL_MIN_FRACTION)) * total:
             return EXIT_FAILED, [f"{differing} of {total} pixels differ bit for bit under the control (more than {CONTROL_MIN_FRACTION:.0%})"]
         return EXIT_MET, []
-    bound = dc.threshold("shd3", "ulp")
+    bound = threshold("shd3", "ulp")
     if maximum > bound:
         return EXIT_FAILED, [f"max ULP {maximum} between {arms[0].name} and {arms[1].name} (at most {bound}); {differing} pixels differ"]
     return EXIT_MET, []
@@ -463,7 +461,7 @@ def judge_twin(arms, control, data, summary):
     region = masks["roi"] & (masks["sphere"] == k)
     if not region.any():
         raise InvalidRun(f"the shadow region of instance {k} (the twin pane) is empty")
-    distance = dc.ulp_distance(first, second)[region]
+    distance = ulp_distance(first, second)[region]
     maximum = int(distance.max())
     pane_two = instance_at(scene, *PANE_TWO)
     sanity = None
@@ -473,7 +471,7 @@ def judge_twin(arms, control, data, summary):
                   "pane3_mean": float(second[region].mean())}
         sanity["pane2_differs"] = sanity["pane2_mean"] is not None and sanity["pane2_mean"] != sanity["pane3_mean"]
     summary["judge"] = {"instance": k, "region_pixels": int(region.sum()), "max_ulp": maximum,
-                        "differing_pixels": int(dc.bit_differs(first, second)[region].sum()),
+                        "differing_pixels": int(bit_differs(first, second)[region].sum()),
                         "region_max": {arms[0].name: float(first[region].max()), arms[1].name: float(second[region].max())},
                         "sanity": sanity}
     if maximum > TWIN_ULP:

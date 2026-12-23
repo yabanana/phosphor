@@ -405,10 +405,10 @@ attached-apple9 AT-guide-material decal-attached guide-material 127 R
 attached-apple9 AT-guide-material-apple9 decal-attached guide-material 127 R --force-family apple9
 attached-apple9 U-hdr decal-attached-unlit hdr 127 U
 attached-apple9 U-hdr-apple9 decal-attached-unlit hdr 127 U --force-family apple9
-attached-async AT-plain decal-attached guide-albedo 127 R --debug-decals 1
-attached-async AT-async decal-attached guide-albedo 127 R --debug-decals 1 --debug-async-compute
-attached-transients AT-plain decal-attached guide-albedo 127 R --debug-decals 1
-attached-transients AT-transients decal-attached guide-albedo 127 R --debug-decals 1 --debug-graph-transients
+attached-async AT-guide-albedo decal-attached guide-albedo 127 R --debug-decals 1
+attached-async AT-guide-albedo-async decal-attached guide-albedo 127 R --debug-decals 1 --debug-async-compute
+attached-transients AT-guide-albedo decal-attached guide-albedo 127 R --debug-decals 1
+attached-transients AT-guide-albedo-transients decal-attached guide-albedo 127 R --debug-decals 1 --debug-graph-transients
 attached-temporal FP-hdr decal-attached-unlit hdr 127 U --post --upscaler temporal
 attached-temporal AW-hdr decal-attached-away-unlit hdr 127 U --post --upscaler temporal
 attached-temporal FP-reactive decal-attached-unlit reactive 127 U --post --upscaler temporal

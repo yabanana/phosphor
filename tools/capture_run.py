@@ -1,4 +1,4 @@
-"""The command line and the verdict of a capture tool: `BINARY OUTDIR RIG [--control NAME]`.
+"""The command line, the renderer processes and the verdict of a capture tool: `BINARY OUTDIR RIG [--control NAME]`.
 
 Exit status: 0 gate met, 1 gate failed, 2 usage, 3 invalid run.  Any exception after the argument checks is an invalid run, a failed write of
 summary.json included; OUTDIR/summary.json is written for 0, 1 and 3.
@@ -6,15 +6,87 @@ summary.json included; OUTDIR/summary.json is written for 0, 1 and 3.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import re
+import subprocess
 import sys
+
+import numpy as np
+
+import f16_check
+import gpu_lock
+import pfm
 
 EXIT_MET, EXIT_FAILED, EXIT_USAGE, EXIT_INVALID = 0, 1, 2, 3
 VERDICTS = {EXIT_MET: "gate met", EXIT_FAILED: "gate failed", EXIT_INVALID: "invalid run"}
+BUDGET_SECONDS = 270  # of the renderer runs of an invocation, below the 300 s of tools/f16_check.py
+RUN_TIMEOUT_SECONDS = 120
+EXIT_LINE = re.compile(r"^EXIT (-?\d+)$")
 
 
 class InvalidRun(Exception):
     """A run (or the whole invocation) that is not evidence: exit 3."""
+
+
+def threshold(gate, field):
+    try:
+        return f16_check.THRESHOLDS["gates"][gate][field]
+    except (KeyError, TypeError) as error:
+        raise InvalidRun(f"tools/f16_thresholds.json has no gates.{gate}.{field}") from error
+
+
+def start_renderer(name, command, log, timeout, env=()):
+    """Runs one renderer process on a free GPU with its output in `log`: the return code, None on a timeout.  It sees the pairs of `env` and
+    no other PHOSPHOR_DIAGNOSTIC_* variable: a switch left in the caller's shell must not reach a run."""
+    busy = gpu_lock.running_gpu_processes()
+    if busy:
+        raise InvalidRun(f"{name}: another GPU process is running ({', '.join(busy)})")
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("PHOSPHOR_DIAGNOSTIC_")} | dict(env)
+    with log.open("wb") as output:
+        try:
+            return subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, timeout=timeout, check=False, env=environment).returncode
+        except subprocess.TimeoutExpired:
+            return None
+
+
+def exit_line_problem(returncode, text):
+    """The renderer prints `EXIT <code>` last: None, or why the log disagrees with the return code."""
+    found = [m.group(1) for m in map(EXIT_LINE.match, text.splitlines()) if m]
+    if found and int(found[-1]) == returncode:
+        return None
+    return f"the last EXIT line ({found[-1] if found else 'missing'}) differs from the return code {returncode}"
+
+
+def read_report_file(path):
+    try:
+        document = json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def read_pfm(data, width, height):
+    """float32 (H, W, 3), top row first; ValueError when the capture is malformed or of another extent."""
+    found_width, found_height, values = pfm.parse(data, "capture")
+    if (found_width, found_height) != (width, height):
+        raise ValueError(f"capture is {found_width} x {found_height}, expected {width} x {height}")
+    return np.frombuffer(values, dtype=np.float32).reshape(height, width, 3)
+
+
+def ordered_ints(image):
+    bits = np.ascontiguousarray(image, dtype=np.float32).view(np.int32).astype(np.int64)
+    return np.where(bits < 0, -(bits & 0x7FFFFFFF), bits)
+
+
+def ulp_distance(a, b):
+    """Distance in representable floats, per channel (+0 and -0 are the same value)."""
+    return np.abs(ordered_ints(a) - ordered_ints(b))
+
+
+def bit_differs(a, b):
+    """Boolean (H, W): some channel differs bit for bit."""
+    return (np.ascontiguousarray(a, dtype=np.float32).view(np.uint32) != np.ascontiguousarray(b, dtype=np.float32).view(np.uint32)).any(axis=2)
 
 
 def table_plan(rigs, controls):

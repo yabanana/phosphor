@@ -249,14 +249,13 @@ class DecalCheck(unittest.TestCase):
                 self.assertEqual(self.renderer.argv(), (BASE + CONTROL_TOKENS).split() + ["--report", str(self.outdir / "report.json")])
 
     def test_failure_of_the_tool_is_an_invalid_run(self):
-        for where, error in (("subprocess.run", OSError(8, "Exec format error")), ("tile_reasons", RuntimeError("boom"))):
-            with self.subTest(where=where), mock.patch(f"decal_check.{where}", side_effect=error):
+        for where, error in (("subprocess.run", OSError(8, "Exec format error")), ("decal_check.tile_reasons", RuntimeError("boom"))):
+            with self.subTest(where=where), mock.patch(where, side_effect=error):
                 self.assert_verdict(self.run_case(MASK), 3)
                 self.assertIn(type(error).__name__, self.summary()["reason"])
 
     def test_timeout_is_an_invalid_run(self):
-        expired = decal_check.subprocess.TimeoutExpired("renderer", 1)
-        with mock.patch("decal_check.subprocess.run", side_effect=expired):
+        with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("renderer", 1)):
             self.assert_verdict(self.run_case(MASK), 3)
         self.assertIn("timed out", self.summary()["reason"])
 
@@ -276,7 +275,7 @@ class DecalCheck(unittest.TestCase):
         for arguments in (["nonsense"], [NEAR, "--control", "mask"], [MASK, "--control", "other"]):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(decal_check.main([str(self.renderer.path), str(self.outdir), *arguments]), 2)
-        self.assertFalse((self.tmp / "argv.txt").exists())
+        self.assertEqual(self.renderer.calls(), [])
         self.assertFalse(self.outdir.exists())
 
 
@@ -480,10 +479,11 @@ def panel_positions(kind):
 def region_mask(region):
     """`rig:name`: a set of pixels of a reference rig, at its frame 127 unless the name ends in a frame."""
     rig, _, name = region.partition(":")
-    if name.startswith("ring"):  # the one-pixel ring around the panel of that frame, which the orphan ROI drops
-        frame = int(name.removeprefix("ring "))
-        panel = reference(rig, frame=frame)["plane"] == f16_reference.DECAL_SURFACE_PANEL
-        return snapshots.dilate(panel) & ~panel
+    if name.startswith("ring"):  # the one-pixel ring around the panel of that frame, clear of the widened panel of the other: an orphan drops both
+        panels = {f"ring {frame}": reference(kind, frame=frame)["plane"] == f16_reference.DECAL_SURFACE_PANEL
+                  for kind, frame in (("attached", 59), ("attached-away", 70))}
+        panel, (other,) = panels.pop(name), panels.values()
+        return snapshots.dilate(panel) & ~panel & ~snapshots.dilate(other)
     masks = reference(rig)
     band, inside = masks["band"] != 0, masks["inside"] != 0
     if name == "ab":  # the overlap of the first two order decals outside the third
@@ -624,8 +624,6 @@ def decal_count(scene):
         return 0
     if scene.startswith(("decal-equals-material", "decal-features-", "decal-normal-", "decal-textured-1x1-", "decal-attached")):
         return 1
-    if scene == "decal-order":
-        return 3
     return 4 if scene.startswith("decal-textured") else 3
 
 
@@ -1016,8 +1014,8 @@ CAPTURE_MUTANTS = [
     ("attached identity: no difference", "attached-outside:identity", lambda runs: None, 0),
     # the decal of a destroyed panel
     *[(f"orphan: {label}", "attached-orphan", next_float(f"SU-guide-{signal}", (region, 0)), expected) for label, signal, region, expected in (
-        ("a bit outside", "emission", "attached:outside", 1), ("a bit around the panel of frame 59", "albedo", "attached:ring 59", 0),
-        ("a bit around the panel of frame 70", "normal", "attached-away:ring 70", 0))],
+        ("a bit outside", "emission", "attached:outside", 1), ("a bit around the panel of frame 59", "albedo", "orphan:ring 59", 0),
+        ("a bit around the panel of frame 70", "normal", "orphan:ring 70", 0))],
     ("orphan-reuse: a bit outside", "attached-orphan-reuse", next_float("SU-guide-albedo", ("attached:outside", 0)), 1),
     ("orphan: nothing rejected", "attached-orphan", patch("SU-guide-normal", decals={"rejected_last": 0}), 1),
     ("orphan: a rows pass", "attached-orphan", patch("SU-guide-normal", passes=[{"name": "Decal rows", "passes": []}]), 1),
@@ -1040,9 +1038,9 @@ CAPTURE_MUTANTS = [
      both(*[add(name, ("attached:inside", 0), 0.3) for name in ("AT-guide-albedo", "AT-guide-albedo-apple9")]), 1),
     ("attached apple9 not effective", "attached-apple9",
      patch("AT-guide-albedo-apple9", hardware={"effective_capabilities": "apple10"}), 3),
-    ("attached async differs", "attached-async", next_float("AT-async"), 1),
+    ("attached async differs", "attached-async", next_float("AT-guide-albedo-async"), 1),
     ("attached transients: a FAIL rows line", "attached-transients",
-     log_of("AT-transients", *rows_lines(at3=(CHECK_PASS, ROWS_FAIL)), status=1), 1),
+     log_of("AT-guide-albedo-transients", *rows_lines(at3=(CHECK_PASS, ROWS_FAIL)), status=1), 1),
     ("attached temporal is published only", "attached-temporal", paint("FP-hdr", (0, 0, 0), 0.9), 0),
     # DEC-6: the meshlet path against the forced overflow (dec6_masks places the footprints and the band)
     ("dec6: albedo within the bound", "decal-footprint", add("O-guide-albedo", (2, 2, 1), 1.9e-3), 0),
@@ -1053,7 +1051,7 @@ CAPTURE_MUTANTS = [
     ("dec6: the capture band", "decal-footprint",
      both(paint("M-guide-albedo", (3, 7), 0.8), paint("O-guide-albedo", (3, 7), 0.8), add("O-guide-albedo", (3, 7, 0), 0.5)), 0),
     ("dec6: written in one capture only", "decal-footprint", paint("O-guide-albedo", (5, 5), 0.0), 0),
-    ("dec6: a void roi", "decal-footprint", paint("M-guide-albedo", (slice(None), slice(0, 16, 2)), 0.9), 3),
+    ("dec6: below 90 % outside the band", "decal-footprint", paint("M-guide-albedo", (slice(None), slice(0, 8, 2)), 0.9), 3),
     ("material: occlusion is judged", "decal-footprint+material", add("O-guide-material", (2, 2, 2), 3e-3), 1),
     ("material: roughness is not", "decal-footprint+material", add("O-guide-material", (2, 2, 0), 0.5), 0),
     ("hdr: every mean within the bound", "decal-footprint+hdr", add("O-hdr", (slice(None),), 1.9e-3), 0),
@@ -1090,6 +1088,7 @@ CAPTURE_MUTANTS = [
     *[(f"normal: {degrees} degrees", "decal-normal-plane",
        paint("O-guide-normal", (2, 2), (math.sin(math.radians(degrees)), math.cos(math.radians(degrees)), 0.0)), expected)
       for degrees, expected in ((0.1, 0), (0.3, 1))],
+    ("normal: not a number", "decal-normal-plane", paint("O-guide-normal", (2, 2), math.nan), 1),
     ("normal: the band is not judged", "decal-normal-plane", paint("O-guide-normal", (0, 0), (1.0, 0.0, 0.0)), 0),
     ("normal: below 90 % valid", "decal-normal-plane",  # 8 footprint pixels stay valid, one of them band
      both(paint("O-guide-normal", (slice(4, 8), slice(8, 12)), 0.0), paint("O-guide-normal", (slice(2, 4), slice(0, 4)), 0.0)), 3),
@@ -1142,7 +1141,7 @@ class CaptureCases(unittest.TestCase):
             if patched_run is None:
                 code = decal_check.main(argv)
             else:
-                with mock.patch.object(decal_check.subprocess, "run", patched_run):
+                with mock.patch.object(subprocess, "run", patched_run):
                     code = decal_check.main(argv)
         self.stdout, self.stderr = out.getvalue(), err.getvalue()
         return code
@@ -1216,9 +1215,17 @@ class CaptureCases(unittest.TestCase):
             with self.subTest(case=case), mock.patch.object(f16_reference, "decal_reference", filled(value)):
                 self.assert_verdict(self.run_case(case), 3)
 
-    def test_the_decal_rows_of_the_scenes_no_case_runs(self):
-        for scene, count in (("cost-decals/attached=1", 64), ("decal-attached-away-unlit", 1)):
-            self.assertEqual(decal_check.expected_count(decal_check.Run("r", scene, "hdr")), count, scene)
+    def test_a_stale_output_never_stands_in_for_the_one_of_a_run(self):
+        def stale_snapshot(runs):  # the engine refuses to export over a folder, the stand-in copies into it
+            (self.outdir / "FP-guide-albedo-snap").mkdir(parents=True)
+
+        def stale_report(runs):
+            self.outdir.mkdir()
+            (self.outdir / "A-hdr.json").write_text(json.dumps(runs["A-hdr"].report))
+            runs["A-hdr"].report = None
+
+        self.assert_verdict(self.run_case("footprint", stale_snapshot), 0)
+        self.assert_verdict(self.run_case("equal-unlit", stale_report), 3)
 
     def test_each_dec6_case_judges_against_its_own_reference(self):
         expected = {"decal-footprint": ("decal_reference", "footprint"), "decal-footprint-half": ("decal_reference", "footprint-half"),
@@ -1373,7 +1380,7 @@ class CaptureCases(unittest.TestCase):
                 if spec["judge"] in ("inactive", "lobe-guide", "rows"):  # their judges read spec["runs"]
                     continue
                 if spec["judge"] == "dec6-textured":  # the position run only gives the reference its planes
-                    names.remove(spec["snap"])
+                    names.remove("M-shadow-position")
                 groups = [pair for _, pairs in spec.get("groups", []) for pair in pairs]
                 judged = {name for pair in spec.get("pairs", []) + spec.get("identical", []) + groups for name in pair[:2]}
                 judged |= {name for pair in spec.get("sets", []) for name in pair}
