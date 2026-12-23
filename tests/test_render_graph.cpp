@@ -623,17 +623,15 @@ TEST_CASE("render graph: full compile of the engine frame (forward + overlay + c
             CHECK(a.store == StoreAction::Store);
         }
     }
-    // One barrier: the copy waits for the fragment work on the drawable and,
-    // since the readback buffer is the same every frame, for the previous
-    // frame's copy into it.
+    // One barrier: the copy waits for the fragment work on the drawable.
     REQUIRE(c.barriers.size() == 1);
     CHECK(c.barriers[0].position == 2);
     REQUIRE(c.barriers[0].barriers.size() == 1);
     const Barrier& b = c.barriers[0].barriers[0];
     CHECK(b.scope == BarrierScope::Queue);
-    CHECK(b.afterStages == (StageFragment | StageBlit));
+    CHECK(b.afterStages == StageFragment);
     CHECK(b.beforeStages == StageBlit);
-    CHECK(b.resources == std::vector<u32>{0, 1});
+    CHECK(b.resources == std::vector<u32>{0});
     CHECK_FALSE(b.aliasing);
     CHECK(c.queueSyncs.empty());
     CHECK(c.aliasing.placements.empty()); // no sizer: no heap plan

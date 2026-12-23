@@ -581,8 +581,7 @@ struct TransparencyDrawRefs {
                               rg::ImportPerFrame | rg::ImportOutput);
 }
 
-/// F16 ticket 20b: the lag target as a graph import -- the SAME texture every frame (no ImportPerFrame), so as a written import its
-/// first access in a frame waits for every access of the previous frame (barrier_plan.cpp), its version 0 is meaningful
+/// The lag target as a graph import -- the SAME texture every frame (no ImportPerFrame): its version 0 is meaningful
 /// (ImportContentsDefined: the previous frame's accumulation, or the identity it was cleared to) and its writer is never culled
 /// (ImportOutput: the next frame reads it).  TransparencyPasses binds its texture every frame (bindFrame).
 [[nodiscard]] inline rg::TextureRef importTransparencyLag(rg::RenderGraph& graph, u32 width, u32 height) {
@@ -755,8 +754,8 @@ inline TransparencyGraphRefs addTransparencyPasses(rg::RenderGraph& graph, const
             b.setProfileShaders("transparency_composite");
         },
         std::move(composite));
-    // F16 ticket 20b: the lag switch copies this frame's accumulation into the lag target, after the composite read the previous one
-    // (WAR inside the frame; the next frame's composite read is the import's first access, ordered after this copy).
+    // The lag switch copies this frame's accumulation into the lag target, after the composite read the previous one
+    // (WAR inside the frame; the frame barrier orders the next frame's composite read after this copy).
     if (draw.lag.valid()) {
         graph.addPass(
             std::string(f16::pass::kTransparencyLagCopy), rg::PassType::Blit,

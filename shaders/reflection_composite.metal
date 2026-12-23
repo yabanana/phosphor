@@ -38,8 +38,7 @@ kernel void reflection_probe_validate(constant GPUProbeFilterParams& p [[buffer(
     }
 }
 // Metadata is GPU-published only after every source face and destination mip.
-// The persistent write also preserves cross-frame ordering of the parent/view
-// atlas resources. source0,outMetadata1,counts2; filteredCubeArray texture0.
+// source0,outMetadata1,counts2; filteredCubeArray texture0.
 kernel void reflection_probe_ready(constant GPUReflectionProbe& source [[buffer(0)]],device GPUReflectionProbe* metadata [[buffer(1)]],
     device atomic_uint* counts [[buffer(2)]],device uint* fault [[buffer(3)]],texturecube_array<float> cube [[texture(0)]],uint tid [[thread_position_in_grid]]){
     if(tid)return;GPUReflectionProbe out=source;constexpr sampler sampling(filter::nearest,mip_filter::nearest);

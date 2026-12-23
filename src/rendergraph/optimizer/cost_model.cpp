@@ -15,14 +15,6 @@ GraphCostParams GraphCostParams::fromSoc(const soc::SocCostModel& m) {
     return p;
 }
 
-namespace {
-
-struct Interval {
-    double begin = 0, end = 0;
-};
-
-} // namespace
-
 GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const GraphCostParams& P) {
     GraphCost out;
     if (!c.ok) return out;
@@ -78,18 +70,10 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
         out.dramBytes += u.bytes;
     }
 
-    // Queue simulation.  Units are issued in order on their queue: a unit
-    // starts no earlier than the one before it started, and after the end of
-    // every earlier unit of its queue whose stages one of its barriers waits
-    // for (the barrier is stage-wide: it cannot tell passes apart), and after
-    // the producers of its cross-queue waits (+ event latency).  Running
-    // beside earlier units that did not finish costs a sharing penalty
-    // proportional to the concurrent time: 1 - overlapSame for the same
-    // bound (B-19), 1 - overlapDifferent otherwise (OPT-1 spike 5).
+    // Queue simulation, by the rules in the header.
     std::vector<double> begin(n, 0.0), end(n, 0.0);
-    std::vector<Interval> span(n);
     double issued[2] = {0.0, 0.0};
-    double finished[2] = {0.0, 0.0};
+    double finished = 0;
     auto unitAt = [&](u32 position) -> size_t {
         return position < plan.unitOfPosition.size() ? plan.unitOfPosition[position] : ~size_t{0};
     };
@@ -108,44 +92,46 @@ GraphCost evaluateGraph(const RenderGraph& graph, const CompiledGraph& c, const 
             if (producer == ~size_t{0} || producer >= n) continue;
             start = std::max(start, end[producer] + P.eventLatencyMs);
         }
-        double penalty = 0, concurrent = 0;
+        double penalty = 0, latest = start;
         for (size_t j = 0; j < i; ++j) {
             if (out.units[j].queue != u.queue || end[j] <= start) continue;
             const double len = std::min(end[j] - start, u.ms);
             const UnitCost& o = out.units[j];
             const bool different = o.bound != u.bound && o.bound != Bound::Fixed && u.bound != Bound::Fixed;
             penalty += len * (1.0 - (different ? P.overlapDifferent : P.overlapSame));
-            concurrent += len;
+            latest = std::max(latest, end[j]);
         }
-        u.overlapMs = std::min(concurrent, u.ms);
-        begin[i]    = start;
-        end[i]      = start + u.ms + penalty;
-        span[i]     = {begin[i], end[i]};
-        issued[q]   = start;
-        finished[q] = std::max(finished[q], end[i]);
+        begin[i]  = start;
+        // The penalties add up per concurrent unit; capped so that running beside them is never worse than waiting.
+        end[i]    = start + u.ms + std::min(penalty, latest - start);
+        issued[q] = start;
+        finished  = std::max(finished, end[i]);
     }
-    double t[2] = {finished[0], finished[1]};
-    double frame = std::max(t[0], t[1]);
-    // Cross-queue sharing: async work that runs beside graphics work slows
-    // the pair down.  Per overlapping pair: the same bound -> 1 - overlapSame
-    // of the concurrent time (like two passes on one queue, B-19 0.84);
-    // otherwise the B-19 cross-queue share of the async unit's bound
-    // (0.78 of the sum for bandwidth, 0.98 for ALU).
-    for (size_t i = 0; i < n; ++i) {
-        const UnitCost& a = out.units[i];
-        if (a.queue != Queue::AsyncCompute) continue;
-        for (size_t j = 0; j < n; ++j) {
-            const UnitCost& g = out.units[j];
-            if (g.queue != Queue::Graphics) continue;
-            const double len = std::max(0.0, std::min(span[i].end, span[j].end) - std::max(span[i].begin, span[j].begin));
-            if (len <= 0) continue;
-            const bool same = a.bound == g.bound && a.bound != Bound::Fixed;
-            const double share = same ? 1.0 - P.overlapSame
-                                      : (a.bound == Bound::Memory ? P.crossQueueBwShare : P.crossQueueAluShare);
-            frame += share * len;
+    // Cross-queue sharing: an instant in which both queues run is charged
+    // once, at the largest share among the pairs running.  Every share is
+    // below 1: the frame stays within the bound of the header.
+    std::vector<double> edges(begin);
+    edges.insert(edges.end(), end.begin(), end.end());
+    std::sort(edges.begin(), edges.end());
+    double shared = 0;
+    for (size_t k = 1; k < edges.size(); ++k) {
+        const auto running = [&](size_t i, Queue queue) {
+            return out.units[i].queue == queue && begin[i] <= edges[k - 1] && edges[k] <= end[i];
+        };
+        double largest = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (!running(i, Queue::AsyncCompute)) continue;
+            const Bound bound = out.units[i].bound;
+            for (size_t j = 0; j < n; ++j) {
+                if (!running(j, Queue::Graphics)) continue;
+                double share = bound == Bound::Memory ? P.crossQueueBwShare : P.crossQueueAluShare;
+                if (bound == out.units[j].bound && bound != Bound::Fixed) share = 1.0 - P.overlapSame;
+                largest = std::max(largest, share);
+            }
         }
+        shared += largest * (edges[k] - edges[k - 1]);
     }
-    out.frameMs      = frame;
+    out.frameMs      = finished + shared;
     out.heapBytes    = static_cast<double>(c.aliasing.heapSize);
     out.maxLiveBytes = static_cast<double>(c.aliasing.maxLiveSize);
     out.renderPasses = static_cast<u32>(c.renderGroups.size());

@@ -55,12 +55,6 @@ struct PassAttachments {
     std::string error; // empty when consistent
 };
 
-bool contains(const std::vector<u32>& v, u32 value) { return std::find(v.begin(), v.end(), value) != v.end(); }
-
-void addUnique(std::vector<u32>& v, u32 value) {
-    if (!contains(v, value)) v.push_back(value);
-}
-
 PassAttachments collectAttachments(const RenderGraph& graph, const PassNode& pass) {
     PassAttachments out;
     const auto& resources = graph.resources();
@@ -115,18 +109,29 @@ PassAttachments collectAttachments(const RenderGraph& graph, const PassNode& pas
 // Incremental state of the group being built, used to decide whether the next
 // raster pass can join it.
 struct GroupState {
-    bool open = false;
+    std::vector<const PassNode*> members;     // empty: no open group
     u32  width = 0, height = 0, sampleCount = 1;
     u32 tileWidth = 0, tileHeight = 0;
     u32 imageblockBytes = 0;                  // F16 (ticket 07): explicit bytes declared by a member (never shared)
     std::vector<PassAttachment> attachments;  // union over members
-    std::vector<u32> written;                 // resources written by any member (any usage)
-    std::vector<u32> writtenNonAttachment;    // ... via ShaderWrite/CopyDst
-    std::vector<u32> readNonAttachment;       // resources read outside an attachment
     bool standalone = false;                  // a member is a standalone pass: the group is closed to others
 
     void reset() { *this = GroupState{}; }
 };
+
+bool attached(const GroupState& g, u32 resource) {
+    return std::ranges::find(g.attachments, resource, &PassAttachment::resource) != g.attachments.end();
+}
+
+// Does an access in `a` touch the same resource as one in `b`, without both being attachments?
+bool meetOutsideTile(const std::vector<Access>& a, const std::vector<Access>& b) {
+    for (const Access& x : a) {
+        for (const Access& y : b) {
+            if (x.resource == y.resource && !(isAttachment(x.usage) && isAttachment(y.usage))) return true;
+        }
+    }
+    return false;
+}
 
 bool canJoin(const GroupState& g, const PassNode& pass, const PassAttachments& pa) {
     if (g.standalone || pass.standalone) return false; // F15.1 (ticket 15): PassBuilder::setStandalone
@@ -147,26 +152,16 @@ bool canJoin(const GroupState& g, const PassNode& pass, const PassAttachments& p
             }
         }
     }
-    for (const Access& r : pass.reads) {
-        if (isAttachment(r.usage)) {
-            // Per-pixel load of something the group produced: fine, unless it
-            // was produced outside the tile (shader write).
-            if (contains(g.writtenNonAttachment, r.resource)) return false;
-        } else if (contains(g.written, r.resource)) {
-            return false; // sampling/copying/indirect use needs a fragment barrier
-        }
+    // Tile memory orders attachment accesses only.
+    for (const PassNode* member : g.members) {
+        if (meetOutsideTile(member->writes, pass.reads) || meetOutsideTile(member->reads, pass.writes) ||
+            meetOutsideTile(member->writes, pass.writes))
+            return false;
     }
-    for (const Access& w : pass.writes) {
-        if (contains(g.readNonAttachment, w.resource)) return false;
-        // A Clear in the middle of a render pass cannot be honoured: clears
-        // are load actions of the whole group.
-        if (isAttachment(w.usage) && w.load == LoadIntent::Clear) {
-            for (const PassAttachment& b : g.attachments) {
-                if (b.resource == w.resource) return false;
-            }
-        }
-    }
-    return true;
+    // A clear is a load action of the whole group.
+    return std::ranges::none_of(pass.writes, [&](const Access& w) {
+        return w.load == LoadIntent::Clear && attached(g, w.resource);
+    });
 }
 
 void absorb(GroupState& g, const PassNode& pass, const PassAttachments& pa) {
@@ -176,23 +171,14 @@ void absorb(GroupState& g, const PassNode& pass, const PassAttachments& pa) {
         g.tileWidth = pass.tileWidth;
         g.tileHeight = pass.tileHeight;
     }
-    if (!g.open) {
-        g.open        = true;
+    if (g.members.empty()) {
         g.width       = pa.width;
         g.height      = pa.height;
         g.sampleCount = pa.sampleCount;
     }
+    g.members.push_back(&pass);
     for (const PassAttachment& a : pa.list) {
-        const bool known = std::any_of(g.attachments.begin(), g.attachments.end(),
-                                       [&](const PassAttachment& b) { return b.resource == a.resource; });
-        if (!known) g.attachments.push_back(a);
-    }
-    for (const Access& r : pass.reads) {
-        if (!isAttachment(r.usage)) addUnique(g.readNonAttachment, r.resource);
-    }
-    for (const Access& w : pass.writes) {
-        addUnique(g.written, w.resource);
-        if (!isAttachment(w.usage)) addUnique(g.writtenNonAttachment, w.resource);
+        if (!attached(g, a.resource)) g.attachments.push_back(a);
     }
 }
 
@@ -362,7 +348,7 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
     GroupState state;
     u32 groupFirst = 0;
     const auto closeGroup = [&](u32 lastPosition) {
-        if (!state.open) return;
+        if (state.members.empty()) return;
         std::string groupError; // F16 (ticket 07): an explicit imageblock that does not fit or uses an unmeasured colour format
         compiled.renderGroups.push_back(buildGroup(graph, compiled, groupFirst, lastPosition, state, groupError));
         if (!groupError.empty()) {
@@ -384,10 +370,10 @@ void buildRenderGroups(const RenderGraph& graph, CompiledGraph& compiled, bool f
             closeGroup(pos - 1);
             continue; // the graph is invalid anyway: no group for this pass
         }
-        if (state.open && !(fuse && pass.queue == Queue::Graphics && canJoin(state, pass, pa))) {
+        if (!state.members.empty() && !(fuse && pass.queue == Queue::Graphics && canJoin(state, pass, pa))) {
             closeGroup(pos - 1);
         }
-        if (!state.open) groupFirst = pos;
+        if (state.members.empty()) groupFirst = pos;
         absorb(state, pass, pa);
         compiled.groupOfPosition[pos] = static_cast<u32>(compiled.renderGroups.size());
     }

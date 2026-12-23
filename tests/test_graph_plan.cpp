@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -146,7 +147,6 @@ TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     for (const UnitCost& u : e.cost.units) {
         CHECK(u.ms >= u.memMs);                 // never below the bandwidth bound
         CHECK(u.ms >= u.fixedMs);
-        CHECK(u.overlapMs <= u.ms);
         sum += u.ms;
     }
     CHECK(e.cost.sumMs == doctest::Approx(sum));
@@ -157,6 +157,73 @@ TEST_CASE("graph cost model: bytes, fixed costs and the frame") {
     fast.dramGBs *= 2;
     const Evaluation f = evaluateOrder(g, {}, AliasPolicy::Greedy, BarrierPolicy::Conservative, fast);
     CHECK(f.cost.frameMs <= e.cost.frameMs);
+}
+
+TEST_CASE("graph cost model: ranks the async scenario as the device did") {
+    // The frame with its compute passes on the async or the graphics queue and the passes of `first` moved to the front.
+    const auto frameMs = [](bool async, const std::vector<std::string>& first) {
+        ScenarioParams params;
+        params.async = async ? scenarioAsyncCandidates(3) : std::vector<std::string>{};
+        RenderGraph g;
+        buildScenarioGraph(g, 3, params);
+        std::vector<u32> order = compileOrder(g).order;
+        std::ranges::stable_partition(
+            order, [&](u32 p) { return std::ranges::find(first, g.passes()[p].name) != first.end(); });
+        const Evaluation e = evaluateOrder(g, order, AliasPolicy::Greedy, BarrierPolicy::Conservative, {});
+        REQUIRE(e.ok);
+        return e.cost.frameMs;
+    };
+    const std::vector<std::string> compute = {"GI probe update", "Particle simulation"};
+    const std::vector<std::string> shadowsAndCompute = {"Shadow cascade 0", "Shadow cascade 1", "Shadow cascade 2",
+                                                        "Shadow cascade 3", "GI probe update",  "Particle simulation"};
+    // docs/opt-log.md, spike 5, fastest first: 3.428, 3.431, 3.659, 3.660, 3.860 and 3.927 ms.
+    const double ranked[] = {frameMs(false, compute), frameMs(true, {}),
+                             frameMs(true, shadowsAndCompute), frameMs(true, compute),
+                             frameMs(false, shadowsAndCompute), frameMs(false, {})};
+    for (size_t i = 1; i < std::size(ranked); ++i) {
+        CAPTURE(i);
+        CHECK(ranked[i - 1] <= ranked[i] + 1e-9);
+    }
+}
+
+// Only the latency of the cross-queue events comes on top of the units.
+TEST_CASE("graph cost model: a frame never takes longer than its units one after another") {
+    std::mt19937 rng(1);
+    const auto   pick = [&](u32 n) { return static_cast<u32>(rng() % n); };
+    for (u32 graph = 0; graph < 2000; ++graph) {
+        RenderGraph g;
+        const u32   passCount = 2 + pick(8);
+        const u32   queues    = 1 + pick(2);
+        std::vector<BufferRef> written;
+        for (u32 p = 0; p < passCount; ++p) {
+            const bool     blit = pick(2) != 0;
+            const BufferRef out = g.importBuffer("out" + std::to_string(p), {256}, ImportOutput | ImportPerFrame);
+            const Queue queue = pick(queues) != 0 ? Queue::AsyncCompute : Queue::Graphics;
+            g.addPass("pass" + std::to_string(p), blit ? PassType::Blit : PassType::Compute, queue, [&](PassBuilder& b) {
+                for (const BufferRef earlier : written) {
+                    if (pick(4) == 0) b.read(earlier, blit ? Usage::CopySrc : Usage::ShaderRead, blit ? StageBlit : StageDispatch);
+                }
+                written.push_back(b.write(out, blit ? Usage::CopyDst : Usage::ShaderWrite, blit ? StageBlit : StageDispatch));
+                // Arithmetic, geometry or neither: the sharing penalty depends on whether the bounds differ.
+                const u32    bound = pick(3);
+                const double work  = 1e6 * (1 + pick(1000));
+                if (bound == 0) b.setCost({.flops = work * 1e3});
+                if (bound == 1) b.setCost({.triangles = work});
+            }, {});
+        }
+        CompiledGraph c = compile(g);
+        REQUIRE(c.ok);
+        // Any waits: the model must hold for every barrier plan.
+        c.barriers.clear();
+        for (u32 pos = 1; pos < passCount; ++pos) {
+            const Stages after = pick(2) != 0 ? StageDispatch : StageBlit;
+            if (pick(3) == 0) c.barriers.push_back({pos, {Barrier{.afterStages = after}}});
+        }
+        const GraphCost cost = evaluateGraph(g, c);
+        INFO("graph " << graph);
+        const double events = GraphCostParams{}.eventLatencyMs * static_cast<double>(c.queueSyncs.size());
+        CHECK(cost.frameMs <= cost.sumMs + events + 1e-9);
+    }
 }
 
 TEST_CASE("graph optimiser: result is never worse than the baseline") {

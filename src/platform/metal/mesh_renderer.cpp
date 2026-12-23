@@ -550,8 +550,8 @@ rg::TextureRef MeshRenderer::addRasterPasses(rg::RenderGraph& graph, rg::Texture
     const bool two = twoPhase();
     // Pyramids: persistent imports (the passes use HiZBuilder's textures
     // directly).  The history is read by phase A and rewritten by Hi-Z final:
-    // the graph orders the write after every read, and frame n+1's first
-    // access after frame n's (persistent import).
+    // the graph orders the write after every read, and the frame barrier
+    // orders frame n+1's read after frame n's write.
     const TextureDesc hizDesc{Format::R32Float, std::max(hiz_->width0(), 1u), std::max(hiz_->height0(), 1u), 1,
                               std::max(hiz_->levels(), 1u)};
     hizHistoryRef_ = graph.importTexture("Hi-Z history", hizDesc, ImportContentsDefined | (two ? ImportOutput : 0u));

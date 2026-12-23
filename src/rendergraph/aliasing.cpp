@@ -71,7 +71,9 @@ AliasingPlan planAliasing(const RenderGraph& graph, const CompiledGraph& compile
         c.resource = r;
         c.size     = sa.size;
         c.align    = std::max<u64>(sa.align, 1);
-        c.life     = compiled.lifetimes[r];
+        // Attachment loads and stores act on the whole render group, not at their pass.
+        c.life     = {compiled.groupSpan(compiled.lifetimes[r].first).first,
+                      compiled.groupSpan(compiled.lifetimes[r].last).last};
         c.classes  = classes[r];
         if (async[r] && !compiled.order.empty()) {
             c.life.first = 0;

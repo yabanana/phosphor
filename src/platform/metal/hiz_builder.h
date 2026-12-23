@@ -17,8 +17,8 @@ class PipelineCache;
 // when the drawable size changes: the CURRENT pyramid (phase A's depth, read
 // by phase B) and the HISTORY pyramid (read by phase A, rewritten by Hi-Z
 // final from the frame's final depth; the render graph orders the write
-// after the read in a frame, and the persistent import orders frame n+1's
-// read after frame n's write).  The self-check snapshots the history at the
+// after the read in a frame, and the frame barrier orders frame n+1's read
+// after frame n's write).  The self-check snapshots the history at the
 // start of a check frame (encodeReadback).  Level 0 is power-of-two >=
 // ceil(drawable / 2); sizes and the covering rule are
 // renderer/meshlet_cull_math.h's.

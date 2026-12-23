@@ -517,8 +517,6 @@ TEST_CASE("F16 20b L2: the lag graph") {
     const u32 pCopy      = c.position(static_cast<u32>(copy));
     const u32 pComposite = c.position(static_cast<u32>(composite));
     CHECK(pCopy > pComposite);
-    // The previous frame's copy before this frame's read: the import's first access, a Queue barrier.
-    CHECK(hasBarrierFor(c, 0u, pComposite, true, rg::StageBlit, rg::StageDispatch, draw.lag.resource));
     // The WAR inside the frame: the composite's read before the copy's write, at the copy's position.
     REQUIRE(barriersAt(c, pCopy) != nullptr);
     CHECK(hasBarrierFor(c, pCopy, pCopy, false, rg::StageDispatch, rg::StageBlit, draw.lag.resource));

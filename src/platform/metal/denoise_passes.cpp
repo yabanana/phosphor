@@ -190,9 +190,6 @@ struct DenoisePasses::Impl {
         if(lobeFor(sig)&&!lobeGuide.valid())throw std::logic_error("lobe denoiser kernels need the lobe guide");
         s.raw=raw;s.motion=motion;s.surface=surfaces;s.metadata=metadata;s.lobeGuide=sig==DENOISE_SIGNAL_SPECULAR?lobeGuide:rg::BufferRef{}; // declared whenever it exists: the graph does not depend on which kernels serve
         const std::string label="F13 denoise "+std::to_string(sig);
-        // Both imports stay persistent even though pair sides are rebound.
-        // The temporal pass reads AND writes them at Dispatch; the graph emits
-        // its cross-frame queue barrier before either physical side is used.
         s.previous=g.importBuffer(label+" previous history",{denoiseHistoryBytes(h.capacity,sig==DENOISE_SIGNAL_SPECULAR,h.endpoint)},ImportContentsDefined);
         s.next=g.importBuffer(label+" next history",{denoiseHistoryBytes(h.capacity,sig==DENOISE_SIGNAL_SPECULAR,h.endpoint)},ImportOutput);
         if(options.debugHistoryCorrupt)g.addPass(label+" negative view",PassType::Compute,[this,sig](PassBuilder& b){

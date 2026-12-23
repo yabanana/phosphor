@@ -388,7 +388,9 @@ struct DirectLightingPasses::Impl {
         emittersRef=g.importBuffer("Full emitter geometry UV records",{f.emitters->length()},ImportPerFrame|ImportContentsDefined);
         aliasRef=g.importBuffer("Alias light proposal",{f.alias->length()},ImportPerFrame|ImportContentsDefined);
         rankRef=g.importBuffer("STBN ranks",{ranks->length()},ImportContentsDefined);
-        surfaceRef=g.importBuffer("DI surfaces",{currentSurfaces()->length()},diSurfaceImport(plan));
+        // Not a graph output, even when a view keeps them for its next frame:
+        // a graph without the temporal pass culls their writers.
+        surfaceRef=g.importBuffer("DI surfaces",{currentSurfaces()->length()},ImportNone);
         lobeGuideRef=f.lobeGuide?g.importBuffer("Lobe guide",{f.lobeGuide->length()},ImportPerFrame|ImportOutput):BufferRef{};lobeReadbackRef={};
         freshRef=g.importBuffer("DI candidates",{f.fresh->length()},ImportPerFrame);temporalRef=g.importBuffer("DI temporal",{view.next.reservoirs->length()},ImportOutput);spatialRef=g.importBuffer("DI spatial",{f.spatial->length()},ImportPerFrame);
         cellRef=g.importBuffer("Local light clusters",{f.cells->length()},ImportPerFrame);indexRef=g.importBuffer("Local cluster indices",{f.indices->length()},ImportPerFrame);

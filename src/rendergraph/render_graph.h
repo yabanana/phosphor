@@ -172,9 +172,8 @@ enum ImportFlags : u32 {
     ImportOutput = 1u << 1,
     /// A different physical resource is bound every frame and reused only
     /// once the frame that used it has completed (drawable, per-slot
-    /// readback buffers).  Without it, an imported resource written by the
-    /// graph is the same memory in consecutive frames, and its first access
-    /// in a frame waits for the previous frame's accesses (barrier plan).
+    /// readback buffers).  No effect on order or barriers: the plan key
+    /// ignores the size of such a texture and the dump labels it.
     ImportPerFrame = 1u << 2,
 };
 
@@ -425,7 +424,7 @@ enum class BarrierScope : u8 {
 struct Barrier {
     BarrierScope scope          = BarrierScope::Queue;
     Stages       afterStages    = StageNone; // producer side
-    Stages       beforeStages   = StageNone; // consumer side (legalised)
+    Stages       beforeStages   = StageNone; // consumer side
     bool         aliasing       = false;     // VisibilityOptionResourceAlias
     std::vector<u32> resources;              // resources that caused it (debug/dump)
 };
@@ -469,10 +468,7 @@ struct Placement {
     u32  resource = 0;
     u64  offset   = 0;
     u64  size     = 0;
-    /// First use reuses memory of a resource that died earlier in the frame:
-    /// the first pass using it needs an aliasing barrier and must not read
-    /// before writing.
-    bool aliased  = false;
+    bool aliased  = false;             // shares bytes with another placement
 };
 
 struct AliasingPlan {
@@ -495,12 +491,10 @@ enum class AliasPolicy : u8 {
     ColoringStageClass,
 };
 
-// OPT-1.4: which stages barriers wait for.
+// Which earlier accesses of its bytes the first use of a transient waits for.
 enum class BarrierPolicy : u8 {
-    Conservative, // F2.3: first use of placed memory waits for every stage
-                  // touching that memory in the frame (the end-of-F4 behaviour)
-    Minimal,      // OPT-1.4: only the stages of the accesses that are not
-                  // already ordered before another access of the same memory
+    Conservative, // all those of the frame
+    Minimal,      // those that no other of them is ordered after by the plan's own barriers
 };
 
 // OPT-1.6: store/memoryless lint of the compiled graph.
@@ -536,6 +530,13 @@ struct CompiledGraph {
     [[nodiscard]] u32 position(u32 pass) const {
         return pass < positionOfPass.size() ? positionOfPass[pass] : ~0u;
     }
+
+    /// The positions of the render group that holds `position`, or `position` alone.
+    [[nodiscard]] Lifetime groupSpan(u32 position) const {
+        const u32 group = position < groupOfPosition.size() ? groupOfPosition[position] : ~0u;
+        if (group == ~0u) return {position, position};
+        return {renderGroups[group].firstPosition, renderGroups[group].lastPosition};
+    }
 };
 
 struct CompileOptions {
@@ -550,7 +551,6 @@ struct CompileOptions {
     /// compilation fails with an error naming the violation.  Empty: stable
     /// Kahn order (declaration order with the S-TBDR-6 hint).
     std::vector<u32> order;
-    /// OPT-1.3 / OPT-1.4 / OPT-1.6 (defaults = end-of-F4 behaviour).
     AliasPolicy   aliasPolicy   = AliasPolicy::Greedy;
     BarrierPolicy barrierPolicy = BarrierPolicy::Conservative;
     LintMode      lint          = LintMode::Off;

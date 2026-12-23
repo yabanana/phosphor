@@ -635,7 +635,7 @@ CompiledGraph compile(const RenderGraph& graph, const CompileOptions& options) {
     // decide the scope of the barriers.
     buildQueueSyncs(graph, c);
     splitEncodersAtQueueSyncs(c);
-    buildBarrierPlan(graph, c, defaultBarrierRules(), options.barrierPolicy);
+    buildBarrierPlan(graph, c, options.barrierPolicy);
     if (options.lint != LintMode::Off) {
         for (const LintFinding& f : lintGraph(graph, c)) {
             c.lint.push_back(f.message);
