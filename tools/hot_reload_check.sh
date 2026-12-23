@@ -215,20 +215,27 @@ trap 'rm -rf "$dir"' EXIT
 # The whole shader tree: material_shading.h includes materials/*.h (F15.2) and the forward modules include *.inc.
 cp -R "$repo_dir/shaders/." "$dir/"
 log="$out_dir/watcher.log"
-# 4800 frames with vsync: >= 40 s even on a 120 Hz display.  The valid edit lands at ~6 s and the reloader
-# rebuilds every source App.cmake compiles, one `metal` process each (70 sources: 17.6 s measured on M5 Max,
-# F16 battery attempt 3, 2026-12-03); the former 1500 frames (12.5 s) ended the run before the swap.
-MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog \
-    "$app" --bench 1 --frames 4800 --warmup 0 --no-ui --shader-dir "$dir" --capture "$out_dir/watcher.png" \
-    >"$log" 2>&1 &
+# Each step waits for its line in the log, so the length of a rebuild (18 s on a quiet M5 Max, 49 s on a busy one) decides nothing.
+await_line() { # pattern, seconds
+    for ((i = 0; i < $2 * 10; ++i)); do
+        if grep -q "$1" "$log"; then return; fi
+        if ! kill -0 "$pid" 2>/dev/null; then break; fi
+        sleep 0.1
+    done
+    echo "watcher: no '$1' within $2 s"
+}
+MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_WARNING_MODE=nslog "$app" --bench 1 --no-ui --shader-dir "$dir" >"$log" 2>&1 &
 pid=$!
-sleep 3
+await_line 'Entering main loop' 60
 printf '\nthis is not metal;\n' >>"$dir/forward.metal"          # broken edit
-sleep 3
+await_line 'build failed, pipelines unchanged' 120
 # Valid edit (magenta), written in one rename: two separate writes let the
 # 250 ms watcher poll fall in between and reload twice (measured, F4).
 { printf '#define PHOSPHOR_HOT_RELOAD_PROBE 1\n'; cat "$repo_dir/shaders/forward.metal"; } > "$dir/forward.metal.tmp"
 mv "$dir/forward.metal.tmp" "$dir/forward.metal"
+await_line 'Shaders reloaded: generation' 300
+sleep 1                                                          # frames with the new pipelines
+kill "$pid" 2>/dev/null || true                                  # SDL turns SIGTERM into a normal quit
 status=0
 wait "$pid" || status=$?
 # The failed build prints the compiler's diagnostics (expected here).
