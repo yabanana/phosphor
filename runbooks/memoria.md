@@ -4,6 +4,8 @@ La memoria condivisa è già nel repository. Usa il documento che possiede il fa
 
 ## Riprendere una sessione
 
+Per i [ticket registrati](controlli.md) esegui `./phosphor quality audit --ticket ID`. Confronta SHA, prove mancanti e dipendenze con la mappa. Allinea il riepilogo solo se ne sei responsabile. Se manca il registro locale recupera il report conservato nel passaggio di consegne e distingui le prove storiche da quelle riproducibili.
+
 1. Recupera richiesta e limiti correnti. Verifica radice Git del worktree, ramo, HEAD, base, diff e ruolo. Una cartella chiamata `main` o un checkout più vecchio possono raccontare una fase diversa. Se leggi un’altra revisione usa `git show <ref>:<percorso>` e dichiara a quale versione appartiene il fatto.
 2. Cerca prima ID, simbolo e sintomo nei file mirati con `rg` o `git grep`. Apri ticket e prova diretta. Usa gli indici per orientarti. Un risultato vuoto richiede di verificare ramo, percorso, file ignorati e generati prima di dichiarare assente una decisione.
 3. Controlla cosa è stato scritto, integrato, provato e accettato. Riconferma dati variabili, build, asset e prerequisiti. Riparti dalla prima prova mancante. Se le fonti discordano indica versioni e conseguenza. Evita di ripetere una scrittura dall’esito incerto.
