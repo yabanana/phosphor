@@ -106,19 +106,15 @@ void ShaderReloader::threadMain() {
     // The two source include directories of the shaders; the third, generated, changes only with a build.
     FileWatcher shaders(shaderDir_, {".metal", ".h", ".inc"});
     FileWatcher types(PHOSPHOR_SRC_DIR, {".h"});
-    shaders.poll(); // baselines
-    types.poll();
     std::unique_lock<std::mutex> lock(mutex_);
     while (!stop_) {
         cv_.wait_for(lock, std::chrono::milliseconds(250), [this] { return stop_; });
         if (stop_) break;
         lock.unlock();
-        const bool changed = shaders.poll() | types.poll();
-        if (changed) {
-            for (const std::string& name : shaders.changed()) LOG_INFO("Shader changed: %s", name.c_str());
-            for (const std::string& name : types.changed()) LOG_INFO("Shader header changed: %s", name.c_str());
-            rebuild();
-        }
+        const std::vector<std::string> sources = shaders.poll(), headers = types.poll();
+        for (const std::string& name : sources) LOG_INFO("Shader changed: %s", name.c_str());
+        for (const std::string& name : headers) LOG_INFO("Shader header changed: %s", name.c_str());
+        if (!sources.empty() || !headers.empty()) rebuild();
         lock.lock();
     }
 }
