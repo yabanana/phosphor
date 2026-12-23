@@ -4674,7 +4674,7 @@ TEST_CASE("F16.46 (WP UNION) review 2, P2: a rebuild keeps held a held BLEND add
     });
     syncChecked(w);
     REQUIRE(w.store.heldBlendMaterialCount() == 1u);
-    REQUIRE(w.store.pipelineFeatureUnion() == before); // held whole (the keepForm union rule)
+    REQUIRE(w.store.pipelineFeatureUnion() == before); // held whole (the union rule)
     w.library({"later", false, false, false, 0u}); // a run-time rebuild while held
     syncChecked(w);
     const u32 after = w.store.pipelineFeatureUnion();

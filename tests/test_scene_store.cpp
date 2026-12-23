@@ -1525,7 +1525,8 @@ TEST_CASE("scene store: a library or geometry change rebuilds the store; clear()
     CHECK(std::memcmp(before.data(), w.store.instances().data(), before.size() * sizeof(GPUInstance)) == 0);
 }
 
-#if defined(__APPLE__) // the heap in use comes from the system allocator
+#if defined(__APPLE__)                // the heap in use comes from the system allocator
+#if !__has_feature(address_sanitizer) // which this one replaces, keeping freed blocks
 TEST_CASE("scene store: a run-time rebuild frees the drawn records it compared with") {
     World w;
     constexpr size_t ENTITIES = 20000;
@@ -1545,6 +1546,7 @@ TEST_CASE("scene store: a run-time rebuild frees the drawn records it compared w
     CAPTURE(after);
     CHECK(after < before + ENTITIES * sizeof(GPUMaterial));
 }
+#endif
 #endif
 
 // ===========================================================================
