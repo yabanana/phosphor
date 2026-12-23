@@ -64,12 +64,15 @@ Snapshot 81d38a9ce6b9.
 - SDK text of `barrierAfterQueueStages(after, before)`: `after` covers the earlier encoders of the queue, `before` the current encoder and the later ones. The two queues are ordered by events at the frame boundary (`metal_graph_executor.cpp:637-639` and `663-667`).
 - One frame can be several graphics commits: async compute, split encoding and isolated MetalFX cut the submission. The frame barrier is in the first encoder of the queue, so it must also hold for encoders of later commits.
 - A resource touched by the async queue is placed for the whole frame (`aliasing.cpp:77-80`): it never shares bytes with another resource.
-- Both barrier policies keep the same positions, scopes, before-stages and resources; Minimal names a subset of the after-stages.
-- Recorded in `bench/barrier_spike/README.md`: validation accepts a queue barrier with all stages on both sides in render and compute encoders. Every data case there uses one command buffer and puts the barrier in the consumer encoder. Not recorded: an earlier commit as producer, a later encoder or commit as consumer, Object and Mesh. Step 1 measures them. `StageExternal` (`render_graph.h:44`) names every stage except Tile, whose writes complete at Fragment (`defaultBarrierRules`).
+- Minimal plans no barrier that Conservative does not plan, and each one names a subset of its stages and resources. It may leave a barrier out.
+- An access waits for an earlier one in one scope: Encoder inside one compute encoder, Queue otherwise. The after-stages of a queue barrier cover "prior command encoders, and not for the current encoder" (`MTL4CommandEncoder.h`), so a queue barrier that names the accesses of its own encoder orders nothing for them.
+- The executor encodes the barriers of a render encoder where it opens (`metal_graph_executor.cpp`, `encodeBarriers` with `group.firstPosition`). A planned barrier inside one is an error.
+- The first encoder of a queue must record work: the driver drops an empty encoder, and whether its barriers then still hold was not measured.
+- Recorded in `bench/barrier_spike/README.md`: validation accepts a queue barrier with all stages on both sides in render and compute encoders. Every data case there uses one command buffer and puts the barrier in the consumer encoder. Not recorded: an earlier commit as producer, a later encoder or commit as consumer, Object and Mesh. Step 1 measures them. `StageExternal` (`render_graph.h:44`) names every stage except Tile, whose writes complete at Fragment (`barrier_plan.h`).
 
 ## Solution
 1. One pure function in `barrier_plan.h`: `bool firstOnQueue(const CompiledGraph&, u32 position)`, true when the position opens its encoder and no earlier encoder uses the same queue. No new field. `encodeBarriers` emits at such a position, before its early return for positions without planned barriers, one queue barrier with `StageExternal` on both sides and visibility Device | ResourceAlias. Its four callers (raster group, split group, External boundary, compute position) need no change.
-2. The first use of a transient waits only for earlier occupants of its bytes in the same frame: the loop skips the resource itself and the positions from its first use on, and adds nothing when no stage remains. Minimal keeps `maximalStages(earlier)`. The list of all accesses and the `crossQueue` flag disappear: async memory is never shared. The per-import block disappears for both policies.
+2. The first use of a transient waits only for earlier occupants of its bytes in the same frame: the loop skips the resource itself and the positions from its first use on, and adds nothing when no stage remains. Each earlier access goes to the scope that can order it, by the rule of the dependencies. Minimal leaves out an access that a planned barrier orders before another one of the list. The list of all accesses and the `crossQueue` flag disappear: async memory is never shared. The per-import block disappears for both policies.
 3. `ordered` returns false for two accesses of one render group. Equal stages still merge, so only a pair with different stages widens a barrier.
 4. `planAliasing` widens a candidate lifetime to the first and last position of its render groups, next to the rule for the second queue. `canJoin` refuses a write to a resource the group already wrote outside an attachment, and a non-attachment write to a resource the group wrote.
 
@@ -96,7 +99,7 @@ Rejected: option A of D03 (add the missing readers): the swapped pairs and the g
 | Same domain, queue barriers erased, frame barrier kept by the oracle (control) | 1273 | 1113, predicted by a model that reproduces 1672, 1273 and 304 |
 | Violating random graphs of 4000 under Minimal | 5 | 0 |
 
-A scratch build of this design on the real portable sources reached these targets; it stored the position in a field instead of computing it. Compare code size with `./phosphor quality diff --base`.
+A scratch build of this design on the real portable sources reached these targets; it stored the position in a field instead of computing it. With one scope per access the planner's own part of the 8899 queue barriers falls from 4922 to 4399, to 4275 under Minimal with `Coloring`; the violations stay at 0. Compare code size with `./phosphor quality diff --base`.
 
 ## Steps
 ### Step 1 — Measure the barrier across commits and encoders
@@ -110,7 +113,7 @@ A scratch build of this design on the real portable sources reached these target
 - **Green:** all pass and the heap size of the four graph scenarios does not change.
 - **Stop if:** a fused group of an engine dump of the parent revision splits.
 ### Step 3 — Emit the frame barrier
-- **Do:** point 1. The oracle orders every access of a frame before every access of the next one with its own statement of the rule, at the first position of each frame. It does not call `firstOnQueue`: a wrong answer there must stay visible in `rf.40.first_on_queue`.
+- **Do:** point 1. The oracle orders two frames only where `firstOnQueue` reports a position, with the barrier that the executor puts there. With a rule of its own it ordered the frames whatever the function answered, and no case between frames could fail (commit 992abddd). It counts a barrier of a render encoder only where that encoder opens. `rf.40.first_on_queue` checks the positions themselves.
 - **Red:** `rf.40.first_on_queue`, on a graph whose second queue starts after position 0, with the function returning false.
 - **Green:** `rf.05.exhaustive` and `rf.05.witnesses` report no violation. `rf.05.oracle_controls`: 1672 compiled, 0 violating, 304 without encoder barriers, 1113 without queue barriers. The old barriers are still there, so this step only adds order.
 - **Stop if:** a violation remains, or a control differs from 304 or 1113: explain the difference before writing a new number.
@@ -124,7 +127,7 @@ A scratch build of this design on the real portable sources reached these target
 |---|---|
 | aliased first use gets an aliasing barrier with the union of stages | position 2 waits for Dispatch only; nothing at position 0 |
 | non-aliased transient first use still gets a queue barrier | no barrier at position 0; only the dependency at position 1 remains; rename the case |
-| aliasing inside a compute encoder adds an encoder-scope barrier first | the queue barrier waits for Dispatch only |
+| aliasing inside a compute encoder adds an encoder-scope barrier first | only the encoder barrier remains; rename the case |
 | a persistent import written every frame waits for the previous frame | one barrier, at position 1; rename the case |
 | render graph: full compile of the engine frame | after Fragment, resources {0} |
 | F16 20b L2 (`test_blend_clip.cpp`, "previous frame's copy before this frame's read") | the queue barrier for the previous copy is gone |
@@ -133,7 +136,7 @@ A scratch build of this design on the real portable sources reached these target
 | barriers minimal: memory shared with another queue … | deleted |
 
 ## Verification
-- Regression: the ticket 05 oracle with zero violations, seven witnesses, both negative controls with their new numbers. Run `../proofs/L04-hazard-enumeration.cpp` once for the second queue, with the frame barrier added to its model.
+- Regression: the ticket 05 oracle with zero violations, its witnesses, both negative controls with their new numbers. `rf.05.exhaustive` contains the graphs of W1 (one texture, 4 passes) and W2 (swapped pair, 3 passes), so `rf.05.witnesses` starts at W3. Run `../proofs/L04-hazard-enumeration.cpp` once for the second queue, with the frame barrier added to its model.
 - "random graphs, stages are a subset of conservative" keeps its check that at least one barrier is narrowed.
 - Formal: complete enumeration of the small domains. Assumptions: SDK meaning of the barrier (Step 1) and real work in every declared stage.
 - CPU: full suite, `metal_syntax_check`. Device, coordinator only: RF40-1 to RF40-4, plus `--debug-graph-transients`.

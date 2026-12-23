@@ -20,8 +20,26 @@ Counterexample to the simpler bound `min(penalty, ms)`: a unit of 1 ms beside un
 
 > The first encoder of each queue waits for all earlier work of that queue (`firstOnQueue`): nothing between frames depends on import flags. `ImportPerFrame` only keeps the size of a per-frame texture out of the plan key and labels the dump.
 
+## Mutants
+Each one changes one place of the final sources and fails the cases named here.
+
+| Change | Fails |
+|---|---|
+| `planAliasing` keeps the lifetime of the pass, not of its render group | `rf.05.witnesses` W3 |
+| a barrier stays at its pass instead of moving to where the render encoder opens | `rf.05.witnesses` "the first use of a transient waits where its render encoder opens", `rf.40.minimal_group`, "consumers inside a group are hoisted" |
+| first uses planned in the order of the resources | "barriers minimal: first uses are planned in the order of the frame" |
+| two accesses of one render group count as ordered | `rf.40.minimal_group` |
+| a first use also waits in a queue barrier for its own compute encoder | "aliasing inside a compute encoder needs no queue barrier" |
+| a second writer waits only for the writes of the first | `rf.05.witnesses` "a pass reads a buffer at a later stage than it writes it" |
+| a barrier inside a render encoder is refused only after Fragment and Tile | "a barrier inside a render encoder is an error" |
+| Tile is not replaced on the producer side, or on the consumer side | "tile stages are promoted" |
+| `firstOnQueue` returns `position == 0` | `rf.40.first_on_queue` |
+| `firstOnQueue` returns false | `rf.40.first_on_queue`, `rf.05.exhaustive`, `rf.05.oracle_controls`, `rf.05.witnesses` |
+
+The first one passed every `rf.` case while the oracle credited barriers that no encoder receives.
+
 ## Owns
 `src/rendergraph/optimizer/cost_model.{h,cpp}`, the files of ticket 40, the files named in step 2.
 
 ## Stop if
-A test outside the nine of ticket 40 and the cost model tests changes its result.
+A test outside the nine of ticket 40 and the cost model tests changes its result. Three other cases change without a change in the plans of the engine: "default rules" and "custom rules" go with `BarrierRules`, a parameter that only ever had one value, and the case on a barrier inside a render encoder uses a producer that the old rule let through.
