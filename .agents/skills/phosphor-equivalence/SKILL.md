@@ -9,6 +9,8 @@ Chi usa il sistema può accorgersi della differenza subito, al prossimo frame o 
 
 ## Scegli i dati sufficienti
 
+Nel [ticket](../../../runbooks/controlli.md) lega ogni controllo all’esatta revisione. Per le catture del refactoring usa `quality identity` con SHA attesi indipendenti, entrambe le directory e i due binari archiviati. Isola il primo valore divergente. Se ritiri un modello indica il caso escluso e il nuovo controllo che lo rileva. Mantieni esplicito il limite di una prova sul solo manifest.
+
 Cerca due situazioni ammesse che la rappresentazione ridotta confonde. Quale informazione del passato può ancora cambiare l’esito? Per una sequenza descrivi lo stato iniziale e, dopo ogni passo, ciò che deve restare vero. Verifica anche rifiuti, interruzioni, scarto e ripetizione del comando. Per un ciclo indica cosa ne garantisce la fine.
 
 | Proprietà | Coppia o sequenza che distingue gli esiti |

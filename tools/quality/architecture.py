@@ -86,7 +86,71 @@ def analyze(files):
             "includes": nodes, "components": components, "findings": findings}
 
 
-def member_usage(path, text, written, read):
+def default_comparable_types(files, parser, equality):
+    types = set()
+    for path, body in files.items():
+        if path.startswith("src/") and "operator" in body and "default" in body:
+            for _, match in equality.matches(parser.parse(body.encode()).root_node):
+                if b"".join(match["op"][0].text.split()) == b"operator==":
+                    types.add(match["type"][0].text)
+    return types
+
+
+def compared_designators(files):
+    """Match individual initializers, never exempt a field spelling across unrelated types."""
+    candidates = {p: body for p, body in files.items()
+                  if p.startswith("src/") and re.search(r'[{,]\s*\.\s*\w+\s*=', body)}
+    if not candidates:
+        return
+
+    from tree_sitter import Parser, Query, QueryCursor
+    from structure import CPP
+
+    parser = Parser(CPP)
+    equality = QueryCursor(Query(CPP, """
+        (struct_specifier name: (type_identifier) @type body: (field_declaration_list
+          (function_definition declarator: (function_declarator declarator: (operator_name) @op)
+            (default_method_clause))))
+    """))
+    declarations = QueryCursor(Query(CPP, """
+        (declaration type: (type_identifier) @type declarator: (init_declarator
+          declarator: (identifier) @name value: (initializer_list) @fields)) @decl
+    """))
+    comparisons = QueryCursor(Query(CPP, """
+        (binary_expression left: (identifier) @operand operator: ["==" "!="])
+        (binary_expression operator: ["==" "!="] right: (identifier) @operand)
+    """))
+    types = default_comparable_types(files, parser, equality)
+    for path, body in candidates.items():
+        for _, match in declarations.matches(parser.parse(body.encode()).root_node):
+            decl = match["decl"][0]
+            if match["type"][0].text not in types or decl.parent.type != "compound_statement":
+                continue
+            operands = comparisons.captures(decl.parent).get("operand", [])
+            name = match["name"][0].text
+            if not any(o.start_byte >= decl.end_byte and o.text == name for o in operands):
+                continue
+            for pair in match["fields"][0].named_children:
+                field = pair.child_by_field_name("designator")
+                if field and field.type == "field_designator" and not field.has_error:
+                    yield path, field.start_point.row + 1, field.named_children[-1].text.decode()
+
+
+def source_checks(path, text):
+    code = strip_comments(text)
+    if not re.search(r'\b(?:PHOSPHOR_SOURCE_DIR\b|(?:readSource|readFile|withoutSpaces|repoText)\s*\()', code):
+        return
+    # Compare each needle separately, including repeated occurrences on the same line.
+    pattern = (r'(?:\bcountOf\s*\(\s*\w+\s*,|(?:\b\w+\s*)?\.\s*(?:find|rfind|contains)\s*\()'
+               r'\s*"((?:\\.|[^"\\])*)"(?:\s*\)(?:\s*(?:[!=<>]=|[<>])\s*[\w:]+)?)?')
+    for match in re.finditer(pattern, code):
+        if re.search(r'[;({=]|->|::', match[1]):
+            symbol = re.sub(r'\s+', '', match[0])
+            yield finding("test.source-coupling", path, code.count("\n", 0, match.start()) + 1,
+                          "Source-string check. Verify the behavior survives a rename.", symbol)
+
+
+def member_usage(path, text, written, read, compared):
     packed = []
     for number, line in enumerate(strip_comments(text).splitlines(), 1):
         line = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
@@ -98,7 +162,10 @@ def member_usage(path, text, written, read):
             if tail.startswith("("):
                 continue  # Calling store.count() does not read a field named count.
             if path.startswith("src/") and tail.startswith("=") and not tail.startswith("=="):
-                written[name].append((path, number))
+                if compared[path, number, name]:
+                    compared[path, number, name] -= 1
+                else:
+                    written[name].append((path, number))
             else:
                 read.add(name)
     return packed
@@ -107,22 +174,17 @@ def member_usage(path, text, written, read):
 def review_signals(files):
     findings = []
     written, read = defaultdict(list), set()
+    compared = Counter(compared_designators(sources(files)))
     pins = dense = 0
     for path, text in files.items():
         if not path.endswith((".cpp", ".cc", ".cxx", ".h", ".hpp", ".mm", ".metal", ".inc")):
             continue
         if path.startswith("tests/"):
-            if not re.search(r'(?:PHOSPHOR_SOURCE_DIR|readSource\(|readFile\(|withoutSpaces\()', text):
-                continue
-            matches = [i for i, line in enumerate(text.splitlines(), 1)
-                       if re.search(r'(?:countOf\(\w+,\s*|\.find\()"[^"]*[;({]', line)]
-            if matches:
-                pins += len(matches)
-                findings.append(finding("test.source-coupling", path, matches[0],
-                                        f"{len(matches)} source-string checks. Verify the behavior survives a rename.",
-                                        "source-checks"))
+            for check in source_checks(path, text):
+                findings.append(check)
+                pins += 1
         elif path.startswith(("src/", "shaders/")):
-            packed = member_usage(path, text, written, read)
+            packed = member_usage(path, text, written, read, compared)
             if packed:
                 dense += len(packed)
                 findings.append(finding("style.packed-effects", path, packed[0],
@@ -133,5 +195,11 @@ def review_signals(files):
         findings.append(finding("cpp.possible-write-only", path, line,
                                 f"Check {name}: writes but no explicit member read in src/ or shaders/. Check ABI, aliases and clients.",
                                 name))
+    limits = [
+        "Field reads and struct types match by name. Default equality covers explicit struct locals "
+        "compared directly after designated initialization. No overload, shadowing or alias resolution.",
+        "Source checks match literal searches in tests with source-reading markers. No data flow analysis.",
+    ]
     return {"metrics": {"source_string_checks": pins, "packed_lines": dense,
-                        "possible_write_only": len(written.keys() - read)}, "findings": findings}
+                        "possible_write_only": len(written.keys() - read)},
+            "review_signal_limits": limits, "findings": findings}
