@@ -530,6 +530,13 @@ struct CompiledGraph {
     [[nodiscard]] u32 position(u32 pass) const {
         return pass < positionOfPass.size() ? positionOfPass[pass] : ~0u;
     }
+
+    /// The positions of the render group that holds `position`, or `position` alone.
+    [[nodiscard]] Lifetime groupSpan(u32 position) const {
+        const u32 group = position < groupOfPosition.size() ? groupOfPosition[position] : ~0u;
+        if (group == ~0u) return {position, position};
+        return {renderGroups[group].firstPosition, renderGroups[group].lastPosition};
+    }
 };
 
 struct CompileOptions {

@@ -75,10 +75,7 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
         return groupOf(pos) != kNone;
     };
     // Position at which a Queue barrier for a consumer at `pos` is encoded.
-    auto queuePosition = [&](u32 pos) {
-        const u32 g = groupOf(pos);
-        return (g != kNone && g < compiled.renderGroups.size()) ? compiled.renderGroups[g].firstPosition : pos;
-    };
+    auto queuePosition = [&](u32 pos) { return compiled.groupSpan(pos).first; };
 
     Collector out;
 
@@ -205,27 +202,16 @@ void buildQueueSyncs(const RenderGraph& graph, CompiledGraph& compiled) {
     compiled.queueSyncs.clear();
     const auto& passes = graph.passes();
 
-    auto groupOf = [&](u32 pos) { return pos < compiled.groupOfPosition.size() ? compiled.groupOfPosition[pos] : kNone; };
-    // A render encoder can only signal after it ends and wait before it starts.
-    auto signalPos = [&](u32 pos) {
-        const u32 g = groupOf(pos);
-        return (g != kNone && g < compiled.renderGroups.size()) ? compiled.renderGroups[g].lastPosition : pos;
-    };
-    auto waitPos = [&](u32 pos) {
-        const u32 g = groupOf(pos);
-        return (g != kNone && g < compiled.renderGroups.size()) ? compiled.renderGroups[g].firstPosition : pos;
-    };
-
     struct Edge { u32 signal, wait; Queue producerQueue; };
     std::vector<Edge> edges;
     std::vector<u32>  signals;
     for (const Dependency& d : compiled.dependencies) {
-        const u32 pp = compiled.position(d.from);
-        const u32 cp = compiled.position(d.to);
-        if (pp == kNone || cp == kNone) continue;
         if (passes[d.from].queue == passes[d.to].queue) continue;
-        edges.push_back({signalPos(pp), waitPos(cp), passes[d.from].queue});
-        signals.push_back(signalPos(pp));
+        // A render encoder can only signal after it ends and wait before it starts.
+        const u32 signal = compiled.groupSpan(compiled.position(d.from)).last;
+        const u32 wait   = compiled.groupSpan(compiled.position(d.to)).first;
+        edges.push_back({signal, wait, passes[d.from].queue});
+        signals.push_back(signal);
     }
     std::sort(signals.begin(), signals.end());
     signals.erase(std::unique(signals.begin(), signals.end()), signals.end());
