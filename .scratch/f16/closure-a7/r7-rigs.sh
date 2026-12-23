@@ -30,17 +30,17 @@
 #                                 500 frames: a cold compile cache kept fallbacks to frame 177 on 09805ce5; the bench's bound is 400.
 #   Every judged run follows a warm pass of the identical command (run()): the verdicts never depend on the Metal compiler cache.
 #   late-lit-control              late-lit-d3 + blend-gate-off: the add applies at once, the un-routing frame finds the TRANSPARENCY_BLEND
-#                                 forms not final: must miss or skip.
+#                                 forms not final: must skip a draw.
 #   late-identity / -d3           non-temporal (tools/f16_raster_toggle_check.py's APP), forced overflow, no archive, API validation,
 #                                 delay 0 / 3: late=1 judged as late-lit, late=1/declared=1 as the reference, HDR frame 239 byte-identical.
-#   late-control                  late-identity's late=1 + blend-gate-off + delay 3: must miss or skip.
+#   late-control                  late-identity's late=1 + blend-gate-off + delay 3: must skip a draw.
 #   hold-K / hold-K-d3            (R7 residual review) route-toggle/hold=K, K in trans liquid thick spawn own move rebuild: a BLEND-only
 #                                 load (blend-only's lit preset), one routed delta at update 30 that the generalised routed half holds
 #                                 until its routed kernels, lit pair at the target union, BLEND forms (and, for liquid, the
 #                                 opaque depth copy) are final; API + shader validation, forced overflow, delay 0 / 3: the hold kind's
 #                                 checks (applies 1, held-frames >= 1 / >= 3, ROUTE-HOLD applied line, TRANSPARENCY-ROUTE-HOLD count, no
 #                                 skipped draw, no list-deferred fallback use, solo pass checks).
-#   hold-K-control                hold-K-d3 + blend-gate-off (the routed half open too: the delta applies at once): must miss, skip or
+#   hold-K-control                hold-K-d3 + blend-gate-off (the routed half open too: the delta applies at once): must skip a draw or
 #                                 defer the list, with the delta made.
 #   hold-sheen / hold-tt (+ -d3, -control)  R7 residual review items 1 and 3: the same, for hold=sheen (the pane blended with SHEEN: a new
 #                                 BLEND record adding a routed form) and hold=tt (per-slot texture transforms; --debug-gpu-scene 10).

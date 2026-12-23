@@ -32,7 +32,7 @@ from test_f16_reference import SMALL, Scene, blended, constant  # noqa: E402
 
 KEYS_DIR = REPO / "tools" / "f16_keys"
 BIN = "/b/phosphor"
-NOT_SERVED = "overflow skip not served"                                                     # src/renderer/overflow_skip.cpp:42-47 (13a)
+NOT_SERVED = "overflow skip not served"                                                     # src/app/engine_f16_oit.cpp
 CONTROL_LINE = "overflow skip not served (--debug-transparency-corrupt overflow-opaque)"   # the same warning under the control (13a)
 OVERFLOW_ARGS = ["--debug-meshlets", "1", "--debug-meshlets-corrupt", "count"]              # ticket 19 R5: 04's --variant overflow
 CORRUPT = ["--debug-transparency-corrupt", "overflow-opaque"]                                # ticket 19: the control of 13a

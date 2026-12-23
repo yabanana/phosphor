@@ -399,18 +399,8 @@ class Owner(unittest.TestCase):
                     self.assertIn(needle, item["answer"])
 
 
-# --- M9: 13b and 04 ----------------------------------------------------------------------------------------------------------------------
+# --- M9: 04 ----------------------------------------------------------------------------------------------------------------------
 class Spot(unittest.TestCase):
-    def test_m9_13b_holds_the_allowlist_prep_and_the_forbid_log_check(self):
-        entries = entries_of("13b")
-        line = "^\\[WARN\\].*overflow skip not served \\(skip pipeline not final\\)"
-        self.assertTrue([e for e in entries if e["class"] == "prep" and e["check"] == {"allowlist": line}])
-        rigs = ["oit-planes-1", "oit-planes-2", "oit-planes-3", "oit-planes-4", "oit-occluded", "oit-quads/order=sorted"]
-        forbid = "overflow skip not served \\(skip pipeline not final\\)"
-        found = [e for e in entries if e.get("type") == "log-check" and e["out"] == "row18" and e["suffix"] == "@overflow"
-                 and e["keys"] == rigs and forbid in e["forbid"]]
-        self.assertTrue(found, "no 13b log-check on the six forced-overflow rigs")
-
     def test_m9_04_a2_is_the_row_6_toggle_event_of_46a_6_6(self):
         found = [e for e in entries_of("04") if e["id"] == "04.a2"]
         self.assertEqual(len(found), 1)

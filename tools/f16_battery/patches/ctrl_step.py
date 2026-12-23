@@ -15,7 +15,6 @@ not (the patched build must), exit 4 when a run did not complete.  The line name
   12.c2           the forced-overflow pair oit-partial-render/over=1@ovf must pass                               (slot 8 unbound)
   13b.d16         the switched oit-planes-4 capture (--debug-transparency-indexed) must equal the plain meshlet capture of --base-bin and differ from /bg=1
   13b.e3          13b.e1's --validate --variant overflow run and the validated overflow pair must be green       (slot 16 unbound)
-  13b.e4          the overflow-opaque control frame of oit-planes-4@ovf must cover 921600 pixels                 (guard term removed)
   09b1.d3         the capture at --debug-oit-skew N must equal the plain capture on the mesh route AND on the forced-overflow indexed vertex route (09b1.d2)
   29.g5           every non-dispersive ras-* capture must equal --base-bin's, byte for byte                       (identity run)
 
@@ -130,14 +129,6 @@ def j_13b_e3(ctx, a):
     code1, ok = rc.rc_of(e1), rc.dig(ent, "result.pass")
     msgs = metal_text(e1)
     return code1 == 0 and ok is True and not msgs, f"13b.e1's validated overflow run exit {code1}, messages {msgs}; {key} pass {ok}"
-
-
-@judge("13b.e4")
-def j_13b_e4(ctx, a):
-    key = "oit-planes-4@ovf"
-    d = ctx.pair("13b.e4", "run", a.bin, ["oit-planes-4", "oit-planes-4/bg=1", "oit-backdrop"], [key], timeout=600)
-    cov = rc.dig(rc.read_json(rc.key_dir(d / "check", "oit-planes-4@overflow-opaque", "@overflow") / "report.json") or {}, "transparency.covered_pixels_last")
-    return cov == 921600, f"overflow-opaque control frame: transparency.covered_pixels_last {cov} (the criterion is 921600, the whole 1280x720 screen)"
 
 
 @judge("09b1.d3", "09b1.d3-fixture")

@@ -176,7 +176,7 @@ class Judge(unittest.TestCase):
         code, out = self.run_judge("glass", "fail-route", [GATE.format(h=3, a=1)] + moved + SOLO_TAIL, report(deferred=3))
         self.assertEqual(code, 0, out)
         self.assertIn("FAILS-AS-REQUIRED", out)
-        # a bound FAIL or misses are not the route evidence; the delta never made: invalid
+        # a bound FAIL is not the route evidence; the delta never made: invalid
         bound = ["ROUTE-HOLD nb-glass edit at frame 30", "ROUTE-HOLD FAIL nb-glass add-frame 30 still held at frame 220 (bound 189 frames)"]
         self.assertEqual(self.run_judge("glass", "fail-route", [GATE.format(h=3, a=1)] + bound + listed + SOLO_TAIL, report(deferred=3))[0], 1)
         self.assertEqual(self.run_judge("glass", "fail-route", [GATE.format(h=3, a=1)] + self.GLASS_OK + SOLO_TAIL, report(deferred=3))[0], 1)

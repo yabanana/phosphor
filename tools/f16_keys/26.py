@@ -39,7 +39,7 @@ RT_EXTRA = ["--rt", "on", "--shadows", "rt", "--lighting", "restir", "--reflecti
 OVERFLOW_MODEL = "pyramid"  # brief 26 review F4 (ii): "scalar" in the same commit that applies the indexed pyramidLevels = 0 fallback (brief 26a1 R8)
 # The image rows of 24b1's route-mixed comparison (tools/f16_route_check.py:67): a superset of the opaque-alpha glass objects, below the blended pane.
 M1_ROWS = (240, 720)
-NOT_SERVED = "overflow skip not served"  # src/renderer/overflow_skip.cpp:46: `<pass>: overflow skip not served (...`
+NOT_SERVED = "overflow skip not served"  # src/app/engine_f16_oit.cpp
 # ASYNC-COMPUTE frames=... PASS|FAIL (src/platform/metal/async_compute_probe.cpp:170), GRAPH-TRANSIENTS frames=... PASS|FAIL
 # (src/platform/metal/graph_debug_passes.cpp:192).
 PROBES = {"async": "ASYNC-COMPUTE ", "transients": "GRAPH-TRANSIENTS "}

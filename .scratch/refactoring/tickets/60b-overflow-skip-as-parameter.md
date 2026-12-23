@@ -59,7 +59,7 @@ The overflow passes skip transparent instances because of one value in the frame
 
 ## Solution
 - `pad0` becomes `overflowSkipBits`. `forward_surface_vs` takes the materials and ends with the existing statement, reading `temporal.overflowSkipBits`. `candidateTransparent` with 0 is false for every material.
-- `overflowSkipRuns(listRan, debugMeshlets)` is replaced by `overflowSkipBits(listRan, control, listBits)`. The engine assigns its result to the parameters right after the mesh renderer is prepared.
+- `overflowSkipRuns` and its two arguments are deleted. Right after the mesh renderer is prepared, the engine assigns `MeshRenderer::transparentFrameBits()` to the parameters, or 0 under `overflow-opaque`.
 - The three owners encode the pipeline they chose. Everything that served, held, counted or awaited a twin is deleted, including `setIndexedOverflowAllowed`: its answer is now always true.
 
 Rejected: option B of D10, which loses the no-truncation guarantee. Rejected: a separate buffer for the mask; the free word is already uploaded, bound and read by the stage.
@@ -73,6 +73,8 @@ Rejected: option B of D10, which loses the no-truncation guarantee. Rejected: a 
 - Trap: `prepareF16OverflowSkip` also calls `prewarmF16UnionOwners()`. Keep that call at the same point.
 - Trap: a later user of `forward_surface_vs` would lose transparent instances in normal frames. Say so in the comment of the stage.
 - `tools/f16_battery/46c.json` rows `solo-vo`, `solo-vn`, `solo-ao` read the overflow-skip verdict through the rig script in `.scratch/f16/closure-a7`, and `solo-vc` is its control. The first three judge `fallback draws 0` instead; the last is retired.
+- Control 13b.e4 (`46c.CTRL-13b-e4` and its marker step) is retired with its subject. Its patch removed a term of the rule that held the indexed draw when a pass served its base pipeline; that draw is always allowed now, so `covered_pixels_last` stays 921600 whatever the mask is and the step cannot fail. The claim that stays, that `overflow-opaque` reaches the opaque passes, keeps two checks: `rf.60b.skip-bits` for the mask on the CPU, 13a.b14 and 13a.b16 for the image on the device.
+- The log checks that forbade `overflow skip not served (skip pipeline not final)`, and its allowlist line, go too: nothing prints it.
 - Removing a report key follows the schema rule of the plan; the coordinator assigns the number.
 - 60a stays useful: its five textures and their writes come from the passes, not from the twins.
 - Tickets 61 and 85 edit the same owners: rebase.
@@ -83,7 +85,7 @@ Rejected: option B of D10, which loses the no-truncation guarantee. Rejected: a 
 
 ## Steps
 ### Step 1 — Parameter and statement
-**Do:** rename the word, add the parameter and the statement, add the bits function; the engine still writes 0.
+**Do:** rename the word, add the parameter and the statement; the engine still writes 0.
 **Red:** `rf.60b.skip-bits` with a stub that returns the list bits always: the control row expects 0.
 **Green:** CPU suite; the shader modules compile on macOS.
 **Stop if:** a fourth pipeline uses `forward_surface_vs`.
