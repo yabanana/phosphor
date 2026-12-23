@@ -1465,8 +1465,10 @@ def judge_control(rig, control, runs, data, summary):
         for name in names[:2]:
             expect_line(data, name, QUAD_LINE)
         judge_dec5({"names": names}, data, summary, reasons, control=True)
-    else:  # identity: the comparison over the whole image (footprint and band included) must fail
+    elif control == "identity":  # the comparison over the whole image (footprint and band included) must fail
         judge_whole_image({"judge": "whole", "pairs": [names]}, data, summary, reasons)
+    else:
+        raise ValueError(f"the control {control!r} has no judge")
     if reasons:
         return EXIT_FAILED, "; ".join(["the control fails the gate, as it must", *reasons])
     return EXIT_MET, "the control did not discriminate"

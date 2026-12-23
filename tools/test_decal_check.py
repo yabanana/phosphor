@@ -1113,12 +1113,10 @@ class CaptureCases(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         ps = self.tmp / "ps.txt"
         ps.write_text("")
-        self.start(mock.patch.dict(os.environ, {"F16_GPU_LOCK_PS_FILE": str(ps)}))
+        environment = mock.patch.dict(os.environ, {"F16_GPU_LOCK_PS_FILE": str(ps)})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.outdir = self.tmp / "out"
-
-    def start(self, patcher):
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def run_case(self, case, mutate=lambda runs: None, patched_run=None):
         """Runs `case` (`rig` or `rig:control`) on its mutated canned outputs, in a fresh renderer."""
@@ -1134,21 +1132,22 @@ class CaptureCases(unittest.TestCase):
             capture = run.capture if run.capture is not None else pfm_bytes(run.image)
             self.renderer.can(run.log, run.status, run.report, run=name, capture=stored(capture), snapshot=run.snapshot)
         small = TOOL_BASE.replace("1280x720", f"{width}x{height}")
+        references = contextlib.nullcontext()
         if is_dec6(rig):  # their references are the typed masks of dec6_masks
-            masks = dec6_masks()
-            self.references = []
-            for name in ("decal_reference", "decal_textured_reference", "decal_normal_surfaces"):
-                def fake(*arguments, name=name):
-                    self.references.append((name, arguments[-2] if name == "decal_textured_reference" else arguments[1]))
-                    return masks
-                patcher = mock.patch.object(f16_reference, name, fake)
-                patcher.start()
-                self.addCleanup(patcher.stop)
+            masks, self.references = dec6_masks(), []
+
+            def fake(name, *arguments):
+                self.references.append((name, arguments[-2] if name == "decal_textured_reference" else arguments[1]))
+                return masks
+
+            references = mock.patch.multiple(f16_reference, **{name: functools.partial(fake, name) for name in (
+                "decal_reference", "decal_textured_reference", "decal_normal_surfaces")})
         argv = [str(self.renderer.path), str(self.outdir), rig] + (["--control", control] if control else [])
         out, err = io.StringIO(), io.StringIO()
         # the 64 x 32 fixture has far fewer magnified pixels than the gate's extent
         magnified = 1 if rig.startswith("textured") else decal_check.D0_MAGNIFIED_MIN_PX
-        with mock.patch.object(decal_check, "BASE", small), mock.patch.object(decal_check, "D0_MAGNIFIED_MIN_PX", magnified), \
+        with references, mock.patch.object(decal_check, "BASE", small), \
+                mock.patch.object(decal_check, "D0_MAGNIFIED_MIN_PX", magnified), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             if patched_run is None:
                 code = decal_check.main(argv)
