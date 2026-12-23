@@ -396,7 +396,7 @@ u32 Engine::f16BlendGateUnion() const {
 Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     // F16 R7 (third closing review, item 4): on a frame whose gate bits are TRANSPARENCY_BLEND (no routed instance applied or held: a
     // BLEND-only load) a new BLEND edit that routes its material takes the list bits to the routed gate value at once; SceneStore holds
-    // such an edit while this is closed.  It is the gate's composition over that value (transparentGateBitSets) plus the
+    // such an edit while this is closed.  It is the gate's composition over that value plus the
     // TRANSPARENCY_BLEND forms, as for routed gate bits: the kernels, the lit pair (and the opaque pyramid through litReadyFor), the
     // coverage passes.  The held edit is pending, so the next gate bits are routed: the lanes request those
     // pipelines (their held-edit prewarms) and f16BlendGateOpen waits for them.  The cheaper of the two options of the review, measured
@@ -416,7 +416,7 @@ Engine::F16RoutedGate Engine::f16RoutedBlendGate() const {
     const u32  currentUnion    = store_->pipelineFeatureUnion();
     const u32  targetUnion     = transparentTargetUnion(facts, currentUnion); // requestLit's union once every held delta applies
     RoutedGateInputs in;
-    in.gateBits     = transparentGateBitSets(facts.routeAll)[1];
+    in.gateBits     = transparencyListBits(true, 1u, facts.routeAll);
     in.targetUnion  = targetUnion;
     in.currentUnion = currentUnion;
     // R7 residual review 2: the TRANSPARENCY_BLEND forms only when a BLEND frame is reachable (a scene without a blended material -- a

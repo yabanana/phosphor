@@ -39,7 +39,6 @@
 #include <fstream>
 #include <functional>
 #include <memory>
-#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -806,31 +805,6 @@ TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm
     CHECK(countOf(memory, "LOG_INFO(\"GPUallocation%llu(frame%llu):%sheap'%s'%llubytes\"") == 1u);
 }
 
-TEST_CASE("F16 R7 third review 1: transparentGateBitSets is every list-bit value the gate can produce") {
-    // Exactly the set of non-zero gate (and list) bits a run with this routeAll can produce.
-    for (const bool routeAll : {false, true}) {
-        CAPTURE(routeAll);
-        const std::array<u32, 2> sets = transparentGateBitSets(routeAll);
-        std::set<u32> produced;
-        for (u32 blend = 0; blend <= 2; ++blend)
-            for (u32 routed = 0; routed <= 2; ++routed)
-                for (u32 pending = 0; pending <= 2; ++pending) {
-                    TransparentListFacts f;
-                    f.visibility = f.transparency = true;
-                    f.blendMaterials = blend;
-                    f.blendedInstances = blend;
-                    f.rasterTransportInstances = routed;
-                    f.pendingRasterTransportInstances = pending;
-                    f.routeAll = routeAll;
-                    for (const u32 bits : {transparentGateBits(f), transparentListBits(f)})
-                        if (bits != 0u) produced.insert(bits);
-                }
-        CHECK(produced == std::set<u32>(sets.begin(), sets.end()));
-        CHECK(sets[0] == TRANSPARENCY_BLEND);
-        CHECK(sets[1] == (TRANSPARENCY_BLEND | TRANSPARENCY_RASTER_TRANSPORT | (routeAll ? TRANSPARENCY_ROUTE_TRANSMISSIVE : 0u)));
-    }
-}
-
 TEST_CASE("F16 R7 third review 1: an un-routing edit is never held, so a routed load waits for the TRANSPARENCY_BLEND lit pair") {
     // SceneStore never holds an edit that removes BLEND (the premise): the gate never sees the un-routing edit.
     const std::string store = withoutSpaces(readSource("src/renderer/scene_store.cpp"));
@@ -1343,7 +1317,7 @@ TEST_CASE("F16 R7 third closing review 4: the routed half of the gate holds a BL
     // composition"); the routed half hands it its own inputs.
     CHECK(countOf(oit, "in.blendForms=transparentBlendFrameReachable(facts)||options_.debugTransparencyCorrupt==TRANSPARENCY_CORRUPT_DRAWN_HELD;") ==
           1u); // R7 residual review 2 and its control
-    CHECK(countOf(oit, "in.gateBits=transparentGateBitSets(facts.routeAll)[1];in.targetUnion=targetUnion;in.currentUnion=currentUnion;") == 1u);
+    CHECK(countOf(oit, "in.gateBits=transparencyListBits(true,1u,facts.routeAll);in.targetUnion=targetUnion;in.currentUnion=currentUnion;") == 1u);
 }
 
 namespace {

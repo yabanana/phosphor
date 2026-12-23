@@ -10,7 +10,6 @@
 #include "renderer/gpu_types.h"
 #include "renderer/meshlet_cull_reference.h"
 
-#include <array>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -191,11 +190,6 @@ inline constexpr u32 TRANSPARENT_ORDER_MIN_COMMANDS = 64;
 /// pairs never exceed them); with `shortControl` (--debug-meshlets-corrupt ocount) at most one, so the GPU detection must fire on a
 /// frame with two ordered pairs or more.
 [[nodiscard]] u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortControl);
-
-/// F16 R7 (third review, finding 1): every non-zero value transparentGateBits (and transparentListBits) can take in a run with this
-/// routeAll: TRANSPARENT_LIST_BITS without a routed instance and the routed form (with TRANSPARENCY_ROUTE_TRANSMISSIVE under routeAll).
-/// A run-time BLEND, thickness or instance edit moves a frame between the two; 0 (no list) binds no list pipeline.
-[[nodiscard]] std::array<u32, 2> transparentGateBitSets(bool routeAll);
 
 /// F16 R7 (closing review, item 3): whether a frame can carry TRANSPARENCY_BLEND without a held edit at the LOAD -- the list machinery
 /// is wanted and the scene declares a blended material (blendMaterials, library included).  transparentListBits gives TRANSPARENCY_BLEND

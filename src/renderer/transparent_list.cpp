@@ -236,10 +236,6 @@ u32 transparentOrderFrameCommands(u32 frameBound, u32 slotCount, bool shortContr
     return shortControl ? std::min(commands, 1u) : commands;
 }
 
-std::array<u32, 2> transparentGateBitSets(bool routeAll) {
-    return {transparencyListBits(true, 0u, routeAll), transparencyListBits(true, 1u, routeAll)};
-}
-
 bool transparentBlendReachable(const TransparentListFacts& facts) {
     return transparentKernelsWanted(facts) && facts.blendMaterials > 0u;
 }
