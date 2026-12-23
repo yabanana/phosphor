@@ -1,5 +1,6 @@
 #include "testbench/lighting_validation.h"
 #include "scene/scene_builder.h"
+#include "testbench/sun.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -13,20 +14,10 @@ constexpr std::array<std::string_view, 13> kScenarios{
     "offscreen-caster", "shadow-bias", "disocclusion",
     "shadow-penumbra", "alpha-mip-shadow", "emissive-step", "polar-panel", "polar-panel-x", "motion-rest"};
 constexpr float pi = 3.14159265358979323846f;
-const glm::quat identity(1, 0, 0, 0);
 // Full sizes of the meshes update() moves.
 const glm::vec3 EmissivePanelSize(1.0f, 1.0f, 0.8f);
 const glm::vec3 DisocclusionCasterSize(1.7f, 3.4f, 0.08f);
 const glm::vec3 MotionRestCasterSize(0.8f);
-glm::quat orientLight(glm::vec3 towardLight) {
-    // extractLights maps local -Z through the entity matrix to the direction
-    // light travels. The renderer takes its negative as toward-light.
-    const glm::vec3 direction = -glm::normalize(towardLight), forward(0, 0, -1);
-    const float cosine = std::clamp(glm::dot(forward, direction), -1.0f, 1.0f);
-    if (cosine > 0.999999f) return identity;
-    if (cosine < -0.999999f) return glm::angleAxis(pi, glm::vec3(0, 1, 0));
-    return glm::angleAxis(std::acos(cosine), glm::normalize(glm::cross(forward, direction)));
-}
 // "motion-rest" box: at rest, then 32 frames along +X, at rest again, then one jump at frame 96.
 glm::vec3 motionRestBox(long frame) {
     const float x = frame >= 96 ? -0.8f : -1.6f + 0.075f * float(std::clamp(frame - 31, 0L, 32L));
@@ -34,24 +25,27 @@ glm::vec3 motionRestBox(long frame) {
 }
 // "polar-panel-x" is "polar-panel" turned so that its axis is +X instead of +Z.
 glm::quat polarTurn(std::string_view scenario) {
-    return scenario == "polar-panel-x" ? glm::angleAxis(pi * 0.5f, glm::vec3(0, 1, 0)) : identity;
-}
-// Shared cube/plane have unit full extent, so fullSize is physical size.  The
-// material has no texture: the default normal/MR ones would change the
-// analytic numerics.  Room planes and emitting panels are one-sided, facing inward.
-EntityID mesh(ECS& ecs, const GpuScene& scene, MeshHandle handle, glm::vec3 position, glm::vec3 fullSize, glm::quat rotation,
-              glm::vec3 color, glm::vec3 emission = glm::vec3(0.0f), bool isStatic = true) {
-    return spawn(ecs, scene, {.mesh     = handle,
-                              .local    = Trs{position, rotation, fullSize}.matrix(),
-                              .material = MaterialComponent{.baseColorFactor = glm::vec4(color, 1),
-                                                            .roughnessFactor = 1,
-                                                            .emissiveFactor  = emission},
-                              .isStatic = isStatic});
-}
-EntityID directional(ECS& ecs, glm::vec3 towardLight, float intensity) {
-    return spawn(ecs, Trs{.rotation = orientLight(towardLight)}.matrix(), LightComponent{.intensity = intensity});
+    return scenario == "polar-panel-x" ? glm::angleAxis(pi * 0.5f, glm::vec3(0, 1, 0)) : glm::quat(1, 0, 0, 0);
 }
 }
+
+struct LightingValidation::Builder {
+    ECS& ecs;
+    const GpuScene& scene;
+    MeshHandle plane, cube; // unit full extent: the scale of a pose is a physical size
+
+    // The material has no texture: the default normal/MR ones would change the
+    // analytic numerics.  Room planes and emitting panels are one-sided, facing inward.
+    EntityID add(MeshHandle mesh, const Trs& pose, glm::vec3 color, glm::vec3 emission = glm::vec3(0.0f),
+                 bool isStatic = true) const {
+        return spawn(ecs, scene, {.mesh     = mesh,
+                                  .local    = pose.matrix(),
+                                  .material = MaterialComponent{.baseColorFactor = glm::vec4(color, 1),
+                                                                .roughnessFactor = 1,
+                                                                .emissiveFactor  = emission},
+                                  .isStatic = isStatic});
+    }
+};
 
 LightingValidation::LightingValidation(std::string scenario) : scenario_(std::move(scenario)) {
     if (!validScenario(scenario_)) throw std::invalid_argument("Unknown lighting validation scenario: " + scenario_);
@@ -62,123 +56,124 @@ bool LightingValidation::validScenario(std::string_view scenario) {
 }
 std::span<const std::string_view> LightingValidation::scenarios() { return kScenarios; }
 
-void LightingValidation::room(ECS& ecs, const GpuScene& scene) {
+void LightingValidation::room(const Builder& objects) {
+    const auto& [ecs, scene, plane, cube] = objects;
     // 4x4x4 box, front (+Z) open. All five walls have inward normals.
     const glm::vec3 white(0.73f), red(0.65f, 0.05f, 0.05f), green(0.12f, 0.45f, 0.15f);
-    mesh(ecs, scene, plane_, {0, 0, 0}, {4, 1, 4}, identity, white);
-    mesh(ecs, scene, plane_, {0, 4, 0}, {4, 1, 4}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), white);
-    mesh(ecs, scene, plane_, {0, 2, -2}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), white);
-    mesh(ecs, scene, plane_, {-2, 2, 0}, {4, 1, 4}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1)), red);
-    mesh(ecs, scene, plane_, {2, 2, 0}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1)), green);
-    const bool thin = scenario_ == "thin-walls";
-    if (thin) {
+    objects.add(plane, {.scale = {4, 1, 4}}, white);
+    objects.add(plane, {{0, 4, 0}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), {4, 1, 4}}, white);
+    objects.add(plane, {{0, 2, -2}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), {4, 1, 4}}, white);
+    objects.add(plane, {{-2, 2, 0}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1)), {4, 1, 4}}, red);
+    objects.add(plane, {{2, 2, 0}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1)), {4, 1, 4}}, green);
+    if (scenario_ == "thin-walls") {
         // CLOSED 10mm wall; actual separate faces, not a doubled zero-thickness
         // plane. Left-side panel lights left compartment, exposing GI leaks.
-        thinWall_ = mesh(ecs, scene, cube_, {0, 2, -0.35f}, {ThinWallThickness, 4, 3.3f}, identity, white);
-        embeddedSolid_ = mesh(ecs, scene, cube_, embeddedProbeAnchor(), {0.8f, 1.0f, 0.8f}, identity, white);
-        panel_ = mesh(ecs, scene, plane_, {-1.1f, 3.98f, -0.5f}, {0.8f, 1, 0.8f},
-                      glm::angleAxis(pi, glm::vec3(0, 0, 1)), glm::vec3(0.8f), glm::vec3(12));
+        thinWall_ = objects.add(cube, {.position = {0, 2, -0.35f}, .scale = {ThinWallThickness, 4, 3.3f}}, white);
+        embeddedSolid_ = objects.add(cube, {.position = embeddedProbeAnchor(), .scale = {0.8f, 1.0f, 0.8f}}, white);
+        panel_ = objects.add(plane, {{-1.1f, 3.98f, -0.5f}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), {0.8f, 1, 0.8f}},
+                             glm::vec3(0.8f), glm::vec3(12));
     } else {
-        mesh(ecs, scene, cube_, {-0.85f, 0.6f, 0.45f}, {1.0f, 1.2f, 1.0f},
-             glm::angleAxis(-0.2f, glm::vec3(0, 1, 0)), white);
-        mesh(ecs, scene, cube_, {0.85f, 1.0f, -0.65f}, {0.8f, 2, 0.8f},
-             glm::angleAxis(0.25f, glm::vec3(0, 1, 0)), white);
-        panel_ = mesh(ecs, scene, plane_, {0, 3.98f, -0.3f}, EmissivePanelSize,
-                      glm::angleAxis(pi, glm::vec3(0, 0, 1)), glm::vec3(0.8f), glm::vec3(12),
-                      scenario_ != "moving-emissive");
+        objects.add(cube, {{-0.85f, 0.6f, 0.45f}, glm::angleAxis(-0.2f, glm::vec3(0, 1, 0)), {1, 1.2f, 1}}, white);
+        objects.add(cube, {{0.85f, 1.0f, -0.65f}, glm::angleAxis(0.25f, glm::vec3(0, 1, 0)), {0.8f, 2, 0.8f}}, white);
+        panel_ = objects.add(plane, {{0, 3.98f, -0.3f}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), EmissivePanelSize},
+                             glm::vec3(0.8f), glm::vec3(12), scenario_ != "moving-emissive");
     }
     // Physical emissive mesh ONLY; no co-located point approximation, which
     // would double count the light in F11/F12 and invalidate a GI reference.
     if (scenario_ == "disocclusion")
-        mover_ = mesh(ecs, scene, cube_, {0, 1.8f, 1.1f}, DisocclusionCasterSize, identity, glm::vec3(0.6f), {}, false);
+        mover_ = objects.add(cube, {.position = {0, 1.8f, 1.1f}, .scale = DisocclusionCasterSize},
+                             glm::vec3(0.6f), {}, false);
 }
 
-void LightingValidation::polarPanel(ECS& ecs, const GpuScene& scene) {
+void LightingValidation::polarPanel(const Builder& objects) {
     const glm::quat turn = polarTurn(scenario_);
-    const auto plane = [&](glm::vec3 position, glm::vec3 size, glm::quat rotation, glm::vec3 color) {
-        mesh(ecs, scene, plane_, turn * position, size, turn * rotation, color);
+    const auto turnedPlane = [&](const Trs& pose, glm::vec3 color) {
+        objects.add(objects.plane, {turn * pose.position, turn * pose.rotation, pose.scale}, color);
     };
-    const std::pair<glm::vec3, glm::quat> blackWalls[] = {
-        {{0, 0, 0}, identity},
-        {{0, 4, 0}, glm::angleAxis(pi, glm::vec3(0, 0, 1))},
-        {{-2, 2, 0}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1))},
-        {{2, 2, 0}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1))}};
-    for (const auto& [position, rotation] : blackWalls)
-        plane(position, {4, 1, 4}, rotation, glm::vec3(0.0f));
+    const glm::vec3 black(0.0f), white(0.73f), wall(4, 1, 4);
+    turnedPlane({.scale = wall}, black);
+    turnedPlane({{0, 4, 0}, glm::angleAxis(pi, glm::vec3(0, 0, 1)), wall}, black);
+    turnedPlane({{-2, 2, 0}, glm::angleAxis(-pi * 0.5f, glm::vec3(0, 0, 1)), wall}, black);
+    turnedPlane({{2, 2, 0}, glm::angleAxis(pi * 0.5f, glm::vec3(0, 0, 1)), wall}, black);
     // Only the back wall and the panel reflect: the lit panel is the back wall's only source of light.
     // The panel covers 9 degrees of half-angle along +Z from the box centre; the spot between them
     // lights all of it.
-    const glm::vec3 white(0.73f);
-    plane({0, 2, -2}, {4, 1, 4}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), white);
+    turnedPlane({{0, 2, -2}, glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0)), wall}, white);
     const float width = 2 * 2.0f * std::tan(glm::radians(9.0f));
-    plane({0, 2, 2}, {width, 1, width}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), white);
-    spawn(ecs, Trs{turn * glm::vec3(0, 2, 1), turn * orientLight({0, 0, -1})}.matrix(),
+    turnedPlane({{0, 2, 2}, glm::angleAxis(-pi * 0.5f, glm::vec3(1, 0, 0)), {width, 1, width}}, white);
+    spawn(objects.ecs, Trs{turn * glm::vec3(0, 2, 1), turn * orientLight({0, 0, -1})}.matrix(),
           LightComponent{.type           = LightType::Spot,
                          .intensity      = 10,
                          .innerConeAngle = glm::radians(30.0f),
                          .outerConeAngle = glm::radians(35.0f)});
 }
 
-void LightingValidation::motionRest(ECS& ecs, const GpuScene& scene) {
-    mesh(ecs, scene, plane_, {0, 0, 0}, {12, 1, 12}, identity, glm::vec3(0.7f));
-    mesh(ecs, scene, cube_, {-2, 0.5f, -1}, {0.8f, 1, 0.8f}, identity, glm::vec3(0.7f));
-    mesh(ecs, scene, cube_, {2.2f, 0.75f, -1.5f}, {0.8f, 1.5f, 0.8f}, identity, glm::vec3(0.7f));
-    panel_ = mesh(ecs, scene, plane_, {2.2f, 2.4f, -1}, {1, 1, 1}, glm::angleAxis(pi, glm::vec3(0, 0, 1)),
-                  glm::vec3(0.8f), glm::vec3(12));
-    mover_ = mesh(ecs, scene, cube_, motionRestBox(0), MotionRestCasterSize, identity, glm::vec3(0.6f), {}, false);
-    sun_ = directional(ecs, {-0.4f, 1, 0.2f}, 3);
+void LightingValidation::motionRest(const Builder& objects) {
+    const auto& [ecs, scene, plane, cube] = objects;
+    objects.add(plane, {.scale = {12, 1, 12}}, glm::vec3(0.7f));
+    objects.add(cube, {.position = {-2, 0.5f, -1}, .scale = {0.8f, 1, 0.8f}}, glm::vec3(0.7f));
+    objects.add(cube, {.position = {2.2f, 0.75f, -1.5f}, .scale = {0.8f, 1.5f, 0.8f}}, glm::vec3(0.7f));
+    panel_ = objects.add(plane, {.position = {2.2f, 2.4f, -1}, .rotation = glm::angleAxis(pi, glm::vec3(0, 0, 1))},
+                         glm::vec3(0.8f), glm::vec3(12));
+    mover_ = objects.add(cube, {.position = motionRestBox(0), .scale = MotionRestCasterSize},
+                         glm::vec3(0.6f), {}, false);
+    sun_ = spawnSun(ecs, {-0.4f, 1, 0.2f}, 3);
 }
 
-void LightingValidation::exterior(ECS& ecs, const GpuScene& scene) {
+void LightingValidation::exterior(const Builder& objects) {
+    const auto& [ecs, scene, plane, cube] = objects;
     const bool offscreen = scenario_ == "offscreen-caster";
-    mesh(ecs, scene, plane_, {0, 0, 0}, offscreen ? glm::vec3(30, 1, 20) : glm::vec3(12, 1, 12), identity, glm::vec3(0.7f));
+    objects.add(plane, {.scale = offscreen ? glm::vec3(30, 1, 20) : glm::vec3(12, 1, 12)}, glm::vec3(0.7f));
     if (offscreen) {
         // For a 60deg vertical,16:9 camera at (0,2,7), this caster is outside
         // the camera frustum. Toward-light(-2,1,0) projects its centre onto
         // receiver origin; independent sun/caster culling must retain it.
-        mover_ = mesh(ecs, scene, cube_, {-12, 6, 0}, {1, 2, 1}, identity, glm::vec3(0.4f));
-        sun_ = directional(ecs, {-2, 1, 0}, 3);
+        mover_ = objects.add(cube, {.position = {-12, 6, 0}, .scale = {1, 2, 1}}, glm::vec3(0.4f));
+        sun_ = spawnSun(ecs, {-2, 1, 0}, 3);
     } else if (scenario_ == "shadow-penumbra") {
         // Exact zero-thickness plates, outside the main camera. Their straight
         // X edges yield a disk-CDF shadow profile on the ground. The Z extent
         // keeps the protocol's |z|<=0.2 receiver band away from end effects.
-        mesh(ecs, scene, plane_, {-1.2f, 8.0f, 0}, {0.8f, 1, 2}, identity, glm::vec3(0.5f));
-        mesh(ecs, scene, plane_, {1.2f, 32.0f, 0}, {0.8f, 1, 2}, identity, glm::vec3(0.5f));
-        sun_ = directional(ecs, {0, 1, 0}, 3);
+        objects.add(plane, {.position = {-1.2f, 8.0f, 0}, .scale = {0.8f, 1, 2}}, glm::vec3(0.5f));
+        objects.add(plane, {.position = {1.2f, 32.0f, 0}, .scale = {0.8f, 1, 2}}, glm::vec3(0.5f));
+        sun_ = spawnSun(ecs, {0, 1, 0}, 3);
     } else if (scenario_ == "alpha-mip-shadow") {
         const auto facingCamera = glm::angleAxis(pi * 0.5f, glm::vec3(1, 0, 0));
-        mesh(ecs, scene, plane_, {0, 1.5f, -0.2f}, {3, 1, 3}, facingCamera, glm::vec3(0.2f));
-        alphaReceiver_ = mesh(ecs, scene, plane_, {0, 1.5f, 0}, {3, 1, 3}, facingCamera, glm::vec3(0.7f));
+        objects.add(plane, {{0, 1.5f, -0.2f}, facingCamera, {3, 1, 3}}, glm::vec3(0.2f));
+        alphaReceiver_ = objects.add(plane, {{0, 1.5f, 0}, facingCamera, {3, 1, 3}}, glm::vec3(0.7f));
         // Light projects this off-axis caster onto the alpha receiver. Missing
         // receiver pixels cannot hide behind an everywhere-lit shadow mask.
-        mover_ = mesh(ecs, scene, cube_, {-4, 2, 1}, {0.8f, 0.8f, 0.2f}, identity, glm::vec3(0.4f));
-        sun_ = directional(ecs, {-4, 0.5f, 1}, 3);
+        mover_ = objects.add(cube, {.position = {-4, 2, 1}, .scale = {0.8f, 0.8f, 0.2f}}, glm::vec3(0.4f));
+        sun_ = spawnSun(ecs, {-4, 0.5f, 1}, 3);
     } else if (scenario_ == "shadow-bias") {
         // Horizontal 5mm plates at distinct receiver distances. With vertical
         // nominal sun, expected geometric disk penumbra radius ~h*tan(alpha).
         // This is an analytic geometry relation, NOT a measured output claim.
         for (u32 i = 0; i < 3; ++i) {
-            const float heights[] = {0.02f, 0.5f, 2.0f};
-            mesh(ecs, scene, cube_, {float(i) * 2 - 2, heights[i], 0}, {0.8f, 0.005f, 0.8f}, identity, glm::vec3(0.5f));
-            mesh(ecs, scene, cube_, {float(i) * 2 - 2, 0.6f, -1.5f}, {0.005f, 1.2f, 0.8f}, identity, glm::vec3(0.5f));
+            const float x = float(i) * 2 - 2, heights[] = {0.02f, 0.5f, 2.0f};
+            objects.add(cube, {.position = {x, heights[i], 0}, .scale = {0.8f, 0.005f, 0.8f}}, glm::vec3(0.5f));
+            objects.add(cube, {.position = {x, 0.6f, -1.5f}, .scale = {0.005f, 1.2f, 0.8f}}, glm::vec3(0.5f));
         }
-        sun_ = directional(ecs, {0, 1, 0}, 3);
+        sun_ = spawnSun(ecs, {0, 1, 0}, 3);
     } else {
-        mesh(ecs, scene, cube_, {-1.4f, 0.5f, 0}, {0.8f, 1, 0.8f}, identity, glm::vec3(0.7f));
-        mover_ = mesh(ecs, scene, cube_, {0.7f, 1.1f, -0.5f}, {1, 2.2f, 1}, identity, glm::vec3(0.6f));
-        mesh(ecs, scene, cube_, {2, 0.025f, 1}, {1, 0.005f, 1}, identity, glm::vec3(0.5f));
-        sun_ = directional(ecs, {-0.4f, 1, 0.2f}, 3);
+        objects.add(cube, {.position = {-1.4f, 0.5f, 0}, .scale = {0.8f, 1, 0.8f}}, glm::vec3(0.7f));
+        mover_ = objects.add(cube, {.position = {0.7f, 1.1f, -0.5f}, .scale = {1, 2.2f, 1}}, glm::vec3(0.6f));
+        objects.add(cube, {.position = {2, 0.025f, 1}, .scale = {1, 0.005f, 1}}, glm::vec3(0.5f));
+        sun_ = spawnSun(ecs, {-0.4f, 1, 0.2f}, 3);
     }
 }
 
 void LightingValidation::setup(ECS& ecs, GpuScene& scene, TextureManager& textures) {
     textures.createDefaultTextures(); // idempotent; no extra texture assets
-    plane_ = addMesh(scene, ProceduralMeshes::generatePlane(1, 1, 1, 1));
-    cube_ = addMesh(scene, ProceduralMeshes::generateCube(0.5f));
-    if (scenario_.starts_with("polar-panel")) polarPanel(ecs, scene);
-    else if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" || scenario_ == "disocclusion" || scenario_ == "emissive-step") room(ecs, scene);
-    else if (scenario_ == "motion-rest") motionRest(ecs, scene);
-    else exterior(ecs, scene);
+    const Builder objects{.ecs   = ecs,
+                          .scene = scene,
+                          .plane = addMesh(scene, ProceduralMeshes::generatePlane(1, 1, 1, 1)),
+                          .cube  = addMesh(scene, ProceduralMeshes::generateCube(0.5f))};
+    if (scenario_.starts_with("polar-panel")) polarPanel(objects);
+    else if (scenario_ == "cornell" || scenario_ == "thin-walls" || scenario_ == "moving-emissive" ||
+             scenario_ == "disocclusion" || scenario_ == "emissive-step") room(objects);
+    else if (scenario_ == "motion-rest") motionRest(objects);
+    else exterior(objects);
     if (scenario_ == "alpha-mip-shadow") {
         std::vector<u8> rgba(size_t(AlphaTextureSide) * AlphaTextureSide * 4, 255);
         for (u32 y = 0; y < AlphaTextureSide; ++y)
@@ -206,7 +201,8 @@ void LightingValidation::update(float dt, ECS& ecs) {
     // trigonometric inputs bounded even for a large finite scripted dt.
     const float t = float(std::fmod(time_, 40.0 * double(pi)));
     if (scenario_ == "moving-sun") {
-        setLocal(ecs, sun_, Trs{.rotation = orientLight({0.6f * std::sin(t * 0.5f), 1, 0.6f * std::cos(t * 0.5f)})}.matrix());
+        const glm::vec3 towardSun(0.6f * std::sin(t * 0.5f), 1, 0.6f * std::cos(t * 0.5f));
+        setLocal(ecs, sun_, Trs{.rotation = orientLight(towardSun)}.matrix());
     } else if (scenario_ == "moving-emissive") {
         setLocal(ecs, panel_, Trs{{0.9f * std::sin(t * 0.7f), 3.98f, -0.3f + 0.45f * std::sin(t * 0.4f)},
                                   glm::angleAxis(pi, glm::vec3(0, 0, 1)), EmissivePanelSize}.matrix());
@@ -215,9 +211,10 @@ void LightingValidation::update(float dt, ECS& ecs) {
         // Frame f is drawn at time (f+1)/60; rounding keeps the rest intervals exact.
         const glm::vec3 position = motionRestBox(std::lround(time_ * 60) - 1);
         if (glm::vec3(std::as_const(ecs).getComponent<TransformComponent>(mover_).worldMatrix[3]) != position)
-            setLocal(ecs, mover_, Trs{position, identity, MotionRestCasterSize}.matrix());
+            setLocal(ecs, mover_, Trs{.position = position, .scale = MotionRestCasterSize}.matrix());
     } else if (scenario_ == "disocclusion") {
-        setLocal(ecs, mover_, Trs{{1.3f * std::sin(t * 1.2f), 1.8f, 1.1f}, identity, DisocclusionCasterSize}.matrix());
+        setLocal(ecs, mover_,
+                 Trs{.position = {1.3f * std::sin(t * 1.2f), 1.8f, 1.1f}, .scale = DisocclusionCasterSize}.matrix());
     }
     // Cornell/thin-walls/offscreen/bias remain deterministic static references.
 }

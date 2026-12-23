@@ -44,13 +44,13 @@ public:
     static constexpr float AlphaMipCutoff = 0.75f;
 
 private:
-    void room(ECS&, const GpuScene&);
-    void exterior(ECS&, const GpuScene&);
-    void motionRest(ECS&, const GpuScene&);
-    void polarPanel(ECS&, const GpuScene&);
+    struct Builder; // the scene under construction and its two meshes
+    void room(const Builder&);
+    void exterior(const Builder&);
+    void motionRest(const Builder&);
+    void polarPanel(const Builder&);
 
     std::string scenario_, name_;
-    u32 plane_ = ~0u, cube_ = ~0u;
     EntityID panel_ = INVALID_ENTITY, sun_ = INVALID_ENTITY, mover_ = INVALID_ENTITY;
     EntityID alphaReceiver_ = INVALID_ENTITY;
     EntityID thinWall_ = INVALID_ENTITY, embeddedSolid_ = INVALID_ENTITY;
