@@ -716,15 +716,18 @@ TEST_CASE("transparency bench: teardown destroys every entity") {
 }
 
 TEST_CASE("transparency bench: a held edit is watched up to the bound") {
-    World w;
-    TransparencyValidation bench("route-toggle/hold=trans", {}, 2, 8); // the edit at update 2, 5 more updates to apply it
-    bench.setup(w.ecs, w.scene, w.textures);
-    for (u32 frame = 1; frame <= 12; ++frame) {
-        bench.observeBlendGate(frame, frame > 2 ? 1 : 0);
-        bench.update(0.0f, w.ecs);
+    for (const char* scenario : {"route-toggle/hold=trans", "route-toggle/late=1"}) {
+        CAPTURE(scenario);
+        World w;
+        TransparencyValidation bench(scenario, {}, 2, 8); // the edit at update 2, 5 more updates to apply it
+        bench.setup(w.ecs, w.scene, w.textures);
+        for (u32 frame = 1; frame <= 12; ++frame) {
+            bench.observeBlendGate(frame, frame > 2 ? 1 : 0);
+            bench.update(0.0f, w.ecs);
+        }
+        CHECK(bench.lateBound() == 5);
+        CHECK(bench.holdRouteChecks() == 5);
     }
-    CHECK(bench.lateBound() == 5);
-    CHECK(bench.holdRouteChecks() == 5);
 }
 
 TEST_CASE("transparency bench: a bench is set up once") {
