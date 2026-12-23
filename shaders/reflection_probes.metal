@@ -48,8 +48,8 @@ fragment float4 reflection_probe_capture_fs(ProbeVertexOut in [[stage_in]],bool 
     LayerSurface layered;const bool stack=layerStackSurface<DITextureHandle,LayerGradSamples>(materials[in.material],p.materialExtensions,materials,textures,in.uv,dx,dy,layered);
     const float3 nShade=n;const float3 tShade=t;
     if(m.normalTex!=INVALID_TEXTURE_INDEX&&dot(t,t)>1e-8f){t=normalize(t);float3 tn=float3(probeSlotSample(textures,m.normalTex,p.materialExtensions,m,TT_SLOT_NORMAL,in.uv,dx,dy).rgb)*2-1;tn.xy*=m.normalScale;
-        if(m.flags&MATERIAL_FLAG_TEXTURE_TRANSFORM){float3 tt=t,bb=cross(n,t)*in.handed;texXfFrameOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tt,bb);n=normalize(tt*tn.x+bb*tn.y+n*tn.z);}
-        else n=normalize(t*tn.x+cross(n,t)*in.handed*tn.y+n*tn.z);}
+        tn=texXfRotateOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tn);
+        n=normalize(t*tn.x+cross(n,t)*in.handed*tn.y+n*tn.z);}
     if(stack){if(dot(tShade,tShade)>1e-8f){const float3 tu=normalize(tShade);n=normalize(tu*layered.tn.x+cross(nShade,tu)*in.handed*layered.tn.y+nShade*layered.tn.z);}else n=nShade;}
     const half4 mr=m.metallicRoughnessTex==INVALID_TEXTURE_INDEX?half4(1):probeSlotSample(textures,m.metallicRoughnessTex,p.materialExtensions,m,TT_SLOT_METAL_ROUGH,in.uv,dx,dy);
     GPUDISurface s{};float3 base=float3(m.baseColor[0],m.baseColor[1],m.baseColor[2])*float3(baseTex.rgb);if(stack)base=layered.baseColor;const float3 v=normalize(reflectionConstantVec(p.capturePosition)-in.world);
@@ -101,8 +101,8 @@ fragment float4 reflection_probe_capture_fs_vc(ProbeVertexOutVC in [[stage_in]],
     LayerSurface layered;const bool stack=layerStackSurface<DITextureHandle,LayerGradSamples>(materials[in.material],p.materialExtensions,materials,textures,in.uv,dx,dy,layered);
     const float3 nShade=n;const float3 tShade=t;
     if(m.normalTex!=INVALID_TEXTURE_INDEX&&dot(t,t)>1e-8f){t=normalize(t);float3 tn=float3(probeSlotSample(textures,m.normalTex,p.materialExtensions,m,TT_SLOT_NORMAL,in.uv,dx,dy).rgb)*2-1;tn.xy*=m.normalScale;
-        if(m.flags&MATERIAL_FLAG_TEXTURE_TRANSFORM){float3 tt=t,bb=cross(n,t)*in.handed;texXfFrameOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tt,bb);n=normalize(tt*tn.x+bb*tn.y+n*tn.z);}
-        else n=normalize(t*tn.x+cross(n,t)*in.handed*tn.y+n*tn.z);}
+        tn=texXfRotateOn(texXfForOn(p.materialExtensions,m.flags,m.textureTransformIndex),TT_SLOT_NORMAL,tn);
+        n=normalize(t*tn.x+cross(n,t)*in.handed*tn.y+n*tn.z);}
     if(stack){if(dot(tShade,tShade)>1e-8f){const float3 tu=normalize(tShade);n=normalize(tu*layered.tn.x+cross(nShade,tu)*in.handed*layered.tn.y+nShade*layered.tn.z);}else n=nShade;}
     const half4 mr=m.metallicRoughnessTex==INVALID_TEXTURE_INDEX?half4(1):probeSlotSample(textures,m.metallicRoughnessTex,p.materialExtensions,m,TT_SLOT_METAL_ROUGH,in.uv,dx,dy);
     GPUDISurface s{};float3 base=float3(m.baseColor[0],m.baseColor[1],m.baseColor[2])*float3(baseTex.rgb)*in.color.rgb;if(stack)base=layered.baseColor;const float3 v=normalize(reflectionConstantVec(p.capturePosition)-in.world);

@@ -328,7 +328,7 @@ static LayerFeatureSet layerFeaturesOf(uint bits, const device GPUMaterialExtRec
         const GPUMaterialExt1 e1 = *reinterpret_cast<const device GPUMaterialExt1 *>(ext + 1u);
         if ((bits & MATERIAL_FEATURE_ANISOTROPY) != 0u) {
             const float3 an = anisotropyOf(e1, textures, uv, dx, dy, xf);
-            o.anisoDir = texXfRotate(xf, TT_SLOT_ANISOTROPY, float3(an.xy, 0.0f)).xy;
+            o.anisoDir = texXfRotate(xf, TT_SLOT_ANISOTROPY, an).xy;
             o.anisoStrength = an.z;
             o.present |= MATERIAL_FEATURE_ANISOTROPY;
         }
@@ -708,38 +708,19 @@ static ShadingResult shadeSurface(SurfaceInput in, constant FrameConstants &fram
             anisoDir = Tn * lfr.f.anisoDir.x + B * lfr.f.anisoDir.y;
             anisoStrength = lfr.f.anisoStrength;
         } else if (anisoOn) {
-            const float3 an = anisotropyOf(e1, textures, in.uv, in.uvDx, in.uvDy, xf);
-            if (texXfHas(xf, TT_SLOT_ANISOTROPY)) { // the frame of the anisotropy slot follows its KHR_texture_transform
-                float3 Ta = Tn, Ba = B;
-                texXfFrame(xf, TT_SLOT_ANISOTROPY, Ta, Ba);
-                anisoDir = Ta * an.x + Ba * an.y;
-            } else {
-                anisoDir = Tn * an.x + B * an.y;
-            }
+            const float3 an = texXfRotate(xf, TT_SLOT_ANISOTROPY, anisotropyOf(e1, textures, in.uv, in.uvDx, in.uvDy, xf));
+            anisoDir = Tn * an.x + B * an.y;
             anisoStrength = an.z;
         }
         float3 tn = float3(nTex.xyz) * 2.0 - 1.0;
         tn.xy *= m.normalScale;
-        if (layersOn) tn = layerTn;
-        // A stack reads no normal slot of its own: layerTn is already rotated per layer.
-        if (!layersOn && texXfHas(xf, TT_SLOT_NORMAL)) { // the frame of the normal slot follows its KHR_texture_transform
-            float3 Tm = Tn, Bm = B;
-            texXfFrame(xf, TT_SLOT_NORMAL, Tm, Bm);
-            N = normalize(Tm * tn.x + Bm * tn.y + N * tn.z);
-        } else {
-            N = normalize(Tn * tn.x + B * tn.y + N * tn.z);
-        }
+        tn = layersOn ? layerTn : texXfRotate(xf, TT_SLOT_NORMAL, tn); // layerTn is already rotated per layer
+        N = normalize(Tn * tn.x + B * tn.y + N * tn.z);
         const bool coatBlended = layersOn && (lfr.decided & MATERIAL_FEATURE_CLEARCOAT) != 0u;
         if (coatOn && (coatBlended ? lfr.f.coatHasNormal : e0.clearcoatNormalTex != INVALID_TEXTURE_INDEX)) {
             float3 cn = lfr.f.coatTn;
-            if (!coatBlended) cn = coatNormalTexel(e0, textures, in.uv, in.uvDx, in.uvDy, xf);
-            if (!coatBlended && texXfHas(xf, TT_SLOT_COAT_NORMAL)) {
-                float3 Tc = Tn, Bc = B;
-                texXfFrame(xf, TT_SLOT_COAT_NORMAL, Tc, Bc);
-                coat.normal = normalize(Tc * cn.x + Bc * cn.y + N0 * cn.z);
-            } else {
-                coat.normal = normalize(Tn * cn.x + B * cn.y + N0 * cn.z);
-            }
+            if (!coatBlended) cn = texXfRotate(xf, TT_SLOT_COAT_NORMAL, coatNormalTexel(e0, textures, in.uv, in.uvDx, in.uvDy, xf));
+            coat.normal = normalize(Tn * cn.x + B * cn.y + N0 * cn.z);
         } else coat.normal = N0;
     } else coat.normal = N0;
 #ifdef PHOSPHOR_DECAL_MODULE // F16 ticket 40: the decals' volume gradient bends the shading normal after the material's (decal module only)
