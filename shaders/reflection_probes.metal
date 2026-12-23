@@ -197,9 +197,9 @@ const bool finiteFit=all(isfinite(fitWeight));
         result=L*fitWeight;
 #ifdef PHOSPHOR_REFL_MS
         // F15 closure round 4b (ADR-0007, base scenes): the multiple-scattering term F_ms L lit by the PROBE radiance at N (roughest level), as the lobe kernel does;
-        // the "_ms" composite skips its environment-lit copy under REFLECT_COMPOSE_SHEEN_FROM_PROBE.  This variant exists only with --specular-ms on (the base
+        // the "_ms" composite skips its environment-lit copy under REFLECT_COMPOSE_PROBES.  This variant exists only with --specular-ms on (the base
         // kernel stays byte for byte), so the term is unconditional here.  GI on: the composite's GI irradiance stands for L(N) (REFLECTION_ENABLE_GI).
-        if(!(p.flags&REFLECTION_ENABLE_GI)&&dot(n,v)>0.0f){
+        if(!(p.flags&REFLECTION_ENABLE_GI)){
             const BsdfMs ms=bsdfMsPrepare(bsdfBaseF0(diVec(s.albedo),saturate(s.metallic)),1.0f,s.roughness,max(dot(n,v),1e-4f),phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable);
             const float3 w=bsdfMsEnv(ms);
             if(any(w>0)){uint msPath;result+=reflectionProbeRadiance(diVec(s.position),n,1.0f,true,p,probes,atlas,msPath)*w;}}
@@ -213,8 +213,8 @@ const bool finiteFit=all(isfinite(fitWeight));
                 if(sheenLobe.coat)sheenCoatAtt=bsdfAboveBase(sheenLobe.coatFactor,sheenLobe.coatNormal,v,1.0f);
                 result+=reflectionProbeRadiance(diVec(s.position),n,1.0f,true,p,probes,atlas,sheenPath)*sheenLobe.sheenColor*(sheenLobe.sheenAlbedo*sheenCoatAtt);}}
         // F15 closure round 4 (ADR-0007): the multiple-scattering term F_ms L, lit like the sheen by the PROBE radiance at N (roughest level); the composite skips
-        // its environment-lit copy under REFLECT_COMPOSE_SHEEN_FROM_PROBE.  The term is the composite's (same lobe, sheen scale, coat attenuation, coat lobe).
-        if((p.flags&REFLECTION_PROBE_SPECULAR_MS)&&!(p.flags&REFLECTION_ENABLE_GI)&&dot(n,v)>0.0f){const auto msLobe=REFL_LOBE(p.flags,REFLECTION_LOBE_GUIDE_VALID,tid,s);
+        // its environment-lit copy under REFLECT_COMPOSE_PROBES.  The term is the composite's (same lobe, sheen scale, coat attenuation, coat lobe).
+        if((p.flags&REFLECTION_PROBE_SPECULAR_MS)&&!(p.flags&REFLECTION_ENABLE_GI)){const auto msLobe=REFL_LOBE(p.flags,REFLECTION_LOBE_GUIDE_VALID,tid,s);
             if(!msLobe.aniso){const float msNV=max(dot(n,v),1e-4f);const float3 msAlbedo=diVec(s.albedo);const float msMetal=saturate(s.metallic);
                 const BsdfMs ms=bsdfMsPrepare(msLobe.extended?mix(msLobe.spec.f0,msAlbedo,msMetal):bsdfBaseF0(msAlbedo,msMetal),msLobe.extended?mix(msLobe.spec.f90,1.0f,msMetal):1.0f,
                     msLobe.envRoughness,msNV,phosphor::MsLogLossAvgTable,phosphor::MsLogLostTable);
