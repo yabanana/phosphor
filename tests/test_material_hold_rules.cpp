@@ -67,25 +67,30 @@ TEST_CASE("rf.79.material_rule") {
         {"a new BLEND bit waits, the rest applies", CLOSED, library({0}), 0, BLEND | SIDED, true, true, false, false},
         {"a new BLEND bit with a new lobe waits whole", CLOSED, library({0}), 0, BLEND | COAT, true, true, false, true},
         {"BLEND that never arrives holds nothing", never, library({0}), 0, BLEND, true, false, false, false},
-        {"the gate covers another union", otherUnion, library({COAT, COAT}), COAT, COAT | BLEND, true, true, false, false},
-        {"the gate covers this union", exactUnion, library({COAT, COAT}), COAT, COAT | BLEND, true, false, false, false},
+        {"the gate covers another union", otherUnion, library({COAT, COAT}), COAT, COAT | BLEND, true, true, false,
+         false},
+        {"the gate covers this union", exactUnion, library({COAT, COAT}), COAT, COAT | BLEND, true, false, false,
+         false},
         {"a routed form added waits whole", CLOSED, library({0}), 0, LIQUID, true, false, true, true},
         {"a routed form already drawn applies", CLOSED, drawsLiquid, 0, LIQUID, true, false, false, false},
         {"a routed form the open half covers applies", OPEN, library({0}), 0, LIQUID, true, false, false, false},
         {"unused material, routed form added", CLOSED, library({LIQUID, 0}), 0, LIQUID, false, false, false, false},
         {"unused material that would move the union", CLOSED, library({0}), 0, LIQUID, false, false, true, true},
-        {"a rebuild: a volume waits when none was drawn", CLOSED, {}, 0, LIQUID, false, false, true, true, DREW_NO_VOLUME, TRANS | THICK},
-        {"a rebuild: a volume applies when one was drawn", CLOSED, {}, 0, LIQUID, false, false, false, false, DREW_VOLUME, TRANS | THICK},
-        {"a rebuild: a drawn BLEND bit is not new", CLOSED, {}, 0, BLEND, false, false, false, false, DREW_VOLUME, BLEND},
+        {"a rebuild: a volume waits when none was drawn", CLOSED, {}, 0, LIQUID, false, false, true, true,
+         DREW_NO_VOLUME, TRANS | THICK},
+        {"a rebuild: a volume applies when one was drawn", CLOSED, {}, 0, LIQUID, false, false, false, false,
+         DREW_VOLUME, TRANS | THICK},
+        {"a rebuild: a drawn BLEND bit is not new", CLOSED, {}, 0, BLEND, false, false, false, false, DREW_VOLUME,
+         BLEND},
     };
     for (const Row& r : rows) {
         INFO(std::string(r.name));
         const GPUMaterial  applied = record(r.applied), desired = record(r.desired), before = record(r.drawnBefore);
         const bool         rebuilt = r.rebuild.active;
-        const MaterialHold h = materialEdit(r.gates, r.drawn, r.rebuild,
-                                            {.applied = applied, .desired = desired, .used = r.used, .ownSlot = rebuilt,
-                                             .freshSlot = rebuilt, .drawnBlended = rebuilt && (r.drawnBefore & BLEND) != 0u,
-                                             .drawnBefore = rebuilt ? &before : nullptr});
+        const MaterialHold h =
+            materialEdit(r.gates, r.drawn, r.rebuild,
+                         {.applied = applied, .desired = desired, .used = r.used, .ownSlot = rebuilt,
+                          .drawnBefore = rebuilt ? &before : nullptr});
         CHECK(h.hold == r.hold);
         CHECK(h.routeHold == r.routeHold);
         CHECK(h.keepForm == r.keepForm);
@@ -120,9 +125,8 @@ TEST_CASE("rf.79.placement_rule") {
         INFO(std::string(r.name));
         const GPUMaterial   m = record(r.flags);
         const PlacementHold h =
-            placement(r.gates, r.drawn, r.rebuild, {.record = m, .ownRecord = r.own, .freshSlot = r.own, .unchanged = r.unchanged});
-        CHECK(h.hold == r.hold);
-        CHECK_FALSE(h.kept);
+            placement(r.gates, r.drawn, r.rebuild, {.record = m, .ownRecord = r.own, .unchanged = r.unchanged});
+        CHECK(h == (r.hold ? PlacementHold::Hold : PlacementHold::Place));
     }
 }
 
@@ -135,12 +139,12 @@ TEST_CASE("rf.79.release_rule") {
         bool used;
         bool released;
     };
-    Gates noDepth            = OPEN;
-    noDepth.depthCopy        = false;
-    Gates blendOnly          = CLOSED;
-    blendOnly.blendOpen      = true;
-    Drawn drawsGlass         = library({TRANS | BLEND, 0});
-    drawsGlass.blendMaterials = drawsGlass.routedInstances = 1;
+    Gates noDepth              = OPEN;
+    noDepth.depthCopy          = false;
+    Gates blendOnly            = CLOSED;
+    blendOnly.blendOpen        = true;
+    Drawn drawsGlass           = library({TRANS | BLEND, 0});
+    drawsGlass.routedInstances = 1;
 
     const Row rows[] = {
         {"BLEND held, gate closed", CLOSED, library({0}), 0, BLEND, true, false},
@@ -155,7 +159,7 @@ TEST_CASE("rf.79.release_rule") {
     for (const Row& r : rows) {
         INFO(std::string(r.name));
         HeldSet held{.after = r.drawn.features};
-        held.addRecord(r.gates, record(r.applied), record(r.desired), r.used, true);
+        held.addRecord(r.gates, record(r.applied), record(r.desired), r.used);
         CHECK(releaseAllowed(r.gates, r.drawn, held) == r.released);
     }
 }
