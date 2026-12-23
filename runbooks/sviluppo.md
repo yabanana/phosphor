@@ -27,11 +27,15 @@ Prima di scrivere logica critica esplicita [contratto, stato sufficiente e prova
 
 ## Ruoli e delega
 
+Per un nuovo intervento sostanziale usa il [flusso del ticket](controlli.md). Passa allo slot il contratto congelato, le istruzioni e le skill con la loro impronta. Chiedi al writer di esplicitare la garanzia che potrebbe perdere. Un’impronta conferma la versione dichiarata dei documenti. La comprensione si verifica sul controesempio e sul diff.
+
 Il brief della fase definisce file e sezioni consentiti, base, strumenti, soglie, permessi, prove e report. Per F16 consulta `.scratch/f16/writer-protocol.md` e l’override `b0-spec.md`. Per F17, sul ramo che li contiene, usa ticket, convenzioni, `writer-rules.md` e brief generato. Verifica anche i nomi dei test prescritti nel ticket. Segnala al coordinatore divergenze o ancore ambigue. Evita modifiche autonome a brief, riferimenti, soglie o strumenti protetti.
 
 Quando il lavoro è indipendente e il risparmio è concreto, assegna un solo autore per file o sezione. Passa domanda, revisione, ruolo, vincoli e prova attesa. Il writer CPU usa esclusivamente le operazioni consentite nel suo slot. Il coordinatore integra, ricontrolla i punti di contatto, governa i lock e gestisce le verifiche GPU autorizzate. Una revoca si propaga subito agli incarichi coinvolti.
 
 ## Review indipendente
+
+Registra ciascun giudizio sul confronto esatto già misurato da `ready`. Al cambio di base riparti dal nuovo contratto. Al cambio di candidata ripeti controlli e giudizi. Le prove GPU rimandate al coordinatore restano aperte anche dopo la fusione.
 
 Consegna anche l’esito di [`quality review`](qualita.md), con base e testa esatte. Verifica gli errori nuovi, le omissioni del parser e i casi suggeriti. La review include il diff completo anche quando il rapporto indica zero variazioni. Per un ritocco meccanico senza impatto sull’eseguibile bastano le verifiche pertinenti.
 

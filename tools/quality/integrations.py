@@ -113,7 +113,7 @@ def profile(name, out):
     if name == "asan" and "option(PHOSPHOR_SANITIZE " not in Path("CMakeLists.txt").read_text():
         flags = ["-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"]
     configure = ["cmake", "-S", ".", "-B", str(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
-                 "-DPHOSPHOR_BUILD_APP=OFF", "-DPHOSPHOR_BUILD_TESTS=ON",
+                 "-DPHOSPHOR_BUILD_APP=OFF", "-DPHOSPHOR_NO_GPU_RUN=ON", "-DPHOSPHOR_BUILD_TESTS=ON",
                  "-DCMAKE_CXX_COMPILER=" + (tool("clang++") or "clang++"), *flags]
     commands = [configure, ["cmake", "--build", str(build), "--target", "phosphor_tests", "--parallel", "4"],
                 ["ctest", "--test-dir", str(build), "--no-tests=error", "--output-on-failure", "-R", "^phosphor_tests$"]]
@@ -306,6 +306,8 @@ def reports(args, out):
 
 def verdict(name, entry, output, out):
     code = entry["exit"]
+    if name == "self-test" and re.search(r"^Ran 0 tests? in", output, re.MULTILINE):
+        return "incomplete"
     if name == "perf" and (code or "no bench/config in common" in output):
         return "incomplete"
     if code:

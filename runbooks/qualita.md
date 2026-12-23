@@ -6,6 +6,8 @@ Con `uv` le dipendenze fissate in [requirements.txt](../tools/quality/requiremen
 
 ## Percorso breve
 
+Per una review in sola lettura bastano i comandi statici. Per un nuovo intervento sostanziale apri il [ticket e le prove](controlli.md) prima di scrivere. `start`, `checkpoint` e `ready` includono rispettivamente `inspect`, `diff` e `review`. `audit` legge lo stato e `gate` verifica l’integrazione. I comandi per registrare verdetti ed esiti scrivono nel registro locale.
+
 ```sh
 ./phosphor quality doctor
 ./phosphor quality inspect --head HEAD --output .cache/quality/base.json
@@ -24,6 +26,8 @@ Prima del primo intervento fissa lo SHA della base con `git rev-parse HEAD`. Neg
 - Esiti della CLI: `0` per controllo superato nel suo perimetro o piano `PLANNED`, `1` per errore o divergenza, `2` per comando invalido o prova incompleta. Nelle automazioni verifica anche `status`, gli SHA e le prove prodotte. Per i driver `run` leggi gli esiti dei singoli strumenti nei log. Un analyzer può segnalare warning con exit zero.
 
 ## Scegli la domanda
+
+Per `dead-code` e `review` leggi i segnali come ipotesi. La CLI riconosce le inizializzazioni designate consumate da un confronto diretto successivo nel blocco con `operator==` predefinito. Alias, overload e omonimie richiedono ispezione. Nei test confronta le singole asserzioni su stringhe del sorgente anche quando il totale resta uguale. La ricerca è lessicale e non segue il flusso dei valori. Per `review` leggi anche `protected_changes` e verifica la copertura di ciò che scompare.
 
 | Comando dopo `./phosphor quality` | Cosa verificare |
 |---|---|

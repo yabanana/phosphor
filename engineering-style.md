@@ -4,6 +4,8 @@
 
 ## Prima la proprietà
 
+Per ogni distinzione che sopravvive al refactoring indica due ingressi o due storie che produrrebbero un risultato diverso. Per ogni controllo che elimini indica la prova che conserva la garanzia o l’invariante che rende impossibile il caso. Conta anche lo stato e le decisioni trasferite ai chiamanti. Evita soglie di righe come misura di correttezza.
+
 1. Definisci dominio, precondizioni, esiti ed effetti visibili, compresi rifiuto e tentativo successivo. Scrivi l’invariante in una frase precisa o una formula.
 2. Prova prima una funzione pura dei dati già disponibili. Per ogni dato persistente cerca due storie raggiungibili che, senza quel dato, porterebbero alla stessa rappresentazione pur richiedendo esiti diversi. Considera anche gli eventi futuri.
 3. Dimostra la sufficienza della soluzione e contesta la necessità di ogni distinzione. Per dichiarare un minimo assoluto nel dominio scelto abbina alla costruzione un limite inferiore. Se manca, dichiara quale semplificazione hai verificato.
