@@ -257,4 +257,61 @@ struct PlacementHold {
     return {!rebuild.active && p.held && p.freed != nullptr && after != now, false};
 }
 
+// --- The release of the whole held set -------------------------------------------------------------------------------------------
+
+struct HeldPlacement {
+    u32  flags = 0;             // of the record it was held for
+    bool ownRecord = false;
+    bool routed = false;        // that record is routed
+    const GPUMaterial* freed = nullptr;  // the kept own record the apply frees
+    const GPUMaterial* target = nullptr; // the library record it lands on once everything applies
+    bool targetHeld = false;             // `target` is that material's held edit
+};
+
+/// Everything held, as the release of the whole set would leave it.
+struct HeldSet {
+    FeatureCounts after;        // starts as the drawn counts
+    bool blend = false;         // what the release asks of the gate
+    bool route = false;
+    bool depth = false;
+
+    /// A held edit: `whole` when the applied record stayed as drawn.
+    void addRecord(const Gates& gates, const GPUMaterial& applied, const GPUMaterial& desired, bool used, bool whole) {
+        after.count(applied, -1);
+        after.count(desired, +1);
+        blend |= (desired.flags & MATERIAL_FLAG_BLEND) != 0u && (applied.flags & MATERIAL_FLAG_BLEND) == 0u;
+        // An unused record never waits for the routed half: nothing requests a routed form for it.
+        if (!whole || !used || (!gates.routed(desired) && !gates.routed(applied))) return;
+        route = true;
+        depth |= gates.routedVolume(desired);
+    }
+    void addPlacement(const Gates& gates, const HeldPlacement& p) {
+        if (p.ownRecord) {
+            GPUMaterial own{};
+            own.flags = p.flags;
+            after.count(own, +1);
+        }
+        if (p.freed != nullptr) after.count(*p.freed, -1);
+        blend |= p.ownRecord && (p.flags & MATERIAL_FLAG_BLEND) != 0u;
+        // The record it lands on decides the routed half, not only the one it was held for.
+        const bool landsRouted = p.routed || (p.target != nullptr && gates.routed(*p.target));
+        route |= landsRouted;
+        depth |= landsRouted && rasterTransportVolumeBoundary(p.targetHeld ? p.target->flags : p.flags);
+    }
+};
+
+/// The held set applies all at once or not at all.
+[[nodiscard]] inline bool releaseAllowed(const Gates& gates, const Drawn& drawn, const HeldSet& held) {
+    const u32 after = held.after.unionBits();
+    bool      blend = held.blend, route = held.route;
+    if (after != drawn.features.unionBits()) {
+        // A moving union moves under every drawn form, whatever the held deltas ask.
+        if (!gates.someHalfCovers(after)) return false;
+        blend |= drawn.blendMaterials > 0u;
+        route |= drawn.routedInstances > 0u;
+    }
+    if (blend && !gates.blendCovers(after)) return false;
+    return !route || (gates.routedCovers(after) && (!held.depth || gates.depthCopy));
+}
+
 } // namespace phosphor::hold

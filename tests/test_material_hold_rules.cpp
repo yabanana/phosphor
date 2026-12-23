@@ -106,3 +106,37 @@ TEST_CASE("rf.79.placement_rule") {
         CHECK_FALSE(h.kept);
     }
 }
+
+TEST_CASE("rf.79.release_rule") {
+    struct Row {
+        const char* name;
+        Gates gates;
+        Drawn drawn;
+        u32  applied, desired;
+        bool used;
+        bool released;
+    };
+    Gates noDepth            = OPEN;
+    noDepth.depthCopy        = false;
+    Gates blendOnly          = CLOSED;
+    blendOnly.blendOpen      = true;
+    Drawn drawsGlass         = library({TRANS | BLEND, 0});
+    drawsGlass.blendMaterials = drawsGlass.routedInstances = 1;
+
+    const Row rows[] = {
+        {"BLEND held, gate closed", CLOSED, library({0}), 0, BLEND, true, false},
+        {"BLEND held, gate open", OPEN, library({0}), 0, BLEND, true, true},
+        {"routed held, routed half closed", blendOnly, library({LIQUID, 0}), 0, LIQUID, true, false},
+        {"routed held, both open", OPEN, library({0}), 0, LIQUID, true, true},
+        {"volume held, depth copy closed", noDepth, library({0}), 0, LIQUID, true, false},
+        {"an unused record does not ask the routed half", blendOnly, library({LIQUID, 0}), 0, LIQUID, false, true},
+        {"the union moves and no half covers it", CLOSED, library({0}), 0, COAT, false, false},
+        {"the union moves under drawn routed forms", blendOnly, drawsGlass, 0, COAT, false, false},
+    };
+    for (const Row& r : rows) {
+        INFO(std::string(r.name));
+        HeldSet held{.after = r.drawn.features};
+        held.addRecord(r.gates, record(r.applied), record(r.desired), r.used, true);
+        CHECK(releaseAllowed(r.gates, r.drawn, held) == r.released);
+    }
+}
