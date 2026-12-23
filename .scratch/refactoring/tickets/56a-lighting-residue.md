@@ -79,7 +79,7 @@ Initial: 128 and 64 bytes, 8 pipeline requests, 6 dead items. Target: 104 and 44
 
 ## Steps
 ### Step 1 — Direction bin
-- **Outcome (2026-12-23): RF56A-2 failed on the integrated change, and the cause was not the bin.** RMSE of `--gi cache` against the path reference, build before the ticket, build without the bin, spread of three seeds: cornell 1.434, 4.299, 0.036; thin-walls 1.674, 4.468, 0.175. Block error of `--gi restir`: cornell 0.167, 0.300, 0.002; thin-walls 0.183, 0.336, 0.023. An entry stored the emission of the hit, so a cell with a lamp and the ceiling next to it averaged the two; the bin only made that rare. Ticket `lighting` stores reflected radiance and keeps the bin out. More pixels then read the same entry, and an entry with one or two samples gave a whole cell the same error: in frames 10 to 90 of `--gi restir` the block error was 0.319 against 0.275 (thin-walls) and 0.206 against 0.195 (cornell). An entry now answers from its eighth sample on: 0.277 and 0.196. In a large scene many cells never collect eight samples and their lookups keep missing; the GPU time on Sponza does not change (`docs/perf-log.md`, 2026-12-23). Of 200 frames the first analysis had used only the last 100. The planned control (no normal bin) did not discriminate; the control is the build 8f0f3872.
+- **Outcome (2026-12-23): RF56A-2 failed on the integrated change, and the cause was not the bin.** RMSE of `--gi cache` against the path reference, build before the ticket, build without the bin, spread of three seeds: cornell 1.434, 4.299, 0.036; thin-walls 1.674, 4.468, 0.175. Block error of `--gi restir`: cornell 0.167, 0.300, 0.002; thin-walls 0.183, 0.336, 0.023. An entry stored the emission of the hit, so a cell with a lamp and the ceiling next to it averaged the two; the bin only made that rare. Ticket `lighting` stores reflected radiance and keeps the bin out. More pixels then read the same entry, and an entry with one or two samples gave a whole cell the same error: in frames 10 to 90 of `--gi restir` the block error was 0.319 against 0.275 (thin-walls) and 0.206 against 0.195 (cornell). An entry now answers from its eighth sample on: 0.277 and 0.196. In a large scene many cells never collect eight samples and their lookups keep missing; the GPU time on Sponza does not change (section "Measured cost"). Of 200 frames the first analysis had used only the last 100. The planned control (no normal bin) did not discriminate; the control is the build 8f0f3872.
 - **Do:** remove the direction from key, record, callers and checker.
 - **Green:** one key per cell and face; the checker finds each entry inside its probe window.
 - **Stop if:** RF56A-2 fails.
@@ -124,3 +124,18 @@ Five independent commits. Group 1 also restores its base and the F12 text.
 - Files touched: the list in `owns`, five commits.
 - First red test: `rf.56a.epoch_implies_gi_tags` with its negative control, because the epoch is withheld.
 - Proof that the ticket is written: the three commands of "Done when". Stops: worse error in RF56A-2; one mismatch in the enumeration.
+
+## Measured cost
+Sponza, bench 7, 1920x1080, visibility path, RT on, ReSTIR DI, 100 warmup and 200 measured frames, `--gpu-timing-serial`, six
+rounds with the three builds in turn, AC, macOS 27.3 (26C5047e). Lowest p50 of the six runs, in ms. The machine was not quiet (CPU work of other
+builds), so the numbers show that no cost is visible; they are not acceptance evidence.
+
+| pass | GI | before 56a (e144ca35) | with 56a (8f0f3872) | eighth sample (c59481da) |
+|---|---|---|---|---|
+| Bounded radiance cache update | restir | 0.629 | 0.446 | 0.411 |
+| GI cosine candidates | restir | 2.847 | 2.772 | 2.803 |
+| Bounded radiance cache update | cache | 0.527 | 0.375 | 0.339 |
+| GI cosine candidates | cache | 2.316 | 2.256 | 2.200 |
+
+A lookup that misses shades the hit instead, and in a large scene many cells never collect eight samples. The candidate pass pays for it; Sponza shows no
+difference above the spread of the runs. Larger scenes are not measured.
