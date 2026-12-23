@@ -224,6 +224,8 @@ public:
 
     EntityID createEntity();
     void     destroyEntity(EntityID entity);
+    /// Destroy every entity.  Ids restart from 0; incarnations keep growing.
+    void     clear();
 
     template <typename T>
     ComponentArray<T>& getArray() {

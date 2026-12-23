@@ -1127,6 +1127,7 @@ void Engine::switchTestBench(TestBenchType type) {
         activeBench_->teardown(*ecs_, *gpuScene_);
         activeBench_.reset();
     }
+    ecs_->clear();
     gpuScene_->clear();
     // Textures belong to a bench; a fresh manager drops the previous set.
     textures_.reset();

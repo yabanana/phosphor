@@ -149,6 +149,26 @@ TEST_CASE("rf.91.failed_spawn_creates_nothing") {
     CHECK(ecs.entityCount() == 0);
 }
 
+TEST_CASE("rf.91.clear_restarts_ids_not_incarnations") {
+    ECS ecs;
+    u32 newest = 0;
+    for (int i = 0; i < 3; ++i) {
+        const EntityID entity = ecs.createEntity();
+        ecs.addComponent(entity, TransformComponent{});
+        newest = ecs.incarnation(entity);
+    }
+    ecs.destroyEntity(1);
+
+    ecs.clear();
+    CHECK(ecs.entityCount() == 0);
+    CHECK(std::as_const(ecs).getArray<TransformComponent>().size() == 0);
+    for (EntityID expected = 0; expected < 4; ++expected) {
+        const EntityID entity = ecs.createEntity();
+        CHECK(entity == expected);
+        CHECK(ecs.incarnation(entity) > newest);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Bench 8, "1M Instances (dynamic)" (F5.6), with small parameters.
 // ---------------------------------------------------------------------------
