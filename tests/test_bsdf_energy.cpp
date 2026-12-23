@@ -8,6 +8,7 @@
 #include <random>
 #include <thread>
 
+#include <glm/glm.hpp>
 #include <metal_stdlib>
 
 #include "materials/bsdf.h"
@@ -207,7 +208,7 @@ TEST_CASE("RF 28 sun disk: at a vanishing radius a thin material gets the delta 
     }
 }
 
-TEST_CASE("RF 28a rotation: a vector read through a transformed slot agrees with the slot's tangent frame") {
+TEST_CASE("RF 28a rotation: a vector read through a transformed slot follows the directions of increasing u' and decreasing v'") {
     std::mt19937 rng(28);
     std::uniform_real_distribution<float> angle(-3.14159f, 3.14159f), scale(0.25f, 4.0f), component(-1.0f, 1.0f);
     for (int i = 0; i < 1000; ++i) {
@@ -218,9 +219,12 @@ TEST_CASE("RF 28a rotation: a vector read through a transformed slot agrees with
         record.t[0] = makeGpuTextureTransform(transform);
         const TexXf x{&record, 1u};
         const float3 v(component(rng), component(rng), component(rng));
-        float3 T(1, 0, 0), B(0, 1, 0);
-        texXfFrameOn(x, 0, T, B);
-        const float3 expected = T * v.x + B * v.y + float3(0, 0, v.z);
+        const float* m = record.t[0].m;
+        const glm::dmat2 uvFromTexel = glm::inverse(glm::dmat2(m[0], m[2], m[1], m[3])); // columns: the mesh uv along u' and along v'
+        const glm::dvec2 T = glm::normalize(glm::dvec2(uvFromTexel[0].x, -uvFromTexel[0].y));
+        const glm::dvec2 B = glm::normalize(glm::dvec2(-uvFromTexel[1].x, uvFromTexel[1].y));
+        const glm::dvec2 xy = T * double(v.x) + B * double(v.y);
+        const float3 expected(float(xy.x), float(xy.y), v.z);
         CAPTURE(transform.rotation);
         CHECK(length(texXfRotateOn(x, 0, v) - expected) <= 1e-5f);
     }
