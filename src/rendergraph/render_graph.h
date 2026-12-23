@@ -172,7 +172,8 @@ enum ImportFlags : u32 {
     ImportOutput = 1u << 1,
     /// A different physical resource is bound every frame and reused only
     /// once the frame that used it has completed (drawable, per-slot
-    /// readback buffers).
+    /// readback buffers).  No effect on order or barriers: the plan key
+    /// ignores the size of such a texture and the dump labels it.
     ImportPerFrame = 1u << 2,
 };
 

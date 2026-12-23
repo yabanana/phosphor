@@ -1,6 +1,5 @@
 #include "graph_hazard_oracle.h"
 #include "rendergraph/barrier_plan.h"
-#include "renderer/lighting_buffers.h"
 
 #include <doctest/doctest.h>
 
@@ -374,7 +373,6 @@ TEST_CASE("rf.95.swapped_lighting_history") {
         for (const bool drawReadsPrevious : {false, true}) {
             CAPTURE(di);
             CAPTURE(drawReadsPrevious);
-            const auto  plan = lightingBufferPlan(DirectLightingMode::ReSTIR, GiMode::Off);
             RenderGraph g;
             BufferRef   previous = g.importBuffer("previous reservoirs", {256}, kPersistent);
             BufferRef   next     = g.importBuffer("next reservoirs", {256}, ImportOutput);
@@ -384,7 +382,7 @@ TEST_CASE("rf.95.swapped_lighting_history") {
             std::vector<SwappedPair> swaps{{previous.resource, next.resource}};
             if (di) {
                 oldSurfaces = g.importBuffer("previous surfaces", {256}, kPersistent);
-                surfaces    = g.importBuffer("next surfaces", {256}, diSurfaceImport(plan));
+                surfaces    = g.importBuffer("next surfaces", {256}, ImportNone);
                 swaps.push_back({oldSurfaces.resource, surfaces.resource});
             }
             addPass(g, "guides", PassType::Compute, [&](PassBuilder& b) {
@@ -423,11 +421,10 @@ TEST_CASE("rf.95.swapped_lighting_history") {
 }
 
 TEST_CASE("rf.95.surfaces_alone_do_not_keep_the_guides") {
-    const auto plan = lightingBufferPlan(DirectLightingMode::ReSTIR, GiMode::Off);
     for (const bool temporal : {false, true}) {
         CAPTURE(temporal);
         RenderGraph g;
-        BufferRef   surfaces = g.importBuffer("next surfaces", {256}, diSurfaceImport(plan));
+        BufferRef   surfaces = g.importBuffer("next surfaces", {256}, ImportNone);
         BufferRef   next     = g.importBuffer("next reservoirs", {256}, ImportOutput);
         g.addPass("guides", PassType::Compute,
                   [&](PassBuilder& b) { surfaces = b.write(surfaces, Usage::ShaderWrite, StageDispatch); }, {});
