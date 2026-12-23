@@ -406,10 +406,9 @@ TEST_CASE("F16 19 C1: the four cull rigs, their fields and the launcher") {
                                  TransparencyValidation::rasterScenarios()})
             CHECK(std::find(list.begin(), list.end(), name) == list.end());
     }
-    // The spec: the base keeps the rig's name, the class of rig and its fields.
+    // The spec: the class of rig and its fields.
     using C = TransparencyScenarioSpec::Cull;
     const TransparencyScenarioSpec classes = TransparencyValidation::spec("cull-classes/toggle=1");
-    CHECK(classes.base == "cull-classes");
     CHECK(classes.cull == C::Classes);
     CHECK(classes.cullToggle);
     CHECK_FALSE(classes.cullQ5Single);
@@ -419,11 +418,9 @@ TEST_CASE("F16 19 C1: the four cull rigs, their fields and the launcher") {
     CHECK(TransparencyValidation::spec("cull-mixed-overflow").cull == C::Mixed);
     CHECK(TransparencyValidation::spec("cull-mixed-overflow/bg=1").bg);
     const TransparencyScenarioSpec litOpaque = TransparencyValidation::spec("cull-lit-opaque");
-    CHECK(litOpaque.base == "cull-lit-opaque");
     CHECK(litOpaque.cull == C::Lit);
     CHECK_FALSE(litOpaque.cullLitBlend);
     const TransparencyScenarioSpec litAlpha = TransparencyValidation::spec("cull-lit-alpha1/normal-tex=1");
-    CHECK(litAlpha.base == "cull-lit-alpha1");
     CHECK(litAlpha.cullLitBlend);
     CHECK(litAlpha.cullNormalTex);
     CHECK(litAlpha.lit == TransparencyScenarioSpec::Lit::None); // not one of 14a's lit rigs

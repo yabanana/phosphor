@@ -1099,7 +1099,6 @@ TEST_CASE("F16 12 R1: the oit-partial-render names, fields, specs and listings")
     CHECK(plain.partialBursts == 4u);
     CHECK(plain.partialFar);
     CHECK(plain.partialNear);
-    CHECK(plain.base == "oit-partial-render");
     const TransparencyScenarioSpec over = TransparencyValidation::spec("oit-partial-render/over=1");
     CHECK(over.partialRender);
     CHECK(over.partialBursts == 5u);

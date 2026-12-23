@@ -243,10 +243,9 @@ TEST_CASE("F16 04: name[/key=value] fields are parsed, unknown or misplaced fiel
                             "oit-backdrop/dup=1", "oit-planes-4/dup=1/light=1", "oit-planes-1/light=1/dup=1", "oit-planes-4/light=1/order=sorted"}) {
         CAPTURE(bad);
         CHECK_FALSE(TransparencyValidation::validScenario(bad));
-        CHECK_THROWS(TransparencyValidation::spec(bad));
+        CHECK_THROWS_AS((void)TransparencyValidation::spec(bad), std::invalid_argument);
     }
     const TransparencyScenarioSpec s = TransparencyValidation::spec("oit-planes-4/dup=1/bg=1");
-    CHECK(s.base == "oit-planes-4");
     CHECK(s.planes == 4);
     CHECK(s.dup);
     CHECK(s.bg);
@@ -691,6 +690,12 @@ TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blend
     bench.setup(w.ecs, w.scene, w.textures);
     REQUIRE(bench.occluder() != INVALID_ENTITY);
     CHECK(bench.blended().size() == 4);
+    const auto& instances = std::as_const(w.ecs).getArray<MeshInstanceComponent>();
+    REQUIRE(instances.size() == 44 * 24 + 5); // the backdrop, the planes and the occluder
+    for (u32 i = 0; i < instances.size(); ++i) {
+        CHECK(instances.data()[i].castsShadows());
+        CHECK(instances.data()[i].isStatic());
+    }
     const GPUMaterial& g = w.scene.materials()[libraryIndex(w.scene, "oit-occluder")];
     CHECK((g.flags & MATERIAL_FLAG_BLEND) == 0);
     CHECK(g.emissive[0] == 0.5f);
@@ -701,6 +706,15 @@ TEST_CASE("F16 04: oit-occluded adds the opaque quad and /bg=1 omits every blend
     CHECK(bg.blended().empty());
     CHECK(bg.occluder() != INVALID_ENTITY);
     CHECK(bg.backdrop().size() == 44 * 24);
+}
+
+TEST_CASE("transparency bench: a second setup needs a teardown") {
+    World w;
+    TransparencyValidation bench("oit-occluded");
+    bench.setup(w.ecs, w.scene, w.textures);
+    CHECK_THROWS_AS(bench.setup(w.ecs, w.scene, w.textures), std::logic_error);
+    bench.teardown(w.ecs, w.scene);
+    CHECK_NOTHROW(bench.setup(w.ecs, w.scene, w.textures));
 }
 
 TEST_CASE("F16 04: environment rule (R11), a rig declaring an environment refuses --reflections off with --lighting-denoise off") {
@@ -874,7 +888,6 @@ TEST_CASE("F16 14a1 R1: the lit rigs are bench scenes outside the ten OIT names"
         CAPTURE(kLitRows[i].name);
         CHECK(lit[i] == kLitRows[i].name);
         CHECK(TransparencyValidation::validScenario(kLitRows[i].name));
-        CHECK(TransparencyValidation::spec(kLitRows[i].name).base == kLitRows[i].name); // RB11: not kAll[0]
         const TransparencyScenarioSpec s = TransparencyValidation::spec(kLitRows[i].name);
         CHECK(s.lit == kLitRows[i].lit);
         CHECK(s.litBlend == kLitRows[i].blend);
@@ -887,7 +900,6 @@ TEST_CASE("F16 14a1 R1: the lit rigs are bench scenes outside the ten OIT names"
         CHECK(std::find(ten.begin(), ten.end(), lit[i]) == ten.end());
     }
     CHECK(TransparencyValidation::validScenario("lit-grid-half/bg=1"));
-    CHECK(TransparencyValidation::spec("lit-grid-half/bg=1").base == "lit-grid-half");
     CHECK(TransparencyValidation::spec("lit-grid-half/bg=1").bg);
     for (const char* bad : {"lit-grid-alpha1/bg=1", "lit-grid-opaque/light=1", "lit-limit-12/bg=1", "lit-limit-9", "lit-grid", "lit-grid-half/bg=0",
                             "lit-grid-half/bg=1/bg=1", "lit-grid-half/"}) {
@@ -895,9 +907,7 @@ TEST_CASE("F16 14a1 R1: the lit rigs are bench scenes outside the ten OIT names"
         CHECK_FALSE(TransparencyValidation::validScenario(bad));
     }
     CHECK(TransparencyValidation::scenarios().size() == 10);
-    // Control: the ten and 24's route rigs keep their own stable bases.
-    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
-    CHECK(TransparencyValidation::spec("route-glass").base == "route-glass");
+    // Control: the ten are no lit rig.
     CHECK(TransparencyValidation::spec("oit-backdrop").lit == TransparencyScenarioSpec::Lit::None);
 }
 
@@ -1049,7 +1059,6 @@ TEST_CASE("F16 14b1 R4: the lit variant rigs are bench scenes outside the ten an
         CAPTURE(kVariantRows[i].name);
         CHECK(variants[i] == kVariantRows[i].name);
         CHECK(TransparencyValidation::validScenario(kVariantRows[i].name));
-        CHECK(TransparencyValidation::spec(kVariantRows[i].name).base == kVariantRows[i].name);
         const TransparencyScenarioSpec s = TransparencyValidation::spec(kVariantRows[i].name);
         CHECK(s.lit == TransparencyScenarioSpec::Lit::Grid);
         CHECK(s.litBlend == kVariantRows[i].blend);
@@ -1063,7 +1072,6 @@ TEST_CASE("F16 14b1 R4: the lit variant rigs are bench scenes outside the ten an
     }
     CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/tt-twin=1"));
     const TransparencyScenarioSpec twin = TransparencyValidation::spec("lit-textured-alpha1/tt-twin=1");
-    CHECK(twin.base == "lit-textured-alpha1");
     CHECK(twin.litTtTwin);
     CHECK_FALSE(twin.litTtPlain);
     CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/tt-plain=1"));
@@ -1074,7 +1082,6 @@ TEST_CASE("F16 14b1 R4: the lit variant rigs are bench scenes outside the ten an
     CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/xf-candidate=1"));
     CHECK(TransparencyValidation::validScenario("lit-textured-alpha1/xf-twin=1"));
     const TransparencyScenarioSpec xfc = TransparencyValidation::spec("lit-textured-alpha1/xf-candidate=1");
-    CHECK(xfc.base == "lit-textured-alpha1");
     CHECK(xfc.litXfCandidate);
     CHECK_FALSE(xfc.litXfTwin);
     CHECK_FALSE(xfc.litTtTwin);
@@ -1314,7 +1321,6 @@ TEST_CASE("F16 15a1 R1: the lit-shadow rigs are bench scenes outside the ten OIT
         CHECK(shadow[i] == kShadowRows[i].name);
         CHECK(TransparencyValidation::validScenario(kShadowRows[i].name));
         const TransparencyScenarioSpec s = TransparencyValidation::spec(kShadowRows[i].name);
-        CHECK(s.base == kShadowRows[i].name);
         CHECK(s.lit == TransparencyScenarioSpec::Lit::Shadow);
         CHECK(s.litBlend == kShadowRows[i].blend);
         CHECK(s.litAlpha == kShadowRows[i].alpha);
@@ -1323,15 +1329,11 @@ TEST_CASE("F16 15a1 R1: the lit-shadow rigs are bench scenes outside the ten OIT
         CHECK(std::find(lit.begin(), lit.end(), shadow[i]) == lit.end());
     }
     CHECK(TransparencyValidation::validScenario("lit-shadow-half/bg=1"));
-    CHECK(TransparencyValidation::spec("lit-shadow-half/bg=1").base == "lit-shadow-half");
     CHECK(TransparencyValidation::spec("lit-shadow-half/bg=1").bg);
     for (const char* bad : {"lit-shadow-alpha1/bg=1", "lit-shadow-opaque/light=1", "lit-shadow-half/bg=2", "lit-shadow", "lit-shadow-half/bg=1/bg=1"}) {
         CAPTURE(bad);
         CHECK_FALSE(TransparencyValidation::validScenario(bad));
     }
-    // Control: the clause displaces neither the lit rigs nor the ten.
-    CHECK(TransparencyValidation::spec("lit-grid-half").base == "lit-grid-half");
-    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
 }
 
 TEST_CASE("F16 15a1 R2: lit-shadow builds the floor, the pane, three opaque casters, the sun and the camera") {
@@ -1530,7 +1532,6 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
         CHECK(TransparencyValidation::validScenario(name));
         CHECK(TransparencyValidation::validScenario(std::string(name) + "/mirror=1"));
         const TransparencyScenarioSpec s = TransparencyValidation::spec(name);
-        CHECK(s.base == name);
         CHECK(s.raster == name);
         CHECK_FALSE(s.mirror);
         CHECK_FALSE(s.untinted);
@@ -1562,14 +1563,10 @@ TEST_CASE("F16 25b R1: the raster rigs are bench scenes outside the ten and the 
         CHECK_FALSE(TransparencyValidation::validScenario(refused));
     }
     const TransparencyScenarioSpec twin = TransparencyValidation::spec("ras-budget-pane/bg=1");
-    CHECK(twin.base == "ras-budget-pane");
     CHECK(twin.bg);
     CHECK(TransparencyValidation::spec("ras-thin-smooth/untinted=1").untinted);
-    CHECK(TransparencyValidation::spec("ras-thin-smooth/untinted=1").base == "ras-thin-smooth");
     CHECK(TransparencyValidation::spec("ras-thin-smooth/untinted=1/mirror=1").mirror);
-    // Controls: the existing rigs keep their stable views and environments.
-    CHECK(TransparencyValidation::spec("route-glass").base == "route-glass");
-    CHECK(TransparencyValidation::spec("lit-shadow-half").base == "lit-shadow-half");
+    // Control: an existing rig keeps its environment.
     CHECK(TransparencyValidation::environmentRadiance("pyr-checker") == 0.0f);
 }
 
@@ -1744,7 +1741,6 @@ TEST_CASE("F16 27 (grazing): /grazing=1 yaws every pane of ras-thin-smooth to ab
     w.store.sync(w.ecs, w.scene);
     plain.store.sync(plain.ecs, plain.scene);
     CHECK(TransparencyValidation::spec("ras-thin-smooth/grazing=1").grazing);
-    CHECK(TransparencyValidation::spec("ras-thin-smooth/grazing=1").base == "ras-thin-smooth");
     CHECK(instanceCount(w) == 388);
     CHECK(instanceCount(w) == instanceCount(plain));
     CHECK(bench.backdrop().size() == 384);
@@ -2012,7 +2008,6 @@ TEST_CASE("F16 16b R1: the gi-room rigs are bench scenes outside the ten OIT nam
         CHECK(rooms[i] == kGiRoomRows[i].name);
         CHECK(TransparencyValidation::validScenario(kGiRoomRows[i].name));
         const TransparencyScenarioSpec s = TransparencyValidation::spec(kGiRoomRows[i].name);
-        CHECK(s.base == kGiRoomRows[i].name);
         CHECK(s.lit == TransparencyScenarioSpec::Lit::GiRoom);
         CHECK(s.litBlend == kGiRoomRows[i].blend);
         CHECK(s.litAlpha == kGiRoomRows[i].alpha);
@@ -2023,15 +2018,11 @@ TEST_CASE("F16 16b R1: the gi-room rigs are bench scenes outside the ten OIT nam
         CHECK(std::find(raster.begin(), raster.end(), rooms[i]) == raster.end());
     }
     CHECK(TransparencyValidation::validScenario("gi-room-half/bg=1"));
-    CHECK(TransparencyValidation::spec("gi-room-half/bg=1").base == "gi-room-half");
     CHECK(TransparencyValidation::spec("gi-room-half/bg=1").bg);
     for (const char* bad : {"gi-room-alpha1/bg=1", "gi-room-opaque/light=1", "gi-room-half/bg=2", "gi-room", "gi-room-half/bg=1/bg=1"}) {
         CAPTURE(bad);
         CHECK_FALSE(TransparencyValidation::validScenario(bad));
     }
-    // Control: the clause displaces neither the lit-shadow rigs nor the ten.
-    CHECK(TransparencyValidation::spec("lit-shadow-half").base == "lit-shadow-half");
-    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
 }
 
 TEST_CASE("F16 16b R2: gi-room builds the five room walls, three patches, the sun and the camera") {
@@ -2232,7 +2223,6 @@ TEST_CASE("F16 26a1 R1: ras-thin-overlap is a raster bench scene outside the fou
     REQUIRE(raster.size() == 4);
     for (const std::string_view name : raster) CHECK(name != "ras-thin-overlap");
     const TransparencyScenarioSpec overlap = TransparencyValidation::spec("ras-thin-overlap");
-    CHECK(overlap.base == "ras-thin-overlap");
     CHECK(overlap.raster == "ras-thin-overlap");
     CHECK_FALSE(overlap.rasterBack);
     CHECK(TransparencyValidation::spec("ras-thin-overlap/back=1").rasterBack);
@@ -2449,7 +2439,6 @@ TEST_CASE("F16 27 R1: the volume rigs are bench scenes outside the ten, the lit 
                            Field{"ras-absorption/clear=1", "ras-absorption", false, false, true, 0.0f}}) {
         CAPTURE(f.scenario);
         const TransparencyScenarioSpec s = TransparencyValidation::spec(f.scenario);
-        CHECK(s.base == f.rig);
         CHECK(s.rasterVolume == f.rig);
         CHECK(s.raster.empty()); // the volume rigs take no branch of the thin raster rigs
         CHECK(s.volumeDoubleSided == f.doubleSided);
@@ -2460,7 +2449,6 @@ TEST_CASE("F16 27 R1: the volume rigs are bench scenes outside the ten, the lit 
         CHECK(materialScenario(f.scenario).environment == f.environment);
     }
     CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").budgetThickness == 0.05f);
-    CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").base == "ras-budget-pane");
     CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05").raster == "ras-budget-pane");
     CHECK(TransparencyValidation::spec("ras-budget-pane/thickness=0.05/mirror=1").mirror);
     CHECK(TransparencyValidation::spec("ras-budget-pane").budgetThickness == 0.0f);
@@ -2746,7 +2734,6 @@ TEST_CASE("F16 17b R1: the fog-pane rigs are bench scenes outside the ten OIT na
         CHECK(fog[i] == kFogNames[i]);
         CHECK(TransparencyValidation::validScenario(kFogNames[i]));
         const TransparencyScenarioSpec s = TransparencyValidation::spec(kFogNames[i]);
-        CHECK(s.base == kFogNames[i]);
         CHECK(s.fog == kFogNames[i]);
         CHECK_FALSE(s.fogOpaque);
         CHECK(s.environment == 0.0f);
@@ -2759,17 +2746,15 @@ TEST_CASE("F16 17b R1: the fog-pane rigs are bench scenes outside the ten OIT na
     CHECK(TransparencyValidation::validScenario("fog-pane-400/opaque=1"));
     CHECK(TransparencyValidation::spec("fog-pane-400/opaque=1").fogOpaque);
     CHECK(TransparencyValidation::spec("fog-pane-400/opaque=1").fog == "fog-pane-400");
-    CHECK(TransparencyValidation::spec("fog-pane-400/opaque=1").base == "fog-pane-400");
     for (const char* refused : {"fog-pane/opaque=1", "fog-pane-bg/bg=1", "fog-pane-400/opaque=2", "fog-pane-40", "fog-pane-400/opaque=1/opaque=1",
                                 "fog-pane-400/"}) {
         CAPTURE(refused);
         CHECK_FALSE(TransparencyValidation::validScenario(refused));
     }
     CHECK(TransparencyValidation::scenarios().size() == 10);
-    // Control: the pane-room and the ten keep their own stable bases and carry no fog field.
+    // Control: the pane-room and the ten carry no fog field.
     CHECK(TransparencyValidation::spec("pane-room").fog.empty());
     CHECK(TransparencyValidation::spec("oit-backdrop").fog.empty());
-    CHECK(TransparencyValidation::spec("oit-backdrop").base == "oit-backdrop");
 }
 
 TEST_CASE("F16 17b R2: fog-pane builds the ground, the wall, the parked quad and the panes") {
@@ -3039,7 +3024,6 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
                            Field{"ras-volume-toggle/state=absent", "ras-volume-toggle", false, false, "absent"}}) {
         CAPTURE(f.scenario);
         const TransparencyScenarioSpec s = TransparencyValidation::spec(f.scenario);
-        CHECK(s.base == f.exitRig);
         CHECK(s.rasterExit == f.exitRig);
         CHECK(s.mirror == f.mirror);
         CHECK(s.rasterEmitter == f.emitter);
@@ -3051,7 +3035,6 @@ TEST_CASE("F16 27b R1: the exit rigs and the toggle rig are bench scenes outside
     for (const char* scenario : {"ras-foreground", "ras-foreground/mirror=1", "ras-foreground/emitter=1", "ras-offscreen"})
         CHECK_FALSE(TransparencyValidation::spec(scenario).rasterEmitterSoft);
     const TransparencyScenarioSpec soft = TransparencyValidation::spec("ras-foreground/emitter=soft");
-    CHECK(soft.base == "ras-foreground");
     CHECK(soft.rasterExit == "ras-foreground");
     CHECK(soft.rasterEmitter);
     CHECK(soft.rasterEmitterSoft);
@@ -3491,7 +3474,6 @@ TEST_CASE("F16 28 R1: the liquid rig is a bench scene outside the ten, the lit l
                            Field{"ras-liquid-flat-bed/mirror=1", false, true}}) {
         CAPTURE(f.scenario);
         const TransparencyScenarioSpec s = TransparencyValidation::spec(f.scenario);
-        CHECK(s.base == "ras-liquid-flat-bed");
         CHECK(s.rasterLiquid == "ras-liquid-flat-bed");
         CHECK(s.liquidHintZero == f.hintZero);
         CHECK(s.mirror == f.mirror);
@@ -3774,7 +3756,6 @@ TEST_CASE("F16 29a1 R1: the dispersion rig is a bench scene outside the other li
                            Field{"ras-dispersion/mirror=1", true, 20.0f, 1.0f}, Field{"ras-dispersion/mirror=1/dispersion=0", true, 0.0f, 0.0f}}) {
         CAPTURE(f.scenario);
         const TransparencyScenarioSpec s = TransparencyValidation::spec(f.scenario);
-        CHECK(s.base == "ras-dispersion");
         CHECK(s.rasterVolume == "ras-dispersion");
         CHECK(s.raster.empty());       // the rig takes no branch of the thin raster rigs
         CHECK(s.rasterExit.empty());   // nor of the exit rigs
@@ -3803,7 +3784,6 @@ TEST_CASE("F16 29a1 R1: the dispersion rig is a bench scene outside the other li
         const TransparencyScenarioSpec s = TransparencyValidation::spec(scenario);
         CHECK(s.liquidDispersion == 20.0f);
         CHECK(s.rasterLiquid == "ras-liquid-flat-bed");
-        CHECK(s.base == "ras-liquid-flat-bed");
         CHECK_FALSE(s.mirror);
         CHECK(s.dispersion0 == 0.0f);
         CHECK(s.dispersion1 == 0.0f);
@@ -4070,17 +4050,17 @@ TEST_CASE("rf.75b.spec_table") {
         bool (*holds)(const S&);
     };
     const Row rows[] = {
-        {"oit-planes-6", [](const S& s) { return s.base == "oit-planes-6" && s.planes == 6 && s.quads == 0 && !s.occluder && s.planeHalfExtent == 20.0f && s.pointLights.empty(); }},
+        {"oit-planes-6", [](const S& s) { return s.planes == 6 && s.quads == 0 && !s.occluder && s.planeHalfExtent == 20.0f && s.pointLights.empty(); }},
         {"oit-occluded", [](const S& s) { return s.planes == 4 && s.occluder; }},
         {"oit-quads/order=sorted", [](const S& s) { return s.quads == T::QuadCount && s.quadOrder == S::QuadOrder::Sorted; }},
         {"oit-quads/n=64", [](const S& s) { return s.quads == 64 && s.latticeQuads; }},
         {"oit-absorbers/order=front", [](const S& s) { return s.quads == T::QuadCount / 2 && s.absorbers && s.quadOrder == S::QuadOrder::Front; }},
         {"oit-planes-2/light=1/bg=1", [](const S& s) { return s.light && s.bg && s.planeHalfExtent == 2.0f && s.pointLights.size() == 1; }},
-        {"pyr-checker", [](const S& s) { return s.base == "pyr-checker" && s.pyramidChecker; }},
-        {"pane-room/bg=1", [](const S& s) { return s.base == "pane-room" && s.paneRoom && s.bg && !s.clipOrbit; }},
-        {"clip-blend-orbit", [](const S& s) { return s.base == "clip-blend-orbit" && s.paneRoom && s.clipOrbit && !s.clipGlass; }},
-        {"clip-glass-orbit", [](const S& s) { return s.base == "clip-glass-orbit" && s.paneRoom && s.clipOrbit && s.clipGlass; }},
-        {"fog-pane-400/opaque=1", [](const S& s) { return s.base == "fog-pane-400" && s.fog == "fog-pane-400" && s.fogOpaque; }},
+        {"pyr-checker", [](const S& s) { return s.pyramidChecker; }},
+        {"pane-room/bg=1", [](const S& s) { return s.paneRoom && s.bg && !s.clipOrbit; }},
+        {"clip-blend-orbit", [](const S& s) { return s.paneRoom && s.clipOrbit && !s.clipGlass; }},
+        {"clip-glass-orbit", [](const S& s) { return s.paneRoom && s.clipOrbit && s.clipGlass; }},
+        {"fog-pane-400/opaque=1", [](const S& s) { return s.fog == "fog-pane-400" && s.fogOpaque; }},
         {"route-glass/mirror=1", [](const S& s) { return s.route == "route-glass" && s.mirror && s.environment == T::RouteEnvironment && s.toggleTarget.empty(); }},
         {"route-toggle/routed=1/blend=1/thin=1", [](const S& s) { return s.routeRouted && s.routeBlend && s.routeThin && s.toggleTarget == T::RouteToggleTarget; }},
         {"route-toggle/strip=1", [](const S& s) { return s.routeStrip; }},

@@ -1,7 +1,7 @@
 #pragma once
 
-// Feature-class manifests of the fixture benches (renderer/material_class_manifest.h).  Portable and GPU-free: a bench is set
-// up on an ECS and a SceneStore syncs it exactly like the engine does before the live materials are read.
+// Feature-class manifests of the fixture benches (renderer/material_class_manifest.h).  Portable and GPU-free: a
+// bench is set up on an ECS and a SceneStore syncs it exactly like the engine does before the live materials are read.
 
 #include "renderer/material_class_manifest.h"
 

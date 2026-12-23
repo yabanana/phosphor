@@ -333,7 +333,6 @@ TEST_CASE("F16 20b B1: clip-blend-orbit is a bench scene outside every rig list"
     CHECK(orbit.clipOrbit);
     CHECK(orbit.paneRoom);
     CHECK_FALSE(orbit.bg);
-    CHECK(orbit.base == "clip-blend-orbit");
     CHECK(orbit.environment == 0.0f);
     CHECK_FALSE(TransparencyValidation::spec("pane-room").clipOrbit);
     CHECK_FALSE(TransparencyValidation::spec("pane-room/bg=1").clipOrbit);

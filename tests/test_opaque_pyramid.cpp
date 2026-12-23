@@ -693,7 +693,6 @@ TEST_CASE("F16 23: pyr-checker is accepted, its variants are refused, and it is 
 
 TEST_CASE("F16 23: pyr-checker spec") {
     const TransparencyScenarioSpec s = TransparencyValidation::spec("pyr-checker");
-    CHECK(s.base == "pyr-checker");
     CHECK(s.pyramidChecker);
     CHECK(s.planes == 0);
     CHECK(s.quads == 0);
