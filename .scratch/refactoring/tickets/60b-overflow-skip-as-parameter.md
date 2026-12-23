@@ -28,7 +28,7 @@
  ],
  "gates": [
   {"id":"RF60b-1","level":"L2","metric":"pixels different from the parent revision: the case list of ticket 07 plus the forced-overflow captures of tools/f16_battery/13a.json and 13b.json, all with --pipeline-sync","threshold":"0","control":"--debug-transparency-corrupt overflow-opaque: 13a.b14 and 13a.b16 must still find a difference from the opaque-background twin"},
-  {"id":"RF60b-2","level":"L2","metric":"frame that un-routes the last routed glass under forced overflow, against the same frame with --pipeline-sync","threshold":"0 different pixels and 0 fallback draws","control":"keep the mask of the previous frame: the instance is drawn by both passes and the image must differ"},
+  {"id":"RF60b-2","level":"L2","metric":"under forced overflow: the frame that un-routes the last routed glass (route-toggle/late=1/declared=1), against the same frame with --pipeline-sync, and the frame that applies the first blended material (activation-toggle, --pipeline-sync), against the same frame of the parent revision","threshold":"0 different pixels and 0 fallback draws","control":"keep the mask of the previous frame: on the second frame it is 0, the instance is drawn by both passes and the image must differ (on the first frame it drops the same instances)"},
   {"id":"RF60b-3","level":"L2","metric":"render pipelines requested at load on the scene oit-planes-4/light=1, and names of forward_surface_tskip_vs in the archive script","threshold":"fewer than the parent; 0 names","control":"the parent binary: its request list contains the twins"}
  ],
  "state": "draft"
