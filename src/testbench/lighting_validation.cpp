@@ -57,7 +57,7 @@ bool LightingValidation::validScenario(std::string_view scenario) {
 std::span<const std::string_view> LightingValidation::scenarios() { return kScenarios; }
 
 void LightingValidation::room(const Builder& objects) {
-    const auto& [ecs, scene, plane, cube] = objects;
+    const MeshHandle plane = objects.plane, cube = objects.cube;
     // 4x4x4 box, front (+Z) open. All five walls have inward normals.
     const glm::vec3 white(0.73f), red(0.65f, 0.05f, 0.05f), green(0.12f, 0.45f, 0.15f);
     objects.add(plane, {.scale = {4, 1, 4}}, white);
@@ -109,7 +109,7 @@ void LightingValidation::polarPanel(const Builder& objects) {
 }
 
 void LightingValidation::motionRest(const Builder& objects) {
-    const auto& [ecs, scene, plane, cube] = objects;
+    const MeshHandle plane = objects.plane, cube = objects.cube;
     objects.add(plane, {.scale = {12, 1, 12}}, glm::vec3(0.7f));
     objects.add(cube, {.position = {-2, 0.5f, -1}, .scale = {0.8f, 1, 0.8f}}, glm::vec3(0.7f));
     objects.add(cube, {.position = {2.2f, 0.75f, -1.5f}, .scale = {0.8f, 1.5f, 0.8f}}, glm::vec3(0.7f));
@@ -117,11 +117,12 @@ void LightingValidation::motionRest(const Builder& objects) {
                          glm::vec3(0.8f), glm::vec3(12));
     mover_ = objects.add(cube, {.position = motionRestBox(0), .scale = MotionRestCasterSize},
                          glm::vec3(0.6f), {}, false);
-    sun_ = spawnSun(ecs, {-0.4f, 1, 0.2f}, 3);
+    sun_ = spawnSun(objects.ecs, {-0.4f, 1, 0.2f}, 3);
 }
 
 void LightingValidation::exterior(const Builder& objects) {
-    const auto& [ecs, scene, plane, cube] = objects;
+    const MeshHandle plane = objects.plane, cube = objects.cube;
+    ECS& ecs = objects.ecs;
     const bool offscreen = scenario_ == "offscreen-caster";
     objects.add(plane, {.scale = offscreen ? glm::vec3(30, 1, 20) : glm::vec3(12, 1, 12)}, glm::vec3(0.7f));
     if (offscreen) {
