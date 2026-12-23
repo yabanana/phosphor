@@ -30,7 +30,6 @@ KEYS_DIR = REPO / "tools" / "f16_keys"
 # typed from the brief (item 4): key -> (gate, rig, controls)
 TYPED = {
     "shd2-coverage@csm": ("SHD-2", "coverage-csm", ["caster-opaque"]),
-    "shd2-coverage@csm-cache": ("SHD-2", "coverage-csm-cache", ["caster-opaque"]),
     "shd2-coverage@csm-apple9": (None, "coverage-csm-apple9", ["caster-opaque"]),
     "coverage-csm-async": (None, "coverage-csm-async", ["caster-opaque"]),
     "coverage-csm-transients": (None, "coverage-csm-transients", ["caster-opaque"]),
@@ -47,11 +46,11 @@ class KeyModule(unittest.TestCase):
     def setUpClass(cls):
         cls.registry = f16_check.load_registry()
 
-    def test_k1_the_module_lists_exactly_the_six_keys(self):
+    def test_k1_the_module_lists_exactly_the_five_keys(self):
         self.assertIn("18b", self.registry.modules)
         keys = {name: spec for name, spec in own_keys(self.registry).items() if not name.startswith("pending:")}
         self.assertEqual(sorted(keys), sorted(TYPED))
-        self.assertEqual(len(keys), 6)
+        self.assertEqual(len(keys), 5)
         for name, (gate, rig, controls) in TYPED.items():
             with self.subTest(key=name):
                 spec = keys[name]
@@ -72,9 +71,8 @@ class KeyModule(unittest.TestCase):
         self.assertEqual(f16_check.key_state(self.registry, placeholder), "retired")
         self.assertEqual(self.registry.keys[placeholder]["controls"], ["caster-opaque"])
         self.assertTrue(f16_check.gate_table(self.registry)["SHD-2"]["active"])
-        for name in ("shd2-coverage@csm", "shd2-coverage@csm-cache"):
-            self.assertEqual(self.registry.keys[name]["controls"], ["caster-opaque"])
-            self.assertEqual(self.registry.keys[name]["threshold"], "shd2")
+        self.assertEqual(self.registry.keys["shd2-coverage@csm"]["controls"], ["caster-opaque"])
+        self.assertEqual(self.registry.keys["shd2-coverage@csm"]["threshold"], "shd2")
 
     def test_k3_without_the_module_the_placeholder_stays_pending(self):
         with tempfile.TemporaryDirectory() as tmp:

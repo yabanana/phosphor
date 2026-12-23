@@ -26,7 +26,7 @@ struct Fixture {
 }
 
 TEST_CASE("lighting fixture: all named scenarios are explicit and invalid choices fail") {
-    CHECK(LightingValidation::scenarios().size() == 13);
+    CHECK(LightingValidation::scenarios().size() == 12);
     for (std::string_view name : LightingValidation::scenarios()) {
         CHECK(LightingValidation::validScenario(name));
         LightingValidation scene{std::string(name)};
@@ -146,7 +146,7 @@ TEST_CASE("lighting fixture: thin wall is closed and documented embedded probe i
 }
 
 TEST_CASE("lighting fixture: moving sources and disoccluder touch exact ECS state") {
-    for (const std::string name : {"moving-sun", "moving-emissive", "disocclusion", "cache-stress"}) {
+    for (const std::string name : {"moving-sun", "moving-emissive", "disocclusion"}) {
         CAPTURE(name);
         Fixture f(name);
         const EntityID actor = name == "moving-sun" ? f.bench.sun() : name == "moving-emissive" ? f.bench.emissivePanel() : f.bench.movingCaster();
@@ -156,10 +156,9 @@ TEST_CASE("lighting fixture: moving sources and disoccluder touch exact ECS stat
         CHECK(f.read().getComponent<TransformComponent>(actor).worldMatrix != before);
         const auto changes = f.read().getArray<TransformComponent>().changes();
         CHECK_FALSE(changes.all);
-        CHECK(changes.changed.size() == (name == "cache-stress" ? 37 : 1));
+        CHECK(changes.changed.size() == 1);
         CHECK(f.read().getArray<MaterialComponent>().changes().changed.size() ==
-              (name == "moving-emissive" || name == "cache-stress" ? 1 : 0));
-        if (name == "cache-stress") CHECK(f.read().getComponent<MeshInstanceComponent>(actor).isStatic());
+              (name == "moving-emissive" ? 1 : 0));
         if (name == "moving-emissive") {
             CHECK(f.read().getComponent<MaterialComponent>(actor).emissiveFactor.x > 12);
             CHECK_FALSE(f.read().getComponent<MeshInstanceComponent>(actor).isStatic());

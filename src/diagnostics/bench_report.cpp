@@ -196,7 +196,7 @@ static std::string lightingToJson(const LightingReport& l) {
     return ",\n  \"lighting\": {\"shadows\": \""+jsonEscape(l.shadows)+"\", \"direct\": \""+jsonEscape(l.direct)+
         "\", \"gi\": \""+jsonEscape(l.gi)+"\", \"preset\": \""+(l.reduced?"reduced":"full")+
         "\", \"experimental\": true, \"seed\": "+std::to_string(l.seed)+", \"sun_index\": "+std::to_string(l.sunIndex)+
-        ", \"contact\": "+(l.contact?"true":"false")+", \"shadow_cache\": "+(l.cache?"true":"false")+
+        ", \"contact\": "+(l.contact?"true":"false")+
         ", \"candidate_count\": "+std::to_string(l.candidates)+", \"spatial_samples\": "+std::to_string(l.spatialSamples)+
         ", \"gi_visibility_disabled\": "+(l.giVisibilityDisabled?"true":"false")+
         ", \"gi_rays\": "+std::to_string(l.giRays)+", \"checks\": "+std::to_string(l.checks)+

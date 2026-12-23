@@ -9,7 +9,6 @@ Coverage cases (the stack quad has alphaMode MASK, cutoff 0.5; layer 0 alpha 1, 
   stack-rt-shadow    the sun shadow of the quad on the floor behind it (--shadows rt: the any-hit alpha test) blocked iff u >= 0.5
   stack-csm-shadow   the same with --shadows csm (shadow_depth_fragment)
   stack-reflection   the quad seen in a mirror floor (--reflections rt: the any-hit alpha test of the reflection ray)
-  stack-cache-shadow --shadows csm --shadow-cache on (shadow_cache_depth_fragment)
   Negative controls (each must FAIL): the stack's OWN record alpha (coverage 1 everywhere: visible / blocking everywhere) and the inverted ramp.
 
 Emitter case:
@@ -67,7 +66,6 @@ CASES = {
     "stack-visibility": {"kind": "cover", "view": "visibility", "shadows": ["--shadows", "rt"], "pitch": 0.0},
     "stack-rt-shadow": {"kind": "cover", "view": "shadow", "shadows": ["--shadows", "rt"], "pitch": 0.0},
     "stack-csm-shadow": {"kind": "cover", "view": "shadow", "shadows": ["--shadows", "csm"], "pitch": 0.0},
-    "stack-cache-shadow": {"kind": "cover", "view": "shadow", "shadows": ["--shadows", "csm", "--shadow-cache", "on"], "pitch": 0.0},
     "stack-reflection": {"kind": "cover", "view": "reflection", "shadows": ["--shadows", "rt"], "pitch": 30.0},
     "stack-emitter": {"kind": "emitter", "shadows": ["--shadows", "rt"], "pitch": 40.0},
     "direct-and-layer": {"kind": "dual", "shadows": ["--shadows", "rt"], "pitch": 0.0},
