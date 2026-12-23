@@ -31,19 +31,11 @@
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   },
   {
-   "id": "24",
-   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
-  },
-  {
    "id": "27",
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   },
   {
    "id": "29",
-   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
-  },
-  {
-   "id": "31",
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   },
   {
@@ -67,15 +59,7 @@
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   },
   {
-   "id": "46",
-   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
-  },
-  {
    "id": "47",
-   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
-  },
-  {
-   "id": "48",
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   },
   {
@@ -100,10 +84,6 @@
   },
   {
    "id": "56a",
-   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
-  },
-  {
-   "id": "57",
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   },
   {
@@ -191,10 +171,6 @@
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   },
   {
-   "id": "90",
-   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
-  },
-  {
    "id": "93",
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   },
@@ -278,6 +254,7 @@ State, with evidence, which findings of the review are closed, which were declin
 ## Contracts
 - The list of findings is `../03-problemi.md`; the list of invariants is `../06-invarianti.md`; the parity rules are `../09-parita.md`.
 - An intentional image change is valid only when its ticket declared it, with its threshold, before the change was made.
+- Tickets 40a, 87, 87b, 87c, 87d, 87e and 95c have no JSON block, so `blocked_by` does not see them: check them by hand.
 - A stopped or skipped ticket is reported as open. An intermittent failure is never a pass.
 - The writer runs no GPU process: gates RF99-1 and RF99-2 belong to the coordinator.
 

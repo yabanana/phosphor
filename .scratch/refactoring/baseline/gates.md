@@ -70,7 +70,7 @@ Ogni controllo modifica una sola riga della build e6f50c8d e la confronta con la
 | 95 | uno scambio di storia perso | 95.318 px |
 | 95a | una cascata in meno | 6.155 px |
 
-Due controlli scritti nei ticket erano sbagliati. `CULL_ROUNDING = 1` (20) ingrandisce soltanto la sfera e non può cambiare un'immagine. Le chiavi azzerate (60a) non cambiano l'immagine: in un frame in overflow tutta la scena passa dal percorso indicizzato.
+Due controlli scritti nei ticket non potevano fallire. `CULL_ROUNDING = 1` (20) ingrandisce la sfera: nel culling non cambia l'immagine. Sposta però il volume delle sonde di una scena animata con DDGI, e lì non è ancora stato provato. Le chiavi azzerate (60a) non cambiano l'immagine: in un frame in overflow tutta la scena passa dal percorso indicizzato.
 
 | Ticket | Prima contro dopo | Esito |
 |---|---|---|
@@ -87,15 +87,15 @@ Due controlli scritti nei ticket erano sbagliati. `CULL_ROUNDING = 1` (20) ingra
 | 63 | sole in moto a 1080p, CSM e RT | 0 px; 66.355.200 byte in meno, come nel ticket |
 | 70 | frame che ricompilano il grafo, 13 casi | uguali; con `--resize-every 10` se ne aggiungono 3 |
 | 71 | valori del report, 16 casi, tempi esclusi | uguali salvo la memoria vista dal sistema e un'istanza in meno scartata nel banco 8 (306.311 contro 306.312). È compatibile con il margine del ticket 20, non isolato |
-| 31, 91 | giro degli otto banchi con validazione API | uscita 0, nessun messaggio |
+| 31 | giro degli otto banchi con validazione API, 200 frame, su fea36bd3 | uscita 0, nessun messaggio |
 | 92 | un drawable perso ogni 7 frame | uscita 0, 60 frame misurati |
 
 ## Limiti
 
-- **28.** Senza ray tracing la soglia (1,005) è rispettata da `lighting-2`: massimo 1,0049, contro 1,83 prima. Era un doppio conteggio sulle silhouette, presente già prima del refactoring. Con RT il massimo resta 1,10, con 8.046 pixel sopra soglia; la media per sfera sta fra 0,953 e 1,0008. Serve la decisione 28-RT.
+- **28.** Senza ray tracing la soglia (1,005) è rispettata da `lighting-2`: la fornace di RF28-2 passa da 1,92 a 1,0003, il peggiore degli altri casi da 1,83 a 1,0049. Era un doppio conteggio sulle silhouette, presente già prima del refactoring. Con RT il massimo resta 1,10, con 8.046 pixel sopra soglia; la media per sfera sta fra 0,953 e 1,0008. Serve la decisione 28-RT.
 - **21.** Il riferimento è un solo campione rumoroso per pixel. Favorisce la build di prima, che resta comunque peggiore.
 - **23.** Il riferimento Mitsuba è a 64 campioni; quello a 256 è stato interrotto.
 - **24a.** La soglia del ticket sull'RMSE grezzo non regge alla lettera (30 frame peggiori oltre la differenza fra i semi, il peggiore di 0,37). Lo stesso criterio boccia anche due build identiche: circa 14 frame su 199. L'RMSE è dominato da pochi pixel molto luminosi, che ora durano finché non sono diluiti e non fino al limite d'età. Il riferimento Mitsuba è a 64 campioni. Serve la decisione 24a.
 - **28a.** La soglia era 0 pixel; ne restavano 2 e 1, di un livello. `lighting-2` usa una sola formula e li porta a 0.
-- **82.** La soglia era 0 pixel; ne cambiavano fino a 964 in `sheen-grid-point`, per arrotondamento. `lighting-2` li porta a 0.
-- **56a.** La cache raddoppiava l'errore delle scene chiuse e nessuna prova era stata registrata. `lighting-2` lo riporta sotto quello della build precedente: scarto massimo −0,030, contro +2,83 con 56a. Restano da misurare il costo in scene grandi e RF82-2.
+- **82.** La soglia era 0 pixel; ne cambiavano fino a 964 in `sheen-grid-point`, per arrotondamento. `lighting-2` li porta a 0. I tempi (RF82-2) non sono stati misurati.
+- **56a.** Senza la direzione nella chiave la cache quasi triplicava l'errore delle scene chiuse (Cornell 1,43 → 4,30) e nessuna prova era stata registrata. `lighting-2` lo riporta sotto quello della build precedente: scarto massimo −0,030, contro +2,83 con 56a. Resta da misurare il costo in scene grandi.

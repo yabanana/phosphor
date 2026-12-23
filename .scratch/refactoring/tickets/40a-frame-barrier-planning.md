@@ -16,11 +16,7 @@ Counterexample to the simpler bound `min(penalty, ms)`: a unit of 1 ms beside un
 3. If a prediction changes in `docs/` or in a committed plan, say which. Do not regenerate plans: adoption needs a measurement.
 
 ## Open at merge (coordinator)
-`CLAUDE.md`, architecture rules, still says that a written import "is treated as persistent and its first access waits for the previous frame". Replace the two sentences on imports with:
-
-> The first encoder of each queue waits for all earlier work of that queue (`firstOnQueue`): nothing between frames depends on import flags. `ImportPerFrame` only keeps the size of a per-frame texture out of the plan key and labels the dump.
-
-RF40-2 and RF40-3 have not been run. No CPU test fails when `encodeBarriers` loses the frame barrier: record the RF40-3 control (that block removed) before closing the ticket.
+RF40-3 ran before the merge: 20 cases, 0 pixels from the parent. Its control (`encodeBarriers` without the frame barrier) changes no image either, with and without vsync, so these images do not show a missing barrier; RF40-1 does. No CPU test fails when `encodeBarriers` loses the frame barrier. RF40-2 has not been run.
 
 ## Follow-up
 `ImportPerFrame` decides nothing on a buffer or an acceleration structure, yet 73 buffer imports and one acceleration structure in `src` pass it and tests assert it. Remove it there and keep it on the two textures whose size follows the window ("Drawable", "Reconstructed HDR"). Those files are outside this ticket; the raw flags enter the plan key (`optimizer/plan.cpp`), so stored plans change their key.

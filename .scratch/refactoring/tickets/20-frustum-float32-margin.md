@@ -25,7 +25,7 @@
   {"id":"rf.20.one-sphere","level":"L1","mutant":"keep the old formula in meshletWorldSphere: its radius differs from cullWorldSphere at 1 km"}
  ],
  "gates": [
-  {"id":"RF20-1","level":"L2","metric":"pixels different from the parent revision, captured with the case list of ticket 07 on the indexed and mesh paths; captures with an animated GI volume are listed apart","threshold":"0 outside the declared list","control":"halve the culling sphere: the captures must differ. CULL_ROUNDING = 1 only enlarges the sphere and can never change an image"},
+  {"id":"RF20-1","level":"L2","metric":"pixels different from the parent revision, captured with the case list of ticket 07 on the indexed and mesh paths; captures with an animated GI volume are listed apart","threshold":"0 outside the declared list","control":"halve the culling sphere: the captures must differ. CULL_ROUNDING = 1 cannot change an image through the culling, but it moves the probe volume of an animated scene with DDGI: use it as the control of those captures"},
   {"id":"RF20-2","level":"L2","metric":"mismatches of --debug-gpu-scene and --debug-meshlets between GPU and CPU reference","threshold":"0","control":"--debug-meshlets-corrupt id must fail"}
  ],
  "state": "draft"
