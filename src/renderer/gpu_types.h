@@ -1135,14 +1135,21 @@ struct GPUProbeRay {
 };
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUProbeRay) == 32, "GPUProbeRay layout");
 
-// Full key comparison after hashing; outgoing RADIANCE of a Lambertian surface, not irradiance.
+// Full key comparison after hashing; REFLECTED radiance of a Lambertian surface, the same in every direction.
+// Emission stays out: a cell can hold a lamp and the surface next to it, and their mean is wrong for both.
 // Single-writer resolve pass owns each table lane (no races/partially published RGB).
 struct GPURadianceCacheEntry {
     u32 cellX, cellY, cellZ, normalBin;
-    u32 generation, lastFrame, samples;
-    float radiance[3]; u32 state;
+    u32 generation, lastFrame, samples; // generation 0: never written (cacheGeneration starts at 1)
+    float radiance[3];
 };
-PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 44, "GPURadianceCacheEntry layout");
+PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheEntry) == 40, "GPURadianceCacheEntry layout");
+
+// What a probe ray offers to the cache. A null normal offers nothing.
+struct GPURadianceCacheSample {
+    float position[3], normal[3], radiance[3];
+};
+PHOSPHOR_STATIC_ASSERT(sizeof(GPURadianceCacheSample) == 36, "GPURadianceCacheSample layout");
 
 // F12 diffuse reconnection reservoir uses SECONDARY AREA measure. Fresnel/specular
 // paths are excluded explicitly. sourceProposalArea records the selected path's
@@ -1521,17 +1528,16 @@ PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_EXCLUDE_EMISSION = 32u;
 PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_LOBE_GUIDE_VALID = 64u;
 // F15.1 (ticket 19): texture 8 of the composite holds E(-N) for the thin subsurface pixels (every GI mode); without it the pixel's own GI stands for it.
 PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_GI_BACK = 128u;
-// F15.1 (ticket 10, decision 06): the probe kernel adds the sheen term S E L(N) with the PROBE radiance at N into the specular signal, so the composite
-// must not add its declared-environment sheen term (set with --reflections probes; the probe kernel skips the term itself when GI is on).
-PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SHEEN_FROM_PROBE = 256u;
+// The specular signal comes from the probe kernel (--reflections probes).  It returns E also where N.V <= 0, and it holds the sheen and the
+// multiple-scattering terms with the PROBE radiance at N (without GI), so the composite does not add them with the declared environment.
+PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_PROBES = 256u;
 // F15.1 (ticket 17, RT tier): the composite's diffuse ambient / GI factor of a walk pixel comes from the walk's gain target (rgb = w (1 - metallic)
 // x the exiting radiance per unit uniform dome radiance, a = w): factor = base (1 - a) + rgb.  Lobe variant only.
-PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SSS = 512u; // 512: 256 is REFLECT_COMPOSE_SHEEN_FROM_PROBE (integration)
+PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SSS = 512u;
 // F15 closure (--specular-ms, ADR-0007): the composite adds the environment / GI form of the multiple-scattering lobe next to the diffuse ambient.
-PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SPECULAR_MS = 1024u; // 256 is SHEEN_FROM_PROBE, 512 SSS
-// F15 (ticket 24): reflection-composite flags assigned by parallel branches (SHEEN_FROM_PROBE, SSS, and the coming SPECULAR_MS) must stay disjoint.
-PHOSPHOR_STATIC_ASSERT((REFLECT_COMPOSE_GI | REFLECT_COMPOSE_CUSTOM | REFLECT_COMPOSE_DI | REFLECT_COMPOSE_SPEC | REFLECT_COMPOSE_AO | REFLECT_COMPOSE_EXCLUDE_EMISSION | REFLECT_COMPOSE_LOBE_GUIDE_VALID | REFLECT_COMPOSE_GI_BACK | REFLECT_COMPOSE_SHEEN_FROM_PROBE | REFLECT_COMPOSE_SSS | REFLECT_COMPOSE_SPECULAR_MS) ==
-                           (REFLECT_COMPOSE_GI + REFLECT_COMPOSE_CUSTOM + REFLECT_COMPOSE_DI + REFLECT_COMPOSE_SPEC + REFLECT_COMPOSE_AO + REFLECT_COMPOSE_EXCLUDE_EMISSION + REFLECT_COMPOSE_LOBE_GUIDE_VALID + REFLECT_COMPOSE_GI_BACK + REFLECT_COMPOSE_SHEEN_FROM_PROBE + REFLECT_COMPOSE_SSS + REFLECT_COMPOSE_SPECULAR_MS),
+PHOSPHOR_GPU_CONSTANT u32 REFLECT_COMPOSE_SPECULAR_MS = 1024u;
+PHOSPHOR_STATIC_ASSERT((REFLECT_COMPOSE_GI | REFLECT_COMPOSE_CUSTOM | REFLECT_COMPOSE_DI | REFLECT_COMPOSE_SPEC | REFLECT_COMPOSE_AO | REFLECT_COMPOSE_EXCLUDE_EMISSION | REFLECT_COMPOSE_LOBE_GUIDE_VALID | REFLECT_COMPOSE_GI_BACK | REFLECT_COMPOSE_PROBES | REFLECT_COMPOSE_SSS | REFLECT_COMPOSE_SPECULAR_MS) ==
+                           (REFLECT_COMPOSE_GI + REFLECT_COMPOSE_CUSTOM + REFLECT_COMPOSE_DI + REFLECT_COMPOSE_SPEC + REFLECT_COMPOSE_AO + REFLECT_COMPOSE_EXCLUDE_EMISSION + REFLECT_COMPOSE_LOBE_GUIDE_VALID + REFLECT_COMPOSE_GI_BACK + REFLECT_COMPOSE_PROBES + REFLECT_COMPOSE_SSS + REFLECT_COMPOSE_SPECULAR_MS),
                        "reflection composite flags overlap");
 struct GPUReflectionReduceParams {u32 width,height,samples,stridePixels;};
 PHOSPHOR_STATIC_ASSERT(sizeof(GPUReflectionReduceParams)==16,"GPUReflectionReduceParams layout");
