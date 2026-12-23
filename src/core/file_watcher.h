@@ -22,11 +22,8 @@ class FileWatcher {
 public:
     FileWatcher(std::string directory, std::vector<std::string> extensions);
 
-    /// True if something changed since the previous poll (see above).
-    bool poll();
-    /// Paths (relative to the directory) that changed in the last poll().
-    [[nodiscard]] const std::vector<std::string>& changed() const { return changed_; }
-    [[nodiscard]] const std::string& directory() const { return directory_; }
+    /// Sorted paths (relative to the directory) that changed since the previous poll.
+    std::vector<std::string> poll();
 
 private:
     struct FileState {
@@ -38,7 +35,6 @@ private:
     std::string              directory_;
     std::vector<std::string> extensions_;
     std::vector<FileState>   files_; // sorted by name
-    std::vector<std::string> changed_;
     bool                     primed_ = false;
 };
 

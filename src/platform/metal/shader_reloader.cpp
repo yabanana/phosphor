@@ -113,12 +113,10 @@ void ShaderReloader::threadMain() {
         cv_.wait_for(lock, std::chrono::milliseconds(250), [this] { return stop_; });
         if (stop_) break;
         lock.unlock();
-        const bool changed = shaders.poll() | types.poll();
-        if (changed) {
-            for (const std::string& name : shaders.changed()) LOG_INFO("Shader changed: %s", name.c_str());
-            for (const std::string& name : types.changed()) LOG_INFO("Shader header changed: %s", name.c_str());
-            rebuild();
-        }
+        const std::vector<std::string> sources = shaders.poll(), headers = types.poll();
+        for (const std::string& name : sources) LOG_INFO("Shader changed: %s", name.c_str());
+        for (const std::string& name : headers) LOG_INFO("Shader header changed: %s", name.c_str());
+        if (!sources.empty() || !headers.empty()) rebuild();
         lock.lock();
     }
 }
