@@ -392,7 +392,8 @@ TEST_CASE("F16 R7: the consumers take the union their surfaces need (source scan
     CHECK(countOf(direct, "constLobeGuideActionaction=lobeGuideAction(mask,guideLatch.keepsGuide(),guideCapacity,pixels);") == 1u);
     CHECK(countOf(direct, "u32guideUnion(constSceneStore&s)const{returnguideLatch.peek(lobeUnion(s),s.featureUnion());}") == 1u);
     CHECK(countOf(direct, "reserveGuide(guideUnion(s),") == 0u);
-    CHECK(countOf(direct, "s.pipelineFeatureUnion()") == 0u);
+    // The full pipeline union: the load's waits alone (two in load(), one in prewarmDecalActivation()).
+    CHECK(countOf(direct, "pipelineFeatureUnion()") == 3u);
     CHECK(countOf(direct, "s." + lobeCall) == 1u);
     CHECK(countOf(direct, "lobeFeatureUnion(") == 1u);
     CHECK(countOf(direct, "constu32kernelUnion=s.featureUnion();") == 1u);
@@ -784,8 +785,8 @@ TEST_CASE("F16 R7 second review: bindings, activation accounting, DECALS prewarm
     const std::string decals = withoutSpaces(readSource("src/app/engine_f16_decals.cpp"));
     REQUIRE_FALSE(decals.empty());
     CHECK(countOf(direct, "voidprewarmDecalActivation(constSceneStore&s){if(s.featureUnion()==0u||lobeUnion(s)!=0u)return;") == 1u);
-    CHECK(countOf(direct, "|FEATURE_UNION_DECALS;p.waitReady(requestGuides(decalMask));") == 1u);
-    CHECK(countOf(direct, "constpipe::PipelineHandledecalReceiver=requestReceiver(decalMask);") == 1u);
+    CHECK(countOf(direct, "constu32decalMask=s.pipelineFeatureUnion()|FEATURE_UNION_DECALS;p.waitReady(requestGuides(decalMask));") == 1u);
+    CHECK(countOf(direct, "p.waitFinal(requestReceiver(decalMask));") == 1u);
     CHECK(countOf(direct, "options.decals") == 0u);
     CHECK(countOf(decals, "if(directLighting_)directLighting_->prewarmDecalActivation(*store_);") == 1u);
     const size_t loadAt = decals.find("voidEngine::loadF16Decals(){"), callAt = decals.find("directLighting_->prewarmDecalActivation(");
@@ -911,16 +912,13 @@ TEST_CASE("F16 R7 second closing review 6: the load prewarms wait for the final 
     // or on a usable one under fallbackOnly (--debug-flexible-pipelines, whose final object never replaces the fallback).  Third closing
     // review, item 2: every wait first exempts its entry from --debug-pipeline-delay (expedite).
     const std::string cache = withoutSpaces(readSource("src/platform/metal/pipeline_cache.cpp"));
-    const std::string direct = withoutSpaces(readSource("src/platform/metal/direct_lighting_passes.cpp"));
     REQUIRE_FALSE(cache.empty());
-    REQUIRE_FALSE(direct.empty());
     const std::string waitFinal = "voidPipelineCache::waitFinal(pipe::PipelineHandlehandle){registry_.expedite(handle);waitForCompletions([&]{"
                                   "if(registry_.isFinal(handle)||registry_.state(handle)==pipe::PipelineState::Failed)returntrue;"
                                   "returnoptions_.fallbackOnly&&registry_.get(handle)!=nullptr;});}";
     CHECK(countOf(cache, waitFinal) == 1u);
     // Control: waitReady's predicate (usable) is not waitFinal's.
     CHECK(countOf(cache, "returnregistry_.get(handle)!=nullptr||registry_.state(handle)==pipe::PipelineState::Failed;") == 1u);
-    CHECK(countOf(direct, "p.waitFinal(decalReceiver);") == 1u);
 }
 
 // ---------------------------------------------------------------------------

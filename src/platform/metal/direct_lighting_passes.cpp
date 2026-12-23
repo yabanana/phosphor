@@ -79,11 +79,9 @@ struct DirectLightingPasses::Impl {
     // vanish on it.  Nothing for a scene without decals (no request, no archive lookup).
     void prewarmDecalActivation(const SceneStore& s){
         if(s.featureUnion()==0u||lobeUnion(s)!=0u)return;
-        const u32 decalMask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u)|FEATURE_UNION_DECALS;
+        const u32 decalMask=s.pipelineFeatureUnion()|FEATURE_UNION_DECALS;
         p.waitReady(requestGuides(decalMask));
-        const pipe::PipelineHandle decalReceiver=requestReceiver(decalMask);
-        // F16 R7 (second closing review, item 6): a run-time load's receiver request may get a flexible object first: wait for final.
-        p.waitFinal(decalReceiver);
+        p.waitFinal(requestReceiver(decalMask)); // F16 R7 (second closing review, item 6): a run-time load may get a flexible object first
     }
     static pipe::PipelineDesc guidesDesc(){return lighting::kernel(union_owners::kLightingGuides.name,union_owners::kLightingGuides.rt);}
     pipe::PipelineHandle requestGuides(u32 mask){return features.request(p,union_owners::kLightingGuides.slot,mask,guidesDesc);}
@@ -174,11 +172,11 @@ struct DirectLightingPasses::Impl {
     ~Impl(){c.waitIdle();for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias,f.surface,f.fresh,f.spatial,f.cells,f.indices,f.check,f.signalErrors,f.motionTrace,f.lobeGuide,f.lobeReadback})c.memory().release(b,MemoryCategory::RayTracing);for(auto* t:f.tables)if(t)t->release();}releaseViews();c.memory().release(ranks,MemoryCategory::RayTracing);if(equalDepth)equalDepth->release();}
     void load(const GpuScene& g,const SceneStore& s){
         guideLatch.update(++loadEpoch,lobeUnion(s),s.featureUnion());preparedSinceLoad=false; // F16 R7 (review finding 2): a new latch epoch
-        // Until the producers of the full union are final a frame serves those without lobes.  The load waits for them when every featured
-        // material is routed (an edit can bring one back to the visibility buffer) and when a transparent material can make a frame overflow.
-        if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||transparentKernelsWanted(transparentListFacts(options.visibility,options.transparency,s)))){const u32 mask=s.featureUnion()|(s.textureTransformInUse()?FEATURE_UNION_TEXTURE_TRANSFORM:0u)|(s.vertexColorInUse()?FEATURE_UNION_VERTEX_COLOR:0u);
-            p.waitReady(requestGuides(mask));
-            p.waitFinal(requestReceiver(mask));} // not waitReady: guideValid needs the final object, not a flexible one
+        // Until the producers of the full union are final the guide is not valid and direct lighting has no lobes.  The load waits for them when
+        // every featured material is routed (an edit can bring one back to the visibility buffer) and in a scene with transparent materials.
+        if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||transparentKernelsWanted(transparentListFacts(options.visibility,options.transparency,s)))){
+            p.waitReady(requestGuides(s.pipelineFeatureUnion()));
+            p.waitFinal(requestReceiver(s.pipelineFeatureUnion()));} // not waitReady: guideValid needs the final object, not a flexible one
         lightScene.rebuild(g,s,{});for(u32 v=0;v<4;++v)history.invalidate(v,"scene load");reserve(std::max<size_t>(1,lightScene.lights.size()),pixelCapacity);++graphVersion;}
     void reserve(u64 lights,u64 pixels){
         if(lights>lightCapacity){lightCapacity=std::max<u64>(lights,lightCapacity+lightCapacity/2);for(auto& f:slots){for(auto* b:{f.source,f.lights,f.emitters,f.alias})c.memory().release(b,MemoryCategory::RayTracing);f.source=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local source lights",true);f.lights=lighting::buffer(c,lightCapacity*sizeof(GPUSampledLight),"Local world lights");f.emitters=lighting::buffer(c,lightCapacity*sizeof(GPUEmissiveSurface),"Full scene emitter records",true);f.alias=lighting::buffer(c,lightCapacity*sizeof(GPUAliasEntry),"Light proposal aliases",true);}++graphVersion;}

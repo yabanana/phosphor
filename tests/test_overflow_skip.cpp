@@ -242,8 +242,8 @@ TEST_CASE("forward_surface_vs ends by dropping the instances of the mask, whatev
     CHECK_FALSE(drops(damage(file, test, "#if SFV_VC\n    " + test)));
 }
 
-// While a pipeline of the feature union compiles its owner serves the base, which has no lobes: the first frames of a scene with
-// transparent materials must not draw an overflow with it.
+// While a pipeline of the feature union compiles its owner serves the base, which has no lobes: a scene with transparent materials
+// must have them from its first frame.
 TEST_CASE("The load of a scene with transparent materials waits for the overflow pipelines of its feature union") {
     const std::string lane       = bodyAfter(compactCode("src/app/engine_f16_oit.cpp"), "voidEngine::loadF16TransparentList(){");
     const std::string visibility = bodyAfter(compactCode("src/platform/metal/visibility_renderer.cpp"),
@@ -254,7 +254,7 @@ TEST_CASE("The load of a scene with transparent materials waits for the overflow
         "prewarm(volumetric?1u:0u);", "if(volumetric&&walkWanted_)prewarm(2u);"};
     const std::vector<std::string> guideAndReceiver{
         "if(s.featureUnion()!=0u&&(lobeUnion(s)==0u||transparentKernelsWanted(transparentListFacts(options.visibility,options.transparency,s)))){",
-        "p.waitReady(requestGuides(mask));", "p.waitFinal(requestReceiver(mask));"};
+        "p.waitReady(requestGuides(s.pipelineFeatureUnion()));", "p.waitFinal(requestReceiver(s.pipelineFeatureUnion()));"};
     CHECK(countOf(lane, "if(transparentKernelsWanted(facts))visibility_->prewarmOverflowFallback(*store_);") == 1);
     CHECK(inOrderOnce(visibility, fallbackForms));
     CHECK(inOrderOnce(direct, guideAndReceiver));
