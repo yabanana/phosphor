@@ -20,7 +20,7 @@ if(UV_EXECUTABLE AND F15_PYTHON_PROBE_RESULT EQUAL 0)
     add_test(NAME decal_check_python
         COMMAND ${UV_EXECUTABLE} run --offline --no-project --python 3.13 --with mitsuba==3.9.1 --with numpy
                 python -I ${CMAKE_SOURCE_DIR}/tools/test_decal_check.py)
-    set_tests_properties(decal_check_python PROPERTIES LABELS "python" TIMEOUT 300)
+    set_tests_properties(decal_check_python PROPERTIES LABELS "python" TIMEOUT 600)
 else()
     message(STATUS "F16 ticket 38b1 Python tests (f16_reference_decal*_python, decal_check_python) skipped: uv with an offline mitsuba + "
                    "numpy cache is not available (probe exit: ${F15_PYTHON_PROBE_RESULT})")

@@ -6,11 +6,9 @@ import os
 import shutil
 
 SCRIPT = """#!/bin/sh
-here="$(dirname "$0")"
-printf '%s\\n' "$@" > "$here/argv.txt"
-{ cat "$here/argv.txt"; printf '===\\n'; } >> "$here/calls.txt"
-env | grep '^PHOSPHOR_DIAGNOSTIC_' | tr '\\n' ' ' >> "$here/envs.txt"
-echo >> "$here/envs.txt"
+here="${0%/*}"
+printf '%s\\n' "$@" === >> "$here/calls.txt"
+echo $(env | grep '^PHOSPHOR_DIAGNOSTIC_') >> "$here/envs.txt"
 previous=""
 report=""
 capture=""
@@ -23,15 +21,14 @@ for argument in "$@"; do
     esac
     previous="$argument"
 done
-from="$here"
-if [ -n "$capture" ] && [ -d "$here/$(basename "$capture" .pfm)" ]; then
-    from="$here/$(basename "$capture" .pfm)"
-fi
+run="${capture##*/}"
+from="$here/${run%.pfm}"
+if [ ! -d "$from" ]; then from="$here"; fi
 cat "$from/log.txt"
 if [ -n "$report" ] && [ -f "$from/report.json" ]; then cp "$from/report.json" "$report"; fi
 if [ -n "$capture" ] && [ -f "$from/capture.pfm" ]; then cp "$from/capture.pfm" "$capture"; fi
 if [ -n "$snapshot" ] && [ -d "$from/snapshot" ]; then cp -RH "$from/snapshot" "$snapshot"; fi
-status="$(cat "$from/exit.txt")"
+read -r status < "$from/exit.txt"
 if [ "$status" -lt 0 ]; then
     kill "$status" $$
 fi
