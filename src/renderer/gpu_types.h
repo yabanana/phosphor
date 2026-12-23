@@ -1544,12 +1544,12 @@ PHOSPHOR_STATIC_ASSERT(sizeof(GPUReflectionComposeParams)==48,"GPUReflectionComp
 // ---------------------------------------------------------------------------
 
 // Bits of the reserved function constant TRANSPARENCY (28; undefined => 0 => code absent).
-PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_BLEND = 1;            // blended surfaces: candidate split, opaque overflow skip
+PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_BLEND = 1;            // blended surfaces: candidate split
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_RASTER_TRANSPORT = 2; // raster-transport surfaces
 /// Set with bit 1 when `--transmission raster` routes every transmissive material (ticket 24): bit 2 implies bit 1, bit 1 may be set alone.
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_ROUTE_TRANSMISSIVE = 4;
-/// Set ONLY on Transparency-pass pipelines (meshlet, indexed, particles); the opaque overflow pipelines and the candidate kernels carry
-/// bits 0-2 only.  shadeSurface's raster-transport edit is keyed on this bit, never on bit 1.
+/// Set ONLY on Transparency-pass pipelines (meshlet, indexed, particles); the candidate and order kernels carry bits 0-2 only.
+/// shadeSurface's raster-transport edit is keyed on this bit, never on bit 1.
 PHOSPHOR_GPU_CONSTANT u32 TRANSPARENCY_FRAGMENT = 8;
 
 // Bits of the reserved function constant DECALS (29; undefined => 0 => no decal code).
