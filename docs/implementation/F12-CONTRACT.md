@@ -17,11 +17,11 @@ analytic ambient/specular environment, primary visible emissive and total HDR
 are independent signals and are never scaled by GI.
 
 DDGI ray payload irradiance integrates secondary REFLECTED radiance: secondary
-Le is removed at the first segment because F11 already samples direct emissive.
+Le is left out at the first segment because F11 already samples direct emissive.
 Emissive energy reaches indirect transport via shadow-tested NEE at secondary
-surfaces and their diffuse bounce. Cache entries retain FULL outgoing radiance
-(Le + reflected) so a future reflection consumer can use their radiometric
-meaning. The GI candidate removes secondary Le before forming its target.
+surfaces and their diffuse bounce. Cache entries hold the same reflected
+radiance: a cell can contain a lamp and the surface next to it, and an entry
+with Le averages the two. Reflections add the emission of the surface they hit.
 Direct environment misses likewise contribute zero to the indirect signal;
 configured sky lights SECONDARY surfaces through a visibility-tested cosine ray.
 The engine's analytic hemisphere is not a physical exported sky; root must
@@ -29,8 +29,8 @@ explicitly choose/configure the same physical sky for a reference experiment.
 
 The secondary material reduction is deliberately diffuse:
 baseColorFactor * half(filtered base RGB) * (1 - clamp(metallicFactor *
-half(filtered MR.b))), Lambertian / pi; same emissive factor and half(filtered
-emissive texel), LOD0, MASK alpha via F9. Normal maps/specular/caustics are
+half(filtered MR.b))), Lambertian / pi, LOD0, MASK alpha via F9. The emission of
+the hit is left out: direct lighting samples it. Normal maps/specular/caustics are
 outside this diffuse GI estimator. The original full material is still exported.
 
 ## Resource and shader ABI
@@ -39,11 +39,12 @@ Shared layouts appended to gpu_types.h:
 
 | Type | Size | Meaning |
 |---|---:|---|
-| GPUProbeGridParams | 176 B | 11 scalar blocks, grid/preset/scene/view/cache epochs |
+| GPUProbeGridParams | 184 B | 11 scalar blocks, grid/preset/scene/view/cache epochs |
 | GPUProbeState | 32 B | bounded WORLD offset, state, generation, active age |
 | GPUProbeRay | 32 B | unit direction, signed distance, reflected linear radiance |
 | GPUProbeTraceExtra | 32 B | sampledLightCount, cacheUpdateCount, cacheCandidateCount, frameSeed, sunAngularRadius+pad |
-| GPURadianceCacheEntry | 44 B | full spatial/normal key, RGB radiance, age/cache epoch |
+| GPURadianceCacheEntry | 40 B | full spatial/normal key, RGB radiance, age/cache epoch |
+| GPURadianceCacheSample | 36 B | point, normal and reflected radiance of a probe ray; a null normal is no sample |
 | GPUGiReservoir | 104 B | secondary area sample, source guides, sum/M/W, view epoch |
 
 All textures and buffers originate in GpuMemory. No shader allocates storage.
@@ -142,8 +143,8 @@ intensity toggles, transforms and structure changes.
 
 ## Bounded radiance cache
 
-Key: floor(WORLD point / cellSize) and oct16 normal bin (the value is emission
-plus Lambert, the same in every outgoing direction), plus the cache epoch,
+Key: floor(WORLD point / cellSize) and oct16 normal bin (the value is
+Lambertian, the same in every outgoing direction), plus the cache epoch,
 which advances on every geometry/light/material change. The shader
 uses cellSize=min(spacing)/4 (0.5m in the baseline); CPU config exposes the same
 value. Compare full keys after hashing. Open addressing examines at most
@@ -151,6 +152,8 @@ probeLimit entries and chooses stale/empty lanes first, otherwise oldest
 entry in that window. Epoch reset physically clears storage so wrap/reused
 generation cannot resurrect old values. Modular ages are valid only while
 maxAge <2^31. RGB is finite/nonnegative, sample count bounded (shader64).
+An entry answers from its eighth sample on. Before that the lookup is a miss,
+because all the pixels of the cell would share the noise of the first samples.
 
 Correctness-first GPU update dispatches ONE lane, at most256 rotating samples
 per frame, bounded probing. This intentionally serial baseline has no speed
@@ -158,10 +161,9 @@ claim and must be included in GI budgets. Graph writer/reader ordering gives
 complete values without RGB atomics, lock publication races or spin loops.
 Performance experiments can parallelize it later, after functional evidence.
 
-Cache values are outgoing radiance at the SECONDARY hit toward the primary
-receiver, never primary radiance added as GI. A miss computes secondary
-Le+shadowed direct Lambertian+DDGI indirect diffuse. A lookup hit subtracts
-current Le before GI shading. Quantized spatial/normal filtering is
+Cache values are radiance reflected at the SECONDARY hit toward the primary
+receiver, never primary radiance added as GI. A miss computes shadowed direct
+Lambertian+DDGI indirect diffuse. Quantized spatial/normal filtering is
 an approximation: nearby materials/thin surfaces can share a key and require
 leak/error validation. DDGI remains selectable even if cache is rejected.
 

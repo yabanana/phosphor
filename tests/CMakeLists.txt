@@ -19,6 +19,7 @@ add_executable(phosphor_tests
     test_cull_math.cpp
     test_ecs_changes.cpp
     test_file_watcher.cpp
+    test_input.cpp
     test_forward_variants.cpp
     test_frame_trace.cpp
     test_gltf_loader.cpp
@@ -104,6 +105,7 @@ add_executable(phosphor_tests
     test_terrain_fixture.cpp
     test_lobe_guide_reference.cpp
     test_lobe_select.cpp
+    test_radiance_cache.cpp
     test_receiver_own_uv.cpp
     test_transmission_math.cpp
     test_subsurface_walk_math.cpp
@@ -113,7 +115,7 @@ add_executable(phosphor_tests
 )
 target_link_libraries(phosphor_tests PRIVATE phosphor_core doctest::doctest)
 # These tests run shader headers on the CPU against a scalar metal_stdlib that no other source may see.
-set_source_files_properties(test_bsdf_energy.cpp test_receiver_own_uv.cpp PROPERTIES
+set_source_files_properties(test_bsdf_energy.cpp test_radiance_cache.cpp test_receiver_own_uv.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/support/msl;${CMAKE_SOURCE_DIR}/shaders"
     COMPILE_OPTIONS -ffp-contract=off)
 # test_pipeline_script.cpp reads the committed shaders/pipelines.mtl4-json.

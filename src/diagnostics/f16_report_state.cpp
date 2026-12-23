@@ -8,19 +8,10 @@ namespace phosphor {
 
 namespace {
 
-// In MemoryCategory order (checked below and by a doctest): the report's JSON keys.
-constexpr std::array<const char*, MEMORY_CATEGORY_COUNT> kMemoryCategoryKeys{
-    "Geometry", "Textures", "Upload", "Transient", "RenderTargets", "Scene", "RayTracing", "Other",
-};
 // The reason of the transparency object: "" (effective), "forward path" or "off" (precedence: the option first).
 const char* transparencyReason(const LaunchOptions& o, bool visibilityPath) {
     return !o.transparency ? "off" : !visibilityPath ? "forward path" : "";
 }
-
-static_assert(MEMORY_CATEGORY_COUNT == 8, "a new MemoryCategory needs a report key in f16_report_state.cpp");
-static_assert(static_cast<u32>(MemoryCategory::Geometry) == 0 && static_cast<u32>(MemoryCategory::RenderTargets) == 4 &&
-                  static_cast<u32>(MemoryCategory::RayTracing) == 6 && static_cast<u32>(MemoryCategory::Other) == 7,
-              "kMemoryCategoryKeys follows the MemoryCategory order");
 
 } // namespace
 
@@ -75,11 +66,6 @@ std::string f16OpaqueBlendWarning(const LaunchOptions& options, bool visibilityP
     if (reason.empty()) return {};
     const char* cause = reason == "off" ? "--transparency off" : "legacy forward path";
     return "blended materials rendered opaque: " + std::to_string(instances) + " instance(s) (" + cause + ")";
-}
-
-const char* f16MemoryCategoryKey(MemoryCategory category) {
-    const u32 index = static_cast<u32>(category);
-    return index < MEMORY_CATEGORY_COUNT ? kMemoryCategoryKeys[index] : "?";
 }
 
 void F16MemorySamples::sample(MemoryCategory category, u64 bytes, u32 count) {

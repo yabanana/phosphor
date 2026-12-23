@@ -79,25 +79,6 @@ static float2 texXfSlotUv(const device GPUMaterialExtRecord *extensions, uint fl
     return uv;
 }
 
-// The tangent frame of a normal-like slot at a secondary site (texXfFrame of texture_transform.h without the constant): T = dP/du,
-// B = -dP/dv; with uv' = M uv the texel axes are T' = inv00 T - inv10 B and B' = -inv01 T + inv11 B (renormalised).
-static void texXfFrameOn(TexXf x, uint slot, thread float3 &T, thread float3 &B) {
-    if (texXfHasOn(x, slot)) {
-        const GPUTextureTransform t = texXfGet(x, slot);
-        const float det = t.m[0] * t.m[3] - t.m[1] * t.m[2];
-        if (fabs(det) > 1e-12f) {
-            const float i00 = t.m[3] / det, i01 = -t.m[1] / det, i10 = -t.m[2] / det, i11 = t.m[0] / det;
-            const float3 T2 = T * i00 - B * i10;
-            const float3 B2 = B * i11 - T * i01;
-            const float tl = length(T2), bl = length(B2);
-            if (tl > 1e-12f && bl > 1e-12f) {
-                T = T2 / tl;
-                B = B2 / bl;
-            }
-        }
-    }
-}
-
 // A slot's uv AND derivatives through the material's block, guarded by the material's flag (the values are untouched without one).  The layer
 // stack's mask / height and every layer's own textures use this: a layer's slots go through the block of ITS sub-material.
 static void texXfSlotUvDd(const device GPUMaterialExtRecord *extensions, uint flags, uint index, uint slot, thread float2 &uv, thread float2 &dx,
@@ -106,8 +87,10 @@ static void texXfSlotUvDd(const device GPUMaterialExtRecord *extensions, uint fl
         texXfUvOn(texXfForLayerOn(extensions, flags, index), slot, uv, dx, dy);
 }
 
-// A tangent-space vector read through a transformed direction slot, expressed in the mesh's tangent frame: the texel axes are
-// T' = inv00 T - inv10 B and B' = -inv01 T + inv11 B (texXfFrameOn), so (a, b) -> a T' + b B' in the (T, B) basis.  Unchanged without a transform.
+// A tangent-space vector read through a transformed normal-like slot, expressed in the mesh's tangent frame.  T = dP/du and B = -dP/dv (glTF:
+// bitangent towards decreasing V); with uv' = M uv the texel axes are T' = inv00 T - inv10 B and B' = -inv01 T + inv11 B, renormalised because a
+// scale or shear changes their length and not their direction, and (a, b) -> a T' + b B'.  Unchanged without a transform or with a singular M.
+// The only form of this rule: a turned frame T', B' gives other roundings, and a one-layer stack would differ from its single material.
 static float3 texXfRotateOn(TexXf x, uint slot, float3 tn) {
     if (texXfHasOn(x, slot)) {
         const GPUTextureTransform t = texXfGet(x, slot);
