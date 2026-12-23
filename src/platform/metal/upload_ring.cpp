@@ -35,7 +35,7 @@ UploadRing::Slice UploadRing::sliceAt(MTL::Buffer* buffer, u64 offset) const {
     return {static_cast<u8*>(buffer->contents()) + offset, buffer->gpuAddress() + offset, buffer, offset};
 }
 
-void UploadRing::beginFrame(u64 frameIndex) {
+void UploadRing::beginFrame() {
     if (growTo_ > 0) {
         // Frames in flight may still read the old buffer: release it deferred
         // and start the new, larger ring empty.
@@ -47,7 +47,7 @@ void UploadRing::beginFrame(u64 frameIndex) {
         ring_.resize(growTo_);
         growTo_ = 0;
     }
-    ring_.beginFrame(frameIndex);
+    ring_.beginFrame();
 }
 
 void UploadRing::endFrame() {

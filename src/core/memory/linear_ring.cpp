@@ -5,12 +5,11 @@
 namespace phosphor {
 
 LinearRing::LinearRing(u64 capacity, u32 framesInFlight)
-    : capacity_(capacity), framesInFlight_(std::max(framesInFlight, 1u)),
-      frameEnds_(framesInFlight_, 0) {}
+    : capacity_(capacity), ends_(size_t{framesInFlight} + 1, 0) {}
 
 void LinearRing::reset() {
-    head_ = tail_ = frameStart_ = 0;
-    std::fill(frameEnds_.begin(), frameEnds_.end(), 0);
+    head_ = 0;
+    std::fill(ends_.begin(), ends_.end(), 0);
 }
 
 void LinearRing::resize(u64 capacity) {
@@ -18,13 +17,8 @@ void LinearRing::resize(u64 capacity) {
     reset();
 }
 
-void LinearRing::beginFrame(u64 frameIndex) {
-    currentFrame_ = frameIndex;
-    const size_t slot = static_cast<size_t>(frameIndex % framesInFlight_);
-    // The previous user of this slot has completed: everything it (and any
-    // earlier frame) allocated is free again.
-    tail_ = std::max(tail_, frameEnds_[slot]);
-    frameStart_ = head_;
+void LinearRing::beginFrame() {
+    current_ = (current_ + 1) % ends_.size();
 }
 
 std::optional<u64> LinearRing::allocate(u64 size, u64 alignment) {
@@ -42,7 +36,7 @@ std::optional<u64> LinearRing::allocate(u64 size, u64 alignment) {
         offset = 0;
     }
     const u64 pos = lapStart + offset;
-    if (pos + size - tail_ > capacity_) {
+    if (pos + size - tail() > capacity_) {
         ++overflows_;
         return std::nullopt;
     }
@@ -51,16 +45,15 @@ std::optional<u64> LinearRing::allocate(u64 size, u64 alignment) {
 }
 
 void LinearRing::endFrame() {
-    const size_t slot = static_cast<size_t>(currentFrame_ % framesInFlight_);
-    frameEnds_[slot] = head_;
-    peakFrameBytes_ = std::max(peakFrameBytes_, head_ - frameStart_);
+    ends_[current_] = head_;
+    peakFrameBytes_ = std::max(peakFrameBytes_, head_ - endOf(1));
 }
 
 LinearRing::Stats LinearRing::stats() const {
     Stats s;
     s.capacity       = capacity_;
-    s.inFlightBytes  = head_ - tail_;
-    s.frameBytes     = head_ - frameStart_;
+    s.inFlightBytes  = head_ - tail();
+    s.frameBytes     = head_ - endOf(1);
     s.peakFrameBytes = std::max(peakFrameBytes_, s.frameBytes);
     s.overflows      = overflows_;
     return s;

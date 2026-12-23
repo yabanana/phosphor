@@ -310,7 +310,7 @@ bool MetalContext::beginFrame(Frame& frame) {
                      static_cast<unsigned long long>(index), static_cast<unsigned long long>(missingDrawables_));
         return false;
     }
-    frameUploads_->beginFrame(index);
+    frameUploads_->beginFrame();
 
     refreshCommandBuffer(commandBuffers_[slot], commandBufferGenerations_[slot]);
     allocators_[slot]->reset();

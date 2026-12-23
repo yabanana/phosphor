@@ -11,7 +11,7 @@ using namespace phosphor;
 
 TEST_CASE("linear ring: bump allocation with alignment") {
     LinearRing r(1000, 3);
-    r.beginFrame(0);
+    r.beginFrame();
     CHECK(r.allocate(10, 1) == 0u);
     CHECK(r.allocate(10, 256) == 256u);
     CHECK(r.allocate(1, 4) == 268u);
@@ -22,14 +22,14 @@ TEST_CASE("linear ring: bump allocation with alignment") {
 
 TEST_CASE("linear ring: frames in flight are protected until their slot comes back") {
     LinearRing r(300, 2);
-    r.beginFrame(0);
+    r.beginFrame();
     REQUIRE(r.allocate(100, 1));
     r.endFrame();
-    r.beginFrame(1);
+    r.beginFrame();
     REQUIRE(r.allocate(100, 1));
     r.endFrame();
     // Frame 2 reuses slot 0: frame 0 is done, frame 1 still in flight.
-    r.beginFrame(2);
+    r.beginFrame();
     CHECK(r.stats().inFlightBytes == 100u);
     CHECK(r.allocate(100, 1) == 200u);
     // Next allocation would overwrite frame 1: wraps to 0 (frame 0's bytes), fits.
@@ -41,10 +41,10 @@ TEST_CASE("linear ring: frames in flight are protected until their slot comes ba
 
 TEST_CASE("linear ring: allocations never straddle the end and stay aligned") {
     LinearRing r(1000, 1);
-    r.beginFrame(0);
+    r.beginFrame();
     REQUIRE(r.allocate(900, 1));
     r.endFrame();
-    r.beginFrame(1); // single frame in flight: previous frame recycled
+    r.beginFrame(); // single frame in flight: previous frame recycled
     // 100 bytes left at the end: a 200-byte request goes to the next lap.
     CHECK(r.allocate(200, 64) == 0u);
     CHECK(r.allocate(10, 256) == 256u);
@@ -53,7 +53,7 @@ TEST_CASE("linear ring: allocations never straddle the end and stay aligned") {
 
 TEST_CASE("linear ring: rejects impossible requests") {
     LinearRing r(128, 2);
-    r.beginFrame(0);
+    r.beginFrame();
     CHECK_FALSE(r.allocate(0, 1));
     CHECK_FALSE(r.allocate(129, 1));
     CHECK_FALSE(r.allocate(8, 3));
@@ -62,11 +62,11 @@ TEST_CASE("linear ring: rejects impossible requests") {
 
 TEST_CASE("linear ring: bytes taken between two frames belong to the next one") {
     LinearRing r(100, 1);
-    r.beginFrame(0);
+    r.beginFrame();
     REQUIRE(r.allocate(40, 1) == 0u);
     r.endFrame();
     REQUIRE(r.allocate(30, 1) == 40u);
-    r.beginFrame(1); // recycles the 40 bytes of frame 0, not the 30 taken after it
+    r.beginFrame(); // recycles the 40 bytes of frame 0, not the 30 taken after it
     CHECK(r.stats().inFlightBytes == 30u);
     CHECK(r.allocate(40, 1) == 0u);
     CHECK_FALSE(r.allocate(1, 1).has_value());
@@ -88,7 +88,7 @@ TEST_CASE("linear ring: randomized frames never overlap live data") {
     u32 refused = 0;
 
     for (u64 f = 0; f < 5000; ++f) {
-        r.beginFrame(f);
+        r.beginFrame();
         if (frames.size() == inFlight) frames.pop_front();
         Frame current;
         u64 held = 0;
@@ -130,11 +130,11 @@ TEST_CASE("linear ring: randomized frames never overlap live data") {
 
 TEST_CASE("linear ring: resize resets") {
     LinearRing r(100, 2);
-    r.beginFrame(0);
+    r.beginFrame();
     REQUIRE(r.allocate(80, 1));
     r.endFrame();
     r.resize(1000);
-    r.beginFrame(1);
+    r.beginFrame();
     CHECK(r.stats().inFlightBytes == 0u);
     CHECK(r.allocate(900, 1) == 0u);
 }
