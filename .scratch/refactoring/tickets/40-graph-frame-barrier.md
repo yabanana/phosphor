@@ -30,7 +30,7 @@
  ],
  "gates": [
   {"id":"RF40-1","level":"L2","metric":"wrong repetitions of each barrier_spike case frame_to_compute, frame_to_vertex, frame_to_fragment and frame_to_mesh, variant q_all_all_both; producer in the previous commit; consumer once in the next encoder of the same commit and once in the next commit","threshold":"0 of 20 in each case","control":"variant none of each case reports at least 1 wrong repetition of 20"},
-  {"id":"RF40-2","level":"L2","metric":"API validation messages on the case list of ticket 07, plus these runs: --resize-every 20; --debug-async-compute; the mesh path with --debug-meshlets 1; --debug-split-encoding --gpu-driven off; --upscaler temporal --metalfx-mode isolated; --graph-scenario 0 to 3 with --graph-opt greedy","threshold":"0","control":"barrier_spike legality render_e_vertex_dispatch aborts with a validation message"},
+  {"id":"RF40-2","level":"L2","metric":"API validation messages on the case list of ticket 07, plus these runs: --resize-every 20; --debug-async-compute; the mesh path with --debug-meshlets 1; --debug-split-encoding --gpu-driven off; --upscaler temporal --metalfx-mode isolated; --tile-resolve --meshlet-cull frustum; --graph-scenario 0 to 3 with --graph-opt greedy","threshold":"0","control":"barrier_spike legality render_e_vertex_dispatch aborts with a validation message"},
   {"id":"RF40-3","level":"L2","metric":"image files that differ from the parent revision: the case list of ticket 07 and the runs of RF40-2, same mode and build type","threshold":"0","control":"the same comparison on a copy with one changed byte exits 1; a scratch build whose encodeBarriers skips the firstOnQueue block changes at least one image. If none changes, record that these images do not detect a missing frame barrier"},
   {"id":"RF40-4","level":"L3","metric":"GPU frame span p50 at saturated clocks, parent and change interleaved, on the simple forward bench and the Sponza preset","threshold":"open:noise band measured on the parent in the first quiet window","control":"--debug-gpu-cost adds a known cost that the comparison must report"}
  ],
@@ -68,10 +68,11 @@ Snapshot 81d38a9ce6b9.
 - An access waits for an earlier one in one scope: Encoder inside one compute encoder, Queue otherwise. The after-stages of a queue barrier cover "prior command encoders, and not for the current encoder" (`MTL4CommandEncoder.h`), so a queue barrier that names the accesses of its own encoder orders nothing for them.
 - The executor encodes the barriers of a render encoder where it opens (`metal_graph_executor.cpp`, `encodeBarriers` with `group.firstPosition`). A planned barrier inside one is an error.
 - The first encoder of a queue must record work: the driver drops an empty encoder, and whether its barriers then still hold was not measured.
-- Recorded in `bench/barrier_spike/README.md`: validation accepts a queue barrier with all stages on both sides in render and compute encoders. Every data case there uses one command buffer and puts the barrier in the consumer encoder. Not recorded: an earlier commit as producer, a later encoder or commit as consumer, Object and Mesh. Step 1 measures them. `StageExternal` (`render_graph.h:44`) names every stage except Tile, whose writes complete at Fragment (`barrier_plan.h`).
+- Recorded in `bench/barrier_spike/README.md`: validation accepts a queue barrier with all stages on both sides in render and compute encoders. Every data case there uses one command buffer and puts the barrier in the consumer encoder. Not recorded: an earlier commit as producer, a later encoder or commit as consumer, Object and Mesh. Step 1 measures them, with `MTL::StageAll` on both sides, and the executor encodes that same barrier.
+- Naming Tile protects nothing (README). That the writes of a tile kernel complete at Fragment (`barrier_plan.h`) is an assumption, not a measurement. "On-tile material resolve" writes its outputs only at Tile: the `--tile-resolve` runs of RF40-2 and RF40-3 cover it.
 
 ## Solution
-1. One pure function in `barrier_plan.h`: `bool firstOnQueue(const CompiledGraph&, u32 position)`, true when the position opens its encoder and no earlier encoder uses the same queue. No new field. `encodeBarriers` emits at such a position, before its early return for positions without planned barriers, one queue barrier with `StageExternal` on both sides and visibility Device | ResourceAlias. Its four callers (raster group, split group, External boundary, compute position) need no change.
+1. One pure function in `barrier_plan.h`: `bool firstOnQueue(const CompiledGraph&, u32 position)`, true when the position opens its encoder and no earlier encoder uses the same queue. No new field. `encodeBarriers` emits at such a position, before its early return for positions without planned barriers, one queue barrier with `MTL::StageAll` on both sides and visibility Device | ResourceAlias. Its four callers (raster group, split group, External boundary, compute position) need no change.
 2. The first use of a transient waits only for earlier occupants of its bytes in the same frame: the loop skips the resource itself and the positions from its first use on, and adds nothing when no stage remains. Each earlier access goes to the scope that can order it, by the rule of the dependencies. Minimal leaves out an access that a planned barrier orders before another one of the list. The list of all accesses and the `crossQueue` flag disappear: async memory is never shared. The per-import block disappears for both policies.
 3. `ordered` returns false for two accesses of one render group. Equal stages still merge, so only a pair with different stages widens a barrier.
 4. `planAliasing` widens a candidate lifetime to the first and last position of its render groups, next to the rule for the second queue. `canJoin` refuses a write to a resource the group already wrote outside an attachment, and a non-attachment write to a resource the group wrote.
@@ -99,6 +100,8 @@ Rejected: option A of D03 (add the missing readers): the swapped pairs and the g
 | Same domain, queue barriers erased, frame barrier kept by the oracle (control) | 1273 | 1113, predicted by a model that reproduces 1672, 1273 and 304 |
 | Violating random graphs of 4000 under Minimal | 5 | 0 |
 
+These controls count the per-frame imports. The test no longer enumerates them: no code on the path of `compile()` reads `ImportPerFrame`, so their graphs repeat the persistent ones. It compiles 943 graphs of 3 passes and 8447 of 4, and its controls read 174 and 633. The persistent graphs alone give 729, 6561, 130 and 480, exactly the differences.
+
 A scratch build of this design on the real portable sources reached these targets; it stored the position in a field instead of computing it. With one scope per access the planner's own part of the 8899 queue barriers falls from 4922 to 4399, to 4275 under Minimal with `Coloring`; the violations stay at 0. Compare code size with `./phosphor quality diff --base`.
 
 ## Steps
@@ -115,8 +118,8 @@ A scratch build of this design on the real portable sources reached these target
 ### Step 3 — Emit the frame barrier
 - **Do:** point 1. The oracle orders two frames only where `firstOnQueue` reports a position, with the barrier that the executor puts there. With a rule of its own it ordered the frames whatever the function answered, and no case between frames could fail (commit 992abddd). It counts a barrier of a render encoder only where that encoder opens. `rf.40.first_on_queue` checks the positions themselves.
 - **Red:** `rf.40.first_on_queue`, on a graph whose second queue starts after position 0, with the function returning false.
-- **Green:** `rf.05.exhaustive` and `rf.05.witnesses` report no violation. `rf.05.oracle_controls`: 1672 compiled, 0 violating, 304 without encoder barriers, 1113 without queue barriers. The old barriers are still there, so this step only adds order.
-- **Stop if:** a violation remains, or a control differs from 304 or 1113: explain the difference before writing a new number.
+- **Green:** `rf.05.exhaustive` and `rf.05.witnesses` report no violation. `rf.05.oracle_controls`: 943 compiled, 0 violating, 174 without encoder barriers, 633 without queue barriers. The old barriers are still there, so this step only adds order.
+- **Stop if:** a violation remains, or a control differs from 174 or 633: explain the difference before writing a new number.
 ### Step 4 — Remove the rules the frame barrier replaces
 - **Do:** point 2. Correct the comments that describe the old rule: `barrier_plan.h` (header text and `buildBarrierPlan`), `ImportPerFrame` and `BarrierPolicy` in `render_graph.h`, `denoise_passes.cpp`. Run the 3-pass enumeration also with Minimal and `Coloring`. Update the nine expectations below.
 - **Red:** with the block deleted and the oracle without its frame barrier, `rf.05.exhaustive` fails.
@@ -126,9 +129,9 @@ A scratch build of this design on the real portable sources reached these target
 | Test case | New expectation |
 |---|---|
 | aliased first use gets an aliasing barrier with the union of stages | position 2 waits for Dispatch only; nothing at position 0 |
-| non-aliased transient first use still gets a queue barrier | no barrier at position 0; only the dependency at position 1 remains; rename the case |
+| non-aliased transient first use still gets a queue barrier | deleted: the aliased first use case also checks that nothing waits at position 0 |
 | aliasing inside a compute encoder adds an encoder-scope barrier first | only the encoder barrier remains; rename the case |
-| a persistent import written every frame waits for the previous frame | one barrier, at position 1; rename the case |
+| a persistent import written every frame waits for the previous frame | deleted: the readback of the engine frame is a persistent import with one barrier |
 | render graph: full compile of the engine frame | after Fragment, resources {0} |
 | F16 20b L2 (`test_blend_clip.cpp`, "previous frame's copy before this frame's read") | the queue barrier for the previous copy is gone |
 | barriers minimal: compute to raster alias … | no barrier at position 0; one narrowed barrier, not two |
@@ -136,14 +139,14 @@ A scratch build of this design on the real portable sources reached these target
 | barriers minimal: memory shared with another queue … | deleted |
 
 ## Verification
-- Regression: the ticket 05 oracle with zero violations, its witnesses, both negative controls with their new numbers. `rf.05.exhaustive` contains the graphs of W1 (one texture, 4 passes) and W2 (swapped pair, 3 passes), so `rf.05.witnesses` starts at W3. Run `../proofs/L04-hazard-enumeration.cpp` once for the second queue, with the frame barrier added to its model.
+- Regression: the ticket 05 oracle with zero violations, its witnesses, both negative controls with their new numbers. `rf.05.exhaustive` contains the graphs of W1 (one texture, 4 passes), W2 and W7 (swapped pair, 3 passes). `rf.05.witnesses` holds W3 to W6 and other graphs that the enumeration does not contain. Run `../proofs/L04-hazard-enumeration.cpp` once for the second queue, with the frame barrier added to its model.
 - "random graphs, stages are a subset of conservative" keeps its check that at least one barrier is narrowed.
 - Formal: complete enumeration of the small domains. Assumptions: SDK meaning of the barrier (Step 1) and real work in every declared stage.
 - CPU: full suite, `metal_syntax_check`. Device, coordinator only: RF40-1 to RF40-4, plus `--debug-graph-transients`.
 
 ## Done when
 1. `ctest --test-dir build/linux` and `cmake --build build/linux --target metal_syntax_check` exit 0 (writer).
-2. The violation counts of ticket 05 are zero and its controls read 304 and 1113. RF40-1, RF40-2 and RF40-3 pass; RF40-4 is recorded against the noise band. If a preset regresses beyond it, the result goes to the owner before the merge.
+2. The violation counts of ticket 05 are zero and its controls read 174 and 633. RF40-1, RF40-2 and RF40-3 pass; RF40-4 is recorded against the noise band. If a preset regresses beyond it, the result goes to the owner before the merge.
 3. New base recorded: sha of the parent, list of the changed captures (graph dumps and the `barriers` counter; no image). In each dump only barrier lines differ, and outside ReSTIR the label of `DI surfaces` (`[imported]` instead of `[imported, per-frame]`).
 4. `CLAUDE.md`, architecture rules: the sentence that a written import "is treated as persistent and its first access waits for the previous frame" is replaced by the frame barrier rule (coordinator, at merge).
 

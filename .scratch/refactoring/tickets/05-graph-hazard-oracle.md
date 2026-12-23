@@ -130,6 +130,8 @@ Violating graphs / compiled graphs, three frames, engine policy:
 
 Target: the same counts, exactly. Times measured without sanitizers.
 
+Since ticket 40 the first two domains leave out the per-frame import, whose graphs repeat the persistent ones: 943 and 8447 compiled graphs, 0 violating.
+
 ## Steps
 ### Step 1 — Oracle and its controls
 - **Do:** write `findHazards` and `rf.05.oracle_controls`: enumerate 3 passes and 1 texture, then again after erasing every queue barrier, then after erasing every encoder barrier from the compiled result. Enumeration domain: each pass is compute or raster; the texture is transient, persistent or per-frame; each pass does nothing, reads at one stage, writes, or reads and writes; a raster write is a colour attachment, and a raster pass without one clears a private dummy.
