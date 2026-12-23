@@ -351,8 +351,8 @@ struct ParticlePasses::Impl {
         scratchRef = graph.importBuffer("Particle scratch", {scratch->length()}, ImportOutput);
         stateRef = graph.importBuffer("Particle state", {state->length()}, ImportContentsDefined | ImportOutput);
         countersRef = graph.importBuffer("Particle counters", {counters[0]->length()}, ImportPerFrame | ImportOutput);
-        // F16 ticket 33b: with --particle-sort off "Particle step" writes "Particle draw arguments" after the persistent identity list (its
-        // first access waits for the previous frame, barrier_plan.h); with --particle-sort on "Particle order" writes them.
+        // F16 ticket 33b: with --particle-sort off "Particle step" writes "Particle draw arguments" after the persistent identity list; with
+        // --particle-sort on "Particle order" writes them.
         const BufferRef identityLists =
             orderMode == ParticleOrderMode::Identity
                 ? graph.importBuffer("Particle order lists", {orderLists->length()}, ImportContentsDefined | ImportOutput)
@@ -380,7 +380,6 @@ struct ParticlePasses::Impl {
             },
             [this](PassContext& ctx) { encode(ctx); });
         if (orderMode == ParticleOrderMode::Sorted) {
-            // Ticket 32: persistent, written by the graph (its first access waits for the previous frame, barrier_plan.h).
             const rg::BufferRef lists = graph.importBuffer("Particle order lists", {orderLists->length()}, ImportContentsDefined | ImportOutput);
             orderRef = declareParticleOrderPass(graph, currentRef, stateRef, lists, [this](PassContext& ctx) { encodeOrder(ctx); });
         }

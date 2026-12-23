@@ -571,8 +571,8 @@ struct ShadowPasses::Impl {
                 t->setAddress(slot.staticParams[cascade],18);t->setAddress(slot.expectedAddress[cascade],20);t->setAddress(views[frame.view].cacheTiles[cascade]->gpuAddress(),21);
                 texture(t,ctx,currentStaticRefs[cascade],0);texture(t,ctx,cacheRefs[cascade],1);
                 lighting::dispatch(static_cast<MTL4::ComputeCommandEncoder*>(ctx.encoder()),pipelines,cachePublish,t,settings.mapResolution,settings.mapResolution);
-                // CPU publication names scheduled writes. Persistent graph imports
-                // order their completion before the next frame can read/rewrite.
+                // CPU publication names scheduled writes. The frame barrier
+                // orders their completion before the next frame can read/rewrite.
                 auto& view=views[frame.view];
                 for(u32 tile=0;tile<64;++tile)if((view.updateMask[cascade]&(u64(1)<<tile)) && !(params.corruption==SHADOW_CORRUPT_CACHE && tile==0)) {
                     view.published[cascade][tile]=view.desired[cascade][tile];view.valid[cascade][tile]=true;

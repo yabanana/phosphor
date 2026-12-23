@@ -218,75 +218,28 @@ void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const B
         const bool inCompute = enc != kNone && enc < compiled.encoders.size() &&
                                compiled.encoders[enc].type == PassType::Compute;
 
-        std::vector<Rec> all, earlier; // whole frame / other occupants before the first use
-        bool crossQueue = firstPass.queue != Queue::Graphics;
+        std::vector<Rec> earlier; // the accesses of the earlier occupants of its bytes
         for (const Placement& q : compiled.aliasing.placements) {
-            if (q.offset >= p.offset + p.size || p.offset >= q.offset + q.size) continue;
-            if (q.resource != p.resource && q.resource < compiled.lifetimes.size() &&
-                compiled.lifetimes[q.resource].overlaps(life)) {
-                crossQueue = true; // alive at the same time (async): ordered by events, stay wide
-            }
-            for (u32 pos = 0; pos < count; ++pos) {
+            if (q.resource == p.resource || q.offset >= p.offset + p.size || p.offset >= q.offset + q.size) continue;
+            for (u32 pos = 0; pos < firstPos; ++pos) {
                 const PassNode& other = passes[compiled.order[pos]];
                 if (!touches(other, q.resource)) continue;
                 const Stages s = stagesOf(other, q.resource, true, true);
                 afterQueue |= s;
-                if (other.queue != Queue::Graphics) crossQueue = true;
-                if (minimal) {
-                    all.push_back(makeRec(pos, q.resource));
-                    if (q.resource != p.resource && pos < firstPos) earlier.push_back(all.back());
-                }
-                if (inCompute && q.resource != p.resource && pos < firstPos && encoderOf(pos) == enc) {
+                if (minimal) earlier.push_back(makeRec(pos, q.resource));
+                if (inCompute && encoderOf(pos) == enc) {
                     afterEncoder |= s;
                     encoderBarrier = true;
                 }
             }
         }
-        if (minimal && !crossQueue) {
-            // Previous frame: the maximal accesses of the whole frame; this
-            // frame: the maximal ones among the occupants that died before.
-            afterQueue = maximalStages(all) | maximalStages(earlier);
-        } else {
-            legaliseAfter(afterQueue, rules);
-        }
+        if (afterQueue == StageNone) continue; // nothing of this frame used these bytes before
+        if (minimal) afterQueue = maximalStages(earlier);
+        else legaliseAfter(afterQueue, rules);
 
         if (isRasterAt(firstPos)) legalise(before, rules);
         out.add(queuePosition(firstPos), BarrierScope::Queue, p.aliased, afterQueue, before, p.resource);
         if (encoderBarrier) out.add(firstPos, BarrierScope::Encoder, p.aliased, afterEncoder, before, p.resource);
-    }
-
-    // --- Persistent imports: previous frame's accesses ------------------------
-    // Same memory every frame: the first access waits for what the previous
-    // frame did with it (the other queue's accesses are ordered by events).
-    const auto& resources = graph.resources();
-    for (u32 r = 0; r < resources.size(); ++r) {
-        const ResourceNode& node = resources[r];
-        if (!node.imported || (node.importFlags & ImportPerFrame)) continue;
-        if (r >= compiled.lifetimes.size() || !compiled.lifetimes[r].used()) continue;
-        const Lifetime& life = compiled.lifetimes[r];
-        if (life.first >= count) continue;
-
-        bool   written = false;
-        Stages after   = StageNone;
-        std::vector<Rec> recs;
-        bool crossQueue = false;
-        for (u32 pos = life.first; pos <= life.last && pos < count; ++pos) {
-            const PassNode& other = passes[compiled.order[pos]];
-            if (!touches(other, r)) continue;
-            after |= stagesOf(other, r, true, true);
-            if (other.queue != Queue::Graphics) crossQueue = true;
-            if (minimal) recs.push_back(makeRec(pos, r));
-            written |= std::any_of(other.writes.begin(), other.writes.end(),
-                                   [&](const Access& a) { return a.resource == r; });
-        }
-        if (!written) continue; // read-only in the graph: no hazard between frames
-
-        const u32 firstPos = life.first;
-        Stages before = stagesOf(passes[compiled.order[firstPos]], r, true, true);
-        if (isRasterAt(firstPos)) legalise(before, rules);
-        if (minimal && !crossQueue) after = maximalStages(recs);
-        else legaliseAfter(after, rules);
-        out.add(queuePosition(firstPos), BarrierScope::Queue, false, after, before, r);
     }
 
     // --- Output ---------------------------------------------------------------

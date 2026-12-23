@@ -344,20 +344,15 @@ TEST_CASE("barriers: aliased first use gets an aliasing barrier with the union o
     const Barrier& b = pb->barriers[0];
     CHECK(b.scope == BarrierScope::Queue);
     CHECK(b.aliasing);
-    CHECK(b.afterStages == (StageDispatch | StageFragment));
+    CHECK(b.afterStages == StageDispatch);
     CHECK(b.beforeStages == StageFragment);
     CHECK(b.resources == std::vector<u32>{2});
 
-    // Position 0: t1's own first use, not aliased.
-    const PassBarriers* p0 = at(c, 0);
-    REQUIRE(p0);
-    REQUIRE(p0->barriers.size() == 1);
-    CHECK_FALSE(p0->barriers[0].aliasing);
-    CHECK(p0->barriers[0].scope == BarrierScope::Queue);
-    CHECK(p0->barriers[0].beforeStages == StageDispatch);
+    // Nothing held t1's bytes before it in the frame.
+    CHECK_FALSE(at(c, 0));
 }
 
-TEST_CASE("barriers: non-aliased transient first use still gets a queue barrier") {
+TEST_CASE("barriers: a first use of bytes nothing held gets no barrier") {
     RenderGraph g;
     TextureRef tex;
     g.addPass("draw", PassType::Raster, [&](PassBuilder& b) {
@@ -372,18 +367,10 @@ TEST_CASE("barriers: non-aliased transient first use still gets a queue barrier"
     assignEncoders(g, c, {{PassType::Raster, 0, 0}, {PassType::Compute, 1, 1}});
     c.aliasing.placements = {{0, 4096, 1024, false}};
     buildBarrierPlan(g, c, defaultBarrierRules());
-    const PassBarriers* pb = at(c, 0);
-    REQUIRE(pb);
-    REQUIRE(pb->barriers.size() == 1);
-    const Barrier& b = pb->barriers[0];
-    CHECK(b.scope == BarrierScope::Queue);
-    CHECK_FALSE(b.aliasing);
-    CHECK(b.afterStages == (StageFragment | StageDispatch)); // previous frame's use of the same memory
-    CHECK(b.beforeStages == StageFragment);
-    CHECK(b.resources == std::vector<u32>{0});
-    // Plus the dependency barrier at position 1.
+    CHECK_FALSE(at(c, 0));
+    // Only the dependency barrier at position 1.
     REQUIRE(at(c, 1));
-    CHECK(c.barriers.size() == 2);
+    CHECK(c.barriers.size() == 1);
 }
 
 TEST_CASE("barriers: aliasing inside a compute encoder adds an encoder-scope barrier first") {
@@ -416,7 +403,7 @@ TEST_CASE("barriers: aliasing inside a compute encoder adds an encoder-scope bar
     CHECK(pb->barriers[0].beforeStages == StageBlit);
     CHECK(pb->barriers[1].scope == BarrierScope::Queue);
     CHECK(pb->barriers[1].aliasing);
-    CHECK(pb->barriers[1].afterStages == (StageDispatch | StageBlit));
+    CHECK(pb->barriers[1].afterStages == StageDispatch);
     CHECK(c.barriers.front().position <= c.barriers.back().position);
 }
 
@@ -634,9 +621,7 @@ TEST_CASE("barriers: splitEncodersAtQueueSyncs cuts before waits and after signa
     CHECK(c.encoderOfPosition == std::vector<u32>{0, 0, 1, 2, 2});
 }
 
-TEST_CASE("barriers: a persistent import written every frame waits for the previous frame") {
-    // update: compute writes the persistent buffer; draw reads it in vertex.
-    // Frame N+1's update must wait for frame N's draw (WAR) and update (WAW).
+TEST_CASE("barriers: a persistent import gets only the barriers of its dependencies") {
     RenderGraph g;
     BufferRef persistent = g.importBuffer("persistent", bufDesc(), ImportContentsDefined | ImportOutput);
     TextureRef target = g.importTexture("target", colorDesc(), ImportOutput | ImportPerFrame);
@@ -649,18 +634,10 @@ TEST_CASE("barriers: a persistent import written every frame waits for the previ
         b.writeColor(target, 0, LoadIntent::Clear);
     }, {});
     const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}, {PassType::Raster, 1, 1}});
-    REQUIRE(c.barriers.size() == 2);
-    // Position 0: previous frame's accesses (dispatch write, vertex read).
-    CHECK(c.barriers[0].position == 0);
-    REQUIRE(c.barriers[0].barriers.size() == 1);
-    CHECK(c.barriers[0].barriers[0].scope == BarrierScope::Queue);
-    CHECK(c.barriers[0].barriers[0].afterStages == (StageDispatch | StageVertex));
-    CHECK(c.barriers[0].barriers[0].beforeStages == StageDispatch);
-    CHECK(c.barriers[0].barriers[0].resources == std::vector<u32>{0});
-    // Position 1: the ordinary RAW dependency.
-    CHECK(c.barriers[1].position == 1);
-    CHECK(c.barriers[1].barriers[0].afterStages == StageDispatch);
-    CHECK(c.barriers[1].barriers[0].beforeStages == StageVertex);
+    REQUIRE(c.barriers.size() == 1);
+    CHECK(c.barriers[0].position == 1);
+    CHECK(c.barriers[0].barriers[0].afterStages == StageDispatch);
+    CHECK(c.barriers[0].barriers[0].beforeStages == StageVertex);
 }
 
 TEST_CASE("barriers: per-frame and read-only imports need no barrier between frames") {
@@ -771,11 +748,8 @@ TEST_CASE("barriers minimal: compute to raster alias waits only for the ordered-
     CHECK(m->afterStages == StageFragment);
     CHECK(m->beforeStages == c->beforeStages);
     CHECK(m->resources == c->resources);
-    // t1's own first use: the previous frame's maximal access is B's read.
-    const Barrier* m0 = findBarrier(r.minimal, 0, BarrierScope::Queue, false);
-    REQUIRE(m0);
-    CHECK(m0->afterStages == StageFragment);
-    CHECK(compareBarriers(r.conservative, r.minimal) >= 2);
+    CHECK_FALSE(findBarrier(r.minimal, 0, BarrierScope::Queue, false));
+    CHECK(compareBarriers(r.conservative, r.minimal) == 1);
 }
 
 TEST_CASE("barriers minimal: unordered accesses of the same memory stay wide") {
@@ -811,55 +785,6 @@ TEST_CASE("barriers minimal: unordered accesses of the same memory stay wide") {
     REQUIRE(c);
     CHECK(m->afterStages == (StageFragment | StageDispatch));
     CHECK(m->afterStages == c->afterStages);
-}
-
-TEST_CASE("barriers minimal: persistent import waits for the maximal accesses of the previous frame") {
-    RenderGraph g;
-    BufferRef persistent = g.importBuffer("persistent", bufDesc(), ImportContentsDefined | ImportOutput);
-    TextureRef target = g.importTexture("target", colorDesc(), ImportOutput | ImportPerFrame);
-    g.addPass("update", PassType::Compute, [&](PassBuilder& b) {
-        b.read(persistent, Usage::ShaderRead, StageDispatch);
-        persistent = b.write(persistent, Usage::ShaderWrite, StageDispatch);
-    }, {});
-    g.addPass("draw", PassType::Raster, [&](PassBuilder& b) {
-        b.read(persistent, Usage::ShaderRead, StageVertex);
-        b.writeColor(target, 0, LoadIntent::Clear);
-    }, {});
-    const Pair r = planBoth(g, {{PassType::Compute, 0, 0}, {PassType::Raster, 1, 1}}, {});
-    const Barrier* c = findBarrier(r.conservative, 0, BarrierScope::Queue, false);
-    const Barrier* m = findBarrier(r.minimal, 0, BarrierScope::Queue, false);
-    REQUIRE(c);
-    REQUIRE(m);
-    CHECK(c->afterStages == (StageDispatch | StageVertex));
-    CHECK(m->afterStages == StageVertex);
-    // The dependency barrier is untouched.
-    const Barrier* d = findBarrier(r.minimal, 1, BarrierScope::Queue, false);
-    REQUIRE(d);
-    CHECK(d->afterStages == StageDispatch);
-    CHECK(d->beforeStages == StageVertex);
-    CHECK(compareBarriers(r.conservative, r.minimal) == 1);
-}
-
-TEST_CASE("barriers minimal: memory shared with another queue keeps the conservative stages") {
-    RenderGraph g;
-    BufferRef t1;
-    TextureRef t2;
-    BufferRef out = g.importBuffer("out", bufDesc(), ImportOutput | ImportPerFrame);
-    g.addPass("A", PassType::Compute, [&](PassBuilder& b) {
-        t1 = b.write(b.createBuffer("t1", bufDesc()), Usage::ShaderWrite, StageDispatch);
-    }, {});
-    g.addPass("B", PassType::Raster, [&](PassBuilder& b) {
-        b.read(t1, Usage::ShaderRead, StageFragment);
-        b.write(out, Usage::ShaderWrite, StageFragment);
-    }, {});
-    g.addPass("C", PassType::Raster, [&](PassBuilder& b) {
-        t2 = b.writeColor(b.createTexture("t2", colorDesc()), 0, LoadIntent::Clear);
-        b.setSideEffect();
-    }, {});
-    g.passes()[0].queue = Queue::AsyncCompute;
-    const Pair r = planBoth(g, {{PassType::Compute, 0, 0}, {PassType::Raster, 1, 1}, {PassType::Raster, 2, 2}},
-                            {{1, 0, 1024, false}, {2, 0, 1024, true}});
-    CHECK(compareBarriers(r.conservative, r.minimal) == 0);
 }
 
 namespace {

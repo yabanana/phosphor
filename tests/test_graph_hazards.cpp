@@ -22,9 +22,8 @@ struct Sizer : ResourceSizer {
 
 constexpr TextureDesc kTexture{Format::RGBA8Unorm, 64, 64};
 
-CompiledGraph compileForOracle(const RenderGraph& g) {
+CompiledGraph compileForOracle(const RenderGraph& g, CompileOptions options = {}) {
     static const Sizer sizer;
-    CompileOptions     options;
     options.sizer = &sizer;
     return compile(g, options);
 }
@@ -110,7 +109,8 @@ struct Counts {
 
 // Every graph of `passCount` passes over one texture, or over a previous/next pair exchanged every frame.
 // `erased` removes the barriers of one scope from the compiled result (negative control).
-Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> erased = {}) {
+Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> erased = {},
+                 const CompileOptions& options = {}) {
     // nullopt: transient; otherwise the import flags.
     const std::vector<std::optional<u32>> kinds =
         swappedPair ? std::vector<std::optional<u32>>{kPersistent}
@@ -144,7 +144,7 @@ Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> er
                 }, {});
             }
 
-            CompiledGraph c = compileForOracle(g);
+            CompiledGraph c = compileForOracle(g, options);
             if (!c.ok) continue;
             ++counts.compiled;
             if (erased) {
@@ -179,6 +179,9 @@ TEST_CASE("rf.05.exhaustive") {
     INFO(swappedPair.first);
     CHECK(swappedPair.compiled == 12167);
     CHECK(swappedPair.violating == 0);
+
+    const CompileOptions minimal{.aliasPolicy = AliasPolicy::Coloring, .barrierPolicy = BarrierPolicy::Minimal};
+    CHECK(enumerate(3, false, {}, minimal).violating == 0);
 }
 
 // Graphs whose conflicting accesses the planned barriers of their own resource do not all order.

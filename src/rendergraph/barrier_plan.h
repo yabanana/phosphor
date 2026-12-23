@@ -20,18 +20,15 @@ namespace phosphor::rg {
 // reader's stages), beforeStages = the consumer's stages.  Dependencies
 // across queues become QueueSync events instead (buildQueueSyncs).
 //
-// The first use of every placed transient (AliasingPlan) gets a Queue-scope
-// barrier whose afterStages are all stages that access any resource sharing
-// its memory (including itself: the previous frame used it too), with
-// `aliasing` set when the memory is shared with another resource.
-//
-// Imported resources written by the graph and not ImportPerFrame are the
-// same memory in consecutive frames (persistent buffers): their first access
-// in the frame gets a Queue-scope barrier whose afterStages are all the
-// stages that access them in the frame (the previous frame did the same).
+// The first use of a placed transient (AliasingPlan) whose memory another
+// resource held earlier in the frame gets a Queue-scope barrier whose
+// afterStages are the stages of those earlier accesses, with `aliasing` set.
 // BarrierPolicy::Minimal (OPT-1.4) keeps only the stages of the accesses that
-// no other access of that memory is ordered after by the plan's own barriers
-// (or tile order); the other accesses are waited for transitively.
+// no other of them is ordered after by the plan's own barriers; the others
+// are waited for transitively.
+//
+// Nothing is planned between frames: the barrier at the head of each queue
+// (firstOnQueue) orders a frame after everything before it.
 //
 // Barriers at one position with the same scope and aliasing flag are merged
 // (stages OR-ed, resources concatenated): one barrier per kind (S-SYNC-1).
@@ -104,13 +101,10 @@ struct BarrierRules {
 /// Fills compiled.barriers (sorted by position, only positions with at least
 /// one barrier).  Needs renderGroups/encoders (buildRenderGroups) and, for
 /// aliasing barriers, compiled.aliasing.  Adds errors on forbidden barriers.
-/// OPT-1.4: `policy` Minimal narrows the afterStages of first-use barriers
-/// (placed transients, persistent imports) from "every access to that memory
-/// in the frame" to the accesses that are maximal in the happens-before order
-/// of the plan (see maximalStages in the .cpp for the soundness argument).
-/// Memory also touched from another queue, or by a resource alive at the same
-/// time as the one being planned, keeps the Conservative stages.  Dependency
-/// barriers are identical under both policies.
+/// OPT-1.4: `policy` Minimal narrows the afterStages of first-use barriers from
+/// every earlier access to that memory to the accesses that are maximal in the
+/// happens-before order of the plan (see maximalStages in the .cpp for the
+/// soundness argument).  Dependency barriers are identical under both policies.
 void buildBarrierPlan(const RenderGraph& graph, CompiledGraph& compiled, const BarrierRules& rules,
                       BarrierPolicy policy = BarrierPolicy::Conservative);
 

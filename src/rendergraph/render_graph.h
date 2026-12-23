@@ -172,9 +172,7 @@ enum ImportFlags : u32 {
     ImportOutput = 1u << 1,
     /// A different physical resource is bound every frame and reused only
     /// once the frame that used it has completed (drawable, per-slot
-    /// readback buffers).  Without it, an imported resource written by the
-    /// graph is the same memory in consecutive frames, and its first access
-    /// in a frame waits for the previous frame's accesses (barrier plan).
+    /// readback buffers).
     ImportPerFrame = 1u << 2,
 };
 
@@ -497,10 +495,10 @@ enum class AliasPolicy : u8 {
 
 // OPT-1.4: which stages barriers wait for.
 enum class BarrierPolicy : u8 {
-    Conservative, // F2.3: first use of placed memory waits for every stage
-                  // touching that memory in the frame (the end-of-F4 behaviour)
+    Conservative, // F2.3: first use of reused memory waits for every stage that
+                  // touched it earlier in the frame
     Minimal,      // OPT-1.4: only the stages of the accesses that are not
-                  // already ordered before another access of the same memory
+                  // already ordered before another of them
 };
 
 // OPT-1.6: store/memoryless lint of the compiled graph.
