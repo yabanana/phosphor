@@ -17,6 +17,7 @@
 #include "renderer/scene_extract.h"
 #include "testbench/testbench.h"
 
+#include <SDL3/SDL_scancode.h>
 #include <glm/glm.hpp>
 
 #include <array>
@@ -94,7 +95,7 @@ public:
 private:
     void processEvents();
     void injectSyntheticInput();
-    void handleShortcuts();
+    void handleShortcut(SDL_Scancode key);
     void switchTestBench(TestBenchType type);
     /// The render scale of the frame numbered `presented`: the post path's render scale, the dynamic scale or an entry of the resolution
     /// script; the reference scale overrides them all and a path without post renders at 1.0.  The one rule behind frame()'s internal extent

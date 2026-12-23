@@ -335,11 +335,10 @@ TEST_CASE("F16 03 report: memory keys follow MemoryCategory order and the accumu
     REQUIRE(memoryCategoryKeys().size() == MEMORY_CATEGORY_COUNT);
     for (u32 i = 0; i < MEMORY_CATEGORY_COUNT; ++i) {
         CAPTURE(i);
-        CHECK(memoryCategoryKeys()[i] == f16MemoryCategoryKey(static_cast<MemoryCategory>(i)));
+        CHECK(memoryCategoryKeys()[i] == memoryCategoryInfo(static_cast<MemoryCategory>(i)).key);
     }
-    // The display names of memoryCategoryName have spaces and are NOT the JSON keys.
-    CHECK(std::string(memoryCategoryName(MemoryCategory::RenderTargets)) != f16MemoryCategoryKey(MemoryCategory::RenderTargets));
-    CHECK(std::string(f16MemoryCategoryKey(MemoryCategory::COUNT)) == "?");
+    // The names for people have spaces and are NOT the JSON keys.
+    CHECK(std::string(memoryCategoryInfo(MemoryCategory::RenderTargets).name) == "Render targets");
 
     F16MemorySamples samples;
     samples.sample(MemoryCategory::Geometry, 100, 2);
