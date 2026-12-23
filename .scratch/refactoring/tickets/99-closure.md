@@ -209,6 +209,30 @@
   {
    "id": "97",
    "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
+  },
+  {
+   "id": "50",
+   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
+  },
+  {
+   "id": "90b",
+   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
+  },
+  {
+   "id": "91",
+   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
+  },
+  {
+   "id": "92",
+   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
+  },
+  {
+   "id": "96",
+   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
+  },
+  {
+   "id": "96b",
+   "why": "last ticket of its chain: merged, or closed as declined with the decision that says so"
   }
  ],
  "needs": [
@@ -261,7 +285,7 @@ State, with evidence, which findings of the review are closed, which were declin
 ### Step 1 — Residue audit
 - **Do:** for every finding id write one line in the hand-off: closed (commit, red test, green test), declined (decision id) or open (reason). Search the source for the symbols each removal ticket lists under Removable.
 - **Red:** a finding id without a line, or a removed symbol still present, fails the audit.
-- **Green:** 166 lines, one per finding, and no removed symbol found.
+- **Green:** 167 lines, one per finding, and no removed symbol found.
 - **Stop if:** a ticket is marked done and its red test does not exist.
 
 ### Step 2 — Formal and static checks
@@ -283,7 +307,7 @@ State, with evidence, which findings of the review are closed, which were declin
 CPU: steps 1 and 2. Device: step 3, coordinator only, one GPU process at a time.
 
 ## Done when
-`python3 -I tools/phase_plan.py lint --anchors --phase refactoring` prints 0 problems, the hand-off covers 166 findings, and the owner has the list of what is still open.
+`python3 -I tools/phase_plan.py lint --anchors --phase refactoring`, run from the `phase/f17` copy of the tool with `--repo` on this branch, prints 0 problems, the hand-off covers 167 findings, and the owner has the list of what is still open.
 
 ## Rollback
 Nothing to undo: the ticket writes one document.

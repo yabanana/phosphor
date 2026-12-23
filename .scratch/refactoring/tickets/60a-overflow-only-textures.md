@@ -27,7 +27,7 @@
   {"id":"rf.60a.clear-beside-preserve","level":"L1","mutant":"declare the key attachment with LoadIntent::Preserve: its load action is Load instead of Clear"}
  ],
  "gates": [
-  {"id":"RF60a-1","level":"L2","metric":"pixels different from the parent revision, captured with the case list of ticket 07 plus one run with forced meshlet overflow","threshold":"0","control":"clear the keys to 0 in the forced run: every uncovered pixel is packed as slot 0 and the image must differ"},
+  {"id":"RF60a-1","level":"L2","metric":"pixels different from the parent revision, captured with the case list of ticket 07 plus one run with forced meshlet overflow","threshold":"0","control":"skip the receiver pack in the forced run: the image must differ. Clearing the keys to 0 is seen by --debug-lighting 1, not by the image, because an overflow frame draws the whole scene through the fallback"},
   {"id":"RF60a-2","level":"L2","metric":"the five texture names in the graph dump of a common run, and in the dump of a forced-overflow run","threshold":"0 and 5","control":"the dump of the parent revision: all five names are present in the common run"},
   {"id":"RF60a-3","level":"L3","metric":"GPU frame time before and after, paired, serial timing","threshold":"open: the paired noise measured by ticket 07","control":"--debug-gpu-cost of a known size must be detected"}
  ],
