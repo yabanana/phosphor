@@ -7,7 +7,6 @@
 #include "diagnostics/pass_timings.h"
 #include "pipeline/pipeline_registry.h"
 
-#include <array>
 #include <optional>
 #include <string>
 #include <vector>
