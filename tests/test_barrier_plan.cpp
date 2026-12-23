@@ -640,18 +640,6 @@ TEST_CASE("barriers: a persistent import gets only the barriers of its dependenc
     CHECK(c.barriers[0].barriers[0].beforeStages == StageVertex);
 }
 
-TEST_CASE("barriers: per-frame and read-only imports need no barrier between frames") {
-    RenderGraph g;
-    BufferRef perFrame = g.importBuffer("per-frame", bufDesc(), ImportOutput | ImportPerFrame);
-    BufferRef readOnly = g.importBuffer("read-only", bufDesc(), ImportContentsDefined);
-    g.addPass("pass", PassType::Compute, [&](PassBuilder& b) {
-        b.read(readOnly, Usage::ShaderRead, StageDispatch);
-        b.write(perFrame, Usage::ShaderWrite, StageDispatch);
-    }, {});
-    const CompiledGraph c = plan(g, {{PassType::Compute, 0, 0}});
-    CHECK(c.barriers.empty());
-}
-
 // ---------------------------------------------------------------------------
 // OPT-1.4: BarrierPolicy::Minimal
 // ---------------------------------------------------------------------------

@@ -151,7 +151,7 @@ Counts enumerate(u32 passCount, bool swappedPair, std::optional<BarrierScope> er
                 for (PassBarriers& at : c.barriers)
                     std::erase_if(at.barriers, [&](const Barrier& b) { return b.scope == *erased; });
             }
-            if (findHazards(threeFrames(g, c), swaps).empty()) continue;
+            if (conflictsOrdered(threeFrames(g, c), swaps)) continue;
             if (counts.violating++ == 0) counts.first = describe(kind, passes);
         }
     }
@@ -198,7 +198,7 @@ TEST_CASE("rf.05.witnesses") {
         addPass(g, "write", PassType::Compute, [&](PassBuilder& b) { b.write(h, Usage::ShaderWrite, StageDispatch); });
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
-        CHECK(findHazards(threeFrames(g, c)).empty());
+        CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
     SUBCASE("W2 swapped pair with a side that is only read") {
@@ -214,7 +214,7 @@ TEST_CASE("rf.05.witnesses") {
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
         const SwappedPair swaps[] = {{previous.resource, next.resource}};
-        CHECK(findHazards(threeFrames(g, c), swaps).empty());
+        CHECK(conflictsOrdered(threeFrames(g, c), swaps));
     }
 
     SUBCASE("W3 two transients used inside one render group do not share bytes") {
@@ -237,7 +237,7 @@ TEST_CASE("rf.05.witnesses") {
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
         REQUIRE(c.groupOfPosition[1] == c.groupOfPosition[2]);
-        CHECK(findHazards(threeFrames(g, c)).empty());
+        CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
     SUBCASE("W4 two shader writes of one buffer do not fuse into one render group") {
@@ -252,7 +252,7 @@ TEST_CASE("rf.05.witnesses") {
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
         CHECK(c.groupOfPosition[0] != c.groupOfPosition[1]);
-        CHECK(findHazards(threeFrames(g, c)).empty());
+        CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
     SUBCASE("a shader write does not join a group that has the resource attached") {
@@ -269,7 +269,7 @@ TEST_CASE("rf.05.witnesses") {
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
         CHECK(c.groupOfPosition[0] != c.groupOfPosition[1]);
-        CHECK(findHazards(threeFrames(g, c)).empty());
+        CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
     SUBCASE("W5 the heap outlives a graph change") {
@@ -292,7 +292,7 @@ TEST_CASE("rf.05.witnesses") {
         REQUIRE(cx.ok);
         REQUIRE(cy.ok);
         const FrameGraph frames[] = {{&x, &cx}, {&y, &cy}, {&y, &cy}};
-        CHECK(findHazards(frames).empty());
+        CHECK(conflictsOrdered(frames));
     }
 
     SUBCASE("W6 persistent texture read at Blit and Object") {
@@ -306,7 +306,7 @@ TEST_CASE("rf.05.witnesses") {
         addPass(g, "write", PassType::Compute, [&](PassBuilder& b) { b.write(h, Usage::ShaderWrite, StageDispatch); });
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
-        CHECK(findHazards(threeFrames(g, c)).empty());
+        CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 
     SUBCASE("W7 swapped pair read before the pass that writes it") {
@@ -326,7 +326,7 @@ TEST_CASE("rf.05.witnesses") {
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
         const SwappedPair swaps[] = {{previous.resource, next.resource}};
-        CHECK(findHazards(threeFrames(g, c), swaps).empty());
+        CHECK(conflictsOrdered(threeFrames(g, c), swaps));
     }
 
     SUBCASE("a transient written in one encoder and read in the next") {
@@ -338,7 +338,7 @@ TEST_CASE("rf.05.witnesses") {
         addPass(g, "read", PassType::Compute, [&](PassBuilder& b) { b.read(a, Usage::ShaderRead, StageDispatch); });
         const CompiledGraph c = compileForOracle(g);
         REQUIRE(c.ok);
-        CHECK(findHazards(threeFrames(g, c)).empty());
+        CHECK(conflictsOrdered(threeFrames(g, c)));
     }
 }
 
@@ -364,7 +364,7 @@ TEST_CASE("rf.40.minimal_group") {
     REQUIRE(c.ok);
     REQUIRE(c.groupOfPosition[1] == c.groupOfPosition[2]);
     REQUIRE(std::ranges::count(c.aliasing.placements, u64{0}, &Placement::offset) >= 2); // U reuses the bytes of T
-    CHECK(findHazards(threeFrames(g, c)).empty());
+    CHECK(conflictsOrdered(threeFrames(g, c)));
 }
 
 // The lighting history pairs (DI swaps reservoirs and surfaces, GI reservoirs only): the passes write `next` and read
@@ -417,7 +417,7 @@ TEST_CASE("rf.95.swapped_lighting_history") {
             }
             const CompiledGraph c = compileForOracle(g);
             REQUIRE(c.ok);
-            CHECK(findHazards(threeFrames(g, c), swaps).empty());
+            CHECK(conflictsOrdered(threeFrames(g, c), swaps));
         }
     }
 }
