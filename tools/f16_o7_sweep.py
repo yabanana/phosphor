@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """F16 closure (rule O7): GPU allocations of the decal capture rigs and the temporal decal clips, per frame, before and after the engine fix.
 
-Every run of a rig of tools/decal_check.py (by default
-the first run of each rig: one run per runner key; --all-runs for every distinct one) and every case of the decal clip group of
-tools/f16_clip_check.py (plus its unlit-temporal and attached cases) goes through the renderer once, on the binary under test, with
-PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 (src/platform/metal/gpu_memory.cpp: every counted allocation, with the frame it happens in).  The report's
-`gpu_allocations` and the trace give, per run: the total, the allocations of the first frame (the lazily created per-resolution resources of
+Every run of a rig of tools/decal_check.py (by default the first run of each rig: one run per runner key; --all-runs for every distinct
+one) and every case of the decal clip group of tools/f16_clip_check.py (plus its unlit-temporal and attached cases) goes through the
+renderer once, on the binary under test, with PHOSPHOR_TRACE_GPU_ALLOCATIONS=1 (src/platform/metal/gpu_memory.cpp: every counted
+allocation, with the frame it happens in).  The report's `gpu_allocations` and the trace give, per run: the total, the allocations of the first frame (the lazily created per-resolution resources of
 the lighting stack: engine-wide, not decal or capture specific), and the allocations after it.  Modes:
   frozen   the rig's own command (`--warmup 0`): every allocation of frame 0 counts (rule O7 counts measured frames, and the first frame of a
            `--warmup 0` run is also its load frame);
@@ -64,15 +63,14 @@ def rig_configs(binary, folder):
     for rig, spec in decal_check.RIGS.items():
         seen = set()
         for run in spec["runs"]:
-            mode = spec.get("modes", {}).get(run.name, spec["mode"])
-            key = (run.scene, mode, run.signal, run.frame, run.extras, run.env)
+            key = (run.scene, run.mode, run.signal, run.frame, run.extras, run.env)
             if key in seen:
                 continue
             seen.add(key)
             name = slug(f"rig.dc.{rig}.{run.name}")
             run_folder = pathlib.Path(folder) / name
-            command = decal_check.build_command(binary, run_folder, run._replace(timing=False), mode)
-            out.append({"name": name, "command": command, "env": dict(run.env), "folder": run_folder, "family": "dc", "rig": rig,
+            command = decal_check.build_command(binary, run_folder, run._replace(timing=False))
+            out.append({"name": name, "command": command, "env": dict(run.env), "folder": run_folder, "family": "rig", "rig": rig,
                         "first": len(seen) == 1})
     return out
 
@@ -113,16 +111,15 @@ def clip_configs(binary, folder):
     return out
 
 
-# ticket -> family of the rig tables its runner keys use (the rigs are the `"rig": "..."` values of tools/f16_keys/<ticket>.py)
-TICKETS = {"38b1": "dc", "38b2": "dc", "38c": "dc", "39": "dc", "40": "dc", "41": "dc", "42": "clip"}
+TICKETS = ("38b1", "38b2", "38c", "39", "40", "41", "42")
 
 
-def ticket_rigs(ticket):
-    """The rig names of `ticket`'s keys; None for ticket 42 (every clip case)."""
+def ticket_configs(ticket, configs):
+    """The configurations of a ticket: the rigs its runner keys name (tools/f16_keys/<ticket>.py), every clip for ticket 42."""
     if ticket == "42":
-        return None
-    text = (HERE / "f16_keys" / f"{ticket}.py").read_text()
-    return set(re.findall(r'"rig": "([^"]+)"', text))
+        return [c for c in configs if c["family"] == "clip"]
+    rigs = re.findall(r'"rig": "([^"]+)"', (HERE / "f16_keys" / f"{ticket}.py").read_text())
+    return [c for c in configs if c["family"] == "rig" and c["rig"] in rigs]
 
 
 def strip_option(command, option):
@@ -345,7 +342,7 @@ def main(argv=None):
     parser.add_argument("--replay", type=pathlib.Path, help="add a sample of non-decal runs from this attempt-6 records.jsonl (select with --only replay.)")
     parser.add_argument("--exclude", action="append", default=[], help="drop the configurations whose name contains SUBSTRING (after --only / --ticket)")
     parser.add_argument("--all-runs", action="store_true", help="every distinct run of a rig, not only its first (one run per runner key)")
-    parser.add_argument("--ticket", choices=sorted(TICKETS), action="append", default=[], help="the rigs of these tickets' runner keys (42: the clips)")
+    parser.add_argument("--ticket", choices=TICKETS, action="append", default=[], help="the rigs of these tickets' runner keys (42: the clips)")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--timeout", type=float, default=900)
     parser.add_argument("--keep-captures", action="store_true")
@@ -368,10 +365,7 @@ def main(argv=None):
     if args.only:
         configs = [c for c in configs if any((token[1:] == c["name"]) if token.startswith("@") else (token in c["name"]) for token in args.only)]
     if args.ticket:
-        keep = set()
-        for ticket in args.ticket:
-            names = ticket_rigs(ticket)
-            keep |= {c["name"] for c in configs if c["family"] == TICKETS[ticket] and (names is None or c["rig"] in names)}
+        keep = {c["name"] for ticket in args.ticket for c in ticket_configs(ticket, configs)}
         configs = [c for c in configs if c["name"] in keep]
     if args.exclude:
         configs = [c for c in configs if not any(token in c["name"] for token in args.exclude)]

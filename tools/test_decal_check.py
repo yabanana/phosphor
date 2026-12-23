@@ -1296,7 +1296,7 @@ class CaptureCases(unittest.TestCase):
         self.assertTrue(dec5["validation_c"]["ok"])
         self.assertEqual((dec5["no_plane"], len(dec5["material_p99"])), (0, 3))
         self.run_case("textured:quad-derivatives", scaled("G-guide-albedo-quad", "edges", 1.30))
-        self.assertGreater(self.summary()["dec5"]["p99_roi_edge_control"], 0.02)
+        self.assertGreater(self.summary()["dec5"]["p99_edge"], 0.02)
         self.run_case("textured-alpha-edge", next_float("G-guide-albedo", ("alpha zero", 0)))
         self.assertEqual(self.summary()["alpha_edge"]["differing"]["G-guide-albedo"], 1)
         self.assert_verdict(self.run_case("textured-unlit-temporal", add("T-hdr", (slice(None),), 0.01)), 0)
@@ -1449,7 +1449,7 @@ class Keys(unittest.TestCase):
                     "dec4": ("DEC-4", "dec4"), "emission": ("DEC-7", "dec7"), "emission-ssr": ("DEC-7", "dec7"),
                     "guide-emission": ("DEC-7", "dec7"), "dec5": ("DEC-5", "dec5"), "attach": ("DEC-8", "dec8"),
                     "order": ("DEC-9", "dec9"), "attached-footprint": ("DEC-2", "dec2")}.get(judge, (None, None))
-            if spec["rig"] in ("order-swapped", "attached-apple9", "attached-temporal"):  # acceptance runs, no gate of their own
+            if spec["rig"] in ("normal-resolve", "order-swapped", "attached-apple9", "attached-temporal"):  # acceptance runs, no gate of their own
                 gate = (None, None)
             gated = judge not in ("publish", "unlit", "fog", "temporal")
             self.assertEqual((spec["gate"], spec["threshold"], spec["gated"]), (*gate, gated), name)

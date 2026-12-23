@@ -491,6 +491,7 @@ def judge(rig, control, data, summary):
 # --- running and the command line -----------------------------------------------------------------------------------------------------------
 
 def run_rig(binary, outdir, rig, control, summary):
+    summary["judge"] = {}
     the_plan = plan(rig, control)
     deadline = now() + BUDGET_SECONDS
     data = {"outdir": pathlib.Path(outdir), "arms": {}}
@@ -504,14 +505,8 @@ def run_rig(binary, outdir, rig, control, summary):
     return exit_code, "; ".join(reasons)
 
 
-def checked_rig(rig, control, outdir):
-    plan(rig, control)  # raises ValueError on a usage error
-    return rig
-
-
 def main(argv=None):
-    return run_tool(argv, usage=USAGE, label="blend ray rig", plan=checked_rig,
-                    run=run_rig, fields=lambda rig: {"judge": {}})
+    return run_tool(argv, usage=USAGE, label="blend ray rig", check=plan, run=run_rig)
 
 
 if __name__ == "__main__":

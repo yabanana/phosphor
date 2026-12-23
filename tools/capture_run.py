@@ -89,21 +89,8 @@ def bit_differs(a, b):
     return (np.ascontiguousarray(a, dtype=np.float32).view(np.uint32) != np.ascontiguousarray(b, dtype=np.float32).view(np.uint32)).any(axis=2)
 
 
-def table_plan(rigs, controls):
-    """The `plan` of a tool with a fixed rig table; `controls` maps a control to the rigs that define it."""
-    def plan(rig, control, outdir):
-        if rig not in rigs:
-            raise ValueError(f"unknown rig {rig!r} (one of {', '.join(rigs)})")
-        if control is not None and control not in controls:
-            raise ValueError(f"unknown control {control!r} (one of {', '.join(controls)})")
-        if control is not None and rig not in controls[control]:
-            raise ValueError(f"the control {control} is defined for the rigs {', '.join(controls[control])} only")
-        return rig
-    return plan
-
-
-def parse_arguments(argv, plan):
-    """(binary, outdir, rig, control, plan(rig, control, outdir)) or an error text."""
+def parse_arguments(argv, check):
+    """(binary, outdir, rig, control) or an error text."""
     arguments, control = list(argv), None
     if "--control" in arguments:
         at = arguments.index("--control")
@@ -115,12 +102,12 @@ def parse_arguments(argv, plan):
         return "expected BINARY OUTDIR RIG"
     binary, outdir, rig = arguments
     try:
-        planned = plan(rig, control, outdir)
+        check(rig, control)
     except ValueError as error:
         return str(error)
     if not pathlib.Path(binary).is_file():
         return f"BINARY {binary!r} is not a file"
-    return binary, outdir, rig, control, planned
+    return binary, outdir, rig, control
 
 
 def one_line(text):
@@ -137,19 +124,19 @@ def write_summary(outdir, summary):
     (pathlib.Path(outdir) / "summary.json").write_text(json.dumps(summary, indent=2, default=plain) + "\n")
 
 
-def run_tool(argv, *, usage, label, plan, run, fields):
-    """Parses `argv` (None = the process's), runs `run(binary, outdir, planned, control, summary) -> (verdict, reason)` and returns the exit
-    status.  `fields(planned)` gives the tool's own entries of the summary."""
-    parsed = parse_arguments(sys.argv[1:] if argv is None else argv, plan)
+def run_tool(argv, *, usage, label, check, run):
+    """Parses `argv` (None = the process's), runs `run(binary, outdir, rig, control, summary) -> (verdict, reason)` and returns the exit
+    status.  `check(rig, control)` raises ValueError for a rig or a control the tool does not have."""
+    parsed = parse_arguments(sys.argv[1:] if argv is None else argv, check)
     if isinstance(parsed, str):
         print(f"{usage}\nerror: {parsed}", file=sys.stderr)
         return EXIT_USAGE
-    binary, outdir, rig, control, planned = parsed
-    summary = {"rig": rig, "control": control, "exit": EXIT_INVALID, "reason": "", "runs": [], **fields(planned)}
+    binary, outdir, rig, control = parsed
+    summary = {"rig": rig, "control": control, "exit": EXIT_INVALID, "reason": "", "runs": []}
     run_error = write_error = None
     try:
         pathlib.Path(outdir).mkdir(parents=True, exist_ok=True)
-        verdict, reason = run(binary, outdir, planned, control, summary)
+        verdict, reason = run(binary, outdir, rig, control, summary)
     except Exception as error:  # noqa: BLE001 - ANY failure of a tool is an invalid run, never a failed gate (exit 1)
         verdict = EXIT_INVALID
         reason = run_error = str(error) if isinstance(error, InvalidRun) else f"{type(error).__name__}: {error}"

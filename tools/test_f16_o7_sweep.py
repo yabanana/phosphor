@@ -150,10 +150,8 @@ class Enumeration(unittest.TestCase):
         configs = sweep.rig_configs(binary, "/out") + sweep.clip_configs(binary, "/out")
         names = [c["name"] for c in configs]
         self.assertEqual(len(names), len(set(names)))
-        for ticket, family in sweep.TICKETS.items():
-            rigs = sweep.ticket_rigs(ticket)
-            chosen = [c for c in configs if c["family"] == family and (rigs is None or c["rig"] in rigs)]
-            self.assertTrue(chosen, ticket)
+        for ticket in sweep.TICKETS:
+            self.assertTrue(sweep.ticket_configs(ticket, configs), ticket)
 
     def test_every_configuration_a_battery_step_selects_by_name_exists(self):
         binary = pathlib.Path("/bin/phosphor")
